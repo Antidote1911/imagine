@@ -10,6 +10,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Key | Action |
 |---|---|
 | Ctrl+N, Ctrl+O | create a document, open a file |
+| Ctrl+V | open the clipboard image in a new document |
 | Enter or Space | open the selected recent file |
 | Delete | remove the selected file from the list without deleting it from disk |
 | Esc | return to the editor |

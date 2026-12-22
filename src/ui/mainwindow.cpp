@@ -2242,6 +2242,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              QStringList written, errors;
              QApplication::setOverrideCursor(Qt::WaitCursor);
              runLensBatch(*st, written, errors);
+             if (errors.isEmpty() || !written.isEmpty()) st->save(); // pas après un traitement refusé
              QApplication::restoreOverrideCursor();
              if (!errors.isEmpty())
                  QMessageBox::warning(this, tr("Correction de l'objectif"), tr("Certaines images n'ont pas été traitées :\n%1").arg(errors.join(QLatin1Char('\n'))));
@@ -6961,6 +6962,36 @@ void MainWindow::copy(bool merged)
     QApplication::clipboard()->setMimeData(data);
 }
 
+// Ctrl+V sans document ouvert : une image du presse-papiers devient un document à un calque (PhotoCraft)
+bool MainWindow::pasteAsDocument()
+{
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    const QImage image = data && data->hasImage() ? QApplication::clipboard()->image() : QImage();
+    if (image.isNull()) return false;
+    img::Document doc = Session::documentFromImage(image);
+    doc.light = newDocumentLight();
+    doc.layer(0).background = false;
+    doc.layer(0).name = tr("Calque 1").toStdString();
+    // Copie faite dans Imagine : le mode, la profondeur et les valeurs exactes du document d'origine
+    const QList<QByteArray> origin = data->data(QLatin1String(kOriginMime)).split(' ');
+    const img::PixelClip& exact = exactClip().pixels;
+    if (origin.size() == 3 && origin[2] == clipTag() && !exact.empty())
+        if (const auto own = exact.plane.pixels.color()) {
+            using enum img::ColorMode;
+            const auto mode = own->format.mode;
+            if (mode == Rgb || mode == Grayscale || mode == Cmyk || mode == Lab) {
+                doc.color = *own;
+                img::pastePixels(doc.layer(0), doc.color, exact);
+            }
+        }
+    if (const auto styles = defaultTextStyles()) doc.textStyles = *styles;
+    auto* session = new Session(std::move(doc), tr("Nouveau"));
+    session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
+    session->setUnsaved(true);
+    addCanvas(session);
+    return true;
+}
+
 void MainWindow::cut()
 {
     Session* s = currentSession();
@@ -8147,10 +8178,14 @@ void MainWindow::strokeDialog()
     swatch->setFixedSize(60, 22);
     const auto paintSwatch = [&] { swatch->setStyleSheet(QStringLiteral("background: %1; border: 1px solid #888;").arg(color.name())); };
     paintSwatch();
+    // Un clic sur l'image prend la couleur de premier plan et celle du contour, sans changer la pastille ; une
+    // couleur choisie ensuite dans le sélecteur l'emporte (PhotoCraft #26650)
+    std::optional<QColor> sampled;
     connect(swatch, &QPushButton::clicked, &dlg, [&] {
         const QColor picked = ColorPickerDialog::getColor(color, &dlg, tr("Sélecteur de couleurs (couleur du contour)"));
         if (picked.isValid()) {
             color = picked;
+            sampled.reset();
             paintSwatch();
         }
     });
@@ -8187,7 +8222,18 @@ void MainWindow::strokeDialog()
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted) return;
+    imagepick::attachPick(&dlg, [this, s, &sampled](QPoint p, Qt::KeyboardModifiers mods) {
+        if (mods & Qt::AltModifier) return;
+        if (const auto c = s->sampleColor(p, imagepick::sampleSize())) {
+            sampled = tools_.foreground = QColor(c->red(), c->green(), c->blue());
+            colorsChanged();
+        }
+    });
+    infoPanel_->showColorHint(infoHints_);
+    const int answer = dlg.exec();
+    infoPanel_->showColorHint(false);
+    if (answer != QDialog::Accepted) return;
+    if (sampled) color = *sampled;
     strokeWidth_ = width->value();
     for (int k = 0; k < 3; ++k)
         if (positions[k]->isChecked()) strokeLocation_ = k;
@@ -9208,6 +9254,10 @@ void MainWindow::keyPressEvent(QKeyEvent* e)
         }
         return;
     }
+    // Sans document, Coller est grisée : sa touche arrive ici
+    if (!currentCanvas() && !e->isAutoRepeat() && commands_[QStringLiteral("edit.paste")]->shortcuts().contains(QKeySequence(e->keyCombination())) &&
+        pasteAsDocument())
+        return;
     QMainWindow::keyPressEvent(e);
 }
 

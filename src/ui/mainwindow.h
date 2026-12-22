@@ -486,6 +486,7 @@ private:
     void copy(bool merged);
     void cut();
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
+    bool pasteAsDocument();
     void fillDialog();
     // Menu Image
     Session* idleSession() const; // session courante, sauf pendant un tracé

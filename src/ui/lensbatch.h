@@ -19,6 +19,7 @@ struct LensBatchSettings {
     bool matchBest = true;                   // Correspondance du meilleur profil (focale EXIF)
     bool distortion = true, ca = false, vignette = false, autoScale = true;
     int edge = 1; // Extension du contour, Transparence, Couleur noire, Couleur blanche
+    // Les réglages du dernier passage, gardés jusqu'à la fermeture du logiciel ; jamais les dossiers (PhotoCraft)
     void load();
     void save() const;
 };

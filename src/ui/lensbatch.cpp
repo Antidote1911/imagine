@@ -28,7 +28,6 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
-#include <QSettings>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -62,38 +61,21 @@ QImage loadFlat(const QString& path, QString& error)
 
 } // namespace
 
-void LensBatchSettings::load()
+static LensBatchSettings& keptSettings()
 {
-    const QSettings s;
-    input = s.value(QStringLiteral("lensBatch/input")).toString();
-    output = s.value(QStringLiteral("lensBatch/output")).toString();
-    format = s.value(QStringLiteral("lensBatch/format"), format).toString();
-    profilePath = s.value(QStringLiteral("lensBatch/profilePath")).toString();
-    lensfunProfile = s.value("lensBatch/lensfunProfile").toByteArray();
-    recursive = s.value("lensBatch/recursive", false).toBool();
-    matchBest = s.value(QStringLiteral("lensBatch/matchBest"), matchBest).toBool();
-    distortion = s.value(QStringLiteral("lensBatch/distortion"), distortion).toBool();
-    ca = s.value(QStringLiteral("lensBatch/ca"), ca).toBool();
-    vignette = s.value(QStringLiteral("lensBatch/vignette"), vignette).toBool();
-    autoScale = s.value(QStringLiteral("lensBatch/autoScale"), autoScale).toBool();
-    edge = std::clamp(s.value(QStringLiteral("lensBatch/edge"), edge).toInt(), 0, 3);
+    static LensBatchSettings kept;
+    return kept;
 }
+
+void LensBatchSettings::load() { *this = keptSettings(); }
 
 void LensBatchSettings::save() const
 {
-    QSettings s;
-    s.setValue(QStringLiteral("lensBatch/input"), input);
-    s.setValue(QStringLiteral("lensBatch/output"), output);
-    s.setValue(QStringLiteral("lensBatch/format"), format);
-    s.setValue(QStringLiteral("lensBatch/profilePath"), profilePath);
-    s.setValue("lensBatch/lensfunProfile", lensfunProfile);
-    s.setValue("lensBatch/recursive", recursive);
-    s.setValue(QStringLiteral("lensBatch/matchBest"), matchBest);
-    s.setValue(QStringLiteral("lensBatch/distortion"), distortion);
-    s.setValue(QStringLiteral("lensBatch/ca"), ca);
-    s.setValue(QStringLiteral("lensBatch/vignette"), vignette);
-    s.setValue(QStringLiteral("lensBatch/autoScale"), autoScale);
-    s.setValue(QStringLiteral("lensBatch/edge"), edge);
+    LensBatchSettings& kept = keptSettings();
+    kept = *this;
+    kept.input.clear();
+    kept.output.clear();
+    kept.recursive = false;
 }
 
 void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList& errors)
@@ -336,6 +318,5 @@ std::optional<LensBatchSettings> askLensBatch(QWidget* parent)
     st.vignette = vignette->isChecked();
     st.autoScale = autoScale->isChecked();
     st.edge = edge->currentIndex();
-    st.save();
     return st;
 }

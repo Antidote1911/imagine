@@ -21462,6 +21462,7 @@ private slots:
                 auto* tabs = d->findChild<QTabBar*>("newDocCategories");
                 auto* list = d->findChild<QListWidget*>("newDocPresets");
                 QVERIFY(tabs && list);
+                QVERIFY(QTest::qWaitForWindowActive(d)); // Échap ne passe par le raccourci que dans la fenêtre active
                 check(d, tabs, list);
             });
             return askNewDocument(nullptr, QStringLiteral("Mon image"), Qt::green, std::nullopt);
@@ -23724,13 +23725,18 @@ private slots:
             f.write(jpeg);
         }
         QCOMPARE(cameraInfoForFile(in.filePath(QStringLiteral("wide.jpg"))).bestFocal(), 16.0);
-        QSettings st;
-        st.setValue(QStringLiteral("lensBatch/input"), in.path());
-        st.setValue(QStringLiteral("lensBatch/output"), out.path());
-        st.setValue(QStringLiteral("lensBatch/format"), QStringLiteral("png"));
-        st.setValue(QStringLiteral("lensBatch/matchBest"), true);
-        st.setValue(QStringLiteral("lensBatch/autoScale"), false);
-        st.setValue(QStringLiteral("lensBatch/edge"), 1);
+        const bool native = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto forget = qScopeGuard([native] {
+            LensBatchSettings().save();
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
+        });
+        LensBatchSettings kept;
+        kept.input = in.path();
+        kept.format = QStringLiteral("png");
+        kept.recursive = true;
+        kept.autoScale = false;
+        kept.save();
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
@@ -23754,13 +23760,31 @@ private slots:
             const int psd = type->findText(QStringLiteral("PSD"));
             QVERIFY(psd >= 0 && qobject_cast<QStandardItemModel*>(type->model())->item(psd)->isEnabled());
             QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("lensBatchMatchBest"))->isChecked());
+            QCOMPARE(d->findChild<QLabel*>(QStringLiteral("lensBatchInputPath"))->text(), QStringLiteral("(aucun dossier)"));
+            QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("lensBatchRecursive"))->isChecked());
+            // Les dossiers ne sont jamais gardés : à choisir à chaque fois
+            const auto choose = [d](const char* name, const QString& dir) {
+                QTimer::singleShot(0, d, [dir] {
+                    auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(picker);
+                    QTimer::singleShot(3000, picker, &QDialog::reject);
+                    picker->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(dir);
+                    QMetaObject::invokeMethod(picker, "accept", Qt::QueuedConnection);
+                });
+                d->findChild<QPushButton*>(QLatin1String(name) + QStringLiteral("Choose"))->click();
+            };
+            choose("lensBatchInput", in.path());
+            choose("lensBatchOutput", out.path());
             QCOMPARE(d->findChild<QLabel*>(QStringLiteral("lensBatchInputPath"))->text(), QDir::toNativeSeparators(in.path()));
+            d->findChild<QCheckBox*>(QStringLiteral("lensBatchVignette"))->setChecked(true);
             seen = true;
             d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
         });
         timer->start(20);
         cmd->trigger();
         QVERIFY(seen);
+        kept.load();
+        QVERIFY(kept.vignette && kept.input.isEmpty() && kept.output.isEmpty()); // les réglages, sans les dossiers
         const QImage plain(out.filePath(QStringLiteral("plain.png"))), wide(out.filePath(QStringLiteral("wide.png")));
         QVERIFY(!plain.isNull() && !wide.isNull());
         QCOMPARE(plain.convertToFormat(QImage::Format_RGB32), grid); // sans focale : aucun profil, l'image est gardée
@@ -26523,22 +26547,13 @@ private slots:
         cmd->trigger();
         QVERIFY(!capture.empty());
         // Le même profil passe dans l'automatisation et se conserve sans le catalogue.
-        QSettings prefs;
-        prefs.beginGroup("lensBatch");
-        QVariantMap backup;
-        for (const auto& k : prefs.allKeys()) backup[k] = prefs.value(k);
-        const auto restore = qScopeGuard([&] {
-            prefs.remove("");
-            for (auto i = backup.begin(); i != backup.end(); ++i) prefs.setValue(i.key(), i.value());
-        });
+        const auto forget = qScopeGuard([] { LensBatchSettings().save(); });
         QTemporaryDir input, output;
         QVERIFY(input.isValid() && output.isValid());
-        prefs.setValue("input", input.path());
-        prefs.setValue("output", output.path());
-        prefs.setValue("format", "png");
-        prefs.setValue("matchBest", true);
-        prefs.setValue("autoScale", false);
-        prefs.setValue("distortion", true);
+        LensBatchSettings kept;
+        kept.format = "png";
+        kept.autoScale = false;
+        kept.save();
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dlg) return;
@@ -26554,13 +26569,18 @@ private slots:
             online->click();
             QVERIFY(!match->isChecked());
             QVERIFY(selected->isVisible() && selected->text().contains("Essai 12-24 mm"));
-            dlg->accept();
+            dlg->accept(); // sans passer par OK, qui demande les deux dossiers
         });
         const auto settings = askLensBatch(&w);
         QVERIFY(settings && !settings->matchBest && settings->lensfunProfile == xml);
         LensBatchSettings reopened;
         reopened.load();
+        QVERIFY(reopened.lensfunProfile.isEmpty()); // gardé seulement après un traitement fait
+        settings->save();
+        reopened.load();
         QCOMPARE(reopened.lensfunProfile, xml);
+        reopened.input = input.path();
+        reopened.output = output.path();
         QVERIFY(cache.remove());
         QVERIFY(recordedLensCorrection({capture}));
         QImage photo(100, 80, QImage::Format_RGB32);
@@ -54643,6 +54663,106 @@ private slots:
             QVERIFY(psdfiles::write(path, doc, error, nullptr, false));
             checkPreview(path, {}); // ni JPEG ni image fusionnée véritable
         }
+    }
+
+    // Sans document ouvert, Ctrl+V fait un document de l'image du presse-papiers
+    void homePaste()
+    {
+        MainWindow w;
+        w.resize(1150, 740);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* home = w.findChild<HomeScreen*>();
+        QVERIFY(home && home->isVisible());
+        QApplication::clipboard()->setText(QStringLiteral("texte"));
+        QTest::keyClick(home, Qt::Key_V, Qt::ControlModifier);
+        QVERIFY(!w.currentSession()); // pas d'image : rien
+        QImage image(30, 20, QImage::Format_RGB32);
+        image.fill(QColor(10, 120, 200));
+        QApplication::clipboard()->setImage(image);
+        QVERIFY(!w.command(QStringLiteral("edit.paste"))->isEnabled());
+        auto* grid = home->findChild<QListView*>(QStringLiteral("homeGrid"));
+        QVERIFY(grid);
+        QTest::keyClick(grid, Qt::Key_V, Qt::ControlModifier);
+        Session* s = w.currentSession();
+        QVERIFY(s && s->isModified() && s->path().isEmpty());
+        QCOMPARE(QSize(s->doc().width(), s->doc().height()), QSize(30, 20));
+        QCOMPARE(s->doc().layerCount(), 1);
+        QVERIFY(!s->doc().layer(0).background);
+        QCOMPARE(s->render().pixelColor(5, 5), QColor(10, 120, 200));
+        // Une copie d'Imagine garde le mode et la profondeur de son document
+        w.command(QStringLiteral("image.mode.bits16"))->trigger();
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::U16);
+        s->selectAll();
+        w.command(QStringLiteral("edit.copy"))->trigger();
+        s->setUnsaved(false);
+        w.command(QStringLiteral("file.close"))->trigger();
+        QVERIFY(!w.currentSession());
+        QTest::keyClick(home, Qt::Key_V, Qt::ControlModifier);
+        s = w.currentSession();
+        QVERIFY(s);
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::U16);
+        QCOMPARE(s->render().pixelColor(5, 5), QColor(10, 120, 200));
+        s->setUnsaved(false);
+        QApplication::clipboard()->clear();
+    }
+
+    // Pendant Contour, un clic sur l'image prend la couleur sans changer la pastille
+    void strokeEyedropper()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(600, 400, true);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({35, 155, 40, 40}, {32, 127, 215, 255});
+        s->notifyPixels(QRect(35, 155, 40, 40));
+        s->commit(QStringLiteral("Pinceau"));
+        s->combineSelection(img::Mask::rect(600, 400, {200, 100, 100, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        const QColor blue(32, 127, 215);
+        for (const bool alt : {true, false}) {
+            w.tools().foreground = Qt::red;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* pick = dlg->findChild<QWidget*>(QStringLiteral("canvasPick"));
+                QVERIFY(pick);
+                QTRY_VERIFY(pick->isVisible());
+                const QPoint global = c->mapToGlobal(c->viewRotation().map(c->fromDoc({55, 175})).toPoint());
+                QTest::mouseClick(pick, Qt::LeftButton, alt ? Qt::AltModifier : Qt::NoModifier, pick->mapFromGlobal(global));
+                QCOMPARE(w.tools().foreground, alt ? QColor(Qt::red) : blue);
+                QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("strokeColor"))->styleSheet().contains(QStringLiteral("#ff0000")));
+                dlg->findChild<QSpinBox*>(QStringLiteral("strokeWidth"))->setValue(4);
+                dlg->findChild<QRadioButton*>(QStringLiteral("strokePosition0"))->setChecked(true);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.stroke"))->trigger();
+            QCOMPARE(s->render().pixelColor(201, 150), alt ? QColor(Qt::red) : blue);
+        }
+    }
+
+    // Réinitialiser un calque Courbe de transfert de dégradé reprend les couleurs du moment en RVB 8 bits
+    void gradientMapLayerReset()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, true)->session();
+        w.tools().foreground = Qt::black;
+        w.tools().background = Qt::white;
+        img::Adjustment adj{.kind = img::Adjustment::Kind::GradientMap};
+        adj.gradientStops = {{0.0f, {0, 0, 0}}, {1.0f, {1, 1, 1}}};
+        s->newAdjustmentLayer(adj, QStringLiteral("Dégradé"), QStringLiteral("Dégradé"));
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::blue;
+        QToolButton* reset = nullptr;
+        QTRY_VERIFY((reset = w.findChild<QToolButton*>(QStringLiteral("adjustReset"))));
+        reset->click();
+        const auto& stops = s->doc().layer(1).adjustment->gradientStops;
+        QCOMPARE(int(stops.size()), 2);
+        QVERIFY(stops[0].second == (std::array<float, 3>{1, 0, 0}) && stops[1].second == (std::array<float, 3>{0, 0, 1}));
     }
 
     void homeRecentFiles()

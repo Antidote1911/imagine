@@ -824,7 +824,14 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         if (editor_) editor_->flush();
         const img::Adjustment& now = *session_->doc().layer(i).adjustment;
         img::Adjustment def{.kind = now.kind};
-        if (now.kind == img::Adjustment::Kind::GradientMap) def.gradientStops = now.gradientStops;
+        if (now.kind == img::Adjustment::Kind::GradientMap) {
+            // En RVB 8 bits, les couleurs de premier plan et d'arrière-plan du moment ; ailleurs, le dégradé reste
+            const auto rgb = [](const QColor& c) {
+                return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+            };
+            if (session_->doc().color.format == img::PixelFormat{}) def.gradientStops = {{0.0f, rgb(tools_->foreground)}, {1.0f, rgb(tools_->background)}};
+            else def.gradientStops = now.gradientStops;
+        }
         if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
         if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
         if (now.kind == img::Adjustment::Kind::Threshold) thresholdReset_ = def;
@@ -862,7 +869,9 @@ void PropertiesPanel::updateAdjustmentRow()
         neutral.kind = l->adjustment->kind;
         neutral.grainSeed = l->adjustment->grainSeed;
     }
-    resetButton_->setEnabled(l->adjustment && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(neutral));
+    // La valeur de départ d'une courbe de transfert de dégradé suit les couleurs du moment : toujours proposée en RVB 8 bits
+    const bool swatches = l->adjustment && neutral.kind == img::Adjustment::Kind::GradientMap && session_->doc().color.format == img::PixelFormat{};
+    resetButton_->setEnabled(swatches || (l->adjustment && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(neutral)));
     eyeButton_->setIcon(icons::get(l->visible ? QStringLiteral("eye") : QStringLiteral("eye-off")));
 }
 

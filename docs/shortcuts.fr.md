@@ -10,6 +10,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Touche | Action |
 |---|---|
 | Ctrl+N, Ctrl+O | créer un document, ouvrir un fichier |
+| Ctrl+V | ouvrir l'image du presse-papiers dans un nouveau document |
 | Entrée ou Espace | ouvrir le fichier récent sélectionné |
 | Suppr | retirer le fichier sélectionné de la liste sans le supprimer du disque |
 | Échap | revenir à l'éditeur |

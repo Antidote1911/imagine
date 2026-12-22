@@ -45,6 +45,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [x] Assemblage des liens imbriqués, noms des importations dans l’historique,
       Créer un polygone et repères d’impression. Vérifications en série 166.
 
+- [x] Coller sur l’accueil, pipette pendant Contour, réglages de la correction par lots
+      et réinitialisation du dégradé. Vérifications en série 167.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -5607,6 +5610,20 @@ Dans les autres cas, la première est la table composite.
 - Masques : Tout verrouiller refuse Densité et Contour progressif. Propriétés : note
   « Aucune option pour Négatif ».
 - Contrôle : `core_test` et les 16 parties de `ui_test` passent.
+
+**Série 167.** Accueil, Contour et Correction de l’objectif : sixième partie des changements de PhotoCraft.
+
+- Accueil : sans document ouvert, Ctrl+V ouvre l’image du presse-papiers dans un nouveau
+  document à un calque. Une copie faite dans Imagine garde son mode et sa profondeur.
+- Contour : un clic sur l’image prend la couleur appliquée et celle de premier plan, sans
+  changer la pastille. Une couleur choisie ensuite dans le sélecteur l’emporte (#26650).
+- Correction de l’objectif par lots : les réglages restent jusqu’à la fermeture du logiciel,
+  sans les dossiers ni l’option des sous-dossiers.
+- Courbe de transfert de dégradé : Réinitialiser reprend les couleurs de premier plan et
+  d’arrière-plan du moment en RVB 8 bits.
+- Contrôle : `core_test` et `ui_test` passent (695 essais). La vérification mémoire complète
+  des séries 162 à 166 ne signale aucune erreur mémoire ; pour la série 167, elle porte sur
+  les dix essais touchés. `savedDocumentPresets` attend maintenant que la boîte soit active.
 
 ### PSD et PSB, ce qui reste
 
