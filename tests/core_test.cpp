@@ -5376,8 +5376,8 @@ static void testPathSymmetry()
         Symmetry s = Symmetry::forDocument(SymmetryMode::Dual, 100, 100);
         s.rotation = 30;
         const auto t = transformedSymmetry(s, {2, 0, 0, 1, 0, 0});
-        const double first = std::atan2(std::sin(120 * M_PI / 180), 2 * std::cos(120 * M_PI / 180)) * 180 / M_PI;
-        const double second = std::atan2(std::sin(210 * M_PI / 180), 2 * std::cos(210 * M_PI / 180)) * 180 / M_PI;
+        const double first = std::atan2(std::sin(120 * std::numbers::pi / 180), 2 * std::cos(120 * std::numbers::pi / 180)) * 180 / std::numbers::pi;
+        const double second = std::atan2(std::sin(210 * std::numbers::pi / 180), 2 * std::cos(210 * std::numbers::pi / 180)) * 180 / std::numbers::pi;
         CHECK(t && near(t->cx, 100) && near(t->cy, 50));
         const double off = std::remainder(second - first - 90, 180);
         CHECK(near(std::remainder(t->rotation + 90 - (first + off / 2), 180), 0));

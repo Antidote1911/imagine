@@ -5808,7 +5808,7 @@ Dans les autres cas, la première est la table composite.
   du calque cachés (#22805, sans essai).
 - Fluidité ouverte dans le logiciel sous Openbox (X11) : elle couvre la fenêtre, et Échap la referme sans rien changer.
   Non essayé sous Wayland.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (687 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (687 essais). Vérification mémoire faite avec la série 180.
 
 **Série 180.** Pinceaux.
 
@@ -5819,7 +5819,7 @@ Dans les autres cas, la première est la table composite.
   Aérographe. Avec un stylet, la pression dose maintenant son flux. 600 pixels en 8 bits : 266 puis 197 ms.
 - 32 bits : le Pinceau mélangeur et le Doigt gardent les couleurs au-delà du blanc.
 - Correction : la barre d’options restait vide après un outil aux options plus larges que la fenêtre.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (688 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (688 essais). Vérification mémoire des séries 179 et 180 : aucune erreur, aucun échec.
 
 ### PSD et PSB, ce qui reste
 
