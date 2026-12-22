@@ -1,4 +1,4 @@
-// Filtre › Galerie de filtres… : la fenêtre de Photoshop. À gauche l'aperçu (zoom en bas), au milieu les six
+// Filtre › Galerie de filtres… : l'espace de travail de Photoshop, sur toute la fenêtre. À gauche l'aperçu (zoom en bas), au milieu les six
 // dossiers de filtres avec leurs vignettes, à droite OK et Annuler, la liste de tous les filtres, les réglages du
 // filtre choisi et la pile des calques d'effet (œil, nouveau calque d'effet, supprimer).
 #pragma once

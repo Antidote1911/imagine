@@ -6529,6 +6529,26 @@ or drop a file in the window.</translation>
         <source>Moucheté</source>
         <translation>Speckle</translation>
     </message>
+    <message>
+        <source>Adapter à la vue</source>
+        <translation>Fit in View</translation>
+    </message>
+    <message>
+        <source>Aperçu : %1 ms</source>
+        <translation>Preview: %1 ms</translation>
+    </message>
+    <message>
+        <source>Utilise les couleurs de premier plan et d&apos;arrière-plan.</source>
+        <translation>Uses the foreground and background colors.</translation>
+    </message>
+    <message>
+        <source>Monter le calque d&apos;effet</source>
+        <translation>Move Effect Layer Up</translation>
+    </message>
+    <message>
+        <source>Descendre le calque d&apos;effet</source>
+        <translation>Move Effect Layer Down</translation>
+    </message>
 </context>
 <context>
     <name>Filtre</name>

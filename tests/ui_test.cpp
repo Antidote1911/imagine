@@ -38370,9 +38370,19 @@ private slots:
         // La fenêtre de Photoshop : six dossiers, tous les filtres par ordre alphabétique, le Crayon de couleur la
         // première fois, ses réglages ; un seul calque d'effet, qu'on ne peut pas supprimer
         modal([&](QDialog* dlg) {
-            QTest::qWait(50); // la vue passe à 100 %, comme dans Photoshop
-            QCOMPARE(dlg->windowTitle(), QStringLiteral("Crayon de couleur (100 %)"));
-            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("galleryZoom"))->currentText(), QStringLiteral("100 %"));
+            // Toute la fenêtre, l'image entière dans la vue (400 % au plus)
+            QVERIFY(QTest::qWaitForWindowActive(dlg));
+            QCOMPARE(dlg->geometry(), w.geometry());
+            QCOMPARE(dlg->windowTitle(), QStringLiteral("Crayon de couleur (Motif, 400 %)"));
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("galleryZoom"))->currentText(), QStringLiteral("400 %"));
+            QTest::keyClick(dlg, Qt::Key_1, Qt::ControlModifier);
+            QCOMPARE(dlg->windowTitle(), QStringLiteral("Crayon de couleur (Motif, 100 %)"));
+            QTest::keyClick(dlg, Qt::Key_Minus, Qt::ControlModifier);
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("galleryZoom"))->currentText(), QStringLiteral("66,67 %"));
+            QTest::keyClick(dlg, Qt::Key_0, Qt::ControlModifier);
+            QCOMPARE(dlg->windowTitle(), QStringLiteral("Crayon de couleur (Motif, 400 %)"));
+            QVERIFY(dlg->findChild<QLabel*>(QStringLiteral("galleryUsesColours")));
+            QTRY_VERIFY(dlg->findChild<QLabel*>(QStringLiteral("galleryNote"))->text().startsWith(QStringLiteral("Aperçu")));
             QStringList folders;
             for (int c = 0; c < 6; ++c) folders << dlg->findChild<QToolButton*>(QStringLiteral("galleryFolder%1").arg(c))->text();
             QCOMPARE(folders, (QStringList{QStringLiteral("Artistiques"), QStringLiteral("Contours"), QStringLiteral("Distorsion"),
@@ -38418,6 +38428,26 @@ private slots:
             QVERIFY(!state(dlg).contains(QStringLiteral("visible=0")));
             // Ordre de la pile : Tampon puis Grain
             QVERIFY(state(dlg).indexOf(QStringLiteral("stamp")) < state(dlg).indexOf(QStringLiteral("grain")));
+            // Descendre et Monter ; Espace dans la liste : l'œil ; Ctrl+Z et Ctrl+Maj+Z, pas à pas
+            QVERIFY(QTest::qWaitForWindowActive(dlg));
+            const QString kept = state(dlg);
+            const auto button = [dlg](const char* name) { return dlg->findChild<QToolButton*>(QLatin1String(name)); };
+            QVERIFY(!button("galleryMoveUp")->isEnabled());
+            button("galleryMoveDown")->click();
+            QVERIFY(state(dlg).indexOf(QStringLiteral("stamp")) > state(dlg).indexOf(QStringLiteral("grain")));
+            QCOMPARE(effects->currentRow(), 1);
+            QVERIFY(!button("galleryMoveDown")->isEnabled());
+            QTest::keyClick(effects, Qt::Key_Space);
+            QVERIFY(state(dlg).contains(QStringLiteral("visible=0")));
+            const QString both = state(dlg);
+            QTest::keyClick(effects, Qt::Key_Z, Qt::ControlModifier);
+            QTest::keyClick(effects, Qt::Key_Z, Qt::ControlModifier);
+            QCOMPARE(state(dlg), kept);
+            QTest::keyClick(effects, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+            QTest::keyClick(effects, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(state(dlg), both);
+            QTest::keyClick(effects, Qt::Key_Z, Qt::ControlModifier);
+            QTest::keyClick(effects, Qt::Key_Z, Qt::ControlModifier);
         });
         cmd("filter.filterGallery")->trigger();
         QCOMPARE(label(s), QStringLiteral("Galerie de filtres"));
@@ -38434,6 +38464,23 @@ private slots:
         }, false);
         cmd("filter.filterGallery")->trigger();
         QCOMPARE(s->render(), filtered);
+
+        // Tous les effets masqués : OK n'applique rien
+        {
+            const QVariant stack = QSettings().value(QStringLiteral("filter/gallery"));
+            const int states = s->history().index();
+            modal([&](QDialog* dlg) {
+                auto* effects = dlg->findChild<QListWidget*>(QStringLiteral("galleryEffects"));
+                for (int row : {0, 1}) {
+                    effects->setCurrentRow(row);
+                    QTest::keyClick(effects, Qt::Key_Space);
+                }
+            });
+            cmd("filter.filterGallery")->trigger();
+            QCOMPARE(s->history().index(), states);
+            QCOMPARE(s->render(), filtered);
+            QSettings().setValue(QStringLiteral("filter/gallery"), stack);
+        }
 
         // Dernier filtre : la même pile
         QVERIFY(cmd("filter.lastFilter")->isEnabled());
@@ -38467,11 +38514,53 @@ private slots:
         QSettings().remove(QStringLiteral("filter/gallery"));
         if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty()) {
             modal([&](QDialog* dlg) {
-                QTest::qWait(400);
-                dlg->grab().save(dirPath + QStringLiteral("/galerie-de-filtres.png"));
+                for (const QSize size : {QSize(1366, 768), QSize(1920, 1080)}) {
+                    dlg->parentWidget()->resize(size);
+                    QTest::qWait(400);
+                    dlg->grab().save(QStringLiteral("%1/galerie-de-filtres-%2.png").arg(dirPath).arg(size.width()));
+                }
             }, false);
             cmd("filter.filterGallery")->trigger();
         }
+    }
+
+    // L'aperçu d'une grande image, calculé par bandes : les mêmes pixels qu'OK, un avancement, un abandon rapide
+    void galleryPreviewBands()
+    {
+        QSettings().remove(QStringLiteral("filter/gallery"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(600, 1700, true)->session();
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Motif");
+                for (int y = 0; y < 1700; y += 20)
+                    for (int x = 0; x < 600; x += 20) d.layer(i).pixels.fillRect({x, y, 20, 20}, {static_cast<uint8_t>(x / 3), static_cast<uint8_t>(y / 7), static_cast<uint8_t>((x * y) % 256), 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        std::vector<QColor> shown;
+        const std::vector<QPoint> points{{10, 5}, {300, 383}, {301, 384}, {77, 768}, {200, 1152}, {599, 1699}};
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* view = dlg->findChild<PluginPreview*>(QStringLiteral("galleryPreview"));
+            QSignalSpy progress(view, &PluginPreview::computing);
+            view->setParams(img::json::Value(dlg->findChild<QLineEdit*>(QStringLiteral("galleryState"))->text().toStdString()));
+            QTRY_VERIFY_WITH_TIMEOUT(view->settled(), 20000);
+            QVERIFY(progress.count() >= 2);
+            for (const QPoint& p : points) shown.push_back(view->resultAt(p));
+            dlg->accept();
+        });
+        w.command(QStringLiteral("filter.filterGallery"))->trigger();
+        QCOMPARE(shown.size(), points.size());
+        const img::Layer& l = *s->doc().activeLayer();
+        for (size_t i = 0; i < points.size(); ++i) {
+            const auto p = l.pixelAt(points[i].x(), points[i].y());
+            QVERIFY(std::abs(p.r - shown[i].red()) <= 1 && std::abs(p.g - shown[i].green()) <= 1 && std::abs(p.b - shown[i].blue()) <= 1);
+        }
+        QSettings().remove(QStringLiteral("filter/gallery"));
     }
 
     void galleryMenus()

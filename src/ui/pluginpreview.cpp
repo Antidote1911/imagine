@@ -1,5 +1,6 @@
 #include "pluginpreview.h"
 
+#include "fullwindow.h"
 #include "session.h"
 
 #include "core/document.h"
@@ -148,7 +149,7 @@ QRectF PluginPreview::viewRect(const img::Rect& r, int level) const
 void PluginPreview::fit()
 {
     if (bounds_.empty() || width() < 30 || height() < 30) return;
-    scale_ = std::min({(width() - 20.0) / bounds_.w, (height() - 20.0) / bounds_.h, 1.0 / devicePixelRatioF()});
+    scale_ = std::min({(width() - 20.0) / bounds_.w, (height() - 20.0) / bounds_.h, fitLimit_ / devicePixelRatioF()});
     origin_ = QPointF((width() - bounds_.w * scale_) / 2, (height() - bounds_.h * scale_) / 2);
     fitted_ = true;
     moved();
@@ -311,7 +312,7 @@ void PluginPreview::start(int level, const img::Rect& area, bool refining)
 
 void PluginPreview::finish(Result r)
 {
-    const bool cancelled = job_->cancel;
+    const bool cancelled = job_->cancel, refining = job_->refining;
     job_->thread.join();
     job_.reset();
     if (!cancelled) {
@@ -319,7 +320,9 @@ void PluginPreview::finish(Result r)
         const double mpx = static_cast<double>(r.area.w) * r.area.h * 1e-6;
         if (r.ok && mpx > 0.05) msPerMegapixel_ = r.ms / mpx;
         if (!r.ok) r.image = {}; // l'original ; l'erreur est écrite sur la vue
+        const double ms = r.ms;
         result_ = std::move(r);
+        if (!refining && result_->ok) emit computed(ms);
     }
     if (!wanted_) {
         // Pas d'affinage après une erreur : il échouerait aussi
@@ -334,8 +337,8 @@ void PluginPreview::finish(Result r)
     if (wanted_) next();
 }
 
-// Dans le fil de calcul : ne lit que des membres fixés à la construction
-PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const img::json::Value& params, const std::atomic<bool>& cancel) const
+// Dans le fil de calcul : ne lit que des membres fixés à la construction (computing est livré au fil de l'interface)
+PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const img::json::Value& params, const std::atomic<bool>& cancel)
 {
     Result out;
     out.level = level;
@@ -360,14 +363,50 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
             }
         });
     };
+    out.image = QImage(area.w, area.h, QImage::Format_RGBA8888_Premultiplied);
+    // Comme img::applyFilter : alpha gardé si la transparence est verrouillée, résultat dosé par la sélection
+    uint8_t* bits = out.image.bits();
+    const auto stride = out.image.bytesPerLine();
+    const auto store = [&](const img::Rect& part) { // une bande de area, calculée dans px
+        img::parallelFor(static_cast<size_t>(part.h), [&](size_t y) {
+            const int row = part.y + static_cast<int>(y);
+            const uint8_t* in = source.constScanLine(row) + 4 * part.x;
+            const float* p = &px[(static_cast<size_t>(clip.y) + y) * static_cast<size_t>(context.w) * 4 + static_cast<size_t>(clip.x) * 4];
+            uint8_t* o = bits + static_cast<std::ptrdiff_t>(row - area.y) * stride;
+            std::vector<uint8_t> cover;
+            if (!selection_.empty()) {
+                cover.resize(static_cast<size_t>(part.w) << level);
+                selection_.readRow(bounds_.y + (row << level), bounds_.x + (part.x << level), static_cast<int>(cover.size()), cover.data());
+            }
+            for (int x = 0; x < part.w; ++x, in += 4, p += 4, o += 4) {
+                const float a = keepAlpha_ ? in[3] / 255.0f : std::clamp(p[3], 0.0f, 1.0f);
+                const float s = cover.empty() ? 1.0f : cover[static_cast<size_t>(x) << level] / 255.0f;
+                for (int c = 0; c < 4; ++c) {
+                    const float v = 255 * (c == 3 ? a : p[c] * a);
+                    o[c] = static_cast<uint8_t>(in[c] + (v - in[c]) * s + 0.5f);
+                }
+            }
+        });
+    };
     if (!plugin_) {
         const int overlap = process_.overlap ? std::max(0, process_.overlap(params)) : 0;
         const auto grow = [](int v, int by) { return static_cast<int>(std::clamp<long>(static_cast<long>(v) + by, -(1L << 28), 1L << 28)); };
-        context = intersect({grow(area.x, -overlap), grow(area.y, -overlap), grow(area.w, 2 * overlap), grow(area.h, 2 * overlap)},
-                            {0, 0, source.width(), source.height()});
-        read();
-        clip = area.translated(-context.x, -context.y);
-        process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
+        // Par bandes quand le filtre ne lit pas trop loin : un grand calcul s'arrête vite et montre son avancement
+        const int band = std::max(384, grow(overlap, 3 * overlap));
+        for (int y = 0; y < area.h; y += band) {
+            if (cancel) return out;
+            const img::Rect part{area.x, area.y + y, area.w, area.h - y < band * 3 / 2 ? area.h - y : band};
+            context = intersect({grow(part.x, -overlap), grow(part.y, -overlap), grow(part.w, 2 * overlap), grow(part.h, 2 * overlap)},
+                                {0, 0, source.width(), source.height()});
+            read();
+            clip = part.translated(-context.x, -context.y);
+            process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
+            store(part);
+            if (part.bottom() >= area.bottom()) break;
+            emit computing((part.bottom() - area.y) * 100 / area.h);
+        }
+        out.ok = true;
+        return out;
     } else if (plugin_->filterFactory()) {
         // Un pixel de la pleine taille par pixel affiché (comme FilterFoundry) : x, y, X, Y et src() gardent leur sens
         std::vector<uint8_t> o(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
@@ -429,29 +468,7 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
             });
         }
     }
-    // Comme img::applyFilter : alpha gardé si la transparence est verrouillée, résultat dosé par la sélection
-    out.image = QImage(area.w, area.h, QImage::Format_RGBA8888_Premultiplied);
-    uint8_t* bits = out.image.bits();
-    const auto stride = out.image.bytesPerLine();
-    img::parallelFor(static_cast<size_t>(area.h), [&](size_t y) {
-        const int row = area.y + static_cast<int>(y);
-        const uint8_t* in = source.constScanLine(row) + 4 * area.x;
-        const float* p = &px[(static_cast<size_t>(clip.y) + y) * static_cast<size_t>(context.w) * 4 + static_cast<size_t>(clip.x) * 4];
-        uint8_t* o = bits + static_cast<std::ptrdiff_t>(y) * stride;
-        std::vector<uint8_t> cover;
-        if (!selection_.empty()) {
-            cover.resize(static_cast<size_t>(area.w) << level);
-            selection_.readRow(bounds_.y + (row << level), bounds_.x + (area.x << level), static_cast<int>(cover.size()), cover.data());
-        }
-        for (int x = 0; x < area.w; ++x, in += 4, p += 4, o += 4) {
-            const float a = keepAlpha_ ? in[3] / 255.0f : std::clamp(p[3], 0.0f, 1.0f);
-            const float s = cover.empty() ? 1.0f : cover[static_cast<size_t>(x) << level] / 255.0f;
-            for (int c = 0; c < 4; ++c) {
-                const float v = 255 * (c == 3 ? a : p[c] * a);
-                o[c] = static_cast<uint8_t>(in[c] + (v - in[c]) * s + 0.5f);
-            }
-        }
-    });
+    store(area);
     out.ok = true;
     return out;
 }
@@ -605,6 +622,16 @@ void PluginPreview::mouseDoubleClickEvent(QMouseEvent* e)
 
 void PluginPreview::wheelEvent(QWheelEvent* e)
 {
-    if (e->angleDelta().y() != 0) zoomAt(e->position(), std::pow(1.25, e->angleDelta().y() / 120.0));
+    if (wheelZooms_) {
+        QPointF pan;
+        const double factor = fullwindow::wheel(e, *wheelZooms_, pan);
+        if (factor != 1) {
+            zoomAt(e->position(), factor);
+        } else if (!pan.isNull()) {
+            origin_ += pan;
+            fitted_ = false;
+            moved();
+        }
+    } else if (e->angleDelta().y() != 0) zoomAt(e->position(), std::pow(1.25, e->angleDelta().y() / 120.0));
     e->accept();
 }

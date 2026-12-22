@@ -37,6 +37,9 @@ public:
 
     void setParams(const img::json::Value& params);
     void setEffectShown(bool on); // case Aperçu
+    void setFitLimit(double zoom) { fitLimit_ = zoom; } // 1 : une petite image n'est pas agrandie à l'ouverture
+    // Règle de la molette des espaces de travail (préférence « Zoom avec la molette de défilement ») ; sinon elle zoome
+    void setWheelZooms(bool on) { wheelZooms_ = on; }
     void setCompared(bool on);    // séparateur avant/après ; sans lui, tout l'aperçu montre le résultat
 
     void fit();
@@ -53,6 +56,8 @@ public:
 
 signals:
     void zoomChanged();
+    void computing(int percent); // calcul fourni par bandes : avancement
+    void computed(double ms);    // aperçu de la partie visible rendu
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -89,7 +94,7 @@ private:
     void next();
     void start(int level, const img::Rect& area, bool refining);
     void finish(Result r);
-    Result compute(int level, img::Rect area, const img::json::Value& params, const std::atomic<bool>& cancel) const;
+    Result compute(int level, img::Rect area, const img::json::Value& params, const std::atomic<bool>& cancel);
     void moved();
     bool onSplit(QPointF p) const;
     void drawSide(QPainter& p, const QRectF& clip, bool after) const;
@@ -114,7 +119,8 @@ private:
     double scale_ = 1; // pixels de la vue par pixel du document
     QPointF origin_;
     bool fitted_ = true, effect_ = true, compared_ = true;
-    double split_ = 0.5;
+    double split_ = 0.5, fitLimit_ = 1;
+    std::optional<bool> wheelZooms_;
     enum class Drag { None, Pan, Split } drag_ = Drag::None;
     QPointF from_;
 
