@@ -284,6 +284,8 @@ private slots:
         QStandardPaths::setTestModeEnabled(true); // réglages à part de ceux de l'utilisateur
         MainWindow::keepToolSettings = false;     // chaque fenêtre part des réglages de Photoshop
         QSettings().clear();
+        // Une machine lente ferait passer une touche d’outil brève pour une touche maintenue (200 ms par défaut)
+        QSettings().setValue(QStringLiteral("prefs/springTimingMs"), 2000);
         if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
             QVERIFY2(QDir().mkpath(dir), qPrintable(dir));
     }
@@ -35978,7 +35980,7 @@ private slots:
         QCOMPARE(panel->sets(), before);
         QFile bad(dir.filePath(QStringLiteral("coupe.atn")));
         QVERIFY(bad.open(QIODevice::WriteOnly));
-        bad.write(QByteArray("\0\0\0\x10\0\0\0\x09abcdef", 14));
+        bad.write(QByteArray("\0\0\0\x10\0\0\0\x09" "abcdef", 14));
         bad.close();
         QVERIFY(!panel->loadActions(bad.fileName(), true));
         QCOMPARE(panel->sets(), before);
@@ -37226,8 +37228,13 @@ private slots:
                 if (step == 0) return picker->reject();
                 edit->setText(texture);
                 QMetaObject::invokeMethod(picker, "accept", Qt::QueuedConnection);
-                QTimer::singleShot(40, &w, [&] {
+                // La galerie peut tarder à s’ouvrir dans une construction --sanitize
+                auto* waiting = new QTimer(&w);
+                QObject::connect(waiting, &QTimer::timeout, &w, [&, waiting, tries = 0]() mutable {
                     auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if ((!dlg || !dlg->findChild<QSpinBox*>("gallery_relief")) && ++tries < 500) return;
+                    waiting->stop();
+                    waiting->deleteLater();
                     QVERIFY(dlg);
                     const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
                     galleryShown = true;
@@ -37238,6 +37245,7 @@ private slots:
                     QCOMPARE(surface->currentIndex(), 4);
                     if (step == 2) dlg->accept();
                 });
+                waiting->start(40);
             });
             w.editSmartFilter(0, 0);
             QVERIFY(pickerShown && galleryShown == (step != 0));
