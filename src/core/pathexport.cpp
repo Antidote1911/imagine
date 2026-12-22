@@ -55,13 +55,16 @@ std::string pathsToIllustrator(const std::vector<const Path*>& paths, const std:
         for (const Subpath& sp : path->subpaths) any = any || !sp.knots.empty();
         if (!any) continue;
         s += "%Adobe_Photoshop_Path_Begin:<< /defaultFill false >>\n";
+        PathOp op = PathOp::Combine; // un contour joint porte l'opération de son composant
         for (const Subpath& sp : path->subpaths) {
+            if (sp.op != PathOp::Join) op = sp.op;
             if (sp.knots.empty()) continue;
             s += "*u\n";
-            switch (sp.op) {
+            switch (op) {
             case PathOp::Exclude: s += "%AI3_Note:<< /operation /xor /defaultFill false >>\n"; break;
             case PathOp::Subtract: s += "%AI3_Note:<< /operation /subtract >>\n"; break;
             case PathOp::Intersect: s += "%AI3_Note:<< /operation /intersect >>\n"; break;
+            case PathOp::Join:
             case PathOp::Combine: s += "%AI3_Note:<< /operation /union >>\n"; break;
             }
             s += "1 XR\n" + pt(sp.knots[0].anchor) + " m\n";

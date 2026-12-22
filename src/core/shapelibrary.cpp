@@ -1,4 +1,5 @@
 #include "shapelibrary.h"
+#include "pathoutline.h"
 
 #include <limits>
 #include <algorithm>
@@ -105,7 +106,7 @@ std::optional<Path> parseShape(const std::string& source)
         if (c == ',') c = ' ';
     std::string spaced;
     for (char c : src) {
-        if (c == '!') spaced += " ! ";
+        if (c == '!' || c == '&' || c == '^') spaced += std::string{' ', c, ' '};
         else spaced += c;
     }
     std::istringstream in(spaced);
@@ -140,8 +141,8 @@ std::optional<Path> parseShape(const std::string& source)
     };
     while (i < toks.size() && ok) {
         const std::string t = toks[i++];
-        if (t == "!") {
-            op = PathOp::Subtract;
+        if (t == "!" || t == "&" || t == "^" || t == "+") {
+            op = t == "!" ? PathOp::Subtract : t == "&" ? PathOp::Intersect : t == "^" ? PathOp::Exclude : PathOp::Join;
         } else if (t == "M") {
             finish();
             const double x = num(), y = num();
@@ -198,7 +199,8 @@ std::string shapeToText(const Path& path)
     const auto pt = [](PathPoint p) { return fmt(4, p.x, p.y); };
     for (const Subpath& sub : path.subpaths) {
         if (sub.knots.empty()) continue;
-        if (sub.op == PathOp::Subtract) s += "! ";
+        constexpr const char* marks[] = {"", "! ", "& ", "^ ", "+ "};
+        s += marks[static_cast<size_t>(sub.op)];
         s += "M " + pt(sub.knots[0].anchor);
         const size_t n = sub.knots.size();
         const size_t segs = sub.closed ? n : n - 1;
@@ -289,6 +291,25 @@ Path fitPath(const Path& path, double x, double y, double w, double h, bool keep
     const double x0 = (*b)[0], y0 = (*b)[1];
     mapPath(out, [&](double px, double py) { return std::pair{ox + (px - x0) * sx, oy + (py - y0) * sy}; });
     return out;
+}
+
+Path plainOutlines(const Path& path)
+{
+    auto plain = pathOutline(path, false);
+    if (!plain || plain->empty()) return path;
+    for (Subpath& s : plain->subpaths) {
+        // Les points d'une arête droite, laissés par la découpe, s'en vont
+        const auto same = [](double v, double scale) { return std::abs(v) <= 1e-7 * scale; };
+        for (size_t i = 0; s.knots.size() > 3 && i < s.knots.size();) {
+            const size_t n = s.knots.size();
+            const PathPoint a = s.knots[(i + n - 1) % n].anchor, b = s.knots[i].anchor, c = s.knots[(i + 1) % n].anchor;
+            const double ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y;
+            if (same(ux * vy - uy * vx, std::hypot(ux, uy) * std::hypot(vx, vy)) && ux * vx + uy * vy > 0) s.knots.erase(s.knots.begin() + static_cast<std::ptrdiff_t>(i));
+            else ++i;
+        }
+        s.op = &s == &plain->subpaths.front() ? PathOp::Combine : PathOp::Join;
+    }
+    return *plain;
 }
 
 ShapeRefusal shapeRefusal(const Path& path)

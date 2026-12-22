@@ -4,6 +4,7 @@
 //
 // Petit langage de tracé (le même que PhotoCraft) : « M x y », « L x y… », « C x1 y1 x2 y2 x y… », « Q x1 y1 x y… »,
 // « Z », « O cx cy r » (un cercle), et « ! » devant M ou O pour soustraire ce sous-tracé (les trous).
+// Imagine y ajoute « & » (intersection), « ^ » (exclusion) et « + » (contour joint au composant qui précède).
 #pragma once
 
 #include "path.h"
@@ -32,6 +33,9 @@ std::vector<ShapeGroup> builtinShapes();
 // alerte, et un tracé qui ne fait que soustraire, sans rien dire
 enum class ShapeRefusal { None, Empty, SubtractOnly };
 ShapeRefusal shapeRefusal(const Path& path);
+// Ce qu'Edition › Créer une forme personnalisée enregistre (PhotoCraft #14294) : les opérations appliquées, des contours
+// simples en un seul composant. Un sous-tracé seul, des courbes, un tracé ouvert ou sans surface restent tels quels.
+Path plainOutlines(const Path& path);
 // Le tracé (son cadre de contrôle) posé sur le rectangle (x, y, w, h) ; keep : proportions gardées, centré
 Path fitPath(const Path& path, double x, double y, double w, double h, bool keep);
 

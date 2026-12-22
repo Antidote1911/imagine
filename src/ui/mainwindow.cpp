@@ -2506,11 +2506,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              const img::Path* p = customShapePath(s);
              if (!p) return;
-             const img::ShapeRefusal refusal = img::shapeRefusal(*p);
+             const img::Path path = img::plainOutlines(*p);
+             const img::ShapeRefusal refusal = img::shapeRefusal(path);
              if (refusal == img::ShapeRefusal::Empty)
                  QMessageBox::warning(this, tr("Imagine"), tr("Impossible de définir la forme personnalisée : le tracé est vide."));
              if (refusal != img::ShapeRefusal::None) return;
-             const img::Path path = *p;
              const auto name = askShapeName(this, ShapeLibrary::instance().nextName());
              if (name) ShapeLibrary::instance().add({name->toStdString(), path});
          }}},
@@ -6990,7 +6990,7 @@ static QByteArray writeComponents(const img::Path& path, const std::vector<int>&
     for (size_t n = 0; n < subs.size(); ++n) {
         const img::Subpath& s = path.subpaths[static_cast<size_t>(subs[n])];
         // Le premier composant d'un tracé combine toujours, quelle que soit l'opération inscrite
-        out << s.closed << quint8(subs[n] == 0 ? img::PathOp::Combine : s.op) << quint32(s.knots.size());
+        out << s.closed << quint8(subs[n] == 0 || (n == 0 && s.op == img::PathOp::Join) ? img::PathOp::Combine : s.op) << quint32(s.knots.size());
         for (const img::Knot& k : s.knots) out << k.smooth << k.anchor.x << k.anchor.y << k.in.x << k.in.y << k.out.x << k.out.y;
     }
     return bytes;
@@ -7007,7 +7007,7 @@ static std::vector<img::Subpath> readComponents(const QByteArray& bytes)
         quint8 op = 0;
         quint32 knots = 0;
         in >> s.closed >> op >> knots;
-        s.op = static_cast<img::PathOp>(std::min<quint8>(op, quint8(img::PathOp::Exclude)));
+        s.op = static_cast<img::PathOp>(std::min<quint8>(op, quint8(img::PathOp::Join)));
         for (quint32 i = 0; i < knots && in.status() == QDataStream::Ok; ++i) {
             img::Knot k;
             in >> k.smooth >> k.anchor.x >> k.anchor.y >> k.in.x >> k.in.y >> k.out.x >> k.out.y;
@@ -14192,7 +14192,7 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     const img::Document& d = s->doc();
     const img::Layer* l = d.activeLayer();
     const bool shape = l && l->shape && l->vmask;
-    const bool combine = s->canCombineShapes(false) || (shape && d.selectedLayers().size() <= 1 && l->vmask->path.subpaths.size() > 1);
+    const bool combine = s->canCombineShapes(false) || (shape && d.selectedLayers().size() <= 1 && l->vmask->path.components().size() > 1);
     const auto op = [&](img::PathOp o, const QString& label) {
         v.push_back({QString(), label, [s, o, label] { s->combineShapes(o, label); }, combine});
     };

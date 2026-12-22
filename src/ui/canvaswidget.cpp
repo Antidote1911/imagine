@@ -5246,7 +5246,8 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
             cb = img::pickKnots(*p, knots).controlBounds();
             if ((*cb)[2] <= (*cb)[0] || (*cb)[3] <= (*cb)[1]) {
                 img::Path component;
-                component.subpaths = {p->subpaths[static_cast<size_t>(knots.front().first)]};
+                const auto [first, last] = p->componentOf(static_cast<size_t>(knots.front().first));
+                component.subpaths.assign(p->subpaths.begin() + static_cast<std::ptrdiff_t>(first), p->subpaths.begin() + static_cast<std::ptrdiff_t>(last));
                 cb = component.controlBounds();
             }
         }
@@ -7255,12 +7256,17 @@ CanvasWidget::PathGrab CanvasWidget::componentAt(QPointF pos) const
     const img::Path* p = currentPath();
     if (!p) return {};
     const QPointF d = toDoc(pos);
-    for (int si = static_cast<int>(p->subpaths.size()) - 1; si >= 0; --si) {
-        const img::Subpath& s = p->subpaths[static_cast<size_t>(si)];
-        if (!s.closed) continue;
-        QPolygonF poly;
-        for (const img::PathPoint& q : img::flatten(s, 0.25)) poly << QPointF(q.x, q.y);
-        if (poly.containsPoint(d, Qt::OddEvenFill)) return {si, 0, 3};
+    const auto parts = p->components();
+    for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
+        bool inside = false; // le trou d'un composant n'est pas dans le composant
+        for (size_t si = part->first; si < part->second; ++si) {
+            const img::Subpath& s = p->subpaths[si];
+            if (!s.closed) continue;
+            QPolygonF poly;
+            for (const img::PathPoint& q : img::flatten(s, 0.25)) poly << QPointF(q.x, q.y);
+            inside = inside != poly.containsPoint(d, Qt::OddEvenFill);
+        }
+        if (inside) return {static_cast<int>(part->first), 0, 3};
     }
     return {};
 }
@@ -7312,7 +7318,7 @@ void CanvasWidget::editPointAt(QPointF docPos)
     pathSel_.clear();
     if (*remove) {
         img::deleteKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot));
-        std::erase_if(p->subpaths, [](const img::Subpath& s) { return s.knots.empty(); });
+        img::dropEmptySubpaths(*p);
     } else {
         pathSel_ = {{g.sub, static_cast<int>(img::insertKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot), g.t))}};
     }
@@ -7323,9 +7329,12 @@ void CanvasWidget::editPointAt(QPointF docPos)
 std::vector<int> CanvasWidget::selectedComponents() const
 {
     std::vector<int> subs;
-    if (currentPath())
-        for (const auto& [si, ki] : pathSel_)
-            if (subs.empty() || subs.back() != si) subs.push_back(si);
+    if (const img::Path* p = currentPath())
+        for (const auto& [si, ki] : pathSel_) {
+            if (si < 0 || si >= static_cast<int>(p->subpaths.size()) || (!subs.empty() && subs.back() >= si)) continue;
+            const auto [first, last] = p->componentOf(static_cast<size_t>(si));
+            for (size_t i = first; i < last; ++i) subs.push_back(static_cast<int>(i));
+        }
     return subs;
 }
 
@@ -7344,11 +7353,13 @@ void CanvasWidget::setSelectedSubpathsOp(img::PathOp op)
     img::Path* p = currentPath();
     if (!p || pathSel_.empty()) return;
     bool changed = false;
-    for (const auto& [si, ki] : pathSel_) // le premier composant combine toujours : il garde son opération
-        if (si > 0 && si < static_cast<int>(p->subpaths.size()) && p->subpaths[static_cast<size_t>(si)].op != op) {
-            p->subpaths[static_cast<size_t>(si)].op = op;
+    for (int si : selectedComponents()) { // le premier composant combine toujours : il garde son opération
+        img::Subpath& s = p->subpaths[static_cast<size_t>(si)];
+        if (si > 0 && s.op != op && s.op != img::PathOp::Join) {
+            s.op = op;
             changed = true;
         }
+    }
     if (changed) session_->pathEdited(tr("Modifier l'opération du tracé"));
 }
 
@@ -7473,14 +7484,13 @@ bool CanvasWidget::deleteSelectedPathParts()
     if (tools_->tool == Tool::PathSelection) {
         std::set<int> subs;
         for (const auto& [si, ki] : pathSel_) subs.insert(si);
-        for (auto it = subs.rbegin(); it != subs.rend(); ++it)
-            if (*it < static_cast<int>(p->subpaths.size())) p->subpaths.erase(p->subpaths.begin() + *it);
+        img::eraseSubpaths(*p, [&](size_t i) { return subs.contains(static_cast<int>(i)); });
     } else {
         for (auto it = pathSel_.rbegin(); it != pathSel_.rend(); ++it) {
             const auto [si, ki] = *it;
             if (si < static_cast<int>(p->subpaths.size())) img::deleteKnot(p->subpaths[static_cast<size_t>(si)], static_cast<size_t>(ki));
         }
-        std::erase_if(p->subpaths, [](const img::Subpath& s) { return s.knots.empty(); });
+        img::dropEmptySubpaths(*p);
     }
     pathSel_.clear();
     penSub_ = -1;
@@ -7569,16 +7579,19 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         const auto& knots = p->subpaths[static_cast<size_t>(g.sub)].knots;
         if (!direct) {
             if ((mods & Qt::ShiftModifier) && pathSel_.count({g.sub, 0})) { // Maj sur un composant choisi : il ne l'est plus
-                std::erase_if(pathSel_, [&](const std::pair<int, int>& k) { return k.first == g.sub; });
+                const auto [first, last] = p->componentOf(static_cast<size_t>(g.sub));
+                std::erase_if(pathSel_, [&](const std::pair<int, int>& k) { return k.first >= static_cast<int>(first) && k.first < static_cast<int>(last); });
                 drag_ = Drag::None;
                 update();
                 return;
             }
-            // Tout le sous-tracé ; Maj ajoute ; Alt + glisser déplace une copie des sous-tracés choisis (pathDrag)
+            // Tout le composant ; Maj ajoute ; Alt + glisser déplace une copie des sous-tracés choisis (pathDrag)
             pathOnSelected_ = pathSel_.count({g.sub, 0}) > 0;
             if (!(mods & Qt::ShiftModifier) && !pathOnSelected_) pathSel_.clear();
             pathDuplicate_ = (mods & Qt::AltModifier) && !(mods & (Qt::ShiftModifier | Qt::ControlModifier));
-            for (int ki = 0; ki < static_cast<int>(knots.size()); ++ki) pathSel_.insert({pathGrab_.sub, ki});
+            const auto [first, last] = p->componentOf(static_cast<size_t>(g.sub));
+            for (size_t si = first; si < last; ++si)
+                for (int ki = 0; ki < static_cast<int>(p->subpaths[si].knots.size()); ++ki) pathSel_.insert({static_cast<int>(si), ki});
             pathGrab_.part = 3;
             pathLabel_ = pathDuplicate_ ? tr("Dupliquer le tracé") : tr("Déplacer le tracé");
         } else if (g.part == 0) {
@@ -7669,7 +7682,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             if (!p) return;
             dropLiveShape();
             img::deleteKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot));
-            std::erase_if(p->subpaths, [](const img::Subpath& s) { return s.knots.empty(); });
+            img::dropEmptySubpaths(*p);
             pathSel_.clear();
             session_->pathEdited(tr("Supprimer le point d'ancrage"));
             drag_ = Drag::None;
@@ -7842,12 +7855,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         for (const auto& [si, ki] : pathSel_)
             if (si < static_cast<int>(p->subpaths.size())) subs.insert(si);
         pathSel_.clear();
-        for (int si : subs) {
-            img::Subpath copy = p->subpaths[static_cast<size_t>(si)];
-            const int at = static_cast<int>(p->subpaths.size());
-            for (int ki = 0; ki < static_cast<int>(copy.knots.size()); ++ki) pathSel_.insert({at, ki});
-            if (si == pathGrab_.sub) pathGrab_.sub = at;
-            p->subpaths.push_back(std::move(copy));
+        const std::vector<size_t> sources(subs.begin(), subs.end()), copies = img::duplicateSubpaths(*p, sources);
+        const int grabbed = pathGrab_.sub;
+        for (size_t n = 0; n < copies.size(); ++n) {
+            const int at = static_cast<int>(copies[n]);
+            for (int ki = 0; ki < static_cast<int>(p->subpaths[copies[n]].knots.size()); ++ki) pathSel_.insert({at, ki});
+            if (static_cast<int>(sources[n]) == grabbed) pathGrab_.sub = at;
         }
         pathStart_ = *p;
     }
@@ -8198,16 +8211,24 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         const img::Layer* l = session_->doc().activeLayer();
         const QColor fill = s.fill.isValid() ? s.fill : tools_->foreground;
         const std::optional<img::PathOp> joins = !l || !l->shape ? std::nullopt : shapePressOp_ ? shapePressOp_ : s.newLayer ? std::nullopt : std::optional(tools_->pathOp);
-        // Un trait dont les pointes sont à part ne coupe pas le calque d'un bloc (PhotoCraft)
-        if (joins == img::PathOp::Intersect && tools_->tool == Tool::Line && shape.subpaths.size() > 1) {
-            emit message(tr("Ce trait ne peut pas être intersecté d'un bloc avec le calque de forme : choisissez Nouveau calque."));
-            break;
+        // Dans un calque de forme, les contours de la forme sont réunis avant l'opération : les trous d'une forme
+        // personnalisée ne percent qu'elle, et les pointes d'un trait coupent le calque avec lui (PhotoCraft)
+        std::optional<img::Path> one;
+        if (joins && shape.subpaths.size() > 1 && (tools_->tool == Tool::CustomShape || tools_->tool == Tool::Line)) {
+            one = img::asOneComponent(shape, tools_->tool == Tool::Line && l->vmask ? l->vmask->path.rule : shape.rule);
+            const bool line = tools_->tool == Tool::Line;
+            if (!one && (!line || joins == img::PathOp::Intersect)) {
+                emit message(line ? tr("Ce trait ne peut pas être intersecté d'un bloc avec le calque de forme : choisissez Nouveau calque.")
+                                  : tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque."));
+                break;
+            }
         }
+        const img::Path& added = one ? *one : shape;
         if (joins && l->uid == placedCustomShape_) placedCustomShape_ = 0;
         // L'état porte le nom de l'outil pour le Triangle et le Polygone (PhotoCraft #13320, #25225)
         const QString pressLabel = tools_->tool == Tool::EllipseShape ? tr("Outil Ellipse") : tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : tr("Ajouter une forme");
-        if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(shape, *shapePressOp_, pressLabel);
-        else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(shape, tools_->pathOp, tr("Ajouter une forme"));
+        if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(added, *shapePressOp_, pressLabel);
+        else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(added, tools_->pathOp, tr("Ajouter une forme"));
         else {
             // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres
             // restent modifiables
@@ -8220,10 +8241,11 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
     case ToolState::ShapeMode::Path: {
         const bool fresh = !session_->pathAt(session_->activePath());
         img::Path* p = session_->pathAt(session_->drawingPath());
-        for (img::Subpath sub : shape.subpaths) {
-            sub.op = tools_->pathOp;
-            p->subpaths.push_back(std::move(sub));
-        }
+        // La forme s'ajoute en un seul composant ; à défaut son premier contour prend l'opération, les autres gardent la leur
+        // (PhotoCraft)
+        img::Path added = img::asOneComponent(shape, p->rule).value_or(shape);
+        added.subpaths.front().op = tools_->pathOp;
+        p->subpaths.insert(p->subpaths.end(), std::make_move_iterator(added.subpaths.begin()), std::make_move_iterator(added.subpaths.end()));
         session_->pathEdited(fresh ? tr("Nouveau tracé de travail") : base);
         break;
     }

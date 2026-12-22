@@ -11,8 +11,6 @@ constexpr size_t kRecord = 26;
 enum Selector : uint16_t { ClosedLength = 0, ClosedLinked = 1, ClosedUnlinked = 2, OpenLength = 3, OpenLinked = 4, OpenUnlinked = 5, FillRuleRecord = 6, InitialFill = 8 };
 enum VmskFlag : uint32_t { Invert = 1, NotLinked = 2, Disabled = 4 };
 
-constexpr int kJoin = -1;
-
 int opCode(PathOp op)
 {
     switch (op) {
@@ -20,31 +18,9 @@ int opCode(PathOp op)
     case PathOp::Combine: return 1;
     case PathOp::Subtract: return 2;
     case PathOp::Intersect: return 3;
+    case PathOp::Join: return -1;
     }
     return 1;
-}
-
-double area(const Subpath& s)
-{
-    double a = 0;
-    for (size_t i = 0; i < s.knots.size(); ++i) {
-        const PathPoint &p = s.knots[i].anchor, &q = s.knots[(i + 1) % s.knots.size()].anchor;
-        a += p.x * q.y - q.x * p.y;
-    }
-    return a;
-}
-
-// Contour joint au précédent (trou d'une lettre, par exemple) : rempli avec lui dans Photoshop, seul chez nous. Tourné
-// dans l'autre sens il le perce, dans le même sens il s'y ajoute.
-PathOp joined(const Subpath& head, const Subpath& s)
-{
-    const bool same = (area(head) < 0) == (area(s) < 0);
-    if (same) return head.op;
-    switch (head.op) {
-    case PathOp::Combine: return PathOp::Subtract;
-    case PathOp::Subtract: return PathOp::Combine;
-    default: return PathOp::Exclude;
-    }
 }
 
 Value strokeEnum(const char* type, const char* v) { return Value::enumeration(type, v); }
@@ -54,7 +30,6 @@ Value strokeEnum(const char* type, const char* v) { return Value::enumeration(ty
 Path parsePath(View records, int width, int height, bool* initialFill)
 {
     Path p;
-    std::vector<bool> join;
     if (initialFill) *initialFill = false;
     size_t remaining = 0;
     bool fillSeen = false;
@@ -66,15 +41,13 @@ Path parsePath(View records, int width, int height, bool* initialFill)
             const int op = r.i16();
             Subpath s;
             s.closed = selector == ClosedLength;
-            s.op = op == 0 ? PathOp::Exclude : op == 2 ? PathOp::Subtract : op == 3 ? PathOp::Intersect : PathOp::Combine;
+            s.op = op == 0 ? PathOp::Exclude : op == 2 ? PathOp::Subtract : op == 3 ? PathOp::Intersect : op == -1 && !p.subpaths.empty() ? PathOp::Join : PathOp::Combine;
             p.subpaths.push_back(std::move(s));
-            join.push_back(op == kJoin);
         } else if (selector >= ClosedLinked && selector <= OpenUnlinked) {
             const bool closed = selector <= ClosedUnlinked;
             if (remaining == 0 && (p.subpaths.empty() || p.subpaths.back().closed != closed)) {
-                p.subpaths.emplace_back();
-                p.subpaths.back().closed = closed;
-                join.push_back(true);
+                const PathOp op = p.subpaths.empty() ? PathOp::Combine : PathOp::Join;
+                p.subpaths.push_back({closed, {}, op});
             }
             if (remaining) --remaining;
             const auto point = [&] {
@@ -91,11 +64,6 @@ Path parsePath(View records, int width, int height, bool* initialFill)
             fillSeen = true;
             if (initialFill) *initialFill = r.u16() != 0;
         }
-    }
-    size_t head = 0;
-    for (size_t i = 0; i < p.subpaths.size(); ++i) {
-        if (!join[i] || i == 0) head = i;
-        else p.subpaths[i].op = joined(p.subpaths[head], p.subpaths[i]);
     }
     return p;
 }

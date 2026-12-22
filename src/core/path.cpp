@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace img {
 
@@ -74,6 +75,24 @@ bool Path::empty() const
     return std::all_of(subpaths.begin(), subpaths.end(), [](const Subpath& s) { return s.knots.empty(); });
 }
 
+std::vector<std::pair<size_t, size_t>> Path::components() const
+{
+    std::vector<std::pair<size_t, size_t>> out;
+    for (size_t i = 0; i < subpaths.size(); ++i) {
+        if (i > 0 && subpaths[i].op == PathOp::Join) out.back().second = i + 1;
+        else out.emplace_back(i, i + 1);
+    }
+    return out;
+}
+
+std::pair<size_t, size_t> Path::componentOf(size_t sub) const
+{
+    size_t first = sub, last = sub + 1;
+    while (first > 0 && first < subpaths.size() && subpaths[first].op == PathOp::Join) --first;
+    while (last < subpaths.size() && subpaths[last].op == PathOp::Join) ++last;
+    return {first, last};
+}
+
 std::optional<std::array<double, 4>> Path::controlBounds() const
 {
     std::optional<std::array<double, 4>> b;
@@ -122,7 +141,7 @@ void appendEdges(std::vector<PathEdge>& edges, const std::vector<PathPoint>& pts
 }
 
 // Pour le contour, les polygones partagent un même nombre d'enroulements.
-// Pour le remplissage, chaque sous-tracé a le sien et son opération.
+// Pour le remplissage, chaque sous-tracé a le sien ; pathInterior les réunit par composant.
 std::vector<float> rasterizeEdges(std::vector<PathEdge>& edges, const Path* path, Rect r, Sampling mode)
 {
     std::vector<float> out(static_cast<size_t>(r.w) * static_cast<size_t>(r.h), 0.0f);
@@ -328,7 +347,16 @@ bool deleteSegment(Path& p, size_t sub, size_t k, std::string* why)
         sp.closed = false;
         return true;
     }
-    if (sp.op != PathOp::Combine)
+    const auto cut = [&] {
+        Subpath rest;
+        rest.op = sp.op;
+        rest.knots.assign(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
+        sp.knots.erase(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
+        p.subpaths.insert(p.subpaths.begin() + static_cast<std::ptrdiff_t>(sub) + 1, std::move(rest));
+        return true;
+    };
+    if (sub > 0 && sp.op == PathOp::Join) return cut(); // les deux moitiés restent dans le composant
+    if (sp.op != PathOp::Combine || (sub + 1 < p.subpaths.size() && p.subpaths[sub + 1].op == PathOp::Join))
         return fail("Supprimer ce segment couperait un composant qui soustrait, coupe ou exclut d'autres sous-tracés ; ce n'est pas encore possible.");
     const auto a = knotsBox(sp.knots.begin(), sp.knots.begin() + static_cast<std::ptrdiff_t>(end));
     const auto b = knotsBox(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
@@ -336,12 +364,91 @@ bool deleteSegment(Path& p, size_t sub, size_t k, std::string* why)
     const bool apart = (*a)[2] < (*b)[0] || (*b)[2] < (*a)[0] || (*a)[3] < (*b)[1] || (*b)[3] < (*a)[1];
     if (!apart)
         return fail("Supprimer ce segment couperait le sous-tracé en deux moitiés qui se chevauchent et changerait le remplissage ; ce n'est pas encore possible.");
-    Subpath rest;
-    rest.op = sp.op;
-    rest.knots.assign(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
-    sp.knots.erase(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
-    p.subpaths.insert(p.subpaths.begin() + static_cast<std::ptrdiff_t>(sub) + 1, std::move(rest));
-    return true;
+    return cut();
+}
+
+void eraseSubpaths(Path& p, const std::function<bool(size_t)>& drop)
+{
+    std::vector<Subpath> kept;
+    std::optional<PathOp> lost; // opération du premier sous-tracé retiré de ce composant
+    for (size_t i = 0; i < p.subpaths.size(); ++i) {
+        Subpath& s = p.subpaths[i];
+        const bool head = i == 0 || s.op != PathOp::Join;
+        if (head) lost.reset();
+        if (drop(i)) {
+            if (head) lost = s.op;
+            continue;
+        }
+        if (lost) s.op = std::exchange(lost, std::nullopt).value();
+        if (kept.empty() && s.op == PathOp::Join) s.op = PathOp::Combine;
+        kept.push_back(std::move(s));
+    }
+    p.subpaths = std::move(kept);
+}
+
+void dropEmptySubpaths(Path& p)
+{
+    eraseSubpaths(p, [&](size_t i) { return p.subpaths[i].knots.empty(); });
+}
+
+std::vector<size_t> duplicateSubpaths(Path& p, std::vector<size_t> subs)
+{
+    std::erase_if(subs, [&](size_t i) { return i >= p.subpaths.size(); });
+    std::vector<size_t> at;
+    for (size_t n = 0; n < subs.size(); ++n) {
+        Subpath copy = p.subpaths[subs[n]];
+        if (copy.op == PathOp::Join) {
+            // Les sous-tracés joints vides ne séparent pas les copies
+            bool follows = n > 0;
+            for (size_t i = n > 0 ? subs[n - 1] + 1 : 0; follows && i < subs[n]; ++i)
+                follows = p.subpaths[i].op == PathOp::Join && p.subpaths[i].knots.empty();
+            if (!follows) copy.op = p.subpaths[p.componentOf(subs[n]).first].op;
+            if (!follows && copy.op == PathOp::Join) copy.op = PathOp::Combine;
+        }
+        at.push_back(p.subpaths.size());
+        p.subpaths.push_back(std::move(copy));
+    }
+    return at;
+}
+
+std::optional<Path> asOneComponent(const Path& outline, FillRule rule)
+{
+    if (outline.subpaths.size() < 2) return std::nullopt;
+    const auto clockwise = [](const Subpath& s) {
+        const auto pts = flatten(s, 0.25);
+        double twice = 0;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            const PathPoint &a = pts[i], &b = pts[(i + 1) % pts.size()];
+            twice += a.x * b.y - b.x * a.y;
+        }
+        return twice > 0;
+    };
+    Path joined = outline;
+    joined.rule = rule;
+    const bool outer = clockwise(joined.subpaths.front());
+    for (size_t i = 1; i < joined.subpaths.size(); ++i) {
+        Subpath& s = joined.subpaths[i];
+        if (s.op == PathOp::Join) continue;
+        if (s.op != PathOp::Combine && s.op != PathOp::Subtract) return std::nullopt;
+        if (clockwise(s) != (outer == (s.op == PathOp::Combine))) {
+            std::reverse(s.knots.begin(), s.knots.end());
+            for (Knot& k : s.knots) std::swap(k.in, k.out);
+        }
+        s.op = PathOp::Join;
+    }
+    // Les deux surfaces se comparent à une petite taille fixe
+    const auto b = outline.controlBounds();
+    if (!b) return std::nullopt;
+    constexpr int side = 128;
+    const double w = std::max((*b)[2] - (*b)[0], 1e-9), h = std::max((*b)[3] - (*b)[1], 1e-9), k = side / std::max(w, h);
+    const auto cover = [&](Path p) {
+        mapPath(p, [&](double x, double y) { return std::pair{(x - (*b)[0]) * k + (side - w * k) / 2, (y - (*b)[1]) * k + (side - h * k) / 2}; });
+        return pathCoverage(p, {0, 0, side, side});
+    };
+    const auto before = cover(outline), after = cover(joined);
+    for (size_t i = 0; i < before.size(); ++i)
+        if (std::abs(before[i] - after[i]) > 0.5f) return std::nullopt;
+    return joined;
 }
 
 Mask pathMask(const Path& p, int width, int height, bool antialias)
@@ -505,34 +612,55 @@ double edgeOf(const std::array<double, 4>& b, PathAlign how)
 
 bool horizontalAxis(PathAlign how) { return how == PathAlign::Left || how == PathAlign::HCenter || how == PathAlign::Right; }
 
-std::vector<size_t> validSubs(const Path& p, const std::vector<size_t>& subs)
+// Les composants des sous-tracés choisis, chacun une fois
+using Component = std::pair<size_t, size_t>;
+std::vector<Component> validSubs(const Path& p, const std::vector<size_t>& subs)
 {
-    std::vector<size_t> out;
-    for (size_t i : subs)
-        if (i < p.subpaths.size() && !p.subpaths[i].knots.empty() && std::find(out.begin(), out.end(), i) == out.end()) out.push_back(i);
+    std::vector<Component> out;
+    for (size_t i : subs) {
+        if (i >= p.subpaths.size() || p.subpaths[i].knots.empty()) continue;
+        const Component c = p.componentOf(i);
+        if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
+    }
     return out;
+}
+
+std::array<double, 4> componentBounds(const Path& p, Component c)
+{
+    std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
+    for (size_t i = c.first; i < c.second; ++i) {
+        if (p.subpaths[i].knots.empty()) continue;
+        const auto s = subpathBounds(p.subpaths[i]);
+        b = {std::min(b[0], s[0]), std::min(b[1], s[1]), std::max(b[2], s[2]), std::max(b[3], s[3])};
+    }
+    return b;
+}
+
+void moveComponent(Path& p, Component c, double dx, double dy)
+{
+    for (size_t i = c.first; i < c.second; ++i) moveSubpath(p.subpaths[i], dx, dy);
 }
 
 } // namespace
 
 bool alignSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how, const std::array<double, 4>* frame)
 {
-    const std::vector<size_t> ids = validSubs(p, subs);
+    const std::vector<Component> ids = validSubs(p, subs);
     if (ids.empty() || (!frame && ids.size() < 2)) return false;
     std::array<double, 4> f{1e300, 1e300, -1e300, -1e300};
     if (frame) f = *frame;
     else
-        for (size_t i : ids) {
-            const auto b = subpathBounds(p.subpaths[i]);
+        for (const Component& i : ids) {
+            const auto b = componentBounds(p, i);
             f = {std::min(f[0], b[0]), std::min(f[1], b[1]), std::max(f[2], b[2]), std::max(f[3], b[3])};
         }
     const double target = edgeOf(f, how);
     bool moved = false;
-    for (size_t i : ids) {
-        const double d = target - edgeOf(subpathBounds(p.subpaths[i]), how);
+    for (const Component& i : ids) {
+        const double d = target - edgeOf(componentBounds(p, i), how);
         if (std::abs(d) < 1e-9) continue;
-        if (horizontalAxis(how)) moveSubpath(p.subpaths[i], d, 0);
-        else moveSubpath(p.subpaths[i], 0, d);
+        if (horizontalAxis(how)) moveComponent(p, i, d, 0);
+        else moveComponent(p, i, 0, d);
         moved = true;
     }
     return moved;
@@ -540,18 +668,18 @@ bool alignSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how, cons
 
 bool distributeSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how)
 {
-    std::vector<size_t> ids = validSubs(p, subs);
+    std::vector<Component> ids = validSubs(p, subs);
     if (ids.size() < 3) return false;
-    std::vector<std::pair<double, size_t>> order;
-    for (size_t i : ids) order.emplace_back(edgeOf(subpathBounds(p.subpaths[i]), how), i);
+    std::vector<std::pair<double, Component>> order;
+    for (const Component& i : ids) order.emplace_back(edgeOf(componentBounds(p, i), how), i);
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     const double first = order.front().first, last = order.back().first, step = (last - first) / static_cast<double>(order.size() - 1);
     bool moved = false;
     for (size_t n = 1; n + 1 < order.size(); ++n) {
         const double d = first + step * static_cast<double>(n) - order[n].first;
         if (std::abs(d) < 1e-9) continue;
-        if (horizontalAxis(how)) moveSubpath(p.subpaths[order[n].second], d, 0);
-        else moveSubpath(p.subpaths[order[n].second], 0, d);
+        if (horizontalAxis(how)) moveComponent(p, order[n].second, d, 0);
+        else moveComponent(p, order[n].second, 0, d);
         moved = true;
     }
     return moved;
@@ -559,11 +687,11 @@ bool distributeSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how)
 
 bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal)
 {
-    std::vector<size_t> ids = validSubs(p, subs);
+    std::vector<Component> ids = validSubs(p, subs);
     if (ids.size() < 3) return false;
     const int lo = horizontal ? 0 : 1, hi = horizontal ? 2 : 3;
-    std::vector<std::pair<std::array<double, 4>, size_t>> order;
-    for (size_t i : ids) order.emplace_back(subpathBounds(p.subpaths[i]), i);
+    std::vector<std::pair<std::array<double, 4>, Component>> order;
+    for (const Component& i : ids) order.emplace_back(componentBounds(p, i), i);
     std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return a.first[lo] < b.first[lo]; });
     double total = 0;
     for (const auto& [b, i] : order) total += b[hi] - b[lo];
@@ -574,8 +702,8 @@ bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal
     for (size_t n = 1; n + 1 < order.size(); ++n) {
         const double d = at - order[n].first[lo];
         if (std::abs(d) > 1e-9) {
-            if (horizontal) moveSubpath(p.subpaths[order[n].second], d, 0);
-            else moveSubpath(p.subpaths[order[n].second], 0, d);
+            if (horizontal) moveComponent(p, order[n].second, d, 0);
+            else moveComponent(p, order[n].second, 0, d);
             moved = true;
         }
         at += order[n].first[hi] - order[n].first[lo] + gap;
@@ -585,10 +713,12 @@ bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal
 
 std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, int how)
 {
-    const size_t n = p.subpaths.size();
+    const auto parts = p.components();
+    const size_t n = parts.size();
     std::vector<bool> chosen(n, false);
     for (size_t i : subs)
-        if (i < n) chosen[i] = true;
+        for (size_t c = 0; c < n; ++c)
+            if (i >= parts[c].first && i < parts[c].second) chosen[c] = true;
     // L'ordre des indices : on déplace des indices, puis on refait la liste
     std::vector<size_t> order(n);
     for (size_t i = 0; i < n; ++i) order[i] = i;
@@ -606,14 +736,18 @@ std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, in
             if (chosen[order[k]] && !chosen[order[k - 1]]) std::swap(order[k - 1], order[k]);
     }
     std::vector<Subpath> next;
-    next.reserve(n);
-    for (size_t i : order) next.push_back(p.subpaths[i]);
+    next.reserve(p.subpaths.size());
+    std::vector<size_t> where(p.subpaths.size());
+    for (size_t c : order)
+        for (size_t i = parts[c].first; i < parts[c].second; ++i) {
+            where[i] = next.size();
+            next.push_back(p.subpaths[i]);
+            if (i == 0 && next.back().op == PathOp::Join) next.back().op = PathOp::Combine;
+        }
     p.subpaths = std::move(next);
-    std::vector<size_t> where(n);
-    for (size_t k = 0; k < n; ++k) where[order[k]] = k;
     std::vector<size_t> out;
     for (size_t i : subs)
-        if (i < n) out.push_back(where[i]);
+        if (i < where.size()) out.push_back(where[i]);
     return out;
 }
 

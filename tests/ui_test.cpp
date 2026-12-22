@@ -34043,6 +34043,68 @@ private slots:
         {
             auto* picker = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
             QVERIFY(picker);
+            // Une forme à trou s'ajoute à un calque de forme en un seul composant (PhotoCraft PathOp::Join)
+            {
+                const ShapeLibrary& lib = ShapeLibrary::instance();
+                const auto pick = [&](const QString& name) {
+                    for (size_t g = 0; g < lib.groups().size(); ++g)
+                        for (size_t i = 0; i < lib.groups()[g].items.size(); ++i)
+                            if (QString::fromStdString(lib.groups()[g].items[i].name) == name) {
+                                picker->choose(int(g), int(i));
+                                return true;
+                            }
+                    return false;
+                };
+                const int start = s->history().index();
+                s->setActiveLayer(0);
+                w.setTool(Tool::Rectangle);
+                w.tools().shape.fill = QColor(0, 0, 255);
+                drag({10, 100}, {110, 190}, {}, false);
+                QVERIFY(pick(QStringLiteral("Anneau")));
+                const int count = d.layerCount();
+                drag({60, 140}, {90, 170}, Qt::AltModifier);
+                const auto& subs = d.activeLayer()->vmask->path.subpaths;
+                QCOMPARE(d.layerCount(), count);
+                QCOMPARE(subs.size(), size_t(3));
+                QVERIFY(subs[1].op == img::PathOp::Subtract && subs[2].op == img::PathOp::Join);
+                d.composite({60, 140, 1, 1}, px, 4); // le centre de l'anneau reste plein
+                QVERIFY(px[2] == 255 && px[0] == 0);
+                d.composite({60, 114, 1, 1}, px, 4);
+                QVERIFY(px[0] == 255);
+                // La Sélection de tracé prend, copie et supprime l'anneau entier
+                w.setTool(Tool::PathSelection);
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({60, 114}).toPoint());
+                size_t knots = subs[1].knots.size() + subs[2].knots.size();
+                QCOMPARE(canvas->pathSelection().size(), knots);
+                QTest::keyClick(canvas, Qt::Key_Delete);
+                QCOMPARE(d.activeLayer()->vmask->path.subpaths.size(), size_t(1));
+                s->undo();
+                // Un trait à pointes coupe le calque d'un bloc
+                w.setTool(Tool::Line);
+                auto& set = w.tools().shape;
+                const auto keep = set;
+                set.weight = 4;
+                set.arrowStart = set.arrowEnd = true; // des têtes qui se chevauchent : plusieurs contours
+                set.arrowWidth = 16;
+                set.arrowLength = 40;
+                set.arrowConcavity = -50;
+                drag({60, 180}, {100, 180}, Qt::ShiftModifier | Qt::AltModifier);
+                const auto& cut = d.activeLayer()->vmask->path;
+                QCOMPARE(cut.components().size(), size_t(3));
+                QVERIFY(cut.subpaths[3].op == img::PathOp::Intersect && cut.subpaths[4].op == img::PathOp::Join);
+                d.composite({80, 180, 1, 1}, px, 4);
+                QVERIFY(px[2] == 255 && px[0] == 0);
+                d.composite({62, 173, 1, 1}, px, 4);
+                QVERIFY(px[0] == 255);
+                s->undo();
+                set = keep;
+                // Le croissant changerait de surface : refusé
+                QVERIFY(pick(QStringLiteral("Croissant de lune")));
+                drag({60, 140}, {90, 170}, Qt::AltModifier);
+                QCOMPARE(d.activeLayer()->vmask->path.subpaths.size(), size_t(3));
+                w.tools().shape.fill = QColor();
+                while (s->history().index() > start) s->undo();
+            }
             picker->choose(1, 0); // Flèches › Flèche droite
             QCOMPARE(w.tools().tool, Tool::CustomShape);
             drag({20, 100}, {120, 140});

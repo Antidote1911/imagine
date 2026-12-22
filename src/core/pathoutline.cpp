@@ -122,7 +122,7 @@ std::optional<Path> pathOutline(const Path& path, bool forStroke)
     if (forStroke && path.subpaths.size() == 2) {
         const auto op = path.subpaths[1].op;
         if (op == PathOp::Exclude) return {}; // le contour suit les deux tracés
-        if (op == PathOp::Combine) {
+        if (op == PathOp::Combine || op == PathOp::Join) {
             // Si les formes sont seulement juxtaposées, Photoshop garde leur séparation.
             const auto a = subpathBounds(path.subpaths[0]), b = subpathBounds(path.subpaths[1]);
             if (a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]) return {};

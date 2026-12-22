@@ -6879,7 +6879,7 @@ bool Session::addToShapeLayer(const img::Path& shape, img::PathOp op, const QStr
     img::Layer* l = doc_.activeLayer();
     if (!l || !l->vmask || shape.empty()) return false;
     for (img::Subpath s : shape.subpaths) {
-        s.op = op;
+        if (s.op != img::PathOp::Join) s.op = op; // un contour joint suit son composant
         l->vmask->path.subpaths.push_back(std::move(s));
     }
     doc_.activePath = kLayerPath;
@@ -6936,7 +6936,8 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
             const auto& subs = doc_.layer(ids[n]).vmask->path.subpaths;
             for (size_t j = 0; j < subs.size(); ++j) {
                 img::Subpath sp = subs[j];
-                sp.op = op ? *op : j == 0 ? img::PathOp::Combine : sp.op;
+                if (j == 0) sp.op = op.value_or(img::PathOp::Combine);
+                else if (op && sp.op != img::PathOp::Join) sp.op = *op;
                 path.subpaths.push_back(std::move(sp));
             }
         }
@@ -6962,7 +6963,8 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
         }
         img::Path& path = l->vmask->path;
         if (op) {
-            for (size_t j = 1; j < path.subpaths.size(); ++j) path.subpaths[j].op = *op;
+            for (size_t j = 1; j < path.subpaths.size(); ++j)
+                if (path.subpaths[j].op != img::PathOp::Join) path.subpaths[j].op = *op;
         } else {
             if (l->allLocks() & (img::LockPixels | img::LockAll)) return false;
             path = img::bakePath(path);

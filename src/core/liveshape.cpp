@@ -37,7 +37,7 @@ bool samePath(const Path& made, const Path& path, double tol)
     const auto near = [tol](const PathPoint& a, const PathPoint& b) { return std::abs(a.x - b.x) <= tol && std::abs(a.y - b.y) <= tol; };
     for (size_t i = 0; i < made.subpaths.size(); ++i) {
         const Subpath &m = made.subpaths[i], &p = path.subpaths[i];
-        if (m.closed != p.closed || m.op != p.op || m.knots.size() != p.knots.size()) return false;
+        if (m.closed != p.closed || (m.op != p.op && !(m.op == PathOp::Combine && p.op == PathOp::Join)) || m.knots.size() != p.knots.size()) return false;
         for (size_t k = 0; k < m.knots.size(); ++k)
             if (!near(m.knots[k].anchor, p.knots[k].anchor) || !near(m.knots[k].in, p.knots[k].in) || !near(m.knots[k].out, p.knots[k].out)) return false;
     }

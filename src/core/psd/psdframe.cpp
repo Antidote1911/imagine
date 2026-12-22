@@ -6,12 +6,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace img::psd {
 namespace {
 using J = json::Value;
 constexpr size_t kMaxFrameBytes = 8 << 20;
-constexpr const char* ops[] = {"Combine", "Subtract", "Intersect", "Exclude"};
+constexpr const char* ops[] = {"Combine", "Subtract", "Intersect", "Exclude", "Join"};
 constexpr const char* aligns[] = {"Inside", "Center", "Outside"};
 constexpr const char* caps[] = {"Butt", "Round", "Square"};
 constexpr const char* joins[] = {"Miter", "Round", "Bevel"};
@@ -95,8 +96,9 @@ std::optional<Descriptor> framePath(const Path& path)
         return Value::obj(Descriptor("Pnt ").with("Hrzn", Value::unit("#Pxl", p.x)).with("Vrtc", Value::unit("#Pxl", p.y)));
     };
     constexpr const char* operations[] = {"Add ", "Sbtr", "Intr", "xor"};
-    std::vector<Value> components;
-    size_t count = 0;
+    // Un composant : une opération et ses sous-tracés, remplis ensemble
+    std::vector<Value> components, parts;
+    size_t count = 0, at = 0;
     for (const Subpath& sub : path.subpaths) {
         count += sub.knots.size();
         if (!sub.closed || sub.knots.empty() || count > 16384) return {};
@@ -110,9 +112,13 @@ std::optional<Descriptor> framePath(const Path& path)
         }
         Descriptor part("Sbpl");
         part.with("Clsp", Value::boolean(true)).with("Pts ", Value::listOf(std::move(knots)));
+        parts.push_back(Value::obj(std::move(part)));
+        const auto [first, last] = path.componentOf(at++);
+        if (at < last) continue;
+        const PathOp op = path.subpaths[first].op;
         Descriptor component("PaCm");
-        component.with("shapeOperation", Value::enumeration("shapeOperation", operations[int(sub.op)]))
-            .with("SbpL", Value::listOf({Value::obj(std::move(part))}));
+        component.with("shapeOperation", Value::enumeration("shapeOperation", operations[op == PathOp::Join ? 0 : int(op)]))
+            .with("SbpL", Value::listOf(std::exchange(parts, {})));
         components.push_back(Value::obj(std::move(component)));
     }
     Descriptor d("pathClass");

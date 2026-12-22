@@ -2983,6 +2983,10 @@
         <source>R : %1 px</source>
         <translation>R: %1 px</translation>
     </message>
+    <message>
+        <source>Cette forme personnalisée ne peut pas s&apos;ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque.</source>
+        <translation>This custom shape cannot be added to a shape layer with a path operation: choose New Layer.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

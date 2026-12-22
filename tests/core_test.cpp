@@ -14418,6 +14418,86 @@ static void testShapeLibrary()
     CHECK(b2 && std::abs((*b2)[0] - 60) < 1e-9 && std::abs((*b2)[2] - 140) < 1e-9);
 }
 
+// Contours joints au composant qui précède (PathOp::Join de PhotoCraft, opération -1 des PSD)
+static void testJoinedSubpaths()
+{
+    const Rect r{0, 0, 100, 100};
+    const auto at = [](const std::vector<float>& c, int x, int y) { return c[static_cast<size_t>(y) * 100 + static_cast<size_t>(x)]; };
+    const Path ring = *parseShape("O 50 50 40 ! O 50 50 20");
+    const auto one = asOneComponent(ring, FillRule::NonZero);
+    CHECK(one && one->subpaths.size() == 2 && one->subpaths[1].op == PathOp::Join && one->components().size() == 1);
+    CHECK(pathCoverage(*one, r) == pathCoverage(ring, r));
+    // Le croissant dépasse la forme qu'il entame ; une intersection et un contour seul restent tels quels
+    CHECK(!asOneComponent(*parseShape("O 45 50 45 ! O 66 40 38"), FillRule::NonZero));
+    CHECK(!asOneComponent(*parseShape("O 45 50 45 & O 66 40 38"), FillRule::NonZero));
+    CHECK(!asOneComponent(rectShape(0, 0, 9, 9), FillRule::NonZero));
+    // L'anneau, comme un seul composant, est soustrait, intersecté ou exclu avec son trou
+    const auto with = [&](PathOp op) {
+        Path p = rectShape(0, 0, 100, 60);
+        p.subpaths.insert(p.subpaths.end(), one->subpaths.begin(), one->subpaths.end());
+        p.subpaths[1].op = op;
+        return p;
+    };
+    const auto minus = pathCoverage(with(PathOp::Subtract), r), both = pathCoverage(with(PathOp::Intersect), r), either = pathCoverage(with(PathOp::Exclude), r);
+    CHECK(at(minus, 50, 20) == 0 && at(minus, 50, 50) == 1 && at(minus, 5, 5) == 1 && at(minus, 50, 80) == 0);
+    CHECK(at(both, 50, 20) == 1 && at(both, 50, 50) == 0 && at(both, 5, 5) == 0 && at(both, 50, 80) == 0);
+    CHECK(at(either, 50, 20) == 0 && at(either, 50, 50) == 1 && at(either, 50, 80) == 1);
+    for (PathOp op : {PathOp::Combine, PathOp::Subtract, PathOp::Intersect, PathOp::Exclude}) {
+        const auto before = pathCoverage(with(op), r), baked = pathCoverage(bakePath(with(op)), r);
+        double diff = 0;
+        for (size_t i = 0; i < before.size(); ++i) diff += std::abs(before[i] - baked[i]);
+        CHECK(diff < 60); // courbes redécoupées : quelques bords
+    }
+    const Path two = with(PathOp::Subtract);
+    CHECK(two.components() == (std::vector<std::pair<size_t, size_t>>{{0, 1}, {1, 3}}) && (two.componentOf(2) == std::pair<size_t, size_t>(1, 3)));
+    // Supprimer la tête d'un composant : le suivant prend son opération ; le premier du tracé combine
+    Path p = two;
+    eraseSubpaths(p, [](size_t i) { return i == 1; });
+    CHECK(p.subpaths.size() == 2 && p.subpaths[1].op == PathOp::Subtract);
+    p = *one;
+    eraseSubpaths(p, [](size_t i) { return i == 0; });
+    CHECK(p.subpaths.size() == 1 && p.subpaths[0].op == PathOp::Combine);
+    // Copier tout le composant le garde uni ; son trou seul devient un composant
+    p = two;
+    CHECK(duplicateSubpaths(p, {1, 2}) == (std::vector<size_t>{3, 4}) && p.subpaths[3].op == PathOp::Subtract && p.subpaths[4].op == PathOp::Join);
+    p = two;
+    CHECK(duplicateSubpaths(p, {2}) == std::vector<size_t>{3} && p.subpaths[3].op == PathOp::Subtract);
+    // Aligner et disposer déplacent le composant entier
+    p = two;
+    const std::array<double, 4> frame{0, 0, 100, 100};
+    CHECK(alignSubpaths(p, {2}, PathAlign::Left, &frame) && std::abs(subpathBounds(p.subpaths[1])[0]) < 1e-6 && std::abs(subpathBounds(p.subpaths[2])[0] - 20) < 1e-6);
+    p = two;
+    CHECK(arrangeSubpaths(p, {0}, 1).size() == 1 && p.components().size() == 2);
+    for (const auto& [first, last] : p.components()) CHECK(p.subpaths[first].op != PathOp::Join && (last - first == 1 || p.subpaths[first + 1].op == PathOp::Join));
+    // PSD et .imagine : la jointure revient ; un premier contour joint combine
+    const auto back = psd::parseVectorMask(psd::writeVectorMask(VectorMask{two}, 100, 100), 100, 100);
+    CHECK(back && back->path.subpaths.size() == 3 && back->path.subpaths[1].op == PathOp::Subtract && back->path.subpaths[2].op == PathOp::Join);
+    if (back) {
+        const auto cover = pathCoverage(back->path, r);
+        CHECK(at(cover, 50, 20) == 0 && at(cover, 50, 50) == 1 && at(cover, 5, 5) == 1);
+    }
+    Document d(100, 100);
+    d.addLayer("Calque 1");
+    d.paths.push_back({"Tracé 1", two, false});
+    Document read;
+    std::string err;
+    const auto bytes = encodeDocument(d);
+    CHECK(decodeDocument(bytes.data(), bytes.size(), read, err) && read.paths.size() == 1 && read.paths[0].path == two);
+    CHECK(decodePath(encodePath(two)) == two);
+    // Le texte des formes garde chaque opération
+    for (PathOp op : {PathOp::Combine, PathOp::Subtract, PathOp::Intersect, PathOp::Exclude}) {
+        const auto text = parseShape(shapeToText(with(op)));
+        CHECK(text && text->subpaths.size() == 3 && text->subpaths[1].op == op && text->subpaths[2].op == PathOp::Join);
+    }
+    // Créer une forme personnalisée enregistre des contours simples, en un composant (PhotoCraft #14294)
+    Path squares = rectShape(10, 10, 60, 60);
+    squares.subpaths.push_back(rectShape(20, 20, 20, 20).subpaths[0]);
+    squares.subpaths[1].op = PathOp::Subtract;
+    const Path plain = plainOutlines(squares);
+    CHECK(plain.subpaths.size() == 2 && plain.components().size() == 1 && pathCoverage(plain, r) == pathCoverage(squares, r));
+    CHECK(plainOutlines(ring) == ring && plainOutlines(rectShape(1, 2, 3, 4)) == rectShape(1, 2, 3, 4));
+}
+
 static void testTextLayers()
 {
     TextContent t;
@@ -30439,6 +30519,7 @@ int main()
     testLiveShapes();
     testShapeRefusal();
     testShapeLibrary();
+    testJoinedSubpaths();
     testTextLayers();
     testTextNamesAndScale();
     testTextRanges();

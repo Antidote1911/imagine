@@ -241,7 +241,8 @@ bool readPsdLayer(Reader& r, Layer& layer)
     return true;
 }
 
-// Un tracé : règle, sous-tracés, points (ancrage et tangentes en doubles, lisse)
+// Un tracé : règle, sous-tracés, points (ancrage et tangentes en doubles, lisse). L'opération 4 (sous-tracé joint à son
+// composant) est lue « Exclure » par les anciennes versions : le trou d'une forme y reste un trou.
 void writePath(Writer& w, const Path& p)
 {
     const auto real = [&](double v) {
@@ -279,7 +280,7 @@ bool readPath(Reader& c, Path& p)
     for (uint32_t j = 0; j < subs && c.ok(); ++j) {
         Subpath s;
         s.closed = c.u8() != 0;
-        s.op = static_cast<PathOp>(std::min<uint8_t>(c.u8(), 3));
+        s.op = static_cast<PathOp>(std::min<uint8_t>(c.u8(), static_cast<uint8_t>(PathOp::Join)));
         const uint32_t knots = c.u32();
         if (knots > c.left() / 49) return false;
         for (uint32_t k = 0; k < knots && c.ok(); ++k) {

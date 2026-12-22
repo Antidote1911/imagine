@@ -9,9 +9,13 @@ namespace img {
 inline bool pathInterior(const Path& path, const std::vector<int>& winding)
 {
     bool inside = false;
-    for (size_t i = 0; i < winding.size(); ++i) {
-        const bool v = path.rule == FillRule::NonZero ? winding[i] != 0 : (winding[i] & 1) != 0;
-        switch (i == 0 ? PathOp::Combine : path.subpaths[i].op) {
+    for (size_t i = 0; i < winding.size();) {
+        const PathOp op = i == 0 ? PathOp::Combine : path.subpaths[i].op;
+        int w = winding[i];
+        while (++i < winding.size() && path.subpaths[i].op == PathOp::Join) w += winding[i];
+        const bool v = path.rule == FillRule::NonZero ? w != 0 : (w & 1) != 0;
+        switch (op) {
+        case PathOp::Join:
         case PathOp::Combine: inside = inside || v; break;
         case PathOp::Subtract: inside = inside && !v; break;
         case PathOp::Intersect: inside = inside && v; break;

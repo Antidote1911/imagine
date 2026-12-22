@@ -3,8 +3,10 @@
 // Le segment i va de l'ancrage du point i, par sa tangente de sortie et la tangente d'entrée du point i + 1, à
 // l'ancrage du point i + 1 ; un sous-tracé fermé ajoute le segment qui revient au premier point. Un point dont
 // les tangentes sont sur l'ancrage est un sommet entre segments droits.
-// Remplissage : chaque sous-tracé est rempli seul (règle du tracé), puis combiné dans l'ordre au résultat par
-// son opération ; le premier sous-tracé agit toujours comme « Combiner » (règle de Photoshop).
+// Remplissage : chaque composant est rempli seul (règle du tracé), puis combiné dans l'ordre au résultat par
+// l'opération de son premier sous-tracé ; le premier composant agit toujours comme « Combiner » (règle de Photoshop).
+// Un composant est un sous-tracé et ceux qui le suivent avec PathOp::Join : leurs enroulements s'ajoutent, un contour
+// tourné dans l'autre sens y perce un trou (formes personnalisées, opération -1 des PSD).
 #pragma once
 
 #include "mask.h"
@@ -30,7 +32,7 @@ struct Knot {
     bool operator==(const Knot&) const = default;
 };
 
-enum class PathOp : uint8_t { Combine, Subtract, Intersect, Exclude };
+enum class PathOp : uint8_t { Combine, Subtract, Intersect, Exclude, Join }; // rangs enregistrés dans les fichiers
 enum class FillRule : uint8_t { NonZero, EvenOdd };
 
 struct Subpath {
@@ -44,6 +46,9 @@ struct Path {
     std::vector<Subpath> subpaths;
     FillRule rule = FillRule::NonZero;
     bool empty() const;
+    // Composants : les sous-tracés [début, fin) remplis ensemble
+    std::vector<std::pair<size_t, size_t>> components() const;
+    std::pair<size_t, size_t> componentOf(size_t sub) const;
     // Rectangle des ancrages et des tangentes (x0, y0, x1, y1), qui contient la courbe
     std::optional<std::array<double, 4>> controlBounds() const;
     bool operator==(const Path&) const = default;
@@ -64,8 +69,19 @@ struct NamedPath {
 void translatePath(Path& p, double dx, double dy);
 void moveSubpath(Subpath& s, double dx, double dy);
 
+// Retire les sous-tracés choisis (drop) ; ceux qui étaient joints au premier d'un composant gardent son opération
+void eraseSubpaths(Path& p, const std::function<bool(size_t)>& drop);
+void dropEmptySubpaths(Path& p);
+// Copie des sous-tracés à la fin du tracé (Alt + glisser), dans l'ordre ; rend le rang de chaque copie. Un sous-tracé
+// joint copié sans le précédent prend l'opération de son composant (PhotoCraft duplicate_subpaths, #13280)
+std::vector<size_t> duplicateSubpaths(Path& p, std::vector<size_t> subs);
+// Une forme à plusieurs contours en un seul composant (PhotoCraft as_one_component) : les suivants sont joints au
+// premier, les trous tournés à l'envers. Rien pour un seul contour, une forme qui coupe ou exclut, ou quand la surface
+// changerait (la soustraction du croissant de lune dépasse la forme).
+std::optional<Path> asOneComponent(const Path& outline, FillRule rule);
+
 // Alignement et disposition des composants d'un tracé (barre d'options des plumes, des formes et de la Sélection de
-// tracé, comme Photoshop). subs : les sous-tracés choisis ; leurs cadres sont ceux de la courbe (x0, y0, x1, y1).
+// tracé, comme Photoshop). subs : les sous-tracés choisis, chacun pour son composant ; leurs cadres sont ceux de la courbe (x0, y0, x1, y1).
 enum class PathAlign : uint8_t { Left, HCenter, Right, Top, VCenter, Bottom };
 std::array<double, 4> subpathBounds(const Subpath& s);
 // Alignés sur frame (la zone de travail), sinon sur le cadre commun des composants (il en faut deux) ; faux : rien
@@ -76,6 +92,7 @@ bool distributeSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how)
 bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal);
 // 0 Mettre la forme au premier plan (en fin de liste), 1 Avancer, 2 Reculer, 3 Mettre à l'arrière-plan ;
 // rend les nouveaux indices des composants choisis (dans l'ordre de subs)
+// (les sous-tracés d'un composant restent ensemble)
 std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, int how);
 // Transformation manuelle des points : les nœuds choisis (sous-tracé, nœud), chacun seul dans un sous-tracé, avec ses
 // tangentes ; putKnots les remet à leur place dans p
