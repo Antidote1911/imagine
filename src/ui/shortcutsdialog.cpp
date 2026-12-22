@@ -638,6 +638,13 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         items.insert(e.id, item);
     }
 
+    // Les panneaux dans l'ordre alphabétique (PhotoCraft)
+    QList<QTreeWidgetItem*> panels;
+    for (int k = tree->topLevelItemCount() - 1; k >= 0; --k)
+        if (tree->topLevelItem(k)->data(0, kPanelRole).toBool()) panels << tree->takeTopLevelItem(k);
+    std::ranges::sort(panels, [](const auto* a, const auto* b) { return QString::localeAwareCompare(a->text(0), b->text(0)) < 0; });
+    tree->addTopLevelItems(panels);
+
     for (const auto& e : entries)
         if (auto* item = items.value(e.id)) showKeys(item, e);
     auto* keySearch = new QLineEdit;
@@ -964,7 +971,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         QHash<QString, QTreeWidgetItem*> menuItems, seen;
         for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
             const ShortcutEntry& e = entries[static_cast<size_t>(i)];
-            if (e.inTools() || seen.contains(e.id)) continue;
+            if (e.inTools() || e.panelOnly || seen.contains(e.id)) continue;
             QTreeWidgetItem* parentItem = nullptr;
             QString sofar;
             for (const QString& part : e.path.split(QLatin1Char('/'))) {

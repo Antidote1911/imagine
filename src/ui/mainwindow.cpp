@@ -86,6 +86,7 @@
 #include "gradienttaskbar.h"
 #include "patternpicker.h"
 #include "presetpanel.h"
+#include "panelcommands.h"
 #include "presetmanager.h"
 #include "savewebdialog.h"
 #include "mergehdr.h"
@@ -4452,6 +4453,20 @@ void MainWindow::createMenus()
             if (infoRow(StatusInfo::Timing)) updateInfoStatus();
         });
         if (h->needsDocument) documentActions_ << a;
+    }
+
+    // Lignes des menus de panneau : une action partagée, qui peut avoir une touche (PhotoCraft)
+    for (const PanelCommand& row : panelCommands()) {
+        const QString id = QLatin1String(row.id);
+        if (commands_.contains(id)) continue; // la ligne reprend une commande des menus
+        auto* a = new QAction(row.label(), this);
+        addAction(a);
+        connect(a, &QAction::triggered, this, [this, &row] { runPanelCommand(row); });
+        commands_.insert(id, a);
+        labels_.insert(id, row.label());
+        defaultKeys_.insert(id, {});
+        done_.insert(id);
+        setCommandKeys(id, saved.value(id).toString(), settings.value(QStringLiteral("alternateShortcuts/") + id).toStringList());
     }
 
     applyMenuCustomization();
@@ -15451,7 +15466,23 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
         if (legacyUndo_ && id == "edit.toggleLastState") entries.back().importNames << "Toggle Last State" << QStringLiteral("Basculer vers le dernier état");
         entries.back().shortcutOnly = e.hidden();
         if (layersPanelCommands().contains(id)) entries.back().panel = tr("Calques");
+        for (const PanelCommand& row : panelCommands())
+            if (id == QLatin1String(row.id)) entries.back().panel = panelTitle(row.panel);
         entries.back().alternates = alternateKeys_.value(id);
+    }
+    // Les commandes propres aux menus de panneau
+    QSet<QString> listed;
+    for (const ShortcutEntry& e : entries) listed.insert(e.id);
+    for (const PanelCommand& row : panelCommands()) {
+        const QString id = QLatin1String(row.id);
+        if (listed.contains(id)) continue;
+        const QString title = panelTitle(row.panel);
+        ShortcutEntry e{id, QCoreApplication::translate("ShortcutsDialog", "Menus des panneaux") + QLatin1Char('/') + title, labels_.value(id), {}, primaryKeys_.value(id)};
+        e.importNames = {QString::fromUtf8(row.text)};
+        e.panel = title;
+        e.shortcutOnly = e.panelOnly = true;
+        e.alternates = alternateKeys_.value(id);
+        entries.push_back(e);
     }
     for (const auto& group : toolGroups())
         for (Tool t : group) {
@@ -15717,6 +15748,10 @@ void MainWindow::installPanelMenu(ads::CDockAreaWidget* area)
         menu->clear();
         fillPanelMenu(*menu, area);
     });
+    // Fermé, le menu garde ses lignes : leurs touches ne doivent pas disputer celles des commandes
+    connect(menu, &QMenu::aboutToHide, this, [menu] {
+        for (QAction* a : menu->findChildren<QAction*>()) a->setShortcuts(QList<QKeySequence>());
+    });
     button->setMenu(menu);
     ads::CDockAreaTitleBar* bar = area->titleBar();
     bar->insertWidget(bar->indexOf(bar->button(ads::TitleBarButtonClose)), button);
@@ -15727,6 +15762,20 @@ void MainWindow::installPanelMenu(ads::CDockAreaWidget* area)
     };
     connect(area, &ads::CDockAreaWidget::currentChanged, button, sync);
     sync();
+}
+
+QString MainWindow::panelTitle(const char* id) const
+{
+    const ads::CDockWidget* panel = docks_.value(QLatin1String(id));
+    return panel ? panel->windowTitle() : QLatin1String(id);
+}
+
+// La touche d'une ligne de menu de panneau : la même ligne, dans l'état actuel du panneau, même caché
+void MainWindow::runPanelCommand(const PanelCommand& command)
+{
+    QMenu menu;
+    panelMenuRows(QLatin1String(command.panel), menu);
+    if (QAction* a = panelRow(menu, command, {}); a && a->isEnabled()) a->trigger();
 }
 
 void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
@@ -15745,6 +15794,14 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
     const auto rows = panelRows_.constFind(panel->objectName());
     if (rows != panelRows_.constEnd()) {
         (*rows)(menu);
+        for (const PanelCommand& row : panelCommands()) {
+            const QAction* command = commands_.value(QLatin1String(row.id));
+            if (panel->objectName() != QLatin1String(row.panel) || command->shortcut().isEmpty()) continue;
+            if (QAction* a = panelRow(menu, row, labels_.value(QLatin1String(row.id)))) {
+                a->setShortcut(command->shortcut());
+                a->setShortcutVisibleInContextMenu(true);
+            }
+        }
         menu.addSeparator();
     }
     const auto addClosingRows = [this, panel, area, &menu] {

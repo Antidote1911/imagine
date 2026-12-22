@@ -74,6 +74,7 @@
 #include "spellingdialog.h"
 #include "searchdialog.h"
 #include "historypanel.h"
+#include "panelcommands.h"
 #include "aboutdialog.h"
 #include "homescreen.h"
 #include "imageprocessor.h"
@@ -17939,11 +17940,16 @@ private slots:
                     hints.insert(search->placeholderText());
                     QCOMPARE(empty->isVisible(), i == 3);
                     if (i != 1) continue;
-                    // Le menu du panneau Calques, et lui seul
+                    // Les menus des panneaux, dans l'ordre alphabétique (PhotoCraft)
                     QStringList panels;
                     for (int k = 0; k < tree->topLevelItemCount(); ++k)
                         if (!tree->topLevelItem(k)->isHidden()) panels << tree->topLevelItem(k)->text(0);
-                    QCOMPARE(panels, QStringList{QStringLiteral("Calques")});
+                    QStringList sorted = panels;
+                    std::ranges::sort(sorted, [](const QString& a, const QString& b) { return QString::localeAwareCompare(a, b) < 0; });
+                    QCOMPARE(panels, sorted);
+                    QCOMPARE(panels.size(), 19);
+                    for (const char* title : {"Calques", "Caractère", "Couches", "Historique", "Histogramme", "Propriétés"})
+                        QVERIFY2(panels.contains(QString::fromUtf8(title)), title);
                 }
                 QCOMPARE(headings.size(), 4);
                 QCOMPARE(hints.size(), 4);
@@ -17972,6 +17978,102 @@ private slots:
         };
         check(false);
         check(true); // Annuler conserve la catégorie, pas le filtre
+    }
+
+    // Chaque ligne active d'un menu de panneau a une action partagée, et chaque action retrouve sa ligne
+    void panelCommandRows()
+    {
+        MainWindow w;
+        w.show();
+        QSet<QString> found, panels;
+        const auto visit = [&] {
+            for (const PanelCommand& c : panelCommands()) {
+                const QString id = QLatin1String(c.id);
+                QVERIFY2(w.command(id), c.id);
+                panels.insert(QLatin1String(c.panel));
+                QMenu menu;
+                w.panelMenuRows(QLatin1String(c.panel), menu);
+                if (panelRow(menu, c, w.command(id)->text())) found.insert(id);
+            }
+            for (const QString& panel : std::as_const(panels)) {
+                if (panel == QLatin1String("layers")) continue; // commandes du menu Calque
+                QMenu menu;
+                w.panelMenuRows(panel, menu);
+                QSet<const QAction*> known;
+                for (const PanelCommand& c : panelCommands())
+                    if (panel == QLatin1String(c.panel)) known.insert(panelRow(menu, c, w.command(QLatin1String(c.id))->text()));
+                for (const QAction* a : menu.findChildren<QAction*>())
+                    QVERIFY2(a->isSeparator() || a->menu() || !a->isEnabled() || known.contains(a), qPrintable(panel + QLatin1String(" : ") + a->text()));
+            }
+        };
+        visit();
+        Session* s = w.newDocument(60, 60, true)->session();
+        visit();
+        // Masque de fusion pour cible : les lignes du panneau Propriétés
+        const int layer = s->doc().addLayer("Masque");
+        s->doc().layer(layer).mask.emplace(255);
+        s->commit(QStringLiteral("Masque"));
+        s->setEditingMask(true);
+        visit();
+        QStringList missing;
+        for (const PanelCommand& c : panelCommands())
+            if (!found.contains(QLatin1String(c.id))) missing << QLatin1String(c.id);
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QStringLiteral(", "))));
+    }
+
+    void panelCommandKeys()
+    {
+        QSettings settings;
+        const QStringList keys{QStringLiteral("shortcuts/panel.layers.showFilters"), QStringLiteral("shortcuts/panel.color.lab")};
+        const auto clean = qScopeGuard([&] { for (const QString& k : keys) QSettings().remove(k); });
+        settings.setValue(keys[0], QStringLiteral("Ctrl+Shift+F9"));
+        MainWindow w;
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        w.newDocument(60, 60, true);
+        // Touche enregistrée : elle agit, et le menu du panneau la montre
+        auto* filters = w.findChild<QWidget*>(QStringLiteral("layerFilterRow"));
+        QVERIFY(filters);
+        const bool shown = !filters->isHidden();
+        const auto press = [&w] { QTest::keyClick(&w, Qt::Key_F9, Qt::ControlModifier | Qt::ShiftModifier); };
+        press();
+        QCOMPARE(!filters->isHidden(), !shown);
+        auto* dock = w.findChild<ads::CDockWidget*>(QStringLiteral("layers"));
+        dock->setAsCurrentTab();
+        QMenu* menu = dock->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"))->menu();
+        menu->popup({0, 0});
+        QStringList withKeys;
+        for (const QAction* a : menu->findChildren<QAction*>())
+            if (!a->shortcut().isEmpty()) withKeys << a->text();
+        QVERIFY(withKeys.contains(QStringLiteral("Afficher les filtres")));
+        QVERIFY(withKeys.contains(QStringLiteral("Dupliquer le calque…")) == !w.command(QStringLiteral("layer.duplicate"))->shortcut().isEmpty());
+        menu->close();
+        press(); // fermé, le menu ne dispute pas la touche
+        QCOMPARE(!filters->isHidden(), shown);
+        // Par la boîte Raccourcis clavier : la touche va à la ligne du panneau Couleur et s'enregistre
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"))->setCurrentIndex(1);
+            auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+            const auto rows = tree->findItems(QStringLiteral("Curseurs Lab"), Qt::MatchExactly | Qt::MatchRecursive);
+            QCOMPARE(rows.size(), 1);
+            QCOMPARE(rows.first()->parent()->text(0), QStringLiteral("Couleur"));
+            rows.first()->setText(1, QStringLiteral("Ctrl+Shift+F8"));
+            // L'onglet Menus ne range que les menus de l'application
+            QVERIFY(dlg->findChild<QTreeWidget*>(QStringLiteral("menusTree"))->findItems(QStringLiteral("Curseurs Lab"), Qt::MatchExactly | Qt::MatchRecursive).isEmpty());
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        auto* color = w.findChild<ColorPanel*>();
+        QVERIFY(color);
+        w.activateWindow(); // la boîte fermée, l'affichage hors écran ne rend pas la fenêtre active
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        color->setMode(ColorPanel::RgbSliders);
+        QTest::keyClick(&w, Qt::Key_F8, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(color->mode(), int(ColorPanel::LabSliders));
+        QCOMPARE(QSettings().value(keys[1]).toString(), QStringLiteral("Ctrl+Shift+F8"));
     }
 
     void customizeMenus()

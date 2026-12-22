@@ -29,6 +29,7 @@ struct ShortcutEntry {
     QStringList importNames{}; // noms originaux et traduits, quelle que soit la langue de la fenêtre
     QString panel{};             // panneau dont le menu porte la commande : rangée dans « Menus des panneaux »
     bool shortcutOnly = false;
+    bool panelOnly = false; // seulement dans le menu d'un panneau : absente de l'onglet Menus
     QStringList alternates{}; // format portable, après le raccourci principal
     QStringList bindings() const;
     QStringList defaultBindings() const;

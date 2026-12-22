@@ -60,6 +60,7 @@ struct LiveSet;
 }
 struct ShortcutEntry;
 struct PendingPlace;
+struct PanelCommand;
 class CanvasWidget;
 class ColorPanel;
 class HistoryPanel;
@@ -566,6 +567,8 @@ private:
     QHash<QString, std::function<void(QMenu&)>> panelRows_;
     void installPanelMenu(ads::CDockAreaWidget* area);
     void fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area);
+    QString panelTitle(const char* id) const;
+    void runPanelCommand(const PanelCommand& command);
     bool showCounts_ = true; // Affichage › Afficher › Comptage
     bool showNotes_ = true; // Affichage › Afficher › Annotations
     bool convertToParagraph_ = true; // Texte › Convertir le texte de point et de paragraphe : dernier sens montré
