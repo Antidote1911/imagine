@@ -20449,7 +20449,11 @@ private slots:
     // Un nouvel effet part du dernier OK, pas d'une annulation (#14945, #25681, #25702, #14932)
     void layerStyleLastEffects()
     {
-        const auto forget = qScopeGuard([] { LayerStyleDialog::forgetLastEffects(); });
+        const auto forget = qScopeGuard([] {
+            LayerStyleDialog::forgetLastEffects();
+            QSettings().remove(QStringLiteral("styles/last"));
+        });
+        QSettings().remove(QStringLiteral("styles/last"));
         const auto open = [](img::FxKind kind) {
             return std::make_unique<LayerStyleDialog>(nullptr, LayerStyleDialog::State{}, kind, [](const LayerStyleDialog::State&) {});
         };
@@ -20466,6 +20470,27 @@ private slots:
             dlg->current()->opacity = .75f;
             dlg->reject();
             QCOMPARE(open(kind)->current()->opacity, .25f);
+        }
+        // Après un redémarrage : les ombres, la lueur interne et les incrustations couleur et dégradé restent (#14899)
+        LayerStyleDialog::forgetLastEffects();
+        for (const K kind : {K::DropShadow, K::InnerShadow, K::InnerGlow, K::ColorOverlay, K::GradientOverlay}) QCOMPARE(open(kind)->current()->opacity, .25f);
+        for (const K kind : {K::OuterGlow, K::Stroke, K::Satin, K::BevelEmboss}) QCOMPARE(open(kind)->current()->opacity, img::defaultEffect(kind).opacity);
+        // « Définir par défaut » efface le dernier OK de l'incrustation couleur, aussi celui gardé dans les préférences
+        {
+            const auto key = QStringLiteral("styles/defaults/%1").arg(int(K::ColorOverlay));
+            const auto clean = qScopeGuard([&] { QSettings().remove(key); });
+            auto dlg = open(K::ColorOverlay);
+            dlg->showEffect(K::ColorOverlay, true);
+            dlg->current()->opacity = .5f;
+            for (auto* b : dlg->findChildren<QPushButton*>(QStringLiteral("styleMakeDefault")))
+                if (b->isVisibleTo(dlg.get())) b->click();
+            dlg->reject();
+            LayerStyleDialog::forgetLastEffects();
+            QCOMPARE(open(K::ColorOverlay)->current()->opacity, .5f);
+            dlg = open(K::OuterGlow);
+            dlg->showEffect(K::OuterGlow, true);
+            dlg->current()->opacity = .25f;
+            dlg->accept();
         }
         // Rouverte sur un effet laissé tel quel : le dernier OK reste
         LayerStyleDialog::State same;

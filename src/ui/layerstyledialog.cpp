@@ -141,33 +141,68 @@ QString defaultEffectKey(FxKind kind)
     return QStringLiteral("styles/defaults/%1").arg(int(kind));
 }
 
-std::optional<Effect> readEffectDefault(const QSettings& settings, FxKind kind)
+// Réglages du dernier OK gardés d'un lancement à l'autre (PhotoCraft, STARTS_FROM_LAST) ; ceux de la lueur externe, du
+// contour, du satin et du biseau ne valent que pour la session.
+bool savedBetweenRuns(FxKind kind)
 {
-    const auto bytes = settings.value(defaultEffectKey(kind)).toByteArray();
+    return kind == FxKind::DropShadow || kind == FxKind::InnerShadow || kind == FxKind::InnerGlow || kind == FxKind::ColorOverlay || kind == FxKind::GradientOverlay;
+}
+
+QString lastEffectKey(FxKind kind)
+{
+    return QStringLiteral("styles/last/%1").arg(int(kind));
+}
+
+QByteArray effectBytes(const Effect& effect)
+{
+    const auto bytes = img::encodeStyle({true, {effect}});
+    return QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()));
+}
+
+std::optional<Effect> readEffect(const QSettings& settings, const QString& key, FxKind kind)
+{
+    const auto bytes = settings.value(key).toByteArray();
     if (bytes.isEmpty()) return {};
     auto style = img::decodeStyle(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()));
     if (!style || style->items.size() != 1 || style->items.front().kind != kind) return {};
     return std::move(style->items.front());
 }
 
+std::optional<Effect> readEffectDefault(const QSettings& settings, FxKind kind) { return readEffect(settings, defaultEffectKey(kind), kind); }
+
 } // namespace
 
 // Réglages du dernier OK : un nouvel effet de ces genres part d'eux, comme dans Photoshop (PhotoCraft)
 static std::array<std::optional<Effect>, static_cast<size_t>(FxKind::Count)> lastEffects;
+
+static void setLastEffect(FxKind kind, std::optional<Effect> effect)
+{
+    if (savedBetweenRuns(kind)) {
+        if (effect) QSettings().setValue(lastEffectKey(kind), effectBytes(*effect));
+        else QSettings().remove(lastEffectKey(kind));
+    }
+    lastEffects[static_cast<size_t>(kind)] = std::move(effect);
+}
 
 void LayerStyleDialog::forgetLastEffects() { lastEffects = {}; }
 
 void LayerStyleDialog::keepLastEffects()
 {
     // Le dernier effet actif ajouté ou changé dans la boîte ; un effet laissé tel quel ne compte pas
-    const auto bytes = [](const Effect& e) { return img::encodeStyle({true, {e}}); };
     for (const FxKind k : {FxKind::DropShadow, FxKind::InnerShadow, FxKind::OuterGlow, FxKind::InnerGlow, FxKind::Stroke, FxKind::ColorOverlay,
-                           FxKind::GradientOverlay, FxKind::Satin, FxKind::BevelEmboss})
+                           FxKind::GradientOverlay, FxKind::Satin, FxKind::BevelEmboss}) {
+        const Effect* last = nullptr;
         for (const Effect& e : state_.style.items) {
             if (e.kind != k || !e.enabled) continue;
             const auto& was = start_.style.items;
-            if (std::none_of(was.begin(), was.end(), [&](const Effect& o) { return bytes(o) == bytes(e); })) lastEffects[static_cast<size_t>(k)] = e;
+            if (std::none_of(was.begin(), was.end(), [&](const Effect& o) { return effectBytes(o) == effectBytes(e); })) last = &e;
         }
+        if (!last) continue;
+        Effect kept = *last;
+        // Un dégradé d'une seule couleur, venu d'un fichier, n'est pas repris : le reste des réglages, si
+        if (k == FxKind::GradientOverlay && kept.gradient.stops.size() < 2) kept.gradient = img::defaultEffect(k).gradient;
+        setLastEffect(k, std::move(kept));
+    }
 }
 
 void LayerStyleDialog::markLoaded()
@@ -1043,7 +1078,7 @@ void LayerStyleDialog::buildPages()
     };
     const img::GradientType types[] = {img::GradientType::Linear, img::GradientType::Radial, img::GradientType::Angle, img::GradientType::Reflected,
                                        img::GradientType::Diamond};
-    // Les réglages du dernier OK restent prioritaires pendant cette session.
+    // Les réglages du dernier OK passent avant les préférences.
     const QSettings settings;
     // Une nouvelle lueur externe repart des valeurs d'usine après un redémarrage ; Rétablir lit toujours la préférence (#14945).
     for (size_t k = 0; k < stash_.size(); ++k)
@@ -1051,6 +1086,8 @@ void LayerStyleDialog::buildPages()
         else if (auto effect = readEffectDefault(settings, static_cast<FxKind>(k))) stash_[k] = std::move(*effect);
     for (size_t k = 0; k < lastEffects.size(); ++k)
         if (lastEffects[k]) stash_[k] = *lastEffects[k];
+        else if (const auto kind = static_cast<FxKind>(k); savedBetweenRuns(kind))
+            if (auto effect = readEffect(settings, lastEffectKey(kind), kind)) stash_[k] = std::move(*effect);
     const auto defaults = [this, edited](QVBoxLayout* v) {
         auto* line = new QHBoxLayout;
         auto* set = new QPushButton(tr("Définir par défaut"));
@@ -1065,14 +1102,13 @@ void LayerStyleDialog::buildPages()
         v->addStretch();
         connect(set, &QPushButton::clicked, this, [this] {
             if (Effect* e = current()) {
-                const auto bytes = img::encodeStyle({true, {*e}});
-                QSettings().setValue(defaultEffectKey(e->kind), QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
+                QSettings().setValue(defaultEffectKey(e->kind), effectBytes(*e));
                 // Choix plus récent que le dernier OK pour un nouvel effet de ces genres
                 const auto k = static_cast<size_t>(e->kind);
                 stash_[k] = *e;
-                if (e->kind == FxKind::OuterGlow || e->kind == FxKind::BevelEmboss) lastEffects[k] = *e;
+                if (e->kind == FxKind::OuterGlow || e->kind == FxKind::BevelEmboss) setLastEffect(e->kind, *e);
                 else if (e->kind == FxKind::ColorOverlay || e->kind == FxKind::InnerShadow || e->kind == FxKind::Stroke || e->kind == FxKind::Satin)
-                    lastEffects[k].reset();
+                    setLastEffect(e->kind, std::nullopt);
             }
         });
         connect(reset, &QPushButton::clicked, this, [this, edited] {
