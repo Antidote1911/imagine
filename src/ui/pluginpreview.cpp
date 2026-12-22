@@ -289,6 +289,10 @@ void PluginPreview::next()
     if (wanted_) {
         wanted_ = false;
         if (covers(target, wantedArea(target, 0))) {
+            // La vue a bougé pendant un calcul qui suffit : il n'y a plus rien en cours
+            busy_.stop();
+            showBusy_ = false;
+            refine_.start();
             update();
             return;
         }
