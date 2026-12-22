@@ -2589,6 +2589,11 @@ private slots:
                     auto* box = dlg->findChild<QMessageBox*>(QStringLiteral("opacityWarning"));
                     QCOMPARE(box != nullptr, warned);
                     if (box) {
+                        // La fenêtre de prise posée sur l'image s'efface sous l'alerte, puis revient
+                        auto* pick = dlg->findChild<QWidget*>(QStringLiteral("canvasPick"), Qt::FindDirectChildrenOnly);
+                        QVERIFY(pick || QLatin1String(command) != QLatin1String("edit.fill"));
+                        QVERIFY(!pick || !pick->isVisible());
+                        const auto back = qScopeGuard([&] { if (pick) QTRY_VERIFY(pick->isVisible()); });
                         QCOMPARE(box->windowTitle(), dlg->windowTitle());
                         QCOMPARE(box->text(), QStringLiteral("Un entier compris entre 1 et 100 est requis. La valeur la plus proche a été insérée."));
                         box->accept();

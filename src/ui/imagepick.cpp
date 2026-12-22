@@ -176,7 +176,9 @@ public:
     void place()
     {
         const QRect view = source().viewRect ? source().viewRect() : QRect();
-        if (view.isEmpty()) {
+        // Une alerte ou une autre boîte ouverte depuis la boîte passe devant : la fenêtre la recouvrirait sur l'image
+        const QWidget* modal = QApplication::activeModalWidget();
+        if (view.isEmpty() || (modal && parentWidget() && modal != parentWidget()->window())) {
             hide();
             return;
         }
@@ -298,7 +300,8 @@ QWidget* attach(QWidget* dialog, Drag d, Pick picked)
         {
             if (e->type() == QEvent::Show || e->type() == QEvent::Move || e->type() == QEvent::Resize)
                 QTimer::singleShot(0, overlay, [o = overlay] { o->place(); });
-            else if (e->type() == QEvent::Hide) overlay->hide();
+            else if (e->type() == QEvent::Hide || e->type() == QEvent::WindowBlocked) overlay->hide();
+            else if (e->type() == QEvent::WindowUnblocked) QTimer::singleShot(0, overlay, [o = overlay] { o->place(); });
             return false;
         }
     };
