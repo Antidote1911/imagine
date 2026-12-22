@@ -1246,6 +1246,7 @@ private:
     std::set<std::pair<int, int>> pathSel_;
     // Segment choisi par un clic de la Sélection directe (sous-tracé, point de départ) : Suppr le retire seul
     std::optional<std::pair<int, int>> pathSegment_;
+    std::set<std::pair<int, int>> selectedSegment() const; // ses deux points tant qu'ils sont seuls choisis, sinon rien
 public:
     // La symétrie de peinture en vigueur sur ce document, sauf pour Contour du tracé
     std::optional<img::Symmetry> activeSymmetry() const;

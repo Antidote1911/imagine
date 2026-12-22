@@ -25652,6 +25652,20 @@ private slots:
         w.setTool(Tool::DirectSelection);
         click(100, 40);
         QCOMPARE(canvas->pathSelection().size(), size_t(2));
+        {
+            // Les deux points du segment cliqué restent creux ; un point cliqué est plein
+            const auto fill = [&](double x, double y) {
+                const QImage shot = canvas->grab().toImage();
+                return shot.pixelColor((canvas->fromDoc({x, y}) * shot.devicePixelRatio()).toPoint());
+            };
+            QCOMPARE(fill(40, 40), QColor(Qt::white));
+            QCOMPARE(fill(160, 40), QColor(Qt::white));
+            click(160, 160);
+            QCOMPARE(canvas->pathSelection().size(), size_t(1));
+            QVERIFY(fill(160, 160) != QColor(Qt::white));
+            QCOMPARE(fill(40, 40), QColor(Qt::white));
+            click(100, 40);
+        }
         QTest::keyClick(canvas, Qt::Key_Delete);
         const img::Subpath& open = s->paths()[1].path.subpaths.at(0);
         QVERIFY(!open.closed && open.knots.size() == 4 && open.knots[0].anchor == (img::PathPoint{160, 40}) && open.knots[3].anchor == (img::PathPoint{40, 40}));

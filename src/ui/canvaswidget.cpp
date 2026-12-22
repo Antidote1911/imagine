@@ -7471,6 +7471,17 @@ bool CanvasWidget::deletableTargetPath() const
            (session_->paths()[static_cast<size_t>(active)].work && (t == Tool::Pen || t == Tool::FreeformPen || t == Tool::CurvaturePen));
 }
 
+std::set<std::pair<int, int>> CanvasWidget::selectedSegment() const
+{
+    const img::Path* p = pathSegment_ ? currentPath() : nullptr;
+    if (!p) return {};
+    const auto [si, ki] = *pathSegment_;
+    const int n = si >= 0 && si < static_cast<int>(p->subpaths.size()) ? static_cast<int>(p->subpaths[static_cast<size_t>(si)].knots.size()) : 0;
+    if (ki < 0 || ki >= n) return {};
+    const std::set<std::pair<int, int>> ends{{si, ki}, {si, (ki + 1) % n}};
+    return pathSel_ == ends ? ends : std::set<std::pair<int, int>>{};
+}
+
 bool CanvasWidget::deleteSelectedPathParts()
 {
     img::Path* p = currentPath();
@@ -7479,9 +7490,7 @@ bool CanvasWidget::deleteSelectedPathParts()
     // l'état d'historique garde le nom que PhotoCraft lui donne)
     if (tools_->tool == Tool::DirectSelection && pathSegment_) {
         const auto [si, ki] = *pathSegment_;
-        const img::Subpath* sp = si >= 0 && si < static_cast<int>(p->subpaths.size()) ? &p->subpaths[static_cast<size_t>(si)] : nullptr;
-        const int n = sp ? static_cast<int>(sp->knots.size()) : 0;
-        if (sp && ki >= 0 && ki < n && pathSel_ == std::set<std::pair<int, int>>{{si, ki}, {si, (ki + 1) % n}}) {
+        if (!selectedSegment().empty()) {
             if (!liveShapeEditAllowed(tr("Supprimer le point d'ancrage"))) return true;
             p = currentPath();
             if (!p) return true;
@@ -8355,6 +8364,8 @@ void CanvasWidget::paintPaths(QPainter& p)
     }
     if (path && tool && (anchorsHidden_ < 0 || anchorsHidden_ != session_->activePath())) {
         p.setRenderHint(QPainter::Antialiasing, false);
+        // Un segment cliqué par la Sélection directe : ses deux points sont choisis mais restent creux, comme dans Photoshop
+        const auto segment = tools_->tool == Tool::DirectSelection ? selectedSegment() : std::set<std::pair<int, int>>{};
         for (int si = 0; si < static_cast<int>(path->subpaths.size()); ++si) {
             const auto& knots = path->subpaths[static_cast<size_t>(si)].knots;
             for (int ki = 0; ki < static_cast<int>(knots.size()); ++ki) {
@@ -8372,7 +8383,7 @@ void CanvasWidget::paintPaths(QPainter& p)
                         }
                 }
                 p.setPen(QPen(blue, 1));
-                p.setBrush(chosen ? QBrush(blue) : QBrush(Qt::white));
+                p.setBrush(chosen && !segment.contains({si, ki}) ? QBrush(blue) : QBrush(Qt::white));
                 p.drawRect(QRectF(a.x() - 3, a.y() - 3, 6, 6));
             }
         }
