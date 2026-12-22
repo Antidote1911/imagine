@@ -29876,7 +29876,7 @@ private slots:
                 QVERIFY(d->findChild<QToolButton*>(QStringLiteral("liquifyForwardWarp"))->isChecked());
                 QVERIFY(!d->findChild<QToolButton*>(QStringLiteral("liquifyFace"))->isEnabled()); // Fluidité de visage : grisée
                 // La vue montre le document en entier, centré
-                const double scale = std::min({(view->width() - 20) / 200.0, (view->height() - 20) / 120.0, 1.0});
+                const double scale = std::min({(view->width() - 20) / 200.0, (view->height() - 20) / 120.0, 4.0}); // jusqu'à 400 %
                 const QPointF origin((view->width() - 200 * scale) / 2, (view->height() - 120 * scale) / 2);
                 const auto at = [&](double x, double y) { return (origin + QPointF(x, y) * scale).toPoint(); };
                 d->findChild<QDoubleSpinBox*>(QStringLiteral("liquifySize"))->setValue(60);
@@ -29885,7 +29885,13 @@ private slots:
                 QTest::mouseRelease(view, Qt::LeftButton, {}, at(110, 60));
                 if (const char* dir = std::getenv("IMAGINE_CAPTURES")) {
                     d->findChild<QCheckBox*>(QStringLiteral("liquifyShowMesh"))->setChecked(true);
-                    d->grab().save(QStringLiteral("%1/fluidite.png").arg(QLatin1String(dir)));
+                    QWidget* behind = d->parentWidget();
+                    const QSize usual = behind->size();
+                    for (const QSize size : {QSize(1366, 768), QSize(1920, 1080), usual}) {
+                        behind->resize(size);
+                        QCoreApplication::processEvents();
+                        d->grab().save(QStringLiteral("%1/fluidite-%2.png").arg(QLatin1String(dir)).arg(size.width()));
+                    }
                     d->findChild<QCheckBox*>(QStringLiteral("liquifyShowMesh"))->setChecked(false);
                 }
                 finish(d);
@@ -29927,6 +29933,137 @@ private slots:
             QVERIFY(d->findChild<QPushButton*>(QStringLiteral("liquifyLoadLastMesh"))->isEnabled());
             d->reject();
         });
+
+        // L'espace de travail de PhotoCraft : toute la fenêtre, le calque et le zoom dans le titre, ses touches
+        const long long last = signature();
+        run([&](QDialog* d) {
+            auto* view = d->findChild<QWidget*>(QStringLiteral("liquifyView"));
+            const auto button = [d](const char* name) { return d->findChild<QToolButton*>(QLatin1String(name)); };
+            const auto check = [d](const char* name) { return d->findChild<QCheckBox*>(QLatin1String(name)); };
+            auto* size = d->findChild<QDoubleSpinBox*>(QStringLiteral("liquifySize"));
+            // Elle couvre la fenêtre et la suit
+            QCOMPARE(d->geometry(), w.geometry());
+            const QSize usual = w.size();
+            w.resize(usual + QSize(120, 60));
+            QTRY_COMPARE(d->geometry(), w.geometry());
+            w.resize(usual);
+            QTRY_COMPARE(d->geometry(), w.geometry());
+            QCOMPARE(d->windowTitle(), QStringLiteral("Fluidité (Calque 1, 400 %)"));
+            QCOMPARE(d->findChild<QLabel*>(QStringLiteral("fullWindowTitle"))->text(), d->windowTitle());
+            QTest::keyClick(view, Qt::Key_1, Qt::ControlModifier);
+            QCOMPARE(d->windowTitle(), QStringLiteral("Fluidité (Calque 1, 100 %)"));
+            QTest::keyClick(view, Qt::Key_Minus, Qt::ControlModifier);
+            QCOMPARE(d->windowTitle(), QStringLiteral("Fluidité (Calque 1, 66,67 %)"));
+            QTest::keyClick(view, Qt::Key_0, Qt::ControlModifier);
+            QCOMPARE(d->windowTitle(), QStringLiteral("Fluidité (Calque 1, 400 %)"));
+            const QPointF origin((view->width() - 800) / 2.0, (view->height() - 480) / 2.0);
+            const auto at = [&](double x, double y) { return (origin + QPointF(x, y) * 4).toPoint(); };
+            QTest::keyClick(view, Qt::Key_L);
+            QVERIFY(button("liquifyLasso")->isChecked());
+            QTest::keyClick(view, Qt::Key_C);
+            QVERIFY(button("liquifyTwirl")->isChecked());
+            QTest::keyClick(view, Qt::Key_W);
+            // La taille suit [ et ], puis Alt + glisser du bouton droit (la densité descend et monte avec la hauteur)
+            size->setValue(100);
+            QTest::keyClick(view, Qt::Key_BracketRight);
+            QCOMPARE(size->value(), 110.0);
+            QTest::keyClick(view, Qt::Key_BracketLeft);
+            QCOMPARE(size->value(), 99.0);
+            auto* density = d->findChild<QDoubleSpinBox*>(QStringLiteral("liquifyDensity"));
+            density->setValue(50);
+            QTest::mousePress(view, Qt::RightButton, Qt::AltModifier, at(100, 60));
+            QTest::mouseMove(view, at(110, 65));
+            QCOMPARE(size->value(), 119.0);
+            QCOMPARE(density->value(), 60.0);
+            QTest::keyClick(d, Qt::Key_Escape); // le geste seul
+            QVERIFY(d->isVisible());
+            QCOMPARE(size->value(), 99.0);
+            QTest::mouseRelease(view, Qt::RightButton, Qt::AltModifier, at(110, 65));
+            // P : l'aperçu ; Ctrl+H : le masque
+            QTest::keyClick(view, Qt::Key_P);
+            QVERIFY(!check("liquifyPreview")->isChecked());
+            QTest::keyClick(view, Qt::Key_H, Qt::ControlModifier);
+            QVERIFY(!check("liquifyShowMask")->isChecked());
+            QVERIFY(!d->findChild<QWidget*>(QStringLiteral("liquifyBackdropMode"))->isVisible());
+            check("liquifyShowBackdrop")->setChecked(true);
+            QVERIFY(d->findChild<QWidget*>(QStringLiteral("liquifyBackdropMode"))->isVisible());
+            // Échap pendant un trait rend le champ d'avant ; il reste le trait du début à reprendre
+            QTest::mousePress(view, Qt::LeftButton, {}, at(40, 60));
+            QTest::mouseMove(view, at(60, 60));
+            QTest::keyClick(d, Qt::Key_Escape);
+            QVERIFY(d->isVisible());
+            QTest::mouseRelease(view, Qt::LeftButton, {}, at(60, 60));
+            QTest::keyClick(d, Qt::Key_Z, Qt::ControlModifier);
+            d->accept(); // plus aucune déformation : rien à appliquer
+        });
+        QCOMPARE(signature(), last);
+        // Tout bloquer (Ctrl+D puis Ctrl+I) empêche la déformation ; les réglages d'affichage sont ceux de la dernière fois
+        run([&](QDialog* d) {
+            auto* view = d->findChild<QWidget*>(QStringLiteral("liquifyView"));
+            QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("liquifyPreview"))->isChecked());
+            QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("liquifyShowMask"))->isChecked());
+            QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("liquifyShowBackdrop"))->isChecked());
+            d->findChild<QCheckBox*>(QStringLiteral("liquifyShowBackdrop"))->setChecked(false);
+            d->findChild<QCheckBox*>(QStringLiteral("liquifyShowMask"))->setChecked(true);
+            QTest::keyClick(d, Qt::Key_Z, Qt::ControlModifier);
+            QTest::keyClick(d, Qt::Key_D, Qt::ControlModifier);
+            QTest::keyClick(d, Qt::Key_I, Qt::ControlModifier);
+            QTest::mousePress(view, Qt::LeftButton, {}, view->rect().center());
+            QTest::mouseMove(view, view->rect().center() + QPoint(80, 0));
+            QTest::mouseRelease(view, Qt::LeftButton, {}, view->rect().center() + QPoint(80, 0));
+            // Reconstruire à 100 % ne touche pas non plus ce qui est bloqué
+            d->findChild<QPushButton*>(QStringLiteral("liquifyReconstruct"))->click();
+            QTest::keyClick(d, Qt::Key_Return);
+        });
+        QCOMPARE(signature(), last);
+    }
+
+    // Une image au-delà de l'aperçu réduit (4 Mpx) : agrandie, la partie visible est calculée en pleine résolution ; le
+    // lasso bloque son intérieur
+    void liquifyLarge()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(4000, 2400, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        img::Layer& l = *s->doc().activeLayer();
+        for (int x = 1900; x < 2100; x += 2) l.pixels.fillRect({x - l.x, 1100 - l.y, 1, 200}, {255, 0, 0, 255});
+        QTimer::singleShot(0, [] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d && d->objectName() == QLatin1String("liquifyDialog"));
+            auto* view = d->findChild<QWidget*>(QStringLiteral("liquifyView"));
+            QTest::keyClick(view, Qt::Key_1, Qt::ControlModifier);
+            // Colonnes alternées d'un pixel : seule la pleine résolution les montre
+            const QPoint c = view->rect().center();
+            const auto crisp = [&] {
+                const QImage g = view->grab().toImage();
+                const double k = g.devicePixelRatio();
+                int pure = 0;
+                for (int x = -20; x < 20; ++x) {
+                    const QColor p = g.pixelColor(qRound((c.x() + x) * k), qRound(c.y() * k));
+                    pure += p.red() > 250 && p.green() < 5;
+                }
+                return pure >= 18 && pure <= 22;
+            };
+            QTRY_VERIFY(crisp());
+            QTest::keyClick(view, Qt::Key_L);
+            QTest::mousePress(view, Qt::LeftButton, {}, c + QPoint(-60, -60));
+            for (const QPoint q : {QPoint(60, -60), QPoint(60, 60), QPoint(-60, 60)}) QTest::mouseMove(view, c + q);
+            QTest::mouseRelease(view, Qt::LeftButton, {}, c + QPoint(-60, 60));
+            QTest::keyClick(view, Qt::Key_W);
+            d->findChild<QDoubleSpinBox*>(QStringLiteral("liquifySize"))->setValue(80);
+            QTest::mousePress(view, Qt::LeftButton, {}, c);
+            QTest::mouseMove(view, c + QPoint(7, 0));
+            QTest::mouseRelease(view, Qt::LeftButton, {}, c + QPoint(7, 0));
+            d->findChild<QCheckBox*>(QStringLiteral("liquifyShowMask"))->setChecked(false);
+            QVERIFY(crisp()); // bloqué : rien n'a bougé
+            d->findChild<QCheckBox*>(QStringLiteral("liquifyShowMask"))->setChecked(true);
+            d->reject();
+        });
+        w.command(QStringLiteral("filter.liquify"))->trigger();
+        QCOMPARE(s->doc().activeLayer()->pixelAt(1900, 1200).r, 255);
     }
 
     void renderArt()

@@ -167,6 +167,40 @@ void LiquifyField::combineFreeze(const std::function<float(double x, double y)>&
         }
 }
 
+Rect LiquifyField::lassoFreeze(const std::vector<std::array<double, 2>>& points, bool freeze)
+{
+    if (points.size() < 3 || w_ < 1 || h_ < 1) return {};
+    double minX = points[0][0], maxX = minX, minY = points[0][1], maxY = minY;
+    for (const auto& p : points) {
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1])) return {};
+        minX = std::min(minX, p[0]);
+        maxX = std::max(maxX, p[0]);
+        minY = std::min(minY, p[1]);
+        maxY = std::max(maxY, p[1]);
+    }
+    const int j0 = static_cast<int>(std::clamp(std::ceil(toGrid(0, minY)[1]), 0.0, static_cast<double>(h_)));
+    const int j1 = static_cast<int>(std::clamp(std::floor(toGrid(0, maxY)[1]), -1.0, h_ - 1.0));
+    std::vector<double> xs;
+    for (int j = j0; j <= j1; ++j) {
+        const double y = nodePos(0, j)[1];
+        xs.clear();
+        for (size_t n = 0, prev = points.size() - 1; n < points.size(); prev = n++) {
+            const auto &a = points[n], &b = points[prev];
+            if ((a[1] > y) != (b[1] > y)) xs.push_back(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+        }
+        std::sort(xs.begin(), xs.end());
+        for (size_t k = 0; k + 1 < xs.size(); k += 2) {
+            const int i0 = static_cast<int>(std::clamp(std::ceil(toGrid(xs[k], 0)[0]), 0.0, static_cast<double>(w_)));
+            const int i1 = static_cast<int>(std::clamp(std::ceil(toGrid(xs[k + 1], 0)[0]) - 1, -1.0, w_ - 1.0));
+            for (int i = i0; i <= i1; ++i) freeze_[static_cast<size_t>(j) * static_cast<size_t>(w_) + static_cast<size_t>(i)] = freeze ? 1.0f : 0.0f;
+        }
+    }
+    const double lx = bounds_.x - 1.0, ly = bounds_.y - 1.0, hx = bounds_.right() + 1.0, hy = bounds_.bottom() + 1.0;
+    const int x0 = static_cast<int>(std::floor(std::clamp(minX, lx, hx))), y0 = static_cast<int>(std::floor(std::clamp(minY, ly, hy)));
+    const int x1 = static_cast<int>(std::ceil(std::clamp(maxX, lx, hx))), y1 = static_cast<int>(std::ceil(std::clamp(maxY, ly, hy)));
+    return Rect{x0, y0, x1 - x0, y1 - y0}.intersected(bounds_);
+}
+
 Rect LiquifyField::strokeBegin(const LiquifyBrush& b, double x, double y, double pressure)
 {
     hasCursor_ = true;
@@ -446,17 +480,22 @@ void liquifyStraight(FloatImage& px, int w, int h, int x0, int y0, const Liquify
 
 void liquifyPreview(const uint8_t* src, int w, int h, double scale, const LiquifyField& field, uint8_t* dst, Rect region, bool pinEdges)
 {
+    liquifyPreviewPart(src, w, h, scale, field, dst, {0, 0, w, h}, region, pinEdges);
+}
+
+void liquifyPreviewPart(const uint8_t* src, int w, int h, double scale, const LiquifyField& field, uint8_t* part, Rect partRect, Rect region, bool pinEdges)
+{
     const Rect b = field.bounds();
-    region = region.intersected({0, 0, w, h});
+    region = region.intersected({0, 0, w, h}).intersected(partRect);
     if (region.empty()) return;
     parallelFor(static_cast<size_t>(region.h), [&](size_t yy) {
         const int y = region.y + static_cast<int>(yy);
         for (int x = region.x; x < region.right(); ++x) {
-            uint8_t* o = dst + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4;
+            uint8_t* o = part + (static_cast<size_t>(y - partRect.y) * static_cast<size_t>(partRect.w) + static_cast<size_t>(x - partRect.x)) * 4;
             const double docX = b.x + (x + 0.5) / scale, docY = b.y + (y + 0.5) / scale;
             const auto d = field.sample(docX, docY);
             if (d[0] == 0 && d[1] == 0) {
-                std::copy_n(src + (o - dst), 4, o);
+                std::copy_n(src + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4, 4, o);
                 continue;
             }
             // Bilinéaire sur la source réduite, bords répétés

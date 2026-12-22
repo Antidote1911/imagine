@@ -1,6 +1,10 @@
 #include "liquifydialog.h"
 
+#include "canvaswidget.h"
+#include "fullwindow.h"
 #include "icons.h"
+#include "preferences.h"
+#include "scaledslider.h"
 #include "session.h"
 
 #include "core/document.h"
@@ -57,6 +61,9 @@ std::optional<img::LiquifyField>& lastMesh()
     return mesh;
 }
 
+// Le calque choisi dans Utiliser à la dernière ouverture (0 : Tous les calques)
+uint64_t gBackdropLayer = 0;
+
 // Les couleurs des listes Couleur du maillage et Couleur du masque, dans l'ordre de Photoshop
 struct NamedColor {
     const char* name;
@@ -74,8 +81,8 @@ constexpr quint32 kMeshMagic = 0x494d4c51; // « IMLQ »
 
 } // namespace
 
-// Outils de la colonne de gauche, dans l'ordre de Photoshop
-enum class LiquifyUiTool { ForwardWarp, Reconstruct, Smooth, Twirl, Pucker, Bloat, PushLeft, Freeze, Thaw, Face, Hand, Zoom };
+// Outils de la colonne de gauche, dans l'ordre de PhotoCraft (celui de Photoshop, plus Tourbillon antihoraire et Lasso)
+enum class LiquifyUiTool { ForwardWarp, Reconstruct, Smooth, Twirl, TwirlCcw, Pucker, Bloat, PushLeft, Freeze, Thaw, Lasso, Face, Hand, Zoom };
 
 class LiquifyView;
 
@@ -96,11 +103,16 @@ public:
     void strokeStart(QPointF doc, double pressure, bool alt);
     void strokeTo(QPointF doc, double pressure);
     void strokeEnd();
+    void strokeCancel(); // Échap, changement d'outil ou Ctrl+Z pendant le trait : le champ d'avant revient
+    void lasso(const std::vector<std::array<double, 2>>& points, bool freeze);
     void strokeHold(); // la forme tenue immobile : les outils qui agissent sur place continuent
     bool stroking() const { return stroking_; }
     LiquifyUiTool tool() const { return tool_; }
     double brushSize() const { return size_->value(); }
     void setBrushSize(double v) { size_->setValue(v); }
+    double brushDensity() const { return density_->value(); }
+    void setBrushDensity(double v) { density_->setValue(v); }
+    void updateTitle();
     bool useStylus() const { return stylus_->isChecked(); }
     void undo();
     void redo();
@@ -117,6 +129,14 @@ public:
     const QImage& maskImage();
     bool showBackdrop() const { return showBackdrop_->isChecked(); }
     const QImage& backdrop();
+    // Partie visible d'une grande image agrandie au-delà de l'aperçu réduit, en pleine résolution ; part : pixels du
+    // document. Nulle tant qu'elle n'est pas calculée
+    const QImage& detail() const { return detail_; }
+    const QImage& backdropDetail() const { return backdropDetail_; }
+    img::Rect detailRect() const { return detailRect_; }
+    void computeDetail(img::Rect part);
+    void dropDetail();
+    img::Rect bounds() const { return bounds_; }
     int backdropMode() const { return backdropMode_->currentIndex(); } // 0 Devant, 1 Derrière, 2 Fusionné
     double backdropOpacity() const { return backdropOpacity_->value() / 100.0; }
 
@@ -126,30 +146,38 @@ private:
     void refresh(img::Rect docDirty); // aperçu recalculé dans la zone ; vide : tout
     void fieldReplaced();
     void maskFrom(int mode, int source);
-    void reconstructDialog();
+    void maskOp(void (img::LiquifyField::*fn)());
+    void composeBackdrop();
+    void refreshDetail(img::Rect docDirty);
     void saveMesh();
     void loadMesh(const QString& file);
     void setMesh(const img::LiquifyField& f);
     void keyPressEvent(QKeyEvent* e) override;
+    void reject() override;
 
     Session* session_;
     img::Rect bounds_;
     img::LiquifyField field_;
     std::vector<uint8_t> source_; // le calque réduit (RGBA prémultiplié)
     std::vector<uint8_t> shown_;  // à travers le champ
+    std::vector<uint8_t> full_;   // le calque entier, quand l'aperçu est réduit
+    std::vector<uint8_t> part_;   // sa partie visible, à travers le champ
+    img::Rect detailRect_;
+    QImage detail_, backdropDetail_;
     int pw_ = 0, ph_ = 0;
     double proxyScale_ = 1;
     QImage image_;
     QImage mask_;
     bool maskDirty_ = true;
     QImage backdrop_;
+    std::optional<img::Document> backdropDoc_;
     int backdropKey_ = -2;
 
     LiquifyUiTool tool_ = LiquifyUiTool::ForwardWarp;
     bool stroking_ = false, strokeAlt_ = false;
     QPointF last_;
     double lastPressure_ = 1;
-    std::deque<img::LiquifyField> undo_, redo_;
+    std::deque<img::LiquifyField> undo_, redo_, redoBefore_;
 
     LiquifyView* view_ = nullptr;
     QButtonGroup* tools_ = nullptr;
@@ -157,43 +185,70 @@ private:
     QCheckBox *stylus_ = nullptr, *pin_ = nullptr;
     QCheckBox *showImage_ = nullptr, *showMesh_ = nullptr, *showMask_ = nullptr, *showBackdrop_ = nullptr, *preview_ = nullptr;
     QComboBox *meshSize_ = nullptr, *meshColor_ = nullptr, *maskColor_ = nullptr, *backdropUse_ = nullptr, *backdropMode_ = nullptr;
-    QSpinBox* backdropOpacity_ = nullptr;
+    QSpinBox *backdropOpacity_ = nullptr, *amount_ = nullptr;
     QPushButton* loadLast_ = nullptr;
     std::vector<int> backdropLayers_; // index des calques de la liste Utiliser (après « Tous les calques »)
 };
 
 class LiquifyView : public QWidget {
 public:
-    explicit LiquifyView(LiquifyDialog* dlg) : dlg_(dlg)
+    explicit LiquifyView(LiquifyDialog* dlg) : dlg_(dlg), wheelZooms_(Preferences::load().wheelZooms)
     {
         setObjectName(QStringLiteral("liquifyView"));
+        setAccessibleName(LiquifyDialog::tr("Aperçu"));
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
-        setMinimumSize(480, 360);
+        setMinimumSize(200, 200);
         setAttribute(Qt::WA_OpaquePaintEvent);
         hold_.setInterval(33); // la forme tenue immobile agit 30 fois par seconde
         connect(&hold_, &QTimer::timeout, this, [this] { dlg_->strokeHold(); });
+        settle_.setSingleShot(true); // la vue s'arrête : la partie visible en pleine résolution
+        settle_.setInterval(80);
+        connect(&settle_, &QTimer::timeout, this, [this] { dlg_->computeDetail(visiblePart()); });
     }
 
     // Repère : point du document → point de la vue
     QPointF toView(QPointF doc) const { return origin_ + doc * scale_; }
     QPointF toDoc(QPointF v) const { return (v - origin_) / scale_; }
     double scale() const { return scale_; }
+    QSizeF docSize() const { return {static_cast<double>(dlg_->bounds().w), static_cast<double>(dlg_->bounds().h)}; }
     void fit()
     {
-        const QSizeF doc(dlg_->image().width() / dlg_->proxyScale(), dlg_->image().height() / dlg_->proxyScale());
-        if (doc.isEmpty() || width() < 10) return;
-        scale_ = std::min({(width() - 20) / doc.width(), (height() - 20) / doc.height(), 1.0});
+        const QSizeF doc = docSize();
+        if (doc.isEmpty() || width() < 30 || height() < 30) return;
+        scale_ = std::min({(width() - 20) / doc.width(), (height() - 20) / doc.height(), fullwindow::kMaxFit});
         origin_ = QPointF((width() - doc.width() * scale_) / 2, (height() - doc.height() * scale_) / 2);
         fitted_ = true;
-        update();
+        viewMoved();
     }
-    void zoomAt(QPointF at, double factor)
+    void zoomTo(double zoom, QPointF at)
     {
         const QPointF doc = toDoc(at);
-        scale_ = std::clamp(scale_ * factor, 0.01, 32.0);
+        scale_ = std::clamp(zoom, 0.01, 32.0);
         origin_ = at - doc * scale_;
         fitted_ = false;
+        viewMoved();
+    }
+    void zoomTo(double zoom) { zoomTo(zoom, QRectF(rect()).center()); }
+    void zoomStep(bool in, QPointF at) { zoomTo(CanvasWidget::nextZoomStop(scale_, in), at); }
+    void zoomStep(bool in) { zoomStep(in, QRectF(rect()).center()); }
+    void panBy(QPointF d)
+    {
+        origin_ += d;
+        fitted_ = false;
+        viewMoved();
+    }
+    // Zoom, déplacement ou arrière-plan changés
+    void viewMoved()
+    {
+        dlg_->updateTitle();
+        if (dlg_->proxyScale() < 1) {
+            if (scale_ * devicePixelRatioF() > dlg_->proxyScale()) settle_.start();
+            else {
+                settle_.stop();
+                dlg_->dropDetail();
+            }
+        }
         update();
     }
     void setSpace(bool down)
@@ -201,11 +256,27 @@ public:
         space_ = down;
         updateCursor();
     }
+    // Abandonne le geste en cours ; faux s'il n'y en a pas
+    bool cancelGesture()
+    {
+        hold_.stop();
+        const Gesture g = std::exchange(gesture_, Gesture::None);
+        if (g == Gesture::Stroke) dlg_->strokeCancel();
+        else if (g == Gesture::Resize) {
+            dlg_->setBrushSize(resizeSize_);
+            dlg_->setBrushDensity(resizeDensity_);
+        }
+        lasso_.clear();
+        updateCursor();
+        return g != Gesture::None;
+    }
     void updateCursor()
     {
         const LiquifyUiTool t = dlg_->tool();
-        if (space_ || t == LiquifyUiTool::Hand) setCursor(panning_ ? Qt::ClosedHandCursor : Qt::OpenHandCursor);
-        else if (t == LiquifyUiTool::Zoom) setCursor(Qt::CrossCursor);
+        if (gesture_ == Gesture::Pan) setCursor(Qt::ClosedHandCursor);
+        else if (gesture_ == Gesture::Zoom) setCursor(Qt::CrossCursor);
+        else if (space_ || t == LiquifyUiTool::Hand) setCursor(Qt::OpenHandCursor);
+        else if (t == LiquifyUiTool::Zoom || t == LiquifyUiTool::Lasso) setCursor(Qt::CrossCursor);
         else setCursor(Qt::BlankCursor);
         update();
     }
@@ -213,45 +284,53 @@ public:
 protected:
     void resizeEvent(QResizeEvent*) override
     {
-        if (fitted_ || first_) {
-            first_ = false;
-            fit();
-        }
+        if (fitted_) fit();
+        else viewMoved();
     }
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
         p.fillRect(rect(), QColor(40, 40, 40));
         const QImage& img = dlg_->image();
-        const QRectF target(origin_, QSizeF(img.width() / dlg_->proxyScale(), img.height() / dlg_->proxyScale()) * scale_);
+        const QRectF target(origin_, docSize() * scale_);
         // Damier sous l'image
         {
-            p.save();
-            p.setClipRect(target);
-            const int c = 8;
-            p.fillRect(target, Qt::white);
-            for (int y = static_cast<int>(target.top()); y < target.bottom(); y += c)
-                for (int x = static_cast<int>(target.left()) + (((y - static_cast<int>(target.top())) / c) % 2) * c; x < target.right(); x += 2 * c)
-                    p.fillRect(x, y, c, c, QColor(204, 204, 204));
-            p.restore();
+            static const QBrush checker = [] {
+                QImage t(16, 16, QImage::Format_RGB32);
+                t.fill(Qt::white);
+                QPainter q(&t);
+                q.fillRect(8, 0, 8, 8, QColor(204, 204, 204));
+                q.fillRect(0, 8, 8, 8, QColor(204, 204, 204));
+                q.end();
+                return QBrush(t);
+            }();
+            p.setBrushOrigin(target.topLeft());
+            p.fillRect(target & QRectF(rect()), checker);
+            p.setBrushOrigin(0, 0);
         }
         p.setRenderHint(QPainter::SmoothPixmapTransform, scale_ < 2);
+        const img::Rect dr = dlg_->detailRect();
+        const QRectF detailTarget(toView(QPointF(dr.x, dr.y)), QSizeF(dr.w, dr.h) * scale_);
+        // Chaque couche en aperçu réduit, puis sa partie en pleine résolution à la place de l'aperçu
+        const auto layer = [&](const QImage& whole, const QImage& detail, double opacity) {
+            p.setOpacity(opacity);
+            if (detail.isNull()) {
+                p.drawImage(target, whole);
+            } else {
+                p.save();
+                p.setClipRegion(QRegion(rect()) - detailTarget.toAlignedRect());
+                p.drawImage(target, whole);
+                p.restore();
+                p.drawImage(detailTarget, detail);
+            }
+            p.setOpacity(1);
+        };
+        // Devant : l'image, puis l'arrière-plan dosé ; Derrière : l'image dosée sur l'arrière-plan ; Fusionné : les deux
         const bool back = dlg_->showBackdrop() && !dlg_->backdrop().isNull();
-        if (back && dlg_->backdropMode() != 0) {
-            p.setOpacity(dlg_->backdropMode() == 2 ? 1.0 : dlg_->backdropOpacity());
-            p.drawImage(target, dlg_->backdrop());
-            p.setOpacity(1);
-        }
-        if (dlg_->showImage()) {
-            p.setOpacity(back && dlg_->backdropMode() == 2 ? 1.0 - dlg_->backdropOpacity() : 1.0);
-            p.drawImage(target, img);
-            p.setOpacity(1);
-        }
-        if (back && dlg_->backdropMode() == 0) {
-            p.setOpacity(dlg_->backdropOpacity());
-            p.drawImage(target, dlg_->backdrop());
-            p.setOpacity(1);
-        }
+        const double k = dlg_->backdropOpacity();
+        if (back && dlg_->backdropMode() == 1) layer(dlg_->backdrop(), dlg_->backdropDetail(), 1);
+        if (dlg_->showImage()) layer(img, dlg_->detail(), !back || dlg_->backdropMode() == 0 ? 1 : dlg_->backdropMode() == 1 ? k : 1 - k);
+        if (back && dlg_->backdropMode() != 1) layer(dlg_->backdrop(), dlg_->backdropDetail(), k);
         if (dlg_->showMask()) {
             const QImage& m = dlg_->maskImage();
             if (!m.isNull()) {
@@ -267,17 +346,49 @@ protected:
             }
         }
         if (dlg_->showMesh()) paintMesh(p, target);
-        // Contour de la forme
-        const LiquifyUiTool t = dlg_->tool();
-        if (underMouse() && !space_ && t != LiquifyUiTool::Hand && t != LiquifyUiTool::Zoom && t != LiquifyUiTool::Face) {
-            const double r = dlg_->brushSize() / 2 * scale_;
-            p.setRenderHint(QPainter::Antialiasing);
-            p.setBrush(Qt::NoBrush);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(Qt::NoBrush);
+        if (lasso_.size() > 1) {
+            QPolygonF line;
+            for (const auto& pt : lasso_) line << toView(QPointF(pt[0], pt[1]));
             p.setPen(QPen(QColor(0, 0, 0, 160), 3));
-            p.drawEllipse(mouse_, r, r);
-            p.setPen(QPen(Qt::white, 1));
-            p.drawEllipse(mouse_, r, r);
+            p.drawPolyline(line);
+            p.setPen(QPen(lassoFreeze_ ? QColor(255, 80, 80) : QColor(Qt::white), 1));
+            p.drawPolyline(line);
         }
+        // Contour de la forme ; il reste en place pendant son redimensionnement
+        const LiquifyUiTool t = dlg_->tool();
+        const bool resizing = gesture_ == Gesture::Resize;
+        if (resizing || (underMouse() && !space_ && gesture_ != Gesture::Pan && brushTool(t))) {
+            const double r = dlg_->brushSize() / 2 * scale_;
+            const QPointF c = resizing ? pressAt_ : mouse_;
+            p.setPen(QPen(QColor(0, 0, 0, 160), 3));
+            p.drawEllipse(c, r, r);
+            p.setPen(QPen(Qt::white, 1));
+            p.drawEllipse(c, r, r);
+            if (resizing) {
+                const QString text = LiquifyDialog::tr("Taille : %1 px   Densité : %2 %").arg(QLocale().toString(qRound(dlg_->brushSize()))).arg(qRound(dlg_->brushDensity()));
+                QRectF box = QRectF(fontMetrics().boundingRect(text)).adjusted(-8, -4, 8, 4);
+                box.moveCenter(c);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(0, 0, 0, 190));
+                p.drawRoundedRect(box, 4, 4);
+                p.setPen(Qt::white);
+                p.drawText(box, Qt::AlignCenter, text);
+            }
+        }
+    }
+    static bool brushTool(LiquifyUiTool t)
+    {
+        return t != LiquifyUiTool::Hand && t != LiquifyUiTool::Zoom && t != LiquifyUiTool::Face && t != LiquifyUiTool::Lasso;
+    }
+    // Pixels du document visibles dans la vue
+    img::Rect visiblePart() const
+    {
+        const QRectF r = QRectF(toDoc(QPointF(0, 0)), toDoc(QPointF(width(), height()))) & QRectF(QPointF(0, 0), docSize());
+        if (r.isEmpty()) return {};
+        const QRect a = r.toAlignedRect();
+        return {a.x(), a.y(), a.width(), a.height()};
     }
     void paintMesh(QPainter& p, const QRectF& target)
     {
@@ -285,7 +396,7 @@ protected:
         const img::Rect b = f.bounds();
         const double step = dlg_->meshStep();
         p.save();
-        p.setClipRect(target);
+        p.setClipRect(target.adjusted(-1, -1, 1, 1));
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QPen(dlg_->meshColor(), 1));
         // Le maillage suit le contenu : un point p de l'image est montré en p − d(p) (premier ordre)
@@ -294,14 +405,16 @@ protected:
             return toView(QPointF(x - d[0], y - d[1]));
         };
         const double sub = std::max(step / 8, 2.0);
-        for (double y = b.y; y <= b.bottom(); y += step) {
+        for (int n = 0; n * step <= b.h + 1e-6; ++n) {
+            const double y = b.y + n * step;
             QPainterPath path(moved(b.x, y));
-            for (double x = b.x + sub; x <= b.right() + sub / 2; x += sub) path.lineTo(moved(std::min<double>(x, b.right()), y));
+            for (double x = b.x + sub; x < b.right() + sub; x += sub) path.lineTo(moved(std::min<double>(x, b.right()), y));
             p.drawPath(path);
         }
-        for (double x = b.x; x <= b.right(); x += step) {
+        for (int n = 0; n * step <= b.w + 1e-6; ++n) {
+            const double x = b.x + n * step;
             QPainterPath path(moved(x, b.y));
-            for (double y = b.y + sub; y <= b.bottom() + sub / 2; y += sub) path.lineTo(moved(x, std::min<double>(y, b.bottom())));
+            for (double y = b.y + sub; y < b.bottom() + sub; y += sub) path.lineTo(moved(x, std::min<double>(y, b.bottom())));
             p.drawPath(path);
         }
         p.restore();
@@ -309,73 +422,114 @@ protected:
     void mousePressEvent(QMouseEvent* e) override
     {
         mouse_ = e->position();
-        if (e->button() != Qt::LeftButton) return;
+        if (gesture_ != Gesture::None) return; // un second bouton n'interrompt pas le geste
         const LiquifyUiTool t = dlg_->tool();
-        if (space_ || t == LiquifyUiTool::Hand) {
-            panning_ = true;
-            panFrom_ = e->position();
-            updateCursor();
-            return;
+        const Qt::KeyboardModifiers m = e->modifiers();
+        const bool left = e->button() == Qt::LeftButton, ctrl = m & Qt::ControlModifier, alt = m & Qt::AltModifier;
+        pressAt_ = panFrom_ = e->position();
+        button_ = e->button();
+        // Espace : la main ; avec Ctrl ou Alt, zoom avant ou arrière le temps du geste
+        if ((left && space_ && (ctrl || alt)) || (left && !space_ && t == LiquifyUiTool::Zoom)) {
+            gesture_ = Gesture::Zoom;
+            zoomOut_ = alt;
+            scrubbing_ = false;
+            zoomFrom_ = scale_;
+        } else if (e->button() == Qt::MiddleButton || (left && (space_ || t == LiquifyUiTool::Hand))) {
+            gesture_ = Gesture::Pan;
+        } else if (brushTool(t) && alt && (e->button() == Qt::RightButton || (left && ctrl))) {
+            // Redimensionner la forme : Alt + glisser du bouton droit, ou Ctrl + Alt + glisser
+            gesture_ = Gesture::Resize;
+            resizeSize_ = dlg_->brushSize();
+            resizeDensity_ = dlg_->brushDensity();
+        } else if (left && t == LiquifyUiTool::Lasso) {
+            gesture_ = Gesture::Lasso;
+            lassoFreeze_ = !alt;
+            const QPointF d = toDoc(e->position());
+            lasso_ = {{d.x(), d.y()}};
+        } else if (left && brushTool(t)) {
+            gesture_ = Gesture::Stroke;
+            const double pressure = dlg_->useStylus() ? pressureOf(e) : 1.0;
+            if ((m & Qt::ShiftModifier) && hasLast_) {
+                // Maj : ligne droite depuis le dernier point
+                dlg_->strokeStart(lastDoc_, pressure, alt);
+                dlg_->strokeTo(toDoc(e->position()), pressure);
+            } else {
+                dlg_->strokeStart(toDoc(e->position()), pressure, alt);
+            }
+            hold_.start();
         }
-        if (t == LiquifyUiTool::Zoom) {
-            zoomAt(e->position(), (e->modifiers() & Qt::AltModifier) ? 0.5 : 2.0);
-            return;
-        }
-        if (t == LiquifyUiTool::Face) return;
-        const double pressure = dlg_->useStylus() ? pressureOf(e) : 1.0;
-        if ((e->modifiers() & Qt::ShiftModifier) && hasLast_) {
-            // Maj : ligne droite depuis le dernier point
-            dlg_->strokeStart(lastDoc_, pressure, e->modifiers() & Qt::AltModifier);
-            dlg_->strokeTo(toDoc(e->position()), pressure);
-        } else {
-            dlg_->strokeStart(toDoc(e->position()), pressure, e->modifiers() & Qt::AltModifier);
-        }
-        hold_.start();
+        updateCursor();
     }
     void mouseMoveEvent(QMouseEvent* e) override
     {
         const QPointF before = mouse_;
         mouse_ = e->position();
-        if (panning_) {
-            origin_ += e->position() - panFrom_;
+        switch (gesture_) {
+        case Gesture::Pan:
+            panBy(e->position() - panFrom_);
             panFrom_ = e->position();
-            fitted_ = false;
+            return;
+        case Gesture::Zoom: {
+            const double dx = e->position().x() - pressAt_.x();
+            if (!scrubbing_ && QLineF(e->position(), pressAt_).length() < 4) return; // un clic tremblé reste un clic
+            scrubbing_ = true;
+            zoomTo(zoomFrom_ * std::pow(2.0, dx / 150.0), pressAt_);
+            return;
+        }
+        case Gesture::Resize: {
+            const QPointF d = e->position() - pressAt_;
+            dlg_->setBrushSize(std::clamp(std::round(resizeSize_ + 2 * d.x() / scale_), 1.0, 15000.0));
+            dlg_->setBrushDensity(std::clamp(std::round(resizeDensity_ + d.y() / 200 * 100), 0.0, 100.0));
             update();
             return;
         }
-        if (dlg_->stroking()) dlg_->strokeTo(toDoc(e->position()), dlg_->useStylus() ? pressureOf(e) : 1.0);
+        case Gesture::Lasso: {
+            const QPointF d = toDoc(e->position());
+            lasso_.push_back({d.x(), d.y()});
+            update();
+            return;
+        }
+        case Gesture::Stroke: dlg_->strokeTo(toDoc(e->position()), dlg_->useStylus() ? pressureOf(e) : 1.0); break;
+        case Gesture::None: break;
+        }
         const double r = dlg_->brushSize() / 2 * scale_ + 4;
         update(QRectF(before - QPointF(r, r), QSizeF(2 * r, 2 * r)).toAlignedRect().united(QRectF(mouse_ - QPointF(r, r), QSizeF(2 * r, 2 * r)).toAlignedRect()));
     }
     void mouseReleaseEvent(QMouseEvent* e) override
     {
-        if (e->button() != Qt::LeftButton) return;
-        if (panning_) {
-            panning_ = false;
-            updateCursor();
-            return;
-        }
+        if (gesture_ == Gesture::None || e->button() != button_) return;
         hold_.stop();
-        if (dlg_->stroking()) {
+        const Gesture g = std::exchange(gesture_, Gesture::None);
+        if (g == Gesture::Zoom && !scrubbing_) {
+            zoomStep(!zoomOut_, pressAt_);
+        } else if (g == Gesture::Lasso) {
+            const auto points = std::exchange(lasso_, {});
+            dlg_->lasso(points, lassoFreeze_);
+        } else if (g == Gesture::Stroke) {
             lastDoc_ = toDoc(e->position());
             hasLast_ = true;
             dlg_->strokeEnd();
         }
+        updateCursor();
     }
     void wheelEvent(QWheelEvent* e) override
     {
-        if (e->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) {
-            zoomAt(e->position(), e->angleDelta().y() > 0 ? 1.25 : 0.8);
-        } else {
-            origin_ += QPointF(e->angleDelta().x(), e->angleDelta().y()) / 2;
-            fitted_ = false;
-            update();
-        }
+        e->accept();
+        QPointF pan;
+        const double factor = fullwindow::wheel(e, wheelZooms_, pan);
+        if (factor != 1) zoomTo(scale_ * factor, e->position());
+        else if (!pan.isNull()) panBy(pan);
     }
-    void enterEvent(QEnterEvent*) override { update(); }
+    void enterEvent(QEnterEvent*) override
+    {
+        // Les touches des outils et Espace agissent dès que le pointeur est sur l'image, sauf pendant une saisie
+        if (QWidget* f = window()->focusWidget(); !f || !(qobject_cast<QAbstractSpinBox*>(f) || f->inherits("QLineEdit"))) setFocus();
+        update();
+    }
     void leaveEvent(QEvent*) override { update(); }
 
 private:
+    enum class Gesture { None, Pan, Zoom, Resize, Lasso, Stroke };
     static double pressureOf(const QMouseEvent* e)
     {
         const auto& pts = e->points();
@@ -384,11 +538,17 @@ private:
     }
 
     LiquifyDialog* dlg_;
+    bool wheelZooms_;
     double scale_ = 1;
     QPointF origin_;
-    bool fitted_ = true, first_ = true, space_ = false, panning_ = false, hasLast_ = false;
-    QPointF panFrom_, mouse_, lastDoc_;
-    QTimer hold_;
+    bool fitted_ = true, space_ = false, hasLast_ = false;
+    Gesture gesture_ = Gesture::None;
+    Qt::MouseButton button_ = Qt::NoButton;
+    bool zoomOut_ = false, scrubbing_ = false, lassoFreeze_ = true;
+    double zoomFrom_ = 1, resizeSize_ = 100, resizeDensity_ = 50;
+    std::vector<std::array<double, 2>> lasso_;
+    QPointF panFrom_, pressAt_, mouse_, lastDoc_;
+    QTimer hold_, settle_;
 };
 
 LiquifyDialog* currentLiquifyDialog() { return gCurrent; }
@@ -428,6 +588,7 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
                     for (int c = 0; c < 4; ++c) source_[(static_cast<size_t>(y) * static_cast<size_t>(pw_) + static_cast<size_t>(x)) * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>((acc[c] + n / 2) / n);
                 }
             }
+            full_ = std::move(full);
         }
         shown_ = source_;
         image_ = QImage(shown_.data(), pw_, ph_, pw_ * 4, QImage::Format_RGBA8888_Premultiplied);
@@ -440,8 +601,9 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
     QSettings st;
     st.beginGroup(QStringLiteral("liquify"));
 
-    // Colonne des outils, dans l'ordre de Photoshop
+    // Colonne des outils : groupes de PhotoCraft, séparés après Lissage, Décalage à gauche, Lasso et Visage
     auto* strip = new QVBoxLayout;
+    strip->setContentsMargins(6, 6, 0, 6);
     strip->setSpacing(2);
     tools_ = new QButtonGroup(this);
     struct ToolDef {
@@ -450,20 +612,32 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         const char* icon;
         const char* key;
         const char* object;
+        const char* help;
     };
     const ToolDef defs[] = {
-        {LiquifyUiTool::ForwardWarp, QT_TR_NOOP("Outil Déformation avant"), "pointer", "W", "liquifyForwardWarp"},
-        {LiquifyUiTool::Reconstruct, QT_TR_NOOP("Outil Reconstruction"), "undo-2", "R", "liquifyReconstructTool"},
-        {LiquifyUiTool::Smooth, QT_TR_NOOP("Outil Lissage"), "spline", "E", "liquifySmooth"},
-        {LiquifyUiTool::Twirl, QT_TR_NOOP("Outil Tourbillon horaire"), "rotate-cw", "C", "liquifyTwirl"},
-        {LiquifyUiTool::Pucker, QT_TR_NOOP("Outil Contraction"), "circle-dot", "S", "liquifyPucker"},
-        {LiquifyUiTool::Bloat, QT_TR_NOOP("Outil Dilatation"), "circle", "B", "liquifyBloat"},
-        {LiquifyUiTool::PushLeft, QT_TR_NOOP("Outil Décalage à gauche"), "arrow-left-right", "O", "liquifyPushLeft"},
-        {LiquifyUiTool::Freeze, QT_TR_NOOP("Outil Masque de blocage"), "lock", "F", "liquifyFreeze"},
-        {LiquifyUiTool::Thaw, QT_TR_NOOP("Outil Masque de libération"), "eraser", "D", "liquifyThaw"},
-        {LiquifyUiTool::Face, QT_TR_NOOP("Outil Visage"), "user", "A", "liquifyFace"},
-        {LiquifyUiTool::Hand, QT_TR_NOOP("Outil Main"), "hand", "H", "liquifyHand"},
-        {LiquifyUiTool::Zoom, QT_TR_NOOP("Outil Zoom"), "zoom-in", "Z", "liquifyZoom"},
+        {LiquifyUiTool::ForwardWarp, QT_TR_NOOP("Outil Déformation avant"), "pointer", "W", "liquifyForwardWarp",
+         QT_TR_NOOP("Glissez pour pousser les pixels ; Maj trace une ligne droite.")},
+        {LiquifyUiTool::Reconstruct, QT_TR_NOOP("Outil Reconstruction"), "undo-2", "R", "liquifyReconstructTool",
+         QT_TR_NOOP("Glissez ou maintenez pour ramener l'image à son état d'origine.")},
+        {LiquifyUiTool::Smooth, QT_TR_NOOP("Outil Lissage"), "spline", "E", "liquifySmooth", QT_TR_NOOP("Glissez ou maintenez pour adoucir la déformation.")},
+        {LiquifyUiTool::Twirl, QT_TR_NOOP("Outil Tourbillon horaire"), "rotate-cw", "C", "liquifyTwirl",
+         QT_TR_NOOP("Maintenez pour faire tourner les pixels ; Alt inverse le sens.")},
+        {LiquifyUiTool::TwirlCcw, QT_TR_NOOP("Outil Tourbillon antihoraire"), "rotate-ccw", "", "liquifyTwirlCcw",
+         QT_TR_NOOP("Maintenez pour faire tourner les pixels ; Alt inverse le sens.")},
+        {LiquifyUiTool::Pucker, QT_TR_NOOP("Outil Contraction"), "circle-dot", "S", "liquifyPucker",
+         QT_TR_NOOP("Maintenez pour resserrer les pixels vers le centre ; Alt les écarte.")},
+        {LiquifyUiTool::Bloat, QT_TR_NOOP("Outil Dilatation"), "circle", "B", "liquifyBloat",
+         QT_TR_NOOP("Maintenez pour écarter les pixels du centre ; Alt les resserre.")},
+        {LiquifyUiTool::PushLeft, QT_TR_NOOP("Outil Décalage à gauche"), "arrow-left-right", "O", "liquifyPushLeft",
+         QT_TR_NOOP("Glissez pour décaler les pixels à gauche du trait ; Alt les décale à droite.")},
+        {LiquifyUiTool::Freeze, QT_TR_NOOP("Outil Masque de blocage"), "lock", "F", "liquifyFreeze", QT_TR_NOOP("Peignez les zones à protéger ; Alt les libère.")},
+        {LiquifyUiTool::Thaw, QT_TR_NOOP("Outil Masque de libération"), "eraser", "D", "liquifyThaw", QT_TR_NOOP("Peignez les zones à libérer ; Alt les bloque.")},
+        {LiquifyUiTool::Lasso, QT_TR_NOOP("Outil Lasso de blocage"), "lasso", "L", "liquifyLasso",
+         QT_TR_NOOP("Entourez une zone pour la bloquer ; Alt la libère.")},
+        {LiquifyUiTool::Face, QT_TR_NOOP("Outil Visage"), "user", "A", "liquifyFace", QT_TR_NOOP("La reconnaissance des visages n'est pas encore disponible.")},
+        {LiquifyUiTool::Hand, QT_TR_NOOP("Outil Main"), "hand", "H", "liquifyHand", QT_TR_NOOP("Glissez pour déplacer la vue ; Espace donne cet outil le temps d'un geste.")},
+        {LiquifyUiTool::Zoom, QT_TR_NOOP("Outil Zoom"), "zoom-in", "Z", "liquifyZoom",
+         QT_TR_NOOP("Cliquez pour agrandir, Alt pour réduire, glissez pour un zoom continu.")},
     };
     for (const ToolDef& d : defs) {
         auto* b = new QToolButton;
@@ -472,11 +646,14 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         b->setIconSize(QSize(18, 18));
         b->setCheckable(true);
         b->setAutoRaise(true);
-        b->setToolTip(QStringLiteral("%1 (%2)").arg(tr(d.name), QString::fromLatin1(d.key)));
+        const QString name = *d.key ? QStringLiteral("%1 (%2)").arg(tr(d.name), QString::fromLatin1(d.key)) : tr(d.name);
+        b->setToolTip(name + u'\n' + tr(d.help));
+        b->setAccessibleName(tr(d.name));
         // Fluidité de visage : il faut reconnaître les visages ; pas encore fait
         if (d.tool == LiquifyUiTool::Face) b->setEnabled(false);
         tools_->addButton(b, static_cast<int>(d.tool));
         strip->addWidget(b);
+        if (d.tool == LiquifyUiTool::Smooth || d.tool == LiquifyUiTool::PushLeft || d.tool == LiquifyUiTool::Lasso || d.tool == LiquifyUiTool::Face) strip->addSpacing(8);
     }
     strip->addStretch();
     tools_->button(0)->setChecked(true);
@@ -496,17 +673,37 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         s->setValue(value);
         return s;
     };
+    // Curseur et champ d'un réglage ; le curseur de la taille s'arrête à 3000, le champ va plus loin (PhotoCraft)
+    const auto slide = [](QDoubleSpinBox* box, int min, int max) {
+        auto* w = new QWidget;
+        auto* row = new QHBoxLayout(w);
+        row->setContentsMargins(0, 0, 0, 0);
+        auto* bar = new ScaledSlider(trackScaleFor(min, max));
+        bar->setObjectName(box->objectName() + QStringLiteral("Slider"));
+        bar->setRange(min, max);
+        bar->setValue(qRound(box->value()));
+        bar->setMinimumWidth(110);
+        row->addWidget(bar, 1);
+        row->addWidget(box);
+        connect(bar, &QSlider::valueChanged, box, [box](int v) { box->setValue(v); });
+        connect(box, &QDoubleSpinBox::valueChanged, bar, [bar](double v) {
+            const QSignalBlocker quiet(bar);
+            bar->setValue(qRound(v));
+        });
+        return w;
+    };
     {
         auto* g = new QGroupBox(tr("Options de la forme"));
         auto* f = new QFormLayout(g);
         size_ = spin("liquifySize", 1, 15000, st.value(QStringLiteral("size"), 100).toDouble());
         density_ = spin("liquifyDensity", 0, 100, st.value(QStringLiteral("density"), 50).toDouble());
-        pressure_ = spin("liquifyPressure", 1, 100, st.value(QStringLiteral("pressure"), 100).toDouble());
+        pressure_ = spin("liquifyPressure", 0, 100, st.value(QStringLiteral("pressure"), 100).toDouble());
+        size_->setSuffix(QStringLiteral(" px"));
         rate_ = spin("liquifyRate", 0, 100, st.value(QStringLiteral("rate"), 80).toDouble());
-        f->addRow(tr("Taille :"), size_);
-        f->addRow(tr("Densité :"), density_);
-        f->addRow(tr("Pression :"), pressure_);
-        f->addRow(tr("Vitesse :"), rate_);
+        f->addRow(tr("Taille :"), slide(size_, 1, 3000));
+        f->addRow(tr("Densité :"), slide(density_, 0, 100));
+        f->addRow(tr("Pression :"), slide(pressure_, 0, 100));
+        f->addRow(tr("Vitesse :"), slide(rate_, 0, 100));
         stylus_ = new QCheckBox(tr("Pression du stylet"));
         stylus_->setObjectName(QStringLiteral("liquifyStylus"));
         stylus_->setChecked(st.value(QStringLiteral("stylus"), false).toBool());
@@ -518,6 +715,46 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         connect(pin_, &QCheckBox::toggled, this, [this] { refresh({}); });
         f->addRow(stylus_);
         f->addRow(pin_);
+        pv->addWidget(g);
+    }
+    {
+        // Quantité, Reconstruire et Restaurer tout dans le panneau même (PhotoCraft)
+        auto* g = new QGroupBox(tr("Options de reconstruction de la forme"));
+        auto* f = new QFormLayout(g);
+        amount_ = new QSpinBox;
+        amount_->setObjectName(QStringLiteral("liquifyReconstructAmount"));
+        amount_->setRange(0, 100);
+        amount_->setSuffix(QStringLiteral(" %"));
+        amount_->setValue(st.value(QStringLiteral("reconstruct"), 100).toInt());
+        auto* bar = new QSlider(Qt::Horizontal);
+        bar->setRange(0, 100);
+        bar->setValue(amount_->value());
+        connect(bar, &QSlider::valueChanged, amount_, &QSpinBox::setValue);
+        connect(amount_, &QSpinBox::valueChanged, bar, &QSlider::setValue);
+        auto* quantity = new QHBoxLayout;
+        quantity->addWidget(bar, 1);
+        quantity->addWidget(amount_);
+        f->addRow(tr("Quantité :"), quantity);
+        auto* rec = new QPushButton(tr("Reconstruire"));
+        rec->setObjectName(QStringLiteral("liquifyReconstruct"));
+        auto* restore = new QPushButton(tr("Restaurer tout"));
+        restore->setObjectName(QStringLiteral("liquifyRestoreAll"));
+        auto* row = new QHBoxLayout;
+        row->addWidget(rec);
+        row->addWidget(restore);
+        f->addRow(row);
+        connect(rec, &QPushButton::clicked, this, [this] {
+            if (field_.identity() || amount_->value() == 0) return;
+            pushUndo();
+            field_.reconstructAll(amount_->value());
+            refresh({});
+        });
+        connect(restore, &QPushButton::clicked, this, [this] {
+            if (field_.identity()) return;
+            pushUndo();
+            field_.restoreAll();
+            refresh({});
+        });
         pv->addWidget(g);
     }
     {
@@ -597,15 +834,11 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         row->addWidget(all);
         row->addWidget(inv);
         v->addLayout(row);
-        const auto op = [this](void (img::LiquifyField::*fn)()) {
-            pushUndo();
-            (field_.*fn)();
-            maskDirty_ = true;
-            refresh({});
-        };
-        connect(none, &QPushButton::clicked, this, [op] { op(&img::LiquifyField::thawAll); });
-        connect(all, &QPushButton::clicked, this, [op] { op(&img::LiquifyField::freezeAll); });
-        connect(inv, &QPushButton::clicked, this, [op] { op(&img::LiquifyField::invertFreeze); });
+        inv->setToolTip(tr("Inverse le masque de blocage (Ctrl+I)"));
+        none->setToolTip(tr("Efface le masque de blocage (Ctrl+D)"));
+        connect(none, &QPushButton::clicked, this, [this] { maskOp(&img::LiquifyField::thawAll); });
+        connect(all, &QPushButton::clicked, this, [this] { maskOp(&img::LiquifyField::freezeAll); });
+        connect(inv, &QPushButton::clicked, this, [this] { maskOp(&img::LiquifyField::invertFreeze); });
         pv->addWidget(g);
     }
     {
@@ -637,25 +870,29 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         maskColor_->setCurrentIndex(st.value(QStringLiteral("maskColor"), 0).toInt());
         showMask_ = new QCheckBox(tr("Afficher le masque"));
         showMask_->setObjectName(QStringLiteral("liquifyShowMask"));
-        showMask_->setChecked(true);
+        showMask_->setChecked(st.value(QStringLiteral("showMask"), true).toBool());
+        showMask_->setToolTip(tr("Affiche ou masque le masque de blocage (Ctrl+H)"));
         showBackdrop_ = new QCheckBox(tr("Afficher l'arrière-plan"));
         showBackdrop_->setObjectName(QStringLiteral("liquifyShowBackdrop"));
+        showBackdrop_->setChecked(st.value(QStringLiteral("showBackdrop"), false).toBool());
         backdropUse_ = new QComboBox;
         backdropUse_->setObjectName(QStringLiteral("liquifyBackdropUse"));
         backdropUse_->addItem(tr("Tous les calques"));
         const img::Document& doc = session->doc();
         for (int i = doc.layerCount() - 1; i >= 0; --i) {
-            if (i == doc.activeOrNone() || doc.layer(i).group) continue;
             backdropUse_->addItem(QString::fromStdString(doc.layer(i).name));
             backdropLayers_.push_back(i);
+            if (gBackdropLayer && doc.layer(i).uid == gBackdropLayer) backdropUse_->setCurrentIndex(backdropUse_->count() - 1);
         }
         backdropMode_ = new QComboBox;
         backdropMode_->setObjectName(QStringLiteral("liquifyBackdropMode"));
         backdropMode_->addItems({tr("Devant"), tr("Derrière"), tr("Fusionné")});
+        backdropMode_->setCurrentIndex(st.value(QStringLiteral("backdropMode"), 0).toInt());
         backdropOpacity_ = new QSpinBox;
         backdropOpacity_->setObjectName(QStringLiteral("liquifyBackdropOpacity"));
         backdropOpacity_->setRange(0, 100);
-        backdropOpacity_->setValue(50);
+        backdropOpacity_->setSuffix(QStringLiteral(" %"));
+        backdropOpacity_->setValue(st.value(QStringLiteral("backdropOpacity"), 50).toInt());
         f->addRow(guides);
         f->addRow(faceOverlay);
         f->addRow(showImage_);
@@ -668,6 +905,17 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         f->addRow(tr("Utiliser :"), backdropUse_);
         f->addRow(tr("Mode :"), backdropMode_);
         f->addRow(tr("Opacité :"), backdropOpacity_);
+        // Utiliser, Mode et Opacité : seulement quand l'arrière-plan est affiché
+        const auto rows = [this, f](bool on) {
+            for (QWidget* w : std::initializer_list<QWidget*>{backdropUse_, backdropMode_, backdropOpacity_}) f->setRowVisible(w, on);
+        };
+        connect(showBackdrop_, &QCheckBox::toggled, this, rows);
+        connect(backdropUse_, &QComboBox::currentIndexChanged, this, [this] {
+            backdropDetail_ = {};
+            view_->viewMoved();
+        });
+        connect(showBackdrop_, &QCheckBox::toggled, this, [this] { view_->viewMoved(); });
+        rows(showBackdrop_->isChecked());
         for (QCheckBox* c : {showImage_, showMesh_, showMask_, showBackdrop_}) connect(c, &QCheckBox::toggled, view_, qOverload<>(&QWidget::update));
         for (QComboBox* c : {meshSize_, meshColor_, backdropUse_, backdropMode_}) connect(c, &QComboBox::currentIndexChanged, view_, qOverload<>(&QWidget::update));
         connect(maskColor_, &QComboBox::currentIndexChanged, this, [this] {
@@ -675,23 +923,6 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
             view_->update();
         });
         connect(backdropOpacity_, &QSpinBox::valueChanged, view_, qOverload<>(&QWidget::update));
-        pv->addWidget(g);
-    }
-    {
-        auto* g = new QGroupBox(tr("Options de reconstruction de la forme"));
-        auto* row = new QHBoxLayout(g);
-        auto* rec = new QPushButton(tr("Reconstruire..."));
-        rec->setObjectName(QStringLiteral("liquifyReconstruct"));
-        auto* restore = new QPushButton(tr("Restaurer tout"));
-        restore->setObjectName(QStringLiteral("liquifyRestoreAll"));
-        row->addWidget(rec);
-        row->addWidget(restore);
-        connect(rec, &QPushButton::clicked, this, [this] { reconstructDialog(); });
-        connect(restore, &QPushButton::clicked, this, [this] {
-            pushUndo();
-            field_.restoreAll();
-            refresh({});
-        });
         pv->addWidget(g);
     }
     pv->addStretch();
@@ -704,7 +935,8 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
     // Aperçu, Annuler, OK en bas à droite
     preview_ = new QCheckBox(tr("Aperçu"));
     preview_->setObjectName(QStringLiteral("liquifyPreview"));
-    preview_->setChecked(true);
+    preview_->setChecked(true); // à chaque ouverture
+    preview_->setToolTip(tr("Montre l'image déformée ou l'image d'origine (P)"));
     connect(preview_, &QCheckBox::toggled, this, [this] { refresh({}); });
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -715,14 +947,18 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
     bottom->addWidget(box);
 
     auto* right = new QVBoxLayout;
+    right->setContentsMargins(0, 6, 8, 8);
     right->addWidget(scroll, 1);
     right->addLayout(bottom);
     auto* main = new QHBoxLayout(this);
+    main->setContentsMargins(0, 0, 0, 0);
     main->addLayout(strip);
     main->addWidget(view_, 1);
     main->addLayout(right);
-    resize(1200, 800);
-    view_->updateCursor();
+    fullwindow::cover(this);
+    updateTitle();
+    setTool(static_cast<LiquifyUiTool>(st.value(QStringLiteral("tool"), 0).toInt()));
+    view_->setFocus();
     st.endGroup();
 
     connect(this, &QDialog::finished, this, [this] {
@@ -738,18 +974,27 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         s.setValue(QStringLiteral("meshSize"), meshSize_->currentIndex());
         s.setValue(QStringLiteral("meshColor"), meshColor_->currentIndex());
         s.setValue(QStringLiteral("maskColor"), maskColor_->currentIndex());
+        s.setValue(QStringLiteral("tool"), static_cast<int>(tool_));
+        s.setValue(QStringLiteral("reconstruct"), amount_->value());
+        s.setValue(QStringLiteral("showMask"), showMask_->isChecked());
+        s.setValue(QStringLiteral("showBackdrop"), showBackdrop_->isChecked());
+        s.setValue(QStringLiteral("backdropMode"), backdropMode_->currentIndex());
+        s.setValue(QStringLiteral("backdropOpacity"), backdropOpacity_->value());
+        const int use = backdropUse_->currentIndex();
+        gBackdropLayer = use > 0 ? session_->doc().layer(backdropLayers_[static_cast<size_t>(use - 1)]).uid : 0;
     });
 }
 
 double LiquifyDialog::meshStep() const
 {
-    static constexpr double steps[] = {64, 40, 24}; // Petit, Moyen, Grand (PhotoCraft : 64 et 24)
-    return steps[std::clamp(meshSize_->currentIndex(), 0, 2)];
+    static constexpr double cells[] = {64, 40, 24}; // Petit, Moyen, Grand : cases sur le grand côté du document (PhotoCraft)
+    return std::max(bounds_.w, bounds_.h) / cells[std::clamp(meshSize_->currentIndex(), 0, 2)];
 }
 
 void LiquifyDialog::setTool(LiquifyUiTool t)
 {
-    if (t == LiquifyUiTool::Face) return;
+    if (t == LiquifyUiTool::Face || !tools_->button(static_cast<int>(t))) return;
+    if (t != tool_) view_->cancelGesture();
     tool_ = t;
     if (QAbstractButton* b = tools_->button(static_cast<int>(t))) b->setChecked(true);
     view_->updateCursor();
@@ -767,6 +1012,7 @@ img::LiquifyBrush LiquifyDialog::brush(bool alt) const
     case LiquifyUiTool::Smooth: b.tool = img::LiquifyTool::Smooth; break;
     // Alt : le tourbillon tourne dans l'autre sens, Contraction et Dilatation s'échangent, le blocage libère
     case LiquifyUiTool::Twirl: b.tool = alt ? img::LiquifyTool::TwirlCcw : img::LiquifyTool::TwirlCw; break;
+    case LiquifyUiTool::TwirlCcw: b.tool = alt ? img::LiquifyTool::TwirlCw : img::LiquifyTool::TwirlCcw; break;
     case LiquifyUiTool::Pucker: b.tool = alt ? img::LiquifyTool::Bloat : img::LiquifyTool::Pucker; break;
     case LiquifyUiTool::Bloat: b.tool = alt ? img::LiquifyTool::Pucker : img::LiquifyTool::Bloat; break;
     // Alt : Décalage à gauche pousse vers la droite (Photoshop)
@@ -787,6 +1033,7 @@ void LiquifyDialog::pushUndo()
 
 void LiquifyDialog::undo()
 {
+    if (view_->cancelGesture()) return;
     if (undo_.empty()) return;
     redo_.push_back(field_);
     setMesh(undo_.back());
@@ -795,6 +1042,7 @@ void LiquifyDialog::undo()
 
 void LiquifyDialog::redo()
 {
+    if (view_->cancelGesture()) return;
     if (redo_.empty()) return;
     undo_.push_back(field_);
     setMesh(redo_.back());
@@ -815,6 +1063,7 @@ void LiquifyDialog::fieldReplaced()
 
 void LiquifyDialog::strokeStart(QPointF doc, double pressure, bool alt)
 {
+    redoBefore_ = redo_;
     pushUndo();
     stroking_ = true;
     strokeAlt_ = alt;
@@ -844,7 +1093,52 @@ void LiquifyDialog::strokeHold()
     strokeTo(last_, lastPressure_);
 }
 
-void LiquifyDialog::strokeEnd() { stroking_ = false; }
+void LiquifyDialog::strokeEnd()
+{
+    stroking_ = false;
+    redoBefore_.clear();
+}
+
+void LiquifyDialog::strokeCancel()
+{
+    if (!stroking_) return;
+    stroking_ = false;
+    setMesh(undo_.back());
+    undo_.pop_back();
+    redo_ = std::move(redoBefore_);
+    redoBefore_.clear();
+}
+
+void LiquifyDialog::lasso(const std::vector<std::array<double, 2>>& points, bool freeze)
+{
+    img::LiquifyField next = field_;
+    if (next.lassoFreeze(points, freeze).empty()) return;
+    pushUndo();
+    field_ = std::move(next);
+    maskDirty_ = true;
+    view_->update();
+}
+
+void LiquifyDialog::maskOp(void (img::LiquifyField::*fn)())
+{
+    view_->cancelGesture();
+    pushUndo();
+    (field_.*fn)();
+    fieldReplaced();
+}
+
+void LiquifyDialog::updateTitle()
+{
+    const img::Layer* layer = session_->doc().activeLayer();
+    setWindowTitle(fullwindow::title(tr("Fluidité"), layer ? QString::fromStdString(layer->name) : QString(), view_->scale()));
+}
+
+void LiquifyDialog::reject()
+{
+    // Échap pendant un geste n'annule que lui
+    if (view_->cancelGesture()) return;
+    QDialog::reject();
+}
 
 void LiquifyDialog::refresh(img::Rect docDirty)
 {
@@ -861,7 +1155,51 @@ void LiquifyDialog::refresh(img::Rect docDirty)
     else
         shown_ = source_;
     image_ = QImage(shown_.data(), pw_, ph_, pw_ * 4, QImage::Format_RGBA8888_Premultiplied);
+    refreshDetail(docDirty);
     if (view_) view_->update();
+}
+
+void LiquifyDialog::refreshDetail(img::Rect docDirty)
+{
+    if (detail_.isNull()) return;
+    const img::Rect local = detailRect_.translated(-bounds_.x, -bounds_.y);
+    // La marge couvre l'interpolation du champ entre ses nœuds
+    const int m = static_cast<int>(field_.cell()) + 2;
+    const img::Rect dirty = docDirty.empty() ? local : img::Rect{docDirty.x - bounds_.x - m, docDirty.y - bounds_.y - m, docDirty.w + 2 * m, docDirty.h + 2 * m}.intersected(local);
+    if (dirty.empty()) return;
+    if (preview_->isChecked()) {
+        img::liquifyPreviewPart(full_.data(), bounds_.w, bounds_.h, 1, field_, part_.data(), local, dirty, pin_->isChecked());
+    } else {
+        for (int y = dirty.y; y < dirty.bottom(); ++y)
+            std::copy_n(full_.data() + (static_cast<size_t>(y) * static_cast<size_t>(bounds_.w) + static_cast<size_t>(dirty.x)) * 4, static_cast<size_t>(dirty.w) * 4,
+                        part_.data() + (static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(dirty.x - local.x)) * 4);
+    }
+}
+
+void LiquifyDialog::dropDetail()
+{
+    detail_ = backdropDetail_ = {};
+    detailRect_ = {};
+}
+
+void LiquifyDialog::computeDetail(img::Rect part)
+{
+    part = part.intersected(bounds_);
+    if (full_.empty() || part.empty()) return dropDetail();
+    if (part.x != detailRect_.x || part.y != detailRect_.y || part.w != detailRect_.w || part.h != detailRect_.h || detail_.isNull()) {
+        backdropDetail_ = {};
+        detail_ = {};
+        detailRect_ = part;
+        part_.assign(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * 4, 0);
+        detail_ = QImage(part_.data(), part.w, part.h, part.w * 4, QImage::Format_RGBA8888_Premultiplied);
+        refreshDetail({});
+    }
+    if (showBackdrop() && backdropDetail_.isNull()) {
+        composeBackdrop();
+        backdropDetail_ = QImage(part.w, part.h, QImage::Format_RGBA8888_Premultiplied);
+        backdropDoc_->composite(part, backdropDetail_.bits(), backdropDetail_.bytesPerLine());
+    }
+    view_->update();
 }
 
 const QImage& LiquifyDialog::maskImage()
@@ -885,27 +1223,30 @@ const QImage& LiquifyDialog::maskImage()
     return mask_;
 }
 
-const QImage& LiquifyDialog::backdrop()
+void LiquifyDialog::composeBackdrop()
 {
     const int key = backdropUse_->currentIndex();
-    if (key == backdropKey_) return backdrop_;
+    if (key == backdropKey_ && backdropDoc_) return;
     backdropKey_ = key;
-    // Le document sans le calque modifié (Tous les calques) ou un seul calque, réduit comme l'aperçu
-    img::Document copy = session_->doc();
-    for (int i = 0; i < copy.layerCount(); ++i) {
-        img::Layer& l = copy.layer(i);
-        if (i == copy.active()) l.visible = false;
-        else if (key > 0 && !l.group && i != backdropLayers_[static_cast<size_t>(key - 1)]) l.visible = false;
+    // Tous les calques : le document tel qu'il est ; un seul calque : lui seul, même masqué (PhotoCraft)
+    backdropDoc_ = session_->doc();
+    if (key > 0) backdropDoc_->isolateLayer(backdropLayers_[static_cast<size_t>(key - 1)]);
+    backdrop_ = {};
+}
+
+const QImage& LiquifyDialog::backdrop()
+{
+    composeBackdrop();
+    if (backdrop_.isNull()) {
+        QImage full(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
+        backdropDoc_->composite(bounds_, full.bits(), full.bytesPerLine());
+        backdrop_ = full.scaled(pw_, ph_, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
-    QImage full(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
-    copy.composite(bounds_, full.bits(), full.bytesPerLine());
-    backdrop_ = full.scaled(pw_, ph_, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     return backdrop_;
 }
 
 void LiquifyDialog::maskFrom(int mode, int source)
 {
-    pushUndo();
     const img::Document& doc = session_->doc();
     const img::Plane* target = session_->paintTarget();
     const img::Layer* layer = doc.activeLayer();
@@ -920,46 +1261,10 @@ void LiquifyDialog::maskFrom(int mode, int source)
         const img::LayerMask* m = &*layer->mask;
         fn = [m](double x, double y) { return m->value(static_cast<int>(x), static_cast<int>(y)) / 255.0f; };
     }
+    pushUndo();
     field_.combineFreeze(fn, mode);
     maskDirty_ = true;
     view_->update();
-}
-
-void LiquifyDialog::reconstructDialog()
-{
-    // « Rétablir la reconstruction » : Quantité, appliquée en direct
-    QDialog d(this);
-    d.setWindowTitle(tr("Rétablir la reconstruction"));
-    auto* f = new QFormLayout(&d);
-    auto* amount = new QSpinBox;
-    amount->setObjectName(QStringLiteral("liquifyReconstructAmount"));
-    amount->setRange(0, 100);
-    amount->setValue(100);
-    auto* slider = new QSlider(Qt::Horizontal);
-    slider->setRange(0, 100);
-    slider->setValue(100);
-    connect(slider, &QSlider::valueChanged, amount, &QSpinBox::setValue);
-    connect(amount, &QSpinBox::valueChanged, slider, &QSlider::setValue);
-    f->addRow(tr("Quantité :"), amount);
-    f->addRow(slider);
-    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(box, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-    connect(box, &QDialogButtonBox::rejected, &d, &QDialog::reject);
-    f->addRow(box);
-    const img::LiquifyField before = field_;
-    connect(amount, &QSpinBox::valueChanged, this, [&](int v) {
-        field_ = before;
-        field_.reconstructAll(v);
-        refresh({});
-    });
-    field_.reconstructAll(100);
-    refresh({});
-    if (d.exec() == QDialog::Accepted) {
-        undo_.push_back(before);
-        redo_.clear();
-    } else {
-        setMesh(before);
-    }
 }
 
 void LiquifyDialog::saveMesh()
@@ -1055,12 +1360,16 @@ void LiquifyDialog::keyPressEvent(QKeyEvent* e)
         view_->setSpace(true);
         return;
     }
+    if (e->modifiers() == Qt::NoModifier && e->key() == Qt::Key_P) {
+        preview_->toggle();
+        return;
+    }
     if (e->modifiers() == Qt::NoModifier || e->modifiers() == Qt::ShiftModifier) {
         static const std::pair<int, LiquifyUiTool> keys[] = {
             {Qt::Key_W, LiquifyUiTool::ForwardWarp}, {Qt::Key_R, LiquifyUiTool::Reconstruct}, {Qt::Key_E, LiquifyUiTool::Smooth},
             {Qt::Key_C, LiquifyUiTool::Twirl},       {Qt::Key_S, LiquifyUiTool::Pucker},      {Qt::Key_B, LiquifyUiTool::Bloat},
             {Qt::Key_O, LiquifyUiTool::PushLeft},    {Qt::Key_F, LiquifyUiTool::Freeze},      {Qt::Key_D, LiquifyUiTool::Thaw},
-            {Qt::Key_H, LiquifyUiTool::Hand},        {Qt::Key_Z, LiquifyUiTool::Zoom},
+            {Qt::Key_L, LiquifyUiTool::Lasso},       {Qt::Key_H, LiquifyUiTool::Hand},        {Qt::Key_Z, LiquifyUiTool::Zoom},
         };
         for (const auto& [k, t] : keys)
             if (e->key() == k) {
@@ -1070,10 +1379,18 @@ void LiquifyDialog::keyPressEvent(QKeyEvent* e)
         // [ et ] : taille de la forme
         if (e->key() == Qt::Key_BracketLeft || e->key() == Qt::Key_BracketRight) {
             const double v = size_->value();
-            const double step = v < 10 ? 1 : v < 100 ? 5 : v < 500 ? 25 : 100;
-            size_->setValue(e->key() == Qt::Key_BracketLeft ? v - step : v + step);
+            size_->setValue(e->key() == Qt::Key_BracketLeft ? std::min(std::round(v * 0.9), v - 1) : std::max(std::round(v * 1.1), v + 1));
             view_->update();
             return;
+        }
+    }
+    if (e->modifiers() == Qt::ControlModifier) {
+        switch (e->key()) {
+        case Qt::Key_H: showMask_->toggle(); return;
+        case Qt::Key_I: maskOp(&img::LiquifyField::invertFreeze); return;
+        case Qt::Key_D: maskOp(&img::LiquifyField::thawAll); return;
+        case Qt::Key_1: view_->zoomTo(1); return;
+        default: break;
         }
     }
     if (e->modifiers() & Qt::ControlModifier) {
@@ -1082,11 +1399,11 @@ void LiquifyDialog::keyPressEvent(QKeyEvent* e)
             return;
         }
         if (e->key() == Qt::Key_Plus || e->key() == Qt::Key_Equal) {
-            view_->zoomAt(QPointF(view_->width() / 2.0, view_->height() / 2.0), 2);
+            view_->zoomStep(true);
             return;
         }
         if (e->key() == Qt::Key_Minus) {
-            view_->zoomAt(QPointF(view_->width() / 2.0, view_->height() / 2.0), 0.5);
+            view_->zoomStep(false);
             return;
         }
     }

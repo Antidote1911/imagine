@@ -5124,6 +5124,37 @@ static void testLiquify()
         CHECK(g.freezeAt(10, 50) == 0.0f && g.freezeAt(80, 50) == 1.0f);
     }
 
+    // Lasso de blocage : l'intérieur du contour, règle pair-impair ; deux points ne font rien
+    {
+        LiquifyField g(bounds, 2);
+        CHECK(g.lassoFreeze({{10, 10}, {50, 10}}, true).empty());
+        const Rect r = g.lassoFreeze({{10, 10}, {50, 10}, {50, 50}, {10, 50}}, true);
+        CHECK(r.x == 10 && r.y == 10 && r.w == 40 && r.h == 40);
+        CHECK(g.freezeAt(30.5, 30.5) == 1.0f && g.freezeAt(60.5, 30.5) == 0.0f && g.freezeAt(30.5, 56.5) == 0.0f && g.freezeAt(4.5, 30.5) == 0.0f);
+        g.lassoFreeze({{20, 20}, {40, 20}, {40, 40}, {20, 40}}, false);
+        CHECK(g.freezeAt(30.5, 30.5) == 0.0f && g.freezeAt(14.5, 14.5) == 1.0f);
+        // Un contour qui repasse sur lui-même (deux tours) laisse son milieu libre ; il peut déborder du document
+        LiquifyField twice(bounds, 2);
+        twice.lassoFreeze({{0, 0}, {60, 0}, {60, 60}, {0, 60}, {0, 0}, {20, 20}, {40, 20}, {40, 40}, {20, 40}, {20, 20}}, true);
+        CHECK(twice.freezeAt(30.5, 30.5) == 0.0f && twice.freezeAt(50.5, 50.5) == 1.0f);
+        CHECK(twice.lassoFreeze({{-500, -500}, {900, -500}, {900, 900}, {-500, 900}}, true).w == 96);
+        CHECK(twice.freezeAt(30.5, 30.5) == 1.0f);
+    }
+
+    // Aperçu d'une partie : les mêmes octets que l'aperçu entier
+    {
+        LiquifyField g(bounds, 2);
+        g.strokeBegin(warp, 40, 32, 1);
+        g.strokeSegment(warp, 40, 32, 52, 32, 1, 1);
+        std::vector<uint8_t> src(96 * 64 * 4), whole(src.size()), part(20 * 10 * 4);
+        plane.pixels.readRect(bounds, src.data(), 96 * 4);
+        liquifyPreview(src.data(), 96, 64, 1, g, whole.data(), bounds);
+        liquifyPreviewPart(src.data(), 96, 64, 1, g, part.data(), {38, 28, 20, 10}, {38, 28, 20, 10});
+        bool same = true;
+        for (int y = 0; y < 10; ++y) same = same && std::equal(&part[static_cast<size_t>(y) * 80], &part[static_cast<size_t>(y) * 80] + 80, &whole[static_cast<size_t>((28 + y) * 96 + 38) * 4]);
+        CHECK(same);
+    }
+
     // Bords verrouillés : un trait qui tire depuis le bord répète le bord ; sinon le vide entre
     {
         LiquifyBrush b;

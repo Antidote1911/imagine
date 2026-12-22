@@ -9893,20 +9893,12 @@ or drop a file in the window.</translation>
         <translation>Reconstruction Options</translation>
     </message>
     <message>
-        <source>Reconstruire...</source>
-        <translation>Reconstruct...</translation>
-    </message>
-    <message>
         <source>Restaurer tout</source>
         <translation>Restore All</translation>
     </message>
     <message>
         <source>Aperçu</source>
         <translation>Preview</translation>
-    </message>
-    <message>
-        <source>Rétablir la reconstruction</source>
-        <translation>Revert Reconstruction</translation>
     </message>
     <message>
         <source>Quantité :</source>
@@ -9927,6 +9919,90 @@ or drop a file in the window.</translation>
     <message>
         <source>Ce fichier n&apos;est pas un maillage valide.</source>
         <translation>This file is not a valid mesh.</translation>
+    </message>
+    <message>
+        <source>Outil Tourbillon antihoraire</source>
+        <translation>Twirl Counterclockwise Tool</translation>
+    </message>
+    <message>
+        <source>Outil Lasso de blocage</source>
+        <translation>Freeze Lasso Tool</translation>
+    </message>
+    <message>
+        <source>Glissez pour pousser les pixels ; Maj trace une ligne droite.</source>
+        <translation>Drag to push pixels; Shift draws a straight line.</translation>
+    </message>
+    <message>
+        <source>Glissez ou maintenez pour ramener l&apos;image à son état d&apos;origine.</source>
+        <translation>Drag or hold to bring the image back to its original state.</translation>
+    </message>
+    <message>
+        <source>Glissez ou maintenez pour adoucir la déformation.</source>
+        <translation>Drag or hold to smooth the distortion.</translation>
+    </message>
+    <message>
+        <source>Maintenez pour faire tourner les pixels ; Alt inverse le sens.</source>
+        <translation>Hold to rotate pixels; Alt reverses the direction.</translation>
+    </message>
+    <message>
+        <source>Maintenez pour resserrer les pixels vers le centre ; Alt les écarte.</source>
+        <translation>Hold to pull pixels toward the center; Alt pushes them away.</translation>
+    </message>
+    <message>
+        <source>Maintenez pour écarter les pixels du centre ; Alt les resserre.</source>
+        <translation>Hold to push pixels away from the center; Alt pulls them in.</translation>
+    </message>
+    <message>
+        <source>Glissez pour décaler les pixels à gauche du trait ; Alt les décale à droite.</source>
+        <translation>Drag to push pixels to the left of the stroke; Alt pushes them to the right.</translation>
+    </message>
+    <message>
+        <source>Peignez les zones à protéger ; Alt les libère.</source>
+        <translation>Paint the areas to protect; Alt thaws them.</translation>
+    </message>
+    <message>
+        <source>Peignez les zones à libérer ; Alt les bloque.</source>
+        <translation>Paint the areas to thaw; Alt freezes them.</translation>
+    </message>
+    <message>
+        <source>Entourez une zone pour la bloquer ; Alt la libère.</source>
+        <translation>Draw around an area to freeze it; Alt thaws it.</translation>
+    </message>
+    <message>
+        <source>La reconnaissance des visages n&apos;est pas encore disponible.</source>
+        <translation>Face detection is not available yet.</translation>
+    </message>
+    <message>
+        <source>Glissez pour déplacer la vue ; Espace donne cet outil le temps d&apos;un geste.</source>
+        <translation>Drag to move the view; Space gives this tool for one gesture.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour agrandir, Alt pour réduire, glissez pour un zoom continu.</source>
+        <translation>Click to zoom in, Alt-click to zoom out, drag to zoom continuously.</translation>
+    </message>
+    <message>
+        <source>Taille : %1 px   Densité : %2 %</source>
+        <translation>Size: %1 px   Density: %2%</translation>
+    </message>
+    <message>
+        <source>Reconstruire</source>
+        <translation>Reconstruct</translation>
+    </message>
+    <message>
+        <source>Inverse le masque de blocage (Ctrl+I)</source>
+        <translation>Inverts the freeze mask (Ctrl+I)</translation>
+    </message>
+    <message>
+        <source>Efface le masque de blocage (Ctrl+D)</source>
+        <translation>Clears the freeze mask (Ctrl+D)</translation>
+    </message>
+    <message>
+        <source>Affiche ou masque le masque de blocage (Ctrl+H)</source>
+        <translation>Shows or hides the freeze mask (Ctrl+H)</translation>
+    </message>
+    <message>
+        <source>Montre l&apos;image déformée ou l&apos;image d&apos;origine (P)</source>
+        <translation>Shows the distorted image or the original (P)</translation>
     </message>
 </context>
 <context>
@@ -33197,6 +33273,21 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Taille de fichier DICOM invalide.</source>
         <translation>Invalid DICOM file size.</translation>
+    </message>
+</context>
+<context>
+    <name>FullWindow</name>
+    <message>
+        <source>%1 %</source>
+        <translation>%1%</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>%1 (%2, %3)</source>
+        <translation>%1 (%2, %3)</translation>
     </message>
 </context>
 </TS>

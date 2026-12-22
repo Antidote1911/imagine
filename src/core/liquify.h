@@ -81,6 +81,9 @@ public:
     // Options du masque : combine le masque de blocage avec une source (0..1 en un point du document) selon le mode
     // 0 Remplacer, 1 Ajouter, 2 Soustraire, 3 Intersection, 4 Inverser (la source inversée remplace le masque)
     void combineFreeze(const std::function<float(double x, double y)>& source, int mode);
+    // Lasso de blocage : bloque (ou libère) les nœuds du contour fermé, points du document, règle pair-impair ; rend le
+    // rectangle du document changé (vide sous trois points)
+    Rect lassoFreeze(const std::vector<std::array<double, 2>>& points, bool freeze);
 
 private:
     std::array<double, 2> nodePos(int i, int j) const;
@@ -110,5 +113,8 @@ Rect liquifyLayer(Plane& plane, const Mask& selection, const LiquifyField& field
 // Aperçu : la source réduite (RGBA prémultiplié, échelle scale, largeur w, hauteur h) vue à travers le champ, en
 // bilinéaire ; seule la zone region (pixels de la source réduite) de dst est récrite
 void liquifyPreview(const uint8_t* src, int w, int h, double scale, const LiquifyField& field, uint8_t* dst, Rect region, bool pinEdges = true);
+// Le même calcul, rangé dans un tampon de la taille de region (vue agrandie : seule la partie visible, en pleine résolution)
+void liquifyPreviewPart(const uint8_t* src, int w, int h, double scale, const LiquifyField& field, uint8_t* part, Rect partRect, Rect region,
+                        bool pinEdges = true);
 
 } // namespace img
