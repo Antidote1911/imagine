@@ -20439,6 +20439,46 @@ private slots:
         QCOMPARE(readSize(), 37.);
     }
 
+    // Un nouvel effet part du dernier OK, pas d'une annulation (#14945, #25681, #25702, #14932)
+    void layerStyleLastEffects()
+    {
+        const auto forget = qScopeGuard([] { LayerStyleDialog::forgetLastEffects(); });
+        const auto open = [](img::FxKind kind) {
+            return std::make_unique<LayerStyleDialog>(nullptr, LayerStyleDialog::State{}, kind, [](const LayerStyleDialog::State&) {});
+        };
+        using K = img::FxKind;
+        for (const K kind : {K::DropShadow, K::InnerShadow, K::OuterGlow, K::InnerGlow, K::Stroke, K::ColorOverlay, K::GradientOverlay, K::Satin, K::BevelEmboss}) {
+            auto dlg = open(kind);
+            dlg->showEffect(kind, true);
+            QVERIFY(dlg->current() && dlg->current()->kind == kind);
+            dlg->current()->opacity = .25f;
+            dlg->accept();
+            dlg = open(kind);
+            QCOMPARE(dlg->current()->opacity, .25f);
+            dlg->showEffect(kind, true);
+            dlg->current()->opacity = .75f;
+            dlg->reject();
+            QCOMPARE(open(kind)->current()->opacity, .25f);
+        }
+        // Rouverte sur un effet laissé tel quel : le dernier OK reste
+        LayerStyleDialog::State same;
+        same.style.items = {img::defaultEffect(K::OuterGlow)};
+        LayerStyleDialog(nullptr, same, K::OuterGlow, [](const LayerStyleDialog::State&) {}).accept();
+        QCOMPARE(open(K::OuterGlow)->current()->opacity, .25f);
+        // La préférence de lueur externe ne sert qu'à Rétablir après un redémarrage
+        QSettings settings;
+        const auto key = QStringLiteral("styles/defaults/%1").arg(int(K::OuterGlow));
+        const auto saved = settings.value(key);
+        const auto restore = qScopeGuard([&] { saved.isValid() ? settings.setValue(key, saved) : settings.remove(key); });
+        auto mine = img::defaultEffect(K::OuterGlow);
+        const float factory = mine.opacity;
+        mine.opacity = .5f;
+        const auto bytes = img::encodeStyle({true, {mine}});
+        settings.setValue(key, QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
+        LayerStyleDialog::forgetLastEffects();
+        QCOMPARE(open(K::OuterGlow)->current()->opacity, factory);
+    }
+
     void layerStyles()
     {
         MainWindow w;
@@ -20474,7 +20514,7 @@ private slots:
         QCOMPARE(d.layer(layer).style->items[0].kind, img::FxKind::DropShadow);
         QCOMPARE(d.layer(layer).style->items[0].distance, 8.f);
         {
-            // Une nouvelle ombre portée part du dernier OK ; l'ombre interne garde ses valeurs d'usine
+            // Une nouvelle ombre portée part du dernier OK
             LayerStyleDialog again(nullptr, LayerStyleDialog::State{}, img::FxKind::DropShadow, [](const LayerStyleDialog::State&) {});
             QCOMPARE(again.findChild<QDoubleSpinBox*>(QStringLiteral("shadowDistance"))->value(), 8.0);
         }

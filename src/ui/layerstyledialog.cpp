@@ -155,11 +155,14 @@ std::optional<Effect> readEffectDefault(const QSettings& settings, FxKind kind)
 // Réglages du dernier OK : un nouvel effet de ces genres part d'eux, comme dans Photoshop (PhotoCraft)
 static std::array<std::optional<Effect>, static_cast<size_t>(FxKind::Count)> lastEffects;
 
+void LayerStyleDialog::forgetLastEffects() { lastEffects = {}; }
+
 void LayerStyleDialog::keepLastEffects()
 {
     // Le dernier effet actif ajouté ou changé dans la boîte ; un effet laissé tel quel ne compte pas
     const auto bytes = [](const Effect& e) { return img::encodeStyle({true, {e}}); };
-    for (const FxKind k : {FxKind::DropShadow, FxKind::GradientOverlay, FxKind::InnerGlow})
+    for (const FxKind k : {FxKind::DropShadow, FxKind::InnerShadow, FxKind::OuterGlow, FxKind::InnerGlow, FxKind::Stroke, FxKind::ColorOverlay,
+                           FxKind::GradientOverlay, FxKind::Satin, FxKind::BevelEmboss})
         for (const Effect& e : state_.style.items) {
             if (e.kind != k || !e.enabled) continue;
             const auto& was = start_.style.items;
@@ -1042,8 +1045,10 @@ void LayerStyleDialog::buildPages()
                                        img::GradientType::Diamond};
     // Les réglages du dernier OK restent prioritaires pendant cette session.
     const QSettings settings;
+    // Une nouvelle lueur externe repart des valeurs d'usine après un redémarrage ; Rétablir lit toujours la préférence (#14945).
     for (size_t k = 0; k < stash_.size(); ++k)
-        if (auto effect = readEffectDefault(settings, static_cast<FxKind>(k))) stash_[k] = std::move(*effect);
+        if (static_cast<FxKind>(k) == FxKind::OuterGlow) continue;
+        else if (auto effect = readEffectDefault(settings, static_cast<FxKind>(k))) stash_[k] = std::move(*effect);
     for (size_t k = 0; k < lastEffects.size(); ++k)
         if (lastEffects[k]) stash_[k] = *lastEffects[k];
     const auto defaults = [this, edited](QVBoxLayout* v) {
@@ -1062,6 +1067,12 @@ void LayerStyleDialog::buildPages()
             if (Effect* e = current()) {
                 const auto bytes = img::encodeStyle({true, {*e}});
                 QSettings().setValue(defaultEffectKey(e->kind), QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
+                // Choix plus récent que le dernier OK pour un nouvel effet de ces genres
+                const auto k = static_cast<size_t>(e->kind);
+                stash_[k] = *e;
+                if (e->kind == FxKind::OuterGlow || e->kind == FxKind::BevelEmboss) lastEffects[k] = *e;
+                else if (e->kind == FxKind::ColorOverlay || e->kind == FxKind::InnerShadow || e->kind == FxKind::Stroke || e->kind == FxKind::Satin)
+                    lastEffects[k].reset();
             }
         });
         connect(reset, &QPushButton::clicked, this, [this, edited] {

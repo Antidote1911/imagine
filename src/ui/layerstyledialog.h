@@ -81,6 +81,7 @@ public:
     // Pour les tests et les commandes du menu : montre la page d'un effet (l'ajoute s'il est absent et check)
     void showEffect(img::FxKind kind, bool check);
     void showBlendingOptions();
+    static void forgetLastEffects(); // comme au démarrage (essais)
     img::Effect* current(); // l'effet de la page montrée (nullptr : Options de fusion)
     // Un glisser sur l'image déplace le motif de l'Incrustation de motif montrée, lié ou non au calque ; allowed : l'outil
     // actif le permet (PhotoCraft #14966). shown reçoit la page montrée à chaque changement
