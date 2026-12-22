@@ -1199,7 +1199,9 @@ void Session::removeLayer(bool withContent)
 {
     beforeTargetChange();
     if (!withContent && activeIsGroup() && doc_.selectedLayers().size() == 1) {
+        const std::vector<uint64_t> bound = img::boundLayers(doc_);
         if (!doc_.ungroup(doc_.active())) return;
+        img::dropUnbound(doc_, bound);
         emit layersChanged();
         emit pixelsChanged(docRect());
         commit(tr("Supprimer le groupe"));
@@ -1207,9 +1209,11 @@ void Session::removeLayer(bool withContent)
     }
     // Du haut vers le bas : supprimer un bloc ne change pas l'index des blocs du dessous
     std::vector<int> blocks = doc_.selectedBlocks();
+    const std::vector<uint64_t> bound = img::boundLayers(doc_);
     bool removed = false;
     for (auto it = blocks.rbegin(); it != blocks.rend(); ++it) removed = doc_.removeLayer(*it) || removed;
     if (!removed) return;
+    img::dropUnbound(doc_, bound); // leurs variables partent avec eux, dans le même état
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(blocks.size() > 1 ? tr("Supprimer les calques") : tr("Supprimer le calque"));
@@ -1224,6 +1228,7 @@ bool Session::hasHiddenLayers() const
 
 void Session::removeHiddenLayers()
 {
+    const std::vector<uint64_t> bound = img::boundLayers(doc_);
     bool removed = false;
     // Du haut vers le bas ; un groupe masqué part avec son contenu, ce qui ne change pas les index du dessous
     for (int i = doc_.layerCount() - 1; i >= 0; --i) {
@@ -1231,6 +1236,7 @@ void Session::removeHiddenLayers()
         removed = doc_.removeLayer(i) || removed;
     }
     if (!removed) return;
+    img::dropUnbound(doc_, bound);
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Supprimer les calques masqués"));
@@ -2688,7 +2694,7 @@ bool Session::divideSlice(uint32_t id, const std::vector<int>& xs, const std::ve
     auto next = dividedSlices(id, xs, ys);
     if (!next) return false;
     doc_.slices = std::move(*next);
-    commitSlices(tr("Diviser la tranche"));
+    commitSlices(tr("Diviser les tranches"));
     return true;
 }
 
@@ -4051,8 +4057,10 @@ void Session::turnLayer(img::Turn turn)
         }
         layer->text = std::make_shared<const img::TextContent>(std::move(t));
     } else {
-        const img::Rect about = frame ? toRect(frame->toAlignedRect()) : img::Rect();
-        img::turnLayer(*layer, turn, frame ? &about : nullptr);
+        // Autour de ce que le masque laisse voir, comme le cadre de Transformation manuelle
+        const img::Rect content = img::contentBounds(*layer);
+        const img::Rect about = frame ? toRect(frame->toAlignedRect()) : img::shownThroughMask(*layer, content);
+        img::turnLayer(*layer, turn, frame || about != content ? &about : nullptr);
     }
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
     geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
@@ -4060,9 +4068,10 @@ void Session::turnLayer(img::Turn turn)
 
 bool Session::trim(img::TrimBasis basis, img::TrimSides sides)
 {
+    // Aucun côté, ou rien à garder : rien ne se passe ; un contenu qui touche tous les bords laisse un état (PhotoCraft #26690)
+    if (!sides.top && !sides.bottom && !sides.left && !sides.right) return false;
     const img::Rect r = img::trimBounds(doc_, basis, sides);
     if (r.empty()) return false;
-    if (r == doc_.bounds()) return true; // rien à rogner
     crop(toQRect(r), true, tr("Rogner"));
     return true;
 }
@@ -4114,6 +4123,33 @@ Session::CafInput Session::contentAwareInput(int layer, bool sampleAll) const
     in.selection = doc_.selection();
     in.canvas = doc_.bounds();
     return in;
+}
+
+bool Session::deleteAndFillSelection(QString* error)
+{
+    const auto fail = [&](const QString& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (const QString why = contentAwareFillUnavailable(); !why.isEmpty()) return fail(why);
+    img::Layer& layer = *doc_.activeLayer();
+    if (layer.groupLocks & (img::LockPixels | img::LockAll))
+        return fail(tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir."));
+    const CafInput in = contentAwareInput(doc_.active(), false);
+    img::CafRequest request;
+    request.sampling = img::CafSampling::Rectangular;
+    std::string why;
+    std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
+    if (!plan) return fail(QString::fromStdString(why));
+    std::optional<float> alpha;
+    if (!img::prepareDeleteAndFill(*plan, alpha)) return fail(QString::fromStdString(img::kCafNothingToSample));
+    std::vector<float> filled = img::contentAwareFilled(*plan);
+    if (alpha) img::setFilledAlpha(*plan, filled, *alpha);
+    img::Rect changed = img::writeContentAwareFill(layer, *plan, filled, layer.transparencyLocked());
+    if (changed.empty()) changed = plan->window;
+    doc_.clearSelection();
+    emit selectionChanged();
+    return painted(changed, tr("Supprimer et remplir la sélection"));
 }
 
 bool Session::contentAwareFillWorkspace(int index, const img::CafRequest& request, CafOutput output, bool sampleAll, QString* error)
@@ -4589,7 +4625,8 @@ bool Session::beginTransform(bool outline, bool whole)
         // Le cadre de la forme, contour compris
         const double reach = layer->stroke ? img::strokeReach(*layer->stroke) : 0.0;
         const int x0 = static_cast<int>(std::floor((*cb)[0] - reach)), y0 = static_cast<int>(std::floor((*cb)[1] - reach));
-        const img::Rect b{x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0)};
+        const img::Rect b = img::shownThroughMask(
+            *layer, {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0)});
         f.selection = img::Mask();
         f.rect = toQRect(b);
         f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
@@ -4635,7 +4672,7 @@ bool Session::beginTransform(bool outline, bool whole)
     } else {
         rest.pixels.clear();
     }
-    const img::Rect b = img::contentBounds(f.source);
+    const img::Rect b = img::shownThroughMask(*layer, img::contentBounds(f.source));
     if (b.empty()) return false; // rien à transformer
     f.rect = toQRect(b);
     f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
@@ -6123,6 +6160,14 @@ void Session::setArtboardRect(int i, const QRect& r, bool moveContents)
     geometryChanged(before, tr("Modifier le plan de travail"));
 }
 
+void Session::copyMovedArtboard(QPoint moved)
+{
+    moveActiveLayerBy(-moved.x(), -moved.y());
+    doc_.duplicateSelected(copySuffix()); // au-dessus de l'original, et active ; refusée : le plan est seulement déplacé
+    moveActiveLayerBy(moved.x(), moved.y());
+    emit layersChanged();
+}
+
 void Session::fitArtboards(const QString& label)
 {
     const QSize before = docRect().size();
@@ -6601,7 +6646,14 @@ void Session::cancelText()
 void Session::setVariables(const img::Variables& v)
 {
     if (doc_.variables == v) return;
+    // Les valeurs gardées pour un calque absent partent : une nouvelle variable du même nom ne les reprend pas
+    std::vector<std::string> stale;
+    for (const img::VariableDef& d : doc_.variables.defs)
+        if (std::ranges::none_of(doc_.layers(), [&](const img::Layer& l) { return l.uid == d.layer; }) &&
+            std::ranges::find(v.defs, d) == v.defs.end())
+            stale.push_back(d.name);
     doc_.variables = v;
+    img::dropValues(doc_.variables, stale);
     amendLast();
 }
 

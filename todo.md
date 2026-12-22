@@ -33,6 +33,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [x] Réglages, lueurs, fusion HDR et calques de réglage selon le mode de l’image,
       d’après les mesures récentes de PhotoCraft. Vérifications en série 162.
 
+- [x] Tranches, plans de travail, Rogner, cadre de transformation, variables et
+      Supprimer et remplir la sélection. Vérifications en série 163.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -5535,6 +5538,22 @@ Dans les autres cas, la première est la table composite.
   en tête de la bibliothèque (#25813).
 - `core_test` passe. `ui_test` passe en 14 parties simultanées. Un essai laissait
   Alt tenue pour le suivant ; `cleanup` remet désormais les touches à zéro.
+
+**Série 163.** Édition : seconde partie des changements de PhotoCraft.
+
+- Supprimer et remplir la sélection, absente jusqu’ici, dans le menu contextuel des
+  sélections. L’opacité de l’entourage est gardée si plus de 7/8 de la couronne la
+  partage (#20157). Correction : le Remplissage d’après le contenu remplace les
+  pixels d’un calque translucide au lieu de se superposer à eux.
+- Tranches : colonnes automatiques sous une tranche intérieure (#26594), noms des
+  états (#26597). Rogner : grisé en Bitmap (#26693), sans effet ni état s’il n’y a
+  rien à garder (#26690).
+- Plans de travail : numéro suivant le plus grand, taille du plan le plus haut dans
+  la boîte, copie par Alt + glisser du nom (#25457).
+- Transformation : le cadre entoure ce que montre un masque lié (#12724). Variables :
+  elles partent avec leur calque (#26707). Style de calque : dix contours et dix
+  ombres portées au plus (#15140, #14891).
+- `core_test` passe. `ui_test` passe en 13 parties simultanées.
 
 ### PSD et PSB, ce qui reste
 

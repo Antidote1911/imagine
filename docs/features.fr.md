@@ -671,6 +671,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Couleurs non imprimables sélectionne les couleurs que le profil d’épreuve actif ne peut pas reproduire,
   même si l’avertissement est masqué.
 - Sélection › Ciel : le ciel bleu, couvert ou de coucher de soleil, aussi vu entre les branches (méthode de PhotoCraft)
+- Supprimer et remplir la sélection, au clic droit avec les outils de sélection : remplace la sélection d'après son entourage, garde son opacité et désélectionne
 - Edition › Remplissage d'après le contenu… : l'espace de travail de Photoshop sur la sélection du calque actif, avec la Brosse d'échantillonnage (ajouter ou soustraire), le Lasso de la zone de remplissage (nouvelle, ajouter, soustraire, intersection, Dilater et Contracter), la Main et le Zoom ; zone d'échantillonnage Automatique, Rectangulaire ou Personnalisée, teintée dans la couleur et l'opacité choisies, Échantillonner tous les calques ; Adaptation des couleurs et de la rotation, Mise à l'échelle, Miroir ; panneau Aperçu calculé à part ; sortie vers le calque actif, un nouveau calque ou une copie du calque ; Appliquer, OK et son propre historique (calculs de PhotoCraft)
 - Dans cet espace de travail, chaque tracé du Lasso conserve ses réglages de Lissage et de Contour progressif.
   Les pixels du bord reçoivent une fraction du remplissage et restent exclus de l’échantillonnage.

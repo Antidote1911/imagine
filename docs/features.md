@@ -613,6 +613,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The levels run from 0 to 255 and share a separate Fuzziness setting of 0 to 100%.
   Out of Gamut selects colours the current proof profile cannot reproduce, even with Gamut Warning off.
 - Select › Sky: blue, overcast or sunset sky, also seen through branches (PhotoCraft's method)
+- Delete and Fill Selection, in the right-click menu of the selection tools: replaces the selection from its surroundings, keeps their opacity and deselects
 - Edit › Content-Aware Fill…: Photoshop's workspace on the active layer's selection, with the Sampling Brush (add or subtract), the fill-area Lasso (new, add, subtract, intersect, Expand and Contract), Hand and Zoom; Auto, Rectangular or Custom sampling area, tinted in the chosen colour and opacity, Sample All Layers; Color and Rotation Adaptation, Scale, Mirror; a Preview panel computed in the background; output to the current layer, a new layer or a duplicate layer; Apply, OK and its own undo (PhotoCraft's algorithms)
 - In this workspace, each Lasso stroke keeps its own Anti-alias and Feather settings. Edge pixels receive a
   fraction of the fill and stay out of the sampling area.

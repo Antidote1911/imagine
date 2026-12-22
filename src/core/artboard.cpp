@@ -578,12 +578,21 @@ std::vector<Guide> withoutArtboardGuides(const Document& doc, int b)
 
 std::string nextArtboardName(const Document& doc, const std::string& base)
 {
-    for (int n = 1;; ++n) {
-        const std::string name = base + " " + std::to_string(n);
-        bool used = false;
-        for (const Layer& l : doc.layers()) used = used || (l.artboard && l.name == name);
-        if (!used) return name;
+    // Le plus grand numéro déjà pris, plus un. Un nom peut porter plus de chiffres qu'un entier : le compte se fait sur le texte.
+    std::string highest;
+    const std::string prefix = base + " ";
+    for (const Layer& l : doc.layers()) {
+        if (!l.artboard || !l.name.starts_with(prefix)) continue;
+        std::string digits = l.name.substr(prefix.size());
+        if (digits.empty() || !std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; })) continue;
+        digits.erase(0, std::min(digits.find_first_not_of('0'), digits.size()));
+        if (digits.size() != highest.size() ? digits.size() > highest.size() : digits > highest) highest = digits;
     }
+    size_t i = highest.size();
+    while (i > 0 && highest[i - 1] == '9') highest[--i] = '0';
+    if (i > 0) ++highest[i - 1];
+    else highest.insert(highest.begin(), '1');
+    return prefix + highest;
 }
 
 } // namespace img

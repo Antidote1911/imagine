@@ -82,7 +82,7 @@ std::vector<std::string> artboardFileNames(const Document& doc, const std::vecto
 bool isArtboardGuide(const Document& doc, const Guide& g);
 // Effacer les repères du plan de travail sélectionné : les repères du document sans ceux du plan b
 std::vector<Guide> withoutArtboardGuides(const Document& doc, int b);
-// « Plan de travail n » : le premier numéro libre
+// « Plan de travail n » : un de plus que le plus grand numéro du document (PhotoCraft)
 std::string nextArtboardName(const Document& doc, const std::string& base);
 
 } // namespace img

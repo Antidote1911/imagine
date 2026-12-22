@@ -149,11 +149,11 @@ void CanvasWidget::sliceRelease()
     if (kind == SliceDrag::Create) {
         const QRect r = sliceDragRect();
         if (r.width() > 0 && r.height() > 0 && (r.width() > 1 || r.height() > 1 || tools_->slice.style.kind == RectStyle::FixedSize))
-            if (const uint32_t id = session_->addSlice(r, tr("Tranche"))) session_->selectSlices({id});
+            if (const uint32_t id = session_->addSlice(r, tr("Nouvelle tranche"))) session_->selectSlices({id});
     } else if (kind == SliceDrag::Move && sliceMoved_) {
         session_->commitSlices(tr("Déplacer la tranche"));
     } else if (kind == SliceDrag::Resize && sliceMoved_) {
-        session_->commitSlices(tr("Redimensionner la tranche"));
+        session_->commitSlices(tr("Redimensionner les tranches"));
     }
     update();
 }

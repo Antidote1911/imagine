@@ -14632,6 +14632,78 @@ static void testSubjectSharpness()
     CHECK(focusSplit(split) > 0.9f);
 }
 
+// Suppression d'un calque et variables (#26707), noms des plans de travail, cadre d'un calque masqué (#12724),
+// opacité de Supprimer et remplir la sélection (#20157)
+static void testLayerRemovalAndFrames()
+{
+    Document d(64, 64);
+    const int a = d.addLayer("A"), b = d.addLayer("B");
+    d.variables.defs = {{"visible", d.layer(a).uid, VarKind::Visibility}, {"image", d.layer(b).uid, VarKind::Pixels}, {"perdue", 987654, VarKind::Visibility}};
+    d.variables.dataSets = {{"Un", {{"visible", VarKind::Visibility, false, ""}, {"image", VarKind::Pixels, true, "x.png"}, {"perdue", VarKind::Visibility, true, ""}}}};
+    const std::vector<uint64_t> bound = boundLayers(d);
+    CHECK(bound.size() == 2);
+    dropUnbound(d, bound);
+    CHECK(d.variables.defs.size() == 3);
+    d.removeLayer(b);
+    dropUnbound(d, bound);
+    CHECK(d.variables.defs.size() == 2 && !d.variables.def("image") && d.variables.def("perdue"));
+    CHECK(d.variables.dataSets[0].values.size() == 2 && !d.variables.dataSets[0].get("image"));
+
+    Document boards(100, 100);
+    CHECK(nextArtboardName(boards, "Plan de travail") == "Plan de travail 1");
+    makeArtboard(boards, {0, 0, 10, 10}, Artboard{}, "Plan de travail 7", true);
+    CHECK(nextArtboardName(boards, "Plan de travail") == "Plan de travail 8");
+    makeArtboard(boards, {20, 0, 10, 10}, Artboard{}, "Plan de travail 099999999999999999999999", true);
+    CHECK(nextArtboardName(boards, "Plan de travail") == "Plan de travail 100000000000000000000000");
+
+    Layer l;
+    l.pixels.fillRect({0, 0, 40, 30}, {10, 20, 30, 255});
+    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30}));
+    l.mask = LayerMask(0);
+    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30})); // tout caché : le calque garde son cadre
+    l.mask->pixels.fillRect({5, 6, 10, 8}, {255, 255, 255, 255});
+    CHECK(layerFrame(l) == (Rect{5, 6, 10, 8}));
+    l.mask->density = 0.5f;
+    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30}));
+    l.mask->density = 1.f;
+    l.mask->linked = false;
+    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30}));
+    l.mask->linked = true;
+    l.mask->feather = 1.f;
+    const Rect soft = layerFrame(l);
+    CHECK(soft.w > 10 && soft.w < 40 && soft.x < 5);
+
+    // Un calque à moitié opaque avec un bord d'un pixel plus clair : le trou garde l'opacité de l'entourage
+    Plane plane;
+    plane.pixels.fillRect({0, 0, 64, 64}, {60, 40, 20, 128});
+    plane.pixels.fillRect({24, 23, 16, 1}, {20, 14, 7, 40});
+    const Mask hole = Mask::rect(64, 64, {24, 24, 16, 16});
+    CafRequest request;
+    request.sampling = CafSampling::Rectangular;
+    auto plan = contentAwarePlan(plane, {}, hole, {0, 0, 64, 64}, request);
+    CHECK(plan.has_value());
+    std::optional<float> alpha;
+    CHECK(prepareDeleteAndFill(*plan, alpha) && alpha && std::abs(*alpha - 128 / 255.f) < 0.002f);
+    std::vector<float> filled = contentAwareFilled(*plan);
+    setFilledAlpha(*plan, filled, *alpha);
+    writeContentAwareFill(plane, *plan, filled);
+    bool even = true;
+    for (int y = 24; y < 40; ++y)
+        for (int x = 24; x < 40; ++x) even = even && plane.pixelAt(x, y).a == 128;
+    CHECK(even);
+    // Deux opacités de part et d'autre du trou : pas d'opacité commune
+    Plane mixed;
+    mixed.pixels.fillRect({0, 0, 32, 64}, {60, 40, 20, 255});
+    mixed.pixels.fillRect({32, 0, 32, 64}, {30, 20, 10, 128});
+    plan = contentAwarePlan(mixed, {}, hole, {0, 0, 64, 64}, request);
+    CHECK(plan && prepareDeleteAndFill(*plan, alpha) && !alpha);
+    // Rien que du vide autour : rien à échantillonner
+    Plane alone;
+    alone.pixels.fillRect({24, 24, 16, 16}, {60, 40, 20, 255});
+    plan = contentAwarePlan(alone, {}, hole, {0, 0, 64, 64}, request);
+    CHECK(plan && !prepareDeleteAndFill(*plan, alpha));
+}
+
 static void testSlices()
 {
     // Une tranche au milieu : quatre tranches automatiques autour, numérotées de haut en bas, de gauche à droite
@@ -14651,6 +14723,30 @@ static void testSlices()
     // Sans tranche : une seule, au nom du document
     all = resolveSlices(canvas, {}, "image");
     CHECK(all.size() == 1 && all[0].name == "image");
+    // PhotoCraft #26594 : les colonnes des côtés continuent sous une tranche utilisateur intérieure
+    {
+        const Rect page{0, 0, 67, 49};
+        const auto slice = [](uint32_t id, int x0, int y0, int x1, int y1) {
+            Slice s;
+            s.id = id;
+            s.rect = {x0, y0, x1 - x0, y1 - y0};
+            return s;
+        };
+        const auto rects = [&](const std::vector<Slice>& list) {
+            std::vector<std::array<int, 5>> out;
+            for (const ResolvedSlice& r : resolveSlices(page, list, "x")) out.push_back({static_cast<int>(r.id.value_or(0)), r.rect.x, r.rect.y, r.rect.right(), r.rect.bottom()});
+            return out;
+        };
+        using Pieces = std::vector<std::array<int, 5>>;
+        Slice one = slice(1, 11, 12, 26, 23);
+        CHECK((rects({one}) == Pieces{{0, 0, 0, 67, 12}, {0, 0, 12, 11, 49}, {1, 11, 12, 26, 23}, {0, 26, 12, 67, 49}, {0, 11, 23, 26, 49}}));
+        CHECK((rects({one, slice(2, 5, 37, 8, 41), slice(3, 47, 31, 59, 39), slice(4, 32, 5, 38, 10)}) ==
+               Pieces{{0, 0, 0, 67, 5},    {0, 0, 5, 32, 12},   {4, 32, 5, 38, 10},  {0, 38, 5, 67, 31},  {0, 32, 10, 38, 49}, {0, 0, 12, 11, 37},
+                      {1, 11, 12, 26, 23}, {0, 26, 12, 32, 49}, {0, 11, 23, 26, 49}, {0, 38, 31, 47, 49}, {3, 47, 31, 59, 39}, {0, 59, 31, 67, 49},
+                      {0, 0, 37, 5, 49},   {2, 5, 37, 8, 41},   {0, 8, 37, 11, 49},  {0, 47, 39, 59, 49}, {0, 5, 41, 8, 49}}));
+        one.origin = Slice::Origin::Layer; // une tranche d'après un calque garde la bande du bas sur toute la largeur
+        CHECK(resolveSlices(page, {one}, "x").back().rect == (Rect{0, 23, 67, 26}));
+    }
     // Deux tranches qui se chevauchent : la dernière au-dessus ; la première a deux morceaux, le second nommé -NN
     Slice a = user, b = user;
     a.name = "haut";
@@ -29554,6 +29650,7 @@ int main()
     testChooseObject();
     testSubjectSharpness();
     testSlices();
+    testLayerRemovalAndFrames();
     testAlign();
     testGuides();
     testLayerStyles();

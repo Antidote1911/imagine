@@ -722,6 +722,30 @@ void turnDocument(Document& doc, Turn turn)
     });
 }
 
+Rect shownThroughMask(const Layer& layer, Rect bounds)
+{
+    if (bounds.empty() || layer.smart || !layer.mask || !layer.mask->enabled || !layer.mask->linked || layer.mask->density < 1.f) return bounds;
+    // Un contour progressif montre le calque jusqu'à la portée du flou
+    const float sigma = featherSigma(layer.mask->feather);
+    const int m = sigma > 0 ? static_cast<int>(std::ceil(sigma * 3)) + 2 : 0;
+    const auto grow = [m](Rect r) { return Rect{r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m}; };
+    const Rect area = grow(bounds);
+    int x0 = area.right(), x1 = area.x, y0 = area.bottom(), y1 = area.y;
+    std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4);
+    for (int y = area.y; y < area.bottom(); ++y) {
+        layer.mask->pixels.readRect(Rect{area.x, y, area.w, 1}.translated(-layer.mask->x, -layer.mask->y), row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        int a = 0, b = area.w - 1;
+        while (a < area.w && row[static_cast<size_t>(a) * 4] == 0) ++a;
+        if (a == area.w) continue;
+        while (row[static_cast<size_t>(b) * 4] == 0) --b;
+        x0 = std::min(x0, area.x + a), x1 = std::max(x1, area.x + b + 1);
+        y0 = std::min(y0, y), y1 = y + 1;
+    }
+    if (x1 <= x0) return bounds;
+    const Rect shown = grow({x0, y0, x1 - x0, y1 - y0}).intersected(bounds);
+    return shown.empty() ? bounds : shown;
+}
+
 Rect layerFrame(const Layer& layer)
 {
     if (layer.group) return {};
@@ -731,6 +755,7 @@ Rect layerFrame(const Layer& layer)
             const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
             b = {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
         }
+    b = shownThroughMask(layer, b);
     if (b.empty() && (layer.adjustment || layer.filterLayer) && layer.mask) b = contentBounds(maskAsLayer(*layer.mask));
     return b;
 }

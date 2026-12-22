@@ -55,6 +55,14 @@ struct Variables {
     bool operator==(const Variables&) const = default;
 };
 
+// Supprimer un calque retire ses variables et leurs valeurs dans les ensembles (PhotoCraft #26707). boundLayers : les
+// calques liés, lus avant la suppression ; dropUnbound : retire les variables de ceux qui n'y sont plus. Une variable
+// dont le calque manquait déjà reste.
+std::vector<uint64_t> boundLayers(const Document& doc);
+void dropUnbound(Document& doc, const std::vector<uint64_t>& bound);
+// Retire des ensembles les valeurs des variables names, sauf d'un nom qu'une variable porte encore
+void dropValues(Variables& vars, const std::vector<std::string>& names);
+
 // ---------------------------------------------------------------------------------------------- importation
 
 // Codages du fichier (menu Codage de la boîte Importer un ensemble de données)

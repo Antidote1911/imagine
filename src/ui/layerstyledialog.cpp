@@ -64,6 +64,12 @@ bool multiple(FxKind k)
     return k == FxKind::Stroke || k == FxKind::InnerShadow || k == FxKind::ColorOverlay || k == FxKind::GradientOverlay || k == FxKind::DropShadow;
 }
 
+// La limite de la boîte (PhotoCraft #15140, #14891) ; un calque qui en a déjà plus les garde
+bool full(FxKind k, const img::LayerStyle& style)
+{
+    return (k == FxKind::Stroke || k == FxKind::DropShadow) && std::ranges::count_if(style.items, [k](const Effect& e) { return e.kind == k; }) >= 10;
+}
+
 QString kindName(FxKind k) { return QString::fromStdString(img::effectName(k)); }
 
 QColor toQColor(const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); }
@@ -498,7 +504,8 @@ LayerStyleDialog::LayerStyleDialog(QWidget* parent, State start, std::optional<F
         if (skipClick_) return;
         const int kind = it->data(0, Qt::UserRole).toInt(), index = it->data(0, Qt::UserRole + 1).toInt();
         if (col == 1 && kind >= 0 && multiple(static_cast<FxKind>(kind))) {
-            // « + » : une copie de l'effet juste au-dessus
+            // « + » : une copie de l'effet juste au-dessus ; dix contours et dix ombres portées au plus
+            if (full(static_cast<FxKind>(kind), state_.style)) return;
             Effect copy = index >= 0 ? state_.style.items[static_cast<size_t>(index)] : stash_[static_cast<size_t>(kind)];
             copy.enabled = true;
             const size_t at = index >= 0 ? static_cast<size_t>(index) : state_.style.items.size();
@@ -573,6 +580,7 @@ void LayerStyleDialog::rebuildList()
         }
         if (kind >= 0 && multiple(static_cast<FxKind>(kind))) {
             it->setText(1, QStringLiteral("+"));
+            if (full(static_cast<FxKind>(kind), state_.style)) it->setForeground(1, palette().brush(QPalette::Disabled, QPalette::Text));
             it->setToolTip(1, tr("Ajouter une nouvelle occurrence de cet effet"));
         }
         if ((shown_.kind == kind && shown_.index == index) || (kind == -3 && shown_.kind == kBevelContour) || (kind == -4 && shown_.kind == kBevelTexture))

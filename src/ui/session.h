@@ -502,6 +502,9 @@ public:
     bool autoBlend(const img::AutoBlendOptions& options, bool fill, QString& error);
     void setSnapshot(const img::Document& doc) { history_.setSnapshot(doc); }
     void setArtboardRect(int i, const QRect& r, bool moveContents = false);
+    // Alt + glisser du nom d'un plan de travail (PhotoCraft #25457) : le plan actif, déjà déplacé de moved, reprend sa place
+    // et sa copie prend la nouvelle ; fitArtboards en fait un seul état
+    void copyMovedArtboard(QPoint moved);
     void fitArtboards(const QString& label);
     // Ajuste un cadre et son image (how), ou donne au cadre le rectangle r ; le refus, ou vide
     enum class FrameTarget { Frame, Content, Both };
@@ -1015,6 +1018,8 @@ public:
     CafInput contentAwareInput(int layer, bool sampleAll) const;
     // Le remplissage, en un état de l'historique ; le calque source reste celui de l'ouverture (layer). Faux avec la
     // raison dans error ; vrai sans rien changer quand la zone Automatique n'a rien à prendre parce que tout est à remplir
+    // Supprimer et remplir la sélection (menu contextuel) : remplit sur place d'après l'entourage puis désélectionne, en un état
+    bool deleteAndFillSelection(QString* error = nullptr);
     bool contentAwareFillWorkspace(int layer, const img::CafRequest& request, CafOutput output, bool sampleAll, QString* error = nullptr);
     // Outil Retirer : les traits partent ensemble, en un état ; sur un nouveau calque si c'est demandé, toujours
     // au-dessus d'un objet dynamique

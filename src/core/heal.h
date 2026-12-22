@@ -168,6 +168,10 @@ std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& s
                                         std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr, bool strokes = true);
 // Le remplissage du plan (vide : annulé), puis son écriture sur target, dosée par la couverture ; rend la zone modifiée
 std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<bool>* cancel = nullptr, const FillProgress& progress = {});
-Rect writeContentAwareFill(Plane& target, const CafPlan& plan, const std::vector<float>& filled);
+Rect writeContentAwareFill(Plane& target, const CafPlan& plan, const std::vector<float>& filled, bool keepAlpha = false);
+// Supprimer et remplir la sélection : les pixels vides ne servent pas de source (faux s'il n'en reste aucun), et le
+// remplissage garde l'opacité de l'entourage quand plus de 7/8 des pixels à 8 px du trou la partagent (PhotoCraft #20157)
+bool prepareDeleteAndFill(CafPlan& plan, std::optional<float>& alpha);
+void setFilledAlpha(const CafPlan& plan, std::vector<float>& filled, float alpha);
 
 } // namespace img

@@ -594,4 +594,29 @@ ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& se
     return ApplyResult::Applied;
 }
 
+void dropValues(Variables& vars, const std::vector<std::string>& names)
+{
+    for (DataSet& set : vars.dataSets)
+        std::erase_if(set.values, [&](const DataValue& v) { return std::ranges::find(names, v.variable) != names.end() && !vars.def(v.variable); });
+}
+
+std::vector<uint64_t> boundLayers(const Document& doc)
+{
+    std::vector<uint64_t> bound;
+    for (const VariableDef& d : doc.variables.defs)
+        if (std::ranges::any_of(doc.layers(), [&](const Layer& l) { return l.uid == d.layer; })) bound.push_back(d.layer);
+    return bound;
+}
+
+void dropUnbound(Document& doc, const std::vector<uint64_t>& bound)
+{
+    std::vector<std::string> gone;
+    for (const VariableDef& d : doc.variables.defs)
+        if (std::ranges::find(bound, d.layer) != bound.end() && std::ranges::none_of(doc.layers(), [&](const Layer& l) { return l.uid == d.layer; }))
+            gone.push_back(d.name);
+    if (gone.empty()) return;
+    std::erase_if(doc.variables.defs, [&](const VariableDef& d) { return std::ranges::find(gone, d.name) != gone.end(); });
+    dropValues(doc.variables, gone);
+}
+
 } // namespace img

@@ -47,6 +47,10 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about = nullptr);
 // Le cadre de ce qu'un calque montre : ses pixels, sinon le tracé d'un calque de forme, sinon le masque d'un calque
 // de réglage (vide s'il n'y a rien)
 Rect layerFrame(const Layer& layer);
+// bounds réduit à ce que montre le masque de fusion du calque (PhotoCraft #12724) : le cadre de transformation entoure
+// ce qui se voit, pas les pixels cachés. Seul compte un masque lié, actif et de densité pleine ; un objet dynamique
+// garde sa zone. Un masque qui cache tout laisse bounds tel quel.
+Rect shownThroughMask(const Layer& layer, Rect bounds);
 
 // Calque › Nouveau › Arrière-plan d'après un calque : le calque i (pas un groupe) descend en bas de la pile,
 // son masque est appliqué, il passe en mode Normal et opaque, et sa transparence prend la couleur color.

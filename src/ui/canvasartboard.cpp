@@ -264,6 +264,8 @@ void CanvasWidget::artboardPress(QPointF pos, double pressure, Qt::KeyboardModif
         if (d.layer(b).positionLocked()) return;
         boardMove_ = b;
         boardMoved_ = {};
+        boardLabel_ = label >= 0;
+        boardCopy_ = false;
         moveBounds_ = d.layer(b).artboard->rect;
         pressDoc_ = point;
         drag_ = Drag::BoardMove;

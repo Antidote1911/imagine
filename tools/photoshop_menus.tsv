@@ -865,6 +865,7 @@ Window	Home		window.home
 # Commandes de PhotoCraft sans ligne de menu (chemin précédé de « - ») : raccourcis, recherche exclue
 -View/Show	Pixel Grid		view.show.pixelGrid
 -View/Show	Brush Preview		view.show.brushPreview
+-Edit	Delete and Fill Selection		edit.deleteAndFillSelection
 -Type	Convert to Paragraph Text		type.convertToParagraphText
 -Type	Convert to Point Text		type.convertToPointText
 -Type	Toggle Point/Paragraph Text		type.togglePointParagraph

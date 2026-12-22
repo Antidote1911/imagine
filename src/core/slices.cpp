@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 #include <tuple>
 
@@ -84,11 +85,58 @@ std::vector<Rect> autoSlices(Rect canvas, const std::vector<Rect>& taken)
     return partition(canvas, taken).second;
 }
 
+namespace {
+
+// Tranches utilisateur disjointes à l'intérieur de l'image (PhotoCraft #26594) : les colonnes automatiques des côtés
+// continuent sous une tranche ; seule une tranche plus basse qui entre dans une colonne y met fin. Rien pour une tranche
+// d'après un calque, au bord de l'image ou qui en chevauche une autre : le partage général s'applique.
+std::optional<std::vector<Rect>> userAutoSlices(Rect canvas, const std::vector<Slice>& list)
+{
+    if (list.empty()) return std::nullopt;
+    std::vector<Rect> taken;
+    for (const Slice& s : list) {
+        const Rect r = s.rect;
+        if (s.origin != Slice::Origin::User || r.empty() || r.x <= canvas.x || r.y <= canvas.y || r.right() >= canvas.right() || r.bottom() >= canvas.bottom())
+            return std::nullopt;
+        taken.push_back(r);
+    }
+    std::sort(taken.begin(), taken.end(), [](const Rect& a, const Rect& b) { return std::pair{a.y, a.x} < std::pair{b.y, b.x}; });
+    // Les colonnes ouvertes couvrent toute la largeur sans trou, chacune de sa première ligne libre jusqu'en bas
+    const auto column = [&](int x0, int y0, int x1) { return Rect{x0, y0, x1 - x0, canvas.bottom() - y0}; };
+    std::map<int, Rect> open{{canvas.x, canvas}};
+    std::vector<Rect> freeRects;
+    for (const Rect& r : taken) {
+        const int left = std::prev(open.upper_bound(r.x))->first;
+        int right = left;
+        while (right < r.right()) {
+            const auto it = open.find(right);
+            if (it == open.end() || it->second.y > r.y) return std::nullopt; // une tranche plus haute occupe encore la colonne
+            const Rect c = it->second;
+            open.erase(it);
+            if (c.y < r.y) freeRects.push_back({c.x, c.y, c.w, r.y - c.y});
+            right = c.right();
+        }
+        for (const Rect& c : {column(left, r.y, r.x), column(r.x, r.bottom(), r.right()), column(r.right(), r.y, right)})
+            if (!c.empty()) open[c.x] = c;
+    }
+    for (const auto& [x, c] : open) freeRects.push_back(c);
+    return freeRects;
+}
+
+} // namespace
+
 std::vector<ResolvedSlice> resolveSlices(Rect canvas, const std::vector<Slice>& list, const std::string& base)
 {
-    std::vector<Rect> rects;
-    for (const Slice& s : list) rects.push_back(s.rect);
-    const auto [owned, freeRects] = partition(canvas, rects);
+    std::vector<std::vector<Rect>> owned;
+    std::vector<Rect> freeRects;
+    if (auto columns = userAutoSlices(canvas, list)) {
+        for (const Slice& s : list) owned.push_back({s.rect});
+        freeRects = std::move(*columns);
+    } else {
+        std::vector<Rect> rects;
+        for (const Slice& s : list) rects.push_back(s.rect);
+        std::tie(owned, freeRects) = partition(canvas, rects);
+    }
     std::vector<std::pair<std::optional<size_t>, Rect>> all;
     for (size_t i = 0; i < owned.size(); ++i)
         for (const Rect& r : owned[i]) all.emplace_back(i, r);

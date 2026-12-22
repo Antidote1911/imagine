@@ -29633,7 +29633,7 @@ private slots:
         QCOMPARE(d.slices.size(), size_t(1));
         QCOMPARE(d.slices[0].rect, (img::Rect{50, 50, 50, 70}));
         QCOMPARE(s->resolvedSlices().size(), size_t(5));
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Tranche"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouvelle tranche"));
         // Maj : un carré ; style Taille fixe : un clic suffit
         drag({120, 10}, {150, 30}, Qt::ShiftModifier);
         QCOMPARE(d.slices.back().rect, (img::Rect{120, 10, 30, 30}));
@@ -29652,6 +29652,7 @@ private slots:
         // Poignée du coin bas droit : redimensionner
         drag({110, 125}, {130, 140});
         QCOMPARE(d.slices[0].rect, (img::Rect{60, 55, 70, 85}));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Redimensionner les tranches"));
         // Flèches : 1 px
         QTest::keyClick(canvas, Qt::Key_Left);
         QCOMPARE(d.slices[0].rect.x, 59);
@@ -48062,6 +48063,29 @@ private slots:
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Rogner"));
         s->undo();
         QCOMPARE(size(), QSize(400, 300));
+        // Aucun côté, ou une image entièrement transparente : pas d'état ; un contenu qui touche les bords en laisse un
+        {
+            img::Document blank(20, 10);
+            blank.addLayer("Calque");
+            Session trimmed(std::move(blank), QStringLiteral("Nouveau"));
+            const int start = trimmed.history().index();
+            QVERIFY(!trimmed.trim(img::TrimBasis::Transparent, {}));
+            QCOMPARE(trimmed.history().index(), start);
+            trimmed.editLayers([](img::Document& doc) { doc.activeLayer()->pixels.fillRect(doc.bounds(), {9, 9, 9, 255}); return true; }, QStringLiteral("Plein"));
+            QVERIFY(!trimmed.trim(img::TrimBasis::Transparent, {false, false, false, false}));
+            QCOMPARE(trimmed.history().index(), start + 1);
+            QVERIFY(trimmed.trim(img::TrimBasis::Transparent, {}));
+            QCOMPARE(trimmed.history().index(), start + 2);
+            // Supprimer et remplir la sélection : les pixels et la désélection font un seul état
+            trimmed.selectMask(img::Mask::rect(20, 10, {8, 4, 3, 3}), QStringLiteral("Sélection"));
+            const int selected = trimmed.history().index();
+            QVERIFY(trimmed.deleteAndFillSelection());
+            QVERIFY(!trimmed.doc().hasSelection());
+            QCOMPARE(trimmed.history().index(), selected + 1);
+            QCOMPARE(trimmed.doc().activeLayer()->pixelAt(9, 5).a, uint8_t(255));
+            trimmed.undo();
+            QVERIFY(trimmed.doc().hasSelection());
+        }
 
         // Image › Recadrer : grisée sans sélection, puis le document prend le cadre de la sélection
         w.activateWindow();
@@ -53402,6 +53426,33 @@ private slots:
         QCOMPARE(d.height(), 460);
         QCOMPARE(d.activeLayer()->artboard->rect, (img::Rect{210, 0, 120, 80}));
         s->undo();
+        // Alt + glisser du nom : l'original reste, sa copie arrive au-dessus, en un seul état « Déplacement »
+        {
+            c->zoomTo(1.0, c->rect().center());
+            s->setActiveLayer(1);
+            const int start = s->history().index();
+            const QPoint name = at(210, 120) + QPoint(6, -8);
+            for (const auto mods : {Qt::KeyboardModifiers(Qt::AltModifier), Qt::KeyboardModifiers()}) {
+                QTest::mousePress(c, Qt::LeftButton, mods, name);
+                for (const QPoint step : {QPoint(5, 40), QPoint(10, 103)}) {
+                    QMouseEvent move(QEvent::MouseMove, QPointF(name + step), c->mapToGlobal(QPointF(name + step)), Qt::NoButton, Qt::LeftButton, mods);
+                    QApplication::sendEvent(c, &move);
+                }
+                QTest::mouseRelease(c, Qt::LeftButton, mods, name + QPoint(10, 103));
+                const bool copy = mods & Qt::AltModifier;
+                QCOMPARE(d.layerCount(), copy ? 4 : 2);
+                QCOMPARE(s->history().index(), start + 1);
+                QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Déplacement"));
+                if (copy) {
+                    QCOMPARE(d.layer(1).artboard->rect, (img::Rect{210, 120, 120, 80}));
+                    QCOMPARE(d.layer(3).name, std::string("Plan de travail 1 copie"));
+                    QCOMPARE(d.active(), 3);
+                }
+                QVERIFY(d.layer(copy ? 3 : 1).artboard->rect.y > 180);
+                s->undo();
+                QCOMPARE(d.layerCount(), 2);
+            }
+        }
         QTest::keyClick(c, Qt::Key_Insert);
         QCOMPARE(d.layerCount(), 3);
         QCOMPARE(d.activeLayer()->artboard->rect, (img::Rect{430, 120, 120, 80}));

@@ -1609,11 +1609,57 @@ std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<boo
     return filled;
 }
 
-Rect writeContentAwareFill(Plane& target, const CafPlan& plan, const std::vector<float>& filled)
+Rect writeContentAwareFill(Plane& target, const CafPlan& plan, const std::vector<float>& filled, bool keepAlpha)
 {
     if (filled.size() != plan.img.size()) return {};
-    const Plane before = target;
-    return applyCoverage(target, before, plan.rect, filled, plan.cover, false, BlendMode::Normal);
+    // Le remplissage remplace les pixels selon la couverture ; composé par-dessus, il rendrait plus opaque un calque translucide
+    std::vector<uint8_t> mask(plan.cover.size());
+    for (size_t i = 0; i < mask.size(); ++i) mask[i] = plan.cover[i] > 0;
+    return replacePixels(target, plan.rect, filled, mask, keepAlpha, &plan.cover);
+}
+
+bool prepareDeleteAndFill(CafPlan& plan, std::optional<float>& alpha)
+{
+    alpha.reset();
+    const auto ch = static_cast<size_t>(plan.ch);
+    const int w = plan.rect.w, h = plan.rect.h;
+    const auto alphaAt = [&](size_t i) { return plan.img[i * ch + ch - 1]; };
+    for (size_t i = 0; i < plan.source.size(); ++i)
+        if (alphaAt(i) == 0) plan.source[i] = 0;
+    if (!plan.hasSource()) return false;
+    // La couronne : les pixels utilisables à 8 px du trou, en largeur et en hauteur
+    constexpr int kRing = 8;
+    const std::vector<uint32_t> sums = integral(w, h, plan.hole);
+    std::vector<float> ring, all;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            if (!plan.source[i]) continue;
+            all.push_back(alphaAt(i));
+            if (windowCount(sums, w, h, std::max(x - kRing, 0), std::max(y - kRing, 0), std::min(x + kRing + 1, w), std::min(y + kRing + 1, h)))
+                ring.push_back(alphaAt(i));
+        }
+    if (ring.empty()) { // aucun voisin : l'opacité n'est gardée que si toute la source la partage
+        if (std::ranges::all_of(all, [&](float a) { return a == all.front(); })) alpha = all.front();
+        return true;
+    }
+    // Vote majoritaire : la seule valeur qui peut dépasser la moitié, donc les 7/8
+    float candidate = ring.front();
+    size_t votes = 0;
+    for (float a : ring) {
+        if (votes == 0) candidate = a;
+        votes = a == candidate ? votes + 1 : votes - 1;
+    }
+    const auto same = static_cast<size_t>(std::ranges::count(ring, candidate));
+    if (std::isfinite(candidate) && same * 8 > ring.size() * 7) alpha = candidate;
+    return true;
+}
+
+void setFilledAlpha(const CafPlan& plan, std::vector<float>& filled, float alpha)
+{
+    const auto ch = static_cast<size_t>(plan.ch);
+    for (size_t i = 0; i < plan.hole.size() && (i + 1) * ch <= filled.size(); ++i)
+        if (plan.hole[i]) filled[i * ch + ch - 1] = alpha;
 }
 
 } // namespace img

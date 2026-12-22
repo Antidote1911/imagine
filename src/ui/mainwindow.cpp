@@ -2390,6 +2390,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (s && s->contentAwareFillUnavailable().isEmpty()) runContentAwareFill(this, s);
          }}},
+        {QStringLiteral("edit.deleteAndFillSelection"), {[this] {
+             QString error;
+             if (Session* s = idleSession(); s && !s->deleteAndFillSelection(&error)) QMessageBox::information(this, tr("Imagine"), error);
+         }}},
         {QStringLiteral("edit.stroke"), {[this] { strokeDialog(); }}},
         {QStringLiteral("image.duplicate"), {[this] { duplicateImage(); }}},
         {QStringLiteral("history.newDocument"), {[this] {
@@ -2645,7 +2649,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!s) return;
              const img::Document& d = s->doc();
              const QString name = QString::fromStdString(img::nextArtboardName(d, tr("Plan de travail").toStdString()));
-             const auto c = askArtboard(this, tr("Nouveau plan de travail"), name, QSize(d.width(), d.height()));
+             QSize size(d.width(), d.height()); // celle du plan le plus haut de la pile, sinon celle du document
+             for (const img::Layer& l : d.layers())
+                 if (l.artboard) size = QSize(l.artboard->rect.w, l.artboard->rect.h);
+             const auto c = askArtboard(this, tr("Nouveau plan de travail"), name, size);
              if (!c) return;
              const std::string n = c->name.toStdString();
              s->editLayers([&](img::Document& doc) {
@@ -11048,8 +11055,7 @@ void MainWindow::trimDialog()
     Session* s = idleSession();
     if (!s) return;
     const auto choice = askTrim(this);
-    if (choice && !s->trim(choice->basis, choice->sides))
-        QMessageBox::information(this, tr("Imagine"), tr("Impossible de rogner : toute l'image serait retirée."));
+    if (choice) s->trim(choice->basis, choice->sides);
 }
 
 void MainWindow::rotateDialog()
@@ -11480,6 +11486,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(clip && s && s->doc().hasSelection());
     commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(clip && s && s->doc().hasSelection());
     commands_[QStringLiteral("image.crop")]->setEnabled(selected);
+    commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
     // Alignement : un calque avec un contenu ; répartition : trois calques
     {
         const bool align = s && s->canAlign(), distribute = s && s->canDistribute();
@@ -12030,7 +12037,8 @@ void MainWindow::updateActions()
     // Correspondance de police : un document ouvert, sans saisie de texte en cours
     commands_[QStringLiteral("type.matchFont")]->setEnabled(currentCanvas() && !currentCanvas()->isEditingText());
     commands_[QStringLiteral("file.automate.cropAndStraightenPhotos")]->setEnabled(s && img::canCropAndStraighten(s->doc()));
-    commands_[QStringLiteral("edit.contentAwareFill")]->setEnabled(s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty());
+    for (const char* id : {"edit.contentAwareFill", "edit.deleteAndFillSelection"})
+        commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty());
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
     // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques
     // sélectionnés sont grisées, comme dans PhotoCraft (relevé de ses commandes sans calque actif). Calque par Copier
@@ -13997,6 +14005,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("edit.fill");
         cmd("edit.stroke");
         cmd("edit.contentAwareFill");
+        cmd("edit.deleteAndFillSelection");
         sep();
         cmd("filter.lastFilter");
         cmd("edit.fade");
