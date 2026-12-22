@@ -21,6 +21,7 @@ La [version stable 0.37.0](https://github.com/Antidote1911/imagine/releases/tag/
 correspond à `fba5d26` et inclut les travaux jusqu’à la série 180.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51107990949)
 a construit, testé et publié les paquets Linux et Windows de cette version.
+La version 0.38.0 est préparée pour les séries 181 à 188.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -39,7 +40,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
       chacune et avaient été tuées.
 
-### Après la version 0.37.0
+### Version 0.38.0
 
 - [x] Colonnes réduites en icônes, barre d’état et panneaux au bord de l’écran. Vérifications en série 188.
 - [x] Point de référence, pixels flottants et recherche de texte. Vérifications en série 187.
