@@ -221,7 +221,7 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
     QColor custom = last.custom;
     QObject::connect(contents, &QComboBox::activated, &dlg, [&](int index) {
         if (contents->itemData(index).toInt() != C::Custom) return;
-        const QColor picked = ColorPickerDialog::getColor(custom, &dlg, QObject::tr("Sélecteur de couleurs (couleur de remplissage)"));
+        const QColor picked = ColorPickerDialog::getColor(custom, &dlg, QObject::tr("Sélecteur de couleurs (couleur de remplissage)"), true);
         if (picked.isValid()) custom = picked;
     });
     top->addRow(QObject::tr("Contenu :"), contents);

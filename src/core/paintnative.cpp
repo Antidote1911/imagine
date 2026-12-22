@@ -126,6 +126,13 @@ PaintColor PaintColor::fromSrgb(const DocumentColor& c, const std::array<float, 
     return o;
 }
 
+PaintColor PaintColor::fromTool(const DocumentColor& c, const ToolColor& t)
+{
+    const float a = static_cast<float>(t.a) / 255.f;
+    if (t.light && linearLight(c.format)) return of(c, {(*t.light)[0], (*t.light)[1], (*t.light)[2], a});
+    return fromSrgb(c, {static_cast<float>(t.r) / 255.f, static_cast<float>(t.g) / 255.f, static_cast<float>(t.b) / 255.f, a});
+}
+
 PaintColor PaintColor::fromProxy(const DocumentColor& c, Rgba8 p)
 {
     if (!p.a) return {};

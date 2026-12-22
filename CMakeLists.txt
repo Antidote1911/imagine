@@ -387,6 +387,7 @@ add_library(imagine_ui STATIC
     src/ui/searchdialog.h src/ui/searchdialog.cpp
     src/ui/imageprocessor.h src/ui/imageprocessor.cpp
     src/ui/colorpicker.h src/ui/colorpicker.cpp
+    src/ui/toolcolor.h src/ui/toolcolor.cpp
     src/ui/contactsheet.h src/ui/contactsheet.cpp
     src/ui/aligndialogs.h src/ui/aligndialogs.cpp
     src/ui/toolbardialog.h src/ui/toolbardialog.cpp

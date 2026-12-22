@@ -31,7 +31,7 @@ float brushHardnessStep(float hardness, bool harder)
     return std::clamp(harder ? std::floor(quarters) + 1 : std::ceil(quarters) - 1, 0.0f, 4.0f) / 4;
 }
 
-BrushStroke::BrushStroke(Plane& layer, const BrushSettings& settings, Rgba8 color, bool erase, Rect clip, Mask selection)
+BrushStroke::BrushStroke(Plane& layer, const BrushSettings& settings, const ToolColor& color, bool erase, Rect clip, Mask selection)
     : layer_(layer), base_(layer.pixels), s_(settings), color_(color), erase_(erase), clip_(clip), selection_(std::move(selection)), exact_(layer.pixels.color())
 {
 }
@@ -647,7 +647,8 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const Rgba8& colo
         source_.read(*exact_, x, y, paint_.native.data()); // le pinceau ne lit que les couches
     } else if (!painted_ || *painted_ != color) {
         painted_ = color;
-        paint_ = PaintColor::fromSrgb(*exact_, {color.r / 255.f, color.g / 255.f, color.b / 255.f, color.a / 255.f});
+        // La Dynamique de la couleur peint d'autres couleurs que celle du trait
+        paint_ = PaintColor::fromTool(*exact_, color == color_ ? color_ : ToolColor(color));
     }
     if (erase_) {
         px[n - 1] *= 1 - k;

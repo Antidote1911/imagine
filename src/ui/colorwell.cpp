@@ -79,6 +79,7 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
         QColor& target = fg ? tools_->foreground : tools_->background;
         ColorPickerDialog picker(target, window(), fg ? tr("Sélecteur de couleurs (couleur de premier plan)")
                                                      : tr("Sélecteur de couleurs (couleur d'arrière-plan)"));
+        picker.useLight();
         if (preparePicker) preparePicker(picker);
         if (picker.exec() != QDialog::Accepted) return;
         target = picker.color();

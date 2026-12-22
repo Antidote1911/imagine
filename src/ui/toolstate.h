@@ -22,6 +22,7 @@
 #include "core/pattern.h"
 #include "core/retouch.h"
 #include "core/adjust.h"
+#include "toolcolor.h"
 #include "typefields.h"
 
 #include <QColor>
@@ -473,10 +474,10 @@ struct ToolState {
     // poser un point les remontre (PhotoCraft, analysis.hide_color_samplers). État de la vue, pas enregistré.
     bool hideColorSamplers = false;
     // Arrêts du dégradé de l'outil Dégradé, avec les couleurs de premier plan et d'arrière-plan du moment.
-    // grayChannel : peint sur les pixels d'un document en niveaux de gris 8 ou 16 bits (PhotoCraft #17542)
-    img::GradientStops gradientStops(bool grayChannel = false) const
+    // light : document 32 bits, sans borne. grayChannel : peint sur les pixels d'un document en niveaux de gris 8 ou 16 bits (PhotoCraft #17542)
+    img::GradientStops gradientStops(bool grayChannel = false, bool light = false) const
     {
-        const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+        const auto rgb = [light](const QColor& c) { return toolRgb(c, light); };
         // Cuits selon la Méthode à Lissage 100 %, comme le tracé de PhotoCraft (paint.gradient, #12004)
         img::GradientPreset preset = gradient.preset;
         preset.smoothness = 1;

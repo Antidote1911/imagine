@@ -2,6 +2,7 @@
 
 #include "colorwell.h"
 #include "icons.h"
+#include "toolcolor.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -32,7 +33,7 @@ QColor rgb(const std::array<float, 3>& c)
     const auto u = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
     return QColor(u(c[0]), u(c[1]), u(c[2]));
 }
-std::array<float, 3> floats(const QColor& c) { return {c.redF(), c.greenF(), c.blueF()}; }
+std::array<float, 3> floats(const QColor& c) { return toolRgb(c, false); }
 
 // Couches d'un modèle : lettre, bornes, unité
 struct Channel {

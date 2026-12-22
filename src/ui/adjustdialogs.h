@@ -95,7 +95,8 @@ private:
 // Une couleur Qt en flottants, 0 à 1
 inline std::array<float, 3> rgbFloats(const QColor& c)
 {
-    return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+    const auto v = [](float x) { return std::clamp(x, 0.f, 1.f); }; // une couleur d'outil peut dépasser le blanc
+    return {v(static_cast<float>(c.redF())), v(static_cast<float>(c.greenF())), v(static_cast<float>(c.blueF()))};
 }
 
 class AdjustDialog : public QDialog {

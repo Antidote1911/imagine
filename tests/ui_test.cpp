@@ -103,6 +103,7 @@
 #include "brushsettingspanel.h"
 #include "brushespanel.h"
 #include "clonesourcepanel.h"
+#include "toolcolor.h"
 #include "toolsettings.h"
 #include "scaledslider.h"
 #include "valuescrub.h"
@@ -19687,6 +19688,130 @@ private slots:
             if (auto* d = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget())) d->reject();
         });
         QVERIFY(!ColorPickerDialog::getColor(Qt::white, nullptr, QString()).isValid());
+    }
+
+    // Document 32 bits : R, V et B en virgule flottante, aux valeurs des pixels (PhotoCraft, 91c4551534)
+    void colorPickerLight()
+    {
+        using Light = std::array<float, 3>;
+        const auto off = qScopeGuard([] { ColorPickerDialog::setLight(false); });
+        const auto field = [](ColorPickerDialog& d, const char* name) { return d.findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        ColorPickerDialog::setLight(false);
+        {
+            ColorPickerDialog whole(Qt::red, nullptr, {});
+            whole.useLight(); // document 8 ou 16 bits : les champs entiers
+            QVERIFY(!field(whole, "pickerR") && whole.findChild<QSpinBox*>(QStringLiteral("pickerR")));
+        }
+        ColorPickerDialog::setLight(true);
+        QColor typed;
+        {
+            ColorPickerDialog dlg(Qt::black, nullptr, {});
+            dlg.useLight();
+            dlg.show();
+            auto *r = field(dlg, "pickerR"), *g = field(dlg, "pickerG"), *b = field(dlg, "pickerBl");
+            QVERIFY(r && g && b && !dlg.findChild<QSpinBox*>(QStringLiteral("pickerR")));
+            const QLocale locale = r->locale();
+            r->setFocus();
+            r->selectAll();
+            QTest::keyClicks(r, QStringLiteral("2") + locale.decimalPoint() + QStringLiteral("5"));
+            g->setFocus();
+            g->selectAll();
+            QTest::keyClicks(g, QStringLiteral("0") + locale.decimalPoint() + QStringLiteral("1234567"));
+            b->setFocus();
+            b->selectAll();
+            QTest::keyClicks(b, QStringLiteral("-0") + locale.decimalPoint() + QStringLiteral("25"));
+            typed = dlg.color();
+            QVERIFY(lightOf(typed) == (Light{2.5f, 0.1234567f, -0.25f}));
+            QCOMPARE(typed.red(), 255);
+            QCOMPARE(typed.blue(), 0);
+            QTest::keyClick(b, Qt::Key_Up);
+            QCOMPARE(lightOf(dlg.color())[2], 0.75f);
+            QTest::keyClick(b, Qt::Key_Down, Qt::ShiftModifier);
+            QCOMPARE(lightOf(dlg.color())[2], -9.25f);
+        }
+        {
+            // Rouvert : mêmes valeurs, même quand un champ perd le focus sans saisie
+            ColorPickerDialog dlg(typed, nullptr, {});
+            dlg.useLight();
+            QCOMPARE(field(dlg, "pickerG")->text(), QStringLiteral("0") + field(dlg, "pickerG")->locale().decimalPoint() + QStringLiteral("1234567"));
+            auto* hex = dlg.findChild<QLineEdit*>(QStringLiteral("pickerHex"));
+            emit hex->editingFinished();
+            QCOMPARE(dlg.color(), typed);
+            // La bande du vert ne change que le vert ; le carré garde la composante de la bande
+            dlg.setChannel(ColorPickerDialog::Channel::Green);
+            dlg.pickStrip(0);
+            QVERIFY(lightOf(dlg.color()) == (Light{2.5f, 1.f, -0.25f}));
+            dlg.setChannel(ColorPickerDialog::Channel::Red);
+            dlg.pickField(1, 1);
+            QVERIFY(lightOf(dlg.color()) == (Light{2.5f, 0.f, 1.f}));
+            // Couleur hexadécimale saisie, même égale à celle montrée : elle ne dépasse plus le blanc
+            dlg.setColor(typed);
+            hex->selectAll();
+            QTest::keyClicks(hex, typed.name().mid(1));
+            emit hex->editingFinished();
+            QVERIFY(lightOf(dlg.color())[0] == 1.f && lightOf(dlg.color())[2] == 0.f);
+            dlg.setColor(typed);
+            dlg.findChild<QCheckBox*>(QStringLiteral("pickerWeb"))->setChecked(true);
+            QVERIFY(lightOf(dlg.color())[0] == 1.f && lightOf(dlg.color())[2] == 0.f);
+        }
+        {
+            // D'un lancement à l'autre
+            QTemporaryDir directory;
+            QSettings prefs(directory.filePath(QStringLiteral("tools.ini")), QSettings::IniFormat);
+            ToolState tools, back;
+            tools.foreground = typed;
+            tools.background = QColor(12, 34, 56);
+            saveToolSettings(prefs, tools);
+            loadToolSettings(prefs, back);
+            QVERIFY(lightOf(back.foreground) == (Light{2.5f, 0.1234567f, -0.25f}));
+            QCOMPARE(back.background, QColor(12, 34, 56));
+        }
+        // Les outils posent ces valeurs
+        MainWindow w;
+        w.resize(1100, 740);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(40, 30, true);
+        Session* s = canvas->session();
+        QVERIFY(img::convertDepth(s->doc(), img::SampleType::F32, false, "", ""));
+        emit s->layersChanged();
+        w.tools().foreground = typed;
+        w.tools().background = lightColor({0.33334f, 1.25f, 4.f});
+        const auto at = [&](int x, int y) {
+            float px[4] = {};
+            const img::Plane& plane = *s->doc().activeLayer();
+            img::readNative(plane.pixels, *plane.pixels.color(), {x, y, 1, 1}, px);
+            return Light{px[0], px[1], px[2]};
+        };
+        const auto near = [](const Light& a, const Light& b) {
+            for (size_t i = 0; i < 3; ++i)
+                if (std::abs(a[i] - b[i]) > 1e-5f) return false;
+            return true;
+        };
+        const Light fg{2.5f, 0.1234567f, -0.25f}, bg{0.33334f, 1.25f, 4.f};
+        QVERIFY(s->fill(s->docColor(toToolColor(w.tools().background)), {}, QStringLiteral("Remplir")));
+        QVERIFY(near(at(3, 3), bg));
+        // Pinceau, Crayon puis Pot de peinture sur le canevas
+        for (const Tool tool : {Tool::Brush, Tool::Pencil, Tool::PaintBucket}) {
+            QVERIFY(s->fill(s->docColor(toToolColor(w.tools().background)), {}, QStringLiteral("Remplir")));
+            w.setTool(tool);
+            w.tools().brush.size = w.tools().pencil.size = 9;
+            w.tools().brush.hardness = 1;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
+            bool painted = false;
+            for (int y = 0; y < 30 && !painted; ++y)
+                for (int x = 0; x < 40 && !painted; ++x) painted = near(at(x, y), fg);
+            QVERIFY2(painted, qPrintable(QString::number(int(tool))));
+        }
+        // La Pipette reprend les valeurs du document
+        QVERIFY(s->fill(s->docColor(toToolColor(w.tools().background)), {}, QStringLiteral("Remplir")));
+        const auto picked = s->pickColor({5, 5}, 1);
+        QVERIFY(picked && near(lightOf(*picked), bg));
+        // Un document 8 bits prend la couleur montrée
+        Session* small = w.newDocument(20, 20, true)->session();
+        QVERIFY(small->fill(small->docColor(toToolColor(typed)), {}, QStringLiteral("Remplir")));
+        const img::Rgba8 shown = small->doc().activeLayer()->pixelAt(4, 4);
+        QVERIFY(shown.r == typed.red() && shown.g == typed.green() && shown.b == typed.blue());
     }
 
     // Panneau Couleur : vues, curseurs par modèle, rampe, alertes, carré modifié

@@ -2759,7 +2759,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         fill.opacity = static_cast<float>(b.opacity) / 100.0f;
         fill.mode = usableMode(b.mode, session_->targetHasTransparency(), true);
         const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
-        session_->bucketFill(at, session_->docColor(toRgba8(tools_->foreground)), b.tolerance, b.contiguous, b.antialias, b.allLayers, fill,
+        session_->bucketFill(at, session_->docColor(toToolColor(tools_->foreground)), b.tolerance, b.contiguous, b.antialias, b.allLayers, fill,
                              b.usePattern ? &tools_->pattern : nullptr);
         return;
     }
@@ -3062,7 +3062,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
     const bool mask = session_->grayTarget();
-    img::Rgba8 color = session_->targetColor(toRgba8(strokeErases_ && mask ? tools_->background : tools_->foreground));
+    img::ToolColor color = session_->targetColor(toToolColor(strokeErases_ && mask ? tools_->background : tools_->foreground));
     // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
     const std::optional<AutoEraseChain> chain = std::exchange(autoEraseChain_, std::nullopt);
@@ -3076,13 +3076,13 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         if (connecting_ && chain && chain->layer == now.layer && chain->gray == now.gray && chain->fore == now.fore && chain->back == now.back &&
             chain->samplers == now.samplers)
             now.background = chain->background;
-        if (now.background) color = session_->targetColor(toRgba8(tools_->background));
+        if (now.background) color = session_->targetColor(toToolColor(tools_->background));
         const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
         if (kind != img::BlendMode::Behind && kind != img::BlendMode::Clear && !pen_ && !tools_->symmetry) autoEraseChain_ = now;
     }
     // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
     const bool keepAlpha = !mask && layer->transparencyLocked();
-    const img::Rgba8 paint = keepAlpha && strokeErases_ ? session_->docColor(toRgba8(tools_->background)) : color;
+    const img::ToolColor paint = keepAlpha && strokeErases_ ? session_->docColor(toToolColor(tools_->background)) : color;
     // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
     img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
     brush.mode = strokeErases_ ? img::BlendMode::Normal : usableMode(brush.mode, session_->targetHasTransparency(), !mask);
@@ -4277,12 +4277,13 @@ void CanvasWidget::pointerRelease()
         const bool grayChannel = format.mode == img::ColorMode::Grayscale && (format.sample == img::SampleType::U8 || format.sample == img::SampleType::U16) &&
                                  !session_->grayTarget() && !session_->inQuickMask();
         o.reverse = g.reverse;
-        const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+        const bool light = img::linearLight(format);
+        const auto rgb = [light](const QColor& c) { return toolRgb(c, light); };
         img::GradientPreset preset = g.preset;
         preset.smoothness = 1; // réglage de l'outil, comme ToolState::gradientStops
         if (session_->grayTarget() || session_->inQuickMask() ||
             !img::setLinearToolGradient(o, format, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency))
-            o.stops = tools_->gradientStops(grayChannel);
+            o.stops = tools_->gradientStops(grayChannel, light);
         o.dither = g.dither;
         o.fill.opacity = static_cast<float>(g.opacity) / 100.0f;
         o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
@@ -6365,9 +6366,9 @@ void CanvasWidget::pick(QPointF pos)
 {
     // Image fusionnée, moyennée sur la « Taille d'échantillonnage » (la même que celle de la baguette magique)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
-    const std::optional<QColor> c = session_->sampleColor(d, tools_->eyedropperSize);
+    const std::optional<QColor> c = session_->pickColor(d, tools_->eyedropperSize);
     if (!c) return;
-    emit colorPicked(QColor(c->red(), c->green(), c->blue()), pickBackground_);
+    emit colorPicked(*c, pickBackground_);
 }
 
 std::optional<std::pair<int, int>> CanvasWidget::countAt(QPointF pos) const
@@ -8230,7 +8231,7 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         img::FillOptions o;
         o.mode = s.blend;
         o.opacity = static_cast<float>(s.opacity) / 100.f;
-        session_->fillShapePixels(shape, session_->docColor(toRgba8(tools_->foreground)), o, s.antialias, base);
+        session_->fillShapePixels(shape, session_->docColor(toToolColor(tools_->foreground)), o, s.antialias, base);
         break;
     }
     }

@@ -126,6 +126,8 @@ public:
     // Couleur (alpha droit) moyennée sur un carré de size × size autour du pixel p, rognée au document : image
     // fusionnée, ou seulement le calque actif. Vide hors du document ou sur des pixels transparents.
     std::optional<QColor> sampleColor(QPoint p, int size, bool allLayers = true) const;
+    // La couleur d'outil que donne la Pipette : opaque, et les valeurs mêmes d'un document 32 bits
+    std::optional<QColor> pickColor(QPoint p, int size) const;
     // La même moyenne de l'image, dans les valeurs du document (panneau Informations)
     std::optional<img::Readout> sampleValues(QPoint p, int size) const;
     // Pipettes des réglages : l'image avant le réglage, sous le calque de réglage index (ou, index < 0, avec les
@@ -562,6 +564,7 @@ public:
     img::Plane* paintTarget(); // le masque ou les pixels du calque actif
     // La cible, avec ses pixels d'avant l'aperçu en cours (copie : tuiles partagées)
     std::optional<img::Plane> paintTargetBeforePreview();
+    img::ToolColor targetColor(const img::ToolColor& c) const { return grayTarget() || spotTarget() ? img::ToolColor(targetColor(static_cast<const img::Rgba8&>(c))) : docColor(c); }
     img::Rgba8 targetColor(img::Rgba8 straight) const { return editingMask() || spotTarget() ? targetGray(straight) : grayTarget() ? straight : docColor(straight); }
     // Gris d'une couleur dans la cible ; une couche de ton direct garde de l'encre : le noir en met, le blanc l'enlève
     img::Rgba8 targetGray(img::Rgba8 straight) const
@@ -573,6 +576,7 @@ public:
     bool spotTarget() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].spot; }
     // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
     img::Rgba8 docColor(img::Rgba8 straight) const;
+    img::ToolColor docColor(const img::ToolColor& c) const; // ses valeurs mêmes en 32 bits
     // Couleur de la charge du Pinceau mélangeur, dans le même espace que les pixels peints.
     std::array<float, 4> mixerColor(img::Rgba8 straight) const;
     std::array<float, 3> docColor(const std::array<float, 3>& c) const;
@@ -600,7 +604,7 @@ public:
     // recadrés sur la sélection, et leur position dans le document ; image vide s'il n'y a rien à copier.
     QImage copyImage(bool merged, QPoint* topLeft) const;
     // « Effacer » et « Couper ». Sur un masque, la sélection prend la couleur d'arrière-plan, comme dans Photoshop.
-    bool clearSelected(const QString& label, img::Rgba8 background = {255, 255, 255, 255});
+    bool clearSelected(const QString& label, const img::ToolColor& background = {255, 255, 255, 255});
     // Vue en coordonnées du document et origine éventuelle de la copie dans Imagine.
     struct PastePlacement {
         QRectF view;
@@ -618,7 +622,7 @@ public:
 
     // Remplissages du calque actif, limités à la sélection. false : rien n'a changé.
     // pattern : remplit avec ce motif au lieu de la couleur
-    bool fill(img::Rgba8 color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern = nullptr);
+    bool fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern = nullptr);
 
     // Panneau Tracés et outils Plume. Le tracé choisi n'entre pas dans l'historique ; les modifications, si.
     const std::vector<img::NamedPath>& paths() const { return doc_.paths; }
@@ -702,7 +706,7 @@ public:
     // pixels (groupe, réglage, remplissage, forme, texte) ou si newLayer ; faux si rien n'est dessiné ou si les
     // pixels sont verrouillés
     bool renderArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName, const QString& label);
-    bool fillShapePixels(const img::Path& shape, img::Rgba8 color, const img::FillOptions& options, bool antialias, const QString& label);
+    bool fillShapePixels(const img::Path& shape, const img::ToolColor& color, const img::FillOptions& options, bool antialias, const QString& label);
     // Couleur de fond d'un calque de forme (barre d'options, double-clic sur la vignette)
     void setShapeColor(int i, img::Rgba8 color);
     // Calque › Masque vectoriel : 0 Tout faire apparaître, 1 Tout masquer, 2 Tracé sélectionné
@@ -733,7 +737,7 @@ public:
     // Sélection d'après le tracé (« Définir une sélection »)
     bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op);
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
-    bool fillPath(int index, img::Rgba8 color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr,
+    bool fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr,
                   const std::vector<int>& subs = {}); // subs : seuls ces composants (vide : tout le tracé)
     img::Path pathForPainting(int index, const std::vector<int>& subs);
     // Ajoute des composants au tracé choisi, sinon au tracé de travail ; le premier ajouté, ou −1 si le calque les refuse
@@ -765,7 +769,7 @@ public:
     // Image › Recouvrement… (PhotoCraft) : document CMJN, pixels du calque actif ; width en pixels
     bool canTrap() const;
     bool trap(int width);
-    bool stroke(int width, int location, img::Rgba8 color, const img::FillOptions& options);
+    bool stroke(int width, int location, const img::ToolColor& color, const img::FillOptions& options);
     // Edition › Atténuer : filtre, réglage, peinture ou remplissage des pixels, du masque ou d'une couche.
     // Rend le libellé de l'opération. fadePreview() montre le résultat, endFade() le valide
     // (« Atténuer … ») ou rend les pixels de l'état courant.
@@ -840,7 +844,7 @@ public:
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
     img::OutlineResult outlineFill(const std::vector<img::PointF>& points, img::Rgba8 foreground, img::Rgba8 background,
                                    img::OutlineFillOptions options, bool newLayer);
-    bool bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
+    bool bucketFill(QPoint at, const img::ToolColor& color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
                     const img::Pattern* pattern = nullptr);
     // Edition › Utiliser comme motif : l'image fusionnée dans le cadre de la sélection rectangulaire (sinon toute
     // l'image) ; vide si la sélection n'est pas un rectangle net

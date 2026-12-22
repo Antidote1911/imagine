@@ -36,7 +36,7 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
                     const PaintColor* solid = nullptr);
 
 // color : alpha droit (non prémultiplié).
-Rect fillColor(Plane& layer, Rect area, Rgba8 color, const Mask& selection, const FillOptions& options);
+Rect fillColor(Plane& layer, Rect area, const ToolColor& color, const Mask& selection, const FillOptions& options);
 
 // Edition › Remplir, contenu « Historique » : chaque pixel prend celui de source à la même place du document (un état
 // d'historique ou un instantané, dans le format du document : valeurs exactes hors du RVB 8 bits).

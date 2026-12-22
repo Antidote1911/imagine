@@ -187,7 +187,7 @@ public:
     // color : alpha droit (non prémultiplié). erase : le trait efface au lieu de peindre.
     // clip : zone du document où le trait peut peindre. selection : si elle n'est pas vide, le trait est
     // limité à la sélection. La surface (calque ou masque) doit rester en place pendant toute la durée du trait.
-    BrushStroke(Plane& layer, const BrushSettings& settings, Rgba8 color, bool erase, Rect clip, Mask selection = {});
+    BrushStroke(Plane& layer, const BrushSettings& settings, const ToolColor& color, bool erase, Rect clip, Mask selection = {});
 
     // Coordonnées du document. Les deux renvoient le rectangle modifié. pressure dans [0, 1].
     Rect begin(float x, float y, float pressure);
@@ -254,7 +254,7 @@ private:
     Plane& layer_;
     TileBuffer base_; // calque au début du trait
     BrushSettings s_;
-    Rgba8 color_;
+    ToolColor color_;
     bool erase_;
     bool preserve_ = false;
     Rect clip_;

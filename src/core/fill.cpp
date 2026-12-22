@@ -176,10 +176,10 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
     return area;
 }
 
-Rect fillColor(Plane& layer, Rect area, Rgba8 c, const Mask& selection, const FillOptions& options)
+Rect fillColor(Plane& layer, Rect area, const ToolColor& c, const Mask& selection, const FillOptions& options)
 {
     if (const std::shared_ptr<const DocumentColor> doc = layer.pixels.color()) {
-        const PaintColor color = PaintColor::fromSrgb(*doc, {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f});
+        const PaintColor color = PaintColor::fromTool(*doc, c);
         return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&color](int, int, int n, PaintColor* out) { std::fill_n(out, n, color); }, &color);
     }
     const uint8_t px[4] = {mul255(c.r, c.a), mul255(c.g, c.a), mul255(c.b, c.a), c.a};

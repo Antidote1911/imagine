@@ -3,11 +3,14 @@
 #include "core/adjust.h"
 #include "icons.h"
 #include "swatchespanel.h"
+#include "toolcolor.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDoubleSpinBox>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -25,8 +28,10 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -58,6 +63,11 @@ std::shared_ptr<const img::CmykSpace>& documentInks()
     static std::shared_ptr<const img::CmykSpace> space;
     return space;
 }
+bool& documentLight()
+{
+    static bool on = false;
+    return on;
+}
 const img::CmykSpace* inkSpace() { return documentInks() ? documentInks().get() : img::workingCmyk(); }
 
 std::array<float, 3> floats(const QColor& c) { return {c.redF(), c.greenF(), c.blueF()}; }
@@ -73,6 +83,28 @@ std::array<int, 3> inksToRgb(const std::array<double, 4>& k)
 }
 
 } // namespace
+
+// Champ d'une composante en virgule flottante : toute valeur finie, écrite au plus court sans rien perdre
+class FloatField : public QDoubleSpinBox {
+public:
+    FloatField()
+    {
+        constexpr double most = std::numeric_limits<float>::max();
+        setDecimals(50);
+        setRange(-most, most);
+        setSingleStep(1);
+        setButtonSymbols(QAbstractSpinBox::NoButtons);
+        setFixedWidth(84);
+    }
+    QString textFromValue(double v) const override
+    {
+        char text[128];
+        const float f = static_cast<float>(v);
+        const auto end = std::to_chars(text, text + sizeof text, f == 0 ? 0.f : f, std::chars_format::fixed).ptr;
+        return QString::fromLatin1(text, end - text).replace(QLatin1Char('.'), locale().decimalPoint());
+    }
+    void stepBy(int steps) override { QDoubleSpinBox::stepBy(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier ? steps * 10 : steps); }
+};
 
 // Grand carré : les deux composantes que la bande ne porte pas
 class PickerField : public QWidget {
@@ -384,7 +416,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     auto* libraries = new QPushButton(tr("Bibliothèques de couleurs"));
     libraries->setObjectName(QStringLiteral("pickerLibraries"));
     connect(libraries, &QPushButton::clicked, this, [this] {
-        ColorLibraries dialog(color(), this);
+        ColorLibraries dialog(floating_ ? shown() : color(), this);
         if (dialog.exec() != QDialog::Accepted || !dialog.choice()) return;
         const auto& entry = *dialog.choice();
         if (entry.color.model == img::SwatchColor::Model::Cmyk)
@@ -398,7 +430,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
 
     // Champs, dans la disposition de Photoshop : TSL et RVB à gauche, Lab et CMJN à droite
-    auto* grid = new QGridLayout;
+    auto* grid = grid_ = new QGridLayout;
     right->addLayout(grid);
     const struct {
         const char* name;
@@ -450,6 +482,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
                 rgb_ = inksToRgb(inks_);
                 fromRgb();
             }
+            lightFromRgb();
             refresh();
         });
     }
@@ -464,6 +497,9 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     grid->addWidget(hex_, 6, 1, 1, 2);
     connect(hex_, &QLineEdit::editingFinished, this, [this] {
         if (hex_->text().size() != 6) return refresh();
+        // Champ quitté sans saisie : la couleur garde sa précision et ce qui dépasse le blanc
+        if (!hex_->isModified() && hex_->text().compare(shown().name().mid(1), Qt::CaseInsensitive) == 0) return;
+        hex_->setModified(false);
         const QColor c(QLatin1Char('#') + hex_->text());
         if (c.isValid()) setColor(c);
     });
@@ -479,6 +515,38 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
 }
 
 void ColorPickerDialog::setCmyk(std::shared_ptr<const img::CmykSpace> space) { documentInks() = std::move(space); }
+
+void ColorPickerDialog::setLight(bool on) { documentLight() = on; }
+
+void ColorPickerDialog::useLight()
+{
+    if (floating_ || !documentLight()) return;
+    floating_ = true;
+    light_ = lightOf(color());
+    for (size_t i = 0; i < 3; ++i) {
+        QSpinBox* whole = spins_[6 + i];
+        auto* field = floats_[i] = new FloatField;
+        field->setObjectName(whole->objectName());
+        whole->setObjectName({});
+        grid_->replaceWidget(whole, field);
+        whole->hide();
+        setTabOrder(radios_[6 + i], field);
+        connect(field, &QDoubleSpinBox::valueChanged, this, [this, i](double v) {
+            if (syncing_) return;
+            light_[i] = static_cast<float>(v);
+            rgb_[i] = to8({img::linearToSrgb(light_[i]), 0, 0})[0];
+            fromRgb();
+            if (web_->isChecked()) lightFromRgb();
+            refresh();
+        });
+    }
+    refresh();
+}
+
+void ColorPickerDialog::lightFromRgb()
+{
+    for (size_t i = 0; i < 3; ++i) light_[i] = img::srgbToLinear(static_cast<float>(rgb_[i]) / 255.f);
+}
 
 std::optional<QColor> ColorPickerDialog::printable() const
 {
@@ -502,6 +570,7 @@ QColor ColorPickerDialog::shown() const { return QColor(rgb_[0], rgb_[1], rgb_[2
 // Une couleur reçue plus précise que les champs (document 32 bits) reste telle quelle tant qu'on n'en choisit pas une autre
 QColor ColorPickerDialog::color() const
 {
+    if (floating_) return exact_.isValid() && lightOf(exact_) == light_ ? exact_ : lightColor(light_);
     const QColor c = shown();
     return exact_.isValid() && exact_.red() == c.red() && exact_.green() == c.green() && exact_.blue() == c.blue() ? exact_ : c;
 }
@@ -512,6 +581,8 @@ void ColorPickerDialog::setColor(const QColor& c)
     exact_.setAlpha(255);
     rgb_ = {c.red(), c.green(), c.blue()};
     fromRgb();
+    light_ = lightOf(exact_);
+    if (web_->isChecked()) lightFromRgb();
     refresh();
 }
 
@@ -641,6 +712,13 @@ void ColorPickerDialog::pickField(double x, double y)
     }
     }
     if (web_->isChecked()) fromRgb();
+    // La composante que porte la bande garde sa valeur, même au-delà du blanc
+    const auto before = light_;
+    lightFromRgb();
+    if (channel_ >= Channel::Red && !web_->isChecked()) {
+        const size_t kept = static_cast<size_t>(channel_) - static_cast<size_t>(Channel::Red);
+        light_[kept] = before[kept];
+    }
     refresh();
 }
 
@@ -658,6 +736,11 @@ void ColorPickerDialog::pickStrip(double y)
     }
     }
     if (web_->isChecked()) fromRgb();
+    const auto before = light_;
+    lightFromRgb();
+    if (channel_ >= Channel::Red && !web_->isChecked()) // les deux autres gardent leur valeur
+        for (size_t i = 0; i < 3; ++i)
+            if (i != static_cast<size_t>(channel_) - static_cast<size_t>(Channel::Red)) light_[i] = before[i];
     refresh();
 }
 
@@ -677,6 +760,9 @@ void ColorPickerDialog::refresh()
                             rgb_[0], rgb_[1], rgb_[2], cmyk[0], cmyk[1], cmyk[2], cmyk[3]};
     for (int i = 0; i < 13; ++i)
         if (!spins_[static_cast<size_t>(i)]->hasFocus()) spins_[static_cast<size_t>(i)]->setValue(values[i]); // pas le champ en cours de saisie
+    if (floating_)
+        for (size_t i = 0; i < 3; ++i)
+            if (!floats_[i]->hasFocus()) floats_[i]->setValue(light_[i]);
     if (!hex_->hasFocus()) hex_->setText(c.name().mid(1).toUpper());
     syncing_ = false;
     field_->update();
@@ -700,8 +786,9 @@ void ColorPickerDialog::refresh()
     emit currentColorChanged(color());
 }
 
-QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title)
+QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title, bool light)
 {
     ColorPickerDialog dlg(initial, parent, title);
+    if (light) dlg.useLight();
     return dlg.exec() == QDialog::Accepted ? dlg.color() : QColor();
 }

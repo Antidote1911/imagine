@@ -1343,7 +1343,7 @@ void MainWindow::createDocks()
             Session* s = currentSession();
             if (!s) return;
             imagepick::attachPick(&picker, [s, &picker](QPoint p, Qt::KeyboardModifiers) {
-                if (const auto color = s->sampleColor(p, imagepick::sampleSize())) picker.setColor(*color);
+                if (const auto color = s->pickColor(p, imagepick::sampleSize())) picker.setColor(*color);
             });
             infoPanel_->showColorHint(infoHints_);
             connect(&picker, &QDialog::finished, infoPanel_, [this] { infoPanel_->showColorHint(false); });
@@ -2409,7 +2409,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  askDeleteNote(s->selectedNote());
                  return;
              }
-             if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), s->docColor(toRgba8(tools_.background)));
+             if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), s->docColor(toToolColor(tools_.background)));
          }}},
         {QStringLiteral("edit.fill"), {[this] { fillDialog(); }}},
         {QStringLiteral("edit.contentAwareFill"), {[this] {
@@ -2730,7 +2730,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.convertToMockup"), {[this] { convertToMockup(); }}},
         {QStringLiteral("layer.fillBehind"), {[this] {
              if (Session* s = idleSession())
-                 s->fillBehind({static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()), static_cast<float>(tools_.foreground.blueF())},
+                 s->fillBehind(toolRgb(tools_.foreground, false),
                                nextLayerName(s->doc(), tr("Arrière-plan")));
          }}},
         {QStringLiteral("filter.convertForSmartFilters"), {[this] {
@@ -7129,7 +7129,7 @@ void MainWindow::cut()
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
     copy(false);
-    s->clearSelected(tr("Couper"), s->docColor(toRgba8(tools_.background)));
+    s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)));
 }
 
 void MainWindow::paste(bool inPlace, int into)
@@ -7237,7 +7237,7 @@ void MainWindow::fillWith(const QColor& color)
 {
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
-    s->fill(s->docColor(toRgba8(color)), {}, tr("Remplir"));
+    s->fill(s->docColor(toToolColor(color)), {}, tr("Remplir"));
 }
 
 // Edition › Remplir : contenu, mode, opacité, « Conserver les zones transparentes », comme dans Photoshop.
@@ -7365,7 +7365,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         o.mode = c.mode;
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
-        s->fillPath(index, toRgba8(color), o, c.feather, c.antialias, pattern, subs);
+        s->fillPath(index, toToolColor(color), o, c.feather, c.antialias, pattern, subs);
         break;
     }
     case A::Stroke: {
@@ -8318,7 +8318,7 @@ void MainWindow::strokeDialog()
     // couleur choisie ensuite dans le sélecteur l'emporte (PhotoCraft #26650)
     std::optional<QColor> sampled;
     connect(swatch, &QPushButton::clicked, &dlg, [&] {
-        const QColor picked = ColorPickerDialog::getColor(color, &dlg, tr("Sélecteur de couleurs (couleur du contour)"));
+        const QColor picked = ColorPickerDialog::getColor(color, &dlg, tr("Sélecteur de couleurs (couleur du contour)"), true);
         if (picked.isValid()) {
             color = picked;
             sampled.reset();
@@ -8367,8 +8367,8 @@ void MainWindow::strokeDialog()
     });
     imagepick::attachPick(&dlg, [this, s, &sampled](QPoint p, Qt::KeyboardModifiers mods) {
         if (mods & Qt::AltModifier) return;
-        if (const auto c = s->sampleColor(p, imagepick::sampleSize())) {
-            sampled = tools_.foreground = QColor(c->red(), c->green(), c->blue());
+        if (const auto c = s->pickColor(p, imagepick::sampleSize())) {
+            sampled = tools_.foreground = *c;
             colorsChanged();
         }
     });
@@ -8387,7 +8387,7 @@ void MainWindow::strokeDialog()
     options.opacity = static_cast<float>(strokeOpacity_) / 100.0f;
     options.mode = usableMode(strokeMode_, s->targetHasTransparency(), true);
     options.preserveTransparency = strokePreserve_;
-    s->stroke(strokeWidth_, strokeLocation_, toRgba8(color), options);
+    s->stroke(strokeWidth_, strokeLocation_, toToolColor(color), options);
     // La couleur choisie dans la boîte devient celle de premier plan (PhotoCraft #26645)
     if (color != tools_.foreground) {
         tools_.foreground = color;
@@ -8427,7 +8427,7 @@ void MainWindow::fillDialog()
     QColor custom = fillCustom_;
     connect(contents, &QComboBox::activated, &dlg, [&](int index) {
         if (contents->itemData(index).toInt() != Custom) return;
-        const QColor picked = ColorPickerDialog::getColor(custom, &dlg, tr("Sélecteur de couleurs (couleur de remplissage)"));
+        const QColor picked = ColorPickerDialog::getColor(custom, &dlg, tr("Sélecteur de couleurs (couleur de remplissage)"), true);
         if (picked.isValid()) custom = picked;
     });
     auto* mode = new QComboBox;
@@ -8502,8 +8502,8 @@ void MainWindow::fillDialog()
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     imagepick::attachPick(&dlg, [this, s](QPoint p, Qt::KeyboardModifiers) {
-        if (const auto color = s->sampleColor(p, imagepick::sampleSize())) {
-            tools_.foreground = QColor(color->red(), color->green(), color->blue());
+        if (const auto color = s->pickColor(p, imagepick::sampleSize())) {
+            tools_.foreground = *color;
             colorsChanged();
         }
     });
@@ -8542,7 +8542,7 @@ void MainWindow::fillDialog()
         if (const QString why = s->fillHistory(options, tr("Remplir")); !why.isEmpty()) QMessageBox::warning(this, tr("Remplir"), why);
         return;
     }
-    s->fill(toRgba8(color), options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
+    s->fill(toToolColor(color), options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 
 // Edition › Utiliser comme motif : la zone de la sélection rectangulaire (sinon toute l'image), fusionnée ; la
@@ -10751,10 +10751,9 @@ void MainWindow::renderClouds(bool difference)
 {
     // Entre la couleur de premier plan et celle d'arrière-plan ; un nouveau motif à chaque fois
     const uint32_t seed = filterSeed();
-    const std::array<float, 3> fg{static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()),
-                                  static_cast<float>(tools_.foreground.blueF())};
-    const std::array<float, 3> bg{static_cast<float>(tools_.background.redF()), static_cast<float>(tools_.background.greenF()),
-                                  static_cast<float>(tools_.background.blueF())};
+    const Session* s = currentSession();
+    const bool light = s && img::linearLight(s->doc().color.format);
+    const std::array<float, 3> fg = toolRgb(tools_.foreground, light), bg = toolRgb(tools_.background, light);
     // Le motif suit le document (ou l'objet dynamique) ; la différence change aussi le calque qui en dépasse
     FilterFn fn;
     fn.reach = difference ? img::FilterReach::Layer : img::FilterReach::Canvas;
@@ -11008,7 +11007,7 @@ void MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
     const int i = s->doc().active();
     const img::Layer l = s->doc().layer(i);
     if (l.background || (l.allLocks() & img::LockAll)) return;
-    const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+    const auto rgb = [](const QColor& c) { return toolRgb(c, false); };
     if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape) {
         img::FillContent f = *l.fill;
         img::setFillGradient(f, preset, rgb(tools_.foreground), rgb(tools_.background));
@@ -11051,7 +11050,7 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
         color = choice->color;
         clip = choice->clip;
     }
-    const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+    const auto rgb = [](const QColor& c) { return toolRgb(c, false); };
     // Comme Photoshop : la couleur de premier plan ; le dégradé du premier plan à la transparence, à 90° (PhotoCraft #8708)
     img::FillContent fill{.kind = kind, .color = rgb(tools_.foreground)};
     if (kind == img::FillContent::Kind::Gradient) {
@@ -11370,7 +11369,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         options.opacity = static_cast<float>(op.v[1]) / 100.0f;
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
         options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
-        s->fill(toRgba8(color), options, tr("Remplir"));
+        s->fill(toToolColor(color), options, tr("Remplir"));
         return true;
     }
     case Kind::Select: {
@@ -11784,6 +11783,7 @@ void MainWindow::updateInfo()
     // Panneau Couleur et sélecteur : les encres du document, et le curseur N pour une couche alpha
     const std::shared_ptr<const img::CmykSpace> space = s && s->doc().color.format.mode == img::ColorMode::Cmyk ? s->doc().color.cmyk : nullptr;
     ColorPickerDialog::setCmyk(space);
+    ColorPickerDialog::setLight(s && img::linearLight(s->doc().color.format));
     colorPanel_->setDocument(space, s && s->alphaTarget() >= 0 && !s->spotTarget());
     if (!s) {
         infoPanel_->setPointer({});

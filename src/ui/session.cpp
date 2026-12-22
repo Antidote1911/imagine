@@ -23,6 +23,7 @@
 #include "core/align.h"
 #include "core/objectselect.h"
 #include "textrender.h"
+#include "toolcolor.h"
 
 #include "core/quickselect.h"
 
@@ -426,6 +427,16 @@ std::optional<QColor> Session::sampleColor(QPoint p, int size, bool allLayers) c
     return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]), level(value->alpha));
 }
 
+std::optional<QColor> Session::pickColor(QPoint p, int size) const
+{
+    if (img::linearLight(doc_.color.format)) {
+        const auto value = sampleArea(doc_, p, size, true);
+        return value ? std::optional(lightColor(value->linear)) : std::nullopt;
+    }
+    const auto c = sampleColor(p, size);
+    return c ? std::optional(QColor(c->red(), c->green(), c->blue())) : std::nullopt;
+}
+
 std::optional<img::Readout> Session::sampleValues(QPoint p, int size) const
 {
     return sampleArea(doc_, p, size, true);
@@ -587,6 +598,23 @@ void Session::replaceColors(img::Document doc, const QString& label)
 }
 
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }
+
+img::ToolColor Session::docColor(const img::ToolColor& c) const
+{
+    img::ToolColor o = docColor(static_cast<const img::Rgba8&>(c));
+    if (!c.light || !img::linearLight(doc_.color.format)) return o;
+    std::array<float, 3> v = *c.light;
+    if (doc_.color.format.colors() == 1) {
+        // Un gris prend celui de la couleur ; dans 0 à 1, il passe par l'espace de gris du document
+        if (std::all_of(v.begin(), v.end(), [](float x) { return x >= 0 && x <= 1; })) return o;
+        if (v[0] != v[1] || v[1] != v[2]) {
+            const float g = img::rgbToGray({img::linearToSrgb(v[0]), img::linearToSrgb(v[1]), img::linearToSrgb(v[2])});
+            v = {img::srgbToLinear(g), img::srgbToLinear(g), img::srgbToLinear(g)};
+        }
+    }
+    o.light = v;
+    return o;
+}
 
 std::array<float, 4> Session::mixerColor(img::Rgba8 straight) const
 {
@@ -1410,7 +1438,7 @@ bool Session::canStroke() const
     return l && !isTransforming() && (doc_.hasSelection() || (l->hasPixels() && !l->pixels.bounds().empty()));
 }
 
-bool Session::stroke(int width, int location, img::Rgba8 color, const img::FillOptions& options)
+bool Session::stroke(int width, int location, const img::ToolColor& color, const img::FillOptions& options)
 {
     img::Plane* target = paintTarget();
     if (!target || targetLocked() || !canStroke()) return false;
@@ -3088,7 +3116,7 @@ bool Session::painted(const img::Rect& changed, const QString& label, img::Histo
     return true;
 }
 
-bool Session::clearSelected(const QString& label, img::Rgba8 background)
+bool Session::clearSelected(const QString& label, const img::ToolColor& background)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
@@ -3167,7 +3195,7 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
 
 // ---------------------------------------------------------------- remplissages
 
-bool Session::fill(img::Rgba8 color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
+bool Session::fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
 {
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return false;
@@ -3422,7 +3450,7 @@ static img::Path pathPart(const img::Path& p, const std::vector<int>& subs)
     return part;
 }
 
-bool Session::fillPath(int index, img::Rgba8 color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
+bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
                        const std::vector<int>& subs)
 {
     const auto part = pathForPainting(index, subs);
@@ -3582,7 +3610,7 @@ img::OutlineResult Session::outlineFill(const std::vector<img::PointF>& points, 
     return result;
 }
 
-bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
+bool Session::bucketFill(QPoint at, const img::ToolColor& color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
                          const img::Pattern* pattern)
 {
     img::Plane* layer = paintTarget();
@@ -6948,7 +6976,7 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
     return true;
 }
 
-bool Session::fillShapePixels(const img::Path& shape, img::Rgba8 color, const img::FillOptions& options, bool antialias, const QString& label)
+bool Session::fillShapePixels(const img::Path& shape, const img::ToolColor& color, const img::FillOptions& options, bool antialias, const QString& label)
 {
     img::Plane* target = paintTarget();
     if (shape.empty() || !target || targetLocked()) return false;

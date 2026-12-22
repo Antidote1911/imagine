@@ -6656,6 +6656,17 @@ static void testFills()
 
     // Couleur unie sur tout le document, puis à moitié opaque dans une sélection
     CHECK((fillColor(l, d.bounds(), {255, 255, 255, 255}, {}, {}) == d.bounds()));
+    {
+        // Couleur d'outil d'un document 32 bits : ses valeurs mêmes, sans borne ; ailleurs, la couleur montrée
+        const std::array<float, 3> light{2.f, 0.12345f, -0.25f};
+        const ToolColor hot({255, 98, 0, 255}, light);
+        DocumentColor rgb32;
+        rgb32.format = {ColorMode::Rgb, SampleType::F32};
+        const PaintColor exact = PaintColor::fromTool(rgb32, hot);
+        CHECK(exact.native[0] == light[0] && exact.native[1] == light[1] && exact.native[2] == light[2] && exact.native[3] == 1);
+        const PaintColor plain = PaintColor::fromTool({}, hot), same = PaintColor::fromSrgb({}, {1, 98 / 255.f, 0, 1});
+        CHECK(plain.native == same.native);
+    }
     CHECK((l.pixelAt(0, 0) == Rgba8{255, 255, 255, 255}) && l.pixelAt(300, 0).a == 0);
     const Mask sel = Mask::rect(300, 200, {100, 50, 50, 50});
     FillOptions half;

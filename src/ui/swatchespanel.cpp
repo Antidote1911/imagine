@@ -1,6 +1,7 @@
 #include "swatchespanel.h"
 
 #include "icons.h"
+#include "toolcolor.h"
 #include "toolstate.h"
 
 #include <QApplication>
@@ -140,7 +141,8 @@ std::pair<int, int> SwatchStore::add(const QColor& color, const QString& name, i
         group = 0;
     }
     auto& entries = groups_[static_cast<size_t>(group)].entries;
-    entries.push_back(img::SwatchEntry::make(unique.toStdString(), img::SwatchColor::rgb(color.redF(), color.greenF(), color.blueF())));
+    const auto v = toolRgb(color, false); // au-delà du blanc : la couleur montrée (PhotoCraft)
+    entries.push_back(img::SwatchEntry::make(unique.toStdString(), img::SwatchColor::rgb(v[0], v[1], v[2])));
     const auto at = std::make_pair(group, static_cast<int>(entries.size()) - 1);
     save();
     return at;

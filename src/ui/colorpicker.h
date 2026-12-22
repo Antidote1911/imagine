@@ -11,7 +11,9 @@
 #include <memory>
 #include <optional>
 
+class FloatField;
 class QCheckBox;
+class QGridLayout;
 class QLineEdit;
 class QRadioButton;
 class QSpinBox;
@@ -36,11 +38,15 @@ public:
     double stripPosition() const;
     // Encres du document ouvert, pour tous les sélecteurs ; nullptr : l'espace de travail
     static void setCmyk(std::shared_ptr<const img::CmykSpace> space);
+    // Document 32 bits ouvert : les sélecteurs qui l'acceptent montrent R, V et B en virgule flottante, sans borne,
+    // aux valeurs mêmes des pixels (PhotoCraft, PickerDomain::Float32)
+    static void setLight(bool on);
+    void useLight();
     // Alertes : la couleur proposée, vide sans alerte (hors Web : pas avec « Couleurs Web uniquement »)
     std::optional<QColor> printable() const;
     std::optional<QColor> webColor() const;
     // Comme QColorDialog::getColor : une couleur invalide si la boîte est annulée
-    static QColor getColor(const QColor& initial, QWidget* parent, const QString& title);
+    static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, bool light = false);
 
 signals:
     void currentColorChanged(const QColor& color);
@@ -49,6 +55,7 @@ private:
     QColor shown() const; // la couleur des champs, à 8 bits
     void fromHsb();      // h_, s_, v_ → rgb_
     void fromRgb();      // rgb_ → h_, s_, v_ (la teinte reste pour un gris)
+    void lightFromRgb(); // rgb_ → light_
     void refresh();      // champs, carré, bande, aperçu
     double value(Channel c) const; // valeur de la composante, ramenée à 0..1
     QColor withValue(Channel c, double v) const;
@@ -57,6 +64,10 @@ private:
     double h_ = 0, s_ = 0, v_ = 0; // 0..360, 0..1, 0..1
     std::array<int, 3> rgb_{0, 0, 0};
     QColor initial_, exact_;
+    bool floating_ = false;
+    std::array<float, 3> light_{}; // valeurs du document 32 bits
+    std::array<FloatField*, 3> floats_{};
+    QGridLayout* grid_ = nullptr;
     bool syncing_ = false;
     QWidget *field_ = nullptr, *strip_ = nullptr, *newSwatch_ = nullptr, *oldSwatch_ = nullptr;
     std::array<QSpinBox*, 13> spins_{}; // T S L, L a b, R V B, C M J N
