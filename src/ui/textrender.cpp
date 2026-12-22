@@ -840,6 +840,12 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             const auto marker = markerFor(static_cast<size_t>(pi));
             int i = 0;
             bool newColumn = false;
+            if (pi > 0) column -= ps.spaceBefore; // espace avant, entre deux paragraphes
+            const bool justified = t.box && ps.justify != img::TextContent::Justify::None;
+            std::vector<bool> breaks(static_cast<size_t>(para.size()) + 1); // coupures de ligne permises
+            if (t.box)
+                for (QTextBoundaryFinder f(QTextBoundaryFinder::Line, para); f.position() >= 0 && f.position() < para.size(); f.toNextBoundary())
+                    if (f.isAtBoundary() && f.boundaryReasons().testFlag(QTextBoundaryFinder::BreakOpportunity)) breaks[static_cast<size_t>(f.position())] = true;
             const int paraEnd = offset + static_cast<int>(para.size());
             const double paraLeading = leadingIn(offset, paraEnd), half = most(offset, paraEnd, [](const Span& s) { return s.style.size / 2.0; });
             std::optional<AreaFlow> flow; // les colonnes sont les rangées de la forme tournée
@@ -854,11 +860,12 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             do {
                 TextLayoutInfo::Line l;
                 l.start = offset + i;
-                const double lead = i == 0 ? marker.advance : 0;
+                const double lead = i == 0 ? marker.advance : 0, first = i == 0 ? ps.indentFirst : 0;
+                const double inset = ps.indentLeft + ps.indentRight + first; // retraits du haut, du bas et de première ligne
                 double y = lead, exactY = lead;
                 AreaFlow::Place slot{0, 0, t.box ? t.boxH : pathRoom};
                 if (flow && !areaShown) {
-                    const double need = lead + (i < para.size() && para[i] != kForcedBreak ? lengthOf(i).second : 0);
+                    const double need = inset + lead + (i < para.size() && para[i] != kForcedBreak ? lengthOf(i).second : 0);
                     const bool fits = flow->fitsLater(need);
                     if (const auto place = fits || !flow->fitsSomewhere(need) ? flow->next(fits ? need : 0) : std::nullopt) {
                         slot = *place;
@@ -869,15 +876,27 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 }
                 l.carets.push_back(y);
                 const size_t firstCell = info->glyphs.size();
+                const double room = t.box ? std::max(1.0, slot.width - inset) : 0;
+                const int from = i;
                 newColumn = false;
                 while (i < para.size() && para[i] != kForcedBreak) {
                     const int next = nextCharacter(para, i);
                     // Romain tourné : le caractère couché le long de la colonne avance de sa largeur (PhotoCraft #16375)
                     const auto [turned, exact] = lengthOf(i);
-                    if (t.box && exactY + exact > slot.width && info->glyphs.size() > firstCell) break; // la coupure précède les arrondis
+                    // La coupure précède les arrondis : au dernier endroit permis, au milieu d'un mot trop long ; l'espace dépasse
+                    if (t.box && exactY + exact > room && info->glyphs.size() > firstCell && !para[i].isSpace()) {
+                        int cut = i;
+                        while (cut > from && !breaks[static_cast<size_t>(cut)]) --cut;
+                        if (cut > from) {
+                            i = cut;
+                            while (info->glyphs.back().start >= offset + i) info->glyphs.pop_back();
+                            l.carets.resize(static_cast<size_t>(i - from) + 1);
+                        }
+                        break;
+                    }
                     exactY += exact;
                     double advance = px && !para[i].isSpace() ? std::round(exact / px) * px : exact;
-                    if (px && t.box && exactY <= slot.width) advance = std::min(advance, std::max(0.0, slot.width - y));
+                    if (px && t.box && exactY <= room) advance = std::min(advance, std::max(0.0, room - y));
                     info->glyphs.push_back({QRectF(0, y, 0, advance), offset + i, next - i, turned});
                     for (; i < next - 1; ++i) l.carets.push_back(y); // au milieu d'un emoji : son début
                     y += advance;
@@ -896,14 +915,36 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                     ++i;
                     newColumn = true; // une colonne de plus, même vide
                 }
-                // Alignement le long de la colonne : haut, centre, bas
-                // La première colonne d'un paragraphe descend du retrait de première ligne : tout en haut, la moitié au centre
-                // (PhotoCraft #11111)
-                const double first = l.start == offset ? ps.indentFirst : 0;
-                const double room = slot.width;
-                const double along = slot.x + (ps.align == img::TextContent::Align::Left     ? first
-                                               : ps.align == img::TextContent::Align::Center ? (room + first - y) / 2
-                                                                                             : room - y);
+                const bool last = i >= para.size() && !newColumn;
+                // Le texte va jusqu'à la dernière lettre : les espaces de fin dépassent
+                size_t cells = info->glyphs.size();
+                while (cells > firstCell && para[info->glyphs[cells - 1].start - offset].isSpace()) --cells;
+                const double extent = cells > firstCell ? info->glyphs[cells - 1].cell.bottom() : t.box ? lead : y;
+                // Colonne justifiée : les espaces entre les mots, ou les lettres d'une dernière ligne justifiée elle aussi (PhotoCraft)
+                if (const double slack = room - extent; justified && slack > 0 && cells > firstCell && (!last || ps.justify == img::TextContent::Justify::All)) {
+                    const auto space = [&](size_t g) { return para[info->glyphs[g].start - offset] == QLatin1Char(' '); };
+                    size_t inked = firstCell, spaces = 0;
+                    while (inked < cells && para[info->glyphs[inked].start - offset].isSpace()) ++inked;
+                    for (size_t g = inked; g < cells; ++g) spaces += space(g);
+                    const bool letters = last && (!px || !spaces);
+                    const double step = letters ? (cells - firstCell > 1 ? slack / static_cast<double>(cells - firstCell - 1) : 0) : spaces ? slack / static_cast<double>(spaces) : 0;
+                    double grown = 0;
+                    for (size_t g = firstCell; g < info->glyphs.size(); ++g) {
+                        auto& glyph = info->glyphs[g];
+                        const double by = letters && px && g + 1 < cells ? std::min(slack, std::round(grown / px) * px) : grown;
+                        glyph.cell.translate(0, by);
+                        for (int k = 0; k < glyph.length; ++k) l.carets[static_cast<size_t>(glyph.start + k - l.start)] += by;
+                        if (g + 1 < cells && (letters || (g >= inked && space(g)))) grown += step;
+                    }
+                    l.carets.back() += grown;
+                }
+                // Alignement le long de la colonne : haut, centre, bas. La première colonne d'un paragraphe descend du retrait
+                // de première ligne : tout en haut, la moitié au centre (PhotoCraft #11111)
+                using A = img::TextContent::Align;
+                using J = img::TextContent::Justify;
+                const A align = !justified ? ps.align : last && ps.justify == J::LastCenter ? A::Center : last && ps.justify == J::LastRight ? A::Right : A::Left;
+                const double top = slot.x + (t.box || align == A::Left ? ps.indentLeft + first : align == A::Center ? first / 2 : 0);
+                const double left = (t.box ? room : slot.width) - extent, along = top + (align == A::Left ? 0 : align == A::Center ? left / 2 : left);
                 for (double& c : l.carets) c += along;
                 for (size_t g = firstCell; g < info->glyphs.size(); ++g) {
                     QRectF& cell = info->glyphs[g].cell;
@@ -919,6 +960,7 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                     bounds = bounds.united(QRectF(column - leading / 2, l.origin, leading, QFontMetricsF(info->spanAt(std::max(0, l.start - 1)).font, device72()).height()));
                 info->lines.push_back(std::move(l));
             } while (i < para.size() || newColumn);
+            column -= ps.spaceAfter; // espace après
             offset += static_cast<int>(para.size()) + 1;
         }
     }

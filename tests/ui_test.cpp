@@ -12805,6 +12805,37 @@ private slots:
         info = layoutText(t);
         QCOMPARE(info->lines.size(), size_t(2));
         QCOMPARE(info->glyphs.size(), size_t(3));
+        // Retraits du haut et du bas, espaces entre les paragraphes et justification des colonnes
+        t.text = "ab cd ef gh\nij";
+        t.size = 20;
+        t.box = true;
+        t.boxW = 300;
+        const double cell = layoutText(t)->glyphs[0].cell.height();
+        t.boxH = cell * 6.5;
+        info = layoutText(t);
+        QCOMPARE(info->lines.size(), size_t(3));
+        QCOMPARE(info->lines[0].end, 6); // coupée entre les mots
+        const double apart = info->lines[1].base - info->lines[2].base;
+        t.justify = img::TextContent::Justify::LastLeft;
+        const auto bottom = [](const TextLayoutInfo& i, int at) { return i.glyphs[static_cast<size_t>(at)].cell.bottom(); };
+        info = layoutText(t);
+        QVERIFY(std::abs(bottom(*info, 4) - t.boxH) < 0.01 && std::abs(info->glyphs[0].cell.top()) < 0.01); // le d touche le bas
+        QVERIFY(std::abs(info->lines[0].carets[2] - 2 * cell) < 0.01 && info->lines[0].carets[3] > 3.4 * cell); // l'espace s'élargit
+        QVERIFY(bottom(*info, 10) < t.boxH - 1); // la dernière colonne reste en haut
+        t.justify = img::TextContent::Justify::LastRight;
+        info = layoutText(t);
+        QVERIFY(std::abs(bottom(*info, 10) - t.boxH) < 0.01);
+        t.justify = img::TextContent::Justify::All;
+        info = layoutText(t);
+        QVERIFY(std::abs(bottom(*info, 10) - t.boxH) < 0.01 && std::abs(info->lines[1].carets.front()) < 0.01);
+        t.justify = img::TextContent::Justify::LastLeft;
+        t.indentLeft = 8;
+        t.indentRight = 5;
+        t.spaceBefore = 7;
+        t.spaceAfter = 4;
+        info = layoutText(t);
+        QVERIFY(std::abs(info->glyphs[0].cell.top() - 8) < 0.01 && std::abs(bottom(*info, 4) - t.boxH + 5) < 0.01);
+        QVERIFY(std::abs(info->lines[1].base - info->lines[2].base - apart - 11) < 0.01);
     }
 
     void textEmojiAndCjk()
