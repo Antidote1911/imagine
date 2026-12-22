@@ -17156,7 +17156,7 @@ private slots:
         const auto before = open->shortcuts();
         const auto initial = duplicate->shortcuts();
         QTimer guard;
-        guard.setInterval(2000);
+        guard.setInterval(10000);
         connect(&guard, &QTimer::timeout, &w, [] {
             if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                 dlg->reject();
@@ -17186,7 +17186,12 @@ private slots:
             respond.setSingleShot(true);
             connect(&respond, &QTimer::timeout, &w, [&] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                QVERIFY(dlg && dlg->objectName() == "shortcutOffer");
+                // Échap n'atteint son raccourci que dans une fenêtre active
+                if (!dlg || !dlg->isActiveWindow()) {
+                    respond.start(20);
+                    return;
+                }
+                QVERIFY(dlg->objectName() == "shortcutOffer");
                 if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty() && answer == Import)
                     dlg->grab().save(shots + QStringLiteral("/proposition-raccourcis.png"));
                 shown = true;

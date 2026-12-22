@@ -5720,7 +5720,7 @@ Dans les autres cas, la première est la table composite.
 - Sélecteur de couleurs en 32 bits : champs R, V et B sans borne (`91c4551534`). Remplir, Contour, Pinceau, Crayon, Gomme,
   Pot de peinture, formes en pixels, Dégradé et Pipette gardent ces valeurs. Contour, Gomme, formes en pixels,
   Dégradé et le clic de la Pipette n’ont pas d’essai propre au-delà du blanc.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (671 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (671 essais). Vérification mémoire faite avec la série 174.
 
 **Série 173.** Tracés, symétrie et pinceaux.
 
@@ -5733,7 +5733,7 @@ Dans les autres cas, la première est la table composite.
 - Sélecteurs de formes et de pinceaux : le bord droit les élargit et leur taille est retenue (#26408).
 - Paramètres de forme : mise à jour de la forme choisie, avec ou sans les options de l’outil (#20093, #2007). La case
   dans la flèche du bouton est un choix d’Imagine ; PhotoCraft n’a qu’une commande.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (674 essais). Vérification mémoire à faire, avec la série 172.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (674 essais). Vérification mémoire faite avec la série 174.
 
 **Série 174.** Actions Photoshop et menus des panneaux.
 
@@ -5747,7 +5747,9 @@ Dans les autres cas, la première est la table composite.
 - Raccourcis clavier : 138 lignes de 19 panneaux dans « Menus des panneaux » (`4db3b00c73`, `5934c7454e`, `14db571083`,
   `2e099c5a88`).
 - Correction : un menu de panneau fermé gardait ses touches actives.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (677 essais). Vérification mémoire à faire, avec les séries 172 et 173.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (677 essais). Vérification mémoire des
+  séries 172 à 174 en 40 parties : aucune erreur signalée. Un essai échouait par son rythme (`photoshopShortcutOffer`, Échap envoyée
+  avant que la boîte soit active) ; corrigé, il passe seul dans les deux versions.
 
 ### PSD et PSB, ce qui reste
 
