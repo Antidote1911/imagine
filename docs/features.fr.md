@@ -1491,6 +1491,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
   menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par
   lots (dossier ou fichiers ouverts, enregistrer et fermer ou dossier, dénomination des fichiers, journal des erreurs)
+- Vous pouvez ouvrir et enregistrer les actions Photoshop (`.atn`). Les étapes qu’Imagine ne sait pas jouer sont
+  conservées et signalées.
 - Fichier › Automatisation › Créer un droplet : une action et les réglages du traitement par lots enregistrés en
   droplet, avec un lanceur à côté (entrée `.desktop` sous Linux, `.command` sous macOS, `.cmd` sous Windows) ; les
   fichiers déposés dessus sont traités (`imagine --droplet fichier`)
@@ -1707,6 +1709,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et les JPEG. Pour un JPEG, un paquet dépassant 65 504 octets est signalé avant de remplacer le fichier.
   Dans **Exporter sous** et **Exportation rapide**, vous pouvez retirer ces informations ou ne garder que
   l’auteur, sa fonction et les droits. Le Processeur d’images garde la mention de copyright et son statut en JPEG.
+  La page **Données GPS** montre la position, l’altitude, la direction et l’heure enregistrées dans la photo.
 - Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF, SVG, WebP ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
   Choisissez le calque et la taille à examiner quand plusieurs fichiers sont prévus. « Côte à côte »
   compare l’image avant compression au fichier relu, aux mêmes dimensions. La molette zoome autour du
@@ -1739,6 +1742,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Exportation › Enregistrer pour le web (hérité) : aperçus Original, Optimisé, 2 et 4 vignettes avec poids et temps de téléchargement ; GIF, PNG-8, PNG-24, JPEG, WebP et WBMP ; paramètres prédéfinis, table des couleurs, cache, métadonnées, taille de l'image ; tranches avec page HTML
 - Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
 - Image › Variables (Définir, Ensembles de données) et Image › Appliquer l'ensemble de données (avec aperçu) : la visibilité, le texte ou les pixels d'un calque (méthode, alignement, écrêtage ; un objet dynamique reçoit l'image comme contenu) liés à des ensembles de valeurs ; Fichier › Importation › Ensembles de données variables (CSV ou tabulations, codages Automatique, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16) ; Fichier › Exportation › Ensembles de données sous forme de fichiers (un PSD par ensemble, nom de fichier à jetons, compatibilité Unix) (règles de PhotoCraft)
+  L’exportation des ensembles de données montre sa progression, peut être annulée et signale les images manquantes.
 - Dans **Fichier › Exportation**, les commandes **Calques vers fichiers**, **Compositions de calques vers
   fichiers** et **Plans de travail vers fichiers** proposent BMP, JPEG, PDF, PSD, Targa, TIFF, PNG-8 et PNG-24.
   Chaque commande mémorise ses réglages de format.
@@ -1770,5 +1774,6 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Exportation › Tracés vers Illustrator (.ai)
 - Calque › Copier CSS (classe, fond, opacité, position, taille et z-index comme les écrit Photoshop)
 - Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)
+  Vous pouvez ajouter une bordure et une couleur d’arrière-plan au papier.
 - Calque › Copier SVG : le calque ou le groupe en SVG, formes et textes compris
 - PDF : textes à plusieurs styles gardés en vecteurs

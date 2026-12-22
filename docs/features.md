@@ -1364,6 +1364,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
   loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)
+- You can open and save Photoshop actions (`.atn`). Steps Imagine cannot play are kept and listed.
 - File › Automate › Create Droplet: an action and its batch settings saved as a droplet, with a launcher beside it (a
   `.desktop` entry on Linux, `.command` on macOS, `.cmd` on Windows); files dropped on it are processed
   (`imagine --droplet file`)
@@ -1559,6 +1560,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   If a JPEG packet exceeds 65,504 bytes, Imagine reports the error before replacing the file.
   **Export As** and **Quick Export** can omit these fields or keep only the author, position and rights.
   Image Processor keeps the copyright notice and status in JPEG files.
+  The **GPS Data** page shows the position, altitude, direction and time stamp stored in the photo.
 - File › Export › Export As and Layer › Export As (PNG, JPG, GIF, SVG, WebP; image and canvas size, Scale All with suffixes)
   When exporting multiple files, choose which layer and size to preview. Side by Side compares
   the image before compression with the decoded file at the same dimensions. Scroll to zoom around
@@ -1590,6 +1592,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Export › Save for Web (Legacy): Original, Optimized, 2-Up and 4-Up previews with file size and download time; GIF, PNG-8, PNG-24, JPEG, WebP and WBMP; presets, colour table, matte, metadata, image size; slices with an HTML page
 - File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
 - Image › Variables (Define, Data Sets) and Image › Apply Data Set (with preview): a layer's visibility, text or pixels (method, alignment, clipping; a smart object gets the image as its contents) bound to sets of values; File › Import › Variable Data Sets (CSV or tab-separated, Automatic, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16 encodings); File › Export › Data Sets as Files (one PSD per set, file naming tokens, Unix compatibility) (PhotoCraft's rules)
+  Exporting data sets shows progress, can be cancelled and reports missing images.
 - Under **File › Export**, **Layers to Files**, **Layer Comps to Files** and **Artboards to Files** support
   BMP, JPEG, PDF, PSD, Targa, TIFF, PNG-8 and PNG-24. Each command remembers its own format settings.
   - **PNG-8** writes a `.png` file with up to 256 palette entries. Interlacing and transparency are optional.
@@ -1619,5 +1622,6 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Export › Paths to Illustrator (.ai)
 - Layer › Copy CSS (class, background, opacity, position, size and z-index as Photoshop writes them)
 - File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF)
+  You can add a border and a paper background color.
 - Layer › Copy SVG: the layer or group as SVG, shapes and type included
 - PDF: type with several styles stays vector

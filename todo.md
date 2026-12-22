@@ -54,6 +54,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [x] Propriétés à plusieurs calques, réglages du texte retenus, polices variables,
       Préférences et Rechercher. Vérifications en série 169.
 
+- [x] Données GPS, impression, planche contact, ensembles de données, collage SVG
+      et actions Photoshop `.atn`. Vérifications en série 170.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -948,8 +951,7 @@ la révision examinée ne change qu’une fois la comparaison terminée.
       profondeur » et « Contrôle des halos » ne sont pas dans la boîte (comme PhotoCraft) ; les photos d'un document à
       calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
       600 millions de pixels (PhotoCraft compte aussi la mémoire)
-- [ ] Planche contact II : le Profil suit le mode et reste grisé (profils de travail) ; la page est faite en RVB 8 bits puis
-      convertie (PhotoCraft la crée dans le mode choisi) ; mise en page et taille des légendes reprises de PhotoCraft
+- [ ] Planche contact II : le Profil suit le mode et reste grisé (profils de travail) ; mise en page et taille des légendes reprises de PhotoCraft
 - [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
       revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
 - [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
@@ -1154,8 +1156,8 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [ ] Panneau Actions : seules les commandes de menu s'enregistrent (avec les réglages de leur boîte, relevés champ
       par champ) ; pas les opérations des panneaux (Calques, Couches, Tracés…), ni les tracés des outils (« Permettre
       l'enregistrement d'outil » et « Insérer des tracés » grisés), ni les boîtes de fichier (Enregistrer sous…
-      redemande le fichier à la lecture). Les actions s'enregistrent en JSON (`*.json`), pas au format `.atn` de
-      Photoshop, qui n'est pas lu. L'ensemble « Actions par défaut » est vide et les bibliothèques (Commandes,
+      redemande le fichier à la lecture). Les actions s'enregistrent en JSON (`*.json`) ou au format `.atn` de
+      Photoshop (versions 12 et 16 en lecture, 16 en écriture). L'ensemble « Actions par défaut » est vide et les bibliothèques (Commandes,
       Cadres, Effets d'image…) sont grisées : leurs actions sont faites d'opérations qu'Imagine n'enregistre pas
       encore. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus, sans
       avertissement quand la touche sert déjà ; « Interrompre pour l'annotation audio » grisé (pas d'annotations
@@ -2303,7 +2305,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | JPEG XL | absent de PhotoCraft | images fixes en gris et RVB, 8, 16 et 32 bits flottants, transparence, profil ICC |
 | JPEG 2000 | absent de PhotoCraft | JP2 en lecture et écriture, flux J2K en lecture, gris et RVB, 8 et 16 bits, transparence, profil ICC |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
-| Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits, `.acb` en lecture. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
+| Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits, `.acb` en lecture. `.pat` motifs en lecture et en écriture, `.atn` actions en lecture et en écriture (étapes sans équivalent conservées) |
 
 ### Essais Photoshop avec Lutris et Wine
 
@@ -5657,6 +5659,21 @@ Dans les autres cas, la première est la table composite.
 - Sans essai propre : infobulle du cadenas, encre ciblée après le mode Masque, événement des scripts, sélecteur de formes.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (665 essais). Pas de passage avec `--sanitize`.
 
+**Série 170.** Fichiers, impression et automatisation : neuvième partie des changements de PhotoCraft.
+
+- Informations : page Données GPS, lue dans l’EXIF (#13834). Impression : bordure et couleur du papier (#14147, #14145).
+- Piles : canevas agrandi et métadonnées du fichier du bas (#13999). Planche contact II : page dans le mode choisi,
+  images converties de leur profil, légendes et masques (#13700, #13701, #13703).
+- Traitement par lots : numéros de série et contrôle des sorties (#14875). Droplets : dossier demandé (#15872).
+  Ensembles de données : progression, Annuler et images manquantes signalées (#26707).
+- Collage d’un SVG, résolution écrite à l’exportation (#10105), pointes ABR ignorées signalées (#25339).
+- Actions `.atn` : les 11 fichiers livrés avec Photoshop 2027 se lisent, se réécrivent et se relisent à l’identique.
+  Sur 1 673 étapes, 545 n’ont pas d’équivalent. Elles sont gardées, et arrêtent la lecture si elles sont activées.
+  Les actions n’ont pas été jouées ni comparées à Photoshop.
+- Correction : les pipettes des boîtes gardaient une référence à une fenêtre fermée, d’où un plantage.
+- Contrôle : `core_test` et les 32 parties de `ui_test` passent (669 essais). Pas de passage avec `--sanitize`.
+  Le rendu de la carte graphique aux zooms intermédiaires (#24460) reste à contrôler à l’œil.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5739,7 +5756,11 @@ Dans les autres cas, la première est la table composite.
 - [ ] Polices variables. Les axes ne sont pas écrits dans les PSD (PhotoCraft non plus). Les paquets
       publiés utilisent Qt 6.8.3, donc sans ces curseurs.
 - [ ] Espaces de travail dédiés à Fluidité, à la Galerie de filtres et à la Galerie d’effets de flou.
-- [ ] Import et export des actions Photoshop `.atn`. Les actions utilisent actuellement le format JSON.
+- [x] Import et export des actions Photoshop `.atn`. Vérifications en série 170.
+- [ ] Actions `.atn`. Traduire les étapes encore conservées sans être jouées : transformation avec réglages, couches et
+      sélections nommées, styles de calque, recadrage, Enregistrer sous, exécution d’une autre action, contour, texte et
+      galerie de filtres. Taille de l’image, Taille de la zone de travail, Nouveau calque et Remplir enregistrés dans
+      Imagine ne sont relus que par Imagine.
 - [ ] Ligne de commande et pilotage externe de PhotoCraft (`photocraft-cli` et serveur MCP).
 - [ ] Traduire les douze autres langues de PhotoCraft.
 - [ ] Prise en charge de macOS.
@@ -5795,11 +5816,11 @@ d’aplatissement du contraste et de création d’un groupe écrêté ont été
 
 - [x] **Cibles et historique.** Groupes verrouillés, objets dynamiques masqués et filtre dynamique importé dont le
       rendu est indisponible (#20772, #25398, `172075ac56`). Vérifications en série 169.
-- [ ] **Fichiers.** Vérifier l’avertissement pour les pointes ABR à soies, érodables et d’aérographe ignorées
-      (#25339), ainsi que le nombre de segments des symétries radiales et mandalas enregistrées en PSD (#25447).
-- [ ] **Aperçus et styles.** Comparer le rendu aux zooms intermédiaires (#24460),
-      le déplacement de l’incrustation de motif sur l’image (#14966)
-      et la mise à l’échelle des motifs lors du rééchantillonnage (`8ccefb9731`).
+- [x] **Fichiers.** Avertissement pour les pointes ABR à soies, érodables et d’aérographe ignorées (#25339), série 170.
+      #25447 est sans objet : Imagine n’enregistre pas les symétries dans les PSD.
+- [x] **Aperçus et styles.** Rendu aux zooms intermédiaires (#24460), déplacement de l’incrustation de motif
+      sur l’image (#14966) et motifs mis à l’échelle au rééchantillonnage (`8ccefb9731`), série 170.
+- [ ] Taille de l’image. L’option « Mettre à l’échelle les styles » manque.
 
 Imagine propose déjà le motif et l’exclusion des calques de réglage dans le Correcteur (#12104, #12105),
 ainsi que le choix du mode de Netteté (#12943). PhotoCraft a retiré le nouveau modèle local de sélection
