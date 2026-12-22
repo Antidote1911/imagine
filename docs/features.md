@@ -144,7 +144,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   A Customize Toolbar checkbox turns off the letters of hidden extra tools.
 - **Preferences › File Handling › Ignore Rotation Metadata** opens JPEG, PNG and still WebP files without turning them
   upright. Placed images and Smart Objects are still turned upright.
-- Preferences: Reset All Warning Dialogs (General), transparency checkerboard colours (with hex fields) and size, colour around the image for each screen mode, documents opened
+- Preferences: Reset All Warning Dialogs (General), Reset Preferences On Quit (General), transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
   as tabs or as floating windows; Guides, Grid & Slices › Path (Path Options and width, shared with the path tools' gear)
   and Controls (Control Color); Search Preferences field (pages filtered, suggested settings, Prev and Next with Alt+P
   and Alt+N); Edit › Customize Save Dialog File Formats (the formats Save As and Save a Copy offer, in their order)
@@ -183,7 +183,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   field to restore collapsed groups. You can delete individual search results.
   Clear the search field to delete a whole group.
 - Panel menu (≡ button of each panel group): tab group, the panel's own rows, float, dock, move to another group, close, move the group up or down
-- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area
+- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area; drag a tab to another pane, or off the tab bars to float it (Esc cancels); drop a floating window by its title on a tab bar to dock it; the views of one document are numbered ":1", ":2"
 - Window › Arrange: Match Zoom, Location, Rotation and All across open documents
 - Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
 - As you pan across a large photo, each view caches up to 128 MiB of recently
@@ -271,7 +271,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   how many points it examined. An active selection, layer style, filter or vector mask that requires
   a full render keeps the count exact. Click the warning triangle, double-click the graph or choose
   **Uncached Refresh** to count every pixel until the next edit. In **Preferences › Performance**,
-  set **Cache Levels** from 1 to 8 (default 4). Choose 1 to always count every pixel.
+  set **Cache Levels** from 1 to 8 (default 4) and the **Cache Tile Size** (used from the next launch); three optimize buttons set both. Choose 1 to always count every pixel.
 - Ruler: measure line and protractor (Alt), saved with the document, values in the options bar and the Info panel (angle, lengths; in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
   perimeter, circularity, gray values per 4-connected feature; ruler: length and angle; count), Measurement Log panel,

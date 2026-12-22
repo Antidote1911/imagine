@@ -981,8 +981,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Calque › Masquer tous les objets (règle de PhotoCraft) : un seul masque de fusion, sur le calque actif, avec
       tous les objets trouvés par la détection du sujet ; il remplace un masque existant
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
-      de la fenêtre) ; on ne glisse pas encore un onglet hors de sa barre ni d'un cadre à l'autre ; une deuxième
-      vue d'un document (Nouvelle fenêtre) n'a pas de suffixe « :2 » dans son titre
+      de la fenêtre) ; un onglet glissé ne crée pas de cadre et ne rejoint pas une fenêtre flottante
 - [ ] Menus personnalisés : 7 couleurs (11 dans PhotoCraft) ; couleurs de fond proches de celles de Photoshop, pas relevées ;
       les ensembles enregistrés (fichiers .mnu du dossier menu-sets) nomment les commandes par leur identifiant d'Imagine
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
@@ -998,7 +997,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Colonne d'icônes : un panneau fermé y revient, alors que Photoshop le fait disparaître de l'espace de travail ;
       quatre colonnes d'icônes au plus. Dépôt par glisser fait, série 188, à essayer sous Wayland
 - [x] Réduire en icônes et barre d'état au bas de la zone du document, série 188
-- [ ] Ctrl+Q ne quitte pas quand un panneau flottant a le focus (vu sous X11 avec openbox)
+- [x] Raccourcis du menu et lettres des outils depuis un panneau flottant (dont Ctrl+Q), série 190 ; à essayer sous Wayland
 - [x] Stockage des masques de fusion et des couches alpha : une valeur par pixel au repos, série 186
 
 #### Dimensions, transformations et sortie
@@ -5873,7 +5872,7 @@ Dans les autres cas, la première est la table composite.
   la saisie (#18977). Texte vertical, exposant et vrai PSD de Photoshop non essayés.
 - Propriétés : Entrée dans un champ ne valide plus la boîte de transformation (#18645).
 - Menus contextuels des formes et de l’Ellipse (#13705, #13706), des outils de sélection (#17084, « Remplissage IA… » grisé).
-- Préférences : champs hexadécimaux du damier (#26402), « Ignorer les métadonnées de rotation » (#25913). Le contenu d’un objet
+- Préférences : champs hexadécimaux du damier (#26402, remplacés par deux pastilles en série 190, #25985), « Ignorer les métadonnées de rotation » (#25913). Le contenu d’un objet
   dynamique lié s’ouvre toujours redressé, sinon l’enregistrer tournerait l’objet placé.
 - Barre d’outils : pastilles grises (#18311), lettres des outils supplémentaires masqués (#12594).
 - Contrôle : voir la série 182.
@@ -5959,7 +5958,25 @@ la 0.37.0.
   basée sur le contenu au lieu de 33 à 65.
 - Multicouche : Déplacement emporte toutes les encres de l’arrière-plan (#25413).
 - Non essayés : stylet réel, écran à 200 %, thème clair.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (717 essais). Vérification mémoire à faire avec la série suivante.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (717 essais). Vérification mémoire passée ensuite sur `50a4b53` (808 essais, aucun défaut).
+
+**Série 190.** Changements de PhotoCraft jusqu’à `e843793ed8` : interface, préférences et fenêtres de document.
+
+- Convertir tous les outils prédéfinis en formes : chaque forme garde son nom, même déjà pris (#20690).
+- Remplissage d’après le contenu sur un calque verrouillé : l’espace de travail s’ouvre, Appliquer refuse avec un message (#23469).
+- Opacité de Remplir et de Contour : valeur hors de 1 à 100 ou fractionnaire ramenée à la plus proche, avec une alerte (#16899).
+  Une alerte ouverte depuis une boîte à pipette n’est plus cachée par la fenêtre posée sur l’image.
+- Préférences : Réinitialiser les préférences à la fermeture (#25928) ; Taille de cache des tuiles et trois boutons
+  d’optimisation (#25958), sans mesure de vitesse ; deux pastilles pour le damier et les couleurs non imprimables (#25985).
+- Des outils de groupes différents partagent une lettre ; Maj + lettre les parcourt dans l’ordre de la barre (#21295).
+- Une saisie de texte continue dans la vue du document où l’on clique (#16897). Échap limité au calcul du document actif :
+  pas examiné.
+- Vues d’un même document numérotées « :1 », « :2 ». Onglets glissés d’un cadre à l’autre ou rendus flottants, Échap annule ;
+  une fenêtre flottante lâchée par son titre sur une barre s’y ancre (#16415).
+- Vu, non corrigé : le carré entre les deux barres de défilement laisse voir un bout de l’image.
+- Non essayés : Wayland (onglets glissés, raccourcis d’un panneau flottant), plusieurs écrans, échelle autre que 100 %,
+  Windows, Qt 6.8.3.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire avec la série suivante.
 
 ### PSD et PSB, ce qui reste
 

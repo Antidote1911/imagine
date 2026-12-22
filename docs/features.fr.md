@@ -160,7 +160,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Une case de Personnaliser la barre d’outils désactive les lettres des outils supplémentaires masqués.
 - **Préférences › Gestion des fichiers › Ignorer les métadonnées de rotation** ouvre les fichiers JPEG, PNG et WebP fixes
   sans les redresser. Les images importées et les objets dynamiques restent redressés.
-- Préférences : Réinitialiser toutes les boîtes d'avertissement (Général), couleurs (avec champ hexadécimal) et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
+- Préférences : Réinitialiser toutes les boîtes d'avertissement (Général), Réinitialiser les préférences à la fermeture (Général), couleurs et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
   des documents en onglets ou en fenêtres flottantes ; Repères, grille et tranches › Tracé (Options de tracé et largeur,
   partagées avec l'engrenage des outils de tracé) et Commandes (Couleur des commandes) ; champ Rechercher dans les
   préférences (pages filtrées, réglages proposés, Précédent et Suivant par Alt+P et Alt+N) ; Edition › Personnaliser
@@ -205,7 +205,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Échap dans le champ rétablit les groupes repliés. Pendant la recherche, vous pouvez
   supprimer une nuance individuelle. Effacez le champ pour supprimer un groupe entier.
 - Menu du panneau (bouton ≡ de chaque groupe de panneaux) : groupe d'onglets, lignes propres au panneau, faire flotter, ancrer, déplacer vers un autre groupe, fermer, monter ou descendre le groupe
-- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents
+- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents ; glisser un onglet vers un autre cadre, ou hors des barres pour le rendre flottant (Échap annule) ; lâcher une fenêtre flottante par son titre sur une barre d'onglets pour l'ancrer ; les vues d'un même document sont numérotées « :1 », « :2 »
 - Fenêtre › Disposition : faire correspondre le zoom, la position, la rotation ou tout entre les documents ouverts
 - Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document (zoom, défilement et rotation propres)
 - Pour parcourir une grande photo, chaque vue garde en mémoire les tuiles les plus
@@ -303,7 +303,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   un filtre ou un masque vectoriel nécessitant le rendu complet conserve le calcul exact.
   Cliquez sur le triangle d’avertissement, double-cliquez sur le graphique ou choisissez
   **Actualisation sans cache** pour compter tous les pixels jusqu’à la prochaine modification.
-  Dans **Préférences › Performances**, réglez **Niveaux de cache** de 1 à 8 (4 par défaut).
+  Dans **Préférences › Performances**, réglez **Niveaux de cache** de 1 à 8 (4 par défaut), ainsi que la **Taille de cache des tuiles** (prise en compte au prochain lancement) ; trois boutons d’optimisation règlent les deux.
   Choisissez 1 pour toujours compter tous les pixels.
 - Règle : ligne de mesure et rapporteur (Alt), gardés avec le document, valeurs dans la barre d'options et le panneau Informations (angle, longueurs ; en pixels ou dans les unités de
   l'échelle de mesure), « Redresser le calque » (Alt : sans recadrer)

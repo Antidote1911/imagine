@@ -20,7 +20,8 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 Tap a letter to keep the new tool or hold it to use the tool temporarily. For example, hold **R**,
 drag to rotate the view and release **R** to return to the brush. If you release the key while
 dragging, the switch waits until you finish the gesture. Hold a second letter to use that tool until
-both keys are up. **Shift + letter** keeps the new tool. Set the delay in **Preferences › Tools**
+both keys are up. **Shift + letter** keeps the new tool. Tools of different groups can share a letter; Shift + letter then
+cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 (200 to 2,000 ms).
 
 | Key | Action |

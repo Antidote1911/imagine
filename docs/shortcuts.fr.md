@@ -21,7 +21,8 @@ Appuyez brièvement sur une lettre pour garder l’outil. Maintenez-la pour util
 temporairement. Par exemple, maintenez **R**, faites glisser la vue et relâchez **R** pour revenir
 au pinceau. Si vous avez déjà commencé le geste, terminez-le avant de reprendre la peinture.
 Une autre lettre maintenue prend le relais jusqu’au relâchement des deux touches. **Maj + lettre**
-garde le changement d’outil. Le délai se règle dans **Préférences › Outils** (200 à 2 000 ms).
+garde le changement d’outil. Des outils de groupes différents peuvent partager une lettre ; Maj + lettre les
+parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans **Préférences › Outils** (200 à 2 000 ms).
 
 | Touche | Action |
 |---|---|
