@@ -2412,14 +2412,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  statusBar()->showMessage(n ? tr("%n masque(s) aplati(s).", nullptr, n) : tr("Aucun masque à aplatir."), 6000);
              }
          }}},
-        {QStringLiteral("file.saveACopy"), {[this] { saveACopy(currentCanvas()); }}},
+        {QStringLiteral("file.saveACopy"), {[this] { runSave([this] { return saveACopy(currentCanvas()); }); }}},
         {QStringLiteral("file.revert"), {[this] { revert(); }}},
         {QStringLiteral("edit.toggleLastState"), {onSession(&Session::toggleLastState)}},
         {QStringLiteral("history.stepForward"), {onSession(&Session::redo)}},
         {QStringLiteral("history.stepBackward"), {onSession(&Session::undo)}},
-        {QStringLiteral("file.save"), {[this] { save(currentCanvas()); }}},
+        {QStringLiteral("file.save"), {[this] { runSave([this] { return save(currentCanvas()); }); }}},
         {QStringLiteral("file.saveAll"), {[this] { saveAll(); }}},
-        {QStringLiteral("file.saveAs"), {[this] { saveAs(currentCanvas()); }}},
+        {QStringLiteral("file.saveAs"), {[this] { runSave([this] { return saveAs(currentCanvas()); }); }}},
         {QStringLiteral("edit.customizeSaveFormats"), {[this] { saveformats::ask(this); }, false}},
         {QStringLiteral("file.exit"), {[this] { close(); }, false}},
         {QStringLiteral("edit.undo"), {onSession(&Session::undo)}},
@@ -6583,6 +6583,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
     }
     const QPointer<Session> session = canvas->session();
     if (!writeSessionFile(session, path, copy, failure, options)) return false;
+    wrote_ = true;
     // Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).
     const QFileInfo target(path);
     for (int i = 0; i < area_->count(); ++i) {
@@ -6825,6 +6826,25 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     return true;
 }
 
+// L'étape du panneau Actions : le fichier, son format et ses réglages. named : le document a gardé son nom, l'étape ne garde
+// alors que le dossier, et chaque document s'enregistre sous le sien (PhotoCraft)
+static img::atn::Op saveStep(const QString& path, const imageio::WriteOptions& options, bool copy, bool named)
+{
+    const QFileInfo file(path);
+    QString suffix = file.suffix().toLower();
+    if (suffix == QLatin1String("jpeg")) suffix = QStringLiteral("jpg");
+    if (suffix == QLatin1String("tiff")) suffix = QStringLiteral("tif");
+    const bool jpeg = suffix == QLatin1String("jpg");
+    // La qualité de Photoshop va de 0 à 12 : un cran juste quand il y en a un
+    double quality = -1;
+    if (jpeg) {
+        quality = options.quality * 12 / 100.0;
+        if (qRound(std::round(quality) * 100 / 12) == options.quality) quality = std::round(quality);
+    }
+    if (const QString answers = saveoptions::answers(options, jpeg); !answers.isEmpty()) suffix += QLatin1Char(';') + answers;
+    return {.kind = img::atn::Op::Kind::Save, .v = {double(copy), double(named), quality}, .text = img::atn::joined((named ? file.absolutePath() : file.absoluteFilePath()).toStdString(), suffix.toStdString())};
+}
+
 // Fichier › Enregistrer une copie : nom proposé « nom copie », comme dans Photoshop ; le document garde son fichier
 bool MainWindow::saveACopy(CanvasWidget* canvas)
 {
@@ -6848,7 +6868,19 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     if (refuseMockupExport(s, path)) return false;
     imageio::WriteOptions options; // Options du format avant l'écriture (PhotoCraft save_a_copy)
     if (!askSaveOptions(s, path, options)) return false;
-    return writeFile(canvas, path, true, nullptr, &options);
+    if (!writeFile(canvas, path, true, nullptr, &options)) return false;
+    savedStep_ = saveStep(path, options, true, false);
+    return true;
+}
+
+void MainWindow::runSave(const std::function<bool()>& save)
+{
+    savedStep_.reset();
+    wrote_ = false;
+    const bool done = save() || wrote_;
+    if (savedStep_) recorder::instead({*savedStep_});
+    else if (!done) actionsPanel_->dropCommand(); // rien d'écrit : rien à refaire
+    savedStep_.reset();
 }
 
 // Un fichier aplati qui perd les calques n'est qu'une copie. Le document modifiable reste à enregistrer.
@@ -6918,8 +6950,10 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
     imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_to)
     if (!askSaveOptions(s, path, options)) return false;
     const QPointer<Session> session = s;
-    const bool copy = savesCopy(s, path, options);
-    return writeFile(canvas, path, copy, failure, &options) && !copy && session && !session->isModified();
+    const bool copy = savesCopy(s, path, options), named = QFileInfo(path).completeBaseName() == QFileInfo(s->title()).completeBaseName();
+    if (!writeFile(canvas, path, copy, failure, &options)) return false;
+    savedStep_ = saveStep(path, options, false, named);
+    return !copy && session && !session->isModified();
 }
 
 void MainWindow::updateSaveAll()
@@ -12015,10 +12049,16 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Save: {
         CanvasWidget* c = currentCanvas();
         if (!c || c->session() != s) return false;
-        const auto [where, suffix] = img::atn::parted(op.text);
+        const auto [where, format] = img::atn::parted(op.text);
+        const QString answers = QString::fromStdString(format).section(QLatin1Char(';'), 1);
         QString path = QString::fromStdString(where);
-        if (op.v[1] != 0) path = QDir(path).filePath(QFileInfo(s->title()).completeBaseName() + QLatin1Char('.') + QString::fromStdString(suffix));
+        if (op.v[1] != 0) {
+            // Sous le nom du document, dans le dossier de l'étape
+            if (!QFileInfo(path).isDir()) return false;
+            path = QDir(path).filePath(QFileInfo(s->title()).completeBaseName() + QLatin1Char('.') + QString::fromStdString(format).section(QLatin1Char(';'), 0, 0));
+        }
         imageio::WriteOptions options;
+        if (!answers.isEmpty() && !saveoptions::setAnswers(options, answers)) return false;
         if (op.v[2] >= 0) options.quality = std::clamp(qRound(op.v[2] * 100 / 12), 1, 100);
         QString failure;
         if (writeFile(c, path, op.v[0] != 0 || savesCopy(s, path, options), &failure, &options)) return true;
@@ -12273,6 +12313,14 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         }
     }
     if (step.values.empty() || !step.values[0].starts_with("x:")) return std::nullopt;
+    if (step.values[0] == img::atn::kModeFlatten) {
+        const std::pair<const char*, img::ColorMode> modes[] = {{"image.mode.grayscale", img::ColorMode::Grayscale}, {"image.mode.rgb", img::ColorMode::Rgb}, {"image.mode.cmyk", img::ColorMode::Cmyk}, {"image.mode.lab", img::ColorMode::Lab}};
+        const auto to = std::ranges::find(modes, step.command, [](const auto& m) { return std::string_view(m.first); });
+        updateActions();
+        if (to == std::end(modes) || !idleSession() || !commands_.value(QString::fromStdString(step.command))->isEnabled()) return false;
+        changeMode(to->second, false, true);
+        return true;
+    }
     if (step.values[0] == img::atn::kGroupAndContents || step.values[0] == img::atn::kGroupOnly) { // Supprimer un groupe, sans sa question
         Session* s = idleSession();
         if (!s || !s->doc().hasActive()) return false;
@@ -12313,14 +12361,6 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
                                                    : tools_.background;
         const QRect to(r.x, r.y, r.w, r.h);
         if (to != s->docRect()) s->resizeCanvas(to, toRgba8(fill));
-    if (step.values[0] == img::atn::kModeFlatten) {
-        const std::pair<const char*, img::ColorMode> modes[] = {{"image.mode.grayscale", img::ColorMode::Grayscale}, {"image.mode.rgb", img::ColorMode::Rgb}, {"image.mode.cmyk", img::ColorMode::Cmyk}, {"image.mode.lab", img::ColorMode::Lab}};
-        const auto to = std::ranges::find(modes, step.command, [](const auto& m) { return std::string_view(m.first); });
-        updateActions();
-        if (to == std::end(modes) || !idleSession() || !commands_.value(QString::fromStdString(step.command))->isEnabled()) return false;
-        changeMode(to->second, false, true);
-        return true;
-    }
         return true;
     }
     const AdjustmentLayerKind* k = adjustmentLayerKind(adjustment->kind);
@@ -14173,7 +14213,8 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             (id == QLatin1String("file.open") || id == QLatin1String("file.openAs")))
             return true;
         return st.overrideSave && st.destination != BatchSettings::Destination::None &&
-               (id == QLatin1String("file.saveAs") || id == QLatin1String("file.saveACopy") || id == QLatin1String("file.save"));
+               (id == QLatin1String("file.saveAs") || id == QLatin1String("file.saveACopy") || id == QLatin1String("file.save") ||
+                (step.command == img::kActionPhotoshopStep && std::ranges::any_of(img::atn::ops(step.values), [](const img::atn::Op& op) { return op.kind == img::atn::Op::Kind::Save; })));
     };
     // Arrêter pour les erreurs : Photoshop demande s'il continue avec le fichier suivant, puis confirme l'arrêt
     // (PhotoCraft d42b6ead46, 6de55939d0) ; sans la boîte (appel direct), la première erreur arrête

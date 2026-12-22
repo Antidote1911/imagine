@@ -31,4 +31,9 @@ struct JpegStart {
 };
 JpegStart jpegStart(const img::Document& doc, int fallbackPercent);
 
+// Les réponses gardées par une étape « Enregistrer sous » du panneau Actions ; vide : les réglages par défaut du format.
+// La qualité d'un JPEG est à part : l'étape de Photoshop la dit
+QString answers(imageio::WriteOptions options, bool jpeg);
+bool setAnswers(imageio::WriteOptions& options, const QString& text);
+
 } // namespace saveoptions

@@ -8,6 +8,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QGridLayout>
@@ -534,6 +535,62 @@ bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int f
     case Kind::Dds: return askDds(parent, doc, options);
     case Kind::None: break;
     }
+    return true;
+}
+
+template <typename Stream, typename Options> static void exchange(Stream& s, Options& o)
+{
+    const auto one = [&](auto& field) {
+        using Field = std::remove_cvref_t<decltype(field)>;
+        qint32 v = 0;
+        if constexpr (std::is_same_v<Stream, QDataStream> && std::is_const_v<Options>) s << static_cast<qint32>(field);
+        else {
+            s >> v;
+            field = static_cast<Field>(v);
+        }
+    };
+    qint32 transparency = o.tiffTransparency ? *o.tiffTransparency : -1;
+    one(o.quality), one(o.jpegFormat), one(o.jpegScans), one(o.jpegMatte.r), one(o.jpegMatte.g), one(o.jpegMatte.b), one(o.jpegMatte.a);
+    one(o.tiff), one(o.tiffLayers), one(o.tiffLayerZip), one(o.tiffPyramid), one(o.tiffLayout.planar), one(o.tiffLayout.byteOrder), one(o.tiffLayout.jpegQuality);
+    one(o.raster.tgaBits), one(o.raster.tgaRle), one(o.raster.dds.compression), one(o.raster.dds.mipmaps), one(o.raster.ddsAlpha);
+    one(o.embed), one(o.jp2Quality), one(o.jxlQuality);
+    if constexpr (std::is_const_v<Options>) s << transparency;
+    else {
+        s >> transparency;
+        o.tiffTransparency = transparency < 0 ? std::nullopt : std::optional(transparency != 0);
+    }
+}
+
+static QByteArray packed(const imageio::WriteOptions& options)
+{
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    exchange(out, options);
+    return bytes;
+}
+
+QString answers(imageio::WriteOptions options, bool jpeg)
+{
+    const imageio::WriteOptions usual;
+    if (jpeg) options.quality = usual.quality;
+    const QByteArray bytes = packed(options);
+    return bytes == packed(usual) ? QString() : QString::fromLatin1(qCompress(bytes).toBase64());
+}
+
+bool setAnswers(imageio::WriteOptions& options, const QString& text)
+{
+    const QByteArray bytes = qUncompress(QByteArray::fromBase64(text.toLatin1()));
+    if (bytes.size() != packed(options).size()) return false;
+    QDataStream in(bytes);
+    imageio::WriteOptions read = options;
+    exchange(in, read);
+    const auto within = [](int v, int low, int high) { return v >= low && v <= high; };
+    if (in.status() != QDataStream::Ok || !within(read.quality, 1, 100) || !within(static_cast<int>(read.jpegFormat), 0, 2) || !within(read.jpegScans, 3, 5) ||
+        !within(static_cast<int>(read.tiff), 0, static_cast<int>(img::TiffCompression::Jpeg)) || !within(static_cast<int>(read.tiffLayout.byteOrder), 0, 2) ||
+        !within(read.tiffLayout.jpegQuality, 0, 12) || !within(read.raster.tgaBits, 0, 32) || !within(static_cast<int>(read.raster.dds.compression), 0, 16) ||
+        !within(read.raster.ddsAlpha, -1, 1000) || !within(read.jp2Quality, 1, 100) || !within(read.jxlQuality, 1, 100))
+        return false;
+    options = read;
     return true;
 }
 

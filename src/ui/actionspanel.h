@@ -56,6 +56,7 @@ public:
     bool listening() const { return recording_ && !playing_ && depth_ == 0 && !insertDialog_; }
     void addStep(const img::ActionStep& step, recorder::Merge merge = recorder::Merge::None);
     void replaceCommand(const img::ActionStep& step); // la commande en cours s'enregistre comme cette étape
+    void dropCommand() { pendingCancelled_ = true; }  // elle n'a rien fait : pas d'étape
     static bool toolRecording(); // « Permettre l'enregistrement d'outil »
     static void setToolRecording(bool on);
 

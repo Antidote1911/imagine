@@ -862,6 +862,12 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
         applyDialog(d, std::vector<std::string>(values.begin() + 1, values.end()));
         return;
     }
+    // Une boîte aux champs variables (Exporter sous) garde tout son état dans un seul
+    if (auto* state = d->findChild<QLineEdit*>(QStringLiteral("recordedState")))
+        if (const auto all = std::ranges::find_if(values, [](const std::string& v) { return v.starts_with("l:{\""); }); all != values.end()) {
+            state->setText(fromStd(all->substr(2)));
+            return;
+        }
     const QList<QWidget*> fields = dialogFields(d);
     if (values.size() == 1 && values[0].starts_with("l:")) { // un .atn ne dit que le nom : où que soit son champ
         const auto name = std::ranges::find_if(fields, [](QWidget* w) { return qobject_cast<QLineEdit*>(w) != nullptr; });
@@ -929,7 +935,9 @@ bool ActionsPanel::eventFilter(QObject* watched, QEvent* event)
                 QTimer::singleShot(0, d, [dp, values, interactive] {
                     if (!dp) return;
                     applyDialog(dp, values);
-                    if (!interactive) acceptDialog(dp);
+                    if (interactive) return;
+                    dp->setProperty("playedValues", true); // la boîte n'a plus rien à demander
+                    acceptDialog(dp);
                 });
             }
         }

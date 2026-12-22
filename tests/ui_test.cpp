@@ -37522,6 +37522,167 @@ private slots:
         for (Session* one : {s, other}) one->setUnsaved(false);
     }
 
+    // Enregistrer sous, Enregistrer une copie et Exporter sous : l'étape garde le format, ses réglages et l'emplacement
+    void saveSteps()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const auto in = [&](const char* name) { return dir.filePath(QString::fromUtf8(name)); };
+        const auto fresh = [&](QColor color) {
+            Session* s = w.newDocument(60, 40, true)->session();
+            s->doc().layer(0).pixels.fillRect({0, 0, 60, 40}, {uint8_t(color.red()), uint8_t(color.green()), uint8_t(color.blue()), 255});
+            s->notifyPixels(QRect(0, 0, 60, 40));
+            s->commit(QStringLiteral("Remplir"));
+            return s;
+        };
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Enregistrer"}}}});
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QStringList asked; // boîtes ouvertes
+        QString answer;
+        QTimer watch;
+        watch.setInterval(5);
+        connect(&watch, &QTimer::timeout, &w, [&] {
+            QWidget* box = QApplication::activeModalWidget();
+            if (auto* files = qobject_cast<QFileDialog*>(box)) {
+                asked << QStringLiteral("fichier");
+                if (answer.isEmpty()) return files->reject();
+                files->selectFile(answer);
+                files->setLabelText(QFileDialog::Accept, QStringLiteral("OK"));
+                static_cast<QDialog*>(files)->done(QDialog::Accepted);
+            } else if (auto* exporter = qobject_cast<ExportAsDialog*>(box)) {
+                if (asked.contains(QStringLiteral("export"))) return;
+                asked << QStringLiteral("export");
+                auto* format = exporter->findChild<QComboBox*>(QStringLiteral("exportFormat"));
+                format->setCurrentIndex(format->findData(QStringLiteral("png")));
+                exporter->findChild<QDoubleSpinBox*>(QStringLiteral("exportScale"))->setValue(50);
+                for (auto* b : exporter->findChildren<QPushButton*>())
+                    if (b->text() == QStringLiteral("Exporter")) QTimer::singleShot(0, b, &QPushButton::click); // hors de ce minuteur, que la boîte suivante attend
+            } else if (auto* options = qobject_cast<QDialog*>(box)) {
+                asked << QStringLiteral("options");
+                options->accept();
+            }
+        });
+        const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+
+        Session* first = fresh(QColor(200, 40, 30));
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        watch.start();
+        // Annulée : aucune étape
+        w.command(QStringLiteral("file.saveAs"))->trigger();
+        QCOMPARE(steps.size(), size_t(0));
+        // Sous le nom du document : le dossier et le format seulement
+        const QString title = first->title();
+        answer = dir.filePath(title + QStringLiteral(".jpg"));
+        w.command(QStringLiteral("file.saveAs"))->trigger();
+        QVERIFY(QFileInfo::exists(answer));
+        QCOMPARE(steps.size(), size_t(1));
+        const auto saved = img::atn::op(steps[0].values);
+        QVERIFY(saved && saved->kind == img::atn::Op::Kind::Save && saved->v[1] == 1 && saved->v[2] >= 0);
+        QCOMPARE(QString::fromStdString(img::atn::parted(saved->text).first), QFileInfo(dir.path()).absoluteFilePath());
+        answer = in("copie.png");
+        w.command(QStringLiteral("file.saveACopy"))->trigger();
+        QCOMPARE(steps.size(), size_t(2));
+        answer = in("vignette.png");
+        w.command(QStringLiteral("file.export.exportAs"))->trigger();
+        QCOMPARE(steps.size(), size_t(3));
+        QCOMPARE(QImage(answer).size(), QSize(30, 20));
+        panel->stop();
+        watch.stop();
+
+        // Un .atn les garde ; les deux premières sont des étapes de Photoshop
+        img::atn::Report report;
+        const std::vector<img::ActionStep> recorded = steps;
+        QVERIFY(panel->saveActions(in("actions.atn"), 0, &report));
+        QCOMPARE(report.own.size(), size_t(1));
+        QVERIFY(panel->loadActions(in("actions.atn"), true, &report));
+        for (size_t k = 0; k < recorded.size(); ++k) QCOMPARE(panel->sets()[0].actions[0].steps[k].values, recorded[k].values);
+
+        // Rejouées sur un autre document : aucune question, et chacun son nom
+        for (const char* name : {"copie.png", "vignette.png"}) QVERIFY(QFile::remove(in(name)));
+        Session* second = fresh(QColor(30, 60, 210));
+        const QString other = second->title();
+        QVERIFY(other != title);
+        asked.clear();
+        answer.clear();
+        watch.start();
+        QVERIFY(panel->playAction(0, 0));
+        watch.stop();
+        QVERIFY2(!asked.contains(QStringLiteral("fichier")) && !asked.contains(QStringLiteral("options")), qPrintable(asked.join(QLatin1Char(' '))));
+        QVERIFY(QFileInfo::exists(dir.filePath(other + QStringLiteral(".jpg"))));
+        const auto blue = [&](const QString& path) {
+            const QColor c = QImage(path).pixelColor(5, 5);
+            return c.blue() > 180 && c.red() < 60;
+        };
+        QVERIFY(blue(dir.filePath(other + QStringLiteral(".jpg"))) && blue(in("copie.png")) && blue(in("vignette.png")));
+        QVERIFY(!blue(dir.filePath(title + QStringLiteral(".jpg"))));
+        QCOMPARE(QImage(in("vignette.png")).size(), QSize(30, 20));
+
+        // Les réponses des autres formats reviennent telles quelles
+        imageio::WriteOptions tiff;
+        tiff.tiff = img::TiffCompression::Lzw;
+        tiff.tiffLayers = false;
+        tiff.tiffTransparency = false;
+        const QString kept = saveoptions::answers(tiff, false);
+        imageio::WriteOptions back;
+        QVERIFY(!kept.isEmpty() && saveoptions::setAnswers(back, kept));
+        QVERIFY(back.tiff == tiff.tiff && !back.tiffLayers && back.tiffTransparency == std::optional(false));
+        QVERIFY(saveoptions::answers({}, false).isEmpty() && !saveoptions::setAnswers(back, QStringLiteral("e30=")));
+        for (Session* s : {first, second}) s->setUnsaved(false);
+        QSettings().remove(QStringLiteral("exportAs"));
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
+    // Changer de mode dans une action : la réponse « Aplatir » est gardée, et rien n'est redemandé à la lecture
+    void modeSteps()
+    {
+        MainWindow w;
+        w.show();
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Mode"}}}});
+        const auto fresh = [&] {
+            Session* s = w.newDocument(40, 30, true)->session();
+            s->addLayer();
+            return s;
+        };
+        Session* first = fresh();
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        int boxes = 0;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            ++boxes;
+            for (QAbstractButton* b : box->buttons())
+                if (b->text() == QStringLiteral("Aplatir") || b->text() == QStringLiteral("Supprimer")) return b->click();
+        });
+        answer.start(5);
+        w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        panel->stop();
+        QVERIFY(boxes > 0);
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QVERIFY(steps.size() == 1 && steps[0].values == std::vector<std::string>{img::atn::kModeFlatten});
+        QTemporaryDir dir;
+        img::atn::Report report;
+        QVERIFY(panel->saveActions(dir.filePath(QStringLiteral("mode.atn")), 0, &report) && report.own.empty());
+        QVERIFY(panel->loadActions(dir.filePath(QStringLiteral("mode.atn")), true, &report));
+        Session* second = fresh();
+        boxes = 0;
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(boxes, 0);
+        QCOMPARE(second->doc().layerCount(), 1);
+        QVERIFY(second->doc().color.format.mode == img::ColorMode::Grayscale);
+        for (Session* s : {first, second}) s->setUnsaved(false);
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
     // Actions Photoshop (.atn) : chargées, jouées, arrêtées à l'étape sans équivalent, réécrites
     void photoshopActions()
     {
@@ -38005,6 +38166,8 @@ private slots:
                 w.currentCanvas()->session()->addLayer();
                 panel->askContinue = [&](const QString&) { return false; };
                 QVERIFY2(panel->playAction(set, a), panel->sets()[size_t(set)].actions[size_t(a)].name.c_str());
+                using enum img::ColorMode;
+                if (set == 2) QCOMPARE(int(w.currentCanvas()->session()->doc().color.format.mode), int((const img::ColorMode[]){Grayscale, Rgb, Cmyk, Lab, Rgb, Rgb}[a]));
                 w.currentCanvas()->session()->markSaved(QStringLiteral("a.png"));
             }
         panel->askContinue = nullptr;
@@ -38166,8 +38329,6 @@ private slots:
         QVERIFY(view->isTransforming() && contents());
         QCOMPARE(contents()->layerCount(), 6);
         view->cancelTransform();
-                using enum img::ColorMode;
-                if (set == 2) QCOMPARE(int(w.currentCanvas()->session()->doc().color.format.mode), int((const img::ColorMode[]){Grayscale, Rgb, Cmyk, Lab, Rgb, Rgb}[a]));
         QTRY_VERIFY(view->isTransforming() && d.activeLayer()->name == "après");
         view->cancelTransform();
         s->makeFrame(img::rectShape(20, 20, 80, 60), std::nullopt, QStringLiteral("Cadre"), -1);

@@ -27,6 +27,9 @@
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -111,43 +114,13 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     left->addLayout(head);
     rows_ = new QVBoxLayout;
     left->addLayout(rows_);
-    const auto addRow = [this](double factor, const QString& suffix) {
-        auto* row = new QWidget;
-        row->setObjectName(QStringLiteral("scaleRow"));
-        auto* l = new QHBoxLayout(row);
-        l->setContentsMargins(0, 0, 0, 0);
-        auto* size = new QComboBox;
-        size->setObjectName(QStringLiteral("scaleSize"));
-        for (double f : kFactors) size->addItem(factorText(f), f);
-        size->setCurrentIndex(std::max(0, size->findData(factor)));
-        auto* text = new QLineEdit(suffix);
-        text->setObjectName(QStringLiteral("scaleSuffix"));
-        text->setPlaceholderText(tr("Aucun"));
-        text->setFixedWidth(70);
-        l->addWidget(size);
-        l->addWidget(text);
-        auto* remove = new QToolButton;
-        remove->setIcon(icons::get(QStringLiteral("minus")));
-        remove->setToolTip(tr("Supprimer cette taille"));
-        remove->setAutoRaise(true);
-        remove->setEnabled(rows_->count() > 0); // la première taille reste
-        connect(remove, &QToolButton::clicked, this, [this, row] {
-            row->hide();
-            row->setParent(nullptr);
-            row->deleteLater();
-            updatePreview();
-        });
-        l->addWidget(remove);
-        rows_->addWidget(row);
-        connect(size, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
-    };
     addRow(1, QString());
     auto* add = new QToolButton;
     add->setObjectName(QStringLiteral("addScale"));
     add->setIcon(icons::get(QStringLiteral("plus")));
     add->setToolTip(tr("Ajouter une taille"));
     add->setAutoRaise(true);
-    connect(add, &QToolButton::clicked, this, [this, addRow] {
+    connect(add, &QToolButton::clicked, this, [this] {
         // La taille suivante qui n'est pas encore prise, avec son suffixe « @2x »
         QList<double> used;
         for (auto* c : findChildren<QComboBox*>(QStringLiteral("scaleSize"))) used << c->currentData().toDouble();
@@ -431,25 +404,13 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         later();
     });
     connect(exportButton, &QPushButton::clicked, this, [this] {
-        const QString base = assets_.front().name;
-        const QString dir = session_->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir"), QDir::homePath()).toString()
-                                                       : QFileInfo(session_->path()).path();
-        const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
-        QString target;
-        if (suffixes.size() == 1 && assets_.size() <= 1) {
-            target = QFileDialog::getSaveFileName(this, tr("Exporter"), dir + QLatin1Char('/') + base + suffixes[0]->text() + QLatin1Char('.') + suffix(),
-                                                  QStringLiteral("%1 (*.%2)").arg(format_->currentText(), suffix()));
-        } else {
-            target = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), dir);
-        }
-        if (target.isEmpty()) return;
-        QString error;
-        if (!exportTo(target, &error)) {
-            QMessageBox::warning(this, tr("Exportation impossible"), error);
-            return;
-        }
+        setProperty("playedValues", false); // l'emplacement se redemande
         accept();
     });
+    state_ = new QLineEdit(this);
+    state_->setObjectName(QStringLiteral("recordedState"));
+    state_->hide();
+    connect(state_, &QLineEdit::textChanged, this, &ExportAsDialog::setState);
     connect(format_, &QComboBox::currentIndexChanged, this, [this, meta, color] {
         const QString f = format_->currentData().toString();
         meta->setEnabled(f != QLatin1String("gif"));
@@ -461,6 +422,126 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         webpOptions_->setVisible(f == QLatin1String("webp"));
     });
     emit format_->currentIndexChanged(format_->currentIndex());
+    updatePreview();
+}
+
+void ExportAsDialog::addRow(double factor, const QString& suffix)
+{
+    auto* row = new QWidget;
+    row->setObjectName(QStringLiteral("scaleRow"));
+    auto* l = new QHBoxLayout(row);
+    l->setContentsMargins(0, 0, 0, 0);
+    auto* size = new QComboBox;
+    size->setObjectName(QStringLiteral("scaleSize"));
+    for (double f : kFactors) size->addItem(factorText(f), f);
+    size->setCurrentIndex(std::max(0, size->findData(factor)));
+    auto* text = new QLineEdit(suffix);
+    text->setObjectName(QStringLiteral("scaleSuffix"));
+    text->setPlaceholderText(tr("Aucun"));
+    text->setFixedWidth(70);
+    l->addWidget(size);
+    l->addWidget(text);
+    auto* remove = new QToolButton;
+    remove->setIcon(icons::get(QStringLiteral("minus")));
+    remove->setToolTip(tr("Supprimer cette taille"));
+    remove->setAutoRaise(true);
+    remove->setEnabled(rows_->count() > 0); // la première taille reste
+    connect(remove, &QToolButton::clicked, this, [this, row] {
+        row->hide();
+        row->setParent(nullptr);
+        row->deleteLater();
+        updatePreview();
+    });
+    l->addWidget(remove);
+    rows_->addWidget(row);
+    connect(size, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
+}
+
+void ExportAsDialog::accept()
+{
+    const QString base = assets_.front().name;
+    const QString dir = session_->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir"), QDir::homePath()).toString()
+                                                   : QFileInfo(session_->path()).path();
+    const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
+    const bool played = property("playedValues").toBool() && !target_.isEmpty(), folder = suffixes.size() > 1 || assets_.size() > 1;
+    QString target = played ? target_ : QString();
+    if (played) {
+        if (folder && !QDir().mkpath(target)) target.clear();
+    } else if (!folder) {
+        target = QFileDialog::getSaveFileName(this, tr("Exporter"), dir + QLatin1Char('/') + base + suffixes[0]->text() + QLatin1Char('.') + suffix(),
+                                              QStringLiteral("%1 (*.%2)").arg(format_->currentText(), suffix()));
+    } else {
+        target = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), dir);
+    }
+    if (target.isEmpty()) return played ? reject() : void();
+    QString error;
+    if (!exportTo(target, &error)) {
+        QMessageBox::warning(this, tr("Exportation impossible"), error);
+        return played ? reject() : void();
+    }
+    target_ = QFileInfo(target).absoluteFilePath();
+    {
+        const QSignalBlocker block(state_);
+        state_->setText(state());
+    }
+    QDialog::accept();
+}
+
+QString ExportAsDialog::state() const
+{
+    QJsonArray sizes;
+    const auto factors = findChildren<QComboBox*>(QStringLiteral("scaleSize"));
+    const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
+    for (int i = 0; i < factors.size(); ++i) sizes << QJsonArray{factors[i]->currentData().toDouble(), suffixes.value(i)->text()};
+    QJsonObject o{{QStringLiteral("target"), target_}, {QStringLiteral("sizes"), sizes}, {QStringLiteral("format"), suffix()},
+                  {QStringLiteral("transparency"), transparency_->isChecked()}, {QStringLiteral("smaller"), smaller_->isChecked()}, {QStringLiteral("quality"), quality_->value()},
+                  {QStringLiteral("webpLossless"), webpLossless_->isChecked()}, {QStringLiteral("webpQuality"), webpQuality_->value()},
+                  {QStringLiteral("resample"), resample_->currentData().toInt()}, {QStringLiteral("copyright"), copyright_->isChecked()},
+                  {QStringLiteral("srgb"), srgb_->isChecked()}, {QStringLiteral("embed"), embed_->isChecked()}};
+    // Une échelle vaut pour tout document ; des pixels saisis restent des pixels
+    if (pixelSize_) o.insert(QStringLiteral("width"), width_->value());
+    else o.insert(QStringLiteral("scale"), scale_->value());
+    if (canvasW_->value() != width_->value() || canvasH_->value() != height_->value()) o.insert(QStringLiteral("canvas"), QJsonArray{canvasW_->value(), canvasH_->value()});
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+void ExportAsDialog::setState(const QString& text)
+{
+    const QJsonObject o = QJsonDocument::fromJson(text.toUtf8()).object();
+    if (o.isEmpty()) return;
+    const auto check = [&](QCheckBox* box, const char* key) { box->setChecked(o.value(QLatin1String(key)).toBool(box->isChecked())); };
+    const auto choose = [](QComboBox* box, const QVariant& data) {
+        if (const int i = box->findData(data); i >= 0) box->setCurrentIndex(i);
+    };
+    target_ = o.value(QStringLiteral("target")).toString();
+    if (const QJsonArray sizes = o.value(QStringLiteral("sizes")).toArray(); !sizes.isEmpty() && sizes.size() <= 100) {
+        for (QWidget* row : findChildren<QWidget*>(QStringLiteral("scaleRow"))) {
+            row->hide();
+            row->setParent(nullptr);
+            row->deleteLater();
+            rows_->removeWidget(row);
+        }
+        for (const QJsonValue& size : sizes) addRow(size.toArray().at(0).toDouble(1), size.toArray().at(1).toString());
+    }
+    choose(format_, o.value(QStringLiteral("format")).toString());
+    check(transparency_, "transparency");
+    check(smaller_, "smaller");
+    check(webpLossless_, "webpLossless");
+    check(srgb_, "srgb");
+    check(embed_, "embed");
+    quality_->setValue(o.value(QStringLiteral("quality")).toInt(quality_->value()));
+    webpQuality_->setValue(o.value(QStringLiteral("webpQuality")).toInt(webpQuality_->value()));
+    choose(resample_, o.value(QStringLiteral("resample")).toInt());
+    (o.value(QStringLiteral("copyright")).toBool() ? copyright_ : findChild<QRadioButton*>(QStringLiteral("exportNoMetadata")))->setChecked(true);
+    if (o.contains(QStringLiteral("width"))) {
+        // Même largeur que celle du document : la saisie compte quand même
+        width_->setValue(o.value(QStringLiteral("width")).toInt(width_->value()));
+        pixelSize_ = true;
+    } else scale_->setValue(o.value(QStringLiteral("scale")).toDouble(100));
+    if (const QJsonArray canvas = o.value(QStringLiteral("canvas")).toArray(); canvas.size() == 2) {
+        canvasW_->setValue(canvas.at(0).toInt(canvasW_->value()));
+        canvasH_->setValue(canvas.at(1).toInt(canvasH_->value()));
+    }
     updatePreview();
 }
 

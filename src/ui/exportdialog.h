@@ -31,11 +31,18 @@ public:
     QByteArray encoded(double factor, QImage* decoded = nullptr) const;
     QString suffix() const; // extension du format choisi
     bool empty() const { return source_.isNull(); }
+    void accept() override; // écrit les fichiers ; une action rejouée reprend leur emplacement sans le demander
 
 private:
     void updatePreview();
     void viewChanged();
     void resetAll();
+    void addRow(double factor, const QString& suffix);
+    // L'état de la boîte pour une étape du panneau Actions, avec le fichier ou le dossier choisi
+    QString state() const;
+    void setState(const QString& text);
+    QString target_;
+    class QLineEdit* state_ = nullptr;
     void sizeEdited(bool fromWidth);
     QImage rendered(const QImage& source, QRect image, QSize canvas, bool transparent) const;
     QByteArray encodedFrom(const Session::LayerAsset& source, double factor, QImage* decoded = nullptr, QImage* original = nullptr,
