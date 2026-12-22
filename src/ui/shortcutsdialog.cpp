@@ -748,7 +748,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                 other.setBindings(keys);
                 continue;
             }
-            if (e.tool >= 0 && other.tool >= 0 && sameToolGroup(static_cast<Tool>(e.tool), static_cast<Tool>(other.tool))) continue;
+            if (e.tool >= 0 && other.tool >= 0) continue; // des outils peuvent partager une lettre, même de groupes différents (PhotoCraft #21295)
             auto held = other.bindings();
             for (const auto& key : keys) {
                 if (!held.removeAll(key)) continue;

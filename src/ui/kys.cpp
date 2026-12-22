@@ -387,13 +387,12 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries, const Targe
         }
     }
     // La dernière attribution l'emporte. Résoudre toutes les lignes avant de modifier les
-    // raccourcis permet aussi l'échange de deux touches et le cycle des outils d'un même groupe.
+    // raccourcis permet aussi l'échange de deux touches et le cycle des outils qui partagent une lettre.
     for (const auto& entry : entries) {
         if (catalog.ids.value(entry.id) != &entry) continue;
         const auto taken = [&](const QString& key) {
             const auto* owner = owners.value(key).entry;
-            return owner && owner->id != entry.id && !(entry.tool >= 0 && owner->tool >= 0 &&
-                       sameToolGroup(static_cast<Tool>(entry.tool), static_cast<Tool>(owner->tool)));
+            return owner && owner->id != entry.id && !(entry.tool >= 0 && owner->tool >= 0);
         };
         QStringList result;
         for (const auto& choice : choices.value(entry.id)) {

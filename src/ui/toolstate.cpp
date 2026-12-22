@@ -254,13 +254,6 @@ QString fixedLetterCommand(char key)
     return {};
 }
 
-bool sameToolGroup(Tool a, Tool b)
-{
-    for (const auto& g : toolGroups())
-        if (std::find(g.begin(), g.end(), a) != g.end()) return std::find(g.begin(), g.end(), b) != g.end();
-    return false;
-}
-
 namespace {
 constexpr std::pair<Tool, const char*> kFileKeys[] = {
     {Tool::Move, "arwT"}, {Tool::Artboard, "ArtT"}, {Tool::RectMarquee, "rgmt"}, {Tool::EllipseMarquee, "elmt"},

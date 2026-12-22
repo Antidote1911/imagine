@@ -112,8 +112,6 @@ QStringList toolBindings(Tool tool); // lettre principale, suivie des autres let
 void setToolBindings(const std::map<Tool, QStringList>& changes);
 // Enregistre des lettres ; celles d'origine ne sont pas gardées
 void setToolKeys(const std::map<Tool, char>& keys);
-// Deux outils du même groupe de la barre d'outils d'origine peuvent partager une lettre
-bool sameToolGroup(Tool a, Tool b);
 // Commande hors des menus qui tient une lettre (D, F, X), ou vide : un outil ne peut pas la prendre
 QString fixedLetterCommand(char key);
 // Fichiers .tbr (Personnaliser la barre d'outils) : la clé de quatre lettres d'un outil, et l'outil d'une clé

@@ -16920,7 +16920,8 @@ private slots:
         QVERIFY(press("B"));
         QCOMPARE(w.tools().tool, Tool::ColorReplacement);
         w.toolBox()->shiftKeyForSwitch = true;
-        // Raccourcis clavier, Outils : N à deux lassos, qui la partagent ; D est refusée ; B ôtée au Pinceau par le Flou
+        // Raccourcis clavier, Outils : N à deux lassos, qui la partagent ; D est refusée ; B au Flou, que les pinceaux
+        // gardent aussi (PhotoCraft #21295)
         QTimer::singleShot(0, [] {
             auto* dlg = QApplication::activeModalWidget();
             auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"));
@@ -16940,16 +16941,26 @@ private slots:
             row(Tool::Lasso)->setText(1, QStringLiteral("Ctrl+N"));
             QCOMPARE(row(Tool::Lasso)->text(1), QStringLiteral("N"));
             row(Tool::Blur)->setText(1, QStringLiteral("B"));
-            QCOMPARE(row(Tool::Brush)->text(1), QString());
+            for (Tool t : {Tool::Brush, Tool::Pencil, Tool::MixerBrush, Tool::Blur}) QCOMPARE(row(t)->text(1), QStringLiteral("B"));
             qobject_cast<QDialog*>(dlg)->accept();
         });
         w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
         QCOMPARE(toolKey(Tool::Lasso), 'N');
-        QCOMPARE(toolKey(Tool::Brush), '\0');
+        QCOMPARE(toolKey(Tool::Brush), 'B');
         QVERIFY(press("N"));
         QCOMPARE(w.tools().tool, Tool::Lasso);
         QVERIFY(press("Shift+N"));
         QCOMPARE(w.tools().tool, Tool::PolygonLasso);
+        // B reprend le dernier de ses outils ; Maj + B les parcourt tous dans l'ordre de la barre, le Flou à la fin
+        QVERIFY(press("B"));
+        QCOMPARE(w.tools().tool, Tool::ColorReplacement);
+        w.setTool(Tool::Brush);
+        for (Tool t : {Tool::Pencil, Tool::ColorReplacement, Tool::MixerBrush, Tool::Blur, Tool::Brush, Tool::Pencil}) {
+            QVERIFY(press("Shift+B"));
+            QCOMPARE(w.tools().tool, t);
+        }
+        w.setTool(Tool::Blur);
+        w.setTool(Tool::Move);
         QVERIFY(press("B"));
         QCOMPARE(w.tools().tool, Tool::Blur);
         // Barre d'outils : fichier .tbr, puis une lettre tenue par une commande et un caractère qui n'est pas une lettre
@@ -16966,6 +16977,7 @@ private slots:
             QVERIFY(!dlg.setLetter(Tool::Move, QStringLiteral("5")).isEmpty());
             QVERIFY(dlg.setLetter(Tool::Move, QStringLiteral("g")).isEmpty());
             QCOMPARE(dlg.letters().at(Tool::Move), 'G');
+            QVERIFY(dlg.setLetter(Tool::Brush, {}).isEmpty());
             QVERIFY(dlg.savePreset(file));
         }
         ToolbarDialog dlg(ToolbarLayout::defaults(), nullptr);
@@ -18691,15 +18703,16 @@ private slots:
         add(QStringLiteral("Basculer le mode d'aperçu"), Qt::Key_F23, {}, QStringLiteral("N · F23"));
         QCOMPARE(toolBindings(Tool::Lasso), (QStringList{"L", "B"}));
         QCOMPARE(toolKey(Tool::PolygonLasso), 'L');
-        QCOMPARE(toolKey(Tool::Brush), '\0');
+        QCOMPARE(toolKey(Tool::Brush), 'B'); // les pinceaux gardent leur lettre (PhotoCraft #21295)
         const auto stored = settings.value(QStringLiteral("toolbar/letters")).toMap();
         QCOMPARE(stored.value(QString::number(int(Tool::Lasso))).toStringList(), (QStringList{"L", "B"}));
         QCOMPARE(settings.value(preview).toStringList(), QStringList{"F23"});
         w.activateWindow();
         canvas->setFocus();
         QTRY_VERIFY(w.isActiveWindow());
+        w.setTool(Tool::Lasso);
         w.setTool(Tool::Move);
-        QTest::keyClick(canvas, Qt::Key_B);
+        QTest::keyClick(canvas, Qt::Key_B); // le dernier de ses outils
         QCOMPARE(w.tools().tool, Tool::Lasso);
         QTest::keyClick(canvas, Qt::Key_B, Qt::ShiftModifier);
         QCOMPARE(w.tools().tool, Tool::PolygonLasso);
