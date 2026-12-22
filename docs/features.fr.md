@@ -469,7 +469,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Lumière** dans un PSD ou PSB grâce à une extension qui lui est propre. Pour les autres lecteurs,
   incluez l’image fusionnée lors de l’enregistrement.
 - En CMJN, Niveaux, Courbes et Mélangeur de couches donnent accès aux quatre encres, noir compris.
-  En Lab, les trois composantes se règlent séparément.
+  En Lab, les trois composantes se règlent séparément. Les commandes d’Image › Réglages font de même (Mélangeur de couches
+  sauf en Lab). Auto, Options et les pipettes ne sont proposés ni en CMJN ni en Lab. Couches et Fusion si s’y enregistrent,
+  sans effet sur l’image.
 - Panneau Réglages : un clic ajoute un calque de réglage
 - Le panneau Propriétés affiche le nom et le type du calque actif. Repliez les sections dont vous n’avez
   pas besoin pour garder les réglages utiles à portée de main.

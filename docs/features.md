@@ -426,6 +426,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and PSB files using its own extension. Include the composite image for other readers.
 - Levels, Curves and Channel Mixer adjustment layers can target each of the four CMYK inks, including
   black, or the individual Lab components.
+- Image › Adjustments does the same. In Lab, Levels and Curves work on L, a and b. Auto, Options and the eyedroppers are
+  not offered in CMYK and Lab. Channels and Blend If are saved in CMYK and Lab but do not change the image.
 - Adjustments panel: one click adds an adjustment layer
 - The Properties panel shows the active layer’s name and type. Collapse individual sections to keep the controls
   you use in view.

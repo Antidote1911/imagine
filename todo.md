@@ -1148,16 +1148,19 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Filtres. En 32 bits, les couleurs passent en lumière linéaire. En Lab, les faces sombres de
       l’Extrusion modifient seulement la clarté là où PhotoCraft atténue aussi a et b.
 - [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : filtres
-      Filter Factory (leurs formules comptent en 256 niveaux) ; image d'un contenu d'objet dynamique en bichromie ou multicouche
+      Filter Factory (leurs formules comptent en 256 niveaux)
 - [ ] Modes et profondeurs, écarts avec PhotoCraft : encres d'une image multicouche imprimées à l'écran en 8 bits (leurs
       valeurs, elles, sont exactes) ;
-      couleurs des calques (texte, fond, effets) gardées en sRVB 8 bits, converties au format du document à la fusion ;
+      couleur du texte arrondie à 8 bits en CMJN, Lab et niveaux de gris ; couleurs des effets bornées au blanc ;
       en 32 bits, ces couleurs sont converties de sRVB en linéaire (PhotoCraft peint la valeur brute ; les champs flottants du sélecteur donnent la valeur du pixel) ; Vibrance
       fusionnée seulement au premier niveau ; courbes de bichromie par points de 10 % ; Correspondance de couleurs
       grisée en CMJN et Lab (PhotoCraft la laisse active puis échoue) ; éclaircies du Flou de l'objectif corrigées en
       CMJN ; Lab hors gamme non identique en Luminosité/Contraste
-- [ ] Niveaux, Courbes et Mélangeur de couches par encre ou composante (C, M, J, N, L, a, b) ; Couches et « Fondre si »
-      des options de fusion grisées en CMJN et Lab
+- [x] Niveaux, Courbes et Mélangeur de couches par encre ou composante, série 178. Couches et « Fusion si » se règlent en
+      CMJN et Lab, sans effet sur l'image, comme dans PhotoCraft
+- [ ] Niveaux et Courbes en CMJN et Lab : Auto, Options et les pipettes manquent. Avant la série 178, ces boutons servaient dans
+      les commandes, qui calculaient en RVB. Tonalité, Contraste et Couleur automatiques du menu Image restent disponibles
+- [ ] Mélangeur de couches par encres : son étape d'action n'est relue que par Imagine
 - [ ] Gestion des couleurs : « Demander lors du collage » grisé ; Convertir en profil sans « Aplatir les objets
       dynamiques » ; « Fondre le texte avec un gamma » absent ; profil de l'écran à choisir à la main (« Automatique » :
       sRVB) ; Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent)
@@ -5784,6 +5787,17 @@ Dans les autres cas, la première est la table composite.
   dans PhotoCraft.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (683 essais). Vérification mémoire à faire.
 
+**Série 178.** Couleurs et réglages par encre.
+
+- 32 bits : texte, formes, Couleur unie, arrêts de dégradé, plans de travail, comptage, Remplir derrière et panneau Couleur
+  gardent les valeurs au-delà du blanc, dans `.imagine` et en PSD.
+- Objets dynamiques en bichromie ou multicouche : calcul en virgule flottante si l’hôte n’est pas en RVB 8 bits. Erreur
+  maximale 0,00195 puis 0,00002 ; en 3 000 × 3 000, 110 puis 192 ms.
+- Image › Réglages › Niveaux et Courbes agissent sur C, M, J, N ou L, a, b, le Mélangeur de couches sur C, M, J, N.
+- Filtres dynamiques d’un PSD : les encres et composantes sont nommées par Imagine. PhotoCraft ne les écrit pas ; à vérifier
+  dans Photoshop.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (685 essais). Vérification mémoire à faire, avec la série 177.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5970,9 +5984,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       document, sans rangée d'onglets
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
 - [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
-- [ ] Couleurs au-delà du blanc en 32 bits : restent le texte, les formes vectorielles, la couleur unie, les plans de
-      travail, le comptage, Remplir derrière, la Dynamique de la couleur, le Pinceau mélangeur, le Doigt, le panneau
-      Couleur et les arrêts de dégradé.
+- [ ] Couleurs au-delà du blanc en 32 bits : restent le Pinceau mélangeur et le Doigt. La Dynamique de la couleur ramène au
+      blanc, comme dans PhotoCraft.
 - [x] Raccourcis clavier. Menus de 19 panneaux, série 174.
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
