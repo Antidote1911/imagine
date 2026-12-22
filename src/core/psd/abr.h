@@ -17,7 +17,11 @@ struct Report {
     // Pointes à poils, érodables et d’aérographe : les noms des formes ignorées (PhotoCraft #25339).
     enum Tip { Bristle, Erodible, Airbrush, TipCount };
     std::array<std::vector<std::string>, TipCount> unsupportedTips{};
-    bool texture = false, dual = false, pose = false, reduced = false, unsupportedTool = false;
+    std::vector<std::string> missingTextures{}; // motifs cités mais absents du fichier : le papier calculé les remplace
+    bool missingDual = false;                   // pointe de Forme double absente : une pointe ronde la remplace
+    bool reduced = false;                       // pointe de plus de 2 500 pixels ou motif de plus de 1 024 pixels de côté
+    bool textureScale = false;                  // motif réduit dont l'échelle dépasserait 1 000 %
+    bool unsupportedTool = false;
 };
 
 // Lecture des versions 1, 2 et 6 à 10. Un résultat vide indique un échec.

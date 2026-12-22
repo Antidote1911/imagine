@@ -1,8 +1,11 @@
 #include "abr.h"
 
+#include "../nativepixels.h"
+#include "../pixelsource.h"
 #include "descriptor.h"
 #include "presetfolders.h"
 #include "psdfile.h"
+#include "psdpixels.h"
 #include "psdstyle.h"
 
 #include <algorithm>
@@ -17,6 +20,7 @@ using namespace psd;
 
 constexpr int kMaxEdge = 8192;
 constexpr int kMaxImportedEdge = 2500;
+constexpr int kMaxTextureEdge = 1024;
 constexpr size_t kMaxDescriptorBytes = 64u << 20;
 constexpr size_t kMaxDecoded = 512u << 20;
 
@@ -32,6 +36,29 @@ void require(bool ok)
     if (!ok) throw InvalidFile{};
 }
 
+// La pointe ou le motif ramené à maxEdge pixels de côté, chaque pixel étant la moyenne de ceux qu'il remplace
+std::shared_ptr<const BrushTip> reduced(std::shared_ptr<const BrushTip> tip, int maxEdge, Report& report)
+{
+    const int w = tip->width, h = tip->height, side = std::max(w, h);
+    if (side <= maxEdge) return tip;
+    report.reduced = true;
+    const double scale = static_cast<double>(maxEdge) / side;
+    auto out = std::make_shared<BrushTip>();
+    const int nw = out->width = std::max(1, static_cast<int>(std::lround(w * scale)));
+    const int nh = out->height = std::max(1, static_cast<int>(std::lround(h * scale)));
+    const auto start = [](int i, int from, int to) { return static_cast<int>(static_cast<int64_t>(i) * from / to); };
+    out->data.reserve(static_cast<size_t>(nw) * static_cast<size_t>(nh));
+    for (int y = 0; y < nh; ++y)
+        for (int x = 0; x < nw; ++x) {
+            uint64_t total = 0, count = 0;
+            for (int j = start(y, h, nh); j < start(y + 1, h, nh); ++j)
+                for (int i = start(x, w, nw); i < start(x + 1, w, nw); ++i, ++count)
+                    total += tip->data[static_cast<size_t>(j) * static_cast<size_t>(w) + static_cast<size_t>(i)];
+            out->data.push_back(static_cast<uint16_t>((total + count / 2) / count));
+        }
+    return out;
+}
+
 // Les pointes et les plans d’un PSD emploient le même PackBits. Le budget porte sur les dimensions avant réduction.
 Sample readSample(Reader& r, size_t& budget, Report& report)
 {
@@ -45,30 +72,49 @@ Sample readSample(Reader& r, size_t& budget, Report& report)
     require(bytes <= budget);
     budget -= bytes;
     Bytes raw = decodePlanes(compression, r.rest(), w, h, 1, depth, false);
-    auto tip = std::make_shared<BrushTip>();
-    const int side = std::max(w, h);
-    const double scale = std::min(1.0, static_cast<double>(kMaxImportedEdge) / side);
-    const int nw = tip->width = std::max(1, static_cast<int>(std::lround(w * scale)));
-    const int nh = tip->height = std::max(1, static_cast<int>(std::lround(h * scale)));
-    if (depth == 8 && scale == 1) tip = BrushTip::from8(w, h, raw.data());
+    std::shared_ptr<const BrushTip> tip;
+    if (depth == 8) tip = BrushTip::from8(w, h, raw.data());
     else {
-        report.reduced = true;
-        tip->data.reserve(static_cast<size_t>(nw * nh));
-        for (int y = 0; y < nh; ++y) {
-            for (int x = 0; x < nw; ++x) {
-                unsigned total = 0, count = 0;
-                for (int j = y * h / nh; j < (y + 1) * h / nh; ++j) {
-                    for (int i = x * w / nw; i < (x + 1) * w / nw; ++i) {
-                        const size_t k = static_cast<size_t>(j * w + i);
-                        total += depth == 8 ? raw[k] * 257u : (raw[2 * k] * 256u + raw[2 * k + 1]);
-                        ++count;
-                    }
-                }
-                tip->data.push_back(static_cast<uint16_t>((total + count * 257 / 2) / (count * 257) * 257));
+        auto deep = std::make_shared<BrushTip>();
+        deep->width = w;
+        deep->height = h;
+        deep->data.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+        for (size_t i = 0; i < deep->data.size(); ++i) deep->data[i] = static_cast<uint16_t>(raw[2 * i] << 8 | raw[2 * i + 1]);
+        tip = std::move(deep);
+    }
+    return {reduced(std::move(tip), kMaxImportedEdge, report), static_cast<float>(std::min(std::max(w, h), kMaxDefinedTip))};
+}
+
+// Les gris d'un motif du fichier, dans ses couches (luminance ; transparent : blanc), règle de PhotoCraft (pattern_tile)
+std::shared_ptr<const BrushTip> textureTile(const Pattern& p)
+{
+    auto tile = std::make_shared<BrushTip>();
+    tile->width = p.width;
+    tile->height = p.height;
+    tile->data.reserve(static_cast<size_t>(p.width) * static_cast<size_t>(p.height));
+    const auto put = [&](float v, float alpha) {
+        tile->data.push_back(static_cast<uint16_t>(std::clamp(alpha > 0 ? v : 1.0f, 0.0f, 1.0f) * 65535 + 0.5f));
+    };
+    const auto light = [](float r, float g, float b) { return 0.299f * r + 0.587f * g + 0.114f * b; };
+    if (p.exact) {
+        const DocumentColor& c = *p.exact->plane.pixels.color();
+        const auto n = static_cast<size_t>(c.format.channels());
+        std::vector<float> row(static_cast<size_t>(p.width) * n);
+        for (int y = 0; y < p.height; ++y) {
+            readNative(p.exact->plane.pixels, c, {0, y, p.width, 1}, row.data());
+            for (size_t x = 0; x < row.size(); x += n) {
+                const float* px = &row[x];
+                const float v = c.format.mode == ColorMode::Rgb ? light(px[0], px[1], px[2]) : c.format.mode == ColorMode::Cmyk ? (1 - px[0]) * (1 - px[3]) : px[0];
+                put(v, px[n - 1]);
             }
         }
+        return tile;
     }
-    return {std::move(tip), static_cast<float>(std::min(side, kMaxDefinedTip))};
+    for (size_t i = 0; i < p.rgba.size(); i += 4) {
+        const auto alpha = static_cast<float>(p.rgba[i + 3]);
+        put(light(p.rgba[i], p.rgba[i + 1], p.rgba[i + 2]) / std::max(alpha, 1.0f), alpha);
+    }
+    return tile;
 }
 
 float number(const Descriptor& d, const char* key, float fallback, float low, float high)
@@ -98,7 +144,133 @@ BrushDynamic dynamic(const Descriptor& d, const char* key, float maxJitter = 1)
     return result;
 }
 
-void readSettings(const Descriptor& d, BrushPreset& p, Report& report)
+constexpr const char* kMaskCodes[] = {"Mltp", "Sbtr", "Drkn", "Ovrl", "CDdg", "CBrn", "linearBurn", "hardMix", "linearHeight", "Hght"};
+
+MaskMode maskMode(const std::string& code)
+{
+    if (code == "height") return MaskMode::Height;
+    for (size_t i = 0; i < std::size(kMaskCodes); ++i)
+        if (code == kMaskCodes[i]) return static_cast<MaskMode>(i);
+    return MaskMode::Multiply;
+}
+
+// Pointes et motifs du fichier. Les motifs ne sont lus que si une forme en cite un.
+class Bitmaps {
+public:
+    Bitmaps(Report& report) : report_(report) {}
+    std::vector<Sample> samples;
+    std::unordered_map<std::string, size_t> byId;
+    std::vector<View> patt;
+
+    static bool sampled(const Descriptor& tip) { return tip.classId == "sampledBrush" || tip.get("sampledData"); }
+    const Sample* sample(const Descriptor& tip) const
+    {
+        const auto it = byId.find(tip.text("sampledData").value_or(""));
+        if (it != byId.end()) return &samples[it->second];
+        return samples.size() == 1 ? &samples[0] : nullptr;
+    }
+
+    // Le motif d'une texture, et de combien il a été réduit ; absent du fichier : le papier calculé
+    BrushPattern pattern(const Descriptor& d, float& times)
+    {
+        if (!read_) {
+            read_ = true;
+            for (const View section : patt)
+                for (NamedPattern& p : parsePatterns(section, {})) patterns_.push_back({std::move(p), {}, 1});
+        }
+        const std::string id = d.text("Idnt").value_or(""), name = d.text("Nm  ").value_or("");
+        auto found = std::ranges::find_if(patterns_, [&](const Texture& t) { return !id.empty() && t.source.id == id; });
+        if (found == patterns_.end()) found = std::ranges::find_if(patterns_, [&](const Texture& t) { return !name.empty() && t.source.pattern.name == name; });
+        times = 1;
+        if (found == patterns_.end()) {
+            const std::string& label = name.empty() ? id : name;
+            if (std::ranges::find(report_.missingTextures, label) == report_.missingTextures.end()) report_.missingTextures.push_back(label);
+            return {};
+        }
+        if (!found->tile) {
+            Pattern& p = found->source.pattern;
+            found->tile = reduced(textureTile(p), kMaxTextureEdge, report_);
+            found->times = static_cast<float>(std::max(p.width, p.height)) / static_cast<float>(std::max(found->tile->width, found->tile->height));
+            p.rgba = {};
+            p.exact.reset();
+        }
+        times = found->times;
+        return {.tile = found->tile, .name = found->source.pattern.name};
+    }
+
+private:
+    struct Texture {
+        NamedPattern source;
+        std::shared_ptr<const BrushTip> tile;
+        float times;
+    };
+    Report& report_;
+    std::vector<Texture> patterns_;
+    bool read_ = false;
+};
+
+void readTexture(const Descriptor& d, BrushTexture& t, Bitmaps& bitmaps, Report& report)
+{
+    t.enabled = true;
+    t.eachTip = d.flag("TxtC", false);
+    t.invert = d.flag("InvT", false);
+    t.scale = fraction(d, "textureScale", 1, 0.01f, 10);
+    t.brightness = number(d, "textureBrightness", 0, -150, 150) / 150;
+    const float contrast = number(d, "textureContrast", 0, -50, 100);
+    t.contrast = contrast < 0 ? contrast / 50 : contrast / 100;
+    t.mode = maskMode(d.enumValue("textureBlendMode"));
+    t.depth = fraction(d, "textureDepth", 1);
+    t.depthJitter = dynamic(d, "textureDepthDynamics");
+    t.depthJitter.minimum = fraction(d, "minimumDepth", t.depthJitter.minimum);
+    if (const Descriptor* p = d.obj("Txtr")) {
+        float times = 1;
+        t.pattern = bitmaps.pattern(*p, times);
+        // Un motif réduit se répète aussi souvent que l'entier s'il est dessiné plus grand
+        report.textureScale |= t.scale * times > 10;
+        t.scale = std::min(t.scale * times, 10.0f);
+    }
+}
+
+void readDual(const Descriptor& d, DualBrush& dual, const Bitmaps& bitmaps, Report& report)
+{
+    dual.enabled = true;
+    dual.mode = maskMode(d.enumValue("BlnM"));
+    dual.flip = d.flag("Flip", false);
+    const Descriptor* t = d.obj("Brsh");
+    if (t) {
+        const Sample* s = bitmaps.sampled(*t) ? bitmaps.sample(*t) : nullptr;
+        if (s) {
+            dual.tip = s->tip;
+            dual.size = s->diameter;
+        }
+        if (!s && bitmaps.sampled(*t)) report.missingDual = true;
+        else dual.size = number(*t, "Dmtr", dual.size, 0.01f, kMaxDefinedTip);
+        dual.hardness = fraction(*t, "Hrdn", 1);
+        dual.roundness = fraction(*t, "Rndn", 1, 0.01f);
+        dual.angle = number(*t, "Angl", 0, -360, 360);
+        dual.spacing = fraction(*t, "Spcn", dual.spacing, 0.01f, 10);
+    }
+    // Le pas du panneau est celui de la pointe ; celui d'à côté vaut 100 % dans les fichiers de Photoshop CC (PhotoCraft)
+    if (!t || !t->get("Spcn")) dual.spacing = fraction(d, "Spcn", dual.spacing, 0.01f, 10);
+    dual.scatter = dynamic(d, "scatterDynamics", 10).jitter;
+    dual.bothAxes = d.flag("bothAxes", false);
+    dual.count = static_cast<int>(number(d, "Cnt ", 1, 1, 16));
+}
+
+void readPose(const Descriptor& d, BrushPose& p)
+{
+    p.enabled = true;
+    p.tiltX = number(d, "brushPoseTiltX", 0, -100, 100) * 0.9f; // ±100 % pour ±90°
+    p.tiltY = number(d, "brushPoseTiltY", 0, -100, 100) * 0.9f;
+    p.rotation = std::fmod(number(d, "brushPoseAngle", 0, -360, 360) + 360, 360.0f);
+    p.pressure = fraction(d, "brushPosePressure", 1);
+    p.overrideTiltX = d.flag("overridePoseTiltX", false);
+    p.overrideTiltY = d.flag("overridePoseTiltY", false);
+    p.overrideRotation = d.flag("overridePoseAngle", false);
+    p.overridePressure = d.flag("overridePosePressure", false);
+}
+
+void readSettings(const Descriptor& d, BrushPreset& p, Bitmaps& bitmaps, Report& report)
 {
     BrushSettings& b = p.brush;
     p.capturesSize = d.flag("useBrushSize", true);
@@ -111,6 +283,8 @@ void readSettings(const Descriptor& d, BrushPreset& p, Report& report)
     shape.roundness.minimum = fraction(d, "minimumRoundness", shape.roundness.minimum);
     shape.flipXJitter = d.flag("flipX", false);
     shape.flipYJitter = d.flag("flipY", false);
+    shape.tiltScale = fraction(d, "tiltScale", 0, 0, 2);
+    shape.brushProjection = d.flag("brushProjection", false);
     auto& scatter = b.scattering;
     scatter.enabled = d.flag("useScatter", false);
     scatter.bothAxes = d.flag("bothAxes", false);
@@ -150,9 +324,10 @@ void readSettings(const Descriptor& d, BrushPreset& p, Report& report)
             else report.unsupportedTool = true;
         }
     }
-    report.texture |= d.flag("useTexture", false);
-    report.pose |= d.flag("useBrushPose", false);
-    if (const auto* dual = d.obj("dualBrush")) report.dual |= dual->flag("useDualBrush", false);
+    b.protectTexture = d.flag("protectTexture", false);
+    if (d.flag("useTexture", false)) readTexture(d, b.texture, bitmaps, report);
+    if (const auto* dual = d.obj("dualBrush"); dual && dual->flag("useDualBrush", false)) readDual(*dual, b.dualBrush, bitmaps, report);
+    if (d.flag("useBrushPose", false)) readPose(d, b.pose);
 }
 
 BrushPreset basePreset(const std::string& group)
@@ -241,8 +416,8 @@ std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& 
         const int sub = r.u16();
         require(version >= 6 && version <= 10 && (sub == 1 || sub == 2));
         size_t budget = kMaxDecoded;
-        std::vector<Sample> samples;
-        std::unordered_map<std::string, size_t> byId;
+        Bitmaps bitmaps(report);
+        auto& samples = bitmaps.samples;
         View desc, phry;
         while (!r.atEnd()) {
             require(r.tag() == "8BIM");
@@ -253,6 +428,7 @@ std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& 
             if (pad && r.remaining() >= pad && r.rest().front() == 0) r.skip(pad);
             if (key == "desc") desc = section;
             if (key == "phry") phry = section;
+            if (key == "patt") bitmaps.patt.push_back(section);
             if (key != "samp") continue;
             Reader table(section);
             while (table.remaining() >= 4) {
@@ -263,7 +439,7 @@ std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& 
                 table.skip(std::min(table.remaining(), (4 - length % 4) % 4));
                 const auto id = entry.bytes(entry.u8());
                 entry.skip(sub == 1 ? 10 : 264);
-                byId.emplace(std::string(id.begin(), id.end()), samples.size());
+                bitmaps.byId.emplace(std::string(id.begin(), id.end()), samples.size());
                 samples.push_back(readSample(entry, budget, report));
             }
         }
@@ -303,15 +479,14 @@ std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& 
             }
             if (folders) p.folder = (*folders)[i];
             auto& b = p.brush;
-            if (t->classId == "sampledBrush" || t->get("sampledData")) {
-                const auto it = byId.find(t->text("sampledData").value_or(""));
-                if (it == byId.end() && samples.size() != 1) {
+            if (bitmaps.sampled(*t)) {
+                const Sample* s = bitmaps.sample(*t);
+                if (!s) {
                     ++report.skipped;
                     continue;
                 }
-                const Sample& s = samples[it == byId.end() ? 0 : it->second];
-                b.tip = s.tip;
-                b.size = s.diameter;
+                b.tip = s->tip;
+                b.size = s->diameter;
             }
             b.size = number(*t, "Dmtr", b.size, 0.5f, kMaxDefinedTip);
             b.hardness = fraction(*t, "Hrdn", b.hardness);
@@ -321,7 +496,7 @@ std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& 
             b.spacingEnabled = t->flag("Intr", true);
             b.flipX = t->flag("flipX", false);
             b.flipY = t->flag("flipY", false);
-            readSettings(*d, p, report);
+            readSettings(*d, p, bitmaps, report);
             out.push_back(std::move(p));
         }
         return out;
@@ -345,11 +520,57 @@ Value encodeDynamic(const BrushDynamic& d)
                           .with("jitter", percent(d.jitter)).with("Mnm ", percent(d.minimum)));
 }
 
-Descriptor encodeBrush(const BrushPreset& p, const std::string& id, Report& report)
+Value whole(float value) { return Value::integer(static_cast<int>(std::lround(value))); }
+
+Value encodeMask(MaskMode m) { return Value::enumeration("BlnM", kMaskCodes[static_cast<size_t>(m)]); }
+
+// ids : identifiants des bitmaps de la forme dans le fichier
+struct BitmapIds {
+    std::string tip, dual, texture, textureName;
+};
+
+Descriptor encodeDual(const DualBrush& b, const std::string& id)
+{
+    Descriptor d("dualBrush");
+    d.with("useDualBrush", Value::boolean(b.enabled));
+    if (!b.enabled) return d;
+    Descriptor tip(b.tip ? "sampledBrush" : "computedBrush");
+    if (b.tip) tip.with("Nm  ", Value::str("Sampled Tip")).with("sampledData", Value::str(id));
+    tip.with("Dmtr", Value::unit("#Pxl", b.size)).with("Hrdn", percent(b.hardness)).with("Angl", Value::unit("#Ang", b.angle))
+        .with("Rndn", percent(b.roundness)).with("Spcn", percent(b.spacing)).with("Intr", Value::boolean(true))
+        .with("flipX", Value::boolean(false)).with("flipY", Value::boolean(false));
+    d.with("Flip", Value::boolean(b.flip)).with("Brsh", Value::obj(std::move(tip))).with("BlnM", encodeMask(b.mode))
+        .with("useScatter", Value::boolean(b.scatter > 0 || b.count > 1)).with("Spcn", percent(1)).with("Cnt ", Value::dbl(std::clamp(b.count, 1, 16)))
+        .with("bothAxes", Value::boolean(b.bothAxes)).with("countDynamics", encodeDynamic({})).with("scatterDynamics", encodeDynamic({.jitter = b.scatter}));
+    return d;
+}
+
+void encodeTexture(Descriptor& d, const BrushTexture& t, const BitmapIds& ids)
+{
+    d.with("useTexture", Value::boolean(t.enabled));
+    if (!t.enabled) return;
+    d.with("TxtC", Value::boolean(t.eachTip)).with("interpretation", Value::boolean(true)).with("textureBlendMode", encodeMask(t.mode))
+        .with("textureDepth", percent(t.depth)).with("minimumDepth", percent(t.depthJitter.minimum)).with("textureDepthDynamics", encodeDynamic(t.depthJitter))
+        .with("Txtr", Value::obj(Descriptor("Ptrn").with("Nm  ", Value::str(ids.textureName)).with("Idnt", Value::str(ids.texture))))
+        .with("textureScale", percent(t.scale)).with("InvT", Value::boolean(t.invert)).with("textureBrightness", whole(t.brightness * 150))
+        .with("textureContrast", whole(t.contrast * (t.contrast < 0 ? 50 : 100)));
+}
+
+void encodePose(Descriptor& d, const BrushPose& p)
+{
+    d.with("useBrushPose", Value::boolean(p.enabled));
+    if (!p.enabled) return;
+    d.with("overridePoseAngle", Value::boolean(p.overrideRotation)).with("overridePoseTiltX", Value::boolean(p.overrideTiltX))
+        .with("overridePoseTiltY", Value::boolean(p.overrideTiltY)).with("overridePosePressure", Value::boolean(p.overridePressure))
+        .with("brushPosePressure", percent(p.pressure)).with("brushPoseTiltX", whole(p.tiltX / 0.9f)).with("brushPoseTiltY", whole(p.tiltY / 0.9f))
+        .with("brushPoseAngle", whole(p.rotation));
+}
+
+Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& report)
 {
     const auto& b = p.brush;
     Descriptor tip(b.tip ? "sampledBrush" : "computedBrush");
-    if (b.tip) tip.with("Nm  ", Value::str("Sampled Tip")).with("sampledData", Value::str(id));
+    if (b.tip) tip.with("Nm  ", Value::str("Sampled Tip")).with("sampledData", Value::str(ids.tip));
     else tip.with("Hrdn", percent(b.hardness));
     tip.with("Dmtr", Value::unit("#Pxl", b.size)).with("Angl", Value::unit("#Ang", b.angle))
         .with("Rndn", percent(b.roundness)).with("Spcn", percent(b.spacing)).with("Intr", Value::boolean(b.spacingEnabled))
@@ -360,6 +581,7 @@ Descriptor encodeBrush(const BrushPreset& p, const std::string& id, Report& repo
     d.with("useTipDynamics", Value::boolean(shape.enabled));
     if (shape.enabled) {
         d.with("flipX", Value::boolean(shape.flipXJitter)).with("flipY", Value::boolean(shape.flipYJitter))
+            .with("brushProjection", Value::boolean(shape.brushProjection)).with("tiltScale", percent(shape.tiltScale))
             .with("minimumDiameter", percent(shape.size.minimum)).with("minimumRoundness", percent(shape.roundness.minimum))
             .with("szVr", encodeDynamic(shape.size)).with("angleDynamics", encodeDynamic(shape.angle))
             .with("roundnessDynamics", encodeDynamic(shape.roundness));
@@ -370,6 +592,10 @@ Descriptor encodeBrush(const BrushPreset& p, const std::string& id, Report& repo
         d.with("Cnt ", Value::integer(scatter.count)).with("bothAxes", Value::boolean(scatter.bothAxes))
             .with("countDynamics", encodeDynamic(scatter.countJitter)).with("scatterDynamics", encodeDynamic(scatter.scatter));
     }
+    d.with("dualBrush", Value::obj(encodeDual(b.dualBrush, ids.dual)));
+    encodeTexture(d, b.texture, ids);
+    d.with("protectTexture", Value::boolean(b.protectTexture));
+    encodePose(d, b.pose);
     d.with("usePaintDynamics", Value::boolean(b.transfer.enabled));
     if (b.transfer.enabled) d.with("prVr", encodeDynamic(b.transfer.flow)).with("opVr", encodeDynamic(b.transfer.opacity));
     const auto& c = b.colorDynamics;
@@ -399,12 +625,54 @@ Descriptor encodeBrush(const BrushPreset& p, const std::string& id, Report& repo
 std::string sampleId(const BrushTip& tip)
 {
     uint64_t hash = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < tip.data.size(); ++i) hash = (hash ^ tip.byte(i)) * 0x100000001b3ull;
+    const bool bytes = tip.eightBit();
+    for (size_t i = 0; i < tip.data.size(); ++i) {
+        if (!bytes) hash = (hash ^ (tip.data[i] >> 8)) * 0x100000001b3ull;
+        hash = (hash ^ (bytes ? tip.byte(i) : tip.data[i] & 0xff)) * 0x100000001b3ull;
+    }
     char buf[40];
     std::snprintf(buf, sizeof buf, "%08x-%04x-%04x-%04x-%012llx", static_cast<unsigned>(hash >> 32),
                   static_cast<unsigned>(tip.width), static_cast<unsigned>(tip.height), static_cast<unsigned>((hash >> 16) & 0xffff),
                   static_cast<unsigned long long>(hash & 0xffffffffffffull));
     return buf;
+}
+
+// Octets d'un bitmap : 8 bits quand toutes ses valeurs y tiennent, sinon 16 bits gros-boutistes
+Bytes encodeGrays(const BrushTip& tip, int& depth)
+{
+    const size_t n = tip.data.size();
+    depth = tip.eightBit() ? 8 : 16;
+    Bytes raw(depth == 8 ? n : 2 * n);
+    for (size_t i = 0; i < n; ++i) {
+        if (depth == 8) raw[i] = tip.byte(i);
+        else {
+            raw[2 * i] = static_cast<uint8_t>(tip.data[i] >> 8);
+            raw[2 * i + 1] = static_cast<uint8_t>(tip.data[i]);
+        }
+    }
+    return raw;
+}
+
+// Un motif en gris, à l'écriture du bloc patt
+Pattern grayPattern(const BrushTip& tile, std::string name)
+{
+    Pattern p;
+    p.name = std::move(name);
+    p.width = tile.width;
+    p.height = tile.height;
+    int depth = 8;
+    const Bytes raw = encodeGrays(tile, depth);
+    auto color = std::make_shared<DocumentColor>();
+    color->format = {ColorMode::Grayscale, depth == 16 ? SampleType::U16 : SampleType::U8};
+    PixelClip clip;
+    clip.size = {0, 0, tile.width, tile.height};
+    clip.plane.pixels.setColor(color);
+    const std::array<View, 2> planes{View(raw), View()};
+    fillTiles(clip.plane.pixels, *color, tile.width, tile.height, planes);
+    p.rgba.resize(tile.data.size() * 4);
+    clip.plane.pixels.readRect(clip.size, p.rgba.data(), static_cast<std::ptrdiff_t>(tile.width) * 4);
+    p.exact = std::make_shared<const PixelClip>(std::move(clip));
+    return p;
 }
 
 void writeSample(Writer& w, const BrushTip& tip, const std::string& id)
@@ -418,9 +686,9 @@ void writeSample(Writer& w, const BrushTip& tip, const std::string& id)
         w.i32(tip.height);
         w.i32(tip.width);
     };
-    Bytes raw(tip.data.size());
-    for (size_t i = 0; i < raw.size(); ++i) raw[i] = tip.byte(i);
-    Bytes rle = encodePlanes(Compression::Rle, raw, tip.width, tip.height, 1, 8, false);
+    int depth = 8;
+    const Bytes raw = encodeGrays(tip, depth);
+    const Bytes rle = encodePlanes(Compression::Rle, raw, tip.width, tip.height, 1, depth, false);
     const bool packed = rle.size() < raw.size();
     const Bytes& data = packed ? rle : raw;
     // Liste de plans de la version 6.2. Seul le dernier des 56 plans est présent.
@@ -435,9 +703,9 @@ void writeSample(Writer& w, const BrushTip& tip, const std::string& id)
     for (unsigned i = 1; i < channels; ++i) w.u32(0);
     w.u32(1);
     w.u32(length);
-    w.u32(8);
+    w.u32(static_cast<uint32_t>(depth));
     bounds();
-    w.u16(8);
+    w.u16(static_cast<uint16_t>(depth));
     w.u8(packed ? 1 : 0);
     w.bytes(data);
     w.u64(0); // masques absents
@@ -461,7 +729,48 @@ std::vector<uint8_t> write(std::span<const BrushPreset> presets, Report& report)
         std::unordered_map<const BrushTip*, std::string> ids;
         std::vector<std::vector<std::string>> folders;
         std::vector<Value> items;
+        std::vector<NamedPattern> textures;
+        std::unordered_map<std::string, std::pair<std::string, std::shared_ptr<const BrushTip>>> textureNames; // par identifiant
         size_t decoded = 0, paths = 0;
+        const auto check = [&](const BrushTip& t) { require(t.valid() && t.width <= kMaxEdge && t.height <= kMaxEdge); };
+        const auto charge = [&](const BrushTip& t) {
+            decoded += t.data.size() * (t.eightBit() ? 1 : 2);
+            require(decoded <= kMaxDecoded);
+        };
+        const auto sampleOf = [&](const BrushTip* t) -> std::string {
+            if (!t) return {};
+            check(*t);
+            if (const auto it = ids.find(t); it != ids.end()) return it->second;
+            const std::string id = sampleId(*t);
+            ids.emplace(t, id);
+            const auto [same, added] = samples.emplace(id, t);
+            if (added) {
+                charge(*t);
+                writeSample(w, *t, id);
+            } else require(same->second->data == t->data);
+            return id;
+        };
+        // Un motif calculé est dessiné : le format ne tient que des images
+        const auto textureOf = [&](const BrushPattern& pattern, BitmapIds& to) {
+            std::shared_ptr<const BrushTip> tile = pattern.tile;
+            if (!tile) {
+                const auto grays = proceduralPattern(pattern.style, pattern.size, pattern.seed);
+                auto drawn = std::make_shared<BrushTip>();
+                drawn->width = drawn->height = static_cast<int>(std::lround(std::sqrt(static_cast<double>(grays.size()))));
+                drawn->data.reserve(grays.size());
+                for (float v : grays) drawn->data.push_back(static_cast<uint16_t>(std::clamp(v, 0.0f, 1.0f) * 65535 + 0.5f));
+                tile = std::move(drawn);
+            }
+            check(*tile);
+            to.texture = sampleId(*tile);
+            const auto [it, added] = textureNames.try_emplace(to.texture);
+            if (added) {
+                charge(*tile);
+                it->second = {"Brush Texture " + std::to_string(textures.size() + 1), tile};
+                textures.push_back({to.texture, grayPattern(*tile, it->second.first)});
+            } else require(it->second.second->data == tile->data);
+            to.textureName = it->second.first;
+        };
         for (const BrushPreset& p : presets) {
             require(!trim(p.name).empty() && p.folder.size() <= kMaxFolderDepth);
             for (const auto& name : p.folder) {
@@ -470,25 +779,22 @@ std::vector<uint8_t> write(std::span<const BrushPreset> presets, Report& report)
                 require(paths <= kMaxFolderBytes);
             }
             folders.push_back(p.folder);
-            std::string id;
-            if (const auto* t = p.brush.tip.get()) {
-                require(t->width > 0 && t->height > 0 && t->width <= kMaxEdge && t->height <= kMaxEdge &&
-                        t->data.size() == static_cast<size_t>(t->width * t->height));
-                if (auto it = ids.find(t); it != ids.end()) id = it->second;
-                else {
-                    id = sampleId(*t);
-                    ids.emplace(t, id);
-                    const auto [same, added] = samples.emplace(id, t);
-                    if (added) {
-                        decoded += t->data.size();
-                        require(decoded <= kMaxDecoded);
-                        writeSample(w, *t, id);
-                    } else require(same->second->data == t->data);
-                }
-            }
-            items.push_back(Value::obj(encodeBrush(p, id, report)));
+            BitmapIds bitmaps;
+            bitmaps.tip = sampleOf(p.brush.tip.get());
+            if (p.brush.dualBrush.enabled) bitmaps.dual = sampleOf(p.brush.dualBrush.tip.get());
+            if (p.brush.texture.enabled) textureOf(p.brush.texture.pattern, bitmaps);
+            items.push_back(Value::obj(encodeBrush(p, bitmaps, report)));
         }
         w.end(start);
+        if (!textures.empty()) {
+            const Bytes block = writePatterns(textures);
+            w.tag("8BIMpatt");
+            const size_t pos = w.begin();
+            w.bytes(block);
+            w.pad(4, pos);
+            require(w.out.size() <= kMaxFileBytes);
+            w.end(pos);
+        }
         const auto section = [&](const char* key, const Descriptor& descriptor) {
             w.tag("8BIM");
             w.tag(key);

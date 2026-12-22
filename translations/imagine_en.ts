@@ -1518,22 +1518,6 @@
         </translation>
     </message>
     <message>
-        <source>Les pointes sont ramenées à 8 bits et à 2 500 pixels de côté au maximum.</source>
-        <translation>Tips are converted to 8 bits and limited to 2,500 pixels per side.</translation>
-    </message>
-    <message>
-        <source>Texture</source>
-        <translation>Texture</translation>
-    </message>
-    <message>
-        <source>Forme double</source>
-        <translation>Dual Brush</translation>
-    </message>
-    <message>
-        <source>Pose du pinceau</source>
-        <translation>Brush Pose</translation>
-    </message>
-    <message>
         <source>Mode de fusion</source>
         <translation>Blending Mode</translation>
     </message>
@@ -1607,6 +1591,22 @@
             <numerusform>%1 not supported, %n brush skipped: %2.</numerusform>
             <numerusform>%1 not supported, %n brushes skipped: %2.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Les pointes sont ramenées à 2 500 pixels de côté au maximum, les motifs à 1 024.</source>
+        <translation>Tips are limited to 2,500 pixels per side, and patterns to 1,024.</translation>
+    </message>
+    <message>
+        <source>Le motif de texture « %1 » n'est pas dans le fichier : la texture Papier le remplace.</source>
+        <translation>The texture pattern “%1” is not in the file: the Paper texture replaces it.</translation>
+    </message>
+    <message>
+        <source>Une pointe de Forme double manque dans le fichier : une pointe ronde la remplace.</source>
+        <translation>A Dual Brush tip is missing from the file: a round tip replaces it.</translation>
+    </message>
+    <message>
+        <source>Un grand motif est dessiné plus petit que dans le fichier : son échelle dépasse 1 000 %.</source>
+        <translation>A large pattern is drawn smaller than in the file: its scale exceeds 1,000%.</translation>
     </message>
 </context>
 <context>

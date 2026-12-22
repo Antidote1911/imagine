@@ -475,13 +475,12 @@ PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
     save();
     emit changed();
     if (report.skipped) warnings << tr("%n forme(s) sans pointe lisible ignorée(s).", nullptr, static_cast<int>(report.skipped));
-    if (report.reduced) warnings << tr("Les pointes sont ramenées à 8 bits et à 2 500 pixels de côté au maximum.");
-    QStringList omitted;
-    if (report.texture) omitted << tr("Texture");
-    if (report.dual) omitted << tr("Forme double");
-    if (report.pose) omitted << tr("Pose du pinceau");
-    if (report.unsupportedTool) omitted << tr("Mode de fusion");
-    if (!omitted.isEmpty()) warnings << tr("Réglages ignorés : %1.").arg(omitted.join(QStringLiteral(", ")));
+    if (report.reduced) warnings << tr("Les pointes sont ramenées à 2 500 pixels de côté au maximum, les motifs à 1 024.");
+    for (const auto& name : report.missingTextures)
+        warnings << tr("Le motif de texture « %1 » n'est pas dans le fichier : la texture Papier le remplace.").arg(QString::fromStdString(name));
+    if (report.missingDual) warnings << tr("Une pointe de Forme double manque dans le fichier : une pointe ronde la remplace.");
+    if (report.textureScale) warnings << tr("Un grand motif est dessiné plus petit que dans le fichier : son échelle dépasse 1 000 %.");
+    if (report.unsupportedTool) warnings << tr("Réglages ignorés : %1.").arg(tr("Mode de fusion"));
     return {target.name, int(presets.size()), {}, warnings};
 }
 

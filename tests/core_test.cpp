@@ -5410,11 +5410,11 @@ static void testAbr()
     legacy.bytes(psd::Bytes{0, 7, 0, 2, 5, 0, 0, 128, 0, 255, 255, 251, 17});
     legacy.end(pos);
     const auto sampled = decode(legacy.out);
-    CHECK(sampled.size() == 1 && sampled.front().name == "Été" && report.reduced);
+    CHECK(sampled.size() == 1 && sampled.front().name == "Été" && !report.reduced);
     if (!sampled.empty()) {
         const auto& b = sampled.front().brush;
         CHECK(b.size == 3 && b.spacing == 0.2f && b.tip && b.tip->width == 3 && b.tip->height == 2);
-        CHECK(b.tip && b.tip->data == std::vector<uint16_t>({0, 128 * 257, 65535, 17 * 257, 17 * 257, 17 * 257}));
+        CHECK(b.tip && b.tip->data == std::vector<uint16_t>({0, 128 * 256, 65535, 17 * 257, 17 * 257, 17 * 257})); // valeurs exactes
     }
     for (size_t n = 0; n < legacy.out.size(); ++n) CHECK(decode(psd::View(legacy.out).first(n)).empty());
     // Version 6.2 : deux préréglages partagent une même pointe, un troisième est calculé.
@@ -5467,6 +5467,90 @@ static void testAbr()
         CHECK(t.mode == b.mode && t.flow == b.flow && t.opacity == b.opacity && t.pressureOpacity && t.pressureSize);
         CHECK(t.shapeDynamics == b.shapeDynamics && t.scattering == b.scattering && t.transfer == b.transfer);
         CHECK(t.colorDynamics == b.colorDynamics && t.smoothing == b.smoothing && t.noise && t.wetEdges && t.buildUp);
+    }
+    // Texture, Forme double et Pose du pinceau, pointe et motif au-delà de 8 bits
+    {
+        const auto grays = [](int w, int h, int step) {
+            auto t = std::make_shared<BrushTip>();
+            t->width = w;
+            t->height = h;
+            for (int i = 0; i < w * h; ++i) t->data.push_back(static_cast<uint16_t>(i * step));
+            return t;
+        };
+        BrushPreset p;
+        p.name = "Trois pages";
+        auto& s = p.brush;
+        s.tip = grays(7, 5, 1801);
+        s.size = 64;
+        s.protectTexture = true;
+        s.shapeDynamics.enabled = s.shapeDynamics.brushProjection = true;
+        s.shapeDynamics.tiltScale = 1.5f;
+        s.texture = {.enabled = true, .pattern = {.tile = grays(9, 4, 1777)}, .invert = true, .scale = 0.42f, .brightness = -0.2f, .contrast = 0.36f, .eachTip = true,
+                     .mode = MaskMode::LinearHeight, .depth = 0.71f, .depthJitter = {0.2f, BrushControl::PenTilt, 25, 0.31f}};
+        s.dualBrush.enabled = s.dualBrush.flip = s.dualBrush.bothAxes = true;
+        s.dualBrush.tip = grays(6, 6, 1500);
+        s.dualBrush.mode = MaskMode::HardMix;
+        s.dualBrush.size = 33;
+        s.dualBrush.spacing = 0.4f;
+        s.dualBrush.scatter = 1.7f;
+        s.dualBrush.count = 5;
+        s.dualBrush.roundness = 0.8f;
+        s.dualBrush.angle = 45;
+        s.pose = {.enabled = true, .tiltX = 45, .tiltY = -27, .rotation = 210, .pressure = 0.6f, .overrideTiltX = true, .overridePressure = true};
+        // Même pointe en Forme double, motif calculé, contraste négatif
+        BrushPreset q = p;
+        q.name = "Papier";
+        q.brush.dualBrush.tip = s.tip;
+        q.brush.texture.pattern = {};
+        q.brush.texture.contrast = -0.5f;
+        const auto file = abr::write(std::vector{p, q}, report);
+        const auto r = decode(file);
+        CHECK(r.size() == 2 && !report.reduced && !report.missingDual && !report.textureScale && report.missingTextures.empty());
+        if (r.size() == 2) {
+            const auto& t = r[0].brush;
+            CHECK(t.tip && t.tip->data == s.tip->data && t.dualBrush.tip && t.dualBrush.tip->data == s.dualBrush.tip->data);
+            CHECK(t.texture.pattern.tile && t.texture.pattern.tile->width == 9 && t.texture.pattern.tile->data == s.texture.pattern.tile->data);
+            CHECK(t.protectTexture && t.shapeDynamics == s.shapeDynamics);
+            auto texture = t.texture;
+            texture.pattern = s.texture.pattern;
+            CHECK(texture == s.texture);
+            auto dual = t.dualBrush;
+            dual.tip = s.dualBrush.tip;
+            CHECK(dual == s.dualBrush);
+            CHECK(t.pose == s.pose);
+            const auto& u = r[1].brush;
+            CHECK(u.dualBrush.tip == t.tip && u.texture.contrast == -0.5f && u.texture.pattern.tile && u.texture.pattern.tile->width == 128);
+        }
+        // Une coupure ne donne jamais de forme à moitié lue
+        for (size_t n = 0; n < file.size(); n += 97) CHECK(decode(psd::View(file).first(n)).empty());
+        // Motif ou pointe double absents du fichier : le remplaçant, et l'avertissement
+        const auto damage = [&](std::string_view tag) {
+            auto bad = file;
+            const auto at = std::ranges::search(bad, tag).begin();
+            CHECK(at != bad.end());
+            if (at != bad.end()) *at = 'x';
+            return bad;
+        };
+        const auto lost = decode(damage("patt"));
+        CHECK(lost.size() == 2 && report.missingTextures.size() == 2 && lost[0].brush.texture.enabled && !lost[0].brush.texture.pattern.tile);
+        // L'identifiant de la deuxième pointe, dans la table des bitmaps (texte simple), ne répond plus à la forme
+        auto orphan = file;
+        size_t seen = 0;
+        for (size_t i = 0; i + 37 < orphan.size(); ++i)
+            if (orphan[i] == 36 && orphan[i + 9] == '-' && orphan[i + 14] == '-' && ++seen == 2) orphan[i + 1] = 'z';
+        const auto alone = decode(orphan);
+        CHECK(alone.size() == 2 && report.missingDual && alone[0].brush.dualBrush.enabled && !alone[0].brush.dualBrush.tip && alone[1].brush.dualBrush.tip);
+        // Grand motif : réduit à 1 024 pixels, son échelle compense
+        p.brush.texture.pattern.tile = grays(2048, 2, 3);
+        p.brush.texture.scale = 1.5f;
+        q = p;
+        q.brush.texture.scale = 8;
+        const auto big = decode(abr::write(std::vector{p, q}, report));
+        CHECK(big.size() == 2 && report.reduced && report.textureScale);
+        if (big.size() == 2) {
+            CHECK(big[0].brush.texture.pattern.tile->width == 1024 && big[0].brush.texture.pattern.tile->height == 1);
+            CHECK(big[0].brush.texture.scale == 3 && big[1].brush.texture.scale == 10);
+        }
     }
     // Pointes que le moteur ne sait pas peindre : ignorées, avec leur nom (PhotoCraft #25339)
     {
