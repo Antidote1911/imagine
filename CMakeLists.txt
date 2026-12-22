@@ -349,7 +349,7 @@ add_library(imagine_ui STATIC
     src/ui/theme.h        src/ui/theme.cpp
     src/ui/titlebar.h     src/ui/titlebar.cpp
     src/ui/colordialogs.h src/ui/colordialogs.cpp src/ui/colorcommands.cpp
-    src/ui/panelicons.h   src/ui/panelicons.cpp
+    src/ui/panelicons.h   src/ui/panelicons.cpp src/ui/panelcolumns.cpp
     src/ui/curvepresets.h src/ui/curvepresets.cpp
     src/ui/tonalpresetrow.h src/ui/adjustmentpresets.h src/ui/adjustmentpresets.cpp
     src/ui/hdrpresets.h src/ui/hdrpresets.cpp

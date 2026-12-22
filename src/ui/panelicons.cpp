@@ -3,68 +3,237 @@
 #include "icons.h"
 
 #include <QApplication>
+#include <QContextMenuEvent>
+#include <QDropEvent>
 #include <algorithm>
 #include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+namespace {
+const QString kFloatingMime = QStringLiteral("application/x-ads-floating-dock-container"); // glisser d'ADS sous Wayland
+constexpr int kHeader = 14; // hauteur de la bande de tête, la même que celle des colonnes développées
+}
+
 PanelIcons::PanelIcons(QWidget* parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("panelIcons"));
     setAttribute(Qt::WA_StyledBackground);
     setStyleSheet(QStringLiteral(
-        "#panelIcons { background: #323232; }"
-        "#panelIcons QToolButton { border: none; border-radius: 4px; padding: 0; }"
-        "#panelIcons QToolButton:hover { background: #424242; }"
-        "#panelIcons QToolButton:checked { background: #525252; }"));
+        "PanelIcons { background: #323232; }"
+        "PanelIcons QToolButton { border: none; border-radius: 4px; padding: 0; }"
+        "PanelIcons QToolButton:hover { background: #424242; }"
+        "PanelIcons QToolButton:checked { background: #525252; }"
+        "PanelIcons #expandColumn { border-radius: 2px; }"));
     setFixedWidth(36);
+    setAcceptDrops(true);
     auto* l = new QVBoxLayout(this);
-    l->setContentsMargins(3, 4, 3, 4);
+    l->setContentsMargins(3, kHeader, 3, 4);
     l->setSpacing(2);
     l->addStretch(1);
+    expand_ = new QToolButton(this);
+    expand_->setObjectName(QStringLiteral("expandColumn"));
+    expand_->setToolTip(tr("Développer les panneaux"));
+    expand_->setAccessibleName(expand_->toolTip());
+    expand_->setIconSize(QSize(12, 12));
+    expand_->setFixedSize(18, kHeader);
+    expand_->setFocusPolicy(Qt::NoFocus);
+    connect(expand_, &QToolButton::clicked, this, &PanelIcons::expandRequested);
+    mark_ = new QFrame(this);
+    mark_->setObjectName(QStringLiteral("dropMark"));
+    mark_->setStyleSheet(QStringLiteral("background: #378ef0;"));
+    mark_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    mark_->hide();
+    setLeftSide(false);
 }
 
-void PanelIcons::addGroup(const std::vector<Panel>& panels)
+// La double flèche est au bord extérieur de la bande et montre où la colonne va s'étendre
+void PanelIcons::setLeftSide(bool left)
 {
-    auto* l = static_cast<QVBoxLayout*>(layout());
-    int at = l->count() - 1; // avant le ressort
+    left_ = left;
+    expand_->setIcon(icons::get(left ? QStringLiteral("chevrons-right") : QStringLiteral("chevrons-left")));
+    expand_->move(left ? 0 : width() - expand_->width(), 0);
+}
+
+PanelIcons::Entry PanelIcons::makeEntry(const Panel& p)
+{
+    auto* b = new QToolButton(this);
+    b->setIcon(icons::get(p.icon));
+    b->setIconSize(QSize(18, 18));
+    b->setFixedSize(30, 30);
+    b->setCheckable(true);
+    b->setToolTip(p.title);
+    b->setAccessibleName(p.title);
+    const QString id = p.id;
+    connect(b, &QToolButton::clicked, this, [this, id] { toggle(id); });
+    b->installEventFilter(this); // glisser l'icône hors de la colonne
+    p.content->hide();
+    p.content->setParent(this); // gardé ici tant que le volet n'est pas ouvert
+    return {p, b};
+}
+
+void PanelIcons::insertGroup(int at, const std::vector<Panel>& panels)
+{
+    if (panels.empty()) return;
     // Poignée du groupe, comme les traits au-dessus de chaque groupe d'icônes de Photoshop
-    auto* grip = new QLabel;
+    auto* grip = new QLabel(this);
     grip->setPixmap(icons::pixmap(QStringLiteral("grip-horizontal"), 14, QColor(100, 100, 100)));
     grip->setAlignment(Qt::AlignCenter);
-    grip->setFixedHeight(groups_ ? 16 : 12);
-    l->insertWidget(at++, grip);
-    grips_.push_back(grip);
-    for (const Panel& p : panels) {
-        auto* b = new QToolButton;
-        b->setIcon(icons::get(p.icon));
-        b->setIconSize(QSize(18, 18));
-        b->setFixedSize(30, 30);
-        b->setCheckable(true);
-        b->setToolTip(p.title);
-        b->setAccessibleName(p.title);
-        const QString id = p.id;
-        connect(b, &QToolButton::clicked, this, [this, id] { toggle(id); });
-        b->installEventFilter(this); // glisser l'icône hors de la colonne
-        l->insertWidget(at++, b, 0, Qt::AlignHCenter);
-        entries_.push_back({p, groups_, b});
-        p.content->hide();
-        p.content->setParent(this); // gardé ici tant que le volet n'est pas ouvert
-    }
-    ++groups_;
-    groupShown_.push_back(true);
+    Group group{grip, {}};
+    for (const Panel& p : panels) group.entries.push_back(makeEntry(p));
+    at = std::clamp(at, 0, static_cast<int>(groups_.size()));
+    groups_.insert(groups_.begin() + at, std::move(group));
+    relayout();
 }
 
-const PanelIcons::Entry* PanelIcons::find(const QString& id) const
+void PanelIcons::insert(Place place, const std::vector<Panel>& panels)
 {
-    for (const Entry& e : entries_)
-        if (e.panel.id == id) return &e;
+    close();
+    if (place.newGroup || place.group < 0 || place.group >= static_cast<int>(groups_.size())) {
+        insertGroup(place.group, panels);
+        return;
+    }
+    Group& g = groups_[static_cast<size_t>(place.group)];
+    int at = std::clamp(place.index, 0, static_cast<int>(g.entries.size()));
+    for (const Panel& p : panels) g.entries.insert(g.entries.begin() + at++, makeEntry(p));
+    g.shown = true;
+    relayout();
+}
+
+PanelIcons::Panel PanelIcons::remove(const QString& id)
+{
+    int group = -1;
+    Entry* entry = find(id, &group);
+    if (!entry) return {};
+    if (!entry->detached) {
+        close();
+        if (stack_) stack_->removeWidget(entry->panel.content);
+        entry->panel.content->hide();
+    }
+    const Panel panel = entry->panel;
+    entry->button->hide();
+    entry->button->deleteLater(); // l'icône tirée reçoit encore la souris
+    Group& g = groups_[static_cast<size_t>(group)];
+    std::erase_if(g.entries, [&](const Entry& e) { return e.panel.id == id; });
+    if (g.entries.empty()) {
+        delete g.grip;
+        groups_.erase(groups_.begin() + group);
+    }
+    relayout();
+    return panel;
+}
+
+void PanelIcons::relayout()
+{
+    auto* l = static_cast<QVBoxLayout*>(layout());
+    while (QLayoutItem* item = l->takeAt(0)) delete item;
+    for (size_t g = 0; g < groups_.size(); ++g) {
+        groups_[g].grip->setFixedHeight(g ? 16 : 12);
+        l->addWidget(groups_[g].grip);
+        for (const Entry& e : groups_[g].entries) l->addWidget(e.button, 0, Qt::AlignHCenter);
+    }
+    l->addStretch(1);
+    updateVisibility();
+}
+
+const PanelIcons::Entry* PanelIcons::find(const QString& id, int* group) const
+{
+    for (size_t g = 0; g < groups_.size(); ++g)
+        for (const Entry& e : groups_[g].entries)
+            if (e.panel.id == id) {
+                if (group) *group = static_cast<int>(g);
+                return &e;
+            }
     return nullptr;
+}
+
+std::vector<QStringList> PanelIcons::groups() const
+{
+    std::vector<QStringList> out;
+    for (const Group& g : groups_) {
+        out.emplace_back();
+        for (const Entry& e : g.entries) out.back() << e.panel.id;
+    }
+    return out;
+}
+
+// Sur les icônes d'un groupe : dans ce groupe, avant ou après l'icône ; sur une poignée ou sous le dernier
+// groupe : un nouveau groupe
+PanelIcons::Place PanelIcons::placeAt(QPoint global) const
+{
+    const int y = mapFromGlobal(global).y();
+    for (size_t g = 0; g < groups_.size(); ++g) {
+        const Group& group = groups_[g];
+        if (group.grip->isHidden()) continue;
+        if (y <= group.grip->geometry().bottom()) return {static_cast<int>(g), 0, true};
+        for (size_t i = 0; i < group.entries.size(); ++i) {
+            const QToolButton* b = group.entries[i].button;
+            if (b->isHidden()) continue;
+            if (y < b->geometry().center().y()) return {static_cast<int>(g), static_cast<int>(i), false};
+            if (y <= b->geometry().bottom() + 1) return {static_cast<int>(g), static_cast<int>(i) + 1, false};
+        }
+    }
+    return {static_cast<int>(groups_.size()), 0, true};
+}
+
+void PanelIcons::showMark(QPoint global)
+{
+    const Place at = placeAt(global);
+    int y = kHeader; // colonne vide
+    for (size_t g = 0; g < groups_.size(); ++g) {
+        const Group& group = groups_[g];
+        if (group.grip->isHidden() || static_cast<int>(g) > at.group) continue;
+        if (static_cast<int>(g) == at.group) y = group.grip->y();
+        if (static_cast<int>(g) == at.group && at.newGroup) break;
+        for (size_t i = 0; i < group.entries.size(); ++i)
+            if (!group.entries[i].button->isHidden() && (static_cast<int>(g) < at.group || static_cast<int>(i) < at.index))
+                y = group.entries[i].button->geometry().bottom() + 1;
+            else if (static_cast<int>(g) == at.group && static_cast<int>(i) == at.index && !group.entries[i].button->isHidden())
+                y = group.entries[i].button->y() - 1;
+    }
+    mark_->setGeometry(2, y, width() - 4, 2);
+    mark_->show();
+    mark_->raise();
+}
+
+void PanelIcons::hideMark() { mark_->hide(); }
+
+void PanelIcons::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && event->position().y() < kHeader) emit expandRequested();
+}
+
+void PanelIcons::contextMenuEvent(QContextMenuEvent* event)
+{
+    if (event->pos().y() < kHeader) emit headerMenuRequested(event->globalPos());
+}
+
+void PanelIcons::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasFormat(kFloatingMime)) event->acceptProposedAction();
+}
+
+void PanelIcons::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (!event->mimeData()->hasFormat(kFloatingMime)) return;
+    showMark(mapToGlobal(event->position().toPoint()));
+    event->acceptProposedAction();
+}
+
+void PanelIcons::dragLeaveEvent(QDragLeaveEvent*) { hideMark(); }
+
+void PanelIcons::dropEvent(QDropEvent* event)
+{
+    hideMark();
+    if (!event->mimeData()->hasFormat(kFloatingMime)) return;
+    emit floatingDropped(event->mimeData()->data(kFloatingMime), mapToGlobal(event->position().toPoint()));
+    event->acceptProposedAction();
 }
 
 QWidget* PanelIcons::flyout() const
@@ -80,8 +249,10 @@ void PanelIcons::toggle(const QString& id)
 
 void PanelIcons::open(const QString& id)
 {
-    const Entry* entry = find(id);
+    int group = -1;
+    const Entry* entry = find(id, &group);
     if (!entry || entry->detached) return;
+    if (flyout_ && flyout_->parentWidget() != window()) flyout_->setParent(window());
     if (!flyout_) {
         // Volet posé sur la fenêtre, au-dessus des panneaux : bande d'onglets, puis le contenu du panneau
         flyout_ = new QFrame(window());
@@ -108,7 +279,8 @@ void PanelIcons::open(const QString& id)
                 stack_->setCurrentWidget(e->panel.content);
                 open_ = tabId;
                 place();
-                for (const Entry& other : entries_) other.button->setChecked(other.panel.id == tabId);
+                for (const Group& g : groups_)
+                    for (const Entry& other : g.entries) other.button->setChecked(other.panel.id == tabId);
                 emit openChanged(tabId);
             }
         });
@@ -116,8 +288,8 @@ void PanelIcons::open(const QString& id)
     // Les onglets du groupe de ce panneau
     const QSignalBlocker block(tabs_);
     while (tabs_->count()) tabs_->removeTab(0);
-    for (const Entry& e : entries_) {
-        if (e.group != entry->group || e.detached) continue;
+    for (const Entry& e : groups_[static_cast<size_t>(group)].entries) {
+        if (e.detached) continue;
         if (stack_->indexOf(e.panel.content) < 0) stack_->addWidget(e.panel.content);
         const int i = tabs_->addTab(e.panel.title);
         tabs_->setTabData(i, e.panel.id);
@@ -126,7 +298,8 @@ void PanelIcons::open(const QString& id)
     stack_->setCurrentWidget(entry->panel.content);
     entry->panel.content->show();
     open_ = id;
-    for (const Entry& e : entries_) e.button->setChecked(e.panel.id == id);
+    for (const Group& g : groups_)
+        for (const Entry& e : g.entries) e.button->setChecked(e.panel.id == id);
     place();
     flyout_->show();
     flyout_->raise();
@@ -134,7 +307,7 @@ void PanelIcons::open(const QString& id)
     emit openChanged(id);
 }
 
-// Le volet s'ouvre à gauche de la colonne, son haut à la hauteur de l'icône, sans sortir de la fenêtre
+// Le volet s'ouvre à côté de la colonne, vers l'image, son haut à la hauteur de l'icône, sans sortir de la fenêtre
 void PanelIcons::place()
 {
     const Entry* entry = find(open_);
@@ -149,17 +322,15 @@ void PanelIcons::place()
     const QPoint column = mapTo(w, QPoint(0, 0));
     int top = entry->button->mapTo(w, QPoint(0, 0)).y();
     top = std::max(0, std::min(top, w->height() - height - 4));
-    flyout_->setGeometry(column.x() - width - 1, top, width, height);
+    flyout_->setGeometry(left_ ? column.x() + this->width() + 1 : column.x() - width - 1, top, width, height);
 }
 
 void PanelIcons::setShown(const QStringList& ids)
 {
-    std::vector<bool> groups(static_cast<size_t>(groups_), false);
-    for (const Entry& e : entries_)
-        if (ids.contains(e.panel.id)) groups[static_cast<size_t>(e.group)] = true;
-    if (!open_.isEmpty())
-        if (const Entry* e = find(open_); e && !groups[static_cast<size_t>(e->group)]) close();
-    groupShown_ = groups;
+    for (Group& g : groups_) {
+        g.shown = std::any_of(g.entries.begin(), g.entries.end(), [&](const Entry& e) { return ids.contains(e.panel.id); });
+        if (!g.shown && std::any_of(g.entries.begin(), g.entries.end(), [&](const Entry& e) { return e.panel.id == open_; })) close();
+    }
     updateVisibility();
 }
 
@@ -167,13 +338,15 @@ void PanelIcons::setShown(const QStringList& ids)
 // d'un groupe, s'il lui reste une icône
 void PanelIcons::updateVisibility()
 {
-    std::vector<bool> any(static_cast<size_t>(groups_), false);
-    for (const Entry& e : entries_) {
-        const bool visible = groupShown_[static_cast<size_t>(e.group)] && !e.detached;
-        e.button->setVisible(visible);
-        if (visible) any[static_cast<size_t>(e.group)] = true;
+    for (const Group& g : groups_) {
+        bool any = false;
+        for (const Entry& e : g.entries) {
+            const bool visible = g.shown && !e.detached;
+            e.button->setVisible(visible);
+            any |= visible;
+        }
+        g.grip->setVisible(any);
     }
-    for (int g = 0; g < groups_; ++g) grips_[static_cast<size_t>(g)]->setVisible(any[static_cast<size_t>(g)]);
 }
 
 QString PanelIcons::title(const QString& id) const
@@ -196,39 +369,42 @@ bool PanelIcons::isDetached(const QString& id) const
 
 QWidget* PanelIcons::take(const QString& id)
 {
-    auto it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.panel.id == id; });
-    if (it == entries_.end()) return nullptr;
-    if (it->detached) return it->panel.content;
+    Entry* e = find(id);
+    if (!e) return nullptr;
+    if (e->detached) return e->panel.content;
     close();
-    it->detached = true;
-    if (stack_) stack_->removeWidget(it->panel.content);
+    e->detached = true;
+    if (stack_) stack_->removeWidget(e->panel.content);
     updateVisibility();
-    return it->panel.content;
+    return e->panel.content;
 }
 
 void PanelIcons::restore(const QString& id)
 {
-    auto it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.panel.id == id; });
-    if (it == entries_.end() || !it->detached) return;
-    it->detached = false;
-    it->panel.content->hide();
-    it->panel.content->setParent(this);
-    groupShown_[static_cast<size_t>(it->group)] = true; // revenu dans la colonne : son icône s'y voit
+    int group = -1;
+    Entry* e = find(id, &group);
+    if (!e || !e->detached) return;
+    e->detached = false;
+    e->panel.content->hide();
+    e->panel.content->setParent(this);
+    groups_[static_cast<size_t>(group)].shown = true; // revenu dans la colonne : son icône s'y voit
     updateVisibility();
 }
 
 void PanelIcons::reveal(const QString& id)
 {
-    const Entry* e = find(id);
+    int group = -1;
+    const Entry* e = find(id, &group);
     if (!e || e->detached) return;
-    groupShown_[static_cast<size_t>(e->group)] = true;
+    groups_[static_cast<size_t>(group)].shown = true;
     updateVisibility();
 }
 
 bool PanelIcons::isRevealed(const QString& id) const
 {
-    const Entry* e = find(id);
-    return e && !e->detached && groupShown_[static_cast<size_t>(e->group)];
+    int group = -1;
+    const Entry* e = find(id, &group);
+    return e && !e->detached && groups_[static_cast<size_t>(group)].shown;
 }
 
 // Un appui sur une icône ou un onglet du volet, puis un déplacement de plus de la distance de glisser : le
@@ -242,11 +418,12 @@ bool PanelIcons::trackDrag(QObject* watched, QEvent* event)
     if (tabs_ && watched == tabs_) {
         source = tabs_;
     } else {
-        for (const Entry& e : entries_)
-            if (watched == e.button) {
-                source = e.button;
-                id = e.panel.id;
-            }
+        for (const Group& g : groups_)
+            for (const Entry& e : g.entries)
+                if (watched == e.button) {
+                    source = e.button;
+                    id = e.panel.id;
+                }
     }
     if (!source) return false;
     auto* m = static_cast<QMouseEvent*>(event);
@@ -278,15 +455,17 @@ bool PanelIcons::trackDrag(QObject* watched, QEvent* event)
 QStringList PanelIcons::shown() const
 {
     QStringList out;
-    for (const Entry& e : entries_)
-        if (!e.button->isHidden()) out << e.panel.id;
+    for (const Group& g : groups_)
+        for (const Entry& e : g.entries)
+            if (!e.button->isHidden()) out << e.panel.id;
     return out;
 }
 
 QStringList PanelIcons::allPanels() const
 {
     QStringList out;
-    for (const Entry& e : entries_) out << e.panel.id;
+    for (const Group& g : groups_)
+        for (const Entry& e : g.entries) out << e.panel.id;
     return out;
 }
 
@@ -295,7 +474,8 @@ void PanelIcons::close()
     if (open_.isEmpty()) return;
     open_.clear();
     if (flyout_) flyout_->hide();
-    for (const Entry& e : entries_) e.button->setChecked(false);
+    for (const Group& g : groups_)
+        for (const Entry& e : g.entries) e.button->setChecked(false);
     qApp->removeEventFilter(this);
     emit openChanged(QString());
 }

@@ -49752,6 +49752,165 @@ private slots:
         w.close();
     }
 
+    // Double flèche en tête d'une colonne : ses groupes deviennent des icônes, et retour ; un panneau flottant lâché sur
+    // une colonne d'icônes y entre ; le tout se relit (espace de travail, lancement suivant)
+    void panelColumnsCollapse()
+    {
+        const auto forget = [] {
+            for (const char* k : {"window/docks", "window/icons", "window/iconColumns", "workspace/current", "workspace/modified", "workspace/custom", "workspace/saved"})
+                QSettings().remove(QLatin1String(k));
+        };
+        forget();
+        const auto dockOf = [](MainWindow& w, const char* id) { return w.findChild<ads::CDockManager*>()->findDockWidget(QLatin1String(id)); };
+        const auto headers = [](MainWindow& w) {
+            QList<QToolButton*> out;
+            for (auto* b : w.findChild<ads::CDockManager*>()->findChildren<QToolButton*>(QStringLiteral("collapseColumn")))
+                if (b->isVisible()) out << b;
+            return out;
+        };
+        {
+            MainWindow w;
+            w.resize(1400, 850);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(100, 80, true);
+            QTRY_COMPARE(headers(w).size(), 1); // une seule bande, sur la zone du haut de la colonne
+            QTest::qWait(50);
+            const int before = canvas->width(), columnWidth = dockOf(w, "layers")->dockAreaWidget()->width();
+            const int layersHeight = dockOf(w, "layers")->dockAreaWidget()->height();
+            dockOf(w, "paths")->setAsCurrentTab();
+            QTest::mouseClick(headers(w).first(), Qt::LeftButton);
+            PanelIcons* column = w.iconColumn(1);
+            QTRY_VERIFY(column->isVisible());
+            QCOMPARE(column->shown(), (QStringList{QStringLiteral("color"), QStringLiteral("swatches"), QStringLiteral("gradients"), QStringLiteral("patterns"),
+                                                   QStringLiteral("properties"), QStringLiteral("adjustments"), QStringLiteral("layers"), QStringLiteral("channels"),
+                                                   QStringLiteral("paths")}));
+            QCOMPARE(column->groups().size(), size_t(3));
+            QVERIFY(dockOf(w, "layers")->isClosed());
+            QTRY_VERIFY(std::abs(canvas->width() - (before + columnWidth - column->width())) < 12); // la vue prend la largeur libérée
+            QVERIFY(column->mapTo(&w, QPoint()).x() > w.panelIcons()->mapTo(&w, QPoint()).x());
+            // La commande et les autres accès ouvrent le volet, sans faire revenir la colonne
+            QAction* layers = w.command(QStringLiteral("window.panel.layers"));
+            QVERIFY(!layers->isChecked());
+            layers->trigger();
+            QCOMPARE(column->openPanel(), QStringLiteral("layers"));
+            QVERIFY(layers->isChecked());
+            QVERIFY(qobject_cast<LayersPanel*>(w.panel(QStringLiteral("layers"))));
+            QVERIFY(w.panel(QStringLiteral("layers"))->isVisible());
+            QVERIFY(dockOf(w, "layers")->isClosed());
+            w.command(QStringLiteral("window.panel.history"))->trigger(); // un seul volet à la fois
+            QVERIFY(!column->flyout());
+            QCOMPARE(w.panelIcons()->openPanel(), QStringLiteral("history"));
+            w.panelIcons()->close();
+            // Un espace de travail enregistré garde les colonnes ; « Les indispensables » remis à zéro les rend
+            w.newWorkspace(QStringLiteral("Icônes"));
+            w.selectWorkspace(QStringLiteral("essentials"));
+            w.resetWorkspace();
+            QVERIFY(!column->isVisible());
+            QVERIFY(!dockOf(w, "layers")->isClosed());
+            QVERIFY(qobject_cast<LayersPanel*>(dockOf(w, "layers")->widget()));
+            w.selectWorkspace(QStringLiteral("custom:Icônes"));
+            QVERIFY(column->isVisible());
+            QCOMPARE(column->shown().size(), 9);
+            // Retour : mêmes groupes, mêmes onglets actifs, même largeur
+            QTest::mouseClick(column->expandButton(), Qt::LeftButton);
+            QTRY_VERIFY(!column->isVisible());
+            QVERIFY(!dockOf(w, "layers")->isClosed());
+            QCOMPARE(dockOf(w, "layers")->dockAreaWidget(), dockOf(w, "paths")->dockAreaWidget());
+            QVERIFY(dockOf(w, "paths")->isCurrentTab());
+            QVERIFY(dockOf(w, "color")->isCurrentTab());
+            QVERIFY(layers->isChecked());
+            QTRY_VERIFY(std::abs(dockOf(w, "layers")->dockAreaWidget()->width() - columnWidth) < 12);
+            QTRY_VERIFY(std::abs(dockOf(w, "layers")->dockAreaWidget()->height() - layersHeight) < 25);
+            QTRY_VERIFY(std::abs(canvas->width() - before) < 12);
+            QTRY_COMPARE(headers(w).size(), 1);
+
+            // La colonne de départ se développe aussi, à côté de l'autre
+            QTest::mouseClick(w.panelIcons()->expandButton(), Qt::LeftButton);
+            QTRY_VERIFY(!dockOf(w, "history")->isClosed());
+            QVERIFY(qobject_cast<HistoryPanel*>(dockOf(w, "history")->widget()));
+            QTRY_COMPARE(headers(w).size(), 2);
+            QVERIFY(dockOf(w, "history")->dockAreaWidget()->mapTo(&w, QPoint()).x() < dockOf(w, "layers")->dockAreaWidget()->mapTo(&w, QPoint()).x());
+            // Réduite de nouveau, elle reprend sa place
+            w.collapseColumn(dockOf(w, "history")->dockAreaWidget()->parentWidget());
+            QCOMPARE(w.panelIcons()->shown().size(), 8);
+            QVERIFY(w.panelIcons()->isVisible());
+
+            // Une fenêtre flottante lâchée sur les icônes : dans le groupe sous le pointeur
+            dockOf(w, "swatches")->setFloating();
+            auto* floating = dockOf(w, "swatches")->dockContainer()->floatingWidget();
+            PanelIcons* home = w.panelIcons();
+            QToolButton* history = nullptr;
+            for (auto* b : home->findChildren<QToolButton*>())
+                if (b->accessibleName() == QStringLiteral("Historique")) history = b;
+            QVERIFY(history && history->isVisible());
+            const QPoint at = history->mapToGlobal(QPoint(15, 26));
+            QCursor::setPos(at);
+            w.trackPanelDrag(floating);
+            auto* mark = home->findChild<QFrame*>(QStringLiteral("dropMark"));
+            QVERIFY(mark->isVisible());
+            QTest::mouseRelease(&w, Qt::LeftButton, {}, w.mapFromGlobal(at));
+            QVERIFY(!mark->isVisible());
+            QTRY_VERIFY(home->contains(QStringLiteral("swatches")));
+            QCOMPARE(home->groups()[1], (QStringList{QStringLiteral("history"), QStringLiteral("swatches"), QStringLiteral("actions"), QStringLiteral("layerComps")}));
+            QVERIFY(dockOf(w, "swatches")->isClosed());
+            // Et un panneau sorti de sa colonne y revient par le même geste, dans un nouveau groupe au-dessous
+            QTest::mousePress(history, Qt::LeftButton, {}, QPoint(15, 15));
+            QTest::mouseMove(history, QPoint(-30, 25));
+            QVERIFY(home->isDetached(QStringLiteral("history")));
+            const QPoint below = home->mapToGlobal(QPoint(15, home->height() - 40));
+            QCursor::setPos(below);
+            QTest::mouseMove(home, home->mapFromGlobal(below));
+            QTest::mouseRelease(home, Qt::LeftButton, {}, home->mapFromGlobal(below));
+            QTRY_VERIFY(!home->isDetached(QStringLiteral("history")));
+            QCOMPARE(home->groups().back(), QStringList{QStringLiteral("history")});
+            QVERIFY(dockOf(w, "history")->isClosed());
+            w.collapseColumn(dockOf(w, "layers")->dockAreaWidget()->parentWidget());
+            canvas->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+            w.close();
+        }
+        {
+            MainWindow w;
+            w.resize(1400, 850);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.newDocument(100, 80, true)->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+            QCOMPARE(w.panelIcons()->groups().back(), QStringList{QStringLiteral("history")});
+            QVERIFY(w.panelIcons()->contains(QStringLiteral("swatches")));
+            QVERIFY(w.iconColumn(1)->isVisible());
+            QCOMPARE(w.iconColumn(1)->shown().size(), 8);
+            QCOMPARE(w.iconColumn(1)->width(), w.iconColumn(1)->parentWidget()->width());
+            w.expandStrip(1);
+            QVERIFY(qobject_cast<LayersPanel*>(dockOf(w, "layers")->widget()));
+            QVERIFY(dockOf(w, "paths")->widget()->isVisibleTo(&w));
+            w.close();
+        }
+        // Disposition enregistrée avant les colonnes de réserve : deux ou trois champs, sans « iconColumns »
+        QVariantMap saved = QSettings().value(QStringLiteral("workspace/saved")).toMap();
+        QVariantList old;
+        {
+            forget();
+            MainWindow w;
+            w.newWorkspace(QStringLiteral("Avant"));
+            saved = QSettings().value(QStringLiteral("workspace/saved")).toMap();
+            old = saved[QStringLiteral("Avant")].toList().mid(0, 2);
+            saved[QStringLiteral("Avant")] = old;
+            QSettings().setValue(QStringLiteral("workspace/saved"), saved);
+            w.resize(1400, 850);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.newDocument(100, 80, true)->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+            w.collapseColumn(dockOf(w, "layers")->dockAreaWidget()->parentWidget());
+            w.expandStrip(0);
+            w.resetWorkspace();
+            QCOMPARE(w.panelIcons()->shown().size(), 8);
+            QVERIFY(!w.iconColumn(1)->isVisible());
+            QVERIFY(!dockOf(w, "layers")->isClosed());
+            w.close();
+        }
+        forget();
+    }
+
     // Un panneau tiré hors de la colonne d'icônes y reste au lancement suivant, avec son contenu
     void detachedIconPanelPersists()
     {

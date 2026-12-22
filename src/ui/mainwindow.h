@@ -13,6 +13,7 @@
 #include "core/psd/atn.h"
 #include "core/adjust.h"
 #include "filterdialogs.h"
+#include "panelicons.h"
 #include "preferences.h"
 #include "toolstate.h"
 #include "viewextras.h"
@@ -52,6 +53,7 @@ namespace ads {
 class CDockManager;
 class CDockWidget;
 class CDockAreaWidget;
+class CFloatingDockContainer;
 } // namespace ads
 
 namespace kys {
@@ -75,7 +77,6 @@ class QAction;
 class QMenu;
 class QMenuBar;
 class TitleBar;
-class PanelIcons;
 class NotesPanel;
 class LayerCompsPanel;
 class ActionsPanel;
@@ -295,6 +296,13 @@ public:
     QMenuBar* menuBar() const { return menuBar_; }
     TitleBar* titleBar() const { return titleBar_; }
     PanelIcons* panelIcons() const { return panelIcons_; }
+    // Colonnes de panneaux : réduire en icônes la colonne d'un séparateur, développer une colonne d'icônes
+    void collapseColumn(QWidget* column);
+    void expandStrip(int index);
+    PanelIcons* iconColumn(int index) const { return strips_[static_cast<size_t>(index)].icons; }
+    void showPanel(const QString& id);   // devant les autres, ou dans son volet s'il est réduit en icône
+    void togglePanel(const QString& id); // commande du menu Fenêtre
+    void trackPanelDrag(ads::CFloatingDockContainer* floating); // fenêtre de panneaux déplacée à la souris
 
 protected:
     void closeEvent(QCloseEvent*) override;
@@ -629,9 +637,34 @@ private:
     ads::CDockWidget* iconsDock_ = nullptr;
     void fitIconColumn();
     bool layoutRestored_ = false; // disposition relue (réglages ou espace enregistré), pas celle de départ
+    // Colonnes de panneaux réduits (panelcolumns.cpp) ; la première est celle de « Les indispensables »
+    struct IconStrip {
+        PanelIcons* icons;
+        ads::CDockWidget* dock;
+        QVariantMap memo; // largeur, hauteurs et onglets actifs de la colonne avant sa réduction
+    };
+    std::vector<IconStrip> strips_;
+    bool columnBusy_ = false; // panneaux en train de changer de colonne : syncIconPanel attend
+    class QTimer* columnsTimer_ = nullptr;
+    QObject* panelDrag_ = nullptr;
+    void createIconStrips();
+    static const QStringList& iconPanels(); // panneaux rangés dans la première colonne au départ
+    bool isIconsDock(const ads::CDockWidget* d) const;
+    IconStrip* stripOf(const QString& id);
+    PanelIcons::Panel stripPanel(const QString& id);
+    QStringList openPanels(const ads::CDockAreaWidget* area) const;
+    void showStrip(IconStrip& strip);
+    void closeFlyouts();
+    void refreshColumns();
+    void columnMenu(QPoint at, const QString& label, const std::function<void()>& run);
+    PanelIcons* iconColumnAt(QPoint global) const;
+    void dropOnIcons(ads::CFloatingDockContainer* floating, PanelIcons* column, QPoint global);
+    void closeEmptyStrips();
+    QVariantList captureIconColumns() const;
+    void restoreIconColumns(const QVariantList& state);
     void syncIconPanel(const QString& id);
     void updateIconPanelAction(const QString& id);
-    void dragIconPanel(const QString& id, const QPoint& globalPress);
+    void dragIconPanel(PanelIcons* column, const QString& id, const QPoint& globalPress);
     void syncIconPanels();
     void setIconDockContent(ads::CDockWidget* d, QWidget* content);
     QVariantList captureWorkspace(WorkspaceCapture capture) const; // panneaux, icônes et réglages facultatifs

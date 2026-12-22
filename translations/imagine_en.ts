@@ -14802,6 +14802,18 @@ Do you want to continue?</translation>
         <source>Choisissez le Pinceau mélangeur pour changer ses réglages.</source>
         <translation>Select the Mixer Brush to change its settings.</translation>
     </message>
+    <message>
+        <source>Réduire en icônes</source>
+        <translation>Collapse to Icons</translation>
+    </message>
+    <message>
+        <source>Développer les panneaux</source>
+        <translation>Expand Panels</translation>
+    </message>
+    <message>
+        <source>Réduire automatiquement les panneaux d&apos;icônes</source>
+        <translation>Auto-Collapse Iconic Panels</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -33922,6 +33934,13 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Zoom de l&apos;aperçu</source>
         <translation>Preview zoom</translation>
+    </message>
+</context>
+<context>
+    <name>PanelIcons</name>
+    <message>
+        <source>Développer les panneaux</source>
+        <translation>Expand Panels</translation>
     </message>
 </context>
 </TS>

@@ -419,20 +419,21 @@ private:
 // La fenêtre parente est donnée à l'affichage, avant que Qt ne crée la fenêtre du système.
 class FloatingParent : public QObject {
 public:
-    explicit FloatingParent(QWidget* main) : QObject(main), main_(main) {}
+    explicit FloatingParent(MainWindow* main) : QObject(main), main_(main) {}
 
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override
     {
-        if (e->type() != QEvent::Show) return false;
         auto* floating = qobject_cast<ads::CFloatingDockContainer*>(obj);
+        if (floating && e->type() == QEvent::Move && floating->isVisible() && (QGuiApplication::mouseButtons() & Qt::LeftButton)) main_->trackPanelDrag(floating);
+        if (e->type() != QEvent::Show) return false;
         if (!floating || !floating->windowHandle() || floating->windowHandle()->transientParent()) return false;
         floating->windowHandle()->setTransientParent(main_->windowHandle());
         return false;
     }
 
 private:
-    QWidget* main_;
+    MainWindow* main_;
 };
 
 } // namespace
@@ -560,6 +561,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     defaultDocks_ = dm_->saveState(); // « Les indispensables », base des espaces prédéfinis
     if (settings.value(QStringLiteral("window/layoutVersion")).toInt() == kLayoutVersion) {
         const QByteArray layout = settings.value(QStringLiteral("window/docks")).toByteArray();
+        restoreIconColumns(settings.value(QStringLiteral("window/iconColumns")).toList());
         layoutRestored_ = !layout.isEmpty() && dm_->restoreState(layout);
         syncIconPanels();
         if (settings.contains(QStringLiteral("window/icons"))) panelIcons_->setShown(settings.value(QStringLiteral("window/icons")).toStringList());
@@ -606,7 +608,7 @@ void MainWindow::setHomeVisible(bool visible)
     if (!home_ || visible == (pages_->currentWidget() == home_)) return;
     if (visible) {
         if (screenMode_ == 2) setScreenMode(0);
-        panelIcons_->close();
+        closeFlyouts();
         restoreOptions_ = !optionsBar_->isHidden();
         restoreTools_ = !toolBox_->isHidden();
         optionsBar_->hide();
@@ -1000,7 +1002,10 @@ void MainWindow::createBars()
         if (Session* s = currentSession())
             s->setNoteColor(s->selectedNote(), {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
     });
-    connect(optionsBar_, &OptionsBar::notesPanelRequested, this, [this] { docks_[QStringLiteral("notes")]->toggleView(!docks_[QStringLiteral("notes")]->isVisible()); });
+    connect(optionsBar_, &OptionsBar::notesPanelRequested, this, [this] {
+        if (docks_[QStringLiteral("notes")]->isVisible() || stripOf(QStringLiteral("notes"))) togglePanel(QStringLiteral("notes"));
+        else showPanel(QStringLiteral("notes"));
+    });
     connect(optionsBar_, &OptionsBar::contentMoveAnswered, this, [this](bool apply) {
         CanvasWidget* c = currentCanvas();
         if (!c) return;
@@ -1303,18 +1308,23 @@ void MainWindow::createDocks()
         const CanvasWidget* c = currentCanvas();
         return std::pair{c && c->session()->canRestoreSymmetry(), c && c->session()->pathAt(c->session()->activePath())};
     };
-    connect(optionsBar_, &OptionsBar::brushSettingsToggled, this, [this] { panelIcons_->toggle(QStringLiteral("brushSettings")); });
+    connect(optionsBar_, &OptionsBar::brushSettingsToggled, this, [this] { togglePanel(QStringLiteral("brushSettings")); });
     connect(optionsBar_, &OptionsBar::toolPresetChosen, this, &MainWindow::chooseToolPreset);
     connect(optionsBar_, &OptionsBar::toolPresetCreateRequested, this, &MainWindow::createToolPreset);
     connect(optionsBar_, &OptionsBar::cloneSourceToggled, this, [this] {
-        ads::CDockWidget* d = docks_[QStringLiteral("cloneSource")];
+        const QString id = QStringLiteral("cloneSource");
+        ads::CDockWidget* d = docks_[id];
+        if (stripOf(id)) { // réduit en icône : son volet
+            togglePanel(id);
+            return;
+        }
         // Derrière un autre onglet, le panneau passe devant ; montré, il se ferme
         const bool show = d->isClosed() || !d->isCurrentTab();
         d->toggleView(show);
         if (show) d->setAsCurrentTab();
         optionsBar_->setCloneSourceVisible(show);
     });
-    connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { panelIcons_->open(QStringLiteral("brushes")); });
+    connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { showPanel(QStringLiteral("brushes")); });
     brushesPanel_ = new BrushesPanel(&tools_);
     connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] { setTool(Tool::Brush); });
     connect(brushesPanel_, &BrushesPanel::foregroundChanged, this, &MainWindow::colorsChanged);
@@ -1324,7 +1334,7 @@ void MainWindow::createDocks()
         if (CanvasWidget* c = currentCanvas()) c->toolChanged();
         if (toolPresetsPanel_) toolPresetsPanel_->mark();
     });
-    connect(brushesPanel_, &BrushesPanel::brushSettingsRequested, this, [this] { panelIcons_->open(QStringLiteral("brushSettings")); });
+    connect(brushesPanel_, &BrushesPanel::brushSettingsRequested, this, [this] { showPanel(QStringLiteral("brushSettings")); });
     panelIcons_->addGroup({{QStringLiteral("brushes"), tr("Formes"), QStringLiteral("brush"), brushesPanel_},
                            {QStringLiteral("brushSettings"), tr("Paramètres de forme"), QStringLiteral("sliders-horizontal"), brushSettingsPanel_}});
     iconsDock_ = new ads::CDockWidget(dm_, tr("Panneaux réduits"));
@@ -1514,9 +1524,7 @@ void MainWindow::createDocks()
         docks_.insert(id, d);
         dm_->addDockWidgetFloating(d);
         d->toggleView(false);
-        connect(d, &ads::CDockWidget::viewToggled, this, [this, id] { syncIconPanel(id); });
     }
-    connect(panelIcons_, &PanelIcons::dragOut, this, &MainWindow::dragIconPanel);
     // Annotations : panneau flottant, fermé par défaut, comme dans Photoshop
     notesPanel_ = new NotesPanel;
     connect(notesPanel_, &NotesPanel::deleteRequested, this, &MainWindow::askDeleteNote);
@@ -1664,6 +1672,7 @@ void MainWindow::createDocks()
     ads::CDockWidget* keysDock = dock("modifierKeys", tr("Touches de modification"), new ModifierKeysPanel);
     dm_->addDockWidgetFloating(keysDock);
     keysDock->toggleView(false);
+    createIconStrips();
 
     connect(colorPanel_, &ColorPanel::changed, this, &MainWindow::colorsChanged);
     connect(swatches, &SwatchesPanel::changed, this, &MainWindow::colorsChanged);
@@ -2935,29 +2944,24 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!found) statusBar()->showMessage(tr("Aucun ciel trouvé."), 5000);
          }}},
         {QStringLiteral("type.panels.glyphs"), {[this] {
-             ads::CDockWidget* d = docks_[QStringLiteral("glyphs")];
-             d->toggleView(d->isClosed());
+             togglePanel(QStringLiteral("glyphs"));
          },
                                                 false}},
         {QStringLiteral("type.panels.characterStyles"), {[this] {
-             ads::CDockWidget* d = docks_[QStringLiteral("characterStyles")];
-             d->toggleView(d->isClosed());
+             togglePanel(QStringLiteral("characterStyles"));
          },
                                                          false}},
         {QStringLiteral("type.panels.paragraphStyles"), {[this] {
-             ads::CDockWidget* d = docks_[QStringLiteral("paragraphStyles")];
-             d->toggleView(d->isClosed());
+             togglePanel(QStringLiteral("paragraphStyles"));
          },
                                                          false}},
         {QStringLiteral("type.panels.paragraph"), {[this] {
-             ads::CDockWidget* d = docks_[QStringLiteral("paragraph")];
-             d->toggleView(d->isClosed());
+             togglePanel(QStringLiteral("paragraph"));
          },
                                                    false}},
         // Texte › Panneaux › Panneau Caractère : ouvre ou ferme le panneau
         {QStringLiteral("type.panels.character"), {[this] {
-             ads::CDockWidget* d = docks_[QStringLiteral("character")];
-             d->toggleView(d->isClosed());
+             togglePanel(QStringLiteral("character"));
          },
                                                    false}},
         // Texte › Taille de l'aperçu de la police (réglage gardé, Moyenne par défaut)
@@ -3001,11 +3005,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         // Rechercher les calques : filtre Nom du panneau Calques ; Isoler les calques : filtre Sélectionné
         {QStringLiteral("select.findLayers"), {[this] {
-             if (auto* d = docks_.value(QStringLiteral("layers"))) d->toggleView(true);
+             showPanel(QStringLiteral("layers"));
              layersPanel_->findLayers();
          }}},
         {QStringLiteral("select.isolateLayers"), {[this] {
-             if (auto* d = docks_.value(QStringLiteral("layers"))) d->toggleView(true);
+             showPanel(QStringLiteral("layers"));
              layersPanel_->toggleIsolate();
              updateActions();
          }}},
@@ -3825,6 +3829,8 @@ const QStringList kWorkspaceKeyboard{QStringLiteral("keyboard/set"), QStringLite
 
 QVariantList MainWindow::captureWorkspace(WorkspaceCapture capture) const
 {
+    // Le champ des options est toujours là, même vide : les colonnes d'icônes le suivent. Une version d'avant ne lit
+    // que les trois premiers
     QVariantList state{dm_->saveState(), panelIcons_->shown()};
     const QSettings settings;
     const auto values = [&](const QStringList& keys) {
@@ -3845,14 +3851,15 @@ QVariantList MainWindow::captureWorkspace(WorkspaceCapture capture) const
     }
     if (capture.menus) options.insert(QStringLiteral("menus"), values(kWorkspaceMenus));
     if (capture.toolbar) options.insert(QStringLiteral("toolbar"), values(kWorkspaceToolbar));
-    if (!options.isEmpty()) state.append(options);
+    state.append(options);
+    state.append(QVariant(captureIconColumns()));
     return state;
 }
 
 void MainWindow::applyWorkspaceState(const QVariantList& state)
 {
     if (state.size() < 2) return;
-    panelIcons_->close();
+    restoreIconColumns(state.value(3).toList());
     layoutRestored_ = dm_->restoreState(state[0].toByteArray());
     syncIconPanels();
     panelIcons_->setShown(state[1].toStringList());
@@ -3889,7 +3896,7 @@ void MainWindow::applyWorkspaceState(const QVariantList& state)
 void MainWindow::applyWorkspacePreset(const QString& id)
 {
     // La disposition « Les indispensables », puis les groupes que l'espace ne montre pas fermés
-    panelIcons_->close();
+    restoreIconColumns({});
     dm_->restoreState(defaultDocks_);
     layoutRestored_ = false;
     syncIconPanels();
@@ -3993,7 +4000,7 @@ void MainWindow::setWorkspaceLocked(bool locked)
     // Verrouiller : les panneaux ne se détachent plus, ne se déplacent plus et ne flottent plus
     workspaceLocked_ = locked;
     dm_->lockDockWidgetFeaturesGlobally(locked ? ads::CDockWidget::GloballyLockableFeatures : ads::CDockWidget::NoDockWidgetFeatures);
-    panelIcons_->setDragEnabled(!locked);
+    for (const IconStrip& s : strips_) s.icons->setDragEnabled(!locked);
     QSettings().setValue(QStringLiteral("workspace/locked"), locked);
     if (QAction* a = commands_.value(QStringLiteral("workspace.lock"))) a->setChecked(locked);
 }
@@ -4286,28 +4293,7 @@ void MainWindow::createMenus()
         const QString panel = QLatin1String(id);
         // Sorti de la colonne : la commande montre le panneau, ou le ferme s'il est déjà devant (il revient alors
         // dans la colonne)
-        connect(a, &QAction::triggered, this, [this, panel] {
-            ads::CDockWidget* d = docks_.value(panel);
-            if (!panelIcons_->isDetached(panel) || !d) {
-                // Dans la colonne : son icône reparaît si son groupe ou la colonne étaient masqués, puis le volet
-                // s'ouvre à côté d'elle (PhotoCraft : le panneau d'une colonne d'icônes s'ouvre dans son volet)
-                if (!panelIcons_->isRevealed(panel) || iconsDock_->isClosed()) {
-                    panelIcons_->reveal(panel);
-                    iconsDock_->toggleView(true);
-                    fitIconColumn();
-                    panelIcons_->open(panel);
-                } else {
-                    panelIcons_->toggle(panel);
-                }
-            } else if (d->isCurrentTab() && d->isVisible()) d->toggleView(false);
-            else {
-                // Ouvert mais pas à l'écran : sa fenêtre flottante est remontrée, son onglet mis devant
-                if (ads::CDockContainerWidget* c = d->dockContainer(); c && c->floatingWidget()) c->floatingWidget()->show();
-                d->setAsCurrentTab();
-            }
-            updateIconPanelAction(panel);
-        });
-        connect(panelIcons_, &PanelIcons::openChanged, a, [this, panel] { updateIconPanelAction(panel); });
+        connect(a, &QAction::triggered, this, [this, panel] { togglePanel(panel); });
         panels.insert(QStringLiteral("window.panel.") + panel, a);
     }
 
@@ -4758,6 +4744,8 @@ bool MainWindow::confirmNotes(const QString& question)
 
 QWidget* MainWindow::panel(const QString& name) const
 {
+    for (const IconStrip& s : strips_)
+        if (s.icons->contains(name)) return s.icons->content(name); // réduit en icône, ou sorti de sa colonne
     const ads::CDockWidget* d = docks_.value(name);
     return d ? d->widget() : nullptr;
 }
@@ -5931,7 +5919,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::deleteNoteRequested, this, &MainWindow::askDeleteNote);
     connect(canvas, &CanvasWidget::cloneSourceChanged, this, [this] { cloneSourcePanel_->refresh(); });
     connect(canvas, &CanvasWidget::noteCreated, this, [this] {
-        docks_[QStringLiteral("notes")]->toggleView(true);
+        showPanel(QStringLiteral("notes"));
         notesPanel_->editor()->setFocus();
     });
     connect(canvas->session(), &Session::notesChanged, canvas, [this, canvas] {
@@ -6452,16 +6440,7 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     setHomeVisible(false);
     if (!firstBrush.isEmpty()) brushesPanel_->choose(firstBrush);
-    if (panel == QLatin1String("brushes") && !panelIcons_->isDetached(panel)) {
-        panelIcons_->reveal(panel);
-        iconsDock_->toggleView(true);
-        fitIconColumn();
-        panelIcons_->open(panel);
-    } else if (auto* dock = docks_.value(panel)) {
-        dock->toggleView(true);
-        dock->setAsCurrentTab();
-        dock->raise();
-    }
+    showPanel(panel);
     notes.prepend(status.isEmpty() ? tr("Bibliothèque « %1 » importée.").arg(QFileInfo(path).fileName()) : status);
     statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
     return true;
@@ -9398,17 +9377,21 @@ bool MainWindow::closeAll()
     return true;
 }
 
-// Le panneau id de la colonne d'icônes suit l'état de son panneau ADS : ouvert, il quitte la colonne ; fermé
-// (bouton de fermeture, espace de travail, disposition relue), il y revient
+// Le panneau id d'une colonne d'icônes suit l'état de son panneau ADS : ouvert, il quitte la colonne ; fermé
+// (bouton de fermeture, espace de travail, disposition relue), il y revient. Un panneau ordinaire n'y garde pas de place
 void MainWindow::syncIconPanel(const QString& id)
 {
     ads::CDockWidget* d = docks_.value(id);
-    if (!d) return;
-    if (!d->isClosed() && !panelIcons_->isDetached(id)) {
-        setIconDockContent(d, panelIcons_->take(id));
-    } else if (d->isClosed() && panelIcons_->isDetached(id)) {
-        setIconDockContent(d, nullptr); // avant restore : le contenu quitte le panneau ADS
-        panelIcons_->restore(id);
+    if (!d || columnBusy_) return;
+    for (const IconStrip& s : strips_) {
+        if (!s.icons->contains(id)) continue;
+        if (!d->isClosed() && !s.icons->isDetached(id)) {
+            setIconDockContent(d, iconPanels().contains(id) ? s.icons->take(id) : s.icons->remove(id).content);
+        } else if (d->isClosed() && s.icons->isDetached(id)) {
+            setIconDockContent(d, nullptr); // avant restore : le contenu quitte le panneau ADS
+            s.icons->restore(id);
+        }
+        break;
     }
     updateIconPanelAction(id);
 }
@@ -9418,16 +9401,17 @@ void MainWindow::updateIconPanelAction(const QString& id)
     QAction* a = commands_.value(QStringLiteral("window.panel.") + id);
     if (!a) return;
     const ads::CDockWidget* d = docks_.value(id);
-    a->setChecked(panelIcons_->isDetached(id) ? d && !d->isClosed() : panelIcons_->openPanel() == id);
+    const IconStrip* s = stripOf(id);
+    a->setChecked(s ? s->icons->openPanel() == id : d && !d->isClosed());
 }
 
 // L'icône ou l'onglet du panneau id est tiré hors de la colonne : le panneau passe dans son panneau ADS, dans
 // une fenêtre flottante que la souris emmène, avec les zones d'ancrage d'ADS comme pour un onglet ordinaire
-void MainWindow::dragIconPanel(const QString& id, const QPoint& globalPress)
+void MainWindow::dragIconPanel(PanelIcons* column, const QString& id, const QPoint& globalPress)
 {
     ads::CDockWidget* d = docks_.value(id);
     if (!d || workspaceLocked_) return;
-    QWidget* content = panelIcons_->take(id);
+    QWidget* content = iconPanels().contains(id) ? column->take(id) : column->remove(id).content;
     const QSize size = content->sizeHint().expandedTo(content->minimumSize()).expandedTo(QSize(260, 240));
     setIconDockContent(d, content);
     // Le panneau est ouvert sans être montré, puis mis dans une fenêtre flottante neuve, jamais montrée : comme
@@ -9449,27 +9433,32 @@ void MainWindow::dragIconPanel(const QString& id, const QPoint& globalPress)
     updateIconPanelAction(id);
     const QPoint grab(qMin(60, size.width() / 2), 12); // la souris tient la barre de titre
     // La colonne mène le glisser : l'onglet appuyé disparaît avec le volet
-    QWidget* source = panelIcons_;
+    QWidget* source = column;
     if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
         // Wayland ne laisse pas placer une fenêtre : glisser mené par le compositeur (bloquant jusqu'au lâcher)
         ads::CFloatingDockContainer::startPlatformDragForFloatingWidget(floating, grab, size, globalPress, source);
+        closeEmptyStrips();
         return;
     }
     // Ailleurs : la fenêtre suit la souris, que la source garde jusqu'au relâchement
     source->grabMouse();
     floating->startDragging(grab, size, source);
     struct Follow : QObject {
-        ads::IFloatingWidget* floating;
+        MainWindow* window;
+        ads::CFloatingDockContainer* panels;
+        ads::IFloatingWidget* floating; // la même fenêtre, par son interface de déplacement
         bool eventFilter(QObject* watched, QEvent* e) override
         {
             if (e->type() == QEvent::MouseMove) {
                 floating->moveFloating();
+                window->trackPanelDrag(panels);
                 return true;
             }
             if (e->type() == QEvent::MouseButtonRelease) {
                 floating->finishDragging();
                 static_cast<QWidget*>(watched)->releaseMouse();
                 watched->removeEventFilter(this);
+                QTimer::singleShot(0, window, [w = window] { w->closeEmptyStrips(); }); // après un retour dans la colonne
                 deleteLater();
                 return true;
             }
@@ -9477,6 +9466,8 @@ void MainWindow::dragIconPanel(const QString& id, const QPoint& globalPress)
         }
     };
     auto* follow = new Follow;
+    follow->window = this;
+    follow->panels = floating;
     follow->floating = floating;
     source->installEventFilter(follow);
 }
@@ -9501,31 +9492,33 @@ void MainWindow::setIconDockContent(ads::CDockWidget* d, QWidget* content)
 // Après une disposition relue : chaque panneau de la colonne là où son panneau ADS le met
 void MainWindow::syncIconPanels()
 {
-    for (const QString& id : panelIcons_->allPanels()) syncIconPanel(id);
+    for (const QString& id : docks_.keys()) syncIconPanel(id);
 }
 
 // La colonne d'icônes garde sa largeur : sa zone ne s'élargit pas avec la fenêtre, sans barre d'onglets
 void MainWindow::fitIconColumn()
 {
-    if (ads::CDockAreaWidget* area = iconsDock_->dockAreaWidget()) {
+    for (const IconStrip& strip : strips_) {
+        ads::CDockAreaWidget* area = strip.dock->isClosed() ? nullptr : strip.dock->dockAreaWidget();
+        if (!area) continue;
         area->setDockAreaFlag(ads::CDockAreaWidget::HideSingleWidgetTitleBar, true);
-        area->setAllowedAreas(ads::OuterDockAreas); // pas de panneau en onglet avec la colonne
-        area->setFixedWidth(panelIcons_->width());
+        area->setAllowedAreas(ads::NoDockWidgetArea); // un panneau lâché ici devient une icône (dropOnIcons)
+        area->setFixedWidth(strip.icons->width());
         // ADS pose la zone avant sa largeur fixe : le séparateur lui a donné trop de place, et le surplus resterait vide.
         // Il revient aux panneaux de droite dans la disposition de départ ; dans une disposition relue, il a été pris à
         // la vue, à gauche : le donner aux panneaux les élargirait à chaque lancement
         auto* splitter = qobject_cast<QSplitter*>(area->parentWidget());
-        if (!splitter || splitter->orientation() != Qt::Horizontal) return;
+        if (!splitter || splitter->orientation() != Qt::Horizontal) continue;
         QList<int> sizes = splitter->sizes();
         const int i = splitter->indexOf(area);
         const int extra = i >= 0 ? sizes[i] - area->width() : 0;
-        if (extra <= 0) return;
+        if (extra <= 0) continue;
         sizes[i] -= extra;
         int next = -1; // la zone visible la plus proche, de ce côté d'abord
         for (const int step : {layoutRestored_ ? -1 : 1, layoutRestored_ ? 1 : -1})
             for (int k = i + step; k >= 0 && k < sizes.size() && next < 0; k += step)
                 if (sizes[k] > 0) next = k;
-        if (next < 0) return;
+        if (next < 0) continue;
         sizes[next] += extra;
         splitter->setSizes(sizes);
     }
@@ -9719,10 +9712,7 @@ void MainWindow::currentChanged()
 
 void MainWindow::showProperties()
 {
-    ads::CDockWidget* d = docks_[QStringLiteral("properties")];
-    d->toggleView(true);
-    d->setAsCurrentTab();
-    d->raise();
+    showPanel(QStringLiteral("properties"));
 }
 
 namespace {
@@ -11434,10 +11424,7 @@ void MainWindow::editAdjustmentLayer(int index)
     if (!k) return;
     // Comme Photoshop : les réglages sont dans le panneau Propriétés, montré au premier plan
     if (s->doc().activeOrNone() != index) s->setActiveLayer(index);
-    if (auto* d = docks_.value(QStringLiteral("properties"))) {
-        d->toggleView(true);
-        d->raise();
-    }
+    showProperties();
 }
 
 void MainWindow::buildAdjustmentEditor(QWidget* host, int index)
@@ -13746,6 +13733,7 @@ void MainWindow::closeEvent(QCloseEvent* e)
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("window/docks"), dm_->saveState());
     settings.setValue(QStringLiteral("window/icons"), panelIcons_->shown());
+    settings.setValue(QStringLiteral("window/iconColumns"), captureIconColumns());
     if (keepToolSettings) saveToolSettings(settings, tools_);
     if (prefs_.resetOnQuit) settings.clear(); // « Réinitialiser les préférences à la fermeture »
     e->accept();
@@ -15577,9 +15565,9 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     if (tool == Tool::Note) {
         const int note = canvas->noteAtDoc(docPos);
         ads::CDockWidget* panel = docks_.value(QStringLiteral("notes"));
-        v.push_back({QString(), tr("Ouvrir l'annotation"), [this, s, note, panel] {
+        v.push_back({QString(), tr("Ouvrir l'annotation"), [this, s, note] {
                          s->selectNote(note);
-                         panel->toggleView(true);
+                         showPanel(QStringLiteral("notes"));
                          notesPanel_->editor()->setFocus();
                      },
                      note >= 0});
@@ -15977,7 +15965,7 @@ void MainWindow::applyPreferences()
     tools_.bundleNudges = prefs_.bundleNudges;
     tools_.nudgeBundlePauseMs = prefs_.nudgeBundlePauseMs;
     loadPlugins(); // dossier supplémentaire changé : les modules sont relus
-    if (panelIcons_) panelIcons_->setAutoCollapse(prefs_.autoCollapseIconPanels);
+    for (const IconStrip& s : strips_) s.icons->setAutoCollapse(prefs_.autoCollapseIconPanels);
     if (!prefs_.showTooltips && !tooltipFilter_) {
         tooltipFilter_ = new TooltipFilter(this);
         qApp->installEventFilter(tooltipFilter_);
@@ -16422,7 +16410,7 @@ bool MainWindow::recordMeasurements()
         return false;
     }
     // Comme Photoshop : le panneau Journal des mesures s'ouvre et montre la nouvelle ligne
-    if (ads::CDockWidget* d = docks_.value(QStringLiteral("measurementLog")); d && d->isClosed()) d->toggleView(true);
+    if (ads::CDockWidget* d = docks_.value(QStringLiteral("measurementLog")); d && d->isClosed()) showPanel(QStringLiteral("measurementLog"));
     measureLogPanel_->refresh();
     return true;
 }
@@ -16471,7 +16459,7 @@ void MainWindow::installPanelMenu(ads::CDockAreaWidget* area)
     // Ni la zone des documents ni la colonne des panneaux réduits n'ont ce menu
     const auto sync = [this, area, button] {
         ads::CDockWidget* d = area->currentDockWidget();
-        button->setVisible(d && !area->isCentralWidgetArea() && d != iconsDock_);
+        button->setVisible(d && !area->isCentralWidgetArea() && !isIconsDock(d));
     };
     connect(area, &ads::CDockAreaWidget::currentChanged, button, sync);
     sync();
@@ -16547,7 +16535,7 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
     for (ads::CDockContainerWidget* c : dm_->dockContainers())
         for (int i = 0; i < c->dockAreaCount(); ++i) {
             ads::CDockAreaWidget* a = c->dockArea(i);
-            if (a && a != area && !a->isCentralWidgetArea() && a->currentDockWidget() && a->currentDockWidget() != iconsDock_ && a->isVisible())
+            if (a && a != area && !a->isCentralWidgetArea() && a->currentDockWidget() && !isIconsDock(a->currentDockWidget()) && a->isVisible())
                 targets.append(a);
         }
     if (floating) {
@@ -16555,7 +16543,7 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
             // Dans le premier groupe ancré, sinon à droite
             for (int i = 0; i < dm_->dockAreaCount(); ++i) {
                 ads::CDockAreaWidget* a = dm_->dockArea(i);
-                if (a && !a->isCentralWidgetArea() && a->currentDockWidget() && a->currentDockWidget() != iconsDock_ && a->isVisible()) {
+                if (a && !a->isCentralWidgetArea() && a->currentDockWidget() && !isIconsDock(a->currentDockWidget()) && a->isVisible()) {
                     dm_->addDockWidgetTabToArea(panel, a);
                     panel->setAsCurrentTab();
                     return;
