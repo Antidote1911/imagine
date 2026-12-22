@@ -1619,8 +1619,6 @@ void MainWindow::createDocks()
     toolPresetsPanel_->setObjectName(QStringLiteral("toolPresetsPanel"));
     connect(toolPresetsPanel_, &ToolPresetList::chosen, this, &MainWindow::chooseToolPreset);
     connect(toolPresetsPanel_, &ToolPresetList::createRequested, this, &MainWindow::createToolPreset);
-    // Une autre forme : la ligne choisie ne décrit plus l'outil (PhotoCraft #25428)
-    tools_.brushPicked = [this] { toolPresetsPanel_->list()->setCurrentRow(-1); };
     connect(toolPresetsPanel_, &ToolPresetList::resetRequested, this, [this](bool all) { all ? optionsBar_->askResetTools() : optionsBar_->resetTools(false); });
     ads::CDockWidget* presetsDock = dock("toolPresets", tr("Outils prédéfinis"), toolPresetsPanel_);
     dm_->addDockWidgetFloating(presetsDock);

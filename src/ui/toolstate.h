@@ -825,9 +825,7 @@ struct ToolState {
             b.pressureSize = pressure; // seul le bouton de la barre d’options pilote la taille sur cet outil
         }
         brushPresets[tool] = preset.name;
-        if (brushPicked) brushPicked();
     }
-    std::function<void()> brushPicked; // une autre forme vient d'être choisie
 
 private:
     bool keepAllCaps_ = false; // « Tout en capitales » montré pour le calque du bas, sur des calques mélangés

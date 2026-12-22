@@ -703,7 +703,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Appuyez sur Ctrl+Alt+2 pour récupérer la luminosité de l’image comme sélection ou sur Ctrl+\ pour
   cibler le masque de fusion du calque actif. Dans **Édition › Raccourcis clavier**, vous pouvez
-  attribuer une touche à la récupération de chaque couche. Si aucun pixel n’est sélectionné à plus
+  attribuer une touche à la récupération de chaque couche, ainsi qu’au menu du panneau Calques
+  (catégorie **Menus des panneaux**). Si aucun pixel n’est sélectionné à plus
   de 50 %, Imagine vous prévient que les contours de la sélection seront invisibles.
 - Cochez **Utiliser les anciens raccourcis des couches** et validez avec **OK**. Le panneau Couches
   affiche immédiatement la nouvelle numérotation. Ajoutez Alt pour récupérer la sélection correspondante.
@@ -1362,6 +1363,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   du mode Masque. Validez le texte pour créer une sélection sans ajouter de calque.
 - Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement, pour le modifier ; barres de défilement du document
 - Panneau Caractère : interlignage, approche, crénage, échelles, décalage de la ligne de base, faux gras et italique, capitales, exposant, indice, souligné, barré
+- Avec une police variable, les panneaux Caractère et Propriétés montrent un curseur par axe (graisse, largeur, inclinaison…).
+  Les valeurs sont gardées dans les styles de caractères et le fichier Imagine. Il faut une version compilée avec Qt 6.9 ou plus.
 - Survolez une famille de polices dans la barre des tâches contextuelle, la barre d’options ou le panneau Caractère pour l’essayer sur les caractères sélectionnés. Hors saisie, l’aperçu porte sur le calque de texte actif. Quittez la liste pour retrouver la police initiale ou cliquez pour valider.
 - Le panneau Caractère laisse vides les valeurs qui diffèrent entre les calques sélectionnés. Les valeurs numériques de crénage sont disponibles pendant la saisie. Échap dans la liste des familles rétablit la police choisie et rend le clavier à la vue.
 - Dans **Préférences › Unités et règles › Texte**, choisissez les points, pixels ou millimètres.
@@ -1388,6 +1391,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
 - Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
+  Cochez **Favorites seulement** pour limiter la recherche à vos familles favorites.
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
 - Si une police manque au clic de l'outil Texte, Annuler conserve la sélection. Remplacer utilise la police par défaut pour les passages concernés sur ce calque. Une seule annulation rétablit la police et la saisie. Gérer ouvre la liste des polices manquantes du document.
 - Dans un PSD ou un PSB, l'outil Texte repère les lettres aux emplacements visibles dans le fichier, même quand la police locale décale la composition. Si la composition correspond, on peut aussi cliquer entre les lettres.

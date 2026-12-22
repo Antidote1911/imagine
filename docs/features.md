@@ -58,6 +58,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
+  **Panel Menus** lets you assign keys to the commands in the Layers panel menu.
 - Use the toolbar arrow to choose one or two columns. Short windows temporarily show extra columns so the bottom buttons stay within reach.
 - Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
@@ -1241,6 +1242,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   text to create a selection without adding a layer.
 - Double-click a type layer's thumbnail, or a text with the Move tool, to edit it; scroll bars on the document
 - Character panel: leading, tracking, kerning, scales, baseline shift, faux bold and italic, caps, super/subscript, underline, strikethrough
+- With a variable font, the Character and Properties panels show one slider per axis (weight, width, slant…).
+  The values are kept in character styles and Imagine files. This requires a build with Qt 6.9 or later.
 - Hover over a font family in the Contextual Task Bar, options bar or Character panel to preview it on the selected characters. Outside a text edit, the preview applies to the active type layer. Leave the list to restore the previous font or click to apply it.
 - The Character panel leaves fields blank when the selected layers have different values. Numeric kerning presets are available while editing text. Press Escape in the font family list to restore the current font and return keyboard control to the canvas.
 - In **Preferences › Units & Rulers › Type**, choose points, pixels or millimeters for font size, leading,
@@ -1266,6 +1269,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
 - Type › Match Font…: a box on the image, adjusted by its corners, sides and inside, and the ten installed fonts closest to the text it holds (Roman or Japanese); a click shows the font on the selected type layers, OK applies it and makes it the Type tool's font; favourite star (PhotoCraft's recognition)
+  Check **Favorites Only** to search only your favorite families.
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
 - When you click text with a missing font, Cancel keeps the current selection. Replace uses the default font for the affected runs on that layer. A single undo restores both the font and the text. Manage lists missing fonts throughout the document.
 - On PSD and PSB layers, the Type tool follows the letters visible in the file even when local fonts shift the layout. When the layout matches, you can also click between letters.

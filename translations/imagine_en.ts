@@ -3492,6 +3492,30 @@
         <source>Réinitialiser les caractères</source>
         <translation>Reset Character</translation>
     </message>
+    <message>
+        <source>Graisse</source>
+        <translation>Weight</translation>
+    </message>
+    <message>
+        <source>Largeur</source>
+        <translation>Width</translation>
+    </message>
+    <message>
+        <source>Corps optique</source>
+        <translation>Optical Size</translation>
+    </message>
+    <message>
+        <source>Inclinaison</source>
+        <translation>Slant</translation>
+    </message>
+    <message>
+        <source>Italique</source>
+        <translation>Italic</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;axe « %1 » de la police variable</source>
+        <translation>Set the “%1” axis of the variable font</translation>
+    </message>
 </context>
 <context>
     <name>CloneSourcePanel</name>
@@ -7482,6 +7506,10 @@ or drop a file in the window.</translation>
         <source>%1 Go</source>
         <translation>%1 GB</translation>
     </message>
+    <message>
+        <source>Minimum : 0, maximum : 100</source>
+        <translation>Minimum: 0, maximum: 100</translation>
+    </message>
 </context>
 <context>
     <name>ImageProcessorDialog</name>
@@ -8974,6 +9002,14 @@ or drop a file in the window.</translation>
     <message>
         <source>Afficher les icônes de type de masque</source>
         <translation>Show Layer Mask Badges</translation>
+    </message>
+    <message>
+        <source>Déverrouiller l&apos;arrière-plan : la position, la transparence et les pixels sont verrouillés. Le déverrouiller en fait un calque normal.</source>
+        <translation>Unlock Background: position, transparency and pixels are locked. Unlocking makes it a normal layer.</translation>
+    </message>
+    <message>
+        <source>Déverrouiller l&apos;arrière-plan : la position et la transparence sont verrouillées ; on peut toujours peindre sur ses pixels. Le déverrouiller en fait un calque normal.</source>
+        <translation>Unlock Background: position and transparency are locked; its pixels can still be painted. Unlocking makes it a normal layer.</translation>
     </message>
 </context>
 <context>
@@ -13808,6 +13844,14 @@ Do you want to continue?</translation>
         <source>Transformation manuelle des points</source>
         <translation>Free Transform Points</translation>
     </message>
+    <message>
+        <source>Cette commande n&apos;est pas disponible : le calque visé est masqué.</source>
+        <translation>This command is unavailable because the target layer is hidden.</translation>
+    </message>
+    <message>
+        <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : Imagine ne peut pas le calculer.</source>
+        <translation>The “%1” smart filter is not supported, so Imagine cannot render it.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -13862,6 +13906,18 @@ Do you want to continue?</translation>
     <message>
         <source>Définir le style de caractère</source>
         <translation>Set Character Style</translation>
+    </message>
+    <message>
+        <source>Favorites seulement</source>
+        <translation>Favorites Only</translation>
+    </message>
+    <message>
+        <source>Ne chercher que parmi les familles favorites</source>
+        <translation>Search favorite families only</translation>
+    </message>
+    <message>
+        <source>Aucune police favorite trouvée</source>
+        <translation>No favorite font found</translation>
     </message>
 </context>
 <context>
@@ -18052,6 +18108,70 @@ Do you want to continue?</translation>
         <source>Gestes</source>
         <translation>Gestures</translation>
     </message>
+    <message>
+        <source>Gris foncé</source>
+        <translation>Dark Gray</translation>
+    </message>
+    <message>
+        <source>Gris moyen</source>
+        <translation>Medium Gray</translation>
+    </message>
+    <message>
+        <source>Personnalisée</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Choisir une couleur personnalisée…</source>
+        <translation>Select Custom Color…</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de la zone de travail)</source>
+        <translation>Color Picker (Pasteboard Color)</translation>
+    </message>
+    <message>
+        <source>Couleur de la zone de travail :</source>
+        <translation>Pasteboard Color:</translation>
+    </message>
+    <message>
+        <source>Couleur autour du document en mode d&apos;écran standard.</source>
+        <translation>Color around the document in Standard Screen Mode.</translation>
+    </message>
+    <message>
+        <source>Langue des menus, des panneaux et des boîtes de dialogue.</source>
+        <translation>Language of the menus, panels and dialogs.</translation>
+    </message>
+    <message>
+        <source>Montre les fichiers ouverts récemment sur l&apos;écran d&apos;accueil ; Fichier › Ouvrir les fichiers récents les garde dans tous les cas.</source>
+        <translation>Shows recently opened files on the home screen; File › Open Recent keeps them either way.</translation>
+    </message>
+    <message>
+        <source>Ne pas ajouter « copie » au nom du fichier lors de l&apos;enregistrement d&apos;une copie</source>
+        <translation>Do not append “copy” to the filename when saving a copy</translation>
+    </message>
+    <message>
+        <source>Enregistrer une copie n&apos;ajoutera plus « copie » au nom de fichier proposé. Si la copie a le même nom et le même dossier qu&apos;un autre document, l&apos;enregistrer peut remplacer ce document par erreur et faire perdre du travail.</source>
+        <translation>Save a Copy will no longer append “copy” to the proposed filename. If the copy has the same name and folder as another document, saving it can overwrite that document by mistake and lose work.</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t Show Again</translation>
+    </message>
+    <message>
+        <source>Nombre d&apos;annulations que chaque document garde dans le panneau Historique. Prend effet aussitôt.</source>
+        <translation>Number of undo states each document keeps in the History panel. Takes effect immediately.</translation>
+    </message>
+    <message>
+        <source>Réduction que le panneau Histogramme peut appliquer à un grand document avant de le compter : plus de niveaux, plus rapide ; moins, plus exact. Prend effet aussitôt.</source>
+        <translation>How far the Histogram panel may reduce a large document before counting it: more levels are faster, fewer are more exact. Takes effect immediately.</translation>
+    </message>
+    <message>
+        <source>Dessine la zone de travail avec la carte graphique, sinon avec le processeur. Prend effet au prochain lancement.</source>
+        <translation>Draws the canvas with the graphics card, otherwise with the processor. Takes effect at the next launch.</translation>
+    </message>
+    <message>
+        <source>Modules externes supplémentaires</source>
+        <translation>Additional Plug-ins</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -19068,6 +19188,22 @@ Do you want to continue?</translation>
     <message>
         <source>Aucune option pour Négatif</source>
         <translation>No options for Invert</translation>
+    </message>
+    <message>
+        <source>Réglage</source>
+        <translation>Adjustment</translation>
+    </message>
+    <message>
+        <source>Négatif</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Propriétés du négatif</source>
+        <translation>Invert Properties</translation>
+    </message>
+    <message>
+        <source>Masque</source>
+        <translation>Mask</translation>
     </message>
 </context>
 <context>

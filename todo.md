@@ -51,6 +51,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [x] Formes réglées sur l’image, points de tracé transformés, sources de symétrie,
       magnétisme des formes et zone hors plans de travail. Vérifications en série 168.
 
+- [x] Propriétés à plusieurs calques, réglages du texte retenus, polices variables,
+      Préférences et Rechercher. Vérifications en série 169.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -5641,6 +5644,19 @@ Dans les autres cas, la première est la table composite.
 - Zone hors plans de travail : les pixels des calques y sont visibles (#19313, #17309, #19384).
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (661 essais). Pas de passage avec `--sanitize`.
 
+**Série 169.** Panneaux, texte et préférences : huitième partie des changements de PhotoCraft.
+
+- Propriétés : page des calques sélectionnés ensemble (#25385), onglets Réglage et Masque du Négatif.
+- Texte : boutons et valeurs de plusieurs calques (#25366), réglages gardés pour le texte suivant (#12463, #26425),
+  nom de calque tapé conservé (#26495), polices variables.
+- Objets et filtres dynamiques : commandes grisées quand la cible est masquée ou verrouillée (#20772, #25398).
+  Un filtre importé que l’on ne sait pas calculer ne s’active plus (`172075ac56`).
+- Préférences : couleur du canevas personnalisée (#25946), Grands onglets en direct (#26017), « Ne pas ajouter copie »
+  (#25907), infobulles (#25954, #25968), curseur Gamut (#25997).
+- Rechercher garde la requête jusqu’au changement de document (#26538). Contour : Alt + Annuler réinitialise (#26646).
+- Sans essai propre : infobulle du cadenas, encre ciblée après le mode Masque, événement des scripts, sélecteur de formes.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (665 essais). Pas de passage avec `--sanitize`.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5718,8 +5734,10 @@ Dans les autres cas, la première est la table composite.
       automatique. Le cadre se règle par les quatre bords et un angle de −45 à +45°. Hors du format
       Imagine, l’objet dynamique conserve le rendu sans la source RAW.
 - [ ] Texte sur un tracé, césure, écritures de droite à gauche et options du Moyen-Orient.
-- [ ] Polices variables. Conserver les coordonnées de variation dans les styles de caractères
-      et ajouter les curseurs correspondants dans Caractère et Propriétés.
+- [x] Polices variables. Axes gardés par plage, dans les styles de caractères et dans le fichier Imagine.
+      Curseurs dans Caractère et Propriétés, à partir de Qt 6.9. Vérifications en série 169.
+- [ ] Polices variables. Les axes ne sont pas écrits dans les PSD (PhotoCraft non plus). Les paquets
+      publiés utilisent Qt 6.8.3, donc sans ces curseurs.
 - [ ] Espaces de travail dédiés à Fluidité, à la Galerie de filtres et à la Galerie d’effets de flou.
 - [ ] Import et export des actions Photoshop `.atn`. Les actions utilisent actuellement le format JSON.
 - [ ] Ligne de commande et pilotage externe de PhotoCraft (`photocraft-cli` et serveur MCP).
@@ -5775,9 +5793,8 @@ d’aplatissement du contraste et de création d’un groupe écrêté ont été
 
 ### Autres changements de PhotoCraft à comparer
 
-- [ ] **Cibles et historique.** Comparer le comportement sur les groupes verrouillés, les objets dynamiques
-      masqués et la remise en service d’un filtre dynamique importé dont le rendu est indisponible
-      (#20772, #25398, `172075ac56`).
+- [x] **Cibles et historique.** Groupes verrouillés, objets dynamiques masqués et filtre dynamique importé dont le
+      rendu est indisponible (#20772, #25398, `172075ac56`). Vérifications en série 169.
 - [ ] **Fichiers.** Vérifier l’avertissement pour les pointes ABR à soies, érodables et d’aérographe ignorées
       (#25339), ainsi que le nombre de segments des symétries radiales et mandalas enregistrées en PSD (#25447).
 - [ ] **Aperçus et styles.** Comparer le rendu aux zooms intermédiaires (#24460),
@@ -5819,7 +5836,10 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Fenêtre flottante agrandie de sa rangée d'onglets (#20664) : les fenêtres flottantes d'Imagine ne tiennent qu'un
       document, sans rangée d'onglets
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
-- [ ] Correspondance de police. La liste ne propose pas de filtre des familles favorites.
+- [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
+- [ ] Sélecteur de couleurs. Il reste sur 8 bits par couche dans un document 32 bits (`91c4551534`).
+- [ ] Raccourcis clavier. La catégorie Menus des panneaux ne contient que le panneau Calques.
+- [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
 Les relevés antérieurs au 20 décembre ont classé environ 1 900 commits de PhotoCraft par domaine. Certains
