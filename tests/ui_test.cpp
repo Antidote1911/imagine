@@ -37770,6 +37770,9 @@ private slots:
         view->setViewAngle(25);
         place(small, false, {150, 120, 100, 60}, false);
         view->setViewAngle(0);
+        // L’image doit déborder en largeur, sinon la vue la recentre.
+        w.resize(1200, 800);
+        QTRY_VERIFY(view->width() < 400 * (view->height() / 330.) - 20);
         view->zoomTo(view->height() / 330., {});
         view->centerOn({90. - view->width() / (2 * view->zoom()), 150.});
         const QRectF strip = page.intersected(view->visibleDocArea().boundingRect());
