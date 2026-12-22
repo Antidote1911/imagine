@@ -4502,6 +4502,10 @@ void MainWindow::createMenus()
     updateZoomVariants();
     // Panneau Actions : une étape relance sa commande de menu
     actionsPanel_->commandLabel = [this](const QString& id) { return labels_.value(id); };
+    actionsPanel_->chosenPath = [this]() -> const img::Path* {
+        Session* s = currentSession();
+        return s ? s->pathAt(s->activePath()) : nullptr;
+    };
     actionsPanel_->stepValues = [this](const img::ActionStep& step) { return actionValues(step); };
     actionsPanel_->runCommand = [this](const QString& id) {
         updateActions();

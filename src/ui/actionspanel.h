@@ -45,6 +45,8 @@ public:
     std::function<bool(const QString& message, bool allowContinue)> stopMessage;
     // Étapes sautées pendant la lecture (Traitement par lots : priorité sur « Ouvrir », « Enregistrer sous »)
     std::function<bool(const img::ActionStep& step)> skipStep;
+    // Le tracé choisi dans le panneau Tracés, pour « Insérer des tracés » ; nullptr : aucun
+    std::function<const img::Path*()> chosenPath;
 
     // Annonces de la fenêtre principale autour d'une commande de menu ; beginCommand rend faux si la commande ne doit
     // pas s'exécuter (Insérer une commande de menu… la relève seulement)
@@ -55,6 +57,7 @@ public:
     void addStep(const img::ActionStep& step, recorder::Merge merge = recorder::Merge::None);
     void replaceCommand(const img::ActionStep& step); // la commande en cours s'enregistre comme cette étape
     static bool toolRecording(); // « Permettre l'enregistrement d'outil »
+    static void setToolRecording(bool on);
 
     QTreeWidget* tree() const { return tree_; }
     std::vector<img::ActionSet>& sets() { return sets_; }
@@ -93,6 +96,8 @@ public:
     bool playbackOptions();      // boîte « Options d'exécution »
     void insertMenuItem();       // boîte « Insérer une commande de menu »
     bool insertStop();           // boîte « Enregistrer un point d'arrêt »
+    bool insertPath();           // « Insérer des tracés » : la forme du tracé choisi, qui deviendra le tracé de travail
+    void insertStep(const img::ActionStep& step); // après l'étape choisie, ou à la fin de l'action
     void clearAll();
     void resetActions(bool append);
     void setSets(std::vector<img::ActionSet> sets); // remplace la liste, l'enregistre et la montre

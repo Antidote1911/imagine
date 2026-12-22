@@ -755,6 +755,7 @@ void ActionsPanel::endCommand()
     stepAdded();
 }
 
+void ActionsPanel::setToolRecording(bool on) { QSettings().setValue(QStringLiteral("actions/toolRecording"), on); }
 bool ActionsPanel::toolRecording() { return QSettings().value(QStringLiteral("actions/toolRecording"), false).toBool(); }
 
 void ActionsPanel::replaceCommand(const img::ActionStep& step)
@@ -1295,13 +1296,34 @@ bool ActionsPanel::insertStop()
     s.values = {allow->isChecked() ? "1" : "0", toStd(message->toPlainText())};
     s.details = {toStd(tr("Message : %1").arg(message->toPlainText()))};
     if (allow->isChecked()) s.details.push_back(toStd(tr("Avec poursuite")));
+    insertStep(s);
+    return true;
+}
+
+bool ActionsPanel::insertPath()
+{
+    const img::Path* path = selected().action >= 0 && chosenPath ? chosenPath() : nullptr;
+    if (!path) return false;
+    const recorder::Op op = img::atn::pathOp(*path);
+    img::ActionStep s;
+    s.command = img::kActionPhotoshopStep;
+    s.label = toStd(recorder::label(op));
+    s.values = {img::atn::value(op)};
+    for (const QString& line : recorder::details(op)) s.details.push_back(toStd(line));
+    insertStep(s);
+    return true;
+}
+
+void ActionsPanel::insertStep(const img::ActionStep& step)
+{
+    const Pos p = selected();
+    if (p.action < 0) return;
     auto& steps = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)].steps;
     const int at = p.step >= 0 ? p.step + 1 : static_cast<int>(steps.size());
-    steps.insert(steps.begin() + at, s);
+    steps.insert(steps.begin() + at, step);
     recordAt_ = p;
     stepAdded();
     select({p.set, p.action, at});
-    return true;
 }
 
 void ActionsPanel::clearAll()
@@ -1477,14 +1499,16 @@ void ActionsPanel::fillMenu(QMenu& menu)
     })->setEnabled(idle && p.action >= 0);
     menu.addAction(tr("Insérer une commande de menu…"), this, &ActionsPanel::insertMenuItem)->setEnabled(p.action >= 0 && !playing_);
     menu.addAction(tr("Insérer un point d'arrêt…"), this, &ActionsPanel::insertStop)->setEnabled(p.action >= 0 && !playing_);
-    menu.addAction(tr("Insérer des tracés"))->setEnabled(false); // tracés : pas encore enregistrés
+    menu.addAction(tr("Insérer des tracés"), this, &ActionsPanel::insertPath)->setEnabled(p.action >= 0 && !playing_ && chosenPath && chosenPath());
     menu.addSeparator();
     menu.addAction(tr("Options d'action…"), this, &ActionsPanel::actionOptions)->setEnabled(idle && p.action >= 0);
     menu.addAction(tr("Options d'exécution…"), this, &ActionsPanel::playbackOptions);
     menu.addSeparator();
-    QAction* tools = menu.addAction(tr("Permettre l'enregistrement d'outil"));
+    // Les traits des outils de peinture et de retouche ; Photoshop les laisse de côté par défaut
+    QAction* tools = menu.addAction(tr("Permettre l'enregistrement d'outil"), this, [] { setToolRecording(!toolRecording()); });
     tools->setCheckable(true);
-    tools->setEnabled(false); // les tracés des outils ne sont pas enregistrés
+    tools->setChecked(toolRecording());
+    tools->setEnabled(!playing_);
     menu.addSeparator();
     menu.addAction(tr("Effacer toutes les actions"), this, [this] {
         if (QMessageBox::question(this, tr("Actions"), tr("Supprimer toutes les actions ?"), QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok) clearAll();

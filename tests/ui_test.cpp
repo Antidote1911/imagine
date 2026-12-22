@@ -37411,6 +37411,26 @@ private slots:
             drag(at(20, 20), at(60, 60));
             QCOMPARE(steps.size(), count);
             s->undo();
+            QMenu menu;
+            panel->fillMenu(menu);
+            const auto toggle = [&] {
+                for (QAction* one : menu.actions())
+                    if (one->text() == QStringLiteral("Permettre l'enregistrement d'outil")) return one->trigger();
+            };
+            toggle();
+            const auto off = qScopeGuard([] { ActionsPanel::setToolRecording(false); });
+            QVERIFY(ActionsPanel::toolRecording());
+            auto* list = layers->findChild<QListWidget*>();
+            QTRY_COMPARE(list->count(), s->doc().layerCount());
+            list->setCurrentRow(list->count() - 2); // annuler a rendu le calque de texte
+            QCOMPARE(s->doc().active(), 1);
+            const QImage bare = s->render();
+            w.tools().foreground = QColor(20, 60, 220);
+            drag(at(150, 100), at(175, 125));
+            QTRY_VERIFY(!canvas->isStroking());
+            QCOMPARE(kinds().back(), int(Kind::PaintStroke));
+            QVERIFY(s->render() != bare);
+            w.tools().foreground = QColor(250, 120, 10); // le trait garde sa couleur, le pot prend celle du moment
         }
         const std::vector<img::ActionStep> recorded = steps;
         QTRY_VERIFY(!canvas->isStroking());
@@ -37454,6 +37474,52 @@ private slots:
             }
         QCOMPARE(far, 0);
         for (CanvasWidget* c : {canvas, other}) c->session()->setUnsaved(false);
+    }
+
+    // « Insérer des tracés » : la forme du tracé choisi entre dans l'action, et devient le tracé de travail à la lecture
+    void insertPathStep()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        Session* s = canvas->session();
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Tracés"}}}});
+        panel->select({0, 0, -1});
+        const auto row = [&](bool& enabled, bool run) {
+            QMenu menu;
+            panel->fillMenu(menu);
+            for (QAction* one : menu.actions())
+                if (one->text() == QStringLiteral("Insérer des tracés")) {
+                    enabled = one->isEnabled();
+                    if (run) one->trigger();
+                    return;
+                }
+        };
+        bool enabled = true;
+        row(enabled, true);
+        QVERIFY(!enabled && panel->sets()[0].actions[0].steps.empty()); // aucun tracé choisi
+        s->selectMask(img::Mask::rect(100, 80, {10, 12, 40, 30}), QStringLiteral("Sélection"));
+        QVERIFY(s->workPathFromSelection(0.5));
+        const img::Path shape = *s->pathAt(s->activePath());
+        row(enabled, true);
+        QVERIFY(enabled);
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(1));
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("trace.atn"));
+        img::atn::Report report;
+        QVERIFY(panel->saveActions(file, 0, &report) && report.own.empty());
+        QVERIFY(panel->loadActions(file, true, &report));
+        Session* other = w.newDocument(100, 80, true)->session();
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(other->paths().size(), size_t(1));
+        QVERIFY(other->paths()[0].work);
+        const img::Path& got = other->paths()[0].path;
+        QCOMPARE(got.subpaths.size(), shape.subpaths.size());
+        const img::Rect a = img::pathMask(shape, 100, 80).bounds(), b = img::pathMask(got, 100, 80).bounds();
+        QVERIFY(a == b);
+        for (Session* one : {s, other}) one->setUnsaved(false);
     }
 
     // Actions Photoshop (.atn) : chargées, jouées, arrêtées à l'étape sans équivalent, réécrites

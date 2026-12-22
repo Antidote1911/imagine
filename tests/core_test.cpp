@@ -17381,8 +17381,13 @@ static void testActionsAtn()
         if (text) played({*text}, "Mk  ");
 
         // Un geste sans évènement fidèle : gardé tel quel pour Imagine, et signalé
-        shape.rule = FillRule::NonZero;
-        for (const Op& o : {atn::pathOp(shape), Op{.kind = K::ShowLayer, .v = {1, 2}, .text = "Ciel"}, Op{.kind = K::ShowLayer, .v = {1, 1}, .text = "Ciel"}, Op{.kind = K::Reorder, .v = {0, 1, 2}, .text = "Ciel"}, Op{.kind = K::EffectVisible, .v = {-1, 0, 1}},
+        Path plain; // un seul contour : les deux règles se valent, l'étape de Photoshop convient
+        plain.rule = FillRule::NonZero;
+        plain.subpaths.push_back({true, {Knot::corner(1, 2), Knot::corner(30, 4), Knot::corner(10, 40)}, PathOp::Combine});
+        played({atn::pathOp(plain)}, "setd");
+        plain.subpaths.push_back(plain.subpaths[0]);
+        plain.subpaths[1].op = PathOp::Join; // le même contour deux fois dans un composant : plein ou vide selon la règle
+        for (const Op& o : {atn::pathOp(plain), Op{.kind = K::ShowLayer, .v = {1, 2}, .text = "Ciel"}, Op{.kind = K::ShowLayer, .v = {1, 1}, .text = "Ciel"}, Op{.kind = K::Reorder, .v = {0, 1, 2}, .text = "Ciel"}, Op{.kind = K::EffectVisible, .v = {-1, 0, 1}},
                              Op{.kind = K::Crop, .v = {1, 2, 30, 40, 0, 2}}, Op{.kind = K::PaintStroke, .text = "e30="}}) {
             ActionStep s;
             s.command = kActionPhotoshopStep;

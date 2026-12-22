@@ -3087,7 +3087,26 @@ std::optional<GradientLook> gradientLook(const Op& o)
     return f ? std::optional(GradientLook{*f, static_cast<int>(std::lround(n[0])), static_cast<int>(n[1]), n[2] != 0}) : std::nullopt;
 }
 
-Op pathOp(const Path& p) { return {.kind = Op::Kind::SetPath, .v = {double(p.rule == FillRule::NonZero)}, .text = packed(listFromPath(p))}; }
+Op pathOp(const Path& p)
+{
+    // L'étape de Photoshop suit la règle pair-impair : un tracé que les deux règles remplissent pareil peut la prendre
+    bool own = p.rule == FillRule::NonZero;
+    if (own) {
+        std::array<double, 4> all{1e9, 1e9, -1e9, -1e9};
+        for (const Subpath& s : p.subpaths) {
+            const auto b = subpathBounds(s);
+            all = {std::min(all[0], b[0]), std::min(all[1], b[1]), std::max(all[2], b[2]), std::max(all[3], b[3])};
+        }
+        const double w = all[2] - all[0], h = all[3] - all[1];
+        if (w >= 0 && h >= 0 && w * h < 4e7 && std::max(std::abs(all[0]), std::abs(all[1])) < 1e6) {
+            const Rect r{static_cast<int>(std::floor(all[0])), static_cast<int>(std::floor(all[1])), static_cast<int>(w) + 2, static_cast<int>(h) + 2};
+            Path even = p;
+            even.rule = FillRule::EvenOdd;
+            own = pathCoverage(p, r) != pathCoverage(even, r);
+        }
+    }
+    return {.kind = Op::Kind::SetPath, .v = {double(own)}, .text = packed(listFromPath(p))};
+}
 
 std::optional<Path> path(const Op& o)
 {
