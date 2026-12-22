@@ -176,7 +176,7 @@ Session::Filter makeFilter(bool keepAlpha, FilterFn fn)
     return [keepAlpha, fn = std::move(fn)](img::Plane& plane, const img::FilterArea& doc, const img::Mask& sel) {
         if (fn.atBounds) {
             const auto render = fn.atBounds(doc, sel);
-            return img::applyFilter(plane, doc, sel, keepAlpha, render, false, fn.reach, fn.exact);
+            return img::applyFilter(plane, doc, sel, keepAlpha, render, false, fn.reach, fn.exactAtBounds ? fn.exactAtBounds(doc) : fn.exact);
         }
         return img::applyFilter(plane, doc, sel, keepAlpha, fn.fn, false, fn.reach, fn.exact);
     };
@@ -2422,6 +2422,8 @@ FilterFn pluginFilterFn(std::shared_ptr<img::plugin::Plugin> plugin, img::json::
     };
     FilterFn f([run](img::FloatImage& px, int w, int h, int x0, int y0) { run(px, {}, w, h, x0, y0); });
     if (plugin->filterFactory()) return f; // ses formules comptent en 256 niveaux
+    // Il lit le calque hors du document, et l'y change sauf s'il se limite à la zone de travail
+    f.reach = plugin->manifest().canvasArea ? img::FilterReach::Source : img::FilterReach::Layer;
     if (!plugin->manifest().layerCopy) {
         f.exact.samples = img::FilterSamples::Together; // les couches du document, comme PhotoCraft
         f.exact.native = run;
@@ -2453,17 +2455,20 @@ Session::Filter makePluginFilter(Session* session, FilterFn fn, std::shared_ptr<
     const int planes = session->filterPlanes();
     return [keepAlpha, planes, fn = std::move(fn), error, layerCopy, overlap](img::Plane& plane, const img::Rect& whole, const img::Mask& sel) {
         img::Rect doc = whole;
+        img::FilterReach reach = fn.reach;
         if (overlap >= 0 && !sel.empty()) {
             // Seule la sélection change : elle et le contexte que le module déclare suffisent
             const img::Rect b = sel.bounds();
-            const int x0 = std::max(whole.x, b.x - overlap), y0 = std::max(whole.y, b.y - overlap);
-            doc = {x0, y0, std::min(whole.right(), b.right() + overlap) - x0, std::min(whole.bottom(), b.bottom() + overlap) - y0};
+            if (reach != img::FilterReach::Canvas) doc = whole.united(plane.pixels.fillValue().a == 0 ? img::contentBounds(plane) : img::coverageBounds(plane));
+            reach = img::FilterReach::Canvas; // le contexte est déjà compris
+            const int x0 = std::max(doc.x, b.x - overlap), y0 = std::max(doc.y, b.y - overlap);
+            doc = {x0, y0, std::min(doc.right(), b.right() + overlap) - x0, std::min(doc.bottom(), b.bottom() + overlap) - y0};
             if (doc.w <= 0 || doc.h <= 0) return img::Rect{};
         }
         const auto before = plane.pixels; // tuiles partagées : sans copie des pixels
         tlsPlanes = planes;
-        const img::Rect changed = planes == 1 && fn.exact.native ? img::applyCoverageFilter(plane, doc, sel, fn.exact.native)
-                                                                  : img::applyFilter(plane, doc, sel, keepAlpha, fn.fn, layerCopy, fn.reach, fn.exact);
+        const img::Rect changed = planes == 1 && fn.exact.native ? img::applyCoverageFilter(plane, doc, sel, fn.exact.native, reach)
+                                                                  : img::applyFilter(plane, doc, sel, keepAlpha, fn.fn, layerCopy, reach, fn.exact);
         tlsPlanes = 4;
         if (error && error->has_value()) {
             plane.pixels = before;

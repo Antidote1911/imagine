@@ -64,7 +64,8 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
 
 // Un filtre sur un masque ou une couche alpha, à sa profondeur : native reçoit une seule couche (format.coverage)
 Rect applyCoverageFilter(Plane& mask, const Rect& docBounds, const Mask& selection,
-                         const std::function<void(std::vector<float>& px, PixelFormat format, int w, int h, int x0, int y0)>& native);
+                         const std::function<void(std::vector<float>& px, PixelFormat format, int w, int h, int x0, int y0)>& native,
+                         FilterReach reach = FilterReach::Canvas);
 
 // Noyau du flou gaussien de rayon radius (son écart type) : en dessous de 1, la largeur est choisie pour que
 // la variance soit exactement radius² (PhotoCraft, gaussian_blur_kernel)
@@ -135,7 +136,8 @@ void polarCoordinates(FloatImage& px, int w, int h, Rect frame, bool toPolar);  
 
 // Nuages entre la couleur de premier plan et celle d'arrière-plan (opaques) ; par différence, soustraits des
 // pixels (alpha gardé). Taille des nuages : le quart du plus grand côté de l'image
-void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const float fg[3], const float bg[3]);
+// frame : le cadre du motif (le document) dans px, quand px en dépasse ; vide, px entier
+void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const float fg[3], const float bg[3], Rect frame = {});
 // luma : luminance de chaque pixel (filterLuma)
 void facet(FloatImage& px, const std::vector<float>& luma, int w, int h); // Facettes : moyenne du quadrant 3 × 3 le plus uni
 inline void facet(FloatImage& px, int w, int h) { facet(px, filterLuma(px), w, h); }

@@ -10592,6 +10592,14 @@ static void testFilters()
     FloatImage dc = flat(64, 64, 0, 0, 0);
     img::clouds(dc, 64, 64, 3, true, black, white);
     CHECK(std::abs(dc[100 * 4] - cl[100 * 4]) < 1e-6f);
+    // Une image qui dépasse du document : le motif reste calé sur lui et continue autour ; un côté de 64 px boucle
+    FloatImage around = flat(80, 70, 0, 0, 0);
+    img::clouds(around, 80, 70, 3, true, black, white, {10, 6, 64, 64});
+    float apart = 0, wrap = 0;
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) apart = std::max(apart, std::abs(around[static_cast<size_t>((y + 6) * 80 + x + 10) * 4] - cl[static_cast<size_t>(y * 64 + x) * 4]));
+    for (int y = 0; y < 64; ++y) wrap = std::max(wrap, std::abs(around[static_cast<size_t>((y + 6) * 80) * 4] - cl[static_cast<size_t>(y * 64 + 54) * 4]));
+    CHECK(apart == 0 && wrap < 1e-5f);
     // Facettes, Fragmentation : un aplat reste un aplat
     FloatImage fa = flat(8, 8, 0.2f, 0.5f, 0.7f);
     img::facet(fa, 8, 8);
@@ -19348,6 +19356,44 @@ static void testFilterReach()
     l = make();
     CHECK((img::applyFilter(l, doc, img::Mask(), false, blur, false, img::FilterReach::Source) == doc));
     CHECK(l.pixelAt(-2, 5).r == 255 && l.pixelAt(0, 5).r == 51);
+    // Fluidité, Correction de l'objectif : le document seul est lu et changé
+    l = make();
+    CHECK((img::applyFilter(l, doc, img::Mask(), false, [](FloatImage& px, int w, int h, int x0, int) {
+        CHECK(w == 10 && h == 10 && x0 == 0);
+        for (float& v : px) v = 1;
+    }, false, img::FilterReach::Canvas) == doc));
+    CHECK(l.pixelAt(-1, 5).r == 0 && l.pixelAt(-10, 5).r == 255 && l.pixelAt(0, 5).r == 255 && l.pixelAt(10, 5).r == 0);
+    // Un masque blanc, noir sur 30 × 10 à cheval sur le document : même règle, et le fond du masque reste blanc
+    const auto coverage = [](std::vector<float>& px, PixelFormat, int w, int h, int x0, int) {
+        CHECK(w == 30 && h == 10 && x0 == -10);
+        for (int i = 0; i < w; ++i) px[static_cast<size_t>(i)] = static_cast<float>(i) / 51.f;
+    };
+    for (const img::SampleType depth : {img::SampleType::U8, img::SampleType::U16}) {
+        const auto mask = [depth] {
+            img::Plane m;
+            m.x = 5;
+            m.pixels.setFillValue({255, 255, 255, 255});
+            const std::vector<float> zero(300, 0.f);
+            img::writeCoverage(m.pixels, depth, {-15, 0, 30, 10}, zero.data());
+            return m;
+        };
+        img::Plane m = mask();
+        CHECK((img::coverageBounds(m) == Rect{-10, 0, 30, 10}));
+        CHECK((img::applyCoverageFilter(m, doc, {}, coverage, img::FilterReach::Layer) == Rect{-10, 0, 30, 10}));
+        CHECK(m.pixelAt(-9, 0).r == 5 && m.pixelAt(0, 0).r == 50 && m.pixelAt(19, 0).r == 145 && m.pixelAt(20, 0).r == 255 && m.pixelAt(-11, 0).r == 255);
+        m = mask();
+        CHECK((img::applyCoverageFilter(m, doc, {}, coverage, img::FilterReach::Source) == doc));
+        CHECK(m.pixelAt(-9, 0).r == 0 && m.pixelAt(9, 0).r == 95 && m.pixelAt(10, 0).r == 0);
+        m = mask();
+        CHECK((img::applyCoverageFilter(m, doc, img::Mask::rect(10, 10, {0, 0, 4, 10}), coverage, img::FilterReach::Layer) == doc));
+        CHECK(m.pixelAt(-1, 0).r == 0 && m.pixelAt(3, 0).r == 65 && m.pixelAt(4, 0).r == 0);
+        m = mask();
+        img::applyFilter(m, doc, {}, true, [](FloatImage& px, int w, int, int x0, int) {
+            CHECK(w == 30 && x0 == -10);
+            for (float& v : px) v = 1 - v;
+        }, false, img::FilterReach::Layer);
+        CHECK(m.pixelAt(-9, 0).r == 255 && m.pixelAt(19, 0).r == 255 && m.pixelAt(30, 0).r == 255);
+    }
     // Positions et trames données dans le repère du document : même résultat quand l'image s'agrandit
     const auto scene = [](int left) {
         FloatImage px(static_cast<size_t>(40 + left) * 30 * 4, 1.0f);

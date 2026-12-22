@@ -1090,16 +1090,17 @@ inline float lumaOf(const float* p)
 
 } // namespace
 
-void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const float fg[3], const float bg[3])
+void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const float fg[3], const float bg[3], Rect frame)
 {
     if (w <= 0 || h <= 0) return;
-    const uint32_t scale = std::clamp(static_cast<uint32_t>(std::max(w, h)), 64u, 2048u);
+    if (frame.empty()) frame = {0, 0, w, h};
+    const uint32_t scale = std::clamp(static_cast<uint32_t>(std::max(frame.w, frame.h)), 64u, 2048u);
     const auto period = [](int v) -> uint32_t { return v >= 2 && (v & (v - 1)) == 0 ? static_cast<uint32_t>(v) : 0; };
-    const uint32_t px0 = period(w), py0 = period(h);
+    const uint32_t px0 = period(frame.w), py0 = period(frame.h);
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
-            const float t = cloudsValue(static_cast<float>(x), static_cast<float>(y), scale, seed, px0, py0);
+            const float t = cloudsValue(static_cast<float>(x - frame.x), static_cast<float>(y - frame.y), scale, seed, px0, py0);
             float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
             for (int c = 0; c < 3; ++c) {
                 const float v = fg[c] + (bg[c] - fg[c]) * t;
@@ -2120,26 +2121,43 @@ std::array<float, 4> filterColor(const DocumentColor& c, const std::array<float,
     return {p[0], p[1], p[2], p[3]};
 }
 
+// Ce que lit un filtre du calque ou du masque, selon reach. Au-delà de 64 Mpx (1 Go de flottants), un calque qui dépasse
+// n'est filtré que dans le document.
+static Rect readArea(const Plane& layer, const Rect& docBounds, FilterReach reach)
+{
+    if (reach == FilterReach::Canvas) return docBounds;
+    const Rect all = docBounds.united(layer.pixels.fillValue().a == 0 ? contentBounds(layer) : coverageBounds(layer));
+    return static_cast<int64_t>(all.w) * all.h <= std::max<int64_t>(int64_t{1} << 26, static_cast<int64_t>(docBounds.w) * docBounds.h) ? all : docBounds;
+}
+
 Rect applyCoverageFilter(Plane& mask, const Rect& docBounds, const Mask& selection,
-                         const std::function<void(std::vector<float>&, PixelFormat, int, int, int, int)>& native)
+                         const std::function<void(std::vector<float>&, PixelFormat, int, int, int, int)>& native, FilterReach reach)
 {
     if (docBounds.empty()) return {};
-    const Rect area = docBounds.translated(-mask.x, -mask.y);
+    const Rect read = readArea(mask, docBounds, reach), written = reach == FilterReach::Layer && selection.empty() ? read : docBounds;
+    const Rect area = read.translated(-mask.x, -mask.y);
     const auto w = static_cast<size_t>(area.w), h = static_cast<size_t>(area.h);
     const SampleType sample = mask.pixels.color() ? mask.pixels.color()->format.sample : SampleType::U8;
     std::vector<float> before(w * h);
     for (size_t y = 0; y < h; ++y) readCoverage(mask.pixels, area.x, area.y + static_cast<int>(y), area.w, &before[y * w]);
     std::vector<float> px = before;
-    native(px, {ColorMode::Grayscale, sample, true}, area.w, area.h, docBounds.x, docBounds.y);
+    native(px, {ColorMode::Grayscale, sample, true}, area.w, area.h, read.x, read.y);
     if (!selection.empty()) {
         std::vector<uint8_t> cover(w);
         for (size_t y = 0; y < h; ++y) {
-            selection.readRow(docBounds.y + static_cast<int>(y), docBounds.x, area.w, cover.data());
+            selection.readRow(read.y + static_cast<int>(y), read.x, area.w, cover.data());
             for (size_t x = 0, i = y * w; x < w; ++x, ++i) px[i] = before[i] + (px[i] - before[i]) * (static_cast<float>(cover[x]) / 255.f);
         }
     }
-    writeCoverage(mask.pixels, sample, area, px.data());
-    return docBounds;
+    if (written != read) { // le contexte lu autour garde ses valeurs
+        std::vector<float> part(static_cast<size_t>(written.w) * static_cast<size_t>(written.h));
+        for (int y = 0; y < written.h; ++y)
+            std::copy_n(&px[static_cast<size_t>(y + written.y - read.y) * w + static_cast<size_t>(written.x - read.x)], written.w,
+                        &part[static_cast<size_t>(y) * static_cast<size_t>(written.w)]);
+        px = std::move(part);
+    }
+    writeCoverage(mask.pixels, sample, written.translated(-mask.x, -mask.y), px.data());
+    return written;
 }
 
 Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
@@ -2147,12 +2165,7 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
 {
     // Les filtres de voisinage lisent toute l'image, et ce qui en dépasse selon reach ; la sélection dose le résultat
     if (docBounds.empty()) return {};
-    Rect read = docBounds;
-    if (reach != FilterReach::Canvas && layer.pixels.fillValue().a == 0) {
-        // Au-delà de 64 Mpx (1 Go de flottants), un calque qui dépasse n'est filtré que dans le document
-        const Rect all = docBounds.united(contentBounds(layer));
-        if (static_cast<int64_t>(all.w) * all.h <= std::max<int64_t>(int64_t{1} << 26, static_cast<int64_t>(docBounds.w) * docBounds.h)) read = all;
-    }
+    const Rect read = readArea(layer, docBounds, reach);
     const bool masked = !selection.empty();
     const Rect written = reach == FilterReach::Layer && !masked ? read : docBounds;
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color(); c && exact.samples != FilterSamples::Image) {

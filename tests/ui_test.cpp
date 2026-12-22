@@ -40581,6 +40581,19 @@ private slots:
         img::readNative(s->doc().layer(0).pixels, s->doc().color, {10, 10, 1, 1}, v.data());
         const std::array<float, 5> want{.8766f, .7655f, .6544f, .1f, 1.f};
         for (size_t c = 0; c < 5; ++c) QVERIFY2(std::abs(v[c] - want[c]) < 3e-5f, qPrintable(QString::number(v[c])));
+        // Un calque qui dépasse du document : le module le change aussi dehors, sauf avec une sélection
+        const auto beyond = [] {
+            img::Plane layer;
+            layer.pixels.fillRect({-20, 0, 60, 40}, {10, 20, 30, 255});
+            return layer;
+        };
+        img::Plane wide = beyond();
+        const auto inverted = pluginFilterFn(plugin, img::json::Value::object(), QSize(20, 20), error);
+        QCOMPARE(makePluginFilter(s, inverted, error)(wide, img::Rect{0, 0, 20, 20}, {}), (img::Rect{-20, 0, 60, 40}));
+        QVERIFY(wide.pixelAt(-15, 5).r == 245 && wide.pixelAt(5, 5).r == 245 && wide.pixelAt(35, 35).b == 225);
+        wide = beyond();
+        makePluginFilter(s, inverted, error, false, 0)(wide, img::Rect{0, 0, 20, 20}, img::Mask::rect(20, 20, {0, 0, 10, 10}));
+        QVERIFY(wide.pixelAt(-15, 5).r == 10 && wide.pixelAt(5, 5).r == 245 && wide.pixelAt(15, 5).r == 10);
         // Une copie du calque (extension d'Imagine) reçoit toujours du RVB : Retouche beauté marche en CMJN et en 32 bits
         QFile beauty(QStringLiteral(IMAGINE_TEST_FIXTURES "/../../examples/plugins/beauty-retouch-c/beauty-retouch.wasm"));
         QVERIFY(beauty.open(QIODevice::ReadOnly));

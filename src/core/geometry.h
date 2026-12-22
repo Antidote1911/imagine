@@ -17,6 +17,8 @@ enum class Turn : uint8_t { Rotate180, Rotate90Cw, Rotate90Ccw, FlipHorizontal, 
 
 // Rectangle exact des pixels non transparents du calque, dans le document (vide si le calque est vide).
 Rect contentBounds(const Plane& layer);
+// Pour un masque ou une couche alpha : rectangle des valeurs qui diffèrent de celle du fond.
+Rect coverageBounds(const Plane& mask);
 
 // Le document devient le rectangle r (qui peut dépasser du document : la zone de travail s'agrandit).
 // deletePixels : ce qui sort du nouveau document est supprimé des calques, sinon gardé hors champ.

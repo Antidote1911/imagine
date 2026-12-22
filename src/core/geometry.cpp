@@ -10,6 +10,8 @@
 #include "pixelsource.h"
 
 #include <algorithm>
+#include <array>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -548,6 +550,29 @@ Rect contentBounds(const Plane& layer)
     }
     if (!any) return {};
     return {x0 + layer.x, y0 + layer.y, x1 - x0 + 1, y1 - y0 + 1};
+}
+
+Rect coverageBounds(const Plane& mask)
+{
+    const float fill = mask.pixels.fillValue().r / 255.f;
+    int x0 = INT_MAX, y0 = INT_MAX, x1 = INT_MIN, y1 = INT_MIN;
+    std::array<float, kTile> row;
+    for (const auto& [key, t] : mask.pixels.tiles()) {
+        const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
+        for (int y = 0; y < kTile; ++y) {
+            readCoverage(mask.pixels, ox, oy + y, kTile, row.data());
+            const auto differs = [fill](float v) { return v != fill; };
+            const auto a = std::find_if(row.begin(), row.end(), differs);
+            if (a == row.end()) continue;
+            const auto b = std::find_if(row.rbegin(), row.rend(), differs);
+            x0 = std::min(x0, ox + static_cast<int>(a - row.begin()));
+            x1 = std::max(x1, ox + kTile - static_cast<int>(b - row.rbegin()));
+            y0 = std::min(y0, oy + y);
+            y1 = std::max(y1, oy + y + 1);
+        }
+    }
+    if (x1 <= x0) return {};
+    return {x0 + mask.x, y0 + mask.y, x1 - x0, y1 - y0};
 }
 
 void cropDocument(Document& doc, Rect r, bool deletePixels)

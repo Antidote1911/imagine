@@ -10755,11 +10755,22 @@ void MainWindow::renderClouds(bool difference)
                                   static_cast<float>(tools_.foreground.blueF())};
     const std::array<float, 3> bg{static_cast<float>(tools_.background.redF()), static_cast<float>(tools_.background.greenF()),
                                   static_cast<float>(tools_.background.blueF())};
-    quickFilter(difference ? tr("Nuages par différence") : tr("Nuages"), {[=](img::FloatImage& px, int w, int h, int, int) {
-        img::clouds(px, w, h, seed, difference, fg.data(), bg.data());
-    }, img::FilterReach::Canvas, {img::FilterSamples::Rgb, [=](img::FloatImage& px, img::FloatImage&, const img::DocumentColor& c, int w, int h, int, int) {
-        img::clouds(px, w, h, seed, difference, img::documentRgb(&c, fg).data(), img::documentRgb(&c, bg).data());
-    }, {}}});
+    // Le motif suit le document (ou l'objet dynamique) ; la différence change aussi le calque qui en dépasse
+    FilterFn fn;
+    fn.reach = difference ? img::FilterReach::Layer : img::FilterReach::Canvas;
+    fn.atBounds = [=](const img::FilterArea& area, const img::Mask&) {
+        return [=, frame = img::Rect(area)](img::FloatImage& px, int w, int h, int x0, int y0) {
+            img::clouds(px, w, h, seed, difference, fg.data(), bg.data(), frame.translated(-x0, -y0));
+        };
+    };
+    fn.exactAtBounds = [=](const img::FilterArea& area) {
+        return img::FilterExact{img::FilterSamples::Rgb,
+                                [=, frame = img::Rect(area)](img::FloatImage& px, img::FloatImage&, const img::DocumentColor& c, int w, int h, int x0, int y0) {
+                                    img::clouds(px, w, h, seed, difference, img::documentRgb(&c, fg).data(), img::documentRgb(&c, bg).data(),
+                                                frame.translated(-x0, -y0));
+                                }, {}};
+    };
+    quickFilter(difference ? tr("Nuages par différence") : tr("Nuages"), std::move(fn));
 }
 
 void MainWindow::repeatFilter()
