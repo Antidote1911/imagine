@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 
+class QObject;
 class QWidget;
 class QPainter;
 
@@ -23,7 +24,7 @@ struct Source {
     std::function<std::optional<QPointF>(QPoint global)> docPointF; // le point du document, sans arrondi
     std::function<QWidget*()> view;                               // la vue (reçoit la molette pendant un glisser)
 };
-void setSource(Source s);
+void setSource(QObject* owner, Source s); // jusqu'à la destruction de owner ; la fenêtre précédente reprend alors la main
 int sampleSize();
 
 // Les touches du clic suivent celui-ci, même si la prise de focus d'une fenêtre a changé le clavier.

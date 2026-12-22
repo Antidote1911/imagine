@@ -21,14 +21,23 @@
 #endif
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace imagepick {
 namespace {
 
-Source& source()
+// Une par fenêtre principale ouverte ; la dernière ouverte sert
+std::vector<std::pair<QObject*, Source>>& sources()
 {
-    static Source s;
+    static std::vector<std::pair<QObject*, Source>> s;
     return s;
+}
+
+const Source& source()
+{
+    static const Source none;
+    return sources().empty() ? none : sources().back().second;
 }
 
 // Sur X11 sans compositeur, une fenêtre transparente est noire. Reprendre alors le
@@ -309,7 +318,11 @@ void dragAt(QWidget* dialog, QPoint from, QPoint to, Qt::KeyboardModifiers mods)
     o->releaseAt(to);
 }
 
-void setSource(Source s) { source() = std::move(s); }
+void setSource(QObject* owner, Source s)
+{
+    sources().emplace_back(owner, std::move(s));
+    QObject::connect(owner, &QObject::destroyed, [owner] { std::erase_if(sources(), [owner](const auto& entry) { return entry.first == owner; }); });
+}
 
 int sampleSize() { return source().sampleSize ? std::max(1, source().sampleSize()) : 1; }
 

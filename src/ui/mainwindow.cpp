@@ -1219,7 +1219,7 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::thumbnailClicked, propertiesPanel_, &PropertiesPanel::showLayerMask);
     propertiesPanel_->setAdjustmentEditor([this](QWidget* host, int index) { buildAdjustmentEditor(host, index); });
     // Pipettes des réglages : la vue de l'image active
-    imagepick::setSource({[this]() -> QRect {
+    imagepick::setSource(this, {[this]() -> QRect {
                               CanvasWidget* c = currentCanvas();
                               return c && c->isVisible() ? QRect(c->mapToGlobal(QPoint(0, 0)), c->size()) : QRect();
                           },

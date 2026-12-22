@@ -714,6 +714,39 @@
         <source>Actions vidéo</source>
         <translation>Video Actions</translation>
     </message>
+    <message>
+        <source>L&apos;étape de Photoshop « %1 » n&apos;a pas d&apos;équivalent dans Imagine.</source>
+        <translation>The Photoshop step “%1” has no equivalent in Imagine.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n étape(s) n&apos;ont pas d&apos;équivalent dans Imagine. Elles sont conservées, et la lecture s&apos;y arrêtera tant qu&apos;elles sont activées.</source>
+        <translation>
+            <numerusform>%n step has no equivalent in Imagine. It is kept, and playback will stop there while it is enabled.</numerusform>
+            <numerusform>%n steps have no equivalent in Imagine. They are kept, and playback will stop there while they are enabled.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n étape(s) sont propres à Imagine : Photoshop ne saura pas les exécuter.</source>
+        <translation>
+            <numerusform>%n step is specific to Imagine: Photoshop will not be able to play it.</numerusform>
+            <numerusform>%n steps are specific to Imagine: Photoshop will not be able to play them.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>… et %n autre(s)</source>
+        <translation>
+            <numerusform>… and %n more</numerusform>
+            <numerusform>… and %n more</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Actions Photoshop (*.atn)</source>
+        <translation>Photoshop Actions (*.atn)</translation>
+    </message>
+    <message>
+        <source>Actions (*.atn *.json)</source>
+        <translation>Actions (*.atn *.json)</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -1308,6 +1341,10 @@
         <source>MonFichier</source>
         <translation>MyFile</translation>
     </message>
+    <message>
+        <source>Choisissez un dossier pour la sortie du droplet…</source>
+        <translation>Choose a folder for the droplet output…</translation>
+    </message>
 </context>
 <context>
     <name>BlendIfSlider</name>
@@ -1535,6 +1572,33 @@
     <message>
         <source>Le nom raccourci de ce groupe est déjà utilisé.</source>
         <translation>The shortened group name is already in use.</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas un fichier ordinaire.</source>
+        <translation>“%1” is not a regular file.</translation>
+    </message>
+    <message>
+        <source>Pointes à poils</source>
+        <translation>Bristle tips</translation>
+    </message>
+    <message>
+        <source>Pointes érodables</source>
+        <translation>Erodible tips</translation>
+    </message>
+    <message>
+        <source>Pointes d&apos;aérographe</source>
+        <translation>Airbrush tips</translation>
+    </message>
+    <message>
+        <source>« %1 »</source>
+        <translation>“%1”</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 non prises en charge, %n forme(s) ignorée(s) : %2.</source>
+        <translation>
+            <numerusform>%1 not supported, %n brush skipped: %2.</numerusform>
+            <numerusform>%1 not supported, %n brushes skipped: %2.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -5565,6 +5629,66 @@ or drop a file in the window.</translation>
     <message>
         <source>Annuler</source>
         <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Position :</source>
+        <translation>Location:</translation>
+    </message>
+    <message>
+        <source>Altitude :</source>
+        <translation>Altitude:</translation>
+    </message>
+    <message>
+        <source>Direction de l&apos;image :</source>
+        <translation>Image Direction:</translation>
+    </message>
+    <message>
+        <source>Destination :</source>
+        <translation>Destination:</translation>
+    </message>
+    <message>
+        <source>Relèvement :</source>
+        <translation>Bearing:</translation>
+    </message>
+    <message>
+        <source>Distance :</source>
+        <translation>Distance:</translation>
+    </message>
+    <message>
+        <source>Horodatage (GMT) :</source>
+        <translation>Time Stamp (GMT):</translation>
+    </message>
+    <message>
+        <source>Déplacement du récepteur :</source>
+        <translation>Receiver Movement:</translation>
+    </message>
+    <message>
+        <source>Méthode de traitement :</source>
+        <translation>Processing Method:</translation>
+    </message>
+    <message>
+        <source>Système géodésique :</source>
+        <translation>Geodetic Datum:</translation>
+    </message>
+    <message>
+        <source>Informations sur la zone :</source>
+        <translation>Area Information:</translation>
+    </message>
+    <message>
+        <source>Correction différentielle :</source>
+        <translation>Differential Correction:</translation>
+    </message>
+    <message>
+        <source>Version des balises :</source>
+        <translation>Tag Version:</translation>
+    </message>
+    <message>
+        <source>Position du sujet</source>
+        <translation>Subject location</translation>
+    </message>
+    <message>
+        <source>Position de l&apos;appareil photo</source>
+        <translation>Camera location</translation>
     </message>
 </context>
 <context>
@@ -13852,6 +13976,56 @@ Do you want to continue?</translation>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : Imagine ne peut pas le calculer.</source>
         <translation>The “%1” smart filter is not supported, so Imagine cannot render it.</translation>
     </message>
+    <message>
+        <source>Cliquez et faites glisser pour repositionner le motif.</source>
+        <translation>Click and drag to reposition the pattern.</translation>
+    </message>
+    <message>
+        <source>Exportation de l&apos;ensemble de données %1 sur %2 : %3</source>
+        <translation>Exporting data set %1 of %2: %3</translation>
+    </message>
+    <message>
+        <source>L&apos;ensemble de données « %1 » n&apos;a pas pu être appliqué : une image de remplacement est introuvable. Continuer avec l&apos;ensemble suivant ?</source>
+        <translation>Data set “%1” could not be applied: a replacement image is missing. Continue with the next data set?</translation>
+    </message>
+    <message numerus="yes">
+        <source>Exportation arrêtée : %n fichier(s) écrit(s) dans %1</source>
+        <translation>
+            <numerusform>Export stopped: %n file written to %1</numerusform>
+            <numerusform>Export stopped: %n files written to %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n fichier(s) écrit(s) ; ensembles ignorés : %1</source>
+        <translation>
+            <numerusform>%n file written; data sets skipped: %1</numerusform>
+            <numerusform>%n files written; data sets skipped: %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas un fichier ordinaire.</source>
+        <translation>“%1” is not a regular file.</translation>
+    </message>
+    <message>
+        <source>Réglage</source>
+        <translation>Adjustment</translation>
+    </message>
+    <message>
+        <source>Sélection elliptique</source>
+        <translation>Elliptical Marquee</translation>
+    </message>
+    <message>
+        <source>Sélection rectangulaire</source>
+        <translation>Rectangular Marquee</translation>
+    </message>
+    <message>
+        <source>« %1 » contient déjà le résultat de « %2 »</source>
+        <translation>“%1” already holds the result of “%2”</translation>
+    </message>
+    <message>
+        <source>« %1 » ne contient pas l&apos;assemblage de ce document : il n&apos;est pas remplacé. Choisissez une autre destination ou déplacez ce dossier.</source>
+        <translation>“%1” does not hold the package of this document, so it is not replaced. Choose another destination or move that folder.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -18493,6 +18667,14 @@ Do you want to continue?</translation>
     <message>
         <source>L&apos;image dépasse de la zone imprimable du papier.</source>
         <translation>The image extends beyond the printable area of the paper.</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Border</translation>
     </message>
 </context>
 <context>
@@ -27805,6 +27987,50 @@ Do you want to continue?</translation>
         <source>Ensemble de données %1</source>
         <translation>Data Set %1</translation>
     </message>
+    <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
+        <source>Calque : le calque que pilotent les variables ci-dessous.</source>
+        <translation>Layer: the layer driven by the variables below.</translation>
+    </message>
+    <message>
+        <source>Visibilité : affiche ou masque le calque pour chaque ensemble de données.</source>
+        <translation>Visibility: shows or hides the layer for each data set.</translation>
+    </message>
+    <message>
+        <source>Remplacement de texte : change le texte du calque pour chaque ensemble de données.</source>
+        <translation>Text Replacement: changes the layer’s text for each data set.</translation>
+    </message>
+    <message>
+        <source>Remplacement des pixels : remplace les pixels du calque par ceux d&apos;un fichier image pour chaque ensemble de données.</source>
+        <translation>Pixel Replacement: replaces the layer’s pixels with those of an image file for each data set.</translation>
+    </message>
+    <message>
+        <source>Nom : le nom de la variable, celui de sa colonne dans un fichier importé.</source>
+        <translation>Name: the variable’s name, which is its column in an imported file.</translation>
+    </message>
+    <message>
+        <source>Adapter : met toute l&apos;image à l&apos;échelle dans le calque sans changer ses proportions.</source>
+        <translation>Fit: scales the whole image into the layer without changing its proportions.</translation>
+    </message>
+    <message>
+        <source>Remplir : met l&apos;image à l&apos;échelle en gardant ses proportions pour couvrir le calque. Des pixels peuvent dépasser de ses bords.</source>
+        <translation>Fill: scales the image proportionally to cover the layer. Some pixels may extend past its edges.</translation>
+    </message>
+    <message>
+        <source>Tel quel : garde la taille d&apos;origine de l&apos;image, même si elle dépasse du calque.</source>
+        <translation>As Is: keeps the image’s original size, even if it extends past the layer.</translation>
+    </message>
+    <message>
+        <source>Conformer : étire l&apos;image à la largeur et à la hauteur exactes du calque.</source>
+        <translation>Conform: stretches the image to the layer’s exact width and height.</translation>
+    </message>
+    <message>
+        <source>Avec les variables, chaque ensemble de données commande la visibilité, le texte ou les pixels de remplacement d&apos;un calque.</source>
+        <translation>With variables, each data set controls a layer’s visibility, text or replacement pixels.</translation>
+    </message>
 </context>
 <context>
     <name>WideAngleDialog</name>
@@ -30484,6 +30710,66 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Ce document ne comporte pas de calque de réglage.</source>
         <translation>This document has no adjustment layers.</translation>
+    </message>
+    <message>
+        <source>N</source>
+        <translation>N</translation>
+    </message>
+    <message>
+        <source>S</source>
+        <translation>S</translation>
+    </message>
+    <message>
+        <source>E</source>
+        <translation>E</translation>
+    </message>
+    <message>
+        <source>O</source>
+        <translation>W</translation>
+    </message>
+    <message>
+        <source>sous le niveau de la mer</source>
+        <translation>below sea level</translation>
+    </message>
+    <message>
+        <source>(nord géographique)</source>
+        <translation>(true north)</translation>
+    </message>
+    <message>
+        <source>(nord magnétique)</source>
+        <translation>(magnetic north)</translation>
+    </message>
+    <message>
+        <source>miles</source>
+        <translation>miles</translation>
+    </message>
+    <message>
+        <source>milles marins</source>
+        <translation>nautical miles</translation>
+    </message>
+    <message>
+        <source>nœuds</source>
+        <translation>knots</translation>
+    </message>
+    <message>
+        <source>cap %1</source>
+        <translation>heading %1</translation>
+    </message>
+    <message>
+        <source>Aucune correction</source>
+        <translation>No correction</translation>
+    </message>
+    <message>
+        <source>Correction appliquée</source>
+        <translation>Correction applied</translation>
+    </message>
+    <message>
+        <source>Fichier d&apos;actions illisible.</source>
+        <translation>Unreadable actions file.</translation>
+    </message>
+    <message>
+        <source>Actions Photoshop</source>
+        <translation>Photoshop Actions</translation>
     </message>
 </context>
 <context>
