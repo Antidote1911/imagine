@@ -304,6 +304,12 @@ private slots:
     // rouvrir sa boîte.
     void cleanup()
     {
+        // Un bouton laissé enfoncé suspend les panneaux au bord de l'écran dans les essais suivants
+        if (const Qt::MouseButtons held = QApplication::mouseButtons(); held != Qt::NoButton) {
+            QWidget dummy;
+            for (Qt::MouseButton b : {Qt::LeftButton, Qt::RightButton, Qt::MiddleButton})
+                if (held & b) QTest::mouseRelease(&dummy, b);
+        }
         QSettings().remove(QStringLiteral("window"));
         QSettings().remove(QStringLiteral("taskBar")); // la barre des tâches masquée par un essai le resterait
         if (QGuiApplication::keyboardModifiers() == Qt::NoModifier) return;
