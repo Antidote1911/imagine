@@ -13,13 +13,13 @@
 #include "actionrecorder.h"
 #include "core/psd/atn.h"
 
+#include <QDialog>
 #include <QPointer>
 #include <QSet>
 #include <QWidget>
 #include <functional>
 #include <optional>
 
-class QDialog;
 class QLabel;
 class QStackedWidget;
 class QToolButton;
