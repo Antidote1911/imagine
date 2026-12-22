@@ -778,6 +778,10 @@ static bool mergeStep(img::ActionStep& last, const img::ActionStep& step, record
     img::atn::Op op = b[0];
     if (merge == recorder::Merge::Replace) {
         if ((a[0].v[0] >= 0) != (op.v[0] >= 0) || (a[0].v[1] >= 0) != (op.v[1] >= 0)) return false;
+    } else if (op.kind == recorder::Kind::CopySelected) {
+        if (a[0].v[2] != op.v[2]) return false;
+        op.v[0] += a[0].v[0];
+        op.v[1] += a[0].v[1];
     } else {
         for (const size_t k : {0, 1, 2, 5})
             if (a[0].v[k] != op.v[k]) return false;
@@ -796,7 +800,7 @@ void ActionsPanel::addStep(const img::ActionStep& step, recorder::Merge merge)
     if (!listening()) return;
     auto& steps = sets_[static_cast<size_t>(recordAt_.set)].actions[static_cast<size_t>(recordAt_.action)].steps;
     const int count = static_cast<int>(steps.size()), at = recordAt_.step >= 0 ? std::min(recordAt_.step + 1, count) : count;
-    const bool merged = merge != recorder::Merge::None && mergeable_ && at > 0 && mergeStep(steps[static_cast<size_t>(at - 1)], step, merge);
+    const bool merged = merge != recorder::Merge::None && merge != recorder::Merge::Start && mergeable_ && at > 0 && mergeStep(steps[static_cast<size_t>(at - 1)], step, merge);
     if (!merged) {
         steps.insert(steps.begin() + at, step);
         if (recordAt_.step >= 0) recordAt_.step = at;

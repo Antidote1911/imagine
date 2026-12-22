@@ -22960,6 +22960,167 @@ private slots:
         QVERIFY(d.layer(0).background);
     }
 
+    // Les pixels déplacés flottent jusqu'à la désélection ou au changement d'outil (PhotoCraft float_cmds.rs)
+    void floatingPixels_data()
+    {
+        QTest::addColumn<int>("depth");
+        QTest::newRow("8 bits") << 8;
+        QTest::newRow("16 bits") << 16;
+    }
+
+    void floatingPixels()
+    {
+        QFETCH(int, depth);
+        using Kind = img::atn::Op::Kind;
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        // Un fond rayé, et un carré dégradé à déplacer par-dessus
+        const auto fresh = [&] {
+            CanvasWidget* c = w.newDocument(100, 60, true);
+            Session* s = c->session();
+            if (depth == 16) w.command(QStringLiteral("image.mode.bits16"))->trigger();
+            s->addLayer();
+            for (int x = 0; x < 100; ++x) s->doc().layer(1).pixels.fillRect({x, 0, 1, 60}, {static_cast<uint8_t>(2 * x), 90, static_cast<uint8_t>(x % 2 ? 200 : 20), 255});
+            s->notifyPixels(QRect(0, 0, 100, 60));
+            s->commit(QStringLiteral("Rayures"));
+            s->combineSelection(img::Mask::rect(100, 60, {10, 10, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            return c;
+        };
+        CanvasWidget* canvas = fresh();
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("view.snap"))->trigger();
+        w.tools().move.autoSelect = false;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            for (int i = 1; i <= 4; ++i) {
+                const QPointF p = QPointF(from) + QPointF(to - from) * i / 4;
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
+        };
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        const QImage start = s->render();
+        const auto hole = [&](const QImage& i) { return i.pixelColor(15, 15).alpha() == 0 || i.pixelColor(15, 15) == QColor(Qt::white); };
+        const auto moved = [&](int dx, int dy) { // le calque d'origine, le trou, et la pièce entière à sa place
+            QImage out = start;
+            for (int y = 10; y < 30; ++y)
+                for (int x = 10; x < 30; ++x) out.setPixelColor(x, y, Qt::white);
+            for (int y = 10; y < 30; ++y)
+                for (int x = 10; x < 30; ++x)
+                    if (out.rect().contains(x + dx, y + dy)) out.setPixelColor(x + dx, y + dy, start.pixelColor(x, y));
+            return out;
+        };
+        w.setTool(Tool::Move);
+        const int states = s->history().count();
+        // Un premier déplacement, puis un deuxième : le fond recouvert revient, un seul état
+        drag(at(20, 20), at(50, 25));
+        QCOMPARE(s->render(), moved(30, 5));
+        QVERIFY(hole(s->render()));
+        QVERIFY(s->hasFloatingPixels());
+        drag(at(50, 25), at(70, 30));
+        QCOMPARE(s->render(), moved(50, 10));
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(label(), QStringLiteral("Déplacement"));
+        // À moitié puis tout à fait hors du document : la pièce revient entière
+        drag(at(70, 30), at(90, 30));
+        QCOMPARE(s->render(), moved(70, 10));
+        QCOMPARE(s->doc().selection().bounds().w, 20);
+        canvas->setFocus();
+        for (int i = 0; i < 3; ++i) QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(s->render(), moved(100, 10));
+        QVERIFY(!s->doc().hasSelection() && s->hasFloatingPixels());
+        for (int i = 0; i < 8; ++i) QTest::keyClick(canvas, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(s->render(), moved(20, 10));
+        QCOMPARE(s->doc().selection().bounds().w, 20);
+        QCOMPARE(s->history().count(), states + 1);
+        // Revenue à sa place : les pixels d'origine
+        drag(at(40, 30), at(20, 20));
+        QCOMPARE(s->render(), start);
+        drag(at(20, 20), at(40, 30));
+        QCOMPARE(s->render(), moved(20, 10));
+        // Annuler la remet où elle a été coupée ; rétablir ne la fait plus flotter
+        s->undo();
+        QCOMPARE(s->render(), start);
+        QCOMPARE(s->doc().selection().bounds().x, 10);
+        s->redo();
+        QCOMPARE(s->render(), moved(20, 10));
+        QVERIFY(!s->hasFloatingPixels());
+        s->undo();
+
+        // Changer d'outil la pose : le déplacement suivant recoupe, dans un nouvel état
+        drag(at(20, 20), at(60, 20));
+        w.setTool(Tool::RectMarquee);
+        QVERIFY(!s->hasFloatingPixels());
+        w.setTool(Tool::Move);
+        drag(at(60, 20), at(80, 20));
+        QCOMPARE(s->history().count(), states + 2);
+        QVERIFY(s->render() != moved(60, 0));
+        QCOMPARE(s->render().pixelColor(55, 20), QColor(Qt::white)); // un trou où elle avait été posée
+        s->undo();
+        s->undo();
+        QCOMPARE(s->render(), start);
+        // Entrée, l'enregistrement, une peinture, une désélection la posent aussi
+        const std::vector<std::function<void()>> drops{
+            [&] { QTest::keyClick(canvas, Qt::Key_Return); }, [&] { s->markSaved(QStringLiteral("/tmp/essai.png")); },
+            [&] {
+                img::FillOptions fo;
+                s->fill({255, 0, 0, 255}, fo, QStringLiteral("Remplir"));
+            },
+            [&] { s->deselect(); }};
+        for (const auto& drop : drops) {
+            const int from = s->history().index();
+            drag(at(20, 20), at(60, 20));
+            QVERIFY(s->hasFloatingPixels());
+            drop();
+            QVERIFY(!s->hasFloatingPixels());
+            while (s->history().index() > from) s->undo();
+            QCOMPARE(s->render(), start);
+        }
+
+        // Alt : la copie flotte à son tour, l'original reste ; un état de plus pour elle
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Pièce"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        const int from = s->history().count();
+        drag(at(20, 20), at(40, 40), Qt::AltModifier);
+        drag(at(40, 40), at(60, 40));
+        const QImage copied = s->render();
+        QCOMPARE(copied.copy(10, 10, 20, 20), start.copy(10, 10, 20, 20));
+        QCOMPARE(copied.copy(50, 30, 20, 20), start.copy(10, 10, 20, 20));
+        QCOMPARE(copied.copy(30, 30, 20, 20), start.copy(30, 30, 20, 20));
+        QVERIFY(s->history().index() <= from);
+        // L'action : une étape par pièce, du décalage total ; une pièce recoupée ouvre la sienne
+        QCOMPARE(steps.size(), size_t(1));
+        QCOMPARE(int(img::atn::op(steps[0].values)->kind), int(Kind::CopySelected));
+        QCOMPARE(img::atn::op(steps[0].values)->v[0], 40.0);
+        w.setTool(Tool::RectMarquee);
+        w.setTool(Tool::Move);
+        drag(at(60, 40), at(70, 20));
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QCOMPARE(steps.size(), size_t(2));
+        QCOMPARE(img::atn::op(steps[1].values)->v[3], 12.0);
+        QCOMPARE(img::atn::op(steps[1].values)->v[4], -20.0);
+        w.setTool(Tool::RectMarquee);
+        w.setTool(Tool::Move);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QCOMPARE(steps.size(), size_t(3));
+        panel->stop();
+        const QImage expected = s->render();
+        CanvasWidget* other = fresh();
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(other->session()->render(), expected);
+        QCOMPARE(other->session()->doc().selection().bounds(), s->doc().selection().bounds());
+        for (CanvasWidget* c : {canvas, other}) c->session()->setUnsaved(false);
+    }
+
     void moveSelectionOutline()
     {
         MainWindow w;

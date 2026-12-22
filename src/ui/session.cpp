@@ -165,6 +165,7 @@ QString Session::title() const
 
 void Session::markSaved(const QString& path)
 {
+    dropFloating(); // l'état enregistré n'est plus remplacé
     path_ = path;
     modified_ = false;
     if (fresh_) { // ouverture d'un fichier : l'instantané d'ouverture prend son nom
@@ -962,7 +963,7 @@ void Session::commit(const QString& label, img::History::Change change)
     // Si la transformation a déplacé l'image, sa validation est aussi celle du placement.
     const std::string name = (placement_ ? placement_->label : label).toStdString();
     placement_.reset();
-    if (nudge_ == Nudge::Join && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == name)
+    if ((nudge_ == Nudge::Join || resumed_) && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == name)
         history_.amend(doc_);
     else
         history_.push(doc_, name, change);
@@ -973,6 +974,7 @@ void Session::commit(const QString& label, img::History::Change change)
 
 void Session::afterRestore(QSize before)
 {
+    dropFloating();
     readSamplers();
     setModified(true);
     // Masque filtrant en cours de modification : la copie repart de l'état rétabli
@@ -1039,6 +1041,7 @@ void Session::jumpTo(int index)
 void Session::beforeTargetChange()
 {
     diagnostics::record("target.leaving", this);
+    dropFloating();
     emit paintTargetChanging();
     if (previewing()) endPreview(false, {});
 }
@@ -2206,8 +2209,42 @@ void Session::moveActiveLayerBy(int dx, int dy)
     emit pixelsChanged(dirty.united(toQRect(mockups)));
 }
 
+// Les vérifications tiennent lieu de liste des commandes qui posent la pièce : un état, une tuile ou une sélection qui n'est
+// plus celle du dernier déplacement, et elle ne flotte plus.
+bool Session::hasFloatingPixels()
+{
+    if (!movedPiece_ || lifting_ || previewing() || isTransforming()) return false;
+    const img::Plane* target = paintTarget();
+    const img::Layer* layer = doc_.activeLayer();
+    const MovedPiece& f = *movedPiece_;
+    if (target && !history_.canRedo() && history_.stateId(history_.index()) == f.state && (layer ? layer->uid : 0) == f.layer &&
+        alphaTarget() == f.channel && grayTarget() == f.gray && (f.gray || allColorsTargeted()) && target->x == f.placed.x &&
+        target->y == f.placed.y && target->pixels.sameTiles(f.placed.pixels) && doc_.selection() == f.selection)
+        return true;
+    dropFloating();
+    return false;
+}
+
+void Session::dropFloating()
+{
+    if (!movedPiece_) return;
+    movedPiece_.reset();
+    endNudges(); // une flèche après la pose déplace une nouvelle pièce, dans un nouvel état
+}
+
+bool Session::resumeMoveSelected()
+{
+    if (!hasFloatingPixels() || targetLocked()) return false;
+    lifting_ = movedPiece_->piece;
+    liftedBy_ = movedPiece_->by;
+    resumed_ = true;
+    return true;
+}
+
 QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)
 {
+    dropFloating();
+    liftCopies_ = duplicate;
     if (!doc_.hasSelection() || lifting_) return tr("Aucune sélection.");
     img::Plane* target = paintTarget();
     if (!target) return tr("Impossible de déplacer la sélection : le calque cible n'a pas de pixels.");
@@ -2246,8 +2283,20 @@ void Session::moveSelectedTo(int dx, int dy)
     if (!lifting_) return;
     img::Plane* target = paintTarget();
     if (!target) return;
+    if (resumed_) { // depuis la coupe
+        dx += movedPiece_->by.x();
+        dy += movedPiece_->by.y();
+    }
     const img::Rect before = lifting_->bounds.translated(liftedBy_.x(), liftedBy_.y());
-    const img::Rect changed = img::placeLifted(*target, *lifting_, dx, dy).united(before);
+    img::Rect changed = before;
+    if (resumed_ && dx == 0 && dy == 0) { // revenue où elle a été coupée : les pixels d'origine (PhotoCraft)
+        target->x = movedPiece_->from.x;
+        target->y = movedPiece_->from.y;
+        target->pixels = movedPiece_->from.pixels;
+        changed = changed.united(lifting_->bounds);
+    } else {
+        changed = img::placeLifted(*target, *lifting_, dx, dy).united(before);
+    }
     liftedBy_ = {dx, dy};
     doc_.setSelection(img::translateMask(lifting_->selection, dx, dy));
     emit pixelsChanged(QRect(changed.x, changed.y, changed.w, changed.h));
@@ -2265,8 +2314,19 @@ void Session::endMoveOutline() { commit(tr("Déplacer la sélection")); }
 void Session::endMoveSelected()
 {
     if (!lifting_) return;
+    if (resumed_) {
+        const auto done = qScopeGuard([this] { resumed_ = false; });
+        const QPoint by = liftedBy_;
+        lifting_.reset();
+        if (by == movedPiece_->by) return; // un simple clic
+        commit(tr("Déplacement"));
+        movedPiece_->by = by;
+        keepFloating();
+        return;
+    }
     const bool moved = !liftedBy_.isNull();
     const img::Mask selection = liftedSelection_;
+    img::LiftedPixels piece = std::move(*lifting_);
     lifting_.reset();
     if (!moved) { // un simple clic : rien ne change
         if (img::Plane* target = paintTarget()) {
@@ -2279,8 +2339,37 @@ void Session::endMoveSelected()
         emit pixelsChanged(docRect());
         return;
     }
-    liftedFrom_.pixels.clear();
     commit(tr("Déplacement"));
+    if (grayTarget() || allColorsTargeted()) { // sinon les couches non ciblées gardent leurs valeurs : rien à reprendre
+        // Le calque sans la pièce prend ses valeurs exactes une fois pour toutes (16 bits, CMJN…)
+        const img::TileBuffer& from = liftedFrom_.pixels;
+        if (grayTarget()) img::fitCoverage(piece.rest.pixels, doc_.color.format.sample, &from);
+        else img::settle(piece.rest.pixels, &from, doc_.color);
+        movedPiece_ = MovedPiece{};
+        movedPiece_->piece = std::move(piece);
+        movedPiece_->from.x = liftedFrom_.x;
+        movedPiece_->from.y = liftedFrom_.y;
+        movedPiece_->from.pixels = from;
+        movedPiece_->by = liftedBy_;
+        movedPiece_->copy = liftCopies_;
+        keepFloating();
+    }
+    liftedFrom_.pixels.clear();
+}
+
+void Session::keepFloating()
+{
+    const img::Plane* target = paintTarget();
+    if (!target) return movedPiece_.reset();
+    const img::Layer* layer = doc_.activeLayer();
+    movedPiece_->state = history_.stateId(history_.index());
+    movedPiece_->layer = layer ? layer->uid : 0;
+    movedPiece_->channel = alphaTarget();
+    movedPiece_->gray = grayTarget();
+    movedPiece_->placed.x = target->x;
+    movedPiece_->placed.y = target->y;
+    movedPiece_->placed.pixels = target->pixels;
+    movedPiece_->selection = doc_.selection();
 }
 
 // ---------------------------------------------------------------- sélection

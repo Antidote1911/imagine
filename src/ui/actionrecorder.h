@@ -24,8 +24,9 @@ using Op = img::atn::Op;
 using Kind = img::atn::Op::Kind;
 
 // L'étape peut se fondre dans la dernière quand c'est la même : un champ réglé par à-coups garde sa dernière valeur, les
-// déplacements aux flèches s'ajoutent (PhotoCraft)
-enum class Merge { None, Replace, Add };
+// déplacements aux flèches et ceux d'une même pièce flottante s'ajoutent (PhotoCraft). Start : une nouvelle étape, que les
+// suivantes peuvent compléter
+enum class Merge { None, Replace, Add, Start };
 
 void attach(ActionsPanel* panel); // celui qui enregistre ; nullptr : plus aucun
 bool on();

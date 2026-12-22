@@ -4827,6 +4827,9 @@ void MainWindow::setTool(Tool tool)
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
     const bool leavingCrop = tools_.tool == Tool::Crop && tool != Tool::Crop;
     if (CanvasWidget* c = currentCanvas(); c && leavingCrop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
+    if (tool != tools_.tool) // changer d'outil pose les pixels qui flottent
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (CanvasWidget* c = canvasAt(i)) c->session()->dropFloating();
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
     if (diagnostics::enabled()) diagnostics::record("tool.selected", currentSession(), &tools_);

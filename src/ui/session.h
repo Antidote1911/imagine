@@ -381,6 +381,14 @@ public:
     void moveOutlineTo(const img::Mask& start, int dx, int dy);
     void endMoveOutline();
     bool isMovingSelected() const { return lifting_.has_value(); }
+    // La pièce déplacée flotte : l'image est toujours composée, et la session garde le calque sans elle et la pièce entière.
+    // resumeMoveSelected() reprend cette pièce au lieu de recouper ; ses déplacements forment un seul état d'historique.
+    // Elle est posée par ce qui change le document, la sélection ou la cible, et par dropFloating().
+    bool hasFloatingPixels();
+    bool floatingCopy() const { return movedPiece_ && movedPiece_->copy; } // née d'un glisser avec Alt
+    bool resumeMoveSelected();
+    void dropFloating();
+    img::Rect movedPixels() const { return lifting_ ? lifting_->bounds.translated(liftedBy_.x(), liftedBy_.y()) : img::Rect{}; }
     void moveSelectedTo(int dx, int dy);
     void endMoveSelected();
 
@@ -1318,6 +1326,22 @@ private:
     };
     std::optional<LastSymmetry> lastSymmetry_;
     bool symmetryHidden_ = false;
+    struct MovedPiece {
+        img::LiftedPixels piece;
+        img::Plane from; // la cible avant la coupe
+        QPoint by;       // décalage total depuis la coupe
+        bool copy = false;
+        // Ce que le document doit être encore pour que la pièce flotte
+        uint64_t state = 0, layer = 0;
+        int channel = -1;
+        bool gray = false;
+        img::Plane placed;
+        img::Mask selection;
+    };
+    std::optional<MovedPiece> movedPiece_;
+    void keepFloating();
+    bool resumed_ = false; // le déplacement en cours reprend movedPiece_
+    bool liftCopies_ = false;
     std::optional<img::LiftedPixels> lifting_; // pixels sélectionnés en cours de déplacement
     QPoint liftedBy_;
     img::Plane liftedFrom_; // la cible avant le déplacement (rendue si rien n'a bougé)

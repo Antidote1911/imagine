@@ -1195,6 +1195,7 @@ private:
     // Panneau Actions (actionrecorder.h)
     void dropSelection();
     void recordMove(QPoint by, int flags) const;
+    void recordPiece(QPoint by, bool copy, bool resumed) const;
     void recordNudge(QPoint by, int flags) const;
     void recordTransform(const img::Homography& h, img::Resample method) const;
     void recordText(int layer, bool isNew) const;

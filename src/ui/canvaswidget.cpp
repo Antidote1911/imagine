@@ -2242,7 +2242,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     const bool shift = mods & Qt::ShiftModifier;
     const auto movesPixels = [&] {
         const img::Layer* l = doc.activeLayer();
-        return l && doc.hasSelection() && !(l->allLocks() & (img::LockPosition | img::LockAll));
+        return l && (doc.hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll));
     };
     const auto marquee = [&](bool clears = false) {
         layerMarqueeAdd_ = shift;
@@ -2300,15 +2300,20 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     }
     moved_ = {};
     moveCopies_ = mods & Qt::AltModifier;
-    if (session_->doc().hasSelection()) {
-        // Avec une sélection : ses pixels se déplacent (Alt : dupliqués), comme dans Photoshop
-        const QString error = session_->beginMoveSelected(mods & Qt::AltModifier, session_->docColor(toRgba8(tools_->background)));
+    // Une pièce qui flotte peut être sortie tout entière du document : il n'y a alors plus de sélection
+    if (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels())) {
+        // Avec une sélection : ses pixels se déplacent (Alt : dupliqués), comme dans Photoshop. Ceux qui flottent encore
+        // continuent, sans être recoupés
+        moveResumes_ = !moveCopies_ && session_->resumeMoveSelected();
+        if (moveResumes_) moveCopies_ = session_->floatingCopy();
+        const QString error = moveResumes_ ? QString() : session_->beginMoveSelected(mods & Qt::AltModifier, session_->docColor(toRgba8(tools_->background)));
         if (!error.isEmpty()) {
             emit message(error);
             return;
         }
         snapSkipLayer_ = session_->doc().active(); // le calque change pendant le geste : pas d'aimant sur lui
         moveBounds_ = session_->doc().selection().bounds(); // le magnétisme suit les pixels déplacés
+        if (moveBounds_.empty()) moveBounds_ = session_->movedPixels();
         drag_ = Drag::MoveSelected;
         return;
     }
@@ -4542,8 +4547,7 @@ void CanvasWidget::pointerRelease()
     case Drag::MoveSelected:
         session_->endMoveSelected();
         if (moved_.isNull()) break;
-        if (moveCopies_) recorder::add({.kind = recorder::Kind::CopySelected, .v = {double(moved_.x()), double(moved_.y())}});
-        else recordMove(moved_, 0);
+        recordPiece(moved_, moveCopies_, moveResumes_);
         break;
     case Drag::MoveOutline:
         if (!moved_.isNull()) {
@@ -4816,6 +4820,14 @@ void CanvasWidget::dropSelection()
 void CanvasWidget::recordMove(QPoint by, int flags) const
 {
     recorder::add({.kind = recorder::Kind::Transform, .v = {100, 100, 0, double(by.x()), double(by.y()), double(flags)}});
+}
+
+// Les déplacements d'une même pièce font une seule étape, de leur somme ; une pièce recoupée en ouvre une autre
+void CanvasWidget::recordPiece(QPoint by, bool copy, bool resumed) const
+{
+    const auto merge = resumed ? recorder::Merge::Add : recorder::Merge::Start;
+    if (copy) recorder::add({.kind = recorder::Kind::CopySelected, .v = {double(by.x()), double(by.y())}}, merge);
+    else recorder::add({.kind = recorder::Kind::Transform, .v = {100, 100, 0, double(by.x()), double(by.y()), 0}}, merge);
 }
 
 void CanvasWidget::finishLasso()
@@ -6804,23 +6816,24 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
 void CanvasWidget::nudgeLayer(int dx, int dy)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
-        l && session_->doc().moveLocked(session_->doc().active()) && !(session_->doc().hasSelection() && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
+        l && session_->doc().moveLocked(session_->doc().active()) && !((session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }
     img::Layer* layer = session_->doc().activeLayer();
     if (!layer || !session_->doc().shown(session_->doc().active()) || drag_ != Drag::None) return;
-    if (session_->doc().hasSelection()) { // les pixels sélectionnés, comme dans Photoshop
+    if (session_->doc().hasSelection() || session_->hasFloatingPixels()) { // les pixels sélectionnés, comme dans Photoshop
         // La mise en mouvement actualise déjà la sélection. Elle fait partie du même appui.
         session_->nudge(QStringLiteral("pixels/%1").arg(layer->uid), nudgePause(), [&] {
-            const QString error = session_->beginMoveSelected(false, session_->docColor(toRgba8(tools_->background)));
+            const bool resumed = session_->resumeMoveSelected(), copy = resumed && session_->floatingCopy();
+            const QString error = resumed ? QString() : session_->beginMoveSelected(false, session_->docColor(toRgba8(tools_->background)));
             if (!error.isEmpty()) {
                 emit message(error);
                 return;
             }
             session_->moveSelectedTo(dx, dy);
             session_->endMoveSelected();
-            recordNudge({dx, dy}, 0);
+            recordPiece({dx, dy}, copy, resumed);
         });
         return;
     }
@@ -7515,6 +7528,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     if (e->key() == Qt::Key_Escape && e->modifiers() == Qt::NoModifier && drag_ == Drag::None && !isTransforming() && idleEscape()) return;
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && tools_->tool == Tool::Move && drag_ == Drag::None && session_->hasFloatingPixels()) {
+        session_->dropFloating(); // Entrée pose les pixels déplacés (PhotoCraft)
+        return;
+    }
     QWidget::keyPressEvent(e);
 }
 
