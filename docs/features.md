@@ -221,6 +221,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   rectangular or elliptical selections, or move a layer, selected pixels or a selection outline.
   With the Path Selection tool, guides follow entire path components. With Direct Selection,
   they follow the selected anchor points.
+  Shape layers also provide guides and snap targets.
 - With the **Move** tool, drag a layer near two others to match their spacing or centre it
   between them. The two gaps appear in the ruler unit. Turn on **Smart Guides**, **Snap**
   and **Snap To › Layers**. Hold **Ctrl** while dragging to suspend snapping.
@@ -670,7 +671,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Eraser offers Brush, Pencil and Block modes. On measured round tips in RGB, the Pencil and the Eraser
   in Pencil mode share the same pixel outline. In 8-bit RGB, hardness also affects a few edge pixels.
 - Airbrush build-up
-- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits)
+- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits), a shape layer or a vector mask. The butterfly menu also offers Last Used Symmetry and Selected Path
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
@@ -1312,6 +1313,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With Path Selection (`A`), arrow keys move the selected components by 1 px, or 10 px with `Shift`.
   Live shapes stay editable. Preferences › Tools can group successive arrow presses into one undo step.
   The default interval is five seconds. The setting also applies to layers, selected pixels and selection outlines.
+- A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it and
+  the round widgets to round its corners, with **Alt** for a single rectangle corner.
+- With Direct Selection, pick anchor points and choose **Free Transform** (`Ctrl+T`) to transform only those points.
+  **Edit › Transform › Again** also works on paths.
 - Select a shape and open **Properties › Appearance › Stroke** to choose a gradient or pattern.
   The same menu is available in the options bar and the contextual task bar for rectangles.
   Preview the angle, scale and alignment on the canvas. You can adjust dashes and width separately.

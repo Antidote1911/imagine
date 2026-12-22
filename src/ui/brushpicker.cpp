@@ -313,7 +313,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     sizeControl->addWidget(warning);
     rows->addRow(tr("Taille :"), sizeControl);
     const auto showWarning = [control, warning] {
-        warning->setVisible(control->currentData().toInt() == int(img::BrushControl::PenPressure));
+        warning->setVisible(control->currentData().toInt() != int(img::BrushControl::Off)); // pression ou molette (PhotoCraft #18059)
     };
     connect(control, &QComboBox::currentIndexChanged, warning, showWarning);
     grid->addWidget(compact, 6, 0, 1, 2);
@@ -339,7 +339,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     }));
     connect(menu, &QMenu::aboutToShow, list, [=, this] {
         const Tool t = tools_->tool;
-        const bool small = t == Tool::Healing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
+        const bool small = t == Tool::Healing || t == Tool::SpotHealing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
         const bool full = !small && t != Tool::SelectionBrush;
         list->setVisible(full);
         gear->setVisible(full);
@@ -349,11 +349,12 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         const auto initial = tools_->brushPreset();
         markBrushPreset(list, initial);
         const QPersistentModelIndex selected(list->currentIndex());
-        menu->restore = [this, list, t, initial, selected, saved = tools_->activeBrush()] {
+        menu->restore = [this, list, t, initial, selected, saved = tools_->activeBrush(), toolPreset = tools_->toolPreset] {
             if (tools_->tool != t) return;
             tools_->activeBrush() = saved;
             if (initial.empty()) tools_->brushPresets.erase(t);
             else tools_->brushPresets[t] = initial;
+            tools_->toolPreset = toolPreset;
             list->setCurrentIndex(selected);
             refresh();
             emit changed();

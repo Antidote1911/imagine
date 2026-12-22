@@ -13843,6 +13843,25 @@ static void testLiveShapes()
     const LiveShape arrow = img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10);
     t = img::transformLive(arrow, {2 * c, 2 * sn, -sn, c, 0, 0}); // ×2 le long du trait, ×1 en travers
     CHECK(t && std::abs(t->arrowLength - 60) < 1e-9 && std::abs(t->weight - 4) < 1e-9 && std::abs(t->arrowWidth - 20) < 1e-9);
+    // Taille minimale d'un trait à pointes : 1 px de long, pointes de 0,1 px (#23414)
+    const auto least = img::lineFrameMinSize(arrow);
+    CHECK(least && std::abs(least->first - 1) < 1e-9 && std::abs(least->second - 0.1) < 1e-9);
+    CHECK(img::lineFrameMinSize(line) == std::optional(std::pair{0.0, 0.0}) && !img::lineFrameMinSize(tri));
+    CHECK(img::lineFrameScale(arrow, least->first, least->second) && !img::lineFrameScale(arrow, 0.9, 20) && !img::lineFrameScale(arrow, 100, 0.09));
+    // Pastilles de rayon : quatre rayons libres pour un rectangle, un seul réglage pour un polygone (#13314), une par
+    // pointe pour une étoile ; le rayon commun s'arrête au sommet le plus serré
+    {
+        const auto rc = img::shapeCorners(r);
+        CHECK(rc && rc->individual && rc->corners.size() == 4 && rc->corners[0].radius == 10 && std::abs(rc->corners[0].maxRadius() - 25) < 1e-6);
+        const LiveShape hexagon = img::livePolygon(0, 0, 100, 100, 6, 1, 0, false);
+        CHECK(img::shapeCorners(hexagon)->corners.size() == 1 && img::shapeCorners(star)->corners.size() == 5 && img::shapeCorners(tri)->corners.size() == 3);
+        CHECK(!img::shapeCorners(e) && !img::shapeCorners(line));
+        const LiveShape flat = img::liveTriangle(0, 0, 200, 40, 0);
+        const auto fc = img::shapeCorners(flat);
+        double tight = 1e9;
+        for (const auto& k : fc->corners) tight = std::min(tight, k.maxRadius());
+        CHECK(std::abs(img::sharedCornerRadius(flat, 1e6) - tight) < 1e-9 && img::sharedCornerRadius(flat, tight / 2) == tight / 2);
+    }
     // Format natif pour chaque genre
     for (const LiveShape& k : {tri, star, arrow}) {
         img::setLiveShape(*d.layer(0).vmask, k);

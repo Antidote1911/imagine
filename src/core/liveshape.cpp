@@ -118,6 +118,9 @@ std::optional<LiveShape> liveFromPath(LiveShape::Kind kind, const Path& path, st
 
 namespace {
 
+// Une taille égale au minimum peut tomber à un cheveu dessous après l'échelle (PhotoCraft MIN_TOL)
+constexpr double kMinTol = 1e-9;
+
 std::optional<LiveShape> transformLiveRaw(const LiveShape& s, const std::array<double, 6>& m);
 
 } // namespace
@@ -128,7 +131,8 @@ std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<doub
     auto out = transformLiveRaw(s, m);
     if (out && out->arrows()) {
         const double len = std::hypot(out->to[0] - out->from[0], out->to[1] - out->from[1]);
-        if (!(out->weight >= 0) || !(out->arrowWidth >= 0.1) || !(out->arrowLength >= 0.1) || !(len >= 1)) return std::nullopt;
+        if (!(out->weight >= 0) || !(out->arrowWidth >= 0.1 * (1 - kMinTol)) || !(out->arrowLength >= 0.1 * (1 - kMinTol)) || !(len >= 1 - kMinTol))
+            return std::nullopt;
     }
     return out;
 }
@@ -142,7 +146,8 @@ std::optional<LiveShape> transformLiveRaw(const LiveShape& s, const std::array<d
     const bool line = s.kind == LiveShape::Kind::Line;
     const double dx = s.to[0] - s.from[0], dy = s.to[1] - s.from[1], len = std::hypot(dx, dy);
     // Un trait à flèches aux réglages hors limites ne se referait pas pareil
-    if (s.arrows() && (!(s.weight >= 0) || !(s.arrowWidth >= 0.1) || !(s.arrowLength >= 0.1) || !(len >= 1))) return std::nullopt;
+    if (s.arrows() && (!(s.weight >= 0) || !(s.arrowWidth >= 0.1 * (1 - kMinTol)) || !(s.arrowLength >= 0.1 * (1 - kMinTol)) || !(len >= 1 - kMinTol)))
+        return std::nullopt;
     if (s.arrows() && len > 1e-12 && !arrowAxisScales(m, s)) return std::nullopt;
     const auto pt = [&](const std::array<double, 2>& p) { return std::array<double, 2>{m0 * p[0] + m2 * p[1] + tx, m1 * p[0] + m3 * p[1] + ty}; };
     LiveShape out = s;
@@ -251,7 +256,90 @@ std::optional<std::array<double, 6>> lineFrameScale(const LiveShape& s, double l
     const double px = f->from[0] - f->thickness / 2 * n[0], py = f->from[1] - f->thickness / 2 * n[1];
     const std::array<double, 6> m{a, b, b, d, px - (a * px + b * py), py - (b * px + d * py)};
     if (!std::all_of(m.begin(), m.end(), [](double v) { return std::isfinite(v); })) return std::nullopt;
+    // Trop petit pour ses pointes, le trait perdrait ses réglages : pas de modification (#23414)
+    if (!transformLive(s, m) && transformLive(s, {1, 0, 0, 1, 0, 0})) return std::nullopt;
     return m;
+}
+
+std::optional<std::pair<double, double>> lineFrameMinSize(const LiveShape& s)
+{
+    const auto f = lineFrame(s);
+    if (!f) return std::nullopt;
+    if (!s.arrows()) return std::pair{0.0, 0.0};
+    return std::pair{f->length * std::max(1 / f->length, 0.1 / s.arrowLength), f->thickness * (0.1 / s.arrowWidth)};
+}
+
+namespace {
+
+struct CornerAngle {
+    PathPoint bisector;
+    double half, side; // demi-angle intérieur, plus petit côté
+};
+
+std::optional<CornerAngle> cornerAngle(const ShapeCorner& c)
+{
+    const double l1 = std::hypot(c.prev.x - c.vertex.x, c.prev.y - c.vertex.y), l2 = std::hypot(c.next.x - c.vertex.x, c.next.y - c.vertex.y);
+    if (!(l1 > 1e-9) || !(l2 > 1e-9)) return std::nullopt;
+    const PathPoint u1{(c.prev.x - c.vertex.x) / l1, (c.prev.y - c.vertex.y) / l1}, u2{(c.next.x - c.vertex.x) / l2, (c.next.y - c.vertex.y) / l2};
+    const double half = std::acos(std::clamp(u1.x * u2.x + u1.y * u2.y, -1.0, 1.0)) / 2;
+    const double bx = u1.x + u2.x, by = u1.y + u2.y, len = std::hypot(bx, by);
+    if (!(half >= 1e-6 && half <= std::acos(0.0) - 1e-6) || len < 1e-9) return std::nullopt;
+    return CornerAngle{{bx / len, by / len}, half, std::min(l1, l2)};
+}
+
+// Les sommets vifs de la forme, et ceux que son rayon arrondit
+std::vector<ShapeCorner> roundedVertices(const LiveShape& s)
+{
+    LiveShape sharp = s;
+    sharp.radii = {};
+    sharp.cornerRadius = 0;
+    const Path p = livePath(sharp);
+    std::vector<ShapeCorner> out;
+    if (p.subpaths.empty()) return out;
+    const auto& k = p.subpaths[0].knots;
+    const bool star = s.kind == LiveShape::Kind::Polygon && s.starRatio < 1;
+    for (size_t i = 0, n = k.size(); i < n; i += star ? 2 : 1)
+        out.push_back({k[i].anchor, k[(i + n - 1) % n].anchor, k[(i + 1) % n].anchor, std::max(s.cornerRadius, 0.0)});
+    return out;
+}
+
+} // namespace
+
+PathPoint ShapeCorner::step() const
+{
+    const auto a = cornerAngle(*this);
+    if (!a) return {0, 0};
+    return {a->bisector.x / std::sin(a->half), a->bisector.y / std::sin(a->half)};
+}
+
+double ShapeCorner::maxRadius() const
+{
+    const auto a = cornerAngle(*this);
+    return a ? a->side / 2 * std::tan(a->half) : 0;
+}
+
+std::optional<ShapeCorners> shapeCorners(const LiveShape& s)
+{
+    if (s.kind == LiveShape::Kind::Ellipse || s.kind == LiveShape::Kind::Line || !(s.rect[2] > 0 && s.rect[3] > 0)) return std::nullopt;
+    ShapeCorners out;
+    if (s.kind == LiveShape::Kind::Rect) {
+        const auto [x, y, w, h] = s.rect;
+        const PathPoint v[4] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
+        for (size_t i = 0; i < 4; ++i) out.corners.push_back({v[i], v[(i + 3) % 4], v[(i + 1) % 4], s.radii[i]});
+        out.individual = true;
+        return out;
+    }
+    out.corners = roundedVertices(s);
+    if (s.kind == LiveShape::Kind::Polygon && s.starRatio >= 1 && out.corners.size() > 1) out.corners.resize(1);
+    return out;
+}
+
+double sharedCornerRadius(const LiveShape& s, double radius)
+{
+    if (s.kind != LiveShape::Kind::Polygon && s.kind != LiveShape::Kind::Triangle) return radius;
+    for (const ShapeCorner& c : roundedVertices(s))
+        if (const double m = c.maxRadius(); m > 0) radius = std::min(radius, m);
+    return radius;
 }
 
 double lineAngle(const LiveShape& s)

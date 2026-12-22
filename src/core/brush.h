@@ -107,6 +107,9 @@ struct BrushSettings {
     // Gomme en mode Pavé : carré net de size pixels du document (16 pixels d'écran), du 7/16e avant le point aux
     // 9/16e après, bords arrondis au pixel ; taille, opacité, flux et pression ignorés (PhotoCraft, block_square)
     bool square = false;
+    // Crayon sur les pixels d'un document en Couleurs indexées ou Bitmap : couverture × opacité × sélection est un
+    // interrupteur ; sous 50 % le pixel ne change pas, à partir de 50 % il prend toute la couleur (PhotoCraft #25530)
+    bool opacitySwitch = false;
     std::shared_ptr<const BrushTip> tip{}; // pointe échantillonnée ; nulle : pointe ronde
     // Forme de la pointe (panneau Paramètres de forme) : angle en degrés (sens inverse des aiguilles d'une montre),
     // arrondi (1 : cercle), retournements

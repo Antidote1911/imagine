@@ -77,6 +77,10 @@ bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal
 // 0 Mettre la forme au premier plan (en fin de liste), 1 Avancer, 2 Reculer, 3 Mettre à l'arrière-plan ;
 // rend les nouveaux indices des composants choisis (dans l'ordre de subs)
 std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, int how);
+// Transformation manuelle des points : les nœuds choisis (sous-tracé, nœud), chacun seul dans un sous-tracé, avec ses
+// tangentes ; putKnots les remet à leur place dans p
+Path pickKnots(const Path& p, const std::vector<std::pair<int, int>>& knots);
+void putKnots(Path& p, const std::vector<std::pair<int, int>>& knots, const Path& moved);
 void mapPath(Path& p, const std::function<std::pair<double, double>(double, double)>& f);
 // Par une application courbe (déformation) : chaque segment se coupe en deux, six fois au plus, tant que l'image de ses
 // points de contrôle s'écarte de plus de tol de l'image de la courbe ; un segment droit qui le reste n'est pas coupé

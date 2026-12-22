@@ -8,7 +8,9 @@
 
 #include "core/colormanage.h"
 #include "core/livegradient.h"
+#include "core/liveshape.h"
 #include "core/pyramid.h"
+#include "core/transform.h"
 #include "session.h"
 #include "spellcheck.h"
 #include "toolstate.h"
@@ -228,6 +230,8 @@ public:
     bool pathTransformTarget() const;
     // Le tracé transformé tel que la boîte le montre (aperçu ; celui de la validation)
     img::Path pathTransformPreview() const;
+    // Transformation manuelle des points (#13209) : les points choisis par la Sélection directe dans un sous-tracé ; vide : tout le tracé
+    std::vector<std::pair<int, int>> pathTransformKnots() const;
     bool isTransforming() const { return session_->isTransforming(); }
     // Navigation garde les deux parties fixes de la pile entre les mouvements de la boîte.
     QImage navigatorThumbnail(int maxSide, QImage& below, QImage& above);
@@ -440,13 +444,14 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
     bool guideVertical_ = false, guideFlip_ = false, guideMoved_ = false;
     QPointF guideAt_;
     std::vector<int> selectedGuides_;
+    bool snapSkips(int layer) const; // calques écartés des cibles pendant le geste
     int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même
     img::Rect moveBounds_;    // contenu du calque déplacé, à l'appui
     // Pinceau de réglage : le calque à peindre (celui de réglage actif du même réglage, ou un nouveau), ses couleurs ;
@@ -484,6 +489,43 @@ private:
     } frameDrag_;
     mutable std::optional<QRectF> frameContentBox_;
     static QPointF boxHandle(const QRectF& box, int i);
+    // Cadre et pastilles de rayon des formes choisies (canvasshapebox.cpp)
+    struct ShapeBox {
+        std::vector<int> layers;
+        QRectF bounds;                      // des tracés, en pixels du document
+        std::optional<img::LiveShape> line; // trait dynamique seul avec l'outil Trait
+    };
+    struct CornerWidget {
+        int layer = -1, corner = 0;
+        QPointF at, step; // à l'écran ; déplacement par unité de rayon, en pixels du document
+        double radius = 0;
+    };
+    struct ShapeBoxDrag {
+        struct Shape {
+            int layer;
+            img::LiveShape was, now;
+        };
+        int part = -1;
+        bool moved = false;
+        QPointF press, screen;
+        ShapeBox box;
+        img::Affine map;
+        CornerWidget grabbed;
+        std::vector<Shape> shapes;
+        double radius = 0;
+    } shapeDrag_;
+    uint64_t placedCustomShape_ = 0; // calque que l'outil Forme personnalisée vient de placer : le seul encadré avec lui
+    bool shapeCornersShown() const;
+    std::optional<ShapeBox> shapeBox() const;
+    static int lineEndPart(const std::array<double, 2>& end, const std::array<double, 2>& other);
+    std::vector<CornerWidget> cornerWidgets() const;
+    int shapeBoxPartAt(QPointF pos) const;
+    bool shapeBoxPress(QPointF pos, Qt::KeyboardModifiers mods);
+    void shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods);
+    void shapeBoxRelease();
+    void shapeBoxCancel();
+    std::optional<QCursor> shapeBoxCursor(QPointF pos) const;
+    void paintShapeBox(QPainter& p);
     QRectF frameBox(int frame) const;
     int framePartAt(QPointF pos) const;
     void frameCursor(QPointF pos);
@@ -1185,6 +1227,7 @@ private:
     int penSub_ = -1;
     int freeformAt_ = -1;    // état d'historique du dernier trait de Plume libre dans le tracé de travail
     int anchorsHidden_ = -1; // tracé enregistré dont Échap a caché les points
+    Tool anchorsHiddenTool_{}; // l'outil de ce premier Échap : un autre repart de son propre premier Échap (PhotoCraft 5484840798)
     bool pathEndKey(class QKeyEvent* e);
     PathGrab componentAt(QPointF pos) const;
     bool idleEscape();
@@ -1200,6 +1243,9 @@ public:
     // La symétrie de peinture en vigueur sur ce document : celle d'après un tracé suit le tracé tel qu'il est, et
     // disparaît s'il n'est plus là (PhotoCraft source_path)
     std::optional<img::Symmetry> activeSymmetry() const;
+    // La symétrie s dans ce document : d'après un tracé, un calque de forme ou un masque vectoriel, l'axe qu'il a
+    // maintenant ; rien si sa source n'existe plus
+    std::optional<img::Symmetry> resolveSymmetry(const std::optional<img::Symmetry>& s) const;
 private:
     PathGrab pathGrab_;
     img::Path pathStart_;
@@ -1210,6 +1256,7 @@ private:
     bool editingLiveShape() const;
     void dropLiveShape();
     QString pathLabel_;
+    bool pathOnSelected_ = false; // Sélection de tracé : l'appui est tombé sur un composant déjà choisi
     bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false;
     std::vector<img::PathPoint> freeform_;
     std::vector<size_t> freeformStraights_; // indices des points atteints par un segment droit
@@ -1222,6 +1269,7 @@ private:
     img::Path* currentPath() const;
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
     void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);
+    QPointF pathSelectionDelta(QPointF delta, Qt::KeyboardModifiers mods) const;
     void pathRelease();
     PathGrab freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const;
     void commitFreeform(img::Subpath path);

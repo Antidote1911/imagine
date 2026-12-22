@@ -221,6 +221,7 @@ public:
     // Symétrie de peinture : mode (img::SymmetryMode) ou -1 pour la désactiver ; axes < 0 : demande le nombre de
     // segments du radial et du mandala
     void chooseSymmetry(int mode, int axes = -1);
+    void restoreLastSymmetry();
     CanvasWidget* canvasAt(int index) const; // document de l'onglet index
     static const std::vector<std::pair<const char*, DocumentArea::Layout>>& arrangeLayouts(); // Fenêtre › Disposition
     class DocumentArea* documentArea() const { return area_; }

@@ -467,7 +467,7 @@ add_library(imagine_ui STATIC
     src/ui/textrender.h src/ui/textrender.cpp
     src/ui/canvastext.cpp
     src/ui/canvasslices.cpp
-    src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
+    src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvasshapebox.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
     src/ui/slicedialogs.h src/ui/slicedialogs.cpp
     src/ui/guidedialogs.h src/ui/guidedialogs.cpp
     src/ui/layerstyledialog.h src/ui/layerstyledialog.cpp

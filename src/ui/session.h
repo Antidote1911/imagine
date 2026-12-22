@@ -645,6 +645,11 @@ public:
     // L et H d'un trait dynamique (barre d'options de l'outil Trait, Transformer du panneau Propriétés) : sa longueur
     // et son épaisseur dans son propre repère (PhotoCraft #13250, #13265), un état « Mettre à l'échelle les tracés »
     bool resizeLine(int i, double length, double thickness);
+    // Refus à montrer quand la taille passerait sous le minimum d'une pointe (PhotoCraft #23414) ; vide sinon
+    QString lineSizeRefusal(int layer, double length, double thickness) const;
+    // Cadre et pastilles de rayon sur l'image : un état pour toutes les formes. Faux si un calque est verrouillé
+    bool scaleShapes(const std::vector<int>& layers, const img::Affine& m);
+    bool editShapeCorners(const std::vector<std::pair<int, img::LiveShape>>& edits);
     bool canFlipLine() const;
     void flipLine(img::Turn turn);
     // Calques de texte. newTextLayer ajoute le calque au-dessus du calque actif sans valider : la saisie se fait
@@ -1052,7 +1057,8 @@ public:
     bool transformingOutline() const { return floating_ && floating_->outline; }
     // Transformation libre du tracé (PhotoCraft begin_path) : le tracé de travail ou enregistré index se transforme
     // seul, sans pixels ; pathBeforeTransform() le donne tel qu'il était, pour l'aperçu. Faux sans point à transformer.
-    bool beginPathTransform(int index);
+    bool beginPathTransform(int index, const std::vector<std::pair<int, int>>& knots = {}); // knots : ces points seulement
+    const std::vector<std::pair<int, int>>& transformingKnots() const { return floating_->knots; }
     bool transformingPath() const { return floating_ && floating_->path >= 0; }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
     bool maskTransformTarget() const;
@@ -1218,6 +1224,7 @@ private:
         bool maskOnly = false; // masque délié ciblé : il se transforme seul (PhotoCraft)
         int path = -1;         // tracé du panneau Tracés transformé seul (Transformation libre du tracé)
         img::Path pathBefore;
+        std::vector<std::pair<int, int>> knots; // Transformation manuelle des points : ceux qui suivent la boîte
         int layer = 0;
         img::Layer original, source; // calque avant la transformation ; pixels transformés
         img::Mask selection;

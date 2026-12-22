@@ -12,6 +12,7 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace img {
 
@@ -63,10 +64,31 @@ std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<doub
 std::optional<std::pair<double, double>> lineFrameSize(const LiveShape& s);
 // La transformation qui met le trait à la longueur length et à l'épaisseur thickness (line_frame_scale) : le long du
 // trait depuis son départ (l'angle est gardé), en travers depuis le bord de son cadre du côté opposé à la normale
-// (-u.y, u.x). Rien pour une taille qui n'est pas finie et positive
+// (-u.y, u.x). Rien pour une taille qui n'est pas finie et positive, ni sous lineFrameMinSize
 std::optional<std::array<double, 6>> lineFrameScale(const LiveShape& s, double length, double thickness);
+// Plus petites L et H qui gardent le trait dynamique (PhotoCraft line_frame_min_size, #23414) : avec une pointe, 1 px de
+// long et des pointes de 0,1 px ; zéro sans pointe
+std::optional<std::pair<double, double>> lineFrameMinSize(const LiveShape& s);
 // Angle du trait en degrés, de son départ à son arrivée, positif dans le sens des aiguilles d'une montre à l'écran
 // (comme l'angle de la transformation manuelle)
 double lineAngle(const LiveShape& s);
+
+// Pastilles de rayon sur l'image (PhotoCraft shape_controls::corner_target, craft corner::geometry) : un sommet entre ses
+// deux voisins, et son rayon
+struct ShapeCorner {
+    PathPoint vertex, prev, next;
+    double radius = 0;
+    // Déplacement du centre de l'arc par unité de rayon : bissectrice / sin(demi-angle) ; nul pour un sommet plat
+    PathPoint step() const;
+    // Le plus grand rayon du sommet : les arcs voisins ne se recouvrent jamais
+    double maxRadius() const;
+};
+struct ShapeCorners {
+    std::vector<ShapeCorner> corners; // rectangle : 4, étoile : ses pointes, triangle : 3, polygone : le premier sommet seul (#13314)
+    bool individual = false;          // chaque sommet a son rayon (rectangle)
+};
+std::optional<ShapeCorners> shapeCorners(const LiveShape& s);
+// Rayon commun au plus égal au maximum du sommet le plus serré, y compris ceux sans pastille
+double sharedCornerRadius(const LiveShape& s, double radius);
 
 } // namespace img

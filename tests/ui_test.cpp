@@ -8178,6 +8178,22 @@ private slots:
         w.chooseToolPreset(0);
         QCOMPARE(t.tool, Tool::Healing);
         QCOMPARE(t.heal.brush.size, 30.0f);
+        {
+            // L'outil prédéfini reste surligné tant que la forme de pinceau est la sienne (PhotoCraft #25428)
+            auto* list = w.panel(QStringLiteral("toolPresets"))->findChild<QListWidget*>(QStringLiteral("toolPresetList"));
+            QVERIFY(list && list->currentItem() && list->currentItem()->text() == presets[0].name);
+            const auto kept = t.heal.brush;
+            const auto known = t.brushPresets;
+            t.heal.brush.size = 44; // un simple réglage le garde
+            auto* bar = w.findChild<OptionsBar*>();
+            QVERIFY(bar && BrushLibrary::instance().count() > 1);
+            emit bar->changed();
+            QVERIFY(list->currentItem());
+            emit bar->brushPresetChosen(1);
+            QVERIFY(!list->currentItem() && t.toolPreset.isEmpty());
+            t.heal.brush = kept;
+            t.brushPresets = known;
+        }
         QCOMPARE(t.heal.brush.hardness, 1.0f);
         QCOMPARE(t.heal.brush.opacity, 0.4f);
         QVERIFY(tip && t.heal.brush.tip == tip);
@@ -9547,8 +9563,15 @@ private slots:
         for (auto* b : w.findChildren<QToolButton*>(QStringLiteral("cloneSourceToggle")))
             if (b->isVisible()) toggle = b;
         QVERIFY(toggle);
+        // Le bouton est enfoncé tant que le panneau est montré (PhotoCraft d8975b944f)
+        QVERIFY(!toggle->isChecked());
         toggle->click();
         QTRY_VERIFY(panel->isVisible());
+        QTRY_VERIFY(toggle->isChecked());
+        toggle->click();
+        QTRY_VERIFY(!panel->isVisible() && !toggle->isChecked());
+        toggle->click();
+        QTRY_VERIFY(panel->isVisible() && toggle->isChecked());
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         const auto px = [&](int x) { return d.layer(0).pixels.pixel(x, 30); };
         if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) panel->window()->grab().save(shots + QStringLiteral("/source-duplication.png"));
@@ -11278,6 +11301,9 @@ private slots:
         w.setTool(Tool::AddAnchorPoint);
         QTest::keyClick(canvas, Qt::Key_Escape);
         QCOMPARE(s->activePath(), 0);
+        w.setTool(Tool::DeleteAnchorPoint); // un autre outil repart de son propre premier Échap (PhotoCraft 5484840798)
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(s->activePath(), 0);
         QTest::keyClick(canvas, Qt::Key_Escape);
         QCOMPARE(s->activePath(), -1);
         // Suppr sans point choisi : le tracé visé s'en va en un état « Supprimer le tracé », le calque reste (PhotoCraft #13203, #13291)
@@ -11577,7 +11603,12 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Faire glisser le point d'ancrage"));
         // Sélection de tracé : tout le sous-tracé se déplace ; Suppr l'efface
         w.setTool(Tool::PathSelection);
+        auto extras = canvas->extras();
+        extras.snap = false; // sinon le tracé enregistré s'aligne sur le centre du document
+        canvas->setExtras(extras);
         drag({100, 40}, {110, 40});
+        extras.snap = true;
+        canvas->setExtras(extras);
         QVERIFY(std::abs(s->paths()[0].path.subpaths[0].knots[0].anchor.x - 50) < 1);
         QCOMPARE(canvas->pathSelection().size(), size_t(4));
         // Suppression puis ajout de point d'ancrage
@@ -11881,6 +11912,7 @@ private slots:
             QVERIFY(vertical(90));
             release(at(165, 270));
             QVERIFY(s->doc().activeLayer()->shape);
+            s->setActiveLayer(0); // l'appui suivant tomberait sur la poignée de cette forme
         }
         w.command(QStringLiteral("view.show.smartGuides"))->trigger();
         drag(at(50, 130), at(90, 210));
@@ -18650,6 +18682,17 @@ private slots:
         warp->trigger();
         QVERIFY(c->isTransforming());
         c->cancelTransform();
+        // Objet dynamique masqué (#25418) ou à la position verrouillée (#25417) : Édition › Transformation est grisé (#26493)
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(s->doc().activeLayer()->smart);
+        QVERIFY(on("edit.transform.flipHorizontal") && on("edit.transform.scale") && on("edit.freeTransform"));
+        s->doc().activeLayer()->visible = false;
+        emit s->layersChanged();
+        QVERIFY(!on("edit.transform.flipHorizontal") && !on("edit.transform.scale") && !on("edit.freeTransform"));
+        s->doc().activeLayer()->visible = true;
+        s->setLayerLocks(s->doc().active(), img::LockPosition);
+        QVERIFY(!on("edit.transform.flipHorizontal") && !on("edit.transform.rotate90Cw") && on("edit.freeTransform"));
     }
 
     void arrangeShapePresets()
@@ -23192,6 +23235,31 @@ private slots:
             if (s->history().count() > steps + 1) s->undo();
             w.tools().eraser = penBrush(13, 1, 0);
             w.tools().background = Qt::white;
+            // Densité − et +, Éponge et Goutte d'eau : pointeur interdit en couleurs indexées, pas en RVB (#12817)
+            for (const Tool t : {Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::Blur, Tool::Sharpen}) {
+                w.setTool(t);
+                QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, t != Tool::Sharpen);
+            }
+            // Crayon : l'opacité est un interrupteur à 50 % en couleurs indexées, jamais un mélange (#25530)
+            w.setTool(Tool::Pencil);
+            const auto pencil = w.tools().pencil;
+            w.tools().pencil = penBrush(9, 1, 0);
+            w.tools().foreground = Qt::black;
+            w.tools().pencil.opacity = 0.49f;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 20.5}).toPoint());
+            for (int x = 20; x < 40; ++x) QVERIFY(s->doc().layer(0).pixels.pixel(x, 20) == plain.layer(0).pixels.pixel(x, 20));
+            w.tools().pencil.opacity = 0.5f;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 20.5}).toPoint());
+            {
+                const img::Document half = s->doc();
+                while (s->history().count() > steps + 1 && s->history().index() > steps) s->undo();
+                w.tools().pencil.opacity = 1;
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 20.5}).toPoint());
+                for (int x = 20; x < 40; ++x) QVERIFY(s->doc().layer(0).pixels.pixel(x, 20) == half.layer(0).pixels.pixel(x, 20));
+                QVERIFY(half.layer(0).pixels.pixel(30, 20) != plain.layer(0).pixels.pixel(30, 20));
+                s->undo();
+            }
+            w.tools().pencil = pencil;
             // Pot de peinture en couleurs indexées (#17747, #17748).
             w.setTool(Tool::PaintBucket);
             auto* mode = w.findChild<QComboBox*>("bucketMode");
@@ -24995,6 +25063,36 @@ private slots:
         w.tools().transform.scaleX = 2;
         canvas->cancelTransform();
         QVERIFY(near(s->paths()[0].path, square(50, 45, 170, 165)));
+        // Répéter reprend la dernière transformation sur le tracé
+        w.command(QStringLiteral("edit.transform.again"))->trigger();
+        QVERIFY(near(s->paths()[0].path, square(60, 50, 180, 170)));
+        QCOMPARE(label(), QStringLiteral("Transformer le tracé"));
+        QVERIFY(s->doc().layer(0).pixels.pixel(40, 40) == white);
+        s->undo();
+        // Transformation manuelle des points (#13209) : deux points choisis suivent la boîte, les autres restent ; ils
+        // n'ont pas d'aire, la boîte entoure donc leur composant (#19684)
+        {
+            const img::Path was = s->paths()[0].path;
+            auto* free = w.command(QStringLiteral("edit.freeTransform"));
+            QCOMPARE(free->text().remove(QLatin1Char('&')), QStringLiteral("Transformation libre du tracé"));
+            w.setTool(Tool::DirectSelection);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({170, 45}).toPoint());
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->fromDoc({170, 165}).toPoint());
+            QCOMPARE(canvas->pathSelection().size(), size_t(2));
+            QCOMPARE(free->text().remove(QLatin1Char('&')), QStringLiteral("Transformation manuelle des points"));
+            free->trigger();
+            QCOMPARE(w.tools().transform.box, QRectF(50, 45, 120, 120));
+            w.tools().transform.x += 10;
+            QVERIFY(std::abs(canvas->pathTransformPreview().subpaths[0].knots[1].anchor.x - 180) < 1e-6);
+            canvas->commitTransform();
+            QCOMPARE(label(), QStringLiteral("Transformer les points"));
+            const auto& now = s->paths()[0].path.subpaths[0].knots;
+            QVERIFY(std::abs(now[0].anchor.x - 50) < 1e-6 && std::abs(now[1].anchor.x - 180) < 1e-6 && std::abs(now[2].anchor.x - 180) < 1e-6 &&
+                    std::abs(now[3].anchor.x - 50) < 1e-6);
+            s->undo();
+            QVERIFY(s->paths()[0].path == was);
+            w.setTool(Tool::PathSelection);
+        }
         // Rotation et symétrie du menu Édition : le tracé, autour du centre de son cadre
         w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
         QVERIFY(!s->isTransforming());
@@ -25077,6 +25175,38 @@ private slots:
         s->setActivePath(axisIndex);
         panel->findChild<QToolButton*>(QStringLiteral("pathDelete"))->click();
         QVERIFY(!w.tools().symmetry);
+        {
+            // « Dernière symétrie utilisée » et « Tracé sélectionné » (#17378, #17379) ; le tracé supprimé ne revient pas
+            auto* bar = w.findChild<OptionsBar*>();
+            QVERIFY(!bar->symmetrySources().first);
+            w.chooseSymmetry(int(img::SymmetryMode::Horizontal));
+            QVERIFY(!bar->symmetrySources().first);
+            w.tools().symmetry->cy = 70;
+            w.chooseSymmetry(-1);
+            QVERIFY(bar->symmetrySources().first);
+            emit bar->lastSymmetryRequested();
+            QVERIFY(w.tools().symmetry && w.tools().symmetry->cy == 70);
+            w.chooseSymmetry(-1);
+            // D'après un calque de forme : l'axe reste celui de ce calque quand un autre devient actif
+            s->newPath(QStringLiteral("Forme"));
+            line.knots = {img::Knot::corner(80, 0), img::Knot::corner(80, 200)};
+            s->pathAt(s->activePath())->subpaths = {line};
+            const int shape = s->shapeFromPath(s->activePath(), {0, 0, 0, 255}, std::nullopt, false);
+            QVERIFY(shape >= 0);
+            s->setActivePath(Session::kLayerPath);
+            QVERIFY(bar->symmetrySources().second);
+            emit bar->pathSymmetryRequested();
+            QVERIFY(w.tools().symmetry && w.tools().symmetry->layer == s->doc().layer(shape).uid);
+            s->setActiveLayer(0);
+            QVERIFY(canvas->activeSymmetry() && canvas->activeSymmetry()->axis.size() == 1);
+            w.chooseSymmetry(-1);
+            emit bar->lastSymmetryRequested();
+            QVERIFY(canvas->activeSymmetry());
+            s->setActiveLayer(shape);
+            s->removeLayer();
+            QVERIFY(!canvas->activeSymmetry());
+            w.chooseSymmetry(-1);
+        }
     }
 
     void webpFiles()
@@ -31109,6 +31239,7 @@ private slots:
         QTRY_VERIFY(w.taskBarKind() != QStringLiteral("shape") || !w.taskBar()->isVisible());
         // Triangle, Polygone, Étoile, Trait : formes dynamiques aussi
         const auto kindAfter = [&](Tool tool, QPointF a, QPointF b) {
+            s->setActiveLayer(0); // hors des poignées de la forme précédente
             w.setTool(tool);
             drag(a, b);
             const img::LiveShape* l = img::liveShape(*s->doc().activeLayer()->vmask);
@@ -33296,11 +33427,17 @@ private slots:
         const auto cb = d.activeLayer()->vmask->path.controlBounds();
         QVERIFY(cb && std::abs(((*cb)[2] - (*cb)[0]) - ((*cb)[3] - (*cb)[1])) < 0.5 && std::abs((*cb)[2] - (*cb)[0] - 10) < 0.5); // le petit côté (PhotoCraft #13222)
         QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Ellipse 1"));
+        s->setActiveLayer(0); // hors des poignées de l'ellipse précédente
         drag({100, 100}, {110, 110}, Qt::AltModifier, false);
         const auto cc = d.activeLayer()->vmask->path.controlBounds();
         QVERIFY(cc && std::abs((*cc)[0] - 90) < 0.5 && std::abs((*cc)[2] - 110) < 0.5);
         // Roue dentée du Rectangle : contraintes et valeurs de PhotoCraft (#13343), en dixièmes
         {
+            for (CanvasWidget* view : w.findChildren<CanvasWidget*>()) { // sans magnétisme aux formes voisines
+                auto extras = view->extras();
+                extras.snap = false;
+                view->setExtras(extras);
+            }
             w.setTool(Tool::Rectangle);
             w.tools().shape.radii = {};
             auto& set = w.tools().shape;
@@ -45827,6 +45964,7 @@ private slots:
         };
         for (const auto& [tool, list, compact] : std::initializer_list<std::tuple<Tool, bool, bool>>{{Tool::Brush, true, false},
                                                                                                       {Tool::Healing, false, true},
+                                                                                                      {Tool::SpotHealing, false, true},
                                                                                                       {Tool::BackgroundEraser, false, true},
                                                                                                       {Tool::ColorReplacement, false, true},
                                                                                                       {Tool::QuickSelection, false, true},
@@ -46932,7 +47070,9 @@ private slots:
         QCOMPARE(s->history().count(), before + 2);
         w.setTool(Tool::Brush);
         // Désactiver : la gomme et le pinceau peignent seuls
-        acts.last()->trigger();
+        const auto off = std::ranges::find_if(acts, [](const QAction* act) { return act->text() == QStringLiteral("Désactiver la symétrie"); });
+        QVERIFY(off != acts.end());
+        (*off)->trigger();
         QVERIFY(!w.tools().symmetry && !butterfly->isChecked());
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
@@ -53601,6 +53741,129 @@ private slots:
         QVERIFY(!field("artboardX"));
     }
 
+    // Cadre et pastilles de rayon des formes sur l'image (PhotoCraft shape_controls)
+    void shapeBoxAndCorners()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(600, 400, false);
+        Session* s = c->session();
+        c->zoomTo(1.0, c->rect().center());
+        auto extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        const auto at = [&](QPointF p) { return c->fromDoc(p).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}, bool release = true) {
+            QTest::mouseMove(c, at(a));
+            QTest::mousePress(c, Qt::LeftButton, mods, at(a));
+            const QPoint mid = (at(a) + at(b)) / 2;
+            for (const QPoint p : {mid, at(b)}) {
+                QMouseEvent move(QEvent::MouseMove, QPointF(p), QPointF(c->mapToGlobal(p)), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(c, &move);
+            }
+            if (release) QTest::mouseRelease(c, Qt::LeftButton, mods, at(b));
+        };
+        const auto live = [&] { return img::liveShape(*s->doc().activeLayer()->vmask); };
+        const auto put = [&](const img::LiveShape& shape) {
+            img::Layer l;
+            l.name = "Forme";
+            l.shape = true;
+            l.fill = std::make_shared<const img::FillContent>();
+            l.vmask = img::VectorMask{};
+            img::setLiveShape(*l.vmask, shape);
+            s->doc().restore({l}, 0, {});
+            s->commit(QStringLiteral("Forme"));
+            emit s->layersChanged();
+            QApplication::processEvents();
+        };
+        put(img::liveRect(100, 100, 200, 100, {}));
+        w.setTool(Tool::PathSelection);
+        const int steps = s->history().index();
+        // Un clic sur une poignée ne change rien ; un côté étire un axe, un coin garde les proportions, en un état
+        QTest::mouseClick(c, Qt::LeftButton, {}, at({300, 150}));
+        QCOMPARE(s->history().index(), steps);
+        drag({300, 150}, {400, 170});
+        QVERIFY(live() && live()->rect == (std::array<double, 4>{100, 100, 300, 100}));
+        QCOMPARE(s->history().index(), steps + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(steps + 1)), QStringLiteral("Transformer le tracé"));
+        s->undo();
+        drag({300, 200}, {400, 250});
+        QVERIFY(live() && std::abs(live()->rect[2] - 300) < 1e-6 && std::abs(live()->rect[3] - 150) < 1e-6);
+        s->undo();
+        drag({300, 150}, {320, 150}, Qt::AltModifier); // autour du centre
+        QVERIFY(live() && live()->rect == (std::array<double, 4>{80, 100, 240, 100}));
+        s->undo();
+        // Échap et un changement d'outil abandonnent le geste
+        drag({300, 150}, {400, 150}, {}, false);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at({400, 150}));
+        QVERIFY(live()->rect[2] == 200 && s->history().index() == steps);
+        drag({300, 150}, {400, 150}, {}, false);
+        w.setTool(Tool::Move);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at({400, 150}));
+        QVERIFY(live()->rect[2] == 200 && s->history().index() == steps);
+        // Pastille : le rayon des quatre coins, au plus la moitié du petit côté ; avec Alt, ce coin seul
+        w.setTool(Tool::PathSelection);
+        drag({110, 110}, {130, 130});
+        QVERIFY(live() && std::abs(live()->radii[0] - 20) < 1 && live()->radii[3] == live()->radii[0]);
+        QCOMPARE(s->history().index(), steps + 1);
+        s->undo();
+        drag({110, 110}, {290, 290}, Qt::AltModifier);
+        QVERIFY(live() && std::abs(live()->radii[0] - 50) < 1e-6 && live()->radii[1] == 0);
+        s->undo();
+        // Calque verrouillé : refusé, avec un message
+        QSignalSpy told(c, &CanvasWidget::message);
+        s->setLayerLocks(0, img::LockAll);
+        const int locked = s->history().index();
+        drag({300, 150}, {400, 150});
+        QVERIFY(live()->rect[2] == 200 && s->history().index() == locked && told.count() == 1);
+        // Polygone : une seule pastille, le rayon s'arrête au maximum (#13314)
+        put(img::livePolygon(100, 100, 200, 200, 4, 1, 0, false));
+        const auto corner = img::shapeCorners(*live())->corners;
+        QCOMPARE(corner.size(), size_t(1));
+        const auto step = corner[0].step();
+        const double from = 10 * std::sqrt(2.0) / std::hypot(step.x, step.y);
+        const auto along = [&](double r) { return QPointF(corner[0].vertex.x + step.x * r, corner[0].vertex.y + step.y * r); };
+        drag(along(from), along(from + 400));
+        QVERIFY(live() && std::abs(live()->cornerRadius - corner[0].maxRadius()) < 1e-6);
+        // Trait à pointes : une taille sous le minimum est refusée avec sa raison (#23414)
+        put(img::liveLine({100, 100}, {200, 100}, 4, false, true, 20, 30, 10));
+        const int line = s->history().index();
+        QVERIFY(!s->resizeLine(0, 0.5, 20) && s->history().index() == line);
+        QVERIFY(s->lineSizeRefusal(0, 0.5, 20).contains(QLocale().toString(1.0, 'f', 2)) && s->lineSizeRefusal(0, 50, 20).isEmpty());
+        // Magnétisme de la Sélection de tracé : le contour déplacé rejoint une autre forme, pas un calque verrouillé (#20769)
+        img::Layer moved, other;
+        for (img::Layer* l : {&moved, &other}) {
+            l->shape = true;
+            l->fill = std::make_shared<const img::FillContent>();
+            l->vmask = img::VectorMask{};
+        }
+        img::setLiveShape(*moved.vmask, img::liveRect(100, 100, 60, 60, {}));
+        img::setLiveShape(*other.vmask, img::liveRect(343, 250, 60, 60, {}));
+        extras.snap = true;
+        c->setExtras(extras);
+        for (const bool lock : {false, true}) {
+            other.locks = lock ? img::LockAll : 0;
+            s->doc().restore({other, moved}, 1, {});
+            s->commit(QStringLiteral("Deux formes"));
+            emit s->layersChanged();
+            drag({130, 130}, {370, 130});
+            QVERIFY(live());
+            QCOMPARE(live()->rect[0], lock ? 340.0 : 343.0);
+        }
+        // Maj pendant le glissement : l'axe le plus proche (#13707)
+        s->undo();
+        extras.snap = false;
+        c->setExtras(extras);
+        drag({130, 130}, {200, 138}, {}, false);
+        QMouseEvent shifted(QEvent::MouseMove, QPointF(at({200, 138})), QPointF(c->mapToGlobal(at({200, 138}))), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+        QApplication::sendEvent(c, &shifted);
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::ShiftModifier, at({200, 138}));
+        QVERIFY(live() && live()->rect[0] == 170 && live()->rect[1] == 100);
+    }
+
     void artboardPasteboard()
     {
         MainWindow w;
@@ -53650,6 +53913,34 @@ private slots:
         emit s->pixelsChanged(s->docRect());
         view = canvasView(c);
         QCOMPARE(color(view, 185, 87), grey);
+        // De même dans un groupe ordinaire ou à 0 % d'opacité ; un remplissage au-dessus referme la vue, des pixels
+        // opaques au-dessus de lui la rouvrent, sauf s'ils sont translucides (#19313)
+        const auto shows = [&](std::vector<img::Layer> layers) {
+            layers.push_back(board);
+            layers.push_back(white);
+            const int top = static_cast<int>(layers.size()) - 1;
+            d.restore(std::move(layers), top, {});
+            emit s->pixelsChanged(s->docRect());
+            return color(canvasView(c), 185, 87) != grey;
+        };
+        img::Layer inner = wide, folder, fill, sheer = wide, veil = wide;
+        inner.visible = true;
+        inner.depth = 1;
+        folder.group = true;
+        fill.fill = std::make_shared<const img::FillContent>();
+        QVERIFY(shows({inner, folder}));
+        QVERIFY(!shows({fill}));
+        img::Layer faded = folder;
+        faded.opacity = 0;
+        QVERIFY(!shows({inner, faded}));
+        sheer.visible = veil.visible = true;
+        QVERIFY(!shows({sheer, fill}));
+        QVERIFY(shows({fill, sheer}));
+        QVERIFY(shows({fill, inner, folder}));
+        folder.opacity = 200;
+        QVERIFY(!shows({fill, inner, folder}));
+        veil.pixels.fillRect({300, 20, 1, 1}, {4, 21, 45, 127});
+        QVERIFY(!shows({fill, veil}));
         // Un arrière-plan non agrandi ouvre seulement le rectangle qu'il couvrait (#9549).
         wide.background = true;
         wide.pixels.clear();

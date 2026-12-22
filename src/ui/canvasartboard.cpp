@@ -4,6 +4,7 @@
 #include "core/artboard.h"
 #include "core/effects.h"
 #include "core/stroke.h"
+#include "core/nativepixels.h"
 #include "core/fileformat.h"
 
 #include <QKeyEvent>
@@ -128,7 +129,7 @@ namespace {
 img::Rect looseBounds(const img::Document& doc, int index)
 {
     const img::Layer& l = doc.layer(index);
-    if (!l.visible || l.adjustment) return {};
+    if (!l.visible || l.opacity == 0 || l.adjustment) return {};
     img::Rect r;
     if (l.group) {
         for (const int child : doc.childrenOf(index)) r = r.united(looseBounds(doc, child));
@@ -142,6 +143,71 @@ img::Rect looseBounds(const img::Document& doc, int index)
     if (l.stroke) margin += qCeil(img::strokeReach(*l.stroke));
     return {r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin};
 }
+
+// Vrai si tous les pixels du plan dans canvas sont opaques. Le résultat ne dépend que du contenu : gardé en mémoire
+// par révision du tampon.
+bool opaqueOver(const img::Plane& p, img::Rect canvas)
+{
+    struct Known {
+        uint64_t revision;
+        img::Rect area;
+        bool opaque;
+    };
+    static std::vector<Known> known; // fil de l'interface seulement
+    const img::Rect area = canvas.translated(-p.x, -p.y);
+    for (const Known& k : known)
+        if (k.revision == p.pixels.revision() && k.area == area) return k.opaque;
+    const auto& color = p.pixels.color();
+    const bool outside = p.pixels.fillValue().a == 255;
+    bool opaque = true;
+    std::vector<float> native;
+    for (int ty = img::floorDiv(area.y, img::kTile); opaque && ty <= img::floorDiv(area.bottom() - 1, img::kTile); ++ty)
+        for (int tx = img::floorDiv(area.x, img::kTile); opaque && tx <= img::floorDiv(area.right() - 1, img::kTile); ++tx) {
+            const img::Rect part = area.intersected({tx * img::kTile, ty * img::kTile, img::kTile, img::kTile});
+            const img::Tile* tile = p.pixels.tile(tx, ty);
+            if (!tile) opaque = outside;
+            else if (color) {
+                const auto n = static_cast<size_t>(color->format.channels());
+                native.resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * n);
+                img::readNative(p.pixels, *color, part, native.data());
+                for (size_t i = static_cast<size_t>(color->format.colors()); opaque && i < native.size(); i += n) opaque = native[i] >= 1;
+            } else
+                for (int y = part.y; opaque && y < part.bottom(); ++y) {
+                    const uint8_t* px = tile->at(part.x - tx * img::kTile, y - ty * img::kTile);
+                    for (int x = 0; opaque && x < part.w; ++x) opaque = px[4 * x + 3] == 255;
+                }
+        }
+    if (known.size() >= 16) known.erase(known.begin());
+    known.push_back({p.pixels.revision(), area, opaque});
+    return opaque;
+}
+
+// Calques visibles qui couvrent tout le document, hors des plans de travail, ajoutés de bas en haut. Les pixels (calque
+// de pixels ou objet dynamique, aussi dans un groupe ordinaire) ouvrent l'espace entre les plans, sauf si un calque de
+// remplissage reste visible au-dessus d'eux ; des pixels opaques le cachent (PhotoCraft #19313).
+struct CanvasWide {
+    const img::Document& doc;
+    bool layer = false, pixels = false, fill = false;
+
+    static bool plain(const img::Layer& l)
+    {
+        return (l.group || l.blend == img::BlendMode::Normal) && !l.clipped && l.opacity == 255 && l.fillOpacity == 255 && !(l.mask && l.mask->enabled) &&
+               !(l.vmask && l.vmask->enabled) && !(l.style && l.style->active()) && l.advanced.isDefault();
+    }
+    void add(int index, bool passes)
+    {
+        const img::Layer& l = doc.layer(index);
+        if (l.fill) fill = true;
+        else if (l.group) {
+            passes = passes && (l.blend == img::BlendMode::Normal || l.blend == img::BlendMode::PassThrough) && plain(l);
+            for (const int child : doc.childrenOf(index))
+                if (looseBounds(doc, child).intersected(doc.bounds()) == doc.bounds()) add(child, passes);
+        } else if (l.hasPixels() && !l.text) {
+            pixels = true;
+            if (fill && passes && plain(l) && opaqueOver(l, doc.bounds())) fill = false;
+        }
+    }
+};
 } // namespace
 
 bool CanvasWidget::hasArtboardPasteboard() const
@@ -157,7 +223,7 @@ void CanvasWidget::paintArtboardPasteboard(QPainter& painter)
     const auto& d = displayDocument();
     const auto canvas = d.bounds();
     QRegion cover(pixels(canvas));
-    bool wide = false, widePixels = false, wideFill = false;
+    CanvasWide wide{d};
     for (const int i : d.childrenOf(-1)) {
         const auto& l = d.layer(i);
         if (l.artboard) {
@@ -167,15 +233,14 @@ void CanvasWidget::paintArtboardPasteboard(QPainter& painter)
         if (!l.visible || l.background) continue;
         const img::Rect bounds = looseBounds(d, i).intersected(canvas);
         if (bounds == canvas) {
-            wide = true;
-            widePixels |= l.hasPixels() && !l.text && !l.smart && !l.group && !l.shape;
-            wideFill |= bool(l.fill);
+            wide.layer = true;
+            wide.add(i, true);
         } else if (!bounds.empty()) cover -= pixels(bounds);
     }
     // Un fond global ne découvre pas l'espace entre les plans (#17309). Un ancien
     // arrière-plan ne découvre que la partie qu'il couvrait avant agrandissement (#9549).
-    if (widePixels && !wideFill) return;
-    if (!wide && d.hasBackground() && d.layer(0).visible) cover -= pixels(looseBounds(d, 0));
+    if (wide.pixels && !wide.fill) return;
+    if (!wide.layer && d.hasBackground() && d.layer(0).visible) cover -= pixels(looseBounds(d, 0));
     if (cover.isEmpty()) return;
     QPainterPath path;
     for (const QRect& r : cover) path.addRect(onScreen(*this, r));

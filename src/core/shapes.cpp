@@ -223,12 +223,12 @@ Path lineShape(PathPoint a, PathPoint b, double weight, bool startArrow, bool en
         p.subpaths.push_back(polygonSubpath({{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}}));
         return p;
     }
-    if (distance < 1) return p;
+    if (distance < 1 - 1e-9) return p; // une taille au minimum peut tomber juste dessous après une échelle
     const double ux = dx / distance, uy = dy / distance, vx = -uy, vy = ux;
-    const double size = std::min(std::isfinite(length) ? std::max(length, 1.0) : 1.0, distance * (startArrow && endArrow ? 0.49 : 0.9));
-    const double half = (std::isfinite(width) ? std::max(width, 1.0) : 1.0) / 2;
+    const double size = std::min(std::isfinite(length) ? std::max(length, 0.1) : 1.0, distance * (startArrow && endArrow ? 0.49 : 0.9));
+    const double half = (std::isfinite(width) ? std::max(width, 0.1) : 1.0) / 2;
     const double notch = std::isfinite(concavity) ? std::clamp(concavity, -50.0, 50.0) / 100 : 0;
-    const double hw = std::max(weight, 0.1) / 2;
+    const double hw = std::max(weight, 0.0) / 2;
     const double reach = size * (1 - notch * (1 - std::min(hw / half, 1.0))), cap = startArrow && endArrow ? distance / 2 : distance;
     const double inner = std::min(reach, cap);
     const PathPoint shaftA = startArrow ? PathPoint{a.x + ux * inner, a.y + uy * inner} : a;

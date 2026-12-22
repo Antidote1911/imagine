@@ -4549,7 +4549,7 @@ void Session::renderClipGroup(Floating& f) const
         if (doc_.layer(i).visible && !doc_.layer(i).adjustment) f.clipped.push_back(alone(i, false));
 }
 
-bool Session::beginPathTransform(int index)
+bool Session::beginPathTransform(int index, const std::vector<std::pair<int, int>>& knots)
 {
     if (floating_ || index < 0 || index >= static_cast<int>(doc_.paths.size())) return false;
     const img::Path& path = doc_.paths[static_cast<size_t>(index)].path;
@@ -4558,6 +4558,7 @@ bool Session::beginPathTransform(int index)
     Floating f;
     f.path = index;
     f.pathBefore = path;
+    f.knots = knots;
     f.layer = doc_.activeOrNone();
     if (const img::Layer* l = doc_.activeLayer()) f.original = *l;
     // Pas de pixels : la vue dessine le tracé à travers la boîte. Un tracé droit garde une boîte d'un pixel à tourner.
@@ -4573,10 +4574,15 @@ void Session::endPathTransform(const Floating& f, const std::function<void(img::
     if (f.path >= static_cast<int>(doc_.paths.size())) return;
     img::Path& path = doc_.paths[static_cast<size_t>(f.path)].path;
     path = f.pathBefore;
-    if (map) (*map)(path);
+    if (map && !f.knots.empty()) {
+        // Transformation manuelle des points (#13209) : les autres points et leurs tangentes restent en place
+        img::Path chosen = img::pickKnots(path, f.knots);
+        (*map)(chosen);
+        img::putKnots(path, f.knots, chosen);
+    } else if (map) (*map)(path);
     emit pathsChanged();
     // Un état « Transformer le tracé » (PhotoCraft path.transform), seulement si le tracé a changé
-    if (map && !(path == f.pathBefore)) commit(label.isEmpty() ? tr("Transformer le tracé") : label);
+    if (map && !(path == f.pathBefore)) commit(!label.isEmpty() ? label : f.knots.empty() ? tr("Transformer le tracé") : tr("Transformer les points"));
 }
 
 static bool fixedTransformMask(const img::Document& doc, int index)
@@ -7032,6 +7038,47 @@ bool Session::resizeLine(int i, double length, double thickness)
     emit layersChanged();
     // « Mettre à l'échelle les tracés » quand le trait reste dynamique (PhotoCraft), sinon « Modifier la forme »
     commit(img::liveShape(*l.vmask) ? tr("Mettre à l'échelle les tracés") : tr("Modifier la forme"));
+    return true;
+}
+
+QString Session::lineSizeRefusal(int i, double length, double thickness) const
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).vmask) return {};
+    const img::LiveShape* live = img::liveShape(*doc_.layer(i).vmask);
+    const auto least = live ? img::lineFrameMinSize(*live) : std::nullopt;
+    if (!least || !live->arrows() || (length >= least->first * (1 - 1e-9) && thickness >= least->second * (1 - 1e-9))) return {};
+    const auto shown = [](double v) { return QLocale().toString(std::ceil(v * 100 - 1e-6) / 100, 'f', 2); };
+    return tr("Un trait à pointes ne peut pas être plus court que %1 px ni plus fin que %2 px.").arg(shown(least->first), shown(least->second));
+}
+
+bool Session::scaleShapes(const std::vector<int>& layers, const img::Affine& m)
+{
+    for (int i : layers) {
+        const img::Layer& l = doc_.layer(i);
+        if (!l.shape || !l.vmask || positionLockedByUser(l) || l.pixelsLocked()) return false;
+    }
+    for (int i : layers)
+        img::mapVectorMask(*doc_.layer(i).vmask, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
+    emit pixelsChanged(docRect());
+    emit pathsChanged();
+    emit layersChanged();
+    commit(tr("Transformer le tracé"));
+    return true;
+}
+
+bool Session::editShapeCorners(const std::vector<std::pair<int, img::LiveShape>>& edits)
+{
+    if (edits.empty()) return true;
+    for (const auto& [i, s] : edits) {
+        const img::Layer& l = doc_.layer(i);
+        if (!l.shape || !l.vmask || positionLockedByUser(l) || l.pixelsLocked()) return false;
+    }
+    for (const auto& [i, s] : edits) img::setLiveShape(*doc_.layer(i).vmask, s);
+    emit pixelsChanged(docRect());
+    emit pathsChanged();
+    emit layersChanged();
+    const bool triangles = std::ranges::all_of(edits, [](const auto& e) { return e.second.kind == img::LiveShape::Kind::Triangle; });
+    commit(triangles ? tr("Modifier le triangle arrondi") : tr("Modifier la forme"));
     return true;
 }
 

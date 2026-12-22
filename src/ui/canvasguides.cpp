@@ -260,6 +260,28 @@ void CanvasWidget::guideRelease(QPointF pos)
     update();
 }
 
+bool CanvasWidget::snapSkips(int layer) const
+{
+    if (layer == snapSkipLayer_) return true;
+    const img::Document& doc = session_->doc();
+    if (drag_ == Drag::ShapeBox) return doc.isSelected(layer);
+    // Sélection de tracé : ni la forme déplacée, ni les calques entièrement verrouillés (PhotoCraft #20769)
+    if (drag_ == Drag::PathEdit && tools_->tool == Tool::PathSelection)
+        return (session_->activePath() == Session::kLayerPath && layer == doc.activeOrNone()) || (doc.layer(layer).allLocks() & img::LockAll);
+    return false;
+}
+
+// Le cadre d'un calque comme cible : ses pixels, ou le tracé d'une forme, qui n'en a pas
+static img::Rect snapBounds(const img::Layer& l)
+{
+    if (l.shape && l.vmask)
+        if (const auto b = l.vmask->path.controlBounds()) {
+            const int x0 = static_cast<int>(std::floor((*b)[0])), y0 = static_cast<int>(std::floor((*b)[1]));
+            return {x0, y0, static_cast<int>(std::ceil((*b)[2])) - x0, static_cast<int>(std::ceil((*b)[3])) - y0};
+        }
+    return img::contentBounds(l);
+}
+
 std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds) const
 {
     // La cible la plus proche dans la portée, parmi les sortes demandées et actives
@@ -284,8 +306,8 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
     }
     if ((kinds & SnapLayers) && extras_.snapLayers)
         for (int i = 0; i < doc.layerCount(); ++i) {
-            if (i == snapSkipLayer_ || doc.layer(i).group || !doc.shown(i)) continue;
-            const img::Rect b = img::contentBounds(doc.layer(i));
+            if (snapSkips(i) || doc.layer(i).group || !doc.shown(i)) continue;
+            const img::Rect b = snapBounds(doc.layer(i));
             if (b.empty()) continue;
             const double a = vertical ? b.x : b.y, len = vertical ? b.w : b.h;
             consider(a);
@@ -379,8 +401,8 @@ void CanvasWidget::appendLayerTargets(std::vector<QRectF>& targets, bool movingL
     const int first = doc.active() >= 0 ? doc.subtreeStart(doc.active()) : 0; // contenu d'un groupe déplacé
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (doc.layer(i).group || !doc.shown(i)) continue;
-        if (movingLayer && ((i >= first && i <= doc.active()) || doc.isSelected(i) || i == snapSkipLayer_)) continue;
-        const img::Rect b = img::contentBounds(doc.layer(i));
+        if (movingLayer && ((i >= first && i <= doc.active()) || doc.isSelected(i) || snapSkips(i))) continue;
+        const img::Rect b = snapBounds(doc.layer(i));
         if (!b.empty()) targets.emplace_back(b.x, b.y, b.w, b.h);
     }
 }

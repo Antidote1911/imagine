@@ -353,6 +353,23 @@ Mask pathMask(const Path& p, int width, int height, bool antialias)
     return Mask::fromBytes(width, height, bytes.data(), width);
 }
 
+Path pickKnots(const Path& p, const std::vector<std::pair<int, int>>& knots)
+{
+    Path out;
+    for (const auto& [sub, knot] : knots) {
+        Subpath one;
+        one.knots = {p.subpaths.at(static_cast<size_t>(sub)).knots.at(static_cast<size_t>(knot))};
+        out.subpaths.push_back(std::move(one));
+    }
+    return out;
+}
+
+void putKnots(Path& p, const std::vector<std::pair<int, int>>& knots, const Path& moved)
+{
+    for (size_t i = 0; i < knots.size(); ++i)
+        p.subpaths.at(static_cast<size_t>(knots[i].first)).knots.at(static_cast<size_t>(knots[i].second)) = moved.subpaths.at(i).knots.front();
+}
+
 void mapPath(Path& p, const std::function<std::pair<double, double>(double, double)>& f)
 {
     for (Subpath& s : p.subpaths)

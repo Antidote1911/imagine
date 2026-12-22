@@ -1,0 +1,353 @@
+// Cadre et pastilles de rayon des formes choisies, sur l'image (PhotoCraft crates/ui-egui/src/tools/shape_controls.rs) :
+// avec la Sélection de tracé ou un outil de forme, le cadre des calques de forme sélectionnés les met à l'échelle en un
+// seul état ; une pastille dans chaque coin d'un rectangle, d'un polygone, d'une étoile ou d'un triangle règle le rayon.
+#include "canvaswidget.h"
+
+#include "session.h"
+#include "theme.h"
+#include "core/liveshape.h"
+#include "core/path.h"
+
+#include <QLocale>
+#include <QPainter>
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+constexpr double kReach = 8;     // portée d'une poignée ou d'une pastille, en pixels d'écran
+constexpr double kSideBand = 11; // portée d'un côté, en dehors du cadre
+constexpr double kInset = 10;    // retrait minimal d'une pastille
+constexpr double kMinSide = 30;  // côté le plus court qui montre des pastilles
+constexpr double kMinScale = 0.01, kMaxScale = 100;
+constexpr int kCorners = 8;      // les parties 0 à 7 sont les poignées du cadre, les suivantes les pastilles
+
+} // namespace
+
+bool CanvasWidget::shapeCornersShown() const
+{
+    if (isTransforming() || isPuppetWarping() || isPerspectiveWarping() || editBox_) return false;
+    switch (tools_->tool) {
+    case Tool::PathSelection:
+    case Tool::Rectangle:
+    case Tool::Triangle:
+    case Tool::Polygon:
+    case Tool::Star: return true;
+    case Tool::Move: return tools_->move.transformControls;
+    default: return false;
+    }
+}
+
+std::optional<CanvasWidget::ShapeBox> CanvasWidget::shapeBox() const
+{
+    if (isTransforming() || isPuppetWarping() || isPerspectiveWarping() || editBox_ || !showTargetPath_) return std::nullopt;
+    if (tools_->tool != Tool::PathSelection && !ToolState::shapeTool(tools_->tool)) return std::nullopt;
+    const img::Document& doc = session_->doc();
+    ShapeBox box;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        if (!doc.isSelected(i)) continue;
+        const img::Layer& l = doc.layer(i);
+        if (!l.shape || !l.vmask) return std::nullopt;
+        const auto b = l.vmask->path.controlBounds();
+        if (!b) return std::nullopt;
+        const auto [x0, y0, x1, y1] = *b;
+        if (box.layers.empty()) box.bounds = QRectF(QPointF(x0, y0), QPointF(x1, y1));
+        else
+            box.bounds = QRectF(QPointF(std::min(box.bounds.left(), x0), std::min(box.bounds.top(), y0)),
+                                QPointF(std::max(box.bounds.right(), x1), std::max(box.bounds.bottom(), y1)));
+        box.layers.push_back(i);
+    }
+    if (box.layers.empty()) return std::nullopt;
+    const img::Layer& only = doc.layer(box.layers.front());
+    // Forme personnalisée : seulement la forme que cet outil vient de placer (#13472)
+    if (tools_->tool == Tool::CustomShape && (box.layers.size() != 1 || only.uid != placedCustomShape_)) return std::nullopt;
+    // Trait dynamique, seul choisi, avec l'outil Trait : ses extrémités et son milieu à la place du cadre
+    if (const img::LiveShape* live = box.layers.size() == 1 ? img::liveShape(*only.vmask) : nullptr;
+        live && tools_->tool == Tool::Line && live->kind == img::LiveShape::Kind::Line && img::lineFrameSize(*live))
+        box.line = *live;
+    const double w = box.bounds.width(), h = box.bounds.height();
+    if (box.line ? !(w > 0 || h > 0) : !(w > 0 && h > 0)) return std::nullopt;
+    return box;
+}
+
+// La poignée que représente une extrémité du trait : le coin vers lequel elle pointe, ou le côté d'un trait droit
+int CanvasWidget::lineEndPart(const std::array<double, 2>& end, const std::array<double, 2>& other)
+{
+    const double dx = end[0] - other[0], dy = end[1] - other[1];
+    if (dx < 0) return dy < 0 ? 0 : dy > 0 ? 6 : 7;
+    if (dx > 0) return dy < 0 ? 2 : dy > 0 ? 4 : 3;
+    return dy < 0 ? 1 : 5;
+}
+
+std::vector<CanvasWidget::CornerWidget> CanvasWidget::cornerWidgets() const
+{
+    std::vector<CornerWidget> out;
+    if (!shapeCornersShown()) return out;
+    const img::Document& doc = session_->doc();
+    for (int i = doc.layerCount() - 1; i >= 0; --i) { // la forme du dessus d'abord
+        const img::Layer& l = doc.layer(i);
+        if (!doc.isSelected(i) || !l.shape || !l.vmask) continue;
+        const img::LiveShape* live = img::liveShape(*l.vmask);
+        const auto set = live ? img::shapeCorners(*live) : std::nullopt;
+        if (!set) continue;
+        for (size_t c = 0; c < set->corners.size(); ++c) {
+            const img::ShapeCorner& k = set->corners[c];
+            const img::PathPoint step = k.step();
+            const double len = std::hypot(step.x, step.y), most = k.maxRadius();
+            const auto at = [&](img::PathPoint p) { return fromDoc(QPointF(p.x, p.y)); };
+            if (len <= 0 || QLineF(at(k.vertex), at(k.prev)).length() < kMinSide || QLineF(at(k.vertex), at(k.next)).length() < kMinSide) continue;
+            const double r = std::min(std::max(k.radius, kInset / zoom_ * std::sqrt(2.0) / len), most);
+            out.push_back({i, static_cast<int>(c), at({k.vertex.x + step.x * r, k.vertex.y + step.y * r}), {step.x, step.y},
+                           std::clamp(k.radius, 0.0, most)});
+        }
+    }
+    return out;
+}
+
+int CanvasWidget::shapeBoxPartAt(QPointF pos) const
+{
+    // Les pastilles l'emportent sur le cadre
+    int best = -1;
+    double near = kReach;
+    const auto consider = [&](int part, QPointF at) {
+        const double d = QLineF(pos, at).length();
+        if (d <= near && (best < 0 || d < near)) near = d, best = part;
+    };
+    const auto widgets = cornerWidgets();
+    for (size_t i = 0; i < widgets.size(); ++i) consider(kCorners + static_cast<int>(i), widgets[i].at);
+    if (best >= 0) return best;
+    const auto box = shapeBox();
+    if (!box) return -1;
+    if (box->line) {
+        const auto& [from, to] = std::pair{box->line->from, box->line->to};
+        consider(lineEndPart(from, to), fromDoc(QPointF(from[0], from[1])));
+        consider(lineEndPart(to, from), fromDoc(QPointF(to[0], to[1])));
+        return best;
+    }
+    for (int i = 0; i < 8; ++i) consider(i, fromDoc(boxHandle(box->bounds, i)));
+    if (best >= 0) return best;
+    // Les côtés, en dehors du cadre ; près d'un coin, le côté est à lui
+    const QRectF r = QRectF(fromDoc(box->bounds.topLeft()), fromDoc(box->bounds.bottomRight())).normalized();
+    if (r.contains(pos) || !r.adjusted(-kSideBand, -kSideBand, kSideBand, kSideBand).contains(pos)) return -1;
+    const auto third = [](double v, double lo, double hi) {
+        const double share = std::min(kSideBand, (hi - lo) / 4);
+        return v < lo + share ? 0 : v > hi - share ? 2 : 1;
+    };
+    static constexpr int parts[3][3] = {{0, 1, 2}, {7, -1, 3}, {6, 5, 4}};
+    return parts[third(pos.y(), r.top(), r.bottom())][third(pos.x(), r.left(), r.right())];
+}
+
+bool CanvasWidget::shapeBoxPress(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    if (mods & Qt::ControlModifier) return false;
+    const int part = shapeBoxPartAt(pos);
+    if (part < 0) return false;
+    shapeDrag_ = {};
+    shapeDrag_.part = part;
+    shapeDrag_.press = toDoc(pos);
+    shapeDrag_.screen = pos;
+    const img::Document& doc = session_->doc();
+    if (part >= kCorners) {
+        shapeDrag_.grabbed = cornerWidgets()[static_cast<size_t>(part - kCorners)];
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (const img::Layer& l = doc.layer(i); doc.isSelected(i) && l.shape && l.vmask)
+                if (const img::LiveShape* live = img::liveShape(*l.vmask); live && img::shapeCorners(*live)) shapeDrag_.shapes.push_back({i, *live, *live});
+    } else {
+        shapeDrag_.box = *shapeBox();
+    }
+    drag_ = Drag::ShapeBox;
+    return true;
+}
+
+void CanvasWidget::shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    ShapeBoxDrag& d = shapeDrag_;
+    if (!d.moved && QLineF(d.screen, pos).length() < 3) return;
+    d.moved = true;
+    const QPointF at = toDoc(pos);
+    const bool alt = mods & Qt::AltModifier;
+    if (d.part >= kCorners) {
+        // Rayon à l'appui plus le trajet projeté sur la bissectrice ; Alt : ce coin seul, pour un rectangle
+        const QPointF by = at - d.press, step = d.grabbed.step;
+        const double len2 = std::max(QPointF::dotProduct(step, step), 1e-12);
+        const double radius = std::max(0.0, d.grabbed.radius + QPointF::dotProduct(by, step) / len2);
+        d.radius = radius;
+        for (auto& shape : d.shapes) {
+            shape.now = shape.was;
+            const auto set = img::shapeCorners(shape.was);
+            if (!set->individual) {
+                shape.now.cornerRadius = img::sharedCornerRadius(shape.was, radius);
+                continue;
+            }
+            for (size_t c = 0; c < 4; ++c)
+                if (!alt || static_cast<int>(c) == d.grabbed.corner) shape.now.radii[c] = std::min(radius, set->corners[c].maxRadius());
+        }
+        update();
+        return;
+    }
+    // Un coin garde les proportions, le long de sa diagonale ; un côté étire son axe ; Alt : autour du centre
+    const QRectF& b = d.box.bounds;
+    const QPointF h = boxHandle(b, d.part), a = alt ? b.center() : boxHandle(b, (d.part + 4) % 8), v = h - a;
+    const bool snaps = extras_.snap && !(mods & Qt::ControlModifier);
+    double sx = 1, sy = 1;
+    if (d.part % 2 == 0) {
+        const double len2 = QPointF::dotProduct(v, v);
+        double k = len2 > 1e-12 ? QPointF::dotProduct(h + (at - d.press) - a, v) / len2 : 1;
+        if (snaps) {
+            std::optional<double> pull, snapped;
+            for (const bool vertical : {true, false}) {
+                const double from = vertical ? a.x() : a.y(), span = vertical ? v.x() : v.y();
+                if (std::abs(span) < 1e-9) continue;
+                if (const auto t = snapValue(from + span * k, vertical, SnapAll); t && (!pull || std::abs(*t - from - span * k) < *pull))
+                    pull = std::abs(*t - from - span * k), snapped = (*t - from) / span;
+            }
+            if (snapped) k = *snapped;
+        }
+        sx = sy = std::clamp(k, kMinScale, kMaxScale);
+    } else {
+        const bool horizontal = d.part == 3 || d.part == 7;
+        const double from = horizontal ? a.x() : a.y(), span = horizontal ? v.x() : v.y();
+        double to = horizontal ? at.x() : at.y();
+        if (const auto t = snaps ? snapValue(to, horizontal, SnapAll) : std::nullopt) to = *t;
+        (horizontal ? sx : sy) = std::abs(span) > 1e-9 ? std::clamp((to - from) / span, kMinScale, kMaxScale) : 1;
+    }
+    d.map = {sx, 0, 0, sy, a.x() * (1 - sx), a.y() * (1 - sy)};
+    update();
+}
+
+void CanvasWidget::shapeBoxRelease()
+{
+    const ShapeBoxDrag d = std::exchange(shapeDrag_, {});
+    drag_ = Drag::None;
+    update();
+    if (!d.moved) return; // un clic ne change rien
+    if (d.part >= kCorners) {
+        std::vector<std::pair<int, img::LiveShape>> edits;
+        for (const auto& s : d.shapes)
+            if (!(s.now == s.was)) edits.emplace_back(s.layer, s.now);
+        if (!session_->editShapeCorners(edits)) emit message(tr("Impossible de modifier la forme : un calque est verrouillé."));
+    } else if (std::abs(d.map.a - 1) > 1e-9 || std::abs(d.map.d - 1) > 1e-9) {
+        if (!session_->scaleShapes(d.box.layers, d.map)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
+    }
+}
+
+void CanvasWidget::shapeBoxCancel()
+{
+    if (drag_ != Drag::ShapeBox) return;
+    shapeDrag_ = {};
+    drag_ = Drag::None;
+    update();
+}
+
+std::optional<QCursor> CanvasWidget::shapeBoxCursor(QPointF pos) const
+{
+    const int part = drag_ == Drag::ShapeBox ? shapeDrag_.part : shapeBoxPartAt(pos);
+    if (part < 0) return std::nullopt;
+    if (part >= kCorners) return QCursor(Qt::ArrowCursor);
+    static constexpr Qt::CursorShape shapes[4] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
+    return QCursor(shapes[(part + static_cast<int>(std::lround(viewAngle() / 45)) + 16) % 4]);
+}
+
+void CanvasWidget::paintShapeBox(QPainter& p)
+{
+    const auto box = shapeBox();
+    const auto widgets = cornerWidgets();
+    if (!box && widgets.empty()) return;
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QColor blue(0, 120, 215);
+    const auto pt = [&](double x, double y) { return fromDoc(QPointF(x, y)); };
+    const auto handle = [&](QPointF at) {
+        p.setPen(QPen(blue, 1));
+        p.setBrush(Qt::white);
+        p.drawRect(QRectF(at - QPointF(3.5, 3.5), QSizeF(7, 7)));
+    };
+    const auto widget = [&](QPointF at) {
+        p.setPen(QPen(blue, 1));
+        p.setBrush(Qt::white);
+        p.drawEllipse(at, 4, 4);
+        p.setPen(Qt::NoPen);
+        p.setBrush(blue);
+        p.drawEllipse(at, 2, 2);
+    };
+    const auto outline = [&](const img::Path& path) {
+        p.setPen(QPen(theme::pathColor(tools_->pathColor), std::clamp(tools_->pathThickness, 0.5, 8.0)));
+        p.setBrush(Qt::NoBrush);
+        for (const img::Subpath& s : path.subpaths) {
+            QPolygonF poly;
+            for (const img::PathPoint& q : img::flatten(s, 0.25 / std::max(zoom_, 0.01))) poly << pt(q.x, q.y);
+            if (s.closed) p.drawPolygon(poly);
+            else p.drawPolyline(poly);
+        }
+    };
+    const bool dragging = drag_ == Drag::ShapeBox && shapeDrag_.moved;
+    if (box && box->line) {
+        const img::LiveShape& s = *box->line;
+        const QPointF from(s.from[0], s.from[1]), to(s.to[0], s.to[1]);
+        if (s.arrows()) { // le cadre du trait et de ses pointes, dans l'axe du trait
+            const QPointF u = (to - from) / QLineF(from, to).length(), n(-u.y(), u.x());
+            double a0 = 0, a1 = QLineF(from, to).length(), b0 = 0, b1 = 0;
+            for (const img::Subpath& sub : session_->doc().layer(box->layers.front()).vmask->path.subpaths)
+                for (const img::Knot& k : sub.knots) {
+                    const QPointF q = QPointF(k.anchor.x, k.anchor.y) - from;
+                    const double a = QPointF::dotProduct(q, u), b = QPointF::dotProduct(q, n);
+                    a0 = std::min(a0, a), a1 = std::max(a1, a), b0 = std::min(b0, b), b1 = std::max(b1, b);
+                }
+            const auto at = [&](double a, double b) { return fromDoc(from + u * a + n * b); };
+            const QPolygonF frame{{at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)}};
+            p.setPen(QPen(blue, 1));
+            p.setBrush(Qt::NoBrush);
+            p.drawPolygon(frame);
+            for (int i = 0; i < 4; ++i) handle((frame[i] + frame[(i + 1) % 4]) / 2);
+        }
+        handle(fromDoc(from));
+        handle(fromDoc(to));
+        widget(fromDoc((from + to) / 2));
+    } else if (box) {
+        QRectF b = box->bounds;
+        if (dragging && shapeDrag_.part < kCorners) {
+            const img::Affine& m = shapeDrag_.map;
+            b = QRectF(QPointF(m.a * b.left() + m.tx, m.d * b.top() + m.ty), QPointF(m.a * b.right() + m.tx, m.d * b.bottom() + m.ty));
+        }
+        p.setPen(QPen(blue, 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(fromDoc(b.topLeft()), fromDoc(b.bottomRight())));
+        if (tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Polygon) { // repère du centre (#13314)
+            const QPointF c = fromDoc(b.center());
+            for (const auto& [color, width] : {std::pair{QColor(255, 255, 255, 180), 3.0}, std::pair{blue, 1.0}}) {
+                p.setPen(QPen(color, width));
+                p.drawEllipse(c, 4, 4);
+                p.drawLine(c - QPointF(7, 0), c + QPointF(7, 0));
+                p.drawLine(c - QPointF(0, 7), c + QPointF(0, 7));
+            }
+        }
+        for (int i = 0; i < 8; ++i) handle(fromDoc(boxHandle(b, i)));
+    }
+    if (dragging) {
+        if (shapeDrag_.part >= kCorners) {
+            for (const auto& s : shapeDrag_.shapes)
+                if (!(s.now == s.was)) outline(img::livePath(s.now));
+        } else {
+            const img::Affine m = shapeDrag_.map;
+            for (int i : shapeDrag_.box.layers) {
+                img::Path path = session_->doc().layer(i).vmask->path;
+                img::mapPath(path, [&](double x, double y) { return std::pair{m.a * x + m.tx, m.d * y + m.ty}; });
+                outline(path);
+            }
+        }
+    }
+    for (const CornerWidget& w : widgets)
+        if (!dragging || shapeDrag_.part >= kCorners) widget(w.at);
+    if (dragging && shapeDrag_.part >= kCorners) { // le rayon, près du pointeur
+        const QString text = tr("R : %1 px").arg(QLocale().toString(shapeDrag_.radius, 'f', 1));
+        const QRectF r = p.fontMetrics().boundingRect(text).toRectF().adjusted(-5, -3, 5, 3);
+        const QRectF at = r.translated(lastPos_ + QPointF(16, 24) - r.topLeft());
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(30, 30, 30, 220));
+        p.drawRoundedRect(at, 3, 3);
+        p.setPen(Qt::white);
+        p.drawText(at, Qt::AlignCenter, text);
+    }
+    p.restore();
+}

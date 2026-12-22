@@ -178,7 +178,7 @@ void PathsPanel::rebuild()
             f.setBold(paths[static_cast<size_t>(i)].clipping); // tracé de détourage en gras, comme Photoshop
             item->setFont(f);
             // Le tracé d'où vient la symétrie de peinture : en bulle d'aide « Tracé de symétrie »
-            if (symmetry_ && *symmetry_ && (*symmetry_)->mode == img::SymmetryMode::Path && (*symmetry_)->source == paths[static_cast<size_t>(i)].name)
+            if (symmetry_ && *symmetry_ && (*symmetry_)->mode == img::SymmetryMode::Path && !(*symmetry_)->layer && (*symmetry_)->source == paths[static_cast<size_t>(i)].name)
                 item->setToolTip(tr("Tracé de symétrie"));
             item->setSizeHint({0, height});
         }
@@ -188,6 +188,7 @@ void PathsPanel::rebuild()
             QFont f = item->font();
             f.setItalic(true);
             item->setFont(f);
+            if (symmetry_ && *symmetry_ && (*symmetry_)->layer == session_->doc().activeLayer()->uid) item->setToolTip(tr("Tracé de symétrie"));
             item->setSizeHint({0, height});
         }
         const int active = session_->activePath();
@@ -303,11 +304,15 @@ void PathsPanel::fillRowMenu(QMenu& menu)
     const int active = session_ ? session_->activePath() : -1;
     const bool named = active >= 0 && active < static_cast<int>(session_->paths().size());
     const bool on = symmetry_ && symmetry_->has_value();
-    const bool isSource = named && on && (*symmetry_)->mode == img::SymmetryMode::Path && (*symmetry_)->source == session_->paths()[static_cast<size_t>(active)].name;
+    const bool layer = session_ && active == Session::kLayerPath && session_->hasLayerPath();
+    const bool isSource = on && (*symmetry_)->mode == img::SymmetryMode::Path &&
+                          (named   ? !(*symmetry_)->layer && (*symmetry_)->source == session_->paths()[static_cast<size_t>(active)].name
+                           : layer ? (*symmetry_)->layer == session_->doc().activeLayer()->uid
+                                   : false);
     menu.addSeparator();
     QAction* make = menu.addAction(tr("Créer un tracé de symétrie"), this, [this] { emit actionRequested(Action::Symmetry, false); });
     make->setObjectName(QStringLiteral("pathSymmetry"));
-    make->setEnabled(named && !isSource);
+    make->setEnabled((named || layer) && !isSource);
     QAction* off = menu.addAction(tr("Désactiver le tracé de symétrie"), this, [this] { emit actionRequested(Action::SymmetryOff, false); });
     off->setObjectName(QStringLiteral("pathSymmetryOff"));
     off->setEnabled(on);

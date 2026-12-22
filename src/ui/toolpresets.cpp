@@ -714,11 +714,12 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
         if (QListWidgetItem* item = list_->currentItem()) ToolPresetLibrary::instance().remove(item->data(Qt::UserRole).toInt());
     });
     connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { emit chosen(item->data(Qt::UserRole).toInt()); });
-    connect(list_, &QListWidget::itemChanged, this, [](QListWidgetItem* item) {
+    connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         const int index = item->data(Qt::UserRole).toInt();
         const auto& presets = ToolPresetLibrary::instance().presets();
-        if (index >= 0 && index < static_cast<int>(presets.size()) && presets[static_cast<size_t>(index)].name != item->text())
-            ToolPresetLibrary::instance().rename(index, item->text());
+        if (index < 0 || index >= static_cast<int>(presets.size()) || presets[static_cast<size_t>(index)].name == item->text()) return;
+        if (tools_->toolPreset == presets[static_cast<size_t>(index)].name) tools_->toolPreset = item->text();
+        ToolPresetLibrary::instance().rename(index, item->text());
     });
     if (!compact) {
         list_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -898,4 +899,16 @@ void ToolPresetList::refresh()
         item->setFlags(item->flags() | Qt::ItemIsEditable);
     }
     delete_->setEnabled(list_->count() > 0);
+    marked_.clear();
+    mark();
+}
+
+void ToolPresetList::mark()
+{
+    if (marked_ == tools_->toolPreset) return;
+    marked_ = tools_->toolPreset;
+    const QListWidgetItem* now = list_->currentItem();
+    if (now && now->text() == marked_) return; // deux outils prédéfinis peuvent porter le même nom
+    const auto found = marked_.isEmpty() ? QList<QListWidgetItem*>() : list_->findItems(marked_, Qt::MatchExactly | Qt::MatchCaseSensitive);
+    list_->setCurrentItem(found.isEmpty() ? nullptr : found.first());
 }

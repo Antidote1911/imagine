@@ -1107,7 +1107,12 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
     if (lineFrame && !target_.multiple) {
         const int index = d.active();
         const auto resize = [this, w, h, index] {
-            if (Session* ss = session_; ss && index < ss->doc().layerCount()) ss->resizeLine(index, w->pixels(), h->pixels());
+            Session* ss = session_;
+            if (!ss || index >= ss->doc().layerCount()) return;
+            const QString refusal = ss->lineSizeRefusal(index, w->pixels(), h->pixels());
+            if (ss->resizeLine(index, w->pixels(), h->pixels()) || refusal.isEmpty()) return;
+            emit message(refusal);
+            QMetaObject::invokeMethod(this, [this] { rebuild(); }, Qt::QueuedConnection); // les champs reprennent la taille gardée
         };
         connect(w, &QDoubleSpinBox::editingFinished, this, resize);
         connect(h, &QDoubleSpinBox::editingFinished, this, resize);

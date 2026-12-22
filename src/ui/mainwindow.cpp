@@ -835,9 +835,13 @@ void MainWindow::createBars()
         const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
         if (!l || !l->shape) return;
         // Trait dynamique : L sa longueur, H son épaisseur, dans son propre repère (PhotoCraft #13250)
-        if (const img::LiveShape* live = l->vmask ? img::liveShape(*l->vmask) : nullptr; live && img::lineFrameSize(*live))
-            s->resizeLine(s->doc().active(), width, height);
-        else
+        if (const img::LiveShape* live = l->vmask ? img::liveShape(*l->vmask) : nullptr; live && img::lineFrameSize(*live)) {
+            const QString refusal = s->lineSizeRefusal(s->doc().active(), width, height);
+            if (!s->resizeLine(s->doc().active(), width, height) && !refusal.isEmpty()) {
+                statusBar()->showMessage(refusal, 8000);
+                syncShapeOptions(); // les champs reprennent la taille gardée
+            }
+        } else
             s->resizeShape(s->doc().active(), width, height);
     });
     connect(optionsBar_, &OptionsBar::shapeAlignEdgesChanged, this, [this](bool on) {
@@ -1204,6 +1208,7 @@ void MainWindow::createDocks()
     connect(propertiesPanel_, &PropertiesPanel::familyHovered, this, &MainWindow::previewTextFamily);
     connect(propertiesPanel_, &PropertiesPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(propertiesPanel_, &PropertiesPanel::rulerUnitRequested, this, &MainWindow::setRulerUnit);
+    connect(propertiesPanel_, &PropertiesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(propertiesPanel_, &PropertiesPanel::mergeShapesRequested, this, [this] { combineShapes(-1); });
     connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
     connect(propertiesPanel_, &PropertiesPanel::smartInterpolationRequested, this, &MainWindow::setSmartInterpolation);
@@ -1258,12 +1263,22 @@ void MainWindow::createDocks()
         brushChanged();
     });
     connect(optionsBar_, &OptionsBar::symmetryRequested, this, [this](int mode) { chooseSymmetry(mode); });
+    connect(optionsBar_, &OptionsBar::lastSymmetryRequested, this, &MainWindow::restoreLastSymmetry);
+    connect(optionsBar_, &OptionsBar::pathSymmetryRequested, this, [this] { pathAction(PathsPanel::Action::Symmetry, false); });
+    optionsBar_->symmetrySources = [this] {
+        const CanvasWidget* c = currentCanvas();
+        return std::pair{c && !tools_.symmetry && c->resolveSymmetry(tools_.lastSymmetry), c && c->session()->pathAt(c->session()->activePath())};
+    };
     connect(optionsBar_, &OptionsBar::brushSettingsToggled, this, [this] { panelIcons_->toggle(QStringLiteral("brushSettings")); });
     connect(optionsBar_, &OptionsBar::toolPresetChosen, this, &MainWindow::chooseToolPreset);
     connect(optionsBar_, &OptionsBar::toolPresetCreateRequested, this, &MainWindow::createToolPreset);
     connect(optionsBar_, &OptionsBar::cloneSourceToggled, this, [this] {
         ads::CDockWidget* d = docks_[QStringLiteral("cloneSource")];
-        d->toggleView(d->isClosed());
+        // Derrière un autre onglet, le panneau passe devant ; montré, il se ferme
+        const bool show = d->isClosed() || !d->isCurrentTab();
+        d->toggleView(show);
+        if (show) d->setAsCurrentTab();
+        optionsBar_->setCloneSourceVisible(show);
     });
     connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { panelIcons_->open(QStringLiteral("brushes")); });
     brushesPanel_ = new BrushesPanel(&tools_);
@@ -1273,6 +1288,7 @@ void MainWindow::createDocks()
         optionsBar_->refresh();
         brushSettingsPanel_->refresh();
         if (CanvasWidget* c = currentCanvas()) c->toolChanged();
+        if (toolPresetsPanel_) toolPresetsPanel_->mark();
     });
     connect(brushesPanel_, &BrushesPanel::brushSettingsRequested, this, [this] { panelIcons_->open(QStringLiteral("brushSettings")); });
     panelIcons_->addGroup({{QStringLiteral("brushes"), tr("Formes"), QStringLiteral("brush"), brushesPanel_},
@@ -1593,6 +1609,7 @@ void MainWindow::createDocks()
         if (CanvasWidget* c = currentCanvas()) c->update();
     });
     ads::CDockWidget* cloneDock = dock("cloneSource", tr("Source de duplication"), cloneSourcePanel_);
+    connect(cloneDock, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setCloneSourceVisible);
     dm_->addDockWidgetFloating(cloneDock);
     cloneDock->toggleView(false);
     // Outils prédéfinis : panneau flottant, fermé par défaut
@@ -2552,7 +2569,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.removeWarpSplit"), {[this] { splitWarp(int(img::WarpSplit::Remove)); }}},
         {QStringLiteral("edit.transform.again"), {[this] {
              CanvasWidget* c = currentCanvas();
-             if (c && tools_.lastTransform && idleSession() && canPaint(c->session()) && !c->repeatTransform(*tools_.lastTransform))
+             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canPaint(c->session())) && !c->repeatTransform(*tools_.lastTransform))
                  statusBar()->showMessage(tr("Rien à transformer : le calque ou la sélection est vide."), 5000);
          }}},
         {QStringLiteral("image.canvasSize"), {[this] { canvasSizeDialog(); }}},
@@ -5240,9 +5257,21 @@ void MainWindow::colorsChanged()
     if (gradientsPanel_) gradientsPanel_->setColors(tools_.foreground, tools_.background);
 }
 
+// « Dernière symétrie utilisée » : celle que « Désactiver la symétrie » a retirée, où elle était (PhotoCraft #17379)
+void MainWindow::restoreLastSymmetry()
+{
+    CanvasWidget* c = currentCanvas();
+    if (tools_.symmetry || !c || !c->resolveSymmetry(tools_.lastSymmetry)) return;
+    tools_.symmetry = tools_.lastSymmetry;
+    optionsBar_->refresh();
+    if (pathsPanel_) pathsPanel_->setSymmetry(&tools_.symmetry);
+    c->update();
+}
+
 void MainWindow::chooseSymmetry(int mode, int axes)
 {
     if (mode < 0) {
+        if (tools_.symmetry) tools_.lastSymmetry = tools_.symmetry;
         tools_.symmetry.reset();
     } else {
         const auto m = static_cast<img::SymmetryMode>(mode);
@@ -5276,6 +5305,7 @@ void MainWindow::brushChanged()
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
     if (brushSettingsPanel_) brushSettingsPanel_->refresh();
     if (brushesPanel_) brushesPanel_->refresh();
+    if (toolPresetsPanel_) toolPresetsPanel_->mark();
 }
 
 void MainWindow::stepBrushPreset(bool end, bool forward)
@@ -7138,9 +7168,10 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             s->renamePath(index, *name);
         }
         // La symétrie d'après ce tracé suit son nouveau nom (PhotoCraft rename_source)
-        if (tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path && tools_.symmetry->source == before) {
+        for (std::optional<img::Symmetry>* symmetry : {&tools_.symmetry, &tools_.lastSymmetry}) {
+            if (!*symmetry || (*symmetry)->mode != img::SymmetryMode::Path || (*symmetry)->layer || (*symmetry)->source != before) continue;
             const int now = s->activePath();
-            if (now >= 0 && now < static_cast<int>(s->paths().size())) tools_.symmetry->source = s->paths()[static_cast<size_t>(now)].name;
+            if (now >= 0 && now < static_cast<int>(s->paths().size())) (*symmetry)->source = s->paths()[static_cast<size_t>(now)].name;
             pathsPanel_->setSymmetry(&tools_.symmetry);
         }
         break;
@@ -7154,7 +7185,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         break;
     case A::Delete:
         // Supprimer le tracé d'où vient la symétrie de peinture la désactive (PhotoCraft #17384)
-        if (named && tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path && tools_.symmetry->source == named->name) chooseSymmetry(-1);
+        if (named && tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path && !tools_.symmetry->layer && tools_.symmetry->source == named->name) chooseSymmetry(-1);
         if (named) s->deletePath(index);
         break;
     case A::Clipping: {
@@ -7181,13 +7212,16 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     case A::Symmetry: {
         // « Créer un tracé de symétrie » : le tracé devient la symétrie de peinture, ses points reflétés par rapport à
         // son segment le plus proche (PhotoCraft paint.symmetryFromPath)
-        if (!named) return;
+        // ou le tracé du calque de forme ou du masque vectoriel actif
+        const img::Path* path = s->pathAt(index);
+        if (!path) return;
         std::string why;
-        const std::optional<img::Symmetry> symmetry = img::Symmetry::fromPath(named->path, named->name, &why);
+        std::optional<img::Symmetry> symmetry = img::Symmetry::fromPath(*path, named ? named->name : s->layerPathName().toStdString(), &why);
         if (!symmetry) {
             QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
             return;
         }
+        if (!named) symmetry->layer = s->doc().activeLayer()->uid;
         tools_.symmetry = symmetry;
         optionsBar_->refresh();
         pathsPanel_->setSymmetry(&tools_.symmetry);
@@ -8904,6 +8938,7 @@ void MainWindow::chooseToolPreset(int index)
     const ToolPreset p = presets[static_cast<size_t>(index)];
     if (!toolInfo(p.tool).done) return;
     applyToolOptions(tools_, p.tool, p.options);
+    tools_.toolPreset = p.name;
     if (p.color) {
         tools_.foreground = *p.color;
         colorsChanged();
@@ -12053,7 +12088,10 @@ void MainWindow::updateActions()
             if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(true);
     if (QAction* a = commands_.value(QStringLiteral("edit.freeTransform"))) {
         if (!a->property("plainText").isValid()) a->setProperty("plainText", a->text());
-        a->setText(pathTarget ? tr("Transformation libre du tracé") : a->property("plainText").toString());
+        const CanvasWidget* c = currentCanvas();
+        // Des points choisis avec la Sélection directe : eux seuls, sauf s'ils sont dans plusieurs sous-tracés (PhotoCraft #13209)
+        const bool points = pathTarget && tools_.tool == Tool::DirectSelection && !c->pathSelection().empty();
+        a->setText(points ? tr("Transformation manuelle des points") : pathTarget ? tr("Transformation libre du tracé") : a->property("plainText").toString());
     }
     // Un calque de texte ne se tord pas (Photoshop grise Torsion et Perspective)
     if ((layer && layer->text && !many && !pathTarget) || manyText)
@@ -12066,6 +12104,21 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
                                "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
+    // Objet dynamique seul, masqué (PhotoCraft #25418) ou à la position verrouillée (#25417) : Édition › Transformation est
+    // grisé ; masqué, la Transformation manuelle aussi. Une couche alpha, le masque rapide et le masque délié se
+    // transforment à sa place
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && layer && layer->smart && !many && s->alphaTarget() < 0 && !s->inQuickMask() &&
+                                           !s->maskTransformTarget() && (!layer->visible || layer->positionLocked()))
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
+                               "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
+                               "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit",
+                               "edit.transform.again", "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw",
+                               "edit.transform.flipHorizontal", "edit.transform.flipVertical"}) {
+            const std::string_view sid(id);
+            const bool free = sid == "edit.freeTransform", turns = sid.starts_with("edit.transform.rotate") || sid.starts_with("edit.transform.flip");
+            if ((free && layer->visible) || (pathTarget && (!turns || sid == "edit.transform.rotate") && sid != "edit.transform.again")) continue;
+            commands_[QLatin1String(id)]->setEnabled(false);
+        }
     // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp());
@@ -13842,9 +13895,10 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     addShapeRows(v);
     // Symétrie de peinture d'après le tracé (PhotoCraft PEN_MENU)
     v.push_back({});
-    const bool source = s->activePath() >= 0 && tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path &&
-                        tools_.symmetry->source == s->paths()[static_cast<size_t>(s->activePath())].name;
-    v.push_back({QString(), tr("Créer un tracé de symétrie"), [this] { pathAction(PathsPanel::Action::Symmetry, false); }, has && s->activePath() >= 0 && !source});
+    const bool source = tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path &&
+                        (s->activePath() >= 0 ? !tools_.symmetry->layer && tools_.symmetry->source == s->paths()[static_cast<size_t>(s->activePath())].name
+                                              : l && tools_.symmetry->layer == l->uid);
+    v.push_back({QString(), tr("Créer un tracé de symétrie"), [this] { pathAction(PathsPanel::Action::Symmetry, false); }, has && !source});
     v.push_back({QString(), tr("Désactiver le tracé de symétrie"), [this] { chooseSymmetry(-1); }, tools_.symmetry.has_value()});
     return v;
 }

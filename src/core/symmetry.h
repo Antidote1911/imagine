@@ -31,6 +31,7 @@ struct Symmetry {
     int axes = 1;          // segments du radial (2 à 12, 5 par défaut) et du mandala (3 à 10, 3 par défaut)
     // Mode Path : le nom du tracé d'où vient l'axe, et ce tracé aplati en segments (x0, y0, x1, y1)
     std::string source;
+    uint64_t layer = 0; // numéro du calque de forme ou du masque vectoriel d'où vient l'axe ; 0 : un tracé du panneau
     std::vector<std::array<double, 4>> axis;
 
     // Le mode pour un document : centré ; le diagonal suit la diagonale du document

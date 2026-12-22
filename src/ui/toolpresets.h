@@ -86,6 +86,7 @@ public:
     // compact : sélecteur de la barre d'options (bouton Créer à droite de la case)
     ToolPresetList(ToolState* tools, bool compact, QWidget* parent = nullptr);
     void refresh();
+    void mark(); // surligne l'outil prédéfini choisi (ToolState::toolPreset), ou rien
     QListWidget* list() const { return list_; }
     QCheckBox* currentOnly() const { return currentOnly_; }
     void fillMenu(QMenu& menu); // le menu du panneau
@@ -106,4 +107,5 @@ private:
     QListWidget* list_ = nullptr;
     QCheckBox* currentOnly_ = nullptr;
     QToolButton* delete_ = nullptr;
+    QString marked_;
 };

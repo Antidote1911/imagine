@@ -48,6 +48,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [x] Coller sur l’accueil, pipette pendant Contour, réglages de la correction par lots
       et réinitialisation du dégradé. Vérifications en série 167.
 
+- [x] Formes réglées sur l’image, points de tracé transformés, sources de symétrie,
+      magnétisme des formes et zone hors plans de travail. Vérifications en série 168.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -1088,7 +1091,7 @@ la révision examinée ne change qu’une fois la comparaison terminée.
       Créer un groupe, Créer une forme et Supprimer sont grisés.
 - [ ] Symétrie : Ondulation, Cercle, Spirale, Lignes parallèles et « Transformer la symétrie » sont grisés ; un choix du
       papillon ne crée pas de tracé de symétrie dans le panneau Tracés (la symétrie d'après un tracé du panneau est
-      faite) ; l'axe reste au centre du document où il a été choisi
+      faite) ; l'axe reste au centre du document où il a été choisi. PhotoCraft ne donne pas la règle de ces symétries
 - [ ] Paramètres de forme : Texture, Forme double, Pose du pinceau et
       Protéger la texture présents et grisés ; « Échelle d'inclinaison » et « Projection du pinceau » grisés ;
       sans stylet, l'inclinaison est nulle, la molette à 1, la rotation à 0 ; les réglages ne sont pas enregistrés
@@ -5625,6 +5628,19 @@ Dans les autres cas, la première est la table composite.
   des séries 162 à 166 ne signale aucune erreur mémoire ; pour la série 167, elle porte sur
   les dix essais touchés. `savedDocumentPresets` attend maintenant que la boîte soit active.
 
+**Série 168.** Outils, formes et tracés : septième partie des changements de PhotoCraft.
+
+- Formes dynamiques : cadre, rayons, centre et extrémités du trait réglables sur l’image. Polygone,
+  étoile et triangle ont un rayon commun plafonné (#13314, #16376). Taille minimale des traits à pointes (#23414).
+- Sélection de tracé : Maj suit l’axe le plus proche (#13707), magnétisme de la forme déplacée (#13285, #20769).
+  Les calques de forme deviennent des cibles du magnétisme et des repères commentés.
+- Tracés : Transformation manuelle des points choisis (#13209, #19684) et Répéter. Symétrie d’après une forme
+  ou un masque vectoriel, dernière symétrie utilisée (#17378, #17379).
+- Peinture : opacité du Crayon en seuil et pointeur interdit des outils de densité et de netteté en Couleurs
+  indexées et en Bitmap (#25530, #12817), sélecteur compact du Correcteur localisé (#12580).
+- Zone hors plans de travail : les pixels des calques y sont visibles (#19313, #17309, #19384).
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (661 essais). Pas de passage avec `--sanitize`.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5790,12 +5806,13 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 
 - [ ] Tracés. La symétrie d'après un tracé reste un réglage
       des outils, comme les autres symétries d'Imagine : pas d'état « Tracé de symétrie » dans l'historique ni de marque
-      dans le fichier (PhotoCraft la garde dans le document), pas d'après le tracé d'un calque de forme ou d'un masque
-      vectoriel, pas de « Dernière symétrie utilisée » ; chaque tampon se reflète (PhotoCraft reflète les points du trait,
-      même résultat sur un axe droit) ; le tracé de symétrie est signalé par une bulle d'aide, pas par le papillon. La
-      Transformation libre du tracé prend tout le tracé (pas « Transformation manuelle des points » sur les points
-      choisis, #13209) ; Transformation › Répéter ne la reprend pas. Un segment cliqué montre ses deux points choisis
+      dans le fichier (PhotoCraft la garde dans le document) ; chaque tampon se reflète (PhotoCraft reflète les points du trait,
+      même résultat sur un axe droit) ; le tracé de symétrie est signalé par une bulle d'aide, pas par le papillon. Un segment cliqué montre ses deux points choisis
       (pleins) là où Photoshop les montre creux
+- [ ] Formes composées. L’intersection d’un trait à pointes est refusée, et une forme personnalisée à trous donne
+      l’opération à chacun de ses contours (PhotoCraft les réunit d’abord, `PathOp::Join`).
+- [ ] Forme d’historique en Couleurs indexées. Les indices d’origine ne sont pas gardés par état.
+- [ ] Sélecteurs de formes et de pinceaux. Leur bord droit ne les élargit pas (#26408).
 
 ### Calques, documents et panneaux
 

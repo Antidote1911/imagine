@@ -53,6 +53,7 @@ signals:
     void orientationRequested();
     void rulerUnitRequested(int unit);
     void mergeShapesRequested();
+    void message(const QString& text);
     void editAdjustmentRequested(int layer);
     void smartInterpolationRequested(img::Resample method);
     void canvasSizeRequested(const QRect& r); // nouvelle zone de travail dans l'ancienne (centrée, comme PhotoCraft)

@@ -248,6 +248,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   apparaissent aussi en déplaçant un calque, une sélection ou son contour.
   Avec la flèche noire, les repères suivent les composants entiers du tracé. Avec la flèche
   blanche, ils suivent les points d’ancrage sélectionnés.
+  Les calques de forme servent aussi de repères et de cibles du magnétisme.
 - Avec **Déplacement**, approchez un calque de deux autres pour reproduire leur espacement
   ou pour le centrer entre eux. Les deux intervalles s’affichent dans l’unité des règles.
   Activez **Repères commentés**, **Magnétisme** et **Magnétisme › Calques**. Maintenez **Ctrl**
@@ -733,7 +734,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pour les pointes rondes mesurées en RVB, le Crayon et la gomme en mode Crayon suivent le même contour
   pixel par pixel. En 8 bits, la dureté modifie aussi quelques pixels du bord.
 - Aérographe (accumulation pointeur immobile)
-- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches)
+- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches), d'un calque de forme ou d'un masque vectoriel. Le menu du papillon propose aussi Dernière symétrie utilisée et Tracé sélectionné
 - Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom)
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
@@ -1436,6 +1437,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   `Maj`. Les formes dynamiques restent modifiables. Préférences › Outils permet de regrouper les appuis
   successifs sur les flèches en une seule annulation. Le délai par défaut est de cinq secondes. Ce réglage
   vaut aussi pour les déplacements de calques, de pixels sélectionnés et de contours de sélection.
+- Une forme choisie avec Sélection de tracé ou un outil de forme montre son cadre sur l’image. Glissez les poignées
+  pour changer sa taille, les pastilles pour arrondir les coins, avec **Alt** pour un seul coin d’un rectangle.
+- Avec Sélection directe, choisissez des points d’ancrage puis **Transformation manuelle** (`Ctrl+T`) pour ne
+  transformer que ces points. **Edition › Transformation › Répéter** s’applique aussi aux tracés.
 - Sélectionnez une forme puis ouvrez **Propriétés › Aspect › Contour** pour choisir un dégradé
   ou un motif. Le même menu figure dans la barre d’options et la barre contextuelle des rectangles.
   Ajustez l’angle, l’échelle et l’alignement sur la toile. Les tirets et l’épaisseur restent modifiables

@@ -724,6 +724,7 @@ Rect BrushStroke::dab(const Dab& dd)
                          .intersected(clip_);
     if (box.empty() || flow <= 0 || opacity <= 0) return {};
     const bool masked = !selection_.empty();
+    const auto switched = [on = s_.opacitySwitch](float k) { return !on ? k : k < 0.5f ? 0.0f : 1.0f; };
     const Rgba8 f = base_.fillValue();
     const uint8_t outside[4] = {f.r, f.g, f.b, f.a};
     const int ox = layer_.x, oy = layer_.y;
@@ -800,7 +801,7 @@ Rect BrushStroke::dab(const Dab& dd)
                             std::array<float, 5> px{};
                             if (exactBase)
                                 for (size_t i = 0; i < n; ++i) px[i] = readSample(exactBase->at(lx, ly), exact_->format.sample, static_cast<int>(i));
-                            mixPixel(*exact_, px.data(), work, opacity * static_cast<float>(sel) / 255.0f);
+                            mixPixel(*exact_, px.data(), work, switched(opacity * static_cast<float>(sel) / 255.0f));
                             if (!writer) writer.emplace(layer_.pixels, *exact_, tx, ty);
                             writer->set(lx, ly, px.data());
                             continue;
@@ -822,7 +823,7 @@ Rect BrushStroke::dab(const Dab& dd)
                         }
                         if (!out) out = &layer_.pixels.writable(tx, ty);
                         const uint8_t* bp = base ? base->at(lx, ly) : outside;
-                        const float w = opacity * static_cast<float>(sel) / 255.0f;
+                        const float w = switched(opacity * static_cast<float>(sel) / 255.0f);
                         uint8_t* px = out->at(lx, ly);
                         for (int n = 0; n < 4; ++n) px[n] = static_cast<uint8_t>(static_cast<float>(bp[n]) + (static_cast<float>(work[n]) - static_cast<float>(bp[n])) * w + 0.5f);
                         continue;
@@ -853,7 +854,7 @@ Rect BrushStroke::dab(const Dab& dd)
 
                     float k = static_cast<float>(c) / 65535.0f;
                     if (depth) k = wetCoverage(k, 1 - static_cast<float>(*depth) / 65535.0f, wetHardness());
-                    k *= opacity * static_cast<float>(sel) / 255.0f;
+                    k = switched(k * opacity * static_cast<float>(sel) / 255.0f);
                     const bool dissolve = !erase_ && s_.mode == BlendMode::Dissolve; // Fondu : des pixels entiers, tirés par trait
                     if (dissolve) k = brushNoise(x + ox, y + oy, s_.seed) < k ? 1.0f : 0.0f;
                     if (exact) {

@@ -2891,6 +2891,26 @@
         <source>Redimensionner les tranches</source>
         <translation>Resize Slices</translation>
     </message>
+    <message>
+        <source>Outil Ellipse</source>
+        <translation>Ellipse Tool</translation>
+    </message>
+    <message>
+        <source>Ce trait ne peut pas être intersecté d&apos;un bloc avec le calque de forme : choisissez Nouveau calque.</source>
+        <translation>This line cannot be intersected with the shape layer as a whole: choose New Layer.</translation>
+    </message>
+    <message>
+        <source>Impossible de modifier la forme : un calque est verrouillé.</source>
+        <translation>Could not edit the shape because a layer is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de transformer le tracé : un calque est verrouillé.</source>
+        <translation>Could not transform the path because a layer is locked.</translation>
+    </message>
+    <message>
+        <source>R : %1 px</source>
+        <translation>R: %1 px</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -13784,6 +13804,10 @@ Do you want to continue?</translation>
         <source>Dossier %1</source>
         <translation>%1 Folder</translation>
     </message>
+    <message>
+        <source>Transformation manuelle des points</source>
+        <translation>Free Transform Points</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -16799,6 +16823,14 @@ Do you want to continue?</translation>
     <message>
         <source>Seuil</source>
         <translation>Threshold</translation>
+    </message>
+    <message>
+        <source>Dernière symétrie utilisée</source>
+        <translation>Last Used Symmetry</translation>
+    </message>
+    <message>
+        <source>Tracé sélectionné</source>
+        <translation>Selected Path</translation>
     </message>
 </context>
 <context>
@@ -25359,6 +25391,14 @@ Do you want to continue?</translation>
     <message>
         <source>Diviser les tranches</source>
         <translation>Divide Slices</translation>
+    </message>
+    <message>
+        <source>Transformer les points</source>
+        <translation>Transform Points</translation>
+    </message>
+    <message>
+        <source>Un trait à pointes ne peut pas être plus court que %1 px ni plus fin que %2 px.</source>
+        <translation>A line with arrowheads cannot be shorter than %1 px or thinner than %2 px.</translation>
     </message>
 </context>
 <context>

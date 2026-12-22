@@ -396,6 +396,7 @@ QToolButton* OptionsBar::cloneSourceButton()
 {
     QToolButton* b = iconButton("copy", tr("Afficher ou masquer le panneau Source de duplication"), true);
     b->setObjectName(QStringLiteral("cloneSourceToggle"));
+    b->setCheckable(true);
     connect(b, &QToolButton::clicked, this, &OptionsBar::cloneSourceToggled);
     return b;
 }
@@ -428,6 +429,18 @@ QToolButton* OptionsBar::symmetryButton()
     menu->addAction(tr("Transformer la symétrie"))->setEnabled(false);
     QAction* off = menu->addAction(tr("Désactiver la symétrie"));
     connect(off, &QAction::triggered, this, [this] { emit symmetryRequested(-1); });
+    // Comme PhotoCraft (#17378, #17379) : la dernière symétrie retirée, et le tracé choisi dans le panneau Tracés
+    QAction* last = menu->addAction(tr("Dernière symétrie utilisée"));
+    last->setObjectName(QStringLiteral("symmetryLast"));
+    connect(last, &QAction::triggered, this, &OptionsBar::lastSymmetryRequested);
+    QAction* path = menu->addAction(tr("Tracé sélectionné"));
+    path->setObjectName(QStringLiteral("symmetryPath"));
+    connect(path, &QAction::triggered, this, &OptionsBar::pathSymmetryRequested);
+    connect(menu, &QMenu::aboutToShow, this, [this, last, path] {
+        const auto [again, chosen] = symmetrySources ? symmetrySources() : std::pair{false, false};
+        last->setEnabled(again);
+        path->setEnabled(chosen);
+    });
     b->setMenu(menu);
     styleSyncs_.push_back([this, b, menu, off] {
         const std::optional<img::Symmetry>& s = tools_->symmetry;
@@ -3880,6 +3893,11 @@ QWidget* OptionsBar::notePage()
 void OptionsBar::setNotesPanelVisible(bool visible)
 {
     notesPanelToggle_->setChecked(visible);
+}
+
+void OptionsBar::setCloneSourceVisible(bool visible)
+{
+    for (auto* b : findChildren<QToolButton*>(QStringLiteral("cloneSourceToggle"))) b->setChecked(visible);
 }
 
 // La note choisie change de couleur ; sans elle, c'est la couleur des prochaines notes

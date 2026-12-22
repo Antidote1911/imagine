@@ -503,6 +503,7 @@ struct ToolState {
     bool autoErase = false;            // crayon : « Effacement automatique »
     // Symétrie de peinture (pinceau, crayon, gomme) : active si présente
     std::optional<img::Symmetry> symmetry;
+    std::optional<img::Symmetry> lastSymmetry; // celle que « Désactiver la symétrie » a retirée
     bool mixerSymmetryWarned = false; // une alerte par session, tous documents confondus
     bool symmetryTool() const { return tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::Eraser; }
     img::BrushSettings historyBrush = penBrush(21, 0, 0); // Pinceau d'historique
@@ -804,8 +805,11 @@ struct ToolState {
         const auto it = brushPresets.find(tool);
         return it == brushPresets.end() ? std::string() : it->second;
     }
+    // Outil prédéfini choisi en dernier, que ses listes surlignent ; une autre forme de pinceau l'efface (PhotoCraft #25428)
+    QString toolPreset;
     void pickBrushPreset(const img::BrushPreset& preset)
     {
+        if (brushPreset() != preset.name || activeBrush().tip != preset.brush.tip) toolPreset.clear();
         img::BrushSettings& b = activeBrush();
         const bool pressure = b.pressureSize;
         b = img::pickPreset(preset, b);
