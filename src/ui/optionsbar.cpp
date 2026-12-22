@@ -392,6 +392,8 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
         for (int i = 0; i < stack_->count(); ++i)
             stack_->widget(i)->setSizePolicy(i == current ? QSizePolicy::Preferred : QSizePolicy::Ignored, QSizePolicy::Preferred);
         stack_->updateGeometry();
+        // Une page trop large pour la fenêtre est masquée par la barre ; masquée, elle ne demande plus de mise en page
+        if (stack_->isHidden() && layout()) layout()->invalidate();
     };
     connect(stack_, &QStackedWidget::currentChanged, this, fit);
     fit(stack_->currentIndex());
