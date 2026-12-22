@@ -25518,6 +25518,51 @@ static void testSmartReplaceFit()
     CHECK(step && d.layer(i).smart->steps.size() == 1 && step->m[0] == 1 && step->m[4] == 0.5);
 }
 
+// Contenu en bichromie ou multicouche dans un document 16 ou 32 bits : ses valeurs, sans passer par 8 bits
+static void testSmartInkContents()
+{
+    constexpr int n = 600; // plus que 256 tons
+    Document gray(n, 4);
+    gray.color.format = {ColorMode::Grayscale, SampleType::U16};
+    gray.addLayer("Rampe");
+    std::vector<float> ramp;
+    for (int i = 0; i < n * 4; ++i) ramp.insert(ramp.end(), {static_cast<float>(i % n) / (n - 1), 1.f});
+    writeNative(gray.layer(0).pixels, gray.color, gray.bounds(), ramp.data());
+    CHECK(setDuotone(gray, defaultInks(2)));
+    Document inks = gray;
+    convertToMultichannel(inks, {"C", "M", "J", "N", "Alpha"}, "Fond");
+    for (const Document* contents : {&gray, &inks})
+        for (const SampleType sample : {SampleType::U16, SampleType::F32})
+            for (const bool stacked : {false, true}) {
+                auto host = std::make_shared<DocumentColor>();
+                host->format.sample = sample;
+                SmartObject sm;
+                sm.contents = std::make_shared<const Document>(*contents);
+                if (stacked) sm.stackMode = StackStat::Mean;
+                const Layer image = smartContentsImage(sm, host);
+                std::vector<float> px(n * 4);
+                readNative(image.pixels, *host, {0, 1, n, 1}, px.data());
+                std::vector<float> want(n * 4);
+                contents->compositeNative({0, 1, n, 1}, want.data());
+                std::set<float> tones;
+                bool same = true;
+                for (int i = 0; i < n; ++i) {
+                    for (int k = 0; k < 3; ++k) same = same && near(sample == SampleType::F32 ? linearToSrgb(px[i * 4 + k]) : px[i * 4 + k], want[i * 4 + k], 3e-5f);
+                    tones.insert(px[i * 4]);
+                }
+                CHECK(same && tones.size() > 580);
+                // En RVB 8 bits, l'image montrée
+                const Layer shown = smartContentsImage(sm);
+                CHECK(std::abs(shown.pixels.pixel(300, 1).r - want[1200] * 255) <= .51f);
+            }
+    // Les encres se multiplient sur le papier : un ton plein donne leurs couleurs mêmes
+    float px[4];
+    inks.compositeNative({0, 0, 1, 1}, px);
+    CHECK(near(px[0], 0) && near(px[3], 1));
+    inks.compositeNative({n - 1, 0, 1, 1}, px);
+    CHECK(near(px[0], 1) && near(px[2], 1));
+}
+
 static void testFilterFactory()
 {
     using namespace img::ff;
@@ -31873,6 +31918,7 @@ int main()
     testBackground();
     testPlugins();
     testSmartReplaceFit();
+    testSmartInkContents();
     testFilterFactory();
     testAdjustmentBrush();
     testFrameFit();

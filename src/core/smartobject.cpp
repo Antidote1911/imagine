@@ -97,6 +97,28 @@ bool keepsExact(const DocumentColor& c)
     return !c.format.plainRgb8() && (m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale);
 }
 
+// Une bichromie ou une image multicouche dans un document plus précis que le RVB 8 bits : sa fusion en flottant, gardée
+// en RVB 16 bits, ou 32 bits en lumière linéaire si le contenu ou le document l'est
+bool fusesDeep(const DocumentColor& c, const DocumentColor* host)
+{
+    return host && !host->format.plainRgb8() && (c.format.mode == ColorMode::Duotone || c.format.mode == ColorMode::Multichannel);
+}
+DocumentColor contentsColor(const DocumentColor& c, const DocumentColor* host)
+{
+    if (keepsExact(c)) return c;
+    DocumentColor o;
+    if (fusesDeep(c, host)) o.format.sample = linearLight(c.format) || linearLight(host->format) ? SampleType::F32 : SampleType::U16;
+    return o;
+}
+// RVBA de compositeNative dans le format de contentsColor
+void compositeDeep(const Document& doc, const DocumentColor& to, Rect r, float* out)
+{
+    doc.compositeNative(r, out);
+    if (!linearLight(to.format) || linearLight(doc.color.format)) return;
+    for (float *p = out, *end = out + static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4; p < end; p += 4)
+        for (int k = 0; k < 3; ++k) p[k] = srgbToLinear(p[k]);
+}
+
 // L'image du contenu (au format from) dans celui du document qui porte l'objet (PhotoCraft, convert_source) : les mêmes
 // valeurs dans le même format ; vers le gris, par les profils ; ailleurs, les formules sans profil
 void toHost(TileBuffer& b, const DocumentColor& from, const std::shared_ptr<const DocumentColor>& host)
@@ -120,7 +142,7 @@ void toHost(TileBuffer& b, const DocumentColor& from, const std::shared_ptr<cons
 }
 
 // Pixels de tout le document doc, en un calque (origine (0, 0))
-Layer compositeLayer(const Document& doc)
+Layer compositeLayer(const Document& doc, const DocumentColor* host = nullptr)
 {
     Layer out;
     const Rect b = doc.bounds();
@@ -130,6 +152,18 @@ Layer compositeLayer(const Document& doc)
         return out;
     }
     // Par bandes de la hauteur d'une tuile : la mémoire reste bornée
+    if (fusesDeep(doc.color, host)) {
+        const DocumentColor to = contentsColor(doc.color, host);
+        out.pixels.setColor(std::make_shared<const DocumentColor>(to));
+        constexpr int kRows = kTile * 4;
+        std::vector<float> px(static_cast<size_t>(b.w) * kRows * 4);
+        for (int y0 = 0; y0 < b.h; y0 += kRows) {
+            const Rect part{0, y0, b.w, std::min(kRows, b.h - y0)};
+            compositeDeep(doc, to, part, px.data());
+            writeNative(out.pixels, to, part, px.data());
+        }
+        return out;
+    }
     std::vector<uint8_t> band(static_cast<size_t>(b.w) * kTile * 4);
     for (int y0 = 0; y0 < b.h; y0 += kTile) {
         const int rows = std::min(kTile, b.h - y0);
@@ -153,7 +187,8 @@ Layer stackLayer(const Document& doc, StackStat stat, const DocumentColor* host,
     const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
     // En 8 bits de bout en bout, sinon en flottant dans les couleurs du contenu
     const bool exact = keepsExact(doc.color), deep = exact || host;
-    from = exact ? doc.color : DocumentColor{};
+    const bool fused = fusesDeep(doc.color, host);
+    from = contentsColor(doc.color, host);
     std::vector<std::vector<uint8_t>> frames;
     std::vector<std::vector<float>> values;
     for (int t : tops) {
@@ -163,9 +198,9 @@ Layer stackLayer(const Document& doc, StackStat stat, const DocumentColor* host,
         for (Layer& l : block) l.depth -= base;
         Document one = doc;
         one.restore(std::move(block), t - s);
-        if (exact) {
+        if (exact || fused) {
             std::vector<float> v(pixels * 4);
-            one.compositeNative(one.bounds(), v.data());
+            compositeDeep(one, from, one.bounds(), v.data());
             values.push_back(std::move(v));
             continue;
         }
@@ -187,7 +222,7 @@ Layer stackLayer(const Document& doc, StackStat stat, const DocumentColor* host,
     if (deep) {
         if (values.empty()) return out;
         const std::vector<float> v = stackCombine(values, pixels, stat, host && host->format.sample == SampleType::F32);
-        if (!exact) from.format.sample = SampleType::U16; // une moyenne d'images 8 bits ne l'est plus
+        if (!exact && !fused) from.format.sample = SampleType::U16; // une moyenne d'images 8 bits ne l'est plus
         const auto n = static_cast<size_t>(from.format.channels());
         std::vector<float> px(pixels * n);
         for (size_t i = 0; i < pixels; ++i) {
@@ -280,8 +315,8 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
 
 TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const DocumentColor>& host)
 {
-    Layer image = compositeLayer(doc);
-    toHost(image.pixels, keepsExact(doc.color) ? doc.color : DocumentColor{}, host);
+    Layer image = compositeLayer(doc, host.get());
+    toHost(image.pixels, contentsColor(doc.color, host.get()), host);
     return std::move(image.pixels);
 }
 
@@ -299,8 +334,8 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
                 return cache.back().image;
             }
     }
-    DocumentColor from = keepsExact(sm.contents->color) ? sm.contents->color : DocumentColor{};
-    Layer image = sm.stackMode ? stackLayer(*sm.contents, *sm.stackMode, host.get(), from) : compositeLayer(*sm.contents);
+    DocumentColor from = contentsColor(sm.contents->color, host.get());
+    Layer image = sm.stackMode ? stackLayer(*sm.contents, *sm.stackMode, host.get(), from) : compositeLayer(*sm.contents, host.get());
     toHost(image.pixels, from, host);
     const std::lock_guard lock(cacheMutex);
     std::erase_if(cache, [](const CacheEntry& e) { return e.contents.expired(); });

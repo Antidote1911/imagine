@@ -326,6 +326,7 @@ private:
     std::shared_ptr<const CompositePixels> spatialComposite(const std::function<CompositePixels()>& render) const;
     // composite() d'un document qui n'est pas en RVB 8 bits
     void compositeProxy(Rect r, uint8_t* out, std::ptrdiff_t stride) const;
+    void compositeInks(Rect r, float* out) const; // image multicouche
     // compositeChannels sans la limite du document : in, dans r, est fusionné, le reste est transparent
     void channelsAt(Rect r, Rect in, float* out, bool paper) const;
     bool mergeDownNative(int i);

@@ -120,7 +120,10 @@ float dotGain(float v, float percent)
     return g <= 0.f ? v : 1.f - std::pow(1.f - v, std::log(0.5f - g) / std::log(0.5f));
 }
 
-void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride, bool visibleOnly)
+namespace {
+// Les encres de la tranche sur l'image under (8 bits, posée sur du papier blanc) : R, V et B de 0 à 1, sans arrondi.
+// Vide : aucune encre à imprimer.
+std::vector<float> inkedPixels(const Document& doc, Rect r, const uint8_t* under, std::ptrdiff_t stride, bool visibleOnly)
 {
     const bool paper = doc.color.format.mode == ColorMode::Multichannel;
     std::vector<float> px, row(static_cast<size_t>(r.w));
@@ -129,7 +132,7 @@ void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride,
         if (px.empty()) { // sur du papier blanc
             px.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 3);
             for (int y = 0; y < r.h; ++y) {
-                const uint8_t* p = out + y * stride;
+                const uint8_t* p = under + y * stride;
                 float* o = &px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 3];
                 for (int x = 0; x < r.w; ++x, p += 4)
                     for (int k = 0; k < 3; ++k) *o++ = static_cast<float>(p[k] + 255 - p[3]) / 255.f;
@@ -155,8 +158,15 @@ void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride,
             }
         }
     }
+    return px;
+}
+} // namespace
+
+void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride, bool visibleOnly)
+{
+    const std::vector<float> px = inkedPixels(doc, r, out, stride, visibleOnly);
     if (px.empty()) {
-        if (paper)
+        if (doc.color.format.mode == ColorMode::Multichannel)
             for (int y = 0; y < r.h; ++y) std::fill_n(out + y * stride, static_cast<size_t>(r.w) * 4, uint8_t{255});
         return;
     }
@@ -167,6 +177,16 @@ void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride,
             for (int k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>(std::clamp(*o++, 0.f, 1.f) * 255.f + 0.5f);
             p[3] = 255;
         }
+    }
+}
+
+void printInksExact(const Document& doc, Rect r, const uint8_t* under, std::ptrdiff_t stride, float* out)
+{
+    const std::vector<float> px = inkedPixels(doc, r, under, stride, false);
+    const size_t count = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+    for (size_t i = 0; i < count; ++i, out += 4) {
+        for (size_t k = 0; k < 3; ++k) out[k] = px.empty() ? 1.f : std::clamp(px[i * 3 + k], 0.f, 1.f);
+        out[3] = 1.f;
     }
 }
 

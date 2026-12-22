@@ -1167,19 +1167,23 @@ template <class F> void byTiles(Rect r, int margin, F fn)
 
 } // namespace
 
-namespace {
-// Multicouche : l'image est dans les couches, des masques 8 bits ; elle se compose en 8 bits (printInks)
-void printedInks(const Document& d, Rect r, float* out)
+// Multicouche : l'image est dans les couches, imprimées sur les calques (8 bits, d'ordinaire vides) et le papier
+void Document::compositeInks(Rect r, float* out) const
 {
-    std::vector<uint8_t> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
-    d.composite(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
-    for (size_t i = 0; i < px.size(); i += 4) {
-        const float a = px[i + 3];
-        for (size_t k = 0; k < 3; ++k) out[i + k] = a > 0.f ? std::min(px[i + k] / a, 1.f) : 0.f;
-        out[i + 3] = a / 255.f;
-    }
+    const Rect in = r.intersected(bounds());
+    const auto print = [&](Rect t) {
+        const auto w = static_cast<size_t>(t.w);
+        std::vector<uint8_t> under(w * static_cast<size_t>(t.h) * 4);
+        compositeInto(-1, t, under.data(), static_cast<std::ptrdiff_t>(w) * 4);
+        std::vector<float> px(under.size());
+        printInksExact(*this, t, under.data(), static_cast<std::ptrdiff_t>(w) * 4, px.data());
+        for (int y = 0; y < t.h; ++y)
+            std::copy_n(px.data() + static_cast<size_t>(y) * w * 4, w * 4,
+                        out + (static_cast<size_t>(t.y - r.y + y) * static_cast<size_t>(r.w) + static_cast<size_t>(t.x - r.x)) * 4);
+    };
+    if (filterMargin() >= 0) print(in); // un filtre lit ses voisins
+    else byTiles(in, 0, print);
 }
-} // namespace
 
 void Document::compositeNative(Rect r, float* out) const
 {
@@ -1187,7 +1191,7 @@ void Document::compositeNative(Rect r, float* out) const
     std::fill_n(out, static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0.f);
     const Rect in = r.intersected(bounds());
     if (in.empty()) return;
-    if (color.format.mode == ColorMode::Multichannel) return printedInks(*this, r, out);
+    if (color.format.mode == ColorMode::Multichannel) return compositeInks(r, out);
     const int margin = filterMargin();
     const ChannelStack own(*this);
     const bool adjusts = own.adjusts();
@@ -1221,7 +1225,7 @@ void Document::channelsAt(Rect r, Rect in, float* out, bool paper) const
     std::fill_n(out, static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n, 0.f);
     if (color.format.mode == ColorMode::Multichannel && !in.empty()) {
         std::vector<float> rgba(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
-        printedInks(*this, r, rgba.data());
+        compositeInks(r, rgba.data());
         for (size_t i = 0; i * 4 < rgba.size(); ++i)
             if (rgba[i * 4 + 3] > 0.f) pixelFromRgba(f, {rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3]}, out + i * n, color.cmyk.get());
         return;

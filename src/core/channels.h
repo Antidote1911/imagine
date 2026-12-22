@@ -54,6 +54,8 @@ bool viewIsPlain(const Document& doc); // l'affichage est l'image même
 // visibleOnly : seulement les couches dont l'œil est allumé. Règle de PhotoCraft, avec l'engraissement des tons
 // directs de Couleurs… (core/colormanage.h)
 void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride, bool visibleOnly);
+// Les mêmes encres, toutes, sur under : RVBA de 0 à 1, sans l'arrondi à 8 bits
+void printInksExact(const Document& doc, Rect r, const uint8_t* under, std::ptrdiff_t stride, float* out);
 // Encre imprimée pour une valeur v (0 à 1) avec un engraissement de percent à 50 %
 float dotGain(float v, float percent);
 
