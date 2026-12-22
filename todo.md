@@ -905,9 +905,8 @@ est terminée. Les écarts qui restent sont en section 7.
 
 - [ ] Calques de réglage. Dans Propriétés, les commandes reprennent la disposition des boîtes de dialogue.
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
-- [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom
-      (PhotoCraft en a une, #3769). Curseurs
-      linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : le calcul conserve la limite
+- [x] Aperçu avec zoom dans les boîtes de filtre (#3769). Vérifications en série 181.
+- [ ] Filtres : Flamme, Cadre photo et Arbre n’ont pas l’aperçu avec zoom. Onde : le calcul conserve la limite
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
       diffère de celle de Photoshop sur les points isolés.
       Les filtres de voisinage répètent les pixels du bord du document.
@@ -1227,13 +1226,12 @@ est terminée. Les écarts qui restent sont en section 7.
       boutons de profondeur restent à vérifier sur un Photoshop français.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. La
-      première ouverture montre Crayon de couleur. Ctrl+Espace et Alt+Espace n'y zooment pas. Annuler attend la fin du
-      calcul pour les filtres qui lisent toute l'image (Découpage : environ 1,5 s sur 24 Mpx).
-- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Le flou de tracé
-      n'accepte qu'un tracé. Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de
-      mouvement et le bruit restent à faire.
+      première ouverture montre Crayon de couleur.
+- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion,
+      Flou centré, Modifier les formes de flou, les effets bokeh, de mouvement et le bruit restent à faire
+      (PhotoCraft ne les a pas).
 - [ ] Eclairage garde une boîte de réglages à côté de l’image. Les paramètres prédéfinis restent grisés
-      et la couleur de l’ambiance n’est pas réglable.
+      et la couleur de l’ambiance n’est pas réglable (PhotoCraft n’a ni l’un ni l’autre).
 - [ ] Flou de forme. La bibliothèque de formes personnalisées contient les formes d’Imagine. Les
       identifiants de formes des actions ATN de Photoshop ne sont pas importés.
 - [ ] Sortie HDR
@@ -5831,6 +5829,18 @@ Dans les autres cas, la première est la table composite.
 - Correction : la barre d’options restait vide après un outil aux options plus larges que la fenêtre.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (688 essais). Vérification mémoire des séries 179 et 180 : aucune erreur, aucun échec.
 
+**Série 181.** Boîtes de filtre.
+
+- Aperçu dans les boîtes (#3769, #9648) : zoom de 12,5 à 800 %, déplacement, comparaison en tenant la case Aperçu, clic sur
+  l’image pour centrer. Flou gaussien sur 5000 × 4000 : 190 ms sans l’aperçu, 187 ms avec.
+- Flou de tracé : 64 tracés au plus, chacun avec sa vitesse et son effilé. À partir de deux tracés, une version plus ancienne
+  d’Imagine refuse le réglage enregistré. Glisser dans le vide ajoute un tracé au lieu de remplacer l’unique.
+- Eclairage : champs X et Y pour la source et la cible.
+- Galerie de filtres : fermer abandonne le calcul (Échap pendant Découpage sur 24 Mpx : 0,1 s), Ctrl+Espace et Alt+Espace
+  zooment. Alt+Espace, souvent pris par le gestionnaire de fenêtres, n’a été essayé que hors écran.
+- Correction : « Calcul… » restait affiché si la vue changeait pendant un calcul (vérifié à l’œil, sans essai automatique).
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (692 essais). Vérification mémoire à faire.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6025,6 +6035,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [x] Raccourcis clavier. Menus de 19 panneaux, série 174.
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
+
+- [ ] Porter les changements de PhotoCraft de `e6f1498314` à `f304dd26bf` (22 décembre, 25 fusions).
 
 Les relevés antérieurs au 20 décembre ont classé environ 1 900 commits de PhotoCraft par domaine. Certains
 ont été écartés sur leur seul titre (moteur interne, modes de couleur, formats ou fonctions absents d’Imagine).

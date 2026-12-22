@@ -153,7 +153,8 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Maj+B | niveaux, courbes, teinte/saturation, balance des couleurs, noir et blanc |
 | Ctrl+I, Ctrl+Maj+U | négatif, désaturation |
 | Maj + glisser, Page précédente, Page suivante, Échap (Eclairage) | déplacer la cible du spot, choisir la lumière précédente ou suivante, annuler le glisser en cours |
-| Page précédente, Page suivante, Suppr (Galerie d’effets de flou) | choisir l’épingle précédente ou suivante, supprimer l’épingle choisie en gardant au moins une épingle |
+| Page précédente, Page suivante, Suppr (Galerie d’effets de flou) | choisir l’épingle ou le tracé précédent ou suivant, supprimer l’élément choisi en en gardant au moins un |
+| Ctrl+Espace, Alt+Espace + clic ou glisser (Galerie de filtres) | zoom avant, zoom arrière |
 | Maj + clic (Flou de tracé), Échap pendant un glisser | ajouter un point au tracé, annuler le geste en cours |
 | Alt + Annuler | réinitialiser les réglages sans fermer la boîte |
 

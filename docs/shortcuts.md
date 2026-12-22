@@ -152,7 +152,8 @@ and the state you reached.
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Shift+B | levels, curves, hue/saturation, color balance, black & white |
 | Ctrl+I, Ctrl+Shift+U | invert, desaturate |
 | Shift-drag, Page Up, Page Down, Esc (Lighting Effects) | move the spotlight target, select the previous or next light, cancel the current drag |
-| Page Up, Page Down, Delete (Blur Gallery) | select the previous or next pin, delete the selected pin while keeping at least one |
+| Page Up, Page Down, Delete (Blur Gallery) | select the previous or next pin or path, delete the selected one while keeping at least one |
+| Ctrl+Space, Alt+Space + click or drag (Filter Gallery) | zoom in, zoom out |
 | Shift-click (Path Blur), Esc while dragging | add a point to the path, cancel the current drag |
 | Alt + Cancel | reset the adjustment and keep the dialog open |
 

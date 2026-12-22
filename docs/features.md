@@ -1005,7 +1005,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Filters and plug-ins
 
-- **Filter › Noise › Reduce Noise** shows a 100% preview. Drag to inspect another area.
+- **Filter › Noise › Reduce Noise** shows the preview to the left of the settings. Drag it to inspect another area.
   Uncheck Preview to compare with the original. Advanced mode lets you set Strength and Preserve
   Details separately for red, green and blue before the global settings are applied. Load and
   Save a Copy use JSON presets.
@@ -1016,6 +1016,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- Filter dialogs also show the result in a preview pane. Drag to pan, click to center, or double-click to see
+  the whole image. In most filters, clicking the image centers the pane there. Hold down the Preview checkbox
+  to see the image without the filter.
 - In **Filter › Other › Custom**, load or save a 5 × 5 grid of weights, its scale and offset as a
   Photoshop `.acf` file. Load updates the preview. Save writes the file without applying the filter.
   Cancel restores the original image.
@@ -1027,7 +1030,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and antialiased edges. Smart Filters and recorded actions keep a copy of the selected path.
   Renaming or deleting the shape in the library leaves the result intact.
 - In Filter › Render › Lighting Effects, combine up to 16 lights. Click a numbered source to set
-  its color and intensity. Drag a spotlight or its target, then drag the squares to adjust the cone.
+  its color and intensity. Drag a spotlight or its target, or place them exactly with the X and Y fields, then drag the squares to adjust the cone.
   Drag the circle around a point light to set its radius. To aim an infinite light, drag it around
   the center. Move it toward the center to raise it. Surface and texture settings apply to all lights.
   Clear White Is High to invert the texture relief. On a Smart Object, double-click the filter to edit
@@ -1058,6 +1061,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Use the arrow keys to fine-tune its position and **Home** to recenter it.
   Actions and Smart Filters remember the center. It moves with the Smart Object and remains
   editable when you reopen a PSD or PSB file.
+- In Path Blur, drag on the image to add a path. Drag its line to move it; Shift-click adds a point.
+  Each path has its own speed and taper.
 - In Blur Gallery, check the effects to combine and select one to edit it directly on the image.
   Arrow keys move the pin by 1 pixel (10 with Shift). You can still zoom and pan the view. Click
   to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to

@@ -1110,7 +1110,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Filtres et modules externes
 
-- **Filtre › Bruit › Réduction du bruit** affiche un détail à 100 %. Faites-le glisser pour examiner
+- **Filtre › Bruit › Réduction du bruit** affiche l’aperçu à gauche des réglages. Faites-le glisser pour examiner
   une autre zone. Décochez Aperçu pour comparer avec l’original. En mode Avancé, réglez séparément
   l’intensité et la conservation des détails du rouge, du vert et du bleu. Les réglages généraux
   s’appliquent ensuite. Charger et Enregistrer une copie utilisent des préréglages JSON.
@@ -1124,6 +1124,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Les boîtes de filtre montrent aussi le résultat dans un aperçu. Glissez pour le déplacer, cliquez pour le centrer,
+  double-cliquez pour voir toute l’image. Dans la plupart des filtres, un clic sur l’image y centre l’aperçu.
+  Maintenez la case Aperçu enfoncée pour revoir l’image sans le filtre.
 - Dans **Filtre › Divers › Personnalisé**, chargez ou enregistrez une grille de 5 × 5 coefficients,
   son échelle et son décalage au format Photoshop `.acf`. Charger actualise l’aperçu. Enregistrer écrit
   le fichier sans appliquer le filtre. Annuler rend à l’image son état initial.
@@ -1135,7 +1138,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ses trous et ses contours lissés. Le filtre dynamique et les actions enregistrées gardent une copie du
   tracé choisi. Vous pouvez renommer ou supprimer la forme dans la bibliothèque sans changer le résultat.
 - Dans Filtre › Rendu › Eclairage, combinez jusqu’à 16 lumières. Cliquez sur une source numérotée
-  pour choisir sa couleur et son intensité. Déplacez le spot ou sa cible, puis faites glisser les carrés
+  pour choisir sa couleur et son intensité. Déplacez le spot ou sa cible, ou placez-les exactement avec les champs X et Y, puis faites glisser les carrés
   du cône pour régler son ouverture. Le cercle d’une lumière ponctuelle délimite sa portée. Pour une
   lumière infinie, glissez autour du centre pour l’orienter et vers le centre pour l’élever. Les réglages
   de surface et de texture sont communs. Décochez Blanc en haut pour inverser le relief de la texture.
@@ -1168,6 +1171,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le centre dans le carré. Utilisez les flèches pour l’ajuster et **Début** pour le recentrer.
   Les actions et les filtres dynamiques conservent sa position. Sur un objet dynamique, le centre
   suit le contenu quand vous le déplacez. Vous pouvez aussi le modifier après réouverture d’un PSD ou PSB.
+- Dans Flou de tracé, glissez sur l’image pour ajouter un tracé. Glissez sa ligne pour le déplacer ;
+  Maj + clic ajoute un point. Chaque tracé a sa vitesse et son effilé.
 - Dans la Galerie d'effets de flou, cochez les effets à cumuler et sélectionnez celui à régler sur l’image.
   Les flèches déplacent l’épingle de 1 pixel (10 avec Maj). Le zoom et le déplacement de la vue restent possibles.
   Cliquez pour ajouter jusqu’à 64 épingles par flou de profondeur de champ, de diaphragme ou de rotation.
