@@ -260,6 +260,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec **Déplacement**, maintenez **Ctrl** sans cliquer et survolez le fond pour connaître
   les distances entre le calque actif et les bords du document. Survolez un autre calque
   pour mesurer les écarts entre les deux. Les **Repères commentés** doivent être visibles.
+- Poser, déplacer ou supprimer un échantillonnage de couleur s’annule comme toute autre étape.
+- Avec l’outil **Main**, maintenez `H` et le bouton de la souris pour voir l’image entière. Déplacez le cadre, puis relâchez
+  pour revenir à votre zoom à cet endroit.
+- Avec **Déplacement** et les options de transformation affichées, à 100 %, cliquez sur un coin pour ouvrir la transformation.
+  Pour les autres poignées, faites glisser.
 - Panneau Informations (F8) : couleur sous le pointeur (en Couleurs indexées, aussi l'entrée de la table des couleurs), position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
@@ -762,7 +767,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans le panneau **Formes**, double-cliquez sur le nom d’une forme, d’un groupe ou d’un sous-dossier
   pour le modifier. Validez avec Entrée ou annulez avec Échap. Les outils qui utilisent une forme
   renommée la conservent sous son nouveau nom.
-- **Créer une forme** enregistre l’outil actif, avec ou sans sa taille, ses réglages et sa couleur. Choisissez des formes puis
+- **Créer une forme** enregistre l’outil actif, avec ou sans sa taille, ses réglages et sa couleur. Le nom proposé reprend celui
+  de la pointe et sa taille. Choisissez des formes puis
   **Créer un groupe** pour les ranger. Supprimer ne s’annule pas ; pour un groupe, une confirmation est demandée.
 - Dans le panneau Formes ou le sélecteur de la barre d’options, importez des formes Photoshop (`.abr`, versions 1, 2 et 6 à 10)
   ou exportez les formes sélectionnées (version 6.2). Le bouton Charger du Gestionnaire des paramètres prédéfinis accepte

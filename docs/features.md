@@ -233,6 +233,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With **Smart Guides** on and the **Move** tool selected, hold **Ctrl** without clicking.
   Hover over the background to see the active layer’s margins, or over another layer
   to measure the gaps between them.
+- Placing, moving or deleting a color sampler can be undone like any other step.
+- With the **Hand** tool, hold `H` and the mouse button to see the whole image. Move the frame, then release to return to your
+  zoom level at that spot.
+- With the **Move** tool and Show Transform Controls on, at 100%, click a corner to open Free Transform. Drag the other handles.
 - Info panel (F8): color under the pointer (in Indexed Color, also its color table entry), position, selection size, document size; Color Sampler tool (up to
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)
@@ -698,7 +702,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   outline, the usual ring appears.
 - In the **Brushes** panel, double-click the name of a brush, group or subfolder to rename it.
   Press Enter to confirm or Esc to cancel. Tools using a renamed brush keep it under its new name.
-- **Create New Brush** saves the active tool, with or without its size, settings and color. Select brushes, then use
+- **Create New Brush** saves the active tool, with or without its size, settings and color. The suggested name uses the
+  tip’s name and size. Select brushes, then use
   **Create New Group** to file them together. Deleting cannot be undone; deleting a group asks for confirmation.
 - Use the Brushes panel or the options bar picker to import Photoshop brushes (`.abr`, versions 1, 2 and 6 through 10)
   or export the selection (version 6.2). The Load button in Preset Manager accepts the same files. Folders, tips and

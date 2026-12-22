@@ -41,6 +41,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.37.0
 
+- [x] Peinture et outils de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 184.
 - [x] Formes, texte, menus et ouverture de fichiers de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 183.
 - [x] Enregistrement des gestes des panneaux et des outils dans les actions. Vérifications en série 182.
 - [x] Aperçu dans les boîtes de filtre et Flou de tracé à plusieurs tracés. Vérifications en série 181.
@@ -5873,6 +5874,19 @@ Dans les autres cas, la première est la table composite.
 - Barre d’outils : pastilles grises (#18311), lettres des outils supplémentaires masqués (#12594).
 - Contrôle : voir la série 182.
 
+**Série 184.** Changements de PhotoCraft jusqu’à `f304dd26bf` : peinture et outils.
+
+- Bords humides d’après la couverture du trait (#17439). Gomme Carré aux zooms 33,33 et 66,67 % (#21054).
+- Remplacement de couleur : modes fondus sur les encres en CMJN (#16876), fin de trait (#12524).
+- Couleurs indexées et Bitmap : disque net à la largeur demandée (#19259). Forme double et Texture non essayées.
+- Anneau du curseur (#25362), nom proposé et nom des pointes `.abr` (#20184).
+- Groupes refusés par les outils de peinture, avec curseur et alertes (#13090).
+- Échantillonnages de couleur dans l’historique (#11728, #14734). Ils marquent aussi le document comme modifié.
+- Vue d’ensemble de la Main avec `H` (#18847) : elle manquait entièrement. Clic sur un coin avec Déplacement (#25468). Curseur de
+  sélection déplaçable, Baguette magique hors du document (#12572).
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (706 essais). Vue d’ensemble contrôlée dans le logiciel sous X11.
+  Vérification mémoire à faire.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6068,7 +6082,9 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
-- [ ] Porter les changements de PhotoCraft de `e6f1498314` à `f304dd26bf` : reste la partie peinture et outils.
+- [x] Changements de PhotoCraft de `e6f1498314` à `f304dd26bf`, séries 183 et 184.
+- [ ] Pinceau mélangeur : ni touches de bascule ni étapes d’action pour Charger, Nettoyer et Échantillonner tous les calques
+      (#13056).
 
 Les relevés antérieurs au 20 décembre ont classé environ 1 900 commits de PhotoCraft par domaine. Certains
 ont été écartés sur leur seul titre (moteur interne, modes de couleur, formats ou fonctions absents d’Imagine).
