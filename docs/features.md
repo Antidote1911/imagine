@@ -747,6 +747,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   target that layer. Dropping it in a transparent area targets the visible layer underneath.
   In the Gradient Editor, New adds the edited gradient to the library.
 - Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors; warnings for colors that cannot be printed or are not web colors)
+  In a 32-bit document, the R, G and B fields take floating-point values, including negative values and values
+  beyond white.
 - In the Color Picker, open **Color Libraries** to find the closest match to the current color.
   Choose a Swatches group under **Book** or keep **All Swatches** selected. Type part of a name or
   ink number to filter the list. A lower ΔE76 means a closer match. Click **OK** to bring the
@@ -853,6 +855,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   simplify effects that require a large full-frame render and sharpening when scaling up by more than
   64 times. Confirming applies the full calculation. Clear **Resample** to change resolution or print
   size while keeping the pixel count.
+  The gear menu has **Scale Styles**, on by default, to resize layer effects with the image.
 - **Image Size** and **Canvas Size** support columns. Set the width and gutter in points under
   **Preferences › Units & Rulers**. By default, two 180-point columns and one 12-point gutter span
   372 pixels at 72 ppi. The estimated size of the flattened image accounts for color mode and bit depth.

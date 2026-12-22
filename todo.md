@@ -75,6 +75,9 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Grain, plages de Teinte/Saturation, passage de 32 à 16 ou 8 bits et derniers réglages
       des effets de calque. Vérifications en série 171.
 
+- [x] Styles mis à l’échelle avec l’image, effets retenus, lueurs en dégradé et couleurs
+      au-delà du blanc en 32 bits. Vérifications en série 172.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -1154,7 +1157,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Modes et profondeurs, écarts avec PhotoCraft : encres d'une image multicouche imprimées à l'écran en 8 bits (leurs
       valeurs, elles, sont exactes) ;
       couleurs des calques (texte, fond, effets) gardées en sRVB 8 bits, converties au format du document à la fusion ;
-      en 32 bits, ces couleurs sont converties de sRVB en linéaire (PhotoCraft peint la valeur brute) ; Vibrance
+      en 32 bits, ces couleurs sont converties de sRVB en linéaire (PhotoCraft peint la valeur brute ; les champs flottants du sélecteur donnent la valeur du pixel) ; Vibrance
       fusionnée seulement au premier niveau ; courbes de bichromie par points de 10 % ; Correspondance de couleurs
       grisée en CMJN et Lab (PhotoCraft la laisse active puis échoue) ; éclaircies du Flou de l'objectif corrigées en
       CMJN ; Lab hors gamme non identique en Luminosité/Contraste
@@ -5708,6 +5711,18 @@ Dans les autres cas, la première est la table composite.
   La vérification mémoire des séries 168 à 171 ne signale aucune erreur dans Imagine. Elle a révélé un texte trop court
   dans l’essai des actions `.atn`, et des essais qui dépendaient de la vitesse ou de l’ordre d’exécution, corrigés.
 
+**Série 172.** Effets, filtres et couleurs 32 bits.
+
+- Taille de l’image : « Mettre à l’échelle les styles », cochée par défaut (#8341, #14989, #10694, #14769).
+- Effets de calque : les derniers réglages des ombres, de la lueur interne et des incrustations couleur et dégradé
+  restent d’un lancement à l’autre (#14877, #14899, #14870, #14932).
+- Lueurs en dégradé : la Variation déplace les couleurs sans toucher à l’opacité (#14946, #14921, #14949, #14925).
+- Nuages par différence, masques et modules externes traitent le calque au-delà du document.
+- Sélecteur de couleurs en 32 bits : champs R, V et B sans borne (`91c4551534`). Remplir, Contour, Pinceau, Crayon, Gomme,
+  Pot de peinture, formes en pixels, Dégradé et Pipette gardent ces valeurs. Contour, Gomme, formes en pixels,
+  Dégradé et le clic de la Pipette n’ont pas d’essai propre au-delà du blanc.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (671 essais). Vérification mémoire à faire.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5854,7 +5869,7 @@ d’aplatissement du contraste et de création d’un groupe écrêté ont été
       #25447 est sans objet : Imagine n’enregistre pas les symétries dans les PSD.
 - [x] **Aperçus et styles.** Rendu aux zooms intermédiaires (#24460), déplacement de l’incrustation de motif
       sur l’image (#14966) et motifs mis à l’échelle au rééchantillonnage (`8ccefb9731`), série 170.
-- [ ] Taille de l’image. L’option « Mettre à l’échelle les styles » manque.
+- [x] Taille de l’image. Option « Mettre à l’échelle les styles », série 172.
 
 Imagine propose déjà le motif et l’exclusion des calques de réglage dans le Correcteur (#12104, #12105),
 ainsi que le choix du mode de Netteté (#12943). PhotoCraft a retiré le nouveau modèle local de sélection
@@ -5862,13 +5877,14 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 
 ### Filtres, réglages et effets
 
-- [ ] Nuages par différence : PhotoCraft écrit aussi les pixels du calque hors du document, Imagine non
-- [ ] Filtres limités au document quand le calque en dépasse : comparer Fluidité, Correction de l'objectif, modules
-      externes et masques. Les autres (Extrusion, Carrelage, Nuages, Fibres, Moyenne…) le sont aussi dans PhotoCraft
+- [x] Nuages par différence, masques et modules externes : les pixels du calque hors du document comptent, série 172.
+- [ ] Correction de l’objectif : PhotoCraft perd les pixels du calque hors du document. Imagine les garde, exprès.
+- [ ] Filter Factory reste limité au document. Sur un masque vide, un module externe traite le document dans Imagine
+      et ne fait rien dans PhotoCraft.
 - [ ] Moyenne : la couleur cachée des pixels transparents ne compte pas (PhotoCraft la compte) ; gardé exprès
 - [x] Dégradé Lisse sur les masques en niveaux de gris : tables d’opacité 32 bits (#18672, #18673), série 171.
-- [ ] Lueurs en dégradé : rendu à comparer avec PhotoCraft (#14946, #14921).
-- [ ] Effets de calque : les derniers réglages validés sont oubliés à la fermeture (PhotoCraft en garde une partie).
+- [x] Lueurs en dégradé : la Variation ne change plus l’opacité (#14946, #14921), série 172.
+- [x] Effets de calque : derniers réglages gardés d’un lancement à l’autre pour les mêmes effets que PhotoCraft, série 172.
 
 ### Peinture et retouche
 
@@ -5894,7 +5910,9 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       document, sans rangée d'onglets
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
 - [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
-- [ ] Sélecteur de couleurs. Il reste sur 8 bits par couche dans un document 32 bits (`91c4551534`).
+- [ ] Couleurs au-delà du blanc en 32 bits : restent le texte, les formes vectorielles, la couleur unie, les plans de
+      travail, le comptage, Remplir derrière, la Dynamique de la couleur, le Pinceau mélangeur, le Doigt, le panneau
+      Couleur et les arrêts de dégradé.
 - [ ] Raccourcis clavier. La catégorie Menus des panneaux ne contient que le panneau Calques.
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.

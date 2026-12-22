@@ -818,6 +818,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   atteint le calque visible en dessous.
   Dans l’éditeur de dégradé, Nouveau ajoute le dégradé à la bibliothèque.
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
+  Dans un document 32 bits, les champs R, V et B acceptent des valeurs en virgule flottante, négatives ou
+  au-delà du blanc.
 - Dans le sélecteur, ouvrez **Bibliothèques de couleurs** pour trouver la nuance la plus proche
   de la couleur actuelle. Choisissez un groupe du Nuancier dans **Livre** ou gardez **Toutes les nuances**.
   Saisissez une partie du nom ou du numéro d’encre pour filtrer la liste. Plus la valeur ΔE76 est faible,
@@ -934,6 +936,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   taille et l’accentuation au-delà d’un agrandissement de 64 fois. La validation applique le calcul
   complet. Décochez **Rééchantillonnage** pour modifier la résolution ou la taille imprimée sans
   changer le nombre de pixels.
+  Le menu de l’engrenage propose **Mettre à l’échelle les styles**, cochée par défaut, pour redimensionner
+  les effets de calque avec l’image.
 - **Taille de l’image** et **Taille de la zone de travail** proposent les colonnes. Réglez la largeur et
   la gouttière en points dans **Préférences › Unités et règles**. Avec les valeurs initiales, deux
   colonnes de 180 points et leur gouttière de 12 points occupent 372 pixels à 72 ppp. Le poids estimé
