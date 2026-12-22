@@ -4,6 +4,7 @@
 // indexé ou en couleurs vraies), du WBMP, et page HTML des tranches. JPEG et WebP sont écrits par Qt (interface).
 #pragma once
 
+#include "nativepixels.h"
 #include "quantize.h"
 #include "types.h"
 
@@ -57,6 +58,11 @@ struct Indexed {
 // réduction (index de la table, nouvelle couleur). Vide, avec error, si la palette ne peut pas être faite.
 Indexed reduce(std::vector<RgbaF> px, int w, const Settings& s, const std::vector<Rgb8>& table = {},
                const std::vector<std::pair<int, Rgb8>>& edits = {}, std::string* error = nullptr);
+// Document en Couleurs indexées : sa table entière, dans l'ordre, et l'entrée de chaque pixel (règle d'export_mode_specific de
+// PhotoCraft, io/flat.rs) : l'entrée notée tant qu'elle a sa couleur, sinon la plus proche ; l'entrée transparente ne sert qu'aux
+// pixels transparents. px : RVBA droits de 8 bits, image posée à (x0, y0) du document. Le blanc mis sous la transparence et les
+// pixels vides prennent une entrée de plus quand la table n'en a pas. Vide : pas de table, ou plus de place pour cette entrée.
+std::optional<Indexed> keepEntries(const uint8_t* px, int w, int h, size_t stride, const DocumentColor& color, int x0, int y0);
 
 // WBMP (format 0) : blanc là où white est vrai ; et le passage au noir et blanc de PhotoCraft (gris 0,299/0,587/0,114 sur
 // le cache, seuil, motif ou diffusion selon le tramage)

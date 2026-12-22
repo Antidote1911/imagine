@@ -2,12 +2,14 @@
 
 #include "core/document.h"
 #include "core/webexport.h"
+#include "exportdialog.h"
 #include "imageio.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QPainter>
 #include <QSaveFile>
 #include <QSettings>
 
@@ -77,6 +79,18 @@ namespace {
 QByteArray indexedPng(QImage image, const img::Document& doc, bool embed, const Options& options, QString& error)
 {
     auto profile = imageio::shownProfile(doc);
+    // Couleurs indexées : la table du document et l'entrée de chaque pixel
+    std::optional<img::web::Indexed> kept;
+    if (doc.color.format.mode == img::ColorMode::Indexed) {
+        if (!options.transparency && image.hasAlphaChannel()) {
+            QImage opaque(image.size(), QImage::Format_RGBA8888_Premultiplied);
+            opaque.fill(Qt::white);
+            QPainter(&opaque).drawImage(0, 0, image);
+            image = opaque;
+        }
+        const bool whole = image.width() == doc.width() && image.height() == doc.height();
+        kept = documentEntries(image, doc.color, whole ? std::optional(QPoint()) : std::nullopt, embed ? nullptr : profile);
+    }
     // Une palette PNG porte des couleurs RVB, même pour une source en niveaux de gris.
     if (!embed || (profile && profile->space() == img::IccSpace::Gray)) {
         imageio::convertToSrgb(image, profile);
@@ -85,17 +99,20 @@ QByteArray indexedPng(QImage image, const img::Document& doc, bool embed, const 
     img::web::Settings s;
     s.format = img::web::Format::Png8;
     s.transparency = options.transparency;
-    std::string why;
-    const auto pixels = imageio::rgbaFloats(image);
-    if (pixels.empty()) {
-        error = QObject::tr("Image trop grande.");
-        return {};
+    if (!kept) {
+        std::string why;
+        const auto pixels = imageio::rgbaFloats(image);
+        if (pixels.empty()) {
+            error = QObject::tr("Image trop grande.");
+            return {};
+        }
+        kept = img::web::reduce(pixels, image.width(), s, {}, {}, &why);
+        if (kept->palette.empty()) {
+            error = QString::fromStdString(why);
+            return {};
+        }
     }
-    const auto reduced = img::web::reduce(pixels, image.width(), s, {}, {}, &why);
-    if (reduced.palette.empty()) {
-        error = QString::fromStdString(why);
-        return {};
-    }
+    const img::web::Indexed& reduced = *kept;
     img::web::PngExtras extras;
     extras.dpi = doc.resolution;
     if (embed) extras.icc = (profile ? profile : img::IccProfile::builtin("srgb"))->bytes();

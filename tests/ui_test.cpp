@@ -57,6 +57,7 @@
 #include "core/smartobject.h"
 #include "core/mockup.h"
 #include "exportdialog.h"
+#include "fileexport.h"
 #include "imageio.h"
 #include "dicom.h"
 #include "dicomfixture.h"
@@ -10494,6 +10495,12 @@ private slots:
 
     void historyBrushIndexed()
     {
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        Preferences prefs = saved;
+        prefs.quickFormat = 0;
+        prefs.quickSmaller = true;
+        prefs.save();
         MainWindow w;
         w.resize(1200, 800);
         w.show();
@@ -10589,6 +10596,31 @@ private slots:
             QCOMPARE(back.format(), QImage::Format_Indexed8);
             QCOMPARE(back.pixelIndex(5, 5), 0);
             QCOMPARE(back.pixelIndex(int(past), 30), 1);
+        }
+        // PNG-8 de l'exportation rapide, d'Exporter sous et de Compositions de calques vers fichiers : la même table et les mêmes entrées
+        const auto kept = [&](const QImage& back, int scale) {
+            QCOMPARE(back.colorCount(), 2); // deux entrées : un bit par pixel, que Qt rend en Format_Mono
+            QCOMPARE(back.pixelIndex(5 * scale, 5 * scale), 0);
+            QCOMPARE(back.pixelIndex(int(past) * scale, 30 * scale), scale == 1 ? 1 : 0); // agrandi, la couleur seule désigne l'entrée
+            QCOMPARE(back.color(0), qRgb(255, 0, 0));
+        };
+        QVERIFY(w.quickExportPng(canvas, dir.filePath(QStringLiteral("rapide.png"))));
+        kept(QImage(dir.filePath(QStringLiteral("rapide.png"))), 1);
+        QString why;
+        imageio::WriteOptions options;
+        QVERIFY2(fileexport::write(d, s->render(), dir.filePath(QStringLiteral("compo.png")), QStringLiteral("png8"), options, {}, &why), qPrintable(why));
+        kept(QImage(dir.filePath(QStringLiteral("compo.png"))), 1);
+        {
+            ExportAsDialog dlg(&w, s);
+            auto* format = dlg.findChild<QComboBox*>(QStringLiteral("exportFormat"));
+            format->setCurrentIndex(format->findData(QStringLiteral("png")));
+            dlg.findChild<QCheckBox*>(QStringLiteral("exportSmaller"))->setChecked(true);
+            QImage back;
+            back.loadFromData(dlg.encoded(1));
+            kept(back, 1);
+            dlg.findChild<QCheckBox*>(QStringLiteral("exportSrgb"))->setChecked(false);
+            back.loadFromData(dlg.encoded(2));
+            kept(back, 2);
         }
         auto* info = w.findChild<InfoPanel*>();
         QVERIFY(info);

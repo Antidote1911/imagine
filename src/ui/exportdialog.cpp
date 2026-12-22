@@ -590,7 +590,7 @@ void ExportAsDialog::showSizeWarning(bool on) { sizeWarning_->setVisible(on); }
 QString ExportAsDialog::suffix() const { return format_->currentData().toString(); }
 
 // L'image à la taille demandée (× factor), posée au centre de la zone de travail ; sans transparence, sur du blanc
-QImage ExportAsDialog::rendered(const QImage& source, QRect image, QSize canvas, bool transparent) const
+QImage ExportAsDialog::rendered(const QImage& source, QRect image, QSize canvas, bool transparent, bool nearest) const
 {
     const int w = image.width(), h = image.height();
     QImage scaled;
@@ -598,7 +598,7 @@ QImage ExportAsDialog::rendered(const QImage& source, QRect image, QSize canvas,
         scaled = source.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     } else {
         img::Document d = documentOf(source);
-        img::resizeDocument(d, w, h, static_cast<img::Resample>(resample_->currentData().toInt()));
+        img::resizeDocument(d, w, h, nearest ? img::Resample::Nearest : static_cast<img::Resample>(resample_->currentData().toInt()));
         scaled = QImage(w, h, QImage::Format_RGBA8888_Premultiplied);
         if (scaled.isNull()) return {};
         scaled.fill(Qt::transparent);
@@ -616,37 +616,65 @@ QImage ExportAsDialog::rendered(const QImage& source, QRect image, QSize canvas,
     return out;
 }
 
+std::optional<img::web::Indexed> documentEntries(const QImage& image, const img::DocumentColor& color, std::optional<QPoint> origin,
+                                                 const img::IccProfilePtr& toSrgb)
+{
+    const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
+    if (rgba.isNull()) return std::nullopt;
+    img::DocumentColor from = color;
+    if (!origin) from.indices = nullptr; // les couleurs seules désignent encore les entrées
+    const QPoint at = origin.value_or(QPoint());
+    auto kept = img::web::keepEntries(rgba.constBits(), rgba.width(), rgba.height(), static_cast<size_t>(rgba.bytesPerLine()), from, at.x(), at.y());
+    if (kept && toSrgb) {
+        QImage table(static_cast<int>(kept->palette.size()), 1, QImage::Format_RGBA8888);
+        for (int i = 0; i < table.width(); ++i) {
+            const img::Rgb8& c = kept->palette[static_cast<size_t>(i)];
+            table.setPixel(i, 0, qRgb(c[0], c[1], c[2]));
+        }
+        imageio::convertToSrgb(table, toSrgb);
+        for (int i = 0; i < table.width(); ++i) {
+            const QRgb c = table.pixel(i, 0);
+            kept->palette[static_cast<size_t>(i)] = {static_cast<uint8_t>(qRed(c)), static_cast<uint8_t>(qGreen(c)), static_cast<uint8_t>(qBlue(c))};
+        }
+        kept->table = kept->palette;
+    }
+    return kept;
+}
+
 namespace {
 
-QByteArray encodeIndexed(const QImage& image, const ExportEncoding& e, const img::IccProfilePtr& profile, QString* error)
+QByteArray encodeIndexed(const QImage& image, const ExportEncoding& e, const img::IccProfilePtr& profile, std::optional<img::web::Indexed> kept, QString* error)
 {
     const bool gif = e.format == QLatin1String("gif");
     if (gif && (image.width() > 65535 || image.height() > 65535)) {
         if (error) *error = QObject::tr("Les dimensions d’un GIF ne peuvent pas dépasser 65 535 pixels.");
         return {};
     }
-    img::web::Settings settings;
-    settings.format = gif ? img::web::Format::Gif : img::web::Format::Png8;
-    settings.transparency = e.transparency;
-    // Cache blanc du GIF. En PNG-8, les pixels retenus conservent leur propre couleur.
-    if (!gif) settings.matte.reset();
-    auto pixels = imageio::rgbaFloats(image);
-    // Ordre des calculs de la fusion normale de PhotoCraft sur fond transparent.
-    // Un écart d’un seul bit en flottant se propage par diffusion du tramage.
-    if (settings.transparency && image.hasAlphaChannel()) {
-        for (auto& pixel : pixels) {
-            const float alpha = pixel[3];
-            if (alpha <= 0 || alpha >= 1) continue;
-            const float inverse = 1.f / alpha;
-            for (size_t c = 0; c < 3; ++c) pixel[c] = (pixel[c] * alpha) * inverse;
+    if (!kept) {
+        img::web::Settings settings;
+        settings.format = gif ? img::web::Format::Gif : img::web::Format::Png8;
+        settings.transparency = e.transparency;
+        // Cache blanc du GIF. En PNG-8, les pixels retenus conservent leur propre couleur.
+        if (!gif) settings.matte.reset();
+        auto pixels = imageio::rgbaFloats(image);
+        // Ordre des calculs de la fusion normale de PhotoCraft sur fond transparent.
+        // Un écart d’un seul bit en flottant se propage par diffusion du tramage.
+        if (settings.transparency && image.hasAlphaChannel()) {
+            for (auto& pixel : pixels) {
+                const float alpha = pixel[3];
+                if (alpha <= 0 || alpha >= 1) continue;
+                const float inverse = 1.f / alpha;
+                for (size_t c = 0; c < 3; ++c) pixel[c] = (pixel[c] * alpha) * inverse;
+            }
+        }
+        std::string why;
+        kept = img::web::reduce(std::move(pixels), image.width(), settings, {}, {}, &why);
+        if (kept->palette.empty()) {
+            if (error) *error = why.empty() ? QObject::tr("Image trop grande.") : QString::fromStdString(why);
+            return {};
         }
     }
-    std::string why;
-    const auto indexed = img::web::reduce(std::move(pixels), image.width(), settings, {}, {}, &why);
-    if (indexed.palette.empty()) {
-        if (error) *error = why.empty() ? QObject::tr("Image trop grande.") : QString::fromStdString(why);
-        return {};
-    }
+    const img::web::Indexed& indexed = *kept;
     std::vector<uint8_t> data;
     if (gif) {
         std::vector<img::Rgba8> palette;
@@ -686,6 +714,8 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     }
     const bool indexed = f == QLatin1String("gif") || (f == QLatin1String("png") && e.smaller);
     img::IccProfilePtr profile = e.profile;
+    std::optional<img::web::Indexed> kept;
+    if (indexed && e.indexed) kept = documentEntries(image, *e.indexed, e.origin, e.srgb ? profile : nullptr);
     // La palette est en RVB, même pour une image en niveaux de gris.
     if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && (indexed || f == QLatin1String("webp") || image.hasAlphaChannel())))) {
         imageio::convertToSrgb(image, profile);
@@ -694,7 +724,7 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     const bool gray = profile && profile->space() == img::IccSpace::Gray;
     QByteArray bytes;
     if (indexed) {
-        bytes = encodeIndexed(image, e, profile, error);
+        bytes = encodeIndexed(image, e, profile, std::move(kept), error);
     } else {
         QBuffer buffer(&bytes);
         buffer.open(QIODevice::WriteOnly);
@@ -785,10 +815,16 @@ QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double 
     e.srgb = srgb_->isChecked();
     e.profile = imageio::shownProfile(session_->doc());
     if (copyright_->isChecked()) e.metadata = copyrightAndContact(session_->doc().info); // « Copyright et coordonnées »
+    // Couleurs indexées : à sa taille, ou réduit au plus proche sans conversion en sRVB, le document garde ses entrées (PhotoCraft)
+    const bool sameSize = w == source.width() && h == source.height();
+    if (session_->doc().color.format.mode == img::ColorMode::Indexed && (sameSize || !e.srgb)) {
+        e.indexed = session_->doc().color;
+        if (sameSize) e.origin = asset.origin - target.topLeft();
+    }
     const bool transparent = e.format != QLatin1String("jpg") && e.transparency;
     const bool svg = e.format == QLatin1String("svg");
     QImage image;
-    if (original || !svg) image = rendered(source, target, canvas, transparent);
+    if (original || !svg) image = rendered(source, target, canvas, transparent, e.indexed.has_value());
     if (original) *original = image;
     if (!svg) return encodeExport(image, e, decoded, error);
 

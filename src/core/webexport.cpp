@@ -1,4 +1,5 @@
 #include "webexport.h"
+#include "colormode.h"
 #include "number.h"
 
 #include <zlib.h>
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string_view>
+#include <unordered_map>
 
 namespace img::web {
 
@@ -334,6 +336,53 @@ const char* extension(Format f)
     case Format::Wbmp: return "wbmp";
     }
     return "png";
+}
+
+std::optional<Indexed> keepEntries(const uint8_t* px, int w, int h, size_t stride, const DocumentColor& color, int x0, int y0)
+{
+    if (color.format.mode != ColorMode::Indexed || !color.table || color.table->colors.empty() || color.table->colors.size() > 256 || w < 1 || h < 1) return std::nullopt;
+    Indexed out;
+    out.palette = color.table->colors;
+    out.transparent = color.table->transparent;
+    // Une entrée transparente au-delà de la table a sa place dans le fichier
+    if (out.transparent >= static_cast<int>(out.palette.size())) out.palette.resize(static_cast<size_t>(out.transparent) + 1);
+    if (out.palette.size() > 256) return std::nullopt;
+    const auto add = [&](const Rgb8& c) {
+        if (out.palette.size() >= 256) return -1;
+        out.palette.push_back(c);
+        return static_cast<int>(out.palette.size()) - 1;
+    };
+    constexpr Rgb8 white{255, 255, 255};
+    std::unordered_map<uint32_t, int> nearest;
+    out.indices.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const uint8_t* p = px + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+            int entry = -1;
+            if (p[3] < 128) {
+                if (out.transparent < 0) out.transparent = add(out.palette.front());
+                entry = out.transparent;
+            } else {
+                const Rgb8 c{p[0], p[1], p[2]};
+                if (const auto known = knownEntry(color, x + x0, y + y0, c); known && *known != out.transparent && *known < static_cast<int>(out.palette.size())) entry = *known;
+                else if (const auto [it, fresh] = nearest.try_emplace(static_cast<uint32_t>(c[0] << 16 | c[1] << 8 | c[2]), -1); !fresh) entry = it->second;
+                else {
+                    int best = 1 << 30;
+                    for (size_t k = 0; k < out.palette.size(); ++k) {
+                        if (static_cast<int>(k) == out.transparent) continue;
+                        int d = 0;
+                        for (size_t j = 0; j < 3; ++j) d += (out.palette[k][j] - c[j]) * (out.palette[k][j] - c[j]);
+                        if (d < best) best = d, entry = static_cast<int>(k);
+                    }
+                    if (best && c == white) entry = add(white);
+                    it->second = entry;
+                }
+            }
+            if (entry < 0) return std::nullopt;
+            out.indices[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = static_cast<uint8_t>(entry);
+        }
+    out.table = out.palette;
+    return out;
 }
 
 Indexed reduce(std::vector<RgbaF> px, int width, const Settings& s, const std::vector<Rgb8>& fixed, const std::vector<std::pair<int, Rgb8>>& edits,

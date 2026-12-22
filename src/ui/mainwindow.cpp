@@ -6770,6 +6770,10 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         e.srgb = prefs_.quickSrgb; // et jamais de profil dans le fichier (PhotoCraft)
         if (prefs_.quickCopyright) e.metadata = copyrightAndContact(s->doc().info);
     }
+    if (s->doc().color.format.mode == img::ColorMode::Indexed && !layer) {
+        e.indexed = s->doc().color;
+        e.origin = QPoint();
+    }
     const QString format = e.format.toUpper();
     const QString base = layer ? assets.front().name
                          : s->path().isEmpty() ? QString(s->title()).replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")), QStringLiteral("_")) : QFileInfo(s->path()).completeBaseName();

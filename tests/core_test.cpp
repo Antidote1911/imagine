@@ -14357,6 +14357,28 @@ static void testSaveForWeb()
     s.webSnap = 10;
     r = reduce({{240 / 255.f, 0, 0, 1}}, 1, s);
     CHECK(r.palette[0] == (Rgb8{255, 0, 0}));
+    // Couleurs indexées : la table entière dans l'ordre, l'entrée notée de chaque pixel, la transparente aux seuls pixels vides
+    {
+        DocumentColor color;
+        color.format.mode = ColorMode::Indexed;
+        color.table = std::make_shared<const ColorTable>(ColorTable{{{0, 0, 0}, {255, 0, 0}, {0, 0, 255}, {255, 0, 0}}, 0});
+        const uint8_t entries[] = {3, 1, 2, 0};
+        color.indices = std::make_shared<const Mask>(Mask::fromBytes(4, 1, entries, 4));
+        const uint8_t image[] = {255, 0, 0, 255, 255, 0, 0, 255, 10, 0, 240, 255, 0, 0, 0, 0};
+        const auto kept = keepEntries(image, 4, 1, 16, color, 0, 0);
+        CHECK(kept && kept->palette == color.table->colors && kept->transparent == 0);
+        CHECK((kept->indices == std::vector<uint8_t>{3, 1, 2, 0}));
+        // Un noir opaque ne prend pas l'entrée transparente ; le blanc absent de la table et un vide sans entrée en ajoutent une
+        const uint8_t odd[] = {0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 0};
+        CHECK(keepEntries(odd, 1, 1, 4, color, 0, 0)->indices[0] == 1);
+        color.table = std::make_shared<const ColorTable>(ColorTable{{{0, 0, 0}}, -1});
+        const auto more = keepEntries(odd, 3, 1, 12, color, 0, 0);
+        CHECK((more->indices == std::vector<uint8_t>{0, 1, 2}) && more->transparent == 2 && more->palette[1] == (Rgb8{255, 255, 255}));
+        color.table = std::make_shared<const ColorTable>(ColorTable{std::vector<Rgb8>(256), -1});
+        CHECK(!keepEntries(odd, 3, 1, 12, color, 0, 0));
+        color.format.mode = ColorMode::Rgb;
+        CHECK(!keepEntries(odd, 3, 1, 12, color, 0, 0));
+    }
     // WBMP : 1 bit par pixel, lignes complétées à l'octet
     const std::vector<uint8_t> wbmp = encodeWbmp(10, 1, std::vector<bool>(10, true));
     CHECK((wbmp == std::vector<uint8_t>{0, 0, 10, 1, 0xff, 0xc0}));

@@ -8,8 +8,11 @@
 #include <QImage>
 
 #include "core/document.h"
+#include "core/webexport.h"
 #include "session.h"
 #include "exportpreview.h"
+
+#include <optional>
 
 class QCheckBox;
 class QComboBox;
@@ -44,7 +47,7 @@ private:
     QString target_;
     class QLineEdit* state_ = nullptr;
     void sizeEdited(bool fromWidth);
-    QImage rendered(const QImage& source, QRect image, QSize canvas, bool transparent) const;
+    QImage rendered(const QImage& source, QRect image, QSize canvas, bool transparent, bool nearest = false) const;
     QByteArray encodedFrom(const Session::LayerAsset& source, double factor, QImage* decoded = nullptr, QImage* original = nullptr,
                            QString* error = nullptr) const;
     void showSizeWarning(bool on);
@@ -82,8 +85,16 @@ struct ExportEncoding {
     bool webpLossless = true;
     bool progressive = false; // JPEG de l’exportation rapide
     img::Document::FileInfo metadata; // vide : aucune métadonnée
+    // Document en Couleurs indexées : sa table et l'entrée de ses pixels, gardées en PNG-8 et en GIF ; origin : la place du coin
+    // de l'image dans le document, vide quand l'image a été redimensionnée ou posée sur une autre zone de travail
+    std::optional<img::DocumentColor> indexed;
+    std::optional<QPoint> origin;
     double dpi = 0; // résolution du document, écrite même sans métadonnées, sauf en WebP (PhotoCraft #10105) ; 0 : celle de l'image
 };
+// La table d'un document en Couleurs indexées et les entrées de l'image posée à origin, prêtes à écrire en RVB ; toSrgb : le
+// profil d'où ses couleurs passent en sRVB (nullptr : inchangées). Vide : la palette se calcule.
+std::optional<img::web::Indexed> documentEntries(const QImage& image, const img::DocumentColor& color, std::optional<QPoint> origin,
+                                                 const img::IccProfilePtr& toSrgb);
 // Le fichier encodé ; decoded : l'image relue (aperçu)
 QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded = nullptr, QString* error = nullptr);
 
