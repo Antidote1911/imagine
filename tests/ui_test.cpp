@@ -36300,6 +36300,103 @@ private slots:
         QVERIFY(s->doc().layer(0).pixels.pixel(5, 5) != (img::Rgba8{0, 255, 0, 255}));
         QVERIFY(panel->playSteps({op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Absent"})})); // signalée, puis Continuer
         QCOMPARE(asked.size(), 1);
+
+        // Couches, transformation, contour, style, recadrage : le même résultat que la commande
+        {
+            CanvasWidget* c = w.newDocument(60, 60, false);
+            Session* t = c->session();
+            t->doc().layer(0).pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+            t->notifyPixels(QRect(0, 0, 60, 60));
+            t->commit(QStringLiteral("Remplir"));
+            const auto at = [t](int k, int x, int y) { return t->doc().layer(k).pixelAt(x, y); };
+            asked.clear();
+            QVERIFY(panel->playSteps({
+                op({.kind = Op::Kind::Select, .v = {0, 10, 10, 20, 20}}),
+                op({.kind = Op::Kind::SaveSelection, .text = "Coin"}),
+                step("select.deselect"),
+                op({.kind = Op::Kind::Transform, .v = {100, 100, 0, 5, 3}}),
+                op({.kind = Op::Kind::LoadChannel, .v = {Op::Replace, Op::Channel}, .text = "Coin"}),
+                op({.kind = Op::Kind::Select, .v = {10.0 * Op::Add, 40, 40, 50, 50}}),
+            }));
+            QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+            QCOMPARE(t->doc().channels.size(), size_t(1));
+            QCOMPARE(t->doc().channels[0].name, std::string("Coin"));
+            QCOMPARE(at(0, 15, 13), (img::Rgba8{255, 0, 0, 255}));
+            QCOMPARE(at(0, 14, 14).a, uint8_t(0));
+            QCOMPARE(t->doc().selection().at(12, 12), uint8_t(255));
+            QCOMPARE(t->doc().selection().at(45, 45), uint8_t(255));
+            QCOMPARE(t->doc().selection().at(30, 30), uint8_t(0));
+
+            // Moitié de la taille autour du coin haut gauche, puis un calque avec ses réglages
+            img::atn::Op half{.kind = Op::Kind::Transform, .v = {50, 50, 0, 0, 0, 1.0 + Op::MethodShift * (1 + static_cast<int>(img::Resample::Nearest))}};
+            QVERIFY(panel->playSteps({
+                step("select.deselect"),
+                op(half),
+                step("layer.new.layer", {img::atn::value(Op{.kind = Op::Kind::NewLayer, .v = {double(img::BlendMode::Screen), 40}, .text = "Lumière"}), "l:Lumière"}),
+                op({.kind = Op::Kind::Select, .v = {0, 30, 30, 40, 40}}),
+                op({.kind = Op::Kind::Stroke, .v = {2, 0, 100, double(img::BlendMode::Normal), 0}, .text = "0;0;1"}),
+                step("select.deselect"),
+            }));
+            QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+            QCOMPARE(at(0, 16, 14), (img::Rgba8{255, 0, 0, 255}));
+            QCOMPARE(at(0, 24, 22), (img::Rgba8{255, 0, 0, 255}));
+            QCOMPARE(at(0, 26, 24).a, uint8_t(0));
+            QCOMPARE(t->doc().layerCount(), 2);
+            QVERIFY(t->doc().layer(1).name == "Lumière" && t->doc().layer(1).blend == img::BlendMode::Screen);
+            QCOMPARE(at(1, 31, 35), (img::Rgba8{0, 0, 255, 255}));
+            QCOMPARE(at(1, 35, 35).a, uint8_t(0));
+
+            // Un .atn ne dit que le nom : il va dans son champ. Désélectionner sans sélection ne se plaint pas.
+            const auto named = [&step](const char* id, std::vector<std::string> v) { return step(id, std::move(v), true); };
+            QVERIFY(panel->playSteps({named("layer.new.group", {"l:Dossier"}), step("select.deselect"), named("layer.duplicate", {"l:Double"}), op({.kind = Op::Kind::DeleteLayer, .text = "Double"}),
+                                      op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Dossier"}), op({.kind = Op::Kind::DeleteLayer, .text = "Dossier"}),
+                                      op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Lumière"})}));
+            QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+            QCOMPARE(t->doc().layerCount(), 2);
+            {
+                const int before = w.findChildren<CanvasWidget*>().size();
+                QVERIFY(panel->playSteps({named("image.duplicate", {"l:Copie", "b:1"})}));
+                QCOMPARE(int(w.findChildren<CanvasWidget*>().size()), before + 1);
+                Session* twin = nullptr;
+                for (CanvasWidget* x : w.findChildren<CanvasWidget*>())
+                    if (x->session()->title() == QStringLiteral("Copie")) twin = x->session();
+                QVERIFY(twin);
+                QCOMPARE(twin->doc().layerCount(), 1);
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::Close, .v = {0}})}));
+            }
+
+            // Une action en appelle une autre ; une action introuvable s'arrête avec un message
+            img::Action inner{.name = "Rogner", .steps = {op({.kind = Op::Kind::Crop, .v = {5, 5, 45, 55, 0, 1}})}};
+            img::Action outer{.name = "Appel", .steps = {op({.kind = Op::Kind::Play, .text = img::atn::joined("Rogner", "Appels")})}};
+            img::Action lost{.name = "Perdue", .steps = {op({.kind = Op::Kind::Play, .text = img::atn::joined("Absente", "Appels")})}};
+            img::Action loop{.name = "Boucle", .steps = {op({.kind = Op::Kind::Play, .text = img::atn::joined("Boucle", "")})}};
+            const auto held = panel->sets();
+            panel->setSets({img::ActionSet{"Appels", {outer, inner, lost, loop}}});
+            QVERIFY(panel->playAction(0, 0));
+            QVERIFY(asked.isEmpty());
+            QCOMPARE(t->doc().width(), 50);
+            QCOMPARE(t->doc().height(), 40);
+            panel->askContinue = [&asked](const QString& m) {
+                asked << m;
+                return false;
+            };
+            QVERIFY(!panel->playAction(0, 2));
+            QCOMPARE(asked.size(), 1);
+            QVERIFY(!panel->playAction(0, 3)); // sans fin : arrêtée
+            QCOMPARE(asked.size(), 2);
+            QVERIFY(panel->playAction(0, 0)); // et le panneau rejoue ensuite
+
+            // Enregistrer sous, puis fermer sans enregistrer
+            const QString out = dir.filePath(QStringLiteral("sortie.png"));
+            const int tabs = w.findChildren<CanvasWidget*>().size();
+            asked.clear();
+            QVERIFY(panel->playSteps({op({.kind = Op::Kind::Save, .v = {1, 0, -1}, .text = img::atn::joined(out.toStdString(), "png")}), op({.kind = Op::Kind::Close, .v = {0}})}));
+            QVERIFY(asked.isEmpty());
+            QCOMPARE(QImage(out).size(), QSize(50, 40));
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCOMPARE(int(w.findChildren<CanvasWidget*>().size()), tabs - 1);
+            panel->setSets(held);
+        }
         panel->setSets(ActionsPanel::defaultSets());
     }
 

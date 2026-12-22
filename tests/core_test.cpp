@@ -16172,11 +16172,12 @@ static void testActionsAtn()
     // Quelques évènements et ce qu'ils deviennent
     CHECK(one(item("invert")).command == "image.adjustments.invert");
     CHECK(one(item("setd", object().with("null", ref("prop", {"Chnl", "fsel"})).with("T   ", Value::enumeration("Ordn", "None")))).command == "select.deselect");
-    CHECK(one(item("Mk  ", object().with("null", ref("Clss", {"Lyr "})).with("Usng", Value::obj(std::move(Descriptor("Lyr ").with("Nm  ", Value::str("Ciel"))))))).values ==
-          std::vector<std::string>{"l:Ciel"});
-    // Une couche en plus dans le descripteur : Imagine ne la jouerait pas, l'étape est gardée
-    CHECK(one(item("Mk  ", object().with("null", ref("Clss", {"Lyr "})).with("Usng", Value::obj(std::move(Descriptor("Lyr ").with("Opct", Value::unit("#Prc", 50))))))).command ==
+    CHECK(one(item("Mk  ", object().with("null", ref("Clss", {"Lyr "})).with("Usng", Value::obj(std::move(Descriptor("Lyr ").with("Nm  ", Value::str("Ciel"))))))).values.back() == "l:Ciel");
+    // Un réglage qu'Imagine ne sait pas : il ne le jouerait pas, l'étape est gardée
+    CHECK(one(item("Mk  ", object().with("null", ref("Clss", {"Lyr "})).with("Usng", Value::obj(std::move(Descriptor("Lyr ").with("Autre", Value::unit("#Prc", 50))))))).command ==
           kActionPhotoshopStep);
+    CHECK(one(item("Mk  ", object().with("null", ref("Clss", {"Lyr "})).with("Usng", Value::obj(std::move(Descriptor("Lyr ").with("Opct", Value::unit("#Prc", 50))))))).command ==
+          "layer.new.layer");
     CHECK(one(item("Rtte", object().with("null", ref("Enmr", {"Dcmn", "Ordn", "Frst"})).with("Angl", Value::unit("#Ang", -90)))).command == "image.imageRotation.90ccw");
     CHECK(one(item("Rtte", object().with("null", ref("Enmr", {"Lyr ", "Ordn", "Trgt"})).with("Angl", Value::unit("#Ang", 90)))).command == "edit.transform.rotate90Cw");
     CHECK(one(item("Rtte", object().with("Angl", Value::unit("#Ang", 12)))).command == kActionPhotoshopStep);
@@ -16216,7 +16217,92 @@ static void testActionsAtn()
         CHECK(op(item("Mk  ", object().with("null", ref("Clss", {"SnpS"})).with("Usng", Value::enumeration("HstS", "MrgL")))).v[0] == 1);
         // Un réglage de plus, ou un contenu qu'Imagine ne sait pas : gardé
         CHECK(one(item("Fl  ", object().with("Usng", Value::enumeration("FlCn", "Ptrn")))).values.empty() && report.kept.size() == 1);
-        CHECK(one(item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("PrsT", Value::boolean(true))))))).values.empty());
+        CHECK(one(item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("Autre", Value::boolean(true))))))).values.empty());
+        CHECK(op(item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("PrsT", Value::boolean(true))))))).kind == Op::Kind::Lock);
+
+        // Une autre action, par son nom et celui de son ensemble
+        const auto refs = [](std::initializer_list<std::array<std::string, 3>> parts) { // genre, classe, nom
+            Writer w;
+            w.u32(static_cast<uint32_t>(parts.size()));
+            for (const auto& [kind, cls, name] : parts) {
+                w.tag(kind);
+                psd::writeUnicode(w, "", true);
+                w.u32(0), w.tag(cls);
+                if (kind == "name") psd::writeUnicode(w, name, true);
+                else if (kind == "prop") w.u32(0), w.tag(name);
+                else w.u32(0), w.tag("Ordn"), w.u32(0), w.tag(name);
+            }
+            Value v;
+            v.type = Value::Type::Reference;
+            v.raw = w.out;
+            return v;
+        };
+        o = op(item("Ply ", object().with("null", refs({{"name", "Actn", "Contour"}, {"name", "ASet", "Mes actions"}}))));
+        CHECK(o.kind == Op::Kind::Play && atn::parted(o.text) == (std::pair<std::string, std::string>{"Contour", "Mes actions"}));
+        CHECK(atn::shownName("$$$/Actions/Set=Effets") == "Effets" && atn::shownName("a=b") == "a=b");
+
+        // Transformation : échelle en %, angle, décalage, autour du point de référence
+        const auto offset = [&](const char* unit, double x, double y) { return Value::obj(std::move(Descriptor("Ofst").with("Hrzn", Value::unit(unit, x)).with("Vrtc", Value::unit(unit, y)))); };
+        o = op(item("Trnf", object().with("null", layer).with("FTcs", Value::enumeration("QCSt", "Qcs0")).with("Ofst", offset("#Pxl", 4, -2)).with("Wdth", Value::unit("#Prc", 50))
+                                .with("Hght", Value::unit("#Prc", 200)).with("Angl", Value::unit("#Ang", 30)).with("Intr", Value::enumeration("Intp", "Blnr"))));
+        CHECK(o.kind == Op::Kind::Transform && o.v == (std::array<double, 6>{50, 200, 30, 4, -2, 1.0 + Op::MethodShift * (1 + static_cast<int>(Resample::Bilinear))}));
+        CHECK(op(item("move", object().with("null", layer).with("T   ", offset("#Pxl", 5, 6)))).kind == Op::Kind::Transform);
+        CHECK(one(item("Trnf", object().with("null", layer).with("Skew", offset("#Ang", 5, 0)))).values.empty()); // inclinaison : gardée
+        CHECK(one(item("Trnf", object().with("null", layer).with("Wdth", px(50)))).values.empty());
+
+        // Couches et sélections nommées
+        const Value selection = ref("prop", {"Chnl", "fsel"});
+        o = op(item("setd", object().with("null", selection).with("T   ", refs({{"name", "Chnl", "Bord"}}))));
+        CHECK(o.kind == Op::Kind::LoadChannel && o.v[0] == Op::Replace && o.v[1] == Op::Channel && o.text == "Bord");
+        o = op(item("Sbtr", object().with("null", refs({{"Enmr", "Chnl", "Trsp"}, {"name", "Lyr ", "Ciel"}})).with("From", selection)));
+        CHECK(o.kind == Op::Kind::LoadChannel && o.v[0] == Op::Subtract && o.v[1] == Op::Transparency && o.text == "Ciel");
+        o = op(item("Dplc", object().with("null", selection).with("Nm  ", Value::str("Bord"))));
+        CHECK(o.kind == Op::Kind::SaveSelection && o.text == "Bord");
+        CHECK(op(item("Dlt ", object().with("null", refs({{"name", "Chnl", "Bord"}})))).kind == Op::Kind::DeleteChannel);
+        CHECK(op(item("slct", object().with("null", refs({{"name", "Chnl", "Bord"}})))).kind == Op::Kind::SelectChannel);
+        o = op(item("AddT", object().with("null", selection).with("T   ", Value::obj(std::move(Descriptor("Elps").with("Top ", px(1)).with("Left", px(2)).with("Btom", px(5)).with("Rght", px(9)))))));
+        CHECK(o.kind == Op::Kind::Select && o.v[0] == 1 + 10 * Op::Add);
+
+        // Recadrage, contour, atténuation
+        const auto frame = [&] { return Value::obj(std::move(Descriptor("Rctn").with("Top ", px(1)).with("Left", px(2)).with("Btom", px(11)).with("Rght", px(22)))); };
+        o = op(item("Crop", object().with("To  ", frame()).with("Angl", Value::unit("#Ang", 0)).with("Dlt ", Value::boolean(true))));
+        CHECK(o.kind == Op::Kind::Crop && o.v == (std::array<double, 6>{1, 2, 11, 22, 0, 1}));
+        CHECK(one(item("Crop", object().with("To  ", frame()).with("Wdth", px(300)))).values.empty()); // taille imposée : gardée
+        o = op(item("Strk", object().with("Wdth", px(3)).with("Lctn", Value::enumeration("StrL", "Insd")).with("Opct", Value::unit("#Prc", 80)).with("Md  ", Value::enumeration("BlnM", "Nrml"))));
+        CHECK(o.kind == Op::Kind::Stroke && o.v[0] == 3 && o.v[1] == 0 && o.v[2] == 80 && o.text.empty());
+        CHECK(op(item("Fade", object().with("Opct", Value::unit("#Prc", 40)))).kind == Op::Kind::Fade);
+
+        // Styles de calque : relus par le même code que ceux d'un PSD
+        const auto effects = [&](bool pattern) {
+            Descriptor shadow("DrSh");
+            shadow.with("enab", Value::boolean(true)).with("Md  ", Value::enumeration("BlnM", "Mltp")).with("Clr ", Value::obj(std::move(Descriptor("RGBC").with("Rd  ", Value::dbl(255)).with("Grn ", Value::dbl(0)).with("Bl  ", Value::dbl(0)))))
+                .with("Opct", Value::unit("#Prc", 50)).with("uglg", Value::boolean(false)).with("lagl", Value::unit("#Ang", 90)).with("Dstn", px(7)).with("Ckmt", px(0)).with("blur", px(3));
+            Descriptor fx("Lefx");
+            fx.with("Scl ", Value::unit("#Prc", 100)).with("DrSh", Value::obj(shadow));
+            if (pattern) fx.with("patternFill", Value::obj(Descriptor("patternFill")));
+            return object().with("null", refs({{"prop", "Prpr", "Lefx"}, {"Enmr", "Lyr ", "Trgt"}})).with("T   ", Value::obj(fx));
+        };
+        o = op(item("setd", effects(false)));
+        const auto style = atn::style(o);
+        CHECK(o.kind == Op::Kind::Style && style && style->items.size() == 1 && style->items[0].distance == 7);
+        CHECK(one(item("setd", effects(true))).values.empty());
+
+        // Enregistrer sous : un chemin de ce système et un format connu
+        const auto path = [](const std::string& where) {
+            Writer w;
+            w.tag("txtu");
+            for (int k = 0; k < 8; ++k) w.u8(0);
+            for (const char c : where) w.u8(static_cast<uint8_t>(c)), w.u8(0);
+            w.u8(0), w.u8(0);
+            Value v;
+            v.type = Value::Type::Path;
+            v.raw = w.out;
+            return v;
+        };
+        const auto save = [&](const std::string& where) { return item("save", object().with("As  ", Value::obj(std::move(Descriptor("JPEG").with("EQlt", Value::integer(9))))).with("In  ", path(where)).with("Cpy ", Value::boolean(true))); };
+        o = op(save("/tmp/a.jpg"));
+        CHECK(o.kind == Op::Kind::Save && o.v[0] == 1 && o.v[2] == 9 && atn::parted(o.text).first == "/tmp/a.jpg");
+        for (const char* bad : {"C:\\a.jpg", "/tmp/a.png", "a.jpg", "/tmp/.jpg"}) CHECK(one(save(bad)).values.empty());
         for (const char* bad : {"x:op=", "x:op=99;0;0;0;0;0;0|", "x:op=0;0;300;0;0;0;0|", "x:op=0;1|a", "x:op=0;nan;0;0;0;0;0|"}) CHECK(!atn::op({bad}));
         const ActionStep fit = one(item("3caa3434-cb67-11d1-bc43-0060b0a13dc4", std::move(Descriptor("cjsp").with("Hght", px(80)).with("Wdth", px(120)).with("limit", Value::boolean(true)))));
         CHECK(fit.command == "file.automate.fitImage" && fit.values == (std::vector<std::string>{"s:120", "s:80", "b:1"}));

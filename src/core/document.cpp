@@ -1028,6 +1028,40 @@ void Document::flatten(std::string name)
     active_ = 0;
 }
 
+TileBuffer Document::visiblePixels(bool background) const
+{
+    if (!color.format.plainRgb8()) {
+        TileBuffer out = nativePixels(bounds(), background);
+        out.pruneEmpty();
+        return out;
+    }
+    TileBuffer out;
+    std::vector<uint8_t> buf(static_cast<size_t>(kTile) * kTile * 4);
+    for (int ty = 0; ty * kTile < h_; ++ty)
+        for (int tx = 0; tx * kTile < w_; ++tx) {
+            const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(bounds());
+            std::fill(buf.begin(), buf.end(), uint8_t(0));
+            composite(part, buf.data(), kTile * 4);
+            out.writeRect(part, buf.data(), kTile * 4);
+        }
+    out.pruneEmpty();
+    return out;
+}
+
+bool Document::stampVisible(std::string name)
+{
+    bool any = false;
+    for (int i = 0; i < layerCount() && !any; ++i) any = shown(i) && !layers_[static_cast<size_t>(i)].group;
+    if (!any) return false;
+    TileBuffer image = visiblePixels(false);
+    const Layer* l = activeLayer();
+    const int at = l && !l->background && l->hasPixels() && !l->text && !l->smart && !l->pixelsLocked() && contentBounds(*l).empty() ? active() : addLayer(std::move(name));
+    Layer& to = layer(at);
+    to.x = to.y = 0;
+    to.pixels = std::move(image);
+    return true;
+}
+
 bool Document::mergeVisible()
 {
     std::vector<int> leaves;
@@ -1043,16 +1077,7 @@ bool Document::mergeVisible()
     merged.color = base.color;
     merged.background = base.background;
     const bool native = !color.format.plainRgb8();
-    if (native) merged.pixels = nativePixels(bounds(), merged.background);
-    std::vector<uint8_t> buf(static_cast<size_t>(kTile) * kTile * 4);
-    for (int ty = 0; ty * kTile < h_ && !native; ++ty)
-        for (int tx = 0; tx * kTile < w_; ++tx) {
-            const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(bounds());
-            std::fill(buf.begin(), buf.end(), uint8_t(0));
-            composite(part, buf.data(), kTile * 4);
-            merged.pixels.writeRect(part, buf.data(), kTile * 4);
-        }
-    merged.pixels.pruneEmpty();
+    merged.pixels = visiblePixels(merged.background);
     if (merged.background && !native) fillBehind(merged, bounds(), {255, 255, 255, 255});
     // Les entrées affichées partent (groupes compris) ; les masquées restent, remontées hors des groupes partis
     std::vector<Layer> out;

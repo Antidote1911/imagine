@@ -36,6 +36,8 @@ public:
     std::function<bool(const QString& id)> runCommand;
     // Étape dont les réglages ne viennent pas d'une boîte (« x:… », fichier .atn) ; rien : elle se joue avec runCommand
     std::function<std::optional<bool>(const img::ActionStep& step)> runRecorded;
+    // Les valeurs d'une étape au moment de les poser dans sa boîte (sans lui : celles de l'étape)
+    std::function<std::vector<std::string>(const img::ActionStep& step)> stepValues;
     // Réponse à une erreur pendant la lecture (vrai : continuer) ; par défaut une boîte Continuer / Arrêter
     std::function<bool(const QString& message)> askContinue;
     // Étape « Arrêter » pendant la lecture (vrai : continuer) ; par défaut une boîte avec le message
@@ -123,6 +125,7 @@ public:
 private:
     void showSteps(const QString& message, QStringList steps);
     bool editAction(img::Action& a, int* set, bool isNew);
+    std::optional<int> playOther(const std::string& target); // action appelée par une étape, comme playStep ; rien : introuvable
     int playStep(const img::ActionStep& s); // 0 : suite, 1 : arrêt demandé, 2 : erreur arrêtée
     void stepAdded();
     QTreeWidgetItem* itemFor(Pos p) const;
@@ -137,6 +140,8 @@ private:
     QWidget* bottom_ = nullptr;
     bool recording_ = false, playing_ = false, stopRequested_ = false, buttonMode_ = false, rerecord_ = false;
     Pos recordAt_;           // action enregistrée, et l'étape après laquelle on insère (-1 : à la fin)
+    int calls_ = 0;          // actions appelées par une action, l'une dans l'autre
+    std::string callingSet_; // ensemble de l'action en cours
     int depth_ = 0;          // commandes imbriquées : seule la première est enregistrée
     bool pendingRecord_ = false;
     img::ActionStep pending_;

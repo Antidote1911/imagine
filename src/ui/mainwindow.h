@@ -100,7 +100,7 @@ public:
 
     void splitChannels(); // menu du panneau Couches
     void mergeChannels();
-    CanvasWidget* newDocument(int width, int height, bool whiteBackground);
+    CanvasWidget* newDocument(int width, int height, bool whiteBackground, const QColor& background = Qt::white, double resolution = 0); // 0 : celle par défaut
     bool openFile(const QString& path, const QString& format = {});
     void offerPhotoshopShortcuts(const std::function<kys::LiveSet()>& find);
     // Fichier › Assemblage : un dossier « nom » dans dir, avec le document et un dossier Links (fichiers liés)
@@ -498,6 +498,8 @@ private:
     Session* idleSession() const; // session courante, sauf pendant un tracé
     void imageSizeDialog();
     bool playPhotoshopOp(const img::atn::Op& op);
+    bool playPhotoshopTransform(Session* s, const img::atn::Op& op);
+    std::vector<std::string> actionValues(const img::ActionStep& step) const; // valeurs à poser dans la boîte de l'étape
     std::optional<bool> playPhotoshopStep(const img::ActionStep& step); // réglages gardés d'un évènement .atn
     void canvasSizeDialog();
     void trimDialog();

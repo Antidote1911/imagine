@@ -74,6 +74,10 @@ struct FilterCommand {
     bool dialog = false; // la commande a une boîte
 };
 std::optional<FilterCommand> filterCommand(std::string_view classId, const Descriptor& d);
+// Un effet de la Galerie de filtres, enregistré sous son propre nom (« plaster ») ou par la galerie (GEfc) ; il prend les
+// couleurs du moment (kGalleryColors dans ses valeurs)
+std::optional<FilterCommand> galleryCommand(const std::string& id, const Descriptor& d);
+inline constexpr const char* kGalleryColors = "x:gallery=colors";
 struct FilterEvent {
     std::string classId, name;
     std::optional<Descriptor> descriptor; // rien : filtre sans réglage

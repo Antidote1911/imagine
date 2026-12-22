@@ -322,6 +322,10 @@ public:
     void renameSelectedLayers(const QString& name, bool number, int start, int digits);
     // L'opacité se règle en direct ; commitLayerOpacity() valide l'action une fois le réglage fini.
     void setLayerOpacity(int i, int percent);
+    // Tampon des calques visibles : leur image, dans un nouveau calque au-dessus du calque actif (PhotoCraft stampVisible)
+    bool stampVisible();
+    // Afficher ce calque seulement (Alt + clic sur l'œil dans Photoshop) ; une seconde fois rend l'affichage des autres
+    bool showOnly(int i);
     void setLayerLocks(int i, uint8_t locks); // bits de img::Lock
     // Les outils de peinture peuvent-ils modifier la cible ? (pixels verrouillés : non, sauf sur le masque)
     bool targetLocked() const;
@@ -530,6 +534,9 @@ public:
     int fillBehind(const std::array<float, 3>& color, const QString& name);
     int newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode = img::BlendMode::Normal,
                      int opacityPercent = 100, bool commitNow = true);
+    // content pose le contenu, l'écrêtage ou la couleur d'étiquette du calque créé
+    int newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
+                        int opacityPercent, bool commitNow);
     void setLayerFill(int i, const img::FillContent& fill);
     // La ligne, les Propriétés et la barre contextuelle partagent le même arrêt, hors historique.
     struct GradientStop {
@@ -1246,8 +1253,7 @@ private:
     static constexpr uint8_t kAllColors = 0xff; // quel que soit le nombre de couches du mode
     uint8_t colorTarget_ = kAllColors; // couches de couleur ciblées
     void fixChannelView(); // rien de montré : les couches de couleur reviennent (PhotoCraft)
-    int newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
-                        int opacityPercent, bool commitNow);
+    std::optional<std::pair<uint64_t, std::vector<std::pair<uint64_t, bool>>>> showOnly_; // calque montré seul, et l'affichage d'avant
     img::Mask lastSelection_; // pour « Resélectionner »
     std::vector<QPoint> samplers_; // outil Échantillonnage de couleur (pixels du document)
     std::vector<int> samplerModes_;

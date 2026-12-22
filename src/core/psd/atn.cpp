@@ -5,6 +5,8 @@
 #include "../translate.h"
 #include "psdmap.h"
 #include "psdstyle.h"
+#include "../channels.h"
+#include "../warp.h"
 
 #include <algorithm>
 #include <charconv>
@@ -201,7 +203,9 @@ Item readItem(Reader& r, bool legacy)
 
 struct Ref {
     std::string kind, classId, type, value; // « Enmr » : type et valeur ; « prop », « name » : value est la propriété, le nom
+    uint32_t number = 0;                    // « indx », « Idnt », « rele »
 };
+using Refs = std::vector<Ref>; // de l'élément visé vers ce qui le contient
 
 std::string refId(Reader& r)
 {
@@ -210,25 +214,34 @@ std::string refId(Reader& r)
     return std::string(v.begin(), v.end());
 }
 
+Refs refsIn(const Value* v)
+{
+    if (!v || v->type != Value::Type::Reference) return {};
+    try {
+        Reader r(v->raw);
+        Refs refs(r.count(r.u32(), 8));
+        for (Ref& out : refs) {
+            out.kind = r.tag();
+            readUnicode(r);
+            out.classId = refId(r);
+            if (out.kind == "Enmr") out.type = refId(r), out.value = refId(r);
+            else if (out.kind == "prop") out.value = refId(r);
+            else if (out.kind == "name") out.value = readUnicode(r);
+            else if (out.kind == "indx" || out.kind == "Idnt" || out.kind == "rele") out.number = r.u32();
+            else if (out.kind != "Clss") return {};
+        }
+        return refs;
+    } catch (const PsdError&) {
+        return {};
+    }
+}
+Refs refsOf(const Descriptor& d, std::string_view key) { return refsIn(d.get(key)); }
+
 // La référence d'une clé quand elle n'a qu'un élément
 std::optional<Ref> refOf(const Descriptor& d, std::string_view key)
 {
-    const Value* v = d.get(key);
-    if (!v || v->type != Value::Type::Reference) return std::nullopt;
-    try {
-        Reader r(v->raw);
-        if (r.u32() != 1) return std::nullopt;
-        Ref out;
-        out.kind = r.tag();
-        readUnicode(r);
-        out.classId = refId(r);
-        if (out.kind == "Enmr") out.type = refId(r), out.value = refId(r);
-        else if (out.kind == "prop") out.value = refId(r);
-        else if (out.kind == "name") out.value = readUnicode(r);
-        return out;
-    } catch (const PsdError&) {
-        return std::nullopt;
-    }
+    Refs refs = refsOf(d, key);
+    return refs.size() == 1 ? std::optional(std::move(refs[0])) : std::nullopt;
 }
 
 Value enumRef(const char* classId, const char* type, const char* value)
@@ -244,10 +257,30 @@ Value enumRef(const char* classId, const char* type, const char* value)
     return v;
 }
 Value targetRef(const char* classId) { return enumRef(classId, "Ordn", "Trgt"); }
+Value classRef(const char* classId)
+{
+    Writer w;
+    w.u32(1);
+    w.tag("Clss");
+    writeUnicode(w, "", true);
+    w.u32(0);
+    w.tag(classId);
+    Value v;
+    v.type = Value::Type::Reference;
+    v.raw = std::move(w.out);
+    return v;
+}
 
 bool is(const std::optional<Ref>& r, std::string_view classId, std::string_view value = "Trgt")
 {
     return r && r->kind == "Enmr" && r->classId == classId && r->value == value;
+}
+bool isProp(const std::optional<Ref>& r, std::string_view classId, std::string_view value) { return r && r->kind == "prop" && r->classId == classId && r->value == value; }
+bool isSelection(const std::optional<Ref>& r) { return isProp(r, "Chnl", "fsel"); }
+// [une propriété, la cible] : « Prpr.Lefx » du calque actif
+bool isPropOf(const Refs& r, std::string_view key, std::string_view owner)
+{
+    return r.size() == 2 && isProp(r[0], "Prpr", key) && is(r[1], owner);
 }
 
 // Rien d'autre que ces clés ; LyrI, les numéros des calques le jour de l'enregistrement, ne dit rien ailleurs
@@ -282,6 +315,8 @@ constexpr Plain kPlain[] = {
     {"PstO", "pasteOutside", "Paste Outside", "edit.pasteSpecial.pasteOutside"},
     {"FltI", "flattenImage", "Flatten Image", "layer.flattenImage"},
     {"MrgV", "mergeVisible", "Merge Visible", "layer.mergeVisible"},
+    {"", "clearAllGuides", "Clear Guides", "view.clearGuides"},
+    {"Crop", "crop", "Crop", "image.crop"}, // sans cadre : d'après la sélection
     {"Mrg2", "mergeLayersNew", "Merge Layers", "layer.mergeLayers"},
     {"MrgL", "mergeLayers", "Merge Layers", "layer.mergeLayers"},
     {"CpTL", "copyToLayer", "Layer Via Copy", "layer.new.layerViaCopy"},
@@ -323,6 +358,9 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Prge", "purge"}, {"Rset", "reset"}, {"GrpL", "groupEvent"}, {"Ungr", "ungroup"}, {"Fthr", "feather"}, {"Cntc", "contract"},
     {"Expn", "expand"}, {"Smth", "smoothness"}, {"Brdr", "border"}, {"ImgS", "imageSize"}, {"CnvS", "canvasSize"},
     {"Fl  ", "fill"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
+    {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
+    {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
+    {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"},
 };
 
 std::string codeOf(const Item& it)
@@ -347,18 +385,31 @@ constexpr std::pair<Adjustment::Kind, const char*> kAdjustments[] = {
     {Adjustment::Kind::BrightnessContrast, "BrgC"}, {Adjustment::Kind::Threshold, "Thrs"},    {Adjustment::Kind::Posterize, "Pstr"},
     {Adjustment::Kind::ColorBalance, "ClrB"},   {Adjustment::Kind::Vibrance, "vibrance"}, {Adjustment::Kind::Exposure, "Exps"},
     {Adjustment::Kind::PhotoFilter, "PhtF"},    {Adjustment::Kind::BlackWhite, "BanW"},   {Adjustment::Kind::ChannelMixer, "ChnM"},
-    {Adjustment::Kind::SelectiveColor, "SlcC"},
+    {Adjustment::Kind::SelectiveColor, "SlcC"}, {Adjustment::Kind::GradientMap, "GdMp"},
 };
 constexpr std::pair<const char*, const char*> kAdjustmentCommands[] = {
     {"Lvls", "levels"},       {"Crvs", "curves"},   {"HStr", "hueSaturation"}, {"BrgC", "brightnessContrast"}, {"Thrs", "threshold"},
     {"Pstr", "posterize"},    {"ClrB", "colorBalance"}, {"vibrance", "vibrance"}, {"Exps", "exposure"},           {"PhtF", "photoFilter"},
-    {"BanW", "blackWhite"},   {"ChnM", "channelMixer"}, {"SlcC", "selectiveColor"},
+    {"BanW", "blackWhite"},   {"ChnM", "channelMixer"}, {"SlcC", "selectiveColor"}, {"GdMp", "gradientMap"},
 };
 constexpr const char* kTones[] = {"ShdL", "MdtL", "HghL"};
 constexpr const char* kInks[] = {"Rd  ", "Yllw", "Grn ", "Cyn ", "Bl  ", "Mgnt"};
 constexpr const char* kRgb[] = {"Rd  ", "Grn ", "Bl  "};
 constexpr const char* kRanges[] = {"Rds ", "Ylws", "Grns", "Cyns", "Bls ", "Mgnt", "Whts", "Ntrl", "Blks"};
 constexpr const char* kCmyk[] = {"Cyn ", "Mgnt", "Yllw", "Blck"};
+
+// Un dégradé d'arrêts dont toutes les couleurs se lisent : ni bruit, ni couleur de premier plan ou d'arrière-plan
+bool plainGradient(const Descriptor& owner)
+{
+    const Descriptor* g = owner.obj("Grad");
+    const auto* stops = g ? g->list("Clrs") : nullptr;
+    if (!stops || stops->size() < 2 || g->enumValue("GrdF") == "ClNs") return false;
+    return std::ranges::all_of(*stops, [](const Value& v) {
+        const Descriptor* s = v.desc();
+        const Descriptor* c = s ? s->obj("Clr ") : nullptr;
+        return c && colorFromDesc(*c, nullptr);
+    });
+}
 
 std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
 {
@@ -450,6 +501,17 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
                 if (at == std::end(kRanges)) return std::nullopt;
                 for (size_t k = 0; k < 4; ++k) a.selective[static_cast<size_t>(at - std::begin(kRanges))][k] = within(num(*e, kCmyk[k], 0), -100, 100);
             }
+    } else if (cls == "GdMp") {
+        if (!plainGradient(d) || !only(d, {"Grad", "Rvrs", "Dthr", "gradientsInterpolationMethod", "gs99"})) return std::nullopt;
+        const auto f = fillFromDesc("GdFl", d, Context{});
+        if (!f) return std::nullopt;
+        a.kind = Adjustment::Kind::GradientMap;
+        a.gradientStops = f->stops;
+        a.gradientMidpoints = f->midpoints;
+        a.gradientSmoothness = f->smoothness;
+        a.gradientMethod = f->method;
+        a.reverse = f->reverse;
+        a.dither = f->dither;
     } else return std::nullopt;
     return a;
 }
@@ -588,6 +650,19 @@ const Value* enumOf(const Descriptor& d, const char* key)
 // L'étape garde l'évènement de Photoshop et le joue
 Mapped playable(const Op& o) { return {stepOf(kActionPhotoshopStep, {value(o)})}; }
 
+constexpr std::pair<const char*, Resample> kMethods[] = {
+    {"Bcbc", Resample::Bicubic},          {"Blnr", Resample::Bilinear},
+    {"Nrst", Resample::Nearest},          {"bicubicSharper", Resample::BicubicSharper},
+    {"bicubicSmoother", Resample::BicubicSmoother}, {"bicubicAutomatic", Resample::BicubicAutomatic},
+    {"automaticInterpolation", Resample::Automatic}, {"preserveDetailsUpscale", Resample::PreserveDetails},
+    {"deepUpscale", Resample::PreserveDetails},
+};
+std::optional<Resample> resampleOf(std::string_view id)
+{
+    const auto at = std::ranges::find(kMethods, id, [](const auto& m) { return std::string_view(m.first); });
+    return at == std::end(kMethods) ? std::nullopt : std::optional(at->second);
+}
+
 int modeOf(const Descriptor& d, int absent)
 {
     const std::string id = d.enumValue("Md  ");
@@ -596,8 +671,387 @@ int modeOf(const Descriptor& d, int absent)
     return m ? static_cast<int>(*m) : -2;
 }
 
+Mapped playable(const std::vector<Op>& all)
+{
+    std::vector<std::string> values;
+    for (const Op& o : all) values.push_back(value(o));
+    return values.empty() ? Mapped{} : Mapped{stepOf(kActionPhotoshopStep, std::move(values))};
+}
+
+// Une longueur et son unité (Op::Unit) ; rien : autre chose, ou une unité inconnue
+struct Length {
+    double value = 0;
+    int unit = Op::Pixels;
+};
+std::optional<Length> lengthOf(const Value* v)
+{
+    if (!v || !std::isfinite(v->number) || v->type != Value::Type::Unit) return std::nullopt;
+    if (v->text == "#Pxl") return Length{v->number, Op::Pixels};
+    if (v->text == "#Prc") return Length{v->number, Op::Percent};
+    if (v->text == "#Rlt" || v->text == "#Pnt") return Length{v->number, Op::Points};
+    return std::nullopt;
+}
+// Plusieurs longueurs de même unité
+std::optional<std::vector<double>> lengths(const Descriptor& d, std::initializer_list<const char*> keys, int& unit)
+{
+    std::vector<double> out;
+    for (const char* key : keys) {
+        const auto l = lengthOf(d.get(key));
+        if (!l || (!out.empty() && l->unit != unit)) return std::nullopt;
+        unit = l->unit;
+        out.push_back(l->value);
+    }
+    return out;
+}
+
+// Pourcentage de 0 à 100 ; −1 : illisible
+double percentOf(const Descriptor& d, const char* key, double absent)
+{
+    const Value* v = d.get(key);
+    if (!v) return absent;
+    return v->isNumber() && v->number >= 0 && v->number <= 100 ? v->number : -1;
+}
+
+std::string rgbText(const Rgb& c) { return numberText(c[0]) + ";" + numberText(c[1]) + ";" + numberText(c[2]); }
+std::string packed(const Descriptor& d)
+{
+    Writer w;
+    writeDescriptor(w, d);
+    return base64Encode(w.out);
+}
+std::optional<Descriptor> unpacked(const std::string& text)
+{
+    const auto raw = base64Decode(text);
+    if (!raw) return std::nullopt;
+    try {
+        Reader r(*raw);
+        return readDescriptor(r);
+    } catch (const PsdError&) {
+        return std::nullopt;
+    }
+}
+
+constexpr const char* kLabels[] = {"None", "Rd  ", "Orng", "Ylw ", "Grn ", "Bl  ", "Vlt ", "Gry "}; // couleurs des calques, dans l'ordre d'Imagine
+
+// Réglages d'un calque créé : mode, opacité, écrêtage et couleur d'étiquette
+std::optional<LayerOptions> optionsOf(const Descriptor& d)
+{
+    LayerOptions o;
+    o.mode = modeOf(d, static_cast<int>(BlendMode::Normal));
+    const double opacity = percentOf(d, "Opct", 100);
+    if (o.mode < 0 || o.mode == static_cast<int>(BlendMode::PassThrough) || opacity < 0) return std::nullopt;
+    o.opacity = static_cast<int>(std::lround(opacity));
+    if (const Value* v = d.get("Grup"); v && v->type != Value::Type::Boolean) return std::nullopt;
+    o.clip = d.flag("Grup", false);
+    if (d.get("Clr ")) {
+        const auto at = std::ranges::find(kLabels, d.enumValue("Clr "), [](const char* c) { return std::string_view(c); });
+        if (at == std::end(kLabels)) return std::nullopt;
+        o.color = static_cast<int>(at - std::begin(kLabels));
+    }
+    return o;
+}
+
+// Les effets d'un descripteur « Lefx », quand Imagine les relit tous comme ils sont enregistrés (règles de PhotoCraft,
+// steps_layer_style.rs)
+bool readableEffects(const Descriptor& fx)
+{
+    static constexpr std::pair<const char*, const char*> kinds[] = {
+        {"DrSh", "dropShadowMulti"}, {"IrSh", "innerShadowMulti"}, {"SoFi", "solidFillMulti"}, {"GrFl", "gradientFillMulti"}, {"FrFX", "frameFXMulti"},
+        {"OrGl", ""}, {"IrGl", ""}, {"ebbl", ""}, {"ChFX", ""},
+    };
+    const Value *scale = fx.get("Scl "), *on = fx.get("masterFXSwitch");
+    if ((scale && (scale->type != Value::Type::Unit || scale->text != "#Prc" || scale->number != 100)) || (on && !fx.flag("masterFXSwitch", false))) return false;
+    const auto readable = [](std::string_view kind, const Value& v) {
+        const Descriptor* e = v.desc();
+        if (!e || !finite(*e)) return false;
+        if (!e->flag("present", true)) return true;
+        const std::string paint = e->enumValue("PntT");
+        if (e->get("Ptrn") || paint == "Ptrn" || e->flag("useTexture", false)) return false; // le motif n'est pas dans le fichier
+        const bool gradient = kind == "GrFl" || ((kind == "OrGl" || kind == "IrGl") && e->get("Grad")) || (kind == "FrFX" && paint == "GrFl");
+        if (gradient) return plainGradient(*e);
+        for (const char* key : {"Clr ", "hglC", "sdwC"})
+            if (const Value* c = e->get(key); c && (!c->desc() || !colorFromDesc(*c->desc(), nullptr))) return false;
+        for (const char* key : {"Md  ", "hglM", "sdwM"})
+            if (e->get(key) && !blendFromId(e->enumValue(key))) return false;
+        return true;
+    };
+    std::vector<std::string_view> seen;
+    size_t count = 0;
+    for (const auto& [key, v] : fx.items) {
+        if (std::ranges::find(seen, key) != seen.end()) return false;
+        seen.push_back(key);
+        if (key == "Scl " || key == "masterFXSwitch" || key == "numModifyingFX") continue;
+        const auto at = std::ranges::find_if(kinds, [&](const auto& k) { return key == k.first || (*k.second && key == k.second); });
+        if (at == std::end(kinds)) return false;
+        if (key == at->second) {
+            if (v.type != Value::Type::List || !std::ranges::all_of(v.list, [&](const Value& e) { return readable(at->first, e); })) return false;
+            count += v.list.size();
+        } else {
+            if (*at->second && fx.get(at->second)) return false;
+            if (!readable(key, v)) return false;
+            ++count;
+        }
+    }
+    return count > 0;
+}
+
+// D'où vient une sélection chargée
+std::optional<Op> channelSource(const Refs& r)
+{
+    if (r.empty() || r.size() > 2) return std::nullopt;
+    Op o{.kind = Op::Kind::LoadChannel};
+    if (r[0].kind == "name" && r[0].classId == "Chnl" && r.size() == 1) {
+        o.v[1] = Op::Channel;
+        o.text = r[0].value;
+        return o;
+    }
+    if (r[0].kind != "Enmr" || r[0].classId != "Chnl") return std::nullopt;
+    const std::string& what = r[0].value;
+    if (what == "Trgt" && r.size() == 1) o.v[1] = Op::Target;
+    else if (what == "Trsp" || what == "Msk ") {
+        o.v[1] = what == "Trsp" ? Op::Transparency : Op::LayerMask;
+        if (r.size() == 2) {
+            if (r[1].kind == "name" && r[1].classId == "Lyr ") o.text = r[1].value;
+            else if (!is(r[1], "Lyr ")) return std::nullopt;
+        }
+    } else if ((what == "RGB " || what == "Cmps") && r.size() == 1) o.v[1] = Op::Composite;
+    else return std::nullopt;
+    return o;
+}
+
+int combineOf(std::string_view code)
+{
+    return code == "Add " || code == "AddT" ? Op::Add : code == "Sbtr" || code == "SbtF" ? Op::Subtract : code == "Intr" || code == "IntW" ? Op::Intersect : Op::Replace;
+}
+
+// Une forme de sélection tracée : rectangle, ellipse, polygone ou point de baguette magique
+Mapped shapeStep(const Descriptor& d, int combine)
+{
+    const Descriptor* to = d.obj("T   ");
+    if (!to || !isSelection(refOf(d, "null"))) return {};
+    if (const Value* anti = d.get("AntA"); anti && anti->type != Value::Type::Boolean) return {};
+    const bool antialias = d.flag("AntA", true);
+    if (to->classId == "Rctn" || to->classId == "Elps") {
+        int unit = 0;
+        const auto v = lengths(*to, {"Top ", "Left", "Btom", "Rght"}, unit);
+        if (!v || !only(*to, {"Top ", "Left", "Btom", "Rght"}) || !only(d, {"null", "T   ", "AntA"})) return {};
+        const int shape = to->classId == "Rctn" ? 0 : antialias ? 1 : 2;
+        return playable({.kind = Op::Kind::Select, .v = {double(shape + 10 * combine), (*v)[0], (*v)[1], (*v)[2], (*v)[3], double(unit)}});
+    }
+    if (to->classId == "Plgn" && only(*to, {"Pts "}) && only(d, {"null", "T   ", "AntA"})) {
+        const Value* pts = to->get("Pts ");
+        Op o{.kind = Op::Kind::Polygon, .v = {double(combine), 0, double(antialias)}};
+        size_t count = 0;
+        int unit = -1;
+        const auto add = [&](double x, double y) { o.text += (count++ ? ";" : "") + numberText(x) + ";" + numberText(y); };
+        if (pts && pts->type == Value::Type::ObjectArray && !pts->object.empty()) {
+            const Value *x = pts->object[0].get("Hrzn"), *y = pts->object[0].get("Vrtc");
+            if (!x || !y || x->type != Value::Type::Units || y->type != Value::Type::Units || x->text != y->text || x->numbers.size() != y->numbers.size()) return {};
+            unit = x->text == "#Pxl" ? Op::Pixels : x->text == "#Prc" ? Op::Percent : x->text == "#Rlt" ? Op::Points : -1;
+            for (size_t k = 0; k < x->numbers.size(); ++k) {
+                if (!std::isfinite(x->numbers[k]) || !std::isfinite(y->numbers[k])) return {};
+                add(x->numbers[k], y->numbers[k]);
+            }
+        } else if (pts && pts->type == Value::Type::List) {
+            for (const Value& p : pts->list) {
+                int here = 0;
+                const auto v = p.desc() ? lengths(*p.desc(), {"Hrzn", "Vrtc"}, here) : std::nullopt;
+                if (!v || (count && here != unit)) return {};
+                unit = here;
+                add((*v)[0], (*v)[1]);
+            }
+        }
+        if (unit < 0 || count < 3 || count > 100000) return {};
+        o.v[1] = unit;
+        return playable(o);
+    }
+    if (to->classId == "Pnt " && combine == Op::Replace && only(*to, {"Hrzn", "Vrtc"}) && only(d, {"null", "T   ", "Tlrn", "AntA"})) {
+        int unit = 0;
+        const auto v = lengths(*to, {"Hrzn", "Vrtc"}, unit);
+        const double tolerance = num(d, "Tlrn", 32);
+        if (!v || !(tolerance >= 0 && tolerance <= 255)) return {};
+        return playable({.kind = Op::Kind::Wand, .v = {(*v)[0], (*v)[1], double(unit), tolerance, double(antialias)}});
+    }
+    return {};
+}
+
+// « Pth  » : un fichier, son chemin en UTF-16 (« txtu » et deux longueurs, en petit-boutiste). Seuls les chemins absolus
+// de ce système se jouent : un chemin Windows ou un alias Macintosh ne désigne rien ici.
+std::string pathOf(const Value* v)
+{
+    if (!v || v->type != Value::Type::Path) return {};
+    const Bytes& data = v->raw;
+    if (data.size() < 14 || data.size() % 2 || data.size() > 65536 || !std::equal(data.begin(), data.begin() + 4, "txtu")) return {};
+    std::vector<uint16_t> name;
+    for (size_t i = 12; i + 1 < data.size(); i += 2) {
+        const auto ch = static_cast<uint16_t>(data[i] | data[i + 1] << 8);
+        if (!ch) break;
+        name.push_back(ch);
+    }
+    std::string text = fromUtf16(name);
+    return text.starts_with('/') && text.find_first_of("\n\r\x1f") == std::string::npos ? text : std::string();
+}
+
+struct SaveFormat {
+    const char* cls;
+    std::vector<std::string_view> suffixes;
+};
+const SaveFormat kSaveFormats[] = {
+    {"Pht3", {"psd"}}, {"Pht8", {"psb"}}, {"PNGF", {"png"}}, {"JPEG", {"jpg", "jpeg"}}, {"TIFF", {"tif", "tiff"}}, {"BMPF", {"bmp"}}, {"WebPFormat", {"webp"}},
+};
+
+Mapped saveStep(const Descriptor& d)
+{
+    if (!d.get("As  ") && !d.get("In  ") && only(d, {"DocI"})) return {stepOf("file.save")};
+    const Descriptor* format = d.obj("As  ");
+    std::string path = pathOf(d.get("In  "));
+    if (!format || path.empty() || !only(d, {"As  ", "In  ", "DocI", "Cpy ", "LwCs", "DIDr", "saveStage"}) || d.get("saveStage")) return {};
+    const auto known = std::ranges::find(kSaveFormats, format->classId, [](const SaveFormat& f) { return std::string_view(f.cls); });
+    if (known == std::end(kSaveFormats)) return {};
+    // Les réglages du format : la qualité d'un JPEG, et ceux qui sont déjà les siens
+    double quality = -1;
+    if (format->classId == "JPEG") {
+        quality = num(*format, "EQlt", 8);
+        if (!only(*format, {"EQlt", "MttC"}) || !(quality >= 0 && quality <= 12) || (format->get("MttC") && format->enumValue("MttC") != "None")) return {};
+    } else if (!format->items.empty()) return {};
+    const bool folder = d.flag("DIDr", path.ends_with('/')), copy = d.flag("Cpy ", false);
+    if (folder ? copy : false) return {}; // une copie dans un dossier n'a pas de nom
+    if (!folder) {
+        const size_t dot = path.rfind('.');
+        if (dot == std::string::npos || dot < path.rfind('/') + 2) return {};
+        std::string suffix = path.substr(dot + 1);
+        std::ranges::transform(suffix, suffix.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+        if (std::ranges::find(known->suffixes, suffix) == known->suffixes.end()) return {};
+    }
+    return playable({.kind = Op::Kind::Save, .v = {double(copy), double(folder), quality}, .text = joined(path, std::string(known->suffixes[0]))});
+}
+
+// Transformation manuelle
+Mapped transformStep(const Descriptor& d)
+{
+    const auto r = refOf(d, "null");
+    const bool outline = isSelection(r);
+    if ((d.get("null") && !outline && !is(r, "Lyr ")) || !finite(d)) return {};
+    if (!only(d, {"null", "FTcs", "Ofst", "Pstn", "Rltv", "Wdth", "Hght", "Angl", "Intr", "Cpy ", "Lnkd"}) || (d.get("Ofst") && d.get("Pstn"))) return {};
+    if (d.get("Pstn") && !d.flag("Rltv", false)) return {}; // une position absolue dépend du cadre d'origine
+    int flags = outline ? Op::Outline : 0;
+    static constexpr const char* corners[] = {"Qcsa", "Qcs0", "Qcs1", "Qcs2", "Qcs3", "Qcs4", "Qcs5", "Qcs6", "Qcs7"};
+    if (d.get("FTcs")) {
+        const auto at = std::ranges::find(corners, d.enumValue("FTcs"), [](const char* c) { return std::string_view(c); });
+        if (at == std::end(corners)) return {};
+        flags |= static_cast<int>(at - std::begin(corners));
+    }
+    Op o{.kind = Op::Kind::Transform, .v = {100, 100}};
+    if (const Value* by = d.get("Ofst") ? d.get("Ofst") : d.get("Pstn")) {
+        int unit = 0;
+        const auto v = by->desc() ? lengths(*by->desc(), {"Hrzn", "Vrtc"}, unit) : std::nullopt;
+        if (!v || unit == Op::Percent || !only(*by->desc(), {"Hrzn", "Vrtc"})) return {};
+        for (size_t k = 0; k < 2; ++k) o.v[3 + k] = std::abs((*v)[k]) < 1e-6 ? 0 : (*v)[k];
+        if (unit == Op::Points) flags |= Op::InPoints;
+    }
+    size_t k = 0;
+    for (const char* key : {"Wdth", "Hght"}) {
+        const Value* v = d.get(key);
+        if (v && (v->type != Value::Type::Unit || v->text != "#Prc" || std::abs(v->number) < 0.01 || std::abs(v->number) > 30000)) return {};
+        if (v) o.v[k] = v->number;
+        ++k;
+    }
+    o.v[2] = num(d, "Angl", 0);
+    if (d.get("Intr")) {
+        const auto how = resampleOf(d.enumValue("Intr"));
+        if (!how) return {};
+        const Resample method = *how == Resample::Automatic ? Resample::BicubicAutomatic : *how == Resample::PreserveDetails ? Resample::Bicubic : *how;
+        flags += Op::MethodShift * (1 + static_cast<int>(method));
+    }
+    if (d.flag("Cpy ", false)) {
+        if (outline) return {};
+        flags |= Op::Copy;
+    }
+    o.v[5] = flags;
+    return playable(o);
+}
+
+// Un texte de point, d'un seul style, dont tous les réglages ont un équivalent (voir newText)
+bool readableText(const Descriptor& t);
+
+// Un calque de réglage ; with : son objet AdjL
+Mapped adjustmentLayerStep(const Descriptor& with)
+{
+    if (!only(with, {"Type", "Nm  ", "Opct", "Md  ", "Grup", "Clr "})) return {};
+    const auto options = optionsOf(with);
+    const Value* type = with.get("Type");
+    const bool plain = type && type->type == Value::Type::Class;
+    const Descriptor* t = type ? type->desc() : nullptr;
+    if (!options || (!plain && !t)) return {};
+    const std::string cls = plain ? type->id : t->classId;
+    const auto named = [&](const Adjustment& adj) {
+        std::vector<std::string> v{smartAdjustmentValue(adj)};
+        if (*options != LayerOptions{}) v.push_back(value(*options));
+        if (const auto n = with.text("Nm  ")) v.push_back("l:" + *n);
+        return v;
+    };
+    if (cls == "Invr") return {stepOf("layer.newAdjustmentLayer.invert", named({.kind = Adjustment::Kind::Invert}))};
+    const char* command = adjustmentCommand(cls);
+    if (!command) return {};
+    std::optional<Adjustment> a;
+    if (plain || t->enumValue("presetKind") == "presetKindDefault") {
+        const auto at = std::ranges::find(kAdjustments, cls, [](const auto& p) { return std::string_view(p.second); });
+        a = Adjustment{.kind = at->first};
+    } else a = adjustmentFrom(cls, *t);
+    return a ? Mapped{stepOf(std::string("layer.newAdjustmentLayer.") + command, named(*a))} : Mapped{};
+}
+
+Mapped newLayerStep(const Descriptor& with)
+{
+    if (!only(with, {"Nm  ", "Opct", "Md  ", "Grup", "Clr ", "FlNt"})) return {};
+    const auto o = optionsOf(with);
+    if (!o) return {};
+    const std::string name = with.text("Nm  ").value_or("");
+    std::vector<std::string> values{value(Op{.kind = Op::Kind::NewLayer, .v = {double(o->mode), double(o->opacity), double(o->clip), double(with.flag("FlNt", false)), double(o->color)}, .text = name})};
+    if (!name.empty()) values.push_back("l:" + name); // la boîte, si l'étape la demande
+    return {stepOf("layer.new.layer", std::move(values), true)};
+}
+
+Mapped newDocumentStep(const Descriptor& d)
+{
+    const Value* mode = d.get("Md  ");
+    int unit = 0;
+    const auto size = lengths(d, {"Wdth", "Hght"}, unit);
+    const double resolution = num(d, "Rslt", 72);
+    const std::string fill = d.enumValue("Fl  ");
+    const char background = fill == "Wht " ? 'w' : fill == "BckC" ? 'b' : fill == "Trns" ? 't' : 0;
+    if (!only(d, {"Nm  ", "Md  ", "Wdth", "Hght", "Rslt", "Fl  ", "Dpth", "pixelScaleFactor"}) || !mode || mode->type != Value::Type::Class || mode->id != "RGBM") return {};
+    if (!size || unit == Op::Percent || !((*size)[0] > 0) || !((*size)[1] > 0) || !(resolution > 0 && resolution < 30000) || !background) return {};
+    if (num(d, "Dpth", 8) != 8 || num(d, "pixelScaleFactor", 1) != 1) return {};
+    return playable({.kind = Op::Kind::NewDocument, .v = {(*size)[0], (*size)[1], resolution, double(background), double(unit)}, .text = d.text("Nm  ").value_or("")});
+}
+
+Mapped newObjectStep(const Descriptor& d, const Descriptor& fresh)
+{
+    if (fresh.classId == "Lyr " && only(d, {"Nw  "})) return newLayerStep(fresh);
+    if (fresh.classId == "AdjL" && only(d, {"Nw  "})) return adjustmentLayerStep(fresh);
+    if (fresh.classId == "Dcmn" && only(d, {"Nw  ", "DocI"})) return newDocumentStep(fresh);
+    if (fresh.classId == "Chnl" && only(d, {"Nw  "})) {
+        const std::string shown = fresh.enumValue("ClrI");
+        const double opacity = percentOf(fresh, "Opct", 50);
+        const Descriptor* c = fresh.obj("Clr ");
+        const auto rgb = c ? colorFromDesc(*c, nullptr) : std::optional<Rgb>({1, 0, 0});
+        if (!only(fresh, {"Nm  ", "ClrI", "Clr ", "Opct"}) || (!shown.empty() && shown != "MskA" && shown != "SlcA") || opacity < 0 || !rgb) return {};
+        return playable({.kind = Op::Kind::NewChannel, .v = {double(shown == "SlcA"), (*rgb)[0], (*rgb)[1], (*rgb)[2], opacity}, .text = fresh.text("Nm  ").value_or("")});
+    }
+    if (fresh.classId == "Gd  " && only(d, {"Nw  ", "null", "guideTarget"}) && (!d.get("guideTarget") || d.enumValue("guideTarget") == "guideTargetCanvas")) {
+        const auto at = lengthOf(fresh.get("Pstn"));
+        const std::string way = fresh.enumValue("Ornt"), kind = fresh.enumValue("Knd ");
+        if (!at || (way != "Hrzn" && way != "Vrtc") || (!kind.empty() && kind != "Dcmn")) return {};
+        if (!only(fresh, {"Pstn", "Ornt", "Knd ", "null", "GdCA", "GdCR", "GdCG", "GdCB"})) return {};
+        return playable({.kind = Op::Kind::Guide, .v = {double(way == "Vrtc"), at->value, double(at->unit)}});
+    }
+    return {};
+}
+
 Mapped makeStep(const Descriptor& d)
 {
+    if (const Descriptor* fresh = d.obj("Nw  ")) return newObjectStep(d, *fresh);
     if (const Value* fresh = d.get("Nw  ")) { // masque de fusion
         if (fresh->type != Value::Type::Class || fresh->id != "Chnl" || !is(refOf(d, "At  "), "Chnl", "Msk ") || !only(d, {"Nw  ", "At  ", "Usng"})) return {};
         const char* how = lookup(kMasks, d.enumValue("Usng"));
@@ -612,12 +1066,15 @@ Mapped makeStep(const Descriptor& d)
         return v;
     };
     if (r->classId == "Lyr ") {
-        if (!only(d, {"null", "Usng"}) || (with && !only(*with, {"Nm  "}))) return {};
-        return {stepOf("layer.new.layer", name(with), true)};
+        return only(d, {"null", "Usng"}) ? newLayerStep(with ? *with : Descriptor()) : Mapped{};
     }
     if (r->classId == "layerSection") {
         if (!only(d, {"null", "Usng", "Nm  ", "layerSectionStart", "layerSectionEnd", "From"}) || (with && !only(*with, {"Nm  "}))) return {};
-        if (d.get("From")) return is(refOf(d, "From"), "Lyr ") && !with && !d.get("Nm  ") ? Mapped{stepOf("layer.groupLayers")} : Mapped{};
+        if (d.get("From")) {
+            if (!is(refOf(d, "From"), "Lyr ")) return {};
+            const auto title = with ? with->text("Nm  ") : d.text("Nm  ");
+            return title ? playable({.kind = Op::Kind::Group, .text = *title}) : Mapped{stepOf("layer.groupLayers")};
+        }
         return {stepOf("layer.new.group", name(with ? with : &d), true)};
     }
     if (r->classId == "SnpS") {
@@ -626,42 +1083,96 @@ Mapped makeStep(const Descriptor& d)
         if (what < 0 || !only(d, {"null", "From", "Usng", "Nm  "})) return {};
         return playable({.kind = Op::Kind::Snapshot, .v = {double(what)}, .text = d.text("Nm  ").value_or("")});
     }
-    if (r->classId == "AdjL" && with && only(d, {"null", "Usng", "_options"}) && only(*with, {"Type", "Nm  "})) {
-        const Value* type = with->get("Type");
-        const bool plain = type && type->type == Value::Type::Class;
-        const Descriptor* t = type ? type->desc() : nullptr;
-        if (!plain && !t) return {};
-        const std::string cls = plain ? type->id : t->classId;
-        const auto named = [&](const Adjustment& adj) {
-            std::vector<std::string> v{smartAdjustmentValue(adj)};
-            for (std::string& n : name(with)) v.push_back(std::move(n));
-            return v;
-        };
-        if (cls == "Invr") return {stepOf("layer.newAdjustmentLayer.invert", named({.kind = Adjustment::Kind::Invert}))};
-        const char* command = adjustmentCommand(cls);
-        if (!command) return {};
-        std::optional<Adjustment> a;
-        if (plain || t->enumValue("presetKind") == "presetKindDefault") {
-            const auto at = std::ranges::find(kAdjustments, cls, [](const auto& p) { return std::string_view(p.second); });
-            a = Adjustment{.kind = at->first};
-        } else a = adjustmentFrom(cls, *t);
-        return a ? Mapped{stepOf(std::string("layer.newAdjustmentLayer.") + command, named(*a))} : Mapped{};
+    if (r->classId == "AdjL" && with && only(d, {"null", "Usng", "_options"})) return adjustmentLayerStep(*with);
+    if (r->classId == "contentLayer" && with && only(d, {"null", "Usng"}) && only(*with, {"Nm  ", "Opct", "Md  ", "Grup", "Clr ", "Type"})) {
+        const auto options = optionsOf(*with);
+        const Descriptor* type = with->obj("Type");
+        if (!options || !type) return {};
+        const bool gradient = type->classId == "gradientLayer";
+        if (gradient ? !plainGradient(*type) || !only(*type, {"Grad", "Angl", "Type", "Scl ", "Rvrs", "Dthr", "Algn", "Ofst", "gradientsInterpolationMethod"})
+                     : type->classId != "solidColorLayer" || !only(*type, {"Clr "}) || !fillFromDesc("SoCo", *type, Context{}))
+            return {};
+        return playable({.kind = Op::Kind::NewFill, .v = {double(options->mode), double(options->opacity), double(options->clip), 0, double(options->color), double(gradient)},
+                         .text = joined(with->text("Nm  ").value_or(""), packed(*type))});
     }
+    if (r->classId == "TxLr" && with && only(d, {"null", "Usng"}) && readableText(*with)) return playable({.kind = Op::Kind::NewText, .text = packed(*with)});
+    if (r->classId == "Path" && only(d, {"null", "From"}) && is(refOf(d, "From"), "TxLr")) return {stepOf("type.createWorkPath")};
     return {};
 }
 
 Mapped setStep(const Descriptor& d)
 {
+    const Refs refs = refsOf(d, "null");
     const auto r = refOf(d, "null");
-    if (!r || !only(d, {"null", "T   "})) return {};
     const Descriptor* to = d.obj("T   ");
+    if (isSelection(r) && to) return shapeStep(d, Op::Replace);
+    if (!only(d, {"null", "T   "})) return {};
+    if (isSelection(r) && !refsOf(d, "T   ").empty()) {
+        const auto o = channelSource(refsOf(d, "T   "));
+        return o ? playable(*o) : Mapped{};
+    }
+    if (to && isPropOf(refs, "Lefx", "Lyr ")) return readableEffects(*to) ? playable({.kind = Op::Kind::Style, .text = packed(*to)}) : Mapped{};
+    if (to && isPropOf(refs, "pixelScaleFactor", "Dcmn")) {
+        const double ratio = num(*to, "Vl  ", 0);
+        if (!only(*to, {"Vl  ", "Nm  "}) || !Document::PixelAspect::valid(ratio)) return {};
+        return playable({.kind = Op::Kind::PixelAspect, .v = {ratio}, .text = to->text("Nm  ").value_or("")});
+    }
+    if (to && isPropOf(refs, "warp", "TxLr")) {
+        static constexpr std::pair<const char*, WarpStyle> styles[] = {
+            {"warpNone", WarpStyle::None}, {"warpArc", WarpStyle::Arc}, {"warpArcLower", WarpStyle::ArcLower}, {"warpArcUpper", WarpStyle::ArcUpper}, {"warpArch", WarpStyle::Arch},
+            {"warpBulge", WarpStyle::Bulge}, {"warpShellLower", WarpStyle::ShellLower}, {"warpShellUpper", WarpStyle::ShellUpper}, {"warpFlag", WarpStyle::Flag},
+            {"warpWave", WarpStyle::Wave}, {"warpFish", WarpStyle::Fish}, {"warpRise", WarpStyle::Rise}, {"warpFisheye", WarpStyle::Fisheye}, {"warpInflate", WarpStyle::Inflate},
+            {"warpSqueeze", WarpStyle::Squeeze}, {"warpTwist", WarpStyle::Twist},
+        };
+        const auto at = std::ranges::find(styles, to->enumValue("warpStyle"), [](const auto& p) { return std::string_view(p.first); });
+        const std::string way = to->enumValue("warpRotate");
+        const double v[] = {num(*to, "warpValue", 0), num(*to, "warpPerspective", 0), num(*to, "warpPerspectiveOther", 0)};
+        if (at == std::end(styles) || !only(*to, {"warpStyle", "warpValue", "warpPerspective", "warpPerspectiveOther", "warpRotate"}) || (way != "Hrzn" && way != "Vrtc")) return {};
+        if (!std::ranges::all_of(v, [](double x) { return std::abs(x) <= 100; })) return {};
+        return playable({.kind = Op::Kind::TextWarp, .v = {double(static_cast<int>(at->second)), double(way == "Vrtc"), v[0], v[1], v[2]}});
+    }
+    if (!r) return {};
+    if (is(r, "Chnl") && to) {
+        const auto name = to->text("Nm  ");
+        return name && to->classId == "Chnl" && only(*to, {"Nm  "}) ? playable({.kind = Op::Kind::RenameChannel, .text = *name}) : Mapped{};
+    }
     if (is(r, "Lyr ") && to) {
         const int mode = modeOf(*to, -1);
         const double opacity = num(*to, "Opct", -1);
         const std::string name = to->text("Nm  ").value_or("");
-        if (!only(*to, {"Nm  ", "Opct", "Md  "}) || mode < -1 || !std::isfinite(opacity) || opacity > 100) return {};
-        if (mode < 0 && opacity < 0 && name.empty()) return {};
-        return playable({.kind = Op::Kind::SetLayer, .v = {opacity, double(mode)}, .text = name});
+        if (!only(*to, {"Nm  ", "Opct", "Md  ", "fillOpacity", "layerLocking", "PrsT", "Lefx"}) || mode < -1 || !std::isfinite(opacity) || opacity > 100) return {};
+        std::vector<Op> all;
+        if (mode >= 0 || opacity >= 0 || !name.empty()) all.push_back({.kind = Op::Kind::SetLayer, .v = {opacity, double(mode)}, .text = name});
+        if (to->get("fillOpacity")) {
+            const double fill = percentOf(*to, "fillOpacity", -1);
+            if (fill < 0) return {};
+            all.push_back({.kind = Op::Kind::LayerFill, .v = {fill}});
+        }
+        if (const Value* fx = to->get("Lefx")) {
+            if (!fx->desc() || !readableEffects(*fx->desc())) return {};
+            all.push_back({.kind = Op::Kind::Style, .text = packed(*fx->desc())});
+        }
+        // Les verrous en dernier : « Tout verrouiller » refuse la suite
+        if (const Value* locks = to->get("layerLocking"); locks || to->get("PrsT")) {
+            static constexpr std::pair<const char*, int> bits[] = {{"protectAll", LockAll}, {"protectTransparency", LockTransparency}, {"protectComposite", LockPixels}, {"protectPosition", LockPosition}};
+            int mask = 0, on = 0;
+            const auto set = [&](const Value& v, int bit) {
+                if (v.type != Value::Type::Boolean) return false;
+                mask |= bit;
+                if (v.number != 0) on |= bit;
+                return true;
+            };
+            if (const Value* v = to->get("PrsT"); v && !set(*v, LockTransparency)) return {};
+            if (locks) {
+                if (!locks->desc()) return {};
+                for (const auto& [key, v] : locks->desc()->items) {
+                    const auto at = std::ranges::find(bits, key, [](const auto& b) { return std::string_view(b.first); });
+                    if (at == std::end(bits) || !set(v, at->second)) return {};
+                }
+            }
+            all.push_back({.kind = Op::Kind::Lock, .v = {double(mask), double(on)}});
+        }
+        return playable(all);
     }
     if (is(r, "AdjL") && to && adjustmentCommand(to->classId)) {
         const auto a = adjustmentFrom(to->classId, *to);
@@ -672,20 +1183,6 @@ Mapped setStep(const Descriptor& d)
         const auto rgb = colorFromDesc(*to, nullptr);
         if (!rgb || !std::ranges::all_of(*rgb, [](float c) { return std::isfinite(c); })) return {};
         return playable({.kind = Op::Kind::Color, .v = {r->value == "BckC" ? 1.0 : 0.0, (*rgb)[0], (*rgb)[1], (*rgb)[2]}});
-    }
-    if (r->classId == "Chnl" && r->value == "fsel" && to && (to->classId == "Rctn" || to->classId == "Elps")) {
-        Op o{.kind = Op::Kind::Select};
-        o.v[0] = to->classId == "Elps";
-        size_t k = 1;
-        for (const char* key : {"Top ", "Left", "Btom", "Rght"}) {
-            const Value* v = to->get(key);
-            if (!v || v->type != Value::Type::Unit || (v->text != "#Pxl" && v->text != "#Prc") || !std::isfinite(v->number)) return {};
-            const double percent = v->text == "#Prc";
-            if (k > 1 && percent != o.v[5]) return {};
-            o.v[5] = percent;
-            o.v[k++] = v->number;
-        }
-        return only(*to, {"Top ", "Left", "Btom", "Rght"}) ? playable(o) : Mapped{};
     }
     if (r->classId == "Chnl" && r->value == "fsel") {
         const Value* how = enumOf(d, "T   ");
@@ -714,10 +1211,11 @@ std::optional<ImageSize> imageSizeFrom(const Descriptor& d)
     for (const auto& [key, side] : {std::pair{"Wdth", &s.width}, std::pair{"Hght", &s.height}}) {
         const Value* v = d.get(key);
         if (!v) continue;
-        if (v->type != Value::Type::Unit || (v->text != "#Pxl" && v->text != "#Prc") || !(v->number > 0)) return std::nullopt;
-        const bool percent = v->text == "#Prc";
-        if (any && percent != s.percent) return std::nullopt;
+        if (v->type != Value::Type::Unit || (v->text != "#Pxl" && v->text != "#Prc" && v->text != "#Rlt") || !(v->number > 0)) return std::nullopt;
+        const bool percent = v->text == "#Prc", points = v->text == "#Rlt";
+        if (any && (percent != s.percent || points != s.points)) return std::nullopt;
         s.percent = percent;
+        s.points = points;
         *side = v->number;
         any = true;
     }
@@ -726,17 +1224,8 @@ std::optional<ImageSize> imageSizeFrom(const Descriptor& d)
         s.resolution = v->number;
     }
     if (d.get("Intr")) {
-        static constexpr std::pair<const char*, Resample> methods[] = {
-            {"Bcbc", Resample::Bicubic},          {"Blnr", Resample::Bilinear},
-            {"Nrst", Resample::Nearest},          {"bicubicSharper", Resample::BicubicSharper},
-            {"bicubicSmoother", Resample::BicubicSmoother}, {"bicubicAutomatic", Resample::BicubicAutomatic},
-            {"automaticInterpolation", Resample::Automatic}, {"preserveDetailsUpscale", Resample::PreserveDetails},
-            {"deepUpscale", Resample::PreserveDetails},
-        };
-        const std::string how = d.enumValue("Intr");
-        const auto at = std::ranges::find(methods, how, [](const auto& m) { return std::string_view(m.first); });
-        if (at == std::end(methods)) return std::nullopt;
-        s.method = at->second;
+        s.method = resampleOf(d.enumValue("Intr"));
+        if (!s.method) return std::nullopt;
     } else if (any) s.method = Resample::Bicubic;
     if (!any && s.resolution <= 0) return std::nullopt;
     return s;
@@ -744,7 +1233,7 @@ std::optional<ImageSize> imageSizeFrom(const Descriptor& d)
 
 std::optional<CanvasSize> canvasSizeFrom(const Descriptor& d)
 {
-    if (!only(d, {"Wdth", "Hght", "Rltv", "Hrzn", "Vrtc", "canvasExtensionColorType"}) || !finite(d)) return std::nullopt;
+    if (!only(d, {"Wdth", "Hght", "Rltv", "Hrzn", "Vrtc", "canvasExtensionColorType", "canvasExtensionColor"}) || !finite(d)) return std::nullopt;
     CanvasSize s;
     s.relative = d.flag("Rltv", false);
     for (const auto& [key, side, has] : {std::tuple{"Wdth", &s.width, &s.hasWidth}, std::tuple{"Hght", &s.height, &s.hasHeight}}) {
@@ -765,11 +1254,125 @@ std::optional<CanvasSize> canvasSizeFrom(const Descriptor& d)
     if (h.empty() && v.empty()) s.anchorX = s.anchorY = -1;
     if ((!h.empty() && s.anchorX == 0 && h != "Cntr") || (!v.empty() && s.anchorY == 0 && v != "Cntr")) return std::nullopt;
     if (const std::string c = d.enumValue("canvasExtensionColorType"); !c.empty()) {
-        s.color = c == "Bckg" || c == "BckC" ? 'b' : c == "FrgC" || c == "Frgd" ? 'f' : c == "Wht " ? 'w' : c == "Blck" ? 'k' : c == "Gry " ? 'g' : 0;
+        s.color = c == "Bckg" || c == "BckC" ? 'b' : c == "FrgC" || c == "Frgd" ? 'f' : c == "Wht " ? 'w' : c == "Blck" ? 'k' : c == "Gry " ? 'g' : c == "Clr " ? 'c' : 0;
         if (!s.color) return std::nullopt;
+        if (s.color == 'c') {
+            const Descriptor* to = d.obj("canvasExtensionColor");
+            const auto rgb = to ? colorFromDesc(*to, nullptr) : std::nullopt;
+            if (!rgb) return std::nullopt;
+            s.custom = *rgb;
+        }
     }
     return s;
 }
+
+// ---------- texte ----------
+
+// Les réglages d'un caractère ou d'un paragraphe qu'Imagine n'a pas : l'étape n'est jouée que s'ils ont leur valeur neutre
+struct Neutral {
+    const char* key;
+    double number;    // nombre ou booléen neutre
+    const char* id;   // valeur d'énumération neutre
+};
+constexpr Neutral kNeutralChar[] = {
+    {"Scrp", 0, ""}, {"Krng", 0, ""}, {"oldStyle", 0, ""}, {"proportionalNumbers", 0, ""}, {"Rtt ", 1, ""}, {"baselineDirection", 0, "withStream"},
+    {"mojiZume", 0, ""}, {"gridAlignment", 0, "roman"}, {"noBreak", 0, ""}, {"Fl  ", 1, ""}, {"Strk", 0, ""}, {"characterRotation", 0, ""}, {"otbaseline", 0, "Nrml"},
+    {"baseline", 0, "Nrml"}, {"altligature", 0, ""}, {"alternateLigatures", 0, ""}, {"fractions", 0, ""}, {"ordinals", 0, ""}, {"swash", 0, ""}, {"titling", 0, ""},
+    {"stylisticAlternates", 0, ""}, {"ornaments", 0, ""}, {"figureStyle", 0, "Nrml"}, {"proportionalMetrics", 0, ""}, {"kana", 0, ""}, {"italics", 0, ""}, {"ruby", 0, ""},
+    {"japaneseAlternate", 0, "defaultForm"}, {"enableWariChu", 0, ""}, {"jiDori", 0, ""}, {"fontCaps", 0, "Nrml"},
+};
+// Sans effet sur un texte de point d'une ligne romaine : langue de césure, contour éteint, mise en forme japonaise
+constexpr const char* kIdleChar[] = {
+    "fontPostScriptName", "FntT", "hyphenationLanguage", "textLanguage", "strokeColor", "fillFirst", "fillOverPrint", "strokeOverPrint", "verticalUnderlinePosition", "lineCap", "lineJoin", "lineWidth",
+    "miterLimit", "lineDashoffset", "underlineOffset", "wariChuCount", "wariChuScale", "wariChuWidow", "wariChuOrphan", "wariChuLineGap", "wariChuJustification", "tcyUpDown",
+    "tcyLeftRight", "leftAki", "rightAki", "connectionForms", "AtKr",
+};
+
+std::optional<CharStyle> charOf(const Descriptor& d)
+{
+    CharStyle c;
+    const auto family = d.text("FntN"), face = d.text("FntS");
+    const Descriptor* color = d.obj("Clr ");
+    const auto rgb = color ? colorFromDesc(*color, nullptr) : std::optional<Rgb>(Rgb{0, 0, 0});
+    const Value *size = d.get("Sz  ");
+    // Un corps sans unité est en points (typeUnits)
+    if (!family || !rgb || !size || !size->isNumber() || !(size->number >= 0.1 && size->number <= 1296)) return std::nullopt;
+    if (size->type == Value::Type::Unit && size->text != "#Pnt") return std::nullopt;
+    c.family = *family;
+    c.style = face.value_or("");
+    c.size = static_cast<float>(size->number);
+    c.color = *rgb;
+    c.hscale = static_cast<float>(num(d, "HrzS", 100));
+    c.vscale = static_cast<float>(num(d, "VrtS", 100));
+    c.tracking = static_cast<int>(num(d, "Trck", 0));
+    c.baselineShift = static_cast<float>(num(d, "Bsln", 0));
+    if (!d.flag("autoLeading", true)) c.leading = static_cast<float>(num(d, "Ldng", 0));
+    if (!(c.hscale > 0) || !(c.vscale > 0)) return std::nullopt;
+    if (d.flag("syntheticBold", false)) c.styles |= CharStyle::FauxBold;
+    if (d.flag("syntheticItalic", false)) c.styles |= CharStyle::FauxItalic;
+    const auto line = [&](const char* key, const char* off, uint8_t bit) {
+        const Value* v = d.get(key);
+        if (!v || (v->type == Value::Type::Boolean && v->number == 0) || (v->type == Value::Type::Enum && v->id == off)) return true;
+        if (v->type != Value::Type::Boolean) return false;
+        c.styles |= bit;
+        return true;
+    };
+    if (!line("Undl", "underlineOff", CharStyle::Underline) || !line("strikethrough", "strikethroughOff", CharStyle::Strikethrough)) return std::nullopt;
+    c.openType = d.flag("ligature", true) ? uint32_t(CharStyle::Liga) : uint32_t(0);
+    if (d.flag("contextualLigatures", false)) c.openType |= CharStyle::Calt;
+    if (const Value* v = d.get("AtKr"); v && v->type == Value::Type::Enum && v->id != "metricsKern") return std::nullopt;
+    if (const Value* v = d.get("AtKr"); v && v->type == Value::Type::Boolean && v->number == 0) return std::nullopt;
+    for (const auto& [key, v] : d.items) {
+        static constexpr std::string_view read[] = {"FntN", "FntS", "Sz  ", "Clr ", "HrzS", "VrtS", "Trck", "Bsln", "autoLeading", "Ldng", "syntheticBold", "syntheticItalic", "Undl", "strikethrough", "ligature", "contextualLigatures"};
+        if (std::ranges::find(read, key) != std::end(read) || std::ranges::find(kIdleChar, key, [](const char* k) { return std::string_view(k); }) != std::end(kIdleChar)) continue;
+        const auto at = std::ranges::find(kNeutralChar, key, [](const Neutral& n) { return std::string_view(n.key); });
+        if (at == std::end(kNeutralChar)) return std::nullopt;
+        if (v.type == Value::Type::Enum ? v.id != at->id : v.number != at->number) return std::nullopt;
+    }
+    return c;
+}
+
+std::optional<NewText> textOf(const Descriptor& t)
+{
+    NewText out;
+    const auto text = t.text("Txt ");
+    const auto *runs = t.list("Txtt"), *paragraphs = t.list("paragraphStyleRange"), *shapes = t.list("textShape");
+    const Descriptor* at = t.obj("TxtC");
+    int unit = 0;
+    const auto where = at ? lengths(*at, {"Hrzn", "Vrtc"}, unit) : std::nullopt;
+    if (!only(t, {"Txt ", "warp", "TxtC", "typeUnits", "textGridding", "Ornt", "AntA", "textShape", "Txtt", "paragraphStyleRange", "kerningRange"})) return std::nullopt;
+    if (!text || text->empty() || text->find_first_of("\r\n\x03") != std::string::npos || !where || unit != Op::Percent || t.enumValue("Ornt") != "Hrzn") return std::nullopt;
+    if (const Descriptor* w = t.obj("warp"); w && w->enumValue("warpStyle") != "warpNone") return std::nullopt;
+    if (const Descriptor* u = t.obj("typeUnits"); u && u->enumValue("typeUnits") != "RrPt") return std::nullopt;
+    if (const auto* k = t.list("kerningRange"); k && !k->empty()) return std::nullopt;
+    if (!runs || runs->size() != 1 || !paragraphs || paragraphs->size() != 1 || (shapes && shapes->size() != 1)) return std::nullopt;
+    if (shapes) {
+        const Descriptor* shape = shapes->front().desc();
+        if (!shape || shape->enumValue("TEXT") != "Pnt ") return std::nullopt;
+        if (const Descriptor* m = shape->obj("Trnf"); m && (num(*m, "xx", 1) != 1 || num(*m, "xy", 0) != 0 || num(*m, "yx", 0) != 0 || num(*m, "yy", 1) != 1 || num(*m, "tx", 0) != 0 || num(*m, "ty", 0) != 0))
+            return std::nullopt;
+    }
+    const Descriptor *run = runs->front().desc(), *para = paragraphs->front().desc();
+    const Descriptor *style = run ? run->obj("TxtS") : nullptr, *p = para ? para->obj("paragraphStyle") : nullptr;
+    const auto c = style ? charOf(*style) : std::nullopt;
+    if (!c || !p) return std::nullopt;
+    static_cast<CharStyle&>(out.text) = *c;
+    out.text.text = *text;
+    const std::string align = p->enumValue("Algn");
+    if (align != "Left" && align != "Cntr" && align != "Rght" && !align.empty()) return std::nullopt;
+    out.text.align = align == "Cntr" ? TextContent::Align::Center : align == "Rght" ? TextContent::Align::Right : TextContent::Align::Left;
+    for (const char* key : {"firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"})
+        if (num(*p, key, 0) != 0) return std::nullopt;
+    static constexpr std::pair<const char*, TextContent::AntiAlias> anti[] = {
+        {"Anno", TextContent::AntiAlias::None}, {"antiAliasSharp", TextContent::AntiAlias::Sharp}, {"AnCr", TextContent::AntiAlias::Crisp}, {"AnSt", TextContent::AntiAlias::Strong}, {"AnSm", TextContent::AntiAlias::Smooth}};
+    const auto smooth = std::ranges::find(anti, t.enumValue("AntA"), [](const auto& a) { return std::string_view(a.first); });
+    if (smooth == std::end(anti)) return std::nullopt;
+    out.text.antialias = smooth->second;
+    out.x = (*where)[0];
+    out.y = (*where)[1];
+    return out;
+}
+bool readableText(const Descriptor& t) { return textOf(t).has_value(); }
 
 Mapped map(const Item& it)
 {
@@ -786,6 +1389,9 @@ Mapped map(const Item& it)
     const std::string code = codeOf(it);
     for (const Plain& p : kPlain) {
         if (it.code ? it.event != p.code : it.event != p.name) continue;
+        if (!d.items.empty() && (p.command == std::string_view("layer.mergeVisible") || p.command == std::string_view("image.crop") || p.command == std::string_view("select.grow") ||
+                                 p.command == std::string_view("file.save")))
+            break; // leurs réglages se lisent plus bas
         if (!d.items.empty() && !(p.target && only(d, {"null"}) && (!d.get("null") || is(refOf(d, "null"), "Lyr ")))) return {};
         return {stepOf(p.command)};
     }
@@ -793,7 +1399,99 @@ Mapped map(const Item& it)
         const std::string message = d.text("Msge").value_or("");
         return {stepOf(kActionStopCommand, {d.flag("Cntn", false) ? "1" : "0", message})};
     }
-    if (code == "autoCutout" && only(d, {"sampleAllLayers"}) && !d.flag("sampleAllLayers", false)) return {stepOf("select.subject")};
+    if (code == "autoCutout" && only(d, {"sampleAllLayers"})) return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.subject")} : playable({.kind = Op::Kind::Subject}); // la commande prend tous les calques
+    if (code == "Ply ") {
+        const Refs r = refsOf(d, "null");
+        const auto named = [](const Ref& f, std::string_view cls) { return f.kind == "name" && f.classId == cls && !f.value.empty(); };
+        if (!only(d, {"null"}) || r.empty() || r.size() > 2 || !named(r[0], "Actn") || (r.size() == 2 && !named(r[1], "ASet"))) return {};
+        return playable({.kind = Op::Kind::Play, .text = joined(r[0].value, r.size() == 2 ? r[1].value : std::string())});
+    }
+    if (const int combine = combineOf(code); combine != Op::Replace) {
+        if (code == "AddT" || code == "SbtF" || code == "IntW") return shapeStep(d, combine);
+        const char* other = code == "Add " ? "T   " : code == "Sbtr" ? "From" : "With";
+        auto o = channelSource(refsOf(d, "null"));
+        if (!o || !isSelection(refOf(d, other)) || !only(d, {"null", other})) return {};
+        o->v[0] = combine;
+        return playable(*o);
+    }
+    if (code == "Trnf") return transformStep(d);
+    if (code == "save") return saveStep(d);
+    if (code == "Crop") {
+        const Descriptor* to = d.obj("To  ");
+        int unit = 0;
+        const auto v = to ? lengths(*to, {"Top ", "Left", "Btom", "Rght"}, unit) : std::nullopt;
+        if (!v || unit != Op::Pixels || to->classId != "Rctn" || !((*v)[2] > (*v)[0]) || !((*v)[3] > (*v)[1]) || !finite(d)) return {};
+        if (!only(d, {"To  ", "Angl", "Dlt ", "cropAspectRatioModeKey", "constrainProportions"})) return {}; // une taille ou un remplissage de plus
+        // L'évènement donne la rotation de l'image, le cadre tourne dans l'autre sens (mesuré par PhotoCraft)
+        const double angle = num(d, "Angl", 0);
+        return playable({.kind = Op::Kind::Crop, .v = {(*v)[0], (*v)[1], (*v)[2], (*v)[3], angle == 0 ? 0 : -angle, double(d.flag("Dlt ", true))}});
+    }
+    if (code == "Strk") {
+        const Value* width = d.get("Wdth");
+        const std::string where = d.enumValue("Lctn");
+        const int location = where == "Insd" ? 0 : where == "Cntr" ? 1 : where == "Otsd" || where == "OtsF" ? 2 : -1;
+        const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
+        const double opacity = percentOf(d, "Opct", 100);
+        const Descriptor* c = d.obj("Clr ");
+        const auto rgb = c ? colorFromDesc(*c, nullptr) : std::nullopt;
+        if (!only(d, {"Wdth", "Lctn", "Opct", "Md  ", "Clr ", "PrsT"}) || !width || !width->isNumber() || (width->type == Value::Type::Unit && width->text != "#Pxl")) return {};
+        if (!(width->number >= 1 && width->number <= 250) || location < 0 || mode < 0 || opacity < 1 || (d.get("Clr ") && !rgb)) return {};
+        return playable({.kind = Op::Kind::Stroke, .v = {std::round(width->number), double(location), opacity, double(mode), double(d.flag("PrsT", false))}, .text = rgb ? rgbText(*rgb) : std::string()});
+    }
+    if (code == "Fade") {
+        const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
+        const double opacity = percentOf(d, "Opct", 100);
+        if (!only(d, {"Opct", "Md  "}) || mode < 0 || mode == static_cast<int>(BlendMode::PassThrough) || opacity < 0) return {};
+        return playable({.kind = Op::Kind::Fade, .v = {std::round(opacity), double(mode)}});
+    }
+    if (code == "Grow") {
+        const double tolerance = num(d, "Tlrn", -1);
+        return only(d, {"null", "Tlrn", "AntA"}) && (!d.get("null") || isSelection(refOf(d, "null"))) && tolerance >= 0 && tolerance <= 255 ? playable({.kind = Op::Kind::Grow, .v = {tolerance}}) : Mapped{};
+    }
+    if (code == "MrgV") {
+        if (!only(d, {"Dplc"}) || !d.get("Dplc")) return {};
+        return d.flag("Dplc", false) ? playable({.kind = Op::Kind::StampVisible}) : Mapped{stepOf("layer.mergeVisible")};
+    }
+    if (code == "Cls ") {
+        const std::string saving = d.enumValue("Svng");
+        if (!only(d, {"Svng", "DocI", "forceNotify"})) return {};
+        if (saving.empty()) return d.get("Svng") ? Mapped{} : Mapped{stepOf("file.close")};
+        return saving == "N   " || saving == "Ys  " ? playable({.kind = Op::Kind::Close, .v = {double(saving == "Ys  ")}}) : Mapped{};
+    }
+    if (code == "Cler") return isPropOf(refsOf(d, "null"), "HsSt", "Dcmn") && only(d, {"null"}) ? playable({.kind = Op::Kind::ClearHistory}) : Mapped{};
+    if (code == "definePattern" && d.items.empty()) return {stepOf("edit.definePattern", {}, true)};
+    if (code == "convertToProfile") {
+        static constexpr std::pair<const char*, const char*> profiles[] = {
+            {"sRGB IEC61966-2.1", "srgb"}, {"Display P3", "display-p3"}, {"Adobe RGB (1998)", "adobe-rgb-compat"}, {"ProPhoto RGB", "prophoto-compat"}};
+        static constexpr std::pair<const char*, RenderingIntent> intents[] = {{"Clrm", RenderingIntent::RelativeColorimetric}, {"Grp ", RenderingIntent::Saturation},
+            {"Img ", RenderingIntent::Perceptual}, {"AClr", RenderingIntent::AbsoluteColorimetric}, {"AbsC", RenderingIntent::AbsoluteColorimetric}};
+        const char* profile = lookup(profiles, d.text("T   ").value_or(""));
+        const std::string how = d.enumValue("Inte");
+        const auto intent = std::ranges::find(intents, how, [](const auto& p) { return std::string_view(p.first); });
+        if (!profile || (!how.empty() && intent == std::end(intents)) || (d.get("null") && !is(refOf(d, "null"), "Dcmn"))) return {};
+        if (!only(d, {"null", "T   ", "Inte", "MpBl", "Dthr", "Fltt", "rasterizePlaced", "sdwM"}) || d.flag("rasterizePlaced", false) || num(d, "sdwM", -1) != -1) return {};
+        return playable({.kind = Op::Kind::ConvertProfile,
+                         .v = {double(static_cast<int>(how.empty() ? RenderingIntent::RelativeColorimetric : intent->second)), double(d.flag("MpBl", true)), double(d.flag("Dthr", false)), double(d.flag("Fltt", false))},
+                         .text = profile});
+    }
+    if (code == "newGuideLayout") {
+        const Descriptor* l = d.obj("guideLayout");
+        const std::string where = d.enumValue("guideTarget");
+        if (!l || !only(d, {"replace", "presetKind", "guideLayout", "guideTarget"}) || (!where.empty() && where != "guideTargetCanvas") || !finite(*l)) return {};
+        if (!only(*l, {"colCount", "colGutter", "rowCount", "rowGutter", "GdCA", "GdCR", "GdCG", "GdCB"})) return {};
+        const double columns = num(*l, "colCount", 0), rows = num(*l, "rowCount", 0);
+        if (!(columns >= 0 && columns <= 100) || !(rows >= 0 && rows <= 100) || columns + rows == 0) return {};
+        Op o{.kind = Op::Kind::GuideLayout, .v = {columns, 0, rows, 0, double(d.flag("replace", false)), -1}};
+        for (const auto& [key, at] : {std::pair{"colGutter", 1}, std::pair{"rowGutter", 3}}) {
+            if (!l->get(key)) continue;
+            const auto gutter = lengthOf(l->get(key));
+            if (!gutter || gutter->value < 0 || (o.v[5] >= 0 && o.v[5] != gutter->unit)) return {};
+            o.v[static_cast<size_t>(at)] = gutter->value;
+            o.v[5] = gutter->unit;
+        }
+        o.v[5] = std::max(o.v[5], 0.0);
+        return playable(o);
+    }
     if (code == "Lvls" && (d.flag("Auto", false) || d.flag("AuCo", false))) return {stepOf(d.flag("Auto", false) ? "image.autoTone" : "image.autoContrast")};
     if (const char* command = adjustmentCommand(code)) {
         // Sans réglage : Photoshop ouvre la boîte
@@ -821,11 +1519,22 @@ Mapped map(const Item& it)
         if (d.items.empty()) return {stepOf("edit.clear")};
         const auto r = refOf(d, "null");
         if (is(r, "Lyr ") && only(d, {"null"})) return {stepOf("layer.delete")};
+        if (r && r->kind == "name" && only(d, {"null"}) && (r->classId == "Chnl" || r->classId == "Lyr "))
+            return playable({.kind = r->classId == "Chnl" ? Op::Kind::DeleteChannel : Op::Kind::DeleteLayer, .text = r->value});
+        if (is(r, "Chnl") && only(d, {"null"})) return playable({.kind = Op::Kind::DeleteChannel}); // la couche, ou le masque, ciblé
         if ((is(r, "Chnl", "Msk ") || is(r, "Chnl")) && only(d, {"null", "Aply"})) return {stepOf(d.flag("Aply", false) ? "layer.layerMask.apply" : "layer.layerMask.delete")};
         return {{}, r && r->classId == "animationClass"};
     }
     if (code == "Dplc") {
-        if (!is(refOf(d, "null"), "Lyr ") || !only(d, {"null", "Nm  ", "Vrsn", "Idnt"})) return {};
+        const auto r = refOf(d, "null");
+        const std::string name = d.text("Nm  ").value_or("");
+        if (isSelection(r)) return only(d, {"null", "Nm  "}) ? playable({.kind = Op::Kind::SaveSelection, .text = name}) : Mapped{};
+        if (is(r, "Chnl")) return only(d, {"null", "Nm  "}) ? playable({.kind = Op::Kind::DuplicateChannel, .text = name}) : Mapped{};
+        if (is(r, "Dcmn") || is(r, "Dcmn", "Frst")) {
+            if (!only(d, {"null", "Nm  ", "Mrgd", "DocI"})) return {};
+            return {stepOf("image.duplicate", {name.empty() ? "-" : "l:" + name, d.flag("Mrgd", false) ? "b:1" : "b:0"}, true)};
+        }
+        if (!is(r, "Lyr ") || !only(d, {"null", "Nm  ", "Vrsn", "Idnt"})) return {};
         std::vector<std::string> values;
         if (const auto n = d.text("Nm  ")) values.push_back("l:" + *n);
         return {stepOf("layer.duplicate", std::move(values), true)};
@@ -840,7 +1549,22 @@ Mapped map(const Item& it)
         const auto r = refOf(d, "null");
         if (!r) return {};
         if (r->kind == "Enmr" && r->classId == "HstS" && (r->value == "Prvs" || r->value == "Nxt ")) return {stepOf(r->value == "Prvs" ? "edit.undo" : "edit.redo")};
-        if (only(d, {"null", "MkVs"}) && !d.flag("MkVs", false) && r->classId == "Lyr ") {
+        if (r->classId == "Chnl" && only(d, {"null", "MkVs"})) {
+            static constexpr std::tuple<const char*, int, ColorMode> colors[] = {
+                {"RGB ", -1, ColorMode::Rgb}, {"Rd  ", 0, ColorMode::Rgb}, {"Grn ", 1, ColorMode::Rgb}, {"Bl  ", 2, ColorMode::Rgb}, {"CMYK", -1, ColorMode::Cmyk},
+                {"Cyn ", 0, ColorMode::Cmyk}, {"Mgnt", 1, ColorMode::Cmyk}, {"Yllw", 2, ColorMode::Cmyk}, {"Blck", 3, ColorMode::Cmyk}, {"Lab ", -1, ColorMode::Lab},
+                {"Lght", 0, ColorMode::Lab}, {"A   ", 1, ColorMode::Lab}, {"B   ", 2, ColorMode::Lab},
+            };
+            if (r->kind == "name") return playable({.kind = Op::Kind::SelectChannel, .text = r->value});
+            for (const auto& [id, index, mode] : colors)
+                if (r->kind == "Enmr" && r->value == id) return playable({.kind = Op::Kind::SelectChannel, .v = {double(index), double(static_cast<int>(mode))}});
+        }
+        if (r->kind == "Enmr" && r->classId == "Mn  " && r->type == "MnIt" && only(d, {"null"})) {
+            static constexpr std::pair<const char*, const char*> views[] = {{"FtOn", "view.fitOnScreen"}, {"ActP", "view.actualPixels"}, {"ZmIn", "view.zoomIn"}, {"ZmOt", "view.zoomOut"}};
+            const char* command = lookup(views, r->value);
+            return command ? playable({.kind = Op::Kind::ScreenView, .text = command}) : Mapped{};
+        }
+        if (only(d, {"null", "MkVs", "GrwS"}) && !d.flag("MkVs", false) && !d.flag("GrwS", false) && r->classId == "Lyr ") {
             if (r->kind == "name") return playable({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = r->value});
             const int pick = r->kind != "Enmr" ? 0 : r->value == "Frnt" ? Op::Front : r->value == "Back" ? Op::Back : r->value == "Frwr" ? Op::Above : r->value == "Bckw" ? Op::Below : 0;
             if (pick) return playable({.kind = Op::Kind::SelectLayer, .v = {double(pick)}});
@@ -850,7 +1574,17 @@ Mapped map(const Item& it)
     }
     if (code == "move") {
         const auto to = refOf(d, "T   ");
-        if (!is(refOf(d, "null"), "Lyr ") || !only(d, {"null", "T   ", "Adjs", "Vrsn"}) || !to || to->kind != "Enmr" || to->classId != "Lyr ") return {};
+        const auto from = refOf(d, "null");
+        if (const Descriptor* by = d.obj("T   "); by && (is(from, "Lyr ") || isSelection(from)) && only(d, {"null", "T   "})) { // déplacement
+            int unit = 0;
+            const auto v = lengths(*by, {"Hrzn", "Vrtc"}, unit);
+            if (!v || unit == Op::Percent || !only(*by, {"Hrzn", "Vrtc"})) return {};
+            const bool px = unit == Op::Pixels;
+            return playable({.kind = Op::Kind::Transform, .v = {100, 100, 0, px ? std::round((*v)[0]) : (*v)[0], px ? std::round((*v)[1]) : (*v)[1], double((is(from, "Lyr ") ? 0 : Op::Outline) | (px ? 0 : Op::InPoints))}});
+        }
+        if (is(from, "Lyr ") && to && to->kind == "indx" && to->classId == "Lyr " && only(d, {"null", "T   ", "Adjs", "Vrsn"}) && !d.flag("Adjs", false))
+            return playable({.kind = Op::Kind::MoveTo, .v = {double(to->number)}});
+        if (!is(from, "Lyr ") || !only(d, {"null", "T   ", "Adjs", "Vrsn"}) || !to || to->kind != "Enmr" || to->classId != "Lyr ") return {};
         const char* order = lookup(kOrders, to->value);
         return order ? Mapped{stepOf(std::string("layer.arrange.") + order)} : Mapped{};
     }
@@ -899,19 +1633,44 @@ Mapped map(const Item& it)
     }
     if (code == "Fl  ") {
         const std::string what = d.enumValue("Usng");
-        const char content = what == "FrgC" ? 'f' : what == "BckC" ? 'b' : what == "Wht " ? 'w' : what == "Blck" ? 'k' : what == "Gry " ? 'g' : 0;
+        const char content = what == "FrgC" ? 'f' : what == "BckC" ? 'b' : what == "Wht " ? 'w' : what == "Blck" ? 'k' : what == "Gry " ? 'g' : what == "Clr " ? 'c' : what == "Ptrn" ? 'p' : 0;
         const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
         const double opacity = num(d, "Opct", 100);
-        if (!content || mode < 0 || !(opacity >= 1 && opacity <= 100) || !only(d, {"Usng", "Opct", "Md  ", "PrsT"})) return {};
-        return playable({.kind = Op::Kind::Fill, .v = {double(content), opacity, double(mode), double(d.flag("PrsT", false))}});
+        if (!content || mode < 0 || !(opacity >= 1 && opacity <= 100) || !only(d, {"Usng", "Opct", "Md  ", "PrsT", content == 'c' ? "Clr " : content == 'p' ? "Ptrn" : "Usng"})) return {};
+        std::string text;
+        if (content == 'c') {
+            const Descriptor* c = d.obj("Clr ");
+            const auto rgb = c ? colorFromDesc(*c, nullptr) : std::nullopt;
+            if (!rgb) return {};
+            text = rgbText(*rgb);
+        }
+        if (content == 'p') { // un motif de la bibliothèque, par son nom
+            const Descriptor* pattern = d.obj("Ptrn");
+            text = pattern ? pattern->text("Nm  ").value_or("") : std::string();
+            if (text.empty()) return {};
+        }
+        return playable({.kind = Op::Kind::Fill, .v = {double(content), opacity, double(mode), double(d.flag("PrsT", false))}, .text = std::move(text)});
     }
     if ((code == "Rset" || code == "Exch") && only(d, {"null"})) {
         const auto r = refOf(d, "null");
         if (r && r->kind == "prop" && r->classId == "Clr " && r->value == "Clrs")
             return playable({.kind = code == "Rset" ? Op::Kind::DefaultColors : Op::Kind::SwapColors});
     }
+    if (code == "Shw " && d.get("TglO")) { // Alt + clic sur l'œil
+        const auto* list = d.list("null");
+        const Refs r = list && list->size() == 1 ? refsIn(&list->front()) : refsOf(d, "null");
+        return only(d, {"null", "TglO"}) && d.flag("TglO", false) && r.size() == 1 && is(r[0], "Lyr ") ? playable({.kind = Op::Kind::ShowOnly}) : Mapped{};
+    }
     if ((code == "Hd  " || code == "Shw ") && only(d, {"null"})) {
         const auto* list = d.list("null");
+        {
+            std::vector<Op> channels;
+            const std::vector<Value> each = list ? *list : d.get("null") ? std::vector<Value>{*d.get("null")} : std::vector<Value>{};
+            for (const Value& v : each)
+                if (const Refs r = refsIn(&v); r.size() == 1 && r[0].kind == "name" && r[0].classId == "Chnl")
+                    channels.push_back({.kind = Op::Kind::ShowChannel, .v = {code == "Shw " ? 1.0 : 0.0}, .text = r[0].value});
+            if (!channels.empty()) return channels.size() == each.size() ? playable(channels) : Mapped{};
+        }
         Descriptor one;
         if (list && list->size() == 1) one.with("null", list->front());
         if (is(refOf(list ? one : d, "null"), "Lyr ")) return playable({.kind = Op::Kind::ShowLayer, .v = {code == "Shw " ? 1.0 : 0.0}});
@@ -921,6 +1680,11 @@ Mapped map(const Item& it)
         const Value* what = enumOf(d, "null");
         const char* purge = what ? lookup(kPurges, what->id) : nullptr;
         return purge ? Mapped{stepOf(std::string("edit.purge.") + purge)} : Mapped{{}, true};
+    }
+    if (code == "ImgS" && d.items.empty()) {
+        ActionStep s = stepOf("image.imageSize", {}, true);
+        s.dialog = true;
+        return {std::move(s)};
     }
     if (code == "ImgS") {
         const auto s = imageSizeFrom(d);
@@ -934,6 +1698,11 @@ Mapped map(const Item& it)
         ActionStep s = stepOf(std::move(f->command), std::move(f->values), f->dialog);
         s.dialog = f->dialog && d.items.empty(); // choisi dans le menu sans réglage : sa boîte s'ouvre
         if (s.dialog) s.values.clear();
+        return {std::move(s)};
+    }
+    if (auto f = galleryCommand(it.code ? it.event : code, d)) {
+        ActionStep s = stepOf(std::move(f->command), std::move(f->values), true);
+        s.dialog = d.items.empty();
         return {std::move(s)};
     }
     return {};
@@ -971,20 +1740,11 @@ std::optional<Event> eventOf(const ActionStep& s)
         for (const auto& [code, n] : kNames)
             if (cls == code) name = n;
         if (s.command.starts_with("layer.newAdjustmentLayer.")) {
-            Writer w; // la classe AdjL
-            w.u32(1);
-            w.tag("Clss");
-            writeUnicode(w, "", true);
-            w.u32(0);
-            w.tag("AdjL");
-            Value ref;
-            ref.type = Value::Type::Reference;
-            ref.raw = std::move(w.out);
             d->classId = cls;
             Descriptor make;
             Descriptor layer("AdjL");
             if (s.values.size() > 1 && s.values[1].starts_with("l:")) layer.with("Nm  ", Value::str(s.values[1].substr(2)));
-            make.with("null", std::move(ref)).with("Usng", Value::obj(std::move(layer.with("Type", Value::obj(std::move(*d))))));
+            make.with("null", classRef("AdjL")).with("Usng", Value::obj(std::move(layer.with("Type", Value::obj(std::move(*d))))));
             return Event{"Mk  ", "make", "Make", std::move(make)};
         }
         d->classId = "null";
@@ -1026,7 +1786,7 @@ std::optional<Event> eventOf(const ActionStep& s)
         d.with("Msge", Value::str("")).with("Hght", Value::unit("#Pxl", side(1))).with("Wdth", Value::unit("#Pxl", side(0))).with("limit", Value::boolean(s.values[2] == "b:1"));
         return Event{"", kFitEvent, "Fit Image", std::move(d)};
     }
-    if (s.command == "select.subject") return Event{"", "autoCutout", "Select Subject", std::move(Descriptor().with("sampleAllLayers", Value::boolean(false)))};
+    if (s.command == "select.subject") return Event{"", "autoCutout", "Select Subject", std::move(Descriptor().with("sampleAllLayers", Value::boolean(true)))};
     if (s.command == "layer.createClippingMask" && !s.values.empty()) {
         if (s.values[0] == kClippingOff) return Event{"Ungr", "ungroup", "Release Clipping Mask", onLayer()};
         return Event{"GrpL", "groupEvent", "Create Clipping Mask", onLayer()};
@@ -1097,7 +1857,7 @@ void writeStep(Writer& w, const ActionStep& s, const std::string& action, Report
     if (!s.photoshop.empty())
         if (auto raw = base64Decode(s.photoshop); raw && raw->size() > 8) {
             (*raw)[1] = s.enabled;
-            (*raw)[2] = s.dialog;
+            (*raw)[2] = s.dialog && (*raw)[2] != 2;
             w.bytes(*raw);
             return;
         }
@@ -1149,6 +1909,7 @@ std::optional<std::vector<double>> numbers(const std::vector<std::string>& value
 constexpr const char* kImageKey = "x:imageSize=";
 constexpr const char* kCanvasKey = "x:canvasSize=";
 constexpr const char* kOpKey = "x:op=";
+constexpr const char* kLayerKey = "x:layer=";
 
 } // namespace
 
@@ -1195,7 +1956,8 @@ std::vector<ActionSet> read(std::span<const uint8_t> data, Report& report)
                     s.enabled = it.enabled && !m.harmless;
                     s.dialog = s.dialog || it.dialog;
                     // Les marques « activée » et « boîte » sont celles de l'étape : l'écriture les remet dans les octets gardés
-                    if (!own) it.raw[1] = it.raw[2] = 0, s.photoshop = base64Encode(it.raw);
+                    // (2 : la boîte s'ouvre faute de réglages, sans que le fichier la marque)
+                    if (!own) it.raw[1] = 0, it.raw[2] = s.dialog && !it.dialog ? 2 : 0, s.photoshop = base64Encode(it.raw);
                     if (!m.step && !m.harmless) report.kept.push_back({a.name, it.label});
                     a.steps.push_back(std::move(s));
                 }
@@ -1243,7 +2005,7 @@ std::vector<uint8_t> write(const std::vector<ActionSet>& sets, Report& report)
 std::string value(const ImageSize& s)
 {
     std::string out = kImageKey;
-    for (const double v : {s.width, s.height, s.percent ? 1.0 : 0.0, s.resolution}) out += numberText(v) + ";";
+    for (const double v : {s.width, s.height, s.percent ? 1.0 : s.points ? 2.0 : 0.0, s.resolution}) out += numberText(v) + ";";
     out += std::to_string(s.method ? static_cast<int>(*s.method) : -1);
     return s.scaleStyles ? out + ";1" : out;
 }
@@ -1253,7 +2015,8 @@ std::string value(const CanvasSize& s)
     std::string out = kCanvasKey;
     for (const double v : {s.width, s.height, double(s.hasWidth), double(s.hasHeight), double(s.percent), double(s.relative), double(s.anchorX), double(s.anchorY)})
         out += numberText(v) + ";";
-    return out + std::to_string(int(s.color));
+    out += std::to_string(int(s.color));
+    return s.color == 'c' ? out + ";" + rgbText(s.custom) : out;
 }
 
 std::optional<ImageSize> imageSize(const std::vector<std::string>& values)
@@ -1261,16 +2024,20 @@ std::optional<ImageSize> imageSize(const std::vector<std::string>& values)
     auto v = numbers(values, kImageKey, 5);
     const bool scaled = !v && (v = numbers(values, kImageKey, 6)); // le sixième nombre : « Mettre à l'échelle les styles »
     if (!v || (*v)[0] < 0 || (*v)[1] < 0 || (*v)[3] < 0 || (*v)[4] < -1 || (*v)[4] > static_cast<int>(Resample::Automatic)) return std::nullopt;
-    ImageSize s{(*v)[0], (*v)[1], (*v)[2] != 0, (*v)[3], {}, scaled && (*v)[5] != 0};
+    ImageSize s{(*v)[0], (*v)[1], (*v)[2] == 1, (*v)[2] == 2, (*v)[3], {}, scaled && (*v)[5] != 0};
     if ((*v)[4] >= 0) s.method = static_cast<Resample>(static_cast<int>((*v)[4]));
     return s;
 }
 
 std::optional<CanvasSize> canvasSize(const std::vector<std::string>& values)
 {
-    const auto v = numbers(values, kCanvasKey, 9);
-    if (!v || std::abs((*v)[6]) > 1 || std::abs((*v)[7]) > 1 || (*v)[8] < 0 || (*v)[8] > 127) return std::nullopt;
-    return CanvasSize{(*v)[0], (*v)[1], (*v)[2] != 0, (*v)[3] != 0, (*v)[4] != 0, (*v)[5] != 0, static_cast<int>((*v)[6]), static_cast<int>((*v)[7]), static_cast<char>((*v)[8])};
+    auto v = numbers(values, kCanvasKey, 9);
+    if (!v) v = numbers(values, kCanvasKey, 12); // avec la couleur choisie
+    if (!v || (v->size() == 12) != ((*v)[8] == 'c') || std::abs((*v)[6]) > 1 || std::abs((*v)[7]) > 1 || (*v)[8] < 0 || (*v)[8] > 127) return std::nullopt;
+    CanvasSize s{(*v)[0], (*v)[1], (*v)[2] != 0, (*v)[3] != 0, (*v)[4] != 0, (*v)[5] != 0, static_cast<int>((*v)[6]), static_cast<int>((*v)[7]), static_cast<char>((*v)[8]), {}};
+    if (v->size() == 12)
+        for (size_t k = 0; k < 3; ++k) s.custom[k] = static_cast<float>(std::clamp((*v)[9 + k], 0.0, 1.0));
+    return s;
 }
 
 std::string value(const Op& o)
@@ -1290,9 +2057,97 @@ std::optional<Op> op(const std::vector<std::string>& values)
     Op o{.kind = static_cast<Op::Kind>(int((*v)[0])), .text = values[0].substr(bar + 1)};
     std::copy(v->begin() + 1, v->end(), o.v.begin());
     // Un mode de fusion lu dans des actions modifiées à la main
-    const double mode = o.kind == Op::Kind::SetLayer ? o.v[1] : o.kind == Op::Kind::Fill ? o.v[2] : 0;
+    using K = Op::Kind;
+    const double mode = o.kind == K::SetLayer || o.kind == K::Fade ? o.v[1] : o.kind == K::Fill ? o.v[2] : o.kind == K::NewLayer || o.kind == K::NewFill ? o.v[0] : o.kind == K::Stroke ? o.v[3] : 0;
     if (mode < -1 || mode > static_cast<int>(BlendMode::Clear) || !std::ranges::all_of(o.v, [](double x) { return std::abs(x) < 1e9; })) return std::nullopt;
     return o;
+}
+
+std::vector<Op> ops(const std::vector<std::string>& values)
+{
+    std::vector<Op> out;
+    for (const std::string& v : values) {
+        if (!v.starts_with(kOpKey)) continue;
+        const auto o = op({v});
+        if (!o) return {};
+        out.push_back(*o);
+    }
+    return out;
+}
+
+std::string joined(const std::string& a, const std::string& b) { return a + '\x1f' + b; }
+std::pair<std::string, std::string> parted(const std::string& text)
+{
+    const size_t at = text.rfind('\x1f');
+    return at == std::string::npos ? std::pair{text, std::string()} : std::pair{text.substr(0, at), text.substr(at + 1)};
+}
+
+std::optional<LayerStyle> style(const Op& o)
+{
+    const auto d = unpacked(o.text);
+    return d && readableEffects(*d) ? std::optional(effectsFromDesc(*d, Context{})) : std::nullopt;
+}
+
+std::optional<FillContent> fill(const Op& o)
+{
+    const auto d = unpacked(parted(o.text).second);
+    if (!d || (o.v[5] != 0 && !plainGradient(*d))) return std::nullopt;
+    return fillFromDesc(o.v[5] != 0 ? "GdFl" : "SoCo", *d, Context{});
+}
+
+std::optional<NewText> newText(const Op& o)
+{
+    const auto d = unpacked(o.text);
+    return d ? textOf(*d) : std::nullopt;
+}
+
+std::string shownName(const std::string& name)
+{
+    if (!name.starts_with("$$$/")) return name;
+    const size_t at = name.find('=');
+    return at == std::string::npos || at + 1 == name.size() ? name : name.substr(at + 1);
+}
+
+std::string value(const LayerOptions& o)
+{
+    return kLayerKey + std::to_string(o.mode) + ";" + std::to_string(o.opacity) + ";" + std::to_string(int(o.clip)) + ";" + std::to_string(o.color);
+}
+std::optional<LayerOptions> layerOptions(const std::vector<std::string>& values)
+{
+    for (const std::string& v : values)
+        if (const auto n = numbers({v}, kLayerKey, 4)) {
+            if ((*n)[0] < 0 || (*n)[0] > static_cast<int>(BlendMode::Clear) || (*n)[1] < 0 || (*n)[1] > 100 || (*n)[3] < 0 || (*n)[3] > 7) return std::nullopt;
+            return LayerOptions{static_cast<int>((*n)[0]), static_cast<int>((*n)[1]), (*n)[2] != 0, static_cast<int>((*n)[3])};
+        }
+    return std::nullopt;
+}
+
+Place moveTarget(const Document& doc, int i, int index)
+{
+    // De bas en haut : chaque calque, et la fin de chaque groupe sous son contenu (mesuré par PhotoCraft, docs/atn.md)
+    struct Entry {
+        int layer;
+        bool end;
+    };
+    if (i < 0 || i >= doc.layerCount() || doc.layer(i).background || doc.layer(i).group) return {};
+    std::vector<Entry> rows;
+    for (int k = 0; k < doc.layerCount(); ++k) {
+        for (int g = doc.layerCount() - 1; g > k; --g)
+            if (doc.layer(g).group && doc.subtreeStart(g) == k) rows.push_back({g, true});
+        if (doc.layer(k).group && doc.subtreeStart(k) == k) rows.push_back({k, true}); // groupe vide
+        rows.push_back({k, false});
+    }
+    const int first = doc.hasBackground() ? 0 : 1;
+    if (index < 0 || (index == 0 && first == 0)) return {};
+    const int to = std::max(index - first, 0);
+    if (to > static_cast<int>(rows.size())) return {};
+    if (to == static_cast<int>(rows.size())) return {doc.layerCount() - 1, 0};
+    // Juste au-dessous de l'élément de ce rang : sous un groupe, c'est en haut de son contenu
+    const Entry e = rows[static_cast<size_t>(to)];
+    if (!e.end && e.layer == i) return {i, doc.depth(i)};
+    int at = e.end ? doc.subtreeStart(e.layer) : e.layer;
+    if (at > i) --at;
+    return {at, doc.depth(e.layer) + (!e.end && doc.layer(e.layer).group ? 1 : 0)};
 }
 
 Sized resolve(const ImageSize& s, int width, int height, double resolution)
@@ -1302,7 +2157,8 @@ Sized resolve(const ImageSize& s, int width, int height, double resolution)
     double kx = 1, ky = 1;
     if (s.width <= 0 && s.height <= 0) kx = ky = s.resolution > 0 && resolution > 0 ? s.resolution / resolution : 1; // même taille d'impression
     else {
-        const double wx = s.percent ? s.width / 100 : s.width / width, wy = s.percent ? s.height / 100 : s.height / height;
+        const double unit = s.points ? out.resolution / 72 : 1; // une taille d'impression, à la résolution demandée
+        const double wx = s.percent ? s.width / 100 : s.width * unit / width, wy = s.percent ? s.height / 100 : s.height * unit / height;
         kx = s.width > 0 ? wx : wy;
         ky = s.height > 0 ? wy : wx;
     }

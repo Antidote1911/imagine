@@ -1584,6 +1584,39 @@ std::optional<FilterCommand> filterCommand(std::string_view classId, const Descr
     return std::nullopt;
 }
 
+std::optional<FilterCommand> galleryCommand(const std::string& id, const Descriptor& d)
+{
+    Descriptor item;
+    if (id == "GEfc") {
+        Descriptor whole = d;
+        whole.classId = "GEfc";
+        item.with("Fltr", Value::obj(std::move(whole)));
+    } else {
+        const auto spec = std::ranges::find_if(kGallerySpecs, [&](const GallerySpec& s) { return id == s.name || galleryId(id, s.code); });
+        if (spec == std::end(kGallerySpecs)) return std::nullopt;
+        const int index = gallery::find(spec->name);
+        if (index < 0) return std::nullopt;
+        if (d.items.empty()) // choisi dans le menu sans réglage : la galerie s'ouvre sur cet effet
+            return FilterCommand{kGallery, {"-", "l:0#" + gallery::encode({gallery::makeEffect(index)}), kGalleryColors}, true};
+        const auto& params = gallery::filters()[size_t(index)].params;
+        Descriptor effect("GEfc");
+        effect.with("GEfk", Value::enumeration("GEft", spec->code));
+        for (const auto& [key, v] : d.items) {
+            Value to = v;
+            // Photoshop ramène un nombre dans les bornes de l'effet
+            for (size_t i = 0; i < std::min(params.size(), spec->fields.size()); ++i)
+                if (galleryId(key, spec->fields[i]) && params[i].kind == gallery::ParamKind::Range && v.type == Value::Type::Integer)
+                    to.number = std::clamp(v.number, double(params[i].min), double(params[i].max));
+            effect.with(key, std::move(to));
+        }
+        item.with("Fltr", Value::obj(std::move(effect)));
+    }
+    auto values = galleryFields(item);
+    if (!values) return std::nullopt;
+    values->push_back(kGalleryColors);
+    return FilterCommand{kGallery, std::move(*values), true};
+}
+
 std::optional<FilterEvent> filterEvent(const std::string& command, const std::vector<std::string>& values)
 {
     SmartFilter f;

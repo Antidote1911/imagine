@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../actions.h"
+#include "../document.h"
 #include "../geometry.h"
 
 #include <array>
@@ -33,7 +34,7 @@ inline constexpr const char* kClippingOff = "x:clipping=0";
 // dans les valeurs de l'étape.
 struct ImageSize {
     double width = 0, height = 0; // 0 : d'après l'autre côté
-    bool percent = false;
+    bool percent = false, points = false; // ni l'un ni l'autre : en pixels ; points : à la résolution du document
     double resolution = 0;        // 0 : inchangée
     std::optional<Resample> method; // vide : pas de rééchantillonnage
     bool scaleStyles = false;     // les effets de calque suivent la taille
@@ -43,7 +44,8 @@ struct CanvasSize {
     double width = 0, height = 0; // côté absent : has* faux
     bool hasWidth = false, hasHeight = false, percent = false, relative = false;
     int anchorX = 0, anchorY = 0; // −1 à gauche ou en haut, 0 au centre, 1 à droite ou en bas
-    char color = 'b';             // arrière-plan, « f » premier plan, « w » blanc, « k » noir, « g » gris
+    char color = 'b';             // arrière-plan, « f » premier plan, « w » blanc, « k » noir, « g » gris, « c » custom
+    std::array<float, 3> custom{};
     bool operator==(const CanvasSize&) const = default;
 };
 std::string value(const ImageSize& s);
@@ -58,22 +60,94 @@ struct Op {
         SelectLayer, // v[0] : Pick ; text : nom
         ShowLayer,   // v[0] : 1 affiché, 0 masqué
         SetAdjustment, // calque de réglage actif : text, valeur « x:adj= »
-        Fill,        // v[0] contenu (« f » premier plan, « b » arrière-plan, « w », « k », « g »), v[1] opacité, v[2] mode, v[3] zones transparentes gardées
+        Fill,        // v[0] contenu (« f » premier plan, « b » arrière-plan, « w », « k », « g », « c » couleur et « p » motif de text), v[1] opacité, v[2] mode, v[3] zones transparentes gardées
         Color,       // v[0] : 0 premier plan, 1 arrière-plan ; v[1..3] : rouge, vert, bleu (0 à 1)
         DefaultColors,
         SwapColors,
-        Select,      // v[0] : 1 pour une ellipse ; v[1..4] : haut, gauche, bas, droite ; v[5] : 1 en pourcentage
+        Select,      // v[0] : 1 pour une ellipse, 2 sans lissage, + 10 × Combine ; v[1..4] : haut, gauche, bas, droite ; v[5] : Unit
         Snapshot,    // text : nom ; v[0] : History::SnapshotFrom
-        Last = Snapshot
+        Play,        // text : l'action, puis son ensemble (joined) ; jouée par le panneau Actions
+        LoadChannel, // v[0] : Combine ; v[1] : Source ; text : nom de la couche ou du calque (vide : la cible)
+        SaveSelection,    // nouvelle couche ; text : nom
+        DuplicateChannel, // la couche ciblée ; text : nom, vide : proposé
+        DeleteChannel,    // text : nom, vide : la couche ou le masque ciblé
+        RenameChannel,    // la couche ciblée ; text : nom
+        SelectChannel,    // text : nom d'une couche alpha ; sinon v[0] : rang de la couleur, −1 composite, v[1] : ColorMode
+        ShowChannel,      // text : nom ; v[0] : 1 affichée, 0 masquée
+        NewChannel,       // text : nom ; v[0] : 1 zones sélectionnées ; v[1..3] couleur ; v[4] opacité en %
+        DeleteLayer,      // text : nom
+        NewLayer,         // text : nom ; v[0] mode, v[1] opacité, v[2] écrêté, v[3] couleur neutre, v[4] couleur d'étiquette
+        NewFill,          // comme NewLayer, v[5] : 1 dégradé ; text : nom, puis le descripteur du contenu (joined, base 64)
+        NewDocument,      // text : nom ; v[0], v[1] : taille ; v[2] résolution ; v[3] fond (« w », « b », « t ») ; v[4] : Unit
+        Guide,            // v[0] : 1 vertical ; v[1] position ; v[2] : Unit
+        GuideLayout,      // v[0], v[1] : colonnes et gouttière ; v[2], v[3] : rangées ; v[4] : 1 remplace ; v[5] : Unit
+        Group,            // Associer les calques ; text : nom
+        Crop,             // v[0..3] : haut, gauche, bas, droite ; v[4] angle du cadre ; v[5] : 1 supprime les pixels rognés
+        Transform,        // v[0], v[1] échelles en % ; v[2] angle ; v[3], v[4] décalage ; v[5] : TransformFlags
+        Style,            // effets du calque actif ; text : leur descripteur en base 64
+        LayerFill,        // v[0] : opacité du fond en %
+        Lock,             // v[0] : verrous concernés ; v[1] : leur valeur (img::Lock)
+        Stroke,           // v[0] épaisseur, v[1] 0 intérieur, 1 centre, 2 extérieur, v[2] opacité, v[3] mode, v[4] transparence gardée ; text : couleur
+        Fade,             // v[0] opacité, v[1] mode
+        Polygon,          // sélection ; v[0] : Combine, v[1] : Unit, v[2] : 1 lissée ; text : x;y;x;y…
+        Wand,             // v[0], v[1] : point ; v[2] : Unit ; v[3] tolérance ; v[4] : 1 lissée
+        Grow,             // v[0] : tolérance
+        StampVisible,
+        ShowOnly,         // Afficher ce calque seulement, ou rendre les autres
+        MoveTo,           // v[0] : rang de Photoshop dans la pile
+        Subject,          // Sélectionner le sujet, sur le calque actif seul
+        ConvertProfile,   // text : profil ; v[0] : RenderingIntent, v[1] point noir, v[2] simulation, v[3] aplatir
+        Close,            // v[0] : 1 enregistre d'abord, 0 abandonne les modifications
+        ClearHistory,
+        PixelAspect,      // text : nom ; v[0] : proportions
+        TextWarp,         // v[0] : WarpStyle, v[1] : 1 vertical, v[2..4] : inflexion et distorsions
+        NewText,          // text : le contenu (base 64 du descripteur)
+        Save,             // v[0] : 1 une copie ; v[1] : 1 text est un dossier ; v[2] : qualité JPEG (−1 : absente) ; text : chemin, extension (joined)
+        ScreenView,       // text : commande d'affichage
+        Last = ScreenView
     };
     enum Pick { Named, Front, Back, Above, Below };
+    enum Combine { Replace, Add, Subtract, Intersect };
+    enum Unit { Pixels, Percent, Points };
+    enum Source { Channel, Transparency, Target, Composite, LayerMask };
+    // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis
+    enum TransformFlags { InPoints = 16, Copy = 32, Outline = 64, MethodShift = 128 }; // ≥ 128 : 1 + Resample
     Kind kind = Kind::SetLayer;
     std::array<double, 6> v{};
-    std::string text;
+    std::string text{};
     bool operator==(const Op&) const = default;
 };
 std::string value(const Op& o);
 std::optional<Op> op(const std::vector<std::string>& values);
+std::vector<Op> ops(const std::vector<std::string>& values); // une étape peut en compter plusieurs ; vide : illisibles
+// Deux textes dans un seul, et leur séparation
+std::string joined(const std::string& a, const std::string& b);
+std::pair<std::string, std::string> parted(const std::string& text);
+// Ce que disent les descripteurs gardés dans une valeur
+std::optional<LayerStyle> style(const Op& o);
+std::optional<FillContent> fill(const Op& o);
+struct NewText {
+    TextContent text;       // tailles en points, matrice à poser
+    double x = 0, y = 0;    // ancre, en pourcentage du document
+};
+std::optional<NewText> newText(const Op& o);
+// Nom d'un ensemble ou d'une action livrés par Adobe : « $$$/chemin=Nom » se montre « Nom »
+std::string shownName(const std::string& name);
+// Rang de Photoshop (0 : l'arrière-plan) → place d'arrivée du calque i, -1 : impossible
+struct Place {
+    int at = -1, depth = 0; // pour Document::moveSubtree
+};
+Place moveTarget(const Document& doc, int i, int index);
+
+// Réglages du calque créé avec un réglage (« x:layer=mode;opacité;écrêté;étiquette »), après celui-ci
+struct LayerOptions {
+    int mode = 0, opacity = 100;
+    bool clip = false;
+    int color = 0;
+    bool operator==(const LayerOptions&) const = default;
+};
+std::string value(const LayerOptions& o);
+std::optional<LayerOptions> layerOptions(const std::vector<std::string>& values);
 
 // Taille du document après l'étape, et sa résolution
 struct Sized {

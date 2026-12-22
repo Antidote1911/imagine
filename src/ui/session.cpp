@@ -1761,6 +1761,58 @@ void Session::collapseAllGroups()
     commit(tr("Réduire tous les groupes"));
 }
 
+bool Session::stampVisible()
+{
+    beforeTargetChange();
+    const int before = doc_.layerCount();
+    if (!doc_.stampVisible(nextLayerName().toStdString())) return false;
+    if (doc_.layerCount() > before) ++layerCounter_;
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Tampon des calques visibles"));
+    return true;
+}
+
+bool Session::showOnly(int i)
+{
+    if (i < 0 || i >= doc_.layerCount()) return false;
+    const auto inside = [&](int k, int block) { return k <= block && k >= doc_.subtreeStart(block); }; // le calque et son contenu
+    const auto alone = [&](int block) {
+        for (int k = 0; k < doc_.layerCount(); ++k)
+            if (inside(block, k) ? !doc_.layer(k).visible : !inside(k, block) && doc_.layer(k).visible) return false;
+        return true;
+    };
+    // L'affichage retenu ne vaut que tant que son calque reste seul
+    if (showOnly_) {
+        int kept = -1;
+        for (int k = 0; k < doc_.layerCount(); ++k)
+            if (doc_.layer(k).uid == showOnly_->first) kept = k;
+        if (kept < 0 || !alone(kept)) showOnly_.reset();
+    }
+    const bool solo = !alone(i);
+    if (solo) {
+        std::vector<std::pair<uint64_t, bool>> before;
+        if (showOnly_) before = std::move(showOnly_->second);
+        else
+            for (const img::Layer& l : doc_.layers()) before.emplace_back(l.uid, l.visible);
+        for (int k = 0; k < doc_.layerCount(); ++k)
+            if (inside(i, k) || !inside(k, i)) doc_.layer(k).visible = inside(i, k);
+        showOnly_ = {doc_.layer(i).uid, std::move(before)};
+    } else {
+        for (int k = 0; k < doc_.layerCount(); ++k) {
+            img::Layer& l = doc_.layer(k);
+            if (!showOnly_) l.visible = true;
+            else if (const auto was = std::ranges::find(showOnly_->second, l.uid, [](const auto& p) { return p.first; }); was != showOnly_->second.end()) l.visible = was->second;
+        }
+        showOnly_.reset();
+    }
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(solo ? tr("Afficher ce calque seulement") : tr("Afficher les calques"), img::History::Change::Visibility);
+    return true;
+}
+
 bool Session::mergeVisible()
 {
     if (!doc_.mergeVisible()) return false;

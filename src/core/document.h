@@ -229,6 +229,8 @@ public:
     // d'entre eux (son nom, sa place, ses verrous) ; les calques masqués restent. Faux s'il y a moins de deux
     // calques visibles.
     bool mergeVisible();
+    // Tampon des calques visibles : leur image dans le calque actif s'il est vide, sinon dans un calque neuf au-dessus
+    bool stampVisible(std::string name);
 
     // Groupes
     bool isGroup(int i) const { return layers_[static_cast<size_t>(i)].group; }
@@ -302,6 +304,7 @@ public:
     void compositeChannels(Rect r, float* out, bool paper) const;
     // Pixels d'un calque fusionné à partir de ce document (qui n'est pas en RVB 8 bits), au-delà du document compris
     TileBuffer nativePixels(Rect area, bool paper) const;
+    TileBuffer visiblePixels(bool paper) const; // l'image des calques visibles, dans les limites du document
     // Contenu d'un calque en RVBA flottant (comme compositeNative), ses masques compris (maskUse : 1 de fusion, 2
     // vectoriel), sans son mode, son opacité ni ses effets ; un groupe : ses enfants seuls
     void layerNative(int i, Rect r, float* out, int maskUse = 3) const;

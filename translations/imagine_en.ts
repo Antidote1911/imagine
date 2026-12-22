@@ -14070,6 +14070,18 @@ Do you want to continue?</translation>
         <source>Impossible de transformer la symétrie : le calque de son tracé est verrouillé.</source>
         <translation>Cannot transform the symmetry: the layer of its path is locked.</translation>
     </message>
+    <message>
+        <source>Lasso polygonal</source>
+        <translation>Polygonal Lasso</translation>
+    </message>
+    <message>
+        <source>Convertir en profil</source>
+        <translation>Convert to Profile</translation>
+    </message>
+    <message>
+        <source>Outil Texte horizontal</source>
+        <translation>Horizontal Type Tool</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -25801,6 +25813,14 @@ Do you want to continue?</translation>
     <message>
         <source>La transformation écraserait les axes de la symétrie.</source>
         <translation>The transform would collapse the symmetry&apos;s axes.</translation>
+    </message>
+    <message>
+        <source>Tampon des calques visibles</source>
+        <translation>Stamp Visible</translation>
+    </message>
+    <message>
+        <source>Afficher ce calque seulement</source>
+        <translation>Show Only This Layer</translation>
     </message>
 </context>
 <context>

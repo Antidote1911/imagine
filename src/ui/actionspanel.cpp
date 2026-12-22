@@ -429,7 +429,7 @@ void ActionsPanel::refresh()
     for (size_t si = 0; si < sets_.size(); ++si) {
         const img::ActionSet& set = sets_[si];
         auto* setItem = new QTreeWidgetItem(tree_);
-        setItem->setText(kColName, fromStd(set.name));
+        setItem->setText(kColName, fromStd(img::atn::shownName(set.name)));
         setItem->setIcon(kColName, icons::get(QStringLiteral("folder")));
         setItem->setData(0, kSetRole, static_cast<int>(si));
         setItem->setData(0, kActionRole, -1);
@@ -438,7 +438,7 @@ void ActionsPanel::refresh()
         for (size_t ai = 0; ai < set.actions.size(); ++ai) {
             const img::Action& a = set.actions[ai];
             auto* actionItem = new QTreeWidgetItem(setItem);
-            QString name = fromStd(a.name);
+            QString name = fromStd(img::atn::shownName(a.name));
             if (const QString k = keyText(a); !k.isEmpty()) name += QStringLiteral("  ") + k;
             actionItem->setText(kColName, name);
             actionItem->setData(0, kSetRole, static_cast<int>(si));
@@ -491,7 +491,7 @@ void ActionsPanel::refresh()
     for (size_t si = 0; si < sets_.size(); ++si)
         for (size_t ai = 0; ai < sets_[si].actions.size(); ++ai) {
             const img::Action& a = sets_[si].actions[ai];
-            auto* b = new QPushButton(fromStd(a.name) + (keyText(a).isEmpty() ? QString() : QStringLiteral("  ") + keyText(a)));
+            auto* b = new QPushButton(fromStd(img::atn::shownName(a.name)) + (keyText(a).isEmpty() ? QString() : QStringLiteral("  ") + keyText(a)));
             b->setObjectName(QStringLiteral("actionButton"));
             if (const QColor c = buttonColor(a.color); c.isValid())
                 b->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: black; }").arg(c.name()));
@@ -803,7 +803,16 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
 {
     d->setProperty("recordedValues", true);
     if (d == currentLensDialog() && restoreLensCorrection(values)) return;
+    if (!values.empty() && values[0].starts_with("x:")) { // réglages d'un évènement .atn : les champs les suivent
+        applyDialog(d, std::vector<std::string>(values.begin() + 1, values.end()));
+        return;
+    }
     const QList<QWidget*> fields = dialogFields(d);
+    if (values.size() == 1 && values[0].starts_with("l:")) { // un .atn ne dit que le nom : où que soit son champ
+        const auto name = std::ranges::find_if(fields, [](QWidget* w) { return qobject_cast<QLineEdit*>(w) != nullptr; });
+        if (name != fields.end()) static_cast<QLineEdit*>(*name)->setText(fromStd(values[0].substr(2)));
+        return;
+    }
     for (int i = 0; i < fields.size() && i < static_cast<int>(values.size()); ++i) {
         QWidget* w = fields[i];
         const QString v = fromStd(values[static_cast<size_t>(i)]);
@@ -896,6 +905,34 @@ bool ActionsPanel::eventFilter(QObject* watched, QEvent* event)
 
 // ---------------------------------------------------------------- lecture
 
+std::optional<int> ActionsPanel::playOther(const std::string& target)
+{
+    // L'ensemble nommé par l'étape ; sans lui, celui de l'action en cours, puis une seule action de ce nom ailleurs
+    const auto [name, where] = img::atn::parted(target);
+    const img::ActionSet* from = nullptr;
+    const img::Action* found = nullptr;
+    int matches = 0;
+    for (const img::ActionSet& set : sets_) {
+        if (!where.empty() && set.name != where) continue;
+        for (const img::Action& a : set.actions) {
+            if (a.name != name) continue;
+            const bool own = where.empty() && set.name == callingSet_;
+            if (!found || own) found = &a, from = &set;
+            if (own) matches = -100000;
+            ++matches;
+            break; // la première de l'ensemble
+        }
+    }
+    if (!found || matches > 1 || calls_ >= 32) return std::nullopt; // 32 : une action qui se rappelle elle-même
+    const std::vector<img::ActionStep> steps = found->steps; // copie : une étape peut modifier le panneau
+    const std::string caller = std::exchange(callingSet_, from->name);
+    ++calls_;
+    const bool complete = playSteps(steps);
+    --calls_;
+    callingSet_ = caller;
+    return complete ? 0 : 1; // la raison a déjà été montrée
+}
+
 int ActionsPanel::playStep(const img::ActionStep& s)
 {
     if (s.command == img::kActionStopCommand) {
@@ -912,10 +949,14 @@ int ActionsPanel::playStep(const img::ActionStep& s)
     const bool kept = s.command == img::kActionPhotoshopStep && s.values.empty();
     if (!kept) {
         // Les réglages d'un évènement de Photoshop s'appliquent sans passer par les champs d'une boîte
-        std::optional<bool> ran = runRecorded ? runRecorded(s) : std::nullopt;
+        std::optional<bool> ran;
+        if (const auto call = s.command == img::kActionPhotoshopStep ? img::atn::op(s.values) : std::nullopt; call && call->kind == img::atn::Op::Kind::Play) {
+            if (const auto done = playOther(call->text)) return *done;
+            ran = false;
+        } else if (runRecorded) ran = runRecorded(s);
         if (!ran) {
             applyPending_ = s.hasDialog || s.dialog;
-            applyValues_ = s.values;
+            applyValues_ = stepValues ? stepValues(s) : s.values;
             applyInteractive_ = s.dialog;
             ran = runCommand && runCommand(fromStd(s.command));
             applyPending_ = false;
@@ -940,6 +981,7 @@ bool ActionsPanel::playAction(int set, int action, int fromStep)
     if (action < 0 || action >= static_cast<int>(st.actions.size())) return false;
     bool complete = true;
     const img::Action a = st.actions[static_cast<size_t>(action)]; // copie : une étape peut modifier le panneau
+    callingSet_ = st.name;
     playing_ = true;
     stopRequested_ = false;
     refreshButtons();
