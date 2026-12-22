@@ -17,11 +17,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 22 décembre 2026
 
-La [version stable 0.36.0](https://github.com/Antidote1911/imagine/releases/tag/v0.36.0)
-correspond à `95bf4c1` et inclut les travaux jusqu’à la série 161.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50909980581)
+La [version stable 0.37.0](https://github.com/Antidote1911/imagine/releases/tag/v0.37.0)
+correspond à `fba5d26` et inclut les travaux jusqu’à la série 180.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51107990949)
 a construit, testé et publié les paquets Linux et Windows de cette version.
-La version 0.37.0 est préparée pour les séries 162 à 180.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -39,6 +38,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Passage `--sanitize` complet avec ces limites : 14 minutes en 40 parties, aucune partie tuée. `essais.sh` réduit
       aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
       chacune et avaient été tuées.
+
+### Après la version 0.37.0
+
+- [x] Aperçu dans les boîtes de filtre et Flou de tracé à plusieurs tracés. Vérifications en série 181.
 
 ### Version 0.37.0
 
