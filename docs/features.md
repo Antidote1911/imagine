@@ -690,7 +690,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Choosing a type there creates its path in the Paths panel and opens the transform box; Transform Symmetry reopens it.
   Symmetry follows the history and is saved in Imagine and PSD files, except when taken from a layer.
   Hide Symmetry hides the axis; strokes are still mirrored
-- Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
+- Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom): the brush
+  trails slightly behind the pointer; set it to 0% for an immediate stroke. Preferences › Cursors can show the leash between them
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.

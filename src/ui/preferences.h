@@ -92,6 +92,9 @@ struct Preferences {
     static constexpr int kCustomCheckerColors = 8;
     int checkerSize = 2, checkerColors = 0;
     QColor checkerLight{255, 255, 255}, checkerDark{204, 204, 204}; // personnalisées
+    // Curseurs : la corde entre le pinceau en retard et le pointeur, avec le Lissage (cachée au départ, PhotoCraft #16828)
+    bool showBrushLeash = false;
+    QColor brushLeashColor{255, 74, 255};
     QColor gamutColor{128, 128, 128}; // Affichage › Couleurs non imprimables
     int gamutOpacity = 100;
     // Repères, grille et tranches (valeurs par défaut de PhotoCraft) ; style : 0 lignes, 1 tirets (grille : 2 points)

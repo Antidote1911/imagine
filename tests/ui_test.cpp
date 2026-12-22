@@ -10759,6 +10759,60 @@ private slots:
         w.tools().eraseToHistory = false;
     }
 
+    // Lissage : la corde vers le pointeur est cachée au départ, une préférence la montre dans sa couleur ; le pinceau est en
+    // retard dans les deux cas. En Corde tendue, le cercle se voit toujours (PhotoCraft #16828 et #21276)
+    void brushLeash()
+    {
+        QSettings().remove(QStringLiteral("prefs/showBrushLeash"));
+        QSettings().remove(QStringLiteral("prefs/brushLeashColor"));
+        const auto forget = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("prefs/showBrushLeash"));
+            QSettings().remove(QStringLiteral("prefs/brushLeashColor"));
+        });
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        w.setTool(Tool::Brush);
+        img::BrushSettings& b = w.tools().activeBrush();
+        b.size = 8;
+        b.smoothing = {.enabled = true, .amount = 0.8f};
+        const auto at = [&](double x) { return canvas->fromDoc({x, 100}).toPoint(); };
+        // Points roses (la corde, adoucie, sur l'image) pendant un trait tenu, puis part peinte juste avant le pointeur
+        const auto seen = [&] {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(40));
+            for (int x = 80; x <= 360; x += 40) QTest::mouseMove(canvas, at(x));
+            const QImage view = canvasView(canvas);
+            const int painted = canvas->session()->doc().activeLayer()->pixels.pixel(350, 100).a;
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
+            canvas->session()->undo();
+            int n = 0;
+            for (int y = 0; y < view.height(); ++y)
+                for (int x = 0; x < view.width(); ++x)
+                    if (const QColor c = view.pixelColor(x, y); c.red() > c.green() + 50 && c.blue() > c.green() + 50) ++n;
+            return std::pair{n, painted};
+        };
+        const auto [hidden, ahead] = seen();
+        QCOMPARE(hidden, 0);
+        QCOMPARE(ahead, 0); // en retard, corde ou pas
+        b.smoothing.pulledString = true;
+        QVERIFY(seen().first > 20);
+        b.smoothing.pulledString = false;
+        // Préférences › Curseurs
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("showBrushLeash"));
+            if (box && !box->isChecked()) box->setChecked(true);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.preferences.cursors"))->trigger();
+        QVERIFY(Preferences::load().showBrushLeash);
+        QVERIFY(seen().first > 20);
+    }
+
     // Mode « Derrière » du Tampon de duplication et de la Forme d'historique : seuls les pixels transparents sont peints
     void behindCloneAndHistory()
     {

@@ -1191,13 +1191,13 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         p.restore();
     }
     if (smoother_ && drag_ == Drag::Paint) {
-        // Lissage : la corde entre le pinceau et le pointeur ; en Corde tendue, le cercle de sa longueur autour du
-        // pinceau, comme Photoshop
+        // Lissage : la corde entre le pinceau et le pointeur, si la préférence la montre ; en Corde tendue, le cercle de sa
+        // longueur autour du pinceau, toujours (PhotoCraft #16828 et #21276)
         p.save();
         p.setRenderHint(QPainter::Antialiasing);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(QColor(180, 120, 255, 220), 1));
-        if (const auto str = smoother_->smoother().string())
+        p.setPen(QPen(extras_.prefs.brushLeashColor, 1));
+        if (const auto str = smoother_->smoother().string(); str && extras_.prefs.showBrushLeash)
             p.drawLine(fromDoc({str->first.x, str->first.y}), fromDoc({str->second.x, str->second.y}));
         if (const auto ring = smoother_->smoother().pulledString()) {
             const double r = ring->second * zoom_;

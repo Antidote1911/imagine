@@ -19186,6 +19186,14 @@ Do you want to continue?</translation>
         <source>Afficher le point de référence lors de l’utilisation de la commande Transformation</source>
         <translation>Show Reference Point when using Transform</translation>
     </message>
+    <message>
+        <source>Afficher la corde du pinceau pendant le lissage</source>
+        <translation>Show Brush Leash While Smoothing</translation>
+    </message>
+    <message>
+        <source>Couleur de la corde :</source>
+        <translation>Brush Leash Color:</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

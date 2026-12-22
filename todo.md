@@ -6130,7 +6130,10 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 ### Peinture et retouche
 
 - [x] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes, série 175.
-- [ ] Préférence du curseur Taille réelle : absente, seul l’anneau Normal existe.
+- [x] Corde du lissage : cachée au départ et réglable dans Préférences › Curseurs, avec sa couleur (#16828, #21276). Imagine la
+      montrait toujours. Le retard du pinceau vient du Lissage (10 % au départ) et suit le même calcul que PhotoCraft.
+- [ ] Préférences › Curseurs : Curseurs de peinture, Autres curseurs et les autres réglages de PhotoCraft restent grisés ou
+      absents. Seul l’anneau Normal existe. Libellé français de la corde à vérifier dans Photoshop.
 - [ ] Pinceau de réglage : griser les effets selon le mode de l’image, comme PhotoCraft.
 - [ ] Formes `.abr`. Pointes ramenées à 2 500 pixels de côté et motifs à 1 024. Le format ne garde ni le bord crénelé, ni
       la cadence de l’aérographe, ni les courbes de réponse.

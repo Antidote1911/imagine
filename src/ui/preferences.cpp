@@ -219,6 +219,8 @@ Preferences Preferences::load()
     p.checkerColors = std::clamp(s.value(QStringLiteral("prefs/checkerColors"), p.checkerColors).toInt(), 0, kCustomCheckerColors);
     p.checkerLight = s.value(QStringLiteral("prefs/checkerLight"), p.checkerLight).value<QColor>();
     p.checkerDark = s.value(QStringLiteral("prefs/checkerDark"), p.checkerDark).value<QColor>();
+    p.showBrushLeash = s.value(QStringLiteral("prefs/showBrushLeash"), p.showBrushLeash).toBool();
+    p.brushLeashColor = s.value(QStringLiteral("prefs/brushLeashColor"), p.brushLeashColor).value<QColor>();
     p.gamutColor = s.value(QStringLiteral("prefs/gamutColor"), p.gamutColor).value<QColor>();
     p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 1, 100);
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
@@ -348,6 +350,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/checkerColors"), checkerColors);
     s.setValue(QStringLiteral("prefs/checkerLight"), checkerLight);
     s.setValue(QStringLiteral("prefs/checkerDark"), checkerDark);
+    s.setValue(QStringLiteral("prefs/showBrushLeash"), showBrushLeash);
+    s.setValue(QStringLiteral("prefs/brushLeashColor"), brushLeashColor);
     s.setValue(QStringLiteral("prefs/gamutColor"), gamutColor);
     s.setValue(QStringLiteral("prefs/gamutOpacity"), gamutOpacity);
     s.setValue(QStringLiteral("prefs/gridUnit"), gridUnit);
@@ -838,6 +842,12 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* cursors = new QFormLayout;
     cursors->addRow(QCoreApplication::translate("Preferences", "Curseurs de peinture :"), greyedCombo({QCoreApplication::translate("Preferences", "Pointe normale")}));
     cursors->addRow(QCoreApplication::translate("Preferences", "Autres curseurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Standard")}));
+    auto* leash = check(QCoreApplication::translate("Preferences", "Afficher la corde du pinceau pendant le lissage"), prefs.showBrushLeash);
+    leash->setObjectName(QStringLiteral("showBrushLeash"));
+    cursors->addRow(leash);
+    auto* leashColor = new ColorSwatch(prefs.brushLeashColor, {}); // toujours active : elle sert aussi au cercle de la Corde tendue
+    leashColor->setObjectName(QStringLiteral("brushLeashColor"));
+    cursors->addRow(QCoreApplication::translate("Preferences", "Couleur de la corde :"), leashColor);
     stack->addWidget(page({group(QString(), cursors)}));
 
     // Transparence et couleurs non imprimables
@@ -1463,6 +1473,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.galleryMenus = galleryMenus->isChecked();
     prefs.generatorEnabled = generator->isChecked();
     prefs.extraPluginsFolder = chosenFolder;
+    prefs.showBrushLeash = leash->isChecked();
+    prefs.brushLeashColor = leashColor->color();
     prefs.gamutColor = gamutColor->color();
     prefs.gamutOpacity = gamutOpacity->value();
     prefs.checkerSize = checkerSize->currentIndex();
