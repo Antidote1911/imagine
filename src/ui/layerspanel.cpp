@@ -979,6 +979,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             }
             // La sélection vient de changer. Terminer le clic avant un éventuel appui sur le masque.
             if (layerThumb >= 0) panel->clicked(layerThumb, Click::LayerThumb);
+            else if (plain && !(event->modifiers() & Qt::AltModifier) && at.isValid() && at == currentIndex() &&
+                     LayerDelegate::menuPartAt(visualRect(at), at, event->position().toPoint()) == MenuPart::Layer &&
+                     LayerDelegate::nameRect(visualRect(at), at).contains(event->position().toPoint()))
+                panel->fillNameClicked(panel->layerIndexOfRow(at.row()));
         }
         void mouseMoveEvent(QMouseEvent* event) override
         {
@@ -2182,6 +2186,15 @@ void LayersPanel::clicked(int row, Click what)
     case Click::Link: session_->setMaskLinked(!(l.mask && l.mask->linked)); break;
     default: break;
     }
+}
+
+// Clic sur le nom d'un calque de dégradé : son masque redevient la cible, comme à la création (PhotoCraft, target_on_click) ;
+// les autres remplissages visent toujours le leur
+void LayersPanel::fillNameClicked(int i)
+{
+    if (!session_ || i < 0 || i != session_->doc().activeOrNone()) return;
+    const img::Layer& l = session_->doc().layer(i);
+    if (l.fill && l.mask && !l.shape && l.fill->kind == img::FillContent::Kind::Gradient) session_->setEditingMask(true);
 }
 
 // Clic droit sur « Filtres dynamiques » ou sur un filtre : le menu de Photoshop

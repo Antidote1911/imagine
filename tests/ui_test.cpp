@@ -3286,6 +3286,8 @@ private slots:
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Nouveau calque Couleur unie"));
         QCOMPARE(s->history().count(), states + 1);
 
+        QVERIFY(s->editingMask() && d.layer(1).mask && d.layer(1).mask->outside() == 255);
+
         // Dégradé par le bouton du panneau (pas de boîte « Nouveau calque ») : radial, du premier plan (noir) à la
         // transparence (PhotoCraft ef3ee0b022) ; le centre est noir, le coin montre le calque bleu
         QToolButton* button = nullptr;
@@ -3311,6 +3313,12 @@ private slots:
         QCOMPARE(d.layer(2).fill->method, img::GradientMethod::Classic);
         QVERIFY(shown(20, 15).b < 20 && shown(0, 0).b > 200);
         QVERIFY(!w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
+        // Le masque du nouveau calque est la cible des outils (PhotoCraft #3369) ; un clic sur le nom le reprend
+        QVERIFY(d.layer(2).mask && s->editingMask());
+        s->setEditingMask(false);
+        QVERIFY(!s->editingMask());
+        w.findChild<LayersPanel*>()->fillNameClicked(2);
+        QVERIFY(s->editingMask());
         // Calque › Pixellisation › Calque : des pixels, même image ; annulé ensuite
         QVERIFY(w.command(QStringLiteral("layer.rasterize.layer"))->isEnabled());
         w.command(QStringLiteral("layer.rasterize.layer"))->trigger();
@@ -36842,6 +36850,37 @@ private slots:
             QVERIFY(t->doc().layer(1).name == "Lumière" && t->doc().layer(1).blend == img::BlendMode::Screen);
             QCOMPARE(at(1, 31, 35), (img::Rgba8{0, 0, 255, 255}));
             QCOMPARE(at(1, 35, 35).a, uint8_t(0));
+
+            // « Marbled Glass » : le rendu des nuages et les filtres visent le masque du nouveau calque de remplissage
+            {
+                using img::psd::Descriptor;
+                using img::psd::Value;
+                std::vector<Value> colors, opacities;
+                for (const int at : {0, 4096}) {
+                    Descriptor rgb("RGBC");
+                    for (const char* key : {"Rd  ", "Grn ", "Bl  "}) rgb.with(key, Value::dbl(at / 4096.0 * 255));
+                    colors.push_back(Value::obj(Descriptor("Clrt").with("Clr ", Value::obj(rgb)).with("Type", Value::enumeration("Clry", "UsrS")).with("Lctn", Value::integer(at)).with("Mdpn", Value::integer(50))));
+                    opacities.push_back(Value::obj(Descriptor("TrnS").with("Opct", Value::unit("#Prc", 100)).with("Lctn", Value::integer(at)).with("Mdpn", Value::integer(50))));
+                }
+                Descriptor grad("Grdn"), content("gradientLayer");
+                grad.with("GrdF", Value::enumeration("GrdF", "CstS")).with("Intr", Value::dbl(4096)).with("Clrs", Value::listOf(colors)).with("Trns", Value::listOf(opacities));
+                content.with("Angl", Value::unit("#Ang", 90)).with("Type", Value::enumeration("GrdT", "Lnr ")).with("Grad", Value::obj(grad));
+                img::psd::Writer packed;
+                img::psd::writeDescriptor(packed, content);
+                QVERIFY(panel->playSteps({
+                    op({.kind = Op::Kind::NewFill, .v = {double(img::BlendMode::Normal), 100, 0, 0, 0, 1}, .text = img::atn::joined("Verre", img::base64Encode(packed.out))}),
+                    step("filter.render.clouds"),
+                    step("filter.blur.motionBlur", {"-", "s:70", "r:70", "s:12", "r:12"}, true),
+                }));
+                QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+                QVERIFY(t->editingMask());
+                const img::Layer& glass = t->doc().layer(t->doc().active());
+                QVERIFY(glass.name == "Verre" && glass.fill && glass.mask);
+                std::set<int> levels;
+                for (int k = 0; k < 60; ++k) levels.insert(glass.mask->value(k, 30));
+                QVERIFY(levels.size() > 3);
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::DeleteLayer, .text = "Verre"}), op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Lumière"})}));
+            }
 
             // Un .atn ne dit que le nom : il va dans son champ. Désélectionner sans sélection ne se plaint pas.
             const auto named = [&step](const char* id, std::vector<std::string> v) { return step(id, std::move(v), true); };

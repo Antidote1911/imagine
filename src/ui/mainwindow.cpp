@@ -11130,6 +11130,7 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
                     : kind == img::FillContent::Kind::Gradient ? runGradientFill(this, s, at, label)
                                                                : runPatternFill(this, s, at, label);
     if (!ok) s->revert(); // Annuler : pas de calque, comme dans Photoshop
+    else if (s->hasMask()) s->setEditingMask(true); // un dégradé aussi : les outils et les filtres visent son masque (PhotoCraft #3369)
 }
 
 void MainWindow::fadeDialog()
@@ -11555,6 +11556,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                 l.color = static_cast<uint8_t>(std::clamp(op.v[4], 0.0, 7.0));
             },
             name.empty() ? nextLayerName(d, kind) : QString::fromStdString(name), kind, static_cast<img::BlendMode>(static_cast<int>(op.v[0])), qRound(op.v[1]), true);
+        if (s->hasMask()) s->setEditingMask(true); // l'étape suivante, « Nuages » par exemple, vise le masque
         return true;
     }
     case Kind::Guide:

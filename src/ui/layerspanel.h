@@ -96,6 +96,7 @@ public:
     QToolButton* smartButton(int k) const { return smartButtons_[k]; } // filtre Objet dynamique
     QComboBox* filterValue(Filter f) const; // liste de l'effet, du mode, de l'attribut ou de la couleur
     int rowCount() const;
+    void fillNameClicked(int layer); // clic simple sur le nom d'un calque de dégradé
     void setRollover(int layer); // calque survolé dans la vue : sa ligne est teintée (−1 : aucun)
     static inline QColor rolloverColor{74, 132, 255}; // Limites du calque au survol › Couleur du panneau
     bool rolloverTinted(int row) const;
