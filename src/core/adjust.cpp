@@ -1352,6 +1352,21 @@ Adjustment autoLevels(const Plane& layer, const Rect& area, AutoLevels kind)
     return autoLevels(layerHistograms(layer, area), AutoOptions{.algorithm = kind, .snapNeutral = kind == AutoLevels::Color});
 }
 
+LevelsChannel autoLevelsChannel(LevelsChannel c, const std::array<int, 256>& histogram)
+{
+    int64_t total = 0;
+    for (const int n : histogram) total += n;
+    if (total <= 0) return c;
+    const int64_t clip = total / 1000;
+    size_t lo = 0, hi = 255;
+    for (int64_t sum = 0; lo < 253 && sum + histogram[lo] <= clip; ++lo) sum += histogram[lo];
+    for (int64_t sum = 0; hi > lo + 2 && sum + histogram[hi] <= clip; --hi) sum += histogram[hi];
+    c.inBlack = float(lo) / 255;
+    c.inWhite = float(hi) / 255;
+    c.gamma = 1;
+    return c;
+}
+
 Adjustment adjustmentBrushStart(Adjustment::Kind kind)
 {
     using K = Adjustment::Kind;

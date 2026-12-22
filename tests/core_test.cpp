@@ -21981,6 +21981,16 @@ static void testAutoLevels()
     options.snapNeutral = true;
     const auto snapped = img::autoLevels(h, options);
     for (size_t i = 0; i < 3; ++i) CHECK(snapped.levelsChannels[i].gamma == color.levelsChannels[i].gamma);
+    // Une couche en CMJN ou en Lab : un millième écrêté à chaque bout, sorties gardées, deux niveaux au moins ; rien sans pixel
+    std::array<int, 256> bins{};
+    const img::LevelsChannel kept{.1f, .9f, 2, .2f, .8f};
+    CHECK(img::autoLevelsChannel(kept, bins).inBlack == .1f && img::autoLevelsChannel(kept, bins).gamma == 2);
+    bins[10] = 1, bins[40] = 500, bins[200] = 498, bins[250] = 1;
+    const auto one = img::autoLevelsChannel(kept, bins);
+    CHECK(one.inBlack == 40 / 255.f && one.inWhite == 200 / 255.f && one.gamma == 1 && one.outBlack == .2f && one.outWhite == .8f);
+    bins = {};
+    bins[255] = 7;
+    CHECK(img::autoLevelsChannel({}, bins).inBlack == 253 / 255.f && img::autoLevelsChannel({}, bins).inWhite == 1);
 }
 
 static void testMergeVisible()

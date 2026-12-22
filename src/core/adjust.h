@@ -235,6 +235,9 @@ struct AutoOptions {
 using ChannelHistograms = std::array<std::array<uint64_t, 256>, 3>;
 ChannelHistograms layerHistograms(const Plane& layer, const Rect& area);
 Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o);
+// Bouton Auto de Niveaux en CMJN et en Lab : la couche affichée seule, 0,1 % des pixels écrêtés à chaque bout, gamma 1, sorties
+// gardées (PhotoCraft Levels::auto). Un histogramme vide ne change rien
+LevelsChannel autoLevelsChannel(LevelsChannel c, const std::array<int, 256>& histogram);
 // Le même réglage en Courbes : par couche, les deux extrémités et, si le gamma bouge, le point du milieu
 Adjustment levelsToCurves(const Adjustment& levels);
 // Outil Pinceau de réglage : le réglage d'un calque qu'il crée, déjà visible (valeurs relevées par PhotoCraft sur

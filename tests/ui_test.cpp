@@ -58141,6 +58141,44 @@ private slots:
         QVERIFY(close(px[0], .6f) && close(px[1], .25f) && close(px[2], .625f));
         s->selectChannel(-1, false);
 
+        // Auto règle la couche affichée seule, d'après ses valeurs exactes ; les pipettes sont grisées et Options… absent (PhotoCraft)
+        const auto halves = [&](img::ColorMode mode) { // deux moitiés : 0,2 et 0,4 puis 0,6 et 0,8 en valeur affichée
+            fresh(mode);
+            std::vector<float> px;
+            for (int i = 0; i < 40 * 30; ++i) {
+                const bool left = i % 40 < 20;
+                if (mode == img::ColorMode::Cmyk) px.insert(px.end(), {left ? .8f : .4f, .4f, .6f, left ? .6f : .2f, 1});
+                else px.insert(px.end(), {left ? .2f : .6f, .4f, left ? .4f : .8f, 1});
+            }
+            img::writeNative(s->doc().layer(0).pixels, s->doc().color, s->doc().bounds(), px.data());
+            s->notifyPixels(s->docRect());
+            s->commit(QStringLiteral("Moitiés"));
+        };
+        const auto automatic = [&](QDialog* dlg, int channel, int lo, int hi) {
+            for (const char* name : {"pickBlack", "pickGray", "pickWhite"}) QVERIFY(!dlg->findChild<QToolButton*>(QLatin1String(name))->isEnabled());
+            QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("levelsAutoOptions"))->isHidden());
+            dlg->findChild<QComboBox*>(QStringLiteral("channel"))->setCurrentIndex(channel);
+            dlg->findChild<QPushButton*>(QStringLiteral("levelsAuto"))->click();
+            if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) dlg->grab().save(out + QStringLiteral("/niveaux-encre.png"));
+            const auto a = *img::storedSmartAdjustment({dlg->findChild<QLineEdit*>(QStringLiteral("levelsRecorded"))->text().toStdString()});
+            const auto& c = a.toneSpace == img::Adjustment::ToneSpace::Cmyk ? a.levelsBlack : a.levelsChannels[2];
+            QCOMPARE(int(std::lround(c.inBlack * 255)), lo);
+            QCOMPARE(int(std::lround(c.inWhite * 255)), hi);
+            QVERIFY(a.levelsMaster.isIdentity() && a.levelsChannels[0].isIdentity());
+        };
+        halves(img::ColorMode::Cmyk);
+        run("image.adjustments.levels", [&](QDialog* dlg) { automatic(dlg, 4, 102, 204); }); // le noir, compté en papier
+        px = pixel();
+        QVERIFY(close(px[0], .8f) && close(px[1], .4f) && close(px[2], .6f) && close(px[3], 1));
+        halves(img::ColorMode::Lab);
+        run("image.adjustments.levels", [&](QDialog* dlg) { automatic(dlg, 2, 102, 204); });
+        px = pixel();
+        QVERIFY(close(px[0], .2f) && close(px[1], .4f) && close(px[2], 0));
+        run("image.adjustments.curves", [&](QDialog* dlg) {
+            QVERIFY(!dlg->findChild<QToolButton*>(QStringLiteral("pickBlack"))->isEnabled());
+            QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("curvesAuto"))->isHidden());
+        });
+
         // Une action enregistrée en RVB garde ses couches rouge, verte et bleue dans un document CMJN
         auto* panel = w.findChild<ActionsPanel*>();
         panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A", .steps = {}}}}});

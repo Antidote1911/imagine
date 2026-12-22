@@ -1142,6 +1142,10 @@
         <source>Aperçu désactivé</source>
         <translation>Preview off</translation>
     </message>
+    <message>
+        <source>Indisponible dans ce mode de couleur</source>
+        <translation>Unavailable in this color mode</translation>
+    </message>
 </context>
 <context>
     <name>AlignDialogs</name>

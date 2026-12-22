@@ -199,7 +199,7 @@ public:
     // Pipettes : la couleur (0..1) de l'image avant le réglage, au pixel p du document
     std::optional<std::array<float, 3>> sampleImage(QPoint p) const;
     // Les trois pipettes de Niveaux et de Courbes (noir, gris, blanc) ; picked reçoit le prélèvement
-    QWidget* pointPickers(std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
+    QWidget* pointPickers(bool available, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
 
 private:
     void refresh();

@@ -119,7 +119,7 @@ std::optional<std::array<float, 3>> AdjustDialog::sampleImage(QPoint p) const
     return std::array<float, 3>{static_cast<float>(c->redF()), static_cast<float>(c->greenF()), static_cast<float>(c->blueF())};
 }
 
-QWidget* AdjustDialog::pointPickers(std::function<void(img::PointPicker, const std::array<float, 3>&)> picked)
+QWidget* AdjustDialog::pointPickers(bool available, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked)
 {
     // Comme Photoshop : trois pipettes, chacune marquée de sa couleur ; une pipette armée prélève sur l'image à
     // chaque clic, jusqu'à Échap ou un clic ailleurs
@@ -152,7 +152,8 @@ QWidget* AdjustDialog::pointPickers(std::function<void(img::PointPicker, const s
         b->setIconSize(QSize(22, 22));
         b->setCheckable(true);
         b->setAutoRaise(true);
-        b->setToolTip(tr(k.tip));
+        b->setToolTip(available ? tr(k.tip) : tr("Indisponible dans ce mode de couleur"));
+        b->setEnabled(available);
         l->addWidget(b);
         buttons->push_back(b);
         const img::PointPicker picker = k.picker;
@@ -1692,7 +1693,12 @@ bool runLevels(QWidget* parent, Session* session)
     optionsButton->setObjectName(QStringLiteral("levelsAutoOptions"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, optionsButton);
     QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=] {
-        if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
+        if (state->toneSpace != Adjustment::ToneSpace::Rgb) {
+            // CMJN et Lab : la couche affichée seule, d'après son histogramme (PhotoCraft)
+            current() = img::autoLevelsChannel(current(), hist[static_cast<size_t>(channel->currentData().toInt())]);
+            channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
+            edited();
+        } else if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
         else applyAuto(savedAutoOptions());
     });
     QObject::connect(optionsButton, &QPushButton::clicked, &dlg, [=, &dlg] {
@@ -1705,10 +1711,10 @@ bool runLevels(QWidget* parent, Session* session)
         }
     });
     // Pipettes : point noir, gris, blanc (règles de PhotoCraft)
+    // En CMJN et en Lab, Options… n'existe pas et les pipettes sont grisées, comme dans PhotoCraft
     const bool rgb = state->toneSpace == Adjustment::ToneSpace::Rgb;
-    autoButton->setVisible(rgb);
     optionsButton->setVisible(rgb);
-    if (rgb) dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers([=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
+    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers(rgb, [=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
         img::levelsEyedropper(*state, picker, c);
         channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
         edited();
@@ -1909,10 +1915,11 @@ bool runCurves(QWidget* parent, Session* session)
         }
     });
     // Pipettes : point noir, gris, blanc (règles de PhotoCraft)
+    // En CMJN et en Lab, Courbes n'a ni Auto ni Options… et les pipettes sont grisées, comme dans PhotoCraft
     const bool rgb = state->toneSpace == Adjustment::ToneSpace::Rgb;
     autoButton->setVisible(rgb);
     optionsButton->setVisible(rgb);
-    if (rgb) dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers([=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
+    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers(rgb, [=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
         img::curvesEyedropper(*state, picker, c);
         showPoints();
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
