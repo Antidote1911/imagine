@@ -15,6 +15,8 @@
 #include "documentarea.h"
 #include "colormenu.h"
 #include "toolbardialog.h"
+#include "core/smartadjustment.h"
+#include "core/psd/atn.h"
 #include "core/blendnative.h"
 #include "core/filtergallery.h"
 #include "core/psd/psd.h"
@@ -4458,6 +4460,7 @@ void MainWindow::createMenus()
         a->trigger();
         return true;
     };
+    actionsPanel_->runRecorded = [this](const img::ActionStep& step) { return playPhotoshopStep(step); };
     {
         auto* group = new QActionGroup(this);
         for (const char* id : kFontPreviewIds) {
@@ -6274,6 +6277,7 @@ static const QMap<QString, QString> presetPanels{
     {QStringLiteral("abr"), QStringLiteral("brushes")},
     {QStringLiteral("grd"), QStringLiteral("gradients")},
     {QStringLiteral("asl"), QStringLiteral("styles")},
+    {QStringLiteral("atn"), QStringLiteral("actions")},
     {QStringLiteral("pat"), QStringLiteral("patterns")},
     {QStringLiteral("acb"), QStringLiteral("swatches")},
     {QStringLiteral("aco"), QStringLiteral("swatches")},
@@ -6318,6 +6322,8 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
         error = StyleLibrary::instance().importFile(path, &notes);
     } else if (panel == QLatin1String("patterns")) {
         PatternLibrary::instance().importFile(path, error);
+    } else if (panel == QLatin1String("actions")) {
+        if (actionsPanel_->recording() || actionsPanel_->playing() || !actionsPanel_->loadFile(path, false)) return false;
     } else {
         error = SwatchStore::instance().importFile(path, false, &notes);
     }
@@ -11255,6 +11261,170 @@ Session* MainWindow::idleSession() const
     if (forcedSession_) return forcedSession_;
     CanvasWidget* c = currentCanvas();
     return c && !c->isStroking() ? c->session() : nullptr;
+}
+
+bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
+{
+    using Kind = img::atn::Op::Kind;
+    const auto rgb = [](double r, double g, double b) {
+        return QColor::fromRgbF(static_cast<float>(std::clamp(r, 0.0, 1.0)), static_cast<float>(std::clamp(g, 0.0, 1.0)), static_cast<float>(std::clamp(b, 0.0, 1.0)));
+    };
+    switch (op.kind) { // sans document
+    case Kind::Color: (op.v[0] == 0 ? tools_.foreground : tools_.background) = rgb(op.v[1], op.v[2], op.v[3]); colorsChanged(); return true;
+    case Kind::DefaultColors:
+        tools_.foreground = Qt::black;
+        tools_.background = Qt::white;
+        colorsChanged();
+        return true;
+    case Kind::SwapColors: std::swap(tools_.foreground, tools_.background); colorsChanged(); return true;
+    default: break;
+    }
+    Session* s = idleSession();
+    if (!s) return false;
+    const img::Document& d = s->doc();
+    const int active = d.activeOrNone();
+    switch (op.kind) {
+    case Kind::SetLayer: {
+        if (active < 0 || (d.layer(active).allLocks() & img::LockAll)) return false;
+        if (!op.text.empty()) s->renameLayer(active, QString::fromStdString(op.text));
+        if (op.v[1] >= 0) {
+            const auto mode = static_cast<img::BlendMode>(static_cast<int>(op.v[1]));
+            if (mode == img::BlendMode::PassThrough && !d.layer(active).group) return false;
+            s->setLayerBlend(active, mode);
+        }
+        if (op.v[0] >= 0) {
+            const uint8_t before = d.layer(active).opacity;
+            s->setLayerOpacity(active, qRound(op.v[0]));
+            if (d.layer(active).opacity != before) s->commitLayerOpacity();
+        }
+        return true;
+    }
+    case Kind::SetAdjustment: {
+        const auto adj = img::storedSmartAdjustment({op.text});
+        if (active < 0 || !adj || !d.layer(active).adjustment || d.layer(active).adjustment->kind != adj->kind || (d.layer(active).allLocks() & img::LockAll)) return false;
+        if (img::smartAdjustmentValue(*d.layer(active).adjustment) == op.text) return true;
+        s->setLayerAdjustment(active, *adj);
+        const AdjustmentLayerKind* k = adjustmentLayerKind(adj->kind);
+        s->commit(k ? tr(k->name) : tr("Réglage"));
+        return true;
+    }
+    case Kind::ShowLayer:
+        if (active < 0) return false;
+        s->setLayerVisible(active, op.v[0] != 0);
+        return true;
+    case Kind::SelectLayer: {
+        // Les lignes du panneau Calques, de haut en bas ; un groupe fermé compte pour une seule (PhotoCraft layer_nav_cmds)
+        std::vector<int> rows;
+        int closed = -1, here = -1;
+        for (int i = d.layerCount() - 1; i >= 0; --i) {
+            const img::Layer& l = d.layer(i);
+            if (closed >= 0 && l.depth <= closed) closed = -1;
+            if (closed < 0) {
+                rows.push_back(i);
+                if (l.group && !l.expanded) closed = l.depth;
+            }
+            if (i == active) here = static_cast<int>(rows.size()) - 1;
+        }
+        const int last = static_cast<int>(rows.size()) - 1;
+        if (last < 0) return false;
+        int to = -1;
+        switch (static_cast<int>(op.v[0])) {
+        case img::atn::Op::Named:
+            for (int i = d.layerCount() - 1; i >= 0 && to < 0; --i)
+                if (d.layer(i).name == op.text) to = i;
+            break;
+        case img::atn::Op::Front: to = rows.front(); break;
+        case img::atn::Op::Back: to = rows.back(); break;
+        case img::atn::Op::Above: to = rows[static_cast<size_t>(here < 0 ? 0 : here == 0 ? last : here - 1)]; break;
+        case img::atn::Op::Below: to = rows[static_cast<size_t>(here < 0 ? last : here == last ? 0 : here + 1)]; break;
+        default: break;
+        }
+        if (to < 0) return false;
+        s->setActiveLayer(to);
+        return true;
+    }
+    case Kind::Fill: {
+        if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s)) return false;
+        const char content = static_cast<char>(op.v[0]);
+        const QColor color = content == 'b'   ? tools_.background
+                             : content == 'w' ? QColor(Qt::white)
+                             : content == 'k' ? QColor(Qt::black)
+                             : content == 'g' ? QColor(128, 128, 128)
+                                              : tools_.foreground;
+        const img::Layer* layer = d.activeLayer();
+        const bool locked = !s->grayTarget() && layer && layer->transparencyLocked();
+        const bool transparency = !s->grayTarget() && s->targetHasTransparency();
+        img::FillOptions options;
+        options.opacity = static_cast<float>(op.v[1]) / 100.0f;
+        options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
+        options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
+        s->fill(toRgba8(color), options, tr("Remplir"));
+        return true;
+    }
+    case Kind::Select: {
+        const double x = op.v[5] != 0 ? d.width() / 100.0 : 1, y = op.v[5] != 0 ? d.height() / 100.0 : 1;
+        const int top = qRound(op.v[1] * y), left = qRound(op.v[2] * x), bottom = qRound(op.v[3] * y), right = qRound(op.v[4] * x);
+        if (right <= left || bottom <= top) return false;
+        s->selectMask(op.v[0] != 0 ? img::Mask::ellipse(d.width(), d.height(), static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom), true)
+                                   : img::Mask::rect(d.width(), d.height(), {left, top, right - left, bottom - top}),
+                      op.v[0] != 0 ? tr("Sélection elliptique") : tr("Sélection rectangulaire"));
+        return true;
+    }
+    case Kind::Snapshot:
+        return s->newSnapshot(op.text.empty() ? s->nextSnapshotName() : QString::fromStdString(op.text), static_cast<img::History::SnapshotFrom>(std::clamp(static_cast<int>(op.v[0]), 0, 2))) >= 0;
+    default: return false;
+    }
+}
+
+std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
+{
+    if (step.values.empty() || !step.values[0].starts_with("x:")) return std::nullopt;
+    if (step.command == img::kActionPhotoshopStep) {
+        const auto op = img::atn::op(step.values);
+        return op && playPhotoshopOp(*op);
+    }
+    const bool clip = step.values[0] == img::atn::kClippingOn, release = step.values[0] == img::atn::kClippingOff;
+    const auto adjustment = img::storedSmartAdjustment(step.values);
+    const auto size = img::atn::imageSize(step.values);
+    const auto canvas = img::atn::canvasSize(step.values);
+    if ((!clip && !release && !adjustment && !size && !canvas) || (step.dialog && !clip && !release)) return std::nullopt;
+    updateActions();
+    const QString id = QString::fromStdString(step.command);
+    QAction* a = commands_.value(id);
+    Session* s = idleSession();
+    if (!s || !a || !a->isEnabled()) return false;
+    if (clip || release) {
+        // Déjà dans l'état demandé : rien à faire
+        const img::Layer* l = s->doc().activeLayer();
+        return l && (l->clipped == clip || s->toggleClipping());
+    }
+    if (size) {
+        const auto to = img::atn::resolve(*size, s->doc().width(), s->doc().height(), s->doc().resolution);
+        s->resizeImage(to.width, to.height, size->method.value_or(img::Resample::Bicubic), to.resolution);
+        return true;
+    }
+    if (canvas) {
+        const img::Rect r = img::atn::resolve(*canvas, s->doc().width(), s->doc().height());
+        const QColor fill = canvas->color == 'f'   ? tools_.foreground
+                            : canvas->color == 'w' ? QColor(Qt::white)
+                            : canvas->color == 'k' ? QColor(Qt::black)
+                            : canvas->color == 'g' ? QColor(128, 128, 128)
+                                                   : tools_.background;
+        const QRect to(r.x, r.y, r.w, r.h);
+        if (to != s->docRect()) s->resizeCanvas(to, toRgba8(fill));
+        return true;
+    }
+    const AdjustmentLayerKind* k = adjustmentLayerKind(adjustment->kind);
+    if (!k) return false;
+    if (id.startsWith(QLatin1String("layer.newAdjustmentLayer."))) {
+        const QString name = step.values.size() > 1 && step.values[1].starts_with("l:") ? QString::fromStdString(step.values[1].substr(2)) : nextLayerName(s->doc(), tr(k->name));
+        const int at = s->newAdjustmentLayer(*adjustment, name, tr(k->name), img::BlendMode::Normal, 100);
+        if (at >= 0) editAdjustmentLayer(at);
+        return at >= 0;
+    }
+    if (!s->canAdjust()) return false;
+    s->adjust(*adjustment, tr(k->name)); // faux aussi quand le réglage ne change rien
+    return true;
 }
 
 void MainWindow::imageSizeDialog()

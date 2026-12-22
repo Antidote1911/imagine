@@ -67,6 +67,22 @@ struct Export {
     void warn(const std::string& s) { warnings.push_back(s); }
 };
 
+// psdfilters.cpp : les mêmes réglages dans un évènement d'action (atn.cpp). classe : celle du filtre (« GsnB »)
+struct FilterCommand {
+    std::string command;
+    std::vector<std::string> values;
+    bool dialog = false; // la commande a une boîte
+};
+std::optional<FilterCommand> filterCommand(std::string_view classId, const Descriptor& d);
+struct FilterEvent {
+    std::string classId, name;
+    std::optional<Descriptor> descriptor; // rien : filtre sans réglage
+};
+std::optional<FilterEvent> filterEvent(const std::string& command, const std::vector<std::string>& values);
+// Niveaux, Courbes et Teinte/Saturation
+std::optional<Adjustment> toneAdjustment(const Descriptor& d);
+std::optional<Descriptor> toneDescriptor(const Adjustment& a);
+
 // « Calque « nom » : message »
 std::string layerNote(const std::string& layer, const std::string& message);
 

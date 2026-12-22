@@ -1558,4 +1558,66 @@ std::optional<Displacement> pendingDisplacement(const SmartFilter& f)
     return displacementOf(*d, true);
 }
 
+// ---------- évènements d'action ----------
+
+std::optional<FilterCommand> filterCommand(std::string_view classId, const Descriptor& d)
+{
+    if (classId == kCustom.classId) {
+        auto values = customFields(d);
+        if (!values) return std::nullopt;
+        return FilterCommand{kCustom.command, std::move(*values), true};
+    }
+    for (const Known& k : table()) {
+        if (classId != k.classId) continue;
+        if (d.items.empty()) return FilterCommand{k.command, {}, !k.fields.empty()}; // sans réglage : la boîte les demandera
+        auto values = fieldsOf(k, d);
+        if (!values) return std::nullopt;
+        if (k.fields.empty()) values->erase(values->begin()); // pas de boîte, donc pas d'Aperçu
+        return FilterCommand{k.command, std::move(*values), !k.fields.empty()};
+    }
+    return std::nullopt;
+}
+
+std::optional<FilterEvent> filterEvent(const std::string& command, const std::vector<std::string>& values)
+{
+    SmartFilter f;
+    f.command = command;
+    f.values = values;
+    const auto named = [](std::string name) {
+        if (name.ends_with("...")) name.resize(name.size() - 3);
+        return name;
+    };
+    if (command == kCustom.command) {
+        auto d = customDesc(f);
+        if (!d) return std::nullopt;
+        d->classId = "null";
+        return FilterEvent{kCustom.classId, named(kCustom.name), std::move(*d)};
+    }
+    for (const Known& k : table()) {
+        if (command != k.command) continue;
+        if (k.fields.empty()) return FilterEvent{k.classId, named(k.name), std::nullopt};
+        auto d = descOf(k, f);
+        if (!d) return std::nullopt;
+        d->classId = "null";
+        return FilterEvent{k.classId, named(k.name), std::move(*d)};
+    }
+    return std::nullopt;
+}
+
+std::optional<Adjustment> toneAdjustment(const Descriptor& d)
+{
+    auto a = adjustmentOf(d);
+    if (!a) return std::nullopt;
+    return std::move(a->second);
+}
+
+std::optional<Descriptor> toneDescriptor(const Adjustment& a)
+{
+    if (a.toneSpace != Adjustment::ToneSpace::Rgb) return std::nullopt;
+    if (a.kind == Adjustment::Kind::Levels) return levelsDesc(a);
+    if (a.kind == Adjustment::Kind::Curves) return curvesDesc(a);
+    if (a.kind == Adjustment::Kind::HueSaturation) return hueSatDesc(a);
+    return std::nullopt;
+}
+
 } // namespace img::psd

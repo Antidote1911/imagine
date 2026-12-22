@@ -12,6 +12,8 @@ namespace img {
 
 // Étape « Arrêter » (Insérer un point d'arrêt…) : values[0] vaut « 1 » si on peut continuer, values[1] est le message
 inline constexpr const char* kActionStopCommand = "actions.stop";
+// Étape d'un fichier .atn sans équivalent dans Imagine, gardée telle quelle : la lecture s'y arrête (core/psd/atn.h)
+inline constexpr const char* kActionPhotoshopStep = "actions.photoshopStep";
 
 struct ActionStep {
     std::string command;             // identifiant de la commande (« image.adjustments.invert »)
@@ -21,6 +23,7 @@ struct ActionStep {
     bool hasDialog = false;          // la commande a ouvert une boîte à l'enregistrement
     std::vector<std::string> values;  // réglages de la boîte, dans l'ordre de ses champs
     std::vector<std::string> details; // les mêmes, lisibles (« Rayon : 4,5 pixels »), sous l'étape dans le panneau
+    std::string photoshop{};          // étape venue d'un .atn : son évènement en base64, réécrit tant que les réglages ne changent pas
     bool operator==(const ActionStep&) const = default;
 };
 

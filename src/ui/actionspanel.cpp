@@ -32,6 +32,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSaveFile>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
@@ -908,13 +909,21 @@ int ActionsPanel::playStep(const img::ActionStep& s)
         box.exec();
         return cont && box.clickedButton() == cont ? 0 : 1;
     }
-    applyPending_ = s.hasDialog || s.dialog;
-    applyValues_ = s.values;
-    applyInteractive_ = s.dialog;
-    const bool ran = runCommand && runCommand(fromStd(s.command));
-    applyPending_ = false;
-    if (ran) return 0;
-    const QString message = tr("La commande « %1 » n'est pas disponible actuellement.").arg(fromStd(s.label));
+    const bool kept = s.command == img::kActionPhotoshopStep && s.values.empty();
+    if (!kept) {
+        // Les réglages d'un évènement de Photoshop s'appliquent sans passer par les champs d'une boîte
+        std::optional<bool> ran = runRecorded ? runRecorded(s) : std::nullopt;
+        if (!ran) {
+            applyPending_ = s.hasDialog || s.dialog;
+            applyValues_ = s.values;
+            applyInteractive_ = s.dialog;
+            ran = runCommand && runCommand(fromStd(s.command));
+            applyPending_ = false;
+        }
+        if (*ran) return 0;
+    }
+    const QString message = kept ? tr("L'étape de Photoshop « %1 » n'a pas d'équivalent dans Imagine.").arg(fromStd(s.label))
+                                 : tr("La commande « %1 » n'est pas disponible actuellement.").arg(fromStd(s.label));
     if (askContinue) return askContinue(message) ? 0 : 2;
     QMessageBox box(QMessageBox::Warning, tr("Actions"), message, QMessageBox::NoButton, this);
     box.setObjectName(QStringLiteral("actionErrorMessage"));
@@ -1221,26 +1230,98 @@ void ActionsPanel::setSets(std::vector<img::ActionSet> sets)
     refresh();
 }
 
-bool ActionsPanel::loadActions(const QString& path, bool replace)
+bool ActionsPanel::loadActions(const QString& path, bool replace, img::atn::Report* report)
 {
+    constexpr qint64 kMaxFile = 256 * 1024 * 1024;
+    const QFileInfo info(path);
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return false;
-    auto loaded = img::actionsFromJson(f.readAll().toStdString());
-    if (!loaded) return false;
+    if (!info.isFile() || info.size() > kMaxFile || !f.open(QIODevice::ReadOnly)) return false;
+    const QByteArray bytes = f.readAll();
+    const std::span data(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+    std::vector<img::ActionSet> loaded;
+    if (img::atn::matches(data)) {
+        img::atn::Report found;
+        loaded = img::atn::read(data, found);
+        if (loaded.empty()) return false;
+        // Les étapes traduites portent le nom de leur commande ; les autres gardent celui de Photoshop
+        for (img::ActionSet& set : loaded)
+            for (img::Action& a : set.actions)
+                for (img::ActionStep& s : a.steps) {
+                    if (s.command == img::kActionStopCommand) s.label = toStd(tr("Arrêter"));
+                    else if (const QString label = commandLabel ? commandLabel(fromStd(s.command)) : QString(); !label.isEmpty()) s.label = toStd(label);
+                }
+        if (report) *report = std::move(found);
+    } else {
+        auto read = img::actionsFromJson(bytes.toStdString());
+        if (!read) return false;
+        loaded = std::move(*read);
+    }
     if (replace) sets_.clear();
-    sets_.insert(sets_.end(), loaded->begin(), loaded->end());
+    sets_.insert(sets_.end(), loaded.begin(), loaded.end());
     save();
     refresh();
     return true;
 }
 
-bool ActionsPanel::saveActions(const QString& path, int set) const
+bool ActionsPanel::saveActions(const QString& path, int set, img::atn::Report* report) const
 {
     if (set < 0 || set >= static_cast<int>(sets_.size())) return false;
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    const std::string text = img::actionsToJson({sets_[static_cast<size_t>(set)]});
-    return f.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size());
+    QByteArray bytes;
+    if (path.endsWith(QLatin1String(".atn"), Qt::CaseInsensitive)) {
+        img::atn::Report found;
+        const std::vector<uint8_t> data = img::atn::write({sets_[static_cast<size_t>(set)]}, found);
+        if (data.empty()) return false;
+        bytes = QByteArray(reinterpret_cast<const char*>(data.data()), static_cast<qsizetype>(data.size()));
+        if (report) *report = std::move(found);
+    } else {
+        bytes = QByteArray::fromStdString(img::actionsToJson({sets_[static_cast<size_t>(set)]}));
+    }
+    QSaveFile f(path);
+    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
+}
+
+bool ActionsPanel::loadFile(const QString& path, bool replace)
+{
+    img::atn::Report report;
+    if (!loadActions(path, replace, &report)) {
+        QMessageBox::warning(this, tr("Actions"), tr("Ce fichier ne contient pas d'actions lisibles."));
+        return false;
+    }
+    if (report.kept.empty()) return true;
+    QStringList steps;
+    for (const auto& k : report.kept) steps << fromStd(k.action) + QStringLiteral(" › ") + fromStd(k.step);
+    showSteps(tr("%n étape(s) n'ont pas d'équivalent dans Imagine. Elles sont conservées, et la lecture s'y arrêtera tant qu'elles sont activées.", nullptr,
+                 static_cast<int>(steps.size())), steps);
+    return true;
+}
+
+bool ActionsPanel::saveFile(const QString& path, int set)
+{
+    img::atn::Report report;
+    if (!saveActions(path, set, &report)) {
+        QMessageBox::warning(this, tr("Actions"), tr("Impossible d'enregistrer les actions."));
+        return false;
+    }
+    if (report.own.empty()) return true;
+    QStringList steps;
+    for (const std::string& s : report.own) steps << fromStd(s);
+    showSteps(tr("%n étape(s) sont propres à Imagine : Photoshop ne saura pas les exécuter.", nullptr, static_cast<int>(steps.size())), steps);
+    return true;
+}
+
+void ActionsPanel::showSteps(const QString& message, QStringList steps)
+{
+    constexpr int kShown = 12;
+    const int more = static_cast<int>(steps.size()) - kShown;
+    if (more > 0) {
+        steps.resize(kShown);
+        steps << tr("… et %n autre(s)", nullptr, more);
+    }
+    QMessageBox box(QMessageBox::Information, tr("Actions"), message, QMessageBox::Ok, this);
+    box.setObjectName(QStringLiteral("actionFileReport"));
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(steps.join(QLatin1Char('\n')));
+    box.exec();
 }
 
 // ---------------------------------------------------------------- menu du panneau
@@ -1286,6 +1367,7 @@ void ActionsPanel::fillMenu(QMenu& menu)
             if (!pending_.values.empty()) {
                 s.values = pending_.values;
                 s.details = pending_.details;
+                s.photoshop.clear(); // l'évènement d'origine ne dit plus ces réglages
             }
         }
         playing_ = rerecord_ = false;
@@ -1315,18 +1397,24 @@ void ActionsPanel::fillMenu(QMenu& menu)
         if (box.clickedButton() == ok) resetActions(false);
         else if (box.clickedButton() == add) resetActions(true);
     })->setEnabled(idle);
-    const QString filter = tr("Actions Imagine (*.json)");
-    menu.addAction(tr("Charger des actions…"), this, [this, filter] {
-        const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), {}, filter);
-        if (!path.isEmpty() && !loadActions(path, false)) QMessageBox::warning(this, tr("Actions"), tr("Ce fichier ne contient pas d'actions lisibles."));
+    const QString json = tr("Actions Imagine (*.json)"), atn = tr("Actions Photoshop (*.atn)");
+    const QString any = tr("Actions (*.atn *.json)");
+    menu.addAction(tr("Charger des actions…"), this, [this, any] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), {}, any);
+        if (!path.isEmpty()) loadFile(path, false);
     })->setEnabled(idle);
-    menu.addAction(tr("Remplacer les actions…"), this, [this, filter] {
-        const QString path = QFileDialog::getOpenFileName(this, tr("Remplacer"), {}, filter);
-        if (!path.isEmpty() && !loadActions(path, true)) QMessageBox::warning(this, tr("Actions"), tr("Ce fichier ne contient pas d'actions lisibles."));
+    menu.addAction(tr("Remplacer les actions…"), this, [this, any] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Remplacer"), {}, any);
+        if (!path.isEmpty()) loadFile(path, true);
     })->setEnabled(idle);
-    menu.addAction(tr("Enregistrer des actions…"), this, [this, p, filter] {
-        const QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), fromStd(sets_[static_cast<size_t>(p.set)].name) + QStringLiteral(".json"), filter);
-        if (!path.isEmpty() && !saveActions(path, p.set)) QMessageBox::warning(this, tr("Actions"), tr("Impossible d'enregistrer les actions."));
+    menu.addAction(tr("Enregistrer des actions…"), this, [this, p, json, atn] {
+        QString chosen;
+        QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), fromStd(sets_[static_cast<size_t>(p.set)].name) + QStringLiteral(".atn"),
+                                                    atn + QStringLiteral(";;") + json, &chosen);
+        if (path.isEmpty()) return;
+        if (chosen == json && path.endsWith(QLatin1String(".atn"), Qt::CaseInsensitive)) path = path.chopped(4) + QStringLiteral(".json");
+        else if (QFileInfo(path).suffix().isEmpty()) path += chosen == json ? QStringLiteral(".json") : QStringLiteral(".atn");
+        saveFile(path, p.set);
     })->setEnabled(idle && p.set >= 0 && p.action < 0);
     menu.addSeparator();
     // Bibliothèques d'actions de Photoshop : leurs actions sont faites de commandes pas encore enregistrées

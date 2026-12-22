@@ -10,6 +10,7 @@
 #pragma once
 
 #include "core/actions.h"
+#include "core/psd/atn.h"
 
 #include <QPointer>
 #include <QSet>
@@ -33,6 +34,8 @@ public:
 
     // Fournis par la fenêtre principale : lancer une commande de menu (faux si elle n'existe pas ou est grisée)
     std::function<bool(const QString& id)> runCommand;
+    // Étape dont les réglages ne viennent pas d'une boîte (« x:… », fichier .atn) ; rien : elle se joue avec runCommand
+    std::function<std::optional<bool>(const img::ActionStep& step)> runRecorded;
     // Réponse à une erreur pendant la lecture (vrai : continuer) ; par défaut une boîte Continuer / Arrêter
     std::function<bool(const QString& message)> askContinue;
     // Étape « Arrêter » pendant la lecture (vrai : continuer) ; par défaut une boîte avec le message
@@ -81,8 +84,12 @@ public:
     void clearAll();
     void resetActions(bool append);
     void setSets(std::vector<img::ActionSet> sets); // remplace la liste, l'enregistre et la montre
-    bool loadActions(const QString& path, bool replace);
-    bool saveActions(const QString& path, int set) const;
+    // .json (Imagine) ou .atn (Photoshop, core/psd/atn.h) ; report : les étapes sans équivalent d'un .atn
+    bool loadActions(const QString& path, bool replace, img::atn::Report* report = nullptr);
+    bool saveActions(const QString& path, int set, img::atn::Report* report = nullptr) const;
+    // Les mêmes, avec leurs messages
+    bool loadFile(const QString& path, bool replace);
+    bool saveFile(const QString& path, int set);
     void setButtonMode(bool on);
     void toggleEnabled(Pos p);
     void toggleDialog(Pos p);
@@ -114,6 +121,7 @@ private:
 public:
     void fillMenu(QMenu& menu); // lignes du menu du panneau
 private:
+    void showSteps(const QString& message, QStringList steps);
     bool editAction(img::Action& a, int* set, bool isNew);
     int playStep(const img::ActionStep& s); // 0 : suite, 1 : arrêt demandé, 2 : erreur arrêtée
     void stepAdded();

@@ -9,6 +9,8 @@
 #include "core/lutexport.h"
 #include "pathdialogs.h"
 #include "pathspanel.h"
+#include "core/actions.h"
+#include "core/psd/atn.h"
 #include "core/adjust.h"
 #include "filterdialogs.h"
 #include "preferences.h"
@@ -493,6 +495,8 @@ private:
     // Menu Image
     Session* idleSession() const; // session courante, sauf pendant un tracé
     void imageSizeDialog();
+    bool playPhotoshopOp(const img::atn::Op& op);
+    std::optional<bool> playPhotoshopStep(const img::ActionStep& step); // réglages gardés d'un évènement .atn
     void canvasSizeDialog();
     void trimDialog();
     void cropToSelection();

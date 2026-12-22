@@ -9,6 +9,8 @@
 #include "theme.h"
 #include "colordialogs.h"
 #include "colorrangedialog.h"
+#include "core/base64.h"
+#include "core/psd/atn.h"
 #include "core/pdfimport.h"
 #include "core/lutexport.h"
 #include "core/acv.h"
@@ -35794,6 +35796,139 @@ private slots:
         }
         panel->clearAll();
         QVERIFY(panel->sets().empty());
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
+    // Actions Photoshop (.atn) : chargées, jouées, arrêtées à l'étape sans équivalent, réécrites
+    void photoshopActions()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(40, 40, true);
+        QTRY_VERIFY(canvas->width() > 30);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 40}, {200, 100, 50, 255});
+        s->notifyPixels(QRect(0, 0, 40, 40));
+        s->commit(QStringLiteral("Remplir"));
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        panel->clearAll();
+
+        const auto step = [](const char* command, std::vector<std::string> values = {}, bool dialog = false) {
+            img::ActionStep x;
+            x.command = command;
+            x.values = std::move(values);
+            x.hasDialog = dialog;
+            return x;
+        };
+        img::Adjustment dark{.kind = img::Adjustment::Kind::BrightnessContrast};
+        dark.brightness = -60;
+        img::Adjustment two{.kind = img::Adjustment::Kind::Posterize};
+        two.levels = 2;
+        img::psd::Writer unknown; // évènement que personne ne connaît
+        for (const int b : {0, 1, 0, 0}) unknown.u8(static_cast<uint8_t>(b));
+        unknown.tag("TEXT");
+        unknown.u32(7);
+        unknown.tag("inconnu");
+        unknown.u32(7);
+        unknown.tag("Inconnu");
+        unknown.i32(0);
+        img::ActionStep kept = step(img::kActionPhotoshopStep);
+        kept.photoshop = img::base64Encode(unknown.out);
+        img::Action a;
+        a.name = "Essai";
+        a.steps = {step("image.adjustments.invert"),
+                   step("image.adjustments.brightnessContrast", {img::smartAdjustmentValue(dark)}),
+                   step("layer.newAdjustmentLayer.posterize", {img::smartAdjustmentValue(two)}),
+                   step("layer.createClippingMask", {img::atn::kClippingOn}),
+                   step("layer.createClippingMask", {img::atn::kClippingOn}), // déjà écrêté : il le reste
+                   kept,
+                   step("layer.flattenImage")};
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("essai.atn"));
+        {
+            img::atn::Report report;
+            const auto bytes = img::atn::write({img::ActionSet{"Photoshop", {a}}}, report);
+            QVERIFY(report.own.empty());
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+        }
+        // Le compte rendu nomme l'étape gardée ; Fichier › Ouvrir reconnaît aussi ces fichiers
+        QString message;
+        QTimer::singleShot(0, &w, [&message] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                message = box->informativeText();
+                box->accept();
+            }
+        });
+        QVERIFY(w.openFile(path));
+        QCOMPARE(message, QStringLiteral("Essai › Inconnu"));
+        QCOMPARE(panel->sets().size(), size_t(1));
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), a.steps.size());
+        QCOMPARE(steps[0].label, w.command(QStringLiteral("image.adjustments.invert"))->text().remove(QLatin1Char('&')).toStdString());
+
+        QStringList asked;
+        panel->askContinue = [&asked](const QString& m) {
+            asked << m;
+            return false;
+        };
+        QVERIFY(!panel->playAction(0, 0));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY(asked[0].contains(QStringLiteral("Inconnu")));
+        QCOMPARE(s->doc().layerCount(), 2);
+        QVERIFY(s->doc().layer(1).adjustment && s->doc().layer(1).adjustment->levels == 2 && s->doc().layer(1).clipped);
+        const img::Rgba8 dark0 = s->doc().layer(0).pixels.pixel(5, 5);
+        QVERIFY(dark0.r < 55 && dark0.g < 155 && dark0.b < 205 && dark0.b > dark0.r); // négatif, puis assombri
+
+        // Éteinte, l'étape gardée n'arrête plus rien
+        panel->toggleEnabled({0, 0, 5});
+        panel->askContinue = [&asked](const QString& m) {
+            asked << m;
+            return true;
+        };
+        QVERIFY(panel->playAction(0, 0, 5));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(s->doc().layerCount(), 1);
+        const QString copy = dir.filePath(QStringLiteral("copie.atn"));
+        QVERIFY(panel->saveFile(copy, 0));
+        const auto before = panel->sets();
+        QVERIFY(panel->loadActions(copy, true));
+        QCOMPARE(panel->sets(), before);
+        QFile bad(dir.filePath(QStringLiteral("coupe.atn")));
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write(QByteArray("\0\0\0\x10\0\0\0\x09abcdef", 14));
+        bad.close();
+        QVERIFY(!panel->loadActions(bad.fileName(), true));
+        QCOMPARE(panel->sets(), before);
+
+        // Évènements sans commande de menu : calque, couleurs, sélection, remplissage
+        using Op = img::atn::Op;
+        const auto op = [&step](Op o) { return step(img::kActionPhotoshopStep, {img::atn::value(o)}); };
+        QVERIFY(w.command(QStringLiteral("layer.new.layerViaCopy"))->isEnabled());
+        asked.clear();
+        QVERIFY(panel->playSteps({
+            step("layer.new.layerViaCopy"),
+            op({.kind = Op::Kind::SetLayer, .v = {50, double(img::BlendMode::Multiply)}, .text = "Haut"}),
+            op({.kind = Op::Kind::Color, .v = {0, 0, 1, 0}}),
+            op({.kind = Op::Kind::SelectLayer, .v = {Op::Below}}),
+            op({.kind = Op::Kind::Select, .v = {0, 25, 25, 75, 75, 1}}),
+            op({.kind = Op::Kind::Fill, .v = {'f', 100, double(img::BlendMode::Normal), 0}}),
+            op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Haut"}),
+            op({.kind = Op::Kind::ShowLayer, .v = {0}}),
+        }));
+        QVERIFY(asked.isEmpty());
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(s->doc().active(), 1);
+        QCOMPARE(s->doc().layer(1).name, std::string("Haut"));
+        QVERIFY(s->doc().layer(1).blend == img::BlendMode::Multiply && s->doc().layer(1).opacity == 127 && !s->doc().layer(1).visible);
+        QCOMPARE(s->doc().layer(0).pixels.pixel(20, 20), (img::Rgba8{0, 255, 0, 255}));
+        QVERIFY(s->doc().layer(0).pixels.pixel(5, 5) != (img::Rgba8{0, 255, 0, 255}));
+        QVERIFY(panel->playSteps({op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Absent"})})); // signalée, puis Continuer
+        QCOMPARE(asked.size(), 1);
         panel->setSets(ActionsPanel::defaultSets());
     }
 

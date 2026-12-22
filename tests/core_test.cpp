@@ -135,6 +135,8 @@
 #include "core/autoalign.h"
 #include "core/direct.h"
 #include "core/focusstack.h"
+#include "core/psd/atn.h"
+#include "core/smartadjustment.h"
 #include "core/panorama.h"
 #include "core/lens.h"
 #include "core/liquify.h"
@@ -15602,6 +15604,294 @@ static void testActionsModel()
     CHECK(batchFileName({P{BatchName::Text, "a:b?"}}, "x", "", 1, date, {false, true, false}) == "a_b?");
 }
 
+// Actions Photoshop (.atn) : lecture des versions 12 et 16, évènements traduits, étapes gardées à l'identique
+static void testActionsAtn()
+{
+    using psd::Descriptor;
+    using psd::Value;
+    using psd::Writer;
+    const auto file = [](const std::vector<std::vector<uint8_t>>& items, uint32_t version = 16, int sets = 1) {
+        Writer w;
+        w.u32(version);
+        for (int k = 0; k < sets; ++k) {
+            psd::writeUnicode(w, "Été " + std::to_string(k + 1), true);
+            w.u8(1);
+            w.u32(1);
+            w.u16(4); // F4, Maj, couleur Orange
+            w.u8(1);
+            w.u8(0);
+            w.u16(2);
+            psd::writeUnicode(w, "Essai", true);
+            w.u8(1);
+            w.u32(static_cast<uint32_t>(items.size()));
+            for (const auto& i : items) w.bytes(i);
+        }
+        return w.out;
+    };
+    const auto item = [](std::string_view event, const std::optional<Descriptor>& d = {}, std::string_view label = "Étape", bool enabled = true, bool dialog = false) {
+        Writer w;
+        w.u8(1);
+        w.u8(enabled);
+        w.u8(dialog);
+        w.u8(0);
+        if (event.size() == 4) w.tag("long");
+        else w.tag("TEXT"), w.u32(static_cast<uint32_t>(event.size()));
+        w.tag(event);
+        w.u32(static_cast<uint32_t>(label.size()));
+        w.tag(label);
+        w.i32(d ? -1 : 0);
+        if (d) psd::writeDescriptor(w, *d);
+        return w.out;
+    };
+    const auto ref = [](const char* kind, std::initializer_list<const char*> ids) {
+        Writer w;
+        w.u32(1);
+        w.tag(kind);
+        psd::writeUnicode(w, "", true);
+        for (const char* id : ids) w.u32(0), w.tag(id);
+        Value v;
+        v.type = Value::Type::Reference;
+        v.raw = w.out;
+        return v;
+    };
+    const auto px = [](double v) { return Value::unit("#Pxl", v); };
+    const auto object = [] { return Descriptor(); };
+    atn::Report report;
+    const auto one = [&](const std::vector<uint8_t>& i) {
+        const auto sets = atn::read(file({i}), report);
+        CHECK(sets.size() == 1 && sets[0].actions.size() == 1 && sets[0].actions[0].steps.size() == 1);
+        return sets.empty() ? ActionStep{} : sets[0].actions[0].steps[0];
+    };
+
+    // Le fichier relu puis réécrit garde les étapes à l'octet près, qu'elles aient un équivalent ou non
+    Descriptor levels;
+    Descriptor channel("LvlA");
+    channel.with("Chnl", ref("Enmr", {"Chnl", "Chnl", "Cmps"})).with("Gmm ", Value::dbl(1.5));
+    levels.with("Adjs", Value::listOf({Value::obj(channel)}));
+    Descriptor brush;
+    brush.with("null", ref("Clss", {"PbTl"}));
+    const std::vector<std::vector<uint8_t>> items = {
+        item("Invr"), item("Lvls", levels), item("GsnB", object().with("Rds ", px(4.5)), "Gaussian Blur", false, true),
+        item("jeNeSaisQuoi", object().with("Vl  ", Value::integer(3)), "Mystère"), item("slct", brush, "Sélection"),
+    };
+    const auto bytes = file(items);
+    CHECK(atn::matches(bytes));
+    auto sets = atn::read(bytes, report);
+    CHECK(sets.size() == 1 && sets[0].name == "Été 1" && report.error.empty());
+    if (sets.size() != 1 || sets[0].actions.size() != 1 || sets[0].actions[0].steps.size() != items.size()) return;
+    {
+        const Action& a = sets[0].actions[0];
+        CHECK(a.name == "Essai" && a.functionKey == 4 && a.shift && !a.ctrl && a.color == 2);
+        CHECK(a.steps[0].command == "image.adjustments.invert" && a.steps[0].enabled && !a.steps[0].dialog);
+        const auto tone = storedSmartAdjustment(a.steps[1].values);
+        CHECK(a.steps[1].command == "image.adjustments.levels" && tone && tone->kind == Adjustment::Kind::Levels);
+        CHECK(a.steps[2].command == "filter.blur.gaussianBlur" && !a.steps[2].enabled && a.steps[2].dialog && a.steps[2].hasDialog);
+        CHECK(std::ranges::find(a.steps[2].values, "s:4.5") != a.steps[2].values.end());
+        CHECK(a.steps[3].command == kActionPhotoshopStep && a.steps[3].enabled && a.steps[3].label == "Mystère");
+        // Le choix d'un outil ne change pas l'image : gardé, éteint, et non signalé
+        CHECK(a.steps[4].command == kActionPhotoshopStep && !a.steps[4].enabled);
+        CHECK(report.kept.size() == 1 && report.kept[0].action == "Essai" && report.kept[0].step == "Mystère");
+    }
+    CHECK(actionsFromJson(actionsToJson(sets)) == sets);
+    for (size_t k = 0; k < items.size(); ++k) {
+        const auto raw = base64Decode(sets[0].actions[0].steps[k].photoshop);
+        auto expected = items[k];
+        expected[1] = expected[2] = 0; // marques « activée » et « boîte » : celles de l'étape
+        CHECK(raw && *raw == expected);
+    }
+    {
+        // Seules les marques « activée » et « boîte » suivent le panneau
+        sets[0].actions[0].steps[3].enabled = false;
+        atn::Report written;
+        const auto out = atn::write(sets, written);
+        CHECK(written.own.empty());
+        const auto again = atn::read(out, report);
+        CHECK(again == sets && report.kept.size() == 1);
+        CHECK(atn::write(again, written) == out);
+    }
+
+    // Plusieurs ensembles à la suite, fichier coupé, nombres absurdes
+    CHECK(atn::read(file({item("Invr")}, 16, 3), report).size() == 3);
+    for (size_t n = 0; n < bytes.size(); ++n) {
+        const auto cut = atn::read(std::span(bytes).first(n), report);
+        CHECK(cut.empty() && !report.error.empty());
+    }
+    {
+        Writer w;
+        w.u32(16);
+        psd::writeUnicode(w, "x", true);
+        w.u8(0);
+        w.u32(0xffffffff);
+        CHECK(atn::read(w.out, report).empty() && !report.error.empty());
+        CHECK(!atn::matches(std::span(w.out).first(3)));
+    }
+
+    // Version 12 : codes seuls dans les descripteurs, noms en Latin-1 ; réécrite en version 16
+    {
+        Writer w;
+        w.u8(0);
+        w.u8(1);
+        w.u8(0);
+        w.u8(0);
+        w.tag("long");
+        w.tag("Fthr");
+        w.u32(4);
+        w.bytes(std::vector<uint8_t>{0xc9, 't', 'a', 't'});
+        w.i32(-1);
+        w.u32(1);
+        w.tag("Rds ");
+        w.tag("UntF");
+        w.tag("#Pxl");
+        w.f64(6);
+        auto old = atn::read(file({w.out}, 12), report);
+        CHECK(old.size() == 1);
+        if (old.size() == 1) {
+            const ActionStep& s = old[0].actions[0].steps[0];
+            CHECK(s.command == "select.modify.feather" && s.values == std::vector<std::string>{"s:6"} && s.label == "État");
+            atn::Report written;
+            CHECK(atn::read(atn::write(old, written), report) == old);
+        }
+        // Une référence de l'ancienne forme se relit aussi
+        Writer d;
+        d.u8(0);
+        d.u8(1);
+        d.u8(0);
+        d.u8(0);
+        d.tag("long");
+        d.tag("setd");
+        d.u32(0);
+        d.i32(-1);
+        d.u32(2);
+        d.tag("null");
+        d.tag("obj ");
+        d.u32(1);
+        d.tag("prop");
+        d.tag("Chnl");
+        d.tag("fsel");
+        d.tag("T   ");
+        d.tag("enum");
+        d.tag("Ordn");
+        d.tag("Al  ");
+        old = atn::read(file({d.out}, 12), report);
+        CHECK(old.size() == 1 && old[0].actions[0].steps[0].command == "select.all");
+    }
+
+    // Quelques évènements et ce qu'ils deviennent
+    CHECK(one(item("invert")).command == "image.adjustments.invert");
+    CHECK(one(item("setd", object().with("null", ref("prop", {"Chnl", "fsel"})).with("T   ", Value::enumeration("Ordn", "None")))).command == "select.deselect");
+    CHECK(one(item("Mk  ", object().with("null", ref("Clss", {"Lyr "})).with("Usng", Value::obj(std::move(Descriptor("Lyr ").with("Nm  ", Value::str("Ciel"))))))).values ==
+          std::vector<std::string>{"l:Ciel"});
+    // Une couche en plus dans le descripteur : Imagine ne la jouerait pas, l'étape est gardée
+    CHECK(one(item("Mk  ", object().with("null", ref("Clss", {"Lyr "})).with("Usng", Value::obj(std::move(Descriptor("Lyr ").with("Opct", Value::unit("#Prc", 50))))))).command ==
+          kActionPhotoshopStep);
+    CHECK(one(item("Rtte", object().with("null", ref("Enmr", {"Dcmn", "Ordn", "Frst"})).with("Angl", Value::unit("#Ang", -90)))).command == "image.imageRotation.90ccw");
+    CHECK(one(item("Rtte", object().with("null", ref("Enmr", {"Lyr ", "Ordn", "Trgt"})).with("Angl", Value::unit("#Ang", 90)))).command == "edit.transform.rotate90Cw");
+    CHECK(one(item("Rtte", object().with("Angl", Value::unit("#Ang", 12)))).command == kActionPhotoshopStep);
+    CHECK(one(item("GrpL", object().with("null", ref("Enmr", {"Lyr ", "Ordn", "Trgt"})))).values == std::vector<std::string>{atn::kClippingOn});
+    CHECK(one(item("Ungr")).values == std::vector<std::string>{atn::kClippingOff});
+    CHECK(one(item("MrgV", object().with("Dplc", Value::boolean(true)))).command == kActionPhotoshopStep);
+    CHECK(one(item("Lvls", object().with("Auto", Value::boolean(true)))).command == "image.autoTone");
+    {
+        const ActionStep asked = one(item("GsnB"));
+        CHECK(asked.command == "filter.blur.gaussianBlur" && asked.dialog && asked.values.empty());
+        const ActionStep stop = one(item("Stop", object().with("Msge", Value::str("Bonjour")).with("Cntn", Value::boolean(true))));
+        CHECK(stop.command == kActionStopCommand && stop.values == (std::vector<std::string>{"1", "Bonjour"}));
+    }
+
+    // Évènements sans commande de menu, qu'Imagine joue lui-même
+    {
+        using Op = atn::Op;
+        const auto op = [&](const std::vector<uint8_t>& i) {
+            const ActionStep s = one(i);
+            CHECK(s.command == kActionPhotoshopStep && report.kept.empty());
+            const auto o = atn::op(s.values);
+            CHECK(o && atn::op({atn::value(*o)}) == o);
+            return o.value_or(Op{});
+        };
+        const Value layer = ref("Enmr", {"Lyr ", "Ordn", "Trgt"});
+        Op o = op(item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("Opct", Value::unit("#Prc", 40)).with("Md  ", Value::enumeration("BlnM", "Mltp")).with("Nm  ", Value::str("Ombre | 1")))))));
+        CHECK(o.kind == Op::Kind::SetLayer && o.v[0] == 40 && o.v[1] == double(BlendMode::Multiply) && o.text == "Ombre | 1");
+        o = op(item("slct", object().with("null", ref("Enmr", {"Lyr ", "Ordn", "Bckw"})).with("MkVs", Value::boolean(false))));
+        CHECK(o.kind == Op::Kind::SelectLayer && o.v[0] == Op::Below);
+        o = op(item("Fl  ", object().with("Usng", Value::enumeration("FlCn", "Gry ")).with("Opct", Value::unit("#Prc", 30)).with("Md  ", Value::enumeration("BlnM", "Scrn"))));
+        CHECK(o.kind == Op::Kind::Fill && o.v[0] == 'g' && o.v[1] == 30 && o.v[2] == double(BlendMode::Screen) && o.v[3] == 0);
+        o = op(item("setd", object().with("null", ref("prop", {"Clr ", "BckC"})).with("T   ", Value::obj(std::move(Descriptor("RGBC").with("Rd  ", Value::dbl(255)).with("Grn ", Value::dbl(0)).with("Bl  ", Value::dbl(0)))))));
+        CHECK(o.kind == Op::Kind::Color && o.v[0] == 1 && o.v[1] == 1 && o.v[2] == 0);
+        CHECK(op(item("Rset", object().with("null", ref("prop", {"Clr ", "Clrs"})))).kind == Op::Kind::DefaultColors);
+        o = op(item("setd", object().with("null", ref("prop", {"Chnl", "fsel"})).with("T   ", Value::obj(std::move(Descriptor("Rctn").with("Top ", px(1)).with("Left", px(2)).with("Btom", px(5)).with("Rght", px(9)))))));
+        CHECK(o.kind == Op::Kind::Select && o.v == (std::array<double, 6>{0, 1, 2, 5, 9, 0}));
+        CHECK(op(item("Mk  ", object().with("null", ref("Clss", {"SnpS"})).with("Usng", Value::enumeration("HstS", "MrgL")))).v[0] == 1);
+        // Un réglage de plus, ou un contenu qu'Imagine ne sait pas : gardé
+        CHECK(one(item("Fl  ", object().with("Usng", Value::enumeration("FlCn", "Ptrn")))).values.empty() && report.kept.size() == 1);
+        CHECK(one(item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("PrsT", Value::boolean(true))))))).values.empty());
+        for (const char* bad : {"x:op=", "x:op=99;0;0;0;0;0;0|", "x:op=0;0;300;0;0;0;0|", "x:op=0;1|a", "x:op=0;nan;0;0;0;0;0|"}) CHECK(!atn::op({bad}));
+        const ActionStep fit = one(item("3caa3434-cb67-11d1-bc43-0060b0a13dc4", std::move(Descriptor("cjsp").with("Hght", px(80)).with("Wdth", px(120)).with("limit", Value::boolean(true)))));
+        CHECK(fit.command == "file.automate.fitImage" && fit.values == (std::vector<std::string>{"s:120", "s:80", "b:1"}));
+    }
+
+    // Les réglages écrits par Imagine se relisent tels quels
+    const auto keep = [&](const Adjustment& a, const char* command) {
+        ActionStep s;
+        s.command = command;
+        s.values = {smartAdjustmentValue(a)};
+        atn::Report written;
+        const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+        CHECK(written.own.empty() && report.kept.empty() && back.size() == 1);
+        if (back.size() != 1) return;
+        CHECK(back[0].actions[0].steps[0].command == command);
+        CHECK(back[0].actions[0].steps[0].values == s.values);
+    };
+    Adjustment balance{.kind = Adjustment::Kind::ColorBalance};
+    balance.balance[1] = {10, -20, 30};
+    keep(balance, "image.adjustments.colorBalance");
+    Adjustment mixer{.kind = Adjustment::Kind::ChannelMixer};
+    mixer.mixer[0] = {0.5f, 0.25f, 0.25f, 0.1f};
+    keep(mixer, "image.adjustments.channelMixer");
+    Adjustment inks{.kind = Adjustment::Kind::SelectiveColor};
+    inks.selective[1] = {5, -6, 7, -8};
+    inks.relative = false;
+    keep(inks, "layer.newAdjustmentLayer.selectiveColor");
+    Adjustment light{.kind = Adjustment::Kind::BrightnessContrast};
+    light.brightness = 40;
+    light.contrast = -10;
+    keep(light, "layer.newAdjustmentLayer.brightnessContrast");
+    keep({.kind = Adjustment::Kind::BlackWhite}, "image.adjustments.blackWhite");
+    keep({.kind = Adjustment::Kind::Threshold}, "image.adjustments.threshold");
+    keep({.kind = Adjustment::Kind::Posterize}, "image.adjustments.posterize");
+    keep({.kind = Adjustment::Kind::Vibrance}, "image.adjustments.vibrance");
+    keep({.kind = Adjustment::Kind::Exposure}, "image.adjustments.exposure");
+
+    // Une commande que Photoshop n'a pas : écrite pour Imagine, signalée, relue entière
+    {
+        ActionStep s{"image.adjustments.grain", "Grain", true, false, true, {"s:3"}, {"Intensité : 3"}};
+        atn::Report written;
+        const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+        CHECK(written.own == std::vector<std::string>{"y › Grain"});
+        CHECK(back.size() == 1 && back[0].actions[0].steps[0] == s && report.kept.empty());
+    }
+
+    // Taille de l'image et de la zone de travail
+    {
+        auto s = atn::imageSize(one(item("ImgS", object().with("Wdth", Value::unit("#Prc", 50)).with("Intr", Value::enumeration("Intp", "Blnr")))).values);
+        CHECK(s && s->percent && s->method == Resample::Bilinear);
+        auto to = atn::resolve(*s, 400, 300, 72);
+        CHECK(to.width == 200 && to.height == 150 && to.resolution == 72);
+        // La résolution seule : sans interpolation les pixels restent, avec elle la taille d'impression reste
+        s = atn::imageSize(one(item("ImgS", object().with("Rslt", Value::unit("#Rsl", 144)))).values);
+        to = atn::resolve(*s, 400, 300, 72);
+        CHECK(!s->method && to.width == 400 && to.resolution == 144);
+        s = atn::imageSize(one(item("ImgS", object().with("Rslt", Value::unit("#Rsl", 144)).with("Intr", Value::enumeration("Intp", "Bcbc")))).values);
+        to = atn::resolve(*s, 400, 300, 72);
+        CHECK(to.width == 800 && to.height == 600 && to.resolution == 144);
+        // Zone de travail : sans ancrage en haut à gauche ; une seule clé, l'autre axe au centre
+        auto c = atn::canvasSize(one(item("CnvS", object().with("Rltv", Value::boolean(true)).with("Wdth", px(20)).with("Hght", px(10)))).values);
+        CHECK(c && atn::resolve(*c, 100, 100) == (Rect{0, 0, 120, 110}));
+        c = atn::canvasSize(one(item("CnvS", object().with("Wdth", px(200)).with("Hght", px(100)).with("Hrzn", Value::enumeration("HrzL", "Cntr"))
+                                                 .with("canvasExtensionColorType", Value::enumeration("canvasExtensionColorType", "Wht ")))).values);
+        CHECK(c && c->color == 'w' && atn::resolve(*c, 100, 100) == (Rect{-50, 0, 200, 100}));
+    }
+}
+
 static void testStyleTiles()
 {
     Document d(1500, 1100);
@@ -29851,6 +30141,7 @@ int main()
     testLayerStyleMeasures();
     testStyleTiles();
     testActionsModel();
+    testActionsAtn();
     testSwatchAcb();
     testSwatchAcoRoundTrip();
     testSwatchAseGroups();
