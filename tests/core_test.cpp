@@ -17185,6 +17185,16 @@ static void testActionsAtn()
     Adjustment mixer{.kind = Adjustment::Kind::ChannelMixer};
     mixer.mixer[0] = {0.5f, 0.25f, 0.25f, 0.1f};
     keep(mixer, "image.adjustments.channelMixer");
+    // Par encres : les quatre sorties, chacune avec sa part de noir et sa constante ; monochrome, une seule
+    mixer = {.kind = Adjustment::Kind::ChannelMixer, .toneSpace = Adjustment::ToneSpace::Cmyk};
+    mixer.inkMixer[0] = {0.5f, 0.25f, 0, 0.1f, -0.05f};
+    mixer.inkMixer[3] = {-2, 0, 2, 1.01f, 0.5f};
+    keep(mixer, "image.adjustments.channelMixer");
+    keep(mixer, "layer.newAdjustmentLayer.channelMixer");
+    mixer = {.kind = Adjustment::Kind::ChannelMixer, .toneSpace = Adjustment::ToneSpace::Cmyk};
+    mixer.monochrome = true;
+    mixer.inkMixer[0] = {0.4f, 0.4f, 0.2f, 1, 0};
+    keep(mixer, "image.adjustments.channelMixer");
     // Les couches d'un document CMJN ou Lab ont leurs propres noms
     Adjustment tones{.kind = Adjustment::Kind::Levels, .toneSpace = Adjustment::ToneSpace::Cmyk};
     tones.levelsChannels[1].inBlack = 51 / 255.f;

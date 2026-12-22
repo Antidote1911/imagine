@@ -481,20 +481,36 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
     } else if (cls == "ChnM") {
         a.kind = Adjustment::Kind::ChannelMixer;
         a.monochrome = d.flag("Mnch", false);
+        if (d.get("Lght")) return std::nullopt; // composantes Lab
+        // Un document CMJN : ses quatre encres, chacune faite des quatre autres. PhotoCraft ne lit que les couleurs ; les clés
+        // des encres sont celles de Niveaux et de Correction sélective (à vérifier dans Photoshop)
+        const auto* gray = d.obj("Gry ");
+        const auto inks = [](const Descriptor& e) { return std::ranges::any_of(kCmyk, [&](const char* k) { return e.get(k) != nullptr; }); };
+        if (a.monochrome ? gray && inks(*gray) : inks(d)) {
+            if (std::ranges::any_of(kRgb, [&](const char* k) { return d.get(k) != nullptr; })) return std::nullopt;
+            a.toneSpace = Adjustment::ToneSpace::Cmyk;
+            const auto row = [&](const Descriptor& e, std::array<float, 5>& out) {
+                for (size_t k = 0; k < 4; ++k) out[k] = within(num(e, kCmyk[k], 0), -200, 200) / 100;
+                out[4] = within(num(e, "Cnst", 0), -200, 200) / 100;
+            };
+            if (a.monochrome) row(*gray, a.inkMixer[0]);
+            else
+                for (size_t k = 0; k < 4; ++k)
+                    if (const auto* e = d.obj(kCmyk[k])) row(*e, a.inkMixer[k]);
+            return a;
+        }
         const auto row = [&](const Descriptor& e, std::array<float, 4>& out) {
             for (size_t k = 0; k < 3; ++k) out[k] = within(num(e, kRgb[k], 0), -200, 200) / 100;
             out[3] = within(num(e, "Cnst", 0), -200, 200) / 100;
         };
         if (a.monochrome) {
-            const auto* e = d.obj("Gry ");
-            if (!e) return std::nullopt;
-            row(*e, a.mixer[0]);
+            if (!gray) return std::nullopt;
+            row(*gray, a.mixer[0]);
             a.mixer[1] = a.mixer[2] = a.mixer[0];
         } else
             for (size_t k = 0; k < 3; ++k)
                 if (const auto* e = d.obj(kRgb[k])) row(*e, a.mixer[k]);
-        for (const char* key : {"Cyn ", "Mgnt", "Yllw", "Blck", "Lght"})
-            if (d.get(key)) return std::nullopt; // couches d'un autre mode
+        if (d.get("Cyn ") || d.get("Mgnt") || d.get("Yllw") || d.get("Blck")) return std::nullopt; // couches d'un autre mode
     } else if (cls == "SlcC") {
         a.kind = Adjustment::Kind::SelectiveColor;
         a.relative = d.enumValue("Mthd") != "Absl";
@@ -566,7 +582,19 @@ std::optional<Descriptor> adjustmentTo(const Adjustment& a)
         d.with("useTint", Value::boolean(a.bwTint)).with("tintColor", Value::obj(colorToDesc(a.tintColor)));
         break;
     case K::ChannelMixer: {
-        if (a.toneSpace != Adjustment::ToneSpace::Rgb) return std::nullopt;
+        if (a.toneSpace == Adjustment::ToneSpace::Lab) return std::nullopt;
+        if (a.toneSpace == Adjustment::ToneSpace::Cmyk) {
+            const auto row = [&](const std::array<float, 5>& m) {
+                Descriptor e("ChMx");
+                for (size_t k = 0; k < 4; ++k) e.with(kCmyk[k], percent(std::round(m[k] * 100)));
+                return Value::obj(std::move(e.with("Cnst", percent(std::round(m[4] * 100)))));
+            };
+            if (a.monochrome) d.with("Gry ", row(a.inkMixer[0]));
+            else
+                for (size_t k = 0; k < 4; ++k) d.with(kCmyk[k], row(a.inkMixer[k]));
+            d.with("Mnch", Value::boolean(a.monochrome));
+            break;
+        }
         const auto row = [&](const std::array<float, 4>& m) {
             Descriptor e("ChMx");
             for (size_t k = 0; k < 3; ++k) e.with(kRgb[k], percent(std::round(m[k] * 100)));
