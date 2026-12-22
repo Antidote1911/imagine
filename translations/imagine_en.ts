@@ -24104,6 +24104,10 @@ Do you want to continue?</translation>
         <source>Le fichier ne contient pas de filtre personnalisé ACF valide.</source>
         <translation>This file does not contain a valid ACF custom filter.</translation>
     </message>
+    <message>
+        <source>Suppr retire l’épingle choisie, les flèches la déplacent (Maj : de 10 px).</source>
+        <translation>Delete removes the selected pin; the arrow keys move it (Shift: by 10 px).</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

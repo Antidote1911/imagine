@@ -251,6 +251,7 @@ std::optional<QCursor> CanvasWidget::shapeBoxCursor(QPointF pos) const
 
 void CanvasWidget::paintShapeBox(QPainter& p)
 {
+    if (objectControlsHidden_) return;
     const auto box = shapeBox();
     const auto widgets = cornerWidgets();
     if (!box && widgets.empty()) return;

@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QListWidget>
 #include <QPainter>
+#include <QPointer>
 #include <QPushButton>
 #include <QSettings>
 #include <QShortcut>
@@ -189,6 +190,10 @@ QPointF rotate(QPointF p, double angle)
 class GalleryEditor : public QObject {
 public:
     GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bounds, int first);
+    ~GalleryEditor() override
+    {
+        if (view_) view_->hideObjectControls(false);
+    }
     FilterFn filter() const { return gallery_.filter(bounds_); }
     void remember() const
     {
@@ -205,12 +210,13 @@ public:
 
 private:
     AdjustDialog& dlg_;
-    CanvasWidget* view_;
+    QPointer<CanvasWidget> view_;
     img::Rect bounds_;
     int kind_;
     Gallery gallery_;
     bool pinsVisible_ = QSettings().value(QStringLiteral("view/editPins"), true).toBool();
-    bool syncing_ = false;
+    bool syncing_ = false, space_ = false;
+    std::optional<QPointF> pan_; // Espace : le point de l'image tenu par la main
     QLineEdit* state_ = nullptr;
     QWidget* overlay_ = nullptr;
     QListWidget* list_ = nullptr;
@@ -269,8 +275,32 @@ private:
 
     bool eventFilter(QObject*, QEvent* e) override
     {
+        if (e->type() == QEvent::KeyRelease && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Space && !static_cast<QKeyEvent*>(e)->isAutoRepeat()) space_ = false;
+        if (e->type() == QEvent::WindowDeactivate) space_ = false;
         if (e->type() != QEvent::KeyPress) return false;
-        const int key = static_cast<QKeyEvent*>(e)->key();
+        const auto* k = static_cast<QKeyEvent*>(e);
+        const int key = k->key();
+        // Vue : Espace tient la main, Ctrl+plus, moins, 0 et 1 zooment, comme sans la boîte
+        if (view_ && key == Qt::Key_Space) {
+            space_ = true;
+            return true;
+        }
+        if (view_ && (k->modifiers() & Qt::ControlModifier)) {
+            if (key == Qt::Key_Plus || key == Qt::Key_Equal) view_->zoomStep(true);
+            else if (key == Qt::Key_Minus) view_->zoomStep(false);
+            else if (key == Qt::Key_0) view_->fitToWindow();
+            else if (key == Qt::Key_1) view_->zoomActual();
+            else return false;
+            return true;
+        }
+        // Flèches : l'épingle choisie d'un pixel du document (Maj : 10), dans le sens de l'écran
+        const QPointF arrow = key == Qt::Key_Left ? QPointF(-1, 0) : key == Qt::Key_Right ? QPointF(1, 0) : key == Qt::Key_Up ? QPointF(0, -1) : key == Qt::Key_Down ? QPointF(0, 1) : QPointF();
+        if (view_ && !arrow.isNull() && !before_ && pinsVisible_ && effect().enabled && kind_ != Path) {
+            const QPointF step = view_->viewRotation().inverted().map(arrow) - view_->viewRotation().inverted().map(QPointF());
+            pin().pos = fraction(doc(pin().pos) + step * (k->modifiers() & Qt::ShiftModifier ? 10 : 1));
+            sync(true);
+            return true;
+        }
         if (!before_ && (key == Qt::Key_PageDown || key == Qt::Key_PageUp) && effect().pins.size() > 1) {
             auto& e = effect();
             const size_t count = e.pins.size();
@@ -424,11 +454,19 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
     if (view_) {
         overlay_ = imagepick::attachDrag(&dlg, {
             [this] { return pinsVisible_ && effect().enabled; },
-            [this](QPointF p, Qt::KeyboardModifiers) { press(p); },
-            [this](QPointF p) { move(p); },
-            [this](QPointF) { held_ = {}; before_.reset(); },
+            [this](QPointF p, Qt::KeyboardModifiers m) {
+                dlg_.setFocus(); // les flèches, Suppr et Page suivante vont à l'épingle, plus à un curseur
+                if (space_) pan_ = p;
+                else if (!(m & Qt::ControlModifier)) press(p); // Ctrl : les épingles laissent le clic (PhotoCraft)
+            },
+            [this](QPointF p) {
+                if (pan_) view_->panBy(screen(p) - screen(*pan_));
+                else move(p);
+            },
+            [this](QPointF) { held_ = {}; before_.reset(); pan_.reset(); },
             [this](QPainter& p) { if (pinsVisible_ && effect().enabled) paint(p); },
-            [this](QPointF p) { return cursor(p); }});
+            [this](QPointF p) { return space_ || pan_ ? Qt::OpenHandCursor : cursor(p); }});
+        view_->hideObjectControls(true);
         if (overlay_) connect(view_, &CanvasWidget::viewChanged, overlay_, qOverload<>(&QWidget::update));
     }
     dlg.installEventFilter(this);
@@ -462,6 +500,8 @@ void GalleryEditor::sync(bool changed)
     choice_->setCurrentIndex(int(e.selected));
     remove_->setEnabled(e.pins.size() > 1);
     amount_.label->setText(kind_ == Spin ? QObject::tr("Angle du flou :") : kind_ == Path ? QObject::tr("Vitesse :") : QObject::tr("Flou :"));
+    amount_.field->setAccessibleName(amount_.label->text());
+    amount_.slider->setAccessibleName(amount_.label->text());
     amount_.field->setSuffix(kind_ == Spin ? QStringLiteral(" °") : kind_ == Path ? QStringLiteral(" %") : QObject::tr(" px"));
     amount_.slider->setMaximum(maximum());
     amount_.field->setMaximum(maximum());
@@ -477,6 +517,8 @@ void GalleryEditor::sync(bool changed)
     else if (kind_ == Spin) hint_->setText(QObject::tr("Cliquez pour ajouter une ellipse. Déplacez ses poignées pour la redimensionner ou la tourner."));
     else if (kind_ == Tilt) hint_->setText(QObject::tr("Les lignes pleines délimitent la zone nette, les pointillés règlent la transition. Les deux points orientent la bande."));
     else hint_->setText(QObject::tr("Glissez pour tracer le flou. Maj + clic ajoute un point au tracé."));
+    if (pinsVisible_ && e.enabled && kind_ != Tilt && kind_ != Path)
+        hint_->setText(hint_->text() + u' ' + QObject::tr("Suppr retire l’épingle choisie, les flèches la déplacent (Maj : de 10 px)."));
     syncing_ = false;
     if (overlay_) overlay_->update();
     if (changed) dlg_.changed();

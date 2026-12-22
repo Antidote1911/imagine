@@ -43218,6 +43218,37 @@ private slots:
             QCOMPARE(pins->currentIndex(), 1);
             QVERIFY(remove->isEnabled());
             QCOMPARE(amount->value(), 0.); // la nouvelle épingle reprend l'intensité de la précédente
+            // Les flèches déplacent l'épingle choisie dans le sens de l'écran, ici tourné de 90° ; Ctrl + clic ne la touche pas
+            const auto pinAt = [dlg](int i) {
+                const auto text = dlg->findChild<QLineEdit*>("blurGalleryState")->text();
+                const auto pin = QJsonDocument::fromJson(text.toUtf8()).object()["effects"].toArray()[0].toObject()["pins"].toArray()[i].toArray();
+                return QPointF(pin[0].toDouble() * 240, pin[1].toDouble() * 160);
+            };
+            const QPointF was = pinAt(1);
+            QTest::keyClick(dlg, Qt::Key_Down);
+            QTest::keyClick(dlg, Qt::Key_Down, Qt::ShiftModifier);
+            QVERIFY(QLineF(pinAt(1), was + QPointF(11, 0)).length() < 0.01);
+            QTest::keyClick(dlg, Qt::Key_Up);
+            QTest::keyClick(dlg, Qt::Key_Up, Qt::ShiftModifier);
+            QVERIFY(QLineF(pinAt(1), was).length() < 0.01);
+            imagepick::dragAt(dlg, at({60, 120}), at({70, 120}), Qt::ControlModifier);
+            QCOMPARE(pins->count(), 2);
+            // Vue : Ctrl+1, Ctrl+plus, puis Espace et le bouton du milieu qui la déplacent
+            QTest::keyClick(dlg, Qt::Key_1, Qt::ControlModifier);
+            QCOMPARE(canvas->zoom(), 1.);
+            QTest::keyClick(dlg, Qt::Key_Plus, Qt::ControlModifier);
+            QCOMPARE(canvas->zoom(), 2.);
+            QPoint home = at({120, 80});
+            QTest::keyPress(dlg, Qt::Key_Space);
+            imagepick::dragAt(dlg, at({60, 120}), at({60, 120}) + QPoint(20, -10));
+            QTest::keyRelease(dlg, Qt::Key_Space);
+            QVERIFY((at({120, 80}) - home - QPoint(20, -10)).manhattanLength() <= 2);
+            QTest::mousePress(overlay, Qt::MiddleButton, {}, QPoint(100, 100));
+            QTest::mouseMove(overlay, QPoint(80, 110));
+            QTest::mouseRelease(overlay, Qt::MiddleButton, {}, QPoint(80, 110));
+            QVERIFY((at({120, 80}) - home).manhattanLength() <= 2);
+            QCOMPARE(pins->count(), 2);
+            canvas->zoomTo(2, QPointF(canvas->rect().center()));
             amount->setValue(30);
             QTest::keyClick(dlg, Qt::Key_PageUp);
             QCOMPARE(amount->value(), 0.);

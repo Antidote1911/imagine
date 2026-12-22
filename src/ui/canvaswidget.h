@@ -103,6 +103,12 @@ public:
     void zoomStep(bool in, QPointF anchor);
     void zoomStep(bool in); // autour du pointeur s'il survole la vue, sinon du centre
     void zoomActual();
+    // Une boîte qui se règle sur l'image (Galerie d'effets de flou) cache le cadre et les poignées du calque
+    void hideObjectControls(bool on)
+    {
+        objectControlsHidden_ = on;
+        update();
+    }
     void fitToWindow();
     QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
     bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
@@ -652,6 +658,7 @@ private:
     // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
     int moveControlAt(QPointF pos) const;
     void paintMoveControls(QPainter& p);
+    bool objectControlsHidden_ = false;
     void updateHoverOutline();
     int cycledLayer(QPoint at) const;
 public:

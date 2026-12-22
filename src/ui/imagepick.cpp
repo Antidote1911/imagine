@@ -235,11 +235,16 @@ protected:
     }
     void mousePressEvent(QMouseEvent* e) override
     {
-        if (e->button() == Qt::LeftButton) pressAt(e->globalPosition().toPoint(), e->modifiers());
+        if (e->button() == Qt::LeftButton && !panning_) pressAt(e->globalPosition().toPoint(), e->modifiers());
+        else if (e->button() == Qt::MiddleButton && !held_) {
+            panning_ = true;
+            forward(e);
+        }
     }
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        if (e->buttons() & Qt::LeftButton) moveAt(e->globalPosition().toPoint());
+        if (panning_) forward(e);
+        else if (e->buttons() & Qt::LeftButton) moveAt(e->globalPosition().toPoint());
         else {
             place();
             if (drag_.paint) update();
@@ -252,7 +257,18 @@ protected:
     }
     void mouseReleaseEvent(QMouseEvent* e) override
     {
-        if (e->button() == Qt::LeftButton) releaseAt(e->globalPosition().toPoint());
+        if (panning_ && e->button() == Qt::MiddleButton) {
+            forward(e);
+            panning_ = false;
+        } else if (e->button() == Qt::LeftButton) releaseAt(e->globalPosition().toPoint());
+    }
+    // Le bouton du milieu déplace la vue, comme sans la boîte
+    void forward(QMouseEvent* e)
+    {
+        QWidget* v = source().view ? source().view() : nullptr;
+        if (!v) return;
+        QMouseEvent copy(e->type(), v->mapFromGlobal(e->globalPosition()), e->globalPosition(), e->button(), e->buttons(), e->modifiers());
+        QApplication::sendEvent(v, &copy);
     }
     void wheelEvent(QWheelEvent* e) override
     {
@@ -267,7 +283,7 @@ protected:
 private:
     Drag drag_;
     Pick picked_;
-    bool held_ = false;
+    bool held_ = false, panning_ = false;
 };
 
 QWidget* attach(QWidget* dialog, Drag d, Pick picked)

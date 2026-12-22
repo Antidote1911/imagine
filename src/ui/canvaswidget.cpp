@@ -8559,7 +8559,7 @@ std::optional<QRectF> CanvasWidget::quickMaskControlsRect() const
 
 void CanvasWidget::paintMoveControls(QPainter& p)
 {
-    if (tools_->tool != Tool::Move || !tools_->move.transformControls) return;
+    if (objectControlsHidden_ || tools_->tool != Tool::Move || !tools_->move.transformControls) return;
     p.save();
     for (const auto& r : {quickMaskControlsRect(), moveControlsRect()}) {
         if (!r) continue;
