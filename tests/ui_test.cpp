@@ -297,6 +297,7 @@ private slots:
     void cleanup()
     {
         QSettings().remove(QStringLiteral("window"));
+        QSettings().remove(QStringLiteral("taskBar")); // la barre des tâches masquée par un essai le resterait
         if (QGuiApplication::keyboardModifiers() == Qt::NoModifier) return;
         QWindow window;
         window.create();

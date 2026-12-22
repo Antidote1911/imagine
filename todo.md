@@ -36,7 +36,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   reste valable, les parties attendent leur tour. Ne pas lancer soi-même plusieurs `ui_test` ensemble.
 - Une ligne `ARRET BRUTAL` peut venir de cette limite : chercher `Memory cgroup out of memory`
   dans `journalctl -k` avant de conclure à un défaut d’Imagine.
-- [ ] Mesurer la mémoire et la durée d’un passage `--sanitize` complet avec ces limites.
+- [x] Passage `--sanitize` complet avec ces limites : 14 minutes en 40 parties, aucune partie tuée. `essais.sh` réduit
+      aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
+      chacune et avaient été tuées.
 
 ### Après la version 0.36.0
 
@@ -5703,6 +5705,8 @@ Dans les autres cas, la première est la table composite.
 - Effets de calque : un nouvel effet part des derniers réglages validés (#14932, #14945, #25681, #25702).
 - Sélecteur de couleurs : la couleur reçue garde sa précision tant qu’on n’en choisit pas une autre.
 - Contrôle : `core_test` et les 32 parties de `ui_test` passent (670 essais).
+  La vérification mémoire des séries 168 à 171 ne signale aucune erreur dans Imagine. Elle a révélé un texte trop court
+  dans l’essai des actions `.atn`, et des essais qui dépendaient de la vitesse ou de l’ordre d’exécution, corrigés.
 
 ### PSD et PSB, ce qui reste
 
