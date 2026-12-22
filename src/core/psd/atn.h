@@ -72,12 +72,12 @@ struct Op {
         Select,      // v[0] : 1 pour une ellipse, 2 sans lissage, + 10 × Combine ; v[1..4] : haut, gauche, bas, droite ; v[5] : Unit ; text : contour progressif en pixels
         Snapshot,    // text : nom ; v[0] : History::SnapshotFrom
         Play,        // text : l'action, puis son ensemble (joined) ; jouée par le panneau Actions
-        LoadChannel, // v[0] : Combine ; v[1] : Source ; text : nom de la couche ou du calque (vide : la cible)
+        LoadChannel, // v[0] : Combine ; v[1] : Source ; text : nom de la couche ou du calque (vide : la cible) ; v[2] : son rang, comme SelectLayer ; v[3] : 1 + rang de la couleur (Composite)
         SaveSelection,    // nouvelle couche ; text : nom
         DuplicateChannel, // la couche ciblée ; text : nom, vide : proposé
         DeleteChannel,    // text : nom, vide : la couche ou le masque ciblé
         RenameChannel,    // la couche ciblée ; text : nom
-        SelectChannel,    // text : nom d'une couche alpha ; sinon v[0] : rang de la couleur, −1 composite, v[1] : ColorMode
+        SelectChannel,    // text : nom d'une couche alpha ; sinon v[0] : rang de la couleur, −1 composite, v[1] : ColorMode ; v[2] : 1 ajoutée à la cible
         ShowChannel,      // text : nom ; v[0] : 1 affichée, 0 masquée
         NewChannel,       // text : nom ; v[0] : 1 zones sélectionnées ; v[1..3] couleur ; v[4] opacité en %
         DeleteLayer,      // text : nom
@@ -107,7 +107,7 @@ struct Op {
         PixelAspect,      // text : nom ; v[0] : proportions
         TextWarp,         // v[0] : WarpStyle, v[1] : 1 vertical, v[2..4] : inflexion et distorsions
         NewText,          // text : le contenu (base 64 du descripteur)
-        Save,             // v[0] : 1 une copie ; v[1] : 1 text est un dossier ; v[2] : qualité JPEG (−1 : absente) ; text : chemin, extension (joined)
+        Save,             // v[0] : 1 une copie ; v[1] : 1 text est un dossier ; v[2] : qualité JPEG (−1 : absente) ; text : chemin, puis extension (joined), suivie de « ; » et des réglages du format que l'interface relit
         ScreenView,       // text : commande d'affichage, ou panneau à montrer ou masquer
         CopySelected,     // les pixels sélectionnés, copiés dans leur calque ; v[0], v[1] : décalage ; v[2] : Unit
         DuplicateLayer,   // text : nom, vide : proposé
@@ -119,7 +119,7 @@ struct Op {
         IndexedExact,     // Couleurs indexées, palette Exacte
         LayerColor,       // v[0] : couleur d'étiquette des calques choisis
         Reorder,          // calques choisis posés au-dessus de celui de text (vide : en bas) ; v[0] son rang, v[1] : 1 dans ce groupe, v[2] profondeur, v[3] : 1 des copies
-        EffectVisible,    // œil d'un effet du calque actif ; v[0] : FxKind (−1 : tous), v[1] son rang parmi ceux de ce genre, v[2] : 1 affiché
+        EffectVisible,    // œil d'un effet du calque de text (vide : l'actif ; v[3] : son rang) ; v[0] : FxKind (−1 : tous), v[1] son rang parmi ceux de ce genre, v[2] : 1 affiché
         TargetMask,       // v[0] : 1 le masque de fusion devient la cible, 0 le calque
         ChannelOptions,   // la couche ciblée ; comme NewChannel
         ColorChannel,     // œil d'une couche de couleur ; v[0] : rang, v[1] : 1 affichée
@@ -138,12 +138,12 @@ struct Op {
         SetPath,          // Insérer des tracés : le tracé de travail (path) ; v[0] : 1 règle « non nul »
         SelectSnapshot,   // text : nom
         DeleteSnapshot,   // text : nom
-        DeleteState,      // l'état actuel de l'historique
+        DeleteState,      // l'état actuel de l'historique ; v[0] : ou un autre, à cet écart
         Bucket,           // v[0], v[1] : point ; v[2] : Unit ; v[3] tolérance ; v[4] : BucketFlags ; v[5] opacité ; text : mode, puis le motif (joined)
         PerspectiveCrop,  // v[0], v[1] : taille ; text : les quatre coins (x;y…)
         Distort,          // transformation projective ; v[0] : comme Transform::v[5] ; text : ses neuf nombres, depuis le centre du cadre
         PaintStroke,      // trait d'un outil de peinture ; text : ses réglages et ses points, lus par l'interface
-        AddText,          // calque de texte que NewText ne dit pas ; text : un document d'Imagine (base 64) qui n'a que lui
+        AddText,          // calque de texte que NewText ne dit pas ; text : un document d'Imagine (base 64) qui n'a que lui ; v[0], v[1] : place en % ; v[2] : 1 remplace le texte actif
         Last = AddText
     };
     enum Pick { Named, Front, Back, Above, Below, Background };
