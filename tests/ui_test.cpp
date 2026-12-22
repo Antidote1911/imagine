@@ -51124,6 +51124,47 @@ private slots:
 
     // Panneaux flottants rattachés à la fenêtre principale (xdg_toplevel.set_parent sous Wayland) : ils
     // restent devant elle, comme dans Photoshop, même quand elle est activée
+    // Un panneau flottant qui a le clavier laisse agir les raccourcis de la fenêtre principale, sauf dans ses champs
+    void floatingPanelShortcuts()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        w.setTool(Tool::Brush);
+        auto* layers = w.findChild<LayersPanel*>();
+        QVERIFY(layers);
+        ads::CDockWidget* dock = nullptr;
+        for (QWidget* p = layers; p && !dock; p = p->parentWidget()) dock = qobject_cast<ads::CDockWidget*>(p);
+        QVERIFY(dock);
+        dock->setFloating();
+        QTRY_VERIFY(dock->isInFloatingContainer() && layers->window() != &w && layers->isVisible());
+        auto* list = layers->findChild<QListWidget*>();
+        QVERIFY(list);
+        layers->window()->activateWindow();
+        list->setFocus();
+        QTRY_VERIFY(list->hasFocus());
+        const int before = s->doc().layerCount();
+        QTest::keyClick(list, Qt::Key_J, Qt::ControlModifier);
+        QCOMPARE(s->doc().layerCount(), before + 1);
+        QTest::keyClick(list, Qt::Key_V);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        // Dans un champ du panneau, les lettres et les touches d'édition restent au champ
+        auto* field = layers->findChild<QAbstractSpinBox*>();
+        QVERIFY(field);
+        field->setFocus();
+        field->selectAll();
+        QTest::keyClicks(field, QStringLiteral("5"));
+        QTest::keyClick(field, Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(!s->doc().hasSelection());
+        // Ctrl+Q ferme la fenêtre
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        list->setFocus();
+        QTest::keyClick(list, Qt::Key_Q, Qt::ControlModifier);
+        QVERIFY(!w.isVisible());
+    }
+
     void floatingPanelsStayInFront()
     {
         QSettings().remove(QStringLiteral("window/docks"));

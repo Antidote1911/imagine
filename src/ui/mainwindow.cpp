@@ -189,6 +189,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QToolButton>
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <QHBoxLayout>
@@ -418,6 +419,8 @@ private:
 // garde devant que sous X11 ; sous Wayland, un clic dans la fenêtre principale ou le lâcher d'un panneau
 // sur elle (ADS active alors la fenêtre qui reçoit le dépôt) les faisait passer derrière.
 // La fenêtre parente est donnée à l'affichage, avant que Qt ne crée la fenêtre du système.
+// Pour Qt, sans widget parent, les raccourcis de la fenêtre principale (Ctrl+Q, Ctrl+Z, les lettres des outils) n'y valent
+// pas : une touche qu'aucun champ du panneau ne demande lance la commande d'ici.
 class FloatingParent : public QObject {
 public:
     explicit FloatingParent(MainWindow* main) : QObject(main), main_(main) {}
@@ -427,6 +430,24 @@ protected:
     {
         auto* floating = qobject_cast<ads::CFloatingDockContainer*>(obj);
         if (floating && e->type() == QEvent::Move && floating->isVisible() && (QGuiApplication::mouseButtons() & Qt::LeftButton)) main_->trackPanelDrag(floating);
+        if (e->type() == QEvent::KeyPress && run_) { // la touche dont la commande vient d'être trouvée : pour elle seule
+            qApp->removeEventFilter(this);
+            const auto run = std::exchange(run_, nullptr);
+            if (static_cast<QKeyEvent*>(e)->key() != key_) return false;
+            run();
+            return true;
+        }
+        if (floating && e->type() == QEvent::ShortcutOverride && !e->isAccepted()) {
+            const auto* key = static_cast<QKeyEvent*>(e);
+            if (auto run = mainShortcut(*key)) {
+                run_ = std::move(run);
+                key_ = key->key();
+                qApp->installEventFilter(this);
+                e->accept(); // la touche arrive alors telle quelle, au filtre ci-dessus d'abord
+                return true;
+            }
+        }
+        if (floating && e->type() == QEvent::KeyRelease) QCoreApplication::sendEvent(main_, e); // fin d'un outil temporaire
         if (e->type() != QEvent::Show) return false;
         if (!floating || !floating->windowHandle() || floating->windowHandle()->transientParent()) return false;
         floating->windowHandle()->setTransientParent(main_->windowHandle());
@@ -434,7 +455,37 @@ protected:
     }
 
 private:
+    std::function<void()> mainShortcut(const QKeyEvent& e) const
+    {
+        QList<QKeySequence> keys{QKeySequence(e.keyCombination())};
+        // Un signe tapé avec Maj, comme « + » ou « ? », se compare aussi sans elle
+        if (const QString text = e.text(); text.size() == 1 && text[0].isPrint() && !text[0].isLetter())
+            keys << QKeySequence(QKeyCombination(e.modifiers() & ~Qt::ShiftModifier, static_cast<Qt::Key>(text[0].unicode())));
+        const auto window = [](Qt::ShortcutContext c) { return c == Qt::WindowShortcut || c == Qt::ApplicationShortcut; };
+        const auto ours = [this](const QAction* a) { // pas les actions d'une boîte ouverte à côté
+            return std::ranges::any_of(a->associatedObjects(), [this](QObject* o) {
+                const auto* w = qobject_cast<QWidget*>(o);
+                return w && (qobject_cast<QMenu*>(o) || w->window() == main_);
+            });
+        };
+        for (const QKeySequence& k : keys) {
+            for (QAction* a : main_->findChildren<QAction*>())
+                if (a->isEnabled() && ours(a) && window(a->shortcutContext()) && a->shortcuts().contains(k)) {
+                    if (e.isAutoRepeat() && !a->autoRepeat()) return [] {};
+                    return [a = QPointer(a)] { if (a) a->trigger(); };
+                }
+            for (QShortcut* s : main_->findChildren<QShortcut*>())
+                if (s->isEnabled() && window(s->context()) && s->parentWidget() && s->parentWidget()->window() == main_ && s->keys().contains(k)) {
+                    if (e.isAutoRepeat() && !s->autoRepeat()) return [] {};
+                    return [s = QPointer(s)] { if (s) emit s->activated(); };
+                }
+        }
+        return {};
+    }
+
     MainWindow* main_;
+    std::function<void()> run_;
+    int key_ = 0;
 };
 
 } // namespace
