@@ -24723,6 +24723,48 @@ private slots:
         for (int i = 0; i < sections->count(); ++i) QVERIFY(!live(i));
         QVERIFY(!checked(9) && !checked(10) && !pages->isEnabled());
         QVERIFY(w.tools().eraser.wetEdges && w.tools().eraser.buildUp);
+        // En Carré, la taille et le pas des deux pointes n'ont pas de valeur ; ils reviennent avec les autres modes
+        w.tools().eraser.size = 37;
+        w.tools().eraser.spacing = 0.4f;
+        w.tools().eraser.dualBrush.size = 23;
+        w.tools().eraser.dualBrush.spacing = 0.6f;
+        const std::pair<const char*, QString> fields[] = {
+            {"tipSize", QStringLiteral("37 px")}, {"tipSpacing", QStringLiteral("40 %")}, {"dualSize", QStringLiteral("23 px")}, {"dualSpacing", QStringLiteral("60 %")}};
+        for (const EraserMode m : {EraserMode::Brush, EraserMode::Block, EraserMode::Pencil}) {
+            mode(m);
+            for (const auto& [name, text] : fields) {
+                const auto* field = panel->findChild<QSpinBox*>(QLatin1String(name));
+                const auto* track = field->parentWidget()->findChild<ScaledSlider*>();
+                QCOMPARE(field->text().trimmed(), m == EraserMode::Block ? QString() : text);
+                QCOMPARE(track->blank(), m == EraserMode::Block);
+            }
+        }
+        QVERIFY(w.tools().eraser.size == 37 && w.tools().eraser.spacing == 0.4f && w.tools().eraser.dualBrush.size == 23);
+        mode(EraserMode::Block);
+        w.setTool(Tool::Brush);
+        QVERIFY(!panel->findChild<QSpinBox*>(QStringLiteral("tipSize"))->text().trimmed().isEmpty());
+        w.setTool(Tool::Eraser);
+        // Mode corde tendue : les deux rattrapages sont grisés et gardent leur coche ; sans lissage, les quatre options le sont
+        w.setTool(Tool::Brush);
+        auto& smoothing = w.tools().brush.smoothing;
+        smoothing = {.enabled = true, .amount = 0.5f, .pulledString = false, .catchUp = true, .catchUpOnEnd = false};
+        w.setTool(Tool::Pencil);
+        w.setTool(Tool::Brush);
+        QToolButton* gear = nullptr;
+        for (auto* b : w.findChildren<QToolButton*>(QStringLiteral("smoothingOptions")))
+            if (b->isVisible()) gear = b;
+        QVERIFY(gear && gear->menu()->actions().size() == 4);
+        const auto rows = gear->menu()->actions();
+        for (const bool pulled : {true, false}) {
+            rows[0]->trigger();
+            QCOMPARE(smoothing.pulledString, pulled);
+            QVERIFY(rows[0]->isEnabled() && rows[1]->isEnabled() != pulled && rows[2]->isEnabled() != pulled && rows[3]->isEnabled());
+            QVERIFY(rows[1]->isChecked() && !rows[2]->isChecked() && smoothing.catchUp && !smoothing.catchUpOnEnd);
+        }
+        gear->parentWidget()->findChild<QSpinBox*>(QStringLiteral("smoothing"))->setValue(0);
+        for (const QAction* a : rows) QVERIFY(!a->isEnabled());
+        smoothing = {};
+        w.setTool(Tool::Eraser);
         mode(EraserMode::Brush);
         QVERIFY(live(9) && checked(9) && checked(10) && pages->isEnabled());
         w.setTool(Tool::MixerBrush);
@@ -37194,6 +37236,64 @@ private slots:
         QVERIFY(previous != s->render());
         s->setActiveLayer(light);
         QTRY_COMPARE(w.taskBar()->findChild<QComboBox*>("adjustmentTaskKind")->currentIndex(), 0);
+    }
+
+    // Hors du RVB 8 et 16 bits, l'entrée Lumière fait un calque Luminosité/Contraste ; un tel calque actif reçoit les traits de
+    // Lumière dans tout document (PhotoCraft #25441)
+    void adjustmentBrushLight()
+    {
+        using K = img::Adjustment::Kind;
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const img::PixelFormat formats[] = {{}, {img::ColorMode::Rgb, img::SampleType::U16}, {img::ColorMode::Grayscale}, {img::ColorMode::Cmyk}, {img::ColorMode::Lab}, {img::ColorMode::Rgb, img::SampleType::F32}};
+        for (const img::PixelFormat& f : formats) {
+            CanvasWidget* canvas = w.newDocument(160, 80, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            d.layer(0).pixels.fillRect({0, 0, 160, 80}, {170, 170, 170, 255});
+            if (f.mode != img::ColorMode::Rgb) QVERIFY(img::convertMode(d, f.mode, false, "Fond"));
+            if (f.sample != img::SampleType::U8) QVERIFY(img::convertDepth(d, f.sample, false, "Fond", "Fond"));
+            s->notifyPixels(QRect(0, 0, 160, 80));
+            s->commit(QStringLiteral("Mode"));
+            const bool classic = f.mode != img::ColorMode::Rgb || f.sample == img::SampleType::F32;
+            const QByteArray mode = QByteArray::number(int(f.mode)) + '/' + QByteArray::number(int(f.sample));
+            w.setTool(Tool::AdjustmentBrush);
+            w.tools().adjustmentBrush.brush = {.size = 20, .hardness = 1};
+            w.tools().adjustmentBrush.brush.smoothing.amount = 0;
+            auto* kind = w.findChild<QComboBox*>(QStringLiteral("adjustmentBrushKind"));
+            kind->setCurrentIndex(0);
+            const auto click = [&](double x) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({x, 40}).toPoint()); };
+            const auto maskAt = [&](int x) { return int(d.activeLayer()->mask->value(x, 40)); };
+            click(30);
+            QCOMPARE(d.layerCount(), 2);
+            QCOMPARE(d.activeLayer()->name, std::string("Lumière 1"));
+            const auto made = d.activeLayer()->adjustment;
+            QVERIFY2(made && made->kind == (classic ? K::BrightnessContrast : K::Light), mode.constData());
+            if (classic) QVERIFY(made->brightness == 50 && made->contrast == 50 && !made->legacy);
+            QVERIFY(maskAt(30) == 255 && maskAt(120) == 0);
+            const auto gray = [&](int x) { return s->render().pixelColor(x, 40).green(); };
+            QVERIFY2(gray(30) > gray(80) + 10, (mode + " : " + QByteArray::number(gray(30)) + " " + QByteArray::number(gray(80))).constData());
+            click(120);
+            QCOMPARE(d.layerCount(), 2);
+            QVERIFY(maskAt(30) == 255 && maskAt(120) == 255);
+            QVERIFY(d.activeLayer()->adjustment == made); // les valeurs ne changent pas
+            // Un calque Luminosité/Contraste devenu actif choisit Lumière, garde ses valeurs et reçoit le trait
+            kind->setCurrentIndex(kind->findText(QStringLiteral("Courbes")));
+            const img::Adjustment own{.kind = K::BrightnessContrast, .brightness = 20, .contrast = 10, .legacy = true};
+            s->newAdjustmentLayer(own, QStringLiteral("Mien"), QStringLiteral("Mien"));
+            const auto mine = d.activeLayer()->adjustment;
+            QTRY_COMPARE(kind->currentText(), QStringLiteral("Lumière"));
+            w.tools().adjustmentBrush.subtract = true;
+            click(30);
+            w.tools().adjustmentBrush.subtract = false;
+            QCOMPARE(d.layerCount(), 3);
+            QCOMPARE(d.activeLayer()->name, std::string("Mien"));
+            QVERIFY(d.activeLayer()->adjustment == mine);
+            QVERIFY(maskAt(30) == 0 && maskAt(120) == 255);
+        }
     }
 
     void puppetWarp()

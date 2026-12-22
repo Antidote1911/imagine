@@ -339,11 +339,19 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     connect(s, &QSlider::valueChanged, spin, &QSpinBox::setValue);
     connect(spin, &QSpinBox::valueChanged, s, &QSlider::setValue);
     connect(spin, &QSpinBox::valueChanged, this, [this, set](int value) { edit([&](img::BrushSettings& b) { set(b, value); }); });
-    readers_.push_back([this, spin, s, get] {
+    // La Gomme en Carré ne se sert ni de la taille ni du pas des deux pointes : leurs champs restent vides, la valeur est
+    // gardée pour les autres modes (PhotoCraft #26585)
+    const bool ofTip = objectName == QStringLiteral("tipSize") || objectName == QStringLiteral("tipSpacing") || objectName == QStringLiteral("dualSize") ||
+                       objectName == QStringLiteral("dualSpacing");
+    readers_.push_back([this, spin, s, get, suffix, ofTip] {
         const QSignalBlocker b1(spin), b2(s);
-        const int value = get(tools_->activeBrush());
+        const bool blank = ofTip && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
+        const int value = blank ? spin->minimum() : get(tools_->activeBrush());
+        spin->setSpecialValueText(blank ? QStringLiteral(" ") : QString());
+        spin->setSuffix(blank ? QString() : suffix);
         spin->setValue(value);
         s->setValue(value);
+        s->setBlank(blank);
     });
     return w;
 }

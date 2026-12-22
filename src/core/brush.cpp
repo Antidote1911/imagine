@@ -253,6 +253,41 @@ float BrushStroke::baseDiameter(float pressure) const
     return std::max(d, std::min({std::ceil(s_.size * 0.5f), 3.0f, s_.size}));
 }
 
+// Les traits de Gomme mesurés à faible pression : pointe ronde et nette dont la pression règle la taille, à flux et opacité
+// entiers, sans lissage, Transfert ni aérographe (PhotoCraft #17701, #19086)
+bool BrushStroke::lightEraser(float pressure) const
+{
+    const ShapeDynamics& sd = s_.shapeDynamics;
+    const bool bySize = s_.pressureSize || (sd.enabled && sd.size.control == BrushControl::PenPressure);
+    return erase_ && bySize && pressure < 1 && s_.hardness >= 1 && s_.flow >= 1 && s_.opacity >= 1 && !s_.aliased && !s_.square && !s_.tip &&
+           !s_.transfer.enabled && !s_.pressureOpacity && !s_.buildUp && !(s_.smoothing.enabled && s_.smoothing.amount > 0);
+}
+
+// Un tampon de moins de 3,3 pixels s'étale sur trois rangées environ et n'en vide aucune. Les réglages décident, pas le
+// tampon : un trait à gigue ou à pointe aplatie garde partout sa forme ordinaire.
+bool BrushStroke::fineEraserDab(float pressure, float baseDiameter, Dab& d) const
+{
+    // Diamètre, force, cœur, épaule
+    static constexpr std::array<std::array<float, 4>, 8> kFine{{{0, 0, 0, 0.95f}, {0.13f, 0.022f, 0, 0.95f}, {0.4f, 0.072f, 0, 1.37f}, {0.67f, 0.183f, 0, 1.52f},
+                                                               {0.93f, 0.375f, 0, 1.7f}, {1.33f, 0.67f, 0, 1.72f}, {2.1f, 0.91f, 0.3f, 1.7f}, {3.3f, 1, 1.136f, 1.185f}}};
+    const ShapeDynamics& sd = s_.shapeDynamics;
+    const bool varied = sd.enabled && (sd.size.jitter > 0 || sd.roundness.jitter > 0 || sd.roundness.control != BrushControl::Off || sd.brushProjection ||
+                                       (sd.size.control == BrushControl::PenTilt && sd.tiltScale > 0));
+    if (!lightEraser(pressure) || varied || s_.roundness < 1 || s_.scattering.enabled || s_.texture.enabled || s_.dualBrush.enabled || s_.noise || s_.wetEdges ||
+        s_.size < kFine.back()[0] || !(baseDiameter >= 0 && baseDiameter < kFine.back()[0]))
+        return false;
+    size_t i = 1;
+    while (baseDiameter >= kFine[i][0]) ++i;
+    const auto &from = kFine[i - 1], &to = kFine[i];
+    const float t = (baseDiameter - from[0]) / (to[0] - from[0]);
+    const auto at = [&](size_t n) { return from[n] + (to[n] - from[n]) * t; };
+    d.opacity = at(1);
+    d.core = at(2);
+    d.shoulder = at(3);
+    d.radius = d.core + d.shoulder;
+    return true;
+}
+
 // Plafond d'un tampon net plus fin qu'un pixel ou deux, réduit par la pression : l'aire réelle de la pointe, pour que
 // des tampons répétés n'effacent (Gomme) ou ne restituent (Forme d'historique) pas tout un pixel (PhotoCraft)
 float BrushStroke::smallDabCeiling(float pressure, float baseDiameter, float diameter) const
@@ -262,8 +297,7 @@ float BrushStroke::smallDabCeiling(float pressure, float baseDiameter, float dia
     const bool sizeByPressure = sd.enabled && sd.size.control == BrushControl::PenPressure;
     if (erase_) {
         constexpr float kSqrt2 = std::numbers::sqrt2_v<float>;
-        const bool small = (s_.pressureSize || sizeByPressure) && s_.size >= kSqrt2 && baseDiameter < kSqrt2;
-        if (!small || s_.opacity < 1 || s_.buildUp || (s_.smoothing.enabled && s_.smoothing.amount > 0)) return 1;
+        if (!lightEraser(pressure) || s_.size < kSqrt2 || baseDiameter >= kSqrt2) return 1;
         return std::max(baseDiameter, 0.0f) * std::max(baseDiameter, 0.0f) * 0.5f;
     }
     if (source_ && replace_) {
@@ -330,7 +364,8 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
         if (!s_.tip && s_.flipX != s_.flipY) angle = -angle; // une pointe ronde retournée : son angle en miroir
         d.enlarged = baseD > unflooredDiameter(pressure);
         d.pressureSized = pressure < 1 && (s_.pressureSize || (sd.enabled && sd.size.control == BrushControl::PenPressure));
-        d.radius = std::max(diameter / 2, 0.5f);
+        const bool fine = fineEraserDab(pressure, baseD, d);
+        if (!fine) d.radius = std::max(diameter / 2, 0.5f);
         d.x = x;
         d.y = y;
         if (sc.enabled && sc.scatter.jitter > 0) {
@@ -359,7 +394,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
             d.mix = mixerScalar(s_.transfer.mix, pressure, r(kMix));
         }
         if (s_.pressureOpacity) opacity *= std::clamp(pressure, 0.0f, 1.0f);
-        opacity *= smallDabCeiling(pressure, baseD, diameter);
+        opacity *= fine ? d.opacity : smallDabCeiling(pressure, baseD, diameter);
         d.angle = angle * std::numbers::pi_v<float> / 180;
         d.roundness = roundness;
         if (const BrushTexture& tx = s_.texture; tx.enabled && tx.eachTip) {
@@ -1002,6 +1037,25 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
     }
 }
 
+namespace {
+// Tampon fin de la Gomme à faible pression (BrushStroke::fineEraserDab)
+struct FineTip {
+    float cx, cy, core, shoulder;
+    float at(int x, int y) const
+    {
+        const float d = std::hypot(static_cast<float>(x) + 0.5f - cx, static_cast<float>(y) + 0.5f - cy);
+        const float t = std::min(std::max(d - core, 0.0f) / shoulder, 1.0f), a = 1 - t * t;
+        return a * a;
+    }
+    Rect box() const
+    {
+        const float e = core + shoulder;
+        const int x0 = static_cast<int>(std::floor(cx - e)), y0 = static_cast<int>(std::floor(cy - e));
+        return {x0, y0, static_cast<int>(std::ceil(cx + e)) - x0, static_cast<int>(std::ceil(cy + e)) - y0};
+    }
+};
+} // namespace
+
 // Le cas courant, avec le moins à décider par pixel : bord doux, 8 bits, mode Normal ou gomme. Mêmes valeurs que compose.
 template<bool wet, class Tip>
 void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float flow, float top, const ToolColor& color)
@@ -1043,7 +1097,9 @@ void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float fl
                 if (deeper) (*depth)[i] = now;
             }
             if (c >= top && !deeper) continue;
-            const auto nc = c >= top ? c : static_cast<uint16_t>(c + (top - c) * a * flow + 0.5f);
+            uint16_t nc = c;
+            if constexpr (std::is_same_v<Tip, FineTip>) nc = std::max(c, static_cast<uint16_t>(top * a + 0.5f)); // le plus fort des tampons
+            else if (c < top) nc = static_cast<uint16_t>(c + (top - c) * a * flow + 0.5f);
             if (nc == c && !deeper) continue;
             c = nc;
             float k = static_cast<float>(c) / 65535.0f;
@@ -1162,6 +1218,8 @@ Rect BrushStroke::dab(const Dab& dd)
     const bool thin = s_.aliased && !sampled && ro < 1 && r > 1.5f && r * ro < 1.5f && measuredThinTip(2 * r, dd.roundness, dd.angle);
     const bool plainPencil = s_.aliased && !sampled && !s_.square && dd.roundness >= 1 && dd.angle == 0 && !dd.pressureSized && !dd.enlarged && !dd.projection.active();
     const auto* rim = plainPencil ? pencilRim(exact_.get(), 2 * r, s_.hardness) : nullptr;
+    const bool fine = dd.shoulder > 0;
+    const FineTip fineTip{cx, cy, dd.core, dd.shoulder};
     const RoundTip round(cx, cy, r, s_.hardness, dd.angle, dd.roundness, erase_ && s_.buildUp, dd.projection);
     std::optional<SampledTip> bitmap;
     if (sampled)
@@ -1176,7 +1234,7 @@ Rect BrushStroke::dab(const Dab& dd)
     const float opacity = opacity_;
     const bool plain = !s_.square && !s_.aliased && !exact_ && !dabColor_ && !noisy && !mixing && !dual && !texture_ && !preserve_ && !s_.opacitySwitch &&
                        (erase_ || (s_.mode == BlendMode::Normal && !source_));
-    const Rect box = (sampled ? bitmap->box() : soft ? round.box() : Rect{static_cast<int>(std::floor(cx - reach - 1)), static_cast<int>(std::floor(cy - reach - 1)),
+    const Rect box = (fine ? fineTip.box() : sampled ? bitmap->box() : soft ? round.box() : Rect{static_cast<int>(std::floor(cx - reach - 1)), static_cast<int>(std::floor(cy - reach - 1)),
                           static_cast<int>(std::ceil(2 * reach + 3)), static_cast<int>(std::ceil(2 * reach + 3))})
                          .intersected(clip_);
     if (box.empty() || flow <= 0 || opacity <= 0) return {};
@@ -1196,7 +1254,8 @@ Rect BrushStroke::dab(const Dab& dd)
                     if (wet) plainRows<true>(paint, part, tip, flow, 65535.0f * ceiling, dd.color);
                     else plainRows<false>(paint, part, tip, flow, 65535.0f * ceiling, dd.color);
                 };
-                if (bitmap) rows(*bitmap);
+                if (fine) rows(fineTip);
+                else if (bitmap) rows(*bitmap);
                 else rows(round);
                 continue;
             }
@@ -1208,7 +1267,10 @@ Rect BrushStroke::dab(const Dab& dd)
                 for (int x = part.x; x < part.right(); ++x) {
                     const float fx = static_cast<float>(x + ox) + 0.5f - cx;
                     float a, raw = 0;
-                    if (sampled) {
+                    if (fine) {
+                        a = fineTip.at(x + ox, y + oy);
+                        if (a <= 0) continue;
+                    } else if (sampled) {
                         a = raw = bitmap->at(x + ox, y + oy);
                         if (s_.aliased) a = a >= 0.5f ? 1.0f : 0.0f;
                         if (a <= 0) continue;
@@ -1311,7 +1373,7 @@ Rect BrushStroke::dab(const Dab& dd)
                         deeper = c > 0;
                     }
                     if (c >= top && !deeper) continue;
-                    const auto nc = c >= top ? c : static_cast<uint16_t>(c + (top - c) * a * flow + 0.5f);
+                    const auto nc = c >= top ? c : fine ? std::max(c, static_cast<uint16_t>(top * a + 0.5f)) : static_cast<uint16_t>(c + (top - c) * a * flow + 0.5f);
                     if (nc == c && !deeper) continue;
                     c = nc;
 

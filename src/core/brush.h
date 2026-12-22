@@ -325,6 +325,9 @@ public:
         bool flipX = false, flipY = false; // retournements de la pointe, gigue comprise
         float depth = 1;                   // Texture à chaque pointe : sa profondeur
         TipProjection projection{};
+        // Gomme nette dont la pression ne laisse que quelques pixels : cœur plein, puis épaule de cette largeur (0 : pointe
+        // ordinaire). Ces tampons ne s'ajoutent pas, chaque pixel garde le plus fort (PhotoCraft #19086)
+        float core = 0, shoulder = 0;
         float wet = 1, mix = 1; // Transfert : parts de l'Humidité et du Mélange (Pinceau mélangeur)
     };
     // Les tampons d'un pas (Dynamique de forme, Diffusion, Transfert, Dynamique de la couleur), règle de PhotoCraft
@@ -353,6 +356,8 @@ private:
     float radiusFor(float pressure) const;
     float baseDiameter(float pressure) const;
     float unflooredDiameter(float pressure) const;
+    bool lightEraser(float pressure) const;
+    bool fineEraserDab(float pressure, float baseDiameter, Dab& d) const;
     float smallDabCeiling(float pressure, float baseDiameter, float diameter) const;
     bool pixelGrid() const;
     Rect gridTo(float x, float y, float pressure);

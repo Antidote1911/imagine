@@ -79,6 +79,10 @@ struct ToolInfo {
 };
 
 const ToolInfo& toolInfo(Tool tool);
+namespace img {
+struct Layer;
+struct PixelFormat;
+}
 // Liste « Réglage » du Pinceau de réglage, dans l'ordre de Photoshop (séparateurs après Grain, Exposition et
 // Correction sélective). Couleur et vibrance s’appuie sur le calque Vibrance.
 struct AdjustmentBrushEntry {
@@ -87,14 +91,17 @@ struct AdjustmentBrushEntry {
     bool separatorAfter = false;
 };
 const std::vector<AdjustmentBrushEntry>& adjustmentBrushEntries();
+// Le calque que crée une entrée dans un document de format f : hors du RVB 8 et 16 bits, Lumière fait un calque
+// Luminosité/Contraste (PhotoCraft #25441)
+img::Adjustment adjustmentBrushLayer(const AdjustmentBrushEntry& entry, const img::PixelFormat& f);
+// Un trait peint-il dans le masque du calque actif au lieu d'en créer un ? Lumière prend aussi, dans tout document, un calque
+// Luminosité/Contraste, dont les valeurs restent
+bool adjustmentBrushPaints(const AdjustmentBrushEntry& entry, const img::Layer* active);
 // Rang de l'entrée d'un réglage, ou -1
 int adjustmentBrushEntryOf(img::Adjustment::Kind kind);
 // Un calque de réglage de la liste devenu actif y choisit son réglage, une fois par calque (règle de PhotoCraft) ;
 // rend vrai si l'entrée a changé
 struct ToolState;
-namespace img {
-struct Layer;
-}
 bool followAdjustmentLayer(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);
 QString toolAbout(Tool tool); // une ligne sur ce que fait l'outil (info-bulles enrichies)

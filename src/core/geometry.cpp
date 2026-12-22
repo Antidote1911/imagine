@@ -1,5 +1,6 @@
 #include "geometry.h"
 
+#include "artboard.h"
 #include "smartobject.h"
 
 #include "fill.h"
@@ -973,6 +974,98 @@ bool makeBackground(Document& doc, int i, Rgba8 color)
     l.background = true;
     doc.setActive(0);
     return true;
+}
+
+namespace {
+enum class CopyPlace {
+    None,       // rien à voir
+    Stationary, // un masque non lié ne suivrait pas : tout reste en place
+    Unbounded,  // un remplissage ou un réglage qu'aucun masque ne limite, à côté du rectangle donné (peut-être vide)
+    Bounds,
+};
+
+// Un réglage ou un filtre copié avec d'autres calques ne fait que les suivre
+bool countsForPlace(const Document& doc, int i)
+{
+    const Layer& l = doc.layer(i);
+    if (!l.group) return !l.adjustment && !l.filterLayer;
+    const std::vector<int> children = doc.childrenOf(i);
+    return l.frame || std::any_of(children.begin(), children.end(), [&](int c) { return countsForPlace(doc, c); });
+}
+
+Rect feathered(Rect r, float feather)
+{
+    if (r.empty() || !(feather > 0)) return r;
+    const int m = static_cast<int>(std::ceil(featherSigma(feather) * 3)) + 2;
+    return {r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m};
+}
+
+Rect pathArea(const VectorMask& m, int margin)
+{
+    const auto b = m.path.controlBounds();
+    if (!b) return {};
+    const int x0 = static_cast<int>(std::floor((*b)[0])) - margin, y0 = static_cast<int>(std::floor((*b)[1])) - margin;
+    return feathered({x0, y0, static_cast<int>(std::ceil((*b)[2])) + margin - x0, static_cast<int>(std::ceil((*b)[3])) + margin - y0}, m.feather);
+}
+
+std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target)
+{
+    const Layer& l = doc.layer(i);
+    Rect content;
+    bool unbounded = false;
+    if (l.group) {
+        for (const int c : doc.childrenOf(i)) {
+            if (!countsForPlace(doc, c)) continue;
+            const auto [place, r] = copyPlace(doc, c, target);
+            if (place == CopyPlace::Stationary) return {place, {}};
+            unbounded = unbounded || place == CopyPlace::Unbounded;
+            content = content.united(r);
+        }
+        unbounded = unbounded || (l.frame && content.empty()); // un cadre vide a la place de sa forme
+    } else if (l.adjustment || l.filterLayer || (l.fill && !l.shape)) {
+        unbounded = true;
+    } else {
+        const Rect r = l.shape ? shownBounds(doc, i) : contentBounds(l);
+        return {r.empty() ? CopyPlace::None : CopyPlace::Bounds, r};
+    }
+    if (content.empty() && !unbounded) return {CopyPlace::None, {}};
+    // Un masque non lié garde sa place : il couperait le contenu déplacé, s'il touche la destination
+    const auto meets = [&](Rect r) { return !r.intersected(target).empty(); };
+    if (l.mask && l.mask->enabled && !l.mask->linked && l.mask->density > 0 &&
+        (l.mask->outside() != 255 || meets(feathered(coverageBounds(*l.mask), l.mask->feather))))
+        return {CopyPlace::Stationary, {}};
+    if (l.vmask && l.vmask->enabled && !l.vmask->linked && l.vmask->density > 0) {
+        const bool drawn = !l.vmask->path.empty();
+        if (l.vmask->inverted && drawn ? meets(pathArea(*l.vmask, 2)) : l.vmask->inverted || drawn) return {CopyPlace::Stationary, {}};
+    }
+    // Un masque lié suit le calque et limite ce qui s'en voit
+    std::optional<Rect> limit;
+    if (l.mask && l.mask->enabled && l.mask->linked && l.mask->density >= 1 && l.mask->outside() == 0) limit = feathered(coverageBounds(*l.mask), l.mask->feather);
+    if (l.vmask && l.vmask->enabled && l.vmask->linked && l.vmask->density >= 1 && !l.vmask->inverted && l.vmask->path.controlBounds()) {
+        const Rect r = pathArea(*l.vmask, 0);
+        limit = limit ? limit->intersected(r) : r;
+    }
+    if (!limit) return {unbounded ? CopyPlace::Unbounded : CopyPlace::Bounds, content};
+    const Rect r = unbounded ? *limit : limit->intersected(content);
+    return {r.empty() ? CopyPlace::None : CopyPlace::Bounds, r};
+}
+} // namespace
+
+std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target)
+{
+    // Des réglages copiés seuls prennent la place de leurs masques
+    const bool counted = std::any_of(blocks.begin(), blocks.end(), [&](int i) { return countsForPlace(doc, i); });
+    Rect all;
+    for (const int i : blocks) {
+        if (counted ? !countsForPlace(doc, i) : !doc.layer(i).adjustment) continue;
+        auto [place, r] = copyPlace(doc, i, target);
+        if (place == CopyPlace::Stationary) r = doc.bounds();
+        if (r.empty()) continue;
+        if (!r.intersected(target).empty()) return {0, 0};
+        all = all.united(r);
+    }
+    if (all.empty()) return {0, 0};
+    return {target.x + static_cast<int>(std::floor((target.w - all.w) / 2.0)) - all.x, target.y + static_cast<int>(std::floor((target.h - all.h) / 2.0)) - all.y};
 }
 
 } // namespace img

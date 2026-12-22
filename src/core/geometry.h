@@ -19,6 +19,10 @@ enum class Turn : uint8_t { Rotate180, Rotate90Cw, Rotate90Ccw, FlipHorizontal, 
 Rect contentBounds(const Plane& layer);
 // Pour un masque ou une couche alpha : rectangle des valeurs qui diffèrent de celle du fond.
 Rect coverageBounds(const Plane& mask);
+// Copie des calques blocks (chacun avec son contenu, dans doc) vers un autre document de zone target : le déplacement qui les
+// centre si rien n'en tomberait sur elle, sinon nul. Un calque de remplissage ou de réglage a la place que lui donnent les
+// masques qui le limitent (PhotoCraft #22431).
+std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target);
 
 // Le document devient le rectangle r (qui peut dépasser du document : la zone de travail s'agrandit).
 // deletePixels : ce qui sort du nouveau document est supprimé des calques, sinon gardé hors champ.

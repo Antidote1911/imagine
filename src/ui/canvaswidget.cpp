@@ -3448,12 +3448,12 @@ bool CanvasWidget::adjustmentBrushPrepare()
     emit toolColorsChanged();
     ab.brush.mode = img::BlendMode::Normal;
     const img::Layer* active = session_->doc().activeLayer();
-    if (active && active->adjustment && active->adjustment->kind == *e.kind && active->mask) {
+    if (adjustmentBrushPaints(e, active)) {
         session_->setEditingMask(true);
         adjustmentLabel_ = tr("Pinceau de réglage");
     } else {
         const QString base = QCoreApplication::translate("Tools", e.label);
-        session_->newAdjustmentBrushLayer(img::adjustmentBrushStart(*e.kind), numberedLayerName(session_->doc(), base), base);
+        session_->newAdjustmentBrushLayer(adjustmentBrushLayer(e, session_->doc().color.format), numberedLayerName(session_->doc(), base), base);
         adjustmentLabel_ = tr("Nouveau calque de réglage");
     }
     ab.followed = session_->doc().activeLayer() ? session_->doc().activeLayer()->uid : 0;
@@ -3473,9 +3473,9 @@ void CanvasWidget::finishAdjustObject()
     const QRect box(QPoint(static_cast<int>(std::floor(r.left())), static_cast<int>(std::floor(r.top()))),
                     QPoint(static_cast<int>(std::ceil(r.right())) - 1, static_cast<int>(std::ceil(r.bottom())) - 1));
     const img::Layer* active = session_->doc().activeLayer();
-    const bool into = active && active->adjustment && active->adjustment->kind == *e.kind && active->mask;
+    const bool into = adjustmentBrushPaints(e, active);
     const QString base = QCoreApplication::translate("Tools", e.label);
-    const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, img::adjustmentBrushStart(*e.kind),
+    const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, adjustmentBrushLayer(e, session_->doc().color.format),
                                                        numberedLayerName(session_->doc(), base), into, ab.subtract, rect ? nullptr : cachedObject(objEnd_).get());
     if (found) {
         // Un objet appliqué : le bouton revient (il ne sert qu'une fois), le masque est ciblé avec les couleurs du trait

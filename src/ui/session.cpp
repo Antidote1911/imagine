@@ -1339,23 +1339,19 @@ bool Session::receiveLayers(const img::Document& from, const QString& name)
 {
     std::vector<img::Layer> copies;
     const std::vector<int> blocks = from.selectedBlocks();
-    img::Rect shown;
     for (const int i : blocks)
         for (int k = from.subtreeStart(i); k <= i; ++k) {
             copies.push_back(from.layer(k));
             copies.back().depth -= from.depth(i);
             if (copies.back().background) copies.back().locks = 0;
-            shown = shown.united(img::contentBounds(copies.back()));
         }
     if (copies.empty()) return false;
     if (blocks.size() == 1 && !name.isEmpty()) copies.back().name = name.toStdString();
     const size_t n = copies.size();
     if (!doc_.insertLayers(std::move(copies))) return false;
     // Ce qui tomberait hors du canevas est centré sur lui (PhotoCraft)
-    if (!shown.empty() && shown.intersected(doc_.bounds()).empty()) {
-        const int dx = static_cast<int>(std::floor((doc_.width() - shown.w) / 2.0)) - shown.x, dy = static_cast<int>(std::floor((doc_.height() - shown.h) / 2.0)) - shown.y;
+    if (const auto [dx, dy] = img::copyOffset(from, blocks, doc_.bounds()); dx || dy)
         for (const int i : doc_.selectedBlocks()) doc_.moveLayerBy(i, dx, dy);
-    }
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());

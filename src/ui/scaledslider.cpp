@@ -9,6 +9,7 @@
 
 #include <QMouseEvent>
 #include <QStyleOptionSlider>
+#include <QStylePainter>
 
 #include <algorithm>
 #include <array>
@@ -73,6 +74,24 @@ void ScaledSlider::initStyleOption(QStyleOptionSlider* option) const
     option->minimum = 0;
     option->maximum = kSteps;
     option->tickInterval = 0;
+}
+
+void ScaledSlider::setBlank(bool blank)
+{
+    if (blank_ == blank) return;
+    blank_ = blank;
+    update();
+}
+
+void ScaledSlider::paintEvent(QPaintEvent* e)
+{
+    if (!blank_) return QSlider::paintEvent(e);
+    QStyleOptionSlider option;
+    initStyleOption(&option);
+    option.sliderPosition = option.sliderValue = option.minimum; // pas de part remplie
+    option.subControls = QStyle::SC_SliderGroove;
+    option.activeSubControls = QStyle::SC_None;
+    QStylePainter(this).drawComplexControl(QStyle::CC_Slider, option);
 }
 
 int ScaledSlider::valueAt(int x) const

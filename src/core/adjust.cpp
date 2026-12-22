@@ -1376,6 +1376,7 @@ Adjustment adjustmentBrushStart(Adjustment::Kind kind)
     case K::Curves: a.curveMaster = {{0.0f, 0.0f}, {127 / 255.0f, 191 / 255.0f}, {1.0f, 1.0f}}; break;
     case K::Light:
     case K::Exposure: a.exposure = 1; break;
+    case K::BrightnessContrast: a.brightness = a.contrast = 50; break; // l'entrée Lumière hors du RVB 8 et 16 bits
     case K::Vibrance: a.vibrance = 100; break;
     case K::ClarityDehaze: a.clarity = 50; break;
     case K::Grain: a.grainAmount = 25; break;

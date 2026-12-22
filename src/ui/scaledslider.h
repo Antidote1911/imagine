@@ -26,9 +26,13 @@ class ScaledSlider : public QSlider {
 public:
     explicit ScaledSlider(TrackScale scale, QWidget* parent = nullptr) : QSlider(Qt::Horizontal, parent), scale_(scale) {}
     TrackScale scale() const { return scale_; }
+    // Aucune valeur à montrer : la piste seule, sans bouton
+    void setBlank(bool blank);
+    bool blank() const { return blank_; }
 
 protected:
     void initStyleOption(QStyleOptionSlider* option) const override;
+    void paintEvent(QPaintEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
@@ -36,5 +40,6 @@ protected:
 private:
     int valueAt(int x) const;
     TrackScale scale_;
+    bool blank_ = false;
     int grab_ = 0; // écart entre le pointeur et le centre du bouton
 };

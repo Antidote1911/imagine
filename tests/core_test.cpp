@@ -6137,8 +6137,80 @@ static void testSmallDabsAndDither()
     };
     const auto all = [](const std::vector<int>& v, auto f) { return !v.empty() && std::all_of(v.begin(), v.end(), f); };
     CHECK(all(rows(13, 0.01f, 1), [](int a) { return a >= 235; }) && all(rows(41, 0.01f, 1), [](int a) { return a >= 225; }));
-    const std::vector<int> e = rows(13, 0.1f, 1);
-    CHECK(e.size() >= 2 && e.size() <= 3 && *std::min_element(e.begin(), e.end()) >= 65 && *std::min_element(e.begin(), e.end()) <= 100);
+    // La Gomme nette dont la pression ne laisse qu'un à trois pixels s'étale sur quelques rangées, sans en vider aucune ni
+    // s'accumuler (PhotoCraft #19086)
+    const auto light = [](float size, float pressure, float y, bool tap = false, const std::function<void(BrushSettings&)>& change = {}, SampleType depth = SampleType::U8) {
+        Document d(300, 24);
+        d.color.format = {ColorMode::Rgb, depth};
+        d.addLayer("Calque");
+        std::vector<float> black(300 * 24 * 4);
+        for (size_t i = 3; i < black.size(); i += 4) black[i] = 1;
+        writeNative(d.layer(0).pixels, d.color, d.bounds(), black.data());
+        BrushSettings b;
+        b.size = size;
+        b.hardness = 1;
+        b.spacing = 0.25f;
+        b.pressureSize = true;
+        b.smoothing.amount = 0;
+        if (change) change(b);
+        BrushStroke stroke(d.layer(0), b, {0, 0, 0, 255}, true, {0, 0, 300, 24});
+        if (tap) stroke.begin(150.5f, y, pressure);
+        else {
+            stroke.begin(50, y, pressure);
+            stroke.lineTo(250, y, pressure);
+        }
+        std::vector<int> alpha;
+        for (int row = 0; row < 24; ++row) alpha.push_back(d.layer(0).pixels.pixel(150, row).a);
+        return alpha;
+    };
+    const auto touched = [](std::vector<int> v) {
+        std::erase(v, 255);
+        return v;
+    };
+    const auto least = [](const std::vector<int>& v) { return *std::min_element(v.begin(), v.end()); };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const auto faint = touched(light(13, 0.01f, 10.5f, false, {}, depth)), three = touched(light(13, 0.1f, 10.5f, false, {}, depth));
+        CHECK(faint.size() == 1 && faint[0] >= 235);
+        CHECK(three.size() == 3 && all(three, [](int a) { return a >= 81 && a <= 202; }));
+    }
+    struct {
+        float size, pressure;
+        int low, high;
+    } const darkest[] = {{13, 0.1f, 65, 135}, {41, 0.05f, 15, 70}, {101, 0.02f, 15, 75}};
+    for (const auto& c : darkest)
+        for (int sixth = 0; sixth < 6; ++sixth) {
+            const auto v = touched(light(c.size, c.pressure, 10 + static_cast<float>(sixth) / 6));
+            CHECK(v.size() >= 3 && v.size() <= 5 && least(v) >= c.low && least(v) <= c.high);
+        }
+    for (const float pressure : {0.05f, 0.1f, 0.15f}) {
+        const auto dense = light(13, pressure, 10.5f, false, [](BrushSettings& b) { b.spacing = 0.05f; }), usual = light(13, pressure, 10.5f);
+        CHECK(std::equal(dense.begin(), dense.end(), usual.begin(), [](int a, int b) { return std::abs(a - b) <= 6; }));
+        CHECK(std::abs(least(light(13, pressure, 10.5f, true)) - least(usual)) <= 6);
+    }
+    for (const float y : {10.0f, 10.5f}) {
+        std::vector<int> before(24, 255);
+        for (int step = 1; step <= 60; ++step) {
+            const auto now = light(13, static_cast<float>(step) * 0.005f, y);
+            CHECK(std::equal(now.begin(), now.end(), before.begin(), [](int a, int b) { return a <= b + 5; })); // appuyer n'efface jamais moins
+            before = now;
+        }
+    }
+    // Une pointe aplatie, projetée, à gigue, ou réglée si petite garde le tampon ordinaire
+    const std::function<void(BrushSettings&)> ordinary[] = {
+        [](BrushSettings& b) { b.roundness = 0.5f; }, [](BrushSettings& b) { b.size = 2.9f; }, [](BrushSettings& b) { b.wetEdges = true; },
+        [](BrushSettings& b) { b.shapeDynamics.enabled = b.shapeDynamics.brushProjection = true; }, [](BrushSettings& b) { b.hardness = 0.5f; },
+        [](BrushSettings& b) { b.shapeDynamics.enabled = true, b.shapeDynamics.size.jitter = 1e-6f; }, [](BrushSettings& b) { b.smoothing.amount = 0.5f; }};
+    for (const auto& change : ordinary) {
+        Plane none;
+        BrushSettings b;
+        b.size = 13;
+        b.hardness = 1;
+        b.pressureSize = true;
+        b.smoothing.amount = 0;
+        CHECK(BrushStroke(none, b, {0, 0, 0, 255}, true, {0, 0, 9, 9}).dabsAt(5, 5, 0.2f, 0).at(0).shoulder > 0);
+        change(b);
+        CHECK(BrushStroke(none, b, {0, 0, 0, 255}, true, {0, 0, 9, 9}).dabsAt(5, 5, 0.2f, 0).at(0).shoulder == 0);
+    }
     const std::vector<int> h = rows(41, 0.01f, 2), h13 = rows(13, 0.1f, 2);
     CHECK(h.size() <= 2 && all(h, [](int r) { return r <= 30; }));
     CHECK(h13.size() >= 2 && h13.size() <= 3 && *std::max_element(h13.begin(), h13.end()) >= 33 && *std::max_element(h13.begin(), h13.end()) <= 194);
@@ -7549,9 +7621,10 @@ static void testBrushCursor()
         CHECK(bounds(rings[1], -.75, -.25, -.25, .25));
         CHECK(bounds(rings[2], .8, -.5, 1, .5));
     }
-    // Anneau d'une pointe ronde droite : les largeurs mesurées, trait compris (PhotoCraft #16831, #25362)
-    CHECK(std::abs(2 * brushRingRadius(2000, 0, true) - 1563) <= 3 && std::abs(2 * brushRingRadius(2000, 1, true) - 1997) <= 3);
-    CHECK(std::abs(2 * brushRingRadius(40, 0, true) - 28) <= 2 && std::abs(2 * brushRingRadius(40, 1, true) - 38) <= 2);
+    // Anneau d'une pointe ronde droite : les largeurs mesurées, trait compris (PhotoCraft #16831, #25362, #25431)
+    for (const auto& [size, hardness, width] : std::initializer_list<std::array<double, 3>>{
+             {20, 0, 15}, {20, 0.5, 19}, {40, 0, 31}, {100, 0, 78}, {2000, 0, 1565}, {40, 1, 41}, {1000, 1, 999}, {2000, 1, 1999}})
+        CHECK(std::abs(2 * brushRingRadius(size, hardness, true) + 3 - width) <= 2);
     for (const double hardness : {0.0, 0.5, 1.0})
         for (double size = 10; size < 5000; size *= 1.3) CHECK(brushRingRadius(size * 1.3, hardness, true) > brushRingRadius(size, hardness, true));
     std::fill(tip.data.begin(), tip.data.end(), uint16_t(127 * 257));
@@ -16347,6 +16420,123 @@ static void testSlices()
     Document e(1, 1);
     std::string error;
     CHECK(decodeDocument(file.data(), file.size(), e, error) && e.slices == d.slices);
+}
+
+// Place des copies vers un autre document de 200 × 100, valeurs de PhotoCraft (#22431, layer_duplicate_off_canvas.rs)
+static void testCopyOffset()
+{
+    using Offset = std::pair<int, int>;
+    constexpr Offset kStay{0, 0}, kCentred{-170, -110};
+    const Rect target{0, 0, 200, 100}, off{250, 150, 40, 20};
+    const auto start = [] { return Document(400, 300); };
+    const auto pixels = [](Document& d, Rect r) {
+        const int i = d.addLayer("Pixels");
+        d.layer(i).pixels.fillRect(r, {0, 0, 0, 255});
+        return i;
+    };
+    const auto mask = [](Document& d, int i, Rect shown, bool linked = true) {
+        LayerMask m(0);
+        m.pixels.fillRect(shown, {255, 255, 255, 255});
+        m.linked = linked;
+        d.layer(i).mask = std::move(m);
+    };
+    const auto vector = [](Document& d, int i, Rect r, bool linked = true, bool inverted = false, float feather = 0) {
+        VectorMask m;
+        if (!r.empty()) m.path.subpaths = {rectPath(r.x, r.y, r.right(), r.bottom())};
+        m.linked = linked;
+        m.inverted = inverted;
+        m.feather = feather;
+        d.layer(i).vmask = m;
+    };
+    const auto fill = [](Document& d) {
+        const int i = d.addLayer("Fond");
+        d.layer(i).fill = std::make_shared<const FillContent>();
+        return i;
+    };
+    const auto invert = [](Document& d) {
+        const int i = d.addLayer("Négatif");
+        d.layer(i).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+        return i;
+    };
+    const auto group = [](Document& d, int lo, int hi) { return d.groupLayers(lo, hi, "Groupe"); };
+    const auto place = [&](const Document& d, std::vector<int> blocks) { return copyOffset(d, blocks, target); };
+    for (const bool adjustment : {false, true}) {
+        // Le masque lié donne sa place au calque ; coupé, non lié, à demi dense ou sur la destination, tout reste
+        Document d = start();
+        const int i = adjustment ? invert(d) : fill(d);
+        CHECK(place(d, {i}) == kStay);
+        mask(d, i, off);
+        CHECK(place(d, {i}) == kCentred);
+        d.layer(i).mask->enabled = false;
+        CHECK(place(d, {i}) == kStay);
+        d.layer(i).mask->enabled = true, d.layer(i).mask->density = 0.5f;
+        CHECK(place(d, {i}) == kStay);
+        mask(d, i, off, false);
+        CHECK(place(d, {i}) == kStay);
+        mask(d, i, {190, 50, 40, 20});
+        CHECK(place(d, {i}) == kStay);
+        d.layer(i).mask.reset();
+        vector(d, i, off);
+        CHECK(place(d, {i}) == kCentred);
+        // Dans un groupe, un réglage n'a pas de place à lui
+        CHECK(place(d, {group(d, i, i)}) == (adjustment ? kStay : kCentred));
+    }
+    for (const bool path : {false, true}) {
+        // Le masque lié d'un groupe ne laisse compter que ce qu'il montre ; un descendant fixe retient tout
+        Document d = start();
+        const int i = fill(d);
+        mask(d, i, {210, 110, 180, 180});
+        const int g = group(d, i, i);
+        if (path) vector(d, g, {350, 250, 40, 40});
+        else mask(d, g, {350, 250, 40, 40});
+        CHECK((place(d, {g}) == Offset{100 - 370, 50 - 270}));
+        d.layer(i).mask->linked = false;
+        CHECK(place(d, {g}) == kStay);
+        // Un remplissage sans masque prend la place du masque de son groupe
+        Document e = start();
+        const int f = fill(e), h = group(e, f, f);
+        if (path) vector(e, h, off);
+        else mask(e, h, off);
+        CHECK(place(e, {h}) == kCentred);
+    }
+    // Un masque fixe ne retient le groupe que s'il peut couper la destination
+    for (const auto& [hole, feather, want] : std::initializer_list<std::tuple<Rect, float, Offset>>{
+             {{250, 40, 40, 20}, 0, kCentred}, {{80, 40, 40, 20}, 0, kStay}, {{250, 40, 40, 20}, 40, kStay}, {{}, 0, kCentred}}) {
+        Document d = start();
+        const int i = pixels(d, off), g = group(d, i, i);
+        vector(d, g, hole, false, !hole.empty(), feather);
+        CHECK(place(d, {g}) == want);
+    }
+    for (const auto& [x, y, want] : std::initializer_list<std::tuple<int, int, Offset>>{{255, 155, kCentred}, {90, 50, kStay}}) {
+        Document d = start();
+        const int i = pixels(d, off), g = group(d, i, i);
+        LayerMask m;
+        m.linked = false;
+        m.pixels.fillRect({x, y, 1, 1}, {0, 0, 0, 255});
+        d.layer(g).mask = std::move(m);
+        CHECK(place(d, {g}) == want);
+    }
+    // À côté d'autres calques, un réglage ne fait que suivre, où que soit son masque
+    for (const Rect shown : {Rect{10, 10, 50, 50}, Rect{0, 0, 100, 100}, Rect{300, 200, 50, 50}})
+        for (const bool linked : {true, false}) {
+            Document d = start();
+            const int p = pixels(d, off), i = invert(d);
+            mask(d, i, shown, linked);
+            CHECK(place(d, {p, i}) == kCentred && place(d, {group(d, p, i)}) == kCentred);
+        }
+    // Chaque calque doit être hors de la destination, pas leur réunion ; un groupe dont rien ne se voit ne compte pas
+    Document d = start();
+    const int right = pixels(d, {300, 20, 20, 20}), low = pixels(d, {20, 200, 20, 20});
+    CHECK((place(d, {right, low}) == Offset{100 - 170, 50 - 120}));
+    Document e = start();
+    const int hidden = pixels(e, off), inner = group(e, hidden, hidden);
+    mask(e, inner, {350, 250, 40, 20});
+    const int outer = group(e, e.subtreeStart(inner), inner);
+    mask(e, outer, {20, 20, 40, 20});
+    e.setActive(outer);
+    const int other = pixels(e, off);
+    CHECK(e.layer(other).depth == 0 || e.layer(other).depth == 1);
+    CHECK(place(e, {inner, other}) == kCentred);
 }
 
 static void testAlign()
@@ -32704,6 +32894,7 @@ int main()
     testSlices();
     testLayerRemovalAndFrames();
     testAlign();
+    testCopyOffset();
     testGuides();
     testLayerStyles();
     testGlowDetails();

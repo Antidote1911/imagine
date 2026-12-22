@@ -188,9 +188,12 @@ double brushRingRadius(double size, double hardness, bool upright)
         const TipProfile tip(1, static_cast<float>(h));
         return r * (tip.core + tip.shoulder * std::sqrt(64 * (1 - std::pow(0.5, 1.0 / 64))));
     }
-    // Rien jusqu'à 40 pixels, toute la part à 2 000 ; entre les deux, le logarithme de la taille
+    // Largeurs de Photoshop, trait compris. Bout doux : la plus grande de deux droites, l'une pour les petites pointes,
+    // l'autre pour les grandes. Bout net : une part de plus de 40 à 2 000 pixels, selon le logarithme de la taille
+    // (PhotoCraft #25431)
     const double large = std::clamp(std::log(std::max(size, 40.0) / 40) / std::log(50.0), 0.0, 1.0);
-    return r * (0.68 + 0.30 * h + large * (0.101 - 0.083 * h));
+    const double soft = std::max(0.68 * r, 0.7825 * r - 1.5), hard = r * (0.98 + 0.018 * large);
+    return soft + (hard - soft) * h;
 }
 
 } // namespace img

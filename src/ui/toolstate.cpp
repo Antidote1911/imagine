@@ -127,8 +127,25 @@ const std::vector<AdjustmentBrushEntry>& adjustmentBrushEntries()
     return entries;
 }
 
+img::Adjustment adjustmentBrushLayer(const AdjustmentBrushEntry& entry, const img::PixelFormat& f)
+{
+    using K = img::Adjustment::Kind;
+    using enum img::ColorMode;
+    const bool classic = f.mode == Grayscale || f.mode == Cmyk || f.mode == Lab || (f.mode == Rgb && f.sample == img::SampleType::F32);
+    return img::adjustmentBrushStart(*entry.kind == K::Light && classic ? K::BrightnessContrast : *entry.kind);
+}
+
+bool adjustmentBrushPaints(const AdjustmentBrushEntry& entry, const img::Layer* active)
+{
+    using K = img::Adjustment::Kind;
+    if (!active || !active->adjustment || !active->mask) return false;
+    const K kind = active->adjustment->kind;
+    return kind == *entry.kind || (*entry.kind == K::Light && kind == K::BrightnessContrast);
+}
+
 int adjustmentBrushEntryOf(img::Adjustment::Kind kind)
 {
+    if (kind == img::Adjustment::Kind::BrightnessContrast) kind = img::Adjustment::Kind::Light;
     const auto& e = adjustmentBrushEntries();
     for (size_t i = 0; i < e.size(); ++i)
         if (e[i].kind == kind) return static_cast<int>(i);

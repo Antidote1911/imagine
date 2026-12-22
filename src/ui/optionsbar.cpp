@@ -564,11 +564,23 @@ void OptionsBar::smoothingControls(QHBoxLayout* l, const QString& objectName, st
     QAction* zoom = option(tr("Adapter au zoom"), &img::SmoothingSettings::adjustForZoom);
     options->setMenu(menu);
     l->addWidget(options);
-    connect(amount, &QSpinBox::valueChanged, this, [this, settings](int v) {
+    // La corde ne rattrape jamais le pointeur : ses deux rattrapages sont grisés et gardent leur coche (PhotoCraft #13163).
+    // Sans lissage, aucune option ne sert.
+    const auto enable = [=] {
+        const bool on = amount->value() > 0;
+        pulled->setEnabled(on);
+        catchUp->setEnabled(on && !pulled->isChecked());
+        onEnd->setEnabled(on && !pulled->isChecked());
+        zoom->setEnabled(on);
+    };
+    connect(pulled, &QAction::toggled, menu, enable);
+    connect(amount, &QSpinBox::valueChanged, this, [this, settings, enable](int v) {
+        enable();
         if (syncing_) return;
         settings()->smoothing.amount = static_cast<float>(v) / 100.0f;
         emit changed();
     });
+    enable();
     styleSyncs_.push_back([this, settings, amount, pulled, catchUp, onEnd, zoom] {
         const bool was = syncing_;
         syncing_ = true;
