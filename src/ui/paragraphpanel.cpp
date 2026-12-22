@@ -4,13 +4,14 @@
 #include "toolstate.h"
 
 #include <QButtonGroup>
-#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
@@ -42,7 +43,7 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool propertie
     }
     row->addStretch();
     root->addLayout(row);
-    connect(group, &QButtonGroup::idClicked, this, [this] { read(); });
+    connect(group, &QButtonGroup::idClicked, this, &ParagraphPanel::readAlign);
 
     // Retraits et espaces
     auto* grid = new QGridLayout;
@@ -69,14 +70,12 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool propertie
         cell->addWidget(l);
         cell->addWidget(s, 1);
         grid->addLayout(cell, at[k][0], at[k][1]);
-        connect(s, &QDoubleSpinBox::valueChanged, this, [this] { read(); });
+        connect(s, &QDoubleSpinBox::valueChanged, this, [this, k] { readField(k); });
     }
     root->addLayout(grid);
-    hyphenate_ = new QCheckBox(tr("Césure"));
-    hyphenate_->setEnabled(false); // pas encore faite : les lignes reviennent aux espaces
-    root->addWidget(hyphenate_);
-    if (properties) hyphenate_->hide();
-    else root->addStretch();
+    // Pas de case Césure : comme dans PhotoCraft (#6710), les lignes se coupent aux espaces. Alt + Maj + Ctrl + H change le
+    // réglage du paragraphe, que les PSD gardent
+    if (!properties) root->addStretch();
     refresh();
 }
 
@@ -96,40 +95,41 @@ void ParagraphPanel::setTarget(bool point, bool vertical)
 void ParagraphPanel::refresh()
 {
     syncing_ = true;
+    using P = img::ParaPatch;
     const img::TextContent& t = tools_->text;
-    using J = img::TextContent::Justify;
-    const int k = t.justify == J::None ? int(t.align) : 2 + int(t.justify);
-    align_[k]->setChecked(true);
+    const int k = tools_->textAlign();
+    QButtonGroup* group = align_[0]->group();
+    group->setExclusive(false); // des paragraphes d'alignements différents : aucun bouton enfoncé
+    for (int i = 0; i < 7; ++i) align_[i]->setChecked(i == k);
+    group->setExclusive(true);
     const float values[5] = {t.indentLeft, t.indentRight, t.indentFirst, t.spaceBefore, t.spaceAfter};
     const auto& units = tools_->textUnits;
     for (int i = 0; i < 5; ++i) {
         fields_[i]->setDecimals(units.kind == 0 ? 1 : 3);
-        fields_[i]->setRange(i >= 3 ? 0 : -1296 * units.scale(), 1296 * units.scale());
+        // Paragraphes différents : la plus petite valeur, montrée par un champ vide
+        const bool mixed = tools_->mixedParagraph(P::IndentLeft << i);
+        fields_[i]->setRange((i >= 3 ? 0 : -1296 * units.scale()) - (mixed ? 1 : 0), 1296 * units.scale());
         fields_[i]->setSuffix(units.suffix());
-        fields_[i]->setValue(values[i] * units.scale());
+        fields_[i]->setSpecialValueText(mixed ? QStringLiteral(" ") : QString());
+        fields_[i]->setValue(mixed ? fields_[i]->minimum() : values[i] * units.scale());
     }
-    hyphenate_->setChecked(t.hyphenate);
     syncing_ = false;
 }
 
-void ParagraphPanel::read()
+void ParagraphPanel::readAlign(int k)
 {
     if (syncing_) return;
-    img::TextContent& t = tools_->text;
-    int k = 0;
-    for (int i = 0; i < 7; ++i)
-        if (align_[i]->isChecked()) k = i;
-    // Les trois premiers boutons : alignement simple ; les autres : justification (la dernière ligne alignée comme dit)
-    if (k < 3) {
-        t.align = static_cast<img::TextContent::Align>(k);
-        t.justify = img::TextContent::Justify::None;
-    } else {
-        t.justify = static_cast<img::TextContent::Justify>(k - 2);
-        t.align = k == 4 ? img::TextContent::Align::Center : k == 5 ? img::TextContent::Align::Right : img::TextContent::Align::Left;
-    }
-    float* values[5] = {&t.indentLeft, &t.indentRight, &t.indentFirst, &t.spaceBefore, &t.spaceAfter};
+    tools_->setTextAlign(k);
+    emit changed();
+}
+
+void ParagraphPanel::readField(int i)
+{
+    if (syncing_ || (tools_->mixedParagraph(img::ParaPatch::IndentLeft << i) && fields_[i]->value() == fields_[i]->minimum())) return;
     // Ne jamais réécrire les quatre autres mesures avec leurs valeurs arrondies à l'écran.
-    for (int i = 0; i < 5; ++i)
-        if (sender() == fields_[i]) *values[i] = static_cast<float>(fields_[i]->value() / tools_->textUnits.scale());
+    img::TextContent& t = tools_->text;
+    float* values[5] = {&t.indentLeft, &t.indentRight, &t.indentFirst, &t.spaceBefore, &t.spaceAfter};
+    *values[i] = static_cast<float>(std::max(fields_[i]->value() / tools_->textUnits.scale(), i >= 3 ? 0.0 : -1296.0));
+    tools_->paraChosen |= img::ParaPatch::IndentLeft << i;
     emit changed();
 }

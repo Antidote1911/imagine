@@ -1677,8 +1677,7 @@ QWidget* OptionsBar::typePage(Tool tool)
         page.align[i]->setObjectName(QStringLiteral("textAlign%1").arg(i));
         if (page.vertical) page.align[i]->setIcon(QIcon(icons::get(QLatin1String(alignIcons[i])).pixmap(18, 18).transformed(QTransform().rotate(90))));
         connect(page.align[i], &QToolButton::clicked, this, [this, i] {
-            tools_->text.align = static_cast<img::TextContent::Align>(i);
-            tools_->text.justify = img::TextContent::Justify::None; // comme Photoshop : un alignement simple retire la justification
+            tools_->setTextAlign(i);
             refresh();
             emit textOptionsChanged();
         });
@@ -5328,7 +5327,7 @@ void OptionsBar::refresh()
             const QSignalBlocker b(p.antialias);
             p.antialias->setCurrentIndex(static_cast<int>(t.antialias));
         }
-        for (int i = 0; i < 3; ++i) p.align[i]->setChecked(static_cast<int>(t.align) == i);
+        for (int i = 0; i < 3; ++i) p.align[i]->setChecked(tools_->textAlign() == i);
         const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
         p.color->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #222; }").arg(c.name()));
         p.color->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes

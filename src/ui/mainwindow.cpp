@@ -5263,7 +5263,7 @@ void MainWindow::syncTextOptions()
     const bool unitsChanged = tools_.textUnits != units;
     tools_.textUnits = units;
     const img::TextContent before = tools_.textShown;
-    const uint32_t mixed = tools_.textMixed.fields;
+    const uint32_t mixed = tools_.textMixed.fields, mixedParagraphs = tools_.paraMixed;
     const std::vector<std::string> mixedAxes = tools_.textMixed.axes;
     if (c) {
         c->showTextOptions();
@@ -5272,7 +5272,7 @@ void MainWindow::syncTextOptions()
         tools_.showTextDefaults(tools_.textDefault.size);
     }
     // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
-    if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedAxes == tools_.textMixed.axes) return;
+    if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedParagraphs == tools_.paraMixed && mixedAxes == tools_.textMixed.axes) return;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
     if (characterPanel_) characterPanel_->refresh();
     if (paragraphPanel_) paragraphPanel_->refresh();

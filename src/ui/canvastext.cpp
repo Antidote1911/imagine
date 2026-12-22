@@ -583,6 +583,17 @@ void CanvasWidget::insertText(const img::TextContent& styled)
         for (size_t i = first; i < count; ++i) lists[paragraph + i] = styled.listAt(i);
         while (!lists.empty() && lists.back() == img::TextContent::List::None) lists.pop_back();
     }
+    {
+        // Le premier et le dernier paragraphe collés se joignent à ceux d'ici ; ceux qui sont entiers gardent leurs réglages
+        const bool starts = a == 0 || text_->s[a - 1] == QLatin1Char('\n');
+        const int after = a + static_cast<int>(s.size());
+        const bool ends = after == text_->s.size() || text_->s[after] == QLatin1Char('\n');
+        std::vector<img::ParaStyle> all = text_->t.paraStyles();
+        const size_t paragraph = text_->t.paragraphAt(from), count = styled.paragraphAt(styled.text.size()) + 1;
+        for (size_t i = 0; i < count; ++i)
+            if ((i > 0 || starts) && (i + 1 < count || ends)) all[paragraph + i] = styled.paraAt(i);
+        text_->t.setParaStyles(std::move(all));
+    }
     const std::vector<img::CharRun> runs = styled.charRuns();
     for (size_t i = 0; i < runs.size(); ++i)
         text_->t.restyle(from + runs[i].start, from + (i + 1 < runs.size() ? runs[i + 1].start : styled.text.size()),
@@ -843,9 +854,10 @@ void CanvasWidget::showTextOptions()
 {
     if (text_) {
         auto [from, to] = textBytes();
+        const std::pair paragraphs(from, to);
         // Sans sélection : le caractère avant le point d'insertion
         if (from == to && text_->caret > 0) from = bytes(text_->s, previousCharacter(text_->s, text_->caret));
-        tools_->showText(text_->t, from, to);
+        tools_->showText(text_->t, from, to, {}, nullptr, paragraphs);
         if (const img::CharPatch* p = pendingStyle()) {
             p->apply(tools_->text);
             tools_->textShown = tools_->text;
@@ -942,6 +954,7 @@ void CanvasWidget::applyTextOptions(const QString& label)
     if (text_) {
         img::TextContent t = text_->t;
         auto [from, to] = textBytes();
+        const std::pair paragraphs(from, to); // les réglages de paragraphe : au paragraphe du point d'insertion ou à ceux de la sélection
         std::optional<P> pending;
         if (from == to && !t.text.empty()) {
             P typed = change;
@@ -965,7 +978,7 @@ void CanvasWidget::applyTextOptions(const QString& label)
             }
             from = 0, to = t.text.size(); // les autres : à tout le texte
         }
-        tools_->applyTextChange(t, from, to);
+        tools_->applyTextChange(t, from, to, paragraphs);
         if (t != text_->t) {
             pushTextUndo();
             text_->t = std::move(t);
@@ -1011,9 +1024,13 @@ void CanvasWidget::editText(const std::function<void(img::TextContent&, size_t, 
 void CanvasWidget::applyTextStyle(bool paragraph, const std::string& name)
 {
     editText([&](img::TextContent& t, size_t from, size_t to) {
-        if (from == to) from = 0, to = t.text.size();
         const img::TextStyles& styles = session_->doc().textStyles;
-        t = paragraph ? img::withTextStyle(styles, t, true, name) : img::withCharacterStyle(styles, t, name, from, to);
+        if (paragraph) {
+            t = img::withParagraphStyle(styles, t, name, from, to);
+            return;
+        }
+        if (from == to) from = 0, to = t.text.size();
+        t = img::withCharacterStyle(styles, t, name, from, to);
     });
 }
 
@@ -1021,7 +1038,9 @@ img::TextContent CanvasWidget::selectedText() const
 {
     img::TextContent part = text_->t;
     auto [from, to] = textBytes();
-    if (from == to && text_->caret > 0) from = bytes(text_->s, previousCharacter(text_->s, text_->caret));
+    const bool bare = from == to;
+    const size_t paragraph = text_->t.paragraphAt(from);
+    if (bare && text_->caret > 0) from = bytes(text_->s, previousCharacter(text_->s, text_->caret));
     part.lists.clear();
     part.replaceText(to, part.text.size(), "");
     part.replaceText(0, from, "");
@@ -1032,6 +1051,7 @@ img::TextContent CanvasWidget::selectedText() const
         if (first < end) part.lists.assign(lists.begin() + first, lists.begin() + end);
         while (!part.lists.empty() && part.lists.back() == img::TextContent::List::None) part.lists.pop_back();
     }
+    if (bare) part.setParaStyles({text_->t.paraAt(paragraph)}); // celui du point d'insertion, pas du caractère d'avant
     return part;
 }
 
@@ -1080,6 +1100,16 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
         default: return false;
         }
         if (!bare) toggleTextStyle(bit);
+        return true;
+    }
+    if (m == (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier) && e->key() == Qt::Key_H) {
+        // Césure des paragraphes de la sélection ou du point d'insertion : retirée si tous l'ont (PhotoCraft)
+        editText([](img::TextContent& t, size_t a, size_t b) {
+            const auto [first, last] = t.paragraphsIn(a, b);
+            bool all = true;
+            for (size_t i = first; i <= last; ++i) all = all && t.paraAt(i).hyphenate;
+            t.restyleParagraphs(a, b, [all](img::ParaStyle& p) { p.hyphenate = !all; });
+        });
         return true;
     }
     if (!(m & Qt::AltModifier)) return false;

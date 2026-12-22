@@ -4,12 +4,14 @@
 // transformation et les changements de géométrie modifient sa matrice, puis l'interface le redessine.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace img {
@@ -101,9 +103,35 @@ struct CharRun {
     bool operator==(const CharRun&) const = default;
 };
 
-// Le style hérité (CharStyle) est celui du premier caractère ; runs donne les changements qui suivent
-struct TextContent : CharStyle {
+// Réglages du panneau Paragraphe, pour un paragraphe
+struct ParaStyle {
     enum class Align : uint8_t { Left, Center, Right };
+    Align align = Align::Left;
+    // Justification (texte de paragraphe) : les lignes remplissent la largeur du cadre, la dernière alignée à gauche, au
+    // centre, à droite, ou justifiée aussi (Tout justifier)
+    enum class Justify : uint8_t { None, LastLeft, LastCenter, LastRight, All };
+    Justify justify = Justify::None;
+    float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits en points
+    float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, en points
+    bool hyphenate = false;                                 // Césure
+    std::string paraStyle; // style du panneau Styles de paragraphes (vide : celui de base)
+    // Alignement de la dernière ligne d'un paragraphe
+    Align lastAlign() const { return justify == Justify::None ? align : justify == Justify::LastCenter ? Align::Center : justify == Justify::LastRight ? Align::Right : Align::Left; }
+    bool operator==(const ParaStyle&) const = default;
+};
+
+// Des réglages à poser sur des paragraphes : seuls les champs choisis changent
+struct ParaPatch {
+    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Sheet = 128 };
+    uint32_t fields = 0;
+    ParaStyle value;
+    void apply(ParaStyle& to) const;
+    static ParaPatch between(const ParaStyle& before, const ParaStyle& after); // ce qui diffère
+    static ParaPatch all(const ParaStyle& value); // tous, sauf le nom du style
+};
+
+// Les styles hérités sont ceux du premier caractère et du premier paragraphe ; runs et paras donnent ceux qui suivent
+struct TextContent : CharStyle, ParaStyle {
     // Lissage de Photoshop : Sans, Nette, Plus nette, Forte, Lissée
     enum class AntiAlias : uint8_t { None, Sharp, Crisp, Strong, Smooth, WindowsLcd, Windows }; // ordre du menu Texte › Lissage
 
@@ -116,7 +144,19 @@ struct TextContent : CharStyle {
     List listAt(size_t paragraph) const { return paragraph < lists.size() ? lists[paragraph] : List::None; }
     void setList(size_t paragraph, List type);
     std::vector<std::string> listMarkers() const;
-    Align align = Align::Left;
+    // Réglages du deuxième paragraphe et des suivants ; vide : ceux du premier partout
+    std::vector<ParaStyle> paras;
+    const ParaStyle& paraAt(size_t paragraph) const { return paragraph == 0 || paras.empty() ? firstPara() : paras[std::min(paragraph, paras.size()) - 1]; }
+    std::vector<ParaStyle> paraStyles() const; // un par paragraphe
+    void setParaStyles(std::vector<ParaStyle> all);
+    ParaStyle& firstPara() { return *this; }
+    const ParaStyle& firstPara() const { return *this; }
+    // Premier et dernier paragraphe touchés par [from, to[ ; une plage vide : celui du point d'insertion
+    std::pair<size_t, size_t> paragraphsIn(size_t from, size_t to) const;
+    // fn sur le style de chacun ; sans bornes, tous
+    void restyleParagraphs(size_t from, size_t to, const std::function<void(ParaStyle&)>& fn);
+    void restyleParagraphs(const std::function<void(ParaStyle&)>& fn) { restyleParagraphs(0, text.size(), fn); }
+    uint32_t mixedParagraphs(size_t from, size_t to) const; // champs de ParaPatch qui ne sont pas les mêmes partout
     AntiAlias antialias = AntiAlias::Sharp;
     bool vertical = false;
     bool fractionalWidths = true; // sinon, avances arrondies au pixel du document (EngineData du PSD)
@@ -134,15 +174,6 @@ struct TextContent : CharStyle {
     bool warpVertical = false;
     float warpBend = 50, warpHDistort = 0, warpVDistort = 0;
     bool warped() const { return warpStyle >= 2 && warpStyle <= 16; }
-
-    // Panneau Paragraphe, pour tout le calque. Justification (texte de paragraphe) : les lignes remplissent la largeur
-    // du cadre, la dernière alignée à gauche, au centre, à droite, ou justifiée aussi (Tout justifier)
-    enum class Justify : uint8_t { None, LastLeft, LastCenter, LastRight, All };
-    Justify justify = Justify::None;
-    float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits en points
-    float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, en points
-    bool hyphenate = false;                                 // Césure
-    std::string paraStyle; // style du panneau Styles de paragraphes (vide : celui de base)
 
     // Plages de même style : [start, fin de la plage suivante ou du texte[ ; au moins une
     std::vector<CharRun> charRuns() const;
@@ -162,20 +193,8 @@ struct TextContent : CharStyle {
     // Réglages de caractère (police, corps, couleur, lissage et ceux du panneau Caractère) repris de o : un seul style, pour tout
     // le texte ; les styles de caractères gardent leur nom
     void takeCharacter(const TextContent& o);
-    // Réglages du panneau Paragraphe (alignement compris) repris de o
-    void takeParagraph(const TextContent& o)
-    {
-        align = o.align;
-        justify = o.justify;
-        indentLeft = o.indentLeft;
-        indentRight = o.indentRight;
-        indentFirst = o.indentFirst;
-        spaceBefore = o.spaceBefore;
-        spaceAfter = o.spaceAfter;
-        hyphenate = o.hyphenate;
-    }
-    // Les réglages du panneau Paragraphe et le lissage qui changent de before à after
-    void takeParagraphChange(const TextContent& before, const TextContent& after);
+    // Réglages du panneau Paragraphe (alignement compris) repris du premier paragraphe de o, pour tous ; chacun garde le nom de son style
+    void takeParagraph(const TextContent& o);
 
     bool operator==(const TextContent&) const = default;
     // Nom du calque d'après le texte (PhotoCraft) : toutes ses lignes bout à bout, sans leurs espaces de début et de

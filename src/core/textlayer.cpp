@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 namespace img {
 
@@ -246,7 +247,19 @@ void TextContent::replaceText(size_t from, size_t to, std::string_view with)
             while (!lists.empty() && lists.back() == List::None) lists.pop_back();
         }
     }
+    std::vector<ParaStyle> styles;
+    if (!paras.empty()) {
+        // De même pour les réglages ; un paragraphe effacé depuis son début laisse les siens à celui qui reste (PhotoCraft)
+        styles = paraStyles();
+        const size_t paragraph = paragraphAt(from);
+        const auto removed = std::count(text.begin() + from, text.begin() + to, '\n'), added = std::count(with.begin(), with.end(), '\n');
+        if (removed > 0 && with.empty() && (from == 0 || text[from - 1] == '\n')) styles[paragraph] = styles[paragraph + removed];
+        const ParaStyle host = styles[paragraph];
+        styles.erase(styles.begin() + paragraph + 1, styles.begin() + paragraph + 1 + removed);
+        styles.insert(styles.begin() + paragraph + 1, added, host);
+    }
     text.replace(from, to - from, with);
+    if (!styles.empty()) setParaStyles(std::move(styles));
     std::vector<CharRun> out;
     for (const CharRun& r : old)
         if (r.start < from) out.push_back(r);
@@ -282,21 +295,86 @@ void TextContent::takeCharacter(const TextContent& o)
     antialias = o.antialias;
 }
 
-void TextContent::takeParagraphChange(const TextContent& before, const TextContent& after)
+void TextContent::takeParagraph(const TextContent& o)
 {
-    const auto take = [&](auto TextContent::*field) {
-        if (before.*field != after.*field) this->*field = after.*field;
-    };
-    take(&TextContent::align);
-    take(&TextContent::justify);
-    take(&TextContent::indentLeft);
-    take(&TextContent::indentRight);
-    take(&TextContent::indentFirst);
-    take(&TextContent::spaceBefore);
-    take(&TextContent::spaceAfter);
-    take(&TextContent::hyphenate);
-    take(&TextContent::antialias);
+    restyleParagraphs([p = ParaPatch::all(o.firstPara())](ParaStyle& s) { p.apply(s); });
 }
+
+std::vector<ParaStyle> TextContent::paraStyles() const
+{
+    const size_t count = paragraphAt(text.size()) + 1;
+    std::vector<ParaStyle> out;
+    out.reserve(count);
+    for (size_t i = 0; i < count; ++i) out.push_back(paraAt(i));
+    return out;
+}
+
+void TextContent::setParaStyles(std::vector<ParaStyle> all)
+{
+    paras.clear();
+    if (all.empty()) return;
+    firstPara() = all.front();
+    if (std::all_of(all.begin(), all.end(), [&](const ParaStyle& p) { return p == all.front(); })) return;
+    paras.assign(std::make_move_iterator(all.begin() + 1), std::make_move_iterator(all.end()));
+}
+
+std::pair<size_t, size_t> TextContent::paragraphsIn(size_t from, size_t to) const
+{
+    from = std::min(from, text.size());
+    to = std::clamp(to, from, text.size());
+    if (from == to) return {paragraphAt(from), paragraphAt(from)};
+    // Tout le texte : aussi le paragraphe vide après un dernier retour (PhotoCraft #26175)
+    return {paragraphAt(from), paragraphAt(from == 0 && to == text.size() ? to : to - 1)};
+}
+
+void TextContent::restyleParagraphs(size_t from, size_t to, const std::function<void(ParaStyle&)>& fn)
+{
+    std::vector<ParaStyle> all = paraStyles();
+    const auto [a, b] = paragraphsIn(from, to);
+    for (size_t i = a; i <= b; ++i) fn(all[i]);
+    setParaStyles(std::move(all));
+}
+
+uint32_t TextContent::mixedParagraphs(size_t from, size_t to) const
+{
+    uint32_t fields = 0;
+    if (paras.empty()) return fields;
+    const auto [a, b] = paragraphsIn(from, to);
+    for (size_t i = a + 1; i <= b; ++i) fields |= ParaPatch::between(paraAt(a), paraAt(i)).fields;
+    return fields;
+}
+
+void ParaPatch::apply(ParaStyle& to) const
+{
+    if (fields & Alignment) {
+        to.align = value.align;
+        to.justify = value.justify;
+    }
+    if (fields & IndentLeft) to.indentLeft = value.indentLeft;
+    if (fields & IndentRight) to.indentRight = value.indentRight;
+    if (fields & IndentFirst) to.indentFirst = value.indentFirst;
+    if (fields & SpaceBefore) to.spaceBefore = value.spaceBefore;
+    if (fields & SpaceAfter) to.spaceAfter = value.spaceAfter;
+    if (fields & Hyphenate) to.hyphenate = value.hyphenate;
+    if (fields & Sheet) to.paraStyle = value.paraStyle;
+}
+
+ParaPatch ParaPatch::between(const ParaStyle& a, const ParaStyle& b)
+{
+    ParaPatch p;
+    p.value = b;
+    if (a.align != b.align || a.justify != b.justify) p.fields |= Alignment;
+    if (a.indentLeft != b.indentLeft) p.fields |= IndentLeft;
+    if (a.indentRight != b.indentRight) p.fields |= IndentRight;
+    if (a.indentFirst != b.indentFirst) p.fields |= IndentFirst;
+    if (a.spaceBefore != b.spaceBefore) p.fields |= SpaceBefore;
+    if (a.spaceAfter != b.spaceAfter) p.fields |= SpaceAfter;
+    if (a.hyphenate != b.hyphenate) p.fields |= Hyphenate;
+    if (a.paraStyle != b.paraStyle) p.fields |= Sheet;
+    return p;
+}
+
+ParaPatch ParaPatch::all(const ParaStyle& value) { return {Sheet - 1u, value}; }
 
 std::string TextContent::layerName() const
 {
@@ -406,7 +484,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     for (float v : t.color) putF(o, v);
     o.push_back(static_cast<uint8_t>(t.align));
     o.push_back(static_cast<uint8_t>(t.antialias));
-    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8) | (variations ? 16 : 0)));
+    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8) | (variations ? 16 : 0) | (t.paras.empty() ? 0 : 32)));
     putD(o, t.boxW);
     putD(o, t.boxH);
     for (double v : t.m) putD(o, v);
@@ -463,6 +541,19 @@ std::vector<uint8_t> encodeText(const TextContent& t)
                 putF(o, v.value);
             }
         }
+    // Et pour les réglages du deuxième paragraphe et des suivants
+    if (!t.paras.empty()) {
+        const std::vector<ParaStyle> styles = t.paraStyles();
+        put32(o, static_cast<uint32_t>(styles.size() - 1));
+        for (size_t i = 1; i < styles.size(); ++i) {
+            const ParaStyle& p = styles[i];
+            o.push_back(static_cast<uint8_t>(p.align));
+            o.push_back(static_cast<uint8_t>(p.justify));
+            for (float v : {p.indentLeft, p.indentRight, p.indentFirst, p.spaceBefore, p.spaceAfter}) putF(o, v);
+            o.push_back(p.hyphenate ? 1 : 0);
+            putS(o, p.paraStyle);
+        }
+    }
     return o;
 }
 
@@ -505,6 +596,10 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         p += n;
         return s;
     };
+    const auto spacing = [&](ParaStyle& s) { // retraits, espaces et césure
+        for (float* v : {&s.indentLeft, &s.indentRight, &s.indentFirst, &s.spaceBefore, &s.spaceAfter}) *v = std::clamp(f32(), -10000.f, 10000.f);
+        s.hyphenate = u8() != 0;
+    };
     const uint32_t version = u32();
     if (version < 1 || version > 9) return std::nullopt;
     TextContent t;
@@ -534,8 +629,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
     }
     if (version >= 3) {
         t.justify = static_cast<TextContent::Justify>(std::min<uint8_t>(u8(), 4));
-        for (float* v : {&t.indentLeft, &t.indentRight, &t.indentFirst, &t.spaceBefore, &t.spaceAfter}) *v = std::clamp(f32(), -10000.f, 10000.f);
-        t.hyphenate = u8() != 0;
+        spacing(t);
     }
     if (version >= 4) {
         t.openType = u32() & 0xfffff;
@@ -613,6 +707,19 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         if (!axes(t.firstStyle())) return std::nullopt;
         for (CharRun& r : t.runs)
             if (!axes(r.style)) return std::nullopt;
+    }
+    if (flags & 32) {
+        const size_t count = u32();
+        if (!ok || count > static_cast<size_t>(end - p) / 27 || count != t.paragraphAt(t.text.size())) return std::nullopt;
+        t.paras.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            ParaStyle s;
+            s.align = static_cast<ParaStyle::Align>(std::min<uint8_t>(u8(), 2));
+            s.justify = static_cast<ParaStyle::Justify>(std::min<uint8_t>(u8(), 4));
+            spacing(s);
+            s.paraStyle = str();
+            t.paras.push_back(std::move(s));
+        }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

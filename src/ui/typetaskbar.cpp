@@ -98,8 +98,7 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QSt
         align_[i]->setObjectName(QStringLiteral("typeTaskBarAlign%1").arg(i));
         align_[i]->setCheckable(true);
         connect(align_[i], &QToolButton::clicked, this, [this, i] {
-            tools_->text.align = static_cast<img::TextContent::Align>(i);
-            tools_->text.justify = img::TextContent::Justify::None; // un alignement simple retire la justification
+            tools_->setTextAlign(i);
             refresh();
             emit changed();
         });
@@ -149,7 +148,7 @@ void TypeTaskBar::refresh()
     const QString tips[3] = {vertical ? tr("Aligner le texte en haut") : tr("Aligner le texte à gauche"), tr("Centrer le texte"),
                              vertical ? tr("Aligner le texte en bas") : tr("Aligner le texte à droite")};
     for (int i = 0; i < 3; ++i) {
-        align_[i]->setChecked(t.justify == img::TextContent::Justify::None && static_cast<int>(t.align) == i);
+        align_[i]->setChecked(tools_->textAlign() == i);
         if (align_[i]->toolTip() != tips[i]) {
             align_[i]->setToolTip(tips[i]);
             const char* name = i == 0 ? "text-align-start" : i == 1 ? "text-align-center" : "text-align-end";

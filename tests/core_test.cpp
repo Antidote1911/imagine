@@ -15055,6 +15055,45 @@ static void testTextLayers()
         CHECK(list.lists.empty());
     }
     {
+        // Réglages par paragraphe : posés sur ceux que la plage touche, gardés par la frappe et l'enregistrement
+        using A = ParaStyle::Align;
+        TextContent p;
+        p.text = "un\ndeux\ntrois";
+        const auto align = [&](size_t from, size_t to, A a) { p.restyleParagraphs(from, to, [a](ParaStyle& s) { s.align = a; }); };
+        const auto aligns = [&] {
+            std::vector<A> out;
+            for (const ParaStyle& s : p.paraStyles()) out.push_back(s.align);
+            return out;
+        };
+        align(4, 4, A::Center); // point d'insertion dans « deux »
+        CHECK(aligns() == std::vector<A>({A::Left, A::Center, A::Left}));
+        CHECK(p.mixedParagraphs(0, p.text.size()) == ParaPatch::Alignment && !p.mixedParagraphs(3, 8));
+        align(0, 3, A::Right); // « un » et son retour : pas « deux »
+        CHECK(aligns() == std::vector<A>({A::Right, A::Center, A::Left}));
+        p.restyleParagraphs(8, 13, [](ParaStyle& s) { s.hyphenate = true, s.indentLeft = 12, s.paraStyle = "Retrait"; });
+        const auto raw = encodeText(p);
+        CHECK(decodeText(raw.data(), raw.size()) == p && !decodeText(raw.data(), raw.size() - 1));
+        // Un retour prolonge le paragraphe, le début d'un paragraphe lui appartient
+        TextContent q = p;
+        p.replaceText(5, 5, "x\ny");
+        CHECK(aligns() == std::vector<A>({A::Right, A::Center, A::Center, A::Left}));
+        p.replaceText(3, 3, "z\n");
+        CHECK(aligns() == std::vector<A>({A::Right, A::Center, A::Center, A::Center, A::Left}));
+        // Une fusion garde le premier ; effacé depuis son début, le paragraphe laisse les réglages du suivant
+        p = q;
+        p.replaceText(2, 3, "");
+        CHECK(aligns() == std::vector<A>({A::Right, A::Left}) && p.text == "undeux\ntrois");
+        p = q;
+        p.replaceText(3, 8, "");
+        CHECK(p.text == "un\ntrois" && p.paraAt(1).hyphenate && p.paraAt(1).paraStyle == "Retrait");
+        align(0, p.text.size(), A::Left);
+        p.restyleParagraphs([](ParaStyle& s) { s = {}; });
+        CHECK(p.paras.empty()); // partout pareils
+        p.text = "a\n";
+        align(0, 2, A::Center); // tout le texte : aussi le paragraphe vide de la fin
+        CHECK(p.paras.empty() && p.align == A::Center);
+    }
+    {
         // Le romain tourné (PhotoCraft #16375) est relu
         TextContent turned = t;
         turned.openType |= CharStyle::RotateRoman | CharStyle::Jalt; // et les variantes de justification
@@ -22849,6 +22888,31 @@ static void testPsdFixtures()
             CHECK(d.layer(1).text && d.layer(1).text->fractionalWidths == on);
         }
     }
+    // Un ParagraphSheet par paragraphe, dans les deux sens ; le dernier peut être vide
+    for (const bool trailing : {false, true}) {
+        Document d(60, 60);
+        d.addLayer("Texte");
+        TextContent out;
+        out.text = "un\ndeux\ntrois";
+        out.setParaStyles({{.align = ParaStyle::Align::Right}, {.align = ParaStyle::Align::Center, .indentFirst = 6}, {.indentLeft = 12, .hyphenate = true, .paraStyle = "Retrait"}});
+        if (trailing) {
+            out.replaceText(out.text.size(), out.text.size(), "\n");
+            out.restyleParagraphs(out.text.size(), out.text.size(), [](ParaStyle& s) { s = {.justify = ParaStyle::Justify::All, .spaceBefore = 5}; });
+        }
+        d.textStyles.paragraph.push_back({"Retrait", {}});
+        d.layer(0).text = std::make_shared<const TextContent>(out);
+        const Document read = openPsd(savePsd(d));
+        CHECK(read.layer(0).text && read.layer(0).text->paraStyles() == out.paraStyles());
+        // Réécrit après un changement du texte, le bloc du fichier suit
+        Document edited = read;
+        out.replaceText(0, 0, "a\n");
+        out.restyleParagraphs(0, 0, [](ParaStyle& s) { s.align = ParaStyle::Align::Left; });
+        TextContent t = *read.layer(0).text;
+        t.replaceText(0, 0, "a\n");
+        t.restyleParagraphs(0, 0, [](ParaStyle& s) { s.align = ParaStyle::Align::Left; });
+        edited.layer(0).text = std::make_shared<const TextContent>(t);
+        CHECK(openPsd(savePsd(edited)).layer(0).text->paraStyles() == out.paraStyles());
+    }
     CHECK(smart.layer(1).smart && smart.layer(1).smart->contents && smart.layer(1).smart->contents->layerCount() > 0);
     CHECK(extras.channels.size() == 3 && extras.comps.list.size() == 2 && extras.guides.size() == 3 && extras.notes.size() == 1 && extras.resolution == 150);
 
@@ -29101,6 +29165,23 @@ void testTextStyles()
     CHECK(!textStyleOverridden(d.textStyles, *d.layer(t2).text, true));
     CHECK(textStyleOverridden(d.textStyles, *d.layer(t1).text, true)); // centré : diffère du style de base
     CHECK(applyTextStyle(d, true, "", {t1}) && d.layer(t1).text->align == TextContent::Align::Left);
+    {
+        // Un style par paragraphe : redéfini, effacé et supprimé là où il sert
+        Document e = d;
+        TextContent two = *e.layer(t2).text;
+        two.text = "A\nB";
+        two.setParaStyles({ParaStyle{}, two.firstPara()});
+        CHECK(two.paraAt(1).paraStyle == "Centré" && !textStyleOverridden(e.textStyles, two, true));
+        two.restyleParagraphs(2, 2, [](ParaStyle& p) { p.indentLeft = 4; });
+        CHECK(textStyleOverridden(e.textStyles, two, true));
+        e.layer(t2).text = std::make_shared<const TextContent>(two);
+        CHECK(clearParagraphOverrides(e, {t2}) && e.layer(t2).text->paraAt(1).indentLeft == 0 && e.layer(t2).text->paraStyle.empty());
+        TextContent spaced = a;
+        spaced.spaceAfter = 7;
+        CHECK(redefineTextStyle(e, true, "Centré", spaced) && e.layer(t2).text->paraAt(1).spaceAfter == 7 && e.layer(t2).text->spaceAfter == 0);
+        CHECK(withParagraphStyle(e.textStyles, two, "Centré", 0, 0).paraAt(0).spaceAfter == 7);
+        CHECK(deleteTextStyle(e, true, "Centré") && e.layer(t2).text->paraAt(1).paraStyle.empty() && e.layer(t2).text->paraAt(1).spaceAfter == 7);
+    }
     // Enregistrement : styles et associations relus
     std::string error;
     Document back(1, 1);

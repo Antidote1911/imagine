@@ -17310,10 +17310,6 @@ Do you want to continue?</translation>
         <translation>Add space after paragraph</translation>
     </message>
     <message>
-        <source>Césure</source>
-        <translation>Hyphenate</translation>
-    </message>
-    <message>
         <source>Aligner le texte en haut</source>
         <translation>Align text to top</translation>
     </message>
@@ -26771,10 +26767,6 @@ Do you want to continue?</translation>
         <translation>Justify All</translation>
     </message>
     <message>
-        <source>Césure</source>
-        <translation>Hyphenate</translation>
-    </message>
-    <message>
         <source>Alignement :</source>
         <translation>Alignment:</translation>
     </message>
@@ -30482,10 +30474,6 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>texte trop découpé</source>
         <translation>type split into too many runs</translation>
-    </message>
-    <message>
-        <source>ses paragraphes n&apos;ont pas tous les mêmes réglages ; ceux du premier vaudront pour tous si le texte est modifié</source>
-        <translation>its paragraphs do not all have the same settings; those of the first will apply to all if the type is edited</translation>
     </message>
     <message>
         <source>texte sur un tracé : il perdra son tracé s&apos;il est modifié</source>

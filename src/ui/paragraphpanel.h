@@ -1,13 +1,12 @@
 // Panneau Paragraphe de Photoshop : sept alignements (gauche, centre, droite, justifier avec la dernière ligne à
 // gauche, au centre, à droite, tout justifier), retraits (marge gauche, marge droite, première ligne), espace avant et
-// après le paragraphe, Césure. Il montre et change les réglages de l'outil Texte (ToolState::text) ; la fenêtre les
-// applique au texte en cours de saisie ou au calque de texte actif.
+// après le paragraphe. Il montre et change les réglages de l'outil Texte (ToolState::text) ; la fenêtre les applique aux
+// paragraphes sélectionnés du texte en cours de saisie (à celui du point d'insertion), sinon aux calques de texte choisis.
 #pragma once
 
 #include <QWidget>
 
 struct ToolState;
-class QCheckBox;
 class QDoubleSpinBox;
 class QToolButton;
 
@@ -24,10 +23,10 @@ signals:
     void changed();
 
 private:
-    void read();
+    void readAlign(int k);
+    void readField(int i);
     ToolState* tools_;
     QToolButton* align_[7] = {};
     QDoubleSpinBox* fields_[5] = {};
-    QCheckBox* hyphenate_ = nullptr;
     bool syncing_ = false;
 };

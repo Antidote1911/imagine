@@ -14721,6 +14721,79 @@ private slots:
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) panel->grab().save(out + QStringLiteral("/paragraphe.png"));
     }
 
+    // Pendant la saisie, les réglages vont aux paragraphes de la sélection ou à celui du point d'insertion
+    void paragraphSettingsPerParagraph()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(600, 400, true);
+        QVERIFY(c);
+        Session* s = w.currentSession();
+        img::TextContent t;
+        t.text = "Un\nDeux\nTrois";
+        t.size = 24;
+        t.box = true;
+        t.boxW = 300;
+        t.boxH = 300;
+        t.m = {1, 0, 0, 1, 50, 50};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        w.command(QStringLiteral("window.panel.paragraph"))->trigger();
+        ParagraphPanel* panel = w.paragraphPanel();
+        QVERIFY(c->editTextLayer(layer));
+        c->setTextCaret(5);
+        panel->alignButton(1)->click();
+        using A = img::ParaStyle::Align;
+        const auto para = [&](size_t i) { return c->editedContent()->paraAt(i); };
+        QVERIFY(para(0).align == A::Left && para(1).align == A::Center && para(2).align == A::Left);
+        QVERIFY(panel->alignButton(1)->isChecked());
+        c->setTextCaret(0);
+        QVERIFY(panel->alignButton(0)->isChecked()); // le panneau suit le point d'insertion
+        const auto lines = [&] { return layoutText(*c->editedContent()); };
+        auto info = lines();
+        QVERIFY(info->lines[0].origin < 1 && info->lines[1].origin > 90 && info->lines[2].origin < 1);
+        // Sélection à cheval sur deux paragraphes : valeurs différentes, champ vide et aucun bouton ; chaque réglage choisi s'y pose
+        panel->field(0)->setValue(10);
+        c->setTextSelection(1, 5);
+        for (int k = 0; k < 7; ++k) QVERIFY(!panel->alignButton(k)->isChecked());
+        QVERIFY(panel->field(0)->text().trimmed().isEmpty());
+        panel->field(3)->setValue(30);
+        QVERIFY(para(0).spaceBefore == 30 && para(1).spaceBefore == 30 && para(2).spaceBefore == 0);
+        QVERIFY(para(0).indentLeft == 10 && para(1).indentLeft == 0 && para(1).align == A::Center);
+        const double gap = info->lines[2].base - info->lines[1].base;
+        info = lines();
+        QVERIFY(std::abs(info->lines[1].base - info->lines[0].base - gap - 30) < 0.01 && std::abs(info->lines[2].base - info->lines[1].base - gap) < 0.01);
+        panel->alignButton(0)->click(); // la valeur du premier paragraphe, pourtant déjà la sienne
+        QVERIFY(para(0).align == A::Left && para(1).align == A::Left);
+        // Césure (Alt + Maj + Ctrl + H) : posée, puis retirée quand tous l'ont
+        const Qt::KeyboardModifiers all = Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier;
+        QTest::keyClick(c, Qt::Key_H, all);
+        QVERIFY(para(0).hyphenate && para(1).hyphenate && !para(2).hyphenate);
+        c->selectAllText();
+        QTest::keyClick(c, Qt::Key_H, all);
+        QVERIFY(para(2).hyphenate);
+        QTest::keyClick(c, Qt::Key_H, all);
+        QVERIFY(!para(0).hyphenate && !para(2).hyphenate);
+        // Copié et collé avec ses réglages ; converti en texte de point, chaque paragraphe garde les siens
+        c->setTextSelection(3, 7);
+        panel->alignButton(2)->click();
+        c->copyText(false);
+        c->setTextCaret(static_cast<int>(c->editedText().size()));
+        QTest::keyClick(c, Qt::Key_Return);
+        c->pasteStyledText();
+        QCOMPARE(c->editedText(), QStringLiteral("Un\nDeux\nTrois\nDeux"));
+        QVERIFY(para(3).align == A::Right && para(2).align == A::Left);
+        const img::TextContent point = toPointText(*c->editedContent());
+        QVERIFY(point.paraAt(1).align == A::Right && point.paraAt(0).indentLeft == 10);
+        c->commitText();
+        QVERIFY(s->doc().layer(layer).text->paraAt(3).align == A::Right);
+        // Sans saisie : tout le calque
+        panel->alignButton(1)->click();
+        for (const img::ParaStyle& p : s->doc().layer(layer).text->paraStyles()) QVERIFY(p.align == A::Center);
+        QVERIFY(s->doc().layer(layer).text->paraAt(0).indentLeft == 10);
+    }
+
     // Axes d'une police variable : curseurs du panneau Caractère, texte redessiné, style de caractère
     void variableFontAxes()
     {

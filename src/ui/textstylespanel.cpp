@@ -138,8 +138,9 @@ void TextStylesPanel::clearOverride()
     if (!session_ || layers.empty()) return;
     const img::TextContent& t = *session_->doc().layer(layers.front()).text;
     if (const auto edited = editing_.text ? editing_.text() : std::nullopt) return applyStyle(paragraph_ ? edited->paraStyle : edited->charStyle);
-    const std::string name = paragraph_ ? t.paraStyle : t.charStyle;
-    session_->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, paragraph_, name, layers); }, tr("Effacer le remplacement"));
+    session_->editTextStyles([&, name = t.charStyle](img::Document& d) {
+        return paragraph_ ? img::clearParagraphOverrides(d, layers) : img::applyTextStyle(d, false, name, layers);
+    }, tr("Effacer le remplacement"));
 }
 
 void TextStylesPanel::redefine()
@@ -191,7 +192,7 @@ void TextStylesPanel::editOptions(const std::string& name)
 bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle& style, bool basic)
 {
     // Les boîtes « Options de style de caractère » (Formats de caractères de base et avancés) et « Options de style de
-    // paragraphe » (Retraits et espacement, Césure)
+    // paragraphe » (Retraits et espacement)
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("textStyleOptionsDialog"));
     dlg.setWindowTitle(paragraph ? tr("Options de style de paragraphe") : tr("Options de style de caractère"));
@@ -278,8 +279,6 @@ bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle
         auto* first = spin(-10000, 10000, t.indentFirst, tr(" pt"));
         auto* before = spin(-10000, 10000, t.spaceBefore, tr(" pt"));
         auto* after = spin(-10000, 10000, t.spaceAfter, tr(" pt"));
-        auto* hyphenate = new QCheckBox(tr("Césure"));
-        hyphenate->setChecked(t.hyphenate);
         form->addRow(tr("Alignement :"), align);
         form->addRow(tr("Justification :"), justify);
         form->addRow(tr("Retrait de la marge gauche :"), left);
@@ -287,7 +286,6 @@ bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle
         form->addRow(tr("Retrait de première ligne :"), first);
         form->addRow(tr("Espace avant :"), before);
         form->addRow(tr("Espace après :"), after);
-        form->addRow(hyphenate);
         read = [=, &t] {
             t.align = static_cast<img::TextContent::Align>(align->currentIndex());
             t.justify = static_cast<img::TextContent::Justify>(justify->currentIndex());
@@ -296,7 +294,6 @@ bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle
             t.indentFirst = static_cast<float>(first->value());
             t.spaceBefore = static_cast<float>(before->value());
             t.spaceAfter = static_cast<float>(after->value());
-            t.hyphenate = hyphenate->isChecked();
         };
     }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);

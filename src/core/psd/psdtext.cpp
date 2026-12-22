@@ -298,7 +298,7 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     return out;
 }
 
-void paragraphSheet(TextContent& t, const E* run, const Bases& bases)
+void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
 {
     const auto num = [&](std::string_view key) {
         const E* v = lookup(run, bases, key);
@@ -459,7 +459,6 @@ std::optional<size_t> frameOf(const E& object)
 struct Parsed {
     TextContent text;
     std::vector<TextStyle> charStyles, paragraphStyles; // feuilles nommées
-    bool mixedParagraphs = false;
     std::optional<size_t> pathFrame;
 };
 
@@ -505,26 +504,36 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
         }
         const Sheets sheets(*engine);
 
-        // Paragraphes : un seul réglage par calque ici, celui du premier
+        // Paragraphes : chacun prend la feuille de la plage où il commence
         const E* paragraphs = engine->path({"EngineDict", "ParagraphRun"});
         std::vector<const E*> paraRuns;
         for (const E& r : listOf(paragraphs ? paragraphs->get("RunArray") : nullptr))
             if (const E* s = r.get("ParagraphSheet"); s && paraRuns.size() < kMaxRuns) paraRuns.push_back(s);
         const std::vector<double> paraLengths = numbers(paragraphs ? paragraphs->get("RunLengthArray") : nullptr);
-        const auto paragraph = [&](TextContent& to, const E* sheet) {
+        const auto paragraph = [&](const E* sheet) {
+            ParaStyle to;
             const E* own = sheet ? Sheets::parent(*sheets.paragraphs, *sheet) : nullptr;
             paragraphSheet(to, sheet ? sheet->get("Properties") : nullptr, {own ? own->get("Properties") : nullptr, sheets.normalParagraph ? sheets.normalParagraph->get("Properties") : nullptr, nullptr});
             to.paraStyle = Sheets::nameOf(own, sheets.normalParagraph);
+            return to;
         };
-        if (!paraRuns.empty()) paragraph(c, paraRuns.front());
-        for (size_t i = 1; i < std::min<size_t>(paraRuns.size(), 256) && !out.mixedParagraphs; ++i) {
-            TextContent other = c;
-            paragraph(other, paraRuns[i]);
-            out.mixedParagraphs = !(other == c);
+        const std::vector<Character> chars = characters(c.text);
+        if (!paraRuns.empty()) {
+            std::vector<ParaStyle> sheetStyles;
+            for (const E* r : paraRuns) sheetStyles.push_back(paragraph(r));
+            std::vector<double> l = paraLengths;
+            l.resize(std::min(l.size(), sheetStyles.size()));
+            // Une marque de plus que les caractères : le paragraphe vide après un dernier retour a sa propre plage
+            std::vector<Character> marks = chars;
+            marks.push_back({c.text.size(), 1});
+            const std::vector<uint32_t> runOf = owners(marks, l);
+            std::vector<ParaStyle> all{sheetStyles.front()};
+            for (size_t i = 0; i < chars.size(); ++i)
+                if (c.text[chars[i].at] == '\n') all.push_back(sheetStyles[runOf[i + 1]]);
+            c.setParaStyles(std::move(all));
         }
 
         // Caractères
-        const std::vector<Character> chars = characters(c.text);
         const E* styles = engine->path({"EngineDict", "StyleRun"});
         std::vector<double> lengths = numbers(styles ? styles->get("RunLengthArray") : nullptr);
         std::vector<const E*> runs;
@@ -726,7 +735,7 @@ E styleData(const CharStyle& s, int64_t font)
     return d;
 }
 
-E paragraphData(const TextContent& t)
+E paragraphData(const ParaStyle& t)
 {
     using J = TextContent::Justify;
     const int j = t.justify == J::LastLeft     ? 3
@@ -890,9 +899,14 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
         int64_t from = 0;
         for (size_t i = 0; i < units.size(); ++i) {
             if (units[i] != '\r') continue;
+            const ParaStyle& style = t.paraAt(paragraphs.size());
             const E* was = keep ? before.run(from) : nullptr;
-            E sheet = E::dict({{"DefaultStyleSheet", E::of(0)}, {"Properties", over(was ? was->path({"ParagraphSheet", "Properties"}) : nullptr, paragraphData(t))}});
-            if (const int64_t k = index(styles.paragraph, t.paraStyle)) sheet.set("Parent", E::of(k));
+            const E* properties = was ? was->path({"ParagraphSheet", "Properties"}) : nullptr;
+            E data = paragraphData(style);
+            for (const char* key : {"AutoLeading", "LeadingType"}) // pas dans le modèle : ceux du fichier restent (PhotoCraft)
+                if (properties && properties->get(key)) data.erase(key);
+            E sheet = E::dict({{"DefaultStyleSheet", E::of(0)}, {"Properties", over(properties, std::move(data))}});
+            if (const int64_t k = index(styles.paragraph, style.paraStyle)) sheet.set("Parent", E::of(k));
             paragraphs.push_back(E::dict({{"ParagraphSheet", std::move(sheet)}}));
             paragraphLengths.push_back(E::of(static_cast<int64_t>(i) + 1 - from));
             from = static_cast<int64_t>(i) + 1;
@@ -951,7 +965,7 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
         for (const TextStyle& s : styles.character)
             set.push_back(E::dict({{"Name", E::string(s.name)}, {"Parent", E::of(0)}, {"StyleSheetData", styleData(s.settings.firstStyle(), fontIndex(s.settings.firstStyle()))}}));
         res.set("StyleSheetSet", E::list(std::move(set)));
-        std::vector<E> pset{normalParagraph ? *normalParagraph : E::dict({{"Name", E::string("Normal RGB")}, {"DefaultStyleSheet", E::of(0)}, {"Properties", paragraphData(TextContent{})}})};
+        std::vector<E> pset{normalParagraph ? *normalParagraph : E::dict({{"Name", E::string("Normal RGB")}, {"DefaultStyleSheet", E::of(0)}, {"Properties", paragraphData(ParaStyle{})}})};
         for (const TextStyle& s : styles.paragraph)
             pset.push_back(E::dict({{"Name", E::string(s.name)}, {"DefaultStyleSheet", E::of(0)}, {"Parent", E::of(0)}, {"Properties", paragraphData(s.settings)}}));
         res.set("ParagraphSheetSet", E::list(std::move(pset)));
@@ -1111,8 +1125,6 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
     }
     auto p = parseText(tysh, in.txt2.get(), in.ctx.cmyk.get());
     if (!p) return nullptr;
-    if (p->mixedParagraphs)
-        in.warn(layerNote(layer, translate("core", "ses paragraphes n'ont pas tous les mêmes réglages ; ceux du premier vaudront pour tous si le texte est modifié")));
     if (p->pathFrame) in.warn(layerNote(layer, translate("core", "texte sur tracé conservé dans le PSD. L’édition dans Imagine affiche le texte à plat")));
     for (const bool paragraph : {false, true}) {
         auto& to = paragraph ? in.doc.textStyles.paragraph : in.doc.textStyles.character;

@@ -20,6 +20,15 @@ CharPatch sheetPatch(const TextStyle& s)
     return p;
 }
 
+// Le paragraphe prend le nom du style et ses réglages (style de base : le nom vide)
+void applySheet(const TextStyles& styles, ParaStyle& p, const std::string& name)
+{
+    const TextStyle* s = findTextStyle(styles, true, name);
+    if (s) ParaPatch::all(s->settings.firstPara()).apply(p);
+    else if (name.empty()) ParaPatch::all(styles.basicParagraph.firstPara()).apply(p);
+    p.paraStyle = name;
+}
+
 // Les calques qui utilisent le style name reprennent ses réglages (et son nouveau nom)
 void reapply(Document& doc, bool paragraph, const std::string& oldName, const std::string& newName)
 {
@@ -27,7 +36,11 @@ void reapply(Document& doc, bool paragraph, const std::string& oldName, const st
         Layer& l = doc.layer(i);
         if (!l.text) continue;
         if (paragraph) {
-            if (l.text->paraStyle == oldName) l.text = std::make_shared<const TextContent>(withTextStyle(doc.textStyles, *l.text, true, newName));
+            TextContent t = *l.text;
+            t.restyleParagraphs([&](ParaStyle& p) {
+                if (p.paraStyle == oldName) applySheet(doc.textStyles, p, newName);
+            });
+            if (t != *l.text) l.text = std::make_shared<const TextContent>(std::move(t));
             continue;
         }
         const TextStyle* s = findTextStyle(doc.textStyles, false, newName);
@@ -56,17 +69,28 @@ const TextStyle* findTextStyle(const TextStyles& styles, bool paragraph, const s
 
 TextContent withTextStyle(const TextStyles& styles, const TextContent& t, bool paragraph, const std::string& name)
 {
+    if (paragraph) return withParagraphStyle(styles, t, name, 0, t.text.size());
     TextContent out = t;
-    if (paragraph) {
-        out.paraStyle = name;
-        const TextStyle* s = findTextStyle(styles, true, name);
-        if (s) out.takeParagraph(s->settings);
-        else if (name.empty()) out.takeParagraph(styles.basicParagraph);
-        return out;
-    }
     const TextStyle* s = findTextStyle(styles, false, name);
     if (s) out.antialias = s->settings.antialias;
     return withCharacterStyle(styles, out, name, 0, t.text.size());
+}
+
+TextContent withParagraphStyle(const TextStyles& styles, const TextContent& t, const std::string& name, size_t from, size_t to)
+{
+    TextContent out = t;
+    out.restyleParagraphs(from, to, [&](ParaStyle& p) { applySheet(styles, p, name); });
+    return out;
+}
+
+TextContent withoutParagraphOverrides(const TextStyles& styles, const TextContent& t)
+{
+    TextContent out = t;
+    out.restyleParagraphs([&](ParaStyle& p) {
+        const std::string name = p.paraStyle;
+        applySheet(styles, p, name);
+    });
+    return out;
 }
 
 TextContent withCharacterStyle(const TextStyles& styles, const TextContent& t, const std::string& name, size_t from, size_t to)
@@ -82,10 +106,10 @@ TextContent withCharacterStyle(const TextStyles& styles, const TextContent& t, c
 
 bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool paragraph)
 {
-    const std::string& name = paragraph ? t.paraStyle : t.charStyle;
-    if (!paragraph && name.empty()) return false; // Aucun : rien à remplacer
-    if (!name.empty() && !findTextStyle(styles, paragraph, name)) return false;
-    return !(withTextStyle(styles, t, paragraph, name) == t);
+    if (paragraph) return withoutParagraphOverrides(styles, t) != t;
+    const std::string& name = t.charStyle;
+    if (name.empty() || !findTextStyle(styles, false, name)) return false; // Aucun : rien à remplacer
+    return !(withTextStyle(styles, t, false, name) == t);
 }
 
 std::string nextTextStyleName(const TextStyles& styles, bool paragraph, const std::string& base)
@@ -115,6 +139,20 @@ bool applyTextStyle(Document& doc, bool paragraph, const std::string& name, cons
         const TextContent t = withTextStyle(doc.textStyles, *l.text, paragraph, name);
         if (t == *l.text) continue;
         l.text = std::make_shared<const TextContent>(t);
+        changed = true;
+    }
+    return changed;
+}
+
+bool clearParagraphOverrides(Document& doc, const std::vector<int>& layers)
+{
+    bool changed = false;
+    for (int i : layers) {
+        if (i < 0 || i >= doc.layerCount() || !doc.layer(i).text) continue;
+        Layer& l = doc.layer(i);
+        TextContent t = withoutParagraphOverrides(doc.textStyles, *l.text);
+        if (t == *l.text) continue;
+        l.text = std::make_shared<const TextContent>(std::move(t));
         changed = true;
     }
     return changed;
@@ -174,7 +212,9 @@ bool deleteTextStyle(Document& doc, bool paragraph, const std::string& name)
         if (!paragraph) t.restyle([&](CharStyle& c) {
             if (c.charStyle == name) c.charStyle.clear();
         });
-        else if (t.paraStyle == name) t.paraStyle.clear();
+        else t.restyleParagraphs([&](ParaStyle& p) {
+            if (p.paraStyle == name) p.paraStyle.clear();
+        });
         if (!(t == *l.text)) l.text = std::make_shared<const TextContent>(std::move(t));
     }
     return true;

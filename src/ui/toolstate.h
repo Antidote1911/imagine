@@ -643,12 +643,21 @@ struct ToolState {
     img::CharPatch textMixed;  // réglages différents d'un caractère montré à l'autre : leur champ reste vide
     bool resetText = false;    // Réinitialiser les caractères : tous les réglages, même ceux que text montrait déjà
     uint32_t textChosen = 0;   // champs de textMixed choisis depuis, même à la valeur du premier caractère
+    uint32_t paraMixed = 0, paraChosen = 0; // de même pour les paragraphes (ParaPatch::Field)
+    bool mixedParagraph(uint32_t fields) const { return paraMixed & ~paraChosen & fields; }
+    // Bouton k du panneau Paragraphe : gauche, centre, droite, puis les quatre justifications ; -1 : aucun enfoncé
+    void setTextAlign(int k);
+    int textAlign() const;
+    img::ParaPatch paraChange() const; // ce que l'utilisateur a choisi depuis showText
     std::vector<std::string> textChosenAxes; // de même pour les axes de police variable
     img::TextContent textDefault = text; // réglages de l'outil, pour un nouveau texte (la couleur est celle de premier plan)
     bool textIsDefault = true;           // text montre textDefault
     // Les réglages des caractères [from, to[ de t (octets) ; ceux de l'outil, au corps size
     // others : les autres calques de texte choisis ; bottom : le plus bas de tous
-    void showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others = {}, const img::TextContent* bottom = nullptr);
+    // paragraphs : les octets des paragraphes visés, quand ce ne sont pas ceux des caractères (point d'insertion)
+    using Range = std::pair<size_t, size_t>;
+    void showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others = {}, const img::TextContent* bottom = nullptr,
+                  std::optional<Range> paragraphs = std::nullopt);
     std::optional<std::array<double, 4>> textBox; // partie linéaire de la boîte de transformation ouverte sur plusieurs calques
     void showTextDefaults(float size);
     bool mixedText(img::CharPatch::Field f) const { return textMixed.fields & ~textChosen & f; }
@@ -663,7 +672,7 @@ struct ToolState {
     QColor textColor() const; // blanc pour des couleurs différentes (départ du sélecteur, PhotoCraft)
     void setTextColor(const QColor& c);
     img::CharPatch textChange() const; // ce que l'utilisateur a choisi depuis showText
-    void applyTextChange(img::TextContent& t, size_t from, size_t to) const;
+    void applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs = std::nullopt) const;
     void keepTextChange(uint32_t fields = ~0u); // ces réglages choisis deviennent aussi ceux de l'outil
     // Préférences › Texte (valeurs de départ de PhotoCraft)
     struct TextPrefs {

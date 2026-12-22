@@ -606,15 +606,16 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
         bool firstParagraph = true;
         for (qsizetype pi = 0; pi < paragraphs.size(); ++pi) {
             const QString& para = paragraphs[pi];
+            const img::ParaStyle& ps = t.paraAt(static_cast<size_t>(pi));
             const auto marker = markerFor(static_cast<size_t>(pi));
             const bool rtl = marker.layout && startsRightToLeft(typedParagraphs[pi]);
-            if (!firstParagraph) baseline += t.spaceBefore; // espace avant, entre deux paragraphes
+            if (!firstParagraph) baseline += ps.spaceBefore; // espace avant, entre deux paragraphes
             firstParagraph = false;
             auto layout = spaced ? std::make_unique<QTextLayout>(para, layoutFont(info->font)) : std::make_unique<QTextLayout>(para, info->font, device72());
             layout->setFormats(formatsOf(*info, para, offset, spaced, t.antialias == img::TextContent::AntiAlias::None));
             QTextOption opt;
             opt.setWrapMode(t.box ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::NoWrap);
-            const bool justified = t.box && t.justify != img::TextContent::Justify::None;
+            const bool justified = t.box && ps.justify != img::TextContent::Justify::None;
             if (justified) opt.setAlignment(Qt::AlignJustify);
             // Des chiffres indiens dessinés compteraient pour la première lettre de gauche à droite : le sens reste celui
             // du texte tapé (PhotoCraft)
@@ -629,21 +630,21 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 QTextLine line = layout->createLine();
                 if (!line.isValid()) break;
                 // Retraits : à gauche (plus celui de première ligne), à droite
-                const double left = t.indentLeft + (qtLine == 0 ? t.indentFirst : 0);
+                const double left = ps.indentLeft + (qtLine == 0 ? ps.indentFirst : 0);
                 const double lead = qtLine == 0 ? marker.advance : 0;
-                const double room = t.box ? std::max(1.0, t.boxW - left - t.indentRight - lead) : 0;
+                const double room = t.box ? std::max(1.0, t.boxW - left - ps.indentRight - lead) : 0;
                 line.setLineWidth(t.box ? room : 1e7);
                 const bool last = line.textStart() + line.textLength() >= para.size();
                 // Ligne justifiée : elle remplit la largeur ; la dernière suit le mode de justification
-                const bool tail = last && t.justify == img::TextContent::Justify::All;
+                const bool tail = last && ps.justify == img::TextContent::Justify::All;
                 const bool fills = justified && (tail || (!last && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' '))));
                 double width = fills ? room : line.naturalTextWidth();
                 if (justified && !fills) line.setLineWidth(std::min(room, width + 0.05));
                 const int length = line.textLength() - (para.mid(line.textStart(), line.textLength()).endsWith(kForcedBreak) ? 1 : 0);
-                img::TextContent::Align align = t.align;
-                if (justified && last && t.justify != img::TextContent::Justify::All)
-                    align = t.justify == img::TextContent::Justify::LastCenter ? img::TextContent::Align::Center
-                            : t.justify == img::TextContent::Justify::LastRight ? img::TextContent::Align::Right
+                img::TextContent::Align align = ps.align;
+                if (justified && last && ps.justify != img::TextContent::Justify::All)
+                    align = ps.justify == img::TextContent::Justify::LastCenter ? img::TextContent::Align::Center
+                            : ps.justify == img::TextContent::Justify::LastRight ? img::TextContent::Align::Right
                                                                                 : img::TextContent::Align::Left;
                 if (fills || (justified && !last)) align = img::TextContent::Align::Left;
                 TextLayoutInfo::Line l;
@@ -658,8 +659,8 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 switch (align) {
                 case img::TextContent::Align::Left: x = left; break;
                 // Texte de point centré : la moitié du retrait de première ligne, comme dans un cadre (PhotoCraft #11111)
-                case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : ((qtLine == 0 ? t.indentFirst : 0) - total) / 2; break;
-                case img::TextContent::Align::Right: x = (t.box ? t.boxW : 0) - t.indentRight - total; break;
+                case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : ((qtLine == 0 ? ps.indentFirst : 0) - total) / 2; break;
+                case img::TextContent::Align::Right: x = (t.box ? t.boxW : 0) - ps.indentRight - total; break;
                 }
                 advance(l.start, l.end);
                 if (qtLine == 0 && marker.layout) {
@@ -696,7 +697,7 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 l.ascent = fm.ascent();
                 l.descent = fm.descent();
                 const double room = (t.box ? t.boxW : 0) - marker.advance;
-                double x = t.align == img::TextContent::Align::Center ? room / 2 : t.align == img::TextContent::Align::Right ? room : 0;
+                double x = ps.align == img::TextContent::Align::Center ? room / 2 : ps.align == img::TextContent::Align::Right ? room : 0;
                 if (marker.layout) {
                     l.marker = marker.layout;
                     l.markerAt = QPointF(x, baseline);
@@ -708,13 +709,14 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             }
             info->layouts.push_back(std::move(layout));
             offset += static_cast<int>(para.size()) + 1;
-            baseline += t.spaceAfter; // espace après
+            baseline += ps.spaceAfter; // espace après
         }
     } else {
         // Qt n'écrit pas en colonnes : caractères debout, les uns sous les autres ; colonnes de droite à gauche
         double column = 0;
         for (qsizetype pi = 0; pi < paragraphs.size(); ++pi) {
             const QString& para = paragraphs[pi];
+            const img::ParaStyle& ps = t.paraAt(static_cast<size_t>(pi));
             const auto marker = markerFor(static_cast<size_t>(pi));
             int i = 0;
             bool newColumn = false;
@@ -757,10 +759,10 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 // Alignement le long de la colonne : haut, centre, bas
                 // La première colonne d'un paragraphe descend du retrait de première ligne : tout en haut, la moitié au centre
                 // (PhotoCraft #11111)
-                const double first = l.start == offset ? t.indentFirst : 0;
+                const double first = l.start == offset ? ps.indentFirst : 0;
                 const double room = t.box ? t.boxH : 0;
-                const double along = t.align == img::TextContent::Align::Left ? first
-                                     : t.align == img::TextContent::Align::Center ? (room + first - y) / 2
+                const double along = ps.align == img::TextContent::Align::Left ? first
+                                     : ps.align == img::TextContent::Align::Center ? (room + first - y) / 2
                                                                                   : (t.box ? room - y : -y);
                 for (double& c : l.carets) c += along;
                 for (size_t g = firstCell; g < info->glyphs.size(); ++g) {
@@ -1425,15 +1427,18 @@ img::TextContent toParagraphText(const img::TextContent& t)
         return r;
     }
     // Largeur (règle de PhotoCraft) : la plus longue ligne, espaces de fin et retraits compris
-    double width = std::max(1.0, b.width()) + std::max(0.f, t.indentLeft + t.indentRight);
-    if (t.justify == img::TextContent::Justify::None)
-        for (size_t i = 0; i < info->lines.size(); ++i) {
-            const auto& l = info->lines[i];
-            if (l.carets.size() < 2) continue;
-            const bool first = l.start == 0 || info->text[l.start - 1] == QLatin1Char('\n');
-            const double indents = std::max(0.f, t.indentLeft + t.indentRight + (first ? t.indentFirst : 0.f));
-            width = std::max(width, std::abs(l.carets.back() - l.carets.front()) + indents);
-        }
+    double sides = 0;
+    for (const img::ParaStyle& p : t.paraStyles()) sides = std::max<double>(sides, p.indentLeft + p.indentRight);
+    double width = std::max(1.0, b.width()) + sides;
+    size_t paragraph = 0;
+    for (const auto& l : info->lines) {
+        const bool first = l.start == 0 || info->text[l.start - 1] == QLatin1Char('\n');
+        if (first && l.start > 0) ++paragraph;
+        const img::ParaStyle& p = t.paraAt(paragraph);
+        if (l.carets.size() < 2 || p.justify != img::ParaStyle::Justify::None) continue;
+        const double indents = std::max(0.f, p.indentLeft + p.indentRight + (first ? p.indentFirst : 0.f));
+        width = std::max(width, std::abs(l.carets.back() - l.carets.front()) + indents);
+    }
     r.boxW = width + slack;
     r.boxH = info->text.isEmpty() ? b.height() + t.size * 0.5 : info->lines.size() == 1 ? std::max(b.height(), leadingOf(tallest)) : b.height();
     // Le bord d'alignement et la première ligne de base restent en place
@@ -1462,6 +1467,7 @@ img::TextContent toPointText(const img::TextContent& t)
     const QString typed = QString::fromStdString(t.text); // les chiffres tels que tapés, pas ceux dessinés
     QString text;
     std::vector<int> from; // pour chaque caractère gardé, sa place d'avant : il garde son style
+    std::vector<img::ParaStyle> styles{t.firstPara()};
     for (size_t i = 0; i < kept; ++i) {
         const auto& l = info->lines[i];
         if (i > 0) {
@@ -1476,6 +1482,8 @@ img::TextContent toPointText(const img::TextContent& t)
                 text += t.lists.empty() ? QLatin1Char('\n') : kForcedBreak;
             }
             from.push_back(std::max(0, l.start - 1));
+            // Une ligne repliée devient un paragraphe aux réglages de celui d'où elle vient
+            if (text.back() == QLatin1Char('\n')) styles.push_back(t.paraAt(static_cast<size_t>(QStringView(typed).left(l.start).count(QLatin1Char('\n')))));
         }
         text += QStringView(typed).mid(l.start, l.end - l.start);
         for (int k = l.start; k < l.end; ++k) from.push_back(k);
@@ -1485,6 +1493,7 @@ img::TextContent toPointText(const img::TextContent& t)
         r.lists.resize(std::min(r.lists.size(), r.paragraphAt(r.text.size()) + 1));
         while (!r.lists.empty() && r.lists.back() == img::TextContent::List::None) r.lists.pop_back();
     }
+    if (!t.paras.empty()) r.setParaStyles(std::move(styles));
     if (!t.runs.empty()) {
         std::vector<img::CharRun> runs;
         const Span* last = nullptr;
@@ -1501,9 +1510,7 @@ img::TextContent toPointText(const img::TextContent& t)
     if (info->lines.empty()) o = QPointF(0, 0);
     else if (t.vertical) o = QPointF(info->lines.front().base - shiftOf(t), 0);
     else {
-        using J = img::TextContent::Justify;
-        const bool centre = t.justify == J::None ? t.align == img::TextContent::Align::Center : t.justify == J::LastCenter;
-        const bool right = t.justify == J::None ? t.align == img::TextContent::Align::Right : t.justify == J::LastRight;
+        const bool centre = t.lastAlign() == img::ParaStyle::Align::Center, right = t.lastAlign() == img::ParaStyle::Align::Right;
         o = QPointF(centre ? t.boxW / 2 : right ? t.boxW : 0, info->lines.front().base + shiftOf(t));
     }
     const QPointF d = matrixOf(t).map(o);

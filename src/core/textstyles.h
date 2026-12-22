@@ -31,6 +31,10 @@ const TextStyle* findTextStyle(const TextStyles& styles, bool paragraph, const s
 TextContent withTextStyle(const TextStyles& styles, const TextContent& t, bool paragraph, const std::string& name);
 // t avec le style de caractère name sur les octets [from, to[ (vide : Aucun, les réglages restent)
 TextContent withCharacterStyle(const TextStyles& styles, const TextContent& t, const std::string& name, size_t from, size_t to);
+// De même pour le style de paragraphe des paragraphes touchés par [from, to[
+TextContent withParagraphStyle(const TextStyles& styles, const TextContent& t, const std::string& name, size_t from, size_t to);
+// t dont chaque paragraphe reprend les réglages de son propre style
+TextContent withoutParagraphOverrides(const TextStyles& styles, const TextContent& t);
 // Le calque a-t-il des réglages qui diffèrent de son style (le « + » du panneau) ?
 bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool paragraph);
 // « <base> n » : le premier numéro libre
@@ -40,6 +44,8 @@ std::string nextTextStyleName(const TextStyles& styles, bool paragraph, const st
 bool createTextStyle(Document& doc, bool paragraph, const std::string& name, const TextContent& from);
 // Appliquer le style aux calques de texte donnés (Effacer le remplacement : le même style à nouveau)
 bool applyTextStyle(Document& doc, bool paragraph, const std::string& name, const std::vector<int>& layers);
+// Effacer le remplacement des paragraphes : chacun reprend les réglages de son style
+bool clearParagraphOverrides(Document& doc, const std::vector<int>& layers);
 // Redéfinir le style d'après les réglages de from ; les calques qui l'utilisent le reprennent
 bool redefineTextStyle(Document& doc, bool paragraph, const std::string& name, const TextContent& from);
 // Options du style : nouveau nom et réglages ; les calques qui l'utilisent suivent

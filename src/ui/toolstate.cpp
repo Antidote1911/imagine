@@ -636,7 +636,8 @@ img::TextContent ToolState::startText()
     return t;
 }
 
-void ToolState::showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others, const img::TextContent* bottom)
+void ToolState::showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others, const img::TextContent* bottom,
+                         std::optional<Range> paragraphs)
 {
     // Plusieurs calques dans une boîte de transformation modifiée : le corps vu une fois la boîte appliquée (PhotoCraft #26497)
     const auto scaleOf = [&](const img::TextContent& of) {
@@ -654,7 +655,11 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     text.leading = static_cast<float>(text.leading * s);
     text.antialias = t.antialias;
     text.fractionalWidths = t.fractionalWidths;
-    text.takeParagraph(t);
+    const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
+    const img::ParaStyle& para = t.paraAt(t.paragraphsIn(pFrom, pTo).first);
+    img::ParaPatch::all(para).apply(text);
+    paraMixed = t.mixedParagraphs(pFrom, pTo);
+    paraChosen = 0;
     textMixed = t.mixed(from, to);
     // Comparer les tailles affichées : les calques choisis peuvent avoir des échelles différentes.
     for (const img::TextContent* other : others) {
@@ -663,6 +668,7 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
         shown.leading = static_cast<float>(shown.leading * scaleOf(*other));
         textMixed.add(img::CharPatch::between(text, shown));
         textMixed.add(other->mixed(0, other->text.size()));
+        paraMixed |= img::ParaPatch::between(para, other->firstPara()).fields | other->mixedParagraphs(0, other->text.size());
     }
     // Plusieurs calques dont les styles diffèrent : la famille reste vide même si elle est commune (#17900).
     if (!others.empty() && (textMixed.fields & img::CharPatch::FontStyle)) textMixed.fields |= img::CharPatch::Family;
@@ -690,6 +696,7 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
         }
         text.align = low.align;
         text.justify = low.justify;
+        paraMixed &= ~img::ParaPatch::Alignment;
     }
     textShown = text;
     textChosen = 0;
@@ -704,6 +711,7 @@ void ToolState::showTextDefaults(float size)
     text.size = size;
     text.color = {static_cast<float>(foreground.redF()), static_cast<float>(foreground.greenF()), static_cast<float>(foreground.blueF())};
     textMixed = {};
+    paraMixed = paraChosen = 0;
     keepAllCaps_ = false;
     textShown = text;
     textChosen = 0;
@@ -767,6 +775,28 @@ void ToolState::setTextColor(const QColor& c)
     chooseText(img::CharPatch::Color);
 }
 
+void ToolState::setTextAlign(int k)
+{
+    // Les trois premiers : alignement simple, qui retire la justification ; les autres : la dernière ligne alignée comme dit
+    using P = img::ParaStyle;
+    text.align = k < 3 ? static_cast<P::Align>(k) : k == 4 ? P::Align::Center : k == 5 ? P::Align::Right : P::Align::Left;
+    text.justify = k < 3 ? P::Justify::None : static_cast<P::Justify>(k - 2);
+    paraChosen |= img::ParaPatch::Alignment;
+}
+
+int ToolState::textAlign() const
+{
+    if (mixedParagraph(img::ParaPatch::Alignment)) return -1;
+    return text.justify == img::ParaStyle::Justify::None ? int(text.align) : 2 + int(text.justify);
+}
+
+img::ParaPatch ToolState::paraChange() const
+{
+    img::ParaPatch p = img::ParaPatch::between(textShown, text);
+    p.fields |= paraChosen;
+    return p;
+}
+
 img::CharPatch ToolState::textChange() const
 {
     img::CharPatch p = img::CharPatch::between(textShown, text);
@@ -805,10 +835,14 @@ void ToolState::previewTextFamily(img::TextContent& t, size_t from, size_t to, c
     applyCharChange(t, from, to, patch);
 }
 
-void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to) const
+void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const
 {
     applyCharChange(t, from, to, textChange());
-    t.takeParagraphChange(textShown, text);
+    img::ParaPatch p = paraChange();
+    p.fields &= ~img::ParaPatch::Sheet;
+    const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
+    if (p.fields) t.restyleParagraphs(pFrom, pTo, [&p](img::ParaStyle& s) { p.apply(s); });
+    if (text.antialias != textShown.antialias) t.antialias = text.antialias;
 }
 
 void ToolState::keepTextChange(uint32_t fields)
@@ -816,13 +850,10 @@ void ToolState::keepTextChange(uint32_t fields)
     img::CharPatch p = textChange();
     p.fields &= fields;
     p.apply(textDefault);
-    if (fields == ~0u) {
-        textDefault.takeParagraphChange(textShown, text);
-        if (text.paraStyle != textShown.paraStyle) textDefault.paraStyle = text.paraStyle;
-    } else {
-        if (text.align != textShown.align) textDefault.align = text.align;
-        if (text.justify != textShown.justify) textDefault.justify = text.justify;
-    }
+    img::ParaPatch para = paraChange();
+    if (fields != ~0u) para.fields &= img::ParaPatch::Alignment;
+    else if (text.antialias != textShown.antialias) textDefault.antialias = text.antialias;
+    para.apply(textDefault);
 }
 
 img::ShapePreset ToolState::customShape(const ShapeSettings& s)
