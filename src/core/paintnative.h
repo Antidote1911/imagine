@@ -16,13 +16,8 @@ enum class PaintMix : uint8_t {
     Brush,    // Pinceau : Normal se mélange sur les couches mêmes du document
 };
 
-// Une couleur d'outil : l'image 8 bits qu'en montre le document et, dans un document en lumière linéaire, ses valeurs
-// mêmes, sans borne (sélecteur de couleurs d'un document 32 bits, PhotoCraft exactRgb)
-struct ToolColor : Rgba8 {
-    std::optional<std::array<float, 3>> light;
-    ToolColor(Rgba8 c = {}, std::optional<std::array<float, 3>> values = {}) : Rgba8(c), light(values) {}
-    ToolColor(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha) : Rgba8{red, green, blue, alpha} {}
-};
+// Les valeurs de cette couleur codées en sRVB, celles que garde un calque : sans borne si elle porte les siennes
+std::array<float, 3> codedRgb(const ToolColor& c);
 
 // Une couleur à peindre, alpha droit : en RVB du document (un mode de fusion la mélange telle que choisie, même hors des
 // encres) et en valeurs de ses couches

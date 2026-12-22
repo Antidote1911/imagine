@@ -617,6 +617,13 @@ img::ToolColor Session::docColor(const img::ToolColor& c) const
     return o;
 }
 
+// Une couleur de plan de travail ou de comptage : ses valeurs mêmes, mais seulement dans un document RVB 32 bits
+img::ToolColor Session::keptColor(const img::ToolColor& c) const
+{
+    const bool light = doc_.color.format.mode == img::ColorMode::Rgb && img::linearLight(doc_.color.format);
+    return light ? c : img::ToolColor(static_cast<const img::Rgba8&>(c));
+}
+
 std::array<float, 4> Session::mixerColor(img::Rgba8 straight) const
 {
     const img::Rgba8 shown = docColor(straight);
@@ -627,7 +634,11 @@ std::array<float, 4> Session::mixerColor(img::Rgba8 straight) const
 
 std::array<float, 3> Session::docColor(const std::array<float, 3>& c) const
 {
-    if (doc_.color.format.plainRgb8()) return c;
+    // En RVB, la couleur garde sa précision ; au-delà du blanc, seulement en 32 bits
+    if (doc_.color.format.mode == img::ColorMode::Rgb && img::linearLight(doc_.color.format)) return c;
+    if (doc_.color.format.mode == img::ColorMode::Rgb) return {std::clamp(c[0], 0.f, 1.f), std::clamp(c[1], 0.f, 1.f), std::clamp(c[2], 0.f, 1.f)};
+    if (img::linearLight(doc_.color.format) && std::any_of(c.begin(), c.end(), [](float v) { return v < 0 || v > 1; }))
+        return img::codedRgb(docColor(toToolColor(codedColor(c))));
     const auto byte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
     const img::Rgba8 o = docColor(img::Rgba8{byte(c[0]), byte(c[1]), byte(c[2]), 255});
     return {o.r / 255.f, o.g / 255.f, o.b / 255.f};
@@ -636,7 +647,6 @@ std::array<float, 3> Session::docColor(const std::array<float, 3>& c) const
 // Les couleurs neuves d'un texte passent dans le document ; celles qu'il avait déjà ne bougent plus (frappe)
 img::TextContent Session::docText(img::TextContent t, const img::TextContent* before) const
 {
-    if (doc_.color.format.plainRgb8()) return t;
     const auto place = [&](std::array<float, 3>& c) {
         const bool known = before && (c == before->color || std::any_of(before->runs.begin(), before->runs.end(), [&](const img::CharRun& r) { return r.style.color == c; }));
         if (!known) c = docColor(c);
@@ -6382,6 +6392,7 @@ bool Session::adjustmentBrushObject(std::optional<QPointF> point, QRect rect, co
 int Session::makeArtboard(const QRect& r, const QString& name, img::Artboard board)
 {
     const QSize before = docRect().size();
+    board.color = keptColor(board.color);
     const int b = img::makeArtboard(doc_, toRect(r), board, name.toStdString(), true);
     const int shown = doc_.active();
     editingMask_ = false;
@@ -6492,10 +6503,11 @@ void Session::setArtboardBackground(const img::Artboard& board, int only)
         auto& current = *doc_.layer(i).artboard;
         const bool custom = board.background == img::Artboard::Background::Custom;
         // La pastille ne montre que le RVB. Garder l'alpha importé si cette couleur est déjà la bonne.
-        if (current.background == board.background && (!custom || (current.color.r == board.color.r &&
-            current.color.g == board.color.g && current.color.b == board.color.b))) continue;
+        const img::ToolColor color = keptColor(board.color);
+        if (current.background == board.background && (!custom || (current.color.r == color.r &&
+            current.color.g == color.g && current.color.b == color.b && current.color.light == color.light))) continue;
         current.background = board.background;
-        if (custom) current.color = board.color;
+        if (custom) current.color = color;
         ++changed;
     }
     if (!changed) return;
@@ -6597,11 +6609,14 @@ void Session::setMaskTint(bool on)
 // Remplir derrière (barre des tâches de PhotoCraft, #19674) : un calque de remplissage Couleur unie juste sous le calque
 // actif ; sous un calque écrêté, sous la base de son masque d'écrêtage, pour rester le fond de tout le groupe ; au-dessus
 // de l'arrière-plan. Il devient le calque actif.
-int Session::fillBehind(const std::array<float, 3>& color, const QString& name)
+int Session::fillBehind(const std::array<float, 3>& rgb, const QString& name)
 {
     int i = doc_.activeOrNone();
     if (i < 0 || i >= doc_.layerCount()) return -1;
     while (i > 0 && doc_.layer(i).clipped) --i;
+    std::array<float, 3> color = rgb;
+    if (!img::linearLight(doc_.color.format))
+        for (float& v : color) v = std::clamp(v, 0.f, 1.f);
     img::Layer l;
     l.name = name.toStdString();
     l.fill = std::make_shared<const img::FillContent>(img::FillContent{.kind = img::FillContent::Kind::Solid, .color = color});
@@ -7103,7 +7118,7 @@ void Session::renderTextLayers()
         if (doc_.layer(i).text) renderTextLayer(doc_.layer(i));
 }
 
-int Session::shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke, bool alignEdges)
+int Session::shapeFromPath(int index, const img::ToolColor& color, std::optional<img::ShapeStroke> stroke, bool alignEdges)
 {
     if (index < 0 || index >= static_cast<int>(doc_.paths.size())) return -1;
     const img::Path path = doc_.paths[static_cast<size_t>(index)].path;
@@ -7112,7 +7127,7 @@ int Session::shapeFromPath(int index, img::Rgba8 color, std::optional<img::Shape
     return newShapeLayer(path, color, tr("Forme"), std::move(stroke), tr("Créer une forme à partir du tracé"), true, {}, alignEdges);
 }
 
-int Session::newShapeLayer(const img::Path& shape, img::Rgba8 color, const QString& baseName, std::optional<img::ShapeStroke> stroke,
+int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, const QString& baseName, std::optional<img::ShapeStroke> stroke,
                            const QString& label, bool commitNow, std::optional<img::LiveShape> live, bool alignEdges)
 {
     if (shape.empty()) return -1;
@@ -7125,7 +7140,7 @@ int Session::newShapeLayer(const img::Path& shape, img::Rgba8 color, const QStri
     const int at = doc_.addLayer(name.toStdString());
     img::Layer& l = doc_.layer(at);
     img::FillContent f;
-    f.color = {color.r / 255.f, color.g / 255.f, color.b / 255.f};
+    f.color = img::codedRgb(color);
     l.fill = std::make_shared<const img::FillContent>(f);
     l.vmask = img::VectorMask{shape};
     if (live) l.vmask->live = live, l.vmask->liveStamp = shape;
@@ -7258,12 +7273,12 @@ bool Session::fillShapePixels(const img::Path& shape, const img::ToolColor& colo
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), area, o), label);
 }
 
-void Session::setShapeColor(int i, img::Rgba8 color)
+void Session::setShapeColor(int i, const img::ToolColor& color)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).fill) return;
     img::FillContent f = *doc_.layer(i).fill;
     f.kind = img::FillContent::Kind::Solid;
-    f.color = {color.r / 255.f, color.g / 255.f, color.b / 255.f};
+    f.color = img::codedRgb(docColor(color));
     doc_.layer(i).fill = std::make_shared<const img::FillContent>(f);
     emit pixelsChanged(docRect());
     emit layersChanged();

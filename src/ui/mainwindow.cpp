@@ -702,7 +702,7 @@ void MainWindow::createBars()
             return;
         }
         // Sans texte : la couleur choisie devient la couleur de premier plan, comme dans Photoshop
-        const QColor color = QColor::fromRgbF(tools_.text.color[0], tools_.text.color[1], tools_.text.color[2]);
+        const QColor color = codedColor(tools_.text.color);
         applyTextOptions();
         if (color != tools_.foreground) {
             tools_.foreground = color;
@@ -828,12 +828,12 @@ void MainWindow::createBars()
         if (!s) return;
         if (CanvasWidget* c = currentCanvas()) c->endPath(); // le tracé en cours de dessin, terminé d'abord
         const QColor fill = tools_.shape.fill.isValid() ? tools_.shape.fill : tools_.foreground;
-        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toRgba8(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges) < 0)
+        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toToolColor(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges) < 0)
             QMessageBox::warning(this, tr("Imagine"), tr("Aucun tracé pour créer une forme : dessinez-en un avec la Plume ou choisissez-en un dans le panneau Tracés."));
     });
     connect(optionsBar_, &OptionsBar::shapeFillChosen, this, [this](const QColor& c) {
         // Comme dans Photoshop, le Fond s'applique aussi au calque de forme actif
-        if (Session* s = currentSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->shape) s->setShapeColor(s->doc().active(), toRgba8(c));
+        if (Session* s = currentSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->shape) s->setShapeColor(s->doc().active(), toToolColor(c));
     });
     connect(optionsBar_, &OptionsBar::shapeSizeRequested, this, [this](double width, double height) {
         Session* s = currentSession();
@@ -958,9 +958,9 @@ void MainWindow::createBars()
         Session* s = currentSession();
         if (!s || s->doc().countGroups.empty()) return;
         const img::CountGroup& g = s->doc().countGroups[static_cast<size_t>(std::clamp(s->doc().activeCountGroup, 0, static_cast<int>(s->doc().countGroups.size()) - 1))];
-        const QColor c = ColorPickerDialog::getColor(QColor(g.color.r, g.color.g, g.color.b), this, tr("Couleur du comptage"));
+        const QColor c = ColorPickerDialog::getColor(toolColor(g.color), this, tr("Couleur du comptage"), true);
         if (c.isValid())
-            s->editCountGroup([c](img::CountGroup& grp) { grp.color = {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255}; },
+            s->editCountGroup([color = s->keptColor(toToolColor(c))](img::CountGroup& grp) { grp.color = color; },
                               tr("Couleur du groupe de comptage"));
     });
     connect(optionsBar_, &OptionsBar::countSizesEdited, this, [this](int marker, int label) {
@@ -2692,8 +2692,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              QSize size(d.width(), d.height()); // celle du plan le plus haut de la pile, sinon celle du document
              for (const img::Layer& l : d.layers())
                  if (l.artboard) size = QSize(l.artboard->rect.w, l.artboard->rect.h);
-             const auto c = askArtboard(this, tr("Nouveau plan de travail"), name, size);
+             auto c = askArtboard(this, tr("Nouveau plan de travail"), name, size);
              if (!c) return;
+             c->board.color = s->keptColor(c->board.color);
              const std::string n = c->name.toStdString();
              s->editLayers([&](img::Document& doc) {
                  img::makeArtboard(doc, img::newArtboardRect(doc, c->width, c->height), c->board, n, false, true);
@@ -2714,8 +2715,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              for (int k : d.selectedBlocks()) b = b.united(img::shownBounds(d, k));
              if (b.empty()) b = d.bounds();
              const QString name = QString::fromStdString(img::nextArtboardName(d, tr("Plan de travail").toStdString()));
-             const auto c = askArtboard(this, tr("Plan de travail d'après des calques"), name, QSize(b.w, b.h));
+             auto c = askArtboard(this, tr("Plan de travail d'après des calques"), name, QSize(b.w, b.h));
              if (!c) return;
+             c->board.color = s->keptColor(c->board.color);
              const std::string n = c->name.toStdString();
              s->editLayers([&](img::Document& doc) { return img::artboardFromLayers(doc, n, c->width, c->height, c->board) >= 0; },
                            tr("Nouveau plan de travail d'après des calques"));
@@ -2744,7 +2746,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.convertToMockup"), {[this] { convertToMockup(); }}},
         {QStringLiteral("layer.fillBehind"), {[this] {
              if (Session* s = idleSession())
-                 s->fillBehind(toolRgb(tools_.foreground, false),
+                 s->fillBehind(toolRgb(tools_.foreground, true),
                                nextLayerName(s->doc(), tr("Arrière-plan")));
          }}},
         {QStringLiteral("filter.convertForSmartFilters"), {[this] {
@@ -2888,7 +2890,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (!s || !s->doc().hasSelection()) return;
              const img::Path path = img::traceSelection(s->doc().selection(), 2.0);
-             if (s->newShapeLayer(path, s->docColor(toRgba8(tools_.foreground)), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
+             if (s->newShapeLayer(path, s->docColor(toToolColor(tools_.foreground)), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
                  statusBar()->showMessage(tr("La sélection n'a pas de contour à convertir."), 5000);
          }}},
         {QStringLiteral("select.sky"), {[this] {
@@ -5249,11 +5251,11 @@ void MainWindow::syncShapeOptions()
     }
     if (!l || !l->shape || !l->fill) return;
     ToolState::ShapeSettings& s = tools_.shape;
-    if (l->fill->kind == img::FillContent::Kind::Solid) s.fill = QColor::fromRgbF(l->fill->color[0], l->fill->color[1], l->fill->color[2]);
+    if (l->fill->kind == img::FillContent::Kind::Solid) s.fill = codedColor(l->fill->color);
     s.strokePaint = l->stroke ? l->stroke->paint : nullptr;
     if (l->stroke) {
         const img::ShapeStroke& st = *l->stroke;
-        s.stroke = QColor::fromRgbF(st.color[0], st.color[1], st.color[2]);
+        s.stroke = codedColor(st.color);
         s.strokeWidth = st.width;
         s.strokeAlign = st.align;
         s.strokeCap = st.cap;
@@ -9827,12 +9829,12 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         // Fond : la couleur unie du calque
         const bool solid = l.fill && l.fill->kind == img::FillContent::Kind::Solid;
         auto* fill = chip("shapeTaskBarFill", tr("Définir le type de fond de la forme"), solid ? std::optional(rgb(l.fill->color)) : std::nullopt);
-        connect(fill, &QToolButton::clicked, this, [this, shapeLayer, index, rgb] {
+        connect(fill, &QToolButton::clicked, this, [this, shapeLayer, index] {
             Session* ss = shapeLayer();
             if (!ss || !ss->doc().layer(index).fill) return;
-            const QColor picked = ColorPickerDialog::getColor(rgb(ss->doc().layer(index).fill->color), this, tr("Sélecteur de couleurs (couleur de fond)"));
+            const QColor picked = ColorPickerDialog::getColor(codedColor(ss->doc().layer(index).fill->color), this, tr("Sélecteur de couleurs (couleur de fond)"), true);
             if (picked.isValid() && (ss = shapeLayer()))
-                ss->setShapeColor(index, {static_cast<uint8_t>(picked.red()), static_cast<uint8_t>(picked.green()), static_cast<uint8_t>(picked.blue()), 255});
+                ss->setShapeColor(index, toToolColor(picked));
         });
         b->addWidget(new QLabel(tr("Fond")));
         b->addWidget(fill);
@@ -11065,7 +11067,7 @@ void MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
     const int i = s->doc().active();
     const img::Layer l = s->doc().layer(i);
     if (l.background || (l.allLocks() & img::LockAll)) return;
-    const auto rgb = [](const QColor& c) { return toolRgb(c, false); };
+    const auto rgb = [light = img::linearLight(s->doc().color.format)](const QColor& c) { return toolRgb(c, light); };
     if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape) {
         img::FillContent f = *l.fill;
         img::setFillGradient(f, preset, rgb(tools_.foreground), rgb(tools_.background));
@@ -11108,7 +11110,7 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
         color = choice->color;
         clip = choice->clip;
     }
-    const auto rgb = [](const QColor& c) { return toolRgb(c, false); };
+    const auto rgb = [light = img::linearLight(s->doc().color.format)](const QColor& c) { return toolRgb(c, light); };
     // Comme Photoshop : la couleur de premier plan ; le dégradé du premier plan à la transparence, à 90° (PhotoCraft #8708)
     img::FillContent fill{.kind = kind, .color = rgb(tools_.foreground)};
     if (kind == img::FillContent::Kind::Gradient) {

@@ -2,7 +2,9 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <optional>
 
 namespace img {
 
@@ -44,6 +46,15 @@ inline int floorDiv(int a, int b)
 struct Rgba8 {
     uint8_t r = 0, g = 0, b = 0, a = 0;
     bool operator==(const Rgba8&) const = default;
+};
+
+// Une couleur d'outil : l'image 8 bits qu'en montre le document et, dans un document en lumière linéaire, ses valeurs
+// mêmes, sans borne (sélecteur de couleurs d'un document 32 bits, PhotoCraft exactRgb)
+struct ToolColor : Rgba8 {
+    std::optional<std::array<float, 3>> light;
+    ToolColor(Rgba8 c = {}, std::optional<std::array<float, 3>> values = {}) : Rgba8(c), light(values) {}
+    ToolColor(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha) : Rgba8{red, green, blue, alpha} {}
+    bool operator==(const ToolColor&) const = default;
 };
 
 // a × b / 255, arrondi exact.

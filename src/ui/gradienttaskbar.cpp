@@ -4,6 +4,7 @@
 #include "colorpicker.h"
 #include "gradientpicker.h"
 #include "optionsbar.h"
+#include "toolcolor.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -108,7 +109,8 @@ GradientTaskBar::GradientTaskBar(CanvasWidget* canvas, ToolState* tools)
         const auto* l = target();
         if (!l) return;
         img::FillContent f = *l->fill;
-        img::setFillGradient(f, preset, rgb(tools_->foreground), rgb(tools_->background));
+        const bool light = img::linearLight(canvas_->session()->doc().color.format);
+        img::setFillGradient(f, preset, toolRgb(tools_->foreground, light), toolRgb(tools_->background, light));
         canvas_->session()->selectGradientStop({});
         change(f, tr("Modifier le dégradé prédéfini"));
     });
@@ -211,7 +213,7 @@ void GradientTaskBar::refresh()
     stop_->setVisible(show);
     if (!show) return;
     const auto c = img::liveStops(f, opacity)[static_cast<size_t>(sel.index)].color;
-    const QColor color = QColor::fromRgbF(c[0], c[1], c[2]);
+    const QColor color = QColor::fromRgbF(std::clamp(c[0], 0.f, 1.f), std::clamp(c[1], 0.f, 1.f), std::clamp(c[2], 0.f, 1.f));
     QPixmap pm(20, 20);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
@@ -253,11 +255,11 @@ void GradientTaskBar::editStop()
     }
     const auto uid = l->uid;
     const auto c = stop.color;
-    const QColor picked = ColorPickerDialog::getColor(QColor::fromRgbF(c[0], c[1], c[2]), canvas_, tr("Sélecteur de couleurs"));
+    const QColor picked = ColorPickerDialog::getColor(codedColor(c), canvas_, tr("Sélecteur de couleurs"), ColorPickerDialog::Light::Bounded);
     l = target();
     if (!picked.isValid() || !l || l->uid != uid) return;
     auto f = *l->fill;
-    if (img::setLiveStopColor(f, sel.index, rgb(picked))) change(f, tr("Modifier la couleur de l'arrêt de couleur"));
+    if (img::setLiveStopColor(f, sel.index, toolRgb(picked, true))) change(f, tr("Modifier la couleur de l'arrêt de couleur"));
 }
 
 void GradientTaskBar::setOpacity(int value)

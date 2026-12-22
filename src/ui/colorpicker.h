@@ -41,12 +41,15 @@ public:
     // Document 32 bits ouvert : les sélecteurs qui l'acceptent montrent R, V et B en virgule flottante, sans borne,
     // aux valeurs mêmes des pixels (PhotoCraft, PickerDomain::Float32)
     static void setLight(bool on);
-    void useLight();
+    // bounded : de 0 à 1, par pas de 0,01 (arrêts d'un dégradé, PickerDomain::BoundedFloat32)
+    enum class Light { No, Free, Bounded };
+    void useLight(bool bounded = false);
     // Alertes : la couleur proposée, vide sans alerte (hors Web : pas avec « Couleurs Web uniquement »)
     std::optional<QColor> printable() const;
     std::optional<QColor> webColor() const;
     // Comme QColorDialog::getColor : une couleur invalide si la boîte est annulée
-    static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, bool light = false);
+    static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, Light light = Light::No);
+    static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, bool light) { return getColor(initial, parent, title, light ? Light::Free : Light::No); }
 
 signals:
     void currentColorChanged(const QColor& color);

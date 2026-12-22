@@ -105,6 +105,12 @@ void paintInks(const DocumentColor& c, float* px, const float* src, float k, Ble
 
 } // namespace
 
+std::array<float, 3> codedRgb(const ToolColor& c)
+{
+    if (c.light) return {linearToSrgb((*c.light)[0]), linearToSrgb((*c.light)[1]), linearToSrgb((*c.light)[2])};
+    return {static_cast<float>(c.r) / 255.f, static_cast<float>(c.g) / 255.f, static_cast<float>(c.b) / 255.f};
+}
+
 PaintColor PaintColor::of(const DocumentColor& c, const std::array<float, 4>& v)
 {
     PaintColor o;

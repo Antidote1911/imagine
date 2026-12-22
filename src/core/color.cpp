@@ -168,6 +168,9 @@ void writeSample(uint8_t* b, SampleType s, int i, float v)
 float srgbToLinear(float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); }
 float linearToSrgb(float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.f / 2.4f) - 0.055f; }
 
+float toPsdComponent(float coded) { return coded >= 0 && coded <= 1 ? coded : srgbToLinear(coded); }
+float fromPsdComponent(float v) { return v >= 0 && v <= 1 ? v : linearToSrgb(v); }
+
 std::array<float, 3> srgbToLab(const std::array<float, 3>& rgb)
 {
     const float r = srgbToLinear(rgb[0]), g = srgbToLinear(rgb[1]), b = srgbToLinear(rgb[2]);

@@ -7,6 +7,7 @@
 #include "colorpicker.h"
 #include "gradientpicker.h"
 #include "shapepicker.h"
+#include "toolcolor.h"
 #include "core/artboard.h"
 #include "core/document.h"
 
@@ -765,10 +766,10 @@ bool CanvasWidget::liveDoubleClick(QPointF pos)
     liveDrag_ = {};
     emit gradientGestureChanged();
     const std::array<float, 3> c = stops[static_cast<size_t>(i)].color;
-    const QColor picked = ColorPickerDialog::getColor(QColor::fromRgbF(c[0], c[1], c[2]), this, tr("Sélecteur de couleurs"));
+    const QColor picked = ColorPickerDialog::getColor(codedColor(c), this, tr("Sélecteur de couleurs"), ColorPickerDialog::Light::Bounded);
     if (!picked.isValid() || layer >= session_->doc().layerCount() || !session_->doc().layer(layer).fill) return true;
     img::FillContent f = *session_->doc().layer(layer).fill;
-    if (img::setLiveStopColor(f, i, {static_cast<float>(picked.redF()), static_cast<float>(picked.greenF()), static_cast<float>(picked.blueF())}))
+    if (img::setLiveStopColor(f, i, toolRgb(picked, true)))
         liveGradientCommit(layer, f, label("Modifier la couleur de l'arrêt de couleur"));
     return true;
 }
@@ -1001,7 +1002,7 @@ void CanvasWidget::dropEvent(QDropEvent* e)
         const double side = std::max(8.0, std::min(doc.width(), doc.height()) * 0.3);
         const auto path = img::fitPath(shape->path, at.x() - side / 2, at.y() - side / 2, side, side, true);
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-        if (session_->newShapeLayer(path, session_->docColor(toRgba8(fill)), QString::fromStdString(shape->name), {}, {}, true, {}, tools_->shape.alignEdges) < 0) return;
+        if (session_->newShapeLayer(path, session_->docColor(toToolColor(fill)), QString::fromStdString(shape->name), {}, {}, true, {}, tools_->shape.alignEdges) < 0) return;
         e->setDropAction(Qt::CopyAction);
         e->accept();
         return;

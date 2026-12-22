@@ -87,12 +87,12 @@ std::array<int, 3> inksToRgb(const std::array<double, 4>& k)
 // Champ d'une composante en virgule flottante : toute valeur finie, écrite au plus court sans rien perdre
 class FloatField : public QDoubleSpinBox {
 public:
-    FloatField()
+    explicit FloatField(bool bounded)
     {
         constexpr double most = std::numeric_limits<float>::max();
         setDecimals(50);
-        setRange(-most, most);
-        setSingleStep(1);
+        setRange(bounded ? 0 : -most, bounded ? 1 : most);
+        setSingleStep(bounded ? 0.01 : 1);
         setButtonSymbols(QAbstractSpinBox::NoButtons);
         setFixedWidth(84);
     }
@@ -518,14 +518,15 @@ void ColorPickerDialog::setCmyk(std::shared_ptr<const img::CmykSpace> space) { d
 
 void ColorPickerDialog::setLight(bool on) { documentLight() = on; }
 
-void ColorPickerDialog::useLight()
+void ColorPickerDialog::useLight(bool bounded)
 {
     if (floating_ || !documentLight()) return;
     floating_ = true;
+    if (bounded && beyondWhite(exact_)) setColor(QColor(exact_.red(), exact_.green(), exact_.blue()));
     light_ = lightOf(color());
     for (size_t i = 0; i < 3; ++i) {
         QSpinBox* whole = spins_[6 + i];
-        auto* field = floats_[i] = new FloatField;
+        auto* field = floats_[i] = new FloatField(bounded);
         field->setObjectName(whole->objectName());
         whole->setObjectName({});
         grid_->replaceWidget(whole, field);
@@ -786,9 +787,9 @@ void ColorPickerDialog::refresh()
     emit currentColorChanged(color());
 }
 
-QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title, bool light)
+QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title, Light light)
 {
     ColorPickerDialog dlg(initial, parent, title);
-    if (light) dlg.useLight();
+    if (light != Light::No) dlg.useLight(light == Light::Bounded);
     return dlg.exec() == QDialog::Accepted ? dlg.color() : QColor();
 }

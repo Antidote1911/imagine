@@ -60,11 +60,12 @@ public:
     {
         setFixedSize(40, 22);
         connect(this, &QPushButton::clicked, this, [this] {
-            const QColor c = ColorPickerDialog::getColor(color_, window(), QObject::tr("Sélecteur de couleurs"));
+            const QColor c = ColorPickerDialog::getColor(color_, window(), QObject::tr("Sélecteur de couleurs"), light_);
             if (c.isValid()) setColor(c);
         });
     }
     QColor color() const { return color_; }
+    void setLight(ColorPickerDialog::Light light) { light_ = light; } // document 32 bits : R, V et B en virgule flottante
     void setColorQuietly(const QColor& c) // sans prévenir
     {
         color_ = c;
@@ -88,6 +89,7 @@ protected:
 
 private:
     QColor color_;
+    ColorPickerDialog::Light light_ = ColorPickerDialog::Light::No;
     std::function<void()> changed_;
 };
 

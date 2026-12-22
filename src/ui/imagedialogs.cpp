@@ -12,6 +12,7 @@
 #include "colorpicker.h"
 #include "blendcombo.h"
 #include "icons.h"
+#include "toolcolor.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -910,7 +911,7 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
     QColor other(Qt::white);
     QObject::connect(background, &QComboBox::activated, &dlg, [&](int i) {
         if (i != 3) return;
-        const QColor c = ColorPickerDialog::getColor(other, &dlg, QCoreApplication::translate("ImageDialogs", "Sélecteur de couleurs (couleur du fond du plan de travail)"));
+        const QColor c = ColorPickerDialog::getColor(other, &dlg, QCoreApplication::translate("ImageDialogs", "Sélecteur de couleurs (couleur du fond du plan de travail)"), true);
         if (c.isValid()) other = c;
     });
     QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, [&] {
@@ -938,7 +939,7 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
     c.width = width->value();
     c.height = height->value();
     c.board.background = static_cast<img::Artboard::Background>(background->currentIndex());
-    c.board.color = {static_cast<uint8_t>(other.red()), static_cast<uint8_t>(other.green()), static_cast<uint8_t>(other.blue()), 255};
+    c.board.color = toToolColor(other);
     return c;
 }
 

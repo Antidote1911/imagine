@@ -20537,6 +20537,131 @@ private slots:
         QVERIFY(shown.r == typed.red() && shown.g == typed.green() && shown.b == typed.blue());
     }
 
+    // Document 32 bits : texte, formes, Couleur unie, Remplir derrière, plan de travail, comptage, arrêts et panneau Couleur
+    void layerColorsBeyondWhite()
+    {
+        using Light = std::array<float, 3>;
+        const auto off = qScopeGuard([] { ColorPickerDialog::setLight(false); });
+        const Light fg{2.5f, 0.1234567f, -0.25f}, other{4.f, 0.5f, -1.f};
+        const auto near = [](const Light& a, const Light& b) {
+            for (size_t i = 0; i < 3; ++i)
+                if (std::abs(a[i] - b[i]) > 1e-4f) return false;
+            return true;
+        };
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(120, 80, true)->session();
+        QVERIFY(img::convertDepth(s->doc(), img::SampleType::F32, false, "", ""));
+        emit s->layersChanged();
+        QCoreApplication::processEvents();
+        w.tools().foreground = lightColor(fg);
+        const auto at = [&](int x, int y) {
+            std::array<float, 4> px{};
+            s->doc().compositeNative({x, y, 1, 1}, px.data());
+            return Light{px[0], px[1], px[2]};
+        };
+        // Le sélecteur s'ouvre en virgule flottante sur la couleur du calque ; from reçoit celle qu'il montre
+        Light from{};
+        const auto pick = [&](const Light& c) {
+            QTimer::singleShot(0, qApp, [&from, c] {
+                auto* d = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                const char* names[] = {"pickerR", "pickerG", "pickerBl"};
+                for (size_t i = 0; i < 3; ++i)
+                    if (auto* f = d->findChild<QDoubleSpinBox*>(QLatin1String(names[i]))) {
+                        from[i] = static_cast<float>(f->value());
+                        f->setValue(c[i]);
+                    }
+                d->accept();
+            });
+        };
+        // Remplir derrière puis Couleur unie : la couleur de premier plan même ; la boîte en choisit une autre
+        w.command(QStringLiteral("layer.fillBehind"))->trigger();
+        QVERIFY(near(at(5, 5), fg));
+        pick(other);
+        QVERIFY(runSolidColorFill(&w, s, s->doc().active(), QStringLiteral("Couleur")));
+        QVERIFY(from == fg);
+        QVERIFY(near(at(5, 5), other));
+        // Une forme, puis son Fond
+        const int shape = s->newShapeLayer(img::rectShape(10, 10, 40, 40), s->docColor(toToolColor(w.tools().foreground)), QStringLiteral("Forme"));
+        QVERIFY(near(at(30, 30), fg));
+        s->setShapeColor(shape, toToolColor(lightColor({1.5f, 3, 0})));
+        QVERIFY(near(at(30, 30), {1.5f, 3, 0}));
+        // Un texte de deux couleurs que l'écran montre de même : chaque lettre garde la sienne
+        {
+            img::TextContent t;
+            t.text = "MM";
+            t.family = QApplication::font().family().toStdString();
+            t.size = 40;
+            t.color = toolRgb(lightColor({2, 2, 2}), true);
+            img::CharRun run;
+            run.start = 1;
+            run.style = t;
+            run.style.color = toolRgb(lightColor({8, 8, 8}), true);
+            t.runs = {run};
+            t.m = {1, 0, 0, 1, 10, 60};
+            img::Layer l;
+            l.text = std::make_shared<const img::TextContent>(t);
+            l.pixels.setColor(std::make_shared<const img::DocumentColor>(s->doc().color));
+            renderTextLayer(l);
+            int first = 0, second = 0, odd = 0;
+            for (int y = 0; y < 80; ++y)
+                for (int x = 0; x < 120; ++x) {
+                    float px[4] = {};
+                    img::readNative(l.pixels, s->doc().color, {x, y, 1, 1}, px);
+                    if (px[3] < .9f) continue;
+                    ++(near({px[0], px[1], px[2]}, {2, 2, 2}) ? first : near({px[0], px[1], px[2]}, {8, 8, 8}) ? second : odd);
+                }
+            QVERIFY2(first > 50 && second > 50 && !odd, qPrintable(QStringLiteral("%1 %2 %3").arg(first).arg(second).arg(odd)));
+        }
+        // Le champ de couleur du texte garde ces valeurs
+        w.tools().setTextColor(lightColor(fg));
+        QVERIFY(lightOf(w.tools().textColor()) == fg);
+        // Un groupe de comptage et un plan de travail
+        s->addCount({5, 5});
+        const Session* view = s;
+        s->editCountGroup([&](img::CountGroup& g) { g.color = view->keptColor(toToolColor(lightColor(fg))); }, QStringLiteral("Couleur"));
+        QVERIFY(s->doc().countGroups[0].color.light == fg);
+        QVERIFY(lightOf(toolColor(s->doc().countGroups[0].color)) == fg);
+        s->makeArtboard({0, 0, 120, 80}, QStringLiteral("Plan"), {.background = img::Artboard::Background::Custom, .color = toToolColor(lightColor(other))});
+        for (int i = 0; i < s->doc().layerCount(); ++i) // l'ancien arrière-plan est entré dans le plan
+            if (!s->doc().layer(i).group) s->doc().layer(i).visible = false;
+        QVERIFY(near(at(100, 70), other));
+        // Un arrêt de dégradé reste de 0 à 1
+        {
+            ColorPickerDialog dlg(QColor::fromRgbF(.5f, .5f, .5f), nullptr, {});
+            dlg.useLight(true);
+            auto* r = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("pickerR"));
+            QVERIFY(r);
+            r->setValue(3);
+            QCOMPARE(r->value(), 1.);
+            r->setValue(.25);
+            r->stepBy(1);
+            QVERIFY(qAbs(r->value() - .26) < 1e-6);
+        }
+        // Le panneau Couleur montre la couleur sans la changer ; un curseur donne une couleur de 0 à 1
+        ToolState tools;
+        tools.foreground = lightColor(fg);
+        ColorPanel panel(&tools);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        for (int m = 0; m < ColorPanel::ModeCount; ++m) {
+            panel.setMode(static_cast<ColorPanel::Mode>(m));
+            panel.refresh();
+            QCoreApplication::processEvents();
+            QVERIFY(lightOf(tools.foreground) == fg);
+        }
+        // Un document 8 bits prend les couleurs montrées
+        Session* small = w.newDocument(20, 20, true)->session();
+        small->fillBehind(toolRgb(lightColor(fg), true), QStringLiteral("Fond"));
+        QCOMPARE(small->doc().activeLayer()->fill->color[0], 1.f);
+        small->addCount({5, 5});
+        small->editCountGroup([&](img::CountGroup& g) { g.color = small->keptColor(toToolColor(lightColor(fg))); }, QStringLiteral("Couleur"));
+        QVERIFY(!small->doc().countGroups[0].color.light);
+    }
+
     // Panneau Couleur : vues, curseurs par modèle, rampe, alertes, carré modifié
     void colorPanelModes()
     {

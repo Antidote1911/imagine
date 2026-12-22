@@ -709,7 +709,7 @@ void ToolState::showTextDefaults(float size)
 {
     text = textDefault;
     text.size = size;
-    text.color = {static_cast<float>(foreground.redF()), static_cast<float>(foreground.greenF()), static_cast<float>(foreground.blueF())};
+    text.color = toolRgb(foreground, true);
     textMixed = {};
     paraMixed = paraChosen = 0;
     keepAllCaps_ = false;
@@ -766,12 +766,12 @@ void ToolState::setTextSize(double size)
 
 QColor ToolState::textColor() const
 {
-    return mixedText(img::CharPatch::Color) ? QColor(Qt::white) : QColor::fromRgbF(text.color[0], text.color[1], text.color[2]);
+    return mixedText(img::CharPatch::Color) ? QColor(Qt::white) : codedColor(text.color);
 }
 
 void ToolState::setTextColor(const QColor& c)
 {
-    text.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+    text.color = toolRgb(c, true);
     chooseText(img::CharPatch::Color);
 }
 
@@ -868,7 +868,7 @@ std::optional<img::ShapeStroke> ToolState::shapeStroke(const ShapeSettings& s)
     if (!s.stroke.isValid() || s.strokeWidth <= 0) return std::nullopt;
     img::ShapeStroke st;
     st.width = static_cast<float>(s.strokeWidth);
-    st.color = {static_cast<float>(s.stroke.redF()), static_cast<float>(s.stroke.greenF()), static_cast<float>(s.stroke.blueF())};
+    st.color = toolRgb(s.stroke, true);
     st.paint = s.strokePaint;
     st.align = s.strokeAlign;
     st.cap = s.strokeCap;

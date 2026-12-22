@@ -590,6 +590,7 @@ public:
     img::Rgba8 docColor(img::Rgba8 straight) const;
     img::ToolColor docColor(const img::ToolColor& c) const; // ses valeurs mêmes en 32 bits
     // Couleur de la charge du Pinceau mélangeur, dans le même espace que les pixels peints.
+    img::ToolColor keptColor(const img::ToolColor& c) const;
     std::array<float, 4> mixerColor(img::Rgba8 straight) const;
     std::array<float, 3> docColor(const std::array<float, 3>& c) const;
     img::TextContent docText(img::TextContent t, const img::TextContent* before = nullptr) const;
@@ -648,11 +649,11 @@ public:
     // au calque de forme actif avec son opération ; mode Pixels : la forme remplie sur le calque actif.
     // commitNow faux : pas d'état d'historique (la Plume en mode Forme l'inscrit au lâcher)
     // live : la forme dynamique qui a donné shape (outils Rectangle et Ellipse)
-    int newShapeLayer(const img::Path& shape, img::Rgba8 color, const QString& baseName, std::optional<img::ShapeStroke> stroke = std::nullopt,
+    int newShapeLayer(const img::Path& shape, const img::ToolColor& color, const QString& baseName, std::optional<img::ShapeStroke> stroke = std::nullopt,
                       const QString& label = {}, bool commitNow = true, std::optional<img::LiveShape> live = std::nullopt, bool alignEdges = false);
     // « Créer : Forme » des plumes (règle de PhotoCraft) : un calque de forme « Forme n » d'après le tracé de travail ou
     // un tracé enregistré ; le tracé de travail devient la forme (il quitte le panneau Tracés). -1 : pas de tracé
-    int shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke, bool alignEdges = false);
+    int shapeFromPath(int index, const img::ToolColor& color, std::optional<img::ShapeStroke> stroke, bool alignEdges = false);
     void setShapeAlignEdges(int i, bool on);
     // Contour d'un calque de forme (barre d'options), un état « Modifier le calque de forme »
     void setShapeStroke(int i, std::optional<img::ShapeStroke> stroke);
@@ -720,7 +721,7 @@ public:
     bool renderArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName, const QString& label);
     bool fillShapePixels(const img::Path& shape, const img::ToolColor& color, const img::FillOptions& options, bool antialias, const QString& label);
     // Couleur de fond d'un calque de forme (barre d'options, double-clic sur la vignette)
-    void setShapeColor(int i, img::Rgba8 color);
+    void setShapeColor(int i, const img::ToolColor& color);
     // Calque › Masque vectoriel : 0 Tout faire apparaître, 1 Tout masquer, 2 Tracé sélectionné
     bool addVectorMask(int kind);
     void deleteVectorMask();

@@ -3,6 +3,7 @@
 #include "adjustdialogs.h"
 #include "colorpicker.h"
 #include "gradientpicker.h"
+#include "toolcolor.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -35,13 +36,13 @@ constexpr int kMarker = 12;    // hauteur d'une rangée de repères
 constexpr int kBar = 26;       // hauteur de la barre
 constexpr int kRemove = 24;    // tiré plus loin que ça de sa rangée, l'arrêt est supprimé
 
-std::array<float, 3> rgbOf(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; }
+std::array<float, 3> rgbOf(const QColor& c) { return toolRgb(c, true); }
 
 QColor colorOf(const img::GradientPreset::ColorStop& c, const QColor& fg, const QColor& bg)
 {
     if (c.source == img::GradientPreset::Source::Foreground) return fg;
     if (c.source == img::GradientPreset::Source::Background) return bg;
-    return QColor::fromRgbF(c.rgb[0], c.rgb[1], c.rgb[2]);
+    return codedColor(c.rgb);
 }
 
 } // namespace
@@ -447,6 +448,7 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
         if (*onSwatch) (*onSwatch)();
     });
     swatch->setObjectName(QStringLiteral("stopColor"));
+    swatch->setLight(ColorPickerDialog::Light::Bounded);
     auto* source = new QToolButton;
     source->setObjectName(QStringLiteral("stopColorSource"));
     source->setPopupMode(QToolButton::InstantPopup);
@@ -553,7 +555,7 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
     QObject::connect(useForeground, &QAction::triggered, &dlg, [=] { setSource(img::GradientPreset::Source::Foreground, foreground); });
     QObject::connect(useBackground, &QAction::triggered, &dlg, [=] { setSource(img::GradientPreset::Source::Background, background); });
     QObject::connect(useColor, &QAction::triggered, &dlg, [=, &dlg] {
-        const QColor c = ColorPickerDialog::getColor(swatch->color(), &dlg, QObject::tr("Sélecteur de couleurs (couleur de l'arrêt)"));
+        const QColor c = ColorPickerDialog::getColor(swatch->color(), &dlg, QObject::tr("Sélecteur de couleurs (couleur de l'arrêt)"), ColorPickerDialog::Light::Bounded);
         if (c.isValid()) setSource(img::GradientPreset::Source::Rgb, c);
     });
     QObject::connect(picker, &GradientPicker::chosen, &dlg, [=](const img::GradientPreset& g) {

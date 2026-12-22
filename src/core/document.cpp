@@ -2413,7 +2413,7 @@ void rasterizeShapeStroke(Layer& l)
     const std::vector<float> cov = l.pixels.color() ? strokeCoverage(vm->path, st, b) : strokeCoverage8(vm->path, st, b);
     StrokeRow brush(st, *vm, b, b);
     if (const std::shared_ptr<const DocumentColor> c = l.pixels.color()) {
-        const std::array<float, 3> v = documentRgb(c.get(), {std::clamp(st.color[0], 0.f, 1.f), std::clamp(st.color[1], 0.f, 1.f), std::clamp(st.color[2], 0.f, 1.f)});
+        const std::array<float, 3> v = documentRgb(c.get(), st.color);
         const Rect local = b.translated(-l.x, -l.y);
         std::vector<PxF> px(cov.size());
         readRgba(l.pixels, c.get(), local, px.front().data());

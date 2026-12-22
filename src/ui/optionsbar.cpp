@@ -249,7 +249,7 @@ QIcon artboardBackgroundIcon(const img::Artboard& shown)
     for (int y = 0; y < 4; ++y)
         for (int x = 0; x < 4; ++x)
             if ((x + y) % 2) painter.fillRect(x * 4, y * 4, 4, 4, Qt::lightGray);
-    const auto c = shown.background == img::Artboard::Background::Custom ? shown.color : shown.fill();
+    const img::Rgba8 c = shown.background == img::Artboard::Background::Custom ? static_cast<const img::Rgba8&>(shown.color) : shown.fill();
     painter.fillRect(swatch.rect(), QColor(c.r, c.g, c.b, c.a));
     painter.end();
     return swatch;
@@ -1693,7 +1693,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.color->setFixedSize(24, 20);
     page.color->setToolTip(tr("Définir la couleur du texte"));
     connect(page.color, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (Couleur du texte)"));
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (Couleur du texte)"), true);
         if (!c.isValid()) return;
         tools_->setTextColor(c);
         refresh();
@@ -1873,7 +1873,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
     page.fill->setFixedSize(24, 20);
     page.fill->setToolTip(tr("Définir le type de remplissage de la forme"));
     connect(page.fill, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"));
+        const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"), true);
         if (!c.isValid()) return;
         tools_->shape.fill = c;
         refresh();
@@ -1897,7 +1897,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         });
         menu->addAction(tr("Couleur…"), this, [this] {
             const QColor start = tools_->shape.stroke.isValid() ? tools_->shape.stroke : QColor(Qt::black);
-            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"), true);
             if (!c.isValid()) return;
             tools_->shape.stroke = c;
             tools_->shape.strokePaint.reset();
@@ -4221,14 +4221,15 @@ QWidget* OptionsBar::artboardPage()
         if (background == Background::Custom) {
             // Les fonds nommés ne remplacent pas la dernière couleur choisie.
             const auto rgb = a.firstSelected && a.firstSelected->background == Background::Custom ? a.firstSelected->color : a.next.color;
-            ColorPickerDialog picker(QColor(rgb.r, rgb.g, rgb.b), this, tr("Sélecteur de couleurs (couleur du fond du plan de travail)"));
+            ColorPickerDialog picker(toolColor(rgb), this, tr("Sélecteur de couleurs (couleur du fond du plan de travail)"));
+            picker.useLight();
             const QColor start = picker.color();
             if (picker.exec() != QDialog::Accepted) {
                 refreshArtboardPage();
                 return;
             }
             apply = picker.color() != start;
-            a.next.color = toRgba8(picker.color());
+            a.next.color = toToolColor(picker.color());
         }
         a.next.background = background;
         if (apply) emit artboardBackgroundChosen();

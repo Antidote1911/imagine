@@ -52,6 +52,10 @@ void writeSample(uint8_t* bytes, SampleType s, int index, float v);
 // ---------------------------------------------------------------- formules sans profil
 float srgbToLinear(float v);
 float linearToSrgb(float v);
+// Une composante dans un descripteur ou un texte PSD : codée en sRVB de 0 à 1 ; au-delà, la valeur même du pixel d'un
+// document 32 bits, comme dans PhotoCraft. Les couleurs d'Imagine restent codées en sRVB (étendu) partout.
+float toPsdComponent(float coded);
+float fromPsdComponent(float v);
 std::array<float, 3> srgbToLab(const std::array<float, 3>& rgb); // L 0 à 100, a et b signés
 std::array<float, 3> labToSrgb(const std::array<float, 3>& lab);
 inline float rgbToGray(const std::array<float, 3>& c) { return 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]; }

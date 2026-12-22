@@ -3721,11 +3721,12 @@ bool runSolidColorFill(QWidget* parent, Session* session, int index, const QStri
     if (index < 0 || index >= session->doc().layerCount() || !session->doc().layer(index).fill) return false;
     const img::FillContent before = *session->doc().layer(index).fill;
     // Le sélecteur de couleurs de Photoshop, titré comme lui ; le calque suit la couleur choisie
-    ColorPickerDialog dlg(QColor::fromRgbF(before.color[0], before.color[1], before.color[2]), parent, QObject::tr("Sélecteur de couleurs (couleur unie)"));
+    ColorPickerDialog dlg(codedColor(before.color), parent, QObject::tr("Sélecteur de couleurs (couleur unie)"));
+    dlg.useLight();
     const auto apply = [&](const QColor& c) {
         img::FillContent f = before;
         f.kind = img::FillContent::Kind::Solid;
-        f.color = toFloats(c);
+        f.color = toolRgb(c, true);
         session->setLayerFill(index, f);
     };
     QObject::connect(&dlg, &ColorPickerDialog::currentColorChanged, &dlg, apply);
@@ -3789,10 +3790,10 @@ static bool editGradientFill(QWidget* parent, FillTarget target, const img::Fill
         img::GradientPreset g = img::fillGradientPreset(*state);
         g.name = QObject::tr("Personnalisé").toStdString();
         const img::FillContent kept = *state;
-        const QColor fg = state->stops.empty() ? QColor(Qt::black) : QColor::fromRgbF(state->stops.front().second[0], state->stops.front().second[1], state->stops.front().second[2]);
-        const QColor bg = state->stops.empty() ? QColor(Qt::white) : QColor::fromRgbF(state->stops.back().second[0], state->stops.back().second[1], state->stops.back().second[2]);
+        const QColor fg = state->stops.empty() ? QColor(Qt::black) : codedColor(state->stops.front().second);
+        const QColor bg = state->stops.empty() ? QColor(Qt::white) : codedColor(state->stops.back().second);
         const auto take = [=](const img::GradientPreset& e) {
-            img::setFillGradient(*state, e, toFloats(fg), toFloats(bg));
+            img::setFillGradient(*state, e, toolRgb(fg, true), toolRgb(bg, true));
             showStrip();
             target.preview(*state);
         };
@@ -4088,7 +4089,7 @@ void editShapeStrokePaint(QWidget* parent, Session* session, int index, const To
         initial = *before->paint;
     } else if (kind == img::FillContent::Kind::Gradient) {
         initial.kind = kind;
-        initial.stops = {{0, before ? before->color : toFloats(tools.foreground)}, {1, toFloats(tools.background)}};
+        initial.stops = {{0, before ? before->color : toolRgb(tools.foreground, true)}, {1, toolRgb(tools.background, true)}};
     } else {
         setFillPattern(initial, tools.pattern);
     }
@@ -4139,10 +4140,10 @@ void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session
         if (!s) return;
         auto stroke = s->doc().layer(index).stroke.value_or(img::ShapeStroke{});
         const auto& rgb = stroke.color;
-        const QColor c = ColorPickerDialog::getColor(QColor::fromRgbF(rgb[0], rgb[1], rgb[2]), parent, QObject::tr("Sélecteur de couleurs (couleur du contour)"));
+        const QColor c = ColorPickerDialog::getColor(codedColor(rgb), parent, QObject::tr("Sélecteur de couleurs (couleur du contour)"), true);
         if (!c.isValid() || !target()) return;
         stroke.paint.reset();
-        stroke.color = toFloats(c);
+        stroke.color = toolRgb(c, true);
         s->setShapeStroke(index, std::move(stroke));
     })->setObjectName(prefix + QStringLiteral("Solid"));
     menu->addAction(QObject::tr("Dégradé…"), parent, [=] {

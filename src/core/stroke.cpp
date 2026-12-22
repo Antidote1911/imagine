@@ -374,7 +374,7 @@ std::optional<ShapeStroke> decodeStroke(const uint8_t* p, size_t size)
     if (u() != 1) return std::nullopt;
     ShapeStroke s;
     s.width = std::clamp(f(), 0.0f, 1000.0f);
-    for (float& v : s.color) v = std::clamp(f(), 0.0f, 1.0f);
+    for (float& v : s.color) v = f(); // codée en sRVB, sans borne dans un document 32 bits
     s.opacity = std::clamp(f(), 0.0f, 1.0f);
     const uint8_t align = u8(), cap = u8(), join = u8();
     if (align > 2 || cap > 2 || join > 2) return std::nullopt;

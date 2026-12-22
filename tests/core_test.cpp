@@ -6481,6 +6481,34 @@ static void testBrushDynamics()
             }
         CHECK(mixed);
     }
+    // Dans un document 16 ou 32 bits, la couleur tirée n'est pas arrondie à 8 bits. Elle se tire dans les valeurs du
+    // document et s'arrête à 1, même entre des couleurs au-delà du blanc (PhotoCraft, dynamic_color)
+    for (const SampleType sample : {SampleType::U16, SampleType::F32}) {
+        Plane layer;
+        auto color = std::make_shared<DocumentColor>();
+        color->format.sample = sample;
+        layer.pixels.setColor(color);
+        BrushSettings b;
+        b.colorDynamics.enabled = true;
+        b.colorDynamics.fgBg.jitter = 1;
+        b.background = {0, 0, 255, 255};
+        b.seed = 3;
+        BrushStroke stroke(layer, b, {255, 0, 0, 255}, false, {0, 0, 40, 40});
+        int between = 0;
+        for (int k = 0; k < 30; ++k)
+            for (const auto& d : stroke.dabsAt(20, 20, 1, 0)) {
+                CHECK(d.color.light.has_value());
+                const auto v = *d.color.light;
+                const float r = sample == SampleType::F32 ? v[0] : linearToSrgb(v[0]), u = sample == SampleType::F32 ? v[2] : linearToSrgb(v[2]);
+                CHECK(near(r + u, 1, 1e-4f));
+                between += std::abs(r * 255 - std::round(r * 255)) > .02f;
+            }
+        CHECK(between > 15);
+        if (sample != SampleType::F32) continue;
+        b.background = ToolColor({255, 255, 255, 255}, std::array{4.f, 4.f, 4.f});
+        BrushStroke bright(layer, b, ToolColor({255, 255, 255, 255}, std::array{2.f, 2.f, 2.f}), false, {0, 0, 40, 40});
+        for (const auto& d : bright.dabsAt(20, 20, 1, 0)) CHECK(d.color.light == (std::array{1.f, 1.f, 1.f}));
+    }
 }
 
 // Pages Texture, Forme double et Pose du pinceau : profils mesurés sur Photoshop par PhotoCraft (crates/paint,
@@ -30593,6 +30621,70 @@ static void testGreyedModes()
     CHECK(!has(greyedModes({ColorMode::Bitmap, SampleType::U8}), BlendMode::Lighten) && has(greyedModes({ColorMode::Bitmap, SampleType::U8}), BlendMode::Multiply));
 }
 
+// Couleurs de calques au-delà du blanc (document 32 bits) : rendu, pixellisation, .imagine, PSD, retour en 8 bits
+static void testLayerColorsBeyondWhite()
+{
+    const std::array<float, 3> light{2.5f, .1234567f, -.25f};
+    const std::array<float, 3> coded{linearToSrgb(light[0]), linearToSrgb(light[1]), linearToSrgb(light[2])};
+    const auto same = [](const float* p, const std::array<float, 3>& v) { return near(p[0], v[0], 1e-5f) && near(p[1], v[1], 1e-5f) && near(p[2], v[2], 1e-5f); };
+    Document d = exactDocument({ColorMode::Rgb, SampleType::F32}, {{.5f, .5f, .5f, 1}}, 40, 40);
+    // Une forme : son fond et son contour
+    const int at = d.addLayer("Forme");
+    d.layer(at).shape = true;
+    d.layer(at).fill = std::make_shared<const FillContent>(FillContent{.kind = FillContent::Kind::Solid, .color = coded});
+    d.layer(at).vmask = VectorMask{rectShape(10, 10, 20, 20)};
+    ShapeStroke st;
+    st.width = 6;
+    st.color = {linearToSrgb(4.f), .5f, linearToSrgb(-1.f)};
+    d.layer(at).stroke = st;
+    const std::array<float, 3> stroke{4, srgbToLinear(.5f), -1};
+    // Un plan de travail et un comptage
+    d.countGroups.push_back({.name = "Billes", .color = {{255, 90, 0, 255}, light}, .points = {{1, 1}}});
+    d.countGroups.push_back({.name = "Autres", .points = {{2, 2}}});
+    const auto pixel = [](const Document& doc, int x, int y) {
+        std::array<float, 4> px{};
+        doc.compositeNative({x, y, 1, 1}, px.data());
+        return px;
+    };
+    CHECK(same(pixel(d, 20, 20).data(), light) && same(pixel(d, 12, 20).data(), stroke));
+    {
+        Document flat = d;
+        Layer& l = flat.layer(at);
+        rasterizeFill(l, flat.bounds());
+        rasterizeShapeStroke(l);
+        CHECK(same(pixel(flat, 20, 20).data(), light) && same(pixel(flat, 12, 20).data(), stroke));
+    }
+    Document board(30, 30);
+    board.color = d.color;
+    board.addLayer("Calque 1");
+    board.layer(0).depth = 1;
+    makeArtboard(board, {0, 0, 30, 30}, {.background = Artboard::Background::Custom, .color = {{255, 90, 0, 255}, light}}, "Plan", false);
+    const auto boardOf = [](const Document& doc) {
+        for (const Layer& l : doc.layers())
+            if (l.artboard) return *l.artboard;
+        return Artboard{};
+    };
+    CHECK(same(pixel(board, 5, 5).data(), light));
+    // Enregistrés et relus
+    std::string error;
+    for (const bool psd : {false, true}) {
+        Document a, b;
+        const auto bytes = psd ? writePsd(d, error) : encodeDocument(d), other = psd ? writePsd(board, error) : encodeDocument(board);
+        CHECK(psd ? readPsd(bytes, a, error) && readPsd(other, b, error)
+                  : decodeDocument(bytes.data(), bytes.size(), a, error) && decodeDocument(other.data(), other.size(), b, error));
+        CHECK(same(pixel(a, 20, 20).data(), light) && same(pixel(a, 12, 20).data(), stroke));
+        CHECK(same(pixel(b, 5, 5).data(), light));
+        CHECK(a.countGroups.size() == 2 && a.countGroups[0].points.size() == 1 && !a.countGroups[1].color.light);
+        if (!psd) CHECK(a.countGroups[0].color.light == light && boardOf(b).color.light == light);
+    }
+    // Le descripteur PSD porte la valeur du pixel, comme celui de PhotoCraft
+    CHECK(near(toPsdComponent(coded[0]), 2.5f, 1e-5f) && near(fromPsdComponent(2.5f), coded[0]) && toPsdComponent(.4f) == .4f && near(toPsdComponent(coded[2]), -.25f));
+    // Repassées en 8 bits, elles s'arrêtent au blanc et au noir
+    CHECK(convertDepth(d, SampleType::U8, false, "", "") && convertDepth(board, SampleType::U8, false, "", ""));
+    CHECK(d.layer(at).fill->color[0] == 1 && d.layer(at).fill->color[2] == 0 && d.layer(at).stroke->color[0] == 1);
+    CHECK(!d.countGroups[0].color.light && !boardOf(board).color.light);
+}
+
 // readRgba, writeRgba, mapNativeRows et les réglages sur les valeurs exactes
 static void testExactAdjustments()
 {
@@ -31740,6 +31832,7 @@ int main()
     testCoverageDepth();
     testCompositeNative();
     testGreyedModes();
+    testLayerColorsBeyondWhite();
     testExactAdjustments();
     testExactGeometry();
     testExactPaint();

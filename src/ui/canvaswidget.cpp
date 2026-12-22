@@ -3138,7 +3138,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = QRandomGenerator::global()->generate64();
-    brush.background = session_->targetColor(toRgba8(tools_->background));
+    brush.background = session_->targetColor(toToolColor(tools_->background));
     stroke_.emplace(*destination, brush, paint, strokeErases_ && !mask && !keepAlpha && !historySource,
                     session_->doc().bounds(), session_->doc().selection());
     stroke_->setPreserveTransparency(keepAlpha);
@@ -6464,7 +6464,7 @@ void CanvasWidget::paintCounts(QPainter& p)
     p.setRenderHint(QPainter::Antialiasing);
     for (const img::CountGroup& g : groups) {
         if (!g.visible) continue;
-        const QColor color(g.color.r, g.color.g, g.color.b);
+        const QColor color(g.color.r, g.color.g, g.color.b); // au-delà du blanc : la couleur montrée
         QFont f = p.font();
         f.setPixelSize(g.labelSize);
         p.setFont(f);
@@ -7840,7 +7840,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         seed.subpaths.push_back(std::move(s));
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-        session_->newShapeLayer(seed, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false, {}, tools_->shape.alignEdges);
+        session_->newShapeLayer(seed, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false, {}, tools_->shape.alignEdges);
         p = session_->pathAt(Session::kLayerPath);
         pathStart_ = img::Path{};
         penSub_ = 0;
@@ -8065,7 +8065,7 @@ void CanvasWidget::commitFreeform(img::Subpath s)
         img::Path shape;
         shape.subpaths.push_back(std::move(s));
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-        session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges);
+        session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges);
     } else if (!s.knots.empty()) {
         const bool fresh = !session_->pathAt(session_->activePath());
         img::Path* p = session_->pathAt(session_->drawingPath());
@@ -8313,7 +8313,7 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
             // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres
             // restent modifiables
             if (live) live = img::liveIfMatches(*live, shape);
-            const int made = session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), base, ToolState::shapeStroke(s), {}, true, live, s.alignEdges);
+            const int made = session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), base, ToolState::shapeStroke(s), {}, true, live, s.alignEdges);
             if (tools_->tool == Tool::CustomShape && made >= 0) placedCustomShape_ = session_->doc().layer(made).uid;
         }
         break;

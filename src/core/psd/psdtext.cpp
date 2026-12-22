@@ -295,7 +295,7 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     out.kern = static_cast<int>(std::lround(num("Kerning", 0, 10000)));
     if (const E* c = lookup(run, bases, "FillColor"))
         if (const auto rgb = paintColor(c->get("Values"), cmyk))
-            for (size_t i = 0; i < 3; ++i) s.color[i] = std::clamp((*rgb)[i], 0.f, 1.f);
+            for (size_t i = 0; i < 3; ++i) s.color[i] = std::isfinite((*rgb)[i]) ? fromPsdComponent((*rgb)[i]) : 0.f;
     return out;
 }
 
@@ -713,7 +713,7 @@ std::shared_ptr<const E> parseTxt2(const std::vector<Block>& blocks)
 
 E fillColor(const std::array<float, 3>& c)
 {
-    return E::list({E::of(1.0), E::of(double{c[0]}), E::of(double{c[1]}), E::of(double{c[2]})});
+    return E::list({E::of(1.0), E::of(double{toPsdComponent(c[0])}), E::of(double{toPsdComponent(c[1])}), E::of(double{toPsdComponent(c[2])})});
 }
 
 E styleData(const CharStyle& s, int64_t font)

@@ -964,7 +964,11 @@ std::optional<Artboard> readArtboard(View data, const Context& c)
     }
     if (a.background == Artboard::Background::Custom)
         if (const Descriptor* color = d->obj("Clr "))
-            if (const auto rgb = colorFromDesc(*color, c.cmyk.get())) a.color = {byteOf((*rgb)[0]), byteOf((*rgb)[1]), byteOf((*rgb)[2]), 255};
+            if (const auto rgb = colorFromDesc(*color, c.cmyk.get())) {
+                a.color = {byteOf((*rgb)[0]), byteOf((*rgb)[1]), byteOf((*rgb)[2]), 255};
+                if (std::any_of(rgb->begin(), rgb->end(), [](float v) { return v < 0 || v > 1; }))
+                    a.color.light = {srgbToLinear((*rgb)[0]), srgbToLinear((*rgb)[1]), srgbToLinear((*rgb)[2])};
+            }
     return a;
 }
 
@@ -984,7 +988,7 @@ Bytes writeArtboard(const Artboard& a, const std::vector<Guide>& guides, const s
         }
     Rgb color{1, 1, 1};
     if (a.background == Artboard::Background::Black) color = {0, 0, 0};
-    if (a.background == Artboard::Background::Custom) color = {a.color.r / 255.f, a.color.g / 255.f, a.color.b / 255.f};
+    if (a.background == Artboard::Background::Custom) color = codedRgb(a.color);
     constexpr int kTypes[] = {1, 2, 3, 4};
     Descriptor d("artboard");
     d.with("artboardRect", Value::obj(std::move(rect))).with("guideIndeces", Value::listOf(std::move(inside)));

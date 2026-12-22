@@ -361,17 +361,30 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
                 const auto rr = [&](uint64_t st) { return brushRandom(seed, index, st); };
                 const float base = cd.fgBg.control != BrushControl::Off ? 1 - controlValue(cd.fgBg, pressure) : 0.0f;
                 const float t = std::clamp(base + (1 - base) * std::clamp(cd.fgBg.jitter, 0.0f, 1.0f) * rr(kFgBg), 0.0f, 1.0f);
-                const Rgba8 fg = color_, bg = s_.background;
-                const auto mixc = [t](uint8_t a, uint8_t b) { return (a + (b - a) * t) / 255.0f; };
-                auto [h, sat, v] = toHsv(mixc(fg.r, bg.r), mixc(fg.g, bg.g), mixc(fg.b, bg.b));
+                const ToolColor &fg = color_, &bg = s_.background;
+                // Dans les valeurs du document : la lumière linéaire en 32 bits, sinon le sRVB
+                const bool linear = exact_ && linearLight(exact_->format);
+                const auto from = [linear](const ToolColor& c) {
+                    std::array<float, 3> o{c.r / 255.0f, c.g / 255.0f, c.b / 255.0f};
+                    if (!linear) return o;
+                    if (c.light) return *c.light;
+                    for (float& x : o) x = srgbToLinear(x);
+                    return o;
+                };
+                const std::array<float, 3> a = from(fg), b = from(bg);
+                const auto mixc = [&](size_t i) { return a[i] + (b[i] - a[i]) * t; };
+                auto [h, sat, v] = toHsv(mixc(0), mixc(1), mixc(2));
                 h += randomSigned(seed, index, kHue) * std::clamp(cd.hueJitter, 0.0f, 1.0f) * 0.5f;
                 sat = std::clamp(sat + randomSigned(seed, index, kSat) * std::clamp(cd.saturationJitter, 0.0f, 1.0f), 0.0f, 1.0f);
                 const float pu = std::clamp(cd.purity, -1.0f, 1.0f);
                 sat = pu >= 0 ? sat + (1 - sat) * pu : sat * (1 + pu);
                 v = std::clamp(v + randomSigned(seed, index, kBright) * std::clamp(cd.brightnessJitter, 0.0f, 1.0f), 0.0f, 1.0f);
                 const auto o = fromHsv(h, sat, v);
-                const auto to8 = [](float c) { return static_cast<uint8_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * 255)); };
-                return Rgba8{to8(o[0]), to8(o[1]), to8(o[2]), static_cast<uint8_t>(std::lround(fg.a + (bg.a - fg.a) * t))};
+                const auto to8 = [linear](float c) { return static_cast<uint8_t>(std::lround(std::clamp(linear ? linearToSrgb(c) : c, 0.0f, 1.0f) * 255)); };
+                ToolColor made(to8(o[0]), to8(o[1]), to8(o[2]), static_cast<uint8_t>(std::lround(fg.a + (bg.a - fg.a) * t)));
+                // Un document qui n'est pas en RVB 8 bits garde la couleur tirée, sans l'arrondir (PhotoCraft)
+                if (exact_) made.light = linear ? std::array{o[0], o[1], o[2]} : std::array{srgbToLinear(o[0]), srgbToLinear(o[1]), srgbToLinear(o[2])};
+                return made;
             };
             if (cd.perTip) d.color = dynamicColor(i);
             else {
@@ -654,6 +667,14 @@ void BrushStroke::prepare()
     measuredTip_ = !(exact_ && exact_->format.sample == SampleType::F32) && mirrors_.empty() && !localMirror_ && !dual_ && !s_.aliased && !s_.pressureSize && !moving;
 }
 
+// La couleur d'un tampon : celle du trait, ou celle qu'a tirée la Dynamique de la couleur, à sa précision
+static PaintColor dabPaint(const DocumentColor& c, const ToolColor& t)
+{
+    if (!t.light || linearLight(c.format)) return PaintColor::fromTool(c, t);
+    const std::array<float, 3> v = codedRgb(t);
+    return PaintColor::fromSrgb(c, {v[0], v[1], v[2], static_cast<float>(t.a) / 255.f});
+}
+
 Rect BrushStroke::begin(float x, float y, float pressure, PenPose pen)
 {
     applyPose(s_, pressure, pen);
@@ -820,7 +841,7 @@ struct BrushStroke::TilePaint {
 
 // Un tampon de couleur, de force value, par-dessus les précédents. Leur force est la couverture d'avant le plafond : le
 // mélange ne dépend pas de l'opacité et ne saute pas au plafond (PhotoCraft, DabValues::tile).
-void BrushStroke::mixColor(float* under, const Rgba8& color, float covered, float value, float ceiling)
+void BrushStroke::mixColor(float* under, const ToolColor& color, float covered, float value, float ceiling)
 {
     float k = 1;
     if (covered > 0) {
@@ -837,13 +858,13 @@ void BrushStroke::mixColor(float* under, const Rgba8& color, float covered, floa
     }
     if (!painted_ || *painted_ != color) {
         painted_ = color;
-        paint_ = PaintColor::fromTool(*exact_, color == color_ ? color_ : ToolColor(color));
+        paint_ = dabPaint(*exact_, color);
     }
     blend(paint_.rgba.data(), 4);
     blend(paint_.native.data(), 5);
 }
 
-inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned sel, const Rgba8& color, const float* mixed)
+inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned sel, const ToolColor& color, const float* mixed)
 {
     const int docX = x + layer_.x, docY = y + layer_.y, lx = x - t.tx * kTile, ly = y - t.ty * kTile;
     if (strokeTexture_) k = textureCombine(s_.texture.mode, k, texture_->at(docX, docY), std::clamp(s_.texture.depth, 0.0f, 1.0f), plainTip_);
@@ -863,7 +884,7 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
             } else if (!mixed && (!painted_ || *painted_ != color)) {
                 painted_ = color;
                 // La Dynamique de la couleur peint d'autres couleurs que celle du trait
-                paint_ = PaintColor::fromTool(*exact_, color == color_ ? color_ : ToolColor(color));
+                paint_ = dabPaint(*exact_, color);
             }
             PaintColor own;
             if (mixed) {
@@ -937,7 +958,7 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
 
 // Le cas courant, avec le moins à décider par pixel : bord doux, 8 bits, mode Normal ou gomme. Mêmes valeurs que compose.
 template<bool wet, class Tip>
-void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float flow, float top, const Rgba8& color)
+void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float flow, float top, const ToolColor& color)
 {
     const int ox = layer_.x, oy = layer_.y;
     const bool masked = !selection_.empty();
@@ -1019,7 +1040,7 @@ void BrushStroke::dualDab(const Dab& d)
 Rect BrushStroke::flushDual()
 {
     Rect dirty;
-    const Rgba8 color = strokeColor_.value_or(color_);
+    const ToolColor color = strokeColor_.value_or(color_);
     for (const auto& [key, part] : dualDirty_) {
         const auto cov = cov_.find(key);
         if (cov == cov_.end() || !cov->second) continue; // la seconde pointe seule ne peint rien

@@ -53,8 +53,14 @@ void mapLayer(Layer& l, const ColorMap& m)
         l.style = std::move(s);
     }
 }
-void mapColors(Document& doc, const ColorMap& m)
+void mapColors(Document& doc, const DocumentColor& to, const ColorMap& m)
 {
+    // Un plan de travail et un comptage ne gardent leurs valeurs au-delà du blanc que dans un document RVB 32 bits
+    if (!linearLight(to.format) || to.format.mode != ColorMode::Rgb) {
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (auto& board = doc.layer(i).artboard) board->color.light.reset();
+        for (CountGroup& g : doc.countGroups) g.color.light.reset();
+    }
     for (int i = 0; i < doc.layerCount(); ++i) mapLayer(doc.layer(i), m);
     for (auto* list : {&doc.textStyles.character, &doc.textStyles.paragraph})
         for (TextStyle& s : *list) mapText(s.settings, m);
@@ -79,7 +85,7 @@ void convertAll(Document& doc, const DocumentColor& to, const PixelMap& map)
     const DocumentColor from = doc.color;
     for (int i = 0; i < doc.layerCount(); ++i)
         if (Layer& l = doc.layer(i); l.hasPixels()) convertNative(l.pixels, from, to, map);
-    mapColors(doc, [&](const Vec3& c) { return convertColor(c, from, to, map); });
+    mapColors(doc, to, [&](const Vec3& c) { return convertColor(c, from, to, map); });
     doc.color = to;
     fitMasks(doc);
 }
@@ -323,7 +329,7 @@ bool convertToProfile(Document& doc, const IccProfilePtr& profile, const Convert
     } else if (o.dither && from.format.sample == SampleType::U8 && !(from.profile && from.profile->bytes() == dst->bytes()) && from.format.mode != ColorMode::Duotone) {
         for (int i = 0; i < doc.layerCount(); ++i)
             if (Layer& l = doc.layer(i); l.hasPixels()) convertDithered(l.pixels, from, to, *t, l.x, l.y);
-        mapColors(doc, [&](const Vec3& c) { return convertColor(c, from, to, run); });
+        mapColors(doc, to, [&](const Vec3& c) { return convertColor(c, from, to, run); });
         doc.color = to;
     } else convertAll(doc, to, run);
     return true;

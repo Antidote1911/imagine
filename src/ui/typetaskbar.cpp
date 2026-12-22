@@ -83,7 +83,7 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QSt
     color_->setFixedSize(26, 22);
     l->addWidget(color_);
     connect(color_, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), window(), tr("Sélecteur de couleurs (couleur du texte)"));
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), window(), tr("Sélecteur de couleurs (couleur du texte)"), true);
         if (!c.isValid()) return;
         tools_->setTextColor(c);
         refresh();

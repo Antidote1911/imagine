@@ -157,7 +157,7 @@ struct BrushSettings {
     Scattering scattering{};
     BrushTransfer transfer{};
     ColorDynamics colorDynamics{};
-    Rgba8 background{255, 255, 255, 255}; // couleur d'arrière-plan (Dynamique de la couleur)
+    ToolColor background{255, 255, 255, 255}; // couleur d'arrière-plan (Dynamique de la couleur)
     uint64_t seed = 0;                    // graine des variations (un trait se rejoue à l'identique)
     SmoothingSettings smoothing{};        // Lissage de la barre d'options (appliqué par la vue, avant le trait)
     bool buildUp = false;                 // Aérographe : des tampons continuent de tomber avec le temps
@@ -290,7 +290,7 @@ public:
     // Un tampon : centre, rayon, angle (radians), arrondi, flux, plafond d'opacité, couleur (alpha droit)
     struct Dab {
         float x = 0, y = 0, radius = 0.5f, angle = 0, roundness = 1, flow = 1, opacity = 1;
-        Rgba8 color{};
+        ToolColor color{};
         bool enlarged = false; // Crayon : la pression donnait moins que la largeur minimale
         bool pressureSized = false; // la taille réduite par la pression garde le disque ordinaire
         bool flipX = false, flipY = false; // retournements de la pointe, gigue comprise
@@ -310,9 +310,9 @@ private:
     Rect dab(const Dab& d);
     void prepare(); // au premier point : ce qui ne change pas pendant le trait
     // Pixel (x, y) du calque à la couverture k du trait, avant Texture, opacité et sélection
-    void compose(TilePaint& t, int x, int y, float k, unsigned sel, const Rgba8& color, const float* mixed);
-    template<bool wet, class Tip> void plainRows(TilePaint& t, Rect part, const Tip& tip, float flow, float top, const Rgba8& color);
-    void mixColor(float* under, const Rgba8& color, float covered, float value, float ceiling);
+    void compose(TilePaint& t, int x, int y, float k, unsigned sel, const ToolColor& color, const float* mixed);
+    template<bool wet, class Tip> void plainRows(TilePaint& t, Rect part, const Tip& tip, float flow, float top, const ToolColor& color);
+    void mixColor(float* under, const ToolColor& color, float covered, float value, float ceiling);
     void dualStep(float x, float y);
     void dualDab(const Dab& d);
     float dualSpacing() const { return std::max(0.5f, std::max(s_.dualBrush.size, 1.0f) * std::max(s_.dualBrush.spacing, 0.01f)); }
@@ -372,15 +372,15 @@ private:
     double time_ = 0, timeAcc_ = 0;  // aérographe : temps du trait, temps accumulé depuis le dernier tampon
     float direction_ = 0, initialDirection_ = 0; // direction du trait (radians, y vers le haut)
     bool hasDirection_ = false;
-    std::optional<Rgba8> strokeColor_; // Dynamique de la couleur appliquée une fois par trait
+    std::optional<ToolColor> strokeColor_; // Dynamique de la couleur appliquée une fois par trait
     std::vector<Mirror> mirrors_;
     std::function<std::optional<Mirror>(double, double)> localMirror_;
     std::shared_ptr<const DocumentColor> exact_; // document 16 ou 32 bits, CMJN, Lab ou gris : le trait se calcule dans ses valeurs
     std::unordered_map<uint64_t, std::shared_ptr<const NativePixels>> exactBase_; // valeurs du calque au début du trait
     PaintColor paint_;                                                             // dernière couleur convertie
-    std::optional<Rgba8> painted_;
+    std::optional<ToolColor> painted_;
     void paintExact(float* px, int x, int y, float k, const PaintColor& color);
-    const PaintColor& exactColor(const Rgba8& color);
+    const PaintColor& exactColor(const ToolColor& color);
 };
 
 } // namespace img

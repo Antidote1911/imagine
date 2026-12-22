@@ -134,6 +134,26 @@ private:
     bool ok_ = true;
 };
 
+// Couleur aux valeurs d'un document 32 bits (ToolColor::light)
+void writeLight(Writer& w, const std::array<float, 3>& light)
+{
+    for (const float v : light) {
+        uint32_t b;
+        std::memcpy(&b, &v, 4);
+        w.u32(b);
+    }
+}
+std::optional<std::array<float, 3>> readLight(Reader& r)
+{
+    std::array<float, 3> light{};
+    for (float& v : light) {
+        const uint32_t b = r.u32();
+        std::memcpy(&v, &b, 4);
+        if (!std::isfinite(v)) return std::nullopt;
+    }
+    return light;
+}
+
 // Les données qui n'ont pas d'équivalent natif restent attachées à leur propriétaire.
 // La version interne et les longueurs 64 bits sont indépendantes de la variante PSD ou PSB.
 // Ne jamais sérialiser les pointeurs, le cache du composite ou les révisions du processus.
@@ -715,6 +735,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
             w.u8(l.artboard->color.g);
             w.u8(l.artboard->color.b);
             w.u8(l.artboard->color.a);
+            if (l.artboard->color.light) writeLight(w, *l.artboard->color.light); // à la fin : ignoré par une ancienne version
             w.endChunk(c);
         }
         // Style du calque qui précède (une ancienne version ignore le bloc)
@@ -956,6 +977,12 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
                 w.u32(by);
             }
         }
+        // Couleurs aux valeurs d'un document 32 bits, à la fin : une ancienne version les ignore
+        if (std::any_of(doc.countGroups.begin(), doc.countGroups.end(), [](const CountGroup& g) { return g.color.light.has_value(); }))
+            for (const CountGroup& g : doc.countGroups) {
+                w.u8(g.color.light ? 1 : 0);
+                if (g.color.light) writeLight(w, *g.color.light);
+            }
         w.endChunk(c);
     }
 
@@ -1492,6 +1519,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             a.color = {c.u8(), c.u8(), c.u8(), c.u8()};
             if (!c.ok() || a.rect.w <= 0 || a.rect.h <= 0 || a.rect.w > kMaxDocumentSide || a.rect.h > kMaxDocumentSide)
                 return fail(img::translate("core", "Le fichier est endommagé (plan de travail illisible)."));
+            if (c.left() >= 12) a.color.light = readLight(c);
             layers.back().artboard = a;
         } else if (is("LADV")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion sans calque)."));
@@ -1796,6 +1824,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 }
                 counts.push_back(std::move(g));
             }
+            for (size_t i = 0; i < counts.size() && c.left() > 0; ++i)
+                if (c.u8() && c.left() >= 12) counts[i].color.light = readLight(c);
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
         } else if (is("PATH")) {
             const uint32_t n = c.u32();

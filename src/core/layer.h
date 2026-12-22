@@ -154,7 +154,7 @@ struct Artboard {
     enum class Background : uint8_t { White, Black, Transparent, Custom };
     Rect rect;
     Background background = Background::White;
-    Rgba8 color{255, 255, 255, 255}; // fond « Autre » (non prémultiplié)
+    ToolColor color{255, 255, 255, 255}; // fond « Autre » (non prémultiplié)
     bool operator==(const Artboard&) const = default;
     // Couleur du fond, prémultipliée (alpha 0 : transparent)
     Rgba8 fill() const

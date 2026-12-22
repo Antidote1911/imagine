@@ -384,16 +384,17 @@ std::optional<Rgb> colorFromDesc(const Descriptor& d, const CmykSpace* cmyk)
     if (d.get("redFloat")) {
         const auto v = all({"redFloat", "greenFloat", "blueFloat"});
         if (!v) return std::nullopt;
-        return Rgb{(*v)[0], (*v)[1], (*v)[2]};
+        return Rgb{fromPsdComponent((*v)[0]), fromPsdComponent((*v)[1]), fromPsdComponent((*v)[2])};
     }
     const auto v = all({"Rd  ", "Grn ", "Bl  "});
     if (!v) return std::nullopt;
-    return Rgb{(*v)[0] / 255, (*v)[1] / 255, (*v)[2] / 255};
+    return Rgb{fromPsdComponent((*v)[0] / 255), fromPsdComponent((*v)[1] / 255), fromPsdComponent((*v)[2] / 255)};
 }
 
 Descriptor colorToDesc(const Rgb& c)
 {
-    return Descriptor("RGBC").with("Rd  ", Value::dbl(c[0] * 255)).with("Grn ", Value::dbl(c[1] * 255)).with("Bl  ", Value::dbl(c[2] * 255));
+    const auto v = [&](size_t i) { return Value::dbl(toPsdComponent(c[i]) * 255); };
+    return Descriptor("RGBC").with("Rd  ", v(0)).with("Grn ", v(1)).with("Bl  ", v(2));
 }
 
 Bytes versionedBytes(const Descriptor& d)

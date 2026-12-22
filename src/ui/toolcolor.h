@@ -16,4 +16,7 @@ std::array<float, 3> lightOf(const QColor& c);
 bool beyondWhite(const QColor& c);
 // Ses valeurs codées en sRVB : sans borne pour un document 32 bits, de 0 à 1 sinon
 std::array<float, 3> toolRgb(const QColor& c, bool light);
+// Le chemin inverse : la couleur du sélecteur pour ces valeurs codées, celles d'un calque
+QColor codedColor(const std::array<float, 3>& rgb);
 img::ToolColor toToolColor(const QColor& c);
+QColor toolColor(const img::ToolColor& c);

@@ -637,15 +637,15 @@ void PropertiesPanel::artboardBody(QVBoxLayout* v)
         img::Artboard next = board;
         next.background = static_cast<Background>(i);
         if (next.background == Background::Custom) {
-            const auto c = board.background == Background::Custom ? board.color : board.fill();
-            const QColor start = c.a ? QColor(c.r, c.g, c.b) : QColor(Qt::white);
-            const auto picked = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (couleur du fond du plan de travail)"));
+            const img::ToolColor c = board.background == Background::Custom ? board.color : img::ToolColor(board.fill());
+            const QColor start = c.a ? toolColor(c) : QColor(Qt::white);
+            const auto picked = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (couleur du fond du plan de travail)"), true);
             if (!current()) return;
             if (!picked.isValid()) {
                 if (box) box->setCurrentIndex(int(board.background));
                 return;
             }
-            next.color = toRgba8(picked);
+            next.color = toToolColor(picked);
         }
         // Les propriétés ciblent le seul plan actif, même avec plusieurs plans sélectionnés.
         session_->setArtboardBackground(next, session_->doc().active());
@@ -1490,11 +1490,11 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
     fill->setToolTip(tr("Définir le type de fond de la forme"));
     const bool solid = l.fill->kind == img::FillContent::Kind::Solid;
     swatch(fill, solid ? std::optional(rgb(l.fill->color)) : std::nullopt);
-    connect(fill, &QToolButton::clicked, this, [this, index, rgb] {
+    connect(fill, &QToolButton::clicked, this, [this, index] {
         Session* ss = session_;
         if (!ss || index >= ss->doc().layerCount() || !ss->doc().layer(index).fill) return;
-        const QColor c = ColorPickerDialog::getColor(rgb(ss->doc().layer(index).fill->color), this, tr("Sélecteur de couleurs (couleur de fond)"));
-        if (c.isValid()) ss->setShapeColor(index, {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
+        const QColor c = ColorPickerDialog::getColor(codedColor(ss->doc().layer(index).fill->color), this, tr("Sélecteur de couleurs (couleur de fond)"), true);
+        if (c.isValid()) ss->setShapeColor(index, toToolColor(c));
     });
     row->addWidget(fill);
     // Contour : sa peinture et son épaisseur

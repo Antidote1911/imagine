@@ -311,7 +311,8 @@ private:
         const Rgba8 bg = a.fill();
         if (!bg.a) return;
         const auto s = [&](uint8_t v) { return std::min(1.f, static_cast<float>(v) / static_cast<float>(bg.a)); };
-        const Rgb c = paint({s(bg.r), s(bg.g), s(bg.b)});
+        const bool exact = a.background == Artboard::Background::Custom && a.color.light;
+        const Rgb c = paint(exact ? codedRgb(a.color) : Rgb{s(bg.r), s(bg.g), s(bg.b)});
         const std::vector<PxF> line(static_cast<size_t>(b.rect.w), PxF{c[0], c[1], c[2], bg.a / 255.f});
         for (int y = 0; y < b.rect.h; ++y) compositeRow(b.row(y), line.data(), b.rect.w, BlendMode::Normal, 1, 1, space_, b.rect.x, b.rect.y + y);
     }
@@ -397,7 +398,7 @@ private:
             for (size_t i = 0; i < result.px.size(); ++i) result.px[i][3] *= std::clamp(cov[i] * st.opacity, 0.f, 1.f);
             return result;
         }
-        const Rgb c = paint({std::clamp(st.color[0], 0.f, 1.f), std::clamp(st.color[1], 0.f, 1.f), std::clamp(st.color[2], 0.f, 1.f)});
+        const Rgb c = paint(st.color);
         Buf b(r);
         for (size_t i = 0; i < b.px.size(); ++i) b.px[i] = {c[0], c[1], c[2], std::clamp(cov[i] * st.opacity, 0.f, 1.f)};
         return b;

@@ -64,7 +64,7 @@ int flattenAllMasks(Document& doc);
 // nouveau groupe reprend ensuite celles de la dernière modification
 struct CountGroup {
     std::string name;
-    Rgba8 color{151, 251, 253, 255};
+    ToolColor color{151, 251, 253, 255};
     int markerSize = 2, labelSize = 8;
     bool visible = true;
     std::vector<PointF> points;

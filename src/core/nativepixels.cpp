@@ -381,6 +381,8 @@ std::array<float, 3> documentRgb(const DocumentColor* c, const std::array<float,
     if (c->format.colors() == 1 && !(v[0] == v[1] && v[1] == v[2])) v[0] = v[1] = v[2] = rgbToGray(srgb);
     if (linearLight(c->format))
         for (float& x : v) x = srgbToLinear(x);
+    else
+        for (float& x : v) x = clamp01(x); // au-delà du blanc : seulement en 32 bits
     return v;
 }
 

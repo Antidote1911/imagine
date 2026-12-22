@@ -1,4 +1,5 @@
 #include "textrender.h"
+#include "toolcolor.h"
 
 #include "core/nativepixels.h"
 #include "core/paintnative.h"
@@ -1307,7 +1308,11 @@ QPainterPath warpPath(const QPainterPath& path, const img::Warp& w, double step)
     return out;
 }
 
-QColor colorOf(const img::CharStyle& s) { return QColor::fromRgbF(s.color[0], s.color[1], s.color[2]); }
+QColor colorOf(const img::CharStyle& s)
+{
+    const auto v = [&](size_t i) { return std::clamp(s.color[i], 0.f, 1.f); };
+    return QColor::fromRgbF(v(0), v(1), v(2));
+}
 
 // Contours d'un texte déformé ou posé sur un tracé, par plage : sa couleur et son faux gras
 struct Outlines {
@@ -1562,15 +1567,54 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
     return im;
 }
 
+using TextColors = std::vector<std::array<float, 3>>;
+
+TextColors colorsOf(const img::TextContent& t)
+{
+    TextColors colors{t.color};
+    for (const img::CharRun& r : t.runs)
+        if (std::find(colors.begin(), colors.end(), r.style.color) == colors.end()) colors.push_back(r.style.color);
+    return colors;
+}
+
+// Les couleurs que Qt peint pour celles-ci : les mêmes de 0 à 1. Une couleur au-delà du blanc prend celle qu'on en
+// montre ou, si une autre couleur du texte la porte déjà, une couleur voisine : writeText les reconnaît ainsi une à une
+TextColors paintedColors(const TextColors& colors)
+{
+    TextColors keys(colors.size());
+    std::vector<char> beyond(colors.size());
+    const auto far = [&](const std::array<float, 3>& k, size_t self) {
+        for (size_t j = 0; j < keys.size(); ++j) {
+            if (j == self || (beyond[j] && j > self)) continue; // pas encore choisie
+            const float d = std::max({std::abs(k[0] - keys[j][0]), std::abs(k[1] - keys[j][1]), std::abs(k[2] - keys[j][2])});
+            if (d < 0.2f) return false;
+        }
+        return true;
+    };
+    for (size_t i = 0; i < colors.size(); ++i)
+        for (size_t k = 0; k < 3; ++k) {
+            keys[i][k] = std::clamp(colors[i][k], 0.f, 1.f);
+            beyond[i] |= keys[i][k] != colors[i][k];
+        }
+    for (size_t i = 0; i < colors.size(); ++i) {
+        if (!beyond[i] || far(keys[i], i)) continue;
+        const std::array<float, 3> shown = keys[i];
+        float best = 10;
+        for (int n = 0; n < 125; ++n) {
+            const std::array<float, 3> k{static_cast<float>(n / 25) / 4, static_cast<float>(n / 5 % 5) / 4, static_cast<float>(n % 5) / 4};
+            const float d = std::abs(k[0] - shown[0]) + std::abs(k[1] - shown[1]) + std::abs(k[2] - shown[2]);
+            if (d < best && far(k, i)) best = d, keys[i] = k;
+        }
+    }
+    return keys;
+}
+
 // Les pixels du texte dans le format du document : la couverture que Qt a peinte, dans la couleur exacte du caractère
 // (PhotoCraft) ; un mélange de deux couleurs et les emoji gardent les 16 bits de l'image
-void writeText(img::Layer& layer, const img::DocumentColor& c, const QImage& im, QPoint origin)
+void writeText(img::Layer& layer, const img::DocumentColor& c, const QImage& im, QPoint origin, const TextColors& real, const TextColors& colors)
 {
-    std::vector<std::array<float, 3>> colors{layer.text->color};
-    for (const img::CharRun& r : layer.text->runs)
-        if (std::find(colors.begin(), colors.end(), r.style.color) == colors.end()) colors.push_back(r.style.color);
     std::vector<img::PaintColor> inks;
-    for (const auto& k : colors) inks.push_back(img::PaintColor::fromSrgb(c, {k[0], k[1], k[2], 1}));
+    for (const auto& k : real) inks.push_back(img::PaintColor::fromSrgb(c, {k[0], k[1], k[2], 1}));
     const auto n = static_cast<size_t>(c.format.channels());
     const int w = im.width();
     std::vector<float> px;
@@ -1611,9 +1655,18 @@ void renderTextLayer(img::Layer& layer)
     layer.pixels.setColor(c);
     layer.x = layer.y = 0;
     QPoint o;
-    const QImage im = renderText(*layer.text, o, nullptr, c != nullptr);
+    TextColors real, shown;
+    if (c) real = colorsOf(*layer.text), shown = paintedColors(real);
+    std::optional<img::TextContent> keyed;
+    if (shown != real) {
+        keyed = *layer.text;
+        const auto swap = [&](std::array<float, 3>& k) { k = shown[static_cast<size_t>(std::find(real.begin(), real.end(), k) - real.begin())]; };
+        swap(keyed->color);
+        for (img::CharRun& r : keyed->runs) swap(r.style.color);
+    }
+    const QImage im = renderText(keyed ? *keyed : *layer.text, o, nullptr, c != nullptr);
     if (im.isNull()) return;
-    if (c) return writeText(layer, *c, im, o);
+    if (c) return writeText(layer, *c, im, o, real, shown);
     layer.pixels.writeRect({o.x(), o.y(), im.width(), im.height()}, im.constBits(), im.bytesPerLine());
     layer.pixels.pruneEmpty();
 }
