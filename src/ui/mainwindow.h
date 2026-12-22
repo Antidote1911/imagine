@@ -687,6 +687,8 @@ private:
     class QActionGroup* workspaceGroup_ = nullptr;
     bool edgesInstalled_ = false;
     void updateWindowTitle();
+    std::vector<CanvasWidget*> viewsOf(const Session* session) const; // les vues d'un document, dans leur ordre d'ouverture
+    QString viewTitle(CanvasWidget* canvas) const; // « photo.png », ou « photo.png:2 » pour la deuxième vue d'un document qui en a plusieurs
     void adjustNow(img::Adjustment::Kind kind, const QString& label);
     void adjustDialog(bool (*run)(QWidget*, Session*));
     // Filtre avec boîte de dialogue, filtre sans réglage, Filtre › Dernier filtre

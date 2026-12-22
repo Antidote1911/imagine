@@ -58,6 +58,7 @@ public:
     bool stepHoverLayer(bool up); // « [ » et « ] » : le calque suivant sous le pointeur, qu'un clic prendra
 
     Session* session() const { return session_; }
+    uint64_t serial() const { return serial_; } // ordre d'ouverture des vues
     double zoom() const { return zoom_; }
     // Rotation de l'affichage (degrés, sens horaire), autour du centre de la vue. Les positions de la vue utilisées
     // ailleurs (toDoc, fromDoc) sont celles d'avant la rotation.
@@ -753,6 +754,7 @@ private:
         std::optional<img::CharPatch> pending;
         int pendingAt = 0;
     };
+    const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
     std::optional<float> textSize_; // corps choisi dans ce document
     std::optional<TextEdit> text_;
     std::shared_ptr<TextLayoutInfo> textLayout_;

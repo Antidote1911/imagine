@@ -6014,7 +6014,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     canvas->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(session)));
     area_->addDocument(canvas, after);
     if (!prefs_.openAsTabs && !after) area_->floatDocument(canvas); // les documents déjà ouverts restent où ils sont (PhotoCraft)
-    updateTabTitle(canvas);
+    for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // « :1 », « :2 » dès la deuxième
     resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul
     return canvas;
 }
@@ -7085,7 +7085,9 @@ bool MainWindow::closeTab(int index)
     for (int i = 0; i < area_->count(); ++i)
         if (CanvasWidget* twin = canvasAt(i); twin && twin != canvas && twin->session() == canvas->session()) {
             if (canvas->session()->parent() == canvas) canvas->session()->setParent(twin);
+            Session* session = canvas->session();
             area_->removeDocument(index);
+            for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // numéros refaits ; aucun s'il n'en reste qu'une
             return true;
         }
     if (canvas->session()->isModified()) {
@@ -9785,10 +9787,26 @@ void MainWindow::showEvent(QShowEvent* e)
 }
 
 // Titre de la barre comme PhotoCraft : le nom du document, suivi d'un point s'il n'est pas enregistré
+std::vector<CanvasWidget*> MainWindow::viewsOf(const Session* session) const
+{
+    std::vector<CanvasWidget*> out;
+    for (int i = 0; i < area_->count(); ++i)
+        if (CanvasWidget* c = canvasAt(i); c && c->session() == session) out.push_back(c);
+    std::ranges::sort(out, {}, &CanvasWidget::serial); // leur ordre d'ouverture, où que soient leurs onglets
+    return out;
+}
+
+QString MainWindow::viewTitle(CanvasWidget* canvas) const
+{
+    const auto views = viewsOf(canvas->session());
+    const QString& title = canvas->session()->title();
+    return views.size() < 2 ? title : QStringLiteral("%1:%2").arg(title).arg(std::ranges::find(views, canvas) - views.begin() + 1);
+}
+
 void MainWindow::updateWindowTitle()
 {
     Session* s = currentSession();
-    setWindowTitle(s ? s->title() + (s->isModified() ? QStringLiteral("  \u2022") : QString()) : QStringLiteral("Imagine"));
+    setWindowTitle(s ? viewTitle(currentCanvas()) + (s->isModified() ? QStringLiteral("  \u2022") : QString()) : QStringLiteral("Imagine"));
 }
 
 // L'auteur et la couleur de la note choisie dans la barre de l'outil Annotation
@@ -13713,9 +13731,9 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     const QString modified = s->isModified() ? QStringLiteral(" *") : QString();
     if (const int k = s->alphaTarget(); k >= 0)
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(s->title(), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name)).arg(bits).arg(modified), s->path());
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name)).arg(bits).arg(modified), s->path());
     else
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3, %4)%5").arg(s->title(), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified), s->path());
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified), s->path());
     if (canvas == currentCanvas()) updateWindowTitle();
 }
 

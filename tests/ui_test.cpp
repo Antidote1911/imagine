@@ -25759,6 +25759,29 @@ private slots:
         QVERIFY(second && second != first);
         QCOMPARE(second->session(), s); // le même document
         QVERIFY(w.canvasAt(0) == first && w.canvasAt(1) == second);
+        // Les vues sont numérotées dans les onglets et le titre, dans leur ordre d'ouverture, tant qu'il y en a deux
+        {
+            auto* tabs = w.documentArea()->tabs();
+            const QString name = s->title();
+            const auto starts = [&](int tab, const QString& with) { return tabs->tabText(tab).startsWith(name + with + QLatin1String(" @")); };
+            QVERIFY(starts(0, QStringLiteral(":1")) && starts(1, QStringLiteral(":2")));
+            QCOMPARE(w.windowTitle(), name + QStringLiteral(":2"));
+            tabs->tabBar()->moveTab(1, 0);
+            second->zoomTo(2, {});
+            QVERIFY(starts(0, QStringLiteral(":2")) && starts(1, QStringLiteral(":1")));
+            tabs->tabBar()->moveTab(1, 0);
+            tabs->setCurrentIndex(1);
+            cmd->trigger();
+            QVERIFY(starts(2, QStringLiteral(":3")));
+            QVERIFY(w.closeDocumentView(first));
+            QVERIFY(starts(0, QStringLiteral(":1")) && starts(1, QStringLiteral(":2")));
+            QVERIFY(w.closeDocumentView(second));
+            QVERIFY(starts(0, QString()));
+            QCOMPARE(w.windowTitle(), name);
+            first = w.currentCanvas();
+            cmd->trigger();
+            second = w.currentCanvas();
+        }
         // Juste après la première, à 100 %, la première garde son zoom ; flottante si la première flotte (PhotoCraft)
         {
             CanvasWidget* other = w.newDocument(60, 40, true);
