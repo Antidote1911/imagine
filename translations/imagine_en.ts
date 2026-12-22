@@ -14230,6 +14230,14 @@ Do you want to continue?</translation>
         <source>Libérer le texte du tracé</source>
         <translation>Release Type from Path</translation>
     </message>
+    <message>
+        <source>Options de fusion</source>
+        <translation>Blending Options</translation>
+    </message>
+    <message>
+        <source>Index</source>
+        <translation>Index</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

@@ -11347,7 +11347,12 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     if (outline ? !d.hasSelection() : !d.hasActive()) return false;
     const double unit = flags & Op::InPoints ? d.resolution / 72 : 1;
     double dx = op.v[3] * unit, dy = op.v[4] * unit;
-    const bool moves = op.v[0] == 100 && op.v[1] == 100 && op.v[2] == 0;
+    // Perspective : en pourcentage par point du document (mesurée dans Photoshop 28.1, à 72 et 144 ppp)
+    const QStringList tilt = QString::fromStdString(op.text).split(QLatin1Char(';'));
+    const double dot = d.resolution > 0 ? d.resolution / 72 : 1;
+    const double ph = tilt.size() == 2 ? tilt[0].toDouble() / 100 / dot : 0, pv = tilt.size() == 2 ? tilt[1].toDouble() / 100 / dot : 0;
+    const bool perspective = ph != 0 || pv != 0;
+    const bool moves = op.v[0] == 100 && op.v[1] == 100 && op.v[2] == 0 && !perspective;
     if (flags & Op::Copy) {
         if (d.hasSelection()) return false; // Photoshop copie alors les pixels sélectionnés : pas la même commande
         const int before = d.layerCount();
@@ -11362,7 +11367,7 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
         return true;
     }
     const int part = flags & 15;
-    if (!outline && op.v[0] == 100 && op.v[1] == 100 && std::abs(op.v[2]) == 90 && part == 0 && dx == 0 && dy == 0) {
+    if (!outline && !perspective && op.v[0] == 100 && op.v[1] == 100 && std::abs(op.v[2]) == 90 && part == 0 && dx == 0 && dy == 0) {
         s->turnLayer(op.v[2] > 0 ? img::Turn::Rotate90Cw : img::Turn::Rotate90Ccw);
         return true;
     }
@@ -11375,8 +11380,22 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     img::Affine m{c * sx, sn * sx, -sn * sy, c * sy, 0, 0};
     m.tx = x + dx - m.a * x - m.c * y;
     m.ty = y + dy - m.b * x - m.d * y;
-    const int method = flags / Op::MethodShift;
-    s->endTransform(&m, method > 0 ? static_cast<img::Resample>(std::min(method - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transform.method);
+    const int shifted = flags / Op::MethodShift;
+    const img::Resample method = shifted > 0 ? static_cast<img::Resample>(std::min(shifted - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transform.method;
+    if (perspective) {
+        // L'échelle et la perspective dans le cadre d'origine, puis la rotation et le décalage. Un coin qui passerait derrière
+        // l'horizon : Photoshop refuse aussi.
+        for (const double cx : {r.left() - x, r.right() - x})
+            for (const double cy : {r.top() - y, r.bottom() - y})
+                if (1 + ph * cx + pv * cy < 0.01) {
+                    s->endTransform(nullptr, method);
+                    return false;
+                }
+        const img::Homography local{{m.a, m.c, 0, m.b, m.d, 0, ph, pv, 1}}, from{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, to{{1, 0, x + dx, 0, 1, y + dy, 0, 0, 1}};
+        s->endTransformProjective(to * local * from, method);
+        return true;
+    }
+    s->endTransform(&m, method);
     return true;
 }
 
@@ -11586,7 +11605,14 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Transform: return playPhotoshopTransform(s, op);
     case Kind::Style: {
         const auto style = img::atn::style(op);
-        return style && unlocked(active) && s->setLayerStyle(active, *style, tr("Style de calque"));
+        if (!style || !unlocked(active) || !s->canStyle(active)) return false;
+        if (op.v[0] != 0 || op.v[2] != 0) { // l'éclairage global du document, dans le même état
+            img::GlobalLight light = d.light;
+            if (op.v[0] != 0) light.angle = static_cast<float>(op.v[1]);
+            if (op.v[2] != 0) light.altitude = static_cast<float>(op.v[3]);
+            s->setGlobalLight(light, QString());
+        }
+        return s->setLayerStyle(active, *style, tr("Style de calque"));
     }
     case Kind::LayerFill: {
         if (!unlocked(active) || d.layer(active).group) return false;
@@ -11683,7 +11709,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (!t) return false;
         // Les corps sont en points : la matrice les met à la résolution du document
         const double k = d.resolution > 0 ? d.resolution / 72 : 1;
-        t->text.m = {k, 0, 0, k, std::round(t->x * d.width() / 100), std::round(t->y * d.height() / 100)};
+        t->text.m = {k * t->scaleX, 0, 0, k * t->scaleY, std::round(t->x * d.width() / 100), std::round(t->y * d.height() / 100)};
         s->newTextLayer(t->text);
         s->commit(tr("Outil Texte horizontal"));
         return true;
@@ -11701,7 +11727,112 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         statusBar()->showMessage(failure, 10000);
         return false;
     }
-    case Kind::ScreenView: return op.text.starts_with("view.") && run(op.text.c_str());
+    case Kind::ScreenView: return (op.text.starts_with("view.") || op.text.starts_with("window.panel.")) && run(op.text.c_str());
+    case Kind::CopySelected: {
+        const QPoint by(qRound(length(op.v[0], op.v[2], d.width())), qRound(length(op.v[1], op.v[2], d.height())));
+        if (!d.hasSelection() || !s->beginMoveSelected(true, toToolColor(tools_.background)).isEmpty()) return false;
+        s->moveSelectedTo(by.x(), by.y());
+        s->endMoveSelected();
+        return true;
+    }
+    case Kind::DuplicateLayer: return active >= 0 && s->duplicateLayer(QString::fromStdString(op.text));
+    case Kind::ApplyMerged: {
+        if (!currentCanvas() || currentCanvas()->isStroking() || d.color.format.mode != img::ColorMode::Rgb || !canPaint(s) || !s->paintTarget() || s->grayTarget() || !s->allColorsTargeted()) return false;
+        const auto planes = std::make_shared<const img::SourcePlanes>(img::sourcePlanes(d, -1, 0, false));
+        const img::Layer* l = d.activeLayer();
+        const bool keep = l->background || l->transparencyLocked();
+        s->previewFilter([planes, color = d.color, w = d.width(), keep](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
+            img::ApplyBlend b;
+            b.mode = img::BlendMode::Normal;
+            return img::applyImage(plane, color, area, sel, *planes, w, b, 1.0f, keep);
+        });
+        s->endPreview(true, tr("Appliquer une image"));
+        return true;
+    }
+    case Kind::Calculation: {
+        const auto [first, second] = img::atn::parted(op.text);
+        std::array<std::vector<float>, 2> planes;
+        for (size_t k = 0; k < 2; ++k) {
+            const auto from = img::atn::calculationSource(k ? second : first);
+            if (!from) return false;
+            int channel = 0;
+            if (from->kind == img::atn::CalculationInput::Kind::Merged) {
+                if (d.color.format.mode != img::ColorMode::Rgb) return false;
+                channel = from->color + 1;
+            } else {
+                const int at = from->kind == img::atn::CalculationInput::Kind::Channel ? channelNamed(from->name) : s->alphaTarget();
+                const unsigned colors = s->colorTarget();
+                if (at >= 0) channel = img::kSourceAlpha + at;
+                else if (from->kind == img::atn::CalculationInput::Kind::Target && !s->grayTarget() && std::has_single_bit(colors)) channel = std::countr_zero(colors) + 1;
+                else return false;
+            }
+            planes[k] = img::grayPlane(d, -1, channel, false);
+        }
+        img::ApplyBlend b;
+        b.kind = op.v[0] < 0 ? img::ApplyBlend::Kind::Add : img::ApplyBlend::Kind::Mode;
+        if (op.v[0] >= 0) b.mode = static_cast<img::BlendMode>(static_cast<int>(op.v[0]));
+        b.scale = static_cast<float>(std::clamp(op.v[2], 1.0, 2.0));
+        b.offset = static_cast<float>(std::clamp(op.v[3], -255.0, 255.0));
+        return s->applyCalculations(img::calculations(planes[0], planes[1], b, 1.0f), op.v[1] != 0 ? 2 : 0);
+    }
+    case Kind::Gradient: {
+        if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s)) return false;
+        const int unit = static_cast<int>(op.v[4]) % 10, look = static_cast<int>(op.v[5]);
+        const QPointF from(length(op.v[0], unit, d.width()), length(op.v[1], unit, d.height())), to(length(op.v[2], unit, d.width()), length(op.v[3], unit, d.height()));
+        // Le dégradé par défaut : du premier plan à l'arrière-plan, opaque
+        ToolState classic = tools_;
+        classic.gradient = GradientSettings{};
+        classic.gradient.method = img::GradientMethod::Classic;
+        img::GradientOptions o;
+        o.type = static_cast<img::GradientType>(std::clamp(static_cast<int>(op.v[4]) / 10, 0, static_cast<int>(img::GradientType::Diamond)));
+        o.from = toToolColor(tools_.foreground);
+        o.to = toToolColor(tools_.background);
+        o.stops = classic.gradientStops(false, img::linearLight(d.color.format));
+        o.dither = look & 1;
+        o.reverse = look & 2;
+        return s->gradient(from, to, o);
+    }
+    case Kind::BlendIf: {
+        const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
+        const int source = static_cast<int>(op.v[0]);
+        if (n.size() != 8 || source < 0 || source > 3 || !unlocked(active) || !s->canStyle(active) || d.color.format.mode != img::ColorMode::Rgb) return false;
+        const img::Layer& l = d.layer(active);
+        img::AdvancedBlending advanced = l.advanced;
+        for (size_t k = 0; k < 2; ++k) {
+            const auto at = [&](size_t i) { return static_cast<float>(std::clamp(n[static_cast<qsizetype>(4 * k + i)].toDouble(), 0.0, 255.0)); };
+            img::BlendRange& range = advanced.blendIf[static_cast<size_t>(source)][k];
+            for (size_t i = 0; i < 2; ++i) {
+                range.black[i] = static_cast<std::remove_reference_t<decltype(range.black[i])>>(at(i));
+                range.white[i] = static_cast<std::remove_reference_t<decltype(range.white[i])>>(at(2 + i));
+            }
+        }
+        if (advanced == l.advanced) return true;
+        const auto percent = [](uint8_t v) { return (v * 100 + 127) / 255; };
+        s->setStyleState(active, l.style ? std::optional(*l.style) : std::nullopt, l.blend, percent(l.opacity), percent(l.fillOpacity), d.light, advanced);
+        s->commit(tr("Options de fusion"));
+        return true;
+    }
+    case Kind::LinkLayers: {
+        const int other = layerNamed(op.text);
+        if (active < 0 || other < 0 || other == active) return false;
+        if (d.layer(active).link && d.layer(active).link == d.layer(other).link) return true;
+        const std::vector<int> picked = d.selectedLayers();
+        s->setLayerSelection({std::min(active, other), std::max(active, other)}, active);
+        s->toggleLinkLayers();
+        s->setLayerSelection(picked, active);
+        s->amendLast();
+        return true;
+    }
+    case Kind::IndexedExact: {
+        img::Document doc = d;
+        img::IndexedOptions o;
+        o.palette = img::PaletteKind::Exact;
+        o.forced = img::ForcedColors::None;
+        o.dither = img::DitherKind::None;
+        if (doc.color.format.mode != img::ColorMode::Rgb || !img::convertToIndexed(doc, o, tr("Index").toStdString(), tr("Arrière-plan").toStdString())) return false;
+        s->replaceColors(std::move(doc), tr("Couleurs indexées"));
+        return true;
+    }
     case Kind::SetLayer: {
         if (active < 0 || (d.layer(active).allLocks() & img::LockAll)) return false;
         if (!op.text.empty()) s->renameLayer(active, QString::fromStdString(op.text));
@@ -11754,10 +11885,21 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         case img::atn::Op::Front: to = rows.front(); break;
         case img::atn::Op::Back: to = rows.back(); break;
         case img::atn::Op::Above: to = rows[static_cast<size_t>(here < 0 ? 0 : here == 0 ? last : here - 1)]; break;
+        case img::atn::Op::Background: if (d.layer(0).background) to = 0; break;
         case img::atn::Op::Below: to = rows[static_cast<size_t>(here < 0 ? last : here == last ? 0 : here + 1)]; break;
         default: break;
         }
         if (to < 0) return false;
+        if (op.v[1] != 0 && active >= 0) { // ajouté à la sélection, seul ou avec les calques entre les deux
+            std::vector<int> picked = d.selectedLayers();
+            const auto a = std::ranges::find(rows, active), b = std::ranges::find(rows, to);
+            if (op.v[1] == 2 && a != rows.end() && b != rows.end()) picked.insert(picked.end(), std::min(a, b), std::max(a, b));
+            picked.push_back(to);
+            std::ranges::sort(picked);
+            picked.erase(std::unique(picked.begin(), picked.end()), picked.end());
+            s->setLayerSelection(picked, to);
+            return true;
+        }
         s->setActiveLayer(to);
         return true;
     }
@@ -11770,7 +11912,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                              : content == 'g' ? QColor(128, 128, 128)
                              : content == 'c' ? opColor(op.text).value_or(tools_.foreground)
                                               : tools_.foreground;
-        const img::Pattern* pattern = content == 'p' ? PatternLibrary::instance().find(op.text) : nullptr;
+        // Un motif sans nom : le motif courant, le dernier défini
+        const img::Pattern* pattern = content != 'p' ? nullptr : op.text.empty() ? &tools_.pattern : PatternLibrary::instance().find(op.text);
         if (content == 'p' && !pattern) return false;
         const img::Layer* layer = d.activeLayer();
         const bool locked = !s->grayTarget() && layer && layer->transparencyLocked();

@@ -1566,8 +1566,43 @@ std::optional<Displacement> pendingDisplacement(const SmartFilter& f)
 
 // ---------- évènements d'action ----------
 
+// Cisaillement : des points (Hrzn, Vrtc) sur une grille de 128, le premier en haut et le dernier en bas quoi qu'ils disent.
+// Leur position et la courbe (img::shear, natural) sont mesurées dans Photoshop 28.1.
+static std::optional<std::vector<std::string>> shearFields(const Descriptor& d)
+{
+    const auto* points = d.list("ShrP");
+    const std::string edges = d.enumValue("UndA");
+    if (!points || points->size() < 2 || points->size() > 4096 || (edges != "WrpA" && edges != "RptE")) return std::nullopt;
+    for (const auto& [key, v] : d.items)
+        if (key != "ShrP" && key != "UndA" && key != "ShrS" && key != "ShrE") return std::nullopt;
+    const size_t last = points->size() - 1;
+    if (d.number("ShrS").value_or(0) != 0 || d.number("ShrE").value_or(1) != static_cast<double>(last)) return std::nullopt;
+    std::string text = "l:n";
+    double before = -1;
+    for (size_t i = 0; i <= last; ++i) {
+        const Descriptor* p = (*points)[i].desc();
+        const auto x = p ? p->number("Hrzn") : std::nullopt, y = p ? p->number("Vrtc") : std::nullopt;
+        if (!x || !y || p->items.size() != 2 || !(*x >= -64 && *x <= 64) || !(*y >= 0 && *y <= 128) || *y <= before) return std::nullopt;
+        before = *y;
+        const double t = i == 0 ? 0 : i == last ? 1 : std::clamp((*y - 0.5) / 128, 0.0, 1.0);
+        text += ";" + numberText(t) + ";" + numberText(*x / 64);
+    }
+    return std::vector<std::string>{"-", text, edges == "WrpA" ? "b:1" : "b:0", edges == "RptE" ? "b:1" : "b:0"};
+}
+
 std::optional<FilterCommand> filterCommand(std::string_view classId, const Descriptor& d)
 {
+    if (classId == "Shr ") {
+        if (d.items.empty()) return FilterCommand{"filter.distort.shear", {}, true};
+        auto values = shearFields(d);
+        return values ? std::optional(FilterCommand{"filter.distort.shear", std::move(*values), true}) : std::nullopt;
+    }
+    // Ajout de bruit des anciennes actions : la quantité sur 255, au lieu d'un pourcentage (mesuré dans Photoshop 28.1)
+    if (const auto old = d.number("Amnt"); classId == "AdNs" && old && !d.get("Nose")) {
+        Descriptor now = d;
+        std::erase_if(now.items, [](const auto& item) { return item.first == "Amnt"; });
+        return filterCommand(classId, now.with("Nose", Value::unit("#Prc", std::clamp(std::round(*old / 2.55 * 100) / 100, 0.1, 400.0))));
+    }
     if (classId == kCustom.classId) {
         auto values = customFields(d);
         if (!values) return std::nullopt;

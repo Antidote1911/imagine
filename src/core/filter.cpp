@@ -1680,6 +1680,40 @@ float curveAt(const std::vector<std::array<float, 2>>& pts, float t)
     return (2 * s3 - 3 * s2 + 1) * p1[1] + (s3 - 2 * s2 + s) * m1 + (-2 * s3 + 3 * s2) * p2[1] + (s3 - s2) * m2;
 }
 
+// Dérivées secondes de la spline cubique naturelle qui passe par des points triés
+std::vector<float> naturalSpline(const std::vector<std::array<float, 2>>& p)
+{
+    const size_t n = p.size();
+    std::vector<double> m(n), c(n);
+    for (size_t i = 1; i + 1 < n; ++i) {
+        const double h0 = p[i][0] - p[i - 1][0], h1 = p[i + 1][0] - p[i][0];
+        const double r = 6 * ((p[i + 1][1] - p[i][1]) / h1 - (p[i][1] - p[i - 1][1]) / h0), d = 2 * (h0 + h1) - h0 * c[i - 1];
+        c[i] = h1 / d;
+        m[i] = (r - h0 * m[i - 1]) / d;
+    }
+    for (size_t i = n; i-- > 1;)
+        if (i + 1 < n) m[i] -= c[i] * m[i + 1];
+    return {m.begin(), m.end()};
+}
+
+float naturalAt(const std::vector<std::array<float, 2>>& p, const std::vector<float>& m, float t)
+{
+    if (p.empty()) return 0;
+    if (p.size() == 1 || t <= p.front()[0]) return p.front()[1];
+    if (t >= p.back()[0]) return p.back()[1];
+    size_t i = 0;
+    while (i + 2 < p.size() && t > p[i + 1][0]) ++i;
+    const float h = p[i + 1][0] - p[i][0], a = (p[i + 1][0] - t) / h, b = 1 - a;
+    return a * p[i][1] + b * p[i + 1][1] + ((a * a * a - a) * m[i] + (b * b * b - b) * m[i + 1]) * h * h / 6;
+}
+
+// Triés, sans deux points à la même hauteur
+void sortCurve(std::vector<std::array<float, 2>>& points)
+{
+    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a[0] < b[0]; });
+    points.erase(std::unique(points.begin(), points.end(), [](const auto& a, const auto& b) { return std::abs(a[0] - b[0]) < 1e-6f; }), points.end());
+}
+
 float valueNoise(float x, float y, uint32_t seed)
 {
     const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
@@ -1692,15 +1726,21 @@ float valueNoise(float x, float y, uint32_t seed)
 
 } // namespace
 
-void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap)
+void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap, bool natural)
 {
     for (auto& p : points) {
         p[0] = std::clamp(p[0], 0.0f, 1.0f);
         p[1] = std::clamp(p[1], -1.0f, 1.0f);
     }
-    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a[0] < b[0]; });
-    points.erase(std::unique(points.begin(), points.end(), [](const auto& a, const auto& b) { return std::abs(a[0] - b[0]) < 1e-6f; }), points.end());
+    sortCurve(points);
     const float bw = std::max(1, frame.w), bh = std::max(1, frame.h);
+    if (natural) {
+        const std::vector<float> m = naturalSpline(points);
+        std::vector<float> rows(static_cast<size_t>(h));
+        for (int y = 0; y < h; ++y) rows[static_cast<size_t>(y)] = naturalAt(points, m, (y + 0.5f - frame.y) / bh) * bh / 2;
+        remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> { return {x - rows[static_cast<size_t>(std::clamp(static_cast<int>(y), 0, h - 1))], y}; });
+        return;
+    }
     remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> {
         return {x - curveAt(points, (y - frame.y) / bh) * bw / 2, y};
     });
@@ -1758,8 +1798,12 @@ void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& sett
                     [&](size_t i, int c) { return map.planes[static_cast<size_t>(c)][i] / 255.0f; });
 }
 
-float shearCurveAt(std::vector<std::array<float, 2>> points, float t)
+float shearCurveAt(std::vector<std::array<float, 2>> points, float t, bool natural)
 {
+    if (natural) {
+        sortCurve(points);
+        return naturalAt(points, naturalSpline(points), t);
+    }
     std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a[0] < b[0]; });
     return curveAt(points, t);
 }

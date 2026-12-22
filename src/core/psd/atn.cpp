@@ -24,6 +24,7 @@ constexpr uint32_t kVersion = 16;
 constexpr size_t kMaxActions = 10000, kMaxSteps = 100000, kMaxName = 1024;
 constexpr int kMaxDepth = 32;
 constexpr int kMaxSide = 300000;
+constexpr const char* kModeEvent = "8cba8cd6-cb66-11d1-bc43-0060b0a13dc4"; // script Changement de mode conditionnel
 constexpr const char* kFitEvent = "3caa3434-cb67-11d1-bc43-0060b0a13dc4"; // script Adapter l'image
 constexpr const char* kOwnEvent = "imagineCommand"; // étape propre à Imagine, dans un .atn
 
@@ -349,7 +350,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Wnd ", "wind"}, {"Extr", "extrude"}, {"Tls ", "tiles"}, {"Pnch", "pinch"}, {"Twrl", "twirl"}, {"Rple", "ripple"},
     {"Sphr", "spherize"}, {"Plr ", "polar"}, {"ZgZg", "zigZag"}, {"Wave", "wave"}, {"Clds", "clouds"}, {"DfrC", "differenceClouds"},
     {"Blr ", "blur"}, {"BlrM", "blurMore"}, {"Dspc", "despeckle"}, {"FndE", "findEdges"}, {"Fct ", "facet"}, {"Frgm", "fragment"},
-    {"Shrp", "sharpen"}, {"ShrM", "sharpenMore"}, {"ShrE", "sharpenEdges"}, {"Slrz", "solarize"}, {"Cstm", "custom"},
+    {"Shr ", "shear"}, {"Shrp", "sharpen"}, {"ShrM", "sharpenMore"}, {"ShrE", "sharpenEdges"}, {"Slrz", "solarize"}, {"Cstm", "custom"},
     {"Lvls", "levels"}, {"Crvs", "curves"}, {"HStr", "hueSaturation"}, {"BrgC", "brightnessEvent"}, {"Thrs", "thresholdClassEvent"},
     {"Pstr", "posterize"}, {"ClrB", "colorBalance"}, {"Exps", "exposure"}, {"PhtF", "photoFilter"}, {"BanW", "blackAndWhite"},
     {"ChnM", "channelMixer"}, {"SlcC", "selectiveColor"},
@@ -357,7 +358,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"move", "move"}, {"Rtte", "rotateEventEnum"}, {"Flip", "flip"}, {"Algn", "align"}, {"Dstr", "distribute"}, {"CnvM", "convertMode"},
     {"Prge", "purge"}, {"Rset", "reset"}, {"GrpL", "groupEvent"}, {"Ungr", "ungroup"}, {"Fthr", "feather"}, {"Cntc", "contract"},
     {"Expn", "expand"}, {"Smth", "smoothness"}, {"Brdr", "border"}, {"ImgS", "imageSize"}, {"CnvS", "canvasSize"},
-    {"Fl  ", "fill"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
+    {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
     {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"},
@@ -385,12 +386,14 @@ constexpr std::pair<Adjustment::Kind, const char*> kAdjustments[] = {
     {Adjustment::Kind::BrightnessContrast, "BrgC"}, {Adjustment::Kind::Threshold, "Thrs"},    {Adjustment::Kind::Posterize, "Pstr"},
     {Adjustment::Kind::ColorBalance, "ClrB"},   {Adjustment::Kind::Vibrance, "vibrance"}, {Adjustment::Kind::Exposure, "Exps"},
     {Adjustment::Kind::PhotoFilter, "PhtF"},    {Adjustment::Kind::BlackWhite, "BanW"},   {Adjustment::Kind::ChannelMixer, "ChnM"},
-    {Adjustment::Kind::SelectiveColor, "SlcC"}, {Adjustment::Kind::GradientMap, "GdMp"},
+    {Adjustment::Kind::SelectiveColor, "SlcC"}, {Adjustment::Kind::GradientMap, "GdMp"}, {Adjustment::Kind::ClarityDehaze, "clarity"},
+    {Adjustment::Kind::Grain, "grainAdjustment"},
 };
 constexpr std::pair<const char*, const char*> kAdjustmentCommands[] = {
     {"Lvls", "levels"},       {"Crvs", "curves"},   {"HStr", "hueSaturation"}, {"BrgC", "brightnessContrast"}, {"Thrs", "threshold"},
     {"Pstr", "posterize"},    {"ClrB", "colorBalance"}, {"vibrance", "vibrance"}, {"Exps", "exposure"},           {"PhtF", "photoFilter"},
     {"BanW", "blackWhite"},   {"ChnM", "channelMixer"}, {"SlcC", "selectiveColor"}, {"GdMp", "gradientMap"},
+    {"clarity", "clarityDehaze"}, {"grainAdjustment", "grain"},
 };
 constexpr const char* kTones[] = {"ShdL", "MdtL", "HghL"};
 constexpr const char* kInks[] = {"Rd  ", "Yllw", "Grn ", "Cyn ", "Bl  ", "Mgnt"};
@@ -415,6 +418,9 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
 {
     if (!finite(d)) return std::nullopt;
     if (cls == "Lvls" || cls == "Crvs" || cls == "HStr") {
+        // Réglages par défaut : l'image ne change pas (mesuré dans Photoshop 28.1)
+        if (d.enumValue("presetKind") == "presetKindDefault" && only(d, {"presetKind", "Clrz"}) && !d.flag("Clrz", false))
+            return Adjustment{.kind = cls == "Lvls" ? Adjustment::Kind::Levels : cls == "Crvs" ? Adjustment::Kind::Curves : Adjustment::Kind::HueSaturation};
         d.classId = cls;
         return toneAdjustment(d);
     }
@@ -444,8 +450,9 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
         }
         a.preserveLuminosity = d.flag("PrsL", false); // absente, elle est éteinte (mesuré par PhotoCraft)
     } else if (cls == "vibrance") {
-        if (num(d, "temperature", 0) != 0 || num(d, "tint", 0) != 0) return std::nullopt;
         a.kind = Adjustment::Kind::Vibrance;
+        a.temperature = within(num(d, "temperature", 0), -100, 100);
+        a.tint = within(num(d, "tint", 0), -100, 100);
         a.vibrance = within(num(d, "vibrance", 0), -100, 100);
         a.vibranceSaturation = within(num(d, "Strt", 0), -100, 100);
     } else if (cls == "Exps") {
@@ -512,6 +519,19 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
         a.gradientMethod = f->method;
         a.reverse = f->reverse;
         a.dither = f->dither;
+    } else if (cls == "clarity") {
+        // Le grain du même panneau est un autre réglage dans Imagine : seulement s'il est nul
+        if (!only(d, {"clarity", "dehaze", "Grn ", "Sz  ", "roughness", "grainseed"}) || num(d, "Grn ", 0) != 0) return std::nullopt;
+        a.kind = Adjustment::Kind::ClarityDehaze;
+        a.clarity = within(num(d, "clarity", 0), -100, 100);
+        a.dehaze = within(num(d, "dehaze", 0), -100, 100);
+    } else if (cls == "grainAdjustment") {
+        if (!only(d, {"grainAmount", "grainSize", "grainRoughness", "grainSeed"})) return std::nullopt;
+        a.kind = Adjustment::Kind::Grain;
+        a.grainAmount = within(num(d, "grainAmount", 0), 0, 100);
+        a.grainSize = within(num(d, "grainSize", 25), 0, 100);
+        a.grainRoughness = within(num(d, "grainRoughness", 50), 0, 100);
+        a.grainSeed = static_cast<int>(std::clamp(num(d, "grainSeed", 0), 0.0, 2147483647.0));
     } else return std::nullopt;
     return a;
 }
@@ -533,7 +553,12 @@ std::optional<Descriptor> adjustmentTo(const Adjustment& a)
         for (size_t t = 0; t < 3; ++t) d.with(kTones[t], Value::listOf({whole(a.balance[t][0]), whole(a.balance[t][1]), whole(a.balance[t][2])}));
         d.with("PrsL", Value::boolean(a.preserveLuminosity));
         break;
-    case K::Vibrance: d.with("vibrance", whole(a.vibrance)).with("Strt", whole(a.vibranceSaturation)); break;
+    case K::Vibrance:
+        if (a.temperature != 0 || a.tint != 0) d.with("temperature", whole(a.temperature)).with("tint", whole(a.tint));
+        d.with("vibrance", whole(a.vibrance)).with("Strt", whole(a.vibranceSaturation));
+        break;
+    case K::ClarityDehaze: d.with("clarity", whole(a.clarity)).with("dehaze", whole(a.dehaze)); break;
+    case K::Grain: d.with("grainAmount", whole(a.grainAmount)).with("grainSize", whole(a.grainSize)).with("grainRoughness", whole(a.grainRoughness)).with("grainSeed", whole(a.grainSeed)); break;
     case K::Exposure: d.with("Exps", Value::dbl(a.exposure)).with("Ofst", Value::dbl(a.offset)).with("gammaCorrection", Value::dbl(a.gamma)); break;
     case K::PhotoFilter: d.with("Clr ", Value::obj(colorToDesc(a.filterColor))).with("Dnst", whole(a.density * 100)).with("PrsL", Value::boolean(a.preserveLuminosity)); break;
     case K::BlackWhite:
@@ -795,6 +820,84 @@ bool readableEffects(const Descriptor& fx)
     return count > 0;
 }
 
+// Une action peut ne dire que quelques réglages d'un effet : les autres prennent les valeurs de Photoshop, qu'elles n'aient
+// pas la même valeur dans un fichier (mesurées dans Photoshop 28.1, le style relu après l'étape)
+Descriptor completeEffects(const Descriptor& fx)
+{
+    Descriptor out(fx.classId);
+    const auto color = [](float v) { return Value::obj(colorToDesc({v, v, v})); };
+    const auto prc = [](double v) { return Value::unit("#Prc", v); };
+    for (const auto& [key, v] : fx.items) {
+        if (key == "gagl" || key == "globalAltitude") continue; // éclairage global du document
+        const Descriptor* e = v.desc();
+        if (!e || (key != "DrSh" && key != "ebbl")) {
+            out.with(key, v);
+            continue;
+        }
+        Descriptor full = *e;
+        const auto add = [&](const char* name, Value value) {
+            if (!full.get(name)) full.with(name, std::move(value));
+        };
+        if (key == "DrSh") {
+            std::erase_if(full.items, [](const auto& item) { return item.first == "Intn"; }); // Photoshop l'ignore
+            add("Md  ", Value::enumeration("BlnM", "Mltp"));
+            add("Clr ", color(0));
+            add("Opct", prc(75));
+            add("AntA", Value::boolean(true));
+        } else {
+            const double size = num(full, "blur", 5);
+            // Ancien réglage : la hauteur du biseau en pixels, au lieu de sa profondeur
+            if (const auto height = full.number("srgh"); height && !full.get("srgR") && size > 0) add("srgR", prc(*height / size * 100));
+            std::erase_if(full.items, [](const auto& item) { return item.first == "srgh"; });
+            add("bvlS", Value::enumeration("BESl", "OtrB"));
+        }
+        out.with(key, Value::obj(std::move(full)));
+    }
+    return out;
+}
+
+// Les effets d'un calque, avec l'éclairage global du document s'ils le disent
+std::optional<Op> styleOp(const Descriptor& fx)
+{
+    Op o{.kind = Op::Kind::Style};
+    for (const auto& [key, at, limit] : {std::tuple{"gagl", size_t{0}, 360.0}, std::tuple{"globalAltitude", size_t{2}, 90.0}}) {
+        const Value* v = fx.get(key);
+        if (!v) continue;
+        if (v->type != Value::Type::Unit || v->text != "#Ang" || !(std::abs(v->number) <= limit)) return std::nullopt;
+        o.v[at] = 1;
+        o.v[at + 1] = v->number;
+    }
+    const Descriptor all = completeEffects(fx);
+    if (!readableEffects(all)) return std::nullopt;
+    o.text = packed(all);
+    return o;
+}
+
+// Une source d'Opérations
+std::string calculationCode(const Refs& r)
+{
+    static constexpr std::string_view colors[] = {"Rd  ", "Grn ", "Bl  "};
+    if (r.size() == 1 && is(r[0], "Chnl")) return "t";
+    if (r.size() == 1 && r[0].kind == "name" && r[0].classId == "Chnl" && !r[0].value.empty()) return "c" + r[0].value;
+    if (r.size() == 2 && r[0].kind == "Enmr" && r[0].classId == "Chnl" && is(r[1], "Lyr ", "Mrgd"))
+        if (const auto at = std::ranges::find(colors, r[0].value); at != std::end(colors)) return "m" + std::to_string(at - std::begin(colors));
+    return {};
+}
+
+// Opérations. Seulement les modes où l'ordre des deux sources ne compte pas : l'autre n'est pas mesuré.
+std::optional<Op> calculationOp(const Descriptor& d, bool selection)
+{
+    static constexpr std::pair<const char*, int> modes[] = {
+        {"Add ", -1}, {"Dfrn", int(BlendMode::Difference)}, {"Mltp", int(BlendMode::Multiply)}, {"Scrn", int(BlendMode::Screen)}, {"Drkn", int(BlendMode::Darken)}, {"Lghn", int(BlendMode::Lighten)}};
+    const std::string how = d.enumValue("Clcl");
+    const auto mode = std::ranges::find(modes, how, [](const auto& m) { return std::string_view(m.first); });
+    const std::string first = calculationCode(refsOf(d, "T   ")), second = calculationCode(refsOf(d, "Src2"));
+    const double scale = num(d, "Scl ", 1), offset = num(d, "Ofst", 0);
+    if (d.classId != "Clcl" || !only(d, {"T   ", "Clcl", "Src2", "Scl ", "Ofst"}) || mode == std::end(modes) || first.empty() || second.empty()) return std::nullopt;
+    if (!(scale >= 1 && scale <= 2) || !(std::abs(offset) <= 255) || (mode->second >= 0 && (scale != 1 || offset != 0))) return std::nullopt;
+    return Op{.kind = Op::Kind::Calculation, .v = {double(mode->second), double(selection), scale, offset}, .text = joined(first, second)};
+}
+
 // D'où vient une sélection chargée
 std::optional<Op> channelSource(const Refs& r)
 {
@@ -932,7 +1035,7 @@ Mapped transformStep(const Descriptor& d)
     const auto r = refOf(d, "null");
     const bool outline = isSelection(r);
     if ((d.get("null") && !outline && !is(r, "Lyr ")) || !finite(d)) return {};
-    if (!only(d, {"null", "FTcs", "Ofst", "Pstn", "Rltv", "Wdth", "Hght", "Angl", "Intr", "Cpy ", "Lnkd"}) || (d.get("Ofst") && d.get("Pstn"))) return {};
+    if (!only(d, {"null", "FTcs", "Ofst", "Pstn", "Rltv", "Wdth", "Hght", "Angl", "Intr", "Cpy ", "Lnkd", "Usng"}) || (d.get("Ofst") && d.get("Pstn"))) return {};
     if (d.get("Pstn") && !d.flag("Rltv", false)) return {}; // une position absolue dépend du cadre d'origine
     int flags = outline ? Op::Outline : 0;
     static constexpr const char* corners[] = {"Qcsa", "Qcs0", "Qcs1", "Qcs2", "Qcs3", "Qcs4", "Qcs5", "Qcs6", "Qcs7"};
@@ -957,6 +1060,13 @@ Mapped transformStep(const Descriptor& d)
         ++k;
     }
     o.v[2] = num(d, "Angl", 0);
+    if (d.get("Usng")) { // perspective, en pourcentage par point autour du point de référence (mesurée dans Photoshop 28.1)
+        const Descriptor* p = d.obj("Usng");
+        int unit = 0;
+        const auto v = p && only(*p, {"Hrzn", "Vrtc"}) ? lengths(*p, {"Hrzn", "Vrtc"}, unit) : std::nullopt;
+        if (!v || unit != Op::Percent) return {};
+        if ((*v)[0] != 0 || (*v)[1] != 0) o.text = numberText((*v)[0]) + ";" + numberText((*v)[1]);
+    }
     if (d.get("Intr")) {
         const auto how = resampleOf(d.enumValue("Intr"));
         if (!how) return {};
@@ -1053,6 +1163,10 @@ Mapped makeStep(const Descriptor& d)
 {
     if (const Descriptor* fresh = d.obj("Nw  ")) return newObjectStep(d, *fresh);
     if (const Value* fresh = d.get("Nw  ")) { // masque de fusion
+        if (const Descriptor* from = d.obj("Usng"); from && fresh->type == Value::Type::Class && fresh->id == "Chnl" && only(d, {"Nw  ", "Usng"})) { // Opérations
+            const auto o = calculationOp(*from, false);
+            return o ? playable(*o) : Mapped{};
+        }
         if (fresh->type != Value::Type::Class || fresh->id != "Chnl" || !is(refOf(d, "At  "), "Chnl", "Msk ") || !only(d, {"Nw  ", "At  ", "Usng"})) return {};
         const char* how = lookup(kMasks, d.enumValue("Usng"));
         return how ? Mapped{stepOf(std::string("layer.layerMask.") + how)} : Mapped{};
@@ -1105,13 +1219,20 @@ Mapped setStep(const Descriptor& d)
     const Refs refs = refsOf(d, "null");
     const auto r = refOf(d, "null");
     const Descriptor* to = d.obj("T   ");
+    if (isSelection(r) && to && to->classId == "Clcl") {
+        const auto o = calculationOp(*to, true);
+        return o && only(d, {"null", "T   "}) ? playable(*o) : Mapped{};
+    }
     if (isSelection(r) && to) return shapeStep(d, Op::Replace);
     if (!only(d, {"null", "T   "})) return {};
     if (isSelection(r) && !refsOf(d, "T   ").empty()) {
         const auto o = channelSource(refsOf(d, "T   "));
         return o ? playable(*o) : Mapped{};
     }
-    if (to && isPropOf(refs, "Lefx", "Lyr ")) return readableEffects(*to) ? playable({.kind = Op::Kind::Style, .text = packed(*to)}) : Mapped{};
+    if (to && isPropOf(refs, "Lefx", "Lyr ")) {
+        const auto o = styleOp(*to);
+        return o ? playable(*o) : Mapped{};
+    }
     if (to && isPropOf(refs, "pixelScaleFactor", "Dcmn")) {
         const double ratio = num(*to, "Vl  ", 0);
         if (!only(*to, {"Vl  ", "Nm  "}) || !Document::PixelAspect::valid(ratio)) return {};
@@ -1140,6 +1261,28 @@ Mapped setStep(const Descriptor& d)
         const int mode = modeOf(*to, -1);
         const double opacity = num(*to, "Opct", -1);
         const std::string name = to->text("Nm  ").value_or("");
+        if (const auto* ranges = to->list("Blnd"); ranges && only(*to, {"Blnd"})) { // Fusion conditionnelle
+            static constexpr std::pair<const char*, int> sources[] = {{"Gry ", 0}, {"Blck", 0}, {"Rd  ", 1}, {"Grn ", 2}, {"Bl  ", 3}};
+            std::vector<Op> all;
+            for (const Value& v : *ranges) {
+                const Descriptor* b = v.desc();
+                const auto from = b ? refOf(*b, "Chnl") : std::nullopt;
+                const auto at = std::ranges::find(sources, from ? from->value : std::string(), [](const auto& p) { return std::string_view(p.first); });
+                if (!b || !from || from->kind != "Enmr" || from->classId != "Chnl" || at == std::end(sources)) return {};
+                if (!only(*b, {"Chnl", "SrcB", "Srcl", "SrcW", "Srcm", "DstB", "Dstl", "DstW", "Dstt"})) return {};
+                Op o{.kind = Op::Kind::BlendIf, .v = {double(at->second)}};
+                double last = 0;
+                for (const char* key : {"SrcB", "Srcl", "SrcW", "Srcm", "DstB", "Dstl", "DstW", "Dstt"}) {
+                    const auto n = b->number(key);
+                    if (std::string_view(key) == "DstB") last = 0;
+                    if (!n || !(*n >= last && *n <= 255)) return {};
+                    last = *n;
+                    o.text += (o.text.empty() ? "" : ";") + numberText(*n);
+                }
+                all.push_back(std::move(o));
+            }
+            return all.empty() ? Mapped{} : playable(all);
+        }
         if (!only(*to, {"Nm  ", "Opct", "Md  ", "fillOpacity", "layerLocking", "PrsT", "Lefx"}) || mode < -1 || !std::isfinite(opacity) || opacity > 100) return {};
         std::vector<Op> all;
         if (mode >= 0 || opacity >= 0 || !name.empty()) all.push_back({.kind = Op::Kind::SetLayer, .v = {opacity, double(mode)}, .text = name});
@@ -1149,8 +1292,11 @@ Mapped setStep(const Descriptor& d)
             all.push_back({.kind = Op::Kind::LayerFill, .v = {fill}});
         }
         if (const Value* fx = to->get("Lefx")) {
-            if (!fx->desc() || !readableEffects(*fx->desc())) return {};
-            all.push_back({.kind = Op::Kind::Style, .text = packed(*fx->desc())});
+            // L'échelle seule laisse les effets du calque tels quels (mesuré dans Photoshop 28.1)
+            const bool scaleOnly = fx->desc() && fx->desc()->items.size() == 1 && fx->desc()->get("Scl ") && fx->desc()->get("Scl ")->isNumber();
+            const auto style = fx->desc() && !scaleOnly ? styleOp(*fx->desc()) : std::nullopt;
+            if (style) all.push_back(*style);
+            else if (!scaleOnly) return {};
         }
         // Les verrous en dernier : « Tout verrouiller » refuse la suite
         if (const Value* locks = to->get("layerLocking"); locks || to->get("PrsT")) {
@@ -1227,7 +1373,11 @@ std::optional<ImageSize> imageSizeFrom(const Descriptor& d)
         s.method = resampleOf(d.enumValue("Intr"));
         if (!s.method) return std::nullopt;
     } else if (any) s.method = Resample::Bicubic;
-    if (!any && s.resolution <= 0) return std::nullopt;
+    if (!any && s.resolution <= 0) {
+        if (!s.method || s.scaleStyles) return std::nullopt;
+        s.percent = true; // l'interpolation seule : la taille reste (mesuré dans Photoshop 28.1)
+        s.width = s.height = 100;
+    }
     return s;
 }
 
@@ -1341,7 +1491,14 @@ std::optional<NewText> textOf(const Descriptor& t)
     const Descriptor* at = t.obj("TxtC");
     int unit = 0;
     const auto where = at ? lengths(*at, {"Hrzn", "Vrtc"}, unit) : std::nullopt;
-    if (!only(t, {"Txt ", "warp", "TxtC", "typeUnits", "textGridding", "Ornt", "AntA", "textShape", "Txtt", "paragraphStyleRange", "kerningRange"})) return std::nullopt;
+    if (!only(t, {"Txt ", "warp", "TxtC", "typeUnits", "textGridding", "Ornt", "AntA", "textShape", "Txtt", "paragraphStyleRange", "kerningRange", "Trnf"})) return std::nullopt;
+    if (t.get("Trnf")) { // le texte étiré, sans rotation
+        const Descriptor* m = t.obj("Trnf");
+        if (!m || !finite(*m) || !only(*m, {"xx", "xy", "yx", "yy", "tx", "ty"}) || num(*m, "xy", 0) != 0 || num(*m, "yx", 0) != 0 || num(*m, "tx", 0) != 0 || num(*m, "ty", 0) != 0) return std::nullopt;
+        out.scaleX = num(*m, "xx", 1);
+        out.scaleY = num(*m, "yy", 1);
+        if (!(out.scaleX > 0.01 && out.scaleX < 100) || !(out.scaleY > 0.01 && out.scaleY < 100)) return std::nullopt;
+    }
     if (!text || text->empty() || text->find_first_of("\r\n\x03") != std::string::npos || !where || unit != Op::Percent || t.enumValue("Ornt") != "Hrzn") return std::nullopt;
     if (const Descriptor* w = t.obj("warp"); w && w->enumValue("warpStyle") != "warpNone") return std::nullopt;
     if (const Descriptor* u = t.obj("typeUnits"); u && u->enumValue("typeUnits") != "RrPt") return std::nullopt;
@@ -1391,7 +1548,7 @@ Mapped map(const Item& it)
     for (const Plain& p : kPlain) {
         if (it.code ? it.event != p.code : it.event != p.name) continue;
         if (!d.items.empty() && (p.command == std::string_view("layer.mergeVisible") || p.command == std::string_view("image.crop") || p.command == std::string_view("select.grow") ||
-                                 p.command == std::string_view("file.save")))
+                                 p.command == std::string_view("file.save") || p.command == std::string_view("edit.copy")))
             break; // leurs réglages se lisent plus bas
         if (!d.items.empty() && !(p.target && only(d, {"null"}) && (!d.get("null") || is(refOf(d, "null"), "Lyr ")))) return {};
         return {stepOf(p.command)};
@@ -1416,6 +1573,49 @@ Mapped map(const Item& it)
         return playable(*o);
     }
     if (code == "Trnf") return transformStep(d);
+    if (code == "copy" && isSelection(refOf(d, "null")) && only(d, {"null", "T   "}) && d.obj("T   ")) { // les pixels, copiés sur place avec un décalage
+        int unit = 0;
+        const Descriptor* by = d.obj("T   ");
+        const auto v = only(*by, {"Hrzn", "Vrtc"}) ? lengths(*by, {"Hrzn", "Vrtc"}, unit) : std::nullopt;
+        return v ? playable({.kind = Op::Kind::CopySelected, .v = {(*v)[0], (*v)[1], double(unit)}}) : Mapped{};
+    }
+    if (code == "applyImageEvent" || code == "AppI") {
+        const Descriptor* with = d.obj("With");
+        const Refs r = with ? refsOf(*with, "T   ") : Refs{};
+        const bool merged = r.size() == 2 && is(r[0], "Chnl", "RGB ") && is(r[1], "Lyr ", "Mrgd");
+        return merged && only(d, {"With"}) && only(*with, {"T   "}) ? playable({.kind = Op::Kind::ApplyMerged}) : Mapped{};
+    }
+    if (code == "Grdn") { // tracé avec l'outil Dégradé, du premier plan à l'arrière-plan
+        static constexpr std::pair<const char*, GradientType> types[] = {{"Lnr ", GradientType::Linear}, {"Rdl ", GradientType::Radial}, {"Angl", GradientType::Angle}, {"Rflc", GradientType::Reflected}, {"Dmnd", GradientType::Diamond}};
+        const Descriptor *from = d.obj("From"), *to = d.obj("T   ");
+        int unit = 0, other = 0;
+        const auto a = from ? lengths(*from, {"Hrzn", "Vrtc"}, unit) : std::nullopt, b = to ? lengths(*to, {"Hrzn", "Vrtc"}, other) : std::nullopt;
+        const auto type = std::ranges::find(types, d.enumValue("Type"), [](const auto& t) { return std::string_view(t.first); });
+        const auto* stops = d.list("With");
+        if (!only(d, {"From", "T   ", "Type", "Dthr", "UsMs", "Rvrs", "With"}) || !a || !b || unit != other || type == std::end(types) || !stops || stops->size() != 2) return {};
+        for (size_t k = 0; k < 2; ++k) {
+            const Descriptor* s = (*stops)[k].desc();
+            if (!s || !only(*s, {"Type", "Lctn", "Mdpn"}) || s->enumValue("Type") != (k ? "BckC" : "FrgC") || num(*s, "Lctn", -1) != (k ? 4096 : 0) || num(*s, "Mdpn", 50) != 50) return {};
+        }
+        return playable({.kind = Op::Kind::Gradient, .v = {(*a)[0], (*a)[1], (*b)[0], (*b)[1], double(unit + 10 * static_cast<int>(type->second)), double(d.flag("Dthr", false) + 2 * d.flag("Rvrs", false))}});
+    }
+    if (code == "Lnk ") { // le calque actif avec un autre
+        const auto* list = d.list("T   ");
+        if (!only(d, {"null", "T   "}) || !is(refOf(d, "null"), "Lyr ") || !list) return {};
+        std::string name;
+        for (const Value& v : *list) {
+            const Refs r = refsIn(&v);
+            if (r.size() == 1 && is(r[0], "Lyr ")) continue;
+            if (r.size() != 1 || r[0].kind != "name" || r[0].classId != "Lyr " || !name.empty()) return {};
+            name = r[0].value;
+        }
+        return name.empty() ? Mapped{} : playable({.kind = Op::Kind::LinkLayers, .text = name});
+    }
+    if (it.event == kModeEvent && d.items.empty()) { // Changement de mode conditionnel, sans réglage : sa boîte s'ouvre
+        ActionStep s = stepOf("file.automate.conditionalModeChange", {}, true);
+        s.dialog = true;
+        return {std::move(s)};
+    }
     if (code == "save") return saveStep(d);
     if (code == "Crop") {
         const Descriptor* to = d.obj("To  ");
@@ -1535,6 +1735,8 @@ Mapped map(const Item& it)
             if (!only(d, {"null", "Nm  ", "Mrgd", "DocI"})) return {};
             return {stepOf("image.duplicate", {name.empty() ? "-" : "l:" + name, d.flag("Mrgd", false) ? "b:1" : "b:0"}, true)};
         }
+        if (isProp(r, "Lyr ", "Bckg") && only(d, {"null", "Nm  ", "Vrsn", "Idnt"})) // l'arrière-plan, quel que soit le calque actif
+            return playable(std::vector<Op>{{.kind = Op::Kind::SelectLayer, .v = {Op::Background}}, {.kind = Op::Kind::DuplicateLayer, .text = name}});
         if (!is(r, "Lyr ") || !only(d, {"null", "Nm  ", "Vrsn", "Idnt"})) return {};
         std::vector<std::string> values;
         if (const auto n = d.text("Nm  ")) values.push_back("l:" + *n);
@@ -1561,14 +1763,18 @@ Mapped map(const Item& it)
                 if (r->kind == "Enmr" && r->value == id) return playable({.kind = Op::Kind::SelectChannel, .v = {double(index), double(static_cast<int>(mode))}});
         }
         if (r->kind == "Enmr" && r->classId == "Mn  " && r->type == "MnIt" && only(d, {"null"})) {
-            static constexpr std::pair<const char*, const char*> views[] = {{"FtOn", "view.fitOnScreen"}, {"ActP", "view.actualPixels"}, {"ZmIn", "view.zoomIn"}, {"ZmOt", "view.zoomOut"}};
+            static constexpr std::pair<const char*, const char*> views[] = {{"FtOn", "view.fitOnScreen"}, {"ActP", "view.actualPixels"}, {"ZmIn", "view.zoomIn"}, {"ZmOt", "view.zoomOut"},
+                // Fenêtre : les panneaux, montrés ou masqués
+                {"Tglc", "window.panel.color"}, {"Tgly", "window.panel.layers"}, {"TglI", "window.panel.info"}, {"TglA", "window.panel.actions"}, {"TglN", "window.panel.navigator"}};
             const char* command = lookup(views, r->value);
             return command ? playable({.kind = Op::Kind::ScreenView, .text = command}) : Mapped{};
         }
-        if (only(d, {"null", "MkVs", "GrwS"}) && !d.flag("MkVs", false) && !d.flag("GrwS", false) && r->classId == "Lyr ") {
-            if (r->kind == "name") return playable({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = r->value});
+        const std::string more = d.enumValue("selectionModifier");
+        if (only(d, {"null", "MkVs", "GrwS", "selectionModifier"}) && !d.flag("MkVs", false) && r->classId == "Lyr " && (more.empty() || more == "addToSelection" || more == "addToSelectionContinuous")) {
+            const double grow = more == "addToSelectionContinuous" ? 2 : !more.empty() || d.flag("GrwS", false) ? 1 : 0;
+            if (r->kind == "name") return playable({.kind = Op::Kind::SelectLayer, .v = {Op::Named, grow}, .text = r->value});
             const int pick = r->kind != "Enmr" ? 0 : r->value == "Frnt" ? Op::Front : r->value == "Back" ? Op::Back : r->value == "Frwr" ? Op::Above : r->value == "Bckw" ? Op::Below : 0;
-            if (pick) return playable({.kind = Op::Kind::SelectLayer, .v = {double(pick)}});
+            if (pick) return playable({.kind = Op::Kind::SelectLayer, .v = {double(pick), grow}});
         }
         // Le choix d'un outil ne change pas le document
         return {{}, (r->kind == "Clss" && r->classId.ends_with("Tool")) || (r->kind == "Clss" && r->classId.ends_with("Tl")) || is(r, "Chnl")};
@@ -1617,6 +1823,8 @@ Mapped map(const Item& it)
             return {stepOf("image.mode.bits" + std::to_string(static_cast<int>(depth)))};
         }
         const Value* to = d.get("T   ");
+        if (const Descriptor* table = d.obj("T   "); table && table->classId == "IndC") // Couleurs indexées, palette Exacte : pas d'autre réglage
+            return only(d, {"T   "}) && only(*table, {"Plt "}) && table->enumValue("Plt ") == "Exct" ? playable({.kind = Op::Kind::IndexedExact}) : Mapped{};
         const char* mode = to && (to->type == Value::Type::Enum || to->type == Value::Type::Class) ? lookup(kModes, to->id) : nullptr;
         return mode ? Mapped{stepOf(std::string("image.mode.") + mode)} : Mapped{};
     }
@@ -1645,7 +1853,7 @@ Mapped map(const Item& it)
             if (!rgb) return {};
             text = rgbText(*rgb);
         }
-        if (content == 'p') { // un motif de la bibliothèque, par son nom
+        if (content == 'p' && d.get("Ptrn")) { // un motif de la bibliothèque, par son nom ; sans nom, le motif courant : le dernier défini
             const Descriptor* pattern = d.obj("Ptrn");
             text = pattern ? pattern->text("Nm  ").value_or("") : std::string();
             if (text.empty()) return {};
@@ -1789,7 +1997,7 @@ std::optional<Event> settingsEvent(const ActionStep& s)
             for (size_t k = 0; k < rgb.size() && k < c.size(); ++k) std::from_chars(c[k].data(), c[k].data() + c[k].size(), rgb[k]);
             d.with("Clr ", Value::obj(colorToDesc(rgb)));
         }
-        if (what->first == 'p') d.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", Value::str(o->text)))));
+        if (what->first == 'p' && !o->text.empty()) d.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", Value::str(o->text)))));
         d.with("Opct", Value::unit("#Prc", o->v[1])).with("Md  ", blendValue(static_cast<BlendMode>(static_cast<int>(o->v[2]))));
         if (o->v[3] != 0) d.with("PrsT", Value::boolean(true));
         return Event{"Fl  ", "fill", "Fill", std::move(d)};
@@ -2141,7 +2349,7 @@ std::optional<Op> op(const std::vector<std::string>& values)
     std::copy(v->begin() + 1, v->end(), o.v.begin());
     // Un mode de fusion lu dans des actions modifiées à la main
     using K = Op::Kind;
-    const double mode = o.kind == K::SetLayer || o.kind == K::Fade ? o.v[1] : o.kind == K::Fill ? o.v[2] : o.kind == K::NewLayer || o.kind == K::NewFill ? o.v[0] : o.kind == K::Stroke ? o.v[3] : 0;
+    const double mode = o.kind == K::SetLayer || o.kind == K::Fade ? o.v[1] : o.kind == K::Fill ? o.v[2] : o.kind == K::NewLayer || o.kind == K::NewFill ? o.v[0] : o.kind == K::Stroke ? o.v[3] : o.kind == K::Calculation ? o.v[0] : 0;
     if (mode < -1 || mode > static_cast<int>(BlendMode::Clear) || !std::ranges::all_of(o.v, [](double x) { return std::abs(x) < 1e9; })) return std::nullopt;
     return o;
 }
@@ -2176,6 +2384,15 @@ std::optional<FillContent> fill(const Op& o)
     const auto d = unpacked(parted(o.text).second);
     if (!d || (o.v[5] != 0 && !plainGradient(*d))) return std::nullopt;
     return fillFromDesc(o.v[5] != 0 ? "GdFl" : "SoCo", *d, Context{});
+}
+
+std::optional<CalculationInput> calculationSource(const std::string& text)
+{
+    using K = CalculationInput::Kind;
+    if (text == "t") return CalculationInput{K::Target, 0, {}};
+    if (text.size() == 2 && text[0] == 'm' && text[1] >= '0' && text[1] <= '2') return CalculationInput{K::Merged, text[1] - '0', {}};
+    if (text.size() > 1 && text[0] == 'c') return CalculationInput{K::Channel, 0, text.substr(1)};
+    return std::nullopt;
 }
 
 std::optional<NewText> newText(const Op& o)

@@ -319,7 +319,8 @@ void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float an
 
 // Cisaillement : chaque ligne glisse de la courbe (Catmull-Rom) passant par points (t de haut en bas, 0 à 1 ;
 // décalage en demi-largeurs, -1 à 1) ; zones non définies : boucler, sinon répéter les pixels du bord
-void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap);
+// natural : la courbe des actions de Photoshop, une spline cubique naturelle, en demi-hauteurs (mesurée dans Photoshop 28.1)
+void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap, bool natural = false);
 // Filtre › Torsion › Dispersion (PhotoCraft, distort2.rs) : la première couche de la carte (rouge) décale
 // horizontalement, la deuxième (vert) verticalement ; le gris moyen ne décale pas ; 100 % et un contraste
 // plein décalent de 128 px. La carte (mw × mh, RGBA non prémultiplié) est étirée sur le cadre ou juxtaposée.
@@ -347,7 +348,7 @@ struct Displacement {
     }
 };
 void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings);
-float shearCurveAt(std::vector<std::array<float, 2>> points, float t); // la courbe du Cisaillement (pour l'afficher)
+float shearCurveAt(std::vector<std::array<float, 2>> points, float t, bool natural = false); // la courbe du Cisaillement (pour l'afficher)
 enum class ZigZagStyle { AroundCenter, OutFromCenter, PondRipples };
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style); // Zigzag
 // Flou optimisé : moyenne des voisins (disque de rayon radius) proches de la couleur du pixel (seuil en niveaux) ;

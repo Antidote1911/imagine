@@ -2052,10 +2052,37 @@ public:
     void reset()
     {
         points = {{0, 0}, {1, 0}};
+        natural = false;
+        update();
+        changed_();
+    }
+    // La courbe en texte, pour les actions : « t;x;t;x… », précédée de « n; » si c'est celle de Photoshop
+    QString text() const
+    {
+        QStringList out;
+        if (natural) out << QStringLiteral("n");
+        for (const auto& p : points) out << QString::number(p[0]) << QString::number(p[1]);
+        return out.join(QLatin1Char(';'));
+    }
+    void setText(const QString& text)
+    {
+        QStringList parts = text.split(QLatin1Char(';'));
+        const bool first = parts.first() == QLatin1String("n");
+        if (first) parts.removeFirst();
+        std::vector<std::array<float, 2>> read;
+        for (qsizetype i = 0; i + 1 < parts.size(); i += 2) {
+            bool a = false, b = false;
+            read.push_back({std::clamp(parts[i].toFloat(&a), 0.0f, 1.0f), std::clamp(parts[i + 1].toFloat(&b), -1.0f, 1.0f)});
+            if (!a || !b) return;
+        }
+        if (read.size() < 2 || parts.size() % 2) return;
+        points = std::move(read);
+        natural = first;
         update();
         changed_();
     }
     std::vector<std::array<float, 2>> points;
+    bool natural = false; // la courbe des actions de Photoshop (img::shear)
 
 protected:
     QPointF toWidget(const std::array<float, 2>& p) const { return {(p[1] + 1) / 2 * (width() - 1), p[0] * (height() - 1)}; }
@@ -2074,7 +2101,7 @@ protected:
         QPainterPath path;
         for (int i = 0; i <= height(); ++i) {
             const float t = static_cast<float>(i) / height();
-            const QPointF q = toWidget({t, std::clamp(img::shearCurveAt(points, t), -1.0f, 1.0f)}); // la courbe du calcul
+            const QPointF q = toWidget({t, std::clamp(img::shearCurveAt(points, t, natural), -1.0f, 1.0f)}); // la courbe du calcul
             i == 0 ? path.moveTo(q) : path.lineTo(q);
         }
         p.drawPath(path);
@@ -2124,7 +2151,22 @@ private:
 std::optional<LastFilter> runShear(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Cisaillement"));
-    auto* curve = new ShearCurve([&dlg] { dlg.changed(); });
+    // La courbe suit un champ caché, que les actions enregistrent et rejouent
+    auto* text = new QLineEdit;
+    text->setObjectName(QStringLiteral("curveText"));
+    ShearCurve* shown = nullptr;
+    auto* curve = new ShearCurve([&dlg, &shown, text] {
+        if (shown) {
+            const QSignalBlocker quiet(text);
+            text->setText(shown->text());
+        }
+        dlg.changed();
+    });
+    shown = curve;
+    text->setText(curve->text());
+    text->setParent(curve);
+    text->hide();
+    QObject::connect(text, &QLineEdit::textChanged, curve, [curve](const QString& t) { curve->setText(t); });
     curve->setObjectName(QStringLiteral("curve"));
     dlg.addRow(curve);
     const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
@@ -2135,8 +2177,8 @@ std::optional<LastFilter> runShear(QWidget* parent, Session* session)
     const img::Rect frame = frameOf(session);
     const auto r = runFilter(dlg, session, QObject::tr("Cisaillement"), [curve, undefined, frame] {
         const auto pts = curve->points;
-        const bool wrap = undefined.index() == 0;
-        return Fn([pts, wrap, frame](img::FloatImage& px, int w, int h, int x0, int y0) { img::shear(px, w, h, frame.translated(-x0, -y0), pts, wrap); }, img::FilterReach::Canvas, kChannels);
+        const bool wrap = undefined.index() == 0, natural = curve->natural;
+        return Fn([pts, wrap, natural, frame](img::FloatImage& px, int w, int h, int x0, int y0) { img::shear(px, w, h, frame.translated(-x0, -y0), pts, wrap, natural); }, img::FilterReach::Canvas, kChannels);
     });
     if (r) remember(QStringLiteral("shearUndefined"), undefined.index());
     return r;

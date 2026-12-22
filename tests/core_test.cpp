@@ -11192,6 +11192,12 @@ static void testFilters()
     sh[0] = 1;
     img::shear(sh, 8, 2, {0, 0, 8, 2}, {{0, 0.5f}, {1, 0.5f}}, true);
     CHECK(sh[2 * 4] > 0.9f && sh[0] < 0.1f);
+    // La courbe des actions de Photoshop : la même droite par deux points, et des demi-hauteurs au lieu de demi-largeurs
+    sh = flat(8, 4, 0, 0, 0);
+    sh[0] = 1;
+    img::shear(sh, 8, 4, {0, 0, 8, 4}, {{0, 0.5f}, {1, 0.5f}}, true, true);
+    CHECK(sh[1 * 4] > 0.9f && sh[0] < 0.1f);
+    CHECK(std::abs(img::shearCurveAt({{0, 0}, {0.5f, 1}, {1, 0}}, 0.25f, true) - 0.6875f) < 1e-4f);
     FloatImage zz = flat(9, 9, 0.6f, 0.6f, 0.6f);
     img::zigzag(zz, 9, 9, {0, 0, 9, 9}, 50, 5, img::ZigZagStyle::PondRipples);
     CHECK(std::abs(zz[(4 * 9 + 2) * 4] - 0.6f) < 1e-4f);
@@ -16728,7 +16734,9 @@ static void testActionsAtn()
         CHECK(o.kind == Op::Kind::Select && o.v == (std::array<double, 6>{0, 1, 2, 5, 9, 0}));
         CHECK(op(item("Mk  ", object().with("null", ref("Clss", {"SnpS"})).with("Usng", Value::enumeration("HstS", "MrgL")))).v[0] == 1);
         // Un réglage de plus, ou un contenu qu'Imagine ne sait pas : gardé
-        CHECK(one(item("Fl  ", object().with("Usng", Value::enumeration("FlCn", "Ptrn")))).values.empty() && report.kept.size() == 1);
+        CHECK(one(item("Fl  ", object().with("Usng", Value::enumeration("FlCn", "Hstr")).with("Autre", Value::boolean(true)))).values.empty() && report.kept.size() == 1);
+        o = op(item("Fl  ", object().with("Usng", Value::enumeration("FlCn", "Ptrn")))); // sans nom : le motif courant
+        CHECK(o.kind == Op::Kind::Fill && o.v[0] == 'p' && o.text.empty());
         CHECK(one(item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("Autre", Value::boolean(true))))))).values.empty());
         CHECK(op(item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("PrsT", Value::boolean(true))))))).kind == Op::Kind::Lock);
 
@@ -16798,6 +16806,88 @@ static void testActionsAtn()
         const auto style = atn::style(o);
         CHECK(o.kind == Op::Kind::Style && style && style->items.size() == 1 && style->items[0].distance == 7);
         CHECK(one(item("setd", effects(true))).values.empty());
+
+        // L'éclairage global voyage avec le style ; une ombre qui ne dit que sa distance prend les autres réglages de Photoshop
+        {
+            Descriptor shadow("DrSh"), fx("Lefx");
+            shadow.with("enab", Value::boolean(true)).with("Dstn", px(4)).with("blur", px(2));
+            fx.with("gagl", Value::unit("#Ang", 45)).with("DrSh", Value::obj(shadow));
+            const auto target = [&](Descriptor d) { return object().with("null", refs({{"prop", "Prpr", "Lefx"}, {"Enmr", "Lyr ", "Trgt"}})).with("T   ", Value::obj(std::move(d))); };
+            o = op(item("setd", target(fx)));
+            const auto partial = atn::style(o);
+            CHECK(o.kind == Op::Kind::Style && o.v[0] == 1 && o.v[1] == 45 && o.v[2] == 0);
+            CHECK(partial && partial->items.size() == 1 && partial->items[0].blend == BlendMode::Multiply && std::abs(partial->items[0].opacity - 0.75f) < 0.01f);
+            fx.items.front().second = Value::unit("#Ang", 900);
+            CHECK(one(item("setd", target(fx))).values.empty());
+        }
+
+        // Perspective d'une transformation, en % par point
+        const auto tilted = [&](const char* unit) { return item("Trnf", object().with("null", layer).with("Usng", offset(unit, 0.5, -0.25))); };
+        o = op(tilted("#Prc"));
+        CHECK(o.kind == Op::Kind::Transform && o.v[0] == 100 && o.text == "0.5;-0.25");
+        CHECK(one(tilted("#Pxl")).values.empty());
+
+        // Pixels copiés avec un décalage, image fusionnée appliquée au calque
+        o = op(item("copyEvent", object().with("null", selection).with("T   ", offset("#Prc", 10, -5))));
+        CHECK(o.kind == Op::Kind::CopySelected && o.v[0] == 10 && o.v[1] == -5 && o.v[2] == Op::Percent);
+        const auto merged = [&](Descriptor more) { return item("applyImageEvent", object().with("With", Value::obj(std::move(more.with("T   ", refs({{"Enmr", "Chnl", "RGB "}, {"Enmr", "Lyr ", "Mrgd"}})))))); };
+        CHECK(op(merged(object())).kind == Op::Kind::ApplyMerged);
+        CHECK(one(merged(object().with("Opct", Value::unit("#Prc", 50)))).values.empty()); // une opacité : gardée
+
+        // Opérations : une nouvelle couche ou une sélection ; un mode où l'ordre compte est gardé
+        const auto calculation = [&](const char* mode) {
+            return Value::obj(std::move(Descriptor("Clcl").with("T   ", refs({{"Enmr", "Chnl", "Rd  "}, {"Enmr", "Lyr ", "Mrgd"}})).with("Clcl", Value::enumeration("Clcn", mode)).with("Src2", refs({{"name", "Chnl", "Bord"}}))));
+        };
+        o = op(item("setd", object().with("null", selection).with("T   ", calculation("Mltp"))));
+        CHECK(o.kind == Op::Kind::Calculation && o.v[0] == double(BlendMode::Multiply) && o.v[1] == 1);
+        const auto [first, second] = atn::parted(o.text);
+        CHECK(atn::calculationSource(first) && atn::calculationSource(first)->kind == atn::CalculationInput::Kind::Merged && atn::calculationSource(first)->color == 0);
+        CHECK(atn::calculationSource(second) && atn::calculationSource(second)->name == "Bord");
+        CHECK(!atn::calculationSource("") && !atn::calculationSource("m7") && !atn::calculationSource("c"));
+        CHECK(one(item("setd", object().with("null", selection).with("T   ", calculation("HrdL")))).values.empty());
+
+        // Dégradé tracé, du premier plan à l'arrière-plan
+        const auto gradient = [&](const char* last) {
+            const auto stop = [](const char* color, int at) { return Value::obj(std::move(Descriptor("Clrt").with("Type", Value::enumeration("Clry", color)).with("Lctn", Value::integer(at)).with("Mdpn", Value::integer(50)))); };
+            return item("gradientClassEvent", object().with("From", offset("#Prc", 10, 20)).with("T   ", offset("#Prc", 90, 80)).with("Type", Value::enumeration("GrdT", "Rdl ")).with("Dthr", Value::boolean(true))
+                                                  .with("With", Value::listOf({stop("FrgC", 0), stop(last, 4096)})));
+        };
+        o = op(gradient("BckC"));
+        CHECK(o.kind == Op::Kind::Gradient && o.v == (std::array<double, 6>{10, 20, 90, 80, Op::Percent + 10.0 * static_cast<int>(GradientType::Radial), 1}));
+        CHECK(one(gradient("UsrS")).values.empty());
+
+        // Fusion conditionnelle, liens, sélection étendue, palette Exacte
+        const auto ranges = [&](double white) {
+            Descriptor b("Blnd");
+            b.with("Chnl", ref("Enmr", {"Chnl", "Chnl", "Gry "}));
+            const char* keys[] = {"SrcB", "Srcl", "SrcW", "Srcm", "DstB", "Dstl", "DstW", "Dstt"};
+            const double at[] = {10, 20, white, 255, 0, 0, 255, 255};
+            for (size_t k = 0; k < 8; ++k) b.with(keys[k], Value::integer(static_cast<int>(at[k])));
+            return item("setd", object().with("null", layer).with("T   ", Value::obj(std::move(Descriptor("Lyr ").with("Blnd", Value::listOf({Value::obj(b)}))))));
+        };
+        o = op(ranges(200));
+        CHECK(o.kind == Op::Kind::BlendIf && o.v[0] == 0 && o.text == "10;20;200;255;0;0;255;255");
+        CHECK(one(ranges(5)).values.empty());
+        o = op(item("Lnk ", object().with("null", layer).with("T   ", Value::listOf({refs({{"name", "Lyr ", "Ciel"}})}))));
+        CHECK(o.kind == Op::Kind::LinkLayers && o.text == "Ciel");
+        o = op(item("slct", object().with("null", refs({{"name", "Lyr ", "Ciel"}})).with("selectionModifier", Value::enumeration("selectionModifierType", "addToSelectionContinuous")).with("MkVs", Value::boolean(false))));
+        CHECK(o.kind == Op::Kind::SelectLayer && o.v[1] == 2);
+        const auto indexed = [&](Descriptor table) { return item("CnvM", object().with("T   ", Value::obj(std::move(table)))); };
+        CHECK(op(indexed(std::move(Descriptor("IndC").with("Plt ", Value::enumeration("ClrP", "Exct"))))).kind == Op::Kind::IndexedExact);
+        CHECK(one(indexed(std::move(Descriptor("IndC").with("Plt ", Value::enumeration("ClrP", "Exct")).with("Dthr", Value::enumeration("Dthr", "Dfsn"))))).values.empty());
+
+        // Ajout de bruit : l'ancienne quantité, sur 255
+        const auto noise = [&](const char* key, Value v) { return one(item("AdNs", object().with("Dstr", Value::enumeration("Dstr", "Gsn ")).with(key, std::move(v)).with("Mnch", Value::boolean(true)))); };
+        const ActionStep old = noise("Amnt", Value::integer(30)), now = noise("Nose", Value::unit("#Prc", 11.76));
+        CHECK(old.command == "filter.noise.addNoise" && !old.values.empty() && old.values == now.values);
+
+        // Cisaillement : les points de la grille de 128, d'un bord à l'autre
+        const auto shear = [&](int below) {
+            const auto point = [](int x, int y) { return Value::obj(std::move(Descriptor("Pnt ").with("Hrzn", Value::integer(x)).with("Vrtc", Value::integer(y)))); };
+            return one(item("Shr ", object().with("ShrP", Value::listOf({point(0, 2), point(32, below), point(-64, 120)})).with("UndA", Value::enumeration("UndA", "WrpA")).with("ShrS", Value::integer(0)).with("ShrE", Value::integer(2))));
+        };
+        CHECK(shear(64).command == "filter.distort.shear" && shear(64).values.size() == 4 && shear(64).values[1].starts_with("l:n;0;0;0.49") && shear(64).values[1].ends_with(";0.5;1;-1"));
+        CHECK(shear(1).values.empty());
 
         // Enregistrer sous : un chemin de ce système et un format connu
         const auto path = [](const std::string& where) {
@@ -16921,6 +17011,11 @@ static void testActionsAtn()
         s = atn::imageSize(one(item("ImgS", object().with("Rslt", Value::unit("#Rsl", 144)).with("Intr", Value::enumeration("Intp", "Bcbc")))).values);
         to = atn::resolve(*s, 400, 300, 72);
         CHECK(to.width == 800 && to.height == 600 && to.resolution == 144);
+        // L'interpolation seule ne change rien
+        s = atn::imageSize(one(item("ImgS", object().with("Intr", Value::enumeration("Intp", "Bcbc")))).values);
+        CHECK(s.has_value());
+        to = atn::resolve(*s, 401, 300, 72);
+        CHECK(to.width == 401 && to.height == 300 && to.resolution == 72);
         // Zone de travail : sans ancrage en haut à gauche ; une seule clé, l'autre axe au centre
         auto c = atn::canvasSize(one(item("CnvS", object().with("Rltv", Value::boolean(true)).with("Wdth", px(20)).with("Hght", px(10)))).values);
         CHECK(c && atn::resolve(*c, 100, 100) == (Rect{0, 0, 120, 110}));

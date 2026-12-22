@@ -36882,6 +36882,68 @@ private slots:
                 QVERIFY(panel->playSteps({op({.kind = Op::Kind::DeleteLayer, .text = "Verre"}), op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Lumière"})}));
             }
 
+            // Copie décalée, perspective, image fusionnée, opérations, dégradé, fusion conditionnelle, liens, sélection étendue
+            {
+                const int kept = t->doc().layerCount();
+                QVERIFY(panel->playSteps({
+                    step("layer.new.layer", {img::atn::value(Op{.kind = Op::Kind::NewLayer, .v = {double(img::BlendMode::Normal), 100}, .text = "Essai"}), "l:Essai"}),
+                    op({.kind = Op::Kind::Color, .v = {0, 0, 1, 0}}),
+                    op({.kind = Op::Kind::Select, .v = {0, 10, 10, 20, 20}}),
+                    op({.kind = Op::Kind::Fill, .v = {'f', 100, double(img::BlendMode::Normal), 0}}),
+                    op({.kind = Op::Kind::CopySelected, .v = {50, 0, Op::Percent}}),
+                    step("select.deselect"),
+                }));
+                QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+                const int here = t->doc().active();
+                QCOMPARE(at(here, 15, 15), (img::Rgba8{0, 255, 0, 255}));
+                QCOMPARE(at(here, 45, 15), (img::Rgba8{0, 255, 0, 255}));
+                QCOMPARE(at(here, 30, 15).a, uint8_t(0));
+                // 1 % par point autour du centre du contenu (30, 15) : le bord gauche s'étire, le droit se tasse
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::Transform, .v = {100, 100, 0, 0, 0, 0}, .text = "1;0"})}));
+                QVERIFY(asked.isEmpty());
+                const QRect bent = toQRect(img::contentBounds(t->doc().layer(here)));
+                QVERIFY2(bent.left() < 6 && bent.right() < 49 && bent.right() > 40, qPrintable(QStringLiteral("%1 %2").arg(bent.left()).arg(bent.right())));
+
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::ApplyMerged})}));
+                QCOMPARE(at(here, 20, 18), (img::Rgba8{255, 0, 0, 255})); // le rouge du calque du dessous
+                QVERIFY(panel->playSteps({
+                    op({.kind = Op::Kind::Calculation, .v = {double(img::BlendMode::Multiply), 0, 1, 0}, .text = img::atn::joined("m0", "m0")}),
+                }));
+                QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+                QCOMPARE(t->doc().channels.size(), size_t(2));
+                QCOMPARE(t->doc().channels[1].plane.value(20, 18), uint8_t(255));
+                QVERIFY(panel->playSteps({
+                    op({.kind = Op::Kind::DeleteChannel, .text = t->doc().channels[1].name}),
+                    op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Essai"}),
+                    op({.kind = Op::Kind::DefaultColors}),
+                    op({.kind = Op::Kind::Gradient, .v = {0, 0, 100, 0, Op::Percent, 0}}),
+                    op({.kind = Op::Kind::BlendIf, .v = {0}, .text = "10;20;200;255;0;0;255;255"}),
+                    op({.kind = Op::Kind::LinkLayers, .text = "Lumière"}),
+                }));
+                QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+                QVERIFY(at(here, 2, 30).r < 40 && at(here, 57, 30).r > 215 && at(here, 57, 30).a == 255);
+                const auto& range = t->doc().layer(here).advanced.blendIf[0][0];
+                QVERIFY(range.black[0] == 10 && range.black[1] == 20 && range.white[0] == 200 && range.white[1] == 255);
+                QVERIFY(t->doc().layer(here).link != 0);
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::SelectLayer, .v = {Op::Named, 1}, .text = "Lumière"})}));
+                QCOMPARE(t->doc().selectedLayers().size(), size_t(2));
+
+                // Cisaillement : les points de l'étape remplissent la courbe de la boîte, et l'image glisse d'un quart de hauteur
+                QVERIFY(panel->playSteps({
+                    op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Essai"}),
+                    step("filter.distort.shear", {"-", "l:n;0;0.5;1;0.5", "b:1", "b:0"}, true),
+                }));
+                QVERIFY2(asked.isEmpty(), qPrintable(asked.join(QLatin1Char('\n'))));
+                QVERIFY2(at(here, 5, 30).r > 150 && at(here, 18, 30).r < 60, qPrintable(QStringLiteral("%1 %2").arg(at(here, 5, 30).r).arg(at(here, 18, 30).r)));
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::DeleteLayer, .text = "Essai"}), op({.kind = Op::Kind::SelectLayer, .v = {Op::Named}, .text = "Lumière"})}));
+                QCOMPARE(t->doc().layerCount(), kept);
+
+                CanvasWidget* flat = w.newDocument(20, 20, true);
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::IndexedExact})}));
+                QVERIFY(asked.isEmpty() && flat->session()->doc().color.format.mode == img::ColorMode::Indexed);
+                QVERIFY(panel->playSteps({op({.kind = Op::Kind::Close, .v = {0}})}));
+            }
+
             // Un .atn ne dit que le nom : il va dans son champ. Désélectionner sans sélection ne se plaint pas.
             const auto named = [&step](const char* id, std::vector<std::string> v) { return step(id, std::move(v), true); };
             QVERIFY(panel->playSteps({named("layer.new.group", {"l:Dossier"}), step("select.deselect"), named("layer.duplicate", {"l:Double"}), op({.kind = Op::Kind::DeleteLayer, .text = "Double"}),

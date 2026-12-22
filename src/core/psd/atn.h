@@ -58,7 +58,7 @@ std::optional<CanvasSize> canvasSize(const std::vector<std::string>& values);
 struct Op {
     enum class Kind : uint8_t {
         SetLayer,    // calque actif : text (nom, vide : inchangé), v[0] opacité en % (−1 : inchangée), v[1] mode (−1 : inchangé)
-        SelectLayer, // v[0] : Pick ; text : nom
+        SelectLayer, // v[0] : Pick ; v[1] : 1 ajouté à la sélection, 2 avec les calques entre les deux ; text : nom
         ShowLayer,   // v[0] : 1 affiché, 0 masqué
         SetAdjustment, // calque de réglage actif : text, valeur « x:adj= »
         Fill,        // v[0] contenu (« f » premier plan, « b » arrière-plan, « w », « k », « g », « c » couleur et « p » motif de text), v[1] opacité, v[2] mode, v[3] zones transparentes gardées
@@ -84,8 +84,8 @@ struct Op {
         GuideLayout,      // v[0], v[1] : colonnes et gouttière ; v[2], v[3] : rangées ; v[4] : 1 remplace ; v[5] : Unit
         Group,            // Associer les calques ; text : nom
         Crop,             // v[0..3] : haut, gauche, bas, droite ; v[4] angle du cadre ; v[5] : 1 supprime les pixels rognés
-        Transform,        // v[0], v[1] échelles en % ; v[2] angle ; v[3], v[4] décalage ; v[5] : TransformFlags
-        Style,            // effets du calque actif ; text : leur descripteur en base 64
+        Transform,        // v[0], v[1] échelles en % ; v[2] angle ; v[3], v[4] décalage ; v[5] : TransformFlags ; text : « h;v », perspective en % par point
+        Style,            // effets du calque actif ; text : leur descripteur en base 64 ; éclairage global : angle v[1] si v[0], altitude v[3] si v[2]
         LayerFill,        // v[0] : opacité du fond en %
         Lock,             // v[0] : verrous concernés ; v[1] : leur valeur (img::Lock)
         Stroke,           // v[0] épaisseur, v[1] 0 intérieur, 1 centre, 2 extérieur, v[2] opacité, v[3] mode, v[4] transparence gardée ; text : couleur
@@ -104,10 +104,18 @@ struct Op {
         TextWarp,         // v[0] : WarpStyle, v[1] : 1 vertical, v[2..4] : inflexion et distorsions
         NewText,          // text : le contenu (base 64 du descripteur)
         Save,             // v[0] : 1 une copie ; v[1] : 1 text est un dossier ; v[2] : qualité JPEG (−1 : absente) ; text : chemin, extension (joined)
-        ScreenView,       // text : commande d'affichage
-        Last = ScreenView
+        ScreenView,       // text : commande d'affichage, ou panneau à montrer ou masquer
+        CopySelected,     // les pixels sélectionnés, copiés dans leur calque ; v[0], v[1] : décalage ; v[2] : Unit
+        DuplicateLayer,   // text : nom, vide : proposé
+        ApplyMerged,      // Appliquer une image : la composite fusionnée remplace le calque
+        Calculation,      // Opérations ; v[0] : BlendMode, -1 Ajout ; v[1] : 1 une sélection, 0 une couche ; v[2] échelle, v[3] décalage ; text : les deux sources (joined, voir calculationSource)
+        Gradient,         // v[0..3] : début et fin (x, y) ; v[4] : Unit + 10 × GradientType ; v[5] : 1 tramé, 2 inversé
+        BlendIf,          // v[0] : 0 gris, 1 à 3 rouge, vert, bleu ; text : les huit bornes (ce calque, puis dessous : noir et blanc)
+        LinkLayers,       // le calque actif et celui de text
+        IndexedExact,     // Couleurs indexées, palette Exacte
+        Last = IndexedExact
     };
-    enum Pick { Named, Front, Back, Above, Below };
+    enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };
     enum Source { Channel, Transparency, Target, Composite, LayerMask };
@@ -131,8 +139,17 @@ std::optional<FillContent> fill(const Op& o);
 struct NewText {
     TextContent text;       // tailles en points, matrice à poser
     double x = 0, y = 0;    // ancre, en pourcentage du document
+    double scaleX = 1, scaleY = 1;
 };
 std::optional<NewText> newText(const Op& o);
+// Source d'une opération : « t » la couche ciblée, « m » et son rang une couleur de l'image fusionnée, « c » et son nom une
+// couche alpha
+struct CalculationInput {
+    enum class Kind { Target, Merged, Channel } kind = Kind::Target;
+    int color = 0;
+    std::string name;
+};
+std::optional<CalculationInput> calculationSource(const std::string& text);
 // Nom d'un ensemble ou d'une action livrés par Adobe : « $$$/chemin=Nom » se montre « Nom »
 std::string shownName(const std::string& name);
 // Rang de Photoshop (0 : l'arrière-plan) → place d'arrivée du calque i, -1 : impossible
