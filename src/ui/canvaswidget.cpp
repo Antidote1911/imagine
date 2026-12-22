@@ -1453,7 +1453,10 @@ void CanvasWidget::paintBrushCursor(QPainter& p)
     }
     const img::BrushSettings& b = tools_->activeBrush();
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
-    const double diameter = block ? 16.0 : std::max(2.0, b.size * zoom_);
+    // Une pointe ronde lissée suit la largeur mesurée ; le Crayon et la Gomme en mode Crayon ou Pavé, leur taille
+    const bool aliased = tools_->tool == Tool::Pencil || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Pencil);
+    const bool ring = tools_->painting() && !block && !aliased && !b.square && !b.tip;
+    const double diameter = block ? 16.0 : std::max(2.0, (ring ? 2 * img::brushRingRadius(b.size, b.hardness, b.roundness >= 1 && b.angle == 0) : b.size) * zoom_);
     const double radius = diameter / 2;
     QTransform place;
     place.translate(lastPos_.x(), lastPos_.y());
@@ -1528,6 +1531,11 @@ bool CanvasWidget::paintCursorBlocked() const
 {
     const auto tool = tools_->tool;
     const auto mode = session_->doc().color.format.mode;
+    // Les pixels d'un groupe ou d'un plan de travail ne se peignent pas ; son masque, si (PhotoCraft #13090)
+    if ((tools_->painting() && tool != Tool::AdjustmentBrush) || tool == Tool::PaintBucket || tool == Tool::MagicEraser || tool == Tool::RedEye) {
+        const img::Layer* active = session_->doc().activeLayer();
+        if (active && active->group && !session_->grayTarget() && !session_->editingFilterMask()) return true;
+    }
     // Densité et Goutte d'eau refusent Couleurs indexées et Bitmap : le pointeur le dit avant l'appui (PhotoCraft #12817) ;
     // non mesuré pour la Netteté et le Doigt
     if ((tool == Tool::Dodge || tool == Tool::Burn || tool == Tool::Sponge || tool == Tool::Blur) &&
@@ -1688,6 +1696,35 @@ static QCursor countCursor(bool hit, bool alt)
     return hit ? (alt ? remove : move) : add;
 }
 
+// Au-dessus d'une sélection que le glisser déplacerait : une flèche et un petit rectangle en pointillés (PhotoCraft #12572)
+static QCursor outlineCursor()
+{
+    static const QCursor made = [] {
+        QPixmap icon(32, 32);
+        icon.fill(Qt::transparent);
+        QPainter p(&icon);
+        for (const int offset : {1, 0}) {
+            const QColor ink = offset ? Qt::black : Qt::white;
+            p.drawPixmap(offset, offset, icons::pixmap(QStringLiteral("mouse-pointer-2"), 21, ink));
+            QPen dashes(ink, 1);
+            dashes.setDashPattern({2, 2});
+            p.setPen(dashes);
+            p.drawRect(QRectF(16.5 + offset, 18.5 + offset, 12, 9));
+        }
+        p.end();
+        return QCursor(icon, 3, 3);
+    }();
+    return made;
+}
+
+bool CanvasWidget::overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
+{
+    if (!outlineTool() || polygon_ || opFor(mods) != img::Mask::Op::Replace || !session_->doc().hasSelection()) return false;
+    const img::Document& doc = session_->doc();
+    const int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
+    return doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128;
+}
+
 void CanvasWidget::updateCursorShape()
 {
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
@@ -1731,6 +1768,9 @@ void CanvasWidget::updateCursorShape()
     } else if (tools_->tool == Tool::Crop) {
         // pendant le glissement, le curseur ne change pas
     }
+    // Pendant le glisser du contour, les rectangles et ellipses de sélection montrent la flèche seule (PhotoCraft #18122)
+    else if (drag_ == Drag::MoveOutline && (tools_->tool == Tool::RectMarquee || tools_->tool == Tool::EllipseMarquee)) setCursor(Qt::ArrowCursor);
+    else if (drag_ == Drag::MoveOutline || (drag_ == Drag::None && hover_ && overOutline(toDoc(lastPos_), mods_))) setCursor(outlineCursor());
     else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
     else if (tools_->tool == Tool::PaintBucket) setCursor(QCursor(icons::pixmap(QStringLiteral("paint-bucket"), 22, Qt::white), 3, 19));
     else if (tools_->tool == Tool::MagicWand) setCursor(QCursor(icons::pixmap(QStringLiteral("wand"), 22, Qt::white), 14, 8)); // l'étincelle
@@ -2065,7 +2105,6 @@ void CanvasWidget::endBirdsEye(bool restore)
         emit zoomChanged(zoom_);
     }
     update();
-    emit zoomChanged(zoom_);
     emit viewChanged();
 }
 
@@ -2122,10 +2161,10 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     name[0] = name[0].toLower();
     const QString text = tr("Impossible d'utiliser l'%1, car %2.").arg(name, reason); // « l'outil Pinceau »
     // Le Dégradé dynamique, le Crayon (sauf contenu d'un réglage), la Gomme non verrouillée et Retirer masqué gardent
-    // la barre d'état, comme dans PhotoCraft
+    // la barre d'état, comme dans PhotoCraft ; un groupe affiché alerte le Crayon et la Gomme aussi (#13090)
     // Sans calque actif, PhotoCraft refuse le trait dans la barre d'état
-    const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content) ||
-                        (tool == Tool::Eraser && why != Refusal::Locked) || (tool == Tool::Remove && why != Refusal::Locked);
+    const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content && why != Refusal::Group) ||
+                        (tool == Tool::Eraser && why != Refusal::Locked && why != Refusal::Group) || (tool == Tool::Remove && why != Refusal::Locked);
     if (status) emit message(text);
     else emit refused(text);
 }
@@ -2188,15 +2227,14 @@ bool CanvasWidget::moveStandIn(Qt::KeyboardModifiers mods) const
 }
 
 // L'appui de l'outil Déplacement
-void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool standIn)
+void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn)
 {
     // Options de transf. : une poignée du cadre lance la transformation manuelle, qui prend le geste
+    // au premier mouvement (PhotoCraft #25468)
     if (!standIn && tools_->move.transformControls && moveControlAt(pos) >= 0) {
-        emit freeTransformRequested();
-        if (isTransforming()) {
-            pointerPress(pos, pressure, button, mods, false);
-            return;
-        }
+        moveControl_ = moveControlAt(pos);
+        drag_ = Drag::MoveControl;
+        return;
     }
     const img::Document& doc = session_->doc();
     const QPointF d = toDoc(pos);
@@ -2355,7 +2393,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (!carrySampler && moveStandIn(mods)) {
         pressDoc_ = currentDoc_ = toDoc(pos);
         pressMods_ = mods_ = mods & ~Qt::ControlModifier;
-        movePress(pos, pressure, button, mods & ~Qt::ControlModifier, true);
+        movePress(pos, mods & ~Qt::ControlModifier, true);
         return;
     }
     if (ToolState::typeTool(tools_->tool) && textPress(pos, mods)) return;
@@ -2458,7 +2496,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
 
     if (tools_->tool == Tool::Move && !isTransforming()) {
-        movePress(pos, pressure, button, mods, false);
+        movePress(pos, mods, false);
         return;
     }
 
@@ -2515,16 +2553,13 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
 
     // Outils de sélection en mode « Nouvelle sélection », sans touche : glisser à l'intérieur de la sélection
     // déplace son contour (Photoshop)
-    if (outlineTool() && !polygon_ && opFor(mods) == img::Mask::Op::Replace && session_->doc().hasSelection()) {
-        const img::Document& doc = session_->doc();
-        const int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
-        if (doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128) {
-            outlineStart_ = doc.selection();
-            moveBounds_ = outlineStart_.bounds();
-            moved_ = {};
-            drag_ = Drag::MoveOutline;
-            return;
-        }
+    if (overOutline(docPos, mods)) {
+        outlineStart_ = session_->doc().selection();
+        moveBounds_ = outlineStart_.bounds();
+        moved_ = {};
+        drag_ = Drag::MoveOutline;
+        updateCursorShape();
+        return;
     }
 
     if (tools_->tool == Tool::Ruler) {
@@ -2589,7 +2624,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::Artboard) {
-        artboardPress(pos, pressure, mods);
+        artboardPress(pos, mods);
         return;
     }
     if (tools_->tool == Tool::Frame) {
@@ -2755,7 +2790,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         img::Mask::Op op = opFor(mods);
         // Hors de l'image, un clic simple désélectionne ; sans sélection, retirer ou croiser en fait une nouvelle (PhotoCraft)
         if (!session_->docRect().contains(at)) {
-            if (op == img::Mask::Op::Replace) dropSelection();
+            if (op != img::Mask::Op::Replace) return;
+            // Chaque clic compte pour une étape, même sans sélection (PhotoCraft #12572)
+            if (session_->doc().hasSelection()) dropSelection();
+            else session_->commit(tr("Désélectionner"));
             return;
         }
         const auto selected = [this] { return session_->doc().hasSelection() && !session_->doc().selection().empty(); };
@@ -2811,10 +2849,18 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if ((tools_->painting() || fills) && !layer->hasPixels() &&
         !session_->grayTarget()) { // une couche alpha ciblée se peint quel que soit le calque
         const bool shown = session_->doc().shown(session_->doc().active());
+        if (shown && layer->group && tools_->tool == Tool::Remove && !tools_->remove.allLayers) {
+            emit refused(tr("Le calque cible n'est pas pris en charge. Créez un nouveau calque, sélectionnez Échantillonner tous les calques, puis réessayez."));
+            return;
+        }
+        // Le Correcteur ne nomme le groupe comme source que s'il en lit les pixels : Echantillonnée, Calque actif et un point
+        // défini dans la source de duplication active (PhotoCraft #13090)
+        const bool healsGroup = tools_->tool == Tool::Healing && !tools_->heal.usePattern && tools_->heal.sample == CloneSample::Current &&
+                                tools_->clone.slot().source && tools_->clone.slot().owner;
         refuse(tools_->tool, !shown                                   ? Refusal::Hidden
                              : !layer->group                          ? Refusal::Content
                              : tools_->tool == Tool::ColorReplacement ? Refusal::TargetGroup
-                             : tools_->tool == Tool::CloneStamp       ? Refusal::SourceGroup
+                             : tools_->tool == Tool::CloneStamp || healsGroup ? Refusal::SourceGroup
                                                                       : Refusal::Group);
         return;
     }
@@ -3222,7 +3268,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     if (strokeErases_ && tools_->eraserMode == EraserMode::Block) {
         // Pavé : 16 pixels d'écran, quel que soit le zoom ; taille, opacité, flux et pression ne comptent pas
         brush.square = true;
-        brush.size = static_cast<float>(std::max(1.0, 16.0 / zoom_));
+        brush.size = img::blockEdge(zoom_, devicePixelRatioF());
         brush.pressureSize = brush.pressureFlow = false;
         brush.spacing = std::max(0.01f, 1 / brush.size); // pixel par pixel : bords droits, carré entier au bout (#17666)
     }
@@ -3242,6 +3288,15 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         const bool bitmap = dc.format.mode == img::ColorMode::Bitmap;
         const bool unmeasured = brush.mode == img::BlendMode::Dissolve || (bitmap && (brush.mode == img::BlendMode::Darken || brush.mode == img::BlendMode::Lighten));
         brush.opacitySwitch = !unmeasured && (bitmap || dc.format.mode == img::ColorMode::Indexed);
+    }
+    // Pinceau dans les mêmes modes : Produit (et Obscurcir et Derrière en Couleurs indexées) peint comme Normal, et le trait
+    // agit au seuil de 50 % (PhotoCraft #17602, #17604, #19259)
+    if (tools_->tool == Tool::Brush && !strokeErases_ && !mask && session_->allColorsTargeted() &&
+        (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
+        using enum img::BlendMode;
+        const bool indexed = dc.format.mode == img::ColorMode::Indexed;
+        if (brush.mode == Multiply || (indexed && (brush.mode == Darken || brush.mode == Behind))) brush.mode = Normal;
+        img::thresholdBrush(brush);
     }
     // La Forme d'historique en Couleurs indexées et en Bitmap agit au seuil : un disque net, rien sous 50 % d'opacité, les
     // pixels entiers de la source au-dessus. Un clic simple ignore un flux sous 100 % ; un trait garde alors le mélange, faute
@@ -3748,8 +3803,20 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         lastPos_ = pos;
         return;
     }
+    if (drag_ == Drag::MoveControl) {
+        if (pos == lastPos_) return;
+        // Un calque verrouillé : une seule alerte, et le geste s'arrête là
+        const QPointF from = lastPos_;
+        const Qt::KeyboardModifiers pressed = pressMods_;
+        drag_ = Drag::None;
+        emit freeTransformRequested();
+        if (!isTransforming()) return;
+        pointerPress(from, pressure, Qt::LeftButton, pressed, false);
+        if (drag_ == Drag::None) return;
+    }
     switch (drag_) {
     case Drag::EditBox: return; // traité plus haut
+    case Drag::MoveControl: return;
     case Drag::BrushResize: lastPos_ = pos; resizeBrush(pos, mods); return;
     case Drag::ColorHud: pickHud(pos); break;
     case Drag::TextBox:
@@ -4042,7 +4109,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     lastPos_ = pos;
     pressure_ = pressure;
-    if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_)) && drag_ == Drag::None) updateCursorShape();
+    if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     syncObjectFinder();
     updateHoverOutline();
     if (!edgeTimer_.isActive() && scrollsAtEdge() && !edgeDepth(viewRotation().map(pos)).isNull()) {
@@ -4069,6 +4136,7 @@ bool CanvasWidget::scrollsAtEdge() const
                (cropPart_ == CropMove && tools_->crop.classic) ||
                (cropPart_ < CropMove && (tools_->crop.classic || !tools_->crop.autoCenter));
     case Drag::Pan:
+    case Drag::MoveControl:
     case Drag::Zoom:
     case Drag::Rotate:
     case Drag::Pick:
@@ -7090,6 +7158,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(true);
+    if ((e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt) && outlineTool() && drag_ == Drag::None) { // Maj, Alt : plus de contour à déplacer
+        mods_.setFlag(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier, true);
+        updateCursorShape();
+    }
     if ((drag_ == Drag::BrushResize || drag_ == Drag::ColorHud) && e->key() == Qt::Key_Escape) { // les valeurs atteintes restent
         gestureRelease();
         return;
@@ -7376,6 +7448,10 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() & ~Qt::ControlModifier);
         return;
+    }
+    if ((e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt) && !e->isAutoRepeat() && outlineTool() && drag_ == Drag::None) {
+        mods_.setFlag(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier, false);
+        updateCursorShape();
     }
     selectionBrushModifier(e->key(), false);
     if (e->key() == Qt::Key_Alt && !e->isAutoRepeat() && drag_ == Drag::None && !freeform_.empty()) {

@@ -303,7 +303,7 @@ void CanvasWidget::artboardCursor(QPointF pos)
     else setCursor(Qt::CrossCursor);
 }
 
-void CanvasWidget::artboardPress(QPointF pos, double pressure, Qt::KeyboardModifiers mods)
+void CanvasWidget::artboardPress(QPointF pos, Qt::KeyboardModifiers mods)
 {
     const img::Document& d = session_->doc();
     const QPointF point = toDoc(pos);
@@ -322,7 +322,7 @@ void CanvasWidget::artboardPress(QPointF pos, double pressure, Qt::KeyboardModif
         if (label < 0 && !overContent(d, b, point)) {
             // Le même appui commence le geste de Déplacement dans la zone vide du plan.
             emit moveToolRequested();
-            if (tools_->tool == Tool::Move) movePress(pos, pressure, Qt::LeftButton, mods, false);
+            if (tools_->tool == Tool::Move) movePress(pos, mods, false);
             return;
         }
         session_->setActiveLayer(b);

@@ -1534,8 +1534,40 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(30, 50));
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(-10, 50));
         QVERIFY(d.hasSelection());
+        // Au-dessus de la sélection, une flèche qui déplace le contour ; ni à côté, ni avec Maj (PhotoCraft #12572)
+        const auto hover = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = at(x, y);
+            QEnterEvent enter(p, p, canvas->mapToGlobal(p));
+            QApplication::sendEvent(canvas, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QApplication::sendEvent(canvas, &move);
+            return canvas->cursor().hotSpot() == QPoint(3, 3) && canvas->cursor().shape() == Qt::BitmapCursor;
+        };
+        for (const Tool tool : {Tool::MagicWand, Tool::RectMarquee, Tool::EllipseMarquee, Tool::Lasso, Tool::PolygonLasso, Tool::MagneticLasso}) {
+            w.setTool(tool);
+            QVERIFY2(hover(30, 50), qPrintable(QStringLiteral("%1 : %2 (%3, %4)").arg(toolName(tool)).arg(int(canvas->cursor().shape())).arg(canvas->cursor().hotSpot().x()).arg(int(w.tools().selectionOp))));
+            QVERIFY(!hover(150, 50));
+            QVERIFY(!hover(30, 50, Qt::ShiftModifier));
+        }
+        // Pendant le glisser, le rectangle garde la flèche seule, le lasso son curseur
+        w.setTool(Tool::RectMarquee);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(30, 50));
+        QCOMPARE(canvas->cursor().shape(), Qt::ArrowCursor);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(30, 50));
+        s->combineSelection(img::Mask::rect(d.width(), d.height(), {0, 0, 100, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        w.setTool(Tool::Lasso);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(30, 50));
+        QCOMPARE(canvas->cursor().hotSpot(), QPoint(3, 3));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(30, 50));
+        s->combineSelection(img::Mask::rect(d.width(), d.height(), {0, 0, 100, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        w.setTool(Tool::MagicWand);
+        // Chaque clic hors de l'image est une étape, même quand rien n'est sélectionné
+        const int outside = s->history().count();
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(-10, 50));
         QVERIFY(!d.hasSelection());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(-10, 50));
+        QCOMPARE(s->history().count(), outside + 2);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Désélectionner"));
         QSettings().remove(QStringLiteral("magicWand/skipNoPixels"));
         {
             // Couche Bleu seule ciblée : la baguette ne compare que le bleu (PhotoCraft b040a945d8)
@@ -4040,6 +4072,7 @@ private slots:
         Session s(std::move(doc), QStringLiteral("Ouvrir"));
         const std::vector<QPoint> before{{1, 1}, {100, 100}};
         s.setSamplers(before);
+        QCOMPARE(s.history().count(), 2); // une étape par changement des points (PhotoCraft #11728)
         s.setSamplerMode(1, InfoPanel::Web);
         s.setSamplers(before);
         QCOMPARE(s.history().count(), 2); // ni pour le mode, ni sans changement
@@ -6986,7 +7019,9 @@ private slots:
             QPainter p(&overlay);
             canvas->paintOverlay(p, canvas->rect());
             p.end();
-            const QColor ring = overlay.pixelColor(center + QPoint(50, 0));
+            // L'anneau tombe à 49 ou 50 points du centre selon l'arrondi
+            QColor ring = overlay.pixelColor(center + QPoint(49, 0));
+            if (const QColor next = overlay.pixelColor(center + QPoint(50, 0)); next.alpha() > ring.alpha()) ring = next;
             return ring.alpha() < 120 ? -1 : ring.red() > 127 ? 1 : 0;
         };
         QCOMPARE(tone(), 1); // rouge sur le composite, anneau blanc
@@ -7059,7 +7094,11 @@ private slots:
         QVERIFY(near(bounds(), {-5, -20, 10, 12}));
         b.tip.reset();
         b.roundness = 1;
+        b.angle = 0;
+        b.hardness = 1;
         QVERIFY(near(bounds(), {-20, -20, 40, 40}));
+        b.hardness = 0; // douce : en dedans du bord nominal (PhotoCraft #25362)
+        QVERIFY(near(bounds(), {-14, -14, 28, 28}));
     }
 
     // Les pixels transparents du calque sortent de la sélection, sauf avec « Échantillonner tous les calques »
@@ -9959,7 +9998,14 @@ private slots:
         QVERIFY(slot.source);
         QVERIFY(preview() != without);
         src.deselectLayers();
-        QCOMPARE(preview(), without);
+        // Le curseur « interdit » d'un groupe cache l'anneau, pas celui sans calque : comparer à la même vue sans source
+        const auto bare = [&] {
+            const auto kept = std::exchange(slot.source, std::nullopt);
+            const QImage image = preview();
+            slot.source = kept;
+            return image;
+        };
+        QCOMPARE(preview(), bare());
         src.setActiveLayer(1);
         QCOMPARE(preview(), without);
 
@@ -10829,6 +10875,82 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({10, 10}).toPoint());
         QCOMPARE(s->doc().active(), top);
         QVERIFY(s->doc().layer(group).expanded);
+    }
+
+    // Options de transf. : un simple clic sur un coin, à 100 %, ouvre la boîte telle quelle ; ailleurs il faut glisser (PhotoCraft #25468)
+    void moveControlsClick()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({60, 50, 100, 80}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        canvas->zoomActual();
+        w.setTool(Tool::Move);
+        w.tools().move = {};
+        w.tools().move.transformControls = true;
+        const int steps = s->history().count();
+        const auto click = [&](double x, double y) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({x, y}).toPoint()); };
+        for (const QPointF corner : {QPointF(60, 50), QPointF(160, 50), QPointF(160, 130), QPointF(60, 130)}) {
+            click(corner.x(), corner.y());
+            QVERIFY(canvas->isTransforming());
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(!canvas->isTransforming());
+        }
+        click(60, 50);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().count(), steps); // rien n'a changé : pas d'étape
+        click(110, 50); // un côté
+        QVERIFY(!canvas->isTransforming());
+        canvas->zoomTo(2, canvas->rect().center());
+        click(60, 50);
+        QVERIFY(!canvas->isTransforming());
+        canvas->zoomActual();
+        canvas->setViewAngle(90);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->viewRotation().map(canvas->fromDoc({60, 50})).toPoint());
+        QVERIFY(!canvas->isTransforming());
+        canvas->setViewAngle(0);
+        // Un glisser prend la poignée, à tout zoom
+        canvas->zoomTo(2, canvas->fromDoc({110, 90}));
+        QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({160, 90}).toPoint());
+        QVERIFY(!canvas->isTransforming());
+        QTest::mouseMove(canvas, canvas->fromDoc({180, 90}).toPoint());
+        QVERIFY(canvas->isTransforming());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({180, 90}).toPoint());
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(s->history().count(), steps + 1);
+        const img::Rect wide = img::contentBounds(*s->doc().activeLayer());
+        QVERIFY(std::abs(wide.x + wide.w - 180) <= 1 && wide.y == 50 && wide.h == 80);
+        // L'arrière-plan verrouillé parmi les calques choisis : une seule alerte
+        canvas->zoomActual();
+        s->doc().layer(0).locks = img::LockAll;
+        s->selectAllLayers();
+        s->toggleLayerSelected(0);
+        if (!s->doc().isSelected(0)) s->toggleLayerSelected(0);
+        int alerts = 0;
+        const auto r = canvas->moveControlsRect();
+        QVERIFY(r);
+        QTimer dismiss;
+        connect(&dismiss, &QTimer::timeout, &dismiss, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++alerts;
+                box->accept();
+            }
+        });
+        dismiss.start(0);
+        w.statusBar()->clearMessage();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, r->topLeft().toPoint());
+        QTest::qWait(20);
+        QCOMPARE(alerts, 1);
+        QVERIFY(!canvas->isTransforming() && w.statusBar()->currentMessage().isEmpty());
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
     }
 
     void moveLayerMarquee()
@@ -32194,8 +32316,9 @@ private slots:
         QVERIFY(controls);
         controls->setChecked(true);
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(200, 10));
+        QTest::mouseMove(canvas, at(205, 10));
         QVERIFY(canvas->isTransforming());
-        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(200, 10));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(205, 10));
         canvas->cancelTransform();
         // Position verrouillée : refus avec un message, rien ne bouge
         d.layer(b).locks = img::LockPosition;
@@ -51272,7 +51395,7 @@ private slots:
         QCOMPARE(lib.at(base)->name, std::string("Encre"));
         QVERIFY(!lib.at(base)->capturesSize && !lib.at(base)->capturesToolSettings && !lib.at(base)->foreground);
         QCOMPARE(t.brushPreset(), std::string("Encre"));
-        // Depuis le panneau Formes : le nom suit la forme choisie et la taille ; tout est retenu, puis relu
+        // Depuis le panneau Formes : une pointe sans nom prend celui de la forme qui la porte ; tout est retenu, puis relu
         QVERIFY(ask(click(panel, "brushesCreate"), [&](NewBrushDialog& d) {
             [&] { QCOMPARE(d.findChild<QLineEdit*>(QStringLiteral("newBrushName"))->text(), QStringLiteral("Encre 37 1")); }();
             check(d, "newBrushSize")->setChecked(true);
@@ -51586,6 +51709,60 @@ private slots:
         QSettings().remove(key);
     }
 
+    // Pinceau en Couleurs indexées et Bitmap : seules les couleurs de la table, à pleine largeur ; le Produit y peint en
+    // Normal (PhotoCraft #19259). Gomme, forme Carré : 47 pixels à 33,33 % (#21054)
+    void thresholdTipWidths()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 50);
+        const auto dark = [&] {
+            int count = 0;
+            for (int x = 0; x < 200; ++x) count += s->doc().layer(0).pixels.pixel(x, 100).r == 0;
+            return count;
+        };
+        for (const img::ColorMode mode : {img::ColorMode::Indexed, img::ColorMode::Bitmap}) {
+            s->doc().color = img::DocumentColor{.format = {mode, img::SampleType::U8}};
+            if (mode == img::ColorMode::Indexed) {
+                img::ColorTable table;
+                table.colors = {{255, 255, 255}, {128, 128, 128}, {0, 0, 0}};
+                s->doc().color.table = std::make_shared<const img::ColorTable>(table);
+            }
+            s->doc().layer(0).pixels.fillRect({0, 0, 200, 200}, {255, 255, 255, 255});
+            s->notifyPixels(s->docRect());
+            w.setTool(Tool::Brush);
+            img::BrushSettings& b = w.tools().brush;
+            b = img::BrushSettings{};
+            b.size = 21;
+            b.hardness = 0;
+            b.pressureSize = false;
+            b.mode = img::BlendMode::Multiply;
+            w.tools().foreground = Qt::black;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({100.25, 100.25}).toPoint());
+            QCOMPARE(dark(), 21);
+            QCOMPARE(b.mode, img::BlendMode::Multiply); // le réglage de l'outil reste
+        }
+        CanvasWidget* wide = w.newDocument(600, 600, true);
+        Session* t = wide->session();
+        t->addLayer();
+        t->doc().activeLayer()->pixels.fillRect({0, 0, 600, 600}, {200, 0, 0, 255});
+        wide->zoomTo(1.0 / 3, wide->rect().center());
+        w.setTool(Tool::Eraser);
+        w.tools().eraserMode = EraserMode::Block;
+        QTest::mouseClick(wide, Qt::LeftButton, {}, wide->fromDoc({300, 300}).toPoint());
+        int gone = 0;
+        for (int x = 0; x < 600; ++x) gone += t->doc().activeLayer()->pixels.pixel(x, 300).a == 0;
+        QCOMPARE(gone, 47);
+        w.tools().eraserMode = EraserMode::Brush;
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        t->markSaved(QStringLiteral("/tmp/essai2.png"));
+        w.close();
+    }
+
     // Symétrie de peinture : menu du papillon (ordre de Photoshop), trait copié de l'autre côté de l'axe, radial à 4
     // segments, désactivation
     void paintSymmetry()
@@ -51828,6 +52005,34 @@ private slots:
         QCOMPARE(press(Tool::Dodge), QStringLiteral("alerte Impossible d'utiliser l'outil Éclaircir, car les pixels d'un groupe ne peuvent pas être modifiés sans fusionner le groupe."));
         QCOMPARE(press(Tool::CloneStamp), QStringLiteral("alerte Impossible d'utiliser l'outil Tampon de clonage, car la source est un groupe."));
         QCOMPARE(press(Tool::ColorReplacement), QStringLiteral("alerte Impossible d'utiliser l'outil Remplacement de couleur, car la cible est un groupe."));
+        // Curseur « interdit » sur un groupe, sauf si son masque est la cible ; le Crayon et la Gomme alertent aussi, le
+        // Correcteur nomme la source quand il en lit les pixels (PhotoCraft #13090)
+        const QString merged = QStringLiteral("alerte Impossible d'utiliser l'outil %1, car les pixels d'un groupe ne peuvent pas être modifiés sans fusionner le groupe.");
+        QCOMPARE(press(Tool::Pencil), merged.arg(QStringLiteral("Crayon")));
+        QCOMPARE(press(Tool::Eraser), merged.arg(QStringLiteral("Gomme")));
+        w.setTool(Tool::Remove);
+        w.tools().remove.allLayers = false;
+        QVERIFY(press(Tool::Remove).endsWith(QStringLiteral("Le calque cible n'est pas pris en charge. Créez un nouveau calque, sélectionnez Échantillonner tous les calques, puis réessayez.")));
+        w.setTool(Tool::Healing);
+        w.tools().heal.usePattern = false;
+        w.tools().heal.sample = CloneSample::Current;
+        w.tools().clone.slot().source.reset();
+        QCOMPARE(press(Tool::Healing), merged.arg(QStringLiteral("Pinceau correcteur")));
+        w.tools().clone.slot().source = QPointF(10, 10);
+        w.tools().clone.slot().owner = s;
+        QCOMPARE(press(Tool::Healing), QStringLiteral("alerte Impossible d'utiliser l'outil Pinceau correcteur, car la source est un groupe."));
+        w.tools().heal.usePattern = true;
+        QCOMPARE(press(Tool::Healing), merged.arg(QStringLiteral("Pinceau correcteur")));
+        w.tools().heal.usePattern = false;
+        w.tools().clone.slot() = {};
+        for (const Tool tool : {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::CloneStamp, Tool::Healing, Tool::PaintBucket, Tool::RedEye}) {
+            w.setTool(tool);
+            QCOMPARE(canvas->cursor().shape(), Qt::ForbiddenCursor);
+        }
+        s->addMask(Session::MaskKind::RevealAll);
+        QVERIFY(s->editingMask());
+        w.setTool(Tool::Brush);
+        QVERIFY(canvas->cursor().shape() != Qt::ForbiddenCursor);
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
     }

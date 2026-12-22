@@ -476,7 +476,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -504,7 +504,7 @@ private:
     int artboardPartAt(QPointF pos) const;
     int artboardLabelAt(QPointF pos) const;
     void artboardCursor(QPointF pos);
-    void artboardPress(QPointF pos, double pressure, Qt::KeyboardModifiers mods);
+    void artboardPress(QPointF pos, Qt::KeyboardModifiers mods);
     void artboardDrag(QPointF pos, Qt::KeyboardModifiers mods);
     void artboardRelease();
     void addArtboardBeside(int board, int side, bool copy);
@@ -676,6 +676,7 @@ private:
     void paintSlices(QPainter& p);
     // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
     int moveControlAt(QPointF pos) const;
+    int moveControl_ = -1; // la poignée appuyée, avant le premier mouvement
     void paintMoveControls(QPainter& p);
     bool objectControlsHidden_ = false;
     void updateHoverOutline();
@@ -1289,6 +1290,7 @@ private:
     img::Mask outlineStart_; // sélection au début du déplacement de son contour
     bool outlineTool() const;
     bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
+    bool overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const; // l'appui y déplacerait le contour
     bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement
     QPoint moved_;                       // déplacement déjà appliqué au calque (outil Déplacement)
 
@@ -1330,7 +1332,7 @@ private:
     PathGrab componentAt(QPointF pos) const;
     bool idleEscape();
     bool moveStandIn(Qt::KeyboardModifiers mods) const; // Ctrl tenu : l'outil Déplacement, le temps du geste
-    void movePress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool standIn);
+    void movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn);
     bool layerMarqueeAdd_ = false, layerMarqueeStandIn_ = false;
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence

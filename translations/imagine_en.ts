@@ -3539,6 +3539,14 @@
         <source>Placer le texte sur le tracé</source>
         <translation>Move Type on Path</translation>
     </message>
+    <message>
+        <source>Désélectionner</source>
+        <translation>Deselect</translation>
+    </message>
+    <message>
+        <source>Le calque cible n&apos;est pas pris en charge. Créez un nouveau calque, sélectionnez Échantillonner tous les calques, puis réessayez.</source>
+        <translation>The target layer is not supported. Create a new layer, select Sample All Layers, and try again.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
