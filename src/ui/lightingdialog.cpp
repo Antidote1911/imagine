@@ -134,6 +134,14 @@ private:
         float Lighting::*surface;
     };
     std::vector<Control> controls_;
+    // Coordonnées exactes de la source et de la cible, en fractions de l'image
+    struct Place {
+        QWidget* row;
+        std::array<QDoubleSpinBox*, 2> fields;
+        std::array<float Light::*, 2> values;
+    };
+    Place position_{}, aim_{};
+    Place place(QVBoxLayout* box, const QString& label, const QString& id, std::array<float Light::*, 2> values);
     Light& light() { return setup_.current(); }
     void control(QVBoxLayout* box, const QString& label, const QString& id, double lo, double hi,
                  float Light::*lamp, float Lighting::*surface = nullptr, int decimals = 0);
@@ -205,6 +213,33 @@ void LightingEditor::control(QVBoxLayout* box, const QString& label, const QStri
     box->addWidget(row);
 }
 
+LightingEditor::Place LightingEditor::place(QVBoxLayout* box, const QString& label, const QString& id, std::array<float Light::*, 2> values)
+{
+    Place out{new QWidget, {}, values};
+    auto* line = new QHBoxLayout(out.row);
+    line->setContentsMargins(0, 0, 0, 0);
+    auto* text = new QLabel(label);
+    text->setMinimumWidth(104);
+    line->addWidget(text);
+    for (const size_t i : {0, 1}) {
+        auto* field = out.fields[i] = new QDoubleSpinBox;
+        field->setObjectName(id + (i ? u'Y' : u'X'));
+        field->setAccessibleName(label + (i ? QStringLiteral(" Y") : QStringLiteral(" X")));
+        field->setPrefix(i ? QStringLiteral("Y ") : QStringLiteral("X "));
+        field->setKeyboardTracking(false);
+        field->setRange(0, 1);
+        field->setSingleStep(0.01);
+        line->addWidget(field, 1);
+        connect(field, &QDoubleSpinBox::valueChanged, this, [this, value = values[i]](double v) {
+            if (syncing_) return;
+            light().*value = float(v);
+            sync(true);
+        });
+    }
+    box->addWidget(out.row);
+    return out;
+}
+
 LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect canvas)
     : QObject(&dlg), dlg_(dlg), view_(view), canvas_(canvas)
 {
@@ -267,7 +302,9 @@ LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect 
     type->addWidget(color_);
     lamps->addLayout(type);
     control(lamps, QObject::tr("Intensité :"), QStringLiteral("lightIntensity"), -100, 100, &Light::intensity);
+    position_ = place(lamps, QObject::tr("Position :"), QStringLiteral("light"), {&Light::x, &Light::y});
     control(lamps, QObject::tr("Altitude :"), QStringLiteral("lightZ"), 0, 2, &Light::z, nullptr, 2);
+    aim_ = place(lamps, QObject::tr("Cible :"), QStringLiteral("lightTarget"), {&Light::targetX, &Light::targetY});
     control(lamps, QObject::tr("Cône :"), QStringLiteral("lightCone"), 1, 89, &Light::cone);
     control(lamps, QObject::tr("Ton direct :"), QStringLiteral("lightHotspot"), 0, 100, &Light::hotspot);
     control(lamps, QObject::tr("Portée :"), QStringLiteral("lightRadius"), 0.01, 10, &Light::radius, nullptr, 2);
@@ -277,9 +314,9 @@ LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect 
     auto* surface = new QGroupBox(QObject::tr("Surface"));
     auto* common = new QVBoxLayout(surface);
     common->setSpacing(4);
-    control(common, QObject::tr("Exposition :"), QStringLiteral("lightExposure"), -100, 100, nullptr, &Lighting::exposure);
     control(common, QObject::tr("Brillance :"), QStringLiteral("lightGloss"), -100, 100, nullptr, &Lighting::gloss);
     control(common, QObject::tr("Métallique :"), QStringLiteral("lightMetallic"), -100, 100, nullptr, &Lighting::metallic);
+    control(common, QObject::tr("Exposition :"), QStringLiteral("lightExposure"), -100, 100, nullptr, &Lighting::exposure);
     control(common, QObject::tr("Ambiance :"), QStringLiteral("lightAmbience"), -100, 100, nullptr, &Lighting::ambience);
     auto* textureRow = new QHBoxLayout;
     texture_ = new QComboBox;
@@ -394,6 +431,10 @@ void LightingEditor::sync(bool changed)
         c.row->setVisible(on);
         if (c.surface == &Lighting::height) c.row->setEnabled(white_->isEnabled());
         c.field->setValue(c.lamp ? l.*c.lamp : spec.*c.surface);
+    }
+    for (const Place* p : {&position_, &aim_}) {
+        p->row->setVisible(p == &position_ ? l.kind != Kind::Infinite : l.kind == Kind::Spot);
+        for (const size_t i : {0, 1}) p->fields[i]->setValue(l.*p->values[i]);
     }
     hint_->setVisible(show_->isChecked());
     if (l.kind == Kind::Point) hint_->setText(QObject::tr("Glissez la lumière pour la placer et le cercle pour régler sa portée."));

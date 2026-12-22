@@ -43157,6 +43157,20 @@ private slots:
             field("lightCone")->setValue(30);
             imagepick::dragAt(dlg, at({130, 124.5}), at({130, 144}));
             QCOMPARE(field("lightCone")->value(), 40.);
+            // Les champs X et Y suivent les gestes et placent la source et la cible
+            QCOMPARE(field("lightX")->value(), 0.29);
+            QCOMPARE(field("lightTargetY")->value(), 0.5);
+            const auto geometry = [&](int i) { return QJsonDocument::fromJson(state->text().toUtf8()).object()["lights"].toArray()[0].toArray()[i].toDouble(); };
+            const double exactX = geometry(1), aimY = geometry(5);
+            field("lightY")->setValue(0.25);
+            QCOMPARE(geometry(2), 0.25);
+            QCOMPARE(geometry(1), exactX); // l'affichage arrondi ne touche pas l'autre coordonnée
+            field("lightY")->setValue(0.5);
+            field("lightTargetX")->setValue(0.7);
+            QCOMPARE(float(geometry(4)), 0.7f);
+            QCOMPARE(geometry(5), aimY);
+            imagepick::dragAt(dlg, at({168, 80}), at({130, 80}));
+            QVERIFY(std::abs(geometry(4) - 130. / 240) < 0.005);
             color->setColor(QColor(220, 100, 50));
             field("lightIntensity")->setValue(62);
             dlg->findChild<QPushButton*>("addPointLight")->click();
@@ -43173,6 +43187,7 @@ private slots:
             QCOMPARE(lights->count(), 3);
             QCOMPARE(kind->currentIndex(), 2);
             QVERIFY(!field("lightZ")->isVisible() && field("lightAngle")->isVisible());
+            QVERIFY(!field("lightX")->isVisible() && !field("lightTargetX")->isVisible());
             field("lightIntensity")->setValue(10);
             imagepick::dragAt(dlg, at({120, 50}), at({120, 40}));
             QCOMPARE(field("lightElevation")->value(), 45.);
