@@ -1387,7 +1387,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans Édition › Raccourcis clavier › Texte, attribuez une touche à « Basculer entre texte de point et texte de paragraphe ». Le raccourci valide la saisie et demande confirmation avant de supprimer du texte qui déborde du cadre.
 - En début de paragraphe, tapez `1.`, `a)`, `*` ou `-` puis une espace pour commencer une liste. Entrée la poursuit et Retour arrière en début d’élément retire sa puce ou son numéro. Annuler juste après la conversion rétablit le préfixe tapé. Le texte brut collé reste tel quel.
 - La détection automatique des listes se règle dans Préférences › Texte. Le format Imagine conserve les puces et les numéros séparément du texte modifiable. En PSD et PSB, les marqueurs figurent uniquement dans les pixels du calque.
-- Panneau Paragraphe : les sept alignements (justifications comprises), retraits, espace avant et après
+- Avec un outil Texte, cliquez sur un tracé pour écrire le long de la courbe, ou dans une forme fermée pour la remplir de
+  texte. Avec Sélection de tracé ou Sélection directe, déplacez les repères de début et de fin, ou menez le texte de l’autre
+  côté du tracé. **Libérer le texte du tracé**, au menu contextuel, le remet à plat.
+- Panneau Paragraphe, réglé paragraphe par paragraphe, avec le sens du texte (automatique, de gauche à droite ou de droite à
+  gauche) : les sept alignements (justifications comprises), retraits, espace avant et après
 - Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
   remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document
 - Panneau Glyphes : les caractères de la police par catégorie, glyphes récents, double-clic pour insérer
@@ -1597,7 +1601,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le mode d’empilement et les réglages
   supplémentaires d’étalonnage et de vignettage de Camera Raw sont propres à Imagine.
 - Les formes sans fond restent vectorielles. Les dégradés et les motifs des contours restent modifiables.
-  Un texte sur tracé garde la référence au tracé dans le PSD. Dans Imagine, son édition se fait à plat.
+  Un texte sur un tracé reste sur son tracé dans le PSD et se modifie sur la courbe. Un texte dans une forme y devient un texte de paragraphe.
 - Dans les fichiers PSD et PSB, Imagine reconnaît les cadres de Photoshop, vides ou avec une image.
   Après modification du tracé ou du contour dans Imagine, Photoshop retrouve un cadre modifiable.
   Les cadres dessinés dans Imagine, vides ou contenant un objet dynamique, sont aussi modifiables

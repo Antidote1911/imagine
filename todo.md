@@ -852,7 +852,7 @@ est terminée. Les écarts qui restent sont en section 7.
 
 #### Texte, retouche et mesures
 
-- [ ] Texte. Le texte vertical garde les caractères latins debout. Pendant la saisie, le cadre
+- [ ] Texte. Pendant la saisie, le cadre
       tourne uniquement autour de son centre. Page préc. et Page suiv. ne déplacent pas le point
       d’insertion. Le lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
 - [x] Source de duplication. Sans masquage automatique, les retouches sont
@@ -938,8 +938,7 @@ est terminée. Les écarts qui restent sont en section 7.
       PostScript exact de la police du PSD (#10142).
 - [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe) ; pendant la
       saisie, le point d'insertion et la sélection suivent le texte droit, pas le texte déformé
-- [ ] Panneau Paragraphe : réglages pour tout le calque (pas par paragraphe) ; Césure grisée ; texte vertical sans
-      retraits ni justification. Les listes sont conservées par paragraphe dans les fichiers Imagine.
+- [ ] Panneau Paragraphe : le sens du paragraphe n'est pas écrit dans le PSD (PhotoCraft non plus). Les listes sont conservées par paragraphe dans les fichiers Imagine.
       En PSD et PSB, les marqueurs apparaissent dans les pixels du calque sans être enregistrés comme attributs de liste.
 - [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; le français et les autres langues
       ne sont pas vérifiés) ; hors saisie, le mot montré rend son calque actif sans le sélectionner dans le texte
@@ -5762,6 +5761,17 @@ Dans les autres cas, la première est la table composite.
   952 ms). Une mesure refaite pendant d’autres compilations ne permet pas de conclure.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (678 essais). Vérification mémoire à faire.
 
+**Série 176.** Texte.
+
+- Réglages de paragraphe par paragraphe : saisie, `.imagine`, styles, lecture et écriture PSD.
+- Sens du paragraphe : automatique, de gauche à droite ou de droite à gauche (#11111).
+- Texte sur un tracé et dans une forme fermée : création au clic, saisie en direct, repères de début et de fin, passage de
+  l’autre côté, « Libérer le texte du tracé » (#218, #12704). Texte sur un tracé lu et écrit en PSD (#7962).
+- Texte dans une forme à contours réunis (`PathOp::Join`, série 173) : le trou reste au texte.
+- Texte vertical : retraits, espaces et justification ; une colonne pleine se coupe entre les mots.
+- Cases Césure retirées. Ctrl+Alt+Maj+H bascule l’attribut.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (682 essais). Vérification mémoire à faire, avec la série 175.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5825,8 +5835,7 @@ Dans les autres cas, la première est la table composite.
 - [ ] Pour un élément de bibliothèque, le rendu et les blocs originaux restent conservés
       tant que les pixels sont intacts et en place.
 - [ ] La grille des transformations composées est approchée, dans la limite de 16 × 16 carreaux.
-- [ ] Texte. Réglages de paragraphe pour tout le calque. La référence du cadre sur tracé reste dans
-      le PSD, la composition de texte sur la courbe reste à faire dans Imagine.
+- [ ] Texte dans une forme : enregistré en PSD comme texte de paragraphe, avec un avertissement (comme PhotoCraft).
 
 ## 5. Autres grands blocs de PhotoCraft
 
@@ -5838,7 +5847,10 @@ Dans les autres cas, la première est la table composite.
       couleurs sur celle-ci. Le profil de sortie par défaut est ProPhoto. Le fichier XMP est lu sans réécriture
       automatique. Le cadre se règle par les quatre bords et un angle de −45 à +45°. Hors du format
       Imagine, l’objet dynamique conserve le rendu sans la source RAW.
-- [ ] Texte sur un tracé, césure, écritures de droite à gauche et options du Moyen-Orient.
+- [x] Texte sur un tracé, césure, écritures de droite à gauche et options du Moyen-Orient, série 176. PhotoCraft ne coupe
+      jamais les mots (#6710) : la césure n’est qu’un attribut gardé dans le PSD.
+- [ ] Texte sur un tracé : moitié basse du tracé (#19136), repères déplacés aux flèches, export PDF en pixels, copie SVG à
+      plat, Déformer le texte sans effet. Aucun PSD enregistré par Photoshop n’a été relu.
 - [x] Polices variables. Axes gardés par plage, dans les styles de caractères et dans le fichier Imagine.
       Curseurs dans Caractère et Propriétés, à partir de Qt 6.9. Vérifications en série 169.
 - [ ] Polices variables. Les axes ne sont pas écrits dans les PSD (PhotoCraft non plus). Les paquets

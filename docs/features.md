@@ -1263,7 +1263,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Edit › Keyboard Shortcuts › Type, assign a key to Toggle Point/Paragraph Text. The shortcut commits the current edit and asks for confirmation before discarding text that overflows the frame.
 - At the start of a paragraph, type `1.`, `a)`, `*` or `-` followed by a space to start a list. Enter continues the list and Backspace at the start of an item removes its marker. Undo immediately after conversion restores the typed prefix. Pasted plain text stays as written.
 - Turn automatic list detection on or off in Preferences › Type. The Imagine format saves list markers separately from the editable text. In PSD and PSB files, the markers are only part of the rendered layer pixels.
-- Paragraph panel: the seven alignments (justify included), indents, space before and after
+- With a Type tool, click a path to write along the curve, or click inside a closed shape to fill it with text. With Path
+  Selection or Direct Selection, drag the start and end marks, or drag the text to the other side of the path.
+  **Release Type from Path** in the context menu makes it straight again.
+- Paragraph panel, set paragraph by paragraph, with the text direction (automatic, left to right or right to left): the seven alignments (justify included), indents, space before and after
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
 - Glyphs panel: the font's characters by category, recently used glyphs, double-click to insert
@@ -1457,8 +1460,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a linked object (error −32005), open it in Imagine and save a copy.
   Stack mode and additional Camera Raw calibration and
   vignette settings are specific to Imagine.
-- Unfilled shapes remain editable. Gradient and pattern strokes remain editable. Type on a path keeps its
-  path reference in the PSD. Imagine displays a straight baseline during editing.
+- Unfilled shapes remain editable. Gradient and pattern strokes remain editable. Type on a path stays on its
+  path in the PSD and is edited on the curve. Type inside a shape becomes paragraph type there.
 - Imagine opens Photoshop frames in PSD and PSB files, either empty or containing an image.
   After you edit the path or stroke in Imagine, Photoshop can still edit the frame. New frames made
   in Imagine, either empty or containing a Smart Object, are editable in both Photoshop and PhotoCraft.
