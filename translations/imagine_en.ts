@@ -747,6 +747,322 @@
         <source>Actions (*.atn *.json)</source>
         <translation>Actions (*.atn *.json)</translation>
     </message>
+    <message>
+        <source>Nom : %1</source>
+        <translation>Name: %1</translation>
+    </message>
+    <message>
+        <source>Sélectionner le calque</source>
+        <translation>Select Layer</translation>
+    </message>
+    <message>
+        <source>Afficher le calque</source>
+        <translation>Show Layer</translation>
+    </message>
+    <message>
+        <source>Masquer le calque</source>
+        <translation>Hide Layer</translation>
+    </message>
+    <message>
+        <source>Renommer le calque</source>
+        <translation>Rename Layer</translation>
+    </message>
+    <message>
+        <source>Mode de fusion</source>
+        <translation>Blend Mode</translation>
+    </message>
+    <message>
+        <source>Opacité du calque</source>
+        <translation>Layer Opacity</translation>
+    </message>
+    <message>
+        <source>Opacité du fond</source>
+        <translation>Fill Opacity</translation>
+    </message>
+    <message>
+        <source>Style de calque</source>
+        <translation>Layer Style</translation>
+    </message>
+    <message>
+        <source>Couleur du calque</source>
+        <translation>Layer Color</translation>
+    </message>
+    <message>
+        <source>Verrouiller le calque</source>
+        <translation>Lock Layer</translation>
+    </message>
+    <message>
+        <source>Dupliquer le calque</source>
+        <translation>Duplicate Layer</translation>
+    </message>
+    <message>
+        <source>Ordre des calques</source>
+        <translation>Layer Order</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;effet de calque</source>
+        <translation>Show Layer Effect</translation>
+    </message>
+    <message>
+        <source>Masquer l&apos;effet de calque</source>
+        <translation>Hide Layer Effect</translation>
+    </message>
+    <message>
+        <source>Cibler le masque de fusion</source>
+        <translation>Target Layer Mask</translation>
+    </message>
+    <message>
+        <source>Définir une sélection</source>
+        <translation>Set Selection</translation>
+    </message>
+    <message>
+        <source>Sélection d&apos;après le tracé</source>
+        <translation>Make Selection from Path</translation>
+    </message>
+    <message>
+        <source>Mémoriser la sélection</source>
+        <translation>Save Selection</translation>
+    </message>
+    <message>
+        <source>Sélectionner la couche</source>
+        <translation>Select Channel</translation>
+    </message>
+    <message>
+        <source>Afficher la couche</source>
+        <translation>Show Channel</translation>
+    </message>
+    <message>
+        <source>Masquer la couche</source>
+        <translation>Hide Channel</translation>
+    </message>
+    <message>
+        <source>Nouvelle couche</source>
+        <translation>New Channel</translation>
+    </message>
+    <message>
+        <source>Dupliquer la couche</source>
+        <translation>Duplicate Channel</translation>
+    </message>
+    <message>
+        <source>Supprimer la couche</source>
+        <translation>Delete Channel</translation>
+    </message>
+    <message>
+        <source>Renommer la couche</source>
+        <translation>Rename Channel</translation>
+    </message>
+    <message>
+        <source>Options de couche</source>
+        <translation>Channel Options</translation>
+    </message>
+    <message>
+        <source>Ordre des couches</source>
+        <translation>Channel Order</translation>
+    </message>
+    <message>
+        <source>Désélectionner le tracé</source>
+        <translation>Deselect Path</translation>
+    </message>
+    <message>
+        <source>Sélectionner le tracé</source>
+        <translation>Select Path</translation>
+    </message>
+    <message>
+        <source>Nouveau tracé</source>
+        <translation>New Path</translation>
+    </message>
+    <message>
+        <source>Enregistrer le tracé</source>
+        <translation>Save Path</translation>
+    </message>
+    <message>
+        <source>Renommer le tracé</source>
+        <translation>Rename Path</translation>
+    </message>
+    <message>
+        <source>Dupliquer le tracé</source>
+        <translation>Duplicate Path</translation>
+    </message>
+    <message>
+        <source>Supprimer le tracé</source>
+        <translation>Delete Path</translation>
+    </message>
+    <message>
+        <source>Tracé de détourage</source>
+        <translation>Clipping Path</translation>
+    </message>
+    <message>
+        <source>Tracé de travail d&apos;après la sélection</source>
+        <translation>Make Work Path</translation>
+    </message>
+    <message>
+        <source>Fond du tracé</source>
+        <translation>Fill Path</translation>
+    </message>
+    <message>
+        <source>Contour du tracé</source>
+        <translation>Stroke Path</translation>
+    </message>
+    <message>
+        <source>Définir le tracé de travail</source>
+        <translation>Set Work Path</translation>
+    </message>
+    <message>
+        <source>Nouvel instantané</source>
+        <translation>New Snapshot</translation>
+    </message>
+    <message>
+        <source>Sélectionner l&apos;instantané</source>
+        <translation>Select Snapshot</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;instantané</source>
+        <translation>Delete Snapshot</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;état</source>
+        <translation>Delete State</translation>
+    </message>
+    <message>
+        <source>Effacer l&apos;historique</source>
+        <translation>Clear History</translation>
+    </message>
+    <message>
+        <source>Déplacer la sélection</source>
+        <translation>Move Selection</translation>
+    </message>
+    <message>
+        <source>Déplacement</source>
+        <translation>Move</translation>
+    </message>
+    <message>
+        <source>Transformation</source>
+        <translation>Transform</translation>
+    </message>
+    <message>
+        <source>Copier et déplacer</source>
+        <translation>Copy and Move</translation>
+    </message>
+    <message>
+        <source>Calque de texte</source>
+        <translation>Type Layer</translation>
+    </message>
+    <message>
+        <source>Modifier le texte</source>
+        <translation>Edit Type</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Couleur de premier plan</source>
+        <translation>Foreground Color</translation>
+    </message>
+    <message>
+        <source>Trait</source>
+        <translation>Stroke</translation>
+    </message>
+    <message>
+        <source>Enregistrer une copie</source>
+        <translation>Save a Copy</translation>
+    </message>
+    <message>
+        <source>Enregistrer sous</source>
+        <translation>Save As</translation>
+    </message>
+    <message>
+        <source>Étape</source>
+        <translation>Step</translation>
+    </message>
+    <message>
+        <source>Ajouter à la sélection</source>
+        <translation>Add to Selection</translation>
+    </message>
+    <message>
+        <source>Soustraire de la sélection</source>
+        <translation>Subtract from Selection</translation>
+    </message>
+    <message>
+        <source>Intersection avec la sélection</source>
+        <translation>Intersect with Selection</translation>
+    </message>
+    <message>
+        <source>Couche composite</source>
+        <translation>Composite Channel</translation>
+    </message>
+    <message>
+        <source>Couche %1</source>
+        <translation>Channel %1</translation>
+    </message>
+    <message>
+        <source>En bas de la pile</source>
+        <translation>At the Bottom of the Stack</translation>
+    </message>
+    <message>
+        <source>Au-dessus de : %1</source>
+        <translation>Above: %1</translation>
+    </message>
+    <message>
+        <source>Opacité : %1</source>
+        <translation>Opacity: %1</translation>
+    </message>
+    <message>
+        <source>Mode : %1</source>
+        <translation>Mode: %1</translation>
+    </message>
+    <message>
+        <source>Fond : %1</source>
+        <translation>Fill: %1</translation>
+    </message>
+    <message>
+        <source>Tolérance : %1</source>
+        <translation>Tolerance: %1</translation>
+    </message>
+    <message>
+        <source>Décalage : %1 ; %2</source>
+        <translation>Offset: %1, %2</translation>
+    </message>
+    <message>
+        <source>Échelle : %1 ; %2</source>
+        <translation>Scale: %1, %2</translation>
+    </message>
+    <message>
+        <source>Angle : %1°</source>
+        <translation>Angle: %1°</translation>
+    </message>
+    <message>
+        <source>Dans : %1</source>
+        <translation>In: %1</translation>
+    </message>
+    <message>
+        <source>Modes de couleurs</source>
+        <translation>Color Modes</translation>
+    </message>
+    <message>
+        <source>En niveaux de gris</source>
+        <translation>To Grayscale</translation>
+    </message>
+    <message>
+        <source>En RVB</source>
+        <translation>To RGB</translation>
+    </message>
+    <message>
+        <source>En CMJN</source>
+        <translation>To CMYK</translation>
+    </message>
+    <message>
+        <source>En Lab</source>
+        <translation>To Lab</translation>
+    </message>
+    <message>
+        <source>Aller-retour par Lab</source>
+        <translation>Round Trip Through Lab</translation>
+    </message>
+    <message>
+        <source>Aller-retour par les niveaux de gris</source>
+        <translation>Round Trip Through Grayscale</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -14417,6 +14733,14 @@ Do you want to continue?</translation>
     <message>
         <source>Index</source>
         <translation>Index</translation>
+    </message>
+    <message>
+        <source>Définir le tracé de travail</source>
+        <translation>Set Work Path</translation>
+    </message>
+    <message>
+        <source>Calque de texte</source>
+        <translation>Type Layer</translation>
     </message>
 </context>
 <context>
