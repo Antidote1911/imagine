@@ -1204,7 +1204,7 @@ void LayerStyleDialog::buildPages()
         QGridLayout* adv = group(v, tr("Fusion avancée"));
         percent(adv, tr("Opacité du fond :"), &state_.fill, "styleFill");
         // Couches : une couche décochée garde la valeur de dessous. Le mélange se fait en RVB : en CMJN et en Lab, ces
-        // couches et Fusion si n'ont pas d'effet (PhotoCraft les garde sans les appliquer) et sont grisées
+        // couches et Fusion si se règlent et s'enregistrent sans changer l'image (PhotoCraft) ; l'infobulle le dit
         const QStringList modeChannels = colorChannelNames(state_.mode);
         const bool oneChannel = modeChannels.size() == 1, limits = oneChannel || state_.mode == img::ColorMode::Rgb;
         const QString noEffect = tr("Sans effet dans le mode de ce document");
@@ -1212,14 +1212,13 @@ void LayerStyleDialog::buildPages()
         int bit = 0;
         for (const QString& c : modeChannels) {
             auto* b = new QCheckBox(oneChannel ? c : state_.mode == img::ColorMode::Lab && bit == 0 ? QStringLiteral("L") : c.left(1));
-            b->setEnabled(limits);
             if (!limits) b->setToolTip(noEffect);
             b->setObjectName(QStringLiteral("styleChannel%1").arg(bit));
             const uint8_t mask = static_cast<uint8_t>(oneChannel ? 7 : 1 << bit);
             ++bit;
-            connect(b, &QCheckBox::toggled, this, [this, mask](bool on) {
+            connect(b, &QCheckBox::toggled, this, [this, mask, oneChannel](bool on) {
                 if (loading_) return;
-                state_.advanced.excluded = on ? (state_.advanced.excluded & ~mask) : (state_.advanced.excluded | mask);
+                state_.advanced.excluded = static_cast<uint8_t>(on ? state_.advanced.excluded & ~mask : state_.advanced.excluded | (oneChannel ? 1 : mask));
                 changed();
             });
             loaders_.push_back([this, b, mask] {
@@ -1269,13 +1268,17 @@ void LayerStyleDialog::buildPages()
             });
             adv->addWidget(b, r++, 0, 1, 4);
         }
-        // Fusion conditionnelle : une couche (Gris, Rouge, Vert, Bleu), puis les curseurs de ce calque et du
-        // calque sous-jacent
+        // Fusion conditionnelle : une couche (donnée : sa plage), puis les curseurs de ce calque et du calque sous-jacent.
+        // Une image Lab n'a pas de Gris ; celui d'une image en niveaux de gris est sa seule couche, la plage 1 (PhotoCraft),
+        // sauf si la composite est déjà réglée (documents d'avant)
         QGridLayout* cond = group(v, tr("Fusion conditionnelle"));
         auto* gray = new QComboBox;
         gray->setObjectName(QStringLiteral("styleBlendIfChannel"));
-        gray->addItem(tr("Gris"));
-        if (!oneChannel) gray->addItems(modeChannels);
+        const auto& whole = state_.advanced.blendIf[0];
+        if (oneChannel) gray->addItem(tr("Gris"), whole[0].full() && whole[1].full() ? 1 : 0);
+        else if (state_.mode != img::ColorMode::Lab) gray->addItem(tr("Gris"), 0);
+        if (!oneChannel)
+            for (int c = 0; c < modeChannels.size(); ++c) gray->addItem(modeChannels[c], c + 1);
         cond->addWidget(new QLabel(tr("Fusion si :")), 0, 0);
         cond->addWidget(gray, 0, 1);
         BlendIfSlider* sliders[2] = {};
@@ -1283,22 +1286,23 @@ void LayerStyleDialog::buildPages()
             const QString label = side == 0 ? tr("Ce calque :") : tr("Calque sous-jacent :");
             auto* sl = new BlendIfSlider(label, [this, gray, side](const img::BlendRange& range) {
                 if (loading_) return;
-                state_.advanced.blendIf[static_cast<size_t>(std::max(0, gray->currentIndex()))][static_cast<size_t>(side)] = range;
+                state_.advanced.blendIf[static_cast<size_t>(gray->currentData().toInt())][static_cast<size_t>(side)] = range;
                 changed();
             });
             sl->setObjectName(side == 0 ? QStringLiteral("styleBlendIfThis") : QStringLiteral("styleBlendIfUnder"));
             sliders[side] = sl;
-            sl->setEnabled(limits);
             if (!limits) sl->setToolTip(noEffect);
             const int row = cond->rowCount();
             cond->addWidget(new QLabel(label), row, 0, Qt::AlignTop);
             cond->addWidget(sl, row, 1, 1, 3);
         }
         const auto showChannel = [this, gray, sliders] {
-            const int c = std::clamp(gray->currentIndex(), 0, 3);
+            const int c = gray->currentData().toInt();
+            // La rampe n'est colorée que pour les couches RVB
             const QColor colors[4] = {Qt::white, QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)};
+            const bool rgb = state_.mode == img::ColorMode::Rgb;
             for (int side = 0; side < 2; ++side) {
-                sliders[side]->setColor(colors[c]);
+                sliders[side]->setColor(rgb ? colors[c] : QColor(Qt::white));
                 sliders[side]->setRange(state_.advanced.blendIf[static_cast<size_t>(c)][static_cast<size_t>(side)]);
             }
         };

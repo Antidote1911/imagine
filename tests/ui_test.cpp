@@ -55517,10 +55517,19 @@ private slots:
             QStringList shown;
             for (int k = 0; auto* b = dlg.findChild<QCheckBox*>(QStringLiteral("styleChannel%1").arg(k)); ++k) {
                 shown << b->text();
-                QCOMPARE(b->isEnabled(), mode == img::ColorMode::Grayscale);
+                QVERIFY(b->isEnabled());
             }
             QCOMPARE(shown, names);
-            QCOMPARE(dlg.findChild<QComboBox*>(blendIf)->count(), mode == img::ColorMode::Grayscale ? 1 : int(names.size()) + 1);
+            // Fusion si : une image Lab n'a pas de Gris ; la dernière couche règle la dernière plage
+            auto* box = dlg.findChild<QComboBox*>(blendIf);
+            QCOMPARE(box->count(), mode == img::ColorMode::Grayscale ? 1 : mode == img::ColorMode::Lab ? 3 : 5);
+            QCOMPARE(box->itemText(0), mode == img::ColorMode::Lab ? QStringLiteral("Clarté") : QStringLiteral("Gris"));
+            box->setCurrentIndex(box->count() - 1);
+            QCOMPARE(box->currentData().toInt(), int(names.size()));
+            dlg.findChild<BlendIfSlider*>(QStringLiteral("styleBlendIfThis"))->dragHalf(0, 40, false);
+            dlg.findChild<QCheckBox*>(QStringLiteral("styleChannel%1").arg(names.size() - 1))->setChecked(false);
+            QCOMPARE(dlg.state().advanced.blendIf[size_t(names.size())][0].black[0], uint8_t(40));
+            QCOMPARE(int(dlg.state().advanced.excluded), 1 << (names.size() - 1));
         }
         while (s->doc().layerCount() > 1) s->undo();
         QTimer::singleShot(0, [] { // « Supprimer les informations de couleur ? »
@@ -55534,6 +55543,121 @@ private slots:
         QTRY_COMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
         QCOMPARE(list("image.adjustments.curves", channel), QStringList{QStringLiteral("Gris")});
         QVERIFY(!w.command(QStringLiteral("image.adjustments.channelMixer"))->isEnabled());
+    }
+
+    // Image › Réglages dans un document CMJN ou Lab : Niveaux, Courbes et Mélangeur règlent ses encres ou ses composantes
+    void toneCommandsByInk()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(40, 30, false)->session();
+        const auto fresh = [&](img::ColorMode mode) {
+            img::Document doc(40, 30);
+            doc.color.format = {mode, img::SampleType::U16};
+            doc.addLayer("Fond");
+            std::vector<float> px;
+            for (int i = 0; i < 40 * 30; ++i) {
+                if (mode == img::ColorMode::Cmyk) px.insert(px.end(), {.2f, .4f, .6f, .5f, 1});
+                else px.insert(px.end(), {.6f, .4f, .7f, 1});
+            }
+            img::writeNative(doc.layer(0).pixels, doc.color, doc.bounds(), px.data());
+            s->replaceColors(std::move(doc), QStringLiteral("Mode"));
+        };
+        const auto pixel = [&] {
+            std::vector<float> px(size_t(s->doc().color.format.channels()));
+            img::readNative(s->doc().layer(0).pixels, s->doc().color, {5, 5, 1, 1}, px.data());
+            return px;
+        };
+        const auto run = [&](const char* id, const std::function<void(QDialog*)>& fill) {
+            bool open = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                open = true;
+                fill(dlg);
+                dlg->accept();
+            });
+            w.command(QLatin1String(id))->trigger();
+            QVERIFY(open);
+        };
+        const auto names = [](QComboBox* box) {
+            QStringList out;
+            for (int i = 0; i < box->count(); ++i) out << box->itemText(i);
+            return out;
+        };
+        const auto black = [](QDialog* dlg, int value) { // noir d'entrée
+            for (QSpinBox* f : dlg->findChildren<QSpinBox*>())
+                if (f->maximum() == 253) f->setValue(value);
+        };
+        const auto close = [](float x, float y) { return std::abs(x - y) < .002f; };
+
+        fresh(img::ColorMode::Cmyk);
+        run("image.adjustments.levels", [&](QDialog* dlg) {
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("channel"));
+            QCOMPARE(names(box), (QStringList{QStringLiteral("CMJN"), QStringLiteral("Cyan"), QStringLiteral("Magenta"), QStringLiteral("Jaune"), QStringLiteral("Noir")}));
+            box->setCurrentIndex(4);
+            black(dlg, 51); // du papier : 0,5 devient 0,375
+        });
+        auto px = pixel();
+        QVERIFY(close(px[0], .2f) && close(px[1], .4f) && close(px[2], .6f) && close(px[3], .625f));
+
+        fresh(img::ColorMode::Cmyk);
+        run("image.adjustments.channelMixer", [&](QDialog* dlg) {
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("output"));
+            QCOMPARE(box->count(), 4);
+            box->setCurrentIndex(3);
+            auto* recorded = dlg->findChild<QLineEdit*>(QStringLiteral("mixerRecorded"));
+            auto a = *img::storedSmartAdjustment({recorded->text().toStdString()});
+            QCOMPARE(a.toneSpace, img::Adjustment::ToneSpace::Cmyk);
+            a.inkMixer[3] = {.5f, 0, 0, 1, 0}; // Noir = Noir + la moitié du Cyan
+            recorded->setText(QString::fromStdString(img::smartAdjustmentValue(a)));
+        });
+        px = pixel();
+        QVERIFY(close(px[0], .2f) && close(px[2], .6f) && close(px[3], .6f));
+
+        fresh(img::ColorMode::Lab);
+        run("image.adjustments.levels", [&](QDialog* dlg) {
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("channel"));
+            QCOMPARE(names(box), (QStringList{QStringLiteral("Luminosité"), QStringLiteral("a"), QStringLiteral("b")}));
+            black(dlg, 51);
+        });
+        px = pixel();
+        QVERIFY(close(px[0], .5f) && close(px[1], .4f) && close(px[2], .7f));
+
+        // a et b choisies : leur composite les règle ensemble, la luminosité reste
+        fresh(img::ColorMode::Lab);
+        s->selectChannel(1, false);
+        s->selectChannel(2, true);
+        run("image.adjustments.levels", [&](QDialog* dlg) {
+            QCOMPARE(names(dlg->findChild<QComboBox*>(QStringLiteral("channel"))), (QStringList{QStringLiteral("ab"), QStringLiteral("a"), QStringLiteral("b")}));
+            black(dlg, 51);
+        });
+        px = pixel();
+        QVERIFY(close(px[0], .6f) && close(px[1], .25f) && close(px[2], .625f));
+        s->selectChannel(-1, false);
+
+        // Une action enregistrée en RVB garde ses couches rouge, verte et bleue dans un document CMJN
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A", .steps = {}}}}});
+        panel->select({0, 0, -1});
+        auto* rgb = w.newDocument(40, 30, true)->session();
+        rgb->doc().layer(0).pixels.fillRect(rgb->doc().bounds(), {200, 150, 100, 255});
+        rgb->commit(QStringLiteral("Remplir"));
+        panel->startRecording();
+        run("image.adjustments.levels", [&](QDialog* dlg) {
+            dlg->findChild<QComboBox*>(QStringLiteral("channel"))->setCurrentIndex(1);
+            black(dlg, 100);
+        });
+        panel->stop();
+        s = w.newDocument(40, 30, false)->session();
+        fresh(img::ColorMode::Cmyk);
+        const auto start = s->doc().layer(0).pixels.pixel(5, 5);
+        QVERIFY(panel->playAction(0, 0));
+        const auto done = s->doc().layer(0).pixels.pixel(5, 5);
+        QVERIFY2(done.r < start.r - 15 && std::abs(done.g - start.g) < 12 && std::abs(done.b - start.b) < 12,
+                 qPrintable(QStringLiteral("%1 %2 %3 → %4 %5 %6").arg(start.r).arg(start.g).arg(start.b).arg(done.r).arg(done.g).arg(done.b)));
     }
 
     // Opérations : l'aperçu couvre le canevas sans changer le document, y compris hors de la sélection.

@@ -16956,6 +16956,14 @@ static void testActionsAtn()
     Adjustment mixer{.kind = Adjustment::Kind::ChannelMixer};
     mixer.mixer[0] = {0.5f, 0.25f, 0.25f, 0.1f};
     keep(mixer, "image.adjustments.channelMixer");
+    // Les couches d'un document CMJN ou Lab ont leurs propres noms
+    Adjustment tones{.kind = Adjustment::Kind::Levels, .toneSpace = Adjustment::ToneSpace::Cmyk};
+    tones.levelsChannels[1].inBlack = 51 / 255.f;
+    tones.levelsBlack.outWhite = 204 / 255.f;
+    keep(tones, "image.adjustments.levels");
+    tones = {.kind = Adjustment::Kind::Curves, .toneSpace = Adjustment::ToneSpace::Lab};
+    tones.curveChannels[2] = {{0, 51 / 255.f}, {1, 1}};
+    keep(tones, "image.adjustments.curves");
     Adjustment inks{.kind = Adjustment::Kind::SelectiveColor};
     inks.selective[1] = {5, -6, 7, -8};
     inks.relative = false;
@@ -30667,6 +30675,55 @@ static void testGreyedModes()
 }
 
 // Couleurs de calques au-delà du blanc (document 32 bits) : rendu, pixellisation, .imagine, PSD, retour en 8 bits
+// Niveaux et Courbes par encre ou composante : la commande sur les valeurs exactes ; Couches et Fusion si de quatre encres
+static void testToneSpaceCommands()
+{
+    using Space = Adjustment::ToneSpace;
+    Document ink = exactDocument({ColorMode::Cmyk, SampleType::U16}, {{.2f, .4f, .6f, .5f, 1}});
+    Adjustment a{.kind = Adjustment::Kind::Levels, .toneSpace = Space::Cmyk};
+    a.levelsBlack.inWhite = .8f; // du papier : 0,5 devient 0,625, l'encre 0,375
+    applyAdjustment(ink.layer(0), ink.bounds(), a, ink.selection());
+    auto px = exactAt(ink.layer(0), ink.color, 2, 2);
+    CHECK(near(px[0], .2f, 1e-4f) && near(px[1], .4f, 1e-4f) && near(px[2], .6f, 1e-4f) && near(px[3], .375f, 1e-3f));
+    // Lab : la composite d'une commande touche chaque composante (celles non choisies reviennent) ; un calque l'ignore
+    a = {.kind = Adjustment::Kind::Curves, .toneSpace = Space::Lab};
+    a.curveMaster = {{0, 0}, {1, .5f}};
+    Document lab = exactDocument({ColorMode::Lab, SampleType::U16}, {{.6f, .4f, .8f, 1}});
+    Document layered = lab;
+    applyAdjustment(lab.layer(0), lab.bounds(), a, lab.selection());
+    px = exactAt(lab.layer(0), lab.color, 2, 2);
+    CHECK(near(px[0], .3f, 1e-3f) && near(px[1], .2f, 1e-3f) && near(px[2], .4f, 1e-3f));
+    layered.addLayer("Courbes");
+    layered.layer(1).adjustment = std::make_shared<const Adjustment>(a);
+    std::vector<float> seen(4);
+    layered.compositeChannels({2, 2, 1, 1}, seen.data(), false);
+    CHECK(near(seen[0], .6f, 1e-3f) && near(seen[2], .8f, 1e-3f));
+
+    ink.addLayer("Limité");
+    ink.layer(1).pixels.fillRect(ink.bounds(), {200, 80, 40, 255});
+    std::vector<float> before(5), after(5);
+    ink.compositeChannels({2, 2, 1, 1}, before.data(), false);
+    AdvancedBlending& adv = ink.layer(1).advanced;
+    adv.excluded = 0b1010;
+    adv.blendIf[3][0] = {{10, 20}, {200, 210}};
+    adv.blendIf[4] = {BlendRange{{30, 40}, {250, 255}}, BlendRange{{0, 0}, {128, 140}}};
+    for (const bool psd : {false, true}) {
+        std::string error;
+        Document back;
+        const auto bytes = psd ? writePsd(ink, error) : encodeDocument(ink);
+        CHECK(psd ? readPsd(bytes, back, error) : decodeDocument(bytes.data(), bytes.size(), back, error));
+        CHECK(back.layerCount() == 2 && back.layer(1).advanced == adv);
+    }
+    // Un document RVB ne connaît pas le Noir
+    CHECK(AdvancedBlending{.excluded = 8}.blendIfActive() == false);
+    Document rgb(4, 4);
+    rgb.addLayer("Fond");
+    rgb.layer(0).pixels.fillRect(rgb.bounds(), {10, 20, 30, 255});
+    rgb.layer(0).advanced.blendIf[4][0] = {{255, 255}, {255, 255}};
+    rgb.layer(0).advanced.excluded = 8;
+    CHECK(near(compositeAt(rgb, 1, 1), {10, 20, 30, 255}));
+}
+
 static void testLayerColorsBeyondWhite()
 {
     const std::array<float, 3> light{2.5f, .1234567f, -.25f};
@@ -31878,6 +31935,7 @@ int main()
     testCompositeNative();
     testGreyedModes();
     testLayerColorsBeyondWhite();
+    testToneSpaceCommands();
     testExactAdjustments();
     testExactGeometry();
     testExactPaint();

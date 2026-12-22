@@ -750,12 +750,15 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
             c = w.beginChunk("LADV");
             const AdvancedBlending& a = l.advanced;
             w.u8(a.excluded);
-            for (const auto& pair : a.blendIf)
+            const auto range = [&](const std::array<BlendRange, 2>& pair) {
                 for (const BlendRange& r : pair)
                     for (uint8_t v : {r.black[0], r.black[1], r.white[0], r.white[1]}) w.u8(v);
+            };
+            for (size_t i = 0; i < 4; ++i) range(a.blendIf[i]);
             w.u8(a.knockout);
             w.u8(static_cast<uint8_t>((a.blendInterior ? 1 : 0) | (a.blendClipped ? 2 : 0) | (a.transparencyShapes ? 4 : 0) | (a.maskHidesEffects ? 8 : 0) |
                                       (a.vmaskHidesEffects ? 16 : 0)));
+            range(a.blendIf[4]); // Noir, à la fin : une ancienne version l'ignore
             w.endChunk(c);
         }
         // Objet dynamique du calque qui précède : placement, puis le contenu (un document Imagine complet), écrit une
@@ -1524,14 +1527,16 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
         } else if (is("LADV")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion sans calque)."));
             AdvancedBlending a;
-            a.excluded = c.u8() & 7;
-            for (auto& pair : a.blendIf)
+            a.excluded = c.u8() & 15;
+            const auto range = [&](std::array<BlendRange, 2>& pair) {
                 for (BlendRange& r : pair) {
                     r.black[0] = c.u8();
                     r.black[1] = c.u8();
                     r.white[0] = c.u8();
                     r.white[1] = c.u8();
                 }
+            };
+            for (size_t i = 0; i < 4; ++i) range(a.blendIf[i]);
             a.knockout = std::min<uint8_t>(c.u8(), 2);
             const uint8_t flags = c.u8();
             a.blendInterior = flags & 1;
@@ -1539,6 +1544,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             a.transparencyShapes = flags & 4;
             a.maskHidesEffects = flags & 8;
             a.vmaskHidesEffects = flags & 16;
+            if (c.left() >= 8) range(a.blendIf[4]);
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion illisibles)."));
             layers.back().advanced = a;
         } else if (is("LSTY")) {

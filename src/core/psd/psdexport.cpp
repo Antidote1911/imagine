@@ -389,7 +389,7 @@ std::vector<Block> Writing::content(const Layer& l)
         dropBlocks(raw, [&](std::string_view k) { return holds(kContentKeys, k) || isAdjustment(k) || (k == "vstk" && l.vmask); });
     }
 
-    // Couches exclues : celles que nous montrons ; la quatrième (Noir) garde sa valeur.
+    // Couches exclues : celles que nous montrons ; les autres gardent leur valeur.
     const auto excluded = [](const Block* b) {
         uint32_t bits = 0;
         if (b)
@@ -397,11 +397,11 @@ std::vector<Block> Writing::content(const Layer& l)
                 if (const uint32_t c = r.u32(); c < 32) bits |= 1u << c;
         return bits;
     };
-    if (const uint32_t old = excluded(find("brst")); (old & 7) != l.advanced.excluded) {
+    if (const uint32_t old = excluded(find("brst")); (old & 15) != l.advanced.excluded) {
         dropBlocks(raw, [](std::string_view k) { return k == "brst"; });
         Writer w;
         for (uint32_t c = 0; c < 32; ++c)
-            if ((((old & ~7u) | l.advanced.excluded) >> c) & 1) w.u32(c);
+            if ((((old & ~15u) | l.advanced.excluded) >> c) & 1) w.u32(c);
         if (!w.out.empty()) raw.push_back({"8BIM", "brst", share(std::move(w.out))});
     }
     const AdvancedBlending normal;
@@ -545,7 +545,7 @@ void Writing::record(const Layer& l)
     for (size_t i = 0; i < pairs; ++i)
         for (size_t k = 0; k < 2; ++k) {
             uint8_t* p = r.ranges.data() + i * 8 + k * 4;
-            if (i < 4) {
+            if (i < l.advanced.blendIf.size()) {
                 const BlendRange& b = l.advanced.blendIf[i][k];
                 p[0] = b.black[0], p[1] = b.black[1], p[2] = b.white[0], p[3] = b.white[1];
             } else if (i * 8 + 8 <= kept.size()) {

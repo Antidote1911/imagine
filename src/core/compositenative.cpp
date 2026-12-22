@@ -1109,7 +1109,7 @@ bool mixesInks(const Document& d)
     for (int i = 0; i < d.layerCount(); ++i) {
         const Layer& l = layers[static_cast<size_t>(i)];
         if (!d.shown(i)) continue;
-        if (l.filterLayer || l.artboard || (l.advanced.excluded & 15) || l.advanced.blendIfActive()) return false;
+        if (l.filterLayer || l.artboard || (l.advanced.excluded & 15) || l.advanced.blendIf != AdvancedBlending{}.blendIf) return false;
         if (!separable(l.blend) && !(l.group && l.blend == BlendMode::PassThrough)) return false;
         if (l.adjustment && l.adjustment->kind != Adjustment::Kind::Invert && l.adjustment->kind != Adjustment::Kind::Posterize) return false;
         if (l.fill && l.fill->kind == FillContent::Kind::Pattern) return false;

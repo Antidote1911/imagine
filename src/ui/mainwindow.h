@@ -585,6 +585,7 @@ private:
         img::BlendMode blend = img::BlendMode::Normal;
         int opacity = 100, fill = 100; // pourcentages
         img::AdvancedBlending advanced;
+        img::ColorMode mode = img::ColorMode::Rgb; // celui du document copié
     };
     std::optional<CopiedStyle> styleClipboard_;
     std::shared_ptr<const img::FillContent> fillClipboard_; // « Copier le remplissage » d'une forme

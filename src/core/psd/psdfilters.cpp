@@ -414,14 +414,21 @@ std::optional<Descriptor> customDesc(const SmartFilter& f)
 // Fltr = Crvs { Adjs = [ CrvA { Chnl, Crv  = [ Pnt  { Hrzn, Vrtc } … ] } ou CrvA { Chnl, Mpng = 256 long } … ] }
 // Fltr = HStr { presetKind, Clrz bool, Adjs = [ Hst2 { H   , Strt, Lght } (global),
 //                                             Hst2 { LclR 1..6, BgnR, BgnS, EndS, EndR, H   , Strt, Lght } … ] }
-// Chnl : référence énumérée à la couche (Cmps composite, Rd  , Grn , Bl  ).
+// Chnl : référence énumérée à la couche (Cmps composite, Rd  , Grn , Bl  ; Cyn , Mgnt, Yllw, Blck ; Lght, A   , B   ).
 
 constexpr const char* kLevels = "image.adjustments.levels";
 constexpr const char* kCurves = "image.adjustments.curves";
 constexpr const char* kHueSat = "image.adjustments.hueSaturation";
 constexpr const char* kShadows = "image.adjustments.shadowsHighlights";
 constexpr int kShadowsId = 781;
-constexpr std::array<const char*, 4> kChannels = {"Cmps", "Rd  ", "Grn ", "Bl  "};
+constexpr std::array<const char*, 5> kChannels = {"Cmps", "Rd  ", "Grn ", "Bl  ", ""};
+constexpr std::array<const char*, 5> kInkChannels = {"Cmps", "Cyn ", "Mgnt", "Yllw", "Blck"};
+constexpr std::array<const char*, 5> kLabChannels = {"Cmps", "Lght", "A   ", "B   ", ""};
+
+const std::array<const char*, 5>& toneChannels(Adjustment::ToneSpace space)
+{
+    return space == Adjustment::ToneSpace::Cmyk ? kInkChannels : space == Adjustment::ToneSpace::Lab ? kLabChannels : kChannels;
+}
 constexpr std::array<const char*, 4> kBounds = {"BgnR", "BgnS", "EndS", "EndR"};
 constexpr std::array<const char*, 3> kHueKeys = {"H   ", "Strt", "Lght"};
 constexpr size_t kMaxCurvePoints = 16; // ce que la commande Courbes accepte (PhotoCraft MAX_CURVE_PARAM_POINTS)
@@ -433,8 +440,8 @@ std::string readId(Reader& r)
     return std::string(v.begin(), v.end());
 }
 
-// La couche d'une entrée : 0 composite, 1 à 3 rouge, vert, bleu ; rien pour une autre
-std::optional<size_t> channelOf(const Descriptor& a)
+// La couche d'une entrée : 0 composite, 1 à 4 celles de l'espace, que la première couche nommée fixe ; rien pour une autre
+std::optional<size_t> channelOf(const Descriptor& a, std::optional<Adjustment::ToneSpace>& space)
 {
     const Value* v = a.get("Chnl");
     if (!v || v->type != Value::Type::Reference) return std::nullopt;
@@ -445,20 +452,26 @@ std::optional<size_t> channelOf(const Descriptor& a)
         readId(r);
         readId(r);
         const std::string code = readId(r);
-        for (size_t i = 0; i < kChannels.size(); ++i)
-            if (code == kChannels[i]) return i;
+        if (code == kChannels[0]) return 0;
+        using Space = Adjustment::ToneSpace;
+        for (const Space s : {Space::Rgb, Space::Cmyk, Space::Lab})
+            for (size_t i = 1; i < kChannels.size(); ++i)
+                if (code == toneChannels(s)[i] && (!space || *space == s)) {
+                    space = s;
+                    return i;
+                }
     } catch (const PsdError&) {
     }
     return std::nullopt;
 }
 
-Value channelRef(size_t i)
+Value channelRef(size_t i, Adjustment::ToneSpace space)
 {
     Writer w;
     w.u32(1);
     w.tag("Enmr");
     writeUnicode(w, "", true);
-    for (const char* id : {"Chnl", "Chnl", kChannels[i]}) {
+    for (const char* id : {"Chnl", "Chnl", toneChannels(space)[i]}) {
         w.u32(0);
         w.tag(id);
     }
@@ -494,11 +507,12 @@ std::optional<Adjustment> levelsOf(const Descriptor& d)
     if (!adjs) return std::nullopt;
     Adjustment a;
     a.kind = Adjustment::Kind::Levels;
+    std::optional<Adjustment::ToneSpace> space;
     for (const Value& v : *adjs) {
         const Descriptor* e = entryOf(v);
-        const auto ch = e ? channelOf(*e) : std::nullopt;
+        const auto ch = e ? channelOf(*e, space) : std::nullopt;
         if (!ch) return std::nullopt;
-        LevelsChannel& c = *ch ? a.levelsChannels[*ch - 1] : a.levelsMaster;
+        LevelsChannel& c = *ch == 4 ? a.levelsBlack : *ch ? a.levelsChannels[*ch - 1] : a.levelsMaster;
         double inBlack = c.inBlack * 255.0, inWhite = c.inWhite * 255.0, gamma = c.gamma, outBlack = c.outBlack * 255.0, outWhite = c.outWhite * 255.0;
         // Une paire qui n'est pas de deux entiers est ignorée, comme chez PhotoCraft
         const auto pair = [e](const char* key, double& lo, double& hi) {
@@ -524,6 +538,7 @@ std::optional<Adjustment> levelsOf(const Descriptor& d)
         c.outBlack = static_cast<float>(std::clamp(outBlack, 0.0, 255.0)) / 255.f;
         c.outWhite = static_cast<float>(std::clamp(outWhite, 0.0, 255.0)) / 255.f;
     }
+    a.toneSpace = space.value_or(Adjustment::ToneSpace::Rgb);
     return a;
 }
 
@@ -539,12 +554,13 @@ std::optional<Adjustment> curvesOf(const Descriptor& d)
 {
     const auto* adjs = d.list("Adjs");
     if (!adjs) return std::nullopt;
-    std::array<CurvePoints, 4> curves;
-    std::array<bool, 4> map{};
+    std::array<CurvePoints, 5> curves;
+    std::array<bool, 5> map{};
+    std::optional<Adjustment::ToneSpace> space;
     bool pencil = false;
     for (const Value& v : *adjs) {
         const Descriptor* e = entryOf(v);
-        const auto ch = e ? channelOf(*e) : std::nullopt;
+        const auto ch = e ? channelOf(*e, space) : std::nullopt;
         if (!ch) return std::nullopt;
         CurvePoints c;
         if (const auto* m = e->list("Mpng")) {
@@ -580,7 +596,8 @@ std::optional<Adjustment> curvesOf(const Descriptor& d)
     Adjustment a;
     a.kind = Adjustment::Kind::Curves;
     a.curvePencil = pencil;
-    for (size_t i = 0; i < 4; ++i) {
+    a.toneSpace = space.value_or(Adjustment::ToneSpace::Rgb);
+    for (size_t i = 0; i < 5; ++i) {
         CurvePoints& c = curves[i];
         if (pencil && !map[i] && !c.empty()) c = curveToMap(c);
         // La diagonale s'écrit « vide » chez nous
@@ -588,6 +605,7 @@ std::optional<Adjustment> curvesOf(const Descriptor& d)
     }
     a.curveMaster = std::move(curves[0]);
     for (size_t i = 0; i < 3; ++i) a.curveChannels[i] = std::move(curves[i + 1]);
+    a.curveBlack = std::move(curves[4]);
     return a;
 }
 
@@ -662,12 +680,12 @@ int level(float v) { return static_cast<int>(std::lround(std::clamp(v, 0.f, 1.f)
 Descriptor levelsDesc(const Adjustment& a)
 {
     std::vector<Value> adjs;
-    for (size_t i = 0; i < 4; ++i) {
-        const LevelsChannel& c = i ? a.levelsChannels[i - 1] : a.levelsMaster;
+    for (size_t i = 0; i < (a.toneSpace == Adjustment::ToneSpace::Cmyk ? 5 : 4); ++i) {
+        const LevelsChannel& c = i == 4 ? a.levelsBlack : i ? a.levelsChannels[i - 1] : a.levelsMaster;
         // Le composite toujours, les couches réglées seulement
         if (i && c.isIdentity()) continue;
         Descriptor e("LvlA");
-        e.with("Chnl", channelRef(i))
+        e.with("Chnl", channelRef(i, a.toneSpace))
             .with("Inpt", Value::listOf({Value::integer(level(c.inBlack)), Value::integer(level(c.inWhite))}))
             .with("Gmm ", Value::dbl(std::isfinite(c.gamma) ? c.gamma : 1.0));
         if (c.outBlack != 0 || c.outWhite != 1) e.with("Otpt", Value::listOf({Value::integer(level(c.outBlack)), Value::integer(level(c.outWhite))}));
@@ -682,11 +700,11 @@ Descriptor levelsDesc(const Adjustment& a)
 Descriptor curvesDesc(const Adjustment& a)
 {
     std::vector<Value> adjs;
-    for (size_t i = 0; i < 4; ++i) {
-        const CurvePoints& c = i ? a.curveChannels[i - 1] : a.curveMaster;
+    for (size_t i = 0; i < (a.toneSpace == Adjustment::ToneSpace::Cmyk ? 5 : 4); ++i) {
+        const CurvePoints& c = i == 4 ? a.curveBlack : i ? a.curveChannels[i - 1] : a.curveMaster;
         if (i && c.empty()) continue;
         Descriptor e("CrvA");
-        e.with("Chnl", channelRef(i));
+        e.with("Chnl", channelRef(i, a.toneSpace));
         if (a.curvePencil) {
             const std::array<float, 256> s = curveMapSamples(c);
             std::vector<Value> m;
@@ -1687,7 +1705,6 @@ std::optional<Adjustment> toneAdjustment(const Descriptor& d)
 
 std::optional<Descriptor> toneDescriptor(const Adjustment& a)
 {
-    if (a.toneSpace != Adjustment::ToneSpace::Rgb) return std::nullopt;
     if (a.kind == Adjustment::Kind::Levels) return levelsDesc(a);
     if (a.kind == Adjustment::Kind::Curves) return curvesDesc(a);
     if (a.kind == Adjustment::Kind::HueSaturation) return hueSatDesc(a);

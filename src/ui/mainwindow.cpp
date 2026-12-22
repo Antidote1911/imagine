@@ -2113,13 +2113,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              c.opacity = (l->opacity * 100 + 127) / 255;
              c.fill = (l->fillOpacity * 100 + 127) / 255;
              c.advanced = l->advanced;
+             c.mode = s->doc().color.format.mode;
              styleClipboard_ = c;
              updateActions();
          }}},
         {QStringLiteral("layer.layerStyle.pasteLayerStyle"), {[this] {
              Session* s = idleSession();
              if (!s || !styleClipboard_) return;
-             const CopiedStyle& c = *styleClipboard_;
+             CopiedStyle c = *styleClipboard_;
+             if (c.mode != s->doc().color.format.mode) { // d'un autre mode : seul le Gris de Fusion si garde un sens (PhotoCraft)
+                 c.advanced.excluded = 0;
+                 for (size_t i = 1; i < c.advanced.blendIf.size(); ++i) c.advanced.blendIf[i] = {};
+             }
              bool any = false;
              for (int i : s->doc().selectedLayers()) {
                  if (!s->canStyle(i)) continue;

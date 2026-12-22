@@ -1309,7 +1309,7 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
         const Layer& l = layers_[static_cast<size_t>(i)];
         // Couches et Fusion si (Options de fusion) : appliquées au calque avec ses calques écrêtés, d'après ce
         // qui était dessous (règles de PhotoCraft)
-        const bool advanced = l.visible && l.opacity > 0 && (l.advanced.excluded || l.advanced.blendIfActive());
+        const bool advanced = l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.blendIfActive());
         std::vector<uint8_t> before;
         if (advanced) {
             before.resize(static_cast<size_t>(r.w) * r.h * 4);
@@ -1446,7 +1446,7 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
             const int ci = children[c];
             const Layer& cl = layers_[static_cast<size_t>(ci)];
             if (!cl.visible || cl.opacity == 0) continue;
-            const bool limited = cl.advanced.excluded || cl.advanced.blendIfActive();
+            const bool limited = (cl.advanced.excluded & 7) || cl.advanced.blendIfActive();
             if (cl.adjustment && !limited) {
                 applyAdjustmentLayer(cl, area, buf, ts, bounds());
                 continue;

@@ -471,24 +471,26 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
                 std::copy_n(result.begin(), count, v);
             };
         } else {
-            // Les courbes CMJN mesurent la lumière du papier. En Lab les trois axes sont indépendants.
+            // Les courbes CMJN mesurent la lumière du papier. En Lab les trois axes sont indépendants : un calque ignore
+            // la composite, une commande l'applique aux composantes choisies (PhotoCraft tone_adjustment)
+            const bool whole = ink || use == Use::Command;
             std::array<std::vector<float>, 4> tables;
             const auto master = curveTable(a.curveMaster, a.curvePencil, kLut);
             for (size_t i = 0; i < count; ++i) {
                 auto& t = tables[i];
                 if (a.kind == K::Levels) {
                     const auto& c = i == 3 ? a.levelsBlack : a.levelsChannels[i];
-                    if (c.isIdentity() && (!ink || a.levelsMaster.isIdentity())) continue;
+                    if (c.isIdentity() && (!whole || a.levelsMaster.isIdentity())) continue;
                     t.resize(kLut);
                     for (int j = 0; j < kLut; ++j) {
                         const float x = levels(c, step(j, kLut), quantum);
-                        t[static_cast<size_t>(j)] = ink ? levels(a.levelsMaster, x, quantum) : x;
+                        t[static_cast<size_t>(j)] = whole ? levels(a.levelsMaster, x, quantum) : x;
                     }
                 } else {
                     const auto& c = i == 3 ? a.curveBlack : a.curveChannels[i];
-                    if (identityCurve(c) && (!ink || identityCurve(a.curveMaster))) continue;
+                    if (identityCurve(c) && (!whole || identityCurve(a.curveMaster))) continue;
                     t = curveTable(c, a.curvePencil, kLut);
-                    if (ink)
+                    if (whole)
                         for (float& x : t) x = lookup(master, x);
                 }
             }

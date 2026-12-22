@@ -129,8 +129,10 @@ struct BlendRange {
 // Photoshop)
 struct AdvancedBlending {
     uint8_t excluded = 0; // Couches : bit 0 R, 1 V, 2 B décoché (la couche garde la valeur de dessous)
-    // Fusion si : Gris, Rouge, Vert, Bleu ; pour chacun, « Ce calque » puis « Calque sous-jacent »
-    std::array<std::array<BlendRange, 2>, 4> blendIf{};
+    // Fusion si : Gris, puis les couches du document (R, V, B ; C, M, J, N ; L, a, b ; la seule d'une image en gris) ;
+    // pour chacun, « Ce calque » puis « Calque sous-jacent ». En CMJN et en Lab, Couches (bit 3 : Noir) et Fusion si
+    // sont gardés sans être appliqués (PhotoCraft)
+    std::array<std::array<BlendRange, 2>, 5> blendIf{};
     uint8_t knockout = 0;          // Masquage : 0 sans, 1 faible, 2 fort
     bool blendInterior = false;    // Fusionner les effets intérieurs en tant que groupe
     bool blendClipped = true;      // Fusionner les calques écrêtés en tant que groupe
@@ -139,8 +141,8 @@ struct AdvancedBlending {
     bool vmaskHidesEffects = false; // Le masque vectoriel masque les effets
     bool blendIfActive() const
     {
-        for (const auto& pair : blendIf)
-            for (const BlendRange& r : pair)
+        for (size_t i = 0; i < 4; ++i) // le Noir n'agit dans aucun mode
+            for (const BlendRange& r : blendIf[i])
                 if (!r.full()) return true;
         return false;
     }

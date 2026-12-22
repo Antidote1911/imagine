@@ -252,9 +252,9 @@ void Reading::common(Layer& l, const LayerRecord& r, const std::string& blend)
     if (const Block* b = r.block("brst")) {
         Reader q(*b->data);
         while (q.remaining() >= 4)
-            if (const uint32_t c = q.u32(); c < 3) l.advanced.excluded |= static_cast<uint8_t>(1 << c);
+            if (const uint32_t c = q.u32(); c < 4) l.advanced.excluded |= static_cast<uint8_t>(1 << c);
     }
-    for (size_t i = 0; i < 4 && (i + 1) * 8 <= r.ranges.size(); ++i)
+    for (size_t i = 0; i < l.advanced.blendIf.size() && (i + 1) * 8 <= r.ranges.size(); ++i)
         for (size_t k = 0; k < 2; ++k) {
             const uint8_t* p = r.ranges.data() + i * 8 + k * 4;
             BlendRange& b = l.advanced.blendIf[i][k];

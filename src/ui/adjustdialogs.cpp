@@ -193,7 +193,16 @@ void AdjustDialog::setAdjustmentValue(const img::Adjustment& a)
 img::Adjustment AdjustDialog::start(img::Adjustment::Kind kind) const
 {
     if (initial_ && initial_->kind == kind) return *initial_;
-    return img::Adjustment{.kind = kind};
+    img::Adjustment a{.kind = kind};
+    // Niveaux, Courbes et Mélangeur de couches règlent les encres d'une image CMJN et les composantes d'une image Lab ;
+    // un masque ou une couche alpha reste un gris (PhotoCraft default_space)
+    using K = img::Adjustment::Kind;
+    if ((kind == K::Levels || kind == K::Curves || kind == K::ChannelMixer) && !session_->grayTarget()) {
+        const auto mode = session_->doc().color.format.mode;
+        if (mode == img::ColorMode::Cmyk) a.toneSpace = img::Adjustment::ToneSpace::Cmyk;
+        if (mode == img::ColorMode::Lab) a.toneSpace = img::Adjustment::ToneSpace::Lab;
+    }
+    return a;
 }
 
 AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& title) : QDialog(parent), session_(session)
@@ -622,13 +631,40 @@ std::array<int, 256> belowLuminosity(Session* s, int i)
     return hist;
 }
 
-std::array<std::array<int, 256>, 5> channelHistograms(Session* s)
+// Les couches choisies seules comptent dans la première entrée. Avec l'espace CMJN ou Lab, les valeurs exactes du calque
+// (les encres mesurent la lumière du papier, comme leurs courbes) ; une ligne sur n au-delà de 4 millions de pixels.
+std::array<std::array<int, 256>, 5> channelHistograms(Session* s, Adjustment::ToneSpace space = Adjustment::ToneSpace::Rgb)
 {
     std::array<std::array<int, 256>, 5> hist{};
     const img::Plane* target = s->paintTarget();
     if (!target) return hist;
     const img::Rect area = target->bounds().intersected(s->doc().bounds());
     if (area.empty()) return hist;
+    const bool every = s->grayTarget() || s->allColorsTargeted();
+    const auto counted = [&](int c) { return every || (s->colorTarget() >> c & 1); };
+    if (const auto& color = target->pixels.color(); color && space != Adjustment::ToneSpace::Rgb &&
+        color->format.mode == (space == Adjustment::ToneSpace::Cmyk ? img::ColorMode::Cmyk : img::ColorMode::Lab)) {
+        const bool ink = space == Adjustment::ToneSpace::Cmyk, selected = s->doc().hasSelection();
+        const int stride = color->format.channels(), colors = color->format.colors();
+        const int step = std::max(1, static_cast<int>(static_cast<int64_t>(area.w) * area.h / 4'000'000));
+        std::vector<float> values(static_cast<size_t>(area.w) * stride);
+        std::vector<uint8_t> in(area.w, 255);
+        for (int y = area.y; y < area.bottom(); y += step) {
+            img::readNative(target->pixels, *color, {area.x - target->x, y - target->y, area.w, 1}, values.data());
+            if (selected) s->doc().selection().readRow(y, area.x, area.w, in.data());
+            for (int x = 0; x < area.w; ++x) {
+                const float* px = &values[static_cast<size_t>(x) * stride];
+                if (px[stride - 1] <= 0 || in[x] == 0) continue;
+                for (int k = 0; k < colors; ++k) {
+                    const auto level = static_cast<size_t>(std::lround(255 * std::clamp(ink ? 1 - px[k] : px[k], 0.f, 1.f)));
+                    ++hist[static_cast<size_t>(k) + 1][level];
+                    if (counted(k)) ++hist[0][level];
+                }
+            }
+        }
+        return hist;
+    }
+    const bool gray = s->doc().color.format.colors() == 1; // une seule couche : le gris
     std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4), cover(area.w, 255);
     const bool masked = s->doc().hasSelection();
     for (int y = area.y; y < area.bottom(); ++y) {
@@ -640,7 +676,7 @@ std::array<std::array<int, 256>, 5> channelHistograms(Session* s)
             for (int c = 0; c < 3; ++c) {
                 const int v = p[3] == 255 ? p[c] : std::min(255, (p[c] * 255 + p[3] / 2) / p[3]);
                 ++hist[c + 1][v];
-                ++hist[0][v];
+                if (gray || counted(c)) ++hist[0][v];
             }
         }
     }
@@ -1265,37 +1301,41 @@ QStringList toneNames(Adjustment::ToneSpace space)
     return {QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")};
 }
 
+void fillChannels(QComboBox* c, const Session* s, bool adjustmentLayer, Adjustment::ToneSpace space)
+{
+    const QSignalBlocker block(c);
+    c->clear();
+    const img::Document& d = s->doc();
+    const img::ColorMode mode = d.color.format.mode;
+    const bool rgb = space == Adjustment::ToneSpace::Rgb, ink = space == Adjustment::ToneSpace::Cmyk;
+    if (rgb && !adjustmentLayer && s->grayTarget()) {
+        c->addItem(s->alphaTarget() >= 0 ? QString::fromStdString(d.channels[static_cast<size_t>(s->alphaTarget())].name)
+                                         : QObject::tr("%1 Masque").arg(QString::fromStdString(d.activeLayer()->name)), 0);
+        return;
+    }
+    if (rgb && d.color.format.colors() == 1) {
+        c->addItem(QObject::tr("Gris"), 0);
+        return;
+    }
+    const bool chosen = !adjustmentLayer && !s->grayTarget() && !s->allColorsTargeted() &&
+                        mode == (rgb ? img::ColorMode::Rgb : ink ? img::ColorMode::Cmyk : img::ColorMode::Lab);
+    const QStringList names = toneNames(space);
+    QString initials;
+    for (int k = 0; k < names.size(); ++k) {
+        if (chosen && !(s->colorTarget() >> k & 1)) continue;
+        c->addItem(names[k], k + 1);
+        initials += names[k].size() > 1 ? names[k].left(1).toUpper() : names[k];
+    }
+    // La composite d'une image Lab entière n'est que sa luminosité ; plusieurs composantes choisies ont la leur (PhotoCraft)
+    if (c->count() > 1 && (chosen || rgb || ink)) c->insertItem(0, chosen ? initials : rgb ? QObject::tr("RVB") : QObject::tr("CMJN"), 0);
+    c->setCurrentIndex(0);
+}
+
 QComboBox* channelCombo(const Session* s, bool adjustmentLayer, Adjustment::ToneSpace space)
 {
     auto* c = new QComboBox;
     c->setObjectName(QStringLiteral("channel"));
-    if (space != Adjustment::ToneSpace::Rgb) {
-        if (space == Adjustment::ToneSpace::Cmyk) c->addItem(QObject::tr("CMJN"), 0);
-        int k = 1;
-        for (const auto& name : toneNames(space)) c->addItem(name, k++);
-        return c;
-    }
-    const img::Document& d = s->doc();
-    const img::ColorMode mode = d.color.format.mode;
-    if (!adjustmentLayer && s->grayTarget()) {
-        c->addItem(s->alphaTarget() >= 0 ? QString::fromStdString(d.channels[static_cast<size_t>(s->alphaTarget())].name)
-                                         : QObject::tr("%1 Masque").arg(QString::fromStdString(d.activeLayer()->name)), 0);
-        return c;
-    }
-    if (d.color.format.colors() == 1) {
-        c->addItem(QObject::tr("Gris"), 0);
-        return c;
-    }
-    const bool chosen = !adjustmentLayer && mode == img::ColorMode::Rgb && !s->allColorsTargeted();
-    const QStringList names{QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")};
-    QString initials;
-    for (int k = 0; k < 3; ++k) {
-        if (chosen && !(s->colorTarget() >> k & 1)) continue;
-        c->addItem(names[k], k + 1);
-        initials += names[k].left(1).toUpper();
-    }
-    if (c->count() > 1) c->insertItem(0, chosen ? initials : QObject::tr("RVB"), 0);
-    c->setCurrentIndex(0);
+    fillChannels(c, s, adjustmentLayer, space);
     return c;
 }
 
@@ -1441,7 +1481,7 @@ bool runLevels(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Niveaux"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Levels));
-    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session);
+    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session, state->toneSpace);
     auto* presets = new QWidget;
     if (dlg.embedded()) dlg.addRow(presets);
     else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
@@ -1449,6 +1489,7 @@ bool runLevels(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Couche :"), channel);
     dlg.addRow(new QLabel(QObject::tr("Niveaux d'entrée :")));
     const Shared<bool> loading(false);
+    const Shared<bool> foreign(false); // une action d'un autre mode vient de poser ses couches
     QSpinBox *inBlack = levelField(0, 253, 0), *inWhite = levelField(2, 255, 255), *outBlack = levelField(0, 255, 0), *outWhite = levelField(0, 255, 255);
     auto* gamma = new QDoubleSpinBox;
     gamma->setRange(0.01, 9.99);
@@ -1478,7 +1519,7 @@ bool runLevels(QWidget* parent, Session* session)
     };
     // Les champs et les curseurs écrivent la couche affichée
     const auto store = [=, &dlg] {
-        if (loading) return;
+        if (loading || foreign) return;
         img::LevelsChannel& c = current();
         c.inBlack = inBlack->value() / 255.0f;
         c.inWhite = inWhite->value() / 255.0f;
@@ -1542,16 +1583,26 @@ bool runLevels(QWidget* parent, Session* session)
         output->set(static_cast<float>(outBlack->value()), static_cast<float>(outWhite->value()), 1);
     });
     const auto applyPreset = [=, &dlg](const Adjustment& a) {
+        // Une action enregistrée dans un autre mode garde l'espace de ses réglages, et montre ses couches
+        if (a.toneSpace != state->toneSpace) fillChannels(channel, session, dlg.editingLayer(), a.toneSpace);
         *state = a;
         channel->currentIndexChanged(channel->currentIndex());
         record();
         dlg.changed();
     };
     adjustmentpresets::levels(presets, channel, [state] { return *state; }, applyPreset);
-    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=, &dlg](const QString& text) {
         const auto a = img::storedSmartAdjustment({text.toStdString()});
-        if (!a || a->kind != Adjustment::Kind::Levels || a->toneSpace != state->toneSpace) return;
+        if (!a || a->kind != Adjustment::Kind::Levels || (dlg.editingLayer() && a->toneSpace != state->toneSpace)) return;
         adjustmentpresets::edited(presets);
+        if (a->toneSpace != state->toneSpace) {
+            // Les champs qui suivent dans l'action montrent une couche de son mode : le réglage entier les contient déjà
+            foreign = true;
+            QTimer::singleShot(0, &dlg, [=] {
+                foreign = false;
+                channel->currentIndexChanged(channel->currentIndex());
+            });
+        }
         applyPreset(*a);
     });
     record();
@@ -1609,7 +1660,7 @@ bool runCurves(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Courbes"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Curves));
-    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session);
+    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session, state->toneSpace);
     auto* presets = new QWidget;
     // Dans Propriétés, la liste et son menu disposent de toute la largeur du panneau.
     if (dlg.embedded()) dlg.addRow(presets);
@@ -1798,6 +1849,8 @@ bool runCurves(QWidget* parent, Session* session)
         dlg.changed();
     }));
     const auto applyPreset = [=, &dlg](const Adjustment& a) {
+        // Une action enregistrée dans un autre mode garde l'espace de ses réglages, et montre ses couches
+        if (a.toneSpace != state->toneSpace) fillChannels(channel, session, dlg.editingLayer(), a.toneSpace);
         *state = a;
         const QSignalBlocker stopPoints(pointsMode), stopPencil(pencilMode);
         (a.curvePencil ? pencilMode : pointsMode)->setChecked(true);
@@ -1808,9 +1861,9 @@ bool runCurves(QWidget* parent, Session* session)
         dlg.changed();
     };
     curvepresets::populate(presets, channel, [state] { return *state; }, applyPreset);
-    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=, &dlg](const QString& text) {
         const auto a = img::storedSmartAdjustment({text.toStdString()});
-        if (!a || a->kind != Adjustment::Kind::Curves || a->toneSpace != state->toneSpace) return;
+        if (!a || a->kind != Adjustment::Kind::Curves || (dlg.editingLayer() && a->toneSpace != state->toneSpace)) return;
         curvepresets::edited(presets);
         applyPreset(*a);
     });
@@ -2288,6 +2341,7 @@ bool runChannelMixer(QWidget* parent, Session* session)
         const QSignalBlocker block(recorded);
         recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
     };
+    const auto space = state->toneSpace; // celui des champs ; une action d'un autre mode se rejoue sans s'y modifier
     const auto row = [=] {
         const int i = state->monochrome ? 0 : std::max(0, output->currentIndex());
         return count == 4 ? state->inkMixer[i].data() : state->mixer[i].data();
@@ -2318,6 +2372,10 @@ bool runChannelMixer(QWidget* parent, Session* session)
         });
     }
     const auto load = [=] {
+        const bool own = state->toneSpace == space;
+        for (QWidget* w : std::initializer_list<QWidget*>{output, total}) w->setEnabled(own);
+        for (int i = 0; i <= count; ++i) parts[i]->setEnabled(own);
+        if (!own) return;
         loading = true;
         for (int i = 0; i <= count; ++i) parts[i]->setValue(row()[i] * 100);
         loading = false;
@@ -2353,15 +2411,15 @@ bool runChannelMixer(QWidget* parent, Session* session)
     };
     const auto current = [state] { return *state; };
     adjustmentpresets::mixer(presets, current, apply);
-    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=, &dlg](const QString& text) {
         const auto a = img::storedSmartAdjustment({text.toStdString()});
-        if (!a || a->kind != Adjustment::Kind::ChannelMixer || a->toneSpace != state->toneSpace) return;
+        if (!a || a->kind != Adjustment::Kind::ChannelMixer || (dlg.editingLayer() && a->toneSpace != state->toneSpace)) return;
         adjustmentpresets::edited(presets);
         apply(*a);
     });
     refresh(0);
     dlg.setReset([=] {
-        *state = Adjustment{.kind = Adjustment::Kind::ChannelMixer, .toneSpace = state->toneSpace};
+        *state = Adjustment{.kind = Adjustment::Kind::ChannelMixer, .toneSpace = space};
         refresh(0);
         presets->findChild<QComboBox*>()->setCurrentIndex(0);
     });
