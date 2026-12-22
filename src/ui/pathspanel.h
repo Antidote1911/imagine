@@ -5,9 +5,6 @@
 #pragma once
 
 #include "core/path.h"
-#include "core/symmetry.h"
-
-#include <optional>
 
 #include <QPointer>
 #include <QWidget>
@@ -29,8 +26,6 @@ public:
 
     void fillPanelMenu(QMenu& menu); // lignes du menu du panneau
     void fillRowMenu(QMenu& menu);   // clic droit : celles du panneau, puis les deux lignes de la symétrie
-    // La symétrie de peinture (celle des outils), pour griser les lignes de la symétrie et marquer le tracé d'où elle vient
-    void setSymmetry(const std::optional<img::Symmetry>* symmetry);
 
 signals:
     // Commande demandée par un bouton ou par le menu du panneau ; dialog : avec sa boîte de dialogue (Alt)
@@ -50,5 +45,4 @@ private:
     QListWidget* list_;
     QToolButton *fill_, *stroke_, *selection_, *workPath_, *mask_, *add_, *remove_;
     bool rebuilding_ = false;
-    const std::optional<img::Symmetry>* symmetry_ = nullptr;
 };

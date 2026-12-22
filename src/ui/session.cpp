@@ -20,6 +20,7 @@
 
 #include "core/artboard.h"
 #include "core/frame.h"
+#include "core/pathsymmetry.h"
 #include "core/align.h"
 #include "core/objectselect.h"
 #include "textrender.h"
@@ -936,6 +937,7 @@ void Session::commit(const QString& label, img::History::Change change)
     if (const img::Rect r = img::settle(doc_, history_.layersAt(history_.index()), history_.channelsAt(history_.index())); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     if (!plain) keepOthers();
     doc_.refreshGroupLocks();
+    img::dropLostSymmetry(doc_); // le tracé de la symétrie de peinture supprimé, ou sans plus aucun axe
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
@@ -3347,6 +3349,105 @@ QString Session::nextPathName() const
     }
 }
 
+std::optional<img::Symmetry> Session::symmetry() const { return img::activeSymmetry(doc_); }
+
+bool Session::isSymmetryPath(int index) const
+{
+    if (index == kLayerPath) return doc_.symmetryLayer && hasLayerPath() && doc_.activeLayer()->uid == doc_.symmetryLayer && symmetry();
+    return index >= 0 && index == img::activeSymmetryPath(doc_) && symmetry();
+}
+
+bool Session::newSymmetryPath(const img::Symmetry& symmetry)
+{
+    if (isTransforming()) return false;
+    img::Path path = img::presetPath(symmetry, doc_.width(), doc_.height());
+    if (path.subpaths.empty()) return false;
+    const QString type = [&] {
+        switch (symmetry.mode) {
+        case img::SymmetryMode::Horizontal: return tr("Symétrie horizontale");
+        case img::SymmetryMode::Dual: return tr("Symétrie à deux axes");
+        case img::SymmetryMode::Diagonal: return tr("Symétrie diagonale");
+        case img::SymmetryMode::Radial: return tr("Symétrie radiale");
+        case img::SymmetryMode::Mandala: return tr("Symétrie mandala");
+        default: return tr("Symétrie verticale");
+        }
+    }();
+    // Un de plus que le plus grand numéro de ce type
+    qulonglong highest = 0;
+    for (const img::NamedPath& p : doc_.paths)
+        if (const QString name = QString::fromStdString(p.name); name.startsWith(type + QLatin1Char(' '))) {
+            bool number = false;
+            const qulonglong n = name.mid(type.size() + 1).toULongLong(&number);
+            if (number) highest = std::max(highest, n);
+        }
+    img::NamedPath named{QStringLiteral("%1 %2").arg(type).arg(highest + 1).toStdString(), std::move(path), false};
+    named.symmetry = img::PathSymmetry{symmetry.mode, std::nullopt, true};
+    img::deactivateSymmetry(doc_);
+    // Les tracés enregistrés passent avant le tracé de travail ; le tracé choisi le reste
+    const auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& p) { return p.work; });
+    if (doc_.activePath >= at - doc_.paths.begin()) ++doc_.activePath;
+    doc_.paths.insert(at, std::move(named));
+    emit pathsChanged();
+    commit(tr("Nouveau tracé de symétrie"));
+    return true;
+}
+
+bool Session::makeSymmetryPath(int index, QString* why)
+{
+    if (isTransforming() || !pathAt(index)) return false;
+    std::string reason;
+    const auto symmetry = index == kLayerPath ? img::Symmetry::fromPath(*pathAt(index), {}, &reason)
+                                              : img::symmetryOfPath(doc_.paths[static_cast<size_t>(index)], &reason);
+    if (!symmetry) {
+        if (why) *why = QString::fromStdString(reason);
+        return false;
+    }
+    img::deactivateSymmetry(doc_);
+    if (index == kLayerPath) {
+        doc_.symmetryLayer = doc_.activeLayer()->uid;
+    } else {
+        auto& mark = doc_.paths[static_cast<size_t>(index)].symmetry;
+        if (!mark) mark.emplace();
+        mark->active = true;
+    }
+    emit pathsChanged();
+    commit(tr("Tracé de symétrie"));
+    return true;
+}
+
+bool Session::disableSymmetry()
+{
+    if (isTransforming() || !symmetry()) return false;
+    const int path = img::activeSymmetryPath(doc_);
+    lastSymmetry_ = path >= 0 ? LastSymmetry{doc_.paths[static_cast<size_t>(path)].name} : LastSymmetry{{}, doc_.symmetryLayer};
+    img::deactivateSymmetry(doc_);
+    emit pathsChanged();
+    commit(tr("Tracé de symétrie"));
+    return true;
+}
+
+bool Session::canRestoreSymmetry() const
+{
+    if (!lastSymmetry_ || isTransforming() || symmetry()) return false;
+    if (lastSymmetry_->layer)
+        return std::ranges::any_of(doc_.layers(), [&](const img::Layer& l) { return l.uid == lastSymmetry_->layer && l.vmask && img::Symmetry::fromPath(l.vmask->path, {}); });
+    return std::ranges::any_of(doc_.paths, [&](const img::NamedPath& p) { return p.name == lastSymmetry_->path && img::symmetryOfPath(p); });
+}
+
+bool Session::restoreSymmetry()
+{
+    if (!canRestoreSymmetry()) return false;
+    if (lastSymmetry_->layer) {
+        img::deactivateSymmetry(doc_);
+        doc_.symmetryLayer = lastSymmetry_->layer;
+        emit pathsChanged();
+        commit(tr("Tracé de symétrie"));
+        return true;
+    }
+    const auto at = std::ranges::find_if(doc_.paths, [&](const img::NamedPath& p) { return p.name == lastSymmetry_->path; });
+    return makeSymmetryPath(static_cast<int>(at - doc_.paths.begin()));
+}
+
 int Session::newPath(const QString& name)
 {
     // Les tracés enregistrés passent avant le tracé de travail
@@ -3362,6 +3463,7 @@ void Session::savePath(int index, const QString& name)
 {
     if (!pathAt(index)) return;
     img::NamedPath p = doc_.paths[static_cast<size_t>(index)];
+    if (lastSymmetry_ && !lastSymmetry_->layer && lastSymmetry_->path == p.name) lastSymmetry_->path = name.toStdString();
     p.work = false;
     p.name = name.toStdString();
     doc_.paths.erase(doc_.paths.begin() + index);
@@ -3375,6 +3477,7 @@ void Session::savePath(int index, const QString& name)
 void Session::renamePath(int index, const QString& name)
 {
     if (index < 0 || !pathAt(index) || name.isEmpty() || doc_.paths[static_cast<size_t>(index)].name == name.toStdString()) return;
+    if (lastSymmetry_ && !lastSymmetry_->layer && lastSymmetry_->path == doc_.paths[static_cast<size_t>(index)].name) lastSymmetry_->path = name.toStdString();
     doc_.paths[static_cast<size_t>(index)].name = name.toStdString();
     pathEdited(tr("Renommer le tracé"));
 }
@@ -3411,6 +3514,7 @@ int Session::duplicatePath(int index)
     copy.work = false;
     copy.clipping = false; // le tracé de détourage reste unique
     copy.flatness = 0;
+    copy.symmetry.reset(); // la copie d'un tracé de symétrie est un tracé ordinaire (PhotoCraft)
     copy.name += tr(" copie").toStdString();
     auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& q) { return q.work; });
     const auto pos = at - doc_.paths.begin();
@@ -4645,8 +4749,95 @@ bool Session::beginPathTransform(int index, const std::vector<std::pair<int, int
     return true;
 }
 
+bool Session::beginSymmetryTransform()
+{
+    const auto current = symmetry();
+    if (floating_ || !current) return false;
+    Floating f;
+    f.symmetry = current;
+    if (current->mode != img::SymmetryMode::Path) {
+        // Les axes à travers la zone de travail ; hors d'elle, longs comme son plus grand côté
+        auto segments = current->segments(doc_.width(), doc_.height());
+        if (segments.empty()) {
+            const double half = std::max({doc_.width(), doc_.height(), 1}) / 2.0;
+            for (const auto& [dx, dy] : current->directions())
+                segments.push_back({current->cx - dx * half, current->cy - dy * half, current->cx + dx * half, current->cy + dy * half});
+        }
+        for (const auto& s : segments) f.pathBefore.subpaths.push_back({false, {img::Knot::corner(s[0], s[1]), img::Knot::corner(s[2], s[3])}});
+    } else if (const int i = img::activeSymmetryPath(doc_); i >= 0) {
+        f.pathBefore = doc_.paths[static_cast<size_t>(i)].path;
+    } else {
+        for (const img::Layer& l : doc_.layers())
+            if (l.uid == doc_.symmetryLayer && l.vmask) {
+                if (positionLockedByUser(l) || l.pixelsLocked()) return false;
+                f.pathBefore = l.vmask->path;
+            }
+    }
+    const auto cb = f.pathBefore.controlBounds();
+    if (!cb) return false;
+    f.layer = doc_.activeOrNone();
+    if (const img::Layer* l = doc_.activeLayer()) f.original = *l;
+    const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
+    f.rect = QRect(x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0));
+    floating_ = std::move(f);
+    emit pathsChanged();
+    return true;
+}
+
+void Session::endSymmetryTransform(const Floating& f, const std::function<void(img::Path&)>* map)
+{
+    const auto done = [this](const QString& why = {}) {
+        emit pathsChanged();
+        if (!why.isEmpty()) emit refused(why);
+    };
+    if (!map) return done();
+    const int index = img::activeSymmetryPath(doc_);
+    if (f.symmetry->mode == img::SymmetryMode::Path) {
+        // Le tracé d'où vient la symétrie se transforme : elle le suit
+        img::Path moved = f.pathBefore;
+        (*map)(moved);
+        if (moved == f.pathBefore) return done();
+        if (!img::Symmetry::fromPath(moved, {})) return done(tr("Le tracé transformé ne donnerait plus aucun axe de symétrie."));
+        if (index >= 0) {
+            doc_.paths[static_cast<size_t>(index)].path = std::move(moved);
+        } else {
+            for (int i = 0; i < doc_.layerCount(); ++i)
+                if (img::Layer& l = doc_.layer(i); l.uid == doc_.symmetryLayer && l.vmask) {
+                    l.vmask->path = moved;
+                    img::followLiveShape(*l.vmask);
+                }
+            emit pixelsChanged(docRect());
+            emit layersChanged();
+        }
+        done();
+        commit(tr("Transformer le tracé"));
+        return;
+    }
+    if (index < 0) return done();
+    // Une symétrie droite : ce que la boîte fait à son centre, et à la direction de ses axes
+    const auto point = [map](double x, double y) {
+        img::Path p;
+        p.subpaths.push_back({false, {img::Knot::corner(x, y)}});
+        (*map)(p);
+        const img::PathPoint q = p.subpaths.front().knots.front().anchor;
+        return std::pair{q.x, q.y};
+    };
+    const img::Affine m = img::affineAt(point, f.symmetry->cx, f.symmetry->cy);
+    const auto moved = img::transformedSymmetry(*f.symmetry, m);
+    if (!moved) return done(tr("La transformation écraserait les axes de la symétrie."));
+    img::NamedPath named = doc_.paths[static_cast<size_t>(index)];
+    img::mapPath(named.path, [&m](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
+    // Des axes qui ne sont plus d'équerre ou régulièrement espacés : le tracé est redessiné d'après la symétrie
+    if (!img::drawsSymmetry(*moved, named)) named.path = img::presetPath(*moved, doc_.width(), doc_.height());
+    if (named.path.subpaths.empty()) return done(tr("La transformation écraserait les axes de la symétrie."));
+    doc_.paths[static_cast<size_t>(index)] = std::move(named);
+    done();
+    commit(tr("Transformer le tracé"));
+}
+
 void Session::endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label)
 {
+    if (f.symmetry) return endSymmetryTransform(f, map);
     if (f.path >= static_cast<int>(doc_.paths.size())) return;
     img::Path& path = doc_.paths[static_cast<size_t>(f.path)].path;
     path = f.pathBefore;
@@ -4969,7 +5160,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     if (!floating_) return;
     Floating f = std::move(*floating_);
     floating_.reset();
-    if (f.path >= 0) {
+    if (f.path >= 0 || f.symmetry) {
         const std::function<void(img::Path&)> map = [m](img::Path& p) { img::mapPath(p, [m](double x, double y) { return std::pair{m->a * x + m->c * y + m->tx, m->b * x + m->d * y + m->ty}; }); };
         endPathTransform(f, m && !m->isIdentity() && m->invertible() ? &map : nullptr, label);
         return;
@@ -5075,7 +5266,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     Floating f = std::move(*floating_);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Transformation manuelle") : label;
-    if (f.path >= 0) {
+    if (f.path >= 0 || f.symmetry) {
         const std::function<void(img::Path&)> map = [&h](img::Path& p) { img::bendPath(p, [&h](double x, double y) { return h.apply(x, y); }); };
         endPathTransform(f, &map, label);
         return;
@@ -5167,7 +5358,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     Floating f = std::move(*floating_);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Déformation") : label;
-    if (f.path >= 0) {
+    if (f.path >= 0 || f.symmetry) {
         const std::function<void(img::Path&)> map = [&w](img::Path& p) { img::bendPath(p, [&w](double x, double y) { return w.map(x, y); }); };
         endPathTransform(f, &map, label);
         return;

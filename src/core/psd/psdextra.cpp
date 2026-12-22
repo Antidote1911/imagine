@@ -1,6 +1,7 @@
 #include "psdmap.h"
 
 #include "../layercomps.h"
+#include "../pathsymmetry.h"
 #include "../slices.h"
 #include "../translate.h"
 
@@ -777,6 +778,39 @@ Bytes clippingResource(const std::string& name, double flatness)
 
 // Les ressources 2000 à 2997 portent un nom Mac Roman. Le bloc global « pths » garde les noms
 // Unicode dans le même ordre, sans le tracé de travail (#25448).
+// Il garde aussi la symétrie de peinture : son mode et son nombre de segments ; une symétrie droite se reconnaît au dessin
+// du tracé (PhotoCraft path_symmetry_map).
+PathSymmetry readPathSymmetry(const Descriptor& d, const Path& path, bool active)
+{
+    PathSymmetry s;
+    s.active = active;
+    const std::string mode = d.enumValue("pathSymmetryMode");
+    if (mode == "pathSymmetryModeRadial") s.preset = SymmetryMode::Radial;
+    else if (mode == "pathSymmetryModeMandala") s.preset = SymmetryMode::Mandala;
+    else s.preset = straightPreset(path);
+    if (s.preset == SymmetryMode::Radial || s.preset == SymmetryMode::Mandala)
+        if (const auto n = d.number("pathSymmetryCount")) s.count = static_cast<int>(std::clamp(*n, -1e6, 1e6));
+    return s;
+}
+
+void writePathSymmetry(Descriptor& entry, const NamedPath& path)
+{
+    if (!path.symmetry) {
+        entry.erase("pathSymmetryClass");
+        return;
+    }
+    const auto* kept = entry.obj("pathSymmetryClass");
+    Descriptor d = kept ? *kept : Descriptor("pathSymmetryClass");
+    const auto preset = path.symmetry->preset;
+    const bool radial = preset == SymmetryMode::Radial, mandala = preset == SymmetryMode::Mandala;
+    d.set("pathSymmetryMode", Value::enumeration("pathSymmetryModeEnum", radial    ? "pathSymmetryModeRadial"
+                                                                         : mandala ? "pathSymmetryModeMandala"
+                                                                                   : "pathSymmetryModeBasicPath"));
+    if (radial || mandala) d.set("pathSymmetryCount", Value::integer(path.symmetry->count.value_or(static_cast<int>(path.path.subpaths.size()))));
+    else d.erase("pathSymmetryCount");
+    entry.set("pathSymmetryClass", Value::obj(std::move(d)));
+}
+
 void readPathNames(const File& file, Document& doc, const std::vector<size_t>& ordinals)
 {
     const Block* block = file.block("pths");
@@ -784,10 +818,14 @@ void readPathNames(const File& file, Document& doc, const std::vector<size_t>& o
     const auto paths = versionedPrefix(*block->data);
     const auto* entries = paths ? paths->list("pathList") : nullptr;
     if (!entries) return;
+    const auto selected = paths->number("pathSymmetrySelectedPath"); // absent : symétrie désactivée
     for (size_t i = 0; i < ordinals.size(); ++i) {
         if (ordinals[i] >= entries->size()) break;
-        if (const auto* entry = (*entries)[ordinals[i]].desc())
-            if (const auto name = entry->text("pathUnicodeName"); name && !name->empty()) doc.paths[i].name = *name;
+        const auto* entry = (*entries)[ordinals[i]].desc();
+        if (!entry) continue;
+        if (const auto name = entry->text("pathUnicodeName"); name && !name->empty()) doc.paths[i].name = *name;
+        if (const auto* symmetry = entry->obj("pathSymmetryClass"))
+            doc.paths[i].symmetry = readPathSymmetry(*symmetry, doc.paths[i].path, selected && *selected == static_cast<double>(ordinals[i]));
     }
 }
 
@@ -801,7 +839,8 @@ void writePathNames(Export& out, const std::vector<const NamedPath*>& saved)
         auto base = versionedPrefix(*old->data);
         if (!base) return; // ne jamais écraser un bloc illisible
         paths = std::move(*base);
-    } else if (!out.options.maximizeCompatibility || out.file.layers.empty()) return;
+    } else if ((!out.options.maximizeCompatibility || out.file.layers.empty()) &&
+               std::ranges::none_of(saved, [](const NamedPath* p) { return p->symmetry.has_value(); })) return;
 
     // Conserver les autres données de chaque entrée de même nom, dans l'ordre en cas de doublons.
     const auto* previous = paths.list("pathList");
@@ -818,9 +857,13 @@ void writePathNames(Export& out, const std::vector<const NamedPath*>& saved)
             break;
         }
         entry.set("pathUnicodeName", Value::str(path->name));
+        writePathSymmetry(entry, *path);
         entries.push_back(Value::obj(std::move(entry)));
     }
     paths.set("pathList", Value::listOf(std::move(entries)));
+    const auto active = std::ranges::find_if(saved, [](const NamedPath* p) { return p->symmetry && p->symmetry->active; });
+    if (active != saved.end()) paths.set("pathSymmetrySelectedPath", Value::integer(static_cast<int>(active - saved.begin())));
+    else paths.erase("pathSymmetrySelectedPath");
     auto data = share(versionedBytes(paths));
     if (old != blocks.end()) old->data = std::move(data);
     else blocks.push_back({"8BIM", "pths", std::move(data)});

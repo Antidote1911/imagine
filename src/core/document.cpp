@@ -8,6 +8,7 @@
 #include "fill.h"
 
 #include "layermask.h"
+#include "pathsymmetry.h"
 #include "transform.h"
 #include "translate.h"
 
@@ -2582,7 +2583,9 @@ void mapDocumentPoints(Document& doc, const std::function<std::pair<double, doub
             t.transform({x1 - x0, y1 - y0, x2 - x0, y2 - y0, x0, y0});
             doc.layer(i).text = std::make_shared<const TextContent>(std::move(t));
         }
+    const auto symmetry = activeSymmetry(doc);
     for (NamedPath& np : doc.paths) mapPath(np.path, f);
+    redrawSymmetryPath(doc, symmetry, f, doc.width(), doc.height());
     const auto mapF = [&](PointF& p) {
         const auto [x, y] = f(p.x, p.y);
         p = {static_cast<float>(x), static_cast<float>(y)};

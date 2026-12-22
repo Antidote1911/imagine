@@ -221,8 +221,10 @@ public:
     CanvasWidget* currentCanvas() const;
     bool closeDocumentView(CanvasWidget* canvas); // ferme l'onglet de la vue (false si l'utilisateur annule)
     // Symétrie de peinture : mode (img::SymmetryMode) ou -1 pour la désactiver ; axes < 0 : demande le nombre de
-    // segments du radial et du mandala
-    void chooseSymmetry(int mode, int axes = -1);
+    // segments du radial et du mandala. Le nouveau tracé de symétrie s'ouvre dans la boîte de transformation (place).
+    void chooseSymmetry(int mode, int axes = -1, bool place = true);
+    void transformSymmetry();
+    void symmetryChanged(); // la barre d'options montre la symétrie du document actif
     void restoreLastSymmetry();
     CanvasWidget* canvasAt(int index) const; // document de l'onglet index
     static const std::vector<std::pair<const char*, DocumentArea::Layout>>& arrangeLayouts(); // Fenêtre › Disposition
@@ -551,6 +553,7 @@ private:
     void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message
 
     ToolState tools_;
+    int symmetryShown_ = -1; // le mode de symétrie que montre la barre d'options, ou -1
     QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
     ads::CDockManager* dm_ = nullptr;
     QStackedWidget* pages_ = nullptr; // espace de travail et écran d'accueil

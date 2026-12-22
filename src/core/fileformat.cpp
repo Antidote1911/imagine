@@ -980,6 +980,22 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
                 w.endChunk(c);
                 break;
             }
+        // Tracés de symétrie (une ancienne version ignore le bloc) : leur rang, leur symétrie droite (255 : le tracé
+        // lui-même), leur nombre de segments (-1 : celui des sous-tracés) et la symétrie en vigueur
+        const auto symmetric = std::ranges::count_if(doc.paths, [](const NamedPath& p) { return p.symmetry.has_value(); });
+        if (symmetric) {
+            c = w.beginChunk("PSYM");
+            w.u32(static_cast<uint32_t>(symmetric));
+            for (size_t i = 0; i < doc.paths.size(); ++i) {
+                const auto& s = doc.paths[i].symmetry;
+                if (!s) continue;
+                w.u32(static_cast<uint32_t>(i));
+                w.u8(s->preset ? static_cast<uint8_t>(*s->preset) : 255);
+                w.i32(s->count.value_or(-1));
+                w.u8(s->active ? 1 : 0);
+            }
+            w.endChunk(c);
+        }
     }
 
     // Éclairage global des styles de calque
@@ -1283,6 +1299,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::vector<NamedPath> paths;
     int activePathRead = -1;
     int64_t clipRead = -1; // tracé de détourage
+    std::vector<std::pair<uint32_t, PathSymmetry>> symmetries; // tracés de symétrie, par rang
     double clipFlatness = 0;
 
     while (r.ok() && !ended && r.left() > 0) {
@@ -1798,6 +1815,18 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             clipRead = static_cast<int64_t>(c.u32());
             clipFlatness = c.u32() / 65536.0;
             if (!c.ok()) clipRead = -1;
+        } else if (is("PSYM")) {
+            const uint32_t n = c.u32();
+            for (uint32_t i = 0; i < n && c.ok(); ++i) {
+                const uint32_t at = c.u32();
+                const uint8_t preset = c.u8();
+                const int32_t count = c.i32();
+                PathSymmetry s;
+                if (preset < static_cast<uint8_t>(SymmetryMode::Path)) s.preset = static_cast<SymmetryMode>(preset);
+                if (count >= 0) s.count = count;
+                s.active = c.u8() != 0;
+                if (c.ok()) symmetries.emplace_back(at, s);
+            }
         } else if (is("ACHN")) {
             AlphaChannel ch;
             const uint32_t n = c.u32();
@@ -2124,6 +2153,12 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.maskOverlayColor = overlayColor;
     doc.maskOverlayOpacity = overlayOpacity;
     doc.paths = std::move(paths);
+    for (bool one = false; const auto& [i, symmetry] : symmetries) {
+        if (i >= doc.paths.size()) continue;
+        doc.paths[i].symmetry = symmetry;
+        if (one) doc.paths[i].symmetry->active = false; // une seule symétrie en vigueur
+        one = one || symmetry.active;
+    }
     if (clipRead >= 0 && clipRead < static_cast<int64_t>(doc.paths.size()) && !doc.paths[static_cast<size_t>(clipRead)].work) {
         doc.paths[static_cast<size_t>(clipRead)].clipping = true;
         doc.paths[static_cast<size_t>(clipRead)].flatness = std::min(clipFlatness, 100.0);

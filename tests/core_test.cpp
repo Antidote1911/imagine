@@ -98,6 +98,7 @@
 #include "core/path.h"
 #include "core/shapes.h"
 #include "core/pathcorners.h"
+#include "core/pathsymmetry.h"
 #include "core/shapelibrary.h"
 #include "core/objectselect.h"
 #include "core/selectbrush.h"
@@ -5265,6 +5266,115 @@ static void testSymmetry()
     stroke.setMirrors(Symmetry::forDocument(SymmetryMode::Vertical, 100, 100).mirrors());
     stroke.begin(20.5f, 40.5f, 1);
     CHECK(layer.pixels.pixel(20, 40).a == 255 && layer.pixels.pixel(79, 40).a == 255 && layer.pixels.pixel(50, 40).a == 0);
+}
+
+// La symétrie gardée dans les tracés du document (PhotoCraft symmetry_cmds, path_symmetry_map)
+static void testPathSymmetry()
+{
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    // Le tracé : les trois quarts de la zone de travail (mesures de PhotoCraft sur 800 × 600)
+    const Path vertical = presetPath(Symmetry::forDocument(SymmetryMode::Vertical, 800, 600), 800, 600);
+    CHECK(vertical.subpaths.size() == 1);
+    const auto ends = [](const Path& p) { return std::array{p.subpaths[0].knots[0].anchor, p.subpaths[0].knots[1].anchor}; };
+    CHECK(near(ends(vertical)[0].x, 400) && near(ends(vertical)[0].y, 75) && near(ends(vertical)[1].y, 525));
+    const Path diagonal = presetPath(Symmetry::forDocument(SymmetryMode::Diagonal, 800, 600), 800, 600);
+    CHECK(near(ends(diagonal)[0].x, 100) && near(ends(diagonal)[0].y, 75) && near(ends(diagonal)[1].x, 700) && near(ends(diagonal)[1].y, 525));
+
+    const auto marked = [](SymmetryMode mode, int axes, bool active) {
+        Symmetry s = Symmetry::forDocument(mode, 800, 600);
+        if (axes) s.axes = axes;
+        NamedPath p{"Symétrie", presetPath(s, 800, 600), false};
+        p.symmetry = PathSymmetry{mode, std::nullopt, active};
+        return p;
+    };
+    for (const SymmetryMode mode : {SymmetryMode::Vertical, SymmetryMode::Horizontal, SymmetryMode::Dual, SymmetryMode::Diagonal, SymmetryMode::Radial, SymmetryMode::Mandala}) {
+        Symmetry s = Symmetry::forDocument(mode, 800, 600);
+        if (Symmetry::axesRange(mode)[1] > 1) s.axes = 7;
+        const auto back = symmetryOfPath(marked(mode, s.axes, true));
+        CHECK(back && back->mode == mode && back->axes == s.axes && near(back->cx, 400) && near(back->cy, 300) && drawsSymmetry(s, marked(mode, s.axes, true)));
+    }
+
+    // La symétrie suit son tracé dans le document et dans l'historique
+    Document d(800, 600);
+    d.addLayer("Calque 1");
+    d.paths = {marked(SymmetryMode::Dual, 0, false), marked(SymmetryMode::Radial, 6, true)};
+    d.paths[1].name = "Rayons";
+    CHECK(activeSymmetry(d) && activeSymmetry(d)->mode == SymmetryMode::Radial && activeSymmetryPath(d) == 1);
+    History h;
+    h.reset(d, "Ouvrir");
+    deactivateSymmetry(d);
+    CHECK(!activeSymmetry(d) && d.paths[1].symmetry);
+    h.push(d, "Tracé de symétrie");
+    h.undo(d);
+    CHECK(activeSymmetry(d) && activeSymmetry(d)->axes == 6);
+    // Aucun axe : la symétrie prend fin
+    {
+        Document lost = d;
+        lost.paths[1].path = {};
+        dropLostSymmetry(lost);
+        CHECK(activeSymmetryPath(lost) < 0);
+    }
+    // Celle d'un calque
+    {
+        Document layer = d;
+        deactivateSymmetry(layer);
+        layer.layer(0).vmask = VectorMask{vertical};
+        layer.symmetryLayer = layer.layer(0).uid;
+        CHECK(activeSymmetry(layer) && activeSymmetry(layer)->layer == layer.layer(0).uid && activeSymmetry(layer)->axis.size() == 1);
+        layer.layer(0).vmask.reset();
+        CHECK(!activeSymmetry(layer));
+    }
+
+    // Géométrie du document : l'axe reste sur la même image
+    {
+        Document turned = d;
+        turnDocument(turned, Turn::Rotate90Cw);
+        CHECK(near(activeSymmetry(turned)->cx, 300) && near(activeSymmetry(turned)->cy, 400) && near(std::fmod(activeSymmetry(turned)->rotation + 360, 360), 90));
+        // Une taille non proportionnelle : les rayons gardent leur pas régulier, le tracé est redessiné
+        Document uneven = d;
+        resizeDocument(uneven, 800, 300, Resample::Nearest);
+        const auto s = activeSymmetry(uneven);
+        CHECK(s && near(s->cx, 400) && near(s->cy, 150) && drawsSymmetry(*s, uneven.paths[1]));
+        CHECK(!drawsSymmetry(*s, d.paths[1]));
+    }
+    // Deux axes tournés de 30° puis étirés : ils se partagent l'écart
+    {
+        Symmetry s = Symmetry::forDocument(SymmetryMode::Dual, 100, 100);
+        s.rotation = 30;
+        const auto t = transformedSymmetry(s, {2, 0, 0, 1, 0, 0});
+        const double first = std::atan2(std::sin(120 * M_PI / 180), 2 * std::cos(120 * M_PI / 180)) * 180 / M_PI;
+        const double second = std::atan2(std::sin(210 * M_PI / 180), 2 * std::cos(210 * M_PI / 180)) * 180 / M_PI;
+        CHECK(t && near(t->cx, 100) && near(t->cy, 50));
+        const double off = std::remainder(second - first - 90, 180);
+        CHECK(near(std::remainder(t->rotation + 90 - (first + off / 2), 180), 0));
+        CHECK(!transformedSymmetry(s, {0, 0, 0, 0, 0, 0}));
+    }
+
+    // Fichiers : les symétries et celle qui est en vigueur
+    d.paths.push_back({"Tracé 1", vertical, false});
+    d.paths.back().path.subpaths[0].knots[1] = Knot{{300, 500}, {250, 480}, {300, 500}, false};
+    d.paths.back().symmetry = PathSymmetry{};
+    d.paths.push_back({"Ordinaire", vertical, false});
+    const auto native = encodeDocument(d);
+    Document back;
+    std::string error;
+    CHECK(decodeDocument(native.data(), native.size(), back, error));
+    CHECK(back.paths.size() == 4 && back.paths[0].symmetry == d.paths[0].symmetry && back.paths[1].symmetry == d.paths[1].symmetry &&
+          back.paths[2].symmetry == d.paths[2].symmetry && !back.paths[3].symmetry);
+    CHECK(activeSymmetry(back)->axes == 6);
+    const auto psd = writePsd(d, error);
+    Document loaded;
+    CHECK(readPsd(psd, loaded, error));
+    CHECK(loaded.paths.size() == 4 && !loaded.paths[3].symmetry);
+    CHECK(loaded.paths[0].symmetry && loaded.paths[0].symmetry->preset == SymmetryMode::Dual && !loaded.paths[0].symmetry->active);
+    CHECK((loaded.paths[1].symmetry == PathSymmetry{SymmetryMode::Radial, 6, true}));
+    CHECK(loaded.paths[2].symmetry && !loaded.paths[2].symmetry->preset && loaded.paths[2].name == "Tracé 1");
+    // Désactivée puis récrite sur le bloc lu : plus de tracé en vigueur
+    deactivateSymmetry(loaded);
+    loaded.paths[0].symmetry.reset();
+    Document again;
+    CHECK(readPsd(writePsd(loaded, error), again, error));
+    CHECK(again.paths.size() == 4 && !again.paths[0].symmetry && again.paths[1].symmetry && activeSymmetryPath(again) < 0);
 }
 
 static void testAbr()
@@ -30724,6 +30834,7 @@ int main()
     testAbr();
     testBrushPresets();
     testSymmetry();
+    testPathSymmetry();
     testSampledTip();
     testLiquify();
     testFocusArea();

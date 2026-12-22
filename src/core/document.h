@@ -115,6 +115,9 @@ public:
     // Panneau Tracés : les tracés enregistrés et le tracé de travail ; activePath : le tracé choisi (-1 : aucun)
     std::vector<NamedPath> paths;
     int activePath = -1;
+    // Le calque dont le tracé (forme ou masque vectoriel) est la symétrie de peinture ; 0 : aucun. Comme dans PhotoCraft,
+    // elle suit l'historique mais n'est pas enregistrée dans le fichier, au contraire de celle d'un tracé du panneau
+    uint64_t symmetryLayer = 0;
     std::vector<CountGroup> countGroups;
     // Tranches utilisateur et d'après un calque, dans l'ordre d'empilement (les dernières au-dessus)
     std::vector<Slice> slices;

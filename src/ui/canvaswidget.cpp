@@ -1085,7 +1085,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     }
     if (drag_ == Drag::BrushResize) paintBrushResize(p);
     else if (hover_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) paintBrushCursor(p);
-    if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt) {
+    if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() && !session_->transformingSymmetry() ? activeSymmetry() : std::nullopt) {
         // Les axes de la symétrie, coupés au document, comme le tracé de symétrie de Photoshop
         p.save();
         p.setRenderHint(QPainter::Antialiasing);
@@ -2971,7 +2971,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         strokeLabel_ = tr("Pinceau mélangeur");
         drag_ = Drag::Paint;
         session_->notifyPixels(toQRect(mixer_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()))));
-        if (tools_->symmetry && !tools_->mixerSymmetryWarned) showSymmetryAlert();
+        if (!tools_->mixerSymmetryWarned && activeSymmetry()) showSymmetryAlert();
         return;
     }
     const bool art = tools_->tool == Tool::ArtHistoryBrush && !eraserTip;
@@ -3082,7 +3082,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             now.background = chain->background;
         if (now.background) color = session_->targetColor(toToolColor(tools_->background));
         const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
-        if (kind != img::BlendMode::Behind && kind != img::BlendMode::Clear && !pen_ && !tools_->symmetry) autoEraseChain_ = now;
+        if (kind != img::BlendMode::Behind && kind != img::BlendMode::Clear && !pen_ && !activeSymmetry()) autoEraseChain_ = now;
     }
     // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
     const bool keepAlpha = !mask && layer->transparencyLocked();
@@ -5171,25 +5171,7 @@ double safeScale(double v)
 
 } // namespace
 
-std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return resolveSymmetry(tools_->symmetry); }
-
-std::optional<img::Symmetry> CanvasWidget::resolveSymmetry(const std::optional<img::Symmetry>& s) const
-{
-    if (!s || s->mode != img::SymmetryMode::Path) return s;
-    if (s->layer) {
-        // Le calque garde la symétrie quand un autre devient actif (PhotoCraft, SymmetryAxis::layer)
-        for (const img::Layer& l : session_->doc().layers())
-            if (l.uid == s->layer && l.vmask) {
-                auto axis = img::Symmetry::fromPath(l.vmask->path, s->source);
-                if (axis) axis->layer = s->layer;
-                return axis;
-            }
-        return std::nullopt;
-    }
-    for (const img::NamedPath& np : session_->paths())
-        if (np.name == s->source) return img::Symmetry::fromPath(np.path, np.name);
-    return std::nullopt;
-}
+std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools_->ignoreSymmetry ? std::nullopt : session_->symmetry(); }
 
 bool CanvasWidget::pathTransformTarget() const
 {
@@ -5236,6 +5218,10 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
 {
     if (isTransforming()) {
         auto& t = tools_->transform;
+        if (mode == TransformMode::Warp && session_->transformingStraightSymmetry()) {
+            emit message(tr("Une symétrie droite ne peut pas être déformée."));
+            return true;
+        }
         if (t.warp && mode != TransformMode::Warp && warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t);
         rememberWarpStep();
         if (mode == TransformMode::Warp ? !t.makeWarp() : !t.leaveWarp()) {
@@ -5292,11 +5278,31 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
     return true;
 }
 
+bool CanvasWidget::beginSymmetryTransform()
+{
+    if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->beginSymmetryTransform()) return false;
+    const auto cb = *session_->pathBeforeTransform().controlBounds();
+    // Un axe droit a une boîte d'un pixel, centrée sur lui : elle le fait tourner sur sa propre ligne (PhotoCraft)
+    const auto widened = [](double lo, double hi) { return hi - lo < 1 ? std::pair{(lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5} : std::pair{lo, hi}; };
+    const auto [x0, x1] = widened(cb[0], cb[2]);
+    const auto [y0, y1] = widened(cb[1], cb[3]);
+    tools_->transform.start(QRectF(QPointF(x0, y0), QPointF(x1, y1)));
+    transformMode_ = TransformMode::Free;
+    cropEdited_ = false;
+    warpClick_.reset();
+    warpSelected_.clear();
+    updateCursorShape();
+    update();
+    emit transformChanged();
+    return true;
+}
+
 void CanvasWidget::commitTransform()
 {
     frameTransform_ = false;
     if (!isTransforming()) return;
     if (drag_ == Drag::Transform) drag_ = Drag::None;
+    const bool remembered = !session_->transformingSymmetry(); // « Transformer à nouveau » garde la dernière transformation
     TransformState& t = tools_->transform;
     if (t.held && !t.makeWarp()) {
         emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
@@ -5327,7 +5333,7 @@ void CanvasWidget::commitTransform()
     } else if (t.warp) {
         if (!t.isIdentity()) {
             session_->endTransformWarp(*t.warp, t.method);
-            tools_->lastTransform = t;
+            if (remembered) tools_->lastTransform = t;
         } else {
             session_->endTransform(nullptr, t.method);
         }
@@ -5335,14 +5341,14 @@ void CanvasWidget::commitTransform()
         const auto h = t.homography();
         if (h && !t.isIdentity()) {
             session_->endTransformProjective(*h, t.method);
-            tools_->lastTransform = t;
+            if (remembered) tools_->lastTransform = t;
         } else {
             session_->endTransform(nullptr, t.method);
         }
     } else {
         const img::Affine m = t.matrix();
         session_->endTransform(&m, t.method);
-        if (!m.isIdentity()) tools_->lastTransform = t;
+        if (remembered && !m.isIdentity()) tools_->lastTransform = t;
     }
     session_->finishPlacement(true);
     updateCursorShape();
@@ -8300,7 +8306,7 @@ void CanvasWidget::paintPaths(QPainter& p)
     if (pathTransforming) path = &transformed;
     const bool tool = ToolState::pathTool(tools_->tool) && !pathTransforming;
     const bool magneticPen = magnetic_ && polygonTool_ == Tool::FreeformPen;
-    if ((!path || path->empty() || !showTargetPath_) && freeform_.empty() && !magneticPen) return;
+    if ((!path || path->empty() || (!showTargetPath_ && !session_->transformingSymmetry())) && freeform_.empty() && !magneticPen) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
     // Couleur et épaisseur des Options de tracé (les points gardent 1 px)

@@ -60,7 +60,7 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
     // Les changements de source, de réservoir et de forme restent propres au contour.
     ToolState local = *tools_;
     local.tool = tool;
-    local.symmetry.reset();
+    local.ignoreSymmetry = true;
     local.autoErase = false;
     local.eraseToHistory = false;
     local.eraserMode = EraserMode::Brush;

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "mask.h"
+#include "symmetry.h"
 #include "types.h"
 
 #include <array>
@@ -54,6 +55,17 @@ struct Path {
     bool operator==(const Path&) const = default;
 };
 
+// Un tracé de symétrie de peinture, créé par le menu papillon ou par « Créer un tracé de symétrie » (PhotoCraft
+// PathSymmetry) : preset est la symétrie droite que ses axes dessinent (absente : les traits se reflètent par rapport au
+// tracé lui-même), count le nombre de segments lu dans le fichier (absent : le nombre de sous-tracés), active la symétrie
+// en vigueur (au plus un tracé). Désactivé, il reste dans le panneau comme un tracé ordinaire.
+struct PathSymmetry {
+    std::optional<SymmetryMode> preset;
+    std::optional<int> count;
+    bool active = false;
+    bool operator==(const PathSymmetry&) const = default;
+};
+
 // Un tracé du panneau Tracés ; work : le « Tracé de travail » (au plus un, provisoire, en italique)
 // clipping : le tracé de détourage du document (au plus un, un tracé enregistré ; ressource 2999 des PSD), avec sa
 // flèche en pixels de périphérique (0 : celle de l'imprimante ; 0 à 100), comme Photoshop et PhotoCraft (ClippingPath)
@@ -63,6 +75,7 @@ struct NamedPath {
     bool work = false;
     bool clipping = false;
     double flatness = 0;
+    std::optional<PathSymmetry> symmetry;
 };
 
 // Déplacement et transformation de tous les points d'un tracé (f donne la nouvelle position d'un point)

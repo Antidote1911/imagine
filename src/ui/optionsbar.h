@@ -85,6 +85,7 @@ public:
     void pickNoteColor(const QColor& color);
     void setNotesPanelVisible(bool visible);
     void setCloneSourceVisible(bool visible); // boutons du Tampon de duplication et du Correcteur
+    std::function<std::optional<img::Symmetry>()> symmetryInForce; // la symétrie de peinture du document actif
     std::function<std::pair<bool, bool>()> symmetrySources; // « Dernière symétrie utilisée » et « Tracé sélectionné » : possibles ?
     std::function<std::pair<QSize, double>()> cropDocument; // taille et résolution du document actif
     void setCropState(bool background, const QString& contentAwareRefusal, bool selectionFrame);
@@ -101,6 +102,7 @@ signals:
     void toolPresetChosen(int index);  // sélecteur d'outils prédéfinis : outil numéro index de ToolPresetLibrary
     void toolPresetCreateRequested();  // « Créer un outil prédéfini »
     void brushPresetChosen(int index); // sélecteur de formes prédéfinies : forme BrushLibrary::at(index)
+    void transformSymmetryRequested();
     void lastSymmetryRequested();
     void pathSymmetryRequested();
     void symmetryRequested(int mode);  // menu Symétrie : un img::SymmetryMode, ou -1 pour la désactiver

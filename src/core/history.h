@@ -149,6 +149,7 @@ private:
         std::vector<std::array<int, 3>> samplers;
         std::vector<NamedPath> paths;
         int activePath = -1;
+        uint64_t symmetryLayer = 0;
         std::vector<Slice> slices;
         std::vector<Guide> guides;
         GlobalLight light;

@@ -25691,8 +25691,9 @@ private slots:
             QVERIFY(make && make->isEnabled());
             make->trigger();
         }
-        QVERIFY(w.tools().symmetry && w.tools().symmetry->mode == img::SymmetryMode::Path && w.tools().symmetry->source == "Axe");
-        QVERIFY(canvas->activeSymmetry().has_value());
+        QVERIFY(s->symmetry() && s->symmetry()->mode == img::SymmetryMode::Path && s->symmetry()->source == "Axe");
+        QCOMPARE(label(), QStringLiteral("Tracé de symétrie"));
+        QVERIFY(s->isSymmetryPath(axisIndex) && panel->list()->item(axisIndex)->toolTip() == QStringLiteral("Tracé de symétrie"));
         {
             QMenu menu;
             panel->fillRowMenu(menu);
@@ -25713,18 +25714,26 @@ private slots:
         QVERIFY(s->doc().layer(0).pixels.pixel(180, 60).r < 50);
         s->setActivePath(axisIndex);
         panel->findChild<QToolButton*>(QStringLiteral("pathDelete"))->click();
-        QVERIFY(!w.tools().symmetry);
+        QVERIFY(!s->symmetry());
+        s->undo(); // Annuler rend le tracé et la symétrie
+        QVERIFY(s->symmetry() && s->isSymmetryPath(axisIndex));
+        s->redo();
+        QVERIFY(!s->symmetry());
         {
             // « Dernière symétrie utilisée » et « Tracé sélectionné » (#17378, #17379) ; le tracé supprimé ne revient pas
             auto* bar = w.findChild<OptionsBar*>();
             QVERIFY(!bar->symmetrySources().first);
-            w.chooseSymmetry(int(img::SymmetryMode::Horizontal));
+            w.chooseSymmetry(int(img::SymmetryMode::Horizontal), -1, false);
             QVERIFY(!bar->symmetrySources().first);
-            w.tools().symmetry->cy = 70;
+            const int bound = int(std::ranges::find(s->paths(), std::string("Symétrie horizontale 1"), &img::NamedPath::name) - s->paths().begin());
+            QVERIFY(bound < int(s->paths().size()));
+            img::translatePath(*s->pathAt(bound), 0, 70 - s->symmetry()->cy);
+            s->pathEdited(QStringLiteral("Tracé"));
             w.chooseSymmetry(-1);
             QVERIFY(bar->symmetrySources().first);
+            s->renamePath(bound, QStringLiteral("Horizon")); // la dernière symétrie suit le nouveau nom
             emit bar->lastSymmetryRequested();
-            QVERIFY(w.tools().symmetry && w.tools().symmetry->cy == 70);
+            QVERIFY(s->symmetry() && s->symmetry()->mode == img::SymmetryMode::Horizontal && std::abs(s->symmetry()->cy - 70) < 1e-9);
             w.chooseSymmetry(-1);
             // D'après un calque de forme : l'axe reste celui de ce calque quand un autre devient actif
             s->newPath(QStringLiteral("Forme"));
@@ -25735,7 +25744,7 @@ private slots:
             s->setActivePath(Session::kLayerPath);
             QVERIFY(bar->symmetrySources().second);
             emit bar->pathSymmetryRequested();
-            QVERIFY(w.tools().symmetry && w.tools().symmetry->layer == s->doc().layer(shape).uid);
+            QVERIFY(s->symmetry() && s->symmetry()->layer == s->doc().layer(shape).uid);
             s->setActiveLayer(0);
             QVERIFY(canvas->activeSymmetry() && canvas->activeSymmetry()->axis.size() == 1);
             w.chooseSymmetry(-1);
@@ -47969,7 +47978,7 @@ private slots:
         auto* canvas = w.newDocument(240, 150, false);
         QTRY_VERIFY(canvas->width() > 100);
         w.setTool(Tool::Brush);
-        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Vertical), 2);
+        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Vertical), 2, false);
         w.setTool(Tool::MixerBrush);
         const auto alert = [&] { return canvas->findChild<QMessageBox*>(QStringLiteral("symmetryUnsupported")); };
         const auto pen = [&](QEvent::Type type, int x, Qt::KeyboardModifiers mods = {}) {
@@ -48022,7 +48031,14 @@ private slots:
         QCOMPARE(acts[9]->text(), QStringLiteral("Mandala"));
         QVERIFY(!acts[4]->isEnabled()); // Ondulation : pas encore faite
         acts[0]->trigger();
-        QVERIFY(w.tools().symmetry && w.tools().symmetry->mode == img::SymmetryMode::Vertical);
+        // Un nouveau tracé dans le panneau, et la boîte de transformation ouverte sur l'axe
+        QVERIFY(s->symmetry() && s->symmetry()->mode == img::SymmetryMode::Vertical);
+        QVERIFY(s->paths().size() == 1 && s->paths()[0].name == "Symétrie verticale 1" && s->activePath() == -1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Nouveau tracé de symétrie"));
+        QVERIFY(canvas->isTransforming() && s->transformingStraightSymmetry());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().count(), 3);
         QVERIFY(butterfly->isChecked());
         w.tools().brush.size = 10;
         w.tools().brush.hardness = 1;
@@ -48032,17 +48048,17 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40.5, 60.5));
         const img::Layer& l = s->doc().layer(1);
         QVERIFY(l.pixels.pixel(40, 60).a == 255 && l.pixels.pixel(159, 60).a == 255);
-        QCOMPARE(s->history().count(), 3); // un seul état pour le trait et sa copie
+        QCOMPARE(s->history().count(), 4); // un seul état pour le trait et sa copie
         // Radial à 4 segments : quatre tampons autour du centre
-        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Radial), 4);
-        QCOMPARE(w.tools().symmetry->axes, 4);
+        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Radial), 4, false);
+        QCOMPARE(s->symmetry()->axes, 4);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100.5, 30.5));
         QVERIFY(l.pixels.pixel(100, 30).a == 255 && l.pixels.pixel(169, 100).a == 255 && l.pixels.pixel(100, 169).a == 255 && l.pixels.pixel(30, 100).a == 255);
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
         if (!shots.isEmpty()) w.grab().save(shots + QStringLiteral("/symetrie.png"));
         // Alerte dès le premier tampon, sans interrompre le trait (PhotoCraft #17385, #21614).
         QSettings().remove(QStringLiteral("symmetry/skipUnsupportedTool"));
-        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Vertical), 2);
+        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Vertical), 2, false);
         w.setTool(Tool::MixerBrush);
         w.tools().mixerBrush.size = 6;
         w.tools().mixerBrush.hardness = 1;
@@ -48071,7 +48087,29 @@ private slots:
         const auto off = std::ranges::find_if(acts, [](const QAction* act) { return act->text() == QStringLiteral("Désactiver la symétrie"); });
         QVERIFY(off != acts.end());
         (*off)->trigger();
-        QVERIFY(!w.tools().symmetry && !butterfly->isChecked());
+        QVERIFY(!s->symmetry() && !butterfly->isChecked());
+        QVERIFY(s->paths().size() == 3); // les tracés de symétrie restent
+        s->undo();
+        QVERIFY(s->symmetry() && butterfly->isChecked());
+        // Transformer la symétrie : la boîte tourne et déplace l'axe, son tracé suit, un seul état ; pas de Déformation
+        auto* transform = butterfly->menu()->findChild<QAction*>(QStringLiteral("symmetryTransform"));
+        QVERIFY(transform && transform->isEnabled());
+        transform->trigger();
+        QVERIFY(canvas->isTransforming() && std::abs(w.tools().transform.box.width() - 1) < 1e-9);
+        canvas->beginTransform(CanvasWidget::TransformMode::Warp);
+        QVERIFY(!w.tools().transform.warp);
+        const int states = s->history().count();
+        w.tools().transform.angle = 90;
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Transformer le tracé"));
+        QCOMPARE(s->history().count(), states); // l'état « Tracé de symétrie » annulé est remplacé
+        QVERIFY(std::abs(s->symmetry()->rotation - 90) < 1e-6 && std::abs(s->symmetry()->cx - 100) < 1e-6);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20.5, 20.5));
+        QVERIFY(s->doc().layer(1).pixels.pixel(20, 20).a == 255 && s->doc().layer(1).pixels.pixel(20, 179).a == 255);
+        s->undo();
+        s->undo();
+        QVERIFY(std::abs(s->symmetry()->rotation) < 1e-6);
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
     }

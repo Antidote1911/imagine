@@ -2987,6 +2987,10 @@
         <source>Cette forme personnalisée ne peut pas s&apos;ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque.</source>
         <translation>This custom shape cannot be added to a shape layer with a path operation: choose New Layer.</translation>
     </message>
+    <message>
+        <source>Une symétrie droite ne peut pas être déformée.</source>
+        <translation>A straight symmetry cannot be warped.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -14053,6 +14057,10 @@ Do you want to continue?</translation>
     <message>
         <source>Une table ne peut pas garder le grain : il en sera absent.</source>
         <translation>A lookup table cannot hold grain, so the export leaves it out.</translation>
+    </message>
+    <message>
+        <source>Impossible de transformer la symétrie : le calque de son tracé est verrouillé.</source>
+        <translation>Cannot transform the symmetry: the layer of its path is locked.</translation>
     </message>
 </context>
 <context>
@@ -25745,6 +25753,46 @@ Do you want to continue?</translation>
     <message>
         <source>Un trait à pointes ne peut pas être plus court que %1 px ni plus fin que %2 px.</source>
         <translation>A line with arrowheads cannot be shorter than %1 px or thinner than %2 px.</translation>
+    </message>
+    <message>
+        <source>Symétrie verticale</source>
+        <translation>Vertical Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie horizontale</source>
+        <translation>Horizontal Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie à deux axes</source>
+        <translation>Dual Axis Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie diagonale</source>
+        <translation>Diagonal Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie radiale</source>
+        <translation>Radial Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie mandala</source>
+        <translation>Mandala Symmetry</translation>
+    </message>
+    <message>
+        <source>Nouveau tracé de symétrie</source>
+        <translation>New Symmetry Path</translation>
+    </message>
+    <message>
+        <source>Tracé de symétrie</source>
+        <translation>Symmetry Path</translation>
+    </message>
+    <message>
+        <source>Le tracé transformé ne donnerait plus aucun axe de symétrie.</source>
+        <translation>The transformed path would no longer give a symmetry axis.</translation>
+    </message>
+    <message>
+        <source>La transformation écraserait les axes de la symétrie.</source>
+        <translation>The transform would collapse the symmetry&apos;s axes.</translation>
     </message>
 </context>
 <context>

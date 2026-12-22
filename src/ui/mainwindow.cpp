@@ -1270,9 +1270,14 @@ void MainWindow::createDocks()
     connect(optionsBar_, &OptionsBar::symmetryRequested, this, [this](int mode) { chooseSymmetry(mode); });
     connect(optionsBar_, &OptionsBar::lastSymmetryRequested, this, &MainWindow::restoreLastSymmetry);
     connect(optionsBar_, &OptionsBar::pathSymmetryRequested, this, [this] { pathAction(PathsPanel::Action::Symmetry, false); });
+    connect(optionsBar_, &OptionsBar::transformSymmetryRequested, this, &MainWindow::transformSymmetry);
+    optionsBar_->symmetryInForce = [this] {
+        const Session* s = currentSession();
+        return s ? s->symmetry() : std::nullopt;
+    };
     optionsBar_->symmetrySources = [this] {
         const CanvasWidget* c = currentCanvas();
-        return std::pair{c && !tools_.symmetry && c->resolveSymmetry(tools_.lastSymmetry), c && c->session()->pathAt(c->session()->activePath())};
+        return std::pair{c && c->session()->canRestoreSymmetry(), c && c->session()->pathAt(c->session()->activePath())};
     };
     connect(optionsBar_, &OptionsBar::brushSettingsToggled, this, [this] { panelIcons_->toggle(QStringLiteral("brushSettings")); });
     connect(optionsBar_, &OptionsBar::toolPresetChosen, this, &MainWindow::chooseToolPreset);
@@ -1402,7 +1407,6 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
     pathsPanel_ = new PathsPanel;
-    pathsPanel_->setSymmetry(&tools_.symmetry);
     connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) { pathAction(a, dialog); });
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
@@ -5278,43 +5282,55 @@ void MainWindow::colorsChanged()
 // « Dernière symétrie utilisée » : celle que « Désactiver la symétrie » a retirée, où elle était (PhotoCraft #17379)
 void MainWindow::restoreLastSymmetry()
 {
-    CanvasWidget* c = currentCanvas();
-    if (tools_.symmetry || !c || !c->resolveSymmetry(tools_.lastSymmetry)) return;
-    tools_.symmetry = tools_.lastSymmetry;
-    optionsBar_->refresh();
-    if (pathsPanel_) pathsPanel_->setSymmetry(&tools_.symmetry);
-    c->update();
+    if (Session* s = idleSession()) s->restoreSymmetry();
 }
 
-void MainWindow::chooseSymmetry(int mode, int axes)
+void MainWindow::symmetryChanged()
 {
-    if (mode < 0) {
-        if (tools_.symmetry) tools_.lastSymmetry = tools_.symmetry;
-        tools_.symmetry.reset();
-    } else {
-        const auto m = static_cast<img::SymmetryMode>(mode);
-        CanvasWidget* c = currentCanvas();
-        const int w = c ? c->session()->doc().width() : 0, h = c ? c->session()->doc().height() : 0;
-        img::Symmetry s = img::Symmetry::forDocument(m, w, h);
-        const auto range = img::Symmetry::axesRange(m);
-        if (range[1] > range[0]) {
-            if (axes < 0) {
-                // Nombre de segments, comme la boîte de Photoshop
-                bool ok = false;
-                axes = QInputDialog::getInt(this, m == img::SymmetryMode::Radial ? tr("Symétrie radiale") : tr("Symétrie mandala"), tr("Nombre de segments :"),
-                                            s.axes, range[0], range[1], 1, &ok);
-                if (!ok) {
-                    optionsBar_->refresh();
-                    return;
-                }
-            }
-            s.axes = std::clamp(axes, range[0], range[1]);
-        }
-        tools_.symmetry = s;
-    }
+    const Session* s = currentSession();
+    const auto symmetry = s ? s->symmetry() : std::nullopt;
+    const int shown = symmetry ? static_cast<int>(symmetry->mode) : -1;
+    if (shown == symmetryShown_) return;
+    symmetryShown_ = shown;
     optionsBar_->refresh();
-    if (pathsPanel_) pathsPanel_->setSymmetry(&tools_.symmetry); // le tracé de symétrie marqué
-    if (CanvasWidget* c = currentCanvas()) c->update();
+}
+
+void MainWindow::transformSymmetry()
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c || c->isStroking() || c->isTransforming() || !c->session()->symmetry()) return;
+    if (!c->beginSymmetryTransform()) QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer la symétrie : le calque de son tracé est verrouillé."));
+}
+
+void MainWindow::chooseSymmetry(int mode, int axes, bool place)
+{
+    CanvasWidget* c = currentCanvas();
+    Session* s = idleSession();
+    if (!c || !s) return;
+    if (c->isTransforming()) c->cancelTransform();
+    if (mode < 0) {
+        s->disableSymmetry();
+        return;
+    }
+    const auto m = static_cast<img::SymmetryMode>(mode);
+    img::Symmetry chosen = img::Symmetry::forDocument(m, s->doc().width(), s->doc().height());
+    if (const auto range = img::Symmetry::axesRange(m); range[1] > range[0]) {
+        // Le même type choisi à nouveau propose le nombre de segments en vigueur (PhotoCraft)
+        if (const auto now = s->symmetry(); now && now->mode == m) chosen.axes = now->axes;
+        if (axes < 0) {
+            // Nombre de segments, comme la boîte de Photoshop
+            bool ok = false;
+            axes = QInputDialog::getInt(this, m == img::SymmetryMode::Radial ? tr("Symétrie radiale") : tr("Symétrie mandala"), tr("Nombre de segments :"),
+                                        chosen.axes, range[0], range[1], 1, &ok);
+            if (!ok) {
+                optionsBar_->refresh();
+                return;
+            }
+        }
+        chosen.axes = std::clamp(axes, range[0], range[1]);
+    }
+    if (s->newSymmetryPath(chosen) && place) c->beginSymmetryTransform();
+    optionsBar_->refresh(); // la ligne cochée du menu, même si le type n'a pas changé
 }
 
 void MainWindow::brushChanged()
@@ -5491,12 +5507,14 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(session, &Session::historyChanged, canvas, [this, canvas] {
         updateActions();
+        if (canvas == currentCanvas()) symmetryChanged();
         if (canvas == currentCanvas()) updateProperties(); // bornes du calque, taille du document
     });
     connect(session, &Session::selectionChanged, this, &MainWindow::updateActions);
     connect(session, &Session::pathsChanged, this, &MainWindow::updateActions); // Créer une forme personnalisée, Tracé sélectionné
     connect(session, &Session::pathsChanged, canvas, [this, canvas] {
         if (canvas != currentCanvas()) return;
+        symmetryChanged();
         syncShapeOptions(); // L et H suivent le tracé
         if (tools_.tool == Tool::PathSelection) updateProperties();
     });
@@ -7262,19 +7280,11 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     }
     case A::Rename: {
         if (!named) return;
-        const std::string before = named->name;
         if (named->work) {
             // Double-clic sur le tracé de travail : « Enregistrer le tracé »
             if (const auto name = askPathName(this, tr("Enregistrer le tracé"), s->nextPathName())) s->savePath(index, *name);
         } else if (const auto name = askPathName(this, tr("Nom du tracé"), QString::fromStdString(named->name))) {
             s->renamePath(index, *name);
-        }
-        // La symétrie d'après ce tracé suit son nouveau nom (PhotoCraft rename_source)
-        for (std::optional<img::Symmetry>* symmetry : {&tools_.symmetry, &tools_.lastSymmetry}) {
-            if (!*symmetry || (*symmetry)->mode != img::SymmetryMode::Path || (*symmetry)->layer || (*symmetry)->source != before) continue;
-            const int now = s->activePath();
-            if (now >= 0 && now < static_cast<int>(s->paths().size())) (*symmetry)->source = s->paths()[static_cast<size_t>(now)].name;
-            pathsPanel_->setSymmetry(&tools_.symmetry);
         }
         break;
     }
@@ -7286,8 +7296,6 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         }
         break;
     case A::Delete:
-        // Supprimer le tracé d'où vient la symétrie de peinture la désactive (PhotoCraft #17384)
-        if (named && tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path && !tools_.symmetry->layer && tools_.symmetry->source == named->name) chooseSymmetry(-1);
         if (named) s->deletePath(index);
         break;
     case A::Clipping: {
@@ -7315,19 +7323,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         // « Créer un tracé de symétrie » : le tracé devient la symétrie de peinture, ses points reflétés par rapport à
         // son segment le plus proche (PhotoCraft paint.symmetryFromPath)
         // ou le tracé du calque de forme ou du masque vectoriel actif
-        const img::Path* path = s->pathAt(index);
-        if (!path) return;
-        std::string why;
-        std::optional<img::Symmetry> symmetry = img::Symmetry::fromPath(*path, named ? named->name : s->layerPathName().toStdString(), &why);
-        if (!symmetry) {
-            QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
-            return;
-        }
-        if (!named) symmetry->layer = s->doc().activeLayer()->uid;
-        tools_.symmetry = symmetry;
-        optionsBar_->refresh();
-        pathsPanel_->setSymmetry(&tools_.symmetry);
-        if (CanvasWidget* c = currentCanvas()) c->update();
+        QString why;
+        if (!s->makeSymmetryPath(index, &why) && !why.isEmpty()) QMessageBox::information(this, tr("Imagine"), why);
         break;
     }
     case A::SymmetryOff: chooseSymmetry(-1); break;
@@ -9500,6 +9497,7 @@ void MainWindow::currentChanged()
     characterStylesPanel_->setSession(s);
     paragraphStylesPanel_->setSession(s);
     pathsPanel_->setSession(s);
+    symmetryChanged();
     optionsBar_->showCount(s ? &s->doc() : nullptr);
     showSelectedNote();
     syncArtboardOptions();
@@ -14261,11 +14259,9 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     addShapeRows(v);
     // Symétrie de peinture d'après le tracé (PhotoCraft PEN_MENU)
     v.push_back({});
-    const bool source = tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path &&
-                        (s->activePath() >= 0 ? !tools_.symmetry->layer && tools_.symmetry->source == s->paths()[static_cast<size_t>(s->activePath())].name
-                                              : l && tools_.symmetry->layer == l->uid);
+    const bool source = s->isSymmetryPath(s->activePath());
     v.push_back({QString(), tr("Créer un tracé de symétrie"), [this] { pathAction(PathsPanel::Action::Symmetry, false); }, has && !source});
-    v.push_back({QString(), tr("Désactiver le tracé de symétrie"), [this] { chooseSymmetry(-1); }, tools_.symmetry.has_value()});
+    v.push_back({QString(), tr("Désactiver le tracé de symétrie"), [this] { chooseSymmetry(-1); }, s->symmetry().has_value()});
     return v;
 }
 

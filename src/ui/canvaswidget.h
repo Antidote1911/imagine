@@ -1247,12 +1247,9 @@ private:
     // Segment choisi par un clic de la Sélection directe (sous-tracé, point de départ) : Suppr le retire seul
     std::optional<std::pair<int, int>> pathSegment_;
 public:
-    // La symétrie de peinture en vigueur sur ce document : celle d'après un tracé suit le tracé tel qu'il est, et
-    // disparaît s'il n'est plus là (PhotoCraft source_path)
+    // La symétrie de peinture en vigueur sur ce document, sauf pour Contour du tracé
     std::optional<img::Symmetry> activeSymmetry() const;
-    // La symétrie s dans ce document : d'après un tracé, un calque de forme ou un masque vectoriel, l'axe qu'il a
-    // maintenant ; rien si sa source n'existe plus
-    std::optional<img::Symmetry> resolveSymmetry(const std::optional<img::Symmetry>& s) const;
+    bool beginSymmetryTransform(); // « Transformer la symétrie » : la boîte de Transformation manuelle autour des axes
 private:
     PathGrab pathGrab_;
     img::Path pathStart_;

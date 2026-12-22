@@ -734,6 +734,17 @@ public:
     int duplicatePath(int index);
     void deletePath(int index, const QString& label = {}); // label : le nom de l'état (par défaut selon le tracé)
     QString nextPathName() const; // « Tracé n »
+    // Symétrie de peinture (règles de PhotoCraft, symmetry_cmds.rs) : gardée dans les tracés du document, elle suit donc
+    // l'historique et l'enregistrement. Celle qui est en vigueur, lue dans son tracé tel qu'il est maintenant :
+    std::optional<img::Symmetry> symmetry() const;
+    bool isSymmetryPath(int index) const; // la ligne index du panneau Tracés (kLayerPath : le calque actif) est-elle cette symétrie ?
+    // Menu papillon : un nouveau tracé « Symétrie verticale 1 »… dans le panneau, en vigueur (« Nouveau tracé de symétrie »)
+    bool newSymmetryPath(const img::Symmetry& symmetry);
+    // « Créer un tracé de symétrie » : le tracé index devient la symétrie. Faux, avec la raison, s'il ne donne aucun axe.
+    bool makeSymmetryPath(int index, QString* why = nullptr);
+    bool disableSymmetry(); // « Désactiver la symétrie » : les tracés restent
+    bool canRestoreSymmetry() const; // « Dernière symétrie utilisée » : aucune en vigueur, et le tracé de la dernière existe
+    bool restoreSymmetry();
     // « Tracé de détourage… » : le tracé enregistré index devient le tracé de détourage, avec sa flèche (0 à 100 pixels
     // de périphérique) ; index < 0 : plus de tracé de détourage. Un état d'historique (PhotoCraft : « Tracé de
     // détourage », « Effacer le tracé de détourage ») ; faux si rien ne change ou si le tracé n'est pas enregistré.
@@ -1067,11 +1078,17 @@ public:
     std::vector<int> transformMembers() const;
     bool transformingSelection() const { return floating_ && !floating_->selection.empty(); }
     bool transformingOutline() const { return floating_ && floating_->outline; }
+    // Transformer la symétrie (PhotoCraft begin_symmetry) : la boîte entoure les axes d'une symétrie droite, à travers la
+    // zone de travail, ou le tracé d'où vient la symétrie. La validation fait un état « Transformer le tracé ».
+    bool beginSymmetryTransform();
+    bool transformingSymmetry() const { return floating_ && floating_->symmetry; }
+    // Une symétrie droite tourne, s'étire et se déplace, mais ne se déforme pas par une grille
+    bool transformingStraightSymmetry() const { return transformingSymmetry() && floating_->symmetry->mode != img::SymmetryMode::Path; }
     // Transformation libre du tracé (PhotoCraft begin_path) : le tracé de travail ou enregistré index se transforme
     // seul, sans pixels ; pathBeforeTransform() le donne tel qu'il était, pour l'aperçu. Faux sans point à transformer.
     bool beginPathTransform(int index, const std::vector<std::pair<int, int>>& knots = {}); // knots : ces points seulement
     const std::vector<std::pair<int, int>>& transformingKnots() const { return floating_->knots; }
-    bool transformingPath() const { return floating_ && floating_->path >= 0; }
+    bool transformingPath() const { return floating_ && (floating_->path >= 0 || floating_->symmetry); }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
     bool maskTransformTarget() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly); }
@@ -1242,6 +1259,7 @@ private:
         bool maskOnly = false; // masque délié ciblé : il se transforme seul (PhotoCraft)
         int path = -1;         // tracé du panneau Tracés transformé seul (Transformation libre du tracé)
         img::Path pathBefore;
+        std::optional<img::Symmetry> symmetry; // Transformer la symétrie : celle d'avant ; pathBefore : ce que la boîte montre
         std::vector<std::pair<int, int>> knots; // Transformation manuelle des points : ceux qui suivent la boîte
         int layer = 0;
         img::Layer original, source; // calque avant la transformation ; pixels transformés
@@ -1257,8 +1275,15 @@ private:
     bool beginTransformMany(const std::vector<int>& members);
     void endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, bool changed, const QString& name);
     // Fin de la transformation d'un tracé seul : map (nul : annulée) passe sur ses points
+    void endSymmetryTransform(const Floating& f, const std::function<void(img::Path&)>* map);
     void endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label);
     std::optional<Floating> floating_;
+    // La symétrie retirée par « Désactiver la symétrie », propre au document : le nom de son tracé, ou son calque
+    struct LastSymmetry {
+        std::string path;
+        uint64_t layer = 0;
+    };
+    std::optional<LastSymmetry> lastSymmetry_;
     std::optional<img::LiftedPixels> lifting_; // pixels sélectionnés en cours de déplacement
     QPoint liftedBy_;
     img::Plane liftedFrom_; // la cible avant le déplacement (rendue si rien n'a bougé)

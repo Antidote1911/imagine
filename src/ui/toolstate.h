@@ -503,9 +503,7 @@ struct ToolState {
     img::BrushSettings eraser = penBrush(13, 1, 0); // gomme : sans lissage au départ
     img::BrushSettings pencil = pencilStartBrush();
     bool autoErase = false;            // crayon : « Effacement automatique »
-    // Symétrie de peinture (pinceau, crayon, gomme) : active si présente
-    std::optional<img::Symmetry> symmetry;
-    std::optional<img::Symmetry> lastSymmetry; // celle que « Désactiver la symétrie » a retirée
+    bool ignoreSymmetry = false; // Contour du tracé : sans la symétrie de peinture du document (Session::symmetry)
     bool mixerSymmetryWarned = false; // une alerte par session, tous documents confondus
     bool symmetryTool() const { return tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::Eraser; }
     img::BrushSettings historyBrush = penBrush(21, 0, 0); // Pinceau d'historique

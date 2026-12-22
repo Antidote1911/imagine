@@ -17,6 +17,7 @@
 #include <QRadioButton>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStyledItemDelegate>
 #include <QToolButton>
 
 #include <algorithm>
@@ -55,6 +56,26 @@ QToolButton* footButton(const char* icon, const QString& tip)
     return b;
 }
 
+// Le tracé de la symétrie de peinture en vigueur porte un papillon à droite de sa ligne
+constexpr int kSymmetryRole = Qt::UserRole + 1;
+
+class PathDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        constexpr int side = 14;
+        QStyledItemDelegate::paint(p, option, index);
+        if (index.data(kSymmetryRole).toBool()) icons::get(QStringLiteral("flip-horizontal-2")).paint(p, QRect(option.rect.right() - side - 4, option.rect.center().y() - side / 2, side, side));
+    }
+};
+
+void markSymmetry(QListWidgetItem* item)
+{
+    item->setData(kSymmetryRole, true);
+    item->setToolTip(QCoreApplication::translate("PathsPanel", "Tracé de symétrie"));
+}
+
 bool altHeld()
 {
     return QApplication::keyboardModifiers() & Qt::AltModifier;
@@ -68,6 +89,7 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
     list_ = new QListWidget;
+    list_->setItemDelegate(new PathDelegate(list_));
     list_->setObjectName(QStringLiteral("pathsList"));
     const int size = QSettings().value(QStringLiteral("paths/thumbnailSize"), 2).toInt();
     const int side = kThumbSides[size >= 0 && size < int(kThumbSides.size()) ? size : 2];
@@ -177,9 +199,7 @@ void PathsPanel::rebuild()
             f.setItalic(paths[static_cast<size_t>(i)].work); // tracé de travail en italique
             f.setBold(paths[static_cast<size_t>(i)].clipping); // tracé de détourage en gras, comme Photoshop
             item->setFont(f);
-            // Le tracé d'où vient la symétrie de peinture : en bulle d'aide « Tracé de symétrie »
-            if (symmetry_ && *symmetry_ && (*symmetry_)->mode == img::SymmetryMode::Path && !(*symmetry_)->layer && (*symmetry_)->source == paths[static_cast<size_t>(i)].name)
-                item->setToolTip(tr("Tracé de symétrie"));
+            if (session_->isSymmetryPath(i)) markSymmetry(item);
             item->setSizeHint({0, height});
         }
         // Le tracé du calque actif, en dernier et en italique, comme dans Photoshop
@@ -188,7 +208,7 @@ void PathsPanel::rebuild()
             QFont f = item->font();
             f.setItalic(true);
             item->setFont(f);
-            if (symmetry_ && *symmetry_ && (*symmetry_)->layer == session_->doc().activeLayer()->uid) item->setToolTip(tr("Tracé de symétrie"));
+            if (session_->isSymmetryPath(Session::kLayerPath)) markSymmetry(item);
             item->setSizeHint({0, height});
         }
         const int active = session_->activePath();
@@ -291,24 +311,15 @@ void PathsPanel::panelOptions()
     rebuild();
 }
 
-void PathsPanel::setSymmetry(const std::optional<img::Symmetry>* symmetry)
-{
-    symmetry_ = symmetry;
-    rebuild();
-}
-
 void PathsPanel::fillRowMenu(QMenu& menu)
 {
     fillPanelMenu(menu);
     // La ligne d'un tracé du panneau : il peut devenir la symétrie de peinture, sauf s'il l'est déjà
     const int active = session_ ? session_->activePath() : -1;
     const bool named = active >= 0 && active < static_cast<int>(session_->paths().size());
-    const bool on = symmetry_ && symmetry_->has_value();
+    const bool on = session_ && session_->symmetry();
     const bool layer = session_ && active == Session::kLayerPath && session_->hasLayerPath();
-    const bool isSource = on && (*symmetry_)->mode == img::SymmetryMode::Path &&
-                          (named   ? !(*symmetry_)->layer && (*symmetry_)->source == session_->paths()[static_cast<size_t>(active)].name
-                           : layer ? (*symmetry_)->layer == session_->doc().activeLayer()->uid
-                                   : false);
+    const bool isSource = session_ && session_->isSymmetryPath(active);
     menu.addSeparator();
     QAction* make = menu.addAction(tr("Créer un tracé de symétrie"), this, [this] { emit actionRequested(Action::Symmetry, false); });
     make->setObjectName(QStringLiteral("pathSymmetry"));

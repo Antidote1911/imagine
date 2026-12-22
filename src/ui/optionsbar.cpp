@@ -426,7 +426,9 @@ QToolButton* OptionsBar::symmetryButton()
         connect(a, &QAction::triggered, this, [this, mode] { emit symmetryRequested(mode); });
     }
     menu->addSeparator();
-    menu->addAction(tr("Transformer la symétrie"))->setEnabled(false);
+    QAction* transform = menu->addAction(tr("Transformer la symétrie"));
+    transform->setObjectName(QStringLiteral("symmetryTransform"));
+    connect(transform, &QAction::triggered, this, &OptionsBar::transformSymmetryRequested);
     QAction* off = menu->addAction(tr("Désactiver la symétrie"));
     connect(off, &QAction::triggered, this, [this] { emit symmetryRequested(-1); });
     // Comme PhotoCraft (#17378, #17379) : la dernière symétrie retirée, et le tracé choisi dans le panneau Tracés
@@ -442,12 +444,13 @@ QToolButton* OptionsBar::symmetryButton()
         path->setEnabled(chosen);
     });
     b->setMenu(menu);
-    styleSyncs_.push_back([this, b, menu, off] {
-        const std::optional<img::Symmetry>& s = tools_->symmetry;
+    styleSyncs_.push_back([this, b, menu, off, transform] {
+        const std::optional<img::Symmetry> s = symmetryInForce ? symmetryInForce() : std::nullopt;
         b->setChecked(s.has_value());
         for (QAction* a : menu->actions())
             if (a->data().isValid()) a->setChecked(s && a->data().toInt() == static_cast<int>(s->mode));
         off->setEnabled(s.has_value());
+        transform->setEnabled(s.has_value());
     });
     return b;
 }
