@@ -12,6 +12,8 @@
 #include <QPainter>
 #include <QVector3D>
 
+#include <algorithm>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -33,9 +35,8 @@ void main()
 // plus fin des deux ; l'interpolation bilinéaire en laisserait de côté (PhotoCraft #24460).
 const char* kTileFragment = R"(
 uniform sampler2D tile;
-uniform highp float side;      // texels d'une tuile
+uniform highp float side;      // texels de la texture : une tuile et son bord d'un texel pris aux voisines
 uniform highp float footprint; // texels couverts par un pixel de l'écran ; 1 au plus : lecture simple
-uniform highp vec2 limit;      // texels occupés de la tuile
 varying highp vec2 uv;
 void main()
 {
@@ -51,7 +52,7 @@ void main()
         for (int x = 0; x < 3; ++x) {
             highp vec2 at = first + vec2(float(x), float(y));
             highp vec2 part = max(min(hi, at + 1.0) - max(lo, at), 0.0);
-            sum += texture2D(tile, (clamp(at, vec2(0.0), limit - 1.0) + 0.5) / side) * (part.x * part.y);
+            sum += texture2D(tile, (at + 0.5) / side) * (part.x * part.y);
         }
     }
     gl_FragColor = sum / (footprint * footprint);
@@ -154,6 +155,25 @@ GlView::GlView(CanvasWidget* canvas) : QOpenGLWidget(canvas), canvas_(canvas), v
     setFocusPolicy(Qt::NoFocus);
 }
 
+// La partie utile de la tuile entourée d'un texel : celui de la voisine, ou le bord répété s'il n'y en a pas
+std::vector<uint8_t> GlView::borderedTile(const CanvasWidget::TileQuad& q)
+{
+    std::vector<uint8_t> out(static_cast<size_t>(kTextureSide) * kTextureSide * 4);
+    const int w = static_cast<int>(q.source.width()), h = static_cast<int>(q.source.height());
+    const auto texel = [](const img::Tile& t, int x, int y) { return t.px.data() + (static_cast<size_t>(y) * img::kTile + static_cast<size_t>(x)) * 4; };
+    const auto at = [&](int x, int y) { return out.data() + (static_cast<size_t>(y + 1) * kTextureSide + static_cast<size_t>(x + 1)) * 4; };
+    for (int y = 0; y < h; ++y) std::memcpy(at(0, y), texel(*q.tile, 0, y), static_cast<size_t>(w) * 4);
+    const auto edge = [&](int x, int y) {
+        const int dx = x < 0 ? 0 : x >= w ? 2 : 1, dy = y < 0 ? 0 : y >= h ? 2 : 1;
+        const auto n = static_cast<size_t>(dy * 3 + dx);
+        if (!q.known[n]) std::memcpy(at(x, y), texel(*q.tile, std::clamp(x, 0, w - 1), std::clamp(y, 0, h - 1)), 4);
+        else if (q.around[n]) std::memcpy(at(x, y), texel(*q.around[n], (x + img::kTile) % img::kTile, (y + img::kTile) % img::kTile), 4);
+    };
+    for (int x = -1; x <= w; ++x) edge(x, -1), edge(x, h);
+    for (int y = 0; y < h; ++y) edge(-1, y), edge(w, y);
+    return out;
+}
+
 GlView::~GlView()
 {
     releaseResources();
@@ -215,7 +235,7 @@ void GlView::paintGL()
         const QRectF shade = frame.document.translated(0, CanvasWidget::kShadowOffset);
         const QRectF shadeQuad = shade.adjusted(-CanvasWidget::kShadowReach, -CanvasWidget::kShadowReach, CanvasWidget::kShadowReach, CanvasWidget::kShadowReach);
         for (const CanvasWidget::TileQuad& q : frame.tiles)
-            pushQuad(vertices, q.target, QRectF(q.source.x() / img::kTile, q.source.y() / img::kTile, q.source.width() / img::kTile, q.source.height() / img::kTile));
+            pushQuad(vertices, q.target, QRectF((q.source.x() + 1) / kTextureSide, (q.source.y() + 1) / kTextureSide, q.source.width() / kTextureSide, q.source.height() / kTextureSide));
         pushQuad(vertices, shadeQuad, shadeQuad);
 
         QMatrix4x4 matrix;
@@ -259,7 +279,7 @@ void GlView::paintGL()
         tiles_.setUniformValue("tile", 0);
         glActiveTexture(GL_TEXTURE0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        tiles_.setUniformValue("side", static_cast<float>(img::kTile));
+        tiles_.setUniformValue("side", static_cast<float>(kTextureSide));
         double footprint = 0;
         if (frame.smooth && !frame.tiles.empty()) {
             const CanvasWidget::TileQuad& q = frame.tiles.front();
@@ -276,19 +296,20 @@ void GlView::paintGL()
                 glBindTexture(GL_TEXTURE_2D, t.id);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, img::kTile, img::kTile, 0, GL_RGBA, GL_UNSIGNED_BYTE, q.tile->px.data());
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kTextureSide, kTextureSide, 0, GL_RGBA, GL_UNSIGNED_BYTE, borderedTile(q).data());
                 t.version = q.version;
+                t.edges = q.edges;
             } else {
                 glBindTexture(GL_TEXTURE_2D, t.id);
-                if (t.version != q.version) { // la tuile a été recalculée
-                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, img::kTile, img::kTile, GL_RGBA, GL_UNSIGNED_BYTE, q.tile->px.data());
+                if (t.version != q.version || t.edges != q.edges) { // la tuile ou l'une de ses voisines a été recalculée
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTextureSide, kTextureSide, GL_RGBA, GL_UNSIGNED_BYTE, borderedTile(q).data());
                     t.version = q.version;
+                    t.edges = q.edges;
                 }
             }
             t.frame = frame_;
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-            tiles_.setUniformValue("limit", QVector2D(static_cast<float>(q.source.width()), static_cast<float>(q.source.height())));
             glDrawArrays(GL_TRIANGLES, first, 6);
             first += 6;
         }

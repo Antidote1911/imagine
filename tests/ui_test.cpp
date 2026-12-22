@@ -1,6 +1,7 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
 #include "aligndialogs.h"
+#include "glview.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
 #include "matchfontdialog.h"
@@ -48323,6 +48324,30 @@ private slots:
         // À 100 % : niveau 0, pixels nets, seulement les tuiles de la zone visible
         canvas->zoomActual();
         f = canvas->frame(canvas->rect());
+        // Chaque texture porte un texel de ses voisines ; au bord du document, le sien est répété
+        {
+            const auto left = std::find_if(f.tiles.begin(), f.tiles.end(), [](const CanvasWidget::TileQuad& q) { return q.known[5] && q.around[5]; });
+            QVERIFY(left != f.tiles.end());
+            CanvasWidget::TileQuad q = *left;
+            auto own = std::make_shared<img::Tile>(), right = std::make_shared<img::Tile>();
+            own->px.fill(40);
+            right->px.fill(200);
+            q.tile = own;
+            q.source = QRectF(0, 0, img::kTile, img::kTile);
+            q.around = {};
+            q.known = {};
+            q.around[5] = right;
+            q.known[5] = q.known[3] = true; // à gauche, une voisine transparente
+            const auto texture = GlView::borderedTile(q);
+            const int side = GlView::kTextureSide;
+            const auto value = [&](int x, int y) { return int(texture[size_t(y * side + x) * 4]); };
+            QCOMPARE(int(texture.size()), side * side * 4);
+            QCOMPARE(value(side - 1, 100), 200);
+            QCOMPARE(value(side - 2, 100), 40);
+            QCOMPARE(value(0, 100), 0);
+            QCOMPARE(value(100, 0), 40);
+            QCOMPARE(value(100, side - 1), 40);
+        }
         QVERIFY(!f.smooth);
         QCOMPARE(int(f.tiles.front().key >> 48), 0);
         QVERIFY(f.tiles.size() < 4000 / 256 * (3000 / 256));

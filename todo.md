@@ -25,6 +25,19 @@ La version 0.36.0 est préparée pour les séries 148 à 161.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
+### Mémoire pendant les essais : à respecter
+
+Le 22 décembre 2026 à 11 h 32, les 32 parties de `ui_test` en version `--sanitize`, lancées ensemble,
+ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la session de travail avec.
+
+- [x] `essais.sh` lance au plus 8 parties à la fois en version `--sanitize`, un seul passage
+      à la fois, dans un groupe systemd limité à 32 Go et sans swap.
+- Toujours passer par `essais.sh` pour les essais en parallèle : `essais.sh build-sanitized 32`
+  reste valable, les parties attendent leur tour. Ne pas lancer soi-même plusieurs `ui_test` ensemble.
+- Une ligne `ARRET BRUTAL` peut venir de cette limite : chercher `Memory cgroup out of memory`
+  dans `journalctl -k` avant de conclure à un défaut d’Imagine.
+- [ ] Mesurer la mémoire et la durée d’un passage `--sanitize` complet avec ces limites.
+
 ### Après la version 0.36.0
 
 La comparaison des changements de PhotoCraft de `1406730458` à `e6f1498314`, du 20 au 22 décembre,
@@ -5675,7 +5688,10 @@ Dans les autres cas, la première est la table composite.
   Les actions n’ont pas été jouées ni comparées à Photoshop.
 - Correction : les pipettes des boîtes gardaient une référence à une fenêtre fermée, d’où un plantage.
 - Contrôle : `core_test` et les 32 parties de `ui_test` passent (669 essais). Pas de passage avec `--sanitize`.
-  Le rendu de la carte graphique aux zooms intermédiaires (#24460) reste à contrôler à l’œil.
+  Le rendu OpenGL aux zooms intermédiaires (#24460) est mesuré sur une mire à 73 %, avec le rendu logiciel de
+  Mesa : l’écart moyen avec la moyenne exacte passe de 10,5 à 0,3 niveau.
+- Correction : chaque texture d’affichage reprend un pixel de ses voisines. Une ligne marquait la jonction des
+  tuiles, avec jusqu’à 40 niveaux d’écart.
 
 **Série 171.** Réglages et effets : dixième partie des changements de PhotoCraft, jusqu’à `e6f1498314`.
 

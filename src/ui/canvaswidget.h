@@ -20,6 +20,7 @@
 #include "core/selectbrush.h"
 #include "core/mixer.h"
 
+#include <array>
 #include <QImage>
 #include <QPainterPath>
 #include <QPointer>
@@ -307,6 +308,11 @@ public:
         uint64_t version; // change quand la tuile est recalculée
         QRectF source;    // partie utile de la tuile, en pixels de la tuile
         QRectF target;    // où la dessiner, en pixels de la vue
+        // Voisines (3 × 3, la tuile au centre) : la carte graphique lit leur bord pour ne pas marquer les jonctions.
+        // known distingue une voisine transparente (tuile nulle) d'une voisine absente ou pas encore calculée
+        std::array<std::shared_ptr<const img::Tile>, 9> around{};
+        std::array<bool, 9> known{};
+        uint64_t edges = 0; // change quand l'une des voisines change
     };
     struct Frame {
         QRectF document; // rectangle du document dans la vue

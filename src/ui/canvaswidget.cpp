@@ -639,6 +639,17 @@ static void appendTiles(CanvasWidget::Frame& f, img::Pyramid& pyramid, const img
             f.tiles.push_back({slot->tile, (static_cast<uint64_t>(level) << 48) | (static_cast<uint64_t>(ty) << 24) | static_cast<uint64_t>(tx),
                                slot->version, QRectF(0, 0, part.w, part.h),
                                QRectF(origin.x() + part.x * scale, origin.y() + part.y * scale, part.w * scale, part.h * scale)});
+            CanvasWidget::TileQuad& q = f.tiles.back();
+            for (int n = 0; n < 9; ++n) {
+                const int nx = tx + n % 3 - 1, ny = ty + n / 3 - 1;
+                const bool inside = nx >= 0 && ny >= 0 && nx * img::kTile < extent.right() && ny * img::kTile < extent.bottom();
+                const img::Pyramid::Slot* side = n != 4 && inside ? pyramid.slot(level, nx, ny) : nullptr;
+                if (side && side->valid) {
+                    q.around[static_cast<size_t>(n)] = side->tile;
+                    q.known[static_cast<size_t>(n)] = true;
+                }
+                q.edges = q.edges * 1099511628211ull + (side && side->valid ? side->version + 1 : 0);
+            }
         }
     }
 }

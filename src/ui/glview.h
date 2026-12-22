@@ -6,6 +6,7 @@
 // carte graphique utilisable.
 #pragma once
 
+#include "canvaswidget.h"
 #include <QOpenGLBuffer>
 #include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
@@ -29,6 +30,9 @@ public:
     static QString description();
 
     size_t textureCount() const { return textures_.size(); }
+    // Contenu de la texture d'une tuile, avec un texel de bord de chaque côté
+    static constexpr int kTextureSide = img::kTile + 2;
+    static std::vector<uint8_t> borderedTile(const CanvasWidget::TileQuad& q);
 
 protected:
     void initializeGL() override;
@@ -38,6 +42,7 @@ private:
     struct Texture {
         GLuint id = 0;
         uint64_t version = 0;
+        uint64_t edges = 0; // bords repris des voisines
         uint64_t frame = 0; // dernière image où elle a servi
     };
     void releaseResources();
