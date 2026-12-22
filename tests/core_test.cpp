@@ -31344,6 +31344,13 @@ static void testMaskStorage()
         LayerMask tight = wide;
         tight.pixels.packGray();
         CHECK(packedAll(tight.pixels) && tight.pixels.tiles().size() == wide.pixels.tiles().size() && tight.pixels.revision() == wide.pixels.revision());
+        if (!color) { // posées dans un calque, les tuiles resserrées s'enregistrent comme les autres
+            Document one(w, h), two(w, h);
+            if (!one.layerCount()) one.addLayer("Calque"), two.addLayer("Calque");
+            one.layer(0).pixels = wide.pixels;
+            two.layer(0).pixels = tight.pixels;
+            CHECK(encodeDocument(one) == encodeDocument(two));
+        }
         CHECK(tight.pixels.tile(0, 0)->gray->v.size() == static_cast<size_t>(kTile) * kTile * static_cast<size_t>(bytes) && wide.pixels.tile(0, 0)->gray == nullptr);
         const auto same = [&](const LayerMask& a, const LayerMask& b) {
             const Rect r{-30, -20, w + 60, h + 40};

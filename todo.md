@@ -41,6 +41,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.37.0
 
+- [x] Masques et couches alpha trois à quatre fois plus légers en mémoire. Vérifications en série 186.
 - [x] Auto de Niveaux par encre, PNG-8 indexé et commandes du Pinceau mélangeur. Vérifications en série 185.
 - [x] Peinture et outils de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 184.
 - [x] Formes, texte, menus et ouverture de fichiers de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 183.
@@ -992,7 +993,7 @@ est terminée. Les écarts qui restent sont en section 7.
       revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
 - [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
       bas de la zone du document
-- [ ] Stockage des masques de fusion : le masque est gardé en quatre couches (trois fois plus de mémoire que nécessaire)
+- [x] Stockage des masques de fusion et des couches alpha : une valeur par pixel au repos, série 186
 
 #### Dimensions, transformations et sortie
 
@@ -5897,7 +5898,18 @@ Dans les autres cas, la première est la table composite.
 - Flamme, Cadre photo et Arbre : aperçu avec zoom.
 - Pinceau mélangeur : Charger, Nettoyer et trois bascules dans Raccourcis clavier › Outils et dans les actions (#13056, #11959).
 - 32 bits : essais de Contour, Gomme, formes en pixels, Dégradé et Pipette au-delà du blanc.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (707 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (707 essais). Vérification mémoire faite avec la série 186.
+
+**Série 186.** Mémoire des masques.
+
+- Au repos, un masque de fusion, un masque filtrant ou une couche alpha garde une valeur par pixel au lieu de quatre.
+- 6000 × 4000, dix calques masqués, en 8, 16 et 32 bits : 960, 1 921 et 2 881 Mio deviennent 241, 481 et 961 Mio. Historique
+  après 20 traits : 123, 236 et 350 Mio deviennent 38, 67 et 123 Mio.
+- Rendu : 37, 184 et 251 ms deviennent 30, 172 et 203 ms. Pinceau inchangé, à 1,5 % près en 16 bits. Chaque trait enregistré
+  coûte environ 0,5 ms de plus.
+- Image, fichiers `.imagine` et PSD identiques avant et après. Les anciens fichiers se relisent avec les mêmes valeurs.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (707 essais). Vérification mémoire des séries 185 et 186 : aucune
+  erreur, aucun échec.
 
 ### PSD et PSB, ce qui reste
 

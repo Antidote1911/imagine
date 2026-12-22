@@ -50,6 +50,8 @@ prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
   l'enregistrement, la fusion et l'export. La carte graphique sert à l'affichage et aux aperçus en direct.
 - Hors du RVB 8 bits, chaque tuile garde aussi les valeurs exactes du document (`core/nativepixels.h`) : un calcul les
   modifie par les fonctions `…native`, ou en 8 bits et `Session::commit` ne convertit alors que les pixels changés.
+- Au repos, une tuile de masque ou de couche alpha ne garde qu'une valeur par pixel (`Tile::gray`) : la lire par
+  `readCoverage`, `readRect` ou `at()`, jamais par `px`, qui est alors vide.
 - La vue lit l'image fusionnée dans une pyramide (`core/pyramid.h`) et la dessine par `GlView` (OpenGL ou
   OpenGL ES 2 : nuanceurs compatibles avec les deux) ou par QPainter en repli. Toute modification de pixels
   passe par `Session::pixelsChanged`, qui invalide les tuiles touchées.

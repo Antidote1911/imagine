@@ -649,7 +649,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         for (uint64_t k : keys) {
             w.i32(tileKeyX(k));
             w.i32(tileKeyY(k));
-            const Tile* t = l.pixels.tile(tileKeyX(k), tileKeyY(k));
+            const std::shared_ptr<const Tile> t = openTile(l.pixels.tiles().at(k)); // jamais vide, même posée depuis un masque
             w.compressed(t->px.data(), t->px.size());
         }
         w.u8(l.locks); // ajoutés en fin de bloc : une version plus ancienne les ignore

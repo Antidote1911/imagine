@@ -177,7 +177,7 @@ void singleNative(Document& doc, const DocumentColor& to, const std::vector<floa
         std::vector<std::pair<uint64_t, std::shared_ptr<Tile>>> tiles;
         for (const auto& [key, t] : l.pixels.tiles()) {
             auto copy = std::make_shared<Tile>();
-            copy->px = t->px;
+            copy->px = openTile(t)->px;
             tiles.emplace_back(key, std::move(copy));
         }
         for (auto& [key, t] : tiles) l.pixels.setTile(tileKeyX(key), tileKeyY(key), std::move(t));
