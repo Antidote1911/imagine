@@ -295,6 +295,8 @@ public:
     // Les menus sont dans la barre de titre d'Imagine : masque QMainWindow::menuBar(), qui en créerait une autre
     QMenuBar* menuBar() const { return menuBar_; }
     TitleBar* titleBar() const { return titleBar_; }
+    // La barre d'état est sous les documents : masque QMainWindow::statusBar(), qui en créerait une autre
+    class QStatusBar* statusBar() const { return statusBar_; }
     PanelIcons* panelIcons() const { return panelIcons_; }
     // Colonnes de panneaux : réduire en icônes la colonne d'un séparateur, développer une colonne d'icônes
     void collapseColumn(QWidget* column);
@@ -305,6 +307,7 @@ public:
     void trackPanelDrag(ads::CFloatingDockContainer* floating); // fenêtre de panneaux déplacée à la souris
 
 protected:
+    bool event(QEvent*) override;
     void closeEvent(QCloseEvent*) override;
     void changeEvent(QEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
@@ -629,6 +632,8 @@ private:
     void addShapeRows(std::vector<ContextItem>& v); // opérations, remplissage et contour des formes, Isoler les calques
     bool confirmNotes(const QString& question);
     class DocumentArea* area_ = nullptr;
+    QWidget* documents_ = nullptr; // area_ et la barre d'état, dans la zone centrale
+    class QStatusBar* statusBar_ = nullptr;
     QTabWidget* tabs_ = nullptr;
     ToolBox* toolBox_ = nullptr;
     QMenuBar* menuBar_ = nullptr;

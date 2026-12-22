@@ -228,6 +228,7 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStatusBar>
+#include <QStatusTipEvent>
 #include <QSvgRenderer>
 #include <span>
 #include <QTabWidget>
@@ -1152,7 +1153,19 @@ void MainWindow::createDocks()
 
     auto* central = new ads::CDockWidget(dm_, tr("Documents"));
     central->setObjectName(QStringLiteral("documents"));
-    central->setWidget(area_, ads::CDockWidget::ForceNoScrollArea);
+    // La barre d'état est au bas de la zone des documents, entre les colonnes de panneaux, et non sur toute la largeur
+    // de la fenêtre (PhotoCraft #19805)
+    documents_ = new QWidget;
+    documents_->setObjectName(QStringLiteral("documentsPage"));
+    statusBar_ = new QStatusBar;
+    statusBar_->setSizeGripEnabled(false);
+    statusBar_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed); // ne retient pas la largeur de la zone
+    auto* column = new QVBoxLayout(documents_);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(0);
+    column->addWidget(area_, 1);
+    column->addWidget(statusBar_);
+    central->setWidget(documents_, ads::CDockWidget::ForceNoScrollArea);
     central->setFeature(ads::CDockWidget::NoTab, true);
     dm_->setCentralWidget(central);
 
@@ -9628,6 +9641,16 @@ void MainWindow::keyReleaseEvent(QKeyEvent* e)
         return;
     }
     QMainWindow::keyReleaseEvent(e);
+}
+
+bool MainWindow::event(QEvent* e)
+{
+    // QMainWindow n'écrit ces messages que dans sa propre barre d'état
+    if (e->type() == QEvent::StatusTip && statusBar_) {
+        statusBar_->showMessage(static_cast<QStatusTipEvent*>(e)->tip());
+        return true;
+    }
+    return QMainWindow::event(e);
 }
 
 void MainWindow::changeEvent(QEvent* e)

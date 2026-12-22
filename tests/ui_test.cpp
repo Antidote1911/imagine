@@ -43,7 +43,7 @@
 #include <QColorSpace>
 #include <QGridLayout>
 #include <QGroupBox>
-#include <QStatusBar>
+#include <QStatusTipEvent>
 #include <QTemporaryDir>
 #include "core/psd/abr.h"
 #include "core/psd/grd.h"
@@ -20804,6 +20804,23 @@ private slots:
         // Le choix est gardé
         QCOMPARE(QSettings().value(QStringLiteral("status/info")).toInt(), int(MainWindow::StatusInfo::CurrentTool));
         w.setStatusInfo(MainWindow::StatusInfo::DocumentSizes);
+        {
+            // Au bas de la zone du document, entre les colonnes de panneaux ; elle en suit la largeur
+            QWidget* area = w.findChild<QWidget*>(QStringLiteral("documentsPage"));
+            QVERIFY(area && area->isAncestorOf(w.statusBar()));
+            const auto left = [&](QWidget* x) { return x->mapTo(&w, QPoint()).x(); };
+            QTRY_COMPARE(w.statusBar()->width(), area->width());
+            QVERIFY(left(w.statusBar()) >= left(w.toolBox()) + w.toolBox()->width());
+            QVERIFY(left(w.statusBar()) + w.statusBar()->width() <= left(w.panelIcons()));
+            const int before = w.statusBar()->width();
+            w.togglePanels(false);
+            QTRY_VERIFY(w.statusBar()->width() > before + 100);
+            w.togglePanels(false);
+            w.statusBar()->clearMessage();
+            QStatusTipEvent tip(QStringLiteral("Essai"));
+            QApplication::sendEvent(&w, &tip);
+            QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Essai"));
+        }
     }
 
     void colorLibraries()
