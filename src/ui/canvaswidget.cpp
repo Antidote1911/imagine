@@ -5476,6 +5476,7 @@ bool CanvasWidget::beginSymmetryTransform()
 bool CanvasWidget::commitTransform()
 {
     if (liveShapeQuestionOpen()) return false;
+    holdEnter = false;
     frameTransform_ = false;
     if (!isTransforming()) return true;
     if (drag_ == Drag::Transform) drag_ = Drag::None;
@@ -5569,6 +5570,7 @@ void CanvasWidget::recordTransform(const img::Homography& h, img::Resample metho
 void CanvasWidget::cancelTransform()
 {
     if (liveShapeQuestionOpen()) return;
+    holdEnter = false;
     frameTransform_ = false;
     if (!isTransforming()) return;
     if (drag_ == Drag::Transform || drag_ == Drag::Puppet || drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
@@ -7138,7 +7140,9 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (isPerspectiveWarping() && drag_ == Drag::None) {
         switch (e->key()) {
         case Qt::Key_Return:
-        case Qt::Key_Enter: commitTransform(); return;
+        case Qt::Key_Enter:
+            if (!holdEnter) commitTransform();
+            return;
         case Qt::Key_Escape: cancelTransform(); return;
         case Qt::Key_Delete:
         case Qt::Key_Backspace: perspectiveRemoveSelected(); return;
@@ -7158,7 +7162,9 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         QPointF d;
         switch (e->key()) {
         case Qt::Key_Return:
-        case Qt::Key_Enter: commitTransform(); return;
+        case Qt::Key_Enter:
+            if (!holdEnter) commitTransform();
+            return;
         case Qt::Key_Escape: cancelTransform(); return;
         case Qt::Key_Left: d = {-step, 0}; break;
         case Qt::Key_Right: d = {step, 0}; break;

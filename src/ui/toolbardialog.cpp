@@ -3,6 +3,7 @@
 #include "icons.h"
 #include "core/toolbarpreset.h"
 
+#include <QCheckBox>
 #include <QDir>
 #include <QDropEvent>
 #include <QFile>
@@ -79,6 +80,10 @@ ToolbarDialog::ToolbarDialog(const ToolbarLayout& layout, QWidget* parent) : QDi
     main->addWidget(note);
     auto* row = new QHBoxLayout;
     main->addLayout(row, 1);
+    keysOff_ = new QCheckBox(tr("Désactiver les raccourcis des outils supplémentaires masqués"));
+    keysOff_->setObjectName(QStringLiteral("toolbarExtrasKeysOff"));
+    keysOff_->setToolTip(tr("Les outils supplémentaires ne répondent plus à leur touche"));
+    main->addWidget(keysOff_);
     auto* left = new QVBoxLayout;
     left->addWidget(new QLabel(tr("Barre d'outils")));
     bar_ = new ToolTree([this] { normalize(); });
@@ -162,6 +167,7 @@ void ToolbarDialog::setToolbarLayout(const ToolbarLayout& layout)
         top->setExpanded(true);
     }
     for (Tool t : layout.extras) extras_->addTopLevelItem(toolItem(t, letters_.at(t)));
+    keysOff_->setChecked(layout.extrasKeysOff);
 }
 
 ToolbarLayout ToolbarDialog::toolbarLayout() const
@@ -173,6 +179,7 @@ ToolbarLayout ToolbarDialog::toolbarLayout() const
         l.groups.push_back(std::move(group));
     }
     for (int i = 0; i < extras_->topLevelItemCount(); ++i) collect(extras_->topLevelItem(i), l.extras);
+    l.extrasKeysOff = keysOff_->isChecked();
     return l;
 }
 
@@ -209,6 +216,7 @@ bool ToolbarDialog::savePreset(const QString& file) const
         for (Tool t : g) group.push_back(tool(t));
     }
     for (Tool t : l.extras) p.extras.push_back({tool(t)});
+    p.extrasKeysOff = l.extrasKeysOff;
     const std::vector<uint8_t> bytes = img::encodeToolbarPreset(p);
     QSaveFile f(file);
     return f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) == static_cast<qint64>(bytes.size()) && f.commit();
@@ -224,6 +232,7 @@ bool ToolbarDialog::loadPreset(const QString& file)
     // Un outil inconnu est passé, un outil répété garde sa première place ; un raccourci qui n'est pas une lettre laisse
     // la lettre de l'outil. Les outils que le fichier ne nomme pas vont dans les outils supplémentaires (PhotoCraft)
     ToolbarLayout l;
+    l.extrasKeysOff = p.extrasKeysOff;
     std::map<Tool, bool> seen;
     const auto take = [&](const img::ToolbarPreset::Tool& entry, std::vector<Tool>& out) {
         const auto t = toolOfFileKey(std::string(entry.key.data(), 4));

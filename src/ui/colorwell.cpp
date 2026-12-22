@@ -20,7 +20,7 @@ void ColorWell::paintEvent(QPaintEvent*)
     const auto square = [&](const QRect& r, const QColor& c) {
         p.fillRect(r, QColor(0xe6, 0xe6, 0xe6));
         p.fillRect(r.adjusted(1, 1, -1, -1), Qt::black);
-        p.fillRect(r.adjusted(2, 2, -2, -2), c);
+        p.fillRect(r.adjusted(2, 2, -2, -2), shown ? shown(c) : c);
     };
     square(backgroundRect(), tools_->background);
     square(foregroundRect(), tools_->foreground);

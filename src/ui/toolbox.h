@@ -18,6 +18,7 @@ class QButtonGroup;
 struct ToolbarLayout {
     std::vector<std::vector<Tool>> groups;
     std::vector<Tool> extras;
+    bool extrasKeysOff = false; // « Désactiver les raccourcis des outils supplémentaires masqués » (PhotoCraft #12594)
     static ToolbarLayout defaults();
     static ToolbarLayout load(); // la disposition enregistrée (les outils absents reviennent à leur place)
     void save() const;
@@ -31,7 +32,9 @@ public:
 
     void setCurrent(Tool tool);
     // Raccourci clavier : prend le dernier outil employé parmi ceux de cette lettre ; avec cycle = true (Maj + lettre),
-    // ou s'il est déjà actif quand Maj n'est pas exigée (préférence), passe au suivant.
+    // ou s'il est déjà actif quand Maj n'est pas exigée (préférence), passe au suivant. Quand les raccourcis des outils
+    // supplémentaires sont désactivés, seuls les outils de la barre sont pris ; la lettre dont le dernier outil employé
+    // est masqué ne fait rien.
     void selectByKey(char key, bool cycle);
     bool shiftKeyForSwitch = true; // Préférences › « Utiliser Maj pour changer d'outil »
     ColorWell* colorWell() const { return well_; }
@@ -69,6 +72,7 @@ private:
     ToolState* tools_;
     ToolbarLayout layout_;
     std::vector<Group> groups_;
+    std::vector<Tool> recent_; // les outils employés, le dernier devant
     QWidget* groupsBox_ = nullptr;
     QButtonGroup* groupButtons_ = nullptr;
     QToolButton* columnsButton_ = nullptr;

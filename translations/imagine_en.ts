@@ -19094,6 +19094,18 @@ Do you want to continue?</translation>
         <source>Modules externes supplémentaires</source>
         <translation>Additional Plug-ins</translation>
     </message>
+    <message>
+        <source>Ignorer les métadonnées de rotation</source>
+        <translation>Ignore Rotation Metadata</translation>
+    </message>
+    <message>
+        <source>Personnalisé…</source>
+        <translation>Custom…</translation>
+    </message>
+    <message>
+        <source>Valeur hexadécimale</source>
+        <translation>Hexadecimal value</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -27820,6 +27832,14 @@ Do you want to continue?</translation>
     <message>
         <source>Le raccourci « %1 » est déjà utilisé par %2.</source>
         <translation>The shortcut &apos;%1&apos; is already in use by %2.</translation>
+    </message>
+    <message>
+        <source>Désactiver les raccourcis des outils supplémentaires masqués</source>
+        <translation>Disable Shortcuts for Hidden Toolbar Extras</translation>
+    </message>
+    <message>
+        <source>Les outils supplémentaires ne répondent plus à leur touche</source>
+        <translation>Tools in Extra Tools do not answer their shortcut keys</translation>
     </message>
 </context>
 <context>

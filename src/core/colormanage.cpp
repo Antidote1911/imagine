@@ -381,6 +381,37 @@ std::array<float, 3> fromSrgb(const DocumentColor& c, const std::array<float, 3>
     return {unit(v[0]), unit(v[1]), unit(v[2])};
 }
 
+std::optional<float> swatchGray(const std::array<float, 3>& srgb, bool channel)
+{
+    // L'engraissement de 20 % se prend par sa définition (50 % d'encre s'impriment comme 70 %) sur la lumière linéaire :
+    // la courbe ajustée du profil intégré, un peu plus claire, arrondit le rouge à 130 au lieu de 129
+    IccProfilePtr gray = workingProfile(ColorMode::Grayscale);
+    const IccProfilePtr dotGain = IccProfile::builtin("dot-gain-20-compat"), rgb = IccProfile::builtin("srgb");
+    double gamma = 1;
+    if (!gray || (dotGain && (gray == dotGain || gray->bytes() == dotGain->bytes()))) {
+        gray = linearGray();
+        gamma = std::log(0.3) / std::log(0.5);
+    }
+    double level = 0;
+    if (channel) {
+        level = 0.30 * static_cast<double>(srgb[0]) + 0.59 * static_cast<double>(srgb[1]) + 0.11 * static_cast<double>(srgb[2]);
+    } else {
+        const auto to = ColorTransform::make(rgb, gray);
+        if (!to) return {};
+        float g[4] = {};
+        to->exact(srgb.data(), g);
+        level = std::pow(std::clamp(static_cast<double>(g[0]), 0.0, 1.0), 1 / gamma);
+    }
+    level = std::nearbyint(level * 255) / 255;
+    const auto back = ColorTransform::make(gray, rgb);
+    if (!back) return {};
+    const float value = static_cast<float>(std::pow(std::clamp(level, 0.0, 1.0), gamma));
+    float out[4] = {};
+    back->exact(&value, out);
+    if (!std::isfinite(out[0])) return {};
+    return std::clamp(out[0], 0.f, 1.f);
+}
+
 std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& c)
 {
     if (c.format.mode != ColorMode::Grayscale || c.format.coverage || c.format.sample == SampleType::F32 || colorSettings().gray != "dot-gain-20-compat" ||

@@ -19154,6 +19154,193 @@ private slots:
         QVERIFY(!QSettings().contains(QStringLiteral("toolbar/groups"))); // par défaut : rien d'enregistré
     }
 
+    // Lettre d'un outil masqué dans la barre d'outils (PhotoCraft #12594)
+    void hiddenToolLetters()
+    {
+        MainWindow w;
+        w.show();
+        const auto restore = qScopeGuard([&] { w.setToolbarLayout(ToolbarLayout::defaults()); });
+        const auto hide = [&](std::vector<Tool> tools, bool off) {
+            ToolbarLayout l = ToolbarLayout::defaults();
+            for (auto& g : l.groups) std::erase_if(g, [&](Tool t) { return std::find(tools.begin(), tools.end(), t) != tools.end(); });
+            std::erase_if(l.groups, [](const auto& g) { return g.empty(); });
+            l.extras = std::move(tools);
+            l.extrasKeysOff = off;
+            w.setToolbarLayout(l);
+        };
+        const auto key = [&](char k, bool shift = false) {
+            w.toolBox()->selectByKey(k, shift);
+            return w.tools().tool;
+        };
+        for (const bool shiftSwitch : {true, false}) {
+            w.toolBox()->shiftKeyForSwitch = shiftSwitch;
+            w.setTool(Tool::Lasso);
+            w.setTool(Tool::MagneticLasso);
+            hide({Tool::MagneticLasso}, true);
+            w.setTool(Tool::Move);
+            QCOMPARE(key('L'), Tool::Move); // le dernier lasso employé est masqué : rien
+            hide({Tool::MagneticLasso}, false);
+            QCOMPARE(key('L'), Tool::MagneticLasso); // sans la case, il garde sa lettre
+        }
+        w.toolBox()->shiftKeyForSwitch = true;
+        // Maj + lettre ne passe que par les outils montrés ; d'un outil masqué, au premier
+        hide({Tool::PolygonLasso}, true);
+        w.setTool(Tool::PolygonLasso);
+        std::vector<Tool> shown;
+        for (const auto& g : w.toolBox()->toolbarLayout().groups)
+            for (Tool t : g)
+                if (toolInfo(t).done && toolBindings(t).contains(QStringLiteral("L"))) shown.push_back(t);
+        QVERIFY(shown.size() >= 2 && std::find(shown.begin(), shown.end(), Tool::PolygonLasso) == shown.end());
+        for (Tool t : shown) QCOMPARE(key('L', true), t);
+        QCOMPARE(key('L', true), shown.front());
+        // La lettre seule, d'un outil masqué : le dernier outil montré
+        w.setTool(Tool::MagneticLasso);
+        w.setTool(Tool::PolygonLasso);
+        QCOMPARE(key('L'), Tool::MagneticLasso);
+        // Tous masqués : ni la lettre ni Maj + lettre
+        hide({Tool::Frame}, true);
+        w.setTool(Tool::Move);
+        QCOMPARE(key('K'), Tool::Move);
+        QCOMPARE(key('K', true), Tool::Move);
+        hide({Tool::Frame}, false);
+        QCOMPARE(key('K'), Tool::Frame);
+        // La case de la boîte : prise par Terminé et par le fichier .tbr, éteinte par Restaurer
+        hide({Tool::Frame}, true);
+        QCOMPARE(ToolbarLayout::load(), w.toolBox()->toolbarLayout());
+        ToolbarDialog dlg(w.toolBox()->toolbarLayout(), nullptr);
+        auto* box = dlg.findChild<QCheckBox*>(QStringLiteral("toolbarExtrasKeysOff"));
+        QVERIFY(box && box->isChecked());
+        QTemporaryDir dir;
+        const QString preset = dir.filePath(QStringLiteral("barre.tbr"));
+        QVERIFY(dlg.savePreset(preset));
+        dlg.findChild<QPushButton*>(QStringLiteral("toolbarRestore"))->click();
+        QVERIFY(!box->isChecked() && !dlg.toolbarLayout().extrasKeysOff);
+        QVERIFY(dlg.loadPreset(preset));
+        QVERIFY(box->isChecked());
+    }
+
+    // Pastilles de la barre d'outils en gris (PhotoCraft #18311, #17567, #17490)
+    void grayToolSwatches()
+    {
+        MainWindow w;
+        w.show();
+        const img::ColorSettings kept = img::colorSettings();
+        const auto restore = qScopeGuard([&] { img::colorSettings() = kept; });
+        img::colorSettings() = {};
+        Session* s = w.newDocument(8, 8, true)->session();
+        const auto shows = [&](QColor fg, QColor bg, int a, int b) {
+            w.tools().foreground = fg;
+            w.tools().background = bg;
+            auto* well = w.toolBox()->colorWell();
+            const QImage shot = well->grab().toImage();
+            const double k = shot.devicePixelRatio();
+            const QColor f = shot.pixelColor((QPointF(8, 8) * k).toPoint()), g = shot.pixelColor((QPointF(36, 36) * k).toPoint());
+            if (f == QColor(a, a, a) && g == QColor(b, b, b)) return true;
+            qWarning() << fg << bg << "->" << f << g << "attendu" << a << b;
+            return false;
+        };
+        const auto plain = [&] {
+            w.tools().foreground = Qt::blue;
+            const QImage shot = w.toolBox()->colorWell()->grab().toImage();
+            return shot.pixelColor((QPointF(8, 8) * shot.devicePixelRatio()).toPoint()) == QColor(Qt::blue);
+        };
+        QVERIFY(plain());
+        // Une seule couche de couleur : le niveau que la couleur y écrit
+        for (int c = 0; c < 3; ++c) {
+            s->selectChannel(c, false);
+            QVERIFY(shows(QColor(0, 0, 255), QColor(255, 255, 0), 40, 233));
+        }
+        QVERIFY(shows(QColor(220, 30, 30), QColor(255, 255, 0), 110, 233));
+        s->selectChannel(0, false);
+        s->selectChannel(1, true);
+        QVERIFY(plain());
+        s->selectChannel(-1, false);
+        QVERIFY(plain());
+        // Mode Masque : la luminance
+        s->toggleQuickMask();
+        QVERIFY(shows(Qt::white, Qt::black, 255, 0));
+        QVERIFY(!plain());
+        s->toggleQuickMask();
+        // Bitmap : les gris relevés par PhotoCraft
+        s->doc().color.format.mode = img::ColorMode::Bitmap;
+        QVERIFY(shows(QColor(255, 0, 0), QColor(0, 0, 255), 129, 70));
+        QVERIFY(shows(QColor(0, 255, 0), QColor(255, 255, 0), 221, 248));
+        QVERIFY(shows(QColor(128, 128, 128), QColor(64, 64, 64), 128, 64));
+        QVERIFY(shows(QColor(220, 30, 30), QColor(200, 200, 200), 115, 200));
+        QVERIFY(shows(QColor(0, 255, 255), QColor(255, 0, 255), 229, 145));
+        QVERIFY(shows(QColor(160, 40, 90), QColor(30, 90, 60), 89, 79));
+        QCOMPARE(w.tools().foreground, QColor(160, 40, 90)); // la couleur ne change pas
+        img::colorSettings().gray = "gray-gamma-2.2";
+        QVERIFY(shows(QColor(255, 0, 0), QColor(0, 0, 255), 130, 69));
+        // Niveaux de gris : les couleurs telles quelles
+        s->doc().color.format.mode = img::ColorMode::Grayscale;
+        QVERIFY(plain());
+        s->doc().color.format.mode = img::ColorMode::Rgb;
+    }
+
+    // Propriétés › Transformation pendant une transformation ouverte (PhotoCraft #18645) : un clic dans ses champs garde
+    // Entrée, Échap annule toujours
+    void propertiesHoldEnter()
+    {
+        MainWindow w;
+        w.resize(1500, 950);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({50, 50, 100, 80}, {255, 0, 0, 255});
+        s->commitText(QStringLiteral("Rouge"));
+        w.setTool(Tool::Move);
+        auto* props = w.propertiesPanel();
+        w.command(QStringLiteral("window.panel.properties"))->setChecked(true);
+        QTRY_VERIFY(props->field(QStringLiteral("width")) && props->field(QStringLiteral("width"))->isVisible());
+        auto* free = w.command(QStringLiteral("edit.freeTransform"));
+        const auto field = [&](Qt::MouseButton button = Qt::LeftButton) {
+            auto* f = props->field(QStringLiteral("height"));
+            QVERIFY(f && f->isVisible());
+            QTest::mouseClick(f, button);
+            QApplication::processEvents();
+        };
+        const auto enter = [&] { QTest::keyClick(canvas, Qt::Key_Return); };
+        free->trigger();
+        QVERIFY(canvas->isTransforming());
+        field();
+        QVERIFY(canvas->holdEnter && !props->field(QStringLiteral("height"))->hasFocus());
+        enter();
+        QVERIFY(canvas->isTransforming());
+        // Un clic d'un autre bouton hors des champs rend Entrée à la boîte
+        QTest::mousePress(w.statusBar(), Qt::RightButton);
+        QVERIFY(!canvas->holdEnter);
+        enter();
+        QVERIFY(!canvas->isTransforming());
+        // Échap annule ; la boîte suivante repart sans rien retenir
+        free->trigger();
+        field();
+        QVERIFY(canvas->holdEnter);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isTransforming() && !canvas->holdEnter);
+        free->trigger();
+        enter();
+        QVERIFY(!canvas->isTransforming());
+        // Le clavier passe à un autre champ, ou le panneau se masque : Entrée revient à la boîte
+        free->trigger();
+        field();
+        QFocusEvent in(QEvent::FocusIn, Qt::TabFocusReason);
+        QApplication::sendEvent(w.toolBox(), &in);
+        QVERIFY(!canvas->holdEnter);
+        field();
+        QVERIFY(canvas->holdEnter);
+        props->hide();
+        QVERIFY(!canvas->holdEnter);
+        props->show();
+        canvas->cancelTransform();
+        // Sans transformation, un clic dans un champ y met le curseur comme avant
+        QTest::mouseClick(props->field(QStringLiteral("height")), Qt::LeftButton);
+        QVERIFY(!canvas->holdEnter);
+    }
+
     void colorLookupExport()
     {
         MainWindow w;
@@ -26888,6 +27075,69 @@ private slots:
         QCOMPARE(s->history().index(), steps + 1);
         s->undo();
         QVERIFY(img::liveShape(*s->doc().layer(shape).vmask));
+    }
+
+    // Préférences › Gestion des fichiers › Ignorer les métadonnées de rotation (PhotoCraft #25913)
+    void ignoreRotationMetadata()
+    {
+        QTemporaryDir dir;
+        const auto put = [&](const QString& name, const QByteArray& data) {
+            QFile file(dir.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        QVERIFY(put(QStringLiteral("fixe.webp"), QByteArray::fromBase64("UklGRmoAAABXRUJQVlA4WAoAAAAIAAAABAAAAgAAVlA4ICoAAACwAQCdASoFAAMAAcAuJaACdLoABDAAAP7v3l/ELvY23/5mj9JvpN3MAABFWElGGgAAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA")));
+        {
+            QImage image(12, 8, QImage::Format_RGB32);
+            image.fill(Qt::red);
+            QByteArray jpeg;
+            QBuffer buffer(&jpeg);
+            QVERIFY(buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "jpeg"));
+            // Un bloc EXIF réduit à l'orientation 6, juste après le début de l'image
+            jpeg.insert(2, QByteArray::fromHex("ffe100224578696600004d4d002a00000008000101120003000000010006000000000000"));
+            QVERIFY(put(QStringLiteral("photo.jpg"), jpeg));
+        }
+        const auto size = [&](const QString& name, bool stored) {
+            img::Document doc;
+            QString error;
+            return imageio::read(dir.filePath(name), {}, doc, error, nullptr, nullptr, stored) ? QSize(doc.width(), doc.height()) : QSize();
+        };
+        QCOMPARE(size(QStringLiteral("photo.jpg"), false), QSize(8, 12));
+        QCOMPARE(size(QStringLiteral("photo.jpg"), true), QSize(12, 8));
+        QCOMPARE(size(QStringLiteral("fixe.webp"), false), QSize(3, 5));
+        QCOMPARE(size(QStringLiteral("fixe.webp"), true), QSize(5, 3));
+        // La case, éteinte au départ, et sa valeur enregistrée
+        Preferences edited;
+        QVERIFY(!edited.ignoreRotation);
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("prefsIgnoreRotation"));
+            QVERIFY(box && !box->isChecked());
+            box->setChecked(true);
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, edited, 0));
+        QVERIFY(edited.ignoreRotation);
+        const Preferences kept = Preferences::load();
+        const auto restore = qScopeGuard([&] { kept.save(); });
+        edited = kept;
+        edited.ignoreRotation = true;
+        edited.save();
+        QVERIFY(Preferences::load().ignoreRotation);
+        // Ouvrir, Version précédente et Charger des fichiers dans une pile la suivent ; un contenu placé reste redressé
+        MainWindow w;
+        const QString photo = dir.filePath(QStringLiteral("photo.jpg"));
+        QVERIFY(w.openFile(photo));
+        Session* s = w.currentSession();
+        QCOMPARE(QSize(s->doc().width(), s->doc().height()), QSize(12, 8));
+        w.command(QStringLiteral("file.revert"))->trigger();
+        QCOMPARE(QSize(s->doc().width(), s->doc().height()), QSize(12, 8));
+        w.newDocument(40, 40, true);
+        w.placeFile(false, photo);
+        if (w.currentCanvas()->isTransforming()) w.currentCanvas()->commitTransform();
+        const auto& placed = w.currentSession()->doc().activeLayer()->smart;
+        QVERIFY(placed && placed->contents);
+        QCOMPARE(QSize(placed->contents->width(), placed->contents->height()), QSize(8, 12));
     }
 
     void webpFiles()
@@ -38754,6 +39004,67 @@ private slots:
         QCOMPARE(edited.checkerSize, 0);
         QCOMPARE(edited.checkerColors, 6);
         QCOMPARE(Checkerboard::from(edited).cell, 0);
+        // Personnalisé… : les deux sélecteurs à la suite, à partir des couleurs montrées ; annuler le premier garde le
+        // choix d'avant, le second garde la première couleur ; les champs hexadécimaux (PhotoCraft #26402)
+        edited.checkerSize = 2;
+        edited.checkerLight = Qt::red;
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* colors = dlg->findChild<QComboBox*>(QStringLiteral("checkerColors"));
+            auto* light = dlg->findChild<QLineEdit*>(QStringLiteral("checkerHex0"));
+            auto* dark = dlg->findChild<QLineEdit*>(QStringLiteral("checkerHex1"));
+            QVERIFY(colors && light && dark);
+            QCOMPARE(light->text() + dark->text(), QStringLiteral("ffffffcce5ff"));
+            const int custom = Preferences::kCustomCheckerColors;
+            QStringList opened;
+            const auto choose = [&](std::vector<QColor> answers) {
+                for (size_t i = 0; i < answers.size(); ++i)
+                    QTimer::singleShot(static_cast<int>(i) * 200, dlg, [&opened, c = answers[i]] {
+                        auto* picker = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                        QVERIFY(picker);
+                        opened << picker->color().name();
+                        if (!c.isValid()) return picker->reject();
+                        picker->setColor(c);
+                        picker->accept();
+                    });
+                colors->setCurrentIndex(custom);
+                emit colors->activated(custom);
+            };
+            choose({QColor()});
+            QCOMPARE(opened, QStringList{QStringLiteral("#ffffff")});
+            QCOMPARE(colors->currentIndex(), 6);
+            QCOMPARE(light->text() + dark->text(), QStringLiteral("ffffffcce5ff"));
+            opened.clear();
+            choose({QColor(0x10, 0x20, 0x30), QColor()});
+            QCOMPARE(opened, (QStringList{QStringLiteral("#ffffff"), QStringLiteral("#cce5ff")}));
+            QCOMPARE(colors->currentIndex(), custom);
+            QCOMPARE(light->text() + dark->text(), QStringLiteral("102030cce5ff"));
+            opened.clear();
+            choose({QColor(0x11, 0x22, 0x33), QColor(0x44, 0x55, 0x66)}); // de nouveau : à partir des siennes
+            QCOMPARE(opened, (QStringList{QStringLiteral("#102030"), QStringLiteral("#cce5ff")}));
+            QCOMPARE(light->text() + dark->text(), QStringLiteral("112233445566"));
+            // Sur un choix de la liste, la frappe attend sa validation ; une valeur incomplète est rendue
+            colors->setCurrentIndex(3);
+            QCOMPARE(dark->text(), QStringLiteral("ffcccc"));
+            dark->selectAll();
+            QTest::keyClicks(dark, QStringLiteral("00ff0"));
+            QTest::keyClick(dark, Qt::Key_Tab);
+            QCOMPARE(colors->currentIndex(), 3);
+            emit dark->editingFinished();
+            QCOMPARE(dark->text(), QStringLiteral("ffcccc"));
+            dark->selectAll();
+            QTest::keyClicks(dark, QStringLiteral("#00ff00"));
+            QCOMPARE(colors->currentIndex(), 3);
+            emit dark->editingFinished();
+            QCOMPARE(colors->currentIndex(), custom);
+            QCOMPARE(light->text() + dark->text(), QStringLiteral("ffffff00ff00"));
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, edited, 0));
+        QCOMPARE(edited.checkerColors, int(Preferences::kCustomCheckerColors));
+        QCOMPARE(edited.checkerLight, QColor(Qt::white));
+        QCOMPARE(edited.checkerDark, QColor(0, 255, 0));
         // Limites du calque au survol (PhotoCraft #18994) : Couleur de ligne avec « Personnalisée… » en tête, largeur
         // parmi cinq valeurs, Couleur du panneau sans couleur personnalisée
         Preferences hover;

@@ -21,8 +21,9 @@ QStringList readableSuffixes(); // extensions de Qt et des lecteurs intégrés �
 QStringList writableSuffixes();
 
 // Lit une image ; format vide : d'après le contenu. shown (facultatif) reçoit l'image de Qt (textes, métadonnées).
-// warnings : ce que la lecture a laissé de côté
-bool read(const QString& path, const QByteArray& format, img::Document& doc, QString& error, QImage* shown = nullptr, QStringList* warnings = nullptr);
+// warnings : ce que la lecture a laissé de côté. asStored : un JPEG, un PNG ou un WebP fixe garde l'orientation de ses
+// pixels (Préférences › Ignorer les métadonnées de rotation) ; les autres formats sont toujours redressés (PhotoCraft)
+bool read(const QString& path, const QByteArray& format, img::Document& doc, QString& error, QImage* shown = nullptr, QStringList* warnings = nullptr, bool asStored = false);
 
 // Options JPEG : Options de format (PhotoCraft JpegFormat)
 enum class JpegFormat { Baseline, Optimized, Progressive }; // Standard de la ligne de base, Ligne de base optimisée, Progressif

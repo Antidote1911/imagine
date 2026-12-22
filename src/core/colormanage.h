@@ -47,6 +47,10 @@ bool differsFromWorking(const DocumentColor& c);
 std::array<float, 3> fromSrgb(const DocumentColor& c, const std::array<float, 3>& rgb);
 // Couleur de premier plan ou d'arrière-plan telle qu'un document la peint : sa couleur imprimable (gris, CMJN, Lab)
 Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color);
+// Le gris (0 à 1, en sRVB) que montrent les pastilles de couleur : le niveau 8 bits de la couleur dans l'espace de travail
+// de gris, ou celui qu'elle écrit dans une seule couche de couleur (channel), vu en sRVB (PhotoCraft #18311, #17567).
+// Vide si le profil ne se relie pas au sRVB
+std::optional<float> swatchGray(const std::array<float, 3>& srgb, bool channel);
 // Du sRVB au gris d'un document 8 ou 16 bits dans l'espace de gris par défaut, à la courbe du sRVB : ce que prennent les
 // motifs en couleur (PhotoCraft, PatternSpace::ProfileGray) ; nullptr ailleurs
 std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& c);

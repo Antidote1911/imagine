@@ -38,6 +38,8 @@
 #include <QStandardItemModel>
 #include <QVBoxLayout>
 
+#include <tuple>
+
 namespace {
 
 
@@ -207,6 +209,7 @@ Preferences Preferences::load()
     p.extraPluginsFolder = s.value(QStringLiteral("prefs/extraPluginsFolder"), p.extraPluginsFolder).toString();
     p.pdfDpi = std::clamp(s.value(QStringLiteral("prefs/pdfDpi"), p.pdfDpi).toDouble(), 1.0, 2400.0);
     p.imagePreviews = std::clamp(s.value(QStringLiteral("prefs/imagePreviews"), p.imagePreviews).toInt(), 0, 2);
+    p.ignoreRotation = s.value(QStringLiteral("prefs/ignoreRotation"), p.ignoreRotation).toBool();
     p.maximizePsd = std::clamp(s.value(QStringLiteral("prefs/maximizePsd"), p.maximizePsd).toInt(), 0, 2);
     p.pdfFirstPage = std::max(0, s.value(QStringLiteral("prefs/pdfFirstPage"), p.pdfFirstPage).toInt());
     p.pdfLastPage = std::max(0, s.value(QStringLiteral("prefs/pdfLastPage"), p.pdfLastPage).toInt());
@@ -313,6 +316,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/lutFolder"), lutFolder);
     s.setValue(QStringLiteral("prefs/imagePreviews"), imagePreviews);
     s.setValue(QStringLiteral("prefs/maximizePsd"), maximizePsd);
+    s.setValue(QStringLiteral("prefs/ignoreRotation"), ignoreRotation);
     s.setValue(QStringLiteral("prefs/pdfDpi"), pdfDpi);
     s.setValue(QStringLiteral("prefs/pdfFirstPage"), pdfFirstPage);
     s.setValue(QStringLiteral("prefs/pdfLastPage"), pdfLastPage);
@@ -658,6 +662,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* files = new QFormLayout;
     files->addRow(QCoreApplication::translate("Preferences", "Aperçus d'image :"), previews);
     files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), greyedCombo({QCoreApplication::translate("Preferences", "Minuscules")}));
+    // Avant la question de compatibilité, comme dans PhotoCraft (#25913)
+    auto* ignoreRotation = check(QCoreApplication::translate("Preferences", "Ignorer les métadonnées de rotation"), prefs.ignoreRotation);
+    ignoreRotation->setObjectName(QStringLiteral("prefsIgnoreRotation"));
+    files->addRow(ignoreRotation);
     files->addRow(QCoreApplication::translate("Preferences", "Maximiser la compatibilité PSD :"), maximize);
     files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recent);
     auto* noCopy = check(QCoreApplication::translate("Preferences", "Ne pas ajouter « copie » au nom du fichier lors de l'enregistrement d'une copie"), prefs.doNotAppendCopy);
@@ -834,20 +842,24 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     checkerColors->setObjectName(QStringLiteral("checkerColors"));
     checkerColors->addItems({QCoreApplication::translate("Preferences", "Clair"), QCoreApplication::translate("Preferences", "Moyen"), QCoreApplication::translate("Preferences", "Foncé"),
                              QCoreApplication::translate("Preferences", "Rouge"), QCoreApplication::translate("Preferences", "Orange"), QCoreApplication::translate("Preferences", "Vert"),
-                             QCoreApplication::translate("Preferences", "Bleu"), QCoreApplication::translate("Preferences", "Violet"), QCoreApplication::translate("Preferences", "Personnalisé")});
+                             QCoreApplication::translate("Preferences", "Bleu"), QCoreApplication::translate("Preferences", "Violet"), QCoreApplication::translate("Preferences", "Personnalisé…")});
     checkerColors->setCurrentIndex(prefs.checkerColors);
     grid->addRow(QCoreApplication::translate("Preferences", "Couleurs de la grille :"), checkerColors);
-    // Les deux couleurs : un clic les change (et passe à « Personnalisé »)
+    // Les deux couleurs : un clic les change (et passe à « Personnalisé… »), leur champ prend une valeur hexadécimale
     auto* swatches = new QHBoxLayout;
     auto* preview = new QLabel;
     QToolButton* swatch[2];
-    const auto showChecker = [&prefs, preview, &swatch, checkerSize, checkerColors] {
+    QLineEdit* hex[2];
+    int lastColors = prefs.checkerColors; // le choix en vigueur, à reprendre si le sélecteur est annulé
+    const auto showChecker = [&prefs, preview, &swatch, &hex, checkerSize, checkerColors] {
         Preferences p = prefs;
         p.checkerSize = checkerSize->currentIndex();
         p.checkerColors = checkerColors->currentIndex();
         const Checkerboard c = Checkerboard::from(p);
         swatch[0]->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(c.light.name()));
         swatch[1]->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(c.dark.name()));
+        for (int i = 0; i < 2; ++i)
+            if (!hex[i]->isModified()) hex[i]->setText((i ? c.dark : c.light).name().mid(1)); // pas celui où l'on tape
         QPixmap pm(96, 64);
         QPainter painter(&pm);
         c.paint(painter, pm.rect(), std::max(1, c.cell));
@@ -859,7 +871,40 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         swatch[i]->setObjectName(QStringLiteral("checkerSwatch%1").arg(i));
         swatch[i]->setFixedSize(36, 18);
         swatches->addWidget(swatch[i]);
-        QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, &prefs, &dlg, checkerColors, showChecker] {
+        hex[i] = new QLineEdit;
+        hex[i]->setObjectName(QStringLiteral("checkerHex%1").arg(i));
+        hex[i]->setMaxLength(7);
+        hex[i]->setFixedWidth(70);
+        hex[i]->setToolTip(QCoreApplication::translate("Preferences", "Valeur hexadécimale"));
+        swatches->addWidget(hex[i]);
+        const auto typed = [&hex, i] {
+            const QString text = hex[i]->text().trimmed();
+            const QString digits = text.startsWith(QLatin1Char('#')) ? text.mid(1) : text;
+            return digits.size() == 6 ? QColor::fromString(QLatin1Char('#') + digits) : QColor();
+        };
+        // La frappe se voit aussitôt sur des couleurs personnalisées ; sur un choix de la liste, elle attend sa validation
+        QObject::connect(hex[i], &QLineEdit::textEdited, &dlg, [i, &prefs, checkerColors, showChecker, typed] {
+            const QColor c = typed();
+            if (!c.isValid() || checkerColors->currentIndex() != Preferences::kCustomCheckerColors) return;
+            (i ? prefs.checkerDark : prefs.checkerLight) = c;
+            showChecker();
+        });
+        QObject::connect(hex[i], &QLineEdit::editingFinished, &dlg, [i, &prefs, &hex, &lastColors, checkerColors, showChecker, typed] {
+            if (!hex[i]->isModified()) return;
+            hex[i]->setModified(false);
+            if (const QColor c = typed(); c.isValid()) {
+                Preferences p = prefs;
+                p.checkerColors = checkerColors->currentIndex();
+                const Checkerboard shown = Checkerboard::from(p);
+                if (c != (i ? shown.dark : shown.light)) {
+                    prefs.checkerLight = i ? shown.light : c;
+                    prefs.checkerDark = i ? c : shown.dark;
+                    checkerColors->setCurrentIndex(lastColors = Preferences::kCustomCheckerColors);
+                }
+            }
+            showChecker();
+        });
+        QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, &prefs, &dlg, &lastColors, checkerColors, showChecker] {
             Preferences p = prefs;
             p.checkerColors = checkerColors->currentIndex();
             const Checkerboard c = Checkerboard::from(p);
@@ -867,7 +912,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
             if (!picked.isValid()) return;
             prefs.checkerLight = i ? c.light : picked;
             prefs.checkerDark = i ? picked : c.dark;
-            checkerColors->setCurrentIndex(Preferences::kCustomCheckerColors);
+            checkerColors->setCurrentIndex(lastColors = Preferences::kCustomCheckerColors);
             showChecker();
         });
     }
@@ -875,7 +920,35 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     grid->addRow(QString(), swatches);
     grid->addRow(QString(), preview);
     QObject::connect(checkerSize, &QComboBox::currentIndexChanged, &dlg, [showChecker] { showChecker(); });
-    QObject::connect(checkerColors, &QComboBox::currentIndexChanged, &dlg, [showChecker] { showChecker(); });
+    QObject::connect(checkerColors, &QComboBox::currentIndexChanged, &dlg, [&lastColors, showChecker](int index) {
+        if (index != Preferences::kCustomCheckerColors) lastColors = index;
+        showChecker();
+    });
+    // « Personnalisé… » demande la couleur claire puis la foncée, à partir des deux couleurs montrées ; annuler la première
+    // garde le choix d'avant, annuler la seconde garde la première (PhotoCraft #26402)
+    QObject::connect(checkerColors, &QComboBox::activated, &dlg, [&prefs, &dlg, &lastColors, checkerColors, showChecker](int index) {
+        if (index != Preferences::kCustomCheckerColors) return;
+        Preferences p = prefs;
+        p.checkerColors = lastColors;
+        const Checkerboard from = Checkerboard::from(p);
+        const std::pair<QColor, QColor> before{prefs.checkerLight, prefs.checkerDark};
+        prefs.checkerLight = from.light;
+        prefs.checkerDark = from.dark;
+        showChecker();
+        const QString title = QCoreApplication::translate("Preferences", "Couleur");
+        const QColor light = ColorPickerDialog::getColor(from.light, &dlg, title);
+        if (!light.isValid()) {
+            std::tie(prefs.checkerLight, prefs.checkerDark) = before;
+            checkerColors->setCurrentIndex(lastColors);
+            showChecker();
+            return;
+        }
+        lastColors = index;
+        prefs.checkerLight = light;
+        showChecker();
+        if (const QColor dark = ColorPickerDialog::getColor(from.dark, &dlg, title); dark.isValid()) prefs.checkerDark = dark;
+        showChecker();
+    });
     showChecker();
     auto* gamut = new QFormLayout;
     auto* gamutColor = new ColorSwatch(prefs.gamutColor, {});
@@ -1367,6 +1440,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.springTimingMs = timing->value();
     prefs.largeTabs = large->isChecked();
     prefs.doNotAppendCopy = noCopy->isChecked();
+    prefs.ignoreRotation = ignoreRotation->isChecked();
     prefs.wheelZooms = wheel->isChecked();
     prefs.animatedZoom = animated->isChecked();
     prefs.zoomResizesWindows = resizes->isChecked();

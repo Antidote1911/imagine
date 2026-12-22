@@ -325,7 +325,7 @@ static QByteArray withOnePlane(const QByteArray& data)
     return fixed;
 }
 
-bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings)
+bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings, bool asStored)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -405,11 +405,13 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         reader.setFormat(format);
         reader.setDecideFormatFromContent(false);
     }
-    reader.setAutoTransform(true); // orientation EXIF
+    const bool animatedWebp = isWebp(data) && data.size() > 20 && data.mid(12, 4) == "VP8X" && (data[20] & 2);
+    const bool turned = !asStored || !(jpeg || data.startsWith("\x89PNG") || (isWebp(data) && !animatedWebp));
+    reader.setAutoTransform(turned); // orientation EXIF
     if (openJpeg) {
         const QSize size = reader.size();
         if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&
-            reader.transformation() == QImageIOHandler::TransformationNone) {
+            (!turned || reader.transformation() == QImageIOHandler::TransformationNone)) {
             // Garder de la place pour la vue, les autres documents et le système.
             const uint64_t free = availableMemory();
             const uint64_t limit = QImageReader::allocationLimit() > 0 ? uint64_t(QImageReader::allocationLimit()) << 20 : 1ull << 32;

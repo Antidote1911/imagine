@@ -1359,6 +1359,7 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::maskOptionsRequested, this, &MainWindow::maskDisplayOptions);
     infoRows_ = QSettings().value(QStringLiteral("info/statusRows"), 3).toInt();
     infoHints_ = QSettings().value(QStringLiteral("info/toolHints"), true).toBool();
+    toolBox_->colorWell()->shown = [this](const QColor& c) { return wellColor(c); };
     // Le sélecteur des deux carrés de couleur peut aussi prélever sur l'image (#19717).
     for (auto* well : {toolBox_->colorWell(), colorPanel_->findChild<ColorWell*>()}) {
         well->preparePicker = [this](ColorPickerDialog& picker) {
@@ -3803,7 +3804,7 @@ namespace {
 
 // Les lettres des outils suivent les raccourcis. La barre ne contient que les groupes et les outils supplémentaires.
 const QStringList kWorkspaceMenus{QStringLiteral("menus/hidden"), QStringLiteral("menus/colors"), QStringLiteral("menus/set")};
-const QStringList kWorkspaceToolbar{QStringLiteral("toolbar/groups"), QStringLiteral("toolbar/extras")};
+const QStringList kWorkspaceToolbar{QStringLiteral("toolbar/groups"), QStringLiteral("toolbar/extras"), QStringLiteral("toolbar/extrasKeysOff")};
 const QStringList kWorkspaceKeyboard{QStringLiteral("keyboard/set"), QStringLiteral("prefs/useLegacyChannelShortcuts")};
 
 } // namespace
@@ -6216,7 +6217,7 @@ void MainWindow::exportDataSets()
     else statusBar()->showMessage(tr("%n fichier(s) écrit(s) dans %1", nullptr, written).arg(QDir::toNativeSeparators(d.folder())), 8000);
 }
 
-bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure)
+bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored)
 {
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
@@ -6277,7 +6278,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         QString error;
         QImage image;
         QStringList notes;
-        if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes)) return refuse(error);
+        if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes, asStored)) return refuse(error);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
         if (!doc.psd) doc.info = fileInfoFromFile(path, image);
         doc.gps = gpsFromFile(path);
@@ -6354,7 +6355,7 @@ void MainWindow::revert()
     if (s->path().isEmpty()) return;
     canvas->cancelTransform();
     img::Document doc;
-    if (!readDocument(s->path(), doc)) return;
+    if (!readDocument(s->path(), doc, {}, nullptr, prefs_.ignoreRotation)) return;
     s->replaceDocument(std::move(doc), tr("Version précédente"));
     s->markSaved(s->path());
 }
@@ -6467,7 +6468,7 @@ bool MainWindow::openFile(const QString& path, const QString& format)
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     } else {
         file.close();
-        if (!readDocument(path, doc, format)) return false;
+        if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation)) return false;
         if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
     }
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
@@ -12567,6 +12568,55 @@ bool MainWindow::settleTransforms(CanvasWidget* except)
     return true;
 }
 
+namespace {
+
+// Tant qu'une transformation est ouverte, un clic dans les champs de Propriétés › Transformation, qui se lisent sans se
+// modifier, garde Entrée au panneau ; Échap annule toujours. Un clic ailleurs, un autre widget ou une autre fenêtre qui
+// prend le clavier, ou le panneau masqué rendent Entrée à la boîte (PhotoCraft #18645)
+class EnterHold final : public QObject {
+public:
+    EnterHold(CanvasWidget* canvas, PropertiesPanel* panel, QObject* parent) : QObject(parent), canvas_(canvas), panel_(panel) { qApp->installEventFilter(this); }
+    CanvasWidget* canvas() const { return canvas_; }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (!canvas_ || !panel_) return false;
+        switch (e->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick: {
+            if (!o->isWidgetType()) return false;
+            const auto* press = static_cast<QMouseEvent*>(e);
+            if (!panel_->overTransformFields(static_cast<QWidget*>(o), press->globalPosition().toPoint())) {
+                canvas_->holdEnter = false;
+            } else if (press->button() == Qt::LeftButton) {
+                canvas_->holdEnter = true;
+                // Les champs sont grisés : le clavier reste au document, pour Échap
+                QTimer::singleShot(0, canvas_, [c = canvas_] {
+                    if (!c || !c->holdEnter) return;
+                    c->activateWindow();
+                    c->setFocus();
+                });
+            }
+            return false;
+        }
+        case QEvent::FocusIn:
+            if (o->isWidgetType() && o != canvas_ && !panel_->holdsTransformFields(static_cast<QWidget*>(o))) canvas_->holdEnter = false;
+            return false;
+        case QEvent::Hide:
+            if (o == panel_) canvas_->holdEnter = false;
+            return false;
+        default: return false;
+        }
+    }
+
+private:
+    QPointer<CanvasWidget> canvas_;
+    QPointer<PropertiesPanel> panel_;
+};
+
+} // namespace
+
 // Pendant la transformation, la barre d'options montre ses valeurs ; les panneaux Calques et Historique sont
 // bloqués, comme dans Photoshop.
 void MainWindow::transformStateChanged()
@@ -12574,6 +12624,11 @@ void MainWindow::transformStateChanged()
     CanvasWidget* c = currentCanvas();
     // La boîte de Transformer en cas de dépôt bloque aussi Calques et Historique : le document attend la validation
     const bool on = c && (c->isTransforming() || c->contentMoveBoxUp());
+    if (auto* hold = static_cast<EnterHold*>(enterHold_); hold && (!on || hold->canvas() != c)) {
+        delete hold;
+        enterHold_ = nullptr;
+    }
+    if (on && !enterHold_ && propertiesPanel_) enterHold_ = new EnterHold(c, propertiesPanel_, this);
     layersPanel_->setEnabled(!on);
     historyPanel_->setEnabled(!on);
     optionsBar_->refresh();
@@ -13003,6 +13058,7 @@ void MainWindow::updateActions()
         quick->setCheckable(true);
         quick->setChecked(s && s->inQuickMask());
         toolBox_->quickMaskButton()->setChecked(s && s->inQuickMask());
+        toolBox_->colorWell()->update(); // ses gris suivent le mode et la couche visée
         toolBox_->quickMaskButton()->setEnabled(s != nullptr);
         bool anyStyle = false, anyShown = false;
         for (int k = 0; s && k < s->doc().layerCount(); ++k)
@@ -14098,6 +14154,23 @@ void MainWindow::rebuildToolShortcuts()
     }
 }
 
+// Les pastilles de la barre d'outils (PhotoCraft #17490, #17567, #18311) : en gris sur un masque, une couche alpha ou en
+// mode Masque, sur une seule couche de couleur d'un document RVB et dans un document Bitmap. Les couleurs ne changent pas
+QColor MainWindow::wellColor(const QColor& c) const
+{
+    Session* s = currentSession();
+    if (!s) return c;
+    const std::array<float, 3> rgb = toolRgb(c, false);
+    const auto gray = [&](float g) { return QColor::fromRgbF(g, g, g, c.alphaF()); };
+    if (s->inQuickMask() || (s->grayTarget() && !s->spotTarget())) return gray(std::clamp(img::rgbToGray(rgb), 0.f, 1.f));
+    const img::ColorMode mode = s->doc().color.format.mode;
+    const int targets = s->colorTarget();
+    const bool channel = mode == img::ColorMode::Rgb && s->alphaTarget() < 0 && (targets == 1 || targets == 2 || targets == 4);
+    if (!channel && mode != img::ColorMode::Bitmap) return c;
+    const auto g = img::swatchGray(rgb, channel);
+    return g ? gray(*g) : c;
+}
+
 void MainWindow::setToolbarLayout(const ToolbarLayout& layout)
 {
     layout.save();
@@ -14460,7 +14533,7 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
     std::vector<std::pair<QString, img::Document>> docs;
     for (const QString& p : paths) {
         img::Document d;
-        if (!readDocument(p, d)) return nullptr;
+        if (!readDocument(p, d, {}, nullptr, prefs_.ignoreRotation)) return nullptr;
         docs.emplace_back(QFileInfo(p).fileName(), std::move(d));
     }
     if (docs.empty()) return nullptr;

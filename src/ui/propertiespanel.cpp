@@ -291,6 +291,27 @@ void PropertiesPanel::setSession(Session* s, std::vector<int> components)
 
 void PropertiesPanel::refresh() { rebuild(); }
 
+// Le rectangle des quatre champs, dans leur page : seule la partie que montre le panneau défilé compte
+bool PropertiesPanel::overTransformFields(const QWidget* w, QPoint global) const
+{
+    QRect fields;
+    const QWidget* page = nullptr;
+    for (const char* name : {"width", "height", "x", "y"})
+        if (const auto* f = field(QLatin1String(name)); f && f->isVisible()) {
+            page = f->parentWidget();
+            fields |= f->geometry();
+        }
+    if (!page || !w || (w != page && !page->isAncestorOf(w) && !w->isAncestorOf(page))) return false;
+    const QPoint at = page->mapFromGlobal(global);
+    return fields.adjusted(-1, -1, 1, 1).contains(at) && page->visibleRegion().contains(at);
+}
+
+bool PropertiesPanel::holdsTransformFields(const QWidget* w) const
+{
+    const QWidget* f = field(QStringLiteral("width"));
+    return f && w && (w->isAncestorOf(f) || f->parentWidget()->isAncestorOf(w));
+}
+
 // Une transformation en cours (PhotoCraft) : L, H, X et Y se lisent sans se modifier
 void PropertiesPanel::transformStateChanged()
 {

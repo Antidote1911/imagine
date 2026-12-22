@@ -270,6 +270,7 @@ public:
     bool commitRemove();
     bool cancelRemove();
     bool undoRemove();
+    bool holdEnter = false; // un clic dans Propriétés › Transformation garde Entrée au panneau (PhotoCraft #18645)
     bool commitTransform(); // faux : la boîte reste ouverte, ou Non à la question des formes dynamiques
     void cancelTransform();
     // Edition › Transformation › Répéter : la dernière transformation validée, sur les pixels actuels.

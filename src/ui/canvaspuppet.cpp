@@ -260,7 +260,9 @@ void CanvasWidget::puppetKey(QKeyEvent* e, QPoint delta)
     const int count = int(p.warp.pins.size());
     switch (e->key()) {
     case Qt::Key_Return:
-    case Qt::Key_Enter: commitTransform(); break;
+    case Qt::Key_Enter:
+        if (!holdEnter) commitTransform();
+        break;
     case Qt::Key_Escape: cancelTransform(); break;
     case Qt::Key_Delete:
     case Qt::Key_Backspace: puppetRemoveSelected(); break;

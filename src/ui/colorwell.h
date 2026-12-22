@@ -19,6 +19,7 @@ public:
     // Panneau Couleur : rend vrai si l'arrière-plan est la couleur modifiée. Le carré modifié est encadré, un clic sur
     // l'autre le choisit, un clic sur le carré modifié ouvre le sélecteur. Vide (barre d'outils) : toujours le sélecteur.
     std::function<bool()> editing;
+    std::function<QColor(const QColor&)> shown; // Barre d'outils : la couleur telle que le carré la montre (gris d'un masque…)
     std::function<void(ColorPickerDialog&)> preparePicker; // pipette sur l'image pendant le choix
 
 signals:

@@ -10,6 +10,7 @@
 
 #include <map>
 
+class QCheckBox;
 class QTreeWidget;
 
 class ToolbarDialog : public QDialog {
@@ -32,4 +33,5 @@ private:
     void normalize(); // après un dépôt : un groupe par élément de premier niveau, pas plus de deux niveaux
     std::map<Tool, char> letters_;
     QTreeWidget *bar_ = nullptr, *extras_ = nullptr;
+    QCheckBox* keysOff_ = nullptr;
 };

@@ -191,7 +191,7 @@ std::vector<uint8_t> encodeToolbarPreset(const ToolbarPreset& preset)
     w.integer("tpad", 0);
     for (const char* key : {"fgbg", "qkmm", "sImI", "scmd", "shov"}) w.flag(key, true);
     w.flag("nana", false);
-    w.flag("ddkb", false);
+    w.flag("ddkb", preset.extrasKeysOff);
     w.groups("tlst", preset.toolbar);
     w.groups("oflt", preset.extras);
     return std::move(w.out);
@@ -209,7 +209,11 @@ bool decodeToolbarPreset(const uint8_t* data, size_t size, ToolbarPreset& out)
         const std::string key = r.id();
         if (key == "tlst") bar = r.groups(preset.toolbar);
         else if (key == "oflt") extras = r.groups(preset.extras);
-        else r.skip(r.raw(4), 0);
+        else {
+            const std::string type = r.raw(4);
+            if (key == "ddkb" && type == "bool" && r.need(1)) preset.extrasKeysOff = *r.p;
+            r.skip(type, 0);
+        }
     }
     if (!r.ok || r.p != r.end || !bar || !extras) return false;
     out = std::move(preset);

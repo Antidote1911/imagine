@@ -13702,6 +13702,11 @@ static void testToolbarPreset()
     ToolbarPreset back;
     CHECK(decodeToolbarPreset(bytes.data(), bytes.size(), back) && back == p);
     CHECK(!decodeToolbarPreset(bytes.data(), bytes.size() - 1, back) && back == p);
+    ToolbarPreset off = p;
+    off.extrasKeysOff = true; // « ddkb »
+    const std::vector<uint8_t> quiet = encodeToolbarPreset(off);
+    CHECK(decodeToolbarPreset(quiet.data(), quiet.size(), back) && back == off);
+    back = p;
     bytes.push_back(0);
     CHECK(!decodeToolbarPreset(bytes.data(), bytes.size(), back));
 }

@@ -18,6 +18,7 @@ struct ToolbarPreset {
         bool operator==(const Tool&) const = default;
     };
     std::vector<std::vector<Tool>> toolbar, extras;
+    bool extrasKeysOff = false; // « ddkb » : les outils supplémentaires ne répondent à aucune touche
     bool operator==(const ToolbarPreset&) const = default;
 };
 

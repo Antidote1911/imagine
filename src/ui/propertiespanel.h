@@ -38,6 +38,8 @@ public:
     void refresh();
     // Clic sur une vignette du calque : le masque d'un calque de réglage a sa page, son réglage la sienne
     void showLayerMask(int layer, bool mask);
+    bool overTransformFields(const QWidget* w, QPoint global) const; // un clic reçu par w tombe sur L, H, X ou Y
+    bool holdsTransformFields(const QWidget* w) const; // w contient ces champs, ou en est un
     void transformStateChanged(); // champs lus seulement pendant une transformation
     void setTransformBox(const std::optional<QRectF>& box); // cadre montré à la place des limites, champs grisés
     // Construit dans host les commandes du calque de réglage index (la boîte du réglage, sans OK ni Annuler)

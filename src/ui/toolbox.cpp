@@ -42,6 +42,7 @@ ToolbarLayout ToolbarLayout::load()
     for (const QString& g : s.value(QStringLiteral("toolbar/groups")).toStringList())
         if (auto tools = take(g); !tools.empty()) l.groups.push_back(std::move(tools));
     l.extras = take(s.value(QStringLiteral("toolbar/extras")).toString());
+    l.extrasKeysOff = s.value(QStringLiteral("toolbar/extrasKeysOff")).toBool();
     // Un outil que la disposition enregistrée ne connaît pas (nouvelle version) rejoint son groupe d'origine
     for (const auto& group : toolGroups())
         for (Tool t : group)
@@ -64,6 +65,7 @@ void ToolbarLayout::save() const
     if (*this == defaults()) {
         s.remove(QStringLiteral("toolbar/groups")); // les lettres des outils restent
         s.remove(QStringLiteral("toolbar/extras"));
+        s.remove(QStringLiteral("toolbar/extrasKeysOff"));
         return;
     }
     const auto text = [](const std::vector<Tool>& tools) {
@@ -75,6 +77,8 @@ void ToolbarLayout::save() const
     for (const auto& g : this->groups) groups << text(g);
     s.setValue(QStringLiteral("toolbar/groups"), groups);
     s.setValue(QStringLiteral("toolbar/extras"), text(extras));
+    if (extrasKeysOff) s.setValue(QStringLiteral("toolbar/extrasKeysOff"), true);
+    else s.remove(QStringLiteral("toolbar/extrasKeysOff"));
 }
 
 // ---------------------------------------------------------------- barre
@@ -338,6 +342,8 @@ void ToolBox::refreshTips()
 
 void ToolBox::setCurrent(Tool tool)
 {
+    std::erase(recent_, tool);
+    recent_.insert(recent_.begin(), tool);
     for (Group& g : groups_) {
         if (std::find(g.tools.begin(), g.tools.end(), tool) == g.tools.end()) continue;
         showGroupTool(g, tool);
@@ -358,9 +364,29 @@ void ToolBox::selectByKey(char key, bool cycle)
         take(g.tools);
         if (!last && std::find(usable.begin(), usable.end(), g.current) != usable.end()) last = g.current;
     }
+    const size_t visible = usable.size();
     take(layout_.extras);
+    const auto of = [&usable](Tool t) { return std::find(usable.begin(), usable.end(), t); };
+    const auto newest = [&](size_t count) -> std::optional<Tool> { // le dernier employé des count premiers
+        for (Tool t : recent_)
+            if (of(t) < usable.begin() + static_cast<std::ptrdiff_t>(count)) return t;
+        return {};
+    };
+    if (layout_.extrasKeysOff) {
+        const auto shown = usable.begin() + static_cast<std::ptrdiff_t>(visible);
+        const auto now = of(tools_->tool), remembered = [&] { const auto t = newest(usable.size()); return t ? of(*t) : usable.end(); }();
+        // D'un outil d'une autre lettre : rien quand le dernier employé est masqué
+        if (!cycle && now == usable.end() && remembered >= shown && remembered != usable.end()) return;
+        // D'un outil masqué de cette lettre : le dernier outil montré, ou le premier avec Maj
+        if (visible && now != usable.end() && now >= shown) {
+            emit toolSelected(cycle ? usable.front() : newest(visible).value_or(last.value_or(usable.front())));
+            return;
+        }
+        usable.resize(visible);
+    }
     if (usable.empty()) return;
-    const auto it = std::find(usable.begin(), usable.end(), tools_->tool);
+    if (const auto t = newest(usable.size())) last = t;
+    const auto it = of(tools_->tool);
     Tool next = last.value_or(usable.front());
     if (it != usable.end()) next = cycle || !shiftKeyForSwitch ? *(it + 1 == usable.end() ? usable.begin() : it + 1) : *it;
     emit toolSelected(next);

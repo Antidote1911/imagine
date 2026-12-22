@@ -54,6 +54,8 @@ struct Preferences {
     int pdfFirstPage = 0, pdfLastPage = 0;
     // Écriture des PSD et PSB : 0 toujours, 1 jamais, 2 demander (PhotoCraft n'a pas de question : comme toujours)
     int imagePreviews = 0, maximizePsd = 0;
+    // « Ignorer les métadonnées de rotation » : un JPEG, un PNG et un WebP fixe s'ouvrent tels que leurs pixels sont rangés
+    bool ignoreRotation = false;
     // Exportation : exportation rapide (valeurs par défaut de PhotoCraft)
     int quickFormat = 0; // 0 PNG, 1 JPG, 2 GIF, 3 SVG, 4 WebP, 5 OpenEXR
     bool quickTransparency = true;

@@ -414,7 +414,10 @@ private:
     void applyDataSetDialog();
     void importDataSets();
     void exportDataSets();
-    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr); // format : celui d'Ouvrir sous, sinon d'après le fichier
+    QColor wellColor(const QColor& c) const; // une couleur d'outil comme la montre la pastille de la barre d'outils
+    // format : celui d'Ouvrir sous, sinon d'après le fichier ; asStored : sans redresser l'image (imageio::read), ce que
+    // la préférence demande pour Ouvrir, Version précédente et Charger des fichiers dans une pile seulement (PhotoCraft)
+    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr, bool asStored = false);
     bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
@@ -804,6 +807,7 @@ private:
     QString transformMenuTitle_;
     QMenu *openTypeMenu_ = nullptr, *numeralsMenu_ = nullptr, *stylisticSetsMenu_ = nullptr;
     QList<QAction*> pixelAspectActions_; // formats des pixels enregistrés
+    QObject* enterHold_ = nullptr;        // Entrée gardée par Propriétés pendant une transformation ouverte
     QObject* tooltipFilter_ = nullptr;    // retire les info-bulles (préférence)
     Preferences prefs_;
     bool legacyUndo_ = false; // réglage au lancement, inchangé pendant la session
