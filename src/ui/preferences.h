@@ -82,6 +82,8 @@ struct Preferences {
     // Performances
     int historyStates = 50;
     int cacheLevels = 4;
+    static constexpr std::array<int, 4> kCacheTileSizes{128, 132, 1024, 1028};
+    int cacheTileSize = 1028; // en milliers d'octets, comme dans Photoshop (voir GlView::pageTiles) ; au prochain lancement
     bool useGpu = true; // prend effet au prochain lancement
     bool crashReports = false;
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)

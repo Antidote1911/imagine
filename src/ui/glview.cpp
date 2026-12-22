@@ -35,7 +35,7 @@ void main()
 // plus fin des deux ; l'interpolation bilinéaire en laisserait de côté (PhotoCraft #24460).
 const char* kTileFragment = R"(
 uniform sampler2D tile;
-uniform highp float side;      // texels de la texture : une tuile et son bord d'un texel pris aux voisines
+uniform highp float side;      // texels de la texture : ses tuiles, chacune avec son bord d'un texel pris aux voisines
 uniform highp float footprint; // texels couverts par un pixel de l'écran ; 1 au plus : lecture simple
 varying highp vec2 uv;
 void main()
@@ -155,6 +155,20 @@ GlView::GlView(CanvasWidget* canvas) : QOpenGLWidget(canvas), canvas_(canvas), v
     setFocusPolicy(Qt::NoFocus);
 }
 
+int GlView::pageTiles()
+{
+    static const int side = QSettings().value(QStringLiteral("prefs/cacheTileSize"), 1028).toInt() < 1024 ? 1 : 2;
+    return side;
+}
+
+// La texture qui range la tuile key (niveau, ligne et colonne : appendTiles), et la place de la tuile dedans
+static QPoint pageSlot(uint64_t key) { return {static_cast<int>((key & 0xffffff) % GlView::pageTiles()), static_cast<int>(((key >> 24) & 0xffffff) % GlView::pageTiles())}; }
+static uint64_t pageKey(uint64_t key)
+{
+    const QPoint slot = pageSlot(key);
+    return key - (static_cast<uint64_t>(slot.y()) << 24) - static_cast<uint64_t>(slot.x());
+}
+
 // La partie utile de la tuile entourée d'un texel : celui de la voisine, ou le bord répété s'il n'y en a pas
 std::vector<uint8_t> GlView::borderedTile(const CanvasWidget::TileQuad& q)
 {
@@ -228,6 +242,7 @@ void GlView::paintGL()
     const CanvasWidget::Frame frame = canvas_->frame(rect());
     if (!frame.document.isEmpty() && tiles_.isLinked() && checker_.isLinked()) {
         // Sommets : le damier d'abord, puis un rectangle par tuile. Coordonnées en pixels de la vue.
+        const int pageSide = pageTiles() * kTextureSide;
         std::vector<Vertex> vertices;
         vertices.reserve(6 * (frame.tiles.size() + 2));
         pushQuad(vertices, frame.document, frame.document);
@@ -235,7 +250,7 @@ void GlView::paintGL()
         const QRectF shade = frame.document.translated(0, CanvasWidget::kShadowOffset);
         const QRectF shadeQuad = shade.adjusted(-CanvasWidget::kShadowReach, -CanvasWidget::kShadowReach, CanvasWidget::kShadowReach, CanvasWidget::kShadowReach);
         for (const CanvasWidget::TileQuad& q : frame.tiles)
-            pushQuad(vertices, q.target, QRectF((q.source.x() + 1) / kTextureSide, (q.source.y() + 1) / kTextureSide, q.source.width() / kTextureSide, q.source.height() / kTextureSide));
+            pushQuad(vertices, q.target, QRectF((q.source.topLeft() + QPointF(1, 1) + pageSlot(q.key) * kTextureSide) / pageSide, q.source.size() / pageSide));
         pushQuad(vertices, shadeQuad, shadeQuad);
 
         QMatrix4x4 matrix;
@@ -279,7 +294,7 @@ void GlView::paintGL()
         tiles_.setUniformValue("tile", 0);
         glActiveTexture(GL_TEXTURE0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        tiles_.setUniformValue("side", static_cast<float>(kTextureSide));
+        tiles_.setUniformValue("side", static_cast<float>(pageSide));
         double footprint = 0;
         if (frame.smooth && !frame.tiles.empty()) {
             const CanvasWidget::TileQuad& q = frame.tiles.front();
@@ -290,22 +305,22 @@ void GlView::paintGL()
         const GLint filter = frame.smooth ? GL_LINEAR : GL_NEAREST;
         int first = 6;
         for (const CanvasWidget::TileQuad& q : frame.tiles) {
-            Texture& t = textures_[q.key];
+            Texture& t = textures_[pageKey(q.key)];
             if (!t.id) {
                 glGenTextures(1, &t.id);
                 glBindTexture(GL_TEXTURE_2D, t.id);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kTextureSide, kTextureSide, 0, GL_RGBA, GL_UNSIGNED_BYTE, borderedTile(q).data());
-                t.version = q.version;
-                t.edges = q.edges;
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, pageSide, pageSide, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
             } else {
                 glBindTexture(GL_TEXTURE_2D, t.id);
-                if (t.version != q.version || t.edges != q.edges) { // la tuile ou l'une de ses voisines a été recalculée
-                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTextureSide, kTextureSide, GL_RGBA, GL_UNSIGNED_BYTE, borderedTile(q).data());
-                    t.version = q.version;
-                    t.edges = q.edges;
-                }
+            }
+            const QPoint slot = pageSlot(q.key);
+            Texture::Slot& kept = t.tiles[static_cast<size_t>(slot.y() * pageTiles() + slot.x())];
+            if (!kept.filled || kept.version != q.version || kept.edges != q.edges) { // la tuile ou l'une de ses voisines a été recalculée
+                glTexSubImage2D(GL_TEXTURE_2D, 0, slot.x() * kTextureSide, slot.y() * kTextureSide, kTextureSide, kTextureSide, GL_RGBA, GL_UNSIGNED_BYTE,
+                                borderedTile(q).data());
+                kept = {q.version, q.edges, true};
             }
             t.frame = frame_;
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
@@ -321,7 +336,7 @@ void GlView::paintGL()
         glDisable(GL_BLEND);
 
         // Les textures qui ne servent plus sont rendues quand il y en a trop
-        const size_t budget = std::max<size_t>(256, frame.tiles.size() * 4);
+        const size_t budget = std::max<size_t>(256, frame.tiles.size() * 4) / static_cast<size_t>(pageTiles() * pageTiles());
         if (textures_.size() > budget) {
             for (auto it = textures_.begin(); it != textures_.end();) {
                 if (it->second.frame != frame_) {

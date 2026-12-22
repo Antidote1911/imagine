@@ -227,6 +227,7 @@ Preferences Preferences::load()
     p.lutFolder = s.value(QStringLiteral("prefs/lutFolder"), p.lutFolder).toString();
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
     p.cacheLevels = std::clamp(s.value(QStringLiteral("prefs/cacheLevels"), p.cacheLevels).toInt(), 1, img::kMaxHistogramLevel);
+    if (const int size = s.value(QStringLiteral("prefs/cacheTileSize")).toInt(); std::ranges::find(kCacheTileSizes, size) != kCacheTileSizes.end()) p.cacheTileSize = size;
     p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 5);
     p.quickTransparency = s.value(QStringLiteral("prefs/quickTransparency"), p.quickTransparency).toBool();
     p.quickSmaller = s.value(QStringLiteral("prefs/quickSmaller"), p.quickSmaller).toBool();
@@ -327,6 +328,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/pdfLastPage"), pdfLastPage);
     s.setValue(QStringLiteral("prefs/historyStates"), historyStates);
     s.setValue(QStringLiteral("prefs/cacheLevels"), cacheLevels);
+    s.setValue(QStringLiteral("prefs/cacheTileSize"), cacheTileSize);
     s.setValue(QStringLiteral("prefs/quickFormat"), quickFormat);
     s.setValue(QStringLiteral("prefs/quickTransparency"), quickTransparency);
     s.setValue(QStringLiteral("prefs/quickSmaller"), quickSmaller);
@@ -821,10 +823,43 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* cacheLevels = spin(1, img::kMaxHistogramLevel, prefs.cacheLevels);
     cacheLevels->setObjectName(QStringLiteral("cacheLevels"));
     cache->addRow(QCoreApplication::translate("Preferences", "Niveaux de cache :"), cacheLevels);
+    // Taille des tuiles et boutons d'optimisation (PhotoCraft #25958) : ils ne changent que ces deux réglages de la boîte
+    auto* cacheTile = new QComboBox;
+    cacheTile->setObjectName(QStringLiteral("cacheTileSize"));
+    for (int size : Preferences::kCacheTileSizes) cacheTile->addItem(QStringLiteral("%1K").arg(size), size);
+    cacheTile->setCurrentIndex(cacheTile->findData(prefs.cacheTileSize));
+    cache->addRow(QCoreApplication::translate("Preferences", "Taille de cache des tuiles :"), cacheTile);
+    auto* cacheNote = new QLabel(QCoreApplication::translate("Preferences", "La taille des tuiles prend effet au prochain lancement d'Imagine."));
+    cacheNote->setEnabled(false);
+    cache->addRow(QString(), cacheNote);
+    auto* optimize = new QHBoxLayout;
+    const struct {
+        const char* name;
+        QString label, tip;
+        int levels, tile;
+    } presets[] = {
+        {"cacheWeb", QCoreApplication::translate("Preferences", "Web / Conception d'interface"), QCoreApplication::translate("Preferences", "Peu de niveaux de cache et de petites tuiles, pour les petites images à nombreux calques."), 2, 132},
+        {"cacheDefault", QCoreApplication::translate("Preferences", "Par défaut / Photos"), QCoreApplication::translate("Preferences", "Les niveaux de cache et la taille de tuile d'origine, pour les images de taille courante."), 4, 1028},
+        {"cacheHuge", QCoreApplication::translate("Preferences", "Très grandes dimensions en pixels"), QCoreApplication::translate("Preferences", "Beaucoup de niveaux de cache et de grandes tuiles, pour les très grandes images."), 6, 1028},
+    };
+    for (const auto& preset : presets) {
+        auto* button = new QPushButton(preset.label);
+        button->setObjectName(QLatin1String(preset.name));
+        button->setToolTip(preset.tip);
+        QObject::connect(button, &QPushButton::clicked, &dlg, [cacheLevels, cacheTile, levels = preset.levels, tile = preset.tile] {
+            cacheLevels->setValue(levels);
+            cacheTile->setCurrentIndex(cacheTile->findData(tile));
+        });
+        optimize->addWidget(button);
+    }
+    optimize->addStretch();
+    cache->addRow(new QLabel(QCoreApplication::translate("Preferences", "Optimiser les niveaux et la taille du cache pour :")));
+    cache->addRow(optimize);
     auto* gpu = check(QCoreApplication::translate("Preferences", "Utiliser le processeur graphique"), prefs.useGpu);
     // Info-bulles (PhotoCraft #25968)
     history->setToolTip(QCoreApplication::translate("Preferences", "Nombre d'annulations que chaque document garde dans le panneau Historique. Prend effet aussitôt."));
     cacheLevels->setToolTip(QCoreApplication::translate("Preferences", "Réduction que le panneau Histogramme peut appliquer à un grand document avant de le compter : plus de niveaux, plus rapide ; moins, plus exact. Prend effet aussitôt."));
+    cacheTile->setToolTip(QCoreApplication::translate("Preferences", "Taille des tuiles que la carte graphique affiche : de grandes tuiles conviennent aux grandes images, de petites aux petites images à nombreux calques."));
     gpu->setToolTip(QCoreApplication::translate("Preferences", "Dessine la zone de travail avec la carte graphique, sinon avec le processeur. Prend effet au prochain lancement."));
     auto* gpuBox = new QVBoxLayout;
     gpuBox->addWidget(gpu);
@@ -1493,6 +1528,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.pdfLastPage = pdfLast->value();
     prefs.historyStates = history->value();
     prefs.cacheLevels = cacheLevels->value();
+    prefs.cacheTileSize = cacheTile->currentData().toInt();
     prefs.quickFormat = quickFormat->currentIndex();
     prefs.quickTransparency = quickTransparency->isChecked();
     prefs.quickSmaller = quickSmaller->isChecked();

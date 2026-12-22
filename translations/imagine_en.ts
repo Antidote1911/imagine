@@ -19198,6 +19198,46 @@ Do you want to continue?</translation>
         <source>Réinitialiser les préférences à la prochaine fermeture d&apos;Imagine ?</source>
         <translation>Reset preferences when you next quit Imagine?</translation>
     </message>
+    <message>
+        <source>Taille de cache des tuiles :</source>
+        <translation>Cache Tile Size:</translation>
+    </message>
+    <message>
+        <source>La taille des tuiles prend effet au prochain lancement d&apos;Imagine.</source>
+        <translation>The tile size takes effect the next time Imagine starts.</translation>
+    </message>
+    <message>
+        <source>Web / Conception d&apos;interface</source>
+        <translation>Web / UI Design</translation>
+    </message>
+    <message>
+        <source>Peu de niveaux de cache et de petites tuiles, pour les petites images à nombreux calques.</source>
+        <translation>Few cache levels and small tiles, for small images with many layers.</translation>
+    </message>
+    <message>
+        <source>Par défaut / Photos</source>
+        <translation>Default / Photos</translation>
+    </message>
+    <message>
+        <source>Les niveaux de cache et la taille de tuile d&apos;origine, pour les images de taille courante.</source>
+        <translation>The original cache levels and tile size, for images of ordinary size.</translation>
+    </message>
+    <message>
+        <source>Très grandes dimensions en pixels</source>
+        <translation>Huge Pixel Dimensions</translation>
+    </message>
+    <message>
+        <source>Beaucoup de niveaux de cache et de grandes tuiles, pour les très grandes images.</source>
+        <translation>Many cache levels and large tiles, for very large images.</translation>
+    </message>
+    <message>
+        <source>Optimiser les niveaux et la taille du cache pour :</source>
+        <translation>Optimize Cache Levels and Tile Size for:</translation>
+    </message>
+    <message>
+        <source>Taille des tuiles que la carte graphique affiche : de grandes tuiles conviennent aux grandes images, de petites aux petites images à nombreux calques.</source>
+        <translation>Size of the tiles the graphics card draws: larger tiles suit large images, smaller ones small images with many layers.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

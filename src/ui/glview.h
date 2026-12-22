@@ -13,6 +13,7 @@
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
 
+#include <array>
 #include <unordered_map>
 
 class CanvasWidget;
@@ -32,6 +33,9 @@ public:
     size_t textureCount() const { return textures_.size(); }
     // Contenu de la texture d'une tuile, avec un texel de bord de chaque côté
     static constexpr int kTextureSide = img::kTile + 2;
+    // Une texture range pageTiles() × pageTiles() tuiles voisines, avec leurs bords : 1 pour les petites tailles de
+    // Préférences › Performances › Taille de cache des tuiles, 2 pour les grandes. Lu une fois, au lancement
+    static int pageTiles();
     static std::vector<uint8_t> borderedTile(const CanvasWidget::TileQuad& q);
 
 protected:
@@ -40,9 +44,13 @@ protected:
 
 private:
     struct Texture {
+        struct Slot {
+            uint64_t version = 0;
+            uint64_t edges = 0; // bords repris des voisines
+            bool filled = false;
+        };
         GLuint id = 0;
-        uint64_t version = 0;
-        uint64_t edges = 0; // bords repris des voisines
+        std::array<Slot, 4> tiles{};
         uint64_t frame = 0; // dernière image où elle a servi
     };
     void releaseResources();

@@ -62269,6 +62269,20 @@ private slots:
                 auto* levels = dlg->findChild<QSpinBox*>(QStringLiteral("cacheLevels"));
                 QVERIFY(levels && levels->minimum() == 1 && levels->maximum() == 8);
                 QCOMPARE(levels->value(), 4);
+                // Taille des tuiles et boutons d'optimisation, qui ne changent qu'elle et les niveaux (PhotoCraft #25958)
+                auto* tile = dlg->findChild<QComboBox*>(QStringLiteral("cacheTileSize"));
+                QVERIFY(tile);
+                QCOMPARE(tile->currentText(), QStringLiteral("1028K"));
+                QCOMPARE(tile->count(), 4);
+                const auto preset = [&](const char* name, int wanted, const char* size) {
+                    dlg->findChild<QPushButton*>(QLatin1String(name))->click();
+                    QCOMPARE(levels->value(), wanted);
+                    QCOMPARE(tile->currentText(), QLatin1String(size));
+                };
+                preset("cacheHuge", 6, "1028K");
+                preset("cacheWeb", 2, "132K");
+                preset("cacheDefault", 4, "1028K");
+                preset("cacheWeb", 2, "132K");
                 levels->setValue(3);
                 for (QSpinBox* sp : dlg->findChildren<QSpinBox*>()) {
                     if (sp->value() == 20) sp->setValue(1);  // fichiers récents
@@ -62282,6 +62296,7 @@ private slots:
             });
             w.command(QStringLiteral("edit.preferences.performance"))->trigger();
             QCOMPARE(Preferences::load().cacheLevels, 3);
+            QCOMPARE(Preferences::load().cacheTileSize, 132);
             QVERIFY(w.tools().wheelZooms);
             Session* s = w.currentSession();
             for (int k = 0; k < 10; ++k) s->addLayer();
