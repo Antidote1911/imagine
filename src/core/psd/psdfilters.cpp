@@ -507,11 +507,17 @@ std::optional<Adjustment> levelsOf(const Descriptor& d)
             lo = (*l)[0].number;
             hi = (*l)[1].number;
         };
+        const bool equal = c.inBlack == c.inWhite;
         pair("Inpt", inBlack, inWhite);
         if (const auto g = numberOf(e->get("Gmm "))) gamma = *g;
         pair("Otpt", outBlack, outWhite);
-        inBlack = std::clamp(inBlack, 0.0, 253.0);
-        inWhite = std::max(std::clamp(inWhite, 2.0, 255.0), inBlack + 2);
+        // Noir d'entrée au niveau du blanc ou au-delà : un seuil au point blanc (PhotoCraft #25750)
+        if (inBlack >= inWhite && (equal || e->list("Inpt"))) {
+            inBlack = inWhite = std::clamp(inWhite, -255.0, 510.0);
+        } else {
+            inBlack = std::clamp(inBlack, 0.0, 253.0);
+            inWhite = std::max(std::clamp(inWhite, 2.0, 255.0), inBlack + 2);
+        }
         c.inBlack = static_cast<float>(inBlack) / 255.f;
         c.inWhite = static_cast<float>(inWhite) / 255.f;
         c.gamma = static_cast<float>(std::clamp(gamma, 0.01, 9.99));

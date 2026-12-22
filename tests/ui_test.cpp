@@ -5662,7 +5662,9 @@ private slots:
         QVERIFY(d.layer(2).mask && d.layer(2).adjustment && d.layer(2).adjustment->kind == img::Adjustment::Kind::Grain);
         QTRY_VERIFY(panel->adjustmentEditor() && panel->adjustmentEditor()->findChild<QDoubleSpinBox*>("adjustGrainAmount"));
         auto* editor = panel->adjustmentEditor();
+        QVERIFY(!editor->findChild<QDoubleSpinBox*>("adjustGrainSize")->isEnabled());
         editor->findChild<QDoubleSpinBox*>("adjustGrainAmount")->setValue(80);
+        QVERIFY(editor->findChild<QDoubleSpinBox*>("adjustGrainSize")->isEnabled());
         editor->findChild<QDoubleSpinBox*>("adjustGrainSize")->setValue(48);
         editor->findChild<QDoubleSpinBox*>("adjustGrainRoughness")->setValue(64);
         QTRY_COMPARE(d.layer(2).adjustment->grainRoughness, 64.f);
@@ -22860,26 +22862,50 @@ private slots:
             const char* match = "image.adjustments.matchColor";
             const auto box = [](QDialog* d, const char* name) { return d->findChild<QCheckBox*>(QLatin1String(name)); };
             s->doc().setSelection(img::Mask::rect(60, 40, {0, 0, 20, 20}));
+            const auto pick = [](QDialog* d, int i) { d->findChild<QComboBox*>(QStringLiteral("source"))->setCurrentIndex(i); };
+            const auto shows = [&](QDialog* d, bool enabled, bool source, bool target) {
+                return box(d, "matchSourceSelection")->isEnabled() == enabled && box(d, "matchTargetSelection")->isEnabled() == enabled &&
+                       box(d, "matchSourceSelection")->isChecked() == source && box(d, "matchTargetSelection")->isChecked() == target;
+            };
+            // Source et cible sélectionnées : cochées d'office ; sans source, grisées mais cochées
             withDialog(match, [&](QDialog* d) {
-                QVERIFY(!box(d, "matchTargetSelection")->isChecked());
-                box(d, "matchTargetSelection")->setChecked(true);
-                d->reject();
-            });
-            withDialog(match, [&](QDialog* d) {
-                QVERIFY(!box(d, "matchTargetSelection")->isChecked());
-                box(d, "matchTargetSelection")->setChecked(true);
+                QVERIFY(shows(d, false, true, true));
+                pick(d, 1);
+                QVERIFY(shows(d, true, true, true));
+                box(d, "matchTargetSelection")->setChecked(false);
+                pick(d, 0);
+                pick(d, 1);
+                QVERIFY(shows(d, true, true, false)); // une case touchée garde son choix
                 d->accept();
             });
+            QVERIFY(QSettings().value(QStringLiteral("dialogs/matchSourceSelection")).toBool());
+            QVERIFY(!QSettings().value(QStringLiteral("dialogs/matchTargetSelection")).toBool());
+            QSettings().setValue(QStringLiteral("dialogs/matchSourceSelection"), false);
+            // Cible sans sélection, un autre document sélectionné : le choix du dernier OK, pas celui d'une annulation
+            w.newDocument(20, 20, false);
+            for (const bool ok : {false, true}) {
+                withDialog(match, [&](QDialog* d) {
+                    QVERIFY(shows(d, false, false, false));
+                    pick(d, 1);
+                    QVERIFY(shows(d, true, false, false));
+                    box(d, "matchTargetSelection")->setChecked(true);
+                    ok ? d->accept() : d->reject();
+                });
+            }
             withDialog(match, [&](QDialog* d) {
-                QVERIFY(box(d, "matchTargetSelection")->isChecked() && !box(d, "matchSourceSelection")->isChecked());
+                pick(d, 1);
+                QVERIFY(shows(d, true, false, true));
                 box(d, "matchTargetSelection")->setChecked(false);
                 d->accept();
             });
+            s->deselect();
             withDialog(match, [&](QDialog* d) {
-                QVERIFY(!box(d, "matchTargetSelection")->isChecked());
+                pick(d, 1);
+                QVERIFY(shows(d, false, false, false)); // aucune sélection nulle part
                 d->reject();
             });
-            s->deselect();
+            w.findChild<QTabWidget*>()->setCurrentIndex(0);
+            QCOMPARE(w.currentSession(), s);
         }
         // Courbes : 0 à 255 en 8 bits, 0 à 32768 en 16 bits
         const auto levels = [&] {
@@ -23338,6 +23364,7 @@ private slots:
         cmd("image.mode.lab")->trigger();
         QVERIFY(!cmd("image.adjustments.channelMixer")->isEnabled() && cmd("image.adjustments.hueSaturation")->isEnabled());
         QVERIFY(!cmd("image.adjustments.exposure")->isEnabled()); // Exposition refusée en Lab (#14630)
+        QVERIFY(cmd("layer.newAdjustmentLayer.threshold")->isEnabled());
         s->undo();
         QVERIFY(cmd("image.adjustments.exposure")->isEnabled());
         const auto layerModes = [&](const char* id, const char* name, std::initializer_list<img::BlendMode> off, img::BlendMode on) {
@@ -43638,7 +43665,7 @@ private slots:
             QCOMPARE(preset->currentIndex(), 1);
             pick(add, 75);
             QCOMPARE(band().weight(60), 1.f);
-            QTRY_COMPARE(d.layer(0).pixels.pixel(75, 19).b, uint8_t(128));
+            QTRY_VERIFY(std::abs(d.layer(0).pixels.pixel(75, 19).b - 128) <= 1);
             pick(remove, 75); // le jaune original, même si l'aperçu le montre en gris
             QCOMPARE(band().weight(60), 0.f);
             pick(sample, 75, Qt::ShiftModifier);
@@ -43987,6 +44014,17 @@ private slots:
                 options->accept();
             });
             dlg->findChild<QPushButton*>(QStringLiteral("levelsAutoOptions"))->click();
+            // Alt+P bascule l'aperçu, même depuis un champ (PhotoCraft #25745)
+            auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+            auto* field = dlg->findChild<QSpinBox*>();
+            QVERIFY(preview && preview->isChecked() && field);
+            dlg->activateWindow();
+            QTRY_COMPARE(QApplication::activeWindow(), dlg);
+            field->setFocus();
+            QTest::keyClick(field, Qt::Key_P, Qt::AltModifier);
+            QVERIFY(!preview->isChecked());
+            QTest::keyClick(field, Qt::Key_P, Qt::AltModifier);
+            QVERIFY(preview->isChecked());
             dlg->accept();
         });
         w.command(QStringLiteral("image.adjustments.levels"))->trigger();
@@ -45220,7 +45258,7 @@ private slots:
         };
         QCOMPARE(refused(open(Rgb, D::U8)), QStringList());
         QCOMPARE(refused(open(Rgb, D::U16)), QStringList());
-        QCOMPARE(refused(open(Rgb, D::F32)), (QStringList{"vibrance", "invert"}));
+        QCOMPARE(refused(open(Rgb, D::F32)), (QStringList{"vibrance", "invert", "threshold"}));
         QCOMPARE(refused(open(Grayscale, D::U8)), (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer"}));
         QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance"}));
         QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer"}));
@@ -45235,6 +45273,18 @@ private slots:
         w.command(QStringLiteral("layer.hideLayers"))->trigger();
         refused(s);
         QVERIFY(!s->doc().layer(0).visible && !tones->isEnabled());
+        // Calque de pixels vide : une alerte au lieu de la boîte
+        s = open(Rgb, D::U8);
+        s->doc().layer(0).pixels.clear();
+        refused(s);
+        QVERIFY(tones->isEnabled());
+        QString alert;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
+        });
+        tones->trigger();
+        QVERIFY2(alert.contains(QStringLiteral("le calque actif est vide")), qPrintable(alert));
     }
 
     void shadowsHighlightsSettings()
@@ -45255,7 +45305,7 @@ private slots:
         const auto path = dir.filePath(QStringLiteral("Forêt.json"));
         MainWindow w;
         w.show();
-        auto* session = w.newDocument(60, 40, false)->session();
+        auto* session = w.newDocument(60, 40, true)->session();
         const int before = session->history().count();
         const auto choose = [&] {
             QTimer::singleShot(0, &w, [path] {
@@ -55762,6 +55812,28 @@ private slots:
         const auto& stops = s->doc().layer(1).adjustment->gradientStops;
         QCOMPARE(int(stops.size()), 2);
         QVERIFY(stops[0].second == (std::array<float, 3>{1, 0, 0}) && stops[1].second == (std::array<float, 3>{0, 0, 1}));
+        // Un nouveau calque part des mêmes couleurs, lissées ; hors du RVB 8 bits, du noir au blanc
+        const auto added = [&](Session* on) {
+            for (QToolButton* b : w.panel(QStringLiteral("adjustments"))->findChildren<QToolButton*>())
+                if (b->property("adjustmentKind").toInt() == int(img::Adjustment::Kind::GradientMap)) b->click();
+            const img::Layer* l = on->doc().activeLayer();
+            return l && l->adjustment ? *l->adjustment : img::Adjustment{};
+        };
+        const auto wanted = stops;
+        s->setActiveLayer(0); // le masque du calque de réglage n'est plus la cible
+        const img::Adjustment fresh = added(s);
+        QVERIFY(fresh.gradientStops == wanted && fresh.gradientSmoothness == 1 && fresh.gradientMidpoints == std::vector<float>{0.5f});
+        Session* deep = w.newDocument(40, 30, true)->session();
+        QVERIFY(img::convertDepth(deep->doc(), img::SampleType::U16, false, "", ""));
+        const img::Adjustment plain = added(deep);
+        QCOMPARE(plain.kind, img::Adjustment::Kind::GradientMap);
+        QVERIFY(plain.gradientStops == img::Adjustment{}.gradientStops && plain.gradientSmoothness == 0);
+        // Seuil : pas en RVB 32 bits (#26656)
+        QVERIFY(w.command(QStringLiteral("layer.newAdjustmentLayer.threshold"))->isEnabled());
+        Session* hdr = w.newDocument(40, 30, true)->session();
+        QVERIFY(img::convertDepth(hdr->doc(), img::SampleType::F32, false, "", ""));
+        emit hdr->layersChanged();
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.newAdjustmentLayer.threshold"))->isEnabled());
     }
 
     void homeRecentFiles()

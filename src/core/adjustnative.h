@@ -40,6 +40,19 @@ private:
     std::function<void(float*)> channel_;
 };
 
+// Calque Grain : bruit monochrome tiré de la position dans le document (PhotoCraft, compose/adjust/grain.rs, #1748). La
+// taille des cellules suit le petit côté du document ; le noir et le blanc purs ne changent pas.
+class GrainNoise {
+public:
+    GrainNoise(const Adjustment& a, const Rect& canvas);
+    // hdr : valeurs linéaires d'un document 32 bits, bruitées dans un codage de puissance 2,2 et non écrêtées
+    void rgba(float* px, int n, int x, int y, bool hdr) const;
+
+private:
+    float amount_, invCell_, invFineCell_, roughness_;
+    uint32_t seed_;
+};
+
 // Remplacement de couleur : le déplacement en teinte (degrés), saturation et luminosité (±100), dosé par k
 std::array<float, 3> shiftColor(const std::array<float, 3>& c, float k, float hue, float saturation, float lightness);
 

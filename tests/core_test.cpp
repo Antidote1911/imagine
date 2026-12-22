@@ -8016,6 +8016,41 @@ static void testAdjustments()
     const Rgba8 red = run(a, {255, 0, 0, 255});
     CHECK(std::abs(red.r - 159) <= 1 && std::abs(red.g - 95) <= 1 && std::abs(red.b - 95) <= 1);
     CHECK((run(a, {0, 0, 255, 255}) == run(Adjustment{.kind = K::HueSaturation, .saturation = -50}, {0, 0, 255, 255})));
+    // Plages superposées : elles ajoutent leurs facteurs de saturation (images fusionnées des fichiers de psd-tools)
+    a = {};
+    a.kind = K::HueSaturation;
+    a.ranges[3] = {0, 89, 0, {188, 195, 286, 294}};
+    a.ranges[4] = {0, -92, 0, {188, 195, 286, 294}};
+    const auto within = [](Rgba8 c, int r, int g, int b, int e) { return std::abs(c.r - r) <= e && std::abs(c.g - g) <= e && std::abs(c.b - b) <= e; };
+    CHECK(within(run(a, {117, 132, 155, 255}), 17, 111, 255, 1) && within(run(a, {72, 76, 94, 255}), 0, 30, 166, 1));
+    a = {};
+    a.kind = K::HueSaturation;
+    a.saturation = -97;
+    a.ranges[3] = {0, -61, 0, {-81, 46, 107, 147}};
+    a.ranges[5] = {0, 100, 0, {82, 133, 151, 171}};
+    CHECK(within(run(a, {224, 232, 222, 255}), 221, 237, 217, 2) && within(run(a, {218, 229, 219, 255}), 205, 242, 208, 2));
+    {
+        const auto factor = [](float s) { return s > 0 ? 1 / std::max(1 - s, 1 / 512.f) : 1 + s; };
+        std::array<HueRange, 6> ranges;
+        for (int i = 0; i < 6; ++i) ranges[i] = HueRange::neutral(i);
+        ranges[0].saturation = 100;
+        const auto alone = hueRangeTables(ranges, false)[1];
+        bool smooth = true;
+        for (size_t k = 0; k + 1 < alone.size(); ++k) smooth &= std::abs(factor(alone[k]) - factor(alone[k + 1])) < 32;
+        CHECK(smooth && alone[0] == 1);
+        // Une teinte ou une luminosité ailleurs n'y change rien ; une seconde saturation ne l'abaisse jamais
+        ranges[1].hue = 1;
+        ranges[2].lightness = 10;
+        CHECK(hueRangeTables(ranges, false)[1] == alone);
+        ranges[5].saturation = 10;
+        const auto both = hueRangeTables(ranges, false)[1];
+        bool raised = true;
+        for (size_t k = 0; k < both.size(); ++k) raised &= factor(both[k]) >= factor(alone[k]) * (1 - 1e-6f);
+        CHECK(raised);
+        // En 32 bits, les valeurs s'ajoutent
+        for (int i : {3, 4}) ranges[i] = {0, 99, 0, {188, 195, 286, 294}};
+        CHECK(std::abs(hueRangeTables(ranges, true)[1][2730] - 1.98f) < 1e-5f && std::abs(factor(hueRangeTables(ranges, false)[1][2730]) - 199) < .5f);
+    }
     // Quatre bornes sur un cercle : les rouges passent à travers la coupure de la rampe.
     auto band = HueRange::neutral(0);
     band.sample(350, HueRange::Pick::Center);
@@ -9288,17 +9323,12 @@ static void testSpatialAdjustments()
             src.layer(0).pixels.fillRect({x, 0, 1, h}, {uint8_t(60 + x % 140), uint8_t(90 + x % 94), 100, 255});
         if (depth != SampleType::U8) CHECK(convertDepth(src, depth, false, "Fond", "Fusion"));
         const FloatImage input = rendered(src, src.bounds());
-        for (auto kind : {K::Grain, K::ClarityDehaze, K::Light, K::Vibrance}) {
+        for (auto kind : {K::ClarityDehaze, K::Light, K::Vibrance}) {
             Document d = src;
             const int layer = d.addLayer("Réglage");
             Adjustment a{.kind = kind};
             CameraRaw cr;
-            if (kind == K::Grain) {
-                a.grainSeed = 45678;
-                cr.grainAmount = a.grainAmount = 76;
-                cr.grainSize = a.grainSize = 42;
-                cr.grainRoughness = a.grainRoughness = 28;
-            } else if (kind == K::Light) {
+            if (kind == K::Light) {
                 cr.exposure = a.exposure = .35f;
                 cr.contrast = a.contrast = 20;
                 cr.highlights = a.highlights = -32;
@@ -9314,7 +9344,7 @@ static void testSpatialAdjustments()
             }
             d.layer(layer).adjustment = std::make_shared<const Adjustment>(a);
             FloatImage expected = input;
-            cameraRawDevelop(expected, w, h, cr, {uint32_t(a.grainSeed)}, depth == SampleType::F32);
+            cameraRawDevelop(expected, w, h, cr, {}, depth == SampleType::F32);
             const auto full = rendered(d, d.bounds());
             const auto partial = rendered(d, {kTile - 7, 4, 17, 15});
             CHECK(full != input);
@@ -9361,6 +9391,115 @@ static void testSpatialAdjustments()
     auto bytes = encodeAdjustment(invalid);
     CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
     CHECK(adjustmentBrushStart(K::Grain).grainAmount > 0 && adjustmentBrushStart(K::ClarityDehaze).clarity > 0);
+}
+
+// Calque Grain (PhotoCraft #1748, grain_look_tests.rs)
+static void testGrainLayer()
+{
+    const auto make = [](float amount, float size, float roughness, int seed) {
+        Adjustment a{.kind = Adjustment::Kind::Grain};
+        a.grainAmount = amount, a.grainSize = size, a.grainRoughness = roughness, a.grainSeed = seed;
+        return a;
+    };
+    const auto draw = [](const Adjustment& a, Rect canvas, float grey) {
+        FloatImage px(size_t(canvas.w) * canvas.h * 4);
+        for (size_t i = 0; i < px.size(); ++i) px[i] = i % 4 == 3 ? 1.f : grey;
+        const GrainNoise noise(a, canvas);
+        for (int y = 0; y < canvas.h; ++y) noise.rgba(&px[size_t(y) * canvas.w * 4], canvas.w, 0, y, false);
+        return px;
+    };
+    // Dispersion en niveaux et corrélation entre voisins
+    const auto measure = [&](const Adjustment& a, Rect canvas, float grey) {
+        const FloatImage px = draw(a, canvas, grey);
+        const double n = double(canvas.w) * canvas.h;
+        double sum = 0, squares = 0, pairs = 0;
+        for (size_t i = 0; i < px.size(); i += 4) sum += px[i], squares += double(px[i]) * px[i];
+        const double mean = sum / n, variance = squares / n - mean * mean;
+        for (int y = 0; y < canvas.h; ++y)
+            for (int x = 0; x + 1 < canvas.w; ++x) {
+                const size_t i = (size_t(y) * canvas.w + x) * 4;
+                pairs += (px[i] - mean) * (px[i + 4] - mean);
+            }
+        return std::pair{std::sqrt(variance), pairs / (n - canvas.h) / variance};
+    };
+    const Rect canvas{0, 0, 400, 300};
+    const double mid = measure(make(50, 25, 50, 17), canvas, .5f).first;
+    CHECK(mid > .08 && mid < .10);
+    CHECK(std::abs(measure(make(100, 25, 50, 17), canvas, .5f).first / mid - 2) < .1);
+    const double smooth = measure(make(50, 25, 0, 17), canvas, .5f).first / mid;
+    CHECK(smooth > 1.6 && smooth < 1.9);
+    for (float grey : {8 / 255.f, 248 / 255.f}) {
+        const double edge = measure(make(50, 25, 50, 17), canvas, grey).first / mid;
+        CHECK(edge > .38 && edge < .53);
+    }
+    const auto small = measure(make(50, 100, 50, 3), canvas, .5f), large = measure(make(50, 100, 50, 3), {0, 0, 1600, 1200}, .5f);
+    CHECK(large.first / small.first > .35 && large.first / small.first < .45);
+    CHECK(large.second > small.second && large.second > .45 && large.second < .6);
+
+    // Noir et blanc purs intacts ; le même décalage sur les trois couches ; valeurs négatives et au-delà du blanc en 32 bits
+    const GrainNoise noise(make(27, 43, 29, 17), canvas);
+    bool same = true, moved = false, signs = true, above = false;
+    for (int x = 9; x < 87; ++x) {
+        float px[] = {0, 0, 0, 1, 1, 1, 1, 1};
+        noise.rgba(px, 1, x, 17, false);
+        noise.rgba(px + 4, 1, x, 17, true);
+        same &= px[0] == 0 && px[4] == 1;
+        float c[] = {.31f, .47f, .68f, 1};
+        noise.rgba(c, 1, x, 17, false);
+        same &= std::abs((c[0] - .31f) - (c[2] - .68f)) < 1e-6f && std::abs((c[1] - .47f) - (c[2] - .68f)) < 1e-6f;
+        moved |= c[0] != .31f;
+        float hdr[] = {4, 4, 4, 1}, negative[] = {-.25f, -.25f, -.25f, 1};
+        noise.rgba(hdr, 1, x, 17, true);
+        noise.rgba(negative, 1, x, 17, true);
+        above |= hdr[0] > 4;
+        signs &= negative[0] < 0;
+    }
+    CHECK(same && moved && signs && above);
+    // Taille 0 : des positions entières voisines restent distinctes loin de l'origine
+    const GrainNoise fine(make(79, 0, 31, 407), canvas);
+    bool distinct = false;
+    for (int y = -12; y < 19; ++y) {
+        float px[] = {.5f, .5f, .5f, 1, .5f, .5f, .5f, 1};
+        fine.rgba(px, 2, 1 << 25, y, false);
+        distinct |= px[0] != px[4];
+    }
+    CHECK(distinct);
+
+    // Dans la pile : à cheval sur les tuiles, rendu partiel identique, enregistrement compris
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        constexpr int w = kTile + 40, h = 60;
+        Document d(w, h);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, w, h}, {150, 110, 90, 255});
+        d.layer(0).background = true;
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        const auto render = [](const Document& doc, Rect r) {
+            FloatImage px(size_t(r.w) * r.h * 4);
+            doc.compositeNative(r, px.data());
+            return px;
+        };
+        const FloatImage plain = render(d, d.bounds());
+        const int layer = d.addLayer("Grain");
+        d.layer(layer).adjustment = std::make_shared<const Adjustment>(make(0, 25, 50, 9));
+        const FloatImage none = render(d, d.bounds());
+        CHECK(std::equal(none.begin(), none.end(), plain.begin(), [](float x, float y) { return std::abs(x - y) < 2e-5f; }) && lutGrainLayers(d).empty());
+        d.layer(layer).adjustment = std::make_shared<const Adjustment>(make(76, 63, 37, -9001));
+        const FloatImage full = render(d, d.bounds()), part = render(d, {kTile - 7, 4, 17, 15});
+        CHECK(full != plain);
+        for (int y = 0; y < 15; ++y)
+            CHECK(std::equal(part.begin() + y * 68, part.begin() + (y + 1) * 68, full.begin() + ((y + 4) * w + kTile - 7) * 4));
+        const auto bytes = encodeDocument(d);
+        Document back;
+        std::string error;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+        CHECK(render(back, back.bounds()) == full);
+        // Une table de couleurs laisse le grain de côté et le signale
+        CHECK(lutLayers(d).empty() && lutGrainLayers(d).size() == 1);
+        const LutTable table = bakeLut(d, 3);
+        bool identity = table.size() == 27;
+        for (size_t i = 0; i < table.size(); ++i) identity &= std::abs(table[i][0] - float(i % 3) / 2) < 1e-4f;
+        CHECK(identity);
+    }
 }
 
 static void testFilterLayers()
@@ -23489,7 +23628,7 @@ static void testPsdAdjustmentSmartFilters()
         CHECK(adjs && adjs->size() == 3 && !(*adjs)[0].desc()->get("Otpt") && (*adjs)[2].desc()->get("Otpt"));
         CHECK((*adjs)[0].desc()->list("Inpt")->at(0).number == 20 && (*adjs)[0].desc()->list("Inpt")->at(1).number == 220);
     }
-    // Les limites de la commande Niveaux de PhotoCraft : noir d'entrée 0..253, blanc au moins deux niveaux au-dessus
+    // Noir d'entrée au-delà du blanc : un seuil au point blanc (PhotoCraft #25750)
     if (levelsItem) {
         Descriptor odd = *levelsItem;
         Descriptor fltr = *odd.obj("Fltr");
@@ -23499,7 +23638,7 @@ static void testPsdAdjustmentSmartFilters()
         fltr.set("Adjs", Value::listOf({Value::obj(e)}));
         odd.set("Fltr", Value::obj(fltr));
         const auto a = adjOf(psd::filterFromItem(odd));
-        CHECK(a && a->levelsMaster.inBlack == 253 / 255.f && a->levelsMaster.inWhite == 1 && a->levelsMaster.gamma == 9.99f);
+        CHECK(a && a->levelsMaster.inBlack == 100 / 255.f && a->levelsMaster.inWhite == 100 / 255.f && a->levelsMaster.gamma == 9.99f);
     }
     // Courbes : points entiers ; tronqués, rangés, le dernier donné à une même entrée gardé ; diagonale « vide »
     const auto curvesWith = [&](std::vector<std::pair<double, double>> pts) {
@@ -28462,7 +28601,9 @@ static void testColorModes()
         CHECK(convertDepth(d, SampleType::F32, false, "", ""));
         CHECK(sameAsCase(d, std::string("depth.") + p + ".32", 1e-4f));
         CHECK(convertDepth(d, SampleType::U16, false, "", ""));
-        CHECK(sameAsCase(d, std::string("depth.") + p + ".16", 1e-4f));
+        // Hors sRVB et Display P3, le retour convertit dans l'espace de travail (mesuré plus bas)
+        const bool kept = std::string(p) == "none" || std::string(p) == "display-p3" || std::string(p) == "linear-srgb";
+        CHECK(kept ? sameAsCase(d, std::string("depth.") + p + ".16", 1e-4f) : d.color.profile->description() == workingProfile(ColorMode::Rgb)->description());
     }
     {
         Document d = modeDocument();
@@ -28471,6 +28612,28 @@ static void testColorModes()
         CHECK(sameAsCase(d, "depth.gray.32", step));
         convertDepth(d, SampleType::U8, false, "", "");
         CHECK(sameAsCase(d, "depth.gray.8", step));
+    }
+    // Noms du 32 bits, et retour dans l'espace de travail (PhotoCraft #16585)
+    {
+        Document d = modeDocument("prophoto-compat");
+        d.layer(0).pixels.fillRect(d.bounds(), {128, 64, 200, 255});
+        const std::string before = d.color.profile->description();
+        CHECK(convertDepth(d, SampleType::F32, false, "", "") && d.color.profile->description() == before + " (Linear RGB Profile)");
+        CHECK(convertDepth(d, SampleType::U8, false, "", "") && d.color.profile->description() == workingProfile(ColorMode::Rgb)->description());
+        const Rgba8 p = d.layer(0).pixels.pixel(0, 0);
+        if (!(std::abs(p.r - 155) <= 3 && std::abs(p.g - 52) <= 3 && std::abs(p.b - 223) <= 3)) std::printf("  ProPhoto : %d %d %d\n", p.r, p.g, p.b);
+        CHECK(std::abs(p.r - 155) <= 3 && std::abs(p.g - 52) <= 3 && std::abs(p.b - 223) <= 3);
+
+        ColorSettings& set = colorSettings();
+        const ColorSettings kept = set;
+        Document g = modeDocument();
+        g.layer(0).pixels.fillRect(g.bounds(), {128, 128, 128, 255});
+        CHECK(convertMode(g, ColorMode::Grayscale, false, "") && convertDepth(g, SampleType::F32, false, "", ""));
+        CHECK(g.color.profile->description() == "Linear Grayscale Profile");
+        set.gray = "gray-gamma-2.2";
+        CHECK(convertDepth(g, SampleType::U8, false, "", "") && g.color.profile->description() == workingProfile(ColorMode::Grayscale)->description());
+        CHECK(std::abs(g.layer(0).pixels.pixel(0, 0).r - 128) <= 2);
+        set = kept;
     }
     // Attribuer un profil, Convertir en profil
     {
@@ -30242,6 +30405,7 @@ int main()
     testGradientBake();
     testCurvesPencil();
     testSpatialAdjustments();
+    testGrainLayer();
     testFilterLayers();
     testSpecialLayerFill();
     testShapeStroke();

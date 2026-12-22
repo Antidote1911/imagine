@@ -818,6 +818,14 @@
         <source>Traitement croisé</source>
         <translation>Cross Process</translation>
     </message>
+    <message>
+        <source>Aperçu activé</source>
+        <translation>Preview on</translation>
+    </message>
+    <message>
+        <source>Aperçu désactivé</source>
+        <translation>Preview off</translation>
+    </message>
 </context>
 <context>
     <name>AlignDialogs</name>
@@ -14025,6 +14033,14 @@ Do you want to continue?</translation>
     <message>
         <source>« %1 » ne contient pas l&apos;assemblage de ce document : il n&apos;est pas remplacé. Choisissez une autre destination ou déplacez ce dossier.</source>
         <translation>“%1” does not hold the package of this document, so it is not replaced. Choose another destination or move that folder.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;exécuter la commande Tons foncés/Tons clairs : le calque actif est vide.</source>
+        <translation>Could not complete the Shadows/Highlights command because the active layer is empty.</translation>
+    </message>
+    <message>
+        <source>Une table ne peut pas garder le grain : il en sera absent.</source>
+        <translation>A lookup table cannot hold grain, so the export leaves it out.</translation>
     </message>
 </context>
 <context>

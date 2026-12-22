@@ -13,12 +13,27 @@
 
 namespace img {
 
+// Calque Grain visible qui ajoute du grain : son bruit suit la position des pixels, pas leur couleur
+static bool addsGrain(const Layer& l)
+{
+    return l.visible && l.adjustment && l.adjustment->kind == Adjustment::Kind::Grain && l.adjustment->grainAmount > 0;
+}
+
+std::vector<std::string> lutGrainLayers(const Document& doc, LutScope scope)
+{
+    std::vector<std::string> out;
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (addsGrain(doc.layer(i)) && doc.shown(i) && (scope == LutScope::All || doc.isSelected(i))) out.push_back(doc.layer(i).name);
+    return out;
+}
+
 std::vector<int> lutLayers(const Document& doc, LutScope scope)
 {
     std::vector<int> out;
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (scope == LutScope::Selected && !doc.isSelected(i)) continue;
         const Layer& l = doc.layer(i);
+        if (addsGrain(l)) continue;
         if (l.visible && l.isAdjustment() && l.depth == 0) out.push_back(i);
         else if (scope == LutScope::Selected) return {};
     }

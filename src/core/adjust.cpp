@@ -150,10 +150,18 @@ void hslToRgb(float h, float s, float l, float out[3])
     hueRgb(h, 2 * l - q, q, out);
 }
 
+// La luminosité d'une plage, après le global : vers la couche la plus claire (relevée) ou la plus sombre
+void rangeLightness(float c[3], float l)
+{
+    l = std::clamp(l, -1.0f, 1.0f);
+    const float target = l > 0 ? std::max({c[0], c[1], c[2]}) : std::min({c[0], c[1], c[2]});
+    for (int i = 0; i < 3; ++i) c[i] += (target - c[i]) * std::abs(l);
+}
+
 // Teinte/Saturation : luminosité d'abord, puis rotation de la teinte et échelle de la saturation ; la
 // saturation d'une plage multiplie celle du global ; « Redéfinir » construit la couleur à la luminosité
 // éclaircie ou assombrie
-void hueSaturation(float c[3], float hue, float s, float rangeS, float l, bool colorize)
+void hueSaturation(float c[3], float hue, float s, float rangeS, float rangeL, float l, bool colorize)
 {
     const auto lighten = [l](float v) { return l > 0 ? v + (1 - v) * l : v * (1 + l); };
     float hh, ss, ll;
@@ -163,19 +171,12 @@ void hueSaturation(float c[3], float hue, float s, float rangeS, float l, bool c
         return;
     }
     float lc[3] = {lighten(c[0]), lighten(c[1]), lighten(c[2])};
+    rangeLightness(lc, rangeL); // avant la teinte et la saturation, comme Photoshop
     rgbToHsl(lc, hh, ss, ll);
     hh = wrap(hh + hue / 360.0f, 1.0f);
     const auto scale = [](float v, float by) { return by > 0 ? v / std::max(1 - by, 1.0f / 512) : v * (1 + by); };
     ss = std::clamp(scale(scale(ss, s), rangeS), 0.0f, 1.0f);
     hslToRgb(hh, ss, ll, c);
-}
-
-// La luminosité d'une plage, après le global : vers la couche la plus claire (relevée) ou la plus sombre
-void rangeLightness(float c[3], float l)
-{
-    l = std::clamp(l, -1.0f, 1.0f);
-    const float target = l > 0 ? std::max({c[0], c[1], c[2]}) : std::min({c[0], c[1], c[2]});
-    for (int i = 0; i < 3; ++i) c[i] += (target - c[i]) * std::abs(l);
 }
 
 // ------------------------------------------------------------------ couleur (PhotoCraft, mesuré sur Photoshop)
@@ -441,7 +442,7 @@ struct Prepared {
     std::array<std::array<uint8_t, 256>, 3> luts{}; // une table par couche (Niveaux, Courbes)
     bool threeLuts = false;
     const Adjustment* adj = nullptr;
-    bool ranges = false;
+    std::array<std::vector<float>, 3> ranges; // plages de teintes, vides sans réglage
     float filter[3][3]{}; // Filtre photo : matrice en lumière linéaire
     std::array<std::array<float, 3>, 256> map{}; // Courbe de transfert de dégradé : couleur par niveau de luminosité
 
@@ -538,7 +539,8 @@ struct Prepared {
             break;
         }
         case K::HueSaturation:
-            ranges = !a.colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); });
+            if (!a.colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); }))
+                ranges = hueRangeTables(a.ranges, false);
             break;
         default: break;
         }
@@ -580,23 +582,20 @@ struct Prepared {
         case K::HueSaturation: {
             float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
             if (a.kind == K::Desaturate) {
-                hueSaturation(c, 0, -1, 0, 0, false); // Teinte/Saturation à -100, comme Photoshop
+                hueSaturation(c, 0, -1, 0, 0, 0, false); // Teinte/Saturation à -100, comme Photoshop
             } else {
                 float dh = 0, ds = 0, dl = 0;
-                if (ranges) {
+                if (!ranges[0].empty()) {
                     float h0, s0, l0;
                     rgbToHsl(c, h0, s0, l0);
-                    for (const HueRange& r : a.ranges) {
-                        if (r.isNeutral()) continue;
-                        const float w = r.weight(h0 * 360.0f);
-                        dh += w * r.hue;
-                        ds += w * r.saturation / 100.0f;
-                        dl += w * r.lightness / 100.0f;
-                    }
+                    const float x = std::clamp(h0, 0.0f, 1.0f) * static_cast<float>(ranges[0].size() - 1), f = x - std::floor(x);
+                    const auto i = static_cast<size_t>(x), j = std::min(i + 1, ranges[0].size() - 1);
+                    dh = ranges[0][i] * (1 - f) + ranges[0][j] * f;
+                    ds = ranges[1][i] * (1 - f) + ranges[1][j] * f;
+                    dl = ranges[2][i] * (1 - f) + ranges[2][j] * f;
                 }
-                hueSaturation(c, a.hue + dh, std::clamp(a.saturation / 100.0f, -1.0f, 1.0f), std::clamp(ds, -1.0f, 1.0f),
+                hueSaturation(c, a.hue + dh, std::clamp(a.saturation / 100.0f, -1.0f, 1.0f), std::clamp(ds, -1.0f, 1.0f), dl,
                               std::clamp(a.lightness / 100.0f, -1.0f, 1.0f), a.colorize);
-                if (dl != 0) rangeLightness(c, dl);
             }
             return {toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
         }
@@ -824,6 +823,42 @@ float HueRange::weight(float deg) const
     if (h <= c) return 1.0f;
     if (h <= d) return d <= c ? 1.0f : (d - h) / (d - c);
     return 0.0f;
+}
+
+std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& ranges, bool hdr)
+{
+    constexpr size_t n = 4096;
+    // Ce qu'une plage ajoute au facteur de saturation là où elle couvre une teinte pour w. +100 compte 128 fois dans le
+    // fondu, et la limite rejoint 512 (celle du global) entre 90 et 100 % de prise.
+    const auto change = [](double s, double w) {
+        if (!(s > 0)) return w * s;
+        const auto factor = [s](double max) { return 1 / std::max(1 - s, 1 / max); };
+        return w * (factor(128) - 1) + std::max((w - 0.9) / 0.1, 0.0) * (factor(512) - factor(128));
+    };
+    std::array<std::vector<float>, 3> t;
+    for (auto& v : t) v.assign(n, 0.f);
+    for (size_t k = 0; k < n; ++k) {
+        const float deg = static_cast<float>(k) / static_cast<float>(n - 1) * 360.f;
+        double factor = 1;
+        float alone = 0, sum = 0;
+        int saturating = 0;
+        for (const HueRange& r : ranges) {
+            const float w = r.isNeutral() ? 0.f : r.weight(deg);
+            if (!(w > 0)) continue;
+            t[0][k] += w * r.hue;
+            t[2][k] += w * r.lightness / 100.f;
+            if (r.saturation == 0) continue; // une plage qui ne change que la teinte ou la luminosité ne compte pas ici
+            const float s = std::clamp(r.saturation / 100.f, -1.f, 1.f);
+            factor += change(s, w);
+            sum += w * r.saturation / 100.f;
+            alone = w >= 1 && !saturating ? s : 0;
+            ++saturating;
+        }
+        if (hdr) t[1][k] = sum;
+        else if (saturating == 1 && alone != 0) t[1][k] = alone; // seule et entière : exactement la valeur du global
+        else t[1][k] = static_cast<float>(factor > 1 ? 1 - 1 / factor : factor - 1);
+    }
+    return t;
 }
 
 float modernBrightness(float v, float brightness)
@@ -2399,6 +2434,14 @@ struct In {
 constexpr uint32_t kAdjustmentVersion = 1;
 
 } // namespace
+
+void setGradientMapColors(Adjustment& a, std::array<float, 3> from, std::array<float, 3> to)
+{
+    a.gradientStops = {{0.f, from}, {1.f, to}};
+    a.gradientMidpoints = {0.5f};
+    a.gradientSmoothness = 1;
+    a.gradientMethod = GradientMethod::Classic;
+}
 
 void setColorize(Adjustment& a, bool on)
 {

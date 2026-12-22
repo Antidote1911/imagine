@@ -49,6 +49,11 @@ struct LevelsChannel {
 // Une courbe de Courbes : points (entrée, sortie) en fractions de 0..1 ; vide = la diagonale
 using CurvePoints = std::vector<std::pair<float, float>>;
 
+// Réglages des six plages selon la teinte (4096 valeurs, 0 à 1 tour) : teinte en degrés, saturation et luminosité en
+// fractions. Là où des plages se recouvrent, leurs saturations ajoutent ce qu'elles changent au facteur, pas leurs
+// valeurs ; en 32 bits (hdr) les valeurs s'ajoutent (PhotoCraft, hue_range_tables).
+std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& ranges, bool hdr);
+
 struct Adjustment {
     enum class Kind { Invert, Desaturate, Posterize, Threshold, BrightnessContrast, Exposure, HueSaturation, Levels, Curves, Vibrance, ColorBalance, BlackWhite, PhotoFilter, ChannelMixer,
                       GradientMap, SelectiveColor, ColorLookup, ReplaceColor, ClarityDehaze, Grain, Light };
@@ -145,6 +150,8 @@ struct Adjustment {
 // « Redéfinir » cochée ou décochée : le global et « Redéfinir » gardent chacun leurs valeurs (PhotoCraft). La
 // première fois, « Redéfinir » reprend le global : teinte ramenée à 0..360, saturation d'au moins 25.
 void setColorize(Adjustment& a, bool on);
+// Courbe de transfert de dégradé telle qu'elle s'ouvre : d'une couleur à l'autre, Classique, Lissage 100 %
+void setGradientMapColors(Adjustment& a, std::array<float, 3> from, std::array<float, 3> to);
 
 // Fichier .cube (3D, ou 1D étalé sur 33³) : la table, rouge le plus rapide ; rend un message d'erreur sinon (un
 // domaine autre que 0..1 est refusé, comme par la Correspondance de couleurs)

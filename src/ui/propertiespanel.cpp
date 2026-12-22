@@ -912,10 +912,7 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         img::Adjustment def{.kind = now.kind};
         if (now.kind == img::Adjustment::Kind::GradientMap) {
             // En RVB 8 bits, les couleurs de premier plan et d'arrière-plan du moment ; ailleurs, le dégradé reste
-            const auto rgb = [](const QColor& c) {
-                return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
-            };
-            if (session_->doc().color.format == img::PixelFormat{}) def.gradientStops = {{0.0f, rgb(tools_->foreground)}, {1.0f, rgb(tools_->background)}};
+            if (session_->doc().color.format == img::PixelFormat{}) img::setGradientMapColors(def, rgbFloats(tools_->foreground), rgbFloats(tools_->background));
             else def.gradientStops = now.gradientStops;
         }
         if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;

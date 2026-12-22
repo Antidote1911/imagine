@@ -244,31 +244,15 @@ float hdrSaturation(float s)
     return static_cast<float>(std::min(65280 / std::max(255 - steps, 1), 32767)) / 256.f;
 }
 
-// Réglages des six plages de teintes selon la teinte (0 à 1) : teinte, saturation, luminosité
-std::array<std::vector<float>, 3> rangeTables(const std::array<HueRange, 6>& ranges)
-{
-    std::array<std::vector<float>, 3> t;
-    for (auto& v : t) v.assign(kLut, 0.f);
-    for (int k = 0; k < kLut; ++k)
-        for (const HueRange& r : ranges) {
-            if (r.isNeutral()) continue;
-            const float w = r.weight(step(k, kLut) * 360.f);
-            t[0][static_cast<size_t>(k)] += w * r.hue;
-            t[1][static_cast<size_t>(k)] += w * r.saturation / 100.f;
-            t[2][static_cast<size_t>(k)] += w * r.lightness / 100.f;
-        }
-    return t;
-}
-
 struct HueSat {
     float hue, sat, light;
     bool colorize, hdr;
     std::optional<std::array<std::vector<float>, 3>> ranges;
 
-    HueSat(const Adjustment& a, Depth depth) : hue(a.hue), sat(a.saturation / 100.f), light(a.lightness / 100.f), colorize(a.colorize), hdr(depth == SampleType::F32)
+    HueSat(const Adjustment& a, Depth depth, bool lab = false) : hue(a.hue), sat(a.saturation / 100.f), light(a.lightness / 100.f), colorize(a.colorize), hdr(depth == SampleType::F32)
     {
         if (a.kind == Adjustment::Kind::Desaturate) hue = light = 0, sat = -1, colorize = false;
-        else if (!colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); })) ranges = rangeTables(a.ranges);
+        else if (!colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); })) ranges = hueRangeTables(a.ranges, hdr && !lab);
     }
 
     Rgb operator()(const Rgb& c) const
@@ -282,18 +266,17 @@ struct HueSat {
         }
         float s = std::clamp(sat, -1.f, 1.f);
         if (colorize && hdr) s *= 1.f - std::min(std::abs(light), 1.f);
-        Rgb o = shift(c, hue + dh, s, std::clamp(ds, -1.f, 1.f), std::clamp(light, -1.f, 1.f));
-        dl = std::clamp(dl, -1.f, 1.f);
-        const float target = dl > 0 ? std::max({o[0], o[1], o[2]}) : std::min({o[0], o[1], o[2]});
-        for (float& v : o) v += (target - v) * std::abs(dl);
-        return o;
+        return shift(c, hue + dh, s, std::clamp(ds, -1.f, 1.f), std::clamp(dl, -1.f, 1.f), std::clamp(light, -1.f, 1.f));
     }
 
-    Rgb shift(const Rgb& c, float h, float s, float rangeS, float l) const
+    Rgb shift(const Rgb& c, float h, float s, float rangeS, float rangeL, float l) const
     {
         const auto lighten = [l](float v) { return l > 0 ? v + (1 - v) * l : v * (1 + l); };
         if (colorize) return fromHsl(wrap(h, 360.f) / 360.f, std::min(std::abs(s), 1.f), lighten(toHsl(c)[2]));
-        const Rgb lc = each(c, lighten);
+        Rgb lc = each(c, lighten);
+        // La luminosité de la plage, avant la teinte et la saturation : vers la couche la plus claire ou la plus sombre
+        const float target = rangeL > 0 ? std::max({lc[0], lc[1], lc[2]}) : std::min({lc[0], lc[1], lc[2]});
+        for (float& v : lc) v += (target - v) * std::abs(rangeL);
         const auto [h0, s0, l0] = toHsl(lc);
         const float hh = wrap(h0 + h / 360.f, 1.f);
         if (hdr) {
@@ -777,7 +760,7 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
         }
         case K::Desaturate:
         case K::HueSaturation:
-            if (!a.colorize || a.kind == K::Desaturate) channel_ = [op = LabHueSat{HueSat(a, stored)}](float* v) { op(v); };
+            if (!a.colorize || a.kind == K::Desaturate) channel_ = [op = LabHueSat{HueSat(a, stored, true)}](float* v) { op(v); };
             break;
         default: break;
         }
@@ -1007,6 +990,64 @@ Rect applyNativeAdjustment(Plane& layer, const Rect& docBounds, const Adjustment
         return changed;
     });
     return area.translated(layer.x, layer.y).intersected(docBounds);
+}
+
+namespace {
+
+// Bruit uniforme dans [0, 1) d'un nœud de la grille, sur 24 bits pour rester exact en float
+float grainHash(int i, int j, uint32_t seed)
+{
+    uint32_t v = static_cast<uint32_t>(i) * 0x8da6b343u ^ static_cast<uint32_t>(j) * 0xd8163841u ^ seed * 0xcb1ab31fu;
+    v ^= v >> 13;
+    v *= 0x5bd1e995u;
+    v ^= v >> 15;
+    return static_cast<float>(v >> 8) / 16777216.f;
+}
+
+// Bruit de valeur centré sur 0. La division garde la même dispersion au centre et aux coins d'une cellule.
+float grainValue(float x, float y, uint32_t seed)
+{
+    const float x0 = std::floor(x), y0 = std::floor(y), tx = x - x0, ty = y - y0;
+    const float sx = tx * tx * (3.f - 2.f * tx), sy = ty * ty * (3.f - 2.f * ty);
+    const int i = static_cast<int>(x0), j = static_cast<int>(y0);
+    const float a = grainHash(i, j, seed), b = grainHash(i, j + 1, seed);
+    const float top = a + (grainHash(i + 1, j, seed) - a) * sx, bottom = b + (grainHash(i + 1, j + 1, seed) - b) * sx;
+    const auto axis = [](float s) { return (1.f - s) * (1.f - s) + s * s; };
+    return (top + (bottom - top) * sy - 0.5f) / std::sqrt(axis(sx) * axis(sy));
+}
+
+// Cellule d'un pixel : la position reste entière, sans passer par un float
+float grainOctave(int x, int y, float invCell, uint32_t seed)
+{
+    return invCell == 1.f ? grainHash(x, y, seed) - 0.5f : grainValue(static_cast<float>(x) * invCell, static_cast<float>(y) * invCell, seed);
+}
+
+} // namespace
+
+GrainNoise::GrainNoise(const Adjustment& a, const Rect& canvas)
+{
+    const auto percent = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 100.f) / 100.f : 0.f; };
+    const float scale = percent(a.grainSize) * static_cast<float>(std::min(canvas.w, canvas.h)), growth = scale / 1900.f;
+    amount_ = percent(a.grainAmount) * 0.557f / (1.f + std::max(scale - 300.f, 0.f) / 600.f);
+    invCell_ = 1.f / (1.f + growth);
+    invFineCell_ = 1.f / (1.f + growth / 2.3f);
+    roughness_ = percent(a.grainRoughness);
+    seed_ = static_cast<uint32_t>(a.grainSeed);
+}
+
+void GrainNoise::rgba(float* px, int n, int x, int y, bool hdr) const
+{
+    if (amount_ <= 0.f) return;
+    const auto power = [](float v, float e) { return std::copysign(std::pow(std::abs(v), e), v); };
+    for (int i = 0; i < n; ++i, px += 4) {
+        const Rgb c{px[0], px[1], px[2]};
+        if (px[3] <= 0.f || c == Rgb{0, 0, 0} || c == Rgb{1, 1, 1}) continue;
+        const Rgb enc = hdr ? each(c, [&](float v) { return power(v, 1.f / 2.2f); }) : c;
+        const float l = lum(enc), tone = clamp01(21.f * std::min(std::abs(l), std::abs(1.f - l)));
+        const float coarse = grainOctave(x + i, y, invCell_, seed_) * 2.f, fine = grainOctave(x + i, y, invFineCell_, seed_ + 7u);
+        const float delta = (coarse + (fine - coarse) * roughness_) * amount_ * tone;
+        for (int k = 0; k < 3; ++k) px[k] = hdr ? power(enc[k] + delta, 2.2f) : clamp01(enc[k] + delta);
+    }
 }
 
 } // namespace img

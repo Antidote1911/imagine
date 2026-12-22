@@ -10932,6 +10932,7 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
     case K::Vibrance: refused = rgb32 || in({Grayscale, Cmyk, Lab, Indexed, Bitmap, Multichannel}); break; // #26728
     case K::ChannelMixer: refused = in({Grayscale, Lab}); break;                                 // #25590
     case K::Exposure: refused = in({Cmyk, Lab, Bitmap, Indexed}); break;                         // #25639
+    case K::Threshold:                                                                           // #26656
     case K::Invert: refused = rgb32 || in({Bitmap, Indexed, Multichannel}); break;
     case K::ClarityDehaze:
     case K::Grain: refused = in({Bitmap, Indexed, Multichannel}); break;
@@ -10977,9 +10978,9 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
         if (mode == img::ColorMode::Lab) adj.toneSpace = img::Adjustment::ToneSpace::Lab;
     }
     if (kind == img::Adjustment::Kind::Grain) adj.grainSeed = QRandomGenerator::global()->bounded(0x7fffffff);
-    if (kind == img::Adjustment::Kind::GradientMap) // du premier plan vers l'arrière-plan, comme dans Photoshop
-        adj.gradientStops = {{0.0f, {static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()), static_cast<float>(tools_.foreground.blueF())}},
-                             {1.0f, {static_cast<float>(tools_.background.redF()), static_cast<float>(tools_.background.greenF()), static_cast<float>(tools_.background.blueF())}}};
+    // En RVB 8 bits, du premier plan vers l'arrière-plan avec le lissage de Photoshop ; ailleurs, du noir au blanc
+    if (kind == img::Adjustment::Kind::GradientMap && s->doc().color.format == img::PixelFormat{} && !s->grayTarget())
+        img::setGradientMapColors(adj, rgbFloats(tools_.foreground), rgbFloats(tools_.background));
     const int created = s->newAdjustmentLayer(adj, name, tr(k->name), mode, opacity);
     s->amendLayerColor(color);
     if (clip) s->amendClipping(created);
@@ -12114,7 +12115,7 @@ void MainWindow::updateActions()
                                           {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
                                           {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
-                                          {"invert", img::Adjustment::Kind::Invert}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
+                                          {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
                                           {"grain", img::Adjustment::Kind::Grain}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
         commands_[QStringLiteral("layer.newFillLayer.solidColor")]->setEnabled(solidFillAllowed(s));
@@ -12983,6 +12984,7 @@ void MainWindow::exportColorLookupDialog()
             notes << tr("Certains lecteurs 3DL éclaircissent ou refusent les tables sombres. Pour ces tables, choisissez CUBE ou CSP.");
         if (checked.contains(QStringLiteral("ICC")) && grid->value() == 256)
             notes << tr("Le profil ICC utilisera 255 points par axe.");
+        if (s && !img::lutGrainLayers(s->doc(), selectedScope()).empty()) notes << tr("Une table ne peut pas garder le grain : il en sera absent.");
         hint->setText(notes.join(QLatin1Char('\n')));
         hint->setVisible(!notes.isEmpty());
         dlg.adjustSize();

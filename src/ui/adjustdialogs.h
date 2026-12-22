@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QPushButton>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -91,6 +92,12 @@ private:
 };
 
 
+// Une couleur Qt en flottants, 0 à 1
+inline std::array<float, 3> rgbFloats(const QColor& c)
+{
+    return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+}
+
 class AdjustDialog : public QDialog {
     Q_OBJECT
 public:
@@ -131,6 +138,7 @@ public:
     void addRow(QWidget* wide);
     int rowCount() const { return rows_; } // la prochaine ligne
     void enableRows(int from, int to, bool on);
+    void toggleWithAltP(); // Alt+P bascule l'aperçu et l'annonce (Niveaux, Exposition ; PhotoCraft #25745)
     void showRows(int from, int to, bool on); // montre ou cache les lignes from à to − 1
     void changed();
     // Ouvre la boîte ; à OK, le réglage est gardé sous ce nom d'historique

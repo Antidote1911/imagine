@@ -48,6 +48,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
+#include <QShortcut>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -398,6 +399,20 @@ void AdjustDialog::addRow(const QString& label, QWidget* field)
     // Un nom de préréglage long ne doit pas élargir le panneau.
     if (embedded_ && qobject_cast<QComboBox*>(field)) field->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     form_->addWidget(field, rows_++, 1, 1, 2);
+}
+
+void AdjustDialog::toggleWithAltP()
+{
+    if (embedded_ || layer_ >= 0) return; // pas de case Aperçu
+    auto* shortcut = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_P), this);
+    connect(shortcut, &QShortcut::activated, this, [this] {
+        if (!preview_->isEnabled()) return;
+        preview_->toggle();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && QT_CONFIG(accessibility)
+        QAccessibleAnnouncementEvent message(preview_, preview_->isChecked() ? tr("Aperçu activé") : tr("Aperçu désactivé"));
+        QAccessible::updateAccessibility(&message);
+#endif
+    });
 }
 
 void AdjustDialog::enableRows(int from, int to, bool on)
@@ -1084,6 +1099,7 @@ bool runExposure(QWidget* parent, Session* session)
         adjustmentpresets::matchExposure(presets, *state);
     });
     dlg.setAdjustment(current);
+    dlg.toggleWithAltP();
     return dlg.run(QObject::tr("Exposition"));
 }
 
@@ -1584,6 +1600,7 @@ bool runLevels(QWidget* parent, Session* session)
         record();
     });
     dlg.setAdjustment([state] { return *state; });
+    dlg.toggleWithAltP();
     return dlg.run(QObject::tr("Niveaux"));
 }
 
@@ -1873,11 +1890,16 @@ bool runGrain(QWidget* parent, Session* session)
     const auto init = dlg.start(Adjustment::Kind::Grain);
     const int seed = init.grainSeed;
     auto* amount = dlg.addSlider(QObject::tr("Quantité"), 0, 100, init.grainAmount);
+    const int rows = dlg.rowCount();
     auto* size = dlg.addSlider(QObject::tr("Taille du grain"), 0, 100, init.grainSize);
     auto* roughness = dlg.addSlider(QObject::tr("Rugosité du grain"), 0, 100, init.grainRoughness);
     amount->setObjectName("adjustGrainAmount");
     size->setObjectName("adjustGrainSize");
     roughness->setObjectName("adjustGrainRoughness");
+    // Sans quantité, la taille et la rugosité ne changent rien (PhotoCraft #1748)
+    const auto enable = [&dlg, rows, end = dlg.rowCount(), amount] { dlg.enableRows(rows, end, amount->value() > 0); };
+    enable();
+    QObject::connect(amount, &QDoubleSpinBox::valueChanged, &dlg, enable);
     dlg.setReset([=] { amount->setValue(0); size->setValue(25); roughness->setValue(50); });
     dlg.setAdjustment([=] {
         Adjustment a{.kind = Adjustment::Kind::Grain};
@@ -2409,12 +2431,7 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
     // Le dégradé par défaut va de la couleur de premier plan à celle d'arrière-plan, comme dans Photoshop
     const Adjustment init = dlg.start(Adjustment::Kind::GradientMap);
     auto state = std::make_shared<Adjustment>(init);
-    const auto swatches = [=] {
-        state->gradientStops = {{0, toFloats(from)}, {1, toFloats(to)}};
-        state->gradientMidpoints = {0.5f};
-        state->gradientSmoothness = 1;
-        state->gradientMethod = img::GradientMethod::Classic;
-    };
+    const auto swatches = [=] { img::setGradientMapColors(*state, toFloats(from), toFloats(to)); };
     if (!dlg.fromState() || init.gradientStops.empty()) swatches();
     const QString title = QObject::tr("Dégradé utilisé pour le mappage des niveaux de gris");
     auto* used = new QGroupBox(dlg.embedded() ? QObject::tr("Dégradé") : title);
@@ -3366,7 +3383,6 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     auto* st = new QGridLayout(stats);
     auto* useSourceSelection = new QCheckBox(QObject::tr("Utiliser la sélection de la source pour calculer les couleurs"));
     auto* useTargetSelection = new QCheckBox(QObject::tr("Utiliser la sélection de la cible pour calculer le réglage"));
-    useTargetSelection->setEnabled(hasSelection);
     st->addWidget(useSourceSelection, 0, 0, 1, 2);
     st->addWidget(useTargetSelection, 1, 0, 1, 2);
     auto* source = new QComboBox;
@@ -3389,17 +3405,42 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     st->addWidget(saveStats, 5, 0, 1, 2);
     dlg.addRow(stats);
     // Les trois cases de sélection du dernier OK (PhotoCraft) ; une case grisée garde son choix
-    const std::array<std::pair<QString, QCheckBox*>, 3> selectionBoxes{{{QStringLiteral("dialogs/matchIgnoreSelection"), ignoreSelection},
-                                                                        {QStringLiteral("dialogs/matchSourceSelection"), useSourceSelection},
-                                                                        {QStringLiteral("dialogs/matchTargetSelection"), useTargetSelection}}};
-    for (const auto& [key, box] : selectionBoxes) box->setChecked(QSettings().value(key, false).toBool());
-    const auto sourceSession = [source]() -> Session* { return static_cast<Session*>(source->currentData().value<void*>()); };
+    const QString ignoreKey = QStringLiteral("dialogs/matchIgnoreSelection");
+    ignoreSelection->setChecked(QSettings().value(ignoreKey, false).toBool());
+    struct SelectionBox {
+        QString key;
+        QCheckBox* box;
+        bool choice, edited = false;
+    };
+    std::array<SelectionBox, 2> selectionBoxes{{{QStringLiteral("dialogs/matchSourceSelection"), useSourceSelection, false},
+                                                {QStringLiteral("dialogs/matchTargetSelection"), useTargetSelection, false}}};
+    for (SelectionBox& b : selectionBoxes) b.choice = QSettings().value(b.key, false).toBool();
+    const auto sourceSession = [source]() -> Session* {
+        const auto data = source->currentData();
+        return data.metaType() == QMetaType::fromType<void*>() ? static_cast<Session*>(data.value<void*>()) : nullptr;
+    };
+    // Ce que montrent les cases de sélection (mesuré par PhotoCraft sur Photoshop) : sans source, grisées et cochées si la
+    // cible a une sélection ; aucun document sélectionné, grisées et vides ; cible et source sélectionnées, cochées
+    // tant qu'on n'y touche pas ; sinon le choix gardé
+    const auto showSelections = [&selectionBoxes, &documents, hasSelection, sourceSession, source] {
+        const Session* src = sourceSession();
+        const bool loaded = !src && source->currentIndex() > 0; // statistiques lues d'un fichier : pas de sélection de source
+        const bool any = std::any_of(documents.begin(), documents.end(), [](const auto& d) { return d.second->doc().hasSelection(); });
+        for (SelectionBox& b : selectionBoxes) {
+            const bool target = &b == &selectionBoxes[1];
+            const QSignalBlocker block(b.box);
+            b.box->setEnabled(src ? any : loaded && target && hasSelection);
+            if (loaded) b.box->setChecked(target && hasSelection && b.choice);
+            else if (!src) b.box->setChecked(hasSelection);
+            else b.box->setChecked(any && (b.choice || (!b.edited && hasSelection && src->doc().hasSelection())));
+        }
+    };
     // Calques de la source : « Fusionné » puis chaque calque de pixels, du haut vers le bas
     const auto fillLayers = [=] {
         layer->clear();
         Session* src = sourceSession();
         layer->setEnabled(src != nullptr);
-        useSourceSelection->setEnabled(src && src->doc().hasSelection());
+        showSelections();
         if (!src) return;
         layer->addItem(QObject::tr("Fusionné"), -1);
         for (int i = src->doc().layerCount() - 1; i >= 0; --i)
@@ -3411,6 +3452,11 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
         dlg.changed();
     });
     QObject::connect(layer, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
+    for (SelectionBox& b : selectionBoxes)
+        QObject::connect(b.box, &QCheckBox::toggled, &dlg, [&b](bool on) {
+            b.choice = on;
+            b.edited = true;
+        });
     for (QCheckBox* c : {ignoreSelection, neutralize, useSourceSelection, useTargetSelection}) QObject::connect(c, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     // L'aperçu peut déjà avoir modifié le calque cible quand il sert aussi de source.
     // Les tuiles d'origine restent partagées jusqu'à la première écriture.
@@ -3447,7 +3493,7 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     const auto filter = QObject::tr("Statistiques de couleur Imagine (*.json)");
     QObject::connect(saveStats, &QPushButton::clicked, &dlg, [=, &dlg, &original] {
         const auto values = source->currentIndex() != 0 ? sourceStats() :
-            img::labStats(original.layer(original.active()), original.bounds(), useTargetSelection->isChecked() ? &original.selection() : nullptr);
+            img::labStats(original.layer(original.active()), original.bounds(), useTargetSelection->isChecked() && hasSelection ? &original.selection() : nullptr);
         if (!values) {
             QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Aucun pixel visible pour calculer les statistiques."));
             return;
@@ -3489,7 +3535,7 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
         o.fade = static_cast<float>(fade->value());
         o.neutralize = neutralize->isChecked();
         const auto src = sourceStats();
-        const bool targetSel = useTargetSelection->isChecked();
+        const bool targetSel = useTargetSelection->isEnabled() && useTargetSelection->isChecked() && hasSelection;
         const bool ignore = ignoreSelection->isChecked();
         return [=](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) -> img::Rect {
             const auto target = img::labStats(plane, doc, targetSel ? &sel : nullptr);
@@ -3498,8 +3544,10 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
         };
     });
     if (!dlg.run(QObject::tr("Correspondance de la couleur"))) return false;
-    if (dlg.ordinary())
-        for (const auto& [key, box] : selectionBoxes) QSettings().setValue(key, box->isChecked());
+    if (dlg.ordinary()) {
+        QSettings().setValue(ignoreKey, ignoreSelection->isChecked());
+        for (const SelectionBox& b : selectionBoxes) QSettings().setValue(b.key, b.box->isEnabled() ? b.box->isChecked() : b.choice);
+    }
     return true;
 }
 

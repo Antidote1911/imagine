@@ -605,12 +605,15 @@ private:
     {
         if (l.adjustment->spatial()) {
             const auto& a = *l.adjustment;
-            CameraRaw settings;
             if (a.kind == Adjustment::Kind::Grain) {
-                settings.grainAmount = a.grainAmount;
-                settings.grainSize = a.grainSize;
-                settings.grainRoughness = a.grainRoughness;
-            } else if (a.kind == Adjustment::Kind::Light) {
+                if (lutBackground_) return; // une table de couleurs ne garde pas un bruit lié à la position
+                const GrainNoise grain(a, doc_.bounds());
+                for (int y = 0; y < b.rect.h; ++y)
+                    grain.rgba(b.row(y)->data(), b.rect.w, b.rect.x, b.rect.y + y, c_.format.sample == SampleType::F32);
+                return;
+            }
+            CameraRaw settings;
+            if (a.kind == Adjustment::Kind::Light) {
                 settings.exposure = a.exposure;
                 settings.contrast = a.contrast;
                 settings.highlights = a.highlights;
@@ -629,7 +632,6 @@ private:
             std::vector<float> rgba(b.px.size() * 4);
             std::memcpy(rgba.data(), b.px.data(), b.px.size() * sizeof(PxF));
             CrInputs inputs;
-            inputs.seed = static_cast<uint32_t>(a.grainSeed);
             inputs.originX = b.rect.x;
             inputs.originY = b.rect.y;
             cameraRawDevelop(rgba, b.rect.w, b.rect.h, settings, inputs, c_.format.sample == SampleType::F32);

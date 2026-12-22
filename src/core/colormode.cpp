@@ -413,16 +413,18 @@ bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::stri
         };
         const auto through = [](const ColorTransformPtr& t) { return [t](const float* in, float* out) { t->fast(in, out); }; };
         if (gray) {
-            to.setProfile(linearGray());
+            static const IccProfilePtr named = withCurve(linearGray(), true, "Linear Grayscale Profile"); // nom de Photoshop
+            to.setProfile(named);
             if (!own) map = [](const float* in, float* out) { out[0] = std::pow(std::max(in[0], 0.f), 1.732f); };
             else if (!own->linear()) map = [own](const float* in, float* out) { out[0] = own->decode(0, std::max(in[0], 0.f)); };
             else to.profile = own;
         } else if (!own || sameColors(own, srgb)) {
             map = decode;
-            to.setProfile(linear);
+            static const IccProfilePtr named = withCurve(srgb, true, srgb->description() + " (Linear RGB Profile)");
+            to.setProfile(named);
         } else if (own->matrixShaper() && own->linear()) {
         } else if (own->matrixShaper()) {
-            to.setProfile(withCurve(own, true, own->description() + " (Linear)"));
+            to.setProfile(withCurve(own, true, own->description() + " (Linear RGB Profile)"));
             if (own->sameCurves())
                 map = [own](const float* in, float* out) {
                     for (int k = 0; k < 3; ++k) out[k] = own->decode(0, std::max(in[k], 0.f));
@@ -439,7 +441,18 @@ bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::stri
             for (int k = 0; k < n; ++k) out[k] = unit(gray ? std::pow(std::max(in[k], 0.f), 1.f / 1.732f) : linearToSrgb(std::max(in[k], 0.f)));
         };
         if (gray) {
-            if (own && own->linear()) to.setProfile(IccProfile::builtin("dot-gain-20-compat"));
+            // Le gris de travail et sa courbe ; sans courbe (profil à tables), celle de Dot Gain 20 % (PhotoCraft #16585)
+            const IccProfilePtr dotGain = IccProfile::builtin("dot-gain-20-compat"), working = workingProfile(ColorMode::Grayscale);
+            if (own && own->linear()) {
+                const bool curve = working && working->space() == IccSpace::Gray && working->matrixShaper();
+                to.setProfile(curve ? working : dotGain);
+                if (curve && !sameColors(working, dotGain))
+                    if (const auto t = ColorTransform::make(own, working, RenderingIntent::RelativeColorimetric, false))
+                        map = [t](const float* in, float* out) {
+                            t->exact(in, out);
+                            out[0] = unit(out[0]);
+                        };
+            }
         } else if (own && sameColors(own, linear)) to.setProfile(srgb);
         else if (own && own->matrixShaper() && own->linear()) {
             std::string name = own->description();
@@ -449,7 +462,15 @@ bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::stri
                     break;
                 }
             const IccProfilePtr encoded = withCurve(own, false, name + " (sRGB-encoded)"), p3 = IccProfile::builtin("display-p3");
-            to.setProfile(sameColors(encoded, p3) ? p3 : encoded);
+            // Display P3 revient à lui-même ; tout autre RVB linéaire est converti dans l'espace de travail (PhotoCraft #16585)
+            const IccProfilePtr working = workingProfile(ColorMode::Rgb);
+            const auto t = sameColors(encoded, p3) ? nullptr : ColorTransform::make(own, working, RenderingIntent::RelativeColorimetric, false);
+            if (t)
+                map = [t](const float* in, float* out) {
+                    t->exact(in, out);
+                    for (int k = 0; k < 3; ++k) out[k] = unit(out[k]);
+                };
+            to.setProfile(t ? working : sameColors(encoded, p3) ? p3 : encoded);
         }
     }
     convertAll(doc, to, map);

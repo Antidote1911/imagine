@@ -23,6 +23,8 @@ struct LutMetadata {
 
 // Réglages visibles du premier niveau, du bas vers le haut. Une sélection mixte ne convient pas.
 std::vector<int> lutLayers(const Document& doc, LutScope scope = LutScope::All);
+// Calques Grain laissés hors de la table (PhotoCraft : une table ne peut pas garder le grain).
+std::vector<std::string> lutGrainLayers(const Document& doc, LutScope scope = LutScope::All);
 std::string lutExportError(const Document& doc);
 bool lutGridFits(const Document& doc, int n, LutScope scope);
 // Les n³ couleurs de sortie, rouge le plus rapide, puis vert, puis bleu (ordre du format CUBE), valeurs 0..1.
