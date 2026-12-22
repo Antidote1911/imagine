@@ -1112,17 +1112,16 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Informations. La taille du document avec calques reste une estimation. « Exposition 32 bits »
       reste grisé comme dans la barre d’état.
 - [ ] Panneaux Bibliothèques et Scripts
-- [ ] Panneau Formes : Créer un groupe, Créer une forme et Supprimer sont grisés.
+- [x] Panneau Formes : Créer un groupe, Créer une forme et Supprimer, série 180. Supprimer ne s'annule pas, comme dans PhotoCraft.
 - [ ] Symétrie : Ondulation, Cercle, Spirale et Lignes parallèles sont grisés, PhotoCraft n'en donne pas la règle ;
       la symétrie d'après un calque n'est écrite dans aucun fichier
-- [ ] Paramètres de forme : bouton Créer une forme grisé ; courbes de réponse par pilotage (`curve` de PhotoCraft)
-      absentes ; les nouvelles pages n'agissent pas sur le Pinceau mélangeur, qui ne lit que taille, dureté et pas
+- [x] Paramètres de forme : Créer une forme, courbes de réponse et Pinceau mélangeur, série 180.
+- [ ] Pinceau mélangeur en 8 bits : arrondi et sélection appliqués à chaque tampon, écart possible sur un bord de sélection flou.
 - [ ] Jeux PhotoCraft. Les identifiants d'outils inconnus d'Imagine entraînent le refus du fichier entier.
       Seuls les réglages pris en charge dans la barre d'options sont appliqués.
 - [ ] Menus des panneaux. « Réduire » reste grisé car ADS ne réduit pas une zone à sa barre d’onglets.
       Dans Calques, distinguer le calque d’index transparent.
-      « Nouvelle forme prédéfinie » et « Sélectionner tous les styles inutilisés »
-      restent grisés dans leurs panneaux respectifs.
+      « Sélectionner tous les styles inutilisés » reste grisé.
 
 #### Affichage, déplacement et remplissage
 
@@ -1137,7 +1136,7 @@ est terminée. Les écarts qui restent sont en section 7.
       bord du calque)
 - [ ] Remplir : « Script » du motif grisé ; avec « Contenu pris en compte »,
       pas de rotation, d'échelle ni de symétrie des sources
-- [ ] Éditeur de dégradé : type Bruit grisé (Nouveau : le dégradé entre dans le premier groupe ; Importer et
+- [ ] Éditeur de dégradé : type Bruit grisé, PhotoCraft ne l'a pas (Nouveau : le dégradé entre dans le premier groupe ; Importer et
       Exporter : fichiers .grd) ;
       lissage à 0 % par défaut hors Courbe de transfert du menu Image (Photoshop ouvre ses dégradés à 100 %) ;
       dans la Courbe de transfert et les calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes
@@ -5811,6 +5810,17 @@ Dans les autres cas, la première est la table composite.
   Non essayé sous Wayland.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (687 essais). Vérification mémoire à faire.
 
+**Série 180.** Pinceaux.
+
+- Panneau Formes et Paramètres de forme : Créer une forme (taille, réglages de l’outil et couleur au choix), Créer un groupe,
+  Supprimer.
+- Courbes de réponse pour chaque pilotage : 16 points au plus, modèles Linéaire, Douce et Dure.
+- Pinceau mélangeur : pointes, Dynamique de forme, Diffusion, Texture à chaque pointe, Transfert (humidité et mélange), Pose et
+  Aérographe. Avec un stylet, la pression dose maintenant son flux. 600 pixels en 8 bits : 266 puis 197 ms.
+- 32 bits : le Pinceau mélangeur et le Doigt gardent les couleurs au-delà du blanc.
+- Correction : la barre d’options restait vide après un outil aux options plus larges que la fenêtre.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (688 essais). Vérification mémoire à faire.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5980,8 +5990,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 ### Peinture et retouche
 
 - [x] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes, série 175.
-- [ ] Formes `.abr`. Pointes ramenées à 2 500 pixels de côté et motifs à 1 024. Le format ne garde ni le bord crénelé ni
-      la cadence de l’aérographe.
+- [ ] Formes `.abr`. Pointes ramenées à 2 500 pixels de côté et motifs à 1 024. Le format ne garde ni le bord crénelé, ni
+      la cadence de l’aérographe, ni les courbes de réponse.
 
 ### Sélections, recadrage, tracés et transformations
 
@@ -5998,8 +6008,10 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       document, sans rangée d'onglets
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
 - [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
-- [ ] Couleurs au-delà du blanc en 32 bits : restent le Pinceau mélangeur et le Doigt. La Dynamique de la couleur ramène au
-      blanc, comme dans PhotoCraft.
+- [ ] Couleurs au-delà du blanc en 32 bits : restent Remplacement de couleur et Gomme d’arrière-plan. La Dynamique de la
+      couleur ramène au blanc, comme dans PhotoCraft.
+- [ ] Calque de dégradé de bruit d’un PSD : montré du noir au blanc, avec un message. PhotoCraft affiche les pixels rendus par
+      Photoshop (`fill_cache`). Le bloc du fichier est gardé.
 - [x] Raccourcis clavier. Menus de 19 panneaux, série 174.
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.

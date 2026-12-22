@@ -695,14 +695,18 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   outline, the usual ring appears.
 - In the **Brushes** panel, double-click the name of a brush, group or subfolder to rename it.
   Press Enter to confirm or Esc to cancel. Tools using a renamed brush keep it under its new name.
+- **Create New Brush** saves the active tool, with or without its size, settings and color. Select brushes, then use
+  **Create New Group** to file them together. Deleting cannot be undone; deleting a group asks for confirmation.
 - Use the Brushes panel or the options bar picker to import Photoshop brushes (`.abr`, versions 1, 2 and 6 through 10)
   or export the selection (version 6.2). The Load button in Preset Manager accepts the same files. Folders, tips and
   supported brush dynamics are available after restarting. Texture, Dual Brush and Brush Pose are imported and exported.
   Tips keep their 16 bits and are limited to 2,500 pixels per side. A warning reports a pattern or tip missing from the file.
+  Response curves are not kept in this format.
 - The Brushes panel also offers the Dry Media Brushes, Wet Media Brushes and Special Effects Brushes groups.
 - Edit › Presets › Preset Manager renames and deletes brushes, custom shapes and patterns; Migrate Presets adds the gradient, style and shape groups and the tool presets of another Imagine settings file
 - Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer and Brush Pose, with a stroke preview.
   A section's lock keeps its settings when you switch brushes. Protect Texture keeps the same pattern across brushes.
+  The curve button beside **Control** shapes the response to pressure, tilt or fade.
   A button updates the chosen brush; its arrow can include the tool options (mode, opacity, flow and pressure)
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
   and Clear
@@ -718,6 +722,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Press `Escape` to cancel. Fill the shape, stroke it, or do both with a background-colored stroke.
   Average samples the active layer or all visible layers. Your selection limits the paint and stays in place.
   A single undo reverses the operation, including the optional new layer.
+- The Mixer Brush follows the tips, Shape Dynamics, Scattering, Texture Each Tip, Transfer and Brush Pose of Brush Settings.
+  Transfer adds wetness and mix jitter.
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
   brush tip. The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.

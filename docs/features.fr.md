@@ -759,15 +759,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans le panneau **Formes**, double-cliquez sur le nom d’une forme, d’un groupe ou d’un sous-dossier
   pour le modifier. Validez avec Entrée ou annulez avec Échap. Les outils qui utilisent une forme
   renommée la conservent sous son nouveau nom.
+- **Créer une forme** enregistre l’outil actif, avec ou sans sa taille, ses réglages et sa couleur. Choisissez des formes puis
+  **Créer un groupe** pour les ranger. Supprimer ne s’annule pas ; pour un groupe, une confirmation est demandée.
 - Dans le panneau Formes ou le sélecteur de la barre d’options, importez des formes Photoshop (`.abr`, versions 1, 2 et 6 à 10)
   ou exportez les formes sélectionnées (version 6.2). Le bouton Charger du Gestionnaire des paramètres prédéfinis accepte
   aussi ces fichiers. Les dossiers, les pointes et les dynamiques prises en charge restent disponibles après redémarrage.
   Texture, Forme double et Pose du pinceau sont importées et exportées. Les pointes gardent leurs 16 bits et sont limitées
   à 2 500 pixels de côté. Un avertissement signale un motif ou une pointe absents du fichier.
+  Les courbes de réponse ne sont pas gardées dans ce format.
 - Le panneau Formes propose aussi les groupes Formes sèches, Formes humides et Formes à effets spéciaux.
 - Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Texture, Forme double, Dynamique de la couleur, Transfert et Pose du pinceau, avec un aperçu du trait.
   Le cadenas d'une section garde ses réglages quand vous changez de forme. Protéger la texture garde le même motif d'une forme à l'autre.
+  Le bouton de courbe à côté de **Contrôle** règle la réponse à la pression, à l'inclinaison ou au fondu.
   Un bouton met à jour la forme choisie ; sa flèche permet d'inclure les options de l'outil (mode, opacité, flux et pression)
 - Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
   dégradé et Remplir, avec « Derrière » et « Effacer »
@@ -784,6 +788,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   combinez les deux pour un trait de la couleur d’arrière-plan. La moyenne peut se prendre sur le calque
   actif ou tous les calques visibles. La sélection limite la peinture et reste en place. Même avec
   « Nouveau calque », une seule annulation suffit.
+- Le Pinceau mélangeur suit les pointes, la Dynamique de forme, la Diffusion, la Texture à chaque pointe, le Transfert et la
+  Pose de Paramètres de forme. Transfert ajoute les variations de l’humidité et du mélange.
 - Le Pinceau mélangeur (`B`) ramasse et mêle les couleurs du calque. Avec `Alt` + clic, prélevez l'image sous
   la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
