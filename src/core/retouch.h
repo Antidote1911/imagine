@@ -14,6 +14,7 @@
 #include "layer.h"
 #include "mask.h"
 #include "nativepixels.h"
+#include "paintnative.h"
 
 #include <array>
 #include <memory>
@@ -37,7 +38,7 @@ struct RetouchSettings {
     float strength = 0.5f;              // « Intensité » : Goutte d'eau, Netteté, Doigt
     bool protectDetail = true;          // Netteté : « Protéger les détails »
     bool fingerPainting = false;        // Doigt : « Peinture au doigt » (part de la couleur de premier plan)
-    Rgba8 finger{0, 0, 0, 255};         // couleur de premier plan, alpha droit
+    ToolColor finger{0, 0, 0, 255};     // couleur de premier plan, alpha droit ; au-delà du blanc en 32 bits pour le Doigt
     ToneRange range = ToneRange::Midtones; // Densité : « Plage »
     float exposure = 0.5f;                 // Densité : « Exposition »
     bool protectTones = true;              // Densité : « Protéger les tons »

@@ -56,6 +56,7 @@
 #include <QToolButton>
 #include <QWidgetAction>
 
+#include "toolcolor.h"
 #include "toolpresets.h"
 
 #include "gradienteditor.h"
@@ -5131,7 +5132,7 @@ void OptionsBar::setDocumentTarget(Session* session)
 
 std::array<float, 4> OptionsBar::mixerForeground() const
 {
-    const auto fg = toRgba8(tools_->foreground);
+    const auto fg = toToolColor(tools_->foreground);
     if (documentTarget_) return documentTarget_->mixerColor(fg);
     return {fg.r / 255.f, fg.g / 255.f, fg.b / 255.f, 1};
 }

@@ -321,13 +321,13 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     // Aérographe : pointeur immobile, le trait continue de s'accumuler
     airTimer_.setInterval(25);
     connect(&airTimer_, &QTimer::timeout, this, [this] {
-        const bool air = stroke_ ? stroke_->settings().buildUp : retouch_ && retouch_->settings().buildUp;
+        const bool air = stroke_ ? stroke_->settings().buildUp : mixer_ ? mixer_->settings().buildUp : retouch_ && retouch_->settings().buildUp;
         if (drag_ != Drag::Paint || !air) {
             airTimer_.stop();
             return;
         }
         const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
-        showPaintChange(stroke_ ? stroke_->advanceTime(ms) : retouch_->advanceTime(ms));
+        showPaintChange(stroke_ ? stroke_->advanceTime(ms) : mixer_ ? mixer_->advanceTime(ms) : retouch_->advanceTime(ms));
     });
     // Rattrapage du trait : le pointeur arrêté, le pinceau continue d'avancer avec le temps
     smoothTimer_.setInterval(16);
@@ -2829,7 +2829,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         rs.strength = static_cast<float>(tools_->retouchStrength);
         if (tool == Tool::Sharpen) rs.protectDetail = tools_->retouchSettings(tool).retouch.protectDetail;
         if (tools_->tool == Tool::Smudge && alt) rs.fingerPainting = !rs.fingerPainting;
-        rs.finger = session_->docColor(toRgba8(tools_->foreground));
+        rs.finger = session_->docColor(toToolColor(tools_->foreground));
         rs.swatch = session_->docColor(toRgba8(tools_->background));
         if (session_->grayTarget()) {
             rs.finger = session_->targetColor(rs.finger);
@@ -2947,7 +2947,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     if (tools_->tool == Tool::MixerBrush && !eraserTip) {
         // Alt + clic charge l'image sous la forme ou la seule couleur du point cliqué.
         const img::Plane& target = *destination;
-        const auto fgc = session_->mixerColor(toRgba8(tools_->foreground));
+        const auto fgc = session_->mixerColor(toToolColor(tools_->foreground));
         if (mods & Qt::AltModifier) {
             const std::optional<img::Plane> seen = tools_->mixerSampleAll ? std::optional(session_->visibleImage()) : std::nullopt;
             const auto read = [from = seen ? &*seen : &target](int x, int y) {
@@ -2955,9 +2955,8 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
                 img::readRgba(from->pixels, from->pixels.color().get(), {x - from->x, y - from->y, 1, 1}, p.data());
                 return p;
             };
-            const img::BrushSettings& b = tools_->mixerBrush;
-            if (tools_->mixerState.sample(read, static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), b.size, b.hardness, tools_->mixerSolidOnly, fgc,
-                                          tools_->mixer.loadAfterStroke)) {
+            if (tools_->mixerState.sample(read, static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), tools_->mixerBrush, tools_->mixerSolidOnly, fgc,
+                                          tools_->mixer.loadAfterStroke, static_cast<float>(pressure), pose_)) {
                 if (tools_->mixerState.reservoir) session_->commit(tr("Pinceau mélangeur")); // le chargement est un état de l'historique (PhotoCraft)
                 emit toolOptionsChanged();
             }
@@ -2968,13 +2967,15 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         if (tools_->mixerSampleAll) {
             mixerSample_ = session_->visibleImage();
         }
-        const img::BrushSettings& b = tools_->mixerBrush;
+        img::BrushSettings b = tools_->mixerBrush;
+        b.seed = QRandomGenerator::global()->generate64();
         const bool onMask = session_->grayTarget();
-        mixer_.emplace(*destination, mixerSample_ ? &*mixerSample_ : nullptr, b.size, b.hardness, b.spacing, tools_->mixer, tools_->mixerState,
+        mixer_.emplace(*destination, mixerSample_ ? &*mixerSample_ : nullptr, b, tools_->mixer, tools_->mixerState,
                        session_->doc().bounds(), session_->doc().selection(), !onMask && layer->transparencyLocked());
         strokeLabel_ = tr("Pinceau mélangeur");
         drag_ = Drag::Paint;
-        session_->notifyPixels(toQRect(mixer_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()))));
+        session_->notifyPixels(toQRect(mixer_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
+        if (b.buildUp) airTimer_.start();
         if (!tools_->mixerSymmetryWarned && activeSymmetry()) showSymmetryAlert();
         return;
     }
@@ -3497,7 +3498,7 @@ void CanvasWidget::finishPaint(bool commit)
     if (mixer_) {
         mixer_.reset();
         mixerSample_.reset();
-        tools_->mixerState.endStroke(session_->mixerColor(toRgba8(tools_->foreground)), tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
+        tools_->mixerState.endStroke(session_->mixerColor(toToolColor(tools_->foreground)), tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
         emit toolOptionsChanged();
     }
     if (art_) {
@@ -3562,7 +3563,7 @@ void CanvasWidget::finishPaint(bool commit)
 img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
     historyClick_ = {}; // un deuxième point : ce n'est plus un clic
-    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
+    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y, p, pose) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
         heal_->coverage->lineTo(x, y, p, pose);
@@ -3579,6 +3580,7 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
         if (!airTimer_.isActive()) airTimer_.start();
     }
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));
+    if (mixer_) session_->notifyPixels(toQRect(mixer_->advanceTime(ms)));
     if (heal_ && heal_->remove) update(); // l'incrustation grandit avec le trait
     strokeEnd_ = StrokePoint{QPointF(x, y), p};
     if (cloneOffset_) update();

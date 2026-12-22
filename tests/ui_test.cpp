@@ -8080,6 +8080,8 @@ private slots:
         t.brush.shapeDynamics.size.fadeSteps = 40;
         const std::vector<std::pair<float, float>> bend{{0, .1f}, {.5f, .75f}, {1, 1}};
         t.brush.shapeDynamics.size.curve = img::ResponseCurve(bend);
+        t.brush.transfer.wetness = {0.3f, img::BrushControl::PenTilt, 25, 0.2f};
+        t.brush.transfer.mix = {0.6f, img::BrushControl::Rotation};
         t.brush.scattering.count = 3;
         std::vector<float> amount(9, 0.0f);
         amount[4] = 1;
@@ -8135,6 +8137,7 @@ private slots:
                 back.brush.shapeDynamics.size.fadeSteps == 40);
         QCOMPARE(back.brush.shapeDynamics, t.brush.shapeDynamics); // courbe de réponse comprise
         QVERIFY(!back.brush.shapeDynamics.size.curve.linear());
+        QVERIFY(back.brush.transfer == t.brush.transfer);
         QCOMPARE(back.brush.scattering.count, 3);
         QVERIFY(back.brush.tip && back.brush.tip->width == 1 && back.brush.tip->data == std::vector<uint16_t>{65535});
         QCOMPARE(back.pencil.size, 5.0f);
@@ -8341,6 +8344,8 @@ private slots:
         t.brush.tip = img::makeBrushTip({1, 0, 0.6f, 0.8f}, 2, 2);
         const std::vector<std::pair<float, float>> bend{{0, 0}, {.25f, .5f}, {1, 1}};
         t.brush.shapeDynamics.size = {.control = img::BrushControl::PenTilt, .curve = img::ResponseCurve(bend)};
+        t.brush.transfer.wetness.jitter = 0.3f;
+        t.brush.transfer.mix.control = img::BrushControl::PenPressure;
         t.brush.angle = -27;
         t.brush.shapeDynamics.tiltScale = 0.5f;
         t.brush.texture = {.enabled = true, .invert = true, .scale = 2, .mode = img::MaskMode::HardMix};
@@ -20538,6 +20543,24 @@ private slots:
         QVERIFY(s->fill(s->docColor(toToolColor(w.tools().background)), {}, QStringLiteral("Remplir")));
         const auto picked = s->pickColor({5, 5}, 1);
         QVERIFY(picked && near(lightOf(*picked), bg));
+        // Pinceau mélangeur et Peinture au doigt
+        w.tools().mixer = {.wet = 0, .load = 1, .mix = 0, .flow = 1};
+        w.tools().mixerBrush.size = 9;
+        w.tools().mixerBrush.hardness = 1;
+        auto& smudge = w.tools().retouchSettings(Tool::Smudge);
+        smudge.brush.size = 9;
+        smudge.brush.hardness = 1;
+        smudge.retouch.fingerPainting = true;
+        for (const Tool tool : {Tool::MixerBrush, Tool::Smudge}) {
+            QVERIFY(s->fill(img::ToolColor(0, 0, 0, 255), {}, QStringLiteral("Remplir")));
+            w.setTool(tool);
+            w.tools().retouchStrength = 1;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
+            float most = 0;
+            for (int y = 0; y < 30; ++y)
+                for (int x = 0; x < 40; ++x) most = std::max(most, at(x, y)[0]);
+            QVERIFY2(tool == Tool::Smudge ? most > 1.5f : std::abs(most - fg[0]) < 1e-5f, qPrintable(QString::number(most)));
+        }
         // Un document 8 bits prend la couleur montrée
         Session* small = w.newDocument(20, 20, true)->session();
         QVERIFY(small->fill(small->docColor(toToolColor(typed)), {}, QStringLiteral("Remplir")));
@@ -35538,6 +35561,36 @@ private slots:
         w.tools().foreground = QColor(0, 255, 0);
         stroke(120, 180);
         QVERIFY(d.layer(0).pixels.pixel(150, 30) == (img::Rgba8{0, 255, 0, 255}));
+        // Les réglages du pinceau passent dans le trait : Diffusion, Aérographe et flux à la pression de la plume
+        w.tools().mixerBrush.scattering.enabled = w.tools().mixerBrush.scattering.bothAxes = true;
+        w.tools().mixerBrush.scattering.scatter.jitter = 3;
+        const auto greenAt = [&](int x, int y) { return d.layer(0).pixels.pixel(x, y) == (img::Rgba8{0, 255, 0, 255}); };
+        QVERIFY(!greenAt(150, 42) && !greenAt(150, 18));
+        stroke(120, 180);
+        int beyond = 0;
+        for (int x = 110; x < 190; ++x)
+            for (const int y : {18, 20, 22, 38, 40, 42}) beyond += greenAt(x, y);
+        QVERIFY2(beyond > 5, qPrintable(QString::number(beyond)));
+        w.tools().mixerBrush.scattering = {};
+        QVERIFY(s->fill(img::Rgba8{255, 255, 255, 255}, {}, QStringLiteral("Remplir")));
+        const auto pen = [&](QEvent::Type type, double pressure) {
+            const QPointF p = at(150, 30);
+            QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), p, canvas->mapToGlobal(p), pressure, 0, 0, 0, 0, 0, {},
+                               type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton, type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton);
+            QApplication::sendEvent(canvas, &event);
+        };
+        pen(QEvent::TabletPress, 0.5);
+        pen(QEvent::TabletRelease, 0);
+        const img::Rgba8 light = d.layer(0).pixels.pixel(150, 30);
+        QVERIFY2(light.r > 100 && light.r < 155 && light.g == 255, qPrintable(QString::number(light.r))); // Transfert : flux à la pression
+        w.tools().mixerBrush.flow = 0.1f;
+        w.tools().mixerBrush.buildUp = true;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(60, 30));
+        const int before = d.layer(0).pixels.pixel(60, 30).r;
+        QTRY_VERIFY(d.layer(0).pixels.pixel(60, 30).r < before - 20);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(60, 30));
+        w.tools().mixerBrush.flow = 1;
+        w.tools().mixerBrush.buildUp = false;
         // Combinaisons utiles : Humidité, Charge et Mélange d'un coup, le Flux reste
         auto* combination = w.findChild<QComboBox*>(QStringLiteral("mixerCombination"));
         QVERIFY(combination && combination->isEnabled() && combination->currentText() == QStringLiteral("Personnalisé"));
@@ -47931,6 +47984,23 @@ private slots:
         w.tools().pencil.pressureSize = false;
         panel->refresh();
         QVERIFY(!panel->findChild<QLabel*>(QStringLiteral("sizeControlOverride"))->isVisibleTo(panel) && control->isEnabled());
+        // Transfert : Humidité et Mélange pour le seul Pinceau mélangeur, qui n'a pas d'opacité (PhotoCraft)
+        {
+            const auto usable = [panel](const char* name) { return panel->findChild<QWidget*>(QLatin1String(name))->isEnabled(); };
+            QVERIFY(!usable("wetnessControl") && !usable("mixJitter"));
+            w.setTool(Tool::MixerBrush);
+            panel->refresh();
+            QVERIFY(usable("wetnessControl") && usable("wetnessMinimum") && usable("mixJitter") && usable("flowControl"));
+            QVERIFY(!usable("opacityJitter") && !usable("opacityControl"));
+            auto* wetness = panel->findChild<QComboBox*>(QStringLiteral("wetnessControl"));
+            wetness->setCurrentIndex(wetness->findText(QStringLiteral("Rotation")));
+            QCOMPARE(w.tools().mixerBrush.transfer.wetness.control, img::BrushControl::Rotation);
+            panel->findChild<QSpinBox*>(QStringLiteral("mixJitter"))->setValue(35);
+            QCOMPARE(w.tools().mixerBrush.transfer.mix.jitter, 0.35f);
+            w.setTool(Tool::Pencil);
+            panel->refresh();
+            QApplication::processEvents(); // la barre d'options reprend sa place
+        }
         QCOMPARE(control->currentText(), QStringLiteral("Fondu"));
         w.setTool(Tool::Brush);
         // Un autre outil : le panneau relit sa forme (la gomme n'a pas de dynamique)

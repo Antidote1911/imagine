@@ -5475,6 +5475,8 @@ static void testAbr()
     b.scattering.scatter = {2.3f, BrushControl::InitialDirection};
     b.transfer.enabled = true;
     b.transfer.flow = {0.15f, BrushControl::Fade, 40};
+    b.transfer.wetness = {0.3f, BrushControl::PenPressure, 25, 0.1f};
+    b.transfer.mix = {0.45f, BrushControl::Rotation};
     b.colorDynamics.enabled = true;
     b.colorDynamics.purity = -0.5f;
     b.smoothing.catchUpOnEnd = true;
@@ -13034,7 +13036,7 @@ static void testMixer()
         MixerState st;
         st.load({1, 0, 0, 1});
         MixerSettings m{.wet = 0, .load = load, .mix = 0, .flow = 1};
-        MixerStroke stroke(p, nullptr, 8, 1, 0.25f, m, st, {0, 0, 800, 20}, none, false);
+        MixerStroke stroke(p, nullptr, BrushSettings{.size = 8, .hardness = 1, .spacing = 0.25f}, m, st, {0, 0, 800, 20}, none, false);
         stroke.begin(4, 10);
         stroke.lineTo(796, 10);
         const float start = p.pixelAt(10, 10).a / 255.0f, end = p.pixelAt(790, 10).a / 255.0f;
@@ -13056,7 +13058,7 @@ static void testMixer()
         MixerState st;
         st.load({1, 0, 0, 1});
         MixerSettings m{.wet = 1, .load = 0.3f, .mix = 0.9f, .flow = 1};
-        MixerStroke stroke(p, nullptr, 8, 1, 0.25f, m, st, {0, 0, 200, 20}, none, false);
+        MixerStroke stroke(p, nullptr, BrushSettings{.size = 8, .hardness = 1, .spacing = 0.25f}, m, st, {0, 0, 200, 20}, none, false);
         stroke.begin(4, 10);
         stroke.lineTo(196, 10);
         const Rgba8 c = p.pixelAt(115, 10);
@@ -13073,7 +13075,7 @@ static void testMixer()
         MixerState st;
         st.load({0, 0, 0, 1});
         MixerSettings m{.wet = 0.8f, .load = 0.75f, .mix = 0.9f, .flow = 1};
-        MixerStroke stroke(p, nullptr, 35, 0, 0.25f, m, st, {0, 0, 400, 60}, none, false);
+        MixerStroke stroke(p, nullptr, BrushSettings{.size = 35, .hardness = 0, .spacing = 0.25f}, m, st, {0, 0, 400, 60}, none, false);
         stroke.begin(100, 30);
         stroke.lineTo(380, 30);
         const std::pair<int, std::array<int, 3>> photoshop[] = {{105, {209, 29, 28}}, {195, {206, 28, 27}}, {240, {150, 72, 37}}, {300, {85, 121, 47}}};
@@ -13097,23 +13099,158 @@ static void testMixer()
     const auto split = [](int x, int) { return x < 50 ? std::array<float, 4>{1, 0, 0, 1} : std::array<float, 4>{0, 0, 1, 1}; };
     const std::array<float, 4> green{0, 1, 0, 1};
     MixerState loaded;
-    CHECK(loaded.sample(split, 50, 10, 16, 1, false, green, true) && loaded.tip.size() == 4096);
+    CHECK(loaded.sample(split, 50, 10, {.size = 16, .hardness = 1}, false, green, true) && loaded.tip.size() == 4096);
     CHECK(std::abs((*loaded.reservoir)[0] - 0.5f) < 0.05f);
     Plane dabbed;
     const MixerSettings dry{.wet = 0, .load = 1, .mix = 0, .flow = 1};
-    MixerStroke(dabbed, nullptr, 16, 1, 0.25f, dry, loaded, {0, 0, 100, 20}, none, false).begin(30, 10);
+    MixerStroke(dabbed, nullptr, BrushSettings{.size = 16, .hardness = 1, .spacing = 0.25f}, dry, loaded, {0, 0, 100, 20}, none, false).begin(30, 10);
     CHECK(dabbed.pixelAt(26, 10) == (Rgba8{255, 0, 0, 255}) && dabbed.pixelAt(34, 10) == (Rgba8{0, 0, 255, 255}));
     loaded.endStroke(green, true, true);
     CHECK(loaded.tip.size() == 4096 && loaded.amount == 1);
     loaded.beginStroke({0, 0, 0, 1});
     CHECK(loaded.tip.empty() && (*loaded.reservoir)[0] == 0);
-    CHECK(loaded.sample(split, 50, 10, 16, 1, true, green, true) && loaded.tip.empty() && (*loaded.reservoir)[2] == 1 && (*loaded.reservoir)[0] == 0);
+    CHECK(loaded.sample(split, 50, 10, {.size = 16, .hardness = 1}, true, green, true) && loaded.tip.empty() && (*loaded.reservoir)[2] == 1 && (*loaded.reservoir)[0] == 0);
     loaded.endStroke(green, true, true);
     CHECK((*loaded.reservoir)[2] == 1);
     // Un endroit vide vide la forme, sauf si « Charger après chaque trait » est désactivé
     const auto empty = [](int, int) { return std::array<float, 4>{}; };
-    CHECK(!loaded.sample(empty, 5, 5, 16, 1, false, green, false) && loaded.reservoir);
-    CHECK(loaded.sample(empty, 5, 5, 16, 1, false, green, true) && !loaded.reservoir);
+    CHECK(!loaded.sample(empty, 5, 5, {.size = 16, .hardness = 1}, false, green, false) && loaded.reservoir);
+    CHECK(loaded.sample(empty, 5, 5, {.size = 16, .hardness = 1}, false, green, true) && !loaded.reservoir);
+
+    // Le pinceau règle la touche (PhotoCraft, mixer.rs et dynamics.rs) : un tampon rouge à sec au centre d'un carré vide
+    const Rect canvas{0, 0, 60, 60};
+    const auto touch = [&](const BrushSettings& b, float pressure = 1, PenPose pen = {}) {
+        Plane p;
+        MixerState s;
+        s.load({1, 0, 0, 1});
+        MixerStroke(p, nullptr, b, dry, s, canvas, none, false).begin(30, 30, pressure, pen);
+        return p;
+    };
+    const BrushSettings round{.size = 20, .hardness = 1, .spacing = 0.25f, .pressureSize = false};
+    CHECK(touch(round).pixelAt(22, 30).a == 255 && touch(round).pixelAt(38, 30).a == 255);
+    {
+        // Pointe échantillonnée, dont seule la moitié gauche marque, et son angle
+        BrushTip half;
+        half.width = half.height = 16;
+        half.data.resize(256);
+        for (size_t i = 0; i < 256; ++i) half.data[i] = i % 16 < 8 ? 65535 : 0;
+        BrushSettings b = round;
+        b.tip = std::make_shared<BrushTip>(half);
+        CHECK(touch(b).pixelAt(24, 30).a > 250 && touch(b).pixelAt(36, 30).a == 0);
+        b.flipX = true;
+        CHECK(touch(b).pixelAt(24, 30).a == 0 && touch(b).pixelAt(36, 30).a > 250);
+        b.flipX = false;
+        b.angle = 90;
+        CHECK(touch(b).pixelAt(30, 36).a > 250 && touch(b).pixelAt(30, 24).a == 0);
+    }
+    {
+        BrushSettings b = round;
+        b.roundness = 0.3f;
+        CHECK(touch(b).pixelAt(30, 38).a == 0 && touch(b).pixelAt(38, 30).a > 250);
+        // Taille et flux à la pression, le flux par le Transfert aussi
+        b = round;
+        b.pressureSize = true;
+        CHECK(touch(b, 0.5f).pixelAt(38, 30).a == 0 && touch(b, 0.5f).pixelAt(33, 30).a > 250);
+        b = round;
+        b.transfer.enabled = true;
+        b.transfer.flow.control = BrushControl::PenPressure;
+        CHECK(std::abs(touch(b, 0.5f).pixelAt(30, 30).a - 128) <= 1 && touch(b).pixelAt(30, 30).a == 255);
+        // La Pose tient lieu de stylet
+        b.pose.enabled = true;
+        b.pose.pressure = 0.25f;
+        CHECK(std::abs(touch(b).pixelAt(30, 30).a - 64) <= 1 && touch(b, 1, {.pen = true}).pixelAt(30, 30).a == 255);
+        // Ni l'opacité, ni les Bords humides ne jouent
+        b = round;
+        b.opacity = 0.2f;
+        b.wetEdges = b.noise = true;
+        CHECK(touch(b).pixelAt(30, 30).a == 255);
+    }
+    {
+        // Diffusion : les tampons sortent de l'axe ; Texture à chaque pointe : la couverture suit le motif
+        BrushSettings b = round;
+        b.size = 6;
+        b.scattering.enabled = b.scattering.bothAxes = true;
+        b.scattering.count = 16;
+        b.scattering.scatter.jitter = 5;
+        const Plane spread = touch(b);
+        int off = 0;
+        for (int y = 0; y < 60; ++y)
+            for (int x = 0; x < 60; ++x) off += std::hypot(x - 30, y - 30) > 6 && spread.pixelAt(x, y).a > 0;
+        CHECK(off > 50);
+        b = round;
+        b.texture.enabled = b.texture.eachTip = true;
+        const Plane grain = touch(b);
+        std::set<int> levels;
+        for (int x = 24; x < 36; ++x) levels.insert(grain.pixelAt(x, 30).a);
+        CHECK(levels.size() > 3);
+        b.texture.eachTip = false; // une texture de tout le trait ne sert pas à un mélange tampon par tampon
+        CHECK(touch(b).pixelAt(27, 30).a == 255);
+    }
+    {
+        // Transfert, Humidité et Mélange : à pression nulle, la touche est sèche ou ne prend rien au calque
+        const auto dabbedOn = [&](const BrushSettings& b, float pressure, PenPose pen, MixerState& s) {
+            Plane p;
+            p.pixels.fillRect(canvas, {0, 0, 255, 255});
+            s.load({1, 0, 0, 1});
+            const MixerSettings wet{.wet = 1, .load = 1, .mix = 1, .flow = 1};
+            MixerStroke(p, nullptr, b, wet, s, canvas, none, false).begin(30, 30, pressure, pen);
+            return p.pixelAt(30, 30);
+        };
+        const Rgba8 red{255, 0, 0, 255}, blue{0, 0, 255, 255};
+        BrushSettings b = round;
+        b.transfer.wetness.control = BrushControl::PenPressure;
+        MixerState s;
+        CHECK(dabbedOn(b, 0, {}, s) == blue && s.pickup); // Transfert décoché
+        b.transfer.enabled = true;
+        MixerState t;
+        CHECK(dabbedOn(b, 0, {}, t) == red && !t.pickup);
+        CHECK(dabbedOn(b, 1, {}, t) == blue && t.pickup);
+        b.transfer.wetness = {};
+        b.transfer.mix.control = BrushControl::PenPressure;
+        MixerState u;
+        CHECK(dabbedOn(b, 0, {}, u) == red && u.pickup);
+        // Rotation : sans mesure ni Pose, elle ne pilote rien ; la Pose compte, même à zéro degré
+        b.transfer.mix.control = BrushControl::Rotation;
+        MixerState v;
+        CHECK(dabbedOn(b, 1, {.pen = true}, v) == blue);
+        b.pose.enabled = true;
+        CHECK(dabbedOn(b, 1, {}, v) == red);
+    }
+    {
+        // Charge prise sur l'image : elle tourne avec la pointe, et une même pose la redonne telle quelle
+        MixerState s;
+        CHECK(s.sample(split, 50, 10, round, false, green, true));
+        BrushSettings b = round;
+        b.angle = 90;
+        Plane turned;
+        MixerStroke(turned, nullptr, b, dry, s, canvas, none, false).begin(30, 30);
+        CHECK(turned.pixelAt(30, 36) == (Rgba8{255, 0, 0, 255}) && turned.pixelAt(30, 24) == (Rgba8{0, 0, 255, 255}));
+        b.angle = 25;
+        b.roundness = 0.6f;
+        b.shapeDynamics.enabled = b.shapeDynamics.brushProjection = true;
+        const PenPose tilted{.tiltX = 40, .tiltY = 25, .pen = true};
+        MixerState same;
+        CHECK(same.sample(split, 50, 10, b, false, green, true, 1, tilted));
+        Plane back;
+        MixerStroke(back, nullptr, b, dry, same, canvas, none, false).begin(30, 30, 1, tilted);
+        CHECK(back.pixelAt(27, 30) == (Rgba8{255, 0, 0, 255}) && back.pixelAt(33, 30) == (Rgba8{0, 0, 255, 255}));
+    }
+    {
+        // Aérographe : la peinture monte, le pointeur immobile
+        BrushSettings b = round;
+        b.flow = 0.2f;
+        for (const bool air : {false, true}) {
+            b.buildUp = air;
+            Plane p;
+            MixerState s;
+            s.load({1, 0, 0, 1});
+            MixerStroke stroke(p, nullptr, b, dry, s, canvas, none, false);
+            stroke.begin(30, 30);
+            const int first = p.pixelAt(30, 30).a;
+            CHECK(stroke.advanceTime(1000).empty() != air);
+            CHECK(air ? p.pixelAt(30, 30).a > 2 * first : p.pixelAt(30, 30).a == first);
+        }
+    }
 }
 
 static void testRenderArt()
@@ -19800,17 +19937,27 @@ static void testExactRetouch()
         Document d = halves(cmyk, {.1f, .2f, .3f, .7f, 1}, {.6f, .5f, .1f, .05f, 1});
         MixerState st;
         const MixerSettings m{.wet = 1, .load = 1, .mix = 1, .flow = 1};
-        MixerStroke s(d.layer(0), nullptr, 10, 1, .25f, m, st, canvas, none, false);
+        MixerStroke s(d.layer(0), nullptr, BrushSettings{.size = 10, .hardness = 1, .spacing = 0.25f}, m, st, canvas, none, false);
         s.begin(10, 24);
         s.lineTo(32, 24);
         const auto p = at(d, 28);
         CHECK(p[3] > .1f && p[3] < .7f && p[0] < .59f && !level(p[3]) && at(d, 28, 4)[3] == at(d, 40, 4)[3]);
         Document h = halves(rgb32, {4, 1, 0, 1}, {0, 0, 0, 1});
         MixerState hs;
-        MixerStroke t(h.layer(0), nullptr, 10, 1, .25f, m, hs, canvas, none, false);
+        MixerStroke t(h.layer(0), nullptr, BrushSettings{.size = 10, .hardness = 1, .spacing = 0.25f}, m, hs, canvas, none, false);
         t.begin(10, 24);
         t.lineTo(32, 24);
         CHECK(at(h, 26)[0] > 1);
+        // Charge et Doigt au-delà du blanc : les valeurs mêmes de la couleur de premier plan
+        Document l = halves(rgb32, {0, 0, 0, 1}, {0, 0, 0, 1});
+        MixerState ls;
+        ls.beginStroke({4, 2, -.25f, 1});
+        MixerStroke(l.layer(0), nullptr, BrushSettings{.size = 10, .hardness = 1}, {.wet = 0, .load = 1, .mix = 0, .flow = 1}, ls, canvas, none, false).begin(20, 24);
+        CHECK(at(l, 20)[0] == 4 && at(l, 20)[1] == 2 && at(l, 20)[2] == -.25f);
+        RetouchSettings r{.kind = RetouchKind::Smudge, .strength = 1, .fingerPainting = true};
+        r.finger = {Rgba8{255, 255, 0, 255}, std::array<float, 3>{4, 2, -.25f}};
+        RetouchStroke(l.layer(0), {.size = 10, .hardness = 1}, r, canvas).begin(40, 24, 1);
+        CHECK(at(l, 40)[0] > 3 && at(l, 40)[1] > 1.5f && at(l, 40)[2] < 0);
     }
     // Historique artistique : la source revient avec ses encres
     {

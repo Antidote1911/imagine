@@ -294,6 +294,8 @@ void readSettings(const Descriptor& d, BrushPreset& p, Bitmaps& bitmaps, Report&
     b.transfer.enabled = d.flag("usePaintDynamics", false);
     b.transfer.flow = dynamic(d, "prVr");
     b.transfer.opacity = dynamic(d, "opVr");
+    b.transfer.wetness = dynamic(d, "wtVr");
+    b.transfer.mix = dynamic(d, "mxVr");
     auto& c = b.colorDynamics;
     c.enabled = d.flag("useColorDynamics", false);
     c.perTip = d.flag("colorDynamicsPerTip", true);
@@ -597,7 +599,10 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
     d.with("protectTexture", Value::boolean(b.protectTexture));
     encodePose(d, b.pose);
     d.with("usePaintDynamics", Value::boolean(b.transfer.enabled));
-    if (b.transfer.enabled) d.with("prVr", encodeDynamic(b.transfer.flow)).with("opVr", encodeDynamic(b.transfer.opacity));
+    if (b.transfer.enabled) {
+        d.with("prVr", encodeDynamic(b.transfer.flow)).with("opVr", encodeDynamic(b.transfer.opacity))
+            .with("wtVr", encodeDynamic(b.transfer.wetness)).with("mxVr", encodeDynamic(b.transfer.mix));
+    }
     const auto& c = b.colorDynamics;
     d.with("useColorDynamics", Value::boolean(c.enabled));
     if (c.enabled) {
@@ -623,7 +628,7 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
     };
     report.responseCurves |= curved(shape.enabled, {&shape.size, &shape.roundness}) || curved(scatter.enabled, {&scatter.scatter, &scatter.countJitter}) ||
                              curved(b.texture.enabled, {&b.texture.depthJitter}) || curved(c.enabled, {&c.fgBg}) ||
-                             curved(b.transfer.enabled, {&b.transfer.opacity, &b.transfer.flow});
+                             curved(b.transfer.enabled, {&b.transfer.opacity, &b.transfer.flow, &b.transfer.wetness, &b.transfer.mix});
     return d;
 }
 

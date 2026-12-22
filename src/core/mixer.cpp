@@ -1,11 +1,13 @@
 #include "mixer.h"
 
 #include "brush.h"
+#include "brushtexture.h"
 #include "paintnative.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace img {
@@ -47,10 +49,55 @@ void over(std::array<float, 4>& dst, const std::array<float, 4>& src, float k, b
     dst[3] = oa;
 }
 
+// Le pinceau tel que le mélangeur s'en sert
+BrushSettings mixing(BrushSettings b)
+{
+    b.size = std::max(b.size, 1.0f);
+    b.opacity = 1;
+    b.pressureOpacity = b.wetEdges = b.noise = b.aliased = b.square = false;
+    b.dualBrush.enabled = b.colorDynamics.enabled = false;
+    b.mode = BlendMode::Normal;
+    if (!b.texture.eachTip) b.texture.enabled = false; // le mélange avance tampon par tampon : pas de texture de tout le trait
+    return b;
+}
+
+std::shared_ptr<const TextureImage> tipTexture(const BrushSettings& b)
+{
+    if (!b.texture.enabled) return nullptr;
+    const BrushTexture& t = b.texture;
+    auto image = std::make_shared<const TextureImage>(t.pattern, t.scale, t.brightness, t.contrast, t.invert);
+    return image->empty() ? nullptr : image;
+}
+
+// Couverture d'un tampon : pointe ronde ou échantillonnée, Texture à chaque pointe, flux
+class Footprint {
+public:
+    Footprint(const BrushSettings& b, const BrushStroke::Dab& d, const TextureImage* texture)
+        : round_(d.x, d.y, d.radius, b.hardness, d.angle, d.roundness, false, d.projection), texture_(texture), mode_(b.texture.mode), depth_(d.depth), flow_(d.flow),
+          plain_(b.tip || b.hardness >= 1)
+    {
+        if (b.tip) bitmap_.emplace(*b.tip, d.x, d.y, d.radius, d.roundness, TipFrame(d.angle, d.flipX, d.flipY, d.projection), false);
+    }
+    Rect box() const { return bitmap_ ? bitmap_->box() : round_.box(); }
+    float at(int x, int y) const
+    {
+        const float a = bitmap_ ? bitmap_->at(x, y) : round_.at(x, y);
+        return (texture_ ? textureCombine(mode_, a, texture_->at(x, y), depth_, plain_) : a) * flow_;
+    }
+
+private:
+    RoundTip round_;
+    std::optional<SampledTip> bitmap_;
+    const TextureImage* texture_;
+    MaskMode mode_;
+    float depth_, flow_;
+    bool plain_;
+};
+
 } // namespace
 
-bool MixerState::sample(const std::function<std::array<float, 4>(int, int)>& read, float x, float y, float size, float hardness, bool solid,
-                        std::array<float, 4> foreground, bool loadAfter)
+bool MixerState::sample(const std::function<std::array<float, 4>(int, int)>& read, float x, float y, const BrushSettings& brush, bool solid,
+                        std::array<float, 4> foreground, bool loadAfter, float pressure, PenPose pen)
 {
     if (solid) {
         std::array<float, 4> c = read(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)));
@@ -60,15 +107,34 @@ bool MixerState::sample(const std::function<std::array<float, 4>(int, int)>& rea
         sampledOver = color = foreground;
         return true;
     }
-    const float radius = std::max(size, 1.0f) / 2;
-    const RoundTip shape(x, y, radius, hardness);
+    BrushSettings b = mixing(brush);
+    b.flow = 1;
+    Plane none;
+    BrushStroke generator(none, b, Rgba8{}, false, {});
+    applyPose(b, pressure, pen);
+    generator.setPen(pen);
+    const auto dabs = generator.nextDabs(x, y, pressure);
+    if (dabs.empty()) return false;
+    const BrushStroke::Dab d = dabs.front();
+    const std::shared_ptr<const TextureImage> texture = tipTexture(b);
+    const Footprint shape(b, d, texture.get());
+    const float cs = std::cos(d.angle), sn = std::sin(d.angle), minor = std::max(d.radius * d.roundness, 0.5f);
     std::vector<std::array<float, 4>> image;
     image.reserve(4096);
     std::array<float, 4> mean{};
     for (int row = 0; row < 64; ++row)
         for (int col = 0; col < 64; ++col) {
-            const int px = static_cast<int>(std::floor(x + ((static_cast<float>(col) + 0.5f) / 32 - 1) * radius));
-            const int py = static_cast<int>(std::floor(y + ((static_cast<float>(row) + 0.5f) / 32 - 1) * radius));
+            // De la case de la forme au pixel : l'inverse de TipFrame
+            const float u = ((static_cast<float>(col) + 0.5f) / 32 - 1) * d.radius * (d.flipX ? -1.0f : 1.0f);
+            const float v = ((static_cast<float>(row) + 0.5f) / 32 - 1) * minor * (d.flipY ? -1.0f : 1.0f);
+            float dx = u * cs + v * sn, dy = v * cs - u * sn;
+            if (d.projection.scale < 0.999f) {
+                const float ax = std::cos(d.projection.angle), ay = std::sin(d.projection.angle);
+                const float along = (dx * ax - dy * ay) * (std::max(d.projection.scale, 0.05f) - 1);
+                dx += along * ax;
+                dy -= along * ay;
+            }
+            const int px = static_cast<int>(std::floor(d.x + dx)), py = static_cast<int>(std::floor(d.y + dy));
             std::array<float, 4> c = read(px, py);
             c[3] *= std::clamp(shape.at(px, py), 0.0f, 1.0f);
             for (int k = 0; k < 3; ++k) mean[k] += c[k] * c[3];
@@ -103,53 +169,99 @@ float mixerSupplyLeft(float load, float travelled)
     return travelled < length ? 1.0f : kDryStep * std::exp(-(travelled - length) / kDryFade);
 }
 
-MixerStroke::MixerStroke(Plane& target, const Plane* sample, float size, float hardness, float spacing, MixerSettings m, MixerState& state, Rect bounds,
+MixerStroke::MixerStroke(Plane& target, const Plane* sample, const BrushSettings& brush, MixerSettings m, MixerState& state, Rect bounds,
                          const Mask& selection, bool lockTransparency)
-    : target_(target), sample_(sample), size_(std::max(size, 1.0f)), hardness_(hardness), spacing_(std::max(spacing * std::max(size, 1.0f), 0.5f)),
-      m_(m), state_(state), bounds_(bounds), selection_(selection), lock_(lockTransparency)
+    : target_(target), sample_(sample), m_(m), state_(state), bounds_(bounds), selection_(selection), lock_(lockTransparency), brush_(mixing(brush)),
+      dabs_(target, brush_, Rgba8{}, false, bounds), texture_(tipTexture(brush_))
 {
 }
 
-Rect MixerStroke::begin(float x, float y)
+Rect MixerStroke::begin(float x, float y, float pressure, PenPose pen)
 {
+    applyPose(brush_, pressure, pen);
+    dabs_.setPen(pen);
+    pen_ = pen;
     lastX_ = x;
     lastY_ = y;
+    lastP_ = pressure;
     carry_ = 0;
     travelled_ = 0;
     hasLast_ = false;
-    return dab(x, y);
+    return step(x, y, pressure);
 }
 
-Rect MixerStroke::lineTo(float x, float y)
+Rect MixerStroke::lineTo(float x, float y, float pressure, PenPose pen)
 {
+    applyPose(brush_, pressure, pen);
     const float dx = x - lastX_, dy = y - lastY_;
     const float len = std::hypot(dx, dy);
-    if (len < 1e-6f) return {};
     Rect changed{};
-    float consumed = 0;
-    while (carry_ + (len - consumed) >= spacing_) {
-        consumed += spacing_ - carry_;
-        if (consumed > len) break;
-        changed = changed.united(dab(lastX_ + dx * consumed / len, lastY_ + dy * consumed / len));
-        carry_ = 0;
+    if (len >= 1e-6f) {
+        dabs_.setDirection(dx, dy);
+        float consumed = 0;
+        while (carry_ + (len - consumed) >= spacing_) {
+            consumed += spacing_ - carry_;
+            if (consumed > len) break;
+            const float t = consumed / len;
+            dabs_.setPen(pen_.toward(pen, t));
+            changed = changed.united(step(lastX_ + dx * consumed / len, lastY_ + dy * consumed / len, lastP_ + (pressure - lastP_) * t));
+            carry_ = 0;
+        }
+        carry_ += len - consumed;
+        lastX_ = x;
+        lastY_ = y;
     }
-    carry_ += len - consumed;
-    lastX_ = x;
-    lastY_ = y;
+    lastP_ = pressure;
+    pen_ = pen;
+    dabs_.setPen(pen);
     return changed;
 }
 
-Rect MixerStroke::dab(float x, float y)
+Rect MixerStroke::advanceTime(double ms)
 {
-    const float radius = size_ / 2;
-    const RoundTip tip(x, y, radius, hardness_);
+    const double dt = ms - time_;
+    time_ = std::max(time_, ms);
+    if (!brush_.buildUp || !(dt > 0) || !std::isfinite(dt)) return {};
+    const double iv = 1000.0 / std::max(0.1, static_cast<double>(brush_.buildUpRate));
+    if (dt > iv * 512) {
+        // Une longue attente ne rejoue pas tout son retard
+        timeAcc_ = 0;
+        return step(lastX_, lastY_, lastP_);
+    }
+    Rect changed{};
+    for (timeAcc_ += dt; timeAcc_ >= iv; timeAcc_ -= iv) changed = changed.united(step(lastX_, lastY_, lastP_));
+    return changed;
+}
+
+Rect MixerStroke::step(float x, float y, float pressure)
+{
+    spacing_ = dabs_.stepFor(pressure);
+    Rect changed{};
+    for (const Dab& d : dabs_.nextDabs(x, y, pressure)) changed = changed.united(dab(d));
+    return changed;
+}
+
+std::array<float, 4> MixerStroke::loadAt(const Dab& d, const TipFrame& frame, int x, int y) const
+{
+    float u, v;
+    frame.map(static_cast<float>(x) + 0.5f - d.x, static_cast<float>(y) + 0.5f - d.y, u, v);
+    u /= std::max(d.radius, 0.01f);
+    v /= std::max(d.radius * d.roundness, 0.5f);
+    if (!(u >= -1 && u < 1 && v >= -1 && v < 1)) return {};
+    return state_.tip[static_cast<size_t>((v + 1) * 32) * 64 + static_cast<size_t>((u + 1) * 32)];
+}
+
+Rect MixerStroke::dab(const Dab& d)
+{
+    const float x = d.x, y = d.y;
+    const Footprint tip(brush_, d, texture_.get());
     const Rect area = tip.box().intersected(bounds_);
 
     // Réserve : elle s'épuise avec la distance parcourue (Charge)
     const float before = hasLast_ ? travelled_ : 0.0f;
     const float step = hasLast_ ? std::hypot(x - dabX_, y - dabY_) : 0.0f;
     const float after = before + (std::isfinite(step) ? step : 0.0f);
-    const float wet = std::clamp(m_.wet, 0.0f, 1.0f), mix = std::clamp(m_.mix, 0.0f, 1.0f), flow = std::clamp(m_.flow, 0.0f, 1.0f);
+    const float wet = std::clamp(m_.wet, 0.0f, 1.0f) * d.wet, mix = std::clamp(m_.mix, 0.0f, 1.0f) * d.mix, flow = std::clamp(m_.flow, 0.0f, 1.0f);
     const float load = std::clamp(m_.load, 0.0f, 1.0f);
     float amount = state_.reservoir ? std::clamp(state_.amount, 0.0f, 1.0f) : 0.0f;
     const float left = mixerSupplyLeft(load, before);
@@ -160,7 +272,13 @@ Rect MixerStroke::dab(float x, float y)
     hasLast_ = true;
     state_.amount = amount;
     if (area.empty()) return {};
-    if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return dabExact(*c, x, y, area, amount);
+    shape_.resize(static_cast<size_t>(area.w) * static_cast<size_t>(area.h));
+    float* covered = shape_.data();
+    for (int py = area.y; py < area.bottom(); ++py)
+        for (int px = area.x; px < area.right(); ++px) *covered++ = tip.at(px, py);
+    if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return dabExact(*c, d, area, amount);
+    const auto cell = [&area](int px, int py) { return static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(px - area.x); };
+    const TipFrame frame(d.angle, d.flipX, d.flipY, d.projection);
 
     const Rect local = area.translated(-target_.x, -target_.y);
     std::vector<uint8_t> buf(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
@@ -171,7 +289,7 @@ Rect MixerStroke::dab(float x, float y)
         float acc[3] = {0, 0, 0}, wsum = 0, asum = 0;
         for (int py = area.y; py < area.bottom(); ++py)
             for (int px = area.x; px < area.right(); ++px) {
-                const float w = mixerPickupWeight(tip.at(px, py));
+                const float w = mixerPickupWeight(shape_[cell(px, py)]);
                 if (w <= 0) continue;
                 std::array<float, 4> c;
                 if (sample_) {
@@ -179,7 +297,7 @@ Rect MixerStroke::dab(float x, float y)
                     const uint8_t raw[4] = {p.r, p.g, p.b, p.a};
                     c = straight(raw);
                 } else {
-                    c = straight(&buf[(static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(px - area.x)) * 4]);
+                    c = straight(&buf[cell(px, py) * 4]);
                 }
                 for (int k = 0; k < 3; ++k) acc[k] += c[k] * w * c[3];
                 wsum += w;
@@ -211,25 +329,23 @@ Rect MixerStroke::dab(float x, float y)
     bool wrote = false;
     for (int py = area.y; py < area.bottom(); ++py)
         for (int px = area.x; px < area.right(); ++px) {
-            float k = tip.at(px, py) * dep;
+            float k = shape_[cell(px, py)] * dep;
             if (k <= 0) continue;
             if (!selection_.empty()) k *= selection_.at(px, py) / 255.0f;
             if (k <= 0) continue;
-            uint8_t* p = &buf[(static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(px - area.x)) * 4];
-            std::array<float, 4> d = straight(p);
-            if (lock_ && d[3] <= 0) continue;
+            uint8_t* p = &buf[cell(px, py) * 4];
+            std::array<float, 4> under = straight(p);
+            if (lock_ && under[3] <= 0) continue;
             if (!state_.tip.empty()) {
                 // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
-                const float u = (static_cast<float>(px) + 0.5f - x) / radius, v = (static_cast<float>(py) + 0.5f - y) / std::max(radius, 0.5f);
-                std::array<float, 4> cell{};
-                if (u >= -1 && u < 1 && v >= -1 && v < 1) cell = state_.tip[static_cast<size_t>((v + 1) * 32) * 64 + static_cast<size_t>((u + 1) * 32)];
-                const float here = wr * cell[3], sum = here + wp, local = loadStrength * cell[3] + wp;
+                const std::array<float, 4> loaded = loadAt(d, frame, px, py);
+                const float here = wr * loaded[3], sum = here + wp, local = loadStrength * loaded[3] + wp;
                 if (sum <= 1e-6f || local <= 1e-6f) continue;
-                for (int c = 0; c < 3; ++c) paint[c] = (cell[c] * here + (pick ? (*state_.pickup)[c] : 0.0f) * wp) / sum;
+                for (int c = 0; c < 3; ++c) paint[c] = (loaded[c] * here + (pick ? (*state_.pickup)[c] : 0.0f) * wp) / sum;
                 k *= std::min(local, 1.0f) * flow / dep;
             }
-            over(d, paint, k, lock_);
-            store(p, d);
+            over(under, paint, k, lock_);
+            store(p, under);
             wrote = true;
         }
     if (!wrote) return {};
@@ -237,17 +353,16 @@ Rect MixerStroke::dab(float x, float y)
     return area;
 }
 
-Rect MixerStroke::dabExact(const DocumentColor& c, float x, float y, Rect area, float amount)
+Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount)
 {
     const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
-    const float radius = size_ / 2;
-    const RoundTip tip(x, y, radius, hardness_);
-    const float wet = std::clamp(m_.wet, 0.0f, 1.0f), mix = std::clamp(m_.mix, 0.0f, 1.0f), flow = std::clamp(m_.flow, 0.0f, 1.0f);
+    const TipFrame frame(d.angle, d.flipX, d.flipY, d.projection);
+    const std::vector<float>& shape = shape_;
+    const float wet = std::clamp(m_.wet, 0.0f, 1.0f) * d.wet, mix = std::clamp(m_.mix, 0.0f, 1.0f) * d.mix, flow = std::clamp(m_.flow, 0.0f, 1.0f);
     const auto count = static_cast<size_t>(area.w) * static_cast<size_t>(area.h);
     const Rect local = area.translated(-target_.x, -target_.y);
-    std::vector<float> buf(count * n), shape(count);
+    std::vector<float> buf(count * n);
     readNative(target_.pixels, c, local, buf.data());
-    for (size_t i = 0; i < count; ++i) shape[i] = tip.at(area.x + static_cast<int>(i) % area.w, area.y + static_cast<int>(i) / area.w);
     // L'état de la forme garde des couleurs en RVB du document (lumière linéaire en 32 bits)
     const auto native = [&](const std::array<float, 4>& v) { return PaintColor::of(c, {v[0], v[1], v[2], 1.0f}).native; };
     std::optional<std::array<float, 5>> pickup;
@@ -302,9 +417,7 @@ Rect MixerStroke::dabExact(const DocumentColor& c, float x, float y, Rect area, 
                     std::array<float, 5> paint = loaded;
                     if (!state_.tip.empty()) {
                         // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
-                        const float u = (static_cast<float>(px) + 0.5f - x) / radius, v = (static_cast<float>(py) + 0.5f - y) / std::max(radius, 0.5f);
-                        std::array<float, 4> cell{};
-                        if (u >= -1 && u < 1 && v >= -1 && v < 1) cell = state_.tip[static_cast<size_t>((v + 1) * 32) * 64 + static_cast<size_t>((u + 1) * 32)];
+                        const std::array<float, 4> cell = loadAt(d, frame, px, py);
                         here = wr * cell[3];
                         strength = loadStrength * cell[3];
                         paint = native(cell);

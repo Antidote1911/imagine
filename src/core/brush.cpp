@@ -48,7 +48,7 @@ uint64_t mix64(uint64_t z)
 
 // Suites du hasard, une par grandeur (rng.rs)
 enum Stream : uint64_t { kSize = 1, kAngle, kRoundness, kFlipX, kFlipY, kScatterX, kScatterY, kCount, kOpacity, kFlow, kFgBg, kHue, kSat, kBright, kDepth,
-                         kDualX, kDualY, kDualFlip };
+                         kDualX, kDualY, kDualFlip, kWet, kMix };
 
 float randomSigned(uint64_t seed, uint64_t index, uint64_t stream) { return brushRandom(seed, index, stream) * 2 - 1; }
 
@@ -201,6 +201,17 @@ float dynamicScale(const BrushDynamic& d, float control, float r)
 // Multiplicateur 0..1 d'un réglage dynamique (scalar)
 float BrushStroke::scalar(const BrushDynamic& d, float pressure, float r) const { return d.active() ? dynamicScale(d, controlValue(d, pressure), r) : 1.0f; }
 
+// Humidité et Mélange : sans rotation mesurée ni posée, le pilotage Rotation ne joue pas (PhotoCraft, mixer_scalar)
+float BrushStroke::mixerScalar(const BrushDynamic& d, float pressure, float r) const
+{
+    if (d.control != BrushControl::Rotation) return scalar(d, pressure, r);
+    const bool posed = s_.pose.enabled && (s_.pose.overrideRotation || !pen_.pen);
+    if (pen_.rotation != 0 || posed) return scalar(d, pressure, r);
+    BrushDynamic off = d;
+    off.control = BrushControl::Off;
+    return scalar(off, pressure, r);
+}
+
 void applyPose(const BrushSettings& b, float& pressure, PenPose& pen)
 {
     const BrushPose& pose = b.pose;
@@ -344,6 +355,8 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
             }
             opacity = scalar(op, pressure, r(kOpacity));
             flow *= scalar(s_.transfer.flow, pressure, r(kFlow));
+            d.wet = mixerScalar(s_.transfer.wetness, pressure, r(kWet));
+            d.mix = mixerScalar(s_.transfer.mix, pressure, r(kMix));
         }
         if (s_.pressureOpacity) opacity *= std::clamp(pressure, 0.0f, 1.0f);
         opacity *= smallDabCeiling(pressure, baseD, diameter);

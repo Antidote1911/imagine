@@ -409,6 +409,8 @@ QVariantMap brushToMap(const img::BrushSettings& b)
         {QStringLiteral("transferEnabled"), b.transfer.enabled},
         {QStringLiteral("transferOpacity"), dynamicToMap(b.transfer.opacity)},
         {QStringLiteral("transferFlow"), dynamicToMap(b.transfer.flow)},
+        {QStringLiteral("transferWetness"), dynamicToMap(b.transfer.wetness)},
+        {QStringLiteral("transferMix"), dynamicToMap(b.transfer.mix)},
         // Dynamique de la couleur
         {QStringLiteral("colorEnabled"), b.colorDynamics.enabled},
         {QStringLiteral("colorPerTip"), b.colorDynamics.perTip},
@@ -522,6 +524,8 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
     read(m, "transferEnabled", b.transfer.enabled);
     dynamicFromMap(m.value(QStringLiteral("transferOpacity")), b.transfer.opacity);
     dynamicFromMap(m.value(QStringLiteral("transferFlow")), b.transfer.flow);
+    dynamicFromMap(m.value(QStringLiteral("transferWetness")), b.transfer.wetness);
+    dynamicFromMap(m.value(QStringLiteral("transferMix")), b.transfer.mix);
     read(m, "colorEnabled", b.colorDynamics.enabled);
     read(m, "colorPerTip", b.colorDynamics.perTip);
     dynamicFromMap(m.value(QStringLiteral("colorFgBg")), b.colorDynamics.fgBg);

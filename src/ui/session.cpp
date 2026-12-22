@@ -624,9 +624,10 @@ img::ToolColor Session::keptColor(const img::ToolColor& c) const
     return light ? c : img::ToolColor(static_cast<const img::Rgba8&>(c));
 }
 
-std::array<float, 4> Session::mixerColor(img::Rgba8 straight) const
+std::array<float, 4> Session::mixerColor(const img::ToolColor& straight) const
 {
-    const img::Rgba8 shown = docColor(straight);
+    const img::ToolColor shown = docColor(straight);
+    if (shown.light && !grayTarget()) return {(*shown.light)[0], (*shown.light)[1], (*shown.light)[2], 1};
     const auto* exact = grayTarget() ? img::coverageColor(doc_.color.format.sample).get() : &doc_.color;
     const auto rgb = img::documentRgb(exact, {shown.r / 255.f, shown.g / 255.f, shown.b / 255.f});
     return {rgb[0], rgb[1], rgb[2], 1};

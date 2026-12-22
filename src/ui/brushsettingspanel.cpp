@@ -626,17 +626,23 @@ QWidget* BrushSettingsPanel::transferPage()
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     const auto pct = [](float x) { return static_cast<int>(std::lround(x * 100)); };
-    v->addWidget(slider(QStringLiteral("opacityJitter"), tr("Variation de l'opacité"), 0, 100, QStringLiteral(" %"),
+    // Le Pinceau mélangeur n'a pas d'opacité : groupe grisé, réglages gardés (PhotoCraft)
+    auto* opacity = new QWidget;
+    auto* o = new QVBoxLayout(opacity);
+    o->setContentsMargins(0, 0, 0, 0);
+    readers_.push_back([this, opacity] { opacity->setEnabled(tools_->tool != Tool::MixerBrush); });
+    v->addWidget(opacity);
+    o->addWidget(slider(QStringLiteral("opacityJitter"), tr("Variation de l'opacité"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.opacity.jitter); },
                         [](img::BrushSettings& b, int x) { b.transfer.opacity.jitter = static_cast<float>(x) / 100.0f; }));
-    v->addWidget(control(QStringLiteral("opacityControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.opacity; },
+    o->addWidget(control(QStringLiteral("opacityControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.opacity; },
                          [this] { return pencilPressureOpacity(); }, false));
     QWidget* opacityMinimum = slider(QStringLiteral("opacityMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
                                      [pct](const img::BrushSettings& b) { return pct(b.transfer.opacity.minimum); },
                                      [](img::BrushSettings& b, int x) { b.transfer.opacity.minimum = static_cast<float>(x) / 100.0f; });
     // Le bouton de pression ignore le minimum enregistré : grisé tant qu'il est actif (PhotoCraft)
     readers_.push_back([this, opacityMinimum] { opacityMinimum->setEnabled(!pencilPressureOpacity()); });
-    v->addWidget(opacityMinimum);
+    o->addWidget(opacityMinimum);
     // Le Crayon et la Gomme en mode Crayon ou Pavé n'ont pas de flux : le groupe est grisé (PhotoCraft bae20359b5)
     auto* flow = new QWidget;
     auto* f = new QVBoxLayout(flow);
@@ -652,6 +658,23 @@ QWidget* BrushSettingsPanel::transferPage()
     f->addWidget(slider(QStringLiteral("flowMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.flow.minimum); },
                         [](img::BrushSettings& b, int x) { b.transfer.flow.minimum = static_cast<float>(x) / 100.0f; }));
+    // Humidité et Mélange ne servent qu'au Pinceau mélangeur : visibles mais grisés pour les autres outils
+    auto* mixer = new QWidget;
+    auto* m = new QVBoxLayout(mixer);
+    m->setContentsMargins(0, 0, 0, 0);
+    readers_.push_back([this, mixer] { mixer->setEnabled(tools_->tool == Tool::MixerBrush); });
+    v->addWidget(mixer);
+    const auto group = [&](const QString& name, const QString& label, img::BrushDynamic img::BrushTransfer::*of) {
+        m->addWidget(slider(name + QStringLiteral("Jitter"), label, 0, 100, QStringLiteral(" %"),
+                            [pct, of](const img::BrushSettings& b) { return pct((b.transfer.*of).jitter); },
+                            [of](img::BrushSettings& b, int x) { (b.transfer.*of).jitter = static_cast<float>(x) / 100.0f; }));
+        m->addWidget(control(name + QStringLiteral("Control"), false, [of](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.*of; }));
+        m->addWidget(slider(name + QStringLiteral("Minimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
+                            [pct, of](const img::BrushSettings& b) { return pct((b.transfer.*of).minimum); },
+                            [of](img::BrushSettings& b, int x) { (b.transfer.*of).minimum = static_cast<float>(x) / 100.0f; }));
+    };
+    group(QStringLiteral("wetness"), tr("Variation de l'humidité"), &img::BrushTransfer::wetness);
+    group(QStringLiteral("mix"), tr("Variation du mélange"), &img::BrushTransfer::mix);
     v->addStretch(1);
     return w;
 }

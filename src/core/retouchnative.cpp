@@ -533,7 +533,7 @@ void RetouchStroke::smudgeExact(Rect box, const std::vector<float>& cov, const D
     const auto seenAt = [&](int x, int y) { return &seen[(static_cast<size_t>(y - square.y) * static_cast<size_t>(square.w) + static_cast<size_t>(x - square.x)) * n]; };
     if (carry_.empty()) {
         carry_.resize(static_cast<size_t>(side) * static_cast<size_t>(side) * n);
-        const PaintColor finger = PaintColor::fromSrgb(c, {s_.finger.r / 255.f, s_.finger.g / 255.f, s_.finger.b / 255.f, s_.finger.a / 255.f});
+        const PaintColor finger = PaintColor::fromTool(c, s_.finger);
         for (int qy = 0; qy < side; ++qy)
             for (int qx = 0; qx < side; ++qx) {
                 const float* p = s_.fingerPainting ? finger.native.data()

@@ -2027,6 +2027,14 @@
         <source>Dure</source>
         <translation>Hard</translation>
     </message>
+    <message>
+        <source>Variation de l&apos;humidité</source>
+        <translation>Wetness Jitter</translation>
+    </message>
+    <message>
+        <source>Variation du mélange</source>
+        <translation>Mix Jitter</translation>
+    </message>
 </context>
 <context>
     <name>BrushesPanel</name>

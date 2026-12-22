@@ -69,6 +69,7 @@ struct Scattering {
 struct BrushTransfer {
     bool enabled = false;
     BrushDynamic opacity, flow;
+    BrushDynamic wetness{}, mix{}; // Humidité et Mélange du Pinceau mélangeur ; sans effet sur les autres outils
     bool operator==(const BrushTransfer&) const = default;
 };
 
@@ -298,6 +299,7 @@ public:
         bool flipX = false, flipY = false; // retournements de la pointe, gigue comprise
         float depth = 1;                   // Texture à chaque pointe : sa profondeur
         TipProjection projection{};
+        float wet = 1, mix = 1; // Transfert : parts de l'Humidité et du Mélange (Pinceau mélangeur)
     };
     // Les tampons d'un pas (Dynamique de forme, Diffusion, Transfert, Dynamique de la couleur), règle de PhotoCraft
     std::vector<Dab> dabsAt(float x, float y, float pressure, float direction);
@@ -332,6 +334,7 @@ private:
     float controlValue(const BrushDynamic& d, float pressure) const; // courbe de réponse comprise
     float controlAngle(const BrushDynamic& d, float pressure, float direction) const;
     float scalar(const BrushDynamic& d, float pressure, float r) const;
+    float mixerScalar(const BrushDynamic& d, float pressure, float r) const;
 
     Plane& layer_;
     TileBuffer base_; // calque au début du trait

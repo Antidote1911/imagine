@@ -256,6 +256,8 @@ bool transferBrush(Fields& b)
         s.field("transferEnabled", "enabled");
         s.dynamic("transferOpacity", "opacity");
         s.dynamic("transferFlow", "flow");
+        s.dynamic("transferWetness", "wetness");
+        s.dynamic("transferMix", "mix");
     });
     b.group("colorDynamics", [](Fields& s) {
         s.field("colorEnabled", "enabled");

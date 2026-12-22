@@ -4,6 +4,7 @@
 // Flux la quantité déposée à chaque touche.
 #pragma once
 
+#include "brush.h"
 #include "layer.h"
 #include "mask.h"
 #include "nativepixels.h"
@@ -12,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -71,10 +73,10 @@ struct MixerState {
         clean();
         cleaned = true;
     }
-    // Alt + clic : la couleur du point cliqué (« Charger uniquement les couleurs unies »), ou l'image sous la forme ;
-    // read rend un pixel en RVBA droit. Une forme entière vide vide la brosse. Rend faux si rien n'a été pris.
-    bool sample(const std::function<std::array<float, 4>(int, int)>& read, float x, float y, float size, float hardness, bool solid,
-                std::array<float, 4> foreground, bool loadAfter);
+    // Alt + clic : la couleur du point cliqué (« Charger uniquement les couleurs unies »), ou l'image sous la forme,
+    // telle que le pinceau la pose (pointe, angle, dynamique) ; read rend un pixel en RVBA droit. Une forme entière vide vide la brosse. Rend faux si rien n'a été pris.
+    bool sample(const std::function<std::array<float, 4>(int, int)>& read, float x, float y, const BrushSettings& brush, bool solid,
+                std::array<float, 4> foreground, bool loadAfter, float pressure = 1, PenPose pen = {});
     // Début d'un trait : une autre couleur de premier plan recharge la forme
     void beginStroke(std::array<float, 4> c)
     {
@@ -104,26 +106,38 @@ struct MixerState {
 class MixerStroke {
 public:
     // sample : où la forme ramasse la couleur (le calque cible, ou l'image fusionnée avec « Échantillonner tous les
-    // calques ») ; nullptr : le calque cible
-    MixerStroke(Plane& target, const Plane* sample, float size, float hardness, float spacing, MixerSettings m, MixerState& state, Rect bounds,
+    // calques ») ; nullptr : le calque cible. Le pinceau donne la pointe, la Dynamique de forme, la Diffusion, la Texture à
+    // chaque pointe, la Pose, le Transfert et l'Aérographe ; ni l'opacité, ni la Forme double, ni la Dynamique de la couleur.
+    MixerStroke(Plane& target, const Plane* sample, const BrushSettings& brush, MixerSettings m, MixerState& state, Rect bounds,
                 const Mask& selection, bool lockTransparency);
-    Rect begin(float x, float y);
-    Rect lineTo(float x, float y);
+    Rect begin(float x, float y, float pressure = 1, PenPose pen = {});
+    Rect lineTo(float x, float y, float pressure = 1, PenPose pen = {});
+    Rect advanceTime(double ms); // Aérographe, le pointeur immobile ; ms depuis le début du trait
+    const BrushSettings& settings() const { return brush_; }
 
 private:
-    Rect dab(float x, float y);
+    using Dab = BrushStroke::Dab;
+    Rect step(float x, float y, float pressure); // les tampons d'un pas
+    Rect dab(const Dab& d);
+    // Charge prise sur l'image : la case de la forme qui tombe sur le pixel
+    std::array<float, 4> loadAt(const Dab& d, const TipFrame& frame, int x, int y) const;
     // Document 16 ou 32 bits, CMJN, Lab ou gris : la touche sur ses couches exactes ; amount : ce qui reste de la charge
-    Rect dabExact(const DocumentColor& c, float x, float y, Rect area, float amount);
+    Rect dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount);
 
     Plane& target_;
     const Plane* sample_;
-    float size_, hardness_, spacing_;
     MixerSettings m_;
     MixerState& state_;
     Rect bounds_;
     const Mask& selection_;
     bool lock_;
-    float lastX_ = 0, lastY_ = 0, carry_ = 0, travelled_ = 0;
+    BrushSettings brush_;
+    BrushStroke dabs_; // ne peint pas : donne les tampons de chaque pas
+    std::shared_ptr<const TextureImage> texture_;
+    std::vector<float> shape_; // couverture du tampon : la pointe, sa texture et son flux
+    PenPose pen_{};
+    float lastX_ = 0, lastY_ = 0, lastP_ = 1, spacing_ = 1, carry_ = 0, travelled_ = 0;
+    double time_ = 0, timeAcc_ = 0;
     bool hasLast_ = false;
     float dabX_ = 0, dabY_ = 0;
 };
