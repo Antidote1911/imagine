@@ -25,13 +25,14 @@ void cropDocument(Document& doc, Rect r, bool deletePixels);
 // coupé quand elle est plus petite, sauf dans un document à plans de travail (PhotoCraft).
 void resizeCanvas(Document& doc, Rect r);
 
-// Le document et tous ses calques sont rééchantillonnés à la nouvelle taille.
-void resizeDocument(Document& doc, int width, int height, Resample method);
+// Le document et tous ses calques sont rééchantillonnés à la nouvelle taille. scaleStyles : « Mettre à l'échelle les
+// styles », les tailles et distances des effets suivent aussi.
+void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles = true);
 
 // Aperçu de Taille de l’image dans les coordonnées d’arrivée. La copie partage les tuiles
 // originales. Comme Document::composite, écrit du RVBA prémultiplié, avec un pas en octets.
 bool previewImageSize(Document doc, int width, int height, Resample method, Rect area, uint8_t* out, std::ptrdiff_t stride,
-                      const std::atomic_bool* cancel = nullptr);
+                      const std::atomic_bool* cancel = nullptr, bool scaleStyles = true);
 
 // Taille d'une image de width × height ajustée pour tenir dans boxW × boxH en gardant ses proportions
 // (Fichier › Automatisation › Ajuster l'image, Processeur d'images ; règles de PhotoCraft). enlarge faux : une

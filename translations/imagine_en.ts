@@ -7642,6 +7642,14 @@ or drop a file in the window.</translation>
         <source>Minimum : 0, maximum : 100</source>
         <translation>Minimum: 0, maximum: 100</translation>
     </message>
+    <message>
+        <source>Options de taille de l&apos;image</source>
+        <translation>Image Size options</translation>
+    </message>
+    <message>
+        <source>Mettre à l&apos;échelle les styles</source>
+        <translation>Scale Styles</translation>
+    </message>
 </context>
 <context>
     <name>ImageProcessorDialog</name>

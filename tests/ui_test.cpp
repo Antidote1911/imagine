@@ -49224,6 +49224,24 @@ private slots:
         QCOMPARE(s->render().pixelColor(100, 100), white);
         s->undo();
         QCOMPARE(size(), QSize(400, 300));
+        // « Mettre à l'échelle les styles », dans le menu d'options de la boîte : coché au départ (PhotoCraft #14769)
+        for (const bool scale : {true, false}) {
+            img::LayerStyle fx;
+            fx.items.push_back({.kind = img::FxKind::Stroke, .size = 10});
+            const int at = s->doc().active();
+            s->setLayerStyle(at, fx, QStringLiteral("Contour"));
+            accept([scale](QDialog* dlg) {
+                auto* option = dlg->findChild<QAction*>(QStringLiteral("imageScaleStylesAction"));
+                QVERIFY(option && option->isChecked());
+                if (!scale) option->trigger();
+                dlg->findChildren<QDoubleSpinBox*>().first()->setValue(200);
+            });
+            run("image.imageSize");
+            QCOMPARE(size(), QSize(200, 150));
+            QCOMPARE(s->doc().layer(at).style->items[0].size, scale ? 5.f : 10.f);
+            s->undo();
+            s->undo();
+        }
         // Sans rééchantillonnage : la résolution seule change (300 ppp), les pixels restent ; 400 px = 1,33 pouce
         accept([](QDialog* dlg) {
             dlg->findChild<QCheckBox*>(QStringLiteral("imageResample"))->setChecked(false);

@@ -1963,14 +1963,36 @@ std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
     return C;
 }
 
+namespace {
+
+// Échelle du motif : de 1 à 1000 %
+void scalePattern(Effect& e, float f)
+{
+    if (const float v = e.patternScale * f; !std::isnan(v)) e.patternScale = std::clamp(v, 0.01f, 10.f);
+}
+
+} // namespace
+
 LayerStyle scaleStyle(LayerStyle s, float f)
 {
     for (Effect& e : s.items) {
         e.distance *= f;
         e.size *= f;
         e.soften *= f;
-        e.patternScale *= f;
-        e.gradient.scale *= f;
+        scalePattern(e, f);
+    }
+    return s;
+}
+
+LayerStyle scaleStyleRounded(LayerStyle s, double percent)
+{
+    if (percent == 100) return s;
+    const auto px = [&](float& v, double lo, double hi) { v = static_cast<float>(std::clamp(std::floor(double(v) * percent / 100 + 0.5), lo, hi)); };
+    for (Effect& e : s.items) {
+        px(e.distance, 0, e.kind == FxKind::Satin ? 250 : 30000);
+        px(e.size, e.kind == FxKind::Stroke ? 1 : 0, 250);
+        px(e.soften, 0, std::numeric_limits<float>::max());
+        scalePattern(e, static_cast<float>(percent / 100));
     }
     return s;
 }

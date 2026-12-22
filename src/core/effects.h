@@ -167,5 +167,8 @@ std::optional<GlobalLight> decodeLight(const uint8_t* data, size_t size);
 
 // Mise à l'échelle des effets (Calque › Style de calque › Mise à l'échelle des effets…) : tailles et distances
 LayerStyle scaleStyle(LayerStyle s, float factor);
+// Mise à l'échelle des effets : tailles et distances arrondies au pixel et tenues dans la plage de leur champ ; 100 % ne
+// change rien (PhotoCraft #14989).
+LayerStyle scaleStyleRounded(LayerStyle s, double percent);
 
 } // namespace img

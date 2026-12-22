@@ -963,7 +963,7 @@ public:
     // Image › Taille de la zone de travail : r dans l'ancienne zone (les calques gardent ce qui dépasse)
     void resizeCanvas(const QRect& r, img::Rgba8 fill);
     bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill);
-    void resizeImage(int width, int height, img::Resample method, double resolution = 0); // resolution 0 : inchangée
+    void resizeImage(int width, int height, img::Resample method, double resolution = 0, bool scaleStyles = true); // resolution 0 : inchangée
     void turn(img::Turn turn);      // tout le document
     void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
     // Cadre du calque de texte actif, seul choisi et sans sélection ni masque ; rien : le cadre de ses pixels

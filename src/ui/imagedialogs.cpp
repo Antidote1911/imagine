@@ -37,6 +37,7 @@
 #include <QPromise>
 #include <QThreadPool>
 #include <QPainter>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QTimer>
 #include <QtMath>
@@ -137,11 +138,12 @@ public:
         if (cancel_) *cancel_ = true;
     }
 
-    void request(QSize size, img::Resample method)
+    void request(QSize size, img::Resample method, bool scaleStyles)
     {
-        if (size == size_ && method == method_) return;
+        if (size == size_ && method == method_ && scaleStyles == scaleStyles_) return;
         size_ = size;
         method_ = method;
+        scaleStyles_ = scaleStyles;
         schedule(75);
     }
 
@@ -213,13 +215,13 @@ private:
         auto job = std::make_shared<QPromise<QImage>>();
         job->start();
         watcher_.setFuture(job->future());
-        QThreadPool::globalInstance()->start([job, cancel = cancel_, doc = img::Document(doc_), view, size = size_, method = method_]() mutable {
+        QThreadPool::globalInstance()->start([job, cancel = cancel_, doc = img::Document(doc_), view, size = size_, method = method_, scaleStyles = scaleStyles_]() mutable {
             QImage image(view.size(), QImage::Format_RGBA8888_Premultiplied);
             const img::Rect area{view.x(), view.y(), view.width(), view.height()};
             try {
                 const auto profile = imageio::shownProfile(doc);
                 if (!image.isNull() && img::previewImageSize(std::move(doc), size.width(), size.height(), method, area,
-                                                            image.bits(), image.bytesPerLine(), cancel.get()))
+                                                            image.bits(), image.bytesPerLine(), cancel.get(), scaleStyles))
                     imageio::convertToSrgb(image, profile);
                 else image = {};
             } catch (const std::bad_alloc&) {
@@ -240,6 +242,7 @@ private:
     QPointF last_, center_{.5, .5};
     int zoom_ = 0, shownZoom_ = 0;
     img::Resample method_ = img::Resample::Automatic;
+    bool scaleStyles_ = true;
 };
 
 } // namespace
@@ -300,7 +303,26 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
             if (const int m = method->itemData(k).toInt(); k > 1 && m != static_cast<int>(img::Resample::Nearest)) method->removeItem(k);
 
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Taille de l'image :")), 0, 0);
-    grid->addWidget(size, 0, 1, 1, 2);
+    grid->addWidget(size, 0, 1);
+    // Options de la boîte. La case cachée porte l'état : les actions la relèvent avec les autres champs.
+    auto* scaleStyles = new QCheckBox;
+    scaleStyles->setObjectName(QStringLiteral("imageScaleStyles"));
+    scaleStyles->setChecked(true);
+    auto* options = new QToolButton;
+    options->setIcon(icons::get(QStringLiteral("settings")));
+    options->setToolTip(QCoreApplication::translate("ImageDialogs", "Options de taille de l'image"));
+    options->setAccessibleName(options->toolTip());
+    options->setAutoRaise(true);
+    options->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(options);
+    options->setMenu(menu);
+    auto* scaleAction = menu->addAction(QCoreApplication::translate("ImageDialogs", "Mettre à l'échelle les styles"));
+    scaleAction->setObjectName(QStringLiteral("imageScaleStylesAction"));
+    scaleAction->setCheckable(true);
+    scaleAction->setChecked(true);
+    QObject::connect(scaleAction, &QAction::toggled, scaleStyles, &QCheckBox::setChecked);
+    QObject::connect(scaleStyles, &QCheckBox::toggled, scaleAction, &QAction::setChecked);
+    grid->addWidget(options, 0, 2, Qt::AlignRight);
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Dimensions :")), 1, 0);
     grid->addWidget(dims, 1, 1, 1, 2);
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Largeur :")), 2, 0);
@@ -318,6 +340,8 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     grid->setVerticalSpacing(9);
     grid->setRowStretch(6, 1);
     grid->addWidget(okCancel(&dlg), 7, 0, 1, 4);
+    scaleStyles->setParent(&dlg); // en dernier : les champs des actions déjà enregistrées gardent leur rang
+    scaleStyles->hide();
 
     // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
     double pw = width, ph = height, res = ppi;
@@ -325,8 +349,10 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     hUnit->setCurrentIndex(1);
     bool syncing = false;
     const auto updatePreview = [&] {
-        preview->request({qRound(pw), qRound(ph)}, nearestOnly ? img::Resample::Nearest : static_cast<img::Resample>(method->currentData().toInt()));
+        preview->request({qRound(pw), qRound(ph)}, nearestOnly ? img::Resample::Nearest : static_cast<img::Resample>(method->currentData().toInt()),
+                         scaleStyles->isChecked());
     };
+    QObject::connect(scaleStyles, &QCheckBox::toggled, &dlg, updatePreview);
     QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, updatePreview);
     const auto show = [&] {
         updatePreview();
@@ -409,7 +435,8 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     show();
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return ImageSizeChoice{static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)), static_cast<img::Resample>(method->currentData().toInt()), res};
+    return ImageSizeChoice{static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)), static_cast<img::Resample>(method->currentData().toInt()), res,
+                           scaleStyles->isChecked()};
 }
 
 std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& doc, const Preferences& prefs)

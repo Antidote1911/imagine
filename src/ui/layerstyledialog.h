@@ -25,7 +25,7 @@ class QTreeWidgetItem;
 
 // Calque › Style de calque › Éclairage global… : angle et altitude ; preview à chaque changement
 std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight start, const std::function<void(img::GlobalLight)>& preview);
-// Calque › Style de calque › Mise à l'échelle des effets… : le facteur (1 = 100 %)
+// Calque › Style de calque › Mise à l'échelle des effets… : l'échelle en pourcentage
 std::optional<double> askScaleEffects(QWidget* parent, const std::function<void(double)>& preview);
 
 // Curseur double de Fusion si : une barre du noir à la couleur de la couche, un triangle pour le point noir et un

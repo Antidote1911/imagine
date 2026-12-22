@@ -2155,8 +2155,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!l || !l->style) return;
              const int i = s->doc().active();
              const img::LayerStyle before = *l->style;
-             const auto scale = askScaleEffects(this, [s, i, before](double f) { s->setLayerStyle(i, img::scaleStyle(before, static_cast<float>(f)), QString()); });
-             s->setLayerStyle(i, scale ? img::scaleStyle(before, static_cast<float>(*scale)) : before, scale ? tr("Mise à l'échelle des effets") : QString());
+             const auto scale = askScaleEffects(this, [s, i, before](double f) { s->setLayerStyle(i, img::scaleStyleRounded(before, f), QString()); });
+             s->setLayerStyle(i, scale ? img::scaleStyleRounded(before, *scale) : before, scale ? tr("Mise à l'échelle des effets") : QString());
          }}},
         {QStringLiteral("layer.layerStyle.createLayer"), {[this] {
              if (Session* s = idleSession()) s->createStyleLayers();
@@ -11401,7 +11401,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     }
     if (size) {
         const auto to = img::atn::resolve(*size, s->doc().width(), s->doc().height(), s->doc().resolution);
-        s->resizeImage(to.width, to.height, size->method.value_or(img::Resample::Bicubic), to.resolution);
+        s->resizeImage(to.width, to.height, size->method.value_or(img::Resample::Bicubic), to.resolution, size->scaleStyles);
         return true;
     }
     if (canvas) {
@@ -11433,7 +11433,7 @@ void MainWindow::imageSizeDialog()
     Session* s = idleSession();
     if (!s) return;
     if (const auto choice = askImageSize(this, s->doc(), prefs_))
-        s->resizeImage(choice->width, choice->height, choice->method, choice->resolution);
+        s->resizeImage(choice->width, choice->height, choice->method, choice->resolution, choice->scaleStyles);
 }
 
 void MainWindow::canvasSizeDialog()

@@ -706,8 +706,10 @@ Mapped setStep(const Descriptor& d)
 
 std::optional<ImageSize> imageSizeFrom(const Descriptor& d)
 {
-    if (!only(d, {"Wdth", "Hght", "Rslt", "Intr", "scaleStyles", "CnsP", "preserveDetailsNoiseReduction"}) || d.flag("scaleStyles", false) || !finite(d)) return std::nullopt;
+    if (!only(d, {"Wdth", "Hght", "Rslt", "Intr", "scaleStyles", "CnsP", "preserveDetailsNoiseReduction"}) || !finite(d)) return std::nullopt;
+    if (const Value* v = d.get("scaleStyles"); v && v->type != Value::Type::Boolean) return std::nullopt;
     ImageSize s;
+    s.scaleStyles = d.flag("scaleStyles", false); // absent : les styles gardent leurs tailles
     bool any = false;
     for (const auto& [key, side] : {std::pair{"Wdth", &s.width}, std::pair{"Hght", &s.height}}) {
         const Value* v = d.get(key);
@@ -1242,7 +1244,8 @@ std::string value(const ImageSize& s)
 {
     std::string out = kImageKey;
     for (const double v : {s.width, s.height, s.percent ? 1.0 : 0.0, s.resolution}) out += numberText(v) + ";";
-    return out + std::to_string(s.method ? static_cast<int>(*s.method) : -1);
+    out += std::to_string(s.method ? static_cast<int>(*s.method) : -1);
+    return s.scaleStyles ? out + ";1" : out;
 }
 
 std::string value(const CanvasSize& s)
@@ -1255,9 +1258,10 @@ std::string value(const CanvasSize& s)
 
 std::optional<ImageSize> imageSize(const std::vector<std::string>& values)
 {
-    const auto v = numbers(values, kImageKey, 5);
+    auto v = numbers(values, kImageKey, 5);
+    const bool scaled = !v && (v = numbers(values, kImageKey, 6)); // le sixième nombre : « Mettre à l'échelle les styles »
     if (!v || (*v)[0] < 0 || (*v)[1] < 0 || (*v)[3] < 0 || (*v)[4] < -1 || (*v)[4] > static_cast<int>(Resample::Automatic)) return std::nullopt;
-    ImageSize s{(*v)[0], (*v)[1], (*v)[2] != 0, (*v)[3], {}};
+    ImageSize s{(*v)[0], (*v)[1], (*v)[2] != 0, (*v)[3], {}, scaled && (*v)[5] != 0};
     if ((*v)[4] >= 0) s.method = static_cast<Resample>(static_cast<int>((*v)[4]));
     return s;
 }

@@ -21,6 +21,7 @@ struct ImageSizeChoice {
     int width, height;
     img::Resample method;
     double resolution; // pixels par pouce
+    bool scaleStyles;  // « Mettre à l'échelle les styles »
 };
 std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document& doc, const Preferences& prefs);
 

@@ -7111,6 +7111,37 @@ static void testGeometry()
     CHECK(std::abs(d.layer(1).fill->scale - 0.03f) < 1e-6f && std::abs(d.layer(1).fill->patternX - 0.2f) < 1e-6f);
     resizeDocument(d, 1, 1, Resample::Bicubic);
     CHECK(d.layer(1).fill->scale == 0.01f && motif->scale == 2);
+    // « Mettre à l'échelle les styles » : les effets suivent ou gardent leurs pixels ; le contour d'une forme suit toujours
+    // (image_size_scale_styles.rs et tests.rs de PhotoCraft)
+    for (const bool scale : {true, false}) {
+        d = make();
+        LayerStyle style;
+        style.items.push_back({.kind = FxKind::Stroke, .size = 20, .patternScale = 5});
+        style.items.push_back({.kind = FxKind::DropShadow, .distance = 7, .size = 3});
+        d.layer(1).style = std::make_shared<const LayerStyle>(style);
+        d.layer(1).shape = true;
+        d.layer(1).stroke.emplace().width = 4;
+        resizeDocument(d, 200, 150, Resample::Nearest, scale);
+        const auto& fx = d.layer(1).style->items;
+        CHECK(d.layer(1).stroke->width == 2);
+        CHECK(fx[0].size == (scale ? 10 : 20) && fx[0].patternScale == (scale ? 2.5f : 5.f));
+        CHECK(fx[1].distance == (scale ? 3.5f : 7.f) && fx[1].size == (scale ? 1.5f : 3.f));
+        resizeDocument(d, 2000, 1500, Resample::Nearest, scale);
+        CHECK(d.layer(1).style->items[0].patternScale == (scale ? 10.f : 5.f)); // de 1 à 1000 %
+    }
+    {
+        // Mise à l'échelle des effets… : arrondi au pixel, plages des champs, 100 % sans effet (#14989)
+        LayerStyle s;
+        s.items.push_back({.kind = FxKind::DropShadow, .distance = 3, .size = 7});
+        s.items.push_back({.kind = FxKind::Stroke, .size = 1.4f});
+        s.items.push_back({.kind = FxKind::Satin, .distance = 200, .size = 10});
+        CHECK(scaleStyleRounded(s, 100).items[1].size == 1.4f);
+        auto half = scaleStyleRounded(s, 50).items;
+        CHECK(half[0].distance == 2 && half[0].size == 4 && half[1].size == 1);
+        CHECK(scaleStyleRounded(s, 35).items[2].size == 4);
+        CHECK(scaleStyleRounded(s, 1).items[1].size == 1);
+        CHECK(scaleStyleRounded(s, 1000).items[2].distance == 250 && scaleStyleRounded(s, 1000).items[0].distance == 30);
+    }
     // Proportions modifiées
     d = make();
     resizeDocument(d, 800, 300, Resample::Bicubic);
@@ -16029,6 +16060,13 @@ static void testActionsAtn()
         CHECK(s && s->percent && s->method == Resample::Bilinear);
         auto to = atn::resolve(*s, 400, 300, 72);
         CHECK(to.width == 200 && to.height == 150 && to.resolution == 72);
+        // « Mettre à l'échelle les styles » : absent, les styles gardent leurs tailles ; mal écrit, l'étape est gardée (#10694)
+        CHECK(!s->scaleStyles);
+        for (const bool on : {false, true}) {
+            const auto got = atn::imageSize(one(item("ImgS", object().with("Wdth", Value::unit("#Prc", 50)).with("scaleStyles", Value::boolean(on)))).values);
+            CHECK(got && got->scaleStyles == on && got->width == 50);
+        }
+        CHECK(!atn::imageSize(one(item("ImgS", object().with("Wdth", Value::unit("#Prc", 50)).with("scaleStyles", Value::integer(1)))).values));
         // La résolution seule : sans interpolation les pixels restent, avec elle la taille d'impression reste
         s = atn::imageSize(one(item("ImgS", object().with("Rslt", Value::unit("#Rsl", 144)))).values);
         to = atn::resolve(*s, 400, 300, 72);

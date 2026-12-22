@@ -1606,7 +1606,7 @@ std::optional<double> askScaleEffects(QWidget* parent, const std::function<void(
     QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
     QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
     QObject::connect(slider, &QSlider::valueChanged, field, [field](int v) { field->setValue(v); });
-    const auto update = [&] { preview(show->isChecked() ? field->value() / 100 : 1.0); };
+    const auto update = [&] { preview(show->isChecked() ? field->value() : 100.0); };
     QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
         const QSignalBlocker b(slider);
         slider->setValue(static_cast<int>(v));
@@ -1614,5 +1614,5 @@ std::optional<double> askScaleEffects(QWidget* parent, const std::function<void(
     });
     QObject::connect(show, &QCheckBox::toggled, &dlg, update);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return field->value() / 100;
+    return field->value();
 }

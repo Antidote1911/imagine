@@ -36,6 +36,7 @@ struct ImageSize {
     bool percent = false;
     double resolution = 0;        // 0 : inchangée
     std::optional<Resample> method; // vide : pas de rééchantillonnage
+    bool scaleStyles = false;     // les effets de calque suivent la taille
     bool operator==(const ImageSize&) const = default;
 };
 struct CanvasSize {

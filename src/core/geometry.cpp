@@ -608,10 +608,11 @@ void resizePattern(std::shared_ptr<const FillContent>& fill, double sx, double s
     fill = std::move(f);
 }
 
-void resizeLayers(Document& doc, int width, int height, Resample method, std::optional<Rect> clip, const std::atomic_bool* cancel)
+void resizeLayers(Document& doc, int width, int height, Resample method, bool scaleStyles, std::optional<Rect> clip, const std::atomic_bool* cancel)
 {
     if (width <= 0 || height <= 0 || (width == doc.width() && height == doc.height())) return;
     const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
+    const float k = static_cast<float>((sx + sy) / 2);
     const Rect canvas = doc.bounds();
     scaleMockups(doc, sx, sy); // la Dispersion d'une maquette suit l'échelle (PhotoCraft scale_calibration)
     std::vector<Layer> layers = doc.layers();
@@ -644,6 +645,9 @@ void resizeLayers(Document& doc, int width, int height, Resample method, std::op
         if (clip && !l.visible) continue;
         resizePattern(l.fill, sx, sy);
         if (l.stroke) resizePattern(l.stroke->paint, sx, sy);
+        // Le contour d'une forme fait partie de l'image, pas de son style : il suit toujours (PhotoCraft #8341)
+        if (l.shape && l.stroke) l.stroke->width *= k;
+        if (scaleStyles && l.style) l.style = std::make_shared<const LayerStyle>(scaleStyle(*l.style, k));
         resize(l, method, true);
         if (cancel && cancel->load(std::memory_order_relaxed)) return;
         throughMask(l, [&](Layer& d) { resize(d, Resample::Bilinear, false); }); // un masque, toujours en bilinéaire
@@ -655,13 +659,13 @@ void resizeLayers(Document& doc, int width, int height, Resample method, std::op
 
 } // namespace
 
-void resizeDocument(Document& doc, int width, int height, Resample method)
+void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles)
 {
-    resizeLayers(doc, width, height, method, {}, nullptr);
+    resizeLayers(doc, width, height, method, scaleStyles, {}, nullptr);
 }
 
 bool previewImageSize(Document doc, int width, int height, Resample method, Rect area, uint8_t* out, std::ptrdiff_t stride,
-                      const std::atomic_bool* cancel)
+                      const std::atomic_bool* cancel, bool scaleStyles)
 {
     const Rect target{0, 0, width, height};
     const auto stopped = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
@@ -669,6 +673,7 @@ bool previewImageSize(Document doc, int width, int height, Resample method, Rect
     if (target != doc.bounds()) {
         // Les réglages spatiaux, effets et contours progressifs lisent aussi les voisins.
         int margin = doc.styleMargin();
+        if (scaleStyles) margin = static_cast<int>(std::ceil(margin * std::max(1.0, (double(width) / doc.width() + double(height) / doc.height()) / 2)));
         for (const Layer& l : doc.layers())
             if (l.mask && l.mask->enabled && l.mask->feather > 0)
                 margin = std::max(margin, 3 * (1 + static_cast<int>(std::ceil(featherSigma(l.mask->feather)))));
@@ -684,7 +689,7 @@ bool previewImageSize(Document doc, int width, int height, Resample method, Rect
             doc.restore(std::move(merged), 0);
             clip = area;
         }
-        resizeLayers(doc, width, height, method, clip, cancel);
+        resizeLayers(doc, width, height, method, scaleStyles, clip, cancel);
     }
     if (stopped()) return false;
     doc.composite(area, out, stride);
