@@ -309,6 +309,7 @@ public:
 protected:
     bool event(QEvent*) override;
     void closeEvent(QCloseEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
     void changeEvent(QEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void keyReleaseEvent(QKeyEvent*) override;
@@ -699,6 +700,7 @@ public:
     // Affichage › Mode d'affichage : 0 standard, 1 plein écran avec barre de menus, 2 plein écran ; F et Maj+F
     // passent au suivant et au précédent, comme Photoshop
     void setScreenMode(int mode);
+    void chooseScreenMode(int mode); // depuis le menu ou la barre d'outils : le plein écran demande confirmation
     void combineShapes(int op);
     void renderArt(bool (*run)(QWidget*, Session*)); // Filtre › Rendu › Flamme, Cadre photo, Arbre // Calque › Combiner les formes : une img::PathOp, ou -1 pour Fusionner les composants
     int screenMode() const { return screenMode_; }
@@ -706,11 +708,30 @@ public:
 private:
     int screenMode_ = 0;
     bool wasMaximized_ = false;
-    QByteArray dockState_; // disposition des panneaux avant le plein écran, rendue à sa sortie
-    // Tab (Photoshop) : 0 tout est montré, 1 panneaux, outils et barre d'options masqués, 2 panneaux seuls (Maj + Tab)
-    int panelsHidden_ = 0;
-    QByteArray hiddenDockState_;
+    // Tab (Photoshop) : 0 tout est montré, 1 panneaux, outils et barre d'options masqués, 2 panneaux seuls (Maj + Tab),
+    // 3 outils et barre d'options seuls (une commande a rappelé un panneau)
+    int panelsHidden_ = 0, homeHidden_ = 0;
+    bool fullBars_ = false, fullDocks_ = false; // plein écran : menus, outils et options, et panneaux, rendus par Tab
+    bool edgeShown_[2] = {false, false};        // côtés rendus par le pointeur au bord : gauche, droite
+    qint64 edgeSince_[2] = {-1, -1};
+    bool chromeAltered_ = false, optionsWanted_ = true, toolsWanted_ = true;
+    class QTimer* edgeTimer_ = nullptr;
+    QElapsedTimer edgeClock_;
+    QObject* holeWatch_ = nullptr;
+    QWidget* documentsHost_ = nullptr;
+    QList<QPointer<ads::CFloatingDockContainer>> hiddenFloats_;
+    bool barsShown() const;
+    bool docksShown() const;
+    bool hasColumns(bool left) const;
+    bool revealsEdge(int side) const;
+    void bringDocksBack();
+    bool confirmFullScreen();
+    void updateChrome();
+    void placeDocuments();
+    QRect dockHole();
 public:
+    void trackEdges(QPoint global, qint64 now); // le pointeur, toutes les 50 ms tant que des panneaux sont masqués
+    bool edgeShown(int side) const { return edgeShown_[side]; }
     void togglePanels(bool all); // Tab : masquer ou montrer les panneaux (all : aussi les outils et la barre d'options)
     int panelsHidden() const { return panelsHidden_; }
 private:

@@ -31892,6 +31892,181 @@ private slots:
         w.contextChoice_.clear();
     }
 
+    // Panneaux masqués par Tab ou par le plein écran : le pointeur au bord les fait reparaître sur l'image, qui ne bouge pas
+    void hiddenPanelsAtTheEdge()
+    {
+        QSettings().remove(QStringLiteral("window/docks"));
+        QSettings().remove(QStringLiteral("prefs/autoShowHiddenPanels"));
+        MainWindow w;
+        w.resize(1400, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        auto* layers = w.findChild<LayersPanel*>();
+        auto* dm = w.findChild<ads::CDockManager*>();
+        ads::CDockWidget* dock = dm->findDockWidget(QStringLiteral("layers"));
+        QTRY_VERIFY(layers->isVisible());
+        const auto at = [&](int x, int y) { return w.mapToGlobal(QPoint(x, y)); };
+        const auto place = [&] { return QRect(canvas->mapTo(&w, QPoint()), canvas->size()); };
+        const auto seen = [&](QWidget* x) { // vraiment sous le pointeur, pas seulement ouvert
+            const QWidget* hit = w.childAt(x->mapTo(&w, x->rect().center()));
+            return hit && (hit == x || x->isAncestorOf(hit));
+        };
+        w.togglePanels(true);
+        QVERIFY(!layers->isVisible() && !w.toolBox()->isVisible() && w.titleBar()->isVisible());
+        QVERIFY(!dock->isClosed()); // masqué, pas fermé : la disposition enregistrée reste la bonne
+        QWidget* page = w.findChild<QWidget*>(QStringLiteral("documentsPage"));
+        QCOMPARE(page->x(), 10); // bords libres
+        QCOMPARE(page->geometry().right(), w.width() - 11);
+        QTest::qWait(30);
+        const QRect image = place();
+        // Bord droit : 0,65 s
+        w.trackEdges(at(w.width() - 3, 400), 1000);
+        w.trackEdges(at(w.width() - 3, 400), 1600);
+        QVERIFY(!w.edgeShown(1));
+        w.trackEdges(at(w.width() - 3, 400), 1650);
+        QVERIFY(w.edgeShown(1));
+        QTRY_VERIFY(seen(layers));
+        QVERIFY(!w.toolBox()->isVisible());
+        QCOMPARE(place(), image);
+        QVERIFY(seen(canvas)); // au milieu, l'image reste sous le pointeur
+        // Sur les panneaux, ils restent ; après les avoir quittés 0,85 s, ils se cachent
+        w.trackEdges(layers->mapToGlobal(QPoint(40, 60)), 5000);
+        QVERIFY(w.edgeShown(1));
+        w.trackEdges(at(400, 400), 6000);
+        w.trackEdges(at(400, 400), 6800);
+        QVERIFY(w.edgeShown(1));
+        w.trackEdges(at(400, 400), 6850);
+        QVERIFY(!w.edgeShown(1) && !layers->isVisible());
+        // Passer au bord sans s'y arrêter ne montre rien
+        w.trackEdges(at(2, 400), 7000);
+        w.trackEdges(at(300, 400), 7100);
+        w.trackEdges(at(2, 400), 7800);
+        QVERIFY(!w.edgeShown(0));
+        // Bord gauche : les outils
+        w.trackEdges(at(2, 400), 8500);
+        QVERIFY(w.edgeShown(0));
+        QVERIFY(w.toolBox()->isVisible() && !layers->isVisible());
+        QCOMPARE(place(), image);
+        w.togglePanels(true); // Tab rend tout
+        QCOMPARE(w.panelsHidden(), 0);
+        QTRY_VERIFY(seen(layers) && w.toolBox()->isVisible());
+        QVERIFY(!w.edgeShown(0));
+        QVERIFY(page->parentWidget() != &w);
+        // Maj + Tab : les panneaux seuls, les outils restent
+        w.togglePanels(false);
+        QVERIFY(w.toolBox()->isVisible() && !layers->isVisible());
+        QVERIFY(page->x() >= w.toolBox()->geometry().right());
+        // Une commande qui demande un panneau les rend
+        w.command(QStringLiteral("window.panel.channels"))->trigger();
+        QCOMPARE(w.panelsHidden(), 0);
+        QVERIFY(dm->findDockWidget(QStringLiteral("channels"))->isCurrentTab());
+        dock->setAsCurrentTab();
+        // Panneau flottant : il suit les autres
+        ads::CDockWidget* color = dm->findDockWidget(QStringLiteral("color"));
+        color->setFloating();
+        auto* floating = color->dockContainer()->floatingWidget();
+        QTRY_VERIFY(floating->isVisible());
+        w.togglePanels(true);
+        QVERIFY(!floating->isVisible() && !color->isClosed());
+        w.togglePanels(true);
+        QVERIFY(floating->isVisible());
+
+        // Plein écran : tout l'écran à l'image ; Tab montre tout par-dessus, Maj + Tab les panneaux seuls
+        w.setScreenMode(2);
+        QTRY_COMPARE(page->geometry(), w.rect());
+        QVERIFY(!w.titleBar()->isVisible() && !w.statusBar()->isVisible());
+        w.trackEdges(at(w.width() - 1, 400), 20000);
+        w.trackEdges(at(w.width() - 1, 400), 20650);
+        QVERIFY(!w.edgeShown(1));
+        w.trackEdges(at(w.width() - 1, 400), 20700); // 0,7 s de ce côté
+        QVERIFY(w.edgeShown(1));
+        QTRY_VERIFY(seen(layers));
+        w.togglePanels(true);
+        QVERIFY(w.titleBar()->isVisible() && w.toolBox()->isVisible() && layers->isVisible());
+        QCOMPARE(page->geometry(), w.rect()); // toujours tout l'écran, sous les panneaux
+        w.togglePanels(false);
+        QVERIFY(w.titleBar()->isVisible() && !layers->isVisible());
+        w.togglePanels(true);
+        QVERIFY(!w.titleBar()->isVisible() && !layers->isVisible());
+        w.togglePanels(false);
+        QVERIFY(!w.titleBar()->isVisible() && layers->isVisible());
+        w.setScreenMode(0);
+        QTRY_VERIFY(seen(layers) && w.titleBar()->isVisible());
+
+        // Préférence désactivée : rien au bord, et pas de bord libre
+        Preferences p = Preferences::load();
+        p.autoShowHiddenPanels = false;
+        p.save();
+        {
+            MainWindow other;
+            other.resize(1200, 800);
+            other.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&other));
+            other.newDocument(100, 80, true)->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+            other.togglePanels(true);
+            QCOMPARE(other.findChild<QWidget*>(QStringLiteral("documentsPage"))->x(), 0);
+            other.trackEdges(other.mapToGlobal(QPoint(1199, 400)), 0);
+            other.trackEdges(other.mapToGlobal(QPoint(1199, 400)), 5000);
+            QVERIFY(!other.edgeShown(1));
+            other.close();
+        }
+        p.autoShowHiddenPanels = true;
+        p.save();
+    }
+
+    // Affichage › Plein écran et le bouton de la barre d'outils annoncent comment en sortir ; la touche F non
+    void fullScreenNotice()
+    {
+        const QString key = QStringLiteral("dialogs/fullScreenSkip");
+        QSettings().remove(key);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(100, 80, true);
+        int asked = 0;
+        const auto answer = [&](QMessageBox::StandardButton button, bool skip) {
+            QTimer::singleShot(0, &w, [&, button, skip] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                ++asked;
+                QVERIFY(box->text().contains(QStringLiteral("Tab")));
+                box->checkBox()->setChecked(skip);
+                box->button(button)->click();
+            });
+        };
+        QAction* full = w.command(QStringLiteral("view.screenMode.fullScreen"));
+        answer(QMessageBox::Cancel, true); // annulé : ni plein écran, ni « Ne plus afficher »
+        full->trigger();
+        QCOMPARE(asked, 1);
+        QCOMPARE(w.screenMode(), 0);
+        QVERIFY(!full->isChecked() && !QSettings().contains(key));
+        auto* button = w.toolBox()->findChild<QToolButton*>(QStringLiteral("screenMode"));
+        QVERIFY(button && button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QCOMPARE(w.screenMode(), 1);
+        answer(QMessageBox::Ok, true);
+        w.chooseScreenMode(2);
+        QCOMPARE(asked, 2);
+        QCOMPARE(w.screenMode(), 2);
+        QVERIFY(QSettings().value(key).toBool());
+        QTest::keyClick(&w, Qt::Key_F);
+        QCOMPARE(w.screenMode(), 0);
+        full->trigger(); // plus de question
+        QCOMPARE(w.screenMode(), 2);
+        w.setScreenMode(0);
+        resetWarningDialogs();
+        QVERIFY(!QSettings().contains(key));
+        QTest::keyClick(&w, Qt::Key_F);
+        QTest::keyClick(&w, Qt::Key_F);
+        QCOMPARE(w.screenMode(), 2);
+        QCOMPARE(asked, 2);
+        w.setScreenMode(0);
+    }
+
     void screenModes()
     {
         MainWindow w;
@@ -31904,6 +32079,8 @@ private slots:
         QTRY_VERIFY(layers->isVisible());
         QCOMPARE(w.screenMode(), 0);
         // Plein écran : ni menus, ni panneaux, ni barres, fond noir
+        QSettings().setValue(QStringLiteral("dialogs/fullScreenSkip"), true); // l'annonce a son essai, fullScreenNotice
+        const auto notice = qScopeGuard([] { QSettings().remove(QStringLiteral("dialogs/fullScreenSkip")); });
         w.command(QStringLiteral("view.screenMode.fullScreen"))->trigger();
         QCOMPARE(w.screenMode(), 2);
         QVERIFY(w.command(QStringLiteral("view.screenMode.fullScreen"))->isChecked());

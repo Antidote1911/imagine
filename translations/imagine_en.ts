@@ -14814,6 +14814,22 @@ Do you want to continue?</translation>
         <source>Réduire automatiquement les panneaux d&apos;icônes</source>
         <translation>Auto-Collapse Iconic Panels</translation>
     </message>
+    <message>
+        <source>Message</source>
+        <translation>Message</translation>
+    </message>
+    <message>
+        <source>Appuyez sur Tab pour afficher ou masquer les panneaux. Placez le pointeur au bord de l&apos;écran pour faire apparaître un panneau masqué.</source>
+        <translation>Press Tab to show or hide the panels. Move the pointer to a screen edge to reveal a hidden panel.</translation>
+    </message>
+    <message>
+        <source>Appuyez sur F ou Échap pour revenir au mode d&apos;affichage standard.</source>
+        <translation>Press F or Escape to return to Standard Screen Mode.</translation>
+    </message>
+    <message>
+        <source>Plein écran</source>
+        <translation>Full Screen</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

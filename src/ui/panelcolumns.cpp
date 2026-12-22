@@ -318,6 +318,7 @@ void MainWindow::showPanel(const QString& id)
 {
     ads::CDockWidget* d = docks_.value(id);
     if (!d) return;
+    bringDocksBack();
     if (IconStrip* s = stripOf(id)) {
         // Dans une colonne : son icône reparaît si son groupe ou la colonne étaient masqués, puis le volet s'ouvre à
         // côté d'elle (PhotoCraft : le panneau d'une colonne d'icônes s'ouvre dans son volet)
@@ -338,6 +339,10 @@ void MainWindow::togglePanel(const QString& id)
 {
     ads::CDockWidget* d = docks_.value(id);
     if (!d) return;
+    if (!docksShown() && !edgeShown_[0] && !edgeShown_[1]) { // masqué par Tab ou le plein écran : montré, même s'il est ouvert
+        showPanel(id);
+        return;
+    }
     if (IconStrip* s = stripOf(id)) {
         if (s->icons->isRevealed(id) && !s->dock->isClosed()) s->icons->toggle(id);
         else showPanel(id);
@@ -529,6 +534,14 @@ void MainWindow::columnMenu(QPoint at, const QString& label, const std::function
     a->setCheckable(true);
     a->setChecked(prefs_.autoCollapseIconPanels);
     menu.exec(at);
+}
+
+// Des panneaux ouverts sont-ils ancrés de ce côté des documents ?
+bool MainWindow::hasColumns(bool left) const
+{
+    for (ads::CDockAreaWidget* a : dm_->openedDockAreas())
+        if (!a->isCentralWidgetArea() && onLeft(a) == left) return true;
+    return false;
 }
 
 // Après un changement des zones : la bande de tête est sur la zone du haut de chaque colonne, et le sens des doubles

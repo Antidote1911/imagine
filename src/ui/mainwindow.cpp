@@ -597,6 +597,7 @@ void MainWindow::createHome()
     connect(home_, &HomeScreen::removeRecent, this, &MainWindow::removeRecent);
     connect(home_, &HomeScreen::clearRecent, command(QStringLiteral("file.openRecent.clear")), &QAction::trigger);
     connect(home_, &HomeScreen::returnRequested, this, [this] { setHomeVisible(false); });
+    connect(toolBox_, &ToolBox::screenModeClicked, this, [this](bool back) { chooseScreenMode((screenMode_ + (back ? 2 : 1)) % 3); });
     connect(optionsBar_, &OptionsBar::homeRequested, command(QStringLiteral("window.home")), &QAction::trigger);
     connect(area_, &DocumentArea::openRequested, command(QStringLiteral("file.open")), &QAction::trigger);
     for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
@@ -609,6 +610,11 @@ void MainWindow::setHomeVisible(bool visible)
     if (!home_ || visible == (pages_->currentWidget() == home_)) return;
     if (visible) {
         if (screenMode_ == 2) setScreenMode(0);
+        homeHidden_ = panelsHidden_; // masqués par Tab : rendus, puis masqués de nouveau en quittant l'accueil
+        if (panelsHidden_ != 0) {
+            panelsHidden_ = 0;
+            updateChrome();
+        }
         closeFlyouts();
         restoreOptions_ = !optionsBar_->isHidden();
         restoreTools_ = !toolBox_->isHidden();
@@ -626,6 +632,10 @@ void MainWindow::setHomeVisible(bool visible)
         statusBar()->show();
         pages_->setCurrentWidget(dm_);
         fitIconColumn();
+        if (homeHidden_ != 0) {
+            panelsHidden_ = std::exchange(homeHidden_, 0);
+            updateChrome();
+        }
         if (CanvasWidget* c = currentCanvas()) c->setFocus();
     }
 }
@@ -655,6 +665,8 @@ void MainWindow::createBars()
     addToolBar(Qt::TopToolBarArea, optionsBar_);
     toolBox_ = new ToolBox(&tools_);
     addToolBar(Qt::LeftToolBarArea, toolBox_);
+    // Posées sur l'image quand elles reparaissent au bord ou en plein écran (screenmodes.cpp) : jamais transparentes
+    for (QWidget* bar : std::initializer_list<QWidget*>{titleBar_, optionsBar_, toolBox_}) bar->setAutoFillBackground(true);
 
     connect(toolBox_, &ToolBox::toolSelected, this, &MainWindow::setTool);
     connect(toolBox_, &ToolBox::toolClicked, this, &MainWindow::toolClicked);
@@ -1165,7 +1177,17 @@ void MainWindow::createDocks()
     column->setSpacing(0);
     column->addWidget(area_, 1);
     column->addWidget(statusBar_);
-    central->setWidget(documents_, ads::CDockWidget::ForceNoScrollArea);
+    documentsHost_ = new QWidget; // la page en sort quand les panneaux sont masqués (screenmodes.cpp)
+    auto* host = new QVBoxLayout(documentsHost_);
+    host->setContentsMargins(0, 0, 0, 0);
+    host->addWidget(documents_);
+    central->setWidget(documentsHost_, ads::CDockWidget::ForceNoScrollArea);
+    edgeTimer_ = new QTimer(this);
+    edgeTimer_->setInterval(50);
+    connect(edgeTimer_, &QTimer::timeout, this, [this] {
+        if (!edgeClock_.isValid()) edgeClock_.start();
+        trackEdges(QCursor::pos(), edgeClock_.elapsed());
+    });
     central->setFeature(ads::CDockWidget::NoTab, true);
     dm_->setCentralWidget(central);
 
@@ -3929,6 +3951,7 @@ void MainWindow::applyWorkspacePreset(const QString& id)
 
 void MainWindow::applyWorkspace(const QString& id)
 {
+    if (panelsHidden_ != 0) togglePanels(true); // un espace de travail montre ses panneaux
     const QVariantMap modified = QSettings().value(QStringLiteral("workspace/modified")).toMap();
     if (modified.contains(id)) applyWorkspaceState(modified[id].toList());
     else if (id.startsWith(QLatin1String("custom:"))) {
@@ -4275,7 +4298,7 @@ void MainWindow::createMenus()
             a->setCheckable(true);
             a->setChecked(mode == 0);
             connect(a, &QAction::triggered, this, [this, a, mode] {
-                setScreenMode(mode);
+                chooseScreenMode(mode);
                 a->setChecked(screenMode_ == mode);
             });
             panels.insert(QLatin1String(id), a);
@@ -10400,33 +10423,6 @@ void MainWindow::combineShapes(int op)
         QMessageBox::warning(this, tr("Imagine"), tr("Impossible de fusionner les composants de forme : un calque de forme est verrouillé."));
 }
 
-void MainWindow::togglePanels(bool all)
-{
-    if (screenMode_ == 2) return; // plein écran : rien n'est montré
-    if (panelsHidden_ != 0) {
-        // Une deuxième pression montre tout
-        if (!hiddenDockState_.isEmpty()) {
-            dm_->restoreState(hiddenDockState_);
-            syncIconPanels();
-        }
-        hiddenDockState_.clear();
-        optionsBar_->show();
-        toolBox_->show();
-        panelsHidden_ = 0;
-        if (CanvasWidget* c = currentCanvas()) c->setFocus(); // les panneaux rendus ne prennent pas le clavier
-        return;
-    }
-    hiddenDockState_ = dm_->saveState();
-    for (ads::CDockWidget* d : dm_->dockWidgetsMap())
-        if (d != dm_->centralWidget() && !d->isClosed()) d->toggleView(false);
-    if (all) {
-        optionsBar_->hide();
-        toolBox_->hide();
-    }
-    panelsHidden_ = all ? 1 : 2;
-    if (CanvasWidget* c = currentCanvas()) c->setFocus();
-}
-
 int MainWindow::pasteboardSlot(const Session* s) const
 {
     if (s)
@@ -10461,42 +10457,6 @@ bool MainWindow::pasteboardMenuAt(QPointF docPos) const
     case Tool::Healing: case Tool::SelectionBrush: return false;
     default: return true;
     }
-}
-
-void MainWindow::setScreenMode(int mode)
-{
-    mode = std::clamp(mode, 0, 2);
-    if (mode == screenMode_) return;
-    setHomeVisible(false);
-    if (screenMode_ == 0) wasMaximized_ = isMaximized();
-    const bool full = mode == 2;
-    // Plein écran : ni menus, ni panneaux, ni barres ; l'image seule sur fond noir
-    if (full) {
-        dockState_ = dm_->saveState();
-        for (ads::CDockWidget* d : dm_->dockWidgetsMap())
-            if (d != dm_->centralWidget() && !d->isClosed()) d->toggleView(false);
-    } else if (screenMode_ == 2 && !dockState_.isEmpty()) {
-        dm_->restoreState(dockState_);
-        syncIconPanels();
-        dockState_.clear();
-    }
-    if (titleBar_) titleBar_->setVisible(!full);
-    optionsBar_->setVisible(!full);
-    toolBox_->setVisible(!full);
-    statusBar()->setVisible(!full);
-    // Hors du mode standard, les onglets des documents disparaissent (Ctrl+Tab passe de l'un à l'autre)
-    tabs_->tabBar()->setVisible(mode == 0);
-    if (mode == 0) {
-        if (wasMaximized_) showMaximized();
-        else showNormal();
-    } else {
-        showFullScreen();
-    }
-    screenMode_ = mode;
-    applyPasteboards();
-    commands_[QStringLiteral("view.screenMode.standard")]->setChecked(mode == 0);
-    commands_[QStringLiteral("view.screenMode.fullScreenWithMenuBar")]->setChecked(mode == 1);
-    commands_[QStringLiteral("view.screenMode.fullScreen")]->setChecked(mode == 2);
 }
 
 bool MainWindow::canPurgeClipboard() const
@@ -15989,6 +15949,7 @@ void MainWindow::applyPreferences()
     tools_.nudgeBundlePauseMs = prefs_.nudgeBundlePauseMs;
     loadPlugins(); // dossier supplémentaire changé : les modules sont relus
     for (const IconStrip& s : strips_) s.icons->setAutoCollapse(prefs_.autoCollapseIconPanels);
+    if (chromeAltered_) updateChrome(); // « Afficher automatiquement les panneaux masqués »
     if (!prefs_.showTooltips && !tooltipFilter_) {
         tooltipFilter_ = new TooltipFilter(this);
         qApp->installEventFilter(tooltipFilter_);

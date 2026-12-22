@@ -26,6 +26,7 @@ struct Preferences {
     bool createNewLayerWhenBrushing = false;
     // Espace de travail : « Réduire automatiquement les panneaux d'icônes » (désactivé, comme Photoshop et PhotoCraft)
     bool autoCollapseIconPanels = false;
+    bool autoShowHiddenPanels = true; // au bord de la fenêtre ou de l'écran, panneaux masqués par Tab ou le plein écran
     bool openAsTabs = true; // « Ouvrir les documents sous forme d'onglets » ; sinon chacun s'ouvre dans sa fenêtre flottante
     // Outils
     bool showTooltips = true;

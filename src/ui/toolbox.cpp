@@ -3,6 +3,7 @@
 #include "colorwell.h"
 #include "icons.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QFrame>
 #include <QSettings>
@@ -151,7 +152,9 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     quickMask_->setObjectName(QStringLiteral("quickMask"));
     quickMask_->setCheckable(true); // l'état et le clic passent par la commande Sélection › Mode Masque
     screenMode_ = mode("monitor", tr("Mode d'affichage (F)"));
-    screenMode_->setEnabled(false); // pas encore fait
+    screenMode_->setObjectName(QStringLiteral("screenMode"));
+    // Un clic passe au mode suivant, Maj + clic au précédent (PhotoCraft)
+    connect(screenMode_, &QToolButton::clicked, this, [this] { emit screenModeClicked(QApplication::keyboardModifiers() & Qt::ShiftModifier); });
     groupsBox_->installEventFilter(this);
     layout_ = ToolbarLayout::load();
     rebuild();

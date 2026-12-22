@@ -181,6 +181,7 @@ Preferences Preferences::load()
     p.doNotAppendCopy = s.value(QStringLiteral("prefs/doNotAppendCopy"), p.doNotAppendCopy).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
+    p.autoShowHiddenPanels = s.value(QStringLiteral("prefs/autoShowHiddenPanels"), p.autoShowHiddenPanels).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
     p.shiftKeyForTools = s.value(QStringLiteral("prefs/shiftKeyForTools"), p.shiftKeyForTools).toBool();
     p.resizeImageDuringPlace = s.value(QStringLiteral("prefs/resizeImageDuringPlace"), p.resizeImageDuringPlace).toBool();
@@ -287,6 +288,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/doNotAppendCopy"), doNotAppendCopy);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
+    s.setValue(QStringLiteral("prefs/autoShowHiddenPanels"), autoShowHiddenPanels);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
     s.setValue(QStringLiteral("prefs/shiftKeyForTools"), shiftKeyForTools);
     s.setValue(QStringLiteral("prefs/resizeImageDuringPlace"), resizeImageDuringPlace);
@@ -550,7 +552,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     autoCollapse->setObjectName(QStringLiteral("prefsAutoCollapse"));
     auto* workspace = new QVBoxLayout;
     workspace->addWidget(autoCollapse);
-    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Afficher automatiquement les panneaux masqués"), true, false));
+    auto* autoShow = check(QCoreApplication::translate("Preferences", "Afficher automatiquement les panneaux masqués"), prefs.autoShowHiddenPanels);
+    autoShow->setObjectName(QStringLiteral("prefsAutoShowPanels"));
+    workspace->addWidget(autoShow);
     auto* openAsTabs = check(QCoreApplication::translate("Preferences", "Ouvrir les documents sous forme d'onglets"), prefs.openAsTabs);
     openAsTabs->setObjectName(QStringLiteral("prefsOpenAsTabs"));
     workspace->addWidget(openAsTabs);
@@ -1429,6 +1433,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
+    prefs.autoShowHiddenPanels = autoShow->isChecked();
     prefs.shiftKeyForTools = shiftTools->isChecked();
     prefs.resizeImageDuringPlace = resizeImageDuringPlace->isChecked();
     prefs.alwaysCreateSmartObjectsWhenPlacing = alwaysCreateSmartObjectsWhenPlacing->isChecked();
