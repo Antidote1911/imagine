@@ -171,6 +171,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Tab, flèches ou molette dans Fusion si | choisir une moitié, déplacer la paire d’un niveau (Maj pour dix, Alt pour la moitié seule) |
 | Début, Fin, Page précédente, Page suivante dans Fusion si | aller à la borne basse ou haute, avancer ou reculer de dix niveaux |
 | Échap pendant un glissement dans Fusion si | annuler uniquement le glissement |
+| Alt+P dans Niveaux et Exposition | afficher ou masquer l’aperçu |
 
 ## Documents et préférences
 

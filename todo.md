@@ -27,8 +27,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 ### Après la version 0.36.0
 
-La comparaison avec PhotoCraft reprend après `1406730458`. Elle avance par lots ;
-la révision examinée ne change qu’une fois la comparaison terminée.
+La comparaison des changements de PhotoCraft de `1406730458` à `e6f1498314`, du 20 au 22 décembre,
+est terminée. Les écarts qui restent sont en section 7.
 
 - [x] Réglages, lueurs, fusion HDR et calques de réglage selon le mode de l’image,
       d’après les mesures récentes de PhotoCraft. Vérifications en série 162.
@@ -56,6 +56,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 
 - [x] Données GPS, impression, planche contact, ensembles de données, collage SVG
       et actions Photoshop `.atn`. Vérifications en série 170.
+
+- [x] Grain, plages de Teinte/Saturation, passage de 32 à 16 ou 8 bits et derniers réglages
+      des effets de calque. Vérifications en série 171.
 
 ### Version 0.36.0
 
@@ -5674,6 +5677,17 @@ Dans les autres cas, la première est la table composite.
 - Contrôle : `core_test` et les 32 parties de `ui_test` passent (669 essais). Pas de passage avec `--sanitize`.
   Le rendu de la carte graphique aux zooms intermédiaires (#24460) reste à contrôler à l’œil.
 
+**Série 171.** Réglages et effets : dixième partie des changements de PhotoCraft, jusqu’à `e6f1498314`.
+
+- Calque Grain : bruit propre au calque et proportionné au canevas, à 8, 16 et 32 bits, absent des tables
+  de couleurs exportées (#1748). Teinte/Saturation : les plages superposées ajoutent leurs facteurs.
+- Modes : un RVB linéaire quittant le 32 bits passe dans l’espace de travail, le gris revient au gris de travail (#16585).
+  Seuil refusé en 32 bits, Bitmap, Couleurs indexées et Multicouche (#26656).
+- Niveaux : un noir au-delà du blanc devient un seuil (#25750). Alt+P bascule l’aperçu dans Niveaux et Exposition (#25745).
+- Effets de calque : un nouvel effet part des derniers réglages validés (#14932, #14945, #25681, #25702).
+- Sélecteur de couleurs : la couleur reçue garde sa précision tant qu’on n’en choisit pas une autre.
+- Contrôle : `core_test` et les 32 parties de `ui_test` passent (670 essais).
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5803,7 +5817,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 ## 7. Écarts avec PhotoCraft
 
-Dernière référence examinée le 20 décembre 2026, PhotoCraft 0.24.6 (`1406730458`).
+Dernière référence examinée le 22 décembre 2026, PhotoCraft 0.24.6 (`e6f1498314`).
 Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les numéros de tickets et les vérifications.
 
 ### Comparaison du 20 décembre 2026
@@ -5828,11 +5842,13 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 
 ### Filtres, réglages et effets
 
-- [ ] Filtres encore limités au document quand le calque en dépasse : Extrusion, Carrelage, Nuages, Fibres, Moyenne,
-      Translation, déformations, Fluidité, Correction de l'objectif, modules externes, masques
+- [ ] Nuages par différence : PhotoCraft écrit aussi les pixels du calque hors du document, Imagine non
+- [ ] Filtres limités au document quand le calque en dépasse : comparer Fluidité, Correction de l'objectif, modules
+      externes et masques. Les autres (Extrusion, Carrelage, Nuages, Fibres, Moyenne…) le sont aussi dans PhotoCraft
 - [ ] Moyenne : la couleur cachée des pixels transparents ne compte pas (PhotoCraft la compte) ; gardé exprès
-- [ ] Sur les masques en niveaux de gris, vérifier l’écart de 2,5 niveaux du dégradé Lisse avec le profil
-      Dot Gain 20 % et porter les tables d’opacité des masques 32 bits (#18672, #18673).
+- [x] Dégradé Lisse sur les masques en niveaux de gris : tables d’opacité 32 bits (#18672, #18673), série 171.
+- [ ] Lueurs en dégradé : rendu à comparer avec PhotoCraft (#14946, #14921).
+- [ ] Effets de calque : les derniers réglages validés sont oubliés à la fermeture (PhotoCraft en garde une partie).
 
 ### Peinture et retouche
 

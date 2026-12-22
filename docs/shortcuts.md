@@ -170,6 +170,7 @@ and the state you reached.
 | Tab, arrows or wheel in Blend If | focus a half, move the pair one level (Shift for ten, Alt for that half alone) |
 | Home, End, Page Up, Page Down in Blend If | move to the lower or upper limit, increase or decrease by ten levels |
 | Esc while dragging in Blend If | cancel the drag and keep the dialog open |
+| Alt+P in Levels and Exposure | turn the preview on or off |
 
 ## Documents and settings
 

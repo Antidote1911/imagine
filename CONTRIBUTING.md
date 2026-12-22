@@ -22,8 +22,8 @@ PhotoCraft reprend de Photoshop, reste la même :
 
 En cas de doute, la référence est PhotoCraft (règles dans `crates/engine-core/src/cmd/`, `crates/algo/src/`,
 `crates/color/src/`), pas une idée plus simple ou plus commode. Quand Qt règle déjà un problème que PhotoCraft implante à la main
-(texte, polices, widgets, saisie…), on garde la version de Qt. La dernière révision examinée est `1406730458`
-(PhotoCraft 0.24.6, 20 décembre 2026). On ne grise pas une fonction et on ne laisse pas un écart par
+(texte, polices, widgets, saisie…), on garde la version de Qt. La dernière révision examinée est `e6f1498314`
+(PhotoCraft 0.24.6, 22 décembre 2026). On ne grise pas une fonction et on ne laisse pas un écart par
 prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 
 ## Règles de l'interface
