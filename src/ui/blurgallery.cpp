@@ -38,7 +38,7 @@
 namespace {
 
 enum Kind { Field, Iris, Tilt, Path, Spin, Count };
-constexpr int maxPins = 64;
+constexpr int maxPins = 64, maxPoints = 16; // épingles ou tracés par effet, points par tracé
 constexpr double hit = 7, ring = 22;
 constexpr double degrees = 180.0 / std::numbers::pi;
 
@@ -58,7 +58,9 @@ struct Effect {
 
 struct Gallery {
     std::array<Effect, Count> effects;
-    img::BlurPath path;
+    std::vector<img::BlurPath> paths{img::BlurPath{}};
+    size_t selectedPath = 0;
+    img::BlurPath& path() { return paths[selectedPath]; }
 
     explicit Gallery(int first)
     {
@@ -82,14 +84,14 @@ struct Gallery {
             for (const Pin& p : effects[Spin].pins)
                 spin.push_back({float(p.pos.x()), float(p.pos.y()), float(p.rx), float(p.ry), float(p.angle), float(p.amount)});
         const auto tilt = effects[Tilt].enabled ? std::optional{effects[Tilt].pins.front()} : std::nullopt;
-        const auto line = effects[Path].enabled ? std::optional{path} : std::nullopt;
+        const auto lines = effects[Path].enabled ? paths : std::vector<img::BlurPath>{};
         auto render = [=](img::Rect area, img::FloatImage& px, int w, int h, int x0, int y0) {
             area = area.translated(-x0, -y0);
             if (!field.empty()) img::fieldBlur(px, w, h, field, area);
             if (!iris.empty()) img::irisBlur(px, w, h, iris, area);
             if (tilt) img::tiltShift(px, w, h, float(tilt->amount), float(tilt->pos.x()), float(tilt->pos.y()), float(tilt->angle),
                                      float(tilt->focus), float(tilt->transition), area);
-            if (line) img::pathBlur(px, w, h, {*line}, area);
+            if (!lines.empty()) img::pathBlur(px, w, h, lines, area);
             if (!spin.empty()) img::spinBlur(px, w, h, spin, area);
         };
         auto at = [render = std::move(render)](img::Rect r) { return std::bind_front(render, r); };
@@ -126,17 +128,48 @@ bool readPin(const QJsonArray& v, int kind, Pin& p)
     return true;
 }
 
+QJsonObject pathValues(const img::BlurPath& path)
+{
+    QJsonArray points;
+    for (const auto& p : path.points) points.append(QJsonArray{p[0], p[1]});
+    return {{"points", points}, {"speed", path.speed}, {"taper", path.taper}};
+}
+
+bool readPath(const QJsonObject& v, img::BlurPath& path)
+{
+    const auto points = v["points"].toArray();
+    if (points.size() < 2 || points.size() > maxPoints || !within(v["speed"], 0, 500) || !within(v["taper"], 0, 100)) return false;
+    path.points.clear();
+    for (const auto& point : points) {
+        const auto p = point.toArray();
+        if (p.size() != 2 || !within(p[0], 0, 1) || !within(p[1], 0, 1)) return false;
+        path.points.push_back({float(p[0].toDouble()), float(p[1].toDouble())});
+    }
+    path.speed = float(v["speed"].toDouble());
+    path.taper = float(v["taper"].toDouble());
+    return true;
+}
+
+// Version 1 : un seul tracé, au premier niveau. Version 2 : la liste « paths » et le tracé choisi ; elle ne sert qu'à
+// partir de deux tracés, pour qu'une version d'Imagine qui n'en lit qu'un refuse l'état au lieu d'en perdre
 QString encode(const Gallery& gallery, int kind)
 {
-    QJsonArray effects, points;
+    QJsonArray effects;
     for (const auto& e : gallery.effects) {
         QJsonArray pins;
         for (const auto& pin : e.pins) pins.append(pinValues(pin));
         effects.append(QJsonObject{{"enabled", e.enabled}, {"selected", int(e.selected)}, {"pins", pins}});
     }
-    for (const auto& p : gallery.path.points) points.append(QJsonArray{p[0], p[1]});
-    const QJsonObject state{{"version", 1}, {"current", kind}, {"effects", effects},
-                            {"points", points}, {"speed", gallery.path.speed}, {"taper", gallery.path.taper}};
+    QJsonObject state = gallery.paths.size() == 1 ? pathValues(gallery.paths.front()) : QJsonObject{};
+    state["version"] = gallery.paths.size() == 1 ? 1 : 2;
+    state["current"] = kind;
+    state["effects"] = effects;
+    if (gallery.paths.size() > 1) {
+        QJsonArray paths;
+        for (const auto& p : gallery.paths) paths.append(pathValues(p));
+        state["paths"] = paths;
+        state["selectedPath"] = int(gallery.selectedPath);
+    }
     return QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
 }
 
@@ -145,9 +178,9 @@ std::optional<Gallery> decode(const QString& text, int& kind)
     if (text.size() > maxState) return {};
     const auto state = QJsonDocument::fromJson(text.toUtf8()).object();
     const int current = state["current"].toInt(-1);
-    const auto effects = state["effects"].toArray(), points = state["points"].toArray();
-    if (state["version"].toInt() != 1 || current < 0 || current >= Count || effects.size() != Count
-        || points.size() < 2 || points.size() > 16 || !within(state["speed"], 0, 500) || !within(state["taper"], 0, 100)) return {};
+    const int version = state["version"].toInt();
+    const auto effects = state["effects"].toArray();
+    if (version < 1 || version > 2 || current < 0 || current >= Count || effects.size() != Count) return {};
     Gallery gallery(current);
     for (int i = 0; i < Count; ++i) {
         const auto src = effects[i].toObject();
@@ -162,23 +195,27 @@ std::optional<Gallery> decode(const QString& text, int& kind)
         for (qsizetype j = 0; j < pins.size(); ++j)
             if (!readPin(pins[j].toArray(), i, e.pins[size_t(j)])) return {};
     }
-    gallery.path.points.clear();
-    for (const auto& point : points) {
-        const auto v = point.toArray();
-        if (v.size() != 2 || !within(v[0], 0, 1) || !within(v[1], 0, 1)) return {};
-        gallery.path.points.push_back({float(v[0].toDouble()), float(v[1].toDouble())});
+    if (version == 1) {
+        if (!readPath(state, gallery.path())) return {};
+    } else {
+        const auto paths = state["paths"].toArray();
+        const int selected = state["selectedPath"].toInt(-1);
+        if (paths.isEmpty() || paths.size() > maxPins || selected < 0 || selected >= paths.size()) return {};
+        gallery.paths.resize(size_t(paths.size()));
+        gallery.selectedPath = size_t(selected);
+        for (qsizetype j = 0; j < paths.size(); ++j)
+            if (!readPath(paths[j].toObject(), gallery.paths[size_t(j)])) return {};
     }
-    gallery.path.speed = float(state["speed"].toDouble());
-    gallery.path.taper = float(state["taper"].toDouble());
     kind = current;
     return gallery;
 }
 
-enum Part { None, Center, Ring, Axis, Feather, Round, Turn, Focus, Transition, PathPoint };
+enum Part { None, Center, Ring, Axis, Feather, Round, Turn, Focus, Transition, PathPoint, PathLine };
 struct Handle {
     Part part = None;
     int index = 0;
     QPointF pos; // coordonnées du document
+    size_t path = 0;
 };
 
 QPointF rotate(QPointF p, double angle)
@@ -243,6 +280,9 @@ private:
 
     Effect& effect() { return gallery_.effects[size_t(kind_)]; }
     Pin& pin() { return effect().current(); }
+    // Les épingles de l'effet choisi, ou ses tracés
+    size_t count() { return kind_ == Path ? gallery_.paths.size() : effect().pins.size(); }
+    size_t& selected() { return kind_ == Path ? gallery_.selectedPath : effect().selected; }
     int maximum() const { return kind_ == Spin ? 360 : 500; }
     double side() const { return std::min(bounds_.w, bounds_.h); }
     QPointF doc(QPointF p) const { return {bounds_.x + p.x() * bounds_.w, bounds_.y + p.y() * bounds_.h}; }
@@ -264,6 +304,8 @@ private:
     Qt::CursorShape cursor(QPointF at);
     void press(QPointF at);
     void move(QPointF at);
+    void release();
+    static void shift(img::BlurPath& path, QPointF by);
     void removePin();
     void sync(bool changed);
     void paint(QPainter& painter);
@@ -295,16 +337,16 @@ private:
         }
         // Flèches : l'épingle choisie d'un pixel du document (Maj : 10), dans le sens de l'écran
         const QPointF arrow = key == Qt::Key_Left ? QPointF(-1, 0) : key == Qt::Key_Right ? QPointF(1, 0) : key == Qt::Key_Up ? QPointF(0, -1) : key == Qt::Key_Down ? QPointF(0, 1) : QPointF();
-        if (view_ && !arrow.isNull() && !before_ && pinsVisible_ && effect().enabled && kind_ != Path) {
+        if (view_ && !arrow.isNull() && !before_ && pinsVisible_ && effect().enabled) {
             const QPointF step = view_->viewRotation().inverted().map(arrow) - view_->viewRotation().inverted().map(QPointF());
-            pin().pos = fraction(doc(pin().pos) + step * (k->modifiers() & Qt::ShiftModifier ? 10 : 1));
+            const QPointF by = step * (k->modifiers() & Qt::ShiftModifier ? 10 : 1);
+            if (kind_ == Path) shift(gallery_.path(), {by.x() / bounds_.w, by.y() / bounds_.h});
+            else pin().pos = fraction(doc(pin().pos) + by);
             sync(true);
             return true;
         }
-        if (!before_ && (key == Qt::Key_PageDown || key == Qt::Key_PageUp) && effect().pins.size() > 1) {
-            auto& e = effect();
-            const size_t count = e.pins.size();
-            e.selected = (e.selected + (key == Qt::Key_PageDown ? 1 : count - 1)) % count;
+        if (!before_ && (key == Qt::Key_PageDown || key == Qt::Key_PageUp) && count() > 1) {
+            selected() = (selected() + (key == Qt::Key_PageDown ? 1 : count() - 1)) % count();
             sync(false);
             return true;
         }
@@ -335,8 +377,8 @@ GalleryEditor::Control GalleryEditor::control(const QString& name)
         slider->setValue(int(std::lround(v)));
         if (syncing_) return;
         if (kind_ != Path) pin().amount = v;
-        else if (slider == taper_.slider) gallery_.path.taper = float(v);
-        else gallery_.path.speed = float(v);
+        else if (slider == taper_.slider) gallery_.path().taper = float(v);
+        else gallery_.path().speed = float(v);
         sync(true);
     });
     const int row = grid_->rowCount();
@@ -438,7 +480,7 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
     });
     connect(choice_, &QComboBox::currentIndexChanged, this, [this](int i) {
         if (syncing_ || i < 0) return;
-        effect().selected = size_t(i);
+        selected() = size_t(i);
         sync(false);
     });
     connect(remove_, &QPushButton::clicked, this, &GalleryEditor::removePin);
@@ -464,7 +506,7 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
                 if (pan_) view_->panBy(screen(p) - screen(*pan_));
                 else move(p);
             },
-            [this](QPointF) { held_ = {}; before_.reset(); pan_.reset(); },
+            [this](QPointF) { release(); },
             [this](QPainter& p) { if (pinsVisible_ && effect().enabled) paint(p); },
             [this](QPointF p) { return space_ || pan_ ? Qt::OpenHandCursor : cursor(p); }});
         view_->hideObjectControls(true);
@@ -477,11 +519,36 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
 
 void GalleryEditor::removePin()
 {
-    auto& e = effect();
-    if (!e.enabled || e.pins.size() <= 1 || before_) return;
-    e.pins.erase(e.pins.begin() + std::ptrdiff_t(e.selected));
-    if (e.selected) --e.selected;
+    if (!effect().enabled || count() <= 1 || before_) return;
+    const auto erase = [this](auto& items) { items.erase(items.begin() + std::ptrdiff_t(selected())); };
+    if (kind_ == Path) erase(gallery_.paths);
+    else erase(effect().pins);
+    if (selected()) --selected();
     sync(true);
+}
+
+// Le tracé entier, sans sortir de l'image ni se déformer
+void GalleryEditor::shift(img::BlurPath& path, QPointF by)
+{
+    for (const size_t axis : {0, 1}) {
+        const auto [low, high] = std::ranges::minmax(path.points, {}, [axis](const auto& p) { return p[axis]; });
+        const float d = std::clamp(float(axis ? by.y() : by.x()), -low[axis], 1 - high[axis]);
+        for (auto& p : path.points) p[axis] = std::clamp(p[axis] + d, 0.f, 1.f);
+    }
+}
+
+void GalleryEditor::release()
+{
+    // Un clic sans glisser ne laisse pas de tracé sans longueur
+    const auto& points = gallery_.path().points;
+    if (before_ && kind_ == Path && gallery_.paths.size() > before_->paths.size() && std::ranges::all_of(points, [&](const auto& p) { return p == points[0]; })) {
+        gallery_ = std::move(*before_);
+        before_.reset();
+        sync(true);
+    }
+    held_ = {};
+    before_.reset();
+    pan_.reset();
 }
 
 void GalleryEditor::sync(bool changed)
@@ -493,22 +560,25 @@ void GalleryEditor::sync(bool changed)
     list_->setCurrentRow(kind_);
     for (int i = 0; i < Count; ++i) list_->item(i)->setCheckState(gallery_.effects[size_t(i)].enabled ? Qt::Checked : Qt::Unchecked);
     options_->setEnabled(e.enabled);
-    pinRow_->setVisible(kind_ != Tilt && kind_ != Path);
-    if (choice_->count() != int(e.pins.size())) {
+    pinRow_->setVisible(kind_ != Tilt);
+    const QString label = kind_ == Path ? QObject::tr("Tracé %1") : QObject::tr("Épingle %1");
+    if (choice_->count() != int(count()) || choice_->itemText(0) != label.arg(1)) {
         choice_->clear();
-        for (size_t i = 0; i < e.pins.size(); ++i) choice_->addItem(QObject::tr("Épingle %1").arg(i + 1));
+        for (size_t i = 0; i < count(); ++i) choice_->addItem(label.arg(i + 1));
     }
-    choice_->setCurrentIndex(int(e.selected));
-    remove_->setEnabled(e.pins.size() > 1);
+    choice_->setAccessibleName(kind_ == Path ? QObject::tr("Tracé") : QObject::tr("Épingle"));
+    choice_->setCurrentIndex(int(selected()));
+    remove_->setText(kind_ == Path ? QObject::tr("Supprimer le tracé") : QObject::tr("Supprimer l'épingle"));
+    remove_->setEnabled(count() > 1);
     amount_.label->setText(kind_ == Spin ? QObject::tr("Angle du flou :") : kind_ == Path ? QObject::tr("Vitesse :") : QObject::tr("Flou :"));
     amount_.field->setAccessibleName(amount_.label->text());
     amount_.slider->setAccessibleName(amount_.label->text());
     amount_.field->setSuffix(kind_ == Spin ? QStringLiteral(" °") : kind_ == Path ? QStringLiteral(" %") : QObject::tr(" px"));
     amount_.slider->setMaximum(maximum());
     amount_.field->setMaximum(maximum());
-    amount_.field->setValue(kind_ == Path ? gallery_.path.speed : pin().amount);
+    amount_.field->setValue(kind_ == Path ? gallery_.path().speed : pin().amount);
     taper_.show(kind_ == Path);
-    taper_.field->setValue(gallery_.path.taper);
+    taper_.field->setValue(gallery_.path().taper);
     pathOptions_->setVisible(kind_ == Path);
     tiltOptions_->setVisible(kind_ == Tilt);
     if (!pinsVisible_) hint_->setText(QObject::tr("Activez Affichage › Afficher › Modifier les épingles pour les régler sur l’image."));
@@ -517,9 +587,10 @@ void GalleryEditor::sync(bool changed)
     else if (kind_ == Iris) hint_->setText(QObject::tr("Cliquez pour ajouter un diaphragme. Les points intérieurs règlent le contour progressif, le carré règle l’arrondi."));
     else if (kind_ == Spin) hint_->setText(QObject::tr("Cliquez pour ajouter une ellipse. Déplacez ses poignées pour la redimensionner ou la tourner."));
     else if (kind_ == Tilt) hint_->setText(QObject::tr("Les lignes pleines délimitent la zone nette, les pointillés règlent la transition. Les deux points orientent la bande."));
-    else hint_->setText(QObject::tr("Glissez pour tracer le flou. Maj + clic ajoute un point au tracé."));
+    else hint_->setText(QObject::tr("Glissez sur l’image pour ajouter un tracé. Maj + clic ajoute un point au tracé choisi, glisser sa ligne le déplace."));
     if (pinsVisible_ && e.enabled && kind_ != Tilt && kind_ != Path)
         hint_->setText(hint_->text() + u' ' + QObject::tr("Suppr retire l’épingle choisie, les flèches la déplacent (Maj : de 10 px)."));
+    if (pinsVisible_ && e.enabled && kind_ == Path && count() > 1) hint_->setText(hint_->text() + u' ' + QObject::tr("Suppr retire le tracé choisi."));
     syncing_ = false;
     if (overlay_) overlay_->update();
     if (changed) dlg_.changed();
@@ -545,8 +616,14 @@ std::vector<Handle> GalleryEditor::handles()
         for (int sign : {-1, 1})
             result.push_back({Turn, sign, bandPoint(p, sign * p.focus * side(), (ring + 2 * hit) / view_->zoom())});
     } else if (kind_ == Path) {
-        for (const auto& point : gallery_.path.points)
-            result.push_back({PathPoint, int(result.size()), doc({point[0], point[1]})});
+        // Les points du tracé choisi d'abord : ils l'emportent là où deux tracés se croisent
+        const auto add = [&](size_t i) {
+            int index = 0;
+            for (const auto& point : gallery_.paths[i].points) result.push_back({PathPoint, index++, doc({point[0], point[1]}), i});
+        };
+        add(gallery_.selectedPath);
+        for (size_t i = 0; i < gallery_.paths.size(); ++i)
+            if (i != gallery_.selectedPath) add(i);
     }
     return result;
 }
@@ -561,7 +638,21 @@ Handle GalleryEditor::target(QPointF at)
     if (kind_ != Path && radius <= 4) return {Center, int(effect().selected), {}};
     for (const auto& h : handles())
         if (distance(h.pos) <= hit) return h;
-    if (kind_ == Path) return {};
+    if (kind_ == Path) {
+        Handle best;
+        double reach = 5;
+        for (size_t i = 0; i < gallery_.paths.size(); ++i) {
+            const auto& points = gallery_.paths[i].points;
+            for (size_t j = 1; j < points.size(); ++j) {
+                const QPointF a = screen(doc({points[j - 1][0], points[j - 1][1]})), u = screen(doc({points[j][0], points[j][1]})) - a;
+                const double length = QPointF::dotProduct(u, u);
+                const double t = length > 0 ? std::clamp(QPointF::dotProduct(pos - a, u) / length, 0., 1.) : 0;
+                const double d = QLineF(pos, a + t * u).length();
+                if (d < reach || (d == reach && i == gallery_.selectedPath)) best = {PathLine, 0, {}, i}, reach = d;
+            }
+        }
+        return best;
+    }
     if (std::abs(radius - ring) <= 5) return {Ring, 0, {}};
     if (kind_ == Tilt && radius > hit) {
         const auto lineDistance = [&](double offset) {
@@ -585,7 +676,8 @@ Handle GalleryEditor::target(QPointF at)
 Qt::CursorShape GalleryEditor::cursor(QPointF at)
 {
     switch (target(at).part) {
-    case Center: return Qt::OpenHandCursor;
+    case Center:
+    case PathLine: return Qt::OpenHandCursor;
     case Axis:
     case PathPoint:
     case Feather: return Qt::SizeAllCursor;
@@ -602,20 +694,29 @@ void GalleryEditor::press(QPointF at)
 {
     held_ = target(at);
     before_ = gallery_;
+    const bool adding = kind_ == Path && (QApplication::keyboardModifiers() & Qt::ShiftModifier);
+    if (adding) held_ = {}; // Maj + clic ajoute un point, même sur un tracé
     auto& e = effect();
     from_ = last_ = at;
     if (held_.part == Center) e.selected = size_t(held_.index);
+    if (held_.part == PathPoint || held_.part == PathLine) gallery_.selectedPath = held_.path;
     if (held_.part == None) {
         if (kind_ == Tilt || !QRectF(bounds_.x, bounds_.y, bounds_.w, bounds_.h).contains(at)) return;
         const QPointF f = fraction(at);
         if (kind_ == Path) {
-            auto& points = gallery_.path.points;
             const std::array<float, 2> q{float(f.x()), float(f.y())};
-            if (QApplication::keyboardModifiers() & Qt::ShiftModifier) {
-                if (points.size() >= 16) return;
-                points.push_back(q);
-            } else points = {q, q};
-            held_ = {PathPoint, int(points.size() - 1), {}};
+            if (adding) {
+                if (gallery_.path().points.size() >= maxPoints) return;
+                gallery_.path().points.push_back(q);
+            } else {
+                // Un nouveau tracé reprend la vitesse et l'effilé du précédent
+                if (gallery_.paths.size() >= maxPins) return;
+                img::BlurPath added = gallery_.path();
+                added.points = {q, q};
+                gallery_.paths.push_back(std::move(added));
+                gallery_.selectedPath = gallery_.paths.size() - 1;
+            }
+            held_ = {PathPoint, int(gallery_.path().points.size() - 1), {}, gallery_.selectedPath};
         } else {
             if (e.pins.size() >= maxPins) return;
             Pin added = pin();
@@ -675,9 +776,13 @@ void GalleryEditor::move(QPointF at)
     }
     case PathPoint: {
         const auto f = fraction(at);
-        gallery_.path.points[size_t(held_.index)] = {float(f.x()), float(f.y())};
+        gallery_.path().points[size_t(held_.index)] = {float(f.x()), float(f.y())};
         break;
     }
+    case PathLine:
+        gallery_.path() = before_->paths[held_.path];
+        shift(gallery_.path(), {(at.x() - from_.x()) / bounds_.w, (at.y() - from_.y()) / bounds_.h});
+        break;
     default: return;
     }
     sync(true);
@@ -697,9 +802,11 @@ void GalleryEditor::paint(QPainter& painter)
     const Pin& p = pin();
     const auto& e = effect();
     if (kind_ == Path) {
-        QPolygonF line;
-        for (const auto& pt : gallery_.path.points) line << screen(doc({pt[0], pt[1]}));
-        stroke(line);
+        for (const auto& path : gallery_.paths) {
+            QPolygonF line;
+            for (const auto& pt : path.points) line << screen(doc({pt[0], pt[1]}));
+            stroke(line);
+        }
     } else if (kind_ == Iris || kind_ == Spin) {
         const double power = 2 / p.exponent();
         const auto axis = [power](double t) { return std::copysign(std::pow(std::abs(t), power), t); };
@@ -738,8 +845,8 @@ void GalleryEditor::paint(QPainter& painter)
         }
     }
     painter.setPen(QPen(dark, 1.2));
-    painter.setBrush(white);
     for (const auto& h : handles()) {
+        painter.setBrush(kind_ == Path && gallery_.paths.size() > 1 && h.path == gallery_.selectedPath ? blue : white);
         const QPointF c = screen(h.pos);
         if (h.part == Round) painter.drawRect(QRectF(c.x() - 4, c.y() - 4, 8, 8));
         else painter.drawEllipse(c, 4, 4);

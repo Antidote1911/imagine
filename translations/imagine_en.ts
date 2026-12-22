@@ -23606,10 +23606,6 @@ Do you want to continue?</translation>
         <translation>Solid lines define the focus area. Drag the dashed lines to adjust the transition or the dots to rotate the band.</translation>
     </message>
     <message>
-        <source>Glissez pour tracer le flou. Maj + clic ajoute un point au tracé.</source>
-        <translation>Drag to draw a blur path. Shift-click to add a point.</translation>
-    </message>
-    <message>
         <source>Lumières</source>
         <translation>Lights</translation>
     </message>
@@ -24187,6 +24183,26 @@ Do you want to continue?</translation>
     <message>
         <source>Suppr retire l’épingle choisie, les flèches la déplacent (Maj : de 10 px).</source>
         <translation>Delete removes the selected pin; the arrow keys move it (Shift: by 10 px).</translation>
+    </message>
+    <message>
+        <source>Tracé</source>
+        <translation>Path</translation>
+    </message>
+    <message>
+        <source>Tracé %1</source>
+        <translation>Path %1</translation>
+    </message>
+    <message>
+        <source>Supprimer le tracé</source>
+        <translation>Delete Path</translation>
+    </message>
+    <message>
+        <source>Glissez sur l’image pour ajouter un tracé. Maj + clic ajoute un point au tracé choisi, glisser sa ligne le déplace.</source>
+        <translation>Drag on the image to add a path. Shift-click adds a point to the selected path; drag its line to move it.</translation>
+    </message>
+    <message>
+        <source>Suppr retire le tracé choisi.</source>
+        <translation>Delete removes the selected path.</translation>
     </message>
 </context>
 <context>

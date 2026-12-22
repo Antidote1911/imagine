@@ -43601,6 +43601,115 @@ private slots:
         QCOMPARE(s->render(), original);
     }
 
+    // Flou de tracé à plusieurs tracés : ajout, choix, déplacement, retrait ; un seul tracé garde l'ancien état, lisible
+    // par les versions précédentes
+    void blurGalleryPaths()
+    {
+        QSettings().remove(QStringLiteral("view/editPins"));
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, false);
+        auto* s = canvas->session();
+        for (int y = 0; y < 160; y += 8)
+            for (int x = 0; x < 240; x += 8) {
+                const uint8_t v = ((x + y) / 8) % 2 ? 255 : 0;
+                s->doc().layer(0).pixels.fillRect({x, y, 8, 8}, {v, v, v, 255});
+            }
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Damier"));
+        const QImage original = s->render();
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        const auto at = [&](QPointF p) { return canvas->mapToGlobal(canvas->fromDoc(p).toPoint()); };
+        std::vector<std::string> values, details, single;
+        bool done = false;
+        QTimer::singleShot(40, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* choice = dlg->findChild<QComboBox*>("galleryPin");
+            auto* remove = dlg->findChild<QPushButton*>("galleryRemovePin");
+            auto* speed = dlg->findChild<QDoubleSpinBox*>("galleryAmount");
+            auto* state = dlg->findChild<QLineEdit*>("blurGalleryState");
+            QVERIFY(choice && remove && speed && state && choice->isVisible());
+            const auto json = [&] { return QJsonDocument::fromJson(state->text().toUtf8()).object(); };
+            const auto point = [&](int path, int i) {
+                const auto p = json()["paths"].toArray()[path].toObject()["points"].toArray()[i].toArray();
+                return QPointF(p[0].toDouble() * 240, p[1].toDouble() * 160);
+            };
+            QCOMPARE(choice->currentText(), QStringLiteral("Tracé 1"));
+            QVERIFY(!remove->isEnabled());
+            QCOMPARE(json()["version"].toInt(), 1);
+            QCOMPARE(json()["points"].toArray().size(), 2);
+            QVERIFY(!json().contains("paths"));
+            ActionsPanel::captureDialog(dlg, single, details);
+            speed->setValue(20);
+            // Un clic ne trace rien ; un glisser ajoute un tracé qui reprend la vitesse
+            imagepick::dragAt(dlg, at({40, 30}), at({40, 30}));
+            QCOMPARE(choice->count(), 1);
+            imagepick::dragAt(dlg, at({200, 20}), at({200, 60}));
+            QCOMPARE(choice->count(), 2);
+            QCOMPARE(choice->currentText(), QStringLiteral("Tracé 2"));
+            QCOMPARE(speed->value(), 20.);
+            speed->setValue(60);
+            QCOMPARE(json()["version"].toInt(), 2);
+            QVERIFY(QLineF(point(1, 1), QPointF(200, 60)).length() < 1);
+            // La ligne choisit et déplace le tracé entier, sans quitter l'image
+            imagepick::dragAt(dlg, at({120, 80}), at({120, 90}));
+            QCOMPARE(choice->currentIndex(), 0);
+            QCOMPARE(speed->value(), 20.);
+            QVERIFY(QLineF(point(0, 0), QPointF(48, 90)).length() < 1);
+            QTest::keyClick(dlg, Qt::Key_Down, Qt::ShiftModifier);
+            QVERIFY(QLineF(point(0, 1), QPointF(192, 100)).length() < 1);
+            QTest::keyClick(dlg, Qt::Key_PageDown);
+            QCOMPARE(choice->currentIndex(), 1);
+            imagepick::dragAt(dlg, at({200, 40}), at({400, 40}));
+            QVERIFY(QLineF(point(1, 0), QPointF(240, 20)).length() < 1);
+            // Retirer, puis Échap pendant une pose
+            imagepick::dragAt(dlg, at({20, 120}), at({60, 150}));
+            QCOMPARE(choice->count(), 3);
+            QTest::keyClick(dlg, Qt::Key_Delete);
+            QCOMPARE(choice->count(), 2);
+            QCoreApplication::processEvents();
+            QVERIFY(s->render() != original);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) dlg->grab().save(dir + QStringLiteral("/flou-traces.png"));
+            // Autre effet : les épingles reprennent leurs libellés
+            auto* effects = dlg->findChild<QListWidget*>("galleryEffects");
+            effects->setCurrentRow(0);
+            QCOMPARE(choice->currentText(), QStringLiteral("Épingle 1"));
+            effects->setCurrentRow(3);
+            QCOMPARE(choice->count(), 2);
+            ActionsPanel::captureDialog(dlg, values, details);
+            // Les deux états se relisent dans la boîte
+            const QString two = state->text();
+            ActionsPanel::applyDialog(dlg, single);
+            QCOMPARE(choice->count(), 1);
+            QCOMPARE(speed->value(), 50.);
+            ActionsPanel::applyDialog(dlg, values);
+            QCOMPARE(state->text(), two);
+            dlg->accept();
+            done = true;
+        });
+        w.command(QStringLiteral("filter.blurGallery.pathBlur"))->trigger();
+        QVERIFY(done);
+        const QImage result = s->render();
+        // Le même flou depuis l'état enregistré
+        const auto recorded = recordedBlurGallery(values);
+        QVERIFY(recorded && recordedBlurGallery(single));
+        s->undo();
+        QCOMPARE(s->render(), original);
+        QVERIFY(s->applyFilterNow(makeFilter(s, *recorded), QStringLiteral("Flou")));
+        QCOMPARE(s->render(), result);
+        // Un état abîmé est refusé
+        for (const auto& [from, to] : {std::pair{"\"selectedPath\":1", "\"selectedPath\":2"}, std::pair{"\"version\":2", "\"version\":3"}}) {
+            auto bad = values;
+            for (auto& v : bad)
+                if (const auto i = v.find(from); i != std::string::npos) v.replace(i, std::strlen(from), to);
+            QVERIFY(bad != values && !recordedBlurGallery(bad));
+        }
+    }
+
     void lensBlurFocus()
     {
         MainWindow w;

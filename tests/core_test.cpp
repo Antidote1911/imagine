@@ -18991,6 +18991,10 @@ static void testBlurGallery()
     still.speed = 0;
     img::pathBlur(q, w, h, {still});
     CHECK(sharp(q, 60, 40));
+    // Deux tracés : chacun mène le flou près de lui. À droite il longe les rayures, qui restent nettes
+    img::FloatImage two = stripes();
+    img::pathBlur(two, w, h, {{{{0.05f, 0.5f}, {0.3f, 0.5f}}, 50, 0}, {{{0.9f, 0.05f}, {0.9f, 0.95f}}, 50, 0}});
+    CHECK(grey(two, 22, 40) && sharp(two, 108, 40));
 }
 
 static void testLensBlur()
