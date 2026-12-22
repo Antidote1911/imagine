@@ -197,6 +197,14 @@ QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, b
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
     QFont f = t.style.empty() ? QFont(family) : QFontDatabase::font(family, QString::fromStdString(t.style), 12);
     if (f.family().isEmpty()) f = QFont(family);
+    // Axes choisis d'une police variable ; les autres gardent la valeur du style. Une graisse choisie part du style normal :
+    // depuis un style gras, Qt épaissirait en plus les caractères
+    if (t.axis("wght") && f.weight() > QFont::Normal) {
+        f.setStyleName(QString());
+        f.setWeight(QFont::Normal);
+    }
+    for (const img::FontVariation& v : t.variations)
+        if (const auto tag = QFont::Tag::fromString(QLatin1String(v.axis))) f.setVariableAxis(*tag, v.value);
     // Corps : échelle verticale, exposant ou indice ; l'échelle horizontale par l'étirement de la police
     double size = t.size * std::max(0.01, t.vscale / 100.0);
     if (scripted(t)) size *= kScriptSize;

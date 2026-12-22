@@ -14638,6 +14638,79 @@ private slots:
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) panel->grab().save(out + QStringLiteral("/paragraphe.png"));
     }
 
+    // Axes d'une police variable : curseurs du panneau Caractère, texte redessiné, style de caractère
+    void variableFontAxes()
+    {
+#if QT_VERSION < QT_VERSION_CHECK(6, 9, 0)
+        QSKIP("QFontInfo::variableAxes : Qt 6.9");
+#else
+        QString family;
+        for (const QString& f : QFontDatabase::families()) {
+            const QStringList styles = QFontDatabase::styles(f);
+            if (!styles.contains(QStringLiteral("Regular")) || !styles.contains(QStringLiteral("Bold"))) continue;
+            const auto axes = QFontInfo(QFontDatabase::font(f, QStringLiteral("Regular"), 12)).variableAxes();
+            if (std::ranges::any_of(axes, [](const auto& a) { return a.tag().toString() == "wght" && a.minimumValue() <= 300 && a.maximumValue() >= 700; })) {
+                family = f;
+                break;
+            }
+        }
+        if (family.isEmpty()) QSKIP("aucune police variable installée");
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(600, 300, true));
+        Session* s = w.currentSession();
+        img::TextContent t;
+        t.text = "Imagine";
+        t.family = family.toStdString();
+        t.style = "Regular";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 50, 150};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        s->setActiveLayer(layer);
+        w.command(QStringLiteral("window.panel.character"))->trigger();
+        CharacterPanel* panel = w.characterPanel();
+        auto* value = panel->findChild<QDoubleSpinBox*>(QStringLiteral("axisValue_wght"));
+        auto* slider = panel->findChild<QSlider*>(QStringLiteral("axisSlider_wght"));
+        QVERIFY(value && slider && value->isVisible());
+        QCOMPARE(value->value(), 400.0); // celle du style
+        const auto ink = [&] {
+            const img::Layer& l = s->doc().layer(layer);
+            const img::Rect r = img::contentBounds(l);
+            double sum = 0;
+            for (int y = r.y; y < r.y + r.h; ++y)
+                for (int x = r.x; x < r.x + r.w; ++x) sum += l.pixels.pixel(x - l.x, y - l.y).a;
+            return sum;
+        };
+        const double regular = ink();
+        const int states = s->history().count();
+        value->setValue(700);
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(s->doc().layer(layer).text->axis("wght").value(), 700.f);
+        const double heavy = ink();
+        QVERIFY2(heavy > regular * 1.15, qPrintable(QStringLiteral("%1 %2").arg(regular).arg(heavy)));
+        // Depuis le style gras, la même graisse donne le même dessin
+        img::CharStyle bold = s->doc().layer(layer).text->firstStyle();
+        const QFont plain = textFont(bold, img::TextContent::AntiAlias::Smooth, false);
+        bold.style = "Bold";
+        QCOMPARE(textFont(bold, img::TextContent::AntiAlias::Smooth, false).weight(), plain.weight());
+        // Le style de caractère garde l'axe
+        QVERIFY(s->editTextStyles([&](img::Document& d) { return img::createTextStyle(d, false, "Lourd", *d.layer(layer).text); }, QStringLiteral("Style")));
+        QCOMPARE(s->doc().textStyles.character.front().settings.axis("wght").value(), 700.f);
+        slider->setValue(0);
+        QCOMPARE(s->doc().layer(layer).text->axis("wght").value(), static_cast<float>(value->minimum()));
+        QVERIFY(ink() < regular);
+        // Un style de police choisi reprend sa graisse
+        w.tools().setTextStyle(QStringLiteral("Bold"));
+        emit panel->changed();
+        QVERIFY(!s->doc().layer(layer).text->axis("wght"));
+        QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->style), QStringLiteral("Bold"));
+        QCOMPARE(value->value(), 700.0);
+        QVERIFY(s->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, false, "Lourd", {layer}); }, QStringLiteral("Style")));
+        QCOMPARE(s->doc().layer(layer).text->axis("wght").value(), 700.f);
+#endif
+    }
+
     void characterPanel()
     {
         MainWindow w;
@@ -27836,8 +27909,19 @@ private slots:
         d->toggleFavorite(other);
         QVERIFY(d->rows()[static_cast<size_t>(other)].favorite);
         QVERIFY(QSettings().value(QStringLiteral("type/favoriteFonts")).toStringList().contains(otherFamily));
-        d->toggleFavorite(other);
-        QVERIFY(!d->rows()[static_cast<size_t>(other)].favorite);
+        // Favorites seulement : la recherche ne garde que cette famille
+        d->findChild<QCheckBox*>(QStringLiteral("matchFontFavorites"))->setChecked(true);
+        d->waitSearch();
+        QVERIFY(!d->rows().empty());
+        for (const auto& r : d->rows()) QCOMPARE(r.family, otherFamily);
+        d->setFavoritesOnly(false);
+        d->waitSearch();
+        for (size_t i = 0; i < d->rows().size(); ++i)
+            if (d->rows()[i].family == otherFamily) {
+                d->toggleFavorite(static_cast<int>(i));
+                QVERIFY(!d->rows()[i].favorite);
+                break;
+            }
         d->reject();
         QVERIFY(!currentMatchFontDialog());
         QVERIFY(!canvas->editBox());
@@ -28020,6 +28104,9 @@ private slots:
         s->doc().layer(source).locks = img::LockPixels;
         QVERIFY(!s->contentAwareFillUnavailable().isEmpty());
         s->doc().layer(source).locks = 0;
+        s->doc().layer(source).groupLocks = img::LockAll; // groupe verrouillé (PhotoCraft #20772)
+        QVERIFY(!s->contentAwareFillUnavailable().isEmpty());
+        s->doc().layer(source).groupLocks = 0;
         QVERIFY(s->contentAwareFillUnavailable().isEmpty());
         const auto run = [&](const std::function<void(ContentAwareFillDialog*)>& finish) {
             bool seen = false;
@@ -37017,6 +37104,34 @@ private slots:
             w.setSmartFilterVisible(0, i, true);
             QCOMPARE(s->render(), image);
         }
+        // Un filtre sans calcul possible ne s'active pas, ni par la ligne ni avec toute la pile
+        {
+            const auto before = smart();
+            auto kept = std::make_shared<img::SmartObject>(*before);
+            kept->filters[0].command = "psd.unsupportedFilter";
+            kept->filters[0].visible = false;
+            s->doc().layer(0).smart = kept;
+            const int states = s->history().count();
+            QSignalSpy refused(s, &Session::refused);
+            w.setSmartFilterVisible(0, 0, true);
+            QVERIFY(!smart()->filters[0].visible);
+            auto off = std::make_shared<img::SmartObject>(*kept);
+            off->filters[0].visible = true;
+            off->filtersEnabled = false;
+            s->doc().layer(0).smart = off;
+            w.setSmartFilterVisible(0, -1, true);
+            QVERIFY(!smart()->filtersEnabled);
+            QCOMPARE(refused.count(), 2);
+            QCOMPARE(s->history().count(), states);
+            s->doc().layer(0).smart = before;
+        }
+        // Objet dynamique masqué : les transformations sont grisées (PhotoCraft #25398)
+        QAction* free = w.command(QStringLiteral("edit.freeTransform"));
+        QTRY_VERIFY(free->isEnabled());
+        s->setLayerVisible(0, false);
+        QTRY_VERIFY(!free->isEnabled() && !w.command(QStringLiteral("edit.transform.flipHorizontal"))->isEnabled());
+        s->setLayerVisible(0, true);
+        QTRY_VERIFY(free->isEnabled());
         QTimer::singleShot(20, &w, [] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);

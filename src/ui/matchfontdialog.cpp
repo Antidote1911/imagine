@@ -3,6 +3,7 @@
 #include "canvaswidget.h"
 #include "session.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFontDatabase>
@@ -135,6 +136,7 @@ constexpr size_t kCacheBytes = size_t{128} << 20;
 } // namespace
 
 Script MatchFontDialog::lastScript_ = Script::Roman;
+bool MatchFontDialog::lastFavoritesOnly_ = false;
 
 QString MatchFontDialog::tr(const char* text) { return QCoreApplication::translate("MatchFontDialog", text); }
 
@@ -146,7 +148,7 @@ QRectF MatchFontDialog::defaultBox(int width, int height)
     return {(width - bw) / 2, (height - bh) / 2, bw, bh};
 }
 
-std::vector<MatchFontDialog::Row> MatchFontDialog::rank(const mf::Coverage& cov, Script script, const std::atomic<bool>& cancel, bool& cancelled)
+std::vector<MatchFontDialog::Row> MatchFontDialog::rank(const mf::Coverage& cov, Script script, const std::atomic<bool>& cancel, bool& cancelled, bool favoritesOnly)
 {
     cancelled = false;
     const std::vector<mf::Glyph> sample = mf::sampleGlyphs(cov);
@@ -163,6 +165,7 @@ std::vector<MatchFontDialog::Row> MatchFontDialog::rank(const mf::Coverage& cov,
             cancelled = true;
             return {};
         }
+        if (favoritesOnly && !fav.contains(c.family)) continue;
         const auto key = std::pair{static_cast<int>(script), rowName(c.family, c.style)};
         std::vector<mf::Glyph> drawn;
         const std::vector<mf::Glyph>* shapes = nullptr;
@@ -199,6 +202,7 @@ MatchFontDialog::MatchFontDialog(QWidget* parent, CanvasWidget* canvas, std::fun
     setModal(false);
     setAttribute(Qt::WA_DeleteOnClose);
     script_ = lastScript_;
+    favoritesOnly_ = lastFavoritesOnly_;
     buildUi();
     if (canvas_ && session_) {
         const QRectF b = defaultBox(session_->doc().width(), session_->doc().height());
@@ -242,6 +246,13 @@ void MatchFontDialog::buildUi()
         if (!syncing_ && i >= 0) setScript(static_cast<Script>(i));
     });
     opt->addWidget(scriptCombo_, 1);
+    // Les familles marquées d'une étoile (ici ou dans une recherche précédente)
+    favoritesBox_ = new QCheckBox(tr("Favorites seulement"));
+    favoritesBox_->setObjectName(QStringLiteral("matchFontFavorites"));
+    favoritesBox_->setToolTip(tr("Ne chercher que parmi les familles favorites"));
+    favoritesBox_->setChecked(favoritesOnly_);
+    connect(favoritesBox_, &QCheckBox::toggled, this, &MatchFontDialog::setFavoritesOnly);
+    opt->addWidget(favoritesBox_);
     main->addLayout(opt);
 
     pane_ = new QStackedWidget;
@@ -360,6 +371,14 @@ void MatchFontDialog::setScript(Script s)
     if (rows_ || job_) startSearch();
 }
 
+void MatchFontDialog::setFavoritesOnly(bool on)
+{
+    if (on == favoritesOnly_) return;
+    favoritesOnly_ = lastFavoritesOnly_ = on;
+    favoritesBox_->setChecked(on);
+    if (rows_ || job_) startSearch();
+}
+
 void MatchFontDialog::search() { startSearch(); }
 
 const std::vector<MatchFontDialog::Row>& MatchFontDialog::rows() const
@@ -418,9 +437,9 @@ void MatchFontDialog::startSearch()
     job_ = std::make_unique<Job>();
     Job* job = job_.get();
     const Script script = script_;
-    job->thread = std::thread([this, job, cov = std::move(cov), hasText, script] {
+    job->thread = std::thread([this, job, cov = std::move(cov), hasText, script, favorites = favoritesOnly_] {
         auto r = std::make_shared<std::pair<bool, std::vector<Row>>>();
-        if (hasText) r->second = rank(cov, script, job->cancel, r->first);
+        if (hasText) r->second = rank(cov, script, job->cancel, r->first, favorites);
         r->first = r->first || job->cancel;
         QMetaObject::invokeMethod(this, [this, r] { finishSearch(r); }, Qt::QueuedConnection);
     });
@@ -503,6 +522,7 @@ void MatchFontDialog::showRows()
         list_->setItemWidget(item, w);
     }
     list_->setCurrentRow(selected_);
+    notFound_->setText(QStringLiteral("⚠ ") + (favoritesOnly_ ? tr("Aucune police favorite trouvée") : tr("Impossible de trouver le texte")));
     notFound_->setVisible(rows_->empty());
     ok_->setEnabled(true);
     syncing_ = false;

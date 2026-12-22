@@ -51,6 +51,26 @@ bool CharStyle::japanese() const
            (language[1] == 'a' || language[1] == 'A');
 }
 
+std::optional<float> CharStyle::axis(std::string_view tag) const
+{
+    for (const FontVariation& v : variations)
+        if (v.axis == tag) return v.value;
+    return std::nullopt;
+}
+
+void CharStyle::setAxis(std::string_view tag, std::optional<float> value)
+{
+    std::erase_if(variations, [&](const FontVariation& v) { return v.axis == tag; });
+    if (!value || tag.empty() || !std::isfinite(*value)) return;
+    const auto at = std::ranges::find_if(variations, [&](const FontVariation& v) { return v.axis > tag; });
+    variations.insert(at, {std::string(tag), *value});
+}
+
+void CharPatch::addAxis(std::string_view tag)
+{
+    if (std::ranges::find(axes, tag) == axes.end()) axes.emplace_back(tag);
+}
+
 void CharPatch::apply(CharStyle& to, double scale) const
 {
     // Une valeur inchangée à l'affichage garde celle du texte, sans l'arrondi des deux conversions
@@ -71,6 +91,8 @@ void CharPatch::apply(CharStyle& to, double scale) const
     if (fields & Sheet) to.charStyle = value.charStyle;
     if (fields & Language) to.language = value.language;
     if (fields & Digits) to.digits = value.digits;
+    if (everyAxis) to.variations = value.variations;
+    for (const std::string& tag : axes) to.setAxis(tag, value.axis(tag));
     to.styles = static_cast<uint8_t>((to.styles & ~styles) | (value.styles & styles));
     // Kana et Italiques romains ne s'écrivent que dans le texte japonais (PhotoCraft #18312)
     const uint32_t ot = to.japanese() ? openType : openType & ~(CharStyle::Hkna | CharStyle::Ital);
@@ -84,6 +106,7 @@ CharPatch CharPatch::all(const CharStyle& value)
     p.fields = 2 * Digits - 1;
     p.styles = 0xff;
     p.openType = p.stylisticSets = ~0u;
+    p.everyAxis = true;
     p.value = value;
     return p;
 }
@@ -96,6 +119,9 @@ CharPatch CharPatch::between(const CharStyle& before, const CharStyle& after)
     p.styles = before.styles ^ after.styles;
     p.openType = before.openType ^ after.openType;
     p.stylisticSets = before.stylisticSets ^ after.stylisticSets;
+    for (const CharStyle* s : {&before, &after})
+        for (const FontVariation& v : s->variations)
+            if (before.axis(v.axis) != after.axis(v.axis)) p.addAxis(v.axis);
     p.value = after;
     return p;
 }
@@ -107,6 +133,8 @@ void CharPatch::add(const CharPatch& o)
     styles |= o.styles;
     openType |= o.openType;
     stylisticSets |= o.stylisticSets;
+    everyAxis |= o.everyAxis;
+    for (const std::string& tag : o.axes) addAxis(tag);
 }
 
 std::vector<CharRun> TextContent::charRuns() const
@@ -369,6 +397,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     const bool digits = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.digits != CharStyle::Digits::AsTyped; });
     const bool languages = digits || std::any_of(all.begin(), all.end(), [](const CharRun& r) { return !r.style.language.empty(); });
     const bool ranges = all.size() > 1 || t.kern != 0 || languages;
+    const bool variations = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return !r.style.variations.empty(); });
     put32(o, digits ? 9 : languages ? 8 : ranges ? 7 : 6);
     putS(o, t.text);
     putS(o, t.family);
@@ -377,7 +406,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     for (float v : t.color) putF(o, v);
     o.push_back(static_cast<uint8_t>(t.align));
     o.push_back(static_cast<uint8_t>(t.antialias));
-    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8)));
+    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8) | (variations ? 16 : 0)));
     putD(o, t.boxW);
     putD(o, t.boxH);
     for (double v : t.m) putD(o, v);
@@ -425,6 +454,15 @@ std::vector<uint8_t> encodeText(const TextContent& t)
         put32(o, static_cast<uint32_t>(t.lists.size()));
         for (auto list : t.lists) o.push_back(static_cast<uint8_t>(list));
     }
+    // De même pour les axes des polices variables, plage par plage
+    if (variations)
+        for (const CharRun& r : all) {
+            put32(o, static_cast<uint32_t>(r.style.variations.size()));
+            for (const FontVariation& v : r.style.variations) {
+                putS(o, v.axis);
+                putF(o, v.value);
+            }
+        }
     return o;
 }
 
@@ -561,6 +599,20 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
             if (list > static_cast<uint8_t>(TextContent::List::LowerAlpha)) return std::nullopt;
             t.lists.push_back(static_cast<TextContent::List>(list));
         }
+    }
+    if (flags & 16) {
+        const auto axes = [&](CharStyle& c) {
+            const uint32_t count = u32();
+            if (!ok || count > static_cast<size_t>(end - p) / 8) return ok = false;
+            for (uint32_t i = 0; i < count && ok; ++i) {
+                const std::string tag = str();
+                c.setAxis(tag, f32());
+            }
+            return ok;
+        };
+        if (!axes(t.firstStyle())) return std::nullopt;
+        for (CharRun& r : t.runs)
+            if (!axes(r.style)) return std::nullopt;
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

@@ -15,13 +15,18 @@
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QFontInfo>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+#include <QFontVariableAxis>
+#endif
 #include <QGridLayout>
 #include <QContextMenuEvent>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QMenu>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -165,6 +170,14 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool propertie
     cRow->addStretch();
     grid->addLayout(cRow, 3, 1);
     root->addLayout(grid);
+    axesBox_ = new QWidget;
+    axesBox_->setObjectName(QStringLiteral("characterAxes"));
+    axesGrid_ = new QGridLayout(axesBox_);
+    axesGrid_->setContentsMargins(0, 0, 0, 0);
+    axesGrid_->setVerticalSpacing(properties ? 2 : 4);
+    axesGrid_->setColumnStretch(1, 1);
+    axesBox_->hide();
+    root->addWidget(axesBox_);
 
     // Boutons de style : Faux gras, Faux italique, Capitales, Petites capitales, Exposant, Indice, Souligné, Barré
     auto* styleRow = new QHBoxLayout;
@@ -493,6 +506,124 @@ void CharacterPanel::fillStyles()
     if (style_->count() == 0) style_->addItem(QStringLiteral("Regular"));
 }
 
+namespace {
+
+struct FontAxis {
+    std::string tag;
+    QString name;
+    double min = 0, start = 0, max = 0;
+};
+
+// Axes d'une police variable (Qt 6.9), avec la graisse de son style pour départ
+std::vector<FontAxis> fontAxes(const QString& family, const QString& style)
+{
+    std::vector<FontAxis> out;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    const QFont font = style.isEmpty() ? QFont(family) : QFontDatabase::font(family, style, 12);
+    const QList<QFontVariableAxis> axes = QFontInfo(font).variableAxes();
+    for (const QFontVariableAxis& a : axes) {
+        if (!(a.minimumValue() < a.maximumValue())) continue;
+        const QByteArray tag = a.tag().toString();
+        const QString name = tag == "wght"   ? CharacterPanel::tr("Graisse")
+                             : tag == "wdth" ? CharacterPanel::tr("Largeur")
+                             : tag == "opsz" ? CharacterPanel::tr("Corps optique")
+                             : tag == "slnt" ? CharacterPanel::tr("Inclinaison")
+                             : tag == "ital" ? CharacterPanel::tr("Italique")
+                             : a.name().isEmpty() ? QString::fromLatin1(tag)
+                                                  : a.name();
+        const double start = tag == "wght" ? double(font.weight()) : a.defaultValue();
+        out.push_back({tag.toStdString(), name, a.minimumValue(), std::clamp(start, double(a.minimumValue()), double(a.maximumValue())), a.maximumValue()});
+    }
+    std::ranges::sort(out, [](const FontAxis& a, const FontAxis& b) {
+        const auto rank = [](const std::string& t) { return t == "wght" ? 0 : t == "wdth" ? 1 : 2; };
+        return std::pair(rank(a.tag), a.name) < std::pair(rank(b.tag), b.name);
+    });
+#else
+    Q_UNUSED(family)
+    Q_UNUSED(style)
+#endif
+    return out;
+}
+
+constexpr int kAxisSteps = 1000;
+
+} // namespace
+
+void CharacterPanel::refreshAxes()
+{
+    const img::TextContent& t = tools_->text;
+    const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
+    const QString key = tools_->mixedText(img::CharPatch::Family) ? QString() : family + QLatin1Char('\n') + QString::fromStdString(t.style);
+    static QHash<QString, std::vector<FontAxis>> known;
+    if (!key.isEmpty() && !known.contains(key)) known.insert(key, fontAxes(family, QString::fromStdString(t.style)));
+    const std::vector<FontAxis> shown = known.value(key);
+    if (key != axesKey_) {
+        axesKey_ = key;
+        const bool same = std::ranges::equal(axes_, shown, [](const Axis& a, const FontAxis& b) { return a.tag == b.tag && a.min == b.min && a.max == b.max; });
+        if (!same) {
+            while (QLayoutItem* item = axesGrid_->takeAt(0)) {
+                if (QWidget* w = item->widget()) {
+                    w->hide();
+                    w->deleteLater();
+                }
+                delete item;
+            }
+            axes_.clear();
+            for (const FontAxis& a : shown) {
+                Axis row{a.tag, a.min, a.max, new QSlider(Qt::Horizontal), new QDoubleSpinBox};
+                const int at = static_cast<int>(axes_.size());
+                auto* label = new QLabel(a.name);
+                label->setBuddy(row.value);
+                row.slider->setObjectName(QStringLiteral("axisSlider_") + QString::fromStdString(a.tag));
+                row.value->setObjectName(QStringLiteral("axisValue_") + QString::fromStdString(a.tag));
+                row.slider->setRange(0, kAxisSteps);
+                row.slider->setTracking(false); // le texte suit au relâchement, le champ pendant le glisser
+                row.value->setRange(a.min, a.max);
+                const double span = a.max - a.min;
+                row.value->setDecimals(span > 100 ? 0 : span > 5 ? 1 : 2);
+                row.value->setSingleStep(span > 5 ? 1 : 0.05);
+                row.value->setKeyboardTracking(false);
+                for (QWidget* w : {static_cast<QWidget*>(row.slider), static_cast<QWidget*>(row.value)}) {
+                    w->setToolTip(tr("Définir l'axe « %1 » de la police variable").arg(a.name));
+                    w->setAccessibleName(a.name);
+                }
+                const auto at01 = [min = a.min, span](int v) { return min + span * v / kAxisSteps; };
+                const auto choose = [this, tag = a.tag](double v) {
+                    if (syncing_) return;
+                    tools_->setTextAxis(tag, v);
+                    refresh();
+                    emit changed();
+                };
+                connect(row.slider, &QSlider::sliderMoved, row.value, [box = row.value, at01](int v) {
+                    const QSignalBlocker b(box);
+                    box->setSpecialValueText({});
+                    box->setValue(at01(v));
+                });
+                // La valeur du champ, arrondie comme il la montre
+                connect(row.slider, &QSlider::valueChanged, this, [box = row.value, at01, choose](int v) {
+                    const double k = std::pow(10, box->decimals());
+                    choose(std::round(at01(v) * k) / k);
+                });
+                connect(row.value, &QDoubleSpinBox::valueChanged, this, choose);
+                axesGrid_->addWidget(label, at, 0);
+                axesGrid_->addWidget(row.slider, at, 1);
+                axesGrid_->addWidget(row.value, at, 2);
+                axes_.push_back(std::move(row));
+            }
+        }
+    }
+    for (size_t i = 0; i < axes_.size() && i < shown.size(); ++i) {
+        const Axis& a = axes_[i];
+        const bool mixed = tools_->mixedAxis(a.tag);
+        const double v = std::clamp(double(t.axis(a.tag).value_or(static_cast<float>(shown[i].start))), a.min, a.max);
+        const QSignalBlocker b1(a.slider), b2(a.value);
+        a.value->setSpecialValueText(mixed ? QStringLiteral(" ") : QString());
+        a.value->setValue(mixed ? a.min : v);
+        a.slider->setValue(static_cast<int>(std::lround((v - a.min) / (a.max - a.min) * kAxisSteps)));
+    }
+    axesBox_->setVisible(!axes_.empty());
+}
+
 // Réglages différents d'un caractère à l'autre : champ vide
 QString CharacterPanel::sizeText() const { return tools_->mixedText(img::CharPatch::Size) ? QString() : tools_->textUnits.format(tools_->text.size); }
 
@@ -526,6 +657,7 @@ void CharacterPanel::refresh()
         const int at = style_->findText(name);
         style_->setCurrentIndex(at >= 0 ? at : std::max(0, style_->findText(QStringLiteral("Regular"))));
     }
+    refreshAxes();
     const auto& units = tools_->textUnits;
     units.choices(size_, 2, 1296);
     units.choices(leading_, 1, 5000);

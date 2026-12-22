@@ -538,13 +538,24 @@ void MainWindow::setSmartFilterVisible(int layer, int index, bool visible)
     Session* s = idleSession();
     if (!s || layer < 0 || layer >= s->doc().layerCount() || !s->doc().layer(layer).smart) return;
     const img::SmartObject& sm = *s->doc().layer(layer).smart;
+    // Un filtre lu dans un PSD et non pris en charge ne peut pas être calculé : il ne s'active pas (PhotoCraft 172075ac56)
+    const auto refused = [&](const img::SmartFilter& f) {
+        if (f.command != "psd.unsupportedFilter") return false;
+        s->refused(tr("Le filtre dynamique « %1 » n'est pas pris en charge : Imagine ne peut pas le calculer.").arg(QString::fromStdString(f.name)));
+        emit s->layersChanged(); // l'œil du panneau revient
+        return true;
+    };
     if (index < 0) { // « Filtres dynamiques » : tous
         if (sm.filtersEnabled == visible) return;
+        if (visible)
+            for (const img::SmartFilter& f : sm.filters)
+                if (f.visible && refused(f)) return;
         s->editSmartFilters(layer, visible ? tr("Activer les filtres dynamiques") : tr("Désactiver les filtres dynamiques"),
                             [visible](img::SmartObject& o) { o.filtersEnabled = visible; });
         return;
     }
     if (index >= static_cast<int>(sm.filters.size()) || sm.filters[static_cast<size_t>(index)].visible == visible) return;
+    if (visible && sm.filtersEnabled && refused(sm.filters[static_cast<size_t>(index)])) return;
     s->editSmartFilters(layer, visible ? tr("Activer le filtre dynamique") : tr("Désactiver le filtre dynamique"),
                         [index, visible](img::SmartObject& o) { o.filters[static_cast<size_t>(index)].visible = visible; });
 }

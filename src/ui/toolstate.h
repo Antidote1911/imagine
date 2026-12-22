@@ -644,6 +644,7 @@ struct ToolState {
     img::CharPatch textMixed;  // réglages différents d'un caractère montré à l'autre : leur champ reste vide
     bool resetText = false;    // Réinitialiser les caractères : tous les réglages, même ceux que text montrait déjà
     uint32_t textChosen = 0;   // champs de textMixed choisis depuis, même à la valeur du premier caractère
+    std::vector<std::string> textChosenAxes; // de même pour les axes de police variable
     img::TextContent textDefault = text; // réglages de l'outil, pour un nouveau texte (la couleur est celle de premier plan)
     bool textIsDefault = true;           // text montre textDefault
     // Les réglages des caractères [from, to[ de t (octets) ; ceux de l'outil, au corps size
@@ -656,7 +657,9 @@ struct ToolState {
     // La famille choisie ; le style garde son nom s'il y existe, sinon Regular
     void setTextFamily(const QString& family);
     void previewTextFamily(img::TextContent& t, size_t from, size_t to, const QString& family) const;
-    void setTextStyle(const QString& style);
+    void setTextStyle(const QString& style); // retire l'axe de graisse choisi : le style donne la sienne (PhotoCraft)
+    void setTextAxis(const std::string& tag, double value);
+    bool mixedAxis(const std::string& tag) const;
     void setTextSize(double size);
     QColor textColor() const; // blanc pour des couleurs différentes (départ du sélecteur, PhotoCraft)
     void setTextColor(const QColor& c);

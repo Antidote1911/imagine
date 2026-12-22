@@ -1614,11 +1614,6 @@ void MainWindow::createDocks()
     connect(cloneDock, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setCloneSourceVisible);
     dm_->addDockWidgetFloating(cloneDock);
     cloneDock->toggleView(false);
-    const auto cloneShown = [this](bool on) {
-        for (auto* b : optionsBar_->findChildren<QToolButton*>(QStringLiteral("cloneSourceToggle"))) b->setChecked(on);
-    };
-    connect(cloneDock->toggleViewAction(), &QAction::toggled, optionsBar_, cloneShown);
-    cloneShown(!cloneDock->isClosed());
     // Outils prédéfinis : panneau flottant, fermé par défaut
     toolPresetsPanel_ = new ToolPresetList(&tools_, false);
     toolPresetsPanel_->setObjectName(QStringLiteral("toolPresetsPanel"));
@@ -5238,6 +5233,7 @@ void MainWindow::syncTextOptions()
     tools_.textUnits = units;
     const img::TextContent before = tools_.textShown;
     const uint32_t mixed = tools_.textMixed.fields;
+    const std::vector<std::string> mixedAxes = tools_.textMixed.axes;
     if (c) {
         c->showTextOptions();
     } else {
@@ -5245,7 +5241,7 @@ void MainWindow::syncTextOptions()
         tools_.showTextDefaults(tools_.textDefault.size);
     }
     // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
-    if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields) return;
+    if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedAxes == tools_.textMixed.axes) return;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
     if (characterPanel_) characterPanel_->refresh();
     if (paragraphPanel_) paragraphPanel_->refresh();
@@ -11246,6 +11242,14 @@ void MainWindow::modifySelection(int kind, const char* key, const QString& title
 
 // ---------------------------------------------------------------- transformation manuelle
 
+// Le calque actif est un objet dynamique masqué, et c'est lui que viserait une transformation
+static bool hiddenSmartTarget(const Session* s)
+{
+    if (!s || s->alphaTarget() >= 0 || s->inQuickMask()) return false;
+    const img::Layer* l = s->doc().activeLayer();
+    return l && l->smart && !l->visible && s->doc().selectedLayers().size() < 2;
+}
+
 void MainWindow::startTransform(int mode)
 {
     CanvasWidget* c = currentCanvas();
@@ -11266,6 +11270,10 @@ void MainWindow::startTransform(int mode)
             }
         if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))
             QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : les calques sont vides."));
+        return;
+    }
+    if (!c->isTransforming() && hiddenSmartTarget(c->session())) {
+        statusBar()->showMessage(tr("Cette commande n'est pas disponible : le calque visé est masqué."), 5000);
         return;
     }
     // Un calque de forme se transforme par son tracé

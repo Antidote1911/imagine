@@ -14377,6 +14377,28 @@ static void testTextRanges()
     const CharPatch p = CharPatch::between(a, b);
     t.restyle([&p](CharStyle& c) { p.apply(c); });
     CHECK(t.color[0] == 1 && t.has(CharStyle::FauxBold) && t.has(CharStyle::Underline) && t.styleAt(7).size == 24 && t.styleAt(7).has(CharStyle::Underline));
+    // Axes de police variable : étiquettes triées, seuls les axes choisis changent, et le fichier les garde
+    {
+        TextContent v = u;
+        v.setAxis("wght", 650.f);
+        v.setAxis("wdth", 80.f);
+        v.setAxis("wght", 600.f);
+        CHECK(v.variations.size() == 2 && v.variations[0].axis == "wdth" && v.axis("wght") == 600.f && !v.axis("slnt"));
+        CHECK(v.mixed(0, 11).axes.size() == 2 && v.styleAt(7).variations.empty());
+        CharStyle from = v.firstStyle(), to = from;
+        to.setAxis("wght", 300.f);
+        const CharPatch one = CharPatch::between(from, to);
+        CHECK(!one.empty() && one.axes == std::vector<std::string>{"wght"});
+        v.restyle([&](CharStyle& c) { one.apply(c); });
+        CHECK(v.styleAt(7).axis("wght") == 300.f && !v.styleAt(7).axis("wdth") && v.axis("wdth") == 80.f);
+        const auto bytes = encodeText(v);
+        CHECK(decodeText(bytes.data(), bytes.size()) == v);
+        to.setAxis("wght", std::nullopt);
+        CharPatch::between(from, to).apply(v);
+        CHECK(!v.axis("wght") && v.axis("wdth") == 80.f);
+        CharPatch::all(CharStyle{}).apply(v);
+        CHECK(v.variations.empty());
+    }
     // Fichier : les plages reviennent (version 7) ; un texte d'un seul style garde la version 6, lue par les versions d'avant
     t.restyle(6, 8, [](CharStyle& c) {
         c.family = "Inter";

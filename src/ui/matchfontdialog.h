@@ -21,6 +21,7 @@
 #include <vector>
 
 class CanvasWidget;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QListWidget;
@@ -49,6 +50,8 @@ public:
     void setBox(QRectF box); // une nouvelle boîte (au moins 6 pixels de côté) : nouvelle recherche
     Script script() const { return script_; }
     void setScript(Script s); // gardée pour la session ; nouvelle recherche si une recherche a eu lieu
+    bool favoritesOnly() const { return favoritesOnly_; }
+    void setFavoritesOnly(bool on); // case Favorites seulement : gardée pour la session, comme l'Option de texte
     void search();            // bouton Correspondance de police
     void waitSearch();        // attend la fin de la recherche (tests)
     bool searching() const { return job_ != nullptr; }
@@ -60,7 +63,7 @@ public:
     bool previewing() const { return previewing_; }
 
     // Le classement des polices installées pour une couverture (le fil de la recherche)
-    static std::vector<Row> rank(const img::matchfont::Coverage& cov, Script script, const std::atomic<bool>& cancel, bool& cancelled);
+    static std::vector<Row> rank(const img::matchfont::Coverage& cov, Script script, const std::atomic<bool>& cancel, bool& cancelled, bool favoritesOnly = false);
 
 private:
     void done(int r) override;
@@ -77,6 +80,9 @@ private:
     QPointer<Session> session_;
     std::function<void(const QString&, const QString&)> setDefaultFont_;
     static Script lastScript_;
+    static bool lastFavoritesOnly_;
+    bool favoritesOnly_ = false;
+    QCheckBox* favoritesBox_ = nullptr;
     Script script_ = Script::Roman;
     std::optional<std::vector<Row>> rows_;
     int selected_ = -1;

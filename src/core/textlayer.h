@@ -14,6 +14,13 @@
 
 namespace img {
 
+// Coordonnée d'un axe de police variable (« wght », « wdth », « opsz »…) choisie pour des caractères
+struct FontVariation {
+    std::string axis;
+    float value = 0;
+    bool operator==(const FontVariation&) const = default;
+};
+
 // Style de caractère : les réglages du panneau Caractère, pour une plage du texte
 struct CharStyle {
     std::string family; // famille de police ; vide : celle par défaut
@@ -54,6 +61,10 @@ struct CharStyle {
     enum class Digits : uint8_t { AsTyped, Western, Contextual, Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam,
                                   ArabicIndic, Persian };
     Digits digits = Digits::AsTyped;
+    // Axes choisis d'une police variable, par étiquettes croissantes ; un axe absent garde la valeur du style de police
+    std::vector<FontVariation> variations;
+    std::optional<float> axis(std::string_view tag) const;
+    void setAxis(std::string_view tag, std::optional<float> value); // sans valeur : retiré
 
     bool has(Style s) const { return styles & s; }
     bool hasFeature(OpenType f) const { return openType & f; }
@@ -69,8 +80,11 @@ struct CharPatch {
     uint32_t fields = 0;
     uint8_t styles = 0;         // bits de CharStyle::styles à prendre dans value
     uint32_t openType = 0, stylisticSets = 0;
+    std::vector<std::string> axes; // axes de CharStyle::variations à prendre dans value (absent de value : retiré)
+    bool everyAxis = false;        // tous, à la place de ceux du caractère
     CharStyle value;
-    bool empty() const { return !fields && !styles && !openType && !stylisticSets; }
+    bool empty() const { return !fields && !styles && !openType && !stylisticSets && axes.empty() && !everyAxis; }
+    void addAxis(std::string_view tag);
     // scale : celle du calque (TextContent::shownScale), value donnant les tailles montrées
     void apply(CharStyle& to, double scale = 1) const;
     // Tous les réglages de value

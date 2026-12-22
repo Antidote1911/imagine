@@ -4161,6 +4161,8 @@ QString Session::contentAwareFillUnavailable() const
     if (!l->hasPixels() || l->text || l->smart) return tr("Le calque actif n'est pas un calque de pixels.");
     if (!doc_.shown(doc_.active())) return tr("Le calque « %1 » est masqué.").arg(QString::fromStdString(l->name));
     if (l->locks & (img::LockPixels | img::LockAll)) return tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir.");
+    // Groupe verrouillé : ni le calque ni un nouveau calque du groupe ne recevraient le résultat (PhotoCraft #20772)
+    if (l->pixelsLocked()) return tr("Le groupe du calque est verrouillé : le Remplissage d'après le contenu ne peut pas y ajouter de calque.");
     if (!doc_.hasSelection() || doc_.selection().bounds().empty()) return tr("Sélectionnez ce qu'il faut retirer.");
     return {};
 }
@@ -7076,11 +7078,8 @@ bool Session::resizeLine(int i, double length, double thickness)
     const auto size = live ? img::lineFrameSize(*live) : std::nullopt;
     const auto m = live ? img::lineFrameScale(*live, length, thickness) : std::nullopt;
     if (!size || !m) {
-        const auto least = live ? img::lineFrameMinSize(*live) : std::nullopt;
-        if (size && least && length > 0 && thickness > 0 && (length < least->first || thickness < least->second)) {
-            const auto shown = [](double v) { return QLocale().toString(std::ceil(v * 100) / 100, 'f', 2); };
-            emit refused(tr("Un trait à pointes ne peut pas faire moins de %1 px de long ni %2 px d'épaisseur.").arg(shown(least->first), shown(least->second)));
-        }
+        if (const QString refusal = size && length > 0 && thickness > 0 ? lineSizeRefusal(i, length, thickness) : QString(); !refusal.isEmpty())
+            emit refused(refusal);
         return false;
     }
     if (std::abs(size->first - length) < 1e-9 && std::abs(size->second - thickness) < 1e-9) return true;

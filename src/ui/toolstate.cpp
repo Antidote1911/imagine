@@ -693,6 +693,7 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     }
     textShown = text;
     textChosen = 0;
+    textChosenAxes.clear();
     resetText = false;
     textIsDefault = false;
 }
@@ -706,6 +707,7 @@ void ToolState::showTextDefaults(float size)
     keepAllCaps_ = false;
     textShown = text;
     textChosen = 0;
+    textChosenAxes.clear();
     resetText = false;
     textIsDefault = true;
 }
@@ -732,6 +734,20 @@ void ToolState::setTextStyle(const QString& style)
 {
     text.style = style.toStdString();
     chooseText(img::CharPatch::FontStyle);
+    text.setAxis("wght", std::nullopt);
+    textChosenAxes.emplace_back("wght");
+}
+
+void ToolState::setTextAxis(const std::string& tag, double value)
+{
+    text.setAxis(tag, static_cast<float>(value));
+    textChosenAxes.push_back(tag);
+}
+
+bool ToolState::mixedAxis(const std::string& tag) const
+{
+    const auto in = [&](const std::vector<std::string>& list) { return std::ranges::find(list, tag) != list.end(); };
+    return in(textMixed.axes) && !in(textChosenAxes);
 }
 
 void ToolState::setTextSize(double size)
@@ -755,6 +771,7 @@ img::CharPatch ToolState::textChange() const
 {
     img::CharPatch p = img::CharPatch::between(textShown, text);
     p.fields |= textChosen;
+    for (const std::string& tag : textChosenAxes) p.addAxis(tag);
     if (resetText) p = img::CharPatch::all(text);
     p.value = text;
     using S = img::CharStyle;

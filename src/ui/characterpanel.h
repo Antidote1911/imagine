@@ -7,6 +7,7 @@
 #include <QString>
 #include <QWidget>
 
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,7 @@ struct ToolState;
 class QComboBox;
 class QDoubleSpinBox;
 class QFontComboBox;
+class QGridLayout;
 class QMenu;
 class QToolButton;
 
@@ -62,12 +64,24 @@ private:
     QString kerningText() const;
     QString trackingText() const;
     void fillStyles();
+    void refreshAxes(); // curseurs des axes de la police choisie, si elle est variable
 
     ToolState* tools_;
     QFontComboBox* family_ = nullptr;
     QComboBox *style_ = nullptr, *size_ = nullptr, *leading_ = nullptr, *kerning_ = nullptr, *tracking_ = nullptr, *antialias_ = nullptr,
               *language_ = nullptr, *digits_ = nullptr;
     QDoubleSpinBox *vscale_ = nullptr, *hscale_ = nullptr, *shift_ = nullptr;
+    // Axes de police variable : un curseur et un champ par axe, refaits quand les axes changent
+    struct Axis {
+        std::string tag;
+        double min = 0, max = 0;
+        class QSlider* slider = nullptr;
+        QDoubleSpinBox* value = nullptr;
+    };
+    QWidget* axesBox_ = nullptr;
+    QGridLayout* axesGrid_ = nullptr;
+    std::vector<Axis> axes_;
+    QString axesKey_;
     QToolButton* color_ = nullptr;
     QToolButton* styles_[8] = {};
     QToolButton* openType_[11] = {};
