@@ -3,6 +3,7 @@
 
 #include "brushespanel.h"
 #include "icons.h"
+#include "popupresize.h"
 #include "scaledslider.h"
 
 #include <QComboBox>
@@ -337,6 +338,11 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         b.shapeDynamics.size.control = static_cast<img::BrushControl>(control->currentData().toInt());
         if (b.shapeDynamics.size.control != img::BrushControl::Off) b.shapeDynamics.enabled = true;
     }));
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(popup);
+    menu->addAction(action);
+    // Le bord droit l'élargit, le bord bas l'agrandit ; la taille est retenue (#26408)
+    auto* resizer = new PopupResizer(menu, action, popup, QStringLiteral("brushes/pickerSize"), QSize(278, 358), QSize(200, 220));
     connect(menu, &QMenu::aboutToShow, list, [=, this] {
         const Tool t = tools_->tool;
         const bool small = t == Tool::Healing || t == Tool::SpotHealing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
@@ -368,7 +374,8 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         const int at = b.shapeDynamics.enabled ? control->findData(static_cast<int>(b.shapeDynamics.size.control)) : 0;
         control->setCurrentIndex(std::max(0, at));
         showWarning();
-        if (full) popup->setFixedSize(QSize(278, 358).expandedTo(grid->minimumSize()));
+        resizer->setEnabled(full);
+        if (full) resizer->restore();
         else {
             popup->setMinimumSize(0, 0);
             popup->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
@@ -382,9 +389,6 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     connect(list, &QTreeWidget::itemDoubleClicked, menu, [menu](QTreeWidgetItem* item) {
         if (item->data(0, Qt::UserRole).isValid()) menu->close();
     });
-    auto* action = new QWidgetAction(menu);
-    action->setDefaultWidget(popup);
-    menu->addAction(action);
     preset->setMenu(menu);
     menu->watch(popup);
     return preset;

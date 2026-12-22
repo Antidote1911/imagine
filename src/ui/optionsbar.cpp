@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "popupresize.h"
 #include "dashdialog.h"
 #include "adjustdialogs.h"
 #include "contexttaskbar.h"
@@ -255,6 +256,20 @@ QIcon artboardBackgroundIcon(const img::Artboard& shown)
 }
 
 QIcon gradientStyleIcon(img::GradientType type, QSize size) { return gradientIcon(type, Qt::black, Qt::white, size); }
+
+// Le sélecteur de formes personnalisées dans un menu : ses bords l'agrandissent, sa taille est retenue (#26408)
+static void addShapePicker(QMenu* menu, ShapePicker* picker)
+{
+    auto* frame = new QWidget;
+    auto* inside = new QVBoxLayout(frame);
+    inside->setContentsMargins(0, 0, PopupResizer::kEdge, PopupResizer::kEdge);
+    inside->addWidget(picker);
+    auto* pick = new QWidgetAction(menu);
+    pick->setDefaultWidget(frame);
+    menu->addAction(pick);
+    auto* resizer = new PopupResizer(menu, pick, frame, QStringLiteral("shapes/pickerSize"), QSize(246, 326), QSize(180, 160));
+    QObject::connect(menu, &QMenu::aboutToShow, resizer, &PopupResizer::restore);
+}
 
 OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options"), parent), tools_(tools)
 {
@@ -2258,10 +2273,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
         auto* shapesMenu = new QMenu(page.customShape);
         auto* picker = new ShapePicker(nullptr, true);
         picker->setObjectName(QStringLiteral("customShapePicker"));
-        picker->setMinimumSize(240, 320);
-        auto* pick = new QWidgetAction(shapesMenu);
-        pick->setDefaultWidget(picker);
-        shapesMenu->addAction(pick);
+        addShapePicker(shapesMenu, picker);
         page.customShape->setMenu(shapesMenu);
         // Un clic choisit la forme et laisse le sélecteur ouvert ; un double-clic, Échap ou un clic ailleurs le ferme
         connect(picker, &ShapePicker::chosen, this, [this](const img::ShapePreset& shape) {
@@ -4347,10 +4359,7 @@ QWidget* OptionsBar::framePage()
     {
         auto* menu = new QMenu(frameCustom_);
         auto* picker = new ShapePicker;
-        picker->setMinimumSize(240, 320);
-        auto* pick = new QWidgetAction(menu);
-        pick->setDefaultWidget(picker);
-        menu->addAction(pick);
+        addShapePicker(menu, picker);
         frameCustom_->setMenu(menu);
         connect(picker, &ShapePicker::chosen, this, [this, menu](const img::ShapePreset& shape) {
             tools_->frame.s.custom = shape;

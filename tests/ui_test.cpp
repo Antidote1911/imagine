@@ -46725,6 +46725,70 @@ private slots:
         QCOMPARE(w.tools().stampPattern().name, img::builtinPatterns()[0].items[1].name);
     }
 
+    // Le bord droit d'un sélecteur l'élargit, sans bouger son bord gauche ; la taille est retenue (PhotoCraft #26408)
+    void pickerResize()
+    {
+        for (const char* key : {"brushes/pickerSize", "shapes/pickerSize"}) QSettings().remove(QLatin1String(key));
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(200, 200, true);
+        const auto drag = [](QWidget* edge, QPoint by) {
+            const QPointF from(2, 2), to = from + by;
+            QTest::mousePress(edge, Qt::LeftButton, {}, from.toPoint());
+            QMouseEvent move(QEvent::MouseMove, to, edge->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(edge, &move);
+            QTest::mouseRelease(edge, Qt::LeftButton, {}, from.toPoint());
+        };
+        const auto check = [&](QToolButton* button, const char* key) {
+            auto* menu = button->menu();
+            menu->popup(w.mapToGlobal(QPoint(20, 40)));
+            QTRY_VERIFY(menu->isVisible());
+            auto* right = menu->findChild<QWidget*>(QStringLiteral("popupRightEdge"));
+            QVERIFY(right && right->isVisible());
+            QWidget* content = right->parentWidget();
+            const int left = menu->x(), width = content->width(), height = content->height(), outer = menu->width();
+            drag(right, QPoint(120, 40));
+            QCOMPARE(content->size(), QSize(width + 120, height));
+            QCOMPARE(menu->width(), outer + 120);
+            QCOMPARE(menu->x(), left);
+            drag(menu->findChild<QWidget*>(QStringLiteral("popupBottomEdge")), QPoint(50, 30));
+            QCOMPARE(content->size(), QSize(width + 120, height + 30));
+            menu->close();
+            QCOMPARE(QSettings().value(QLatin1String(key)).toSize(), content->size());
+            const QSize kept = content->size();
+            menu->popup(w.mapToGlobal(QPoint(20, 40)));
+            QTRY_VERIFY(menu->isVisible());
+            QCOMPARE(content->size(), kept);
+            // Jamais plus petit que son contenu, ni hors de l'écran
+            drag(right, QPoint(-5000, 0));
+            QVERIFY(content->width() >= 180 && content->width() < width + 120);
+            drag(right, QPoint(9000, 0));
+            QVERIFY(menu->geometry().right() <= menu->screen()->availableGeometry().right() + 4);
+            menu->close();
+            QSettings().remove(QLatin1String(key));
+        };
+        w.setTool(Tool::Brush);
+        QToolButton* brush = nullptr;
+        for (auto* b : w.findChild<OptionsBar*>()->findChildren<QToolButton*>(QStringLiteral("brushPresetButton")))
+            if (b->isVisible()) brush = b;
+        QVERIFY(brush);
+        check(brush, "brushes/pickerSize");
+        if (QTest::currentTestFailed()) return;
+        w.setTool(Tool::CustomShape);
+        check(w.findChild<QToolButton*>(QStringLiteral("customShapeButton")), "shapes/pickerSize");
+        if (QTest::currentTestFailed()) return;
+        // Le sélecteur compact des outils à forme ronde garde la taille de son contenu
+        w.setTool(Tool::Healing);
+        for (auto* b : w.findChild<OptionsBar*>()->findChildren<QToolButton*>(QStringLiteral("brushPresetButton")))
+            if (b->isVisible()) brush = b;
+        brush->menu()->popup(w.mapToGlobal(QPoint(20, 40)));
+        QTRY_VERIFY(brush->menu()->isVisible());
+        QVERIFY(!brush->menu()->findChild<QWidget*>(QStringLiteral("popupRightEdge"))->isVisible());
+        brush->menu()->close();
+    }
+
     // Sélecteur de formes, barre et canevas (PhotoCraft #25070 à #25072, #25074 et #25075).
     void brushPickerInteraction()
     {
