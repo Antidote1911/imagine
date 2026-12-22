@@ -18,7 +18,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.35.0](https://github.com/Antidote1911/imagine/releases/tag/v0.35.0)
-correspond à `2b6979b` et inclut les travaux jusqu’à la série 147.
+correspond à `62f89ff` et inclut les travaux jusqu’à la série 147.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50877667440)
 a construit, testé et publié les paquets Linux et Windows de cette version.
 La version 0.36.0 est préparée pour les séries 148 à 161.
@@ -41,6 +41,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 
 - [x] Paramètres de forme selon l’outil, cadres polygonaux, protections du
       Traitement par lots et Sélection rapide. Vérifications en série 165.
+
+- [x] Assemblage des liens imbriqués, noms des importations dans l’historique,
+      Créer un polygone et repères d’impression. Vérifications en série 166.
 
 ### Version 0.36.0
 
@@ -381,9 +384,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
       copie. Un seul choix et une seule annulation pour toutes les occurrences intactes.
       La copie partagée d’Imagine survit au réenregistrement des liens dans Photoshop.
       Si Photoshop refuse de réenregistrer un ancien lien créé par Imagine (erreur −32005),
-      ouvrir le fichier dans une version qui inclut `16c0300` et en enregistrer une copie.
+      ouvrir le fichier dans une version qui inclut `3a7aff6` et en enregistrer une copie.
       Cette correction est postérieure à la 0.29.0.
-- [x] Contrôles sur `16c0300`. Les 567 tests d’interface passent, ainsi que les tests
+- [x] Contrôles sur `3a7aff6`. Les 567 tests d’interface passent, ainsi que les tests
       du moteur avec 446 PSD et PSB. Les essais ciblés sur les liens et les TIFF passent
       sous AddressSanitizer et UndefinedBehaviorSanitizer.
 
@@ -2426,7 +2429,7 @@ correspond à un pas qui dépasse la mire dans les deux axes. Deux passages ne s
 pour déterminer la variabilité maximale d’un effet aléatoire.
 
 Le 21 décembre 2026, sur la mire couleur et les deux passages de la série 6, les 18 effets
-variables ont été mesurés avec le moteur de `8495fb0`. Pour les tons, Papier gaufré (74,32),
+variables ont été mesurés avec le moteur de `1a18c3c`. Pour les tons, Papier gaufré (74,32),
 Réticulation (52,45), Vitrail (41,15) et Effet mosaïque (37,03) présentent les plus grands écarts.
 Pour le contraste à un pixel, Craie/Fusain arrive en tête (30,64). La Plume calligraphique
 a un écart par pixel de 82,01, mais un écart de contraste à un pixel de 0,64 pour une variation
@@ -2536,7 +2539,7 @@ do
 done
 ```
 
-Le 20 décembre 2026, sur les 384 comparaisons avec le commit `9317384`, 378 écarts diminuent.
+Le 20 décembre 2026, sur les 384 comparaisons avec le commit `1cbe335`, 378 écarts diminuent.
 Les trois essais sans relief restent identiques. Le placement du grain du grès diffère de la
 référence et l’écart augmente de 4,31 à 5,34 niveaux selon la mire. Sur un aplat gris à 126,
 l’écart-type du grès passe de 2,14 à 17,78 contre 17,96 dans Photoshop. La corrélation entre deux
@@ -2573,7 +2576,7 @@ do
 done
 ```
 
-Le 20 décembre 2026, par rapport à `cb26840`, l’écart RVB moyen au réglage initial sur la mire
+Le 20 décembre 2026, par rapport à `edfc90c`, l’écart RVB moyen au réglage initial sur la mire
 couleur passe de 16,15 à 0 pour Diagonales et de 15,26 à 0 pour Contour lumineux. Les 132 rendus
 de Diagonales et les 128 de Contour lumineux sont identiques aux PNG de référence, y compris
 aux bords. Ce résultat porte sur les mires RVB opaques en 8 bits. Les essais incluent les
@@ -2613,7 +2616,7 @@ done
 
 Le 20 décembre 2026, sur la mire couleur en RVB 8 bits au réglage initial, l’écart moyen
 par rapport à Photoshop passe de 7,05 à 0 pour Contour accentué, de 10,69 à 0 pour Croisillons
-et de 9,87 à 0 pour Couteau à palette par rapport à `b5fcee2`. Les 152, 144 et 140 comparaisons
+et de 9,87 à 0 pour Couteau à palette par rapport à `28c5a8b`. Les 152, 144 et 140 comparaisons
 respectives donnent les mêmes pixels, y compris au bord du document. Contour accentué et
 Couteau à palette tiennent compte de l’arrondi de la teinte et de la saturation de la galerie.
 Croisillons accentue chaque passage avant de tracer le suivant. Couteau à palette tranche
@@ -2629,7 +2632,7 @@ dossiers `refs-` de cet essai. La seconde exécution a terminé les quatre mires
 six codes de pinceau explicites. Vérifier `Succes` et les 185 PNG, original compris.
 
 Le 21 décembre, les 148 essais de Barbouillage font passer l’écart moyen de 18,11 à 7,15
-sur 255 par rapport à `b5fcee2`. La brosse Simple au réglage initial passe de 10,86 à 0 sur
+sur 255 par rapport à `28c5a8b`. La brosse Simple au réglage initial passe de 10,86 à 0 sur
 la mire couleur. Dans Photoshop 28.1 sous Wine, les appels directs `PntD` et la galerie
 `GEfc` produisent les mêmes pixels aux tailles 1, 8, 15, 32 et 50, bien que `BrsS` change
 dans le PSD. Sur 27 essais, l’écart augmente. La série 15 a identifié la cause. Photoshop
@@ -2697,7 +2700,7 @@ do
 done
 ```
 
-Par rapport à `371afe6`, sur les quatre premières mires, l’écart RVB moyen sur 255 passe de
+Par rapport à `347d334`, sur les quatre premières mires, l’écart RVB moyen sur 255 passe de
 14,73 à 11,98 pour Découpage et de 14,68 à 0 pour Pinceau à sec. Pour ce dernier, les 35 essais
 sur les coins et les 43 de la série complémentaire sont également identiques au pixel près.
 Pour Découpage au réglage initial, l’écart passe de 14,97 à 6,42 sur la mire couleur et de
@@ -2726,7 +2729,7 @@ do
 done
 ```
 
-Par rapport à `e93d422`, l’écart RVB moyen de Scintillement à la taille 8 passe de 18,67 à 0
+Par rapport à `228dd6c`, l’écart RVB moyen de Scintillement à la taille 8 passe de 18,67 à 0
 sur 255 pour les 205 essais. Les 175 autres essais à la taille 8 restent identiques. Les 40
 rendus Photoshop aux tailles 1, 2, 4, 10, 19, 32, 49 et 50 reproduisent ceux de la taille 8
 sous Wine. Sur ces essais, l’écart moyen d’Imagine passe de 24,83 à 16,18. Seule la mire des
@@ -2756,7 +2759,7 @@ done
 "$papier/mesurer-couleurs" "$sortie/papier-couleurs" > "$sortie/papier-couleurs.csv"
 ```
 
-Par rapport à `ead0882`, les 375 essais des cinq mires passent de 103,83 à 18,47 sur 255 en
+Par rapport à `57b90db`, les 375 essais des cinq mires passent de 103,83 à 18,47 sur 255 en
 écart RVB moyen. Les 140 essais sans grain sont exacts. Sur les 235 essais avec grain, l’écart
 des histogrammes passe de 90,59 à 0,09. Les écarts de contraste tombent à 0,08, 0,11 et 0,09
 aux pas de 1, 4 et 16 pixels. Ces quatre mesures progressent sur les 375 essais. L’écart par
@@ -2802,7 +2805,7 @@ Barbouillage parcourt les 50 diamètres pour Simple à netteté nulle et Scintil
 Les cinq premières brosses sont aussi mesurées à la netteté 7 avec sept tailles. Pour
 le premier passage, prendre les quatre cinquièmes de l’effectif entier avant de choisir
 le dernier ton conservé. Cela décale le rang d’une unité pour 19 diamètres. Par rapport à
-`2034803` mesuré sur ces références corrigées, les 190 écarts disparaissent et les 485
+`3c9d967` mesuré sur ces références corrigées, les 190 écarts disparaissent et les 485
 autres rendus restent identiques. Les 675 comparaisons concordent au pixel près.
 
 Sur les deux filtres dynamiques, Imagine passe le diamètre de 8 à 18 et le niveau du premier
@@ -2825,7 +2828,7 @@ voisins. Imagine conserve le même grain au recalcul. Les essais de référence 
 corrigées sont dans `build/photocraft-1220/serie15/niveaux-*`. Écarter les dossiers `images-*`
 qui utilisent les anciennes clés de niveau.
 
-Sur les 82 réglages des cinq mires, par rapport à `cafc57d`, les 410 écarts d’histogrammes
+Sur les 82 réglages des cinq mires, par rapport à `b369385`, les 410 écarts d’histogrammes
 diminuent. Les écarts de contraste à 1, 4 et 16 pixels passent respectivement de 19,66, 26,35
 et 26,75 à 1,70, 2,20 et 1,65. L’écart par pixel passe de 74,43 à 44,08. Il augmente dans
 18 cas, surtout sur la mire couleur à la densité 25 et aux niveaux 0 et 25 (+10,83).
@@ -2854,7 +2857,7 @@ do
 done
 ```
 
-Vitrail, par rapport à `2c0daa3`. Sur les cinq mires, l’écart moyen des histogrammes passe
+Vitrail, par rapport à `599a6a6`. Sur les cinq mires, l’écart moyen des histogrammes passe
 de 33,72 à 10,58 sur 255. Les écarts de contraste à 1, 4 et 16 pixels passent de 4,07, 12,86
 et 16,82 à 0,77, 1,83 et 3,29. L’écart par pixel passe de 61,27 à 53,66 mais augmente dans
 86 cas. Sur les 20 histogrammes en retrait, neuf sont à la taille 50 et sept à la taille 35.
@@ -2863,14 +2866,14 @@ mire couleur, l’écart des histogrammes passe de 40,81 à 2,66. Sur les 108 va
 blanc sans éclairage, il passe de 42,49 à 2,12. Les 35 essais complémentaires couvrent les
 20 épaisseurs de joint et les 15 dernières tailles de cellule.
 
-Patchwork, par rapport à `0af71f3`. Sur les cinq mires et les 56 réglages, l’écart par pixel
+Patchwork, par rapport à `cdeebe6`. Sur les cinq mires et les 56 réglages, l’écart par pixel
 passe de 57,21 à 16,24 et celui des histogrammes de 33,20 à 2,35 sur 255. Les 280 résultats
 progressent pour ces deux mesures. Aux distances de 1, 4 et 16 pixels, les écarts de contraste
 passent de 9,63, 20,45 et 14,76 à 2,33, 3,71 et 2,05. Ils augmentent respectivement dans 14,
 8 et 5 cas. La plus petite taille garde le plus d’écart. La variation de hauteur des carrés
 est calculée par Imagine et reste stable quand on se déplace dans l’image.
 
-Effet mosaïque, par rapport à `3e84720`. Sur les cinq mires et les 53 réglages, l’écart moyen
+Effet mosaïque, par rapport à `00880f6`. Sur les cinq mires et les 53 réglages, l’écart moyen
 des histogrammes baisse pour chaque essai, de 35,86 à 0,56 sur 255 en moyenne. Les différences
 de contraste à 1, 4 et 16 pixels passent de 7,51, 12,97 et 13,93 à 0,49, 0,81 et 0,65. Deux
 essais reculent à 16 pixels. L’écart par pixel passe de 50,60 à 21,02 et augmente dans neuf
@@ -2908,20 +2911,20 @@ do
 done
 ```
 
-Craie/Fusain, par rapport à `808ffd3`. Sur les 380 comparaisons, l’écart moyen par pixel
+Craie/Fusain, par rapport à `b7231d0`. Sur les 380 comparaisons, l’écart moyen par pixel
 passe de 52,77 à 8,01 et celui des histogrammes de 34,80 à 1,41 sur 255. Les deux mesures
 progressent pour chaque essai. Les écarts de contraste à 1, 4 et 16 pixels passent de 24,59,
 29,15 et 25,72 à 1,24, 1,19 et 0,53. Deux cas reculent à 1 pixel et quatre à 4 pixels.
 La craie et le fusain suivent des diagonales opposées. La position des traits et leur
 étalement sur les textures fines diffèrent encore.
 
-Grain photo, par rapport à `c3340c7`. Les 125 essais sans grain sont identiques au pixel
+Grain photo, par rapport à `0a3b869`. Les 125 essais sans grain sont identiques au pixel
 près. Sur les 265 essais avec grain, l’écart moyen des histogrammes passe de 24,18 à 0,12
 sur 255 et l’écart par pixel de 34,76 à 18,64. Trois écarts par pixel augmentent avec une
 intensité de 1 et une zone de lumière de 0. Sur la mire couleur au réglage initial, l’écart
 par pixel est de 9,29 contre 9,27 entre deux rendus de Photoshop.
 
-Lueur diffuse, par rapport à `9bd4620`. L’écart par pixel passe de 34,02 à 7,21 et celui
+Lueur diffuse, par rapport à `9dcc583`. L’écart par pixel passe de 34,02 à 7,21 et celui
 des histogrammes de 30,06 à 0,06 sur 255. Les 125 rendus sans grain sont identiques au pixel
 près. Sur les 270 rendus avec grain, tous progressent pour les histogrammes et les trois
 contrastes. Onze écarts par pixel augmentent, notamment quand l’intensité de la lueur est nulle.
@@ -2974,7 +2977,7 @@ do
 done
 ```
 
-Par rapport à `f60ea20`, l’écart relatif moyen du nombre de cellules passe de 22,38 % à 4,66 %
+Par rapport à `300f5c5`, l’écart relatif moyen du nombre de cellules passe de 22,38 % à 4,66 %
 sur les 50 décomptes. Il baisse à chacune des cinq dimensions. Les 65 essais sur fond blanc
 au-delà de la taille 40 passent de 0,70 à 0,49 sur 255 pour les histogrammes, avec 21 reculs.
 Les 52 essais en couleur passent de 11,75 à 11,03, avec 28 reculs. Les différences de contraste
@@ -3009,7 +3012,7 @@ do
 done
 ```
 
-Contour encré, par rapport à `37f7f77`. L’écart moyen par canal passe de 10,47 à zéro sur
+Contour encré, par rapport à `2584c2e`. L’écart moyen par canal passe de 10,47 à zéro sur
 les 230 rendus principaux. Les 138 rendus des trois petites images et les 14 essais sur gris
 correspondent aussi au pixel près. Le choix de la diagonale dépend de l’étendue des gris
 sur 3 × 3 pixels, lissée sur 3 × 3. La couronne extérieure intervient dans le lissage avant
@@ -3017,7 +3020,7 @@ de prolonger le masque jusqu’au bord de l’accentuation. Les seuils de noir e
 retirent chacun un nombre entier de pixels à leur extrémité de l’histogramme. Les 297 rendus
 de Diagonales sur les neuf mires de la série 9 restent identiques à ceux de Photoshop.
 
-Sumi-e, par rapport à `43feb44`. L’écart moyen par canal passe de 10,66 à zéro sur les
+Sumi-e, par rapport à `7e3d856`. L’écart moyen par canal passe de 10,66 à zéro sur les
 275 rendus principaux. Les 165 rendus des trois petites images et les 24 sur les mires de gris
 et de traits obliques sont exacts. La pression dépend du trait avant correction du contraste.
 Elle agit entre deux lissages, avec deux changements de pente aux positions 5 et 7. Le retour
@@ -3058,7 +3061,7 @@ do
 done
 ```
 
-Plâtre, par rapport à `0f4cc60`. L’écart moyen par canal passe de 9,25 à zéro sur les 260
+Plâtre, par rapport à `4701800`. L’écart moyen par canal passe de 9,25 à zéro sur les 260
 rendus principaux. Les 156 rendus des petites images et les 48 essais sur les formes, dont
 16 en couleur, sont aussi identiques au pixel près. Le contour s’étend d’un pixel vers la
 droite et le bas. Chaque axe de l’éclairage fait au moins 255 intervalles. La projection
@@ -3070,7 +3073,7 @@ La lumière du PSD dynamique de la série 6 passe de droite à bas droite. La re
 en .imagine, PSD et PSB conserve le rendu et le réglage. Après réinitialisation dans
 Photoshop, le PNG correspond à l’original et au composite du PSD réenregistré.
 
-Tampon, par rapport à `64c7c18`. L’écart moyen par canal passe de 8,15 à zéro sur les 315
+Tampon, par rapport à `96d2d2d`. L’écart moyen par canal passe de 8,15 à zéro sur les 315
 rendus principaux. Les 189 rendus des petites images, les 78 essais sur les formes et les 51
 positions de la balance sur la mire d’encrage sont identiques au pixel près. La mire couvre
 les 256 gris, des marches de différentes hauteurs, des points isolés et des traits fins.
@@ -3111,7 +3114,7 @@ do
 done
 ```
 
-Par rapport à `55c8266`, l’écart moyen par canal sur les cinq grandes mires passe de
+Par rapport à `754a0b2`, l’écart moyen par canal sur les cinq grandes mires passe de
 0,47 à zéro pour Bas-relief et de 0,17 à zéro pour Emballage plastique. Les 502 rendus
 de Bas-relief et les 432 d’Emballage plastique correspondent à Photoshop au pixel près.
 Les 416 rendus de Plâtre des cinq grandes et des trois petites mires restent identiques.
@@ -3161,7 +3164,7 @@ do
 done
 ```
 
-Par rapport à `1e55f93`, l’écart moyen par canal sur les cinq grandes mires passe de
+Par rapport à `2f835a1`, l’écart moyen par canal sur les cinq grandes mires passe de
 14,70 à zéro pour Fusain et de 16,95 à zéro pour Crayon de couleur. Les 600 rendus
 de Fusain et les 682 de Crayon de couleur sont identiques au pixel près. Ces nombres
 incluent les 101 positions de la balance, 50 combinaisons supplémentaires de détail
@@ -3227,7 +3230,7 @@ do
 done
 ```
 
-Par rapport à `82d3c49`, l’écart moyen par canal sur les cinq grandes mires passe de
+Par rapport à `eb5533d`, l’écart moyen par canal sur les cinq grandes mires passe de
 21,38 à zéro pour Chrome et de 3,93 à zéro pour Motif de demi-teintes. Les 968 rendus
 de Chrome et les 1 341 de Motif de demi-teintes correspondent à Photoshop au pixel près.
 
@@ -3284,7 +3287,7 @@ ton le plus clair sur neuf fixe l’ombre. Le point blanc écarte 1 % des pixels
 noir avance de huit centiles par cran. La teinte vient du dépôt.
 
 Sur les cinq grandes mires, l’écart moyen par canal d’Aquarelle passe de 8,68 sur 255
-dans `3d536d7` à zéro. Les 774 comparaisons RVB 8 bits et les 218 contrôles de Pinceau
+dans `8cfebed` à zéro. Les 774 comparaisons RVB 8 bits et les 218 contrôles de Pinceau
 à sec correspondent à Photoshop au pixel près. Le PSD dynamique de la série 8 conserve
 son rendu en .imagine, PSD et PSB après passage des ombres de 1 à 5. Le retour à 1
 dans Photoshop retrouve l’image initiale.
@@ -3293,7 +3296,7 @@ Fresque accentue les écarts avec les quatre voisins directs et retient le minim
 2 × 2 pixels. Les deux seuils de contraste écartent chacun 20 % des valeurs de la partie
 visible. Le lissage sur 5 × 5 précède le dépôt de Pinceau à sec. Seule la valeur change,
 la teinte et la saturation proviennent du pixel d’origine. L’écart moyen par canal sur
-les cinq grandes mires passe de 14,25 sur 255 dans `2f4420f` à zéro. Les 750 rendus RVB
+les cinq grandes mires passe de 14,25 sur 255 dans `447c1b5` à zéro. Les 750 rendus RVB
 8 bits sont identiques au pixel près, y compris les coins du carré de 20 × 20.
 Le PSD dynamique de la série 8 conserve le détail réglé à 4 en .imagine, PSD et PSB.
 En revenant à 8 dans Photoshop, le PNG et le composite retrouvent l’image initiale.
@@ -3339,7 +3342,7 @@ le deuxième gris le plus clair sur neuf. Le gain de 20 % intervient avant la pr
 accentuation, puis après la seconde. Chaque moyenne sur 2 × 2 relit la marge de l’image.
 
 Dans les 405 essais principaux à densité nulle, l’écart moyen par canal passe de 10,77
-sur 255 dans `388b1d4` à zéro. Les 100 rendus de formes, les mires de couples et de papier,
+sur 255 dans `f361d7c` à zéro. Les 100 rendus de formes, les mires de couples et de papier,
 les neuf essais en couleur et les 58 contrôles de la série 15 portent le total à 574
 comparaisons identiques au pixel près. Les couleurs de premier plan et d’arrière-plan sont
 celles de la série 20. Sur le PSD de la série 15, le niveau de premier plan réglé à 18
@@ -3354,7 +3357,7 @@ servent à estimer la courbe de couverture. À densité maximale quelques trous 
 visibles. Les positions dépendent des coordonnées du document dans Imagine et changent
 à chaque calcul dans Photoshop.
 
-Sur les 105 essais principaux par rapport à `bc9bfe6`, l’écart d’histogramme passe de
+Sur les 105 essais principaux par rapport à `599e666`, l’écart d’histogramme passe de
 3,88 à 0,39 sur 255. Les écarts de contraste à 1, 4 et 16 pixels passent de 2,52 à 0,15,
 de 2,90 à 0,23 et de 2,18 à 0,23. Ils augmentent respectivement dans 5, 2 et 1 cas.
 Pour les 25 rendus aux niveaux 0 et 25, l’écart d’histogramme passe de 3,59 à 0,35.
@@ -3673,7 +3676,7 @@ les plus marqués, même entre deux sommets régulièrement espacés. Les aplats
 couleur moyenne des pixels couverts après simplification, puis un lissage sur les quatre
 voisins directs adoucit les bords.
 
-Par rapport à `da5f4f2`, les 175 comparaisons de la série 12 progressent. L’écart RVB moyen
+Par rapport à `89d01b2`, les 175 comparaisons de la série 12 progressent. L’écart RVB moyen
 sur 255 passe de 11,98 à 0,67 sur les quatre premières mires, de 21,40 à 0,67 sur les 17 cas
 auparavant en retrait et de 14,43 à 3,58 sur la mire de coins. Les 297 rendus de la nouvelle
 grille progressent aussi, de 14,91 à 0,67 en moyenne. Certains réglages sont communs aux deux
@@ -3743,7 +3746,7 @@ done
 "$banc/mesurer" "$sortie"/ref-{Formes,Fractions,Contours,Tailles,Variantes,Precision}     "$sortie"/{masques,contours,grands-contours} > "$sortie/masques-et-contours.csv"
 ```
 
-Par rapport à `5bba9df`, les 17 masques de densité non nulle progressent en écart moyen
+Par rapport à `79ef216`, les 17 masques de densité non nulle progressent en écart moyen
 et les trois essais à densité nulle donnent les mêmes pixels. Sur l’ellipse de la série 5,
 à 100 %, 178 pixels diffèrent au lieu de 1 022 et l’écart maximal passe de 9 à 3 sur 255.
 À 60 %, 104 pixels diffèrent au lieu de 879. À 100 % sur les quatre nouvelles mires,
@@ -3783,7 +3786,7 @@ done
 Les 250 épaisseurs extérieures de 1 à 250 px, les 52 épaisseurs aux trois positions
 et les 19 essais sur fond transparent donnent les mêmes pixels prémultipliés que Photoshop,
 soit 425 comparaisons. Les 13 variantes de formes de la série 35 sont aussi identiques.
-Par rapport à `476ae05`, sur la mire avec ombre de la série 5, l’écart maximal à 70 px
+Par rapport à `df98bf9`, sur la mire avec ombre de la série 5, l’écart maximal à 70 px
 passe de 8 à 0 sur 255. Il reste au plus 2 sur les 16 réglages avec ombre. Les 50 retours
 de la série 35 conservent leurs images après les passages par Imagine, PSD et PSB.
 
@@ -3877,7 +3880,7 @@ done
 ```
 
 Photoshop 28.1, trois positions de contour, quatre opérations et huit paires de formes.
-Par rapport à `b39730e`, 40 comparaisons s’améliorent, 56 sont inchangées. L’écart absolu
+Par rapport à `f466b8e`, 40 comparaisons s’améliorent, 56 sont inchangées. L’écart absolu
 moyen passe de 10,58 à 0,042 sur 255. Les 48 paires de rectangles à coordonnées entières
 correspondent au pixel près. Il reste localement jusqu’à 129 sur 255 après soustraction
 de deux ellipses avec contour extérieur. Sur les 15 000 combinaisons de deux à six polygones,
@@ -3908,7 +3911,7 @@ RECT=1 "$banc/mesurer" lecture "$serie"/controle-*/retour.psd > "$serie/rectangl
 
 Six épaisseurs de 1 à 22 px, sept formes et trois positions. Sur les 126 références
 Photoshop 28.1 et les 96 de la série 39, l’écart cumulé baisse de 39 % par rapport à
-`ffec199`. 145 comparaisons progressent, 63 restent identiques et 14 régressent,
+`2e92122`. 145 comparaisons progressent, 63 restent identiques et 14 régressent,
 surtout sur des ellipses à trait centré. Les mires initiales ont montré que Photoshop
 arrondit les rectangles de type 1 au pixel. Enregistrer un rectangle fractionnaire comme
 un tracé libre de type 4 préserve les quatre bords dans le masque. Sur les quatre retours
@@ -5508,7 +5511,7 @@ Dans les autres cas, la première est la table composite.
   budget. Les réductions se calculent par lots. Les répétitions d’un motif
   gardent leurs tuiles jusqu’au dessin. Quand la tuile d’origine n’est plus
   en mémoire, le pointeur du pinceau lit le contraste sur la réduction affichée.
-- Comparaison avec la version `692f0b7` sur 400 demandes d’affichage, après retouches
+- Comparaison avec la version `44c25eb` sur 400 demandes d’affichage, après retouches
   et changements de filtre. Les 1 020 tuiles visibles sont identiques.
   Essais avec deux tuiles de cache, des bords impairs et des zones transparentes.
   Vérification de 768 tuiles dans une même vue en mode Aperçu du motif.
@@ -5590,6 +5593,20 @@ Dans les autres cas, la première est la table composite.
   destination n’est retenu qu’après un traitement réussi.
 - Correspondance de la couleur : les cases de sélection validées sont retenues.
 - Contrôle : `core_test` et les 14 parties de `ui_test` passent.
+
+**Série 166.** Importation, assemblage et impression : cinquième partie des changements de PhotoCraft.
+
+- Assemblage : les fichiers liés à l’intérieur des objets incorporés sont copiés aussi,
+  jusqu’à huit niveaux (#14081). Le dossier s’appelle « Dossier nom du document » (#13098).
+- Historique : « Importer et incorporer un objet dynamique », « Importer et lier un objet
+  dynamique » ou « Importer une image » (#14106). La mise à jour automatique d’un fichier
+  lié s’appelle « Mettre à jour les objets dynamiques » (#14117).
+- Créer un polygone part de la taille du polygone actif. Contour part toujours de la
+  couleur de premier plan (#26645).
+- Impression : barres des repères au centre et deux mires en étoile (#14141).
+- Masques : Tout verrouiller refuse Densité et Contour progressif. Propriétés : note
+  « Aucune option pour Négatif ».
+- Contrôle : `core_test` et les 16 parties de `ui_test` passent.
 
 ### PSD et PSB, ce qui reste
 

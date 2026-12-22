@@ -613,6 +613,9 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
                                            linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
                                            linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &doc.color);
     };
+    // L'état porte le nom de ce qui est créé (PhotoCraft #14106)
+    const bool smart = linked || prefs_.alwaysCreateSmartObjectsWhenPlacing;
+    const QString label = linked ? tr("Importer et lier un objet dynamique") : tr("Importer et incorporer un objet dynamique");
     // Le contenu d'un cadre est toujours un objet dynamique. Un cadre vide entièrement verrouillé
     // laisse l'image incorporée à côté, sauf si c'est un groupe qui le verrouille (PhotoCraft).
     int f = frame ? -1 : img::frameOf(doc, doc.active());
@@ -646,12 +649,11 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
                     }
                     return true;
                 },
-                linked ? tr("Importer et lier") : filled ? tr("Remplacer le contenu du cadre") : tr("Importer et incorporer"));
+                linked ? label : filled ? tr("Remplacer le contenu du cadre") : label);
             return;
         }
     }
     const int dw = doc.width(), dh = doc.height();
-    const bool smart = linked || prefs_.alwaysCreateSmartObjectsWhenPlacing;
     // Une source plus dense conserve ses dimensions physiques (#14105). Seule une image
     // encore trop grande à cette échelle est réduite pour tenir sur la page.
     const double base = doc.resolution > 0 && c->resolution > doc.resolution && std::isfinite(c->resolution) ? doc.resolution / c->resolution : 1.0;
@@ -671,7 +673,7 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
     const double tx = offset(center.x() - cw * k / 2), ty = offset(center.y() - ch * k / 2);
     img::Layer placed = place({k, 0, 0, k, tx, ty});
     if (!smart) placed.smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
-    s->stagePlacement(std::move(placed), onSelection, linked ? tr("Importer et lier") : tr("Importer et incorporer"));
+    s->stagePlacement(std::move(placed), onSelection, smart ? label : tr("Importer une image"));
     const QRectF box(tx, ty, cw * k, ch * k);
     if (prefs_.skipTransformWhenPlacing || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box))
         s->finishPlacement(true);
@@ -877,7 +879,7 @@ void MainWindow::refreshLinked(const QString& path, Session* except)
         if (!uses) continue;
         if (!c && !(c = readContents(path))) return;
         const auto stamp = linkedFileStamp(path);
-        s->editLayers([&](img::Document& d) { return img::relinkSmartObjects(d, abs, c, stamp) > 0; }, tr("Mettre à jour le contenu modifié"));
+        s->editLayers([&](img::Document& d) { return img::relinkSmartObjects(d, abs, c, stamp) > 0; }, tr("Mettre à jour les objets dynamiques"));
     }
 }
 
@@ -961,7 +963,7 @@ class MainWindow::LinkWatch final : public QObject {
                 const int n = img::relinkSmartObjects(doc, path, contents, disk);
                 updated += n;
                 return n > 0;
-            }, MainWindow::tr("Mettre à jour le contenu modifié"));
+            }, MainWindow::tr("Mettre à jour les objets dynamiques")); // mise à jour automatique (PhotoCraft #14117)
         }
         if (refresh) {
             window->layersPanel_->refresh();

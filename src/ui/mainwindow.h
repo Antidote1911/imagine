@@ -795,7 +795,6 @@ private:
     QColor fillCustom_ = Qt::gray;
     // Derniers réglages de la boîte Contour (Photoshop les garde)
     int strokeWidth_ = 1, strokeLocation_ = 1, strokeOpacity_ = 100;
-    std::optional<QColor> strokeColor_; // sans choix : la couleur de premier plan
     img::BlendMode strokeMode_ = img::BlendMode::Normal;
     bool strokePreserve_ = false;
     int defringeWidth_ = 1; // Supprimer la frange : dernière largeur

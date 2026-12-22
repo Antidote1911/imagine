@@ -18956,6 +18956,17 @@ private slots:
         w.setTool(Tool::Triangle);
         open({50, 40}, 80);   // l'ellipse active : valeurs retenues
         open({80, 40}, 30);   // le triangle actif, d'après son contour
+        // Créer un polygone : le contour du polygone actif, ou 100 × 100 sur un calque de pixels
+        w.setTool(Tool::Polygon);
+        s->addLayer();
+        open({100, 100}, 90);
+        const img::Layer* made = s->doc().activeLayer();
+        std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
+        for (const img::Subpath& sp : made->vmask->path.subpaths) {
+            const auto sb = img::subpathBounds(sp);
+            b = {std::min(b[0], sb[0]), std::min(b[1], sb[1]), std::max(b[2], sb[2]), std::max(b[3], sb[3])};
+        }
+        open({std::round(b[2] - b[0]), std::round(b[3] - b[1])}, 55);
     }
 
     void matchViews()
@@ -22180,7 +22191,9 @@ private slots:
         QCOMPARE(int(d.layer(1).pixelAt(9, 20).a), 0);
         // Sans sélection : le bord opaque du calque, à l'extérieur
         s->deselect();
+        w.tools().foreground = QColor(12, 200, 34); // la boîte s'ouvre toujours sur la couleur de premier plan
         whenDialog(QStringLiteral("Contour"), [](QDialog* dlg) {
+            QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("strokeColor"))->styleSheet().contains(QStringLiteral("#0cc822")));
             dlg->findChild<QSpinBox*>(QStringLiteral("strokeWidth"))->setValue(1);
             dlg->findChild<QRadioButton*>(QStringLiteral("strokePosition2"))->setChecked(true);
             dlg->accept();
@@ -37445,7 +37458,7 @@ private slots:
         w.tools().transform.x += 3;
         view->commitTransform();
         QCOMPARE(s->history().index(), before + 1);
-        QCOMPARE(s->history().label(before + 1), QStringLiteral("Importer et incorporer"));
+        QCOMPARE(s->history().label(before + 1), QStringLiteral("Importer et incorporer un objet dynamique"));
         QCOMPARE(img::contentBounds(layer()).x, 13);
         QTRY_VERIFY(view->isTransforming() && layer().name == "b");
         QCOMPARE(w.tools().transform.box, QRectF(16, 12, 8, 6));
@@ -37623,6 +37636,37 @@ private slots:
         QCOMPARE(pixels.tools().transform.box.width(), 60.);
         c->cancelTransform();
         QCOMPARE(c->session()->doc().layerCount(), 1);
+        // L'état d'historique dit ce qui a été créé
+        pixels.placeFile(false, file);
+        c->commitTransform();
+        QCOMPARE(c->session()->history().label(c->session()->history().index()), QStringLiteral("Importer une image"));
+        pixels.placeFile(true, file);
+        c->commitTransform();
+        QVERIFY(c->session()->doc().activeLayer()->smart);
+        QCOMPARE(c->session()->history().label(c->session()->history().index()), QStringLiteral("Importer et lier un objet dynamique"));
+    }
+
+    // Masque d'un calque entièrement verrouillé : ni densité ni contour progressif ; note du réglage Négatif
+    void lockedMaskAndInvertNote()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->addMask(Session::MaskKind::RevealAll);
+        img::Layer& l = s->doc().layer(s->doc().active());
+        QVERIFY(l.mask);
+        const int states = s->history().count();
+        l.locks = img::LockAll;
+        QVERIFY(!s->setMaskProperties(0.5f, 4.f, true));
+        QVERIFY(l.mask->density == 1.f && l.mask->feather == 0.f);
+        QCOMPARE(s->history().count(), states);
+        l.locks = 0;
+        QVERIFY(s->setMaskProperties(0.5f, 4.f, true));
+        QCOMPARE(l.mask->density, 0.5f);
+        s->newAdjustmentLayer({.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        QTRY_VERIFY(w.findChild<QLabel*>(QStringLiteral("adjustmentNote")));
+        QCOMPARE(w.findChild<QLabel*>(QStringLiteral("adjustmentNote"))->text(), QStringLiteral("Aucune option pour Négatif"));
     }
 
     void placePositionAndResolution()
@@ -38005,7 +38049,7 @@ private slots:
         QCOMPARE(linkState(*active().smart), LinkState::Modified);
         QTRY_COMPARE_WITH_TIMEOUT(linkState(*active().smart), LinkState::UpToDate, 6000);
         QCOMPARE(active().pixelAt(13, 12), (img::Rgba8{255, 255, 255, 255}));
-        QCOMPARE(label(s), QStringLiteral("Mettre à jour le contenu modifié"));
+        QCOMPARE(label(s), QStringLiteral("Mettre à jour les objets dynamiques"));
         QVERIFY(QFile::rename(linkPath, linkPath + QStringLiteral(".bak")));
         QCOMPARE(linkState(*active().smart), LinkState::Missing);
         w.setStatusInfo(MainWindow::StatusInfo::SmartObjects);
@@ -50241,19 +50285,19 @@ private slots:
         QVERIFY(w.command(QStringLiteral("file.package"))->isEnabled());
         // Un dossier « affiche » avec le document et Links ; un second assemblage demande, puis remplace tout le dossier
         QVERIFY(w.packageTo(canvas, dir.path()));
-        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("affiche/affiche.imagine"))).isFile());
-        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("affiche/Links"))).isDir());
-        QVERIFY(QFile::copy(dir.filePath(QStringLiteral("affiche/affiche.imagine")), dir.filePath(QStringLiteral("affiche/ancien.imagine"))));
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine"))).isFile());
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("Dossier affiche/Links"))).isDir());
+        QVERIFY(QFile::copy(dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine")), dir.filePath(QStringLiteral("Dossier affiche/ancien.imagine"))));
         QTimer::singleShot(0, [] {
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->button(QMessageBox::Cancel)->click();
         });
         QVERIFY(!w.packageTo(canvas, dir.path()));
-        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("affiche/ancien.imagine"))));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("Dossier affiche/ancien.imagine"))));
         QVERIFY(w.packageTo(canvas, dir.path(), true));
-        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("affiche/ancien.imagine"))));
-        QCOMPARE(QDir(dir.path()).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{QStringLiteral("affiche")});
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("Dossier affiche/ancien.imagine"))));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{QStringLiteral("Dossier affiche")});
         // Le document assemblé se rouvre
-        QVERIFY(w.openFile(dir.filePath(QStringLiteral("affiche/affiche.imagine"))));
+        QVERIFY(w.openFile(dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine"))));
         QCOMPARE(w.currentCanvas()->session()->doc().width(), 40);
         // Un objet lié : son fichier est copié dans Links, le document assemblé est lié à la copie
         QImage im(8, 8, QImage::Format_RGB32);
@@ -50264,11 +50308,27 @@ private slots:
         w.placeFile(true, dir.filePath(QStringLiteral("logo.png")));
         canvas->commitTransform();
         QVERIFY(w.packageTo(canvas, dir.path(), true));
-        const QString copy = QFileInfo(dir.filePath(QStringLiteral("affiche/Links/logo.png"))).absoluteFilePath();
+        const QString copy = QFileInfo(dir.filePath(QStringLiteral("Dossier affiche/Links/logo.png"))).absoluteFilePath();
         QVERIFY(QFileInfo(copy).isFile());
-        QVERIFY(w.openFile(dir.filePath(QStringLiteral("affiche/affiche.imagine"))));
+        QVERIFY(w.openFile(dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine"))));
         const img::Layer* placed = w.currentCanvas()->session()->doc().activeLayer();
         QVERIFY(placed->smart && placed->smart->linkedPath == copy.toStdString() && linkState(*placed->smart) == LinkState::UpToDate);
+        // Un lien rangé dans un objet incorporé, même imbriqué, est assemblé aussi ; le document ouvert garde le sien
+        w.command(QStringLiteral("file.close"))->trigger();
+        for (int k = 0; k < 2; ++k)
+            canvas->session()->editLayers([](img::Document& x) { return img::convertToSmartObject(x); }, QStringLiteral("Convertir"));
+        const auto innermost = [](const img::Layer& l) {
+            const img::Layer* at = &l;
+            while (at->smart && at->smart->linkedPath.empty() && at->smart->contents) at = at->smart->contents->activeLayer();
+            return at->smart ? QString::fromStdString(at->smart->linkedPath) : QString();
+        };
+        const QString original = innermost(*canvas->session()->doc().activeLayer());
+        QCOMPARE(QFileInfo(original), QFileInfo(dir.filePath(QStringLiteral("logo.png"))));
+        QVERIFY(w.packageTo(canvas, dir.path(), true));
+        QVERIFY(QFileInfo(copy).isFile());
+        QCOMPARE(innermost(*canvas->session()->doc().activeLayer()), original);
+        QVERIFY(w.openFile(dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine"))));
+        QCOMPARE(innermost(*w.currentCanvas()->session()->doc().activeLayer()), copy);
     }
 
     void searchCommands()

@@ -5892,7 +5892,7 @@ void Session::resetMask()
 bool Session::setMaskProperties(float density, float feather, bool validate)
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !layer->mask) return false;
+    if (!layer || !layer->mask || (layer->allLocks() & img::LockAll)) return false; // Tout verrouiller (PhotoCraft)
     density = std::clamp(density, 0.f, 1.f);
     feather = std::clamp(feather, 0.f, 1000.f);
     const bool changed = layer->mask->density != density || layer->mask->feather != feather;
@@ -5910,7 +5910,7 @@ bool Session::setMaskProperties(float density, float feather, bool validate)
 bool Session::setVectorMaskProperties(float density, float feather, bool validate)
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !layer->vmask) return false;
+    if (!layer || !layer->vmask || (layer->allLocks() & img::LockAll)) return false;
     density = std::clamp(density, 0.f, 1.f);
     feather = std::clamp(feather, 0.f, 1000.f);
     const bool changed = layer->vmask->density != density || layer->vmask->feather != feather;

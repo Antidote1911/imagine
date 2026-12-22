@@ -50,5 +50,7 @@ struct PrintSegment {
 std::vector<PrintSegment> printMarkSegments(const PrintMarks& m, const PrintRect& r);
 // Centres des cercles des repères de montage (rayon 5 pt)
 std::vector<std::array<double, 2>> registrationCenters(const PrintMarks& m, const PrintRect& r);
+// Les deux mires en étoile des repères de montage, en haut à gauche et en bas à droite : douze secteurs noirs chacune
+std::vector<std::array<std::array<double, 2>, 4>> registrationStars(const PrintMarks& m, const PrintRect& r);
 
 } // namespace img

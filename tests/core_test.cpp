@@ -12829,8 +12829,16 @@ static void testPrintLayout()
     // Repères au centre (4 traits) et de montage (4 cercles avec leur croix)
     m = {};
     m.centerCrop = m.registration = true;
-    CHECK(printMarkSegments(m, r).size() == 12 && registrationCenters(m, r).size() == 4);
+    seg = printMarkSegments(m, r);
+    CHECK(seg.size() == 16 && registrationCenters(m, r).size() == 4); // 4 traits, leurs 4 barres, 8 traits de croix
+    CHECK(seg[4].x0 == 191 && seg[4].x1 == 209 && seg[4].y0 == 85 && seg[4].y1 == 85);
     CHECK(registrationCenters(m, r)[0][1] == 100 - 15);
+    // Deux mires en étoile de douze secteurs, en haut à gauche et en bas à droite
+    const auto stars = registrationStars(m, r);
+    CHECK(stars.size() == 24 && stars[0][0][0] == 85 && stars[0][0][1] == 85 && stars[12][0][0] == 315 && stars[12][0][1] == 215);
+    CHECK(std::abs(std::hypot(stars[3][1][0] - 85, stars[3][1][1] - 85) - 7) < 1e-9);
+    m.registration = false;
+    CHECK(registrationStars(m, r).empty());
 }
 
 static void testGif()

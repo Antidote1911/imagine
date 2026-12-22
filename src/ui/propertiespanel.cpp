@@ -779,7 +779,9 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
     editorSession_ = s;
     editorUid_ = l.uid;
     if (!editor_) {
-        auto* none = new QLabel(tr("Ce réglage n'a pas de paramètres."));
+        auto* none = new QLabel(l.adjustment->kind == img::Adjustment::Kind::Invert ? tr("Aucune option pour Négatif") : tr("Ce réglage n'a pas de paramètres."));
+        none->setObjectName(QStringLiteral("adjustmentNote"));
+        none->setAlignment(Qt::AlignCenter);
         none->setEnabled(false);
         hl->addWidget(none);
     }

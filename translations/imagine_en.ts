@@ -13768,6 +13768,22 @@ Do you want to continue?</translation>
         <source>« %1 » remplacerait « %2 » ; choisissez une autre destination ou une autre dénomination</source>
         <translation>“%1” would replace “%2”; choose another destination or another file naming</translation>
     </message>
+    <message>
+        <source>Importer et incorporer un objet dynamique</source>
+        <translation>Place Embedded Smart Object</translation>
+    </message>
+    <message>
+        <source>Importer et lier un objet dynamique</source>
+        <translation>Place Linked Smart Object</translation>
+    </message>
+    <message>
+        <source>Importer une image</source>
+        <translation>Place Image</translation>
+    </message>
+    <message>
+        <source>Dossier %1</source>
+        <translation>%1 Folder</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -19016,6 +19032,10 @@ Do you want to continue?</translation>
     <message>
         <source>Par défaut pour l’outil Trait</source>
         <translation>Use as Line Tool defaults</translation>
+    </message>
+    <message>
+        <source>Aucune option pour Négatif</source>
+        <translation>No options for Invert</translation>
     </message>
 </context>
 <context>

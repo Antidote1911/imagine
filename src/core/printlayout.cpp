@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace img {
 
@@ -57,6 +58,12 @@ std::vector<PrintSegment> printMarkSegments(const PrintMarks& m, const PrintRect
         out.push_back({mx, r.y + r.h + gap, mx, r.y + r.h + gap + len});
         out.push_back({r.x - gap, my, r.x - gap - len, my});
         out.push_back({r.x + r.w + gap, my, r.x + r.w + gap + len, my});
+        // La barre de la croix, parallèle à chaque côté, au milieu du trait (PhotoCraft #14141)
+        const double off = gap + len / 2, half = len / 2;
+        out.push_back({mx - half, r.y - off, mx + half, r.y - off});
+        out.push_back({mx - half, r.y + r.h + off, mx + half, r.y + r.h + off});
+        out.push_back({r.x - off, my - half, r.x - off, my + half});
+        out.push_back({r.x + r.w + off, my - half, r.x + r.w + off, my + half});
     }
     const double cr = 5;
     for (const auto& c : registrationCenters(m, r)) { // croix des repères de montage
@@ -71,6 +78,22 @@ std::vector<std::array<double, 2>> registrationCenters(const PrintMarks& m, cons
     if (!m.registration) return {};
     const double off = kMarkGap + kMarkLen / 2;
     return {{r.x + r.w / 2, r.y - off}, {r.x + r.w / 2, r.y + r.h + off}, {r.x - off, r.y + r.h / 2}, {r.x + r.w + off, r.y + r.h / 2}};
+}
+
+std::vector<std::array<std::array<double, 2>, 4>> registrationStars(const PrintMarks& m, const PrintRect& r)
+{
+    if (!m.registration) return {};
+    constexpr int kWedges = 12;
+    constexpr double kRadius = 7, kSector = std::numbers::pi / kWedges;
+    const double off = kMarkGap + kMarkLen / 2;
+    std::vector<std::array<std::array<double, 2>, 4>> out;
+    for (const auto& c : {std::array{r.x - off, r.y - off}, std::array{r.x + r.w + off, r.y + r.h + off}})
+        for (int k = 0; k < kWedges; ++k) {
+            const auto at = [&](double a, double d) { return std::array{c[0] + d * std::cos(a), c[1] + d * std::sin(a)}; };
+            const double a = 2 * k * kSector;
+            out.push_back({c, at(a, kRadius), at(a + kSector / 2, kRadius / std::cos(kSector / 2)), at(a + kSector, kRadius)});
+        }
+    return out;
 }
 
 } // namespace img

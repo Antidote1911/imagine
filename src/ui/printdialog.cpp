@@ -137,6 +137,11 @@ void paintPrintPage(QPainter& p, const QSizeF& paper, const QImage& source, cons
     p.setBrush(Qt::NoBrush);
     for (const img::PrintSegment& s : img::printMarkSegments(o.settings.marks, r)) p.drawLine(QPointF(s.x0, s.y0), QPointF(s.x1, s.y1));
     for (const auto& c : img::registrationCenters(o.settings.marks, r)) p.drawEllipse(QPointF(c[0], c[1]), 5.0, 5.0);
+    if (const auto stars = img::registrationStars(o.settings.marks, r); !stars.empty()) {
+        QPainterPath path;
+        for (const auto& w : stars) path.addPolygon(QPolygonF{{w[0][0], w[0][1]}, {w[1][0], w[1][1]}, {w[2][0], w[2][1]}, {w[3][0], w[3][1]}, {w[0][0], w[0][1]}});
+        p.fillPath(path, Qt::black);
+    }
     QFont font(QStringLiteral("Helvetica"));
     font.setPixelSize(8);
     p.setFont(font);

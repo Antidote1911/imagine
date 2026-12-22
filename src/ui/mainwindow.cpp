@@ -5558,10 +5558,22 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         // Créer une ellipse : la taille de l'ellipse active, ou 100 × 100 sur un calque de pixels ou sans calque
         // (PhotoCraft #13229) ; Créer un triangle : le cadre du contour du triangle actif (#24004). Une autre forme
         // active garde les valeurs retenues.
-        if (const img::Layer* l = canvas->session()->doc().activeLayer(); kind == 1 || kind == 2) {
+        if (const img::Layer* l = canvas->session()->doc().activeLayer(); kind >= 1 && kind <= 3) {
             const img::LiveShape* live = l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
             if (kind == 1 && live && live->kind == img::LiveShape::Kind::Ellipse) {
                 if (live->rect[2] >= 1 && live->rect[3] >= 1) last.width = live->rect[2], last.height = live->rect[3], last.fromCenter = false;
+            } else if (kind == 3 && live && live->kind == img::LiveShape::Kind::Polygon) {
+                // Le contour du polygone, courbes comprises ; hors des limites, 100 × 100 (PhotoCraft)
+                std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
+                for (const img::Subpath& sp : l->vmask->path.subpaths) {
+                    const auto sb = img::subpathBounds(sp);
+                    b = {std::min(b[0], sb[0]), std::min(b[1], sb[1]), std::max(b[2], sb[2]), std::max(b[3], sb[3])};
+                }
+                const double pw = b[2] - b[0], ph = b[3] - b[1];
+                const bool fits = pw >= 1 && ph >= 1 && pw <= 300000 && ph <= 300000;
+                last.width = fits ? pw : 100, last.height = fits ? ph : 100;
+            } else if (kind == 3 && !(l && l->shape)) {
+                last.width = last.height = 100;
             } else if (kind == 1 && !(l && l->shape)) {
                 last.width = last.height = 100, last.fromCenter = false;
             } else if (kind == 2 && live && live->kind == img::LiveShape::Kind::Triangle) {
@@ -8129,7 +8141,7 @@ void MainWindow::strokeDialog()
     width->setRange(1, 250);
     width->setSuffix(QStringLiteral(" px"));
     width->setValue(strokeWidth_);
-    QColor color = strokeColor_.value_or(tools_.foreground);
+    QColor color = tools_.foreground; // à chaque ouverture (PhotoCraft #26645)
     auto* swatch = new QPushButton;
     swatch->setObjectName(QStringLiteral("strokeColor"));
     swatch->setFixedSize(60, 22);
@@ -8179,7 +8191,6 @@ void MainWindow::strokeDialog()
     strokeWidth_ = width->value();
     for (int k = 0; k < 3; ++k)
         if (positions[k]->isChecked()) strokeLocation_ = k;
-    if (color != tools_.foreground) strokeColor_ = color;
     strokeMode_ = blendModeOf(mode);
     strokeOpacity_ = opacity->value();
     strokePreserve_ = preserve->isChecked();
@@ -14130,7 +14141,7 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replac
     Session* s = canvas->session();
     const QString name = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
     QDir base(dir);
-    const QString folder = base.filePath(name);
+    const QString folder = base.filePath(tr("Dossier %1").arg(name)); // PhotoCraft #13098
     const QFileInfo old(folder);
     if (old.exists() || old.isSymLink()) {
         if (!old.isDir() || old.isSymLink()) {
@@ -14152,52 +14163,82 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replac
     const QDir links(newFolder + QStringLiteral("/Links"));
     // Noms uniques sans tenir compte de la casse ; un fichier déjà dans le dossier Links remplacé garde son nom
     QHash<QString, QString> taken; // nom en minuscules → fichier d'origine
-    for (const img::Layer& l : s->doc().layers()) {
-        if (!l.smart || l.smart->linkedPath.empty()) continue;
-        const QFileInfo info(QString::fromStdString(l.smart->linkedPath));
-        if (!info.exists() || info.absolutePath() != QFileInfo(finalLinks).absoluteFilePath()) continue;
-        const QString key = info.fileName().toLower();
-        if (taken.contains(key) && taken[key] != info.absoluteFilePath()) {
-            QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le document est lié à « %1 » et « %2 », dont les noms ne diffèrent que par la casse ; liez d'abord l'un d'eux à un autre fichier.").arg(taken[key], info.absoluteFilePath()));
-            return false;
-        }
-        taken.insert(key, info.absoluteFilePath());
-    }
-    img::Document doc = s->doc();
-    std::map<std::string, std::pair<std::string, img::LinkedFileStamp>> copied; // fichier d'origine → copie, date
-    std::vector<img::Layer> layers = doc.layers();
-    bool relinked = false;
-    for (img::Layer& l : layers) {
-        if (!l.smart || l.smart->linkedPath.empty()) continue;
-        auto it = copied.find(l.smart->linkedPath);
-        if (it == copied.end()) {
-            const QString from = QString::fromStdString(l.smart->linkedPath);
-            if (!QFileInfo::exists(from)) continue; // fichier lié manquant : le lien reste tel quel
-            // Deux fichiers de même nom : « nom_1.ext »…
-            const QFileInfo info(from);
-            QString file = info.fileName();
-            const QString origin = info.absoluteFilePath();
-            for (int n = 1; taken.contains(file.toLower()) && taken[file.toLower()] != origin; ++n)
-                file = QStringLiteral("%1_%2%3").arg(info.completeBaseName()).arg(n).arg(info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
-            taken.insert(file.toLower(), origin);
-            const QString to = links.filePath(file);
-            if (!QFile::copy(from, to)) {
-                QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le fichier lié « %1 » n'a pas pu être copié.").arg(from));
+    // Les objets incorporés sont suivis jusqu'à huit niveaux : leurs fichiers liés sont assemblés aussi (PhotoCraft #14081)
+    constexpr int kEmbeddedDepth = 8;
+    const std::function<bool(const std::vector<img::Layer>&, int)> reserve = [&](const std::vector<img::Layer>& list, int depth) {
+        for (const img::Layer& l : list) {
+            if (!l.smart) continue;
+            if (!l.smart->linked() && l.smart->contents && depth < kEmbeddedDepth && !reserve(l.smart->contents->layers(), depth + 1)) return false;
+            if (l.smart->linkedPath.empty()) continue;
+            const QFileInfo info(QString::fromStdString(l.smart->linkedPath));
+            if (!info.exists() || info.absolutePath() != QFileInfo(finalLinks).absoluteFilePath()) continue;
+            const QString key = info.fileName().toLower();
+            if (taken.contains(key) && taken[key] != info.absoluteFilePath()) {
+                QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le document est lié à « %1 » et « %2 », dont les noms ne diffèrent que par la casse ; liez d'abord l'un d'eux à un autre fichier.").arg(taken[key], info.absoluteFilePath()));
                 return false;
             }
-            it = copied.emplace(l.smart->linkedPath, std::make_pair((finalLinks + QLatin1Char('/') + file).toStdString(), linkedFileStamp(to))).first;
+            taken.insert(key, info.absoluteFilePath());
         }
-        // Un calque nommé d'après son fichier prend le nouveau nom de la copie
-        const std::string before = QFileInfo(QString::fromStdString(l.smart->linkedPath)).completeBaseName().toStdString();
-        const std::string after = QFileInfo(QString::fromStdString(it->second.first)).completeBaseName().toStdString();
-        if (before != after && l.name.starts_with(before)) l.name = after + l.name.substr(before.size());
-        auto sm = std::make_shared<img::SmartObject>(*l.smart);
-        sm->linkedPath = it->second.first;
-        sm->linkedStamp = it->second.second;
-        l.smart = sm;
-        relinked = true;
-    }
-    if (relinked) doc.restore(std::move(layers), doc.activeOrNone(), doc.selection(), false);
+        return true;
+    };
+    if (!reserve(s->doc().layers(), 0)) return false;
+    img::Document doc = s->doc();
+    std::map<std::string, std::pair<std::string, img::LinkedFileStamp>> copied; // fichier d'origine → copie, date
+    std::map<const img::Document*, std::shared_ptr<const img::Document>> embedded; // un contenu partagé le reste
+    // Le document dont les liens visent les copies ; vide si une copie a échoué
+    const std::function<std::optional<bool>(img::Document&, int)> relink = [&](img::Document& target, int depth) -> std::optional<bool> {
+        std::vector<img::Layer> layers = target.layers();
+        bool relinked = false;
+        for (img::Layer& l : layers) {
+            if (l.smart && !l.smart->linked() && l.smart->contents && depth < kEmbeddedDepth) {
+                const std::shared_ptr<const img::Document> source = l.smart->contents;
+                auto known = embedded.find(source.get());
+                if (known == embedded.end()) {
+                    auto inside = std::make_shared<img::Document>(*source);
+                    const std::optional<bool> changed = relink(*inside, depth + 1);
+                    if (!changed) return std::nullopt;
+                    known = embedded.emplace(source.get(), *changed ? std::shared_ptr<const img::Document>(inside) : source).first;
+                }
+                if (known->second != source) {
+                    auto sm = std::make_shared<img::SmartObject>(*l.smart);
+                    sm->contents = known->second;
+                    l.smart = sm;
+                    relinked = true;
+                }
+            }
+            if (!l.smart || l.smart->linkedPath.empty()) continue;
+            auto it = copied.find(l.smart->linkedPath);
+            if (it == copied.end()) {
+                const QString from = QString::fromStdString(l.smart->linkedPath);
+                if (!QFileInfo::exists(from)) continue; // fichier lié manquant : le lien reste tel quel
+                // Deux fichiers de même nom : « nom_1.ext »…
+                const QFileInfo info(from);
+                QString file = info.fileName();
+                const QString origin = info.absoluteFilePath();
+                for (int n = 1; taken.contains(file.toLower()) && taken[file.toLower()] != origin; ++n)
+                    file = QStringLiteral("%1_%2%3").arg(info.completeBaseName()).arg(n).arg(info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
+                taken.insert(file.toLower(), origin);
+                const QString to = links.filePath(file);
+                if (!QFile::copy(from, to)) {
+                    QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le fichier lié « %1 » n'a pas pu être copié.").arg(from));
+                    return std::nullopt;
+                }
+                it = copied.emplace(l.smart->linkedPath, std::make_pair((finalLinks + QLatin1Char('/') + file).toStdString(), linkedFileStamp(to))).first;
+            }
+            // Un calque nommé d'après son fichier prend le nouveau nom de la copie
+            const std::string before = QFileInfo(QString::fromStdString(l.smart->linkedPath)).completeBaseName().toStdString();
+            const std::string after = QFileInfo(QString::fromStdString(it->second.first)).completeBaseName().toStdString();
+            if (before != after && l.name.starts_with(before)) l.name = after + l.name.substr(before.size());
+            auto sm = std::make_shared<img::SmartObject>(*l.smart);
+            sm->linkedPath = it->second.first;
+            sm->linkedStamp = it->second.second;
+            l.smart = sm;
+            relinked = true;
+        }
+        if (relinked) target.restore(std::move(layers), target.activeOrNone(), target.selection(), false);
+        return relinked;
+    };
+    if (!relink(doc, 0)) return false;
     QString error;
     Session packaged(std::move(doc), tr("Assemblage"));
     if (!packaged.writeNative(newFolder + QLatin1Char('/') + name + QLatin1Char('.') + QLatin1String(kNativeSuffix), error)) {
