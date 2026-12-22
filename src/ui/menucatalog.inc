@@ -102,6 +102,7 @@
 {"Edition", "Remplir…", "Shift+F5", "edit.fill", "Edit", "Fill…"},
 {"Edition", "Contour…", "", "edit.stroke", "Edit", "Stroke…"},
 {"Edition", "Remplissage d'après le contenu…", "", "edit.contentAwareFill", "Edit", "Content-Aware Fill…"},
+{"Edition", "Remplissage IA…", "", "edit.generativeFill", "Edit", "AI Fill…"},
 {"Edition", "---", "", "---", "Edit", "---"},
 {"Edition", "Echelle basée sur le contenu", "Ctrl+Alt+Shift+C", "edit.contentAwareScale", "Edit", "Content-Aware Scale"},
 {"Edition", "Déformation de la marionnette", "", "edit.puppetWarp", "Edit", "Puppet Warp"},

@@ -5330,17 +5330,50 @@ bool CanvasWidget::pathTransformTarget() const
 {
     if (tools_->tool != Tool::PathSelection && tools_->tool != Tool::DirectSelection) return false;
     const int active = session_->activePath();
-    const img::Path* p = active >= 0 ? session_->pathAt(active) : nullptr;
+    // Le tracé du calque actif se transforme avec le calque, sauf quand des points y sont choisis (#16902)
+    const bool points = tools_->tool == Tool::DirectSelection && !pathSegment_ && !pathSel_.empty();
+    const img::Path* p = active >= 0 || (active == Session::kLayerPath && points) ? session_->pathAt(active) : nullptr;
     return p && showTargetPath_ && p->controlBounds().has_value();
 }
 
 std::vector<std::pair<int, int>> CanvasWidget::pathTransformKnots() const
 {
     if (tools_->tool != Tool::DirectSelection || pathSegment_ || !pathTransformTarget()) return {};
-    // Des points de plusieurs sous-tracés : tout le tracé (non mesuré par PhotoCraft)
-    for (const auto& k : pathSel_)
-        if (k.first != pathSel_.begin()->first) return {};
+    const img::Path* p = session_->pathAt(session_->activePath());
+    for (const auto& [s, k] : pathSel_)
+        if (s < 0 || k < 0 || s >= static_cast<int>(p->subpaths.size()) || k >= static_cast<int>(p->subpaths[static_cast<size_t>(s)].knots.size())) return {};
     return {pathSel_.begin(), pathSel_.end()};
+}
+
+std::optional<std::array<double, 4>> CanvasWidget::pathTransformFrame() const
+{
+    const img::Path* p = session_->pathAt(session_->activePath());
+    const auto knots = pathTransformKnots();
+    if (!p || knots.empty()) return p ? p->controlBounds() : std::nullopt;
+    const auto cb = img::pickKnots(*p, knots).controlBounds();
+    if (cb && (*cb)[2] > (*cb)[0] && (*cb)[3] > (*cb)[1]) return cb;
+    // Les points choisis et leurs tangentes ; alignés ou seuls, la boîte entoure leurs composants (PhotoCraft #19684)
+    img::Path components;
+    size_t end = 0;
+    for (const auto& k : knots) {
+        if (static_cast<size_t>(k.first) < end) continue;
+        const auto [first, last] = p->componentOf(static_cast<size_t>(k.first));
+        components.subpaths.insert(components.subpaths.end(), p->subpaths.begin() + static_cast<std::ptrdiff_t>(first), p->subpaths.begin() + static_cast<std::ptrdiff_t>(last));
+        end = last;
+    }
+    return components.controlBounds();
+}
+
+bool CanvasWidget::turnPathPoints(img::Turn turn)
+{
+    if (isTransforming() || pathTransformKnots().empty()) return false;
+    const auto frame = pathTransformFrame();
+    if (!frame || !beginTransform()) return true;
+    // Un composant droit n'est pas élargi au pixel de la boîte : ses points restent sur la droite (PhotoCraft #20496)
+    tools_->transform.start(QRectF(QPointF((*frame)[0], (*frame)[1]), QPointF((*frame)[2], (*frame)[3])));
+    tools_->transform.preset(turn);
+    commitTransform();
+    return true;
 }
 
 img::Path CanvasWidget::pathTransformPreview() const
@@ -5396,28 +5429,18 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
     if (!placement && !outline && (path || pathTransformTarget())) {
         const int active = session_->activePath();
         const img::Path* p = session_->pathAt(active);
-        auto cb = p ? p->controlBounds() : std::nullopt;
         const auto knots = path ? std::vector<std::pair<int, int>>{} : pathTransformKnots();
-        if (cb && !knots.empty()) {
-            // Les points choisis et leurs tangentes ; alignés ou seuls, la boîte entoure leur composant (PhotoCraft #19684)
-            cb = img::pickKnots(*p, knots).controlBounds();
-            if ((*cb)[2] <= (*cb)[0] || (*cb)[3] <= (*cb)[1]) {
-                img::Path component;
-                const auto [first, last] = p->componentOf(static_cast<size_t>(knots.front().first));
-                component.subpaths.assign(p->subpaths.begin() + static_cast<std::ptrdiff_t>(first), p->subpaths.begin() + static_cast<std::ptrdiff_t>(last));
-                cb = component.controlBounds();
-            }
-        }
-        if (!cb || active < 0 || !session_->beginPathTransform(active, knots)) return false;
-        pathSel_.clear();
+        const auto cb = !p ? std::nullopt : path ? p->controlBounds() : pathTransformFrame();
+        if (!cb || !session_->beginPathTransform(active, knots)) return false;
+        transformedPoints_ = std::exchange(pathSel_, {});
         pathSegment_.reset();
         emit pathSelectionChanged();
         tools_->transform.start(QRectF(QPointF((*cb)[0], (*cb)[1]), QPointF(std::max((*cb)[2], (*cb)[0] + 1), std::max((*cb)[3], (*cb)[1] + 1))));
     } else {
-        const std::optional<QRectF> frame = outline ? std::nullopt : session_->loneTextFrame();
+        const std::optional<QRect> frame = outline ? std::nullopt : session_->loneTextBox();
         if (!session_->beginTransform(outline, placement.has_value())) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
-        tools_->transform.start(placement.value_or(frame ? QRectF(frame->toAlignedRect()) : QRectF(session_->floatingRect())));
+        tools_->transform.start(placement.value_or(QRectF(frame.value_or(session_->floatingRect()))));
     }
     transformMode_ = mode;
     if (mode == TransformMode::Warp) tools_->transform.makeWarp();
@@ -5450,17 +5473,24 @@ bool CanvasWidget::beginSymmetryTransform()
     return true;
 }
 
-void CanvasWidget::commitTransform()
+bool CanvasWidget::commitTransform()
 {
+    if (liveShapeQuestionOpen()) return false;
     frameTransform_ = false;
-    if (!isTransforming()) return;
+    if (!isTransforming()) return true;
     if (drag_ == Drag::Transform) drag_ = Drag::None;
     const bool remembered = !session_->transformingSymmetry(); // « Transformer à nouveau » garde la dernière transformation
     TransformState& t = tools_->transform;
     if (t.held && !t.makeWarp()) {
         emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
-        return;
+        return false;
     }
+    // Des points d'une forme dynamique : la même question qu'après un glisser ; Non laisse tout en place (#16902)
+    if (session_->transformingPath() && !session_->transformingKnots().empty() && !t.isIdentity() && !liveShapeEditAllowed(tr("Sélection directe"))) {
+        cancelTransform();
+        return false;
+    }
+    transformedPoints_.clear();
     t.active = false;
     t.pendingSplit.reset();
     if (t.puppet) {
@@ -5509,6 +5539,7 @@ void CanvasWidget::commitTransform()
     updateCursorShape();
     update();
     emit transformChanged();
+    return true;
 }
 
 // Transformation dans une action : autour du centre du cadre, pour se rejouer sur un autre calque. Échelle, rotation et
@@ -5537,6 +5568,7 @@ void CanvasWidget::recordTransform(const img::Homography& h, img::Resample metho
 
 void CanvasWidget::cancelTransform()
 {
+    if (liveShapeQuestionOpen()) return;
     frameTransform_ = false;
     if (!isTransforming()) return;
     if (drag_ == Drag::Transform || drag_ == Drag::Puppet || drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
@@ -5548,6 +5580,10 @@ void CanvasWidget::cancelTransform()
     puppetPreview_ = QImage();
     session_->endTransform(nullptr, tools_->transform.method);
     session_->finishPlacement(false);
+    if (!transformedPoints_.empty()) {
+        pathSel_ = std::exchange(transformedPoints_, {}); // rien n'a bougé : les points restent choisis
+        emit pathSelectionChanged();
+    }
     updateCursorShape();
     update();
     emit transformCancelled();
@@ -8359,7 +8395,9 @@ bool CanvasWidget::liveShapeEditAllowed(const QString& title)
     box.setDefaultButton(QMessageBox::Yes);
     auto* skip = new QCheckBox(tr("Ne plus afficher"));
     box.setCheckBox(skip);
+    ++liveQuestions_;
     const bool yes = box.exec() == QMessageBox::Yes;
+    --liveQuestions_;
     // « Ne plus afficher » ne compte qu'avec Oui (PhotoCraft)
     if (yes && skip->isChecked()) QSettings().setValue(QStringLiteral("dialogs/liveShapeToPathSkip"), true);
     return yes;
@@ -8603,7 +8641,7 @@ std::optional<QRectF> CanvasWidget::moveControlsRect() const
     }
     if (b.empty()) return std::nullopt; // rien à déplacer (un paragraphe vidé garde pourtant son cadre)
     QRectF r(b.x, b.y, b.w, b.h);
-    if (const auto frame = session_->loneTextFrame()) r = frame->toAlignedRect(); // la boîte de Transformation manuelle
+    if (const auto frame = session_->loneTextBox()) r = *frame; // la boîte de Transformation manuelle
     return QRectF(fromDoc(r.topLeft()), fromDoc(r.bottomRight()));
 }
 

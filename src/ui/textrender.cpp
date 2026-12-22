@@ -15,6 +15,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRawFont>
+#include <QtEndian>
 #include <QTextBoundaryFinder>
 #include <QTransform>
 
@@ -1884,6 +1885,24 @@ img::TextContent toPointText(const img::TextContent& t)
     return r;
 }
 
+// Ce qu'une plage de police font et de style s prend au-dessus et au-dessous de la ligne de base (PhotoCraft #20136) :
+// un demi-cadratin plus la moitié de la hauteur des capitales, et la profondeur du cadre de la police. L'échelle
+// verticale les étire ; les lettres, l'interligne, l'exposant et les petites capitales n'y changent rien.
+static std::optional<std::pair<double, double>> runReach(const QRawFont& font, const Span& s)
+{
+    const auto s16 = [](const QByteArray& table, qsizetype at) { return static_cast<double>(qFromBigEndian<qint16>(table.constData() + at)); };
+    const QByteArray head = font.fontTable("head"), os2 = font.fontTable("OS/2");
+    const double pixels = font.pixelSize(), em = head.size() >= 44 ? qFromBigEndian<quint16>(head.constData() + 18) : 0;
+    if (em <= 0 || pixels <= 0) return std::nullopt;
+    double cap = os2.size() >= 90 && s16(os2, 0) >= 2 ? s16(os2, 88) / em : 0;
+    if (cap <= 0)
+        if (const QList<quint32> h = font.glyphIndexesForString(QStringLiteral("H")); !h.isEmpty() && h.front()) cap = -font.boundingRect(h.front()).top() / pixels;
+    if (cap <= 0) cap = font.ascent() / pixels * 0.75;
+    const double size = s.style.size * (s.style.vscale > 0 ? s.style.vscale / 100.0 : 1);
+    const double up = (0.5 + cap / 2) * size + s.shift, down = -s16(head, 38) / em * size - s.shift;
+    return std::isfinite(up) && std::isfinite(down) ? std::optional(std::pair{up, down}) : std::nullopt;
+}
+
 std::optional<QRectF> textFrame(const img::TextContent& t, bool alone)
 {
     const QTransform m = matrixOf(t);
@@ -1897,7 +1916,17 @@ std::optional<QRectF> textFrame(const img::TextContent& t, bool alone)
     const auto& l = info->lines.front();
     double right = l.origin;
     for (double c : l.carets) right = std::max(right, c);
-    QRectF box(l.origin, l.base - l.ascent, right - l.origin, l.ascent + l.descent);
+    // La plage qui va le plus loin de chaque côté compte (#20136) ; sans mesure de police, la hauteur de la ligne
+    std::optional<std::pair<double, double>> reach;
+    std::pair<QString, const Span*> last;
+    forEachRunGlyph(*info, [&](const QRawFont& font, quint32, QPointF, const QString&, const Span& span) {
+        std::pair<QString, const Span*> run{font.familyName() + font.styleName(), &span};
+        if (run == last) return;
+        last = std::move(run);
+        if (const auto r = runReach(font, span)) reach = reach ? std::pair{std::max(reach->first, r->first), std::max(reach->second, r->second)} : *r;
+    });
+    const auto [up, down] = reach.value_or(std::pair{l.ascent, l.descent});
+    QRectF box(l.origin, l.base - up, right - l.origin, up + down);
     if (l.marker) box = box.united(l.marker->bounds.translated(l.markerAt));
     return box.isEmpty() ? std::nullopt : std::optional(m.mapRect(box));
 }

@@ -101,6 +101,7 @@ Edit	---		---
 Edit	Fill…	Shift+F5	edit.fill
 Edit	Stroke…		edit.stroke
 Edit	Content-Aware Fill…		edit.contentAwareFill
+Edit	AI Fill…		edit.generativeFill
 Edit	---		---
 Edit	Content-Aware Scale	Ctrl+Alt+Shift+C	edit.contentAwareScale
 Edit	Puppet Warp		edit.puppetWarp

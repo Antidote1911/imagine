@@ -239,8 +239,16 @@ public:
     bool pathTransformTarget() const;
     // Le tracé transformé tel que la boîte le montre (aperçu ; celui de la validation)
     img::Path pathTransformPreview() const;
-    // Transformation manuelle des points (#13209) : les points choisis par la Sélection directe dans un sous-tracé ; vide : tout le tracé
+    // Transformation manuelle des points (#13209, #16902) : les points choisis par la Sélection directe, dans un ou
+    // plusieurs sous-tracés, sur un tracé, une forme ou un masque vectoriel ; vide : tout le tracé
     std::vector<std::pair<int, int>> pathTransformKnots() const;
+    // Le cadre de ce que la boîte transformerait (x0, y0, x1, y1), sans l'élargir à un pixel
+    std::optional<std::array<double, 4>> pathTransformFrame() const;
+    // Édition › Transformation des points › Rotation et Symétrie : les points choisis seuls, autour du centre de leur
+    // cadre. Faux si aucun point n'est choisi : le préréglage vaut alors pour le tracé ou le calque.
+    bool turnPathPoints(img::Turn turn);
+    // La question des formes dynamiques est ouverte : les commandes qui changent le document attendent la réponse
+    static bool liveShapeQuestionOpen() { return liveQuestions_ > 0; }
     bool isTransforming() const { return session_->isTransforming(); }
     // Navigation garde les deux parties fixes de la pile entre les mouvements de la boîte.
     QImage navigatorThumbnail(int maxSide, QImage& below, QImage& above);
@@ -262,7 +270,7 @@ public:
     bool commitRemove();
     bool cancelRemove();
     bool undoRemove();
-    void commitTransform();
+    bool commitTransform(); // faux : la boîte reste ouverte, ou Non à la question des formes dynamiques
     void cancelTransform();
     // Edition › Transformation › Répéter : la dernière transformation validée, sur les pixels actuels.
     bool repeatTransform(const TransformState& last);
@@ -1327,6 +1335,8 @@ public:
 private:
     PathGrab pathGrab_;
     img::Path pathStart_;
+    static inline int liveQuestions_ = 0;
+    std::set<std::pair<int, int>> transformedPoints_; // points choisis avant la boîte : repris si elle est annulée
     bool pathLiveAsk_ = false; // glisser de la Sélection directe sur une forme dynamique : la question au lâcher
     // Avant une retouche qui fait d'une forme dynamique un tracé normal (PhotoCraft live_shape_prompt) : vrai si le
     // tracé n'est pas une forme dynamique, si « Ne plus afficher » a été coché ou si la réponse est Oui

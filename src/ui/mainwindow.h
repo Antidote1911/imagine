@@ -800,6 +800,8 @@ private:
     QHash<QString, QString> labels_;      // libellé de chaque commande
     QSet<QString> done_;                  // commandes faites (les autres sont grisées)
     QMenu* recentMenu_ = nullptr;
+    QMenu* transformMenu_ = nullptr; // Édition › Transformation, « Transformation des points » quand des points sont choisis
+    QString transformMenuTitle_;
     QMenu *openTypeMenu_ = nullptr, *numeralsMenu_ = nullptr, *stylisticSetsMenu_ = nullptr;
     QList<QAction*> pixelAspectActions_; // formats des pixels enregistrés
     QObject* tooltipFilter_ = nullptr;    // retire les info-bulles (préférence)

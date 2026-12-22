@@ -11573,6 +11573,32 @@ private slots:
         w.setTool(Tool::Rectangle);
         QVERIFY(w.canvasContextItems({140, 40}).empty());
         QVERIFY(find({100, 180}, QStringLiteral("Pixelliser le calque")));
+        // Sur un calque de pixels, les lignes du remplissage restent actives et disent que ce n'est pas une forme ; grisées
+        // pendant un tracé à la Plume. L'Ellipse a ce menu en mode Forme, sauf quand un tracé est actif (#13705, #13706)
+        {
+            const int shape = s->doc().active();
+            const auto mode = w.tools().shape.mode;
+            s->setActiveLayer(0);
+            s->setActivePath(-1);
+            for (Tool t : {Tool::Rectangle, Tool::EllipseShape}) {
+                w.setTool(t);
+                w.tools().shape.mode = ToolState::ShapeMode::Shape;
+                const auto paste = find({100, 180}, QStringLiteral("Coller le remplissage"));
+                QVERIFY(paste && paste->enabled);
+                const int steps = s->history().index();
+                paste->run();
+                QCOMPARE(s->history().index(), steps);
+                QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Le calque actif n'est pas un calque de forme."));
+                w.tools().shape.mode = ToolState::ShapeMode::Path;
+                if (t == Tool::EllipseShape) QVERIFY(w.canvasContextItems({100, 180}).empty());
+                w.tools().shape.mode = ToolState::ShapeMode::Shape;
+            }
+            s->setActivePath(0);
+            QVERIFY(w.canvasContextItems({100, 180}).empty());
+            w.tools().shape.mode = mode;
+            s->setActivePath(-1);
+            s->setActiveLayer(shape);
+        }
         w.setTool(Tool::Polygon);
         QVERIFY(find({140, 40}, QStringLiteral("Créer une sélection…"))->enabled);
         // Échap sans rien en cours : la vue tournée, puis la sélection ; le Pinceau garde la sélection
@@ -11935,6 +11961,28 @@ private slots:
             const QStringList l = labels(items);
             QVERIFY(l.contains(QStringLiteral("Sélectionner l'inverse")));
             QVERIFY(l.contains(QStringLiteral("Calque par Copier")));
+            // Remplissage IA… : grisé, après Remplir d'après le contenu ; Couleurs indexées et Bitmap grisent les lignes
+            // qui font un calque, d'où que parte la sélection (PhotoCraft #17084)
+            const auto on = [&](const char* id) {
+                for (const auto& it : w.canvasContextItems({10, 10}))
+                    if (it.id == QLatin1String(id)) return int(it.enabled && w.command(it.id)->isEnabled());
+                return -1;
+            };
+            QCOMPARE(l.indexOf(QStringLiteral("Remplissage IA…")), l.indexOf(QStringLiteral("Remplissage d'après le contenu…")) + 1);
+            QCOMPARE(on("edit.generativeFill"), 0);
+            QVERIFY(on("layer.new.layerViaCopy") == 1 && on("select.selectAndMask") == 1 && on("edit.freeTransform") == 1);
+            const auto rgb = s->doc().color.format.mode;
+            for (Tool t : {Tool::RectMarquee, Tool::EllipseMarquee, Tool::Lasso, Tool::PolygonLasso, Tool::MagneticLasso})
+                for (const auto mode : {img::ColorMode::Indexed, img::ColorMode::Bitmap}) {
+                    w.setTool(t);
+                    s->doc().color.format.mode = mode;
+                    for (const char* id : {"layer.new.layerViaCopy", "layer.new.layerViaCut", "select.selectAndMask", "edit.contentAwareFill", "edit.generativeFill"})
+                        QVERIFY2(on(id) <= 0, id);
+                    QCOMPARE(on("select.inverse"), 1);
+                    if (mode == img::ColorMode::Bitmap) QCOMPARE(on("edit.freeTransform"), 0);
+                    s->doc().color.format.mode = rgb;
+                }
+            w.setTool(Tool::RectMarquee);
             QVERIFY(run(w.canvasContextItems({10, 10}), QStringLiteral("Désélectionner")));
             QVERIFY(d.selection().empty());
         }
@@ -12709,6 +12757,65 @@ private slots:
         QVERIFY(!vertical->lines[1].marker);
         QCOMPARE(hitText(*vertical, {vertical->lines.front().base, 0}), 0);
         QVERIFY(!textGlyphs(*vertical).empty());
+    }
+
+    // Hauteur de la zone d'un texte de point d'après les mesures de la police (PhotoCraft #20136) : un demi-cadratin plus
+    // la moitié des capitales au-dessus de la ligne de base, le bas du cadre de la police au-dessous
+    void pointTextFrameHeight()
+    {
+        QFile file(QStringLiteral(IMAGINE_TEST_FIXTURES "/opentype.ttf"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QByteArray bytes = file.readAll();
+        // La police d'essai aux mesures relevées par PhotoCraft : 2048 unités, capitales de 1467, bas du cadre à -665
+        const auto table = [&](const char* tag) -> qsizetype {
+            const int count = qFromBigEndian<quint16>(bytes.constData() + 4);
+            for (int i = 0; i < count; ++i)
+                if (bytes.mid(12 + i * 16, 4) == tag) return qFromBigEndian<quint32>(bytes.constData() + 12 + i * 16 + 8);
+            return -1;
+        };
+        const qsizetype head = table("head"), os2 = table("OS/2");
+        QVERIFY(head > 0 && os2 > 0);
+        qToBigEndian<quint16>(2048, bytes.data() + head + 18);
+        qToBigEndian<qint16>(-665, bytes.data() + head + 38);
+        qToBigEndian<qint16>(1467, bytes.data() + os2 + 88);
+        const int font = QFontDatabase::addApplicationFontFromData(bytes);
+        QVERIFY(font >= 0);
+        const auto remove = qScopeGuard([font] { QFontDatabase::removeApplicationFont(font); });
+        img::TextContent t;
+        t.family = "Imagine Language Test";
+        t.style = "Regular";
+        t.size = 100;
+        t.text = "A";
+        t.m = {1, 0, 0, 1, 20, 200};
+        const auto near = [&](double up, double down) {
+            const auto frame = textFrame(t, true);
+            if (frame && std::abs(200 - frame->top() - up) < 0.02 && std::abs(frame->bottom() - 200 - down) < 0.02) return true;
+            if (frame) qWarning("haut %f, bas %f", 200 - frame->top(), frame->bottom() - 200);
+            return false;
+        };
+        QVERIFY(near(85.82, 32.47));
+        t.text = "AA"; // le texte n'y change rien
+        QVERIFY(near(85.82, 32.47));
+        t.leading = 300; // l'interligne non plus
+        QVERIFY(near(85.82, 32.47));
+        t.leading = 0;
+        t.size = 48;
+        QVERIFY(near(41.19, 15.59));
+        t.size = 100;
+        t.restyle([](img::CharStyle& st) { st.vscale = 200; });
+        QVERIFY(near(171.63, 64.94));
+        t.restyle([](img::CharStyle& st) { st.vscale = 100, st.baselineShift = 20; });
+        QVERIFY(near(105.82, 12.47));
+        // La boîte de Transformation manuelle : chaque côté au pixel le plus proche
+        t.restyle([](img::CharStyle& st) { st.baselineShift = 0; });
+        MainWindow w;
+        Session* s = w.newDocument(300, 300, true)->session();
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const auto box = s->loneTextBox();
+        QVERIFY(box);
+        QCOMPARE(box->top(), 114);
+        QCOMPARE(box->top() + box->height(), 232);
     }
 
     void typeFractionalWidths()
@@ -14271,6 +14378,54 @@ private slots:
         QVERIFY(canvas->editTextLayer(layer));
         QCOMPARE(canvas->editedContent()->family, original->family);
         canvas->cancelText();
+    }
+
+    // Texte importé (PhotoCraft #25623) : un clic entre deux lettres touche la bande visible de la ligne, pas l'écart
+    // entre deux lignes ; loin de la composition d'Imagine, seuls les pixels du fichier disent où sont les lignes
+    void importedTypeBands()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(640, 400, true)->session();
+        img::TextContent t;
+        t.family = "DejaVu Sans";
+        t.text = "Un\ndeux";
+        t.size = 36;
+        const auto add = [&](std::array<double, 6> m, std::initializer_list<img::Rect> ink, const QString& name) {
+            std::copy(m.begin(), m.end(), std::begin(t.m));
+            const int k = s->newTextLayer(t);
+            img::Layer& l = s->doc().layer(k);
+            l.x = l.y = 0;
+            l.pixels = img::TileBuffer();
+            for (const img::Rect& r : ink) l.pixels.fillRect(r, {0, 0, 0, 255});
+            s->commitText(name);
+            return k;
+        };
+        // Dessous, deux textes dont la bande couvre tout ce que les suivants laissent libre
+        const int under = add({1, 0, 0, 1, 400, 200}, {{40, 50, 130, 90}}, QStringLiteral("Dessous"));
+        const int underSlanted = add({1, 0, 0, 1, 400, 200}, {{200, 215, 30, 130}}, QStringLiteral("Dessous 2"));
+        // Deux lignes de deux lettres, un point au-dessus de la seconde lettre du haut
+        const int flat = add({1, 0, 0, 1, 40, 300}, {{40, 60, 20, 24}, {140, 60, 20, 24}, {145, 54, 6, 3}, {40, 110, 20, 24}, {140, 110, 20, 24}}, QStringLiteral("Droit"));
+        // Tourné d'un quart de tour : les lignes sont des colonnes
+        const int turned = add({0, 1, -1, 0, 600, 40}, {{400, 40, 24, 20}, {400, 140, 24, 20}}, QStringLiteral("Tourné"));
+        // En biais : les pixels seuls
+        const int slanted = add({0.8, 0.6, -0.6, 0.8, 300, 380}, {{200, 220, 24, 20}, {200, 320, 24, 20}}, QStringLiteral("Biais"));
+        const QString path = dir.filePath(QStringLiteral("bandes.psd"));
+        QString error;
+        QVERIFY2(psdfiles::write(path, s->doc(), error), qPrintable(error));
+        QVERIFY(w.openFile(path));
+        CanvasWidget* canvas = w.currentCanvas();
+        QVERIFY(canvas->session() != s);
+        QCOMPARE(canvas->textLayerUnder({100, 72}), flat);  // entre les lettres de la première ligne
+        QCOMPARE(canvas->textLayerUnder({100, 122}), flat); // de la seconde
+        QCOMPARE(canvas->textLayerUnder({100, 57}), flat);  // le point fait partie de sa ligne
+        QCOMPARE(canvas->textLayerUnder({100, 97}), under); // entre les deux lignes
+        QCOMPARE(canvas->textLayerUnder({412, 100}), turned);
+        QCOMPARE(canvas->textLayerUnder({212, 230}), slanted);
+        QCOMPARE(canvas->textLayerUnder({212, 280}), underSlanted);
     }
 
     void importedTypeHit()
@@ -26600,6 +26755,141 @@ private slots:
         }
     }
 
+    // Transformation manuelle des points (PhotoCraft #16902) : plusieurs sous-tracés, une forme, un masque vectoriel,
+    // Rotation et Symétrie des seuls points choisis
+    void transformChosenPoints()
+    {
+        QSettings().remove(QStringLiteral("dialogs/liveShapeSkip"));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        Session* s = canvas->session();
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, y}).toPoint()); };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const auto box = [](double x, double y, double side) {
+            img::Subpath sp;
+            sp.closed = true;
+            sp.knots = {img::Knot::corner(x, y), img::Knot::corner(x + side, y), img::Knot::corner(x + side, y + side), img::Knot::corner(x, y + side)};
+            return sp;
+        };
+        const auto is = [](const img::Path& p, size_t sub, size_t k, double x, double y) {
+            const img::PathPoint a = p.subpaths[sub].knots[k].anchor;
+            return std::abs(a.x - x) < 1e-6 && std::abs(a.y - y) < 1e-6;
+        };
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = {box(20, 20, 40), box(120, 60, 40)};
+        s->pathEdited(QStringLiteral("Tracé"));
+        w.setTool(Tool::DirectSelection);
+        auto* free = w.command(QStringLiteral("edit.freeTransform"));
+        QMenu* transform = nullptr;
+        for (QMenu* m : w.findChildren<QMenu*>())
+            if (m->actions().contains(w.command(QStringLiteral("edit.transform.scale"))) && m->title().startsWith(QStringLiteral("Transformation"))) transform = m;
+        QVERIFY(transform);
+        const QString plain = transform->title();
+        // Un point de chaque composant : la boîte les entoure tous les deux
+        click(60, 20);
+        click(120, 100, Qt::ShiftModifier);
+        QCOMPARE(canvas->pathSelection(), (std::set<std::pair<int, int>>{{0, 1}, {1, 3}}));
+        QCOMPARE(free->text().remove(QLatin1Char('&')), QStringLiteral("Transformation manuelle des points"));
+        QCOMPARE(transform->title(), QStringLiteral("Transformation des points"));
+        const img::Path was = s->paths()[0].path;
+        free->trigger();
+        QCOMPARE(w.tools().transform.box, QRectF(60, 20, 60, 80));
+        w.tools().transform.x += 10;
+        canvas->cancelTransform();
+        QVERIFY(s->paths()[0].path == was);
+        QCOMPARE(canvas->pathSelection().size(), size_t(2)); // toujours choisis
+        free->trigger();
+        w.tools().transform.x += 10;
+        w.tools().transform.y += 5;
+        canvas->commitTransform();
+        QCOMPARE(label(), QStringLiteral("Transformer les points"));
+        QVERIFY(is(s->paths()[0].path, 0, 1, 70, 25) && is(s->paths()[0].path, 1, 3, 130, 105));
+        QVERIFY(is(s->paths()[0].path, 0, 0, 20, 20) && is(s->paths()[0].path, 1, 0, 120, 60));
+        s->undo();
+        // Symétrie et rotation : les points choisis seuls, autour du centre de leur cadre
+        click(60, 20);
+        click(120, 100, Qt::ShiftModifier);
+        w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
+        QVERIFY(!s->isTransforming());
+        QVERIFY(is(s->paths()[0].path, 0, 1, 120, 20) && is(s->paths()[0].path, 1, 3, 60, 100) && is(s->paths()[0].path, 0, 0, 20, 20));
+        s->undo();
+        click(60, 20);
+        click(120, 100, Qt::ShiftModifier);
+        w.command(QStringLiteral("edit.transform.rotate180"))->trigger();
+        QVERIFY(is(s->paths()[0].path, 0, 1, 120, 100) && is(s->paths()[0].path, 1, 3, 60, 20) && is(s->paths()[0].path, 1, 0, 120, 60));
+        s->undo();
+        // Sans point choisi, les libellés reviennent
+        w.setTool(Tool::PathSelection);
+        QCOMPARE(transform->title(), plain);
+
+        // Masque vectoriel d'un calque de pixels : le calque garde ses pixels
+        s->setActivePath(-1);
+        s->addLayer();
+        s->doc().activeLayer()->vmask.emplace();
+        s->doc().activeLayer()->vmask->path.subpaths = {box(20, 20, 40)};
+        s->setActivePath(Session::kLayerPath);
+        w.setTool(Tool::DirectSelection);
+        click(60, 60);
+        QCOMPARE(free->text().remove(QLatin1Char('&')), QStringLiteral("Transformation manuelle des points"));
+        free->trigger();
+        QVERIFY(s->transformingPath());
+        w.tools().transform.x += 15;
+        canvas->commitTransform();
+        QVERIFY(is(s->doc().activeLayer()->vmask->path, 0, 2, 75, 60) && is(s->doc().activeLayer()->vmask->path, 0, 1, 60, 20));
+
+        // Forme dynamique : la question ; pendant qu'elle est ouverte les commandes sont refusées ; Non remet tout en place
+        w.setTool(Tool::Rectangle);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(180, 20));
+        QTest::mouseMove(canvas, at(200, 40));
+        QMouseEvent move(QEvent::MouseMove, QPointF(at(240, 80)), canvas->mapToGlobal(QPointF(at(240, 80))), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(canvas, &move);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(240, 80));
+        const int shape = s->doc().active();
+        QVERIFY(s->doc().layer(shape).vmask && img::liveShape(*s->doc().layer(shape).vmask));
+        const img::Path rect = s->doc().layer(shape).vmask->path;
+        const auto corner = rect.subpaths[0].knots[0].anchor;
+        w.setTool(Tool::DirectSelection);
+        click(corner.x, corner.y);
+        QCOMPARE(canvas->pathSelection().size(), size_t(1));
+        const int steps = s->history().index();
+        bool refused = false;
+        const auto answer = [&](QMessageBox::StandardButton button) {
+            QTimer::singleShot(0, [&, button] {
+                auto* prompt = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(prompt && prompt->objectName() == QStringLiteral("liveShapePrompt"));
+                QVERIFY(CanvasWidget::liveShapeQuestionOpen());
+                const int layers = s->doc().layerCount();
+                w.command(QStringLiteral("layer.new.layer"))->trigger();
+                canvas->commitTransform();
+                refused = s->doc().layerCount() == layers && s->isTransforming();
+                prompt->button(button)->click();
+            });
+        };
+        free->trigger();
+        w.tools().transform.x += 10;
+        answer(QMessageBox::No);
+        QVERIFY(!canvas->commitTransform());
+        QVERIFY(refused);
+        QVERIFY(!s->isTransforming() && s->history().index() == steps);
+        QVERIFY(s->doc().layer(shape).vmask->path == rect && img::liveShape(*s->doc().layer(shape).vmask));
+        QCOMPARE(canvas->pathSelection().size(), size_t(1));
+        free->trigger();
+        w.tools().transform.x += 10;
+        answer(QMessageBox::Yes);
+        QVERIFY(canvas->commitTransform());
+        QVERIFY(is(s->doc().layer(shape).vmask->path, 0, 0, corner.x + 10, corner.y));
+        QVERIFY(!img::liveShape(*s->doc().layer(shape).vmask));
+        QCOMPARE(s->history().index(), steps + 1);
+        s->undo();
+        QVERIFY(img::liveShape(*s->doc().layer(shape).vmask));
+    }
+
     void webpFiles()
     {
         const auto webp = QStringLiteral("webp");
@@ -34480,6 +34770,22 @@ private slots:
         QVERIFY(canvas->isEditingText());
         QCOMPARE(canvas->editedText(), QStringLiteral("BonjourX"));
         QTest::keyClick(canvas, Qt::Key_Backspace);
+        // Coller suit le texte du presse-papiers, même copié après des pixels ; les autres collages attendent (#18977)
+        {
+            const int count = d.layerCount();
+            QApplication::clipboard()->setImage(QImage(4, 4, QImage::Format_RGB32));
+            QApplication::processEvents();
+            QTRY_VERIFY(!w.command(QStringLiteral("edit.paste"))->isEnabled());
+            QApplication::clipboard()->setText(QStringLiteral("Y"));
+            QApplication::processEvents();
+            QTRY_VERIFY(w.command(QStringLiteral("edit.paste"))->isEnabled());
+            QVERIFY(!w.command(QStringLiteral("edit.pasteSpecial.pasteInPlace"))->isEnabled());
+            w.command(QStringLiteral("edit.paste"))->trigger();
+            QVERIFY(canvas->isEditingText());
+            QCOMPARE(canvas->editedText(), QStringLiteral("BonjourY"));
+            QCOMPARE(d.layerCount(), count);
+            QTest::keyClick(canvas, Qt::Key_Backspace);
+        }
         // Coller les attributs de texte : le style copié va à la sélection, le texte reste (PhotoCraft #19578)
         canvas->selectAllText();
         QVERIFY(!canvas->canPasteTextAttributes());

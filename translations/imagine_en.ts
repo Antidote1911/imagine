@@ -14742,6 +14742,22 @@ Do you want to continue?</translation>
         <source>Calque de texte</source>
         <translation>Type Layer</translation>
     </message>
+    <message>
+        <source>Transformation des points</source>
+        <translation>Transform Points</translation>
+    </message>
+    <message>
+        <source>Répondez d&apos;abord à la question ouverte.</source>
+        <translation>Answer the open question first.</translation>
+    </message>
+    <message>
+        <source>La transformation des points n&apos;a pas été appliquée.</source>
+        <translation>The points were not transformed.</translation>
+    </message>
+    <message>
+        <source>Le calque actif n&apos;est pas un calque de forme.</source>
+        <translation>The active layer is not a shape layer.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

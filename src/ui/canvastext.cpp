@@ -29,6 +29,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
+#include <map>
 #include <utility>
 
 namespace {
@@ -238,6 +240,74 @@ static bool matchesTextPixels(const img::TextContent& t, const TextLayoutInfo& i
            std::abs(laid.bottom() - (ink.y + ink.h)) <= tolerance;
 }
 
+// Le texte importé montre ses lignes en bandes de pixels (PhotoCraft #25623) : des rangées occupées qui se suivent, ou
+// des colonnes quand les lignes descendent, du premier au dernier pixel, écarts entre les lettres compris. Deux bandes
+// proches comme un point et sa lettre n'en font qu'une. Rien pour des lignes en biais : leurs pixels seuls comptent.
+static std::shared_ptr<const std::vector<img::Rect>> importedLineBands(const img::TextContent& t, const img::Layer& l, const TextLayoutInfo* info)
+{
+    constexpr double straight = 1e-3; // un pixel sur mille
+    const double alongX = std::abs(t.vertical ? t.m[2] : t.m[0]), alongY = std::abs(t.vertical ? t.m[3] : t.m[1]);
+    const bool across = alongX > 0 && alongY <= alongX * straight, columns = !across && alongY > 0 && alongX <= alongY * straight;
+    if (!across && !columns) return nullptr;
+    // D'après la ligne visible la plus mince et les deux plus proches : un sixième de ligne est plus que l'écart sous un
+    // point ou un accent, et moins que celui de deux lignes ; ensemble, les deux bandes ne dépassent pas une ligne.
+    int gap = 0, thick = 0;
+    if (info) {
+        double line = 1e300;
+        const TextLayoutInfo::Line* before = nullptr;
+        for (const auto& row : info->lines) {
+            if (QStringView(info->text).mid(row.start, row.end - row.start).trimmed().isEmpty()) continue;
+            for (const double v : {row.ascent + row.descent, before ? std::abs(row.base - before->base) : 0.0})
+                if (v > 0) line = std::min(line, v);
+            before = &row;
+        }
+        line *= std::abs(info->vertical ? t.m[columns ? 0 : 1] : t.m[columns ? 2 : 3]);
+        if (line < 1e9) gap = static_cast<int>(line / 6), thick = static_cast<int>(line);
+    }
+    using Key = std::tuple<uint64_t, int, int, bool, int, int>;
+    using Bands = std::shared_ptr<const std::vector<img::Rect>>;
+    thread_local std::deque<std::pair<Key, Bands>> known;
+    const Key key{l.pixels.revision(), l.x, l.y, columns, gap, thick};
+    for (const auto& [k, bands] : known)
+        if (k == key) return bands;
+    std::map<int, std::pair<int, int>> spans; // rangée ou colonne : premier pixel, et celui d'après le dernier
+    for (const auto& [at, tile] : l.pixels.tiles()) {
+        const int x0 = img::tileKeyX(at) * img::kTile + l.x, y0 = img::tileKeyY(at) * img::kTile + l.y;
+        const int along = columns ? y0 : x0, first = columns ? x0 : y0;
+        for (int row = 0; row < img::kTile; ++row) {
+            int from = -1, to = -1;
+            for (int k = 0; k < img::kTile; ++k)
+                if (tile->at(columns ? row : k, columns ? k : row)[3] > 0) {
+                    if (from < 0) from = k;
+                    to = k + 1;
+                }
+            if (from < 0) continue;
+            const auto [it, added] = spans.try_emplace(first + row, along + from, along + to);
+            if (!added) it->second = {std::min(it->second.first, along + from), std::max(it->second.second, along + to)};
+        }
+    }
+    struct Band {
+        int first, last, from, to; // rangées [first, last[, pixels [from, to[
+    };
+    const auto merge = [](const std::vector<Band>& parts, const auto& one) {
+        std::vector<Band> out;
+        for (const Band& b : parts)
+            if (!out.empty() && one(b.first - out.back().last, b.last - out.back().first))
+                out.back() = {out.back().first, b.last, std::min(out.back().from, b.from), std::max(out.back().to, b.to)};
+            else out.push_back(b);
+        return out;
+    };
+    std::vector<Band> rows;
+    for (const auto& [row, span] : spans) rows.push_back({row, row + 1, span.first, span.second});
+    rows = merge(merge(rows, [](int space, int) { return space <= 0; }), [&](int space, int height) { return space <= gap && height <= thick; });
+    auto bands = std::make_shared<std::vector<img::Rect>>();
+    for (const Band& b : rows)
+        bands->push_back(columns ? img::Rect{b.first, b.from, b.last - b.first, b.to - b.from} : img::Rect{b.from, b.first, b.to - b.from, b.last - b.first});
+    if (known.size() >= 64) known.pop_front();
+    known.emplace_back(key, bands);
+    return bands;
+}
+
 double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l, QPointF p) const
 {
     // Sur un tracé : les lignes courbées seules, le creux d'un cercle reste libre
@@ -263,9 +333,10 @@ double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l
     }
     const bool imported = l && !ink.empty() && l->psd && l->psd->frozen && l->pixels.revision() == l->psd->revision && !t.warped();
     bool offLayout = imported;
+    std::unique_ptr<TextLayoutInfo> info;
     if (const auto u = t.unmap(p.x(), p.y())) {
         const QPointF q(u->first, u->second);
-        const auto info = layoutText(t);
+        info = layoutText(t);
         QRectF bounds;
         bool onLine = false;
         for (size_t k = 0; k < info->lines.size(); ++k) {
@@ -286,7 +357,10 @@ double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l
             d = std::min(d, bounds.contains(q) ? 0.0 : polygonDistance(matrixOf(t).map(QPolygonF(bounds)), p));
         }
     }
-    if (l && (offLayout || t.warped()) && d == 0 &&
+    const auto bands = offLayout ? importedLineBands(t, *l, info.get()) : nullptr;
+    if (bands) {
+        if (std::any_of(bands->begin(), bands->end(), [p](const img::Rect& r) { return p.x() >= r.x && p.x() < r.x + r.w && p.y() >= r.y && p.y() < r.y + r.h; })) return 0;
+    } else if (l && (offLayout || t.warped()) && d == 0 &&
         l->pixels.pixel(static_cast<int>(std::floor(p.x())) - l->x, static_cast<int>(std::floor(p.y())) - l->y).a > 0) return 0;
     if (d == 0) return 1;
     return d * zoom_ <= 6 ? 2 + d : -1;

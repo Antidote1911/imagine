@@ -4336,6 +4336,7 @@ void MainWindow::createMenus()
         }
         const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label());
         if (id == QLatin1String("type.openType.standardLigatures")) openTypeMenu_ = menu;
+        if (id == QLatin1String("edit.transform.scale")) transformMenu_ = menu, transformMenuTitle_ = menu->title();
         if (id == QLatin1String("type.openType.numerals.default")) numeralsMenu_ = menu;
         if (id == QLatin1String("type.openType.stylisticSets.set1")) stylisticSetsMenu_ = menu;
         // Une commande présente dans deux menus (Raccourcis clavier…) est la même action
@@ -4394,7 +4395,8 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip"));
         const bool id_keeps_text = id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) ||
-                                   id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
+                                   id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.paste") ||
+                                   id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
         const bool recordable = actionRecordable(id);
         const bool undo = id == QLatin1String("edit.undo") || id == QLatin1String("history.stepBackward") ||
                           (legacyUndo_ && id == QLatin1String("edit.toggleLastState"));
@@ -4404,6 +4406,11 @@ void MainWindow::createMenus()
             const auto finishCommand = qScopeGuard([&] {
                 if (diagnostics::enabled()) diagnostics::record("command.end", currentSession(), &tools_, {{"id", id}});
             });
+            // La réponse à la question des formes dynamiques vaut pour le document tel qu'il était (#16902)
+            if (CanvasWidget::liveShapeQuestionOpen() && !id.startsWith(QLatin1String("view.zoom")) && !id.startsWith(QLatin1String("view.fit"))) {
+                statusBar()->showMessage(tr("Répondez d'abord à la question ouverte."), 5000);
+                return;
+            }
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             // Alt + clic reprend la commande d'origine. Une action enregistre alors ce filtre et ses nouveaux réglages.
@@ -4462,8 +4469,7 @@ void MainWindow::createMenus()
                     c->cancelTransform();
                     return;
                 }
-                c->commitTransform();
-                if (c->isTransforming()) return;
+                if (!c->commitTransform()) return;
             }
             if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) return;
             QElapsedTimer timer;
@@ -6575,9 +6581,13 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
         copy = true;
     }
     if (canvas->isTransforming()) {
-        canvas->commitTransform();
+        const bool applied = canvas->commitTransform();
         if (canvas->isTransforming()) {
             if (failure) *failure = tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin.");
+            return false;
+        }
+        if (!applied) { // Non à la question des formes dynamiques
+            if (failure) *failure = tr("La transformation des points n'a pas été appliquée.");
             return false;
         }
     }
@@ -7029,8 +7039,7 @@ bool MainWindow::closeTab(int index)
     auto* canvas = canvasAt(index);
     if (!canvas) return true;
     if (canvas == currentCanvas() && !settlePerspectiveCrop(tr("Recadrer l'image avant de fermer ?"))) return false;
-    canvas->commitTransform();
-    if (canvas->isTransforming()) return false;
+    if (!canvas->commitTransform()) return false;
     canvas->commitText();
     // Une autre vue du même document reste ouverte : fermer celle-ci ne perd rien
     for (int i = 0; i < area_->count(); ++i)
@@ -7261,6 +7270,7 @@ void MainWindow::paste(bool inPlace, int into)
 {
     CanvasWidget* c = currentCanvas();
     if (!c || c->isStroking()) return;
+    if (c->isEditingText()) return c->pasteStyledText();
     Session* s = c->session();
     if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && into == 0 && m->hasFormat(QLatin1String(kPathMime))) {
         const std::vector<img::Subpath> subs = readComponents(m->data(QLatin1String(kPathMime)));
@@ -11434,7 +11444,7 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
     }
     // Un tracé visé par la Sélection de tracé ou directe tourne ou se reflète seul, en un état « Transformer le tracé »
     if (CanvasWidget* c = currentCanvas(); c && !c->isStroking() && c->pathTransformTarget()) {
-        if (c->beginTransform()) {
+        if (!c->turnPathPoints(turn) && c->beginTransform()) {
             tools_.transform.preset(turn);
             c->commitTransform();
         }
@@ -12869,14 +12879,17 @@ void MainWindow::updateActions()
     const bool clip = s && clipboardHasImage(QApplication::clipboard()->mimeData());
     const bool parts = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasFormat(QLatin1String(kPathMime));
     commands_[QStringLiteral("view.show.guides")]->setChecked(canvasGuides_ || (artboardGuides_ && !canvasGuidesOnly())); // selon ce qui se voit
-    commands_[QStringLiteral("edit.paste")]->setEnabled(clip || parts);
-    commands_[QStringLiteral("edit.pasteSpecial.pasteInPlace")]->setEnabled(clip || parts);
+    // Pendant la saisie d'un texte, Coller suit le texte du presse-papiers, même copié après des pixels ; les autres
+    // collages attendent la fin de la saisie (PhotoCraft #18253, #18977)
+    const bool typing = currentCanvas() && currentCanvas()->isEditingText();
+    const bool typed = typing && !QApplication::clipboard()->text().isEmpty();
+    commands_[QStringLiteral("edit.paste")]->setEnabled(typing ? typed : clip || parts);
+    commands_[QStringLiteral("edit.pasteSpecial.pasteInPlace")]->setEnabled(!typing && (clip || parts));
     // Coller sans mise en forme : pendant la saisie d'un texte, avec du texte dans le presse-papiers (PhotoCraft)
-    commands_[QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting")]->setEnabled(currentCanvas() && currentCanvas()->isEditingText() &&
-                                                                                       !QApplication::clipboard()->text().isEmpty());
+    commands_[QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting")]->setEnabled(typed);
     // Coller dedans et dehors demandent une sélection
-    commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(clip && s && s->doc().hasSelection());
-    commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(clip && s && s->doc().hasSelection());
+    commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(!typing && clip && s && s->doc().hasSelection());
+    commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->doc().hasSelection());
     commands_[QStringLiteral("image.crop")]->setEnabled(selected);
     commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
     // Alignement : un calque avec un contenu ; répartition : trois calques
@@ -13387,8 +13400,9 @@ void MainWindow::updateActions()
     if (QAction* a = commands_.value(QStringLiteral("edit.freeTransform"))) {
         if (!a->property("plainText").isValid()) a->setProperty("plainText", a->text());
         const CanvasWidget* c = currentCanvas();
-        // Des points choisis avec la Sélection directe : eux seuls, sauf s'ils sont dans plusieurs sous-tracés (PhotoCraft #13209)
-        const bool points = pathTarget && tools_.tool == Tool::DirectSelection && !c->pathSelection().empty();
+        // Des points choisis avec la Sélection directe : eux seuls (PhotoCraft #13209, #16902)
+        const bool points = pathTarget && !c->pathTransformKnots().empty();
+        if (transformMenu_) transformMenu_->setTitle(points ? tr("Transformation des points") : transformMenuTitle_);
         a->setText(points ? tr("Transformation manuelle des points") : pathTarget ? tr("Transformation libre du tracé") : a->property("plainText").toString());
     }
     // Un calque de texte ne se tord pas (Photoshop grise Torsion et Perspective)
@@ -15166,10 +15180,16 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     v.push_back({});
     const int at = d.active();
     const bool free = shape && !(l->locks & (img::LockPixels | img::LockAll));
-    v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill});
+    // Avec un outil de forme, les lignes du remplissage restent actives sur un calque de pixels et disent qu'il n'est pas
+    // une forme (PhotoCraft #13705, #13706), sauf pendant qu'un tracé se dessine à la Plume
+    const bool overPixels = !ToolState::pathTool(tools_.tool) && l && l->hasPixels() && !l->text && !l->shape && !l->group && currentCanvas()->penSubpath() < 0;
+    const auto notShape = [this] { statusBar()->showMessage(tr("Le calque actif n'est pas un calque de forme."), 5000); };
+    if (overPixels) v.push_back({QString(), tr("Copier le remplissage"), notShape});
+    else v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill});
     v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_ = s->doc().layer(at).stroke; }, shape && l->stroke});
     v.push_back({});
-    v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
+    if (overPixels) v.push_back({QString(), tr("Coller le remplissage"), notShape});
+    else v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
                      s->setLayerFill(at, *fillClipboard_);
                      s->commit(tr("Coller le remplissage"));
                  },
@@ -15230,7 +15250,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     return v;
 }
 
-// Menu du clic droit des outils Trait, Rectangle, Triangle, Polygone et Étoile : en mode Forme sur un calque de pixels
+// Menu du clic droit des outils Trait, Ellipse, Rectangle, Triangle, Polygone et Étoile : en mode Forme sur un calque de pixels
 // ou de forme, et pour trois d'entre eux en mode Tracé sur le tracé de travail
 std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPos)
 {
@@ -15245,7 +15265,9 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
         if (!pixels && !l->shape) return {};
         if (tool == Tool::Rectangle && canvas->shapeLayerAt(docPos) >= 0) return {};
-    } else if (!asPath || !pixels || active < 0 || !s->paths()[static_cast<size_t>(active)].work || tool == Tool::Line || tool == Tool::Star) {
+        // L'Ellipse : pas de menu sur un calque de pixels quand un tracé est actif ou en cours (PhotoCraft)
+        if (tool == Tool::EllipseShape && pixels && (s->pathAt(active) || canvas->penSubpath() >= 0)) return {};
+    } else if (!asPath || !pixels || active < 0 || !s->paths()[static_cast<size_t>(active)].work || tool == Tool::Line || tool == Tool::Star || tool == Tool::EllipseShape) {
         return {};
     }
     const img::Path* path = s->pathAt(active);
@@ -15450,7 +15472,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     }
     if (ToolState::pathTool(tool)) return pathContextItems(docPos);
     switch (tool) {
-    case Tool::Line: case Tool::Rectangle: case Tool::Triangle: case Tool::Polygon: case Tool::Star: return shapeContextItems(docPos);
+    case Tool::Line: case Tool::EllipseShape: case Tool::Rectangle: case Tool::Triangle: case Tool::Polygon: case Tool::Star: return shapeContextItems(docPos);
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::Lasso: case Tool::PolygonLasso: case Tool::MagneticLasso: case Tool::ObjectSelection: case Tool::QuickSelection:
     case Tool::MagicWand: case Tool::SelectionBrush: case Tool::Type: {
@@ -15510,10 +15532,18 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("edit.fill");
         cmd("edit.stroke");
         cmd("edit.contentAwareFill");
+        cmd("edit.generativeFill");
         cmd("edit.deleteAndFillSelection");
         sep();
         cmd("filter.lastFilter");
         cmd("edit.fade");
+        // Rectangles, ellipses et lassos : ce que grisent les Couleurs indexées et le Bitmap (PhotoCraft #19572, #17084)
+        if (const img::ColorMode mode = d.color.format.mode; (tools_.marquee() || tools_.lasso() || tool == Tool::MagneticLasso) &&
+                                                             (mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap))
+            for (ContextItem& it : v)
+                for (const char* id : {"select.selectAndMask", "layer.new.layerViaCopy", "layer.new.layerViaCut", "layer.new.layer", "edit.contentAwareFill",
+                                       "edit.generativeFill", "filter.lastFilter", mode == img::ColorMode::Bitmap ? "edit.freeTransform" : "edit.generativeFill"})
+                    if (it.id == QLatin1String(id)) it.enabled = false;
         return v;
     }
     case Tool::Move: { // les calques qui ont un pixel sous le pointeur, du haut vers le bas

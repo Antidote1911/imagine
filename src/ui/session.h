@@ -1001,6 +1001,7 @@ public:
     void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
     // Cadre du calque de texte actif, seul choisi et sans sélection ni masque ; rien : le cadre de ses pixels
     std::optional<QRectF> loneTextFrame() const;
+    std::optional<QRect> loneTextBox() const; // le même en pixels entiers : la boîte de Transformation manuelle
     bool trim(img::TrimBasis basis, img::TrimSides sides); // false : il ne resterait rien
     void revealAll();
     void rotateImage(double degrees, img::Rgba8 fill = {255, 255, 255, 255}); // Image › Rotation de l'image › Paramétrée
@@ -1101,7 +1102,7 @@ public:
     // seul, sans pixels ; pathBeforeTransform() le donne tel qu'il était, pour l'aperçu. Faux sans point à transformer.
     bool beginPathTransform(int index, const std::vector<std::pair<int, int>>& knots = {}); // knots : ces points seulement
     const std::vector<std::pair<int, int>>& transformingKnots() const { return floating_->knots; }
-    bool transformingPath() const { return floating_ && (floating_->path >= 0 || floating_->symmetry); }
+    bool transformingPath() const { return floating_ && floating_->ofPath(); }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
     bool maskTransformTarget() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly); }
@@ -1273,6 +1274,7 @@ private:
         img::Path pathBefore;
         std::optional<img::Symmetry> symmetry; // Transformer la symétrie : celle d'avant ; pathBefore : ce que la boîte montre
         std::vector<std::pair<int, int>> knots; // Transformation manuelle des points : ceux qui suivent la boîte
+        bool ofPath() const { return path != -1 || symmetry; } // kLayerPath compris : les points du calque actif
         int layer = 0;
         img::Layer original, source; // calque avant la transformation ; pixels transformés
         img::Mask selection;

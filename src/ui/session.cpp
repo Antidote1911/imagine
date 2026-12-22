@@ -4268,6 +4268,16 @@ std::optional<QRectF> Session::loneTextFrame() const
     return textFrame(*l->text, true);
 }
 
+std::optional<QRect> Session::loneTextBox() const
+{
+    const std::optional<QRectF> frame = loneTextFrame();
+    if (!frame) return std::nullopt;
+    if (doc_.activeLayer()->text->box) return frame->toAlignedRect();
+    // Texte de point : chaque côté au pixel le plus proche (PhotoCraft #20136) ; un texte minuscule garde un pixel
+    const int x = static_cast<int>(std::floor(frame->left() + 0.5)), y = static_cast<int>(std::floor(frame->top() + 0.5));
+    return QRect(QPoint(x, y), QPoint(std::max(static_cast<int>(std::floor(frame->right() + 0.5)), x + 1) - 1, std::max(static_cast<int>(std::floor(frame->bottom() + 0.5)), y + 1) - 1));
+}
+
 void Session::turnLayer(img::Turn turn)
 {
     if (const std::vector<int> many = transformMembers(); !many.empty()) {
@@ -4802,8 +4812,11 @@ void Session::renderClipGroup(Floating& f) const
 
 bool Session::beginPathTransform(int index, const std::vector<std::pair<int, int>>& knots)
 {
-    if (floating_ || index < 0 || index >= static_cast<int>(doc_.paths.size())) return false;
-    const img::Path& path = doc_.paths[static_cast<size_t>(index)].path;
+    if (floating_) return false;
+    const img::Path* target = pathAt(index);
+    // Le tracé du calque actif, forme ou masque vectoriel, ne se transforme ici que par des points choisis (#16902)
+    if (!target || (index == kLayerPath && (knots.empty() || doc_.activeLayer()->positionLocked() || doc_.activeLayer()->pixelsLocked()))) return false;
+    const img::Path& path = *target;
     const auto cb = path.controlBounds();
     if (!cb) return false;
     Floating f;
@@ -4909,8 +4922,10 @@ void Session::endSymmetryTransform(const Floating& f, const std::function<void(i
 void Session::endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label)
 {
     if (f.symmetry) return endSymmetryTransform(f, map);
-    if (f.path >= static_cast<int>(doc_.paths.size())) return;
-    img::Path& path = doc_.paths[static_cast<size_t>(f.path)].path;
+    const bool ofLayer = f.path == kLayerPath;
+    if (ofLayer && (f.layer < 0 || f.layer >= doc_.layerCount() || !doc_.layer(f.layer).vmask)) return;
+    if (!ofLayer && f.path >= static_cast<int>(doc_.paths.size())) return;
+    img::Path& path = ofLayer ? doc_.layer(f.layer).vmask->path : doc_.paths[static_cast<size_t>(f.path)].path;
     path = f.pathBefore;
     if (map && !f.knots.empty()) {
         // Transformation manuelle des points (#13209) : les autres points et leurs tangentes restent en place
@@ -4918,6 +4933,13 @@ void Session::endPathTransform(const Floating& f, const std::function<void(img::
         (*map)(chosen);
         img::putKnots(path, f.knots, chosen);
     } else if (map) (*map)(path);
+    if (ofLayer && !(path == f.pathBefore)) {
+        // Une partie du contour seulement a bougé : ce n'est plus une forme dynamique (PhotoCraft)
+        doc_.layer(f.layer).vmask->live.reset();
+        doc_.layer(f.layer).vmask->liveStamp = {};
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+    }
     emit pathsChanged();
     // Un état « Transformer le tracé » (PhotoCraft path.transform), seulement si le tracé a changé
     if (map && !(path == f.pathBefore)) commit(!label.isEmpty() ? label : f.knots.empty() ? tr("Transformer le tracé") : tr("Transformer les points"));
@@ -5231,7 +5253,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     if (!floating_) return;
     Floating f = std::move(*floating_);
     floating_.reset();
-    if (f.path >= 0 || f.symmetry) {
+    if (f.ofPath()) {
         const std::function<void(img::Path&)> map = [m](img::Path& p) { img::mapPath(p, [m](double x, double y) { return std::pair{m->a * x + m->c * y + m->tx, m->b * x + m->d * y + m->ty}; }); };
         endPathTransform(f, m && !m->isIdentity() && m->invertible() ? &map : nullptr, label);
         return;
@@ -5337,7 +5359,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     Floating f = std::move(*floating_);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Transformation manuelle") : label;
-    if (f.path >= 0 || f.symmetry) {
+    if (f.ofPath()) {
         const std::function<void(img::Path&)> map = [&h](img::Path& p) { img::bendPath(p, [&h](double x, double y) { return h.apply(x, y); }); };
         endPathTransform(f, &map, label);
         return;
@@ -5429,7 +5451,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     Floating f = std::move(*floating_);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Déformation") : label;
-    if (f.path >= 0 || f.symmetry) {
+    if (f.ofPath()) {
         const std::function<void(img::Path&)> map = [&w](img::Path& p) { img::bendPath(p, [&w](double x, double y) { return w.map(x, y); }); };
         endPathTransform(f, &map, label);
         return;
