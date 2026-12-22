@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QSettings>
+#include <QtEndian>
 
 #include <algorithm>
 #include <cmath>
@@ -324,6 +325,32 @@ void outlineFromMap(const QVariantMap& m, OutlineFillSettings& o)
     read(m, "newLayer", o.newLayer);
 }
 
+QByteArray packTip(const img::BrushTip& tip)
+{
+    const bool bytes = tip.eightBit();
+    const auto n = static_cast<qsizetype>(tip.data.size());
+    QByteArray raw(bytes ? n : 2 * n, Qt::Uninitialized);
+    if (bytes)
+        for (qsizetype i = 0; i < n; ++i) raw[i] = static_cast<char>(tip.byte(static_cast<size_t>(i)));
+    else qToLittleEndian<quint16>(tip.data.data(), n, raw.data());
+    return qCompress(raw);
+}
+
+std::shared_ptr<const img::BrushTip> unpackTip(int width, int height, const QByteArray& packed)
+{
+    if (width <= 0 || height <= 0 || width > img::kMaxDefinedTip || height > img::kMaxDefinedTip) return nullptr;
+    const auto n = static_cast<qsizetype>(width) * height;
+    const QByteArray raw = qUncompress(packed);
+    if (raw.size() == n) return img::BrushTip::from8(width, height, reinterpret_cast<const uint8_t*>(raw.constData()));
+    if (raw.size() != 2 * n) return nullptr;
+    auto tip = std::make_shared<img::BrushTip>();
+    tip->width = width;
+    tip->height = height;
+    tip->data.resize(static_cast<size_t>(n));
+    qFromLittleEndian<quint16>(raw.constData(), n, tip->data.data());
+    return tip;
+}
+
 QVariantMap brushToMap(const img::BrushSettings& b)
 {
     QVariantMap m{
@@ -359,6 +386,8 @@ QVariantMap brushToMap(const img::BrushSettings& b)
         {QStringLiteral("shapeRoundness"), dynamicToMap(b.shapeDynamics.roundness)},
         {QStringLiteral("flipXJitter"), b.shapeDynamics.flipXJitter},
         {QStringLiteral("flipYJitter"), b.shapeDynamics.flipYJitter},
+        {QStringLiteral("tiltScale"), b.shapeDynamics.tiltScale},
+        {QStringLiteral("brushProjection"), b.shapeDynamics.brushProjection},
         // Diffusion
         {QStringLiteral("scatterEnabled"), b.scattering.enabled},
         {QStringLiteral("scatter"), dynamicToMap(b.scattering.scatter)},
@@ -377,12 +406,56 @@ QVariantMap brushToMap(const img::BrushSettings& b)
         {QStringLiteral("saturationJitter"), b.colorDynamics.saturationJitter},
         {QStringLiteral("brightnessJitter"), b.colorDynamics.brightnessJitter},
         {QStringLiteral("purity"), b.colorDynamics.purity},
+        // Texture
+        {QStringLiteral("textureEnabled"), b.texture.enabled},
+        {QStringLiteral("textureStyle"), static_cast<int>(b.texture.pattern.style)},
+        {QStringLiteral("textureSize"), b.texture.pattern.size},
+        {QStringLiteral("textureSeed"), b.texture.pattern.seed},
+        {QStringLiteral("textureInvert"), b.texture.invert},
+        {QStringLiteral("textureScale"), b.texture.scale},
+        {QStringLiteral("textureBrightness"), b.texture.brightness},
+        {QStringLiteral("textureContrast"), b.texture.contrast},
+        {QStringLiteral("textureEachTip"), b.texture.eachTip},
+        {QStringLiteral("textureMode"), static_cast<int>(b.texture.mode)},
+        {QStringLiteral("textureDepth"), b.texture.depth},
+        {QStringLiteral("textureDepthJitter"), dynamicToMap(b.texture.depthJitter)},
+        // Forme double
+        {QStringLiteral("dualEnabled"), b.dualBrush.enabled},
+        {QStringLiteral("dualMode"), static_cast<int>(b.dualBrush.mode)},
+        {QStringLiteral("dualSize"), b.dualBrush.size},
+        {QStringLiteral("dualHardness"), b.dualBrush.hardness},
+        {QStringLiteral("dualRoundness"), b.dualBrush.roundness},
+        {QStringLiteral("dualAngle"), b.dualBrush.angle},
+        {QStringLiteral("dualSpacing"), b.dualBrush.spacing},
+        {QStringLiteral("dualScatter"), b.dualBrush.scatter},
+        {QStringLiteral("dualBothAxes"), b.dualBrush.bothAxes},
+        {QStringLiteral("dualCount"), b.dualBrush.count},
+        {QStringLiteral("dualFlip"), b.dualBrush.flip},
+        // Pose du pinceau
+        {QStringLiteral("poseEnabled"), b.pose.enabled},
+        {QStringLiteral("poseTiltX"), b.pose.tiltX},
+        {QStringLiteral("poseTiltY"), b.pose.tiltY},
+        {QStringLiteral("poseRotation"), b.pose.rotation},
+        {QStringLiteral("posePressure"), b.pose.pressure},
+        {QStringLiteral("poseOverrideTiltX"), b.pose.overrideTiltX},
+        {QStringLiteral("poseOverrideTiltY"), b.pose.overrideTiltY},
+        {QStringLiteral("poseOverrideRotation"), b.pose.overrideRotation},
+        {QStringLiteral("poseOverridePressure"), b.pose.overridePressure},
+        {QStringLiteral("protectTexture"), b.protectTexture},
+        {QStringLiteral("locks"), static_cast<int>(b.locks)},
     };
-    if (b.tip) {
-        // Pointe échantillonnée : compressée
-        m.insert(QStringLiteral("tipWidth"), b.tip->width);
-        m.insert(QStringLiteral("tipHeight"), b.tip->height);
-        m.insert(QStringLiteral("tip"), qCompress(QByteArray(reinterpret_cast<const char*>(b.tip->data.data()), static_cast<qsizetype>(b.tip->data.size()))));
+    const auto tip = [&m](const QString& key, const std::shared_ptr<const img::BrushTip>& t) {
+        if (!t) return;
+        m.insert(key + QStringLiteral("Width"), t->width);
+        m.insert(key + QStringLiteral("Height"), t->height);
+        m.insert(key, packTip(*t));
+    };
+    tip(QStringLiteral("tip"), b.tip);
+    tip(QStringLiteral("dualTip"), b.dualBrush.tip);
+    tip(QStringLiteral("textureTile"), b.texture.pattern.tile);
+    if (b.texture.pattern.tile || !b.texture.pattern.id.empty()) {
+        m.insert(QStringLiteral("texturePatternId"), QString::fromStdString(b.texture.pattern.id));
+        m.insert(QStringLiteral("texturePatternName"), QString::fromStdString(b.texture.pattern.name));
     }
     return m;
 }
@@ -444,16 +517,70 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
     read(m, "saturationJitter", b.colorDynamics.saturationJitter);
     read(m, "brightnessJitter", b.colorDynamics.brightnessJitter);
     read(m, "purity", b.colorDynamics.purity);
-    if (m.contains(QStringLiteral("tip"))) {
-        const int w = m.value(QStringLiteral("tipWidth")).toInt(), h = m.value(QStringLiteral("tipHeight")).toInt();
-        const QByteArray data = qUncompress(m.value(QStringLiteral("tip")).toByteArray());
-        if (w > 0 && h > 0 && w <= img::kMaxDefinedTip && h <= img::kMaxDefinedTip && data.size() == static_cast<qsizetype>(w) * h) {
-            auto tip = std::make_shared<img::BrushTip>();
-            tip->width = w;
-            tip->height = h;
-            tip->data.assign(data.begin(), data.end());
-            b.tip = std::move(tip);
+    const auto fraction = [&m](const char* key, float& v, float lo, float hi) {
+        read(m, key, v);
+        v = std::isfinite(v) ? std::clamp(v, lo, hi) : lo;
+    };
+    fraction("tiltScale", b.shapeDynamics.tiltScale, 0, 2);
+    read(m, "brushProjection", b.shapeDynamics.brushProjection);
+    const auto mode = [&m](const char* key, img::MaskMode& v) {
+        int i = static_cast<int>(v);
+        read(m, key, i);
+        v = static_cast<img::MaskMode>(std::clamp(i, 0, static_cast<int>(img::MaskMode::Height)));
+    };
+    const auto tip = [&m](const QString& key) {
+        return unpackTip(m.value(key + QStringLiteral("Width")).toInt(), m.value(key + QStringLiteral("Height")).toInt(), m.value(key).toByteArray());
+    };
+    img::BrushTexture& tx = b.texture;
+    read(m, "textureEnabled", tx.enabled);
+    if (m.contains(QStringLiteral("textureStyle"))) {
+        tx.pattern = {};
+        tx.pattern.style = static_cast<img::BrushPatternStyle>(std::clamp(m.value(QStringLiteral("textureStyle")).toInt(), 0, static_cast<int>(img::BrushPatternStyle::Wash)));
+        read(m, "textureSize", tx.pattern.size);
+        tx.pattern.size = std::clamp(tx.pattern.size, 8, 1024);
+        tx.pattern.seed = m.value(QStringLiteral("textureSeed"), 1).toUInt();
+        if (m.contains(QStringLiteral("texturePatternId"))) {
+            tx.pattern.tile = tip(QStringLiteral("textureTile"));
+            tx.pattern.id = m.value(QStringLiteral("texturePatternId")).toString().toStdString();
+            tx.pattern.name = m.value(QStringLiteral("texturePatternName")).toString().toStdString();
         }
+    }
+    read(m, "textureInvert", tx.invert);
+    fraction("textureScale", tx.scale, 0, 10);
+    fraction("textureBrightness", tx.brightness, -1, 1);
+    fraction("textureContrast", tx.contrast, -1, 1);
+    read(m, "textureEachTip", tx.eachTip);
+    mode("textureMode", tx.mode);
+    fraction("textureDepth", tx.depth, 0, 1);
+    dynamicFromMap(m.value(QStringLiteral("textureDepthJitter")), tx.depthJitter);
+    img::DualBrush& db = b.dualBrush;
+    read(m, "dualEnabled", db.enabled);
+    mode("dualMode", db.mode);
+    if (m.contains(QStringLiteral("dualSize"))) db.tip = tip(QStringLiteral("dualTip"));
+    fraction("dualSize", db.size, 0, 5000);
+    fraction("dualHardness", db.hardness, 0, 1);
+    fraction("dualRoundness", db.roundness, 0, 1);
+    fraction("dualAngle", db.angle, -360, 360);
+    fraction("dualSpacing", db.spacing, 0.01f, 10);
+    fraction("dualScatter", db.scatter, 0, 10);
+    read(m, "dualBothAxes", db.bothAxes);
+    read(m, "dualCount", db.count);
+    db.count = std::clamp(db.count, 1, 16);
+    read(m, "dualFlip", db.flip);
+    img::BrushPose& pose = b.pose;
+    read(m, "poseEnabled", pose.enabled);
+    fraction("poseTiltX", pose.tiltX, -90, 90);
+    fraction("poseTiltY", pose.tiltY, -90, 90);
+    fraction("poseRotation", pose.rotation, 0, 360);
+    fraction("posePressure", pose.pressure, 0, 1);
+    read(m, "poseOverrideTiltX", pose.overrideTiltX);
+    read(m, "poseOverrideTiltY", pose.overrideTiltY);
+    read(m, "poseOverrideRotation", pose.overrideRotation);
+    read(m, "poseOverridePressure", pose.overridePressure);
+    read(m, "protectTexture", b.protectTexture);
+    b.locks = static_cast<uint16_t>(m.value(QStringLiteral("locks"), static_cast<int>(b.locks)).toUInt() & 0xfff);
+    if (m.contains(QStringLiteral("tip"))) {
+        if (auto t = tip(QStringLiteral("tip"))) b.tip = std::move(t);
     } else {
         b.tip.reset();
     }

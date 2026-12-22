@@ -5222,7 +5222,8 @@ static void testSampledTip()
     b.pressureSize = false;
     BrushStroke stroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 60, 60});
     stroke.begin(30, 30, 1);
-    CHECK(layer.pixels.pixel(21, 38).a > 200 && layer.pixels.pixel(38, 21).a == 0 && layer.pixels.pixel(30, 30).a == 0);
+    // Pointe binaire au moins à sa taille : centrée au milieu d’un de ses pixels, comme Photoshop
+    CHECK(layer.pixels.pixel(20, 38).a > 180 && layer.pixels.pixel(38, 21).a == 0 && layer.pixels.pixel(30, 30).a == 0);
     // Retourner X : le L passe à droite
     Plane flipped;
     b.flipX = true;
@@ -5413,14 +5414,14 @@ static void testAbr()
     if (!sampled.empty()) {
         const auto& b = sampled.front().brush;
         CHECK(b.size == 3 && b.spacing == 0.2f && b.tip && b.tip->width == 3 && b.tip->height == 2);
-        CHECK(b.tip && b.tip->data == psd::Bytes({0, 128, 255, 17, 17, 17}));
+        CHECK(b.tip && b.tip->data == std::vector<uint16_t>({0, 128 * 257, 65535, 17 * 257, 17 * 257, 17 * 257}));
     }
     for (size_t n = 0; n < legacy.out.size(); ++n) CHECK(decode(psd::View(legacy.out).first(n)).empty());
     // Version 6.2 : deux préréglages partagent une même pointe, un troisième est calculé.
     BrushPreset first;
     first.name = "Plume";
     first.folder = {"Encre"};
-    first.brush.tip = std::make_shared<BrushTip>(BrushTip{3, 2, {0, 20, 255, 90, 64, 7}});
+    first.brush.tip = BrushTip::from8(3, 2, std::array<uint8_t, 6>{0, 20, 255, 90, 64, 7}.data());
     first.capturesSize = false;
     first.capturesToolSettings = true;
     auto& b = first.brush;
@@ -5498,7 +5499,13 @@ static void testAbr()
         CHECK((report.unsupportedTips[abr::Report::Airbrush] == Names{"Aquarelle", "Brume"}));
     }
     CHECK(abr::write({}, report).empty());
-    presets.front().brush.tip = std::make_shared<BrushTip>(BrushTip{5, 3, {0, 1}});
+    presets.front().brush.tip = [] {
+        auto cut = std::make_shared<BrushTip>();
+        cut->width = 5;
+        cut->height = 3;
+        cut->data = {0, 1};
+        return cut;
+    }();
     CHECK(abr::write(presets, report).empty());
     if (bytes.size() > 350) {
         auto bad = bytes;
@@ -6354,6 +6361,226 @@ static void testBrushDynamics()
     }
 }
 
+// Pages Texture, Forme double et Pose du pinceau : profils mesurés sur Photoshop par PhotoCraft (crates/paint,
+// brush_texture_*, brush_dual_*, brush_pose_* et sampled_tip_*_tests.rs), en 8, 16 et 32 bits
+static void testBrushTextureDualPose()
+{
+    using Points = std::vector<std::array<float, 2>>;
+    // Encre noire d'un trait : couverture (0 à 1) lue dans les couches du document
+    const auto paint = [](const BrushSettings& b, const Points& points, SampleType sample, std::vector<PenPose> pens = {}) {
+        Plane p;
+        if (sample != SampleType::U8) {
+            auto color = std::make_shared<DocumentColor>();
+            color->format.sample = sample;
+            p.pixels.setColor(color);
+        }
+        BrushStroke s(p, b, {0, 0, 0, 255}, false, {0, 0, 1400, 200});
+        s.begin(points[0][0], points[0][1], 1, pens.empty() ? PenPose{} : pens[0]);
+        for (size_t i = 1; i < points.size(); ++i) s.lineTo(points[i][0], points[i][1], 1, i < pens.size() ? pens[i] : PenPose{});
+        s.finish();
+        return p;
+    };
+    const auto ink = [](const Plane& p, int x, int y) {
+        if (!p.pixels.color()) return static_cast<float>(p.pixels.pixel(x, y).a) / 255;
+        std::array<float, 5> px{};
+        readNative(p.pixels, *p.pixels.color(), {x, y, 1, 1}, px.data());
+        return px[3];
+    };
+    const auto stripes = [](uint8_t left, uint8_t right) {
+        std::vector<uint8_t> v(256);
+        for (size_t i = 0; i < 256; ++i) v[i] = i % 16 < 8 ? left : right;
+        return BrushTip::from8(16, 16, v.data());
+    };
+    const std::array samples{SampleType::U8, SampleType::U16, SampleType::F32};
+    BrushSettings b{.size = 60, .hardness = 0, .spacing = 0.1f, .pressureSize = false};
+    b.seed = 17314;
+    b.texture.enabled = b.texture.eachTip = true;
+    b.texture.pattern.tile = stripes(64, 192);
+    const std::array hardMix{255, 255, 248, 196, 132, 255, 255, 255, 188, 0,   0,   0,  0,   0,   0,   0,
+                             0,   0,   0,   0,   0,   144, 232, 255, 255, 92,  164, 224, 255, 255, 255};
+    const std::array<std::array<int, 2>, 21> dodge{{{70, 218}, {72, 116}, {74, 71}, {76, 22},  {78, 0},    {80, 127}, {82, 100}, {84, 73},  {86, 44}, {88, 0},   {110, 0},
+                                                    {112, 29}, {114, 58}, {116, 87}, {118, 115}, {120, 0}, {122, 0},  {124, 49}, {126, 94}, {128, 213}, {130, 223}}};
+    for (SampleType sample : samples) {
+        b.texture.mode = MaskMode::HardMix;
+        const Plane mix = paint(b, {{100, 100}}, sample);
+        for (size_t i = 0; i < hardMix.size(); ++i) CHECK(std::abs(255 * (1 - ink(mix, 70 + 2 * static_cast<int>(i), 100)) - static_cast<float>(hardMix[i])) <= 8);
+        b.texture.mode = MaskMode::ColorDodge;
+        const Plane light = paint(b, {{100, 100}}, sample);
+        for (const auto& [x, grey] : dodge) CHECK(std::abs(255 * (1 - ink(light, x, 100)) - static_cast<float>(grey)) <= 8);
+        // Profondeur nulle : le trait sans texture
+        BrushSettings none = b;
+        none.texture.depth = 0;
+        BrushSettings off = b;
+        off.texture.enabled = false;
+        const Plane zero = paint(none, {{100, 100}}, sample), plain = paint(off, {{100, 100}}, sample);
+        for (int x = 60; x <= 140; ++x) CHECK(std::abs(ink(zero, x, 100) - ink(plain, x, 100)) < 1.5f / 255);
+    }
+    // Le motif part de l'origine du document, pour tout le trait : ses valeurs quel que soit le nombre de pointes
+    {
+        BrushSettings t = b;
+        t.hardness = 1;
+        t.texture.eachTip = false;
+        t.texture.mode = MaskMode::Multiply;
+        const Plane whole = paint(t, {{100, 100}, {180, 100}}, SampleType::U8);
+        for (int x : {99, 107, 131, 139, 163}) CHECK(std::abs(ink(whole, x, 100) - (x % 16 < 8 ? 64.0f : 192.0f) / 255) < 2.0f / 255);
+        t.texture.invert = true;
+        CHECK(std::abs(ink(paint(t, {{100, 100}}, SampleType::U8), 99, 100) - 191.0f / 255) < 2.0f / 255);
+        t.texture.invert = false;
+        t.texture.scale = 2;
+        CHECK(std::abs(ink(paint(t, {{100, 100}}, SampleType::U8), 104, 100) - 64.0f / 255) < 2.0f / 255);
+        CHECK(std::abs(ink(paint(t, {{100, 100}}, SampleType::U8), 116, 100) - 192.0f / 255) < 2.0f / 255);
+        // Sans Texture, une page réglée ne change rien
+        t.texture.enabled = false;
+        CHECK(ink(paint(t, {{100, 100}}, SampleType::U8), 99, 100) == 1);
+    }
+    // Fondu de la profondeur : la première pointe est pleine, puis le motif apparaît
+    {
+        BrushSettings f = b;
+        f.hardness = 1;
+        f.spacing = 1.5f;
+        f.texture.mode = MaskMode::Subtract;
+        f.texture.depthJitter = {0, BrushControl::Fade, 10, 0};
+        const Plane p = paint(f, {{100, 100}, {1270, 100}}, SampleType::F32);
+        for (int i = 0; i < 14; ++i)
+            for (const auto& [offset, level] : {std::pair{0, 64.0f}, {8, 192.0f}}) {
+                const int x = (100 + 90 * i) / 16 * 16 + offset + 4;
+                CHECK(std::abs((1 - ink(p, x, 100)) * 255 - level * std::min(1.0f, static_cast<float>(i) / 10)) <= 2);
+            }
+    }
+    // Luminosité décale de 150 niveaux au plus ; contraste à 100 : seuil ; −50 : la moitié
+    CHECK(std::abs(textureLevel(0.2f, 0.5f, 0, false) - (0.2f + 75 / 255.0f)) < 1e-5f);
+    CHECK(textureLevel(0.6f, 0, 1, false) == 1 && textureLevel(0.4f, 0, 1, false) == 0 && std::abs(textureLevel(1, 0, -1, false) - 0.75f) < 1e-5f);
+    CHECK(std::abs(textureLevel(0.2f, 0, 0, true) - 0.8f) < 1e-6f);
+    for (auto style : {BrushPatternStyle::Paper, BrushPatternStyle::Canvas, BrushPatternStyle::Noise, BrushPatternStyle::Dots, BrushPatternStyle::Wash}) {
+        const auto v = proceduralPattern(style, 64, 1);
+        const auto [lo, hi] = std::ranges::minmax(v);
+        CHECK(v.size() == 4096 && lo >= 0 && hi <= 1 && hi - lo > 0.2f && v == proceduralPattern(style, 64, 1));
+    }
+
+    // Forme double : colonne x = 100 d'une pointe de 60 px au pas de 150 %, et d'une seconde, floue, de 20 px à 100 %
+    Points line;
+    for (int i = 0; i <= 40; ++i) line.push_back({100.0f + 5 * static_cast<float>(i), 100});
+    BrushSettings d{.size = 60, .hardness = 1, .spacing = 1.5f, .pressureSize = false};
+    d.seed = 17315;
+    d.dualBrush = {.enabled = true, .size = 20, .hardness = 0, .spacing = 1};
+    const std::array height{215, 181, 129, 63, 0, 5, 16, 12, 2, 18, 20, 5, 1, 81, 145, 191, 221};
+    for (SampleType sample : samples) {
+        for (MaskMode mode : {MaskMode::HardMix, MaskMode::LinearHeight}) {
+            d.hardness = 1;
+            d.dualBrush.mode = mode;
+            const Plane p = paint(d, line, sample);
+            for (int y = 68; y <= 132; y += 4) CHECK(std::abs(255 * (1 - ink(p, 100, y)) - (y == 68 || y == 132 ? 255.0f : 0.0f)) <= 8);
+        }
+        d.hardness = 0;
+        const Plane p = paint(d, line, sample);
+        for (size_t i = 0; i < height.size(); ++i) CHECK(std::abs(255 * (1 - ink(p, 100, 68 + 4 * static_cast<int>(i))) - static_cast<float>(height[i])) <= 10);
+        // Les autres modes combinent les deux traits pixel par pixel
+        BrushSettings alone = d, second{.size = 20, .hardness = 0, .spacing = 1, .pressureSize = false};
+        alone.dualBrush.enabled = false;
+        const Plane one = paint(alone, line, sample), two = paint(second, line, sample);
+        for (MaskMode mode : {MaskMode::Multiply, MaskMode::Darken, MaskMode::Overlay, MaskMode::ColorDodge, MaskMode::ColorBurn, MaskMode::LinearBurn}) {
+            BrushSettings m = d;
+            m.dualBrush.mode = mode;
+            const Plane both = paint(m, line, sample);
+            for (int y = 68; y <= 132; ++y) CHECK(std::abs(ink(both, 100, y) - maskCombine(mode, ink(one, 100, y), ink(two, 100, y), 1)) < 4.0f / 255);
+        }
+    }
+    // Rien à peindre hors de la seconde pointe en Produit ; ses proportions suivent la taille
+    d.hardness = 1;
+    d.dualBrush.mode = MaskMode::Multiply;
+    CHECK(ink(paint(d, line, SampleType::U8), 100, 75) == 0 && ink(paint(d, line, SampleType::U8), 100, 100) > 0.9f);
+    d.resizeWithDual(1);
+    CHECK(std::abs(d.dualBrush.size - 1 / 3.0f) < 1e-5f);
+    d.resizeWithDual(60);
+    CHECK(std::abs(d.dualBrush.size - 20) < 1e-3f);
+
+    // Pose du pinceau : une souris la prend en entier, un stylet garde ses mesures sauf celles qu'on impose
+    BrushSettings r{.size = 30, .hardness = 1, .spacing = 1.5f, .pressureSize = false};
+    r.shapeDynamics.enabled = true;
+    r.shapeDynamics.size.control = BrushControl::PenPressure;
+    r.pose = {.enabled = true, .pressure = 0.5f};
+    const auto width = [&](const BrushSettings& s, PenPose pen) {
+        const Plane p = paint(s, {{100, 100}}, SampleType::F32, {pen});
+        float total = 0;
+        for (int x = 60; x < 140; ++x) total += ink(p, x, 100);
+        return total;
+    };
+    CHECK(std::abs(width(r, {}) - 15) < 1 && std::abs(width(r, {.pen = true}) - 30) < 1);
+    r.pose.overridePressure = true;
+    CHECK(std::abs(width(r, {.pen = true}) - 15) < 1);
+    r.pose.enabled = false;
+    CHECK(std::abs(width(r, {}) - 30) < 1);
+    PenPose pen{.tiltX = 10, .rotation = 200, .pen = true};
+    BrushSettings o;
+    o.pose = {.enabled = true, .tiltX = 45, .tiltY = -18, .rotation = 120, .overrideTiltX = true};
+    float pressure = 0.23f;
+    applyPose(o, pressure, pen);
+    CHECK(pen.tiltX == 45 && pen.tiltY == 0 && pen.rotation == 200 && pressure == 0.23f);
+    PenPose mouse;
+    applyPose(o, pressure, mouse);
+    CHECK(mouse.tiltX == 45 && mouse.tiltY == -18 && mouse.rotation == 120 && pressure == 1);
+    // Arrondi piloté par l'inclinaison : 61 × 38 pour 45° et un minimum de 25 %
+    BrushSettings flat{.size = 61, .hardness = 1, .pressureSize = false};
+    flat.shapeDynamics.enabled = true;
+    flat.shapeDynamics.roundness = {0, BrushControl::PenTilt, 25, 0.25f};
+    flat.pose = {.enabled = true, .tiltX = 45, .rotation = 45};
+    {
+        Plane p;
+        BrushStroke s(p, flat, {0, 0, 0, 255}, false, {0, 0, 100, 100});
+        s.begin(50, 50, 1);
+        const auto dabs = s.dabsAt(50, 50, 1, 0);
+        CHECK(dabs.size() == 1 && dabs[0].roundness >= 0.60f && dabs[0].roundness <= 0.64f);
+    }
+
+    // Pointe échantillonnée binaire : centrée au milieu d'un pixel, bords mesurés entre deux pixels, moitié exacte filtrée
+    const auto solid = [](int w, int h, uint8_t v) { return BrushTip::from8(w, h, std::vector<uint8_t>(static_cast<size_t>(w * h), v).data()); };
+    BrushSettings t{.size = 10, .hardness = 1, .pressureSize = false};
+    t.tip = solid(10, 10, 255);
+    const Plane crisp = paint(t, {{30.5f, 30.5f}}, SampleType::U8);
+    for (int y = 23; y < 37; ++y)
+        for (int x = 23; x < 37; ++x) CHECK(ink(crisp, x, y) == (x >= 25 && x < 35 && y >= 25 && y < 35 ? 1.0f : 0.0f));
+    const Plane between = paint(t, {{30.25f, 30}}, SampleType::U16);
+    CHECK(std::abs(ink(between, 24, 30) - 0.25f) < 0.003f && std::abs(ink(between, 34, 30) - 0.75f) < 0.003f && ink(between, 30, 30) == 1);
+    t.size = 5;
+    const std::array half{255.0f, 255.0f, 111.0f, 15.75f, 0.0f, 0.0f, 0.0f, 192.0f, 255.0f};
+    const Plane small = paint(t, {{30.25f, 30.5f}}, SampleType::U16);
+    for (size_t i = 0; i < half.size(); ++i) CHECK(std::abs(255 * (1 - ink(small, 25 + static_cast<int>(i), 30)) - half[i]) <= 1);
+    // Valeurs entre deux niveaux de 8 bits : gardées dans un document 16 bits
+    auto fine = std::make_shared<BrushTip>();
+    fine->width = fine->height = 9;
+    fine->data.assign(81, 30000);
+    CHECK(!fine->eightBit() && solid(3, 3, 77)->eightBit());
+    t.size = 9;
+    t.tip = fine;
+    CHECK(std::abs(ink(paint(t, {{30.5f, 30.5f}}, SampleType::F32), 30, 30) - 30000 / 65535.0f) < 2e-5f);
+
+    // Verrous : une autre forme laisse les sections verrouillées ; Protéger la texture garde le motif et l'échelle
+    BrushSettings tool;
+    tool.texture = b.texture;
+    tool.texture.scale = 3;
+    tool.wetEdges = true;
+    tool.pose = o.pose;
+    tool.setLocked(BrushSection::WetEdges, true);
+    tool.setLocked(BrushSection::Pose, true);
+    BrushPreset preset;
+    preset.brush.texture.enabled = true;
+    preset.brush.texture.depth = 0.4f;
+    preset.brush.dualBrush = {.enabled = true, .size = 10};
+    preset.brush.size = 50;
+    preset.capturesSize = false;
+    tool.size = 100;
+    BrushSettings picked = pickPreset(preset, tool);
+    CHECK(picked.wetEdges && picked.pose == tool.pose && picked.locks == tool.locks && picked.size == 100 && picked.dualBrush.size == 20);
+    CHECK(picked.texture == preset.brush.texture);
+    tool.protectTexture = true;
+    picked = pickPreset(preset, tool);
+    CHECK(picked.texture.pattern == tool.texture.pattern && picked.texture.scale == 3 && picked.texture.depth == 0.4f && picked.protectTexture);
+    tool.setLocked(BrushSection::Texture, true);
+    CHECK(pickPreset(preset, tool).texture == tool.texture);
+    const BrushSettings cleared = clearBrushControls(tool);
+    CHECK(cleared.texture == tool.texture && cleared.wetEdges && !cleared.protectTexture && cleared.locks == tool.locks);
+}
+
 static void testBrushAndHistory()
 {
     Document d(400, 400);
@@ -6927,10 +7154,13 @@ static void testBrushCursor()
     CHECK(!dark()); // conversion pour l'écran, sans déplacement
 
     // Deux îlots dont l'un est creux. La bordure de l'image de la pointe ferme les trois boucles.
-    BrushTip tip{40, 20, std::vector<uint8_t>(800)};
+    BrushTip tip;
+    tip.width = 40;
+    tip.height = 20;
+    tip.data.resize(800);
     for (int y = 0; y < 20; ++y)
         for (int x = 0; x < 40; ++x)
-            if (x >= 36 || (x < 20 && (x < 5 || x >= 15 || y < 5 || y >= 15))) tip.data[static_cast<size_t>(40 * y + x)] = 255;
+            if (x >= 36 || (x < 20 && (x < 5 || x >= 15 || y < 5 || y >= 15))) tip.data[static_cast<size_t>(40 * y + x)] = 65535;
     const auto rings = sampledTipOutline(tip);
     CHECK(rings.size() == 3);
     if (rings.size() == 3) {
@@ -6948,15 +7178,18 @@ static void testBrushCursor()
         CHECK(bounds(rings[1], -.75, -.25, -.25, .25));
         CHECK(bounds(rings[2], .8, -.5, 1, .5));
     }
-    std::fill(tip.data.begin(), tip.data.end(), uint8_t(127));
+    std::fill(tip.data.begin(), tip.data.end(), uint16_t(127 * 257));
     CHECK(sampledTipOutline(tip).empty());
-    std::fill(tip.data.begin(), tip.data.end(), uint8_t(128));
+    std::fill(tip.data.begin(), tip.data.end(), uint16_t(128 * 257));
     CHECK(sampledTipOutline(tip).size() == 1);
     tip.data.pop_back();
     CHECK(sampledTipOutline(tip).empty());
     // La complexité du tracé reste bornée pour une grande pointe texturée.
-    BrushTip grain{640, 320, std::vector<uint8_t>(640 * 320)};
-    for (size_t i = 0; i < grain.data.size(); ++i) grain.data[i] = ((i / 640 / 12) % 2 && (i % 640 / 12) % 2) ? 255 : 0;
+    BrushTip grain;
+    grain.width = 640;
+    grain.height = 320;
+    grain.data.resize(640 * 320);
+    for (size_t i = 0; i < grain.data.size(); ++i) grain.data[i] = ((i / 640 / 12) % 2 && (i % 640 / 12) % 2) ? 65535 : 0;
     size_t vertices = 0;
     for (const auto& loop : sampledTipOutline(grain)) vertices += loop.size();
     CHECK(vertices >= 3 && vertices <= 512);
@@ -30955,6 +31188,7 @@ int main()
     testSmallDabsAndDither();
     testBackgroundEraserRules();
     testBrushDynamics();
+    testBrushTextureDualPose();
     testSmoothing();
     testSmoothingPerSampleAndCorners();
     testAbr();

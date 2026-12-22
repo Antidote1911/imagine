@@ -20,11 +20,24 @@ struct SmoothingSettings {
     bool operator==(const SmoothingSettings&) const = default;
 };
 
+// Ce que mesure un stylet, outre sa pression : inclinaison (degrés, -90 à 90, X vers la droite, Y vers le bas), rotation
+// du corps (degrés) et molette
+struct PenPose {
+    float tiltX = 0, tiltY = 0, rotation = 0, wheel = 1;
+    bool pen = false; // faux : souris, sans aucune mesure
+    PenPose toward(const PenPose& to, float t) const
+    {
+        const auto mix = [t](float a, float b) { return a + (b - a) * t; };
+        return {mix(tiltX, to.tiltX), mix(tiltY, to.tiltY), mix(rotation, to.rotation), mix(wheel, to.wheel), pen || to.pen};
+    }
+};
+
 struct SmoothPoint {
     double x = 0, y = 0;
     float pressure = 1;
     double time = 0; // millisecondes (0 partout : trait sans horodatage)
     bool pen = false; // point d'un stylet : chaque point compte, même deux points du même instant
+    PenPose pose{};   // ses mesures, lissées avec sa position
 };
 
 class Smoother {

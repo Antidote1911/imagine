@@ -49,12 +49,14 @@ QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h)
     img::BrushSettings tip = b;
     tip.size = std::min(b.size, static_cast<float>(h - 4));
     tip.shapeDynamics.enabled = tip.scattering.enabled = tip.transfer.enabled = tip.colorDynamics.enabled = false;
+    tip.texture.enabled = tip.dualBrush.enabled = tip.pose.enabled = false;
     {
         img::BrushStroke s(plane, tip, {220, 220, 220, 255}, false, {0, 0, h, h});
         s.begin(static_cast<float>(h) / 2, static_cast<float>(h) / 2, 1);
     }
     // Le trait, à droite : pression croissante puis décroissante
-    b.size = std::min(b.size, static_cast<float>(h) * 0.6f);
+    b.resizeWithDual(std::min(b.size, static_cast<float>(h) * 0.6f));
+    b.dualBrush.size = std::max(b.dualBrush.size, 1.0f);
     img::BrushStroke stroke(plane, b, {220, 220, 220, 255}, false, {h + 4, 0, w - h - 4, h});
     const int n = 40;
     const auto at = [&](int i) {
@@ -155,7 +157,7 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     connect(size_, &QSpinBox::valueChanged, sizeSlider_, &QSlider::setValue);
     connect(size_, &QSpinBox::valueChanged, this, [this](int value) {
         if (syncing_) return;
-        tools_->activeBrush().size = static_cast<float>(value);
+        tools_->activeBrush().resizeWithDual(static_cast<float>(value));
         emit changed();
     });
 
@@ -271,13 +273,9 @@ img::BrushPreset readUserBrush(const QVariantMap& m, bool* ok)
 {
     img::BrushPreset p;
     const int w = m.value(QStringLiteral("w")).toInt(), h = m.value(QStringLiteral("h")).toInt();
-    const QByteArray data = qUncompress(m.value(QStringLiteral("tip")).toByteArray());
-    *ok = w > 0 && h > 0 && data.size() == static_cast<qsizetype>(w) * h;
+    auto tip = unpackTip(w, h, m.value(QStringLiteral("tip")).toByteArray());
+    *ok = tip != nullptr;
     if (!*ok) return p;
-    auto tip = std::make_shared<img::BrushTip>();
-    tip->width = w;
-    tip->height = h;
-    tip->data.assign(data.begin(), data.end());
     p.name = m.value(QStringLiteral("name")).toString().toStdString();
     p.brush.tip = std::move(tip);
     p.brush.size = m.value(QStringLiteral("size"), std::max(w, h)).toFloat();
@@ -340,12 +338,17 @@ void BrushLibrary::readSettings()
                 const auto brush = m.value(QStringLiteral("brush")).toMap();
                 brushFromMap(brush, p.brush);
                 p.brush.aliased = m.value(QStringLiteral("aliased")).toBool();
-                if (m.contains(QStringLiteral("tipId"))) {
-                    const int id = m.value(QStringLiteral("tipId")).toInt();
-                    if (p.brush.tip) tips.insert(id, p.brush.tip);
-                    else p.brush.tip = tips.value(id);
-                    if (!p.brush.tip) continue;
-                }
+                const auto shared = [&](const QString& key, std::shared_ptr<const img::BrushTip>& tip) {
+                    if (!m.contains(key)) return true;
+                    const int id = m.value(key).toInt();
+                    if (tip) tips.insert(id, tip);
+                    else tip = tips.value(id);
+                    return tip != nullptr;
+                };
+                const bool whole = shared(QStringLiteral("tipId"), p.brush.tip);
+                shared(QStringLiteral("dualTipId"), p.brush.dualBrush.tip);
+                shared(QStringLiteral("textureTileId"), p.brush.texture.pattern.tile);
+                if (!whole) continue;
                 all_.push_back({std::move(p), {}});
                 continue;
             }
@@ -394,12 +397,17 @@ void BrushLibrary::save() const
             m.insert(QStringLiteral("foreground"), QColor(c->r, c->g, c->b, c->a).name(QColor::HexArgb));
         m.insert(QStringLiteral("aliased"), p.brush.aliased);
         img::BrushSettings brush = p.brush;
-        if (const auto* tip = brush.tip.get()) {
-            // Les formes d’une même bibliothèque partagent souvent une grande pointe. Seule la première en garde les octets.
-            if (tips.contains(tip)) brush.tip.reset();
-            else tips.insert(tip, static_cast<int>(tips.size()));
-            m.insert(QStringLiteral("tipId"), tips.value(tip));
-        }
+        // Les formes d’une même bibliothèque partagent souvent une grande pointe. Seule la première en garde les octets.
+        const auto shared = [&](const QString& key, std::shared_ptr<const img::BrushTip>& tip) {
+            const auto* data = tip.get();
+            if (!data) return;
+            if (tips.contains(data)) tip.reset();
+            else tips.insert(data, static_cast<int>(tips.size()));
+            m.insert(key, tips.value(data));
+        };
+        shared(QStringLiteral("tipId"), brush.tip);
+        shared(QStringLiteral("dualTipId"), brush.dualBrush.tip);
+        shared(QStringLiteral("textureTileId"), brush.texture.pattern.tile);
         m.insert(QStringLiteral("brush"), brushToMap(brush));
         out << m;
     }

@@ -1,6 +1,7 @@
 // Jeux d'outils de PhotoCraft (.pcpresets, presets/tools.rs et edit_menu_cmds/presets.rs).
 #include "toolpresets.h"
 #include "toolcatalog.h"
+#include "toolsettings.h"
 #include "presetnames.h"
 #include "preferences.h"
 
@@ -108,49 +109,102 @@ struct Fields {
 
 // Les pointes échantillonnées sont des gris 16 bits en petit-boutiste dans PhotoCraft. Accepter
 // aussi ses anciens tableaux de flottants. Vérifier les dimensions avant toute allocation.
-bool transferTip(Fields& b)
+QJsonObject tileToFile(int w, int h, const QByteArray& packed)
 {
-    if (b.reading && !b.file.contains("tip")) return true;
-    if (b.reading && b.file.value("tip") == QJsonValue("round")) {
-        b.local.insert("roundTip", true);
-        return true;
-    }
-    if (!b.reading && !b.local.contains("tip")) {
-        if (b.local.contains("roundness") || b.local.value("roundTip").toBool()) b.file.insert("tip", "round");
-        return true;
-    }
-    const auto sample = b.file.value("tip").toObject().value("sampled").toObject();
-    const int w = b.reading ? sample.value("width").toInt() : b.local.value("tipWidth").toInt();
-    const int h = b.reading ? sample.value("height").toInt() : b.local.value("tipHeight").toInt();
-    if (w <= 0 || h <= 0 || w > img::kMaxDefinedTip || h > img::kMaxDefinedTip || qint64(w) * h * 2 > maxFileSize) return false;
+    const auto tip = unpackTip(w, h, packed);
+    if (!tip || qint64(w) * h * 2 > maxFileSize) return {};
+    QByteArray raw(static_cast<qsizetype>(2 * tip->data.size()), Qt::Uninitialized);
+    qToLittleEndian<quint16>(tip->data.data(), static_cast<qsizetype>(tip->data.size()), raw.data());
+    return {{"width", w}, {"height", h}, {"data", QString::fromLatin1(raw.toBase64())}};
+}
+
+std::shared_ptr<const img::BrushTip> tileFromFile(const QJsonObject& sample)
+{
+    const int w = sample.value("width").toInt(), h = sample.value("height").toInt();
+    if (w <= 0 || h <= 0 || w > img::kMaxDefinedTip || h > img::kMaxDefinedTip || qint64(w) * h * 2 > maxFileSize) return nullptr;
     const int count = w * h;
-    if (b.reading) {
-        const auto data = sample.value("data");
-        QByteArray bytes(count, Qt::Uninitialized);
-        if (data.isArray()) {
-            const auto values = data.toArray();
-            if (values.size() != count) return false;
-            for (int i = 0; i < count; ++i) {
-                if (!values[i].isDouble()) return false;
-                bytes[i] = static_cast<char>(std::lround(255 * std::clamp(values[i].toDouble(), 0., 1.)));
-            }
-        } else {
-            const auto raw = QByteArray::fromBase64(data.toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-            if (raw.size() != 2 * count) return false;
-            for (int i = 0; i < count; ++i)
-                bytes[i] = static_cast<char>((qFromLittleEndian<quint16>(raw.constData() + 2 * i) + 128) / 257);
+    auto tip = std::make_shared<img::BrushTip>();
+    tip->width = w;
+    tip->height = h;
+    tip->data.resize(static_cast<size_t>(count));
+    const auto data = sample.value("data");
+    if (data.isArray()) {
+        const auto values = data.toArray();
+        if (values.size() != count) return nullptr;
+        for (int i = 0; i < count; ++i) {
+            if (!values[i].isDouble()) return nullptr;
+            tip->data[static_cast<size_t>(i)] = static_cast<uint16_t>(std::lround(65535 * std::clamp(values[i].toDouble(), 0., 1.)));
         }
-        b.local.insert("tipWidth", w);
-        b.local.insert("tipHeight", h);
-        b.local.insert("tip", qCompress(bytes));
     } else {
-        const auto bytes = qUncompress(b.local.value("tip").toByteArray());
-        if (bytes.size() != count) return false;
-        QByteArray raw(2 * count, Qt::Uninitialized);
-        for (int i = 0; i < count; ++i)
-            qToLittleEndian<quint16>(static_cast<quint8>(bytes[i]) * 257, raw.data() + 2 * i);
-        const QJsonObject tile{{"width", w}, {"height", h}, {"data", QString::fromLatin1(raw.toBase64())}};
-        b.file.insert("tip", QJsonObject{{"sampled", tile}});
+        const auto raw = QByteArray::fromBase64(data.toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+        if (raw.size() != 2 * count) return nullptr;
+        qFromLittleEndian<quint16>(raw.constData(), count, tip->data.data());
+    }
+    return tip;
+}
+
+// tip : « round » ou {sampled}. key : tip ou dualTip dans les réglages d'Imagine.
+bool transferTip(Fields& b, const QString& key)
+{
+    const bool main = key == QLatin1String("tip");
+    if (b.reading) {
+        if (!b.file.contains("tip")) return true;
+        if (b.file.value("tip") == QJsonValue("round")) {
+            if (main) b.local.insert("roundTip", true);
+            return true;
+        }
+        const auto tip = tileFromFile(b.file.value("tip").toObject().value("sampled").toObject());
+        if (!tip) return false;
+        b.local.insert(key + "Width", tip->width);
+        b.local.insert(key + "Height", tip->height);
+        b.local.insert(key, packTip(*tip));
+        return true;
+    }
+    if (!b.local.contains(key)) {
+        if (main ? b.local.contains("roundness") || b.local.value("roundTip").toBool() : b.local.contains("dualSize")) b.file.insert("tip", "round");
+        return true;
+    }
+    const auto tile = tileToFile(b.local.value(key + "Width").toInt(), b.local.value(key + "Height").toInt(), b.local.value(key).toByteArray());
+    if (tile.isEmpty()) return false;
+    b.file.insert("tip", QJsonObject{{"sampled", tile}});
+    return true;
+}
+
+const QStringList maskModes{"multiply", "subtract", "darken", "overlay", "colorDodge", "colorBurn", "linearBurn", "hardMix", "linearHeight", "height"};
+const QStringList patternStyles{"paper", "canvas", "noise", "dots", "wash"};
+
+bool transferPattern(Fields& s)
+{
+    if (s.reading) {
+        const auto pattern = s.file.value("pattern").toObject();
+        if (pattern.isEmpty()) return true;
+        if (pattern.contains("procedural")) {
+            const auto p = pattern.value("procedural").toObject();
+            const auto style = patternStyles.indexOf(p.value("style").toString());
+            if (style < 0) return false;
+            s.local.insert("textureStyle", int(style));
+            s.local.insert("textureSize", p.value("size").toInt(128));
+            s.local.insert("textureSeed", static_cast<quint32>(p.value("seed").toDouble(1)));
+            return true;
+        }
+        const auto tile = tileFromFile(pattern.value("tile").toObject());
+        if (!tile) return false;
+        s.local.insert("textureStyle", 0);
+        s.local.insert("textureTileWidth", tile->width);
+        s.local.insert("textureTileHeight", tile->height);
+        s.local.insert("textureTile", packTip(*tile));
+        s.local.insert("texturePatternId", s.file.value("patternId").toString());
+        return true;
+    }
+    if (s.local.contains("textureTile")) {
+        const auto tile = tileToFile(s.local.value("textureTileWidth").toInt(), s.local.value("textureTileHeight").toInt(), s.local.value("textureTile").toByteArray());
+        if (tile.isEmpty()) return false;
+        s.file.insert("pattern", QJsonObject{{"tile", tile}});
+        if (const auto id = s.local.value("texturePatternId").toString(); !id.isEmpty()) s.file.insert("patternId", id);
+    } else if (s.local.contains("textureStyle")) {
+        s.file.insert("pattern", QJsonObject{{"procedural", QJsonObject{{"style", patternStyles.value(s.local.value("textureStyle").toInt(), patternStyles[0])},
+                                                                        {"size", s.local.value("textureSize", 128).toInt()},
+                                                                        {"seed", s.local.value("textureSeed", 1).toDouble()}}}});
     }
     return true;
 }
@@ -173,6 +227,8 @@ bool transferBrush(Fields& b)
         s.dynamic("shapeRoundness", "roundness");
         s.field("flipXJitter");
         s.field("flipYJitter");
+        s.field("tiltScale");
+        s.field("brushProjection");
     });
     b.group("scattering", [](Fields& s) {
         s.field("scatterEnabled", "enabled");
@@ -192,7 +248,37 @@ bool transferBrush(Fields& b)
         s.dynamic("colorFgBg", "fgBg");
         for (const char* key : {"hueJitter", "saturationJitter", "brightnessJitter", "purity"}) s.field(QLatin1String(key));
     });
-    return b.valid && transferTip(b);
+    b.group("texture", [](Fields& s) {
+        s.field("textureEnabled", "enabled");
+        s.field("textureInvert", "invert");
+        s.field("textureScale", "scale");
+        s.field("textureBrightness", "brightness");
+        s.field("textureContrast", "contrast");
+        s.field("textureEachTip", "eachTip");
+        s.field("textureMode", "mode", maskModes);
+        s.field("textureDepth", "depth");
+        s.dynamic("textureDepthJitter", "depthJitter");
+        s.valid &= transferPattern(s);
+    });
+    b.group("dualBrush", [](Fields& s) {
+        s.field("dualEnabled", "enabled");
+        s.field("dualMode", "mode", maskModes);
+        for (const char* key : {"size", "hardness", "roundness", "angle", "spacing", "scatter", "bothAxes", "count", "flip"}) {
+            QString local = QLatin1String(key);
+            local[0] = local[0].toUpper();
+            s.field("dual" + local, QLatin1String(key));
+        }
+        s.valid &= transferTip(s, "dualTip");
+    });
+    b.group("pose", [](Fields& s) {
+        for (const char* key : {"enabled", "tiltX", "tiltY", "rotation", "pressure", "overrideTiltX", "overrideTiltY", "overrideRotation", "overridePressure"}) {
+            QString local = QLatin1String(key);
+            local[0] = local[0].toUpper();
+            s.field("pose" + local, QLatin1String(key));
+        }
+    });
+    b.field("protectTexture");
+    return b.valid && transferTip(b, "tip");
 }
 
 // Forme textuelle des dimensions de PhotoCraft, utilisée par le jeu Formats d'impression.

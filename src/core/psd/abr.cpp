@@ -50,7 +50,7 @@ Sample readSample(Reader& r, size_t& budget, Report& report)
     const double scale = std::min(1.0, static_cast<double>(kMaxImportedEdge) / side);
     const int nw = tip->width = std::max(1, static_cast<int>(std::lround(w * scale)));
     const int nh = tip->height = std::max(1, static_cast<int>(std::lround(h * scale)));
-    if (depth == 8 && scale == 1) tip->data = std::move(raw);
+    if (depth == 8 && scale == 1) tip = BrushTip::from8(w, h, raw.data());
     else {
         report.reduced = true;
         tip->data.reserve(static_cast<size_t>(nw * nh));
@@ -64,7 +64,7 @@ Sample readSample(Reader& r, size_t& budget, Report& report)
                         ++count;
                     }
                 }
-                tip->data.push_back(static_cast<uint8_t>((total + count * 257 / 2) / (count * 257)));
+                tip->data.push_back(static_cast<uint16_t>((total + count * 257 / 2) / (count * 257) * 257));
             }
         }
     }
@@ -399,7 +399,7 @@ Descriptor encodeBrush(const BrushPreset& p, const std::string& id, Report& repo
 std::string sampleId(const BrushTip& tip)
 {
     uint64_t hash = 0xcbf29ce484222325ull;
-    for (uint8_t v : tip.data) hash = (hash ^ v) * 0x100000001b3ull;
+    for (size_t i = 0; i < tip.data.size(); ++i) hash = (hash ^ tip.byte(i)) * 0x100000001b3ull;
     char buf[40];
     std::snprintf(buf, sizeof buf, "%08x-%04x-%04x-%04x-%012llx", static_cast<unsigned>(hash >> 32),
                   static_cast<unsigned>(tip.width), static_cast<unsigned>(tip.height), static_cast<unsigned>((hash >> 16) & 0xffff),
@@ -418,9 +418,11 @@ void writeSample(Writer& w, const BrushTip& tip, const std::string& id)
         w.i32(tip.height);
         w.i32(tip.width);
     };
-    Bytes rle = encodePlanes(Compression::Rle, tip.data, tip.width, tip.height, 1, 8, false);
-    const bool packed = rle.size() < tip.data.size();
-    const Bytes& data = packed ? rle : tip.data;
+    Bytes raw(tip.data.size());
+    for (size_t i = 0; i < raw.size(); ++i) raw[i] = tip.byte(i);
+    Bytes rle = encodePlanes(Compression::Rle, raw, tip.width, tip.height, 1, 8, false);
+    const bool packed = rle.size() < raw.size();
+    const Bytes& data = packed ? rle : raw;
     // Liste de plans de la version 6.2. Seul le dernier des 56 plans est présent.
     constexpr uint32_t channels = 56;
     const auto length = static_cast<uint32_t>(4 + 16 + 2 + 1 + data.size());

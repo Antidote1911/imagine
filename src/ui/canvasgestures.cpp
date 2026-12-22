@@ -53,7 +53,7 @@ void CanvasWidget::resizeBrush(QPointF pos, Qt::KeyboardModifiers mods)
     const QPointF d = viewRotation().map(pos) - viewRotation().map(resizeAnchor_);
     resize_->move(d.x(), d.y(), zoom_);
     img::BrushSettings& b = tools_->activeBrush();
-    b.size = static_cast<float>(resize_->diameter());
+    b.resizeWithDual(static_cast<float>(resize_->diameter()));
     const float level = resize_->levelMoved() ? static_cast<float>(resize_->level()) : resizeStart_.second; // sinon la valeur exacte
     if (resizeLevel_ == ResizeLevel::Hardness) b.hardness = level;
     else if (resizeLevel_ == ResizeLevel::Opacity) b.opacity = level;

@@ -1863,6 +1863,146 @@
         <source>Inclure les options de l&apos;outil (mode, opacité, flux et pression)</source>
         <translation>Include Tool Settings (mode, opacity, flow and pressure)</translation>
     </message>
+    <message>
+        <source>Verrouillée : ses réglages restent quand une autre forme est choisie</source>
+        <translation>Locked: its settings stay when another brush is picked</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Produit</source>
+        <translation>Multiply</translation>
+    </message>
+    <message>
+        <source>Soustraction</source>
+        <translation>Subtract</translation>
+    </message>
+    <message>
+        <source>Obscurcir</source>
+        <translation>Darken</translation>
+    </message>
+    <message>
+        <source>Incrustation</source>
+        <translation>Overlay</translation>
+    </message>
+    <message>
+        <source>Densité couleur -</source>
+        <translation>Color Dodge</translation>
+    </message>
+    <message>
+        <source>Densité couleur +</source>
+        <translation>Color Burn</translation>
+    </message>
+    <message>
+        <source>Densité linéaire +</source>
+        <translation>Linear Burn</translation>
+    </message>
+    <message>
+        <source>Mélange maximal</source>
+        <translation>Hard Mix</translation>
+    </message>
+    <message>
+        <source>Hauteur linéaire</source>
+        <translation>Linear Height</translation>
+    </message>
+    <message>
+        <source>Hauteur</source>
+        <translation>Height</translation>
+    </message>
+    <message>
+        <source>Motif :</source>
+        <translation>Pattern:</translation>
+    </message>
+    <message>
+        <source>Papier</source>
+        <translation>Paper</translation>
+    </message>
+    <message>
+        <source>Toile</source>
+        <translation>Canvas</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Dots</translation>
+    </message>
+    <message>
+        <source>Lavis</source>
+        <translation>Wash</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Taille du motif</source>
+        <translation>Pattern Size</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Échelle</source>
+        <translation>Scale</translation>
+    </message>
+    <message>
+        <source>Luminosité</source>
+        <translation>Brightness</translation>
+    </message>
+    <message>
+        <source>Contraste</source>
+        <translation>Contrast</translation>
+    </message>
+    <message>
+        <source>Appliquer la texture à chaque pointe</source>
+        <translation>Texture Each Tip</translation>
+    </message>
+    <message>
+        <source>Profondeur</source>
+        <translation>Depth</translation>
+    </message>
+    <message>
+        <source>Profondeur minimale</source>
+        <translation>Minimum Depth</translation>
+    </message>
+    <message>
+        <source>Variation de la profondeur</source>
+        <translation>Depth Jitter</translation>
+    </message>
+    <message>
+        <source>Symétrie</source>
+        <translation>Flip</translation>
+    </message>
+    <message>
+        <source>Inclinaison X</source>
+        <translation>Tilt X</translation>
+    </message>
+    <message>
+        <source>Remplacer l&apos;inclinaison X</source>
+        <translation>Override Tilt X</translation>
+    </message>
+    <message>
+        <source>Inclinaison Y</source>
+        <translation>Tilt Y</translation>
+    </message>
+    <message>
+        <source>Remplacer l&apos;inclinaison Y</source>
+        <translation>Override Tilt Y</translation>
+    </message>
+    <message>
+        <source>Remplacer la rotation</source>
+        <translation>Override Rotation</translation>
+    </message>
+    <message>
+        <source>Pression</source>
+        <translation>Pressure</translation>
+    </message>
+    <message>
+        <source>Remplacer la pression</source>
+        <translation>Override Pressure</translation>
+    </message>
 </context>
 <context>
     <name>BrushesPanel</name>

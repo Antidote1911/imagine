@@ -690,7 +690,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
 
     const auto apply = [this, &page] {
         if (syncing_) return;
-        page.settings->size = static_cast<float>(page.size->value());
+        page.settings->resizeWithDual(static_cast<float>(page.size->value()));
         page.settings->hardness = page.hardness->value() / 100.0f;
         page.settings->opacity = page.opacity->value() / 100.0f;
         page.settings->flow = page.flow->value() / 100.0f;
@@ -856,7 +856,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
     const auto apply = [this, &page] {
         if (syncing_) return;
         RetouchToolSettings& r = tools_->retouchSettings(page.tool);
-        r.brush.size = static_cast<float>(page.size->value());
+        r.brush.resizeWithDual(static_cast<float>(page.size->value()));
         r.brush.hardness = page.hardness->value() / 100.0f;
         r.brush.pressureSize = page.pressureSize->isChecked();
         if (page.mode) r.retouch.mode = static_cast<img::BlendMode>(page.mode->currentData().toInt());
@@ -3531,7 +3531,7 @@ QWidget* OptionsBar::cloneStampPage()
     const auto apply = [this] {
         if (syncing_) return;
         CloneSettings& c = tools_->clone;
-        c.brush.size = static_cast<float>(cloneSize_->value());
+        c.brush.resizeWithDual(static_cast<float>(cloneSize_->value()));
         c.brush.hardness = cloneHardness_->value() / 100.0f;
         c.brush.opacity = cloneOpacity_->value() / 100.0f;
         c.brush.flow = cloneFlow_->value() / 100.0f;
@@ -3625,7 +3625,7 @@ QWidget* OptionsBar::removePage()
     const auto apply = [this] {
         if (syncing_) return;
         RemoveSettings& r = tools_->remove;
-        r.brush.size = static_cast<float>(removeSize_->value());
+        r.brush.resizeWithDual(static_cast<float>(removeSize_->value()));
         r.brush.pressureSize = removePressure_->isChecked();
         r.allLayers = removeAll_->isChecked();
         r.afterEach = removeEach_->isChecked();
@@ -3700,7 +3700,7 @@ QWidget* OptionsBar::spotHealingPage()
     const auto apply = [this] {
         if (syncing_) return;
         SpotHealSettings& h = tools_->spotHeal;
-        h.brush.size = static_cast<float>(spotSize_->value());
+        h.brush.resizeWithDual(static_cast<float>(spotSize_->value()));
         h.brush.hardness = spotHardness_->value() / 100.0f;
         h.brush.pressureSize = spotPressure_->isChecked();
         const int mode = spotMode_->currentData().toInt();
@@ -3761,7 +3761,7 @@ QWidget* OptionsBar::healingPage()
     const auto apply = [this] {
         if (syncing_) return;
         HealSettings& h = tools_->heal;
-        h.brush.size = static_cast<float>(healSize_->value());
+        h.brush.resizeWithDual(static_cast<float>(healSize_->value()));
         h.brush.hardness = healHardness_->value() / 100.0f;
         h.brush.pressureSize = healPressure_->isChecked();
         const int mode = healMode_->currentData().toInt();
@@ -4143,7 +4143,7 @@ QWidget* OptionsBar::mixerPage()
     l->addStretch();
     const auto apply = [this] {
         if (syncing_) return;
-        tools_->mixerBrush.size = static_cast<float>(mixerSize_->value());
+        tools_->mixerBrush.resizeWithDual(static_cast<float>(mixerSize_->value()));
         tools_->mixerBrush.hardness = mixerHardness_->value() / 100.0f;
         tools_->mixer.wet = mixerWet_->value() / 100.0f;
         tools_->mixer.load = mixerCharge_->value() / 100.0f;
@@ -4572,7 +4572,7 @@ QWidget* OptionsBar::adjustmentBrushPage()
     const auto apply = [this] {
         if (syncing_) return;
         auto& ab = tools_->adjustmentBrush;
-        ab.brush.size = static_cast<float>(adjBrushSize_->value());
+        ab.brush.resizeWithDual(static_cast<float>(adjBrushSize_->value()));
         ab.brush.hardness = adjBrushHardness_->value() / 100.0f;
         ab.brush.pressureSize = adjBrushPressureSize_->isChecked();
         ab.brush.opacity = adjBrushOpacity_->value() / 100.0f;
@@ -4625,7 +4625,7 @@ QWidget* OptionsBar::selectionBrushPage()
     l->addWidget(selBrushPreset_ = presetButton(&selBrushSize_, &selBrushHardness_));
     const auto apply = [this] {
         if (syncing_) return;
-        tools_->selectionBrush.brush.size = static_cast<float>(selBrushSize_->value());
+        tools_->selectionBrush.brush.resizeWithDual(static_cast<float>(selBrushSize_->value()));
         tools_->selectionBrush.brush.hardness = selBrushHardness_->value() / 100.0f;
         selBrushPreset_->setText(QString::number(selBrushSize_->value()));
         emit changed();
@@ -4701,7 +4701,7 @@ QWidget* OptionsBar::quickSelectPage()
     l->addWidget(refine);
     const auto apply = [this] {
         if (syncing_) return;
-        tools_->quick.brush.size = static_cast<float>(quickSize_->value());
+        tools_->quick.brush.resizeWithDual(static_cast<float>(quickSize_->value()));
         tools_->quick.allLayers = quickAllLayers_->isChecked();
         tools_->quick.enhanceEdge = quickEnhance_->isChecked();
         quickPreset_->setText(QString::number(quickSize_->value()));

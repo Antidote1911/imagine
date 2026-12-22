@@ -1081,6 +1081,7 @@ private:
     QTimer airTimer_; // aérographe : des tampons tombent tant que le bouton est enfoncé
     qint64 moveNs_ = 0; // dernier déplacement du pointeur pendant le trait (strokeClock_)
     bool pen_ = false;  // l'événement en cours vient d'un stylet
+    img::PenPose pose_; // et sa pose (une souris n'en a pas)
     // Visible dès le premier tampon, interactive une fois le trait terminé.
     QPointer<QMessageBox> symmetryAlert_;
     void showSymmetryAlert();
@@ -1113,12 +1114,12 @@ private:
     QPointF constrainStroke(QPointF p, bool shift);
     void paintThrough(const img::SmoothPoint& p); // passe par le lissage
     void beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
-    img::Rect paintStep(float x, float y, float p);
+    img::Rect paintStep(float x, float y, float p, const img::PenPose& pose = {});
     void showPaintChange(img::Rect changed);
     void previewHealing();
     img::Rect applyHealing(img::Plane& target, img::Rect clip, int previewCells);
     void finishPaint(bool commit);
-    void paintSegment(float x, float y, float p); // prolonge le trait jusqu'à (x, y)
+    void paintSegment(float x, float y, float p, const img::PenPose& pose); // prolonge le trait jusqu'à (x, y)
     std::optional<img::ArtHistoryStroke> art_; // Forme d'historique artistique
     std::optional<img::MixerStroke> mixer_;    // Pinceau mélangeur
     std::optional<img::Plane> mixerSample_;    // image fusionnée (« Échantillonner tous les calques »)

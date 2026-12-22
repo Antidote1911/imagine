@@ -72,8 +72,8 @@ public:
     // voisins hors d'elle répètent le bord). keepAlpha : pixels transparents verrouillés.
     RetouchStroke(Plane& layer, const BrushSettings& brush, const RetouchSettings& settings, Rect clip, Mask selection = {},
                   bool keepAlpha = false);
-    Rect begin(float x, float y, float pressure);
-    Rect lineTo(float x, float y, float pressure);
+    Rect begin(float x, float y, float pressure, PenPose pen = {});
+    Rect lineTo(float x, float y, float pressure, PenPose pen = {});
     // Densité − à l'aérographe (forme à accumulation) : le temps passe, en ms depuis le début du trait
     Rect advanceTime(double ms);
     const BrushSettings& settings() const { return b_; }
@@ -119,6 +119,8 @@ private:
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
     int carryRadius_ = 0;
     std::unique_ptr<BrushStroke> dynamics_; // génère les tampons, sans peindre sur le calque
+    std::shared_ptr<const TextureImage> texture_; // « Appliquer la texture à chaque pointe » : la seule qui serve ici
+    PenPose penFrom_{}, penTo_{};
     float detailShare_ = 1;
     Rect detailBox_;
     std::vector<float> detailCoverage_; // maximum déjà appliqué par les tampons de même centre

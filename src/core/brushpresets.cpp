@@ -92,7 +92,29 @@ const std::vector<std::string>& brushPresetGroups()
 BrushSettings pickPreset(const BrushPreset& preset, const BrushSettings& current)
 {
     BrushSettings b = preset.brush;
-    if (!preset.capturesSize) b.size = current.size;
+    if (!preset.capturesSize) b.resizeWithDual(current.size);
+    if (current.protectTexture && current.texture.enabled && b.texture.enabled) {
+        b.texture.pattern = current.texture.pattern;
+        b.texture.scale = current.texture.scale;
+        b.protectTexture = true;
+    }
+    // Les sections verrouillées de l'outil restent (PhotoCraft, picked_over)
+    const auto kept = [&](BrushSection s) { return current.locked(s); };
+    if (kept(BrushSection::Shape)) b.shapeDynamics = current.shapeDynamics;
+    if (kept(BrushSection::Scattering)) b.scattering = current.scattering;
+    if (kept(BrushSection::Texture)) b.texture = current.texture;
+    if (kept(BrushSection::Dual)) b.dualBrush = current.dualBrush;
+    if (kept(BrushSection::Color)) b.colorDynamics = current.colorDynamics;
+    if (kept(BrushSection::Transfer)) b.transfer = current.transfer;
+    if (kept(BrushSection::Pose)) b.pose = current.pose;
+    if (kept(BrushSection::Noise)) b.noise = current.noise;
+    if (kept(BrushSection::WetEdges)) b.wetEdges = current.wetEdges;
+    if (kept(BrushSection::BuildUp)) {
+        b.buildUp = current.buildUp;
+        b.buildUpRate = current.buildUpRate;
+    }
+    if (kept(BrushSection::ProtectTexture)) b.protectTexture = current.protectTexture;
+    b.locks = current.locks;
     if (!preset.capturesToolSettings) {
         b.mode = current.mode;
         b.opacity = current.opacity;

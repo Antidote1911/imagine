@@ -6,6 +6,8 @@
 #pragma once
 
 #include "blend.h"
+#include "brushtexture.h"
+#include "brushtip.h"
 #include "layer.h"
 #include "mask.h"
 #include "paintnative.h"
@@ -28,7 +30,7 @@ float brushSizeStep(float size, bool larger);
 float brushHardnessStep(float hardness, bool harder);
 
 // Pilotage d'un réglage dynamique (panneau Paramètres de forme), comme Photoshop. Sans stylet, l'inclinaison
-// est nulle (valeur pleine), la molette à 1 et la rotation à 0 (règle de PhotoCraft).
+// est nulle (valeur pleine), la molette à 1 et la rotation à 0, sauf Pose du pinceau (règle de PhotoCraft).
 enum class BrushControl : uint8_t { Off, Fade, PenPressure, PenTilt, StylusWheel, Rotation, InitialDirection, Direction };
 
 // Un réglage dynamique : variation aléatoire par tampon (0..1 ; pour la diffusion, la quantité, qui peut
@@ -48,6 +50,8 @@ struct ShapeDynamics {
     BrushDynamic angle;     // gigue : fraction de ±180°
     BrushDynamic roundness; // minimum : Arrondi minimal
     bool flipXJitter = false, flipYJitter = false;
+    float tiltScale = 0;          // Échelle d'inclinaison (0 à 2) : la taille pilotée par l'inclinaison aplatit aussi la pointe
+    bool brushProjection = false; // Projection du pinceau : l'inclinaison écrase la pointe, la rotation la tourne
     bool operator==(const ShapeDynamics&) const = default;
 };
 
@@ -75,12 +79,44 @@ struct ColorDynamics {
     bool operator==(const ColorDynamics&) const = default;
 };
 
-// Pointe échantillonnée (Edition › Définir une forme prédéfinie…) : quantité de peinture par pixel, 255 = pleine
-struct BrushTip {
-    int width = 0, height = 0;
-    std::vector<uint8_t> data;
-    float at(float x, float y) const; // bilinéaire, 0 hors de la pointe
+// Texture : un motif répété depuis l'origine du document, combiné au trait ou à chaque pointe
+struct BrushTexture {
+    bool enabled = false;
+    BrushPattern pattern{};
+    bool invert = false;
+    float scale = 1;
+    float brightness = 0, contrast = 0; // -1 à 1
+    bool eachTip = false;               // « Appliquer la texture à chaque pointe »
+    MaskMode mode = MaskMode::Multiply;
+    float depth = 1;
+    BrushDynamic depthJitter; // minimum : Profondeur minimale ; seulement avec eachTip
+    bool operator==(const BrushTexture&) const = default;
 };
+
+// Forme double : une seconde pointe suit le même trait et masque la première
+struct DualBrush {
+    bool enabled = false;
+    MaskMode mode = MaskMode::Multiply;
+    std::shared_ptr<const BrushTip> tip{}; // nulle : pointe ronde
+    float size = 20, hardness = 1, roundness = 1, angle = 0, spacing = 0.25f;
+    float scatter = 0;
+    bool bothAxes = false;
+    int count = 1;
+    bool flip = false; // « Symétrie » : une pointe sur deux, au hasard, est retournée
+    bool operator==(const DualBrush&) const = default;
+};
+
+// Pose du pinceau : inclinaison, rotation et pression données à une souris, ou imposées au stylet (degrés, 0 à 1)
+struct BrushPose {
+    bool enabled = false;
+    float tiltX = 0, tiltY = 0, rotation = 0, pressure = 1;
+    bool overrideTiltX = false, overrideTiltY = false, overrideRotation = false, overridePressure = false;
+    bool operator==(const BrushPose&) const = default;
+};
+
+// Sections de Paramètres de forme, dans l'ordre du panneau (Forme de la pointe exclue) : un bit de BrushSettings::locks
+// chacune. Une section verrouillée garde ses réglages quand une autre forme est choisie.
+enum class BrushSection : uint8_t { Shape, Scattering, Texture, Dual, Color, Transfer, Pose, Noise, WetEdges, BuildUp, Smoothing, ProtectTexture };
 
 // La pointe tirée d'une carte de quantité de peinture (largeur × hauteur, 0..1), recadrée sur ce qui est peint ;
 // nullptr si rien n'est peint (règle de PhotoCraft, sampled_brush)
@@ -128,7 +164,24 @@ struct BrushSettings {
     bool noise = false;                   // Bruit : grain léger sur les bords adoucis (règle de PhotoCraft)
     bool wetEdges = false;                // Bords humides : intérieur plus clair, bord du trait plus foncé
     float buildUpRate = 10;               // tampons par seconde, pointeur immobile (mesure de PhotoCraft)
+    BrushTexture texture{};
+    DualBrush dualBrush{};
+    BrushPose pose{};
+    bool protectTexture = false; // Protéger la texture : le motif et son échelle restent quand une autre forme est choisie
+    uint16_t locks = 0;          // sections verrouillées, réglage de l'outil
+    bool locked(BrushSection s) const { return locks >> static_cast<int>(s) & 1; }
+    void setLocked(BrushSection s, bool on)
+    {
+        const auto bit = static_cast<uint16_t>(1u << static_cast<int>(s));
+        locks = static_cast<uint16_t>(on ? locks | bit : locks & ~bit);
+    }
+    // La Forme double garde sa proportion avec la pointe principale
+    void resizeWithDual(float newSize);
 };
+
+// Pression et pose d'un point une fois Pose du pinceau appliquée : une souris prend toute la pose, un stylet garde ses
+// mesures sauf les composantes imposées
+void applyPose(const BrushSettings& b, float& pressure, PenPose& pen);
 
 // Taille et dureté (ou opacité) réglées en glissant sur l'image, règles de PhotoCraft (BrushResize) : 2 pixels de diamètre
 // par pixel du document vers la droite, 0,25 % par point d'écran vers le bas. byAxis (Pinceau) : chaque mouvement compte
@@ -150,8 +203,7 @@ private:
 float brushRandom(uint64_t seed, uint64_t index, uint64_t stream);
 float brushNoise(int x, int y, uint64_t salt);
 // Menu du panneau Paramètres de forme › Effacer les commandes de forme (PhotoCraft, clear_brush_controls) : les sections
-// reviennent à leurs réglages par défaut, sauf la pointe et le Lissage. Imagine n'a ni verrous de section, ni Texture,
-// Forme double, Pose du pinceau ou Protéger la texture : toutes les sections faites sont effacées.
+// reviennent à leurs réglages par défaut, sauf la pointe, le Lissage et les sections verrouillées.
 BrushSettings clearBrushControls(const BrushSettings& current);
 
 // Pointe ronde mesurée par PhotoCraft (paint/src/lib.rs, tip_shape) : un cœur plein, puis une épaule gaussienne qui
@@ -169,14 +221,20 @@ struct TipProfile {
 class RoundTip {
 public:
     // angle en radians (y vers le haut), roundness : petit axe / grand axe
-    RoundTip(float cx, float cy, float radius, float hardness, float angle = 0, float roundness = 1, bool eraserBuildUp = false);
+    RoundTip(float cx, float cy, float radius, float hardness, float angle = 0, float roundness = 1, bool eraserBuildUp = false,
+             const TipProjection& projection = {});
     float at(int x, int y) const;    // 0 à 1
     float depth(int x, int y) const; // distance au centre rapportée au bord : 0 au centre, 1 au bord
     Rect box() const;                // pixels que la pointe peut toucher
 
 private:
+    friend class BrushStroke;
+    float value(int x, int y) const; // at, dans la boucle du pinceau
     float distance(float dx, float dy) const;
-    float cx_, cy_, cs_, sn_, ro_, rm_;
+    float framedDistance(float dx, float dy) const; // pointe tournée, aplatie ou projetée
+    float cx_, cy_, ro_, rm_;
+    TipFrame frame_;
+    bool plain_; // cercle : la rotation ne change rien
     TipProfile profile_;
     bool small_;
     bool hardEllipse_; // ellipse nette : bord d'un pixel le long des deux axes (PhotoCraft #18101)
@@ -189,9 +247,10 @@ public:
     // limité à la sélection. La surface (calque ou masque) doit rester en place pendant toute la durée du trait.
     BrushStroke(Plane& layer, const BrushSettings& settings, const ToolColor& color, bool erase, Rect clip, Mask selection = {});
 
-    // Coordonnées du document. Les deux renvoient le rectangle modifié. pressure dans [0, 1].
-    Rect begin(float x, float y, float pressure);
-    Rect lineTo(float x, float y, float pressure);
+    // Coordonnées du document. Les deux renvoient le rectangle modifié. pressure dans [0, 1] ; pen : inclinaison, rotation
+    // et molette du stylet
+    Rect begin(float x, float y, float pressure, PenPose pen = {});
+    Rect lineTo(float x, float y, float pressure, PenPose pen = {});
     // Aérographe : le temps passe (ms depuis le début du trait), des tampons tombent au point courant
     Rect advanceTime(double ms);
     // Fin du trait : la gomme Pavé pose un dernier carré sous le pointeur si l'espacement l'a laissé avant
@@ -234,16 +293,32 @@ public:
         Rgba8 color{};
         bool enlarged = false; // Crayon : la pression donnait moins que la largeur minimale
         bool pressureSized = false; // la taille réduite par la pression garde le disque ordinaire
+        bool flipX = false, flipY = false; // retournements de la pointe, gigue comprise
+        float depth = 1;                   // Texture à chaque pointe : sa profondeur
+        TipProjection projection{};
     };
     // Les tampons d'un pas (Dynamique de forme, Diffusion, Transfert, Dynamique de la couleur), règle de PhotoCraft
     std::vector<Dab> dabsAt(float x, float y, float pressure, float direction);
     // Le pinceau et les outils de retouche avancent du même pas, indépendamment du nombre de tampons.
     void setDirection(float dx, float dy);
+    void setPen(const PenPose& pen) { pen_ = pen; } // stylet des prochains tampons (dabsAt, nextDabs, stepFor)
     std::vector<Dab> nextDabs(float x, float y, float pressure);
     float stepFor(float pressure) const;
 
 private:
+    struct TilePaint; // une tuile du calque pendant sa peinture
     Rect dab(const Dab& d);
+    void prepare(); // au premier point : ce qui ne change pas pendant le trait
+    // Pixel (x, y) du calque à la couverture k du trait, avant Texture, opacité et sélection
+    void compose(TilePaint& t, int x, int y, float k, unsigned sel, const Rgba8& color, const float* mixed);
+    template<bool wet, class Tip> void plainRows(TilePaint& t, Rect part, const Tip& tip, float flow, float top, const Rgba8& color);
+    void mixColor(float* under, const Rgba8& color, float covered, float value, float ceiling);
+    void dualStep(float x, float y);
+    void dualDab(const Dab& d);
+    float dualSpacing() const { return std::max(0.5f, std::max(s_.dualBrush.size, 1.0f) * std::max(s_.dualBrush.spacing, 0.01f)); }
+    Rect flushDual();
+    Rect flushed(Rect dirty) { return dual_ ? flushDual() : dirty; } // fin d'un appel : ce que la Forme double a retardé
+    template<class Put> void mirrored(const Dab& d, Put put) const;
     Rect step(float x, float y, float pressure);
     float radiusFor(float pressure) const;
     float baseDiameter(float pressure) const;
@@ -273,6 +348,22 @@ private:
     // Bords humides : la plus grande profondeur atteinte par un tampon en chaque pixel (1 au centre, 0 au bord)
     std::unordered_map<uint64_t, std::unique_ptr<Coverage>> depth_;
     std::optional<float> wetHardness() const;
+    std::optional<float> wetHardness_;
+    bool measuredTip_ = false;         // la pointe échantillonnée suit les mesures de Photoshop (voir SampledTip)
+    std::shared_ptr<const TextureImage> texture_;
+    bool plainTip_ = false;            // pour textureCombine
+    bool strokeTexture_ = false;       // texture combinée au trait entier
+    float opacity_ = 1;                // celle du trait
+    // Forme double : la couverture de la seconde pointe et, par tuile, ce qui reste à recomposer
+    bool dual_ = false, dualMeasured_ = false;
+    std::unordered_map<uint64_t, std::unique_ptr<Coverage>> dualCov_;
+    std::unordered_map<uint64_t, Rect> dualDirty_;
+    float dualNext_ = 0;
+    uint64_t dualIndex_ = 0;
+    // Dynamique de la couleur par pointe : la couleur de chaque pixel, selon la force de chaque tampon
+    bool mixing_ = false;
+    std::unordered_map<uint64_t, std::vector<float>> mix_;
+    PenPose pen_{}, penLast_{}, penTo_{}; // stylet du tampon en cours, et des deux bouts du segment
     float x_ = 0, y_ = 0, p_ = 1;
     float next_ = 0; // distance restante avant le prochain tampon
     std::optional<std::array<float, 3>> cell_; // Crayon fin : dernier pixel posé (centre du tampon, pression)
@@ -288,7 +379,8 @@ private:
     std::unordered_map<uint64_t, std::shared_ptr<const NativePixels>> exactBase_; // valeurs du calque au début du trait
     PaintColor paint_;                                                             // dernière couleur convertie
     std::optional<Rgba8> painted_;
-    void paintExact(float* px, int x, int y, float k, const Rgba8& color);
+    void paintExact(float* px, int x, int y, float k, const PaintColor& color);
+    const PaintColor& exactColor(const Rgba8& color);
 };
 
 } // namespace img

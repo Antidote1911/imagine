@@ -341,7 +341,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (!strokeTimed()) {
             std::vector<img::SmoothPoint> out;
             smoother_->settle(out);
-            for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure);
+            for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
             smoothTimer_.stop();
             return;
         }
@@ -893,6 +893,7 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
         tip.mode = img::BlendMode::Normal;
         tip.pressureSize = tip.pressureFlow = tip.pressureOpacity = tip.buildUp = tip.noise = tip.wetEdges = false;
         tip.shapeDynamics.enabled = tip.scattering.enabled = tip.transfer.enabled = tip.colorDynamics.enabled = false;
+        tip.texture.enabled = tip.dualBrush.enabled = tip.pose.enabled = false;
         const QPointF at = toDoc(lastPos_);
         const int half = static_cast<int>(std::ceil(tip.size)) + 2;
         const int left = static_cast<int>(std::floor(at.x())) - half, top = static_cast<int>(std::floor(at.y())) - half;
@@ -2196,7 +2197,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     strokeClock_.start();
     {
         const QPointF d = toDoc(pos);
-        smoothStart_ = {d.x(), d.y(), static_cast<float>(pressure), 0.0, pen_};
+        smoothStart_ = {d.x(), d.y(), static_cast<float>(pressure), 0.0, pen_, pose_};
         strokeLast_ = d;
     }
     moveNs_ = 0;
@@ -2779,7 +2780,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         }
         lineStroke_ = true;
         strokeLast_ = docPos;
-        paintSegment(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
+        paintSegment(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_);
         return;
     }
     if (tools_->tool == Tool::Brush && !eraserTip && !session_->grayTarget() && (layer->text || layer->smart)) {
@@ -2846,7 +2847,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         if (own.allLayers && !session_->grayTarget() && (rs.kind == img::RetouchKind::Blur || rs.kind == img::RetouchKind::Sharpen || rs.kind == img::RetouchKind::Smudge))
             retouch_->setVisible(session_->visibleImage());
         drag_ = Drag::Paint;
-        session_->notifyPixels(toQRect(retouch_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
+        session_->notifyPixels(toQRect(retouch_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
         if ((rs.kind == img::RetouchKind::Dodge || rs.kind == img::RetouchKind::Burn) && own.brush.buildUp) airTimer_.start();
         return;
     }
@@ -2861,7 +2862,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             strokeErases_ = false;
             stroke_.emplace(heal_->mask, shape, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds());
             drag_ = Drag::Paint;
-            stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
+            stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_);
             update();
             return;
         }
@@ -2872,7 +2873,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         shape.mode = img::BlendMode::Normal;
         heal_.emplace(Heal{*destination, img::Plane{}, std::move(sample), std::nullopt, true, false});
         heal_->coverage.emplace(heal_->mask, shape, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds(), session_->doc().selection());
-        heal_->coverage->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
+        heal_->coverage->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_);
         img::BrushSettings preview = shape;
         preview.opacity = 0.5f;
         strokeErases_ = false;
@@ -2880,7 +2881,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         stroke_.emplace(*destination, preview, img::Rgba8{40, 40, 40, 255}, false, session_->doc().bounds(), session_->doc().selection());
         stroke_->setPreserveTransparency(!session_->grayTarget() && layer->transparencyLocked());
         drag_ = Drag::Paint;
-        session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
+        session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
         return;
     }
     if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && !eraserTip) {
@@ -2935,7 +2936,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             stroke_->setPreserveTransparency(!mask && layer->transparencyLocked());
         }
         drag_ = Drag::Paint;
-        showPaintChange(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure)));
+        showPaintChange(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_));
         if (brush.buildUp) airTimer_.start();
         return;
     }
@@ -3171,7 +3172,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
     }
     drag_ = Drag::Paint;
-    session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
+    session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
     if (brush.buildUp) airTimer_.start();
 }
 
@@ -3466,7 +3467,7 @@ void CanvasWidget::finishPaint(bool commit)
         // Rattrapage à la fin du trait, et dernier arc
         std::vector<img::SmoothPoint> out;
         smoother_->finish(out);
-        for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure);
+        for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
         smoother_.reset();
         smoothTimer_.stop();
         update();
@@ -3536,19 +3537,19 @@ void CanvasWidget::finishPaint(bool commit)
     }
 }
 
-img::Rect CanvasWidget::paintStep(float x, float y, float p)
+img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
-    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p) : stroke_->lineTo(x, y, p);
+    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
-        heal_->coverage->lineTo(x, y, p);
+        heal_->coverage->lineTo(x, y, p, pose);
     }
     return changed;
 }
 
-void CanvasWidget::paintSegment(float x, float y, float p)
+void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& pose)
 {
-    showPaintChange(paintStep(x, y, p));
+    showPaintChange(paintStep(x, y, p, pose));
     const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
         showPaintChange(stroke_->advanceTime(ms));
@@ -3564,7 +3565,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
 {
     const img::SmoothingSettings cfg = strokeSmoothing();
     if (!cfg.enabled) {
-        paintSegment(static_cast<float>(point.x), static_cast<float>(point.y), point.pressure);
+        paintSegment(static_cast<float>(point.x), static_cast<float>(point.y), point.pressure, point.pose);
         return;
     }
     std::vector<img::SmoothPoint> out;
@@ -3576,7 +3577,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
     img::SmoothPoint p = point;
     if (!strokeTimed()) p.time = 0;
     smoother_->push(p, out);
-    for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure);
+    for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
     // Le pointeur peut s'arrêter : le pinceau continue de le rattraper
     if (smoother_->waiting() && !smoothTimer_.isActive()) smoothTimer_.start();
     if (cfg.pulledString || smoother_->smoother().string()) update(); // la corde suit le pointeur
@@ -3663,7 +3664,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         const QPointF d = constrainStroke(toDoc(pos), mods & Qt::ShiftModifier);
         strokeLast_ = d;
         moveNs_ = strokeClock_.nsecsElapsed();
-        paintThrough({d.x(), d.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pen_});
+        paintThrough({d.x(), d.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pen_, pose_});
         updateBrushOutline(pos);
         break;
     }
@@ -6710,6 +6711,11 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
 {
     // Événement accepté : Qt n'envoie alors pas le clic de souris équivalent.
     const QScopedValueRollback<bool> pen(pen_, true);
+    // Inclinaison et rotation du corps du stylet ; le curseur d'un aérographe vaut la molette (0 à 1), 1 sans curseur
+    img::PenPose measured{static_cast<float>(e->xTilt()), static_cast<float>(e->yTilt()), static_cast<float>(e->rotation()), 1, true};
+    if (e->pointingDevice() && e->pointingDevice()->capabilities().testFlag(QInputDevice::Capability::TangentialPressure))
+        measured.wheel = std::clamp((static_cast<float>(e->tangentialPressure()) + 1) / 2, 0.0f, 1.0f);
+    const QScopedValueRollback<img::PenPose> pose(pose_, measured);
     const bool eraser = e->pointerType() == QPointingDevice::PointerType::Eraser;
     switch (e->type()) {
     case QEvent::TabletPress:

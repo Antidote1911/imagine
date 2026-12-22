@@ -368,7 +368,12 @@ float spongeSingleChannel(float v, float coverage, bool saturate)
 RetouchStroke::RetouchStroke(Plane& layer, const BrushSettings& brush, const RetouchSettings& settings, Rect clip, Mask selection, bool keepAlpha)
     : layer_(layer), base_(layer.pixels), b_(brush), s_(settings), clip_(clip), selection_(std::move(selection)), keepAlpha_(keepAlpha), exact_(layer.pixels.color())
 {
-    if (b_.shapeDynamics.enabled || b_.scattering.enabled || (s_.kind == RetouchKind::Sponge && b_.transfer.enabled))
+    if (b_.texture.enabled && b_.texture.eachTip) {
+        const BrushTexture& t = b_.texture;
+        texture_ = std::make_shared<const TextureImage>(t.pattern, t.scale, t.brightness, t.contrast, t.invert);
+        if (texture_->empty()) texture_.reset();
+    }
+    if (b_.shapeDynamics.enabled || b_.scattering.enabled || texture_ || (s_.kind == RetouchKind::Sponge && b_.transfer.enabled))
         dynamics_ = std::make_unique<BrushStroke>(layer, b_, Rgba8{}, false, clip);
     carryRadius_ = static_cast<int>(std::ceil(std::max(b_.size / 2, TipProfile(b_.size / 2, b_.hardness).reach))) + 2;
 }
@@ -389,13 +394,16 @@ bool RetouchStroke::tooThin(float x, float y, float pressure, Rect& replayed)
         return true;
     }
     held_ = false;
-    for (size_t i = 0; i < thin_.size(); ++i) replayed = replayed.united(i == 0 ? begin(thin_[i][0], thin_[i][1], thin_[i][2]) : lineTo(thin_[i][0], thin_[i][1], thin_[i][2]));
+    for (size_t i = 0; i < thin_.size(); ++i) replayed = replayed.united(i == 0 ? begin(thin_[i][0], thin_[i][1], thin_[i][2], {.pen = true}) : lineTo(thin_[i][0], thin_[i][1], thin_[i][2], {.pen = true}));
     thin_.clear();
     return false;
 }
 
-Rect RetouchStroke::begin(float x, float y, float pressure)
+Rect RetouchStroke::begin(float x, float y, float pressure, PenPose pen)
 {
+    applyPose(b_, pressure, pen);
+    penFrom_ = pen;
+    if (dynamics_) dynamics_->setPen(pen);
     const bool held = s_.kind == RetouchKind::BackgroundErase && b_.size * (b_.pressureSize ? pressure : 1.0f) < 0.5f && first_ && thin_.empty() && !held_;
     if (held) {
         held_ = true;
@@ -421,6 +429,7 @@ Rect RetouchStroke::eraserLine(float dx, float dy, float dist, float pressure)
     const double end = dist + std::max(static_cast<double>(dist) * 1e-6, 1e-5);
     while (pos <= end) {
         const float t = static_cast<float>(std::min(pos / dist, 1.0)), p = p_ + (pressure - p_) * t;
+        if (dynamics_) dynamics_->setPen(penFrom_.toward(penTo_, t));
         const float x = x_ + dx * t, y = y_ + dy * t;
         if (std::hypot(x - lastX_, y - lastY_) * (1 + 1e-5f) >= lastRadius_) dirty = dirty.united(dab(x, y, p));
         pos += std::max(1e-4, static_cast<double>(std::max(1.0f, b_.size * (b_.pressureSize ? p : 1.0f))) * std::max(b_.spacing, 0.01f));
@@ -429,8 +438,10 @@ Rect RetouchStroke::eraserLine(float dx, float dy, float dist, float pressure)
     return dirty;
 }
 
-Rect RetouchStroke::lineTo(float x, float y, float pressure)
+Rect RetouchStroke::lineTo(float x, float y, float pressure, PenPose pen)
 {
+    applyPose(b_, pressure, pen);
+    penTo_ = pen;
     Rect dirty;
     if (tooThin(x, y, pressure, dirty)) return {};
     const float dx = x - x_, dy = y - y_, dist = std::hypot(dx, dy);
@@ -441,6 +452,7 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure)
         float pos = next_;
         while (pos <= dist) {
             const float t = pos / dist, p = p_ + (pressure - p_) * t;
+            if (dynamics_) dynamics_->setPen(penFrom_.toward(penTo_, t));
             dirty = dirty.united(dab(x_ + dx * t, y_ + dy * t, p));
             pos += stepFor(p);
         }
@@ -449,6 +461,8 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure)
     x_ = x;
     y_ = y;
     p_ = pressure;
+    penFrom_ = penTo_;
+    if (dynamics_) dynamics_->setPen(penFrom_);
     return dirty;
 }
 
@@ -476,7 +490,10 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
     }
     const float angle = b_.angle * std::numbers::pi_v<float> / 180 * (!b_.tip && b_.flipX != b_.flipY ? -1.0f : 1.0f);
     const float flow = std::clamp(b_.flow * (b_.pressureFlow ? pressure : 1.0f), 0.0f, 1.0f);
-    return stamp({cx, cy, radiusFor(pressure), angle, std::clamp(b_.roundness, 0.01f, 1.0f), flow}, pressure, timed);
+    BrushStroke::Dab d{cx, cy, radiusFor(pressure), angle, std::clamp(b_.roundness, 0.01f, 1.0f), flow};
+    d.flipX = b_.flipX;
+    d.flipY = b_.flipY;
+    return stamp(d, pressure, timed);
 }
 
 // Tous les tampons d’un même centre partagent la dose du pas. Une variation de taille ou d’angle
@@ -502,19 +519,13 @@ void RetouchStroke::prepareDetail(Rect box, float moved, float radius)
 Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool timed)
 {
     const float cx = tipDab.x, cy = tipDab.y, r = tipDab.radius, tipAngle = tipDab.angle;
-    const float ca = std::cos(tipAngle), sa = std::sin(tipAngle), round = tipDab.roundness;
-    const RoundTip tip(cx, cy, r, b_.hardness, tipAngle, round);
-    const int wide = static_cast<int>(std::ceil(r * 1.4143f)) + 1; // une pointe tournée déborde du cercle
-    const Rect box = (b_.tip ? Rect{static_cast<int>(std::floor(cx)) - wide, static_cast<int>(std::floor(cy)) - wide, 2 * wide + 1, 2 * wide + 1} : tip.box())
-                         .intersected(clip_);
+    const RoundTip tip(cx, cy, r, b_.hardness, tipAngle, tipDab.roundness, false, tipDab.projection);
+    std::optional<SampledTip> bitmap;
+    if (b_.tip) bitmap.emplace(*b_.tip, cx, cy, r, tipDab.roundness, TipFrame(tipAngle, tipDab.flipX, tipDab.flipY, tipDab.projection), false);
+    const Rect box = (bitmap ? bitmap->box() : tip.box()).intersected(clip_);
     const auto tipAt = [&](int x, int y) {
-        if (!b_.tip) return tip.at(x, y);
-        const float fx = static_cast<float>(x) + 0.5f - cx, fy = static_cast<float>(y) + 0.5f - cy;
-        const float scale = static_cast<float>(std::max(b_.tip->width, b_.tip->height)) / (2 * r);
-        const float u = (fx * ca - fy * sa) * (b_.flipX ? -scale : scale), v = (fx * sa + fy * ca) / round * (b_.flipY ? -scale : scale);
-        const float tx = u + static_cast<float>(b_.tip->width) / 2, ty = v + static_cast<float>(b_.tip->height) / 2;
-        if (tx < -1 || ty < -1 || tx > static_cast<float>(b_.tip->width) + 1 || ty > static_cast<float>(b_.tip->height) + 1) return 0.0f;
-        return b_.tip->at(tx, ty);
+        const float a = bitmap ? bitmap->at(x, y) : tip.at(x, y);
+        return texture_ ? textureCombine(b_.texture.mode, a, texture_->at(x, y), tipDab.depth, bitmap || b_.hardness >= 1) : a;
     };
     Plane& from = seen_ ? *seen_ : layer_; // ce que les tampons lisent
     lastRadius_ = r;

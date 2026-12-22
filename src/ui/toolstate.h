@@ -792,6 +792,14 @@ struct ToolState {
         if (tool == Tool::AdjustmentBrush) return adjustmentBrush.brush;
         return tool == Tool::Eraser ? eraser : tool == Tool::Pencil ? pencil : brush;
     }
+    // La forme de chaque outil qui en a une
+    template<class F> void eachBrush(F&& f)
+    {
+        for (img::BrushSettings* b : {&brush, &pencil, &eraser, &clone.brush, &heal.brush, &spotHeal.brush, &remove.brush, &historyBrush, &artHistoryBrush,
+                                      &mixerBrush, &patternStamp, &quick.brush, &selectionBrush.brush, &adjustmentBrush.brush}) f(*b);
+        for (Tool t : {Tool::Blur, Tool::Sharpen, Tool::Smudge, Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::ColorReplacement, Tool::BackgroundEraser})
+            f(retouchSettings(t).brush);
+    }
     // Le Crayon force le Transfert quand le bouton de pression d’opacité est enfoncé.
     // Le réglage mémorisé revient dès que le bouton est relâché (PhotoCraft #23682).
     img::BrushSettings strokeBrush()

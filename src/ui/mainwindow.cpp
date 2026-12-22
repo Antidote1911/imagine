@@ -5389,8 +5389,8 @@ void MainWindow::resizeBrush(bool larger)
     }
     if (CanvasWidget* c = currentCanvas(); c && c->stepHoverLayer(larger)) return;
     if (!tools_.painting() && tools_.tool != Tool::SelectionBrush && tools_.tool != Tool::QuickSelection) return;
-    float& size = tools_.activeBrush().size;
-    size = img::brushSizeStep(size, larger);
+    img::BrushSettings& b = tools_.activeBrush();
+    b.resizeWithDual(img::brushSizeStep(b.size, larger));
     optionsBar_->refresh();
     brushChanged();
 }

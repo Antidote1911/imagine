@@ -43,7 +43,9 @@ void applyPresetBrush(const QVariantMap& options, img::BrushSettings& brush)
     // Un préréglage partiel peut ne changer que la taille et la dureté. Une forme complète d'Imagine
     // enregistre toujours la rondeur et l'absence de « tip » y désigne une pointe ronde.
     const auto tip = brush.tip;
+    const auto locks = brush.locks; // réglage de l'outil, pas de la forme
     brushFromMap(patch, brush);
+    brush.locks = locks;
     if (!patch.contains(QStringLiteral("tip")) && !patch.contains(QStringLiteral("roundness")) &&
         !patch.value(QStringLiteral("roundTip")).toBool()) brush.tip = tip;
 }

@@ -19,7 +19,8 @@ constexpr std::array<std::pair<double, double>, 8> kPulls{
 
 SmoothPoint pull(const SmoothPoint& b, const SmoothPoint& p, double f)
 {
-    return {b.x + (p.x - b.x) * f, b.y + (p.y - b.y) * f, b.pressure + (p.pressure - b.pressure) * static_cast<float>(f), p.time, p.pen};
+    return {b.x + (p.x - b.x) * f, b.y + (p.y - b.y) * f, b.pressure + (p.pressure - b.pressure) * static_cast<float>(f), p.time, p.pen,
+            b.pose.toward(p.pose, static_cast<float>(f))};
 }
 
 } // namespace
@@ -249,6 +250,7 @@ CornerCurve::Vec CornerCurve::arc(const SmoothPoint& a, const SmoothPoint& b, co
         q.x = w0 * a.x + w1 * c1.first + w2 * c2.first + w3 * b.x;
         q.y = w0 * a.y + w1 * c1.second + w2 * c2.second + w3 * b.y;
         q.pressure = a.pressure + (b.pressure - a.pressure) * static_cast<float>(f);
+        q.pose = a.pose.toward(b.pose, static_cast<float>(f));
         q.time = a.time + (b.time - a.time) * f;
         out.push_back(q);
     }

@@ -6959,8 +6959,11 @@ private slots:
         b.size = 80;
         b.pressureSize = false;
         b.roundness = .5f;
-        img::BrushTip tip{40, 20, std::vector<uint8_t>(800)};
-        for (int y = 0; y < 20; ++y) std::fill_n(tip.data.begin() + y * 40, 12, uint8_t(255));
+        img::BrushTip tip;
+        tip.width = 40;
+        tip.height = 20;
+        tip.data.resize(800);
+        for (int y = 0; y < 20; ++y) std::fill_n(tip.data.begin() + y * 40, 12, uint16_t(65535));
         b.tip = std::make_shared<const img::BrushTip>(tip);
         const QPoint center = canvas->fromDoc({160, 110}).toPoint();
         QEnterEvent enter(center, center, canvas->mapToGlobal(QPointF(center)));
@@ -8118,7 +8121,7 @@ private slots:
         QVERIFY(back.brush.shapeDynamics.enabled && back.brush.shapeDynamics.size.control == img::BrushControl::Fade &&
                 back.brush.shapeDynamics.size.fadeSteps == 40);
         QCOMPARE(back.brush.scattering.count, 3);
-        QVERIFY(back.brush.tip && back.brush.tip->width == 1 && back.brush.tip->data == std::vector<uint8_t>{255});
+        QVERIFY(back.brush.tip && back.brush.tip->width == 1 && back.brush.tip->data == std::vector<uint16_t>{65535});
         QCOMPARE(back.pencil.size, 5.0f);
         QCOMPARE(back.eraserMode, EraserMode::Block);
         QVERIFY(!back.clone.aligned);
@@ -8323,6 +8326,12 @@ private slots:
         t.brush.tip = img::makeBrushTip({1, 0, 0.6f, 0.8f}, 2, 2);
         t.brush.shapeDynamics.size.control = img::BrushControl::PenTilt;
         t.brush.angle = -27;
+        t.brush.shapeDynamics.tiltScale = 0.5f;
+        t.brush.texture = {.enabled = true, .invert = true, .scale = 2, .mode = img::MaskMode::HardMix};
+        t.brush.texture.pattern = {img::BrushPatternStyle::Wash, 64, 5};
+        t.brush.dualBrush = {.enabled = true, .mode = img::MaskMode::ColorDodge, .tip = t.brush.tip, .size = 12, .count = 3, .flip = true};
+        t.brush.pose = {.enabled = true, .tiltX = 45, .rotation = 90, .overrideTiltX = true};
+        t.pencil.texture.pattern = {.tile = t.brush.tip, .id = "motif"};
         t.retouchStrength = .37;
         t.brush.mode = img::BlendMode::Multiply;
         t.shape.radii = {2, 6, 8, 10};
@@ -8363,7 +8372,7 @@ private slots:
         QCOMPARE(lib.presets()[0].color.value(), QColor(128, 51, 26));
         ToolState imported;
         applyToolOptions(imported, Tool::Brush, lib.presets()[0].options);
-        QVERIFY(imported.brush.tip && imported.brush.tip->data == std::vector<uint8_t>({0, 255}));
+        QVERIFY(imported.brush.tip && imported.brush.tip->data == std::vector<uint16_t>({0, 65535}));
         lib.rename(0, QStringLiteral("Encre bleue"));
         QVERIFY2(lib.saveSet(all, error), qPrintable(error));
         const auto exported = read(all).value("toolPresets").toArray().at(0).toObject();
@@ -46598,6 +46607,193 @@ private slots:
 
     // Crayon (B) : bord net, effacement automatique ; gomme : modes Pinceau, Crayon et Pavé.
     // Paramètres de forme (F5) : sections de Photoshop, réglages de la forme de l'outil actif, trait elliptique
+    // Pages Texture, Forme double et Pose du pinceau, cadenas des sections et menu du panneau
+    void brushTextureDualPosePanel()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        QTRY_VERIFY(canvas->width() > 50);
+        w.setTool(Tool::Brush);
+        auto& b = w.tools().brush;
+        b = startBrush(60, 1, 0);
+        w.tools().foreground = QColor(0, 0, 0);
+        w.command(QStringLiteral("window.panel.brushSettings"))->trigger();
+        auto* panel = w.findChild<BrushSettingsPanel*>();
+        QVERIFY(panel && panel->isVisible());
+        panel->refresh();
+        auto* sections = panel->findChild<QListWidget*>(QStringLiteral("brushSettingsSections"));
+        const auto spin = [&](const char* name) { return panel->findChild<QSpinBox*>(QLatin1String(name)); };
+        const auto combo = [&](const char* name) { return panel->findChild<QComboBox*>(QLatin1String(name)); };
+        const auto box = [&](const char* name) { return panel->findChild<QCheckBox*>(QLatin1String(name)); };
+        auto* preview = panel->findChild<QLabel*>(QStringLiteral("brushSettingsPreview"));
+        const auto shown = [&] { return preview->pixmap().toImage(); };
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto alpha = [&](int x, int y) { return int(s->doc().layer(1).pixels.pixel(x, y).a); };
+        const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
+
+        // Texture : un motif calculé, puis un motif de la bibliothèque
+        QImage before = shown();
+        sections->item(3)->setCheckState(Qt::Checked);
+        panel->showSection(3);
+        QVERIFY(b.texture.enabled && shown() != before);
+        QCOMPARE(combo("textureStyle")->count(), 5);
+        QCOMPARE(combo("textureStyle")->currentText(), QStringLiteral("Papier"));
+        combo("textureStyle")->setCurrentIndex(3);
+        QVERIFY(b.texture.pattern.style == img::BrushPatternStyle::Dots && b.texture.pattern.size == 128);
+        spin("texturePatternSize")->setValue(32);
+        spin("textureScale")->setValue(150);
+        spin("textureBrightness")->setValue(30);
+        spin("textureContrast")->setValue(-25);
+        spin("textureDepth")->setValue(80);
+        box("textureInvert")->setChecked(true);
+        combo("textureMode")->setCurrentIndex(static_cast<int>(img::MaskMode::Height));
+        QVERIFY(b.texture.pattern.size == 32 && b.texture.scale == 1.5f && b.texture.brightness == 0.2f && b.texture.contrast == -0.5f && b.texture.depth == 0.8f &&
+                b.texture.invert && b.texture.mode == img::MaskMode::Height);
+        QVERIFY(!spin("textureDepthJitter")->isEnabled());
+        box("textureEachTip")->setChecked(true);
+        QVERIFY(spin("textureDepthJitter")->isEnabled() && combo("textureDepthControl")->isEnabled());
+        spin("textureDepthJitter")->setValue(40);
+        spin("textureMinimumDepth")->setValue(10);
+        QVERIFY(b.texture.depthJitter.jitter == 0.4f && b.texture.depthJitter.minimum == 0.1f);
+        auto* patterns = panel->findChild<PatternPicker*>(QStringLiteral("texturePatterns"));
+        QVERIFY(patterns);
+        if (!shots.isEmpty()) w.grab().save(shots + QStringLiteral("/texture-calculee.png"));
+        patterns->choose(0, 1);
+        const img::Pattern& chosen = PatternLibrary::instance().groups()[0].items[1];
+        QVERIFY(b.texture.pattern.tile && b.texture.pattern.id == chosen.id);
+        QCOMPARE(combo("textureStyle")->currentText(), QStringLiteral("Personnalisé"));
+        QVERIFY(!spin("texturePatternSize")->isVisibleTo(panel));
+        QCOMPARE(patterns->selectedItems().size(), 1);
+        combo("textureStyle")->setCurrentIndex(1);
+        QVERIFY(!b.texture.pattern.tile && b.texture.pattern.id.empty() && b.texture.pattern.size == 128 && combo("textureStyle")->count() == 5);
+        QVERIFY(patterns->selectedItems().isEmpty());
+        // Sur l'image : le motif troue la pointe pleine
+        b.texture = {};
+        b.texture.enabled = true;
+        b.texture.mode = img::MaskMode::Subtract;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(60.5, 60.5));
+        std::set<int> levels;
+        for (int x = 45; x < 75; ++x) levels.insert(alpha(x, 60));
+        QVERIFY(levels.size() > 5);
+
+        // Forme double : la seconde pointe vient des formes et garde sa proportion avec la première
+        b.texture.enabled = false;
+        before = shown();
+        sections->item(4)->setCheckState(Qt::Checked);
+        panel->showSection(4);
+        QVERIFY(b.dualBrush.enabled && shown() != before);
+        auto* tips = panel->findChild<QListWidget*>(QStringLiteral("dualTips"));
+        QCOMPARE(tips->count(), BrushLibrary::instance().count());
+        emit tips->itemClicked(tips->item(9));
+        const img::BrushSettings& source = BrushLibrary::instance().at(9)->brush;
+        QVERIFY(b.dualBrush.size == source.size && b.dualBrush.angle == source.angle && b.dualBrush.roundness == source.roundness && b.dualBrush.spacing == source.spacing);
+        spin("dualSize")->setValue(20);
+        spin("dualSpacing")->setValue(300);
+        spin("dualScatter")->setValue(120);
+        spin("dualCount")->setValue(4);
+        box("dualBothAxes")->setChecked(true);
+        box("dualFlip")->setChecked(true);
+        combo("dualMode")->setCurrentIndex(static_cast<int>(img::MaskMode::ColorBurn));
+        QVERIFY(b.dualBrush.size == 20 && b.dualBrush.spacing == 3 && b.dualBrush.scatter == 1.2f && b.dualBrush.count == 4 && b.dualBrush.bothAxes && b.dualBrush.flip &&
+                b.dualBrush.mode == img::MaskMode::ColorBurn);
+        if (!shots.isEmpty()) w.grab().save(shots + QStringLiteral("/forme-double.png"));
+        spin("tipSize")->setValue(30);
+        QVERIFY(b.size == 30 && b.dualBrush.size == 10);
+        QTest::keyClick(&w, Qt::Key_BracketRight);
+        QVERIFY(b.size == 35 && std::abs(b.dualBrush.size - 35 / 3.0f) < 1e-3f);
+
+        // Pose : une souris prend la pression réglée ; un stylet garde la sienne sauf « Remplacer »
+        b = startBrush(40, 1, 0);
+        b.shapeDynamics.enabled = true;
+        b.shapeDynamics.size.control = img::BrushControl::PenPressure;
+        panel->refresh();
+        sections->item(7)->setCheckState(Qt::Checked);
+        panel->showSection(7);
+        spin("posePressure")->setValue(0);
+        QCOMPARE(b.pose.pressure, 0.01f); // 1 % au moins
+        spin("posePressure")->setValue(50);
+        spin("poseTiltX")->setValue(50);
+        spin("poseTiltY")->setValue(-100);
+        spin("poseRotation")->setValue(120);
+        QVERIFY(b.pose.enabled && b.pose.tiltX == 45 && b.pose.tiltY == -90 && b.pose.rotation == 120 && b.pose.pressure == 0.5f);
+        if (!shots.isEmpty()) w.grab().save(shots + QStringLiteral("/pose.png"));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(150.5, 50.5));
+        QVERIFY(alpha(158, 50) == 255 && alpha(164, 50) == 0);
+        const auto pen = [&](double x, double y, float pressure, float tiltX) {
+            for (QEvent::Type type : {QEvent::TabletPress, QEvent::TabletRelease}) {
+                QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), at(x, y), canvas->mapToGlobal(at(x, y)), pressure, tiltX, 0, 0, 0, 0, {},
+                                   Qt::LeftButton, type == QEvent::TabletPress ? Qt::LeftButton : Qt::NoButton);
+                QApplication::sendEvent(canvas, &event);
+            }
+        };
+        pen(150.5, 100.5, 1, 0);
+        QVERIFY(alpha(168, 100) == 255);
+        box("poseOverridePressure")->setChecked(true);
+        pen(150.5, 150.5, 1, 0);
+        QVERIFY(alpha(158, 150) == 255 && alpha(164, 150) == 0);
+        // L'inclinaison du stylet arrive au trait : arrondi piloté
+        b = startBrush(40, 1, 0);
+        b.shapeDynamics.enabled = true;
+        b.shapeDynamics.roundness.control = img::BrushControl::PenTilt;
+        pen(50.5, 140.5, 1, 60);
+        QVERIFY(alpha(50, 140) == 255 && alpha(50, 156) == 0);
+        // Echelle d'inclinaison : seulement quand l'inclinaison pilote la taille
+        panel->refresh();
+        QVERIFY(!spin("tiltScale")->isEnabled());
+        combo("sizeControl")->setCurrentIndex(combo("sizeControl")->findData(static_cast<int>(img::BrushControl::PenTilt)));
+        panel->refresh();
+        QVERIFY(spin("tiltScale")->isEnabled());
+        spin("tiltScale")->setValue(120);
+        box("brushProjection")->setChecked(true);
+        QVERIFY(b.shapeDynamics.tiltScale == 1.2f && b.shapeDynamics.brushProjection);
+
+        // Cadenas : un clic à droite du nom ; la section reste quand une autre forme est choisie
+        const auto actionOf = [&](const char* name) {
+            auto* menu = new QMenu(panel);
+            panel->fillMenu(*menu);
+            return menu->findChild<QAction*>(QLatin1String(name));
+        };
+        QVERIFY(!actionOf("brushSettingsResetLocks")->isEnabled() && !actionOf("brushSettingsCopyTexture")->isEnabled());
+        const QRect row = sections->visualItemRect(sections->item(9));
+        QTest::mouseClick(sections->viewport(), Qt::LeftButton, {}, {row.right() - 9, row.center().y()});
+        QVERIFY(b.locked(img::BrushSection::WetEdges) && !b.wetEdges);
+        b.wetEdges = true;
+        w.tools().pickBrushPreset(*BrushLibrary::instance().at(1));
+        QVERIFY(b.wetEdges && !b.shapeDynamics.enabled && b.locked(img::BrushSection::WetEdges));
+        panel->refresh();
+        actionOf("brushSettingsResetLocks")->trigger();
+        QCOMPARE(b.locks, uint16_t(0));
+        // Copier la texture : seulement vers les outils dont la Texture est activée
+        b.texture.enabled = w.tools().eraser.texture.enabled = true;
+        b.texture.scale = 4;
+        actionOf("brushSettingsCopyTexture")->trigger();
+        QVERIFY(w.tools().eraser.texture.scale == 4 && w.tools().pencil.texture.scale == 1 && !w.tools().pencil.texture.enabled);
+
+        // Tout revient d'un enregistrement à l'autre, valeurs 16 bits des pointes comprises
+        img::BrushSettings full = b;
+        auto tip = std::make_shared<img::BrushTip>();
+        tip->width = 2, tip->height = 1;
+        tip->data = {1000, 65535};
+        full.tip = full.texture.pattern.tile = full.dualBrush.tip = tip;
+        full.texture.pattern.id = "motif";
+        full.texture.mode = img::MaskMode::LinearHeight;
+        full.dualBrush.mode = img::MaskMode::Subtract;
+        full.dualBrush.count = 7;
+        full.pose = {true, 10, -20, 30, 0.4f, true, false, true, false};
+        full.protectTexture = true;
+        full.setLocked(img::BrushSection::Texture, true);
+        img::BrushSettings back;
+        brushFromMap(brushToMap(full), back);
+        QVERIFY(back.tip->data == tip->data && back.dualBrush.tip->data == tip->data && back.texture.pattern.tile->data == tip->data);
+        back.dualBrush.tip = back.texture.pattern.tile = tip;
+        QVERIFY(back.texture == full.texture && back.dualBrush == full.dualBrush && back.pose == full.pose && back.protectTexture && back.locks == full.locks);
+    }
+
     void brushSettingsPanel()
     {
         MainWindow w;
@@ -46623,7 +46819,7 @@ private slots:
         QCOMPARE(sections->count(), 13);
         QCOMPARE(sections->item(0)->text(), QStringLiteral("Forme de la pointe"));
         QCOMPARE(sections->item(12)->text(), QStringLiteral("Protéger la texture"));
-        QVERIFY(!(sections->item(3)->flags() & Qt::ItemIsEnabled)); // Texture : grisée
+        for (int i = 0; i < 13; ++i) QVERIFY(sections->item(i)->flags() & Qt::ItemIsEnabled);
         // Forme de la pointe : la taille suit la barre d'options ; l'angle et l'arrondi vont à la forme du pinceau
         w.tools().brush.size = 40;
         w.tools().brush.hardness = 1;
@@ -46797,7 +46993,7 @@ private slots:
         img::BrushPreset ink;
         ink.name = first.toStdString();
         ink.folder = {"Aquarelle", "Fines"};
-        ink.brush.tip = std::make_shared<img::BrushTip>(img::BrushTip{3, 2, {0, 100, 255, 255, 50, 0}});
+        ink.brush.tip = img::BrushTip::from8(3, 2, std::array<uint8_t, 6>{0, 100, 255, 255, 50, 0}.data());
         ink.brush.angle = 45;
         ink.brush.size = 37;
         ink.brush.flow = 0.6f;
@@ -48372,7 +48568,7 @@ private slots:
         s->toggleQuickMask();
         define->trigger();
         QCOMPARE(w.tools().brush.tip->width, 200); // le noir du mode Masque : hors de la sélection
-        QCOMPARE(w.tools().brush.tip->data[0], uint8_t(0));
+        QCOMPARE(w.tools().brush.tip->data[0], uint16_t(0));
         s->toggleQuickMask();
         s->deselect();
         // Outil sans pointe échantillonnée : le Pinceau prend la forme ; Gomme en mode Pavé : mode Pinceau

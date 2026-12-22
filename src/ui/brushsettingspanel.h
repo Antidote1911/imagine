@@ -1,9 +1,8 @@
 // Panneau Paramètres de forme (Fenêtre › Paramètres de forme, F5), comme Photoshop : à gauche le bouton Formes et
 // la liste des sections (case à cocher pour les sections qui s'activent), à droite les réglages de la section
 // choisie, en bas l'aperçu du trait. Les réglages sont ceux de la forme de l'outil actif (pinceau, crayon, gomme…).
-// Sections faites : Forme de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur, Transfert (règles
-// de PhotoCraft, crates/paint). Texture, Forme double, Pose du pinceau, Bruit, Bords humides, Aérographe, Lissage
-// et Protéger la texture sont présents et grisés.
+// Le cadenas d'une section garde ses réglages quand une autre forme est choisie. Règles de PhotoCraft (crates/paint et
+// ui-egui/src/panels/brush_sections.rs).
 #pragma once
 
 #include <QWidget>
@@ -33,6 +32,7 @@ public:
     // Pour les tests : la section affichée (0 Forme de la pointe, 1 Dynamique de forme, 2 Diffusion…)
     void showSection(int index);
     int section() const;
+    void setSectionLocked(int index, bool locked); // le cadenas de la section
     void fillMenu(QMenu& menu); // lignes du menu du panneau (PhotoCraft, brush_panel::panel_rows)
 
 signals:
@@ -46,6 +46,10 @@ private:
     QWidget* scatteringPage();
     QWidget* colorDynamicsPage();
     QWidget* transferPage();
+    QWidget* texturePage();
+    QWidget* dualBrushPage();
+    QWidget* posePage();
+    QWidget* maskMode(const QString& objectName, std::function<img::MaskMode&(img::BrushSettings&)> mode);
     QWidget* emptyPage(const QString& note);
     // Un curseur en % (ou en unités) relié à un réglage de la forme
     QWidget* slider(const QString& objectName, const QString& label, int min, int max, const QString& suffix,
