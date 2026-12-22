@@ -2189,6 +2189,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("type.convertToParagraphText"), {[this] { convertText(TextConversion::Paragraph); }}},
         {QStringLiteral("type.convertToPointText"), {[this] { convertText(TextConversion::Point); }}},
         {QStringLiteral("type.togglePointParagraph"), {[this] { convertText(TextConversion::Toggle); }}},
+        {QStringLiteral("type.detachFromPath"), {[this] { releaseTextFromPath(); }}},
         {QStringLiteral("layer.rasterize.vectorMask"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::VectorMask); }}},
         {QStringLiteral("layer.vectorMask.revealAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(0); }}},
         {QStringLiteral("layer.vectorMask.hideAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(1); }}},
@@ -4400,7 +4401,8 @@ void MainWindow::createMenus()
                 }
                 // Valider un calque vide peut le supprimer. La conversion ne doit jamais atteindre le calque du dessous.
                 const bool convert = id == QLatin1String("type.togglePointParagraph") || id == QLatin1String("type.convertTextShape") ||
-                                     id == QLatin1String("type.convertToPointText") || id == QLatin1String("type.convertToParagraphText");
+                                     id == QLatin1String("type.convertToPointText") || id == QLatin1String("type.convertToParagraphText") ||
+                                     id == QLatin1String("type.detachFromPath");
                 const int layer = convert ? c->textEditContext().second : -1;
                 const uint64_t uid = layer >= 0 ? c->session()->doc().layer(layer).uid : 0;
                 c->commitText();
@@ -4989,7 +4991,7 @@ void MainWindow::convertText(TextConversion conversion)
 {
     Session* s = idleSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-    if (!l || !l->text) return;
+    if (!l || !l->text || l->text->shape) return;
     if (!l->text->box) {
         if (conversion != TextConversion::Point) s->changeActiveText(toParagraphText, tr("Convertir en texte de paragraphe"));
         return;
@@ -5013,6 +5015,12 @@ void MainWindow::convertText(TextConversion conversion)
         remember = skip->isChecked();
     }
     if (s->changeActiveText(toPointText, tr("Convertir en texte de point")) && remember) QSettings().setValue(skipKey, true);
+}
+
+void MainWindow::releaseTextFromPath()
+{
+    if (Session* s = idleSession())
+        s->changeActiveText([](img::TextContent t) { img::releaseText(t); return t; }, tr("Libérer le texte du tracé"));
 }
 
 void MainWindow::updateOpenTypeActions()
@@ -12652,15 +12660,17 @@ void MainWindow::updateActions()
         const img::TextContent* text = active ? active->text.get() : nullptr;
         commands_[QStringLiteral("layer.rasterize.type")]->setEnabled(text);
         for (const char* id : {"type.rasterizeTypeLayer", "type.createWorkPath", "type.convertToShape"}) commands_[QLatin1String(id)]->setEnabled(text);
-        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(text && !text->box);
-        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(text && text->box);
-        commands_[QStringLiteral("type.togglePointParagraph")]->setEnabled(text);
+        // Sur un tracé ou dans une forme, il faut d'abord libérer le texte (PhotoCraft)
+        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(text && !text->box && !text->shape);
+        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(text && text->box && !text->shape);
+        commands_[QStringLiteral("type.togglePointParagraph")]->setEnabled(text && !text->shape);
+        commands_[QStringLiteral("type.detachFromPath")]->setEnabled(text && text->shape);
         {
             // Sans calque de texte actif, l'entrée est grisée et garde son dernier libellé
             if (text) convertToParagraph_ = !text->box;
             QAction* slot = commands_[QStringLiteral("type.convertTextShape")];
             slot->setText(convertToParagraph_ ? tr("Convertir en texte de paragraphe") : tr("Convertir en texte de point"));
-            slot->setEnabled(text);
+            slot->setEnabled(text && !text->shape);
         }
         commands_[QStringLiteral("type.warpText")]->setEnabled(text);
         // Polices manquantes : sans effet s'il n'y en a pas, mais jamais grisé (PhotoCraft)
@@ -14461,7 +14471,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     cmd("layer.createClippingMask");
     if (!multi && l.text) {
         sep();
-        cmd(l.text->box ? "type.convertToPointText" : "type.convertToParagraphText");
+        cmd(l.text->shape ? "type.detachFromPath" : l.text->box ? "type.convertToPointText" : "type.convertToParagraphText");
         cmd("type.warpText");
         sep();
         cmd("type.createWorkPath");
@@ -14571,9 +14581,14 @@ std::vector<MainWindow::ContextItem> MainWindow::textContextItems(CanvasWidget* 
     sep();
     textStyleItems(v, canvas, mask);
     sep();
-    const bool box = !mask && canvas->session()->doc().activeLayer() && canvas->session()->doc().activeLayer()->text && canvas->session()->doc().activeLayer()->text->box;
-    if (mask || !box) onLayer("type.convertToParagraphText");
-    if (mask || box) onLayer("type.convertToPointText");
+    const img::Layer* active = mask ? nullptr : canvas->session()->doc().activeLayer();
+    const bool box = active && active->text && active->text->box;
+    if (active && active->text && active->text->shape) {
+        onLayer("type.detachFromPath");
+    } else {
+        if (mask || !box) onLayer("type.convertToParagraphText");
+        if (mask || box) onLayer("type.convertToPointText");
+    }
     if (!mask) sep();
     onLayer("type.warpText");
     return v;
@@ -14603,7 +14618,8 @@ std::vector<MainWindow::ContextItem> MainWindow::textLayerContextItems(CanvasWid
     sep();
     textStyleItems(v, canvas, false);
     sep();
-    cmd(s->doc().layer(layer).text->box ? "type.convertToPointText" : "type.convertToParagraphText");
+    const auto& text = *s->doc().layer(layer).text;
+    cmd(text.shape ? "type.detachFromPath" : text.box ? "type.convertToPointText" : "type.convertToParagraphText");
     sep();
     cmd("type.warpText");
     sep();

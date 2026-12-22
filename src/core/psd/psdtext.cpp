@@ -3,6 +3,7 @@
 // change que la matrice.
 #include "psdmap.h"
 #include "enginedata.h"
+#include "psdtextpath.h"
 
 #include "../geometry.h"
 #include "../textstyles.h"
@@ -638,7 +639,15 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
                 const E* entry = at(listOf(txt2->path({"0", "8", "0"})), static_cast<int64_t>(*f));
                 const E* frame = entry ? entry->get("0") : nullptr;
                 if (const E* kind = frame ? frame->path({"2", "0"}) : nullptr; kind && kind->whole() == 2 &&
-                    (ref || !listOf(frame->path({"1", "0"})).empty())) out.pathFrame = f;
+                    (ref || !listOf(frame->path({"1", "0"})).empty())) {
+                    out.pathFrame = f;
+                    if (auto shape = readTextPath(*frame)) { // EngineData décrit alors un cadre de la taille du tracé
+                        c.shape = std::move(*shape);
+                        c.box = false;
+                        c.boxW = c.boxH = 0;
+                        c.m = t->m;
+                    }
+                }
                 const std::vector<double> m = numbers(frame ? frame->path({"2", "2"}) : nullptr);
                 Matrix local = m.size() == 6 ? Matrix{m[0], m[1], m[2], m[3], m[4], m[5]} : Matrix{1, 0, 0, 1, 0, 0};
                 if (const std::vector<double> p = numbers(frame ? frame->get("0") : nullptr); !c.box && p.size() == 2) local = multiply(local, {1, 0, 0, 1, p[0], p[1]});
@@ -1032,7 +1041,7 @@ bool needsTxt2(const TextContent& t)
 {
     constexpr uint32_t only = CharStyle::Frac | CharStyle::Ordn | CharStyle::Swsh | CharStyle::Titl | CharStyle::Salt | CharStyle::Ornm;
     const std::vector<CharRun> runs = t.charRuns();
-    return std::any_of(runs.begin(), runs.end(), [](const CharRun& r) { return r.style.kerning == CharStyle::Kerning::Optical || (r.style.openType & only) || r.style.stylisticSets; });
+    return t.onPath() || std::any_of(runs.begin(), runs.end(), [](const CharRun& r) { return r.style.kerning == CharStyle::Kerning::Optical || (r.style.openType & only) || r.style.stylisticSets; });
 }
 
 // Objet Txt2 d'un texte réécrit (texte de point, comme PhotoCraft) ; fonts : la liste des polices du bloc
@@ -1125,7 +1134,8 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
     }
     auto p = parseText(tysh, in.txt2.get(), in.ctx.cmyk.get());
     if (!p) return nullptr;
-    if (p->pathFrame) in.warn(layerNote(layer, translate("core", "texte sur tracé conservé dans le PSD. L’édition dans Imagine affiche le texte à plat")));
+    if (p->pathFrame && !p->text.onPath())
+        in.warn(layerNote(layer, translate("core", "texte sur un tracé illisible, conservé dans le PSD. L’édition dans Imagine affiche le texte à plat")));
     for (const bool paragraph : {false, true}) {
         auto& to = paragraph ? in.doc.textStyles.paragraph : in.doc.textStyles.character;
         for (TextStyle& s : paragraph ? p->paragraphStyles : p->charStyles)
@@ -1141,7 +1151,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
     const Block* block = typeBlock(raw);
     const auto old = block ? parseTySh(*block->data) : std::nullopt;
     const auto was = block ? parseText(*block->data, state.txt2.get(), out.ctx.cmyk.get()) : std::nullopt;
-    const auto pathFrame = was && was->text.box == l.text->box ? was->pathFrame : std::nullopt;
+    const auto pathFrame = was && was->text.box == l.text->box && was->text.onPath() == l.text->onPath() ? was->pathFrame : std::nullopt;
     std::optional<TySh> made;
     bool changed = true;
     if (was && old) {
@@ -1176,6 +1186,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
                     }
             }
         if (!safe(l.text->m)) return false;
+        if (l.text->inArea()) out.warn(layerNote(l.name, translate("core", "texte dans une forme enregistré comme texte de paragraphe, dans le cadre de la forme")));
         made = buildText(*l.text, old, out.doc.textStyles, ink, pathFrame.has_value());
     }
     // Chaque texte a son propre rang dans Txt2
@@ -1240,6 +1251,7 @@ void finishText(Export& out)
         // Le contour du texte sur tracé appartient à la ressource de cadre du document.
         const size_t frame = e.pathFrame && *e.pathFrame < frames.size() ? *e.pathFrame : frames.size();
         if (frame == frames.size()) frames.push_back(point);
+        if (e.text->onPath()) writeTextPath(frames[frame], *e.text->shape);
         objects[e.index] = txt2ObjectFor(*e.text, frame, fonts);
     }
     // La mise en page gardée ailleurs pour d'anciennes versions ne vaut plus pour ces textes

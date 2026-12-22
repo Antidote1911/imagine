@@ -869,6 +869,7 @@ Window	Home		window.home
 -Type	Convert to Paragraph Text		type.convertToParagraphText
 -Type	Convert to Point Text		type.convertToPointText
 -Type	Toggle Point/Paragraph Text		type.togglePointParagraph
+-Type	Release Type from Path		type.detachFromPath
 -Type	Replace All Missing Fonts		type.replaceAllMissingFonts
 -Layer	Fill Behind		layer.fillBehind
 -Layer	Convert to Mockup		layer.convertToMockup

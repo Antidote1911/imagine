@@ -3139,6 +3139,10 @@
         <source>Une symétrie droite ne peut pas être déformée.</source>
         <translation>A straight symmetry cannot be warped.</translation>
     </message>
+    <message>
+        <source>Placer le texte sur le tracé</source>
+        <translation>Move Type on Path</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -14222,6 +14226,10 @@ Do you want to continue?</translation>
         <source>Outil Texte horizontal</source>
         <translation>Horizontal Type Tool</translation>
     </message>
+    <message>
+        <source>Libérer le texte du tracé</source>
+        <translation>Release Type from Path</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -19590,6 +19598,10 @@ Do you want to continue?</translation>
     <message>
         <source>Masque</source>
         <translation>Mask</translation>
+    </message>
+    <message>
+        <source>Libérer le texte du tracé</source>
+        <translation>Release Type from Path</translation>
     </message>
 </context>
 <context>
@@ -31142,6 +31154,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Grain double</source>
         <translation>Dual Grain</translation>
+    </message>
+    <message>
+        <source>texte sur un tracé illisible, conservé dans le PSD. L’édition dans Imagine affiche le texte à plat</source>
+        <translation>unreadable type path, kept in the PSD. Imagine shows the text on a straight line while editing</translation>
+    </message>
+    <message>
+        <source>texte dans une forme enregistré comme texte de paragraphe, dans le cadre de la forme</source>
+        <translation>type inside a shape saved as paragraph type, in the shape's bounding box</translation>
     </message>
 </context>
 <context>

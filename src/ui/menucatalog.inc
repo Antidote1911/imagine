@@ -869,6 +869,7 @@
 {"-Texte", "Convertir en texte de paragraphe", "", "type.convertToParagraphText", "-Type", "Convert to Paragraph Text"},
 {"-Texte", "Convertir en texte de point", "", "type.convertToPointText", "-Type", "Convert to Point Text"},
 {"-Texte", "Basculer entre texte de point et texte de paragraphe", "", "type.togglePointParagraph", "-Type", "Toggle Point/Paragraph Text"},
+{"-Texte", "Libérer le texte du tracé", "", "type.detachFromPath", "-Type", "Release Type from Path"},
 {"-Texte", "Remplacer toutes les polices manquantes", "", "type.replaceAllMissingFonts", "-Type", "Replace All Missing Fonts"},
 {"-Calque", "Remplir derrière", "", "layer.fillBehind", "-Layer", "Fill Behind"},
 {"-Calque", "Convertir en maquette", "", "layer.convertToMockup", "-Layer", "Convert to Mockup"},

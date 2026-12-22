@@ -4,6 +4,8 @@
 // transformation et les changements de géométrie modifient sa matrice, puis l'interface le redessine.
 #pragma once
 
+#include "path.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -132,6 +134,17 @@ struct ParaPatch {
     static ParaPatch all(const ParaStyle& value); // tous, sauf le nom du style
 };
 
+// Texte sur un tracé ou dans une forme fermée (textpath.h). Le tracé est dans l'espace du texte : la matrice du calque
+// le transforme avec ses caractères
+struct TextShape {
+    bool area = false;        // dans la forme ; sinon sur le tracé (son premier sous-tracé)
+    Path path;
+    double start = 0;         // sur un tracé : départ, en longueur depuis son premier point
+    std::optional<double> end; // fin de la place du texte ; sans elle, le texte s'aligne autour du départ
+    bool flip = false;        // de l'autre côté : le tracé est parcouru à rebours
+    bool operator==(const TextShape&) const = default;
+};
+
 // Les styles hérités sont ceux du premier caractère et du premier paragraphe ; runs et paras donnent ceux qui suivent
 struct TextContent : CharStyle, ParaStyle {
     // Lissage de Photoshop : Sans, Nette, Plus nette, Forte, Lissée
@@ -166,6 +179,10 @@ struct TextContent : CharStyle, ParaStyle {
     // reviennent à la ligne ; texte de point : l'origine est le début de la ligne de base de la première ligne
     bool box = false;
     double boxW = 0, boxH = 0;
+    // Dans une forme : box est vrai, et la forme tient dans le cadre
+    std::optional<TextShape> shape;
+    bool onPath() const { return shape && !shape->area; }
+    bool inArea() const { return shape && shape->area; }
     // Espace du texte → document : x' = m[0]·x + m[2]·y + m[4], y' = m[1]·x + m[3]·y + m[5]
     std::array<double, 6> m{1, 0, 0, 1, 0, 0};
 

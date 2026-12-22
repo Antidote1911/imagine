@@ -7,6 +7,7 @@
 #include "core/layersvg.h"
 #include "core/mask.h"
 #include "core/path.h"
+#include "core/textpath.h"
 #include "core/warp.h"
 
 #include <QFont>
@@ -84,6 +85,15 @@ struct TextLayoutInfo {
     // Texte de paragraphe : lignes (ou colonnes) qui tiennent dans le cadre ; les suivantes ne sont pas dessinées,
     // comme dans Photoshop
     int shownLines = 0;
+    // Texte sur un tracé : tout ce qui précède reste à plat. onPath le pose sur le tracé ; at : la place à plat de cette
+    // mise en page (le marqueur d'une liste). bounds : l'encre posée.
+    std::shared_ptr<const img::PathFrame> onPath;
+    QPointF at;
+    QPointF placed(QPointF flat) const; // un point à plat, sur le tracé s'il y en a un
+    // Transformation d'un glyphe centré en along (abscisse, ou ordonnée en vertical) ; rien s'il est hors du tracé
+    std::optional<QTransform> glyphPlace(double along) const;
+    QPolygonF placed(const QRectF& flat) const; // une bande, courbée avec le tracé et coupée à ce qu'il montre
+    double textEnd() const;                     // bout de la plus longue ligne
 };
 
 // Fin du caractère de l'utilisateur (emoji composé, lettre et ses accents) qui commence en i ; début de celui qui finit en i
@@ -99,6 +109,8 @@ QLineF caretLine(const TextLayoutInfo& info, int index);
 int hitText(const TextLayoutInfo& info, QPointF p);
 // Rectangles de la plage [from, to[ (surbrillance de la sélection)
 std::vector<QRectF> textRangeRects(const TextLayoutInfo& info, int from, int to);
+// Les mêmes, posés sur le tracé s'il y en a un
+std::vector<QPolygonF> textRangeShapes(const TextLayoutInfo& info, int from, int to);
 // Dessin du texte (espace du texte) avec painter, dans sa couleur ou dans color
 void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInfo& info, const QColor* color = nullptr);
 // Les pixels du calque d'après son texte
@@ -113,6 +125,8 @@ std::vector<TextGlyph> textGlyphs(const TextLayoutInfo& info);
 // Contours des caractères, dans le document (Créer un tracé de travail, Convertir en forme). Dans chaque caractère,
 // le premier contour s'ajoute et les suivants s'excluent : les creux (o, a, e) restent vides
 img::Path textOutline(const img::TextContent& t);
+// Un caractère visible ne tient pas sur le tracé
+bool pathHidesText(const TextLayoutInfo& info);
 // Conversions de Photoshop : texte de point en texte de paragraphe (le cadre entoure le texte) et inversement
 // (les retours à la ligne automatiques deviennent des retours forcés)
 img::TextContent toParagraphText(const img::TextContent& t);

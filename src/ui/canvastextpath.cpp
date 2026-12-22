@@ -1,0 +1,260 @@
+// Texte sur un tracé et dans une forme fermée, sur l'image (PhotoCraft crates/ui-egui/src/tools/type_tool/pointer.rs et
+// type_path_placement.rs) : ce que ferait un clic de l'outil Texte sur le tracé visé, et, avec la Sélection de tracé ou la
+// Sélection directe, les repères de début et de fin du texte. Un glisser déplace un repère ou le texte ; de l'autre côté du
+// tracé, le texte y passe.
+#include "canvaswidget.h"
+
+#include "icons.h"
+#include "session.h"
+#include "textrender.h"
+#include "theme.h"
+
+#include <QPainter>
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+constexpr double kOutlineReach = 6;  // portée du contour d'un tracé pour l'outil Texte, en pixels d'écran
+constexpr double kMarkReach = 9;     // portée d'un repère
+constexpr double kFlipDistance = 4;  // écart au tracé à partir duquel le texte change de côté
+constexpr double kCoincident = 1, kLapCenter = 1.5;
+constexpr size_t kMaxTargetKnots = 4096;
+
+QTransform matrixOf(const img::TextContent& t) { return QTransform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]); }
+
+QPointF point(img::PathPoint p) { return {p.x, p.y}; }
+
+} // namespace
+
+std::optional<CanvasWidget::TextPathTarget> CanvasWidget::textPathTarget(QPointF doc) const
+{
+    if (!showTargetPath_ || !ToolState::typeTool(tools_->tool) || ToolState::typeMaskTool(tools_->tool)) return std::nullopt;
+    const bool vertical = tools_->tool == Tool::VerticalType;
+    const img::Document& d = session_->doc();
+    // La forme du calque actif, puis le tracé choisi dans le panneau Tracés
+    std::vector<const img::Path*> paths;
+    if (const img::Layer* l = d.activeLayer(); l && l->shape && l->vmask) paths.push_back(&l->vmask->path);
+    if (const int i = session_->activePath(); i >= 0 && i < static_cast<int>(d.paths.size()) && (!vertical || d.paths[static_cast<size_t>(i)].work))
+        paths.push_back(&d.paths[static_cast<size_t>(i)].path);
+    const img::PathPoint p{doc.x(), doc.y()};
+    for (const img::Path* path : paths) {
+        size_t knots = 0;
+        for (const img::Subpath& s : path->subpaths) knots += s.knots.size();
+        if (knots > kMaxTargetKnots) continue;
+        const img::Subpath* on = nullptr;
+        double best = kOutlineReach / std::max(zoom_, 0.01), start = 0;
+        for (const img::Subpath& s : path->subpaths)
+            if (const auto f = img::PathFrame::make(s))
+                if (const double away = f->distance(p); away <= best) {
+                    best = away;
+                    on = &s;
+                    start = f->project(p);
+                }
+        if (on && !vertical) { // l'outil Texte vertical ne pose rien sur un contour (PhotoCraft)
+            TextPathTarget t;
+            t.path.subpaths = {*on};
+            t.start = start;
+            return t;
+        }
+        if (on) continue;
+        if (const auto shape = img::AreaShape::make(*path); shape && shape->contains(p)) return TextPathTarget{true, *path, 0};
+    }
+    return std::nullopt;
+}
+
+QCursor CanvasWidget::typeCursor(QPointF pos) const
+{
+    if (text_ || !hover_ || drag_ != Drag::None) return Qt::IBeamCursor;
+    const QPointF doc = toDoc(pos);
+    const auto target = textPathTarget(doc);
+    if (!target || (!(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0)) return Qt::IBeamCursor;
+    // La barre en I sur une vague (texte sur le tracé) ou dans un cercle (texte dans la forme)
+    const auto marked = [](bool area) {
+        QPixmap icon(32, 32);
+        icon.fill(Qt::transparent);
+        QPainter p(&icon);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath mark;
+        mark.moveTo(12, 6), mark.lineTo(20, 6), mark.moveTo(16, 6), mark.lineTo(16, 22), mark.moveTo(12, 22), mark.lineTo(20, 22);
+        if (area) mark.addEllipse(QPointF(16, 14), 11.5, 11.5);
+        else mark.moveTo(6, 20), mark.cubicTo(12, 10, 20, 26, 26, 16);
+        p.strokePath(mark, QPen(Qt::black, 3));
+        p.strokePath(mark, QPen(Qt::white, 1.2));
+        p.end();
+        return QCursor(icon, 16, 14);
+    };
+    static const QCursor on = marked(false), in = marked(true);
+    return target->area ? in : on;
+}
+
+std::optional<CanvasWidget::TextPathMarks> CanvasWidget::textPathMarks() const
+{
+    if ((tools_->tool != Tool::PathSelection && tools_->tool != Tool::DirectSelection) || !showTargetPath_ || text_ || isTransforming() ||
+        isPuppetWarping() || isPerspectiveWarping() || editBox_ || session_->activePath() != -1) return std::nullopt;
+    const img::Document& d = session_->doc();
+    const int i = d.activeOrNone();
+    if (i < 0 || !d.shown(i) || !d.layer(i).text || !d.layer(i).text->onPath()) return std::nullopt;
+    const img::TextContent& t = *d.layer(i).text;
+    const auto range = img::textPathRange(t);
+    bool invertible = false;
+    const QTransform m = matrixOf(t), back = m.inverted(&invertible);
+    auto track = range ? img::PathFrame::make(t.shape->path.subpaths.front()) : std::nullopt;
+    if (!track || !invertible) return std::nullopt;
+    return TextPathMarks{i, std::move(*track), *range, m, back, (d.layer(i).allLocks() & (img::LockAll | img::LockPosition)) != 0};
+}
+
+double CanvasWidget::TextPathMarks::arc(double s, bool flip) const
+{
+    if (!flip) return s;
+    const double r = std::fmod(track.length() - s, track.length());
+    return !track.closed() ? track.length() - s : r < 0 ? r + track.length() : r;
+}
+
+// Repère à la longueur s d'une place : son point à l'écran et le sens du texte
+std::pair<QPointF, QPointF> CanvasWidget::textPathPoint(const TextPathMarks& k, double s, bool flip) const
+{
+    const auto [p, t] = k.track.at(k.arc(s, flip));
+    const QPointF a = fromDoc(k.toDoc.map(point(p))), b = fromDoc(k.toDoc.map(point(p) + point(t)));
+    const double n = std::hypot(b.x() - a.x(), b.y() - a.y());
+    const QPointF dir = n > 1e-9 ? (b - a) / n : QPointF(1, 0);
+    return {a, flip ? -dir : dir};
+}
+
+std::optional<img::TextPathGrab> CanvasWidget::textPathGrabAt(const TextPathMarks& k, QPointF pos, bool* either) const
+{
+    using Grab = img::TextPathGrab;
+    if (either) *either = false;
+    const auto [start, tangent] = textPathPoint(k, k.range.start, k.range.flip);
+    const QPointF end = textPathPoint(k, k.range.end, k.range.flip).first;
+    const double ds = QLineF(start, pos).length(), de = QLineF(end, pos).length();
+    if (std::min(ds, de) <= kMarkReach) {
+        if (QLineF(start, end).length() >= kCoincident) return ds < de ? Grab::Start : Grab::End;
+        // Repères l'un sur l'autre : sur un tour entier, le début devant, la fin derrière, le texte entre les deux ;
+        // sinon le premier mouvement choisit
+        const bool lap = k.track.closed() && k.range.end - k.range.start >= k.track.length() - 1e-3;
+        const double along = QPointF::dotProduct(pos - start, tangent);
+        if (lap) return along > kLapCenter ? Grab::Start : along < -kLapCenter ? Grab::End : Grab::Body;
+        if (either) *either = true;
+        return Grab::End;
+    }
+    const img::TextContent& t = *session_->doc().layer(k.layer).text;
+    const auto info = layoutText(t);
+    for (const QPolygonF& q : textRangeShapes(*info, 0, static_cast<int>(info->text.size())))
+        if (k.toDoc.map(q).containsPoint(toDoc(pos), Qt::WindingFill)) return Grab::Body;
+    return std::nullopt;
+}
+
+bool CanvasWidget::textPathPress(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    if (mods & Qt::ControlModifier) return false;
+    auto marks = textPathMarks();
+    if (!marks || marks->locked) return false;
+    bool either = false;
+    const auto grab = textPathGrabAt(*marks, pos, &either);
+    if (!grab) return false;
+    const QPointF q = marks->fromDoc.map(toDoc(pos));
+    const bool flip = marks->range.flip;
+    // Près d'un repère, la branche du tracé où il se trouve
+    const double mark = marks->arc(*grab == img::TextPathGrab::Start ? marks->range.start : marks->range.end, flip);
+    const double on = *grab == img::TextPathGrab::Body ? marks->track.project({q.x(), q.y()}) : marks->track.project({q.x(), q.y()}, mark);
+    const double arc = marks->arc(on, flip);
+    TextPathDrag d{std::move(*marks), *grab, either, arc, 0, true, false, false, pos};
+    d.side = textPathAcross(d.marks, d.previous, pos) >= 0;
+    textPathDrag_ = std::move(d);
+    drag_ = Drag::TextPath;
+    return true;
+}
+
+double CanvasWidget::textPathAcross(const TextPathMarks& k, double arc, QPointF pos) const
+{
+    const auto [at, dir] = textPathPoint(k, arc, k.range.flip);
+    const QPointF off = pos - at;
+    return dir.x() * off.y() - dir.y() * off.x();
+}
+
+void CanvasWidget::textPathMove(QPointF pos)
+{
+    if (!textPathDrag_) return;
+    TextPathDrag& d = *textPathDrag_;
+    if (!d.moved && QLineF(d.press, pos).length() < 3) return;
+    const TextPathMarks& k = d.marks;
+    const double length = k.track.length();
+    const QPointF q = k.fromDoc.map(toDoc(pos));
+    const double arc = k.arc(k.track.project({q.x(), q.y()}, k.arc(d.previous, k.range.flip)), k.range.flip);
+    if (const double across = textPathAcross(k, arc, pos); std::abs(across) > kFlipDistance) d.flipped = (across >= 0) != d.side;
+    double by = arc - d.previous;
+    if (k.track.closed()) by -= length * std::round(by / length); // par le plus court
+    d.by += by;
+    d.previous = arc;
+    if (d.either && d.by != 0) {
+        d.grab = d.by < 0 ? img::TextPathGrab::Start : img::TextPathGrab::End;
+        d.either = false;
+    }
+    img::TextContent t = *session_->doc().layer(k.layer).text;
+    img::TextPathRange range = img::movedTextPathRange(k.range, d.grab, d.by, img::textPathAnchor(t), length, k.track.closed());
+    if (d.flipped) range = img::mirroredTextPathRange(range, length, k.track.closed());
+    img::setTextPathRange(t, range);
+    if (!d.moved && range == k.range) return;
+    d.moved = true;
+    if (t == *session_->doc().layer(k.layer).text) return;
+    session_->setLayerText(k.layer, t);
+    update();
+}
+
+void CanvasWidget::textPathRelease()
+{
+    const auto d = std::exchange(textPathDrag_, std::nullopt);
+    drag_ = Drag::None;
+    update();
+    if (!d || !d->moved) return; // un clic ne change rien
+    if (img::textPathRange(*session_->doc().layer(d->marks.layer).text) == d->marks.range) return session_->cancelText();
+    session_->commitText(tr("Placer le texte sur le tracé"));
+}
+
+void CanvasWidget::textPathCancel()
+{
+    if (!textPathDrag_) return;
+    const bool moved = std::exchange(textPathDrag_, std::nullopt)->moved;
+    if (drag_ == Drag::TextPath) drag_ = Drag::None;
+    if (moved) session_->cancelText();
+    update();
+}
+
+// Le tracé ou la forme du texte en cours, ou du calque de texte actif avec une Sélection de tracé, et ses repères
+void CanvasWidget::paintTextPath(QPainter& p)
+{
+    const auto marks = textPathMarks();
+    const img::TextContent* t = text_ ? &text_->t : marks ? session_->doc().layer(marks->layer).text.get() : nullptr;
+    if (!t || !t->shape) return;
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setBrush(Qt::NoBrush);
+    QPen pen(theme::pathColor(tools_->pathColor), t->inArea() ? 1 : std::clamp(tools_->pathThickness, 0.5, 8.0));
+    if (t->inArea()) pen.setStyle(Qt::DashLine);
+    p.setPen(pen);
+    const QTransform m = matrixOf(*t);
+    for (const img::Subpath& s : t->shape->path.subpaths) {
+        QPolygonF poly;
+        for (const img::PathPoint& q : img::flatten(s, 0.25 / std::max(zoom_ * t->shownScale(), 0.01))) poly << fromDoc(m.map(point(q)));
+        if (s.closed) p.drawPolygon(poly);
+        else p.drawPolyline(poly);
+    }
+    if (marks) {
+        // Une croix au début, un rond à la fin, avec un plus quand le texte ne tient pas
+        const QPointF a = textPathPoint(*marks, marks->range.start, marks->range.flip).first, b = textPathPoint(*marks, marks->range.end, marks->range.flip).first;
+        QPainterPath cross;
+        for (const QPointF& v : {QPointF(3.5, 3.5), QPointF(3.5, -3.5)}) cross.moveTo(a - v), cross.lineTo(a + v);
+        p.strokePath(cross, QPen(QColor(255, 255, 255, 220), 3.5));
+        p.strokePath(cross, QPen(Qt::black, 1.5));
+        p.setPen(QPen(Qt::black, 1));
+        p.setBrush(Qt::white);
+        p.drawEllipse(b, 4, 4);
+        if (pathHidesText(*layoutText(*t))) {
+            p.drawLine(b - QPointF(2.5, 0), b + QPointF(2.5, 0));
+            p.drawLine(b - QPointF(0, 2.5), b + QPointF(0, 2.5));
+        }
+    }
+    p.restore();
+}

@@ -1118,6 +1118,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     if (ruler_ && tools_->tool == Tool::Ruler) paintRuler(p);
     paintSamplers(p);
     paintPaths(p);
+    paintTextPath(p);
     paintShapeBox(p);
     paintTextEdit(p, exposed, picture);
     if (drag_ == Drag::Zoom && zoomGesture_ == ZoomGesture::Marquee) {
@@ -1694,7 +1695,7 @@ void CanvasWidget::updateCursorShape()
     }
     else if (tools_->tool == Tool::RotateView) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 22, Qt::white), 11, 11));
     else if (tools_->tool == Tool::Zoom) zoomCursor(tools_->zoomOut != bool(held & Qt::AltModifier));
-    else if (ToolState::typeTool(tools_->tool)) setCursor(Qt::IBeamCursor);
+    else if (ToolState::typeTool(tools_->tool)) setCursor(typeCursor(lastPos_));
     else if (tools_->tool == Tool::SliceSelect) setCursor(Qt::ArrowCursor);
     else if (tools_->tool == Tool::Slice) setCursor(QCursor(icons::pixmap(QStringLiteral("slice"), 22, Qt::white), 4, 18));
     else if (tools_->tool == Tool::Gradient && drag_ == Drag::None) setCursor(liveCursor(lastPos_));
@@ -1727,6 +1728,7 @@ void CanvasWidget::toolChanged()
     if (drag_ == Drag::FrameEdit) cancelFrameDrag();
     if (drag_ == Drag::Artboard) drag_ = Drag::None;
     shapeBoxCancel();
+    textPathCancel();
     if (tools_->tool != anchorsHiddenTool_) anchorsHidden_ = -1;
     session_->endNudges();
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
@@ -2471,6 +2473,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (shapeBoxPress(pos, mods)) return;
+    if (textPathPress(pos, mods)) return;
     if (ToolState::pathTool(tools_->tool)) {
         pathPress(pos, docPos, mods);
         return;
@@ -3748,6 +3751,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::ShapeBox: shapeBoxDrag(pos, mods); break;
+    case Drag::TextPath: textPathMove(pos); break;
     case Drag::Shape:
         if (spaceDown_) shapeStart_ += snapPoint(toDoc(pos)) - shapeEnd_; // la forme entière se déplace
         shapeEnd_ = snapPoint(toDoc(pos));
@@ -3888,7 +3892,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     lastPos_ = pos;
     pressure_ = pressure;
-    if (tools_->tool == Tool::Count && drag_ == Drag::None) updateCursorShape();
+    if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_)) && drag_ == Drag::None) updateCursorShape();
     syncObjectFinder();
     updateHoverOutline();
     if (!edgeTimer_.isActive() && scrollsAtEdge() && !edgeDepth(viewRotation().map(pos)).isNull()) {
@@ -4111,6 +4115,10 @@ void CanvasWidget::pointerRelease()
     }
     if (was == Drag::ShapeBox) {
         shapeBoxRelease();
+        return;
+    }
+    if (was == Drag::TextPath) {
+        textPathRelease();
         return;
     }
     if (was == Drag::Shape && tools_->tool == Tool::Artboard) {
@@ -6260,7 +6268,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && drag_ == Drag::ShapeBox && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }
@@ -6816,6 +6824,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::ShapeBox) {
         shapeBoxCancel();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::TextPath) {
+        textPathCancel();
         return;
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Patch) {

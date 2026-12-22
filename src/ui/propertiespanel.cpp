@@ -1027,6 +1027,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         actions = {{"type.convertToShape", QT_TR_NOOP("Convertir en forme")},
                    {"type.convertToParagraphText", QT_TR_NOOP("Convertir en texte de paragraphe")},
                    {"type.convertToPointText", QT_TR_NOOP("Convertir en texte de point")},
+                   {"type.detachFromPath", QT_TR_NOOP("Libérer le texte du tracé")},
                    {"type.warpText", QT_TR_NOOP("Créer un texte déformé")},
                    {"type.rasterizeTypeLayer", QT_TR_NOOP("Pixelliser le texte")}};
     else if (l.smart)

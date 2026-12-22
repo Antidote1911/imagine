@@ -119,7 +119,7 @@ add_library(imagine_core STATIC
     src/core/psd/psdstyle.h src/core/psd/psdpixels.h src/core/psd/asl.h
     src/core/psd/psdfile.cpp src/core/psd/descriptor.cpp src/core/psd/psdstyle.cpp src/core/psd/psdadjust.cpp
     src/core/psd/psdvector.cpp src/core/psd/psdpixels.cpp src/core/psd/psdimport.cpp src/core/psd/psdexport.cpp
-    src/core/psd/psdframe.cpp src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp src/core/psd/asl.cpp src/core/psd/grd.h src/core/psd/grd.cpp src/core/psd/atn.h src/core/psd/atn.cpp src/core/psd/vogk.h src/core/psd/vogk.cpp
+    src/core/psd/psdframe.cpp src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdtextpath.h src/core/psd/psdtextpath.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp src/core/psd/asl.cpp src/core/psd/grd.h src/core/psd/grd.cpp src/core/psd/atn.h src/core/psd/atn.cpp src/core/psd/vogk.h src/core/psd/vogk.cpp
     src/core/color.h src/core/color.cpp src/core/iccdata.h ${CMAKE_BINARY_DIR}/iccdata.cpp
     src/core/translate.h src/core/translate.cpp
     src/core/tilebuffer.h src/core/tilebuffer.cpp
@@ -251,6 +251,7 @@ add_library(imagine_core STATIC
     src/core/stroke.h src/core/stroke.cpp
     src/core/shapelibrary.h src/core/shapelibrary.cpp
     src/core/textlayer.h src/core/textlayer.cpp
+    src/core/textpath.h src/core/textpath.cpp
     src/core/objectselect.h src/core/objectselect.cpp
     src/core/slices.h src/core/slices.cpp
     src/core/zip.h src/core/zip.cpp
@@ -475,7 +476,7 @@ add_library(imagine_ui STATIC
     src/ui/textrender.h src/ui/textrender.cpp
     src/ui/canvastext.cpp
     src/ui/canvasslices.cpp
-    src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvasshapebox.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
+    src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvasshapebox.cpp src/ui/canvastextpath.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
     src/ui/slicedialogs.h src/ui/slicedialogs.cpp
     src/ui/guidedialogs.h src/ui/guidedialogs.cpp
     src/ui/layerstyledialog.h src/ui/layerstyledialog.cpp

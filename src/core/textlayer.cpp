@@ -488,7 +488,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     for (float v : t.color) putF(o, v);
     o.push_back(static_cast<uint8_t>(t.align));
     o.push_back(static_cast<uint8_t>(t.antialias));
-    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8) | (variations ? 16 : 0) | (t.paras.empty() ? 0 : 32) | (directions ? 64 : 0)));
+    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8) | (variations ? 16 : 0) | (t.paras.empty() ? 0 : 32) | (directions ? 64 : 0) | (t.shape ? 128 : 0)));
     putD(o, t.boxW);
     putD(o, t.boxH);
     for (double v : t.m) putD(o, v);
@@ -559,6 +559,23 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     }
     if (directions) // un sens par paragraphe, ou un seul s'ils sont tous pareils
         for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i) o.push_back(static_cast<uint8_t>(styles[i].direction));
+    // Et pour le tracé ou la forme
+    if (t.shape) {
+        const TextShape& s = *t.shape;
+        o.push_back(static_cast<uint8_t>((s.area ? 1 : 0) | (s.end ? 2 : 0) | (s.flip ? 4 : 0) | (s.path.rule == FillRule::EvenOdd ? 8 : 0)));
+        putD(o, s.start);
+        if (s.end) putD(o, *s.end);
+        put32(o, static_cast<uint32_t>(s.path.subpaths.size()));
+        for (const Subpath& p : s.path.subpaths) {
+            o.push_back(p.closed ? 1 : 0);
+            o.push_back(static_cast<uint8_t>(p.op));
+            put32(o, static_cast<uint32_t>(p.knots.size()));
+            for (const Knot& k : p.knots) {
+                for (const PathPoint& q : {k.anchor, k.in, k.out}) putD(o, q.x), putD(o, q.y);
+                o.push_back(k.smooth ? 1 : 0);
+            }
+        }
+    }
     return o;
 }
 
@@ -730,6 +747,34 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         const auto direction = [&] { return static_cast<ParaStyle::Direction>(std::min<uint8_t>(u8(), 2)); };
         t.direction = direction();
         for (ParaStyle& s : t.paras) s.direction = direction();
+    }
+    if (flags & 128) {
+        TextShape s;
+        const uint8_t bits = u8();
+        s.area = bits & 1;
+        s.flip = bits & 4;
+        s.path.rule = bits & 8 ? FillRule::EvenOdd : FillRule::NonZero;
+        s.start = f64();
+        if (bits & 2) s.end = f64();
+        const uint32_t subpaths = u32();
+        if (!ok || subpaths == 0 || subpaths > static_cast<size_t>(end - p) / 6) return std::nullopt;
+        for (uint32_t i = 0; i < subpaths; ++i) {
+            Subpath sub;
+            sub.closed = u8() != 0;
+            sub.op = static_cast<PathOp>(std::min<uint8_t>(u8(), 4));
+            const uint32_t knots = u32();
+            if (!ok || knots > static_cast<size_t>(end - p) / 49) return std::nullopt;
+            sub.knots.reserve(knots);
+            for (uint32_t k = 0; k < knots; ++k) {
+                Knot q;
+                for (PathPoint* v : {&q.anchor, &q.in, &q.out}) v->x = f64(), v->y = f64();
+                q.smooth = u8() != 0;
+                sub.knots.push_back(q);
+            }
+            s.path.subpaths.push_back(std::move(sub));
+        }
+        if (s.area != t.box) return std::nullopt;
+        t.shape = std::move(s);
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

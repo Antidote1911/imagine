@@ -344,6 +344,7 @@ private:
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     enum class TextConversion { Point, Paragraph, Toggle };
     void convertText(TextConversion conversion);
+    void releaseTextFromPath();
     void updateOpenTypeActions();
     void changeTextFeatures(const std::function<void(img::TextContent&)>& change); // OpenType : réglages et texte ciblé
     // Texte › OpenType, lignes du japonais (PhotoCraft #18312) : les textes visés et leurs plages (en octets) ; la

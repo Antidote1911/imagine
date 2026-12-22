@@ -76,11 +76,11 @@ void addPath(std::vector<img::PdfPath>& out, const QPainterPath& path, const std
 }
 
 // Calque de texte : ses contours, puis un morceau invisible par caractère ; rien si un contour simple ne peut pas le
-// représenter (texte vertical, déformé, faux gras, police protégée, texte coupé par son cadre)
+// représenter (texte vertical, déformé, sur un tracé, faux gras, police protégée, texte coupé par son cadre)
 std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l)
 {
     const img::TextContent& t = *l.text;
-    if (l.vmask || t.vertical || t.warped()) return std::nullopt;
+    if (l.vmask || t.vertical || t.warped() || t.onPath()) return std::nullopt;
     for (double v : t.m)
         if (!std::isfinite(v)) return std::nullopt;
     img::PdfVectorLayer out;

@@ -44,8 +44,8 @@ const QString kTextStylesMime = QStringLiteral("application/x-imagine-textstyles
 double polygonDistance(const QPolygonF& q, QPointF p)
 {
     double best = 1e300;
-    for (int k = 0; k < 4; ++k) {
-        const QPointF a = q[k], d = q[(k + 1) % 4] - a;
+    for (qsizetype k = 0; k < q.size(); ++k) {
+        const QPointF a = q[k], d = q[(k + 1) % q.size()] - a;
         const double n = QPointF::dotProduct(d, d), u = n > 0 ? std::clamp(QPointF::dotProduct(p - a, d) / n, 0.0, 1.0) : 0;
         best = std::min(best, QLineF(p, a + d * u).length());
     }
@@ -90,6 +90,7 @@ QRectF CanvasWidget::textFrameRect() const
 {
     if (!text_ || !textLayout_) return {};
     if (text_->t.box) return QRectF(0, 0, text_->t.boxW, text_->t.boxH);
+    if (textLayout_->onPath) return textLayout_->bounds;
     // Texte de point : l'union des lignes (des colonnes en texte vertical)
     QRectF r;
     for (const auto& l : textLayout_->lines) {
@@ -236,6 +237,20 @@ static bool matchesTextPixels(const img::TextContent& t, const TextLayoutInfo& i
 
 double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l, QPointF p) const
 {
+    // Sur un tracé : les lignes courbées seules, le creux d'un cercle reste libre
+    if (t.onPath()) {
+        const auto info = layoutText(t);
+        const QTransform m = matrixOf(t);
+        double d = 1e300;
+        for (const auto& line : info->lines) {
+            const auto [lo, hi] = std::minmax_element(line.carets.begin(), line.carets.end());
+            const double span = std::max(*hi - *lo, 1.0), height = line.ascent + line.descent;
+            const QPolygonF q = m.map(info->placed(info->vertical ? QRectF(line.base - line.ascent, *lo, height, span) : QRectF(*lo, line.base - line.ascent, span, height)));
+            if (q.containsPoint(p, Qt::WindingFill)) return 0;
+            if (!q.isEmpty()) d = std::min(d, polygonDistance(q, p));
+        }
+        return d * zoom_ <= 6 ? 2 + d : -1;
+    }
     // 0 : sur une ligne ou un pixel visible décalé ; 1 : dans les limites ; 2 et plus : à côté ; -1 : trop loin
     double d = 1e300;
     const img::Rect ink = l ? img::contentBounds(*l) : img::Rect{};
@@ -427,10 +442,10 @@ void CanvasWidget::showGlyphAlternates()
     const int at = std::min(text_->caret, text_->anchor);
     const img::CharStyle& style = textLayout_->spanAt(at).style;
     std::vector<QGlyphRun> glyphs = glyphAlternates(style, text_->s.mid(at, std::max(text_->caret, text_->anchor) - at));
-    const std::vector<QRectF> cells = textRangeRects(*textLayout_, at, std::max(text_->caret, text_->anchor));
+    const std::vector<QPolygonF> cells = textRangeShapes(*textLayout_, at, std::max(text_->caret, text_->anchor));
     if (glyphs.empty() || cells.empty()) return;
     alternates_ = new GlyphAlternatesFlyout(std::move(glyphs), this);
-    const QRectF cell = viewRotation().mapRect(textToWidget().mapRect(cells.front())); // sous le caractère
+    const QRectF cell = viewRotation().mapRect(textToWidget().map(cells.front()).boundingRect()); // sous le caractère
     alternates_->move(std::clamp(static_cast<int>(cell.center().x()) - alternates_->width() / 2, 0, std::max(0, width() - alternates_->width())),
                       static_cast<int>(std::ceil(cell.bottom())));
     alternates_->show();
@@ -440,7 +455,8 @@ void CanvasWidget::newText(const QRectF& r)
 {
     if (tools_->textChange().fields & img::CharPatch::Size) textSize_ = tools_->text.size;
     tools_->keepTextChange();
-    const img::Layer* model = r.isEmpty() ? newTextModel() : nullptr;
+    const auto target = r.isEmpty() ? textPathTarget(textStart_) : std::nullopt; // un clic sur un tracé ou dans une forme
+    const img::Layer* model = r.isEmpty() && !(target && target->area) ? newTextModel() : nullptr;
     const float size = model ? static_cast<float>(model->text->size * model->text->shownScale()) : newTextSize();
     tools_->showTextDefaults(size);
     img::TextContent t = tools_->text;
@@ -451,7 +467,7 @@ void CanvasWidget::newText(const QRectF& r)
     t.vertical = tools_->tool == Tool::VerticalType || tools_->tool == Tool::VerticalTypeMask;
     // Texte de substitution, sélectionné : la frappe le remplace. Le Masque vertical commence vide (PhotoCraft)
     if (tools_->textPrefs.placeholder && tools_->tool != Tool::VerticalTypeMask)
-        t.text = r.isEmpty() ? "Lorem Ipsum"
+        t.text = r.isEmpty() && !(target && target->area) ? "Lorem Ipsum"
                              : "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Quis ipsum "
                                "suspendisse ultrices gravida. Risus commodo viverra maecenas accumsan lacus vel facilisis.";
     const int end = static_cast<int>(t.text.size());
@@ -463,6 +479,8 @@ void CanvasWidget::newText(const QRectF& r)
     } else {
         t.m = {1, 0, 0, 1, std::round(textStart_.x()), std::round(textStart_.y())};
     }
+    if (target && target->area) img::putTextInArea(t, target->path);
+    else if (target) img::putTextOnPath(t, target->path.subpaths.front(), target->start);
     if (ToolState::typeMaskTool(tools_->tool)) {
         // Maj à l'appui d'un clic : ajouter à la sélection ; Alt à l'appui d'un glisser : en soustraire ; sinon remplacer
         const bool shift = textMods_ & Qt::ShiftModifier, alt = textMods_ & Qt::AltModifier;
@@ -477,6 +495,7 @@ void CanvasWidget::newText(const QRectF& r)
     }
     const int at = session_->newTextLayer(t, true);
     const QString name = QString::fromStdString(session_->doc().layer(at).name);
+    if (target) session_->setActivePath(-1); // les Sélections de tracé visent alors le tracé du texte
     startText(std::move(t), at, true, end);
     text_->firstName = name;
     text_->anchor = 0;
@@ -1467,7 +1486,8 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
     const int caret = text_->caret;
     const auto [lo, hi] = std::minmax(caret, text_->anchor);
     const auto warp = textWarp(text_->t, layout);
-    const auto screen = [&p, &warp](QPointF point) {
+    const auto screen = [&p, &warp, &layout](QPointF point) {
+        point = layout.placed(point);
         if (warp) {
             const auto [x, y] = warp->map(point.x(), point.y());
             point = {x, y};
@@ -1485,11 +1505,15 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
             if (line.start >= error.end) break;
             const int a = std::max(line.start, error.start), b = std::min(line.end, error.end);
             if (a >= b) continue;
-            const double start = line.carets[a - line.start], end = line.carets[b - line.start];
+            double start = line.carets[a - line.start], end = line.carets[b - line.start];
+            if (layout.onPath) { // la partie que le tracé montre
+                const auto [from, to] = layout.onPath->shown();
+                start = std::clamp(start, from, to), end = std::clamp(end, from, to);
+            }
             const double shift = layout.shiftOver(a, b);
             const double base = line.base + line.descent * 0.5 + (layout.vertical ? shift : -shift);
             const auto point = [&](double x) { return screen(layout.vertical ? QPointF(base, x) : QPointF(x, base)); };
-            const int parts = warp ? static_cast<int>(std::clamp(std::ceil(std::abs(end - start) / 8), 1.0, 2048.0)) : 1;
+            const int parts = warp || layout.onPath ? static_cast<int>(std::clamp(std::ceil(std::abs(end - start) / 8), 1.0, 2048.0)) : 1;
             QPointF previous = point(start);
             for (int i = 1; i <= parts; ++i) {
                 const QPointF next = point(start + (end - start) * i / parts);
@@ -1555,7 +1579,12 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     const auto& layout = familyPreview_.layout ? *familyPreview_.layout : *textLayout_;
     // Sélection du texte
     const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
-    for (const QRectF& r : textRangeRects(layout, a, b)) p.fillRect(r, QColor(0, 120, 215, 110));
+    for (const QPolygonF& r : textRangeShapes(layout, a, b)) {
+        QPainterPath area;
+        area.addPolygon(r);
+        area.closeSubpath();
+        p.fillPath(area, QColor(0, 120, 215, 110));
+    }
     QPen thin(QColor(0, 0, 0), 0);
     thin.setCosmetic(true);
     // Cadre du texte de paragraphe, ou ligne de base du texte de point
@@ -1563,9 +1592,9 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         thin.setStyle(Qt::DashLine);
         p.setPen(thin);
         p.setBrush(Qt::NoBrush);
-        p.drawRect(QRectF(0, 0, text_->t.boxW, text_->t.boxH));
+        if (!text_->t.shape) p.drawRect(QRectF(0, 0, text_->t.boxW, text_->t.boxH)); // la forme : paintTextPath()
         thin.setStyle(Qt::SolidLine);
-    } else {
+    } else if (!text_->t.shape) {
         thin.setColor(QColor(0, 120, 215));
         p.setPen(thin);
         for (const auto& l : layout.lines) {

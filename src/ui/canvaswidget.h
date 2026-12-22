@@ -9,6 +9,7 @@
 #include "core/colormanage.h"
 #include "core/livegradient.h"
 #include "core/liveshape.h"
+#include "core/textpath.h"
 #include "core/pyramid.h"
 #include "core/transform.h"
 #include "session.h"
@@ -450,7 +451,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -532,6 +533,41 @@ private:
     void shapeBoxCancel();
     std::optional<QCursor> shapeBoxCursor(QPointF pos) const;
     void paintShapeBox(QPainter& p);
+    // Texte sur un tracé (canvastextpath.cpp). Ce que ferait un clic de l'outil Texte : sur ce tracé, ou dans cette forme
+    struct TextPathTarget {
+        bool area = false;
+        img::Path path;
+        double start = 0;
+    };
+    std::optional<TextPathTarget> textPathTarget(QPointF doc) const;
+    QCursor typeCursor(QPointF pos) const;
+    // Repères du calque de texte actif ; le tracé dans son propre sens, dans l'espace du texte
+    struct TextPathMarks {
+        int layer;
+        img::PathFrame track;
+        img::TextPathRange range;
+        QTransform toDoc, fromDoc;
+        bool locked;
+        double arc(double s, bool flip) const; // une longueur d'une place, dans le sens du tracé, et inversement
+    };
+    std::optional<TextPathMarks> textPathMarks() const;
+    std::pair<QPointF, QPointF> textPathPoint(const TextPathMarks& k, double s, bool flip) const;
+    std::optional<img::TextPathGrab> textPathGrabAt(const TextPathMarks& k, QPointF pos, bool* either = nullptr) const;
+    double textPathAcross(const TextPathMarks& k, double arc, QPointF pos) const; // écart au tracé à l'écran, avec son côté
+    struct TextPathDrag {
+        TextPathMarks marks; // à l'appui
+        img::TextPathGrab grab;
+        bool either; // repères confondus : le premier mouvement choisit
+        double previous, by;
+        bool side, flipped, moved;
+        QPointF press;
+    };
+    std::optional<TextPathDrag> textPathDrag_;
+    bool textPathPress(QPointF pos, Qt::KeyboardModifiers mods);
+    void textPathMove(QPointF pos);
+    void textPathRelease();
+    void textPathCancel();
+    void paintTextPath(QPainter& p);
     QRectF frameBox(int frame) const;
     int framePartAt(QPointF pos) const;
     void frameCursor(QPointF pos);

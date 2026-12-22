@@ -40,6 +40,7 @@
 #include "core/smartobject.h"
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
+#include "core/psd/psdtextpath.h"
 #include "core/psd/psdmap.h"
 #include "core/psd/psdstyle.h"
 #include "core/translate.h"
@@ -96,6 +97,7 @@
 #include "core/layersvg.h"
 #include "core/toolbarpreset.h"
 #include "core/path.h"
+#include "core/textpath.h"
 #include "core/shapes.h"
 #include "core/pathcorners.h"
 #include "core/pathsymmetry.h"
@@ -14961,6 +14963,116 @@ static void testJoinedSubpaths()
     CHECK(plainOutlines(ring) == ring && plainOutlines(rectShape(1, 2, 3, 4)) == rectShape(1, 2, 3, 4));
 }
 
+// Texte sur un tracé et dans une forme fermée : mesure du tracé, places, intervalles des lignes, enregistrement
+static void testTextPaths()
+{
+    const auto near = [](double a, double b, double by = 0.05) { return std::abs(a - b) <= by; };
+    Subpath line;
+    line.knots = {Knot::corner(10, 20), Knot::corner(110, 20)};
+    Subpath down;
+    down.knots = {Knot::corner(50, 0), Knot::corner(50, 80)};
+    Subpath square;
+    square.closed = true;
+    square.knots = {Knot::corner(0, 0), Knot::corner(100, 0), Knot::corner(100, 100), Knot::corner(0, 100)};
+
+    auto f = PathFrame::make(line, 30);
+    CHECK(f && near(f->length(), 100) && !f->range());
+    f->setLayout(0, false);
+    auto m = f->place(10); // droit : une translation au départ
+    CHECK(m && near((*m)[0], 1) && near((*m)[1], 0) && near((*m)[4], 40) && near((*m)[5], 20));
+    CHECK(f->place(70) && !f->place(71) && f->place(-30) && !f->place(-31)); // un tracé ouvert finit à ses bouts
+    PathPoint q = f->unmap(f->map(25, -6), 60);
+    CHECK(near(q.x, 25) && near(q.y, -6));
+    CHECK(near(f->unmap({500, 20}, 60).x, 60)); // un clic au-delà : la fin du texte
+    // Vers le bas : les lettres à droite du tracé ; de l'autre côté, à gauche et à rebours
+    f = PathFrame::make(down);
+    f->setLayout(0, false);
+    CHECK(near(f->map(10, -5).x, 55) && near(f->map(10, -5).y, 10));
+    f = PathFrame::make(down, 0, {}, true);
+    f->setLayout(0, false);
+    CHECK(near(f->map(10, -5).x, 45) && near(f->map(10, -5).y, 70));
+    // Fermé : on repasse par le départ, un tour au plus
+    f = PathFrame::make(square, 350);
+    f->setLayout(0, false);
+    CHECK(f->closed() && near(f->length(), 400) && near(f->map(75, 0).x, 25) && near(f->map(75, 0).y, 0));
+    CHECK(f->place(399) && !f->place(401) && !f->place(-1));
+    // Fin choisie : la largeur de l'alignement, et rien de dessiné au-delà
+    f = PathFrame::make(line, 20, 70);
+    f->setLayout(0, false);
+    CHECK(f->range() && near(*f->range(), 50) && f->place(49) && !f->place(51));
+    CHECK(near(f->project({60, 90}), 50) && near(f->distance({60, 90}), 70));
+    CHECK(!PathFrame::make(Subpath{}) && !PathFrame::make(Subpath{false, {Knot::corner(3, 3)}}));
+
+    TextContent t;
+    t.text = "Imagine";
+    t.size = 20;
+    CHECK(!putTextOnPath(t, Subpath{}, 0) && !t.shape);
+    CHECK(putTextOnPath(t, line, 30) && t.onPath() && !t.box && near(t.m[4], 40) && near(t.m[5], 20));
+    CHECK(near(t.shape->path.subpaths[0].knots[0].anchor.x, -30)); // l'origine du texte est son départ
+    // Repères
+    auto range = textPathRange(t);
+    CHECK(range && near(range->start, 30) && near(range->end, 100) && !range->flip);
+    TextPathRange moved = movedTextPathRange(*range, TextPathGrab::End, -40, 0, 100, false);
+    CHECK(near(moved.start, 30) && near(moved.end, 60));
+    setTextPathRange(t, moved);
+    CHECK(t.shape->end && textPathRange(t) && near(textPathRange(t)->end, 60));
+    moved = movedTextPathRange(moved, TextPathGrab::Body, 50, 0, 100, false);
+    CHECK(near(moved.start, 80) && near(moved.end, 100)); // au bout du tracé, la place se réduit
+    const TextPathRange other = mirroredTextPathRange(moved, 100, false);
+    CHECK(other.flip && near(other.start, 100 - moved.end) && near(other.end, 100 - moved.start));
+    CHECK(near(mirroredTextPathRange(other, 100, false).start, moved.start) && !mirroredTextPathRange(other, 100, false).flip);
+    setTextPathRange(t, other);
+    CHECK(t.shape->flip);
+    auto bytes = encodeText(t);
+    const auto back = decodeText(bytes.data(), bytes.size());
+    CHECK(back && *back == t && back->shape->flip && back->shape->end);
+    for (size_t n = 0; n < bytes.size(); ++n) // tronqué : refusé, ou un texte sans son tracé, jamais un tracé à moitié lu
+        if (const auto cut = decodeText(bytes.data(), n)) CHECK(!cut->shape || *cut->shape == *t.shape);
+    releaseText(t);
+    CHECK(!t.shape && !t.box);
+
+    // Dans une forme : un triangle est plus large en bas ; un trou coupe la ligne en deux
+    Path triangle;
+    triangle.subpaths = {Subpath{true, {Knot::corner(150, 50), Knot::corner(250, 250), Knot::corner(50, 250)}}};
+    auto a = AreaShape::make(triangle);
+    CHECK(a && a->contains({150, 200}) && !a->contains({60, 60}));
+    const auto high = a->spans(90, 100, 1), low = a->spans(190, 200, 1);
+    CHECK(high.size() == 1 && near(high[0].first, 130) && near(high[0].second, 170)); // la largeur du haut de la bande
+    CHECK(low.size() == 1 && near(low[0].second - low[0].first, 140));
+    CHECK(a->spans(45, 55, 1).empty() && a->spans(260, 270, 1).empty());
+    const auto row = a->nextRow(60, 10, 3, 60);
+    CHECK(row && row->first >= 120 && row->first < 122 && row->second.size() == 1 && !a->nextRow(249, 10, 3, 10));
+    Path ring;
+    ring.subpaths = {square, Subpath{true, {Knot::corner(40, 40), Knot::corner(60, 40), Knot::corner(60, 60), Knot::corner(40, 60)}, PathOp::Subtract}};
+    a = AreaShape::make(ring);
+    CHECK(a && a->spans(45, 55, 1).size() == 2 && a->spans(5, 15, 1).size() == 1 && a->spans(35, 45, 1).size() == 2 && !a->contains({50, 50}));
+    // Un anneau réuni en un composant (PathOp::Join) : ôté d'un carré, il laisse son trou au texte, et le fichier le garde
+    const auto box = [](double from, double to, PathOp op) {
+        return Subpath{true, {Knot::corner(from, from), Knot::corner(to, from), Knot::corner(to, to), Knot::corner(from, to)}, op};
+    };
+    Path cut;
+    cut.rule = FillRule::EvenOdd;
+    cut.subpaths = {square, box(20, 80, PathOp::Subtract), box(40, 60, PathOp::Join)};
+    a = AreaShape::make(cut);
+    CHECK(a && a->contains({10, 50}) && !a->contains({30, 50}) && a->contains({50, 50}));
+    CHECK(a && a->spans(45, 55, 1).size() == 3 && a->spans(25, 35, 1).size() == 2 && a->spans(5, 15, 1).size() == 1);
+    TextContent joined;
+    joined.text = "Imagine";
+    CHECK(putTextInArea(joined, cut));
+    bytes = encodeText(joined);
+    CHECK(decodeText(bytes.data(), bytes.size()) == joined);
+    Path open, flat;
+    open.subpaths = {line};
+    flat.subpaths = {Subpath{true, {Knot::corner(0, 0), Knot::corner(100, 100)}}};
+    CHECK(!AreaShape::make(open) && !AreaShape::make(flat));
+    CHECK(!putTextInArea(t, open) && putTextInArea(t, triangle) && t.inArea() && t.box);
+    CHECK(near(t.boxW, 200) && near(t.boxH, 200) && near(t.m[4], 50) && near(t.m[5], 50));
+    bytes = encodeText(t);
+    CHECK(decodeText(bytes.data(), bytes.size()) == t);
+    releaseText(t);
+    CHECK(!t.shape && t.box && near(t.boxW, 200)); // un cadre à la place de la forme
+}
+
 static void testTextLayers()
 {
     TextContent t;
@@ -22860,6 +22972,110 @@ static void testPsdLibraryLinks()
     }
 }
 
+// Cadres Txt2 d'un texte sur un tracé : ceux des fichiers de Photoshop que cite PhotoCraft (crates/text/src/psd_path/tests.rs)
+static void testPsdTextPaths()
+{
+    using namespace img;
+    using E = psd::EngineValue;
+    const auto parse = [](std::string text) { return psd::parseEngine(psd::View(reinterpret_cast<const uint8_t*>(text.data()), text.size())); };
+    const std::string circle = "<< /1 << /0 [ 32.0 128.0 32.0 74.98067 74.98067 32.0 128.0 32.0 128.0 32.0 181.01933 32.0 224.0 74.98067 224.0 128.0 224.0 128.0 "
+                               "224.0 181.01933 181.01933 224.0 128.0 224.0 128.0 224.0 74.98067 224.0 32.0 181.01933 32.0 128.0 ] >> /2 << /0 2 /2 [ 1.0 0.0 0.0 1.0 "
+                               "-32.0 -32.0 ] /6 [ -1.0 -1.0 ] >> >>";
+    const std::string wave = "<< /1 << /0 [ 16.0 100.0 46.0 40.0 120.0 40.0 160.0 80.0 160.0 80.0 200.0 120.0 274.0 100.0 304.0 60.0 ] >> /2 << /0 2 /2 [ 1.0 0.0 0.0 1.0 "
+                             "-16.0 -52.12246 ] /6 [ -1.0 -1.0 ] >> >>";
+    const std::string cut = "<< /1 << /0 [ 0.0 10.17448 30.0 -13.99219 63.5 5.17448 83.0 13.17448 83.0 13.17448 102.5 21.17448 138.0 18.67448 150.0 3.17448 ] >> /2 << /0 2 "
+                            "/6 [ 0.0 0.32983 ] /11 << /3 0 /5 0.0 /7 false >> >> >>";
+    const std::string moved = "<< /1 << /0 [ 438.0 529.0 438.0 529.0 632.0 -39.0 790.0 545.0 790.0 545.0 948.0 1129.0 1564.0 987.0 1684.0 605.0 ] >> /2 << /0 2 /2 [ 1.0 0.0 0.0 "
+                              "1.0 -438.0 -281.23035 ] /6 [ 0.07689 2.0 ] /11 << /3 0 /5 0.0 >> >> >>";
+    const auto w = psd::readTextPath(parse(wave)), c = psd::readTextPath(parse(circle)), s = psd::readTextPath(parse(cut)), m = psd::readTextPath(parse(moved));
+    CHECK(w && c && s && m);
+    if (!w || !c || !s || !m) return;
+    const auto near = [](PathPoint p, double x, double y) { return std::hypot(p.x - x, p.y - y) < 1e-3; };
+    CHECK(!w->path.subpaths[0].closed && w->path.subpaths[0].knots.size() == 3 && w->path.subpaths[0].knots[1].smooth && w->start == 0 && !w->end);
+    CHECK(near(w->path.subpaths[0].knots[1].in, 104, -12.12246));
+    CHECK(c->path.subpaths[0].closed && c->path.subpaths[0].knots.size() == 4 && near(c->path.subpaths[0].knots[0].anchor, 96, 192)); // le dernier ancrage
+    CHECK(s->start == 0 && s->end && *s->end > 28 && *s->end < 34);
+    CHECK(m->start > 0 && m->end && std::abs(*m->end - PathFrame::of(*m)->length()) < 0.01);
+    std::string reversed = moved;
+    reversed.replace(reversed.find("/11 << /3 0"), 11, "/11 << /0 true /3 0");
+    const auto r = psd::readTextPath(parse(reversed));
+    CHECK(r && r->flip && std::abs(r->start) < 0.01 && r->end && std::abs(*r->end - (PathFrame::of(*r)->length() - m->start)) < 0.01);
+    for (const char* bad : {"<< /1 << /0 [ 1.0 2.0 ] >> /2 << /0 2 >> >>", "<< /1 << /0 [ 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 ] >> /2 << /0 2 >> >>", "<< /2 << /0 1 >> >>", "<< >>"})
+        CHECK(!psd::readTextPath(parse(bad)));
+    // Le même tracé garde le cadre de Photoshop ; un autre place le texte de la même façon une fois relu
+    for (const std::string& source : {circle, wave, cut, moved, reversed}) {
+        const TextShape shape = *psd::readTextPath(parse(source));
+        E entry = E::dict({{"0", parse(source)}});
+        const E before = entry;
+        psd::writeTextPath(entry, shape);
+        CHECK(entry == before);
+        for (const auto& [start, end, flip] : {std::tuple{shape.start, shape.end, !shape.flip}, {20.0, std::optional(90.0), false}, {25.0, std::optional(80.0), true}, {40.0, std::optional<double>(), false}}) {
+            TextShape next = shape;
+            next.start = start;
+            next.end = end;
+            next.flip = flip;
+            entry = before;
+            psd::writeTextPath(entry, next);
+            const auto got = psd::readTextPath(*entry.get("0"));
+            CHECK(got);
+            if (!got) continue;
+            auto a = PathFrame::of(next), b = PathFrame::of(*got);
+            a->setLayout(0, false);
+            b->setLayout(0, false);
+            CHECK(a->range().has_value() == b->range().has_value() && (!a->range() || std::abs(*a->range() - *b->range()) < 0.1));
+            for (double x : {0.0, 10.0, 50.0}) {
+                const PathPoint p = a->map(x, -4), q = b->map(x, -4);
+                CHECK(std::hypot(p.x - q.x, p.y - q.y) < 0.6);
+            }
+        }
+    }
+    // Fichier entier : le texte revient sur son tracé, à la même place ; un second enregistrement ne change rien
+    Document d(400, 300);
+    TextContent t;
+    t.text = "Imagine";
+    t.size = 30;
+    Subpath path;
+    path.knots = {Knot::corner(50, 200), Knot::corner(200, 80), Knot::corner(350, 200)};
+    CHECK(putTextOnPath(t, path, 40));
+    t.shape->end = 200;
+    d.addLayer("Sur le tracé");
+    d.layer(d.active()).text = std::make_shared<TextContent>(t);
+    t.shape->flip = true;
+    d.addLayer("De l'autre côté");
+    d.layer(d.active()).text = std::make_shared<TextContent>(t);
+    for (int turn = 0; turn < 2; ++turn) {
+        std::vector<std::string> notes;
+        const Document back = openPsd(savePsd(d, {}, &notes), &notes);
+        CHECK(!anyWarning(notes, {"tracé", "forme"}) && back.layerCount() == d.layerCount());
+        for (int i = 0; i < std::min(d.layerCount(), back.layerCount()); ++i) {
+            if (!d.layer(i).text) continue;
+            const TextContent &a = *d.layer(i).text, &b = *back.layer(i).text;
+            CHECK(b.onPath() && !b.box && b.text == a.text);
+            if (!b.onPath()) continue;
+            auto fa = PathFrame::of(*a.shape), fb = PathFrame::of(*b.shape);
+            for (double x : {0.0, 60.0, 150.0}) {
+                const PathPoint p = fa->map(x, 0), q = fb->map(x, 0);
+                const auto [px, py] = a.map(p.x, p.y);
+                const auto [qx, qy] = b.map(q.x, q.y);
+                CHECK(std::hypot(px - qx, py - qy) < 0.6);
+            }
+        }
+        d = back;
+    }
+    // Texte dans une forme : le PSD ne garde que le cadre, et le dit
+    Path triangle;
+    triangle.subpaths = {Subpath{true, {Knot::corner(150, 50), Knot::corner(250, 250), Knot::corner(50, 250)}}};
+    Document area(400, 300);
+    CHECK(putTextInArea(t, triangle));
+    area.addLayer("Dans la forme");
+    area.layer(area.active()).text = std::make_shared<TextContent>(t);
+    std::vector<std::string> notes;
+    const Document flat = openPsd(savePsd(area, {}, &notes));
+    CHECK(anyWarning(notes, {"texte dans une forme"}));
+    const auto& saved = flat.layer(flat.layerCount() - 1).text;
+    CHECK(saved && saved->box && !saved->shape && std::abs(saved->boxW - 200) < 0.01);
+}
+
 // tests/fixtures/psd : fichiers écrits par PhotoCraft (photocraft-io), relus puis réécrits
 static void testPsdFixtures()
 {
@@ -23223,7 +23439,7 @@ static void testPsdCorpus()
             CHECK(false);
             continue;
         }
-        const bool pathText = anyWarning(notes, {"texte sur tracé"});
+        const auto pathText = [](const Document& d) { return std::ranges::count_if(d.layers(), [](const Layer& l) { return l.text && l.text->onPath(); }); };
         const auto native = encodeDocument(source);
         if (!decodeDocument(native.data(), native.size(), restored, error)) {
             std::printf("  %s\n", error.c_str());
@@ -23248,17 +23464,16 @@ static void testPsdCorpus()
             CHECK(!a.text || b.text);
             CHECK(!a.shape || b.shape);
         }
-        if (pathText) {
+        if (pathText(source)) {
             for (int i = 0; i < restored.layerCount(); ++i)
                 if (auto& layer = restored.layer(i); layer.text) {
                     auto changed = std::make_shared<TextContent>(*layer.text);
                     changed->text = "Imagine";
                     layer.text = std::move(changed);
                 }
-            std::vector<std::string> after;
             const auto saved = writePsd(restored, error, nullptr, options);
-            CHECK(readPsd(saved, result, error, &after));
-            CHECK(anyWarning(after, {"texte sur tracé"}));
+            CHECK(readPsd(saved, result, error));
+            CHECK(pathText(result) == pathText(source));
         }
         std::printf("  %zu avertissement(s) à l’ouverture\n", notes.size());
         ++count;
@@ -31257,6 +31472,7 @@ int main()
     testShapeRefusal();
     testShapeLibrary();
     testJoinedSubpaths();
+    testTextPaths();
     testTextLayers();
     testTextNamesAndScale();
     testTextRanges();
@@ -31498,6 +31714,7 @@ int main()
     testPdf();
     testLayerComps();
     testTextStyles();
+    testPsdTextPaths();
     testPsdFixtures();
     testPsdLibraryLinks();
     testPsdModes();

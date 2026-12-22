@@ -14859,6 +14859,209 @@ private slots:
         c->commitText();
     }
 
+    // Texte composé sur un tracé et dans une forme fermée
+    void textOnPathLayout()
+    {
+        using img::Knot;
+        const auto line = [](std::initializer_list<Knot> k, bool closed = false) { return img::Subpath{closed, k}; };
+        img::TextContent t;
+        t.text = "Imagine";
+        t.size = 24;
+        const QRectF flat = layoutText(t)->bounds;
+        const auto widthOf = [](const TextLayoutInfo::Line& l) { return l.carets.back() - l.carets.front(); };
+        const double width = widthOf(layoutText(t)->lines[0]);
+        // Droit : comme à plat. Vers le bas : tourné d'un quart de tour
+        img::TextContent on = t;
+        QVERIFY(img::putTextOnPath(on, line({Knot::corner(20, 60), Knot::corner(320, 60)}), 0));
+        auto info = layoutText(on);
+        QVERIFY(info->onPath && !pathHidesText(*info));
+        QVERIFY(std::abs(info->bounds.left() - flat.left()) < 0.6 && std::abs(info->bounds.width() - flat.width()) < 1.2 && std::abs(info->bounds.bottom() - flat.bottom()) < 0.6);
+        QVERIFY(img::putTextOnPath(on, line({Knot::corner(60, 20), Knot::corner(60, 320)}), 0));
+        info = layoutText(on);
+        QVERIFY(std::abs(info->bounds.height() - flat.width()) < 1.2 && std::abs(info->bounds.width() - flat.height()) < 1.2 && info->bounds.right() > 10);
+        const QLineF caret = caretLine(*info, 3);
+        QVERIFY(std::abs(caret.dy()) < 0.01 && caret.length() > 10); // le curseur traverse le tracé
+        for (int i = 0; i <= 7; ++i) QCOMPARE(hitText(*info, caretLine(*info, i).pointAt(0.5)), i);
+        QVERIFY(textRangeShapes(*info, 1, 4).size() > 0 && textOutline(on).subpaths.size() > 0);
+        // Centré et aligné à droite sur la place choisie
+        QVERIFY(img::putTextOnPath(on, line({Knot::corner(0, 60), Knot::corner(400, 60)}), 0));
+        on.shape->end = 400;
+        on.align = img::TextContent::Align::Center;
+        const QPointF middle = layoutText(on)->bounds.center();
+        QVERIFY2(std::abs(middle.x() - 200) < 3, qPrintable(QString::number(middle.x())));
+        on.align = img::TextContent::Align::Right;
+        QVERIFY(std::abs(layoutText(on)->bounds.right() - 400) < 4);
+        on.align = img::TextContent::Align::Left;
+        // Trop long : les lettres au-delà de la fin ne sont pas dessinées
+        on.shape->end = width / 2;
+        info = layoutText(on);
+        QVERIFY(pathHidesText(*info) && info->bounds.right() <= width / 2 + 2 && info->bounds.width() > 5);
+        // Autour d'un cercle : les lettres restent entre le cercle et la hauteur du texte, et font le tour
+        const double r = 100, k = r * 0.5522847498;
+        const img::Subpath circle{true,
+                                  {Knot{{200, 100}, {200 - k, 100}, {200 + k, 100}, true}, Knot{{300, 200}, {300, 200 - k}, {300, 200 + k}, true},
+                                   Knot{{200, 300}, {200 + k, 300}, {200 - k, 300}, true}, Knot{{100, 200}, {100, 200 + k}, {100, 200 - k}, true}}};
+        img::TextContent round = t;
+        round.text = "Imagine le texte sur tout le tour du cercle fermé";
+        QVERIFY(img::putTextOnPath(round, circle, 0));
+        QImage image(400, 400, QImage::Format_ARGB32);
+        image.fill(Qt::white);
+        {
+            QPainter p(&image);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.translate(round.m[4], round.m[5]);
+            paintText(p, round, *layoutText(round));
+        }
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) image.save(dir + QStringLiteral("/texte-cercle.png"));
+        std::array<int, 4> quarter{};
+        for (int y = 0; y < 400; ++y)
+            for (int x = 0; x < 400; ++x)
+                if (qGray(image.pixel(x, y)) < 100) {
+                    const double away = std::hypot(x + 0.5 - 200, y + 0.5 - 200);
+                    QVERIFY2(away > r - 9 && away < r + 25, qPrintable(QStringLiteral("%1 %2").arg(x).arg(y)));
+                    ++quarter[static_cast<size_t>((x >= 200) + 2 * (y >= 200))];
+                }
+        QVERIFY(quarter[0] > 20 && quarter[1] > 20 && quarter[2] > 20 && quarter[3] > 20);
+        // Dans un triangle : chaque ligne tient dans la forme, et la première est la plus courte
+        img::TextContent area = t;
+        area.size = 12;
+        area.text.clear();
+        for (int i = 0; i < 60; ++i) area.text += "le mot ";
+        img::Path triangle;
+        triangle.subpaths = {line({Knot::corner(150, 0), Knot::corner(300, 300), Knot::corner(0, 300)}, true)};
+        QVERIFY(img::putTextInArea(area, triangle));
+        info = layoutText(area);
+        QVERIFY(info->shownLines > 5);
+        const auto shape = img::AreaShape::make(triangle);
+        for (int i = 0; i < info->shownLines; ++i) {
+            const TextLayoutInfo::Line& l = info->lines[static_cast<size_t>(i)];
+            const double half = l.base / 2 + 0.6; // largeur du triangle à cette hauteur
+            QVERIFY(l.carets.front() >= 150 - half && l.carets.back() <= 150 + half + 4);
+        }
+        QVERIFY(widthOf(info->lines[0]) < widthOf(info->lines[static_cast<size_t>(info->shownLines - 2)]));
+        // Un paragraphe vide dans la forme prend sa ligne
+        area.text = "un\n\ndeux";
+        info = layoutText(area);
+        QVERIFY(info->shownLines == 3 && info->lines[0].base < info->lines[1].base && info->lines[1].base < info->lines[2].base);
+        // Un trou : deux morceaux sur la même ligne de base
+        img::Path ring;
+        ring.subpaths = {line({Knot::corner(0, 0), Knot::corner(300, 0), Knot::corner(300, 200), Knot::corner(0, 200)}, true),
+                         line({Knot::corner(120, 0), Knot::corner(180, 0), Knot::corner(180, 200), Knot::corner(120, 200)}, true)};
+        ring.subpaths[1].op = img::PathOp::Subtract;
+        area.text = "le mot le mot le mot le mot le mot le mot le mot le mot le mot";
+        QVERIFY(img::putTextInArea(area, ring));
+        info = layoutText(area);
+        QVERIFY(info->lines.size() > 1 && info->lines[0].base == info->lines[1].base && info->lines[1].carets.front() >= 180);
+        QCOMPARE(hitText(*info, caretLine(*info, info->lines[1].start + 2).pointAt(0.5)), info->lines[1].start + 2);
+        area.vertical = true;
+        QVERIFY(layoutText(area) && !layoutText(area)->bounds.isEmpty());
+    }
+
+    // Outil Texte sur un tracé et dans une forme : clic, saisie, repères de début et de fin, libération
+    void textOnPath()
+    {
+        using img::Knot;
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(500, 400, true);
+        Session* s = w.currentSession();
+        const img::Document& d = s->doc();
+        const int work = s->drawingPath();
+        img::Path& path = *s->pathAt(work);
+        path.subpaths = {img::Subpath{false, {Knot::corner(50, 100), Knot::corner(450, 100)}},
+                         img::Subpath{true, {Knot::corner(100, 180), Knot::corner(400, 180), Knot::corner(400, 380), Knot::corner(100, 380)}}};
+        s->pathEdited(QStringLiteral("Tracé"));
+        w.setTool(Tool::Type);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto send = [&](QEvent::Type type, QPoint p) {
+            QMouseEvent e(type, QPointF(p), c->mapToGlobal(QPointF(p)), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(c, &e);
+        };
+        const auto drag = [&](QPoint from, QPoint to, bool release = true) {
+            send(QEvent::MouseButtonPress, from);
+            for (int i = 1; i <= 8; ++i) send(QEvent::MouseMove, from + (to - from) * i / 8);
+            if (release) send(QEvent::MouseButtonRelease, to);
+        };
+        // Un clic sur le contour, à 100 px du début
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(150, 100));
+        QVERIFY(c->isEditingText() && c->editedContent()->onPath());
+        const double pixel = 1.5 / c->zoom();
+        QVERIFY(std::abs(c->editedContent()->shape->start - 100) < pixel);
+        QCOMPARE(c->editedContent()->shape->path.subpaths.size(), size_t(1));
+        QTest::keyClicks(c, QStringLiteral("Bonjour"));
+        QCOMPARE(c->editedText(), QStringLiteral("Bonjour"));
+        QVERIFY(img::contentBounds(*d.activeLayer()).w > 10); // dessiné pendant la saisie
+        c->commitText();
+        const int layer = d.active();
+        const auto text = [&]() -> const img::TextContent& { return *d.layer(layer).text; };
+        QVERIFY(text().onPath() && d.paths.size() == 1 && d.paths[0].path.subpaths.size() == 2); // le tracé du document reste
+        // Dans la forme fermée
+        s->setActivePath(work);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(300, 300));
+        QVERIFY(c->isEditingText() && c->editedContent()->inArea());
+        QTest::keyClicks(c, QStringLiteral("Dans la forme"));
+        c->commitText();
+        const int inside = d.active();
+        QVERIFY(inside != layer && d.layer(inside).text->inArea());
+        QVERIFY(!w.command(QStringLiteral("type.convertToPointText"))->isEnabled() && !w.command(QStringLiteral("type.convertTextShape"))->isEnabled());
+        QAction* release = w.command(QStringLiteral("type.detachFromPath"));
+        QVERIFY(release && release->isEnabled());
+        release->trigger();
+        QVERIFY(!d.layer(inside).text->shape && d.layer(inside).text->box && w.command(QStringLiteral("type.convertToPointText"))->isEnabled() && !release->isEnabled());
+        s->undo();
+        QVERIFY(d.layer(inside).text->inArea());
+        // Ailleurs, un texte ordinaire
+        s->setActivePath(work);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(40, 300));
+        QVERIFY(c->isEditingText() && !c->editedContent()->shape);
+        QTest::keyClick(c, Qt::Key_Escape);
+        if (c->isEditingText()) c->commitText();
+
+        // Repères : le début
+        s->setActiveLayer(layer);
+        s->setActivePath(-1);
+        w.setTool(Tool::PathSelection);
+        int states = s->history().count();
+        drag(at(150, 100), at(200, 100));
+        QVERIFY2(std::abs(text().shape->start - 150) < 2 * pixel, qPrintable(QString::number(text().shape->start)));
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        QVERIFY(std::abs(text().shape->start - 100) < pixel);
+        s->setActiveLayer(layer); // l'historique rend aussi le calque et le tracé choisis à cet état
+        s->setActivePath(-1);
+        // La fin, puis de l'autre côté du tracé
+        drag(at(450, 100), at(350, 100));
+        QVERIFY2(text().shape->end && std::abs(*text().shape->end - 300) < 2 * pixel && !text().shape->flip,
+                 qPrintable(QStringLiteral("%1 %2 %3").arg(text().shape->start).arg(text().shape->end.value_or(-1)).arg(text().shape->flip)));
+        const img::TextShape before = *text().shape;
+        drag(at(350, 98), at(350, 130), false); // pris au-dessus, mené au-dessous
+        QVERIFY(text().shape->flip);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(*text().shape == before);
+        send(QEvent::MouseButtonRelease, at(350, 130));
+        drag(at(350, 98), at(350, 130));
+        QVERIFY(text().shape->flip && std::abs(text().shape->start - 100) < 2 * pixel);
+        const img::Rect ink = img::contentBounds(d.layer(layer));
+        QVERIFY(ink.y + ink.h / 2 > 100); // sous le tracé
+        // Un simple clic ne change rien
+        states = s->history().count();
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(350, 100));
+        QCOMPARE(s->history().count(), states);
+        // Fichier .imagine
+        const std::vector<uint8_t> bytes = img::encodeDocument(d);
+        img::Document back(1, 1);
+        std::string error;
+        QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), back, error));
+        QVERIFY(*back.layer(layer).text == text() && *back.layer(inside).text == *d.layer(inside).text);
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) c->grab().save(dir + QStringLiteral("/texte-trace.png"));
+        // Libéré : texte de point, au départ
+        release->trigger();
+        QVERIFY(!text().shape && !text().box);
+    }
+
     // Axes d'une police variable : curseurs du panneau Caractère, texte redessiné, style de caractère
     void variableFontAxes()
     {
