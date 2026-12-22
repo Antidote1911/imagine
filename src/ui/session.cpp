@@ -4494,9 +4494,9 @@ QString Session::contentAwareFillUnavailable() const
     if (!l) return tr("Aucun calque actif.");
     if (!l->hasPixels() || l->text || l->smart) return tr("Le calque actif n'est pas un calque de pixels.");
     if (!doc_.shown(doc_.active())) return tr("Le calque « %1 » est masqué.").arg(QString::fromStdString(l->name));
-    if (l->locks & (img::LockPixels | img::LockAll)) return tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir.");
-    // Groupe verrouillé : ni le calque ni un nouveau calque du groupe ne recevraient le résultat (PhotoCraft #20772)
-    if (l->pixelsLocked()) return tr("Le groupe du calque est verrouillé : le Remplissage d'après le contenu ne peut pas y ajouter de calque.");
+    // Verrouillé lui-même, le calque garde la commande : l'espace de travail s'ouvre, et c'est Appliquer qui refuse
+    // (PhotoCraft #23469). Dans un groupe verrouillé, ni lui ni un nouveau calque ne recevraient le résultat (#20772)
+    if (l->groupLocks & (img::LockPixels | img::LockAll)) return tr("Le groupe du calque est verrouillé : le Remplissage d'après le contenu ne peut pas y ajouter de calque.");
     if (!doc_.hasSelection() || doc_.selection().bounds().empty()) return tr("Sélectionnez ce qu'il faut retirer.");
     return {};
 }
@@ -4520,7 +4520,7 @@ bool Session::deleteAndFillSelection(QString* error)
     };
     if (const QString why = contentAwareFillUnavailable(); !why.isEmpty()) return fail(why);
     img::Layer& layer = *doc_.activeLayer();
-    if (layer.groupLocks & (img::LockPixels | img::LockAll))
+    if (layer.pixelsLocked())
         return fail(tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir."));
     const CafInput in = contentAwareInput(doc_.active(), false);
     img::CafRequest request;

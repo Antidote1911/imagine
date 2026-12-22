@@ -13565,7 +13565,6 @@ void MainWindow::updateActions()
         commands_[QLatin1String(id)]->setEnabled(selected);
     // Sélectionner et masquer : une sélection, ou un masque de fusion sur le calque actif (has_selection_or_mask)
     commands_[QStringLiteral("select.selectAndMask")]->setEnabled(s && s->canSelectAndMask());
-    // Remplissage d'après le contenu : une sélection sur un calque de pixels visible, pas verrouillé lui-même
     // Variables : un document ouvert ; Appliquer et Exporter demandent des ensembles de données, Importer des variables
     {
         Session* vs = idleSession();
@@ -13579,8 +13578,13 @@ void MainWindow::updateActions()
     // Correspondance de police : un document ouvert, sans saisie de texte en cours
     commands_[QStringLiteral("type.matchFont")]->setEnabled(currentCanvas() && !currentCanvas()->isEditingText());
     commands_[QStringLiteral("file.automate.cropAndStraightenPhotos")]->setEnabled(s && img::canCropAndStraighten(s->doc()));
-    for (const char* id : {"edit.contentAwareFill", "edit.deleteAndFillSelection"})
-        commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty());
+    // Remplissage d'après le contenu : une sélection sur un calque de pixels visible ; Supprimer et remplir, qui écrit
+    // dans le calque, le demande aussi déverrouillé (PhotoCraft #23469)
+    {
+        const bool fill = s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty();
+        commands_[QStringLiteral("edit.contentAwareFill")]->setEnabled(fill);
+        commands_[QStringLiteral("edit.deleteAndFillSelection")]->setEnabled(fill && !s->doc().activeLayer()->pixelsLocked());
+    }
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
     // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques
     // sélectionnés sont grisées, comme dans PhotoCraft (relevé de ses commandes sans calque actif). Calque par Copier

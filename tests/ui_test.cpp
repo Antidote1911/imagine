@@ -31002,13 +31002,44 @@ private slots:
         QTRY_VERIFY(!cmd->isEnabled()); // pas de sélection
         s->selectMask(img::Mask::rect(200, 120, {90, 50, 20, 20}), QStringLiteral("Sélection"));
         QTRY_VERIFY(cmd->isEnabled());
-        // Calque masqué, ou verrouillé lui-même : la commande est grisée
+        // Calque masqué : la commande est grisée. Verrouillé lui-même, il la garde (PhotoCraft #23469) : la boîte s'ouvre, et
+        // Appliquer refuse chaque sortie avec un message ; Supprimer et remplir la sélection, qui écrit dedans, est grisée
         s->doc().layer(source).visible = false;
         QVERIFY(!s->contentAwareFillUnavailable().isEmpty());
         s->doc().layer(source).visible = true;
-        s->doc().layer(source).locks = img::LockPixels;
-        QVERIFY(!s->contentAwareFillUnavailable().isEmpty());
+        for (const auto lock : {img::LockPixels, img::LockAll}) {
+            s->doc().layer(source).locks = lock;
+            emit s->layersChanged();
+            QVERIFY(cmd->isEnabled());
+            QTRY_VERIFY(!w.command(QStringLiteral("edit.deleteAndFillSelection"))->isEnabled());
+            QVERIFY(!s->deleteAndFillSelection());
+            bool offered = false;
+            w.setTool(Tool::RectMarquee);
+            for (const auto& item : w.canvasContextItems(QPointF(100, 60)))
+                offered = offered || (item.id == QLatin1String("edit.contentAwareFill") && item.enabled);
+            QVERIFY(offered);
+            const int steps = s->history().index(), layers = s->doc().layerCount();
+            bool refused = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = dynamic_cast<ContentAwareFillDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { d->reject(); });
+                for (auto output : {ContentAwareFillDialog::Output::Current, ContentAwareFillDialog::Output::NewLayer, ContentAwareFillDialog::Output::Duplicate}) {
+                    d->setOutput(output);
+                    QVERIFY(!d->apply());
+                    QVERIFY(d->errorText().startsWith(QStringLiteral("Le calque est verrouillé")));
+                }
+                d->setOutput(ContentAwareFillDialog::Output::NewLayer);
+                refused = true;
+            });
+            cmd->trigger();
+            QVERIFY(refused);
+            QCOMPARE(s->history().index(), steps);
+            QCOMPARE(s->doc().layerCount(), layers);
+        }
         s->doc().layer(source).locks = 0;
+        emit s->layersChanged();
+        QTRY_VERIFY(w.command(QStringLiteral("edit.deleteAndFillSelection"))->isEnabled());
         s->doc().layer(source).groupLocks = img::LockAll; // groupe verrouillé (PhotoCraft #20772)
         QVERIFY(!s->contentAwareFillUnavailable().isEmpty());
         s->doc().layer(source).groupLocks = 0;
