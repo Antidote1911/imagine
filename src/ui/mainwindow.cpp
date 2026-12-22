@@ -6355,7 +6355,7 @@ void MainWindow::revert()
     if (s->path().isEmpty()) return;
     canvas->cancelTransform();
     img::Document doc;
-    if (!readDocument(s->path(), doc, {}, nullptr, prefs_.ignoreRotation)) return;
+    if (!readDocument(s->path(), doc, {}, nullptr, prefs_.ignoreRotation && !s->upright())) return;
     s->replaceDocument(std::move(doc), tr("Version précédente"));
     s->markSaved(s->path());
 }
@@ -6446,7 +6446,7 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
     return true;
 }
 
-bool MainWindow::openFile(const QString& path, const QString& format)
+bool MainWindow::openFile(const QString& path, const QString& format, bool upright)
 {
     if (diagnostics::enabled()) diagnostics::record("file.open.begin", nullptr, nullptr, {{"type", diagnostics::fileType(path)}, {"forced", !format.isEmpty()}});
     const auto finishOpen = qScopeGuard([] { diagnostics::record("file.open.end"); });
@@ -6468,11 +6468,12 @@ bool MainWindow::openFile(const QString& path, const QString& format)
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     } else {
         file.close();
-        if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation)) return false;
+        if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation && !upright)) return false;
         if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
     }
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     session->markSaved(path);
+    session->setUpright(upright);
     layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());

@@ -139,8 +139,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Purge (Undo, Clipboard, Histories, All)
 - Every field in px, %, ° can also be scrubbed: drag on its name, or on the value with the button held (Shift: ten times
   faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft
-- Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`)
-- Preferences: Reset All Warning Dialogs (General), transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
+- Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`).
+  A Customize Toolbar checkbox turns off the letters of hidden extra tools.
+- **Preferences › File Handling › Ignore Rotation Metadata** opens JPEG, PNG and still WebP files without turning them
+  upright. Placed images and Smart Objects are still turned upright.
+- Preferences: Reset All Warning Dialogs (General), transparency checkerboard colours (with hex fields) and size, colour around the image for each screen mode, documents opened
   as tabs or as floating windows; Guides, Grid & Slices › Path (Path Options and width, shared with the path tools' gear)
   and Controls (Control Color); Search Preferences field (pages filtered, suggested settings, Prev and Next with Alt+P
   and Alt+N); Edit › Customize Save Dialog File Formats (the formats Save As and Save a Copy offer, in their order)
@@ -1350,6 +1353,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The default interval is five seconds. The setting also applies to layers, selected pixels and selection outlines.
 - A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it and
   the round widgets to round its corners, with **Alt** for a single rectangle corner.
+- The anchor points you transform can belong to several subpaths, a shape or a vector mask. Rotate and Flip also apply
+  to those points only.
 - With Direct Selection, pick anchor points and choose **Free Transform** (`Ctrl+T`) to transform only those points.
   **Edit › Transform › Again** also works on paths.
 - Select a shape and open **Properties › Appearance › Stroke** to choose a gradient or pattern.

@@ -27138,6 +27138,18 @@ private slots:
         const auto& placed = w.currentSession()->doc().activeLayer()->smart;
         QVERIFY(placed && placed->contents);
         QCOMPARE(QSize(placed->contents->width(), placed->contents->height()), QSize(8, 12));
+        // Le contenu d'un objet lié s'ouvre redressé, comme l'objet ; Version précédente aussi
+        const QString linked = dir.filePath(QStringLiteral("lien.jpg"));
+        QVERIFY(QFile::copy(photo, linked));
+        w.newDocument(40, 40, true);
+        w.placeFile(true, linked);
+        if (w.currentCanvas()->isTransforming()) w.currentCanvas()->commitTransform();
+        w.command(QStringLiteral("layer.smartObjects.editContents"))->trigger();
+        Session* contents = w.currentSession();
+        QCOMPARE(contents->path(), linked);
+        QCOMPARE(QSize(contents->doc().width(), contents->doc().height()), QSize(8, 12));
+        w.command(QStringLiteral("file.revert"))->trigger();
+        QCOMPARE(QSize(contents->doc().width(), contents->doc().height()), QSize(8, 12));
     }
 
     void webpFiles()

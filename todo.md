@@ -7,7 +7,7 @@ Imagine porte PhotoCraft 0.24.6 en C++ 20 et Qt 6. PhotoCraft reste la référen
 réglages, les calculs et l’organisation de l’interface. Voir le [guide de contribution](CONTRIBUTING.md)
 et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
-- Avancement : menus 696/715, outils 72/72.
+- Avancement : menus 696/716, outils 72/72.
 - Les sections 0 et 1 détaillent les écarts de l’interface et du moteur. Les sections 2 et 3
   conservent le catalogue complet, avec `[x]` pour les fonctions disponibles et `[ ]` pour celles à faire.
 - Les sections 4 à 7 couvrent les formats, les autres chantiers et les écarts avec PhotoCraft.
@@ -41,6 +41,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.37.0
 
+- [x] Formes, texte, menus et ouverture de fichiers de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 183.
 - [x] Enregistrement des gestes des panneaux et des outils dans les actions. Vérifications en série 182.
 - [x] Aperçu dans les boîtes de filtre et Flou de tracé à plusieurs tracés. Vérifications en série 181.
 
@@ -5857,7 +5858,20 @@ Dans les autres cas, la première est la table composite.
 - Les commandes de zoom s’enregistrent, comme dans PhotoCraft. Un changement de mode joué par une action ne pose plus de question.
 - Une étape s’écrit en évènement Photoshop si elle se relit à l’identique ; sinon elle reste propre à Imagine et le panneau la
   signale. Aucun évènement n’a été vérifié dans Photoshop.
-- Contrôle : @@CONTROLE@@
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent, avec la série 183 (703 essais). Vérification mémoire à faire.
+
+**Série 183.** Changements de PhotoCraft jusqu’à `f304dd26bf` : formes, transformations, texte, menus et fichiers.
+
+- Transformation des points (#16902) : ancres de plusieurs sous-tracés, d’une forme ou d’un masque vectoriel. Rotation et
+  Symétrie s’y limitent.
+- Texte : hauteur de la zone d’un texte de point (#20136), clic entre les lettres d’un texte importé (#25623), Coller pendant
+  la saisie (#18977). Texte vertical, exposant et vrai PSD de Photoshop non essayés.
+- Propriétés : Entrée dans un champ ne valide plus la boîte de transformation (#18645).
+- Menus contextuels des formes et de l’Ellipse (#13705, #13706), des outils de sélection (#17084, « Remplissage IA… » grisé).
+- Préférences : champs hexadécimaux du damier (#26402), « Ignorer les métadonnées de rotation » (#25913). Le contenu d’un objet
+  dynamique lié s’ouvre toujours redressé, sinon l’enregistrer tournerait l’objet placé.
+- Barre d’outils : pastilles grises (#18311), lettres des outils supplémentaires masqués (#12594).
+- Contrôle : voir la série 182.
 
 ### PSD et PSB, ce qui reste
 
@@ -6054,7 +6068,7 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
-- [ ] Porter les changements de PhotoCraft de `e6f1498314` à `f304dd26bf` (22 décembre, 25 fusions).
+- [ ] Porter les changements de PhotoCraft de `e6f1498314` à `f304dd26bf` : reste la partie peinture et outils.
 
 Les relevés antérieurs au 20 décembre ont classé environ 1 900 commits de PhotoCraft par domaine. Certains
 ont été écartés sur leur seul titre (moteur interne, modes de couleur, formats ou fonctions absents d’Imagine).

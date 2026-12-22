@@ -295,7 +295,7 @@ void MainWindow::editSmartContents()
             QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » est introuvable.").arg(path));
             return;
         }
-        openFile(path);
+        openFile(path, {}, true);
         return;
     }
     // Déjà ouvert : on y revient

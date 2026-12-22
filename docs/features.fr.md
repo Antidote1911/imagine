@@ -155,8 +155,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
   fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
-- Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`)
-- Préférences : Réinitialiser toutes les boîtes d'avertissement (Général), couleurs et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
+- Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`).
+  Une case de Personnaliser la barre d’outils désactive les lettres des outils supplémentaires masqués.
+- **Préférences › Gestion des fichiers › Ignorer les métadonnées de rotation** ouvre les fichiers JPEG, PNG et WebP fixes
+  sans les redresser. Les images importées et les objets dynamiques restent redressés.
+- Préférences : Réinitialiser toutes les boîtes d'avertissement (Général), couleurs (avec champ hexadécimal) et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
   des documents en onglets ou en fenêtres flottantes ; Repères, grille et tranches › Tracé (Options de tracé et largeur,
   partagées avec l'engrenage des outils de tracé) et Commandes (Couleur des commandes) ; champ Rechercher dans les
   préférences (pages filtrées, réglages proposés, Précédent et Suivant par Alt+P et Alt+N) ; Edition › Personnaliser
@@ -1476,6 +1479,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   vaut aussi pour les déplacements de calques, de pixels sélectionnés et de contours de sélection.
 - Une forme choisie avec Sélection de tracé ou un outil de forme montre son cadre sur l’image. Glissez les poignées
   pour changer sa taille, les pastilles pour arrondir les coins, avec **Alt** pour un seul coin d’un rectangle.
+- Les points d’ancrage à transformer peuvent appartenir à plusieurs sous-tracés, à une forme ou à un masque vectoriel.
+  Rotation et Symétrie s’y limitent aussi.
 - Avec Sélection directe, choisissez des points d’ancrage puis **Transformation manuelle** (`Ctrl+T`) pour ne
   transformer que ces points. **Edition › Transformation › Répéter** s’applique aussi aux tracés.
 - Sélectionnez une forme puis ouvrez **Propriétés › Aspect › Contour** pour choisir un dégradé

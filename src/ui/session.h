@@ -190,6 +190,9 @@ public:
     // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
     void previewDocument(const img::Document& doc);
     void markSaved(const QString& path);
+    // Fichier d'un objet lié : Version précédente le redresse aussi, comme l'objet placé
+    bool upright() const { return upright_; }
+    void setUpright(bool on) { upright_ = on; }
     void setUnsaved(bool on) { setModified(on); } // document fait d'autres (Diviser, Fusionner les couches), ou fermé sans rien perdre
 
     // Image fusionnée de tout le document (RGBA prémultiplié).
@@ -1169,6 +1172,7 @@ private:
     bool vectorMaskEdit_ = false;  // … ceux du masque vectoriel
     int selectedNote_ = -1;
     bool imageAssets_ = false;
+    bool upright_ = false;
     std::vector<uint32_t> selectedSlices_;
     std::optional<QRect> selectedAuto_;
     uint64_t backgroundUid_ = 0; // identifiant de l'ancien arrière-plan, pour Arrière-plan d'après un calque
