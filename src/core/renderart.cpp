@@ -1098,25 +1098,4 @@ Rect composite(Layer& layer, const std::vector<Prim>& prims, Rect clip, const Ma
     return Rect{ux0, uy0, ux1 - ux0, uy1 - uy0};
 }
 
-void compositePreview(uint8_t* rgba, int w, int h, float scale, const std::vector<Prim>& prims)
-{
-    std::vector<Prim> scaled = prims;
-    for (Prim& p : scaled) {
-        p.a = {p.a.first * scale, p.a.second * scale};
-        p.b = {p.b.first * scale, p.b.second * scale};
-        p.ra *= scale, p.rb *= scale;
-        p.soft = std::max(p.soft * scale, 1.0f);
-    }
-    std::vector<std::array<int, 4>> bounds(scaled.size());
-    std::vector<uint32_t> idx;
-    for (size_t k = 0; k < scaled.size(); ++k) {
-        auto b = primBounds(scaled[k]);
-        bounds[k] = {std::max(b[0], 0), std::max(b[1], 0), std::min(b[2], w), std::min(b[3], h)};
-        if (bounds[k][2] > bounds[k][0] && bounds[k][3] > bounds[k][1]) idx.push_back(static_cast<uint32_t>(k));
-    }
-    std::vector<Rgba> paint;
-    rasterTile(scaled, idx, bounds, 0, 0, w, h, paint);
-    for (size_t i = 0; i < paint.size(); ++i) over(paint[i], 1, rgba + i * 4);
-}
-
 } // namespace img::art

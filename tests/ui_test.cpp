@@ -30920,6 +30920,35 @@ private slots:
                 for (int x = 0; x < 300; x += 2) n += l.pixelAt(x, y).a > 0;
             return n;
         };
+        // L'aperçu avec zoom des boîtes de filtre : l'image porte le rendu pendant la boîte, sans état d'historique
+        const auto checkPane = [&](QDialog* d) {
+            const auto before = s->documentBeforeArt();
+            auto* pane = d->findChild<FilterPane*>();
+            auto* well = d->findChild<QWidget*>(QStringLiteral("filterPane"));
+            auto* preview = d->findChild<QCheckBox*>(QStringLiteral("preview"));
+            QVERIFY(pane && well && preview && preview->isChecked());
+            QCOMPARE(pane->zoom(), 1.0);
+            if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) d->grab().save(out + QStringLiteral("/rendu.png"));
+            const int states = s->history().count(), layers = before.layerCount();
+            const QImage drawn = s->render();
+            preview->setChecked(false);
+            const QImage plain = s->render();
+            QVERIFY(plain != drawn);
+            QCOMPARE(s->doc().layerCount(), layers);
+            preview->setChecked(true);
+            QCOMPARE(s->render(), drawn);
+            // Le puits montre l'image rendue, puis celle d'avant tant que la case est tenue
+            pane->fit();
+            QTest::qWait(150);
+            const QImage shown = well->grab().toImage();
+            pane->setComparing(true);
+            QVERIFY(well->grab().toImage() != shown);
+            pane->setComparing(false);
+            QCOMPARE(well->grab().toImage(), shown);
+            d->findChild<QToolButton*>(QStringLiteral("filterPaneIn"))->click();
+            QVERIFY(pane->zoom() > 0.5);
+            QCOMPARE(s->history().count(), states);
+        };
         struct Case {
             const char* id;
             const char* title;
@@ -30932,13 +30961,13 @@ private slots:
             const int layers = s->doc().layerCount();
             const QString title = QString::fromUtf8(c.title);
             auto* timer = new QTimer;
-            QObject::connect(timer, &QTimer::timeout, timer, [timer, title] {
+            QObject::connect(timer, &QTimer::timeout, timer, [&checkPane, timer, title] {
                 if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget()); d && d->windowTitle() == title) {
                     timer->stop();
                     timer->deleteLater();
-                    QVERIFY(d->findChild<QLabel*>(QStringLiteral("renderPreview")));
+                    const auto close = qScopeGuard([d] { d->accept(); });
+                    checkPane(d);
                     if (const char* dir = std::getenv("IMAGINE_CAPTURES")) d->grab().save(QStringLiteral("%1/rendu-%2.png").arg(QLatin1String(dir), title));
-                    d->accept();
                 }
             });
             timer->start(10);
@@ -30951,16 +30980,26 @@ private slots:
         s->doc().addLayer("Groupe");
         s->doc().activeLayer()->group = true;
         const int layers = s->doc().layerCount();
-        auto* timer = new QTimer;
-        QObject::connect(timer, &QTimer::timeout, timer, [timer] {
-            if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget()); d && d->windowTitle() == QStringLiteral("Arbre")) {
-                timer->stop();
-                timer->deleteLater();
-                d->accept();
-            }
-        });
-        timer->start(10);
-        w.command(QStringLiteral("filter.render.tree"))->trigger();
+        const QImage before = s->render();
+        const int states = s->history().count();
+        for (const bool ok : {false, true}) { // Annuler rend l'image et retire le calque de l'aperçu
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, timer, [&, timer, ok] {
+                if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget()); d && d->windowTitle() == QStringLiteral("Arbre")) {
+                    timer->stop();
+                    timer->deleteLater();
+                    const auto close = qScopeGuard([&] { ok ? d->accept() : d->reject(); });
+                    QCOMPARE(s->doc().layerCount(), layers + 1);
+                    checkPane(d);
+                }
+            });
+            timer->start(10);
+            w.command(QStringLiteral("filter.render.tree"))->trigger();
+            if (ok) continue;
+            QCOMPARE(s->doc().layerCount(), layers);
+            QCOMPARE(s->render(), before);
+            QCOMPARE(s->history().count(), states);
+        }
         QCOMPARE(s->doc().layerCount(), layers + 1);
         QCOMPARE(QString::fromStdString(s->doc().activeLayer()->name), QStringLiteral("Arbre"));
     }

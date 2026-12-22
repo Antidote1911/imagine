@@ -725,6 +725,11 @@ public:
     // pixels (groupe, réglage, remplissage, forme, texte) ou si newLayer ; faux si rien n'est dessiné ou si les
     // pixels sont verrouillés
     bool renderArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName, const QString& label);
+    // Aperçu dans l'image pendant la boîte, sans état d'historique : chaque appel repart du document d'avant ; une liste vide le
+    // montre seul, endArtPreview le rend
+    void previewArt(const std::vector<img::art::Prim>& prims, const QString& layerName);
+    void endArtPreview();
+    img::Document documentBeforeArt() const { return artBefore_ ? *artBefore_ : doc_; }
     bool fillShapePixels(const img::Path& shape, const img::ToolColor& color, const img::FillOptions& options, bool antialias, const QString& label);
     // Couleur de fond d'un calque de forme (barre d'options, double-clic sur la vignette)
     void setShapeColor(int i, const img::ToolColor& color);
@@ -1187,6 +1192,13 @@ private:
     };
     std::optional<LayerDrop> dropTarget_;
     std::unique_ptr<img::Document> dropPreview_;
+    struct DrawnArt {
+        img::Rect area{};
+        bool created = false; // sur un nouveau calque
+    };
+    std::optional<DrawnArt> drawArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName);
+    std::unique_ptr<img::Document> artBefore_;
+    DrawnArt artShown_;
     struct Preview {
         img::TileBuffer pixels; // le calque (ou le masque) avant l'aperçu
         img::Rect shown;        // zone modifiée par le dernier aperçu

@@ -97,7 +97,6 @@ std::vector<Prim> pictureFrame(const FrameSpec& spec, Rect canvas);
 // touché (vide si rien n'est dessiné)
 Rect composite(Layer& layer, const std::vector<Prim>& prims, Rect clip, const Mask* selection);
 // Aperçu : les primitives réduites de scale posées sur une image RGBA 8 bits prémultipliée de w × h
-void compositePreview(uint8_t* rgba, int w, int h, float scale, const std::vector<Prim>& prims);
 
 } // namespace art
 } // namespace img

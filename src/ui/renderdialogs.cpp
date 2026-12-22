@@ -1,6 +1,9 @@
 #include "renderdialogs.h"
 
 #include "adjustdialogs.h"
+#include "canvaswidget.h"
+#include "filterpane.h"
+#include "imagepick.h"
 #include "session.h"
 
 #include "core/path.h"
@@ -13,8 +16,6 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
-#include <QLabel>
-#include <QPainter>
 #include <QSettings>
 #include <QSlider>
 #include <QTabWidget>
@@ -32,7 +33,7 @@ void store(const QString& key, const QVariant& v) { QSettings().setValue(QString
 
 img::art::Rgba toRgba(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF()), 1}; }
 
-// La boîte commune : l'aperçu (le document réduit avec le rendu par-dessus) et les onglets
+// La boîte commune : l'aperçu avec zoom des boîtes de filtre, qui montre l'image avec le rendu, et les onglets
 class RenderDialog : public QDialog {
 public:
     RenderDialog(QWidget* parent, Session* session, const QString& title, std::function<std::vector<Prim>()> build)
@@ -42,25 +43,30 @@ public:
     {
         setWindowTitle(title);
         auto* row = new QHBoxLayout(this);
-        preview_ = new QLabel;
-        preview_->setObjectName(QStringLiteral("renderPreview"));
-        preview_->setFixedSize(320, 320);
-        preview_->setAlignment(Qt::AlignCenter);
-        preview_->setStyleSheet(QStringLiteral("background: #282828; border: 1px solid #1e1e1e;"));
-        row->addWidget(preview_, 0, Qt::AlignTop);
+        if (auto* canvas = qobject_cast<CanvasWidget*>(imagepick::view()); canvas && canvas->session() == session) {
+            pane_ = new FilterPane(session, canvas, [session] { return session->documentBeforeArt(); });
+            row->addWidget(pane_, 1);
+            // Un clic sur l'image centre l'aperçu, comme dans les autres boîtes
+            imagepick::attachDrag(this, {[] { return true; }, [this](QPointF p, Qt::KeyboardModifiers) { pane_->centerOn(p); }, [](QPointF) {}, {}, {},
+                                         [cursor = AdjustDialog::locatorCursor()](QPointF) { return cursor; }});
+        }
         auto* right = new QVBoxLayout;
         tabs_ = new QTabWidget;
         right->addWidget(tabs_);
+        preview_ = new QCheckBox(AdjustDialog::tr("Aperçu"));
+        preview_->setObjectName(QStringLiteral("preview"));
+        preview_->setChecked(true);
+        connect(preview_, &QCheckBox::toggled, this, [this] { refresh(); });
+        if (pane_) { // case tenue : l'image sans le rendu, dans la boîte seulement
+            connect(preview_, &QCheckBox::pressed, pane_, [this] { pane_->setComparing(preview_->isChecked()); });
+            connect(preview_, &QCheckBox::released, pane_, [this] { pane_->setComparing(false); });
+        }
+        right->addWidget(preview_);
         auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
         connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
         right->addWidget(box);
         row->addLayout(right);
-        const QImage doc = session->render();
-        scale_ = std::min(1.0, std::min(320.0 / std::max(1, doc.width()), 320.0 / std::max(1, doc.height())));
-        base_ = doc.scaled(std::max(1, static_cast<int>(doc.width() * scale_)), std::max(1, static_cast<int>(doc.height() * scale_)), Qt::IgnoreAspectRatio,
-                           Qt::SmoothTransformation)
-                    .convertToFormat(QImage::Format_RGBA8888_Premultiplied);
         timer_.setSingleShot(true);
         timer_.setInterval(60);
         connect(&timer_, &QTimer::timeout, this, &RenderDialog::refresh);
@@ -130,14 +136,16 @@ public:
     void changed() { timer_.start(); }
     void refresh()
     {
-        QImage im = base_.copy();
-        img::art::compositePreview(im.bits(), im.width(), im.height(), static_cast<float>(scale_), build_());
-        preview_->setPixmap(QPixmap::fromImage(im));
+        timer_.stop();
+        session_->previewArt(preview_->isChecked() ? build_() : std::vector<Prim>{}, layerName_);
     }
     bool exec(const QString& layerName, const QString& label)
     {
+        layerName_ = layerName;
         refresh();
-        if (QDialog::exec() != QDialog::Accepted) return false;
+        const bool ok = QDialog::exec() == QDialog::Accepted;
+        session_->endArtPreview();
+        if (!ok) return false;
         for (const auto& save : saves_) save();
         return session_->renderArt(build_(), false, layerName, label);
     }
@@ -145,10 +153,10 @@ public:
 private:
     Session* session_;
     std::function<std::vector<Prim>()> build_;
-    QLabel* preview_;
+    FilterPane* pane_ = nullptr;
+    QCheckBox* preview_ = nullptr;
+    QString layerName_;
     QTabWidget* tabs_;
-    QImage base_;
-    double scale_ = 1;
     QTimer timer_;
     std::vector<std::function<void()>> saves_;
 };

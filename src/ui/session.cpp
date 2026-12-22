@@ -7203,12 +7203,13 @@ bool Session::addToShapeLayer(const img::Path& shape, img::PathOp op, const QStr
     return true;
 }
 
-bool Session::renderArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName, const QString& label)
+// Pose les primitives sur le calque de pixels actif, sinon sur un nouveau ; rien si elles sortent toutes de l'image
+std::optional<Session::DrawnArt> Session::drawArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName)
 {
-    if (isTransforming() || prims.empty()) return false;
+    if (isTransforming() || prims.empty()) return std::nullopt;
     const img::Layer* active = doc_.activeLayer();
     const bool pixels = active && active->hasPixels() && !active->shape && !active->text;
-    if (pixels && !newLayer && (active->pixelsLocked() || editingMask())) return false;
+    if (pixels && !newLayer && (active->pixelsLocked() || editingMask())) return std::nullopt;
     const auto activeBefore = doc_.active();
     const bool created = newLayer || !pixels;
     if (created) doc_.addLayer(layerName.toStdString());
@@ -7220,10 +7221,35 @@ bool Session::renderArt(const std::vector<img::art::Prim>& prims, bool newLayer,
             doc_.removeLayer(doc_.active());
             doc_.setActive(activeBefore);
         }
-        return false;
+        return std::nullopt;
     }
-    if (created) emit layersChanged();
-    return painted(used, label);
+    return DrawnArt{used, created};
+}
+
+bool Session::renderArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName, const QString& label)
+{
+    const auto drawn = drawArt(prims, newLayer, layerName);
+    if (!drawn) return false;
+    if (drawn->created) emit layersChanged();
+    return painted(drawn->area, label);
+}
+
+void Session::previewArt(const std::vector<img::art::Prim>& prims, const QString& layerName)
+{
+    if (!artBefore_) artBefore_ = std::make_unique<img::Document>(doc_);
+    const img::Rect was = artShown_.area;
+    const bool layered = artShown_.created;
+    doc_ = *artBefore_; // tuiles partagées : sans copie
+    artShown_ = drawArt(prims, false, layerName).value_or(DrawnArt{});
+    if (layered != artShown_.created) emit layersChanged();
+    if (const img::Rect changed = was.united(artShown_.area); !changed.empty()) emit pixelsChanged(toQRect(changed));
+}
+
+void Session::endArtPreview()
+{
+    if (!artBefore_) return;
+    previewArt({}, {});
+    artBefore_.reset();
 }
 
 bool Session::canCombineShapes(bool merge) const
