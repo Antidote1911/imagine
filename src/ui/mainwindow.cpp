@@ -9826,7 +9826,10 @@ void MainWindow::currentChanged()
     showSelectedNote();
     syncArtboardOptions();
     updateProperties();
-    if (CanvasWidget* c = currentCanvas()) c->toolChanged();
+    if (CanvasWidget* c = currentCanvas()) {
+        c->toolChanged();
+        c->takeTextEdit();
+    }
     updateWindowTitle();
     updateStatus();
     updateActions();
@@ -12689,7 +12692,7 @@ bool MainWindow::settleTransforms(CanvasWidget* except)
                 tabs_->setCurrentIndex(i);
                 return false;
             }
-            c->commitText();
+            if (!except || c->session() != except->session()) c->commitText(); // sinon la saisie passe dans la vue active (takeTextEdit)
             c->cancelContentMoveBox(); // la boîte de Transformer en cas de dépôt abandonne le déplacement (PhotoCraft)
         }
     return true;

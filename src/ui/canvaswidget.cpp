@@ -235,6 +235,16 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     });
     connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
     connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
+    // Les autres vues du document montrent le contour du texte en cours
+    connect(this, &CanvasWidget::textEditChanged, this, [this] {
+        if (text_) session_->textView = this;
+        else if (session_->textView == this) session_->textView = nullptr;
+        emit session_->textViewChanged();
+    });
+    connect(this, &CanvasWidget::textLayoutChanged, session_, &Session::textViewChanged);
+    connect(session_, &Session::textViewChanged, this, [this] {
+        if (!text_) update();
+    });
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::paintTargetChanging, this, [this] {
         cancelContentMoveBox(); // invalide aussi un calcul d'aperçu encore en cours

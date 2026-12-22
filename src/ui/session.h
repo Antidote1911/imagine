@@ -1164,7 +1164,10 @@ public:
     // calques qui le couvrent agissent (PhotoCraft #17296)
     img::Document contentAwareDocument(QRect dst, const QImage& scaled, img::Rgba8 background) const;
 
+    QPointer<QObject> textView; // la vue (CanvasWidget) où l'on tape du texte, une seule par document
+
 signals:
+    void textViewChanged(); // elle a changé, ou son texte
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
     void pixelsChanged(const QRect& r);
     void firstLayerEffect(uint64_t uid);

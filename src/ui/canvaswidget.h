@@ -160,6 +160,7 @@ public:
     QSize perspectiveSize() const;
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
+    void takeTextEdit(); // reprend la saisie commencée dans une autre vue du même document
     QString infoHint() const; // aide de l'outil actif dans le panneau Informations
     QRectF textEditRect() const;  // étendue du texte en cours de saisie, dans la vue (vide sans saisie)
     std::pair<const void*, int> textEditContext() const; // le calque de texte saisi : un changement replace la barre des tâches
@@ -795,6 +796,7 @@ private:
     bool textKey(QKeyEvent* e);
     bool textOverride(QKeyEvent* e) const;
     void startText(img::TextContent t, int layer, bool isNew, int caret);
+    CanvasWidget* textView() const; // la vue de ce document où l'on tape, s'il y en a une
     void textEdited(); // après une modification du texte : mise en page et calque
     void pushTextUndo(); // avant une modification
     void insertText(const QString& s, bool typed = false);

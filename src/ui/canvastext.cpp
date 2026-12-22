@@ -869,6 +869,30 @@ void CanvasWidget::textEdited()
     update();
 }
 
+CanvasWidget* CanvasWidget::textView() const { return qobject_cast<CanvasWidget*>(session_->textView.data()); }
+
+// Une autre vue du même document devient active : la saisie en cours y continue, avec le clavier (PhotoCraft #16897)
+void CanvasWidget::takeTextEdit()
+{
+    CanvasWidget* from = textView();
+    if (!from || from == this || !from->text_ || text_) return;
+    text_ = std::exchange(from->text_, std::nullopt);
+    textLayout_ = std::exchange(from->textLayout_, nullptr);
+    from->closeGlyphAlternates();
+    from->caretTimer_.stop();
+    from->setAttribute(Qt::WA_InputMethodEnabled, false);
+    if (from->drag_ == Drag::TextSelect || from->drag_ == Drag::TextFrame) from->drag_ = Drag::None;
+    setAttribute(Qt::WA_InputMethodEnabled, true);
+    setFocus();
+    caretOn_ = true;
+    caretTimer_.start(530);
+    showTextOptions();
+    emit from->textEditChanged();
+    emit textEditChanged();
+    from->update();
+    update();
+}
+
 void CanvasWidget::commitText()
 {
     if (!text_) return;
@@ -1650,10 +1674,14 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             p.restore();
         }
     }
-    if (!text_ || !textLayout_) return;
-    const QTransform m = textToWidget();
+    // Une autre vue du document tient la saisie : celle-ci en montre le voile et le contour seulement (PhotoCraft #16897)
+    const CanvasWidget* from = text_ ? this : textView();
+    if (!from || !from->text_ || !from->textLayout_) return;
+    const bool own = from == this;
+    const TextEdit& edit = *from->text_;
+    const QTransform m = matrixOf(edit.t) * QTransform(zoom_, 0, 0, zoom_, offset_.x(), offset_.y());
     p.save();
-    if (text_->mask) {
+    if (edit.mask) {
         // Ne calculer que la partie exposée, au zoom courant. Les glyphes découpent
         // le voile et laissent voir le canevas d’origine, même sur un fond transparent.
         const QRect area = picture.document.toAlignedRect().intersected(exposed);
@@ -1679,15 +1707,15 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             v.translate(-area.topLeft());
             v.setTransform(m, true);
             const QColor black(Qt::black);
-            paintText(v, text_->t, *textLayout_, &black);
+            paintText(v, edit.t, *from->textLayout_, &black);
             v.end();
             p.drawImage(area.topLeft(), veil);
         }
     }
     p.setTransform(m, true);
-    const auto& layout = familyPreview_.layout ? *familyPreview_.layout : *textLayout_;
+    const auto& layout = own && familyPreview_.layout ? *familyPreview_.layout : *from->textLayout_;
     // Sélection du texte
-    const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
+    const int a = own ? std::min(edit.anchor, edit.caret) : 0, b = own ? std::max(edit.anchor, edit.caret) : 0;
     for (const QPolygonF& r : textRangeShapes(layout, a, b)) {
         QPainterPath area;
         area.addPolygon(r);
@@ -1697,13 +1725,13 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     QPen thin(QColor(0, 0, 0), 0);
     thin.setCosmetic(true);
     // Cadre du texte de paragraphe, ou ligne de base du texte de point
-    if (text_->t.box) {
+    if (edit.t.box) {
         thin.setStyle(Qt::DashLine);
         p.setPen(thin);
         p.setBrush(Qt::NoBrush);
-        if (!text_->t.shape) p.drawRect(QRectF(0, 0, text_->t.boxW, text_->t.boxH)); // la forme : paintTextPath()
+        if (!edit.t.shape) p.drawRect(QRectF(0, 0, edit.t.boxW, edit.t.boxH)); // la forme : paintTextPath()
         thin.setStyle(Qt::SolidLine);
-    } else if (!text_->t.shape) {
+    } else if (!edit.t.shape) {
         thin.setColor(QColor(0, 120, 215));
         p.setPen(thin);
         for (const auto& l : layout.lines) {
@@ -1712,7 +1740,7 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             else p.drawLine(QPointF(l.carets.front(), l.base), QPointF(l.carets.back(), l.base));
         }
     }
-    if (drag_ == Drag::TextFrame || textMoveKeyHeld()) { // le cadre de transformation
+    if (own && (drag_ == Drag::TextFrame || textMoveKeyHeld())) { // le cadre de transformation
         thin.setColor(QColor(0, 120, 215));
         p.setPen(thin);
         p.setBrush(Qt::NoBrush);
@@ -1722,6 +1750,10 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         p.resetTransform();
         for (const QPointF& h : frameHandles(r)) p.fillRect(QRectF(viewRotation().map(m.map(h)) - QPointF(3, 3), QSizeF(6, 6)), QColor(0, 120, 215));
         p.restore();
+    }
+    if (!own) {
+        p.restore();
+        return;
     }
     paintSpelling(p, layout);
     // Point d'insertion : trait sombre bordé de clair, visible sur toutes les couleurs

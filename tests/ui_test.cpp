@@ -25652,6 +25652,99 @@ private slots:
         QVERIFY(floating.isNull());
     }
 
+    // Une fenêtre de document supplémentaire est une toile entière (PhotoCraft #16897) : saisie, Échap, Entrée, menus et
+    // sélecteurs dans la vue cliquée
+    void documentWindowInput()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* first = w.newDocument(200, 150, true);
+        Session* s = first->session();
+        img::Document& d = s->doc();
+        w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
+        CanvasWidget* second = w.currentCanvas();
+        auto* area = w.documentArea();
+        area->floatDocument(second);
+        QTRY_VERIFY(second->isVisible() && second->width() > 100);
+        area->tabs()->setCurrentIndex(area->indexOf(first));
+        QCOMPARE(w.currentCanvas(), first);
+        const auto at = [](CanvasWidget* c, double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        // La saisie commence dans la fenêtre cliquée, avec le clavier ; l'autre vue n'a pas d'éditeur
+        w.setTool(Tool::Type);
+        w.tools().textPrefs.placeholder = false;
+        QTest::mouseClick(second, Qt::LeftButton, {}, at(second, 20, 60));
+        QCOMPARE(w.currentCanvas(), second);
+        QVERIFY(second->isEditingText() && !first->isEditingText());
+        QTRY_VERIFY(second->hasFocus());
+        QTest::keyClicks(second, QStringLiteral("abc"));
+        QCOMPARE(second->editedText(), QStringLiteral("abc"));
+        const int layers = d.layerCount();
+        // Un clic dans l'autre vue y emmène la saisie : un seul éditeur, le même texte, aucune étape de plus
+        const int steps = s->history().index();
+        QTest::mouseClick(first, Qt::LeftButton, {}, at(first, 24, 57));
+        QCOMPARE(w.currentCanvas(), first);
+        QVERIFY(first->isEditingText() && !second->isEditingText());
+        QCOMPARE(first->editedText(), QStringLiteral("abc"));
+        QCOMPARE(s->history().index(), steps);
+        QTRY_VERIFY(first->hasFocus());
+        QTest::keyClick(first, Qt::Key_End);
+        QTest::keyClicks(first, QStringLiteral("d"));
+        // Revenue par son onglet ; Entrée du pavé numérique valide
+        area->tabs()->setCurrentIndex(area->indexOf(second));
+        QCOMPARE(second->editedText(), QStringLiteral("abcd"));
+        QTRY_VERIFY(second->hasFocus());
+        QTest::keyClick(second, Qt::Key_Enter, Qt::KeypadModifier);
+        QVERIFY(!first->isEditingText() && !second->isEditingText());
+        QCOMPARE(d.layerCount(), layers);
+        QCOMPARE(d.activeLayer()->text->text, std::string("abcd"));
+        // Le contour se voit dans l'autre vue pendant un masque de texte
+        w.setTool(Tool::HorizontalTypeMask);
+        const QColor plain = first->grab().toImage().pixelColor(at(first, 180, 10));
+        QTest::mouseClick(second, Qt::LeftButton, {}, at(second, 20, 120));
+        QTest::keyClicks(second, QStringLiteral("x"));
+        QTRY_VERIFY(first->grab().toImage().pixelColor(at(first, 180, 10)) != plain);
+        QTest::keyClick(second, Qt::Key_Period, Qt::ControlModifier); // annule
+        QCOMPARE(first->grab().toImage().pixelColor(at(first, 180, 10)), plain);
+        // Échap au repos : redresse la vue de sa fenêtre seulement, puis désélectionne
+        w.setTool(Tool::RectMarquee);
+        s->selectMask(img::Mask::rect(200, 150, {10, 10, 50, 50}), QStringLiteral("Sélection"));
+        first->setViewAngle(20);
+        second->setViewAngle(30);
+        second->setFocus();
+        QTest::keyClick(second, Qt::Key_Escape);
+        QCOMPARE(second->viewAngle(), 0.0);
+        QCOMPARE(first->viewAngle(), 20.0);
+        QVERIFY(d.hasSelection());
+        QTest::keyClick(second, Qt::Key_Escape);
+        QVERIFY(!d.hasSelection());
+        first->setViewAngle(0);
+        // Clic droit : la vue cliquée devient active, et le menu ou le sélecteur s'ouvre une fois, à son pointeur
+        const auto rightClick = [&](CanvasWidget* c, double x, double y) {
+            const QPoint p = at(c, x, y);
+            QTest::mousePress(c, Qt::RightButton, {}, p);
+            QContextMenuEvent e(QContextMenuEvent::Mouse, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &e);
+            QTest::mouseRelease(c, Qt::RightButton, {}, p);
+        };
+        for (CanvasWidget* c : {first, second}) {
+            for (Tool tool : {Tool::RectMarquee, Tool::Brush, Tool::CustomShape}) {
+                w.setTool(tool);
+                int opened = 0;
+                QTimer closer;
+                connect(&closer, &QTimer::timeout, &w, [&] {
+                    if (QWidget* popup = QApplication::activePopupWidget()) ++opened, popup->close();
+                });
+                closer.start(20);
+                rightClick(c, 100, 100);
+                QTest::qWait(80);
+                QCOMPARE(w.currentCanvas(), c);
+                QCOMPARE(opened, 1);
+            }
+        }
+    }
+
     void newWindowForDocument()
     {
         MainWindow w;
