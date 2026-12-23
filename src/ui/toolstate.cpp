@@ -945,6 +945,7 @@ void ToolState::showTextDefaults(float size)
     text = textDefault;
     text.size = size;
     text.color = toolRgb(foreground, true);
+    text.inks.reset();
     textMixed = {};
     paraMixed = paraChosen = 0;
     keepAllCaps_ = false;
@@ -1007,6 +1008,7 @@ QColor ToolState::textColor() const
 void ToolState::setTextColor(const QColor& c)
 {
     text.color = toolRgb(c, true);
+    text.inks.reset(); // des encres d'un fichier ne valent plus
     chooseText(img::CharPatch::Color);
 }
 

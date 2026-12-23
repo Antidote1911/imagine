@@ -15874,6 +15874,42 @@ private slots:
         QVERIFY(!w.command(QStringLiteral("type.antiAlias.windows"))->isChecked());
     }
 
+    // Deux lettres d'encres différentes, que l'écran montre pareilles : chacune garde les siennes dans un document CMJN
+    void textInks()
+    {
+        img::Document d(120, 80);
+        QVERIFY(img::convertMode(d, img::ColorMode::Cmyk, false, "Fond"));
+        img::TextContent t;
+        t.text = "MM";
+        t.family = QApplication::font().family().toStdString();
+        t.size = 40;
+        t.setInks({.5f, .4f, .2f, 1});
+        img::CharRun run{1, t};
+        run.style.setInks({0, 0, 0, 1});
+        t.runs = {run};
+        t.m = {1, 0, 0, 1, 10, 60};
+        img::Layer l;
+        l.text = std::make_shared<const img::TextContent>(t);
+        l.pixels.setColor(std::make_shared<const img::DocumentColor>(d.color));
+        renderTextLayer(l);
+        int first = 0, second = 0, odd = 0;
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 120; ++x) {
+                float px[5] = {};
+                img::readNative(l.pixels, d.color, {x, y, 1, 1}, px);
+                if (px[4] < .9f) continue;
+                const auto is = [&](const std::array<float, 4>& k) {
+                    return std::equal(k.begin(), k.end(), px, [](float a, float b) { return std::abs(a - b) < .003f; });
+                };
+                ++(is({.5f, .4f, .2f, 1}) ? first : is({0, 0, 0, 1}) ? second : odd);
+            }
+        QVERIFY2(first > 50 && second > 50 && !odd, qPrintable(QStringLiteral("%1 %2 %3").arg(first).arg(second).arg(odd)));
+        ToolState tools;
+        tools.text = t;
+        tools.setTextColor(Qt::red);
+        QVERIFY(!tools.text.inks);
+    }
+
     // Texte dynamique, disposition Bloc (PhotoCraft #16203) : chaque ligne remplit le cadre, à son propre corps
     void dynamicTextBlock()
     {

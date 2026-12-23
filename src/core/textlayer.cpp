@@ -31,7 +31,7 @@ bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
     case CharPatch::Family: return a.family == b.family;
     case CharPatch::FontStyle: return a.style == b.style;
     case CharPatch::Size: return a.size == b.size;
-    case CharPatch::Color: return a.color == b.color;
+    case CharPatch::Color: return a.color == b.color && a.inks == b.inks;
     case CharPatch::Leading: return a.leading == b.leading;
     case CharPatch::Tracking: return a.tracking == b.tracking;
     case CharPatch::Kern: return a.kerning == b.kerning && a.kern == b.kern;
@@ -80,7 +80,7 @@ void CharPatch::apply(CharStyle& to, double scale) const
     if (fields & Family) to.family = value.family;
     if (fields & FontStyle) to.style = value.style;
     if (fields & Size) to.size = back(value.size, to.size);
-    if (fields & Color) to.color = value.color;
+    if (fields & Color) to.color = value.color, to.inks = value.inks;
     if (fields & Leading) to.leading = back(value.leading, to.leading);
     if (fields & Tracking) to.tracking = value.tracking;
     if (fields & Kern) {
@@ -602,14 +602,23 @@ std::vector<uint8_t> encodeText(const TextContent& t)
             }
         }
     }
-    // Texte dynamique : sa présence au bout suffit, les anciens lecteurs l'ignorent
-    if (t.dynamic) {
-        o.push_back(static_cast<uint8_t>(t.dynamic->layout));
-        o.push_back(static_cast<uint8_t>(t.dynamic->position));
-        o.push_back(t.dynamic->reverse ? 1 : 0);
-        putD(o, t.dynamic->wordSpacing);
-        putD(o, t.dynamic->lineSpacing);
+    // Texte dynamique : sa présence au bout suffit, les anciens lecteurs l'ignorent. Les encres le suivent ; sans texte
+    // dynamique, une disposition inconnue (255), que tous les lecteurs écartent, tient sa place
+    const bool inks = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.exactInks() != nullptr; });
+    if (t.dynamic || inks) {
+        const DynamicText d = t.dynamic.value_or(DynamicText{});
+        o.push_back(t.dynamic ? static_cast<uint8_t>(d.layout) : 255);
+        o.push_back(static_cast<uint8_t>(d.position));
+        o.push_back(d.reverse ? 1 : 0);
+        putD(o, d.wordSpacing);
+        putD(o, d.lineSpacing);
     }
+    if (inks)
+        for (const CharRun& r : all) {
+            const auto* k = r.style.exactInks();
+            o.push_back(k ? 1 : 0);
+            for (size_t i = 0; k && i < 4; ++i) putF(o, (*k)[i]);
+        }
     return o;
 }
 
@@ -819,6 +828,16 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         d.layout = static_cast<DynamicText::Layout>(layout);
         d.position = static_cast<DynamicText::Position>(position);
         if (layout <= static_cast<uint8_t>(DynamicText::Layout::Bow) && position <= static_cast<uint8_t>(DynamicText::Position::Below)) t.dynamic = d;
+        const auto inks = [&](CharStyle& c) {
+            if (!u8()) return;
+            std::array<float, 4> k{};
+            for (float& v : k) v = std::clamp(f32(), 0.f, 1.f);
+            c.setInks(k);
+        };
+        if (p < end) {
+            inks(t);
+            for (CharRun& r : t.runs) inks(r.style);
+        }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

@@ -296,6 +296,17 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     if (const E* c = lookup(run, bases, "FillColor"))
         if (const auto rgb = paintColor(c->get("Values"), cmyk))
             for (size_t i = 0; i < 3; ++i) s.color[i] = std::isfinite((*rgb)[i]) ? fromPsdComponent((*rgb)[i]) : 0.f;
+    if (const E* c = lookup(run, bases, "FillColor")) // les encres du fichier restent celles du texte (PhotoCraft)
+        if (const E* list = c->get("Values"); list && list->list() && list->list()->size() == 5) {
+            std::array<float, 4> k{};
+            bool all = true;
+            for (size_t i = 0; i < 4; ++i) {
+                const auto n = (*list->list())[i + 1].number();
+                all = all && n && std::isfinite(*n);
+                if (all) k[i] = std::clamp(static_cast<float>(*n), 0.f, 1.f);
+            }
+            if (all) s.setInks(k);
+        }
     return out;
 }
 
@@ -798,13 +809,17 @@ std::shared_ptr<const E> parseTxt2(const std::vector<Block>& blocks)
 
 // ---------------------------------------------------------------- écriture
 
-E fillColor(const std::array<float, 3>& c)
+// Type et valeurs de la couleur, alpha d'abord : 2 pour des encres, 1 pour du RVB (PhotoCraft fill_color)
+std::pair<E, E> fillColor(const CharStyle& s)
 {
-    return E::list({E::of(1.0), E::of(double{toPsdComponent(c[0])}), E::of(double{toPsdComponent(c[1])}), E::of(double{toPsdComponent(c[2])})});
+    const auto& c = s.color;
+    if (const auto* k = s.exactInks()) return {E::of(2), E::list({E::of(1.0), E::of(double{(*k)[0]}), E::of(double{(*k)[1]}), E::of(double{(*k)[2]}), E::of(double{(*k)[3]})})};
+    return {E::of(1), E::list({E::of(1.0), E::of(double{toPsdComponent(c[0])}), E::of(double{toPsdComponent(c[1])}), E::of(double{toPsdComponent(c[2])})})};
 }
 
 E styleData(const CharStyle& s, int64_t font)
 {
+    const auto [kind, values] = fillColor(s);
     E d = E::dict({{"Font", E::of(font)},
                    {"FontSize", E::of(double{s.size})},
                    {"FauxBold", E::of(s.has(CharStyle::FauxBold))},
@@ -825,7 +840,7 @@ E styleData(const CharStyle& s, int64_t font)
                    {"Ligatures", E::of(s.hasFeature(CharStyle::Liga))},
                    {"DLigatures", E::of(s.hasFeature(CharStyle::Dlig))},
                    {"FillFlag", E::of(true)},
-                   {"FillColor", E::dict({{"Type", E::of(1)}, {"Values", fillColor(s.color)}})}});
+                   {"FillColor", E::dict({{"Type", kind}, {"Values", values}})}});
     for (const auto& [key, bit] : kEngineFeatures)
         if (s.openType & bit) d.set(key, E::of(true));
     return d;
@@ -1166,7 +1181,8 @@ E txt2ObjectFor(const TextContent& t, size_t frame, std::vector<E>& fonts)
                            {"8", E::of(s.tracking)},
                            {"11", E::of(s.kerning == CharStyle::Kerning::Zero || s.kern ? 0 : s.kerning == CharStyle::Kerning::Optical ? 2 : 1)}});
         for (const auto& [key, bit] : kTxt2Features) style.set(key, E::of(bit == CharStyle::Calt || (s.openType & bit) != 0));
-        style.set("53", E::dict({{"99", E::name("SimplePaint")}, {"0", E::dict({{"0", E::of(1)}, {"1", fillColor(s.color)}})}}));
+        const auto [kind, values] = fillColor(s);
+        style.set("53", E::dict({{"99", E::name("SimplePaint")}, {"0", E::dict({{"0", kind}, {"1", values}})}}));
         style.set("85", E::of(static_cast<int64_t>(s.stylisticSets)));
         const auto length = static_cast<int64_t>(toUtf16(std::string_view(text).substr(runs[i].start, end - runs[i].start)).size());
         styles.push_back(E::dict({{"0", E::dict({{"0", E::dict({{"0", E::string("")}, {"6", std::move(style)}})}})}, {"1", E::of(length)}}));

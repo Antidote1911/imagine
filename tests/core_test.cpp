@@ -26791,6 +26791,49 @@ static void testPsdTextPaths()
     CHECK(saved && saved->box && !saved->shape && std::abs(saved->boxW - 200) < 0.01);
 }
 
+// Encres d'un texte : gardées dans le fichier Imagine, le PSD et d'un document CMJN à l'autre (PhotoCraft : la couleur du
+// texte reste dans son modèle, psd/import.rs, psd/build.rs et convert_color)
+static void testTextInks()
+{
+    using namespace img;
+    TextContent t;
+    t.text = "Encres";
+    t.color = {0, 0, 0};
+    t.setInks({.5f, .4f, .3f, 1});
+    CharRun run{3, t};
+    run.style.setInks({0, 0, 0, 1}); // le même noir à l'écran
+    t.runs = {run};
+    const auto raw = encodeText(t);
+    CHECK(decodeText(raw.data(), raw.size()) == t);
+    TextContent plain = t;
+    plain.inks.reset();
+    plain.runs.clear();
+    CHECK(encodeText(plain).size() < raw.size() - 40 && !decodeText(raw.data(), raw.size())->dynamic);
+    CharStyle other = t;
+    other.color = {1, 0, 0};
+    CHECK(!other.exactInks()); // une autre couleur n'a plus ces encres
+
+    Document d(40, 30);
+    CHECK(convertMode(d, ColorMode::Cmyk, false, "Fond"));
+    d.addLayer("Texte");
+    d.layer(d.active()).text = std::make_shared<const TextContent>(t);
+    const Document back = openPsd(savePsd(d));
+    const auto& read = back.layer(back.layerCount() - 1).text;
+    CHECK(read && read->exactInks() && read->runs.size() == 1 && read->runs[0].style.exactInks());
+    if (read && read->exactInks() && read->runs.size() == 1 && read->runs[0].style.exactInks())
+        for (size_t i = 0; i < 4; ++i) {
+            CHECK(std::abs((*read->exactInks())[i] - (*t.exactInks())[i]) < 1e-5f);
+            CHECK(std::abs((*read->runs[0].style.exactInks())[i] - (i == 3 ? 1.f : 0.f)) < 1e-5f);
+        }
+    // Attribuer un autre profil : les encres restent. Vers le RVB, elles donnent la couleur ; de retour en CMJN, elle a les siennes
+    Document assigned = d;
+    CHECK(assignProfile(assigned, IccProfile::builtin("coated-fogra39")));
+    CHECK(assigned.layer(assigned.active()).text->exactInks() && *assigned.layer(assigned.active()).text->exactInks() == *t.exactInks());
+    CHECK(convertMode(d, ColorMode::Rgb, false, "Fond"));
+    CHECK(!d.layer(d.active()).text->inks && d.layer(d.active()).text->runs[0].style.color != d.layer(d.active()).text->color);
+    CHECK(convertMode(d, ColorMode::Cmyk, false, "Fond") && d.layer(d.active()).text->exactInks());
+}
+
 // Texte dynamique (PhotoCraft #16203, #17426) : modèle, clés du PSD et choix des lignes
 static void testDynamicText()
 {
@@ -36280,6 +36323,7 @@ int main()
     testJoinedSubpaths();
     testTextPaths();
     testTextLayers();
+    testTextInks();
     testDynamicText();
     testTextNamesAndScale();
     testTextRanges();

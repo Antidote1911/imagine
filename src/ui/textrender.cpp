@@ -2132,17 +2132,29 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
 
 using TextColors = std::vector<std::array<float, 3>>;
 
-TextColors colorsOf(const img::TextContent& t)
+// Une couleur du texte dans le document : ses encres exactes comptent en CMJN
+struct TextInk {
+    std::array<float, 3> color;
+    std::optional<std::array<float, 4>> inks;
+    TextInk(const img::CharStyle& s, bool cmyk) : color(s.color)
+    {
+        if (const auto* k = cmyk ? s.exactInks() : nullptr) inks = *k;
+    }
+    bool operator==(const TextInk&) const = default;
+};
+
+std::vector<TextInk> colorsOf(const img::TextContent& t, bool cmyk)
 {
-    TextColors colors{t.color};
+    std::vector<TextInk> colors{{t, cmyk}};
     for (const img::CharRun& r : t.runs)
-        if (std::find(colors.begin(), colors.end(), r.style.color) == colors.end()) colors.push_back(r.style.color);
+        if (const TextInk k(r.style, cmyk); std::find(colors.begin(), colors.end(), k) == colors.end()) colors.push_back(k);
     return colors;
 }
 
 // Les couleurs que Qt peint pour celles-ci : les mêmes de 0 à 1. Une couleur au-delà du blanc prend celle qu'on en
-// montre ou, si une autre couleur du texte la porte déjà, une couleur voisine : writeText les reconnaît ainsi une à une
-TextColors paintedColors(const TextColors& colors)
+// montre ou, si une autre couleur du texte la porte déjà, une couleur voisine : writeText les reconnaît ainsi une à une.
+// De même pour des encres différentes qui se montrent pareilles
+TextColors paintedColors(const std::vector<TextInk>& colors)
 {
     TextColors keys(colors.size());
     std::vector<char> beyond(colors.size());
@@ -2156,9 +2168,11 @@ TextColors paintedColors(const TextColors& colors)
     };
     for (size_t i = 0; i < colors.size(); ++i)
         for (size_t k = 0; k < 3; ++k) {
-            keys[i][k] = std::clamp(colors[i][k], 0.f, 1.f);
-            beyond[i] |= keys[i][k] != colors[i][k];
+            keys[i][k] = std::clamp(colors[i].color[k], 0.f, 1.f);
+            beyond[i] |= keys[i][k] != colors[i].color[k];
         }
+    for (size_t i = 0; i < colors.size(); ++i)
+        for (size_t j = 0; j < i; ++j) beyond[i] |= colors[i].inks != colors[j].inks && keys[i] == keys[j];
     for (size_t i = 0; i < colors.size(); ++i) {
         if (!beyond[i] || far(keys[i], i)) continue;
         const std::array<float, 3> shown = keys[i];
@@ -2174,10 +2188,13 @@ TextColors paintedColors(const TextColors& colors)
 
 // Les pixels du texte dans le format du document : la couverture que Qt a peinte, dans la couleur exacte du caractère
 // (PhotoCraft) ; un mélange de deux couleurs et les emoji gardent les 16 bits de l'image
-void writeText(img::Layer& layer, const img::DocumentColor& c, const QImage& im, QPoint origin, const TextColors& real, const TextColors& colors)
+void writeText(img::Layer& layer, const img::DocumentColor& c, const QImage& im, QPoint origin, const std::vector<TextInk>& real, const TextColors& colors)
 {
     std::vector<img::PaintColor> inks;
-    for (const auto& k : real) inks.push_back(img::PaintColor::fromSrgb(c, {k[0], k[1], k[2], 1}));
+    for (const TextInk& k : real) {
+        inks.push_back(img::PaintColor::fromSrgb(c, {k.color[0], k.color[1], k.color[2], 1}));
+        if (k.inks) std::copy(k.inks->begin(), k.inks->end(), inks.back().native.begin());
+    }
     const auto n = static_cast<size_t>(c.format.channels());
     const int w = im.width();
     std::vector<float> px;
@@ -2218,14 +2235,16 @@ void renderTextLayer(img::Layer& layer)
     layer.pixels.setColor(c);
     layer.x = layer.y = 0;
     QPoint o;
-    TextColors real, shown;
-    if (c) real = colorsOf(*layer.text), shown = paintedColors(real);
+    const bool cmyk = c && c->format.mode == img::ColorMode::Cmyk;
+    std::vector<TextInk> real;
+    TextColors shown;
+    if (c) real = colorsOf(*layer.text, cmyk), shown = paintedColors(real);
     std::optional<img::TextContent> keyed;
-    if (shown != real) {
+    if (!std::equal(real.begin(), real.end(), shown.begin(), shown.end(), [](const TextInk& k, const auto& v) { return k.color == v; })) {
         keyed = *layer.text;
-        const auto swap = [&](std::array<float, 3>& k) { k = shown[static_cast<size_t>(std::find(real.begin(), real.end(), k) - real.begin())]; };
-        swap(keyed->color);
-        for (img::CharRun& r : keyed->runs) swap(r.style.color);
+        const auto swap = [&](img::CharStyle& s) { s.color = shown[static_cast<size_t>(std::find(real.begin(), real.end(), TextInk(s, cmyk)) - real.begin())]; };
+        swap(keyed->firstStyle());
+        for (img::CharRun& r : keyed->runs) swap(r.style);
     }
     const QImage im = renderText(keyed ? *keyed : *layer.text, o, nullptr, c != nullptr);
     if (im.isNull()) return;

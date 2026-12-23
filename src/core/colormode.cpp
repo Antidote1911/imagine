@@ -25,12 +25,36 @@ void mapFill(FillContent& f, const ColorMap& m)
     f.color = m(f.color);
     for (auto& s : f.stops) s.second = m(s.second);
 }
-void mapText(TextContent& t, const ColorMap& m)
+// La couleur d'un caractère : ses encres sont converties telles quelles, et gardées en CMJN (PhotoCraft convert_color)
+using TextMap = std::function<void(CharStyle&)>;
+void convertInk(CharStyle& c, const DocumentColor& from, const DocumentColor& to, const PixelMap& map)
 {
-    t.color = m(t.color);
-    for (CharRun& r : t.runs) r.style.color = m(r.style.color);
+    const auto* held = c.exactInks();
+    if (!held && to.format.mode != ColorMode::Cmyk) {
+        c.color = convertColor(c.color, from, to, map);
+        return;
+    }
+    float in[5] = {}, out[5] = {}; // quatre encres et l'opacité
+    if (held && from.format.mode == ColorMode::Cmyk) std::copy(held->begin(), held->end(), in);
+    else {
+        std::array<float, 4> v{c.color[0], c.color[1], c.color[2], 1.f};
+        if (linearLight(from.format))
+            for (size_t i = 0; i < 3; ++i) v[i] = srgbToLinear(v[i]);
+        pixelFromRgba(from.format, v, in, from.cmyk.get());
+    }
+    map(in, out);
+    out[to.format.colors()] = 1.f;
+    const auto v = pixelToRgba(to.format, out, to.cmyk.get());
+    for (size_t i = 0; i < 3; ++i) c.color[i] = unit(linearLight(to.format) ? linearToSrgb(unit(v[i])) : v[i]);
+    c.inks.reset();
+    if (to.format.mode == ColorMode::Cmyk) c.setInks({unit(out[0]), unit(out[1]), unit(out[2]), unit(out[3])});
 }
-void mapLayer(Layer& l, const ColorMap& m)
+void mapText(TextContent& t, const TextMap& m)
+{
+    m(t);
+    for (CharRun& r : t.runs) m(r.style);
+}
+void mapLayer(Layer& l, const ColorMap& m, const TextMap& text)
 {
     if (l.fill) {
         auto f = std::make_shared<FillContent>(*l.fill);
@@ -40,7 +64,7 @@ void mapLayer(Layer& l, const ColorMap& m)
     if (l.stroke) l.stroke->color = m(l.stroke->color);
     if (l.text) {
         auto t = std::make_shared<TextContent>(*l.text);
-        mapText(*t, m);
+        mapText(*t, text);
         l.text = std::move(t);
     }
     if (l.style) {
@@ -53,18 +77,21 @@ void mapLayer(Layer& l, const ColorMap& m)
         l.style = std::move(s);
     }
 }
-void mapColors(Document& doc, const DocumentColor& to, const ColorMap& m)
+void mapColors(Document& doc, const DocumentColor& to, const PixelMap& map)
 {
+    const DocumentColor from = doc.color;
+    const ColorMap m = [&](const Vec3& c) { return convertColor(c, from, to, map); };
+    const TextMap text = [&](CharStyle& c) { convertInk(c, from, to, map); };
     // Un plan de travail et un comptage ne gardent leurs valeurs au-delà du blanc que dans un document RVB 32 bits
     if (!linearLight(to.format) || to.format.mode != ColorMode::Rgb) {
         for (int i = 0; i < doc.layerCount(); ++i)
             if (auto& board = doc.layer(i).artboard) board->color.light.reset();
         for (CountGroup& g : doc.countGroups) g.color.light.reset();
     }
-    for (int i = 0; i < doc.layerCount(); ++i) mapLayer(doc.layer(i), m);
+    for (int i = 0; i < doc.layerCount(); ++i) mapLayer(doc.layer(i), m, text);
     for (auto* list : {&doc.textStyles.character, &doc.textStyles.paragraph})
-        for (TextStyle& s : *list) mapText(s.settings, m);
-    if (!(doc.textStyles.basicParagraph == TextContent{})) mapText(doc.textStyles.basicParagraph, m);
+        for (TextStyle& s : *list) mapText(s.settings, text);
+    if (!(doc.textStyles.basicParagraph == TextContent{})) mapText(doc.textStyles.basicParagraph, text);
 }
 
 // Masques et couches alpha à la profondeur du document
@@ -103,7 +130,7 @@ void convertAll(Document& doc, const DocumentColor& to, const PixelMap& map)
             convertNative(pixels, from, to, map);
             pixels.setColor(to.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(to));
         }
-    mapColors(doc, to, [&](const Vec3& c) { return convertColor(c, from, to, map); });
+    mapColors(doc, to, map);
     for (auto& [i, pixels] : renderings)
         doc.layer(i).fillRendering = std::make_shared<const Layer::FillRendering>(Layer::FillRendering{doc.layer(i).fill, std::move(pixels)});
     doc.color = to;
@@ -350,7 +377,7 @@ bool convertToProfile(Document& doc, const IccProfilePtr& profile, const Convert
         for (int i = 0; i < doc.layerCount(); ++i)
             if (Layer& l = doc.layer(i); l.hasPixels()) convertDithered(l.pixels, from, to, *t, l.x, l.y);
         videoFrames(doc, [&](Plane& p) { convertDithered(p.pixels, from, to, *t, p.x, p.y); });
-        mapColors(doc, to, [&](const Vec3& c) { return convertColor(c, from, to, run); });
+        mapColors(doc, to, run);
         doc.color = to;
     } else convertAll(doc, to, run);
     return true;

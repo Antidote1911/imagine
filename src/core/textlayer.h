@@ -31,6 +31,16 @@ struct CharStyle {
     std::string style;  // style de la police (« Regular », « Bold »…), tel que l'affiche la liste des styles
     float size = 12;    // en points, soit des pixels à 72 ppp
     std::array<float, 3> color{0, 0, 0};
+    // Encres (0 à 1) de cette couleur, telles que le PSD ou une conversion en CMJN les donne : un document CMJN peint
+    // celles-là (PhotoCraft garde la couleur dans son modèle). Elles ne valent que pour rgb : une autre couleur les efface
+    struct Inks {
+        std::array<float, 3> rgb;
+        std::array<float, 4> cmyk;
+        bool operator==(const Inks&) const = default;
+    };
+    std::optional<Inks> inks;
+    const std::array<float, 4>* exactInks() const { return inks && inks->rgb == color ? &inks->cmyk : nullptr; }
+    void setInks(const std::array<float, 4>& cmyk) { inks = Inks{color, cmyk}; }
     enum class Kerning : uint8_t { Metrics, Optical, Zero }; // Métrique, Optique, 0 (ou la valeur kern)
     float leading = 0;         // interlignage en points ; 0 : (Auto), 120 % du corps
     int tracking = 0;          // approche, en millièmes de cadratin
