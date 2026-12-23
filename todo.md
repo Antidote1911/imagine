@@ -6548,6 +6548,10 @@ la 0.37.0.
 - [x] Magnétisme à la sélection en cours, série 216.
 - [x] Filtre Camera Raw : courbe de transfert du document (ProPhoto, Adobe RVB, linéaire), série 217.
 - [x] Tracé de travail non choisi : les outils de tracé le modifient sans le choisir, les commandes le visent quand même, série 219.
+      Contrôle : 894 essais d'interface et `core_test` ; 70 essais de tracés et de formes sous AddressSanitizer.
+- [ ] Tracé de travail, écarts restants : la Plume qui en reprend un bout le choisit dès la reprise (PhotoCraft, à la fin du
+      dessin) ; devant un calque de forme actif, Imagine vise la forme avant le tracé de travail (PhotoCraft fait l'inverse) ;
+      Fusionner les composants avec la Plume sur un tracé de travail caché.
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
       clavier pilotés, pression du stylet, `ui.set`.
