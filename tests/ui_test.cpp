@@ -48725,6 +48725,103 @@ private slots:
         QCOMPARE(Preferences::load().recentFiles, 20);
     }
 
+    // Gestion des fichiers › La liste des fichiers récents contient : un entier de 0 à 100, l'alerte sinon (PhotoCraft #25911)
+    void recentFilesPreference()
+    {
+        const QString key = QStringLiteral("prefs/recentFiles");
+        const QVariant was = QSettings().value(key);
+        const auto restore = qScopeGuard([&] { was.isValid() ? QSettings().setValue(key, was) : QSettings().remove(key); });
+        QSettings().setValue(key, 20);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* command = w.command(QStringLiteral("edit.preferences.fileHandling"));
+        QVERIFY(command);
+        const QString closest = QStringLiteral("Un entier compris entre 0 et 100 est requis. La valeur la plus proche a été insérée.");
+        const QString previous = QStringLiteral("Saisie numérique incorrecte. Un entier compris entre 0 et 100 est requis. La dernière valeur valide a été rétablie.");
+        // La boîte ouverte ; rend vrai si Entrée l'a fermée par OK
+        const auto with = [&](const std::function<void(QDialog*, QSpinBox*)>& work) {
+            bool ran = false, open = true;
+            QTimer::singleShot(0, &w, [&] {
+                QPointer<QDialog> dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] {
+                    open = dlg && dlg->isVisible();
+                    if (open) dlg->reject();
+                });
+                auto* field = dlg->findChild<QSpinBox*>(QStringLiteral("prefsRecentFiles"));
+                QVERIFY(field);
+                dlg->activateWindow();
+                field->setFocus();
+                QTRY_VERIFY(field->hasFocus());
+                work(dlg, field);
+                ran = true;
+            });
+            command->trigger();
+            return ran && !open;
+        };
+        const auto type = [](QSpinBox* field, const QString& text) {
+            field->window()->activateWindow();
+            field->setFocus();
+            QTRY_VERIFY(field->hasFocus());
+            field->selectAll();
+            QTest::keyClicks(field, text);
+        };
+        const auto alert = [](QDialog* dlg) { return dlg->findChildren<QMessageBox*>(QStringLiteral("prefsNumberAlert")); };
+        QVERIFY(!with([&](QDialog*, QSpinBox* field) {
+            for (const auto& [typed, text] : {std::pair{"1a.0", "10"}, {"7.5", "75"}, {"7,5", "75"}, {"-5", "-5"}, {"x", "-5"}, {"1-2", "12"}}) {
+                type(field, QLatin1String(typed));
+                QCOMPARE(field->text(), QLatin1String(text));
+            }
+            // Le texte collé aussi
+            field->selectAll();
+            QApplication::clipboard()->setText(QStringLiteral("4 b2"));
+            QTest::keyClick(field, Qt::Key_V, Qt::ControlModifier);
+            QCOMPARE(field->text(), QStringLiteral("42"));
+        }));
+        for (const Qt::Key leave : {Qt::Key_Tab, Qt::Key_Return}) {
+            QVERIFY(!with([&](QDialog* dlg, QSpinBox* field) {
+                type(field, QStringLiteral("55"));
+                QTest::keyClick(field, Qt::Key_Tab);
+                QCOMPARE(field->value(), 55);
+                QVERIFY(alert(dlg).isEmpty());
+                struct Entry {
+                    const char* typed;
+                    int kept;
+                    QString text;
+                };
+                for (const Entry& e : {Entry{"101", 100, closest}, Entry{"99999999999999", 100, closest}, Entry{"-5", 0, closest}, Entry{"", 0, previous}, Entry{"-", 0, previous}}) {
+                    type(field, QLatin1String(e.typed));
+                    if (!*e.typed) QTest::keyClick(field, Qt::Key_Backspace);
+                    QCOMPARE(field->text(), QLatin1String(e.typed));
+                    QTest::keyClick(field, leave);
+                    QTRY_VERIFY2(alert(dlg).size() == 1, qPrintable(QStringLiteral("« %1 », touche %2, texte %3").arg(QLatin1String(e.typed)).arg(int(leave)).arg(field->text())));
+                    QTest::qWait(20);
+                    QCOMPARE(alert(dlg).size(), qsizetype(1)); // une seule alerte
+                    QMessageBox* box = alert(dlg).front();
+                    QCOMPARE(box->text(), e.text);
+                    QCOMPARE(box->windowTitle(), QStringLiteral("Préférences"));
+                    QCOMPARE(box->icon(), QMessageBox::Critical);
+                    box->accept();
+                    QTRY_VERIFY(alert(dlg).isEmpty());
+                    QVERIFY(dlg->isVisible());
+                    QCOMPARE(field->value(), e.kept);
+                    QCOMPARE(field->text(), QString::number(e.kept));
+                }
+            }));
+        }
+        QCOMPARE(Preferences::load().recentFiles, 20);
+        // Un nombre permis : Entrée va jusqu'à OK
+        for (const int count : {0, 55}) {
+            QVERIFY(with([&](QDialog* dlg, QSpinBox* field) {
+                type(field, QString::number(count));
+                QTest::keyClick(field, Qt::Key_Return);
+                QVERIFY(alert(dlg).isEmpty());
+            }));
+            QCOMPARE(Preferences::load().recentFiles, count);
+        }
+    }
+
     void checkerboardPreference()
     {
         Preferences p;

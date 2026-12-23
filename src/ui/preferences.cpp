@@ -25,6 +25,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -94,6 +95,90 @@ QSpinBox* spin(int min, int max, int value)
     s->setValue(value);
     return s;
 }
+
+// Un nombre entier : la frappe ne prend que des chiffres et un moins en tête, une touche refusée ne touche pas à la
+// sélection. En quittant le champ, une valeur hors limites devient la plus proche et un champ sans nombre reprend la
+// précédente, avec une alerte ; Entrée laisse alors les Préférences ouvertes (PhotoCraft #25911).
+class WholeField final : public QSpinBox {
+public:
+    WholeField(int min, int max, int value)
+    {
+        setRange(min, max);
+        setValue(value);
+        setKeyboardTracking(false);
+    }
+
+protected:
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        // Le texte collé perd aussi ce qui n'est pas un nombre
+        QString kept;
+        int at = 0;
+        for (qsizetype i = 0; i < text.size(); ++i) {
+            const QChar c = text[i];
+            if (!(c >= QLatin1Char('0') && c <= QLatin1Char('9')) && !(c == QLatin1Char('-') && kept.isEmpty())) continue;
+            kept += c;
+            if (i < pos) ++at;
+        }
+        if (kept != text) {
+            text = kept;
+            pos = at;
+        }
+        bool ok = false;
+        const int number = kept.toInt(&ok);
+        return ok && number >= minimum() && number <= maximum() ? QValidator::Acceptable : QValidator::Intermediate;
+    }
+    void focusOutEvent(QFocusEvent* event) override
+    {
+        submit();
+        QSpinBox::focusOutEvent(event);
+    }
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            if (submit()) QSpinBox::keyPressEvent(event);
+            else event->accept();
+            return;
+        }
+        const QString typed = event->text();
+        if (typed.size() == 1 && typed[0].isPrint() && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+            const QLineEdit* edit = lineEdit();
+            const int start = edit->hasSelectedText() ? edit->selectionStart() : edit->cursorPosition();
+            const QString rest = edit->hasSelectedText() ? edit->text().mid(edit->selectionEnd()) : edit->text().mid(start);
+            const bool digit = typed[0] >= QLatin1Char('0') && typed[0] <= QLatin1Char('9');
+            if (!digit && !(typed[0] == QLatin1Char('-') && start == 0 && !rest.startsWith(QLatin1Char('-')))) {
+                event->accept();
+                return;
+            }
+        }
+        QSpinBox::keyPressEvent(event);
+    }
+
+private:
+    // Faux quand une alerte s'ouvre
+    bool submit()
+    {
+        if (!lineEdit()->isModified()) return true;
+        lineEdit()->setModified(false);
+        bool number = false;
+        const double typed = lineEdit()->text().toDouble(&number); // une longue suite de chiffres reste un nombre
+        const int kept = number ? static_cast<int>(std::clamp(typed, double(minimum()), double(maximum()))) : value();
+        setValue(kept);
+        lineEdit()->setText(textFromValue(kept)); // setValue ne réécrit pas une valeur inchangée
+        if (number && typed == kept) return true;
+        const QString text = (number ? QCoreApplication::translate("Preferences", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                     : QCoreApplication::translate("Preferences", "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie."))
+                                 .arg(minimum()).arg(maximum());
+        QTimer::singleShot(0, this, [this, text] {
+            if (!window()->isVisible()) return;
+            auto* box = new QMessageBox(QMessageBox::Critical, QCoreApplication::translate("Preferences", "Préférences"), text, QMessageBox::Ok, window());
+            box->setObjectName(QStringLiteral("prefsNumberAlert"));
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+        });
+        return false;
+    }
+};
 
 QWidget* page(std::initializer_list<QWidget*> parts)
 {
@@ -754,8 +839,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Journal de l'historique"), logBox)}));
 
     // Gestion des fichiers
-    auto* recent = spin(0, 100, prefs.recentFiles);
-    recent->setSuffix(QCoreApplication::translate("Preferences", " fichiers"));
+    auto* recent = new WholeField(0, 100, prefs.recentFiles);
+    recent->setObjectName(QStringLiteral("prefsRecentFiles"));
+    auto* recentRow = new QWidget;
+    auto* recentLine = new QHBoxLayout(recentRow);
+    recentLine->setContentsMargins(0, 0, 0, 0);
+    recentLine->addWidget(recent);
+    recentLine->addWidget(new QLabel(QCoreApplication::translate("Preferences", " fichiers")));
+    recentLine->addStretch();
     // Aperçus d'image et compatibilité PSD : les trois choix de PhotoCraft
     const auto askCombo = [](const QString& name, int value) {
         auto* c = new QComboBox;
@@ -774,7 +865,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     ignoreRotation->setObjectName(QStringLiteral("prefsIgnoreRotation"));
     files->addRow(ignoreRotation);
     files->addRow(QCoreApplication::translate("Preferences", "Maximiser la compatibilité PSD :"), maximize);
-    files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recent);
+    files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recentRow);
     auto* noCopy = check(QCoreApplication::translate("Preferences", "Ne pas ajouter « copie » au nom du fichier lors de l'enregistrement d'une copie"), prefs.doNotAppendCopy);
     noCopy->setObjectName(QStringLiteral("prefsDoNotAppendCopy"));
     files->addRow(noCopy);
