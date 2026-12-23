@@ -61596,6 +61596,101 @@ private slots:
         QCOMPARE(d.layer(1).artboard, board.artboard);
     }
 
+    // Outil Déplacement : un appui sur l'étiquette du nom d'un plan de travail sélectionne le plan et l'outil Plan de
+    // travail, qui prend la suite du geste ; la flèche simple sur une zone vide d'un plan (PhotoCraft #25451)
+    void moveToolArtboardLabel()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(600, 400, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        img::Layer child, board;
+        child.depth = 1;
+        child.pixels.fillRect({240, 150, 25, 16}, {125, 0, 0, 255});
+        board.group = true;
+        board.name = "Plan 1";
+        board.artboard = img::Artboard{{210, 120, 120, 80}, img::Artboard::Background::Black};
+        d.restore({child, board}, 0, {});
+        s->commit(QStringLiteral("Plan"));
+        emit s->layersChanged();
+        w.setTool(Tool::Move);
+        w.tools().move = {};
+        w.tools().move.autoSelect = true;
+        auto extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        c->zoomTo(1.0, c->rect().center());
+        const auto at = [&](int x, int y) { return c->fromDoc(QPointF(x, y)).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(c, Qt::LeftButton, mods, a);
+            QMouseEvent move(QEvent::MouseMove, QPointF(b), c->mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &move);
+            QTest::mouseRelease(c, Qt::LeftButton, mods, b);
+        };
+        const QPoint label = at(222, 110);
+        // Un clic : le plan seul sélectionné, l'outil Plan de travail courant, aucune étape d'historique
+        const int before = s->history().index();
+        QCOMPARE(d.active(), 0);
+        QTest::mouseClick(c, Qt::LeftButton, {}, label);
+        QCOMPARE(w.tools().tool, Tool::Artboard);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{1}));
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(d.layer(1).artboard, board.artboard);
+        // Un glisser déplace le plan avec son contenu, comme le glisser de l'étiquette avec l'outil Plan de travail
+        w.setTool(Tool::Move);
+        s->setActiveLayer(0);
+        drag(label, label + QPoint(30, 20));
+        QCOMPARE(w.tools().tool, Tool::Artboard);
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{240, 140, 120, 80}));
+        QCOMPARE(d.layer(0).pixelAt(270, 170).r, 125);
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        QCOMPARE(d.layer(1).artboard, board.artboard);
+        // Maj garde son sens dans l'outil Déplacement ; un plan verrouillé ou masqué n'a pas d'étiquette à presser
+        w.setTool(Tool::Move);
+        s->setActiveLayer(0);
+        QTest::mouseClick(c, Qt::LeftButton, Qt::ShiftModifier, label);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        for (const uint8_t lock : {uint8_t(img::LockPosition), uint8_t(img::LockAll), uint8_t(img::LockAutoNest)}) {
+            d.layer(1).locks = lock;
+            QTest::mouseClick(c, Qt::LeftButton, {}, label);
+            QCOMPARE(w.tools().tool, Tool::Move);
+            d.layer(1).locks = 0;
+        }
+        d.layer(1).visible = false;
+        QTest::mouseClick(c, Qt::LeftButton, {}, label);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        d.layer(1).visible = true;
+        QCOMPARE(d.layer(1).artboard, board.artboard);
+        // Le curseur : la flèche simple sur une zone vide du plan avec la Sélection automatique, la croix de déplacement
+        // sur un calque, hors du plan, sans la Sélection automatique, et quand des pixels sélectionnés se déplaceraient
+        const auto hover = [&](int x, int y) {
+            const QPointF p = c->fromDoc(QPointF(x, y));
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(c, &move);
+            return c->cursor().shape();
+        };
+        s->setActiveLayer(0);
+        QCOMPARE(hover(300, 180), Qt::ArrowCursor);
+        QCOMPARE(hover(250, 155), Qt::BitmapCursor);
+        QCOMPARE(hover(100, 60), Qt::BitmapCursor);
+        w.tools().move.autoSelect = false;
+        QCOMPARE(hover(300, 180), Qt::BitmapCursor);
+        w.tools().move.autoSelect = true;
+        QCOMPARE(hover(300, 180), Qt::ArrowCursor);
+        s->combineSelection(img::Mask::rect(600, 400, {240, 150, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QCOMPARE(hover(300, 180), Qt::BitmapCursor);
+        // Les pixels sélectionnés se déplacent de partout : l'étiquette ne prend pas l'appui
+        QTest::mouseClick(c, Qt::LeftButton, {}, label);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        s->setUnsaved(false);
+    }
+
     void artboardAddBeside()
     {
         MainWindow w;

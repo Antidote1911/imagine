@@ -468,6 +468,7 @@ signals:
     void contentMoveBoxChanged(bool up); // boîte de Transformer en cas de dépôt posée ou retirée
     void rulerMenuRequested(QPoint globalPos);
     void moveToolRequested(); // clic sur la partie vide d’un plan de travail
+    void artboardToolRequested(); // outil Déplacement : appui sur l'étiquette du nom d'un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
 
@@ -689,6 +690,12 @@ private:
     bool sliceDoubleClick(QPointF pos);
     QRect sliceDragRect() const;
     void paintSlices(QPainter& p);
+    // Outil Déplacement : les pixels sélectionnés (ou qui flottent) se déplacent, de n'importe où
+    bool moveTakesPixels() const;
+    // Outil Déplacement : le plan de travail dont l'étiquette du nom prend l'appui en pos, ou -1
+    int moveLabelBoard(QPointF pos) const;
+    bool moveOverEmptyBoard(QPointF pos) const; // zone vide d'un plan de travail, où la sélection automatique ne prend rien
+    bool moveShowsArrow() const;                // la flèche simple de l'outil Déplacement, au dernier point survolé
     // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
     int moveControlAt(QPointF pos) const;
     int moveControl_ = -1; // la poignée appuyée, avant le premier mouvement

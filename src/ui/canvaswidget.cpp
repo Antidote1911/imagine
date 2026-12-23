@@ -1880,6 +1880,7 @@ void CanvasWidget::updateCursorShape()
     } else if (camBox_) {
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (const auto shape = drag_ == Drag::ShapeBox || (drag_ == Drag::None && hover_ && !(held & Qt::ControlModifier)) ? shapeBoxCursor(lastPos_) : std::nullopt) setCursor(*shape);
+    else if (moveShowsArrow()) setCursor(Qt::ArrowCursor);
     else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected) setCursor(QCursor(icons::pixmap(QStringLiteral("move"), 22, Qt::white), 11, 11));
     else if (tools_->tool == Tool::Count) setCursor(countCursor(countAt(lastPos_).has_value(), mods_ & Qt::AltModifier));
     else if (tools_->tool == Tool::Artboard) artboardCursor(lastPos_);
@@ -2363,8 +2364,72 @@ bool CanvasWidget::moveStandIn(Qt::KeyboardModifiers mods) const
 }
 
 // L'appui de l'outil Déplacement
+bool CanvasWidget::moveTakesPixels() const
+{
+    const img::Layer* l = session_->doc().activeLayer();
+    return l && (session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll));
+}
+
+// Un plan masqué, verrouillé ou l'un de plusieurs plans sélectionnés n'a pas d'étiquette à presser : l'outil Déplacement
+// garde ces appuis (PhotoCraft #25451)
+int CanvasWidget::moveLabelBoard(QPointF pos) const
+{
+    const int board = artboardLabelAt(pos);
+    if (board < 0) return -1;
+    const img::Document& doc = session_->doc();
+    const img::Layer& l = doc.layer(board);
+    if (!l.visible || (l.allLocks() & (img::LockAll | img::LockPosition | img::LockAutoNest))) return -1;
+    if (doc.isSelected(board)) {
+        int boards = 0;
+        for (const int i : doc.selectedLayers()) boards += doc.layer(i).artboard ? 1 : 0;
+        if (boards > 1) return -1;
+    }
+    return board;
+}
+
+// Outil Déplacement, Sélection automatique : la flèche simple sur une zone vide d'un plan de travail, où un appui ne
+// déplace rien ; relevé sans touche, sans le cadre des Options de transf. et sans pixels sélectionnés qu'un appui
+// déplacerait (PhotoCraft #25451)
+bool CanvasWidget::moveShowsArrow() const
+{
+    return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && tools_->move.autoSelect && QGuiApplication::keyboardModifiers() == Qt::NoModifier &&
+           !(tools_->move.transformControls && moveControlsRect()) && !moveTakesPixels() && moveOverEmptyBoard(lastPos_);
+}
+
+bool CanvasWidget::moveOverEmptyBoard(QPointF pos) const
+{
+    const img::Document& doc = session_->doc();
+    const QPointF d = toDoc(pos);
+    const int board = img::artboardAt(doc, d.x(), d.y());
+    if (board < 0 || !doc.shown(board)) return false;
+    return session_->layerAt(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))), false) < 0;
+}
+
 void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn)
 {
+    // Un appui sur l'étiquette du nom d'un plan de travail sélectionne le plan et l'outil Plan de travail, qui prend la
+    // suite du geste : un clic sélectionne, un glisser déplace le plan avec son contenu, Alt le copie (PhotoCraft
+    // #25451). Maj et Ctrl gardent leur sens dans l'outil Déplacement ; les pixels sélectionnés se déplacent de partout
+    if (!standIn && !(mods & (Qt::ShiftModifier | Qt::ControlModifier)) && !moveTakesPixels()) {
+        if (const int board = moveLabelBoard(pos); board >= 0) {
+            const img::Document& doc = session_->doc();
+            if (doc.selectedLayers() != std::vector<int>{board}) {
+                const auto before = recorder::picked(doc);
+                session_->setActiveLayer(board);
+                recorder::selection(doc, before);
+            }
+            emit artboardToolRequested();
+            boardMove_ = board;
+            boardMoved_ = {};
+            boardLabel_ = true;
+            boardCopy_ = false;
+            moveBounds_ = doc.layer(board).artboard->rect;
+            pressDoc_ = toDoc(pos);
+            drag_ = Drag::BoardMove;
+            emit toolOptionsChanged();
+            return;
+        }
+    }
     // Options de transf. : une poignée du cadre lance la transformation manuelle, qui prend le geste
     // au premier mouvement (PhotoCraft #25468)
     if (!standIn && tools_->move.transformControls && moveControlAt(pos) >= 0) {
@@ -2376,10 +2441,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     const QPointF d = toDoc(pos);
     const QPoint at(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
     const bool shift = mods & Qt::ShiftModifier;
-    const auto movesPixels = [&] {
-        const img::Layer* l = doc.activeLayer();
-        return l && (doc.hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll));
-    };
+    const auto movesPixels = [&] { return moveTakesPixels(); };
     const auto marquee = [&](bool clears = false) {
         layerMarqueeAdd_ = shift;
         layerMarqueeStandIn_ = standIn;
@@ -4317,6 +4379,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     lastPos_ = pos;
     pressure_ = pressure;
+    // Outil Déplacement : la flèche vient et part avec la zone vide d'un plan de travail ; le curseur d'un repère reste
+    if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
+        cursor().shape() != Qt::SplitVCursor && moveShowsArrow() != (cursor().shape() == Qt::ArrowCursor))
+        updateCursorShape();
     if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     syncObjectFinder();
     updateHoverOutline();
