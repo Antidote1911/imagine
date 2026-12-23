@@ -16447,11 +16447,16 @@ private slots:
         s->doc().layer(1).pixels.fillRect({50, 50, 10, 10}, {0, 0, 0, 255});
         // Vers un autre document : le nom du calque, centré quand il tomberait hors du canevas
         s->setActiveLayer(1);
+        const int originState = s->history().index();
         answer(QStringLiteral("Encre copie"), [](QDialog* d) {
             d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"))->setCurrentIndex(0);
             QCOMPARE(d->findChild<QLineEdit*>(QStringLiteral("duplicateLayerName"))->text(), QStringLiteral("Encre"));
         });
-        QCOMPARE(w.currentSession(), card);
+        // Le document d'origine reste actif et son historique ne bouge pas ; la copie est le calque actif de l'autre (PhotoCraft #14605)
+        QCOMPARE(w.currentSession(), s);
+        QCOMPARE(s->history().index(), originState);
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(card->doc().active(), 1);
         QCOMPARE(card->doc().layerCount(), 2);
         QCOMPARE(card->doc().layer(1).name, std::string("Encre"));
         QCOMPARE(img::contentBounds(card->doc().layer(1)), (img::Rect{15, 10, 10, 10}));
@@ -16506,7 +16511,7 @@ private slots:
             QCOMPARE(board->currentIndex(), 1); // le plan du calque actif de ce document
             board->setCurrentIndex(2);
         });
-        QCOMPARE(w.currentSession(), boards);
+        QCOMPARE(w.currentSession(), s);
         {
             const img::Document& d = boards->doc();
             QCOMPARE(d.layerCount(), 5);
@@ -16534,6 +16539,36 @@ private slots:
         QCOMPARE(img::contentBounds(boards->doc().layer(boards->doc().active())), (img::Rect{50, 50, 10, 10}));
         // Un plan qui n'est plus dans le document : refus
         QVERIFY(!boards->receiveLayers(s->doc(), {}, uint64_t(1) << 60));
+        // Destinations par mode (PhotoCraft #14612) : ni Couleurs indexées, ni Bitmap, ni Multicouche, ni Bichromie ; les
+        // autres documents gardent leur ordre et la copie va dans celui qui est choisi
+        const QString cardTitle = card->title(), boardsTitle = boards->title(), originTitle = s->title(), freshTitle = fresh->title();
+        const img::PixelFormat rgb = card->doc().color.format;
+        for (const img::ColorMode mode : {img::ColorMode::Indexed, img::ColorMode::Bitmap, img::ColorMode::Multichannel, img::ColorMode::Duotone}) {
+            card->doc().color.format = {mode, img::SampleType::U8};
+            answer(QStringLiteral("Encre copie"), [&](QDialog* d) {
+                auto* to = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"));
+                QStringList names;
+                for (int k = 0; k < to->count(); ++k) names << to->itemText(k);
+                QCOMPARE(names, (QStringList{originTitle, freshTitle, boardsTitle, QStringLiteral("Nouveau")}));
+                QCOMPARE(to->currentIndex(), 0); // le document d'origine
+                to->setCurrentIndex(1);
+            });
+            QCOMPARE(w.currentSession(), s);
+            QCOMPARE(card->doc().layerCount(), 2);
+        }
+        QCOMPARE(fresh->doc().layerCount(), 5);
+        for (const img::PixelFormat format : {rgb, img::PixelFormat{img::ColorMode::Grayscale, img::SampleType::U8}, img::PixelFormat{img::ColorMode::Cmyk, img::SampleType::U8},
+                                              img::PixelFormat{img::ColorMode::Lab, img::SampleType::U16}}) {
+            card->doc().color.format = format;
+            answer(QStringLiteral("Encre copie"), [&](QDialog* d) {
+                auto* to = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"));
+                QCOMPARE(to->count(), 5);
+                QCOMPARE(to->itemText(0), cardTitle);
+                to->setCurrentIndex(2);
+            });
+        }
+        card->doc().color.format = rgb;
+        QCOMPARE(fresh->doc().layerCount(), 9);
         for (Session* each : {card, s, fresh, boards}) each->setUnsaved(false);
     }
 

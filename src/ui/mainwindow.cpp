@@ -8464,8 +8464,14 @@ void MainWindow::duplicateLayerDialog()
     auto* document = new QComboBox;
     document->setObjectName(QStringLiteral("duplicateLayerDocument"));
     std::vector<QPointer<Session>> targets;
+    // Les documents sans calques (Couleurs indexées, Bitmap, Multicouche, Bichromie) ne sont pas proposés, le document
+    // d'origine toujours (PhotoCraft #14612)
+    const auto layered = [](const img::Document& d) {
+        const img::ColorMode mode = d.color.format.mode;
+        return mode == img::ColorMode::Rgb || mode == img::ColorMode::Grayscale || mode == img::ColorMode::Cmyk || mode == img::ColorMode::Lab;
+    };
     for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session()) {
+        if (auto* c = canvasAt(k); c && c->session() && (c->session() == s || layered(c->session()->doc()))) {
             targets.emplace_back(c->session());
             document->addItem(c->session()->title());
             if (c->session() == s) document->setCurrentIndex(document->count() - 1);
@@ -8549,9 +8555,7 @@ void MainWindow::duplicateLayerDialog()
         s->duplicateLayer(typed);
         return;
     }
-    if (!target->receiveLayers(s->doc(), typed, artboard->currentData().toULongLong())) return;
-    for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session() == target) tabs_->setCurrentIndex(k);
+    target->receiveLayers(s->doc(), typed, artboard->currentData().toULongLong()); // le document d'origine reste actif (PhotoCraft #14605)
 }
 
 void MainWindow::newHistoryDocument(int index, bool snapshot)
@@ -14068,7 +14072,7 @@ void MainWindow::dropEvent(QDropEvent* e)
         e->setDropAction(Qt::CopyAction);
         e->accept();
         const QPointer<Session> keep = target, source = from->session();
-        // Après le glisser : la copie active l'autre document (comme Dupliquer vers un document)
+        // Après le glisser : la copie active l'autre document
         QTimer::singleShot(0, this, [this, keep, source] {
             if (!keep || !source || !keep->receiveLayers(source->doc(), {})) return;
             for (int k = 0; k < tabs_->count(); ++k)
