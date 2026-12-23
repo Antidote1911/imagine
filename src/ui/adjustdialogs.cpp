@@ -4213,6 +4213,15 @@ void setFillPattern(img::FillContent& f, const img::Pattern& p)
 
 // Même contour dans le panneau Propriétés et la barre contextuelle. L'éditeur travaille sur
 // l'aperçu du trait, jamais sur le fond de la forme. Un seul état d'historique à la validation.
+// Le dégradé en cours de l'outil, linéaire, à 90° et 100 % : celui d'une forme qui n'en a pas (PhotoCraft, default_fill)
+static img::FillContent shapeGradient(const ToolState& tools)
+{
+    img::FillContent f;
+    f.kind = img::FillContent::Kind::Gradient;
+    img::setFillGradient(f, tools.gradient.preset, toolRgb(tools.foreground, true), toolRgb(tools.background, true));
+    return f;
+}
+
 void editShapeStrokePaint(QWidget* parent, Session* session, int index, const ToolState& tools, img::FillContent::Kind kind)
 {
     if (!session || index < 0 || index >= session->doc().layerCount() || session->isTransforming()) return;
@@ -4224,8 +4233,7 @@ void editShapeStrokePaint(QWidget* parent, Session* session, int index, const To
     if (before && before->paint && before->paint->kind == kind) {
         initial = *before->paint;
     } else if (kind == img::FillContent::Kind::Gradient) {
-        initial.kind = kind;
-        initial.stops = {{0, before ? before->color : toolRgb(tools.foreground, true)}, {1, toolRgb(tools.background, true)}};
+        initial = shapeGradient(tools);
     } else {
         setFillPattern(initial, tools.pattern);
     }
@@ -4257,9 +4265,69 @@ void showShapeStrokePaint(QToolButton* button, const img::FillContent& paint)
     button->setIconSize(chip.size());
 }
 
+// « Aucune couleur » : la case barrée
+static void showNoPaint(QToolButton* button)
+{
+    QPixmap none(20, 16);
+    none.fill(Qt::white);
+    QPainter p(&none);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(220, 40, 40), 2));
+    p.drawLine(QPointF(1, 15), QPointF(19, 1));
+    p.end();
+    button->setIcon(QIcon(none));
+    button->setIconSize(none.size());
+    button->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid #888; }"));
+}
+
+// Une forme sans fond garde le sien sous une opacité de fond nulle, comme à la lecture d'un PSD
+void setupShapeFillMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix)
+{
+    const auto& layer = session->doc().layer(index);
+    if (layer.fillOpacity == 0) showNoPaint(button);
+    else if (layer.fill && layer.fill->kind != img::FillContent::Kind::Solid) showShapeStrokePaint(button, *layer.fill);
+    const auto target = [s = QPointer<Session>(session), index, uid = layer.uid]() -> Session* {
+        if (!s || s->isTransforming() || index >= s->doc().layerCount()) return nullptr;
+        const auto& current = s->doc().layer(index);
+        return current.uid == uid && current.shape && current.fill && !current.pixelsLocked() ? s.data() : nullptr;
+    };
+    button->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(button);
+    menu->addAction(QObject::tr("Aucune couleur"), parent, [=] {
+        if (auto* s = target()) s->setShapeFill(index, std::nullopt);
+    })->setObjectName(prefix + QStringLiteral("None"));
+    menu->addAction(QObject::tr("Couleur…"), parent, [=] {
+        auto* s = target();
+        if (!s) return;
+        const QColor c = ColorPickerDialog::getColor(codedColor(s->doc().layer(index).fill->color), parent, QObject::tr("Sélecteur de couleurs (couleur de fond)"), true);
+        if (!c.isValid() || !target()) return;
+        img::FillContent f = *s->doc().layer(index).fill;
+        f.kind = img::FillContent::Kind::Solid;
+        f.color = img::codedRgb(s->docColor(toToolColor(c)));
+        s->setShapeFill(index, std::move(f));
+    })->setObjectName(prefix + QStringLiteral("Solid"));
+    menu->addAction(QObject::tr("Dégradé…"), parent, [=] {
+        auto* s = target();
+        if (!s) return;
+        // L'aperçu change le fond du calque ; un seul état d'historique à la validation
+        const auto before = s->doc().layer(index).fill;
+        const uint8_t opacity = s->doc().layer(index).fillOpacity;
+        if (opacity == 0) s->doc().layer(index).fillOpacity = 255;
+        const bool accepted = editGradientFill(parent, {s, index, false}, before->kind == img::FillContent::Kind::Gradient ? *before : shapeGradient(*tools));
+        if (!target()) return;
+        img::Layer& l = s->doc().layer(index);
+        const auto edited = std::exchange(l.fill, before);
+        l.fillOpacity = opacity;
+        if (accepted) s->setShapeFill(index, *edited);
+        else emit s->pixelsChanged(s->docRect());
+    })->setObjectName(prefix + QStringLiteral("Gradient"));
+    button->setMenu(menu);
+}
+
 void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix)
 {
     const auto& layer = session->doc().layer(index);
+    if (!layer.stroke) showNoPaint(button);
     if (layer.stroke && layer.stroke->paint) showShapeStrokePaint(button, *layer.stroke->paint);
     const auto target = [s = QPointer<Session>(session), index, uid = layer.uid]() -> Session* {
         if (!s || s->isTransforming() || index >= s->doc().layerCount()) return nullptr;

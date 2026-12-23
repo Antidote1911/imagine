@@ -10536,16 +10536,10 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             return ss && index < ss->doc().layerCount() && ss->doc().layer(index).shape ? ss : nullptr;
         };
         std::vector<QWidget*> editors;
-        // Fond : la couleur unie du calque
+        // Fond : couleur, dégradé ou aucun
         const bool solid = l.fill && l.fill->kind == img::FillContent::Kind::Solid;
         auto* fill = chip("shapeTaskBarFill", tr("Définir le type de fond de la forme"), solid ? std::optional(rgb(l.fill->color)) : std::nullopt);
-        connect(fill, &QToolButton::clicked, this, [this, shapeLayer, index] {
-            Session* ss = shapeLayer();
-            if (!ss || !ss->doc().layer(index).fill) return;
-            const QColor picked = ColorPickerDialog::getColor(codedColor(ss->doc().layer(index).fill->color), this, tr("Sélecteur de couleurs (couleur de fond)"), true);
-            if (picked.isValid() && (ss = shapeLayer()))
-                ss->setShapeColor(index, toToolColor(picked));
-        });
+        setupShapeFillMenu(fill, this, s, index, &tools_, QStringLiteral("shapeTaskBarFill"));
         b->addWidget(new QLabel(tr("Fond")));
         b->addWidget(fill);
         // Contour : couleur, dégradé, motif ou aucun, épaisseur, type

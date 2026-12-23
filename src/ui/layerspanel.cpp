@@ -158,11 +158,21 @@ QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side)
         return pm;
     }
     if (layer.shape && layer.fill && layer.vmask) {
-        // Calque de forme : sa forme dans sa couleur, sur damier
+        // Calque de forme : sa forme dans sa couleur, son dégradé ou son motif, sur damier
         const double scale = double(side) / std::max(docW, docH);
         const std::vector<float> cov = layer.vmask->path.empty() ? std::vector<float>(size_t(w) * size_t(h), 1.f) : pathThumb(layer.vmask->path, scale, w, h, area.x, area.y);
         const auto& c = layer.fill->color;
         const QColor color = QColor::fromRgbF(c[0], c[1], c[2]);
+        QImage paint;
+        if (layer.fill->kind != img::FillContent::Kind::Solid) {
+            paint = QImage(w, h, QImage::Format_RGBA8888_Premultiplied);
+            img::FillContent f = *layer.fill;
+            f.dither = false;
+            const img::Rect full = img::fillFrame(layer, area);
+            const auto small = [scale](int v) { return static_cast<int>(std::lround(v * scale)); };
+            const img::Rect frame{small(full.x - area.x), small(full.y - area.y), std::max(1, small(full.w)), std::max(1, small(full.h))};
+            for (int y = 0; y < h; ++y) img::renderFillRow(f, frame, 0, y, w, paint.scanLine(y));
+        }
         QPixmap pm(w, h);
         QPainter p(&pm);
         Checkerboard::current.paint(p, pm.rect());
@@ -171,8 +181,8 @@ QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side)
                 float v = cov[size_t(y) * size_t(w) + size_t(x)];
                 if (layer.vmask->inverted) v = 1 - v;
                 if (v <= 0) continue;
-                QColor k = color;
-                k.setAlphaF(v);
+                QColor k = paint.isNull() ? color : paint.pixelColor(x, y);
+                k.setAlphaF(paint.isNull() ? v : v * k.alphaF());
                 p.fillRect(x, y, 1, 1, k);
             }
         return pm;

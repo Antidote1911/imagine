@@ -1531,7 +1531,7 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
     }
 }
 
-// Aspect d'un calque de forme, comme Photoshop : Fond (couleur), Contour (couleur, dégradé, motif ou aucun, épaisseur), puis le
+// Aspect d'un calque de forme, comme Photoshop : Fond (couleur, dégradé ou aucun), Contour (couleur, dégradé, motif ou aucun, épaisseur), puis le
 // type de trait, l'alignement, les extrémités et les angles. Chaque changement : un état « Modifier le calque de forme »
 void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
 {
@@ -1559,18 +1559,13 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
     };
     const auto rgb = [](const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); };
     auto* row = new QHBoxLayout;
-    // Fond : la couleur unie du calque (un dégradé ou un motif n'a pas de pastille, comme ailleurs dans Imagine)
+    // Fond : couleur, dégradé ou aucun
     auto* fill = new QToolButton;
     fill->setObjectName(QStringLiteral("shapeFillColor"));
     fill->setToolTip(tr("Définir le type de fond de la forme"));
     const bool solid = l.fill->kind == img::FillContent::Kind::Solid;
     swatch(fill, solid ? std::optional(rgb(l.fill->color)) : std::nullopt);
-    connect(fill, &QToolButton::clicked, this, [this, index] {
-        Session* ss = session_;
-        if (!ss || index >= ss->doc().layerCount() || !ss->doc().layer(index).fill) return;
-        const QColor c = ColorPickerDialog::getColor(codedColor(ss->doc().layer(index).fill->color), this, tr("Sélecteur de couleurs (couleur de fond)"), true);
-        if (c.isValid()) ss->setShapeColor(index, toToolColor(c));
-    });
+    setupShapeFillMenu(fill, this, s, index, tools_, QStringLiteral("shapeFill"));
     row->addWidget(fill);
     // Contour : sa peinture et son épaisseur
     auto* stroke = new QToolButton;

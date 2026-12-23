@@ -17164,6 +17164,99 @@ private slots:
         QVERIFY(img::encodeFill(*layer().fill) == fill);
     }
 
+    // Fond d'une forme, dans le panneau Propriétés et la barre contextuelle : aucun, couleur ou dégradé
+    void shapeFillPaint()
+    {
+        MainWindow w;
+        w.resize(1400, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(180, 160, true);
+        Session* s = canvas->session();
+        w.setTool(Tool::Move);
+        img::LiveShape live;
+        live.rect = {20, 20, 110, 90};
+        const int i = s->newShapeLayer(img::livePath(live), {255, 0, 0, 255}, QStringLiteral("Rectangle"), {}, {}, true, live);
+        const auto layer = [&]() -> const img::Layer& { return s->doc().layer(i); };
+        w.tools().foreground = Qt::blue;
+        w.tools().background = Qt::green;
+        using Kind = img::FillContent::Kind;
+        const auto trigger = [&](QWidget* panel, const QString& name) {
+            QAction* action = nullptr;
+            QTRY_VERIFY((action = panel->findChild<QAction*>(name)) && action->isEnabled());
+            action->trigger();
+        };
+        const auto seenColor = [&] { return s->render().pixelColor(60, 60); };
+        const QColor paper = Qt::white;
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(true);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("shape"));
+        QTRY_COMPARE(w.propertiesPanel()->kind(), QStringLiteral("Calque de forme"));
+        for (const auto& [panel, prefix] : {std::pair<std::function<QWidget*()>, QString>{[&] { return static_cast<QWidget*>(w.propertiesPanel()); }, QStringLiteral("shapeFill")},
+                                            {[&] { return static_cast<QWidget*>(w.taskBar()); }, QStringLiteral("shapeTaskBarFill")}}) {
+            const int start = s->history().index();
+            QCOMPARE(seenColor(), QColor(Qt::red));
+            // Aucune couleur : un état, l'image du dessous paraît
+            trigger(panel(), prefix + QStringLiteral("None"));
+            QCOMPARE(s->history().index(), start + 1);
+            QCOMPARE(seenColor(), paper);
+            QTRY_VERIFY(panel()->findChild<QAction*>(prefix + QStringLiteral("None")));
+            trigger(panel(), prefix + QStringLiteral("None")); // déjà fait : pas d'état de plus
+            QCOMPARE(s->history().index(), start + 1);
+            // Dégradé annulé : rien ne change ; validé : celui de l'outil, linéaire à 90°, un état
+            for (bool accept : {false, true}) {
+                bool seen = false;
+                QTimer::singleShot(0, &w, [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    const auto close = qScopeGuard([&] { if (accept) dlg->accept(); else dlg->reject(); });
+                    auto* angle = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("angle"));
+                    QVERIFY(angle);
+                    QCOMPARE(angle->value(), 90.);
+                    angle->setValue(30);
+                    QVERIFY(layer().fill->kind == Kind::Gradient);
+                    QVERIFY(seenColor() != paper); // aperçu
+                    seen = true;
+                });
+                trigger(panel(), prefix + QStringLiteral("Gradient"));
+                QVERIFY(seen);
+                QCOMPARE(s->history().index(), start + 1 + int(accept));
+                if (!accept) QVERIFY(layer().fill->kind == Kind::Solid && layer().fillOpacity == 0);
+            }
+            QVERIFY(layer().fill->kind == Kind::Gradient && layer().fill->angle == 30 && layer().fillOpacity == 255);
+            QCOMPARE(layer().fill->stops.front().second[2], 1.f);
+            QCOMPARE(layer().fill->stops.back().second[1], 1.f);
+            // La vignette du calque montre le dégradé
+            auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+            QVERIFY(list);
+            const auto blue = [&] {
+                const QImage thumb = list->item(0)->data(Qt::DecorationRole).value<QPixmap>().toImage();
+                const QColor c = thumb.pixelColor(thumb.width() / 4, thumb.height() / 2);
+                return c.blue() > 100 && c.red() < 40;
+            };
+            QTRY_VERIFY(blue());
+            if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+                QTest::qWait(300);
+                w.grab().save(out + QStringLiteral("/fond-%1.png").arg(prefix));
+            }
+            // Couleur : le dégradé disparaît
+            QTimer::singleShot(0, [] {
+                auto* dialog = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                dialog->setColor(Qt::yellow);
+                dialog->accept();
+            });
+            trigger(panel(), prefix + QStringLiteral("Solid"));
+            QVERIFY(layer().fill->kind == Kind::Solid);
+            QCOMPARE(seenColor(), QColor(Qt::yellow));
+            QCOMPARE(s->history().index(), start + 3);
+            s->undo();
+            QVERIFY(layer().fill->kind == Kind::Gradient);
+            s->undo();
+            s->undo();
+            QCOMPARE(seenColor(), QColor(Qt::red));
+        }
+    }
+
     // Panneau Propriétés d'un calque de forme : section Aspect (fond, contour, épaisseur, type, alignement, extrémités,
     // angles), chaque changement en un état d'historique
     void propertiesShapeAppearance()

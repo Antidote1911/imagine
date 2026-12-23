@@ -256,6 +256,8 @@ void setFillPattern(img::FillContent& f, const img::Pattern& p);
 // Contour des formes, depuis les propriétés ou les barres d'outils.
 void editShapeStrokePaint(QWidget* parent, Session* session, int index, const ToolState& tools, img::FillContent::Kind kind);
 void showShapeStrokePaint(QToolButton* button, const img::FillContent& paint);
+// Le fond d'un calque de forme, sur un bouton : Aucune couleur, Couleur…, Dégradé… (ce que propose PhotoCraft)
+void setupShapeFillMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix);
 void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix);
 // Egaliser avec une sélection : « la zone sélectionnée uniquement » (false) ou « toute l'image en fonction de
 // la zone sélectionnée » (true)

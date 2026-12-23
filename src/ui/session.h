@@ -777,6 +777,7 @@ public:
     bool fillShapePixels(const img::Path& shape, const img::ToolColor& color, const img::FillOptions& options, bool antialias, const QString& label);
     // Couleur de fond d'un calque de forme (barre d'options, double-clic sur la vignette)
     void setShapeColor(int i, const img::ToolColor& color);
+    void setShapeFill(int layer, std::optional<img::FillContent> fill); // rien : aucune couleur
     // Calque › Masque vectoriel : 0 Tout faire apparaître, 1 Tout masquer, 2 Tracé sélectionné
     bool addVectorMask(int kind);
     void deleteVectorMask();

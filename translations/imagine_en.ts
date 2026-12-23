@@ -25399,6 +25399,10 @@ Do you want to continue?</translation>
         <comment>contraste local</comment>
         <translation>Clarity</translation>
     </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de fond)</source>
+        <translation>Color Picker (Fill Color)</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

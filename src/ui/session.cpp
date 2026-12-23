@@ -8053,6 +8053,22 @@ void Session::setShapeColor(int i, const img::ToolColor& color)
     commit(tr("Modifier le calque de forme"));
 }
 
+void Session::setShapeFill(int i, std::optional<img::FillContent> fill)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).fill || doc_.layer(i).pixelsLocked()) return;
+    img::Layer& l = doc_.layer(i);
+    if (fill ? l.fillOpacity != 0 && img::encodeFill(*fill) == img::encodeFill(*l.fill) : l.fillOpacity == 0) return;
+    // Sans fond, comme à la lecture d'un PSD : une opacité de fond nulle ; un fond choisi la rend
+    if (!fill) l.fillOpacity = 0;
+    else {
+        if (l.fillOpacity == 0) l.fillOpacity = 255;
+        l.fill = std::make_shared<const img::FillContent>(std::move(*fill));
+    }
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Modifier le calque de forme"));
+}
+
 void Session::setFrameStroke(int i, std::optional<img::ShapeStroke> stroke)
 {
     // Barre des tâches du cadre : le contour du cadre choisi seul, pas les options de l'outil Cadre (PhotoCraft #19676)
