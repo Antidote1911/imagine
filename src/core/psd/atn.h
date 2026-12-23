@@ -6,6 +6,7 @@
 #include "../heal.h"
 #include "../perspectivewarp.h"
 #include "../puppet.h"
+#include "../scriptedpattern.h"
 #include "../warp.h"
 
 #include <array>
@@ -154,7 +155,14 @@ struct Op {
         Warp,             // Déformation ; v[0] : WarpStyle, v[1] : 1 vertical, v[2..4] : inflexion et distorsions, v[5] : comme Transform ; text : cadre et grille (warpOp)
         PuppetWarp,       // marionnette ; v[0] : PuppetMode, v[1] : PuppetDensity, v[2] : extension, v[5] : comme Transform ; text : les épingles (puppetOp)
         PerspectiveWarp,  // déformation de perspective ; v[5] : comme Transform ; text : les seize nombres de chaque plan, source puis arrivée
-        Last = PerspectiveWarp
+        PathTransform,    // un tracé, en pixels du document ; v[0..4] : comme Warp, ou v[0] = −1 (une matrice) ; v[5] : PathTarget ; text : voir pathTransformOp
+        GradientEdit,     // calque Dégradé modifié sur l'image ou par ses panneaux ; v[0] : GradientParts ; v[1..4] : début et fin, en pixels du document ; v[5] : 1 un nouveau calque ; text : le dégradé (encodeFill, base 64)
+        FilterVisible,    // œil d'un filtre dynamique du calque de text (vide : l'actif ; v[3] : son rang) ; v[0] : son rang depuis le bas (−1 : tous), v[2] : 1 affiché
+        QuickSelect,      // Sélection rapide ; v[0] : Combine, v[1] : diamètre, v[2] : 1 tous les calques, 2 contour amélioré ; text : les points (x;y…)
+        ObjectSelect,     // Sélection d'objet ; v[0] : Combine, v[1] : ObjectFlags ; text : le point, le rectangle (gauche;haut;droite;bas) ou le lasso (x;y…)
+        BlendOptions,     // options de fusion avancées du calque actif ; v[0] : couches décochées, v[1] masquage, v[2] : BlendFlags ; text : Fusion si, seize nombres… (blendOptionsOp)
+        ScriptFill,       // Remplir, Motif avec un script ; v[0] : PatternScript, v[1] opacité, v[2] mode, v[3] zones transparentes gardées ; text : le motif, puis ses réglages (scriptFillOp)
+        Last = ScriptFill
     };
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
@@ -163,6 +171,10 @@ struct Op {
     enum WandFlags { AnyPlace = 4, AllLayers = 8, Recorded = 64 };             // pixels non contigus, tous les calques
     enum BucketFlags { Smooth = 1, Scattered = 2, Merged = 4, WithPattern = 8 }; // lissé, non contigus, tous les calques, motif
     // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis
+    enum PathTarget { WorkPath, SavedPath, LayerPath };
+    enum GradientParts { Line = 1, Stops = 2, Ratio = 4, Style = 8, Reversed = 16, Dither = 32, Angle = 64, Scale = 128, Aligned = 256, Offset = 512 };
+    enum ObjectFlags { SampleAll = 1, HardEdge = 2, ObjectSubtract = 4, AtPoint = 8, Lassoed = 16 };
+    enum BlendFlags { Interior = 1, Clipped = 2, Shapes = 4, MaskHides = 8, VectorMaskHides = 16 };
     enum TransformFlags { InPoints = 16, Copy = 32, Outline = 64, MethodShift = 128 }; // ≥ 128 : 1 + Resample
     Kind kind = Kind::SetLayer;
     std::array<double, 6> v{};
@@ -209,6 +221,23 @@ std::optional<img::PuppetWarp> puppet(const Op& o);
 Op planesOp(const std::vector<PerspectivePlane>& planes, int flags);
 std::optional<std::vector<PerspectivePlane>> planes(const Op& o);
 Op pathOp(const Path& p); // Op::SetPath
+// Transformation d'un tracé (PhotoCraft, path.transform) : la matrice, ou la grille warp ; knots : ces points seulement
+struct PathTransform {
+    int target = Op::WorkPath; // Op::PathTarget
+    std::string name;           // celui d'un tracé enregistré
+    std::vector<std::pair<int, int>> knots;
+    std::optional<Homography> matrix;
+    std::optional<img::Warp> warp;
+};
+Op pathTransformOp(const PathTransform& t);
+std::optional<PathTransform> pathTransform(const Op& o); // rien : illisible
+// Des suites de points (x;y…), comme en gardent Op::QuickSelect et Op::ObjectSelect
+std::string pointsText(const std::vector<std::array<double, 2>>& points);
+std::vector<std::array<double, 2>> points(const std::string& text); // vide : illisible
+Op blendOptionsOp(const AdvancedBlending& a);
+std::optional<AdvancedBlending> blendOptions(const Op& o);
+Op scriptFillOp(const ScriptedPattern& fill, const std::string& pattern, double opacity, double mode, bool preserve);
+std::optional<ScriptedPattern> scriptFill(const Op& o); // ses réglages ; le motif : parted(text).first
 std::optional<Path> path(const Op& o);
 // Source d'une opération : « t » la couche ciblée, « m » et son rang une couleur de l'image fusionnée, « c » et son nom une
 // couche alpha

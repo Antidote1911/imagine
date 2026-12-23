@@ -5090,16 +5090,13 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
                      end.advanced != start.advanced || img::encodeStyle(end.style) != img::encodeStyle(start.style))) {
         apply(end);
         s->commit(tr("Style de calque"));
-        // Dans une action : ce que devient le calque, pas les champs de la boîte. Les options de fusion avancées n'ont pas
-        // d'étape : la commande garde alors les siens.
-        if (end.advanced == start.advanced) {
-            auto ops = recorder::look(original, s->doc().layer(i));
-            const bool lit = end.light.angle != start.light.angle || end.light.altitude != start.light.altitude;
-            const auto style = std::ranges::find(ops, img::atn::Op::Kind::Style, &img::atn::Op::kind);
-            if (style != ops.end()) *style = img::atn::styleOp(end.style, lit ? std::optional(end.light) : std::nullopt);
-            else if (lit) ops.push_back(img::atn::styleOp(end.style, end.light));
-            recorder::instead(ops);
-        }
+        // Dans une action : ce que devient le calque, pas les champs de la boîte
+        auto ops = recorder::look(original, s->doc().layer(i));
+        const bool lit = end.light.angle != start.light.angle || end.light.altitude != start.light.altitude;
+        const auto style = std::ranges::find(ops, img::atn::Op::Kind::Style, &img::atn::Op::kind);
+        if (style != ops.end()) *style = img::atn::styleOp(end.style, lit ? std::optional(end.light) : std::nullopt);
+        else if (lit) ops.push_back(img::atn::styleOp(end.style, end.light));
+        recorder::instead(ops);
     } else if (previewed) {
         apply(start);
     }
@@ -8988,7 +8985,9 @@ void MainWindow::fillDialog()
     // Les réglages d'une étape d'action dont la boîte s'ouvre
     static constexpr std::pair<char, Contents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
     auto given = img::atn::op(actionsPanel_->takeSettings());
-    if (given && given->kind != img::atn::Op::Kind::Fill) given.reset();
+    const auto givenScript = given ? img::atn::scriptFill(*given) : std::nullopt;
+    if (givenScript) given->text = img::atn::parted(given->text).first, given->v = {'p', given->v[1], given->v[2], given->v[3]};
+    else if (given && given->kind != img::atn::Op::Kind::Fill) given.reset();
     if (given) {
         for (const auto& [code, what] : kinds)
             if (given->v[0] == code) contents->setCurrentIndex(contents->findData(what));
@@ -9039,12 +9038,12 @@ void MainWindow::fillDialog()
     });
     auto* script = new QCheckBox(tr("Script"));
     script->setObjectName(QStringLiteral("fillScripted"));
-    script->setChecked(fillScripted_);
+    script->setChecked(given ? givenScript.has_value() : fillScripted_);
     auto* scripts = new QComboBox;
     scripts->setObjectName(QStringLiteral("fillScript"));
     for (int i = 0; i < img::kPatternScripts; ++i) scripts->addItem(ScriptedFillDialog::scriptName(static_cast<img::PatternScript>(i)));
-    scripts->setCurrentIndex(fillScript_);
-    scripts->setEnabled(fillScripted_);
+    scripts->setCurrentIndex(givenScript ? static_cast<int>(givenScript->script) : fillScript_);
+    scripts->setEnabled(script->isChecked());
     connect(script, &QCheckBox::toggled, scripts, &QWidget::setEnabled);
     auto* patternLabel = new QLabel(tr("Motif personnalisé :"));
     const auto showOptions = [&] {
@@ -9102,7 +9101,8 @@ void MainWindow::fillDialog()
         fillScript_ = scripts->currentIndex();
     }
     const bool scripted = fillContents_ == Pattern && fillScripted_;
-    // L'étape enregistrée garde les réglages mêmes, sauf ceux que Photoshop n'a pas, un script et un motif qui n'est pas dans la bibliothèque
+    // L'étape enregistrée garde les réglages mêmes, sauf ceux que Photoshop n'a pas et un motif qui n'est pas dans la bibliothèque ;
+    // ceux d'un script viennent de sa boîte, plus bas
     for (const auto& [code, what] : kinds) {
         if (what != fillContents_ || (what == Pattern && (scripted || !PatternLibrary::instance().find(pattern.name)))) continue;
         std::string text = what == Pattern ? pattern.name : std::string();
@@ -9142,14 +9142,20 @@ void MainWindow::fillDialog()
             if (!why.isEmpty()) refuse();
             return;
         }
-        ScriptedFillDialog settings(this, fill.script, pattern, fill.usesPath() && s->hasSelectedPath());
-        if (settings.exec() != QDialog::Accepted) return;
+        ScriptedFillDialog settings(this, fill.script, pattern, fill.usesPath() && s->hasSelectedPath(), givenScript && givenScript->script == fill.script ? &givenScript->values : nullptr);
+        if (settings.exec() != QDialog::Accepted) {
+            actionsPanel_->dropCommand();
+            return;
+        }
         fill.values = settings.values();
         QApplication::setOverrideCursor(Qt::WaitCursor);
         const bool filled = s->fillScripted(pattern, fill, options, tr("Remplir"), &why);
         QApplication::restoreOverrideCursor();
-        if (filled) settings.remember();
-        else if (!why.isEmpty()) refuse();
+        if (filled) {
+            settings.remember();
+            if (PatternLibrary::instance().find(pattern.name))
+                actionsPanel_->recordSettings({img::atn::value(img::atn::scriptFillOp(fill, pattern.name, fillOpacity_, double(chosen), options.preserveTransparency))});
+        } else if (!why.isEmpty()) refuse();
         return;
     }
     s->fill(toToolColor(color), options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
@@ -12412,6 +12418,55 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         s->endTransformPuppet(*warp, method); // sans pixel assez opaque, il rend le calque tel quel
         return meshed;
     }
+    case Kind::PathTransform: {
+        const auto t = img::atn::pathTransform(op);
+        if (!t) return false;
+        const int index = t->target == Op::LayerPath ? Session::kLayerPath : pathNamed(t->target == Op::WorkPath ? std::string() : t->name);
+        const img::Path* path = index == -1 ? nullptr : s->pathAt(index);
+        if (!path) return false;
+        for (const auto& [sub, knot] : t->knots) // un autre tracé peut avoir moins de points
+            if (sub >= static_cast<int>(path->subpaths.size()) || knot >= static_cast<int>(path->subpaths[static_cast<size_t>(sub)].knots.size())) return false;
+        if (t->matrix && !t->matrix->inverted()) return false;
+        if (!s->beginPathTransform(index, t->knots)) return false;
+        const img::Resample method = tools_.transformInterpolation();
+        if (t->warp) {
+            s->endTransformWarp(*t->warp, method, {}, false);
+        } else if (const auto& m = t->matrix->m; m[6] == 0 && m[7] == 0) {
+            const img::Affine a{m[0] / m[8], m[3] / m[8], m[1] / m[8], m[4] / m[8], m[2] / m[8], m[5] / m[8]};
+            s->endTransform(&a, method);
+        } else {
+            s->endTransformProjective(*t->matrix, method);
+        }
+        return true;
+    }
+    case Kind::GradientEdit: {
+        CanvasWidget* c = currentCanvas();
+        return c && c->session() == s && c->playGradient(op);
+    }
+    case Kind::FilterVisible: {
+        const int i = op.text.empty() ? active : layerNamed(op.text, op.v[3]);
+        const int filter = static_cast<int>(op.v[0]);
+        const auto state = [&](const img::SmartObject& sm) { return filter < 0 ? sm.filtersEnabled : sm.filters[static_cast<size_t>(filter)].visible; };
+        if (i < 0 || !d.layer(i).smart || d.layer(i).smart->filters.empty() || filter >= static_cast<int>(d.layer(i).smart->filters.size())) return false;
+        setSmartFilterVisible(i, filter, op.v[2] != 0);
+        return state(*d.layer(i).smart) == (op.v[2] != 0);
+    }
+    case Kind::QuickSelect:
+    case Kind::ObjectSelect: {
+        const bool quick = op.kind == Kind::QuickSelect;
+        if (!CanvasWidget::formatRefusal(quick ? Tool::QuickSelection : Tool::ObjectSelection, d.color.format).isEmpty()) return false;
+        std::vector<QPointF> at;
+        for (const auto& p : img::atn::points(op.text)) at.emplace_back(p[0], p[1]);
+        if (at.empty()) return false;
+        // Sans sélection, Soustraire de la Sélection rapide en commence une (PhotoCraft)
+        const img::Mask::Op how = quick && static_cast<int>(op.v[0]) == Op::Subtract && !d.hasSelection() ? img::Mask::Op::Replace : combine(op.v[0]);
+        const int flags = static_cast<int>(op.v[quick ? 2 : 1]);
+        if (quick) return s->quickSelection(at, static_cast<float>(std::clamp(op.v[1], 1.0, 5000.0)), flags & 1, how, flags & 2);
+        const bool all = flags & Op::SampleAll, hard = flags & Op::HardEdge;
+        if (flags & Op::AtPoint) return s->objectSelectionAt(at.front(), all, how, hard);
+        if (flags & Op::Lassoed) return s->objectSelection(QRect(), at, all, how, flags & Op::ObjectSubtract, hard);
+        return at.size() == 2 && s->objectSelection(QRect(at[0].toPoint(), QSize(qRound(at[1].x() - at[0].x()), qRound(at[1].y() - at[0].y()))), {}, all, how, flags & Op::ObjectSubtract, hard);
+    }
     case Kind::PerspectiveCrop: {
         const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
         const int w = static_cast<int>(op.v[0]), h = static_cast<int>(op.v[1]);
@@ -12791,6 +12846,16 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         s->commit(tr("Options de fusion"));
         return true;
     }
+    case Kind::BlendOptions: {
+        const auto advanced = img::atn::blendOptions(op);
+        if (!advanced || !unlocked(active) || !s->canStyle(active)) return false;
+        const img::Layer& l = d.layer(active);
+        if (*advanced == l.advanced) return true;
+        const auto percent = [](uint8_t v) { return (v * 100 + 127) / 255; };
+        s->setStyleState(active, l.style ? std::optional(*l.style) : std::nullopt, l.blend, percent(l.opacity), percent(l.fillOpacity), d.light, *advanced);
+        s->commit(tr("Options de fusion"));
+        return true;
+    }
     case Kind::LinkLayers: {
         const int other = layerNamed(op.text);
         if (active < 0 || other < 0 || other == active) return false;
@@ -12905,6 +12970,21 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
         s->fill(toToolColor(color), options, tr("Remplir"), pattern);
         return true;
+    }
+    case Kind::ScriptFill: {
+        const auto fill = img::atn::scriptFill(op);
+        const img::Pattern* pattern = PatternLibrary::instance().find(img::atn::parted(op.text).first);
+        if (!fill || !pattern || !currentCanvas() || currentCanvas()->isStroking() || s->severalToFill() || !canPaint(s)) return false;
+        const auto asked = static_cast<img::BlendMode>(static_cast<int>(op.v[2]));
+        if (s->grayTarget() && (op.v[3] != 0 || usableMode(asked, false, false) != asked)) return false;
+        img::FillOptions options;
+        options.opacity = static_cast<float>(op.v[1]) / 100.0f;
+        options.mode = usableMode(asked, !s->grayTarget() && s->targetHasTransparency(), !s->grayTarget());
+        options.preserveTransparency = op.v[3] != 0;
+        QString why;
+        const bool done = s->fillScripted(*pattern, *fill, options, tr("Remplir"), &why);
+        if (!why.isEmpty()) actionsPanel_->setStepRefusal(why);
+        return done;
     }
     case Kind::Select: {
         const auto at = [&](size_t k, int side) { return qRound(length(op.v[k], op.v[5], side)); };

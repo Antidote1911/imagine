@@ -15,6 +15,7 @@
 class ActionsPanel;
 namespace img {
 class Document;
+struct FillContent;
 struct Layer;
 }
 
@@ -36,7 +37,10 @@ void add(const Op& op, Merge merge = Merge::None);
 void command(const char* id, std::vector<std::string> values = {}, bool dialog = false);
 // Comme add ; et la commande de menu en cours s'enregistre comme cette étape, au lieu d'elle et des champs de sa boîte
 void instead(const std::vector<Op>& ops);
-// Ce qui a changé dans l'aspect d'un calque : style, opacité, fond et mode
+// Le calque Dégradé actif, modifié sur l'image ou par ses panneaux, dans son cadre : parts (Op::GradientParts), ou ce qui a
+// changé de before à after
+void gradient(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts = 0);
+// Ce qui a changé dans l'aspect d'un calque : style, opacité, fond, mode et options de fusion avancées
 std::vector<Op> look(const img::Layer& before, const img::Layer& after);
 
 // Un calque par son nom et son rang parmi ceux du même nom, du haut

@@ -45531,6 +45531,279 @@ private slots:
         for (CanvasWidget* c : {canvas, other}) c->session()->setUnsaved(false);
     }
 
+    // Ce que PhotoCraft enregistre et que Photoshop n'a pas toujours dans un .atn : la transformation d'un tracé, le dégradé
+    // modifié sur l'image, l'œil des filtres dynamiques, les sélections intelligentes, les options de fusion avancées, la durée
+    // d'un trait à l'aérographe et les réglages d'un script de Remplir ; rejoués ailleurs, ils rendent la même chose
+    void ownGestureSteps_data()
+    {
+        QTest::addColumn<QString>("part");
+        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script"}) QTest::newRow(part) << QString::fromLatin1(part);
+    }
+    void ownGestureSteps()
+    {
+        QFETCH(QString, part);
+        using Kind = img::atn::Op::Kind;
+        MainWindow w;
+        w.resize(1500, 950);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* panel = w.findChild<ActionsPanel*>();
+        auto* layers = w.findChild<LayersPanel*>();
+        QVERIFY(panel && layers);
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        const auto modal = [&](std::function<void(QDialog*)> fill) {
+            QTimer::singleShot(0, &w, [fill] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    fill(dlg);
+                    dlg->accept();
+                }
+            });
+        };
+        const auto fresh = [&] {
+            CanvasWidget* c = w.newDocument(200, 150, true);
+            Session* s = c->session();
+            s->addLayer();
+            img::Document& d = s->doc();
+            d.layer(1).pixels.fillRect({60, 40, 80, 60}, {200, 30, 30, 255});
+            const auto square = [](double at, double side) {
+                img::Path p;
+                p.subpaths.push_back({true, {img::Knot::corner(at, at), img::Knot::corner(at + side, at), img::Knot::corner(at + side, at + side), img::Knot::corner(at, at + side)}, img::PathOp::Combine});
+                return p;
+            };
+            d.paths.push_back({.name = "Autre", .path = square(5, 20)});
+            d.paths.push_back({.name = "Carré", .path = square(30, 60)});
+            s->notifyPixels(QRect(0, 0, 200, 150));
+            s->setActiveLayer(1);
+            s->commit(QStringLiteral("Départ"));
+            if (part == QLatin1String("filters")) {
+                run("layer.smartObjects.convertToSmartObject");
+                modal([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>()->setValue(4); });
+                run("filter.blur.gaussianBlur");
+                run("image.adjustments.invert");
+            }
+            return c;
+        };
+        CanvasWidget* canvas = fresh();
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Gestes"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        const auto off = qScopeGuard([] { ActionsPanel::setToolRecording(false); });
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        const auto ops = [&] {
+            std::vector<img::atn::Op> out;
+            for (const img::ActionStep& step : steps)
+                for (const auto& op : img::atn::ops(step.values)) out.push_back(op);
+            return out;
+        };
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            QTest::mouseMove(canvas, (from + to) / 2);
+            QTest::mouseMove(canvas, to);
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
+        };
+        int held = 0;
+        if (part == QLatin1String("path")) {
+            w.setTool(Tool::PathSelection);
+            s->setActivePath(1);
+            QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Warp));
+            for (auto& point : w.tools().transform.warp->mesh->points) point[0] += point[1] / 4;
+            canvas->warpChanged();
+            const img::Path before = d.paths[1].path;
+            canvas->commitTransform();
+            QVERIFY(!(d.paths[1].path == before));
+            QVERIFY(canvas->beginTransform());
+            w.tools().transform.scaleX = 0.5;
+            canvas->commitTransform();
+            QCOMPARE(ops().size(), size_t(2));
+            QVERIFY(ops()[0].kind == Kind::PathTransform && ops()[0].v[0] >= 0 && ops()[1].kind == Kind::PathTransform && ops()[1].v[0] == -1);
+            QCOMPARE(QString::fromStdString(steps[0].label), QStringLiteral("Transformer le tracé"));
+            QCOMPARE(QString::fromStdString(steps[0].details.at(0)), QStringLiteral("Nom : Carré"));
+            s->setActivePath(-1);
+        } else if (part == QLatin1String("gradient")) {
+            w.tools().foreground = Qt::black;
+            w.tools().background = Qt::white;
+            w.tools().gradient.classic = false;
+            w.setTool(Tool::Gradient);
+            drag(at(40, 75), at(160, 75)); // un nouveau calque
+            w.tools().foreground = QColor(250, 20, 20);
+            drag(at(160, 75), at(185, 140)); // sa fin
+            QCOMPARE(ops().size(), size_t(2));
+            const img::GradientLine line = img::gradientHandles(*d.activeLayer()->fill, img::fillFrame(*d.activeLayer(), d.bounds()));
+            const QPointF from(at(line.start[0], line.start[1])), way = QPointF(at(line.end[0], line.end[1])) - from;
+            const QPointF aside = QPointF(-way.y(), way.x()) / std::hypot(way.x(), way.y()) * 14; // la bande, hors de la ligne
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, (from + way * 0.3 + aside).toPoint()); // un arrêt de plus
+            QCOMPARE(d.activeLayer()->fill->stops.size(), size_t(3));
+            drag(at(20, 20), at(60, 130)); // redessiné
+            w.tools().gradient.type = img::GradientType::Radial;
+            canvas->liveGradientOptionsEdited(true, false, false);
+            const auto all = ops();
+            QCOMPARE(all.size(), size_t(5));
+            for (const auto& op : all) QCOMPARE(int(op.kind), int(Kind::GradientEdit));
+            QCOMPARE(all[0].v[5], 1.0);
+            QCOMPARE(int(all[3].v[0]), int(img::atn::Op::Line));
+            QCOMPARE(int(all[4].v[0]), int(img::atn::Op::Style));
+        } else if (part == QLatin1String("filters")) {
+            auto* list = layers->findChild<QListWidget*>();
+            const auto eye = [&](const QString& name) {
+                QCoreApplication::processEvents();
+                for (int r = 0; r < list->count(); ++r)
+                    if (list->item(r)->text() == name) {
+                        list->scrollToItem(list->item(r));
+                        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(10, list->visualItemRect(list->item(r)).center().y()));
+                        QCoreApplication::processEvents();
+                        return true;
+                    }
+                return false;
+            };
+            QCOMPARE(d.activeLayer()->smart->filters.size(), size_t(2));
+            QVERIFY(eye(QStringLiteral("Flou gaussien")));
+            QVERIFY(!d.activeLayer()->smart->filters[0].visible);
+            QVERIFY(eye(QStringLiteral("Filtres dynamiques")));
+            QVERIFY(!d.activeLayer()->smart->filtersEnabled);
+            QVERIFY(eye(QStringLiteral("Filtres dynamiques")));
+            const auto all = ops();
+            QCOMPARE(all.size(), size_t(3));
+            QVERIFY(all[0].kind == Kind::FilterVisible && all[0].v[0] == 0 && all[0].v[2] == 0);
+            QVERIFY(all[1].v[0] == -1 && all[1].v[2] == 0 && all[2].v[2] == 1);
+        } else if (part == QLatin1String("quick")) {
+            w.setTool(Tool::QuickSelection);
+            w.tools().quick.op = img::Mask::Op::Replace;
+            w.tools().quick.brush.size = 20;
+            w.tools().quick.allLayers = true;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 70));
+            drag(at(20, 20), at(20, 60), Qt::ShiftModifier);
+            QTest::keyRelease(canvas, Qt::Key_Shift);
+            w.tools().quick.allLayers = false;
+            QCOMPARE(ops().size(), size_t(2));
+            QVERIFY(ops()[0].kind == Kind::QuickSelect && ops()[0].v[1] == 20 && ops()[0].v[2] == 1 && ops()[1].v[0] == img::atn::Op::Add);
+        } else if (part == QLatin1String("object")) {
+            w.setTool(Tool::ObjectSelection);
+            w.tools().object.allLayers = true;
+            w.tools().object.lasso = false;
+            drag(at(45, 25), at(155, 115));
+            QVERIFY(d.hasSelection());
+            w.tools().object.finder = true;
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(100, 70));
+            QTest::keyRelease(canvas, Qt::Key_Alt);
+            w.tools().object.allLayers = false;
+            QCOMPARE(ops().size(), size_t(2));
+            QVERIFY(ops()[0].kind == Kind::ObjectSelect && img::atn::points(ops()[0].text).size() == 2);
+            QVERIFY((int(ops()[1].v[1]) & img::atn::Op::AtPoint) && ops()[1].v[0] == img::atn::Op::Subtract);
+        } else if (part == QLatin1String("blending")) {
+            modal([](QDialog* dlg) {
+                dlg->findChild<QCheckBox*>(QStringLiteral("styleChannel1"))->setChecked(false);
+                dlg->findChild<QCheckBox*>(QStringLiteral("styleAdvanced1"))->setChecked(false);
+                dlg->findChild<BlendIfSlider*>(QStringLiteral("styleBlendIfUnder"))->dragHalf(1, 200, true);
+            });
+            run("layer.layerStyle.blendingOptions");
+            QCOMPARE(int(d.activeLayer()->advanced.excluded), 2);
+            QCOMPARE(ops().size(), size_t(1));
+            QVERIFY(ops()[0].kind == Kind::BlendOptions && !steps[0].hasDialog);
+        } else if (part == QLatin1String("airbrush")) {
+            ActionsPanel::setToolRecording(true);
+            w.setTool(Tool::Brush);
+            w.tools().foreground = QColor(20, 60, 220);
+            auto& b = w.tools().activeBrush();
+            b.size = 24;
+            b.flow = 0.05f;
+            b.buildUp = true;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(30, 30));
+            QTest::qWait(700);
+            QTest::mouseMove(canvas, at(32, 120));
+            QTest::qWait(300);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(32, 120));
+            QTRY_VERIFY(!canvas->isStroking());
+            QCOMPARE(ops().size(), size_t(1));
+            QCOMPARE(int(ops()[0].kind), int(Kind::PaintStroke));
+            held = d.layer(1).pixels.pixel(30, 30).a;
+            QVERIFY(held > d.layer(1).pixels.pixel(31, 75).a + 20); // il s'est accumulé sous l'appui
+            b.buildUp = false; // le trait garde ses réglages
+            b.flow = 1;
+        } else {
+            QSettings().remove(QStringLiteral("fillScript"));
+            QVERIFY(!PatternLibrary::instance().groups().empty());
+            w.tools().pattern = PatternLibrary::instance().groups().front().items.front();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* contents = dlg->findChildren<QComboBox*>().first();
+                contents->setCurrentIndex(contents->findText(QStringLiteral("Motif")));
+                dlg->findChild<QCheckBox*>(QStringLiteral("fillScripted"))->setChecked(true);
+                dlg->findChild<QComboBox*>(QStringLiteral("fillScript"))->setCurrentIndex(0);
+                modal([](QDialog* next) { next->findChild<QDoubleSpinBox*>(QStringLiteral("spacing"))->setValue(6); });
+                dlg->accept();
+            });
+            run("edit.fill");
+            QCOMPARE(steps.size(), size_t(1));
+            QCOMPARE(QString::fromStdString(steps[0].command), QStringLiteral("edit.fill"));
+            QCOMPARE(ops().size(), size_t(1));
+            const auto fill = img::atn::scriptFill(ops()[0]);
+            QVERIFY(fill && fill->script == img::PatternScript::BrickFill && fill->values.at("spacing") == 6);
+            QSettings().remove(QStringLiteral("fillScript")); // l'étape ne lit pas les valeurs retenues
+            w.tools().pattern = {};
+        }
+        const std::vector<img::ActionStep> recorded = steps;
+        panel->stop();
+        const QImage image = s->render();
+        QVERIFY(!recorded.empty() && recorded.front().label != "Étape");
+
+        // Un .atn les garde, valeur pour valeur
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("gestes.atn"));
+        img::atn::Report report;
+        QVERIFY(panel->saveActions(file, 0, &report));
+        QVERIFY(panel->loadActions(file, true, &report));
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), recorded.size());
+        for (size_t k = 0; k < recorded.size(); ++k) QCOMPARE(panel->sets()[0].actions[0].steps[k].values, recorded[k].values);
+
+        panel->askContinue = [](const QString& why) {
+            qWarning("%s", qPrintable(why));
+            return false;
+        };
+        CanvasWidget* other = fresh();
+        QTRY_VERIFY(other->width() > 100);
+        img::Document& e = other->session()->doc();
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(other->session()->render(), image);
+        QCOMPARE(e.layerCount(), d.layerCount());
+        QVERIFY(e.layer(1).advanced == d.layer(1).advanced);
+        QVERIFY(e.paths[0].path == d.paths[0].path && e.paths[1].path == d.paths[1].path);
+        QCOMPARE(e.hasSelection(), d.hasSelection());
+        if (d.hasSelection())
+            for (int y = 0; y < 150; ++y)
+                for (int x = 0; x < 200; ++x)
+                    if (e.selection().at(x, y) != d.selection().at(x, y)) QFAIL("La sélection rejouée diffère");
+        if (part == QLatin1String("airbrush")) QCOMPARE(int(e.layer(1).pixels.pixel(30, 30).a), held);
+        if (part == QLatin1String("script")) {
+            // Marquée, l'étape rouvre les deux boîtes avec ses réglages
+            auto sets = panel->sets();
+            sets[0].actions[0].steps[0].dialog = true;
+            panel->setSets(sets);
+            double spacing = 0;
+            bool scripted = false;
+            QTimer watch;
+            connect(&watch, &QTimer::timeout, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                if (auto* on = dlg->findChild<QCheckBox*>(QStringLiteral("fillScripted"))) scripted = on->isChecked();
+                if (auto* field = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("spacing"))) spacing = field->value();
+                dlg->accept();
+            });
+            watch.start(20);
+            QVERIFY(panel->playAction(0, 0));
+            QVERIFY(scripted);
+            QCOMPARE(spacing, 6.0);
+            QSettings().remove(QStringLiteral("fillScript"));
+        }
+        for (CanvasWidget* c : {canvas, other}) c->session()->setUnsaved(false);
+        panel->askContinue = nullptr;
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
     // « Insérer des tracés » : la forme du tracé choisi entre dans l'action, et devient le tracé de travail à la lecture
     void insertPathStep()
     {

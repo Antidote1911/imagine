@@ -105,7 +105,7 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
 // ---------------------------------------------------------------- traits d'une action
 
 namespace {
-constexpr qint32 kTapeVersion = 1;
+constexpr qint32 kTapeVersion = 2; // 1 : sans la graine ni les heures
 constexpr int kMaxTape = 1 << 20; // points d'un trait relu
 }
 
@@ -116,7 +116,7 @@ void CanvasWidget::startTape(QPointF at, double pressure, Qt::KeyboardModifiers 
     if (!recorder::strokes() || eraserTip || !PathStrokeChoice::accepts(tools_->tool)) return;
     tape_.emplace();
     tapeAlt_ = mods & Qt::AltModifier;
-    tape_->push_back({at, static_cast<float>(pressure), pose_});
+    tape_->push_back({at, static_cast<float>(pressure), pose_, 0, 0});
 }
 
 void CanvasWidget::recordTape()
@@ -126,8 +126,8 @@ void CanvasWidget::recordTape()
     QByteArray bytes;
     QDataStream out(&bytes, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
-    out << kTapeVersion << qint32(tools_->tool) << tapeAlt_ << captureToolOptions(*tools_, tools_->tool) << tools_->foreground << tools_->background << qint32(tape->size());
-    for (const TapePoint& p : *tape) out << p.at << p.pressure << p.pose.tiltX << p.pose.tiltY << p.pose.rotation << p.pose.wheel << p.pose.pen;
+    out << kTapeVersion << qint32(tools_->tool) << tapeAlt_ << captureToolOptions(*tools_, tools_->tool) << tools_->foreground << tools_->background << qint32(tape->size()) << strokeSeed_;
+    for (const TapePoint& p : *tape) out << p.at << p.pressure << p.pose.tiltX << p.pose.tiltY << p.pose.rotation << p.pose.wheel << p.pose.pen << p.ms << p.held;
     recorder::add({.kind = recorder::Kind::PaintStroke, .v = {double(tools_->tool)}, .text = qCompress(bytes).toBase64().toStdString()});
 }
 
@@ -143,23 +143,31 @@ bool CanvasWidget::playTape(const std::string& text)
     QVariantMap options;
     ToolState local = *tools_;
     in >> version >> tool >> alt >> options >> local.foreground >> local.background >> count;
-    if (in.status() != QDataStream::Ok || version != kTapeVersion || count < 1 || count > kMaxTape || !PathStrokeChoice::accepts(static_cast<Tool>(tool))) return false;
+    if (in.status() != QDataStream::Ok || version < 1 || version > kTapeVersion || count < 1 || count > kMaxTape || !PathStrokeChoice::accepts(static_cast<Tool>(tool))) return false;
     local.tool = static_cast<Tool>(tool);
     if (!session_->grayTarget() && !formatRefusal(local.tool, session_->doc().color.format).isEmpty()) return false;
+    quint64 seed = 0;
+    if (version > 1) in >> seed;
     applyToolOptions(local, local.tool, options);
     local.activeBrush().smoothing.enabled = false; // les points le sont déjà
     const QScopedValueRollback keepEnd(strokeEnd_);
     const QScopedValueRollback keepPose(pose_);
     const QScopedValueRollback<ToolState*> keepTool(tools_, &local);
+    const QScopedValueRollback<std::optional<double>> keepClock(playedMs_, 0);
+    const QScopedValueRollback keepSeed(playedSeed_, version > 1 ? std::optional(seed) : std::nullopt);
     for (qint32 i = 0; i < count; ++i) {
         TapePoint p;
         in >> p.at >> p.pressure >> p.pose.tiltX >> p.pose.tiltY >> p.pose.rotation >> p.pose.wheel >> p.pose.pen;
+        if (version > 1) in >> p.ms >> p.held;
         if (in.status() != QDataStream::Ok || !std::isfinite(p.at.x()) || !std::isfinite(p.at.y())) break;
         pose_ = p.pose;
+        playedMs_ = p.ms;
         if (i == 0) beginPaint(layer, p.at, p.pressure, alt ? Qt::AltModifier : Qt::NoModifier, false);
         else if (drag_ == Drag::Paint) paintSegment(static_cast<float>(p.at.x()), static_cast<float>(p.at.y()), p.pressure, p.pose);
         if (drag_ != Drag::Paint) return false; // source de duplication absente, par exemple
+        if (p.held > p.ms) holdAirbrush(p.held); // l'aérographe a continué sur place
     }
+    airTimer_.stop();
     drag_ = Drag::None;
     finishPaint(true);
     return true;

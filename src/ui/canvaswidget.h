@@ -43,6 +43,10 @@ class QMessageBox;
 struct TextLayoutInfo;
 
 class ColorHud;
+namespace img::atn {
+struct Op;
+}
+
 class CanvasWidget : public QWidget {
     Q_OBJECT
 public:
@@ -97,6 +101,8 @@ public:
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
     bool playTape(const std::string& text); // le trait d'un Op::PaintStroke
+    bool playGradient(const img::atn::Op& op); // un Op::GradientEdit
+    static QString formatRefusal(Tool tool, img::PixelFormat f); // pourquoi l'outil refuse ce mode ; vide : il marche
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
@@ -757,7 +763,6 @@ private:
     // Refus d'un outil, nommé : « Impossible d'utiliser l'outil …, car … »
     enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer };
     void refuse(Tool tool, Refusal why);
-    static QString formatRefusal(Tool tool, img::PixelFormat f);
     bool ownPalette() const;
     // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ
     QPointF objStart_, objEnd_;
@@ -903,7 +908,7 @@ private:
     void gradientDrawCancel(bool escape);
     bool gradientDrawRight();
     void liveGradientPreview(QPointF from, QPointF to);
-    void liveGradientCommit(int layer, const img::FillContent& f, const QString& label, bool always = false);
+    void liveGradientCommit(int layer, const img::FillContent& f, const QString& label, bool always = false, int parts = 0, const img::FillContent* before = nullptr);
     QCursor liveCursor(QPointF pos) const;
     std::optional<QPointF> selectBrushEnd_; // fin du trait précédent (Maj + clic : trait droit depuis elle)
     std::optional<std::pair<int, int>> countAt(QPointF pos) const; // repère de comptage sous le pointeur (groupe, rang)
@@ -1306,12 +1311,20 @@ private:
     void recordPiece(QPoint by, bool copy, bool resumed) const;
     void recordNudge(QPoint by, int flags) const;
     void recordTransform(const img::Homography& h, img::Resample method) const;
+    void recordPathTransform(const std::optional<img::Homography>& h, const std::optional<img::Warp>& warp) const;
     void recordText(int layer, bool isNew) const;
     struct TapePoint {
         QPointF at;
         float pressure = 1;
         img::PenPose pose{};
+        double ms = 0, held = 0; // depuis l'appui : son arrivée, puis la dernière attente sur place d'un aérographe
     };
+    void holdAirbrush(double ms); // le trait s'accumule sur place jusqu'à cette heure
+    double strokeMs() const { return playedMs_.value_or(static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6); }
+    std::optional<double> playedMs_; // l'heure d'un trait rejoué, au lieu de l'horloge
+    quint64 newStrokeSeed(); // la graine des variations du trait qui part ; un trait rejoué garde la sienne
+    quint64 strokeSeed_ = 0;
+    std::optional<quint64> playedSeed_;
     void startTape(QPointF at, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
     void recordTape();
     std::optional<std::vector<TapePoint>> tape_; // le trait en cours, si l'action l'enregistre

@@ -1,5 +1,6 @@
 #include "gradienttaskbar.h"
 
+#include "actionrecorder.h"
 #include "canvaswidget.h"
 #include "colorpicker.h"
 #include "gradientpicker.h"
@@ -257,8 +258,10 @@ void GradientTaskBar::change(const img::FillContent& fill, const QString& label)
     const auto* l = target();
     if (!l || img::encodeFill(*l->fill) == img::encodeFill(fill)) return;
     Session* s = canvas_->session();
+    const img::FillContent was = *l->fill;
     s->setLayerFill(s->doc().active(), fill);
     s->commit(label);
+    recorder::gradient(was, fill, img::fillFrame(*s->doc().activeLayer(), s->doc().bounds()));
     emit s->layersChanged();
 }
 
@@ -306,9 +309,11 @@ void GradientTaskBar::finishOpacity()
     if (!drag_) return;
     const auto* l = target();
     const bool changed = l && l->uid == drag_->uid && img::encodeFill(*l->fill) != img::encodeFill(drag_->original);
+    const img::FillContent was = drag_->original;
     drag_.reset();
     if (!changed) return;
     Session* s = canvas_->session();
     s->commit(tr("Modifier l'opacité de l'arrêt d'opacité"));
+    recorder::gradient(was, *l->fill, img::fillFrame(*l, s->doc().bounds()));
     emit s->layersChanged();
 }

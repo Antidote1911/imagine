@@ -134,6 +134,7 @@ private:
     void rebuild();
     void updateThumbnails();
     int layerIndexOfRow(int row) const; // la liste montre le calque du haut en premier
+    static void recordFilterEye(const img::Document& doc, int layer, int filter, bool on);
     std::vector<int> visibleLayers(bool applyFilter = true) const; // du haut vers le bas
     struct DropTarget {
         int ref = -1;

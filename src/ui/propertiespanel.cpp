@@ -5,6 +5,7 @@
 #include "preferences.h"
 #include "toolstate.h"
 #include "textlayeroptions.h"
+#include "actionrecorder.h"
 #include "angledial.h"
 #include <QCheckBox>
 #include "core/livegradient.h"
@@ -1669,8 +1670,10 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
         img::FillContent n = *cur;
         change(n);
         if (img::encodeFill(n) == img::encodeFill(*cur)) return;
+        const img::FillContent was = *cur;
         session_->setLayerFill(index, n);
         session_->commit(label);
+        recorder::gradient(was, n, img::fillFrame(session_->doc().layer(index), session_->doc().bounds()));
         emit session_->layersChanged();
     };
     auto* bar = new GradientBar(img::fillGradientPreset(fill), Qt::black, Qt::white);
@@ -1703,9 +1706,11 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
         if (!*before) return;
         const auto* cur = current();
         const bool changed = cur && img::encodeFill(*cur) != img::encodeFill(**before);
+        const img::FillContent was = **before;
         before->reset();
         if (!changed) return;
         session_->commit(tr("Modifier le remplissage en dégradé"));
+        recorder::gradient(was, *cur, img::fillFrame(*session_->doc().activeLayer(), session_->doc().bounds()));
         emit session_->layersChanged();
     };
     connect(bar, &GradientBar::changed, this, [this, bar, index, before, current, commitBar, shareSelection] {
@@ -1783,9 +1788,12 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
     connect(dial, &AngleDial::finished, this, [this, current, initialAngle] {
         const auto* cur = current();
         const bool changed = cur && *initialAngle && cur->angle != **initialAngle;
+        img::FillContent was = cur ? *cur : img::FillContent{};
+        was.angle = initialAngle->value_or(was.angle);
         initialAngle->reset();
         if (!changed) return;
         session_->commit(tr("Modifier l'angle du dégradé"));
+        recorder::gradient(was, *cur, img::fillFrame(*session_->doc().activeLayer(), session_->doc().bounds()));
         emit session_->layersChanged();
     });
     connect(angle, &QDoubleSpinBox::valueChanged, dial, &AngleDial::setAngle);

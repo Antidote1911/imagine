@@ -3197,6 +3197,109 @@ std::optional<img::Warp> warp(const Op& o)
     return w;
 }
 
+Op pathTransformOp(const PathTransform& t)
+{
+    Op o = t.warp ? warpOp(*t.warp, 0) : Op{.v = {-1}, .text = t.matrix ? numbersText({t.matrix->m.begin(), t.matrix->m.end()}) : std::string()};
+    std::vector<double> knots;
+    for (const auto& [s, k] : t.knots) knots.push_back(s), knots.push_back(k);
+    o.kind = Op::Kind::PathTransform;
+    o.v[5] = t.target;
+    o.text = joined(joined(t.name, numbersText(knots)), o.text);
+    return o;
+}
+
+std::optional<PathTransform> pathTransform(const Op& o)
+{
+    if (o.kind != Op::Kind::PathTransform || !whole(o.v[5], Op::LayerPath)) return std::nullopt;
+    const auto [head, map] = parted(o.text);
+    const auto [name, chosen] = parted(head);
+    const auto knots = numbersOf(chosen), n = numbersOf(map);
+    if (!knots || !n || knots->size() % 2 != 0) return std::nullopt;
+    PathTransform t{.target = static_cast<int>(o.v[5]), .name = name, .knots = {}, .matrix = {}, .warp = {}};
+    for (size_t i = 0; i < knots->size(); i += 2) {
+        if (!whole((*knots)[i], 1 << 24) || !whole((*knots)[i + 1], 1 << 24)) return std::nullopt;
+        t.knots.emplace_back(static_cast<int>((*knots)[i]), static_cast<int>((*knots)[i + 1]));
+    }
+    if (o.v[0] >= 0) {
+        Op w = o;
+        w.kind = Op::Kind::Warp;
+        w.text = map;
+        t.warp = warp(w);
+        return t.warp ? std::optional(t) : std::nullopt;
+    }
+    if (n->size() != 9) return std::nullopt;
+    t.matrix.emplace();
+    std::ranges::copy(*n, t.matrix->m.begin());
+    return t;
+}
+
+std::string pointsText(const std::vector<std::array<double, 2>>& points)
+{
+    std::vector<double> n;
+    for (const auto& p : points) n.push_back(p[0]), n.push_back(p[1]);
+    return numbersText(n);
+}
+
+std::vector<std::array<double, 2>> points(const std::string& text)
+{
+    const auto n = numbersOf(text);
+    std::vector<std::array<double, 2>> out;
+    if (!n || n->size() % 2 != 0) return out;
+    for (size_t i = 0; i < n->size(); i += 2) out.push_back({(*n)[i], (*n)[i + 1]});
+    return std::ranges::all_of(out, warpPoint) ? out : std::vector<std::array<double, 2>>{};
+}
+
+Op blendOptionsOp(const AdvancedBlending& a)
+{
+    std::vector<double> n;
+    for (const auto& source : a.blendIf)
+        for (const BlendRange& r : source) n.insert(n.end(), {double(r.black[0]), double(r.black[1]), double(r.white[0]), double(r.white[1])});
+    const int flags = (a.blendInterior ? Op::Interior : 0) + (a.blendClipped ? Op::Clipped : 0) + (a.transparencyShapes ? Op::Shapes : 0) + (a.maskHidesEffects ? Op::MaskHides : 0) + (a.vmaskHidesEffects ? Op::VectorMaskHides : 0);
+    return {.kind = Op::Kind::BlendOptions, .v = {double(a.excluded), double(a.knockout), double(flags)}, .text = numbersText(n)};
+}
+
+std::optional<AdvancedBlending> blendOptions(const Op& o)
+{
+    const auto n = numbersOf(o.text);
+    AdvancedBlending a;
+    if (o.kind != Op::Kind::BlendOptions || !n || n->size() != 8 * a.blendIf.size() || !whole(o.v[0], 15) || !whole(o.v[1], 2) || !whole(o.v[2], 31)) return std::nullopt;
+    if (!std::ranges::all_of(*n, [](double v) { return v >= 0 && v <= 255; })) return std::nullopt;
+    a.excluded = static_cast<uint8_t>(o.v[0]);
+    a.knockout = static_cast<uint8_t>(o.v[1]);
+    const int flags = static_cast<int>(o.v[2]);
+    a.blendInterior = flags & Op::Interior, a.blendClipped = flags & Op::Clipped, a.transparencyShapes = flags & Op::Shapes;
+    a.maskHidesEffects = flags & Op::MaskHides, a.vmaskHidesEffects = flags & Op::VectorMaskHides;
+    const double* v = n->data();
+    for (auto& source : a.blendIf)
+        for (BlendRange& r : source)
+            for (auto* pair : {&r.black, &r.white})
+                for (auto& bound : *pair) bound = static_cast<std::remove_reference_t<decltype(bound)>>(*v++);
+    return a;
+}
+
+Op scriptFillOp(const ScriptedPattern& fill, const std::string& pattern, double opacity, double mode, bool preserve)
+{
+    std::string values;
+    for (const auto& [key, value] : fill.values) values += key + "=" + numberText(value) + ";";
+    return {.kind = Op::Kind::ScriptFill, .v = {double(fill.script), opacity, mode, double(preserve), double(fill.seed)}, .text = joined(pattern, values)};
+}
+
+std::optional<ScriptedPattern> scriptFill(const Op& o)
+{
+    if (o.kind != Op::Kind::ScriptFill || !whole(o.v[0], kPatternScripts - 1) || !(o.v[1] >= 0 && o.v[1] <= 100) || !whole(o.v[2], static_cast<int>(BlendMode::Clear)) || o.v[4] < 0) return std::nullopt;
+    ScriptedPattern fill;
+    fill.script = static_cast<PatternScript>(static_cast<int>(o.v[0]));
+    fill.seed = static_cast<uint64_t>(o.v[4]);
+    for (const std::string& part : split(parted(o.text).second, ';')) {
+        if (part.empty()) continue;
+        const size_t equal = part.find('=');
+        const auto v = equal == std::string::npos ? std::nullopt : numbersOf(part.substr(equal + 1));
+        if (!v || v->size() != 1) return std::nullopt;
+        fill.values.insert_or_assign(part.substr(0, equal), v->front());
+    }
+    return fill;
+}
+
 Op puppetOp(const img::PuppetWarp& w, int flags)
 {
     std::vector<double> n;

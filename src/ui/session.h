@@ -1181,6 +1181,7 @@ public:
     bool beginPathTransform(int index, const std::vector<std::pair<int, int>>& knots = {}); // knots : ces points seulement
     const std::vector<std::pair<int, int>>& transformingKnots() const { return floating_->knots; }
     bool transformingPath() const { return floating_ && floating_->ofPath(); }
+    int transformingPathIndex() const { return floating_ ? floating_->path : -1; }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
     // Le masque de fusion se transforme seul : ciblé et délié ; lié, quand une sélection limite la transformation ou sur un
     // calque de réglage sans autre calque ni masque vectoriel à emporter (PhotoCraft lone_target, #22382)

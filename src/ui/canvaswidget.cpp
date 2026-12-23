@@ -344,9 +344,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             airTimer_.stop();
             return;
         }
-        const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
-        dropTail();
-        showPaintChange(stroke_ ? stroke_->advanceTime(ms) : mixer_ ? mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); }) : retouch_->advanceTime(ms));
+        const double ms = strokeMs();
+        if (tape_ && !tape_->empty()) tape_->back().held = ms;
+        holdAirbrush(ms);
         if (smoother_) showTail();
     });
     // Forme d'historique artistique : le bouton maintenu fait partir de nouveaux traits
@@ -3888,7 +3888,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             mixerSample_ = session_->visibleImage();
         }
         img::BrushSettings b = tools_->mixerBrush;
-        b.seed = QRandomGenerator::global()->generate64();
+        b.seed = newStrokeSeed();
         const bool onMask = session_->grayTarget();
         mixer_.emplace(*destination, mixerSample_ ? &*mixerSample_ : nullptr, b, tools_->mixer, tools_->mixerState,
                        session_->doc().bounds(), session_->doc().selection(), !onMask && layer->transparencyLocked());
@@ -4074,7 +4074,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         else whole->flow = 1;
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
-    brush.seed = QRandomGenerator::global()->generate64();
+    brush.seed = newStrokeSeed();
     brush.background = session_->targetColor(toToolColor(tools_->background));
     stroke_.emplace(*destination, brush, paint, strokeErases_ && !mask && !keepAlpha && !historySource,
                     session_->doc().bounds(), session_->doc().selection());
@@ -4586,6 +4586,19 @@ void CanvasWidget::artHold(img::ArtPoint at)
     if (!changed.empty()) session_->notifyPixels(toQRect(changed));
 }
 
+quint64 CanvasWidget::newStrokeSeed()
+{
+    return strokeSeed_ = playedSeed_.value_or(QRandomGenerator::global()->generate64());
+}
+
+void CanvasWidget::holdAirbrush(double ms)
+{
+    dropTail();
+    if (stroke_) showPaintChange(stroke_->advanceTime(ms));
+    else if (mixer_) showPaintChange(mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); }));
+    else if (retouch_) showPaintChange(retouch_->advanceTime(ms));
+}
+
 void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& pose)
 {
     if (art_ && artHold_) {
@@ -4594,12 +4607,12 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
         return;
     }
     dropTail();
-    if (tape_) tape_->push_back({QPointF(x, y), p, pose});
+    const double ms = strokeMs();
+    if (tape_) tape_->push_back({QPointF(x, y), p, pose, ms, ms});
     showPaintChange(paintStep(x, y, p, pose));
-    const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
         showPaintChange(stroke_->advanceTime(ms));
-        if (!airTimer_.isActive()) airTimer_.start();
+        if (!airTimer_.isActive() && !playedMs_) airTimer_.start();
     }
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));
     if (mixer_) session_->notifyPixels(toQRect(mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); })));
@@ -5403,6 +5416,11 @@ void CanvasWidget::pointerRelease()
         QApplication::setOverrideCursor(Qt::WaitCursor);
         const bool done = session_->quickSelection(points, tools_->quick.brush.size, tools_->quick.allLayers, quickOp_, tools_->quick.enhanceEdge);
         QApplication::restoreOverrideCursor();
+        if (done && recorder::on()) {
+            std::vector<std::array<double, 2>> at;
+            for (const QPointF& p : points) at.push_back({p.x(), p.y()});
+            recorder::add({.kind = recorder::Kind::QuickSelect, .v = {double(quickOp_), tools_->quick.brush.size, double(tools_->quick.allLayers + 2 * tools_->quick.enhanceEdge)}, .text = img::atn::pointsText(at)});
+        }
         if (done && plainNew && !selected) {
             tools_->quick.op = img::Mask::Op::Add;
             emit toolOptionsChanged();
@@ -5508,6 +5526,20 @@ void CanvasWidget::finishObjectSelect()
     }
     QApplication::restoreOverrideCursor();
     if (!done) emit message(tr("Aucun objet trouvé."));
+    else if (recorder::on() && (!click || tools_->object.finder)) {
+        using Op = recorder::Op;
+        const ObjectSelectSettings& o = tools_->object;
+        const int flags = (o.allLayers ? Op::SampleAll : 0) + (o.hardEdge ? Op::HardEdge : 0) + (o.subtract ? Op::ObjectSubtract : 0) + (click ? Op::AtPoint : o.lasso ? Op::Lassoed : 0);
+        std::vector<std::array<double, 2>> at{{objStart_.x(), objStart_.y()}};
+        if (!click && o.lasso) {
+            at.clear();
+            for (const QPointF& p : objPoints_) at.push_back({p.x(), p.y()});
+        } else if (!click) {
+            const QRect r = QRectF(objStart_, objEnd_).normalized().toAlignedRect();
+            at = {{double(r.x()), double(r.y())}, {double(r.x() + r.width()), double(r.y() + r.height())}};
+        }
+        recorder::add({.kind = recorder::Kind::ObjectSelect, .v = {double(objOp_), double(flags)}, .text = img::atn::pointsText(at)});
+    }
 }
 
 bool CanvasWidget::outlineTool() const
@@ -6686,8 +6718,9 @@ bool CanvasWidget::commitTransform()
         }
     } else if (t.warp) {
         if (!t.isIdentity()) {
-            // Un tracé ou un axe de symétrie n'est pas le calque où l'étape se rejouerait
-            if (recorder::on() && !session_->transformingPath() && !session_->transformingSymmetry())
+            // Un axe de symétrie n'est pas le calque où l'étape se rejouerait
+            if (session_->transformingPath()) recordPathTransform(std::nullopt, *t.warp);
+            else if (recorder::on() && !session_->transformingSymmetry())
                 recorder::add(img::atn::warpOp(*t.warp, recordedMethod + (session_->transformingOutline() ? recorder::Op::Outline : 0)));
             session_->endTransformWarp(*t.warp, method, {}, tools_->imageInterpolation == img::Resample::Nearest);
             if (remembered) tools_->lastTransform = t.overDocument();
@@ -6728,6 +6761,7 @@ bool CanvasWidget::commitTransform()
 void CanvasWidget::recordTransform(const img::Homography& h, img::Resample method) const
 {
     if (!recorder::on() || session_->transformingSymmetry()) return;
+    if (session_->transformingPath()) return recordPathTransform(h, std::nullopt);
     using Op = recorder::Op;
     const QPointF c = QRectF(session_->floatingBox()).center();
     const img::Homography local = img::Homography{{1, 0, -c.x(), 0, 1, -c.y(), 0, 0, 1}} * h * img::Homography{{1, 0, c.x(), 0, 1, c.y(), 0, 0, 1}};
@@ -6745,6 +6779,20 @@ void CanvasWidget::recordTransform(const img::Homography& h, img::Resample metho
     QStringList m;
     for (size_t k = 0; k < 9; ++k) m << QString::number(at(k), 'g', 17);
     recorder::add({.kind = recorder::Kind::Distort, .v = {double(flags)}, .text = m.join(QLatin1Char(';')).toStdString()});
+}
+
+// Un tracé se transforme en pixels du document, par son nom (PhotoCraft, path.transform)
+void CanvasWidget::recordPathTransform(const std::optional<img::Homography>& h, const std::optional<img::Warp>& warp) const
+{
+    if (!recorder::on() || session_->transformingSymmetry()) return;
+    const int index = session_->transformingPathIndex();
+    img::atn::PathTransform t{.target = recorder::Op::LayerPath, .name = {}, .knots = session_->transformingKnots(), .matrix = h, .warp = warp};
+    if (index >= 0) {
+        const img::NamedPath& p = session_->paths()[static_cast<size_t>(index)];
+        t.target = p.work ? recorder::Op::WorkPath : recorder::Op::SavedPath;
+        if (!p.work) t.name = p.name;
+    }
+    recorder::add(img::atn::pathTransformOp(t));
 }
 
 void CanvasWidget::cancelTransform()

@@ -4,11 +4,13 @@
 // effet en direct et ne laisse qu'un état d'historique, nommé comme dans la référence.
 #include "canvaswidget.h"
 
+#include "actionrecorder.h"
 #include "colorpicker.h"
 #include "gradientpicker.h"
 #include "shapepicker.h"
 #include "toolcolor.h"
 #include "core/artboard.h"
+#include "core/base64.h"
 #include "core/document.h"
 
 #include <QCoreApplication>
@@ -120,6 +122,9 @@ std::pair<float, double> located(const Screen& v, QPointF p)
 }
 
 QString label(const char* text) { return QCoreApplication::translate("CanvasWidget", text); }
+
+// Ce que garde l'étape d'un geste sur la ligne : la ligne, ses arrêts et son rapport (PhotoCraft, live_overlay::set_params)
+constexpr int kLineEdit = recorder::Op::Line | recorder::Op::Stops | recorder::Op::Ratio;
 
 bool sameFill(const img::FillContent& a, const img::FillContent& b) { return img::encodeFill(a) == img::encodeFill(b); }
 
@@ -474,7 +479,7 @@ void CanvasWidget::gradientDrawRelease()
     if (redraw >= 0) {
         img::FillContent f = *gradientBase_;
         img::placeGradient(f, liveDrag_.frame, pt(from), pt(to));
-        liveGradientCommit(redraw, f, label("Redessiner le dégradé"), true);
+        liveGradientCommit(redraw, f, label("Redessiner le dégradé"), true, recorder::Op::Line, &*gradientBase_);
         return;
     }
     const img::Document& d = session_->doc();
@@ -491,6 +496,8 @@ void CanvasWidget::gradientDrawRelease()
     gradientMade_ = -1;
     if (now < 0) return;
     session_->commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
+    if (recorder::on())
+        recorder::add({.kind = recorder::Kind::GradientEdit, .v = {0, from.x(), from.y(), to.x(), to.y(), 1}, .text = img::base64Encode(img::encodeFill(*session_->doc().layer(now).fill))});
     session_->selectGradientStop({});
     liveFocus_ = {};
     emit session_->layersChanged();
@@ -532,13 +539,15 @@ bool CanvasWidget::gradientDrawRight()
 
 // ---------------------------------------------------------------- retouches de la ligne
 
-void CanvasWidget::liveGradientCommit(int layer, const img::FillContent& f, const QString& label, bool always)
+void CanvasWidget::liveGradientCommit(int layer, const img::FillContent& f, const QString& label, bool always, int parts, const img::FillContent* before)
 {
     if (layer < 0 || layer >= session_->doc().layerCount() || !session_->doc().layer(layer).fill) return;
-    const bool same = sameFill(*session_->doc().layer(layer).fill, f);
+    const img::FillContent was = before ? *before : *session_->doc().layer(layer).fill;
+    const bool same = sameFill(was, f);
     session_->setLayerFill(layer, f);
     if (!same || always) {
         session_->commit(label);
+        recorder::gradient(was, f, img::fillFrame(session_->doc().layer(layer), session_->doc().bounds()), parts);
         emit session_->layersChanged(); // la vignette du panneau Calques
     }
     update();
@@ -689,7 +698,7 @@ void CanvasWidget::liveRelease()
         if (!c) return;
         img::FillContent f = g.base;
         if (!img::setLiveStopColor(f, g.hit.index, {static_cast<float>(c->redF()), static_cast<float>(c->greenF()), static_cast<float>(c->blueF())})) return;
-        liveGradientCommit(g.layer, f, label("Modifier la couleur de l'arrêt de couleur"), true);
+        liveGradientCommit(g.layer, f, label("Modifier la couleur de l'arrêt de couleur"), true, kLineEdit);
         return;
     }
     if (!g.moved) {
@@ -702,7 +711,7 @@ void CanvasWidget::liveRelease()
         const int i = v.opacity ? img::addLiveOpacityStop(f, t)
                                 : img::addLiveStop(f, t, {static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF())});
         if (i < 0) return;
-        liveGradientCommit(g.layer, f, v.opacity ? label("Modifier le remplissage en dégradé") : label("Nouvel arrêt de couleur"), true);
+        liveGradientCommit(g.layer, f, v.opacity ? label("Modifier le remplissage en dégradé") : label("Nouvel arrêt de couleur"), true, kLineEdit);
         setLiveGradientSelection({false, i});
         liveFocus_ = {LivePart::Stop, i};
         return;
@@ -714,7 +723,7 @@ void CanvasWidget::liveRelease()
     switch (g.hit.part) {
     case LivePart::Ratio:
         // Même un geste vers l’extérieur au rapport 1 inscrit un état (#18676).
-        liveGradientCommit(g.layer, f, tr("Modifier le rapport elliptique"), true);
+        liveGradientCommit(g.layer, f, tr("Modifier le rapport elliptique"), true, kLineEdit);
         return;
     case LivePart::Stop:
         // Arrachée à 100 points (#17498) ; un arrêt tiré puis reposé laisse un état lui aussi
@@ -743,7 +752,7 @@ void CanvasWidget::liveRelease()
         break;
     }
     }
-    liveGradientCommit(g.layer, f, gradientOpacityStops() ? label("Modifier le remplissage en dégradé") : name, always);
+    liveGradientCommit(g.layer, f, gradientOpacityStops() ? label("Modifier le remplissage en dégradé") : name, always, kLineEdit);
 }
 
 // Double-clic sur un arrêt ou une fin : le Sélecteur de couleurs de cet arrêt (#17505), un état « Modifier la couleur de
@@ -770,7 +779,7 @@ bool CanvasWidget::liveDoubleClick(QPointF pos)
     if (!picked.isValid() || layer >= session_->doc().layerCount() || !session_->doc().layer(layer).fill) return true;
     img::FillContent f = *session_->doc().layer(layer).fill;
     if (img::setLiveStopColor(f, i, toolRgb(picked, true)))
-        liveGradientCommit(layer, f, label("Modifier la couleur de l'arrêt de couleur"));
+        liveGradientCommit(layer, f, label("Modifier la couleur de l'arrêt de couleur"), false, kLineEdit);
     return true;
 }
 
@@ -791,19 +800,19 @@ bool CanvasWidget::liveKey(QKeyEvent* e)
         const double sign = e->key() == Qt::Key_Right ? 1 : -1;
         if (liveFocus_.part == LivePart::Ratio && l.uid == liveRatioLayer_ && img::hasGradientRatio(f.style)) {
             f.aspectRatio = std::clamp(f.aspectRatio + static_cast<float>(sign * (shift ? 1 : 0.1)), 1.f, img::kMaxGradientRatio);
-            liveGradientCommit(layer, f, tr("Modifier le rapport elliptique"));
+            liveGradientCommit(layer, f, tr("Modifier le rapport elliptique"), false, kLineEdit);
             return true;
         }
         if (liveFocus_.part == LivePart::Midpoint && sel.midpoint && sel.index >= 0) {
             const std::vector<img::LiveStop> stops = img::liveStops(f);
             if (sel.index + 1 >= static_cast<int>(stops.size())) return true;
             img::setLiveMidpoint(f, sel.index, stops[static_cast<size_t>(sel.index)].midpoint + static_cast<float>(sign * (shift ? 0.10 : 0.01)));
-            liveGradientCommit(layer, f, label("Modifier le remplissage en dégradé"));
+            liveGradientCommit(layer, f, label("Modifier le remplissage en dégradé"), false, kLineEdit);
             return true;
         }
         const img::GradientLine turned = img::turnGradientLine(img::gradientHandles(f, frame), sign * (shift ? 15 : 1));
         img::placeGradient(f, frame, turned.start, turned.end);
-        liveGradientCommit(layer, f, label("Modifier l'angle du dégradé"), true);
+        liveGradientCommit(layer, f, label("Modifier l'angle du dégradé"), true, kLineEdit);
         return true;
     }
     if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
@@ -819,7 +828,7 @@ bool CanvasWidget::liveKey(QKeyEvent* e)
         }
         if (liveFocus_.part == LivePart::Stop && !sel.midpoint && sel.index >= 0) {
             if (!img::removeLiveStop(f, sel.index, gradientOpacityStops())) return true; // deux arrêts au moins
-            liveGradientCommit(layer, f, gradientOpacityStops() ? label("Modifier le remplissage en dégradé") : label("Supprimer l'arrêt de couleur"), true);
+            liveGradientCommit(layer, f, gradientOpacityStops() ? label("Modifier le remplissage en dégradé") : label("Supprimer l'arrêt de couleur"), true, kLineEdit);
             session_->selectGradientStop({});
             liveFocus_ = {};
             return true;
@@ -858,6 +867,47 @@ void CanvasWidget::liveGradientOptionsEdited(bool style, bool reverse, bool dith
                          : reverseChanged  ? (f.reverse ? label("Inversion du dégradé activée") : label("Inversion du dégradé désactivée"))
                                            : label("Modifier le remplissage en dégradé");
     liveGradientCommit(layer, f, name);
+}
+
+// Une étape du panneau Actions : un nouveau calque Dégradé, ou les réglages changés du calque Dégradé actif (PhotoCraft,
+// gradient.fill.create et gradient.fill.set)
+bool CanvasWidget::playGradient(const img::atn::Op& op)
+{
+    using Op = img::atn::Op;
+    const auto bytes = img::base64Decode(op.text);
+    const auto given = bytes ? img::decodeFill(bytes->data(), bytes->size()) : std::nullopt;
+    if (!given || given->kind != img::FillContent::Kind::Gradient || drag_ != Drag::None) return false;
+    const img::Document& d = session_->doc();
+    const img::GradientPoint from{op.v[1], op.v[2]}, to{op.v[3], op.v[4]};
+    if (op.v[5] != 0) {
+        if (!createRefusal(d, formatRefusal(Tool::Gradient, d.color.format)).isEmpty()) return false;
+        img::FillContent f = *given;
+        img::placeGradient(f, d.bounds(), from, to);
+        session_->liveGradientLayer(f, tr("Dégradé"));
+        session_->commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
+        emit session_->layersChanged();
+        return true;
+    }
+    const int layer = d.activeOrNone(), parts = static_cast<int>(op.v[0]);
+    if (layer < 0 || d.layer(layer).shape || !d.layer(layer).fill || d.layer(layer).fill->kind != img::FillContent::Kind::Gradient || d.layer(layer).pixelsLocked()) return false;
+    img::Layer l = d.layer(layer);
+    img::FillContent f = *l.fill;
+    const img::GradientLine was = img::gradientHandles(f, img::fillFrame(l, d.bounds()));
+    if (parts & Op::Ratio) f.aspectRatio = given->aspectRatio;
+    if (parts & Op::Aligned) f.align = given->align;
+    if (parts & Op::Style) f.style = given->style;
+    if (parts & Op::Angle) f.angle = given->angle;
+    if (parts & Op::Scale) f.scale = given->scale;
+    if (parts & Op::Offset) f.offsetX = given->offsetX, f.offsetY = given->offsetY;
+    if (parts & Op::Reversed) f.reverse = given->reverse;
+    if (parts & Op::Dither) f.dither = given->dither;
+    if (parts & Op::Stops) f.stops = given->stops, f.midpoints = given->midpoints, f.opacity = given->opacity, f.opacityMidpoints = given->opacityMidpoints;
+    l.fill = std::make_shared<const img::FillContent>(f);
+    const img::Rect frame = img::fillFrame(l, d.bounds());
+    if (parts & Op::Line) img::placeGradient(f, frame, from, to);
+    else if ((parts & Op::Style) && !(parts & (Op::Angle | Op::Scale | Op::Offset))) img::placeGradient(f, frame, was.start, was.end); // un style seul garde ses deux bouts
+    liveGradientCommit(layer, f, label("Modifier le remplissage en dégradé"), true);
+    return true;
 }
 
 // ---------------------------------------------------------------- dessin

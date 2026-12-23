@@ -22,7 +22,8 @@ public:
     static QString scriptName(img::PatternScript script);
 
     // onPath : un tracé est sélectionné ; l'aperçu montre alors une courbe d'exemple, pas le tracé même
-    ScriptedFillDialog(QWidget* parent, img::PatternScript script, const img::Pattern& pattern, bool onPath);
+    ScriptedFillDialog(QWidget* parent, img::PatternScript script, const img::Pattern& pattern, bool onPath,
+                       const std::map<std::string, double, std::less<>>* given = nullptr); // given : les réglages d'une étape d'action
 
     std::map<std::string, double, std::less<>> values() const;
     void remember() const; // pour la prochaine ouverture

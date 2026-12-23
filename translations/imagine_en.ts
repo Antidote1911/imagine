@@ -1079,6 +1079,54 @@
         <source>Déformation de perspective</source>
         <translation>Perspective Warp</translation>
     </message>
+    <message>
+        <source>Transformer le tracé</source>
+        <translation>Transform Path</translation>
+    </message>
+    <message>
+        <source>Transformer les points</source>
+        <translation>Transform Points</translation>
+    </message>
+    <message>
+        <source>Nouveau calque Dégradé</source>
+        <translation>New Gradient Layer</translation>
+    </message>
+    <message>
+        <source>Modifier le remplissage en dégradé</source>
+        <translation>Edit Gradient Fill</translation>
+    </message>
+    <message>
+        <source>Activer les filtres dynamiques</source>
+        <translation>Enable Smart Filters</translation>
+    </message>
+    <message>
+        <source>Désactiver les filtres dynamiques</source>
+        <translation>Disable Smart Filters</translation>
+    </message>
+    <message>
+        <source>Afficher le filtre dynamique</source>
+        <translation>Show Smart Filter</translation>
+    </message>
+    <message>
+        <source>Masquer le filtre dynamique</source>
+        <translation>Hide Smart Filter</translation>
+    </message>
+    <message>
+        <source>Options de fusion</source>
+        <translation>Blending Options</translation>
+    </message>
+    <message>
+        <source>Remplir</source>
+        <translation>Fill</translation>
+    </message>
+    <message>
+        <source>Filtre : %1</source>
+        <translation>Filter: %1</translation>
+    </message>
+    <message>
+        <source>Épaisseur : %1</source>
+        <translation>Size: %1</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

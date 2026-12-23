@@ -3,7 +3,9 @@
 #include "actionspanel.h"
 #include "blendcombo.h"
 #include "contentawarefilldialog.h"
+#include "core/base64.h"
 #include "core/document.h"
+#include "core/livegradient.h"
 #include "layercolors.h"
 #include "toolstate.h"
 
@@ -68,8 +70,29 @@ std::vector<Op> look(const img::Layer& before, const img::Layer& after)
     if (blend || opacity) out.push_back({.kind = Kind::SetLayer, .v = {opacity ? percent(after.opacity) : -1, blend ? double(after.blend) : -1}});
     if (before.fillOpacity != after.fillOpacity) out.push_back({.kind = Kind::LayerFill, .v = {percent(after.fillOpacity)}});
     const auto style = [](const img::Layer& l) { return l.style ? *l.style : img::LayerStyle{}; };
+    if (before.advanced != after.advanced) out.push_back(img::atn::blendOptionsOp(after.advanced));
     if (img::encodeStyle(style(before)) != img::encodeStyle(style(after))) out.push_back(img::atn::styleOp(style(after)));
     return out;
+}
+
+void gradient(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts)
+{
+    if (!on()) return;
+    const bool chosen = parts != 0;
+    const auto changed = [&](bool different, int part) { parts |= !chosen && different ? part : 0; };
+    changed(before.stops != after.stops || before.midpoints != after.midpoints || before.opacity != after.opacity || before.opacityMidpoints != after.opacityMidpoints, Op::Stops);
+    changed(before.aspectRatio != after.aspectRatio, Op::Ratio);
+    changed(before.style != after.style, Op::Style);
+    changed(before.reverse != after.reverse, Op::Reversed);
+    changed(before.dither != after.dither, Op::Dither);
+    changed(before.align != after.align, Op::Aligned);
+    if (before.style == after.style) { // un style changé garde ses deux bouts
+        changed(before.angle != after.angle, Op::Angle);
+        changed(before.scale != after.scale, Op::Scale);
+        changed(before.offsetX != after.offsetX || before.offsetY != after.offsetY, Op::Offset);
+    }
+    const img::GradientLine b = img::gradientHandles(after, frame);
+    add({.kind = Kind::GradientEdit, .v = {double(parts), b.start[0], b.start[1], b.end[0], b.end[1]}, .text = img::base64Encode(img::encodeFill(after))});
 }
 
 int ordinal(const img::Document& doc, int layer)
@@ -179,6 +202,15 @@ QString label(const Op& op)
     case Kind::PaintStroke: return ActionsPanel::tr("Trait");
     case Kind::Save: return on ? ActionsPanel::tr("Enregistrer une copie") : ActionsPanel::tr("Enregistrer sous");
     case Kind::ContentFill: return ActionsPanel::tr("Remplissage d'après le contenu");
+    case Kind::PathTransform: return img::atn::parted(img::atn::parted(op.text).first).second.empty() ? ActionsPanel::tr("Transformer le tracé") : ActionsPanel::tr("Transformer les points");
+    case Kind::GradientEdit: return op.v[5] != 0 ? ActionsPanel::tr("Nouveau calque Dégradé") : ActionsPanel::tr("Modifier le remplissage en dégradé");
+    case Kind::FilterVisible:
+        if (op.v[0] < 0) return op.v[2] != 0 ? ActionsPanel::tr("Activer les filtres dynamiques") : ActionsPanel::tr("Désactiver les filtres dynamiques");
+        return op.v[2] != 0 ? ActionsPanel::tr("Afficher le filtre dynamique") : ActionsPanel::tr("Masquer le filtre dynamique");
+    case Kind::QuickSelect: return toolShortName(Tool::QuickSelection);
+    case Kind::ObjectSelect: return toolShortName(Tool::ObjectSelection);
+    case Kind::BlendOptions: return ActionsPanel::tr("Options de fusion");
+    case Kind::ScriptFill: return ActionsPanel::tr("Remplir");
     default: return ActionsPanel::tr("Étape");
     }
 }
@@ -243,6 +275,15 @@ QStringList details(const Op& op)
     case Kind::PerspectiveCrop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
     case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::ContentFill: out << contentFillDetails(op); break;
+    case Kind::PathTransform:
+        if (static_cast<int>(op.v[5]) == Op::SavedPath) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(img::atn::parted(op.text).first).first));
+        break;
+    case Kind::FilterVisible:
+        if (!op.text.empty()) out << named();
+        if (op.v[0] >= 0) out << ActionsPanel::tr("Filtre : %1").arg(op.v[0] + 1);
+        break;
+    case Kind::QuickSelect: out << combined(static_cast<int>(op.v[0])) << ActionsPanel::tr("Épaisseur : %1").arg(pixels(op.v[1])); break;
+    case Kind::ObjectSelect: out << combined(static_cast<int>(op.v[0])); break;
     default: break;
     }
     out.removeAll(QString());

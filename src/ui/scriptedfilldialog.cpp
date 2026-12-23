@@ -120,7 +120,8 @@ QString ScriptedFillDialog::scriptName(img::PatternScript script)
     return {};
 }
 
-ScriptedFillDialog::ScriptedFillDialog(QWidget* parent, img::PatternScript script, const img::Pattern& pattern, bool onPath)
+ScriptedFillDialog::ScriptedFillDialog(QWidget* parent, img::PatternScript script, const img::Pattern& pattern, bool onPath,
+                                       const std::map<std::string, double, std::less<>>* given)
     : QDialog(parent), script_(script), pattern_(pattern), onPath_(onPath)
 {
     setObjectName(QStringLiteral("scriptedFillDialog"));
@@ -155,7 +156,8 @@ ScriptedFillDialog::ScriptedFillDialog(QWidget* parent, img::PatternScript scrip
     for (const img::ScriptControl& c : img::scriptControls(script, pattern.width, pattern.height)) {
         const auto text = std::ranges::find(kTexts, c.key, &Text::key);
         const QString name = QString::fromUtf8(c.key.data(), static_cast<qsizetype>(c.key.size()));
-        const double start = c.clamp(settings.value(key(c.key), c.value).toDouble());
+        const auto asked = given ? given->find(c.key) : std::map<std::string, double, std::less<>>::const_iterator{};
+        const double start = c.clamp(given ? asked != given->end() ? asked->second : c.value : settings.value(key(c.key), c.value).toDouble());
         Row row{c, {}, {}, {}};
         if (c.toggle) {
             auto* box = new QCheckBox(tr(text->label));
