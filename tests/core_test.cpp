@@ -18857,6 +18857,36 @@ static void testActionsAtn()
         o = op(save("/tmp/a.jpg"));
         CHECK(o.kind == Op::Kind::Save && o.v[0] == 1 && o.v[2] == 9 && atn::parted(o.text).first == "/tmp/a.jpg");
         for (const char* bad : {"C:\\a.jpg", "/tmp/a.png", "a.jpg", "/tmp/.jpg"}) CHECK(one(save(bad)).values.empty());
+        {
+            // Une copie dans un dossier : le document y garde son nom ; l'étape se réécrit telle quelle
+            const auto folder = [&](Descriptor as) {
+                return item("save", object().with("As  ", Value::obj(std::move(as))).with("In  ", path("/tmp/")).with("DIDr", Value::boolean(true)).with("Cpy ", Value::boolean(true)));
+            };
+            o = op(folder(Descriptor("PNGF")));
+            CHECK(o.kind == Op::Kind::Save && o.v[0] == 1 && o.v[1] == 1 && o.v[3] == 0);
+            CHECK(atn::parted(o.text).first.starts_with("/tmp") && atn::parted(o.text).second == "png");
+            const auto kept = [&](const Op& from) {
+                ActionStep step = one(folder(Descriptor("PNGF")));
+                step.values = {atn::value(from)};
+                step.photoshop.clear(); // sinon l'évènement lu se réécrit tel quel
+                ActionSet set;
+                set.name = "E";
+                set.actions.emplace_back();
+                set.actions[0].name = "A";
+                set.actions[0].steps = {step};
+                atn::Report out, in;
+                const auto back = atn::read(atn::write({set}, out), in);
+                return out.own.empty() && back.size() == 1 && back[0].actions[0].steps[0].values == step.values;
+            };
+            CHECK(kept(o));
+            Op other = o;
+            other.text = atn::joined(atn::parted(o.text).first, "tif");
+            CHECK(kept(other));
+            other.text = atn::joined(atn::parted(o.text).first, "tif;1"); // des réponses, qu'un .atn ne dit pas
+            CHECK(!kept(other));
+            other = o, other.v[3] = 1; // l'accord non plus
+            CHECK(!kept(other));
+        }
         for (const char* bad : {"x:op=", "x:op=99;0;0;0;0;0;0|", "x:op=0;0;300;0;0;0;0|", "x:op=0;1|a", "x:op=0;nan;0;0;0;0;0|"}) CHECK(!atn::op({bad}));
         const ActionStep fit = one(item("3caa3434-cb67-11d1-bc43-0060b0a13dc4", std::move(Descriptor("cjsp").with("Hght", px(80)).with("Wdth", px(120)).with("limit", Value::boolean(true)))));
         CHECK(fit.command == "file.automate.fitImage" && fit.values == (std::vector<std::string>{"s:120", "s:80", "b:1"}));

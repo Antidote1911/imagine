@@ -7011,6 +7011,13 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     return true;
 }
 
+static bool isOwnFile(const Session* s, const QString& path)
+{
+    if (s->path().isEmpty()) return false;
+    const QFileInfo target(path), own(s->path());
+    return target.absoluteFilePath() == own.absoluteFilePath() || target == own;
+}
+
 // L'étape du panneau Actions : le fichier, son format et ses réglages. named : le document a gardé son nom, l'étape ne garde
 // alors que le dossier, et chaque document s'enregistre sous le sien (PhotoCraft)
 static img::atn::Op saveStep(const QString& path, const imageio::WriteOptions& options, bool copy, bool named)
@@ -7053,8 +7060,10 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     if (refuseMockupExport(s, path)) return false;
     imageio::WriteOptions options; // Options du format avant l'écriture (PhotoCraft save_a_copy)
     if (!askSaveOptions(s, path, options)) return false;
+    const bool replaces = isOwnFile(s, path);
     if (!writeFile(canvas, path, true, nullptr, &options)) return false;
     savedStep_ = saveStep(path, options, true, false);
+    savedStep_->v[3] = replaces; // la boîte a demandé : la lecture peut le remplacer aussi (PhotoCraft)
     return true;
 }
 
@@ -12455,6 +12464,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             path = QDir(path).filePath(QFileInfo(s->title()).completeBaseName() + QLatin1Char('.') + QString::fromStdString(format).section(QLatin1Char(';'), 0, 0));
         }
         imageio::WriteOptions options;
+        if (op.v[0] != 0 && isOwnFile(s, path) && op.v[3] == 0) {
+            // Une copie ne remplace pas le fichier du document sans accord (PhotoCraft)
+            statusBar()->showMessage(tr("« %1 » est le fichier du document : choisissez un autre dossier pour la copie.").arg(QFileInfo(path).fileName()), 10000);
+            return false;
+        }
+        if (op.v[0] != 0 && op.v[1] != 0) options.tiffLayers = false; // une copie dans un dossier est aplatie, sauf réponse contraire
         if (!answers.isEmpty() && !saveoptions::setAnswers(options, answers)) return false;
         if (op.v[2] >= 0) options.quality = std::clamp(qRound(op.v[2] * 100 / 12), 1, 100);
         QString failure;

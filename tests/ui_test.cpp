@@ -42928,6 +42928,85 @@ private slots:
         for (Session* one : {s, other}) one->setUnsaved(false);
     }
 
+    // Une copie enregistrée par une action (PhotoCraft #17197, #21262) : dans un dossier, sous le nom du document et aplatie ;
+    // elle ne remplace le fichier du document qu'avec son accord, et le document reste à enregistrer
+    void copySteps()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir, other;
+        const QString own = dir.filePath(QStringLiteral("image.tif"));
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 60, 40}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->addLayer();
+        QVERIFY(w.writeFile(w.currentCanvas(), own, false));
+        QCOMPARE(s->path(), own);
+        s->doc().layer(1).pixels.fillRect({0, 0, 60, 40}, {30, 60, 210, 255});
+        s->commit(QStringLiteral("Remplir"));
+        auto* panel = w.findChild<ActionsPanel*>();
+        using Op = img::atn::Op;
+        const auto play = [&](Op op) {
+            op.kind = Op::Kind::Save;
+            img::ActionStep step{std::string(img::kActionPhotoshopStep)};
+            step.values = {img::atn::value(op)};
+            panel->askContinue = [](const QString&) { return false; };
+            return panel->playSteps({step});
+        };
+        const auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const auto folder = [](const QTemporaryDir& where, const char* format) { return img::atn::joined(where.path().toStdString(), format); };
+        const QByteArray before = bytes(own);
+        // Un autre dossier : le nom du document, l'image aplatie
+        QVERIFY(play({.v = {1, 1, -1}, .text = folder(other, "tif")}));
+        const int tab = w.documentArea()->tabs()->currentIndex();
+        QVERIFY(w.openFile(other.filePath(QStringLiteral("image.tif"))));
+        const img::Document flat = w.currentSession()->doc();
+        w.documentArea()->tabs()->setCurrentIndex(tab);
+        QCOMPARE(w.currentSession(), s);
+        QCOMPARE(flat.layerCount(), 1);
+        QVERIFY(flat.layer(0).pixelAt(5, 5).b > 200);
+        QVERIFY(s->isModified() && s->path() == own);
+        // Le dossier du document : refusé, puis avec l'accord
+        QVERIFY(!play({.v = {1, 1, -1}, .text = folder(dir, "tif")}));
+        QCOMPARE(bytes(own), before);
+        QVERIFY(!play({.v = {1, 0, -1}, .text = img::atn::joined(own.toStdString(), "tif")}));
+        QCOMPARE(bytes(own), before);
+        QVERIFY(play({.v = {1, 0, -1, 1}, .text = img::atn::joined(own.toStdString(), "tif")}));
+        QVERIFY(bytes(own) != before);
+        QVERIFY(s->isModified() && s->path() == own);
+        // Enregistrer une copie par-dessus, acceptée dans la boîte : l'étape garde l'accord
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Copie"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QTimer watch;
+        QString answer = own;
+        connect(&watch, &QTimer::timeout, &w, [&] {
+            QWidget* box = QApplication::activeModalWidget();
+            if (auto* files = qobject_cast<QFileDialog*>(box)) {
+                files->selectFile(answer);
+                static_cast<QDialog*>(files)->done(QDialog::Accepted);
+            } else if (auto* options = qobject_cast<QDialog*>(box)) options->accept();
+        });
+        const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+        watch.start(5);
+        w.command(QStringLiteral("file.saveACopy"))->trigger();
+        answer = other.filePath(QStringLiteral("ailleurs.tif"));
+        w.command(QStringLiteral("file.saveACopy"))->trigger();
+        watch.stop();
+        panel->stop();
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(2));
+        const auto first = img::atn::op(steps[0].values), second = img::atn::op(steps[1].values);
+        QVERIFY(first && first->kind == Op::Kind::Save && first->v[0] == 1 && first->v[3] == 1);
+        QVERIFY(second && second->v[0] == 1 && second->v[3] == 0);
+        s->setUnsaved(false);
+    }
+
     // Enregistrer sous, Enregistrer une copie et Exporter sous : l'étape garde le format, ses réglages et l'emplacement
     void saveSteps()
     {

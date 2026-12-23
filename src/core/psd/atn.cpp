@@ -1079,7 +1079,6 @@ Mapped saveStep(const Descriptor& d)
         if (!only(*format, {"EQlt", "MttC"}) || !(quality >= 0 && quality <= 12) || (format->get("MttC") && format->enumValue("MttC") != "None")) return {};
     } else if (!format->items.empty()) return {};
     const bool folder = d.flag("DIDr", path.ends_with('/')), copy = d.flag("Cpy ", false);
-    if (folder ? copy : false) return {}; // une copie dans un dossier n'a pas de nom
     if (!folder) {
         const size_t dot = path.rfind('.');
         if (dot == std::string::npos || dot < path.rfind('/') + 2) return {};
@@ -2450,6 +2449,7 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         const auto [where, suffix] = parted(o.text);
         const auto format = std::ranges::find_if(kSaveFormats, [&](const SaveFormat& f) { return f.suffixes[0] == suffix; });
         if (format == std::end(kSaveFormats)) return std::nullopt;
+        if (o.v[0] != 0 && o.v[1] != 0 && o.v[3] != 0) return std::nullopt; // l'accord ne s'écrit pas : la copie serait refusée
         Descriptor as(format->cls), d;
         if (o.v[2] >= 0) as.with("EQlt", o.v[2] == std::round(o.v[2]) ? Value::integer(static_cast<int>(o.v[2])) : Value::dbl(o.v[2])).with("MttC", Value::enumeration("MttC", "None"));
         d.with("As  ", Value::obj(std::move(as))).with("In  ", pathValue(where));

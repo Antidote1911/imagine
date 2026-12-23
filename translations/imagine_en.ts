@@ -14886,6 +14886,14 @@ Do you want to continue?</translation>
         <source>Plusieurs calques sont sélectionnés : sélectionnez-en un seul pour le remplir.</source>
         <translation>Several layers are selected. Select a single layer to fill it.</translation>
     </message>
+    <message>
+        <source>Impossible de réunir le tracé choisi et celui du calque actif en une seule forme : les deux découpent, l&apos;un est inversé, ou leurs règles de remplissage diffèrent.</source>
+        <translation>Could not store the selected path and the active layer&apos;s path as one shape: both of them cut, one is inverted, or their fill rules differ.</translation>
+    </message>
+    <message>
+        <source>« %1 » est le fichier du document : choisissez un autre dossier pour la copie.</source>
+        <translation>“%1” is the document&apos;s own file: choose another folder for the copy.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
