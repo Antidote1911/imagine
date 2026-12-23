@@ -12036,16 +12036,25 @@ void MainWindow::editAdjustmentLayer(int index)
                                      tr("Impossible : les pixels du calque « %1 » sont verrouillés.").arg(QString::fromStdString(s->doc().layer(index).name)));
             return;
         }
-        if (fill->kind == img::FillContent::Kind::Solid) runSolidColorFill(this, s, index, tr("Modifier le calque de remplissage"));
-        else if (fill->kind == img::FillContent::Kind::Gradient) {
-            const img::FillContent was = *fill;
+        const img::FillContent was = *fill;
+        const auto anchor = [&] { return img::patternAnchor(s->doc().layer(index), s->doc().bounds()).value_or(std::array<int, 2>{0, 0}); };
+        if (fill->kind != img::FillContent::Kind::Gradient) {
+            const std::array<int, 2> from = anchor();
+            const QString label = tr("Modifier le calque de remplissage");
+            const bool done = fill->kind == img::FillContent::Kind::Solid ? runSolidColorFill(this, s, index, label) : runPatternFill(this, s, index, label);
+            if (!done || index >= s->doc().layerCount() || !s->doc().layer(index).fill) return;
+            const auto op = img::atn::editFillOp(was, from, *s->doc().layer(index).fill, anchor());
+            if (!op) return;
+            std::vector<recorder::Op> ops{*op};
+            if (index != s->doc().activeOrNone()) ops.insert(ops.begin(), recorder::layer(s->doc(), index));
+            recorder::instead(ops);
+        } else {
             if (!runGradientFill(this, s, index, tr("Modifier le calque de remplissage")) || index >= s->doc().layerCount() || !s->doc().layer(index).fill) return;
             const recorder::Op op = recorder::gradientOp(was, *s->doc().layer(index).fill, img::fillFrame(s->doc().layer(index), s->doc().bounds()), 0, true);
             std::vector<recorder::Op> ops{op};
             if (index != s->doc().activeOrNone()) ops.insert(ops.begin(), recorder::layer(s->doc(), index));
             if (op.v[0] != 0) recorder::instead(ops);
         }
-        else runPatternFill(this, s, index, tr("Modifier le calque de remplissage"));
         return;
     }
     if (!s->doc().layer(index).adjustment) return;
@@ -12556,6 +12565,43 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         s->setActivePath(index);
         *s->pathAt(index) = std::move(edit->path);
         s->pathEdited(edit->label.empty() ? tr("Modifier le tracé") : QString::fromStdString(edit->label), true, false);
+        return true;
+    }
+    case Kind::EditFill: {
+        if (active < 0 || !d.layer(active).fill || d.layer(active).pixelsLocked()) return false;
+        const img::FillContent was = *d.layer(active).fill;
+        const bool pattern = op.v[0] != 0;
+        if (was.kind != (pattern ? img::FillContent::Kind::Pattern : img::FillContent::Kind::Solid)) return false;
+        img::FillContent f = was;
+        if (!pattern) {
+            const auto c = img::atn::editedColor(op, d.color.cmyk);
+            if (!c) return false;
+            f.color = c->color;
+            f.inks = d.color.format.mode == img::ColorMode::Cmyk ? c->inks : img::ExactInks{};
+        } else {
+            const auto kept = [](double v) { return v == Op::kKept; };
+            if (!op.text.empty()) {
+                const img::Pattern* p = PatternLibrary::instance().find(op.text);
+                if (!p) return false;
+                setFillPattern(f, *p);
+            }
+            if (!kept(op.v[1])) f.scale = static_cast<float>(std::clamp(op.v[1], 1.0, 1000.0) / 100);
+            if (!kept(op.v[2])) f.patternAngle = static_cast<float>(std::clamp(op.v[2], -180.0, 180.0));
+            img::Layer moved = d.layer(active);
+            const auto anchor = img::patternAnchor(moved, d.bounds());
+            if (!kept(op.v[3])) f.align = op.v[3] != 0;
+            moved.fill = std::make_shared<const img::FillContent>(f);
+            if (!kept(op.v[3])) img::keepPatternTiles(moved, anchor, d.bounds()); // les carreaux restent où ils sont
+            f = *moved.fill;
+            if (!kept(op.v[4])) {
+                const auto at = img::patternAnchor(moved, d.bounds()).value_or(std::array<int, 2>{0, 0});
+                f.patternX = static_cast<float>(op.v[4] - at[0]);
+                f.patternY = static_cast<float>(op.v[5] - at[1]);
+            }
+        }
+        if (!img::atn::editFillOp(was, {0, 0}, f, {0, 0})) return true; // rien ne change : pas d'état
+        s->setLayerFill(active, f);
+        s->commit(tr("Modifier le calque de remplissage"));
         return true;
     }
     case Kind::GradientPreset: {

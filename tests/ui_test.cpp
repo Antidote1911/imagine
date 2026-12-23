@@ -37004,6 +37004,85 @@ private slots:
         QCOMPARE(s->history().index(), at + 1);
     }
 
+    // Couleur unie et Motif ouverts par la vignette du panneau Calques : une étape avec ce qui a changé, rejouée sans boîte
+    void fillLayerActions()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(80, 60, true);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        auto* panel = w.findChild<ActionsPanel*>();
+        auto* layers = w.findChild<LayersPanel*>();
+        QVERIFY(panel && layers);
+        const int solid = s->newFillLayer(img::FillContent{}, QStringLiteral("Uni"), QStringLiteral("Uni"));
+        QVERIFY(PatternLibrary::instance().groups().size() > 0);
+        const auto& items = PatternLibrary::instance().groups().front().items;
+        QVERIFY(items.size() > 1);
+        img::FillContent tiles;
+        setFillPattern(tiles, items[0]);
+        const int pattern = s->newFillLayer(tiles, QStringLiteral("Carreaux"), QStringLiteral("Carreaux"));
+        s->commit(QStringLiteral("Deux calques"));
+        const int first = s->history().index();
+        panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Fonds"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        const auto open = [&](int layer, const std::function<void(QDialog*)>& act) {
+            bool ran = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                ran = true;
+                act(dlg);
+                dlg->accept();
+            });
+            emit layers->editAdjustment(layer);
+            return ran;
+        };
+        QVERIFY(open(pattern, [](QDialog* dlg) {
+            dlg->findChild<QSpinBox*>(QStringLiteral("scale"))->setValue(150);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("angle"))->setValue(20);
+        }));
+        QVERIFY(open(solid, [](QDialog* dlg) { static_cast<ColorPickerDialog*>(dlg)->setColor(QColor(10, 200, 30)); })); // pas le calque actif : choisi d'abord
+        QVERIFY(open(solid, [](QDialog*) {})); // rien de changé : pas d'étape
+        panel->stop();
+        const auto steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(2));
+        using Kind = img::atn::Op::Kind;
+        const auto a = img::atn::ops(steps[0].values), b = img::atn::ops(steps[1].values);
+        QCOMPARE(a.size(), size_t(1));
+        QCOMPARE(b.size(), size_t(2));
+        QVERIFY(a[0].kind == Kind::EditFill && a[0].v[1] == 150 && a[0].v[2] == 20 && a[0].v[3] == img::atn::Op::kKept && a[0].text.empty());
+        QVERIFY(b[0].kind == Kind::SelectLayer && b[1].kind == Kind::EditFill && b[1].v[0] == 0);
+        QCOMPARE(QString::fromStdString(steps[0].label), QStringLiteral("Remplissage de motif"));
+        const auto before = *d.layer(solid).fill, look = *d.layer(pattern).fill;
+        while (s->history().index() > first) s->undo();
+        QVERIFY(d.layer(solid).fill->color != before.color);
+        s->setActiveLayer(pattern);
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(d.layer(solid).fill->color, before.color);
+        QVERIFY(d.layer(pattern).fill->scale == look.scale && d.layer(pattern).fill->patternAngle == look.patternAngle);
+
+        // Un document CMJN garde les encres saisies dans le sélecteur (PhotoCraft #8568)
+        QVERIFY(img::convertMode(d, img::ColorMode::Cmyk, false, "Fond"));
+        QVERIFY(open(solid, [](QDialog* dlg) {
+            static_cast<ColorPickerDialog*>(dlg)->setPickedInks({.25f, .5f, .75f, 0});
+            static_cast<ColorPickerDialog*>(dlg)->setColor(QColor(0, 0, 0));
+        }));
+        QVERIFY(d.layer(solid).fill->inks.all().empty()); // une autre couleur ensuite : plus d'encres choisies
+        const img::ExactInks::Cmyk k{.25f, .5f, .75f, .1f};
+        const auto shown = img::cmykToRgb(k, d.color.cmyk.get());
+        QVERIFY(open(solid, [&](QDialog* dlg) {
+            auto* picker = static_cast<ColorPickerDialog*>(dlg);
+            picker->setColor(QColor(qRound(shown[0] * 255), qRound(shown[1] * 255), qRound(shown[2] * 255)));
+            picker->setPickedInks(k);
+        }));
+        const auto* held = d.layer(solid).fill->inks.find(d.layer(solid).fill->color);
+        QVERIFY(held && std::abs((*held)[2] - .75f) < 1e-4f && std::abs((*held)[3] - .1f) < 1e-4f);
+    }
+
     // Déformation, marionnette et perspective : validées pendant l'enregistrement, une étape chacune, qui refait les mêmes pixels
     void warpActions()
     {

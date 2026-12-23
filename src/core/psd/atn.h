@@ -165,8 +165,10 @@ struct Op {
         EditPath,         // le tracé après une retouche (points, composants, dessin) ; v[0] : PathTarget ; text : son nom et celui de l'état, puis le tracé (editPathOp)
         GradientPreset,   // dégradé prédéfini choisi dans le panneau (v[0] = 0), ou déposé au point v[1], v[2] (v[0] = 1) ; text : gradientPresetOp
         Symmetry,         // symétrie de peinture ; v[0] : SymmetryAction ; v[1] : SymmetryMode, v[2] ses segments, ou v[1] : 1 cachée
-        Last = Symmetry
+        EditFill,         // calque Couleur unie ou Motif actif ; v[0] : 0 couleur, text : son descripteur (base 64) ; 1 motif, v[1] échelle et v[2] angle, v[3] : 1 lié au calque, v[4], v[5] : phase depuis l'origine du document (kKept : inchangés), text : son nom, vide : inchangé
+        Last = EditFill
     };
+    static constexpr double kKept = 5e8;
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };
@@ -195,6 +197,10 @@ std::pair<std::string, std::string> parted(const std::string& text);
 // Ce que disent les descripteurs gardés dans une valeur
 std::optional<LayerStyle> style(const Op& o);
 std::optional<FillContent> fill(const Op& o);
+// Une boîte Couleur unie ou Motif (Op::EditFill) : ce qu'elle a changé, comme layer.fill.solidColor.set et layer.fill.pattern.set
+// de PhotoCraft ; from, to : l'ancrage du motif avant et après. Rien : rien n'a changé
+std::optional<Op> editFillOp(const FillContent& before, std::array<int, 2> from, const FillContent& after, std::array<int, 2> to);
+std::optional<FillContent> editedColor(const Op& o, std::shared_ptr<const CmykSpace> cmyk); // couleur, et encres exactes
 struct NewText {
     TextContent text;       // tailles en points, matrice à poser
     double x = 0, y = 0;    // ancre, en pourcentage du document

@@ -29,6 +29,9 @@ public:
     void setColor(const QColor& c);
     Channel channel() const { return channel_; }
     void setChannel(Channel c);
+    // Encres CMJN (0 à 1) dont vient la couleur : saisies, prises d'une bibliothèque ou données ; rien pour une autre couleur
+    std::optional<std::array<float, 4>> pickedInks() const;
+    void setPickedInks(const std::array<float, 4>& inks); // avec sa couleur, déjà donnée
     // Position dans le carré (0..1, 0..1, haut à gauche) et dans la bande (0 en haut, 1 en bas)
     QColor colorAtField(double x, double y) const;
     QColor colorAtStrip(double y) const;
@@ -76,6 +79,7 @@ private:
     std::array<QSpinBox*, 13> spins_{}; // T S L, L a b, R V B, C M J N
     std::array<QRadioButton*, 9> radios_{};
     std::array<double, 4> inks_{}; // encres saisies, gardées tant qu'elles donnent la couleur
+    bool inked_ = false;           // elles ont été choisies, et non calculées de la couleur
     QToolButton *gamutChip_ = nullptr, *webChip_ = nullptr;
     QLineEdit* hex_ = nullptr;
     QCheckBox* web_ = nullptr;

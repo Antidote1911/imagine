@@ -235,6 +235,7 @@ QString label(const Op& op)
         return name.empty() ? ActionsPanel::tr("Modifier le tracé") : QString::fromStdString(name);
     }
     case Kind::GradientPreset: return ActionsPanel::tr("Dégradé prédéfini");
+    case Kind::EditFill: return on ? ActionsPanel::tr("Remplissage de motif") : ActionsPanel::tr("Modifier le calque de couleur unie");
     case Kind::Symmetry:
         switch (static_cast<int>(op.v[0])) {
         case Op::SymmetryOff: return ActionsPanel::tr("Désactiver la symétrie");
@@ -318,6 +319,14 @@ QStringList details(const Op& op)
         if (static_cast<int>(op.v[0]) == Op::SavedPath) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(img::atn::parted(op.text).first).first));
         break;
     case Kind::GradientPreset: out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
+    case Kind::EditFill:
+        if (op.v[0] == 0) break;
+        if (!op.text.empty()) out << ActionsPanel::tr("Motif : %1").arg(QString::fromStdString(op.text));
+        if (op.v[1] != Op::kKept) out << ActionsPanel::tr("Échelle : %1").arg(percent(op.v[1]));
+        if (op.v[2] != Op::kKept) out << ActionsPanel::tr("Angle : %1°").arg(op.v[2]);
+        if (op.v[3] != Op::kKept) out << (op.v[3] != 0 ? ActionsPanel::tr("Lié au calque") : ActionsPanel::tr("Non lié au calque"));
+        if (op.v[4] != Op::kKept) out << ActionsPanel::tr("Origine : %1 ; %2").arg(pixels(op.v[4]), pixels(op.v[5]));
+        break;
     case Kind::QuickSelect: out << combined(static_cast<int>(op.v[0])) << ActionsPanel::tr("Épaisseur : %1").arg(pixels(op.v[1])); break;
     case Kind::ObjectSelect: out << combined(static_cast<int>(op.v[0])); break;
     default: break;

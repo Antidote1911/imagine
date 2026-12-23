@@ -3859,10 +3859,15 @@ bool runSolidColorFill(QWidget* parent, Session* session, int index, const QStri
     // Le sélecteur de couleurs de Photoshop, titré comme lui ; le calque suit la couleur choisie
     ColorPickerDialog dlg(codedColor(before.color), parent, QObject::tr("Sélecteur de couleurs (couleur unie)"));
     dlg.useLight();
+    // Un document CMJN garde les encres mêmes dont vient la couleur (PhotoCraft #8568)
+    const bool cmyk = session->doc().color.format.mode == img::ColorMode::Cmyk;
+    if (const auto* held = cmyk ? before.inks.find(before.color) : nullptr) dlg.setPickedInks(*held);
     const auto apply = [&](const QColor& c) {
         img::FillContent f = before;
         f.kind = img::FillContent::Kind::Solid;
         f.color = toolRgb(c, true);
+        f.inks = {};
+        if (const auto inks = cmyk ? dlg.pickedInks() : std::nullopt) f.color = f.inks.add(f.color, *inks);
         session->setLayerFill(index, f);
     };
     QObject::connect(&dlg, &ColorPickerDialog::currentColorChanged, &dlg, apply);

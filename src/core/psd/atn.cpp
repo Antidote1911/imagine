@@ -252,7 +252,7 @@ Value enumRef(const char* classId, const char* type, const char* value)
     w.u32(1);
     w.tag("Enmr");
     writeUnicode(w, "", true);
-    for (const char* id : {classId, type, value}) w.u32(0), w.tag(id);
+    for (const std::string_view id : {classId, type, value}) w.u32(id.size() == 4 ? 0 : static_cast<uint32_t>(id.size())), w.tag(id);
     Value v;
     v.type = Value::Type::Reference;
     v.raw = std::move(w.out);
@@ -1421,6 +1421,15 @@ Mapped setStep(const Descriptor& d)
         const auto name = to->text("Nm  ");
         return name && to->classId == "Chnl" && only(*to, {"Nm  "}) ? playable({.kind = Op::Kind::RenameChannel, .text = *name}) : Mapped{};
     }
+    if (is(r, "contentLayer") && to) { // double-clic sur la vignette d'un calque de remplissage
+        if (to->classId == "solidColorLayer" && only(*to, {"Clr "}) && fillFromDesc("SoCo", *to, Context{})) return playable({.kind = Op::Kind::EditFill, .text = packed(*to)});
+        if (to->classId != "patternLayer" || !only(*to, {"Ptrn", "Scl ", "Angl", "Algn"}) || to->items.empty()) return {};
+        const Descriptor* pattern = to->obj("Ptrn");
+        const std::string name = pattern ? pattern->text("Nm  ").value_or("") : std::string(); // les bibliothèques d'Imagine nomment leurs motifs, sans identifiant
+        const double scale = num(*to, "Scl ", Op::kKept), angle = num(*to, "Angl", Op::kKept);
+        if ((to->get("Ptrn") && name.empty()) || (scale != Op::kKept && !(scale >= 1 && scale <= 1000)) || (angle != Op::kKept && !(std::abs(angle) <= 180))) return {};
+        return playable({.kind = Op::Kind::EditFill, .v = {1, scale, angle, to->get("Algn") ? double(to->flag("Algn", true)) : Op::kKept, Op::kKept, Op::kKept}, .text = name});
+    }
     if (is(r, "Lyr ") && to) {
         const int mode = modeOf(*to, -1);
         const double opacity = num(*to, "Opct", -1);
@@ -2383,6 +2392,19 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         if (!d) return std::nullopt;
         d->classId = at->second;
         return Event{"setd", "set", "Set", std::move(on("AdjL").with("T   ", Value::obj(std::move(*d))))};
+    }
+    case K::EditFill: {
+        if (o.v[0] == 0) {
+            auto to = unpacked(o.text);
+            return to ? std::optional(Event{"setd", "set", "Set", std::move(on("contentLayer").with("T   ", Value::obj(std::move(*to))))}) : std::nullopt;
+        }
+        if (o.v[4] != Op::kKept || o.v[5] != Op::kKept) return std::nullopt; // une phase reste à Imagine (PhotoCraft)
+        Descriptor to("patternLayer");
+        if (!o.text.empty()) to.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", text()))));
+        if (o.v[1] != Op::kKept) to.with("Scl ", prc(o.v[1]));
+        if (o.v[2] != Op::kKept) to.with("Angl", Value::unit("#Ang", o.v[2]));
+        if (o.v[3] != Op::kKept) to.with("Algn", Value::boolean(o.v[3] != 0));
+        return Event{"setd", "set", "Set", std::move(on("contentLayer").with("T   ", Value::obj(std::move(to))))};
     }
     case K::Color:
         return Event{"setd", "set", "Set", std::move(Descriptor().with("null", propRef("Clr ", o.v[0] != 0 ? "BckC" : "FrgC")).with("T   ", Value::obj(colorToDesc({static_cast<float>(o.v[1]), static_cast<float>(o.v[2]), static_cast<float>(o.v[3])}))))};
@@ -3435,6 +3457,36 @@ std::optional<FillContent> fill(const Op& o)
     const auto d = unpacked(parted(o.text).second);
     if (!d || (o.v[5] != 0 && !plainGradient(*d))) return std::nullopt;
     return fillFromDesc(o.v[5] != 0 ? "GdFl" : "SoCo", *d, Context{});
+}
+
+std::optional<Op> editFillOp(const FillContent& before, std::array<int, 2> from, const FillContent& after, std::array<int, 2> to)
+{
+    if (after.kind == FillContent::Kind::Solid) {
+        const auto *was = before.inks.find(before.color), *now = after.inks.find(after.color);
+        if (before.kind == after.kind && before.color == after.color && (was ? now && *was == *now : !now)) return std::nullopt;
+        Context none;
+        Descriptor d = fillToDesc(after, none).second;
+        d.classId = "solidColorLayer";
+        return Op{.kind = Op::Kind::EditFill, .text = packed(d)};
+    }
+    if (after.kind != FillContent::Kind::Pattern) return std::nullopt;
+    Op o{.kind = Op::Kind::EditFill, .v = {1, Op::kKept, Op::kKept, Op::kKept, Op::kKept, Op::kKept}};
+    if (after.patternName != before.patternName) o.text = after.patternName;
+    if (after.scale != before.scale) o.v[1] = std::round(double(after.scale) * 1e6) / 1e4;
+    if (after.patternAngle != before.patternAngle) o.v[2] = after.patternAngle;
+    if (after.align != before.align) o.v[3] = after.align;
+    const std::array<double, 2> was{before.patternX + from[0], before.patternY + from[1]}, now{after.patternX + to[0], after.patternY + to[1]};
+    if (now != was) o.v[4] = now[0], o.v[5] = now[1];
+    const bool changed = !o.text.empty() || std::any_of(o.v.begin() + 1, o.v.end(), [](double v) { return v != Op::kKept; });
+    return changed ? std::optional(o) : std::nullopt;
+}
+
+std::optional<FillContent> editedColor(const Op& o, std::shared_ptr<const CmykSpace> cmyk)
+{
+    const auto d = o.v[0] == 0 ? unpacked(o.text) : std::nullopt;
+    Context c;
+    c.cmyk = std::move(cmyk);
+    return d ? fillFromDesc("SoCo", *d, c) : std::nullopt;
 }
 
 std::optional<CalculationInput> calculationSource(const std::string& text)

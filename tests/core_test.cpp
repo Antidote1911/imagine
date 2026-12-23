@@ -20043,6 +20043,50 @@ static void testActionsAtn()
             other = o, other.v[3] = 1; // l'accord non plus
             CHECK(!kept(other));
         }
+        {
+            // Couleur unie et Motif ouverts par la vignette : « set contentLayer », relu tel quel (PhotoCraft layer.fill.pattern.set)
+            const auto kept = [](const Op& from) {
+                ActionStep step;
+                step.command = kActionPhotoshopStep;
+                step.values = {atn::value(from)};
+                ActionSet set;
+                set.name = "E";
+                set.actions.emplace_back();
+                set.actions[0].name = "A";
+                set.actions[0].steps = {step};
+                atn::Report out, in;
+                const auto back = atn::read(atn::write({set}, out), in);
+                return out.own.empty() && back.size() == 1 && back[0].actions[0].steps[0].values == step.values;
+            };
+            constexpr double same = Op::kKept;
+            FillContent was, now;
+            now.color = {0.2f, 0.4f, 0.6f};
+            const auto color = atn::editFillOp(was, {0, 0}, now, {0, 0});
+            CHECK(color && !atn::editFillOp(now, {0, 0}, now, {0, 0}) && kept(*color));
+            if (color) CHECK(std::abs(atn::editedColor(*color, nullptr)->color[2] - 0.6f) < 1e-5f);
+            now.color = now.inks.add(now.color, {.1f, .2f, .3f, .4f});
+            const auto inks = atn::editFillOp(was, {0, 0}, now, {0, 0});
+            CHECK(inks && kept(*inks));
+            if (inks) {
+                const auto c = atn::editedColor(*inks, nullptr);
+                CHECK(c && c->inks.find(c->color) && std::abs((*c->inks.find(c->color))[3] - .4f) < 1e-5f);
+            }
+            was = now = {};
+            was.kind = now.kind = FillContent::Kind::Pattern;
+            was.patternName = now.patternName = "Briques";
+            CHECK(!atn::editFillOp(was, {0, 0}, now, {0, 0}));
+            now.scale = 1.25f;
+            now.patternAngle = -30;
+            auto edit = atn::editFillOp(was, {0, 0}, now, {0, 0});
+            CHECK(edit && edit->text.empty() && edit->v == (std::array<double, 6>{1, 125, -30, same, same, same}) && kept(*edit));
+            now.patternName = "Damier";
+            now.align = !was.align;
+            now.patternX = was.patternX - 5; // l'ancrage passe de 0 à 5 : les carreaux n'ont pas bougé
+            edit = atn::editFillOp(was, {0, 0}, now, {5, 0});
+            CHECK(edit && edit->text == "Damier" && edit->v[3] == double(now.align) && edit->v[4] == same && kept(*edit));
+            edit = atn::editFillOp(was, {0, 0}, now, {0, 0});
+            CHECK(edit && edit->v[4] == -5 && edit->v[5] == 0 && !kept(*edit)); // une phase reste à Imagine
+        }
         for (const char* bad : {"x:op=", "x:op=99;0;0;0;0;0;0|", "x:op=0;0;300;0;0;0;0|", "x:op=0;1|a", "x:op=0;nan;0;0;0;0;0|"}) CHECK(!atn::op({bad}));
         const ActionStep fit = one(item("3caa3434-cb67-11d1-bc43-0060b0a13dc4", std::move(Descriptor("cjsp").with("Hght", px(80)).with("Wdth", px(120)).with("limit", Value::boolean(true)))));
         CHECK(fit.command == "file.automate.fitImage" && fit.values == (std::vector<std::string>{"s:120", "s:80", "b:1"}));

@@ -1163,6 +1163,34 @@
         <source>Transformer la symétrie</source>
         <translation>Transform Symmetry</translation>
     </message>
+    <message>
+        <source>Remplissage de motif</source>
+        <translation>Pattern Fill</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de couleur unie</source>
+        <translation>Modify Color Fill Layer</translation>
+    </message>
+    <message>
+        <source>Motif : %1</source>
+        <translation>Pattern: %1</translation>
+    </message>
+    <message>
+        <source>Échelle : %1</source>
+        <translation>Scale: %1</translation>
+    </message>
+    <message>
+        <source>Lié au calque</source>
+        <translation>Linked with layer</translation>
+    </message>
+    <message>
+        <source>Non lié au calque</source>
+        <translation>Not linked with layer</translation>
+    </message>
+    <message>
+        <source>Origine : %1 ; %2</source>
+        <translation>Origin: %1; %2</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

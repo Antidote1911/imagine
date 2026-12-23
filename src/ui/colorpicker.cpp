@@ -421,6 +421,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
         const auto& entry = *dialog.choice();
         if (entry.color.model == img::SwatchColor::Model::Cmyk)
             for (size_t i = 0; i < 4; ++i) inks_[i] = 100.0 * entry.color.v[i];
+        inked_ = entry.color.model == img::SwatchColor::Model::Cmyk;
         setColor(entry.rgb);
     });
     for (QPushButton* b : {ok, cancel, addSwatch, libraries}) buttons->addWidget(b);
@@ -480,6 +481,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
             } else {
                 inks_ = {double(v(9)), double(v(10)), double(v(11)), double(v(12))};
                 rgb_ = inksToRgb(inks_);
+                inked_ = true;
                 fromRgb();
             }
             lightFromRgb();
@@ -584,6 +586,21 @@ void ColorPickerDialog::setColor(const QColor& c)
     fromRgb();
     light_ = lightOf(exact_);
     if (web_->isChecked()) lightFromRgb();
+    refresh();
+}
+
+std::optional<std::array<float, 4>> ColorPickerDialog::pickedInks() const
+{
+    if (!inked_) return std::nullopt;
+    std::array<float, 4> k;
+    for (size_t i = 0; i < 4; ++i) k[i] = static_cast<float>(std::clamp(inks_[i] / 100, 0.0, 1.0));
+    return k;
+}
+
+void ColorPickerDialog::setPickedInks(const std::array<float, 4>& inks)
+{
+    for (size_t i = 0; i < 4; ++i) inks_[i] = 100.0 * inks[i];
+    inked_ = true;
     refresh();
 }
 
@@ -751,6 +768,7 @@ void ColorPickerDialog::refresh()
     const QColor c = shown();
     const auto lab = labOf(c);
     if (inksToRgb(inks_) != rgb_) { // sinon : les encres telles que saisies
+        inked_ = false;
         const auto k = img::rgbToCmyk(floats(c), inkSpace());
         for (size_t i = 0; i < 4; ++i) inks_[i] = double(std::clamp(k[i], 0.f, 1.f)) * 100;
     }
