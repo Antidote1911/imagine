@@ -389,6 +389,20 @@ static void renderSmart(Layer& l, bool placing, std::optional<Rect> clip = {})
 
 void renderSmartObject(Layer& l) { renderSmart(l, false); }
 
+std::optional<Layer> withoutSmartFilters(const Layer& l)
+{
+    if (!l.smart || !l.smart->contents || !l.smart->filtersEnabled ||
+        std::none_of(l.smart->filters.begin(), l.smart->filters.end(), [](const SmartFilter& f) { return f.visible; }))
+        return std::nullopt;
+    Layer bare = l;
+    auto sm = std::make_shared<SmartObject>(*l.smart);
+    sm->filters.clear();
+    sm->filterMask.reset();
+    bare.smart = std::move(sm);
+    renderSmartObject(bare);
+    return contentBounds(bare).empty() ? std::nullopt : std::optional(std::move(bare));
+}
+
 namespace {
 std::function<PlaneFilter(const SmartFilter&)> smartFilterResolver;
 

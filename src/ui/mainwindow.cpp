@@ -6197,6 +6197,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         warnNoPixels(QStringLiteral("quickMaskNoPixels"), QStringLiteral("quickMask/skipNoPixels"));
     });
     connect(canvas, &CanvasWidget::standardScreenRequested, this, [this] { setScreenMode(0); });
+    connect(canvas, &CanvasWidget::filterNoticeRequested, this, &MainWindow::showFilterNotice);
     connect(canvas, &CanvasWidget::freeTransformRequested, this, [this] { startTransform(int(CanvasWidget::TransformMode::Free)); });
     connect(canvas, &CanvasWidget::editMissingFontsRequested, this, [this, canvas](int layer, QPointF at, const QStringList& missing) {
         if (canvas != currentCanvas()) return;
@@ -13322,6 +13323,7 @@ void MainWindow::startTransform(int mode)
         if (!canTransform(c->session())) return;
         if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))
             QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : les calques sont vides."));
+        else noticeSmartFilters(c);
         return;
     }
     if (!c->isTransforming() && hiddenSmartTarget(c->session())) {
@@ -13329,8 +13331,40 @@ void MainWindow::startTransform(int mode)
         return;
     }
     if (!c->isTransforming() && !canTransform(c->session())) return;
+    const bool open = c->isTransforming();
     if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : le calque ou la zone sélectionnée est vide."));
+    else if (!open) noticeSmartFilters(c);
+}
+
+// Les filtres dynamiques sont désactivés pendant l'aperçu (PhotoCraft #17909, #21137) ; sous un bouton tenu, l'avis attend
+// le relâchement
+void MainWindow::noticeSmartFilters(CanvasWidget* c)
+{
+    const auto notice = c->session()->transformFilterNotice();
+    if (!c->holdFilterNotice(int(notice))) showFilterNotice(int(notice));
+}
+
+void MainWindow::showFilterNotice(int notice)
+{
+    const QString key = QStringLiteral("dialogs/transformFiltersSkip");
+    const auto kind = static_cast<Session::FilterNotice>(notice);
+    if (kind == Session::FilterNotice::None || QSettings().value(key).toBool()) return;
+    const QString text =
+        kind == Session::FilterNotice::One
+            ? tr("Ce calque a des filtres dynamiques. Ils sont désactivés pendant l'aperçu et appliqués à nouveau à la validation de la transformation.")
+        : kind == Session::FilterNotice::Group
+            ? tr("Ce groupe contient des calques avec des filtres dynamiques. Les filtres sont désactivés pendant l'aperçu et appliqués à nouveau à la validation de la transformation.")
+            : tr("Certains des calques à transformer ont des filtres dynamiques. Ils sont désactivés pendant l'aperçu et appliqués à nouveau à la validation de la transformation.");
+    auto* box = new QMessageBox(QMessageBox::Information, tr("Transformation manuelle"), text, QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("transformFiltersNotice"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box->setCheckBox(skip);
+    connect(box, &QDialog::finished, this, [skip, key] {
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    });
+    box->open();
 }
 
 // Edition › Echelle basée sur le contenu : une boîte de transformation sans rotation ; les pixels passent à la

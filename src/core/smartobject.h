@@ -112,6 +112,9 @@ TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const Documen
 // Recalcule les pixels du calque, au format que porte leur tampon, depuis son contenu et son placement (le décalage entier depuis le dernier rendu
 // est ajouté au placement)
 void renderSmartObject(Layer& l);
+// L'objet dynamique sans ses filtres dynamiques, tel que l'aperçu de Transformation manuelle le montre (PhotoCraft #21137) ;
+// rien s'il n'en montre aucun, ou si sa source est vide
+std::optional<Layer> withoutSmartFilters(const Layer& l);
 // Propriétés › Objet dynamique : seuls les trois modes du placement sont admis. Un filtre visible
 // impossible à recalculer doit conserver son rendu en cache.
 bool canSetSmartInterpolation(const Layer& l);

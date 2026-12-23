@@ -1159,8 +1159,12 @@ public:
     // document. endTransform(&m) les pose transformés et valide l'action ; endTransform(nullptr) les remet.
     // outline : Sélection › Transformer la sélection, seul le contour de la sélection se transforme
     // whole : le calque entier, quelle que soit la sélection ; blank : même si la sélection ne prend rien du calque, son
-    // contour se transforme alors seul
-    bool beginTransform(bool outline = false, bool whole = false, bool blank = false);
+    // contour se transforme alors seul ; bare : l'aperçu montre les objets dynamiques sans leurs filtres (PhotoCraft #25570)
+    bool beginTransform(bool outline = false, bool whole = false, bool blank = false, bool bare = false);
+    // Ce que dit l'avis de la boîte ouverte quand elle déplace un objet qui a des filtres dynamiques, seul, avec d'autres
+    // calques ou dans un groupe ; None : pas d'avis
+    enum class FilterNotice { None, One, Several, Group };
+    FilterNotice transformFilterNotice() const;
     std::function<img::ToolColor()> backgroundColor; // couleur d'arrière-plan du moment, donnée par la vue
     bool isTransforming() const { return floating_.has_value(); }
     // Un groupe, ou plusieurs calques sélectionnés : la transformation emporte tous leurs calques, comme Photoshop
@@ -1421,6 +1425,8 @@ private:
         img::Mask selection;
         QImage image;
         QRect rect;
+        QRect box;             // le cadre de la boîte quand l'image, sans les filtres dynamiques, a le sien ; vide : rect
+        bool bare = false;     // source est l'objet dynamique sans ses filtres
         std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
         std::vector<img::Layer> originals;   // ces calques avant la transformation
         // Ceux que selection limite (vide : aucun) : la partie qui bouge, le calque sans elle, et le cadre de la partie
@@ -1429,6 +1435,8 @@ private:
             img::Rect frame;
         };
         std::vector<std::optional<Part>> parts;
+        std::vector<std::optional<img::Layer>> bares; // les objets dynamiques sans leurs filtres, pour l'aperçu
+        const img::Layer* bareOf(size_t k) const { return k < bares.size() && bares[k] ? &*bares[k] : nullptr; }
         const Part* part(size_t k) const { return k < parts.size() && parts[k] ? &*parts[k] : nullptr; }
         QImage clipBase;                     // base d'écrêtage du calque, qui reste en place (vide : calque non écrêté)
         std::vector<QImage> clipped;         // calques écrêtés sur lui, qui restent en place
@@ -1450,7 +1458,7 @@ private:
     bool staysBackground(const img::Layer& l, const Floating& f) const { return l.background && f.hole && !f.selection.empty(); }
     void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
-    bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank);
+    bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare);
     // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,
     // qui suit entier ; puis la sélection
     struct PartMaps {

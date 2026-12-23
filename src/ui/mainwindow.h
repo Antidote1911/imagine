@@ -576,6 +576,8 @@ private:
     void modifySelection(int kind, const char* key, const QString& title, const QString& label, double min, double max, int decimals, bool boundsOption);
     // Transformation manuelle
     void startTransform(int mode);
+    void noticeSmartFilters(CanvasWidget* c);
+    void showFilterNotice(int notice); // Session::FilterNotice
     void cropAndStraightenPhotos();
     void startContentAwareScale();
     void splitWarp(int how); // CanvasWidget::TransformMode

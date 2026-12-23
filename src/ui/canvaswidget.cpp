@@ -4773,7 +4773,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         const QPointF from = lastPos_;
         const Qt::KeyboardModifiers pressed = pressMods_;
         drag_ = Drag::None;
+        pressOpens_ = true;
         emit freeTransformRequested();
+        pressOpens_ = false;
         if (!isTransforming()) return;
         pointerPress(from, pressure, Qt::LeftButton, pressed, false);
         if (drag_ == Drag::None) return;
@@ -5185,6 +5187,7 @@ void CanvasWidget::pointerRelease()
         }
         releaseWarp();
         emit transformChanged(); // Propriétés attend la fin du glissement
+        if (const int notice = std::exchange(heldNotice_, 0)) emit filterNoticeRequested(notice);
         return;
     }
     if (drag_ == Drag::ContentMoveBox) {
@@ -6627,7 +6630,7 @@ img::Path CanvasWidget::pathTransformPreview() const
     return whole;
 }
 
-bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, std::optional<QRectF> placement)
+bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, std::optional<QRectF> placement, bool keepFilters)
 {
     if (isTransforming()) {
         auto& t = tools_->transform;
@@ -6651,6 +6654,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         return true;
     }
     if (drag_ != Drag::None || stroke_) return false;
+    heldNotice_ = 0; // celui d'une boîte annulée pendant son glissement
     if (polygon_) cancelPolygon();
     // Transformation libre du tracé : la boîte encadre ses ancrages et ses tangentes (un tracé droit garde un pixel)
     if (!placement && !outline && (path || pathTransformTarget())) {
@@ -6665,7 +6669,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         tools_->transform.start(QRectF(QPointF((*cb)[0], (*cb)[1]), QPointF(std::max((*cb)[2], (*cb)[0] + 1), std::max((*cb)[3], (*cb)[1] + 1))));
     } else {
         const std::optional<QRect> frame = outline ? std::nullopt : session_->loneTextBox();
-        if (!session_->beginTransform(outline, placement.has_value())) return false;
+        if (!session_->beginTransform(outline, placement.has_value(), false, !keepFilters && !placement)) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
         tools_->transform.start(placement.value_or(QRectF(frame.value_or(session_->floatingBox()))));
         if (session_->transformingSmartObject())
@@ -6902,7 +6906,7 @@ void CanvasWidget::cancelTransform()
 
 bool CanvasWidget::beginContentAwareScale()
 {
-    if (isTransforming() || !beginTransform(TransformMode::Scale)) return false;
+    if (isTransforming() || !beginTransform(TransformMode::Scale, false, false, {}, true)) return false;
     tools_->transform.start(QRectF(session_->floatingRect())); // le calcul prend le contenu choisi, pas toute la sélection
     tools_->transform.contentAware = true;
     casPreview_ = QImage();
@@ -6913,7 +6917,7 @@ bool CanvasWidget::beginContentAwareScale()
 
 bool CanvasWidget::repeatTransform(const TransformState& last)
 {
-    if (isTransforming() || !beginTransform()) return false;
+    if (isTransforming() || !beginTransform(TransformMode::Free, false, false, {}, true)) return false;
     TransformState& t = tools_->transform;
     if (t.placed) t.start(t.placed->frame); // sur la boîte droite, comme la transformation retenue
     const auto barMethod = std::pair{t.method, t.methodPicked}; // le choix de la barre reste celui de la prochaine boîte

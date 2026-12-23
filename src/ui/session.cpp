@@ -5466,7 +5466,7 @@ QRect Session::floatingBox() const
 {
     // Plusieurs calques : beginTransformMany a déjà compté la sélection
     const Floating& f = *floating_;
-    return f.members.empty() && !f.outline && !f.ofPath() && !f.selection.empty() ? toQRect(f.selection.bounds()) : f.rect;
+    return f.members.empty() && !f.outline && !f.ofPath() && !f.selection.empty() ? toQRect(f.selection.bounds()) : f.box.isEmpty() ? f.rect : f.box;
 }
 
 std::vector<int> Session::transformBlocks() const
@@ -5482,7 +5482,20 @@ std::vector<int> Session::transformBlocks() const
     return out;
 }
 
-bool Session::beginTransform(bool outline, bool whole, bool blank)
+Session::FilterNotice Session::transformFilterNotice() const
+{
+    if (!floating_ || floating_->outline || floating_->maskOnly || floating_->ofPath()) return FilterNotice::None;
+    const std::vector<int> blocks = transformBlocks();
+    const bool filtered = std::ranges::any_of(blocks, [this](int b) {
+        for (int i = doc_.subtreeStart(b); i <= b; ++i)
+            if (const auto& sm = doc_.layer(i).smart; sm && !sm->filters.empty()) return true;
+        return false;
+    });
+    if (!filtered) return FilterNotice::None;
+    return blocks.size() > 1 ? FilterNotice::Several : doc_.layer(blocks.front()).group ? FilterNotice::Group : FilterNotice::One;
+}
+
+bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
 {
     if (outline) {
         if (floating_ || !doc_.hasSelection() || !doc_.activeLayer()) return false;
@@ -5501,7 +5514,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank)
         return true;
     }
     if (!floating_)
-        if (const std::vector<int> many = transformMembers(); !many.empty()) return beginTransformMany(many, whole, blank);
+        if (const std::vector<int> many = transformMembers(); !many.empty()) return beginTransformMany(many, whole, blank, bare);
     img::Layer* layer = doc_.activeLayer();
     const bool mask = maskTransformTarget();
     // Un masque délié se déplace sans son calque, donc malgré ses verrous ; lié, il en garde la place (#22382)
@@ -5589,6 +5602,15 @@ bool Session::beginTransform(bool outline, bool whole, bool blank)
         rest.pixels.clear();
     }
     img::Rect b = img::shownThroughMask(*layer, img::contentBounds(f.source));
+    if (auto plain = bare ? img::withoutSmartFilters(*layer) : std::nullopt) {
+        // La boîte reste sur le résultat filtré, ou se pose sur la source quand il n'en reste rien
+        if (const img::Rect area = img::shownThroughMask(*layer, img::contentBounds(*plain)); !area.empty()) {
+            f.box = toQRect(b.empty() ? area : b);
+            f.source = std::move(*plain);
+            f.bare = true;
+            b = area;
+        }
+    }
     if (b.empty() && blank && !f.selection.empty()) b = f.selection.bounds();
     if (b.empty()) return false; // rien à transformer
     f.rect = toQRect(b);
@@ -5665,7 +5687,7 @@ void Session::vacate(img::Layer& l, const Floating& f) const
     else img::clearPixels(l, f.selection.bounds(), f.selection, true);
 }
 
-bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bool blank)
+bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare)
 {
     // Un seul calque que ses verrous retiennent empêche la transformation, comme dans Photoshop
     Floating f;
@@ -5695,7 +5717,13 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         f.parts.emplace_back(std::move(part));
     }
     if (frame.empty() && blank && !f.selection.empty()) frame = f.selection.bounds();
-    if (frame.empty()) return false; // rien à transformer
+    img::Rect sources; // les objets dynamiques visibles, sans leurs filtres
+    if (bare)
+        for (const int i : members) {
+            f.bares.push_back(doc_.shown(i) ? img::withoutSmartFilters(doc_.layer(i)) : std::nullopt);
+            if (f.bares.back()) sources = sources.united(img::contentBounds(*f.bares.back()));
+        }
+    if (frame.empty() && sources.empty()) return false; // rien à transformer
     f.layer = doc_.active();
     f.original = doc_.layer(f.layer);
     f.members = members;
@@ -5712,6 +5740,14 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         if (only.layer(i).group)
             for (int m : members) keep = keep || (m >= only.subtreeStart(i) && m < i);
         if (!keep) only.layer(i).visible = false;
+    }
+    for (size_t k = 0; k < members.size(); ++k)
+        if (const img::Layer* plain = f.bareOf(k)) static_cast<img::Plane&>(only.layer(members[k])) = *plain;
+    if (!sources.empty()) {
+        // La boîte reste sur ce qu'elle encadre ; l'image couvre aussi les sources qui en sortent, avec leurs styles
+        f.box = toQRect(frame.empty() ? sources : frame);
+        const int reach = only.styleMargin();
+        frame = frame.united({sources.x - reach, sources.y - reach, sources.w + 2 * reach, sources.h + 2 * reach});
     }
     f.rect = toQRect(frame);
     f.image = QImage(frame.w, frame.h, QImage::Format_RGBA8888_Premultiplied);
@@ -5793,10 +5829,14 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
         return preview;
     }
     // rest : le calque sans la partie choisie ; nul quand il se transforme entier
-    const auto move = [&](int i, const img::Layer& original, const img::Layer& source, const img::Layer* rest) {
+    // bare : source est l'objet dynamique sans ses filtres, que l'aperçu montre même sans bouger
+    const auto move = [&](int i, const img::Layer& original, const img::Layer& source, const img::Layer* rest, bool bare) {
         img::Layer& layer = preview.layer(i);
         layer = original;
-        if (identity) return;
+        if (identity) {
+            if (bare) static_cast<img::Plane&>(layer) = source;
+            return;
+        }
         const bool shape = layer.shape && layer.vmask && layer.fill;
         if (layer.hasPixels()) {
             img::Layer moved = project(source, false);
@@ -5814,11 +5854,12 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
         }
     };
     if (f.members.empty()) {
-        move(f.layer, f.original, f.source, f.selection.empty() ? nullptr : &doc_.layer(f.layer));
+        move(f.layer, f.original, f.source, f.selection.empty() ? nullptr : &doc_.layer(f.layer), f.bare);
     } else {
         for (size_t k = 0; k < f.members.size(); ++k) {
             const Floating::Part* part = f.part(k);
-            move(f.members[k], f.originals[k], part ? part->source : f.originals[k], part ? &part->rest : nullptr);
+            const img::Layer* plain = f.bareOf(k);
+            move(f.members[k], f.originals[k], part ? part->source : plain ? *plain : f.originals[k], part ? &part->rest : nullptr, plain != nullptr);
         }
     }
     return preview;

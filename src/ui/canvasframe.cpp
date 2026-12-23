@@ -159,7 +159,7 @@ void CanvasWidget::frameDrag(QPointF pos, Qt::KeyboardModifiers mods)
         const int part = g.part;
         drag_ = Drag::None;
         g = {};
-        if (!beginTransform()) return;
+        if (!beginTransform(TransformMode::Free, false, false, {}, true)) return; // l'image garde ses filtres
         frameTransform_ = true;
         transformStart_ = tools_->transform;
         transformPart_ = part >= 0 ? part : TransformMove;

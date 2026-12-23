@@ -15304,6 +15304,18 @@ Do you want to continue?</translation>
         <source>Modifier le tracé</source>
         <translation>Edit Path</translation>
     </message>
+    <message>
+        <source>Ce calque a des filtres dynamiques. Ils sont désactivés pendant l&apos;aperçu et appliqués à nouveau à la validation de la transformation.</source>
+        <translation>This layer has smart filters. They are turned off during the preview and applied again when you commit the transform.</translation>
+    </message>
+    <message>
+        <source>Ce groupe contient des calques avec des filtres dynamiques. Les filtres sont désactivés pendant l&apos;aperçu et appliqués à nouveau à la validation de la transformation.</source>
+        <translation>This group holds layers with smart filters. The filters are turned off during the preview and applied again when you commit the transform.</translation>
+    </message>
+    <message>
+        <source>Certains des calques à transformer ont des filtres dynamiques. Ils sont désactivés pendant l&apos;aperçu et appliqués à nouveau à la validation de la transformation.</source>
+        <translation>Some of the layers you are transforming have smart filters. They are turned off during the preview and applied again when you commit the transform.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

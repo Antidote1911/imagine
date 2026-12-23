@@ -38876,6 +38876,155 @@ private slots:
         QVERIFY(!canvas->isTransforming());
     }
 
+    // L'aperçu d'une transformation montre les objets dynamiques sans leurs filtres, dans un groupe et parmi plusieurs
+    // calques comme seuls ; la boîte garde le cadre filtré, la validation refait les filtres (PhotoCraft #25570)
+    void transformSmartFilterPreview()
+    {
+        const QString skipKey = QStringLiteral("dialogs/transformFiltersSkip");
+        QSettings().remove(skipKey);
+        const auto forget = qScopeGuard([&] { QSettings().remove(skipKey); });
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::Move);
+        canvas->zoomActual();
+        canvas->centerOn({100, 50});
+        // Un carré rouge (20, 20, 40, 40) dans un objet dynamique, que son filtre remplace par du vert plus large
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({20, 20, 40, 40}, {255, 0, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Carré"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const auto filter = [&](int layer, img::Rect to) {
+            return s->editLayers([=](img::Document& doc) {
+                return img::editSmartFilters(doc.layer(layer), doc.bounds(), [=](img::SmartObject& sm) {
+                    img::SmartFilter f;
+                    f.name = "Vert";
+                    f.fn = [to](img::Plane& p, const img::Rect&, const img::Mask&) {
+                        p.pixels.clear();
+                        if (!to.empty()) p.pixels.fillRect(to.translated(-p.x, -p.y), {0, 255, 0, 255});
+                        return img::Rect{0, 0, 200, 100};
+                    };
+                    sm.filters = {f};
+                });
+            }, QStringLiteral("Filtre"));
+        };
+        const int object = d.active();
+        filter(object, {10, 10, 60, 60});
+        QCOMPARE(d.layer(object).pixelAt(12, 12), (img::Rgba8{0, 255, 0, 255}));
+        const auto shown = [&](double x, double y) { return canvas->grab().toImage().pixelColor(canvas->fromDoc({x + .5, y + .5}).toPoint()); };
+        const auto red = [&](double x, double y) { const QColor c = shown(x, y); return c.red() > 200 && c.green() < 60; };
+        const auto white = [&](double x, double y) { const QColor c = shown(x, y); return c.red() > 200 && c.green() > 200; };
+        const auto green = [&](double x, double y) { const QColor c = shown(x, y); return c.red() < 60 && c.green() > 200; };
+        const auto notice = [&] { return w.findChild<QMessageBox*>(QStringLiteral("transformFiltersNotice")); };
+        const auto open = [&](const QString& starts) {
+            QTRY_VERIFY(w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            QVERIFY(canvas->isTransforming());
+            QVERIFY2(notice(), qPrintable(QStringLiteral("%1 : %2 calques, avis %3").arg(starts).arg(s->transformMembers().size()).arg(int(s->transformFilterNotice()))));
+            QCOMPARE(notice()->windowTitle(), QStringLiteral("Transformation manuelle"));
+            QVERIFY2(notice()->text().startsWith(starts), qPrintable(notice()->text()));
+            notice()->accept();
+            QTRY_VERIFY(!notice());
+        };
+        TransformState& t = w.tools().transform;
+        // Le filtre fixe son vert dans le document : à la validation il se refait, sans suivre la boîte
+        const auto opened = [&](const QString& starts, QRectF frame) {
+            const int at = s->history().index();
+            open(starts);
+            QCOMPARE(t.box, frame);
+            QVERIFY(red(40, 40) && white(14, 40));
+            t.x += 30;
+            canvas->update();
+            QVERIFY(red(75, 40) && white(25, 40));
+            canvas->cancelTransform();
+            QCOMPARE(s->history().index(), at);
+            QVERIFY(green(14, 40) && green(40, 40));
+            open(starts);
+            t.x += 30;
+            canvas->commitTransform();
+            QCOMPARE(s->history().index(), at + 1);
+            QCOMPARE(d.layer(object).smart->filters.size(), size_t(1));
+            QVERIFY(green(14, 40));
+            s->undo();
+        };
+        opened(QStringLiteral("Ce calque a"), QRectF(0, 0, 40, 40)); // seul : le cadre de son contenu
+        // Avec un autre calque sélectionné
+        s->addLayer();
+        const int plain = d.active();
+        QVERIFY(plain != object && d.layer(object).smart);
+        d.activeLayer()->pixels.fillRect({150, 20, 20, 20}, {0, 0, 255, 255});
+        s->pixelsChanged(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Bleu"));
+        s->setLayerSelection({object, plain}, plain);
+        QCOMPARE(d.active(), plain);
+        QCOMPARE(s->transformMembers(), (std::vector<int>{object, plain}));
+        opened(QStringLiteral("Certains des calques"), QRectF(10, 10, 160, 60));
+        // Dans un groupe, puis dans un groupe de ce groupe
+        for (int level = 0; level < 2; ++level) {
+            if (level == 0) s->setLayerSelection({object, plain}, plain); // annuler ne garde que le calque actif
+            s->groupSelected(QStringLiteral("Groupe"));
+            QVERIFY(d.activeLayer()->group && d.layer(object).smart);
+            opened(QStringLiteral("Ce groupe contient"), QRectF(10, 10, 160, 60));
+        }
+        // Un filtre qui ne laisse rien ou qui envoie tout ailleurs : l'image montre la source, la boîte garde le cadre
+        filter(object, {80, 70, 10, 10});
+        open(QStringLiteral("Ce groupe contient"));
+        QCOMPARE(t.box, QRectF(80, 20, 90, 60));
+        QVERIFY(red(25, 40) && white(85, 75));
+        canvas->cancelTransform();
+        // Un objet masqué reste masqué, et la boîte garde son cadre
+        s->setLayerVisible(object, false);
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        if (notice()) notice()->accept();
+        QTRY_VERIFY(!notice());
+        QCOMPARE(t.box, QRectF(80, 20, 90, 60));
+        QVERIFY(white(40, 40));
+        canvas->cancelTransform();
+        s->setLayerVisible(object, true);
+        // Plus rien du groupe après les filtres : la boîte entoure la source
+        d.layer(plain).pixels.clear();
+        s->pixelsChanged(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Effacer"));
+        filter(object, {});
+        open(QStringLiteral("Ce groupe contient"));
+        QCOMPARE(t.box, QRectF(20, 20, 40, 40));
+        QVERIFY(red(40, 40));
+        canvas->cancelTransform();
+        // « Ne plus afficher »
+        QTRY_VERIFY(!notice());
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(notice() && notice()->checkBox());
+        notice()->checkBox()->setChecked(true);
+        notice()->accept();
+        canvas->cancelTransform();
+        QVERIFY(QSettings().value(skipKey).toBool());
+        QTRY_VERIFY(!notice());
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(canvas->isTransforming() && !notice());
+        canvas->cancelTransform();
+        // Une boîte ouverte par les commandes de transformation : l'avis attend le relâchement
+        QSettings().remove(skipKey);
+        filter(object, {10, 10, 60, 60});
+        w.tools().move.transformControls = true;
+        canvas->update();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(70, 70));
+        QTest::mouseMove(canvas, at(80, 80));
+        QTest::mouseMove(canvas, at(90, 90));
+        QVERIFY(canvas->isTransforming() && !notice());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(90, 90));
+        QVERIFY(notice());
+        notice()->accept();
+        canvas->cancelTransform();
+        w.tools().move.transformControls = false;
+    }
+
     // Edition › Transformation › Rotation avec une sélection : seuls les pixels sélectionnés tournent, et la sélection
     // les suit (Photoshop)
     void turnSelectedPixels()

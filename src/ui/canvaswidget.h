@@ -267,7 +267,13 @@ public:
     // Mode Masque visible : le cadre de ce qu'il sélectionne, montré à côté (PhotoCraft 8d6ded454f), sans poignées actives
     std::optional<QRectF> quickMaskControlsRect() const;
     mutable std::optional<std::optional<img::Rect>> quickMaskBounds_; // calculé une fois par changement de pixels
-    bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false, bool path = false, std::optional<QRectF> placement = {}); // false : rien à transformer ; outline : le contour de la sélection seul
+    // Avis de la boîte qui vient de s'ouvrir : gardé pour le relâchement si un appui l'a ouverte
+    bool holdFilterNotice(int notice)
+    {
+        heldNotice_ = pressOpens_ ? notice : 0;
+        return pressOpens_;
+    }
+    bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false, bool path = false, std::optional<QRectF> placement = {}, bool keepFilters = false); // false : rien à transformer ; outline : le contour de la sélection seul
     // Transformation libre du tracé (PhotoCraft free_transform_path) : avec la Sélection de tracé ou la Sélection
     // directe, le tracé de travail ou enregistré choisi et montré se transforme seul, à la place du calque.
     // beginTransform(mode, false, true) le transforme quel que soit l'outil (menu du clic droit des plumes).
@@ -467,6 +473,7 @@ signals:
     void lineFoundNothing();       // le Lasso polygonal s'est fini sur une ligne
     void pathSelectionChanged();   // points ou composants de tracé choisis
     void standardScreenRequested(); // Échap sans rien en cours, en plein écran
+    void filterNoticeRequested(int notice); // l'avis des filtres dynamiques, une fois le bouton relâché
     void freeTransformRequested(); // poignée des Options de transf. de l'outil Déplacement
     void paragraphSizeRequested(QRectF box, bool centred); // Alt + glisser d'un cadre de texte : sa taille dans une boîte
     void editMissingFontsRequested(int layer, QPointF docPos, const QStringList& missing); // clic de l’outil Texte
@@ -1545,6 +1552,8 @@ private:
     bool lendsPathSelection(Qt::KeyboardModifiers mods) const;
     bool selectingComponents() const { return pathLent_ || tools_->tool == Tool::PathSelection; }
     void lentPathCancel();
+    bool pressOpens_ = false;   // la boîte s'ouvre sous le bouton tenu : son avis attend le relâchement
+    int heldNotice_ = 0;        // cet avis (Session::FilterNotice)
     bool pathLent_ = false; // l'appui en cours est celui de la Sélection de tracé prêtée
     bool idleEscape();
     std::optional<QString> transformHint() const; // aide de la boîte de transformation ouverte ; rien : celle de l'outil
