@@ -7,7 +7,7 @@ Imagine porte PhotoCraft 0.24.6 en C++ 20 et Qt 6. PhotoCraft reste la référen
 réglages, les calculs et l’organisation de l’interface. Voir le [guide de contribution](CONTRIBUTING.md)
 et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
-- Avancement : menus 697/720, outils 72/72.
+- Avancement : menus 712/720, outils 72/72.
 - Les sections 0 et 1 détaillent les écarts de l’interface et du moteur. Les sections 2 et 3
   conservent le catalogue complet, avec `[x]` pour les fonctions disponibles et `[ ]` pour celles à faire.
 - Les sections 4 à 7 couvrent les formats, les autres chantiers et les écarts avec PhotoCraft.
@@ -1402,7 +1402,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Tables de correspondance des couleurs…
 - [x] Ensembles de données sous forme de fichiers…
 - [x] Tracés vers Illustrator…
-- [ ] Rendu vidéo…
+- [x] Rendu vidéo… (suite PNG dans un dossier, sur du noir, comme le menu de PhotoCraft)
 
 **Générer**
 
@@ -1816,18 +1816,18 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Calques vidéo**
 
-- [ ] Nouveau calque vidéo vide
-- [ ] Nouveau calque vidéo d'après un fichier…
-- [ ] Insérer une image vide
-- [ ] Dupliquer l'image
-- [ ] Supprimer l'image
-- [ ] Remplacer le métrage…
-- [ ] Interpréter le métrage…
-- [ ] Afficher la vidéo modifiée
-- [ ] Restaurer l'image
-- [ ] Restaurer toutes les images
-- [ ] Recharger l'image
-- [ ] Pixellisation
+- [x] Nouveau calque vidéo vide
+- [x] Nouveau calque vidéo d'après un fichier… (image, GIF ou WebP animé, TIFF de plusieurs pages ; pas de fichier vidéo, comme PhotoCraft)
+- [x] Insérer une image vide
+- [x] Dupliquer l'image
+- [x] Supprimer l'image
+- [x] Remplacer le métrage…
+- [x] Interpréter le métrage…
+- [x] Afficher la vidéo modifiée
+- [x] Restaurer l'image
+- [x] Restaurer toutes les images
+- [x] Recharger l'image
+- [x] Pixellisation
 
 **Pixellisation**
 
@@ -1836,7 +1836,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Fond
 - [x] Masque vectoriel
 - [x] Objet dynamique
-- [ ] Vidéo
+- [x] Vidéo
 - [x] Style de calque
 - [x] Calque
 - [x] Tous les calques
@@ -2315,7 +2315,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [x] Formes
 - [x] Styles
 - [x] Nuancier
-- [ ] Montage
+- [x] Montage
 - [x] Outils prédéfinis
 - [x] Options
 - [x] Outils
@@ -6301,6 +6301,21 @@ la 0.37.0.
 - Fermer une des deux vues d'un document (#28425) : déjà fait.
 - Écart : l'œil d'un filtre enregistre l'état choisi ; PhotoCraft enregistre une bascule.
 - Non essayés : `.atn` de ces étapes dans Photoshop, vitesse du gamma en 32 bits et en CMJN.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (836 essais, séries 208 et 209 ensemble).
+
+**Série 209.** Panneau Montage, calques vidéo et Rendu vidéo, comme dans PhotoCraft.
+
+- Montage : création (30 images à 30 i/s), lecture en boucle, tête de lecture, une piste par calque. Gardé dans `.imagine` et dans le
+  PSD (ressource 1075). Essais `testTimeline`, `testPsdTimeline`, `timelinePanel`, `motionWorkspace`.
+- Calques vidéo : les douze commandes, images retouchées une à une ; taille, rotation, recadrage et changement de mode
+  s'appliquent à toutes. Essais `testVideoLayers`, `testVideoFollowsDocument`, `videoLayerCommands`, `footageFiles`.
+- Rendu vidéo : suite PNG sur du noir. Essai `renderVideoFrames`.
+- Enregistrer pour le web : lecture de l'animation dans les aperçus. Essai `saveForWebAnimation`.
+- La disposition des panneaux passe à la version 15 : celle qui était enregistrée revient une fois à celle de départ.
+- Limites, celles de PhotoCraft : pas de fichier vidéo ; le PSD ne garde que l'image actuelle d'un calque vidéo.
+- Non essayés : PSD animé venant de Photoshop, lecture en vraie session, annulation du Rendu vidéo. Une action ne retient pas le
+  chemin du métrage choisi.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (836 essais, séries 208 et 209 ensemble).
 
 ### PSD et PSB, ce qui reste
 
@@ -6538,9 +6553,9 @@ Il peut rester des changements de comportement à examiner.
 
 ## 8. En dernier, après la photographie
 
-- [ ] Calques vidéo et édition du métrage.
-- [ ] Source de duplication pour la vidéo, avec Décalage d’image et Verrouiller l’image.
-- [ ] Panneau Montage et animation image par image.
-- [ ] Rendu vidéo.
-
-Les 15 commandes restantes de ce groupe figurent dans les menus Fichier, Calque et Fenêtre de la section 3.
+- [x] Calques vidéo et édition du métrage (images, GIF et WebP animés, TIFF de plusieurs pages, dossiers), série 209.
+- [ ] Source de duplication pour la vidéo, avec Décalage d’image et Verrouiller l’image : absente de PhotoCraft.
+- [x] Panneau Montage : lecture, tête de lecture et pistes en lecture seule, série 209.
+- [ ] Animation image par image, transitions, son et images clés : absents de PhotoCraft.
+- [x] Rendu vidéo en suite PNG, série 209.
+- [ ] Lecture de fichiers vidéo (mp4, mov…) : absente de PhotoCraft.

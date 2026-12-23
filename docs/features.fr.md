@@ -1679,6 +1679,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Rechercher en ligne** permet de choisir un profil Lensfun. Imagine garde ce profil avec les réglages
   du lot et l’adapte aux EXIF de chaque fichier, même sans connexion. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
+- Fenêtre › Montage : crée un montage (30 images à 30 i/s), le lit en boucle, déplace la tête de lecture et montre une piste par calque.
+- Calque › Calques vidéo : un calque dont chaque image se retouche, vide ou d'après une image, un GIF ou un WebP animé, ou un TIFF de plusieurs pages ; insérer, dupliquer, supprimer, restaurer et recharger une image, remplacer et interpréter le métrage. Les fichiers vidéo (mp4, mov…) ne sont pas lus. Toutes les images sont gardées dans un fichier .imagine ; un PSD garde le montage et l'image actuelle.
+- Fichier › Exportation › Rendu vidéo : une suite d'images PNG numérotées, posées sur du noir.
 
 ## Ligne de commande
 

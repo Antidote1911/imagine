@@ -25,6 +25,7 @@
 3-up Horizontal	3 okna vodorovně
 3-up Stacked	3 okna nad sebou
 3-up Vertical	3 okna svisle
+30 frames @ 30 fps	30 snímků při 30 fps
 31 by 31 Average	Průměr 31 × 31
 32 Bits/Channel	32 bitů/kanál
 32 bits/pixel	32 bitů/pixel
@@ -524,6 +525,7 @@ Contrast:	Kontrast:
 Contrasty	Kontrastní
 Control:	Řízení:
 Conté Crayon	Křída Conté
+Convert	Převést
 Convert Point Tool	Nástroj převést bod
 Convert for Smart Filters	Převést pro chytré filtry
 Convert to Layers	Převést na vrstvy
@@ -590,6 +592,7 @@ Create Smart Object after Loading Layers	Po načtení vrstev vytvořit chytrý o
 Create Texture	Vytvořit texturu
 Create Triangle	Vytvořit trojúhelník
 Create Vector Mask	Vytvořit vektorovou masku
+Create Video Timeline	Vytvořit časovou osu videa
 Create Warped Text	Vytvořit deformovaný text
 Create Work Path	Vytvořit pracovní cestu
 Create a new group	Vytvořit novou skupinu
@@ -714,6 +717,7 @@ Delete Selected Measurements	Odstranit vybraná měření
 Delete Shortcut	Odstranit zkratku
 Delete Snapshot	Odstranit snímek
 Delete Style	Odstranit styl
+Delete Timeline	Odstranit časovou osu
 Delete Vector Mask	Odstranit vektorovou masku
 Delete Workspace	Odstranit pracovní prostor
 Delete Workspace…	Odstranit pracovní prostor…
@@ -1041,6 +1045,7 @@ Forward	Vpřed
 Fractions	Zlomky
 Fragment	Fragmentace
 Frame	Rám
+Frame %1 / %2	Snímek %1 / %2
 Frame Tool	Nástroj rámeček
 Frame from Layers…	Snímek z vrstev…
 Frame:	Rám:
@@ -1281,6 +1286,7 @@ Interlaced	Prokládaný
 Internet Standard RGB (sRGB)	Internetový standard RGB (sRGB)
 Interpolation	Interpolace
 Interpolation:	Interpolace:
+Interpret Footage	Interpretovat záznam
 Interpret Footage…	Interpretovat záznam…
 Intersect Mask with Selection	Průnik masky s výběrem
 Intersect Shape Areas	Průnik oblastí tvarů
@@ -1659,6 +1665,7 @@ New Spot Channel…	Nový kanál přímé barvy…
 New Style…	Nový styl…
 New Swatch Group…	Nová skupina vzorků…
 New Swatch…	Nový vzorek…
+New Video Layer from File	Nová video vrstva ze souboru
 New Video Layer from File…	Nová video vrstva ze souboru…
 New Window	Nové okno
 New Workspace	Nový pracovní prostor
@@ -1719,6 +1726,7 @@ Open As…	Otevřít jako…
 Open Documents as Tabs	Otevírat dokumenty jako záložky
 Open EXR Parts…	Otevřít části EXR…
 Open Recent	Otevřít nedávné
+Open a document to use the timeline.	Chcete-li použít časovou osu, otevřete dokument.
 Open as Smart Object	Otevřít jako chytrý objekt
 Open as Smart Object…	Otevřít jako chytrý objekt…
 OpenType	OpenType
@@ -2041,6 +2049,7 @@ Rename Layer…	Přejmenovat vrstvu…
 Rename...	Přejmenovat…
 Rename…	Přejmenovat…
 Render	Vykreslení
+Render Video	Renderovat video
 Render Video…	Renderovat video…
 Replace	Nahradit
 Replace All Missing Fonts	Nahradit všechna chybějící písma
@@ -2048,6 +2057,7 @@ Replace Color	Nahradit barvu
 Replace Color…	Nahradit barvu…
 Replace Contents	Nahradit obsah
 Replace Contents…	Nahradit obsah…
+Replace Footage	Nahradit záznam
 Replace Footage…	Nahradit záznam…
 Replace Image…	Nahradit obrázek…
 Replace Swatches…	Nahradit vzorky…

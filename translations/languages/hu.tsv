@@ -26,6 +26,7 @@
 3-up Horizontal	3 nézet vízszintesen
 3-up Stacked	3 nézet egymás alatt
 3-up Vertical	3 nézet függőlegesen
+30 frames @ 30 fps	30 képkocka, 30 fps
 31 by 31 Average	31 x 31 átlag
 32 Bits/Channel	32 bit/csatorna
 32 bits/pixel	32 bit/pixel
@@ -528,6 +529,7 @@ Contrast:	Kontraszt:
 Contrasty	Kontrasztos
 Control:	Vezérlés:
 Conté Crayon	Conté-kréta
+Convert	Átalakítás
 Convert Point Tool	Pontátalakító
 Convert for Smart Filters	Átalakítás intelligens szűrőkhöz
 Convert to Layers	Átalakítás rétegekké
@@ -591,6 +593,7 @@ Create Smart Object after Loading Layers	Intelligens objektum létrehozása a r�
 Create Texture	Textúra létrehozása
 Create Triangle	Háromszög létrehozása
 Create Vector Mask	Vektormaszk létrehozása
+Create Video Timeline	Videó-idővonal létrehozása
 Create Warped Text	Torzított szöveg létrehozása
 Create Work Path	Munkaútvonal létrehozása
 Create a new group	Új csoport létrehozása
@@ -719,6 +722,7 @@ Delete Selected Measurements	Kijelölt mérések törlése
 Delete Shortcut	Billentyűparancs törlése
 Delete Snapshot	Pillanatkép törlése
 Delete Style	Stílus törlése
+Delete Timeline	Idővonal törlése
 Delete Vector Mask	Vektormaszk törlése
 Delete Workspace	Munkaterület törlése
 Delete Workspace…	Munkaterület törlése…
@@ -1051,6 +1055,7 @@ Format:	Formátum:
 Fractions	Törtek
 Fragment	Töredezés
 Frame	Keret
+Frame %1 / %2	Képkocka: %1 / %2
 Frame Tool	Keret
 Frame from Layers…	Keret rétegekből…
 Frame:	Keret:
@@ -1294,6 +1299,7 @@ Interlaced	Váltott soros
 Internet Standard RGB (sRGB)	Internetes szabványos RGB (sRGB)
 Interpolation	Interpoláció
 Interpolation:	Interpoláció:
+Interpret Footage	Videoanyag értelmezése
 Interpret Footage…	Videoanyag értelmezése…
 Intersect Mask with Selection	Maszk metszése a kijelöléssel
 Intersect Shape Areas	Alakzatterületek metszete
@@ -1679,6 +1685,7 @@ New Swatch Group…	Új színmintacsoport…
 New Swatch…	Új színminta…
 New Tool Preset	Új eszköz-előbeállítás
 New Tool Preset…	Új eszköz-előbeállítás…
+New Video Layer from File	Új videoréteg fájlból
 New Video Layer from File…	Új videoréteg fájlból…
 New Window	Új ablak
 New Workspace	Új munkaterület
@@ -1739,6 +1746,7 @@ Open As…	Megnyitás mint…
 Open Documents as Tabs	Dokumentumok megnyitása lapfülként
 Open EXR Parts…	EXR-részek megnyitása…
 Open Recent	Legutóbbi megnyitása
+Open a document to use the timeline.	Az idővonal használatához nyiss meg egy dokumentumot.
 Open as Smart Object	Megnyitás intelligens objektumként
 Open as Smart Object…	Megnyitás intelligens objektumként…
 OpenType	OpenType
@@ -2061,6 +2069,7 @@ Rename Layer…	Réteg átnevezése…
 Rename...	Átnevezés…
 Rename…	Átnevezés…
 Render	Renderelés
+Render Video	Videó renderelése
 Render Video…	Videó renderelése…
 Replace	Csere
 Replace All Missing Fonts	Összes hiányzó betűtípus cseréje
@@ -2068,6 +2077,7 @@ Replace Color	Színcsere
 Replace Color…	Színcsere…
 Replace Contents	Tartalom cseréje
 Replace Contents…	Tartalom cseréje…
+Replace Footage	Videoanyag cseréje
 Replace Footage…	Videoanyag cseréje…
 Replace Image…	Kép cseréje…
 Replace Swatches…	Színminták cseréje…

@@ -24,6 +24,7 @@
 3-up Horizontal	3 horizontaal
 3-up Stacked	3 gestapeld
 3-up Vertical	3 verticaal
+30 frames @ 30 fps	30 frames @ 30 fps
 31 by 31 Average	Gemiddelde van 31 bij 31
 32 Bits/Channel	32 bits/kanaal
 32 bits/pixel	32 bits/pixel
@@ -518,6 +519,7 @@ Contrast:	Contrast:
 Contrasty	Contrastrijk
 Control:	Besturing:
 Conté Crayon	Contékrijt
+Convert	Converteren
 Convert Point Tool	Punt-converteergereedschap
 Convert for Smart Filters	Omzetten voor slimme filters
 Convert to Layers	Omzetten naar lagen
@@ -578,6 +580,7 @@ Create Rectangle	Rechthoek maken
 Create Smart Object after Loading Layers	Slim object maken na laden van lagen
 Create Texture	Textuur maken
 Create Triangle	Driehoek maken
+Create Video Timeline	Videotijdlijn maken
 Create Warped Text	Verbogen tekst maken
 Create Work Path	Werkpad maken
 Create a new group	Een nieuwe groep maken
@@ -705,6 +708,7 @@ Delete Selected Measurements	Geselecteerde metingen verwijderen
 Delete Shortcut	Sneltoets verwijderen
 Delete Snapshot	Momentopname verwijderen
 Delete Style	Stijl verwijderen
+Delete Timeline	Tijdlijn verwijderen
 Delete Vector Mask	Vectormasker verwijderen
 Delete Workspace	Werkruimte verwijderen
 Delete Workspace…	Werkruimte verwijderen…
@@ -1034,6 +1038,7 @@ Format:	Indeling:
 Fractions	Breuken
 Fragment	Fragment
 Frame	Kader
+Frame %1 / %2	Frame %1 / %2
 Frame Tool	Kadergereedschap
 Frame from Layers…	Frame uit lagen…
 Frame:	Kader:
@@ -1273,6 +1278,7 @@ Interlaced	Interliniëring
 Internet Standard RGB (sRGB)	Internetstandaard RGB (sRGB)
 Interpolation	Interpolatie
 Interpolation:	Interpolatie:
+Interpret Footage	Beeldmateriaal interpreteren
 Interpret Footage…	Beeldmateriaal interpreteren…
 Intersect Mask with Selection	Masker met selectie laten snijden
 Intersect Shape Areas	Overlappende vormgebieden
@@ -1652,6 +1658,7 @@ New Swatch Group…	Nieuwe staalgroep…
 New Swatch…	Nieuw staal…
 New Tool Preset	Nieuwe gereedschapsvoorinstelling
 New Tool Preset…	Nieuwe gereedschapsvoorinstelling…
+New Video Layer from File	Nieuwe videolaag uit bestand
 New Video Layer from File…	Nieuwe videolaag uit bestand…
 New Window	Nieuw venster
 New Workspace	Nieuwe werkruimte
@@ -1712,6 +1719,7 @@ Open As…	Openen als…
 Open Documents as Tabs	Documenten openen als tabbladen
 Open EXR Parts…	EXR-delen openen…
 Open Recent	Recent geopend
+Open a document to use the timeline.	Open een document om de tijdlijn te gebruiken.
 Open as Smart Object	Openen als slim object
 Open as Smart Object…	Openen als slim object…
 OpenType	OpenType
@@ -2032,6 +2040,7 @@ Rename Layer…	Laag hernoemen…
 Rename...	Hernoemen…
 Rename…	Hernoemen…
 Render	Renderen
+Render Video	Video renderen
 Render Video…	Video renderen…
 Replace	Vervangen
 Replace All Missing Fonts	Alle ontbrekende lettertypen vervangen
@@ -2039,6 +2048,7 @@ Replace Color	Kleur vervangen
 Replace Color…	Kleur vervangen…
 Replace Contents	Inhoud vervangen
 Replace Contents…	Inhoud vervangen…
+Replace Footage	Beeldmateriaal vervangen
 Replace Footage…	Beeldmateriaal vervangen…
 Replace Image…	Afbeelding vervangen…
 Replace Swatches…	Stalen vervangen…

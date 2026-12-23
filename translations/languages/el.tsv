@@ -25,6 +25,7 @@
 3-up Horizontal	Τρία οριζόντια
 3-up Stacked	Τρία σε στοίβα
 3-up Vertical	Τρία κατακόρυφα
+30 frames @ 30 fps	30 καρέ στα 30 fps
 31 by 31 Average	Μέσος όρος 31 × 31
 32 Bits/Channel	32 bit/κανάλι
 32 bits/pixel	32 bit/εικονοστοιχείο
@@ -518,6 +519,7 @@ Contrast:	Αντίθεση:
 Contrasty	Υψηλή αντίθεση
 Control:	Χειριστήριο:
 Conté Crayon	Μολύβι κοντέ
+Convert	Μετατροπή
 Convert Point Tool	Μετατροπή σημείου (Convert Point Tool)
 Convert for Smart Filters	Μετατροπή για έξυπνα φίλτρα
 Convert to Layers	Μετατροπή σε επίπεδα
@@ -578,6 +580,7 @@ Create Rectangle	Δημιουργία ορθογωνίου
 Create Smart Object after Loading Layers	Δημιουργία έξυπνου αντικειμένου μετά τη φόρτωση επιπέδων
 Create Texture	Δημιουργία υφής
 Create Triangle	Δημιουργία τριγώνου
+Create Video Timeline	Δημιουργία χρονογραμμής βίντεο
 Create Warped Text	Δημιουργία παραμορφωμένου κειμένου
 Create Work Path	Δημιουργία διαδρομής εργασίας
 Create a new group	Δημιουργία νέας ομάδας
@@ -705,6 +708,7 @@ Delete Selected Measurements	Διαγραφή επιλεγμένων μετρή�
 Delete Shortcut	Διαγραφή συντόμευσης
 Delete Snapshot	Διαγραφή στιγμιότυπου
 Delete Style	Διαγραφή στυλ
+Delete Timeline	Διαγραφή χρονογραμμής
 Delete Vector Mask	Διαγραφή διανυσματικής μάσκας
 Delete Workspace	Διαγραφή χώρου εργασίας
 Delete Workspace…	Διαγραφή χώρου εργασίας…
@@ -1034,6 +1038,7 @@ Format:	Μορφή:
 Fractions	Κλάσματα
 Fragment	Θραύσματα
 Frame	Πλαίσιο
+Frame %1 / %2	Καρέ %1 / %2
 Frame Tool	Εργαλείο πλαισίου
 Frame from Layers…	Καρέ από επίπεδα…
 Frame:	Πλαίσιο:
@@ -1271,6 +1276,7 @@ Interlaced	Πεπλεγμένο
 Internet Standard RGB (sRGB)	Τυπικό RGB διαδικτύου (sRGB)
 Interpolation	Παρεμβολή
 Interpolation:	Παρεμβολή:
+Interpret Footage	Ερμηνεία πλάνων
 Interpret Footage…	Ερμηνεία βίντεο…
 Intersect Mask with Selection	Τομή μάσκας με την επιλογή
 Intersect Shape Areas	Τομή περιοχών σχημάτων
@@ -1651,6 +1657,7 @@ New Swatch Group…	Νέα ομάδα δειγμάτων χρωμάτων…
 New Swatch…	Νέο δείγμα χρώματος…
 New Tool Preset	Νέα προεπιλογή εργαλείου
 New Tool Preset…	Νέα προεπιλογή εργαλείου…
+New Video Layer from File	Νέο επίπεδο βίντεο από αρχείο
 New Video Layer from File…	Νέο επίπεδο βίντεο από αρχείο…
 New Window	Νέο παράθυρο
 New Workspace	Νέος χώρος εργασίας
@@ -1711,6 +1718,7 @@ Open As…	Άνοιγμα ως…
 Open Documents as Tabs	Άνοιγμα εγγράφων σε καρτέλες
 Open EXR Parts…	Άνοιγμα τμημάτων EXR…
 Open Recent	Πρόσφατα αρχεία
+Open a document to use the timeline.	Ανοίξτε ένα έγγραφο για να χρησιμοποιήσετε τη χρονογραμμή.
 Open as Smart Object	Άνοιγμα ως έξυπνο αντικείμενο
 Open as Smart Object…	Άνοιγμα ως έξυπνο αντικείμενο…
 OpenType	OpenType
@@ -2029,6 +2037,7 @@ Rename Layer…	Μετονομασία επιπέδου…
 Rename...	Μετονομασία…
 Rename…	Μετονομασία…
 Render	Απόδοση
+Render Video	Απόδοση βίντεο
 Render Video…	Απόδοση βίντεο…
 Replace	Αντικατάσταση
 Replace All Missing Fonts	Αντικατάσταση όλων των γραμματοσειρών που λείπουν
@@ -2036,6 +2045,7 @@ Replace Color	Αντικατάσταση χρώματος
 Replace Color…	Αντικατάσταση χρώματος…
 Replace Contents	Αντικατάσταση περιεχομένων
 Replace Contents…	Αντικατάσταση περιεχομένου…
+Replace Footage	Αντικατάσταση πλάνων
 Replace Footage…	Αντικατάσταση βίντεο…
 Replace Image…	Αντικατάσταση εικόνας…
 Replace Swatches…	Αντικατάσταση δειγμάτων χρωμάτων…

@@ -25,6 +25,7 @@
 3-up Horizontal	3 أفقي
 3-up Stacked	3 مكدس
 3-up Vertical	3 عمودي
+30 frames @ 30 fps	30 إطارًا بمعدل 30 إطار/ثانية
 31 by 31 Average	متوسط 31 × 31
 32 Bits/Channel	32 بت/قناة
 32 bits/pixel	32 بت/بكسل
@@ -473,6 +474,7 @@ Contrast	التباين
 Contrast:	التباين:
 Control:	التحكم:
 Conté Crayon	قلم Conté
+Convert	تحويل
 Convert Point Tool	أداة تحويل النقطة
 Convert for Smart Filters	تحويل للفلاتر الذكية
 Convert to Layers	تحويل إلى طبقات
@@ -527,6 +529,7 @@ Create Rectangle	إنشاء مستطيل
 Create Smart Object after Loading Layers	إنشاء كائن ذكي بعد تحميل الطبقات
 Create Texture	إنشاء ملمس
 Create Triangle	إنشاء مثلث
+Create Video Timeline	إنشاء مخطط زمني للفيديو
 Create Warped Text	إنشاء نص ملتوٍ
 Create Work Path	إنشاء مسار عمل
 Create a new group	إنشاء مجموعة جديدة
@@ -633,6 +636,7 @@ Delete Path	حذف المسار
 Delete Selected Measurements	حذف القياسات المحددة
 Delete Shortcut	حذف الاختصار
 Delete Style	حذف النمط
+Delete Timeline	حذف المخطط الزمني
 Delete Vector Mask	حذف القناع المتجه
 Delete Workspace	حذف مساحة العمل
 Delete Workspace…	حذف مساحة العمل…
@@ -918,6 +922,7 @@ Forward	للأمام
 Fractions	كسور
 Fragment	تجزئة
 Frame	إطار
+Frame %1 / %2	الإطار %1 / %2
 Frame Tool	أداة الإطار
 Frame from Layers…	إطار من الطبقات…
 Frame:	إطار:
@@ -1525,6 +1530,7 @@ Open As…	فتح باسم…
 Open Documents as Tabs	فتح المستندات كعلامات تبويب
 Open EXR Parts…	فتح أجزاء EXR…
 Open Recent	فتح الملفات الأخيرة
+Open a document to use the timeline.	افتح مستندًا لاستخدام المخطط الزمني.
 Open as Smart Object	فتح ككائن ذكي
 Open as Smart Object…	فتح ككائن ذكي…
 OpenType	OpenType

@@ -24,6 +24,7 @@
 3-up Horizontal	3-சாளரம் கிடைமட்டம்
 3-up Stacked	3-சாளரம் அடுக்கு
 3-up Vertical	3-சாளரம் செங்குத்து
+30 frames @ 30 fps	30 சட்டங்கள் @ 30 fps
 31 by 31 Average	31 x 31 சராசரி
 32 Bits/Channel	32 பிட்/சேனல்
 32 bits/pixel	32 பிட்/பிக்சல்
@@ -561,6 +562,7 @@ Create Smart Object after Loading Layers	அடுக்குகளை ஏற�
 Create Texture	பரப்பமைப்பை உருவாக்கு
 Create Triangle	முக்கோணத்தை உருவாக்கு
 Create Vector Mask	திசையன் மறைப்பை உருவாக்கு
+Create Video Timeline	வீடியோ காலவரிசையை உருவாக்கு
 Create Warped Text	உரை வளைவை உருவாக்கு
 Create Work Path	பணிப் பாதையை உருவாக்கு
 Create a new group	புதிய குழுவை உருவாக்கு
@@ -685,6 +687,7 @@ Delete Selected Measurements	தேர்ந்தெடுத்த அளவ�
 Delete Shortcut	குறுக்குவழியை நீக்கு
 Delete Snapshot	ஸ்னாப்ஷாட்டை நீக்கு
 Delete Style	பாணியை நீக்கு
+Delete Timeline	காலவரிசையை நீக்கு
 Delete Vector Mask	திசையன் மறைப்பை நீக்கு
 Delete Workspace	பணியிடத்தை நீக்கு
 Delete Workspace…	பணியிடத்தை நீக்கு…
@@ -999,6 +1002,7 @@ Format:	வடிவமைப்பு:
 Fractions	பின்னங்கள்
 Fragment	துண்டம்
 Frame	சட்டம்
+Frame %1 / %2	சட்டம் %1 / %2
 Frame Tool	சட்டக் கருவி
 Frame from Layers…	அடுக்குகளிலிருந்து சட்டம்…
 Frame:	சட்டம்:
@@ -1228,6 +1232,7 @@ Interface…	இடைமுகம்…
 Interlaced	இடைப்பின்னல்
 Interpolation	இடைக்கணிப்பு
 Interpolation:	இடைக்கணிப்பு:
+Interpret Footage	காட்சிப்பதிவை விளக்கு
 Interpret Footage…	காட்சிப்பதிவை விளக்கு…
 Intersect Mask with Selection	மறைப்புடன் தேர்வை வெட்டிக்கொள்
 Intersect Shape Areas	வடிவப் பகுதிகளின் வெட்டுப்பகுதி
@@ -1587,6 +1592,7 @@ New Swatch Group…	புதிய நிற மாதிரிக் குழ
 New Swatch…	புதிய நிற மாதிரி…
 New Tool Preset	புதிய கருவி முன்னமைவு
 New Tool Preset…	புதிய கருவி முன்னமைவு…
+New Video Layer from File	கோப்பிலிருந்து புதிய வீடியோ அடுக்கு
 New Video Layer from File…	கோப்பிலிருந்து புதிய வீடியோ அடுக்கு…
 New Window	புதிய சாளரம்
 New Workspace	புதிய பணியிடம்
@@ -1643,6 +1649,7 @@ Open As…	இவ்வாறு திற…
 Open Documents as Tabs	ஆவணங்களைத் தாவல்களாகத் திற
 Open EXR Parts…	EXR பகுதிகளைத் திற…
 Open Recent	சமீபத்தியவற்றைத் திற
+Open a document to use the timeline.	காலவரிசையைப் பயன்படுத்த ஆவணத்தைத் திறக்கவும்.
 Open as Smart Object	திறன்மிகு பொருளாகத் திற
 Open as Smart Object…	திறன்மிகு பொருளாகத் திற…
 OpenType	ஓபன் டைப்
@@ -1949,6 +1956,7 @@ Rename Layer…	அடுக்கின் பெயரை மாற்று�
 Rename...	பெயர்மாற்று…
 Rename…	பெயர்மாற்று…
 Render	ரெண்டர்
+Render Video	வீடியோவை ரெண்டர் செய்
 Render Video…	வீடியோவை ரெண்டர் செய்…
 Replace	மாற்று
 Replace All Missing Fonts	காணாமல்போன அனைத்து எழுத்துருக்களையும் மாற்று
@@ -1956,6 +1964,7 @@ Replace Color	நிறத்தை மாற்று
 Replace Color…	நிறத்தை மாற்று…
 Replace Contents	உள்ளடக்கத்தை மாற்று
 Replace Contents…	உள்ளடக்கத்தை மாற்று…
+Replace Footage	காட்சிப்பதிவை மாற்று
 Replace Footage…	காட்சிப்பதிவை மாற்று…
 Replace Swatches…	நிற மாதிரிகளை மாற்று…
 Resample:	மறுமாதிரியெடு:

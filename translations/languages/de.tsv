@@ -25,6 +25,7 @@
 3-up Horizontal	3 nebeneinander (horizontal)
 3-up Stacked	3 gestapelt
 3-up Vertical	3 untereinander
+30 frames @ 30 fps	30 Frames @ 30 fps
 31 by 31 Average	31 x 31 Pixel Durchschnitt
 32 Bits/Channel	32 Bit/Kanal
 32 bits/pixel	32 Bit/Pixel
@@ -485,6 +486,7 @@ Contrast	Kontrast
 Contrast:	Kontrast:
 Control:	Steuerung:
 Conté Crayon	Conté-Kreide
+Convert	Konvertieren
 Convert Point Tool	Punkt-umwandeln-Werkzeug
 Convert for Smart Filters	Für Smart-Filter konvertieren
 Convert to Layers	In Ebenen konvertieren
@@ -539,6 +541,7 @@ Create Rectangle	Rechteck erstellen
 Create Smart Object after Loading Layers	Nach dem Laden der Ebenen Smart-Objekt erstellen
 Create Texture	Textur erstellen
 Create Triangle	Dreieck erstellen
+Create Video Timeline	Video-Zeitleiste erstellen
 Create Warped Text	Verkrümmten Text erstellen
 Create Work Path	Arbeitspfad erstellen
 Create a new group	Neue Gruppe erstellen
@@ -649,6 +652,7 @@ Delete Path	Pfad löschen
 Delete Selected Measurements	Ausgewählte Messungen löschen
 Delete Shortcut	Kurzbefehl löschen
 Delete Style	Format löschen
+Delete Timeline	Zeitleiste löschen
 Delete Vector Mask	Vektormaske löschen
 Delete Workspace	Arbeitsbereich löschen
 Delete Workspace…	Arbeitsbereich löschen…
@@ -952,6 +956,7 @@ Forward	Vorwärts
 Fractions	Brüche
 Fragment	Fragment
 Frame	Rahmen
+Frame %1 / %2	Frame %1 / %2
 Frame Tool	Rahmenwerkzeug
 Frame from Layers…	Frame aus Ebenen…
 Frame:	Rahmen:
@@ -1586,6 +1591,7 @@ Open As…	Öffnen als…
 Open Documents as Tabs	Dokumente als Registerkarten öffnen
 Open EXR Parts…	EXR-Teile öffnen…
 Open Recent	Zuletzt geöffnete Dateien
+Open a document to use the timeline.	Öffne ein Dokument, um die Zeitleiste zu nutzen.
 Open as Smart Object	Als Smart-Objekt öffnen
 Open as Smart Object…	Als Smart-Objekt öffnen…
 OpenType	OpenType

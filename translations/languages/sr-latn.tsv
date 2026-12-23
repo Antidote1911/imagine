@@ -24,6 +24,7 @@
 3-up Horizontal	Po 3, horizontalno
 3-up Stacked	Po 3, naslagano
 3-up Vertical	Po 3, vertikalno
+30 frames @ 30 fps	30 kadrova pri 30 fps
 31 by 31 Average	Prosek 31 x 31
 32 Bits/Channel	32 bita/kanal
 32 bits/pixel	32 bita/piksel
@@ -527,6 +528,7 @@ Contrast:	Kontrast:
 Contrasty	Kontrastno
 Control:	Kontrola:
 Conté Crayon	Konte krejon
+Convert	Pretvori
 Convert Point Tool	Alatka za pretvaranje tačke
 Convert for Smart Filters	Pretvori za pametne filtere
 Convert to Layers	Pretvori u slojeve
@@ -590,6 +592,7 @@ Create Smart Object after Loading Layers	Napravi pametni objekat posle učitavan
 Create Texture	Napravi teksturu
 Create Triangle	Napravi trougao
 Create Vector Mask	Napravi vektorsku masku
+Create Video Timeline	Napravi video vremensku liniju
 Create Warped Text	Napravi iskrivljeni tekst
 Create Work Path	Napravi radnu putanju
 Create a new group	Napravi novu grupu
@@ -719,6 +722,7 @@ Delete Selected Measurements	Obriši izabrana merenja
 Delete Shortcut	Obriši prečicu
 Delete Snapshot	Obriši snimak stanja
 Delete Style	Obriši stil
+Delete Timeline	Obriši vremensku liniju
 Delete Vector Mask	Obriši vektorsku masku
 Delete Workspace	Obriši radni prostor
 Delete Workspace…	Obriši radni prostor…
@@ -1047,6 +1051,7 @@ Format:	Format:
 Fractions	Razlomci
 Fragment	Fragmentacija
 Frame	Okvir
+Frame %1 / %2	Kadar %1 / %2
 Frame Tool	Alatka okvir
 Frame from Layers…	Okvir od slojeva…
 Frame:	Okvir:
@@ -1288,6 +1293,7 @@ Interlaced	Isprepletano
 Internet Standard RGB (sRGB)	Internet standard RGB (sRGB)
 Interpolation	Interpolacija
 Interpolation:	Interpolacija:
+Interpret Footage	Tumači snimak
 Interpret Footage…	Tumači snimak…
 Intersect Mask with Selection	Presek maske i selekcije
 Intersect Shape Areas	Presek oblasti oblika
@@ -1674,6 +1680,7 @@ New Swatch Group…	Nova grupa uzoraka boja…
 New Swatch…	Novi uzorak boje…
 New Tool Preset	Novi šablon alatke
 New Tool Preset…	Novi šablon alatke…
+New Video Layer from File	Novi video sloj iz datoteke
 New Video Layer from File…	Novi video sloj iz datoteke…
 New Window	Novi prozor
 New Workspace	Novi radni prostor
@@ -1734,6 +1741,7 @@ Open As…	Otvori kao…
 Open Documents as Tabs	Otvaraj dokumente kao kartice
 Open EXR Parts…	Otvori EXR delove…
 Open Recent	Otvori nedavno
+Open a document to use the timeline.	Otvorite dokument da biste koristili vremensku liniju.
 Open as Smart Object	Otvori kao pametni objekat
 Open as Smart Object…	Otvori kao pametni objekat…
 OpenType	OpenType
@@ -2054,6 +2062,7 @@ Rename Layer…	Preimenuj sloj…
 Rename...	Preimenuj…
 Rename…	Preimenuj…
 Render	Renderovanje
+Render Video	Renderuj video
 Render Video…	Renderuj video…
 Replace	Zameni
 Replace All Missing Fonts	Zameni sve fontove koji nedostaju
@@ -2061,6 +2070,7 @@ Replace Color	Zameni boju
 Replace Color…	Zameni boju…
 Replace Contents	Zameni sadržaj
 Replace Contents…	Zameni sadržaj…
+Replace Footage	Zameni snimak
 Replace Footage…	Zameni snimak…
 Replace Image…	Замени слику…
 Replace Swatches…	Zameni uzorke boja…

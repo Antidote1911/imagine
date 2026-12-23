@@ -24,6 +24,7 @@
 3-up Horizontal	3-up vandret
 3-up Stacked	3-up stablet
 3-up Vertical	3-up lodret
+30 frames @ 30 fps	30 billeder @ 30 fps
 31 by 31 Average	31 x 31 gennemsnit
 32 Bits/Channel	32 bit/kanal
 32 bits/pixel	32 bit/pixel
@@ -533,6 +534,7 @@ Contrast:	Kontrast:
 Contrasty	Kontrastfuld
 Control:	Kontrol:
 Conté Crayon	Conté-crayon
+Convert	Konvertér
 Convert Point Tool	Punktkonverteringsværktøj
 Convert for Smart Filters	Konvertér til smartfiltre
 Convert to Layers	Konvertér til lag
@@ -599,6 +601,7 @@ Create Smart Object after Loading Layers	Opret smartobjekt efter indlæsning af 
 Create Texture	Opret tekstur
 Create Triangle	Opret trekant
 Create Vector Mask	Opret vektormaske
+Create Video Timeline	Opret videotidslinje
 Create Warped Text	Opret tekst med vridning
 Create Work Path	Opret arbejdssti
 Create a new group	Opret en ny gruppe
@@ -729,6 +732,7 @@ Delete Selected Measurements	Slet markerede målinger
 Delete Shortcut	Slet genvej
 Delete Snapshot	Slet øjebliksbillede
 Delete Style	Slet typografi
+Delete Timeline	Slet tidslinje
 Delete Vector Mask	Slet vektormaske
 Delete Workspace	Slet arbejdsområde
 Delete Workspace…	Slet arbejdsområde…
@@ -1057,6 +1061,7 @@ Forward	Fremad
 Fractions	Brøker
 Fragment	Fragment
 Frame	Billede
+Frame %1 / %2	Billede %1 / %2
 Frame Tool	Rammeværktøj
 Frame from Layers…	Billede fra lag…
 Frame:	Billede:
@@ -1300,6 +1305,7 @@ Interlaced	Interlace
 Internet Standard RGB (sRGB)	Internetstandard-RGB (sRGB)
 Interpolation	Interpolation
 Interpolation:	Interpolation:
+Interpret Footage	Tolk materiale
 Interpret Footage…	Tolk materiale…
 Intersect Mask with Selection	Skær maske med markering
 Intersect Shape Areas	Skær formområder
@@ -1684,6 +1690,7 @@ New Swatch Group…	Ny farveprøvegruppe…
 New Swatch…	Ny farveprøve…
 New Tool Preset	Ny værktøjsforudindstilling
 New Tool Preset…	Ny værktøjsforudindstilling…
+New Video Layer from File	Nyt videolag fra fil
 New Video Layer from File…	Nyt videolag fra fil…
 New Window	Nyt vindue
 New Workspace	Nyt arbejdsområde
@@ -1744,6 +1751,7 @@ Open As…	Åbn som…
 Open Documents as Tabs	Åbn dokumenter som faner
 Open EXR Parts…	Åbn EXR-dele…
 Open Recent	Åbn seneste
+Open a document to use the timeline.	Åbn et dokument for at bruge tidslinjen.
 Open as Smart Object	Åbn som smartobjekt
 Open as Smart Object…	Åbn som smartobjekt…
 OpenType	OpenType
@@ -2067,6 +2075,7 @@ Rename Layer…	Omdøb lag…
 Rename...	Omdøb…
 Rename…	Omdøb…
 Render	Gengiv
+Render Video	Gengiv video
 Render Video…	Gengiv video…
 Replace	Erstat
 Replace All Missing Fonts	Erstat alle manglende skrifttyper
@@ -2074,6 +2083,7 @@ Replace Color	Erstat farve
 Replace Color…	Erstat farve…
 Replace Contents	Erstat indhold
 Replace Contents…	Erstat indhold…
+Replace Footage	Erstat materiale
 Replace Footage…	Erstat materiale…
 Replace Swatches…	Erstat farveprøver…
 Resample:	Omsampling:

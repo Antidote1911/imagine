@@ -26,6 +26,7 @@
 3-up Horizontal	3 okna w poziomie
 3-up Stacked	3 okna ułożone
 3-up Vertical	3 okna w pionie
+30 frames @ 30 fps	30 klatek @ 30 kl./s
 31 by 31 Average	Uśrednianie 31 × 31
 32 Bits/Channel	32 bity/kanał
 32 bits/pixel	32 bity/piksel
@@ -519,6 +520,7 @@ Contrast:	Kontrast:
 Contrasty	Kontrastowy
 Control:	Sterowanie:
 Conté Crayon	Kredka Conté
+Convert	Konwertuj
 Convert Point Tool	Narzędzie Konwertuj punkt
 Convert for Smart Filters	Konwertuj dla filtrów inteligentnych
 Convert to Layers	Konwertuj na warstwy
@@ -579,6 +581,7 @@ Create Rectangle	Utwórz prostokąt
 Create Smart Object after Loading Layers	Utwórz obiekt inteligentny po wczytaniu warstw
 Create Texture	Utwórz teksturę
 Create Triangle	Utwórz trójkąt
+Create Video Timeline	Utwórz oś czasu wideo
 Create Warped Text	Utwórz wypaczony tekst
 Create Work Path	Utwórz ścieżkę roboczą
 Create a new group	Utwórz nową grupę
@@ -706,6 +709,7 @@ Delete Selected Measurements	Usuń zaznaczone pomiary
 Delete Shortcut	Usuń skrót
 Delete Snapshot	Usuń migawkę
 Delete Style	Usuń styl
+Delete Timeline	Usuń oś czasu
 Delete Vector Mask	Usuń maskę wektorową
 Delete Workspace	Usuń obszar roboczy
 Delete Workspace…	Usuń obszar roboczy…
@@ -1032,6 +1036,7 @@ Format:	Format:
 Fractions	Ułamki
 Fragment	Fragment
 Frame	Ramka
+Frame %1 / %2	Klatka %1 / %2
 Frame Tool	Narzędzie Ramka
 Frame from Layers…	Klatka z warstw…
 Frame:	Ramka:
@@ -1271,6 +1276,7 @@ Interlaced	Z przeplotem
 Internet Standard RGB (sRGB)	Standardowy RGB dla Internetu (sRGB)
 Interpolation	Interpolacja
 Interpolation:	Interpolacja:
+Interpret Footage	Interpretuj materiał
 Interpret Footage…	Interpretuj materiał…
 Intersect Mask with Selection	Część wspólna maski i zaznaczenia
 Intersect Shape Areas	Część wspólna obszarów kształtów
@@ -1651,6 +1657,7 @@ New Swatch Group…	Nowa grupa próbek…
 New Swatch…	Nowa próbka…
 New Tool Preset	Nowe ustawienie wstępne narzędzia
 New Tool Preset…	Nowe ustawienie wstępne narzędzia…
+New Video Layer from File	Nowa warstwa wideo z pliku
 New Video Layer from File…	Nowa warstwa wideo z pliku…
 New Window	Nowe okno
 New Workspace	Nowy obszar roboczy
@@ -1710,6 +1717,7 @@ Open As…	Otwórz jako…
 Open Documents as Tabs	Otwieraj dokumenty jako karty
 Open EXR Parts…	Otwórz części EXR…
 Open Recent	Otwórz ostatnie
+Open a document to use the timeline.	Otwórz dokument, aby użyć osi czasu.
 Open as Smart Object	Otwieraj jako obiekt inteligentny
 Open as Smart Object…	Otwieraj jako obiekt inteligentny…
 OpenType	OpenType
@@ -2029,6 +2037,7 @@ Rename Layer…	Zmień nazwę warstwy…
 Rename...	Zmień nazwę…
 Rename…	Zmień nazwę…
 Render	Renderowanie
+Render Video	Renderuj wideo
 Render Video…	Renderuj wideo…
 Replace	Zastąp
 Replace All Missing Fonts	Zamień wszystkie brakujące czcionki
@@ -2036,6 +2045,7 @@ Replace Color	Zamień kolor
 Replace Color…	Zamień kolor…
 Replace Contents	Zamień zawartość
 Replace Contents…	Zamień zawartość…
+Replace Footage	Zamień materiał
 Replace Footage…	Zamień materiał…
 Replace Image…	Zastąp obraz…
 Replace Swatches…	Zastąp próbki…

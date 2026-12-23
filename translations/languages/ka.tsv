@@ -24,6 +24,7 @@
 3-up Horizontal	3 ჰორიზონტალურად
 3-up Stacked	3 დასტად
 3-up Vertical	3 ვერტიკალურად
+30 frames @ 30 fps	30 კადრი @ 30 fps
 31 by 31 Average	საშუალო 31×31
 32 Bits/Channel	32 ბიტი/არხი
 32 bits/pixel	32 ბიტი/პიქსელი
@@ -521,6 +522,7 @@ Contrast:	კონტრასტი:
 Contrasty	კონტრასტული
 Control:	მართვა:
 Conté Crayon	კონტეს ფანქარი
+Convert	გარდაქმნა
 Convert Point Tool	წერტილის გარდაქმნის ხელსაწყო
 Convert for Smart Filters	ჭკვიანი ფილტრებისთვის გარდაქმნა
 Convert to Layers	შრეებად გარდაქმნა
@@ -587,6 +589,7 @@ Create Smart Object after Loading Layers	შრეების ჩატვი�
 Create Texture	ტექსტურის შექმნა
 Create Triangle	სამკუთხედის შექმნა
 Create Vector Mask	ვექტორული ნიღბის შექმნა
+Create Video Timeline	ვიდეოს დროის ხაზის შექმნა
 Create Warped Text	დეფორმირებული ტექსტის შექმნა
 Create Work Path	სამუშაო ტრაექტორიის შექმნა
 Create a new group	ახალი ჯგუფის შექმნა
@@ -717,6 +720,7 @@ Delete Selected Measurements	მონიშნული გაზომვე�
 Delete Shortcut	მალსახმობის წაშლა
 Delete Snapshot	სნეპშოტის წაშლა
 Delete Style	სტილის წაშლა
+Delete Timeline	დროის ხაზის წაშლა
 Delete Vector Mask	ვექტორული ნიღბის წაშლა
 Delete Workspace	სამუშაო სივრცის წაშლა
 Delete Workspace…	სამუშაო სივრცის წაშლა…
@@ -1037,6 +1041,7 @@ Forward	წინ
 Fractions	წილადები
 Fragment	ფრაგმენტი
 Frame	ჩარჩო
+Frame %1 / %2	კადრი %1 / %2
 Frame Tool	ჩარჩოს ხელსაწყო
 Frame from Layers…	კადრი შრეებიდან…
 Frame:	ჩარჩო:
@@ -1276,6 +1281,7 @@ Interlaced	ინტერლეისი
 Internet Standard RGB (sRGB)	ინტერნეტის სტანდარტული RGB (sRGB)
 Interpolation	ინტერპოლაცია
 Interpolation:	ინტერპოლაცია:
+Interpret Footage	ვიდეომასალის ინტერპრეტაცია
 Interpret Footage…	მასალის ინტერპრეტაცია…
 Intersect Mask with Selection	ნიღბის მონიშნულთან გადაკვეთა
 Intersect Shape Areas	ფიგურების გადაკვეთის არე
@@ -1655,6 +1661,7 @@ New Swatch Group…	ფერის ნიმუშების ახალი 
 New Swatch…	ფერის ახალი ნიმუში…
 New Tool Preset	ხელსაწყოს ახალი პრესეტი
 New Tool Preset…	ხელსაწყოს ახალი პრესეტი…
+New Video Layer from File	ახალი ვიდეოშრე ფაილიდან
 New Video Layer from File…	ახალი ვიდეოშრე ფაილიდან…
 New Window	ახალი ფანჯარა
 New Workspace	ახალი სამუშაო სივრცე
@@ -1714,6 +1721,7 @@ Open As…	გახსნა, როგორც…
 Open Documents as Tabs	დოკუმენტების ჩანართებად გახსნა
 Open EXR Parts…	EXR ნაწილების გახსნა…
 Open Recent	ბოლოს გახსნილი ფაილების გახსნა
+Open a document to use the timeline.	დროის ხაზის გამოსაყენებლად გახსენით დოკუმენტი.
 Open as Smart Object	ჭკვიან ობიექტად გახსნა
 Open as Smart Object…	ჭკვიან ობიექტად გახსნა…
 OpenType	OpenType
@@ -2034,6 +2042,7 @@ Rename Layer…	შრის სახელის შეცვლა…
 Rename...	სახელის შეცვლა…
 Rename…	სახელის შეცვლა…
 Render	რენდერი
+Render Video	ვიდეოს რენდერი
 Render Video…	ვიდეოს რენდერი…
 Replace	ჩანაცვლება
 Replace All Missing Fonts	ყველა ნაკლული შრიფტის ჩანაცვლება
@@ -2041,6 +2050,7 @@ Replace Color	ფერის ჩანაცვლება
 Replace Color…	ფერის ჩანაცვლება…
 Replace Contents	შიგთავსის ჩანაცვლება
 Replace Contents…	შიგთავსის ჩანაცვლება…
+Replace Footage	ვიდეომასალის ჩანაცვლება
 Replace Footage…	მასალის ჩანაცვლება…
 Replace Image…	გამოსახულების ჩანაცვლება…
 Replace Swatches…	ფერის ნიმუშების ჩანაცვლება…

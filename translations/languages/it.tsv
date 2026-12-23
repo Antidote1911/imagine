@@ -26,6 +26,7 @@
 3-up Horizontal	3 affiancate orizzontali
 3-up Stacked	3 affiancate in pila
 3-up Vertical	3 affiancate verticali
+30 frames @ 30 fps	30 fotogrammi @ 30 fps
 31 by 31 Average	Media 31 × 31
 32 Bits/Channel	32 bit/canale
 32 bits/pixel	32 bit/pixel
@@ -536,6 +537,7 @@ Contrast:	Contrasto:
 Contrasty	Contrastato
 Control:	Controllo:
 Conté Crayon	Matita Conté
+Convert	Converti
 Convert Point Tool	Strumento Converti punto
 Convert for Smart Filters	Converti per filtri avanzati
 Convert to Layers	Converti in livelli
@@ -599,6 +601,7 @@ Create Smart Object after Loading Layers	Crea oggetto avanzato dopo il caricamen
 Create Texture	Crea texture
 Create Triangle	Crea triangolo
 Create Vector Mask	Crea maschera vettoriale
+Create Video Timeline	Crea timeline video
 Create Warped Text	Crea testo deformato
 Create Work Path	Crea tracciato di lavoro
 Create a new group	Crea nuovo gruppo
@@ -728,6 +731,7 @@ Delete Selected Measurements	Elimina misurazioni selezionate
 Delete Shortcut	Elimina scorciatoia
 Delete Snapshot	Elimina istantanea
 Delete Style	Elimina stile
+Delete Timeline	Elimina timeline
 Delete Vector Mask	Elimina maschera vettoriale
 Delete Workspace	Elimina area di lavoro
 Delete Workspace…	Elimina area di lavoro…
@@ -1061,6 +1065,7 @@ Forward	Avanti
 Fractions	Frazioni
 Fragment	Frammento
 Frame	Cornice
+Frame %1 / %2	Fotogramma %1 / %2
 Frame Tool	Strumento Cornice
 Frame from Layers…	Fotogramma da livelli…
 Frame:	Cornice:
@@ -1306,6 +1311,7 @@ Interlaced	Interlacciato
 Internet Standard RGB (sRGB)	RGB standard Internet (sRGB)
 Interpolation	Interpolazione
 Interpolation:	Interpolazione:
+Interpret Footage	Interpreta filmato
 Interpret Footage…	Interpreta filmato…
 Intersect Mask with Selection	Interseca maschera con la selezione
 Intersect Shape Areas	Interseca aree forme
@@ -1696,6 +1702,7 @@ New Swatch Group…	Nuovo gruppo di campioni…
 New Swatch…	Nuovo campione…
 New Tool Preset	Nuovo predefinito strumento
 New Tool Preset…	Nuovo predefinito strumento…
+New Video Layer from File	Nuovo livello video da file
 New Video Layer from File…	Nuovo livello video da file…
 New Window	Nuova finestra
 New Workspace	Nuova area di lavoro
@@ -1756,6 +1763,7 @@ Open As…	Apri come…
 Open Documents as Tabs	Apri documenti come schede
 Open EXR Parts…	Apri parti EXR…
 Open Recent	Apri recenti
+Open a document to use the timeline.	Apri un documento per usare la timeline.
 Open as Smart Object	Apri come oggetto avanzato
 Open as Smart Object…	Apri come oggetto avanzato…
 OpenType	OpenType
@@ -2078,6 +2086,7 @@ Rename Layer…	Rinomina livello…
 Rename...	Rinomina…
 Rename…	Rinomina…
 Render	Rendering
+Render Video	Esegui rendering video
 Render Video…	Esegui rendering video…
 Replace	Sostituisci
 Replace All Missing Fonts	Sostituisci tutti i font mancanti
@@ -2085,6 +2094,7 @@ Replace Color	Sostituisci colore
 Replace Color…	Sostituisci colore…
 Replace Contents	Sostituisci contenuto
 Replace Contents…	Sostituisci contenuto…
+Replace Footage	Sostituisci filmato
 Replace Footage…	Sostituisci filmato…
 Replace Image…	Sostituisci immagine…
 Replace Swatches…	Sostituisci campioni…

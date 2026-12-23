@@ -24,6 +24,7 @@
 3-up Horizontal	3 اوپر افقی
 3-up Stacked	3 اوپر اسٹیکڈ
 3-up Vertical	3 اوپر عمودی
+30 frames @ 30 fps	30 فریمز @ 30 fps
 31 by 31 Average	31 بذریعہ 31 اوسط
 32 Bits/Channel	32 بٹس فی چینل
 32 bits/pixel	32 بٹس/پکسل
@@ -583,6 +584,7 @@ Create Smart Object after Loading Layers	تہیں لوڈ کرنے کے بعد س
 Create Texture	ساخت بنائیں
 Create Triangle	تکون بنائیں
 Create Vector Mask	ویکٹر ماسک بنائیں
+Create Video Timeline	ویڈیو ٹائم لائن بنائیں
 Create Warped Text	موڑا ہوا متن بنائیں
 Create Work Path	ورک پاتھ بنائیں
 Create a new group	نیا گروپ بنائیں
@@ -711,6 +713,7 @@ Delete Selected Measurements	منتخب پیمائشیں حذف کریں
 Delete Shortcut	شارٹ کٹ حذف کریں
 Delete Snapshot	اسنیپ شاٹ حذف کریں
 Delete Style	اسٹائل حذف کریں
+Delete Timeline	ٹائم لائن حذف کریں
 Delete Vector Mask	ویکٹر ماسک حذف کریں
 Delete Workspace	ورک اسپیس حذف کریں
 Delete Workspace…	ورک اسپیس حذف کریں…
@@ -1035,6 +1038,7 @@ Forward	آگے
 Fractions	کسور
 Fragment	ٹکڑے کریں
 Frame	فریم
+Frame %1 / %2	فریم %1 / %2
 Frame Tool	فریم ٹول
 Frame from Layers…	تہوں سے فریم…
 Frame:	فریم:
@@ -1273,6 +1277,7 @@ Interface…	انٹرفیس…
 Interlaced	انٹرلیسڈ
 Interpolation	انٹرپولیشن
 Interpolation:	انٹرپولیشن:
+Interpret Footage	فوٹیج کی تشریح کریں
 Interpret Footage…	فوٹیج کی تشریح کریں…
 Intersect Mask with Selection	ماسک کو انتخاب کے ساتھ ملائیں
 Intersect Shape Areas	شکل کے حصے ملائیں
@@ -1645,6 +1650,7 @@ New Swatch Group…	نیا نمونہ گروپ…
 New Swatch…	نیا نمونہ…
 New Tool Preset	نیا ٹول پری سیٹ
 New Tool Preset…	نیا ٹول پری سیٹ…
+New Video Layer from File	فائل سے نئی ویڈیو تہہ
 New Video Layer from File…	فائل سے نئی ویڈیو تہہ…
 New Window	نئی ونڈو
 New Workspace	نیا ورک اسپیس
@@ -1710,6 +1716,7 @@ Open As…	بطور کھولیں…
 Open Documents as Tabs	دستاویزات کو ٹیبز کے طور پر کھولیں
 Open EXR Parts…	EXR پارٹس کھولیں…
 Open Recent	حالیہ کھولیں
+Open a document to use the timeline.	ٹائم لائن استعمال کرنے کے لیے دستاویز کھولیں۔
 Open as Smart Object	سمارٹ آبجیکٹ کے طور پر کھولیں
 Open as Smart Object…	سمارٹ آبجیکٹ کے طور پر کھولیں…
 OpenType	OpenType
@@ -2028,6 +2035,7 @@ Rename Layer…	تہہ کا نام تبدیل کریں…
 Rename...	نام تبدیل کریں…
 Rename…	نام تبدیل کریں…
 Render	رینڈر
+Render Video	ویڈیو رینڈر کریں
 Render Video…	ویڈیو رینڈر کریں…
 Replace	تبدیل کریں
 Replace All Missing Fonts	تمام غائب فونٹس تبدیل کریں
@@ -2035,6 +2043,7 @@ Replace Color	رنگ بدلیں
 Replace Color…	رنگ بدلیں…
 Replace Contents	مواد تبدیل کریں
 Replace Contents…	مواد تبدیل کریں…
+Replace Footage	فوٹیج تبدیل کریں
 Replace Footage…	فوٹیج تبدیل کریں…
 Replace Image…	تصویر تبدیل کریں…
 Replace Swatches…	نمونے تبدیل کریں…

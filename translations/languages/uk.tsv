@@ -30,6 +30,7 @@
 3-up Horizontal	3 по горизонталі
 3-up Stacked	3 стосом
 3-up Vertical	3 по вертикалі
+30 frames @ 30 fps	30 кадрів із частотою 30 кадрів/с
 31 by 31 Average	Середнє 31 × 31
 32 Bits/Channel	32 біти/канал
 32 bits/pixel	32 біт/піксель
@@ -526,6 +527,7 @@ Contrast:	Контрастність:
 Contrasty	Контрастний
 Control:	Керування:
 Conté Crayon	Олівець Конте
+Convert	Convert
 Convert Point Tool	Інструмент «Перетворення вузла»
 Convert for Smart Filters	Перетворити для смартфільтрів
 Convert to Layers	Перетворити на шари
@@ -586,6 +588,7 @@ Create Rectangle	Створити прямокутник
 Create Smart Object after Loading Layers	Створити смартоб'єкт після завантаження шарів
 Create Texture	Створити текстуру
 Create Triangle	Створити трикутник
+Create Video Timeline	Створити відеошкалу часу
 Create Warped Text	Створити деформований текст
 Create Work Path	Створити робочий контур
 Create a new group	Створити нову групу
@@ -713,6 +716,7 @@ Delete Selected Measurements	Видалити вибрані вимірюван�
 Delete Shortcut	Видалити клавіатурне скорочення
 Delete Snapshot	Видалити знімок стану
 Delete Style	Видалити стиль
+Delete Timeline	Видалити шкалу часу
 Delete Vector Mask	Видалити векторну маску
 Delete Workspace	Видалити робочий простір
 Delete Workspace…	Видалити робочий простір…
@@ -1040,6 +1044,7 @@ Format:	Формат:
 Fractions	Дроби
 Fragment	Фрагментація
 Frame	Рамка
+Frame %1 / %2	Кадр %1 / %2
 Frame Tool	Інструмент «Рамка»
 Frame from Layers…	Кадр із шарів…
 Frame:	Рамка:
@@ -1279,6 +1284,7 @@ Interlaced	Черезрядковий
 Internet Standard RGB (sRGB)	Стандартний RGB для інтернету (sRGB)
 Interpolation	Інтерполяція
 Interpolation:	Інтерполяція:
+Interpret Footage	Інтерпретувати відеоматеріал
 Interpret Footage…	Інтерпретувати відеоматеріал…
 Intersect Mask with Selection	Перетнути маску з виділенням
 Intersect Shape Areas	Перетин областей фігур
@@ -1659,6 +1665,7 @@ New Swatch Group…	Нова група зразків кольорів…
 New Swatch…	Новий зразок кольору…
 New Tool Preset	Новий набір інструмента
 New Tool Preset…	Новий набір інструмента…
+New Video Layer from File	Новий відеошар із файлу
 New Video Layer from File…	Новий відеошар із файлу…
 New Window	Нове вікно
 New Workspace	Новий робочий простір
@@ -1718,6 +1725,7 @@ Open As…	Відкрити як…
 Open Documents as Tabs	Відкривати документи у вкладках
 Open EXR Parts…	Відкрити частини EXR…
 Open Recent	Нещодавні файли
+Open a document to use the timeline.	Відкрийте документ, щоб користуватися шкалою часу.
 Open as Smart Object	Відкривати як смартоб'єкт
 Open as Smart Object…	Відкривати як смартоб'єкт…
 OpenType	OpenType
@@ -2037,6 +2045,7 @@ Rename Layer…	Перейменувати шар…
 Rename...	Перейменувати…
 Rename…	Перейменувати…
 Render	Рендеринг
+Render Video	Рендерити відео
 Render Video…	Рендерити відео…
 Replace	Замінити
 Replace All Missing Fonts	Замінити всі відсутні шрифти
@@ -2044,6 +2053,7 @@ Replace Color	Замінити колір
 Replace Color…	Замінити колір…
 Replace Contents	Замінити вміст
 Replace Contents…	Замінити вміст…
+Replace Footage	Замінити відеоматеріал
 Replace Footage…	Замінити відеоматеріал…
 Replace Image…	Замінити зображення…
 Replace Swatches…	Замінити зразки кольорів…

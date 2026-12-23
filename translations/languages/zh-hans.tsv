@@ -25,6 +25,7 @@
 3-up Horizontal	3 窗口水平排列
 3-up Stacked	3 窗口堆叠排列
 3-up Vertical	3 窗口垂直排列
+30 frames @ 30 fps	30 帧 @ 30 fps
 31 by 31 Average	31 × 31 平均
 32 Bits/Channel	32 位/通道
 32 bits/pixel	32 位/像素
@@ -458,6 +459,7 @@ Contract…	收缩…
 Contrast	对比度
 Contrast:	对比度:
 Control:	控制：
+Convert	转换
 Convert Point Tool	转换点工具
 Convert for Smart Filters	转换为智能滤镜
 Convert to Layers	转换为图层
@@ -513,6 +515,7 @@ Create Rectangle	创建矩形
 Create Smart Object after Loading Layers	载入图层后创建智能对象
 Create Texture	创建纹理
 Create Triangle	创建三角形
+Create Video Timeline	创建视频时间轴
 Create Warped Text	创建变形文字
 Create Work Path	创建工作路径
 Create a new group	创建组
@@ -623,6 +626,7 @@ Delete Path	删除路径
 Delete Selected Measurements	删除选中的测量记录
 Delete Shortcut	删除快捷键
 Delete Style	删除样式
+Delete Timeline	删除时间轴
 Delete Vector Mask	删除矢量蒙版
 Delete Workspace	删除工作区
 Delete Workspace…	删除工作区…
@@ -912,6 +916,7 @@ Format:	格式：
 Fractions	分数字形
 Fragment	碎片
 Frame	框架
+Frame %1 / %2	帧 %1 / %2
 Frame Tool	图框工具
 Frame from Layers…	从图层创建帧…
 Frame:	框架:
@@ -1515,6 +1520,7 @@ Open As…	打开为…
 Open Documents as Tabs	以标签页打开文档
 Open EXR Parts…	打开 EXR 分段…
 Open Recent	打开最近文件
+Open a document to use the timeline.	打开文档以使用时间轴。
 Open as Smart Object	作为智能对象打开
 Open as Smart Object…	作为智能对象打开…
 OpenType	OpenType

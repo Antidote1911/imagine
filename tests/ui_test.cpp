@@ -5342,7 +5342,7 @@ private slots:
         emit w.toolBox()->toolDoubleClicked(Tool::Zoom);
         QCOMPARE(canvas->zoom(), 1.0);
         emit w.toolBox()->toolDoubleClicked(Tool::Hand);
-        QVERIFY(canvas->zoom() <= 1.0 && canvas->zoom() * 400 <= canvas->width());
+        QVERIFY(canvas->zoom() * 400 <= canvas->openArea().width() && canvas->zoom() * 300 <= canvas->openArea().height());
     }
 
     void navigatorZoomBox()
@@ -62837,6 +62837,11 @@ private slots:
         QVERIFY(t.pendingSplit);
         QCOMPARE(focused(), canvas);
         QTest::mouseClick(split, Qt::LeftButton);
+        // Hors écran, Qt simule une entrée du pointeur dans la fenêtre quand une boîte s'ouvre ou se ferme : le canevas prendrait le clavier
+        struct NoEnter : QObject {
+            bool eventFilter(QObject*, QEvent* e) override { return e->type() == QEvent::Enter; }
+        } noEnter;
+        canvas->installEventFilter(&noEnter);
         int asked = 0;
         QPointer<QDialog> last; // une boîte qui se ferme reste un instant la fenêtre modale : ne la compter qu'une fois
         for (const bool ok : {false, true}) {

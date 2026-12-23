@@ -26,6 +26,7 @@
 3-up Horizontal	3-up Horizontal
 3-up Stacked	3-up Bertumpuk
 3-up Vertical	3-up Vertikal
+30 frames @ 30 fps	30 frame @ 30 fps
 31 by 31 Average	Rata-rata 31 × 31
 32 Bits/Channel	32 Bit/Channel
 32 bits/pixel	32 Bit/Piksel
@@ -477,6 +478,7 @@ Contrast	Kontras
 Contrast:	Kontras:
 Control:	Kontrol:
 Conté Crayon	Conté Crayon
+Convert	Konversi
 Convert Point Tool	Alat Convert Point
 Convert for Smart Filters	Konversi untuk Smart Filter
 Convert to Layers	Konversi ke Layer
@@ -534,6 +536,7 @@ Create Rectangle	Buat Persegi Panjang
 Create Smart Object after Loading Layers	Buat Smart Object setelah Memuat Layer
 Create Texture	Buat Tekstur
 Create Triangle	Buat Segitiga
+Create Video Timeline	Buat Timeline Video
 Create Warped Text	Buat Teks Warp
 Create Work Path	Buat Work Path
 Create a new group	Buat grup baru
@@ -647,6 +650,7 @@ Delete Selected Measurements	Hapus pengukuran terpilih
 Delete Shortcut	Hapus Pintasan
 Delete Snapshot	Hapus Snapshot
 Delete Style	Hapus gaya
+Delete Timeline	Hapus Timeline
 Delete Vector Mask	Hapus Mask Vektor
 Delete Workspace	Hapus Ruang Kerja
 Delete Workspace…	Hapus Ruang Kerja…
@@ -944,6 +948,7 @@ Format:	Format:
 Fractions	Pecahan
 Fragment	Fragment
 Frame	Bingkai
+Frame %1 / %2	Frame %1 / %2
 Frame Tool	Alat Bingkai
 Frame from Layers…	Frame dari Layer…
 Frame:	Bingkai:
@@ -1560,6 +1565,7 @@ Open As…	Buka Sebagai…
 Open Documents as Tabs	Buka dokumen sebagai tab
 Open EXR Parts…	Buka bagian EXR…
 Open Recent	Terakhir Dibuka
+Open a document to use the timeline.	Buka dokumen untuk memakai timeline.
 Open as Smart Object	Buka sebagai smart object
 Open as Smart Object…	Buka sebagai smart object…
 OpenType	OpenType

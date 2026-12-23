@@ -1535,6 +1535,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Search Online** lets you choose a Lensfun profile. Imagine stores the profile with the batch settings
   and adapts it to each file’s EXIF data, even offline. Include All Subfolders preserves the folder structure at the destination.
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
+- Window › Timeline: creates a timeline (30 frames @ 30 fps), plays it in a loop, moves the playhead and shows one track per layer.
+- Layer › Video Layers: a layer whose frames can each be painted, blank or from an image, an animated GIF or WebP, or a multi-page TIFF; insert, duplicate, delete, restore and reload a frame, replace and interpret the footage. Video files (mp4, mov…) are not read. Every frame is kept in an .imagine file; a PSD keeps the timeline and the current frame.
+- File › Export › Render Video: a numbered sequence of PNG images over black.
 
 ## Command line
 

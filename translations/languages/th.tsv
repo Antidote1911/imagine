@@ -24,6 +24,7 @@
 3-up Horizontal	แนวนอน 3 อัพ
 3-up Stacked	3-up ซ้อนกัน
 3-up Vertical	แนวตั้ง 3 ขึ้นไป
+30 frames @ 30 fps	30 เฟรมที่ 30 เฟรมต่อวินาที
 31 by 31 Average	31 x 31 เฉลี่ย
 32 Bits/Channel	32 บิต/ช่อง
 32 bits/pixel	32 บิต/พิกเซล
@@ -516,6 +517,7 @@ Contrast:	คอนทราสต์:
 Contrasty	คอนทราสต์
 Control:	การควบคุม:
 Conté Crayon	คอนเต้ เครยอน
+Convert	แปลง
 Convert Point Tool	แปลงเครื่องมือจุด
 Convert for Smart Filters	แปลงสำหรับสมาร์ตฟิลเตอร์
 Convert to Layers	แปลงเป็นเลเยอร์
@@ -582,6 +584,7 @@ Create Smart Object after Loading Layers	สร้าง Smart Object หลั�
 Create Texture	สร้างพื้นผิว
 Create Triangle	สร้างรูปสามเหลี่ยม
 Create Vector Mask	สร้างมาสก์เวกเตอร์
+Create Video Timeline	สร้างไทม์ไลน์วิดีโอ
 Create Warped Text	สร้างข้อความบิดเบี้ยว
 Create Work Path	สร้างเส้นทางการทำงาน
 Create a new group	สร้างกลุ่มใหม่
@@ -711,6 +714,7 @@ Delete Selected Measurements	ลบการวัดที่เลือก
 Delete Shortcut	ลบทางลัด
 Delete Snapshot	ลบสแนปชอต
 Delete Style	ลบสไตล์
+Delete Timeline	ลบไทม์ไลน์
 Delete Vector Mask	ลบเวกเตอร์มาสก์
 Delete Workspace	ลบพื้นที่ทำงาน
 Delete Workspace…	ลบพื้นที่ทำงาน…
@@ -1028,6 +1032,7 @@ Forward	ไปข้างหน้า
 Fractions	เศษส่วน
 Fragment	แฟรกเมนต์
 Frame	กรอบ
+Frame %1 / %2	Frame %1 / %2
 Frame Tool	เครื่องมือเฟรม
 Frame from Layers…	เฟรมจากเลเยอร์…
 Frame:	กรอบ:
@@ -1265,6 +1270,7 @@ Interface…	อินเทอร์เฟซ…
 Interlaced	อินเทอร์เลซ
 Interpolation	การแก้ไข
 Interpolation:	การแก้ไข:
+Interpret Footage	ตีความภาพ
 Interpret Footage…	ตีความภาพ…
 Intersect Mask with Selection	ตัดกันมาสก์กับส่วนที่เลือก
 Intersect Shape Areas	ตัดกันพื้นที่รูปร่าง
@@ -1633,6 +1639,7 @@ New Swatch Group…	กลุ่มสวอตช์ใหม่…
 New Swatch…	สวอตช์ใหม่…
 New Tool Preset	พรีเซ็ตเครื่องมือใหม่
 New Tool Preset…	พรีเซ็ตเครื่องมือใหม่…
+New Video Layer from File	เลเยอร์วิดีโอใหม่จากไฟล์
 New Video Layer from File…	เลเยอร์วิดีโอใหม่จากไฟล์…
 New Window	หน้าต่างใหม่
 New Workspace	พื้นที่ทำงานใหม่
@@ -1690,6 +1697,7 @@ Open As…	เปิดเป็น…
 Open Documents as Tabs	เปิดเอกสารเป็นแท็บ
 Open EXR Parts…	เปิดอะไหล่ EXR…
 Open Recent	เปิดล่าสุด
+Open a document to use the timeline.	เปิดเอกสารเพื่อใช้ไทม์ไลน์
 Open as Smart Object	เปิดเป็นวัตถุอัจฉริยะ
 Open as Smart Object…	เปิดเป็นวัตถุอัจฉริยะ…
 OpenType	OpenType
@@ -2002,6 +2010,7 @@ Rename Layer…	เปลี่ยนชื่อเลเยอร์…
 Rename...	เปลี่ยนชื่อ…
 Rename…	เปลี่ยนชื่อ…
 Render	เรนเดอร์
+Render Video	เรนเดอร์วิดีโอ
 Render Video…	เรนเดอร์วิดีโอ…
 Replace	แทนที่
 Replace All Missing Fonts	แทนที่แบบอักษรที่หายไปทั้งหมด
@@ -2009,6 +2018,7 @@ Replace Color	เปลี่ยนสี
 Replace Color…	แทนที่สี…
 Replace Contents	แทนที่เนื้อหา
 Replace Contents…	แทนที่เนื้อหา…
+Replace Footage	แทนที่ภาพ
 Replace Footage…	แทนที่ฟุตเทจ…
 Replace Swatches…	แทนที่ Swatches…
 Resample:	ตัวอย่าง:

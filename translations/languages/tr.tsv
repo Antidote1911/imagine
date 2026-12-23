@@ -26,6 +26,7 @@
 3-up Horizontal	3'lü Yatay
 3-up Stacked	3'lü Yığılmış
 3-up Vertical	3'lü Dikey
+30 frames @ 30 fps	30 kare @ 30 fps
 31 by 31 Average	31'e 31 Ortalama
 32 Bits/Channel	32 Bit/Kanal
 32 bits/pixel	32 bit/piksel
@@ -521,6 +522,7 @@ Contrast:	Kontrast:
 Contrasty	Kontrastlı
 Control:	Kontrol:
 Conté Crayon	Conte Crayon
+Convert	Convert
 Convert Point Tool	Nokta Dönüştürme Aracı
 Convert for Smart Filters	Akıllı Filtreler için Dönüştür
 Convert to Layers	Katmanlara Dönüştür
@@ -581,6 +583,7 @@ Create Rectangle	Dikdörtgen Oluştur
 Create Smart Object after Loading Layers	Katmanları Yükledikten Sonra Akıllı Nesne Oluştur
 Create Texture	Doku Oluştur
 Create Triangle	Üçgen Oluştur
+Create Video Timeline	Video Zaman Çizelgesi Oluştur
 Create Warped Text	Çarpıtılmış Metin Oluştur
 Create Work Path	Çalışma Yolu Oluştur
 Create a new group	Yeni bir grup oluştur
@@ -708,6 +711,7 @@ Delete Selected Measurements	Seçilen ölçümleri sil
 Delete Shortcut	Kısayolu Sil
 Delete Snapshot	Anlık Görüntüyü Sil
 Delete Style	Stili Sil
+Delete Timeline	Zaman Çizelgesini Sil
 Delete Vector Mask	Vektör Maskesini Sil
 Delete Workspace	Çalışma Alanını Sil
 Delete Workspace…	Çalışma Alanını Sil…
@@ -1037,6 +1041,7 @@ Format:	Biçim:
 Fractions	Kesirler
 Fragment	Parça
 Frame	Çerçeve
+Frame %1 / %2	Kare %1 / %2
 Frame Tool	Çerçeve Aracı
 Frame from Layers…	Katmanlardan Kare…
 Frame:	Çerçeve:
@@ -1275,6 +1280,7 @@ Interlaced	Taramalı
 Internet Standard RGB (sRGB)	İnternet Standardı RGB (sRGB)
 Interpolation	Enterpolasyon
 Interpolation:	Enterpolasyon:
+Interpret Footage	Görüntüyü Yorumlama
 Interpret Footage…	Görüntüyü Yorumla…
 Intersect Mask with Selection	Maskeyi Seçimle Kesiştir
 Intersect Shape Areas	Şekil Alanlarını Kesiştir
@@ -1657,6 +1663,7 @@ New Swatch Group…	Yeni Renk Örneği Grubu…
 New Swatch…	Yeni Renk Örneği…
 New Tool Preset	Yeni Araç Ön Ayarı
 New Tool Preset…	Yeni Araç Ön Ayarı…
+New Video Layer from File	Dosyadan Yeni Video Katmanı
 New Video Layer from File…	Dosyadan Yeni Video Katmanı…
 New Window	Yeni Pencere
 New Workspace	Yeni Çalışma Alanı
@@ -1717,6 +1724,7 @@ Open As…	Farklı Aç…
 Open Documents as Tabs	Belgeleri sekmeler halinde aç
 Open EXR Parts…	EXR Parçalarını Aç…
 Open Recent	Son Kullanılanları Aç
+Open a document to use the timeline.	Zaman çizelgesini kullanmak için bir belge açın.
 Open as Smart Object	Akıllı nesne olarak aç
 Open as Smart Object…	Akıllı nesne olarak aç…
 OpenType	OpenType
@@ -2037,6 +2045,7 @@ Rename Layer…	Katmanı Yeniden Adlandır…
 Rename...	Yeniden adlandır…
 Rename…	Yeniden adlandır…
 Render	İşleme
+Render Video	Videoyu Oluştur
 Render Video…	Videoyu Oluştur…
 Replace	Değiştir
 Replace All Missing Fonts	Tüm Eksik Yazı Tiplerini Değiştir
@@ -2044,6 +2053,7 @@ Replace Color	Rengi Değiştir
 Replace Color…	Rengi Değiştir…
 Replace Contents	İçeriği Değiştir
 Replace Contents…	İçeriği Değiştir…
+Replace Footage	Görüntüyü Değiştir
 Replace Footage…	Görüntüyü Değiştir…
 Replace Image…	Görüntüyü Değiştir…
 Replace Swatches…	Renk Örneklerini Değiştir…

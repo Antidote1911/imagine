@@ -24,6 +24,7 @@
 3-up Horizontal	3-yuxarı Horizontal
 3-up Stacked	3-yuxarı Yığılmış
 3-up Vertical	3 şaquli görünüş
+30 frames @ 30 fps	30 kadr @ 30 kadr
 31 by 31 Average	31-ə 31 Orta
 32 Bits/Channel	32 Bit/Kanal
 32 bits/pixel	32 bit/piksel
@@ -525,6 +526,7 @@ Contrast:	Kontrast:
 Contrasty	Kontrast
 Control:	Nəzarət:
 Conté Crayon	Conté Crayon
+Convert	Çevir
 Convert Point Tool	Nöqtə çevirmə aləti
 Convert for Smart Filters	Ağıllı Filtrlər üçün çevirin
 Convert to Layers	Qatlara çevirin
@@ -591,6 +593,7 @@ Create Smart Object after Loading Layers	Qatları Yüklədikdən sonra Ağıllı
 Create Texture	Tekstura yaradın
 Create Triangle	Üçbucaq yaradın
 Create Vector Mask	Vektor maskası yaradın
+Create Video Timeline	Video Taymlayn yaradın
 Create Warped Text	Çarpıq mətn yaradın
 Create Work Path	İş yolu yarat
 Create a new group	Yeni qrup yaradın
@@ -721,6 +724,7 @@ Delete Selected Measurements	Seçilmiş ölçmələri silin
 Delete Shortcut	Qısayolu silin
 Delete Snapshot	Anlık şəkli silin
 Delete Style	Üslubu silin
+Delete Timeline	Zaman qrafikini silin
 Delete Vector Mask	Vektor maskasını sil
 Delete Workspace	İş yerini silin
 Delete Workspace…	İş yerini silin…
@@ -1044,6 +1048,7 @@ Forward	İrəli
 Fractions	Kəsrlər
 Fragment	Fraqment
 Frame	Çərçivə
+Frame %1 / %2	Çərçivə %1 / %2
 Frame Tool	Çərçivə aləti
 Frame from Layers…	Qatlardan Çərçivə…
 Frame:	Çərçivə:
@@ -1282,6 +1287,7 @@ Interlaced	Keçmiş
 Internet Standard RGB (sRGB)	İnternet standartı RGB (sRGB)
 Interpolation	İnterpolyasiya
 Interpolation:	İnterpolyasiya:
+Interpret Footage	Görüntüləri şərh edin
 Interpret Footage…	Görüntüləri şərh edin…
 Intersect Mask with Selection	Seçimlə kəsişən maska
 Intersect Shape Areas	kəsişən forma sahələri
@@ -1655,6 +1661,7 @@ New Swatch Group…	Yeni Swatch Qrupu…
 New Swatch…	Yeni Swatch…
 New Tool Preset	Yeni Alətin Əvvəlcədən qurulması
 New Tool Preset…	Yeni Alətin Əvvəlcədən qurulması…
+New Video Layer from File	Fayldan Yeni Video Layer
 New Video Layer from File…	Fayldan yeni video qatı…
 New Window	Yeni Pəncərə
 New Workspace	Yeni İş sahəsi
@@ -1713,6 +1720,7 @@ Open As…	Fərqli aç…
 Open Documents as Tabs	Sənədləri nişanlar kimi açın
 Open EXR Parts…	EXR hissələrini aç…
 Open Recent	Son faylları aç
+Open a document to use the timeline.	Zaman qrafikindən istifadə etmək üçün sənəd açın.
 Open as Smart Object	Ağıllı obyekt kimi açın
 Open as Smart Object…	Ağıllı obyekt kimi açın…
 OpenType	OpenType
@@ -2030,6 +2038,7 @@ Rename Layer…	Qatın adını dəyiş…
 Rename...	Adını dəyiş…
 Rename…	Adını dəyiş…
 Render	Render
+Render Video	Videonu göstərin
 Render Video…	Videonu render et…
 Replace	dəyişdirin
 Replace All Missing Fonts	Bütün çatışmayan şriftləri dəyişdirin
@@ -2037,6 +2046,7 @@ Replace Color	Rəngi dəyişdirin
 Replace Color…	Rəngi dəyişdirin…
 Replace Contents	Məzmunu dəyişdirin
 Replace Contents…	Məzmunu dəyişdirin…
+Replace Footage	Görüntüləri dəyişdirin
 Replace Footage…	Görüntüləri dəyişdirin…
 Replace Image…	Şəkli əvəz edin…
 Replace Swatches…	Rəng nümunələrini əvəz et…

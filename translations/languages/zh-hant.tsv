@@ -25,6 +25,7 @@
 3-up Horizontal	3 欄水平
 3-up Stacked	3 欄堆疊
 3-up Vertical	3 欄垂直
+30 frames @ 30 fps	30 影格 @ 30 fps
 31 by 31 Average	31 × 31 平均
 32 Bits/Channel	32 位元/色版
 32 bits/pixel	32 位元/像素
@@ -451,6 +452,7 @@ Contract…	縮減…
 Contrast	對比
 Contrast:	對比:
 Control:	控制：
+Convert	轉換
 Convert Point Tool	轉換錨點工具
 Convert for Smart Filters	轉換成智慧型濾鏡
 Convert to Layers	轉換為圖層
@@ -506,6 +508,7 @@ Create Rectangle	建立矩形
 Create Smart Object after Loading Layers	載入圖層後建立智慧型物件
 Create Texture	建立紋理
 Create Triangle	建立三角形
+Create Video Timeline	建立視訊時間軸
 Create Warped Text	建立彎曲文字
 Create Work Path	建立工作路徑
 Create a new group	建立新群組
@@ -615,6 +618,7 @@ Delete Path	刪除路徑
 Delete Selected Measurements	刪除所選測量
 Delete Shortcut	刪除快速鍵
 Delete Style	刪除樣式
+Delete Timeline	刪除時間軸
 Delete Vector Mask	刪除向量遮色片
 Delete Workspace	刪除工作區
 Delete Workspace…	刪除工作區…
@@ -901,6 +905,7 @@ Format:	格式：
 Fractions	分數
 Fragment	碎片
 Frame	框架
+Frame %1 / %2	影格 %1 / %2
 Frame Tool	影格工具
 Frame from Layers…	從圖層建立框架…
 Frame:	框架:
@@ -1494,6 +1499,7 @@ Open As…	開啟為…
 Open Documents as Tabs	以索引標籤開啟文件
 Open EXR Parts…	開啟 EXR 分段…
 Open Recent	最近開啟的檔案
+Open a document to use the timeline.	請開啟文件以使用時間軸。
 Open as Smart Object	以智慧型物件開啟
 Open as Smart Object…	以智慧型物件開啟…
 OpenType	OpenType

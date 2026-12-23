@@ -25,6 +25,7 @@
 3-up Horizontal	3 cửa sổ ngang
 3-up Stacked	3 cửa sổ xếp chồng
 3-up Vertical	3 cửa sổ dọc
+30 frames @ 30 fps	30 khung hình @ 30 fps
 31 by 31 Average	Trung bình 31 × 31
 32 Bits/Channel	32 bit/kênh
 32 bits/pixel	32 bit/pixel
@@ -512,6 +513,7 @@ Contrast:	Độ tương phản:
 Contrasty	Tương phản mạnh
 Control:	Điều khiển:
 Conté Crayon	Bút sáp Conté
+Convert	Chuyển sang không gian màu làm việc
 Convert Point Tool	Công cụ Chuyển đổi điểm
 Convert for Smart Filters	Chuyển cho bộ lọc thông minh
 Convert to Layers	Chuyển thành lớp
@@ -572,6 +574,7 @@ Create Rectangle	Tạo hình chữ nhật
 Create Smart Object after Loading Layers	Tạo đối tượng thông minh sau khi tải lớp
 Create Texture	Tạo kết cấu
 Create Triangle	Tạo tam giác
+Create Video Timeline	Tạo dòng thời gian video
 Create Warped Text	Tạo chữ uốn
 Create Work Path	Tạo đường dẫn làm việc
 Create a new group	Tạo nhóm mới
@@ -694,6 +697,7 @@ Delete Path	Xóa đường dẫn
 Delete Selected Measurements	Xóa các phép đo đã chọn
 Delete Shortcut	Xóa phím tắt
 Delete Style	Xóa kiểu
+Delete Timeline	Xóa dòng thời gian
 Delete Vector Mask	Xóa mặt nạ vector
 Delete Workspace	Xoá không gian làm việc
 Delete Workspace…	Xóa không gian làm việc…
@@ -1017,6 +1021,7 @@ Format:	Định dạng:
 Fractions	Phân số
 Fragment	Mảnh vỡ
 Frame	Khung
+Frame %1 / %2	Khung hình %1 / %2
 Frame Tool	Công cụ Khung
 Frame from Layers…	Frame từ các lớp…
 Frame:	Khung:
@@ -1254,6 +1259,7 @@ Interlaced	Xen kẽ
 Internet Standard RGB (sRGB)	RGB chuẩn Internet (sRGB)
 Interpolation	Nội suy
 Interpolation:	Nội suy:
+Interpret Footage	Diễn giải dữ liệu video
 Interpret Footage…	Diễn giải footage…
 Intersect Mask with Selection	Giao mặt nạ với vùng chọn
 Intersect Shape Areas	Giao vùng hình
@@ -1628,6 +1634,7 @@ New Spot Channel…	Kênh spot mới…
 New Style…	Kiểu mới…
 New Swatch Group…	Nhóm mẫu màu mới…
 New Swatch…	Mẫu màu mới…
+New Video Layer from File	Lớp video mới từ tệp
 New Video Layer from File…	Lớp video mới từ tệp…
 New Window	Cửa sổ mới
 New Workspace	Không gian làm việc mới
@@ -1687,6 +1694,7 @@ Open As…	Mở dạng…
 Open Documents as Tabs	Mở tài liệu dưới dạng thẻ
 Open EXR Parts…	Mở các phần EXR…
 Open Recent	Mở gần đây
+Open a document to use the timeline.	Mở một tài liệu để dùng dòng thời gian.
 Open as Smart Object	Mở dưới dạng đối tượng thông minh
 Open as Smart Object…	Mở dưới dạng đối tượng thông minh…
 OpenType	OpenType
@@ -2006,6 +2014,7 @@ Rename Layer…	Đổi tên lớp…
 Rename...	Đổi tên…
 Rename…	Đổi tên…
 Render	Kết xuất
+Render Video	Kết xuất video
 Render Video…	Xuất video…
 Replace	Thay thế
 Replace All Missing Fonts	Thay mọi phông chữ thiếu
@@ -2013,6 +2022,7 @@ Replace Color	Thay thế màu
 Replace Color…	Thay màu…
 Replace Contents	Thay nội dung
 Replace Contents…	Thay nội dung…
+Replace Footage	Thay dữ liệu video
 Replace Footage…	Thay footage…
 Replace Image…	Thay ảnh…
 Replace Swatches…	Thay thế mẫu màu…

@@ -24,6 +24,7 @@
 3-up Horizontal	3 ferestre (orizontal)
 3-up Stacked	3 ferestre (stivuite)
 3-up Vertical	3 ferestre (vertical)
+30 frames @ 30 fps	30 de cadre @ 30 fps
 31 by 31 Average	Medie 31 × 31
 32 Bits/Channel	32 biți/canal
 32 bits/pixel	32 biți/pixel
@@ -583,6 +584,7 @@ Create Smart Object after Loading Layers	Creare obiect inteligent după încărc
 Create Texture	Creare textură
 Create Triangle	Creare triunghi
 Create Vector Mask	Creare mască vectorială
+Create Video Timeline	Creare cronologie video
 Create Warped Text	Creare text deformat
 Create Work Path	Creare traseu de lucru
 Create a new group	Creare grup nou
@@ -711,6 +713,7 @@ Delete Selected Measurements	Ștergere măsurători selectate
 Delete Shortcut	Ștergere comandă rapidă
 Delete Snapshot	Ștergere captură
 Delete Style	Ștergere stil
+Delete Timeline	Ștergere cronologie
 Delete Vector Mask	Ștergere mască vectorială
 Delete Workspace	Ștergere spațiu de lucru
 Delete Workspace…	Ștergere spațiu de lucru…
@@ -1035,6 +1038,7 @@ Forward	Înainte
 Fractions	Fracții
 Fragment	Fragmentare
 Frame	Cadru
+Frame %1 / %2	Cadru %1 / %2
 Frame Tool	Instrument Cadru
 Frame from Layers…	Cadru din straturi…
 Frame:	Cadru:
@@ -1273,6 +1277,7 @@ Interface…	Interfață…
 Interlaced	Întrețesut
 Interpolation	Interpolare
 Interpolation:	Interpolare:
+Interpret Footage	Interpretare material video
 Interpret Footage…	Interpretare material video…
 Intersect Mask with Selection	Intersectare mască cu selecția
 Intersect Shape Areas	Intersectare zone de forme
@@ -1645,6 +1650,7 @@ New Swatch Group…	Grup de mostre nou…
 New Swatch…	Mostră nouă…
 New Tool Preset	Presetare de instrument nouă
 New Tool Preset…	Presetare de instrument nouă…
+New Video Layer from File	Strat video nou din fișier
 New Video Layer from File…	Strat video nou din fișier…
 New Window	Fereastră nouă
 New Workspace	Spațiu de lucru nou
@@ -1710,6 +1716,7 @@ Open As…	Deschidere ca…
 Open Documents as Tabs	Deschidere documente ca file
 Open EXR Parts…	Deschidere părți EXR…
 Open Recent	Deschidere recente
+Open a document to use the timeline.	Deschideți un document pentru a utiliza cronologia.
 Open as Smart Object	Deschidere ca obiect inteligent
 Open as Smart Object…	Deschidere ca obiect inteligent…
 OpenType	OpenType
@@ -2028,6 +2035,7 @@ Rename Layer…	Redenumire strat…
 Rename...	Redenumire…
 Rename…	Redenumire…
 Render	Randare
+Render Video	Randare video
 Render Video…	Randare video…
 Replace	Înlocuire
 Replace All Missing Fonts	Înlocuire toate fonturile lipsă
@@ -2035,6 +2043,7 @@ Replace Color	Înlocuire culoare
 Replace Color…	Înlocuire culoare…
 Replace Contents	Înlocuire conținut
 Replace Contents…	Înlocuire conținut…
+Replace Footage	Înlocuire material video
 Replace Footage…	Înlocuire material video…
 Replace Image…	Înlocuire imagine…
 Replace Swatches…	Înlocuire mostre…

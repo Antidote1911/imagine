@@ -26,6 +26,7 @@
 3-up Horizontal	3 ventanas (horizontal)
 3-up Stacked	3 ventanas (apiladas)
 3-up Vertical	3 ventanas (vertical)
+30 frames @ 30 fps	30 fotogramas @ 30 fps
 31 by 31 Average	Promedio de 31 × 31
 32 Bits/Channel	32 bits/canal
 32 bits/pixel	32 bits/píxel
@@ -529,6 +530,7 @@ Contrast:	Contraste:
 Contrasty	Contrastado
 Control:	Control:
 Conté Crayon	Lápiz Conté
+Convert	Convertir
 Convert Point Tool	Herramienta Convertir punto
 Convert for Smart Filters	Convertir para filtros inteligentes
 Convert to Layers	Convertir en capas
@@ -592,6 +594,7 @@ Create Smart Object after Loading Layers	Crear objeto inteligente tras cargar la
 Create Texture	Crear textura
 Create Triangle	Crear triángulo
 Create Vector Mask	Crear máscara vectorial
+Create Video Timeline	Crear línea de tiempo de vídeo
 Create Warped Text	Crear texto deformado
 Create Work Path	Crear trazado de trabajo
 Create a new group	Crear un grupo nuevo
@@ -720,6 +723,7 @@ Delete Selected Measurements	Eliminar las mediciones seleccionadas
 Delete Shortcut	Eliminar método abreviado
 Delete Snapshot	Eliminar instantánea
 Delete Style	Eliminar estilo
+Delete Timeline	Eliminar línea de tiempo
 Delete Vector Mask	Eliminar máscara vectorial
 Delete Workspace	Eliminar espacio de trabajo
 Delete Workspace…	Eliminar espacio de trabajo…
@@ -1052,6 +1056,7 @@ Format:	Formato:
 Fractions	Fracciones
 Fragment	Fragmento
 Frame	Marco
+Frame %1 / %2	Fotograma %1 / %2
 Frame Tool	Herramienta Marco
 Frame from Layers…	Fotograma a partir de capas…
 Frame:	Marco:
@@ -1295,6 +1300,7 @@ Interlaced	Entrelazado
 Internet Standard RGB (sRGB)	RGB estándar de Internet (sRGB)
 Interpolation	Interpolación
 Interpolation:	Interpolación:
+Interpret Footage	Interpretar material de vídeo
 Interpret Footage…	Interpretar material de vídeo…
 Intersect Mask with Selection	Intersecar máscara con la selección
 Intersect Shape Areas	Intersecar áreas de formas
@@ -1680,6 +1686,7 @@ New Swatch Group…	Grupo de muestras nuevo…
 New Swatch…	Muestra nueva…
 New Tool Preset	Nuevo ajuste preestablecido de herramienta
 New Tool Preset…	Nuevo ajuste preestablecido de herramienta…
+New Video Layer from File	Nueva capa de vídeo desde archivo
 New Video Layer from File…	Nueva capa de vídeo desde archivo…
 New Window	Nueva ventana
 New Workspace	Espacio de trabajo nuevo
@@ -1740,6 +1747,7 @@ Open As…	Abrir como…
 Open Documents as Tabs	Abrir los documentos como pestañas
 Open EXR Parts…	Abrir partes EXR…
 Open Recent	Abrir recientes
+Open a document to use the timeline.	Abra un documento para usar la línea de tiempo.
 Open as Smart Object	Abrir como objeto inteligente
 Open as Smart Object…	Abrir como objeto inteligente…
 OpenType	OpenType
@@ -2062,6 +2070,7 @@ Rename Layer…	Cambiar nombre de la capa…
 Rename...	Cambiar nombre…
 Rename…	Cambiar nombre…
 Render	Interpretar
+Render Video	Procesar vídeo
 Render Video…	Procesar vídeo…
 Replace	Reemplazar
 Replace All Missing Fonts	Reemplazar todas las fuentes que faltan
@@ -2069,6 +2078,7 @@ Replace Color	Reemplazar color
 Replace Color…	Reemplazar color…
 Replace Contents	Reemplazar contenido
 Replace Contents…	Reemplazar contenido…
+Replace Footage	Reemplazar material de vídeo
 Replace Footage…	Reemplazar material de vídeo…
 Replace Image…	Reemplazar imagen…
 Replace Swatches…	Reemplazar muestras…

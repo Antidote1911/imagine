@@ -30,6 +30,7 @@
 3-up Horizontal	Три по горизонтали
 3-up Stacked	То же с накоплением
 3-up Vertical	Три по вертикали
+30 frames @ 30 fps	30 кадров при 30 кадр/с
 31 by 31 Average	Среднее 31 × 31
 32 Bits/Channel	32 бита/канал
 32 bits/pixel	32 бит/пиксел
@@ -540,6 +541,7 @@ Contrast:	Контраст:
 Contrasty	Контрастный
 Control:	Управление:
 Conté Crayon	Восковой карандаш
+Convert	Преобразовать
 Convert Point Tool	Преобразование узла
 Convert for Smart Filters	Преобразовать для смарт-фильтров
 Convert to Layers	Преобразовать в слои
@@ -603,6 +605,7 @@ Create Smart Object after Loading Layers	Создать смарт-объект 
 Create Texture	Создать текстуру
 Create Triangle	Создать треугольник
 Create Vector Mask	Создать векторную маску
+Create Video Timeline	Создать видео-шкалу
 Create Warped Text	Создать деформированный текст
 Create Work Path	Создать контур
 Create a new group	Создать новую группу
@@ -732,6 +735,7 @@ Delete Selected Measurements	Удалить выбранные измерени�
 Delete Shortcut	Удалить комбинацию
 Delete Snapshot	Удалить снимок
 Delete Style	Удалить стиль
+Delete Timeline	Удалить шкалу времени
 Delete Vector Mask	Удалить векторную маску
 Delete Workspace	Удалить рабочую среду
 Delete Workspace…	Удалить рабочую среду…
@@ -1065,6 +1069,7 @@ Forward	Вперёд
 Fractions	Дроби
 Fragment	Фрагмент
 Frame	Кадр
+Frame %1 / %2	Кадр %1 / %2
 Frame Tool	Рамка
 Frame from Layers…	Кадр из слоёв…
 Frame:	Кадр:
@@ -1310,6 +1315,7 @@ Interlaced	Чересстрочная
 Internet Standard RGB (sRGB)	Стандартный RGB для Интернета (sRGB)
 Interpolation	Интерполяция
 Interpolation:	Интерполяция:
+Interpret Footage	Интерпретировать материал
 Interpret Footage…	Интерпретировать материал…
 Intersect Mask with Selection	Пересечь маску с выделением
 Intersect Shape Areas	Пересечь области фигур
@@ -1700,6 +1706,7 @@ New Swatch Group…	Новая группа образцов…
 New Swatch…	Новый образец…
 New Tool Preset	Новый набор
 New Tool Preset…	Новый набор…
+New Video Layer from File	Новый видеослой из файла
 New Video Layer from File…	Новый видеослой из файла…
 New Window	Новое окно
 New Workspace	Новая рабочая среда
@@ -1760,6 +1767,7 @@ Open As…	Открыть как…
 Open Documents as Tabs	Открывать документы во вкладках
 Open EXR Parts…	Открыть части EXR…
 Open Recent	Открыть недавние
+Open a document to use the timeline.	Откройте документ, чтобы работать со шкалой времени.
 Open as Smart Object	Открывать как смарт-объект
 Open as Smart Object…	Открывать как смарт-объект…
 OpenType	OpenType
@@ -2082,6 +2090,7 @@ Rename Layer…	Переименовать слой…
 Rename...	Переименовать…
 Rename…	Переименовать…
 Render	Рендеринг
+Render Video	Экспорт видео
 Render Video…	Экспорт видео…
 Replace	Заменить
 Replace All Missing Fonts	Заменить все отсутствующие шрифты
@@ -2089,6 +2098,7 @@ Replace Color	Замена цвета
 Replace Color…	Замена цвета…
 Replace Contents	Заменить содержимое
 Replace Contents…	Заменить содержимое…
+Replace Footage	Заменить материал
 Replace Footage…	Заменить материал…
 Replace Image…	Заменить изображение…
 Replace Swatches…	Заменить образцы…

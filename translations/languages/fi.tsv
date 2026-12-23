@@ -24,6 +24,7 @@
 3-up Horizontal	3 allekkain
 3-up Stacked	3, kaksi pinossa
 3-up Vertical	3 rinnakkain
+30 frames @ 30 fps	30 ruutua @ 30 fps
 31 by 31 Average	31 × 31 -keskiarvo
 32 Bits/Channel	32 bittiä/kanava
 32 bits/pixel	32 bittiä/pikseli
@@ -533,6 +534,7 @@ Contrast:	Kontrasti:
 Contrasty	Kontrastikas
 Control:	Ohjaus:
 Conté Crayon	Conté-liitu
+Convert	Muunna
 Convert Point Tool	Muunna piste -työkalu
 Convert for Smart Filters	Muunna älykkäitä suodattimia varten
 Convert to Layers	Muunna tasoiksi
@@ -599,6 +601,7 @@ Create Smart Object after Loading Layers	Luo älykäs objekti tasojen lataamisen
 Create Texture	Luo tekstuuri
 Create Triangle	Luo kolmio
 Create Vector Mask	Luo vektorimaski
+Create Video Timeline	Luo videon aikajana
 Create Warped Text	Luo taivutettu teksti
 Create Work Path	Luo työpolku
 Create a new group	Luo uusi ryhmä
@@ -729,6 +732,7 @@ Delete Selected Measurements	Poista valitut mittaukset
 Delete Shortcut	Poista pikanäppäin
 Delete Snapshot	Poista tilannevedos
 Delete Style	Poista tyyli
+Delete Timeline	Poista aikajana
 Delete Vector Mask	Poista vektorimaski
 Delete Workspace	Poista työtila
 Delete Workspace…	Poista työtila…
@@ -1057,6 +1061,7 @@ Forward	Eteenpäin
 Fractions	Murtoluvut
 Fragment	Sirpale
 Frame	Kehys
+Frame %1 / %2	Ruutu %1 / %2
 Frame Tool	Kehystyökalu
 Frame from Layers…	Kehys tasoista…
 Frame:	Kehys:
@@ -1300,6 +1305,7 @@ Interlaced	Lomitettu
 Internet Standard RGB (sRGB)	Internetin standardi-RGB (sRGB)
 Interpolation	Interpolointi
 Interpolation:	Interpolointi:
+Interpret Footage	Tulkitse kuvamateriaali
 Interpret Footage…	Tulkitse kuvamateriaali…
 Intersect Mask with Selection	Leikkaa maski valinnan kanssa
 Intersect Shape Areas	Leikkaa muotoalueet
@@ -1684,6 +1690,7 @@ New Swatch Group…	Uusi värimalliryhmä…
 New Swatch…	Uusi värimalli…
 New Tool Preset	Uusi työkalun esiasetus
 New Tool Preset…	Uusi työkalun esiasetus…
+New Video Layer from File	Uusi videotaso tiedostosta
 New Video Layer from File…	Uusi videotaso tiedostosta…
 New Window	Uusi ikkuna
 New Workspace	Uusi työtila
@@ -1744,6 +1751,7 @@ Open As…	Avaa muodossa…
 Open Documents as Tabs	Avaa asiakirjat välilehtinä
 Open EXR Parts…	Avaa EXR-osat…
 Open Recent	Viimeksi avatut
+Open a document to use the timeline.	Avaa asiakirja käyttääksesi aikajanaa.
 Open as Smart Object	Avaa älykkäänä objektina
 Open as Smart Object…	Avaa älykkäänä objektina…
 OpenType	OpenType
@@ -2067,6 +2075,7 @@ Rename Layer…	Nimeä taso uudelleen…
 Rename...	Nimeä uudelleen…
 Rename…	Nimeä uudelleen…
 Render	Renderöi
+Render Video	Renderöi video
 Render Video…	Renderöi video…
 Replace	Korvaa
 Replace All Missing Fonts	Korvaa kaikki puuttuvat fontit
@@ -2074,6 +2083,7 @@ Replace Color	Korvaa väri
 Replace Color…	Korvaa väri…
 Replace Contents	Korvaa sisältö
 Replace Contents…	Korvaa sisältö…
+Replace Footage	Korvaa kuvamateriaali
 Replace Footage…	Korvaa kuvamateriaali…
 Replace Swatches…	Korvaa värimallit…
 Resample:	Uudelleennäytteistä:

@@ -26,6 +26,7 @@
 3-up Horizontal	3 アップ (横)
 3-up Stacked	3 アップ (積み重ね)
 3-up Vertical	3 アップ (縦)
+30 frames @ 30 fps	30 フレーム @ 30 fps
 31 by 31 Average	31 × 31 平均
 32 Bits/Channel	32 ビット/チャンネル
 32 bits/pixel	32 ビット/ピクセル
@@ -524,6 +525,7 @@ Contrast:	コントラスト:
 Contrasty	高コントラスト
 Control:	コントロール:
 Conté Crayon	コンテ
+Convert	変換
 Convert Point Tool	アンカーポイントの変換ツール
 Convert for Smart Filters	スマートフィルター用に変換
 Convert to Layers	レイヤーに変換
@@ -584,6 +586,7 @@ Create Rectangle	長方形を作成
 Create Smart Object after Loading Layers	レイヤーの読み込み後にスマートオブジェクトを作成
 Create Texture	テクスチャを作成
 Create Triangle	三角形を作成
+Create Video Timeline	ビデオタイムラインを作成
 Create Warped Text	ワープテキストを作成
 Create Work Path	作業用パスを作成
 Create a new group	新しいグループを作成
@@ -712,6 +715,7 @@ Delete Selected Measurements	選択した測定値を削除
 Delete Shortcut	ショートカットを削除
 Delete Snapshot	スナップショットを削除
 Delete Style	スタイルを削除
+Delete Timeline	タイムラインを削除
 Delete Vector Mask	ベクトルマスクを削除
 Delete Workspace	ワークスペースを削除
 Delete Workspace…	ワークスペースを削除…
@@ -1039,6 +1043,7 @@ Format:	書式:
 Fractions	分数
 Fragment	フラグメント
 Frame	フレーム
+Frame %1 / %2	フレーム %1 / %2
 Frame Tool	フレームツール
 Frame from Layers…	レイヤーからフレーム…
 Frame:	フレーム:
@@ -1280,6 +1285,7 @@ Interlaced	インターレース
 Internet Standard RGB (sRGB)	インターネット標準 RGB (sRGB)
 Interpolation	補間
 Interpolation:	補間方法:
+Interpret Footage	素材を解釈
 Interpret Footage…	素材を解釈…
 Intersect Mask with Selection	選択範囲とマスクの共通範囲
 Intersect Shape Areas	シェイプの重なりを抽出
@@ -1666,6 +1672,7 @@ New Swatch Group…	新規スウォッチグループ…
 New Swatch…	新規スウォッチ…
 New Tool Preset	新規ツールプリセット
 New Tool Preset…	新規ツールプリセット…
+New Video Layer from File	ファイルから新規ビデオレイヤー
 New Video Layer from File…	ファイルから新規ビデオレイヤー…
 New Window	新規ウィンドウ
 New Workspace	新規ワークスペース
@@ -1725,6 +1732,7 @@ Open As…	形式を指定して開く…
 Open Documents as Tabs	ドキュメントをタブで開く
 Open EXR Parts…	EXRパートを開く…
 Open Recent	最近使ったファイルを開く
+Open a document to use the timeline.	タイムラインを使うには、ドキュメントを開いてください。
 Open as Smart Object	スマートオブジェクトとして開く
 Open as Smart Object…	スマートオブジェクトとして開く…
 OpenType	OpenType
@@ -2044,6 +2052,7 @@ Rename Layer…	レイヤー名を変更…
 Rename...	名前を変更…
 Rename…	名前を変更…
 Render	描画
+Render Video	ビデオを書き出し
 Render Video…	ビデオを書き出し…
 Replace	置き換え
 Replace All Missing Fonts	不足しているフォントをすべて置き換え
@@ -2051,6 +2060,7 @@ Replace Color	色を置き換え
 Replace Color…	色を置き換え…
 Replace Contents	コンテンツを置き換え
 Replace Contents…	コンテンツを置き換え…
+Replace Footage	素材を置き換え
 Replace Footage…	素材を置き換え…
 Replace Image…	画像を置き換え…
 Replace Swatches…	スウォッチを置き換え…

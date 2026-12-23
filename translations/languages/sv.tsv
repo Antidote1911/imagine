@@ -24,6 +24,7 @@
 3-up Horizontal	3 vågrätt
 3-up Stacked	3 staplade
 3-up Vertical	3 lodrätt
+30 frames @ 30 fps	30 bildrutor vid 30 bild/s
 31 by 31 Average	Medelvärde 31 x 31
 32 Bits/Channel	32 bitar/kanal
 32 bits/pixel	32 bitar/pixel
@@ -534,6 +535,7 @@ Contrast:	Kontrast:
 Contrasty	Kontrastrik
 Control:	Kontroll:
 Conté Crayon	Conté-krita
+Convert	Konvertera
 Convert Point Tool	Verktyget Konvertera punkt
 Convert for Smart Filters	Konvertera för smarta filter
 Convert to Layers	Konvertera till lager
@@ -600,6 +602,7 @@ Create Smart Object after Loading Layers	Skapa smart objekt efter inläsning av 
 Create Texture	Skapa struktur
 Create Triangle	Skapa triangel
 Create Vector Mask	Skapa vektormask
+Create Video Timeline	Skapa videotidslinje
 Create Warped Text	Skapa deformerad text
 Create Work Path	Skapa arbetsbana
 Create a new group	Skapa en ny grupp
@@ -730,6 +733,7 @@ Delete Selected Measurements	Ta bort markerade mätningar
 Delete Shortcut	Ta bort kortkommando
 Delete Snapshot	Ta bort ögonblicksbild
 Delete Style	Radera stil
+Delete Timeline	Ta bort tidslinje
 Delete Vector Mask	Ta bort vektormask
 Delete Workspace	Ta bort arbetsyta
 Delete Workspace…	Ta bort arbetsyta…
@@ -1060,6 +1064,7 @@ Forward	Framåt
 Fractions	Bråk
 Fragment	Fragment
 Frame	Ram
+Frame %1 / %2	Bildruta %1 / %2
 Frame Tool	Ramverktyg
 Frame from Layers…	Ram från lager…
 Frame:	Ram:
@@ -1305,6 +1310,7 @@ Interlaced	Sammanflätad
 Internet Standard RGB (sRGB)	Internetstandard-RGB (sRGB)
 Interpolation	Interpolering
 Interpolation:	Interpolering:
+Interpret Footage	Tolka material
 Interpret Footage…	Tolka material…
 Intersect Mask with Selection	Skär mask med markering
 Intersect Shape Areas	Skär formområden
@@ -1691,6 +1697,7 @@ New Swatch Group…	Ny färgrutegrupp…
 New Swatch…	Ny färgruta…
 New Tool Preset	Ny verktygsförinställning
 New Tool Preset…	Ny verktygsförinställning…
+New Video Layer from File	Nytt videolager från fil
 New Video Layer from File…	Nytt videolager från fil…
 New Window	Nytt fönster
 New Workspace	Ny arbetsyta
@@ -1751,6 +1758,7 @@ Open As…	Öppna som…
 Open Documents as Tabs	Öppna dokument som flikar
 Open EXR Parts…	Öppna EXR-delar…
 Open Recent	Öppna senaste
+Open a document to use the timeline.	Öppna ett dokument för att använda tidslinjen.
 Open as Smart Object	Öppna som smart objekt
 Open as Smart Object…	Öppna som smart objekt…
 OpenType	OpenType
@@ -2074,6 +2082,7 @@ Rename Layer…	Byt namn på lager…
 Rename...	Byt namn…
 Rename…	Byt namn…
 Render	Rendera
+Render Video	Rendera video
 Render Video…	Rendera video…
 Replace	Ersätt
 Replace All Missing Fonts	Ersätt alla saknade teckensnitt
@@ -2081,6 +2090,7 @@ Replace Color	Ersätt färg
 Replace Color…	Ersätt färg…
 Replace Contents	Ersätt innehåll
 Replace Contents…	Ersätt innehåll…
+Replace Footage	Ersätt material
 Replace Footage…	Ersätt material…
 Replace Swatches…	Ersätt färgrutor…
 Resample:	Sampla om:

@@ -24,6 +24,7 @@
 3-up Horizontal	שלוש תמונות אופקית
 3-up Stacked	שלוש תמונות בערימה
 3-up Vertical	שלוש תמונות אנכית
+30 frames @ 30 fps	30 פריימים ב-30 fps
 31 by 31 Average	ממוצע 31 על 31
 32 Bits/Channel	32 סיביות/ערוץ
 32 bits/pixel	32 סיביות/פיקסל
@@ -523,6 +524,7 @@ Contrast:	ניגודיות:
 Contrasty	ניגודי
 Control:	בקרה:
 Conté Crayon	עפרון קונטה
+Convert	המרה
 Convert Point Tool	כלי המרת נקודה
 Convert for Smart Filters	המר למסננים חכמים
 Convert to Layers	המר לשכבות
@@ -586,6 +588,7 @@ Create Smart Object after Loading Layers	צור אובייקט חכם לאחר �
 Create Texture	צור מרקם
 Create Triangle	צור משולש
 Create Vector Mask	צור מסכת וקטור
+Create Video Timeline	צור ציר זמן וידאו
 Create Warped Text	צור טקסט מעוות
 Create Work Path	צור נתיב עבודה
 Create a new group	צור קבוצה חדשה
@@ -714,6 +717,7 @@ Delete Selected Measurements	מחק מדידות נבחרות
 Delete Shortcut	מחק קיצור
 Delete Snapshot	מחק תצלום מצב
 Delete Style	מחיקת סגנון
+Delete Timeline	מחק ציר זמן
 Delete Vector Mask	מחק מסכת וקטור
 Delete Workspace	מחק סביבת עבודה
 Delete Workspace…	מחק סביבת עבודה…
@@ -1042,6 +1046,7 @@ Forward	קדימה
 Fractions	שברים
 Fragment	פיצול
 Frame	מסגרת
+Frame %1 / %2	פריים %1 / %2
 Frame Tool	כלי מסגרת
 Frame from Layers…	פריים משכבות…
 Frame:	מסגרת:
@@ -1283,6 +1288,7 @@ Interface…	ממשק…
 Interlaced	שזור
 Interpolation	אינטרפולציה
 Interpolation:	אינטרפולציה:
+Interpret Footage	פרש חומר גלם
 Interpret Footage…	פרש חומר גלם…
 Intersect Mask with Selection	חתוך מסכה עם הבחירה
 Intersect Shape Areas	חתוך אזורי צורה
@@ -1660,6 +1666,7 @@ New Swatch Group…	קבוצת דוגמיות חדשה…
 New Swatch…	דוגמית צבע חדשה…
 New Tool Preset	ערכת כלי חדשה
 New Tool Preset…	ערכת כלי חדשה…
+New Video Layer from File	שכבת וידאו חדשה מקובץ
 New Video Layer from File…	שכבת וידאו חדשה מקובץ…
 New Window	חלון חדש
 New Workspace	סביבת עבודה חדשה
@@ -1725,6 +1732,7 @@ Open As…	פתח בתור…
 Open Documents as Tabs	פתח מסמכים כלשוניות
 Open EXR Parts…	פתח חלקי EXR…
 Open Recent	פתח אחרונים
+Open a document to use the timeline.	פתח מסמך כדי להשתמש בציר הזמן.
 Open as Smart Object	פתח כאובייקט חכם
 Open as Smart Object…	פתח כאובייקט חכם…
 OpenType	OpenType
@@ -2043,6 +2051,7 @@ Rename Layer…	שנה שם שכבה…
 Rename...	שנה שם…
 Rename…	שנה שם…
 Render	עיבוד (Render)
+Render Video	עיבוד וידאו
 Render Video…	עיבוד וידאו…
 Replace	החלף
 Replace All Missing Fonts	החלף את כל הגופנים החסרים
@@ -2050,6 +2059,7 @@ Replace Color	החלפת צבע
 Replace Color…	החלפת צבע…
 Replace Contents	החלף תוכן
 Replace Contents…	החלף תוכן…
+Replace Footage	החלף חומר גלם
 Replace Footage…	החלף חומר גלם…
 Replace Image…	החלף תמונה…
 Replace Swatches…	החלף דוגמיות…
