@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace img {
 
@@ -104,19 +105,21 @@ TextContent withCharacterStyle(const TextStyles& styles, const TextContent& t, c
     return out;
 }
 
-DefaultTypeStyles defaultTypeStylesOf(const TextContent& t)
+TextStyles missingTextStyles(const TextStyles& own, const TextStyles& from)
 {
-    return {t.firstStyle(), t.firstPara(), t.listAt(0)};
+    TextStyles out;
+    for (const TextStyle& s : from.character)
+        if (!findTextStyle(own, false, s.name)) out.character.push_back(s);
+    for (const TextStyle& s : from.paragraph)
+        if (!findTextStyle(own, true, s.name)) out.paragraph.push_back(s);
+    return out;
 }
 
-TextContent withDefaultTypeStyles(const TextContent& t, const DefaultTypeStyles& d)
+void addMissingTextStyles(TextStyles& to, const TextStyles& from)
 {
-    TextContent out = t;
-    out.restyle([&](CharStyle& c) { c = d.character; });
-    out.restyleParagraphs([&](ParaStyle& p) { p = d.paragraph; });
-    const size_t paragraphs = out.paraStyles().size();
-    for (size_t i = 0; i < paragraphs; ++i) out.setList(i, d.list);
-    return out;
+    TextStyles added = missingTextStyles(to, from);
+    std::ranges::move(added.character, std::back_inserter(to.character));
+    std::ranges::move(added.paragraph, std::back_inserter(to.paragraph));
 }
 
 bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool paragraph)

@@ -70,6 +70,14 @@ void History::reset(const Document& doc, std::string label, std::string snapshot
     }
 }
 
+void History::addTextStyles(const TextStyles& styles)
+{
+    for (State& s : states_) addMissingTextStyles(s.textStyles, styles);
+    if (cleared_)
+        for (State& s : cleared_->states) addMissingTextStyles(s.textStyles, styles);
+    if (held_) addMissingTextStyles(held_->textStyles, styles);
+}
+
 void History::setSnapshot(const Document& doc)
 {
     if (!openSnapshot_) return;

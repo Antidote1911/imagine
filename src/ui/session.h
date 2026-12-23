@@ -839,6 +839,9 @@ public:
     // calques de texte touchés sont redessinés, puis un état d'historique
     void addTextStyles(const img::TextStyles& styles); // les styles de caractères que le document n'a pas, sans état d'historique
     bool editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label);
+    // Charger les styles de texte par défaut : ajoute au document les styles dont il n'a pas le nom, sans étape d'historique
+    // ni changement de calque, même pendant une saisie ; rend ceux qui ont été ajoutés
+    img::TextStyles loadTextStyles(const img::TextStyles& saved);
     // Image › Réglages sur le calque actif ou son masque, dosés par la sélection
     bool canAdjust(bool layerCopy = false) const;
     // Les réglages que Photoshop grise sur un calque de pixels masqué, et sur un masque de calque sauf « onMask »

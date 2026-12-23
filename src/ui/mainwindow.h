@@ -385,7 +385,7 @@ private:
     QAction* dynamicText_ = nullptr; // bascule Texte dynamique : barre d'options et barre des tâches
     // Les calques que visent les commandes de conversion du menu Texte : les calques de texte choisis ou, depuis le menu
     // du clic droit, le seul calque cliqué (PhotoCraft #27881)
-    std::optional<img::DefaultTypeStyles> defaultTypeStyles_; // Texte › Enregistrer les styles de texte par défaut
+    img::TextStyles defaultTypeStyles_; // Texte › Enregistrer les styles de texte par défaut
     std::vector<int> textCommandLayers() const;
     // Un de ces calques est entièrement verrouillé (par son groupe aussi, sauf ownOnly) : la conversion est refusée
     bool textsLocked(const std::vector<int>& layers, bool ownOnly = false) const;

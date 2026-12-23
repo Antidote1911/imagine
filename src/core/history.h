@@ -38,6 +38,9 @@ public:
     // Le mode d'affichage d'un échantillonnage de couleur ne crée pas d'étape et reste quand on annule : les états voisins de
     // même taille qui ont ce point le prennent.
     void updateSamplerModes(const Document& doc);
+    // Charger les styles de texte par défaut ne crée pas d'étape : chaque état où Annuler, Rétablir ou la fin d'une saisie
+    // peuvent mener reçoit les styles, sauf ceux dont il a déjà le nom (PhotoCraft #27923). Les instantanés n'en changent pas
+    void addTextStyles(const TextStyles& styles);
 
     bool canUndo() const { return index_ > 0 || isCleared(); }
     bool isCleared() const { return cleared_.has_value(); }

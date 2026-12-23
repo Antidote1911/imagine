@@ -4038,6 +4038,18 @@ void Session::addTextStyles(const img::TextStyles& styles)
         if (!img::findTextStyle(doc_.textStyles, false, s.name)) doc_.textStyles.character.push_back(s);
 }
 
+img::TextStyles Session::loadTextStyles(const img::TextStyles& saved)
+{
+    const img::TextStyles added = img::missingTextStyles(doc_.textStyles, saved);
+    if (added.character.empty() && added.paragraph.empty()) return added;
+    img::addMissingTextStyles(doc_.textStyles, added);
+    history_.addTextStyles(added);
+    saveSnapshot_.reset(); // le même état a changé depuis le dernier enregistrement
+    setModified(true);
+    emit historyChanged(); // les panneaux Styles relisent leur liste
+    return added;
+}
+
 bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label)
 {
     std::vector<std::shared_ptr<const img::TextContent>> before;

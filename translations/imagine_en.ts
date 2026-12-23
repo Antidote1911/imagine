@@ -15143,8 +15143,30 @@ Do you want to continue?</translation>
         <translation>Set Dynamic Text Line Spacing</translation>
     </message>
     <message>
-        <source>Aucun style de texte par défaut n&apos;a été enregistré.</source>
-        <translation>No default type styles have been saved.</translation>
+        <source>Aucun style de texte chargé : aucun style de texte par défaut n&apos;est enregistré.</source>
+        <translation>No type styles were loaded: there are no saved default type styles.</translation>
+    </message>
+    <message>
+        <source>Aucun style de texte chargé : le document n&apos;a pas de calque de texte.</source>
+        <translation>No type styles were loaded: the document has no type layer.</translation>
+    </message>
+    <message>
+        <source>Aucun style de texte chargé : le document a déjà des styles de ces noms.</source>
+        <translation>No type styles were loaded: the document already has styles with these names.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n style(s) de texte chargé(s).</source>
+        <translation>
+            <numerusform>%n type style loaded.</numerusform>
+            <numerusform>%n type styles loaded.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n resté(s) comme dans le document.</source>
+        <translation>
+            <numerusform>%n was kept as the document has it.</numerusform>
+            <numerusform>%n were kept as the document has them.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Montage</source>

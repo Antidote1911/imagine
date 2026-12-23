@@ -18059,57 +18059,110 @@ private slots:
         all->trigger();
         QVERIFY(MainWindow::missingFonts(s).isEmpty());
         QCOMPARE(QString::fromStdString(s->doc().layer(b).text->family), defaultFontFamily());
-        // Styles de texte par défaut : enregistrés depuis un calque, chargés sur un autre
-        s->setActiveLayer(a);
-        s->changeActiveText(
-            [](img::TextContent x) {
-                x.size = 48;
-                x.tracking = 120;
-                x.align = img::TextContent::Align::Center;
-                return x;
-            },
-            QStringLiteral("Réglages"));
-        QApplication::processEvents();
-        // Enregistrer les styles de texte par défaut : ceux du calque de texte actif, pas les styles nommés du document
-        // (PhotoCraft) ; Charger les pose sur les calques de texte choisis
+    }
+
+    // Texte › Charger les styles de texte par défaut : ajoute les styles nommés enregistrés, sans étape d'historique, sans
+    // toucher au texte ni finir une saisie (PhotoCraft #27923)
+    void defaultTypeStyles()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
         QAction* load = w.command(QStringLiteral("type.loadDefaultTypeStyles"));
         QAction* save = w.command(QStringLiteral("type.saveDefaultTypeStyles"));
-        QVERIFY(load->isEnabled() && save->isEnabled());
-        states = s->history().count();
-        load->trigger(); // rien d'enregistré
-        QCOMPARE(s->history().count(), states);
-        s->editTextStyles([&](img::Document& d) { return img::createTextStyle(d, false, "Grand", *d.layer(a).text); }, QStringLiteral("Style"));
-        save->trigger();
-        CanvasWidget* other = w.newDocument(100, 100, true);
-        Session* os = other->session();
-        QVERIFY(os->doc().textStyles.empty()); // un nouveau document ne reçoit pas de style
-        QApplication::processEvents();
-        QVERIFY(load->isEnabled() && save->isEnabled());
-        const auto typed = [&](CanvasWidget* c) {
+        QVERIFY(load && save);
+        const auto names = [](const Session* s, bool paragraph) {
+            QStringList out;
+            const img::TextStyles& styles = s->doc().textStyles;
+            for (const img::TextStyle& x : paragraph ? styles.paragraph : styles.character) out << QString::fromStdString(x.name);
+            return out;
+        };
+        const auto typed = [&](CanvasWidget* c, const QString& text) {
             w.setTool(Tool::Type);
             QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({20, 60}).toPoint());
-            QTest::keyClicks(c, QStringLiteral("a"));
-            c->commitText();
-            return *c->session()->doc().activeLayer()->text;
+            QTest::keyClicks(c, text);
         };
-        // Sur un calque de pixels, ni l'un ni l'autre ne fait rien : ce qui est enregistré reste
-        states = os->history().count();
+        const auto status = [&] { return w.statusBar()->currentMessage(); };
+        CanvasWidget* c = w.newDocument(200, 100, true);
+        Session* s = c->session();
+        typed(c, QStringLiteral("a"));
+        c->commitText();
+        QApplication::processEvents();
+        QVERIFY(load->isEnabled() && save->isEnabled());
+        int states = s->history().count();
+        load->trigger();
+        QCOMPARE(status(), QStringLiteral("Aucun style de texte chargé : aucun style de texte par défaut n'est enregistré."));
+        const auto style = [](Session* in, bool paragraph, const char* name, float size) {
+            in->editTextStyles(
+                [&](img::Document& d) {
+                    img::TextContent t = *d.activeLayer()->text;
+                    t.size = size;
+                    return img::createTextStyle(d, paragraph, name, t);
+                },
+                QStringLiteral("Style"));
+        };
+        style(s, false, "Grand", 48);
+        style(s, false, "Rouge", 20);
+        style(s, true, "Titre", 30);
         save->trigger();
+
+        // Un nouveau document n'en reçoit pas ; sans calque de texte, Charger le dit
+        CanvasWidget* other = w.newDocument(200, 100, true);
+        Session* os = other->session();
+        QVERIFY(os->doc().textStyles.empty());
+        os->markSaved(QStringLiteral("/tmp/essai.imagine"));
         load->trigger();
-        QCOMPARE(os->history().count(), states);
-        // Enregistrer ne change pas le texte à venir (PhotoCraft #27927)
-        const img::TextContent fresh = typed(other);
-        QVERIFY(fresh.size != 48.f && fresh.tracking != 120);
+        QCOMPARE(status(), QStringLiteral("Aucun style de texte chargé : le document n'a pas de calque de texte."));
+        QVERIFY(os->doc().textStyles.empty() && !os->isModified());
+
+        // Pendant une saisie : elle continue, les commandes restent actives, et les styles survivent à son annulation
+        typed(other, QStringLiteral("bc"));
+        QApplication::processEvents();
+        QVERIFY(other->isEditingText() && load->isEnabled() && save->isEnabled());
         states = os->history().count();
         load->trigger();
-        const img::TextContent loaded = *os->doc().activeLayer()->text;
-        QCOMPARE(os->history().count(), states + 1);
-        QCOMPARE(loaded.size, 48.f);
-        QCOMPARE(loaded.tracking, 120);
-        QVERIFY(loaded.align == img::TextContent::Align::Center);
-        QCOMPARE(QString::fromStdString(loaded.text), QStringLiteral("a"));
-        QVERIFY(loaded.m == fresh.m);
-        QVERIFY(os->doc().textStyles.empty());
+        QVERIFY(other->isEditingText());
+        QVERIFY(status().startsWith(QLatin1String("3 ")));
+        QCOMPARE(names(os, false), (QStringList{QStringLiteral("Grand"), QStringLiteral("Rouge")}));
+        QCOMPARE(names(os, true), QStringList{QStringLiteral("Titre")});
+        QCOMPARE(os->history().count(), states);
+        QVERIFY(os->isModified());
+        other->cancelText();
+        QVERIFY(!other->isEditingText());
+        QCOMPARE(os->doc().layerCount(), 1);
+        QCOMPARE(names(os, false).size(), 2);
+
+        // Fin de la saisie, Annuler et Rétablir les gardent ; le texte reste comme il était
+        typed(other, QStringLiteral("d"));
+        const float size = os->doc().activeLayer()->text->size;
+        other->commitText();
+        QCOMPARE(names(os, false).size(), 2);
+        QCOMPARE(os->doc().activeLayer()->text->size, size);
+        QVERIFY(os->doc().activeLayer()->text->charStyle.empty());
+        os->undo();
+        QCOMPARE(names(os, true).size(), 1);
+        os->redo();
+        QCOMPARE(names(os, true).size(), 1);
+        load->trigger();
+        QCOMPARE(status(), QStringLiteral("Aucun style de texte chargé : le document a déjà des styles de ces noms."));
+
+        // Un style de même nom reste celui du document ; un état d'avant ce style reçoit celui qui est chargé
+        CanvasWidget* third = w.newDocument(200, 100, true);
+        Session* ts = third->session();
+        typed(third, QStringLiteral("e"));
+        third->commitText();
+        style(ts, false, "Grand", 12);
+        const img::TextContent before = *ts->doc().activeLayer()->text;
+        states = ts->history().count();
+        load->trigger();
+        QCOMPARE(ts->history().count(), states);
+        QVERIFY(*ts->doc().activeLayer()->text == before);
+        QVERIFY2(status().startsWith(QLatin1String("2 ")) && status().contains(QLatin1String(" 1 ")), qPrintable(status()));
+        QCOMPARE(img::findTextStyle(ts->doc().textStyles, false, "Grand")->settings.size, 12.f);
+        ts->undo();
+        QVERIFY(img::findTextStyle(ts->doc().textStyles, false, "Rouge") && img::findTextStyle(ts->doc().textStyles, true, "Titre"));
+        for (Session* each : {s, os, ts}) each->setUnsaved(false);
     }
 
     // Convertir, pixelliser : tous les calques de texte choisis, en une étape ; le clic droit, le seul calque cliqué

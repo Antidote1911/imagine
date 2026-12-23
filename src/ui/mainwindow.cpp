@@ -3351,25 +3351,35 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      },
                      tr("Remplacer les polices"));
              }});
-    // Texte › Enregistrer / Charger les styles de texte par défaut (PhotoCraft) : les réglages du calque de texte actif,
-    // gardés tant qu'Imagine est ouvert, puis posés sur les calques de texte choisis. Sans calque de texte, rien ne se
-    // passe. Le texte à venir et les nouveaux documents n'en dépendent pas (#27927)
+    // Texte › Enregistrer / Charger les styles de texte par défaut (PhotoCraft #27923) : les styles nommés du document, gardés
+    // tant qu'Imagine est ouvert, puis ajoutés à un autre. Aucun calque ne change, il n'y a pas d'étape d'historique et une
+    // saisie en cours continue. Le texte à venir et les nouveaux documents n'en dépendent pas
     h.insert(QStringLiteral("type.saveDefaultTypeStyles"), {[this] {
                  const Session* s = idleSession();
-                 if (!s || !s->doc().hasActive() || !s->doc().activeLayer()->text) return;
-                 defaultTypeStyles_ = img::defaultTypeStylesOf(*s->doc().activeLayer()->text);
+                 if (!s) return;
+                 defaultTypeStyles_ = s->doc().textStyles;
+                 defaultTypeStyles_.basicParagraph = {}; // ce style n'a pas de nom à ajouter
              }});
     h.insert(QStringLiteral("type.loadDefaultTypeStyles"), {[this] {
                  Session* s = idleSession();
                  if (!s) return;
-                 const std::vector<int> layers = s->selectedTextLayers();
-                 if (layers.empty()) return;
-                 if (!defaultTypeStyles_) {
-                     statusBar()->showMessage(tr("Aucun style de texte par défaut n'a été enregistré."), 8000);
-                     return;
+                 const int saved = static_cast<int>(defaultTypeStyles_.character.size() + defaultTypeStyles_.paragraph.size());
+                 QString text;
+                 if (saved == 0) {
+                     text = tr("Aucun style de texte chargé : aucun style de texte par défaut n'est enregistré.");
+                 } else if (std::ranges::none_of(s->doc().layers(), [](const img::Layer& l) { return l.text != nullptr; })) {
+                     text = tr("Aucun style de texte chargé : le document n'a pas de calque de texte.");
+                 } else {
+                     const img::TextStyles added = s->loadTextStyles(defaultTypeStyles_);
+                     const int n = static_cast<int>(added.character.size() + added.paragraph.size());
+                     if (n == 0) {
+                         text = tr("Aucun style de texte chargé : le document a déjà des styles de ces noms.");
+                     } else {
+                         text = tr("%n style(s) de texte chargé(s).", nullptr, n);
+                         if (saved > n) text += QLatin1Char(' ') + tr("%n resté(s) comme dans le document.", nullptr, saved - n);
+                     }
                  }
-                 s->changeTexts(layers, [this](const img::TextContent& t) { return img::withDefaultTypeStyles(t, *defaultTypeStyles_); },
-                                tr("Charger les styles de texte par défaut"));
+                 statusBar()->showMessage(text, 8000);
              }});
     // Texte › Déformer le texte… : sur le calque de texte actif, avec aperçu en direct
     h.insert(QStringLiteral("type.warpText"), {[this] {
@@ -4608,6 +4618,7 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip"));
         const bool id_keeps_text = mixer || id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) ||
+                                   id == QLatin1String("type.saveDefaultTypeStyles") || id == QLatin1String("type.loadDefaultTypeStyles") ||
                                    id == QLatin1String("edit.findAndReplaceText") || id == QLatin1String("edit.checkSpelling") ||
                                    id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.paste") ||
                                    id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
