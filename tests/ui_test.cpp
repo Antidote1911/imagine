@@ -35469,7 +35469,12 @@ private slots:
         QVERIFY(button(QStringLiteral("Sélectionner le sujet")));
         QVERIFY(!button(QStringLiteral("Transformation manuelle"))->isEnabled());
         auto* more = w.taskBar()->findChild<QMenu*>(QStringLiteral("imageTaskBarMenu"));
-        QVERIFY(more && more->actions().size() == 5); // Masquer, Épingler, Réinitialiser, séparateur, Propriétés
+        // Plus de propriétés en premier, au-dessus d'un séparateur et des lignes de la barre (PhotoCraft #16947)
+        QVERIFY(more && more->actions().size() == 5);
+        QCOMPARE(more->actions()[0]->text(), QStringLiteral("Plus de propriétés"));
+        QVERIFY(more->actions()[1]->isSeparator());
+        QCOMPARE(more->actions()[2]->text(), QStringLiteral("Masquer la barre"));
+        for (QAction* a : more->actions()) QVERIFY(a->text() != QStringLiteral("Propriétés"));
         // Calque vide : « Ajouter depuis l'appareil »
         QTimer::singleShot(0, [] {
             if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();

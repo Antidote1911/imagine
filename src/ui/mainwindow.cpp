@@ -10416,7 +10416,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         bar = b;
     } else if (kind == QLatin1String("image") || kind == QLatin1String("emptyImage")) {
         // Calque d'image (PhotoCraft, place_action_bar) : Supprimer l'arrière-plan, Sélectionner le sujet,
-        // Transformation manuelle, Ajouter une image, ⋯ (Propriétés) ; « Ajouter depuis l'appareil » sur un calque vide
+        // Transformation manuelle, Ajouter une image, ⋯ (Plus de propriétés) ; « Ajouter depuis l'appareil » sur un calque vide
         auto* b = new CommandTaskBar(QStringLiteral("imageTaskBar"), c);
         if (kind == QLatin1String("emptyImage")) {
             b->addCommand(cmd("file.placeEmbedded"), "image", tr("Ajouter depuis l'appareil"), true);
@@ -10431,9 +10431,11 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             b->addCommand(indexed || c->session()->activeIsBackground() ? nullptr : cmd("edit.freeTransform"), "move-diagonal", tr("Transformation manuelle"));
             b->addMenu("image", tr("Ajouter une image"), {cmd("file.placeEmbedded")});
         }
-        auto* props = new QAction(tr("Propriétés"), b); // montre le panneau sans le basculer (PhotoCraft #23404)
+        // En premier dans le menu, au-dessus des lignes de la barre (PhotoCraft #16947) ; montre le panneau sans le
+        // basculer (#23404)
+        auto* props = new QAction(tr("Plus de propriétés"), b);
         connect(props, &QAction::triggered, this, [this] { showProperties(); });
-        b->more({props});
+        b->more({}, {props});
         bar = b;
     }
     if (!bar) return nullptr;
