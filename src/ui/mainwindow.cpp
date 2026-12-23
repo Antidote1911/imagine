@@ -13699,6 +13699,8 @@ void MainWindow::updateActions()
             const std::vector<int> blocks = d->selectedBlocks();
             unframed = !blocks.empty();
             for (int k : blocks) unframed = unframed && img::frameOf(*d, k) < 0 && !d->layer(k).artboard;
+            // Un seul calque : un texte et une forme prennent Convertir en cadre, un groupe ne s'encadre pas (PhotoCraft #17327)
+            if (blocks.size() == 1) unframed = unframed && !d->layer(blocks[0]).text && !d->layer(blocks[0]).shape && !d->layer(blocks[0]).group;
             for (const img::Layer& l : d->layers()) boards = boards || l.artboard;
         }
         commands_[QStringLiteral("layer.new.artboard")]->setEnabled(d);
@@ -13714,7 +13716,15 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("view.clearSelectedArtboardGuides")]->setEnabled(
             d && img::withoutArtboardGuides(*d, img::artboardOf(*d, d->active())).size() != d->guides.size());
     }
-    commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && !layer->group);
+    const std::vector<int> picked = s ? s->doc().selectedLayers() : std::vector<int>{};
+    // Arrière-plan d'après un calque : un seul calque choisi (PhotoCraft #17306), ni groupe ni réglage
+    commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && picked.size() < 2 && !layer->group &&
+                                                                           !layer->adjustment && !layer->filterLayer);
+    // Groupe d'après des calques : ni l'arrière-plan (PhotoCraft #14709) ni un plan de travail (#18190) n'entre dans un
+    // groupe ; Associer les calques, lui, ne change pas
+    commands_[QStringLiteral("layer.new.groupFromLayers")]->setEnabled(layer && std::none_of(picked.begin(), picked.end(), [&](int k) {
+        return s->doc().layer(k).background || s->doc().layer(k).artboard;
+    }));
     commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer));
     for (const char* id : {"layer.layerMask.delete", "layer.layerMask.enabled", "layer.layerMask.linked"})
         commands_[QLatin1String(id)]->setEnabled(mask);

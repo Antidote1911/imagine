@@ -27205,6 +27205,67 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Calque › Nouveau hors des modes : Arrière-plan d'après un calque avec plusieurs calques (#17306), Groupe d'après des
+    // calques avec l'arrière-plan (#14709) ou un plan de travail (#18190), Cadre d'après un seul texte, forme ou groupe (#17327)
+    void newLayerMenuBySelection()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto build = [&](bool background) {
+            img::Document doc(60, 40);
+            for (const char* name : {"Fond", "Dessin", "Texte", "Forme", "Réglage"}) {
+                const int i = doc.addLayer(name);
+                doc.layer(i).pixels.fillRect({5, 5, 20, 20}, {200, 30, 30, 255});
+            }
+            doc.layer(0).background = background;
+            doc.layer(2).text = std::make_shared<img::TextContent>();
+            doc.layer(3).shape = true;
+            doc.layer(4).adjustment = std::make_shared<img::Adjustment>();
+            doc.setActive(doc.addGroup("Groupe"));
+            img::Layer board;
+            board.name = "Plan";
+            board.group = true;
+            board.artboard = img::Artboard{};
+            board.artboard->rect = {0, 0, 30, 30};
+            std::vector<img::Layer> layers = doc.layers();
+            layers.push_back(board);
+            doc.restore(std::move(layers), 1, {});
+            s->replaceColors(std::move(doc), QStringLiteral("Essai"));
+        };
+        enum { Back, Pixels, Text, Shape, Adjust, Group, Board };
+        const auto on = [&](const char* id, std::vector<int> picked) {
+            s->setLayerSelection(picked, picked.back());
+            QApplication::processEvents();
+            return w.command(QLatin1String(id))->isEnabled();
+        };
+        build(false);
+        QCOMPARE(d.layerCount(), 7);
+        const char* const background = "layer.new.backgroundFromLayer";
+        QVERIFY(on(background, {Pixels}) && on(background, {Back}) && on(background, {Text}));
+        QVERIFY(!on(background, {Back, Pixels}) && !on(background, {Group}) && !on(background, {Adjust}));
+        build(true);
+        QVERIFY(!on(background, {Pixels}));
+        const char* const group = "layer.new.groupFromLayers";
+        QVERIFY(on(group, {Pixels}) && on(group, {Pixels, Text}) && on(group, {Group}));
+        QVERIFY(!on(group, {Back}) && !on(group, {Back, Pixels}) && !on(group, {Board}) && !on(group, {Pixels, Board}));
+        // Associer les calques ne change pas ; un Groupe d'après des calques rejoué refuse aussi l'arrière-plan
+        QVERIFY(on("layer.groupLayers", {Back, Pixels}));
+        const int before = s->history().index();
+        QVERIFY(!s->groupSelected(QStringLiteral("Refusé"), img::BlendMode::PassThrough, 100, true));
+        QVERIFY(s->history().index() == before && d.layerCount() == 7);
+        const char* const frame = "layer.new.frameFromLayers";
+        QVERIFY(on(frame, {Back}) && on(frame, {Pixels}) && on(frame, {Adjust}));
+        QVERIFY(!on(frame, {Text}) && !on(frame, {Shape}) && !on(frame, {Group}));
+        QVERIFY(on(frame, {Text, Shape}) && on(frame, {Pixels, Group}));
+        QVERIFY(on("layer.frame.convert", {Text}) && on("layer.frame.convert", {Shape}) && !on("layer.frame.convert", {Pixels}));
+        s->setUnsaved(false);
+    }
+
     // Calque › Nouveau et les boutons du panneau par mode, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028, #24475)
     void newLayerMenuByMode()
     {

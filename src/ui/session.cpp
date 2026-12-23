@@ -1757,6 +1757,10 @@ void Session::newGroup(const QString& name, img::BlendMode mode, int opacity)
 
 bool Session::groupSelected(const QString& name, img::BlendMode mode, int opacity, bool fromLayers)
 {
+    // Groupe d'après des calques refuse l'arrière-plan, même rejoué par un script (PhotoCraft #14709)
+    if (fromLayers)
+        for (const int i : doc_.selectedLayers())
+            if (doc_.layer(i).background) return false;
     beforeTargetChange();
     const bool single = doc_.selectedBlocks().size() == 1;
     const int g = doc_.groupSelected(name.toStdString(), fromLayers);
