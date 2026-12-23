@@ -7395,6 +7395,7 @@ void MainWindow::deleteLayers()
 
 bool MainWindow::canPaint(Session* s)
 {
+    if (s->alphaTarget() >= 0) return true; // une couche alpha ou le mode Masque : le calque actif n'est pas touché (PhotoCraft edits_channel)
     const img::Layer* layer = s->doc().activeLayer();
     if (layer && layer->text && !s->editingMask()) {
         // Comme dans Photoshop : le texte doit devenir des pixels avant d'être peint
@@ -14105,8 +14106,8 @@ void MainWindow::updateActions()
                            "edit.transform.removeWarpSplit", "edit.contentAwareScale"})
         if (QAction* a = commands_.value(QLatin1String(id))) {
             const std::string_view sid(id);
-            if (sid == "edit.fill" && s && s->severalToFill()) {
-                a->setEnabled(false);
+            if (sid == "edit.fill" && s && (s->severalToFill() || s->alphaTarget() >= 0)) {
+                a->setEnabled(!s->severalToFill()); // une couche se remplit quel que soit le calque, un groupe compris
                 continue;
             }
             if (many && sid != "edit.fill") { // les calques liés se transforment ensemble mais ne se remplissent pas

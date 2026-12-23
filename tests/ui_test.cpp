@@ -47618,6 +47618,13 @@ private slots:
         QTRY_VERIFY(!fill->isEnabled());
         s->setActiveLayer(a);
         QTRY_VERIFY(fill->isEnabled());
+        // Un groupe n'a pas de pixels ; son masque et une couche se remplissent, et le groupe n'est pas touché (PhotoCraft edits_channel)
+        s->newGroup(QStringLiteral("Dossier"));
+        QVERIFY(s->doc().activeLayer()->group);
+        QTRY_VERIFY(!fill->isEnabled());
+        w.command(QStringLiteral("select.editInQuickMaskMode"))->trigger();
+        QTRY_VERIFY(fill->isEnabled());
+        QVERIFY(opens());
     }
 
     void lockedFillAlert()
