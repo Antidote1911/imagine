@@ -261,6 +261,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ou pour le centrer entre eux. Les deux intervalles s’affichent dans l’unité des règles.
   Activez **Repères commentés**, **Magnétisme** et **Magnétisme › Calques**. Maintenez **Ctrl**
   pendant le glisser pour suspendre le magnétisme.
+- Avec le magnétisme, un calque déplacé s’aligne aussi sur sa position de départ. Les tranches affichées, y compris d’après
+  un calque, attirent l’outil Déplacement, le Rectangle de sélection, le Rectangle et le Recadrage.
 - Avec **Déplacement**, maintenez **Ctrl** sans cliquer et survolez le fond pour connaître
   les distances entre le calque actif et les bords du document. Survolez un autre calque
   pour mesurer les écarts entre les deux. Les **Repères commentés** doivent être visibles.
@@ -659,6 +661,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   soustraire, intersection ; contour progressif ; tout sélectionner, désélectionner, resélectionner, intervertir ;
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
   pinceau et la gomme respectent la sélection
+- Lasso polygonal : Ctrl + clic ferme le tracé avec le point cliqué. Avec un seul sommet, il annule et désélectionne.
 - Outils de sélection : glisser à l'intérieur de la sélection ou les flèches déplacent son contour ; la barre d'espace pendant le tracé déplace la forme ; Alt au relâchement du lasso passe aux segments droits
 - Sélection › Transformer la sélection. Le contour animé suit les poignées, même en perspective ou en déformation. Les pixels restent visibles sans voile de couleur. Pour masquer le contour, décochez Affichage › Afficher › Contours de la sélection.
 - Le Lasso magnétique (`L`) suit les bords de l'image. Augmentez la fréquence pour rapprocher les points
@@ -930,6 +933,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans Édition › Remplir, cliquez sur l’image pour choisir la couleur de premier plan. Le panneau Informations
   rappelle ce geste. Le verrou des pixels transparents impose leur conservation. Les modes Derrière et Effacer
   désactivent la case sans perdre le réglage choisi en mode Normal.
+  La commande est grisée quand plusieurs calques sont choisis, sauf sur un masque ou une couche.
 - La Gomme magique règle la tolérance et l’opacité, peut se limiter aux pixels contigus ou échantillonner
   tous les calques. L’arrière-plan devient « Calque 0 ».
 - La Gomme magique, la Gomme d’arrière-plan et le Remplacement de couleur laissent les masques et les couches
@@ -1434,6 +1438,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Texte
 
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
+- Les conversions de texte agissent sur tous les calques de texte choisis ; par clic droit, sur le seul calque cliqué.
+  **Convertir en forme** et **Créer un tracé de travail** gardent le soulignement et le texte barré.
 - Avec **Masque de texte horizontal** ou **Masque de texte vertical**, les lettres laissent voir
   l’image et son damier de transparence. Le voile autour des lettres reprend la couleur et l’opacité
   du mode Masque. Validez le texte pour créer une sélection sans ajouter de calque.

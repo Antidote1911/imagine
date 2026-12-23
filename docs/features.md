@@ -234,6 +234,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the **Move** tool, drag a layer near two others to match their spacing or centre it
   between them. The two gaps appear in the ruler unit. Turn on **Smart Guides**, **Snap**
   and **Snap To › Layers**. Hold **Ctrl** while dragging to suspend snapping.
+- With snapping on, a dragged layer also lines up with its start position. Visible slices, layer-based ones included,
+  attract the Move tool, the Rectangular Marquee, the Rectangle and the Crop.
 - With **Smart Guides** on and the **Move** tool selected, hold **Ctrl** without clicking.
   Hover over the background to see the active layer’s margins, or over another layer
   to measure the gaps between them.
@@ -600,6 +602,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso, magic wand; add, subtract,
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
+- Polygonal Lasso: Ctrl + click closes the outline with the clicked point. With a single vertex, it cancels and deselects.
 - Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
 - Select › Transform Selection. The animated outline follows the handles, including during perspective changes and warps. The image stays visible without a color overlay. To hide the outline, turn off View › Show › Selection Edges.
 - The Magnetic Lasso (`L`) follows image edges. Increase Frequency to place more fastening points, or click
@@ -849,6 +852,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Edit › Fill, click the image to sample the foreground colour. The Info panel shows a reminder.
   Lock Transparent Pixels forces Preserve Transparency on. Behind and Clear disable the checkbox
   without losing the choice made in Normal mode.
+  The command is dimmed when several layers are selected, except on a mask or a channel.
 - Magic Eraser lets you set tolerance and opacity, limit the area to contiguous pixels and sample all layers.
   The Background becomes Layer 0.
 - Magic Eraser, Background Eraser and Color Replacement leave masks and alpha channels intact.
@@ -1307,6 +1311,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Type
 
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
+- Type conversions apply to every selected type layer; from the right-click menu, only to the clicked one. **Convert to
+  Shape** and **Create Work Path** keep underline and strikethrough.
 - With **Horizontal Type Mask** or **Vertical Type Mask**, the letters reveal the image and its
   transparency grid. The overlay around them uses the Quick Mask color and opacity. Commit the
   text to create a selection without adding a layer.

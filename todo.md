@@ -6089,6 +6089,23 @@ la 0.37.0.
 - Non essayés : vrai écran, forte densité, stylet. `craft-libs` lu à une révision plus ancienne que celle de PhotoCraft.
 - Contrôle : à faire.
 
+**Série 197.** Changements de PhotoCraft jusqu’à `7f1b3e572e` : texte, calques, magnétisme.
+
+- Conversions de texte sur tous les calques choisis, clic droit sur le seul calque cliqué (#27881) ; soulignement et barré
+  gardés par Convertir en forme et Créer un tracé de travail (#27914) ; styles par défaut déjà conformes (#27927).
+- Remplir refusé avec plusieurs calques choisis (#27902) ; filtre « Vide » et textes vides (#27847) ; noms gardés par
+  Dupliquer le calque (#27856).
+- Magnétisme aux tranches (#27954, #27955) et à la position de départ (#16855, #25408) ; portée de 7 pixels d’écran au lieu
+  de 8 (#16858, #19583), 8 pour les espacements égaux ; à distance égale, un bord l’emporte sur le centre.
+- Lasso polygonal, Ctrl-clic (#18112, #21652) ; Déformation, Entrée (#27757) ; aide de la Transformation manuelle dans
+  Infos (#25382).
+- Défauts anciens corrigés : contours du texte vertical dépendants de la résolution d’écran ; « Personnalisé… » de la
+  déformation ouvert deux fois.
+- Écarts qui restent : outils Tranche aimantés aux tranches masquées ; styles par défaut pris des styles nommés.
+- Non essayés : application à l’écran, Remplir rejoué par une action avec plusieurs calques, glisser réel du cadre de
+  Recadrage vers une tranche, Alt + glisser avec la position de départ.
+- Contrôle : à faire.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.

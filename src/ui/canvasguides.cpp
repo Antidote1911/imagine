@@ -16,7 +16,8 @@
 namespace {
 
 constexpr int kRuler = 16;      // épaisseur des règles, en pixels d'écran
-constexpr double kSnapPx = 8;   // portée du magnétisme, en pixels d'écran
+constexpr double kSnapPx = 7;   // portée du magnétisme, en pixels d'écran (PhotoCraft #16858)
+constexpr double kGapPx = 8;    // celle des espacements égaux, un peu plus longue (#19831)
 constexpr double kGuideHit = 3; // portée d'un repère sous le pointeur
 
 // Repérer les voisins sur une rangée. Une colonne se traite en échangeant les axes.
@@ -400,7 +401,7 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
         const double base = vertical ? moveBounds_.x + delta.x() : moveBounds_.y + delta.y();
         const double len = vertical ? moveBounds_.w : moveBounds_.h;
         std::optional<double> best;
-        for (const double edge : {base, base + len / 2, base + len})
+        for (const double edge : {base, base + len, base + len / 2}) // à distance égale, un bord l'emporte sur le centre
             if (const auto t = snapValue(edge, vertical, SnapAll))
                 if (!best || std::abs(*t - edge) < std::abs(*best)) best = *t - edge;
         if (start) {
@@ -414,7 +415,7 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
         }
         if (neighbours.size() >= 2) {
             const QRectF m(moveBounds_.x + delta.x(), moveBounds_.y + delta.y(), moveBounds_.w, moveBounds_.h);
-            const auto gaps = equalGaps(m, neighbours, vertical, kSnapPx / zoom_);
+            const auto gaps = equalGaps(m, neighbours, vertical, kGapPx / zoom_);
             if (gaps && (!best || std::abs(gaps->shift) < std::abs(*best))) best = gaps->shift;
         }
         if (best) (vertical ? delta.rx() : delta.ry()) += *best;

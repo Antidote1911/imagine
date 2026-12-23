@@ -14168,7 +14168,9 @@ private slots:
             QCOMPARE(r.gaps, size_t(2));
             QVERIFY(!lineAt(r, 500));
         }
-        for (const int top : {496, 504}) {
+        // De 7 pixels d'écran, pas de 8 (PhotoCraft #16858, #19583)
+        QCOMPARE(release(508).top, 508);
+        for (const int top : {496, 504, 507}) {
             const Result r = release(top);
             QCOMPARE(r.top, 500);
             QVERIFY(lineAt(r, 500) && lineAt(r, 540) && lineAt(r, 580));
@@ -42499,6 +42501,7 @@ private slots:
     // Enregistrer sous, Enregistrer une copie et Exporter sous : l'étape garde le format, ses réglages et l'emplacement
     void saveSteps()
     {
+        QSettings().remove(QStringLiteral("saveOptions")); // les réponses gardées d'un essai précédent changent les étapes
         MainWindow w;
         w.show();
         QTemporaryDir dir;
