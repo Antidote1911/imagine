@@ -708,6 +708,7 @@ private:
     // Outil Déplacement : le plan de travail dont l'étiquette du nom prend l'appui en pos, ou -1
     int moveLabelBoard(QPointF pos) const;
     bool moveOverEmptyBoard(QPointF pos) const; // zone vide d'un plan de travail, où la sélection automatique ne prend rien
+    bool moveOverLabel() const;
     bool moveShowsArrow() const;                // la flèche simple de l'outil Déplacement, au dernier point survolé
     // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
     int moveControlAt(QPointF pos) const;

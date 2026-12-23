@@ -63756,7 +63756,7 @@ private slots:
         QCOMPARE(d.layer(1).artboard, board.artboard);
         // Le curseur : la flèche simple sur une zone vide du plan avec la Sélection automatique, la croix de déplacement
         // sur un calque, hors du plan, sans la Sélection automatique, et quand des pixels sélectionnés se déplaceraient
-        const auto hover = [&](int x, int y) {
+        const auto hover = [&](double x, double y) {
             const QPointF p = c->fromDoc(QPointF(x, y));
             QEnterEvent enter(p, p, c->mapToGlobal(p));
             QApplication::sendEvent(c, &enter);
@@ -63767,6 +63767,28 @@ private slots:
         s->setActiveLayer(0);
         QCOMPARE(hover(300, 180), Qt::ArrowCursor);
         QCOMPARE(hover(250, 155), Qt::BitmapCursor);
+        // Sur l'étiquette, le curseur de l'outil, même quand elle recouvre la zone vide d'un autre plan ; Alt : la copie
+        const QCursor moves = paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), c->devicePixelRatioF());
+        const QPointF name = c->toDoc(label);
+        {
+            const std::vector<img::Layer> layers = d.layers();
+            const int active = d.active();
+            std::vector<img::Layer> under = layers;
+            img::Layer other = board;
+            other.name = "Dessous";
+            other.artboard->rect = {200, 40, 300, 160};
+            under.insert(under.begin(), other);
+            d.restore(std::move(under), active + 1, {});
+            QCOMPARE(hover(name.x(), name.y()), Qt::BitmapCursor);
+            QCOMPARE(c->cursor(), moves);
+            QCOMPARE(hover(name.x() + 60, name.y() - 20), Qt::ArrowCursor);
+            hover(name.x(), name.y());
+            QTest::keyPress(c, Qt::Key_Alt, Qt::AltModifier);
+            QCOMPARE(c->cursor().shape(), Qt::DragCopyCursor);
+            QTest::keyRelease(c, Qt::Key_Alt, Qt::NoModifier);
+            QCOMPARE(c->cursor(), moves);
+            d.restore(layers, active, {});
+        }
         QCOMPARE(hover(100, 60), Qt::BitmapCursor);
         w.tools().move.autoSelect = false;
         QCOMPARE(hover(300, 180), Qt::BitmapCursor);

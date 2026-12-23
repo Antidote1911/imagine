@@ -2073,7 +2073,9 @@ void CanvasWidget::updateCursorShape()
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (const auto shape = drag_ == Drag::ShapeBox || (drag_ == Drag::None && hover_ && !(held & Qt::ControlModifier)) ? shapeBoxCursor(lastPos_) : std::nullopt) setCursor(*shape);
     else if (moveShowsArrow()) setCursor(Qt::ArrowCursor);
-    else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected) setCursor(QCursor(icons::pixmap(QStringLiteral("move"), 22, Qt::white), 11, 11));
+    else if ((held & Qt::AltModifier) && moveOverLabel()) setCursor(Qt::DragCopyCursor); // Alt + glisser l'étiquette copie le plan
+    else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected)
+        setCursor(paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), devicePixelRatioF())); // la pointe de la flèche vise (PhotoCraft #16819)
     else if (tools_->tool == Tool::Count) setCursor(countCursor(countAt(lastPos_).has_value(), mods_ & Qt::AltModifier));
     else if (tools_->tool == Tool::Artboard) artboardCursor(lastPos_);
     else if (tools_->tool == Tool::Frame) frameCursor(lastPos_);
@@ -2585,13 +2587,21 @@ int CanvasWidget::moveLabelBoard(QPointF pos) const
     return board;
 }
 
+// L'étiquette d'un plan sous le pointeur, quand un appui de l'outil Déplacement la prendrait : même au-dessus d'une zone vide
+// d'un autre plan, elle montre la flèche et la croix de l'outil, ou la copie avec Alt (PhotoCraft, move_label_cursor)
+bool CanvasWidget::moveOverLabel() const
+{
+    return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && !text_ && !isTransforming() &&
+           !(QGuiApplication::keyboardModifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) && !moveTakesPixels() && moveLabelBoard(lastPos_) >= 0;
+}
+
 // Outil Déplacement, Sélection automatique : la flèche simple sur une zone vide d'un plan de travail, où un appui ne
 // déplace rien ; relevé sans touche, sans le cadre des Options de transf. et sans pixels sélectionnés qu'un appui
 // déplacerait (PhotoCraft #25451)
 bool CanvasWidget::moveShowsArrow() const
 {
     return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && tools_->move.autoSelect && QGuiApplication::keyboardModifiers() == Qt::NoModifier &&
-           !(tools_->move.transformControls && moveControlsRect()) && !moveTakesPixels() && moveOverEmptyBoard(lastPos_);
+           !(tools_->move.transformControls && moveControlsRect()) && !moveTakesPixels() && !moveOverLabel() && moveOverEmptyBoard(lastPos_);
 }
 
 bool CanvasWidget::moveOverEmptyBoard(QPointF pos) const
@@ -4588,7 +4598,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     pressure_ = pressure;
     // Outil Déplacement : la flèche vient et part avec la zone vide d'un plan de travail ; le curseur d'un repère reste
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
-        cursor().shape() != Qt::SplitVCursor && moveShowsArrow() != (cursor().shape() == Qt::ArrowCursor))
+        cursor().shape() != Qt::SplitVCursor &&
+        (moveShowsArrow() != (cursor().shape() == Qt::ArrowCursor) ||
+         ((QGuiApplication::keyboardModifiers() & Qt::AltModifier) && moveOverLabel()) != (cursor().shape() == Qt::DragCopyCursor)))
         updateCursorShape();
     if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
