@@ -90,6 +90,7 @@ struct TextLayoutInfo {
     // Texte de paragraphe : lignes (ou colonnes) qui tiennent dans le cadre ; les suivantes ne sont pas dessinées,
     // comme dans Photoshop
     int shownLines = 0;
+    double needed = 0; // la hauteur du cadre (largeur en vertical) qui les garderait toutes
     // Texte sur un tracé : tout ce qui précède reste à plat. onPath le pose sur le tracé ; at : la place à plat de cette
     // mise en page (le marqueur d'une liste). bounds : l'encre posée.
     std::shared_ptr<const img::PathFrame> onPath;
@@ -144,6 +145,14 @@ img::TextContent toParagraphText(const img::TextContent& t);
 img::TextContent toPointText(const img::TextContent& t);
 // Le cadre cache une partie du texte (Convertir en texte de point la supprime)
 bool hidesText(const img::TextContent& t);
+// Texte de paragraphe que son cadre coupe (PhotoCraft cut_text, #28290) : les caractères des lignes gardées, ceux de tout le
+// texte, et la hauteur de cadre qu'il faudrait (la largeur en vertical), en pixels entiers de l'espace du texte
+struct CutText {
+    int drawn = 0, characters = 0, needed = 0;
+    bool vertical = false;
+};
+// Rien pour un texte qui tient, sans cadre, ou dont seuls dépassent des caractères qui ne dessinent rien
+std::optional<CutText> cutText(const img::TextContent& t);
 // Cadre que la transformation entoure, dans le document : le cadre d'un texte de paragraphe ; pour un texte de point
 // seul (alone) d'une ligne, sa boîte d'avance et de ligne. Rien : l'encre, comme un calque de pixels (PhotoCraft)
 std::optional<QRectF> textFrame(const img::TextContent& t, bool alone);

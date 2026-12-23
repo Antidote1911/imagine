@@ -314,6 +314,7 @@ void runCommands(const Args& args)
     for (const Step& s : steps) {
         Value line = Value::object();
         line.set("command", s.id.toStdString());
+        QStringList cut;
         try {
             std::optional<Value> result = direct(c, s.id, s.params);
             if (!result) {
@@ -326,11 +327,21 @@ void runCommands(const Args& args)
                 const Outcome o = player.play(step);
                 result = o.nothing ? Value() : answered(o, c);
             }
+            // Une commande de texte dit quels calques leur cadre coupe : le premier en détail, tous par un avertissement
+            if (s.id.startsWith(QLatin1String("type.")) && result->isObject() && player.document()) {
+                const img::Document& doc = *player.document();
+                for (int i : player.window().currentSession()->selectedTextLayers()) {
+                    const QString w = cutTextWarning(doc.layer(i));
+                    if (w.isEmpty()) continue;
+                    if (cut.isEmpty()) result->set("textCut", cutTextReport(*doc.layer(i).text));
+                    cut << w;
+                }
+            }
             line.set("result", *result);
         } catch (const Error& e) {
             throw Error{QStringLiteral("`%1`: %2").arg(s.id, e.message)};
         }
-        const QStringList missing = warnings.fresh(fonts());
+        const QStringList missing = warnings.fresh(fonts() + cut);
         for (const QString& w : missing) complain(QStringLiteral("warning: ") + w);
         if (!missing.isEmpty()) {
             Value list = Value::array();

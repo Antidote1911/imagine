@@ -159,6 +159,16 @@ QStringList missingFontWarnings(const img::Document& doc)
     return out;
 }
 
+QString cutTextWarning(const img::Layer& layer)
+{
+    const auto cut = layer.text ? cutText(*layer.text) : std::nullopt;
+    if (!cut) return {};
+    const QString message = cut->vertical ? text(QT_TRANSLATE_NOOP("cli", "calque de texte « %1 » (calque %2) : %3 caractères sur %4 tiennent dans son cadre ; il lui faut une largeur de %5 px et il en a %6"))
+                                          : text(QT_TRANSLATE_NOOP("cli", "calque de texte « %1 » (calque %2) : %3 caractères sur %4 tiennent dans son cadre ; il lui faut une hauteur de %5 px et il en a %6"));
+    return message.arg(QString::fromStdString(layer.name), QString::number(layer.uid), QString::number(cut->drawn), QString::number(cut->characters), QString::number(cut->needed),
+                       QString::number(cut->vertical ? layer.text->boxW : layer.text->boxH, 'g', 7));
+}
+
 QString suffixOf(const QString& path) { return normal(QFileInfo(path).suffix()); }
 
 bool canWrite(const QString& suffix)

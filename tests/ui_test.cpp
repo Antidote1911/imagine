@@ -16331,6 +16331,77 @@ private slots:
         QCOMPARE(layoutText(t)->shownLines, 2);
     }
 
+    // Un cadre trop petit : combien de caractères il montre et la taille qu'il lui faudrait (PhotoCraft #28290)
+    void textCutByItsBox()
+    {
+        img::TextContent t;
+        t.family = QFontInfo(QFont()).family().toStdString();
+        t.text = "Enormous headline that cannot fit";
+        const int all = int(t.text.size());
+        t.box = true;
+        t.boxW = 200;
+        t.boxH = 80;
+        const auto exact = [&](double& side, int needed) { // cette taille suffit, 2 px de moins non
+            side = needed;
+            QVERIFY(!cutText(t));
+            side = needed - 2;
+            const auto less = cutText(t);
+            QVERIFY(less && less->drawn < all && less->needed == needed);
+        };
+        t.size = 50;
+        auto cut = cutText(t);
+        QVERIFY(cut && cut->drawn > 0 && cut->characters == all && !cut->vertical);
+        const auto info = layoutText(t);
+        QCOMPARE(cut->drawn, info->lines[static_cast<size_t>(info->shownLines - 1)].end);
+        exact(t.boxH, cut->needed);
+        // Rien n'est montré
+        t.size = 120;
+        t.boxH = 80;
+        cut = cutText(t);
+        QVERIFY(cut && cut->drawn == 0 && layoutText(t)->shownLines == 0 && textOutline(t).empty());
+        exact(t.boxH, cut->needed);
+        // Tout tient, ou il n'y a pas de cadre
+        t.size = 12;
+        t.boxH = 80;
+        QVERIFY(!cutText(t));
+        t.size = 120;
+        t.box = false;
+        QVERIFY(!cutText(t));
+        // Seuls des blancs ou un caractère sans dessin restent dehors : aucune lettre ne manque
+        t.box = true;
+        t.size = 20;
+        t.boxH = 30;
+        for (const char* text : {"Hi\n\n\n\n", "Hi\n\u200D"}) {
+            t.text = text;
+            QVERIFY(hidesText(t) && !cutText(t));
+        }
+        t.text = "Hi\nHo";
+        QVERIFY(cutText(t));
+        // Texte vertical : une largeur
+        t.text = "Enormous headline that cannot fit";
+        t.vertical = true;
+        t.size = 40;
+        t.boxW = 80;
+        t.boxH = 200;
+        cut = cutText(t);
+        QVERIFY(cut && cut->vertical && cut->needed > 80);
+        exact(t.boxW, cut->needed);
+        // Un espace négatif entre paragraphes ramène la dernière ligne : la plus éloignée compte
+        t.text = "A\nB";
+        t.leading = 40;
+        t.spaceAfter = -60;
+        for (const bool vertical : {true, false}) {
+            t.vertical = vertical;
+            t.boxW = t.boxH = 200;
+            double& side = vertical ? t.boxW : t.boxH;
+            side = 10;
+            cut = cutText(t);
+            QVERIFY(cut && cut->vertical == vertical);
+            side = cut->needed;
+            QVERIFY(!cutText(t));
+        }
+    }
+
     void typeAutomaticLists()
     {
         using List = img::TextContent::List;
@@ -73307,6 +73378,58 @@ private slots:
                                          {QStringLiteral("a.png"), QStringLiteral("--params={}"), QStringLiteral("--cmd=x")}, {QStringLiteral("a.png"), QStringLiteral("--cmd=x"), QStringLiteral("--params={")},
                                          {QStringLiteral("a.png"), QStringLiteral("--cmd=x"), QStringLiteral("--params={}"), QStringLiteral("--params={}")}})
             QCOMPARE(run(usage).code, 2);
+    }
+
+    // Un texte que son cadre coupe : textCut et un avertissement, une fois par mesure (PhotoCraft #28290)
+    void cliTextCut()
+    {
+        QTemporaryDir dir;
+        img::Document doc(640, 480);
+        doc.resolution = 72;
+        doc.addLayer("fond");
+        for (const char* name : {"Head", "Foot"}) {
+            auto t = std::make_shared<img::TextContent>();
+            t->family = QFontInfo(QFont()).family().toStdString();
+            t->text = "Enormous headline that cannot fit";
+            t->box = true;
+            t->boxW = 200;
+            t->boxH = 80;
+            t->size = 50;
+            doc.layer(doc.addLayer(name)).text = t;
+        }
+        doc.setActive(1);
+        Session session(std::move(doc), QString());
+        QString error;
+        QVERIFY(session.writeNative(dir.filePath(QStringLiteral("t.imagine")), error));
+        const auto cut = cutText(*session.doc().layer(1).text);
+        QVERIFY(cut);
+        const auto lines = [](const CliRun& r) {
+            QList<QJsonObject> out;
+            for (const QString& l : r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) out << QJsonDocument::fromJson(l.toUtf8()).object();
+            return out;
+        };
+        const QString step = QStringLiteral("--cmd=type.openType.standardLigatures");
+        CliRun r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("t.imagine"), step, step, QStringLiteral("--cmd=select.all")}, "en");
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QList<QJsonObject> steps = lines(r);
+        QCOMPARE(steps.size(), 3);
+        const QJsonObject report = steps[0].value(QLatin1String("result")).toObject().value(QLatin1String("textCut")).toObject();
+        QCOMPARE(report, (QJsonObject{{QStringLiteral("drawn"), cut->drawn}, {QStringLiteral("characters"), cut->characters}, {QStringLiteral("heightNeeded"), cut->needed}}));
+        qint64 uid = -1; // celui du document rouvert
+        for (const QJsonValue& v : imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("t.imagine")}).json().value(QLatin1String("layers")).toArray())
+            if (v.toObject().value(QLatin1String("name")).toString() == QStringLiteral("Head")) uid = v.toObject().value(QLatin1String("id")).toInteger();
+        const QString warning = QStringLiteral("type layer \"Head\" (layer %1): %2 of %3 characters fit its text box; the box needs a height of %4 px and has 80")
+                                    .arg(uid).arg(cut->drawn).arg(cut->characters).arg(cut->needed);
+        QCOMPARE(steps[0].value(QLatin1String("warnings")).toArray(), QJsonArray{warning});
+        QCOMPARE(r.err.count(warning), 1);                             // une seule fois
+        QVERIFY(!steps[1].contains(QLatin1String("warnings")) && steps[1].value(QLatin1String("result")).toObject().contains(QLatin1String("textCut")));
+        QVERIFY(!steps[2].value(QLatin1String("result")).toObject().contains(QLatin1String("textCut"))); // pas une commande de texte
+        // Deux calques choisis : un avertissement chacun ; info --detail donne la même mesure
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("t.imagine"), QStringLiteral("--cmd=select.allLayers"), step}, "fr");
+        QCOMPARE(lines(r).value(1).value(QLatin1String("warnings")).toArray().size(), 2);
+        QVERIFY(r.err.contains(QStringLiteral("calque de texte « Head »")) && r.err.contains(QStringLiteral("calque de texte « Foot »")) && r.err.contains(QStringLiteral("une hauteur de %1 px et il en a 80").arg(cut->needed)));
+        r = imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("--detail"), QStringLiteral("t.imagine")});
+        QCOMPARE(r.out.count(QStringLiteral("\"textCut\"")), 2);
     }
 
     // run peut commencer par Photomerge ou Fusion HDR Pro, avec leurs propres images

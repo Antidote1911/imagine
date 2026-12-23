@@ -6,6 +6,7 @@
 #include "core/smartobject.h"
 #include "core/textlayer.h"
 #include "mainwindow.h"
+#include "textrender.h"
 
 #include <QFileInfo>
 
@@ -395,6 +396,7 @@ Value textDetail(const img::TextContent& t, Value v)
         paragraphs.push_back(std::move(r));
     }
     v.set("paragraphs", Value::array(std::move(paragraphs)));
+    if (Value cut = cutTextReport(t); !cut.isNull()) v.set("textCut", std::move(cut));
     return v;
 }
 
@@ -712,6 +714,17 @@ Value describe(const img::Document& doc, const QString& path, bool detail, const
         variables.set("active", doc.variables.active >= 0 ? Value(doc.variables.active) : Value());
     }
     v.set("variables", variables);
+    return v;
+}
+
+Value cutTextReport(const img::TextContent& t)
+{
+    const auto cut = cutText(t);
+    if (!cut) return {};
+    Value v = Value::object();
+    v.set("drawn", cut->drawn);
+    v.set("characters", cut->characters);
+    v.set(cut->vertical ? "widthNeeded" : "heightNeeded", cut->needed);
     return v;
 }
 

@@ -1023,10 +1023,12 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
         int n = 0;
         for (const auto& l : info->lines) {
             // Une ligne reste tant que sa ligne de base est dans le cadre ; ses jambages peuvent en sortir (PhotoCraft)
-            const bool fits = t.vertical ? l.base - l.ascent >= -1e-6 : l.base + shift <= t.boxH + 0.5;
-            if (!fits && n > 0) break;
+            // La première aussi : un cadre trop petit pour elle ne montre rien
+            if (t.vertical ? l.base - l.ascent < -0.5 : l.base + shift > t.boxH + 0.5) break;
             ++n;
         }
+        // La plus éloignée n'est pas toujours la dernière : un espace négatif entre paragraphes ramène les suivantes
+        for (const auto& l : info->lines) info->needed = std::max(info->needed, t.vertical ? t.boxW - l.base + l.ascent : l.base + shift);
         if (area) n = static_cast<int>(areaShown.value_or(info->lines.size()));
         info->shownLines = n;
         // L'encre visible : celle des lignes affichées
@@ -2379,6 +2381,27 @@ bool hidesText(const img::TextContent& t)
     if (!t.box || t.shape || t.vertical) return false; // en vertical, tout le texte est gardé à la conversion
     const auto info = layoutText(t);
     return info->shownLines < static_cast<int>(info->lines.size());
+}
+
+std::optional<CutText> cutText(const img::TextContent& t)
+{
+    if (!t.box || t.shape) return std::nullopt;
+    const auto info = layoutText(t);
+    if (info->shownLines >= static_cast<int>(info->lines.size())) return std::nullopt;
+    const int end = info->shownLines > 0 ? info->lines[static_cast<size_t>(info->shownLines - 1)].end : 0;
+    CutText cut{0, 0, static_cast<int>(std::ceil(info->needed - 1e-6)), t.vertical};
+    bool lettersLeft = false;
+    const QString text = QString::fromStdString(t.text);
+    for (qsizetype i = 0; i < text.size();) {
+        const bool pair = text[i].isHighSurrogate() && i + 1 < text.size();
+        const char32_t c = pair ? QChar::surrogateToUcs4(text[i], text[i + 1]) : text[i].unicode();
+        i += pair ? 2 : 1;
+        ++cut.characters;
+        if (i <= end) ++cut.drawn;
+        // Espaces, fins de ligne, et caractères sans largeur
+        else lettersLeft |= !QChar::isSpace(c) && QChar::category(c) != QChar::Other_Control && !(c >= 0x200B && c <= 0x200D) && c != 0x2060 && c != 0xFEFF;
+    }
+    return lettersLeft ? std::optional(cut) : std::nullopt;
 }
 
 img::TextContent toDynamicBlock(const img::TextContent& t)

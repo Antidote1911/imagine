@@ -32,6 +32,8 @@ PdfPages pdfPages(const Args& args); // Error si --pdf-pages est refusé
 
 img::Document open(const QString& path, QStringList& warnings, const PdfPages& pdf = {});
 QStringList missingFontWarnings(const img::Document& doc);
+// Le texte que son cadre coupe, avec le nom du calque (PhotoCraft #28290) ; vide : il tient
+QString cutTextWarning(const img::Layer& layer);
 
 // L'extension que lit le nom, celles que cette version écrit
 QString suffixOf(const QString& path);

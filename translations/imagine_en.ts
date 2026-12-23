@@ -35871,6 +35871,14 @@ Data points must be set before measurements can be recorded.</translation>
         <source>%1 commandes dans %2 groupes. `imagine-cli commands GROUP` liste un groupe, `commands ID...` montre les réglages, `--filter TEXT` cherche, `--all` liste toutes les commandes, `--json` pour les programmes.</source>
         <translation>%1 commands in %2 groups. `imagine-cli commands GROUP` lists one group, `commands ID...` shows parameters, `--filter TEXT` searches, `--all` lists every command, `--json` for machines.</translation>
     </message>
+    <message>
+        <source>calque de texte « %1 » (calque %2) : %3 caractères sur %4 tiennent dans son cadre ; il lui faut une hauteur de %5 px et il en a %6</source>
+        <translation>type layer &quot;%1&quot; (layer %2): %3 of %4 characters fit its text box; the box needs a height of %5 px and has %6</translation>
+    </message>
+    <message>
+        <source>calque de texte « %1 » (calque %2) : %3 caractères sur %4 tiennent dans son cadre ; il lui faut une largeur de %5 px et il en a %6</source>
+        <translation>type layer &quot;%1&quot; (layer %2): %3 of %4 characters fit its text box; the box needs a width of %5 px and has %6</translation>
+    </message>
 </context>
 <context>
     <name>OpenRaster</name>
