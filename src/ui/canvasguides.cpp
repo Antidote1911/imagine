@@ -378,6 +378,16 @@ bool CanvasWidget::useEqualGaps() const
     return drag_ == Drag::MoveLayer && extras_.snap && extras_.snapLayers && extras_.smartGuides && !(mods_ & Qt::ControlModifier);
 }
 
+// Un seul calque, pas un groupe, glissé en entier avec l'outil Déplacement lui-même
+std::optional<QRectF> CanvasWidget::snapStartBox() const
+{
+    if (drag_ != Drag::MoveLayer || tools_->tool != Tool::Move || !extras_.snap || !extras_.snapLayers || (mods_ & Qt::ControlModifier) ||
+        moveBounds_.empty() || isTransforming()) return std::nullopt;
+    const std::vector<int> blocks = session_->movedBlocks();
+    if (blocks.size() != 1 || session_->doc().layer(blocks.front()).group) return std::nullopt;
+    return QRectF(moveBounds_.x, moveBounds_.y, moveBounds_.w, moveBounds_.h);
+}
+
 QPointF CanvasWidget::snapMove(QPointF delta) const
 {
     // Déplacement d'un calque : ses bords et son centre s'aimantent ; le plus petit écart l'emporte sur chaque axe
@@ -385,6 +395,7 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && (mods_ & Qt::ControlModifier)) return delta;
     std::vector<QRectF> neighbours;
     if (useEqualGaps()) appendLayerTargets(neighbours, true);
+    const auto start = snapStartBox();
     for (const bool vertical : {true, false}) {
         const double base = vertical ? moveBounds_.x + delta.x() : moveBounds_.y + delta.y();
         const double len = vertical ? moveBounds_.w : moveBounds_.h;
@@ -392,6 +403,15 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
         for (const double edge : {base, base + len / 2, base + len})
             if (const auto t = snapValue(edge, vertical, SnapAll))
                 if (!best || std::abs(*t - edge) < std::abs(*best)) best = *t - edge;
+        if (start) {
+            const double from = vertical ? start->left() : start->top();
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    if (!vertical && i == 2 && j == 0) continue; // le bas ne s'aimante pas au haut du départ
+                    const double by = from + len * j / 2 - (base + len * i / 2);
+                    if (std::abs(by) <= kSnapPx / zoom_ && (!best || std::abs(by) < std::abs(*best))) best = by;
+                }
+        }
         if (neighbours.size() >= 2) {
             const QRectF m(moveBounds_.x + delta.x(), moveBounds_.y + delta.y(), moveBounds_.w, moveBounds_.h);
             const auto gaps = equalGaps(m, neighbours, vertical, kSnapPx / zoom_);
@@ -467,7 +487,11 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
             }
     }
     targets.emplace_back(0, 0, doc.width(), doc.height());
-    for (const QRectF& t : targets)
+    const auto start = snapStartBox();
+    const size_t startAt = targets.size();
+    if (start) targets.push_back(*start);
+    for (size_t n = 0; n < targets.size(); ++n) {
+        const QRectF& t = targets[n];
         for (const bool vertical : {true, false}) {
             const double ms[3] = {vertical ? m.left() : m.top(), vertical ? m.center().x() : m.center().y(), vertical ? m.right() : m.bottom()};
             const double ts[3] = {vertical ? t.left() : t.top(), vertical ? t.center().x() : t.center().y(), vertical ? t.right() : t.bottom()};
@@ -475,12 +499,14 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
                 for (int j = 0; j < (ts[0] == ts[2] ? 1 : 3); ++j) {
                     const double a = ms[i], b = ts[j];
                     if (std::abs(a - b) > 0.25) continue;
+                    if (n == startAt && !vertical && i == 2 && j == 0) continue;
                     // Trait le long de l'autre axe, des deux objets réunis
                     const double lo = vertical ? std::min(m.top(), t.top()) : std::min(m.left(), t.left());
                     const double hi = vertical ? std::max(m.bottom(), t.bottom()) : std::max(m.right(), t.right());
                     smartGuides_.push_back(vertical ? QLineF(a, lo, a, hi) : QLineF(lo, a, hi, a));
                 }
         }
+    }
     if (!smartGuides_.empty() || !smartGaps_.empty()) update();
 }
 

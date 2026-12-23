@@ -511,6 +511,7 @@ private:
     QPointF guideAt_;
     std::vector<int> selectedGuides_;
     bool snapSkips(int layer) const; // calques écartés des cibles pendant le geste
+    std::optional<QRectF> snapStartBox() const; // la place de départ du calque glissé, si elle l'attire (PhotoCraft #25408)
     std::vector<int> movedLayers() const; // ceux que le geste déplace, le contenu des groupes et les calques liés compris
     std::vector<img::Rect> sliceTargets() const; // les tranches qui attirent l'outil actif (PhotoCraft #27954, #27955)
     int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même

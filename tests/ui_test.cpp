@@ -13924,12 +13924,12 @@ private slots:
         };
         box(60, 60, 80, 60);
         box(220, 50, 100, 70);
-        box(435, 315, 60, 50);
+        box(500, 315, 60, 50); // sa place de départ, qui attire aussi, est loin des positions mesurées
         w.setTool(Tool::Move);
         w.tools().move.autoSelect = false;
         const auto at = [&](int x, int y) { return c->fromDoc({double(x), double(y)}).toPoint(); };
         const auto bounds = [&] { return img::contentBounds(*s->doc().activeLayer()); };
-        QTest::mousePress(c, Qt::LeftButton, {}, at(465, 340));
+        QTest::mousePress(c, Qt::LeftButton, {}, at(530, 340));
         QTest::mouseMove(c, at(439, 115)); // gauche à 409, neuf pixels trop loin
         QCOMPARE(bounds().x, 409);
         QVERIFY(c->smartGaps().empty());
@@ -13953,12 +13953,12 @@ private slots:
         QCOMPARE(bounds().x, 400);
         QVERIFY(c->smartGaps().empty());
         s->undo();
-        QCOMPARE(bounds().x, 435);
+        QCOMPARE(bounds().x, 500);
         for (const char* command : {"view.snap", "view.snapTo.layers", "view.show.smartGuides"}) {
             auto* action = w.command(QString::fromLatin1(command));
             QVERIFY(action && action->isChecked());
             action->trigger();
-            QTest::mousePress(c, Qt::LeftButton, {}, at(465, 340));
+            QTest::mousePress(c, Qt::LeftButton, {}, at(530, 340));
             QTest::mouseMove(c, at(438, 115));
             QCOMPARE(bounds().x, 408);
             QVERIFY(c->smartGaps().empty());
@@ -13982,6 +13982,85 @@ private slots:
         QCOMPARE(c->smartGaps()[1], QLineF(211.5, 240, 211.5, 320));
         QTest::mouseRelease(c, Qt::LeftButton, {}, at(220, 215));
         QVERIFY(c->smartGaps().empty());
+    }
+
+    // Un calque glissé s'aligne sur sa place de départ par le même bord ou le centre ; son bas ne s'aimante pas au haut
+    // de cette place, et l'intervalle égal l'emporte (PhotoCraft #25408)
+    void snapToStartPosition()
+    {
+        MainWindow w;
+        w.resize(1500, 1100);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(1000, 800, true);
+        QTRY_VERIFY(c->width() > 500);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        const auto box = [&](int x, int y, int width, int height) {
+            QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(QColor(48, 101, 205));
+            s->pasteImage(image, QPoint(x, y));
+            return s->doc().active();
+        };
+        box(100, 50, 200, 100);
+        const int other = box(120, 250, 100, 60);
+        const int moving = box(600, 500, 150, 80);
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        QApplication::processEvents();
+        const auto send = [&](QEvent::Type type, QPointF docPos) {
+            const QPointF p = c->fromDoc(docPos);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        struct Result {
+            int top;
+            std::vector<QLineF> lines;
+            size_t gaps;
+        };
+        const auto release = [&](double top) {
+            send(QEvent::MouseButtonPress, {610, 510});
+            send(QEvent::MouseMove, {610 - 220, 510 + (top - 500) / 2});
+            send(QEvent::MouseMove, {610 - 455, 510 + top - 500});
+            Result r{img::contentBounds(s->doc().layer(moving)).y, c->smartGuides(), c->smartGaps().size()};
+            send(QEvent::MouseButtonRelease, {610 - 455, 510 + top - 500});
+            if (img::contentBounds(s->doc().layer(moving)).y != r.top) r.top = -1;
+            s->undo();
+            return r;
+        };
+        const auto lineAt = [](const Result& r, double y) {
+            return std::ranges::any_of(r.lines, [y](const QLineF& l) { return std::abs(l.y1() - y) < 0.01 && std::abs(l.y2() - y) < 0.01; });
+        };
+        for (const int top : {419, 420, 421, 425}) {
+            const Result r = release(top);
+            QCOMPARE(r.top, top);
+            QVERIFY(!lineAt(r, 500));
+        }
+        for (const int top : {415, 417}) {
+            const Result r = release(top);
+            QCOMPARE(r.top, 410);
+            QCOMPARE(r.gaps, size_t(2));
+            QVERIFY(!lineAt(r, 500));
+        }
+        for (const int top : {496, 504}) {
+            const Result r = release(top);
+            QCOMPARE(r.top, 500);
+            QVERIFY(lineAt(r, 500) && lineAt(r, 540) && lineAt(r, 580));
+        }
+        {
+            const Result r = release(583); // le haut, lui, s'aimante au bas du départ
+            QCOMPARE(r.top, 580);
+            QVERIFY(lineAt(r, 580));
+        }
+        // Deux calques, ou Magnétisme › Calques désactivé : la place de départ n'attire pas
+        s->setLayerSelection({other, moving}, moving);
+        QCOMPARE(release(504).top, 504);
+        s->setActiveLayer(moving);
+        w.command(QStringLiteral("view.snapTo.layers"))->trigger();
+        QCOMPARE(release(504).top, 504);
+        w.command(QStringLiteral("view.snapTo.layers"))->trigger();
+        QCOMPARE(release(504).top, 500);
     }
 
     void smartGuideDistances()
