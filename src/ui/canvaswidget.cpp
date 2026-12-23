@@ -179,6 +179,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     : QWidget(parent), session_(session), tools_(tools)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
+    session->backgroundColor = [tools] { return toToolColor(tools->background); };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
     // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
     connect(&CapsLock::instance(), &CapsLock::changed, this, [this] {
@@ -1845,7 +1846,14 @@ bool CanvasWidget::paintCursorBlocked() const
         const auto& d = session_->doc();
         const img::Layer* active = d.activeLayer();
         const bool pixels = active && !session_->grayTarget() && !session_->editingFilterMask() && d.shown(d.active());
-        if (pixels && active->text && (tool == Tool::Brush || tool == Tool::PaintBucket)) return true;
+        // Les autres outils de peinture non plus (#28274) ; ceux qui n'y sont pas n'ont pas été relevés
+        if (pixels && active->text)
+            switch (tool) {
+            case Tool::Brush: case Tool::PaintBucket: case Tool::Pencil: case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp:
+            case Tool::Healing: case Tool::SpotHealing: case Tool::Remove: case Tool::MixerBrush: case Tool::HistoryBrush: case Tool::BackgroundEraser:
+            case Tool::MagicEraser: case Tool::ColorReplacement: case Tool::Blur: case Tool::Smudge: case Tool::Dodge: return true;
+            default: break;
+            }
         if (pixels && (active->smart || (active->fill && !active->shape)) && d.color.format == img::PixelFormat{} && session_->allColorsTargeted() &&
             d.selectedLayers().size() == 1)
             switch (tool) {

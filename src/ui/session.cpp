@@ -5456,7 +5456,8 @@ bool Session::beginTransform(bool outline, bool whole, bool blank)
         // Les pixels sélectionnés flottent ; le reste du calque reste en place
         const img::Rect b = f.selection.bounds().intersected(layer->bounds());
         static_cast<img::Plane&>(f.source) = img::selectedPixels(*layer, f.selection, b);
-        img::clearPixels(rest, b, f.selection, true);
+        if (layer->background && backgroundColor) f.hole = docColor(backgroundColor());
+        vacate(rest, f);
     } else {
         rest.pixels.clear();
     }
@@ -5531,6 +5532,12 @@ std::optional<img::Rect> Session::limitedFrame(int layer) const
     return std::nullopt;
 }
 
+void Session::vacate(img::Layer& l, const Floating& f) const
+{
+    if (staysBackground(l, f)) img::fillColor(l, doc_.bounds(), *f.hole, f.selection, {});
+    else img::clearPixels(l, f.selection.bounds(), f.selection, true);
+}
+
 bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bool blank)
 {
     // Un calque verrouillé empêche la transformation, comme dans Photoshop
@@ -5547,17 +5554,18 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         // Limité à la sélection : ses pixels choisis flottent, le reste demeure. Ce calque donne à la boîte le cadre de la
         // sélection, ou rien quand elle ne prend rien de lui (PhotoCraft)
         Floating::Part part{l, l, {}};
+        f.selection = doc_.selection();
+        if (l.background && backgroundColor) f.hole = docColor(backgroundColor());
         if (l.hasPixels()) {
             const img::Rect b = doc_.selection().bounds().intersected(l.bounds());
             static_cast<img::Plane&>(part.source) = img::selectedPixels(l, doc_.selection(), b);
-            img::clearPixels(part.rest, b, doc_.selection(), true);
+            vacate(part.rest, f);
             part.frame = img::contentBounds(part.source);
         } else if (l.mask) {
             part.frame = img::contentBounds(img::maskPartAsLayer(*l.mask, doc_.selection()));
         }
         if (!part.frame.empty()) frame = frame.united(doc_.selection().bounds().intersected(doc_.bounds()));
         f.parts.emplace_back(std::move(part));
-        f.selection = doc_.selection();
     }
     if (frame.empty() && blank && !f.selection.empty()) frame = f.selection.bounds();
     if (frame.empty()) return false; // rien à transformer
@@ -5596,8 +5604,8 @@ void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&
     if (changed) {
         for (size_t k = 0; k < f.members.size(); ++k) {
             img::Layer& l = doc_.layer(f.members[k]);
-            unlockBackground(l);
             const Floating::Part* p = f.part(k);
+            if (!p || !staysBackground(l, f)) unlockBackground(l);
             if (!p) {
                 apply(l);
                 continue;
@@ -5766,7 +5774,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         commit(label.isEmpty() ? tr("Transformation manuelle") : label);
         return;
     }
-    unlockBackground(layer); // validée seulement : une transformation annulée laisse l'arrière-plan tel quel
+    if (!staysBackground(layer, f)) unlockBackground(layer); // validée seulement : une transformation annulée laisse l'arrière-plan tel quel
     if (f.shape) {
         if (layer.mask && layer.mask->linked) img::transformMask(*layer.mask, *m, maskMethod);
         img::transformVectorMask(layer, *m); // la forme suit, le fond reste un fond
@@ -5789,7 +5797,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         img::transformVectorMask(layer, *m);
         img::transformText(layer, *m);
     } else {
-        img::clearPixels(layer, f.selection.bounds(), f.selection, true);
+        vacate(layer, f);
         img::compositeOver(layer, moved);
         // Le masque lié : sa partie sélectionnée suit les pixels (règle de PhotoCraft)
         if (layer.mask && layer.mask->linked) img::transformMaskPart(*layer.mask, f.selection, *m, maskMethod);
@@ -5866,7 +5874,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         commit(name);
         return;
     }
-    unlockBackground(layer);
+    if (!staysBackground(layer, f)) unlockBackground(layer);
     const auto apply = [&h](double x, double y) { return h.apply(x, y); };
     if (f.shape) {
         if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, maskMethod);
@@ -5888,7 +5896,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, maskMethod); // le masque lié suit
         if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
     } else {
-        img::clearPixels(layer, f.selection.bounds(), f.selection, true);
+        vacate(layer, f);
         img::compositeOver(layer, moved);
         if (layer.mask && layer.mask->linked) projectPart(*layer.mask); // sa partie sélectionnée suit
         // La sélection suit les pixels
@@ -6023,7 +6031,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         commit(name);
         return;
     }
-    unlockBackground(layer);
+    if (!staysBackground(layer, f)) unlockBackground(layer);
     const auto apply = [&w](double x, double y) { return w.map(x, y); };
     if (f.shape) {
         if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method);
@@ -6045,7 +6053,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method); // le masque lié suit
         if (layer.vmask && layer.vmask->linked) img::bendPath(layer.vmask->path, apply);
     } else {
-        img::clearPixels(layer, f.selection.bounds(), f.selection, true);
+        vacate(layer, f);
         img::compositeOver(layer, moved);
         if (layer.mask && layer.mask->linked) warpPart(*layer.mask); // sa partie sélectionnée suit
         doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));

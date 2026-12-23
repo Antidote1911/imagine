@@ -13202,6 +13202,20 @@ protected:
             }
             return false;
         }
+        case QEvent::ShortcutOverride:
+        case QEvent::KeyPress: {
+            // Ctrl + A, les chiffres et Tab restent aussi au panneau : derrière la boîte, ils sélectionneraient tout, changeraient
+            // l'opacité ou cacheraient les panneaux (PhotoCraft #25387)
+            if (o != canvas_ || !canvas_->holdEnter || !canvas_->isTransforming()) return false;
+            const auto* key = static_cast<QKeyEvent*>(e);
+            const auto mods = key->modifiers() & ~Qt::KeypadModifier;
+            const bool digit = key->key() >= Qt::Key_0 && key->key() <= Qt::Key_9;
+            const bool held = (digit && !(mods & ~Qt::ShiftModifier)) || (key->key() == Qt::Key_Tab && mods == Qt::NoModifier) ||
+                              (key->key() == Qt::Key_A && mods == Qt::ControlModifier);
+            if (!held) return false;
+            e->accept();
+            return true;
+        }
         case QEvent::FocusIn:
             if (o->isWidgetType() && o != canvas_ && !panel_->holdsTransformFields(static_cast<QWidget*>(o))) canvas_->holdEnter = false;
             return false;

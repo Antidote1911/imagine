@@ -1145,6 +1145,7 @@ public:
     // whole : le calque entier, quelle que soit la sélection ; blank : même si la sélection ne prend rien du calque, son
     // contour se transforme alors seul
     bool beginTransform(bool outline = false, bool whole = false, bool blank = false);
+    std::function<img::ToolColor()> backgroundColor; // couleur d'arrière-plan du moment, donnée par la vue
     bool isTransforming() const { return floating_.has_value(); }
     // Un groupe, ou plusieurs calques sélectionnés : la transformation emporte tous leurs calques, comme Photoshop
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }
@@ -1413,11 +1414,16 @@ private:
             QImage image;
             QRect rect;
         };
+        std::optional<img::ToolColor> hole; // ce que laisse une partie de l'arrière-plan : la couleur d'arrière-plan
         bool storedAsked = false;
         std::shared_ptr<const img::StoredWarp> stored;
         std::array<std::optional<Pixels>, 3> shown;
         int showing = 0;
     };
+    // Une partie choisie de l'arrière-plan part sur la couleur d'arrière-plan et le laisse arrière-plan ; entier, il devient
+    // un calque ordinaire (PhotoCraft #28099)
+    bool staysBackground(const img::Layer& l, const Floating& f) const { return l.background && f.hole && !f.selection.empty(); }
+    void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
     bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank);
     // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,

@@ -11,6 +11,7 @@
 #include "paintcursors.h"
 #include "colordialogs.h"
 #include "colorrangedialog.h"
+#include "core/selectmodify.h"
 #include "core/base64.h"
 #include "core/psd/atn.h"
 #include "core/pdfimport.h"
@@ -23396,6 +23397,16 @@ private slots:
         QVERIFY(canvas->holdEnter && !props->field(QStringLiteral("height"))->hasFocus());
         enter();
         QVERIFY(canvas->isTransforming());
+        // Ctrl + A, un chiffre et Tab aussi : ni sélection, ni opacité, ni panneaux masqués (PhotoCraft #25387)
+        const int opacity = s->doc().activeLayer()->opacity;
+        QTest::keyClick(canvas, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(canvas, Qt::Key_5);
+        QTest::keyClick(canvas, Qt::Key_Tab);
+        QTest::qWait(700); // le chiffre attend un éventuel second chiffre
+        QVERIFY(canvas->isTransforming() && canvas->holdEnter);
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(int(s->doc().activeLayer()->opacity), opacity);
+        QVERIFY(props->isVisible());
         // Un clic d'un autre bouton hors des champs rend Entrée à la boîte
         QTest::mousePress(w.statusBar(), Qt::RightButton);
         QTest::mouseRelease(w.statusBar(), Qt::RightButton);
@@ -42615,6 +42626,106 @@ private slots:
         QVERIFY(!forbidden(Tool::Brush));
         s->setEditingMask(false);
         QVERIFY(forbidden(Tool::Brush));
+    }
+
+    // Sur un calque de texte, les outils de peinture relevés montrent le curseur interdit ; pas sur son masque, ni masqué
+    // (PhotoCraft #28274)
+    void typeLayerCursors()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(120, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().activeLayer()->text = std::make_shared<const img::TextContent>();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 120, 80}, {90, 120, 150, 255});
+        s->commit(QStringLiteral("Texte"));
+        const auto forbidden = [&](Tool t) {
+            w.setTool(t == Tool::Hand ? Tool::Move : Tool::Hand);
+            w.setTool(t);
+            return canvas->cursor().shape() == Qt::ForbiddenCursor;
+        };
+        const QList<Tool> masks{Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::PaintBucket, Tool::CloneStamp, Tool::PatternStamp, Tool::Healing,
+                                Tool::SpotHealing, Tool::MixerBrush, Tool::Blur, Tool::Smudge, Tool::Dodge};
+        const QList<Tool> others{Tool::Remove, Tool::HistoryBrush, Tool::BackgroundEraser, Tool::MagicEraser, Tool::ColorReplacement};
+        for (const Tool t : masks + others) QVERIFY2(forbidden(t), qPrintable(QString::number(int(t))));
+        for (const Tool t : {Tool::Gradient, Tool::Move, Tool::RectMarquee, Tool::Eyedropper}) QVERIFY2(!forbidden(t), qPrintable(QString::number(int(t))));
+        s->doc().activeLayer()->visible = false;
+        for (const Tool t : masks) QVERIFY2(!forbidden(t), qPrintable(QString::number(int(t))));
+        s->doc().activeLayer()->visible = true;
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setEditingMask(true);
+        for (const Tool t : masks) QVERIFY2(!forbidden(t), qPrintable(QString::number(int(t))));
+        s->setEditingMask(false);
+        QVERIFY(forbidden(Tool::Pencil));
+    }
+
+    // Transformer une partie choisie de l'arrière-plan le laisse arrière-plan ; le vide prend la couleur d'arrière-plan
+    // (PhotoCraft #28099)
+    void transformBackgroundSelection()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto px = [&](int x, int y) { return s->doc().layer(0).pixelAt(x, y); };
+        const img::Rgba8 black{0, 0, 0, 255}, white{255, 255, 255, 255}, red{255, 0, 0, 255};
+        QVERIFY(s->doc().hasBackground());
+        s->doc().layer(0).pixels.fillRect({0, 0, 50, 80}, black);
+        s->commit(QStringLiteral("Noir"));
+        const std::string name = s->doc().layer(0).name;
+        const auto locks = s->doc().layer(0).locks;
+        w.tools().background = QColor(255, 0, 0);
+        for (const bool feather : {false, true})
+            for (const int way : {0, 1, 2}) {
+                img::Mask sel = img::Mask::rect(100, 80, {10, 20, 50, 40});
+                if (feather) sel = img::featherSelection(sel, 4, false);
+                s->doc().setSelection(sel);
+                s->commit(QStringLiteral("Sélection"));
+                const int before = s->history().index();
+                TransformState& t = w.tools().transform;
+                QVERIFY(canvas->beginTransform(way == 1 ? CanvasWidget::TransformMode::Warp : way == 2 ? CanvasWidget::TransformMode::Distort : CanvasWidget::TransformMode::Free));
+                if (!feather) QCOMPARE(px(15, 40), red); // l'aperçu le montre déjà
+                if (way == 1)
+                    for (auto& p : t.warp->mesh->points) p[0] += 20;
+                else if (way == 2)
+                    for (QPointF& c : *t.quad) c.rx() += 20;
+                else t.x += 20;
+                QVERIFY(canvas->commitTransform());
+                QVERIFY(s->doc().hasBackground());
+                QCOMPARE(s->doc().layer(0).name, name);
+                QCOMPARE(s->doc().layer(0).locks, locks);
+                if (feather) {
+                    for (int x = 0; x < 100; ++x) QVERIFY2(px(x, 40).a >= 254, qPrintable(QString::number(x)));
+                } else {
+                    QCOMPARE(px(15, 40), red);
+                    QCOMPARE(px(5, 40), black);
+                    QCOMPARE(px(60, 40), black);
+                    QCOMPARE(px(75, 40), white);
+                }
+                s->undo();
+                QCOMPARE(s->history().index(), before);
+                QCOMPARE(px(15, 40), black);
+                // Annulée, la transformation remet tout
+                QVERIFY(canvas->beginTransform());
+                canvas->cancelTransform();
+                QCOMPARE(px(15, 40), black);
+                QVERIFY(s->doc().hasBackground());
+            }
+        // Sans sélection, il devient un calque ordinaire
+        s->deselect();
+        QVERIFY(canvas->beginTransform());
+        w.tools().transform.x += 20;
+        QVERIFY(canvas->commitTransform());
+        QVERIFY(!s->doc().hasBackground());
     }
 
     // Ctrl : la flèche du Déplacement avec les outils Texte hors de la saisie, et Ctrl + flèches déplacent le calque avec tous
