@@ -1,7 +1,7 @@
 // Zone des documents : les documents en onglets (la liste de référence, dans l'ordre des onglets), ou disposés comme
 // par Fenêtre › Disposition de Photoshop : mosaïques (« 2 vignettes verticales », « Tout en mosaïque »…), dans des cadres
 // à onglets séparés par des barres déplaçables, ou fenêtres flottantes au-dessus de la zone (« Fenêtre flottante »,
-// « Cascade »). Chaque document reste un onglet de la liste de référence ; seule sa vue change de place.
+// « Cascade »), chacune avec un document ou plusieurs, en onglets. Chaque document reste un onglet de la liste de référence ; seule sa vue change de place.
 #pragma once
 
 #include <QLabel>
@@ -26,7 +26,9 @@ public:
     QTabWidget* tabs() const { return tabs_; }
     void setLargeTabs(bool on); // Préférences › Espace de travail › Grands onglets
 
-    void addDocument(QWidget* view, const QWidget* after = nullptr); // nouvel onglet (juste après « after »), placé selon la disposition, et document actif
+    // Nouvel onglet, actif : juste après « after », sinon à la suite, dans le cadre ou la fenêtre flottante du document actif ;
+    // floating : dans sa propre fenêtre flottante
+    void addDocument(QWidget* view, const QWidget* after = nullptr, bool floating = false);
     void removeDocument(int index);  // l'onglet et sa vue (supprimée plus tard)
     QWidget* documentAt(int index) const;
     int indexOf(const QWidget* view) const;
@@ -38,7 +40,8 @@ public:
     static int frames(Layout layout); // nombre de cadres d'une disposition à N vignettes (0 sinon)
     void floatDocument(QWidget* view); // Fenêtre flottante
     void floatAll();                    // Toutes les fenêtres flottantes
-    void cascade();                     // Cascade : toutes flottantes, en escalier
+    void cascade();                     // Cascade : les fenêtres flottantes en escalier, à leur taille
+    int floatingCount() const;          // documents en fenêtre flottante
     bool isFloating(const QWidget* view) const;
     QWidget* floatingFrame(const QWidget* view) const;
     int frameCount() const; // cadres de la mosaïque
@@ -50,10 +53,19 @@ public:
         QTabWidget* bar = nullptr; // nul : aucune, le document flotte
         int index = 0;
     };
-    Slot slotAt(QPoint global) const;
+    // La barre de titre d'une fenêtre flottante compte aussi : à la fin de ses onglets. except : la fenêtre déplacée
+    Slot slotAt(QPoint global, const QWidget* except = nullptr) const;
+    QWidget* viewOfTab(const QTabBar* bar, int index) const; // vue d'un onglet de la zone, de quelque barre que ce soit
     void dropDocument(QWidget* view, QPoint global); // dans cette barre, sinon en fenêtre flottante sous le pointeur
-    static QSize imageFrameSize(QSize image, QSize available); // taille d'une fenêtre flottante neuve
-    std::function<QSize(const QWidget*)> imageSize; // taille du document d'une vue, en pixels
+    static QSize imageFrameSize(QSizeF image, QSize available); // place de l'image dans une fenêtre flottante neuve
+    static QPoint cascadeAt(QPoint previous, QSize size, const QRect& area, QPoint step); // après la fenêtre en previous
+    struct ViewSize {
+        QSizeF image; // le document à 100 %
+        double zoom = 1;
+        QSize chrome; // barres de défilement, règles et marge autour de l'image
+    };
+    std::function<ViewSize(const QWidget*)> viewSize;
+    std::function<const void*(const QWidget*)> documentOf; // le même pour les vues d'un même document
 
 signals:
     void closeRequested(int index);
@@ -71,15 +83,30 @@ private:
         std::vector<QWidget*> docs;
         QWidget* shown = nullptr;
     };
-    void buildTiles(const std::vector<Group>* preset = nullptr); // reconstruit la mosaïque (cadres donnés, ou depuis la barre d'onglets)
+    // Reconstruit la mosaïque : cadres donnés (colonne par colonne, ou rangée par rangée), ou depuis la barre d'onglets
+    void buildTiles(const std::vector<Group>* preset = nullptr, bool byRows = false);
     std::vector<QTabWidget*> readingOrder() const; // cadres colonne par colonne, de haut en bas dans une colonne
-    std::vector<Group> currentGroups() const;       // cadres actuels, puis fenêtres flottantes de l'arrière vers l'avant
+    // Cadres actuels puis fenêtres flottantes : dans l'ordre où ils se lisent (fenêtres de l'arrière vers l'avant), ou
+    // dans celui où ils sont rangés
+    std::vector<Group> currentGroups(bool stored = false) const;
 public:
     // PhotoCraft #19780 : répartit des cadres existants dans une disposition à n cadres
     static std::vector<Group> regroup(std::vector<Group> groups, int n, QWidget* active);
 private:
     void dropEmptyPanes(); // retire les cadres vides sans toucher aux autres
-    void removeFrame(QWidget* view); // la fenêtre flottante d'une vue qui en est sortie
+    FloatFrame* frameOf(const QWidget* view) const;
+    FloatFrame* newFrame(QWidget* view); // la vue dans une nouvelle fenêtre flottante, encore à placer et à montrer
+    void showFrame(FloatFrame* f, const QRect& place);
+    void detach(QWidget* view); // la vue sort de son cadre ou de sa fenêtre flottante, fermée si elle est vide
+    void insertAt(Slot slot, const std::vector<QWidget*>& views); // ces documents dans la barre slot, à partir de sa place
+    void dropFrame(FloatFrame* f, const Slot& slot);
+    void settle(QWidget* view); // après un dépôt : cette vue active
+    QRect documentsRect() const; // la zone sous la barre d'onglets ; toute la zone si rien n'y est ancré
+    QSize floatSize(const FloatFrame* f) const; // le document au zoom de sa vue, avec l'habillage de sa fenêtre
+    QRect nextPlace(QSize size) const;          // la place suivante de l'escalier
+    void cascadeFrames(const std::function<QSize(FloatFrame*)>& size);
+    bool tileFloating();
+    void showLastTab();
     void showBehindFloat(); // sous une fenêtre flottante active, les onglets montrent un document ancré, pas une page vide
     QPointer<QWidget> behind_; // le dernier document ancré qui a été actif
     void showDropMark(const Slot& slot);
@@ -95,7 +122,6 @@ private:
     QPointer<QWidget> mark_; // trait à la place où l'onglet se glisserait
     void showCurrent();
     void activate(QWidget* view);
-    void placeFloat(FloatFrame* f, int slot, bool cascade);
     std::vector<QWidget*> tiledDocuments() const; // le document actif d'abord
 
     QTabWidget* tabs_ = nullptr;

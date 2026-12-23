@@ -2572,6 +2572,14 @@ void CanvasWidget::openAtActualSize()
     if (!fitPending_) zoomActual();
 }
 
+QSize CanvasWidget::chromeSize() const
+{
+    // Marge d'« Ajuster à l'écran » de PhotoCraft (fit_margin_px) : 11 pixels de chaque côté, 10 en mode Bitmap
+    const int margin = session_->doc().color.format.mode == img::ColorMode::Bitmap ? 20 : 22;
+    const int around = margin + style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) + (extras_.rulers ? 16 : 0);
+    return {around, around};
+}
+
 QSize CanvasWidget::displayedDocumentSize() const
 {
     const auto& doc = session_->doc();

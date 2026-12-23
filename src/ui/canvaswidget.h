@@ -116,6 +116,8 @@ public:
     void fitToWindow();
     QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
     bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
+    double placedZoom() const { return fitPending_ ? 1 : zoom_; } // 100 % tant que la vue n'a pas eu sa place
+    QSize chromeSize() const; // ce que la vue ajoute autour de l'image entière : barres de défilement, règles, marge
     void openAtActualSize(); // une vue qui s'ouvre à 100 % (Nouvelle fenêtre), pas ajustée à l'écran
     void fillScreen(); // « Plein écran » de l'outil Zoom ou Main : l'image couvre toute la vue
     void panBy(QPointF screenDelta); // défilement, en pixels de l'écran (« Défilement de toutes les fenêtres »)

@@ -21462,7 +21462,7 @@ private slots:
         QVERIFY(under->isVisible() && b->isVisible());
         QWidget* frame = area->floatingFrame(b);
         QVERIFY(frame && frame->geometry().contains(area->mapFromGlobal(middle)));
-        QVERIFY(!w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled());
+        QVERIFY(w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled()); // d'autres documents sont ancrés
 
         // Un clic sur la barre de titre n'ancre rien, même posée sur la barre d'onglets
         const QPoint grip(30, 8);
@@ -21584,7 +21584,11 @@ private slots:
         QVERIFY(area->isFloating(floating));
         QVERIFY(floating->isVisible());
         QCOMPARE(area->frameCount(), 2);
-        QVERIFY(!w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled());
+        // Il est seul dans sa fenêtre : la commande, encore active pour les documents ancrés, la laisse où elle est
+        QVERIFY(w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled());
+        const QRect kept = area->floatingFrame(floating)->geometry();
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        QCOMPARE(area->floatingFrame(floating)->geometry(), kept);
         // Ctrl+Alt avec les touches du zoom : « Le zoom redimensionne les fenêtres » inversé pour ce zoom (PhotoCraft #18196)
         {
             auto* zin = w.findChild<QAction*>(QStringLiteral("zoomInInverted"));
@@ -21640,8 +21644,10 @@ private slots:
             QCOMPARE(top->size(), area->size());
             QVERIFY(doc.width() * floating->zoom() >= floating->width() - 1 && doc.height() * floating->zoom() >= floating->height() - 1);
         }
-        // Cascade : toutes flottantes, en escalier
+        // Cascade ne touche que les fenêtres déjà flottantes ; toutes flottantes, elles sont en escalier
         w.command(QStringLiteral("window.arrange.cascade"))->trigger();
+        QCOMPARE(area->frameCount(), 2);
+        w.command(QStringLiteral("window.arrange.floatAllInWindows"))->trigger();
         QCOMPARE(area->frameCount(), 0);
         QList<QPoint> corners;
         for (int i = 0; i < tabs->count(); ++i) {
@@ -21649,6 +21655,7 @@ private slots:
             QVERIFY(!tabs->isTabVisible(i));
             corners << area->floatingFrame(w.canvasAt(i))->pos();
         }
+        std::ranges::sort(corners, {}, &QPoint::y); // le document actif est le dernier
         QVERIFY(corners[0] != corners[1] && corners[1] != corners[2]);
         QVERIFY(corners[1].x() > corners[0].x() && corners[1].y() > corners[0].y());
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) w.grab().save(out + QStringLiteral("/disposition-cascade.png"));
@@ -24438,7 +24445,11 @@ private slots:
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         CanvasWidget* a = w.newDocument(2000, 1000, true);
-        QVERIFY(!w.command(QStringLiteral("window.arrange.matchZoom"))->isEnabled()); // un seul document
+        for (const char* id : {"matchZoom", "matchLocation", "matchRotation", "matchAll"}) // dès un document (PhotoCraft #16890)
+            QVERIFY(w.command(QStringLiteral("window.arrange.") + QLatin1String(id))->isEnabled());
+        const double alone = a->zoom();
+        w.command(QStringLiteral("window.arrange.matchAll"))->trigger();
+        QCOMPARE(a->zoom(), alone);
         CanvasWidget* b = w.newDocument(4000, 500, true);
         QTRY_VERIFY(b->width() > 100);
         QVERIFY(w.command(QStringLiteral("window.arrange.matchAll"))->isEnabled());
@@ -29830,7 +29841,8 @@ private slots:
             cmd->trigger();
             second = w.currentCanvas();
         }
-        // Juste après la première, à 100 %, la première garde son zoom ; flottante si la première flotte (PhotoCraft)
+        // Juste après la première, à 100 %, la première garde son zoom ; un onglet de la même fenêtre si la première flotte
+        // (PhotoCraft #28420)
         {
             CanvasWidget* other = w.newDocument(60, 40, true);
             auto* area = w.findChild<DocumentArea*>();
@@ -29842,10 +29854,28 @@ private slots:
             QTRY_COMPARE(third->zoom(), 1.0);
             QCOMPARE(first->zoom(), 3.0);
             w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
-            QCOMPARE(area->floatingFrame(third)->size(), QSize(256, 160)); // 80 × 50 agrandi au minimum
+            QCOMPARE(third->size(), QSize(256, 160) + third->chromeSize()); // 80 × 50 agrandi au minimum
+            third->zoomTo(3, {});
+            third->setViewAngle(20);
+            QWidget* frame = area->floatingFrame(third);
+            const QRect before = frame->geometry();
+            const QSize canvas = third->size();
             cmd->trigger();
             CanvasWidget* fourth = w.currentCanvas();
-            QVERIFY(fourth != third && area->isFloating(fourth));
+            QVERIFY(fourth != third && w.canvasAt(2) == fourth);
+            QCOMPARE(area->floatingFrame(fourth), frame);
+            QCOMPARE(area->floatingFrame(third), frame);
+            QCOMPARE(frame->findChild<QTabWidget*>(QStringLiteral("floatingTabs"))->count(), 2);
+            QTRY_VERIFY(fourth->isVisible() && !third->isVisible());
+            QTRY_COMPARE(fourth->zoom(), 1.0);
+            QCOMPARE(third->zoom(), 3.0);
+            QCOMPARE(fourth->viewAngle(), 0.0);
+            QVERIFY((fourth->toDoc(QPointF(fourth->rect().center()) - QPointF(8, 8)) - QPointF(40, 25)).manhattanLength() < 12); // centrée
+            // La fenêtre reste en place et s'agrandit de sa rangée d'onglets : l'image garde sa place
+            QCOMPARE(frame->pos(), before.topLeft());
+            QCOMPARE(frame->width(), before.width());
+            QVERIFY(frame->height() > before.height());
+            QTRY_COMPARE(fourth->size(), canvas);
             QVERIFY(w.closeDocumentView(fourth) && w.closeDocumentView(third) && w.closeDocumentView(other));
             area->tabs()->setCurrentIndex(1);
         }
@@ -43080,6 +43110,243 @@ private slots:
         QVERIFY(canvas->isEditingText());
         QVERIFY(held() != mover);
         QTest::keyClick(canvas, Qt::Key_Escape);
+    }
+
+    // Une fenêtre flottante tient plusieurs documents : rangée d'onglets dès le deuxième (PhotoCraft #19797, #20664), dépôt
+    // d'un onglet ou d'une fenêtre sur sa barre de titre ou sa rangée, fermeture, zoom
+    void floatingWindowTabs()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        QTabWidget* tabs = area->tabs();
+        const auto run = [&](const char* id) {
+            w.command(QStringLiteral("window.arrange.") + QLatin1String(id))->trigger();
+            QApplication::processEvents();
+        };
+        const auto pane = [&](QWidget* view) { return area->floatingFrame(view)->findChild<QTabWidget*>(QStringLiteral("floatingTabs")); };
+        CanvasWidget* a = w.newDocument(400, 300, true);
+        run("floatInWindow");
+        QWidget* frame = area->floatingFrame(a);
+        QVERIFY(frame);
+        const int height = frame->height();
+        const QSize canvas = a->size();
+        QVERIFY(pane(a)->tabBar()->isHidden()); // un document : pas de rangée
+
+        // Un nouveau document rejoint la fenêtre du document actif, qui s'agrandit de la rangée ; il est montré
+        CanvasWidget* b = w.newDocument(200, 200, true);
+        QCOMPARE(area->floatingFrame(b), frame);
+        QCOMPARE(w.currentCanvas(), b);
+        QTRY_VERIFY(b->isVisible() && !a->isVisible() && pane(a)->tabBar()->isVisible());
+        QCOMPARE(frame->height(), height + pane(a)->tabBar()->height());
+        QCOMPARE(b->size(), canvas);
+        auto* title = frame->findChild<QWidget*>(QStringLiteral("floatingTitle"))->findChild<QLabel*>();
+        QVERIFY(title->text().startsWith(b->session()->title()));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) w.grab().save(out + QStringLiteral("/fenetre-onglets.png"));
+        // Un onglet de la rangée, ou Ctrl+Tab, montre son document
+        QTest::mouseClick(pane(a)->tabBar(), Qt::LeftButton, {}, pane(a)->tabBar()->tabRect(0).center());
+        QCOMPARE(w.currentCanvas(), a);
+        QVERIFY(a->isVisible() && title->text().startsWith(a->session()->title()));
+        tabs->setCurrentIndex(area->indexOf(b));
+        QVERIFY(b->isVisible() && !a->isVisible());
+        // Grands onglets : la fenêtre suit la hauteur de la rangée, et revient
+        const int row = pane(a)->tabBar()->height();
+        area->setLargeTabs(true);
+        QTRY_VERIFY(pane(a)->tabBar()->height() > row);
+        QCOMPARE(frame->height(), height + pane(a)->tabBar()->height());
+        area->setLargeTabs(false);
+        QTRY_COMPARE(pane(a)->tabBar()->height(), row);
+        QCOMPARE(frame->height(), height + row);
+        // « Le zoom redimensionne les fenêtres » : la fenêtre enroule l'image de la vue montrée, sa rangée en plus
+        const QSize before = frame->size();
+        w.findChild<QAction*>(QStringLiteral("zoomInInverted"))->trigger();
+        QTRY_COMPARE(b->size(), b->displayedDocumentSize());
+        QVERIFY(b->zoom() > 1);
+        frame->resize(before);
+        // Fermer : la fenêtre montre et rend actif l'autre document, et rétrécit de sa rangée
+        area->findChild<QToolButton*>(QStringLiteral("floatingClose"))->click();
+        QCOMPARE(tabs->count(), 1);
+        QCOMPARE(w.currentCanvas(), a);
+        QTRY_VERIFY(a->isVisible());
+        QCOMPARE(frame->height(), height);
+
+        // Glisser
+        const auto send = [](QWidget* to, QEvent::Type type, QPoint global) {
+            QMouseEvent e(type, to->mapFromGlobal(global), global, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(to, &e);
+        };
+        const auto drag = [&](QWidget* on, QPoint from, QPoint to) {
+            send(on, QEvent::MouseButtonPress, from);
+            for (int i = 1; i <= 10; ++i) send(on, QEvent::MouseMove, from + (to - from) * i / 10);
+            send(on, QEvent::MouseButtonRelease, to);
+            QCoreApplication::processEvents();
+        };
+        const auto tabAt = [](QTabWidget* t, int i) { return t->tabBar()->mapToGlobal(t->tabBar()->tabRect(i).center()); };
+        const QPoint grip(30, 8);
+        const auto titleAt = [&](QWidget* view) { return area->floatingFrame(view)->mapToGlobal(grip); };
+        const auto grab = [&](QWidget* view) { return area->floatingFrame(view)->childAt(grip); };
+        run("consolidateAllToTabs");
+        b = w.newDocument(210, 200, true);
+        CanvasWidget *c = w.newDocument(220, 200, true), *d = w.newDocument(230, 200, true);
+        tabs->setCurrentIndex(0);
+        run("floatInWindow");
+        area->floatingFrame(a)->setGeometry(300, 200, 640, 360); // large : la rangée ne défile pas
+        // Un onglet de la barre sur la barre de titre : à la fin, montré
+        drag(tabs->tabBar(), tabAt(tabs, area->indexOf(b)), titleAt(a));
+        QCOMPARE(area->floatingFrame(b), area->floatingFrame(a));
+        QCOMPARE(pane(a)->indexOf(b), 1);
+        QCOMPARE(w.currentCanvas(), b);
+        QVERIFY(!tabs->isTabVisible(area->indexOf(b)));
+        // Sur la rangée : à la place du pointeur
+        drag(tabs->tabBar(), tabAt(tabs, area->indexOf(c)), pane(a)->tabBar()->mapToGlobal(QPoint(4, 8)));
+        QCOMPARE(pane(a)->indexOf(c), 0);
+        QCOMPARE(pane(a)->count(), 3);
+        QCOMPARE(w.currentCanvas(), c);
+        // Le dernier onglet ancré qui sort de la barre : une fenêtre à lui ; lâchée sur l'autre, elle s'y joint
+        drag(tabs->tabBar(), tabAt(tabs, area->indexOf(d)), area->mapToGlobal(QPoint(60, 100)));
+        QVERIFY(area->isFloating(d) && area->floatingFrame(d) != area->floatingFrame(a));
+        QVERIFY(!w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled()); // plus rien d'ancré
+        drag(grab(d), titleAt(d), titleAt(a));
+        QCOMPARE(area->floatingFrame(d), area->floatingFrame(a));
+        QCOMPARE(pane(a)->indexOf(d), 3);
+        QCOMPARE(w.currentCanvas(), d);
+        // Un onglet hors de sa rangée : sa propre fenêtre, les autres restent
+        drag(pane(a)->tabBar(), tabAt(pane(a), 1), area->mapToGlobal(QPoint(700, 500)));
+        QVERIFY(area->floatingFrame(a) != area->floatingFrame(b));
+        QCOMPARE(pane(b)->count(), 3);
+        QCOMPARE(pane(a)->count(), 1);
+        QCOMPARE(w.currentCanvas(), a);
+        // La fenêtre à onglets lâchée sur celle-ci les y met tous, dans leur ordre, son document montré actif
+        tabs->setCurrentIndex(area->indexOf(b));
+        drag(grab(b), titleAt(b), titleAt(a));
+        QCOMPARE(pane(a)->count(), 4);
+        QVERIFY(pane(a)->widget(0) == a && pane(a)->widget(1) == c && pane(a)->widget(2) == b && pane(a)->widget(3) == d);
+        QCOMPARE(w.currentCanvas(), b);
+        QVERIFY(b->isVisible() && !d->isVisible());
+        // Cascade garde la taille de la fenêtre à onglets ; Mosaïque, qui n'a pas une fenêtre par document, ancre
+        const QSize size = area->floatingFrame(a)->size();
+        run("cascade");
+        QCOMPARE(area->floatingFrame(a)->geometry(), QRect(QPoint(0, 0), size));
+        run("floatAllInWindows");
+        QCOMPARE(area->floatingCount(), 4);
+        for (CanvasWidget* v : {a, b, c, d}) QCOMPARE(pane(v)->count(), 1);
+        drag(grab(c), titleAt(c), area->floatingFrame(b)->mapToGlobal(QPoint(60, 8)));
+        run("tile");
+        QCOMPARE(area->floatingCount(), 0);
+        QCOMPARE(area->frameCount(), 4);
+        // Depuis une fenêtre à onglets, les vignettes se partagent les documents en parts égales (PhotoCraft, split_into)
+        run("floatAllInWindows");
+        tabs->setCurrentIndex(area->indexOf(a));
+        for (CanvasWidget* v : {b, c}) drag(grab(v), titleAt(v), area->floatingFrame(a)->mapToGlobal(QPoint(300, 8)));
+        QCOMPARE(pane(a)->count(), 3);
+        run("twoUpVertical");
+        const auto frames = area->findChildren<QTabWidget*>(QStringLiteral("documentFrame"));
+        QCOMPARE(frames.size(), 2);
+        for (QTabWidget* f : frames) QCOMPARE(f->count(), 2);
+        // Lâchée sur la barre principale, une fenêtre à onglets s'y range entière
+        run("consolidateAllToTabs");
+        tabs->setCurrentIndex(0);
+        run("floatInWindow");
+        auto* first = w.canvasAt(0);
+        auto* second = w.canvasAt(1);
+        drag(tabs->tabBar(), tabAt(tabs, 1), titleAt(first));
+        QCOMPARE(pane(first)->count(), 2);
+        area->floatingFrame(first)->move(500, 300);
+        drag(grab(first), titleAt(first), tabAt(tabs, 3));
+        QCOMPARE(area->floatingCount(), 0);
+        QCOMPARE(w.currentCanvas(), second);
+        QCOMPARE(area->indexOf(second), area->indexOf(first) + 1);
+        run("consolidateAllToTabs");
+        QCOMPARE(area->frameCount(), 0);
+        for (int i = 0; i < tabs->count(); ++i) QVERIFY(tabs->isTabVisible(i));
+    }
+
+    // Toutes les fenêtres flottantes et Cascade (PhotoCraft #16892, #28370) : 11 à droite et 24 vers le bas, chaque fenêtre à
+    // la taille de son document ; Mosaïque garde flottantes des fenêtres d'un document (#16887) ; commandes grisées (#16890)
+    void floatCascadeTile()
+    {
+        MainWindow w;
+        w.resize(1700, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        const auto cmd = [&](const char* id) { return w.command(QStringLiteral("window.arrange.") + QLatin1String(id)); };
+        const auto run = [&](const char* id) {
+            cmd(id)->trigger();
+            QApplication::processEvents();
+        };
+        const QSize sizes[] = {{400, 300}, {300, 400}, {500, 250}, {200, 200}, {640, 480}, {256, 512}};
+        std::vector<CanvasWidget*> docs;
+        for (const QSize s : sizes) docs.push_back(w.newDocument(s.width(), s.height(), true));
+        QVERIFY(!cmd("cascade")->isEnabled() && cmd("consolidateAllToTabs")->isEnabled() && cmd("sixUp")->isEnabled());
+        area->tabs()->setCurrentIndex(0);
+        // Fenêtre flottante : le document entier à son zoom ; la barre d'onglets passe à son dernier document
+        run("floatInWindow");
+        QVERIFY(cmd("cascade")->isEnabled() && cmd("floatInWindow")->isEnabled());
+        QCOMPARE(w.currentCanvas(), docs[0]);
+        QCOMPARE(docs[0]->zoom(), 1.0);
+        QTRY_COMPARE(docs[0]->size(), QSize(400, 300) + docs[0]->chromeSize());
+        for (size_t i = 1; i < docs.size(); ++i) QCOMPARE(docs[i]->isVisible(), i == 5);
+        // Cascade avec une seule fenêtre : elle revient en haut à gauche, sous la barre d'onglets, sans changer de taille
+        const QRect placed = area->floatingFrame(docs[0])->geometry();
+        QCOMPARE(placed.topLeft(), QPoint(0, area->tabs()->tabBar()->height()));
+        area->floatingFrame(docs[0])->move(90, 200);
+        run("cascade");
+        QCOMPARE(area->floatingFrame(docs[0])->geometry(), placed);
+        QCOMPARE(area->floatingCount(), 1);
+
+        // Toutes : dans l'ordre des onglets, la fenêtre active en dernier
+        const auto rects = [&] {
+            QList<QRect> out;
+            for (const int i : {1, 2, 3, 4, 5, 0}) out << area->floatingFrame(docs[static_cast<size_t>(i)])->geometry();
+            return out;
+        };
+        run("floatAllInWindows");
+        const QList<QRect> floated = rects();
+        QCOMPARE(floated[0].topLeft(), QPoint(0, 0));
+        for (int i = 0; i < 6; ++i) QVERIFY(QRect(QPoint(0, 0), area->size()).contains(floated[i]));
+        for (int i = 1; i < 6; ++i) QCOMPARE(floated[i].topLeft() - floated[i - 1].topLeft(), QPoint(11, 24));
+        QTRY_COMPARE(docs[4]->size(), QSize(640, 480) + docs[4]->chromeSize());
+        QVERIFY(!cmd("floatInWindow")->isEnabled());
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) w.grab().save(out + QStringLiteral("/flottantes.png"));
+        run("cascade");
+        QCOMPARE(rects(), floated);
+
+        // Mosaïque, une ou deux fois : une case de la grille chacune, colonne par colonne, l'active en bas à droite
+        run("tile");
+        run("tile");
+        const QList<QRect> tiled = rects();
+        QCOMPARE(area->floatingCount(), 6);
+        QCOMPARE(area->frameCount(), 0);
+        for (int i = 0; i < 6; ++i) QCOMPARE(tiled[i].topLeft(), QPoint(area->width() * (i / 2) / 3, area->height() * (i % 2) / 2));
+        QCOMPARE(tiled[5].bottomRight(), area->rect().bottomRight());
+        QCOMPARE(w.currentCanvas(), docs[0]);
+        // Cascade rend les tailles d'avant Mosaïque, sauf à une fenêtre redimensionnée depuis
+        area->floatingFrame(docs[2])->resize(tiled[1].size() + QSize(30, 20));
+        run("cascade");
+        const QList<QRect> back = rects();
+        for (int i = 0; i < 6; ++i) QCOMPARE(back[i].size(), i == 1 ? tiled[1].size() + QSize(30, 20) : floated[i].size());
+        // Une taille de mosaïque redonnée à la main reste : elle n'est rendue qu'une fois
+        area->floatingFrame(docs[1])->resize(tiled[0].size());
+        run("cascade");
+        QCOMPARE(rects()[0].size(), tiled[0].size());
+
+        // Une fenêtre suivante qui sortirait de la zone repart du bord, axe par axe
+        const QRect zone(10, 20, 500, 300);
+        QCOMPARE(DocumentArea::cascadeAt({10, 20}, {200, 100}, zone, {11, 24}), QPoint(21, 44));
+        QCOMPARE(DocumentArea::cascadeAt({300, 44}, {200, 100}, zone, {11, 24}), QPoint(10, 68));
+        QCOMPARE(DocumentArea::cascadeAt({299, 200}, {200, 100}, zone, {11, 24}), QPoint(310, 20));
+
+        // Deux vues d'un document : 2 vignettes dès la deuxième
+        run("consolidateAllToTabs");
+        QVERIFY(!cmd("cascade")->isEnabled());
+        while (area->count() > 1) QVERIFY(w.closeDocumentView(w.canvasAt(area->count() - 1)));
+        QVERIFY(!cmd("twoUpVertical")->isEnabled());
+        run("newWindowForDocument");
+        QVERIFY(cmd("twoUpVertical")->isEnabled());
     }
 
     // Tout flotter : le document actif le reste, au premier plan et au bout de l'escalier, même s'il flottait déjà (PhotoCraft #28371)

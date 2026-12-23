@@ -1219,10 +1219,12 @@ void MainWindow::createDocks()
     // Zone centrale de l'espace de travail, également accessible sans document par Échap depuis l'accueil.
     area_ = new DocumentArea;
     tabs_ = area_->tabs();
-    area_->imageSize = [](const QWidget* view) {
-        const img::Document& d = static_cast<const CanvasWidget*>(view)->session()->doc();
-        return QSize(d.width(), d.height());
+    area_->viewSize = [](const QWidget* view) {
+        const auto* canvas = static_cast<const CanvasWidget*>(view);
+        const img::Document& d = canvas->session()->doc();
+        return DocumentArea::ViewSize{QSizeF(d.width(), d.height()), canvas->placedZoom(), canvas->chromeSize()};
     };
+    area_->documentOf = [](const QWidget* view) -> const void* { return static_cast<const CanvasWidget*>(view)->session(); };
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         const int index = tabs_->tabBar()->tabAt(pos);
@@ -3474,11 +3476,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("window.arrange.newWindowForDocument"), {[this] {
                  CanvasWidget* c = currentCanvas();
                  if (!c) return;
-                 // Juste après la première, à 100 % ; dans sa propre fenêtre si la première flotte (PhotoCraft)
+                 // Un onglet juste après la première, dans le même cadre ou la même fenêtre flottante, à 100 % (PhotoCraft
+                 // #28420)
                  CanvasWidget* view = addCanvas(c->session(), c);
                  view->openAtActualSize();
-                 if (area_->isFloating(c)) area_->floatDocument(view);
-                 view->setViewAngle(c->viewAngle());
                  view->setViewColor(c->viewColor());
                  updateActions();
              }});
@@ -3918,7 +3919,7 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
 void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
 {
     QWidget* top = area_->floatingFrame(canvas);
-    if (!top || !top->isVisible()) {
+    if (!top || !top->isVisible() || !canvas->isVisibleTo(top)) { // ou sous un autre onglet de sa fenêtre
         fill ? canvas->fillScreen() : canvas->fitToWindow();
         return;
     }
@@ -3947,7 +3948,7 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
 void MainWindow::fitWindowToZoom(CanvasWidget* canvas)
 {
     QWidget* top = area_->floatingFrame(canvas);
-    if (!top || !top->isVisible()) return; // onglet de la fenêtre principale : comme Photoshop, rien ne change
+    if (!top || !top->isVisible() || !canvas->isVisibleTo(top)) return; // onglet de la fenêtre principale : comme Photoshop, rien ne change
     const QSize want = canvas->displayedDocumentSize();
     QSize size = top->size() + (want - canvas->size());
     size = size.boundedTo(area_->size());
@@ -6249,8 +6250,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         colorsChanged();
     });
     canvas->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(session)));
-    area_->addDocument(canvas, after);
-    if (!prefs_.openAsTabs && !after) area_->floatDocument(canvas); // les documents déjà ouverts restent où ils sont (PhotoCraft)
+    area_->addDocument(canvas, after, !prefs_.openAsTabs && !after); // les documents déjà ouverts restent où ils sont (PhotoCraft)
     for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // « :1 », « :2 » dès la deuxième
     resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul
     return canvas;
@@ -13636,9 +13636,9 @@ void MainWindow::updateActions()
             a->setEnabled(tabs_->count() >= frames);
         }
     }
-    commands_[QStringLiteral("window.arrange.floatInWindow")]->setEnabled(s && !area_->isFloating(currentCanvas()));
-    for (const char* id : {"window.arrange.matchZoom", "window.arrange.matchLocation", "window.arrange.matchRotation", "window.arrange.matchAll"})
-        commands_[QLatin1String(id)]->setEnabled(tabs_->count() > 1);
+    // Cascade demande une fenêtre flottante, Fenêtre flottante une vue ancrée ; les autres, un document (PhotoCraft #16890)
+    commands_[QStringLiteral("window.arrange.cascade")]->setEnabled(area_->floatingCount() > 0);
+    commands_[QStringLiteral("window.arrange.floatInWindow")]->setEnabled(tabs_->count() > area_->floatingCount());
     const bool selected = s && s->doc().hasSelection();
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
     // Comme dans Photoshop : couper, copier et effacer demandent une sélection
@@ -14476,9 +14476,8 @@ Session* MainWindow::layerDropTarget(QPoint pos) const
     Session* target = nullptr;
     for (QWidget* w = childAt(pos); w && !target; w = w->parentWidget()) {
         if (auto* c = qobject_cast<CanvasWidget*>(w)) target = c->session();
-        else if (auto* bar = qobject_cast<QTabBar*>(w); bar && bar == tabs_->tabBar())
-            if (const int k = bar->tabAt(bar->mapFrom(this, pos)); k >= 0)
-                if (CanvasWidget* c = canvasAt(k)) target = c->session();
+        else if (auto* bar = qobject_cast<QTabBar*>(w))
+            if (auto* c = static_cast<CanvasWidget*>(area_->viewOfTab(bar, bar->tabAt(bar->mapFrom(this, pos))))) target = c->session();
     }
     return target && target != active->session() ? target : nullptr;
 }
@@ -16453,7 +16452,7 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems()
     cmd("file.closeOthers");
     v.push_back({});
     cmd("window.arrange.floatInWindow", tr("Déplacer vers une nouvelle fenêtre"));
-    cmd("window.arrange.consolidateAllToTabs");
+    v.push_back({QStringLiteral("window.arrange.consolidateAllToTabs"), QString(), {}, tabs_->count() > 1});
     v.push_back({});
     cmd("file.new", tr("Nouveau document"));
     cmd("file.open", tr("Ouvrir un document"));
