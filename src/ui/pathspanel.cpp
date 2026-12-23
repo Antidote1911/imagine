@@ -223,12 +223,10 @@ void PathsPanel::rebuild()
     updateButtons();
 }
 
-// Le tracé visé devient une étape : par son nom, le tracé de travail et celui du calque à part
+// Le tracé visé devient une étape
 void PathsPanel::recordPath(int index) const
 {
-    const auto& paths = session_->paths();
-    const bool named = index >= 0 && !paths[static_cast<size_t>(index)].work;
-    recorder::add({.kind = recorder::Kind::SelectPath, .v = {index >= 0 ? 0.0 : index == Session::kLayerPath ? 2.0 : 1.0}, .text = named ? paths[static_cast<size_t>(index)].name : std::string()});
+    recorder::add(recorder::pathChoice(session_->doc(), index));
 }
 
 void PathsPanel::recordActive() const { recordPath(session_->activePath()); }

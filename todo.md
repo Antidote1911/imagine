@@ -6547,7 +6547,7 @@ la 0.37.0.
 - [x] Masque vectoriel : clics sur la vignette et le lien, remplissage masqué par le tracé actif, série 216.
 - [x] Magnétisme à la sélection en cours, série 216.
 - [x] Filtre Camera Raw : courbe de transfert du document (ProPhoto, Adobe RVB, linéaire), série 217.
-- [ ] Tracé de travail non choisi : il devient le tracé choisi dès qu'on le modifie ; PhotoCraft le laisse non choisi.
+- [x] Tracé de travail non choisi : les outils de tracé le modifient sans le choisir, les commandes le visent quand même, série 219.
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
       clavier pilotés, pression du stylet, `ui.set`.

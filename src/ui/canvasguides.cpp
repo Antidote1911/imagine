@@ -277,7 +277,7 @@ bool CanvasWidget::snapSkips(int layer) const
     if (drag_ == Drag::ShapeBox) return doc.isSelected(layer);
     // Sélection de tracé : ni la forme déplacée, ni les calques entièrement verrouillés (PhotoCraft #20769)
     if (drag_ == Drag::PathEdit && selectingComponents())
-        return (session_->activePath() == Session::kLayerPath && layer == doc.activeOrNone()) || (doc.layer(layer).allLocks() & img::LockAll);
+        return (session_->editedPath() == Session::kLayerPath && layer == doc.activeOrNone()) || (doc.layer(layer).allLocks() & img::LockAll);
     return false;
 }
 
@@ -664,7 +664,7 @@ void CanvasWidget::pathAlignmentGuides(const img::Path& path, bool editing)
             }
         } else include(box);
     }
-    if (bounds) showAlignmentGuides(*bounds, editing && session_->activePath() == Session::kLayerPath, std::move(targets));
+    if (bounds) showAlignmentGuides(*bounds, editing && session_->editedPath() == Session::kLayerPath, std::move(targets));
     else smartGuides_.clear();
 }
 

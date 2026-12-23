@@ -2283,7 +2283,7 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         if (precise) return paintcursors::cross(ratio);
         const bool removes = tool == Tool::DeleteAnchorPoint;
         if (ctrl) return paintcursors::arrow(false, ratio);
-        const img::Path* work = shownWork(mods_);
+        const img::Path* work = otherPath(mods_);
         if (!currentPath() && !work) return paintcursors::arrow(removes, ratio);
         int part = hover_ && drag_ == Drag::None ? pathHit(lastPos_, false).part : -1;
         if (part < 0 && work && hover_ && drag_ == Drag::None) part = pathHit(*work, lastPos_, false).part;
@@ -2452,6 +2452,10 @@ void CanvasWidget::toolChanged()
     shapeBoxCancel();
     textPathCancel();
     lentPathCancel();
+    if (!ToolState::pathTool(tools_->tool) && session_->editedPath() != session_->activePath()) {
+        pathSel_.clear();
+        session_->editPath(-1);
+    }
     if (tools_->tool != anchorsHiddenTool_) anchorsHidden_ = -1;
     session_->endNudges();
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
@@ -4910,13 +4914,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::PathMarquee: {
         currentDoc_ = toDoc(pos);
         const QRectF box = QRectF(pressDoc_, currentDoc_).normalized();
-        pathSel_ = pathMarqueeBase_;
-        if (const img::Path* p = currentPath())
-            for (int si = 0; si < static_cast<int>(p->subpaths.size()); ++si) {
-                const auto& knots = p->subpaths[static_cast<size_t>(si)].knots;
-                for (int ki = 0; ki < static_cast<int>(knots.size()); ++ki)
-                    if (const img::PathPoint& a = knots[static_cast<size_t>(ki)].anchor; box.contains(QPointF(a.x, a.y))) pathSel_.insert({si, ki});
-            }
+        aimMarquee(box);
         update();
         break;
     }
@@ -6568,17 +6566,17 @@ std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools
 bool CanvasWidget::pathTransformTarget() const
 {
     if (tools_->tool != Tool::PathSelection && tools_->tool != Tool::DirectSelection) return false;
-    const int active = session_->activePath();
+    const int active = session_->targetPath();
     // Le tracé du calque actif se transforme avec le calque, sauf quand des points y sont choisis (#16902)
-    const bool points = tools_->tool == Tool::DirectSelection && !pathSegment_ && !pathSel_.empty();
+    const bool points = tools_->tool == Tool::DirectSelection && active == session_->editedPath() && !pathSegment_ && !pathSel_.empty();
     const img::Path* p = active >= 0 || (active == Session::kLayerPath && points) ? session_->pathAt(active) : nullptr;
     return p && showTargetPath_ && p->controlBounds().has_value();
 }
 
 std::vector<std::pair<int, int>> CanvasWidget::pathTransformKnots() const
 {
-    if (tools_->tool != Tool::DirectSelection || pathSegment_ || !pathTransformTarget()) return {};
-    const img::Path* p = session_->pathAt(session_->activePath());
+    if (tools_->tool != Tool::DirectSelection || pathSegment_ || !pathTransformTarget() || session_->targetPath() != session_->editedPath()) return {};
+    const img::Path* p = currentPath();
     for (const auto& [s, k] : pathSel_)
         if (s < 0 || k < 0 || s >= static_cast<int>(p->subpaths.size()) || k >= static_cast<int>(p->subpaths[static_cast<size_t>(s)].knots.size())) return {};
     return {pathSel_.begin(), pathSel_.end()};
@@ -6586,7 +6584,7 @@ std::vector<std::pair<int, int>> CanvasWidget::pathTransformKnots() const
 
 std::optional<std::array<double, 4>> CanvasWidget::pathTransformFrame() const
 {
-    const img::Path* p = session_->pathAt(session_->activePath());
+    const img::Path* p = session_->pathAt(session_->targetPath());
     const auto knots = pathTransformKnots();
     if (!p || knots.empty()) return p ? p->controlBounds() : std::nullopt;
     const auto cb = img::pickKnots(*p, knots).controlBounds();
@@ -6667,7 +6665,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
     if (polygon_) cancelPolygon();
     // Transformation libre du tracé : la boîte encadre ses ancrages et ses tangentes (un tracé droit garde un pixel)
     if (!placement && !outline && (path || pathTransformTarget())) {
-        const int active = session_->activePath();
+        const int active = session_->targetPath();
         const img::Path* p = session_->pathAt(active);
         const auto knots = path ? std::vector<std::pair<int, int>>{} : pathTransformKnots();
         const auto cb = !p ? std::nullopt : path ? p->controlBounds() : pathTransformFrame();
@@ -7890,7 +7888,7 @@ bool CanvasWidget::event(QEvent* e)
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
              componentArrow(static_cast<QKeyEvent*>(e))) ||
-            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(targetPath()))) ||
+            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(session_->targetPath()))) ||
             ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && (!pathSel_.empty() || deletableTargetPath()))) {
             e->accept();
             return true;
@@ -7969,7 +7967,7 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
     if (tools_->tool == Tool::DirectSelection) {
         // Un segment seul ne choisit ses extrémités que pour le glisser. Les flèches visent les ancrages.
         if (pathSegment_) return true;
-        const int active = session_->activePath();
+        const int active = session_->editedPath();
         if (active == Session::kLayerPath) {
             const auto* l = session_->doc().activeLayer();
             if (!l || l->positionLocked() || l->pixelsLocked()) return true;
@@ -7994,7 +7992,7 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
         return true;
     }
     const auto parts = selectedComponents();
-    QString key = QStringLiteral("path/%1").arg(session_->activePath());
+    QString key = QStringLiteral("path/%1").arg(session_->editedPath());
     size_t count = 0;
     for (int i : parts) {
         if (i < 0 || i >= int(p->subpaths.size())) return false;
@@ -8495,7 +8493,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (e->key() == Qt::Key_Control) { // Sélection auto s'inverse : le survol aussi
         mods_.setFlag(Qt::ControlModifier, true);
         updateHoverOutline();
-        if (shownWork(mods_)) update(); // un outil de forme le montre tant qu'il prête la Sélection de tracé
+        if (otherPath(mods_)) update(); // un outil de forme le montre tant qu'il prête la Sélection de tracé
     }
     if ((e->key() == Qt::Key_Control || e->key() == Qt::Key_Alt) && drag_ == Drag::None)
         updateCursorShape(); // loupe + ou − selon les touches tenues
@@ -8588,9 +8586,9 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None && !polygon_) {
         // Ctrl + Entrée : le tracé choisi devient la sélection
         // qui, comme dans Photoshop, n'est alors plus choisi ni montré
-        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier) && session_->pathAt(targetPath())) {
+        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier) && session_->pathAt(session_->targetPath())) {
             endPath();
-            const int target = targetPath();
+            const int target = session_->targetPath();
             if (session_->selectionFromPath(target, 0, true, img::Mask::Op::Replace) && target != Session::kLayerPath) {
                 pathSel_.clear();
                 session_->forgetPath();
@@ -8604,7 +8602,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
             if (deleteSelectedPathParts()) return;
             if (deletableTargetPath()) {
-                const int target = targetPath();
+                const int target = session_->targetPath();
                 session_->deletePath(target, tr("Supprimer le tracé"));
                 update();
                 return;
@@ -8943,43 +8941,71 @@ bool CanvasWidget::straightenLayer(bool keepSize)
 
 img::Path* CanvasWidget::currentPath() const
 {
-    return session_->pathAt(session_->activePath());
+    return session_->pathAt(session_->editedPath());
 }
 
-// Le tracé que visent les touches : celui choisi, sinon le tracé de travail montré, sauf devant la forme du calque actif
-int CanvasWidget::targetPath() const
-{
-    const int active = session_->activePath();
-    const img::Layer* l = session_->doc().activeLayer();
-    return active == -1 && !(l && l->shape) ? session_->shownWorkPath() : active;
-}
-
-// Appui sur le tracé de travail montré sans être choisi : l'outil le modifie, il devient donc le tracé choisi. La Sélection de
-// tracé ne le vise que si rien d'autre ne l'est ; la Sélection directe et les outils de point, dès que leur appui manque le tracé
-// choisi ; une Plume, pour en reprendre un bout ou en changer les points (PhotoCraft target_path, direct_select::candidates)
-void CanvasWidget::takeWorkPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods)
+// Le tracé que l'appui modifie : le tracé choisi, ou le tracé de travail montré sans l'être, et qui ne le devient pas. La
+// Sélection de tracé ne le vise que si rien d'autre ne l'est ; la Sélection directe et les outils de point, dès que leur appui
+// manque le tracé choisi ; la Plume, pour en changer les points (PhotoCraft target_path, direct_select::candidates). Seul un bout
+// repris par la Plume le choisit : elle le dessine alors. Un appui dans le vide garde le tracé modifié.
+void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods)
 {
     if (penSub_ >= 0 || !showTargetPath_) return;
-    const bool only = tool == Tool::PathSelection && !direct;
-    const int work = only ? (targetPath() == session_->activePath() ? -1 : targetPath()) : session_->shownWorkPath(direct);
-    const img::Path* p = session_->pathAt(work);
-    if (!p) return;
+    const int active = session_->activePath(), target = session_->targetPath();
+    const bool aimed = session_->editedPath() != active, only = tool == Tool::PathSelection && !direct;
+    const int work = !only ? session_->shownWorkPath(direct) : target == active ? -1 : target;
+    const img::Path *p = session_->pathAt(work), *own = session_->pathAt(active);
+    const auto back = [&] {
+        if (!aimed) return;
+        pathSel_.clear();
+        session_->editPath(active);
+    };
     if (only) {
+        if (!p) return back();
         if (componentAt(*p, false, pos).part < 0) return;
     } else {
-        if (pathHit(pos, true).part >= 0) return;
+        if (aimed)
+            if (const int part = pathHit(pos, true).part; part == 1 || part == 2) return; // une tangente de ses points choisis
+        if (own && (aimed ? pathHit(*own, pos, false) : pathHit(pos, true)).part >= 0) return back();
+        if (!p) return;
         const PathGrab g = pathHit(*p, pos, false);
         if (g.part < 0) return;
         if (!direct && (tool == Tool::Pen || tool == Tool::FreeformPen)) {
             const img::Subpath& s = p->subpaths[static_cast<size_t>(g.sub)];
             const bool end = g.part == 0 && !s.closed && (g.knot == 0 || g.knot + 1 == static_cast<int>(s.knots.size()));
-            const bool resumes = end && !tools_->penShape && session_->activePath() == -1;
-            const bool edits = tool == Tool::Pen && !end && (tools_->autoAddDelete || (mods & Qt::AltModifier));
-            if (!resumes && !edits) return;
+            if (tool != Tool::Pen || end || (!tools_->autoAddDelete && !(mods & Qt::AltModifier))) {
+                // La Plume ne reprend un bout que du tracé choisi, ou de celui de travail si rien ne l'est ; la Plume libre, que
+                // du tracé de travail choisi (PhotoCraft resume_target, work_path_ends)
+                if (active != -1) return back();
+                if (tool == Tool::Pen && end && !tools_->penShape) session_->editPath(work);
+                return;
+            }
         }
     }
-    pathSel_.clear();
-    session_->setActivePath(work);
+    if (!aimed) pathSel_.clear();
+    session_->editPath(work);
+}
+
+// Rectangle de la Sélection directe : les points du premier tracé qui en a dedans, le tracé choisi puis celui de travail
+// (PhotoCraft marquee_selection)
+void CanvasWidget::aimMarquee(const QRectF& box)
+{
+    session_->editPath(pathMarqueeTarget_);
+    pathSel_ = pathMarqueeBase_;
+    for (const int index : {session_->activePath(), session_->shownWorkPath(true)}) {
+        const img::Path* p = session_->pathAt(index);
+        std::set<std::pair<int, int>> inside;
+        for (int si = 0; p && si < static_cast<int>(p->subpaths.size()); ++si) {
+            const auto& knots = p->subpaths[static_cast<size_t>(si)].knots;
+            for (int ki = 0; ki < static_cast<int>(knots.size()); ++ki)
+                if (const img::PathPoint& a = knots[static_cast<size_t>(ki)].anchor; box.contains(QPointF(a.x, a.y))) inside.insert({si, ki});
+        }
+        if (inside.empty()) continue;
+        if (index != pathMarqueeTarget_) pathSel_.clear();
+        session_->editPath(index);
+        pathSel_.merge(inside);
+        return;
+    }
 }
 
 // Partie du tracé choisi sous le pointeur : tangentes des points choisis (handles), ancrages, segments
@@ -9048,7 +9074,7 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
         return true;
     }
     if (escape && idleEscape()) return true; // la vue tournée, le plein écran et la sélection passent d'abord
-    if (tool == Tool::PathSelection && !pathSel_.empty() && (enter || saved)) {
+    if (tool == Tool::PathSelection && !pathSel_.empty() && session_->editedPath() == active && (enter || saved)) {
         if (enter && active >= 0) forget(); // Entrée oublie aussi le tracé
         pathSel_.clear();
         update();
@@ -9090,7 +9116,7 @@ bool CanvasWidget::idleEscape()
 CanvasWidget::PathGrab CanvasWidget::componentAt(QPointF pos) const
 {
     const img::Path* p = currentPath();
-    return p ? componentAt(*p, session_->activePath() == Session::kLayerPath, pos) : PathGrab{};
+    return p ? componentAt(*p, session_->editedPath() == Session::kLayerPath, pos) : PathGrab{};
 }
 
 CanvasWidget::PathGrab CanvasWidget::componentAt(const img::Path& p, bool layer, QPointF pos) const
@@ -9119,6 +9145,7 @@ void CanvasWidget::lentPathCancel()
     drag_ = Drag::None;
     pathLent_ = pathMoved_ = false;
     pathSel_.clear();
+    session_->editPath(-1);
     emit pathSelectionChanged();
     updateCursorShape();
     update();
@@ -9155,7 +9182,7 @@ std::optional<int> CanvasWidget::directMenuSubpath() const
     const img::Document& doc = session_->doc();
     const img::Layer* l = doc.activeLayer();
     const int active = session_->activePath();
-    if (doc.color.format.mode != img::ColorMode::Rgb || doc.color.format.sample != img::SampleType::U8 || active < 0 || !currentPath() || penSub_ >= 0) return std::nullopt;
+    if (doc.color.format.mode != img::ColorMode::Rgb || doc.color.format.sample != img::SampleType::U8 || active < 0 || session_->editedPath() != active || !currentPath() || penSub_ >= 0) return std::nullopt;
     if (!l || !l->hasPixels() || l->text || l->shape || l->smart || l->background || l->allLocks() || !doc.shown(doc.active())) return std::nullopt;
     if (pathSegment_ || pathSel_.empty()) return -1; // un segment choisi ne montre pas ses points
     const int sub = pathSel_.begin()->first;
@@ -9338,7 +9365,7 @@ bool CanvasWidget::arrangeSelectedSubpaths(int how)
 // le tracé d'un calque de forme reste.
 bool CanvasWidget::deletableTargetPath() const
 {
-    const int active = targetPath();
+    const int active = session_->targetPath();
     if (penSub_ >= 0 || !pathSel_.empty() || session_->isTransforming() || !showTargetPath_ || !session_->pathAt(active)) return false;
     const Tool t = tools_->tool;
     if (t == Tool::DirectSelection) return active >= 0 || !session_->doc().activeLayer()->shape;
@@ -9507,7 +9534,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
                                                          (mods & Qt::ControlModifier)) ||
                         (tool == Tool::PathSelection && !pathLent_ && (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)) == Qt::ControlModifier);
     anchorsHidden_ = -1;
-    takeWorkPath(pos, tool, direct, mods);
+    aimPath(pos, tool, direct, mods);
     img::Path* p = currentPath();
     if (p) pathStart_ = *p;
 
@@ -9515,7 +9542,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         // Hors des composants du tracé choisi : le calque de forme sous le pointeur devient actif, et son tracé avec lui
         // (prêtée à un outil de forme : seulement si l'appui tombe sur un de ses composants, pas dans un trou)
         const int hit = shapeLayerAt(docPos);
-        if (hit >= 0 && (hit != session_->doc().activeOrNone() || session_->activePath() != Session::kLayerPath) &&
+        if (hit >= 0 && (hit != session_->doc().activeOrNone() || session_->editedPath() != Session::kLayerPath) &&
             (!pathLent_ || componentAt(session_->doc().layer(hit).vmask->path, true, pos).part >= 0)) {
             pathSel_.clear();
             if (hit != session_->doc().activeOrNone()) session_->setActiveLayer(hit);
@@ -9530,8 +9557,9 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         if (g.part < 0) {
             // Clic dans le vide : plus aucun point choisi ; la Sélection directe commence un rectangle
             if (!(mods & Qt::ShiftModifier)) pathSel_.clear();
-            drag_ = tool == Tool::DirectSelection && p ? Drag::PathMarquee : tool == Tool::PathSelection && !direct ? Drag::PathClick : Drag::None;
+            drag_ = tool == Tool::DirectSelection && (p || session_->shownWorkPath(true) >= 0) ? Drag::PathMarquee : tool == Tool::PathSelection && !direct ? Drag::PathClick : Drag::None;
             pathMarqueeBase_ = pathSel_;
+            pathMarqueeTarget_ = session_->editedPath();
             currentDoc_ = docPos;
             update();
             return;
@@ -9837,7 +9865,7 @@ QPointF CanvasWidget::pathSelectionDelta(QPointF d, Qt::KeyboardModifiers mods) 
         else d.setX(0);
         return {std::round(d.x()), std::round(d.y())};
     }
-    const int active = session_->activePath();
+    const int active = session_->editedPath();
     bool whole = extras_.snap && !(mods & Qt::ControlModifier) && !pathSel_.empty();
     size_t knots = 0;
     for (const img::Subpath& sub : pathStart_.subpaths) knots += sub.knots.size();
@@ -9990,7 +10018,7 @@ const img::Path* CanvasWidget::penResumable() const
     if (penSub_ >= 0 || !showTargetPath_) return nullptr;
     const img::Path* p = currentPath();
     const img::Layer* l = session_->doc().activeLayer();
-    const bool shape = session_->activePath() == Session::kLayerPath && l && l->shape;
+    const bool shape = session_->editedPath() == Session::kLayerPath && l && l->shape;
     if (!p || shape != tools_->penShape || (shape && (l->pixelsLocked() || l->positionLocked()))) return nullptr;
     return p;
 }
@@ -9998,6 +10026,7 @@ const img::Path* CanvasWidget::penResumable() const
 // Reprend un sous-tracé par l'un de ses bouts ; par le début, il change de sens
 void CanvasWidget::penResume(img::Subpath& s, PathGrab g)
 {
+    session_->setActivePath(session_->editedPath()); // le tracé que la Plume dessine est choisi
     if (g.knot == 0 && s.knots.size() > 1) {
         std::reverse(s.knots.begin(), s.knots.end());
         for (img::Knot& k : s.knots) std::swap(k.in, k.out);
@@ -10233,6 +10262,7 @@ void CanvasWidget::pathRelease()
     pathMoved_ = false;
     if (std::exchange(pathLent_, false)) { // l'outil de forme ne garde pas de composant choisi
         pathSel_.clear();
+        session_->editPath(-1);
         emit pathSelectionChanged();
         updateCursorShape();
     }
@@ -10241,7 +10271,7 @@ void CanvasWidget::pathRelease()
 
 bool CanvasWidget::editingLiveShape() const
 {
-    if (session_->activePath() != Session::kLayerPath) return false;
+    if (session_->editedPath() != Session::kLayerPath) return false;
     const img::Layer* l = session_->doc().activeLayer();
     return l && l->shape && l->vmask && l->vmask->live; // le tracé peut être déjà en cours de glisser
 }
@@ -10403,11 +10433,12 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
     }
 }
 
-const img::Path* CanvasWidget::shownWork(Qt::KeyboardModifiers mods) const
+const img::Path* CanvasWidget::otherPath(Qt::KeyboardModifiers mods) const
 {
     if (!showTargetPath_ || session_->transformingPath() || session_->transformingSymmetry()) return nullptr;
     if (!ToolState::pathTool(tools_->tool) && !lendsPathSelection(mods)) return nullptr;
-    return session_->pathAt(session_->shownWorkPath());
+    const int active = session_->activePath();
+    return session_->pathAt(session_->editedPath() != active ? active : session_->shownWorkPath());
 }
 
 void CanvasWidget::paintPaths(QPainter& p)
@@ -10426,8 +10457,9 @@ void CanvasWidget::paintPaths(QPainter& p)
         }
         p.restore();
     }
-    if (const img::Path* work = shownWork(mods_)) {
-        // Le tracé de travail qui n'est pas choisi, avec un outil qui peut le modifier (PhotoCraft overlay shown_paths)
+    if (const img::Path* work = otherPath(mods_)) {
+        // Le tracé de travail qui n'est pas choisi, avec un outil qui peut le modifier (PhotoCraft overlay shown_paths) ; ou le
+        // tracé choisi, quand l'outil modifie celui de travail
         p.save();
         p.setRenderHint(QPainter::Antialiasing, true);
         const QColor color = theme::pathColor(tools_->pathColor);
@@ -10451,7 +10483,9 @@ void CanvasWidget::paintPaths(QPainter& p)
         }
         p.restore();
     }
-    const img::Path* path = currentPath();
+    // Un autre outil ne montre que le tracé choisi, pas les composants collés dans le tracé de travail
+    const bool edits = ToolState::pathTool(tools_->tool) || pathLent_ || lendsPathSelection(mods_);
+    const img::Path* path = edits ? currentPath() : session_->pathAt(session_->activePath());
     // Transformation libre du tracé : le tracé tel que la boîte le montre, sans ses points
     const img::Path transformed = pathTransformPreview();
     const bool pathTransforming = session_->transformingPath();
@@ -10505,7 +10539,7 @@ void CanvasWidget::paintPaths(QPainter& p)
             p.drawPolyline(poly);
         }
     }
-    if (path && tool && (anchorsHidden_ < 0 || anchorsHidden_ != session_->activePath())) {
+    if (path && tool && (anchorsHidden_ < 0 || anchorsHidden_ != session_->editedPath())) {
         p.setRenderHint(QPainter::Antialiasing, false);
         for (const PathGrab& g : penHandles()) { // la tangente du point précédent ; celles du dernier viennent avec les points choisis
             if (pathSel_.count({g.sub, g.knot})) continue;

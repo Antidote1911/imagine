@@ -101,15 +101,23 @@ void gradient(const img::FillContent& before, const img::FillContent& after, img
     if (on()) add(gradientOp(before, after, frame, parts));
 }
 
-void path(const img::Document& doc, const QString& label)
+Op pathChoice(const img::Document& doc, int index)
+{
+    const bool named = index >= 0 && !doc.paths[static_cast<size_t>(index)].work;
+    return {.kind = Kind::SelectPath, .v = {index >= 0 ? 0.0 : index == -1 ? 1.0 : 2.0}, .text = named ? doc.paths[static_cast<size_t>(index)].name : std::string()};
+}
+
+void path(const img::Document& doc, const QString& label, int index)
 {
     if (!target) return;
     const img::Layer* l = doc.activeLayer();
-    const bool saved = doc.activePath >= 0 && doc.activePath < static_cast<int>(doc.paths.size());
-    if (!saved && (doc.activePath >= 0 || doc.activePath == -1 || !l || !l->vmask)) return;
+    const bool saved = index >= 0 && index < static_cast<int>(doc.paths.size());
+    if (!saved && (index >= 0 || index == -1 || !l || !l->vmask)) return;
     if (!saved) return instead({img::atn::editPathOp(Op::LayerPath, {}, label.toStdString(), l->vmask->path)});
-    const img::NamedPath& p = doc.paths[static_cast<size_t>(doc.activePath)];
-    instead({img::atn::editPathOp(p.work ? Op::WorkPath : Op::SavedPath, p.work ? std::string() : p.name, label.toStdString(), p.path)});
+    const img::NamedPath& p = doc.paths[static_cast<size_t>(index)];
+    std::vector<Op> ops{img::atn::editPathOp(p.work ? Op::WorkPath : Op::SavedPath, p.work ? std::string() : p.name, label.toStdString(), p.path)};
+    if (index != doc.activePath) ops.push_back(pathChoice(doc, doc.activePath)); // rejouée, l'étape choisit le tracé : il ne l'était pas
+    instead(ops);
 }
 
 int ordinal(const img::Document& doc, int layer)

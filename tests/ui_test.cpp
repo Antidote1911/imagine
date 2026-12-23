@@ -14116,6 +14116,174 @@ private slots:
         QVERIFY(*s->pathAt(0) == kept);
     }
 
+    // Modifier le tracé de travail non choisi ne le choisit pas : le panneau Tracés garde son choix, et les commandes le visent
+    // quand même (PhotoCraft : direct_selection.target, à part de selected_path)
+    void workPathStaysUnchosen()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        w.tools().penShape = false;
+        w.tools().autoAddDelete = true;
+        auto* rows = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(rows);
+        const auto send = [&](QEvent::Type type, QPointF doc, Qt::KeyboardModifiers mods) {
+            const QPointF at = canvas->fromDoc(doc);
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = {}) {
+            send(QEvent::MouseButtonPress, from, mods);
+            send(QEvent::MouseMove, (from + to) / 2, mods);
+            send(QEvent::MouseMove, to, mods);
+            send(QEvent::MouseButtonRelease, to, mods);
+        };
+        const auto click = [&](QPointF at) {
+            send(QEvent::MouseButtonPress, at, {});
+            send(QEvent::MouseButtonRelease, at, {});
+        };
+        const auto square = [](double x, double y, double side, bool closed = true) {
+            img::Subpath sp;
+            sp.closed = closed;
+            sp.knots = {img::Knot::corner(x, y), img::Knot::corner(x + side, y), img::Knot::corner(x + side, y + side), img::Knot::corner(x, y + side)};
+            return sp;
+        };
+        const auto workIndex = [&] {
+            for (size_t i = 0; i < s->paths().size(); ++i)
+                if (s->paths()[i].work) return static_cast<int>(i);
+            return -1;
+        };
+        const auto work = [&]() -> img::Subpath& { return s->pathAt(workIndex())->subpaths.front(); };
+        const auto steps = [&] { return s->history().index(); };
+        const auto reset = [&](bool closed = true) {
+            s->setActivePath(-1);
+            s->drawingPath();
+            s->pathAt(workIndex())->subpaths = {square(100, 50, 100, closed)};
+            s->pathEdited(QStringLiteral("essai"));
+            s->setActivePath(-1);
+        };
+        const auto unchosen = [&] { return s->activePath() == -1 && !rows->list()->currentItem() && s->shownWorkPath() == workIndex(); };
+        // Chaque outil le modifie en un état, sans le choisir
+        reset();
+        w.setTool(Tool::PathSelection);
+        int before = steps();
+        drag({150, 100}, {165, 120});
+        QVERIFY(std::abs(work().knots[0].anchor.x - 115) < 0.01 && steps() == before + 1);
+        QVERIFY(unchosen());
+        QCOMPARE(canvas->selectedComponents(), std::vector<int>{0});
+        QTest::keyClick(canvas, Qt::Key_Right); // les flèches suivent les composants choisis
+        QVERIFY(std::abs(work().knots[0].anchor.x - 116) < 0.01 && unchosen());
+        reset();
+        w.setTool(Tool::DirectSelection);
+        before = steps();
+        drag({100, 50}, {90, 45});
+        QVERIFY(std::abs(work().knots[0].anchor.x - 90) < 0.01 && std::abs(work().knots[1].anchor.x - 200) < 0.01);
+        QVERIFY(steps() == before + 1 && unchosen());
+        drag({180, 30}, {220, 170}); // rectangle : les deux points de droite
+        QCOMPARE(canvas->pathSelection(), (std::set<std::pair<int, int>>{{0, 1}, {0, 2}}));
+        QVERIFY(unchosen());
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QVERIFY(workIndex() >= 0 && work().knots.size() == 2 && unchosen());
+        for (const Tool t : {Tool::AddAnchorPoint, Tool::Pen}) {
+            reset();
+            w.setTool(t);
+            click({150, 50});
+            QCOMPARE(work().knots.size(), size_t(5));
+            QVERIFY(unchosen());
+        }
+        reset();
+        w.setTool(Tool::Rectangle);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        drag({150, 100}, {165, 120}, Qt::ControlModifier);
+        QVERIFY(std::abs(work().knots[0].anchor.x - 115) < 0.01 && unchosen());
+        // Un bout repris par la Plume : elle le dessine, il est choisi
+        reset(false);
+        w.setTool(Tool::Pen);
+        click({100, 150});
+        QCOMPARE(s->activePath(), workIndex());
+        click({60, 200});
+        QCOMPARE(work().knots.size(), size_t(5));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        // Modifié puis quitté pour le vide : la Plume le remplace, comme tout tracé de travail non choisi
+        reset();
+        w.setTool(Tool::PathSelection);
+        drag({150, 100}, {165, 120});
+        w.setTool(Tool::Pen);
+        click({300, 200});
+        QVERIFY(s->paths().size() == 1 && work().knots.size() == 1);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        // Les commandes le visent : sélection, fond, masque vectoriel, transformation ; pas la forme personnalisée ni le
+        // masque d'un nouveau calque de remplissage, qui demandent un tracé choisi
+        reset();
+        w.setTool(Tool::PathSelection);
+        drag({150, 100}, {165, 120});
+        QVERIFY(unchosen());
+        QCOMPARE(s->targetPath(), workIndex());
+        QVERIFY(!w.command(QStringLiteral("edit.defineCustomShape"))->isEnabled());
+        const auto items = w.canvasContextItems({165, 120});
+        for (const QString& label : {QStringLiteral("Créer une sélection…"), QStringLiteral("Supprimer le tracé"), QStringLiteral("Remplir le sous-tracé…")}) {
+            const auto it = std::ranges::find_if(items, [&](const auto& one) { return one.label == label; });
+            QVERIFY2(it != items.end() && it->enabled, qPrintable(label));
+        }
+        QVERIFY(unchosen());
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Free));
+        QVERIFY(s->transformingPath());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!s->isTransforming() && unchosen());
+        s->addLayer();
+        QAction* mask = w.command(QStringLiteral("layer.vectorMask.currentPath"));
+        QVERIFY(mask->isEnabled());
+        mask->trigger();
+        QVERIFY(s->doc().activeLayer()->vmask && s->doc().activeLayer()->vmask->path == *s->pathAt(workIndex()));
+        s->undo();
+        s->undo();
+        // Un tracé enregistré choisi le reste quand la Sélection directe modifie celui de travail
+        reset();
+        s->newPath(QStringLiteral("T"));
+        const int saved = s->activePath();
+        s->pathAt(saved)->subpaths = {square(250, 200, 40)};
+        s->pathEdited(QStringLiteral("essai"));
+        const img::Path kept = *s->pathAt(saved);
+        w.setTool(Tool::DirectSelection);
+        drag({100, 50}, {90, 45});
+        QVERIFY(std::abs(work().knots[0].anchor.x - 90) < 0.01);
+        QVERIFY(s->activePath() == saved && *s->pathAt(saved) == kept);
+        drag({250, 200}, {240, 190}); // puis le sien
+        QVERIFY(std::abs(s->pathAt(saved)->subpaths[0].knots[0].anchor.x - 240) < 0.01 && std::abs(work().knots[0].anchor.x - 90) < 0.01);
+        s->deletePath(saved, QStringLiteral("essai"));
+        // Une action enregistrée le modifie sans le choisir non plus, à la lecture
+        reset();
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Tracé"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        w.setTool(Tool::PathSelection);
+        drag({150, 100}, {165, 120});
+        panel->stop();
+        QVERIFY(!panel->sets()[0].actions[0].steps.empty() && unchosen());
+        reset();
+        QVERIFY(std::abs(work().knots[0].anchor.x - 100) < 0.01);
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(std::abs(work().knots[0].anchor.x - 115) < 0.01 && unchosen());
+        // Et une commande du menu, sans tracé choisi : l'action le vise à la lecture
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Commande"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        const auto menu = w.canvasContextItems({165, 120});
+        std::ranges::find_if(menu, [](const auto& one) { return one.label == QStringLiteral("Supprimer le tracé"); })->run();
+        panel->stop();
+        QVERIFY(s->paths().empty());
+        reset();
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(s->paths().empty() && s->activePath() == -1);
+        s->setUnsaved(false);
+    }
+
     // Ctrl, seul ou avec Alt, donne la Sélection de tracé aux outils de forme le temps d'un geste (PhotoCraft #25464)
     void shapeCtrlPathSelection()
     {
@@ -14792,8 +14960,8 @@ private slots:
         QVERIFY(canvas->selectedComponents().empty() && s->activePath() == -1);
         // Sans tracé choisi : dans le tracé de travail, qui garde ses composants
         w.command(QStringLiteral("edit.paste"))->trigger();
-        QVERIFY(s->paths()[static_cast<size_t>(s->activePath())].work);
-        QCOMPARE(s->pathAt(s->activePath())->subpaths.size(), size_t(2));
+        QVERIFY(s->activePath() == -1 && s->paths()[static_cast<size_t>(s->editedPath())].work);
+        QCOMPARE(s->pathAt(s->editedPath())->subpaths.size(), size_t(2));
         s->undo();
         // Menu : un composant choisi se remplit seul
         s->setActivePath(0);

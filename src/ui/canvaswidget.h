@@ -1596,6 +1596,7 @@ private:
     bool layerMarqueeAdd_ = false, layerMarqueeStandIn_ = false;
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence
+    int pathMarqueeTarget_ = -1; // le tracé de ces points
     std::set<std::pair<int, int>> pathSel_;
     // Segment choisi par un clic de la Sélection directe (sous-tracé, point de départ) : Suppr le retire seul
     std::optional<std::pair<int, int>> pathSegment_;
@@ -1632,9 +1633,11 @@ private:
     PathGrab pathHit(QPointF pos, bool handles) const;
     PathGrab pathHit(const img::Path& p, QPointF pos, bool handles) const;
     img::Path* currentPath() const;
-    int targetPath() const;
-    void takeWorkPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods);
-    const img::Path* shownWork(Qt::KeyboardModifiers mods) const; // le tracé de travail montré sans être choisi, ou nul
+    void aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods);
+    void aimMarquee(const QRectF& box);
+    // L'autre tracé que l'outil montre et peut modifier, derrière currentPath() : le tracé de travail non choisi, ou le tracé
+    // choisi pendant que l'outil modifie celui de travail
+    const img::Path* otherPath(Qt::KeyboardModifiers mods) const;
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
     void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);
     QPointF pathSelectionDelta(QPointF delta, Qt::KeyboardModifiers mods) const;

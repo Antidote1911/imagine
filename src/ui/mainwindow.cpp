@@ -923,16 +923,15 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::pathMaskRequested, this, [this] {
         // Comme Calque › Masque vectoriel › Tracé sélectionné
-        if (Session* s = idleSession()) s->takeWorkPath();
         if (QAction* a = command(QStringLiteral("layer.vectorMask.currentPath")); a && a->isEnabled()) a->trigger();
     });
     connect(optionsBar_, &OptionsBar::pathShapeRequested, this, [this] {
         Session* s = idleSession();
         if (!s) return;
         if (CanvasWidget* c = currentCanvas()) c->endPath(); // le tracé en cours de dessin, terminé d'abord
-        s->takeWorkPath();
+        const int target = s->targetPath();
         const QColor fill = tools_.shape.fill.isValid() ? tools_.shape.fill : tools_.foreground;
-        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toToolColor(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges, ToolState::shapeFill(tools_.shape)) < 0)
+        if (target == Session::kLayerPath || s->shapeFromPath(target, s->docColor(toToolColor(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges, ToolState::shapeFill(tools_.shape)) < 0)
             QMessageBox::warning(this, tr("Imagine"), tr("Aucun tracé pour créer une forme : dessinez-en un avec la Plume ou choisissez-en un dans le panneau Tracés."));
     });
     connect(optionsBar_, &OptionsBar::shapeFillChanged, this, [this] {
@@ -1159,12 +1158,15 @@ void MainWindow::createBars()
         if (CanvasWidget* c = currentCanvas()) c->clearRuler();
     });
     connect(optionsBar_, &OptionsBar::mergeComponentsRequested, this, [this] {
-        // Comme Photoshop : sur le tracé choisi dans le panneau Tracés (tracé de travail ou enregistré), ses
-        // composants sont fondus ; sinon, sur le calque de forme
+        // Comme Photoshop : sur le tracé visé (tracé de travail ou enregistré), ses composants sont fondus ; sinon, sur le
+        // calque de forme. Avec la Sélection directe, le tracé de ses points choisis d'abord (PhotoCraft merge_target)
         Session* s = idleSession();
         if (!s) return;
-        if (s->activePath() != Session::kLayerPath)
-            if (img::Path* path = s->pathAt(s->activePath()); path && !path->empty()) {
+        const CanvasWidget* c = currentCanvas();
+        const int target = tools_.tool == Tool::DirectSelection && c && !c->pathSelection().empty() ? s->editedPath() : s->targetPath();
+        if (target != Session::kLayerPath)
+            if (img::Path* path = s->pathAt(target); path && !path->empty()) {
+                s->editPath(target);
                 *path = img::bakePath(*path);
                 s->pathEdited(tr("Fusionner les composants de forme"));
                 return;
@@ -7648,7 +7650,7 @@ void MainWindow::copy(bool merged)
     if (!s) return;
     if (const std::vector<int> subs = chosenComponents(currentCanvas(), tools_.tool); !merged && !subs.empty()) {
         auto* data = new QMimeData; // des composants de tracé choisis : eux, pas les pixels (PhotoCraft)
-        data->setData(QLatin1String(kPathMime), writeComponents(*s->pathAt(s->activePath()), subs));
+        data->setData(QLatin1String(kPathMime), writeComponents(*s->pathAt(s->editedPath()), subs));
         QApplication::clipboard()->setMimeData(data);
         return;
     }
@@ -7817,12 +7819,21 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     using A = PathsPanel::Action;
     Session* s = idleSession();
     if (!s) return;
-    if (action == A::Selection || action == A::Symmetry) s->takeWorkPath(); // boutons de la barre d'options
-    const int index = s->activePath();
+    // Le menu de l'outil et la barre d'options visent aussi le tracé de travail montré, qui reste non choisi
+    const bool shown = action == A::Selection || action == A::Symmetry || action == A::Fill || action == A::Stroke || action == A::Delete;
+    const int index = shown ? s->targetPath() : s->activePath();
     const auto* named = index >= 0 ? &s->paths()[static_cast<size_t>(index)] : nullptr;
     using Op = img::atn::Op;
     // Une partie du tracé seulement (menu de l'outil) n'a pas d'étape
-    const auto record = [&subs](const Op& op) { if (subs.empty()) recorder::add(op); };
+    // Rejouée, l'étape porte sur le tracé choisi : celui de travail l'est le temps de l'étape
+    std::vector<Op> choices;
+    if (index != s->activePath()) choices = {recorder::pathChoice(s->doc(), index), recorder::pathChoice(s->doc(), s->activePath())};
+    const auto record = [&](const Op& op) {
+        if (!subs.empty()) return;
+        if (!choices.empty()) recorder::add(choices[0]);
+        recorder::add(op);
+        if (!choices.empty()) recorder::add(choices[1]);
+    };
     switch (action) {
     case A::New: {
         QString name = s->nextPathName();
@@ -14529,7 +14540,7 @@ void MainWindow::updateActions()
     const bool vmask = layer && layer->vmask, shape = layer && layer->shape;
     for (const char* id : {"layer.vectorMask.revealAll", "layer.vectorMask.hideAll"})
         commands_[QLatin1String(id)]->setEnabled(layer && !vmask);
-    commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(layer && !vmask && s->activePath() >= 0);
+    commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(layer && !vmask && s->targetPath() >= 0);
     commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vmask && !shape);
     updateDefineShape();
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vmask && !shape);
@@ -16462,20 +16473,21 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
 {
     CanvasWidget* canvas = currentCanvas();
     Session* s = canvas->session();
-    s->takeWorkPath(); // le menu vise le tracé de travail montré
+    const int target = s->targetPath(); // le tracé choisi, ou le tracé de travail montré
+    if (s->activePath() == -1) s->editPath(target);
     const img::Layer* l = s->doc().activeLayer();
-    const img::Path* path = s->pathAt(s->activePath());
+    const img::Path* path = s->pathAt(target);
     const bool has = path && !path->empty();
     const bool pixels = l && l->hasPixels() && !l->text && !l->shape && !l->group;
     std::vector<ContextItem> v;
     const Tool tool = tools_.tool;
     // Une ligne visant un point ou un sous-tracé ne fait plus rien si l'historique, le tracé ou les points choisis ont changé
     // depuis l'ouverture du menu (PhotoCraft DirectPointMenuOwner)
-    const auto current = [this, canvas = QPointer(canvas), step = s->history().index(), layer = s->doc().activeOrNone(), active = s->activePath(),
+    const auto current = [this, canvas = QPointer(canvas), step = s->history().index(), layer = s->doc().activeOrNone(), active = s->activePath(), target,
                           chosen = canvas->pathSelection(), was = path ? *path : img::Path()] {
         if (!canvas || currentCanvas() != canvas) return false;
         Session* now = canvas->session();
-        const img::Path* p = now->pathAt(active);
+        const img::Path* p = now->pathAt(target);
         return p && now->activePath() == active && now->history().index() == step && now->doc().activeOrNone() == layer && canvas->pathSelection() == chosen && *p == was;
     };
     // Outils de points et Sélection directe : d'abord le point ou le segment sous le pointeur
@@ -16485,13 +16497,13 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                      }}), v.push_back({});
     const int pointed = canvas->pointMenuSubpath(docPos);
     v.push_back({QStringLiteral("layer.vectorMask.currentPath"), tr("Créer un masque vectoriel")});
-    v.push_back({QString(), tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, s->activePath() >= 0});
+    v.push_back({QString(), tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, target >= 0});
     v.push_back({});
     v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
     v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
     v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
-    const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : tool == Tool::PathSelection ? canvas->selectedComponents() : std::vector<int>();
+    const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
     const bool one = subs.size() == 1;
     v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
                  [this, subs, pointed, current] {
@@ -16503,7 +16515,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                  }, has && pixels});
     v.push_back({});
     // Tracé de détourage… : sur un tracé enregistré, ou avec la Sélection de tracé (PhotoCraft)
-    const bool saved = s->activePath() >= 0 && !s->paths()[static_cast<size_t>(s->activePath())].work;
+    const bool saved = target >= 0 && !s->paths()[static_cast<size_t>(target)].work;
     const bool anySaved = std::any_of(s->paths().begin(), s->paths().end(), [](const img::NamedPath& p) { return !p.work; });
     v.push_back({QString(), tr("Tracé de détourage…"), [this] { pathAction(PathsPanel::Action::Clipping, true); }, anySaved && (saved || tool == Tool::PathSelection)});
     v.push_back({});
@@ -16514,16 +16526,16 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                          if (current()) commands_[QStringLiteral("edit.freeTransform")]->trigger();
                          return;
                      }
-                     if (s->activePath() >= 0) canvas->beginTransform(CanvasWidget::TransformMode::Free, false, true);
+                     if (s->targetPath() >= 0) canvas->beginTransform(CanvasWidget::TransformMode::Free, false, true);
                      else commands_[QStringLiteral("edit.freeTransform")]->trigger();
                  },
-                 has && ((s->activePath() == Session::kLayerPath && l->shape && commands_[QStringLiteral("edit.freeTransform")]->isEnabled()) ||
-                         (s->activePath() >= 0 && !s->isTransforming()))});
+                 has && ((target == Session::kLayerPath && l->shape && commands_[QStringLiteral("edit.freeTransform")]->isEnabled()) ||
+                         (target >= 0 && !s->isTransforming()))});
     v.push_back({});
     addShapeRows(v);
     // Symétrie de peinture d'après le tracé (PhotoCraft PEN_MENU)
     v.push_back({});
-    const bool source = s->isSymmetryPath(s->activePath());
+    const bool source = s->isSymmetryPath(target);
     v.push_back({QString(), tr("Créer un tracé de symétrie"), [this] { pathAction(PathsPanel::Action::Symmetry, false); }, has && !source});
     v.push_back({QString(), tr("Désactiver le tracé de symétrie"), [this] { chooseSymmetry(-1); }, s->symmetry().has_value()});
     return v;
@@ -16539,7 +16551,7 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     const Tool tool = tools_.tool;
     if (!l) return {};
     const bool pixels = l->hasPixels() && !l->text && !l->shape && !l->group;
-    const int active = s->activePath();
+    const int active = s->targetPath();
     const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path;
     if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
         if (!pixels && !l->shape) return {};

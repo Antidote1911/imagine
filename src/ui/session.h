@@ -799,8 +799,13 @@ public:
     // Le tracé de travail non choisi se montre et se modifie quand même par les outils de tracé (PhotoCraft work_path_shown),
     // sauf caché par forgetPath() : jusqu'à ce qu'il soit choisi ou modifié. −1 si aucun, caché ou déjà choisi.
     int shownWorkPath(bool evenHidden = false) const;
-    // Rien de choisi : le tracé de travail montré le devient. Vrai s'il l'est devenu.
-    bool takeWorkPath();
+    // Le tracé que visent les commandes : celui choisi, sinon le tracé de travail montré, sauf devant la forme du calque
+    // actif (PhotoCraft active_path_name, target_path)
+    int targetPath() const;
+    // Le tracé que les outils modifient : celui choisi, ou le tracé de travail quand editPath() le leur a donné. Modifier le
+    // tracé de travail ne le choisit pas (PhotoCraft : direct_selection.target, à part de selected_path)
+    int editedPath() const;
+    void editPath(int index);
     // Entrée, ou une sélection faite du tracé : plus aucun tracé choisi, et le tracé de travail reste dans le panneau sans
     // être montré. Le tracé du calque, lui, reste choisi.
     void forgetPath();
@@ -1385,6 +1390,7 @@ private:
 
     img::Document doc_;
     std::optional<img::Path> hiddenWork_; // tracé de travail caché, tel qu'il était
+    std::optional<int> editsWork_;        // les outils modifient le tracé de travail, tant que ce tracé-ci reste choisi
     struct {
         uint64_t layer = 0;
         size_t count = 0;

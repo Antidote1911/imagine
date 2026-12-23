@@ -1160,7 +1160,9 @@ void Session::syncLayerPath()
     const int before = doc_.activePath;
     if (l && l->shape) doc_.activePath = kLayerPath;
     else if (doc_.activePath == kLayerPath) doc_.activePath = -1;
-    if (doc_.activePath != before) emit pathsChanged();
+    if (doc_.activePath == before) return;
+    editsWork_.reset();
+    emit pathsChanged();
 }
 
 void Session::beginBrushLayer()
@@ -3739,7 +3741,9 @@ QString Session::layerPathName() const
 void Session::setActivePath(int index)
 {
     if (index == kLayerPath && !hasLayerPath()) return;
-    if (index < kLayerPath || index >= static_cast<int>(doc_.paths.size()) || index == doc_.activePath) return;
+    if (index < kLayerPath || index >= static_cast<int>(doc_.paths.size())) return;
+    editsWork_.reset();
+    if (index == doc_.activePath) return;
     doc_.activePath = index;
     if (index >= 0 && doc_.paths[static_cast<size_t>(index)].work) hiddenWork_.reset();
     emit pathsChanged();
@@ -3753,19 +3757,29 @@ int Session::shownWorkPath(bool evenHidden) const
     return -1;
 }
 
-bool Session::takeWorkPath()
+int Session::targetPath() const
 {
     const img::Layer* l = doc_.activeLayer();
-    const int work = shownWorkPath();
-    if (doc_.activePath != -1 || work < 0 || (l && l->shape)) return false; // la forme du calque actif passe d'abord
-    setActivePath(work);
-    return true;
+    return doc_.activePath == -1 && !(l && l->shape) ? shownWorkPath() : doc_.activePath;
+}
+
+int Session::editedPath() const
+{
+    const int work = editsWork_ == doc_.activePath ? shownWorkPath(true) : -1;
+    return work >= 0 ? work : doc_.activePath;
+}
+
+void Session::editPath(int index)
+{
+    if (index >= 0 && index == shownWorkPath(true)) editsWork_ = doc_.activePath;
+    else editsWork_.reset();
 }
 
 void Session::forgetPath()
 {
     if (doc_.activePath == kLayerPath) return;
     doc_.activePath = -1;
+    editsWork_.reset();
     hiddenWork_.reset();
     for (const auto& p : doc_.paths)
         if (p.work) hiddenWork_ = p.path;
@@ -3791,6 +3805,7 @@ int Session::drawingPath()
             break;
         }
     doc_.paths.push_back({tr("Tracé de travail").toStdString(), {}, true});
+    editsWork_.reset();
     doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
     emit pathsChanged();
     return doc_.activePath;
@@ -3798,7 +3813,7 @@ int Session::drawingPath()
 
 void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
 {
-    if (doc_.activePath == kLayerPath) {
+    if (editedPath() == kLayerPath) {
         // Le masque vectoriel change l'image ; une forme dynamique déplacée reste dynamique
         if (img::Layer* l = doc_.activeLayer(); l && l->vmask && commitNow) img::followLiveShape(*l->vmask);
         emit pixelsChanged(docRect());
@@ -3806,7 +3821,7 @@ void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
     }
     emit pathsChanged();
     if (!commitNow) return;
-    if (recorded) recorder::path(doc_, label);
+    if (recorded) recorder::path(doc_, label, editedPath());
     commit(label);
 }
 
@@ -4074,15 +4089,16 @@ img::Path Session::pathForPainting(int index, const std::vector<int>& subs)
 int Session::pasteComponents(const std::vector<img::Subpath>& subs)
 {
     if (subs.empty()) return -1;
+    editsWork_.reset(); // le tracé choisi d'abord
     if (doc_.activePath == kLayerPath && hasLayerPath()) {
         if (!doc_.shown(doc_.active()) || (doc_.activeLayer()->locks & (img::LockPixels | img::LockAll))) return -1;
     } else if (doc_.activePath < 0) {
-        // Le tracé de travail s'il y en a un (il n'est pas remplacé), sinon un nouveau
-        const auto it = std::ranges::find_if(doc_.paths, [](const img::NamedPath& p) { return p.work; });
-        if (it == doc_.paths.end()) drawingPath();
-        else doc_.activePath = static_cast<int>(it - doc_.paths.begin());
+        // Le tracé de travail s'il y en a un (il n'est pas remplacé), sinon un nouveau ; il reste non choisi (PhotoCraft paste)
+        if (shownWorkPath(true) < 0) drawingPath();
+        doc_.activePath = -1;
+        editPath(shownWorkPath(true));
     }
-    img::Path* p = pathAt(doc_.activePath);
+    img::Path* p = pathAt(editedPath());
     const int first = static_cast<int>(p->subpaths.size());
     p->subpaths.insert(p->subpaths.end(), subs.begin(), subs.end());
     pathEdited(tr("Coller"));
@@ -7644,8 +7660,9 @@ bool Session::addVectorMask(int kind)
     img::VectorMask m;
     if (kind == 1) m.inverted = true; // Tout masquer
     if (kind == 2) {
-        const img::Path* p = pathAt(doc_.activePath);
-        if (!p || doc_.activePath == kLayerPath) return false;
+        const int target = targetPath();
+        const img::Path* p = pathAt(target);
+        if (!p || target == kLayerPath) return false;
         m.path = *p; // Tracé sélectionné
     }
     beforeTargetChange();

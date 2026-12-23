@@ -41,8 +41,11 @@ void instead(const std::vector<Op>& ops);
 // changé de before à after ; dialog : par sa boîte, où un style changé ne garde pas les deux bouts
 Op gradientOp(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts = 0, bool dialog = false);
 void gradient(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts = 0);
-// Le tracé choisi du document, tel qu'une retouche l'a laissé ; la commande de menu en cours s'enregistre comme cette étape
-void path(const img::Document& doc, const QString& label);
+// Le choix d'un tracé (rang dans le document, −1 aucun, −2 celui du calque) : par son nom, le tracé de travail et celui du
+// calque à part
+Op pathChoice(const img::Document& doc, int index);
+// Le tracé index du document, tel qu'une retouche l'a laissé ; la commande de menu en cours s'enregistre comme cette étape
+void path(const img::Document& doc, const QString& label, int index);
 // Ce qui a changé dans l'aspect d'un calque : style, opacité, fond, mode et options de fusion avancées
 std::vector<Op> look(const img::Layer& before, const img::Layer& after);
 

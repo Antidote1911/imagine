@@ -438,7 +438,7 @@ void PropertiesPanel::rebuild()
     const bool multiple = s && s->doc().selectedLayers().size() > 1;
     // Une forme dynamique conserve ses champs propres. Les tracés de travail et enregistrés
     // se règlent même quand l'arrière-plan est le seul calque (PhotoCraft #13296).
-    const int path = s && !components_.empty() ? s->activePath() : -1;
+    const int path = s && !components_.empty() ? s->editedPath() : -1;
     const bool live = path == Session::kLayerPath && l && l->shape && l->vmask && img::liveShape(*l->vmask);
     const auto bounds = path != -1 && !live ? componentBounds(s->pathAt(path), components_) : std::nullopt;
     const auto page = s && !mask && !vector && !s->editingMask() ? mixedPage(s->doc()) : std::nullopt;
@@ -1264,7 +1264,7 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
 void PropertiesPanel::transformComponents(int field, double value)
 {
     Session* s = session_;
-    if (!s || s->isTransforming() || s->activePath() != target_.path) return;
+    if (!s || s->isTransforming() || s->editedPath() != target_.path) return;
     auto* path = s->pathAt(target_.path);
     const auto box = componentBounds(path, target_.components);
     if (!box) return;
