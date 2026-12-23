@@ -263,6 +263,9 @@ public:
     // La question des formes dynamiques est ouverte : les commandes qui changent le document attendent la réponse
     static bool liveShapeQuestionOpen() { return liveQuestions_ > 0; }
     bool isTransforming() const { return session_->isTransforming(); }
+    // L'interpolation que la transformation en cours montre et applique : le choix de la barre d'options, ou Bilinéaire
+    // quand le document le grise (RVB 32 bits)
+    img::Resample transformMethod() const;
     // Navigation garde les deux parties fixes de la pile entre les mouvements de la boîte.
     QImage navigatorThumbnail(int maxSide, QImage& below, QImage& above);
     // Traits de l'outil Retirer en attente : les appliquer, les abandonner, ou reprendre le dernier (Annuler)
@@ -285,6 +288,11 @@ public:
     bool undoRemove();
     bool holdEnter = false; // un clic dans Propriétés › Transformation garde Entrée au panneau (PhotoCraft #18645)
     bool commitTransform(); // faux : la boîte reste ouverte, ou Non à la question des formes dynamiques
+    // L'utilisateur applique la boîte (Entrée, double-clic, barre d'options, barre des tâches, clic qui valide) : comme
+    // commitTransform(), mais une boîte dont les coins ne forment plus un parallélogramme sur une forme dynamique pose
+    // d'abord la question ; Non annule la transformation. Ce qui valide la boîte en route vers autre chose (outil,
+    // calque, document, enregistrement) passe par commitTransform() et ne demande rien (PhotoCraft #25350).
+    bool applyTransform();
     void cancelTransform();
     // Edition › Transformation › Répéter : la dernière transformation validée, sur les pixels actuels.
     bool repeatTransform(const TransformState& last);
@@ -1419,6 +1427,8 @@ private:
     // Avant une retouche qui fait d'une forme dynamique un tracé normal (PhotoCraft live_shape_prompt) : vrai si le
     // tracé n'est pas une forme dynamique, si « Ne plus afficher » a été coché ou si la réponse est Oui
     bool liveShapeEditAllowed(const QString& title);
+    bool liveShapeToPathAllowed(const QString& title); // la question elle-même, sauf « Ne plus afficher »
+    bool transformDistortsLiveShape() const; // la boîte ouverte ferait d'une forme dynamique un tracé normal
     bool editingLiveShape() const;
     void dropLiveShape();
     QString pathLabel_;

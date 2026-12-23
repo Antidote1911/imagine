@@ -333,8 +333,24 @@ void restoreDefaultGrid(BezierMesh& m)
     m = merged;
 }
 
-bool removeSplit(BezierMesh& m, double s, double t)
+bool removeSplit(BezierMesh& m, double s, double t, std::optional<size_t> picked)
 {
+    // L'ancre choisie désigne ses lignes par ses nœuds : retrouver (s, t) dans une grille déformée peut tomber dans un
+    // autre carreau (PhotoCraft)
+    if (picked && *picked < m.points.size()) {
+        const size_t nx = m.nx(), ny = m.ny();
+        const size_t x = *picked % nx, y = *picked / nx;
+        if (x % 3 == 0 && y % 3 == 0) {
+            const bool vertical = x > 0 && x < nx - 1;
+            const bool horizontal = y > 0 && y < ny - 1;
+            // Un fractionnement dans un seul sens sur la grille par défaut rend réels les tiers de l'autre sens : ses
+            // ancres intérieures ne désignent que la ligne ajoutée
+            if (vertical && (!horizontal || (m.us.size() == 3 && isDefaultThirds(m.vs)))) return m.removeSplitU(x / 3);
+            if (horizontal && (!vertical || (m.vs.size() == 3 && isDefaultThirds(m.us)))) return m.removeSplitV(y / 3);
+            // Un croisement désigne ses deux lignes, où qu'elles soient par rapport au centre (PhotoCraft #27818)
+            if (vertical && horizontal) return m.removeSplitU(x / 3) && m.removeSplitV(y / 3);
+        }
+    }
     std::optional<size_t> iu, iv;
     double du = std::numeric_limits<double>::max(), dv = du;
     for (size_t i = 1; i + 1 < m.us.size(); ++i)
@@ -791,7 +807,7 @@ double Warp::bendForHandle(P2 target) const
     return distance(refined) < bestD - kNearer ? refined : best;
 }
 
-std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how)
+std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how, std::optional<size_t> picked)
 {
     BezierMesh mesh = w.toMesh(1, 1);
     if (how != WarpSplit::Remove && w.style == WarpStyle::Custom && mesh.us.size() == 2 && mesh.vs.size() == 2) commitDefaultSections(mesh, how);
@@ -818,7 +834,7 @@ std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how
     }
     case WarpSplit::Horizontal: ok = mesh.splitV(t); break;
     case WarpSplit::Vertical: ok = mesh.splitU(s); break;
-    case WarpSplit::Remove: ok = removeSplit(mesh, s, t); break;
+    case WarpSplit::Remove: ok = removeSplit(mesh, s, t, w.style == WarpStyle::Custom ? picked : std::nullopt); break;
     }
     if (!ok) return std::nullopt;
     if (how == WarpSplit::Remove) restoreDefaultGrid(mesh);

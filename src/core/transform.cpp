@@ -146,6 +146,19 @@ Resample freeTransformMethod(const TileBuffer& pixels, Resample method)
     return linear && method != Resample::Nearest ? Resample::Bilinear : method;
 }
 
+bool limitsTransformMethods(const Document& doc)
+{
+    if (doc.color.format.mode != ColorMode::Rgb || doc.color.format.sample != SampleType::F32) return false;
+    const Layer* l = doc.activeLayer();
+    return !l || !(l->text || l->shape || l->smart);
+}
+
+Resample offeredTransformMethod(const Document& doc, Resample method)
+{
+    const bool greyed = method == Resample::Bicubic || method == Resample::BicubicSmoother || method == Resample::BicubicSharper;
+    return greyed && limitsTransformMethods(doc) ? Resample::Bilinear : method;
+}
+
 Layer transformedLayer(const Layer& source, const Affine& m, Resample method, const Rect& canvas)
 {
     ProjectionOptions options;

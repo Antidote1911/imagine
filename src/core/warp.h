@@ -108,9 +108,11 @@ struct Warp {
 };
 
 // Fractionnements (règles de PhotoCraft) : au point at du document, ou au milieu ; rend la déformation devenue
-// personnalisée, ou rien s'il n'y a rien à fractionner ou à retirer là
+// personnalisée, ou rien s'il n'y a rien à fractionner ou à retirer là.
+// picked (Remove, grille personnalisée) : l'indice dans mesh->points de l'ancre choisie, qui désigne la ligne à retirer
+// par ses nœuds ; à un croisement, ses deux lignes (PhotoCraft #27818). Une poignée ne désigne rien : at décide.
 enum class WarpSplit : uint8_t { Horizontal, Vertical, Crosswise, Remove };
-std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how);
+std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how, std::optional<size_t> picked = {});
 
 // Grille n × n (Grille 3 × 3 à 5 × 5 de la barre d'options) : la surface du moment, réajustée (PhotoCraft)
 Warp resizeWarp(const Warp& w, size_t n);

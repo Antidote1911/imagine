@@ -25838,6 +25838,68 @@ private slots:
         change([](TransformState& t) { t.scaleX = t.scaleY = 2; });
         QCOMPARE(values(), (QList<double>{200, 200, 50, 300}));
         c->cancelTransform();
+        // Plusieurs calques dans une boîte modifiée : le cadre des calques tels que la boîte les place, en pixels entiers,
+        // glissement compris (PhotoCraft #19064)
+        s->deselect();
+        layer({100, 100, 100, 50});
+        const int low = s->doc().active();
+        layer({400, 300, 100, 100});
+        const int high = s->doc().active();
+        s->setLayerSelection({low, high}, high);
+        const QList<double> both{400, 300, 100, 100};
+        QTRY_COMPARE(values(), both);
+        QVERIFY(c->beginTransform());
+        QVERIFY(s->transformingMany());
+        QCOMPARE(w.tools().transform.box, QRectF(100, 100, 400, 300));
+        change([](TransformState& t) { t.scaleX = t.scaleY = 0.5; });
+        QCOMPARE(values(), (QList<double>{200, 150, 200, 175}));
+        // Un coin de la boîte qui ne porte aucun calque ne compte pas
+        change([](TransformState& t) {
+            t.scaleX = t.scaleY = 1;
+            t.makeQuad();
+            (*t.quad)[1] = {600, 0};
+        });
+        {
+            const auto map = w.tools().transform.homography();
+            QVERIFY(map);
+            double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+            for (const QRectF r : {QRectF(100, 100, 100, 50), QRectF(400, 300, 100, 100)})
+                for (const QPointF q : {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()}) {
+                    const auto [x, y] = map->apply(q.x(), q.y());
+                    x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                }
+            QCOMPARE(values(), (QList<double>{std::round(x1) - std::round(x0), std::round(y1) - std::round(y0), std::round(x0), std::round(y0)}));
+            QVERIFY(values() != (QList<double>{500, 400, 100, 0})); // le cadre de la boîte elle-même
+            QVERIFY(values()[0] < 500 && values()[3] > 0);
+        }
+        // Une boîte retournée envoie des coins derrière son horizon : le cadre de la boîte
+        change([](TransformState& t) { *t.quad = {QPointF(100, 100), QPointF(500, 100), QPointF(200, 150), QPointF(100, 450)}; });
+        QCOMPARE(values(), (QList<double>{400, 350, 100, 100}));
+        c->cancelTransform();
+        QTRY_COMPARE(values(), both);
+        QVERIFY(c->beginTransform());
+        QTest::mousePress(c, Qt::LeftButton, Qt::ShiftModifier, at(500, 400));
+        for (const QPoint p : {at(520, 420), at(550, 450)}) {
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(c, &move);
+        }
+        const auto dragged = values();
+        for (int i = 0; i < 4; ++i) QVERIFY2(std::abs(dragged[i] - QList<double>{450, 350, 100, 100}[i]) <= 1, qPrintable(QString::number(dragged[i])));
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::ShiftModifier, at(550, 450));
+        QCOMPARE(values(), dragged);
+        c->cancelTransform();
+        // Un groupe montre le cadre de ses calques ; une sélection de pixels ne les limite pas
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+        QVERIFY(s->doc().activeLayer()->group);
+        for (const bool selection : {false, true}) {
+            if (selection) s->combineSelection(img::Mask::rect(800, 600, {120, 110, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            QTRY_COMPARE(values(), both);
+            QVERIFY(c->beginTransform());
+            QVERIFY(s->transformingMany());
+            change([](TransformState& t) { t.scaleX = t.scaleY = 0.5; });
+            QCOMPARE(values(), (QList<double>{200, 150, 200, 175}));
+            c->cancelTransform();
+        }
     }
 
     // Multicouche : l'image est dans les encres, l'arrière-plan se déplace avec elles (PhotoCraft #25413)
@@ -37976,6 +38038,26 @@ private slots:
         QVERIFY(toolBox);
         const std::array<QPointF, 4> rect{QPointF(50, 50), QPointF(150, 50), QPointF(150, 110), QPointF(50, 110)};
         quad(rect);
+        // Recadrer, Annuler, Ne pas recadrer, dans cet ordre quel que soit le bureau ; Recadrer par défaut (PhotoCraft
+        // #14965, #21052)
+        QStringList row;
+        bool cropByDefault = false, cancelOnEscape = false;
+        QTimer::singleShot(0, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box && box->objectName() == QStringLiteral("perspectiveCropBox"));
+            QMap<int, QString> byX; // le bouton standard se nomme par son rôle : son texte dépend de la langue de Qt
+            for (QAbstractButton* b : box->buttons())
+                byX.insert(b->mapTo(box, QPoint(0, 0)).x(), box->standardButton(b) == QMessageBox::Cancel ? QStringLiteral("Annuler") : b->text().remove(QLatin1Char('&')));
+            row = byX.values();
+            cropByDefault = box->defaultButton() && box->defaultButton()->text().remove(QLatin1Char('&')) == QStringLiteral("Recadrer");
+            cancelOnEscape = box->escapeButton() == box->button(QMessageBox::Cancel);
+            box->button(QMessageBox::Cancel)->click();
+        });
+        emit toolBox->toolClicked(Tool::Brush);
+        QCOMPARE(row, (QStringList{QStringLiteral("Recadrer"), QStringLiteral("Annuler"), QStringLiteral("Ne pas recadrer")}));
+        QVERIFY(cropByDefault && cancelOnEscape);
+        QVERIFY(canvas->perspectiveQuad());
+        QCOMPARE(w.tools().tool, Tool::PerspectiveCrop);
         answer(QStringLiteral("perspectiveCropBox"), {});
         emit toolBox->toolClicked(Tool::Brush);
         QVERIFY(canvas->perspectiveQuad());
@@ -56014,6 +56096,32 @@ private slots:
         // Supprimer le fractionnement au point cliqué
         w.command(QStringLiteral("edit.transform.removeWarpSplit"))->trigger();
         QVERIFY(t.warp->mesh->us.size() == 4 || t.warp->mesh->vs.size() == 4);
+        // Une ancre choisie à un croisement retire ses deux lignes, où qu'elles soient par rapport au centre ; une ancre
+        // du bord, la sienne seule (PhotoCraft #27818)
+        {
+            auto* size = w.findChild<QComboBox*>(QStringLiteral("warpGrid"));
+            size->setCurrentIndex(size->findData(3));
+            const std::vector<double> us = t.warp->mesh->us, vs = t.warp->mesh->vs;
+            QVERIFY(us.size() == 4 && vs.size() == 4);
+            const size_t nx = t.warp->mesh->nx();
+            const auto pick = [&](size_t column, size_t row) {
+                const size_t k = 3 * row * nx + 3 * column;
+                const img::P2 anchor = t.warp->mesh->points[k];
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, at(anchor[0], anchor[1]));
+                QCOMPARE(canvas->warpSelectedAnchors(), std::vector<size_t>{k});
+            };
+            pick(2, 1);
+            w.command(QStringLiteral("edit.transform.removeWarpSplit"))->trigger();
+            QCOMPARE(t.warp->mesh->us, (std::vector<double>{us[0], us[1], us[3]}));
+            QCOMPARE(t.warp->mesh->vs, (std::vector<double>{vs[0], vs[2], vs[3]}));
+            size->setCurrentIndex(size->findData(4));
+            size->setCurrentIndex(size->findData(3));
+            QVERIFY(t.warp->mesh->us == us && t.warp->mesh->vs == vs);
+            pick(1, 0);
+            w.command(QStringLiteral("edit.transform.removeWarpSplit"))->trigger();
+            QCOMPARE(t.warp->mesh->us, (std::vector<double>{us[0], us[2], us[3]}));
+            QCOMPARE(t.warp->mesh->vs, vs);
+        }
         // Grille 4 × 4, puis un style : Arc à 50 %, la poignée d'inflexion règle la courbure
         auto* grid = w.findChild<QComboBox*>(QStringLiteral("warpGrid"));
         grid->setCurrentIndex(grid->findData(4));
@@ -56049,6 +56157,43 @@ private slots:
         QCOMPARE(int(alpha(230, 88)), 0);
         w.command(QStringLiteral("edit.transform.again"))->trigger();
         QCOMPARE(int(alpha(230, 88)), 255);
+        s->undo();
+        // Échap désarme d'abord un fractionnement armé : la déformation et ses modifications restent, et l'Échap suivant
+        // annule ; le bouton Annuler de la barre d'options annule aussitôt (PhotoCraft #27832)
+        const int rest = s->history().index();
+        const auto warpBar = [&](const QString& tip) -> QToolButton* {
+            for (auto* b : w.findChildren<QToolButton*>())
+                if (b->isVisible() && b->toolTip() == tip) return b;
+            return nullptr;
+        };
+        w.command(QStringLiteral("edit.transform.warp"))->trigger();
+        drag(at(200, 100), at(240, 80));
+        const img::Warp bent = *t.warp;
+        auto* vertical = w.findChild<QToolButton*>(QStringLiteral("warpSplit1"));
+        QVERIFY(vertical && vertical->isVisible());
+        vertical->click();
+        QVERIFY(t.pendingSplit == img::WarpSplit::Vertical && vertical->isChecked());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(canvas->isTransforming() && !t.pendingSplit && t.warp && *t.warp == bent);
+        QVERIFY(!vertical->isChecked());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().index(), rest);
+        w.command(QStringLiteral("edit.transform.warp"))->trigger();
+        vertical->click();
+        QVERIFY(t.pendingSplit.has_value());
+        QVERIFY(warpBar(QStringLiteral("Annuler la transformation (Échap)")));
+        warpBar(QStringLiteral("Annuler la transformation (Échap)"))->click();
+        QVERIFY(!canvas->isTransforming());
+        // Un cylindre n'a pas de grille à fractionner : un fractionnement armé avant lui ne retient pas Échap
+        w.command(QStringLiteral("edit.transform.warp"))->trigger();
+        vertical->click();
+        style->setCurrentIndex(style->findData(int(img::WarpStyle::Cylinder)));
+        QVERIFY(t.warp && t.warp->style == img::WarpStyle::Cylinder);
+        t.pendingSplit = img::WarpSplit::Vertical;
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().index(), rest);
     }
 
     void cropAndStraightenPhotos()
@@ -59838,6 +59983,245 @@ private slots:
             QCOMPARE(b.right(), 324);
             s->undo();
         }
+    }
+
+    // Barre d'options de la Transformation manuelle : les six méthodes d'interpolation dans l'ordre de la référence, au
+    // départ celle de la préférence (Bicubique automatique) ; la validation applique la méthode choisie. En RVB 32 bits,
+    // Bicubique, Bicubique plus lisse et Bicubique plus net sont grisés, et un tel choix se montre et s'applique en
+    // Bilinéaire sans être remplacé (PhotoCraft #15898, #17881).
+    void freeTransformInterpolation()
+    {
+        using R = img::Resample;
+        MainWindow w;
+        w.resize(1500, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(120, 90, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        TransformState& t = w.tools().transform;
+        QVERIFY(t.method == R::BicubicAutomatic);
+        // Des bandes de 12 pixels et une colonne claire : les filtres s'y distinguent
+        for (int i = 0; i < 4; ++i) s->doc().activeLayer()->pixels.fillRect({30 + 12 * i, 30, 12, 30}, i % 2 ? img::Rgba8{128, 128, 128, 255} : img::Rgba8{30, 90, 200, 255});
+        s->doc().activeLayer()->pixels.fillRect({47, 30, 1, 30}, {255, 255, 255, 255});
+        s->notifyPixels(QRect(0, 0, 120, 90));
+        s->commit(QStringLiteral("Bandes"));
+        const img::Layer source = *s->doc().activeLayer();
+        auto* menu = w.findChild<QComboBox*>(QStringLiteral("transformMethod"));
+        QVERIFY(menu);
+        const auto enabled = [&] {
+            QList<bool> on;
+            for (int i = 0; i < menu->count(); ++i) on << bool(menu->model()->flags(menu->model()->index(i, 0)) & Qt::ItemIsEnabled);
+            return on;
+        };
+        const auto same = [](const img::Layer& a, const img::Layer& b) {
+            const img::Rect ba = img::contentBounds(a), bb = img::contentBounds(b);
+            if (ba != bb) return false;
+            for (int y = ba.y; y < ba.bottom(); ++y)
+                for (int x = ba.x; x < ba.right(); ++x)
+                    if (a.pixelAt(x, y) != b.pixelAt(x, y)) return false;
+            return true;
+        };
+        QVERIFY(canvas->beginTransform());
+        QTRY_VERIFY(menu->isVisible());
+        QStringList entries;
+        for (int i = 0; i < menu->count(); ++i) entries << menu->itemText(i);
+        QCOMPARE(entries, (QStringList{QStringLiteral("Au plus proche"), QStringLiteral("Bilinéaire"), QStringLiteral("Bicubique"), QStringLiteral("Bicubique plus lisse"),
+                                       QStringLiteral("Bicubique plus net"), QStringLiteral("Bicubique automatique")}));
+        QCOMPARE(menu->currentText(), QStringLiteral("Bicubique automatique"));
+        QCOMPARE(enabled(), (QList<bool>{true, true, true, true, true, true}));
+        canvas->cancelTransform();
+        // Chaque méthode choisie dans le menu est celle que la validation applique, agrandie comme réduite
+        std::map<R, img::Layer> grown;
+        for (const double scale : {1.73, 0.57})
+            for (const R method : {R::Nearest, R::Bilinear, R::Bicubic, R::BicubicSmoother, R::BicubicSharper, R::BicubicAutomatic}) {
+                QVERIFY(canvas->beginTransform());
+                menu->setCurrentIndex(menu->findData(int(method)));
+                QVERIFY(t.method == method && canvas->transformMethod() == method);
+                t.scaleX = t.scaleY = scale;
+                const img::Affine m = t.matrix();
+                emit canvas->transformChanged();
+                canvas->commitTransform();
+                QVERIFY(!canvas->isTransforming());
+                const img::Layer& done = *s->doc().activeLayer();
+                QVERIFY2(same(done, img::transformedLayer(source, m, method)), qPrintable(QStringLiteral("%1 à %2").arg(menu->currentText()).arg(scale)));
+                if (scale > 1) grown.emplace(method, done);
+                s->undo();
+            }
+        // Automatique agrandit comme Bicubique plus lisse ; les trois variantes ne sont pas le Bicubique
+        QVERIFY(same(grown.at(R::BicubicAutomatic), grown.at(R::BicubicSmoother)));
+        QVERIFY(!same(grown.at(R::BicubicSmoother), grown.at(R::Bicubic)));
+        QVERIFY(!same(grown.at(R::BicubicSharper), grown.at(R::Bicubic)));
+        QVERIFY(!same(grown.at(R::BicubicSharper), grown.at(R::BicubicSmoother)));
+        // Le choix reste pour la transformation suivante
+        QVERIFY(canvas->beginTransform());
+        QCOMPARE(menu->currentText(), QStringLiteral("Bicubique automatique"));
+        menu->setCurrentIndex(menu->findData(int(R::Bicubic)));
+        canvas->cancelTransform();
+        // RVB 32 bits : les trois bicubiques fixes sont grisés ; Bicubique mémorisé se montre et s'applique en Bilinéaire
+        w.command(QStringLiteral("image.mode.bits32"))->trigger();
+        QVERIFY(s->doc().color.format.sample == img::SampleType::F32);
+        const img::Layer deep = *s->doc().activeLayer();
+        QVERIFY(canvas->beginTransform());
+        QCOMPARE(enabled(), (QList<bool>{true, true, false, false, false, true}));
+        QCOMPARE(menu->currentText(), QStringLiteral("Bilinéaire"));
+        QVERIFY(t.method == R::Bicubic && canvas->transformMethod() == R::Bilinear);
+        t.scaleX = t.scaleY = 1.73;
+        const img::Affine m = t.matrix();
+        emit canvas->transformChanged();
+        canvas->commitTransform();
+        QVERIFY(same(*s->doc().activeLayer(), img::transformedLayer(deep, m, R::Bilinear)));
+        QVERIFY(t.method == R::Bicubic);
+        s->undo();
+        // Un choix fait en 32 bits reste pour le document suivant ; en 8 bits tout est proposé de nouveau
+        QVERIFY(canvas->beginTransform());
+        menu->setCurrentIndex(menu->findData(int(R::Nearest)));
+        QVERIFY(t.method == R::Nearest);
+        canvas->cancelTransform();
+        t.method = R::BicubicSharper;
+        CanvasWidget* other = w.newDocument(60, 40, true);
+        other->session()->addLayer();
+        other->session()->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {0, 0, 0, 255});
+        other->session()->commit(QStringLiteral("Carré"));
+        QVERIFY(other->beginTransform());
+        QCOMPARE(enabled(), (QList<bool>{true, true, true, true, true, true}));
+        QCOMPARE(menu->currentText(), QStringLiteral("Bicubique plus net"));
+        other->cancelTransform();
+    }
+
+    // Une boîte dont les coins ne forment plus un parallélogramme ferait d'une forme dynamique un tracé normal :
+    // l'appliquer pose d'abord la question. Oui l'applique en un état « Transformation manuelle », Non annule la
+    // transformation ; « Ne plus afficher » est partagé avec les outils de tracé. Une boîte affine, plusieurs calques et
+    // une boîte validée en route vers un autre outil ne demandent rien (PhotoCraft #25350).
+    void freeTransformLiveShapeQuestion()
+    {
+        QSettings().remove(QStringLiteral("dialogs/liveShapeToPathSkip"));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        TransformState& t = w.tools().transform;
+        const auto live = img::liveRect(100, 80, 160, 100, {});
+        s->newShapeLayer(img::livePath(live), {255, 0, 0, 255}, QStringLiteral("Rectangle"), {}, {}, true, live);
+        const int shape = s->doc().active();
+        const int base = s->history().index();
+        const auto isLive = [&] { return img::liveShape(*s->doc().layer(shape).vmask) != nullptr; };
+        QVERIFY(isLive());
+        int asked = 0;
+        // La question attendue : le bouton nommé y répond, « Ne plus afficher » coché ou non
+        const auto answer = [&](QMessageBox::StandardButton button, bool skip = false) {
+            QTimer::singleShot(0, [&asked, button, skip] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("liveShapePrompt"));
+                QCOMPARE(box->windowTitle(), QStringLiteral("Transformation manuelle"));
+                ++asked;
+                if (skip) box->checkBox()->setChecked(true);
+                box->button(button)->click();
+            });
+        };
+        const auto distort = [&] {
+            QVERIFY(canvas->beginTransform());
+            t.makeQuad();
+            (*t.quad)[2] += QPointF(1, 2); // un coin déplacé d'un pixel ou deux suffit, même sur une grande forme
+            emit canvas->transformChanged();
+        };
+        // Une boîte affine ne demande rien et la forme reste dynamique
+        QVERIFY(canvas->beginTransform());
+        t.scaleX = 1.5;
+        emit canvas->transformChanged();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!canvas->isTransforming());
+        QVERIFY(isLive());
+        QCOMPARE(s->history().index(), base + 1);
+        s->undo();
+        QVERIFY(canvas->beginTransform());
+        t.scaleX = 1.5, t.angle = 20, t.skewX = 10;
+        emit canvas->transformChanged();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().index(), base + 1);
+        s->undo();
+        // Quatre coins restés en parallélogramme non plus
+        QVERIFY(canvas->beginTransform());
+        t.makeQuad();
+        for (QPointF& corner : *t.quad) corner += QPointF(12, 5);
+        emit canvas->transformChanged();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!canvas->isTransforming());
+        QVERIFY(isLive());
+        s->undo();
+        QCOMPARE(asked, 0);
+        // Non : la transformation est annulée, la forme reste dynamique
+        distort();
+        answer(QMessageBox::No);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(asked, 1);
+        QVERIFY(!canvas->isTransforming() && isLive());
+        QCOMPARE(s->history().index(), base);
+        // Oui : un état « Transformation manuelle », la forme devient un tracé normal
+        distort();
+        answer(QMessageBox::Yes);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(asked, 2);
+        QVERIFY(!canvas->isTransforming() && !isLive());
+        QCOMPARE(s->history().index(), base + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Transformation manuelle"));
+        s->undo();
+        QVERIFY(isLive());
+        // Le bouton de la barre d'options et le double-clic dans la boîte demandent aussi
+        distort();
+        answer(QMessageBox::No);
+        QToolButton* commit = nullptr;
+        for (auto* b : w.findChildren<QToolButton*>())
+            if (b->isVisible() && b->toolTip() == QStringLiteral("Valider la transformation (Entrée)")) commit = b;
+        QVERIFY(commit);
+        commit->click();
+        QCOMPARE(asked, 3);
+        QVERIFY(!canvas->isTransforming() && isLive());
+        distort();
+        answer(QMessageBox::No);
+        QTest::mouseDClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({180, 130}).toPoint());
+        QCOMPARE(asked, 4);
+        QVERIFY(!canvas->isTransforming() && isLive());
+        // Une boîte validée en route vers un autre outil s'applique sans question
+        distort();
+        w.setTool(Tool::Brush);
+        QCOMPARE(asked, 4);
+        QVERIFY(!canvas->isTransforming() && !isLive());
+        QCOMPARE(s->history().index(), base + 1);
+        s->undo();
+        // Plusieurs calques dans la boîte : pas de question
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({300, 200, 40, 40}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Carré"));
+        const int states = s->history().index();
+        s->setLayerSelection({shape, s->doc().active()}, shape);
+        distort();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(asked, 4);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().index(), states + 1);
+        s->undo();
+        s->setLayerSelection({shape}, shape);
+        QVERIFY(isLive());
+        // Oui avec « Ne plus afficher » : la boîte suivante s'applique sans question, et les outils de tracé non plus
+        distort();
+        answer(QMessageBox::Yes, true);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(asked, 5);
+        QVERIFY(!isLive());
+        QVERIFY(QSettings().value(QStringLiteral("dialogs/liveShapeToPathSkip")).toBool());
+        s->undo();
+        s->setLayerSelection({shape}, shape);
+        QVERIFY(isLive());
+        distort();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(asked, 5);
+        QVERIFY(!canvas->isTransforming() && !isLive());
+        QSettings().remove(QStringLiteral("dialogs/liveShapeToPathSkip"));
     }
 
     // Point de référence déplaçable de la transformation manuelle (règles de PhotoCraft, craft transform_box.rs)

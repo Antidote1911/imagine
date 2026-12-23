@@ -335,6 +335,14 @@ void PropertiesPanel::transformStateChanged()
         box->parentWidget()->setEnabled(!session_->isTransforming() && img::canSetSmartInterpolation(*l));
 }
 
+std::vector<QRectF> PropertiesPanel::memberFrames(const Session& session)
+{
+    std::vector<QRectF> out;
+    for (int i : session.transformMembers())
+        if (const img::Rect b = layerBox(session.doc().layer(i)); !b.empty()) out.emplace_back(b.x, b.y, b.w, b.h);
+    return out;
+}
+
 void PropertiesPanel::setTransformBox(const std::optional<QRectF>& box)
 {
     const bool was = std::exchange(transformBox_, box.has_value());

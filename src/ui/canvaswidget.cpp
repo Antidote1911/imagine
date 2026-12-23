@@ -677,10 +677,11 @@ const img::Document& CanvasWidget::displayDocument()
         return session_->doc();
     }
     auto& p = maskedPreview_;
-    if (!p.shown || p.matrix.m != h->m || p.method != t.method || p.warp != grid) {
-        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, t.method, grid ? &*grid : nullptr));
+    const img::Resample method = transformMethod();
+    if (!p.shown || p.matrix.m != h->m || p.method != method || p.warp != grid) {
+        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, method, grid ? &*grid : nullptr));
         p.matrix = *h;
-        p.method = t.method;
+        p.method = method;
         p.warp = grid;
         pyramid_.invalidate(pyramid_.extent(0));
     }
@@ -2558,7 +2559,7 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
         QPolygonF quad;
         for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << fromDoc(t.map(c));
         if (!quad.boundingRect().adjusted(-200, -200, 200, 200).contains(pos)) {
-            commitTransform();
+            applyTransform();
             return;
         }
     }
@@ -5900,6 +5901,40 @@ bool CanvasWidget::beginSymmetryTransform()
     return true;
 }
 
+bool CanvasWidget::transformDistortsLiveShape() const
+{
+    if (!isTransforming()) return false;
+    const TransformState& t = tools_->transform;
+    // Déformation, plusieurs calques, masque, tracé et sélection ne sont pas mesurés : ils s'appliquent comme avant
+    if (session_->transformingMany() || session_->transformingSelection() || session_->transformingOutline() || session_->transformingPath() ||
+        session_->transformingSymmetry() || session_->maskTransformTarget()) return false;
+    if (t.warp || t.held || t.puppet || t.perspective || t.contentAware || !t.quad || t.isIdentity()) return false;
+    if (!session_->transformingLiveShape()) return false;
+    // La forme ne reste dynamique que pour un parallélogramme exact, quelle que soit la taille de la boîte : seul le
+    // bruit des flottants est toléré (PhotoCraft)
+    const auto& q = *t.quad;
+    const QPointF off = q[0] + q[2] - q[1] - q[3];
+    if (std::hypot(off.x(), off.y()) <= 1e-6) return false;
+    // Une boîte que la validation refuse (trois coins alignés) ne pose pas une question dont le Oui échouerait
+    const auto h = t.homography();
+    return h && h->inverted();
+}
+
+bool CanvasWidget::applyTransform()
+{
+    if (liveShapeQuestionOpen()) return false;
+    if (transformDistortsLiveShape() && !liveShapeToPathAllowed(tr("Transformation manuelle"))) {
+        cancelTransform();
+        return false;
+    }
+    return commitTransform();
+}
+
+img::Resample CanvasWidget::transformMethod() const
+{
+    return img::offeredTransformMethod(session_->doc(), tools_->transform.method);
+}
+
 bool CanvasWidget::commitTransform()
 {
     if (liveShapeQuestionOpen()) return false;
@@ -5919,20 +5954,21 @@ bool CanvasWidget::commitTransform()
         return false;
     }
     transformedPoints_.clear();
+    const img::Resample method = transformMethod(); // Bilinéaire à la place d'un bicubique grisé en RVB 32 bits
     t.active = false;
     t.pendingSplit.reset();
     if (t.puppet) {
         const img::PuppetWarp w = t.puppet->warp;
         t.puppet.reset();
         if (drag_ == Drag::Puppet) drag_ = Drag::None;
-        session_->endTransformPuppet(w, t.method);
+        session_->endTransformPuppet(w, method);
         puppetSolver_.reset();
         puppetPreview_ = QImage();
     } else if (t.perspective) {
         const std::vector<img::PerspectivePlane> planes = t.perspective->planes;
         t.perspective.reset();
         if (drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
-        session_->endTransformPerspective(planes, t.method);
+        session_->endTransformPerspective(planes, method);
         perspectivePreview_ = QImage();
     } else if (t.contentAware) {
         const QRect dst = contentAwareTarget();
@@ -5943,24 +5979,24 @@ bool CanvasWidget::commitTransform()
         casPreviewKey_.clear();
     } else if (t.warp) {
         if (!t.isIdentity()) {
-            session_->endTransformWarp(*t.warp, t.method);
+            session_->endTransformWarp(*t.warp, method);
             if (remembered) tools_->lastTransform = t;
         } else {
-            session_->endTransform(nullptr, t.method);
+            session_->endTransform(nullptr, method);
         }
     } else if (t.quad) {
         const auto h = t.homography();
         if (h && !t.isIdentity()) {
-            recordTransform(*h, t.method);
-            session_->endTransformProjective(*h, t.method);
+            recordTransform(*h, method);
+            session_->endTransformProjective(*h, method);
             if (remembered) tools_->lastTransform = t;
         } else {
-            session_->endTransform(nullptr, t.method);
+            session_->endTransform(nullptr, method);
         }
     } else {
         const img::Affine m = t.matrix();
-        if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, t.method);
-        session_->endTransform(&m, t.method);
+        if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, method);
+        session_->endTransform(&m, method);
         if (remembered && !m.isIdentity()) tools_->lastTransform = t;
     }
     session_->finishPlacement(true);
@@ -6419,7 +6455,9 @@ void CanvasWidget::warpSplit(img::WarpSplit how)
     if (t.warp->style == img::WarpStyle::Cylinder) return; // un cylindre n'a pas de fractionnement (PhotoCraft)
     if (t.warp->style != img::WarpStyle::Custom) t.warp = img::resizeWarp(*t.warp, 1);
     if (how == img::WarpSplit::Remove) {
-        if (auto w = img::splitWarp(*t.warp, warpClick_, how)) t.warp = std::move(w);
+        // Une seule ancre choisie désigne ses lignes : les deux à un croisement (PhotoCraft #27818)
+        const std::vector<size_t> sel = warpSelection();
+        if (auto w = img::splitWarp(*t.warp, warpClick_, how, sel.size() == 1 ? std::optional(sel.front()) : std::nullopt)) t.warp = std::move(w);
         else emit message(tr("Aucun fractionnement à supprimer à cet endroit."));
     } else {
         t.pendingSplit = how;
@@ -7332,7 +7370,7 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
     }
     if (e->button() == Qt::LeftButton && isTransforming() && transformPartAt(unrotate(e->position())) == TransformMove) {
         drag_ = Drag::None; // double-clic dans la boîte : valider
-        commitTransform();
+        applyTransform();
         return;
     }
     if (e->button() == Qt::LeftButton && tools_->tool == Tool::PerspectiveCrop && pquad_ && perspectivePartAt(unrotate(e->position())) == PerspectiveMove) {
@@ -7677,9 +7715,20 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         switch (e->key()) {
         case Qt::Key_Return:
         case Qt::Key_Enter:
-            if (!holdEnter) commitTransform();
+            if (!holdEnter) applyTransform();
             return;
-        case Qt::Key_Escape: cancelTransform(); return;
+        case Qt::Key_Escape:
+            // Un fractionnement armé sur la grille se désarme seul : la déformation et ses modifications restent, et
+            // l'Échap suivant annule. Un cylindre n'a pas de grille à fractionner (PhotoCraft #27832).
+            if (TransformState& t = tools_->transform; t.warp && t.warp->style != img::WarpStyle::Cylinder && t.pendingSplit) {
+                t.pendingSplit.reset();
+                updateCursorShape();
+                update();
+                emit transformChanged();
+                return;
+            }
+            cancelTransform();
+            return;
         case Qt::Key_Left: d = {-step, 0}; break;
         case Qt::Key_Right: d = {step, 0}; break;
         case Qt::Key_Up: d = {0, -step}; break;
@@ -8910,7 +8959,12 @@ void CanvasWidget::dropLiveShape()
 
 bool CanvasWidget::liveShapeEditAllowed(const QString& title)
 {
-    if (!editingLiveShape() || QSettings().value(QStringLiteral("dialogs/liveShapeToPathSkip")).toBool()) return true;
+    return !editingLiveShape() || liveShapeToPathAllowed(title);
+}
+
+bool CanvasWidget::liveShapeToPathAllowed(const QString& title)
+{
+    if (QSettings().value(QStringLiteral("dialogs/liveShapeToPathSkip")).toBool()) return true;
     QMessageBox box(QMessageBox::Question, title, tr("Cette opération va transformer une forme dynamique en tracé normal. Continuer ?"),
                     QMessageBox::Yes | QMessageBox::No, this);
     box.setObjectName(QStringLiteral("liveShapePrompt"));

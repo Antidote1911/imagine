@@ -2926,16 +2926,16 @@ QWidget* OptionsBar::transformPage()
     transformSkewY_->setToolTip(tr("Définir l'inclinaison verticale"));
     l->addWidget(new QLabel(tr("Interpolation :")));
     transformMethod_ = new QComboBox;
-    // Ordre de Photoshop ; les variantes de bicubique qui ne sont pas faites sont grisées
+    // Les six méthodes, dans l'ordre de Photoshop ; au départ celle de Préférences › Général › Interpolation de l'image
+    // (PhotoCraft #15898)
+    transformMethod_->setObjectName(QStringLiteral("transformMethod"));
     transformMethod_->addItem(tr("Au plus proche"), static_cast<int>(img::Resample::Nearest));
     transformMethod_->addItem(tr("Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
     transformMethod_->addItem(tr("Bicubique"), static_cast<int>(img::Resample::Bicubic));
-    transformMethod_->addItem(tr("Bicubique plus lisse"), -1);
-    transformMethod_->addItem(tr("Bicubique plus net"), -1);
-    transformMethod_->addItem(tr("Bicubique automatique"), static_cast<int>(img::Resample::Bicubic));
-    if (auto* model = qobject_cast<QStandardItemModel*>(transformMethod_->model()))
-        for (int i : {3, 4}) model->item(i)->setEnabled(false);
-    transformMethod_->setCurrentIndex(5);
+    transformMethod_->addItem(tr("Bicubique plus lisse"), static_cast<int>(img::Resample::BicubicSmoother));
+    transformMethod_->addItem(tr("Bicubique plus net"), static_cast<int>(img::Resample::BicubicSharper));
+    transformMethod_->addItem(tr("Bicubique automatique"), static_cast<int>(img::Resample::BicubicAutomatic));
+    transformMethod_->setCurrentIndex(transformMethod_->findData(static_cast<int>(tools_->transform.method)));
     transformMethod_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     transformMethod_->setMinimumContentsLength(14);
     l->addWidget(transformMethod_);
@@ -5690,8 +5690,17 @@ void OptionsBar::refresh()
     transformSkewX_->setValue(t.skewX);
     transformSkewY_->setValue(t.skewY);
     transformLink_->setChecked(t.link);
-    if (transformMethod_->currentData().toInt() != static_cast<int>(t.method))
-        transformMethod_->setCurrentIndex(transformMethod_->findData(static_cast<int>(t.method)));
+    {
+        // RVB 32 bits : les trois bicubiques fixes sont grisés, et un tel choix mémorisé se montre en Bilinéaire sans
+        // être remplacé (PhotoCraft #17881, #15898)
+        const bool limited = documentTarget_ && img::limitsTransformMethods(documentTarget_->doc());
+        if (auto* model = qobject_cast<QStandardItemModel*>(transformMethod_->model()))
+            for (int i : {2, 3, 4})
+                if (model->item(i)->isEnabled() == limited) model->item(i)->setEnabled(!limited);
+        const img::Resample shown = documentTarget_ ? img::offeredTransformMethod(documentTarget_->doc(), t.method) : t.method;
+        if (transformMethod_->currentData().toInt() != static_cast<int>(shown))
+            transformMethod_->setCurrentIndex(transformMethod_->findData(static_cast<int>(shown)));
+    }
     casAmount_->setValue(static_cast<int>(std::lround(t.casAmount)));
     casProtect_->setCurrentIndex(std::max(0, casProtect_->findData(t.casProtect)));
     casSkin_->setChecked(t.casSkin);

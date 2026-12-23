@@ -8495,6 +8495,24 @@ static void testScaleAxes()
             }
         }
     }
+    // RVB 32 bits, calque de pixels : Bicubique, plus lisse et plus net sont grisés et donnent le Bilinéaire ; texte, forme
+    // et objet dynamique gardent toutes les méthodes (PhotoCraft #17881, #15898)
+    {
+        Document deep(8, 8);
+        deep.addLayer("pixels");
+        CHECK(!limitsTransformMethods(deep));
+        CHECK(offeredTransformMethod(deep, Resample::BicubicSharper) == Resample::BicubicSharper);
+        deep.color.format = {ColorMode::Rgb, SampleType::F32};
+        CHECK(limitsTransformMethods(deep));
+        for (const Resample m : {Resample::Bicubic, Resample::BicubicSmoother, Resample::BicubicSharper}) CHECK(offeredTransformMethod(deep, m) == Resample::Bilinear);
+        for (const Resample m : {Resample::Nearest, Resample::Bilinear, Resample::BicubicAutomatic}) CHECK(offeredTransformMethod(deep, m) == m);
+        deep.activeLayer()->shape = true;
+        CHECK(!limitsTransformMethods(deep));
+        CHECK(offeredTransformMethod(deep, Resample::Bicubic) == Resample::Bicubic);
+        deep.activeLayer()->shape = false;
+        deep.color.format = {ColorMode::Grayscale, SampleType::F32};
+        CHECK(!limitsTransformMethods(deep));
+    }
 }
 
 static void testTransform()
@@ -14066,6 +14084,42 @@ static void testWarp()
     CHECK(horiz && horiz->mesh->us.size() == 4 && horiz->mesh->vs.size() == 3);
     const auto back = splitWarp(*horiz, P2{60, 45}, WarpSplit::Remove);
     CHECK(back && back->mesh->us.size() == 2 && back->mesh->vs.size() == 2); // retour à la grille par défaut
+    // Une ancre choisie désigne ses lignes par ses nœuds : à un croisement les deux, où qu'elles soient par rapport au
+    // centre, et toutes les autres restent (PhotoCraft #27818)
+    for (const auto& [size, column, row] : {std::tuple{3, 1, 1}, std::tuple{3, 2, 1}, std::tuple{4, 2, 2}, std::tuple{4, 1, 3}}) {
+        const Warp grid = resizeWarp(w, static_cast<size_t>(size));
+        std::vector<double> us = grid.mesh->us, vs = grid.mesh->vs;
+        us.erase(us.begin() + column);
+        vs.erase(vs.begin() + row);
+        const size_t anchor = 3 * static_cast<size_t>(row) * grid.mesh->nx() + 3 * static_cast<size_t>(column);
+        const auto cut = splitWarp(grid, grid.mesh->points[anchor], WarpSplit::Remove, anchor);
+        CHECK(cut && cut->mesh->us == us && cut->mesh->vs == vs);
+    }
+    {
+        const Warp grid = resizeWarp(w, 3);
+        const size_t nx = grid.mesh->nx();
+        // Une ancre du bord ne désigne que sa ligne ; une poignée ne désigne rien, le point décide comme sans choix
+        const auto top = splitWarp(grid, grid.mesh->points[6], WarpSplit::Remove, size_t(6));
+        CHECK(top && top->mesh->us == (std::vector<double>{grid.mesh->us[0], grid.mesh->us[1], grid.mesh->us[3]}) && top->mesh->vs == grid.mesh->vs);
+        const auto left = splitWarp(grid, grid.mesh->points[3 * nx], WarpSplit::Remove, 3 * nx);
+        CHECK(left && left->mesh->us == grid.mesh->us && left->mesh->vs == (std::vector<double>{grid.mesh->vs[0], grid.mesh->vs[2], grid.mesh->vs[3]}));
+        const auto handle = splitWarp(grid, grid.mesh->points[3 * nx + 4], WarpSplit::Remove, 3 * nx + 4);
+        const auto unpicked = splitWarp(grid, grid.mesh->points[3 * nx + 4], WarpSplit::Remove);
+        CHECK(handle && unpicked && *handle == *unpicked);
+        // Le seul croisement d'une grille 2 × 2 : la grille par défaut revient
+        const Warp two = resizeWarp(w, 2);
+        const size_t middle = 3 * two.mesh->nx() + 3;
+        const auto none = splitWarp(two, two.mesh->points[middle], WarpSplit::Remove, middle);
+        CHECK(none && none->mesh->us.size() == 2 && none->mesh->vs.size() == 2 && none->isIdentity());
+        // Un seul fractionnement ajouté à la grille par défaut : ses ancres intérieures ne retirent que lui
+        const auto one = splitWarp(w, P2{60, 45}, WarpSplit::Horizontal);
+        CHECK(one && one->mesh->us.size() == 4 && one->mesh->vs.size() == 3);
+        for (const size_t column : {size_t(1), size_t(2)}) {
+            const size_t inner = 3 * one->mesh->nx() + 3 * column;
+            const auto gone = splitWarp(*one, one->mesh->points[inner], WarpSplit::Remove, inner);
+            CHECK(gone && gone->mesh->us.size() == 2 && gone->mesh->vs.size() == 2 && gone->isIdentity());
+        }
+    }
     // Styles : Arc à +50 % garde les coins du bas sur la corde et soulève le milieu du haut
     Warp arc;
     arc.style = WarpStyle::Arc, arc.bend = 50, arc.bounds = box;

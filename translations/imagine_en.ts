@@ -3551,6 +3551,10 @@
         <source>Le calque cible n&apos;est pas pris en charge. Créez un nouveau calque, sélectionnez Échantillonner tous les calques, puis réessayez.</source>
         <translation>The target layer is not supported. Create a new layer, select Sample All Layers, and try again.</translation>
     </message>
+    <message>
+        <source>Transformation manuelle</source>
+        <translation>Free Transform</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

@@ -407,7 +407,9 @@ struct TransformState {
     double angle = 0;            // degrés, sens horaire
     double skewX = 0, skewY = 0; // degrés
     bool link = true;            // « Conserver les proportions » pour les poignées d'angle
-    img::Resample method = img::Resample::Bicubic;
+    // Interpolation choisie dans la barre d'options ; au départ celle de Préférences › Général › Interpolation de l'image,
+    // qui ne propose que Bicubique automatique (PhotoCraft #15898)
+    img::Resample method = img::Resample::BicubicAutomatic;
 
     // Torsion et Perspective : les quatre coins (haut gauche, haut droit, bas droit, bas gauche) posés librement,
     // en coordonnées du document ; la transformation devient l'homographie de la boîte sur ces coins

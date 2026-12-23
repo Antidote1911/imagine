@@ -846,7 +846,7 @@ void MainWindow::createBars()
         if (l && l->text) setTextVertical(!l->text->vertical); // bouton grisé sans calque de texte (PhotoCraft)
     });
     connect(optionsBar_, &OptionsBar::transformCommitRequested, this, [this] {
-        if (CanvasWidget* c = currentCanvas()) c->commitTransform();
+        if (CanvasWidget* c = currentCanvas()) c->applyTransform();
     });
     connect(optionsBar_, &OptionsBar::transformCancelRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->cancelTransform();
@@ -4885,10 +4885,14 @@ bool MainWindow::settlePerspectiveCrop(const QString& question)
     if (!c || tools_.tool != Tool::PerspectiveCrop || !c->perspectiveQuad()) return true;
     QMessageBox box(QMessageBox::Question, tr("Imagine"), question, QMessageBox::NoButton, this);
     box.setObjectName(QStringLiteral("perspectiveCropBox"));
+    // Recadrer, Annuler, Ne pas recadrer : l'ordre de la référence, sur toutes les plateformes (PhotoCraft #14965,
+    // #21052). La disposition Windows range Accepter, Rejeter puis Appliquer, quel que soit le style du bureau.
+    box.setStyleSheet(QStringLiteral("QDialogButtonBox { button-layout: %1; }").arg(int(QDialogButtonBox::WinLayout)));
     auto* crop = box.addButton(tr("Recadrer"), QMessageBox::AcceptRole);
-    auto* drop = box.addButton(tr("Ne pas recadrer"), QMessageBox::DestructiveRole);
     box.addButton(QMessageBox::Cancel);
+    auto* drop = box.addButton(tr("Ne pas recadrer"), QMessageBox::ApplyRole);
     box.setDefaultButton(crop);
+    box.setEscapeButton(QMessageBox::Cancel);
     box.exec();
     if (box.clickedButton() == crop) {
         c->commitCrop();
@@ -10027,7 +10031,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             if (CanvasWidget* v = currentCanvas()) v->cancelTransform();
         });
         connect(done, &QToolButton::clicked, this, [this] {
-            if (CanvasWidget* v = currentCanvas()) v->commitTransform();
+            if (CanvasWidget* v = currentCanvas()) v->applyTransform();
         });
         bar = b;
     } else if (kind == QLatin1String("selection")) {
@@ -11261,19 +11265,60 @@ static std::optional<QRectF> followedBox(const TransformState& t, const img::Rec
     return whole ? whole : corners(t.box);
 }
 
-// Transformation d'un texte seul ou de plusieurs calques : montrer le cadre modifié, champs grisés. Un calque de pixels ou un
-// objet dynamique seul suit la boîte même pendant le glissement.
+// Plusieurs calques ou un groupe dans une boîte modifiée : le cadre, en pixels entiers, des calques tels que la boîte les
+// place, sans les coins de la boîte qui ne portent aucun calque. Leurs cadres sont projetés, rien n'est rééchantillonné.
+// Un coin derrière l'horizon d'une boîte retournée, ou une projection qui ne tient pas : le cadre de la boîte elle-même
+// (PhotoCraft #19064).
+static std::optional<QRectF> membersBox(const TransformState& t, const std::vector<QRectF>& frames)
+{
+    const auto around = [](const std::vector<QPointF>& points) -> std::optional<QRectF> {
+        double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+        for (const QPointF& p : points) {
+            if (!std::isfinite(p.x()) || !std::isfinite(p.y())) return std::nullopt;
+            x0 = std::min(x0, p.x()), x1 = std::max(x1, p.x()), y0 = std::min(y0, p.y()), y1 = std::max(y1, p.y());
+        }
+        if (points.empty()) return std::nullopt;
+        return QRectF(QPointF(std::round(x0), std::round(y0)), QPointF(std::round(x1), std::round(y1)));
+    };
+    const auto content = [&]() -> std::optional<QRectF> {
+        const auto map = t.boxProjection();
+        if (!map || frames.empty()) return std::nullopt;
+        const auto w = [&](const QPointF& p) { return map->m[6] * p.x() + map->m[7] * p.y() + map->m[8]; };
+        const double side = w(t.box.center()) < 0 ? -1 : 1;
+        std::vector<QPointF> moved;
+        for (const QRectF& f : frames)
+            for (const QPointF p : {f.topLeft(), f.topRight(), f.bottomRight(), f.bottomLeft()}) {
+                if (w(p) * side <= 0) return std::nullopt;
+                const auto [x, y] = map->apply(p.x(), p.y());
+                moved.emplace_back(x, y);
+            }
+        return around(moved);
+    };
+    if (const auto box = content()) return box;
+    return around({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())});
+}
+
+// Transformation d'un texte seul, de plusieurs calques ou d'un groupe : montrer le cadre modifié, champs grisés. Un calque
+// de pixels ou un objet dynamique seul suit la boîte même pendant le glissement, plusieurs calques et un groupe aussi.
 void MainWindow::updatePropertiesTransform()
 {
     const CanvasWidget* c = currentCanvas();
     const TransformState& t = tools_.transform;
     std::optional<QRectF> box;
-    if (c && c->isTransforming() && !t.warp && !t.puppet && !t.perspective && !t.contentAware && !t.isIdentity() &&
-        (c->session()->loneTextFrame() || (c->session()->doc().selectedLayers().size() > 1 && !c->session()->doc().hasSelection()))) {
-        if (QGuiApplication::mouseButtons() != Qt::NoButton) return; // pendant le glissement, les valeurs d'avant
-        box = QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
+    bool several = false;
+    if (c && c->isTransforming() && !t.warp && !t.puppet && !t.perspective && !t.contentAware && !t.isIdentity()) {
+        const Session* s = c->session();
+        // Un groupe se déplace entier : une sélection de pixels ne limite pas ses calques (PhotoCraft #19064)
+        const std::vector<int> blocks = s->doc().selectedBlocks();
+        const bool groups = s->transformingMany() && std::ranges::all_of(blocks, [&](int b) { return s->doc().layer(b).group; });
+        if (s->loneTextFrame()) {
+            if (QGuiApplication::mouseButtons() != Qt::NoButton) return; // pendant le glissement, les valeurs d'avant
+            box = QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
+        } else if (groups || (s->doc().selectedLayers().size() > 1 && !s->doc().hasSelection())) {
+            box = membersBox(t, s->transformingMany() ? PropertiesPanel::memberFrames(*s) : std::vector<QRectF>());
+            several = box.has_value();
+        }
     }
-    const bool several = box && !c->session()->loneTextFrame();
     if (!box && c && c->isTransforming() && !t.puppet && !t.perspective && !t.contentAware)
         if (const auto whole = c->session()->wholeTransformBounds()) box = followedBox(t, *whole);
     // Le corps des textes suit la boîte tant qu'elle reste un parallélogramme (PhotoCraft #26497)

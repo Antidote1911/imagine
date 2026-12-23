@@ -42,6 +42,9 @@ public:
     bool holdsTransformFields(const QWidget* w) const; // w contient ces champs, ou en est un
     void transformStateChanged(); // champs lus seulement pendant une transformation
     void setTransformBox(const std::optional<QRectF>& box); // cadre montré à la place des limites, champs grisés
+    // Les cadres, tels que la section Transformer les compte, des calques qu'une transformation de plusieurs calques ou
+    // d'un groupe emporte (vide pour un calque seul)
+    static std::vector<QRectF> memberFrames(const Session& session);
     // Construit dans host les commandes du calque de réglage index (la boîte du réglage, sans OK ni Annuler)
     using AdjustmentEditor = std::function<void(QWidget* host, int index)>;
     void setAdjustmentEditor(AdjustmentEditor e) { adjustmentEditor_ = std::move(e); }

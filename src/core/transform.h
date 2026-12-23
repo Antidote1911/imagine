@@ -40,6 +40,13 @@ Rect mappedBounds(Rect r, const Affine& m);
 Layer transformedLayer(const Layer& source, const Affine& m, Resample method, const Rect& canvas = {});
 // Transformation manuelle : le filtre qui sert à ces pixels. En RVB 32 bits, les filtres bicubiques donnent le bilinéaire.
 Resample freeTransformMethod(const TileBuffer& pixels, Resample method);
+// Document RVB 32 bits dont le calque actif porte des pixels : le menu Interpolation de la Transformation manuelle grise
+// Bicubique, Bicubique plus lisse et Bicubique plus net. Texte, forme et objet dynamique gardent toutes les entrées
+// (PhotoCraft #17881, #15898).
+bool limitsTransformMethods(const Document& doc);
+// La méthode que la Transformation manuelle montre et applique dans ce document pour le choix method : Bilinéaire à la
+// place d'une méthode grisée, sans que le choix soit remplacé.
+Resample offeredTransformMethod(const Document& doc, Resample method);
 // La même chose pour une sélection, dans un document de width × height.
 Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int width, int height);
 // Image › Rotation de l'image › Paramétrée : tout le document tourne de degrees (sens horaire) autour de son
