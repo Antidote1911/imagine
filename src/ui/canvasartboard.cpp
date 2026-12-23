@@ -212,6 +212,26 @@ struct CanvasWide {
 };
 } // namespace
 
+// Le nom d'un plan se lit sur toute table de montage (contraste de 4,5 au moins), et celui du plan choisi ressort
+// (PhotoCraft #25943)
+QColor boardNameInk(const QColor& ground, bool chosen)
+{
+    const auto light = [](const QColor& c) {
+        const auto linear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF()) + 0.0722 * linear(c.blueF());
+    };
+    const auto contrast = [&](int gray) {
+        const double a = light(QColor(gray, gray, gray)), b = light(ground);
+        return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+    };
+    int gray = chosen ? 230 : 170;
+    if (contrast(170) >= 4.5) return QColor(gray, gray, gray);
+    // Sur un fond plus clair : vers le blanc ou le noir, celui des deux qui se lit le mieux ; le plan choisi y va jusqu'au bout
+    const bool up = contrast(255) >= contrast(0);
+    for (gray = chosen ? (up ? 255 : 0) : 170; contrast(gray) < 4.5 && gray > 0 && gray < 255;) gray += up ? 1 : -1;
+    return QColor(gray, gray, gray);
+}
+
 bool CanvasWidget::hasArtboardPasteboard() const
 {
     return !patternPreview_ && std::ranges::any_of(session_->doc().layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
@@ -268,7 +288,7 @@ void CanvasWidget::paintArtboards(QPainter& p)
         p.setPen(QPen(i == chosen ? accent : QColor(110, 110, 110), 1));
         p.drawRect(r.adjusted(-0.5, -0.5, 0.5, 0.5));
         if (!extras_.artboardNames) continue;
-        p.setPen(i == chosen ? QColor(230, 230, 230) : QColor(170, 170, 170));
+        p.setPen(boardNameInk(pasteboard_, i == chosen));
         p.drawText(r.topLeft() - QPointF(0, 5), QString::fromStdString(l.name));
     }
     if (tool && chosen >= 0 && drag_ != Drag::BoardMove && drag_ != Drag::Shape) {

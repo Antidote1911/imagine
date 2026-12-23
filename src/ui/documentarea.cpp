@@ -49,7 +49,7 @@ public:
         setObjectName(QStringLiteral("floatingDocument"));
         setWindowFlags(Qt::SubWindow); // la poignée redimensionne ce cadre, pas la fenêtre
         setFrameShape(QFrame::Box);
-        setStyleSheet(QStringLiteral("#floatingDocument { border: 1px solid #1e1e1e; background: #282828; }"
+        setStyleSheet(QStringLiteral("#floatingDocument { border: 1px solid #1e1e1e; background: #191919; }"
                                      "#floatingTitle { background: #3a3a3a; }"));
         auto* l = new QVBoxLayout(this);
         l->setContentsMargins(1, 1, 1, 1);

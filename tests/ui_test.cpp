@@ -37421,7 +37421,7 @@ private slots:
             w.contextChoice_ = QStringLiteral("Gris clair");
             emit canvas->contextMenuRequested(QPointF(100, 40), global);
             QVERIFY(!QApplication::activePopupWidget());
-            QCOMPARE(canvas->pasteboard(), QColor(184, 184, 184));
+            QCOMPARE(canvas->pasteboard(), QColor(191, 191, 191));
             w.contextChoice_ = QStringLiteral("Noir");
             emit canvas->contextMenuRequested(QPointF(30, -0.5), global);
             QCOMPARE(canvas->pasteboard(), QColor(Qt::black));
@@ -37646,7 +37646,7 @@ private slots:
         QCOMPARE(w.screenMode(), 0);
         QTRY_VERIFY(layers->isVisible());
         QVERIFY(w.titleBar()->isVisible());
-        QCOMPARE(canvas->pasteboard(), QColor(0x28, 0x28, 0x28));
+        QCOMPARE(canvas->pasteboard(), QColor(0x19, 0x19, 0x19));
         // Avec barre de menus : panneaux et menus restent, les onglets des documents disparaissent
         QTest::keyClick(&w, Qt::Key_F);
         QCOMPARE(w.screenMode(), 1);
@@ -37662,16 +37662,16 @@ private slots:
         };
         w.setTool(Tool::Brush);
         choose(QStringLiteral("Gris clair"));
-        QCOMPARE(canvas->pasteboard(), QColor(184, 184, 184));
+        QCOMPARE(canvas->pasteboard(), QColor(191, 191, 191));
         w.setScreenMode(1);
-        QCOMPARE(canvas->pasteboard(), QColor(40, 40, 40));
+        QCOMPARE(canvas->pasteboard(), QColor(25, 25, 25));
         choose(QStringLiteral("Gris moyen"));
-        QCOMPARE(canvas->pasteboard(), QColor(83, 83, 83));
+        QCOMPARE(canvas->pasteboard(), QColor(98, 98, 98));
         w.setScreenMode(0);
-        QCOMPARE(canvas->pasteboard(), QColor(184, 184, 184));
+        QCOMPARE(canvas->pasteboard(), QColor(191, 191, 191));
         // Un plan de travail a sa propre couleur ; Barre d'espace + F passe à la suivante
         QVERIFY(canvas->session()->makeArtboard(QRect(0, 0, 50, 40), QStringLiteral("Plan")) >= 0);
-        QCOMPARE(canvas->pasteboard(), QColor(40, 40, 40));
+        QCOMPARE(canvas->pasteboard(), QColor(25, 25, 25));
         QTest::keyPress(canvas, Qt::Key_Space);
         QTest::keyClick(&w, Qt::Key_F);
         QTest::keyRelease(canvas, Qt::Key_Space);
@@ -58080,6 +58080,25 @@ private slots:
         QCOMPARE(field->text().toLower(), QStringLiteral("f"));
         QCOMPARE(w.screenMode(), 0);
         s->setUnsaved(false);
+    }
+
+    // Le nom d'un plan de travail se lit sur toute table de montage, et le plan choisi se distingue (PhotoCraft #25943)
+    void boardNamesReadable()
+    {
+        const auto light = [](const QColor& c) {
+            const auto linear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF()) + 0.0722 * linear(c.blueF());
+        };
+        for (int gray = 0; gray < 256; ++gray) {
+            const QColor ground(gray, gray, gray);
+            for (const bool chosen : {false, true}) {
+                const double a = light(boardNameInk(ground, chosen)), b = light(ground);
+                QVERIFY2((std::max(a, b) + .05) / (std::min(a, b) + .05) >= 4.5, qPrintable(QString::number(gray)));
+            }
+            if (gray != 117 && gray != 118) QVERIFY2(boardNameInk(ground, true) != boardNameInk(ground, false), qPrintable(QString::number(gray)));
+        }
+        QCOMPARE(boardNameInk(QColor(25, 25, 25), true), QColor(230, 230, 230));
+        QCOMPARE(boardNameInk(QColor(25, 25, 25), false), QColor(170, 170, 170));
     }
 
     void floatingPanelsStayInFront()

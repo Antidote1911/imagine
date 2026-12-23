@@ -47,6 +47,9 @@ namespace img::atn {
 struct Op;
 }
 
+// L'encre du nom d'un plan de travail sur une table de montage de cette couleur
+QColor boardNameInk(const QColor& ground, bool chosen);
+
 class CanvasWidget : public QWidget {
     Q_OBJECT
 public:
@@ -397,7 +400,7 @@ public:
 
     QPointF toDoc(QPointF widgetPos) const { return (widgetPos - offset_) / zoom_; }
 private:
-    QColor pasteboard_{0x28, 0x28, 0x28};
+    QColor pasteboard_{0x19, 0x19, 0x19};
     void refreshGl();
     std::optional<QRectF> editBox_;
     std::function<void(QRectF)> editBoxChanged_;

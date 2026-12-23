@@ -449,7 +449,8 @@ QStringList Preferences::unitNames()
 QColor Preferences::pasteboardColor(int slot) const
 {
     const size_t i = static_cast<size_t>(std::clamp(slot, 0, 3));
-    static const int grays[5] = {40, 0, 40, 83, 184};
+    // Par défaut, le gris du thème sombre (#191919, PhotoCraft #25943) ; gris foncé, moyen et clair (#25945)
+    static const int grays[5] = {25, 0, 51, 98, 191};
     if (pasteboard[i] == 5) return pasteboardCustom[i];
     const int g = grays[std::clamp(pasteboard[i], 0, 4)];
     return QColor(g, g, g);
