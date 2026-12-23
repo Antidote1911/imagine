@@ -6258,6 +6258,16 @@ la 0.37.0.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (809 essais, séries 204 et 205 ensemble). Vérification mémoire passée, sans
   défaut.
 
+**Série 206.** Changements de PhotoCraft de `658952fd38` à `c1023ffe26`, et ses langues.
+
+- Barre d'outils à deux colonnes : carrés de couleur agrandis (#27035). Essai `toolbarColumns`.
+- Outil prédéfini surligné tant qu'une touche d'outil est tenue, effacé par un autre outil (#27037). Essai `springToolKeys`.
+- Sélecteur d'outils prédéfinis : 267 × 169 au départ et au moins (#19786, #27036).
+- 33 langues tirées de craft-i18n (`e56d26244b`), choisies d'après le système par les règles de PhotoCraft. En arabe, hébreu
+  et ourdou, la fenêtre se lit de droite à gauche. Essai `catalogLanguages`, captures en allemand et en hébreu.
+- Écart : l'intérieur des panneaux et les boîtes se retournent aussi, par Qt ; PhotoCraft les laisse de gauche à droite.
+- Non essayés : relecture par des personnes qui parlent ces langues, polices des écritures d'Asie sous Windows, vrai écran.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6349,7 +6359,9 @@ la 0.37.0.
       s’écarte de Photoshop jusqu’à 8 pixels sur une courbe extrême. Aucune action n’a été comparée en entier.
 - [x] Nouveaux calques de remplissage : le masque est visé dès la création, série 177.
 - [ ] Ligne de commande et pilotage externe de PhotoCraft (`photocraft-cli` et serveur MCP).
-- [ ] Traduire les douze autres langues de PhotoCraft.
+- [x] Les 33 autres langues de PhotoCraft, série 206.
+- [ ] Langues : 2 400 à 2 830 textes sur 6 996 traduits (533 en hindi), le reste en anglais. Les pluriels (32 textes) restent en anglais. Qt n'a pas de
+      traduction de ses boîtes dans toutes ces langues.
 - [ ] Prise en charge de macOS.
 
 ### Modules externes
