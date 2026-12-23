@@ -4342,6 +4342,22 @@
         <source>Afficher tous les éléments de menu</source>
         <translation>Show All Menu Items</translation>
     </message>
+    <message>
+        <source>Vert d&apos;eau</source>
+        <translation>Seafoam</translation>
+    </message>
+    <message>
+        <source>Indigo</source>
+        <translation>Indigo</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Fuchsia</source>
+        <translation>Fuchsia</translation>
+    </message>
 </context>
 <context>
     <name>ColorPanel</name>
@@ -7177,6 +7193,22 @@ or drop a file in the window.</translation>
     <message>
         <source>Ne plus afficher</source>
         <translation>Don&apos;t show again</translation>
+    </message>
+    <message>
+        <source>Aucune occurrence trouvée, aucun remplacement effectué.</source>
+        <translation>None found, no replacements made.</translation>
+    </message>
+    <message>
+        <source>Plus aucune occurrence, un remplacement effectué.</source>
+        <translation>No more found, one replacement made.</translation>
+    </message>
+    <message>
+        <source>Plus aucune occurrence, %1 remplacements effectués.</source>
+        <translation>No more found, %1 replacements made.</translation>
+    </message>
+    <message>
+        <source>Annuler n&apos;a pas pu reprendre les remplacements : d&apos;autres changements les ont suivis.</source>
+        <translation>Cancel could not take back the replacements: other changes came after them.</translation>
     </message>
 </context>
 <context>
@@ -14922,6 +14954,14 @@ Do you want to continue?</translation>
         <source>Remplacez-le par ce document, ou annulez et choisissez Enregistrer sous pour garder les deux.</source>
         <translation>Replace it with this document, or cancel and use Save As to keep both.</translation>
     </message>
+    <message>
+        <source>Rétablir</source>
+        <translation>Redo</translation>
+    </message>
+    <message>
+        <source>Journal de l&apos;historique (%1) : %2</source>
+        <translation>History Log (%1): %2</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -19477,6 +19517,46 @@ Do you want to continue?</translation>
     <message>
         <source>Conserver les détails (agrandissement)</source>
         <translation>Preserve Details (enlargement)</translation>
+    </message>
+    <message>
+        <source>Éléments du journal :</source>
+        <translation>Log Items:</translation>
+    </message>
+    <message>
+        <source>Enregistrer les éléments du journal dans :</source>
+        <translation>Save Log Items To:</translation>
+    </message>
+    <message>
+        <source>Fichier :</source>
+        <translation>File:</translation>
+    </message>
+    <message>
+        <source>Fichiers texte (*.txt);;Tous les fichiers (*)</source>
+        <translation>Text files (*.txt);;All files (*)</translation>
+    </message>
+    <message>
+        <source>Métadonnées</source>
+        <translation>Metadata</translation>
+    </message>
+    <message>
+        <source>Fichier texte</source>
+        <translation>Text File</translation>
+    </message>
+    <message>
+        <source>Les deux</source>
+        <translation>Both</translation>
+    </message>
+    <message>
+        <source>Sessions seulement</source>
+        <translation>Sessions Only</translation>
+    </message>
+    <message>
+        <source>Concis</source>
+        <translation>Concise</translation>
+    </message>
+    <message>
+        <source>Détaillé</source>
+        <translation>Detailed</translation>
     </message>
 </context>
 <context>
@@ -26951,6 +27031,14 @@ Do you want to continue?</translation>
         <source>Supprimer l&apos;arrière-plan</source>
         <translation>Remove Background</translation>
     </message>
+    <message>
+        <source>Aucun tracé n&apos;est sélectionné. Sélectionnez au moins un tracé.</source>
+        <translation>No path selected. Please select at least one path.</translation>
+    </message>
+    <message>
+        <source>Le tracé demande plus de %L1 carreaux à cette échelle et à cet espacement : rien n&apos;a été rempli. Prenez un motif, une échelle ou un espacement plus grands, ou un tracé plus court.</source>
+        <translation>The path takes more than %L1 tiles at this scale and spacing: nothing was filled. Use a larger pattern, scale or spacing, or a shorter path.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -34294,6 +34382,289 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Développer les panneaux</source>
         <translation>Expand Panels</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptedFillDialog</name>
+    <message>
+        <source>Remplissage de briques</source>
+        <translation>Brick Fill</translation>
+    </message>
+    <message>
+        <source>Tissage croisé</source>
+        <translation>Cross Weave</translation>
+    </message>
+    <message>
+        <source>Placer le long du tracé</source>
+        <translation>Place Along Path</translation>
+    </message>
+    <message>
+        <source>Remplissage aléatoire</source>
+        <translation>Random Fill</translation>
+    </message>
+    <message>
+        <source>Spirale</source>
+        <translation>Spiral</translation>
+    </message>
+    <message>
+        <source>Remplissage symétrique</source>
+        <translation>Symmetry Fill</translation>
+    </message>
+    <message>
+        <source>Par défaut</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Charger un préréglage…</source>
+        <translation>Load Preset…</translation>
+    </message>
+    <message>
+        <source>Enregistrer le préréglage…</source>
+        <translation>Save Preset…</translation>
+    </message>
+    <message>
+        <source>Supprimer le préréglage…</source>
+        <translation>Delete Preset…</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Préréglage :</source>
+        <translation>Preset:</translation>
+    </message>
+    <message>
+        <source>Réinitialiser</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Pas d&apos;aperçu</source>
+        <translation>No preview</translation>
+    </message>
+    <message>
+        <source>Échelle du motif :</source>
+        <translation>Pattern Scale:</translation>
+    </message>
+    <message>
+        <source>Espacement :</source>
+        <translation>Spacing:</translation>
+    </message>
+    <message>
+        <source>Décalage entre les rangées :</source>
+        <translation>Offset between rows:</translation>
+    </message>
+    <message>
+        <source>Variation aléatoire de la couleur :</source>
+        <translation>Color randomness:</translation>
+    </message>
+    <message>
+        <source>Variation aléatoire de la luminosité :</source>
+        <translation>Brightness randomness:</translation>
+    </message>
+    <message>
+        <source>Angle de rotation du motif :</source>
+        <translation>Pattern rotate angle:</translation>
+    </message>
+    <message>
+        <source>Densité :</source>
+        <translation>Density:</translation>
+    </message>
+    <message>
+        <source>Facteur d&apos;échelle minimal :</source>
+        <translation>Minimum scale factor:</translation>
+    </message>
+    <message>
+        <source>Facteur d&apos;échelle maximal :</source>
+        <translation>Maximum scale factor:</translation>
+    </message>
+    <message>
+        <source>Distance maximale du tracé :</source>
+        <translation>Max distance from path:</translation>
+    </message>
+    <message>
+        <source>Faire pivoter le motif</source>
+        <translation>Rotate pattern</translation>
+    </message>
+    <message>
+        <source>Espacement des anneaux :</source>
+        <translation>Ring spacing:</translation>
+    </message>
+    <message>
+        <source>Espacement des motifs :</source>
+        <translation>Pattern spacing:</translation>
+    </message>
+    <message>
+        <source>Garder le motif droit</source>
+        <translation>Keep pattern upright</translation>
+    </message>
+    <message>
+        <source>Ajuster l&apos;espacement</source>
+        <translation>Adjust spacing to fit</translation>
+    </message>
+    <message>
+        <source>Angle par rapport au tracé :</source>
+        <translation>Angle from path:</translation>
+    </message>
+    <message>
+        <source>Distance du tracé :</source>
+        <translation>Distance from path:</translation>
+    </message>
+    <message>
+        <source>Alterner les motifs</source>
+        <translation>Alternate patterns</translation>
+    </message>
+    <message>
+        <source>Progression de l&apos;échelle :</source>
+        <translation>Scale progression:</translation>
+    </message>
+    <message>
+        <source>Ignorer la rotation des symboles</source>
+        <translation>Skip symbol rotation</translation>
+    </message>
+    <message>
+        <source>Type de symétrie :</source>
+        <translation>Symmetry type:</translation>
+    </message>
+    <message>
+        <source>Translation sur la largeur :</source>
+        <translation>Pattern translation along width:</translation>
+    </message>
+    <message>
+        <source>Translation sur la hauteur :</source>
+        <translation>Pattern translation along height:</translation>
+    </message>
+    <message>
+        <source>1 : réflexion axiale</source>
+        <translation>1: line reflection</translation>
+    </message>
+    <message>
+        <source>2 : réflexion centrale</source>
+        <translation>2: point reflection</translation>
+    </message>
+    <message>
+        <source>3 : rotation de 4 éléments autour du centre</source>
+        <translation>3: rotation symmetry with 4 elements around the center</translation>
+    </message>
+    <message>
+        <source>4 : translation</source>
+        <translation>4: translation symmetry</translation>
+    </message>
+    <message>
+        <source>5 : réflexion glissée</source>
+        <translation>5: glide reflection</translation>
+    </message>
+    <message>
+        <source>6 : dilatation</source>
+        <translation>6: dilatation symmetry</translation>
+    </message>
+    <message>
+        <source>7 : rotation dilatée</source>
+        <translation>7: dilative rotation symmetry</translation>
+    </message>
+    <message>
+        <source>8 : autre rotation dilatée</source>
+        <translation>8: a different dilative rotation symmetry</translation>
+    </message>
+    <message>
+        <source>9 : rotation dilatée infinie</source>
+        <translation>9: infinite dilative rotation symmetry</translation>
+    </message>
+    <message>
+        <source>10 : frise par translation</source>
+        <translation>10: translation frieze</translation>
+    </message>
+    <message>
+        <source>11 : frise par réflexion glissée</source>
+        <translation>11: glide reflection frieze</translation>
+    </message>
+    <message>
+        <source>12 : frise par réflexion verticale</source>
+        <translation>12: translation line reflection frieze</translation>
+    </message>
+    <message>
+        <source>13 : frise par réflexion horizontale</source>
+        <translation>13: translation mirror reflection frieze</translation>
+    </message>
+    <message>
+        <source>14 : frise par réflexion centrale</source>
+        <translation>14: translation point reflection frieze</translation>
+    </message>
+    <message>
+        <source>15 : frise par double réflexion</source>
+        <translation>15: translation double reflection frieze</translation>
+    </message>
+    <message>
+        <source>16 : frise par réflexion glissée et rotation</source>
+        <translation>16: glide reflection rotation frieze</translation>
+    </message>
+    <message>
+        <source>17 : papier peint P1</source>
+        <translation>17: wallpaperP1 symmetry</translation>
+    </message>
+    <message>
+        <source>18 : papier peint P2</source>
+        <translation>18: wallpaperP2 symmetry</translation>
+    </message>
+    <message>
+        <source>19 : papier peint PM</source>
+        <translation>19: wallpaperPM symmetry</translation>
+    </message>
+    <message>
+        <source>20 : papier peint PG</source>
+        <translation>20: wallpaperPG symmetry</translation>
+    </message>
+    <message>
+        <source>21 : papier peint PMM</source>
+        <translation>21: wallpaperPMM symmetry</translation>
+    </message>
+    <message>
+        <source>22 : papier peint CM</source>
+        <translation>22: wallpaperCM symmetry</translation>
+    </message>
+    <message>
+        <source>23 : papier peint PMG</source>
+        <translation>23: wallpaperPMG symmetry</translation>
+    </message>
+    <message>
+        <source>24 : papier peint PGG</source>
+        <translation>24: wallpaperPGG symmetry</translation>
+    </message>
+    <message>
+        <source>25 : papier peint CMM</source>
+        <translation>25: wallpaperCMM symmetry</translation>
+    </message>
+    <message>
+        <source>26 : papier peint P4</source>
+        <translation>26: wallpaperP4 symmetry</translation>
+    </message>
+    <message>
+        <source>27 : papier peint P4M</source>
+        <translation>27: wallpaperP4M symmetry</translation>
+    </message>
+    <message>
+        <source>28 : papier peint P4G</source>
+        <translation>28: wallpaperP4G symmetry</translation>
+    </message>
+    <message>
+        <source>29 : papier peint P3</source>
+        <translation>29: wallpaperP3 symmetry</translation>
+    </message>
+    <message>
+        <source>30 : papier peint P3M1</source>
+        <translation>30: wallpaperP3M1 symmetry</translation>
+    </message>
+    <message>
+        <source>31 : papier peint P31M</source>
+        <translation>31: wallpaperP31M symmetry</translation>
+    </message>
+    <message>
+        <source>32 : papier peint P6</source>
+        <translation>32: wallpaperP6 symmetry</translation>
+    </message>
+    <message>
+        <source>33 : papier peint P6M</source>
+        <translation>33: wallpaperP6M symmetry</translation>
     </message>
 </context>
 </TS>
