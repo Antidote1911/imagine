@@ -181,6 +181,20 @@ std::vector<Ring> sampledTipOutline(const BrushTip& tip, bool full)
     return result;
 }
 
+SampledTipPlace sampledTipPlace(const BrushSettings& b, SampleType sample)
+{
+    SampledTipPlace place{b.size};
+    if (!b.tip || !b.tip->valid() || !(b.size > 0) || b.dualBrush.enabled || b.angle != 0 || b.roundness < 1 || b.flipX || b.flipY ||
+        !measuredSampledTip(b, sample) || !b.tip->mips()->binary)
+        return place;
+    const int side = std::max(b.tip->width, b.tip->height);
+    if (side > 1 && b.size < static_cast<float>(side)) place.size = wholeTipSize(b.size);
+    const auto shift = [side](int n) { return n % 2 == 0 ? -1.0 / side : 0.0; };
+    place.dx = shift(b.tip->width);
+    place.dy = shift(b.tip->height);
+    return place;
+}
+
 double brushRingRadius(double size, double hardness, bool upright)
 {
     const double r = size / 2, h = std::clamp(hardness, 0.0, 1.0);

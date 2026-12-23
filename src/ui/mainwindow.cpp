@@ -2047,7 +2047,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.rasterize.layer"), {[this] { if (Session* s = idleSession()) s->rasterize(false); }}},
         {QStringLiteral("layer.rasterize.shape"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::Shape); }}},
         {QStringLiteral("layer.rasterize.type"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::Text); }}},
-        {QStringLiteral("type.rasterizeTypeLayer"), {[this] { if (Session* s = idleSession()) s->rasterizeTexts(textCommandLayers()); }}},
+        {QStringLiteral("type.rasterizeTypeLayer"), {[this] { if (Session* s = idleSession(); s && !textsLocked(textCommandLayers(), true)) s->rasterizeTexts(textCommandLayers()); }}},
         {QStringLiteral("type.antiAlias.none"), {[this] { setTextAntialias(img::TextContent::AntiAlias::None); }}},
         {QStringLiteral("type.antiAlias.sharp"), {[this] { setTextAntialias(img::TextContent::AntiAlias::Sharp); }}},
         {QStringLiteral("type.antiAlias.crisp"), {[this] { setTextAntialias(img::TextContent::AntiAlias::Crisp); }}},
@@ -2060,7 +2060,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("type.createWorkPath"), {[this] {
              Session* s = idleSession();
              const std::vector<int> layers = s ? textCommandLayers() : std::vector<int>();
-             if (layers.size() == 1) s->workPathFromPath(textOutline(*s->doc().layer(layers.front()).text), tr("Créer un tracé de travail"));
+             if (layers.size() == 1) s->workPathFromPath(textOutline(*s->doc().layer(layers.front()).text), tr("Créer un tracé de travail"), true);
          }}},
         {QStringLiteral("select.subject"), {[this] { selectSubject(true); }}},
         {QStringLiteral("layer.align.topEdges"), {[this] { alignLayers(0); }}},
@@ -2313,7 +2313,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (Session* s = idleSession())
                  if (const uint32_t id = s->layerBasedSlice()) s->selectSlices({id});
          }}},
-        {QStringLiteral("type.convertToShape"), {[this] { if (Session* s = idleSession()) s->convertTextsToShapes(textCommandLayers()); }}},
+        {QStringLiteral("type.convertToShape"), {[this] { if (Session* s = idleSession(); s && !textsLocked(textCommandLayers())) s->convertTextsToShapes(textCommandLayers()); }}},
         {QStringLiteral("type.updateAllTextLayers"), {[this] {
              // Redessine tous les calques de texte d'après leur texte (police installée depuis, par exemple)
              Session* s = idleSession();
@@ -5188,6 +5188,15 @@ std::vector<int> MainWindow::textCommandLayers() const
     return {};
 }
 
+bool MainWindow::textsLocked(const std::vector<int>& layers, bool ownOnly) const
+{
+    const Session* s = currentSession();
+    return s && std::ranges::any_of(layers, [&](int i) {
+        const img::Layer& l = s->doc().layer(i);
+        return ((ownOnly ? l.locks : l.allLocks()) & img::LockAll) != 0;
+    });
+}
+
 std::vector<int> MainWindow::textsToConvert(TextConversion conversion, bool* paragraph) const
 {
     std::vector<int> layers = textCommandLayers();
@@ -5221,7 +5230,7 @@ void MainWindow::convertText(TextConversion conversion)
     bool paragraph = false;
     const std::vector<int> layers = textsToConvert(conversion, &paragraph);
     if (layers.empty()) return;
-    if (std::ranges::any_of(layers, [s](int i) { return (s->doc().layer(i).allLocks() & img::LockAll) != 0; })) {
+    if (textsLocked(layers)) {
         statusBar()->showMessage(tr("Impossible de modifier le texte : le calque est verrouillé."), 5000);
         return;
     }
@@ -8532,7 +8541,7 @@ void MainWindow::duplicateLayerDialog()
     const QString own = QString::fromStdString(l.name), copy = QString::fromStdString(s->doc().copyName(l.name, Session::copySuffix()));
     QDialog dlg(this);
     dlg.setObjectName(QStringLiteral("duplicateLayerDialog"));
-    dlg.setWindowTitle(several ? tr("Dupliquer les calques") : l.group ? tr("Dupliquer le groupe") : tr("Dupliquer le calque"));
+    dlg.setWindowTitle(several ? tr("Dupliquer les calques") : l.artboard ? tr("Dupliquer le plan de travail") : l.group ? tr("Dupliquer le groupe") : tr("Dupliquer le calque"));
     auto* form = new QFormLayout(&dlg);
     form->addRow(tr("Dupliquer :"), new QLabel(several ? QString() : own));
     auto* name = new QLineEdit(several ? QString() : copy);
@@ -10526,7 +10535,8 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             connect(a, &QAction::triggered, b, run);
             return a;
         };
-        b->more({row(tr("Réinitialiser le masque de fusion"), [this] { if (Session* s = idleSession()) s->resetMask(); }),
+        // Ses lignes d'abord, puis celles de la barre (PhotoCraft #23457)
+        b->more({}, {row(tr("Réinitialiser le masque de fusion"), [this] { if (Session* s = idleSession()) s->resetMask(); }),
                  row(tr("Inverser le masque"), [this] { commands_[QStringLiteral("image.adjustments.invert")]->trigger(); }),
                  row(tr("Charger comme sélection"), [this] {
                      if (Session* s = idleSession()) s->loadSelection(Session::SelectionSource::LayerMask, -1, false, img::Mask::Op::Replace);
@@ -13264,8 +13274,22 @@ static constexpr std::pair<const char*, img::FxKind> kStyleCommands[] = {
     {"layer.layerStyle.gradientOverlay", img::FxKind::GradientOverlay}, {"layer.layerStyle.patternOverlay", img::FxKind::PatternOverlay},
     {"layer.layerStyle.outerGlow", img::FxKind::OuterGlow},             {"layer.layerStyle.dropShadow", img::FxKind::DropShadow}};
 
+// Boîte de transformation ouverte : tout le menu Calque est grisé, ses commandes porteraient sur les calques d'avant la boîte
+// (PhotoCraft #27896)
+void MainWindow::greyLayerMenu()
+{
+    const CanvasWidget* c = currentCanvas();
+    if (!c || !c->isTransforming() || c->isPuppetWarping() || c->isPerspectiveWarping()) return;
+    for (const MenuEntry& e : kMenus) {
+        const std::string_view path(e.hidden() ? e.pathEn + 1 : e.pathEn);
+        if (path != "Layer" && !path.starts_with("Layer/")) continue;
+        if (QAction* a = commands_.value(QLatin1String(e.id))) a->setEnabled(false);
+    }
+}
+
 void MainWindow::updateActions()
 {
+    const auto last = qScopeGuard([this] { greyLayerMenu(); });
     rulerChanged();
     updateInfo();
     applyPasteboards(); // un plan de travail créé ou supprimé
@@ -13677,19 +13701,24 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.rasterize.type")]->setEnabled(text);
         // Conversions : sur tous les calques de texte choisis, même si un calque de pixels est actif ; un tracé de travail
         // ne vient que d'un seul (PhotoCraft #27881)
-        const size_t texts = textCommandLayers().size();
-        for (const char* id : {"type.rasterizeTypeLayer", "type.convertToShape"}) commands_[QLatin1String(id)]->setEnabled(texts > 0);
-        commands_[QStringLiteral("type.createWorkPath")]->setEnabled(texts == 1);
+        // Un seul calque entièrement verrouillé les refuse tous. Pixelliser ne regarde que le verrou du calque, pas celui de
+        // son groupe ; le tracé de travail, qui ne fait que lire, reste permis (PhotoCraft #27912)
+        const std::vector<int> texts = textCommandLayers();
+        const auto free = [this](const std::vector<int>& layers, bool ownOnly = false) { return !layers.empty() && !textsLocked(layers, ownOnly); };
+        commands_[QStringLiteral("type.rasterizeTypeLayer")]->setEnabled(free(texts, true));
+        commands_[QStringLiteral("type.convertToShape")]->setEnabled(free(texts));
+        commands_[QStringLiteral("type.createWorkPath")]->setEnabled(texts.size() == 1);
         // Sur un tracé ou dans une forme, il faut d'abord libérer le texte (PhotoCraft)
-        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(!textsToConvert(TextConversion::Paragraph).empty());
-        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(!textsToConvert(TextConversion::Point).empty());
+        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(free(textsToConvert(TextConversion::Paragraph)));
+        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(free(textsToConvert(TextConversion::Point)));
         bool toParagraph = false;
-        const bool toggles = !textsToConvert(TextConversion::Toggle, &toParagraph).empty();
+        const std::vector<int> toggled = textsToConvert(TextConversion::Toggle, &toParagraph);
+        const bool toggles = free(toggled);
         commands_[QStringLiteral("type.togglePointParagraph")]->setEnabled(toggles);
         commands_[QStringLiteral("type.detachFromPath")]->setEnabled(text && text->shape);
         {
             // Sans texte à convertir, l'entrée est grisée et garde son dernier libellé
-            if (toggles) convertToParagraph_ = toParagraph;
+            if (!toggled.empty()) convertToParagraph_ = toParagraph;
             QAction* slot = commands_[QStringLiteral("type.convertTextShape")];
             slot->setText(convertToParagraph_ ? tr("Convertir en texte de paragraphe") : tr("Convertir en texte de point"));
             slot->setEnabled(toggles);

@@ -186,7 +186,8 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
         if (!keepAlpha) px[a] = 1.f;
         return;
     }
-    if (normal && (mix == PaintMix::Brush || (color.picked && mix == PaintMix::Fill) || c.format.mode == ColorMode::Rgb || a == 1)) {
+    // Lab : Normal se mélange sur L, a et b, comme les calques (PhotoCraft #27909)
+    if (normal && (mix == PaintMix::Brush || (mix == PaintMix::Fill && c.format.mode == ColorMode::Lab) || (color.picked && mix == PaintMix::Fill) || c.format.mode == ColorMode::Rgb || a == 1)) {
         const float all = keepAlpha ? 1.f : as + ab * (1.f - as), under = keepAlpha ? 1.f - as : ab * (1.f - as);
         for (size_t i = 0; i < a; ++i) px[i] = (src[i] * as + px[i] * under) / all;
         if (!keepAlpha) px[a] = all;

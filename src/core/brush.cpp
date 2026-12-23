@@ -593,6 +593,13 @@ void thresholdBrush(BrushSettings& b)
     b.pressureFloor = false; // mesurée pour le Crayon seulement
 }
 
+bool measuredSampledTip(const BrushSettings& b, SampleType sample)
+{
+    const ShapeDynamics& sd = b.shapeDynamics;
+    const bool moving = sd.enabled && (sd.size.active() || sd.angle.active() || sd.roundness.active() || sd.flipXJitter || sd.flipYJitter || sd.brushProjection);
+    return b.tip && sample != SampleType::F32 && !b.aliased && !b.pressureSize && !moving;
+}
+
 bool measuredWetEdges(const BrushSettings& b, bool erase)
 {
     return !b.tip && !b.texture.enabled && !b.dualBrush.enabled && !b.pose.enabled && !b.aliased && !b.square && b.roundness >= 1 && b.opacity >= 1 && b.flow >= 1 && b.mode == BlendMode::Normal && !erase &&
@@ -736,9 +743,7 @@ void BrushStroke::prepare()
     plainTip_ = s_.tip || s_.aliased || s_.hardness >= 1;
     mixing_ = s_.colorDynamics.enabled && s_.colorDynamics.perTip && !erase_ && !source_ && !dabColor_;
     wetMeasured_ = measuredWetEdges(s_, erase_);
-    const ShapeDynamics& sd = s_.shapeDynamics;
-    const bool moving = sd.enabled && (sd.size.active() || sd.angle.active() || sd.roundness.active() || sd.flipXJitter || sd.flipYJitter || sd.brushProjection);
-    measuredTip_ = !(exact_ && exact_->format.sample == SampleType::F32) && mirrors_.empty() && !localMirror_ && !dual_ && !s_.aliased && !s_.pressureSize && !moving;
+    measuredTip_ = mirrors_.empty() && !localMirror_ && !dual_ && measuredSampledTip(s_, exact_ ? exact_->format.sample : SampleType::U8);
 }
 
 // La couleur d'un tampon : celle du trait, ou celle qu'a tirée la Dynamique de la couleur, à sa précision

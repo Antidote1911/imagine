@@ -199,6 +199,9 @@ float blockEdge(double zoom, double displayScale);
 // La forme suit la mesure des Bords humides de PhotoCraft (#17316, #17439) : pointe ronde simple, sans dynamique ni réglage
 // qui change sa couverture
 bool measuredWetEdges(const BrushSettings& b, bool erase);
+// Ces réglages laissent une pointe échantillonnée binaire et droite suivre les mesures de Photoshop (voir SampledTip) :
+// ni bord net du Crayon, ni pression sur la taille, ni dynamique de forme, hors des documents 32 bits
+bool measuredSampledTip(const BrushSettings& b, SampleType sample);
 // Bords humides : measured, une courbe de la couverture sèche (une fois et demie la peinture jusqu'à la moitié, puis une
 // descente à 59 %) ; sinon un gain selon rn, la distance au centre du tampon le plus proche (0 au centre, 1 au bord)
 float wetCoverage(float coverage, float rn, bool measured);

@@ -809,7 +809,7 @@ public:
     int pasteComponents(const std::vector<img::Subpath>& subs);
     // Tracé de travail d'après la sélection (tolérance en pixels)
     bool workPathFromSelection(double tolerance);
-    bool workPathFromPath(img::Path p, const QString& label); // remplace le tracé de travail
+    bool workPathFromPath(img::Path p, const QString& label, bool dropSelection = false); // remplace le tracé de travail
     // Menu Texte, sur le calque de texte actif : un nouveau texte (lissage, orientation, conversion), ou
     // « Convertir en forme » (le calque devient un calque de forme de la couleur du texte)
     bool changeActiveText(const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label);

@@ -2,17 +2,27 @@
 #pragma once
 
 #include "magnetic.h"
+#include "color.h"
 
 #include <vector>
 
 namespace img {
 
+struct BrushSettings;
 struct BrushTip;
 class Pyramid;
 
 // Contours fermés centrés sur la pointe, en unités du rayon : à 50 % de couverture (Pointe normale), ou autour de tout
 // ce qui dépasse 1/255 (full : Pointe pleine taille).
 std::vector<std::vector<Point2>> sampledTipOutline(const BrushTip& tip, bool full = false);
+
+// Où se pose le contour d'une pointe échantillonnée : diamètre peint (une pointe binaire réduite l'est en pixels entiers) et
+// décalage en unités du rayon, un demi-pixel de la pointe sur chaque côté pair (PhotoCraft, outline.rs, #19337 et #19087)
+struct SampledTipPlace {
+    float size = 0;
+    double dx = 0, dy = 0;
+};
+SampledTipPlace sampledTipPlace(const BrushSettings& b, SampleType sample);
 
 // Lit uniquement les tuiles d'affichage déjà préparées. Le gris du damier est donné de 0 à 255.
 bool darkBrushCursor(const Pyramid& view, int x, int y, double zoom, double checkerGray);

@@ -302,37 +302,6 @@ void moveControlPoints(std::vector<P2>& points, size_t nx, size_t ny, size_t col
         }
 }
 
-bool isDefaultThirds(const std::vector<double>& k)
-{
-    static constexpr double thirds[4] = {0, 1.0 / 3.0, 2.0 / 3.0, 1};
-    if (k.size() != 4) return false;
-    for (size_t i = 0; i < 4; ++i)
-        if (std::abs(k[i] - thirds[i]) > 1e-9) return false;
-    return true;
-}
-
-void commitDefaultSections(BezierMesh& m, WarpSplit how)
-{
-    if (how != WarpSplit::Vertical) m.splitU(1.0 / 3.0), m.splitU(2.0 / 3.0);
-    if (how != WarpSplit::Horizontal) m.splitV(1.0 / 3.0), m.splitV(2.0 / 3.0);
-}
-
-void restoreDefaultGrid(BezierMesh& m)
-{
-    const bool columns = isDefaultThirds(m.us) && m.vs == std::vector<double>{0, 1};
-    const bool rows = isDefaultThirds(m.vs) && m.us == std::vector<double>{0, 1};
-    if (!columns && !rows) return;
-    BezierMesh merged = m;
-    const bool removed = columns ? (merged.removeSplitU(2) && merged.removeSplitU(1)) : (merged.removeSplitV(2) && merged.removeSplitV(1));
-    if (!removed) return;
-    BezierMesh again = merged;
-    const bool split = columns ? (again.splitU(1.0 / 3.0) && again.splitU(2.0 / 3.0)) : (again.splitV(1.0 / 3.0) && again.splitV(2.0 / 3.0));
-    if (!split || again.points.size() != m.points.size()) return;
-    for (size_t i = 0; i < m.points.size(); ++i)
-        if (std::abs(again.points[i][0] - m.points[i][0]) >= 1e-6 || std::abs(again.points[i][1] - m.points[i][1]) >= 1e-6) return;
-    m = merged;
-}
-
 bool removeSplit(BezierMesh& m, double s, double t, std::optional<size_t> picked)
 {
     // L'ancre choisie désigne ses lignes par ses nœuds : retrouver (s, t) dans une grille déformée peut tomber dans un
@@ -343,12 +312,10 @@ bool removeSplit(BezierMesh& m, double s, double t, std::optional<size_t> picked
         if (x % 3 == 0 && y % 3 == 0) {
             const bool vertical = x > 0 && x < nx - 1;
             const bool horizontal = y > 0 && y < ny - 1;
-            // Un fractionnement dans un seul sens sur la grille par défaut rend réels les tiers de l'autre sens : ses
-            // ancres intérieures ne désignent que la ligne ajoutée
-            if (vertical && (!horizontal || (m.us.size() == 3 && isDefaultThirds(m.vs)))) return m.removeSplitU(x / 3);
-            if (horizontal && (!vertical || (m.vs.size() == 3 && isDefaultThirds(m.us)))) return m.removeSplitV(y / 3);
             // Un croisement désigne ses deux lignes, où qu'elles soient par rapport au centre (PhotoCraft #27818)
             if (vertical && horizontal) return m.removeSplitU(x / 3) && m.removeSplitV(y / 3);
+            if (vertical) return m.removeSplitU(x / 3);
+            if (horizontal) return m.removeSplitV(y / 3);
         }
     }
     std::optional<size_t> iu, iv;
@@ -809,8 +776,9 @@ double Warp::bendForHandle(P2 target) const
 
 std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how, std::optional<size_t> picked)
 {
+    // Les tiers de la grille par défaut sont des repères de son seul carreau, pas des sections : un fractionnement n'ajoute que
+    // sa propre ligne (PhotoCraft #27820)
     BezierMesh mesh = w.toMesh(1, 1);
-    if (how != WarpSplit::Remove && w.style == WarpStyle::Custom && mesh.us.size() == 2 && mesh.vs.size() == 2) commitDefaultSections(mesh, how);
     auto [s, t] = at ? mesh.paramAt(*at) : std::pair{0.5, 0.5};
     if (!at) {
         const auto mid = [](const std::vector<double>& k, double v) {
@@ -837,7 +805,6 @@ std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how
     case WarpSplit::Remove: ok = removeSplit(mesh, s, t, w.style == WarpStyle::Custom ? picked : std::nullopt); break;
     }
     if (!ok) return std::nullopt;
-    if (how == WarpSplit::Remove) restoreDefaultGrid(mesh);
     Warp out;
     out.style = WarpStyle::Custom;
     out.bounds = w.bounds;

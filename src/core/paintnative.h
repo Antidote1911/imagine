@@ -11,7 +11,7 @@ namespace img {
 
 // Ce qui change d'un outil à l'autre dans le mélange d'un pixel
 enum class PaintMix : uint8_t {
-    Fill,     // Remplir, Contour, Pot de peinture : le mélange passe par le RVB, sauf une couleur pleine, posée telle quelle
+    Fill,     // Remplir, Contour, Pot de peinture : le mélange passe par le RVB, sauf une couleur pleine, posée telle quelle, et Normal en Lab
     Gradient, // Dégradé : comme Fill, mais sur les encres en CMJN, et sans borne en RVB 32 bits
     Brush,    // Pinceau : Normal se mélange sur les couches mêmes du document
 };

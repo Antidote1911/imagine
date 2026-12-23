@@ -56,6 +56,8 @@ public:
     const std::vector<img::GradientGroup>& groups() const { return groups_; }
     // Pour les tests : choisit le dégradé du groupe g, rang i (dégradés du groupe lui-même, hors sous-groupes)
     void choose(int group, int index);
+    // Choisit la ligne de ce nom, sans émettre chosen
+    void showPreset(const QString& name);
     // Dégradé choisi dans la liste et le chemin de ses groupes (groupe, sous-groupe)
     std::optional<std::pair<img::GradientPreset, std::vector<std::string>>> selectedPreset() const;
 

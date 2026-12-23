@@ -7,10 +7,14 @@
 #include "toolcolor.h"
 
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
+#include <QPushButton>
 #include <QSlider>
 #include <QStyle>
 #include <QStyleOptionSlider>
@@ -103,7 +107,24 @@ GradientTaskBar::GradientTaskBar(CanvasWidget* canvas, ToolState* tools)
     menu->addAction(action);
     connect(menu, &QMenu::aboutToShow, this, [this] { presets_->setColors(tools_->foreground, tools_->background); });
     connect(add, &QToolButton::clicked, this, [this] {
-        if (const auto* l = target()) GradientStore::instance().add(img::fillGradientPreset(*l->fill), {});
+        // Le nom d'abord : Annuler n'ajoute rien (PhotoCraft #23451)
+        const auto* l = target();
+        if (!l) return;
+        const img::GradientPreset preset = img::fillGradientPreset(*l->fill);
+        const auto picked = presets_->selectedPreset();
+        QInputDialog dlg(window());
+        dlg.setObjectName(QStringLiteral("gradientNameDialog"));
+        dlg.setWindowTitle(tr("Nom du dégradé"));
+        dlg.setLabelText(tr("Nom :"));
+        dlg.setTextValue(picked ? QString::fromStdString(picked->first.name) : tr("Personnalisé"));
+        const auto named = [&dlg] {
+            if (auto* buttons = dlg.findChild<QDialogButtonBox*>()) buttons->button(QDialogButtonBox::Ok)->setEnabled(!dlg.textValue().trimmed().isEmpty());
+        };
+        connect(&dlg, &QInputDialog::textValueChanged, &dlg, named);
+        const QPointer guard(this);
+        if (dlg.exec() != QDialog::Accepted || dlg.textValue().trimmed().isEmpty()) return;
+        const QString name = GradientStore::instance().add(preset, dlg.textValue());
+        if (guard) presets_->showPreset(name);
     });
     connect(presets_, &GradientPicker::chosen, this, [this](const img::GradientPreset& preset) {
         const auto* l = target();
@@ -150,6 +171,8 @@ GradientTaskBar::GradientTaskBar(CanvasWidget* canvas, ToolState* tools)
     });
     reverse_ = button("gradientTaskReverse", "arrow-left-right", tr("Inverser"));
     reverse_->setCheckable(true);
+    // Même aspect, activé ou non : l'échantillon et l'image montrent l'état (PhotoCraft #23451)
+    reverse_->setStyleSheet(QStringLiteral("QToolButton:checked:!hover { background: transparent; border-color: transparent; }"));
     connect(reverse_, &QToolButton::clicked, this, [this](bool on) {
         const auto* l = target();
         if (!l) return;

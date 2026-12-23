@@ -1539,9 +1539,12 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
     const bool ring = tools_->painting() && !block && !aliased && !b.square && !b.tip;
     const bool upright = b.roundness >= 1 && b.angle == 0;
     const double ringRadius = full ? img::brushFullRingRadius(b.size, b.hardness, upright) : img::brushRingRadius(b.size, b.hardness, upright);
+    // Les outils qui posent la pointe comme Photoshop l'a mesurée la montrent là où elle peint
+    const bool stamped = b.tip && !b.square && !aliased && !block && (tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::HistoryBrush);
+    const img::SampledTipPlace tipPlace = stamped ? img::sampledTipPlace(b, session_->doc().color.format.sample) : img::SampledTipPlace{b.size};
     // Pas de taille minimale au-delà du plus petit point : une pointe minuscule se montre à sa taille, entre quatre bras
     // (PhotoCraft #13602)
-    diameter = block ? 16.0 : std::max(2 * paintcursors::kSmallTipDot, (ring ? 2 * ringRadius : b.size) * zoom_);
+    diameter = block ? 16.0 : std::max(2 * paintcursors::kSmallTipDot, (ring ? 2 * ringRadius : tipPlace.size) * zoom_);
     double radius = diameter / 2;
     // La taille de la forme décide, pas seulement l'anneau : celui d'une pointe douce est bien en dedans d'elle
     // Une pointe ronde douce passe aux quatre bras dès 3 points, limite comprise (3 px en Pointe normale, 2 px en Pointe
@@ -1565,7 +1568,8 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
         }
         if (!tipOutline_.isEmpty()) {
             place.rotate(-b.angle);
-            place.scale(b.flipX ? -radius : radius, (b.flipY ? -radius : radius) * std::clamp(b.roundness, 0.01f, 1.f));
+            place.scale(b.flipX ? -radius : radius, (b.flipY ? -radius : radius) * std::clamp(std::max(b.roundness, 1 / b.size), 0.01f, 1.f)); // un pixel d'épaisseur au moins
+            place.translate(tipPlace.dx, tipPlace.dy);
             outline = place.map(tipOutline_);
             extent = 0;
             for (int i = 0; i < outline.elementCount(); ++i) extent = std::max(extent, std::hypot(outline.elementAt(i).x, outline.elementAt(i).y));

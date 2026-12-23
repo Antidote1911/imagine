@@ -12844,6 +12844,44 @@ private slots:
         QCOMPARE(watch.seen, QByteArray("MainWindow"));
     }
 
+    // Une boîte de transformation ouverte grise tout le menu Calque, jusqu'à sa validation ou son annulation (PhotoCraft #27896)
+    void layerMenuDuringTransform()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(120, 100, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({20, 20, 60, 50}, {0, 255, 0, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto live = [&] {
+            // Toutes les lignes actives du menu Calque et de ses sous-menus
+            QStringList v;
+            const std::function<void(const QMenu*)> walk = [&](const QMenu* m) {
+                for (const QAction* a : m->actions())
+                    if (a->menu()) walk(a->menu());
+                    else if (!a->isSeparator() && a->isEnabled()) v << a->text();
+            };
+            for (const QAction* a : w.menuBar()->actions())
+                if (a->menu() && a->text().remove(QLatin1Char('&')) == QStringLiteral("Calque")) walk(a->menu());
+            return v;
+        };
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        s->setActiveLayer(1);
+        QVERIFY(on("layer.duplicate") && on("layer.new.layer") && live().size() > 10);
+        for (const bool commit : {false, true}) {
+            QVERIFY(c->beginTransform());
+            const int states = s->history().count();
+            QVERIFY2(live().isEmpty(), qPrintable(live().join(QLatin1String(", "))));
+            w.command(QStringLiteral("layer.duplicate"))->trigger();
+            QVERIFY(c->isTransforming());
+            QCOMPARE(s->history().count(), states);
+            if (commit) c->commitTransform();
+            else c->cancelTransform();
+            QVERIFY(on("layer.duplicate") && on("layer.groupLayers"));
+        }
+    }
+
     // Avec une sélection, la boîte et les contrôles de Déplacement sont la sélection, pas les pixels qu'elle contient ; une étape
     // d'action s'y rapporte aussi (PhotoCraft #5297, #21860, #11101, #25466)
     void transformBoxIsTheSelection()
@@ -17274,7 +17312,24 @@ private slots:
         act("type.convertToParagraphText")->trigger();
         QVERIFY(!box(a) && !box(c));
         QCOMPARE(s->history().count(), count);
+        // Les conversions sont grisées ; le tracé de travail, qui ne fait que lire, reste permis (PhotoCraft #27912)
+        for (const char* id : {"type.convertToShape", "type.rasterizeTypeLayer", "type.convertToParagraphText", "type.convertTextShape", "type.togglePointParagraph"})
+            QVERIFY2(!act(id)->isEnabled(), id);
+        pick({a}, a);
+        QVERIFY(act("type.convertToShape")->isEnabled() && act("type.rasterizeTypeLayer")->isEnabled());
+        pick({c}, c);
+        QVERIFY(!act("type.convertToShape")->isEnabled() && act("type.createWorkPath")->isEnabled());
+        d.layer(c).locks = img::LockPosition;
+        pick({a}, a);
+        pick({c}, c);
+        QVERIFY(act("type.convertToShape")->isEnabled() && act("type.convertToParagraphText")->isEnabled());
+        // Dans un groupe entièrement verrouillé, seul Pixelliser reste
         d.layer(c).locks = 0;
+        d.layer(c).groupLocks = img::LockAll;
+        emit s->layersChanged();
+        QApplication::processEvents();
+        QVERIFY(!act("type.convertToShape")->isEnabled() && !act("type.convertToParagraphText")->isEnabled() && act("type.rasterizeTypeLayer")->isEnabled());
+        d.layer(c).groupLocks = 0;
         // Clic droit : le seul calque cliqué, qui devient actif ; le choix reste, même pour le tracé de travail
         w.setTool(Tool::Type);
         const auto click = [&](int layer, const QString& label) {
@@ -17284,7 +17339,12 @@ private slots:
             return ran;
         };
         pick({a, b, c}, a);
+        // Le tracé de travail retire la sélection, dans la même étape (PhotoCraft #28144)
+        s->combineSelection(img::Mask::rect(400, 300, {5, 5, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        const int selected = s->history().count();
         QVERIFY(click(c, QStringLiteral("Créer un tracé de travail")));
+        QVERIFY(!d.hasSelection() && s->canReselect());
+        QCOMPARE(s->history().count(), selected + 1);
         QVERIFY(d.paths.size() == 1 && d.paths.front().work);
         QCOMPARE(d.paths.front().path.subpaths.size(), textOutline(*d.layer(c).text).subpaths.size());
         QCOMPARE(d.active(), c);
@@ -18303,6 +18363,31 @@ private slots:
         QCOMPARE(s->doc().layer(layer).text->leading, 60.f);
     }
 
+    // Le titre dit ce qui est dupliqué ; un plan de travail n'est pas un simple groupe (PhotoCraft #28137)
+    void duplicateDialogTitle()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(50, 50, true)->session();
+        s->addLayer();
+        const auto title = [&] {
+            QString t;
+            QTimer::singleShot(0, &w, [&t] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    t = dlg->windowTitle();
+                    dlg->reject();
+                }
+            });
+            w.command(QStringLiteral("layer.duplicate"))->trigger();
+            return t;
+        };
+        QCOMPARE(title(), QStringLiteral("Dupliquer le calque"));
+        w.command(QStringLiteral("layer.groupLayers"))->trigger();
+        QCOMPARE(title(), QStringLiteral("Dupliquer le groupe"));
+        s->doc().activeLayer()->artboard.emplace();
+        QCOMPARE(title(), QStringLiteral("Dupliquer le plan de travail"));
+    }
+
     void duplicateLayerDialog()
     {
         MainWindow w;
@@ -18825,8 +18910,29 @@ private slots:
         auto* menu = button("gradientTaskPreset")->menu();
         menu->popup(w.mapToGlobal(QPoint(50, 50)));
         QTRY_VERIFY(picker->isVisible());
-        button("gradientTaskNew")->click();
+        // Le nom est demandé d'abord : Annuler n'ajoute rien, un nom vide ne se valide pas (PhotoCraft #23451)
+        const auto name = [&](const QString& text, bool ok) {
+            QTimer::singleShot(0, &w, [text, ok] {
+                auto* dlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->objectName() == QStringLiteral("gradientNameDialog"));
+                QVERIFY(!dlg->textValue().isEmpty());
+                auto* accept = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                dlg->setTextValue(QStringLiteral("  "));
+                QVERIFY(!accept->isEnabled());
+                dlg->setTextValue(text);
+                QVERIFY(accept->isEnabled());
+                if (ok) dlg->accept();
+                else dlg->reject();
+            });
+            button("gradientTaskNew")->click();
+        };
+        name(QStringLiteral("Essai"), false);
+        QCOMPARE(store.groups().front().items.size(), library.front().items.size());
+        name(QStringLiteral("Essai"), true);
         QCOMPARE(store.groups().front().items.size(), library.front().items.size() + 1);
+        QCOMPARE(store.groups().front().items.back().name, std::string("Essai"));
+        QVERIFY(picker->selectedPreset() && picker->selectedPreset()->first.name == "Essai");
+        if (!menu->isVisible()) menu->popup(w.mapToGlobal(QPoint(50, 50)));
         QCOMPARE(store.groups().front().items.back().opacity, fill()->opacity);
         QCOMPARE(s->history().count(), oldCount);
         picker->choose(0, 1);
@@ -38463,12 +38569,12 @@ private slots:
         QVERIFY(density && density->value() == 100);
         density->setValue(50);
         QCOMPARE(s->doc().activeLayer()->mask->density, 0.5f);
-        // ⋯ : Réinitialiser, Inverser, Charger comme sélection, Plus de propriétés après les lignes de la barre
+        // ⋯ : Réinitialiser, Inverser, Charger comme sélection, Plus de propriétés, puis les lignes de la barre (PhotoCraft #23457)
         auto* more2 = w.taskBar()->findChild<QMenu*>(QStringLiteral("maskTaskBarMenu"));
         QCOMPARE(more2->actions().size(), 8);
-        QVERIFY(barRows(more2, 0));
-        QCOMPARE(more2->actions()[4]->text(), QStringLiteral("Réinitialiser le masque de fusion"));
-        more2->actions()[6]->trigger(); // Charger comme sélection : un masque blanc sélectionne tout
+        QVERIFY(more2->actions()[4]->isSeparator() && barRows(more2, 5));
+        QCOMPARE(more2->actions()[0]->text(), QStringLiteral("Réinitialiser le masque de fusion"));
+        more2->actions()[2]->trigger(); // Charger comme sélection : un masque blanc sélectionne tout
         QVERIFY(s->doc().hasSelection());
         QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
         // Cadre rectangulaire au niveau supérieur, choisi seul, sans sélection : la barre du cadre, sous lui
@@ -51872,6 +51978,7 @@ private slots:
             });
             const img::TileBuffer before = d.layer(0).pixels;
             w.command(QString::fromLatin1(id))->trigger();
+            if (const auto seed = lastFilterSeed()) QCOMPARE(*seed, 1u); // la graine imposée vaut pour toute la suite
             QVERIFY2(QString::fromUtf8(title).endsWith(label()), id); // état d'historique : nom du filtre
             bool changed = false;
             for (int y = 0; y < 30 && !changed; ++y)
@@ -59400,18 +59507,18 @@ private slots:
         QCOMPARE(int(alpha(105, 195)), 255); // le coin bas gauche reste
         s->undo();
         QCOMPARE(int(alpha(230, 88)), 0);
-        // Fractionner transversalement : armé par le menu, placé au clic suivant ; la grille passe à 3 × 3 carreaux
-        // (les tiers de la grille par défaut deviennent réels, règle de PhotoCraft) + la croix placée
+        // Fractionner transversalement : armé par le menu, placé au clic suivant ; la grille par défaut ne reçoit que la
+        // croix placée (PhotoCraft #27820)
         w.command(QStringLiteral("edit.transform.splitWarpCrosswise"))->trigger();
         QVERIFY(canvas->isTransforming() && t.pendingSplit == img::WarpSplit::Crosswise);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(125, 125));
         QVERIFY(!t.pendingSplit);
-        QCOMPARE(t.warp->mesh->us.size(), size_t(5));
-        QCOMPARE(t.warp->mesh->vs.size(), size_t(5));
+        QCOMPARE(t.warp->mesh->us.size(), size_t(3));
+        QCOMPARE(t.warp->mesh->vs.size(), size_t(3));
         QVERIFY(w.command(QStringLiteral("edit.transform.removeWarpSplit"))->isEnabled());
         // Supprimer le fractionnement au point cliqué
         w.command(QStringLiteral("edit.transform.removeWarpSplit"))->trigger();
-        QVERIFY(t.warp->mesh->us.size() == 4 || t.warp->mesh->vs.size() == 4);
+        QVERIFY(t.warp->mesh->us.size() == 2 || t.warp->mesh->vs.size() == 2);
         // Une ancre choisie à un croisement retire ses deux lignes, où qu'elles soient par rapport au centre ; une ancre
         // du bord, la sienne seule (PhotoCraft #27818)
         {

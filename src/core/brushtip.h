@@ -51,7 +51,9 @@ public:
     explicit TipMips(const BrushTip& tip);
     std::vector<Level> reduced; // moitié, quart… de la pointe, jusqu'à un pixel
     bool binary = false;        // la pointe n'a que du vide et du plein
-    Level half;                 // pointe binaire dessinée à la moitié exacte de sa taille ([1, 2, 1] / 4 sur chaque axe)
+    // Pointe binaire dessinée sous sa taille : niveaux [1, 2, 1] / 4 centrés sur les pixels pairs, chacun la moitié du précédent
+    // (PhotoCraft, reduced_tip.rs, #18235 et #19087) ; vide pour une pointe grise ou d'un pixel
+    std::vector<Level> tent;
     // Niveau pour une pointe dont le grand côté fait px pixels : 0, la pointe elle-même
     int levelFor(const BrushTip& tip, float px) const;
 };
@@ -91,10 +93,11 @@ private:
 class SampledTip {
 public:
     // measured : une pointe binaire, droite et sans dynamique est posée comme dans Photoshop (centre au milieu d'un de ses
-    // pixels à 100 % et au-delà, filtre mesuré à la moitié exacte de sa taille)
+    // pixels ; sous sa taille, en pixels entiers, deux niveaux voisins de TipMips::tent mélangés)
     SampledTip(const BrushTip& tip, float cx, float cy, float radius, float roundness, const TipFrame& frame, bool measured);
     float at(int x, int y) const
     {
+        if (reduced_) return reducedAt(static_cast<float>(x) + 0.5f - cx_, static_cast<float>(y) + 0.5f - cy_);
         float u, v;
         frame_.map(static_cast<float>(x) + 0.5f - cx_, static_cast<float>(y) + 0.5f - cy_, u, v);
         const float px = u * inverse_ + hotX_, py = v * inverseY_ + hotY_;
@@ -104,7 +107,21 @@ public:
     Rect box() const { return box_; } // pixels que la pointe peut toucher
 
 private:
-    float sample(float fx, float fy) const
+    struct Grid {
+        const uint16_t* data = nullptr;
+        int w = 0, h = 0;
+        float scale = 1; // pixels du niveau par pixel de la pointe
+    };
+    float reducedAt(float dx, float dy) const
+    {
+        if (!(dx > x0_ && dx < x1_ && dy > y0_ && dy < y1_)) return 0;
+        const float u = dx * inverse_ + hotX_, v = dy * inverse_ + hotY_;
+        const float fine = sample(u * fine_.scale, v * fine_.scale, fine_);
+        return blend_ > 0 ? fine + (sample(u * coarse_.scale, v * coarse_.scale, coarse_) - fine) * blend_ : fine;
+    }
+    void reduce(const BrushTip& tip, float cx, float cy, float size);
+    float sample(float fx, float fy) const { return sample(fx, fy, {data_, lw_, lh_, 1}); }
+    static float sample(float fx, float fy, const Grid& g)
     {
         // Partie entière sans appel à floor
         int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy);
@@ -112,12 +129,12 @@ private:
         y0 -= static_cast<float>(y0) > fy;
         const float tx = fx - static_cast<float>(x0), ty = fy - static_cast<float>(y0);
         float p00, p10, p01, p11;
-        if (x0 >= 0 && y0 >= 0 && x0 + 1 < lw_ && y0 + 1 < lh_) {
-            const uint16_t* d = data_ + static_cast<size_t>(y0) * static_cast<size_t>(lw_) + x0;
-            p00 = d[0], p10 = d[1], p01 = d[lw_], p11 = d[lw_ + 1];
+        if (x0 >= 0 && y0 >= 0 && x0 + 1 < g.w && y0 + 1 < g.h) {
+            const uint16_t* d = g.data + static_cast<size_t>(y0) * static_cast<size_t>(g.w) + x0;
+            p00 = d[0], p10 = d[1], p01 = d[g.w], p11 = d[g.w + 1];
         } else {
-            const auto get = [this](int x, int y) -> float {
-                return x < 0 || y < 0 || x >= lw_ || y >= lh_ ? 0.0f : data_[static_cast<size_t>(y) * static_cast<size_t>(lw_) + static_cast<size_t>(x)];
+            const auto get = [&g](int x, int y) -> float {
+                return x < 0 || y < 0 || x >= g.w || y >= g.h ? 0.0f : g.data[static_cast<size_t>(y) * static_cast<size_t>(g.w) + static_cast<size_t>(x)];
             };
             p00 = get(x0, y0), p10 = get(x0 + 1, y0), p01 = get(x0, y0 + 1), p11 = get(x0 + 1, y0 + 1);
         }
@@ -130,7 +147,13 @@ private:
     const uint16_t* data_;
     int lw_, lh_; // niveau lu
     float cx_, cy_, w_, h_, inverse_, inverseY_, hotX_, hotY_, levelX_, levelY_;
+    bool reduced_ = false; // la pointe binaire est dessinée sous sa taille
+    Grid fine_, coarse_;
+    float blend_ = 0, x0_ = 0, y0_ = 0, x1_ = 0, y1_ = 0; // part du niveau grossier ; bornes peintes autour du centre
     Rect box_;
 };
+
+// Taille d'une pointe binaire réduite : en pixels entiers, 4,3 comme 4 et 7,5 comme 8
+float wholeTipSize(float size);
 
 } // namespace img

@@ -7030,6 +7030,66 @@ static void testBrushTextureDualPose()
     const std::array half{255.0f, 255.0f, 111.0f, 15.75f, 0.0f, 0.0f, 0.0f, 192.0f, 255.0f};
     const Plane small = paint(t, {{30.25f, 30.5f}}, SampleType::U16);
     for (size_t i = 0; i < half.size(); ++i) CHECK(std::abs(255 * (1 - ink(small, 25 + static_cast<int>(i), 30)) - half[i]) <= 1);
+    // Autres tailles réduites, mesurées dans l'application de référence (PhotoCraft #19087) : encre de la ligne 30, à partir
+    // de la colonne 30 + from, tampon à (x, 30,5) ; rien au-delà
+    {
+        struct Row {
+            int side;
+            float size, x;
+            int from;
+            std::vector<float> ink;
+        };
+        const std::vector<Row> rows{
+            {10, 9, 30.5f, -5, {0.463f, 0.964f, 0.992f, 1, 1, 1, 1, 1, 0.967f, 0.501f}},
+            {10, 8, 30.5f, -4, {0.9f, 0.963f, 1, 1, 1, 1, 1, 0.849f}},
+            {10, 8, 30, -5, {0.433f, 0.931f, 0.994f, 1, 1, 1, 1, 0.975f, 0.498f}},
+            {10, 7, 30.25f, -4, {0.628f, 0.931f, 1, 1, 1, 1, 0.936f, 0.249f}},
+            {10, 6, 30.75f, -3, {0.592f, 0.925f, 1, 1, 1, 1, 0.249f}},
+            {10, 4, 30.5f, -2, {0.7f, 0.933f, 0.961f, 0.909f, 0.149f}},
+            {20, 7, 30.5f, -4, {0.327f, 0.827f, 1, 1, 1, 1, 1, 0.596f, 0.096f}},
+            {20, 5, 30, -3, {0.625f, 1, 1, 1, 1, 0.25f}},
+            {10, 7.5f, 30.5f, -4, {0.9f, 0.963f, 1, 1, 1, 1, 1, 0.849f}}, // en pixels entiers, la moitié vers le haut
+            {9, 6, 30.5f, -3, {0.544f, 0.917f, 1, 1, 1, 0.916f, 0.541f}}, // une pointe impaire reste symétrique
+        };
+        for (const Row& r : rows) {
+            BrushSettings n{.size = r.size, .hardness = 1, .pressureSize = false};
+            n.tip = solid(r.side, r.side, 255);
+            const Plane p = paint(n, {{r.x, 30.5f}}, SampleType::U16);
+            const int end = r.from + static_cast<int>(r.ink.size());
+            for (int i = r.from; i < end; ++i) CHECK(std::abs(ink(p, 30 + i, 30) - r.ink[static_cast<size_t>(i - r.from)]) <= 0.02f);
+            CHECK(ink(p, 30 + r.from - 1, 30) == 0 && ink(p, 30 + end, 30) == 0);
+        }
+        // La boîte contient tout ce qui est peint, à toute taille et pour toute forme
+        for (const auto& [w, h] : {std::pair{10, 10}, {9, 9}, {20, 9}, {9, 20}, {33, 33}, {40, 40}, {1, 20}, {3, 1}, {2, 2}, {1, 1}})
+            for (const float size : {0.7f, 1.0f, 2.5f, 4.0f, 7.0f, 13.0f, 19.0f, 32.5f})
+                for (const auto& [x, y] : {std::pair{30.0f, 30.5f}, {30.3f, 30.6f}, {30.75f, 30.0f}}) {
+                    const auto shape = solid(w, h, 255);
+                    const SampledTip dab(*shape, x, y, size / 2, 1, TipFrame(0, false, false, {}), true);
+                    const Rect box = dab.box();
+                    bool some = false, inside = true;
+                    for (int py = 0; py < 70; ++py)
+                        for (int px = 0; px < 70; ++px) {
+                            const float a = dab.at(px, py);
+                            CHECK(a >= 0 && a <= 1);
+                            some = some || a > 0;
+                            inside = inside && (a == 0 || (px >= box.x && px < box.right() && py >= box.y && py < box.bottom()));
+                        }
+                    CHECK(some && inside);
+                }
+        // Le contour du pointeur : le diamètre peint et le centre de la pointe, seulement là où ces mesures valent
+        BrushSettings n{.size = 7.5f, .hardness = 1, .pressureSize = false};
+        n.tip = solid(10, 9, 255);
+        const SampledTipPlace place = sampledTipPlace(n, SampleType::U8), plain = sampledTipPlace(n, SampleType::F32);
+        CHECK(place.size == 8 && place.dx == -0.1 && place.dy == 0);
+        CHECK(plain.size == 7.5f && plain.dx == 0);
+        n.size = 15.5f;
+        CHECK(sampledTipPlace(n, SampleType::U16).size == 15.5f);
+        n.angle = 10;
+        CHECK(sampledTipPlace(n, SampleType::U16).dx == 0);
+        n = {.size = 0.75f, .pressureSize = false};
+        n.tip = solid(1, 1, 255);
+        CHECK(sampledTipPlace(n, SampleType::U8).size == 0.75f);
+    }
     // Valeurs entre deux niveaux de 8 bits : gardées dans un document 16 bits
     auto fine = std::make_shared<BrushTip>();
     fine->width = fine->height = 9;
@@ -14792,15 +14852,18 @@ static void testWarp()
     const P2 at = BezierMesh::identity(box, 1, 1).eval(0.4, 0.6);
     CHECK(near(q.eval(0.4, 0.6), P2{at[0] + 7, at[1] + 3}));
     CHECK(near(q.points[0], qb[0]) && near(q.points[15], qb[15])); // les coins ne bougent pas
-    // Fractionnements de PhotoCraft : la grille par défaut se matérialise en tiers
+    // Un fractionnement de la grille par défaut n'ajoute que sa ligne : ses tiers ne sont que des repères (PhotoCraft #27820)
     Warp w;
     w.bounds = box;
     w.mesh = BezierMesh::identity(box, 1, 1);
     CHECK(w.isIdentity());
     const auto cross = splitWarp(w, P2{60, 45}, WarpSplit::Crosswise);
-    CHECK(cross && cross->mesh->us.size() == 5 && cross->mesh->vs.size() == 5);
+    CHECK(cross && cross->mesh->us.size() == 3 && cross->mesh->vs.size() == 3);
     const auto horiz = splitWarp(w, P2{60, 45}, WarpSplit::Horizontal);
-    CHECK(horiz && horiz->mesh->us.size() == 4 && horiz->mesh->vs.size() == 3);
+    CHECK(horiz && horiz->mesh->us.size() == 2 && horiz->mesh->vs.size() == 3);
+    // Trop près d'un bord, la croix ne pose que la ligne qui tient
+    const auto edge = splitWarp(w, P2{10.1, 45}, WarpSplit::Crosswise);
+    CHECK(edge && edge->mesh->us.size() == 2 && edge->mesh->vs.size() == 3);
     const auto back = splitWarp(*horiz, P2{60, 45}, WarpSplit::Remove);
     CHECK(back && back->mesh->us.size() == 2 && back->mesh->vs.size() == 2); // retour à la grille par défaut
     // Une ancre choisie désigne ses lignes par ses nœuds : à un croisement les deux, où qu'elles soient par rapport au
@@ -14830,10 +14893,10 @@ static void testWarp()
         const size_t middle = 3 * two.mesh->nx() + 3;
         const auto none = splitWarp(two, two.mesh->points[middle], WarpSplit::Remove, middle);
         CHECK(none && none->mesh->us.size() == 2 && none->mesh->vs.size() == 2 && none->isIdentity());
-        // Un seul fractionnement ajouté à la grille par défaut : ses ancres intérieures ne retirent que lui
+        // Un seul fractionnement ajouté à la grille par défaut : ses ancres ne retirent que lui
         const auto one = splitWarp(w, P2{60, 45}, WarpSplit::Horizontal);
-        CHECK(one && one->mesh->us.size() == 4 && one->mesh->vs.size() == 3);
-        for (const size_t column : {size_t(1), size_t(2)}) {
+        CHECK(one && one->mesh->us.size() == 2 && one->mesh->vs.size() == 3);
+        for (const size_t column : {size_t(0), size_t(1)}) {
             const size_t inner = 3 * one->mesh->nx() + 3 * column;
             const auto gone = splitWarp(*one, one->mesh->points[inner], WarpSplit::Remove, inner);
             CHECK(gone && gone->mesh->us.size() == 2 && gone->mesh->vs.size() == 2 && gone->isIdentity());
@@ -33469,6 +33532,21 @@ static void testExactGeometry()
 // résultat avec le dessous. Valeurs mesurées reprises de PhotoCraft (#27894), pour la couleur 200, 90, 30.
 static void testFillRule()
 {
+    // En Lab, Normal sous 100 % se mélange sur L, a et b, comme un calque (PhotoCraft #27909)
+    for (const SampleType sample : {SampleType::U8, SampleType::U16})
+        for (const auto& [alpha, keep, share, after] : {std::tuple{1.f, false, 0.5f, 1.f}, {0.5f, false, 2 / 3.f, 0.75f}, {0.5f, true, 0.5f, 0.5f}}) {
+            Document d = exactDocument({ColorMode::Lab, sample}, {{0.55f, 0.52f, 0.25f, alpha}});
+            const auto was = exactAt(d.layer(0), d.color, 3, 3);
+            const PaintColor yellow = PaintColor::fromTool(d.color, {255, 255, 0, 255});
+            FillOptions half;
+            half.opacity = 0.5f;
+            half.preserveTransparency = keep;
+            half.fillRule = true;
+            fillColor(d.layer(0), d.bounds(), {255, 255, 0, 255}, {}, half);
+            const auto now = exactAt(d.layer(0), d.color, 3, 3);
+            for (size_t i = 0; i < 3; ++i) CHECK(std::abs(now[i] - std::lerp(was[i], yellow.native[i], share)) < 0.006f);
+            CHECK(std::abs(now[3] - after) < 0.006f);
+        }
     const Rgba8 color{200, 90, 30, 255};
     const PixelFormat deep{ColorMode::Rgb, SampleType::U16}, real{ColorMode::Rgb, SampleType::F32};
     // Le pixel du calque (niveaux de 8 bits, alpha droit) après le remplissage du gris base à l'alpha donné

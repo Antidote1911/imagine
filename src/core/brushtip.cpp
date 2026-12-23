@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <tuple>
+#include <utility>
 
 namespace img {
 
@@ -67,22 +69,33 @@ TipMips::TipMips(const BrushTip& tip)
     binary = std::all_of(tip.data.begin(), tip.data.end(), [](uint16_t v) { return v == 0 || v == 65535; });
     if (!binary) return;
     // Un axe : [1, 2, 1] / 4 centré sur les pixels pairs, zéro dehors
-    const auto tent = [](int n, int j, auto get) {
+    const auto axis = [](int n, int j, auto get) {
         const int c = 2 * j;
-        return ((c > 0 ? get(c - 1) : 0.0f) + 2 * get(c) + (c + 1 < n ? get(c + 1) : 0.0f)) / 4;
+        const auto at = [&](int i) { return i >= 0 && i < n ? get(i) : 0.0f; };
+        return (at(c - 1) + 2 * at(c) + at(c + 1)) / 4;
     };
-    half.w = (tip.width + 1) / 2;
-    half.h = (tip.height + 1) / 2;
-    const auto hw = static_cast<size_t>(half.w), tw = static_cast<size_t>(tip.width);
-    std::vector<float> columns(hw * static_cast<size_t>(tip.height));
-    for (size_t y = 0; y < static_cast<size_t>(tip.height); ++y)
-        for (size_t x = 0; x < hw; ++x)
-            columns[y * hw + x] = tent(tip.width, static_cast<int>(x), [&](int i) { return static_cast<float>(tip.data[y * tw + static_cast<size_t>(i)]); });
-    half.data.resize(hw * static_cast<size_t>(half.h));
-    for (size_t y = 0; y < static_cast<size_t>(half.h); ++y)
-        for (size_t x = 0; x < hw; ++x)
-            half.data[y * hw + x] = static_cast<uint16_t>(tent(tip.height, static_cast<int>(y), [&](int i) { return columns[static_cast<size_t>(i) * hw + x]; }) + 0.5f);
+    w = tip.width, h = tip.height;
+    from = tip.data.data();
+    while (tent.empty() ? w > 1 || h > 1 : w > 2 || h > 2) {
+        // Un dernier pixel est centré juste après un côté pair ; seule la largeur du premier niveau n'en a pas
+        Level next{tent.empty() ? (w + 1) / 2 : w / 2 + 1, h == 1 ? 1 : h / 2 + 1, {}};
+        const auto nw = static_cast<size_t>(next.w), fw = static_cast<size_t>(w);
+        std::vector<float> columns(nw * static_cast<size_t>(h));
+        for (size_t y = 0; y < static_cast<size_t>(h); ++y)
+            for (size_t x = 0; x < nw; ++x)
+                columns[y * nw + x] = axis(w, static_cast<int>(x), [&](int i) { return static_cast<float>(from[y * fw + static_cast<size_t>(i)]); });
+        next.data.resize(nw * static_cast<size_t>(next.h));
+        for (size_t y = 0; y < static_cast<size_t>(next.h); ++y)
+            for (size_t x = 0; x < nw; ++x)
+                next.data[y * nw + x] = static_cast<uint16_t>(axis(h, static_cast<int>(y), [&](int i) { return columns[static_cast<size_t>(i) * nw + x]; }) + 0.5f);
+        tent.push_back(std::move(next));
+        from = tent.back().data.data();
+        w = tent.back().w;
+        h = tent.back().h;
+    }
 }
+
+float wholeTipSize(float size) { return std::max(std::floor(size + 0.5f), 1.0f); }
 
 int TipMips::levelFor(const BrushTip& tip, float px) const
 {
@@ -106,29 +119,21 @@ SampledTip::SampledTip(const BrushTip& tip, float cx, float cy, float radius, fl
     const float side = std::max(w_, h_), ro = std::min(std::max(roundness, 0.5f / radius), 1.0f);
     inverse_ = side / (2 * radius);
     measured = measured && mips_->binary;
-    if (measured && std::abs(4 * radius - side) < 1e-3f) {
-        const auto hot = [](float s) { return (std::floor(s / 2) + 0.5f) * 0.5f + 0.25f; };
-        hotX_ = hot(w_);
-        hotY_ = hot(h_);
-        inverse_ *= 0.5f;
-        data_ = mips_->half.data.data();
-        lw_ = mips_->half.w;
-        lh_ = mips_->half.h;
-        w_ = static_cast<float>(lw_);
-        h_ = static_cast<float>(lh_);
-    } else {
-        if (measured && 2 * radius >= side) {
-            hotX_ = std::floor(w_ / 2) + 0.5f;
-            hotY_ = std::floor(h_ / 2) + 0.5f;
-        }
-        if (const int level = mips_->levelFor(tip, 2 * radius * std::max(ro, 0.25f)); level > 0) {
-            const TipMips::Level& l = mips_->reduced[static_cast<size_t>(level - 1)];
-            data_ = l.data.data();
-            lw_ = l.w;
-            lh_ = l.h;
-            levelX_ = static_cast<float>(lw_) / w_;
-            levelY_ = static_cast<float>(lh_) / h_;
-        }
+    if (measured && !mips_->tent.empty() && 2 * radius < side) {
+        reduce(tip, cx, cy, 2 * radius);
+        return;
+    }
+    if (measured && 2 * radius >= side) {
+        hotX_ = std::floor(w_ / 2) + 0.5f;
+        hotY_ = std::floor(h_ / 2) + 0.5f;
+    }
+    if (const int level = mips_->levelFor(tip, 2 * radius * std::max(ro, 0.25f)); level > 0) {
+        const TipMips::Level& l = mips_->reduced[static_cast<size_t>(level - 1)];
+        data_ = l.data.data();
+        lw_ = l.w;
+        lh_ = l.h;
+        levelX_ = static_cast<float>(lw_) / w_;
+        levelY_ = static_cast<float>(lh_) / h_;
     }
     inverseY_ = inverse_ / ro;
     // La boîte de la pointe tournée ; une pointe projetée garde le carré qui la contient à tout angle
@@ -140,6 +145,48 @@ SampledTip::SampledTip(const BrushTip& tip, float cx, float cy, float radius, fl
     }
     const int ix = static_cast<int>(std::ceil(rx)) + 1, iy = static_cast<int>(std::ceil(ry)) + 1;
     box_ = {static_cast<int>(std::floor(cx)) - ix, static_cast<int>(std::floor(cy)) - iy, 2 * ix + 1, 2 * iy + 1};
+}
+
+// Pointe binaire sous sa taille (PhotoCraft, ReducedTip::new) : niveaux et bornes mesurés dans l'application de référence
+void SampledTip::reduce(const BrushTip& tip, float cx, float cy, float size)
+{
+    constexpr float kTouch = 1e-3f; // un pixel qui ne fait que toucher le bord n'est pas peint
+    reduced_ = true;
+    const auto& levels = mips_->tent;
+    const float step = std::max(w_, h_) / wholeTipSize(size);
+    const int count = static_cast<int>(levels.size());
+    const int level = std::min(static_cast<int>(std::floor(std::log2(step))), count);
+    const auto grid = [&](int n) {
+        if (n == 0) return Grid{tip.data.data(), tip.width, tip.height, 1};
+        const TipMips::Level& l = levels[static_cast<size_t>(n - 1)];
+        return Grid{l.data.data(), l.w, l.h, std::ldexp(1.0f, -n)};
+    };
+    fine_ = grid(level);
+    if (level < count) {
+        coarse_ = grid(level + 1);
+        blend_ = std::clamp(2 - std::ldexp(2.0f, level) / step, 0.0f, 1.0f);
+    }
+    inverse_ = step;
+    hotX_ = static_cast<float>(tip.width / 2);
+    hotY_ = static_cast<float>(tip.height / 2);
+    // Un niveau adouci atteint un pixel de plus ; une largeur impaire compte comme la paire suivante
+    const float more = level >= 1 ? 1.0f : 0.0f;
+    const auto span = [&](float hot, int n) {
+        const float from = -hot / step - 1;
+        return std::pair{from + kTouch, from + 1 + static_cast<float>(n) / step + more - kTouch};
+    };
+    std::tie(x0_, x1_) = span(hotX_, tip.width + tip.width % 2);
+    if (tip.height % 2 == 0) {
+        std::tie(y0_, y1_) = span(hotY_, tip.height);
+    } else {
+        // Une hauteur impaire est centrée, avec les bords mesurés
+        const float half = h_ / step * 0.5f + 0.5f;
+        const auto [up, down] = level == 0 ? std::pair{-kTouch, -0.12f} : level == 1 ? std::pair{-kTouch, -kTouch} : std::pair{0.02f, 0.02f};
+        y0_ = -half - up;
+        y1_ = half + down;
+    }
+    const int left = static_cast<int>(std::floor(cx + x0_)), top = static_cast<int>(std::floor(cy + y0_));
+    box_ = {left, top, static_cast<int>(std::ceil(cx + x1_)) - left, static_cast<int>(std::ceil(cy + y1_)) - top};
 }
 
 } // namespace img

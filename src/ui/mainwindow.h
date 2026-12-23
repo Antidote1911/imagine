@@ -350,6 +350,7 @@ private:
     void watchLinks(Session* session);
     void currentChanged();
     void updateActions();
+    void greyLayerMenu();
     void updateTabTitle(CanvasWidget* canvas);
     void updateStatus();
     void colorsChanged();
@@ -360,6 +361,8 @@ private:
     // Les calques que visent les commandes de conversion du menu Texte : les calques de texte choisis ou, depuis le menu
     // du clic droit, le seul calque cliqué (PhotoCraft #27881)
     std::vector<int> textCommandLayers() const;
+    // Un de ces calques est entièrement verrouillé (par son groupe aussi, sauf ownOnly) : la conversion est refusée
+    bool textsLocked(const std::vector<int>& layers, bool ownOnly = false) const;
     // Ceux que cette conversion change ; paragraph : le sens (Inverser suit le calque actif, sinon le plus bas)
     std::vector<int> textsToConvert(TextConversion conversion, bool* paragraph = nullptr) const;
     void runTextCommand(const QString& id, uint64_t layer); // la commande sur ce seul calque ; rien s'il n'existe plus

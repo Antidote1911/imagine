@@ -7409,6 +7409,18 @@ or drop a file in the window.</translation>
         <source>Modifier l&apos;opacité de l&apos;arrêt d&apos;opacité</source>
         <translation>Change Opacity Stop Opacity</translation>
     </message>
+    <message>
+        <source>Nom du dégradé</source>
+        <translation>Gradient Name</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
 </context>
 <context>
     <name>Guides</name>
@@ -14893,6 +14905,10 @@ Do you want to continue?</translation>
     <message>
         <source>« %1 » est le fichier du document : choisissez un autre dossier pour la copie.</source>
         <translation>“%1” is the document&apos;s own file: choose another folder for the copy.</translation>
+    </message>
+    <message>
+        <source>Dupliquer le plan de travail</source>
+        <translation>Duplicate Artboard</translation>
     </message>
 </context>
 <context>

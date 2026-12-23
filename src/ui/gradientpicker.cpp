@@ -330,6 +330,16 @@ void GradientPicker::choose(int group, int index)
     if (const img::GradientPreset* p = presetAt(item)) emit chosen(*p);
 }
 
+void GradientPicker::showPreset(const QString& name)
+{
+    for (QTreeWidgetItemIterator it(this); *it; ++it)
+        if (const img::GradientPreset* p = presetAt(*it); p && p->name == name.toStdString()) {
+            setCurrentItem(*it);
+            scrollToItem(*it);
+            return;
+        }
+}
+
 QStringList GradientPicker::mimeTypes() const { return {QLatin1String(kMime)}; }
 
 QMimeData* GradientPicker::mimeData(const QList<QTreeWidgetItem*>& items) const

@@ -3843,9 +3843,14 @@ int Session::pasteComponents(const std::vector<img::Subpath>& subs)
     return first;
 }
 
-bool Session::workPathFromPath(img::Path p, const QString& label)
+bool Session::workPathFromPath(img::Path p, const QString& label, bool dropSelection)
 {
     if (p.empty()) return false;
+    if (dropSelection && doc_.hasSelection()) {
+        lastSelection_ = doc_.selection();
+        doc_.setSelection({});
+        emit selectionChanged();
+    }
     for (size_t i = 0; i < doc_.paths.size(); ++i)
         if (doc_.paths[i].work) {
             doc_.paths.erase(doc_.paths.begin() + static_cast<std::ptrdiff_t>(i));
