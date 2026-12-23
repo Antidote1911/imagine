@@ -210,6 +210,9 @@ Preferences Preferences::load()
     p.extraPluginsOn = s.value(QStringLiteral("prefs/extraPluginsOn"), p.extraPluginsOn).toBool();
     p.galleryMenus = s.value(QStringLiteral("prefs/galleryMenus"), p.galleryMenus).toBool();
     p.generatorEnabled = s.value(QStringLiteral("prefs/generatorEnabled"), p.generatorEnabled).toBool();
+    p.historyLog = s.value(QStringLiteral("prefs/historyLog"), p.historyLog).toBool();
+    p.historyLogFile = s.value(QStringLiteral("prefs/historyLogFile"), p.historyLogFile).toString();
+    p.historyLogDetail = std::clamp(s.value(QStringLiteral("prefs/historyLogDetail"), p.historyLogDetail).toInt(), 0, 2);
     p.extraPluginsFolder = s.value(QStringLiteral("prefs/extraPluginsFolder"), p.extraPluginsFolder).toString();
     p.pdfDpi = std::clamp(s.value(QStringLiteral("prefs/pdfDpi"), p.pdfDpi).toDouble(), 1.0, 2400.0);
     p.imagePreviews = std::clamp(s.value(QStringLiteral("prefs/imagePreviews"), p.imagePreviews).toInt(), 0, 2);
@@ -328,6 +331,9 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/galleryMenus"), galleryMenus);
     s.setValue(QStringLiteral("prefs/generatorEnabled"), generatorEnabled);
     s.setValue(QStringLiteral("prefs/extraPluginsFolder"), extraPluginsFolder);
+    s.setValue(QStringLiteral("prefs/historyLog"), historyLog);
+    s.setValue(QStringLiteral("prefs/historyLogFile"), historyLogFile);
+    s.setValue(QStringLiteral("prefs/historyLogDetail"), historyLogDetail);
     s.setValue(QStringLiteral("prefs/recentFiles"), recentFiles);
     s.setValue(QStringLiteral("prefs/lutFolder"), lutFolder);
     s.setValue(QStringLiteral("prefs/imagePreviews"), imagePreviews);
@@ -692,7 +698,46 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), tools)}));
 
-    stack->addWidget(notYet()); // Journal de l'historique
+    // Journal de l'historique : comme dans PhotoCraft, rien ne s'écrit dans les métadonnées du document
+    auto* logOn = check(QCoreApplication::translate("Preferences", "Journal de l'historique"), prefs.historyLog);
+    logOn->setObjectName(QStringLiteral("prefHistoryLog"));
+    auto* logTo = new QComboBox;
+    logTo->addItems({QCoreApplication::translate("Preferences", "Métadonnées"), QCoreApplication::translate("Preferences", "Fichier texte"), QCoreApplication::translate("Preferences", "Les deux")});
+    logTo->setCurrentIndex(1);
+    if (auto* model = qobject_cast<QStandardItemModel*>(logTo->model()))
+        for (const int i : {0, 2}) model->item(i)->setEnabled(false);
+    auto* logFile = new QLineEdit(prefs.historyLogFile);
+    logFile->setObjectName(QStringLiteral("prefHistoryLogFile"));
+    auto* logChoose = new QPushButton(QCoreApplication::translate("Preferences", "Choisir…"));
+    auto* logDetail = new QComboBox;
+    logDetail->setObjectName(QStringLiteral("prefHistoryLogDetail"));
+    logDetail->addItems({QCoreApplication::translate("Preferences", "Sessions seulement"), QCoreApplication::translate("Preferences", "Concis"), QCoreApplication::translate("Preferences", "Détaillé")});
+    logDetail->setCurrentIndex(prefs.historyLogDetail);
+    const auto chooseLog = [&dlg, logFile] {
+        const QString start = logFile->text().isEmpty() ? QStringLiteral("journal.txt") : logFile->text();
+        const QString path = QFileDialog::getSaveFileName(&dlg, QCoreApplication::translate("Preferences", "Journal de l'historique"), start,
+                                                          QCoreApplication::translate("Preferences", "Fichiers texte (*.txt);;Tous les fichiers (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
+        if (!path.isEmpty()) logFile->setText(path);
+    };
+    QObject::connect(logChoose, &QPushButton::clicked, &dlg, chooseLog);
+    auto* logRow = new QHBoxLayout;
+    logRow->addWidget(logFile, 1);
+    logRow->addWidget(logChoose);
+    auto* logBox = new QFormLayout;
+    logBox->addRow(logOn);
+    logBox->addRow(QCoreApplication::translate("Preferences", "Enregistrer les éléments du journal dans :"), logTo);
+    logBox->addRow(QCoreApplication::translate("Preferences", "Fichier :"), logRow);
+    logBox->addRow(QCoreApplication::translate("Preferences", "Éléments du journal :"), logDetail);
+    const auto logRows = [=](bool on) {
+        for (QWidget* w : std::initializer_list<QWidget*>{logTo, logFile, logChoose, logDetail}) w->setEnabled(on);
+    };
+    logRows(prefs.historyLog);
+    QObject::connect(logOn, &QCheckBox::toggled, &dlg, logRows);
+    // Coché sans fichier : le demander, comme Photoshop
+    QObject::connect(logOn, &QCheckBox::clicked, &dlg, [logFile, chooseLog](bool on) {
+        if (on && logFile->text().isEmpty()) chooseLog();
+    });
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Journal de l'historique"), logBox)}));
 
     // Gestion des fichiers
     auto* recent = spin(0, 100, prefs.recentFiles);
@@ -1635,6 +1680,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.galleryMenus = galleryMenus->isChecked();
     prefs.generatorEnabled = generator->isChecked();
     prefs.extraPluginsFolder = chosenFolder;
+    prefs.historyLog = logOn->isChecked();
+    prefs.historyLogFile = logFile->text();
+    prefs.historyLogDetail = logDetail->currentIndex();
     prefs.showBrushLeash = leash->isChecked();
     prefs.brushLeashColor = leashColor->color();
     prefs.paintingCursor = paintingChoice->checkedId();

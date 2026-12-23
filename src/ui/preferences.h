@@ -55,6 +55,11 @@ struct Preferences {
     bool galleryMenus = false; // Modules externes › Afficher tous les groupes et noms de la Galerie de filtres
     bool generatorEnabled = false; // Modules externes › Activer le générateur (Fichier › Générer › Fichiers d'image)
     QString extraPluginsFolder;
+    // Journal de l'historique (PhotoCraft, historyLog) : un fichier texte où s'ajoute une ligne par état ; détail : 0 les
+    // sessions seulement (documents créés, ouverts, fermés), 1 concis, 2 détaillé (avec la commande)
+    bool historyLog = false;
+    QString historyLogFile;
+    int historyLogDetail = 1;
     // Gestion des fichiers
     int recentFiles = 20; // « La liste des fichiers récents contient »
     // Dossier des tables 3D (PhotoCraft, fileHandling.lutFolder) : ses .cube, .3dl et .look sont dans la liste de

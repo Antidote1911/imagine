@@ -4549,6 +4549,9 @@ void MainWindow::createMenus()
                 return;
             }
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
+            const QScopedValueRollback running(runningCommand_, id);
+            if (undo && currentSession() && currentSession()->history().canUndo()) logHistory(tr("Annuler"));
+            if (redo && currentSession() && currentSession()->history().canRedo()) logHistory(tr("Rétablir"));
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             // Alt + clic reprend la commande d'origine. Une action enregistre alors ce filtre et ses nouveaux réglages.
             const bool editLast = id == QLatin1String("filter.lastFilter") && QApplication::keyboardModifiers() == Qt::AltModifier && canEditLastFilter();
@@ -5787,6 +5790,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     if (!qobject_cast<CanvasWidget*>(session->parent())) {
         session->setParent(canvas);
         watchLinks(session);
+        logHistory(QString::fromStdString(session->history().label(0)), true);
+        connect(session, &Session::committed, this, [this](const QString& label) { logHistory(label); });
     }
     connect(session, &Session::titleChanged, canvas, [this, canvas] {
         updateTabTitle(canvas);
@@ -7312,6 +7317,7 @@ bool MainWindow::closeTab(int index)
         if (answer == QMessageBox::Save && !save(canvas)) return false;
     }
     area_->removeDocument(index);
+    logHistory(tr("Fermer"), true);
     fireScriptEvent(QStringLiteral("closeDocument"));
     return true;
 }
@@ -9510,6 +9516,17 @@ int MainWindow::runDroplet(const QString& path, const QStringList& files)
     st->files = files;
     QStringList errors;
     return runBatch(*st, &errors, true);
+}
+
+void MainWindow::logHistory(const QString& label, bool opening)
+{
+    if (!prefs_.historyLog || prefs_.historyLogFile.isEmpty() || (prefs_.historyLogDetail == 0 && !opening)) return;
+    QString line = label;
+    if (prefs_.historyLogDetail == 2 && !runningCommand_.isEmpty()) line += QStringLiteral("  ") + runningCommand_;
+    // Un échec ne reprend ni le travail ni la ligne : il se dit une fois, avec le fichier et la raison (PhotoCraft)
+    QFile file(prefs_.historyLogFile);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text) || file.write(line.toUtf8() + '\n') < 0 || !file.flush())
+        statusBar()->showMessage(tr("Journal de l'historique (%1) : %2").arg(prefs_.historyLogFile, file.errorString()), 8000);
 }
 
 int MainWindow::fireScriptEvent(const QString& event)

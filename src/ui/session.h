@@ -1248,6 +1248,7 @@ signals:
     void refused(const QString& why); // modification refusée : la barre d'état dit pourquoi
     void quickMaskEmptied(); // sortie avec un masque tout noir après une entrée avec sélection
     void historyChanged();
+    void committed(const QString& label); // un état de plus dans l'historique, sous ce nom
     void titleChanged();
     void samplersChanged();
 

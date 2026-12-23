@@ -998,6 +998,7 @@ void Session::commit(const QString& label, img::History::Change change)
     if (nudge_ != Nudge::None) nudge_ = Nudge::Recorded;
     setModified(true);
     emit historyChanged();
+    emit committed(QString::fromStdString(name));
     if (backgroundChanged) emit layersChanged();
 }
 

@@ -49542,6 +49542,100 @@ private slots:
     }
 
     // Bouton maintenu : la Forme d'historique artistique continue de peindre dans la Zone, en un seul état (PhotoCraft #12625)
+    // Mode Masque entré sans sélection : la flèche simple, jusqu'à ce qu'une autre couche soit la cible (PhotoCraft #19629)
+    void quickMaskMoveCursor()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::Move);
+        const QCursor move = paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), canvas->devicePixelRatioF());
+        const auto at = [&](double x, double y) {
+            const QPointF p = canvas->fromDoc({x, y});
+            QEnterEvent enter(p, p, canvas->mapToGlobal(p));
+            QApplication::sendEvent(canvas, &enter);
+            QMouseEvent over(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, QGuiApplication::keyboardModifiers());
+            QApplication::sendEvent(canvas, &over);
+            return canvas->cursor();
+        };
+        QCOMPARE(at(100, 50), move);
+        s->toggleQuickMask();
+        QCOMPARE(at(101, 50).shape(), Qt::ArrowCursor);
+        QTest::keyPress(canvas, Qt::Key_Alt, Qt::AltModifier);
+        QCOMPARE(canvas->cursor().shape(), Qt::DragCopyCursor);
+        QTest::keyRelease(canvas, Qt::Key_Alt, Qt::NoModifier);
+        s->toggleQuickMask();
+        QCOMPARE(at(100, 50), move);
+        // Entré avec une sélection : la croix de l'outil
+        s->selectMask(img::Mask::rect(200, 100, {20, 20, 20, 20}), QStringLiteral("Sélection"));
+        s->toggleQuickMask();
+        QCOMPARE(at(30, 30), move);
+        QCOMPARE(at(120, 50), move);
+        s->toggleQuickMask();
+        s->setUnsaved(false);
+    }
+
+    // Préférences › Journal de l'historique : une ligne par état dans un fichier texte (PhotoCraft, history_log)
+    void historyLogFile()
+    {
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("journal.txt"));
+        const auto lines = [&] {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList();
+        };
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto choose = [&](bool on, const QString& file, int detail) {
+            QTimer::singleShot(0, &w, [=] {
+                QWidget* dlg = QApplication::activeModalWidget();
+                auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("prefHistoryLog"));
+                auto* field = dlg->findChild<QLineEdit*>(QStringLiteral("prefHistoryLogFile"));
+                auto* items = dlg->findChild<QComboBox*>(QStringLiteral("prefHistoryLogDetail"));
+                QVERIFY(box && field && items);
+                field->setText(file);
+                box->setChecked(on);
+                QCOMPARE(field->isEnabled(), on);
+                items->setCurrentIndex(detail);
+                static_cast<QDialog*>(dlg)->accept();
+            });
+            w.command(QStringLiteral("edit.preferences.historyLog"))->trigger();
+        };
+        Session* s = w.newDocument(40, 30, false)->session();
+        QVERIFY(lines().isEmpty()); // décoché au départ
+        choose(true, path, 1);
+        s->fill(img::Rgba8{255, 0, 0, 255}, {}, QStringLiteral("Remplir"));
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        w.command(QStringLiteral("edit.redo"))->trigger();
+        QCOMPARE(lines(), (QStringList{QStringLiteral("Remplir"), QStringLiteral("Annuler"), QStringLiteral("Rétablir")}));
+        choose(true, path, 2); // la commande en plus
+        w.command(QStringLiteral("select.all"))->trigger();
+        QVERIFY2(lines().last().endsWith(QStringLiteral("  select.all")), qPrintable(lines().last()));
+        choose(true, path, 0); // les documents seulement
+        const auto count = lines().size();
+        s->fill(img::Rgba8{0, 0, 255, 255}, {}, QStringLiteral("Remplir"));
+        QCOMPARE(lines().size(), count);
+        w.newDocument(10, 10, false)->session()->setUnsaved(false);
+        QCOMPARE(lines().size(), count + 1);
+        // Un fichier qui ne s'écrit pas : le message le dit, l'état reste
+        choose(true, dir.filePath(QStringLiteral("absent/journal.txt")), 1);
+        const int at = s->history().index();
+        s->fill(img::Rgba8{0, 255, 0, 255}, {}, QStringLiteral("Remplir"));
+        QCOMPARE(s->history().index(), at + 1);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("absent/journal.txt")));
+        choose(false, path, 1);
+        s->fill(img::Rgba8{0, 0, 0, 255}, {}, QStringLiteral("Remplir"));
+        QCOMPARE(lines().size(), count + 1);
+        s->setUnsaved(false);
+    }
+
     void artHistoryHeldPress()
     {
         MainWindow w;
