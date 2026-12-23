@@ -61383,7 +61383,7 @@ private slots:
         QVERIFY(same(*s->doc().activeLayer(), img::transformedLayer(source, {0.5, 0, 0, 0.5, 50, 37.5}, R::Nearest)));
         s->undo();
 
-        // Déformation : contour net avec Au plus proche, quelle que soit la méthode de la barre ; l'aperçu passe par le même calcul
+        // Déformation : contour net avec Au plus proche, quelle que soit la méthode de la barre
         const auto partial = [&] {
             int count = 0;
             for (int y = 0; y < 300; ++y)
@@ -61403,6 +61403,32 @@ private slots:
             QVERIFY2(row == 1 ? partial() == 0 : partial() > 0, qPrintable(QString::number(partial())));
             s->undo();
         }
+
+        // Redresser le calque sans recadrer suit la préférence ; avec recadrage, toujours le Bicubique
+        s->setActiveLayer(1);
+        for (const int row : {1, 3, 5}) {
+            prefer(row);
+            const R method = Preferences::kInterpolations[size_t(row)];
+            img::Document kept = s->doc();
+            QVERIFY(s->straighten({100, 100}, {200, 120}, false, w.tools().transformInterpolation()));
+            const double turn = -std::atan2(20, 100), cs = std::cos(turn), sn = std::sin(turn);
+            QVERIFY(same(s->doc().layer(1), img::transformedLayer(kept.layer(1), {cs, sn, -sn, cs, 200 - (cs * 200 - sn * 150), 150 - (sn * 200 + cs * 150)}, method)));
+            s->undo();
+        }
+        QImage straight;
+        for (const R method : {R::Bicubic, R::Nearest}) {
+            QVERIFY(s->straighten({100, 100}, {200, 120}, true, method));
+            if (straight.isNull()) straight = s->render();
+            QCOMPARE(s->render(), straight);
+            s->undo();
+        }
+        // Une étape de Transformation sans méthode suit la préférence, sans en faire celle d'un choix
+        s->setActiveLayer(1);
+        prefer(5);
+        img::atn::Op half{.kind = img::atn::Op::Kind::Transform, .v = {50, 50, 0, 0, 0, 0}};
+        QVERIFY(w.findChild<ActionsPanel*>()->playSteps({{.command = std::string(img::kActionPhotoshopStep), .values = {img::atn::value(half)}}}));
+        QVERIFY(same(s->doc().layer(1), img::transformedLayer(source, {0.5, 0, 0, 0.5, 100, 75}, R::BicubicSharper)));
+        s->undo();
 
         // Recadrage vers une taille, et Recadrage de perspective : la même méthode que Taille de l'image et que le noyau
         for (const int row : {0, 1, 5, 6}) {

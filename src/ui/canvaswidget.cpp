@@ -6638,6 +6638,10 @@ void CanvasWidget::paintWarpImage(QPainter& p, const QTransform& view, const img
             const int ox = int(std::lround(sr.x() * kx)), oy = int(std::lround(sr.y() * ky));
             img::Layer l;
             l.pixels.writeRect({ox, oy, sw, sh}, scaled.constBits(), scaled.bytesPerLine());
+            // Contour net comme à la validation (warpedLayerMesh)
+            const img::PixelFormat& format = session_->doc().color.format;
+            const bool hard = tools_->imageInterpolation == img::Resample::Nearest && !layer.smart && !layer.shape && format.mode == img::ColorMode::Rgb &&
+                              format.sample != img::SampleType::F32;
             const std::array<double, 4> box{w.bounds[0] * kx, w.bounds[1] * ky, w.bounds[2] * kx, w.bounds[3] * ky};
             const img::Layer out = img::forwardWarpedLayer(
                 l, box,
@@ -6645,7 +6649,7 @@ void CanvasWidget::paintWarpImage(QPainter& p, const QTransform& view, const img
                     const auto [a, b] = w.map(x / kx, y / ky);
                     return std::pair{a * kx, b * ky};
                 },
-                img::Resample::Bilinear);
+                img::Resample::Bilinear, 4, hard);
             const img::Rect b = out.bounds();
             if (!b.empty()) {
                 warpPreview_ = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
