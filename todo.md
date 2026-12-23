@@ -6350,6 +6350,7 @@ la 0.37.0.
   `barFieldsFollowTheFont`.
 - Écarts : plans de travail et contours des lettres comme cibles du magnétisme ; barre du texte pour un calque choisi sans saisie ;
   masque vectoriel visé seul ; `select.rect` et `command.list` de la ligne de commande.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (853 essais, séries 211 et 212 ensemble).
 
 **Série 212.** Écarts anciens fermés : styles, actions, fond des formes, plein écran.
 
@@ -6362,6 +6363,7 @@ la 0.37.0.
 - Plein écran quand tous les documents flottent (#16846). Essai `fullScreenFloating`.
 - Pluriels des langues : une ligne `@plural` par texte. Essai `catalogLanguages`.
 - Non essayés : ces étapes dans Photoshop, plein écran sous un vrai gestionnaire de fenêtres.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (853 essais, séries 211 et 212 ensemble).
 
 ### PSD et PSB, ce qui reste
 
