@@ -626,7 +626,7 @@ bool TransformState::leaveWarp()
         const auto [x, y] = moved->apply(p[0], p[1]);
         return std::abs(x - q[0]) <= epsilon && std::abs(y - q[1]) <= epsilon;
     });
-    if (!plain || stored) held = HeldWarp{std::move(*warp), start->m};
+    if (!plain || stored) held = HeldWarp{*warp, flatGrid(), start->m};
     warp.reset();
     pendingSplit.reset();
     return true;
@@ -640,18 +640,81 @@ std::optional<img::Warp> TransformState::carriedWarp() const
     const auto now = boxProjection();
     if (!now || !now->inverted()) return std::nullopt;
     if (now->m == held->start) return held->grid;
+    auto mesh = carriedMesh(held->grid.toMesh());
+    if (!mesh) return std::nullopt;
+    img::Warp result;
+    result.bounds = held->grid.bounds;
+    result.mesh = std::move(mesh);
+    return result;
+}
+
+std::optional<img::BezierMesh> TransformState::carriedMesh(const img::BezierMesh& from) const
+{
+    if (!held) return std::nullopt;
+    const auto now = boxProjection();
+    if (!now || !now->inverted()) return std::nullopt;
+    if (now->m == held->start) return from;
     const auto inverse = img::Homography{held->start}.inverted();
     if (!inverse) return std::nullopt;
     const auto map = *now * *inverse;
-    img::Warp result;
-    result.bounds = held->grid.bounds;
-    result.mesh = held->grid.toMesh();
-    for (auto& p : result.mesh->points) {
+    img::BezierMesh mesh = from;
+    for (auto& p : mesh.points) {
         const auto [x, y] = map.apply(p[0], p[1]);
         if (!std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
         p = {x, y};
     }
-    return result;
+    return mesh;
+}
+
+img::BezierMesh TransformState::flatGrid() const
+{
+    const img::BezierMesh mesh = warp->toMesh();
+    if (!flat) return mesh;
+    return img::BezierMesh::fit([this](double u, double v) { return flat->eval(u, v); }, mesh.us, mesh.vs);
+}
+
+bool TransformState::hasWarpGrid(size_t columns, size_t rows) const
+{
+    if (!warp) return false;
+    const auto even = [](const std::vector<double>& knots, size_t n) {
+        if (knots.size() != n + 1) return false;
+        for (size_t i = 0; i <= n; ++i)
+            if (std::abs(knots[i] - double(i) / double(n)) >= 1e-4) return false;
+        return true;
+    };
+    const img::BezierMesh mesh = warp->toMesh();
+    return even(mesh.us, columns) && even(mesh.vs, rows);
+}
+
+bool TransformState::warpStartsFlat(size_t columns, size_t rows) const
+{
+    return warp && flat && warp->style == img::WarpStyle::Custom && warp->mesh && (warp->mesh->us.size() > 2 || warp->mesh->vs.size() > 2) &&
+           !hasWarpGrid(columns, rows);
+}
+
+bool TransformState::warpGridLoses(size_t columns, size_t rows) const
+{
+    if (!warpStartsFlat(columns, rows)) return false;
+    constexpr double tolerance = 1e-3; // une grille lue dans un fichier est plane à peu près à ce point (PhotoCraft)
+    const img::BezierMesh none = flatGrid();
+    const auto& points = warp->mesh->points;
+    return !std::equal(points.begin(), points.end(), none.points.begin(), none.points.end(), [](img::P2 p, img::P2 q) {
+        return std::abs(p[0] - q[0]) <= tolerance && std::abs(p[1] - q[1]) <= tolerance;
+    });
+}
+
+void TransformState::setWarpGrid(size_t columns, size_t rows)
+{
+    if (!warp || warp->style == img::WarpStyle::Cylinder) return; // ni grille ni fractionnement sur un cylindre
+    if (!warpStartsFlat(columns, rows)) {
+        warp = img::resizeWarp(*warp, columns, rows);
+        return;
+    }
+    img::Warp none;
+    none.bounds = warp->bounds;
+    none.mesh = flat;
+    warp = img::resizeWarp(none, columns, rows);
+    flat = warp->mesh;
 }
 
 void TransformState::warpFromBox()
@@ -669,7 +732,7 @@ void TransformState::resetWarp()
     flat.bounds = warp->bounds;
     flat.mesh = img::BezierMesh::identity(flat.bounds, 1, 1);
     warp = std::move(flat);
-    warpGrid = 0;
+    this->flat = warp->mesh;
     pendingSplit.reset();
     if (stored) stored->edited = true;
 }
@@ -680,6 +743,7 @@ bool TransformState::makeWarp()
     if (held) {
         warp = carriedWarp();
         if (!warp) return false;
+        flat = carriedMesh(held->flat);
         held.reset();
         return true;
     }
@@ -700,7 +764,7 @@ bool TransformState::makeWarp()
         },
         {0, 1}, {0, 1});
     warp = std::move(w);
-    warpGrid = 0;
+    flat = warp->mesh;
     return true;
 }
 

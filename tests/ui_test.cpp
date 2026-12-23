@@ -34866,7 +34866,7 @@ private slots:
         answer(false, 7, 7);
         custom();
         QCOMPARE(t.warp->mesh->us.size(), size_t(2));
-        QCOMPARE(grid->currentData().toInt(), 0);
+        QCOMPARE(grid->currentData().toInt(), 1);
         answer(true, 2, 6);
         custom();
         QCOMPARE(t.warp->mesh->us.size(), size_t(3));
@@ -64304,6 +64304,199 @@ private slots:
         QCOMPARE(s->render(), original);
     }
 
+    // Une autre taille de grille perd les points déplacés d'une grille de plusieurs carreaux : elle demande avant, et OK
+    // repart de la grille plane là où la boîte la pose ; plane, d'un carreau ou d'un style, rien (PhotoCraft #27835)
+    void warpGridQuestion()
+    {
+        const QString skipKey = QStringLiteral("dialogs/warpGridDiscardSkip");
+        QSettings().remove(skipKey);
+        const auto forget = qScopeGuard([&] { QSettings().remove(skipKey); });
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(500, 400, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({150, 120, 200, 150}, {192, 48, 32, 255});
+        s->pixelsChanged(QRect(0, 0, 500, 400));
+        s->commit(QStringLiteral("Rectangle"));
+        TransformState& t = w.tools().transform;
+        auto* grid = w.findChild<QComboBox*>(QStringLiteral("warpGrid"));
+        auto* style = w.findChild<QComboBox*>(QStringLiteral("warpStyle"));
+        QVERIFY(grid && style);
+        const auto run = [&](const char* id) {
+            QTRY_VERIFY(w.command(QLatin1String(id))->isEnabled());
+            w.command(QLatin1String(id))->trigger();
+        };
+        int asked = 0;
+        bool tick = false;
+        QTimer watch; // répond à la question, si elle s'ouvre
+        QMessageBox::StandardButton answer = QMessageBox::Ok;
+        img::BezierMesh before;
+        connect(&watch, &QTimer::timeout, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box || box->objectName() != QLatin1String("warpGridDiscard")) return;
+            ++asked;
+            QCOMPARE(box->windowTitle(), QStringLiteral("Déformation"));
+            QCOMPARE(box->icon(), QMessageBox::Warning);
+            QVERIFY(box->checkBox() && !box->checkBox()->isChecked());
+            QCOMPARE(box->defaultButton(), box->button(QMessageBox::Ok));
+            QCOMPARE(*t.warp->mesh, before); // rien ne change avant la réponse
+            box->checkBox()->setChecked(tick);
+            box->button(answer)->click();
+        });
+        watch.start(5);
+        const auto pick = [&](int size) {
+            asked = 0;
+            before = t.warp->toMesh();
+            grid->setCurrentIndex(grid->findData(size));
+        };
+        const auto cells = [&] { return std::pair{t.warp->mesh->us.size() - 1, t.warp->mesh->vs.size() - 1}; };
+        const auto movePoint = [&](size_t k) {
+            t.warp->mesh->points[k][0] += 20;
+            t.warp->mesh->points[k][1] += 15;
+            canvas->warpChanged();
+        };
+        const auto apart = [](const img::BezierMesh& a, const img::BezierMesh& b) {
+            double far = 0;
+            for (int i = 0; i <= 12; ++i)
+                for (int j = 0; j <= 12; ++j) {
+                    const img::P2 p = a.eval(i / 12., j / 12.), q = b.eval(i / 12., j / 12.);
+                    far = std::max(far, std::hypot(p[0] - q[0], p[1] - q[1]));
+                }
+            return far;
+        };
+        // Grille modifiée : Annuler la garde, OK repart à plat en un seul pas
+        for (const int size : {4, 1}) {
+            run("edit.transform.warp");
+            QCOMPARE(grid->currentData().toInt(), 1);
+            const img::BezierMesh flat = *t.warp->mesh;
+            pick(3);
+            QCOMPARE(asked, 0);
+            movePoint(33);
+            const img::BezierMesh edited = *t.warp->mesh;
+            answer = QMessageBox::Cancel;
+            pick(size);
+            QCOMPARE(asked, 1);
+            QCOMPARE(*t.warp->mesh, edited);
+            QCOMPARE(grid->currentData().toInt(), 3);
+            answer = QMessageBox::Ok;
+            pick(size);
+            QCOMPARE(asked, 1);
+            QCOMPARE(cells(), (std::pair<size_t, size_t>(size, size)));
+            QCOMPARE(grid->currentData().toInt(), size);
+            QVERIFY(apart(*t.warp->mesh, flat) < 1e-6);
+            QVERIFY(canvas->stepWarp(-1));
+            QCOMPARE(*t.warp->mesh, edited);
+            canvas->cancelTransform();
+        }
+        // Une grille d'un carreau et un style gardent leur forme sans question
+        run("edit.transform.warp");
+        movePoint(0);
+        img::BezierMesh was = *t.warp->mesh;
+        pick(3);
+        QCOMPARE(asked, 0);
+        QCOMPARE(cells(), (std::pair<size_t, size_t>(3, 3)));
+        QVERIFY(apart(*t.warp->mesh, was) < 1e-6);
+        canvas->cancelTransform();
+        run("edit.transform.warp");
+        style->setCurrentIndex(style->findData(int(img::WarpStyle::Arc)));
+        was = t.warp->toMesh();
+        QVERIFY(grid->isEnabled());
+        pick(4);
+        QCOMPARE(asked, 0);
+        QVERIFY(t.warp->style == img::WarpStyle::Custom && cells() == (std::pair<size_t, size_t>(4, 4)));
+        QVERIFY(apart(*t.warp->mesh, was) < 1);
+        canvas->cancelTransform();
+        // Personnalisé… demande aussi
+        run("edit.transform.warp");
+        const img::BezierMesh plain = *t.warp->mesh;
+        pick(4);
+        movePoint(42);
+        before = *t.warp->mesh;
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->objectName() == QLatin1String("warpCustomGridDialog"));
+            dlg->accept();
+        });
+        emit grid->activated(grid->findData(-1));
+        QCOMPARE(asked, 1);
+        QCOMPARE(cells(), (std::pair<size_t, size_t>(3, 3)));
+        QVERIFY(apart(*t.warp->mesh, plain) < 1e-6);
+        canvas->cancelTransform();
+        // La boîte réduite puis en perspective porte la grille plane, sans la compter comme une modification
+        run("edit.freeTransform");
+        t.scaleX = .5;
+        t.scaleY = .8;
+        run("edit.transform.warp");
+        QVERIFY(!t.warp->isIdentity());
+        const img::BezierMesh scaled = *t.warp->mesh;
+        pick(3);
+        pick(4);
+        QCOMPARE(asked, 0);
+        movePoint(42);
+        pick(3);
+        QCOMPARE(asked, 1);
+        QVERIFY(apart(*t.warp->mesh, scaled) < 1e-6);
+        canvas->cancelTransform();
+        // Tenue sous une boîte en perspective, la grille plane le reste ; un point déplacé avant se reconnaît après
+        for (const bool edit : {false, true}) {
+            run("edit.transform.warp");
+            pick(3);
+            const double skew = 30;
+            if (edit) movePoint(33);
+            else t.warp->mesh->points[33][0] += 5e-4; // sous la tolérance d'une grille lue dans un fichier
+            run("edit.transform.distort");
+            QVERIFY(t.held && t.quad);
+            (*t.quad)[0].rx() += skew;
+            (*t.quad)[1].rx() -= skew;
+            run("edit.transform.warp");
+            QVERIFY(t.warp && cells() == (std::pair<size_t, size_t>(3, 3)));
+            pick(4);
+            QCOMPARE(asked, edit ? 1 : 0);
+            QVERIFY(std::abs(t.warp->mesh->points[0][0] - 180) < 1e-3);
+            canvas->cancelTransform();
+        }
+        // Un objet dynamique tourné dont la grille enregistrée est plane : rien à perdre, et OK revient à elle
+        run("layer.smartObjects.convertToSmartObject");
+        img::Layer& object = *s->doc().activeLayer();
+        img::Warp even;
+        even.bounds = {150, 120, 350, 270};
+        even.mesh = img::BezierMesh::identity(even.bounds, 3, 3);
+        even.mesh->points[0][0] += 5e-4;
+        QVERIFY(img::warpSmartObject(object, even));
+        QVERIFY(img::transformSmartObject(object, img::Homography{{0.8, -0.6, 150, 0.6, 0.8, -100, 0, 0, 1}}));
+        s->pixelsChanged(QRect(0, 0, 500, 400));
+        s->commit(QStringLiteral("Tourner"));
+        run("edit.transform.warp");
+        QVERIFY(t.stored && t.warp && cells() == (std::pair<size_t, size_t>(3, 3)));
+        const img::BezierMesh turned = *t.warp->mesh;
+        QVERIFY(std::abs(turned.points[0][1] - turned.points[9][1]) > 10);
+        pick(4);
+        QCOMPARE(asked, 0);
+        QVERIFY(apart(*t.warp->mesh, turned) < 1e-2);
+        movePoint(42);
+        pick(3);
+        QCOMPARE(asked, 1);
+        QVERIFY(apart(*t.warp->mesh, turned) < 1e-2);
+        // « Ne plus afficher », retenu avec OK : la suite se fait sans question, à plat
+        movePoint(33);
+        answer = QMessageBox::Cancel;
+        tick = true;
+        pick(5);
+        QVERIFY(asked == 1 && !QSettings().value(skipKey).toBool());
+        answer = QMessageBox::Ok;
+        pick(5);
+        QVERIFY(asked == 1 && QSettings().value(skipKey).toBool());
+        movePoint(42);
+        pick(4);
+        QCOMPARE(asked, 0);
+        QCOMPARE(cells(), (std::pair<size_t, size_t>(4, 4)));
+        QVERIFY(apart(*t.warp->mesh, turned) < 1e-2);
+        canvas->cancelTransform();
+    }
+
     // Un choix dans la barre de la Déformation rend le clavier au canevas : Entrée valide aussitôt (PhotoCraft #27757)
     void warpEnterAfterPick()
     {
@@ -64514,7 +64707,7 @@ private slots:
         style->setCurrentIndex(style->findData(int(img::WarpStyle::Arc)));
         QVERIFY(t.warp->style == img::WarpStyle::Arc && t.warp->bend == 50 && !t.warp->mesh);
         auto* bend = w.findChild<QDoubleSpinBox*>(QStringLiteral("warpBend"));
-        QVERIFY(bend->isEnabled() && !grid->isEnabled());
+        QVERIFY(bend->isEnabled() && grid->isEnabled()); // une taille fait du style une grille de la même forme
         const auto h = t.warp->bendHandle();
         QVERIFY(h);
         drag(at((*h)[0], (*h)[1]), at((*h)[0], (*h)[1] + 15));

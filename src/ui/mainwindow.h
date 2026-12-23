@@ -577,7 +577,8 @@ private:
     // Transformation manuelle
     void startTransform(int mode);
     void noticeSmartFilters(CanvasWidget* c);
-    void showFilterNotice(int notice); // Session::FilterNotice
+    void showFilterNotice(int notice);
+    void changeWarpGrid(int columns, int rows); // Session::FilterNotice
     void cropAndStraightenPhotos();
     void startContentAwareScale();
     void splitWarp(int how); // CanvasWidget::TransformMode

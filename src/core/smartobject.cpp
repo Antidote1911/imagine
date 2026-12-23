@@ -618,6 +618,11 @@ std::optional<StoredWarp> storedWarp(const Layer& l)
         }
         out.warp.bounds = out.overSource ? b : out.box;
     }
+    const std::vector<double> one{0, 1};
+    const bool grid = w.style == WarpStyle::Custom && w.mesh;
+    out.plain = BezierMesh::fit([&b](double s, double v) { return P2{b[0] + s * (b[2] - b[0]), b[1] + v * (b[3] - b[1])}; },
+                                grid ? w.mesh->us : one, grid ? w.mesh->vs : one);
+    for (P2& p : out.plain.points) p = through(t, p);
     out.flat = l;
     sm.steps.resize(last->first);
     if (!out.overSource) appendStep(sm.steps, t);

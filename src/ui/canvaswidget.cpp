@@ -7327,7 +7327,7 @@ bool CanvasWidget::openStoredWarp()
     const img::StoredWarp* w = session_->storedWarp();
     if (!w) return false;
     t.warp = w->warp;
-    t.warpGrid = 0;
+    t.flat = w->plain;
     t.stored = TransformState::StoredWarp{w->warp, w->box, w->overSource, false};
     return true;
 }
@@ -7351,15 +7351,16 @@ void CanvasWidget::resetWarp()
     warpChanged();
 }
 
-void CanvasWidget::setWarpGrid(int n)
+void CanvasWidget::setWarpGrid(int columns, int rows)
 {
     TransformState& t = tools_->transform;
-    if (!t.warp || t.warp->style == img::WarpStyle::Cylinder) return; // ni grille ni fractionnement sur un cylindre
-    t.warpGrid = n;
-    if (n >= 3) t.warp = img::resizeWarp(*t.warp, static_cast<size_t>(n));
-    else if (t.warp->isIdentity()) t.warp = img::resizeWarp(*t.warp, 1); // Par défaut : un seul carreau, tiers en repères
-    update();
-    emit transformChanged();
+    if (!isTransforming() || !t.warp) return;
+    if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t); // un pas annulable
+    t.setWarpGrid(size_t(columns), size_t(rows > 0 ? rows : columns));
+    rememberWarpStep();
+    warpSelected_.clear();
+    warpClick_.reset();
+    warpChanged();
 }
 
 void CanvasWidget::warpChanged()

@@ -167,7 +167,7 @@ signals:
     void transformEdited(); // une valeur de la transformation a été tapée dans la barre
     void transformCommitRequested();
     void warpToggleRequested();      // bouton « Passer du mode Transformation manuelle au mode Déformation »
-    void warpGridRequested(int n);   // Grille : 0 par défaut, 3 à 5
+    void warpGridRequested(int columns, int rows); // Grille : 1 × 1 par défaut
     void warpResetRequested();
     void warpPicked();               // choix fait dans la barre : Entrée revient au canevas, qui valide (PhotoCraft #27757)
     void warpEdited();               // style, valeurs ou fractionnement armé changés dans la barre

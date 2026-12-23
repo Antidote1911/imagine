@@ -429,19 +429,29 @@ struct TransformState {
     std::optional<img::Homography> homography() const;
 
     // Déformation : la grille de Bézier (ou l'un des styles de Photoshop) posée sur la boîte, en coordonnées du
-    // document. Grille : 0 par défaut, 3 à 5 pour 3 × 3 à 5 × 5. Un fractionnement armé (bouton de la barre
-    // d'options ou commande du menu) se place au clic suivant.
+    // document. Un fractionnement armé (bouton de la barre d'options ou commande du menu) se place au clic suivant.
     std::optional<img::Warp> warp;
-    int warpGrid = 0;
+    // La grille sans modification, là où la boîte ou le placement d'un objet dynamique la pose (PhotoCraft #27835) ; ses
+    // carreaux peuvent différer de ceux de warp
+    std::optional<img::BezierMesh> flat;
+    bool hasWarpGrid(size_t columns, size_t rows) const; // la grille est déjà la régulière columns × rows
+    // Une grille personnalisée de plusieurs carreaux repart à plat à une autre taille ; celle d'un carreau et un style
+    // gardent leur forme. warpGridLoses : des points ont été déplacés, le changement les perd.
+    bool warpStartsFlat(size_t columns, size_t rows) const;
+    bool warpGridLoses(size_t columns, size_t rows) const;
+    void setWarpGrid(size_t columns, size_t rows);
     std::optional<img::WarpSplit> pendingSplit;
     struct HeldWarp {
         img::Warp grid;
+        img::BezierMesh flat; // sans modification, aux mêmes carreaux
         std::array<double, 9> start; // boîte au moment de quitter la grille
         bool operator==(const HeldWarp&) const = default;
     };
     std::optional<HeldWarp> held; // déformation conservée sous les poignées de la boîte
     std::optional<img::Homography> boxProjection() const;
     std::optional<img::Warp> carriedWarp() const;
+    std::optional<img::BezierMesh> carriedMesh(const img::BezierMesh& mesh) const; // au dernier mouvement de la boîte
+    img::BezierMesh flatGrid() const; // flat aux carreaux de warp
     // Déformation enregistrée d'un objet dynamique, rouverte : la grille d'ouverture, et le cadre droit que prennent un
     // style ou Réinitialiser. overSource : la grille part encore de la boîte d'avant le placement (img::StoredWarp).
     // edited : Réinitialiser compte comme une modification, même sur une grille ouverte plane (PhotoCraft #27783).

@@ -3120,7 +3120,7 @@ static QIcon warpIcon(img::WarpStyle style)
 }
 
 // Grille › Personnalisé… : la boîte Taille de grille personnalisée (PhotoCraft #12502), Colonnes et Lignes de 1 à 50,
-// 3 × 3 à chaque ouverture ; OK pose une grille régulière, la surface gardée ; Annuler ne change rien
+// 3 × 3 à chaque ouverture ; OK pose une grille régulière (MainWindow::changeWarpGrid) ; Annuler ne change rien
 void OptionsBar::openCustomWarpGrid()
 {
     TransformState& t = tools_->transform;
@@ -3147,10 +3147,8 @@ void OptionsBar::openCustomWarpGrid()
     box->addLayout(form);
     box->addWidget(buttons);
     if (dlg.exec() == QDialog::Accepted && t.warp) {
-        t.warp = img::resizeWarp(*t.warp, static_cast<size_t>(columns->value()), static_cast<size_t>(rows->value()));
-        t.warpGrid = -1;
         t.pendingSplit.reset();
-        emit warpEdited();
+        emit warpGridRequested(columns->value(), rows->value());
         emit warpPicked();
     }
     refresh();
@@ -3211,7 +3209,7 @@ QWidget* OptionsBar::warpPage()
     auto* gridBox = new PickBox;
     warpGrid_ = gridBox;
     warpGrid_->setObjectName(QStringLiteral("warpGrid"));
-    warpGrid_->addItem(tr("Par défaut"), 0);
+    warpGrid_->addItem(tr("Par défaut"), 1);
     warpGrid_->addItem(tr("3 × 3"), 3);
     warpGrid_->addItem(tr("4 × 4"), 4);
     warpGrid_->addItem(tr("5 × 5"), 5);
@@ -3219,7 +3217,7 @@ QWidget* OptionsBar::warpPage()
     l->addWidget(warpGrid_);
     connect(warpGrid_, &QComboBox::currentIndexChanged, this, [this] {
         if (syncing_) return;
-        if (warpGrid_->currentData().toInt() >= 0) emit warpGridRequested(warpGrid_->currentData().toInt());
+        if (const int n = warpGrid_->currentData().toInt(); n > 0) emit warpGridRequested(n, n);
     });
     connect(warpGrid_, &QComboBox::activated, this, [this, gridBox](int i) {
         // Personnalisé… : tout choix passe par ici une seule fois, même celui de la ligne déjà montrée
@@ -5842,8 +5840,12 @@ void OptionsBar::refresh()
         warpV_->setValue(preset ? wp.vDistort : 0);
         warpVertical_->setChecked(preset && wp.vertical);
         for (QWidget* f : std::initializer_list<QWidget*>{warpBend_, warpH_, warpV_, warpVertical_}) f->setEnabled(preset);
-        warpGrid_->setCurrentIndex(std::max(0, warpGrid_->findData(t.warpGrid)));
-        warpGrid_->setEnabled(mesh);
+        // La liste montre la grille du moment ; sur un style, une taille en fait une grille de la même forme (PhotoCraft)
+        int size = -1;
+        for (const int n : {1, 3, 4, 5})
+            if (t.hasWarpGrid(size_t(n), size_t(n))) size = n;
+        warpGrid_->setCurrentIndex(warpGrid_->findData(size));
+        warpGrid_->setEnabled(mesh || preset);
         static constexpr img::WarpSplit kinds[3] = {img::WarpSplit::Crosswise, img::WarpSplit::Vertical, img::WarpSplit::Horizontal};
         for (size_t i = 0; i < 3; ++i) {
             warpSplit_[i]->setChecked(t.pendingSplit == kinds[i]);

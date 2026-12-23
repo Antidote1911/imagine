@@ -870,9 +870,7 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::warpToggleRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->toggleWarp();
     });
-    connect(optionsBar_, &OptionsBar::warpGridRequested, this, [this](int n) {
-        if (CanvasWidget* c = currentCanvas()) c->setWarpGrid(n);
-    });
+    connect(optionsBar_, &OptionsBar::warpGridRequested, this, &MainWindow::changeWarpGrid);
     connect(optionsBar_, &OptionsBar::warpResetRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->resetWarp();
     });
@@ -13365,6 +13363,34 @@ void MainWindow::showFilterNotice(int notice)
         if (skip->isChecked()) QSettings().setValue(key, true);
     });
     box->open();
+}
+
+// Déformation › Grille : une autre taille remplace une grille modifiée par une grille plane, après une question
+// (PhotoCraft #27835) ; une grille plane, celle d'un carreau et un style ne demandent rien et gardent leur forme
+void MainWindow::changeWarpGrid(int columns, int rows)
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c || !tools_.transform.warp) return;
+    const QString key = QStringLiteral("dialogs/warpGridDiscardSkip");
+    if (tools_.transform.warpGridLoses(size_t(columns), size_t(rows)) && !QSettings().value(key).toBool()) {
+        QMessageBox box(QMessageBox::Warning, tr("Déformation"),
+                        tr("La nouvelle grille part à plat : les modifications apportées à la déformation sont perdues. Continuer ?"),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("warpGridDiscard"));
+        box.setDefaultButton(QMessageBox::Ok);
+        box.button(QMessageBox::Ok)->setText(tr("OK"));
+        box.button(QMessageBox::Cancel)->setText(tr("Annuler"));
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box.setCheckBox(skip);
+        const QPointer<CanvasWidget> asked = c;
+        const bool ok = box.exec() == QMessageBox::Ok;
+        if (!ok || !asked || asked != currentCanvas() || !tools_.transform.warp) {
+            optionsBar_->refresh(); // la liste montre à nouveau la grille gardée
+            return;
+        }
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    }
+    c->setWarpGrid(columns, rows);
 }
 
 // Edition › Echelle basée sur le contenu : une boîte de transformation sans rotation ; les pixels passent à la

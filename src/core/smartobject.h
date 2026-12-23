@@ -132,6 +132,7 @@ struct StoredWarp {
     Box box{};
     bool overSource = false;
     Layer flat; // l'objet sans cette déformation : les pixels que warp déforme
+    BezierMesh plain; // la grille sans modification, aux carreaux de warp, là où le placement la pose (PhotoCraft #27835)
 };
 std::optional<StoredWarp> storedWarp(const Layer& l);
 // Remplace cette déformation par w, ou la retire si w est plane ; le placement reste (PhotoCraft #27783)

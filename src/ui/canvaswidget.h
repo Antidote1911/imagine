@@ -330,7 +330,7 @@ public:
     bool canStepWarp(int by) const;
     bool stepWarp(int by);
     void resetWarp(); // bouton Réinitialiser : la grille plane ; une déformation enregistrée est alors retirée à la validation
-    void setWarpGrid(int n); // 0 : par défaut ; 3 à 5
+    void setWarpGrid(int columns, int rows = 0); // sans question ; rows 0 : comme columns
     void warpChanged();      // la barre d'options a changé le style ou ses valeurs
     // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
     // fractionnement retire celui du dernier point cliqué, sinon celui du milieu
