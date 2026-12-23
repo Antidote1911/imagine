@@ -557,6 +557,15 @@ endif()
 target_link_libraries(imagine PRIVATE imagine_ui)
 target_compile_definitions(imagine PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 
+# La ligne de commande, sans écran : un programme de console, aussi sous Windows
+qt_add_executable(imagine-cli src/cli/main.cpp src/cli/args.h src/cli/args.cpp src/cli/files.h src/cli/files.cpp src/cli/info.h src/cli/info.cpp
+                              src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h)
+target_link_libraries(imagine-cli PRIVATE imagine_ui)
+target_compile_definitions(imagine-cli PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
+if(NOT MSVC)
+    target_compile_options(imagine-cli PRIVATE -Wall -Wextra)
+endif()
+
 if(IMAGINE_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(measure_gallery EXCLUDE_FROM_ALL tools/measure_gallery.cpp)
@@ -564,7 +573,8 @@ if(IMAGINE_BUILD_TESTS)
     add_executable(ui_test tests/ui_test.cpp)
     target_link_libraries(ui_test PRIVATE imagine_ui Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
-                                              IMAGINE_VERSION="${PROJECT_VERSION}")
+                                              IMAGINE_VERSION="${PROJECT_VERSION}" IMAGINE_CLI="$<TARGET_FILE:imagine-cli>")
+    add_dependencies(ui_test imagine-cli) # essais de la ligne de commande
     add_test(NAME ui COMMAND ui_test)
     set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
@@ -576,7 +586,7 @@ if(IMAGINE_HAS_PDFIUM AND UNIX AND NOT APPLE)
     install(FILES ${PDFIUM_LIBRARY} DESTINATION ${CMAKE_INSTALL_LIBDIR}/imagine PERMISSIONS
             OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endif()
-install(TARGETS imagine RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS imagine imagine-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(UNIX AND NOT APPLE)
     install(FILES packaging/linux/${IMAGINE_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES packaging/linux/${IMAGINE_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)

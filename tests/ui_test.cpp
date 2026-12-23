@@ -95,6 +95,8 @@
 #include "canvaswidget.h"
 #include "diagnostics.h"
 #include <QProcess>
+#include <QRandomGenerator>
+#include <QStringDecoder>
 #include <QProgressBar>
 #include <cstdlib>
 #include <csignal>
@@ -301,6 +303,66 @@ static void dropFiles(MainWindow& w, QPoint pos, const QStringList& paths)
 static QRectF shownBox(const TransformState& t)
 {
     return QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
+}
+
+// Lance le vrai programme imagine-cli dans dir ; les messages sont en français, ou dans la langue donnée
+struct CliRun {
+    int code = -1;
+    QString out, err;
+    QJsonObject json() const { return QJsonDocument::fromJson(out.toUtf8()).object(); }
+};
+static CliRun imagineCli(const QString& dir, const QStringList& args, const char* lang = "fr")
+{
+    QProcess p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("IMAGINE_LANG"), QLatin1String(lang));
+    p.setProcessEnvironment(env);
+    p.setWorkingDirectory(dir);
+    p.start(QStringLiteral(IMAGINE_CLI), args);
+    CliRun r;
+    if (!p.waitForFinished(120000)) {
+        p.kill();
+        p.waitForFinished();
+        return r;
+    }
+    if (p.exitStatus() == QProcess::NormalExit) r.code = p.exitCode();
+    r.out = QString::fromUtf8(p.readAllStandardOutput());
+    r.err = QString::fromUtf8(p.readAllStandardError());
+    return r;
+}
+static bool writeText(const QString& path, const QByteArray& bytes)
+{
+    QFile f(path);
+    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+}
+static QByteArray readBytes(const QString& path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+// Une image dont chaque pixel a sa couleur
+static QImage cliImage(int w = 6, int h = 4)
+{
+    QImage im(w, h, QImage::Format_RGB32);
+    im.setDotsPerMeterX(2835); // 72 pixels par pouce
+    im.setDotsPerMeterY(2835);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) im.setPixelColor(x, y, QColor((20 + x * 30) % 230, (40 + y * 40) % 230, (200 + x * 23) % 230));
+    return im;
+}
+
+// Les mêmes pixels, quel que soit le format (operator== compare aussi l'espace de couleurs)
+static bool samePixels(const QString& path, const QImage& expected)
+{
+    const QImage got = QImage(path).convertToFormat(QImage::Format_RGB32);
+    if (got.size() != expected.size()) return false;
+    for (int y = 0; y < got.height(); ++y)
+        for (int x = 0; x < got.width(); ++x)
+            if (got.pixel(x, y) != expected.pixel(x, y)) {
+                qWarning("%s : pixel %d,%d %08x au lieu de %08x", qPrintable(path), x, y, got.pixel(x, y), expected.pixel(x, y));
+                return false;
+            }
+    return true;
 }
 
 class UiTest : public QObject {
@@ -71084,6 +71146,571 @@ private slots:
         s->undo();
         QCOMPARE(s->doc().layerCount(), 2);
         s->markSaved(QStringLiteral("/tmp/essai.png"));
+    }
+
+    // imagine-cli convert : les pixels, ce que chaque format perd, et aucun fichier remplacé sans --in-place
+    void cliConvert()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const QImage image = cliImage();
+        QVERIFY(image.save(at("a.png")));
+        const QByteArray before = readBytes(at("a.png"));
+        // PNG → PSD → TIFF → PNG : sans perte, sans rien dire
+        for (const auto& [from, to] : {std::pair{"a.png", "b.psd"}, {"b.psd", "c.tif"}, {"c.tif", "d.webp"}, {"d.webp", "neuf/e.png"}}) {
+            const CliRun r = imagineCli(dir.path(), {QStringLiteral("convert"), QLatin1String(from), QLatin1String(to)});
+            QVERIFY2(r.code == 0 && r.out.isEmpty() && r.err.isEmpty(), qPrintable(r.err));
+        }
+        QVERIFY(samePixels(at("neuf/e.png"), image));
+        CliRun r = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("a.jpg")});
+        QCOMPARE(r.code, 0);
+        QCOMPARE(r.err, QStringLiteral("warning: compression avec perte\n"));
+        // Le format demandé l'emporte sur l'extension
+        r = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("sans.xyz"), QStringLiteral("--format=.BMP")});
+        QVERIFY(r.code == 0 && readBytes(at("sans.xyz")).startsWith("BM"));
+        // Transparence perdue dans un JPEG, réduite dans un GIF
+        QImage clear(4, 4, QImage::Format_ARGB32);
+        clear.fill(QColor(200, 30, 30, 90));
+        QVERIFY(clear.save(at("t.png")));
+        QVERIFY(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("t.png"), QStringLiteral("t.jpg")}).err.contains(QStringLiteral("la transparence sera perdue")));
+        // La source n'est jamais remplacée sans --in-place, quel que soit son nom
+        for (const QString& same : {QStringLiteral("a.png"), QStringLiteral("./a.png"), at("neuf/../a.png")}) {
+            r = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("a.png"), same});
+            QVERIFY(r.code == 1 && r.err.startsWith(QStringLiteral("error: ")) && r.err.contains(QStringLiteral("--in-place")));
+        }
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::link(at("a.png"), at("lien.png")));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("lien.png")}).code, 1);
+#endif
+        QCOMPARE(readBytes(at("a.png")), before);
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("a.png"), QStringLiteral("--in-place")}).code, 0);
+        QVERIFY(samePixels(at("a.png"), image));
+        // Échecs : fichier absent ou illisible, format qui ne s'écrit pas ; rien n'est créé
+        QVERIFY(writeText(at("faux.png"), "rien"));
+        for (const QStringList& bad : {QStringList{QStringLiteral("absent.png"), QStringLiteral("z.png")}, {QStringLiteral("faux.png"), QStringLiteral("z.png")}, {QStringLiteral("a.png"), QStringLiteral("z.heic")},
+                                       {QStringLiteral("a.png"), QStringLiteral("z")}}) {
+            r = imagineCli(dir.path(), QStringList{QStringLiteral("convert")} + bad);
+            QVERIFY(r.code == 1 && r.err.startsWith(QStringLiteral("error: ")) && r.out.isEmpty());
+            QVERIFY(!QFileInfo::exists(dir.filePath(bad[1])));
+        }
+        // Une orientation EXIF redresse l'image, comme à l'ouverture
+        QVERIFY(image.save(at("droit.jpg"), "JPG", 100));
+        const QByteArray jpeg = readBytes(at("droit.jpg"));
+        QVERIFY(writeText(at("tourne.jpg"), jpeg.left(2) + QByteArray::fromHex("ffe1002245786966000049492a0008000000010012010300010000000600000000000000") + jpeg.mid(2)));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("tourne.jpg"), QStringLiteral("tourne.png")}).code, 0);
+        QCOMPARE(QImage(at("tourne.png")).size(), QSize(image.height(), image.width()));
+        if (!img::pdfImportAvailable()) return;
+        // PDF : les pages et la résolution
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("p.pdf")}).code, 0);
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("p.pdf"), QStringLiteral("p1.png"), QStringLiteral("--pdf-dpi"), QStringLiteral("72"), QStringLiteral("--pdf-pages=1")}).code, 0);
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("p.pdf"), QStringLiteral("p2.png"), QStringLiteral("--pdf-dpi=144")}).code, 0);
+        QVERIFY(qAbs(QImage(at("p2.png")).width() - 2 * QImage(at("p1.png")).width()) <= 1); // arrondi au pixel
+        for (const char* pages : {"0", "2-", "x"}) {
+            r = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("p.pdf"), QStringLiteral("p3.png"), QStringLiteral("--pdf-pages"), QLatin1String(pages)});
+            QVERIFY(r.code == 1 && r.err.contains(QStringLiteral("--pdf-pages")));
+        }
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("p.pdf"), QStringLiteral("p3.png"), QStringLiteral("--pdf-dpi=0")}).code, 2);
+    }
+
+    // Les options d'export, communes à convert, run et batch
+    void cliExportOptions()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const auto convert = [&](const char* from, const char* to, const QStringList& more) {
+            return imagineCli(dir.path(), QStringList{QStringLiteral("convert"), QLatin1String(from), QLatin1String(to)} + more).code;
+        };
+        const QImage image = cliImage(200, 150);
+        QVERIFY(image.save(at("a.png")));
+        QImage clear = image.convertToFormat(QImage::Format_ARGB32);
+        clear.setPixelColor(0, 0, Qt::transparent);
+        QVERIFY(clear.save(at("t.png")));
+        QCOMPARE(convert("a.png", "bas.jpg", {QStringLiteral("--quality=10")}), 0);
+        QCOMPARE(convert("a.png", "haut.jpg", {QStringLiteral("--quality"), QStringLiteral("100")}), 0);
+        QVERIFY(QFileInfo(at("bas.jpg")).size() < QFileInfo(at("haut.jpg")).size());
+        QCOMPARE(convert("a.png", "prog.jpg", {QStringLiteral("--jpeg-format=progressive")}), 0);
+        QVERIFY(readBytes(at("prog.jpg")).contains(QByteArray("\xFF\xC2")) && readBytes(at("haut.jpg")).contains(QByteArray("\xFF\xC0")));
+        QCOMPARE(convert("a.png", "sans.webp", {}), 0);
+        QCOMPARE(convert("a.png", "avec.webp", {QStringLiteral("--quality=100")}), 0);
+        QVERIFY(readBytes(at("sans.webp")).contains("VP8L") && readBytes(at("avec.webp")).contains("VP8 "));
+        // TGA : bits par pixel (octet 16) ; DPX : bits par valeur (octet 803) ; DDS : FourCC et nombre de mipmaps
+        for (const auto& [bits, value] : {std::pair{"24", 24}, {"32", 32}}) {
+            QCOMPARE(convert("t.png", "o.tga", {QStringLiteral("--tga-bits"), QLatin1String(bits)}), 0);
+            QCOMPARE(int(readBytes(at("o.tga"))[16]), value);
+        }
+        for (const char* bits : {"8", "10", "12", "16"}) {
+            QCOMPARE(convert("a.png", "o.dpx", {QStringLiteral("--dpx-bits"), QLatin1String(bits)}), 0);
+            QCOMPARE(int(readBytes(at("o.dpx"))[803]), QByteArray(bits).toInt());
+        }
+        for (const auto& [name, code] : {std::pair{"bc1", "DXT1"}, {"bc2", "DXT3"}, {"bc3", "DXT5"}}) {
+            QCOMPARE(convert("a.png", "o.dds", {QStringLiteral("--dds-compression"), QLatin1String(name), QStringLiteral("--dds-mipmaps")}), 0);
+            const QByteArray dds = readBytes(at("o.dds"));
+            QCOMPARE(dds.mid(84, 4), QByteArray(code));
+            QCOMPARE(int(dds[28]), 8); // 200, 100, 50, 25, 12, 6, 3, 1
+        }
+        // TIFF : compression, transparence, calques et pyramide
+        QCOMPARE(convert("t.png", "nu.tif", {}), 0);
+        for (const char* packing : {"lzw", "zip"}) {
+            QCOMPARE(convert("t.png", "o.tif", {QStringLiteral("--tiff-compression"), QLatin1String(packing)}), 0);
+            QVERIFY(QFileInfo(at("o.tif")).size() < QFileInfo(at("nu.tif")).size());
+            QCOMPARE(convert("o.tif", "o.png", {}), 0);
+            QCOMPARE(QImage(at("o.png")).pixelColor(0, 0).alpha(), 0);
+        }
+        QCOMPARE(convert("t.png", "blanc.tif", {QStringLiteral("--tiff-transparency=off")}), 0);
+        QCOMPARE(convert("blanc.tif", "blanc.png", {}), 0);
+        QCOMPARE(QImage(at("blanc.png")).pixelColor(0, 0), QColor(Qt::white));
+        QCOMPARE(convert("t.png", "pyramide.tif", {QStringLiteral("--tiff-pyramid")}), 0);
+        QVERIFY(QFileInfo(at("pyramide.tif")).size() > QFileInfo(at("nu.tif")).size());
+        img::Document doc(16, 8);
+        for (const char* name : {"dessous", "dessus"}) {
+            doc.addLayer(name);
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 16; ++x) {
+                    const uint8_t px[4] = {uint8_t(x * 9), 80, uint8_t(y * 20), 255};
+                    doc.layer(doc.active()).pixels.writeRect({x, y, 1, 1}, px, 4);
+                }
+        }
+        doc.info.title = "TITRE SECRET";
+        QString error;
+        QVERIFY(psdfiles::write(at("deux.psd"), doc, error));
+        const auto layers = [&](const char* file) {
+            return imagineCli(dir.path(), {QStringLiteral("info"), QLatin1String(file)}).json().value(QLatin1String("layers")).toArray().size();
+        };
+        QCOMPARE(convert("deux.psd", "plat.tif", {}), 0);
+        QCOMPARE(convert("deux.psd", "calques.tif", {QStringLiteral("--tiff-layers")}), 0);
+        QCOMPARE(layers("plat.tif"), 1);
+        QCOMPARE(layers("calques.tif"), 2);
+        QCOMPARE(convert("deux.psd", "petit.psd", {QStringLiteral("--no-maximize-compatibility")}), 0);
+        QCOMPARE(layers("petit.psd"), 2);
+        QVERIFY(QFileInfo(at("petit.psd")).size() < QFileInfo(at("deux.psd")).size());
+        // PSB : le grand format, aussi demandé par --format
+        QCOMPARE(convert("deux.psd", "grand.psd", {QStringLiteral("--format=psb")}), 0);
+        QCOMPARE(int(readBytes(at("grand.psd"))[5]), 2);
+        // Métadonnées
+        QCOMPARE(convert("deux.psd", "tout.jpg", {}), 0);
+        QCOMPARE(convert("deux.psd", "rien.jpg", {QStringLiteral("--metadata=none")}), 0);
+        QVERIFY(readBytes(at("tout.jpg")).contains("TITRE SECRET") && !readBytes(at("rien.jpg")).contains("TITRE SECRET"));
+        QCOMPARE(convert("deux.psd", "efface.jpg", {QStringLiteral("--metadata=scrub")}), 0);
+        QVERIFY(!readBytes(at("efface.jpg")).contains("TITRE SECRET"));
+        QCOMPARE(convert("deux.psd", "efface.psd", {QStringLiteral("--metadata=scrub")}), 1);
+        QVERIFY(!QFileInfo::exists(at("efface.psd")));
+        // Une valeur refusée est une erreur d'usage : rien n'est lu ni écrit
+        for (const char* bad : {"--quality=0", "--quality=101", "--quality=x", "--tga-bits=16", "--dpx-bits=9", "--dds-compression=bc7", "--tiff-compression=rle", "--tiff-transparency=oui",
+                                "--jpeg-format=x", "--metadata=x"})
+            QCOMPARE(convert("absent.png", "z.png", {QLatin1String(bad)}), 2);
+        QCOMPARE(convert("absent.png", "z.png", {QStringLiteral("--quality"), QStringLiteral("-1")}), 2);
+    }
+
+    // imagine-cli info : l'arbre des calques et ses clés, en une ligne ou mis en forme
+    void cliInfo()
+    {
+        QTemporaryDir dir;
+        img::Document doc(30, 20);
+        doc.resolution = 150;
+        doc.addLayer("fond");
+        const uint8_t px[4] = {10, 20, 30, 255};
+        doc.layer(0).pixels.writeRect({3, 4, 1, 1}, px, 4);
+        const int group = doc.addGroup("groupe");
+        const int inner = doc.addLayer("dedans");
+        QVERIFY(doc.parentOf(inner) >= 0);
+        doc.layer(inner).blend = img::BlendMode::Multiply;
+        doc.layer(inner).opacity = 128;
+        doc.layer(inner).mask.emplace();
+        auto style = std::make_shared<img::LayerStyle>();
+        style->items.push_back(img::defaultEffect(img::FxKind::DropShadow));
+        doc.layer(inner).style = style;
+        doc.setActive(0);
+        const int levels = doc.addLayer("niveaux");
+        auto adjustment = std::make_shared<img::Adjustment>();
+        adjustment->kind = img::Adjustment::Kind::Levels;
+        adjustment->levelsMaster.inBlack = 10 / 255.f;
+        doc.layer(levels).adjustment = adjustment;
+        const int words = doc.addLayer("texte");
+        auto content = std::make_shared<img::TextContent>();
+        content->text = "Bonjour";
+        content->family = "Police Absente";
+        content->size = 18;
+        doc.layer(words).text = content;
+        Q_UNUSED(group)
+        QString error;
+        Session session(doc, QString());
+        QVERIFY(session.writeNative(dir.filePath(QStringLiteral("d.imagine")), error));
+        const CliRun r = imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("d.imagine")});
+        QCOMPARE(r.code, 0);
+        const QJsonObject o = r.json();
+        QCOMPARE(o.value(QLatin1String("name")).toString(), QStringLiteral("d.imagine"));
+        QCOMPARE(o.value(QLatin1String("file")).toString(), QStringLiteral("d.imagine"));
+        QVERIFY(o.value(QLatin1String("width")).toInt() == 30 && o.value(QLatin1String("height")).toInt() == 20 && o.value(QLatin1String("depth")).toInt() == 8);
+        QVERIFY(o.value(QLatin1String("mode")).toString() == QLatin1String("Rgb") && o.value(QLatin1String("resolution")).toDouble() == 150);
+        QVERIFY(!o.contains(QLatin1String("history")) && !o.contains(QLatin1String("canUndo")) && !o.contains(QLatin1String("revision")));
+        const auto named = [](const QJsonArray& list, const char* name) {
+            for (const QJsonValue& v : list)
+                if (v.toObject().value(QLatin1String("name")).toString() == QLatin1String(name)) return v.toObject();
+            return QJsonObject();
+        };
+        const QJsonArray layers = o.value(QLatin1String("layers")).toArray(); // de haut en bas
+        QCOMPARE(layers.last().toObject().value(QLatin1String("name")).toString(), QStringLiteral("fond"));
+        const QJsonObject base = named(layers, "fond"), folder = named(layers, "groupe"), text = named(layers, "texte"), curve = named(layers, "niveaux");
+        QCOMPARE(base.value(QLatin1String("kind")).toString(), QStringLiteral("Pixel"));
+        QCOMPARE(base.value(QLatin1String("bounds")).toArray(), (QJsonArray{3, 4, 1, 1}));
+        QCOMPARE(folder.value(QLatin1String("kind")).toString(), QStringLiteral("Group"));
+        const QJsonObject in = folder.value(QLatin1String("children")).toArray().first().toObject();
+        QVERIFY(in.value(QLatin1String("blend")).toString() == QLatin1String("Multiply") && in.value(QLatin1String("hasMask")).toBool());
+        QVERIFY(qAbs(in.value(QLatin1String("opacity")).toDouble() - 0.502) < 0.001);
+        const QJsonObject fx = in.value(QLatin1String("effects")).toObject();
+        QCOMPARE(fx.value(QLatin1String("items")).toArray().first().toObject().value(QLatin1String("kind")).toString(), QStringLiteral("Drop Shadow"));
+        QVERIFY(!fx.contains(QLatin1String("data")));
+        QCOMPARE(curve.value(QLatin1String("adjustment")).toObject().value(QLatin1String("kind")).toString(), QStringLiteral("levels"));
+        QCOMPARE(curve.value(QLatin1String("adjustment")).toObject().value(QLatin1String("params")).toObject().value(QLatin1String("inBlack")).toDouble(), 10.0);
+        const QJsonObject t = text.value(QLatin1String("text")).toObject();
+        QVERIFY(t.value(QLatin1String("text")).toString() == QLatin1String("Bonjour") && t.value(QLatin1String("sizePt")).toDouble() == 18 && !t.contains(QLatin1String("runs")));
+        // Une police absente est signalée ; --compact tient en une ligne, --detail ajoute passages et réglages
+        QVERIFY(o.value(QLatin1String("warnings")).toArray().first().toString().contains(QStringLiteral("Police Absente")));
+        const CliRun compact = imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("--compact"), QStringLiteral("--detail"), QStringLiteral("d.imagine")});
+        QCOMPARE(compact.out.count(QLatin1Char('\n')), 1);
+        QVERIFY(r.out.contains(QStringLiteral("\n  \"width\": 30,\n")));
+        const QJsonArray detailed = compact.json().value(QLatin1String("layers")).toArray();
+        QCOMPARE(named(detailed, "texte").value(QLatin1String("text")).toObject().value(QLatin1String("runs")).toArray().first().toObject().value(QLatin1String("len")).toInt(), 7);
+        QVERIFY(named(detailed, "groupe").value(QLatin1String("children")).toArray().first().toObject().value(QLatin1String("effects")).toObject().contains(QLatin1String("data")));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("absent.psd")}).code, 1);
+    }
+
+    // imagine-cli run : les commandes dans l'ordre, leurs réglages, le résultat enregistré ou rien du tout
+    void cliRun()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const auto run = [&](const QStringList& args) { return imagineCli(dir.path(), QStringList{QStringLiteral("run")} + args); };
+        const QImage image = cliImage();
+        QVERIFY(image.save(at("a.png")));
+        const QByteArray before = readBytes(at("a.png"));
+        CliRun r = run({QStringLiteral("a.png"), QStringLiteral("--cmd"), QStringLiteral("image.adjustments.invert"), QStringLiteral("--cmd=select.deselect"), QStringLiteral("--out"), QStringLiteral("b.png")});
+        QVERIFY2(r.code == 0 && r.err.isEmpty(), qPrintable(r.err));
+        QCOMPARE(r.out, QStringLiteral("{\"command\":\"image.adjustments.invert\",\"result\":{}}\n{\"command\":\"select.deselect\",\"result\":null}\n"));
+        QImage inverted = image;
+        inverted.invertPixels(QImage::InvertRgb);
+        QVERIFY(samePixels(at("b.png"), inverted));
+        QCOMPARE(readBytes(at("a.png")), before);
+        // Les réglages d'une boîte, tels que commands les montre : un seuil au milieu
+        const QJsonObject described = imagineCli(dir.path(), {QStringLiteral("commands"), QStringLiteral("image.imageSize"), QStringLiteral("--json")}).json();
+        QJsonArray values = described.value(QLatin1String("params")).toObject().value(QLatin1String("values")).toArray();
+        QVERIFY(values.size() > 3 && values[0].toString() == QLatin1String("s:64"));
+        values[0] = QStringLiteral("s:12");
+        values[2] = QStringLiteral("s:8");
+        const QString params = QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact));
+        r = run({QStringLiteral("a.png"), QStringLiteral("--cmd"), QStringLiteral("image.imageSize"), QStringLiteral("--params"), params, QStringLiteral("--out=grand.png")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(QImage(at("grand.png")).size(), QSize(12, 8));
+        r = run({QStringLiteral("a.png"), QStringLiteral("--cmd"), QStringLiteral("image.imageSize"), QStringLiteral("--params"), QStringLiteral("{\"values\":%1}").arg(params), QStringLiteral("--out=grand2.png")});
+        QCOMPARE(QImage(at("grand2.png")).size(), QSize(12, 8));
+        // Nouveau document
+        r = run({QStringLiteral("--new"), QStringLiteral("{\"width\":5,\"height\":3,\"background\":\"#204060\",\"mode\":\"rgb\",\"depth\":16}"), QStringLiteral("--out"), QStringLiteral("n.png"),
+                 QStringLiteral("--cmd"), QStringLiteral("document.inspect")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(QImage(at("n.png")).size() == QSize(5, 3) && QImage(at("n.png")).pixelColor(2, 1) == QColor(0x20, 0x40, 0x60));
+        QCOMPARE(r.json().value(QLatin1String("result")).toObject().value(QLatin1String("depth")).toInt(), 16);
+        // Des paramètres nommés pour les commandes qui demanderaient un fichier
+        r = run({QStringLiteral("a.png"), QStringLiteral("--cmd=file.placeEmbedded"), QStringLiteral("--params={\"path\":\"b.png\"}"), QStringLiteral("--cmd=file.saveACopy"), QStringLiteral("--params={\"path\":\"copie.psd\"}")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("copie.psd")}).json().value(QLatin1String("layers")).toArray().first().toObject().value(QLatin1String("kind")).toString(), QStringLiteral("Smart Object"));
+        // Échecs : code 1, la commande nommée, et rien d'enregistré
+        const QList<QStringList> failures{
+            {QStringLiteral("--cmd"), QStringLiteral("nope")},
+            {QStringLiteral("--cmd"), QStringLiteral("layer.ungroupLayers"), QStringLiteral("--cmd"), QStringLiteral("nope")},
+            {QStringLiteral("--cmd"), QStringLiteral("filter.blur.gaussianBlur"), QStringLiteral("--params"), QStringLiteral("{\"radius\":2}")},
+            {QStringLiteral("--cmd"), QStringLiteral("filter.blur.gaussianBlur"), QStringLiteral("--params"), QStringLiteral("[\"c:9\"]")},
+            {QStringLiteral("--cmd"), QStringLiteral("image.adjustments.invert"), QStringLiteral("--params"), QStringLiteral("[\"s:1\"]")},
+            {QStringLiteral("--cmd"), QStringLiteral("image.adjustments.invert {\"a\":1}")},
+            {QStringLiteral("--cmd"), QStringLiteral("file.exit")},
+            {QStringLiteral("--cmd"), QStringLiteral("file.print")},
+            {QStringLiteral("--cmd"), QStringLiteral("file.save")},
+            {QStringLiteral("--cmd"), QStringLiteral("file.saveAs"), QStringLiteral("--params"), QStringLiteral("{\"path\":\"a.png\"}")},
+        };
+        for (const QStringList& f : failures) {
+            r = run(QStringList{QStringLiteral("a.png")} + f + QStringList{QStringLiteral("--out"), QStringLiteral("z.png")});
+            QVERIFY2(r.code == 1 && r.err.startsWith(QStringLiteral("error: ")), qPrintable(f.join(QLatin1Char(' ')) + r.err));
+            QVERIFY(!QFileInfo::exists(at("z.png")));
+        }
+        QCOMPARE(readBytes(at("a.png")), before);
+        QVERIFY(run({QStringLiteral("a.png"), QStringLiteral("--cmd=nope")}).err.contains(QStringLiteral("`nope`: ")));
+        QVERIFY(run({QStringLiteral("--new={\"bogus\":1}"), QStringLiteral("--out=z.png")}).err.startsWith(QStringLiteral("error: --new: ")));
+        // --out sur la source : refusé avant de rien jouer, permis par --in-place ; un JPEG ne redit pas qu'il perd des détails
+        r = run({QStringLiteral("a.png"), QStringLiteral("--cmd=image.adjustments.invert"), QStringLiteral("--out=a.png")});
+        QVERIFY(r.code == 1 && r.out.isEmpty() && readBytes(at("a.png")) == before);
+        QVERIFY(run({QStringLiteral("a.png"), QStringLiteral("--out=j.jpg")}).err.isEmpty());
+        QCOMPARE(run({QStringLiteral("a.png"), QStringLiteral("--cmd=image.adjustments.invert"), QStringLiteral("--out=a.png"), QStringLiteral("--in-place")}).code, 0);
+        QVERIFY(samePixels(at("a.png"), inverted));
+        for (const QStringList& usage : {QStringList{}, {QStringLiteral("a.png")}, {QStringLiteral("--out=z.png")}, {QStringLiteral("a.png"), QStringLiteral("--new={}"), QStringLiteral("--out=z.png")},
+                                         {QStringLiteral("a.png"), QStringLiteral("--params={}"), QStringLiteral("--cmd=x")}, {QStringLiteral("a.png"), QStringLiteral("--cmd=x"), QStringLiteral("--params={")},
+                                         {QStringLiteral("a.png"), QStringLiteral("--cmd=x"), QStringLiteral("--params={}"), QStringLiteral("--params={}")}})
+            QCOMPARE(run(usage).code, 2);
+    }
+
+    // run peut commencer par Photomerge ou Fusion HDR Pro, avec leurs propres images
+    void cliRunMerges()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        QImage dark(48, 32, QImage::Format_RGB32), light = dark, middle = dark;
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 48; ++x) {
+                const int v = 20 + (x * 3 + y * 2) % 60;
+                dark.setPixelColor(x, y, QColor(v, v, v));
+                middle.setPixelColor(x, y, QColor(2 * v, 2 * v, 2 * v));
+                light.setPixelColor(x, y, QColor(3 * v, 3 * v, 3 * v));
+            }
+        QVERIFY(dark.save(at("1.png")) && middle.save(at("2.png")) && light.save(at("3.png")));
+        CliRun r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--cmd=file.automate.mergeToHdrPro"),
+                                           QStringLiteral("--params={\"paths\":[\"1.png\",\"2.png\",\"3.png\"],\"exposures\":[0.25,1,4],\"align\":false,\"mode\":32}"), QStringLiteral("--out=hdr.exr")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("hdr.exr")}).json().value(QLatin1String("depth")).toInt(), 32);
+        // Une source n'est pas remplacée par la fusion
+        const QByteArray before = readBytes(at("1.png"));
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--cmd=file.automate.mergeToHdrPro"), QStringLiteral("--params={\"paths\":[\"1.png\",\"2.png\"]}"), QStringLiteral("--out=1.png")});
+        QVERIFY(r.code == 1 && readBytes(at("1.png")) == before);
+        // Deux moitiés d'une même image détaillée, assemblées côte à côte
+        QImage scene(300, 120, QImage::Format_RGB32);
+        QRandomGenerator random(7);
+        scene.fill(Qt::darkGreen);
+        {
+            QPainter p(&scene);
+            for (int i = 0; i < 260; ++i) p.fillRect(int(random.bounded(1 << 20) % 290), int(random.bounded(1 << 20) % 110), 4 + int(random.bounded(1 << 20) % 14), 4 + int(random.bounded(1 << 20) % 14), QColor(int(random.bounded(1 << 20) % 256), int(random.bounded(1 << 20) % 256), int(random.bounded(1 << 20) % 256)));
+        }
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("vues")));
+        QVERIFY(scene.copy(0, 0, 190, 120).save(at("vues/g.png")) && scene.copy(110, 0, 190, 120).save(at("vues/d.png")));
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--cmd=file.automate.photomerge"), QStringLiteral("--params={\"input\":\"vues\",\"layout\":\"reposition\"}"), QStringLiteral("--out=pano.png")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(qAbs(QImage(at("pano.png")).width() - 300) <= 2);
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--cmd=file.automate.photomerge"), QStringLiteral("--params={}"), QStringLiteral("--out=vide.png")}).code, 1);
+    }
+
+    // imagine-cli batch : chaque image du dossier, le bilan, les échecs, le journal et les formes du fichier d'actions
+    void cliBatch()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const auto batch = [&](const char* actions, const char* out, const QStringList& more = {}) {
+            return imagineCli(dir.path(), QStringList{QStringLiteral("batch"), QStringLiteral("--actions"), QLatin1String(actions), QStringLiteral("--in"), QStringLiteral("in"), QStringLiteral("--out"), QLatin1String(out)} + more);
+        };
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("in/sous")));
+        const QImage image = cliImage();
+        QImage inverted = image;
+        inverted.invertPixels(QImage::InvertRgb);
+        const auto isInverted = [&](const QString& path) { return samePixels(path, inverted); };
+        QVERIFY(image.save(at("in/a.png")) && image.save(at("in/b.png")) && image.save(at("in/sous/a.png")));
+        QVERIFY(writeText(at("in/notes.txt"), "pas une image"));
+        // Les étapes Enregistrer et d'affichage sont sautées, comme Désélectionner sans sélection
+        QVERIFY(writeText(at("act.json"), "\xEF\xBB\xBF[[\"image.adjustments.invert\",{}],{\"command\":\"file.saveAs\",\"params\":{}},\"view.fitOnScreen\",\"select.deselect\"]"));
+        CliRun r = batch("act.json", "o1");
+        QVERIFY2(r.code == 0 && r.err.isEmpty(), qPrintable(r.err));
+        QCOMPARE(r.out, QStringLiteral("ok    in/a.png -> o1/a.png\nok    in/b.png -> o1/b.png\n2 succeeded, 0 failed\n"));
+        QVERIFY(isInverted(at("o1/a.png")) && isInverted(at("o1/b.png")) && samePixels(at("in/a.png"), image));
+        // Le dossier source n'est pas remplacé sans --in-place
+        const QByteArray before = readBytes(at("in/a.png"));
+        r = batch("act.json", "in/../in");
+        QVERIFY(r.code == 1 && r.err.contains(QStringLiteral("--in-place")) && readBytes(at("in/a.png")) == before);
+        // Un fichier illisible : FAIL, les autres continuent ; le journal est en UTF-16 comme celui de Photoshop
+        QVERIFY(writeText(at("in/aa.png"), "rien"));
+        r = batch("act.json", "o2", {QStringLiteral("--error-log=log.txt")});
+        QVERIFY(r.code == 1 && r.out.endsWith(QStringLiteral("2 succeeded, 1 failed\n")) && r.err.startsWith(QStringLiteral("FAIL  in/aa.png: ")));
+        QByteArray log = readBytes(at("log.txt"));
+        QVERIFY(log.startsWith("\xFE\xFF"));
+        QStringDecoder utf16(QStringDecoder::Utf16);
+        const QString told = utf16(log);
+        QVERIFY(told.startsWith(QStringLiteral("Start Batch\r\n\r\nFile: \"in/aa.png\"\r\nError: ")) && told.endsWith(QStringLiteral("\r\n\r\nEnd Batch\r\n")));
+        r = batch("act.json", "o3", {QStringLiteral("--stop-on-error")});
+        QVERIFY(r.code == 1 && r.out.endsWith(QStringLiteral("1 succeeded, 1 failed, 1 skipped\n")) && r.err.contains(QStringLiteral("--stop-on-error: 1 remaining input(s) skipped")));
+        QVERIFY(QFile::remove(at("in/aa.png")));
+        QCOMPARE(batch("act.json", "o3", {QStringLiteral("--error-log=in/a.png")}).code, 1);
+        QCOMPARE(batch("act.json", "o3", {QStringLiteral("--error-log=o3/b.png")}).code, 1);
+        QCOMPARE(batch("act.json", "o3", {QStringLiteral("--error-log=act.json")}).code, 1);
+        QCOMPARE(readBytes(at("in/a.png")), before);
+        // Une commande inconnue fait échouer chaque fichier, et rien n'est enregistré
+        QVERIFY(writeText(at("faux.json"), "[\"image.adjustments.invert\",\"nope\"]"));
+        r = batch("faux.json", "o4");
+        QVERIFY(r.code == 1 && r.out == QStringLiteral("0 succeeded, 2 failed\n") && r.err.contains(QStringLiteral("`nope`: ")) && QDir(at("o4")).isEmpty());
+        QCOMPARE(batch("absent.json", "o4").code, 1);
+        QVERIFY(writeText(at("casse.json"), "[") && batch("casse.json", "o4").err.startsWith(QStringLiteral("error: actions JSON: ")));
+        // Un ensemble : --action, une action qui en joue une autre, une étape désactivée, une action qui s'appelle
+        QVERIFY(writeText(at("set.json"), "{\"actions\":[{\"name\":\"A\",\"steps\":[[\"actions.play\",{\"action\":\"B\"}]]},{\"name\":\"B\",\"steps\":[\"image.adjustments.invert\",\"nope\"],\"disabled\":[1]},"
+                                          "{\"name\":\"L\",\"steps\":[[\"actions.play\",{\"action\":\"L\"}]]}]}"));
+        QVERIFY(batch("set.json", "o5").err.contains(QStringLiteral("`A`, `B`, `L`")));
+        QCOMPARE(batch("set.json", "o5", {QStringLiteral("--action=Z")}).code, 1);
+        QCOMPARE(batch("act.json", "o5", {QStringLiteral("--action=A")}).code, 1);
+        r = batch("set.json", "o5", {QStringLiteral("--action=A")});
+        QVERIFY2(r.code == 0 && isInverted(at("o5/a.png")), qPrintable(r.err));
+        QCOMPARE(batch("set.json", "o6", {QStringLiteral("--action=L")}).code, 1);
+        // L'ensemble du panneau Actions d'Imagine, et un fichier d'actions de Photoshop
+        const std::vector<img::ActionSet> sets{{"S", {{.name = "Inverser", .steps = {{.command = "image.adjustments.invert", .label = "Inverser"}}}}}};
+        QVERIFY(writeText(at("panneau.json"), QByteArray::fromStdString(img::actionsToJson(sets))));
+        img::atn::Report report;
+        const std::vector<uint8_t> atn = img::atn::write(sets, report);
+        QVERIFY(!atn.empty() && writeText(at("ps.atn"), QByteArray(reinterpret_cast<const char*>(atn.data()), qsizetype(atn.size()))));
+        for (const char* file : {"panneau.json", "ps.atn"}) {
+            const QByteArray out = QByteArray("o7") + file;
+            r = batch(file, out.constData(), {QStringLiteral("--action=Inverser")});
+            QVERIFY2(r.code == 0 && isInverted(dir.filePath(QLatin1String(out)) + QStringLiteral("/a.png")), qPrintable(r.err));
+        }
+    }
+
+    // Les noms des résultats : --recursive, --naming, les collisions et les formats qu'Imagine ne sait que lire
+    void cliBatchNames()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const auto batch = [&](const char* out, const QStringList& more = {}) {
+            return imagineCli(dir.path(), QStringList{QStringLiteral("batch"), QStringLiteral("--actions=act.json"), QStringLiteral("--in=in"), QStringLiteral("--out"), QLatin1String(out)} + more);
+        };
+        const auto listed = [&](const char* out) { return QDir(at(out)).entryList(QDir::Files, QDir::Name); };
+        QVERIFY(writeText(at("act.json"), "[]") && QDir(dir.path()).mkpath(QStringLiteral("in/sous")));
+        QVERIFY(cliImage().save(at("in/photo.png")) && cliImage().save(at("in/vue.jpg")) && cliImage().save(at("in/sous/photo.png")));
+        CliRun r = batch("o1", {QStringLiteral("--recursive"), QStringLiteral("--naming={Name}_{serial:2}{letter}.{ext}"), QStringLiteral("--start-serial=3")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(listed("o1"), (QStringList{QStringLiteral("Photo_03c.png"), QStringLiteral("Photo_05e.png"), QStringLiteral("Vue_04d.jpg")}));
+        r = batch("o2", {QStringLiteral("--naming={NAME}{EXT}"), QStringLiteral("--format=bmp")});
+        QCOMPARE(listed("o2"), (QStringList{QStringLiteral("PHOTO.BMP"), QStringLiteral("VUE.BMP")}));
+        // Deux résultats du même nom : le second remplace le premier, et c'est dit avant de commencer
+        r = batch("o3", {QStringLiteral("--recursive"), QStringLiteral("--format=png")});
+        QVERIFY(r.code == 0 && r.err.contains(QStringLiteral("in/photo.png et in/sous/photo.png")) && r.err.contains(QStringLiteral("--naming")));
+        QCOMPARE(listed("o3").size(), 2);
+        // Un résultat ne remplace jamais une source, même avec --in-place et --naming
+        r = batch("in", {QStringLiteral("--in-place"), QStringLiteral("--naming={name}.{ext}")});
+        QVERIFY(r.code == 1 && r.err.startsWith(QStringLiteral("error: --naming: ")));
+        QCOMPARE(batch("in", {QStringLiteral("--in-place")}).code, 0); // chacun le sien
+        r = batch("in", {QStringLiteral("--in-place"), QStringLiteral("--naming=photo.png")});
+        QCOMPARE(r.code, 1);
+        // Placé dans la source, le dossier de sortie n'est pas parcouru : ses images sont d'un traitement précédent
+        r = batch("in/sous", {QStringLiteral("--recursive")});
+        QVERIFY(r.code == 0 && r.out.endsWith(QStringLiteral("2 succeeded, 0 failed\n")));
+        for (const char* bad : {"{nope}", "{name", "name}", "{serial:5}", "a/b", "a:b", "fin.", "fin ", "{serial}?"})
+            QVERIFY2(batch("o4", {QStringLiteral("--naming=") + QLatin1String(bad)}).code == 1, bad);
+        QCOMPARE(batch("o4", {QStringLiteral("--naming={serial}.{ext}"), QStringLiteral("--start-serial=4294967295")}).code, 1);
+        QCOMPARE(batch("o4", {QStringLiteral("--start-serial=0")}).code, 2);
+        QVERIFY(!QFileInfo::exists(at("o4")));
+        // Un format seulement lu s'enregistre en PSD
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("svg")));
+        QVERIFY(writeText(at("svg/x.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"6\"><rect width=\"8\" height=\"6\" fill=\"#ff0000\"/></svg>"));
+        r = imagineCli(dir.path(), {QStringLiteral("batch"), QStringLiteral("--actions=act.json"), QStringLiteral("--in=svg"), QStringLiteral("--out=o5")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(listed("o5"), QStringList{QStringLiteral("x.psd")});
+        QVERIFY(readBytes(at("o5/x.psd")).startsWith("8BPS"));
+    }
+
+    // imagine-cli droplet : le dossier de destination, Enregistrer et fermer, et les refus
+    void cliDroplet()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const auto make = [&](const char* name, BatchSettings::Destination to, const char* command) {
+            BatchSettings st;
+            st.dropletPath = at(name);
+            st.destination = to;
+            st.source = BatchSettings::Source::Files;
+            QString launcher, error;
+            return writeDroplet(st, {.name = "A", .steps = {{.command = command, .label = command}}}, QStringLiteral("imagine"), launcher, error);
+        };
+        using To = BatchSettings::Destination;
+        QVERIFY(make("dossier.imaginedroplet", To::Folder, "image.adjustments.invert") && make("place.imaginedroplet", To::SaveAndClose, "image.adjustments.invert"));
+        QVERIFY(make("rien.imaginedroplet", To::None, "image.adjustments.invert") && make("faux.imaginedroplet", To::Folder, "nope"));
+        const QImage image = cliImage();
+        QImage inverted = image;
+        inverted.invertPixels(QImage::InvertRgb);
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("in")) && image.save(at("a.png")) && image.save(at("in/b.png")));
+        CliRun r = imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("dossier.imaginedroplet"), QStringLiteral("a.png"), QStringLiteral("in")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(r.out.count(QStringLiteral("ok    ")), 2);
+        QVERIFY(samePixels(at("droplet-output/a.png"), inverted));
+        QVERIFY(samePixels(at("droplet-output/b.png"), inverted));
+        QVERIFY(samePixels(at("a.png"), image));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("dossier.imaginedroplet"), QStringLiteral("a.png"), QStringLiteral("--out"), QStringLiteral("ailleurs")}).code, 0);
+        QVERIFY(QFileInfo::exists(at("ailleurs/a.png")));
+        // Enregistrer et fermer remplace le fichier, c'est ce que dit le droplet ; --out n'a pas de sens
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("place.imaginedroplet"), QStringLiteral("a.png"), QStringLiteral("--out=x")}).code, 1);
+        QVERIFY(samePixels(at("a.png"), image));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("place.imaginedroplet"), QStringLiteral("a.png")}).code, 0);
+        QVERIFY(samePixels(at("a.png"), inverted));
+        r = imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("faux.imaginedroplet"), QStringLiteral("a.png"), QStringLiteral("--out=y")});
+        QVERIFY(r.code == 1 && r.err.startsWith(QStringLiteral("FAIL  a.png: ")) && !QFileInfo::exists(at("y/a.png")));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("rien.imaginedroplet"), QStringLiteral("a.png")}).code, 1);
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("dossier.imaginedroplet"), QStringLiteral("absent.png")}).code, 1);
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("a.png"), QStringLiteral("a.png")}).code, 1);
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("droplet"), QStringLiteral("dossier.imaginedroplet")}).code, 2);
+    }
+
+    // imagine-cli commands : la liste, le filtre, une commande et les réglages de sa boîte
+    void cliCommands()
+    {
+        QTemporaryDir dir;
+        const auto commands = [&](const QStringList& more, const char* lang = "fr") { return imagineCli(dir.path(), QStringList{QStringLiteral("commands")} + more, lang); };
+        CliRun r = commands({});
+        QCOMPARE(r.code, 0);
+        QVERIFY(r.out.contains(QStringLiteral("\nfilter.blur.gaussianBlur                     Flou gaussien…                   Filtre > Flou\n")));
+        const QJsonArray all = QJsonDocument::fromJson(commands({QStringLiteral("--json")}).out.toUtf8()).array();
+        QCOMPARE(all.size(), r.out.count(QLatin1Char('\n')));
+        QSet<QString> ids;
+        for (const QJsonValue& v : all) {
+            const QJsonObject o = v.toObject();
+            ids << o.value(QLatin1String("id")).toString();
+            QVERIFY(!o.value(QLatin1String("label")).toString().isEmpty() && o.contains(QLatin1String("menu")) && o.contains(QLatin1String("shortcut")));
+            QCOMPARE(o.value(QLatin1String("disabledReason")).isNull(), o.value(QLatin1String("enabled")).toBool());
+        }
+        QCOMPARE(ids.size(), all.size()); // chaque identifiant une fois
+        r = commands({QStringLiteral("--filter=GAUSSIAN")});
+        QVERIFY(r.code == 0 && r.out.contains(QStringLiteral("filter.blur.gaussianBlur")) && !r.out.contains(QStringLiteral("image.adjustments.invert")));
+        r = commands({QStringLiteral("--filter"), QStringLiteral("rien de tel")});
+        QVERIFY(r.code == 0 && r.out.isEmpty());
+        r = commands({QStringLiteral("filter.blur.gaussianBlur")}, "en");
+        QVERIFY(r.code == 0 && r.out.startsWith(QStringLiteral("filter.blur.gaussianBlur  Gaussian Blur")) && r.out.contains(QStringLiteral("(--params)")) && r.out.contains(QStringLiteral("\"s:1\"")));
+        QVERIFY(commands({QStringLiteral("image.adjustments.invert"), QStringLiteral("--json")}).json().value(QLatin1String("params")).isNull());
+        QCOMPARE(commands({QStringLiteral("nope")}).code, 1);
+        QCOMPARE(commands({QStringLiteral("select.all"), QStringLiteral("--filter=x")}).code, 2);
+    }
+
+    // L'aide, la version et les erreurs d'usage : code 2, l'option nommée, dans les deux langues
+    void cliUsage()
+    {
+        QTemporaryDir dir;
+        const auto cli = [&](const QStringList& args, const char* lang = "en") { return imagineCli(dir.path(), args, lang); };
+        CliRun r = cli({});
+        QVERIFY(r.code == 2 && r.out.isEmpty() && r.err.contains(QStringLiteral("Usage: imagine-cli <COMMAND>")));
+        for (const QStringList& ask : {QStringList{QStringLiteral("--help")}, {QStringLiteral("-h")}, {QStringLiteral("help")}}) {
+            r = cli(ask);
+            QVERIFY(r.code == 0 && r.err.isEmpty());
+            for (const char* name : {"convert", "info", "run", "batch", "droplet", "commands"}) QVERIFY(r.out.contains(QStringLiteral("\n  ") + QLatin1String(name)));
+        }
+        const QString help = cli({QStringLiteral("convert"), QStringLiteral("--help")}).out;
+        QVERIFY(help.contains(QStringLiteral("Usage: imagine-cli convert [OPTIONS] <IN> <OUT>")) && help.contains(QStringLiteral("--quality <1-100>")) && help.contains(QStringLiteral("Allow an <OUT>")));
+        QCOMPARE(cli({QStringLiteral("help"), QStringLiteral("convert")}).out, help);
+        QCOMPARE(cli({QStringLiteral("convert"), QStringLiteral("--fromat"), QStringLiteral("--help")}).out, help); // l'aide l'emporte
+        QVERIFY(cli({QStringLiteral("convert"), QStringLiteral("--help")}, "fr").out.contains(QStringLiteral("Permet un fichier <OUT>")));
+        for (const QStringList& ask : {QStringList{QStringLiteral("--version")}, {QStringLiteral("-V")}, {QStringLiteral("info"), QStringLiteral("--version")}}) {
+            r = cli(ask);
+            QCOMPARE(r.out, QStringLiteral("imagine-cli " IMAGINE_VERSION "\n"));
+            QCOMPARE(r.code, 0);
+        }
+        const std::pair<QStringList, const char*> wrong[] = {
+            {{QStringLiteral("cnvert")}, "unrecognized subcommand 'cnvert'"},
+            {{QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("b.png"), QStringLiteral("--fromat=png")}, "unexpected argument '--fromat' found"},
+            {{QStringLiteral("convert"), QStringLiteral("a.png")}, "<OUT>"},
+            {{QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("b.png"), QStringLiteral("c.png")}, "unexpected argument 'c.png' found"},
+            {{QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("b.png"), QStringLiteral("--quality=80"), QStringLiteral("--quality=60")}, "cannot be used multiple times"},
+            {{QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("b.png"), QStringLiteral("--quality=0")}, "'--quality <1-100>': 0 is not in 1..=100"},
+            {{QStringLiteral("convert"), QStringLiteral("a.png"), QStringLiteral("b.png"), QStringLiteral("--format"), QStringLiteral("--in-place")}, "a value is required for '--format <EXT>'"},
+            {{QStringLiteral("info"), QStringLiteral("a.png"), QStringLiteral("--compact=1")}, "unexpected value '1' for '--compact'"},
+            {{QStringLiteral("batch"), QStringLiteral("--in=x")}, "--actions <FILE>, --out <DIR>"},
+        };
+        for (const auto& [args, message] : wrong) {
+            r = cli(args);
+            QVERIFY2(r.code == 2 && r.out.isEmpty() && r.err.startsWith(QStringLiteral("error: ")) && r.err.contains(QLatin1String(message)), qPrintable(r.err));
+        }
+        // Un nom qui commence par « - » s'écrit avec « = » ou après « -- »
+        QVERIFY(cliImage().save(dir.filePath(QStringLiteral("-a.png"))));
+        QCOMPARE(cli({QStringLiteral("convert"), QStringLiteral("--"), QStringLiteral("-a.png"), QStringLiteral("-b.bmp")}).code, 0);
+        QCOMPARE(cli({QStringLiteral("run"), QStringLiteral("--out=-c.png"), QStringLiteral("--"), QStringLiteral("-a.png")}).code, 0);
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("-c.png"))).size(), cliImage().size());
+        // Aucun réglage de l'utilisateur n'est lu ni écrit : seul le programme laisse ses dossiers
+        const QStringList data = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Imagine")).entryList({QStringLiteral("imagine-cli-*")}, QDir::Dirs);
+        QVERIFY(data.isEmpty());
     }
 };
 

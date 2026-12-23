@@ -34927,4 +34927,655 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>33: wallpaperP6M symmetry</translation>
     </message>
 </context>
+<context>
+    <name>cli</name>
+    <message>
+        <source>un nombre entier est attendu</source>
+        <translation>a whole number is expected</translation>
+    </message>
+    <message>
+        <source>%1 n&apos;est pas entre 1 et 100</source>
+        <translation>%1 is not in 1..=100</translation>
+    </message>
+    <message>
+        <source>%1 n&apos;est pas entre 1 et 4294967295</source>
+        <translation>%1 is not in 1..=4294967295</translation>
+    </message>
+    <message>
+        <source>un nombre positif est attendu</source>
+        <translation>expected a positive number</translation>
+    </message>
+    <message>
+        <source>none, lzw ou zip est attendu</source>
+        <translation>expected none, lzw or zip</translation>
+    </message>
+    <message>
+        <source>on ou off est attendu</source>
+        <translation>expected on or off</translation>
+    </message>
+    <message>
+        <source>24 ou 32 est attendu</source>
+        <translation>expected 24 or 32</translation>
+    </message>
+    <message>
+        <source>8, 10, 12 ou 16 est attendu</source>
+        <translation>expected 8, 10, 12 or 16</translation>
+    </message>
+    <message>
+        <source>none, bc1, bc2 ou bc3 est attendu</source>
+        <translation>expected none, bc1, bc2 or bc3</translation>
+    </message>
+    <message>
+        <source>baseline, optimized ou progressive est attendu</source>
+        <translation>expected baseline, optimized or progressive</translation>
+    </message>
+    <message>
+        <source>all, none ou scrub est attendu</source>
+        <translation>expected all, none or scrub</translation>
+    </message>
+    <message>
+        <source>Format du fichier produit, à la place de celui de son extension (png, jpg, tif, webp…)</source>
+        <translation>Output format, overriding the output&apos;s extension (png, jpg, tif, webp, …)</translation>
+    </message>
+    <message>
+        <source>Qualité JPEG ou WebP, de 1 à 100 (JPEG : 90). Un WebP écrit avec une qualité perd des détails, sans elle il est sans perte</source>
+        <translation>JPEG or WebP quality, 1-100 (JPEG: 90). A WebP written with a quality is lossy, without one lossless</translation>
+    </message>
+    <message>
+        <source>Garde les calques dans un TIFF (données de calques de Photoshop) ; sans elle, le TIFF est aplati</source>
+        <translation>Keep the layers in TIFF output (Photoshop layer data); TIFF output is flat without it</translation>
+    </message>
+    <message>
+        <source>Compression du TIFF : none (par défaut), lzw ou zip</source>
+        <translation>Compress TIFF output: none (the default), lzw or zip</translation>
+    </message>
+    <message>
+        <source>Enregistrer la transparence d&apos;un TIFF : on la garde (avant les couches alpha ou de ton direct), off pose l&apos;image sur du blanc. Sans elle : gardée, sauf si le document a des couches alpha ou de ton direct</source>
+        <translation>TIFF Save Transparency: on keeps the transparency (ahead of any alpha or spot channels), off composites the image over white. Without it: kept unless the document has alpha or spot channels</translation>
+    </message>
+    <message>
+        <source>Écrit aussi la pyramide d&apos;images d&apos;un TIFF : des copies réduites de moitié en moitié</source>
+        <translation>Also write a TIFF image pyramid: half-size copies after the full image</translation>
+    </message>
+    <message>
+        <source>Bits par pixel d&apos;un TGA : 32 écrit la couche alpha (sinon la transparence), 24 n&apos;en écrit pas. Sans elle : 32 avec une couche alpha ou de la transparence, 24 sinon</source>
+        <translation>A TGA&apos;s bits per pixel: 32 writes the alpha channel (or else the transparency) as its alpha, 24 none. Without it: 32 with an alpha channel or transparency, else 24</translation>
+    </message>
+    <message>
+        <source>Bits par valeur d&apos;un DPX. Sans elle : 8 pour un document de 8 bits, 16 sinon</source>
+        <translation>A DPX&apos;s bits per sample. Without it: 8 for an 8-bit document, else 16</translation>
+    </message>
+    <message>
+        <source>Compression d&apos;une texture DDS : none (par défaut), bc1 (DXT1), bc2 (DXT3) ou bc3 (DXT5)</source>
+        <translation>A DDS texture&apos;s compression: none (the default), bc1 (DXT1), bc2 (DXT3) or bc3 (DXT5)</translation>
+    </message>
+    <message>
+        <source>Écrit aussi toutes les mipmaps d&apos;une texture DDS</source>
+        <translation>Also write a DDS texture&apos;s full mip chain</translation>
+    </message>
+    <message>
+        <source>Balayages d&apos;un JPEG, comme dans Options JPEG : baseline (par défaut), optimized ou progressive</source>
+        <translation>A JPEG&apos;s scans, as JPEG Options picks them: baseline (the default), optimized or progressive</translation>
+    </message>
+    <message>
+        <source>Un PSD ou PSB à calques garde l&apos;image blanche de Photoshop à la place de l&apos;image fusionnée (Maximiser la compatibilité désactivé) : fichier plus petit, mais les programmes qui ne lisent que l&apos;image fusionnée la voient blanche</source>
+        <translation>A layered PSD/PSB stores Photoshop&apos;s white placeholder instead of the merged image (Maximize Compatibility off): a smaller file, but readers that show only the merged image see white</translation>
+    </message>
+    <message>
+        <source>Métadonnées d&apos;un export aplati : all (par défaut) les garde ; none retire l&apos;XMP et les textes ; scrub retire aussi l&apos;EXIF et demande un format aplati</source>
+        <translation>Flat export metadata: all (default) keeps it; none omits XMP and text; scrub also omits EXIF and requires a flat format</translation>
+    </message>
+    <message>
+        <source>imagine-cli : Imagine en ligne de commande, sans fenêtre</source>
+        <translation>imagine-cli: headless Imagine</translation>
+    </message>
+    <message>
+        <source>Montre cette aide ou celle d&apos;une sous-commande</source>
+        <translation>Print this message or the help of the given subcommand</translation>
+    </message>
+    <message>
+        <source>Montre l&apos;aide</source>
+        <translation>Print help</translation>
+    </message>
+    <message>
+        <source>Montre la version</source>
+        <translation>Print version</translation>
+    </message>
+    <message>
+        <source>Convertit d&apos;un format à un autre (.imagine, .psd, .png, .jpg, .tif, .webp, .exr…)</source>
+        <translation>Convert between formats (.imagine, .psd, .png, .jpg, .tif, .webp, .exr, …)</translation>
+    </message>
+    <message>
+        <source>Un fichier &lt;OUT&gt; qui est le fichier &lt;IN&gt; est refusé, car le résultat remplacerait l&apos;original ; --in-place le permet.</source>
+        <translation>An &lt;OUT&gt; that is the &lt;IN&gt; file is refused, as the result would replace the original; --in-place allows it.</translation>
+    </message>
+    <message>
+        <source>Le fichier à lire</source>
+        <translation>The file to read</translation>
+    </message>
+    <message>
+        <source>Le fichier à écrire ; son extension choisit le format, sauf avec --format</source>
+        <translation>The file to write; its extension picks the format unless --format is given</translation>
+    </message>
+    <message>
+        <source>Permet un fichier &lt;OUT&gt; qui est le fichier &lt;IN&gt; : l&apos;original est remplacé</source>
+        <translation>Allow an &lt;OUT&gt; that is the &lt;IN&gt; file, replacing the original</translation>
+    </message>
+    <message>
+        <source>Résolution de lecture d&apos;un PDF, en points par pouce (300 par défaut)</source>
+        <translation>PDF import resolution in DPI (default 300)</translation>
+    </message>
+    <message>
+        <source>Pages d&apos;un PDF à lire, à partir de 1 : « 3 » ou « 2-7 » (toutes par défaut)</source>
+        <translation>PDF pages to import, 1-based: &quot;3&quot; or &quot;2-7&quot; (default all)</translation>
+    </message>
+    <message>
+        <source>Écrit la description du document en JSON (taille, mode, profondeur, arbre des calques)</source>
+        <translation>Print the document as JSON (size, mode, depth, layer tree)</translation>
+    </message>
+    <message>
+        <source>Une seule ligne de JSON, sans mise en forme</source>
+        <translation>One line of JSON instead of pretty-printed</translation>
+    </message>
+    <message>
+        <source>Donne aussi les passages de texte et de paragraphe, le lissage et tous les réglages des effets de calque</source>
+        <translation>Also list every text run and paragraph run, anti-aliasing and full layer-effect settings</translation>
+    </message>
+    <message>
+        <source>Ouvre un fichier (ou crée un document), exécute des commandes dans l&apos;ordre, enregistre le résultat</source>
+        <translation>Open a file (or start a new document), run commands in order, save the result</translation>
+    </message>
+    <message>
+        <source>Écrit le résultat JSON de chaque commande. Donnez &lt;FILE&gt; ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d&apos;une commande sont ceux de sa boîte de dialogue, dans l&apos;ordre de ses champs, comme les actions les gardent : « imagine-cli commands ID » les montre.</source>
+        <translation>Prints each command&apos;s JSON result. Give &lt;FILE&gt; or --new, and at least one --cmd or --out. An --out that is an input file is refused unless --in-place is given. A command&apos;s settings are those of its dialog, in the order of its fields, as actions store them: “imagine-cli commands ID” shows them.</translation>
+    </message>
+    <message>
+        <source>Le document à ouvrir</source>
+        <translation>The document to open</translation>
+    </message>
+    <message>
+        <source>Part d&apos;un nouveau document avec ces paramètres JSON au lieu d&apos;ouvrir un fichier</source>
+        <translation>Start from a new document with these JSON parameters instead of opening a file</translation>
+    </message>
+    <message>
+        <source>Une commande à exécuter ; répétez l&apos;option pour plusieurs, exécutées dans l&apos;ordre</source>
+        <translation>A command to run; repeat for several, run in order</translation>
+    </message>
+    <message>
+        <source>Les réglages JSON du --cmd qui précède, une fois par commande : la liste des valeurs de sa boîte, ou {&quot;values&quot;: […]}</source>
+        <translation>JSON settings for the preceding --cmd, once per command: the list of its dialog&apos;s values, or {&quot;values&quot;: […]}</translation>
+    </message>
+    <message>
+        <source>Enregistre le résultat dans ce fichier</source>
+        <translation>Save the result to this file</translation>
+    </message>
+    <message>
+        <source>Permet à --out de remplacer un fichier source</source>
+        <translation>Allow --out to replace an input file</translation>
+    </message>
+    <message>
+        <source>Applique une liste d&apos;actions à toutes les images d&apos;un dossier</source>
+        <translation>Apply an action list to every image in a directory</translation>
+    </message>
+    <message>
+        <source>Le fichier d&apos;actions est un ensemble du panneau Actions (.json), un fichier d&apos;actions de Photoshop (.atn), un droplet, ou une liste d&apos;étapes JSON : [id, [réglages]], {&quot;command&quot;: id, &quot;values&quot;: [réglages]} ou un identifiant seul. --action choisit l&apos;action d&apos;un ensemble qui en a plusieurs ; ses étapes peuvent en jouer d&apos;autres.</source>
+        <translation>The actions file is an Actions panel set (.json), a Photoshop Actions file (.atn), a droplet, or a list of JSON steps: [id, [settings]], {&quot;command&quot;: id, &quot;values&quot;: [settings]} or a bare id. --action picks the action of a set that holds several; its steps can play other ones.</translation>
+    </message>
+    <message>
+        <source>La liste d&apos;actions : un ensemble .json, un droplet ou un fichier d&apos;actions de Photoshop (.atn)</source>
+        <translation>The action list: a .json set, a droplet, or a Photoshop Actions file (.atn)</translation>
+    </message>
+    <message>
+        <source>L&apos;action de l&apos;ensemble à jouer</source>
+        <translation>Which action of an Actions set to play</translation>
+    </message>
+    <message>
+        <source>Le dossier des images à traiter</source>
+        <translation>The folder of images to process</translation>
+    </message>
+    <message>
+        <source>Le dossier où écrire les résultats, nommés &lt;nom&gt;.&lt;ext&gt;</source>
+        <translation>The folder to write the results to, as &lt;stem&gt;.&lt;ext&gt;</translation>
+    </message>
+    <message>
+        <source>Permet un dossier --out qui est le dossier --in : les originaux sont remplacés</source>
+        <translation>Allow an --out folder that is the --in folder: the originals are replaced</translation>
+    </message>
+    <message>
+        <source>Prend aussi les images des sous-dossiers ; tous les résultats vont dans --out, et un fichier du même nom remplace alors le précédent</source>
+        <translation>Include images in subfolders; every result goes straight into --out, so a later file of the same name replaces an earlier one</translation>
+    </message>
+    <message>
+        <source>Nomme chaque résultat avec les éléments du traitement par lots : {name}, {serial}, {date}, {ext}…</source>
+        <translation>Name each result with Batch tokens such as {name}, {serial}, {date}, and {ext}</translation>
+    </message>
+    <message>
+        <source>Premier numéro de série de --naming</source>
+        <translation>First serial number used by --naming</translation>
+    </message>
+    <message>
+        <source>S&apos;arrête au premier fichier en échec</source>
+        <translation>Stop after the first failed input</translation>
+    </message>
+    <message>
+        <source>Écrit les fichiers en échec et leurs raisons dans ce fichier texte</source>
+        <translation>Write failed inputs and reasons to this text file</translation>
+    </message>
+    <message>
+        <source>Exécute un droplet (Fichier › Automatisation › Créer un droplet) sur des images et des dossiers</source>
+        <translation>Run a droplet (File › Automate › Create Droplet) on images and folders</translation>
+    </message>
+    <message>
+        <source>Le droplet à exécuter</source>
+        <translation>The droplet to run</translation>
+    </message>
+    <message>
+        <source>Les images et dossiers à traiter</source>
+        <translation>Images and folders to run it on</translation>
+    </message>
+    <message>
+        <source>Remplace le dossier de destination. À omettre pour un droplet Enregistrer et fermer.</source>
+        <translation>Override the output folder. Omit for Save and Close droplets.</translation>
+    </message>
+    <message>
+        <source>Liste les commandes, ou montre les réglages de l&apos;une d&apos;elles</source>
+        <translation>List commands or show the settings for one command ID</translation>
+    </message>
+    <message>
+        <source>L&apos;identifiant exact de la commande à décrire</source>
+        <translation>Exact command ID to describe</translation>
+    </message>
+    <message>
+        <source>Écrit la liste ou la commande choisie en JSON</source>
+        <translation>Print the list or the selected command as JSON</translation>
+    </message>
+    <message>
+        <source>Seulement les commandes qui contiennent ce texte</source>
+        <translation>Only the commands matching this text</translation>
+    </message>
+    <message>
+        <source>Pour plus d&apos;informations, essayez « --help ».</source>
+        <translation>For more information, try &apos;--help&apos;.</translation>
+    </message>
+    <message>
+        <source>sous-commande inconnue « %1 »</source>
+        <translation>unrecognized subcommand &apos;%1&apos;</translation>
+    </message>
+    <message>
+        <source>argument inattendu « %1 »</source>
+        <translation>unexpected argument &apos;%1&apos; found</translation>
+    </message>
+    <message>
+        <source>l&apos;argument « %1 » ne peut pas être donné plusieurs fois</source>
+        <translation>the argument &apos;%1&apos; cannot be used multiple times</translation>
+    </message>
+    <message>
+        <source>valeur inattendue « %1 » pour « %2 » : cette option n&apos;en prend pas</source>
+        <translation>unexpected value &apos;%1&apos; for &apos;%2&apos; found; no more were expected</translation>
+    </message>
+    <message>
+        <source>une valeur est requise pour « %1 », et aucune n&apos;est donnée</source>
+        <translation>a value is required for &apos;%1&apos; but none was supplied</translation>
+    </message>
+    <message>
+        <source>valeur refusée « %1 » pour « %2 » : %3</source>
+        <translation>invalid value &apos;%1&apos; for &apos;%2&apos;: %3</translation>
+    </message>
+    <message>
+        <source>ces arguments requis manquent : %1</source>
+        <translation>the following required arguments were not provided: %1</translation>
+    </message>
+    <message>
+        <source>l&apos;argument « %1 » ne peut pas être employé avec « %2 »</source>
+        <translation>the argument &apos;%1&apos; cannot be used with &apos;%2&apos;</translation>
+    </message>
+    <message>
+        <source>--params doit suivre un --cmd</source>
+        <translation>--params must follow a --cmd</translation>
+    </message>
+    <message>
+        <source>--params ne s&apos;emploie qu&apos;une fois par --cmd</source>
+        <translation>--params can be used only once per --cmd</translation>
+    </message>
+    <message>
+        <source>donnez &lt;FILE&gt; ou --new, ou commencez par Photomerge ou Fusion HDR Pro avec leurs images</source>
+        <translation>give &lt;FILE&gt; or --new, or start with Photomerge or Merge to HDR Pro and supply its input paths</translation>
+    </message>
+    <message>
+        <source>%1 : l&apos;ensemble n&apos;a pas d&apos;action</source>
+        <translation>%1: the set holds no actions</translation>
+    </message>
+    <message>
+        <source>l&apos;ensemble a %1 actions : choisissez-en une avec --action &lt;nom&gt; (%2)</source>
+        <translation>the Actions set holds %1 actions: pick one with --action &lt;name&gt; (%2)</translation>
+    </message>
+    <message>
+        <source>aucune action nommée `%1` dans l&apos;ensemble (il a %2)</source>
+        <translation>no action named `%1` in the set (it holds %2)</translation>
+    </message>
+    <message>
+        <source>chaque étape est un identifiant, [id, [réglages]] ou {&quot;command&quot;: id, &quot;values&quot;: [réglages]}</source>
+        <translation>each step is a command ID, [id, [settings]] or {&quot;command&quot;: id, &quot;values&quot;: [settings]}</translation>
+    </message>
+    <message>
+        <source>les étapes doivent être une liste</source>
+        <translation>steps must be a list</translation>
+    </message>
+    <message>
+        <source>c&apos;est un dossier</source>
+        <translation>this is a folder</translation>
+    </message>
+    <message>
+        <source>`%1` : l&apos;étape de Photoshop « %2 » n&apos;a pas encore d&apos;équivalent dans Imagine</source>
+        <translation>`%1`: Photoshop&apos;s &quot;%2&quot; step has no Imagine equivalent yet</translation>
+    </message>
+    <message>
+        <source>%1 : l&apos;ensemble d&apos;actions est illisible</source>
+        <translation>%1: the Actions set can&apos;t be read</translation>
+    </message>
+    <message>
+        <source>--action choisit une action d&apos;un ensemble, mais ce fichier n&apos;a que les étapes d&apos;une action</source>
+        <translation>--action picks an action from an Actions set, but this file holds one action&apos;s steps</translation>
+    </message>
+    <message>
+        <source>%1 : l&apos;action du droplet est illisible</source>
+        <translation>%1: the droplet&apos;s action can&apos;t be read</translation>
+    </message>
+    <message>
+        <source>%1 : ni « actions » ni « steps »</source>
+        <translation>%1: neither &quot;actions&quot; nor &quot;steps&quot;</translation>
+    </message>
+    <message>
+        <source>plus de 100 000 images dans « %1 »</source>
+        <translation>more than 100,000 images in “%1”</translation>
+    </message>
+    <message>
+        <source>--naming: accolade fermante sans ouvrante</source>
+        <translation>--naming: unmatched closing brace</translation>
+    </message>
+    <message>
+        <source>--naming: élément sans accolade fermante</source>
+        <translation>--naming: unclosed token</translation>
+    </message>
+    <message>
+        <source>--naming: élément inconnu {%1}</source>
+        <translation>--naming: unknown token {%1}</translation>
+    </message>
+    <message>
+        <source>--naming: le modèle ne doit pas dépasser 255 octets</source>
+        <translation>--naming: naming must be at most 255 bytes</translation>
+    </message>
+    <message>
+        <source>--naming: le résultat remplacerait un autre fichier source : %1 ; choisissez un autre dossier ou un autre modèle</source>
+        <translation>--naming: output would replace another input file: %1; choose a different destination or naming template</translation>
+    </message>
+    <message>
+        <source>--naming: le premier numéro et le nombre d&apos;images dépassent 4294967295</source>
+        <translation>--naming: startingSerial plus the input count exceeds 4294967295</translation>
+    </message>
+    <message>
+        <source>--naming: le nom ne doit être ni vide, ni terminé par un point ou une espace</source>
+        <translation>--naming: naming must produce a nonempty filename stem without a trailing dot or space</translation>
+    </message>
+    <message>
+        <source>--naming: le nom doit tenir en 255 octets, sans séparateur de dossiers ni caractère de contrôle</source>
+        <translation>--naming: naming must produce a filename of at most 255 bytes without path separators or control characters</translation>
+    </message>
+    <message>
+        <source>--naming: le nom contient un caractère que tous les systèmes n&apos;acceptent pas (&lt; &gt; : &quot; | ? *)</source>
+        <translation>--naming: the name holds a character not every system accepts (&lt; &gt; : &quot; | ? *)</translation>
+    </message>
+    <message>
+        <source>--naming: le résultat remplacerait un fichier source : %1 ; choisissez un autre dossier ou un autre modèle</source>
+        <translation>--naming: naming would replace an input file: %1; choose a different destination or template</translation>
+    </message>
+    <message>
+        <source>--out %1 est le dossier --in, les résultats remplaceraient donc les originaux : choisissez un autre dossier --out, ou ajoutez --in-place pour les remplacer</source>
+        <translation>--out %1 is the --in folder, so the results would replace the originals: choose another --out folder, or pass --in-place to overwrite them</translation>
+    </message>
+    <message>
+        <source>%1 : ce dossier ne peut pas être lu</source>
+        <translation>%1: this folder can&apos;t be read</translation>
+    </message>
+    <message>
+        <source>--error-log ne doit pas remplacer le fichier de --actions</source>
+        <translation>--error-log must not replace the --actions file</translation>
+    </message>
+    <message>
+        <source>--error-log ne doit remplacer ni un fichier source ni un résultat</source>
+        <translation>--error-log must not replace an input or batch output</translation>
+    </message>
+    <message>
+        <source>%1 et %2 s&apos;enregistrent tous deux dans %3 : le second résultat remplace le premier ; ajoutez --naming &quot;{name}_{serial}.{ext}&quot; pour garder les deux</source>
+        <translation>%1 and %2 are both saved as %3: the later result replaces the earlier one; pass --naming &quot;{name}_{serial}.{ext}&quot; to keep both</translation>
+    </message>
+    <message>
+        <source>%1 : le dossier n&apos;a pas pu être créé</source>
+        <translation>%1: the folder could not be created</translation>
+    </message>
+    <message>
+        <source>commande inconnue</source>
+        <translation>unknown command</translation>
+    </message>
+    <message>
+        <source>aucun document à enregistrer</source>
+        <translation>no document to save</translation>
+    </message>
+    <message>
+        <source>%1 fichier(s) en échec</source>
+        <translation>%1 file(s) failed</translation>
+    </message>
+    <message>
+        <source>%1 : ce fichier n&apos;existe pas</source>
+        <translation>%1: this file does not exist</translation>
+    </message>
+    <message>
+        <source>ce droplet laisse ses documents ouverts : il ne se joue pas sans fenêtre</source>
+        <translation>this droplet leaves its documents open: it can&apos;t run without a window</translation>
+    </message>
+    <message>
+        <source>ce droplet enregistre et ferme chaque fichier : il ne prend pas --out</source>
+        <translation>this droplet saves and closes each file: it takes no --out</translation>
+    </message>
+    <message>
+        <source>aucune image à traiter</source>
+        <translation>no image to process</translation>
+    </message>
+    <message>
+        <source>le fichier d&apos;erreurs « %1 » n&apos;a pas pu être écrit</source>
+        <translation>the error log “%1” could not be written</translation>
+    </message>
+    <message>
+        <source>32 bits par couche</source>
+        <translation>32 bits per channel</translation>
+    </message>
+    <message>
+        <source>16 bits par couche</source>
+        <translation>16 bits per channel</translation>
+    </message>
+    <message>
+        <source>%1 sera réduit à %2</source>
+        <translation>%1 will be reduced to %2</translation>
+    </message>
+    <message>
+        <source>8 bits par couche</source>
+        <translation>8 bits per channel</translation>
+    </message>
+    <message>
+        <source>la transparence sera perdue</source>
+        <translation>alpha will be discarded</translation>
+    </message>
+    <message>
+        <source>la transparence sera réduite à visible ou invisible</source>
+        <translation>alpha will be reduced to on/off transparency</translation>
+    </message>
+    <message>
+        <source>les couleurs seront réduites à une palette de 256 couleurs</source>
+        <translation>colours will be quantized to a 256-colour palette</translation>
+    </message>
+    <message>
+        <source>--pdf-pages « %1 » est refusé ; écrivez N ou N-M</source>
+        <translation>invalid --pdf-pages &quot;%1&quot;; use N or N-M</translation>
+    </message>
+    <message>
+        <source>--pdf-pages compte à partir de 1 ; « %1 » part de 0</source>
+        <translation>--pdf-pages is 1-based; &quot;%1&quot; starts at 0</translation>
+    </message>
+    <message>
+        <source>ce fichier n&apos;existe pas</source>
+        <translation>this file does not exist</translation>
+    </message>
+    <message>
+        <source>la police « %1 » n&apos;est pas installée ; le texte peut apparaître avec une police de remplacement</source>
+        <translation>font &apos;%1&apos; is not installed; text may render using a fallback face</translation>
+    </message>
+    <message>
+        <source>compression avec perte</source>
+        <translation>lossy compression</translation>
+    </message>
+    <message>
+        <source>ce nom n&apos;a pas d&apos;extension : donnez --format</source>
+        <translation>this name has no extension: give --format</translation>
+    </message>
+    <message>
+        <source>le format « %1 » ne s&apos;écrit pas</source>
+        <translation>the “%1” format can&apos;t be written</translation>
+    </message>
+    <message>
+        <source>retirer l&apos;EXIF demande un format d&apos;image aplatie</source>
+        <translation>EXIF removal requires a flat raster output format</translation>
+    </message>
+    <message>
+        <source>le dossier n&apos;a pas pu être créé</source>
+        <translation>the folder could not be created</translation>
+    </message>
+    <message>
+        <source>%1 est le fichier source, le résultat remplacerait donc l&apos;original : choisissez un autre fichier, ou ajoutez --in-place pour le remplacer</source>
+        <translation>%1 is the input file, so the result would replace the original: choose another output, or pass --in-place to overwrite it</translation>
+    </message>
+    <message>
+        <source>un argument n&apos;est pas en UTF-8</source>
+        <translation>an argument is not valid UTF-8</translation>
+    </message>
+    <message>
+        <source>mémoire insuffisante</source>
+        <translation>out of memory</translation>
+    </message>
+    <message>
+        <source>« actions.play » demande {&quot;action&quot;: nom}</source>
+        <translation>“actions.play” needs {&quot;action&quot;: name}</translation>
+    </message>
+    <message>
+        <source>les réglages sont la liste des valeurs de la boîte de la commande, dans l&apos;ordre de ses champs, et non des paramètres par leur nom ; « imagine-cli commands %1 » les montre</source>
+        <translation>settings are the list of the values of the command&apos;s dialog, in the order of its fields, not named parameters; “imagine-cli commands %1” shows them</translation>
+    </message>
+    <message>
+        <source>les réglages sont une liste, dans l&apos;ordre des champs de la boîte</source>
+        <translation>settings are a list, in the order of the dialog&apos;s fields</translation>
+    </message>
+    <message>
+        <source>chaque réglage est un texte comme &quot;s:4.5&quot; ; « imagine-cli commands %1 » les montre</source>
+        <translation>each setting is a string such as &quot;s:4.5&quot;; “imagine-cli commands %1” shows them</translation>
+    </message>
+    <message>
+        <source>cette commande ne se joue pas sans fenêtre</source>
+        <translation>this command can&apos;t run without a window</translation>
+    </message>
+    <message>
+        <source>la commande n&apos;a pas abouti</source>
+        <translation>the command did not complete</translation>
+    </message>
+    <message>
+        <source>l&apos;action s&apos;est arrêtée</source>
+        <translation>the action stopped</translation>
+    </message>
+    <message>
+        <source>cette commande n&apos;ouvre pas de boîte : elle ne prend pas de réglages</source>
+        <translation>this command opens no dialog: it takes no settings</translation>
+    </message>
+    <message>
+        <source>la commande ouvre un menu</source>
+        <translation>the command opens a menu</translation>
+    </message>
+    <message>
+        <source>%1 réglages donnés, la boîte n&apos;en a que %2</source>
+        <translation>%1 settings given, the dialog has only %2</translation>
+    </message>
+    <message>
+        <source>le réglage n° %1, « %2 », ne convient pas à son champ (valeur de départ : « %3 »)</source>
+        <translation>setting no. %1, “%2”, does not fit its field (initial value: “%3”)</translation>
+    </message>
+    <message>
+        <source>la commande demande un fichier : elle ne se joue pas sans fenêtre</source>
+        <translation>the command asks for a file: it can&apos;t run without a window</translation>
+    </message>
+    <message>
+        <source>la boîte « %1 » attend une réponse</source>
+        <translation>the “%1” dialog is waiting for an answer</translation>
+    </message>
+    <message>
+        <source>les paramètres sont un objet JSON</source>
+        <translation>parameters are a JSON object</translation>
+    </message>
+    <message>
+        <source>paramètre inconnu « %1 »</source>
+        <translation>unknown parameter `%1`</translation>
+    </message>
+    <message>
+        <source>« %1 » doit être entre %2 et %3</source>
+        <translation>“%1” must be between %2 and %3</translation>
+    </message>
+    <message>
+        <source>le dossier « %1 » n&apos;existe pas</source>
+        <translation>the folder “%1” does not exist</translation>
+    </message>
+    <message>
+        <source>valeur refusée pour « %1 »</source>
+        <translation>invalid value for “%1”</translation>
+    </message>
+    <message>
+        <source>Sans titre</source>
+        <translation>Untitled</translation>
+    </message>
+    <message>
+        <source>le 32 bits demande le mode rgb ou gray</source>
+        <translation>32 bits needs rgb or gray mode</translation>
+    </message>
+    <message>
+        <source>aucun document ouvert</source>
+        <translation>no document is open</translation>
+    </message>
+    <message>
+        <source>donnez {&quot;path&quot;: fichier}</source>
+        <translation>give {&quot;path&quot;: file}</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas un fichier</source>
+        <translation>“%1” is not a file</translation>
+    </message>
+    <message>
+        <source>« file.save » remplacerait le fichier source : ajoutez --in-place, ou enregistrez avec --out</source>
+        <translation>“file.save” would replace the input file: pass --in-place, or save with --out</translation>
+    </message>
+    <message>
+        <source>Photomerge demande au moins deux images dans « paths »</source>
+        <translation>Photomerge needs at least two images in “paths”</translation>
+    </message>
+    <message>
+        <source>--cmd ne prend que l&apos;identifiant d&apos;une commande ; donnez ses réglages avec --params : --cmd %1 --params &apos;%2&apos;</source>
+        <translation>--cmd takes only a command id; pass the parameters with --params: --cmd %1 --params &apos;%2&apos;</translation>
+    </message>
+    <message>
+        <source>indisponible actuellement</source>
+        <translation>currently unavailable</translation>
+    </message>
+    <message>
+        <source>commande inconnue : %1</source>
+        <translation>unknown command: %1</translation>
+    </message>
+    <message>
+        <source>Réglages (--params), avec leurs valeurs de départ :</source>
+        <translation>Settings (--params), with their initial values:</translation>
+    </message>
+</context>
 </TS>

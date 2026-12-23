@@ -32,6 +32,7 @@
   </categories>
   <provides>
     <binary>imagine</binary>
+    <binary>imagine-cli</binary>
     <mediatype>application/x-imagine</mediatype>
   </provides>
   <content_rating type="oars-1.1"/>
