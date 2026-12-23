@@ -776,6 +776,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Un type choisi dans ce menu crée son tracé dans le panneau Tracés et ouvre la boîte de transformation ; Transformer la
   symétrie la rouvre. La symétrie suit l'historique et s'enregistre dans les fichiers Imagine et PSD, sauf celle
   prise d'un calque. Masquer la symétrie cache l'axe ; les traits restent reflétés
+  Chaque copie suit les points reflétés du trait.
 - Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom) : le pinceau
   suit le pointeur avec un léger retard ; mettez-le à 0 % pour un tracé immédiat. Préférences › Curseurs peut montrer la corde
   entre les deux
@@ -1459,6 +1460,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   largeur du cadre. Le bouton Texte dynamique de la barre d'options ou de la barre des tâches l'active et le désactive. Dans
   Propriétés, réglez l'espacement des mots et l'interligne : le cadre prend la hauteur du bloc. Les PSD gardent ce réglage.
   Cercle, Arche et Arc sont gardés, mais pas encore dessinés.
+- Texte › Enregistrer les styles de texte par défaut retient la mise en forme du calque de texte actif jusqu’à la
+  fermeture d’Imagine ; Charger les styles de texte par défaut l’applique aux calques de texte sélectionnés.
 - Les conversions de texte agissent sur tous les calques de texte choisis ; par clic droit, sur le seul calque cliqué.
   **Convertir en forme** et **Créer un tracé de travail** gardent le soulignement et le texte barré.
   Un calque verrouillé ne se convertit pas. **Créer un tracé de travail** retire la sélection.
@@ -1603,7 +1606,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Panneau Actions : enregistrement des commandes de menu et des réglages de leurs boîtes, des gestes des panneaux Calques,
   Couches, Tracés et Historique et de ceux des outils de sélection, recadrage, déplacement, remplissage, texte et
-  transformation ; traits de peinture en option (Permettre l’enregistrement d’outil) ; Insérer des tracés ; format et
+  transformation (Déformation, marionnette et perspective comprises), réglages de Remplissage d’après le contenu ;
+  traits de peinture en option (Permettre l’enregistrement d’outil) ; Insérer des tracés ; format et
   emplacement gardés par Enregistrer sous et Exporter sous ; lecture (accélérée, pas à
   pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
   menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par
@@ -1822,13 +1826,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   s'ouvrent en calques (filtre de vue stéréo, precomp de la passe beauty d'après les AOV)
 - PDF (et fichiers Illustrator `.ai` qui contiennent un PDF) : chaque page devient un plan de travail ; résolution et pages
   à lire dans Préférences › Gestion des fichiers
+- Dans un PSD, un calque de dégradé de bruit s’affiche avec les pixels de Photoshop tant que vous ne modifiez pas son dégradé.
 - Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
   une page par plan de travail
 - Fichier › Ouvrir sous (le format choisi dans la boîte, quelle que soit l'extension) et Fichier › Automatisation › Adapter l'image
 - Fichier › Assemblage (un dossier avec le document et son dossier Links)
 - **Fichier › Informations** conserve le titre, l’auteur, sa fonction, la description, les mots-clés,
-  le statut du copyright, sa mention et son URL. Imagine lit et écrit ces champs en XMP dans les PNG
-  et les JPEG. Pour un JPEG, un paquet dépassant 65 504 octets est signalé avant de remplacer le fichier.
+  le statut du copyright, sa mention et son URL. Imagine lit et écrit ces champs en XMP dans les PNG,
+  JPEG, TIFF et WebP, et garde les autres informations du fichier. Les pages **Données de l’appareil photo**,
+  **Historique** et **Données brutes** montrent ce que le fichier contient. Pour un JPEG, un paquet dépassant 65 504 octets est signalé avant de remplacer le fichier.
   Dans **Exporter sous** et **Exportation rapide**, vous pouvez retirer ces informations ou ne garder que
   l’auteur, sa fonction et les droits. Le Processeur d’images garde la mention de copyright et son statut en JPEG.
   La page **Données GPS** montre la position, l’altitude, la direction et l’heure enregistrées dans la photo.

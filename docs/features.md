@@ -710,6 +710,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Choosing a type there creates its path in the Paths panel and opens the transform box; Transform Symmetry reopens it.
   Symmetry follows the history and is saved in Imagine and PSD files, except when taken from a layer.
   Hide Symmetry hides the axis; strokes are still mirrored
+  Each copy follows the mirrored points of the stroke.
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom): the brush
   trails slightly behind the pointer; set it to 0% for an immediate stroke. Preferences › Cursors can show the leash between them
 - The brush outline is the pointer itself, so it follows the mouse without delay; very small tips get four arms around them
@@ -1330,6 +1331,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Dynamic Text** (Type › Convert to Dynamic Text › Block) sizes every line to fill the width of its box. The Dynamic Text
   button in the options bar or the task bar turns it on and off. In Properties, set the word and line spacing: the box takes
   the height of the block. PSD files keep the setting. Circle, Arch and Bow are kept, but not drawn yet.
+- Type › Save Default Type Styles remembers the formatting of the active text layer until Imagine closes; Load
+  Default Type Styles applies it to the selected text layers.
 - Type conversions apply to every selected type layer; from the right-click menu, only to the clicked one. **Convert to
   Shape** and **Create Work Path** keep underline and strikethrough.
   A locked layer is not converted. **Create Work Path** drops the selection.
@@ -1467,7 +1470,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Automation
 
 - Actions panel: records menu commands with their dialog settings, gestures in the Layers, Channels, Paths and History
-  panels, and the selection, crop, move, fill, type and transform tools; optionally records painting strokes (Allow Tool
+  panels, and the selection, crop, move, fill, type and transform tools (Warp, Puppet Warp and Perspective
+  Warp included), and the Content-Aware Fill settings; optionally records painting strokes (Allow Tool
   Recording); Insert Path; Save As and Export As keep their format and location; plays actions back (accelerated, step by step, with a
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
   loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)
@@ -1542,6 +1546,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - For **Color Lookup**, Imagine saves the 3D LUT and the ICC profile Photoshop uses to render the
   effect. If an older PSD or PSB lacks the profile, open it in Imagine and save a copy. The file
   must still contain the LUT. For a 256³ LUT, Imagine resamples only the profile grid to 255³.
+- In a PSD, a noise gradient layer shows Photoshop’s own pixels until you edit its gradient.
 - An intermediate save in `.imagine` preserves unknown PSD blocks, resources and unsupported settings.
   Color samplers, slice groups and slice bounds survive edits. Set Maximize Compatibility to **Ask** in
   File Handling preferences to choose whether to include a composite image when saving interactively.
@@ -1666,7 +1671,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Open As (format chosen in the dialog, whatever the extension) and File › Automate › Fit Image
 - File › Package (a folder with the document and its Links folder)
 - **File › File Info** preserves the title, author, author’s position, description, keywords, copyright
-  status, copyright notice and URL. Imagine reads and writes these fields as XMP in PNG and JPEG files.
+  status, copyright notice and URL. Imagine reads and writes these fields as XMP in PNG, JPEG, TIFF and
+  WebP files, and keeps the file’s other information. The **Camera Data**, **History** and **Raw Data** pages show what the
+  file contains.
   If a JPEG packet exceeds 65,504 bytes, Imagine reports the error before replacing the file.
   **Export As** and **Quick Export** can omit these fields or keep only the author, position and rights.
   Image Processor keeps the copyright notice and status in JPEG files.

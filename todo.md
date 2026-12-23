@@ -882,13 +882,12 @@ est terminée. Les écarts qui restent sont en section 7.
       visibles pendant le trait. L’échantillon du pinceau reste figé au départ.
 - [x] Correcteur. Le raccord s’affiche pendant le trait. Au relâchement, le calcul
       complet repart des pixels d’origine et crée une seule étape d’historique.
-- [ ] Contenu pris en compte (Remplir) : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de
-      7 × 7, vote pondéré, adaptation des couleurs), écrite plus simplement : pas de traitement particulier des trous
-      fins (l'espace de travail Remplissage d'après le contenu a les variantes tournées, mises à l'échelle et en miroir)
+- [x] Contenu pris en compte (Remplir) : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de
+      7 × 7, vote pondéré, adaptation des couleurs), trous minces mesurés à leur épaisseur (#1366, série 204)
 - [x] Remplissage d’après le contenu. Lissage et contour progressif par tracé du Lasso.
       Progression de l’aperçu et abandon des calculs dépassés.
-- [ ] Remplissage d’après le contenu. L’image s’affiche une fois le calcul terminé.
-      Restent l’affichage par bandes et l’enregistrement des seuls réglages dans une action (#14254).
+- [ ] Remplissage d’après le contenu. L’image s’affiche une fois le calcul terminé, sans affichage par bandes. Réglages
+      retenus par l’étape d’une action, étape vide comprise (#14254, série 204).
 - [x] Pièce. Grille réduite pour le raccord de lumière pendant le glisser.
       La texture et le masque restent à pleine résolution. Calcul exact au dépôt.
 - [ ] Retirer : pas de mode IA générative (grisé) ; la complétion n'utilise pas les descripteurs de texture de
@@ -1026,8 +1025,8 @@ est terminée. Les écarts qui restent sont en section 7.
       les mesures de sa police ; line-height vaut toujours 1.2
 - [x] Fichier › Informations. Les huit champs élémentaires sont relus et enregistrés en JPEG (XMP APP1),
       en PNG et dans le format natif. Exporter sous et Exportation rapide filtrent aussi le XMP en JPEG.
-- [ ] Informations. Les neuf autres catégories et Modèles… restent grisés. Données brutes montre le XMP
-      des champs gérés. Le XMP étendu JPEG reste à faire (un seul segment de 65 504 octets utiles).
+- [x] Informations. Les douze catégories, série 204 : sept sont vides, comme dans PhotoCraft, et Modèles… y est grisé aussi. Paquet
+      XMP du document gardé et montré en entier ; en JPEG, un seul segment (l’historique des ancêtres part en premier).
 - [ ] Imprimer (mise en page et repères de PhotoCraft) : la gestion des couleurs se limite à « L'imprimante gère
       les couleurs » et « Pas de gestion des couleurs » (profil, mode de rendu, épreuve grisés) ; Description, Fond,
       Contour et les options PostScript sont grisés (Description imprime le texte de Fichier › Informations) ; le format du papier est aussi dans la boîte (Photoshop le
@@ -1062,8 +1061,9 @@ est terminée. Les écarts qui restent sont en section 7.
       mode détaillé donne l’identifiant de la commande, pas ses réglages. L’ancienne fonction « Exporter sous » reste grisée.
 - [x] Le SVG, le WebP et l’OpenEXR sont disponibles dans les préférences
       d’exportation rapide du document.
-- [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
-      de texte grise torsion, perspective et déformation.
+- [x] Groupes. Remplir et l’échelle basée sur le contenu sont grisés sur les pixels d’un groupe, un texte dans le groupe grise
+      Torsion et Perspective, Déformation refuse tout groupe : règles de PhotoCraft (vérifié en série 204). Une couche
+      ciblée ou le mode Masque se remplit quel que soit le calque actif.
 - [x] Nuancier. Recherche par nom de nuance, groupe et code RVB.
 - [x] Nuancier. Renommer une nuance ou un groupe dans la grille.
 - [x] Nuancier. Import de livres de couleurs Adobe (.acb) en RVB, CMJN et Lab.
@@ -1192,7 +1192,7 @@ est terminée. Les écarts qui restent sont en section 7.
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
       format de son fichier (celui d'Imagine s'il n'en a pas d'enregistrable), comme une copie, puis fermé.
 - [x] Panneau Actions : gestes des panneaux et des outils, Insérer des tracés, Enregistrer sous. Vérifications en série 182.
-- [ ] Panneau Actions : ne s'enregistrent pas Déformation, marionnette et perspective, les dégradés modifiés sur
+- [ ] Panneau Actions : ne s'enregistrent pas la Déformation d'un tracé, les dégradés modifiés sur
       l'image, l'œil des filtres dynamiques, Sélection rapide et Sélection d'objet, les options de fusion avancées ni les
       modifications partielles d'un tracé. Un trait à l'aérographe ne garde pas sa durée. Les évènements écrits restent à
       vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
@@ -6017,8 +6017,8 @@ la 0.37.0.
   coûte 15 à 70 % de plus que Bicubique sur une boîte mise à l’échelle (90 % : 163 à 191 ms ; 150 × 70 % : 103 à 173 ms),
   rien sur un déplacement. Clarté : environ 1 s pour un rendu entier.
 - Écarts qui restent (préférence Interpolation, objets dynamiques et sélection sur plusieurs calques : portés en série 195). Clarté : le calque
-  est gardé dans un PSD (bloc privé), alors que PhotoCraft impose une copie ; ni plafond de marge à 512 px, ni image
-  réduite au-delà de 16 mégapixels ; proposé dans tous les cas par le Pinceau de réglage.
+  est gardé dans un PSD (bloc privé), alors que PhotoCraft impose une copie ;
+  proposé dans tous les cas par le Pinceau de réglage.
 - Non essayés : l’application à l’écran, les nouvelles méthodes avec un masque seul, Transformer à nouveau et les actions,
   Correction du voile dans un objet dynamique. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire passée (734 essais, aucune erreur ASan). Jusqu’ici,
@@ -6090,7 +6090,7 @@ la 0.37.0.
 **Série 197.** Changements de PhotoCraft jusqu’à `7f1b3e572e` : texte, calques, magnétisme.
 
 - Conversions de texte sur tous les calques choisis, clic droit sur le seul calque cliqué (#27881) ; soulignement et barré
-  gardés par Convertir en forme et Créer un tracé de travail (#27914) ; styles par défaut déjà conformes (#27927).
+  gardés par Convertir en forme et Créer un tracé de travail (#27914) ; styles par défaut : portés en série 204 (#27927).
 - Remplir refusé avec plusieurs calques choisis (#27902) ; filtre « Vide » et textes vides (#27847) ; noms gardés par
   Dupliquer le calque (#27856).
 - Magnétisme aux tranches (#27954, #27955) et à la position de départ (#16855, #25408) ; portée de 7 pixels d’écran au lieu
@@ -6099,7 +6099,6 @@ la 0.37.0.
   Infos (#25382).
 - Défauts anciens corrigés : contours du texte vertical dépendants de la résolution d’écran ; « Personnalisé… » de la
   déformation ouvert deux fois.
-- Écart qui reste : styles par défaut pris des styles nommés.
 - Non essayés : application à l’écran, Remplir rejoué par une action avec plusieurs calques, glisser réel du cadre de
   Recadrage vers une tranche, Alt + glisser avec la position de départ.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
@@ -6202,9 +6201,7 @@ la 0.37.0.
 - Polices manquantes : variante absente d’une famille installée (#10142). Essai `missingFontFace`.
 - Édition › Remplir : motifs par script (#17428 à #17433). Essais `testScriptedPatterns`, `scriptedPatternFill`.
 - Préférences › Journal de l’historique : fichier texte, une ligne par état. Essai `historyLogFile`.
-- Portables, non faits : neuf catégories d’Informations ; trous minces du Contenu pris en compte (#1366) et ses réglages dans
-  une action (#14254) ; marge de Clarté sur les grandes images ; styles par défaut pris des styles nommés ; reflet des
-  points du trait en symétrie ; pixels rendus d’un dégradé de bruit ; Déformation, marionnette et perspective dans les actions.
+- Portables notés ici : tous portés en série 204.
 - Non essayés : vrai écran, Photoshop, motif par script en Couleurs indexées ou rejoué par une action.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (794 essais). Vérification mémoire
   passée, sans défaut.
@@ -6222,7 +6219,24 @@ la 0.37.0.
 - Écarts qui restent : Cercle, Arche et Arc ne sont pas composés, comme dans PhotoCraft ; ils restent dans le PSD. Le SVG
   copié d’un texte dynamique ne garde pas le corps de chaque ligne. Les coupures de ligne sont celles de Qt.
 - Non essayés : vrai écran, PSD de Photoshop avec texte dynamique, comparaison pixel à pixel avec PhotoCraft.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (801 essais).
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (801 essais). Vérification mémoire passée, sans défaut.
+
+**Série 204.** Écarts anciens fermés : Informations, actions, symétrie, remplissages.
+
+- Fichier › Informations : douze catégories, paquet XMP gardé, TIFF et WebP. Essais `testXmpPacket`, `testCameraRows`,
+  `fileInfoKeepsPacket`.
+- Contenu pris en compte : trous minces (#1366). Essai `testThinContentFill`.
+- Remplissage d’après le contenu dans les actions (#14254). Essai `contentAwareFillActions`.
+- Clarté et Correction du voile : marge de 512 px au plus, image réduite au-delà de 16 mégapixels.
+- Styles de texte par défaut pris du calque de texte actif (#27927). Essai `missingFontsAndDefaults`.
+- Symétrie : points du trait reflétés. Essais `testSymmetry`, `pathExtras`.
+- Dégradé de bruit d’un PSD : pixels de Photoshop. Essai `testPsdNoiseFill`.
+- Remplir une couche ou le mode Masque, un groupe étant actif. Essai `fillRefusedWithSeveralLayers`.
+- Actions : Déformation, marionnette et perspective ; évènement `perspectiveWarpTransform` lu (#10710). Essai `warpActions`.
+- Écarts qui restent : titre gardé avec « Copyright et coordonnées » dans PhotoCraft ; raccords de plus de quatre Clarté empilées ;
+  forme remplie d’un dégradé de bruit ; perspective d’un `.atn` qui nomme un autre calque.
+- Non essayés : vrai écran, Photoshop, tablette réelle.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (809 essais, séries 204 et 205 ensemble).
 
 **Série 205.** Changements de PhotoCraft de `9d1b5e00bb` à `658952fd38`.
 
@@ -6241,6 +6255,7 @@ la 0.37.0.
 - Déjà conformes : #27937, #28094, #28419. Sans objet : #28682 (ligne de commande).
 - Écarts qui restent : un objet dynamique avec un masque lié ne rouvre pas sa déformation, une nouvelle s’y ajoute, car le masque a
   suivi la première ; une boîte déjà déplacée ajoute aussi une déformation au lieu de remplacer l’ancienne, que PhotoCraft perd.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (809 essais, séries 204 et 205 ensemble).
 
 ### PSD et PSB, ce qui reste
 
@@ -6459,8 +6474,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
 - [x] Couleurs au-delà du blanc en 32 bits. Remplacement de couleur et Gomme d’arrière-plan refusent le RVB 32 bits ; la
       Dynamique de la couleur et les dégradés s’arrêtent au blanc. PhotoCraft fait de même.
-- [ ] Calque de dégradé de bruit d’un PSD : montré du noir au blanc, avec un message. PhotoCraft affiche les pixels rendus par
-      Photoshop (`fill_cache`). Le bloc du fichier est gardé.
+- [x] Calque de dégradé de bruit d’un PSD : pixels rendus par Photoshop, tant que le remplissage ne change pas (série 204). Sans ces
+      pixels, ou pour une forme : du noir au blanc, avec un message. Le bloc du fichier est gardé.
 - [x] Raccourcis clavier. Menus de 19 panneaux, série 174.
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
