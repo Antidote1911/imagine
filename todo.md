@@ -6160,6 +6160,7 @@ la 0.37.0.
   temps en temps sur Soufflerie.
 - Non essayés : vrai écran, Windows.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (785 essais, séries 200 et 201 ensemble).
+  Vérification mémoire passée, sans défaut.
 
 **Série 201.** Gestes de la Plume et des lassos, curseurs, enregistrement, Supprimer l’arrière-plan.
 
@@ -6182,6 +6183,7 @@ la 0.37.0.
   Ctrl + Alt + glisser règle la pointe avec les outils à pointe, au lieu de copier. `craft-libs` lu à `49a8278`.
 - Non essayés : vrai écran, stylet, boîtes de fichiers du bureau, qualité du détourage sur des photos.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (785 essais, séries 200 et 201 ensemble).
+  Vérification mémoire passée, sans défaut.
 
 **Série 202.** Écarts anciens fermés : objets dynamiques, texte, motifs par script, journal.
 
@@ -6199,7 +6201,7 @@ la 0.37.0.
   une action (#14254) ; marge de Clarté sur les grandes images ; styles par défaut pris des styles nommés ; reflet des
   points du trait en symétrie ; pixels rendus d’un dégradé de bruit ; Déformation, marionnette et perspective dans les actions.
 - Non essayés : vrai écran, Photoshop, motif par script en Couleurs indexées ou rejoué par une action.
-- Contrôle : @CONTROLE@
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (794 essais).
 
 ### PSD et PSB, ce qui reste
 
