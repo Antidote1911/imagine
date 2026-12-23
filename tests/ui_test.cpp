@@ -35377,6 +35377,123 @@ private slots:
         QSettings().remove(QStringLiteral("contentAwareFill"));
     }
 
+    // PhotoCraft #14254 : l'étape garde les réglages ; vide, elle prend ceux du dernier remplissage fait
+    void contentAwareFillActions()
+    {
+        using Fill = ContentAwareFillDialog;
+        QSettings().remove(QStringLiteral("contentAwareFill"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(160, 100, true)->session();
+        s->addLayer();
+        for (int x = 0; x < 160; x += 6) s->doc().activeLayer()->pixels.fillRect({x, 0, 3, 100}, {40, 40, 40, 255});
+        emit s->pixelsChanged(QRect(0, 0, 160, 100));
+        const int layer = s->doc().active();
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+            QSettings().remove(QStringLiteral("contentAwareFill"));
+        });
+        QStringList messages;
+        panel->askContinue = [&](const QString& m) {
+            messages << m;
+            return false;
+        };
+        const auto ready = [&] {
+            while (s->doc().layerCount() > layer + 1) s->removeLayer();
+            s->setActiveLayer(layer);
+            s->selectMask(img::Mask::rect(160, 100, {70, 40, 20, 16}), QStringLiteral("Sélection"));
+        };
+        const auto inWorkspace = [&](const std::function<void(Fill*)>& act) {
+            bool ran = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = dynamic_cast<Fill*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] {
+                    if (d->isVisible()) d->reject();
+                });
+                act(d);
+                ran = true;
+            });
+            w.command(QStringLiteral("edit.contentAwareFill"))->trigger();
+            return ran;
+        };
+        const auto play = [&](std::vector<std::string> values) {
+            img::ActionStep step;
+            step.command = "edit.contentAwareFill";
+            step.hasDialog = true;
+            step.values = std::move(values);
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Remplir", .steps = {step}}}}});
+            messages.clear();
+            return panel->playAction(0, 0);
+        };
+        const std::vector<std::string> empty{img::atn::value({.kind = img::atn::Op::Kind::ContentFill, .v = {-1}})};
+
+        // Avant tout remplissage : un nouveau calque, même si l'espace s'est fermé sur un autre choix
+        ready();
+        QVERIFY(inWorkspace([](Fill* d) { d->setOutput(Fill::Output::Current); }));
+        ready();
+        QVERIFY(play(empty));
+        QCOMPARE(s->doc().layerCount(), layer + 2);
+
+        // Enregistrer : deux Appliquer puis Annuler, une étape avec les deux remplissages et leurs réglages
+        ready();
+        panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Remplir"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QVERIFY(inWorkspace([](Fill* d) {
+            d->setSampling(img::CafSampling::Rectangular);
+            d->setColorAdaptation(img::ColorAdaptation::High);
+            d->setMirror(true);
+            d->setOutput(Fill::Output::Duplicate);
+            QVERIFY(d->apply());
+            d->setOutput(Fill::Output::Current);
+            QVERIFY(d->apply());
+        }));
+        panel->stop();
+        const auto steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(1));
+        QCOMPARE(steps[0].command, std::string("edit.contentAwareFill"));
+        const auto ops = img::atn::ops(steps[0].values);
+        QCOMPARE(ops.size(), size_t(2));
+        QVERIFY(ops[0].v == (std::array<double, 6>{1, 0, 2, 0, 2, 2}));
+        QVERIFY(ops[1].v == (std::array<double, 6>{1, 0, 2, 0, 2, 0}));
+        // Rejouée, sans ouvrir l'espace : la copie, puis le calque lui-même
+        ready();
+        QVERIFY(play({steps[0].values[0]}));
+        QCOMPARE(s->doc().layerCount(), layer + 2);
+        QVERIFY(QString::fromStdString(s->doc().activeLayer()->name).contains(QStringLiteral("copie")));
+        // Vide, elle prend le dernier remplissage fait : le calque actif
+        ready();
+        QVERIFY(play(empty));
+        QCOMPARE(s->doc().layerCount(), layer + 1);
+
+        // Zone Personnalisée : son dessin est dans l'étape enregistrée, mais une étape vide s'arrête et dit pourquoi
+        QSettings().setValue(QStringLiteral("contentAwareFill/skipCustomAlert"), true);
+        ready();
+        std::vector<std::string> drawn;
+        QVERIFY(inWorkspace([&](Fill* d) {
+            d->setSampling(img::CafSampling::Custom);
+            d->press({20, 20}, {});
+            d->move({50, 80});
+            d->release({50, 80});
+            QVERIFY(d->apply());
+            drawn = {img::atn::value(d->fills().back())};
+        }));
+        ready();
+        const int at = s->history().index();
+        QVERIFY(!play(empty));
+        QCOMPARE(messages.size(), 1);
+        QVERIFY(messages[0].contains(QStringLiteral("Personnalisée")));
+        QCOMPARE(s->history().index(), at);
+        QVERIFY(play(drawn));
+        QCOMPARE(s->history().index(), at + 1);
+    }
+
     void selectMaskBackgroundPreview()
     {
         img::Document doc(1664, 48);

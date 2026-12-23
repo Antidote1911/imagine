@@ -1063,6 +1063,10 @@
         <source>Aller-retour par les niveaux de gris</source>
         <translation>Round Trip Through Grayscale</translation>
     </message>
+    <message>
+        <source>Remplissage d&apos;après le contenu</source>
+        <translation>Content-Aware Fill</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -5134,6 +5138,10 @@ D: default colors — X: swap</translation>
     <message>
         <source>Calcul de l&apos;aperçu…</source>
         <translation>Computing the preview…</translation>
+    </message>
+    <message>
+        <source>Cette étape se joue avec les réglages retenus du Remplissage d&apos;après le contenu, mais leur zone d&apos;échantillonnage Personnalisée n&apos;est pas retenue. Faites un remplissage avec une zone Automatique ou Rectangulaire dans Remplissage d&apos;après le contenu, puis rejouez l&apos;étape.</source>
+        <translation>This step plays with the remembered Content-Aware Fill settings, and their Custom sampling area isn&apos;t remembered. Fill once with Auto or Rectangular sampling in Content-Aware Fill, then play it again.</translation>
     </message>
 </context>
 <context>

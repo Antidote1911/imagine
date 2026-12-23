@@ -2587,7 +2587,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.fill"), {[this] { fillDialog(); }}},
         {QStringLiteral("edit.contentAwareFill"), {[this] {
              Session* s = idleSession();
-             if (s && s->contentAwareFillUnavailable().isEmpty()) runContentAwareFill(this, s);
+             if (!s || !s->contentAwareFillUnavailable().isEmpty()) return;
+             std::vector<img::atn::Op> fills;
+             runContentAwareFill(this, s, img::atn::op(actionsPanel_->takeSettings()), &fills);
+             if (fills.empty()) return;
+             // L'étape garde les réglages, pas l'état des champs ; une par Appliquer, même si l'espace se ferme par Annuler
+             std::vector<std::string> values, details;
+             for (const img::atn::Op& op : fills) {
+                 values.push_back(img::atn::value(op));
+                 for (const QString& d : contentFillDetails(op)) details.push_back(d.toStdString());
+             }
+             actionsPanel_->recordValues(std::move(values), std::move(details));
+             actionsPanel_->keepCommand();
          }}},
         {QStringLiteral("edit.deleteAndFillSelection"), {[this] {
              QString error;
@@ -12900,6 +12911,21 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (how == Op::Replace) s->selectMask(mask, label);
         else s->combineSelection(mask, combine(how), label);
         return true;
+    }
+    case Kind::ContentFill: {
+        const bool remembered = op.v[0] < 0;
+        const ContentFillMemory memory = remembered ? rememberedContentFill() : ContentFillMemory{};
+        const auto rq = remembered ? std::optional(memory.request) : img::atn::contentFill(op);
+        if (!rq || !s->contentAwareFillUnavailable().isEmpty()) return false;
+        if (remembered && rq->sampling == img::CafSampling::Custom) { // sa zone est peinte : elle n'est pas retenue
+            actionsPanel_->setStepRefusal(ContentAwareFillDialog::tr(kCustomAreaNotRemembered));
+            return false;
+        }
+        const bool sampleAll = remembered ? memory.sampleAll.value_or(d.activeLayer()->pixels.tiles().empty()) : op.v[1] != 0;
+        QString why;
+        const bool done = s->contentAwareFillWorkspace(d.active(), *rq, remembered ? memory.output : static_cast<Session::CafOutput>(static_cast<int>(op.v[5])), sampleAll, &why);
+        if (!done) actionsPanel_->setStepRefusal(why);
+        return done;
     }
     case Kind::Snapshot:
         return s->newSnapshot(op.text.empty() ? s->nextSnapshotName() : QString::fromStdString(op.text), static_cast<img::History::SnapshotFrom>(std::clamp(static_cast<int>(op.v[0]), 0, 2))) >= 0;

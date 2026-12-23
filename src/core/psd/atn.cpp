@@ -1693,6 +1693,33 @@ std::optional<NewText> textOf(const Descriptor& t)
 }
 bool readableText(const Descriptor& t) { return textOf(t).has_value(); }
 
+// Edition › Remplissage d'après le contenu (PhotoCraft #14254, steps_content_aware.rs) : ses sept réglages, tous ou aucun. Une
+// étape vide se joue avec les réglages retenus du dernier remplissage.
+constexpr const char* kContentFillEvent = "cafWorkspace";
+constexpr const char* kCafSampling[] = {"cafSamplingRegionAuto", "cafSamplingRegionRectangular", "cafSamplingRegionCustom"};
+constexpr const char* kCafColor[] = {"cafColorAdaptationNone", "cafColorAdaptationDefault", "cafColorAdaptationHigh", "cafColorAdaptationVeryHigh"};
+constexpr const char* kCafRotation[] = {"cafRotationAmountNone", "cafRotationAmountLow", "cafRotationAmountMedium", "cafRotationAmountHigh", "cafRotationAmountFull"};
+constexpr const char* kCafOutput[] = {"cafOutputToCurrentLayer", "cafOutputToNewLayer", "cafOutputToDuplicateLayer"};
+
+Mapped contentFillStep(const Descriptor& d)
+{
+    Op o{.kind = Op::Kind::ContentFill, .v = {-1}};
+    if (!d.items.empty()) {
+        if (d.items.size() != 7 || !only(d, {"cafSamplingRegion", "cafSampleAllLayers", "cafColorAdaptationLevel", "cafRotationAmount", "cafScale", "cafMirror", "cafOutput"})) return {};
+        const auto rank = [&](const char* key, std::span<const char* const> ids) {
+            const Value* v = enumOf(d, key);
+            const auto at = v ? std::ranges::find(ids, d.enumValue(key), [](const char* id) { return std::string(id); }) : ids.end();
+            return at == ids.end() ? -1.0 : double(at - ids.begin());
+        };
+        for (const char* key : {"cafSampleAllLayers", "cafScale", "cafMirror"})
+            if (const Value* v = d.get(key); !v || v->type != Value::Type::Boolean) return {};
+        o.v = {rank("cafSamplingRegion", kCafSampling), double(d.flag("cafSampleAllLayers", false)), rank("cafColorAdaptationLevel", kCafColor),
+               rank("cafRotationAmount", kCafRotation), double(d.flag("cafScale", false) + 2 * d.flag("cafMirror", false)), rank("cafOutput", kCafOutput)};
+        if (o.v[0] < 0 || o.v[2] < 0 || o.v[3] < 0 || o.v[5] < 0) return {};
+    }
+    return {stepOf("edit.contentAwareFill", {value(o)}, true)};
+}
+
 Mapped map(const Item& it)
 {
     static const Descriptor none;
@@ -1719,6 +1746,7 @@ Mapped map(const Item& it)
         return {stepOf(kActionStopCommand, {d.flag("Cntn", false) ? "1" : "0", message})};
     }
     if (code == "autoCutout" && only(d, {"sampleAllLayers"})) return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.subject")} : playable({.kind = Op::Kind::Subject}); // la commande prend tous les calques
+    if (code == kContentFillEvent) return contentFillStep(d);
     if (code == "Ply ") {
         const Refs r = refsOf(d, "null");
         const auto named = [](const Ref& f, std::string_view cls) { return f.kind == "name" && f.classId == cls && !f.value.empty(); };
@@ -2615,6 +2643,17 @@ std::optional<Event> settingsEvent(const ActionStep& s)
         if (o->v[3] != 0) d.with("PrsT", Value::boolean(true));
         return Event{"Fl  ", "fill", "Fill", std::move(d)};
     }
+    if (o && o->kind == Op::Kind::ContentFill) {
+        Descriptor d;
+        if (o->v[0] < 0) return Event{"", kContentFillEvent, "Content-Aware Fill", std::move(d)};
+        if (!contentFill(*o) || !o->text.empty()) return std::nullopt; // Photoshop ne garde ni traits ni retouches
+        const int more = static_cast<int>(o->v[4]);
+        const auto choice = [](const char* key, const char* id) { return Value::enumeration(key, id); };
+        d.with("cafSamplingRegion", choice("cafSamplingRegion", kCafSampling[static_cast<size_t>(o->v[0])])).with("cafSampleAllLayers", Value::boolean(o->v[1] != 0));
+        d.with("cafColorAdaptationLevel", choice("cafColorAdaptationLevel", kCafColor[static_cast<size_t>(o->v[2])])).with("cafRotationAmount", choice("cafRotationAmount", kCafRotation[static_cast<size_t>(o->v[3])]));
+        d.with("cafScale", Value::boolean(more & 1)).with("cafMirror", Value::boolean(more & 2)).with("cafOutput", choice("cafOutput", kCafOutput[static_cast<size_t>(o->v[5])]));
+        return Event{"", kContentFillEvent, "Content-Aware Fill", std::move(d)};
+    }
     if (s.command == kActionPhotoshopStep) return opEvent(ops(s.values));
     return std::nullopt;
 }
@@ -2626,8 +2665,8 @@ std::optional<Event> eventOf(const ActionStep& s)
     if (auto e = settingsEvent(s)) {
         // Écrit seulement s'il se relit comme l'étape : un mode de fusion que Photoshop n'a pas, par exemple, se perdrait
         Item it;
-        it.event = e->code;
-        it.code = true;
+        it.code = !e->code.empty();
+        it.event = it.code ? e->code : e->name;
         it.descriptor = e->descriptor;
         const Mapped back = map(it);
         const bool same = back.step && back.step->values == s.values && (back.step->command == s.command || s.command == kActionPhotoshopStep);
@@ -2993,6 +3032,53 @@ std::pair<std::string, std::string> parted(const std::string& text)
 {
     const size_t at = text.rfind('\x1f');
     return at == std::string::npos ? std::pair{text, std::string()} : std::pair{text.substr(0, at), text.substr(at + 1)};
+}
+
+Op contentFillOp(const CafRequest& rq, bool sampleAll, int output)
+{
+    Op o{.kind = Op::Kind::ContentFill, .v = {double(rq.sampling), double(sampleAll), double(rq.color), double(rq.rotation), double(rq.scale + 2 * rq.mirror), double(output)}};
+    const auto numbers = [&](std::initializer_list<double> v, const std::vector<std::array<double, 2>>& points) {
+        for (const double x : v) o.text += numberText(x) + ';';
+        o.text += std::to_string(points.size()) + ';';
+        for (const auto& p : points) o.text += numberText(p[0]) + ';' + numberText(p[1]) + ';';
+    };
+    for (const CafFillEdit& e : rq.edits) numbers({0, double(e.op), double(e.by), double(e.feather), double(e.antialias)}, e.points);
+    for (const SamplingStroke& s : rq.strokes) numbers({1, double(s.add), s.size}, s.points);
+    return o;
+}
+
+std::optional<CafRequest> contentFill(const Op& o)
+{
+    const auto within = [&](size_t k, int last) { return o.v[k] >= 0 && o.v[k] <= last && o.v[k] == std::floor(o.v[k]); };
+    if (o.kind != Op::Kind::ContentFill || !within(0, 2) || !within(2, 3) || !within(3, 4) || !within(4, 3) || !within(5, 2)) return std::nullopt;
+    CafRequest rq;
+    rq.sampling = static_cast<CafSampling>(static_cast<int>(o.v[0]));
+    rq.color = static_cast<ColorAdaptation>(static_cast<int>(o.v[2]));
+    rq.rotation = static_cast<RotationAdaptation>(static_cast<int>(o.v[3]));
+    rq.scale = static_cast<int>(o.v[4]) & 1;
+    rq.mirror = static_cast<int>(o.v[4]) & 2;
+    std::vector<double> n;
+    if (!o.text.empty())
+        for (const std::string& part : split(o.text, ';')) {
+            double x = 0;
+            const auto r = std::from_chars(part.data(), part.data() + part.size(), x);
+            if (part.empty()) continue; // après le dernier séparateur
+            if (r.ec != std::errc{} || !std::isfinite(x)) return std::nullopt;
+            n.push_back(x);
+        }
+    for (size_t at = 0; at < n.size();) {
+        const bool stroke = n[at] != 0;
+        const size_t head = at + (stroke ? 3 : 5);
+        if (head >= n.size() || !(n[head] >= 0) || n[head] > static_cast<double>((n.size() - head - 1) / 2)) return std::nullopt;
+        std::vector<std::array<double, 2>> points(static_cast<size_t>(n[head]));
+        for (size_t k = 0; k < points.size(); ++k) points[k] = {n[head + 1 + 2 * k], n[head + 2 + 2 * k]};
+        if (stroke) rq.strokes.push_back({.add = n[at + 1] != 0, .size = std::clamp(n[at + 2], 1.0, 5000.0), .points = std::move(points)});
+        else
+            rq.edits.push_back({.op = static_cast<CafFillEdit::Op>(std::clamp(static_cast<int>(n[at + 1]), 0, static_cast<int>(CafFillEdit::Op::Contract))), .points = std::move(points),
+                                .by = std::clamp(static_cast<int>(n[at + 2]), 0, 100), .feather = static_cast<float>(std::clamp(n[at + 3], 0.0, 1000.0)), .antialias = n[at + 4] != 0});
+        at = head + 1 + 2 * static_cast<size_t>(n[head]);
+    }
+    return rq;
 }
 
 constexpr std::string_view kOwnStyle = "i:";

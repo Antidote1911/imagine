@@ -19253,6 +19253,57 @@ static void testActionsAtn()
         CHECK(atn::write(again, written) == out);
     }
 
+    // Remplissage d'après le contenu (PhotoCraft #14254) : les sept réglages, tous ou aucun
+    {
+        const auto pick = [](const char* key, const char* id) { return Value::enumeration(key, id); };
+        Descriptor caf("null");
+        caf.with("cafSamplingRegion", pick("cafSamplingRegion", "cafSamplingRegionRectangular")).with("cafSampleAllLayers", Value::boolean(true));
+        caf.with("cafColorAdaptationLevel", pick("cafColorAdaptationLevel", "cafColorAdaptationVeryHigh")).with("cafRotationAmount", pick("cafRotationAmount", "cafRotationAmountMedium"));
+        caf.with("cafScale", Value::boolean(false)).with("cafMirror", Value::boolean(true)).with("cafOutput", pick("cafOutput", "cafOutputToDuplicateLayer"));
+        const ActionStep full = one(item("cafWorkspace", caf, "Content-Aware Fill"));
+        const auto o = atn::op(full.values);
+        CHECK(full.command == "edit.contentAwareFill" && full.hasDialog && o && o->kind == atn::Op::Kind::ContentFill && o->v == (std::array<double, 6>{1, 1, 3, 2, 2, 2}));
+        const auto rq = o ? atn::contentFill(*o) : std::nullopt;
+        CHECK(rq && rq->sampling == CafSampling::Rectangular && rq->color == ColorAdaptation::VeryHigh && rq->rotation == RotationAdaptation::Medium && !rq->scale && rq->mirror);
+        const auto fresh = [&](std::vector<std::string> values) { // enregistrée dans Imagine, puis écrite pour Photoshop
+            ActionStep s;
+            s.command = "edit.contentAwareFill";
+            s.values = std::move(values);
+            s.hasDialog = true;
+            atn::Report written;
+            const auto again = atn::read(atn::write({ActionSet{.name = "E", .actions = {Action{.name = "A", .steps = {s}}}}}, written), report);
+            CHECK(again.size() == 1 && again[0].actions[0].steps[0].values == s.values);
+            return written.own.empty();
+        };
+        CHECK(fresh(full.values));
+        // Une étape vide se joue avec les réglages retenus ; elle s'écrit vide
+        for (const auto& bare : {item("cafWorkspace"), item("cafWorkspace", Descriptor("null"))}) {
+            const ActionStep s = one(bare);
+            const auto e = atn::op(s.values);
+            CHECK(s.command == "edit.contentAwareFill" && e && e->v[0] == -1 && !atn::contentFill(*e) && fresh(s.values));
+        }
+        // Un réglage absent, en trop ou inconnu : l'étape de Photoshop est gardée telle quelle
+        Descriptor partial = caf, more = caf, strange = caf;
+        partial.items.pop_back();
+        more.with("cafAutre", Value::boolean(true));
+        strange.items.back().second = pick("cafOutput", "cafOutputToMars");
+        for (const Descriptor& d : {partial, more, strange}) CHECK(one(item("cafWorkspace", d)).command == kActionPhotoshopStep);
+        // Les traits et les retouches se relisent ; Photoshop ne les a pas, l'étape reste à Imagine
+        CafRequest drawn;
+        drawn.sampling = CafSampling::Custom;
+        drawn.edits.push_back({.op = CafFillEdit::Op::Subtract, .points = {{1.5, 2}, {30, 2}, {30, 20.25}}, .feather = 2, .antialias = true});
+        drawn.edits.push_back({.op = CafFillEdit::Op::Expand, .points = {}, .by = 7});
+        drawn.strokes.push_back({.add = false, .size = 12.5, .points = {{-4, 8}, {60, 8}}});
+        const atn::Op kept = atn::contentFillOp(drawn, false, 1);
+        const auto back = atn::contentFill(kept);
+        CHECK(back && back->sampling == drawn.sampling && back->edits == drawn.edits && back->strokes == drawn.strokes && !fresh({atn::value(kept)}));
+        for (const char* bad : {"1;1;5;9999999;0;", "0;1;", "x;", "1;1;5;-1;"}) {
+            atn::Op o2 = kept;
+            o2.text = bad;
+            CHECK(!atn::contentFill(o2));
+        }
+    }
+
     // Plusieurs ensembles à la suite, fichier coupé, nombres absurdes
     CHECK(atn::read(file({item("Invr")}, 16, 3), report).size() == 3);
     for (size_t n = 0; n < bytes.size(); ++n) {

@@ -11,6 +11,7 @@
 #include "session.h"
 
 #include "core/heal.h"
+#include "core/psd/atn.h"
 
 #include <QDialog>
 #include <QImage>
@@ -36,7 +37,18 @@ class CafView;
 class ContentAwareFillDialog;
 ContentAwareFillDialog* currentContentAwareFillDialog(); // pour les tests : l'espace ouvert (nullptr sinon)
 // Ouvre l'espace de travail sur le calque actif et la sélection ; rend vrai si un remplissage a été fait
-bool runContentAwareFill(QWidget* parent, Session* session);
+// Les réglages retenus du dernier remplissage fait dans l'espace de travail : une étape d'action vide se joue avec eux (PhotoCraft
+// #14254). sampleAll absent : l'image visible quand le calque est vide. Avant tout remplissage, un nouveau calque.
+struct ContentFillMemory {
+    img::CafRequest request;
+    std::optional<bool> sampleAll;
+    Session::CafOutput output = Session::CafOutput::NewLayer;
+};
+ContentFillMemory rememberedContentFill();
+QStringList contentFillDetails(const img::atn::Op& op); // pour le panneau Actions
+extern const char* const kCustomAreaNotRemembered; // refus d'une étape vide après un remplissage Personnalisé
+// given : les réglages d'une étape dont la boîte s'ouvre ; done reçoit les remplissages faits, un par Appliquer ou OK
+bool runContentAwareFill(QWidget* parent, Session* session, const std::optional<img::atn::Op>& given = {}, std::vector<img::atn::Op>* done = nullptr);
 
 class ContentAwareFillDialog : public QDialog {
 public:
@@ -84,6 +96,8 @@ public:
     bool showOverlay() const { return showOverlay_; }
     void setShowOverlay(bool on);
     img::CafRequest request() const;
+    void setSettings(const img::CafRequest& request, bool sampleAll, Output output); // ceux d'une étape d'action
+    const std::vector<img::atn::Op>& fills() const { return fills_; } // les remplissages faits
     bool apply();      // Appliquer : faux si le remplissage est refusé (la raison s'affiche)
     void resetAll();   // Réinitialiser (pied de l'espace)
     void resetSampling();
@@ -131,6 +145,7 @@ private:
     void buildUi();
     void loadSettings();
     void saveSettings() const;
+    std::vector<img::atn::Op> fills_;
     void syncControls();
     void syncToolControls();
     bool settle();                // un pas d'historique si l'état a changé

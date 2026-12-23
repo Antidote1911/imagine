@@ -2,6 +2,7 @@
 
 #include "actionspanel.h"
 #include "blendcombo.h"
+#include "contentawarefilldialog.h"
 #include "core/document.h"
 #include "layercolors.h"
 #include "toolstate.h"
@@ -174,6 +175,7 @@ QString label(const Op& op)
     case Kind::Color: return on ? ActionsPanel::tr("Couleur d'arrière-plan") : ActionsPanel::tr("Couleur de premier plan");
     case Kind::PaintStroke: return ActionsPanel::tr("Trait");
     case Kind::Save: return on ? ActionsPanel::tr("Enregistrer une copie") : ActionsPanel::tr("Enregistrer sous");
+    case Kind::ContentFill: return ActionsPanel::tr("Remplissage d'après le contenu");
     default: return ActionsPanel::tr("Étape");
     }
 }
@@ -237,6 +239,7 @@ QStringList details(const Op& op)
     case Kind::Crop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[3] - op.v[1]), pixels(op.v[2] - op.v[0])); break;
     case Kind::PerspectiveCrop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
     case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
+    case Kind::ContentFill: out << contentFillDetails(op); break;
     default: break;
     }
     out.removeAll(QString());

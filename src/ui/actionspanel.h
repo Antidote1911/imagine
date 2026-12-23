@@ -90,6 +90,10 @@ public:
     // Les réglages d'un évènement de Photoshop (valeurs « x:… », core/psd/atn.h) : à l'enregistrement, ils remplacent les
     // champs relevés dans la boîte de la commande ; à la lecture d'une étape dont la boîte s'ouvre, la boîte les montre
     void recordSettings(std::vector<std::string> values);
+    // Une boîte annulée après avoir changé le document (Appliquer) garde son étape
+    void keepCommand() { pendingCancelled_ = false; }
+    // Pourquoi l'étape en cours de lecture n'a rien fait, à la place du message général
+    void setStepRefusal(const QString& why) { stepRefusal_ = why; }
     std::vector<std::string> takeSettings(); // vide : la boîte garde ses propres réglages
     void deleteSelected();
     void duplicateSelected();
@@ -166,6 +170,7 @@ private:
     bool pendingRecord_ = false;
     img::ActionStep pending_;
     bool pendingCancelled_ = false;
+    QString stepRefusal_;
     QPointer<QDialog> watchedDialog_;
     // Lecture d'une étape : réglages à poser sur la première boîte ouverte
     bool applyPending_ = false, applyInteractive_ = false;

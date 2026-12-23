@@ -3,6 +3,7 @@
 #include "../actions.h"
 #include "../document.h"
 #include "../geometry.h"
+#include "../heal.h"
 
 #include <array>
 #include <cstdint>
@@ -146,7 +147,8 @@ struct Op {
         Distort,          // transformation projective ; v[0] : comme Transform::v[5] ; text : ses neuf nombres, depuis le centre du cadre
         PaintStroke,      // trait d'un outil de peinture ; text : ses réglages et ses points, lus par l'interface
         AddText,          // calque de texte que NewText ne dit pas ; text : un document d'Imagine (base 64) qui n'a que lui ; v[0], v[1] : place en % ; v[2] : 1 remplace le texte actif
-        Last = AddText
+        ContentFill,      // Remplissage d'après le contenu ; v[0] CafSampling (−1 : les réglages retenus du dernier remplissage), v[1] : 1 tous les calques, v[2] ColorAdaptation, v[3] RotationAdaptation, v[4] : 1 échelle, 2 miroir, v[5] : 0 calque actif, 1 nouveau, 2 copie ; text : retouches et traits (contentFillOp)
+        Last = ContentFill
     };
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
@@ -189,6 +191,10 @@ struct GradientLook {
 };
 std::optional<GradientLook> gradientLook(const Op& o);
 std::string gradientText(const GradientLook& look);
+// Remplissage d'après le contenu : les sept réglages, avec les retouches du Lasso et les traits de la Brosse d'échantillonnage,
+// que Photoshop n'enregistre pas (une étape qui en a reste à Imagine)
+Op contentFillOp(const CafRequest& request, bool sampleAll, int output);
+std::optional<CafRequest> contentFill(const Op& o); // rien : illisible, ou des réglages retenus
 Op pathOp(const Path& p); // Op::SetPath
 std::optional<Path> path(const Op& o);
 // Source d'une opération : « t » la couche ciblée, « m » et son rang une couleur de l'image fusionnée, « c » et son nom une

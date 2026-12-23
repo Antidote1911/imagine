@@ -389,11 +389,73 @@ void ContentAwareFillDialog::updateTitle(double zoomPercent)
     setWindowTitle(tr("Remplissage d'après le contenu (%1, %2 %)").arg(layerName_, QLocale().toString(zoomPercent, 'f', zoomPercent < 10 ? 1 : 0)));
 }
 
+// Une version d'avant ne gardait que les réglages de l'espace de travail : ils sont repris une fois (PhotoCraft,
+// carry_forward_shared). Ensuite, seul un remplissage fait change les réglages retenus.
+static void carryMemoryForward(QSettings& st)
+{
+    if (st.contains(QStringLiteral("filled/known"))) return;
+    for (const char* key : {"sampling", "sampleAllLayers", "output"})
+        if (st.contains(QLatin1String(key))) st.setValue(QStringLiteral("filled/") + QLatin1String(key), st.value(QLatin1String(key)));
+    st.setValue(QStringLiteral("filled/known"), true);
+}
+
+ContentFillMemory rememberedContentFill()
+{
+    QSettings st;
+    st.beginGroup(QStringLiteral("contentAwareFill"));
+    carryMemoryForward(st);
+    st.beginGroup(QStringLiteral("filled"));
+    ContentFillMemory m;
+    const QString s = st.value(QStringLiteral("sampling")).toString(), o = st.value(QStringLiteral("output")).toString();
+    for (int i = 0; i < 3; ++i) {
+        if (s == QLatin1String(kSamplingIds[i])) m.request.sampling = static_cast<img::CafSampling>(i);
+        if (o == QLatin1String(kOutputIds[i])) m.output = static_cast<Output>(i);
+    }
+    if (st.contains(QStringLiteral("sampleAllLayers"))) m.sampleAll = st.value(QStringLiteral("sampleAllLayers")).toBool();
+    m.request.color = static_cast<img::ColorAdaptation>(std::clamp(st.value(QStringLiteral("color"), int(img::ColorAdaptation::Default)).toInt(), 0, 3));
+    m.request.rotation = static_cast<img::RotationAdaptation>(std::clamp(st.value(QStringLiteral("rotation"), 0).toInt(), 0, 4));
+    m.request.scale = st.value(QStringLiteral("scale"), false).toBool();
+    m.request.mirror = st.value(QStringLiteral("mirror"), false).toBool();
+    return m;
+}
+
+const char* const kCustomAreaNotRemembered = QT_TRANSLATE_NOOP(
+    "ContentAwareFillDialog", "Cette étape se joue avec les réglages retenus du Remplissage d'après le contenu, mais leur zone d'échantillonnage Personnalisée n'est pas retenue. "
+                              "Faites un remplissage avec une zone Automatique ou Rectangulaire dans Remplissage d'après le contenu, puis rejouez l'étape.");
+
+QStringList contentFillDetails(const img::atn::Op& op)
+{
+    const auto rq = img::atn::contentFill(op);
+    if (!rq) return {};
+    const auto tr = [](const char* text) { return ContentAwareFillDialog::tr(text); };
+    QStringList out{tr(kSamplingNames[static_cast<size_t>(rq->sampling)]), tr(kColorNames[static_cast<size_t>(rq->color)]), tr(kRotationNames[static_cast<size_t>(rq->rotation)])};
+    if (op.v[1] != 0) out << tr("Échantillonner tous les calques");
+    if (rq->scale) out << tr("Mise à l'échelle");
+    if (rq->mirror) out << tr("Miroir");
+    return out << tr(kOutputNames[static_cast<size_t>(op.v[5])]);
+}
+
+void ContentAwareFillDialog::setSettings(const img::CafRequest& request, bool sampleAll, Output output)
+{
+    state_ = {request.sampling, request.strokes, request.edits};
+    color_ = request.color;
+    rotation_ = request.rotation;
+    scale_ = request.scale;
+    mirror_ = request.mirror;
+    sampleAll_ = sampleAll;
+    output_ = output;
+    settle();
+    replan();
+    syncControls();
+    schedulePreview();
+}
+
 void ContentAwareFillDialog::loadSettings()
 {
     // Tout est mémorisé sauf les Paramètres de remplissage, qui rouvrent à leurs valeurs par défaut (PhotoCraft)
     QSettings st;
     st.beginGroup(QStringLiteral("contentAwareFill"));
+    carryMemoryForward(st);
     const QString s = st.value(QStringLiteral("sampling"), QStringLiteral("auto")).toString();
     for (int i = 0; i < 3; ++i)
         if (s == QLatin1String(kSamplingIds[i])) state_.sampling = static_cast<img::CafSampling>(i);
@@ -1207,6 +1269,19 @@ bool ContentAwareFillDialog::apply()
         return false;
     }
     applied_ = true;
+    fills_.push_back(img::atn::contentFillOp(rq, sampleAll_, static_cast<int>(output_)));
+    {
+        QSettings st;
+        st.beginGroup(QStringLiteral("contentAwareFill/filled"));
+        st.setValue(QStringLiteral("known"), true);
+        st.setValue(QStringLiteral("sampling"), QString::fromLatin1(kSamplingIds[static_cast<int>(rq.sampling)]));
+        st.setValue(QStringLiteral("sampleAllLayers"), sampleAll_);
+        st.setValue(QStringLiteral("color"), static_cast<int>(rq.color));
+        st.setValue(QStringLiteral("rotation"), static_cast<int>(rq.rotation));
+        st.setValue(QStringLiteral("scale"), rq.scale);
+        st.setValue(QStringLiteral("mirror"), rq.mirror);
+        st.setValue(QStringLiteral("output"), QString::fromLatin1(kOutputIds[static_cast<int>(output_)]));
+    }
     setError({});
     // Le document a changé : l'image visible, le plan et l'aperçu sont refaits
     refreshImage();
@@ -1529,8 +1604,18 @@ void ContentAwareFillDialog::waitPreview()
     }
 }
 
-bool runContentAwareFill(QWidget* parent, Session* session)
+bool runContentAwareFill(QWidget* parent, Session* session, const std::optional<img::atn::Op>& given, std::vector<img::atn::Op>* done)
 {
     ContentAwareFillDialog dlg(parent, session);
-    return dlg.exec() == QDialog::Accepted;
+    if (given && given->kind == img::atn::Op::Kind::ContentFill) {
+        if (const auto rq = img::atn::contentFill(*given)) {
+            dlg.setSettings(*rq, given->v[1] != 0, static_cast<ContentAwareFillDialog::Output>(static_cast<int>(given->v[5])));
+        } else {
+            const ContentFillMemory m = rememberedContentFill();
+            dlg.setSettings(m.request, m.sampleAll.value_or(false), m.output);
+        }
+    }
+    const bool accepted = dlg.exec() == QDialog::Accepted;
+    if (done) *done = dlg.fills();
+    return accepted;
 }

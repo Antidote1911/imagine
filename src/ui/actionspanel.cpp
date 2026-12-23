@@ -1025,6 +1025,7 @@ int ActionsPanel::playStep(const img::ActionStep& s)
         return cont && box.clickedButton() == cont ? 0 : 1;
     }
     const bool kept = s.command == img::kActionPhotoshopStep && s.values.empty();
+    stepRefusal_.clear();
     if (!kept) {
         // Les réglages d'un évènement de Photoshop s'appliquent sans passer par les champs d'une boîte
         std::optional<bool> ran;
@@ -1042,6 +1043,7 @@ int ActionsPanel::playStep(const img::ActionStep& s)
         if (*ran) return 0;
     }
     const QString message = kept ? tr("L'étape de Photoshop « %1 » n'a pas d'équivalent dans Imagine.").arg(fromStd(s.label))
+                         : !stepRefusal_.isEmpty() ? stepRefusal_
                                  : tr("La commande « %1 » n'est pas disponible actuellement.").arg(fromStd(s.label));
     if (askContinue) return askContinue(message) ? 0 : 2;
     QMessageBox box(QMessageBox::Warning, tr("Actions"), message, QMessageBox::NoButton, this);
