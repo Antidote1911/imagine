@@ -6447,6 +6447,8 @@ la 0.37.0.
   serait pas exact. Un calque transparent, masqué, ou qui n'est pas en mode Normal à 100 % reçoit un groupe écrêté à lui.
 - Vérifié sur deux portraits avec les trois méthodes : écart nul après un aller et retour en PSD. Commande complète sur
   24 Mpx, rayon 10, ouverture comprise : 1,8 s, 2,5 s et 3,8 s. Essais `testFrequencySeparation` et `frequencySeparation`.
+- Contrôle : suite complète sans échec (893 essais d'interface et `core_test`) ; 19 essais liés, dont `core_test`, sans défaut sous
+  AddressSanitizer.
 - [ ] Réglages modifiables après coup (choix de l'utilisateur : plus tard).
 
 ### PSD et PSB, ce qui reste
