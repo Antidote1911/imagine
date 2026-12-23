@@ -8702,12 +8702,27 @@ void MainWindow::duplicateLayerDialog()
     // Vers un autre document, le calque ou le groupe garde son nom ; un nom tapé reste, même s'il redevient celui d'une
     // proposition d'avant (PhotoCraft #27856)
     std::optional<QString> proposed = copy;
+    // L'Arrière-plan reste celui d'un document neuf et y garde son nom : « En tant que » y est grisé sur ce nom, et
+    // retrouve ailleurs ce qu'il montrait (PhotoCraft #28113)
+    const bool keepsName = !several && l.background;
+    std::optional<QString> beforeNew;
     connect(document, &QComboBox::currentIndexChanged, &dlg, [&](int k) {
         const bool fresh = k == static_cast<int>(targets.size());
         fillArtboards(k);
         documentName->setEnabled(fresh);
         if (fresh) documentName->setFocus();
         if (several) return;
+        if (keepsName && fresh) {
+            beforeNew = name->text();
+            name->setText(own);
+            name->setEnabled(false);
+            return;
+        }
+        if (beforeNew) {
+            name->setText(*beforeNew);
+            name->setEnabled(true);
+            beforeNew.reset();
+        }
         if (!name->text().isEmpty() && name->text() != proposed) {
             proposed.reset();
             return;
@@ -8728,10 +8743,8 @@ void MainWindow::duplicateLayerDialog()
                 img::Layer& c = kept.back();
                 c.depth -= doc.depth(i);
                 c.selected = false;
-                if (c.background) c.locks = 0;
-                c.background = false;
             }
-        if (!several && !typed.isEmpty()) kept.back().name = typed.toStdString();
+        if (!several && !kept.back().background && !typed.isEmpty()) kept.back().name = typed.toStdString();
         const int top = static_cast<int>(kept.size()) - 1;
         doc.comps = {};
         doc.restore(std::move(kept), top);

@@ -19060,6 +19060,40 @@ private slots:
         QCOMPARE(title(), QStringLiteral("Dupliquer le plan de travail"));
     }
 
+    // PhotoCraft #28113 : l'Arrière-plan reste celui d'un document neuf, sous son nom ; ailleurs le nom tapé revient
+    void duplicateBackgroundToNew()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(40, 30, true));
+        QVERIFY(w.newDocument(64, 64, true));
+        Session* s = w.currentSession();
+        QVERIFY(s->doc().layer(0).background);
+        const std::string own = s->doc().layer(0).name;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* name = dlg->findChild<QLineEdit*>(QStringLiteral("duplicateLayerName"));
+            auto* to = dlg->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"));
+            name->setText(QStringLiteral("Foo"));
+            to->setCurrentIndex(to->count() - 1);
+            QVERIFY(!name->isEnabled());
+            QCOMPARE(name->text().toStdString(), own);
+            to->setCurrentIndex(0);
+            QVERIFY(name->isEnabled());
+            QCOMPARE(name->text(), QStringLiteral("Foo"));
+            to->setCurrentIndex(to->count() - 1);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("layer.duplicate"))->trigger();
+        Session* fresh = w.currentSession();
+        QVERIFY(fresh != s);
+        QCOMPARE(fresh->doc().layerCount(), 1);
+        QVERIFY(fresh->doc().layer(0).background);
+        QCOMPARE(fresh->doc().layer(0).name, own);
+        QCOMPARE(fresh->doc().layer(0).locks, s->doc().layer(0).locks);
+    }
+
     void duplicateLayerDialog()
     {
         MainWindow w;

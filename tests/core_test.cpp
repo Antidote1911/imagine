@@ -18145,6 +18145,95 @@ static void testCopyOffset()
     const int other = pixels(e, off);
     CHECK(e.layer(other).depth == 0 || e.layer(other).depth == 1);
     CHECK(place(e, {inner, other}) == kCentred);
+    // Un groupe se place par ce qu'il montre (#27850) : P en 300, 200 sous X en 20, 200, de 40 × 40
+    constexpr Offset kBoth{-80, -170}, kAlone{-220, -170};
+    const auto two = [&](Rect x = {20, 200, 40, 40}) {
+        Document t = start();
+        pixels(t, {300, 200, 40, 40});
+        pixels(t, x);
+        return t;
+    };
+    const auto grouped = [&](Document t, const std::function<void(Layer& p, Layer& x)>& change) {
+        const int p = t.layerCount() - 2, x = p + 1;
+        change(t.layer(p), t.layer(x));
+        return place(t, {group(t, p, x)});
+    };
+    const auto shown = [](Layer& l, Rect r, bool enabled = true) {
+        LayerMask m(0);
+        m.pixels.fillRect(r, {255, 255, 255, 255});
+        m.enabled = enabled;
+        l.mask = std::move(m);
+    };
+    CHECK(grouped(two(), [](Layer&, Layer&) {}) == kBoth);
+    CHECK(grouped(two(), [](Layer&, Layer& x) { x.visible = false; }) == kAlone);
+    CHECK(grouped(two(), [](Layer&, Layer& x) { x.clipped = true; }) == kAlone);
+    CHECK(grouped(two(), [](Layer&, Layer& x) { x.opacity = 0; }) == kBoth);
+    CHECK(grouped(two({20, 20, 40, 40}), [](Layer&, Layer& x) { x.visible = false; }) == kAlone);
+    CHECK(grouped(two(), [](Layer& p, Layer&) { p.clipped = true; }) == kBoth); // rien sous le plus bas
+    CHECK((grouped(two(), [&](Layer&, Layer& x) { shown(x, {50, 230, 10, 10}); }) == Offset{-95, -170}));
+    CHECK((grouped(two(), [&](Layer&, Layer& x) {
+        VectorMask m;
+        m.path.subpaths = {rectPath(50, 230, 60, 240)};
+        x.vmask = m;
+    }) == Offset{-95, -170}));
+    CHECK(grouped(two(), [&](Layer&, Layer& x) { shown(x, {50, 230, 10, 10}, false); }) == kBoth);
+    CHECK(grouped(two(), [&](Layer&, Layer& x) { shown(x, {100, 100, 10, 10}); }) == kAlone);
+    CHECK(grouped(two(), [](Layer& p, Layer& x) { p.visible = x.visible = false; }) == kStay);
+    {
+        // Copiés eux-mêmes : masqué ou écrêté, un calque compte ; son masque en limite la place
+        Document t = two();
+        const int x = t.layerCount() - 1, p = x - 1;
+        t.layer(x).visible = false;
+        CHECK((place(t, {x}) == Offset{60, -170} && place(t, {p, x}) == kBoth));
+        t.layer(x).visible = true, t.layer(x).clipped = true;
+        CHECK((place(t, {x}) == Offset{60, -170} && place(t, {p, x}) == kBoth));
+        t.layer(x).clipped = false;
+        shown(t.layer(x), {50, 230, 10, 10});
+        CHECK((place(t, {p, x}) == Offset{-95, -170}));
+        shown(t.layer(x), {100, 100, 10, 10});
+        CHECK(place(t, {p, x}) == kAlone);
+        // Les pixels que le masque cache sur la destination n'y retiennent pas le calque
+        Document u = start();
+        const int tall = pixels(u, {20, 20, 100, 200});
+        shown(u.layer(tall), {50, 200, 10, 10});
+        CHECK((place(u, {tall}) == Offset{45, -155}));
+        // Un calque entièrement caché laisse le réglage copié avec lui se placer seul
+        Document v = start();
+        const int gone = pixels(v, {20, 20, 40, 20}), neg = invert(v);
+        shown(v.layer(gone), {});
+        mask(v, neg, off);
+        CHECK(place(v, {gone, neg}) == kCentred);
+    }
+    for (const bool nested : {true, false}) {
+        // Un groupe masqué n'a pas de place : seul il reste, à côté d'un autre il suit
+        Document t = two();
+        const int p = t.layerCount() - 2, hidden = group(t, p + 1, p + 1);
+        t.layer(hidden).visible = false;
+        CHECK(place(t, {hidden}) == kStay);
+        if (nested) CHECK(place(t, {group(t, p, hidden)}) == kAlone);
+        else CHECK(place(t, {p, hidden}) == kAlone);
+    }
+    for (const bool linked : {true, false}) {
+        // Le masque non lié d'un calque qui ne fait que suivre retient la copie
+        for (const bool hide : {true, false}) {
+            Document t = start();
+            const int p = pixels(t, off), f = fill(t);
+            mask(t, f, {260, 155, 10, 10}, linked);
+            t.layer(f).visible = !hide, t.layer(f).clipped = !hide;
+            CHECK(place(t, {group(t, p, f)}) == (linked ? kCentred : kStay));
+        }
+        Document t = start();
+        const int p = pixels(t, off), f = fill(t);
+        mask(t, f, {260, 155, 10, 10}, linked);
+        const int g = group(t, f, f);
+        t.layer(g).visible = false;
+        CHECK(place(t, {p, g}) == (linked ? kCentred : kStay));
+        Document u = two();
+        const int q = u.layerCount() - 2, h = group(u, q + 1, q + 1);
+        u.layer(h).visible = false;
+        mask(u, h, {20, 200, 40, 40}, linked);
+        CHECK(place(u, {q, h}) == (linked ? kAlone : kStay));
+    }
 }
 
 static void testAlign()

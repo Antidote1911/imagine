@@ -991,13 +991,49 @@ enum class CopyPlace {
     Bounds,
 };
 
-// Un réglage ou un filtre copié avec d'autres calques ne fait que les suivre
+// Les calques d'un groupe, du bas vers le haut, et s'ils peuvent en décider la place : un calque masqué ou écrêté à un
+// calque du dessous ne fait que suivre ; le plus bas n'a rien à quoi s'écrêter (PhotoCraft #27850)
+std::vector<std::pair<int, bool>> placedChildren(const Document& doc, int group)
+{
+    std::vector<int> children = doc.childrenOf(group);
+    std::sort(children.begin(), children.end());
+    std::vector<std::pair<int, bool>> out;
+    bool base = false;
+    for (const int c : children) {
+        const Layer& l = doc.layer(c);
+        out.emplace_back(c, l.visible && !(l.clipped && base));
+        base = base || !l.clipped;
+    }
+    return out;
+}
+
+// Un réglage ou un filtre copié avec d'autres calques ne fait que les suivre, comme un groupe masqué. Un calque masqué
+// compte quand il est copié lui-même
 bool countsForPlace(const Document& doc, int i)
 {
     const Layer& l = doc.layer(i);
     if (!l.group) return !l.adjustment && !l.filterLayer;
-    const std::vector<int> children = doc.childrenOf(i);
-    return l.frame || std::any_of(children.begin(), children.end(), [&](int c) { return countsForPlace(doc, c); });
+    if (!l.visible) return false;
+    const auto children = placedChildren(doc, i);
+    return l.frame || std::any_of(children.begin(), children.end(), [&](const auto& c) { return c.second && countsForPlace(doc, c.first); });
+}
+
+// Ce que les masques d'un calque de pixels en montrent, sans ses effets. Un masque non lié resterait en place : il ne
+// limite rien ; une forme qui sort du canevas garde aussi son cadre entier
+Rect placedPixels(const Document& doc, int i, Rect bounds)
+{
+    const Layer& l = doc.layer(i);
+    const bool pixelMask = l.mask && l.mask->enabled, vectorMask = !l.shape && l.vmask && l.vmask->enabled;
+    if ((!pixelMask && !vectorMask) || (pixelMask && !l.mask->linked) || (vectorMask && !l.vmask->linked)) return bounds;
+    if (l.shape && bounds.intersected(doc.bounds()) != bounds) return bounds;
+    Layer shown = l;
+    if (l.shape) {
+        rasterizeFill(shown, doc.bounds());
+        rasterizeShapeStroke(shown);
+    }
+    applyLayerMask(shown, doc.bounds());
+    applyVectorMask(shown);
+    return contentBounds(shown);
 }
 
 Rect feathered(Rect r, float feather)
@@ -1015,16 +1051,20 @@ Rect pathArea(const VectorMask& m, int margin)
     return feathered({x0, y0, static_cast<int>(std::ceil((*b)[2])) + margin - x0, static_cast<int>(std::ceil((*b)[3])) + margin - y0}, m.feather);
 }
 
-std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target)
+// follows : le calque ne fait que suivre les autres, seuls ses masques non liés comptent
+std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target, bool follows)
 {
     const Layer& l = doc.layer(i);
     Rect content;
     bool unbounded = false;
     if (l.group) {
-        for (const int c : doc.childrenOf(i)) {
-            if (!countsForPlace(doc, c)) continue;
-            const auto [place, r] = copyPlace(doc, c, target);
+        for (const auto& [c, shows] : placedChildren(doc, i)) {
+            if (doc.layer(c).adjustment || doc.layer(c).filterLayer) continue;
+            const bool counts = shows && countsForPlace(doc, c);
+            const auto [place, r] = copyPlace(doc, c, target, follows || !counts);
+            // Même dans un calque qui ne fait que suivre : la copie laisserait son masque derrière elle
             if (place == CopyPlace::Stationary) return {place, {}};
+            if (!counts) continue;
             unbounded = unbounded || place == CopyPlace::Unbounded;
             content = content.united(r);
         }
@@ -1032,7 +1072,8 @@ std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target)
     } else if (l.adjustment || l.filterLayer || (l.fill && !l.shape)) {
         unbounded = true;
     } else {
-        const Rect r = l.shape ? shownBounds(doc, i) : contentBounds(l);
+        Rect r = l.shape ? shownBounds(doc, i) : contentBounds(l);
+        if (!follows && !r.empty()) r = placedPixels(doc, i, r);
         return {r.empty() ? CopyPlace::None : CopyPlace::Bounds, r};
     }
     if (content.empty() && !unbounded) return {CopyPlace::None, {}};
@@ -1060,17 +1101,24 @@ std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target)
 
 std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target)
 {
-    // Des réglages copiés seuls prennent la place de leurs masques
-    const bool counted = std::any_of(blocks.begin(), blocks.end(), [&](int i) { return countsForPlace(doc, i); });
     Rect all;
-    for (const int i : blocks) {
-        if (counted ? !countsForPlace(doc, i) : !doc.layer(i).adjustment) continue;
-        auto [place, r] = copyPlace(doc, i, target);
+    bool shows = false, meets = false;
+    const auto take = [&](int i, bool counts) {
+        auto [place, r] = copyPlace(doc, i, target, !counts);
         if (place == CopyPlace::Stationary) r = doc.bounds();
-        if (r.empty()) continue;
-        if (!r.intersected(target).empty()) return {0, 0};
+        else if (!counts || place == CopyPlace::None) return;
+        shows = true;
+        if (r.empty()) return;
+        meets = meets || !r.intersected(target).empty();
         all = all.united(r);
-    }
+    };
+    for (const int i : blocks)
+        if (!doc.layer(i).adjustment && !doc.layer(i).filterLayer) take(i, countsForPlace(doc, i));
+    // Des réglages copiés seuls, ou avec des calques dont rien ne se voit, prennent la place de leurs masques
+    if (!shows)
+        for (const int i : blocks)
+            if (doc.layer(i).adjustment) take(i, true);
+    if (meets) return {0, 0};
     if (all.empty()) return {0, 0};
     return {target.x + static_cast<int>(std::floor((target.w - all.w) / 2.0)) - all.x, target.y + static_cast<int>(std::floor((target.h - all.h) / 2.0)) - all.y};
 }
