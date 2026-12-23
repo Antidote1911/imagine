@@ -14443,6 +14443,33 @@ static void testMixer()
         }
     }
     CHECK(std::isinf(mixerSupplyLength(1)) && mixerSupplyLength(0.5f) > 390);
+    // Un grand tampon, calculé sur plusieurs cœurs, donne la même chose à chaque fois, et les mêmes pixels à un niveau près
+    // en 8 bits et en 16 bits
+    {
+        const auto paint = [&](bool deep) {
+            Plane p;
+            if (deep) {
+                DocumentColor c;
+                c.format.sample = SampleType::U16;
+                p.pixels.setColor(std::make_shared<const DocumentColor>(c));
+            }
+            for (int x = 0; x < 700; x += 50) p.pixels.fillRect({x, 0, 50, 700}, {uint8_t(x / 3), uint8_t(200 - x / 5), uint8_t(x % 100 * 2), 255});
+            MixerState st;
+            st.load({0.8f, 0.2f, 0.1f, 1});
+            MixerSettings m{.wet = 0.6f, .load = 0.7f, .mix = 0.5f, .flow = 0.8f};
+            MixerStroke stroke(p, nullptr, BrushSettings{.size = 400, .hardness = 0.3f, .spacing = 0.1f}, m, st, {0, 0, 700, 700}, none, false);
+            stroke.begin(250, 350);
+            stroke.lineTo(450, 350);
+            std::vector<uint8_t> out(700 * 700 * 4);
+            p.pixels.readRect({0, 0, 700, 700}, out.data(), 700 * 4);
+            return out;
+        };
+        const auto flat = paint(false), deep = paint(true);
+        CHECK(flat == paint(false) && deep == paint(true));
+        int worst = 0, changed = 0;
+        for (size_t i = 0; i < flat.size(); ++i) worst = std::max(worst, std::abs(flat[i] - deep[i])), changed += flat[i] != 255;
+        CHECK(worst <= 3 && changed > 1000);
+    }
     // Humide : la forme ramasse le bleu et l'étale dans la moitié blanche
     {
         Plane p;
