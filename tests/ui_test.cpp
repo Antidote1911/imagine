@@ -2487,9 +2487,11 @@ private slots:
             QTest::qWait(50);
             list->parentWidget()->grab().save(shots + QStringLiteral("/calque-reglage.png"));
         }
-        // Le calque de réglage se transforme par son masque ; tout blanc, il n'y a rien à transformer
+        // Le calque de réglage se transforme par son masque ; tout blanc, la boîte prend la zone de travail (PhotoCraft #22382)
         QVERIFY(w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
-        QVERIFY(!s->beginTransform());
+        QVERIFY(s->beginTransform());
+        QCOMPARE(s->floatingBox(), s->docRect());
+        s->endTransform(nullptr, img::Resample::Bicubic);
         // Fusionner avec le calque inférieur : le réglage entre dans les pixels
         w.command(QStringLiteral("layer.mergeLayers"))->trigger();
         QCOMPARE(d.layerCount(), 1);
@@ -2780,8 +2782,16 @@ private slots:
         QCOMPARE(d.layer(inner).vmask->path.controlBounds()->at(0), 40.);
         QCOMPARE(d.selection().bounds(), sel.bounds());
         s->undo();
+        // Une sélection limite la transformation au masque ciblé (PhotoCraft #22382) ; sans elle, lié, il emporte le groupe
+        s->setEditingMask(true);
+        QVERIFY(s->maskTransformTarget() && s->beginTransform());
+        s->endTransformProjective(img::homographyOf({1, 0, 0, 1, 80, 0}), img::Resample::Nearest);
+        QCOMPARE(pixel(66), red);
+        QCOMPARE(d.selection().bounds(), (img::Rect{123, 45, 10, 10}));
+        s->undo();
+        s->deselect();
         for (bool warp : {false, true}) {
-            s->setEditingMask(true); // le masque lié emporte toujours le groupe
+            s->setEditingMask(true);
             QVERIFY(s->beginTransform());
             if (warp) {
                 img::Warp mesh;
@@ -2795,10 +2805,10 @@ private slots:
             QCOMPARE(pixel(115), white);
             QCOMPARE(pixel(146), red);
             QCOMPARE(pixel(170), white);
-            QCOMPARE(d.selection().bounds(), sel.bounds());
             s->undo();
             s->setEditingMask(false);
         }
+        d.setSelection(sel);
         d.layer(outer).mask->linked = false;
         QVERIFY(c->beginTransform());
         w.tools().transform.x += 80;
@@ -64782,6 +64792,201 @@ private slots:
         w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
         QVERIFY(s->doc().activeLayer()->mask->value(55, 65) < 3); // le carré tourne autour de son propre centre
         QVERIFY(!w.command(QStringLiteral("edit.contentAwareScale"))->isEnabled());
+    }
+
+    // Une sélection limite la transformation au masque ciblé ; sans elle, un masque lié suit son calque (PhotoCraft #22382)
+    void selectedMaskTransform()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(100, 100, false);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto rect = [&](img::Rect r) { s->combineSelection(img::Mask::rect(100, 100, r), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection")); };
+        const auto value = [&](int x, int y) { return int(d.activeLayer()->mask->value(x, y)); };
+        const auto move = [&](double dx, double dy) {
+            QVERIFY(canvas->beginTransform());
+            w.tools().transform.x += dx;
+            w.tools().transform.y += dy;
+            canvas->commitTransform();
+        };
+        const auto accept = [&](QAction* a) {
+            bool told = false;
+            QTimer::singleShot(0, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) told = true, box->accept();
+            });
+            a->trigger();
+            QCoreApplication::processEvents();
+            return told;
+        };
+        QAction* free = w.command(QStringLiteral("edit.freeTransform"));
+
+        // Masque lié ciblé d'un calque de pixels, avec une sélection : le masque seul, et la sélection suit
+        d.activeLayer()->pixels.fillRect({10, 10, 20, 10}, {255, 0, 0, 255});
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        d.activeLayer()->mask->pixels.fillRect({10, 10, 10, 10}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Masque"));
+        QVERIFY(d.activeLayer()->mask->linked && s->editingMask() && !s->maskTransformTarget());
+        rect({10, 10, 10, 10});
+        QVERIFY(s->maskTransformTarget());
+        QVERIFY(canvas->beginTransform());
+        w.tools().transform.y += 40;
+        const img::Document shown = s->maskedTransformPreview(img::homographyOf(img::Affine::translation(0, 40)), img::Resample::Bicubic, nullptr);
+        QVERIFY(shown.activeLayer()->mask->value(15, 15) > 252 && shown.activeLayer()->mask->value(15, 55) < 3);
+        canvas->commitTransform();
+        QCOMPARE(img::contentBounds(*d.activeLayer()), (img::Rect{10, 10, 20, 10}));
+        QVERIFY(value(15, 55) < 3 && value(15, 15) > 252);
+        QCOMPARE(d.selection().bounds(), (img::Rect{10, 50, 10, 10}));
+        s->undo();
+        // Rien de peint dans la sélection : la boîte est la sélection, et ses pixels visibles recouvrent les autres
+        rect({40, 10, 10, 10});
+        QVERIFY(canvas->beginTransform());
+        QCOMPARE(w.tools().transform.box, QRectF(40, 10, 10, 10));
+        w.tools().transform.x -= 30;
+        canvas->commitTransform();
+        QVERIFY(value(15, 15) > 252);
+        s->undo();
+        // La boîte entoure la sélection, même plus grande que ce qui est peint
+        rect({5, 5, 30, 30});
+        QVERIFY(canvas->beginTransform());
+        QCOMPARE(w.tools().transform.box, QRectF(5, 5, 30, 30));
+        canvas->cancelTransform();
+        // Les pixels ciblés : le calque, avec son masque lié
+        s->setEditingMask(false);
+        QVERIFY(!s->maskTransformTarget());
+        s->setEditingMask(true);
+
+        // Un masque vectoriel lié ne retient pas le masque que la sélection limite
+        s->addVectorMask(0);
+        s->setEditingMask(true);
+        QVERIFY(s->maskTransformTarget());
+
+        // Position verrouillée : le masque lié est refusé, le masque délié se transforme
+        d.activeLayer()->locks = img::LockPosition;
+        QVERIFY(s->maskTransformLocked() && accept(free) && !canvas->isTransforming());
+        w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
+        QVERIFY(value(15, 15) < 3);
+        QVERIFY(!s->beginMoveSelected(false, {255, 255, 255, 255}).isEmpty());
+        s->setMaskLinked(false);
+        QVERIFY(!s->maskTransformLocked());
+        free->trigger();
+        QVERIFY(canvas->isTransforming());
+        canvas->cancelTransform();
+        d.activeLayer()->locks = 0;
+        s->deselect();
+
+        // Plusieurs calques choisis : un masque délié garde sa propre boîte, un masque lié part avec eux
+        const int masked = d.active();
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({50, 50, 10, 10}, {0, 0, 255, 255});
+        s->setActiveLayer(masked);
+        d.setLayerSelected(masked + 1, true);
+        s->setEditingMask(true);
+        QVERIFY(d.selectedLayers().size() == 2 && s->maskTransformTarget() && s->transformMembers().empty());
+        s->setMaskLinked(true);
+        QVERIFY(!s->maskTransformTarget());
+        QCOMPARE(s->transformMembers().size(), size_t(2));
+    }
+
+    // Calque de réglage : son masque seul, sauf avec un masque vectoriel lié ou d'autres calques (PhotoCraft #22382)
+    void adjustmentMaskTransform()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(100, 100, false);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.activeLayer()->pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        const int adj = d.active();
+        d.layer(adj).mask->pixels.fillRect({10, 10, 20, 20}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Masque"));
+        QVERIFY(d.layer(adj).mask->linked && s->maskTransformTarget());
+        const auto shift = [&] {
+            QVERIFY(canvas->beginTransform());
+            w.tools().transform.x += 7;
+            canvas->commitTransform();
+        };
+        const auto pixels = [&] { return img::contentBounds(d.layer(0)); };
+        const auto mask = [&] { return img::contentBounds(img::maskAsLayer(*d.layer(adj).mask)); };
+        shift();
+        QCOMPARE(mask(), (img::Rect{17, 10, 20, 20}));
+        QCOMPARE(pixels(), (img::Rect{10, 10, 20, 20}));
+        s->undo();
+        // Position verrouillée : refusé, aussi sans sélection
+        d.layer(adj).locks = img::LockPosition;
+        QVERIFY(s->maskTransformLocked() && !s->beginTransform());
+        d.layer(adj).locks = 0;
+        // Choisi avec un calque de pixels, puis seulement lié à lui : les deux se transforment
+        d.setLayerSelected(0, true);
+        QVERIFY(!s->maskTransformTarget());
+        shift();
+        QCOMPARE(pixels(), (img::Rect{17, 10, 20, 20}));
+        QCOMPARE(mask(), (img::Rect{17, 10, 20, 20}));
+        s->undo();
+        s->setActiveLayer(adj);
+        d.layer(0).link = d.layer(adj).link = 7;
+        QVERIFY(d.selectedLayers().size() == 1 && d.layer(0).link && !s->maskTransformTarget());
+        shift();
+        QCOMPARE(pixels(), (img::Rect{17, 10, 20, 20}));
+        QCOMPARE(mask(), (img::Rect{17, 10, 20, 20}));
+        s->undo();
+        // Une sélection limite tout de même au masque
+        s->combineSelection(img::Mask::rect(100, 100, {10, 10, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(s->maskTransformTarget());
+        s->deselect();
+        d.layer(0).link = d.layer(adj).link = 0;
+        // Avec un masque vectoriel lié, les deux masques restent alignés, à la transformation comme à la symétrie
+        QVERIFY(s->addVectorMask(0));
+        d.layer(adj).vmask->path = img::rectShape(10, 10, 20, 20);
+        s->commit(QStringLiteral("Masque vectoriel"));
+        QVERIFY(d.layer(adj).vmask->linked && !s->maskTransformTarget());
+        shift();
+        QCOMPARE(mask(), (img::Rect{17, 10, 20, 20}));
+        QCOMPARE(d.layer(adj).vmask->path.controlBounds()->at(0), 17.);
+        QCOMPARE(pixels(), (img::Rect{10, 10, 20, 20}));
+        d.layer(adj).mask->pixels.fillRect({37, 10, 20, 20}, {0, 0, 0, 255}); // 17 à 57 : le centre commun est à 37
+        d.layer(adj).mask->pixels.fillRect({17, 10, 20, 20}, {255, 255, 255, 255});
+        s->turnLayer(img::Turn::FlipHorizontal);
+        const auto turned = *d.layer(adj).vmask->path.controlBounds();
+        QVERIFY(turned[2] - turned[0] == 20 && mask().w == 20);
+    }
+
+    // Outil Déplacement avec une sélection : la partie choisie du masque d'un calque de réglage (PhotoCraft #22085)
+    void moveAdjustmentMaskPart()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        Session* s = c->session();
+        img::Document& d = s->doc();
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        d.activeLayer()->mask->pixels.fillRect({10, 10, 20, 20}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Masque"));
+        s->combineSelection(img::Mask::rect(100, 80, {10, 10, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
+        w.command(QStringLiteral("view.snap"))->setChecked(false);
+        c->zoomTo(4, {});
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods) {
+            const auto at = [&](QPointF p) { return c->fromDoc(p).toPoint(); };
+            if (mods & Qt::ControlModifier) QTest::keyPress(c, Qt::Key_Control);
+            QTest::mousePress(c, Qt::LeftButton, mods, at(from));
+            for (const QPointF p : {QPointF(at((from + to) / 2)), QPointF(at(to))}) {
+                QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(c, &move);
+            }
+            QTest::mouseRelease(c, Qt::LeftButton, mods, at(to));
+            if (mods & Qt::ControlModifier) QTest::keyRelease(c, Qt::Key_Control);
+        };
+        const auto value = [&](int x, int y) { return int(d.activeLayer()->mask->value(x, y)); };
+        w.setTool(Tool::Move);
+        drag({20, 20}, {50, 20}, Qt::AltModifier); // Alt : une copie
+        QVERIFY2(value(15, 15) == 0 && value(45, 15) == 0 && value(80, 15) == 255, qPrintable(QStringLiteral("%1 %2 %3").arg(value(15, 15)).arg(value(45, 15)).arg(value(80, 15))));
+        QCOMPARE(d.selection().bounds(), (img::Rect{40, 10, 20, 20}));
+        w.setTool(Tool::RectMarquee); // Ctrl y donne l'outil Déplacement
+        drag({50, 20}, {50, 45}, Qt::ControlModifier); // la partie quitte sa place
+        QVERIFY(value(45, 40) == 0);
+        QCOMPARE(d.selection().bounds(), (img::Rect{40, 35, 20, 20}));
     }
 
     void layerMasks()

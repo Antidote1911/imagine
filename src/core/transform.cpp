@@ -4,6 +4,7 @@
 
 #include "fill.h"
 #include "layermask.h"
+#include "movepixels.h"
 #include "parallel.h"
 #include "pixelkinds.h"
 #include "projection.h"
@@ -428,16 +429,24 @@ Layer maskPartAsLayer(const LayerMask& mask, const Mask& selection)
 
 void transformMaskPart(LayerMask& mask, const Mask& selection, const Affine& m, Resample method)
 {
+    if (selection.empty()) transformMask(mask, m, method);
+    else moveMaskPart(mask, selection, [&](const Layer& l) { return transformedLayer(l, m, method); });
+}
+
+void moveMaskPart(LayerMask& mask, const Mask& selection, const std::function<Layer(const Layer&)>& map)
+{
     if (selection.empty()) {
-        transformMask(mask, m, method);
+        setMaskFromLayer(mask, map(maskAsLayer(mask)));
         return;
     }
-    Layer diff = maskAsLayer(mask);
-    const Layer part = maskPartAsLayer(mask, selection);
-    clearPixels(diff, selection.bounds().intersected(diff.bounds()), selection);
-    compositeOver(diff, transformedLayer(part, m, method));
-    diff.pixels.pruneEmpty();
-    setMaskFromLayer(mask, diff);
+    Layer lifted;
+    static_cast<Plane&>(lifted) = selectedPixels(mask, selection, selection.bounds());
+    Layer rest = maskAsLayer(mask);
+    clearPixels(rest, selection.bounds().intersected(rest.bounds()), selection);
+    setMaskFromLayer(mask, rest);
+    compositeOver(mask, map(lifted));
+    mask.pixels.pruneEmpty();
+    mask.pixels.packGray();
 }
 
 void compositeOver(Plane& dest, const Plane& source)

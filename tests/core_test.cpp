@@ -24561,6 +24561,19 @@ static void testMaskDensityFeather()
         transformMaskPart(m, Mask::rect(100, 100, {10, 10, 5, 10}), Affine::translation(0, 50), Resample::Bicubic);
         CHECK(m.value(12, 65) < 3 && m.value(12, 15) > 252);
         CHECK(m.value(17, 15) < 3 && m.value(17, 65) > 252); // la partie non sélectionnée reste
+        // Des valeurs par défaut seulement : elles recouvrent ce qui est peint, en 8, 16 et 32 bits (PhotoCraft #22382)
+        for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32})
+            for (const Resample method : {Resample::Nearest, Resample::Bicubic}) {
+                LayerMask c(255);
+                c.pixels.fillRect({10, 10, 10, 10}, {0, 0, 0, 255});
+                c.pixels.setColor(coverageColor(sample));
+                transformMaskPart(c, Mask::rect(300, 100, {270, 10, 5, 10}), Affine::translation(-260, 0), method);
+                CHECK(c.value(12, 15) > 252 && c.value(17, 15) < 3 && c.value(272, 15) > 252);
+                const LiftedPixels piece = liftSelection(c, Mask::rect(300, 100, {270, 10, 5, 10}), true, {}, {0, 0, 300, 100});
+                CHECK(!piece.bounds.empty());
+                placeLifted(c, piece, -255, 0);
+                CHECK(c.value(17, 15) > 252);
+            }
     }
 
     // Affichage du masque du calque actif : seul en gris, ou en surimpression rouge à 50 % sur les zones masquées

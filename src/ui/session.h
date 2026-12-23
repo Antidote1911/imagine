@@ -1164,7 +1164,15 @@ public:
     const std::vector<std::pair<int, int>>& transformingKnots() const { return floating_->knots; }
     bool transformingPath() const { return floating_ && floating_->ofPath(); }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
+    // Le masque de fusion se transforme seul : ciblé et délié ; lié, quand une sélection limite la transformation ou sur un
+    // calque de réglage sans autre calque ni masque vectoriel à emporter (PhotoCraft lone_target, #22382)
     bool maskTransformTarget() const;
+    // Un masque lié est refusé comme son calque quand la position de celui-ci est verrouillée ; un masque délié jamais
+    bool maskTransformLocked() const;
+    // Les calques et groupes qu'une transformation emporte : les choisis et ceux qui leur sont liés (PhotoCraft box_targets)
+    std::vector<int> transformBlocks() const;
+    // Le cadre de la boîte sur un masque : la sélection qui le limite, sinon son contenu (PhotoCraft target_frame)
+    QRect floatingBox() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline = false) const;
     int floatingTop() const; // le plus haut des calques en cours de transformation

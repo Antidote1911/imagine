@@ -2313,7 +2313,7 @@ QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)
         return tr("Impossible de déplacer la sélection : l'objet dynamique n'est pas directement modifiable.");
     if (targetLocked()) return tr("Impossible de déplacer la sélection : les pixels du calque sont verrouillés.");
     const img::Layer* layer = doc_.activeLayer();
-    if (!grayTarget() && layer && (layer->allLocks() & (img::LockPosition | img::LockAll)))
+    if (alphaTarget() < 0 && layer && (layer->allLocks() & (img::LockPosition | img::LockAll)))
         return tr("Impossible de déplacer la sélection : la position du calque est verrouillée.");
     // À la place des pixels : la couleur d'arrière-plan sur l'arrière-plan, son gris sur un masque ou une couche
     std::optional<img::Rgba8> hole;
@@ -4502,7 +4502,7 @@ void Session::turnLayer(img::Turn turn)
     }
     img::Layer* layer = doc_.activeLayer();
     const bool mask = maskTransformTarget();
-    if (!layer || (!limited && ((layer->group && !mask) || positionLockedByUser(*layer) || layer->pixelsLocked()))) return;
+    if (!layer || (!limited && (mask ? maskTransformLocked() : layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()))) return;
     if (mask || limited || (doc_.hasSelection() && !editingMask() && layer->hasPixels() && !layer->text && !layer->shape && !layer->adjustment)) {
         // Avec une sélection, seuls les pixels sélectionnés tournent, autour du centre de leur cadre (Photoshop) ;
         // la sélection les suit ; de plusieurs calques aussi (PhotoCraft)
@@ -5178,7 +5178,36 @@ static bool meetsLayersBelow(const img::Document& doc, int index)
 bool Session::maskTransformTarget() const
 {
     const img::Layer* l = doc_.activeLayer();
-    return l && l->mask && !editingFilterMask() && ((editingMask() && !l->mask->linked) || l->adjustment || l->filterLayer);
+    // Le masque d'une forme est toujours peint, mais il n'est la cible d'une transformation que choisi (PhotoCraft paint_target)
+    if (!l || !l->mask || editingFilterMask() || !(l->shape ? editingMask_ && alphaTarget() < 0 : editingMask())) return false;
+    if (!l->mask->linked) return true;
+    if (doc_.selectedLayers().size() > 1) return false; // plusieurs calques se transforment ensemble, masques liés compris
+    if (doc_.hasSelection()) return true;
+    // Un calque de réglage n'a que son masque, qui suit pourtant son masque vectoriel lié et ses calques liés (#22382)
+    return (l->adjustment || l->filterLayer) && !(l->vmask && l->vmask->linked) && transformBlocks().size() < 2;
+}
+
+bool Session::maskTransformLocked() const
+{
+    return maskTransformTarget() && doc_.activeLayer()->mask->linked && positionLockedByUser(*doc_.activeLayer());
+}
+
+QRect Session::floatingBox() const
+{
+    return floating_->maskOnly && !floating_->selection.empty() ? toQRect(floating_->selection.bounds()) : floating_->rect;
+}
+
+std::vector<int> Session::transformBlocks() const
+{
+    const std::vector<int> moved = movedBlocks();
+    std::vector<int> out;
+    for (int i : moved) {
+        bool carried = doc_.layer(i).background && !doc_.isSelected(i); // un lien n'emporte pas l'arrière-plan
+        for (int p = doc_.parentOf(i); p >= 0 && !carried; p = doc_.parentOf(p)) carried = std::ranges::find(moved, p) != moved.end();
+        if (!carried) out.push_back(i);
+    }
+    std::ranges::sort(out);
+    return out;
 }
 
 bool Session::beginTransform(bool outline, bool whole)
@@ -5203,7 +5232,8 @@ bool Session::beginTransform(bool outline, bool whole)
         if (const std::vector<int> many = transformMembers(); !many.empty()) return beginTransformMany(many, whole);
     img::Layer* layer = doc_.activeLayer();
     const bool mask = maskTransformTarget();
-    if (!layer || floating_ || (layer->group && !mask) || positionLockedByUser(*layer) || layer->pixelsLocked()) return false;
+    // Un masque délié se déplace sans son calque, donc malgré ses verrous ; lié, il en garde la place (#22382)
+    if (!layer || floating_ || (mask ? maskTransformLocked() : layer->group || positionLockedByUser(*layer) || layer->pixelsLocked())) return false;
     Floating f;
     f.layer = doc_.active();
     f.original = *layer;
@@ -5211,8 +5241,15 @@ bool Session::beginTransform(bool outline, bool whole)
     if (mask) {
         // La cible du panneau prime sur le tracé de la forme ou les enfants du groupe.
         // Le masque réel reste intact. Seule la copie servant à l'aperçu sera transformée.
-        f.source = f.selection.empty() ? img::maskAsLayer(*layer->mask) : img::maskPartAsLayer(*layer->mask, f.selection);
-        const img::Rect b = img::contentBounds(f.source);
+        f.source = img::maskAsLayer(*layer->mask);
+        // Ce qui est peint, ou toute la zone de travail ; d'une sélection sans rien de peint, elle-même (#22382)
+        img::Rect b = img::contentBounds(f.source);
+        if (b.empty()) b = doc_.bounds();
+        if (!f.selection.empty()) {
+            const img::Rect chosen = f.selection.bounds();
+            b = b.intersected(chosen);
+            if (b.empty()) b = doc_.bounds().intersected(chosen);
+        }
         if (b.empty()) return false;
         f.maskOnly = true;
         f.rect = toQRect(b);
@@ -5306,10 +5343,12 @@ bool Session::beginTransform(bool outline, bool whole)
 
 std::vector<int> Session::transformMembers() const
 {
-    if (editingMask() && (!activeIsGroup() || maskTransformTarget())) return {};
-    const std::vector<int> blocks = doc_.selectedBlocks();
-    const bool group = doc_.activeLayer() && doc_.activeLayer()->group;
-    if (blocks.size() < 2 && !group) return {};
+    if (maskTransformTarget()) return {};
+    const std::vector<int> blocks = transformBlocks();
+    const img::Layer* active = doc_.activeLayer();
+    // Un calque de réglage seul transforme ensemble ses deux masques liés
+    const bool masks = active && (active->adjustment || active->filterLayer) && active->mask && active->mask->linked && active->vmask && active->vmask->linked;
+    if (blocks.size() < 2 && !masks && !(active && active->group)) return {};
     std::vector<int> out;
     for (int b : blocks) {
         if (!doc_.layer(b).group) {
@@ -5331,7 +5370,7 @@ bool Session::limitedBySelection(int layer) const
     if (!doc_.hasSelection() || layer < 0 || layer >= doc_.layerCount()) return false;
     const img::Layer& l = doc_.layer(layer);
     if (l.group || l.text || l.shape || l.smart) return false;
-    const std::vector<int> blocks = doc_.selectedBlocks();
+    const std::vector<int> blocks = transformBlocks();
     return blocks.size() > 1 && std::ranges::find(blocks, layer) != blocks.end();
 }
 
@@ -5383,7 +5422,7 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole)
         f.fixedMask = f.fixedMask || fixedTransformMask(doc_, i);
     }
     // Un calque limité garde sa partie immobile dans la pile : l'aperçu la recompose
-    f.inPlace = !f.selection.empty() || std::ranges::any_of(doc_.selectedBlocks(), [&](int b) { return doc_.layer(b).group && meetsLayersBelow(doc_, b); });
+    f.inPlace = !f.selection.empty() || std::ranges::any_of(transformBlocks(), [&](int b) { return doc_.layer(b).group && meetsLayersBelow(doc_, b); });
     // L'aperçu : ces calques seuls, fusionnés (leurs groupes compris), sur du transparent
     img::Document only = doc_;
     for (int i = 0; i < only.layerCount(); ++i) {
@@ -5404,21 +5443,6 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole)
     return true;
 }
 
-namespace {
-// Partie sélectionnée d'un masque (tout le masque sans sélection) passée par une application de calque (affine,
-// perspective, déformation) ; le reste reste en place, la place quittée prend la valeur hors des tuiles (PhotoCraft)
-void mapMaskPart(img::LayerMask& m, const img::Mask& selection, const std::function<img::Layer(const img::Layer&)>& map)
-{
-    img::Layer diff = img::maskAsLayer(m);
-    const img::Layer part = selection.empty() ? diff : img::maskPartAsLayer(m, selection);
-    if (selection.empty()) diff.pixels.clear();
-    else img::clearPixels(diff, selection.bounds().intersected(diff.bounds()), selection);
-    img::compositeOver(diff, map(part));
-    diff.pixels.pruneEmpty();
-    img::setMaskFromLayer(m, diff);
-}
-} // namespace
-
 void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, const PartMaps& part, bool changed, const QString& name)
 {
     for (size_t k = 0; k < f.members.size(); ++k) doc_.layer(f.members[k]) = f.originals[k];
@@ -5435,7 +5459,7 @@ void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&
                 static_cast<img::Plane&>(l) = p->rest;
                 img::compositeOver(l, part.pixels(p->source));
             }
-            if (l.mask && (l.mask->linked || !l.hasPixels())) mapMaskPart(*l.mask, f.selection, part.mask);
+            if (l.mask && (l.mask->linked || !l.hasPixels())) img::moveMaskPart(*l.mask, f.selection, part.mask);
             if (l.vmask && l.vmask->linked) part.vector(l);
         }
         // La sélection suit une seule fois
@@ -5483,13 +5507,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
                 mask.x += static_cast<int>(dx);
                 mask.y += static_cast<int>(dy);
             } else img::setMaskFromLayer(mask, projectMask(f.source));
-        } else {
-            auto rest = img::maskAsLayer(mask);
-            img::clearPixels(rest, f.selection.bounds().intersected(rest.bounds()), f.selection);
-            img::compositeOver(rest, projectMask(f.source));
-            rest.pixels.pruneEmpty();
-            img::setMaskFromLayer(mask, rest);
-        }
+        } else img::moveMaskPart(mask, f.selection, projectMask);
         return preview;
     }
     // rest : le calque sans la partie choisie ; nul quand il se transforme entier
@@ -5507,7 +5525,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
                 img::compositeOver(layer, moved);
             }
         }
-        if (layer.mask && layer.mask->linked) mapMaskPart(*layer.mask, rest ? f.selection : img::Mask(), projectMask);
+        if (layer.mask && layer.mask->linked) img::moveMaskPart(*layer.mask, rest ? f.selection : img::Mask(), projectMask);
         if (layer.vmask && (!rest || !f.members.empty()) && (shape || layer.vmask->linked)) {
             if (warp) img::bendPath(layer.vmask->path, map);
             else img::mapVectorMask(*layer.vmask, map);
@@ -5689,7 +5707,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     img::Layer& layer = doc_.layer(f.layer);
     const QRect before = toQRect(layer.bounds()).united(f.rect);
     layer = f.original;
-    const auto projectPart = [&](img::LayerMask& m) { mapMaskPart(m, f.selection, [&](const img::Layer& l) { return img::projectedLayer(l, h, maskMethod); }); };
+    const auto projectPart = [&](img::LayerMask& m) { img::moveMaskPart(m, f.selection, [&](const img::Layer& l) { return img::projectedLayer(l, h, maskMethod); }); };
     if (f.maskOnly) {
         projectPart(*layer.mask);
         if (!f.selection.empty())
@@ -5785,7 +5803,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     img::Layer& layer = doc_.layer(f.layer);
     const QRect before = toQRect(layer.bounds()).united(f.rect);
     layer = f.original;
-    const auto warpPart = [&](img::LayerMask& m) { mapMaskPart(m, f.selection, [&](const img::Layer& l) { return img::warpedLayerMesh(l, w, method); }); };
+    const auto warpPart = [&](img::LayerMask& m) { img::moveMaskPart(m, f.selection, [&](const img::Layer& l) { return img::warpedLayerMesh(l, w, method); }); };
     if (f.maskOnly) {
         warpPart(*layer.mask);
         if (!f.selection.empty())
@@ -6403,7 +6421,8 @@ img::Plane* Session::paintTarget()
 void Session::setEditingMask(bool on)
 {
     if (editingFilterMask_) setEditingFilterMask(false);
-    on = (on || activeIsAdjustment()) && hasMask(); // un calque de réglage n'a que son masque
+    // Un calque de réglage n'a que son masque ; une forme a aussi son tracé, qu'une transformation peut viser
+    on = (on || (activeIsAdjustment() && !doc_.activeLayer()->shape)) && hasMask();
     // Clic sur la vignette du calque : le masque seul quitte l'écran (Photoshop)
     if (!on && doc_.maskView == 1) {
         doc_.maskView = 0;

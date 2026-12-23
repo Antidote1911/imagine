@@ -47,7 +47,8 @@ LiftedPixels liftSelection(const Plane& layer, const Mask& selection, bool dupli
     l.rest.y = layer.y;
     l.rest.pixels = layer.pixels;
     l.selection = selection;
-    l.bounds = selection.bounds().intersected(layer.bounds());
+    // Un masque ou une couche a une valeur partout : la sélection en soulève aussi la valeur par défaut
+    l.bounds = layer.pixels.fillValue().a ? selection.bounds() : selection.bounds().intersected(layer.bounds());
     if (l.bounds.empty()) return l;
     const Rect b = l.bounds;
     l.lifted = selectedPixels(layer, selection, b);

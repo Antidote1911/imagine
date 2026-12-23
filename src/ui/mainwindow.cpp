@@ -12904,9 +12904,10 @@ void MainWindow::startTransform(int mode)
     }
     // Un calque de forme se transforme par son tracé
     const img::Layer* active = c->session()->doc().activeLayer();
+    const bool freeMask = c->session()->maskTransformTarget() && !c->session()->maskTransformLocked(); // délié, il ignore les verrous du calque
     if (!c->isTransforming() && !(active && (active->shape || active->smart)) && !canPaint(c->session())) return;
     // Le verrou de position de l'utilisateur ; l'arrière-plan, lui, devient un calque à la validation
-    if (const img::Layer* l = c->session()->doc().activeLayer(); !c->isTransforming() && l && (l->allLocks() & (img::LockPosition | img::LockAll))) {
+    if (const img::Layer* l = c->session()->doc().activeLayer(); !c->isTransforming() && l && !freeMask && (l->allLocks() & (img::LockPosition | img::LockAll))) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : la position du calque « %1 » est verrouillée.").arg(QString::fromStdString(l->name)));
         return;
     }
@@ -13890,7 +13891,7 @@ void MainWindow::updateActions()
     // grisé ; masqué, la Transformation manuelle aussi. Une couche alpha, le masque rapide et le masque délié se
     // transforment à sa place
     if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && layer && layer->smart && !many && s->alphaTarget() < 0 && !s->inQuickMask() &&
-                                           !s->maskTransformTarget() && (!layer->visible || layer->positionLocked()))
+                                           (s->maskTransformTarget() ? s->maskTransformLocked() : !layer->visible || layer->positionLocked()))
         for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
                                "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit",

@@ -6265,7 +6265,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         const std::optional<QRect> frame = outline ? std::nullopt : session_->loneTextBox();
         if (!session_->beginTransform(outline, placement.has_value())) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
-        tools_->transform.start(placement.value_or(QRectF(frame.value_or(session_->floatingRect()))));
+        tools_->transform.start(placement.value_or(QRectF(frame.value_or(session_->floatingBox()))));
     }
     transformMode_ = mode;
     if (mode == TransformMode::Warp) tools_->transform.makeWarp();

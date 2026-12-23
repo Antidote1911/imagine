@@ -62,6 +62,9 @@ void transformMask(LayerMask& mask, const Affine& m, Resample method, const Rect
 // Seule la partie sélectionnée du masque se transforme ; le reste reste en place, et la place quittée prend la valeur
 // du masque hors de ses tuiles (règle de PhotoCraft)
 void transformMaskPart(LayerMask& mask, const Mask& selection, const Affine& m, Resample method);
+// La même chose par une application de calque quelconque. Tout ce que la sélection couvre part, les valeurs par défaut
+// comprises : une partie blanche posée sur du noir le recouvre (PhotoCraft split_gray_selected). Sans sélection, tout.
+void moveMaskPart(LayerMask& mask, const Mask& selection, const std::function<Layer(const Layer&)>& map);
 // Le masque d'écart (maskAsLayer) de la partie sélectionnée seulement
 Layer maskPartAsLayer(const LayerMask& mask, const Mask& selection);
 // Le masque vectoriel lié suit la transformation du calque

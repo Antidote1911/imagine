@@ -830,6 +830,12 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
             const int w = quarterTurn ? mb.h : mb.w, h = quarterTurn ? mb.w : mb.h;
             turnContent(d, mb, turn, mb.x + floorDiv(mb.w - w, 2), mb.y + floorDiv(mb.h - h, 2));
         });
+        if (about && layer.vmask && layer.vmask->linked) { // son masque vectoriel lié reste aligné sur lui
+            Layer path;
+            path.vmask = layer.vmask;
+            turnLayer(path, turn, about);
+            layer.vmask = std::move(path.vmask);
+        }
         return;
     }
     Rect b = about ? *about : contentBounds(layer);
