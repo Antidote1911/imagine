@@ -33625,12 +33625,18 @@ private slots:
                 else dlg->reject();
             });
         };
+        // Le choix d'une personne : la ligne change, puis la liste l'annonce
+        const auto custom = [&] {
+            const int row = grid->findData(-1);
+            grid->setCurrentIndex(row);
+            emit grid->activated(row);
+        };
         answer(false, 7, 7);
-        grid->setCurrentIndex(grid->findData(-1));
+        custom();
         QCOMPARE(t.warp->mesh->us.size(), size_t(2));
         QCOMPARE(grid->currentData().toInt(), 0);
         answer(true, 2, 6);
-        grid->setCurrentIndex(grid->findData(-1));
+        custom();
         QCOMPARE(t.warp->mesh->us.size(), size_t(3));
         QCOMPARE(t.warp->mesh->vs.size(), size_t(7));
         QCOMPARE(grid->currentData().toInt(), -1);
@@ -61842,11 +61848,13 @@ private slots:
         QCOMPARE(focused(), canvas);
         QTest::mouseClick(split, Qt::LeftButton);
         int asked = 0;
+        QPointer<QDialog> last; // une boîte qui se ferme reste un instant la fenêtre modale : ne la compter qu'une fois
         for (const bool ok : {false, true}) {
             QTimer answer; // la liste se referme par une boucle d'évènements : la boîte peut tarder
             connect(&answer, &QTimer::timeout, &w, [&, ok] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dlg || dlg->objectName() != QStringLiteral("warpCustomGridDialog")) return;
+                if (!dlg || dlg == last || dlg->objectName() != QStringLiteral("warpCustomGridDialog")) return;
+                last = dlg;
                 ++asked;
                 ok ? dlg->accept() : dlg->reject();
             });

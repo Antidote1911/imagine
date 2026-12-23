@@ -448,7 +448,6 @@ private:
     std::array<QToolButton*, 3> warpSplit_{}; // transversalement, verticalement, horizontalement
     QComboBox *warpGrid_ = nullptr, *warpStyle_ = nullptr;
     QToolButton* warpVertical_ = nullptr;
-    bool warpGridAsked_ = false; // la boîte de Personnalisé… vient de s'ouvrir pour ce choix
     QDoubleSpinBox *warpBend_ = nullptr, *warpH_ = nullptr, *warpV_ = nullptr;
     QCheckBox* cropDelete_ = nullptr;
     QComboBox *cropPreset_ = nullptr, *cropUnit_ = nullptr, *cropFill_ = nullptr;

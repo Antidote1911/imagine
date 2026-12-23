@@ -3187,21 +3187,12 @@ QWidget* OptionsBar::warpPage()
     l->addWidget(warpGrid_);
     connect(warpGrid_, &QComboBox::currentIndexChanged, this, [this] {
         if (syncing_) return;
-        if (warpGrid_->currentData().toInt() < 0) {
-            warpGridAsked_ = true; // le même choix émet ensuite activated : une seule boîte
-            openCustomWarpGrid();
-            QTimer::singleShot(0, this, [this] { warpGridAsked_ = false; });
-        } else {
-            emit warpGridRequested(warpGrid_->currentData().toInt());
-        }
+        if (warpGrid_->currentData().toInt() >= 0) emit warpGridRequested(warpGrid_->currentData().toInt());
     });
     connect(warpGrid_, &QComboBox::activated, this, [this, gridBox](int i) {
-        if (warpGridAsked_) return;
-        if (warpGrid_->itemData(i).toInt() >= 0) {
-            if (!gridBox->stepping()) emit warpPicked();
-        } else if (tools_->transform.warpGrid < 0) { // Personnalisé… choisi de nouveau
-            openCustomWarpGrid();
-        }
+        // Personnalisé… : tout choix passe par ici une seule fois, même celui de la ligne déjà montrée
+        if (warpGrid_->itemData(i).toInt() < 0) openCustomWarpGrid();
+        else if (!gridBox->stepping()) emit warpPicked();
     });
     l->addWidget(new QLabel(tr("Déformation :")));
     auto* styleBox = new PickBox;
