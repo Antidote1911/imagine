@@ -61,6 +61,10 @@ void blendRow(uint8_t* dst, const uint8_t* src, int n, uint8_t opacity, BlendMod
 // psblend::composite_fill)
 void blendRowFill(uint8_t* dst, const uint8_t* src, int n, uint8_t opacity, uint8_t fill, BlendMode mode, int x = 0, int y = 0);
 bool fillIsSpecial(BlendMode mode);
+// Un pixel source (prémultiplié) posé dans un des huit modes spéciaux avec leur règle de Fond : fill (entre 0 et 1) agit
+// dans le mélange au lieu d'atténuer le résultat ; keepAlpha : l'alpha du dessous reste, la couleur est celle que
+// prendrait un pixel opaque (Remplir et Contour de PhotoCraft, #27894)
+void blendPixelFill(uint8_t* dst, const uint8_t* src, float fill, BlendMode mode, bool keepAlpha);
 
 // Les modes qui demandent de la transparence ou de la couleur, refusés sur un masque de fusion (PhotoCraft).
 bool needsColorOrTransparency(BlendMode mode);

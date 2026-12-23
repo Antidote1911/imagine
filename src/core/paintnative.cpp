@@ -209,6 +209,29 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
     px[a] = o[3];
 }
 
+void paintPixelFill(const DocumentColor& c, float* px, const PaintColor& color, float fill, BlendMode mode, bool keepAlpha)
+{
+    const auto a = static_cast<size_t>(c.format.colors());
+    const float over = color.native[a], ab = px[a];
+    if (fill <= 0.f || over <= 0.f || (keepAlpha && ab <= 0.f)) return;
+    const PxF d = pixelToRgba(c.format, px, c.cmyk.get());
+    const Rgb cb{d[0], d[1], d[2]}, cs{color.rgba[0], color.rgba[1], color.rgba[2]};
+    const Rgb b = blendExactFill(mode, cb, cs, fill, {});
+    PxF o{0, 0, 0, ab};
+    if (keepAlpha) { // la couleur que prend un pixel opaque, sous l'alpha d'origine
+        for (size_t i = 0; i < 3; ++i) o[i] = (1.f - over) * cb[i] + over * b[i];
+    } else {
+        const float alone = over * fill;
+        o[3] = ab + (1.f - ab) * alone;
+        if (o[3] <= 0.f) return;
+        const float wb = ab * (1.f - over) / o[3], wbs = ab * over / o[3], ws = (1.f - ab) * alone / o[3];
+        for (size_t i = 0; i < 3; ++i) o[i] = wb * cb[i] + wbs * b[i] + ws * cs[i];
+    }
+    const PaintColor mixed = PaintColor::of(c, o);
+    std::copy_n(mixed.native.begin(), a, px);
+    px[a] = o[3];
+}
+
 NativeTileWriter::NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty) : c_(c)
 {
     std::shared_ptr<const NativePixels> now;

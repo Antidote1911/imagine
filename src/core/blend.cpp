@@ -295,6 +295,26 @@ bool fillIsSpecial(BlendMode m)
     }
 }
 
+namespace {
+
+// Le mélange au fond f : la source rapprochée de la couleur neutre du mode ; mélange maximal à part
+Rgb mixFill(BlendMode mode, const Rgb& cb, const Rgb& cs, float f)
+{
+    Rgb b;
+    if (mode == BlendMode::HardMix) {
+        for (int c = 0; c < 3; ++c) b[c] = std::clamp((cb[c] - f * (1 - cs[c])) / (1 - f), 0.0f, 1.0f);
+        return b;
+    }
+    const float neutral = mode == BlendMode::ColorBurn || mode == BlendMode::LinearBurn       ? 1.0f
+                          : mode == BlendMode::VividLight || mode == BlendMode::LinearLight ? 0.5f
+                                                                                            : 0.0f;
+    Rgb toward;
+    for (int c = 0; c < 3; ++c) toward[c] = neutral + (cs[c] - neutral) * f;
+    return mixRgb(mode, cb, toward);
+}
+
+} // namespace
+
 void blendRowFill(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, uint8_t fill, BlendMode mode, int x0, int y)
 {
     if (fill == 255 || !fillIsSpecial(mode)) {
@@ -313,22 +333,32 @@ void blendRowFill(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, uint8_t 
             cb[c] = ab > 0 ? d[c] / 255.0f / ab : 0;
             cs[c] = s[c] / 255.0f / sa;
         }
-        // Le mélange au fond f : la source rapprochée de la couleur neutre du mode ; mélange maximal à part
-        Rgb b;
-        if (mode == BlendMode::HardMix) {
-            for (int c = 0; c < 3; ++c) b[c] = std::clamp((cb[c] - f * (1 - cs[c])) / (1 - f), 0.0f, 1.0f);
-        } else {
-            const float neutral = mode == BlendMode::ColorBurn || mode == BlendMode::LinearBurn       ? 1.0f
-                                  : mode == BlendMode::VividLight || mode == BlendMode::LinearLight ? 0.5f
-                                                                                                    : 0.0f;
-            Rgb toward;
-            for (int c = 0; c < 3; ++c) toward[c] = neutral + (cs[c] - neutral) * f;
-            b = mixRgb(mode, cb, toward);
-        }
+        const Rgb b = mixFill(mode, cb, cs, f);
         const float wb = ab * (1 - over) / ao, wbs = ab * over / ao, ws = (1 - ab) * alone / ao;
         for (int c = 0; c < 3; ++c) d[c] = toByte((wb * cb[c] + wbs * b[c] + ws * cs[c]) * ao);
         d[3] = toByte(ao);
     }
+}
+
+void blendPixelFill(uint8_t* d, const uint8_t* s, float fill, BlendMode mode, bool keepAlpha)
+{
+    if (s[3] == 0 || fill <= 0 || (keepAlpha && d[3] == 0)) return;
+    const float ab = d[3] / 255.0f, over = s[3] / 255.0f;
+    Rgb cb, cs;
+    for (int c = 0; c < 3; ++c) {
+        cb[c] = ab > 0 ? d[c] / 255.0f / ab : 0;
+        cs[c] = s[c] / 255.0f / over;
+    }
+    const Rgb b = mixFill(mode, cb, cs, fill);
+    if (keepAlpha) { // la couleur que prend un pixel opaque, sous l'alpha d'origine
+        for (int c = 0; c < 3; ++c) d[c] = toByte(((1 - over) * cb[c] + over * b[c]) * ab);
+        return;
+    }
+    const float alone = over * fill, ao = ab + (1 - ab) * alone;
+    if (ao <= 0) return;
+    const float wb = ab * (1 - over) / ao, wbs = ab * over / ao, ws = (1 - ab) * alone / ao;
+    for (int c = 0; c < 3; ++c) d[c] = toByte((wb * cb[c] + wbs * b[c] + ws * cs[c]) * ao);
+    d[3] = toByte(ao);
 }
 
 } // namespace img

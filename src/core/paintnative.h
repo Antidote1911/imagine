@@ -32,6 +32,9 @@ struct PaintColor {
 };
 // src peint sur px (valeurs du document, alpha droit) à la couverture k ; Fondu se décide avant
 void paintPixel(const DocumentColor& c, float* px, const PaintColor& src, float k, BlendMode mode, bool keepAlpha, PaintMix mix);
+// Remplir et Contour dans un des huit modes à règle de Fond : fill (opacité × couverture, sous 1) entre dans le mélange ;
+// keepAlpha : l'alpha de px reste, la couleur est celle que prendrait un pixel opaque (PhotoCraft #27894)
+void paintPixelFill(const DocumentColor& c, float* px, const PaintColor& src, float fill, BlendMode mode, bool keepAlpha);
 // px va vers to (alpha compris), en prémultiplié
 void mixPixel(const DocumentColor& c, float* px, const float* to, float k);
 

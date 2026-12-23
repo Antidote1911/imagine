@@ -21,6 +21,9 @@ struct FillOptions {
     float opacity = 1;
     BlendMode mode = BlendMode::Normal;
     bool preserveTransparency = false; // « Conserver les zones transparentes »
+    // Remplir et Contour : dans les huit modes qui ont leur règle de Fond, l'opacité et la couverture de la sélection
+    // entrent dans le mélange, comme le Fond d'un calque, sauf en 32 bits (PhotoCraft #27894)
+    bool fillRule = false;
 };
 
 // Source d'un remplissage : écrit n pixels RGBA prémultipliés de la ligne y, à partir de l'abscisse x (document).

@@ -32057,6 +32057,141 @@ static void testExactGeometry()
     CHECK(near(exactAt(d.layer(0), d.color, 1, 1)[0], (.1001f + .9f) / 2) && near(exactAt(d.layer(0), d.color, 1, 1)[3], .2f));
 }
 
+// Remplir et Contour (FillOptions::fillRule) : les huit modes à règle de Fond prennent l'opacité et la couverture de la
+// sélection dans le mélange, en 8 et 16 bits ; les autres modes, la pleine force et le 32 bits gardent le mélange du
+// résultat avec le dessous. Valeurs mesurées reprises de PhotoCraft (#27894), pour la couleur 200, 90, 30.
+static void testFillRule()
+{
+    const Rgba8 color{200, 90, 30, 255};
+    const PixelFormat deep{ColorMode::Rgb, SampleType::U16}, real{ColorMode::Rgb, SampleType::F32};
+    // Le pixel du calque (niveaux de 8 bits, alpha droit) après le remplissage du gris base à l'alpha donné
+    const auto filled = [&](bool sixteen, float base, float alpha, BlendMode mode, float opacity, bool keep, const Mask& sel, bool rule = true) {
+        Document d = sixteen ? exactDocument(deep, {{base / 255, base / 255, base / 255, alpha}}) : Document(8, 8);
+        if (!sixteen) {
+            d.addLayer("c");
+            const auto v = static_cast<uint8_t>(std::lround(base)), a = static_cast<uint8_t>(std::lround(alpha * 255));
+            fillColor(d.layer(0), d.bounds(), {v, v, v, a}, {}, {});
+        }
+        FillOptions o;
+        o.mode = mode;
+        o.opacity = opacity;
+        o.preserveTransparency = keep;
+        o.fillRule = rule;
+        fillColor(d.layer(0), d.bounds(), color, sel, o);
+        std::array<float, 4> out{};
+        if (sixteen) {
+            const auto px = exactAt(d.layer(0), d.color, 3, 3);
+            out = {px[0] * 255, px[1] * 255, px[2] * 255, px[3]};
+        } else {
+            const Rgba8 px = d.layer(0).pixelAt(3, 3);
+            const float a = px.a / 255.f;
+            out = {a > 0 ? px.r / a : 0, a > 0 ? px.g / a : 0, a > 0 ? px.b / a : 0, a};
+        }
+        return out;
+    };
+    const auto close = [](const std::array<float, 4>& got, const std::array<float, 3>& want, float tol) {
+        return std::abs(got[0] - want[0]) <= tol && std::abs(got[1] - want[1]) <= tol && std::abs(got[2] - want[2]) <= tol;
+    };
+    struct Measured {
+        BlendMode mode;
+        float base;
+        std::array<float, 3> want;
+    };
+    // À 70 %, sur un gris opaque
+    const Measured seventy[] = {{BlendMode::Add, 128, {255, 191, 149}},       {BlendMode::ColorBurn, 128, {105, 22, 0}},
+                                {BlendMode::LinearBurn, 128, {89, 12, 0}},    {BlendMode::ColorDodge, 128, {255, 170, 139}},
+                                {BlendMode::VividLight, 128, {213, 95, 0}},   {BlendMode::LinearLight, 128, {229, 74, 0}},
+                                {BlendMode::HardMix, 128, {255, 43, 0}},      {BlendMode::Difference, 128, {12, 65, 107}},
+                                {BlendMode::ColorDodge, 60, {133, 80, 65}},   {BlendMode::HardMix, 60, {73, 0, 0}}};
+    for (const bool sixteen : {false, true})
+        for (const Measured& m : seventy)
+            for (const bool keep : {false, true}) {
+                const auto got = filled(sixteen, m.base, 1, m.mode, .7f, keep, {});
+                CHECK(close(got, m.want, 2) && got[3] == 1);
+            }
+    // Sans la règle (Pot de peinture, Remplir le tracé) : le résultat à pleine force, mélangé à 70 % avec le dessous
+    CHECK(close(filled(false, 128, 1, BlendMode::Difference, .7f, false, {}, false), {88.8f, 65, 107}, 2));
+    CHECK(close(filled(true, 128, 1, BlendMode::Difference, .7f, false, {}, false), {88.8f, 65, 107}, 1));
+    // Les autres modes et la pleine force ne changent pas avec la règle
+    for (const bool sixteen : {false, true}) {
+        for (const BlendMode mode : {BlendMode::Multiply, BlendMode::Screen, BlendMode::Overlay, BlendMode::Normal}) {
+            const auto with = filled(sixteen, 128, 1, mode, .7f, false, {}), without = filled(sixteen, 128, 1, mode, .7f, false, {}, false);
+            CHECK(with == without);
+        }
+        for (const BlendMode mode : {BlendMode::ColorBurn, BlendMode::HardMix, BlendMode::Difference, BlendMode::Add})
+            for (const bool keep : {false, true}) CHECK(filled(sixteen, 128, 1, mode, 1, keep, {}) == filled(sixteen, 128, 1, mode, 1, keep, {}, false));
+    }
+    // Sélection à moitié (128 sur 255), à 100 % puis à 70 % : la couverture entre dans le mélange avec l'opacité
+    std::vector<uint8_t> halfBytes(64, 128);
+    const Mask half = Mask::fromBytes(8, 8, halfBytes.data(), 8);
+    struct Soft {
+        BlendMode mode;
+        std::array<float, 3> full, seventy;
+    };
+    const Soft soft[] = {{BlendMode::ColorBurn, {112, 67, 27}, {118, 91, 71}},     {BlendMode::LinearBurn, {100, 45, 15}, {109, 70, 49}},
+                         {BlendMode::ColorDodge, {211, 155, 136}, {177, 146, 134}}, {BlendMode::Add, {228, 173, 143}, {199, 160, 139}},
+                         {BlendMode::VividLight, {179, 106, 49}, {160, 113, 81}},   {BlendMode::LinearLight, {200, 89, 29}, {178, 101, 58}},
+                         {BlendMode::HardMix, {201, 92, 32}, {168, 108, 76}},       {BlendMode::Difference, {28, 83, 113}, {57, 96, 117}},
+                         {BlendMode::Multiply, {114.2f, 86.6f, 71.5f}, {118.3f, 99, 88.4f}}};
+    for (const bool sixteen : {false, true})
+        for (const Soft& m : soft) {
+            CHECK(close(filled(sixteen, 128, 1, m.mode, 1, false, half), m.full, 2));
+            CHECK(close(filled(sixteen, 128, 1, m.mode, .7f, false, half), m.seventy, 2));
+        }
+    // Pixels transparents : la couleur à l'alpha de l'opacité ; conservés, ils restent vides, et un pixel à moitié
+    // transparent prend la couleur d'un pixel opaque sous son alpha
+    for (const BlendMode mode : {BlendMode::ColorBurn, BlendMode::LinearBurn, BlendMode::ColorDodge, BlendMode::Add, BlendMode::VividLight,
+                                 BlendMode::LinearLight, BlendMode::HardMix, BlendMode::Difference})
+        for (const bool sixteen : {false, true}) {
+            const float tol = sixteen ? .1f : 2;
+            const auto empty = filled(sixteen, 0, 0, mode, .7f, false, {});
+            CHECK(close(empty, {200, 90, 30}, tol) && std::abs(empty[3] - .7f) < 5e-3f);
+            CHECK(filled(sixteen, 0, 0, mode, .7f, true, {})[3] == 0);
+            const auto opaque = filled(sixteen, 128, 1, mode, .7f, true, {}), part = filled(sixteen, 128, .5f, mode, .7f, true, {});
+            CHECK(close(part, {opaque[0], opaque[1], opaque[2]}, sixteen ? .1f : 3) && std::abs(part[3] - .5f) < 5e-3f);
+        }
+    // Gris 128 à moitié transparent, à 70 % : ce que montre le calque sur du noir
+    const Measured over[] = {{BlendMode::ColorBurn, 128, {123, 43, 10}}, {BlendMode::ColorDodge, 128, {197, 117, 80}},
+                             {BlendMode::HardMix, 128, {197, 53, 10}}, {BlendMode::Difference, 128, {76, 64, 64}}};
+    for (const bool sixteen : {false, true})
+        for (const Measured& m : over) {
+            const auto got = filled(sixteen, m.base, .5f, m.mode, .7f, false, {});
+            CHECK(std::abs(got[3] - .85f) < .01f && close({got[0] * got[3], got[1] * got[3], got[2] * got[3], 1}, m.want, 2));
+        }
+    // En 32 bits, la règle ne s'applique pas : le résultat à pleine force reste mélangé avec le dessous
+    {
+        const auto run = [&](bool rule) {
+            Document d = exactDocument(real, {{.2f, .2f, .2f, 1}});
+            FillOptions o;
+            o.mode = BlendMode::Difference;
+            o.opacity = .7f;
+            o.fillRule = rule;
+            fillColor(d.layer(0), d.bounds(), color, {}, o);
+            return exactAt(d.layer(0), d.color, 3, 3);
+        };
+        CHECK(run(true) == run(false));
+    }
+    // Une couche alpha à 128, remplie en Différence à 60 % avec le gris 147 : 40
+    {
+        Plane channel;
+        channel.pixels.setColor(coverageColor(SampleType::U16));
+        const std::vector<float> px(64 * 2, 1.f);
+        std::vector<float> start(64 * 2);
+        for (size_t i = 0; i < 64; ++i) start[i * 2] = 128 / 255.f, start[i * 2 + 1] = 1;
+        writeNative(channel.pixels, *coverageColor(SampleType::U16), {0, 0, 8, 8}, start.data());
+        FillOptions o;
+        o.mode = BlendMode::Difference;
+        o.opacity = .6f;
+        o.fillRule = true;
+        fillColor(channel, {0, 0, 8, 8}, {147, 147, 147, 255}, {}, o);
+        CHECK(std::abs(exactAt(channel, *coverageColor(SampleType::U16), 3, 3)[0] * 255 - 40) <= 2);
+        Plane mask8; // masque de 8 bits : le gris dans les trois couches
+        fillColor(mask8, {0, 0, 8, 8}, {128, 128, 128, 255}, {}, {});
+        fillColor(mask8, {0, 0, 8, 8}, {147, 147, 147, 255}, {}, o);
+        CHECK(std::abs(mask8.pixelAt(3, 3).r - 40) <= 2 && mask8.pixelAt(3, 3).a == 255);
+    }
+}
+
 // Remplir, dégradé, effacer, atténuer, gomme magique, pinceau et gomme sur les valeurs exactes
 static void testExactPaint()
 {
@@ -33104,6 +33239,7 @@ int main()
     testToneSpaceCommands();
     testExactAdjustments();
     testExactGeometry();
+    testFillRule();
     testExactPaint();
     testExactMasks();
     testColorModes();

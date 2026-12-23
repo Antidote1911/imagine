@@ -1465,6 +1465,7 @@ bool Session::stroke(int width, int location, const img::ToolColor& color, const
     const img::Mask edge = doc_.hasSelection() ? doc_.selection() : img::selectionFromLayer(*doc_.activeLayer(), doc_.width(), doc_.height());
     const img::Mask band = img::strokeBand(edge, width, location);
     img::FillOptions o = options;
+    o.fillRule = true;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), band, o), tr("Contour"));
@@ -3359,6 +3360,7 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return false;
     img::FillOptions o = options;
+    o.fillRule = true;
     if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     if (pattern) return painted(img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget()), label);
@@ -3420,6 +3422,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
         return tr("Remplir avec l'historique demande une source dans le mode colorimétrique et la profondeur du document : choisissez-en une "
                   "dans le panneau Historique.");
     img::FillOptions o = options;
+    o.fillRule = true;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     // Ce que la cible était dans la source : couche alpha, masque filtrant, masque de fusion ou pixels du calque

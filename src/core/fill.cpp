@@ -45,11 +45,18 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
     const bool masked = !selection.empty();
     const size_t n = static_cast<size_t>(area.w);
     std::vector<uint8_t> src(n * 4), sel(n), saved(static_cast<size_t>(kTile) * 4);
+    // Règle de Fond : la force de chaque pixel (opacité × sélection) entre dans le mélange ; à pleine force, rien ne change
+    const bool inBlend = o.fillRule && fillIsSpecial(o.mode);
+    std::vector<uint8_t> whole(inBlend ? n * 4 : 0);
+    std::vector<float> force(inBlend ? n : 0, std::clamp(o.opacity, 0.0f, 1.0f));
 
     for (int y = area.y; y < area.bottom(); ++y) {
         source(y, area.x, area.w, src.data());
+        if (inBlend) whole = src;
         if (masked) {
             selection.readRow(y, area.x, area.w, sel.data());
+            if (inBlend)
+                for (size_t i = 0; i < n; ++i) force[i] = std::clamp(o.opacity, 0.0f, 1.0f) * static_cast<float>(sel[i]) / 255.0f;
             for (size_t i = 0; i < n; ++i) {
                 if (sel[i] == 255) continue;
                 uint8_t* p = src.data() + i * 4;
@@ -85,6 +92,26 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
             if (!any) continue;
             if (o.preserveTransparency && !layer.pixels.tile(tx, ty)) continue; // rien à conserver : tout est transparent
             uint8_t* dst = layer.pixels.writable(tx, ty).at(a - tx * kTile, ly - ty * kTile);
+            if (inBlend && std::any_of(force.begin() + (a - lx0), force.begin() + (b - lx0), [](float k) { return k < 1; })) {
+                for (int i = 0; i < b - a; ++i) {
+                    const size_t at = static_cast<size_t>(a - lx0 + i);
+                    uint8_t* p = dst + i * 4;
+                    const uint8_t* from = whole.data() + at * 4;
+                    if (force[at] < 1) {
+                        blendPixelFill(p, from, force[at], mode, o.preserveTransparency);
+                        continue;
+                    }
+                    // Pleine force : la fusion ordinaire, et l'alpha d'origine s'il est conservé
+                    uint8_t was[4];
+                    std::memcpy(was, p, 4);
+                    if (o.preserveTransparency && !was[3]) continue;
+                    blendRow(p, from, 1, 255, mode, a + layer.x + i, y);
+                    if (!o.preserveTransparency || p[3] == was[3]) continue;
+                    for (int c = 0; c < 3; ++c) p[c] = static_cast<uint8_t>(std::min<unsigned>(was[3], (p[c] * was[3] + p[3] / 2u) / p[3]));
+                    p[3] = was[3];
+                }
+                continue;
+            }
             if (!o.preserveTransparency) {
                 blendRow(dst, s, b - a, strength, mode, a + layer.x, y);
                 continue;
@@ -117,6 +144,7 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
     const Rect local = area.translated(-layer.x, -layer.y);
     const auto n = static_cast<size_t>(c->format.channels());
     const bool dissolve = o.mode == BlendMode::Dissolve;
+    const bool inBlend = o.fillRule && mix == PaintMix::Fill && fillIsSpecial(o.mode) && c->format.sample != SampleType::F32;
     // Une couleur opaque qui remplace tout : les tuiles entières en partagent une seule
     std::shared_ptr<Tile> whole;
     if (solid && o.mode == BlendMode::Normal && opacity >= 1 && !o.preserveTransparency && solid->rgba[3] >= 1) {
@@ -164,7 +192,8 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
                 }
                 if (k <= 0 || s.rgba[3] <= 0) continue;
                 for (size_t i = 0; i < n; ++i) px[i] = readSample(p, c->format.sample, static_cast<int>(i));
-                paintPixel(*c, px.data(), s, k, o.mode, o.preserveTransparency, mix);
+                if (inBlend && k < 1) paintPixelFill(*c, px.data(), s, k, o.mode, o.preserveTransparency);
+                else paintPixel(*c, px.data(), s, k, o.mode, o.preserveTransparency, mix);
                 for (size_t i = 0; i < n; ++i) writeSample(p, c->format.sample, static_cast<int>(i), px[i]);
                 any = true;
             }
