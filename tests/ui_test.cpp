@@ -41529,6 +41529,18 @@ private slots:
         canvas->commitText();
         w.setTool(Tool::Move);
         QVERIFY(shown());
+        // Avec un outil de masque de texte sans saisie aussi : ses réglages, comme la barre d'options, sont ceux du calque
+        for (const Tool t : {Tool::HorizontalTypeMask, Tool::VerticalTypeMask}) {
+            w.setTool(t);
+            QTRY_VERIFY(shown());
+            auto* corps = w.typeTaskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("typeTaskBarSize"));
+            const double old = s->doc().layer(at).text->size;
+            QCOMPARE(corps->value(), old);
+            corps->setValue(old + 4);
+            QCOMPARE(s->doc().layer(at).text->size, float(old + 4));
+            QVERIFY(w.typeTaskBar()->findChild<QToolButton*>(QStringLiteral("typeTaskBarColor"))->isEnabled());
+            corps->setValue(old);
+        }
         // Une sélection ne la remplace pas ; Recadrage, deux calques choisis ou la bascule décochée, si
         s->selectMask(img::Mask::rect(400, 300, {10, 10, 50, 50}), QStringLiteral("Rectangle"));
         QTRY_VERIFY(shown());

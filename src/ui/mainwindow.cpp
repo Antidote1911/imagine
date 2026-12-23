@@ -10871,8 +10871,7 @@ void MainWindow::updateTaskBar()
             if (sl->stroke)
                 build += QStringLiteral(" s%1 %2 %3 %4 %5").arg(sl->stroke->color[0]).arg(sl->stroke->color[1]).arg(sl->stroke->color[2]).arg(sl->stroke->width).arg(sl->stroke->dashes.size());
         } else if (const int typed = c->isEditingText() ? c->textEditContext().second
-                                     : d.selectedLayers().size() == 1 && d.activeLayer() && d.activeLayer()->text && !ToolState::typeMaskTool(tools_.tool) ? d.active()
-                                                                                                                                                         : -2;
+                                     : d.selectedLayers().size() == 1 && d.activeLayer() && d.activeLayer()->text ? d.active() : -2;
                    c->isEditingText() || typed >= 0) {
             // Le texte en saisie, ou un calque de texte choisi seul avec tout autre outil que Recadrage : sous le texte, alignée
             // sur son bord gauche, à la même place dans les deux cas (PhotoCraft)

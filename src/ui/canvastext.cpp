@@ -965,7 +965,7 @@ bool CanvasWidget::textTarget() const
 {
     if (text_) return true;
     const img::Layer* l = session_->doc().activeLayer();
-    return l && l->text && !ToolState::typeMaskTool(tools_->tool);
+    return l && l->text; // avec tout outil, un masque de texte compris (PhotoCraft)
 }
 
 const img::Layer* CanvasWidget::newTextModel() const
