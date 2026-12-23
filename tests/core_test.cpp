@@ -11805,6 +11805,57 @@ static void testSpecialLayerFill()
     }
 }
 
+// Le cadre d'une forme à contour : celui de la même forme sans contour, à la profondeur du document (PhotoCraft #28922)
+static void testStrokedPathFrame()
+{
+    const Rect canvas{0, 0, 200, 200};
+    const auto shape = [](std::vector<PathPoint> pts, bool closed, float width) {
+        Layer l;
+        l.shape = true;
+        l.fill = std::make_shared<const FillContent>();
+        Subpath sp;
+        sp.closed = closed;
+        for (const PathPoint& p : pts) sp.knots.push_back({p, p, p});
+        l.vmask = VectorMask{};
+        l.vmask->path.subpaths.push_back(sp);
+        if (width > 0) {
+            l.stroke = ShapeStroke{};
+            l.stroke->width = width;
+            l.stroke->align = StrokeAlign::Center;
+        }
+        return l;
+    };
+    const std::vector<PathPoint> box{{100, 60}, {150, 60}, {150, 90}, {100, 90}};
+    const Layer stroked = shape(box, true, 20);
+    CHECK(shapeFrame(shape(box, true, 0), SampleType::U8, canvas) == (Rect{100, 60, 50, 30}));
+    CHECK(shapeFrame(stroked, SampleType::U8, canvas) == (Rect{90, 50, 70, 50}));
+    CHECK(strokedPathFrame(stroked, SampleType::U8, canvas) == (Rect{100, 60, 50, 30}));
+    CHECK(!strokedPathFrame(shape(box, true, 0), SampleType::U8, canvas));
+    // Sa pointe très fine compte en 32 bits et disparaît en 8 bits
+    const std::vector<PathPoint> spike{{100, 20}, {100.2, 180}, {100, 180}};
+    int top[3], i = 0;
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const Rect plain = shapeFrame(shape(spike, true, 0), sample, canvas);
+        CHECK(strokedPathFrame(shape(spike, true, 20), sample, canvas) == plain);
+        top[i++] = plain.y;
+    }
+    CHECK(top[2] < top[0]);
+    // Sans cadre : un tracé sans surface, inversé, ou un contour invisible ; une lamelle ou une courbe en a un
+    CHECK(!strokedPathFrame(shape({{10, 10}, {150, 80}}, false, 4), SampleType::U8, canvas));
+    CHECK(!strokedPathFrame(shape({{10, 10}, {80, 45}, {150, 80}}, true, 4), SampleType::U8, canvas));
+    CHECK(strokedPathFrame(shape({{10, 10}, {80, 46}, {150, 80}}, true, 4), SampleType::U8, canvas).has_value());
+    Layer curve = shape({{10, 10}, {150, 80}}, false, 4);
+    curve.vmask->path.subpaths[0].knots[0].out.y += 60;
+    CHECK(strokedPathFrame(curve, SampleType::U8, canvas).has_value());
+    Layer other = stroked;
+    other.vmask->inverted = true;
+    CHECK(!strokedPathFrame(other, SampleType::U8, canvas));
+    CHECK(shapeFrame(other, SampleType::U8, canvas) == canvas);
+    other = stroked;
+    other.stroke->opacity = 0;
+    CHECK(!strokedPathFrame(other, SampleType::U8, canvas));
+}
+
 static void testAlignShapeEdges()
 {
     Layer l;
@@ -36339,6 +36390,7 @@ int main()
     testShapeStroke();
     testCompoundStroke();
     testAlignShapeEdges();
+    testStrokedPathFrame();
     testShapeStroke8();
     testLinearToolGradient();
     testGradientToolRules();

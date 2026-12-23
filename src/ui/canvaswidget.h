@@ -36,6 +36,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 class GlView;
@@ -532,7 +533,20 @@ private:
     std::vector<int> movedLayers() const; // ceux que le geste déplace, le contenu des groupes et les calques liés compris
     std::vector<img::Rect> sliceTargets() const; // les tranches qui attirent l'outil actif (PhotoCraft #27954, #27955)
     int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même
-    img::Rect moveBounds_;    // contenu du calque déplacé, à l'appui
+    img::Rect moveBounds_;    // contenu des calques déplacés, à l'appui, tel qu'il s'aimante
+    img::Rect moveShown_;     // le même tel qu'il se montre, contour des formes compris : les distances d'une copie (Alt)
+    // Cadres d'une forme, gardés tant qu'elle ne change pas
+    struct ShapeFrames {
+        bool valid = false;
+        img::VectorMask mask;
+        std::optional<img::ShapeStroke> stroke;
+        bool aligned = false, filled = false;
+        img::SampleType sample{};
+        img::Rect canvas, shown, snaps;
+    };
+    mutable std::unordered_map<uint64_t, ShapeFrames> shapeFrames_;
+    img::Rect snapBounds(const img::Layer& l, bool shown = false) const;
+    img::Rect movedBounds(bool shown) const;
     // Pinceau de réglage : le calque à peindre (celui de réglage actif du même réglage, ou un nouveau), ses couleurs ;
     // faux si le réglage n'est pas fait. finishAdjustObject : « Choisir un objet » au relâchement
     bool adjustmentBrushPrepare();
@@ -673,7 +687,19 @@ private:
     void paintGrid(QPainter& p, const QRect& exposed);
     void paintPixelGrid(QPainter& p, const QRect& exposed);
 public:
-    std::vector<QLineF> smartDistances() const;
+    // Ce que montrent les repères commentés autour des distances : leurs traits, le cadre commun des calques choisis et
+    // celui de ce qui est mesuré (vides : rien)
+    struct SmartMeasure {
+        std::vector<QLineF> lines;
+        std::vector<QLineF> dots; // prolongements en pointillé
+        QRectF selected;
+        std::vector<QRectF> outlines;
+        bool toCanvas = false;
+    };
+    SmartMeasure smartMeasure() const;
+    std::vector<QLineF> smartDistances() const { return smartMeasure().lines; }
+    // L'étiquette d'une distance, dans l'unité des règles, écrite comme la région du système (PhotoCraft #28935)
+    QString smartLabel(QLineF gap) const { return rulerLength(gap.length(), gap.dy() != 0, 0); }
     const std::vector<QLineF>& smartGaps() const { return smartGaps_; }
     const std::vector<QLineF>& smartGuides() const { return smartGuides_; } // pour les tests
 private:
@@ -1445,6 +1471,7 @@ private:
     img::Mask outlineStart_; // sélection au début du déplacement de son contour
     bool outlineTool() const;
     bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
+    bool moveDuplicated_ = false;   // ce déplacement a déjà copié les calques
     bool overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const; // l'appui y déplacerait le contour
     bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement
     bool movePicked_ = false;       // la Sélection automatique a changé le calque actif à l'appui

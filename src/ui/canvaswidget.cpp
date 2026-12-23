@@ -3065,6 +3065,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     }
     moved_ = {};
     moveCopies_ = mods & Qt::AltModifier;
+    moveDuplicated_ = false;
     // Une pièce qui flotte peut être sortie tout entière du document : il n'y a alors plus de sélection
     if (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels())) {
         // Avec une sélection : ses pixels se déplacent (Alt : dupliqués), comme dans Photoshop. Ceux qui flottent encore
@@ -3084,12 +3085,8 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     }
     duplicatePending_ = mods & Qt::AltModifier;
     snapSkipLayer_ = session_->doc().active();
-    moveBounds_ = {};
-    for (int k = session_->doc().subtreeStart(snapSkipLayer_); k <= snapSkipLayer_; ++k)
-        if (!session_->doc().layer(k).group) {
-            const img::Rect b = img::contentBounds(session_->doc().layer(k));
-            if (!b.empty()) moveBounds_ = moveBounds_.empty() ? b : moveBounds_.united(b);
-        }
+    moveBounds_ = movedBounds(false);
+    moveShown_ = movedBounds(true);
     drag_ = Drag::MoveLayer;
     return;
 }
@@ -5013,7 +5010,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         // Alt : le calque est dupliqué dès que le pointeur a bougé de 2 points, et la copie se déplace
         if (duplicatePending_ && QLineF(pos, fromDoc(pressDoc_)).length() >= 2.0) {
             duplicatePending_ = false;
-            if (session_->duplicateForMove()) snapSkipLayer_ = session_->doc().active();
+            if (session_->duplicateForMove()) {
+                snapSkipLayer_ = session_->doc().active();
+                moveDuplicated_ = true;
+            }
         }
         if (drag_ == Drag::MoveOutline) session_->moveOutlineTo(outlineStart_, total.x(), total.y());
         else if (drag_ == Drag::MoveSelected) session_->moveSelectedTo(total.x(), total.y());
@@ -5147,9 +5147,10 @@ void CanvasWidget::pointerRelease()
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
-    if (!smartGuides_.empty() || !smartGaps_.empty()) {
+    if (!smartGuides_.empty() || !smartGaps_.empty() || moveDuplicated_) {
         smartGuides_.clear();
         smartGaps_.clear();
+        moveDuplicated_ = false;
         update();
     }
     if (drag_ == Drag::EditBox) {

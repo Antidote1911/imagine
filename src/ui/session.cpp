@@ -3165,6 +3165,7 @@ QRect Session::layerOutline(int i) const
     }
     if (l.filterLayer || l.isAdjustment()) return {};
     if (l.fill && !l.shape) return docRect();
+    if (l.shape && l.vmask) return toQRect(img::shapeFrame(l, doc_.color.format.sample, doc_.bounds())); // une forme n'a pas de pixels
     return toQRect(img::contentBounds(l));
 }
 

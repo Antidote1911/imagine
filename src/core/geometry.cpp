@@ -15,6 +15,7 @@
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <type_traits>
@@ -532,6 +533,106 @@ Image<typename K::T> resampled(const K& kind, const Plane& source, Rect& at, Rec
 }
 
 } // namespace
+
+namespace {
+
+// Les bords de r jusqu'aux pixels peints : des bandes de plus en plus épaisses depuis chaque bord (PhotoCraft trim_to_painted)
+Rect trimToPainted(Rect r, const std::function<std::vector<uint8_t>(Rect)>& painted)
+{
+    for (int side = 0; side < 4; ++side)
+        for (int t = 1; !r.empty(); t *= 2) {
+            Rect s = r;
+            if (side == 0) s.h = std::min(t, r.h);
+            else if (side == 1) s.h = std::min(t, r.h), s.y = r.bottom() - s.h;
+            else if (side == 2) s.w = std::min(t, r.w);
+            else s.w = std::min(t, r.w), s.x = r.right() - s.w;
+            const std::vector<uint8_t> on = painted(s);
+            int x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
+            for (int y = 0; y < s.h; ++y)
+                for (int x = 0; x < s.w; ++x)
+                    if (on[static_cast<size_t>(y) * static_cast<size_t>(s.w) + static_cast<size_t>(x)])
+                        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+            const bool found = x1 >= 0;
+            const int right = r.right(), bottom = r.bottom();
+            if (side == 0) r.y = found ? s.y + y0 : s.bottom(), r.h = bottom - r.y;
+            else if (side == 1) r.h = (found ? s.y + y1 + 1 : s.y) - r.y;
+            else if (side == 2) r.x = found ? s.x + x0 : s.right(), r.w = right - r.x;
+            else r.w = (found ? s.x + x1 + 1 : s.x) - r.x;
+            if (found) break;
+        }
+    return r.empty() ? Rect{} : r;
+}
+
+Rect vectorFrame(const Path& path, const ShapeStroke* stroke, bool fill, SampleType sample, Rect canvas)
+{
+    const auto b = path.controlBounds();
+    if (!b) return {};
+    const double reach = stroke ? strokeReach(*stroke) : 0;
+    const auto at = [](double v) { return static_cast<int>(std::clamp(v, -1e8, 1e8)); };
+    const int x0 = at(std::floor((*b)[0] - reach)) - 1, y0 = at(std::floor((*b)[1] - reach)) - 1;
+    const Rect r = Rect{x0, y0, at(std::ceil((*b)[2] + reach)) + 1 - x0, at(std::ceil((*b)[3] + reach)) + 1 - y0}.intersected(canvas);
+    VectorMask mask;
+    mask.path = path;
+    const float least = sample == SampleType::U8 ? 0.5f / 255 : sample == SampleType::U16 ? 0.5f / 65535 : 0.f;
+    return trimToPainted(r, [&](Rect strip) {
+        std::vector<uint8_t> on(static_cast<size_t>(strip.w) * static_cast<size_t>(strip.h));
+        if (fill && sample == SampleType::U8) on = vectorMaskCoverage(mask, strip);
+        else if (fill) {
+            const std::vector<float> cov = vectorMaskCoverageExact(mask, strip);
+            for (size_t i = 0; i < on.size(); ++i) on[i] = cov[i] > 0 && cov[i] >= least;
+        }
+        if (stroke) {
+            const std::vector<float> cov = sample == SampleType::U8 ? strokeCoverage8(path, *stroke, strip) : strokeCoverage(path, *stroke, strip);
+            for (size_t i = 0; i < on.size(); ++i) on[i] = on[i] || (cov[i] * stroke->opacity > 0 && cov[i] * stroke->opacity >= least);
+        }
+        return on;
+    });
+}
+
+// Tous les points et tangentes sur une même droite : le fond n'a pas de surface
+bool isStraight(const Subpath& sp)
+{
+    if (sp.knots.empty()) return true;
+    const PathPoint start = sp.knots.front().anchor;
+    PathPoint far{0, 0};
+    const auto each = [&](const auto& f) {
+        for (const Knot& k : sp.knots)
+            for (const PathPoint& p : {k.anchor, k.in, k.out}) f(p.x - start.x, p.y - start.y);
+    };
+    each([&](double x, double y) {
+        if (std::hypot(x, y) > std::hypot(far.x, far.y)) far = {x, y};
+    });
+    const double length = std::hypot(far.x, far.y);
+    bool straight = true;
+    each([&](double x, double y) { straight = straight && std::abs(x * far.y - y * far.x) <= 1e-6 * length; }); // au millionième de pixel
+    return straight;
+}
+
+const ShapeStroke* visibleStroke(const Layer& l)
+{
+    return l.stroke && l.stroke->width > 0 && l.stroke->opacity > 0 ? &*l.stroke : nullptr;
+}
+
+} // namespace
+
+Rect shapeFrame(const Layer& layer, SampleType sample, Rect canvas)
+{
+    if (!layer.shape || !layer.vmask) return {};
+    const VectorMask& mask = *layer.vmask;
+    // Un tracé inversé couvre toute la zone, sauf adouci : son cadre est alors celui de son propre tracé
+    if (layer.fill && (!mask.enabled || (mask.inverted && mask.density >= 1 && mask.feather <= 0))) return canvas;
+    const auto aligned = alignedShapeMask(layer);
+    return vectorFrame(aligned ? aligned->path : mask.path, visibleStroke(layer), layer.fill != nullptr, sample, canvas);
+}
+
+std::optional<Rect> strokedPathFrame(const Layer& layer, SampleType sample, Rect canvas)
+{
+    if (!layer.shape || !layer.vmask || !visibleStroke(layer) || layer.vmask->inverted || !layer.vmask->enabled) return std::nullopt;
+    if (std::all_of(layer.vmask->path.subpaths.begin(), layer.vmask->path.subpaths.end(), isStraight)) return std::nullopt;
+    const auto aligned = alignedShapeMask(layer);
+    const Rect r = vectorFrame(aligned ? aligned->path : layer.vmask->path, nullptr, true, sample, canvas);
+    return r.empty() ? std::nullopt : std::optional(r);
+}
 
 Rect contentBounds(const Plane& layer)
 {

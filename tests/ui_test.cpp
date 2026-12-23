@@ -14876,7 +14876,7 @@ private slots:
         s->combineSelection(img::Mask::rect(400, 300, {200, 140, 40, 40}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
         w.setTool(Tool::Move);
         drag(at(220, 160), at(70, 160));
-        QVERIFY(vertical(50));
+        QVERIFY(!vertical(50)); // des pixels sélectionnés n'ont pas d'autre calque pour cible (PhotoCraft #28927)
         release(at(70, 160));
         QCOMPARE(s->doc().activeLayer()->pixelAt(70, 160).r, 255);
         s->deselect();
@@ -15230,9 +15230,12 @@ private slots:
         hover(105, 150);
         QVERIFY(c->smartDistances().empty());
         hover(325, 150);
-        QCOMPARE(c->smartDistances(), std::vector<QLineF>({{170, 152.5, 310, 152.5}}));
+        // Des calques en regard : l'écart, et ceux des bords de même côté, prolongés en pointillé
+        QCOMPARE(c->smartDistances(), std::vector<QLineF>({{170, 152.5, 310, 152.5}, {130, 125, 130, 130}, {130, 175, 130, 190}}));
+        QCOMPARE(c->smartMeasure().dots, std::vector<QLineF>({{310, 130, 90, 130}, {310, 190, 90, 190}}));
         hover(350, 280);
-        QCOMPARE(c->smartDistances(), std::vector<QLineF>({{170, 175, 330, 175}, {330, 175, 330, 260}}));
+        QCOMPARE(c->smartDistances(), std::vector<QLineF>({{170, 150, 330, 150}, {130, 175, 130, 260}}));
+        QCOMPARE(c->smartMeasure().dots, std::vector<QLineF>({{330, 260, 330, 125}, {330, 260, 90, 260}}));
         if (!out.isEmpty()) canvasView(c).save(out + QStringLiteral("/distances.png"));
         QTest::keyRelease(c, Qt::Key_Control);
         QVERIFY(c->smartDistances().empty());
@@ -15296,6 +15299,224 @@ private slots:
         QVERIFY(s->doc().activeLayer()->group);
         QCOMPARE(hover(200, 200), both);
         QVERIFY(hover(725, 125).empty());
+    }
+
+private:
+    // 1000 × 800 à 100 %, outil Déplacement sans Sélection auto, et de quoi glisser dans le document
+    struct MoveBench {
+        MainWindow w;
+        CanvasWidget* c = nullptr;
+        Session* s = nullptr;
+        bool open()
+        {
+            w.resize(1700, 1150);
+            w.show();
+            if (!QTest::qWaitForWindowExposed(&w)) return false;
+            c = w.newDocument(1000, 800, true);
+            if (!QTest::qWaitFor([&] { return c->width() > 1000 && c->height() > 800; })) return false;
+            c->zoomTo(1., QRectF(c->rect()).center());
+            s = c->session();
+            w.setTool(Tool::Move);
+            w.tools().move.autoSelect = false;
+            return true;
+        }
+        int box(int x, int y, int width, int height)
+        {
+            QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(QColor(48, 101, 205));
+            s->pasteImage(image, QPoint(x, y));
+            return s->doc().active();
+        }
+        int rectangle(double x, double y, double width, double height, float stroke, bool filled = true, bool line = false)
+        {
+            img::Subpath sp;
+            sp.closed = !line;
+            const auto pts = line ? std::vector<img::PathPoint>{{x, y}, {x + width, y}}
+                                  : std::vector<img::PathPoint>{{x, y}, {x + width, y}, {x + width, y + height}, {x, y + height}};
+            for (const auto& p : pts) sp.knots.push_back({p, p, p});
+            img::Path path;
+            path.subpaths.push_back(sp);
+            std::optional<img::ShapeStroke> st;
+            if (stroke > 0) {
+                st.emplace();
+                st->width = stroke;
+                st->align = img::StrokeAlign::Center;
+            }
+            const int i = s->newShapeLayer(path, {90, 90, 90, 255}, QStringLiteral("Rectangle"), st);
+            if (!filled) s->doc().layer(i).fill.reset();
+            return i;
+        }
+        void send(QEvent::Type type, QPointF at, Qt::KeyboardModifiers mods = {})
+        {
+            const QPointF p = c->fromDoc(at);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        }
+        // Les traits et les distances du dernier mouvement, avant le relâchement
+        std::vector<QLineF> drag(QPointF from, QPointF by, Qt::KeyboardModifiers mods = {}, CanvasWidget::SmartMeasure* measure = nullptr)
+        {
+            send(QEvent::MouseButtonPress, from, mods);
+            send(QEvent::MouseMove, from + by / 2, mods);
+            send(QEvent::MouseMove, from + by, mods);
+            const auto lines = c->smartGuides();
+            if (measure) *measure = c->smartMeasure();
+            send(QEvent::MouseButtonRelease, from + by, mods);
+            return lines;
+        }
+        // Survol sans bouton, avec Ctrl
+        CanvasWidget::SmartMeasure hover(QPointF at, Qt::KeyboardModifiers mods = Qt::ControlModifier)
+        {
+            const QPointF p = c->fromDoc(at);
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QApplication::sendEvent(c, &move);
+            return c->smartMeasure();
+        }
+    };
+
+private slots:
+    // Une forme à contour s'aimante par son tracé, cible ou déplacée, pas par le bord de son contour (PhotoCraft #28922)
+    void strokedShapeSnap()
+    {
+        // B (600,400 150×120) lâché, 200 px plus bas, à côté de la forme (tracé 100…300, contour de 20 centré)
+        for (const auto& [left, ends] : {std::pair{103., 100}, {303., 300}, {93., 100}, {313., 313}}) {
+            MoveBench b;
+            QVERIFY(b.open());
+            b.rectangle(100, 100, 200, 160, 20);
+            b.box(600, 400, 150, 120);
+            b.drag({675, 460}, {left - 600, 200});
+            QCOMPARE(img::contentBounds(*b.s->doc().activeLayer()).x, ends);
+        }
+        for (const auto& [dx, moved] : {std::pair{653., 650.}, {657., 650.}, {663., 663.}}) {
+            MoveBench b;
+            QVERIFY(b.open());
+            b.box(600, 400, 150, 120);
+            b.rectangle(100, 100, 200, 160, 20);
+            b.drag({120, 180}, {dx, 400});
+            QCOMPARE((*b.s->doc().activeLayer()->vmask->path.controlBounds())[0], 100 + moved);
+        }
+        // Un trait n'a que son contour : il reste une cible, par ce qu'il montre ; la copie d'un glisser avec Alt se mesure
+        // aussi contour compris
+        MoveBench b;
+        QVERIFY(b.open());
+        b.rectangle(100, 600, 200, 0, 20, false, true);
+        b.box(600, 300, 150, 120);
+        b.drag({675, 360}, {150, 293}); // haut à 593, attiré en 590
+        QCOMPARE(img::contentBounds(*b.s->doc().activeLayer()).y, 590);
+        b.rectangle(100, 100, 200, 160, 20);
+        CanvasWidget::SmartMeasure m;
+        const int layers = b.s->doc().layerCount();
+        b.drag({200, 180}, {0, 230}, Qt::AltModifier, &m);
+        QCOMPARE(b.s->doc().layerCount(), layers + 1);
+        QCOMPARE(m.outlines.size(), size_t(2));
+        QCOMPARE(m.outlines[0], QRectF(90, 90, 220, 180));
+        QCOMPARE(m.lines.size(), size_t(1));
+        QCOMPARE(m.lines[0].x1(), 200.);
+        QVERIFY(b.c->smartMeasure().lines.empty()); // relâché : plus rien
+    }
+
+    // Des pixels sélectionnés s'aimantent aux repères et à la zone de travail, pas aux autres calques (PhotoCraft #28927)
+    void selectedPixelsSnap()
+    {
+        const auto bench = [](MoveBench& b, bool snap, bool select) {
+            if (!b.open()) return false;
+            b.box(100, 100, 200, 160);
+            b.box(600, 400, 150, 120);
+            if (select) b.s->selectMask(img::Mask::rect(1000, 800, {620, 420, 80, 60}), QStringLiteral("Rectangle"));
+            ViewExtras e = b.c->extras();
+            e.snap = snap;
+            e.smartGuides = e.snapLayers = e.snapBounds = e.snapGuides = e.guides = true;
+            b.c->setExtras(e);
+            return true;
+        };
+        const auto lineAt = [](const std::vector<QLineF>& lines, double x) {
+            return std::ranges::any_of(lines, [x](const QLineF& l) { return l.x1() == x && l.x2() == x; });
+        };
+        const auto left = [](MoveBench& b) { return b.s->doc().selection().bounds().x; };
+        for (const Qt::KeyboardModifiers mods : {Qt::KeyboardModifiers(), Qt::KeyboardModifiers(Qt::AltModifier)}) {
+            MoveBench b;
+            QVERIFY(bench(b, true, true));
+            const auto lines = b.drag({660, 450}, {-517, 180}, mods);
+            QCOMPARE(left(b), 103); // 3 px à droite du bord gauche de A
+            QVERIFY(lines.empty());
+        }
+        struct Case { int guide; double dx; int left; double line; };
+        for (const Case k : {Case{850, 233, 850, 850}, {-1, -197, 420, 500}, {-1, -617, 0, 0}}) {
+            MoveBench b;
+            QVERIFY(bench(b, true, true));
+            if (k.guide >= 0) b.s->addGuide({true, double(k.guide)}, QStringLiteral("Repère"));
+            const auto lines = b.drag({660, 450}, {k.dx, 180});
+            QCOMPARE(left(b), k.left);
+            if (k.guide < 0) QVERIFY(lineAt(lines, k.line));
+        }
+        // Sans magnétisme, la coïncidence se marque avec la zone de travail, pas avec un calque
+        for (const auto& [dx, line, marked] : {std::tuple{-520., 100., false}, {-620., 0., true}}) {
+            MoveBench b;
+            QVERIFY(bench(b, false, true));
+            QCOMPARE(lineAt(b.drag({660, 450}, {dx, 180}), line), marked);
+        }
+        MoveBench b; // un calque entier s'aimante toujours aux autres
+        QVERIFY(bench(b, true, false));
+        QVERIFY(lineAt(b.drag({660, 450}, {-497, 180}), 100));
+        QCOMPARE(img::contentBounds(*b.s->doc().activeLayer()).x, 100);
+    }
+
+    // Survol avec Ctrl : plusieurs calques choisis n'ont qu'un cadre, celui d'où partent les distances (PhotoCraft #28932)
+    void smartGuidesCommonOutline()
+    {
+        MoveBench b;
+        QVERIFY(b.open());
+        b.box(300, 200, 150, 140);
+        const int second = b.box(600, 400, 150, 120), third = b.box(500, 100, 100, 100);
+        QTest::keyPress(b.c, Qt::Key_Control);
+        const auto release = qScopeGuard([&] { QTest::keyRelease(b.c, Qt::Key_Control); });
+        QCOMPARE(b.hover({675, 460}).selected, QRectF(500, 100, 100, 100));
+        b.s->setLayerSelection({second, third}, third);
+        const QRectF common(500, 100, 250, 420);
+        for (const auto& [at, measures] : {std::pair{QPointF(375, 270), true}, {QPointF(200, 700), true}, {QPointF(675, 460), false}}) {
+            const auto m = b.hover(at);
+            QCOMPARE(m.selected, common);
+            QCOMPARE(!m.lines.empty(), measures);
+        }
+        // Le trait est sur les pixels juste au-dehors
+        const QColor ink = b.c->extras().prefs.smartGuideColor;
+        const QImage view = canvasView(b.c);
+        const auto pixel = [&](int x, int y) { return view.pixelColor(b.c->fromDoc(QPointF(x, y)).toPoint() * b.c->devicePixelRatioF()); };
+        QCOMPARE(pixel(499, 300), ink);
+        QCOMPARE(pixel(750, 300), ink);
+        QCOMPARE(pixel(650, 99), ink);
+        QCOMPARE(pixel(650, 520), ink);
+        QVERIFY(pixel(500, 300) != ink);
+        QVERIFY(b.hover({375, 270}, Qt::ControlModifier | Qt::AltModifier).selected.isEmpty());
+        b.c->zoomTo(2., QRectF(b.c->rect()).center());
+        QVERIFY(b.hover({675, 460}).selected.isEmpty()); // à 100 % seulement
+        b.c->zoomTo(1., QRectF(b.c->rect()).center());
+        b.s->setActiveLayer(0);
+        QVERIFY(b.hover({675, 460}).selected.isEmpty()); // l'Arrière-plan seul
+    }
+
+    // Les étiquettes suivent la région du système, sans zéros inutiles ; la moitié s'arrondit vers le haut (PhotoCraft #28935)
+    void smartGuideLabels()
+    {
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        MainWindow w;
+        CanvasWidget* c = w.newDocument(1000, 800, true);
+        const auto label = [&](const char* region, int unit, double length, double dpi) {
+            QLocale::setDefault(QLocale(QString::fromLatin1(region)));
+            c->session()->doc().resolution = dpi;
+            ViewExtras e = c->extras();
+            e.prefs.rulerUnit = unit;
+            c->setExtras(e);
+            return c->smartLabel({0, 5, length, 5});
+        };
+        QCOMPARE(label("de_DE", 2, 280, 72), QStringLiteral("9,88 cm"));
+        QCOMPARE(label("en_US", 2, 280, 72), QStringLiteral("9.88 cm"));
+        QCOMPARE(label("de_DE", 2, 100, 72), QStringLiteral("3,53 cm"));
+        QCOMPARE(label("de_DE", 0, 280, 72), QStringLiteral("280 px"));
+        QCOMPARE(label("de_DE", 0, 2800, 72), QStringLiteral("2800 px"));
+        QCOMPARE(label("de_DE", 4, 5, 288), QStringLiteral("1,3 pt"));
     }
 
     void pixelAspectFiles()

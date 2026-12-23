@@ -59,6 +59,13 @@ Rect layerFrame(const Layer& layer);
 // garde sa zone. Un masque qui cache tout laisse bounds tel quel.
 Rect shownThroughMask(const Layer& layer, Rect bounds);
 
+// Les pixels qu'un calque de forme peint dans la zone de travail, fond et contour, sans sa densité ni son contour progressif.
+// Vide pour un autre calque. sample : la profondeur du document, qui décide des pixels les plus faibles.
+Rect shapeFrame(const Layer& layer, SampleType sample, Rect canvas);
+// Le cadre par lequel un calque de forme à contour visible s'aimante : son tracé, sans le contour (PhotoCraft #28922).
+// Rien pour un autre calque, un tracé inversé ou un tracé sans surface (un trait) : ils s'aimantent par ce qu'ils montrent.
+std::optional<Rect> strokedPathFrame(const Layer& layer, SampleType sample, Rect canvas);
+
 // Calque › Nouveau › Arrière-plan d'après un calque : le calque i (pas un groupe) descend en bas de la pile,
 // son masque est appliqué, il passe en mode Normal et opaque, et sa transparence prend la couleur color.
 // Refusé s'il y a déjà un arrière-plan.
