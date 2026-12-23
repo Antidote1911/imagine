@@ -19235,6 +19235,23 @@ private slots:
             QCOMPARE(with.size() + without.size(), 7);
             for (const QString& name : with) QVERIFY(!without.contains(name));
         }
+        // « Vide » liste les textes sans texte, blancs et retours compris ; un texte hors du canevas ne l'est pas (PhotoCraft
+        // #27847)
+        const auto text = [&](const char* content, const QString& name, double x) {
+            img::TextContent t;
+            t.text = content;
+            t.size = 12;
+            t.m = {1, 0, 0, 1, x, 40};
+            session.renameLayer(session.newTextLayer(t), name);
+        };
+        text("", QStringLiteral("Texte vide"), 20);
+        text(" \n\t", QStringLiteral("Texte blanc"), 20);
+        text("abc", QStringLiteral("Texte loin"), -900);
+        QApplication::processEvents();
+        QVERIFY(names(2).contains(QStringLiteral("Texte vide")) && names(2).contains(QStringLiteral("Texte blanc")) && !names(2).contains(QStringLiteral("Texte loin")));
+        QVERIFY(!names(11).contains(QStringLiteral("Texte vide")) && !names(11).contains(QStringLiteral("Texte blanc")) && names(11).contains(QStringLiteral("Texte loin")));
+        for (int k = 0; k < 3; ++k) session.undo();
+        QApplication::processEvents();
         panel.setFilter(Filter::Kind);
         panel.kindButton(1)->setChecked(true);
         QCOMPARE(panel.rowCount(), 0);

@@ -1444,7 +1444,9 @@ bool LayersPanel::passes(int i) const
             case 0: return l.visible;
             case 1: return l.locks != 0 || l.background;
             case 2:
-                return l.hasPixels() && !l.text && !l.shape && !l.smart && img::psd::cachedSmartSource(l) == img::psd::SmartSource::None
+                if (l.text) // un texte vide ou fait de blancs seuls (PhotoCraft #27847)
+                    return QString::fromStdString(l.text->text).trimmed().isEmpty();
+                return l.hasPixels() && !l.shape && !l.smart && img::psd::cachedSmartSource(l) == img::psd::SmartSource::None
                        && img::contentBounds(l).empty();
             case 3: return l.link != 0;
             case 4: return l.clipped;
