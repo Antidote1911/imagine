@@ -19,6 +19,7 @@
 #include "core/brushcursor.h"
 #include "core/arthistory.h"
 #include "core/magnetic.h"
+#include "core/outlinedraft.h"
 #include "core/selectbrush.h"
 #include "core/mixer.h"
 
@@ -442,6 +443,7 @@ signals:
     void sliceOptionsRequested(); // double-clic sur une tranche : Options de tranche
     void convertBackgroundRequested(); // l'arrière-plan a été tiré avec l'outil Déplacement
     void wandFoundNothing();       // la baguette magique n'a rien laissé de sélectionné
+    void lineFoundNothing();       // le Lasso polygonal s'est fini sur une ligne
     void pathSelectionChanged();   // points ou composants de tracé choisis
     void standardScreenRequested(); // Échap sans rien en cours, en plein écran
     void freeTransformRequested(); // poignée des Options de transf. de l'outil Déplacement
@@ -971,7 +973,12 @@ private:
     void paintOutline(const std::vector<img::PointF>& points);
     void outlineMarquee(const QRect& rect);
     void finishLasso();
-    void polygonClick(QPointF pos, Qt::KeyboardModifiers mods);
+    static img::DraftKeys draftKeysOf(Qt::KeyboardModifiers mods);
+    void draftPress(QPointF pos, Qt::KeyboardModifiers mods);
+    void draftStep(img::OutlineDraft::Step step);
+    void draftKeys(Qt::KeyboardModifiers mods); // Maj ou Alt pressés ou relâchés pendant le contour
+    void finishLine();
+    void recordPolygon(const std::vector<QPointF>& points) const;
     void closePolygon(bool straight = false);
     void cancelPolygon();
     void onSelectionChanged();
@@ -1378,7 +1385,8 @@ private:
     Qt::KeyboardModifiers pressMods_, mods_;
     img::Mask::Op dragOp_ = img::Mask::Op::Replace;
     std::vector<QPointF> path_;          // points du lasso ou du lasso polygonal (document)
-    bool altPolygon_ = false; // lasso passé en lasso polygonal par Alt (Photoshop) : relâcher Alt ferme
+    img::OutlineDraft draft_;            // contour en cours du Lasso, du Lasso polygonal ou du Remplissage de contour
+    bool draftRetracted_ = false;        // le clic droit vient de retirer un sommet : pas de menu
     bool polygon_ = false;               // lasso polygonal, lasso magnétique ou plume magnétique entre deux clics
     Tool polygonTool_ = Tool::PolygonLasso;
     std::optional<OutlineFillSettings::Shape> outlineGesture_;
@@ -1432,6 +1440,9 @@ private:
         double t = 0;
     };
     int penSub_ = -1;
+    size_t penKept_ = 0;      // premiers points du sous-tracé en cours, repris d'un tracé ouvert
+    bool penLeftSel_ = false; // le point choisi est resté d'un tracé que la plume vient de finir
+    img::Knot penFirst_;      // premier point, avant l'appui qui ferme le tracé
     int freeformAt_ = -1;    // état d'historique du dernier trait de Plume libre dans le tracé de travail
     int anchorsHidden_ = -1; // tracé enregistré dont Échap a caché les points
     Tool anchorsHiddenTool_{}; // l'outil de ce premier Échap : un autre repart de son propre premier Échap (PhotoCraft 5484840798)
@@ -1470,6 +1481,7 @@ private:
     QString pathLabel_;
     bool pathOnSelected_ = false; // Sélection de tracé : l'appui est tombé sur un composant déjà choisi
     bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false;
+    bool pathRetract_ = false, pathClosing_ = false, pathPulled_ = false; // Plume : tangente du dernier point reprise, fermeture
     std::vector<img::PathPoint> freeform_;
     std::vector<size_t> freeformStraights_; // indices des points atteints par un segment droit
     int freeformTarget_ = -1, freeformLayer_ = -1;
@@ -1486,11 +1498,14 @@ private:
     PathGrab freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const;
     bool penClosesAt(QPointF pos) const; // un appui de la Plume y ferme le sous-tracé en cours
     PathGrab penEndAt(QPointF pos, Qt::KeyboardModifiers mods) const; // l'extrémité ouverte qu'un appui de la Plume reprendrait
+    const img::Path* penResumable() const;
+    void penResume(img::Subpath& s, PathGrab g);
+    std::vector<PathGrab> penHandles() const; // tangentes montrées du tracé en cours
     PathGrab penHandleAt(QPointF pos, Qt::KeyboardModifiers mods) const; // la tangente du tracé en cours qu'Alt saisirait
     void commitFreeform(img::Subpath path);
     void finishMagneticPen(bool closed, bool straight);
     void paintPaths(QPainter& p);
-    void updateCurvature(img::Subpath& s);
+    void updateCurvature(img::Subpath& s, size_t kept = 0);
     std::optional<img::Quad> pquad_;
     std::vector<QPointF> pclicks_;
     img::Quad pquadStart_{};

@@ -162,7 +162,6 @@ img::PointF toPointF(QPointF p)
     return {static_cast<float>(p.x()), static_cast<float>(p.y())};
 }
 
-constexpr double kCloseDistance = 3; // en pixels de la vue, sur chaque axe : clic qui ferme le Lasso polygonal (PhotoCraft #20370)
 
 QPointF cropCenter(const img::CropFrame& f)
 {
@@ -1423,7 +1422,8 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
                 for (const QPointF& pt : magneticOutline()) line << fromDoc(pt);
             } else {
                 for (const QPointF& pt : path_) line << fromDoc(pt);
-                if (polygon_) line << fromDoc(currentDoc_);
+                for (const auto& [x, y] : draft_.points()) line << fromDoc({x, y});
+                if (const auto end = draft_.band()) line << fromDoc({end->first, end->second});
             }
             p.drawPolyline(line);
             if (magnetic_) {
@@ -2061,6 +2061,12 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         return lasso(Tool::PolygonLasso, mark);
     }
     case Tool::PolygonLasso:
+        // Alt + glisser trace à main levée : l'icône du Lasso, même au-dessus du premier point ; pas si le contour a commencé
+        // avec Alt (PhotoCraft #20371)
+        if (draft_.isDown() && !draft_.altStarted() && (mods_ & Qt::AltModifier)) {
+            const Mark mark = selecting();
+            return precise ? cross(mark == Mark::Intersect ? Mark::Star : mark) : lasso(Tool::Lasso, mark);
+        }
         // Là où un clic fermerait le tracé, et partout avec Ctrl, même en Précis (PhotoCraft #20370)
         if (polygon_ && (ctrl || nearPolygonStart(lastPos_))) return lasso(tool, Mark::Close);
         return precise ? cross(selecting()) : lasso(tool, selecting());
@@ -2295,7 +2301,7 @@ void CanvasWidget::toolChanged()
         pclicks_.clear();
     }
     if (tools_->tool != Tool::Pen && tools_->tool != Tool::CurvaturePen) endPath(); // changer d'outil finit le tracé en cours
-    if (polygon_ && (tools_->tool != polygonTool_ || (polygonTool_ == Tool::FreeformPen && !tools_->penMagnetic) ||
+    if ((polygon_ || draft_.isOpen()) && (tools_->tool != polygonTool_ || (polygonTool_ == Tool::FreeformPen && !tools_->penMagnetic) ||
                      (polygonTool_ == Tool::OutlineFill && tools_->outlineFill.shape != OutlineFillSettings::Shape::Freehand))) cancelPolygon();
     if (outlineGesture_ && (tools_->tool != Tool::OutlineFill || *outlineGesture_ != tools_->outlineFill.shape)) {
         drag_ = Drag::None;
@@ -3162,6 +3168,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             if (polygon_) cancelPolygon();
             return;
         }
+        if (draft_.isOpen()) return draftPress(pos, mods);
         outlineGesture_ = tools_->outlineFill.shape;
         if (*outlineGesture_ != OutlineFillSettings::Shape::Freehand) {
             pressDoc_ = currentDoc_ = snapPoint(docPos);
@@ -3271,21 +3278,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::Lasso || tools_->tool == Tool::OutlineFill) {
-        if (polygon_ && altPolygon_) {
-            // Alt tenu : un sommet de plus, puis le tracé reprend à main levée si l'on glisse
-            polygon_ = false;
-            if (path_.back() != docPos) path_.push_back(docPos);
-            drag_ = Drag::Lasso;
-            return;
-        }
-        if (!outlineGesture_) dragOp_ = opFor(mods);
-        path_.assign(1, docPos);
-        drag_ = Drag::Lasso;
+        draftPress(pos, mods);
         return;
     }
     if (tools_->tool == Tool::PolygonLasso || tools_->tool == Tool::MagneticLasso) {
         if (tools_->tool == Tool::MagneticLasso) magneticClick(pos, mods, pressure);
-        else polygonClick(pos, mods);
+        else draftPress(pos, mods);
         return;
     }
     if (tools_->tool == Tool::SelectionBrush) {
@@ -4673,6 +4671,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::PerspectiveWarp: perspectiveMove(pos, mods); break;
     case Drag::Lasso:
         currentDoc_ = toDoc(pos);
+        if (draft_.isOpen()) {
+            const img::Point2 at{currentDoc_.x(), currentDoc_.y()};
+            draftKeys(mods);
+            draftStep(spaceDown_ && draft_.kind() == img::OutlineDraft::Kind::Lasso ? draft_.moveTo(at) : draft_.drag(at, draftKeysOf(mods)));
+            updateCursorShape();
+            break;
+        }
         if (path_.empty() || path_.back() != currentDoc_) path_.push_back(currentDoc_);
         update();
         break;
@@ -4743,7 +4748,11 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
             else if (cursor().shape() == Qt::SplitHCursor || cursor().shape() == Qt::SplitVCursor) updateCursorShape();
         }
         if (extras_.rulers) update(QRect(0, 0, width(), 16) | QRect(0, 0, 16, height()));
-        if (polygon_) {
+        if (draft_.isOpen()) {
+            draftKeys(mods); // Alt relâché hors de la fenêtre : le Lasso se ferme
+            const QPointF d = toDoc(pos);
+            draftStep(draft_.hover({d.x(), d.y()}, draftKeysOf(mods)));
+        } else if (polygon_) {
             currentDoc_ = toDoc(pos);
             if (magnetic_) magnetic_->move({currentDoc_.x(), currentDoc_.y()}, magneticSettings(pressure),
                                              img::MagneticOutline::spacing(tools_->magneticSettings().frequency, zoom_));
@@ -5105,16 +5114,15 @@ void CanvasWidget::pointerRelease()
         break;
     case Drag::Lasso:
         outlineGesture_.reset();
-        if ((mods_ & Qt::AltModifier) && ((tools_->tool == Tool::Lasso && path_.size() >= 2) ||
-                                         (tools_->tool == Tool::OutlineFill && !path_.empty()))) {
-            // Alt au relâchement : le lasso devient polygonal ; chaque clic pose un sommet tant qu'Alt est tenu
-            polygon_ = altPolygon_ = true;
-            polygonTool_ = tools_->tool == Tool::OutlineFill ? Tool::OutlineFill : Tool::PolygonLasso;
-            currentDoc_ = path_.back();
-            update();
+        if (draft_.isOpen()) {
+            draftKeys(mods_); // Alt au relâchement : segments droits, un sommet par clic tant qu'il est tenu
+            const auto step = draft_.release({currentDoc_.x(), currentDoc_.y()}, draftKeysOf(mods_));
+            // Un clic du Lasso, sans contour, désélectionne ; il garde la sélection s'il devait la combiner (#13612)
+            const bool click = step == img::OutlineDraft::Step::Cancelled && tools_->tool == Tool::Lasso && dragOp_ == img::Mask::Op::Replace;
+            draftStep(step);
+            if (click) dropSelection();
             break;
         }
-        altPolygon_ = false;
         finishLasso();
         break;
     case Drag::Note:
@@ -5467,10 +5475,10 @@ void CanvasWidget::finishLasso()
 {
     update();
     const img::Document& doc = session_->doc();
+    const std::vector<QPointF> outline = std::exchange(path_, {});
     std::vector<img::PointF> pts;
-    pts.reserve(path_.size());
-    for (const QPointF& p : path_) pts.push_back(toPointF(p));
-    path_.clear();
+    pts.reserve(outline.size());
+    for (const QPointF& p : outline) pts.push_back(toPointF(p));
     if (tools_->tool == Tool::OutlineFill) return paintOutline(pts);
     const img::Mask shape = img::Mask::polygon(doc.width(), doc.height(), pts, tools_->selectionSettings().antialias);
     if (shape.empty()) {
@@ -5478,43 +5486,85 @@ void CanvasWidget::finishLasso()
         return;
     }
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
-    if (recorder::on()) {
-        QStringList xy;
-        for (const img::PointF& p : pts) xy << QString::number(p.x) << QString::number(p.y);
-        recorder::add({.kind = recorder::Kind::Polygon, .v = {double(dragOp_), recorder::Op::Pixels, double(tools_->selectionSettings().antialias), double(tools_->selectionSettings().feather)}, .text = xy.join(QLatin1Char(';')).toStdString()});
-    }
+    recordPolygon(outline);
     if (tools_->selectionSettings().feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
 }
 
-// Lasso polygonal : chaque clic pose un sommet ; un clic sur le premier point, un double-clic ou Entrée
-// ferment le polygone, un Ctrl-clic aussi en y ajoutant son point ; Échap l'abandonne ; Retour arrière retire le dernier sommet.
-void CanvasWidget::polygonClick(QPointF pos, Qt::KeyboardModifiers mods)
+img::DraftKeys CanvasWidget::draftKeysOf(Qt::KeyboardModifiers mods) { return {bool(mods & Qt::ShiftModifier), bool(mods & Qt::AltModifier)}; }
+
+// Ce qu'a fait un appel au contour en cours : l'opération se fixe au premier appui, un contour fini se valide
+void CanvasWidget::draftStep(img::OutlineDraft::Step step)
+{
+    using Step = img::OutlineDraft::Step;
+    if (step == Step::None) return;
+    if (step == Step::Started && tools_->tool != Tool::OutlineFill) {
+        // Alt sans sélection n'a rien à retirer : une nouvelle sélection
+        const img::DraftKeys keys = draft_.intent();
+        dragOp_ = opFor((keys.shift ? Qt::ShiftModifier : Qt::NoModifier) | (keys.alt ? Qt::AltModifier : Qt::NoModifier));
+    }
+    polygon_ = draft_.isOpen() && (draft_.kind() == img::OutlineDraft::Kind::Polygonal || !draft_.isDown());
+    if (const auto end = draft_.band()) currentDoc_ = {end->first, end->second};
+    update();
+    if (step == Step::Closed || step == Step::Line) {
+        path_.clear();
+        path_.reserve(draft_.closed().size());
+        for (const auto& [x, y] : draft_.closed()) path_.emplace_back(x, y);
+    }
+    if (step == Step::Closed) finishLasso();
+    else if (step == Step::Line) finishLine();
+    if (!draft_.isOpen()) updateCursorShape();
+}
+
+void CanvasWidget::draftKeys(Qt::KeyboardModifiers mods)
+{
+    if (draft_.isOpen()) draftStep(draft_.keysChanged(draftKeysOf(mods)));
+}
+
+// Lasso, Lasso polygonal et Remplissage de contour : un appui commence le contour, y pose un sommet ou le ferme
+void CanvasWidget::draftPress(QPointF pos, Qt::KeyboardModifiers mods)
 {
     const QPointF docPos = toDoc(pos);
+    const img::Point2 at{docPos.x(), docPos.y()};
+    const bool polygonal = tools_->tool == Tool::PolygonLasso, ends = polygonal && (mods & Qt::ControlModifier);
     // Ctrl-clic : son point ferme le tracé, qui demande au moins deux sommets avant lui (PhotoCraft #18112) ; avec un
     // seul, il l'abandonne et désélectionne comme un tracé sans surface (#21652). Au premier appui, il ne pose rien
-    const bool ends = mods & Qt::ControlModifier;
-    if (ends && !polygon_) return;
-    polygonTool_ = Tool::PolygonLasso;
-    if (ends && path_.size() < 2) {
+    if (ends && !draft_.isOpen()) return;
+    if (ends && draft_.points().size() < 2) {
         const bool replaces = dragOp_ == img::Mask::Op::Replace;
         cancelPolygon();
         if (replaces) dropSelection();
         return;
     }
-    if (!polygon_) {
-        polygon_ = true;
-        dragOp_ = opFor(mods);
-        path_.assign(1, docPos);
-    } else if (nearPolygonStart(pos)) {
-        closePolygon();
-        return;
-    } else if (path_.back() != docPos) {
-        path_.push_back(docPos);
+    if (!draft_.isOpen()) {
+        draft_ = img::OutlineDraft(polygonal ? img::OutlineDraft::Kind::Polygonal : img::OutlineDraft::Kind::Lasso);
+        polygonTool_ = tools_->tool;
+        path_.clear();
     }
     currentDoc_ = docPos;
-    if (ends) closePolygon();
-    update();
+    const auto step = ends ? draft_.closeAt(at, draftKeysOf(mods), zoom_)
+                           : draft_.press(at, draftKeysOf(mods), zoom_, session_->doc().hasSelection());
+    if (draft_.isDown()) drag_ = Drag::Lasso; // avant draftStep : un contour fini n'a plus de geste
+    draftStep(step);
+}
+
+// Lasso polygonal fini sur deux sommets : une ligne ne sélectionne rien. Une nouvelle sélection vide l'ancienne et le dit,
+// un ajout la garde ; les deux font une étape. Retirer et croiser ne font rien (PhotoCraft #18113)
+void CanvasWidget::finishLine()
+{
+    const std::vector<QPointF> line = std::exchange(path_, {});
+    if (dragOp_ != img::Mask::Op::Replace && dragOp_ != img::Mask::Op::Add) return;
+    const img::Document& doc = session_->doc();
+    session_->combineSelection(img::Mask(doc.width(), doc.height()), dragOp_, selectionLabel());
+    recordPolygon(line);
+    if (dragOp_ == img::Mask::Op::Replace) emit lineFoundNothing();
+}
+
+void CanvasWidget::recordPolygon(const std::vector<QPointF>& points) const
+{
+    if (!recorder::on()) return;
+    QStringList xy;
+    for (const QPointF& p : points) xy << QString::number(p.x()) << QString::number(p.y());
+    recorder::add({.kind = recorder::Kind::Polygon, .v = {double(dragOp_), recorder::Op::Pixels, double(tools_->selectionSettings().antialias), double(tools_->selectionSettings().feather)}, .text = xy.join(QLatin1Char(';')).toStdString()});
 }
 
 void CanvasWidget::closePolygon(bool straight)
@@ -5524,6 +5574,7 @@ void CanvasWidget::closePolygon(bool straight)
         finishMagneticPen(true, straight);
         return;
     }
+    if (draft_.isOpen()) return draftStep(draft_.close());
     polygon_ = false;
     if (magnetic_) {
         const auto points = magnetic_->close(straight, magneticSettings());
@@ -5542,7 +5593,9 @@ void CanvasWidget::closePolygon(bool straight)
 
 void CanvasWidget::cancelPolygon()
 {
-    polygon_ = altPolygon_ = false;
+    polygon_ = false;
+    if (drag_ == Drag::Lasso && draft_.isOpen()) drag_ = Drag::None;
+    draft_.cancel();
     path_.clear();
     magnetic_.reset();
     updateCursorShape();
@@ -5569,9 +5622,8 @@ std::vector<QPointF> CanvasWidget::magneticOutline() const
 
 bool CanvasWidget::nearPolygonStart(QPointF pos) const
 {
-    if (!polygon_ || magnetic_ || path_.size() < 3) return false;
-    const QPointF d = fromDoc(path_.front()) - pos;
-    return std::abs(d.x()) <= kCloseDistance + 1e-3 && std::abs(d.y()) <= kCloseDistance + 1e-3;
+    const QPointF d = toDoc(pos);
+    return draft_.nearStart({d.x(), d.y()}, zoom_);
 }
 
 // On peut fermer sur le premier clic ou sur le bord auquel il s'est accroché, dans un carré à l'écran.
@@ -7417,7 +7469,7 @@ bool CanvasWidget::event(QEvent* e)
         e->accept();
         return true;
     }
-    if (e->type() == QEvent::ShortcutOverride && (polygon_ || !freeform_.empty())) {
+    if (e->type() == QEvent::ShortcutOverride && (polygon_ || draft_.isOpen() || !freeform_.empty())) {
         switch (static_cast<QKeyEvent*>(e)->key()) {
         case Qt::Key_Return:
         case Qt::Key_Enter:
@@ -7697,13 +7749,19 @@ void CanvasWidget::mousePressEvent(QMouseEvent* e)
         retractFreeform();
         return;
     }
+    // Clic droit entre deux clics : le dernier sommet s'en va, sans menu ; du Lasso, seulement un sommet cliqué (PhotoCraft)
+    draftRetracted_ = e->button() == Qt::RightButton && draft_.betweenClicks();
+    if (draftRetracted_) {
+        draftStep(draft_.retractClicked());
+        return;
+    }
     if (e->button() == Qt::RightButton && e->modifiers() == Qt::NoModifier && gradientDrawRight()) return; // #18703
     pointerPress(unrotate(e->position()), 1.0, e->button(), e->modifiers(), false);
 }
 
 void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
 {
-    if (drag_ != Drag::None || !freeform_.empty()) return; // pas pendant un glisser ou un tracé à main levée
+    if (drag_ != Drag::None || !freeform_.empty() || std::exchange(draftRetracted_, false)) return; // pas pendant un glisser ou un tracé à main levée
     if (rulerAt(unrotate(QPointF(e->pos())))) {
         emit rulerMenuRequested(e->globalPos()); // clic droit sur une règle : son unité
         e->accept();
@@ -7798,6 +7856,9 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
     if (e->button() == Qt::LeftButton && tools_->tool == Tool::CurvaturePen && !isTransforming() && showTargetPath_ &&
         !(e->modifiers() & Qt::ControlModifier)) {
         const auto g = pathHit(unrotate(e->position()), false);
+        const bool drawing = g.sub == penSub_ && penSub_ >= 0;
+        // D'un tracé repris, seul le bout se convertit
+        if (g.part == 0 && drawing && g.knot + 1 < static_cast<int>(penKept_)) return;
         if (g.part == 0) {
             const QString label = tr("Convertir le point d'ancrage");
             if (!liveShapeEditAllowed(label)) return;
@@ -7809,7 +7870,7 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
             auto& k = sp.knots[static_cast<size_t>(g.knot)];
             if (k.smooth) k = img::Knot::corner(k.anchor.x, k.anchor.y);
             else k.smooth = true;
-            updateCurvature(sp);
+            updateCurvature(sp, drawing ? penKept_ : 0);
             pathSel_ = {{g.sub, g.knot}};
             drag_ = Drag::None;
             session_->pathEdited(label);
@@ -7853,6 +7914,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
         const auto end = toDoc(unrotate(e->position()));
         if (path_.empty() || path_.back() != end) path_.push_back(end);
     }
+    if (drag_ == Drag::Lasso && draft_.isOpen()) currentDoc_ = toDoc(unrotate(e->position())); // le sommet se pose ici
     mods_ = e->modifiers(); // Alt au relâchement du lasso
     if (e->buttons() == Qt::NoButton) pointerRelease();
 }
@@ -7907,6 +7969,7 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         if (drag_ == Drag::Freeform) pathDrag(toDoc(unrotate(e->position())), e->modifiers());
         if (magnetic_) magneticRelease(unrotate(e->position()), e->modifiers());
         if (drag_ == Drag::Count) lastPos_ = unrotate(e->position());
+        if (drag_ == Drag::Lasso && draft_.isOpen()) currentDoc_ = toDoc(unrotate(e->position()));
         mods_ = e->modifiers();
         pointerRelease();
         break;
@@ -8197,6 +8260,21 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         }
         if (cropKey(e)) return;
     }
+    if (draft_.isOpen()) {
+        const Qt::KeyboardModifiers added = e->key() == Qt::Key_Alt ? Qt::AltModifier : e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::NoModifier;
+        if (added != Qt::NoModifier) {
+            mods_ = e->modifiers() | added;
+            draftKeys(mods_);
+            if (draft_.betweenClicks() && draft_.band()) draftStep(draft_.hover({toDoc(lastPos_).x(), toDoc(lastPos_).y()}, draftKeysOf(mods_)));
+            updateCursorShape();
+            return;
+        }
+        // Le bouton tenu : Échap abandonne, Retour arrière et Suppr sont ignorés (PhotoCraft #18127)
+        if (draft_.isDown()) {
+            if (e->key() == Qt::Key_Escape) return cancelPolygon();
+            if (e->key() == Qt::Key_Backspace || e->key() == Qt::Key_Delete) return;
+        }
+    }
     if (polygon_) {
         switch (e->key()) {
         case Qt::Key_Return:
@@ -8209,10 +8287,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         case Qt::Key_Delete:
             if (magnetic_) {
                 if (!magnetic_->retract(magneticSettings())) cancelPolygon();
-            } else if (path_.size() > 1) {
-                path_.pop_back();
             } else {
-                cancelPolygon();
+                draftStep(draft_.retractClicked());
             }
             update();
             return;
@@ -8305,9 +8381,11 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         updateCursorShape();
         update(); // le cadre du texte en cours
     }
-    if (e->key() == Qt::Key_Alt && polygon_ && altPolygon_ && drag_ == Drag::None) {
-        altPolygon_ = false; // Alt relâché : la sélection se ferme
-        closePolygon();
+    if (draft_.isOpen() && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Shift)) {
+        mods_ = e->modifiers() & ~(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ShiftModifier);
+        draftKeys(mods_); // Lasso en segments droits : Alt relâché ferme la sélection
+        if (draft_.betweenClicks()) draftStep(draft_.hover({toDoc(lastPos_).x(), toDoc(lastPos_).y()}, draftKeysOf(mods_)));
+        updateCursorShape();
         return;
     }
     if (e->key() == Qt::Key_Space && !e->isAutoRepeat()) {
@@ -8419,6 +8497,7 @@ CanvasWidget::PathGrab CanvasWidget::pathHit(QPointF pos, bool handles) const
 void CanvasWidget::endPath()
 {
     if (penSub_ < 0 && freeform_.empty()) return;
+    if (penSub_ >= 0) penLeftSel_ = true;
     penSub_ = -1;
     update();
 }
@@ -8750,7 +8829,7 @@ bool CanvasWidget::deleteSelectedPathParts()
 
 // Plume de courbure (PhotoCraft, vector/edit.rs). Conserver les tangentes des sommets déjà édités.
 // Chaque point lisse prend la direction de la corde voisine, avec une longueur propre à chaque côté.
-void CanvasWidget::updateCurvature(img::Subpath& s)
+static void curveThrough(img::Subpath& s)
 {
     auto& knots = s.knots;
     const size_t n = knots.size();
@@ -8779,12 +8858,60 @@ void CanvasWidget::updateCurvature(img::Subpath& s)
     }
 }
 
+// Un tracé repris garde ses `kept` premiers points : la courbe repart de son bout, dont seule la tangente de sortie change,
+// et à la fermeture la tangente d'entrée du premier point, alignée sur sa sortie (PhotoCraft, carried_handles)
+void CanvasWidget::updateCurvature(img::Subpath& s, size_t kept)
+{
+    kept = std::min(kept, s.knots.size());
+    if (kept == 0) return curveThrough(s);
+    const std::vector<img::Knot> was(s.knots.begin(), s.knots.begin() + static_cast<std::ptrdiff_t>(kept));
+    const size_t last = kept - 1;
+    const bool extended = s.knots.size() > kept;
+    if (s.closed) {
+        curveThrough(s);
+    } else if (extended) {
+        img::Subpath run;
+        run.knots.assign(s.knots.begin() + static_cast<std::ptrdiff_t>(last), s.knots.end());
+        curveThrough(run);
+        std::copy(run.knots.begin(), run.knots.end(), s.knots.begin() + static_cast<std::ptrdiff_t>(last));
+    }
+    for (size_t i = 0; i < kept; ++i) {
+        img::Knot& k = s.knots[i];
+        const bool keepIn = !(s.closed && i == 0), keepOut = !(extended && i == last);
+        if (keepIn) k.in = was[i].in;
+        else if (!k.smooth) k.in = k.anchor;
+        if (keepOut) k.out = was[i].out;
+        else if (!k.smooth) k.out = k.anchor;
+        if (keepIn || !keepOut || !k.smooth) continue;
+        std::vector<img::PathPoint> toward{k.out};
+        if (i + 1 < kept) toward.insert(toward.end(), {was[i + 1].in, s.knots[i + 1].anchor});
+        const double reach = std::hypot(k.in.x - k.anchor.x, k.in.y - k.anchor.y);
+        for (const img::PathPoint& from : toward) {
+            const double dx = k.anchor.x - from.x, dy = k.anchor.y - from.y, len = std::hypot(dx, dy);
+            if (len <= 1e-9) continue;
+            k.in = {k.anchor.x + dx / len * reach, k.anchor.y + dy / len * reach};
+            break;
+        }
+    }
+}
+
+static img::PathPoint penShifted(img::PathPoint from, img::PathPoint at)
+{
+    const double dx = at.x - from.x, dy = at.y - from.y, turn = std::round(std::atan2(dy, dx) / (M_PI / 4)) * (M_PI / 4);
+    const double x = std::round(std::cos(turn)), y = std::round(std::sin(turn)), shorter = std::min(std::abs(dx), std::abs(dy));
+    if (dx == 0 && dy == 0) return at;
+    if (x == 0) return {from.x, at.y};
+    if (y == 0) return {at.x, from.y};
+    return {from.x + std::copysign(shorter, dx), from.y + std::copysign(shorter, dy)};
+}
+
 void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods)
 {
     const Tool tool = tools_->tool;
     img::PathPoint at{docPos.x(), docPos.y()};
+    const bool leftSel = std::exchange(penLeftSel_, false); // le point choisi l'est d'un tracé fini, pas d'un clic
     pathMoved_ = false;
-    pathNewKnot_ = false;
+    pathNewKnot_ = pathRetract_ = pathClosing_ = pathPulled_ = false;
     pathDuplicate_ = false;
     pathGrab_ = {};
     pathLabel_.clear();
@@ -8864,9 +8991,9 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
 
     if (tool == Tool::CurvaturePen && p && showTargetPath_) {
         const PathGrab g = pathHit(pos, false);
-        const bool close = g.knot == 0 && g.sub == penSub_ && g.part == 0 &&
-                           p->subpaths[static_cast<size_t>(g.sub)].knots.size() >= 2;
-        if (g.part == 0 && !close) {
+        // Un tracé en cours : ses points repris ne bougent pas, un appui sur l'un d'eux en ajoute un
+        const bool carried = g.part == 0 && g.sub == penSub_ && g.knot < static_cast<int>(penKept_);
+        if (g.part == 0 && !penClosesAt(pos) && !carried) {
             // Le déplacement d’un ancrage existant ne doit pas ajouter un point.
             pathGrab_ = g;
             pathSel_ = {{g.sub, g.knot}};
@@ -8875,14 +9002,20 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             update();
             return;
         }
-        if (g.part == 4 && penSub_ < 0) {
+        // Sur la courbe en cours, un point s'insère à partir de trois points, sans Maj ni Alt ; pas dans un tracé repris
+        if (g.part == 4 && (penSub_ < 0 || (g.sub == penSub_ && penKept_ == 0 && p->subpaths[static_cast<size_t>(g.sub)].knots.size() >= 3 &&
+                                            !(mods & (Qt::ShiftModifier | Qt::AltModifier))))) {
             drag_ = Drag::None;
             if (!liveShapeEditAllowed(tr("Ajouter un point d'ancrage"))) return;
             p = currentPath();
             if (!p || g.sub >= static_cast<int>(p->subpaths.size())) return;
             dropLiveShape();
             auto& sp = p->subpaths[static_cast<size_t>(g.sub)];
-            const auto idx = img::insertKnot(sp, static_cast<size_t>(g.knot), g.t);
+            const auto idx = img::insertKnot(sp, static_cast<size_t>(g.knot), std::clamp(g.t, 0.01, 0.99));
+            if (penSub_ >= 0) {
+                sp.knots[idx].smooth = true;
+                updateCurvature(sp);
+            }
             pathGrab_ = {g.sub, static_cast<int>(idx), 0};
             pathSel_ = {{g.sub, pathGrab_.knot}};
             pathStart_ = *p;
@@ -8901,18 +9034,37 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         update();
         return;
     }
-    if (const PathGrab g = penEndAt(pos, mods); g.part == 0) {
-        img::Subpath& s = p->subpaths[static_cast<size_t>(g.sub)];
-        if (g.knot == 0 && s.knots.size() > 1) { // par le début : le sous-tracé change de sens
-            std::reverse(s.knots.begin(), s.knots.end());
-            for (img::Knot& k : s.knots) std::swap(k.in, k.out);
+    if (penSub_ >= 0 && tool == Tool::Pen && p && !penClosesAt(pos)) {
+        // Sur le dernier point : sa tangente de sortie s'efface, et un glisser la retire seule (PhotoCraft)
+        img::Knot& k = p->subpaths[static_cast<size_t>(penSub_)].knots.back();
+        if (QLineF(fromDoc({k.anchor.x, k.anchor.y}), pos).length() <= 5) {
+            pathGrab_ = {penSub_, static_cast<int>(p->subpaths[static_cast<size_t>(penSub_)].knots.size()) - 1, 2};
+            pathSel_ = {{penSub_, pathGrab_.knot}};
+            pathRetract_ = true;
+            pathLabel_ = tr("Reprendre le tracé");
+            pathMoved_ = !(k.out == k.anchor) || k.smooth;
+            k.out = k.anchor;
+            k.smooth = false;
+            if (pathMoved_) session_->pathEdited(pathLabel_, false);
+            update();
+            return;
         }
-        penSub_ = g.sub;
-        pathSel_ = {{g.sub, static_cast<int>(s.knots.size()) - 1}};
+    }
+    if (const PathGrab g = penEndAt(pos, mods); g.part == 0) {
+        penResume(p->subpaths[static_cast<size_t>(g.sub)], g);
+        pathSel_ = {{g.sub, static_cast<int>(p->subpaths[static_cast<size_t>(g.sub)].knots.size()) - 1}};
         drag_ = Drag::None;
         session_->pathEdited(tr("Reprendre le tracé"));
         update();
         return;
+    }
+    // Plume de courbure : le bout choisi d'un tracé ouvert, l'appui suivant le continue (PhotoCraft #10726)
+    if (tool == Tool::CurvaturePen && penSub_ < 0 && !leftSel && pathSel_.size() == 1) {
+        const auto [si, ki] = *pathSel_.begin();
+        const img::Path* open = penResumable();
+        if (open && si < static_cast<int>(open->subpaths.size()) && !open->subpaths[static_cast<size_t>(si)].closed &&
+            (ki == 0 || ki + 1 == static_cast<int>(open->subpaths[static_cast<size_t>(si)].knots.size())))
+            penResume(p->subpaths[static_cast<size_t>(si)], {si, ki, 0});
     }
 
     if (tool == Tool::ConvertPoint || (tool == Tool::Pen && penSub_ < 0 && p && (mods & Qt::AltModifier) && pathHit(pos, true).part >= 0 &&
@@ -8942,8 +9094,19 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     }
 
     if (tool == Tool::AddAnchorPoint || tool == Tool::DeleteAnchorPoint ||
-        (tool == Tool::Pen && tools_->autoAddDelete && penSub_ < 0 && p && !(mods & Qt::AltModifier))) {
-        const PathGrab g = pathHit(pos, false);
+        (tool == Tool::Pen && tools_->autoAddDelete && p && !(mods & Qt::AltModifier) && (penSub_ < 0 || !(mods & Qt::ShiftModifier)))) {
+        PathGrab g = pathHit(pos, false);
+        // Pendant le tracé, seul le sous-tracé en cours, hors de ses deux bouts : le premier le ferme, le dernier perd sa tangente
+        const bool drawing = tool == Tool::Pen && penSub_ >= 0;
+        if (drawing && (g.sub != penSub_ || (g.part == 0 && (g.knot == 0 || g.knot + 1 == static_cast<int>(p->subpaths[static_cast<size_t>(g.sub)].knots.size())))))
+            g = {};
+        const auto told = qScopeGuard([&, last = drawing ? p->subpaths[static_cast<size_t>(penSub_)].knots.size() : 0] {
+            // Le tracé en cours se reprend à son dernier point ; un point retiré de sa partie reprise n'est plus à garder
+            const img::Path* now = drawing && g.part >= 0 ? currentPath() : nullptr;
+            if (!now) return;
+            const size_t size = now->subpaths[static_cast<size_t>(penSub_)].knots.size();
+            if (g.knot + (g.part == 4 ? 1 : 0) < static_cast<int>(penKept_)) penKept_ += size - last;
+        });
         const bool alt = mods & Qt::AltModifier;
         if (alt && (tool == Tool::AddAnchorPoint ? g.part >= 0 : g.part == 0)) {
             // Alt : tout le sous-tracé ; avec l'Ajout, un glisser en déplace une copie (PhotoCraft #12709, #12770)
@@ -9008,9 +9171,16 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         img::Subpath& s = p->subpaths[static_cast<size_t>(penSub_)];
         if (penClosesAt(pos)) { // sur le premier point
             s.closed = true;
-            if (curvature) updateCurvature(s);
+            if (curvature) {
+                updateCurvature(s, penKept_);
+            } else {
+                // Un clic ferme sur un sommet, sans tangente d'arrivée ; un glisser la tire du point tel qu'il était
+                pathClosing_ = true;
+                penFirst_ = s.knots.front();
+                s.knots.front().in = s.knots.front().anchor;
+                s.knots.front().smooth = false;
+            }
             pathGrab_ = {penSub_, 0, 2};
-            pathNewKnot_ = !curvature;
             pathSel_ = {{penSub_, 0}};
             pathLabel_ = tr("Fermer le tracé");
             pathMoved_ = true; // la fermeture compte même sans glisser
@@ -9019,17 +9189,12 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             update();
             return;
         }
-        // Maj : le segment suit un multiple de 45°
-        if (mods & Qt::ShiftModifier) {
-            const img::PathPoint last = s.knots.back().anchor;
-            const double dx = at.x - last.x, dy = at.y - last.y, len = std::hypot(dx, dy);
-            const double a = std::round(std::atan2(dy, dx) / (M_PI / 4)) * (M_PI / 4);
-            at = {last.x + len * std::cos(a), last.y + len * std::sin(a)};
-        }
+        // Maj : sur l'axe ou la diagonale la plus proche, sans dépasser le petit écart du pointeur (PhotoCraft #12893)
+        if (mods & Qt::ShiftModifier) at = penShifted(s.knots.back().anchor, at);
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         if (curvature) {
             s.knots.back().smooth = !(mods & Qt::AltModifier);
-            updateCurvature(s);
+            updateCurvature(s, penKept_);
         }
         pathGrab_ = {penSub_, static_cast<int>(s.knots.size()) - 1, curvature ? 0 : 2};
         pathLabel_ = tr("Nouveau point d'ancrage");
@@ -9045,6 +9210,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         p = session_->pathAt(Session::kLayerPath);
         pathStart_ = img::Path{};
         penSub_ = 0;
+        penKept_ = 0;
         pathGrab_ = {0, 0, curvature ? 0 : 2};
         pathLabel_ = tr("Nouveau calque de forme");
     } else {
@@ -9057,6 +9223,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         p->subpaths.push_back(std::move(s));
         penSub_ = static_cast<int>(p->subpaths.size()) - 1;
+        penKept_ = 0;
         pathGrab_ = {penSub_, 0, curvature ? 0 : 2};
         pathLabel_ = fresh ? tr("Nouveau tracé de travail") : tr("Nouveau point d'ancrage");
     }
@@ -9127,7 +9294,10 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     if (!p || pathGrab_.sub < 0 || pathGrab_.sub >= static_cast<int>(p->subpaths.size())) return;
     if (pathGrab_.knot < 0 || pathGrab_.knot >= static_cast<int>(p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) return;
     QPointF delta = docPos - pressDoc_;
-    if (QLineF(fromDoc(pressDoc_), fromDoc(docPos)).length() < 2 && !pathMoved_) return;
+    const double travel = QLineF(fromDoc(pressDoc_), fromDoc(docPos)).length();
+    if (travel < 2 && !pathMoved_) return;
+    if ((pathRetract_ || pathClosing_) && !pathPulled_ && travel < 3) return; // un clic, malgré un léger tremblement
+    pathPulled_ = pathRetract_ || pathClosing_;
     pathMoved_ = true;
     if (pathDuplicate_) {
         // Les sous-tracés choisis restent ; leurs copies, en dernier, deviennent le choix et se déplacent (PhotoCraft)
@@ -9155,7 +9325,20 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         const double a = std::round(std::atan2(dy, dx) / (M_PI / 4)) * (M_PI / 4);
         return img::PathPoint{origin.x + len * std::cos(a), origin.y + len * std::sin(a)};
     };
-    if (pathNewKnot_) {
+    if (pathClosing_) {
+        // La fermeture : la tangente d'arrivée à l'opposé du pointeur ; la sortie ne tourne que sur un point lisse, et Alt la fige
+        const img::PathPoint to = constrain(k.anchor, at), a = k.anchor;
+        k.in = {2 * a.x - to.x, 2 * a.y - to.y};
+        const double dx = a.x - k.in.x, dy = a.y - k.in.y, len = std::hypot(dx, dy);
+        k.smooth = penFirst_.smooth && !(mods & Qt::AltModifier);
+        if (k.smooth && len > 0) {
+            const double reach = std::hypot(penFirst_.out.x - a.x, penFirst_.out.y - a.y);
+            k.out = {a.x + dx / len * reach, a.y + dy / len * reach};
+        }
+    } else if (pathRetract_) {
+        pathLabel_ = tr("Faire glisser la tangente");
+        k.out = constrain(k.anchor, at);
+    } else if (pathNewKnot_) {
         // Le point posé : on en tire la tangente de sortie, l'entrée suit à l'opposé (Alt : elle reste)
         k.out = constrain(k.anchor, at);
         if (!(mods & Qt::AltModifier)) k.in = {2 * k.anchor.x - k.out.x, 2 * k.anchor.y - k.out.y};
@@ -9197,7 +9380,8 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         }
         if (extras_.smartGuides && (tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection))
             pathAlignmentGuides(*p, true);
-        if (tools_->tool == Tool::CurvaturePen && pathGrab_.part == 0 && !(pressMods_ & Qt::ControlModifier)) updateCurvature(s);
+        if (tools_->tool == Tool::CurvaturePen && pathGrab_.part == 0 && !(pressMods_ & Qt::ControlModifier))
+            updateCurvature(s, pathGrab_.sub == penSub_ ? penKept_ : 0);
     }
     session_->pathEdited(pathLabel_, false);
     update();
@@ -9208,20 +9392,40 @@ bool CanvasWidget::penClosesAt(QPointF pos) const
     const img::Path* p = currentPath();
     if (!p || penSub_ < 0 || penSub_ >= static_cast<int>(p->subpaths.size())) return false;
     const img::Subpath& s = p->subpaths[static_cast<size_t>(penSub_)];
-    const size_t least = tools_->tool == Tool::CurvaturePen ? 3 : 2; // une courbe fermée demande trois points
+    const size_t least = tools_->tool == Tool::CurvaturePen && penKept_ > 0 ? 3 : 2; // une courbe reprise demande trois points
     return !s.closed && s.knots.size() >= least && QLineF(fromDoc(QPointF(s.knots[0].anchor.x, s.knots[0].anchor.y)), pos).length() <= 6;
 }
 
-// Rien en cours, la Plume reprend un sous-tracé ouvert par l'une de ses extrémités, la dernière d'abord : en mode Forme celui
-// du calque de forme actif, en mode Tracé celui du tracé affiché (PhotoCraft #6593). Alt est à la Conversion de point ; avec
-// la Plume de courbure, un appui sur un point le déplace
-CanvasWidget::PathGrab CanvasWidget::penEndAt(QPointF pos, Qt::KeyboardModifiers mods) const
+// Rien en cours, le tracé dont une plume peut reprendre un sous-tracé ouvert : en mode Forme celui du calque de forme actif, en
+// mode Tracé celui du tracé affiché (PhotoCraft #6593)
+const img::Path* CanvasWidget::penResumable() const
 {
-    if (tools_->tool != Tool::Pen || penSub_ >= 0 || !showTargetPath_ || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
+    if (penSub_ >= 0 || !showTargetPath_) return nullptr;
     const img::Path* p = currentPath();
     const img::Layer* l = session_->doc().activeLayer();
     const bool shape = session_->activePath() == Session::kLayerPath && l && l->shape;
-    if (!p || shape != tools_->penShape || (shape && (l->pixelsLocked() || l->positionLocked()))) return {};
+    if (!p || shape != tools_->penShape || (shape && (l->pixelsLocked() || l->positionLocked()))) return nullptr;
+    return p;
+}
+
+// Reprend un sous-tracé par l'un de ses bouts ; par le début, il change de sens
+void CanvasWidget::penResume(img::Subpath& s, PathGrab g)
+{
+    if (g.knot == 0 && s.knots.size() > 1) {
+        std::reverse(s.knots.begin(), s.knots.end());
+        for (img::Knot& k : s.knots) std::swap(k.in, k.out);
+    }
+    penSub_ = g.sub;
+    penKept_ = s.knots.size();
+}
+
+// L'extrémité qu'un appui de la Plume reprendrait, la dernière d'abord. Alt est à la Conversion de point ; la Plume de
+// courbure, elle, choisit ou déplace le point
+CanvasWidget::PathGrab CanvasWidget::penEndAt(QPointF pos, Qt::KeyboardModifiers mods) const
+{
+    if (tools_->tool != Tool::Pen || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
+    const img::Path* p = penResumable();
+    if (!p) return {};
     for (int si = 0; si < static_cast<int>(p->subpaths.size()); ++si) {
         const img::Subpath& s = p->subpaths[static_cast<size_t>(si)];
         if (s.closed) continue;
@@ -9234,12 +9438,33 @@ CanvasWidget::PathGrab CanvasWidget::penEndAt(QPointF pos, Qt::KeyboardModifiers
     return {};
 }
 
-// Alt sur une tangente montrée du tracé en cours la saisit seule (PhotoCraft, grabbed_handle)
+// La Plume montre, du tracé en cours, les tangentes du dernier point et la sortie du précédent, qui forme le dernier segment
+std::vector<CanvasWidget::PathGrab> CanvasWidget::penHandles() const
+{
+    const img::Path* p = currentPath();
+    if (tools_->tool != Tool::Pen || !p || penSub_ < 0 || penSub_ >= static_cast<int>(p->subpaths.size())) return {};
+    const auto& knots = p->subpaths[static_cast<size_t>(penSub_)].knots;
+    const int n = static_cast<int>(knots.size());
+    std::vector<PathGrab> shown;
+    if (n > 0 && !(knots.back().in == knots.back().anchor)) shown.push_back({penSub_, n - 1, 1});
+    if (n > 0 && !(knots.back().out == knots.back().anchor)) shown.push_back({penSub_, n - 1, 2});
+    if (n > 1 && !(knots[static_cast<size_t>(n - 2)].out == knots[static_cast<size_t>(n - 2)].anchor)) shown.push_back({penSub_, n - 2, 2});
+    return shown;
+}
+
+// Alt sur l'une de ces tangentes la saisit seule (PhotoCraft, grabbed_handle)
 CanvasWidget::PathGrab CanvasWidget::penHandleAt(QPointF pos, Qt::KeyboardModifiers mods) const
 {
-    if (tools_->tool != Tool::Pen || penSub_ < 0 || !(mods & Qt::AltModifier) || (mods & Qt::ControlModifier)) return {};
-    const PathGrab g = pathHit(pos, true);
-    return g.sub == penSub_ && (g.part == 1 || g.part == 2) ? g : PathGrab{};
+    if (!(mods & Qt::AltModifier) || (mods & Qt::ControlModifier)) return {};
+    PathGrab best;
+    double reach = 5;
+    for (const PathGrab& g : penHandles()) {
+        const img::Knot& k = currentPath()->subpaths[static_cast<size_t>(g.sub)].knots[static_cast<size_t>(g.knot)];
+        const img::PathPoint q = g.part == 1 ? k.in : k.out;
+        const double d = QLineF(fromDoc({q.x, q.y}), pos).length();
+        if (d <= reach && (best.part < 0 || d < reach)) best = g, reach = d;
+    }
+    return best;
 }
 
 // En mode Tracé, seul le dernier point d’un sous-tracé ouvert du tracé de travail affiché
@@ -9658,6 +9883,16 @@ void CanvasWidget::paintPaths(QPainter& p)
     }
     if (path && tool && (anchorsHidden_ < 0 || anchorsHidden_ != session_->activePath())) {
         p.setRenderHint(QPainter::Antialiasing, false);
+        for (const PathGrab& g : penHandles()) { // la tangente du point précédent ; celles du dernier viennent avec les points choisis
+            if (pathSel_.count({g.sub, g.knot})) continue;
+            const img::Knot& k = path->subpaths[static_cast<size_t>(g.sub)].knots[static_cast<size_t>(g.knot)];
+            const QPointF end = pt(g.part == 1 ? k.in : k.out);
+            p.setPen(QPen(blue, 1));
+            p.drawLine(pt(k.anchor), end);
+            p.setBrush(blue);
+            p.drawEllipse(end, 2.5, 2.5);
+            p.setBrush(Qt::NoBrush);
+        }
         // Un segment cliqué par la Sélection directe : ses deux points sont choisis mais restent creux, comme dans Photoshop
         const auto segment = tools_->tool == Tool::DirectSelection ? selectedSegment() : std::set<std::pair<int, int>>{};
         for (int si = 0; si < static_cast<int>(path->subpaths.size()); ++si) {

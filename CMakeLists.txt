@@ -221,6 +221,7 @@ add_library(imagine_core STATIC
     src/core/refineedge.h src/core/refineedge.cpp
     src/core/trap.h src/core/trap.cpp
     src/core/magnetic.h src/core/magnetic.cpp
+    src/core/outlinedraft.h src/core/outlinedraft.cpp
     src/core/arthistory.h src/core/arthistory.cpp
     src/core/selectbrush.h src/core/selectbrush.cpp
     src/core/mixer.h src/core/mixer.cpp

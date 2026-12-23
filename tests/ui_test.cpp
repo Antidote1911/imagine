@@ -36947,6 +36947,116 @@ private slots:
         QVERIFY(why.contains(QStringLiteral("verrouillé")));
     }
 
+    // Plume : un appui sur le dernier point efface sa tangente de sortie, un glisser la retire seule ; Alt saisit aussi la
+    // tangente du point précédent, seule ; un clic ferme sur un sommet
+    void penLastPointAndPreviousHandle()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::Pen);
+        w.tools().penShape = false;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers m = {}) {
+            QTest::mousePress(c, Qt::LeftButton, m, a);
+            QMouseEvent e(QEvent::MouseMove, b, c->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, m);
+            QApplication::sendEvent(c, &e);
+            QTest::mouseRelease(c, Qt::LeftButton, m, b);
+            QTest::qWait(QApplication::doubleClickInterval() + 20);
+        };
+        const auto knots = [&]() -> const std::vector<img::Knot>& { return s->paths().front().path.subpaths.front().knots; };
+        using P = img::PathPoint;
+        drag(at(60, 100), at(80, 60));
+        drag(at(160, 100), at(180, 140));
+        QCOMPARE(knots().size(), size_t(2));
+        const img::Knot second = knots()[1];
+        QVERIFY(second.smooth && second.out == (P{180, 140}) && second.in == (P{140, 60}));
+        // Alt + glisser sur la sortie du premier point
+        const img::Knot first = knots()[0];
+        drag(at(80, 60), at(90, 50), Qt::AltModifier);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(knots().size(), size_t(2));
+        QCOMPARE(knots()[0].out, (P{90, 50}));
+        QCOMPARE(knots()[0].in, first.in);
+        QVERIFY(!knots()[0].smooth && knots()[1] == second);
+        // Clic sur le dernier point
+        int step = s->history().index();
+        drag(at(160, 100), at(161, 100));
+        QCOMPARE(knots().size(), size_t(2));
+        QVERIFY(knots()[1].out == knots()[1].anchor && knots()[1].in == second.in && !knots()[1].smooth);
+        QCOMPARE(s->history().index(), step + 1);
+        // Encore une fois : plus rien à effacer, pas d'étape
+        drag(at(160, 100), at(160, 100));
+        QCOMPARE(s->history().index(), step + 1);
+        // Un glisser retire la sortie seule ; le tracé continue
+        drag(at(160, 100), at(200, 90));
+        QVERIFY(knots()[1].out == (P{200, 90}) && knots()[1].in == second.in && !knots()[1].smooth);
+        drag(at(240, 160), at(240, 160));
+        QCOMPARE(knots().size(), size_t(3));
+        drag(at(60, 100), at(60, 100));
+        QVERIFY(s->paths().front().path.subpaths.front().closed);
+        QVERIFY(knots()[0].in == knots()[0].anchor && knots()[0].out == (P{90, 50}));
+    }
+
+    // Plume de courbure : un clic choisit le bout d'un tracé ouvert, le suivant le continue ; les points repris gardent leurs
+    // tangentes (PhotoCraft #10726, the_curvature_pen_carries_on_an_open_path)
+    void curvaturePenResumesOpenPath()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.tools().penShape = false;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y) {
+            QTest::mouseClick(c, Qt::LeftButton, {}, at(x, y));
+            QTest::qWait(QApplication::doubleClickInterval() + 20);
+        };
+        const auto path = [&]() -> const img::Path& { return s->paths().front().path; };
+        using P = img::PathPoint;
+        for (const bool fromStart : {false, true}) {
+            w.setTool(Tool::Pen);
+            const std::vector<P> old = fromStart ? std::vector<P>{{80, 80}, {80, 20}, {20, 20}} : std::vector<P>{{20, 20}, {80, 20}, {80, 80}};
+            for (const P& p : old) click(p.x, p.y);
+            QTest::keyClick(c, Qt::Key_Escape);
+            QCOMPARE(path().subpaths.size(), size_t(1));
+            w.setTool(Tool::CurvaturePen);
+            const int step = s->history().index();
+            click(80, 80);
+            QCOMPARE(s->history().index(), step); // choisi, rien de plus
+            QVERIFY(path().subpaths[0].knots.size() == 3 && !path().subpaths[0].closed);
+            click(140, 120);
+            click(200, 80);
+            QCOMPARE(path().subpaths.size(), size_t(1));
+            const auto knots = path().subpaths[0].knots;
+            const std::vector<P> want{{20, 20}, {80, 20}, {80, 80}, {140, 120}, {200, 80}};
+            QCOMPARE(knots.size(), want.size());
+            for (size_t i = 0; i < want.size(); ++i) QCOMPARE(knots[i].anchor, want[i]);
+            for (size_t i = 0; i < 2; ++i) QVERIFY(knots[i] == img::Knot::corner(want[i].x, want[i].y));
+            QVERIFY(knots[2].in == knots[2].anchor);
+            QVERIFY(knots[3].smooth && knots[3].in != knots[3].anchor && knots[3].out != knots[3].anchor);
+            // Un ancien sommet ne se saisit plus : l'appui en ajoute un
+            click(80, 20);
+            QCOMPARE(path().subpaths[0].knots.size(), size_t(6));
+            // Terminé : le point laissé choisi ne reprend pas le tracé
+            QTest::keyClick(c, Qt::Key_Escape);
+            click(260, 180);
+            QCOMPARE(path().subpaths.size(), size_t(2));
+            QTest::keyClick(c, Qt::Key_Escape);
+            s->jumpTo(0);
+            QVERIFY(s->paths().empty());
+        }
+    }
+
     // Le Lasso polygonal se ferme à 3 px de son premier point sur chaque axe, à tout zoom ; la Plume de courbure demande
     // trois points (PhotoCraft #20370)
     void closingDistances()
@@ -36982,15 +37092,99 @@ private slots:
         const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
         click(at(180, 120));
         click(at(240, 120));
-        click(at(180, 120));
         const auto closed = [&] {
             const img::Path* p = s->pathAt(s->activePath());
             return p && !p->subpaths.empty() && p->subpaths.back().closed;
         };
         QVERIFY(!closed());
-        click(at(240, 180));
         click(at(180, 120));
-        QVERIFY(closed());
+        QVERIFY(closed()); // un tracé neuf se ferme dès deux points ; repris, il en demande trois
+    }
+
+    // Lasso polygonal (PhotoCraft #18111, #18113, #18114, #18115, #20371) : le sommet se pose au relâchement, Alt + glisser
+    // trace à main levée, Maj aligne ; deux points ne font qu'une ligne, un seul ne touche pas à la sélection. Lasso : Alt
+    // passe aux segments droits, et ferme quand on le relâche
+    void lassoFreehandAndStraight()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 500);
+        if (QAction* a = w.command(QStringLiteral("view.snap")); a && a->isChecked()) a->trigger();
+        c->zoomTo(1., QRectF(c->rect()).center());
+        c->setFocus();
+        Session* s = c->session();
+        QSignalSpy lines(c, &CanvasWidget::lineFoundNothing);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto press = [&](double x, double y, Qt::KeyboardModifiers m = {}) { QTest::mousePress(c, Qt::LeftButton, m, at(x, y)); };
+        const auto move = [&](double x, double y, Qt::KeyboardModifiers m = {}) {
+            QMouseEvent e(QEvent::MouseMove, at(x, y), c->mapToGlobal(at(x, y)), Qt::NoButton, Qt::LeftButton, m);
+            QApplication::sendEvent(c, &e);
+        };
+        const auto release = [&](double x, double y, Qt::KeyboardModifiers m = {}) {
+            QTest::mouseRelease(c, Qt::LeftButton, m, at(x, y));
+            QTest::qWait(QApplication::doubleClickInterval() + 20);
+        };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers m = {}) { press(x, y, m), release(x, y, m); };
+        const auto picked = [&](int x, int y) { return s->doc().selection().at(x, y) > 127; };
+        w.setTool(Tool::PolygonLasso);
+        // Appui à (150, 60), relâché à (200, 60) : le sommet est à l'arrivée
+        click(100, 60);
+        press(150, 60), move(180, 60), release(200, 60);
+        // Alt + glisser : un creux à main levée jusqu'en (200, 160), avec le curseur du Lasso
+        QTest::keyPress(c, Qt::Key_Alt);
+        press(200, 80, Qt::AltModifier);
+        move(150, 110, Qt::AltModifier);
+        const QCursor freehand = c->cursor();
+        move(200, 140, Qt::AltModifier);
+        release(200, 160, Qt::AltModifier);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QVERIFY(freehand != c->cursor());
+        // Maj : l'horizontale
+        click(100, 170, Qt::ShiftModifier);
+        QVERIFY(s->doc().selection().empty());
+        QTest::keyClick(c, Qt::Key_Return);
+        QVERIFY(picked(110, 70) && picked(190, 70) && !picked(190, 110) && picked(120, 110) && picked(110, 135));
+        QVERIFY(!picked(110, 165));
+        // Un seul point : la sélection reste, sans étape
+        const int before = s->history().index();
+        click(300, 60);
+        QTest::keyClick(c, Qt::Key_Return);
+        QVERIFY(picked(110, 70));
+        QCOMPARE(s->history().index(), before);
+        // Maj dès le premier appui : ajouter, sans aligner tant que la touche reste tenue
+        QTest::keyPress(c, Qt::Key_Shift);
+        click(300, 60, Qt::ShiftModifier);
+        click(360, 75, Qt::ShiftModifier);
+        QTest::keyRelease(c, Qt::Key_Shift);
+        click(330, 120);
+        click(300, 60);
+        QVERIFY(picked(110, 70) && picked(330, 80) && !picked(350, 66));
+        // Deux points : une ligne, qui désélectionne et le dit
+        click(20, 200);
+        click(60, 220);
+        QTest::keyClick(c, Qt::Key_Return);
+        QVERIFY(s->doc().selection().empty());
+        QCOMPARE(lines.size(), 1);
+
+        // Lasso : Alt pressé en cours de tracé, un segment droit par clic, puis Alt relâché ferme
+        w.setTool(Tool::Lasso);
+        press(100, 60), move(140, 60), move(200, 60);
+        QTest::keyPress(c, Qt::Key_Alt);
+        release(200, 60, Qt::AltModifier);
+        click(200, 160, Qt::AltModifier);
+        QVERIFY(s->doc().selection().empty());
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QVERIFY(picked(190, 70) && picked(190, 140) && !picked(110, 140));
+        // Alt tenu dès l'appui soustrait, et le relâchement ferme
+        QTest::keyPress(c, Qt::Key_Alt);
+        press(180, 50, Qt::AltModifier);
+        for (const auto& [x, y] : {std::pair(220, 50), std::pair(220, 100), std::pair(180, 100)}) move(x, y, Qt::AltModifier);
+        release(180, 100, Qt::AltModifier);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QVERIFY(!picked(190, 70) && picked(190, 140) && picked(150, 70));
     }
 
     // Magnétisme aux tranches : Déplacement, Rectangle de sélection, Rectangle et Recadrage ; tranches utilisateur et

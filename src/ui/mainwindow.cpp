@@ -6023,6 +6023,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         });
         box->open();
     };
+    connect(canvas, &CanvasWidget::lineFoundNothing, this, [warnNoPixels] {
+        warnNoPixels(QStringLiteral("polygonNoPixels"), QStringLiteral("polygonLasso/skipNoPixels"));
+    });
     connect(canvas, &CanvasWidget::wandFoundNothing, this, [warnNoPixels] {
         warnNoPixels(QStringLiteral("wandNoPixels"), QStringLiteral("magicWand/skipNoPixels"));
     });

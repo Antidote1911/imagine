@@ -87,6 +87,7 @@
 #include "core/pattern.h"
 #include "core/arthistory.h"
 #include "core/magnetic.h"
+#include "core/outlinedraft.h"
 #include "core/mixer.h"
 #include "core/perspective.h"
 #include "core/projection.h"
@@ -13978,6 +13979,67 @@ static void testQuickSelect()
         CHECK(got);
         if (got) CHECK((side == 220) == (got->bounds.w >= side - 1));
     }
+}
+
+// Contour du Lasso et du Lasso polygonal : segments droits, main levée, touches du premier appui (PhotoCraft, OutlineDraft)
+static void testOutlineDraft()
+{
+    using K = OutlineDraft::Kind;
+    using S = OutlineDraft::Step;
+    CHECK((polygonStep({10, 10}, {50, 25}) == Point2{50, 10}) && (polygonStep({10, 10}, {25, 50}) == Point2{10, 50}));
+    CHECK((polygonStep({10, 10}, {50, -20}) == Point2{40, -20}));
+    // Polygonal : le sommet suit le pointeur jusqu'au relâchement
+    OutlineDraft p(K::Polygonal);
+    CHECK(p.press({10, 10}, {}, 1, true) == S::Started && p.release({10, 10}, {}) == S::Changed);
+    p.press({40, 10}, {}, 1, true);
+    p.drag({60, 12}, {});
+    p.release({70, 15}, {});
+    CHECK((p.points() == std::vector<Point2>{{10, 10}, {70, 15}}));
+    // Alt + glisser : à main levée, puis de nouveau un segment droit ; Maj aligne
+    p.press({70, 40}, {false, true}, 1, true);
+    p.drag({66, 50}, {false, true});
+    p.drag({60, 55}, {false, true});
+    p.release({60, 55}, {false, true});
+    p.press({20, 60}, {true, false}, 1, true);
+    p.release({20, 60}, {true, false});
+    CHECK((p.points() == std::vector<Point2>{{10, 10}, {70, 15}, {70, 40}, {66, 50}, {60, 55}, {20, 55}}));
+    CHECK(p.retract() == S::Changed && p.points().size() == 5);
+    CHECK(p.press({11, 10}, {}, 1, true) == S::Closed && p.closed().size() == 5 && !p.isOpen());
+    // Touches tenues depuis le premier appui : l'opération seulement
+    p.press({10, 10}, {true, false}, 1, true);
+    p.release({10, 10}, {true, false});
+    CHECK(p.intent() == (DraftKeys{true, false}));
+    p.press({40, 14}, {true, false}, 1, true);
+    p.release({40, 14}, {true, false});
+    CHECK((p.points().back() == Point2{40, 14}));
+    p.keysChanged({});
+    p.press({80, 20}, {true, false}, 1, true);
+    p.release({80, 20}, {true, false});
+    CHECK((p.points().back() == Point2{80, 14}));
+    p.cancel();
+    // Deux sommets : une ligne ; un seul : rien
+    p.press({10, 10}, {}, 1, false), p.release({10, 10}, {});
+    CHECK(p.close() == S::Cancelled);
+    p.press({10, 10}, {}, 1, false), p.release({10, 10}, {});
+    CHECK(p.closeAt({30, 10}, {}, 1) == S::Line);
+    // Lasso : relâcher ferme ; Alt en cours de tracé, un clic par sommet, et relâcher Alt ferme
+    OutlineDraft l;
+    l.press({0, 0}, {}, 1, true);
+    l.drag({10, 0}, {}), l.drag({10, 10}, {});
+    CHECK(l.release({10, 10}, {}) == S::Closed && l.closed().size() == 3);
+    l.press({0, 0}, {}, 1, true);
+    l.drag({30, 0}, {});
+    l.keysChanged({false, true});
+    CHECK(l.release({30, 0}, {false, true}) == S::Changed && l.isOpen());
+    l.press({30, 40}, {false, true}, 1, true), l.release({30, 40}, {false, true});
+    CHECK(l.band().has_value());
+    CHECK(l.keysChanged({}) == S::Closed && l.closed().size() == 3);
+    // Alt tenu dès l'appui : soustraction, le relâchement ferme ; sans sélection, segments droits
+    l.press({0, 0}, {false, true}, 1, true);
+    l.drag({30, 0}, {false, true}), l.drag({30, 30}, {false, true});
+    CHECK(l.intent().alt && l.release({30, 30}, {false, true}) == S::Closed);
+    l.press({0, 0}, {false, true}, 1, false);
+    CHECK(!l.intent().alt && l.release({0, 0}, {false, true}) == S::Changed && l.isOpen());
 }
 
 static void testMagnetic()
@@ -34646,6 +34708,7 @@ int main()
     testArtHistory();
     testArtHistoryStrokes();
     testArtHistoryColorModes();
+    testOutlineDraft();
     testMagnetic();
     testTiles();
     testBlend();
