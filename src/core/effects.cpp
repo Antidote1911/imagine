@@ -1572,7 +1572,7 @@ namespace {
 // Le calque (contentBuf, sur la zone des cartes) et ses effets sur before (le dessous, sur r) : rend le résultat sur la zone
 // des cartes, avant l'opacité du calque
 Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float fillOpacity, const Buf& contentBuf, const Buf& before, Rect frame, Rect canvas, bool shapeOverride,
-            bool blendInterior, std::optional<Rect> gradientBox, const float* vectorStroke, bool strokeOnCanvas)
+            bool blendInterior, std::optional<Rect> gradientBox, const float* vectorStroke, bool strokeOnCanvas, float textGamma)
 {
     const Rect big = M.area, r = before.rect;
     const int w = big.w, h = big.h;
@@ -1638,9 +1638,12 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     // À 0 %, seul le corps disparaît. Le contour vectoriel conserve son mélange à pleine force.
     const bool inBlend = premerge && fillOpacity > 0 && fillOpacity < 1 && fillIsSpecial(layerBlend);
     const float contentFill = interiorGroup || inBlend ? 1.f : fillOpacity;
+    BlendSpace space = exactPaint ? exactPaint->space : BlendSpace::of({});
+    space.gamma = textGamma;
     const auto merge = [&](const Px& bg, const Px& src) {
+        if (!inBlend && textGamma != 1) return compositeExact(layerBlend, bg, src, 1, space);
         if (!inBlend) return compositePx(layerBlend, bg, src);
-        return compositeExactFill(layerBlend, bg, src, 1, fillOpacity, exactPaint ? exactPaint->space : BlendSpace::of({}));
+        return compositeExactFill(layerBlend, bg, src, 1, fillOpacity, space);
     };
     Buf lay(big);
     for (size_t i = 0; i < lay.px.size(); ++i) {
@@ -1656,8 +1659,7 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         for (size_t i = 0; i < lay.px.size(); ++i) {
             Px& p = lay.px[i];
             if (alphaAsFill && p[3] > 0)
-                p = compositeExactFill(layerBlend, work.px[i], {p[0], p[1], p[2], 1}, 1, (inBlend ? fillOpacity : 1.f) * p[3],
-                                       exactPaint ? exactPaint->space : BlendSpace::of({}));
+                p = compositeExactFill(layerBlend, work.px[i], {p[0], p[1], p[2], 1}, 1, (inBlend ? fillOpacity : 1.f) * p[3], space);
             else p = merge(work.px[i], p);
         }
 
@@ -1866,8 +1868,8 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     const BlendMode mode = layerBlend == BlendMode::PassThrough ? BlendMode::Normal : layerBlend;
     for (size_t i = 0; i < work.px.size(); ++i) {
         if (premerge) {
-            if (shape.v[i] > 0) work.px[i] = mixPremul(work.px[i], lay.px[i], std::min(shape.v[i], 1.f));
-        } else if (lay.px[i][3] > 0) work.px[i] = compositePx(mode, work.px[i], lay.px[i]);
+            if (shape.v[i] > 0) work.px[i] = textGamma == 1 ? mixPremul(work.px[i], lay.px[i], std::min(shape.v[i], 1.f)) : mixExactGamma(work.px[i], lay.px[i], std::min(shape.v[i], 1.f), textGamma);
+        } else if (lay.px[i][3] > 0) work.px[i] = textGamma == 1 ? compositePx(mode, work.px[i], lay.px[i]) : compositeExact(mode, work.px[i], lay.px[i], 1, space);
     }
     // Estampages : ils ombrent le calque fusionné
     paintBevel(work, BevelPaint::Both, false);
@@ -1892,7 +1894,7 @@ template <class F> void mixOpacity(const Buf& before, const Buf& work, BlendMode
 
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect frame,
                   Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox,
-                  const float* vectorStroke, bool strokeOnCanvas)
+                  const float* vectorStroke, bool strokeOnCanvas, float textGamma)
 {
     const Maps& M = static_cast<const Maps&>(maps);
     if (M.area.w <= 0 || M.area.h <= 0 || r.empty()) return;
@@ -1901,7 +1903,7 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     for (size_t i = 0; i < contentBuf.px.size(); ++i) contentBuf.px[i] = toStraight(content + i * 4);
     for (int y = 0; y < r.h; ++y)
         for (int x = 0; x < r.w; ++x) before.px[static_cast<size_t>(y) * r.w + x] = toStraight(out + y * stride + x * 4);
-    const Buf work = paintOn(M, style, layerBlend, fill8 / 255.f, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas);
+    const Buf work = paintOn(M, style, layerBlend, fill8 / 255.f, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas, textGamma);
     mixOpacity(before, work, layerBlend, opacity8 / 255.f, [&](int x, int y, const Px& o) { toPremul(o, out + y * stride + x * 4); });
 }
 
@@ -1915,7 +1917,7 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     Buf contentBuf(M.area), before(r);
     std::copy_n(content, contentBuf.px.size(), contentBuf.px.begin());
     std::copy_n(out, before.px.size(), before.px.begin());
-    const Buf work = paintOn(M, style, layerBlend, fill, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas);
+    const Buf work = paintOn(M, style, layerBlend, fill, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas, exact.textGamma);
     mixOpacity(before, work, layerBlend, opacity, [&](int x, int y, const Px& o) { out[static_cast<size_t>(y) * r.w + x] = o; });
 }
 

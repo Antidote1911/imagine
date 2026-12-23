@@ -3,6 +3,7 @@
 // 32 bits). Règles de PhotoCraft (crates/engine-core : cmd/color_cmds.rs, display_color.rs, proof_sim.rs).
 #pragma once
 
+#include "blend.h"
 #include "nativepixels.h"
 #include "proof.h"
 
@@ -25,6 +26,9 @@ struct ColorSettings {
     RenderingIntent intent = RenderingIntent::RelativeColorimetric;
     bool blackPoint = true, dither = true;
     std::string monitor = "auto"; // profil de l'écran ; « auto » : sRVB
+    // « Fondre le texte avec un gamma » : le champ (1,00 à 3,00) garde sa valeur quand la case est décochée
+    float textGamma = kTextGamma;
+    bool textGammaOn = true;
     bool operator==(const ColorSettings&) const = default;
 };
 // Réglages de l'application (posés par l'interface depuis ses préférences)
@@ -32,7 +36,7 @@ ColorSettings& colorSettings();
 // Les 13 jeux de réglages nommés, dans l'ordre du menu ; un jeu garde le profil de l'écran
 const std::vector<std::string>& colorPresets();
 ColorSettings colorPreset(const ColorSettings& from, const std::string& name);
-std::string colorPresetOf(const ColorSettings& s); // « Custom » si aucun ne correspond
+std::string colorPresetOf(const ColorSettings& s); // « Custom » si aucun ne correspond ; le gamma du texte n'en fait pas partie
 
 IccSpace spaceOf(ColorMode m);
 // Profil intégré ou fichier (gardé en mémoire) ; nullptr s'il est illisible

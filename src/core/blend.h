@@ -61,6 +61,16 @@ void blendRow(uint8_t* dst, const uint8_t* src, int n, uint8_t opacity, BlendMod
 // psblend::composite_fill)
 void blendRowFill(uint8_t* dst, const uint8_t* src, int n, uint8_t opacity, uint8_t fill, BlendMode mode, int x = 0, int y = 0);
 bool fillIsSpecial(BlendMode mode);
+
+// « Fondre le texte avec un gamma » (Couleurs…, PhotoCraft psblend::composite_gamma) : un calque de texte se mélange à ce
+// qui est dessous en lumière linéaire élevée à 1 / gamma, ce qui éclaircit ses bords crénelés ; 1 mélange les valeurs codées
+inline constexpr float kTextGamma = 1.45f, kMaxTextGamma = 3.f;
+// Le gamma de Couleurs… (1 : case décochée)
+float textBlendGamma();
+float textEncode(float v, float gamma);
+float textDecode(float v, float gamma);
+// blendRowFill pour un calque de texte, dosé par ses masques (cover, n valeurs, ou nullptr)
+void blendTextRow(uint8_t* dst, const uint8_t* src, int n, uint8_t opacity, uint8_t fill, BlendMode mode, int x, int y, float gamma, const uint8_t* cover = nullptr);
 // Un pixel source (prémultiplié) posé dans un des huit modes spéciaux avec leur règle de Fond : fill (entre 0 et 1) agit
 // dans le mélange au lieu d'atténuer le résultat ; keepAlpha : l'alpha du dessous reste, la couleur est celle que
 // prendrait un pixel opaque (Remplir et Contour de PhotoCraft, #27894)

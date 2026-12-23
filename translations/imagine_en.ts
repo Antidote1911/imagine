@@ -5758,6 +5758,10 @@ D: default colors — X: swap</translation>
         <translation>Advanced Controls</translation>
     </message>
     <message>
+        <source>Fondre le texte avec un gamma :</source>
+        <translation>Blend Text Colors Using Gamma:</translation>
+    </message>
+    <message>
         <source>Automatique</source>
         <translation>Automatic</translation>
     </message>

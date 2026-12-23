@@ -175,6 +175,18 @@ PxF compositeExact(BlendMode m, const PxF& b, const PxF& s, float opacity, const
     if (ao <= 0.f) return {};
     PxF o;
     o[3] = ao;
+    if (sp.gamma != 1.f) {
+        const bool normal = m == BlendMode::Normal || m == BlendMode::PassThrough;
+        const Rgb mixed = normal ? straight(s) : blendExact(m, straight(b), straight(s), sp);
+        const float wb = (1.f - as) * ab / ao, ws = (1.f - ab) * as / ao, wbs = as * ab / ao;
+        for (size_t i = 0; i < 3; ++i) {
+            // Un pixel couvert, ou une couche égale des deux côtés, garde sa valeur : l'aller-retour ne ferait que l'arrondir
+            // (un texte en noir seul prendrait une trace de CMJ)
+            if (normal && (wb <= 0.f || b[i] == s[i])) o[i] = s[i];
+            else o[i] = textDecode(wb * textEncode(b[i], sp.gamma) + ws * textEncode(s[i], sp.gamma) + wbs * textEncode(mixed[i], sp.gamma), sp.gamma);
+        }
+        return o;
+    }
     if (m == BlendMode::Normal || m == BlendMode::PassThrough) {
         if (sp.lab && ab > 0.f && m == BlendMode::Normal) { // un groupe isolé en « Transférer » se mélange en RVB (PhotoCraft)
             const Rgb lb = srgbToLab(straight(b)), ls = srgbToLab(straight(s));
@@ -202,7 +214,9 @@ PxF compositeExactFill(BlendMode m, const PxF& b, const PxF& s, float opacity, f
     const Rgb mixed = blendExactFill(m, straight(b), straight(s), f, sp);
     const float wb = ab * (1.f - over) / ao, wbs = ab * over / ao, ws = (1.f - ab) * alone / ao;
     PxF o;
-    for (size_t i = 0; i < 3; ++i) o[i] = wb * b[i] + wbs * mixed[i] + ws * s[i];
+    for (size_t i = 0; i < 3; ++i)
+        o[i] = sp.gamma == 1.f ? wb * b[i] + wbs * mixed[i] + ws * s[i]
+                               : textDecode(wb * textEncode(b[i], sp.gamma) + wbs * textEncode(mixed[i], sp.gamma) + ws * textEncode(s[i], sp.gamma), sp.gamma);
     o[3] = ao;
     return o;
 }
@@ -217,7 +231,7 @@ void compositeRow(PxF* dst, const PxF* src, int n, BlendMode m, float opacity, f
             if (src[i][3] > 0.f && dissolveNoise(x + i, y) < src[i][3] * op) dst[i] = {src[i][0], src[i][1], src[i][2], 1.f};
         return;
     }
-    if (m == BlendMode::PassThrough || (m == BlendMode::Normal && !sp.lab)) {
+    if (sp.gamma == 1.f && (m == BlendMode::PassThrough || (m == BlendMode::Normal && !sp.lab))) {
         for (int i = 0; i < n; ++i) {
             const float as = src[i][3] * op;
             if (as <= 0.f) continue;
@@ -241,6 +255,18 @@ PxF mixExact(const PxF& a, const PxF& b, float k)
     if (alpha <= 0.f) return {};
     PxF o;
     for (size_t c = 0; c < 3; ++c) o[c] = (a[c] * a[3] + (b[c] * b[3] - a[c] * a[3]) * k) / alpha;
+    o[3] = alpha;
+    return o;
+}
+
+PxF mixExactGamma(const PxF& a, const PxF& b, float k, float gamma)
+{
+    if (gamma == 1.f) return mixExact(a, b, k);
+    const float alpha = a[3] + (b[3] - a[3]) * k;
+    if (alpha <= 0.f) return {};
+    const float wa = (1.f - k) * a[3] / alpha, wb = k * b[3] / alpha;
+    PxF o;
+    for (size_t c = 0; c < 3; ++c) o[c] = wa <= 0.f || a[c] == b[c] ? b[c] : textDecode(wa * textEncode(a[c], gamma) + wb * textEncode(b[c], gamma), gamma);
     o[3] = alpha;
     return o;
 }

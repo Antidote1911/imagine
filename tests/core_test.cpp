@@ -12408,6 +12408,157 @@ static void testFillOpacity()
     CHECK(img::decodeDocument(bytes.data(), bytes.size(), back, error) && back.layer(0).fillOpacity == 77 && back.layer(0).color == 6);
 }
 
+static Document exactDocument(PixelFormat f, const std::vector<std::vector<float>>& layers, int w = 8, int h = 8);
+
+// « Fondre le texte avec un gamma » (Couleurs…) : les bords d'un calque de texte se mélangent en lumière linéaire élevée à
+// 1 / gamma dans chaque voie de la fusion ; valeurs de Photoshop relevées par PhotoCraft (text_gamma_lightens_dark_edges)
+static void testTextGamma()
+{
+    ColorSettings& set = colorSettings();
+    const ColorSettings was = set;
+    CHECK(set.textGammaOn && set.textGamma == 1.45f && textBlendGamma() == 1.45f);
+    // Un canal, de la définition : fond opaque b, texte s de couverture k, mélange m
+    const auto expected = [](double b, double m, double k, double gamma) {
+        const auto lin = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        const auto enc = [&](double v) { return std::pow(lin(v), 1 / gamma); };
+        const double v = std::pow((1 - k) * enc(b) + k * enc(m), gamma);
+        return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055;
+    };
+    const auto text = std::make_shared<const TextContent>();
+    const auto doc = [&](float cover) {
+        const float a = std::round(cover * 255) / 255;
+        Document d(8, 8);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {129, 129, 129, 255});
+        d.addLayer("Texte");
+        const auto pre = [&](float v) { return static_cast<uint8_t>(std::lround(v * a)); };
+        d.layer(1).pixels.fillRect(d.bounds(), {0, pre(51), pre(153), static_cast<uint8_t>(std::lround(a * 255))});
+        d.layer(1).text = text;
+        return d;
+    };
+    const auto close = [](Rgba8 p, int r, int g, int b) { return std::abs(p.r - r) <= 1 && std::abs(p.g - g) <= 1 && std::abs(p.b - b) <= 1 && p.a == 255; };
+    // Les deux bords mesurés dans Photoshop
+    CHECK(close(compositeAt(doc(.686f), 3, 3), 57, 80, 146));
+    CHECK(close(compositeAt(doc(.937f), 3, 3), 13, 57, 152));
+    Document d = doc(.686f);
+    const Rgba8 shown = compositeAt(d, 3, 3);
+    // Un calque de pixels, la case décochée ou un gamma de 1 : le mélange des valeurs codées
+    d.layer(1).text.reset();
+    const Rgba8 plain = compositeAt(d, 3, 3);
+    CHECK(close(plain, 40, 75, 145));
+    d.layer(1).text = text;
+    set.textGammaOn = false;
+    CHECK(compositeAt(d, 3, 3) == plain && textBlendGamma() == 1);
+    set.textGammaOn = true;
+    set.textGamma = 1;
+    CHECK(compositeAt(d, 3, 3) == plain);
+    set.textGamma = 3;
+    CHECK(std::abs(compositeAt(d, 3, 3).r - 255 * expected(129 / 255., 0, 175 / 255., 3)) <= 1);
+    set.textGamma = 9; // hors de la plage
+    CHECK(textBlendGamma() == 3);
+    set.textGamma = 1.45f;
+    // Sans rien dessous, le texte garde sa couleur ; un pixel couvert aussi
+    d.layer(0).visible = false;
+    d.layer(1).text.reset();
+    const Rgba8 alone = compositeAt(d, 3, 3);
+    d.layer(1).text = text;
+    CHECK(compositeAt(d, 3, 3) == alone);
+    CHECK((compositeAt(doc(1), 3, 3) == Rgba8{0, 51, 153, 255}));
+    // Masque, opacité, fond, groupe isolé, calque écrêté, base d'un écrêtage et style passent par le même mélange
+    const auto same = [&](Document& t, const char* what) {
+        const Rgba8 p = compositeAt(t, 3, 3);
+        if (std::abs(p.r - shown.r) > 2 || std::abs(p.g - shown.g) > 2 || std::abs(p.b - shown.b) > 2) std::printf("%s : %d %d %d\n", what, p.r, p.g, p.b);
+        CHECK(std::abs(p.r - shown.r) <= 2 && std::abs(p.g - shown.g) <= 2 && std::abs(p.b - shown.b) <= 2);
+    };
+    Document m = doc(1);
+    m.layer(1).mask = LayerMask(175);
+    same(m, "masque");
+    m = doc(1);
+    m.layer(1).opacity = 175;
+    same(m, "opacité");
+    m = doc(1);
+    m.layer(1).fillOpacity = 175;
+    same(m, "fond");
+    m = doc(.686f);
+    m.layer(1).clipped = true;
+    same(m, "écrêté");
+    m = doc(.686f);
+    m.addLayer("Dessus");
+    m.layer(2).clipped = true;
+    same(m, "base");
+    // Un style : Produit se fond d'abord, Normal se pose à la fin ; l'incrustation prend le gamma, pas l'ombre
+    Effect overlay = defaultEffect(FxKind::ColorOverlay);
+    overlay.color = {0, .2f, .6f};
+    overlay.blend = BlendMode::Normal;
+    overlay.opacity = 1;
+    m = doc(.686f);
+    m.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {overlay}});
+    same(m, "incrustation");
+    Document mul = doc(.686f), mulStyle = mul;
+    mul.layer(1).blend = mulStyle.layer(1).blend = BlendMode::Multiply;
+    Effect satin = defaultEffect(FxKind::Satin);
+    satin.opacity = 0;
+    mulStyle.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {satin}});
+    const Rgba8 multiplied = compositeAt(mul, 3, 3), styled = compositeAt(mulStyle, 3, 3);
+    CHECK(std::abs(multiplied.g - 255 * expected(129 / 255., 129 / 255. * .2, 175 / 255., 1.45)) <= 1);
+    CHECK(std::abs(multiplied.r - styled.r) <= 1 && std::abs(multiplied.g - styled.g) <= 1 && std::abs(multiplied.b - styled.b) <= 1);
+    // Les huit modes spéciaux : le Fond agit dans le mélange, puis la couverture dans le gamma
+    Document special = doc(.686f);
+    special.layer(1).blend = BlendMode::Difference;
+    special.layer(1).fillOpacity = 128;
+    CHECK(std::abs(compositeAt(special, 3, 3).b - 255 * expected(129 / 255., std::abs(129 / 255. - .6 * 128 / 255), 175 / 255., 1.45)) <= 1);
+    // Fusionner avec le calque inférieur et aplatir gardent ce qui se voit
+    m = doc(.686f);
+    CHECK(m.mergeDown(1) && near(compositeAt(m, 3, 3), shown));
+    m = doc(.686f);
+    m.flatten("Fond");
+    CHECK(near(m.layer(0).pixels.pixel(3, 3), shown));
+    // Un rendu de toute l'image gardé (calque Lumière) suit le réglage
+    m = doc(.686f);
+    Layer light;
+    auto a = std::make_shared<Adjustment>();
+    a->kind = Adjustment::Kind::Light;
+    a->shadows = 40;
+    light.adjustment = a;
+    std::vector<Layer> stack = m.layers();
+    stack.push_back(light);
+    m.restore(stack, 1);
+    const Rgba8 lit = compositeAt(m, 3, 3);
+    set.textGammaOn = false;
+    CHECK(!(compositeAt(m, 3, 3) == lit));
+    set.textGammaOn = true;
+    CHECK(compositeAt(m, 3, 3) == lit);
+    // 8, 16 et 32 bits, valeurs exactes, avec et sans effets
+    const auto at = [](const Document& t) {
+        std::array<float, 4> px{};
+        t.compositeNative({3, 3, 1, 1}, px.data());
+        return px;
+    };
+    for (const SampleType depth : {SampleType::U16, SampleType::F32}) {
+        Document e = exactDocument({ColorMode::Rgb, depth}, {{.5f, .25f, .75f, 1}, {.1f, .8f, .75f, .5f}});
+        e.layer(1).text = text;
+        for (const bool fx : {false, true}) {
+            if (fx) e.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {satin}});
+            e.layer(1).blend = BlendMode::Normal;
+            CHECK(near(at(e)[0], float(expected(.5, .1, .5, 1.45)), 1e-4f) && near(at(e)[1], float(expected(.25, .8, .5, 1.45)), 1e-4f) && near(at(e)[2], .75f, 1e-4f));
+            e.layer(1).blend = BlendMode::Multiply;
+            CHECK(near(at(e)[1], float(expected(.25, .2, .5, 1.45)), 1e-4f));
+        }
+    }
+    // CMJN : chaque encre par sa luminosité ; un texte en noir seul ne laisse aucune trace dans les autres
+    Document ink = exactDocument({ColorMode::Cmyk, SampleType::U16}, {{.2f, .4f, 0, 0, 1}, {.6f, .4f, 0, 1, .5f}});
+    ink.layer(1).text = text;
+    float out[5];
+    ink.compositeChannels({3, 3, 1, 1}, out, false);
+    CHECK(near(out[0], float(1 - expected(.8, .4, .5, 1.45)), 1e-4f) && near(out[1], .4f) && out[2] == 0 && near(out[3], float(1 - expected(1, 0, .5, 1.45)), 1e-4f));
+    // Lab : le gamma passe avant le mélange en L*a*b*
+    Document lab = exactDocument({ColorMode::Lab, SampleType::U16}, {{.8f, .5019608f, .5019608f, 1}, {.2f, .5019608f, .5019608f, .5f}});
+    const float mixed = at(lab)[0];
+    lab.layer(1).text = text;
+    CHECK(at(lab)[0] > mixed + .02f);
+    set = was;
+}
+
 // Filtres : noyau du flou gaussien (variance exacte sous 1), boîtes de Kovesi, flou d'un point, bords prolongés
 // (un aplat ne change pas), accentuation et seuil, bruit stable, médiane qui enlève un point isolé, moyenne
 static void testFilters()
@@ -21851,7 +22002,7 @@ static void testLensBlur()
 }
 
 // Un document d'un format donné : un calque uni par couleur native (couleurs puis alpha), sur ses w × h pixels
-static Document exactDocument(PixelFormat f, const std::vector<std::vector<float>>& layers, int w = 8, int h = 8)
+static Document exactDocument(PixelFormat f, const std::vector<std::vector<float>>& layers, int w, int h)
 {
     Document d(w, h);
     d.color.format = f;
@@ -35785,6 +35936,7 @@ int main()
     testReplaceColorSamples();
     testPointPickers();
     testFillOpacity();
+    testTextGamma();
     testFilters();
     testRetouch();
     testBrushAndHistory();

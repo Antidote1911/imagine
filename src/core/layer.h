@@ -248,5 +248,7 @@ Layer renderedFillLayer(const Layer& layer);
 // Masque temporaire ajusté à la grille des pixels si le calque de forme le demande.
 // Sans valeur, le masque d’origine convient tel quel.
 std::optional<VectorMask> alignedShapeMask(const Layer& layer);
+// Le gamma où le calque se fond : celui de Couleurs… pour un texte, sinon 1 (PhotoCraft text_gamma)
+float textGamma(const Layer& layer);
 
 } // namespace img

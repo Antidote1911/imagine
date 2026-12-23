@@ -30603,6 +30603,74 @@ private slots:
         QSettings().remove(QStringLiteral("color"));
     }
 
+    // Couleurs › « Fondre le texte avec un gamma » : coché à 1,45 ; une valeur saisie coche la case, le réglage est gardé
+    // et la vue se redessine
+    void textGammaSetting()
+    {
+        const img::ColorSettings was = img::colorSettings();
+        QSettings().remove(QStringLiteral("color"));
+        colorui::loadSettings();
+        QVERIFY(img::colorSettings().textGammaOn);
+        QCOMPARE(img::colorSettings().textGamma, 1.45f);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        s->fill(img::ToolColor{129, 129, 129, 255}, {}, QStringLiteral("Gris"), nullptr);
+        img::TextContent t;
+        t.text = "HHHH";
+        t.size = 30;
+        t.color = {0, 0.2f, 0.6f};
+        t.m = {1, 0, 0, 1, 2, 32};
+        s->newTextLayer(t);
+        s->commit(QStringLiteral("Texte"));
+        const auto shown = [&] {
+            std::vector<uint8_t> px(60 * 40 * 4);
+            s->doc().composite({0, 0, 60, 40}, px.data(), 60 * 4);
+            return px;
+        };
+        const auto change = [&](const std::function<void(QCheckBox*, QDoubleSpinBox*)>& edit) {
+            QTimer::singleShot(60, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* on = dlg->findChild<QCheckBox*>(QStringLiteral("textGammaOn"));
+                auto* value = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("textGamma"));
+                QVERIFY(on && value);
+                edit(on, value);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.colorSettings"))->trigger();
+        };
+        const auto blended = shown();
+        change([](QCheckBox* on, QDoubleSpinBox* value) {
+            QVERIFY(on->isChecked());
+            QCOMPARE(value->value(), 1.45);
+            on->setChecked(false);
+            QVERIFY(value->isEnabled()); // la valeur reste, prête à resservir
+        });
+        QVERIFY(!img::colorSettings().textGammaOn);
+        QCOMPARE(img::colorSettings().textGamma, 1.45f);
+        const auto plain = shown();
+        QVERIFY(plain != blended);
+        change([](QCheckBox* on, QDoubleSpinBox* value) {
+            QVERIFY(!on->isChecked());
+            value->setValue(2.2);
+            QVERIFY(on->isChecked());
+        });
+        QVERIFY(img::colorSettings().textGammaOn);
+        QVERIFY(shown() != plain && shown() != blended);
+        img::colorSettings() = was;
+        colorui::loadSettings();
+        QCOMPARE(img::colorSettings().textGamma, 2.2f);
+        QSettings().setValue(QStringLiteral("color/textGamma"), 9); // hors de la plage
+        colorui::loadSettings();
+        QCOMPARE(img::colorSettings().textGamma, 1.45f);
+        s->setUnsaved(false);
+        QSettings().remove(QStringLiteral("color"));
+        img::colorSettings() = was;
+    }
+
     void selectionToShape()
     {
         MainWindow w;

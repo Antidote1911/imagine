@@ -989,6 +989,7 @@ bool Document::mergeDown(int i)
         // Chaque tuile du calque du haut, ligne par ligne, dans les tuiles du calque du bas (les deux
         // calques n'ont pas forcément la même position).
         const int dx = up.x - down.x, dy = up.y - down.y;
+        const float gamma = textGamma(up);
         for (const auto& [key, src] : up.pixels.tiles()) {
             const int left = tileKeyX(key) * kTile + dx, top = tileKeyY(key) * kTile + dy; // dans le calque du bas
             for (int tx = floorDiv(left, kTile); tx <= floorDiv(left + kTile - 1, kTile); ++tx) {
@@ -997,8 +998,8 @@ bool Document::mergeDown(int i)
                     if (part.empty()) continue;
                     Tile& dst = down.pixels.writable(tx, ty);
                     for (int y = part.y; y < part.bottom(); ++y)
-                        blendRowFill(dst.at(part.x - tx * kTile, y - ty * kTile), src->at(part.x - left, y - top), part.w, up.opacity, up.fillOpacity, up.blend,
-                                 part.x + down.x, y + down.y);
+                        blendTextRow(dst.at(part.x - tx * kTile, y - ty * kTile), src->at(part.x - left, y - top), part.w, up.opacity, up.fillOpacity, up.blend,
+                                     part.x + down.x, y + down.y, gamma);
                 }
             }
         }
@@ -1455,6 +1456,17 @@ bool Document::clippedGroupPassesThrough(int i) const
     return holdsAdjustment(i);
 }
 
+// Le contenu d'un calque (src, sans marge) posé dans son mode, à son opacité
+static void blendRows(const Layer& l, uint8_t* out, std::ptrdiff_t stride, const uint8_t* src, Rect r)
+{
+    const BlendMode mode = l.blend == BlendMode::PassThrough ? BlendMode::Normal : l.blend;
+    const float gamma = textGamma(l);
+    for (int y = 0; y < r.h; ++y, out += stride, src += static_cast<std::ptrdiff_t>(r.w) * 4) {
+        if (gamma == 1.f) blendRow(out, src, r.w, l.opacity, mode, r.x, r.y + y);
+        else blendTextRow(out, src, r.w, l.opacity, 255, mode, r.x, r.y + y, gamma);
+    }
+}
+
 // Un enfant de la pile (children[k]) et ses calques écrêtés ; rend l'indice du dernier traité
 size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect r, uint8_t* out, std::ptrdiff_t stride) const
 {
@@ -1528,7 +1540,7 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
             } else {
                 src.assign(pixels * 4, 0);
                 drawLayer(ci, area, src.data(), ts, 255, BlendMode::Normal);
-                for (int y = 0; y < area.h; ++y) blendRow(opaque.data() + y * ts, src.data() + y * ts, area.w, cl.opacity, cl.blend, area.x, area.y + y);
+                blendRows(cl, opaque.data(), ts, src.data(), area);
             }
             if (limited) finishAdvanced(ci, area, before.data(), opaque.data(), ts);
             for (size_t p = 0; p < pixels; ++p) {
@@ -1589,7 +1601,7 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
     std::vector<uint8_t> base(static_cast<size_t>(r.w) * r.h * 4, 0);
     drawLayer(i, r, base.data(), ts, 255, BlendMode::Normal, true, 3);
     clipAtop(base.data(), ts, r);
-    for (int y = 0; y < r.h; ++y) blendRow(out + y * stride, base.data() + y * ts, r.w, l.opacity, l.blend == BlendMode::PassThrough ? BlendMode::Normal : l.blend, r.x, r.y + y);
+    blendRows(l, out, stride, base.data(), r);
     return k;
 }
 
@@ -2022,6 +2034,7 @@ std::shared_ptr<const Document::CompositePixels> Document::spatialComposite(cons
         DocumentColor color;
         std::vector<uint8_t> light;
         std::vector<LayerSig> layers;
+        float gamma; // celui des textes
         std::shared_future<Result> result;
     };
     static std::mutex mutex;
@@ -2036,8 +2049,8 @@ std::shared_ptr<const Document::CompositePixels> Document::spatialComposite(cons
     {
         const std::lock_guard guard(mutex);
         if (!previous.result.valid() || previous.bounds != bounds() || previous.color != color ||
-            previous.light != lighting || previous.layers != signatures) {
-            previous = {bounds(), color, lighting, std::move(signatures), pending.get_future().share()};
+            previous.light != lighting || previous.layers != signatures || previous.gamma != textBlendGamma()) {
+            previous = {bounds(), color, lighting, std::move(signatures), textBlendGamma(), pending.get_future().share()};
             compute = true;
         }
         result = previous.result;
@@ -2090,6 +2103,7 @@ std::shared_ptr<const Document::HazeColors> Document::hazeColors() const
         DocumentColor color;
         std::vector<uint8_t> light;
         std::vector<LayerSig> layers;
+        float gamma; // celui des textes
         std::shared_future<Result> result;
     };
     static std::mutex mutex;
@@ -2101,12 +2115,12 @@ std::shared_ptr<const Document::HazeColors> Document::hazeColors() const
     {
         const std::lock_guard guard(mutex);
         for (const auto& e : cache)
-            if (e->bounds == bounds() && e->color == color && e->light == lighting && e->layers == signatures) {
+            if (e->bounds == bounds() && e->color == color && e->light == lighting && e->layers == signatures && e->gamma == textBlendGamma()) {
                 entry = e;
                 break;
             }
         if (!entry) {
-            entry = std::make_shared<Entry>(Entry{bounds(), color, lighting, std::move(signatures), pending.get_future().share()});
+            entry = std::make_shared<Entry>(Entry{bounds(), color, lighting, std::move(signatures), textBlendGamma(), pending.get_future().share()});
             // Peu de documents ouverts à la fois montrent un tel calque
             if (cache.size() >= 4) cache.erase(cache.begin());
             cache.push_back(entry);
@@ -2263,7 +2277,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
             }
         }
         paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i),
-                     vstroke.empty() ? nullptr : vstroke.data(), strokeOnCanvas(i));
+                     vstroke.empty() ? nullptr : vstroke.data(), strokeOnCanvas(i), textGamma(l));
     }
     if (!hidden) return;
     MaskRows hide(l, r, bounds(), hidden);
@@ -2406,6 +2420,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
     }
 
     const Rect local = r.translated(-l.x, -l.y); // le rectangle dans le calque
+    const float gamma = textGamma(l);
     for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty) {
         for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
             const Tile* t = l.pixels.tile(tx, ty);
@@ -2425,8 +2440,12 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
                         uint8_t px[4];
                         for (int k = 0; k < 3; ++k) px[k] = mul255(std::min(255u, (src[x * 4 + k] * 255u + a / 2) / a), m);
                         px[3] = static_cast<uint8_t>(m);
-                        blendRowFill(row(out, stride, part.x + l.x + x, y + l.y), px, 1, opacity, mul255(l.fillOpacity, a), blend, part.x + l.x + x, y + l.y);
+                        blendTextRow(row(out, stride, part.x + l.x + x, y + l.y), px, 1, opacity, mul255(l.fillOpacity, a), blend, part.x + l.x + x, y + l.y, gamma);
                     }
+                    continue;
+                }
+                if (gamma != 1.f) {
+                    blendTextRow(row(out, stride, part.x + l.x, y + l.y), src, part.w, opacity, withStyle ? l.fillOpacity : uint8_t(255), blend, part.x + l.x, y + l.y, gamma, values);
                     continue;
                 }
                 // En mode Normal les deux couleurs prémultipliées contribuent au même

@@ -280,6 +280,15 @@ ColorSettings& colorSettings()
     return s;
 }
 
+float textBlendGamma()
+{
+    const ColorSettings& s = colorSettings();
+    if (!s.textGammaOn) return 1;
+    return std::isfinite(s.textGamma) ? std::clamp(s.textGamma, 1.f, kMaxTextGamma) : kTextGamma;
+}
+
+float textGamma(const Layer& layer) { return layer.text ? textBlendGamma() : 1.f; }
+
 const std::vector<std::string>& colorPresets()
 {
     static const std::vector<std::string> names = [] {
@@ -303,6 +312,7 @@ ColorSettings colorPreset(const ColorSettings& from, const std::string& name)
         s.askMismatch = p.ask[0], s.askPaste = p.ask[1], s.askMissing = p.ask[2];
         s.intent = p.intent;
         s.monitor = from.monitor;
+        s.textGamma = from.textGamma, s.textGammaOn = from.textGammaOn; // la boîte les laisse (PhotoCraft KEPT)
         return s;
     }
     return from;

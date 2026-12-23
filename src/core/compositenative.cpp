@@ -454,15 +454,24 @@ private:
     // Le Fond ne dose que l'intérieur d'une forme à contour, sauf dans les huit modes spéciaux où il entre dans le mélange
     static bool splitFill(const Layer& l) { return l.fillOpacity < 255 && (l.fillOpacity == 0 || !fillIsSpecial(l.blend)) && strokedShape(l); }
 
-    void blend(Buf& dst, const Buf& src, BlendMode m, float op, float f) const
+    // L'espace de mélange d'un calque : un texte s'y fond avec son gamma
+    BlendSpace spaceOf(const Layer& l) const
     {
-        for (int y = 0; y < dst.rect.h; ++y) compositeRow(dst.row(y), src.row(y), dst.rect.w, m, op, f, space_, dst.rect.x, dst.rect.y + y);
+        BlendSpace s = space_;
+        s.gamma = textGamma(l);
+        return s;
+    }
+    void blend(Buf& dst, const Buf& src, BlendMode m, float op, float f) const { blend(dst, src, m, op, f, space_); }
+    static void blend(Buf& dst, const Buf& src, BlendMode m, float op, float f, const BlendSpace& space)
+    {
+        for (int y = 0; y < dst.rect.h; ++y) compositeRow(dst.row(y), src.row(y), dst.rect.w, m, op, f, space, dst.rect.x, dst.rect.y + y);
     }
     // Le contenu d'un calque (masques compris) avec son mode, son opacité et son fond
     void blendLayer(Buf& dst, const Buf& src, const Layer& l) const
     {
+        const BlendSpace space = spaceOf(l);
         if (l.advanced.transparencyShapes || !fillIsSpecial(l.blend)) {
-            blend(dst, src, l.blend, opacity(l), fill(l));
+            blend(dst, src, l.blend, opacity(l), fill(l), space);
             return;
         }
         // Huit modes spéciaux sans « Les calques transparents définissent la forme » : la transparence du calque entre dans
@@ -472,7 +481,7 @@ private:
             const PxF& s = src.px[i];
             if (s[3] <= 0.f) continue;
             const float cover = std::max(at(m, i), s[3]), own = std::clamp(s[3] / cover, 0.f, 1.f);
-            dst.px[i] = compositeExactFill(l.blend, dst.px[i], {s[0], s[1], s[2], cover}, opacity(l), fill(l) * own, space_);
+            dst.px[i] = compositeExactFill(l.blend, dst.px[i], {s[0], s[1], s[2], cover}, opacity(l), fill(l) * own, space);
         }
     }
 
@@ -902,7 +911,7 @@ private:
             return std::move(*own);
         };
         const bool whole = !l.advanced.transparencyShapes;
-        const EffectPaint exact{space_, quantum_, [this](const Rgb& c) { return paint(c); }, &c_};
+        const EffectPaint exact{space_, quantum_, [this](const Rgb& c) { return paint(c); }, &c_, textGamma(l)};
         const auto make = [&](Rect area, Rect frame) {
             // La forme seule, par bandes : un calque entier en flottant prendrait trop de mémoire
             std::vector<float> shape(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 1.f);
@@ -1030,6 +1039,7 @@ private:
                 m = masks(l, r);
             }
         }
+        const BlendSpace space = spaceOf(l);
         for (size_t p = 0; p < base.px.size(); ++p) {
             PxF& o = base.px[p];
             const PxF& s = own->px[p];
@@ -1043,9 +1053,9 @@ private:
             if (shapeless) {
                 if (s[3] <= 0.f) continue;
                 const float cover = std::max(at(m, p), s[3]), part = std::clamp(s[3] / cover, 0.f, 1.f);
-                v = compositeExactFill(l.blend, {o[0], o[1], o[2], 1.f}, {s[0], s[1], s[2], cover}, op, f * part, space_);
+                v = compositeExactFill(l.blend, {o[0], o[1], o[2], 1.f}, {s[0], s[1], s[2], cover}, op, f * part, space);
             } else {
-                v = compositeExactFill(l.blend, {o[0], o[1], o[2], 1.f}, s, op, f, space_);
+                v = compositeExactFill(l.blend, {o[0], o[1], o[2], 1.f}, s, op, f, space);
             }
             o = {v[0], v[1], v[2], alpha};
         }

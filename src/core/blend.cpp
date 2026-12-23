@@ -1,4 +1,5 @@
 #include "blend.h"
+#include "color.h"
 #include "paintnetblend.h"
 #include "translate.h"
 
@@ -6,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace img {
 
@@ -314,6 +316,75 @@ Rgb mixFill(BlendMode mode, const Rgb& cb, const Rgb& cs, float f)
 }
 
 } // namespace
+
+float textEncode(float v, float gamma) { return std::pow(srgbToLinear(std::max(v, 0.f)), 1 / gamma); }
+float textDecode(float v, float gamma) { return linearToSrgb(std::pow(std::max(v, 0.f), gamma)); }
+
+void blendTextRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, uint8_t fill, BlendMode mode, int x0, int y, float gamma, const uint8_t* cover)
+{
+    if (gamma == 1.f && !cover) {
+        blendRowFill(d, s, n, opacity, fill, mode, x0, y);
+        return;
+    }
+    const bool other = mode == BlendMode::Dissolve || mode == BlendMode::Behind || mode == BlendMode::Clear, normal = mode == BlendMode::Normal || mode == BlendMode::PassThrough;
+    const bool special = fill < 255 && fillIsSpecial(mode);
+    const float f = special ? fill / 255.f : 1.f, op = opacity / 255.f * (special ? 1.f : fill / 255.f);
+    // Les niveaux de 8 bits dans l'espace du mélange : un texte et un fond opaque n'en ont pas d'autres
+    thread_local std::array<float, 256> table;
+    // Le retour, sans puissance : limit[k], la première valeur du mélange qui s'arrondit au niveau k + 1, et guess le niveau
+    // du début de chacune de ses tranches
+    thread_local std::array<float, 256> limit;
+    thread_local std::array<uint8_t, 4096> guess;
+    thread_local float tableGamma = 0;
+    if (tableGamma != gamma) {
+        for (size_t i = 0; i < table.size(); ++i) table[i] = textEncode(static_cast<float>(i) / 255.f, gamma);
+        for (size_t i = 0; i < 255; ++i) limit[i] = textEncode((static_cast<float>(i) + 0.5f) / 255.f, gamma);
+        limit[255] = std::numeric_limits<float>::max();
+        for (size_t i = 0, k = 0; i < guess.size(); ++i) {
+            while (static_cast<float>(i) / static_cast<float>(guess.size()) >= limit[k]) ++k;
+            guess[i] = static_cast<uint8_t>(k);
+        }
+        tableGamma = gamma;
+    }
+    const auto byteOf = [](float v) {
+        uint8_t k = guess[static_cast<size_t>(std::clamp(v, 0.f, 0.9999f) * static_cast<float>(guess.size()))];
+        while (v >= limit[k]) ++k;
+        return k;
+    };
+    for (int i = 0; i < n; ++i, d += 4, s += 4) {
+        const unsigned a = s[3], m = cover ? cover[i] : 255u;
+        if (!a || !m) continue;
+        if (normal && a == 255 && m == 255 && op >= 1.f) { // le cœur des lettres
+            std::memcpy(d, s, 4);
+            continue;
+        }
+        const float over = static_cast<float>(a * m) / 65025.f * op;
+        if (over <= 0) continue;
+        // Rien dessous, ou un pixel qui couvre tout : la couleur du texte, sans l'aller-retour
+        if (gamma == 1.f || other || d[3] == 0 || (normal && over >= 1.f)) {
+            uint8_t px[4];
+            for (int c = 0; c < 4; ++c) px[c] = mul255(s[c], m);
+            blendRowFill(d, px, 1, opacity, fill, mode, x0 + i, y);
+            continue;
+        }
+        const float ab = d[3] / 255.f, alone = over * f, ao = ab + (1 - ab) * alone;
+        const float wb = ab * (1 - over) / ao, wbs = ab * over / ao, ws = (1 - ab) * alone / ao;
+        std::array<size_t, 3> level;
+        Rgb cs, cb, mixed;
+        for (size_t c = 0; c < 3; ++c) {
+            level[c] = std::min(255u, (s[c] * 255u + a / 2) / a);
+            cs[c] = static_cast<float>(level[c]) / 255.f;
+            cb[c] = std::min(1.f, static_cast<float>(d[c]) / static_cast<float>(d[3]));
+        }
+        if (!normal) mixed = f < 1 ? mixFill(mode, cb, cs, f) : mixRgb8(mode, cb, cs);
+        for (size_t c = 0; c < 3; ++c) {
+            const float under = d[3] == 255 ? table[d[c]] : textEncode(cb[c], gamma), text = table[level[c]];
+            const float v = wb * under + ws * text + wbs * (normal ? text : textEncode(mixed[c], gamma));
+            d[c] = d[3] == 255 ? byteOf(v) : toByte(std::min(textDecode(v, gamma), 1.f) * ao);
+        }
+        d[3] = toByte(ao);
+    }
+}
 
 void blendRowFill(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, uint8_t fill, BlendMode mode, int x0, int y)
 {

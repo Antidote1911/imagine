@@ -521,8 +521,8 @@ void CanvasWidget::refreshDisplay(bool force)
                       shownSettings_ == set;
     if (!force && same) return;
     cropOutside_.reset();
-    // L'engraissement des tons directs change l'image même, pas le filtre
-    if (shownSettings_.spotDotGain != set.spotDotGain) pyramid_.invalidate(pyramid_.extent(0));
+    // L'engraissement des tons directs et le gamma des textes changent l'image même, pas le filtre
+    if (shownSettings_.spotDotGain != set.spotDotGain || shownSettings_.textGamma != set.textGamma || shownSettings_.textGammaOn != set.textGammaOn) pyramid_.invalidate(pyramid_.extent(0));
     shownColor_ = c;
     shownView_ = viewColor_;
     shownSettings_ = set;

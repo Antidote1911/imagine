@@ -19,6 +19,7 @@ struct BlendSpace {
     bool lab = false;   // Normal mélange en L*a*b*
     bool hdr = false;   // 32 bits : Additionner et Diviser ne sont pas bornés à 1, ni les modes de teinte
     bool bytes = false; // RVB 8 bits : Couleur plus foncée et plus claire comparent des niveaux entiers
+    float gamma = 1;    // calque de texte : gamma du mélange (textEncode), qui passe avant celui en L*a*b*
     static BlendSpace of(PixelFormat f)
     {
         return {f.mode == ColorMode::Lab, f.sample == SampleType::F32 && !f.coverage, f.sample == SampleType::U8 && f.mode == ColorMode::Rgb};
@@ -35,6 +36,8 @@ PxF compositeExactFill(BlendMode m, const PxF& b, const PxF& s, float opacity, f
 void compositeRow(PxF* dst, const PxF* src, int n, BlendMode m, float opacity, float fill, const BlendSpace& sp, int x, int y);
 // Mélange prémultiplié de a vers b
 PxF mixExact(const PxF& a, const PxF& b, float k);
+// Le même dans l'espace où se fond un texte (PhotoCraft mix_premul_gamma)
+PxF mixExactGamma(const PxF& a, const PxF& b, float k, float gamma);
 // SetLum du W3C (mode Luminosité), bornée à top
 std::array<float, 3> setLuminosity(const std::array<float, 3>& c, float l, float top = 1.f);
 

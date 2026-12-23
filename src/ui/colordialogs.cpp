@@ -248,6 +248,9 @@ void loadSettings()
     s.intent = static_cast<RenderingIntent>(std::clamp(st.value(QStringLiteral("color/intent"), static_cast<int>(d.intent)).toInt(), 0, 3));
     s.blackPoint = st.value(QStringLiteral("color/blackPoint"), d.blackPoint).toBool();
     s.dither = st.value(QStringLiteral("color/dither"), d.dither).toBool();
+    const float gamma = st.value(QStringLiteral("color/textGamma"), d.textGamma).toFloat();
+    s.textGamma = gamma >= 1 && gamma <= img::kMaxTextGamma ? gamma : d.textGamma; // hors de la plage : la valeur de départ
+    s.textGammaOn = st.value(QStringLiteral("color/textGammaOn"), d.textGammaOn).toBool();
 }
 
 void saveSettings()
@@ -268,6 +271,8 @@ void saveSettings()
     st.setValue(QStringLiteral("color/intent"), static_cast<int>(s.intent));
     st.setValue(QStringLiteral("color/blackPoint"), s.blackPoint);
     st.setValue(QStringLiteral("color/dither"), s.dither);
+    st.setValue(QStringLiteral("color/textGamma"), s.textGamma);
+    st.setValue(QStringLiteral("color/textGammaOn"), s.textGammaOn);
 }
 
 void toScreen(const img::DocumentColor& c, QImage& image)
@@ -924,6 +929,13 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     monitor->clear();
     monitor->addItem(Couleur::tr("Automatique"), QStringLiteral("auto"));
     addProfiles(monitor, {"srgb", "display-p3", "adobe-rgb-compat", "prophoto-compat", "rec2020"}, [](const InstalledProfile& p) { return p.space == IccSpace::Rgb; });
+    QCheckBox* gammaOn = check(Couleur::tr("Fondre le texte avec un gamma :"), "textGammaOn", true);
+    auto* gamma = new QDoubleSpinBox;
+    gamma->setObjectName(QStringLiteral("textGamma"));
+    gamma->setRange(1, img::kMaxTextGamma);
+    gamma->setDecimals(2);
+    gamma->setSingleStep(0.01);
+    f->addRow(gammaOn, gamma);
     f->addRow(Couleur::tr("Profil du moniteur :"), monitor);
     bool quiet = false;
     const auto show = [&] {
@@ -936,6 +948,7 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
         mismatch->setChecked(now.askMismatch), paste->setChecked(now.askPaste), missing->setChecked(now.askMissing);
         intent->setCurrentIndex(intent->findData(static_cast<int>(now.intent)));
         bpc->setChecked(now.blackPoint), dither->setChecked(now.dither);
+        gammaOn->setChecked(now.textGammaOn), gamma->setValue(now.textGamma);
         preset->setCurrentIndex(preset->findData(QString::fromStdString(img::colorPresetOf(now))));
         quiet = false;
     };
@@ -949,6 +962,7 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
         now.askMismatch = mismatch->isChecked(), now.askPaste = paste->isChecked(), now.askMissing = missing->isChecked();
         now.intent = intentOf(intent);
         now.blackPoint = bpc->isChecked(), now.dither = dither->isChecked();
+        now.textGammaOn = gammaOn->isChecked(), now.textGamma = static_cast<float>(gamma->value());
         show();
     };
     show();
@@ -958,8 +972,17 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
         show();
     });
     for (QComboBox* b : {rgb, cmyk, gray, pRgb, pCmyk, pGray, intent, monitor}) QObject::connect(b, &QComboBox::currentIndexChanged, &d, read);
-    for (QCheckBox* b : {mismatch, paste, missing, bpc, dither}) QObject::connect(b, &QCheckBox::toggled, &d, read);
+    for (QCheckBox* b : {mismatch, paste, missing, bpc, dither, gammaOn}) QObject::connect(b, &QCheckBox::toggled, &d, read);
     QObject::connect(spot, &QDoubleSpinBox::valueChanged, &d, read);
+    // Le champ reste modifiable, case décochée ; une valeur saisie coche la case
+    QObject::connect(gamma, &QDoubleSpinBox::valueChanged, &d, [&, gammaOn] {
+        if (quiet) return;
+        {
+            const QSignalBlocker block(gammaOn);
+            gammaOn->setChecked(true);
+        }
+        read();
+    });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     QPushButton* reset = buttons->addButton(Couleur::tr("Réinitialiser"), QDialogButtonBox::ResetRole);
     QObject::connect(reset, &QPushButton::clicked, &d, [&] {
