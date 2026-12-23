@@ -42238,6 +42238,38 @@ private slots:
         QVERIFY(held() != mover);
         QTest::keyClick(canvas, Qt::Key_Escape);
     }
+
+    // Tout flotter : le document actif le reste, au premier plan et au bout de l'escalier, même s'il flottait déjà (PhotoCraft #28371)
+    void floatAllKeepsActive()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.newDocument(50, 50, true));
+        QVERIFY(w.newDocument(50, 50, true));
+        QVERIFY(w.newDocument(50, 50, true));
+        auto* area = w.findChild<DocumentArea*>();
+        auto* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
+        QVERIFY(area && tabs);
+        tabs->setCurrentIndex(1);
+        CanvasWidget* active = w.currentCanvas();
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        QCOMPARE(w.currentCanvas(), active);
+        w.command(QStringLiteral("window.arrange.floatAllInWindows"))->trigger();
+        QCOMPARE(w.currentCanvas(), active);
+        QWidget* top = area->floatingFrame(active);
+        QVERIFY(top);
+        for (int i = 0; i < tabs->count(); ++i) {
+            QWidget* f = area->floatingFrame(w.canvasAt(i));
+            QVERIFY(f);
+            if (f == top) continue;
+            QVERIFY(top->x() > f->x() && top->y() > f->y());
+            QCOMPARE(f->parentWidget(), top->parentWidget());
+            const QObjectList& all = top->parentWidget()->children(); // rangés du fond vers l'avant
+            QVERIFY(all.indexOf(top) > all.indexOf(f));
+        }
+    }
     // Pinceau de réglage : les réglages que le mode de l'image n'a pas sont grisés (relevés de PhotoCraft)
     void adjustmentBrushModes()
     {

@@ -835,7 +835,21 @@ void DocumentArea::floatAll()
     buildTiles();
     for (int i = 0; i < tabs_->count(); ++i)
         if (QWidget* v = documentAt(i); v != current) floatDocument(v);
-    if (current) floatDocument(const_cast<QWidget*>(current)); // le document actif au premier plan
+    if (current) {
+        // Le document actif le reste, même si sa fenêtre flottait déjà, et finit l'escalier au premier plan (PhotoCraft #28371)
+        floatDocument(const_cast<QWidget*>(current));
+        activate(const_cast<QWidget*>(current));
+        if (QWidget* f = floatingFrame(current)) {
+            const auto at = std::ranges::find_if(floats_, [f](const QPointer<FloatFrame>& p) { return p.data() == f; });
+            if (at != floats_.end()) std::rotate(at, at + 1, floats_.end());
+        }
+    }
+    int slot = 0;
+    for (const QPointer<FloatFrame>& f : floats_)
+        if (f) {
+            placeFloat(f, slot++, false);
+            f->raise();
+        }
 }
 
 void DocumentArea::cascade()
