@@ -85,15 +85,32 @@ bool shellStep(const std::string& c)
 Player::Player()
 {
     theme::apply(*qApp);
-    window_ = std::make_unique<MainWindow>();
+    own_ = std::make_unique<MainWindow>();
+    window_ = own_.get();
     window_->resize(1280, 900);
+    attach();
+}
+
+Player::Player(MainWindow& live) : window_(&live) { attach(); }
+
+void Player::attach()
+{
     qApp->installEventFilter(this);
     connect(window_->statusBar(), &QStatusBar::messageChanged, this, [this](const QString& s) {
         if (active_ && !s.isEmpty()) status_ = s;
     });
     // Ni quitter, ni imprimer : une boîte validée d'office enverrait la page à l'imprimante
     ActionsPanel* panel = window_->actionsPanel();
-    panel->runCommand = [panel, run = panel->runCommand](const QString& id) {
+    panel->runCommand = [me = QPointer<Player>(this), panel, run = panel->runCommand](const QString& id) {
+        if (!me || !me->active_) return run(id);
+        if (me->allow) {
+            img::ActionStep step;
+            step.command = id.toStdString();
+            if (const QString why = me->allow(step); !why.isEmpty()) {
+                panel->setStepRefusal(why);
+                return false;
+            }
+        }
         if (id != QLatin1String("file.exit") && !id.startsWith(QLatin1String("file.print"))) return run(id);
         panel->setStepRefusal(text(QT_TRANSLATE_NOOP("cli", "cette commande ne se joue pas sans fenêtre")));
         return false;
@@ -108,7 +125,7 @@ Player::Player()
 Player::~Player()
 {
     qApp->removeEventFilter(this);
-    window_->dropDocuments(); // rien à enregistrer
+    if (own_) own_->dropDocuments(); // rien à enregistrer
 }
 
 const img::Document* Player::document() const
@@ -200,11 +217,16 @@ Outcome Player::playSteps(const std::vector<img::ActionStep>& steps)
     current_ = {};
     return run([&] {
         ActionsPanel* panel = window_->actionsPanel();
-        panel->skipStep = [this](const img::ActionStep& s) {
+        panel->skipStep = [this, panel](const img::ActionStep& s) {
             const auto ops = s.command == img::kActionPhotoshopStep ? img::atn::ops(s.values) : std::vector<img::atn::Op>{};
             if ((ops.size() == 1 && ops[0].kind == img::atn::Op::Kind::Save) || nothingToDo(s)) return true;
             current_ = s;
             valuesPending_ = true;
+            if (const QString why = allow ? allow(s) : QString(); !why.isEmpty()) {
+                fail(why);
+                panel->stop();
+                return true;
+            }
             setFilterSeedOverride(stepSeed(s));
             return false;
         };
@@ -323,6 +345,13 @@ void Player::answer(QDialog* d)
     if (!d->isVisible()) return;
     if (auto* box = qobject_cast<QMessageBox*>(d)) {
         const QString message = messageOf(box);
+        // Dans la fenêtre de l'utilisateur, refuser est Annuler : une boîte seulement fermée peut valoir Ne pas enregistrer
+        if (!own_ && (box->button(QMessageBox::Discard) || box->icon() == QMessageBox::Warning || box->icon() == QMessageBox::Critical)) {
+            fail(message);
+            if (QAbstractButton* cancel = box->button(QMessageBox::Cancel)) cancel->click();
+            else box->reject();
+            return;
+        }
         if (box->icon() == QMessageBox::Warning || box->icon() == QMessageBox::Critical) {
             fail(message);
             box->reject();

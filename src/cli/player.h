@@ -25,6 +25,11 @@ namespace cli {
 img::ActionStep stepFor(const QString& id, const img::json::Value& params, const img::Document* doc = nullptr);
 // Enregistrer et affichage : sautées par un traitement, qui enregistre lui-même (PhotoCraft, shell_save_command)
 bool shellStep(const std::string& command);
+// Le document neuf que décrivent les paramètres nommés de file.new (run.cpp) ; Error s'ils ne conviennent pas
+class Player;
+void newDocument(Player& player, const img::json::Value& params);
+// Une commande de « commands --json » : id, label, menu, shortcut, enabled, disabledReason, needsDocument (run.cpp)
+img::json::Value commandEntry(const MainWindow::CommandInfo& c);
 
 struct Outcome {
     bool ok = true;
@@ -37,7 +42,12 @@ struct Outcome {
 class Player : public QObject {
 public:
     Player();
+    // Les commandes du pilotage externe (src/remote) dans une fenêtre déjà ouverte, celle de l'utilisateur : ses gestes ne sont pas
+    // touchés, et une question sur des modifications non enregistrées fait échouer la commande
+    explicit Player(MainWindow& live);
     ~Player() override;
+    // Refuse une étape, dont celles des actions jouées par une autre : la raison, ou vide
+    std::function<QString(const img::ActionStep&)> allow;
 
     MainWindow& window() { return *window_; }
     const img::Document* document() const; // celui au premier plan ; nullptr : aucun
@@ -70,7 +80,10 @@ private:
     void watch(QDialog* d);
     QString mismatch(QDialog* d) const; // pourquoi les réglages donnés ne vont pas à cette boîte
 
-    std::unique_ptr<MainWindow> window_;
+    void attach();
+
+    std::unique_ptr<MainWindow> own_;
+    QPointer<MainWindow> window_;
     std::vector<MainWindow::CommandInfo> commands_;
     QHash<QString, size_t> index_;
     img::ActionStep current_; // l'étape en cours : les valeurs que sa boîte doit recevoir

@@ -94,6 +94,8 @@ QColor hexColor(const QString& s)
     return s.startsWith(QLatin1Char('#')) && s.size() == 7 ? c : QColor();
 }
 
+} // namespace
+
 void newDocument(Player& player, const Value& params)
 {
     const Params p(params, {"width", "height", "mode", "depth", "background", "backgroundColor", "resolution", "name", "artboard", "profile"});
@@ -136,6 +138,8 @@ void newDocument(Player& player, const Value& params)
     }
     player.window().addDocument(MainWindow::documentFor(spec), {}, spec.name);
 }
+
+namespace {
 
 struct Context {
     const Args& args;
@@ -446,6 +450,20 @@ void overview(const std::vector<MainWindow::CommandInfo>& all)
 
 } // namespace
 
+Value commandEntry(const MainWindow::CommandInfo& c)
+{
+    Value v = Value::object(), menu = Value::array();
+    for (const QString& m : c.menu) menu.items().push_back(Value(m.toStdString()));
+    v.set("id", c.id.toStdString());
+    v.set("label", c.label.toStdString());
+    v.set("menu", menu);
+    v.set("shortcut", c.shortcut.isEmpty() ? Value() : Value(c.shortcut.toStdString()));
+    v.set("enabled", c.enabled);
+    v.set("disabledReason", c.enabled ? Value() : Value((c.needsDocument ? text(QT_TRANSLATE_NOOP("cli", "aucun document ouvert")) : text(QT_TRANSLATE_NOOP("cli", "indisponible actuellement"))).toStdString()));
+    v.set("needsDocument", c.needsDocument);
+    return v;
+}
+
 void listCommands(const Args& args)
 {
     Player player;
@@ -465,7 +483,7 @@ void listCommands(const Args& args)
         return player.fields(c.id);
     };
     const auto detailed = [&](const MainWindow::CommandInfo& c) {
-        Value v = entry(c), params;
+        Value v = commandEntry(c), params;
         if (const QString named = namedSchema(c.id); !named.isEmpty()) v.set("named", named.toStdString());
         if (const auto fields = fieldsOf(c)) {
             params = Value::object();
@@ -508,7 +526,7 @@ void listCommands(const Args& args)
             Value list = Value::array();
             for (const Named& n : found) {
                 if (n.command) list.items().push_back(detailed(*n.command));
-                for (const auto* c : n.group) list.items().push_back(entry(*c));
+                for (const auto* c : n.group) list.items().push_back(commandEntry(*c));
             }
             return print(pretty(list));
         }
@@ -535,7 +553,7 @@ void listCommands(const Args& args)
     Value list = Value::array();
     for (const MainWindow::CommandInfo& c : all) {
         if (!needle.isEmpty() && !c.id.contains(needle, Qt::CaseInsensitive) && !c.label.contains(needle, Qt::CaseInsensitive)) continue;
-        if (json) list.items().push_back(entry(c));
+        if (json) list.items().push_back(commandEntry(c));
         else print(QStringLiteral("%1 %2 %3").arg(c.id, -44).arg(c.label, -32).arg(c.menu.join(QStringLiteral(" > "))));
     }
     if (json) print(pretty(list));
