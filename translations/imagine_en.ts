@@ -22757,6 +22757,42 @@ Do you want to continue?</translation>
         <translation>Dust &amp; Scratches</translation>
     </message>
     <message>
+        <source>Séparation de fréquences</source>
+        <translation>Frequency Separation</translation>
+    </message>
+    <message>
+        <source>Basse fréquence</source>
+        <translation>Low Frequency</translation>
+    </message>
+    <message>
+        <source>Haute fréquence</source>
+        <translation>High Frequency</translation>
+    </message>
+    <message>
+        <source>Gaussien</source>
+        <translation>Gaussian</translation>
+    </message>
+    <message>
+        <source>Médian</source>
+        <translation>Median</translation>
+    </message>
+    <message>
+        <source>Bilatéral</source>
+        <translation>Bilateral</translation>
+    </message>
+    <message>
+        <source>Assez grand pour flouter le grain, assez petit pour garder les traits. Glisser sur l&apos;aperçu le règle aussi</source>
+        <translation>Large enough to blur the skin texture, small enough to keep the features. Dragging on the preview sets it too</translation>
+    </message>
+    <message>
+        <source>Médian et Bilatéral évitent que les couleurs bavent de part et d&apos;autre d&apos;un contour</source>
+        <translation>Median and Bilateral keep colors from bleeding across an edge</translation>
+    </message>
+    <message>
+        <source>Plus elle est basse, plus les contours restent dans la basse fréquence</source>
+        <translation>The lower it is, the more edges stay in the low frequency</translation>
+    </message>
+    <message>
         <source>Passe-haut</source>
         <translation>High Pass</translation>
     </message>

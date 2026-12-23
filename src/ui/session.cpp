@@ -20,6 +20,7 @@
 
 #include "core/artboard.h"
 #include "core/frame.h"
+#include "core/frequency.h"
 #include "core/pathsymmetry.h"
 #include "core/align.h"
 #include "core/objectselect.h"
@@ -7187,6 +7188,11 @@ bool Session::canAdjust(bool layerCopy) const
     // Un calque de texte non plus : le menu Filtre propose de le pixelliser, les réglages sont grisés
     if (layer && layer->text && !grayTarget()) return false;
     return layer && (grayTarget() || (!layer->group && layer->hasPixels())) && !targetLocked();
+}
+
+bool Session::canSeparateFrequencies() const
+{
+    return !grayTarget() && allColorsTargeted() && !isTransforming() && img::canSeparateFrequencies(doc_);
 }
 
 bool Session::canAdjustHidden(bool onMask) const

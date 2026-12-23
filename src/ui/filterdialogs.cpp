@@ -11,6 +11,7 @@
 
 #include "core/channels.h"
 #include "core/fileformat.h"
+#include "core/frequency.h"
 #include "core/geometry.h"
 #include "core/smartobject.h"
 #include "core/layermask.h"
@@ -2490,6 +2491,40 @@ img::json::Value pluginRememberedParams(const img::plugin::Plugin& plugin)
     return *v;
 }
 
+namespace {
+// Sous un aperçu : zoom arrière, zoom, zoom avant, Ajuster et 100 %
+QHBoxLayout* previewBar(PluginPreview* view)
+{
+    auto* bar = new QHBoxLayout;
+    const auto button = [&](const char* icon, const QString& tip, std::function<void()> act) {
+        auto* b = new QToolButton;
+        b->setIcon(icons::get(QString::fromLatin1(icon)));
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        QObject::connect(b, &QToolButton::clicked, view, act);
+        bar->addWidget(b);
+    };
+    const auto middle = [view] { return QPointF(view->width() / 2.0, view->height() / 2.0); };
+    button("zoom-out", QObject::tr("Zoom arrière"), [=] { view->zoomAt(middle(), 0.8); });
+    auto* percent = new QLabel;
+    percent->setObjectName(QStringLiteral("pluginZoom"));
+    percent->setAlignment(Qt::AlignCenter);
+    percent->setMinimumWidth(percent->fontMetrics().horizontalAdvance(QStringLiteral("3200,0 %")));
+    bar->addWidget(percent);
+    button("zoom-in", QObject::tr("Zoom avant"), [=] { view->zoomAt(middle(), 1.25); });
+    const auto showZoom = [=] { percent->setText(QLocale().toString(view->zoom() * 100, 'f', view->zoom() < 0.1 ? 1 : 0) + QStringLiteral(" %")); };
+    QObject::connect(view, &PluginPreview::zoomChanged, percent, showZoom);
+    for (const bool actual : {false, true}) {
+        auto* b = new QPushButton(actual ? QStringLiteral("100 %") : QObject::tr("Ajuster"));
+        b->setObjectName(actual ? QStringLiteral("pluginActual") : QStringLiteral("pluginFit"));
+        b->setAutoDefault(false);
+        QObject::connect(b, &QPushButton::clicked, view, [=] { actual ? view->zoomTo(1) : view->fit(); });
+        bar->addWidget(b);
+    }
+    return bar;
+}
+} // namespace
+
 std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin)
 {
     const img::plugin::Manifest& m = plugin->manifest();
@@ -2604,32 +2639,7 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     column->setContentsMargins(0, 0, 6, 0);
     auto* view = new PluginPreview(session, plugin);
     column->addWidget(view, 1);
-    auto* bar = new QHBoxLayout;
-    const auto button = [&](const char* icon, const QString& tip, std::function<void()> act) {
-        auto* b = new QToolButton;
-        b->setIcon(icons::get(QString::fromLatin1(icon)));
-        b->setToolTip(tip);
-        b->setAutoRaise(true);
-        QObject::connect(b, &QToolButton::clicked, view, act);
-        bar->addWidget(b);
-    };
-    const auto middle = [view] { return QPointF(view->width() / 2.0, view->height() / 2.0); };
-    button("zoom-out", QObject::tr("Zoom arrière"), [=] { view->zoomAt(middle(), 0.8); });
-    auto* percent = new QLabel;
-    percent->setObjectName(QStringLiteral("pluginZoom"));
-    percent->setAlignment(Qt::AlignCenter);
-    percent->setMinimumWidth(percent->fontMetrics().horizontalAdvance(QStringLiteral("3200,0 %")));
-    bar->addWidget(percent);
-    button("zoom-in", QObject::tr("Zoom avant"), [=] { view->zoomAt(middle(), 1.25); });
-    const auto showZoom = [=] { percent->setText(QLocale().toString(view->zoom() * 100, 'f', view->zoom() < 0.1 ? 1 : 0) + QStringLiteral(" %")); };
-    QObject::connect(view, &PluginPreview::zoomChanged, percent, showZoom);
-    for (const bool actual : {false, true}) {
-        auto* b = new QPushButton(actual ? QStringLiteral("100 %") : QObject::tr("Ajuster"));
-        b->setObjectName(actual ? QStringLiteral("pluginActual") : QStringLiteral("pluginFit"));
-        b->setAutoDefault(false);
-        QObject::connect(b, &QPushButton::clicked, view, [=] { actual ? view->zoomTo(1) : view->fit(); });
-        bar->addWidget(b);
-    }
+    QHBoxLayout* bar = previewBar(view);
     bar->addStretch(1);
     auto* compare = new QCheckBox(QObject::tr("Avant/après"));
     compare->setObjectName(QStringLiteral("pluginCompare"));
@@ -2664,6 +2674,100 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     LastFilter done{name, pluginFilterFn(plugin, params, canvas, error), error, m.layerCopy, m.overlap};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     session->applyFilterNow(makePluginFilter(session, done.fn, error, m.layerCopy, m.overlap), name, m.layerCopy);
+    QApplication::restoreOverrideCursor();
+    return done;
+}
+
+bool runFrequencySeparation(QWidget* parent, Session* session)
+{
+    using Method = img::FrequencySplit::Method;
+    const QString name = QObject::tr("Séparation de fréquences");
+    AdjustDialog dlg(parent, session, name);
+    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 100, remembered(QStringLiteral("frequencyRadius"), 4), 1, QObject::tr("pixels"));
+    radius->setObjectName(QStringLiteral("frequencyRadius"));
+    radius->setToolTip(QObject::tr("Assez grand pour flouter le grain, assez petit pour garder les traits. Glisser sur l'aperçu le règle aussi"));
+    auto* method = new QComboBox;
+    method->setObjectName(QStringLiteral("frequencyMethod"));
+    method->addItems({QObject::tr("Gaussien"), QObject::tr("Médian"), QObject::tr("Bilatéral")});
+    method->setToolTip(QObject::tr("Médian et Bilatéral évitent que les couleurs bavent de part et d'autre d'un contour"));
+    method->setCurrentIndex(std::clamp(static_cast<int>(remembered(QStringLiteral("frequencyMethod"), 0)), 0, 2));
+    dlg.addRow(QObject::tr("Méthode :"), method);
+    const int first = dlg.rowCount();
+    QDoubleSpinBox* tolerance = field(dlg, QObject::tr("Tolérance :"), 1, 100, remembered(QStringLiteral("frequencyTolerance"), 10), 0, QStringLiteral("%"));
+    tolerance->setObjectName(QStringLiteral("frequencyTolerance"));
+    tolerance->setToolTip(QObject::tr("Plus elle est basse, plus les contours restent dans la basse fréquence"));
+    const auto tolerant = [&dlg, method, first, last = dlg.rowCount()] { dlg.enableRows(first, last, method->currentIndex() == static_cast<int>(Method::Bilateral)); };
+    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, [&dlg, tolerant] {
+        tolerant();
+        dlg.changed();
+    });
+    tolerant();
+    const auto settings = [=] {
+        return img::FrequencySplit{static_cast<float>(radius->value()), static_cast<Method>(method->currentIndex()), static_cast<float>(tolerance->value())};
+    };
+
+    // Le calcul de l'aperçu se fait dans un autre fil : il ne lit que ses paramètres
+    const auto splitOf = [](const img::json::Value& p) {
+        const auto& v = p.items();
+        return img::FrequencySplit{static_cast<float>(v[0].toNumber()), static_cast<Method>(static_cast<int>(v[1].toNumber())), static_cast<float>(v[2].toNumber())};
+    };
+    PluginPreview::Process process;
+    process.leftName = QObject::tr("Basse fréquence");
+    process.rightName = QObject::tr("Haute fréquence");
+    process.overlap = [splitOf](const img::json::Value& p) { return img::frequencyReach(splitOf(p)); };
+    process.smallest = [splitOf](const img::json::Value& p) { return std::min(1.0, 1.0 / splitOf(p).radius); };
+    process.split = [splitOf, linear = img::linearLight(session->doc().color.format)](img::FloatImage& low, img::FloatImage& high, int w, int h, double scale,
+                                                                                      const img::json::Value& p) {
+        // Un document 32 bits se calcule en lumière linéaire
+        const auto each = [](img::FloatImage& px, const auto& fn) {
+            for (size_t i = 0; i < px.size(); ++i)
+                if (i % 4 != 3) px[i] = fn(std::clamp(px[i], 0.f, 1.f));
+        };
+        if (linear) {
+            each(low, [](float v) { return img::srgbToLinear(v); });
+            high = low;
+        }
+        img::FrequencySplit split = splitOf(p);
+        split.radius = static_cast<float>(split.radius * scale);
+        img::lowFrequency(low, w, h, split);
+        img::highFrequency(high, low);
+        if (linear)
+            for (img::FloatImage* px : {&low, &high}) each(*px, [](float v) { return img::linearToSrgb(v); });
+    };
+    auto* left = new QWidget;
+    auto* column = new QVBoxLayout(left);
+    column->setContentsMargins(0, 0, 6, 0);
+    auto* view = new PluginPreview(session, process);
+    view->setAdjusts([radius, from = 0.0](bool started, double dx) mutable {
+        if (started) from = radius->value();
+        else radius->setValue(from * std::pow(2.0, dx / 120)); // le rayon double tous les 120 points
+    });
+    column->addWidget(view, 1);
+    QHBoxLayout* bar = previewBar(view);
+    bar->addStretch(1);
+    column->addLayout(bar);
+    dlg.setOwnPreview(left, [view, settings](bool shown) {
+        const img::FrequencySplit s = settings();
+        const img::json::Value params = img::json::Value::array({img::json::Value(static_cast<double>(s.radius)), img::json::Value(static_cast<double>(static_cast<int>(s.method))),
+                                                                 img::json::Value(static_cast<double>(s.tolerance))});
+        view->setEffectShown(shown);
+        view->setParams(params);
+    });
+    const QSize room = parent && parent->screen() ? parent->screen()->availableSize() : QSize(1280, 800);
+    dlg.resize(std::min(1180, room.width() * 9 / 10), std::max(dlg.sizeHint().height(), std::min(760, room.height() * 85 / 100)));
+    QObject::connect(&dlg, &QDialog::finished, view, &PluginPreview::stop);
+    if (!dlg.run(name)) return false;
+
+    const img::FrequencySplit split = settings();
+    if (dlg.ordinary()) { // une action rejouée ne change pas les réglages retenus
+        remember(QStringLiteral("frequencyRadius"), radius->value());
+        remember(QStringLiteral("frequencyMethod"), method->currentIndex());
+        remember(QStringLiteral("frequencyTolerance"), tolerance->value());
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    img::Document edited = session->doc();
+    const bool done = img::separateFrequencies(edited, split, {name.toStdString(), QObject::tr("Basse fréquence").toStdString(), QObject::tr("Haute fréquence").toStdString()});
+    if (done) session->commitFilterLayer(std::move(edited), false, name);
     QApplication::restoreOverrideCursor();
     return done;
 }

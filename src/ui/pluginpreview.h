@@ -30,6 +30,11 @@ public:
     struct Process {
         std::function<void(img::FloatImage& px, const img::Rect& context, const img::json::Value& params)> apply;
         std::function<int(const img::json::Value& params)> overlap;
+        // Deux images au lieu d'une (Séparation de fréquences), de part et d'autre de la ligne, sans tenir compte de la
+        // sélection ; elle remplace apply. À la résolution affichée : px et params sont ceux d'une image réduite de scale
+        std::function<void(img::FloatImage& left, img::FloatImage& right, int w, int h, double scale, const img::json::Value& params)> split = {};
+        std::function<double(const img::json::Value& params)> smallest = {}; // réduction au-delà de laquelle split ne vaut plus rien
+        QString leftName = {}, rightName = {};
     };
     PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin);
     PluginPreview(Session* session, Process process);
@@ -43,6 +48,9 @@ public:
     // (un clic zoome d'un cran, glisser zoome en continu)
     void setWheelZooms(bool on) { wheelZooms_ = on; }
     void stop(); // la boîte se ferme : le calcul en cours est abandonné
+    // Glisser sur l'image règle une valeur au lieu de la déplacer : commencé vrai au début du geste, dx la distance parcourue.
+    // Le bouton du milieu la déplace toujours
+    void setAdjusts(std::function<void(bool started, double dx)> adjust) { adjust_ = std::move(adjust); }
     void setCompared(bool on);    // séparateur avant/après ; sans lui, tout l'aperçu montre le résultat
 
     void fit();
@@ -56,6 +64,7 @@ public:
     bool settled() const { return !job_ && !wanted_ && !refine_.isActive(); }
     const std::optional<img::plugin::Error>& error() const { return error_; }
     QColor resultAt(QPoint doc) const;
+    QColor leftAt(QPoint doc) const; // de deux images, celle de gauche
 
 signals:
     void zoomChanged();
@@ -77,7 +86,7 @@ protected:
 
 private:
     struct Result {
-        QImage image;
+        QImage image, left;
         int level = 0;
         img::Rect area; // dans l'image réduite de ce niveau
         uint64_t revision = 0;
@@ -111,6 +120,7 @@ private:
 
     std::shared_ptr<img::plugin::Plugin> plugin_;
     Process process_;
+    std::function<void(bool, double)> adjust_;
     img::json::Value params_;
     std::vector<QImage> levels_; // le calque cible, réduit de 2 en 2 (RVBA prémultiplié)
     img::Rect bounds_;
@@ -131,7 +141,7 @@ private:
     bool fitted_ = true, effect_ = true, compared_ = true;
     double split_ = 0.5, fitLimit_ = 1;
     std::optional<bool> wheelZooms_;
-    enum class Drag { None, Pan, Split, Zoom } drag_ = Drag::None;
+    enum class Drag { None, Pan, Split, Zoom, Adjust } drag_ = Drag::None;
     QPointF from_;
     bool space_ = false, zoomOut_ = false, scrubbing_ = false;
     double zoomFrom_ = 1; // échelle au début du geste de zoom

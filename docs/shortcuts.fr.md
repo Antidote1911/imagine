@@ -159,6 +159,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Touche | Action |
 |---|---|
 | Ctrl+Alt+I, Ctrl+Alt+C | taille de l'image, taille de la zone de travail |
+| Ctrl+Alt+H | passer de la basse à la haute fréquence, et l'inverse, après une séparation de fréquences |
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Maj+B | niveaux, courbes, teinte/saturation, balance des couleurs, noir et blanc |
 | Ctrl+I, Ctrl+Maj+U | négatif, désaturation |
 | Maj + glisser, Page précédente, Page suivante, Échap (Eclairage) | déplacer la cible du spot, choisir la lumière précédente ou suivante, annuler le glisser en cours |

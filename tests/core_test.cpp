@@ -2,6 +2,7 @@
 // d'affichage, géométrie.
 #include "dicomfixture.h"
 #include "core/xmp.h"
+#include "core/frequency.h"
 #include "core/adjustnative.h"
 #include "core/channelshortcuts.h"
 #include "core/matchfont.h"
@@ -36594,6 +36595,134 @@ static void testDefaultSwatches()
     CHECK(rgb8Of(d[3].entries[7].color) == (std::array<int, 3>{40, 100, 230}));
 }
 
+// Séparation de fréquences : basse + haute redonnent l'image, à toutes les profondeurs et pour toutes les méthodes
+static void testFrequencySeparation()
+{
+    using namespace img;
+    using Method = FrequencySplit::Method;
+    const FrequencyNames names{"Séparation", "Basse", "Haute"};
+    constexpr int W = 300, H = 90; // plusieurs tuiles
+    const auto value = [](int x, int y, int c) {
+        const int grain = (x * 73 + y * 151 + c * 211 + x * y * 7) % 41 - 20;
+        return static_cast<uint8_t>(std::clamp((x < W / 2 ? 190 - 30 * c : 40 + 10 * c) + grain, 0, 255));
+    };
+    const auto document = [&](SampleType depth, ColorMode mode, bool background) {
+        Document doc(W, H);
+        doc.addLayer("Peau");
+        Layer& l = doc.layer(0);
+        l.background = background;
+        std::vector<uint8_t> px(size_t(W) * H * 4, 255);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                for (int c = 0; c < 3; ++c) px[(size_t(y) * W + size_t(x)) * 4 + size_t(c)] = value(x, y, c);
+        l.pixels.writeRect({0, 0, W, H}, px.data(), W * 4);
+        if (depth != SampleType::U8) convertDepth(doc, depth, false, "Fond", "Fusion");
+        if (mode != ColorMode::Rgb) convertMode(doc, mode, false, "Fond");
+        return doc;
+    };
+    const auto picture = [](const Document& d) {
+        std::vector<uint8_t> out(size_t(W) * H * 4);
+        d.composite({0, 0, W, H}, out.data(), W * 4);
+        return out;
+    };
+    const auto gap = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+        int most = 0;
+        for (size_t i = 0; i < a.size(); ++i) most = std::max(most, std::abs(int(a[i]) - int(b[i])));
+        return most;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale})
+            for (const Method method : {Method::Gaussian, Method::Median, Method::Bilateral}) {
+                Document doc = document(depth, mode, true);
+                const auto before = picture(doc);
+                CHECK(canSeparateFrequencies(doc) && separateFrequencies(doc, {5, method, 12}, names));
+                CHECK(doc.layerCount() == 4 && doc.active() == 1 && doc.layer(1).name == "Basse" && doc.layer(2).name == "Haute" && doc.layer(3).name == "Séparation");
+                CHECK(doc.layer(2).blend == BlendMode::LinearLight && doc.isGroup(3) && !doc.layer(3).clipped && doc.selectedLayers().size() == 1);
+                CHECK(gap(before, picture(doc)) <= (depth == SampleType::U8 && mode == ColorMode::Rgb ? 0 : 1));
+                doc.layer(0).visible = false; // le groupe seul suffit
+                CHECK(gap(before, picture(doc)) <= (depth == SampleType::U8 && mode == ColorMode::Rgb ? 0 : 1));
+                doc.layer(2).visible = false; // la basse a perdu le grain
+                CHECK(gap(before, picture(doc)) > 10);
+                doc.layer(0).visible = true;
+                doc.layer(3).visible = false; // l'original n'a pas changé
+                CHECK(picture(doc) == before);
+            }
+    // Un calque qui ne couvre pas tout : écrêté à lui, le groupe ne change pas l'image
+    for (int kind = 0; kind < 5; ++kind) {
+        Document doc = document(SampleType::U8, ColorMode::Rgb, true);
+        doc.addLayer("Détouré");
+        Layer& l = doc.layer(1);
+        for (int x = 0; x < W; x += 2) l.pixels.fillRect({x, 10, 2, 60}, {uint8_t(x % 97), uint8_t(x % 61), uint8_t(x % 37), uint8_t(kind == 0 ? 128 : 255)});
+        if (kind == 1) l.mask = maskFromSelection(Mask::rect(W, H, {20, 0, 100, 50}), true);
+        if (kind == 2) l.blend = BlendMode::Multiply, l.opacity = 128;
+        if (kind == 3) {
+            doc.addLayer("Écrêté");
+            doc.layer(2).pixels.fillRect({30, 0, 60, 80}, {90, 0, 0, 90});
+            CHECK(doc.setClipped(2, true));
+            doc.setActive(1);
+        }
+        const auto before = picture(doc);
+        CHECK(separateFrequencies(doc, {4, Method::Gaussian, 10}, names));
+        CHECK(doc.layer(doc.parentOf(doc.active())).clipped);
+        const int apart = gap(before, picture(doc));
+        if (apart > 2) std::printf("séparation, calque %d : écart %d\n", kind, apart);
+        CHECK(apart <= 2);
+    }
+    // Bilatéral : proche du calcul direct, et le contour ne bave pas
+    {
+        const int w = 60, h = 40;
+        FloatImage src(size_t(w) * h * 4, 1);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int c = 0; c < 3; ++c) src[(size_t(y) * w + size_t(x)) * 4 + size_t(c)] = (x < w / 2 ? 0.75f : 0.2f) + float((x * 31 + y * 17 + c * 5) % 13 - 6) / 200;
+        const auto light = [&](int x, int y) {
+            const float* p = &src[(size_t(y) * w + size_t(x)) * 4];
+            return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+        };
+        FloatImage fast = src, soft = src;
+        bilateralBlur(fast, w, h, 3, 0.1f);
+        gaussianBlur(soft, w, h, 3);
+        float worst = 0;
+        for (const auto [x, y] : {std::pair{20, 20}, {28, 20}, {29, 15}, {30, 20}, {33, 22}, {45, 20}}) {
+            double sum = 0, weight = 0;
+            for (int v = 0; v < h; ++v)
+                for (int u = 0; u < w; ++u) {
+                    const double d = light(u, v) - light(x, y), r2 = (u - x) * (u - x) + (v - y) * (v - y);
+                    const double k = std::exp(-r2 / 18 - d * d / 0.02);
+                    sum += k * src[(size_t(v) * w + size_t(u)) * 4], weight += k;
+                }
+            worst = std::max(worst, std::abs(fast[(size_t(y) * w + size_t(x)) * 4] - float(sum / weight)));
+        }
+        if (worst > 0.01f) std::printf("bilatéral : écart %g au calcul direct\n", double(worst));
+        CHECK(worst <= 0.01f);
+        CHECK(std::abs(fast[(20 * w + 30) * 4] - 0.2f) < 0.03f && soft[(20 * w + 30) * 4] > 0.35f);
+    }
+    // Bascule : reconnue à la structure du groupe, même renommé ou avec un calque de retouche entre les deux
+    {
+        Document doc = document(SampleType::U8, ColorMode::Rgb, true);
+        CHECK(otherFrequency(doc) == -1);
+        CHECK(separateFrequencies(doc, {}, names));
+        CHECK(otherFrequency(doc) == 2);
+        doc.setActive(2);
+        CHECK(otherFrequency(doc) == 1);
+        doc.setActive(3);
+        CHECK(otherFrequency(doc) == 1);
+        doc.setActive(1);
+        doc.addLayer("Teint");
+        CHECK(doc.active() == 2 && otherFrequency(doc) == 3);
+        doc.setActive(0);
+        CHECK(otherFrequency(doc) == -1);
+    }
+    // Refus : groupe, calque vide, CMJN
+    {
+        Document doc(20, 20);
+        doc.addLayer("Vide");
+        CHECK(!canSeparateFrequencies(doc) && !separateFrequencies(doc, {}, names) && doc.layerCount() == 1);
+        Document inks = document(SampleType::U8, ColorMode::Cmyk, true);
+        CHECK(!canSeparateFrequencies(inks));
+    }
+}
+
 int main()
 {
     testArtboardSelectionRules();
@@ -36961,6 +37090,7 @@ int main()
     testLiveGradient();
     testGradientRatio();
     testMockup();
+    testFrequencySeparation();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
         return 1;

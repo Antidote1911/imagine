@@ -22,6 +22,7 @@
 #include "core/psd/psdmap.h"
 #include "core/blendnative.h"
 #include "core/filtergallery.h"
+#include "core/frequency.h"
 #include "core/psd/psd.h"
 #include "core/psd/psddata.h"
 #include "core/pdfimport.h"
@@ -2002,6 +2003,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.sharpen.sharpenEdges"), {[this] { quickFilter(tr("Contours plus nets"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 100, 0.8f, 6, true); }, img::FilterReach::Layer, kChannelFilter}); }}},
         {QStringLiteral("filter.sharpen.unsharpMask"), {[this] { filterDialog(runUnsharpMask); }}},
         {QStringLiteral("filter.other.highPass"), {[this] { filterDialog(runHighPass); }}},
+        {QStringLiteral("layer.frequencySeparation"), {[this] {
+             if (Session* s = idleSession(); s && s->canSeparateFrequencies()) runFrequencySeparation(this, s);
+         }}},
+        {QStringLiteral("layer.switchFrequency"), {[this] {
+             if (Session* s = idleSession())
+                 if (const int other = img::otherFrequency(s->doc()); other >= 0) s->setActiveLayer(other, true);
+         }}},
         {QStringLiteral("filter.other.minimum"), {[this] { filterDialog(runMinimum); }}},
         {QStringLiteral("filter.other.maximum"), {[this] { filterDialog(runMaximum); }}},
         {QStringLiteral("filter.other.offset"), {[this] {
@@ -14286,6 +14294,8 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
         commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill ||
             (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
+        commands_[QStringLiteral("layer.frequencySeparation")]->setEnabled(s && s->canSeparateFrequencies());
+        commands_[QStringLiteral("layer.switchFrequency")]->setEnabled(s && img::otherFrequency(s->doc()) >= 0);
         commands_[QStringLiteral("layer.removeBackground")]->setEnabled(s && s->canRemoveBackground());
         commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->allLocks() & img::LockAll));
         {

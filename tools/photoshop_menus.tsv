@@ -690,6 +690,8 @@ Filter/Video	NTSC Colors		filter.video.ntscColors
 Filter/Other	Custom…		filter.other.custom
 Filter/Other	HSB/HSL		filter.other.hsbHsl
 Filter/Other	High Pass…		filter.other.highPass
+Filter/Other	Frequency Separation…		layer.frequencySeparation
+Filter/Other	Switch Frequency Layer	Ctrl+Alt+H	layer.switchFrequency
 Filter/Other	Maximum…		filter.other.maximum
 Filter/Other	Minimum…		filter.other.minimum
 Filter/Other	Offset…		filter.other.offset

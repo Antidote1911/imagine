@@ -865,6 +865,7 @@ public:
     // Image › Réglages sur le calque actif ou son masque, dosés par la sélection
     bool canAdjust(bool layerCopy = false) const;
     // Les réglages que Photoshop grise sur un calque de pixels masqué, et sur un masque de calque sauf « onMask »
+    bool canSeparateFrequencies() const; // Filtre › Divers : le calque de pixels actif, ses pixels et toutes ses couches ciblés
     bool canAdjustHidden(bool onMask) const;
     bool adjust(const img::Adjustment& adj, const QString& label);
     // Image › Ton, Contraste, Couleur automatiques : Niveaux calculés sur la cible (dans la sélection)

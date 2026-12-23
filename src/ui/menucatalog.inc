@@ -691,6 +691,8 @@
 {"Filtre/Divers", "Personnalisé…", "", "filter.other.custom", "Filter/Other", "Custom…"},
 {"Filtre/Divers", "TSL/TSI", "", "filter.other.hsbHsl", "Filter/Other", "HSB/HSL"},
 {"Filtre/Divers", "Passe-haut…", "", "filter.other.highPass", "Filter/Other", "High Pass…"},
+{"Filtre/Divers", "Séparation de fréquences…", "", "layer.frequencySeparation", "Filter/Other", "Frequency Separation…"},
+{"Filtre/Divers", "Basculer entre basse et haute fréquence", "Ctrl+Alt+H", "layer.switchFrequency", "Filter/Other", "Switch Frequency Layer"},
 {"Filtre/Divers", "Maximum…", "", "filter.other.maximum", "Filter/Other", "Maximum…"},
 {"Filtre/Divers", "Minimum…", "", "filter.other.minimum", "Filter/Other", "Minimum…"},
 {"Filtre/Divers", "Translation…", "", "filter.other.offset", "Filter/Other", "Offset…"},

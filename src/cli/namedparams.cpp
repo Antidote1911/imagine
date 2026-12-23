@@ -102,6 +102,7 @@ constexpr Dialog kDialogs[] = {
     {"filter.render.fibers", R"({"variance":1..64=16,"strength":1..64=4,"seed":u32=0})", "s:variance s:strength"},
     {"filter.render.lensFlare", R"({"brightness":10..300=100,"centerX":0..1=0.5,"centerY":0..1=0.5,"lens":"zoom|prime35|prime105|moviePrime"})", "s:brightness r:lens centre"},
     {"filter.other.highPass", R"({"radius":0.1..1000=10})", "d:radius"},
+    {"layer.frequencySeparation", R"({"radius":0.1..100=4,"method":"gaussian|median|bilateral","tolerance":1..100=10})", "d:radius c:method s:tolerance"},
     {"filter.other.minimum", R"({"radius":0.2..500=1,"preserve":"squareness|roundness"})", "d:radius c:preserve"},
     {"filter.other.maximum", R"({"radius":0.2..500=1,"preserve":"squareness|roundness"})", "d:radius c:preserve"},
     {"filter.other.offset", R"({"horizontal":px=0,"vertical":px=0,"undefinedAreas":"wrap|repeat|transparent"})", "n:horizontal n:vertical r:undefinedAreas=transparent|repeat|wrap"},

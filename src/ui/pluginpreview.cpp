@@ -79,7 +79,11 @@ img::Rect intersect(const img::Rect& a, const img::Rect& b)
 
 } // namespace
 
-PluginPreview::PluginPreview(Session* session, Process process) : PluginPreview(session, nullptr) { process_ = std::move(process); }
+PluginPreview::PluginPreview(Session* session, Process process) : PluginPreview(session, nullptr)
+{
+    process_ = std::move(process);
+    if (process_.split) selection_ = {}, keepAlpha_ = true;
+}
 
 PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin)
     : plugin_(std::move(plugin)), bounds_(session->doc().bounds()), selection_(session->doc().selection()), keepAlpha_(session->filterKeepsAlpha())
@@ -220,14 +224,21 @@ QColor PluginPreview::resultAt(QPoint doc) const
     return levels_[static_cast<size_t>(level)].pixelColor(at);
 }
 
+QColor PluginPreview::leftAt(QPoint doc) const
+{
+    if (!result_ || result_->left.isNull()) return {};
+    return result_->left.pixelColor((doc.x() >> result_->level) - result_->area.x, (doc.y() >> result_->level) - result_->area.y);
+}
+
 // ---------------------------------------------------------------- calcul
 
 // Le niveau réduit le plus proche de la résolution affichée (au plus 2 fois moins fin en surface), sans faire
 // passer une longueur « px » sous son minimum
 int PluginPreview::targetLevel() const
 {
-    if (!plugin_) return 0; // calcul fourni : en pleine taille
-    const double wanted = plugin_->manifest().previewScale(params_, std::min(1.0, zoom() * 0.7));
+    if (!plugin_ && !process_.split) return 0; // calcul fourni : en pleine taille
+    const double seen = std::min(1.0, zoom() * 0.7);
+    const double wanted = plugin_ ? plugin_->manifest().previewScale(params_, seen) : std::min(1.0, std::max(seen, process_.smallest ? process_.smallest(params_) : 0.0));
     int level = 0;
     while (level + 1 < static_cast<int>(levels_.size()) && 1.0 / (2 << level) >= wanted) ++level;
     return level;
@@ -297,7 +308,7 @@ void PluginPreview::next()
             return;
         }
         int level = target;
-        const double minimum = plugin_ ? plugin_->manifest().previewScale(params_, 0) : 1.0;
+        const double minimum = plugin_ ? plugin_->manifest().previewScale(params_, 0) : process_.split && process_.smallest ? process_.smallest(params_) : 1.0;
         const auto expected = [&](int l) {
             const img::Rect a = wantedArea(l, 0);
             return static_cast<double>(a.w) * a.h * 1e-6 * msPerMegapixel_;
@@ -339,7 +350,7 @@ void PluginPreview::finish(Result r)
         error_ = r.error;
         const double mpx = static_cast<double>(r.area.w) * r.area.h * 1e-6;
         if (r.ok && mpx > 0.05) msPerMegapixel_ = r.ms / mpx;
-        if (!r.ok) r.image = {}; // l'original ; l'erreur est écrite sur la vue
+        if (!r.ok) r.image = r.left = {}; // l'original ; l'erreur est écrite sur la vue
         const double ms = r.ms;
         result_ = std::move(r);
         if (!refining && result_->ok) emit computed(ms);
@@ -384,10 +395,12 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
         });
     };
     out.image = QImage(area.w, area.h, QImage::Format_RGBA8888_Premultiplied);
+    if (process_.split) out.left = out.image.copy();
     // Comme img::applyFilter : alpha gardé si la transparence est verrouillée, résultat dosé par la sélection
     uint8_t* bits = out.image.bits();
+    uint8_t* leftBits = process_.split ? out.left.bits() : nullptr;
     const auto stride = out.image.bytesPerLine();
-    const auto store = [&](const img::Rect& part) { // une bande de area, calculée dans px
+    const auto storeIn = [&](const img::Rect& part, const img::FloatImage& px, uint8_t* bits) { // une bande de area, calculée dans px
         img::parallelFor(static_cast<size_t>(part.h), [&](size_t y) {
             const int row = part.y + static_cast<int>(y);
             const uint8_t* in = source.constScanLine(row) + 4 * part.x;
@@ -408,8 +421,10 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
             }
         });
     };
+    const auto store = [&](const img::Rect& part) { storeIn(part, px, bits); };
     if (!plugin_) {
-        const int overlap = process_.overlap ? std::max(0, process_.overlap(params)) : 0;
+        int overlap = process_.overlap ? std::max(0, process_.overlap(params)) : 0;
+        if (process_.split) overlap = (overlap >> level) + 2;
         const auto grow = [](int v, int by) { return static_cast<int>(std::clamp<long>(static_cast<long>(v) + by, -(1L << 28), 1L << 28)); };
         // Par bandes quand le filtre ne lit pas trop loin : un grand calcul s'arrête vite et montre son avancement
         const int band = std::max(384, grow(overlap, 3 * overlap));
@@ -422,7 +437,13 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
             clip = part.translated(-context.x, -context.y);
             try {
                 const img::CancelScope scope(&cancel);
-                process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
+                if (process_.split) {
+                    img::FloatImage left = px;
+                    process_.split(left, px, context.w, context.h, 1.0 / (1 << level), params);
+                    storeIn(part, left, leftBits);
+                } else {
+                    process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
+                }
             } catch (const img::Cancelled&) {
                 return out;
             }
@@ -512,7 +533,8 @@ void PluginPreview::drawSide(QPainter& p, const QRectF& clip, bool after) const
         for (int x = tiles.left() / c; x <= tiles.right() / c; ++x) p.fillRect(x * c, y * c, c, c, ((x + y) & 1) ? QColor(204, 204, 204) : Qt::white);
     p.setRenderHint(QPainter::SmoothPixmapTransform, zoom() < 2);
 
-    const bool drawResult = after && result_ && !result_->image.isNull();
+    const QImage* made = !result_ || !effect_ ? nullptr : after ? &result_->image : &result_->left;
+    const bool drawResult = made && !made->isNull();
     const QRectF where = drawResult ? viewRect(result_->area, result_->level) : QRectF();
     if (!drawResult || !where.contains(clip)) {
         p.save();
@@ -534,7 +556,7 @@ void PluginPreview::drawSide(QPainter& p, const QRectF& clip, bool after) const
         p.drawImage(viewRect(part, level), im, QRectF(part.x, part.y, part.w, part.h));
         p.restore();
     }
-    if (drawResult) p.drawImage(where, result_->image);
+    if (drawResult) p.drawImage(where, *made);
     p.restore();
 }
 
@@ -562,7 +584,7 @@ void PluginPreview::paintEvent(QPaintEvent*)
     const auto widthOf = [&](const QString& text) { return p.fontMetrics().horizontalAdvance(text) + 14; };
     p.setRenderHint(QPainter::Antialiasing);
     if (divided) {
-        const QString before = tr("Avant"), after = tr("Après");
+        const QString before = process_.split ? process_.leftName : tr("Avant"), after = process_.split ? process_.rightName : tr("Après");
         if (x > widthOf(before) + 24) tag(before, x - widthOf(before) - 12, 8);
         if (width() - x > widthOf(after) + 24) tag(after, x + 12, 8);
         p.setPen(QPen(QColor(0, 0, 0, 120), 3));
@@ -621,7 +643,8 @@ void PluginPreview::mousePressEvent(QMouseEvent* e)
         zoomOut_ = out;
         scrubbing_ = false;
         zoomFrom_ = scale_;
-    } else drag_ = e->button() == Qt::LeftButton && !space_ && onSplit(from_) ? Drag::Split : Drag::Pan;
+    } else drag_ = e->button() == Qt::LeftButton && !space_ && onSplit(from_) ? Drag::Split : adjust_ && effect_ && e->button() == Qt::LeftButton && !space_ ? Drag::Adjust : Drag::Pan;
+    if (drag_ == Drag::Adjust) adjust_(true, 0);
     updateCursor(from_);
 }
 
@@ -636,6 +659,7 @@ void PluginPreview::mouseMoveEvent(QMouseEvent* e)
         zoomAt(from_, zoomFrom_ * std::pow(2.0, (e->position().x() - from_.x()) / 150.0) / scale_);
         break;
     }
+    case Drag::Adjust: adjust_(false, e->position().x() - from_.x()); break;
     case Drag::Split: setSplit(e->position().x() / std::max(1, width())); break;
     case Drag::Pan:
         origin_ += e->position() - from_;
@@ -659,7 +683,7 @@ void PluginPreview::updateCursor(QPointF p)
     if (drag_ == Drag::Zoom || (drag_ == Drag::None && space_ && (out || (keys & Qt::ControlModifier))))
         setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
     else if (drag_ == Drag::Pan) setCursor(Qt::ClosedHandCursor);
-    else setCursor(drag_ == Drag::Split || (!space_ && onSplit(p)) ? Qt::SplitHCursor : Qt::OpenHandCursor);
+    else setCursor(drag_ == Drag::Split || (!space_ && onSplit(p)) ? Qt::SplitHCursor : adjust_ && effect_ && !space_ ? Qt::SizeHorCursor : Qt::OpenHandCursor);
 }
 
 // Espace agit dès que le pointeur est sur l'image, sauf pendant une saisie

@@ -1201,6 +1201,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les boîtes de filtre montrent aussi le résultat dans un aperçu. Glissez pour le déplacer, cliquez pour le centrer,
   double-cliquez pour voir toute l’image. Dans la plupart des filtres, un clic sur l’image y centre l’aperçu.
   Maintenez la case Aperçu enfoncée pour revoir l’image sans le filtre.
+- **Filtre › Divers › Séparation de fréquences** sépare le calque actif en deux calques groupés au-dessus de lui : **Basse
+  fréquence** (tons et couleurs) et **Haute fréquence** (grain et détails, en Lumière linéaire). Ensemble, ils redonnent
+  l’image ; l’original reste intact dessous. L’aperçu montre les deux côte à côte : glissez sur l’image pour régler le
+  rayon, avec le bouton du milieu pour la déplacer. Les méthodes Médian et Bilatéral gardent les contours nets. Le teint se
+  retouche sur la basse, les défauts de peau sur la haute, avec le Correcteur ou le Tampon réglé sur Calque actif.
+  Ctrl+Alt+H passe d’un calque à l’autre. Documents RVB et niveaux de gris, en 8, 16 ou 32 bits.
 - Dans **Filtre › Divers › Personnalisé**, chargez ou enregistrez une grille de 5 × 5 coefficients,
   son échelle et son décalage au format Photoshop `.acf`. Charger actualise l’aperçu. Enregistrer écrit
   le fichier sans appliquer le filtre. Annuler rend à l’image son état initial.

@@ -6437,6 +6437,18 @@ la 0.37.0.
 - Contrôle : suite complète sans échec (892 essais d'interface et `core_test`) ; les quatre essais Camera Raw passent aussi sous
   AddressSanitizer.
 
+**Série 218.** Séparation de fréquences (demande de l'utilisateur, d'après Affinity ; absente de Photoshop et de PhotoCraft).
+
+- [x] Filtre › Divers › Séparation de fréquences… : deux volets, Rayon (aussi en glissant sur l'aperçu), Gaussien, Médian ou
+  Bilatéral avec Tolérance. Basse et Haute fréquence groupées au-dessus du calque, qui reste intact ; un seul état
+  d'historique ; RVB et gris, 8, 16 et 32 bits ; actions et ligne de commande (`layer.frequencySeparation`).
+- [x] Basculer entre basse et haute fréquence (Ctrl+Alt+H), reconnues à la structure du groupe et non à leurs noms.
+- En RVB 8 bits, le groupe redonne l'image au niveau près : la basse change d'un niveau, en damier, là où le détail ne
+  serait pas exact. Un calque transparent, masqué, ou qui n'est pas en mode Normal à 100 % reçoit un groupe écrêté à lui.
+- Vérifié sur deux portraits avec les trois méthodes : écart nul après un aller et retour en PSD. Commande complète sur
+  24 Mpx, rayon 10, ouverture comprise : 1,8 s, 2,5 s et 3,8 s. Essais `testFrequencySeparation` et `frequencySeparation`.
+- [ ] Réglages modifiables après coup (choix de l'utilisateur : plus tard).
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.

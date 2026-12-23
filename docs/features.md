@@ -1087,6 +1087,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Filter dialogs also show the result in a preview pane. Drag to pan, click to center, or double-click to see
   the whole image. In most filters, clicking the image centers the pane there. Hold down the Preview checkbox
   to see the image without the filter.
+- **Filter › Other › Frequency Separation** splits the active layer into two layers grouped above it: **Low Frequency**
+  (tone and color) and **High Frequency** (texture and detail, in Linear Light). Together they give the image back; the
+  original stays untouched below. The preview shows both side by side: drag on the image to set the radius, or with the
+  middle button to pan. The Median and Bilateral methods keep edges sharp. Even out skin tone on the low layer and heal
+  blemishes on the high one, with the Healing Brush or Clone Stamp set to Current Layer. Ctrl+Alt+H switches between the
+  two layers. RGB and Grayscale documents, in 8, 16 or 32 bits.
 - In **Filter › Other › Custom**, load or save a 5 × 5 grid of weights, its scale and offset as a
   Photoshop `.acf` file. Load updates the preview. Save writes the file without applying the filter.
   Cancel restores the original image.

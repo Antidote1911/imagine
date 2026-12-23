@@ -158,6 +158,7 @@ and the state you reached.
 | Key | Action |
 |---|---|
 | Ctrl+Alt+I, Ctrl+Alt+C | image size, canvas size |
+| Ctrl+Alt+H | switch between the low and high frequency layers after a frequency separation |
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Shift+B | levels, curves, hue/saturation, color balance, black & white |
 | Ctrl+I, Ctrl+Shift+U | invert, desaturate |
 | Shift-drag, Page Up, Page Down, Esc (Lighting Effects) | move the spotlight target, select the previous or next light, cancel the current drag |

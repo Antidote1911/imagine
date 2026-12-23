@@ -36559,6 +36559,104 @@ private slots:
     }
 
     // Le filtre lit les valeurs avec la courbe du profil du document, et la garde avec ses réglages
+    // Filtre › Divers › Séparation de fréquences : deux volets, rayon réglé en glissant, un seul état d'historique, bascule
+    void frequencySeparation()
+    {
+        QSettings().remove(QStringLiteral("filter/frequencyRadius"));
+        QSettings().remove(QStringLiteral("filter/frequencyMethod"));
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(400, 300, true)->session();
+        img::Layer& photo = *s->doc().activeLayer();
+        for (int y = 0; y < 300; y += 2)
+            for (int x = 0; x < 400; x += 2) {
+                const int g = ((x / 2 + y / 2) & 1) ? 12 : -12;
+                photo.pixels.fillRect({x, y, 2, 2}, x < 200 ? img::Rgba8{uint8_t(200 + g), uint8_t(150 + g), uint8_t(130 + g), 255} : img::Rgba8{uint8_t(60 + g), uint8_t(40 + g), uint8_t(30 + g), 255});
+            }
+        s->notifyPixels(QRect(0, 0, 400, 300));
+        s->commit(QStringLiteral("Photo"));
+        const QImage before = s->render();
+        const int states = s->history().index();
+        QAction* cmd = w.command(QStringLiteral("layer.frequencySeparation"));
+        QAction* other = w.command(QStringLiteral("layer.switchFrequency"));
+        QVERIFY(cmd->isEnabled() && !other->isEnabled());
+        QCOMPARE(other->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+H")));
+
+        const auto run = [&](const std::function<void(AdjustDialog*)>& act) {
+            bool seen = false;
+            QTimer waiting;
+            QObject::connect(&waiting, &QTimer::timeout, &w, [&] {
+                auto* d = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                waiting.stop();
+                seen = true;
+                act(d);
+            });
+            waiting.start(10);
+            cmd->trigger();
+            QVERIFY(seen);
+        };
+        // Annuler ne change rien
+        run([](AdjustDialog* d) { d->reject(); });
+        QCOMPARE(s->history().index(), states);
+        QCOMPARE(s->doc().layerCount(), 1);
+
+        run([&](AdjustDialog* d) {
+            const auto close = qScopeGuard([d] { d->accept(); });
+            auto* radius = d->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyRadius"));
+            auto* method = d->findChild<QComboBox*>(QStringLiteral("frequencyMethod"));
+            auto* tolerance = d->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyTolerance"));
+            auto* view = d->findChild<PluginPreview*>();
+            QVERIFY(radius && method && tolerance && view);
+            QCOMPARE(radius->value(), 4.0);
+            QCOMPARE(method->currentIndex(), 0);
+            QVERIFY(!tolerance->isEnabled());
+            QTRY_VERIFY(view->settled());
+            // À gauche le ton sans le grain, à droite le gris du détail
+            QVERIFY(std::abs(view->leftAt({60, 150}).red() - 200) <= 2);
+            QVERIFY(std::abs(view->resultAt({60, 150}).red() - 128) <= 8);
+            QVERIFY(view->leftAt({201, 150}).red() > 90); // le gaussien bave au contour
+            // Glisser de 120 points vers la droite double le rayon ; la ligne du milieu n'a pas bougé
+            const QPoint from(view->width() / 4, view->height() / 2);
+            QTest::mousePress(view, Qt::LeftButton, {}, from);
+            QTest::mouseMove(view, from + QPoint(120, 0));
+            QTest::mouseRelease(view, Qt::LeftButton, {}, from + QPoint(120, 0));
+            QCOMPARE(radius->value(), 8.0);
+            QCOMPARE(view->split(), 0.5);
+            method->setCurrentIndex(2);
+            QVERIFY(tolerance->isEnabled());
+            QTRY_VERIFY(view->settled() && view->leftAt({201, 150}).red() < 75); // le bilatéral garde le contour
+            radius->setValue(5);
+        });
+        QCOMPARE(s->history().index(), states + 1); // un seul état
+        QCOMPARE(s->doc().layerCount(), 4);
+        QCOMPARE(s->doc().active(), 1);
+        QCOMPARE(QString::fromStdString(s->doc().layer(1).name), QStringLiteral("Basse fréquence"));
+        QCOMPARE(QString::fromStdString(s->doc().layer(2).name), QStringLiteral("Haute fréquence"));
+        QCOMPARE(s->render(), before);
+        QVERIFY(other->isEnabled());
+        other->trigger();
+        QCOMPARE(s->doc().active(), 2);
+        other->trigger();
+        QCOMPARE(s->doc().active(), 1);
+        QCOMPARE(s->history().index(), states + 1); // changer de calque n'est pas un état
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        QCOMPARE(s->doc().layerCount(), 1);
+        QVERIFY(!other->isEnabled());
+
+        // Les réglages sont retenus ; refusée sur un masque et hors du RVB et du gris
+        run([](AdjustDialog* d) {
+            const auto close = qScopeGuard([d] { d->reject(); });
+            QCOMPARE(d->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyRadius"))->value(), 5.0);
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("frequencyMethod"))->currentIndex(), 2);
+        });
+        w.command(QStringLiteral("image.mode.lab"))->trigger();
+        QTRY_COMPARE(s->doc().color.format.mode, img::ColorMode::Lab);
+        QVERIFY(!cmd->isEnabled());
+    }
+
     void cameraRawFollowsTheProfile()
     {
         MainWindow w;
