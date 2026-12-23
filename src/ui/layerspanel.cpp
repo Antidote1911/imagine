@@ -1461,7 +1461,10 @@ bool LayersPanel::passes(int i) const
         return has() == (choice < 9);
     }
     case Filter::Color: return l.color == colorFilter_->currentIndex();
-    case Filter::Selected: return isolation_.listed.contains(l.uid);
+    case Filter::Selected: // un groupe ou un plan de travail choisi vient avec son contenu (PhotoCraft #27796)
+        for (int k = i; k >= 0; k = doc.parentOf(k))
+            if (isolation_.listed.contains(doc.layer(k).uid)) return true;
+        return false;
     case Filter::SmartObject: {
         const auto state = smartState(l, session_);
         static constexpr int button[] = {3, 0, 1, 2, 4}; // incorporé, local, modifié, manquant, bibliothèque

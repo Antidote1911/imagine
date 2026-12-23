@@ -20023,6 +20023,62 @@ private slots:
         QCOMPARE(panel->findChild<QListWidget*>()->item(0)->text(), QStringLiteral("ciel gris"));
     }
 
+    // Filtre Sélectionné : un groupe choisi est listé avec tout son contenu, même fermé ; un calque choisi dans un groupe,
+    // sans lui (PhotoCraft #27796)
+    void layerFilterSelectedGroup()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(32, 32, false));
+        Session* s = w.currentSession();
+        const auto add = [&](const char* name) {
+            s->addLayer();
+            s->renameLayer(s->doc().active(), QString::fromUtf8(name));
+        };
+        const auto at = [&](const char* name) {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).name == name) return i;
+            return -1;
+        };
+        add("Profond");
+        s->groupSelected(QStringLiteral("Interne"), img::BlendMode::PassThrough, 100);
+        s->setLayerSelection({at("Interne")}, at("Interne"));
+        s->groupSelected(QStringLiteral("Externe"), img::BlendMode::PassThrough, 100);
+        s->setGroupExpanded(at("Interne"), false); // fermé, le nouveau calque va au-dessus de lui
+        s->setActiveLayer(at("Interne"));
+        add("Dedans");
+        s->setActiveLayer(at("Externe"));
+        s->setGroupExpanded(at("Externe"), false);
+        add("Libre");
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        const auto rows = [&] {
+            QApplication::processEvents();
+            QStringList names;
+            for (int i = 0; i < list->count(); ++i) names << list->item(i)->text();
+            return names.join(QLatin1Char(','));
+        };
+        const QString fond = QString::fromStdString(s->doc().layer(0).name);
+        QTRY_COMPARE(rows(), QStringLiteral("Libre,Externe,") + fond);
+        const auto isolate = [&](const char* name) {
+            panel->setFilterOn(false);
+            s->setActiveLayer(at(name));
+            QApplication::processEvents();
+            w.command(QStringLiteral("select.isolateLayers"))->trigger();
+            return rows();
+        };
+        const QString inside = isolate("Externe");
+        QStringList sorted = inside.split(QLatin1Char(','));
+        QCOMPARE(sorted.first(), QStringLiteral("Externe"));
+        sorted.sort();
+        QCOMPARE(sorted.join(QLatin1Char(',')), QStringLiteral("Dedans,Externe,Interne,Profond"));
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{at("Externe")}); // le contenu listé n'est pas sélectionné
+        s->setActiveLayer(at("Profond"));
+        QCOMPARE(rows(), inside);
+        QCOMPARE(isolate("Interne"), QStringLiteral("Interne,Profond"));
+        QCOMPARE(isolate("Dedans"), QStringLiteral("Dedans"));
+    }
+
     // Filtre Sélectionné : un calque créé pendant qu'il agit est listé et l'annulation retire sa ligne (PhotoCraft
     // #27799) ; annuler la suppression d'un calque listé ramène sa ligne, la rétablir la retire (#27800)
     void layerFilterSelectedFollows()
