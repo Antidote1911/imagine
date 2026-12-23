@@ -13,7 +13,8 @@ option(IMAGINE_BUILD_GUI "Construire l'interface Qt 6" ON)
 option(IMAGINE_BUILD_TESTS "Construire les tests" ON)
 option(IMAGINE_SANITIZE "Compiler avec AddressSanitizer et UndefinedBehaviorSanitizer" OFF)
 if(IMAGINE_SANITIZE)
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    # -O1 : essais plus rapides, piles d'appels encore lisibles
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
@@ -595,6 +596,9 @@ if(IMAGINE_BUILD_TESTS)
     add_executable(measure_gallery EXCLUDE_FROM_ALL tools/measure_gallery.cpp)
     target_link_libraries(measure_gallery PRIVATE imagine_core Qt6::Gui)
     add_executable(ui_test tests/ui_test.cpp)
+    if(IMAGINE_SANITIZE) # un seul fichier très long : optimisé, il demande 10 Go et dix minutes au compilateur
+        set_source_files_properties(tests/ui_test.cpp PROPERTIES COMPILE_OPTIONS -O0)
+    endif()
     target_link_libraries(ui_test PRIVATE imagine_remote Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                                               IMAGINE_VERSION="${PROJECT_VERSION}" IMAGINE_CLI="$<TARGET_FILE:imagine-cli>" IMAGINE_CLI_DOCS="$<TARGET_FILE:imagine-cli-docs>" IMAGINE_PROGRAM="$<TARGET_FILE:imagine>")
