@@ -271,8 +271,8 @@ public:
     // Copie les calques sélectionnés en un bloc au-dessus du plus haut ; les copies deviennent la sélection
     bool duplicateSelected(const std::string& copy);
     // Pose des blocs de calques (profondeur comptée depuis 0) au-dessus du calque actif, et les sélectionne ; les liens
-    // des calques deviennent les leurs
-    bool insertLayers(std::vector<Layer> layers);
+    // des calques deviennent les leurs. into : le groupe ou plan de travail qui les reçoit, en haut de son contenu
+    bool insertLayers(std::vector<Layer> layers, int into = -1);
 
     // Déplace un calque dans le document (ses pixels ne sont pas copiés).
     void moveLayerBy(int i, int dx, int dy); // le masque lié suit

@@ -2422,8 +2422,10 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     const img::Layer* layer = doc.activeLayer();
     if (!layer) return;
     // L'arrière-plan ne se déplace pas, mais ses pixels sélectionnés oui (Photoshop) ; beginMoveSelected() juge
-    // Alt copierait la ligne vide d'un document Multicouche, pas son image
-    if ((session_->moveLocked(doc.active()) || (doc.movesInks(doc.active()) && (mods & Qt::AltModifier))) && !movesPixels()) {
+    // Alt copie les calques, ce que refusent les documents en Couleurs indexées, Bitmap et Multicouche : le glisser ne
+    // doit pas déplacer l'original à la place (PhotoCraft #27888)
+    const bool copyRefused = (mods & Qt::AltModifier) && !doc.selectedLayers().empty() && !session_->duplicateRefusal().isEmpty();
+    if ((session_->moveLocked(doc.active()) || copyRefused) && !movesPixels()) {
         if (layer->background && !doc.movesInks(doc.active()) && !standIn && mods == Qt::NoModifier && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) && session_->docRect().contains(at)) {
             drag_ = Drag::BackgroundMove; // tiré : la fenêtre propose de le convertir en calque normal
             return;

@@ -1322,8 +1322,19 @@ std::string Session::copySuffix()
     return QSettings().value(QStringLiteral("layers/addCopy"), true).toBool() ? tr("copie").toStdString() : std::string();
 }
 
+QString Session::duplicateRefusal() const
+{
+    switch (doc_.color.format.mode) {
+    case img::ColorMode::Bitmap: return tr("Non disponible en mode Bitmap.");
+    case img::ColorMode::Indexed: return tr("Non disponible en mode Couleurs indexées.");
+    case img::ColorMode::Multichannel: return tr("Non disponible en mode Multicouche.");
+    default: return doc_.activeLayer() ? QString() : tr("Aucun calque actif.");
+    }
+}
+
 bool Session::duplicateLayer(const QString& name)
 {
+    if (!duplicateRefusal().isEmpty()) return false;
     const size_t n = doc_.selectedBlocks().size();
     if (!doc_.duplicateSelected(copySuffix())) return false;
     if (auto& l = doc_.layer(doc_.active()); n == 1 && !name.isEmpty() && l.name != name.toStdString()) {
@@ -1336,23 +1347,49 @@ bool Session::duplicateLayer(const QString& name)
     return true;
 }
 
-bool Session::receiveLayers(const img::Document& from, const QString& name)
+bool Session::receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard)
 {
     std::vector<img::Layer> copies;
     const std::vector<int> blocks = from.selectedBlocks();
-    for (const int i : blocks)
+    bool boards = false;
+    for (const int i : blocks) {
+        boards |= from.layer(i).artboard.has_value();
         for (int k = from.subtreeStart(i); k <= i; ++k) {
             copies.push_back(from.layer(k));
             copies.back().depth -= from.depth(i);
             if (copies.back().background) copies.back().locks = 0;
         }
+    }
     if (copies.empty()) return false;
+    // Le plan de travail qui reçoit les copies de la boîte Dupliquer le calque (PhotoCraft #14613, #27852) : celui
+    // qu'elle désigne par son identifiant, plusieurs pouvant porter le même nom ; avec Zone de travail (0), celui du
+    // calque actif de ce document, sauf si ce calque est le plan lui-même ou si un plan est copié. Un glisser n'en
+    // désigne pas
+    int board = -1;
+    if (artboard && *artboard) {
+        for (int i = 0; i < doc_.layerCount() && board < 0; ++i)
+            if (doc_.layer(i).uid == *artboard && doc_.layer(i).artboard && doc_.parentOf(i) < 0) board = i;
+        if (board < 0 || boards) return false; // un plan de travail reste au premier niveau : il n'entre pas dans un autre
+    } else if (artboard && !boards && doc_.hasActive() && !doc_.layer(doc_.active()).artboard) board = img::artboardOf(doc_, doc_.active());
     if (blocks.size() == 1 && !name.isEmpty()) copies.back().name = name.toStdString();
     const size_t n = copies.size();
-    if (!doc_.insertLayers(std::move(copies))) return false;
+    // Au-dessus du calque actif s'il est dans ce plan, sinon en haut du contenu du plan
+    const bool onBoard = board >= 0 && doc_.hasActive() && doc_.active() != board && img::artboardOf(doc_, doc_.active()) == board;
+    img::Rect target = doc_.bounds();
+    int ox = 0, oy = 0;
+    if (board >= 0) {
+        // Les copies gardent leur place comptée depuis l'origine du plan ; centrées dans le plan quand elles tomberaient
+        // toutes hors de lui. La mesure se fait avec le plan ramené à l'origine
+        const img::Rect r = doc_.layer(board).artboard->rect;
+        target = {0, 0, r.w, r.h};
+        ox = r.x;
+        oy = r.y;
+    }
+    const auto [dx, dy] = img::copyOffset(from, blocks, target);
+    if (!doc_.insertLayers(std::move(copies), board >= 0 && !onBoard ? board : -1)) return false;
     // Ce qui tomberait hors du canevas est centré sur lui (PhotoCraft)
-    if (const auto [dx, dy] = img::copyOffset(from, blocks, doc_.bounds()); dx || dy)
-        for (const int i : doc_.selectedBlocks()) doc_.moveLayerBy(i, dx, dy);
+    if (dx + ox || dy + oy)
+        for (const int i : doc_.selectedBlocks()) doc_.moveLayerBy(i, dx + ox, dy + oy);
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -1554,7 +1591,7 @@ void Session::endFade(bool keep)
 
 bool Session::duplicateForMove()
 {
-    if (!doc_.duplicateSelected(copySuffix())) return false;
+    if (!duplicateRefusal().isEmpty() || !doc_.duplicateSelected(copySuffix())) return false;
     emit layersChanged();
     emit pixelsChanged(docRect());
     return true;

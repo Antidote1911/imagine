@@ -14830,6 +14830,14 @@ Do you want to continue?</translation>
         <source>Plein écran</source>
         <translation>Full Screen</translation>
     </message>
+    <message>
+        <source>Plan de travail :</source>
+        <translation>Artboard:</translation>
+    </message>
+    <message>
+        <source>Zone de travail</source>
+        <translation>Canvas</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -26713,6 +26721,14 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer l&apos;échantillonnage de couleur</source>
         <translation>Delete Color Sampler</translation>
+    </message>
+    <message>
+        <source>Non disponible en mode Bitmap.</source>
+        <translation>Not available in Bitmap mode.</translation>
+    </message>
+    <message>
+        <source>Non disponible en mode Multicouche.</source>
+        <translation>Not available in Multichannel mode.</translation>
     </message>
 </context>
 <context>

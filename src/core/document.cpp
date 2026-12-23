@@ -124,9 +124,9 @@ int aboveClipping(const std::vector<Layer>& layers, int at, int depth)
 }
 } // namespace
 
-bool Document::insertLayers(std::vector<Layer> copies)
+bool Document::insertLayers(std::vector<Layer> copies, int into)
 {
-    if (copies.empty()) return false;
+    if (copies.empty() || (into >= 0 && (into >= layerCount() || !layers_[static_cast<size_t>(into)].group))) return false;
     // Un lien entre plusieurs des calques devient un lien à eux ; un calque seul de son lien le perd
     std::map<uint32_t, int> links;
     uint32_t next = 1;
@@ -138,7 +138,11 @@ bool Document::insertLayers(std::vector<Layer> copies)
     const std::vector<Layer> before = layers_;
     const ActiveIndex beforeActive = active_;
     // Sans calque actif, en haut de la pile (PhotoCraft)
-    const int top = layers_.empty() ? -1 : hasActive() ? active_.index : layerCount() - 1, base = layers_.empty() ? 0 : depth(top);
+    // into : en haut du contenu de ce groupe, juste sous sa ligne
+    const int top = into >= 0 ? into - 1 : layers_.empty() ? -1 : hasActive() ? active_.index : layerCount() - 1;
+    const int base = into >= 0 ? depth(into) + 1 : layers_.empty() ? 0 : depth(top);
+    // Dans un groupe vide, rien sous le premier calque à quoi l'écrêter ; les suivants restent écrêtés à lui
+    if (into >= 0 && subtreeStart(into) == into) copies.front().clipped = false;
     clearSelected();
     for (Layer& l : copies) {
         l.background = false;
@@ -149,7 +153,7 @@ bool Document::insertLayers(std::vector<Layer> copies)
     }
     const int n = static_cast<int>(copies.size());
     const bool filter = std::any_of(copies.begin(), copies.end(), [base](const Layer& l) { return l.depth == base && l.filterLayer; });
-    const int at = filter ? aboveClipping(layers_, top + 1, base) : top + 1;
+    const int at = filter && into < 0 ? aboveClipping(layers_, top + 1, base) : top + 1;
     layers_.insert(layers_.begin() + at, std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
     active_ = at + n - 1;
     if (!validTree()) {

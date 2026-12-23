@@ -279,8 +279,12 @@ public:
     void removeHiddenLayers();
     static std::string copySuffix();
     bool duplicateLayer(const QString& name = QString()); // les calques sélectionnés ; name : celui d'une copie seule
-    // Copie dans ce document les calques sélectionnés d'un autre
-    bool receiveLayers(const img::Document& from, const QString& name);
+    // Pourquoi Dupliquer le calque est grisé : pas de calque actif, ou un mode sans calques (Bitmap, Couleurs indexées,
+    // Multicouche), comme Calque › Nouveau de PhotoCraft (#27888) ; vide quand la copie est possible
+    QString duplicateRefusal() const;
+    // Copie dans ce document les calques sélectionnés d'un autre. artboard, pour la boîte Dupliquer le calque :
+    // l'identifiant du plan de travail qui les reçoit, 0 pour Zone de travail ; un glisser n'en donne pas
+    bool receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard = std::nullopt);
     // Couleur des calques sélectionnés (clic droit sur l'œil) : « Propriétés du calque »
     void setLayerColor(int color);
     // Couleur du calque actif dans l'état qui vient d'être enregistré (boîtes Nouveau calque, Nouveau groupe…)

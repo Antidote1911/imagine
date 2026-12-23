@@ -8403,7 +8403,13 @@ void MainWindow::cropAndStraightenPhotos()
 void MainWindow::duplicateLayerDialog()
 {
     Session* s = idleSession();
-    if (!s || !s->doc().activeLayer()) return;
+    if (!s) return;
+    // Le dépôt sur le bouton Nouveau calque et le menu du panneau arrivent ici sans l'état grisé du menu : la raison
+    // est dite au lieu d'ouvrir la boîte (PhotoCraft #27888)
+    if (const QString why = s->duplicateRefusal(); !why.isEmpty()) {
+        if (s->doc().activeLayer()) statusBar()->showMessage(why, 8000);
+        return;
+    }
     const std::vector<int> blocks = s->doc().selectedBlocks();
     if (blocks.empty()) return;
     const img::Layer& l = s->doc().layer(blocks.back());
@@ -8434,7 +8440,30 @@ void MainWindow::duplicateLayerDialog()
     auto* documentName = new QLineEdit;
     documentName->setObjectName(QStringLiteral("duplicateLayerDocumentName"));
     documentName->setEnabled(false);
+    // Destination › Plan de travail (PhotoCraft #14613) : Zone de travail, puis les plans de travail du document choisi,
+    // du bas vers le haut, celui de son calque actif proposé. Chaque entrée porte l'identifiant du plan : plusieurs
+    // peuvent avoir le même nom (#27852). Grisé sur Zone de travail quand le document choisi n'en a pas ; le document
+    // d'origine et Nouveau n'en proposent pas (une copie dans le document d'origine reste une simple copie)
+    auto* artboard = new QComboBox;
+    artboard->setObjectName(QStringLiteral("duplicateLayerArtboard"));
+    const auto fillArtboards = [&, artboard](int k) {
+        artboard->clear();
+        artboard->addItem(tr("Zone de travail"), QVariant::fromValue<qulonglong>(0));
+        const Session* to = k >= 0 && k < static_cast<int>(targets.size()) ? targets[static_cast<size_t>(k)].data() : nullptr;
+        if (to && to != s) {
+            const img::Document& d = to->doc();
+            const int on = d.hasActive() ? img::artboardOf(d, d.active()) : -1;
+            for (int i = 0; i < d.layerCount(); ++i)
+                if (d.layer(i).artboard && d.parentOf(i) < 0) {
+                    artboard->addItem(QString::fromStdString(d.layer(i).name), QVariant::fromValue<qulonglong>(d.layer(i).uid));
+                    if (i == on) artboard->setCurrentIndex(artboard->count() - 1);
+                }
+        }
+        artboard->setEnabled(artboard->count() > 1);
+    };
+    fillArtboards(document->currentIndex());
     to->addRow(tr("Document :"), document);
+    to->addRow(tr("Plan de travail :"), artboard);
     to->addRow(tr("Nom :"), documentName);
     form->addRow(box);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -8446,6 +8475,7 @@ void MainWindow::duplicateLayerDialog()
     const bool group = l.group;
     connect(document, &QComboBox::currentIndexChanged, &dlg, [&](int k) {
         const bool fresh = k == static_cast<int>(targets.size());
+        fillArtboards(k);
         documentName->setEnabled(fresh);
         if (fresh) documentName->setFocus();
         if (several || group || (!name->text().isEmpty() && name->text() != proposed)) return;
@@ -8474,6 +8504,8 @@ void MainWindow::duplicateLayerDialog()
         doc.restore(std::move(kept), top);
         auto* session = new Session(std::move(doc), tr("Dupliquer le calque"));
         if (!documentName->text().trimmed().isEmpty()) session->setUntitledName(documentName->text().trimmed());
+        // Le document neuf n'a jamais été enregistré : le fermer demande de l'enregistrer (PhotoCraft #27844)
+        session->setUnsaved(true);
         addCanvas(session);
         return;
     }
@@ -8483,7 +8515,7 @@ void MainWindow::duplicateLayerDialog()
         s->duplicateLayer(typed);
         return;
     }
-    if (!target->receiveLayers(s->doc(), typed)) return;
+    if (!target->receiveLayers(s->doc(), typed, artboard->currentData().toULongLong())) return;
     for (int k = 0; k < tabs_->count(); ++k)
         if (auto* c = canvasAt(k); c && c->session() == target) tabs_->setCurrentIndex(k);
 }
@@ -13748,6 +13780,8 @@ void MainWindow::updateActions()
         for (const char* id : kNeedLayer)
             if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(false);
     }
+    // Dupliquer le calque : grisé en Bitmap, Couleurs indexées et Multicouche, des modes sans calques (PhotoCraft #27888)
+    if (s && !s->duplicateRefusal().isEmpty()) commands_[QStringLiteral("layer.duplicate")]->setEnabled(false);
     updateTaskBar(); // la barre dépend de la sélection, du calque et de l'outil
 }
 

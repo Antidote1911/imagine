@@ -16279,6 +16279,75 @@ private slots:
         QCOMPARE(fresh->title(), QStringLiteral("Carte"));
         QCOMPARE(fresh->doc().layerCount(), 1);
         QCOMPARE(fresh->doc().layer(0).name, std::string("Encre"));
+        QVERIFY(fresh->isModified()); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #27844)
+        // Destination › Plan de travail (PhotoCraft #14613, #27852) : Zone de travail, puis les plans du document choisi du
+        // bas vers le haut, celui de son calque actif proposé ; la copie va dans le plan choisi, même quand deux plans
+        // portent le même nom, et y garde sa place comptée depuis l'origine du plan
+        QVERIFY(w.newDocument(300, 200, false));
+        Session* boards = w.currentSession();
+        {
+            img::Layer inLow, low, inHigh, high;
+            inLow.depth = inHigh.depth = 1;
+            inLow.name = "Bas";
+            inHigh.name = "Haut";
+            low.group = high.group = true;
+            low.name = high.name = "Plan";
+            low.artboard = img::Artboard{{0, 0, 100, 80}, img::Artboard::Background::White};
+            high.artboard = img::Artboard{{150, 0, 100, 80}, img::Artboard::Background::White};
+            boards->doc().restore({inLow, low, inHigh, high}, 0, {});
+            boards->commit(QStringLiteral("Plans"));
+        }
+        const uint64_t highBoard = boards->doc().layer(3).uid;
+        w.documentArea()->tabs()->setCurrentIndex(1);
+        QCOMPARE(w.currentSession(), s);
+        s->setActiveLayer(1);
+        answer(QStringLiteral("Encre copie"), [](QDialog* d) {
+            auto* to = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"));
+            auto* board = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerArtboard"));
+            QVERIFY(board && !board->isEnabled()); // le document d'origine n'en propose pas
+            QCOMPARE(board->count(), 1);
+            QCOMPARE(board->itemText(0), QStringLiteral("Zone de travail"));
+            to->setCurrentIndex(to->count() - 1);
+            QVERIFY(!board->isEnabled()); // Nouveau non plus
+            to->setCurrentIndex(0);
+            QVERIFY(!board->isEnabled()); // ni un document sans plan de travail
+            to->setCurrentIndex(3);
+            QVERIFY(board->isEnabled());
+            QCOMPARE(board->count(), 3);
+            QCOMPARE(board->itemText(1), QStringLiteral("Plan"));
+            QCOMPARE(board->itemText(2), QStringLiteral("Plan"));
+            QCOMPARE(board->currentIndex(), 1); // le plan du calque actif de ce document
+            board->setCurrentIndex(2);
+        });
+        QCOMPARE(w.currentSession(), boards);
+        {
+            const img::Document& d = boards->doc();
+            QCOMPARE(d.layerCount(), 5);
+            QCOMPARE(d.layer(d.active()).name, std::string("Encre"));
+            QCOMPARE(d.active(), 3); // en haut du contenu du plan
+            QCOMPARE(d.layer(img::artboardOf(d, d.active())).uid, highBoard);
+            QCOMPARE(img::contentBounds(d.layer(d.active())), (img::Rect{200, 50, 10, 10}));
+        }
+        // Zone de travail, le calque actif de la destination dans un plan : comme ce plan, au-dessus du calque actif
+        w.documentArea()->tabs()->setCurrentIndex(1);
+        answer(QStringLiteral("Encre copie"), [](QDialog* d) {
+            d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"))->setCurrentIndex(3);
+            auto* board = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerArtboard"));
+            QCOMPARE(board->currentIndex(), 2);
+            board->setCurrentIndex(0);
+        });
+        {
+            const img::Document& d = boards->doc();
+            QCOMPARE(d.layerCount(), 6);
+            QCOMPARE(d.active(), 4);
+            QCOMPARE(d.layer(img::artboardOf(d, d.active())).uid, highBoard);
+        }
+        // Un glisser de calques n'en désigne pas : les copies vont au-dessus du calque actif, sans décalage du plan
+        QVERIFY(boards->receiveLayers(s->doc(), {}));
+        QCOMPARE(img::contentBounds(boards->doc().layer(boards->doc().active())), (img::Rect{50, 50, 10, 10}));
+        // Un plan qui n'est plus dans le document : refus
+        QVERIFY(!boards->receiveLayers(s->doc(), {}, uint64_t(1) << 60));
+        for (Session* each : {card, s, fresh, boards}) each->setUnsaved(false);
     }
 
     // Entrée seule ouvre le sélecteur au pointeur dans les deux modes, sans toucher au document (#17545).
@@ -25766,6 +25835,90 @@ private slots:
         QCOMPARE(int(d.channels[1].plane.value(22, 12)), 255);
         QVERIFY(d.moveLayerWrapped(0, 45, 0));
         QVERIFY(d.channels[1].plane.value(7, 12) == 255 && d.channels[1].plane.value(22, 12) == 0);
+    }
+
+    // Dupliquer le calque est grisé en Couleurs indexées, Bitmap et Multicouche, des modes sans calques ; la boîte dit
+    // pourquoi au lieu de s'ouvrir, et Alt + glisser avec l'outil Déplacement ne déplace pas l'original (PhotoCraft #27888)
+    void duplicateRefusedWithoutLayers()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        QAction* duplicate = w.command(QStringLiteral("layer.duplicate"));
+        auto* panel = w.findChild<LayersPanel*>();
+        QTRY_VERIFY(duplicate->isEnabled());
+        QVERIFY(s->duplicateRefusal().isEmpty());
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(from.x(), from.y()));
+            for (const double t : {0.5, 1.0}) {
+                const QPointF p = at(from.x() + (to.x() - from.x()) * t, from.y() + (to.y() - from.y()) * t);
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(to.x(), to.y()));
+        };
+        const auto black = [&](int x, int y) { return d.layer(0).pixelAt(x, y).r == 0; };
+        QSignalSpy refused(canvas, &CanvasWidget::message);
+        struct Mode {
+            img::ColorMode mode;
+            QString why;
+        };
+        for (const Mode& m : {Mode{img::ColorMode::Indexed, QStringLiteral("Non disponible en mode Couleurs indexées.")},
+                              Mode{img::ColorMode::Bitmap, QStringLiteral("Non disponible en mode Bitmap.")}}) {
+            d.color = img::DocumentColor{.format = {m.mode, img::SampleType::U8}};
+            if (m.mode == img::ColorMode::Indexed) {
+                img::ColorTable table;
+                table.colors = {{255, 255, 255}, {0, 0, 0}};
+                d.color.table = std::make_shared<const img::ColorTable>(table);
+            }
+            d.layer(0).pixels.fillRect({0, 0, 60, 40}, {255, 255, 255, 255});
+            d.layer(0).pixels.fillRect({20, 10, 10, 10}, {0, 0, 0, 255});
+            s->notifyPixels(s->docRect());
+            s->commit(QStringLiteral("Mode"));
+            QTRY_VERIFY(!duplicate->isEnabled());
+            QCOMPARE(s->duplicateRefusal(), m.why);
+            QVERIFY(!s->duplicateLayer());
+            // Le menu du panneau n'a pas l'état grisé du menu Calque : la raison est dite, la boîte ne s'ouvre pas
+            bool opened = false;
+            QTimer::singleShot(0, &w, [&opened] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    opened = true;
+                    dlg->reject();
+                }
+            });
+            emit panel->duplicateDialogRequested();
+            QApplication::processEvents();
+            QVERIFY(!opened);
+            QCOMPARE(w.statusBar()->currentMessage(), m.why);
+            // Alt + glisser : refusé, rien n'est enregistré, pas de copie, l'arrière-plan reste en place
+            refused.clear();
+            const int index = s->history().index();
+            drag({25.5, 15.5}, {35.5, 15.5}, Qt::AltModifier);
+            QCOMPARE(refused.size(), 1);
+            QCOMPARE(s->history().index(), index);
+            QCOMPARE(d.layerCount(), 1);
+            QVERIFY(black(22, 12) && !black(38, 12));
+            // Sans Alt, l'arrière-plan de ces modes se déplace
+            drag({25.5, 15.5}, {35.5, 15.5});
+            QCOMPARE(s->history().index(), index + 1);
+            QVERIFY(black(38, 12) && !black(22, 12));
+            s->undo();
+        }
+        img::convertToMultichannel(d, {"Cyan", "Magenta", "Jaune", "Noir", "Alpha"}, "Arrière-plan");
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Multicouche"));
+        QCOMPARE(d.color.format.mode, img::ColorMode::Multichannel);
+        QTRY_VERIFY(!duplicate->isEnabled());
+        QCOMPARE(s->duplicateRefusal(), QStringLiteral("Non disponible en mode Multicouche."));
+        s->setUnsaved(false);
     }
 
     void pixelArtPreview()
