@@ -30,15 +30,13 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 Le 22 décembre 2026 à 11 h 32, les 32 parties de `ui_test` en version `--sanitize`, lancées ensemble,
 ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la session de travail avec.
 
-- [x] `essais.sh` lance au plus 8 parties à la fois en version `--sanitize`, un seul passage
-      à la fois, dans un groupe systemd limité à 32 Go et sans swap.
-- Toujours passer par `essais.sh` pour les essais en parallèle : `essais.sh build-sanitized 32`
-  reste valable, les parties attendent leur tour. Ne pas lancer soi-même plusieurs `ui_test` ensemble.
-- Une ligne `ARRET BRUTAL` peut venir de cette limite : chercher `Memory cgroup out of memory`
-  dans `journalctl -k` avant de conclure à un défaut d’Imagine.
-- [x] Passage `--sanitize` complet avec ces limites : 14 minutes en 40 parties, aucune partie tuée. `essais.sh` réduit
-      aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
-      chacune et avaient été tuées.
+- [x] Vérification mémoire : `essais-san.py` lance un processus par essai, 14 à la fois, un seul passage à la fois, dans un
+      groupe systemd limité à 32 Go et sans swap. Passage complet du 23 décembre 2026 : 887 essais en 13 minutes, aucun
+      défaut, aucun essai tué. Groupés dans un même processus, ils prenaient 6 à 8 Go et une heure.
+- [x] La version `--sanitize` est compilée en `-O1`, sauf le fichier d'essais.
+- Toujours passer par `essais.sh` (essais ordinaires) ou `essais-san.py` pour les essais en parallèle.
+- Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
+  conclure à un défaut d’Imagine.
 
 ### Version 0.40.0
 
