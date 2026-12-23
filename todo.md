@@ -6539,8 +6539,7 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 
 ### Sélections, recadrage, tracés et transformations
 
-- [ ] Tracés. Chaque tampon se reflète d’après sa position ; PhotoCraft reflète les points du trait (même résultat sur
-      un axe droit). Le papillon sur la ligne du tracé n’a pas été vérifié à l’œil.
+- [x] Tracés : les points du trait sont reflétés, série 204. Le papillon sur la ligne du tracé n’a pas été vérifié à l’œil.
 - [x] Formes composées, série 173.
 - [x] Forme d’historique en Couleurs indexées, séries 173 et 177.
 - [x] Couleurs indexées. Le PNG-8 garde la table et les entrées, série 185. Enregistrer pour le web recalcule la palette,
