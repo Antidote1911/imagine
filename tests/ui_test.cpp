@@ -42176,6 +42176,68 @@ private slots:
         s->setEditingMask(false);
         QVERIFY(forbidden(Tool::Brush));
     }
+
+    // Ctrl : la flèche du Déplacement avec les outils Texte hors de la saisie, et Ctrl + flèches déplacent le calque avec tous
+    // les outils qui cèdent l'appui (PhotoCraft #28294)
+    void ctrlMovesWithTools()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({40, 40, 20, 20}, {200, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        const auto left = [&] { return img::contentBounds(*d.activeLayer()).x; };
+        const QCursor mover = paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), canvas->devicePixelRatioF());
+        const auto held = [&] {
+            const QPointF p = canvas->fromDoc({100, 60});
+            QTest::keyPress(canvas, Qt::Key_Control, Qt::ControlModifier);
+            QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::ControlModifier);
+            QApplication::sendEvent(canvas, &move);
+            const QCursor seen = canvas->cursor();
+            QTest::keyRelease(canvas, Qt::Key_Control, Qt::NoModifier);
+            return seen;
+        };
+        for (const Tool t : {Tool::Type, Tool::VerticalType, Tool::HorizontalTypeMask, Tool::VerticalTypeMask}) {
+            w.setTool(t);
+            QCOMPARE(held(), mover);
+            QVERIFY(canvas->cursor() != mover);
+        }
+        int x = left();
+        for (const Tool t : {Tool::Type, Tool::Brush, Tool::Eyedropper, Tool::RectMarquee, Tool::Gradient}) {
+            w.setTool(t);
+            QTest::keyClick(canvas, Qt::Key_Right, Qt::ControlModifier);
+            QCOMPARE(left(), ++x);
+            QTest::keyClick(canvas, Qt::Key_Right, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(left(), x += 10);
+        }
+        for (const Tool t : {Tool::Crop, Tool::Hand}) {
+            w.setTool(t);
+            QTest::keyClick(canvas, Qt::Key_Right, Qt::ControlModifier);
+            QCOMPARE(left(), x);
+        }
+        // Un contour de sélection : seul, il suit les flèches ; avec Ctrl, ce sont ses pixels
+        w.setTool(Tool::RectMarquee);
+        s->combineSelection(img::Mask::rect(200, 120, {0, 0, 200, 120}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::NoModifier);
+        QCOMPARE(left(), x);
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(left(), x + 1);
+        s->deselect();
+        // Pendant la saisie, les touches restent au texte
+        w.setTool(Tool::Type);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({150, 100}).toPoint());
+        QVERIFY(canvas->isEditingText());
+        QVERIFY(held() != mover);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+    }
     // Pinceau de réglage : les réglages que le mode de l'image n'a pas sont grisés (relevés de PhotoCraft)
     void adjustmentBrushModes()
     {

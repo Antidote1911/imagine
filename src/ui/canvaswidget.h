@@ -937,6 +937,7 @@ private:
     std::pair<bool, bool> pixelLocks() const; // Tout verrouiller, Verrouiller les pixels : sur le calque actif ou un groupe autour
     bool lockBlocks(Tool tool) const;
     bool gradientLocked() const;
+    bool ctrlNudges() const;
     bool showsBrush() const; // contour de la forme sous le pointeur
     void paintSamplers(QPainter& p);
     int samplerDrag_ = -1;
@@ -989,7 +990,7 @@ private:
     void updateSelectionArea(); // redessine la zone du contour
     void paintSelection(QPainter& p, const QRect& exposed);
     QString selectionLabel() const;
-    void nudgeLayer(int dx, int dy);
+    void nudgeLayer(int dx, int dy, bool duplicate = false);
     bool nudgeComponents(QPoint delta);
     int nudgePause() const { return tools_->bundleNudges ? tools_->nudgeBundlePauseMs : 0; }
     QPointF gradientEnd() const; // fin du tracé du dégradé, contrainte à 45° avec Maj

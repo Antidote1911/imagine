@@ -2768,6 +2768,19 @@ bool CanvasWidget::moveStandIn(Qt::KeyboardModifiers mods) const
     }
 }
 
+// Ctrl + flèches déplacent-elles comme l'outil Déplacement ? Avec les outils dont Ctrl est ce Déplacement, hors des gestes et
+// de la saisie d'un texte (PhotoCraft, hold_keys::cmd_nudges)
+bool CanvasWidget::ctrlNudges() const
+{
+    if (isTransforming() || polygon_ || draft_.isOpen() || text_ || drag_ != Drag::None) return false;
+    const Tool t = tools_->tool;
+    if (ToolState::pathTool(t) || ToolState::shapeTool(t)) return false;
+    switch (t) {
+    case Tool::Hand: case Tool::RotateView: case Tool::Crop: case Tool::PerspectiveCrop: case Tool::Slice: case Tool::SliceSelect: return false;
+    default: return true;
+    }
+}
+
 // Ce que montre Ctrl avec un outil qui cède l'appui au Déplacement : sa flèche, la copie avec Alt. Les rectangles et les
 // lassos montrent en plus, sur la sélection, les ciseaux (ou la flèche simple si les pixels flottent déjà) ; ailleurs, en
 // Précis ou sur un calque de texte, qui n'a pas de pixels à couper, ils gardent leur curseur (PhotoCraft, cursor_over)
@@ -7711,7 +7724,7 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
     return true;
 }
 
-void CanvasWidget::nudgeLayer(int dx, int dy)
+void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
         l && session_->moveLocked(session_->doc().active()) && !((session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
@@ -7723,8 +7736,9 @@ void CanvasWidget::nudgeLayer(int dx, int dy)
     if (session_->doc().hasSelection() || session_->hasFloatingPixels()) { // les pixels sélectionnés, comme dans Photoshop
         // La mise en mouvement actualise déjà la sélection. Elle fait partie du même appui.
         session_->nudge(QStringLiteral("pixels/%1").arg(layer->uid), nudgePause(), [&] {
-            const bool resumed = session_->resumeMoveSelected(), copy = resumed && session_->floatingCopy();
-            const QString error = resumed ? QString() : session_->beginMoveSelected(false, session_->docColor(toRgba8(tools_->background)));
+            // Une copie laisse la pièce où elle est (PhotoCraft, float_selected)
+            const bool resumed = !duplicate && session_->resumeMoveSelected(), copy = duplicate || (resumed && session_->floatingCopy());
+            const QString error = resumed ? QString() : session_->beginMoveSelected(duplicate, session_->docColor(toRgba8(tools_->background)));
             if (!error.isEmpty()) {
                 emit message(error);
                 return;
@@ -8452,7 +8466,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     const QPoint d = arrowDelta(e);
-    if (!d.isNull() && outlineTool() && session_->doc().hasSelection() && drag_ == Drag::None && !polygon_) {
+    if (!d.isNull() && outlineTool() && !(e->modifiers() & Qt::ControlModifier) && session_->doc().hasSelection() && drag_ == Drag::None && !polygon_) {
         session_->nudge(QStringLiteral("selection"), nudgePause(), [&] {
             session_->moveOutlineTo(session_->doc().selection(), d.x(), d.y());
             session_->endMoveOutline();
@@ -8460,12 +8474,13 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         recordNudge(d, recorder::Op::Outline);
         return;
     }
-    const bool momentary = ToolState::typeTool(tools_->tool) && (e->modifiers() & Qt::ControlModifier);
+    const bool momentary = (e->modifiers() & Qt::ControlModifier) && ctrlNudges();
     if (!d.isNull() && (tools_->tool == Tool::Move || momentary)) {
-        // Outils Texte : avec Ctrl, et Alt en plus duplique d'abord le calque.
-        if (momentary && (e->modifiers() & Qt::AltModifier) && session_->doc().activeLayer() && !session_->doc().activeLayer()->positionLocked())
+        // Ctrl cède les flèches à l'outil Déplacement, et Alt en plus duplique d'abord le calque (PhotoCraft #2474, #28294).
+        const bool copy = e->modifiers() & Qt::AltModifier, pixels = session_->doc().hasSelection() || session_->hasFloatingPixels();
+        if (copy && !pixels && session_->doc().activeLayer() && !session_->doc().activeLayer()->positionLocked())
             if (session_->duplicateForMove()) recorder::add({.kind = recorder::Kind::DuplicateLayer});
-        nudgeLayer(d.x(), d.y());
+        nudgeLayer(d.x(), d.y(), copy && pixels);
         return;
     }
     if ((e->key() == Qt::Key_Left || e->key() == Qt::Key_Right) && tools_->painting() && tools_->arrowsRotateTip && drag_ == Drag::None &&
