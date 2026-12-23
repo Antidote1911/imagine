@@ -6146,6 +6146,25 @@ la 0.37.0.
 - Non essayés : vrai écran, forte densité, Windows, `.atn` de Photoshop avec une copie dans un dossier.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (776 essais). Vérification mémoire passée, sans défaut.
 
+**Série 200.** Changements de PhotoCraft de `f1ee41b557` à `fe65e5675f`.
+
+- Pointes échantillonnées réduites par un filtre en tente [1, 2, 1] au lieu d’une moyenne par deux (#18235, #19087) ; le
+  contour du curseur suit la taille et la place réellement peintes (#19337). Valeurs mesurées sur PhotoCraft dans `core_test`.
+- Remplir en Normal, document Lab : mélange sur L, a et b (#27909).
+- Déformation : fractionner la grille par défaut n’ajoute que la ligne demandée (#27820). Essai `warpTransform`.
+- Conversions de texte grisées sur un calque verrouillé (#27912), sauf Pixelliser, qui ne regarde que le verrou du calque.
+  Créer un tracé de travail retire la sélection dans la même étape (#28144). Essai `convertSelectedTexts`.
+- Menu Calque grisé pendant une transformation (#27896). Essai `layerMenuDuringTransform`.
+- « Dupliquer le plan de travail » dans le titre de la boîte (#28137). Essai `duplicateDialogTitle`.
+- Barres des tâches : le menu ⋯ d’un masque commence par ses propres lignes (#23457) ; un nouveau dégradé demande son nom
+  et Inverser n’a plus l’aspect d’un bouton enfoncé (#23451). Essais `contextTaskBars`, `gradientTaskBar`.
+- Déjà conformes : grille gardée en quittant Déformation (#27785), diamètre recalculé à chaque trait (#27511).
+- Sans objet ici : #23505 (egui), #24195, #15469 et #21289 (moteur, mises à jour).
+- Une graine de filtre imposée le reste après chaque filtre : l’essai `filters` tirait la sienne au hasard et échouait de
+  temps en temps sur Soufflerie.
+- Non essayés : vrai écran, Windows.
+- Contrôle : @CONTROLE@
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6278,7 +6297,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 ## 7. Écarts avec PhotoCraft
 
-Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`f1ee41b557`).
+Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`fe65e5675f`).
 Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les numéros de tickets et les vérifications.
 
 ### Comparaison du 20 décembre 2026

@@ -934,6 +934,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the pixel selection in place. Its outline stays visible throughout Free Transform and Warp.
   When you transform selected pixels, the outline follows them.
 - Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
+- In a gradient's task bar, the create button asks for a name before adding the gradient to the presets.
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids or a custom one (Custom Grid Size), several
   anchors chosen with Shift-click or a Shift-drag rectangle and moved together, the fifteen warp styles and Cylinder
   (five handles: corners, bend, bottom, wrap), kept as a cylinder in PSD and PSB files. Seven cylinder parameters
@@ -1316,6 +1317,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - Type conversions apply to every selected type layer; from the right-click menu, only to the clicked one. **Convert to
   Shape** and **Create Work Path** keep underline and strikethrough.
+  A locked layer is not converted. **Create Work Path** drops the selection.
 - With **Horizontal Type Mask** or **Vertical Type Mask**, the letters reveal the image and its
   transparency grid. The overlay around them uses the Quick Mask color and opacity. Commit the
   text to create a selection without adding a layer.

@@ -1025,6 +1025,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   visible pendant la transformation et la déformation. Si vous transformez les pixels sélectionnés,
   le contour suit leur déplacement.
 - Edition › Transformation › Torsion et Perspective (Ctrl sur un coin pour le tirer librement)
+- Dans la barre des tâches d’un dégradé, le bouton de création demande un nom avant d’ajouter le dégradé aux préréglages.
 - Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 ou personnalisée
   (Taille de grille personnalisée), plusieurs ancres choisies par Maj + clic ou un rectangle tracé avec Maj et
   déplacées ensemble, les quinze styles et le Cylindre (cinq poignées : coins, inflexion, bas, enroulement), gardé
@@ -1443,6 +1444,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Les conversions de texte agissent sur tous les calques de texte choisis ; par clic droit, sur le seul calque cliqué.
   **Convertir en forme** et **Créer un tracé de travail** gardent le soulignement et le texte barré.
+  Un calque verrouillé ne se convertit pas. **Créer un tracé de travail** retire la sélection.
 - Avec **Masque de texte horizontal** ou **Masque de texte vertical**, les lettres laissent voir
   l’image et son damier de transparence. Le voile autour des lettres reprend la couleur et l’opacité
   du mode Masque. Validez le texte pour créer une sélection sans ajouter de calque.
