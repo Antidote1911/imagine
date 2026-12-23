@@ -3585,6 +3585,11 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         const img::Plane& target = *destination;
         const auto fgc = session_->mixerColor(toToolColor(tools_->foreground));
         if (mods & Qt::AltModifier) {
+            // L'image sous une forme de plus de 1 024 px ne se charge pas ; une couleur unie, oui (PhotoCraft)
+            if (!tools_->mixerSolidOnly && tools_->mixerBrush.size > kMixerPreviewSize) {
+                emit message(tr("Impossible de charger le pinceau : l'image sous la pointe se prélève jusqu'à 1 024 pixels."));
+                return;
+            }
             const std::optional<img::Plane> seen = tools_->mixerSampleAll ? std::optional(session_->visibleImage()) : std::nullopt;
             const auto read = [from = seen ? &*seen : &target](int x, int y) {
                 std::array<float, 4> p{};

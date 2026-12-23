@@ -12156,6 +12156,27 @@ private slots:
             s->undo();
             QVERIFY(row() == bare);
         }
+        // Alt + clic : l'image sous la pointe jusqu'à 1 024 px ; au-delà, seulement une couleur unie (PhotoCraft)
+        const auto load = [&](double x) {
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(x));
+            QTest::keyRelease(canvas, Qt::Key_Alt, Qt::NoModifier);
+        };
+        img::MixerState& state = w.tools().mixerState;
+        w.tools().mixerSolidOnly = false;
+        b.size = 1025;
+        const auto same = [before = state](const img::MixerState& now) { return now.reservoir == before.reservoir && now.tip == before.tip && now.sampledOver == before.sampledOver; };
+        QSignalSpy said(canvas, &CanvasWidget::message);
+        load(75);
+        QVERIFY(same(state) && s->history().index() == steps && said.count() == 1);
+        w.tools().mixerSolidOnly = true;
+        load(75);
+        QVERIFY(state.reservoir && s->history().index() == steps + 1);
+        w.tools().mixerSolidOnly = false;
+        b.size = 1024;
+        load(125);
+        QVERIFY(!state.tip.empty() && s->history().index() == steps + 2);
+        s->undo();
+        s->undo();
         // Verrouillé : refusé à l'appui, sans état d'historique
         d.layer(0).locks |= img::LockAll;
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(20));
