@@ -805,7 +805,8 @@ public:
     // Le tracé que les outils modifient : celui choisi, ou le tracé de travail quand editPath() le leur a donné. Modifier le
     // tracé de travail ne le choisit pas (PhotoCraft : direct_selection.target, à part de selected_path)
     int editedPath() const;
-    void editPath(int index);
+    // draws : la Plume le dessine ; il n'est choisi qu'à la fin du dessin
+    void editPath(int index, bool draws = false);
     // Entrée, ou une sélection faite du tracé : plus aucun tracé choisi, et le tracé de travail reste dans le panneau sans
     // être montré. Le tracé du calque, lui, reste choisi.
     void forgetPath();
@@ -1374,7 +1375,8 @@ private:
     void syncFilterMask();
     bool smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement = {});
     bool endSmartPreview(bool keep, const QString& label);
-    void afterRestore(QSize before);
+    void afterRestore(QSize before, std::optional<bool> workChosen = {}); // workChosen : ce que workChosen() disait avant
+    std::optional<bool> workChosen() const; // le tracé de travail est choisi, ou rien ne l'est ; vide : aucun, ou un autre l'est
     bool legacyUndo_ = false;
     int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »
     bool fadeBlocked_ = false; // Purge ou changement de visibilité de la cible hors historique
@@ -1391,6 +1393,7 @@ private:
     img::Document doc_;
     std::optional<img::Path> hiddenWork_; // tracé de travail caché, tel qu'il était
     std::optional<int> editsWork_;        // les outils modifient le tracé de travail, tant que ce tracé-ci reste choisi
+    bool drawsWork_ = false;              // la Plume est en train de le dessiner
     struct {
         uint64_t layer = 0;
         size_t count = 0;

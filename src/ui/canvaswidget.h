@@ -1571,6 +1571,7 @@ private:
     std::optional<PointRow> pointRow(QPointF docPos) const;
     std::optional<int> directMenuSubpath() const;
     int penSub_ = -1;
+    uint64_t penBase_ = 0;    // état d'historique d'avant le dessin en cours : y revenir l'abandonne
     size_t penKept_ = 0;      // premiers points du sous-tracé en cours, repris d'un tracé ouvert
     bool penLeftSel_ = false; // le point choisi est resté d'un tracé que la plume vient de finir
     img::Knot penFirst_;      // premier point, avant l'appui qui ferme le tracé
@@ -1646,6 +1647,8 @@ private:
     bool penClosesAt(QPointF pos) const; // un appui de la Plume y ferme le sous-tracé en cours
     PathGrab penEndAt(QPointF pos, Qt::KeyboardModifiers mods) const; // l'extrémité ouverte qu'un appui de la Plume reprendrait
     const img::Path* penResumable() const;
+    void penStart(int sub, size_t kept); // la Plume dessine le sous-tracé sub
+    void penEnd(bool chosen = true);     // elle a fini : le tracé qu'elle dessinait devient le tracé choisi
     void penResume(img::Subpath& s, PathGrab g);
     std::vector<PathGrab> penHandles() const; // tangentes montrées du tracé en cours
     PathGrab penHandleAt(QPointF pos, Qt::KeyboardModifiers mods) const; // la tangente du tracé en cours qu'Alt saisirait

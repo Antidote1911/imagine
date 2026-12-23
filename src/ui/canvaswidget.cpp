@@ -308,6 +308,17 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::pathSelectionChanged, session_, &Session::endNudges);
     // Le trait de Plume libre appartient au document et au tracé choisis au départ.
     connect(session_, &Session::historyChanged, this, &CanvasWidget::cancelFreeform);
+    // Annuler jusqu'avant la reprise ou le premier point abandonne le dessin de la Plume, sans choisir le tracé (PhotoCraft
+    // remove_last, drop_draft)
+    connect(session_, &Session::historyChanged, this, [this] {
+        const img::History& h = session_->history();
+        if (penSub_ < 0 || drag_ == Drag::PathEdit || h.index() < 0 || h.stateId(h.index()) > penBase_) return;
+        penEnd(false);
+        pathSel_.clear();
+        session_->editPath(-1);
+        emit pathSelectionChanged();
+        update();
+    });
     connect(session_, &Session::layersChanged, this, [this] {
         if (!freeform_.empty() && session_->doc().activeOrNone() != freeformLayer_) cancelFreeform();
     });
@@ -2452,6 +2463,7 @@ void CanvasWidget::toolChanged()
     shapeBoxCancel();
     textPathCancel();
     lentPathCancel();
+    if (tools_->tool != Tool::Pen && tools_->tool != Tool::CurvaturePen) endPath(); // changer d'outil finit le tracé en cours
     if (!ToolState::pathTool(tools_->tool) && session_->editedPath() != session_->activePath()) {
         pathSel_.clear();
         session_->editPath(-1);
@@ -2475,7 +2487,6 @@ void CanvasWidget::toolChanged()
         pquad_.reset();
         pclicks_.clear();
     }
-    if (tools_->tool != Tool::Pen && tools_->tool != Tool::CurvaturePen) endPath(); // changer d'outil finit le tracé en cours
     if ((polygon_ || draft_.isOpen()) && (tools_->tool != polygonTool_ || (polygonTool_ == Tool::FreeformPen && !tools_->penMagnetic) ||
                      (polygonTool_ == Tool::OutlineFill && tools_->outlineFill.shape != OutlineFillSettings::Shape::Freehand))) cancelPolygon();
     if (outlineGesture_ && (tools_->tool != Tool::OutlineFill || *outlineGesture_ != tools_->outlineFill.shape)) {
@@ -8946,8 +8957,8 @@ img::Path* CanvasWidget::currentPath() const
 
 // Le tracé que l'appui modifie : le tracé choisi, ou le tracé de travail montré sans l'être, et qui ne le devient pas. La
 // Sélection de tracé ne le vise que si rien d'autre ne l'est ; la Sélection directe et les outils de point, dès que leur appui
-// manque le tracé choisi ; la Plume, pour en changer les points (PhotoCraft target_path, direct_select::candidates). Seul un bout
-// repris par la Plume le choisit : elle le dessine alors. Un appui dans le vide garde le tracé modifié.
+// manque le tracé choisi ; la Plume, pour en changer les points (PhotoCraft target_path, direct_select::candidates). Un bout
+// repris par la Plume ne le choisit qu'à la fin du dessin. Un appui dans le vide garde le tracé modifié.
 void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods)
 {
     if (penSub_ >= 0 || !showTargetPath_) return;
@@ -9042,8 +9053,21 @@ void CanvasWidget::endPath()
 {
     if (penSub_ < 0 && freeform_.empty()) return;
     if (penSub_ >= 0) penLeftSel_ = true;
-    penSub_ = -1;
+    penEnd();
     update();
+}
+
+void CanvasWidget::penStart(int sub, size_t kept)
+{
+    const img::History& h = session_->history();
+    penBase_ = h.index() >= 0 ? h.stateId(h.index()) : 0;
+    penSub_ = sub;
+    penKept_ = kept;
+}
+
+void CanvasWidget::penEnd(bool chosen)
+{
+    if (std::exchange(penSub_, -1) >= 0 && chosen && currentPath()) session_->setActivePath(session_->editedPath());
 }
 
 // Entrée et Échap des outils de tracé (PhotoCraft). Échap finit le sous-tracé en cours, qui reste ouvert et choisi ; Entrée
@@ -9066,7 +9090,8 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
     };
     if (penSub_ >= 0) {
         endPath();
-        if (enter && work && tool == Tool::Pen) forget();
+        const int drawn = session_->activePath();
+        if (enter && tool == Tool::Pen && drawn >= 0 && session_->paths()[static_cast<size_t>(drawn)].work) forget();
         return true;
     }
     if (enter && work && (tool == Tool::Pen || (tool == Tool::FreeformPen && freeformAt_ == session_->history().index()))) {
@@ -9239,7 +9264,7 @@ void CanvasWidget::editPointAt(QPointF docPos)
     if (!row) return;
     const PathGrab& g = row->at;
     img::Path* p = currentPath();
-    penSub_ = -1;
+    penEnd();
     pathSegment_.reset();
     pathSel_.clear();
     if (row->remove) {
@@ -9429,7 +9454,7 @@ bool CanvasWidget::deleteSelectedPathParts()
         img::dropEmptySubpaths(*p);
     }
     pathSel_.clear();
-    penSub_ = -1;
+    penEnd(!p->empty());
     emit pathSelectionChanged();
     session_->pathEdited(tools_->tool == Tool::PathSelection ? tr("Supprimer le tracé") : tr("Supprimer le point d'ancrage"));
     update();
@@ -9676,7 +9701,9 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     // Plume de courbure : le bout choisi d'un tracé ouvert, l'appui suivant le continue (PhotoCraft #10726)
     if (tool == Tool::CurvaturePen && penSub_ < 0 && !leftSel && pathSel_.size() == 1) {
         const auto [si, ki] = *pathSel_.begin();
-        const img::Path* open = penResumable();
+        // Un bout du tracé de travail, un autre tracé choisi : l'appui en commence un nouveau dans celui-ci (PhotoCraft carry_on)
+        const bool own = session_->activePath() == -1 || session_->editedPath() == session_->activePath();
+        const img::Path* open = own ? penResumable() : nullptr;
         if (open && si < static_cast<int>(open->subpaths.size()) && !open->subpaths[static_cast<size_t>(si)].closed &&
             (ki == 0 || ki + 1 == static_cast<int>(open->subpaths[static_cast<size_t>(si)].knots.size())))
             penResume(p->subpaths[static_cast<size_t>(si)], {si, ki, 0});
@@ -9799,7 +9826,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             pathSel_ = {{penSub_, 0}};
             pathLabel_ = tr("Fermer le tracé");
             pathMoved_ = true; // la fermeture compte même sans glisser
-            penSub_ = -1;
+            penEnd();
             session_->pathEdited(pathLabel_, false);
             update();
             return;
@@ -9824,21 +9851,23 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         session_->newShapeLayer(seed, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false, {}, tools_->shape.alignEdges, ToolState::shapeFill(tools_->shape));
         p = session_->pathAt(Session::kLayerPath);
         pathStart_ = img::Path{};
-        penSub_ = 0;
-        penKept_ = 0;
+        penStart(0, 0);
         pathGrab_ = {0, 0, curvature ? 0 : 2};
         pathLabel_ = tr("Nouveau calque de forme");
     } else {
         const bool fresh = !session_->pathAt(session_->activePath());
         const int index = session_->drawingPath();
+        if (fresh) { // un nouveau tracé de travail ne sera choisi qu'à la fin du dessin (PhotoCraft start_live_path)
+            session_->setActivePath(-1);
+            session_->editPath(index, true);
+        }
         p = session_->pathAt(index);
         pathStart_ = *p;
         img::Subpath s;
         s.op = tools_->pathOp;
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         p->subpaths.push_back(std::move(s));
-        penSub_ = static_cast<int>(p->subpaths.size()) - 1;
-        penKept_ = 0;
+        penStart(static_cast<int>(p->subpaths.size()) - 1, 0);
         pathGrab_ = {penSub_, 0, curvature ? 0 : 2};
         pathLabel_ = fresh ? tr("Nouveau tracé de travail") : tr("Nouveau point d'ancrage");
     }
@@ -10026,13 +10055,13 @@ const img::Path* CanvasWidget::penResumable() const
 // Reprend un sous-tracé par l'un de ses bouts ; par le début, il change de sens
 void CanvasWidget::penResume(img::Subpath& s, PathGrab g)
 {
-    session_->setActivePath(session_->editedPath()); // le tracé que la Plume dessine est choisi
+    // Le tracé de travail non choisi ne le sera qu'à la fin du dessin (PhotoCraft resume, commit_path_current)
+    if (const int edited = session_->editedPath(); edited != session_->activePath()) session_->editPath(edited, true);
     if (g.knot == 0 && s.knots.size() > 1) {
         std::reverse(s.knots.begin(), s.knots.end());
         for (img::Knot& k : s.knots) std::swap(k.in, k.out);
     }
-    penSub_ = g.sub;
-    penKept_ = s.knots.size();
+    penStart(g.sub, s.knots.size());
 }
 
 // L'extrémité qu'un appui de la Plume reprendrait, la dernière d'abord. Alt est à la Conversion de point ; la Plume de

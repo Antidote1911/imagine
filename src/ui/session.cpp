@@ -1034,8 +1034,17 @@ void Session::commit(const QString& label, img::History::Change change)
     if (backgroundChanged) emit layersChanged();
 }
 
-void Session::afterRestore(QSize before)
+std::optional<bool> Session::workChosen() const
 {
+    if (doc_.activePath >= 0 && doc_.paths[static_cast<size_t>(doc_.activePath)].work) return true;
+    return doc_.activePath == -1 && shownWorkPath(true) >= 0 ? std::optional(false) : std::nullopt;
+}
+
+void Session::afterRestore(QSize before, std::optional<bool> workChosen)
+{
+    // Le tracé de travail reste choisi, ou non choisi (PhotoCraft : selected_path n'est pas dans l'historique) : la Plume ne
+    // le choisit qu'après ses points
+    if (const auto now = this->workChosen(); workChosen && now && *workChosen != *now) doc_.activePath = *workChosen ? shownWorkPath(true) : -1;
     dropFloating();
     readSamplers();
     setModified(true);
@@ -1083,14 +1092,16 @@ void Session::undo()
         return;
     }
     const QSize before = docRect().size();
-    if (legacyUndo_ ? history_.stepLegacy(doc_, true) : history_.undo(doc_)) afterRestore(before);
+    const std::optional<bool> work = workChosen();
+    if (legacyUndo_ ? history_.stepLegacy(doc_, true) : history_.undo(doc_)) afterRestore(before, work);
 }
 
 void Session::redo()
 {
     toggledFrom_ = -1;
     const QSize before = docRect().size();
-    if (legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_)) afterRestore(before);
+    const std::optional<bool> work = workChosen();
+    if (legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_)) afterRestore(before, work);
 }
 
 void Session::jumpTo(int index)
@@ -1098,7 +1109,8 @@ void Session::jumpTo(int index)
     if (index == history_.index()) return; // le panneau Historique se remet sur l'état actuel
     if (index != toggledFrom_) toggledFrom_ = -1;
     const QSize before = docRect().size();
-    if (history_.jumpTo(index, doc_)) afterRestore(before);
+    const std::optional<bool> work = workChosen();
+    if (history_.jumpTo(index, doc_)) afterRestore(before, work);
 }
 
 // Un aperçu de réglage, de filtre ou de Pièce doit rendre ses pixels à la cible d'origine.
@@ -3742,7 +3754,7 @@ void Session::setActivePath(int index)
 {
     if (index == kLayerPath && !hasLayerPath()) return;
     if (index < kLayerPath || index >= static_cast<int>(doc_.paths.size())) return;
-    editsWork_.reset();
+    if (index != doc_.activePath || !drawsWork_) editsWork_.reset(); // la Plume garde celui qu'elle dessine
     if (index == doc_.activePath) return;
     doc_.activePath = index;
     if (index >= 0 && doc_.paths[static_cast<size_t>(index)].work) hiddenWork_.reset();
@@ -3769,8 +3781,9 @@ int Session::editedPath() const
     return work >= 0 ? work : doc_.activePath;
 }
 
-void Session::editPath(int index)
+void Session::editPath(int index, bool draws)
 {
+    drawsWork_ = draws;
     if (index >= 0 && index == shownWorkPath(true)) editsWork_ = doc_.activePath;
     else editsWork_.reset();
 }
@@ -3797,6 +3810,7 @@ img::Path* Session::pathAt(int index)
 
 int Session::drawingPath()
 {
+    editsWork_.reset(); // le tracé choisi, même quand les outils modifiaient celui de travail
     if (doc_.activePath >= 0 || (doc_.activePath == kLayerPath && hasLayerPath())) return doc_.activePath;
     // Un nouveau tracé de travail remplace l'ancien, comme dans Photoshop
     for (size_t i = 0; i < doc_.paths.size(); ++i)
@@ -3805,7 +3819,6 @@ int Session::drawingPath()
             break;
         }
     doc_.paths.push_back({tr("Tracé de travail").toStdString(), {}, true});
-    editsWork_.reset();
     doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
     emit pathsChanged();
     return doc_.activePath;
@@ -3821,7 +3834,7 @@ void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
     }
     emit pathsChanged();
     if (!commitNow) return;
-    if (recorded) recorder::path(doc_, label, editedPath());
+    if (recorded) recorder::path(doc_, label, editedPath(), drawsWork_);
     commit(label);
 }
 

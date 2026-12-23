@@ -922,7 +922,8 @@ void MainWindow::createBars()
         if (CanvasWidget* c = currentCanvas()) c->arrangeSelectedSubpaths(how);
     });
     connect(optionsBar_, &OptionsBar::pathMaskRequested, this, [this] {
-        // Comme Calque › Masque vectoriel › Tracé sélectionné
+        // Comme Calque › Masque vectoriel › Tracé sélectionné ; le tracé en cours de dessin, terminé d'abord (PhotoCraft make_mask)
+        if (CanvasWidget* c = currentCanvas(); c && idleSession()) c->endPath();
         if (QAction* a = command(QStringLiteral("layer.vectorMask.currentPath")); a && a->isEnabled()) a->trigger();
     });
     connect(optionsBar_, &OptionsBar::pathShapeRequested, this, [this] {
@@ -16474,7 +16475,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     CanvasWidget* canvas = currentCanvas();
     Session* s = canvas->session();
     const int target = s->targetPath(); // le tracé choisi, ou le tracé de travail montré
-    if (s->activePath() == -1) s->editPath(target);
+    if (s->activePath() == -1 && canvas->penSubpath() < 0) s->editPath(target);
     const img::Layer* l = s->doc().activeLayer();
     const img::Path* path = s->pathAt(target);
     const bool has = path && !path->empty();

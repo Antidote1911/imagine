@@ -14201,14 +14201,69 @@ private slots:
         w.tools().shape.mode = ToolState::ShapeMode::Shape;
         drag({150, 100}, {165, 120}, Qt::ControlModifier);
         QVERIFY(std::abs(work().knots[0].anchor.x - 115) < 0.01 && unchosen());
-        // Un bout repris par la Plume : elle le dessine, il est choisi
+        // Un bout repris par la Plume : il n'est choisi qu'à la fin du dessin (PhotoCraft commit_path_current)
+        const auto resume = [&] {
+            reset(false);
+            w.setTool(Tool::Pen);
+            click({100, 150});
+            QVERIFY(canvas->penSubpath() == 0 && unchosen());
+            click({60, 200});
+            QVERIFY(work().knots.size() == 5 && unchosen());
+        };
+        const auto chosen = [&] { return canvas->penSubpath() == -1 && workIndex() >= 0 && s->activePath() == workIndex() && rows->list()->currentItem(); };
+        resume();
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(chosen());
+        s->undo(); // fini, il reste choisi ; le tracé choisi n'est pas dans l'historique
+        QVERIFY(work().knots.size() == 4 && s->activePath() == workIndex());
+        resume();
+        w.setTool(Tool::Brush); // un autre outil le finit
+        QVERIFY(chosen());
+        resume();
+        click({100, 50}); // fermé sur le premier point
+        QVERIFY(work().closed && chosen());
+        resume();
+        s->setActivePath(-1); // un clic dans le vide du panneau : le dessin continue
+        QTest::keyClick(canvas, Qt::Key_Return); // Entrée le finit et le cache
+        QVERIFY(canvas->penSubpath() == -1 && s->activePath() == -1 && s->shownWorkPath() == -1 && s->shownWorkPath(true) == workIndex());
+        s->setActivePath(workIndex()); // le montrer à nouveau
+        // Annuler les points ajoutés, puis la reprise : le dessin est abandonné, rien n'est choisi
+        resume();
+        s->undo();
+        QVERIFY(work().knots.size() == 4 && canvas->penSubpath() == 0 && unchosen());
+        s->undo();
+        QVERIFY(work().knots.size() == 4 && canvas->penSubpath() == -1 && unchosen());
+        w.setTool(Tool::Brush);
+        QVERIFY(unchosen());
+        // Repris par le premier point aussi ; les commandes le visent pendant le dessin
         reset(false);
         w.setTool(Tool::Pen);
-        click({100, 150});
-        QCOMPARE(s->activePath(), workIndex());
-        click({60, 200});
-        QCOMPARE(work().knots.size(), size_t(5));
+        click({100, 50});
+        QVERIFY(canvas->penSubpath() == 0 && unchosen() && s->targetPath() == workIndex());
+        QCOMPARE(work().knots.back().anchor, (img::PathPoint{100, 50}));
+        s->undo();
+        QVERIFY(canvas->penSubpath() == -1 && unchosen() && work().knots.front().anchor == (img::PathPoint{100, 50}));
+        // Un nouveau tracé de travail : choisi à la fin, lui aussi ; annulé, l'ancien revient, non choisi
+        reset();
+        click({300, 200});
+        click({340, 200});
+        QVERIFY(work().knots.size() == 2 && canvas->penSubpath() == 0 && unchosen());
+        s->undo();
+        s->undo();
+        QVERIFY(work().knots.size() == 4 && work().closed && canvas->penSubpath() == -1 && unchosen());
+        click({300, 200});
+        click({340, 200});
         QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(work().knots.size() == 2 && chosen());
+        // La Plume de courbure continue le bout choisi, qui n'est choisi dans le panneau qu'à la fin
+        reset(false);
+        w.setTool(Tool::CurvaturePen);
+        click({100, 150});
+        QVERIFY(work().knots.size() == 4 && unchosen());
+        click({60, 200});
+        QVERIFY(work().knots.size() == 5 && canvas->penSubpath() == 0 && unchosen());
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(chosen());
         // Modifié puis quitté pour le vide : la Plume le remplace, comme tout tracé de travail non choisi
         reset();
         w.setTool(Tool::PathSelection);
@@ -14255,6 +14310,13 @@ private slots:
         QVERIFY(s->activePath() == saved && *s->pathAt(saved) == kept);
         drag({250, 200}, {240, 190}); // puis le sien
         QVERIFY(std::abs(s->pathAt(saved)->subpaths[0].knots[0].anchor.x - 240) < 0.01 && std::abs(work().knots[0].anchor.x - 90) < 0.01);
+        drag({90, 45}, {100, 50}); // le tracé de travail modifié en dernier : la Plume dessine dans le tracé choisi
+        w.setTool(Tool::Pen);
+        click({320, 60});
+        click({360, 60});
+        QVERIFY(s->activePath() == saved && s->pathAt(saved)->subpaths.size() == 2 && s->pathAt(saved)->subpaths[1].knots.size() == 2);
+        QVERIFY(s->pathAt(workIndex())->subpaths.size() == 1);
+        QTest::keyClick(canvas, Qt::Key_Escape);
         s->deletePath(saved, QStringLiteral("essai"));
         // Une action enregistrée le modifie sans le choisir non plus, à la lecture
         reset();
@@ -14270,6 +14332,23 @@ private slots:
         QVERIFY(std::abs(work().knots[0].anchor.x - 100) < 0.01);
         QVERIFY(panel->playAction(0, 0));
         QVERIFY(std::abs(work().knots[0].anchor.x - 115) < 0.01 && unchosen());
+        // Une reprise de la Plume, enregistrée : une étape par point, et le tracé choisi à la fin
+        reset(false);
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Plume"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        w.setTool(Tool::Pen);
+        click({100, 150});
+        click({60, 200});
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        panel->stop();
+        const size_t kept2 = panel->sets()[0].actions[0].steps.size();
+        reset(false);
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(work().knots.size() == 5 && s->activePath() == workIndex());
+        QCOMPARE(kept2, size_t(2));
+        reset();
+        w.setTool(Tool::PathSelection);
         // Et une commande du menu, sans tracé choisi : l'action le vise à la lecture
         panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Commande"}}}});
         panel->select({0, 0, -1});
@@ -34489,9 +34568,10 @@ private slots:
         w.setTool(Tool::Pen);
         click(30, 180);
         drag({100, 180}, {120, 190});
-        const int work = s->activePath();
-        QVERIFY(work >= 0 && s->paths()[static_cast<size_t>(work)].work);
+        const int work = s->targetPath(); // choisi seulement une fois fini : ici, par le changement d'outil
+        QVERIFY(work >= 0 && s->paths()[static_cast<size_t>(work)].work && s->activePath() == -1);
         w.setTool(Tool::DirectSelection);
+        QCOMPARE(s->activePath(), work);
         drag({120, 190}, {130, 170});
         const img::Knot& last = s->paths()[static_cast<size_t>(work)].path.subpaths[0].knots.back();
         QVERIFY(std::abs(last.out.x - 130) < 1 && std::abs(last.out.y - 170) < 1 && std::abs(last.anchor.x - 100) < 1e-6);
