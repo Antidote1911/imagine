@@ -303,11 +303,13 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
     }
     if ((kinds & SnapBounds) && extras_.snapBounds) {
         consider(0);
+        consider(extent / 2);
         consider(extent);
     }
     if ((kinds & SnapLayers) && extras_.snapLayers)
         for (int i = 0; i < doc.layerCount(); ++i) {
-            if (snapSkips(i) || doc.layer(i).group || !doc.shown(i)) continue;
+            // Les bords et le centre de l'Arrière-plan sont ceux de la zone de travail : à « Limites du document » (PhotoCraft #27922)
+            if (snapSkips(i) || doc.layer(i).group || doc.layer(i).background || !doc.shown(i)) continue;
             const img::Rect b = snapBounds(doc.layer(i));
             if (b.empty()) continue;
             const double a = vertical ? b.x : b.y, len = vertical ? b.w : b.h;
@@ -462,7 +464,7 @@ void CanvasWidget::appendLayerTargets(std::vector<QRectF>& targets, bool movingL
     const auto& doc = session_->doc();
     const int first = doc.active() >= 0 ? doc.subtreeStart(doc.active()) : 0; // contenu d'un groupe déplacé
     for (int i = 0; i < doc.layerCount(); ++i) {
-        if (doc.layer(i).group || !doc.shown(i)) continue;
+        if (doc.layer(i).group || !doc.shown(i) || (extras_.snap && doc.layer(i).background)) continue;
         if (movingLayer && ((i >= first && i <= doc.active()) || doc.isSelected(i) || snapSkips(i))) continue;
         const img::Rect b = snapBounds(doc.layer(i));
         if (!b.empty()) targets.emplace_back(b.x, b.y, b.w, b.h);
@@ -485,7 +487,7 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
                 smartGaps_.push_back(gaps->second);
             }
     }
-    targets.emplace_back(0, 0, doc.width(), doc.height());
+    if (!extras_.snap || extras_.snapBounds) targets.emplace_back(0, 0, doc.width(), doc.height());
     const auto start = snapStartBox();
     const size_t startAt = targets.size();
     if (start) targets.push_back(*start);

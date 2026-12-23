@@ -14508,6 +14508,94 @@ private slots:
         QCOMPARE(release(504).top, 500);
     }
 
+    // L'Arrière-plan n'est pas une cible de Magnétisme › Calques : les bords et le centre de la zone de travail n'attirent
+    // qu'avec Limites du document (PhotoCraft #27922)
+    void snapBackgroundIsNoTarget()
+    {
+        MainWindow w;
+        w.resize(1500, 1100);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(1000, 800, false);
+        QTRY_VERIFY(c->width() > 500);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        s->doc().layer(0).background = true;
+        s->commit(QStringLiteral("Arrière-plan"));
+        const auto box = [&](int x, int y, int width, int height) {
+            QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(QColor(48, 101, 205));
+            s->pasteImage(image, QPoint(x, y));
+            return s->doc().active();
+        };
+        box(100, 100, 200, 160);
+        box(400, 100, 100, 100);
+        const int moving = box(600, 400, 150, 120);
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        QApplication::processEvents();
+        const auto send = [&](QEvent::Type type, QPointF docPos) {
+            const QPointF p = c->fromDoc(docPos);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        bool middle = false; // le trait du milieu de la zone de travail
+        const auto drag = [&](double dx, double dy) {
+            const auto b = img::contentBounds(s->doc().layer(moving));
+            const QPointF from(b.x + 75, b.y + 60);
+            send(QEvent::MouseButtonPress, from);
+            send(QEvent::MouseMove, from + QPointF(dx / 2, dy / 2));
+            send(QEvent::MouseMove, from + QPointF(dx, dy));
+            middle = std::ranges::any_of(c->smartGuides(), [](const QLineF& l) { return l.y1() == 400 && l.y2() == 400; });
+            send(QEvent::MouseButtonRelease, from + QPointF(dx, dy));
+            const auto a = img::contentBounds(s->doc().layer(moving));
+            return QPoint(a.x, a.y);
+        };
+        QAction* layers = w.command(QStringLiteral("view.snapTo.layers"));
+        QAction* bounds = w.command(QStringLiteral("view.snapTo.documentBounds"));
+        const auto targets = [&](bool onLayers, bool onBounds) {
+            if (layers->isChecked() != onLayers) layers->trigger();
+            if (bounds->isChecked() != onBounds) bounds->trigger();
+        };
+        const auto restore = qScopeGuard([&] {
+            targets(true, true);
+            if (QAction* snap = w.command(QStringLiteral("view.snap")); !snap->isChecked()) snap->trigger();
+        });
+        struct Case {
+            double dx, dy;
+            QPoint free, bound;
+        };
+        for (const Case& k : {Case{246, 0, {846, 400}, {850, 400}}, Case{0, 276, {600, 676}, {600, 680}}, Case{-604, 0, {-4, 400}, {0, 400}}}) {
+            targets(true, false);
+            QCOMPARE(drag(k.dx, k.dy), k.free);
+            s->undo();
+            targets(false, true);
+            QCOMPARE(drag(k.dx, k.dy), k.bound);
+            s->undo();
+        }
+        // Calques attire toujours vers les autres calques
+        targets(true, false);
+        QCOMPARE(drag(-496, 0), QPoint(100, 400));
+        s->undo();
+        QCOMPARE(drag(-196, 0), QPoint(400, 400));
+        s->undo();
+        // Le centre : loin de sa place de départ d'abord, dont le haut serait une cible à 400
+        for (const bool onBounds : {false, true}) {
+            targets(!onBounds, onBounds);
+            QCOMPARE(drag(0, 37), QPoint(600, 437));
+            QCOMPARE(drag(0, -93), QPoint(600, onBounds ? 340 : 344));
+            QCOMPARE(middle, onBounds);
+            s->undo();
+            s->undo();
+        }
+        // Sans magnétisme rien n'attire, et le trait marque encore la coïncidence
+        targets(true, false);
+        w.command(QStringLiteral("view.snap"))->trigger();
+        QCOMPARE(drag(0, -60), QPoint(600, 340));
+        QVERIFY(middle);
+    }
+
     void smartGuideDistances()
     {
         MainWindow w;
