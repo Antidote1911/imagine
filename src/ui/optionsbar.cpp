@@ -3012,10 +3012,10 @@ QWidget* OptionsBar::transformPage()
         };
     };
     connect(transformX_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
-        t.movePivotTo({v + (tools_->transformRelative ? t.reference().x() : 0), t.pivot().y()});
+        t.movePivotTo({v + (tools_->transformRelative ? t.referenceStart().x() : 0), t.pivot().y()});
     }));
     connect(transformY_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
-        t.movePivotTo({t.pivot().x(), v + (tools_->transformRelative ? t.reference().y() : 0)});
+        t.movePivotTo({t.pivot().x(), v + (tools_->transformRelative ? t.referenceStart().y() : 0)});
     }));
     const auto scale = [this](bool horizontal) {
         return [this, horizontal](TransformState& t, double v) {
@@ -5765,7 +5765,7 @@ void OptionsBar::refresh()
     gradientPreview_->setToolTip(tr("Cliquez pour modifier le dégradé (%1)").arg(QString::fromStdString(tools_->gradient.preset.name)));
     gradientPicker_->setColors(tools_->foreground, tools_->background);
     const TransformState& t = tools_->transform;
-    const QPointF place = t.pivot() - (tools_->transformRelative ? t.reference() : QPointF());
+    const QPointF place = t.pivot() - (tools_->transformRelative ? t.referenceStart() : QPointF());
     transformX_->setValue(place.x());
     transformY_->setValue(place.y());
     transformRelative_->setChecked(tools_->transformRelative);

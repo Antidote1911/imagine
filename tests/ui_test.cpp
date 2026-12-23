@@ -64335,6 +64335,98 @@ private slots:
         w.setTool(Tool::Move);
     }
 
+    // La boîte d'un objet dynamique est le cadre de son contenu : elle se rouvre tournée avec lui, ses champs comptés depuis
+    // le contenu (PhotoCraft, placed_box)
+    void smartObjectBoxStaysOnTheObject()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, false);
+        Session* s = canvas->session();
+        ToolState& tools = w.tools();
+        s->doc().layer(0).pixels.fillRect({100, 80, 80, 40}, img::Rgba8{200, 60, 20, 255});
+        s->commit(QStringLiteral("pixels"));
+        QVERIFY(img::convertToSmartObject(s->doc()));
+        s->commit(QStringLiteral("objet"));
+        const auto h = [](double a, double b, double c, double d, double e, double f) { return img::Homography{{a, b, c, d, e, f, 0, 0, 1}}; };
+        const double k = std::sqrt(3.0) / 4; // 50 %, 30 degrés
+        QVERIFY(img::transformSmartObject(s->doc().layer(0), h(k, -0.25, 150, 0.25, k, 60)));
+        s->commit(QStringLiteral("tourné"));
+        const auto pose = *img::smartPose(s->doc().layer(0));
+        const auto corner = [&](double x, double y) {
+            const auto [u, v] = pose.apply(x, y);
+            return QPointF(u, v);
+        };
+        const auto near = [](QPointF a, QPointF b, double tol = 1e-6) { return std::hypot(a.x() - b.x(), a.y() - b.y()) < tol; };
+
+        QVERIFY(canvas->beginTransform());
+        TransformState& t = tools.transform;
+        QVERIFY(t.placed.has_value());
+        QCOMPARE(t.box, QRectF(0, 0, 80, 40));
+        QVERIFY(std::abs(t.scaleX - 0.5) < 1e-9 && std::abs(t.scaleY - 0.5) < 1e-9 && std::abs(t.angle - 30) < 1e-9 && std::abs(t.skewX) < 1e-9);
+        QVERIFY(near(t.map({0, 0}), corner(0, 0)) && near(t.map({80, 40}), corner(80, 40)));
+        QVERIFY(t.isIdentity());
+        QVERIFY(near(t.referenceStart(), t.pivot()));
+        // Entrée sans rien toucher : une étape, le placement inchangé (#17911)
+        int steps = s->history().count();
+        canvas->commitTransform();
+        QCOMPARE(s->history().count(), steps + 1);
+        QVERIFY(img::smartPose(s->doc().layer(0))->m == pose.m);
+
+        // Une échelle s'ajoute au placement, la rotation reste
+        QVERIFY(canvas->beginTransform());
+        const std::array<QPointF, 2> want{t.pivot() + 2 * (corner(0, 0) - t.pivot()), t.pivot() + 2 * (corner(80, 0) - t.pivot())};
+        t.scaleX *= 2;
+        t.scaleY *= 2;
+        QVERIFY(!t.isIdentity());
+        canvas->commitTransform();
+        const auto big = *img::smartPose(s->doc().layer(0));
+        const auto [x0, y0] = big.apply(0, 0);
+        const auto [x1, y1] = big.apply(80, 0);
+        QVERIFY(near({x0, y0}, want[0]) && near({x1, y1}, want[1]));
+        // « Répéter » refait le geste, une échelle de 200 %, et non la valeur des champs
+        QVERIFY(tools.lastTransform && !tools.lastTransform->placed);
+        QVERIFY(std::abs(tools.lastTransform->scaleX - 2) < 1e-9 && std::abs(tools.lastTransform->angle) < 1e-9);
+
+        // Retour au contenu tel quel : 100 %, 0 degré
+        QVERIFY(canvas->beginTransform());
+        QVERIFY(std::abs(t.scaleX - 1) < 1e-9);
+        t.scaleX = t.scaleY = 1;
+        t.angle = 0;
+        canvas->commitTransform();
+        const auto flat = *img::smartPose(s->doc().layer(0));
+        QVERIFY(std::abs(flat.m[0] - 1) < 1e-9 && std::abs(flat.m[1]) < 1e-9 && std::abs(flat.m[4] - 1) < 1e-9);
+
+        // Déformation depuis une boîte déplacée : la grille part de la place de la boîte ; la quitter rend la boîte
+        QVERIFY(canvas->beginTransform());
+        t.angle = 20;
+        const QPointF kept = t.map({80, 40});
+        const auto moved = *t.docProjection();
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Warp));
+        const QRectF f = t.placed->frame;
+        const auto mid = t.warp->map(f.center().x(), f.center().y());
+        const auto [mx, my] = moved.apply(f.center().x(), f.center().y());
+        QVERIFY(near({mid.first, mid.second}, {mx, my}));
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Free));
+        QVERIFY(!t.warp && !t.held && near(t.map({80, 40}), kept));
+        canvas->cancelTransform();
+
+        // Les options de transformation de Déplacement se posent sur l'objet tourné ; un calque de pixels garde son cadre droit
+        QVERIFY(canvas->beginTransform());
+        t.angle = 45;
+        canvas->commitTransform();
+        tools.tool = Tool::Move;
+        tools.move.transformControls = true;
+        const auto turned = *img::smartPose(s->doc().layer(0));
+        const auto [cx, cy] = turned.apply(80, 0);
+        const auto shown = canvas->moveControlsBox();
+        QVERIFY(shown && near((*shown)[1], canvas->fromDoc({cx, cy}), 1e-3));
+        tools.move.transformControls = false;
+        s->setUnsaved(false);
+    }
+
     // Transformation manuelle, Torsion, Distorsion et Perspective d'un objet dynamique : ni inclinaison ni Interpolation, une
     // case Lissage grisée à leur place (PhotoCraft #17883, #25394) ; son masque délié et un calque de pixels gardent la barre
     void transformBarOfSmartObjects()

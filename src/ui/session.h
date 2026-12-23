@@ -1163,6 +1163,10 @@ public:
     // La boîte emporte un calque de forme dynamique seul (sa forme est cachée dans le document pendant la transformation)
     bool transformingLiveShape() const { return floating_ && floating_->shape && floating_->original.vmask && img::liveShape(*floating_->original.vmask); }
     // Un objet dynamique seul : sa barre n'a ni inclinaison ni interpolation (PhotoCraft #17883)
+    // Cadre du contenu d'un objet dynamique (en pixels du contenu) et son placement : la boîte que prend sa
+    // transformation ; vide pour un autre calque, un cadre d'image, un objet déformé ou au contenu illisible (PhotoCraft)
+    std::optional<std::pair<QRectF, img::Homography>> smartBox(int i) const;
+    bool placing() const { return placement_.has_value(); } // une image importée attend sa boîte
     bool transformingSmartObject() const
     {
         return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.smart;

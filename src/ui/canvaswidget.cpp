@@ -680,7 +680,7 @@ const img::Document& CanvasWidget::displayDocument()
         }
         return *maskedPreview_.shown;
     }
-    const auto h = t.boxProjection();
+    const auto h = t.docProjection();
     const auto carried = t.carriedWarp();
     const auto& grid = t.held ? carried : t.warp;
     if (!h || (t.held && !grid)) {
@@ -6352,6 +6352,8 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         if (!session_->beginTransform(outline, placement.has_value())) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
         tools_->transform.start(placement.value_or(QRectF(frame.value_or(session_->floatingBox()))));
+        if (session_->transformingSmartObject())
+            if (const auto b = session_->smartBox(session_->doc().activeOrNone())) tools_->transform.place(b->first, b->second);
     }
     transformMode_ = mode;
     if (mode == TransformMode::Warp) tools_->transform.makeWarp();
@@ -6437,6 +6439,10 @@ bool CanvasWidget::commitTransform()
         return false;
     }
     transformedPoints_.clear();
+    // La boîte d'un objet dynamique appliquée sans être touchée ajoute quand même une étape (PhotoCraft #17911) ; pas une
+    // image qu'on vient d'importer, qui a déjà la sienne
+    const bool smartStep = session_->transformingSmartObject() && !session_->placing() && !t.warp && !t.held && !t.contentAware && t.isIdentity() &&
+                           (transformMode_ == TransformMode::Free || transformMode_ == TransformMode::Scale);
     const img::Resample method = transformMethod(); // Bilinéaire à la place d'un bicubique grisé en RVB 32 bits
     t.active = false;
     t.pendingSplit.reset();
@@ -6463,16 +6469,22 @@ bool CanvasWidget::commitTransform()
     } else if (t.warp) {
         if (!t.isIdentity()) {
             session_->endTransformWarp(*t.warp, method, {}, tools_->imageInterpolation == img::Resample::Nearest);
-            if (remembered) tools_->lastTransform = t;
+            if (remembered) tools_->lastTransform = t.overDocument();
         } else {
             session_->endTransform(nullptr, method);
         }
-    } else if (t.quad) {
-        const auto h = t.homography();
-        if (h && !t.isIdentity()) {
+    } else if (t.quad || t.placed) {
+        const auto h = t.docProjection();
+        if (h && t.placed && h->m[6] == 0 && h->m[7] == 0 && !t.isIdentity()) { // un objet dynamique : son placement reste affine
+            const auto& n = h->m;
+            const img::Affine m{n[0], n[3], n[1], n[4], n[2], n[5]};
+            recordTransform(*h, method);
+            session_->endTransform(&m, method, {}, true);
+            if (remembered) tools_->lastTransform = t.overDocument();
+        } else if (h && !t.isIdentity()) {
             recordTransform(*h, method);
             session_->endTransformProjective(*h, method, {}, true);
-            if (remembered) tools_->lastTransform = t;
+            if (remembered) tools_->lastTransform = t.overDocument();
         } else {
             session_->endTransform(nullptr, method);
         }
@@ -6483,6 +6495,7 @@ bool CanvasWidget::commitTransform()
         if (remembered && !m.isIdentity()) tools_->lastTransform = t;
     }
     session_->finishPlacement(true);
+    if (smartStep) session_->commit(tr("Transformation manuelle"));
     updateCursorShape();
     update();
     emit transformChanged();
@@ -6553,6 +6566,7 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
 {
     if (isTransforming() || !beginTransform()) return false;
     TransformState& t = tools_->transform;
+    if (t.placed) t.start(t.placed->frame); // sur la boîte droite, comme la transformation retenue
     const auto barMethod = std::pair{t.method, t.methodPicked}; // le choix de la barre reste celui de la prochaine boîte
     // Mêmes échelles, angle et inclinaisons, autour du même point de la grille dans la nouvelle boîte ; posé ailleurs, le
     // point garde sa place dans l'image, pour répéter une rotation autour de lui (Photoshop)
@@ -7162,10 +7176,10 @@ void CanvasWidget::paintTransformSelection(QPainter& p, const img::Warp* warp)
     const auto& t = camBox_ ? camBox_->t : tools_->transform;
     const QPointF offset = camBox_ ? QPointF(camBox_->offset) : QPointF();
     const auto matrix = t.matrix();
-    const auto quad = t.homography();
-    if (!warp && (t.quad ? !quad.has_value() : !matrix.invertible())) return;
+    const auto quad = t.placed ? t.docProjection() : t.homography();
+    if (!warp && (t.quad || t.placed ? !quad.has_value() : !matrix.invertible())) return;
     const auto depth = [&](QPointF v) { return quad->m[6] * v.x() + quad->m[7] * v.y() + quad->m[8]; };
-    const double front = quad ? depth(t.box.center()) : 1;
+    const double front = quad ? depth((t.placed ? t.placed->frame : t.box).center()) : 1;
     const auto map = [&](QPointF v) -> std::optional<QPointF> {
         const double x = v.x(), y = v.y();
         QPointF q;
@@ -7265,6 +7279,12 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
         QPolygonF to;
         for (const QPointF& c : *t.quad) to << c;
         QTransform::quadToQuad(QPolygonF(t.box).mid(0, 4), to, world);
+    }
+    if (t.placed) {
+        const auto h = t.docProjection();
+        if (!h) return;
+        const auto& n = h->m;
+        world = QTransform(n[0], n[3], n[6], n[1], n[4], n[7], n[2], n[5], n[8]);
     }
     const img::Layer& layer = session_->floatingLayer();
     const bool overlay = !session_->transformingOutline() && layer.visible && !maskedPreview_.shown;
@@ -9950,7 +9970,7 @@ void CanvasWidget::paintPaths(QPainter& p)
     p.restore();
 }
 
-std::optional<QRectF> CanvasWidget::moveControlsRect() const
+std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
 {
     // La boîte que la Transformation manuelle ouvrirait sur les calques choisis, à l'écran (PhotoCraft transform_controls.rs)
     const img::Document& doc = session_->doc();
@@ -9975,20 +9995,48 @@ std::optional<QRectF> CanvasWidget::moveControlsRect() const
     }
     if (b.empty()) return std::nullopt; // rien à déplacer (un paragraphe vidé garde pourtant son cadre)
     QRectF r(b.x, b.y, b.w, b.h);
+    if (!several)
+        if (const auto box = session_->smartBox(a)) { // tournée avec l'objet dynamique, comme la Transformation manuelle
+            std::array<QPointF, 4> out;
+            const QPointF corners[4] = {box->first.topLeft(), box->first.topRight(), box->first.bottomRight(), box->first.bottomLeft()};
+            for (size_t i = 0; i < 4; ++i) {
+                const auto [x, y] = box->second.apply(corners[i].x(), corners[i].y());
+                out[i] = fromDoc(QPointF(x, y));
+            }
+            return out;
+        }
     if (const auto frame = session_->loneTextBox()) r = *frame; // la boîte de Transformation manuelle
-    return QRectF(fromDoc(r.topLeft()), fromDoc(r.bottomRight()));
+    return std::array<QPointF, 4>{fromDoc(r.topLeft()), fromDoc(r.topRight()), fromDoc(r.bottomRight()), fromDoc(r.bottomLeft())};
+}
+
+std::optional<QRectF> CanvasWidget::moveControlsRect() const
+{
+    const auto q = moveControlsBox();
+    if (!q) return std::nullopt;
+    return QPolygonF({(*q)[0], (*q)[1], (*q)[2], (*q)[3]}).boundingRect();
+}
+
+// Les huit poignées d'un cadre, puis son centre
+static std::array<QPointF, 9> controlPoints(const std::array<QPointF, 4>& q)
+{
+    std::array<QPointF, 9> out;
+    for (size_t i = 0; i < 4; ++i) {
+        out[2 * i] = q[i];
+        out[2 * i + 1] = (q[i] + q[(i + 1) % 4]) / 2;
+    }
+    out[8] = (q[0] + q[1] + q[2] + q[3]) / 4;
+    return out;
 }
 
 int CanvasWidget::moveControlAt(QPointF pos) const
 {
-    const auto r = moveControlsRect();
-    if (!r) return -1;
-    const QPointF pts[8] = {r->topLeft(), {r->center().x(), r->top()}, r->topRight(), {r->right(), r->center().y()},
-                            r->bottomRight(), {r->center().x(), r->bottom()}, r->bottomLeft(), {r->left(), r->center().y()}};
+    const auto box = moveControlsBox();
+    if (!box) return -1;
+    const auto pts = controlPoints(*box);
     for (int i = 0; i < 8; ++i)
-        if (std::abs(pos.x() - pts[i].x()) <= 5 && std::abs(pos.y() - pts[i].y()) <= 5) return i;
+        if (std::abs(pos.x() - pts[static_cast<size_t>(i)].x()) <= 5 && std::abs(pos.y() - pts[static_cast<size_t>(i)].y()) <= 5) return i;
     // Le point de référence, au centre : le tirer ouvre la transformation et le déplace, pas le calque (PhotoCraft)
-    return tools_->showReferencePoint && QLineF(pos, r->center()).length() <= 5 ? 8 : -1;
+    return tools_->showReferencePoint && QLineF(pos, pts[8]).length() <= 5 ? 8 : -1;
 }
 
 void CanvasWidget::setPanelHover(int layer)
@@ -10085,16 +10133,20 @@ void CanvasWidget::paintMoveControls(QPainter& p)
 {
     if (objectControlsHidden_ || tools_->tool != Tool::Move || !tools_->move.transformControls) return;
     p.save();
-    for (const auto& r : {quickMaskControlsRect(), moveControlsRect()}) {
-        if (!r) continue;
+    std::optional<std::array<QPointF, 4>> mask;
+    if (const auto r = quickMaskControlsRect()) mask = std::array<QPointF, 4>{r->topLeft(), r->topRight(), r->bottomRight(), r->bottomLeft()};
+    const auto layer = moveControlsBox();
+    for (const auto& q : {mask, layer}) {
+        if (!q) continue;
         p.setPen(QPen(QColor(0, 120, 215), 1));
         p.setBrush(Qt::NoBrush);
-        p.drawRect(r->adjusted(0.5, 0.5, -0.5, -0.5));
-        const QPointF pts[8] = {r->topLeft(), {r->center().x(), r->top()}, r->topRight(), {r->right(), r->center().y()},
-                                r->bottomRight(), {r->center().x(), r->bottom()}, r->bottomLeft(), {r->left(), r->center().y()}};
+        const auto pts = controlPoints(*q);
+        const bool upright = pts[0].y() == pts[2].y() && pts[0].x() == pts[6].x() && pts[2].x() == pts[4].x() && pts[4].y() == pts[6].y();
+        if (upright) p.drawRect(QRectF(pts[0], pts[4]).adjusted(0.5, 0.5, -0.5, -0.5));
+        else p.drawPolygon(QPolygonF({pts[0], pts[2], pts[4], pts[6]}));
         p.setBrush(Qt::white);
-        for (const QPointF& pt : pts) p.drawRect(QRectF(pt - QPointF(3, 3), QSizeF(6, 6)));
+        for (size_t i = 0; i < 8; ++i) p.drawRect(QRectF(pts[i] - QPointF(3, 3), QSizeF(6, 6)));
     }
-    if (const auto r = moveControlsRect(); r && tools_->showReferencePoint) drawReferencePoint(p, r->center());
+    if (layer && tools_->showReferencePoint) drawReferencePoint(p, controlPoints(*layer)[8]);
     p.restore();
 }

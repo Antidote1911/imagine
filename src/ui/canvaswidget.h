@@ -243,6 +243,7 @@ public:
     // Transformation manuelle (Ctrl+T) et ses variantes d'Edition › Transformation. Les valeurs sont dans
     // ToolState::transform ; Entrée ou double-clic dans la boîte valident, Échap annule.
     enum class TransformMode { Free, Scale, Rotate, Skew, Distort, Perspective, Warp };
+    std::optional<std::array<QPointF, 4>> moveControlsBox() const; // ses quatre coins, tournés avec un objet dynamique seul
     std::optional<QRectF> moveControlsRect() const; // cadre des Options de transf. de l'outil Déplacement, à l'écran
     // Mode Masque visible : le cadre de ce qu'il sélectionne, montré à côté (PhotoCraft 8d6ded454f), sans poignées actives
     std::optional<QRectF> quickMaskControlsRect() const;

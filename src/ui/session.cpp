@@ -4569,6 +4569,16 @@ std::optional<img::Rect> Session::wholeTransformBounds() const
     return b.empty() ? std::nullopt : std::optional(b);
 }
 
+std::optional<std::pair<QRectF, img::Homography>> Session::smartBox(int i) const
+{
+    if (i < 0 || i >= doc_.layerCount()) return std::nullopt;
+    const img::Layer& l = doc_.layer(i);
+    if (!l.smart || !l.smart->contents || img::frameOf(doc_, i) >= 0) return std::nullopt;
+    const auto pose = img::smartPose(l);
+    if (!pose) return std::nullopt;
+    return std::pair{QRectF(0, 0, l.smart->contents->width(), l.smart->contents->height()), *pose};
+}
+
 std::optional<QRect> Session::loneTextBox() const
 {
     const std::optional<QRectF> frame = loneTextFrame();

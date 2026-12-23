@@ -392,6 +392,110 @@ void TransformState::start(const QRectF& sourceBox)
     y = box.center().y();
 }
 
+// Échelle, angle et inclinaison horizontale d'une application affine ; faux si elle écrase la boîte
+static bool affineParts(const img::Homography& h, TransformState& t)
+{
+    const double w = h.m[8], a = h.m[0] / w, c = h.m[1] / w, b = h.m[3] / w, d = h.m[4] / w;
+    const double sx = std::hypot(a, b);
+    if (!(sx > 0)) return false;
+    const double cs = a / sx, sn = b / sx, u = cs * c + sn * d, v = cs * d - sn * c;
+    if (v == 0 || !std::isfinite(v)) return false;
+    constexpr double toDeg = 180 / 3.14159265358979323846;
+    const auto tidy = [](double x) { return std::abs(x - std::round(x)) < 1e-9 ? std::round(x) + 0.0 : x; };
+    t.scaleX = sx;
+    t.scaleY = v;
+    t.angle = tidy(std::atan2(b, a) * toDeg);
+    t.skewX = tidy(std::atan(u / v) * toDeg);
+    t.skewY = 0;
+    return true;
+}
+
+static bool isAffine(const img::Homography& h)
+{
+    return std::abs(h.m[6]) < 1e-12 * std::abs(h.m[8]) && std::abs(h.m[7]) < 1e-12 * std::abs(h.m[8]);
+}
+
+bool TransformState::place(const QRectF& source, const img::Homography& pose)
+{
+    const auto inverse = pose.inverted();
+    if (!inverse || source.isEmpty()) return false;
+    const auto at = [&pose](QPointF p) {
+        const auto [u, v] = pose.apply(p.x(), p.y());
+        return QPointF(u, v);
+    };
+    const std::array<QPointF, 4> corners{at(source.topLeft()), at(source.topRight()), at(source.bottomRight()), at(source.bottomLeft())};
+    double area = 0;
+    for (size_t i = 0; i < 4; ++i) {
+        const QPointF p = corners[i], q = corners[(i + 1) % 4];
+        if (!std::isfinite(p.x()) || !std::isfinite(p.y())) return false;
+        area += p.x() * q.y() - q.x() * p.y();
+    }
+    if (std::abs(area) <= 1e-9) return false;
+    TransformState t = *this;
+    t.placed = Placed{*inverse, box, corners};
+    t.box = source;
+    if (isAffine(pose)) {
+        if (!affineParts(pose, t)) return false;
+        const QPointF c = at(source.center());
+        t.x = c.x();
+        t.y = c.y();
+    } else {
+        t.quad = corners;
+        t.scaleX = std::hypot(corners[1].x() - corners[0].x(), corners[1].y() - corners[0].y()) / source.width();
+        t.scaleY = std::hypot(corners[3].x() - corners[0].x(), corners[3].y() - corners[0].y()) / source.height();
+    }
+    *this = std::move(t);
+    return true;
+}
+
+std::optional<img::Homography> TransformState::docProjection() const
+{
+    const auto now = boxProjection();
+    if (!now || !placed) return now;
+    if (!warp && !held && isIdentity()) return img::Homography{};
+    img::Homography h = *now * placed->inverse;
+    const double w = h.m[8];
+    if (!(std::abs(w) > 1e-12)) return std::nullopt;
+    // Le bruit des flottants (l'aller et retour par le placement) ne coûte pas une rangée de pixels
+    for (double& v : h.m) {
+        v /= w;
+        if (std::abs(v - std::round(v)) < 1e-9) v = std::round(v);
+    }
+    return h;
+}
+
+QPointF TransformState::referenceStart() const
+{
+    if (!placed) return reference();
+    const auto opening = placed->inverse.inverted();
+    if (!opening) return reference();
+    const auto [u, v] = opening->apply(reference().x(), reference().y());
+    return {u, v};
+}
+
+TransformState TransformState::overDocument() const
+{
+    if (!placed) return *this;
+    TransformState t = *this;
+    t.placed.reset();
+    t.box = placed->frame;
+    if (warp) return t; // la grille est déjà dans le document
+    const auto h = docProjection();
+    if (!h) return t;
+    t.ref = referenceStart();
+    const QPointF p = pivot();
+    t.x = p.x();
+    t.y = p.y();
+    t.quad.reset();
+    if (isAffine(*h) && affineParts(*h, t)) return t;
+    const auto at = [&h](QPointF q) {
+        const auto [u, v] = h->apply(q.x(), q.y());
+        return QPointF(u, v);
+    };
+    t.quad = std::array<QPointF, 4>{at(t.box.topLeft()), at(t.box.topRight()), at(t.box.bottomRight()), at(t.box.bottomLeft())};
+    return t;
+}
+
 void TransformState::linear(double m[4], bool withScale) const
 {
     constexpr double toRad = 3.14159265358979323846 / 180;
@@ -507,13 +611,16 @@ bool TransformState::leaveWarp()
     if (!warp) return true;
     const auto start = boxProjection();
     if (!start || !start->inverted()) return false;
+    const auto moved = docProjection(); // la grille est dans le document, la boîte d'un objet dynamique dans son contenu
+    if (!moved) return false;
+    const QRectF from = placed ? placed->frame : box;
     const auto mesh = warp->toMesh();
     const auto flat = img::BezierMesh::fit([&](double u, double v) {
-        return img::P2{box.left() + u * box.width(), box.top() + v * box.height()};
+        return img::P2{from.left() + u * from.width(), from.top() + v * from.height()};
     }, mesh.us, mesh.vs);
-    const double epsilon = 1e-6 * std::max(1.0, box.width() + box.height());
+    const double epsilon = 1e-6 * std::max(1.0, from.width() + from.height());
     const bool plain = std::equal(flat.points.begin(), flat.points.end(), mesh.points.begin(), mesh.points.end(), [&](img::P2 p, img::P2 q) {
-        const auto [x, y] = start->apply(p[0], p[1]);
+        const auto [x, y] = moved->apply(p[0], p[1]);
         return std::abs(x - q[0]) <= epsilon && std::abs(y - q[1]) <= epsilon;
     });
     if (!plain) held = HeldWarp{std::move(*warp), start->m};
@@ -554,11 +661,18 @@ bool TransformState::makeWarp()
         return true;
     }
     img::Warp w;
-    w.bounds = {box.left(), box.top(), box.right(), box.bottom()};
-    const QRectF b = box;
+    const QRectF b = placed ? placed->frame : box;
+    const auto moved = placed ? docProjection() : std::nullopt;
+    if (placed && !moved) return false;
+    w.bounds = {b.left(), b.top(), b.right(), b.bottom()};
     w.mesh = img::BezierMesh::fit(
-        [this, b](double s, double t) {
-            const QPointF p = map(QPointF(b.left() + s * b.width(), b.top() + t * b.height()));
+        [this, b, &moved](double s, double t) {
+            const QPointF at(b.left() + s * b.width(), b.top() + t * b.height());
+            if (moved) {
+                const auto [x, y] = moved->apply(at.x(), at.y());
+                return img::P2{x, y};
+            }
+            const QPointF p = map(at);
             return img::P2{p.x(), p.y()};
         },
         {0, 1}, {0, 1});
@@ -579,8 +693,16 @@ bool TransformState::isIdentity() const
 {
     if (warp) return warp->isIdentity();
     if (held) return false;
-    if (!quad) return matrix().isIdentity();
     const std::array<QPointF, 4> corners{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()};
+    if (placed) {
+        for (size_t i = 0; i < 4; ++i) {
+            const QPointF d = map(corners[i]) - placed->corners[i];
+            const double tol = 1e-9 * std::max({1.0, std::abs(placed->corners[i].x()), std::abs(placed->corners[i].y())});
+            if (!(std::abs(d.x()) <= tol && std::abs(d.y()) <= tol)) return false;
+        }
+        return true;
+    }
+    if (!quad) return matrix().isIdentity();
     for (size_t i = 0; i < 4; ++i)
         if (std::abs((*quad)[i].x() - corners[i].x()) > 1e-9 || std::abs((*quad)[i].y() - corners[i].y()) > 1e-9) return false;
     return true;

@@ -473,6 +473,19 @@ struct TransformState {
     bool casSkin = false;
 
     void start(const QRectF& sourceBox);
+    // Objet dynamique seul : la boîte est le cadre de son contenu (box, en pixels du contenu) et la transformation son
+    // placement. Elle s'ouvre donc tournée avec l'objet, échelle et angle comptés depuis le contenu (PhotoCraft, Placed).
+    struct Placed {
+        img::Homography inverse;        // du document vers le contenu, à l'ouverture
+        QRectF frame;                   // les pixels de l'objet à l'ouverture, dans le document
+        std::array<QPointF, 4> corners; // la boîte à l'ouverture
+    };
+    std::optional<Placed> placed;
+    bool place(const QRectF& source, const img::Homography& pose); // après start(cadre) ; faux : la boîte reste droite
+    // Ce que la boîte fait aux pixels du document depuis l'ouverture (boxProjection hors d'un objet dynamique)
+    std::optional<img::Homography> docProjection() const;
+    QPointF referenceStart() const; // la place du point de référence à l'ouverture
+    TransformState overDocument() const; // la même transformation sur une boîte droite, pour la répéter ailleurs
     // Edition › Transformation › Rotation et Symétrie pendant la boîte (PhotoCraft) : elles changent la boîte, pas le
     // calque. Une symétrie suit les axes de la boîte ; tournée d'un quart de tour, sans inclinaison, elle suit l'écran
     // (#19621). En coins libres, les coins tournent autour du point de référence ou s'y reflètent.

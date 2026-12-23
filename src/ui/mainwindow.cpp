@@ -11405,7 +11405,7 @@ void MainWindow::updateProperties()
 // boîte d'où elle est partie.
 static std::optional<QRectF> followedBox(const TransformState& t, const img::Rect& bounds)
 {
-    const auto map = t.boxProjection();
+    const auto map = t.docProjection();
     if (!map) return std::nullopt;
     const auto corners = [&](const QRectF& r) -> std::optional<QRectF> {
         double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY, side = 0;
@@ -11421,7 +11421,7 @@ static std::optional<QRectF> followedBox(const TransformState& t, const img::Rec
     };
     // Un masque ne laisse voir qu'une partie du calque dans la boîte : les valeurs restent celles de tous ses pixels
     const auto whole = corners(QRectF(bounds.x, bounds.y, bounds.w, bounds.h));
-    return whole ? whole : corners(t.box);
+    return whole ? whole : corners(t.placed ? t.placed->frame : t.box);
 }
 
 // Plusieurs calques ou un groupe dans une boîte modifiée : le cadre, en pixels entiers, des calques tels que la boîte les
