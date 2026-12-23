@@ -409,7 +409,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
-- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif
+- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif ; un plan de travail copié vers un autre document se place à côté de ce qui s’y trouve et agrandit la zone de travail
 - Dans le panneau Calques, **Créer un groupe** range les calques choisis dans le groupe. Ctrl + clic crée un groupe vide
   sous le calque actif, Alt + clic ouvre la boîte de dialogue.
 - Outil Déplacement : un appui sur le nom d'un plan de travail le sélectionne et passe à l'outil Plan de travail
@@ -1462,8 +1462,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   largeur du cadre. Le bouton Texte dynamique de la barre d'options ou de la barre des tâches l'active et le désactive. Dans
   Propriétés, réglez l'espacement des mots et l'interligne : le cadre prend la hauteur du bloc. Les PSD gardent ce réglage.
   Cercle, Arche et Arc sont gardés, mais pas encore dessinés.
-- Texte › Enregistrer les styles de texte par défaut retient la mise en forme du calque de texte actif jusqu’à la
-  fermeture d’Imagine ; Charger les styles de texte par défaut l’applique aux calques de texte sélectionnés.
+- Texte › Enregistrer les styles de texte par défaut retient les styles de caractères et de paragraphes du document jusqu’à la
+  fermeture d’Imagine ; Charger les styles de texte par défaut ajoute à un autre document ceux dont il n’a pas le nom, sans changer son texte.
 - Les conversions de texte agissent sur tous les calques de texte choisis ; par clic droit, sur le seul calque cliqué.
   **Convertir en forme** et **Créer un tracé de travail** gardent le soulignement et le texte barré.
   Un calque verrouillé ne se convertit pas. **Créer un tracé de travail** retire la sélection.

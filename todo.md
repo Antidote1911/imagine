@@ -6229,7 +6229,7 @@ la 0.37.0.
 - Contenu pris en compte : trous minces (#1366). Essai `testThinContentFill`.
 - Remplissage d’après le contenu dans les actions (#14254). Essai `contentAwareFillActions`.
 - Clarté et Correction du voile : marge de 512 px au plus, image réduite au-delà de 16 mégapixels.
-- Styles de texte par défaut pris du calque de texte actif (#27927). Essai `missingFontsAndDefaults`.
+- Styles de texte par défaut : styles nommés du document, ajoutés à un autre (#27923). Essai `defaultTypeStyles`.
 - Symétrie : points du trait reflétés. Essais `testSymmetry`, `pathExtras`.
 - Dégradé de bruit d’un PSD : pixels de Photoshop. Essai `testPsdNoiseFill`.
 - Remplir une couche ou le mode Masque, un groupe étant actif. Essai `fillRefusedWithSeveralLayers`.
@@ -6318,6 +6318,21 @@ la 0.37.0.
   chemin du métrage choisi.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (836 essais, séries 208 et 209 ensemble).
   Vérification mémoire des séries 206 à 209 : passée sans défaut (931 réussis). Paquets Linux et Windows construits.
+
+**Série 210.** Changements de PhotoCraft de `c1f08eb017` à `5df5fdb37c`.
+
+- Styles de texte par défaut : styles nommés du document, chargés aussi pendant la saisie (#27923). Essai `defaultTypeStyles`.
+- Déplacement : la distance près du pointeur suit l'unité des règles (#28921). Essai `dragReadout`.
+- Repères commentés, survol avec Ctrl : étendue entière des calques choisis, avec ou sans sélection (#28920). Essai
+  `smartGuidesWithSelection`.
+- Plan de travail copié vers un autre document : placé à côté de ce qui s'y trouve, zone de travail agrandie (#28103). Essais
+  `testDuplicatedBoards`, `duplicateLayerDialog`.
+- Table de montage #191919 par défaut, noms des plans lisibles sur tout gris (#25943, #25945). Essai `boardNamesReadable`.
+- Modes d'écran depuis un panneau flottant (#27051) : déjà fait. Essai `screenModeFromFloatingPanel`.
+- Écarts : contour des objets mesurés (#16860), pointes ouvertes au bord de la zone de travail (#19848). L'encre des noms de
+  plans est déduite des essais de PhotoCraft (craft-libs 0352075f non lu).
+- Non essayés : vrai écran, copie d'un plan contenant du texte ou un groupe.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (840 essais).
 
 ### PSD et PSB, ce qui reste
 

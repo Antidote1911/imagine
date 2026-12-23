@@ -364,7 +364,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
-- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one
+- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one; an artboard copied to another document lands beside what is there and grows its canvas
 - In the Layers panel, **Create New Group** puts the selected layers in the group. Ctrl + click creates an empty group
   below the active layer, Alt + click opens the dialog.
 - Move tool: a press on an artboard's name selects the board and switches to the Artboard tool
@@ -1333,8 +1333,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Dynamic Text** (Type › Convert to Dynamic Text › Block) sizes every line to fill the width of its box. The Dynamic Text
   button in the options bar or the task bar turns it on and off. In Properties, set the word and line spacing: the box takes
   the height of the block. PSD files keep the setting. Circle, Arch and Bow are kept, but not drawn yet.
-- Type › Save Default Type Styles remembers the formatting of the active text layer until Imagine closes; Load
-  Default Type Styles applies it to the selected text layers.
+- Type › Save Default Type Styles remembers the document's character and paragraph styles until Imagine closes; Load
+  Default Type Styles adds those whose names another document lacks, without changing its text.
 - Type conversions apply to every selected type layer; from the right-click menu, only to the clicked one. **Convert to
   Shape** and **Create Work Path** keep underline and strikethrough.
   A locked layer is not converted. **Create Work Path** drops the selection.
