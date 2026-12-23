@@ -3,6 +3,7 @@
 // contour facultatif est peint le long de la forme, par-dessus l'image.
 #pragma once
 
+#include "geometry.h"
 #include "path.h"
 #include "stroke.h"
 
@@ -43,7 +44,8 @@ int frameOf(const Document& doc, int i);
 // Ajustements d'un cadre et de son image (PhotoCraft) : l'image remplit le cadre en gardant ses proportions ; le cadre prend
 // l'étendue de l'image ; l'image se centre dans le cadre. Faux si le cadre est vide ou son image sans étendue.
 enum class FrameFit { Fill, FrameToContent, Center };
-bool fitFrame(Document& doc, int frame, FrameFit how);
+// method : le rééchantillonnage d'un contenu qui n'est pas un objet dynamique
+bool fitFrame(Document& doc, int frame, FrameFit how, Resample method = Resample::Bicubic);
 // Placement initial dans un cadre. Une image incorporée qui tient dans les deux sens reste à 100 %.
 // Une image liée ou trop grande couvre le cadre, sauf si le redimensionnement est désactivé.
 Affine frameImagePlacement(const Document& doc, int frame, int width, int height, bool linked, bool resize);

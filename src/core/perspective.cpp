@@ -141,19 +141,22 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
     options.clip = Rect{0, 0, width, height};
     const Rect canvas = doc.bounds();
     const double cw = canvas.w, ch = canvas.h;
-    if (!method && !(q == Quad{{{0, 0}, {cw, 0}, {cw, ch}, {0, ch}}} && width == canvas.w && height == canvas.h)) {
+    const Resample asked = method.value_or(Resample::BicubicAutomatic);
+    const bool variant = asked == Resample::BicubicAutomatic || asked == Resample::BicubicSmoother || asked == Resample::BicubicSharper;
+    if (variant && doc.color.format.sample == SampleType::U8 && !(q == Quad{{{0, 0}, {cw, 0}, {cw, ch}, {0, ch}}} && width == canvas.w && height == canvas.h)) {
         double area2 = 0;
         for (size_t i = 0; i < 4; ++i) {
             const auto &a = q[i], &b = q[(i + 1) % 4];
             area2 += (a[0] - q[0][0]) * (b[1] - q[0][1]) - (b[0] - q[0][0]) * (a[1] - q[0][1]);
         }
-        options.keys = static_cast<double>(width) * height > std::abs(area2) / 2 ? ProjectionOptions::Keys::Smoother : ProjectionOptions::Keys::Sharper;
+        const bool smoother = asked == Resample::BicubicAutomatic ? static_cast<double>(width) * height > std::abs(area2) / 2 : asked == Resample::BicubicSmoother;
+        options.keys = smoother ? ProjectionOptions::Keys::Smoother : ProjectionOptions::Keys::Sharper;
     }
     const auto project = [&](const Layer& l) {
         ProjectionOptions o = options;
         const Rect b = contentBounds(l);
         if (b.intersected(canvas) == b) o.canvas = canvas; // rien ne dépasse : le bord de la zone de travail se répète
-        return projectPixels(l, *forward, method.value_or(Resample::Bicubic), o);
+        return projectPixels(l, *forward, withoutVariants(asked), o);
     };
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {

@@ -14815,6 +14815,51 @@ static void testWarp()
         for (int x = 9; x < 111; ++x) CHECK(second.pixelAt(x + 19, y - 7) == first.pixelAt(x, y));
 }
 
+// Contour net de la Déformation (PhotoCraft #17578, warp_pref_hard_edge_tests.rs) : ses deux déformations et son calque.
+// Aucun pixel à moitié transparent, le même intérieur, et rien au-delà du contour adouci ; sans effet en 32 bits
+static void testWarpHardOutline()
+{
+    Document d(400, 300);
+    d.addLayer("Quadrillage");
+    d.layer(0).pixels.fillRect({100, 75, 200, 150}, {128, 128, 128, 255});
+    for (int k = 0; k < 20; ++k) d.layer(0).pixels.fillRect({100 + 10 * k, 75, 1, 150}, {0, 0, 0, 255});
+    for (int k = 0; k < 15; ++k) d.layer(0).pixels.fillRect({100, 75 + 10 * k, 200, 1}, {0, 0, 0, 255});
+    const std::array<double, 4> box{100, 75, 300, 225};
+    Warp arc;
+    arc.style = WarpStyle::Arc, arc.bend = 50, arc.bounds = box;
+    Warp corner;
+    corner.bounds = box;
+    corner.mesh = BezierMesh::identity(box, 1, 1);
+    corner.mesh->points[0][0] -= 15, corner.mesh->points[0][1] -= 12;
+    const auto alpha = [](const Layer& l, int x, int y) { return static_cast<int>(l.pixelAt(x, y).a); };
+    const auto partial = [&](const Layer& l) {
+        int count = 0;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x) count += alpha(l, x, y) > 0 && alpha(l, x, y) < 255;
+        return count;
+    };
+    for (const Warp& w : {arc, corner})
+        for (const Resample method : {Resample::Bilinear, Resample::Bicubic}) {
+            const Layer soft = warpedLayerMesh(d.layer(0), w, method), hard = warpedLayerMesh(d.layer(0), w, method, true);
+            CHECK(partial(soft) > 0 && partial(hard) == 0);
+            int inside = 0, differ = 0, beyond = 0;
+            for (int y = 3; y < 297; ++y)
+                for (int x = 3; x < 397; ++x) {
+                    beyond += alpha(hard, x, y) > 0 && alpha(soft, x, y) == 0;
+                    bool whole = true;
+                    for (int v = -3; v <= 3 && whole; ++v)
+                        for (int u = -3; u <= 3 && whole; ++u) whole = alpha(soft, x + u, y + v) == 255;
+                    if (!whole) continue;
+                    ++inside;
+                    differ += soft.pixelAt(x, y) != hard.pixelAt(x, y);
+                }
+            CHECK(inside > 20000 && differ == 0 && beyond == 0);
+        }
+    CHECK(convertDepth(d, SampleType::F32, false, "", ""));
+    const Layer soft = warpedLayerMesh(d.layer(0), arc, Resample::Bilinear), same = warpedLayerMesh(d.layer(0), arc, Resample::Bilinear, true);
+    CHECK(contentBounds(soft) == contentBounds(same) && partial(soft) > 0 && partial(soft) == partial(same));
+}
+
 static void testScanCrop()
 {
     // Cas de PhotoCraft : fond blanc cassé et trois rectangles texturés tournés
@@ -15902,6 +15947,57 @@ static void testPerspectiveCrop()
         CHECK(d.selection().at(10, 50) == 255 && d.selection().at(90, 50) == 0);
         // Le milieu du bord haut (100, 20) reste au milieu
         CHECK(d.layer(0).pixels.pixel(48, 0).r == 255 && d.layer(0).pixels.pixel(52, 0).b == 255);
+    }
+    // L'interpolation choisie (PhotoCraft #18091, perspective_crop_interpolation_pref_tests.rs) : une colonne claire, ou un
+    // seul pixel clair, dans une scène de 64 × 64 ; le cadre de 12 à 20 devient size × size
+    {
+        const auto scene = [](bool impulse, SampleType depth) {
+            Document s(64, 64);
+            s.addLayer("Scène");
+            s.layer(0).pixels.fillRect({0, 0, 64, 64}, {51, 51, 51, 255});
+            s.layer(0).pixels.fillRect(impulse ? Rect{17, 16, 1, 1} : Rect{17, 0, 1, 64}, {217, 217, 217, 255});
+            if (depth != SampleType::U8) CHECK(convertDepth(s, depth, false, "", ""));
+            return s;
+        };
+        const Quad straight{{{12, 12}, {20, 12}, {20, 20}, {12, 20}}}, skewed{{{12, 12}, {20, 13}, {20, 20}, {12, 20}}};
+        const auto cropped = [&](bool impulse, SampleType depth, const Quad& q, int w, int h, std::optional<Resample> method) {
+            Document s = scene(impulse, depth);
+            CHECK(perspectiveCrop(s, q, w, h, method));
+            std::vector<Rgba8> px;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) px.push_back(s.layer(0).pixelAt(x, y));
+            return px;
+        };
+        using R = Resample;
+        // Plus lisse et plus net sont les filtres de Taille de l'image, à un niveau près
+        for (const R method : {R::BicubicSmoother, R::BicubicSharper})
+            for (const int size : {4, 64}) {
+                Document resized = scene(false, SampleType::U8);
+                resizeDocument(resized, 8 * size, 8 * size, method);
+                const auto got = cropped(false, SampleType::U8, straight, size, size, method);
+                const int origin = 12 * size / 8;
+                for (int x = 0; x < size; ++x)
+                    CHECK(std::abs(got[static_cast<size_t>(size / 2 * size + x)].r - resized.layer(0).pixelAt(origin + x, origin + size / 2).r) <= 1);
+            }
+        // Automatique : l'aire décide, plus net à taille égale ; sans choix, c'est lui
+        for (const auto& [w, h] : {std::pair{4, 4}, {8, 8}, {64, 64}, {16, 4}}) {
+            const auto automatic = cropped(true, SampleType::U8, straight, w, h, R::BicubicAutomatic);
+            CHECK(automatic == cropped(true, SampleType::U8, straight, w, h, w * h > 64 ? R::BicubicSmoother : R::BicubicSharper));
+            CHECK(automatic == cropped(true, SampleType::U8, straight, w, h, std::nullopt));
+        }
+        CHECK(cropped(true, SampleType::U8, straight, 64, 64, R::BicubicSmoother) != cropped(true, SampleType::U8, straight, 64, 64, R::Bicubic));
+        CHECK(cropped(true, SampleType::U8, straight, 64, 64, R::PreserveDetails) == cropped(true, SampleType::U8, straight, 64, 64, R::Bicubic));
+        // Le document entier à sa taille ne change avec aucune méthode ; en 16 et 32 bits et de travers, Bicubique
+        const Quad all{{{0, 0}, {64, 0}, {64, 64}, {0, 64}}};
+        for (const R method : {R::Nearest, R::Bilinear, R::Bicubic, R::BicubicSmoother, R::BicubicSharper, R::BicubicAutomatic}) {
+            const auto got = cropped(true, SampleType::U8, all, 64, 64, method);
+            for (int k = 0; k < 64 * 64; ++k) CHECK(got[static_cast<size_t>(k)].r == (k == 16 * 64 + 17 ? 217 : 51));
+        }
+        for (const R method : {R::BicubicSmoother, R::BicubicSharper, R::BicubicAutomatic}) {
+            for (const SampleType depth : {SampleType::U16, SampleType::F32})
+                CHECK(cropped(true, depth, straight, 64, 64, method) == cropped(true, depth, straight, 64, 64, R::Bicubic));
+            CHECK(cropped(true, SampleType::U8, skewed, 64, 64, method) == cropped(true, SampleType::U8, skewed, 64, 64, R::Bicubic));
+        }
     }
     // Quadrilatère croisé : refusé, rien ne change
     Document d(50, 50);
@@ -28539,6 +28635,19 @@ void testFrameFit()
     d.layer(c) = Layer();
     d.layer(c).depth = 1;
     d.layer(c).pixels.fillRect({0, 0, 80, 80}, {0, 255, 0, 255});
+    {
+        // Rempli avec la méthode demandée : Au plus proche garde les deux couleurs nettes, le Bicubique les mêle
+        Document two = d;
+        two.layer(c).pixels.fillRect({0, 0, 33, 80}, {255, 0, 0, 255});
+        Document soft = two;
+        CHECK(fitFrame(two, c + 1, FrameFit::Fill, Resample::Nearest) && fitFrame(soft, c + 1, FrameFit::Fill));
+        const auto mixed = [&](const Document& doc) {
+            int count = 0;
+            for (int x = 10; x < 50; ++x) count += doc.layer(c).pixelAt(x, 20).r % 255 != 0;
+            return count;
+        };
+        CHECK(mixed(two) == 0 && mixed(soft) > 0);
+    }
     CHECK(fitFrame(d, c + 1, FrameFit::Fill));
     b = contentBounds(d.layer(c));
     CHECK(b.x == 10 && b.y == 0 && b.w == 40 && b.h == 40);
@@ -31137,6 +31246,18 @@ void testSmartObjects()
         CHECK(!setSmartInterpolation(t, Resample::Nearest) && !setSmartInterpolation(t, Resample::Automatic));
         CHECK(setSmartInterpolation(t, Resample::Bilinear) && t.pixelAt(15, 13).b > 0);
         CHECK(setSmartInterpolation(t, Resample::Bicubic) && t.pixelAt(15, 13) == initial);
+        // La méthode choisie dans une transformation devient celle de l'objet, sans ses variantes ; sans choix, il garde la
+        // sienne (PhotoCraft, transform_interpolation_tests.rs)
+        {
+            const Homography still = homographyOf(Affine::translation(0, 0));
+            Layer named = t;
+            CHECK(setSmartInterpolation(named, Resample::Nearest) && transformSmartObject(named, still));
+            CHECK(named.smart->method == Resample::Nearest && named.pixelAt(15, 13).b == 0);
+            CHECK(transformSmartObject(named, still, {}, Resample::BicubicSharper));
+            CHECK(named.smart->method == Resample::Bicubic && named.pixelAt(15, 13) == initial);
+            CHECK(transformSmartObject(named, still, {}, Resample::Bilinear) && named.smart->method == Resample::Bilinear);
+            CHECK(transformSmartObject(named, still, {}, Resample::Nearest) && named.pixelAt(15, 13).b == 0);
+        }
         t.groupLocks = LockAll;
         CHECK(!canSetSmartInterpolation(t) && !setSmartInterpolation(t, Resample::Nearest));
         t.groupLocks = 0;
@@ -33184,6 +33305,9 @@ static void testExactGeometry()
     CHECK(freeTransformMethod(d.layer(0).pixels, Resample::Bicubic) == Resample::Bicubic);
     Document real = exactDocument({ColorMode::Rgb, SampleType::F32}, {{4, 0, 0, 1}});
     CHECK(freeTransformMethod(real.layer(0).pixels, Resample::Bicubic) == Resample::Bilinear && freeTransformMethod(real.layer(0).pixels, Resample::Nearest) == Resample::Nearest);
+    // Les masques aussi : en RVB 32 bits seulement
+    CHECK(freeTransformMaskMethod(d, Resample::BicubicSmoother) == Resample::BicubicSmoother);
+    CHECK(freeTransformMaskMethod(real, Resample::BicubicAutomatic) == Resample::Bilinear && freeTransformMaskMethod(real, Resample::Nearest) == Resample::Nearest);
     CHECK(near(exactAt(transformedLayer(real.layer(0), Affine::translation(.25, 0), Resample::Bilinear), real.color, 4, 3)[0], 4, 1e-4f));
     // Décalage en boucle, soulever et reposer, poser par-dessus
     d = split();
@@ -34254,6 +34378,7 @@ int main()
     testPerspectiveCrop();
     testProjectedLayer();
     testWarp();
+    testWarpHardOutline();
     testScanCrop();
     testSeamCarve();
     testGif();

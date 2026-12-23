@@ -120,7 +120,9 @@ Warp resizeWarp(const Warp& w, size_t n);
 Warp resizeWarp(const Warp& w, size_t columns, size_t rows);
 
 // Pixels du calque (sa boîte bounds) passés par la déformation ; masque de sélection et masque de fusion
-Layer warpedLayerMesh(const Layer& source, const Warp& w, Resample method);
+// hard : contour net, sans pixel à moitié transparent (Préférences › Général › Interpolation de l'image sur Au plus proche,
+// PhotoCraft #17578) ; sans effet hors du RVB 8 et 16 bits
+Layer warpedLayerMesh(const Layer& source, const Warp& w, Resample method, bool hard = false);
 Mask warpedMask(const Mask& mask, const Warp& w, Resample method, int width, int height);
 void warpLayerMask(LayerMask& mask, const Warp& w, Resample method);
 

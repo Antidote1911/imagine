@@ -47,6 +47,11 @@ bool limitsTransformMethods(const Document& doc);
 // La méthode que la Transformation manuelle montre et applique dans ce document pour le choix method : Bilinéaire à la
 // place d'une méthode grisée, sans que le choix soit remplacé.
 Resample offeredTransformMethod(const Document& doc, Resample method);
+// Les masques transformés avec les calques : en RVB 32 bits, toute méthode autre qu'Au plus proche donne le bilinéaire.
+Resample freeTransformMaskMethod(const Document& doc, Resample method);
+// La méthode sans ses variantes : Au plus proche, Bilinéaire, et Bicubique pour toutes les autres (PhotoCraft
+// Interp::without_variants). C'est ce que garde un objet dynamique, et ce que suit la rotation de l'image.
+Resample withoutVariants(Resample method);
 // La même chose pour une sélection, dans un document de width × height.
 Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int width, int height);
 // Image › Rotation de l'image › Paramétrée : tout le document tourne de degrees (sens horaire) autour de son
@@ -70,8 +75,10 @@ Layer warpedLayer(const Layer& source, Rect dst, const std::function<std::pair<d
 // (x0, y0, x1, y1) des pixels source et un peu au-delà : la boîte, agrandie d'un pixel pour le bord adouci, est
 // découpée en triangles d'environ cell pixels à l'arrivée ; chaque triangle est rempli en échantillonnant la
 // source (interpolation affine des coordonnées dans le triangle). Les plis se recouvrent dans l'ordre des rangées.
+// hard : contour net. Seuls les pixels dont le centre tombe dans la boîte sont remplis, et aucun ne lit au-delà d'elle ;
+// l'intérieur ne change pas (PhotoCraft Outline::Hard).
 Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
-                         Resample method, double cell = 4);
+                         Resample method, double cell = 4, bool hard = false);
 // Image d'un calque par un maillage de triangles : chaque sommet va de (x, y) source à (x, y) d'arrivée
 // (verts : sx, sy, dx, dy, coordonnées du document) ; les triangles sont remplis dans l'ordre donné, les suivants
 // par-dessus, en échantillonnant la source. Hors des triangles, rien.

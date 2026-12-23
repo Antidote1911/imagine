@@ -42,7 +42,8 @@ Mask projectedMask(const Mask& mask, const Homography& forward, Resample method,
 void projectMask(LayerMask& mask, const Homography& forward, Resample method);
 
 // Applique la correction : le document devient width × height. Refusé (false) pour un quadrilatère invalide.
-// method vide : Bicubique automatique.
+// method vide ou Bicubique automatique : Bicubique plus lisse si l'image grandit, sinon plus net. Les deux variantes ne servent
+// qu'à un cadre droit d'un document 8 bits ; ailleurs, et pour le document entier à sa taille, c'est le Bicubique (PhotoCraft).
 bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::optional<Resample> method = {});
 
 } // namespace img

@@ -252,7 +252,7 @@ bool setFrameRect(Document& doc, int frame, std::array<double, 4> r)
     return true;
 }
 
-bool fitFrame(Document& doc, int frame, FrameFit how)
+bool fitFrame(Document& doc, int frame, FrameFit how, Resample method)
 {
     const int at = frameContent(doc, frame);
     const auto cb = at >= 0 && doc.layer(frame).vmask ? doc.layer(frame).vmask->path.controlBounds() : std::nullopt;
@@ -301,12 +301,12 @@ bool fitFrame(Document& doc, int frame, FrameFit how)
         } else if (how == FrameFit::Center) {
             l.x += static_cast<int>(m.tx), l.y += static_cast<int>(m.ty);
         } else {
-            const Layer moved = transformedLayer(l, m, Resample::Bicubic);
+            const Layer moved = transformedLayer(l, m, freeTransformMethod(l.pixels, method));
             l.pixels = moved.pixels;
             l.x = moved.x;
             l.y = moved.y;
         }
-        if (l.mask && l.mask->linked) transformMask(*l.mask, m, Resample::Bicubic);
+        if (l.mask && l.mask->linked) transformMask(*l.mask, m, freeTransformMaskMethod(doc, method));
         if (l.vmask && l.vmask->linked) transformVectorMask(l, m);
     }
     return true;

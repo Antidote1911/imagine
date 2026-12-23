@@ -117,7 +117,8 @@ void renderSmartObject(Layer& l);
 bool canSetSmartInterpolation(const Layer& l);
 bool setSmartInterpolation(Layer& l, Resample method);
 // Ajoute une transformation au placement et refait le rendu ; faux si le calque n'est pas un objet dynamique
-bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip = {});
+// method : l'interpolation que prend l'objet, celle choisie dans la transformation (vide : il garde la sienne)
+bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip = {}, std::optional<Resample> method = {});
 bool warpSmartObject(Layer& l, const Warp& w);
 // Calque › Objets dynamiques › Réinitialiser la transformation : le contenu à 100 %, sans rotation, inclinaison,
 // torsion, perspective ni déformation, centré sur le centre des quatre coins de l'objet (règle de PhotoCraft)

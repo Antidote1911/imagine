@@ -82,6 +82,17 @@ template <class K> struct Source {
     }
 };
 
+// La même image dont les bords se répètent au-delà de la boîte : un échantillon du contour n'y prend pas de transparence
+template <class K> struct HeldSource : Source<K> {
+    int x0, y0, x1, y1; // la boîte, dans l'image
+    HeldSource(K k, const Layer& l, Rect b, const std::array<double, 4>& box)
+        : Source<K>(k, l, b), x0(static_cast<int>(std::floor(box[0])) - b.x), y0(static_cast<int>(std::floor(box[1])) - b.y),
+          x1(static_cast<int>(std::ceil(box[2])) - b.x - 1), y1(static_cast<int>(std::ceil(box[3])) - b.y - 1)
+    {
+    }
+    const typename K::T* at(int i, int j) const { return Source<K>::at(std::clamp(i, x0, x1), std::clamp(j, y0, y1)); }
+};
+
 // Cubique de Keys à a = −0,75, le bicubique de Photoshop (mesures de PhotoCraft)
 float cubic(float t)
 {
@@ -92,8 +103,9 @@ float cubic(float t)
 }
 
 // Échantillon au point (sx, sy) de l'image source, en coordonnées de pixels (centre du pixel i : i + 0,5).
-template <class K> void sample(const Source<K>& s, Resample method, double sx, double sy, typename K::T* out)
+template <class S> void sample(const S& s, Resample method, double sx, double sy, typename S::T* out)
 {
+    using K = decltype(s.kind);
     using T = typename K::T;
     constexpr int n = K::n;
     const double fx = sx - s.x - 0.5, fy = sy - s.y - 0.5;
@@ -159,6 +171,17 @@ Resample offeredTransformMethod(const Document& doc, Resample method)
     return greyed && limitsTransformMethods(doc) ? Resample::Bilinear : method;
 }
 
+Resample freeTransformMaskMethod(const Document& doc, Resample method)
+{
+    const PixelFormat& f = doc.color.format;
+    return f.mode == ColorMode::Rgb && f.sample == SampleType::F32 && method != Resample::Nearest ? Resample::Bilinear : method;
+}
+
+Resample withoutVariants(Resample method)
+{
+    return method == Resample::Nearest || method == Resample::Bilinear ? method : Resample::Bicubic;
+}
+
 Layer transformedLayer(const Layer& source, const Affine& m, Resample method, const Rect& canvas)
 {
     ProjectionOptions options;
@@ -171,10 +194,12 @@ namespace {
 // Remplit le triangle (a, p, c) de buf (zone dst) : coordonnées source [0], [1], d'arrivée [2], [3]. Où la source
 // rétrécit, chaque pixel moyenne des échantillons bilinéaires sur son étendue dans la source (un par pixel source, 8 au
 // plus par axe) : les traits fins ne crénellent pas (règle de PhotoCraft, crates/algo/src/warp.rs).
-template <class K>
-void fillTriangle(const Source<K>& s, Resample method, const Rect& dst, std::vector<typename K::T>& buf, const std::array<double, 4>& a,
-                  const std::array<double, 4>& p, const std::array<double, 4>& c)
+// within : les pixels dont le centre vient de cette boîte seulement.
+template <class S>
+void fillTriangle(const S& s, Resample method, const Rect& dst, std::vector<typename S::T>& buf, const std::array<double, 4>& a,
+                  const std::array<double, 4>& p, const std::array<double, 4>& c, const std::array<double, 4>* within = nullptr)
 {
+    using K = decltype(s.kind);
     using T = typename K::T;
     constexpr int n = K::n;
     const double den = (p[3] - c[3]) * (a[2] - c[2]) + (c[2] - p[2]) * (a[3] - c[3]);
@@ -203,6 +228,7 @@ void fillTriangle(const Source<K>& s, Resample method, const Rect& dst, std::vec
             if (l0 < e || l1 < e || l2 < e) continue;
             T* o = buf.data() + (static_cast<size_t>(y - dst.y) * static_cast<size_t>(dst.w) + static_cast<size_t>(x - dst.x)) * n;
             const double sx = l0 * a[0] + l1 * p[0] + l2 * c[0], sy = l0 * a[1] + l1 * p[1] + l2 * c[1];
+            if (within && !(sx >= (*within)[0] && sy >= (*within)[1] && sx <= (*within)[2] && sy <= (*within)[3])) continue;
             if (nx * ny == 1) {
                 sample(s, method, sx, sy, o);
                 continue;
@@ -222,7 +248,7 @@ void fillTriangle(const Source<K>& s, Resample method, const Rect& dst, std::vec
 } // namespace
 
 Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
-                         Resample method, double cell)
+                         Resample method, double cell, bool hard)
 {
     Layer out = source;
     out.mask.reset();
@@ -260,16 +286,19 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
     if (dst.empty()) return out;
     withPixelKind(source.pixels, [&](auto kind) {
         using K = decltype(kind);
-        const Source<K> s(kind, source, b);
         std::vector<typename K::T> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * K::n);
-        const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) { fillTriangle(s, method, dst, buf, a, p, c); };
-        // Rangée par rangée, dans l'ordre : une rangée qui en recouvre une autre passe dessus
-        for (int j = 0; j < ny; ++j)
-            for (int i = 0; i < nx; ++i) {
-                const auto at = [&](int ii, int jj) -> const std::array<double, 4>& { return v[static_cast<size_t>(jj) * static_cast<size_t>(nx + 1) + static_cast<size_t>(ii)]; };
-                fill(at(i, j), at(i + 1, j), at(i + 1, j + 1));
-                fill(at(i, j), at(i + 1, j + 1), at(i, j + 1));
-            }
+        const auto fillAll = [&](const auto& s, const std::array<double, 4>* within) {
+            const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) { fillTriangle(s, method, dst, buf, a, p, c, within); };
+            // Rangée par rangée, dans l'ordre : une rangée qui en recouvre une autre passe dessus
+            for (int j = 0; j < ny; ++j)
+                for (int i = 0; i < nx; ++i) {
+                    const auto at = [&](int ii, int jj) -> const std::array<double, 4>& { return v[static_cast<size_t>(jj) * static_cast<size_t>(nx + 1) + static_cast<size_t>(ii)]; };
+                    fill(at(i, j), at(i + 1, j), at(i + 1, j + 1));
+                    fill(at(i, j), at(i + 1, j + 1), at(i, j + 1));
+                }
+        };
+        if (hard) fillAll(HeldSource<K>(kind, source, b, box), &box);
+        else fillAll(Source<K>(kind, source, b), nullptr);
         kind.write(out.pixels, dst, buf.data());
     });
     out.pixels.pruneEmpty();

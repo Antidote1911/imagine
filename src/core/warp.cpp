@@ -1008,14 +1008,14 @@ CylinderValues CylinderValues::moved(CylinderHandle handle, P2 by) const
     return v;
 }
 
-Layer warpedLayerMesh(const Layer& source, const Warp& w, Resample method)
+Layer warpedLayerMesh(const Layer& source, const Warp& w, Resample method, bool hard)
 {
     // La Déformation de Photoshop n'a qu'un filtre lisse, sans halo au bord des formes : les choix bicubiques donnent
     // le bilinéaire (mesures de PhotoCraft, en RVB 8 et 16 bits ; ailleurs, le choix est gardé)
     const DocumentColor* c = source.pixels.color().get();
     const bool measured = !c || (c->format.mode == ColorMode::Rgb && c->format.sample != SampleType::F32);
     return forwardWarpedLayer(source, w.bounds, [&w](double x, double y) { return w.map(x, y); },
-                              method == Resample::Nearest || !measured ? method : Resample::Bilinear);
+                              method == Resample::Nearest || !measured ? method : Resample::Bilinear, 4, hard && measured && method != Resample::Nearest);
 }
 
 Mask warpedMask(const Mask& mask, const Warp& w, Resample method, int width, int height)

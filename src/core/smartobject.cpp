@@ -519,11 +519,12 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
     return true;
 }
 
-bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip)
+bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip, std::optional<Resample> method)
 {
     if (!l.smart) return false;
     SmartObject sm = folded(l);
     appendStep(sm.steps, h);
+    if (method) sm.method = withoutVariants(*method);
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     renderSmart(l, false, clip);
     return true;
