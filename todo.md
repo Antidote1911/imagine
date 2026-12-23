@@ -6364,6 +6364,7 @@ la 0.37.0.
 - Pluriels des langues : une ligne `@plural` par texte. Essai `catalogLanguages`.
 - Non essayés : ces étapes dans Photoshop, plein écran sous un vrai gestionnaire de fenêtres.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (853 essais, séries 211 et 212 ensemble).
+  Vérification mémoire des séries 210 à 212 : passée sans défaut.
 
 ### PSD et PSB, ce qui reste
 
