@@ -210,6 +210,15 @@ const std::vector<Command>& commands()
           {"control-token-file", "PATH", QT_TRANSLATE_NOOP("cli", "Le fichier du jeton, lisible de son seul propriétaire ; créé s'il manque")},
           {"automation-read-root", "DIR", QT_TRANSLATE_NOOP("cli", "Un dossier où les fichiers peuvent être lus ; répétez l'option pour en chercher plusieurs, dans l'ordre"), nullptr, true},
           {"automation-write-root", "DIR", QT_TRANSLATE_NOOP("cli", "Le dossier où les fichiers peuvent être écrits ; il ne donne pas le droit de lire")}}},
+        {"mcp", QT_TRANSLATE_NOOP("cli", "Serveur MCP sur l'entrée et la sortie standard, pour qu'un assistant modifie des images"),
+         QT_TRANSLATE_NOOP("cli", "Sans --bridge, les deux dossiers sont exigés et les documents restent dans ce programme. Avec --bridge, les commandes vont à la fenêtre ouverte par « imagine --control PORT »."),
+         {},
+         {{"headless", nullptr, QT_TRANSLATE_NOOP("cli", "Sans fenêtre (par défaut)")},
+          {"bridge", "PORT", QT_TRANSLATE_NOOP("cli", "Pilote la fenêtre qui écoute sur ce port de 127.0.0.1 ; demande son jeton")},
+          {"control-token", "64-HEX", QT_TRANSLATE_NOOP("cli", "Le jeton de la fenêtre, avec --bridge")},
+          {"control-token-file", "PATH", QT_TRANSLATE_NOOP("cli", "Le fichier du jeton de la fenêtre, avec --bridge")},
+          {"automation-read-root", "DIR", QT_TRANSLATE_NOOP("cli", "Un dossier où les fichiers peuvent être lus ; répétez l'option pour en chercher plusieurs, dans l'ordre"), nullptr, true},
+          {"automation-write-root", "DIR", QT_TRANSLATE_NOOP("cli", "Le dossier où les fichiers peuvent être écrits ; il ne donne pas le droit de lire")}}},
     };
     return all;
 }

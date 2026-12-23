@@ -558,7 +558,7 @@ add_library(imagine_remote STATIC src/cli/args.h src/cli/args.cpp src/cli/comman
                                   src/cli/namedparams.h src/cli/namedparams.cpp src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h
                                   src/remote/security.h src/remote/security.cpp src/remote/workspace.h src/remote/workspace.cpp src/remote/policy.h src/remote/policy.cpp
                                   src/remote/wire.h src/remote/wire.cpp src/remote/desk.h src/remote/desk.cpp src/remote/access.h src/remote/access.cpp
-                                  src/remote/appcontrol.h src/remote/appcontrol.cpp src/remote/commands.h src/remote/serve.cpp)
+                                  src/remote/appcontrol.h src/remote/appcontrol.cpp src/remote/commands.h src/remote/serve.cpp src/remote/mcp.cpp)
 target_include_directories(imagine_remote PUBLIC src src/cli)
 target_link_libraries(imagine_remote PUBLIC imagine_ui)
 if(NOT MSVC)

@@ -75579,7 +75579,7 @@ private slots:
         for (const QStringList& ask : {QStringList{QStringLiteral("--help")}, {QStringLiteral("-h")}, {QStringLiteral("help")}}) {
             r = cli(ask);
             QVERIFY(r.code == 0 && r.err.isEmpty());
-            for (const char* name : {"convert", "info", "run", "batch", "droplet", "commands", "serve"}) QVERIFY(r.out.contains(QStringLiteral("\n  ") + QLatin1String(name)));
+            for (const char* name : {"convert", "info", "run", "batch", "droplet", "commands", "serve", "mcp"}) QVERIFY(r.out.contains(QStringLiteral("\n  ") + QLatin1String(name)));
         }
         const QString help = cli({QStringLiteral("convert"), QStringLiteral("--help")}).out;
         QVERIFY(help.contains(QStringLiteral("Usage: imagine-cli convert [OPTIONS] <IN> <OUT>")) && help.contains(QStringLiteral("--quality <1-100>")) && help.contains(QStringLiteral("Allow an <OUT>")));
@@ -76382,6 +76382,123 @@ private slots:
         p.p.kill();
     }
 
+    // Les erreurs d'usage de serve, de mcp et de --control : code 2, rien n'écoute
+    void remoteUsage()
+    {
+        QTemporaryDir dir;
+        const QString t = remote::newToken(), root = QStringLiteral("--automation-read-root=") + dir.path(), out = QStringLiteral("--automation-write-root=") + dir.path();
+        const QString serve = QStringLiteral("serve"), mcp = QStringLiteral("mcp"), token = QStringLiteral("--control-token=") + t, file = QStringLiteral("--control-token-file=") + dir.filePath(QStringLiteral("j"));
+        for (const QStringList& args : {QStringList{serve, token}, {serve, file}, {serve, QStringLiteral("--port=65536")}, {serve, QStringLiteral("--port=x")}, {serve, QStringLiteral("--port=0"), token, file},
+                                        {serve, QStringLiteral("--port=0"), QStringLiteral("--control-token=abc")}, {serve, out, out}, {mcp}, {mcp, root}, {mcp, out}, {mcp, QStringLiteral("--headless"), root},
+                                        {mcp, root, out, token}, {mcp, QStringLiteral("--bridge=9")}, {mcp, QStringLiteral("--bridge=9"), token, root}, {mcp, QStringLiteral("--bridge=9"), QStringLiteral("--headless"), token},
+                                        {mcp, QStringLiteral("--bridge=192.168.0.1:9"), token}, {mcp, QStringLiteral("--bridge=9"), file}}) {
+            const CliRun r = imagineCli(dir.path(), args);
+            QVERIFY2(r.code == 2 && r.out.isEmpty() && r.err.startsWith(QStringLiteral("error: ")), qPrintable(args.join(QLatin1Char(' ')) + QLatin1Char('\n') + r.err));
+        }
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("j"))));
+        QCOMPARE(imagineCli(dir.path(), {serve, QStringLiteral("--automation-read-root=absent")}).code, 1);
+        for (const QString& name : {serve, mcp}) {
+            const QString help = imagineCli(dir.path(), {name, QStringLiteral("--help")}, "en").out;
+            QVERIFY(help.contains(QStringLiteral("--automation-read-root <DIR>")) && help.contains(QStringLiteral("The folder where files can be written")));
+        }
+        // Le programme lui-même, dans un dossier personnel vide
+        const QString control = QStringLiteral("--control=0");
+        for (const QStringList& args : {QStringList{token}, {root}, {QStringLiteral("--control=x")}, {control, token, file}, {control, out, out}, {control, QStringLiteral("--automation-read-root=/absent/ici")},
+                                        {control, QStringLiteral("--control-token=abc")}}) {
+            Piloted p(args, {QStringLiteral("HOME=") + dir.path(), QStringLiteral("XDG_CONFIG_HOME=") + dir.path(), QStringLiteral("XDG_DATA_HOME=") + dir.path(), QStringLiteral("XDG_CACHE_HOME=") + dir.path()},
+                      QStringLiteral(IMAGINE_PROGRAM));
+            QVERIFY(p.p.waitForFinished(30000));
+            QVERIFY2(p.p.exitCode() == 2 && p.p.readAllStandardError().contains("error: "), qPrintable(args.join(QLatin1Char(' '))));
+        }
+    }
+
+    // ---- imagine-cli mcp
+
+    void remoteMcp()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("r")) && QDir(dir.path()).mkpath(QStringLiteral("w")));
+        QVERIFY(cliImage().save(at("r/a.png")) && cliImage().save(at("secret.png")));
+        Piloted s({QStringLiteral("mcp"), QStringLiteral("--automation-read-root"), at("r"), QStringLiteral("--automation-write-root"), at("w")});
+        const auto rpc = [&](const char* method, const QJsonObject& params = {}) {
+            return s.send(QJsonDocument(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), 4}, {QStringLiteral("method"), QLatin1String(method)}, {QStringLiteral("params"), params}})
+                              .toJson(QJsonDocument::Compact) + '\n');
+        };
+        const auto call = [&](const char* tool, const QJsonObject& arguments = {}) {
+            return rpc("tools/call", {{QStringLiteral("name"), QLatin1String(tool)}, {QStringLiteral("arguments"), arguments}}).value(QLatin1String("result")).toObject();
+        };
+        const auto content = [](const QJsonObject& r) { return r.value(QLatin1String("structuredContent")).toObject(); };
+        const auto code = [&](const char* tool, const QJsonObject& arguments = {}) {
+            const QJsonObject r = call(tool, arguments);
+            return r.value(QLatin1String("isError")).toBool() ? content(r).value(QLatin1String("code")).toString() : QString();
+        };
+        const auto rpcError = [](const QJsonObject& r) { return r.value(QLatin1String("error")).toObject().value(QLatin1String("code")).toInt(); };
+        QJsonObject r = rpc("initialize", {{QStringLiteral("protocolVersion"), QStringLiteral("2025-03-26")}}).value(QLatin1String("result")).toObject();
+        QCOMPARE(r.value(QLatin1String("protocolVersion")).toString(), QStringLiteral("2025-03-26"));
+        QVERIFY(r.value(QLatin1String("capabilities")).toObject().contains(QLatin1String("tools")));
+        QCOMPARE(rpc("initialize", {{QStringLiteral("protocolVersion"), QStringLiteral("1999")}}).value(QLatin1String("result")).toObject().value(QLatin1String("protocolVersion")).toString(), QStringLiteral("2025-11-25"));
+        s.p.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}\n\n"); // sans réponse
+        QCOMPARE(rpc("ping").value(QLatin1String("id")).toInt(), 4);
+        QCOMPARE(rpcError(s.send("rien\n")), -32700);
+        QCOMPARE(rpcError(s.send("\xff\n")), -32700);
+        QCOMPARE(rpcError(s.send("[]\n")), -32600);
+        QCOMPARE(rpcError(rpc("prompts/list")), -32601);
+        QSet<QString> names;
+        for (const QJsonValue& t : rpc("tools/list").value(QLatin1String("result")).toObject().value(QLatin1String("tools")).toArray()) {
+            const QJsonObject o = t.toObject(), schema = o.value(QLatin1String("inputSchema")).toObject();
+            names << o.value(QLatin1String("name")).toString();
+            QVERIFY(!o.value(QLatin1String("description")).toString().isEmpty() && schema.value(QLatin1String("type")).toString() == QStringLiteral("object") && !schema.value(QLatin1String("additionalProperties")).toBool(true));
+        }
+        QCOMPARE(names.size(), 20);
+        QVERIFY(names.contains(QStringLiteral("doc_open")) && !names.contains(QStringLiteral("control_call")) && !names.contains(QStringLiteral("ui_pointer")));
+        for (const char* tool : {"rien", "control_call"}) QCOMPARE(rpcError(rpc("tools/call", {{QStringLiteral("name"), QLatin1String(tool)}})), -32602);
+        for (const QJsonObject& bad : {QJsonObject{}, {{QStringLiteral("path"), 5}}, {{QStringLiteral("path"), QStringLiteral("a.png")}, {QStringLiteral("x"), 1}}})
+            QCOMPARE(rpcError(rpc("tools/call", {{QStringLiteral("name"), QStringLiteral("doc_open")}, {QStringLiteral("arguments"), bad}})), -32602);
+        // Chaque outil
+        const QString path = QStringLiteral("path");
+        QVERIFY(content(call("doc_inspect")).value(QLatin1String("document")).isNull());
+        QCOMPARE(content(call("agent_folders")).value(QLatin1String("write_folder")).toString(), at("w"));
+        QCOMPARE(code("doc_open", {{path, at("secret.png")}}), QStringLiteral("path_not_authorized"));
+        QCOMPARE(code("doc_open", {{path, QStringLiteral("b.png")}}), QStringLiteral("file_not_found"));
+        QCOMPARE(content(call("doc_open", {{path, QStringLiteral("a.png")}})).value(QLatin1String("width")).toInt(), cliImage().width());
+        QCOMPARE(content(call("doc_new", {{QStringLiteral("width"), 9}, {QStringLiteral("height"), 9}})).value(QLatin1String("active")).toInt(), 1);
+        QCOMPARE(content(call("doc_select", {{QStringLiteral("index"), 0}})).value(QLatin1String("active")).toInt(), 0);
+        QCOMPARE(content(call("doc_close", {{QStringLiteral("index"), 1}})).value(QLatin1String("documents")).toArray().size(), 1);
+        QCOMPARE(content(call("session_list")).value(QLatin1String("active")).toInt(), 0);
+        QCOMPARE(content(call("doc_inspect")).value(QLatin1String("height")).toInt(), cliImage().height());
+        const QJsonObject image = call("render_preview", {{QStringLiteral("max_side"), 0}}).value(QLatin1String("content")).toArray()[0].toObject();
+        QCOMPARE(image.value(QLatin1String("type")).toString(), QStringLiteral("image"));
+        QCOMPARE(QImage::fromData(QByteArray::fromBase64(image.value(QLatin1String("data")).toString().toLatin1())).size(), cliImage().size());
+        const auto list = [&](const QJsonObject& arguments) { return QJsonDocument::fromJson(call("command_list", arguments).value(QLatin1String("content")).toArray()[0].toObject().value(QLatin1String("text")).toString().toUtf8()).array(); };
+        QCOMPARE(list({{QStringLiteral("filter"), QStringLiteral("filter.blur.gaussianBlur")}, {QStringLiteral("compact"), true}})[0].toObject().size(), 3);
+        const QJsonObject blur = list({{QStringLiteral("id"), QStringLiteral("filter.blur.gaussianBlur")}})[0].toObject().value(QLatin1String("params")).toObject();
+        QVERIFY(!blur.value(QLatin1String("values")).toArray().isEmpty());
+        QVERIFY(code("command_run", {{QStringLiteral("id"), QStringLiteral("filter.blur.gaussianBlur")}, {QStringLiteral("params"), blur.value(QLatin1String("values"))}}).isEmpty());
+        QCOMPARE(code("command_run", {{QStringLiteral("id"), QStringLiteral("file.saveAs")}}), QStringLiteral("path_not_authorized"));
+        const QJsonObject invert{{QStringLiteral("id"), QStringLiteral("image.adjustments.invert")}}, exit{{QStringLiteral("id"), QStringLiteral("file.exit")}};
+        r = content(call("command_batch", {{QStringLiteral("steps"), QJsonArray{invert, exit, invert}}, {QStringLiteral("stop_on_error"), false}}));
+        QVERIFY(r.value(QLatin1String("completed")).toInt() == 2 && r.value(QLatin1String("failed")).toInt() == 1);
+        QVERIFY(code("jobs_list").isEmpty() && code("jobs_cancel").isEmpty());
+        QCOMPARE(code("doc_export"), QStringLiteral("invalid_parameters"));
+        QVERIFY(code("doc_export", {{path, QStringLiteral("e.png")}}).isEmpty() && code("doc_save", {{path, QStringLiteral("e.psd")}}).isEmpty() && code("doc_save").isEmpty());
+        QVERIFY(QFileInfo::exists(at("w/e.png")) && QFileInfo::exists(at("w/e.psd")));
+        QCOMPARE(content(call("doc_export_layers", {{QStringLiteral("dir"), QStringLiteral("c")}, {QStringLiteral("visible_only"), false}})).value(QLatin1String("count")).toInt(), 1);
+        QVERIFY(code("doc_place", {{path, QStringLiteral("a.png")}}).isEmpty() && code("doc_replace_smart_object", {{path, QStringLiteral("a.png")}}).isEmpty());
+        QCOMPARE(code("doc_export_data_sets", {{QStringLiteral("dir"), QStringLiteral("d")}}), QStringLiteral("command_disabled"));
+        QCOMPARE(code("doc_import_data_sets", {{path, QStringLiteral("a.png")}}), QStringLiteral("command_disabled"));
+        // Les ressources
+        QCOMPARE(rpc("resources/list").value(QLatin1String("result")).toObject().value(QLatin1String("resources")).toArray().size(), 2);
+        QCOMPARE(rpc("resources/templates/list").value(QLatin1String("result")).toObject().value(QLatin1String("resourceTemplates")).toArray().size(), 1);
+        for (const char* uri : {"imagine://document", "imagine://document/0", "imagine://commands"})
+            QVERIFY2(!rpc("resources/read", {{QStringLiteral("uri"), QLatin1String(uri)}}).value(QLatin1String("result")).toObject().value(QLatin1String("contents")).toArray().isEmpty(), uri);
+        for (const char* uri : {"", "imagine://document/9", "imagine://document/x", "file:///etc/passwd"}) QCOMPARE(rpcError(rpc("resources/read", {{QStringLiteral("uri"), QLatin1String(uri)}})), -32002);
+        // Une ligne trop longue finit la session, sans rien jouer
+        s.p.write(QByteArray(remote::kMaxRequest + 5, 'x') + '\n');
+        QVERIFY(s.p.waitForFinished(20000));
+        QCOMPARE(s.p.exitCode(), 1);
+    }
+
     // ---- Le port de contrôle de la fenêtre
 
     void remoteWindow()
@@ -76501,6 +76618,44 @@ private slots:
         // app.quit, une fois l'abandon demandé
         QVERIFY(code("app.quit", {{QStringLiteral("discard"), true}}).isEmpty());
         QTRY_VERIFY(!w.isVisible());
+    }
+
+    // imagine-cli mcp --bridge : la fenêtre ouverte, par son port
+    void remoteMcpBridge()
+    {
+        MainWindow w;
+        w.show();
+        auto* app = new remote::AppControl(w);
+        remote::Access access;
+        access.token = remote::newToken();
+        QString announce, error;
+        QVERIFY(app->start(0, access, announce, error));
+        Piloted s({QStringLiteral("mcp"), QStringLiteral("--bridge"), QString::number(app->port())}, {QStringLiteral("IMAGINE_CONTROL_TOKEN=") + access.token});
+        const auto rpc = [&](const char* method, const QJsonObject& params = {}) {
+            return s.ask(method, params).value(QLatin1String("result")).toObject();
+        };
+        const auto call = [&](const char* tool, const QJsonObject& arguments = {}) { return rpc("tools/call", {{QStringLiteral("name"), QLatin1String(tool)}, {QStringLiteral("arguments"), arguments}}); };
+        const auto content = [&](const char* tool, const QJsonObject& arguments = {}) { return call(tool, arguments).value(QLatin1String("structuredContent")).toObject(); };
+        QSet<QString> names;
+        for (const QJsonValue& t : rpc("tools/list").value(QLatin1String("tools")).toArray()) names << t.toObject().value(QLatin1String("name")).toString();
+        QVERIFY(names.contains(QStringLiteral("control_call")) && names.contains(QStringLiteral("ui_pointer")) && !names.contains(QStringLiteral("doc_new")) && !names.contains(QStringLiteral("agent_folders")));
+        QVERIFY(content("doc_inspect").value(QLatin1String("document")).isNull());
+        img::Document doc(20, 10);
+        doc.addLayer("fond");
+        w.addDocument(std::move(doc), {}, QStringLiteral("à moi"));
+        QCOMPARE(content("session_list").value(QLatin1String("documents")).toArray()[0].toObject().value(QLatin1String("name")).toString(), QStringLiteral("à moi"));
+        QCOMPARE(content("doc_inspect").value(QLatin1String("width")).toInt(), 20);
+        QVERIFY(!call("command_run", {{QStringLiteral("id"), QStringLiteral("select.all")}}).value(QLatin1String("isError")).toBool() && w.currentSession()->doc().hasSelection());
+        QCOMPARE(content("command_run", {{QStringLiteral("id"), QStringLiteral("file.saveAs")}}).value(QLatin1String("code")).toString(), QStringLiteral("path_not_authorized"));
+        QCOMPARE(content("doc_open", {{QStringLiteral("path"), QStringLiteral("a.png")}}).value(QLatin1String("code")).toString(), QStringLiteral("path_not_authorized")); // aucun dossier accordé
+        QCOMPARE(content("ui_set", {{QStringLiteral("fields"), QJsonObject{{QStringLiteral("tool"), QStringLiteral("eraser")}}}}).value(QLatin1String("tool")).toString(), QStringLiteral("eraser"));
+        QCOMPARE(w.tools().tool, Tool::Eraser);
+        QCOMPARE(call("ui_screenshot").value(QLatin1String("content")).toArray()[0].toObject().value(QLatin1String("type")).toString(), QStringLiteral("image"));
+        QCOMPARE(content("ui_inspect").value(QLatin1String("app")).toString(), QStringLiteral("Imagine"));
+        QCOMPARE(content("control_call", {{QStringLiteral("method"), QStringLiteral("session.list")}}).value(QLatin1String("active")).toInt(-1), 0);
+        QCOMPARE(content("command_batch", {{QStringLiteral("steps"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("select.deselect")}}}}}).value(QLatin1String("completed")).toInt(), 1);
+        QVERIFY(!call("command_list", {{QStringLiteral("filter"), QStringLiteral("gaussianBlur")}, {QStringLiteral("compact"), true}}).value(QLatin1String("content")).toArray().isEmpty());
+        w.dropDocuments();
     }
 
     // Le programme : rien n'écoute sans --control, et 127.0.0.1 seulement avec

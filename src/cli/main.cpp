@@ -145,6 +145,7 @@ int main(int argc, char** argv)
             else if (name == "batch") cli::batch(args);
             else if (name == "droplet") cli::droplet(args);
             else if (name == "serve") code = remote::serve(args);
+            else if (name == "mcp") code = remote::mcp(args);
             else cli::listCommands(args);
         } catch (const cli::Error& e) {
             cli::complain(QStringLiteral("error: ") + e.message);
