@@ -10298,6 +10298,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         auto* t = new TypeTaskBar(&tools_, dynamicText_, c);
         connect(t, &TypeTaskBar::familyHovered, this, &MainWindow::previewTextFamily);
         connect(t, &TypeTaskBar::warpRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
+        connect(t, &TypeTaskBar::propertiesRequested, this, &MainWindow::showProperties);
         connect(t, &TypeTaskBar::changed, this, [this] {
             optionsBar_->refresh();
             emit optionsBar_->textOptionsChanged();

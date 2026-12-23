@@ -40037,15 +40037,24 @@ private slots:
         QVERIFY(std::abs(bar->geometry().center().x() - canvas->textEditRect().center().x()) <= 2);
         // Menu ⋯ : Masquer la barre décoche Fenêtre › Barre des tâches contextuelle ; la recocher la remontre
         auto* menu = bar->findChild<QMenu*>(QStringLiteral("typeTaskBarMenu"));
-        QVERIFY(menu && menu->actions().size() == 3);
-        QCOMPARE(menu->actions()[0]->text(), QStringLiteral("Masquer la barre"));
-        menu->actions()[0]->trigger();
+        QVERIFY(menu);
+        QStringList rows;
+        for (const QAction* a : menu->actions()) rows << (a->isSeparator() ? QStringLiteral("-") : a->text());
+        QCOMPARE(rows, (QStringList{QStringLiteral("Plus de propriétés"), QStringLiteral("-"), QStringLiteral("Masquer la barre"),
+                                    QStringLiteral("Réinitialiser la position de la barre"), QStringLiteral("Épingler la position de la barre")}));
+        // Plus de propriétés montre le panneau, et ne le ferme jamais (PhotoCraft #25606)
+        QAction* properties = w.command(QStringLiteral("window.panel.properties"));
+        QVERIFY(properties);
+        if (properties->isChecked()) properties->trigger();
+        QVERIFY(!properties->isChecked());
+        for (int i = 0; i < 2; ++i) {
+            menu->actions()[0]->trigger();
+            QVERIFY(properties->isChecked() && canvas->isEditingText());
+        }
+        menu->actions()[2]->trigger();
         QVERIFY(!toggle->isChecked() && !bar->isVisible());
         toggle->setChecked(true);
         QVERIFY(bar->isVisible());
-        // Ordre du menu ⋯ : Masquer, Réinitialiser, Épingler (TaskBar de PhotoCraft)
-        QCOMPARE(menu->actions()[1]->text(), QStringLiteral("Réinitialiser la position de la barre"));
-        QCOMPARE(menu->actions()[2]->text(), QStringLiteral("Épingler la position de la barre"));
         // Déplacée par la poignée : elle garde son décalage et suit le texte pendant la saisie, replacée pour un autre texte
         bar->dragTo(QPoint(20, 20));
         const int dragged = bar->pos().x();
@@ -40061,14 +40070,14 @@ private slots:
         // En bas de la vue : la barre passe au-dessus du texte
         QVERIFY(bar->geometry().bottom() <= canvas->textEditRect().top() || bar->geometry().top() >= canvas->textEditRect().bottom());
         // Épinglée : la position reste d'un texte à l'autre
-        menu->actions()[2]->trigger();
+        menu->actions()[4]->trigger();
         QVERIFY(bar->pinned());
         bar->dragTo(QPoint(30, 25));
         canvas->cancelText();
         click(200, 60);
         QVERIFY(canvas->isEditingText() && bar->isVisible() && bar->pos() == QPoint(30, 25));
         // Réinitialiser la position : de nouveau sous le texte, plus épinglée
-        menu->actions()[1]->trigger();
+        menu->actions()[3]->trigger();
         QVERIFY(!bar->pinned() && !bar->moved());
         QTRY_VERIFY(bar->pos() != QPoint(30, 25));
         if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
@@ -40088,6 +40097,29 @@ private slots:
         QVERIFY(warpOpened);
         // Un autre outil : plus de barre
         if (canvas->isEditingText()) canvas->cancelText();
+        // Hors de 0,01 à 1 296 pt : la borne la plus proche est posée et l'alerte le dit une fois (PhotoCraft #25606)
+        for (const auto& [typed, kept] : {std::pair<const char*, float>{"0", 0.01f}, {"5000", 1296.f}, {"60", 60.f}}) {
+            int alerts = 0;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, this, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                ++alerts;
+                QCOMPARE(box->objectName(), QStringLiteral("typeSizeWarning"));
+                QVERIFY(box->text().contains(QStringLiteral("La valeur la plus proche a été insérée")));
+                box->accept();
+            });
+            timer.start(20);
+            size->setFocus();
+            size->selectAll();
+            QTest::keyClicks(size, QLatin1String(typed));
+            QTest::keyClick(size, Qt::Key_Return);
+            QCOMPARE(s->doc().activeLayer()->text->size, kept);
+            QTest::qWait(60);
+            QCOMPARE(alerts, kept == 60 ? 0 : 1);
+        }
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->text), QStringLiteral("Lorem")); // Entrée n'écrit pas dans le texte
+        canvas->setFocus();
         w.setTool(Tool::Brush);
         QVERIFY(w.taskBarKind() != QStringLiteral("type"));
         QSettings().remove(QStringLiteral("taskBar"));

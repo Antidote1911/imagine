@@ -28,6 +28,7 @@ struct Units {
     void choices(QComboBox* box, int first, double maximum) const;
     std::optional<double> readLength(const QComboBox* box) const;
     SizeEntry readSize(const QComboBox* box) const;
+    SizeEntry outOfRange(double points = 0) const; // la borne la plus proche et son alerte
     bool operator==(const Units&) const = default;
 };
 

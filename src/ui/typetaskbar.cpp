@@ -12,6 +12,7 @@
 #include <QDoubleSpinBox>
 #include <QFontDatabase>
 #include <QFontComboBox>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
@@ -20,11 +21,57 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace {
 
 QToolButton* barButton(const char* icon, const QString& tip) { return ContextTaskBar::iconButton(icon, tip); }
 QFrame* divider() { return ContextTaskBar::divider(); }
+
+} // namespace
+
+namespace {
+
+// Le corps : tout nombre se tape, 0 et les trop grands compris ; hors de 0,01 à 1 296 pt, la borne la plus proche le remplace
+class SizeSpin final : public QDoubleSpinBox {
+public:
+    explicit SizeSpin(const TypeFields::Units* units) : units_(units) {}
+    mutable bool outside = false;
+
+protected:
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        const QValidator::State s = QDoubleSpinBox::validate(text, pos);
+        return s != QValidator::Acceptable && typed(text) ? QValidator::Acceptable : s;
+    }
+    double valueFromText(const QString& text) const override
+    {
+        const auto v = typed(text);
+        if (!v) return QDoubleSpinBox::valueFromText(text);
+        const double points = *v / units_->scale(), kept = std::clamp(points, 0.01, 1296.0);
+        outside = kept != points;
+        return kept * units_->scale();
+    }
+    // Entrée valide le corps et s'arrête là : laissée au parent, elle ajouterait une ligne au texte en saisie
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        QDoubleSpinBox::keyPressEvent(e);
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) e->accept();
+    }
+
+private:
+    const TypeFields::Units* units_;
+    std::optional<double> typed(QString text) const
+    {
+        const QString unit = suffix().trimmed();
+        text = text.trimmed();
+        if (!unit.isEmpty() && text.endsWith(unit)) text = text.chopped(unit.size()).trimmed();
+        bool ok = false;
+        const double v = locale().toDouble(text, &ok);
+        return ok && std::isfinite(v) ? std::optional(v) : std::nullopt;
+    }
+};
 
 } // namespace
 
@@ -50,7 +97,8 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
     });
 
     // 3. Le corps, en points
-    size_ = new QDoubleSpinBox;
+    auto* size = new SizeSpin(&tools_->textUnits);
+    size_ = size;
     size_->setObjectName(QStringLiteral("typeTaskBarSize"));
     size_->setToolTip(tr("Définir le corps de la police"));
     size_->setRange(0, 1296); // 0,01 à 1 296 dans Photoshop ; 0 : des corps différents, le champ est vide
@@ -73,6 +121,10 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
         }
         tools_->setTextSize(v / tools_->textUnits.scale());
         emit changed();
+    });
+    // Hors des bornes : la plus proche est posée, puis l'alerte le dit, une fois (PhotoCraft #25606)
+    connect(size_, &QDoubleSpinBox::editingFinished, this, [this, size] {
+        if (std::exchange(size->outside, false)) tools_->textUnits.outOfRange().warn(window());
     });
     l->addWidget(divider());
 
@@ -119,8 +171,10 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
     connect(warp, &QToolButton::clicked, this, &TypeTaskBar::warpRequested);
     l->addWidget(warp);
 
-    // 8. Le menu ⋯
-    addMore();
+    // 8. Le menu ⋯ : Plus de propriétés d'abord, qui montre le panneau sans jamais le fermer (PhotoCraft #25606)
+    auto* properties = new QAction(tr("Plus de propriétés"), this);
+    connect(properties, &QAction::triggered, this, &TypeTaskBar::propertiesRequested);
+    addMore({}, {properties});
 
     adjustSize();
     refresh();

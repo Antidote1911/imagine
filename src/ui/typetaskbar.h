@@ -2,8 +2,8 @@
 
 // Barre des tâches contextuelle de l'outil Texte (Photoshop, disposition de PhotoCraft) : une petite barre flottante
 // sous le texte en cours de saisie. De gauche à droite : la poignée, la famille de polices, le corps, la couleur du
-// texte, les trois alignements, Texte dynamique, Créer un texte déformé, puis le menu « ⋯ » (masquer la barre,
-// réinitialiser ou épingler sa position).
+// texte, les trois alignements, Texte dynamique, Créer un texte déformé, puis le menu « ⋯ » (plus de propriétés, masquer la
+// barre, réinitialiser ou épingler sa position).
 //
 // La barre est posée sur la vue du document, centrée sous le texte (ContextTaskBar).
 
@@ -25,6 +25,7 @@ signals:
     void familyHovered(const QString& family);
     void changed();       // un réglage du texte a changé (ToolState::text)
     void warpRequested(); // Créer un texte déformé
+    void propertiesRequested(); // Plus de propriétés
     void sizesHeld(bool restore); // début d'un glissement sur des corps différents ; restore : Échap, les rendre
 
 private:

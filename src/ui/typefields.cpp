@@ -91,9 +91,14 @@ SizeEntry Units::readSize(const QComboBox* box) const
             "TypeFields", "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
         return {std::nullopt, invalid.arg(minimum, maximum)};
     }
+    return outOfRange(*points);
+}
+
+SizeEntry Units::outOfRange(double points) const
+{
     const QString range = QCoreApplication::translate(
         "TypeFields", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.");
-    return {std::clamp(*points, 0.01, 1296.0), range.arg(minimum, maximum)};
+    return {std::clamp(points, 0.01, 1296.0), range.arg(format(0.01), format(1296))};
 }
 
 void SizeEntry::warn(QWidget* parent) const

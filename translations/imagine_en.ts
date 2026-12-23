@@ -29421,6 +29421,10 @@ Do you want to continue?</translation>
         <source>Aligner le texte à droite</source>
         <translation>Right align text</translation>
     </message>
+    <message>
+        <source>Plus de propriétés</source>
+        <translation>More Properties</translation>
+    </message>
 </context>
 <context>
     <name>VanishingDialog</name>
