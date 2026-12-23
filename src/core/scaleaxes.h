@@ -27,7 +27,8 @@ enum class AxisFilter : uint8_t { Smoother, Sharper, Automatic };
 std::optional<Layer> scaleAxes(const Layer& source, Rect bounds, std::array<double, 4> place, AxisFilter filter, const std::optional<Rect>& clip = {});
 
 namespace detail {
-// La même chose par bandes d'au plus bandSamples échantillons d'arrivée (pour les essais)
+// La même chose par bandes d'au plus bandSamples échantillons d'arrivée, sans le chemin rapide à 8 bits (pour les essais,
+// qui le tiennent à ces octets-là)
 std::optional<Layer> scaleAxesInBands(const Layer& source, Rect bounds, std::array<double, 4> place, AxisFilter filter, const std::optional<Rect>& clip,
                                       size_t bandSamples);
 // Le plus grand nombre d'échantillons demandés d'un coup depuis le dernier appel (pour les essais)

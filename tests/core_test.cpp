@@ -8373,6 +8373,41 @@ static void testScaleAxes()
             CHECK(equal);
         }
     }
+    // Le chemin rapide à 8 bits, contre les boucles générales : les mêmes octets, calques opaques, troués ou à demi transparents
+    {
+        uint32_t seed = 7;
+        const auto next = [&](int n) { return int((seed = seed * 1664525u + 1013904223u) >> 8) % n; };
+        const auto scale = [&] { const int k = next(6); return k == 0 ? 1.0 : k < 3 ? 0.25 + next(750) / 1000.0 : 1 + next(3000) / 1000.0; };
+        int compared = 0, different = 0;
+        for (int n = 0; n < 120; ++n) {
+            const int w = 5 + next(90), h = 5 + next(90);
+            const Rect box{next(600) - 300, next(600) - 300, w, h};
+            std::vector<uint8_t> bytes(size_t(w) * h * 4);
+            for (size_t i = 0; i < bytes.size(); i += 4) {
+                const int a = n % 4 == 0 ? 255 : n % 4 == 1 ? (next(4) ? 255 : 0) : n % 4 == 2 || int(i / 4) % w >= w / 2 ? next(256) : 255;
+                for (size_t c = 0; c < 3; ++c) bytes[i + c] = uint8_t(n % 3 ? next(a + 1) : next(2) * a);
+                bytes[i + 3] = uint8_t(a);
+            }
+            Layer src;
+            src.x = next(40) - 20, src.y = next(40) - 20;
+            src.pixels.writeRect({box.x - src.x, box.y - src.y, w, h}, bytes.data(), size_t(w) * 4);
+            const std::array<double, 4> place{scale(), scale(), next(8000) / 10.0 - 400, next(8000) / 10.0 - 400};
+            std::optional<Rect> clip;
+            if (n % 2) clip = Rect{int(place[2]) + next(20), int(place[3]) + next(20), 1 + next(150), 1 + next(150)};
+            const auto filter = Filter(n % 3);
+            const auto fast = scaleAxes(src, box, place, filter, clip), general = detail::scaleAxesInBands(src, box, place, filter, clip, size_t(1) << 24);
+            CHECK(fast.has_value() == general.has_value());
+            if (!fast || !general) continue;
+            ++compared;
+            bool equal = fast->x == general->x && fast->y == general->y && fast->pixels.allocatedTiles() == general->pixels.allocatedTiles();
+            for (const auto& [key, tile] : general->pixels.tiles()) {
+                const Tile* other = fast->pixels.tile(tileKeyX(key), tileKeyY(key));
+                equal = equal && other && other->px == tile->px;
+            }
+            different += !equal;
+        }
+        CHECK(compared > 90 && different == 0);
+    }
     // Un petit résultat d'un grand calque ne tient jamais tous ses échantillons à la fois
     {
         const Layer src = ramp({}, 400, 400);

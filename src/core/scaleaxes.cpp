@@ -7,7 +7,9 @@
 #include <atomic>
 #include <climits>
 #include <cmath>
+#include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -347,8 +349,230 @@ template <class Rows> Image averageRows(const Rows& rows, size_t w, size_t h, si
     return out;
 }
 
+// Le même calcul en RVB 8 bits, sans moyenne préalable : les niveaux (au plus 255) fois les poids de 14 bits sont des
+// entiers que le flottant simple porte exactement, dans n'importe quel ordre. Les pixels sortent identiques à ceux des
+// boucles générales ; chaque tâche garde quelques lignes filtrées et écrit droit dans les tuiles d'arrivée.
+namespace bytes {
+
+constexpr int kRowsPerTask = 48;
+
+struct FloatTaps {
+    std::vector<int64_t> start;
+    std::vector<size_t> at;
+    std::vector<float> q;
+    size_t longest = 0;
+    bool exact = true; // toute somme partielle de niveaux tient dans les 24 bits du flottant
+    explicit FloatTaps(const TapTable& t) : start(t.start), at(t.at), q(t.q.begin(), t.q.end())
+    {
+        for (size_t i = 0; i < t.size(); ++i) {
+            double sum = 0;
+            for (const double v : t.weights(i)) sum += std::abs(v);
+            exact = exact && sum * 255 <= double(1 << 24);
+            longest = std::max(longest, t.weights(i).size());
+        }
+    }
+};
+
+// Une ligne de niveaux en couleur droite ; ses colonnes [from, to) sont opaques
+struct Line {
+    int64_t row = -1;
+    std::vector<float> px;
+    size_t from = 0, to = 0;
+};
+
+// Comme loadRows, pour une ligne
+void straighten(const uint8_t* p, size_t w, Line& line)
+{
+    line.px.resize(w * 4);
+    float* o = line.px.data();
+    uint8_t all = 255;
+    for (size_t x = 0; x < w; ++x) all &= p[x * 4 + 3];
+    line.from = 0, line.to = all == 255 ? w : 0;
+    if (all == 255) {
+        for (size_t i = 0; i < w * 4; ++i) o[i] = p[i];
+        return;
+    }
+    for (size_t x = 0; x < w; ++x, p += 4, o += 4) {
+        if (p[3] == 255) {
+            o[0] = p[0], o[1] = p[1], o[2] = p[2], o[3] = 255;
+        } else if (p[3]) {
+            const float f = 255.f / static_cast<float>(p[3]);
+            for (int c = 0; c < 3; ++c) o[c] = std::min(std::floor(static_cast<float>(p[c]) * f + 0.5f), 255.f);
+            o[3] = p[3];
+        } else {
+            o[0] = o[1] = o[2] = o[3] = 0;
+        }
+    }
+}
+
+inline float level(float sum) { return static_cast<float>(std::clamp((static_cast<int32_t>(sum) + 8192) >> 14, 0, 255)); }
+
+// settlePixel : acc, les quatre couches ; weight, le poids de la couleur. Un pixel entièrement transparent perd sa
+// couleur : la passe suivante l'additionne sans la regarder.
+inline void settle(const float* acc, float weight, float* out)
+{
+    if (weight == static_cast<float>(kOne)) {
+        for (int c = 0; c < 4; ++c) out[c] = level(acc[c]);
+    } else {
+        const double exact[5] = {acc[0], acc[1], acc[2], acc[3], weight};
+        settlePixel(exact, 4, {255.f}, out);
+    }
+    if (out[3] <= 0) out[0] = out[1] = out[2] = 0;
+}
+
+// blendLine
+void blendLine(const Line& in, size_t count, const FloatTaps& taps, Line& row)
+{
+    const size_t n = taps.start.size();
+    const auto last = static_cast<int64_t>(count) - 1;
+    const bool opaque = in.from == 0 && in.to == count;
+    row.px.resize(n * 4);
+    row.from = n, row.to = 0;
+    float* out = row.px.data();
+    for (size_t o = 0; o < n; ++o, out += 4) {
+        const float* q = taps.q.data() + taps.at[o];
+        const size_t reads = taps.at[o + 1] - taps.at[o];
+        const int64_t s = taps.start[o];
+        const bool inside = s >= 0 && s + static_cast<int64_t>(reads) - 1 <= last;
+        float acc[4] = {0, 0, 0, 0};
+        if (inside) {
+            const float* p = in.px.data() + static_cast<size_t>(s) * 4;
+            for (size_t k = 0; k < reads; ++k, p += 4)
+                for (int c = 0; c < 4; ++c) acc[c] += p[c] * q[k];
+            if (opaque) {
+                for (int c = 0; c < 4; ++c) out[c] = level(acc[c]);
+                row.from = std::min(row.from, o), row.to = o + 1;
+                continue;
+            }
+            float weight = 0;
+            p = in.px.data() + static_cast<size_t>(s) * 4;
+            for (size_t k = 0; k < reads; ++k) weight += p[k * 4 + 3] > 0 ? q[k] : 0.f;
+            settle(acc, weight, out);
+            continue;
+        }
+        float weight = 0;
+        for (size_t k = 0; k < reads; ++k) {
+            const int64_t i = s + static_cast<int64_t>(k);
+            const float* p = in.px.data() + static_cast<size_t>(std::clamp<int64_t>(i, 0, std::max<int64_t>(last, 0))) * 4;
+            for (int c = 0; c < 3; ++c) acc[c] += p[c] * q[k];
+            if (i >= 0 && i <= last) acc[3] += p[3] * q[k];
+            if (p[3] > 0) weight += q[k];
+        }
+        settle(acc, weight, out);
+    }
+    if (row.from >= row.to) row.from = row.to = 0;
+}
+
+// writeRows, pour un pixel
+inline void store(const float* p, uint8_t* o)
+{
+    if (p[3] <= 0) {
+        std::fill_n(o, 4, uint8_t{0});
+        return;
+    }
+    const auto a = static_cast<uint8_t>(p[3]);
+    for (int c = 0; c < 3; ++c) o[c] = a == 255 ? static_cast<uint8_t>(p[c]) : std::min(a, static_cast<uint8_t>(p[c] * p[3] / 255.f + 0.5f));
+    o[3] = a;
+}
+
+void drawAll(const TileBuffer& from, TileBuffer& to, Rect want, size_t cx, size_t cy, Rect source, const FloatTaps* tapsX, const FloatTaps* tapsY)
+{
+    const size_t cw = static_cast<size_t>(want.w), ch = static_cast<size_t>(want.h), h = static_cast<size_t>(source.h);
+    // Les tuiles d'arrivée, neuves : chaque tâche écrit ses propres lignes
+    const int tx0 = floorDiv(want.x, kTile), ty0 = floorDiv(want.y, kTile);
+    const auto across = static_cast<size_t>(floorDiv(want.right() - 1, kTile) - tx0 + 1), down = static_cast<size_t>(floorDiv(want.bottom() - 1, kTile) - ty0 + 1);
+    std::vector<std::shared_ptr<Tile>> tiles(across * down);
+    parallelFor(tiles.size(), [&](size_t i) { tiles[i] = std::make_shared<Tile>(); });
+    // Sans passe horizontale, seules les colonnes voulues sont lues
+    const Rect read = tapsX ? source : Rect{source.x + static_cast<int>(cx), source.y, want.w, source.h};
+    const size_t width = static_cast<size_t>(read.w), tasks = (ch + kRowsPerTask - 1) / kRowsPerTask;
+    parallelFor(tasks, [&](size_t task) {
+        std::vector<uint8_t> raw(width * 4), done(cw * 4);
+        std::vector<float> acc(cw * 4), weight(cw);
+        Line whole;
+        std::vector<Line> kept(tapsY ? tapsY->longest : 1); // lignes filtrées, par numéro modulo leur nombre
+        const auto line = [&](int64_t y) -> const Line& {
+            Line& l = kept[static_cast<size_t>(y) % kept.size()];
+            if (l.row == y) return l;
+            BytePixels{}.read(from, {read.x, read.y + static_cast<int>(y), read.w, 1}, raw.data());
+            if (tapsX) {
+                straighten(raw.data(), width, whole);
+                blendLine(whole, width, *tapsX, l);
+            } else {
+                straighten(raw.data(), width, l);
+            }
+            l.row = y;
+            return l;
+        };
+        for (size_t j = task * kRowsPerTask; j < std::min(ch, (task + 1) * kRowsPerTask); ++j) {
+            if (!tapsY) {
+                const Line& l = line(static_cast<int64_t>(cy + j));
+                for (size_t x = 0; x < cw; ++x) store(l.px.data() + x * 4, done.data() + x * 4);
+            } else {
+                // blendRows. weight ne garde que l'écart au poids des lignes opaques, nul dans leurs colonnes communes
+                std::fill(acc.begin(), acc.end(), 0.f);
+                std::fill(weight.begin(), weight.end(), 0.f);
+                float shared = 0;
+                size_t x0 = 0, x1 = cw;
+                bool within = true;
+                const auto last = static_cast<int64_t>(h) - 1;
+                for (size_t k = tapsY->at[j]; k < tapsY->at[j + 1]; ++k) {
+                    const int64_t i = tapsY->start[j] + static_cast<int64_t>(k - tapsY->at[j]);
+                    const Line& l = line(std::clamp<int64_t>(i, 0, last));
+                    const float q = tapsY->q[k], *p = l.px.data();
+                    float* s = acc.data();
+                    for (size_t c = 0; c < cw * 4; ++c) s[c] += p[c] * q;
+                    if (i < 0 || i > last) {
+                        within = false;
+                        for (size_t x = 0; x < cw; ++x) s[x * 4 + 3] -= p[x * 4 + 3] * q;
+                    }
+                    const auto off = [&](size_t a, size_t b) {
+                        for (size_t x = a; x < b; ++x) weight[x] += p[x * 4 + 3] > 0 ? 0.f : -q;
+                    };
+                    shared += q;
+                    off(0, l.from), off(l.to, cw);
+                    x0 = std::max(x0, l.from), x1 = std::min(x1, l.to);
+                }
+                if (!within || x0 >= x1) x0 = x1 = 0;
+                const auto general = [&](size_t a, size_t b) {
+                    for (size_t x = a; x < b; ++x) {
+                        float px[4];
+                        settle(acc.data() + x * 4, shared + weight[x], px);
+                        store(px, done.data() + x * 4);
+                    }
+                };
+                general(0, x0);
+                const float* s = acc.data();
+                uint8_t* o = done.data();
+                for (size_t c = x0 * 4; c < x1 * 4; ++c) o[c] = static_cast<uint8_t>(std::clamp((static_cast<int32_t>(s[c]) + 8192) >> 14, 0, 255));
+                general(x1, cw);
+            }
+            const int y = want.y + static_cast<int>(j), ty = floorDiv(y, kTile);
+            for (size_t t = 0; t < across; ++t) {
+                const int left = (tx0 + static_cast<int>(t)) * kTile, a = std::max(left, want.x), b = std::min(left + kTile, want.right());
+                std::copy_n(done.data() + static_cast<size_t>(a - want.x) * 4, static_cast<size_t>(b - a) * 4,
+                            tiles[static_cast<size_t>(ty - ty0) * across + t]->px.data() + (static_cast<size_t>(y - ty * kTile) * kTile + static_cast<size_t>(a - left)) * 4);
+            }
+        }
+    });
+    for (size_t i = 0; i < tiles.size(); ++i) to.setTile(tx0 + static_cast<int>(i % across), ty0 + static_cast<int>(i / across), std::move(tiles[i]));
+}
+
+// Faux, sans rien écrire, si un poids sort de ce que le flottant porte exactement
+bool draw(const TileBuffer& from, TileBuffer& to, Rect want, size_t cx, size_t cy, Rect source, const TapTable* tapsX, const TapTable* tapsY)
+{
+    std::optional<FloatTaps> x, y;
+    if (tapsX) x.emplace(*tapsX);
+    if (tapsY) y.emplace(*tapsY);
+    if ((x && !x->exact) || (y && !y->exact)) return false;
+    drawAll(from, to, want, cx, cy, source, x ? &*x : nullptr, y ? &*y : nullptr);
+    return true;
+}
+
+} // namespace bytes
+
 template <class K>
-std::optional<Layer> scaled(const Layer& source, K kind, Rect bounds, std::array<double, 4> place, AxisFilter filter, const std::optional<Rect>& clip, size_t bandSamples)
+std::optional<Layer> scaled(const Layer& source, K kind, Rect bounds, std::array<double, 4> place, AxisFilter filter, const std::optional<Rect>& clip, size_t bandSamples, bool fast)
 {
     const auto [sx, sy, x0, y0] = place;
     if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(x0) || !std::isfinite(y0) || sx <= 0 || sy <= 0 || bounds.empty()) return std::nullopt;
@@ -381,6 +605,16 @@ std::optional<Layer> scaled(const Layer& source, K kind, Rect bounds, std::array
     const size_t haveX = far ? nx * 4 : w;
     const auto [ax, stretchX] = kernel(filter, far ? 0.25 : static_cast<double>(nx) / static_cast<double>(w));
     const TapTable tapsX = nx == w ? TapTable{} : tapTable(cx, cw, haveX, ax, stretchX, {alongX.scale * static_cast<double>(w) / static_cast<double>(haveX), alongX.phase});
+    if constexpr (std::is_same_v<K, BytePixels>) {
+        if (fast && !far && static_cast<double>(ny) >= 0.25 * static_cast<double>(h)) {
+            const auto [a, stretch] = kernel(filter, static_cast<double>(ny) / static_cast<double>(h));
+            const TapTable tapsY = ny == h ? TapTable{} : tapTable(cy, ch, h, a, stretch, alongY);
+            if (bytes::draw(source.pixels, out.pixels, want, cx, cy, {bx, by, bounds.w, bounds.h}, nx == w ? nullptr : &tapsX, ny == h ? nullptr : &tapsY)) {
+                out.pixels.pruneEmpty();
+                return out;
+            }
+        }
+    }
     // Les lignes source [r0, r1) (comptées du haut de bounds), filtrées en largeur. La source peut être bien plus large que
     // le résultat : elle est lue par parts d'au plus bandSamples échantillons.
     const size_t read = std::max<size_t>(bandSamples / std::max<size_t>(w * n, 1), 1);
@@ -444,7 +678,7 @@ std::optional<Layer> scaled(const Layer& source, K kind, Rect bounds, std::array
 
 std::optional<Layer> detail::scaleAxesInBands(const Layer& source, Rect bounds, std::array<double, 4> place, AxisFilter filter, const std::optional<Rect>& clip, size_t bandSamples)
 {
-    return withPixelKind(source.pixels, [&](auto kind) { return scaled(source, kind, bounds, place, filter, clip, bandSamples); });
+    return withPixelKind(source.pixels, [&](auto kind) { return scaled(source, kind, bounds, place, filter, clip, bandSamples, false); });
 }
 
 size_t detail::takeLargestScaleAxesBuffer()
@@ -454,7 +688,7 @@ size_t detail::takeLargestScaleAxesBuffer()
 
 std::optional<Layer> scaleAxes(const Layer& source, Rect bounds, std::array<double, 4> place, AxisFilter filter, const std::optional<Rect>& clip)
 {
-    return detail::scaleAxesInBands(source, bounds, place, filter, clip, kBandSamples);
+    return withPixelKind(source.pixels, [&](auto kind) { return scaled(source, kind, bounds, place, filter, clip, kBandSamples, true); });
 }
 
 } // namespace img
