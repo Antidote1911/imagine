@@ -5990,14 +5990,10 @@ la 0.37.0.
 - Filtre Sélectionné : liste les calques créés pendant qu’il agit, et la ligne revient quand on annule une suppression
   (#27799, #27800). Sélection › Tous les calques ne prend que les calques listés (#27747).
 - Barre des tâches contextuelle, calque d’image : Plus de propriétés en premier dans le menu ⋯ (#16947).
-- Écarts qui restent : générateur de traits de la Forme d’historique artistique (#18336) et longueur du trait selon la
-  pression (#21963), constantes relevées dans `calques-rapport.md` du lot ; ordre Masquer, Réinitialiser, Épingler du
-  menu ⋯ (Imagine : Masquer, Épingler, Réinitialiser) ; après une copie vers un autre document, l’origine devrait rester
-  active (#14605) ; documents en Couleurs indexées à retirer des destinations (#14612) ; Calque › Nouveau pas grisé
-  partout dans ces trois modes ; sur l’étiquette d’un plan, le curseur reste celui du déplacement.
+- Écart qui reste : sur l’étiquette d’un plan, le curseur reste celui du déplacement. Les autres sont portés en série 193.
 - Non essayés : Alt + glisser d’une étiquette de plan, Tous les calques rejoué par une action, Remplir avec motif ou
   historique hors RVB, filtre Sélectionné dans un cadre. Rien vérifié à l’écran.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire avec la série suivante.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire passée avec la série 192.
 
 **Série 192.** Changements de PhotoCraft jusqu’à `3f5427fccd` : transformation, réglage Clarté et correction du voile.
 
@@ -6022,6 +6018,26 @@ la 0.37.0.
   réduite au-delà de 16 mégapixels ; proposé dans tous les cas par le Pinceau de réglage.
 - Non essayés : l’application à l’écran, les nouvelles méthodes avec un masque seul, Transformer à nouveau et les actions,
   Correction du voile dans un objet dynamique. `craft-libs` non lu.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire passée (734 essais, aucune erreur ASan). Jusqu’ici,
+  les comportements indéfinis (UBSan) étaient écrits dans les journaux sans faire échouer le passage : à refaire en série 193.
+
+**Série 193.** Suites des séries 191 et 192 : Forme d’historique artistique, calques.
+
+- Forme d’historique artistique : générateur de traits de PhotoCraft (#18336), longueur selon la pression du stylet et
+  croissance des grandes pointes (#21963). Comparé au code de PhotoCraft compilé seul, 8 styles × 3 cas : traits et
+  touches identiques, pixels à 1 niveau près. Le trait se peint pendant le geste (PhotoCraft le peint au relâchement).
+- Dupliquer le calque : l’origine reste active après une copie vers un autre document (#14605) ; seuls les documents RVB,
+  Niveaux de gris, CMJN et Lab sont proposés, avec l’origine (#14612).
+- Calque › Nouveau et boutons du panneau Calques grisés selon le mode de l’image (#16762, #17370, #18163, #20028, #24475).
+- Barre des tâches contextuelle : Masquer, Réinitialiser, Épingler dans le menu ⋯.
+- Arrière-plan changé en « Calque 0 » par une commande : le panneau Calques gardait l’ancien nom et l’ancien cadenas.
+  `Session::commit` annonce maintenant ce changement. Liste des méthodes d’interpolation élargie : « Bicubique
+  automatique » était coupé.
+- Écarts qui restent : longueurs de Boucle serrée longue et Boucle lâche longue estimées, PhotoCraft n’a pas ces styles ;
+  tenue de l’appui (#12625, #18332) ; Calque › Nouveau, conditions hors du mode (#17306, #14709, #18190, #17327) ; le
+  bouton Groupe crée un groupe vide au lieu d’associer les calques choisis.
+- Non essayés : stylet réel, refus du cadenas et du double-clic de l’Arrière-plan, « Nouveau calque » rejoué par une
+  action dans ces modes. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire.
 
 ### PSD et PSB, ce qui reste

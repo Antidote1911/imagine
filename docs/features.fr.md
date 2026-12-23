@@ -402,7 +402,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
-- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche)
+- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif
 - Outil Déplacement : un appui sur le nom d'un plan de travail le sélectionne et passe à l'outil Plan de travail
 - Outil Déplacement : un rectangle tiré dans le vide choisit les calques qu'il touche ; Ctrl le prend un instant depuis les
   autres outils ; les limites du calque s'affichent au survol
@@ -819,7 +819,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ou de la charger avec la couleur de premier plan.
   Si la symétrie est active, une alerte apparaît dès le début du premier trait. Vous pouvez terminer
   le trait, qui reste sans symétrie, puis cocher **Ne plus afficher** pour les prochaines sessions.
-- La Forme d'historique artistique (`Y`) peint l'état d'historique source avec dix styles de touches orientées.
+- La Forme d'historique artistique (`Y`) peint l'état d'historique source par traits qui suivent ses contours, selon dix
+  styles. La Zone règle combien de traits l'appui sème autour du pointeur ; la pression du stylet, quand elle règle la
+  taille, règle aussi leur longueur.
   Les deux styles bouclés longs espacent davantage les touches. **Obscurcir** et **Éclaircir**
   comparent la source et le calque composante par composante en RVB, niveaux de gris et CMJN 8 bits.
   En RVB 8 bits, la pression du stylet peut régler la taille et, avec une dureté de 100 %, l'opacité.

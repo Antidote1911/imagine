@@ -358,7 +358,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
-- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel)
+- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one
 - Move tool: a press on an artboard's name selects the board and switches to the Artboard tool
 - Move tool: a box dragged from an empty area selects the layers it touches; Ctrl borrows the tool from the others; layer
   bounds are shown on hover
@@ -748,7 +748,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
   If symmetry is on, a warning appears as soon as the first stroke starts. Finish the stroke, which
   paints without symmetry, then check **Don't Show Again** to hide the warning in future sessions.
-- The Art History Brush (`Y`) paints from the source history state using ten styles of oriented dabs.
+- The Art History Brush (`Y`) paints the source history state in strokes that follow its contours, in ten styles. Area
+  sets how many strokes a press scatters around the pointer; pen pressure, when it controls size, also sets their length.
   The two long curl styles space the dabs farther apart. **Darken** and **Lighten** compare
   the source and layer channel by channel in 8-bit RGB, grayscale and CMYK.
   In 8-bit RGB, pen pressure can control size and, at 100% hardness, opacity.
