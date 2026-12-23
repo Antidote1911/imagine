@@ -194,7 +194,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Taille d'impression** divise la partie entière de la résolution d'écran configurée par la résolution
   de l'image. **Taille réelle** utilise les dimensions physiques de l'écran annoncées par le système et
   se rabat sur la préférence si ces mesures manquent. Ces commandes modifient seulement le zoom.
-- Barre des tâches contextuelle (Fenêtre › Barre des tâches contextuelle), sous ce qu'elle concerne : la sélection (Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner), le masque de fusion ciblé (Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque), la transformation manuelle (rotations de 90°, symétries, Annuler, Terminé), le recadrage (paramètres prédéfinis, Redresser, Annuler, Terminé), le cadre (Importer ou Remplacer l'image, ajustement, couleur, épaisseur et alignement du contour), le calque de forme rectangle dynamique (Fond, Contour, épaisseur et type du contour, Rayon des angles, de tous ou de chacun, Dupliquer le calque, Plus de propriétés), le calque d'image (Sélectionner le sujet, Transformation manuelle, Ajouter une image) et le texte saisi ; déplacée par sa poignée, position épinglée ou réinitialisée
+- Barre des tâches contextuelle (Fenêtre › Barre des tâches contextuelle), sous ce qu'elle concerne : la sélection (Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner), le masque de fusion ciblé (Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque), la transformation manuelle (rotations de 90°, symétries, Annuler, Terminé), le recadrage (paramètres prédéfinis, Redresser, Annuler, Terminé), le cadre (Importer ou Remplacer l'image, ajustement, couleur, épaisseur et alignement du contour), le calque de forme rectangle dynamique (Fond, Contour, épaisseur et type du contour, Rayon des angles, de tous ou de chacun, Dupliquer le calque, Plus de propriétés), le calque d'image (Sélectionner le sujet, Transformation manuelle, Ajouter une image, Plus de propriétés) et le texte saisi ; déplacée par sa poignée, position épinglée ou réinitialisée
 - Nuancier : nuances en groupes repliables, import et export .aco, .act, .ase (et .gpl et .acb en lecture), nouvelle nuance, nouveau groupe, renommer, supprimer, réinitialiser.
   Double-cliquez sur une nuance ou un groupe, ou appuyez sur F2, pour modifier son nom.
   Validez avec Entrée ou annulez avec Échap.
@@ -369,7 +369,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   PSD ou PSB. Imagine utilise leur rendu enregistré sans se connecter à la bibliothèque. Le lien est conservé
   lors du réenregistrement en PSD ou PSB tant que les pixels du rendu restent intacts et en place.
 - Sélection › Rechercher les calques, Isoler les calques.
-  Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change. Chaque
+  Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change, et liste
+  aussi les calques créés pendant qu'il agit. Chaque
   document garde sa liste. Désactivez puis réactivez le filtre pour reprendre la sélection actuelle.
 - Faites glisser un calque par son nom ou sa vignette, même s’il n’est pas encore sélectionné. Relâchez au centre
   de la ligne du groupe quand elle s’encadre pour y placer le calque. Le groupe peut être vide ou fermé.
@@ -399,7 +400,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
-- Calque › Dupliquer le calque : nom et document de destination, un ou plusieurs calques
+- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche)
+- Outil Déplacement : un appui sur le nom d'un plan de travail le sélectionne et passe à l'outil Plan de travail
 - Outil Déplacement : un rectangle tiré dans le vide choisit les calques qu'il touche ; Ctrl le prend un instant depuis les
   autres outils ; les limites du calque s'affichent au survol
 - Les masques d'écrêtage suivent les calques ajoutés, déplacés, associés ou supprimés

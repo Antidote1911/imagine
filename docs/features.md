@@ -173,7 +173,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Print Size** divides the whole-number part of your screen resolution setting by the image resolution.
   **Actual Size** uses the physical screen dimensions reported by the system and falls back to the screen
   resolution setting when measurements are unavailable. Both commands change only the zoom.
-- Contextual Task Bar (Window › Contextual Task Bar), floating under what it acts on: the selection (Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect), the targeted layer mask (Subtract from or Add to mask, Density and Feather, Disable mask, Mask view), Free Transform (rotate 90°, flip, Cancel, Done), the Crop tool (presets, Straighten, Cancel, Done), a frame (Import or Replace Image, fitting, stroke colour, width and alignment), a live rectangle shape layer (Fill, Stroke, stroke width and type, Corner radius of all or each corner, Duplicate layer, More properties), the image layer (Select Subject, Free Transform, Add image) and the text being typed; drag it by its grip, pin or reset its position
+- Contextual Task Bar (Window › Contextual Task Bar), floating under what it acts on: the selection (Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect), the targeted layer mask (Subtract from or Add to mask, Density and Feather, Disable mask, Mask view), Free Transform (rotate 90°, flip, Cancel, Done), the Crop tool (presets, Straighten, Cancel, Done), a frame (Import or Replace Image, fitting, stroke colour, width and alignment), a live rectangle shape layer (Fill, Stroke, stroke width and type, Corner radius of all or each corner, Duplicate layer, More properties), the image layer (Select Subject, Free Transform, Add image, More Properties) and the text being typed; drag it by its grip, pin or reset its position
 - Swatches: swatches in collapsible groups, .aco, .act and .ase import and export (and .gpl and .acb import), new swatch, new group, rename, delete, reset.
   Double-click a swatch or group or press F2 to edit its name. Press Enter to
   confirm or Escape to cancel.
@@ -329,7 +329,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Imagine displays the saved rendering without connecting to the library. Saving as PSD or PSB preserves
   the link as long as the rendered pixels are unchanged and stay in place.
 - Select › Find Layers, Isolate Layers.
-  The Selected filter keeps the layers selected when you turned it on, even if the selection changes. Each
+  The Selected filter keeps the layers selected when you turned it on, even if the selection changes, and also
+  lists the layers made while it is on. Each
   document keeps its own list. Switch the filter off and on to capture the current selection.
 - Drag a layer by its name or thumbnail, even if it is not already selected. Release over the centre of the group
   row when an outline appears to put the layer inside. The group can be empty or collapsed.
@@ -357,7 +358,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
-- Layer › Duplicate Layer: name and destination document, for one or several layers
+- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel)
+- Move tool: a press on an artboard's name selects the board and switches to the Artboard tool
 - Move tool: a box dragged from an empty area selects the layers it touches; Ctrl borrows the tool from the others; layer
   bounds are shown on hover
 - Clipping masks follow layers that are added, moved, grouped or deleted

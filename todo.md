@@ -5979,6 +5979,25 @@ la 0.37.0.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire passée sur `93d5c58` (727 essais ui,
   aucun défaut), correctifs du pinceau et des panneaux compris.
 
+**Série 191.** Changements de PhotoCraft jusqu’à `3f5427fccd` : calques.
+
+- Remplir : les modes de fusion qui ont leur propre règle prennent l’opacité et la couverture dans la fusion (#27894).
+- Dupliquer le calque : grisé en Couleurs indexées, Bitmap et Multicouche, Alt + glisser refusé alors (#27888) ; ligne Plan
+  de travail (#14613), copie rangée dans le plan choisi (#27852) ; un document créé à partir de calques démarre non
+  enregistré (#27844).
+- Outil Déplacement : un appui sur le nom d’un plan de travail le sélectionne et passe à l’outil Plan de travail (#25451).
+- Filtre Sélectionné : liste les calques créés pendant qu’il agit, et la ligne revient quand on annule une suppression
+  (#27799, #27800). Sélection › Tous les calques ne prend que les calques listés (#27747).
+- Barre des tâches contextuelle, calque d’image : Plus de propriétés en premier dans le menu ⋯ (#16947).
+- Écarts qui restent : générateur de traits de la Forme d’historique artistique (#18336) et longueur du trait selon la
+  pression (#21963), constantes relevées dans `calques-rapport.md` du lot ; ordre Masquer, Réinitialiser, Épingler du
+  menu ⋯ (Imagine : Masquer, Épingler, Réinitialiser) ; après une copie vers un autre document, l’origine devrait rester
+  active (#14605) ; documents en Couleurs indexées à retirer des destinations (#14612) ; Calque › Nouveau pas grisé
+  partout dans ces trois modes ; sur l’étiquette d’un plan, le curseur reste celui du déplacement.
+- Non essayés : Alt + glisser d’une étiquette de plan, Tous les calques rejoué par une action, Remplir avec motif ou
+  historique hors RVB, filtre Sélectionné dans un cadre. Rien vérifié à l’écran.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire avec la série suivante.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
