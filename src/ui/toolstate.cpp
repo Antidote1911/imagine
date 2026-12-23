@@ -160,10 +160,13 @@ bool adjustmentBrushOffered(const AdjustmentBrushEntry& entry, const img::PixelF
     const K kind = *entry.kind;
     const bool real = f.sample == img::SampleType::F32;
     if (kind == K::Vibrance && ((f.mode == Rgb && real) || f.mode == Grayscale || f.mode == Cmyk || f.mode == Lab)) return false;
+    // Clarté et correction du voile et Grain : RVB 8 et 16 bits seulement (PhotoCraft #25442) ; en Couleurs indexées, où le
+    // trait est refusé, les entrées restent celles du RVB
+    if ((kind == K::ClarityDehaze || kind == K::Grain) && (real || (f.mode != Rgb && f.mode != Indexed))) return false;
     if (real && (kind == K::Invert || kind == K::Posterize || kind == K::Threshold || kind == K::GradientMap)) return false;
     switch (f.mode) {
     case Grayscale:
-        return kind != K::Grain && kind != K::HueSaturation && kind != K::ColorBalance && kind != K::BlackWhite && kind != K::PhotoFilter &&
+        return kind != K::HueSaturation && kind != K::ColorBalance && kind != K::BlackWhite && kind != K::PhotoFilter &&
                kind != K::ChannelMixer && kind != K::ColorLookup && kind != K::SelectiveColor;
     case Cmyk: return kind != K::Exposure && kind != K::BlackWhite;
     case Lab: return kind != K::Exposure && kind != K::BlackWhite && kind != K::ChannelMixer && kind != K::SelectiveColor;

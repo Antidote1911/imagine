@@ -28433,6 +28433,20 @@ void testAdjustmentBrush()
     CHECK(cv.curveMaster.size() == 3 && std::abs(cv.curveMaster[1].second * 255 - 191) < 1e-3f);
     CHECK(adjustmentBrushStart(K::Exposure).exposure == 1 && adjustmentBrushStart(K::Vibrance).vibrance == 100);
     CHECK(adjustmentBrushStart(K::HueSaturation).saturation == 30);
+    CHECK(adjustmentBrushStart(K::ClarityDehaze).clarity == 50 && adjustmentBrushStart(K::ClarityDehaze).dehaze == 50);
+    {
+        const Adjustment g = adjustmentBrushStart(K::Grain);
+        CHECK(g.grainAmount == 50 && g.grainSize == 25 && g.grainRoughness == 50 && g.grainSeed == 0);
+        Adjustment a = g, b = g, off = g;
+        off.grainAmount = 0;
+        assignGrainSeed(a);
+        assignGrainSeed(off);
+        assignGrainSeed(b);
+        CHECK(a.grainSeed != 0 && b.grainSeed == a.grainSeed % 0x7fffffff + 1 && off.grainSeed == 0);
+        const int kept = a.grainSeed;
+        assignGrainSeed(a);
+        CHECK(a.grainSeed == kept);
+    }
     CHECK((adjustmentBrushStart(K::ColorBalance).balance[1] == std::array<float, 3>{20, -15, 15}));
     CHECK(adjustmentBrushStart(K::ChannelMixer).mixer[0][0] == 0.8f && adjustmentBrushStart(K::SelectiveColor).selective[0][1] == 100);
     CHECK(adjustmentBrushStart(K::Posterize).levels == 4 && adjustmentBrushStart(K::Threshold).threshold == 128);

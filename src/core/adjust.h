@@ -243,6 +243,11 @@ Adjustment levelsToCurves(const Adjustment& levels);
 // Photoshop, pas les valeurs neutres de Calque › Nouveau calque de réglage). La Correspondance de la couleur part sans
 // table : le look intégré de Photoshop n'est pas à nous
 Adjustment adjustmentBrushStart(Adjustment::Kind kind);
+// Graines du Grain : chacune suit la précédente, depuis un départ tiré au lancement ; 0 reste aux calques qui n'en ont pas
+// encore reçu (PhotoCraft #25442)
+int nextGrainSeed();
+// Donne la graine suivante à un Grain visible qui n'en a pas
+void assignGrainSeed(Adjustment& a);
 
 // Egaliser : histogramme des trois couches (pondéré par la sélection si fromSelection), courbe cumulée
 // appliquée à toute la zone choisie (la sélection, ou tout le calque si wholeLayer)

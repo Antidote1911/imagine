@@ -7,6 +7,7 @@
 #include "translate.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <random>
 #include <tuple>
 #include <type_traits>
 #include <vector>
@@ -1367,6 +1369,17 @@ LevelsChannel autoLevelsChannel(LevelsChannel c, const std::array<int, 256>& his
     return c;
 }
 
+int nextGrainSeed()
+{
+    static std::atomic<uint32_t> last{std::random_device{}()};
+    return static_cast<int>(last++ % 0x7fffffffu) + 1;
+}
+
+void assignGrainSeed(Adjustment& a)
+{
+    if (a.kind == Adjustment::Kind::Grain && a.grainAmount > 0 && a.grainSeed == 0) a.grainSeed = nextGrainSeed();
+}
+
 Adjustment adjustmentBrushStart(Adjustment::Kind kind)
 {
     using K = Adjustment::Kind;
@@ -1378,8 +1391,8 @@ Adjustment adjustmentBrushStart(Adjustment::Kind kind)
     case K::Exposure: a.exposure = 1; break;
     case K::BrightnessContrast: a.brightness = a.contrast = 50; break; // l'entrée Lumière hors du RVB 8 et 16 bits
     case K::Vibrance: a.vibrance = 100; break;
-    case K::ClarityDehaze: a.clarity = 50; break;
-    case K::Grain: a.grainAmount = 25; break;
+    case K::ClarityDehaze: a.clarity = a.dehaze = 50; break;
+    case K::Grain: a.grainAmount = 50; break; // taille 25, rugosité 50
     case K::HueSaturation: a.saturation = 30; break;
     case K::ColorBalance: a.balance[1] = {20, -15, 15}; break; // tons moyens
     case K::ChannelMixer: a.mixer[0] = {0.8f, 0.1f, 0.1f, 0.05f}; break;

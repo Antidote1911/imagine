@@ -11657,7 +11657,6 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
         if (mode == img::ColorMode::Cmyk) adj.toneSpace = img::Adjustment::ToneSpace::Cmyk;
         if (mode == img::ColorMode::Lab) adj.toneSpace = img::Adjustment::ToneSpace::Lab;
     }
-    if (kind == img::Adjustment::Kind::Grain) adj.grainSeed = QRandomGenerator::global()->bounded(0x7fffffff);
     // En RVB 8 bits, du premier plan vers l'arrière-plan avec le lissage de Photoshop ; ailleurs, du noir au blanc
     if (kind == img::Adjustment::Kind::GradientMap && s->doc().color.format == img::PixelFormat{} && !s->grayTarget())
         img::setGradientMapColors(adj, rgbFloats(tools_.foreground), rgbFloats(tools_.background));

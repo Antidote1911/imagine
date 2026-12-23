@@ -190,7 +190,7 @@ void AdjustDialog::setAdjustmentValue(const img::Adjustment& a)
     const int i = layerIndex();
     if (i < 0) return;
     guard_->setLayerAdjustment(i, a);
-    applied_ = img::encodeAdjustment(a);
+    applied_ = img::encodeAdjustment(*guard_->doc().layer(i).adjustment); // la graine d'un Grain vient de la session
     flush();
 }
 
@@ -478,7 +478,7 @@ void AdjustDialog::refresh()
         if (i < 0 || !adjustment_) return;
         const img::Adjustment a = adjustment_();
         guard_->setLayerAdjustment(i, a);
-        applied_ = img::encodeAdjustment(a);
+        applied_ = img::encodeAdjustment(*guard_->doc().layer(i).adjustment);
         commitTimer_->start();
         return;
     }

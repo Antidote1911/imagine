@@ -1357,6 +1357,9 @@ private:
     bool editingMask_ = false;
     // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)
     std::map<uint64_t, std::string> typedNames_;
+    // Graine reçue par un calque Grain à sa première modification : l'aperçu et la validation donnent le même motif, et une
+    // autre ouverture du fichier un autre
+    std::map<uint64_t, int> firstGrainSeeds_;
     void noteTypedName(const img::Layer& l) { if (l.text) typedNames_[l.uid] = l.name; }
     bool nameFollowsText(const img::Layer& l) const;
     uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie

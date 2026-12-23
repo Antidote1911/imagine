@@ -42089,6 +42089,40 @@ private slots:
         }
     }
 
+    // Graine d'un calque Grain : celle du premier trait, ou de la première modification d'un calque du menu ; elle reste
+    // ensuite, et deux calques n'ont pas le même motif (PhotoCraft #25442)
+    void grainLayerSeeds()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(120, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto grain = [&] { return *s->doc().activeLayer()->adjustment; };
+        w.setTool(Tool::AdjustmentBrush);
+        w.tools().adjustmentBrush.entry = adjustmentBrushEntryOf(img::Adjustment::Kind::Grain);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30, 40}).toPoint());
+        QVERIFY(s->doc().activeLayer()->adjustment);
+        const int first = grain().grainSeed;
+        QVERIFY(first != 0 && grain().grainAmount == 50);
+        img::Adjustment zero;
+        zero.kind = img::Adjustment::Kind::Grain;
+        zero.grainAmount = 0;
+        s->newAdjustmentLayer(zero, QStringLiteral("Grain 2"), QStringLiteral("Grain"));
+        QCOMPARE(grain().grainSeed, 0);
+        const int at = s->doc().active();
+        img::Adjustment edit = zero;
+        edit.grainAmount = 30;
+        s->setLayerAdjustment(at, edit); // l'aperçu, puis la validation : même motif
+        const int second = grain().grainSeed;
+        QCOMPARE(second, first + 1);
+        s->setLayerAdjustment(at, zero);
+        edit.grainAmount = 60;
+        s->setLayerAdjustment(at, edit);
+        QCOMPARE(grain().grainSeed, second);
+    }
     // Pinceau de réglage : les réglages que le mode de l'image n'a pas sont grisés (relevés de PhotoCraft)
     void adjustmentBrushModes()
     {
@@ -42102,24 +42136,26 @@ private slots:
                 if (!adjustmentBrushOffered(e, f)) out << QString::fromUtf8(e.label);
             return out;
         };
-        const QStringList gray{QStringLiteral("Couleur et vibrance"), QStringLiteral("Grain"), QStringLiteral("Teinte/Saturation"), QStringLiteral("Balance des couleurs"),
+        const QStringList tone{QStringLiteral("Clarté et correction du voile"), QStringLiteral("Grain")}; // RVB 8 et 16 bits seulement
+        const QStringList gray{QStringLiteral("Couleur et vibrance"), tone[0], tone[1], QStringLiteral("Teinte/Saturation"), QStringLiteral("Balance des couleurs"),
                                QStringLiteral("Noir et blanc"), QStringLiteral("Filtre photo"), QStringLiteral("Mélangeur de couches"),
                                QStringLiteral("Correspondance de couleurs"), QStringLiteral("Correction sélective")};
         const QStringList real{QStringLiteral("Négatif"), QStringLiteral("Isohélie"), QStringLiteral("Seuil"), QStringLiteral("Courbe de transfert de dégradé")};
-        const QStringList cmyk{QStringLiteral("Couleur et vibrance"), QStringLiteral("Exposition"), QStringLiteral("Noir et blanc")};
-        const QStringList lab{QStringLiteral("Couleur et vibrance"), QStringLiteral("Exposition"), QStringLiteral("Noir et blanc"), QStringLiteral("Mélangeur de couches"),
+        const QStringList cmyk{QStringLiteral("Couleur et vibrance"), tone[0], tone[1], QStringLiteral("Exposition"), QStringLiteral("Noir et blanc")};
+        const QStringList lab{QStringLiteral("Couleur et vibrance"), tone[0], tone[1], QStringLiteral("Exposition"), QStringLiteral("Noir et blanc"), QStringLiteral("Mélangeur de couches"),
                               QStringLiteral("Correction sélective")};
         QCOMPARE(greyed({}), QStringList());
         QCOMPARE(greyed({M::Rgb, D::U16}), QStringList());
-        QCOMPARE(greyed({M::Rgb, D::F32}), QStringList{QStringLiteral("Couleur et vibrance")} + real);
+        QCOMPARE(greyed({M::Rgb, D::F32}), QStringList{QStringLiteral("Couleur et vibrance")} + tone + real);
         QCOMPARE(greyed({M::Grayscale}), gray);
         QCOMPARE(greyed({M::Grayscale, D::U16}), gray);
         QCOMPARE(greyed({M::Grayscale, D::F32}), gray + real);
         QCOMPARE(greyed({M::Cmyk}), cmyk);
         QCOMPARE(greyed({M::Lab, D::U16}), lab);
         // Les modes non relevés ne grisent rien de plus, même en 32 bits pour Couleur et vibrance
-        for (M mode : {M::Bitmap, M::Indexed, M::Duotone, M::Multichannel}) QCOMPARE(greyed({mode}), QStringList());
-        QCOMPARE(greyed({M::Multichannel, D::F32}), real);
+        for (M mode : {M::Bitmap, M::Duotone, M::Multichannel}) QCOMPARE(greyed({mode}), tone);
+        QCOMPARE(greyed({M::Indexed}), QStringList());
+        QCOMPARE(greyed({M::Multichannel, D::F32}), tone + real);
         const auto& entries = adjustmentBrushEntries();
         const int vibrance = adjustmentBrushEntryOf(K::Vibrance), grain = adjustmentBrushEntryOf(K::Grain), exposure = adjustmentBrushEntryOf(K::Exposure);
         // Le choix grisé : la première entrée proposée sert à sa place, sauf les trois cas où l'outil refuse

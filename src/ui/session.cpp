@@ -6857,7 +6857,9 @@ bool Session::canAdjustHidden(bool onMask) const
 int Session::newAdjustmentLayer(const img::Adjustment& adj, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
                                 bool commitNow)
 {
-    return newContentLayer([&adj](img::Layer& l) { l.adjustment = std::make_shared<const img::Adjustment>(adj); }, name, kindName, mode,
+    img::Adjustment made = adj;
+    img::assignGrainSeed(made);
+    return newContentLayer([&made](img::Layer& l) { l.adjustment = std::make_shared<const img::Adjustment>(made); }, name, kindName, mode,
                            opacityPercent, commitNow);
 }
 
@@ -6891,7 +6893,9 @@ bool Session::adjustmentBrushObject(std::optional<QPointF> point, QRect rect, co
         // Au-dessus du calque actif ; la sélection reste où elle est
         at = doc_.addLayer(name.toStdString());
         img::Layer& l = doc_.layer(at);
-        l.adjustment = std::make_shared<const img::Adjustment>(adj);
+        img::Adjustment made = adj;
+        img::assignGrainSeed(made);
+        l.adjustment = std::make_shared<const img::Adjustment>(made);
         l.mask = img::LayerMask(0);
         editingMask_ = true;
     }
@@ -8083,7 +8087,17 @@ void Session::commitFilterLayer(img::Document edited, bool created, const QStrin
 void Session::setLayerAdjustment(int i, const img::Adjustment& adj)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).adjustment) return;
-    doc_.layer(i).adjustment = std::make_shared<const img::Adjustment>(adj);
+    img::Adjustment next = adj;
+    const img::Adjustment& base = *doc_.layer(i).adjustment;
+    if (next.kind == img::Adjustment::Kind::Grain && next.grainAmount > 0 && next.grainSeed == 0) {
+        if (base.kind == next.kind && base.grainSeed != 0) next.grainSeed = base.grainSeed;
+        else if (base.kind != next.kind || base.grainAmount <= 0) {
+            int& seed = firstGrainSeeds_[doc_.layer(i).uid];
+            if (!seed) seed = img::nextGrainSeed();
+            next.grainSeed = seed;
+        }
+    }
+    doc_.layer(i).adjustment = std::make_shared<const img::Adjustment>(next);
     emit pixelsChanged(docRect());
 }
 
