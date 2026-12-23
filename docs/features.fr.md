@@ -244,6 +244,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Comme dans PhotoCraft, les commandes sans objet dans un mode ou une profondeur sont grisées
 - Profils ICC : Edition › Couleurs (`Ctrl+Maj+K`), Attribuer un profil, Convertir en profil ; questions à l'ouverture quand
   le profil manque ou diffère ; image affichée par le profil du document et celui de l'écran
+- Edition › Couleurs › Fondre le texte avec un gamma : adoucit les bords du texte avec un gamma (1,45, actif au départ)
 - Affichage › Couleurs non imprimables (`Ctrl+Maj+Y`) et Options d'aperçu 32 bits ; Fichier › Automatisation › Changement de
   mode conditionnel
 
@@ -1608,7 +1609,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Actions : enregistrement des commandes de menu et des réglages de leurs boîtes, des gestes des panneaux Calques,
   Couches, Tracés et Historique et de ceux des outils de sélection, recadrage, déplacement, remplissage, texte et
   transformation (Déformation, marionnette et perspective comprises), réglages de Remplissage d’après le contenu ;
-  traits de peinture en option (Permettre l’enregistrement d’outil) ; Insérer des tracés ; format et
+  transformations d’un tracé, dégradés modifiés sur l’image, œil des filtres dynamiques, Sélection rapide, Sélection
+  d’objet, options de fusion et remplissages avec script ; traits de peinture en option, avec leur durée (Permettre
+  l’enregistrement d’outil) ; Insérer des tracés ; format et
   emplacement gardés par Enregistrer sous et Exporter sous ; lecture (accélérée, pas à
   pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
   menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par

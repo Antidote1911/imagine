@@ -219,6 +219,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - As in PhotoCraft, commands that make no sense in a mode or depth are greyed out
 - ICC profiles: Edit › Color Settings (`Ctrl+Shift+K`), Assign Profile, Convert to Profile; questions about missing or
   mismatched profiles when opening; image shown through the profile of the document and of the screen
+- Edit › Color Settings › Blend Text Colors Using Gamma: smooths text edges with a gamma (1.45, on by default)
 - View › Gamut Warning (`Ctrl+Shift+Y`) and 32-bit Preview Options; File › Automate › Conditional Mode Change
 
 ## Rulers, guides, measuring and information
@@ -1472,7 +1473,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Actions panel: records menu commands with their dialog settings, gestures in the Layers, Channels, Paths and History
   panels, and the selection, crop, move, fill, type and transform tools (Warp, Puppet Warp and Perspective
-  Warp included), and the Content-Aware Fill settings; optionally records painting strokes (Allow Tool
+  Warp included), and the Content-Aware Fill settings; path transforms, on-canvas gradient edits,
+  Smart Filter visibility, Quick Selection, Object Selection, blending options and scripted fills; optionally records
+  painting strokes with their timing (Allow Tool
   Recording); Insert Path; Save As and Export As keep their format and location; plays actions back (accelerated, step by step, with a
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
   loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)

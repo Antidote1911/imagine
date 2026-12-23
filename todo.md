@@ -1153,7 +1153,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié
 - [ ] Libellés des menus à relire avec la version française de Photoshop
 - [x] Outil Déplacement : avec une sélection, les pixels déplacés restent flottants, série 187
-- [ ] Remplir : « Script » du motif fait, série 202 ; une action n'en retient que la commande, pas les réglages.
+- [ ] Remplir : « Script » du motif fait, série 202, réglages gardés par une action si le motif est dans la bibliothèque.
       Avec « Contenu pris en compte », pas de rotation, d'échelle ni de symétrie des sources
 - [ ] Éditeur de dégradé : type Bruit grisé, PhotoCraft ne l'a pas (Nouveau : le dégradé entre dans le premier groupe ; Importer et
       Exporter : fichiers .grd) ;
@@ -1180,8 +1180,9 @@ est terminée. Les écarts qui restent sont en section 7.
       indisponibles, comme dans PhotoCraft. Tonalité, Contraste et Couleur automatiques du menu Image restent disponibles
 - [ ] Mélangeur de couches par encres : son étape d'action s'écrit en évènement Photoshop, avec des clés déduites d'autres
       réglages, à vérifier dans Photoshop. En Lab, elle reste propre à Imagine
+- [x] Couleurs : « Fondre le texte avec un gamma » (1,45 au départ) ; l'aperçu d'un texte en cours de transformation ne l'a pas.
 - [ ] Gestion des couleurs : « Demander lors du collage » grisé ; Convertir en profil sans « Aplatir les objets
-      dynamiques » ; « Fondre le texte avec un gamma » absent ; profil de l'écran à choisir à la main (« Automatique » :
+      dynamiques » ; profil de l'écran à choisir à la main (« Automatique » :
       sRVB) ; Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent)
 - [x] Calques, compositions de calques et plans de travail vers fichiers. Les huit formats sont actifs,
       dont PNG-8 avec transparence et entrelacement et Targa 24 ou 32 bits.
@@ -1192,10 +1193,9 @@ est terminée. Les écarts qui restent sont en section 7.
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
       format de son fichier (celui d'Imagine s'il n'en a pas d'enregistrable), comme une copie, puis fermé.
 - [x] Panneau Actions : gestes des panneaux et des outils, Insérer des tracés, Enregistrer sous. Vérifications en série 182.
-- [ ] Panneau Actions : ne s'enregistrent pas la Déformation d'un tracé, les dégradés modifiés sur
-      l'image, l'œil des filtres dynamiques, Sélection rapide et Sélection d'objet, les options de fusion avancées ni les
-      modifications partielles d'un tracé. Un trait à l'aérographe ne garde pas sa durée. Les évènements écrits restent à
-      vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
+- [ ] Panneau Actions : ne s'enregistrent pas les modifications partielles d'un tracé, le clic sur un préréglage de dégradé, la
+      boîte Contenu du calque d'un dégradé, la transformation de la symétrie ni l'appui prolongé de la Forme d'historique
+      artistique. Les évènements écrits restent à vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
       PhotoCraft. Bibliothèques (Commandes, Cadres, Effets d'image…) grisées : PhotoCraft n'en a pas et les fichiers
       d'Adobe ne sont pas libres. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus,
       sans avertissement ; « Interrompre pour l'annotation audio » grisé (pas d'annotations audio)
@@ -6287,6 +6287,20 @@ la 0.37.0.
 - Non essayés : fenêtres à la vraie souris, sous Wayland et en échelle fractionnaire, calque déposé sur un onglet flottant ;
   `imagine-cli` comparé au vrai `photocraft-cli` ; pixels de ses sorties AVIF, JPEG XL, JPEG 2000, HDR et GIF.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (824 essais).
+
+**Série 208.** Gamma du texte, dernières étapes d'action, et PhotoCraft jusqu'à `c1f08eb017`.
+
+- Couleurs, « Fondre le texte avec un gamma » : 1,45, actif au départ, dans la fusion, les styles, le CMJN et l'export. Cinq
+  calques de texte pleine page (3000 × 2000) : 34 → 85 ms en 8 bits. Essais `testTextGamma`, `textGammaSetting`.
+- Actions : transformation d'un tracé, dégradés modifiés sur l'image, œil des filtres dynamiques, Sélection rapide et d'objet,
+  options de fusion, durée des traits, Remplir avec Script. Essai `ownGestureSteps`.
+- Ajuster à l'écran agrandit les petites images (#27039), dans la partie que laissent les barres et les règles, avec 11 pixels de
+  marge (#17924). La vue d'ensemble (H tenue) suit la même règle. Essai `fitOnScreenEnlarges`.
+- Sélection rapide : signe + ou − dans l'anneau, curseur de déplacement sur la sélection, Échap abandonne le trait (#28278). Essai
+  `quickSelectionCursor`.
+- Fermer une des deux vues d'un document (#28425) : déjà fait.
+- Écart : l'œil d'un filtre enregistre l'état choisi ; PhotoCraft enregistre une bascule.
+- Non essayés : `.atn` de ces étapes dans Photoshop, vitesse du gamma en 32 bits et en CMJN.
 
 ### PSD et PSB, ce qui reste
 
