@@ -14,6 +14,7 @@
 #include "icons.h"
 #include "imagedialogs.h"
 #include "layercolors.h"
+#include "optionsbar.h"
 #include "session.h"
 #include "smartlink.h"
 #include "textrender.h"
@@ -1347,6 +1348,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (session_) session_->commitLayerFillOpacity();
     });
     rebuild();
+    widenFields(this);
 }
 
 // L'œil d'un filtre dynamique, ou de tous (−1), dans une action

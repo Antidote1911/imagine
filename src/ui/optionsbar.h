@@ -32,6 +32,9 @@ class Session;
 QIcon gradientStyleIcon(img::GradientType type, QSize size);
 QIcon artboardBackgroundIcon(const img::Artboard& shown);
 
+// Les champs ont la largeur de PhotoCraft, élargie quand la police du système y couperait la plus longue de leurs valeurs
+void widenFields(QWidget* page);
+
 class OptionsBar : public QToolBar {
     Q_OBJECT
 public:

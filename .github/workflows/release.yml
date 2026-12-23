@@ -62,10 +62,13 @@ jobs:
           export APPIMAGE_EXTRACT_AND_RUN=1 QMAKE="$QT_ROOT_DIR/bin/qmake" EXTRA_QT_MODULES="svg;waylandclient" LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
           # imagine-cli tourne sans écran ; sans les modules Wayland, le programme passerait par XWayland
           export EXTRA_PLATFORM_PLUGINS="libqoffscreen.so;libqwayland-egl.so;libqwayland-generic.so"
-          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage --custom-apprun packaging/linux/AppRun \
+          # linuxdeploy-plugin-qt oublie ces modules : sans eux, pas d'OpenGL sous Wayland
+          mkdir -p AppDir/usr/plugins/wayland-graphics-integration-client
+          cp "$QT_ROOT_DIR"/plugins/wayland-graphics-integration-client/{libqt-plugin-wayland-egl,libdmabuf-server,libdrm-egl-server}.so AppDir/usr/plugins/wayland-graphics-integration-client/
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client --plugin qt --output appimage --custom-apprun packaging/linux/AppRun \
             --desktop-file AppDir/usr/share/applications/io.github.antidote1911.Imagine.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/io.github.antidote1911.Imagine.png
-          for plugin in platforms/libqwayland-generic.so platforms/libqwayland-egl.so wayland-shell-integration/libxdg-shell.so; do test -s "AppDir/usr/plugins/$plugin"; done
+          for plugin in platforms/libqwayland-generic.so platforms/libqwayland-egl.so wayland-shell-integration/libxdg-shell.so wayland-graphics-integration-client/libqt-plugin-wayland-egl.so; do test -s "AppDir/usr/plugins/$plugin"; done
           mkdir -p dist
           mv Imagine*.AppImage "dist/Imagine-$VERSION-linux-x86_64.AppImage"
           # La ligne de commande, par un lien vers l'AppImage

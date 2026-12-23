@@ -67,6 +67,34 @@
 
 #include <cmath>
 
+void widenFields(QWidget* page)
+{
+    for (auto* s : page->findChildren<QAbstractSpinBox*>()) {
+        auto* edit = s->findChild<QLineEdit*>();
+        if (!edit || s->minimumWidth() != s->maximumWidth()) continue;
+        s->ensurePolished();
+        edit->ensurePolished();
+        const QFontMetrics metrics = edit->fontMetrics();
+        int need = metrics.horizontalAdvance(edit->text());
+        const auto bound = [&](const QString& text) { need = std::max(need, metrics.horizontalAdvance(text)); };
+        if (const auto* q = qobject_cast<QSpinBox*>(s))
+            for (const int v : {q->minimum(), q->maximum()}) bound(q->prefix() + QString::number(v) + q->suffix());
+        if (const auto* q = qobject_cast<QDoubleSpinBox*>(s))
+            for (const double v : {q->minimum(), q->maximum()}) bound(q->prefix() + QString::number(v, 'f', q->decimals()) + q->suffix());
+        QStyleOptionSpinBox box;
+        box.initFrom(s);
+        box.rect = QRect(0, 0, s->minimumWidth(), s->sizeHint().height());
+        box.subControls = QStyle::SC_All;
+        box.frame = true;
+        box.buttonSymbols = s->buttonSymbols();
+        QStyleOptionFrame line;
+        line.initFrom(edit);
+        line.rect = QRect(QPoint(0, 0), s->style()->subControlRect(QStyle::CC_SpinBox, &box, QStyle::SC_SpinBoxEditField, s).size());
+        const int room = edit->style()->subElementRect(QStyle::SE_LineEditContents, &line, edit).width() - 4; // marges du texte dans QLineEdit
+        if (need > room) s->setFixedWidth(s->minimumWidth() + need - room);
+    }
+}
+
 namespace {
 
 // Liste des polices comme celle de Photoshop : le nom de la famille dans la police de l'interface, puis « Exemple »
@@ -180,35 +208,6 @@ QSpinBox* percent(int value, bool enabled = true)
     s->setEnabled(enabled);
     s->setFixedWidth(64);
     return s;
-}
-
-// Les champs ont la largeur de PhotoCraft, élargie quand la police du système y couperait la plus longue de leurs valeurs
-void widenFields(QWidget* page)
-{
-    for (auto* s : page->findChildren<QAbstractSpinBox*>()) {
-        auto* edit = s->findChild<QLineEdit*>();
-        if (!edit || s->minimumWidth() != s->maximumWidth()) continue;
-        s->ensurePolished();
-        edit->ensurePolished();
-        const QFontMetrics metrics = edit->fontMetrics();
-        int need = metrics.horizontalAdvance(edit->text());
-        const auto bound = [&](const QString& text) { need = std::max(need, metrics.horizontalAdvance(text)); };
-        if (const auto* q = qobject_cast<QSpinBox*>(s))
-            for (const int v : {q->minimum(), q->maximum()}) bound(q->prefix() + QString::number(v) + q->suffix());
-        if (const auto* q = qobject_cast<QDoubleSpinBox*>(s))
-            for (const double v : {q->minimum(), q->maximum()}) bound(q->prefix() + QString::number(v, 'f', q->decimals()) + q->suffix());
-        QStyleOptionSpinBox box;
-        box.initFrom(s);
-        box.rect = QRect(0, 0, s->minimumWidth(), s->sizeHint().height());
-        box.subControls = QStyle::SC_All;
-        box.frame = true;
-        box.buttonSymbols = s->buttonSymbols();
-        QStyleOptionFrame line;
-        line.initFrom(edit);
-        line.rect = QRect(QPoint(0, 0), s->style()->subControlRect(QStyle::CC_SpinBox, &box, QStyle::SC_SpinBoxEditField, s).size());
-        const int room = edit->style()->subElementRect(QStyle::SE_LineEditContents, &line, edit).width() - 4; // marges du texte dans QLineEdit
-        if (need > room) s->setFixedWidth(s->minimumWidth() + need - room);
-    }
 }
 
 QComboBox* fixedCombo(const QStringList& items)

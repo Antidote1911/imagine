@@ -26960,6 +26960,18 @@ private slots:
                 if (edit->fontMetrics().horizontalAdvance(text) > room) cut << QStringLiteral("%1 %2 %3 > %4").arg(toolName(t), s->objectName(), text).arg(room);
             }
         }
+        // Opacité et Fond du panneau Calques
+        auto* layers = w.findChild<LayersPanel*>();
+        QVERIFY(layers);
+        for (auto* s : layers->findChildren<QSpinBox*>()) {
+            auto* edit = s->findChild<QLineEdit*>();
+            if (!s->isVisibleTo(layers) || !edit) continue;
+            QStyleOptionFrame option;
+            option.initFrom(edit);
+            const int room = edit->style()->subElementRect(QStyle::SE_LineEditContents, &option, edit).width() - 4;
+            ++fields;
+            if (edit->fontMetrics().horizontalAdvance(QStringLiteral("100 %")) > room) cut << QStringLiteral("Calques %1 > %2").arg(s->objectName()).arg(room);
+        }
         QVERIFY(fields > 8);
         QVERIFY2(cut.isEmpty(), qPrintable(cut.join(QLatin1Char('\n'))));
     }
