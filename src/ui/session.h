@@ -436,14 +436,15 @@ public:
     // Fichier › Scripts : rend le nombre de calques supprimés ou de masques aplatis (rien : pas d'état d'historique)
     int deleteEmptyLayers();
     int flattenAllMasks();
-    void setMaskEnabled(bool on);
+    // layer : un autre calque que le calque actif, qui reste choisi (Maj + clic sur une vignette, clic sur un lien)
+    void setMaskEnabled(bool on, int layer = -1);
     void resetMask(); // le masque du calque actif tout blanc, ses réglages gardés
     // Panneau Propriétés : densité (0 à 1) et contour progressif (px) du masque du calque actif. Sans validation,
     // l'aspect change seulement (glisser d'un curseur) ; commitMaskEdit() fait l'état d'historique.
     bool setMaskProperties(float density, float feather, bool validate);
     void commitMaskEdit();
     bool setVectorMaskProperties(float density, float feather, bool validate); // même chose, masque vectoriel
-    void setMaskLinked(bool on);
+    void setMaskLinked(bool on, int layer = -1);
     // Un calque de réglage n'a pas de pixels : son masque est toujours la cible
     bool editingMask() const { return alphaTarget() < 0 && (((editingMask_ || activeIsAdjustment()) && hasMask()) || editingFilterMask()); }
     // Masque filtrant (filtres dynamiques) de l'objet dynamique actif, cible des outils et des filtres
@@ -522,7 +523,7 @@ public:
     // Calques de réglage : création au-dessus du calque actif (masque d'après la sélection, qui est retirée, ou
     // blanc), un seul état d'historique ; réglage changé en direct (sans état) pendant sa boîte
     int newAdjustmentLayer(const img::Adjustment& adj, const QString& name, const QString& kindName,
-                           img::BlendMode mode = img::BlendMode::Normal, int opacityPercent = 100, bool commitNow = true);
+                           img::BlendMode mode = img::BlendMode::Normal, int opacityPercent = 100, bool commitNow = true, bool byPath = false);
     void setLayerAdjustment(int i, const img::Adjustment& adj);
     void commitFilterLayer(img::Document edited, bool created, const QString& label);
     // Outil Pinceau de réglage (règles de PhotoCraft) : le calque de réglage qu'un trait crée au-dessus du calque actif,
@@ -580,10 +581,11 @@ public:
     // Sans commitNow, l'état « Nouveau calque … » est gardé par commit() après la boîte, ou abandonné par revert()
     int fillBehind(const std::array<float, 3>& color, const QString& name);
     int newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode = img::BlendMode::Normal,
-                     int opacityPercent = 100, bool commitNow = true);
-    // content pose le contenu, l'écrêtage ou la couleur d'étiquette du calque créé
+                     int opacityPercent = 100, bool commitNow = true, bool byPath = false);
+    // content pose le contenu, l'écrêtage ou la couleur d'étiquette du calque créé ; byPath : le tracé de travail ou enregistré
+    // choisi dans le panneau Tracés devient son masque vectoriel (PhotoCraft, takes_path_mask)
     int newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
-                        int opacityPercent, bool commitNow);
+                        int opacityPercent, bool commitNow, bool byPath = false);
     void setLayerFill(int i, const img::FillContent& fill);
     // La ligne, les Propriétés et la barre contextuelle partagent le même arrêt, hors historique.
     struct GradientStop {
@@ -615,6 +617,9 @@ public:
     // Le masque vectoriel du calque actif est visé seul (sa vignette du panneau Calques), pas une forme, dont le tracé est le contenu
     bool editingVectorMask() const;
     void setEditingVectorMask(bool on);
+    // Le masque vectoriel d'un calque de remplissage ou de réglage tout juste créé est visé, mais Propriétés montre encore son
+    // contenu, jusqu'à ce que sa vignette soit choisie (PhotoCraft #3369)
+    bool vectorMaskShown() const { return editingVectorMask() && vectorMaskTarget_ != contentsShown_; }
     // Affichage du masque de fusion du calque actif (Photoshop) : 0 l'image, 1 le masque seul en gris (Alt + clic sur
     // sa vignette ; il devient la cible), 2 en surimpression (touche « \ »). Revient à l'image en changeant de calque.
     int maskView() const { return doc_.activeLayer() && doc_.activeLayer()->mask ? doc_.maskView : 0; }
@@ -646,6 +651,7 @@ public:
     img::TextContent docText(img::TextContent t, const img::TextContent* before = nullptr) const;
     // Ctrl + clic sur une vignette : la sélection devient la transparence du calque i, ou son masque.
     void selectFromLayer(int i, bool fromMask, img::Mask::Op op = img::Mask::Op::Replace);
+    void selectFromVectorMask(int i, img::Mask::Op op = img::Mask::Op::Replace); // sa forme seule, même désactivé (PhotoCraft)
 
     // Sélection. combineSelection() applique une forme tracée par un outil, selon le mode de l'outil.
     void combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label);
@@ -784,8 +790,8 @@ public:
     // Calque › Masque vectoriel : 0 Tout faire apparaître, 1 Tout masquer, 2 Tracé sélectionné
     bool addVectorMask(int kind);
     void deleteVectorMask();
-    void setVectorMaskEnabled(bool on);
-    void setVectorMaskLinked(bool on);
+    void setVectorMaskEnabled(bool on, int layer = -1);
+    void setVectorMaskLinked(bool on, int layer = -1);
     // Calque › Pixellisation › Forme, Fond, Masque vectoriel
     enum class RasterizePart { Shape, Fill, VectorMask, Text, SmartObject };
     bool rasterizePart(RasterizePart part);
@@ -1072,6 +1078,7 @@ public:
     void resizeImage(int width, int height, img::Resample method, double resolution = 0, bool scaleStyles = true); // resolution 0 : inchangée
     void turn(img::Turn turn);      // tout le document
     void turnVectorMask(img::Turn turn);
+    img::Layer* layerOrActive(int i); // i < 0 : le calque actif
     bool movesVectorMask() const { return editingVectorMask() && !doc_.activeLayer()->vmask->linked; } // délié et visé, il se déplace seul
     void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
     // Cadre du calque de texte actif, seul choisi et sans sélection ni masque ; rien : le cadre de ses pixels
@@ -1395,6 +1402,7 @@ private:
     int groupCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
+    uint64_t contentsShown_ = 0;    // le calque de vectorMaskShown()
     uint64_t vectorMaskTarget_ = 0; // le calque dont le masque vectoriel est visé ; 0 : aucun
     // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)
     std::map<uint64_t, std::string> typedNames_;

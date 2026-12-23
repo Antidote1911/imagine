@@ -27513,6 +27513,10 @@ Do you want to continue?</translation>
         <source>La zone de travail de ce document ne peut pas assez grandir pour contenir les plans de travail copiés.</source>
         <translation>This document&apos;s canvas can&apos;t grow enough to hold the copied artboards.</translation>
     </message>
+    <message>
+        <source>Modification de la sélection</source>
+        <translation>Selection Change</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

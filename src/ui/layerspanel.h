@@ -46,7 +46,7 @@ public:
     void editActiveName();
 
     // Ce qu'un clic sur une vignette demande (voir plus haut).
-    enum class Click { LayerThumb, MaskThumb, VectorMaskThumb, VectorMaskProperties, MaskToggle, Link, SelectPixels, SelectMask, Expand, ExpandAll, Toggle, Range,
+    enum class Click { LayerThumb, MaskThumb, VectorMaskThumb, VectorMaskProperties, MaskToggle, VectorMaskToggle, Link, VectorMaskLink, SelectPixels, SelectMask, SelectVectorMask, Expand, ExpandAll, Toggle, Range,
                        Unlock,      // clic sur le cadenas de l'arrière-plan : il devient « Calque 0 »
                        FromBackground, // double-clic sur l'arrière-plan : boîte « Nouveau calque »
                        EditAdjustment, // double-clic sur la vignette d'un calque de réglage
@@ -146,7 +146,7 @@ private:
     };
     DropTarget dropTarget(QPoint pos) const;
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
-    void clicked(int row, Click what);
+    void clicked(int row, Click what, Qt::KeyboardModifiers mods = {});
     void deleteTarget();
     void target(int layer);
 

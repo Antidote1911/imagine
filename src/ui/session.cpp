@@ -6848,6 +6848,7 @@ void Session::setEditingVectorMask(bool on)
     if (on == editingVectorMask()) return;
     if (on) setEditingMask(false);
     vectorMaskTarget_ = on ? l->uid : 0;
+    contentsShown_ = 0;
     // Son tracé est montré avec lui, et quitte la vue avec lui (PhotoCraft #16783)
     if (on) setActivePath(kLayerPath);
     else if (doc_.activePath == kLayerPath) setActivePath(-1);
@@ -7028,9 +7029,14 @@ void Session::applyMask()
     commit(tr("Appliquer le masque de fusion"));
 }
 
-void Session::setMaskEnabled(bool on)
+img::Layer* Session::layerOrActive(int i)
 {
-    img::Layer* layer = doc_.activeLayer();
+    return i < 0 ? doc_.activeLayer() : i < doc_.layerCount() ? &doc_.layer(i) : nullptr;
+}
+
+void Session::setMaskEnabled(bool on, int at)
+{
+    img::Layer* layer = layerOrActive(at);
     if (!layer || !layer->mask || layer->mask->enabled == on) return;
     const auto anchor = img::patternAnchor(*layer, doc_.bounds());
     layer->mask->enabled = on;
@@ -7101,9 +7107,9 @@ void Session::commitMaskEdit()
     commit(vectorMaskEdit_ ? tr("Modifier le masque vectoriel") : tr("Modifier le masque de fusion"));
 }
 
-void Session::setMaskLinked(bool on)
+void Session::setMaskLinked(bool on, int at)
 {
-    img::Layer* layer = doc_.activeLayer();
+    img::Layer* layer = layerOrActive(at);
     if (!layer || !layer->mask || layer->mask->linked == on) return;
     layer->mask->linked = on;
     emit layersChanged();
@@ -7125,6 +7131,20 @@ void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op)
         return;
     }
     setSelection(std::move(m), tr("Récupérer la sélection"));
+}
+
+void Session::selectFromVectorMask(int i, img::Mask::Op op)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).vmask) return;
+    img::VectorMask shape = *doc_.layer(i).vmask;
+    shape.enabled = true;
+    shape.density = 1;
+    shape.feather = 0;
+    const std::vector<uint8_t> v = img::vectorMaskCoverage(shape, doc_.bounds(), doc_.bounds());
+    img::Mask m = img::Mask::fromBytes(doc_.width(), doc_.height(), v.data(), doc_.width());
+    if (op != img::Mask::Op::Replace) combineSelection(m, op, tr("Modification de la sélection"));
+    else if (m.empty()) deselect();
+    else setSelection(std::move(m), tr("Modification de la sélection"));
 }
 
 // ---------------------------------------------------------------- verrous
@@ -7149,12 +7169,12 @@ bool Session::canAdjustHidden(bool onMask) const
 }
 
 int Session::newAdjustmentLayer(const img::Adjustment& adj, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
-                                bool commitNow)
+                                bool commitNow, bool byPath)
 {
     img::Adjustment made = adj;
     img::assignGrainSeed(made);
     return newContentLayer([&made](img::Layer& l) { l.adjustment = std::make_shared<const img::Adjustment>(made); }, name, kindName, mode,
-                           opacityPercent, commitNow);
+                           opacityPercent, commitNow, byPath);
 }
 
 int Session::newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName)
@@ -7459,10 +7479,10 @@ int Session::fillBehind(const std::array<float, 3>& rgb, const QString& name)
 }
 
 int Session::newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
-                          bool commitNow)
+                          bool commitNow, bool byPath)
 {
     return newContentLayer([&fill](img::Layer& l) { l.fill = std::make_shared<const img::FillContent>(fill); }, name, kindName, mode, opacityPercent,
-                           commitNow);
+                           commitNow, byPath);
 }
 
 bool Session::toggleClipping()
@@ -7600,6 +7620,7 @@ bool Session::addVectorMask(int kind)
     // Le nouveau masque devient la cible ; celui d'un tracé devient aussi le tracé choisi (PhotoCraft #4728)
     editingMask_ = false;
     vectorMaskTarget_ = l->uid;
+    contentsShown_ = 0;
     if (kind == 2) doc_.activePath = kLayerPath;
     emit layersChanged();
     emit pathsChanged();
@@ -7621,9 +7642,9 @@ void Session::deleteVectorMask()
     commit(tr("Supprimer le masque vectoriel"));
 }
 
-void Session::setVectorMaskEnabled(bool on)
+void Session::setVectorMaskEnabled(bool on, int at)
 {
-    img::Layer* l = doc_.activeLayer();
+    img::Layer* l = layerOrActive(at);
     if (!l || !l->vmask || l->vmask->enabled == on) return;
     l->vmask->enabled = on;
     emit layersChanged();
@@ -7631,9 +7652,9 @@ void Session::setVectorMaskEnabled(bool on)
     commit(on ? tr("Activer le masque vectoriel") : tr("Désactiver le masque vectoriel"));
 }
 
-void Session::setVectorMaskLinked(bool on)
+void Session::setVectorMaskLinked(bool on, int at)
 {
-    img::Layer* l = doc_.activeLayer();
+    img::Layer* l = layerOrActive(at);
     if (!l || !l->vmask || l->vmask->linked == on) return;
     l->vmask->linked = on;
     emit layersChanged();
@@ -7734,7 +7755,7 @@ void Session::setLayerFill(int i, const img::FillContent& fill)
 // Nouveau calque de réglage ou de remplissage, au-dessus du calque actif, avec son masque (la sélection, qui est
 // retirée comme dans Photoshop, sinon blanc selon les options du panneau) ; un seul état d'historique
 int Session::newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
-                             int opacityPercent, bool commitNow)
+                             int opacityPercent, bool commitNow, bool byPath)
 {
     beforeTargetChange();
     const int at = doc_.addLayer(name.toStdString());
@@ -7742,7 +7763,13 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
     content(l);
     l.blend = mode;
     l.opacity = static_cast<uint8_t>(std::clamp<long>(std::lround(opacityPercent * 2.55), 0, 255));
-    if (doc_.hasSelection()) {
+    const bool outlined = byPath && doc_.activePath >= 0;
+    if (outlined) {
+        // Le tracé choisi devient le masque vectoriel, sans masque de fusion ; la sélection reste. Le tracé du calque est alors le
+        // tracé choisi : le remplissage suivant n'est pas masqué par le même (PhotoCraft #1419)
+        l.vmask = img::VectorMask{*pathAt(doc_.activePath)};
+        doc_.activePath = kLayerPath;
+    } else if (doc_.hasSelection()) {
         // Comme dans Photoshop : la sélection devient le masque et elle est retirée
         l.mask = img::maskFromSelection(doc_.selection(), true);
         lastSelection_ = doc_.selection();
@@ -7751,7 +7778,11 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
     } else if (!l.fill || defaultFillMasks()) {
         l.mask = img::LayerMask(255);
     }
-    editingMask_ = activeIsAdjustment();
+    editingMask_ = activeIsAdjustment() && hasMask();
+    if (outlined) {
+        vectorMaskTarget_ = contentsShown_ = l.uid;
+        emit pathsChanged();
+    }
     emit layersChanged();
     emit pixelsChanged(docRect());
     if (commitNow) commit(tr("Nouveau calque %1").arg(kindName));

@@ -57,7 +57,7 @@ constexpr auto kMaskMime = "application/x-imagine-layer-mask";
 constexpr int kLayerUidRole = Qt::UserRole;
 constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap), absente sans masque
-constexpr int kMaskStateRole = Qt::UserRole + 3; // bits : 1 activé, 2 lié, 4 cible
+constexpr int kMaskStateRole = Qt::UserRole + 3; // bits : 1 activé, 2 lié, 4 cible ; 8 et 16 : masque vectoriel activé, lié
 constexpr int kLinkWidth = 12;
 constexpr uint8_t kLockBits[] = {img::LockTransparency, img::LockPixels, img::LockPosition, img::LockAutoNest, img::LockAll};
 constexpr int kLockRole = Qt::UserRole + 4; // bits de img::Lock
@@ -321,9 +321,10 @@ void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, i
 
 class LayerDelegate : public QStyledItemDelegate {
 public:
-    using Clicked = std::function<void(int row, LayersPanel::Click)>;
+    using Clicked = std::function<void(int row, LayersPanel::Click, Qt::KeyboardModifiers)>;
     LayerDelegate(QObject* parent, Clicked clicked) : QStyledItemDelegate(parent), clicked_(std::move(clicked)) {}
 
+    QRect hoveredLink; // la place du chaînon sous le pointeur
     static bool hasMask(const QModelIndex& index) { return !index.data(kMaskRole).isNull(); }
 
     // Le cadenas de l'arrière-plan est partiel : son info-bulle le dit (PhotoCraft #6740)
@@ -383,6 +384,12 @@ public:
         const QRect b = hasMask(index) ? maskBox(row, index) : layerBox(row, index);
         return {b.right() + 1 + kLinkWidth, row.top() + 3, cellWidth(index, kVMaskRole), row.height() - 6};
     }
+    // Le chaînon devant la vignette d'un masque ; délié, il n'est montré qu'au survol (PhotoCraft #16788)
+    static QRect linkBox(const QRect& row, const QModelIndex& index, bool vector)
+    {
+        const QRect b = vector ? vectorMaskBox(row, index) : maskBox(row, index);
+        return {b.left() - kLinkWidth, row.top(), kLinkWidth, row.height()};
+    }
     static QRect lockBox(const QRect& row) { return {row.right() - kLockWidth, row.top(), kLockWidth, row.height()}; }
     // « fx » et son triangle, devant le cadenas
     static QRect fxBox(const QRect& row) { return {row.right() - kLockWidth - kFxWidth, row.top(), kFxWidth, row.height()}; }
@@ -428,6 +435,19 @@ public:
         p->setPen(target && selected ? Qt::white : QColor(30, 30, 30));
         p->drawRect(r.adjusted(-1, -1, 0, 0));
         if (target && selected) p->drawRect(r.adjusted(-3, -3, 2, 2));
+    }
+
+    void drawLink(QPainter* p, const QRect& row, const QModelIndex& index, bool vector, bool linked) const
+    {
+        const QRect at = linkBox(row, index, vector);
+        if (linked || at == hoveredLink) p->drawPixmap(at.left() + 1, row.center().y() - 5, icons::pixmap(QStringLiteral("link"), 10, QColor(0xd2, 0xd2, 0xd6)));
+    }
+
+    static void crossOut(QPainter* p, const QRect& box) // masque désactivé : croix rouge
+    {
+        p->setPen(QPen(QColor(0xe0, 0x30, 0x30), 2));
+        p->drawLine(box.topLeft() + QPoint(4, 4), box.bottomRight() - QPoint(4, 4));
+        p->drawLine(box.topRight() + QPoint(-4, 4), box.bottomLeft() + QPoint(4, -4));
     }
 
     static void maskBadge(QPainter* p, const QRect& box, const QModelIndex& index, bool vector)
@@ -619,21 +639,17 @@ public:
         if (mask) {
             const QRect box = maskBox(r, index);
             drawThumb(p, box, index.data(kMaskRole).value<QPixmap>(), state & 4, selected);
-            if (state & 2) // chaînon entre les deux vignettes : masque lié
-                p->drawPixmap(box.left() - kLinkWidth + 1, r.center().y() - 5, icons::pixmap(QStringLiteral("link"), 10, QColor(0xd2, 0xd2, 0xd6)));
-            if (!(state & 1)) { // masque désactivé : croix rouge
-                p->setPen(QPen(QColor(0xe0, 0x30, 0x30), 2));
-                p->drawLine(box.topLeft() + QPoint(4, 4), box.bottomRight() - QPoint(4, 4));
-                p->drawLine(box.topRight() + QPoint(-4, 4), box.bottomLeft() + QPoint(4, -4));
-            }
+            drawLink(p, r, index, false, state & 2); // chaînon entre les deux vignettes : masque lié
+            if (!(state & 1)) crossOut(p, box);
             maskBadge(p, box, index, false);
         }
 
         if (hasVectorMask(index)) {
             const QRect box = vectorMaskBox(r, index);
             drawThumb(p, box, index.data(kVMaskRole).value<QPixmap>(), index.data(kVMaskTargetRole).toBool(), selected);
+            if (!(state & 8)) crossOut(p, box);
             maskBadge(p, box, index, true);
-            p->drawPixmap(box.left() - kLinkWidth + 1, r.center().y() - 5, icons::pixmap(QStringLiteral("link"), 10, QColor(0xd2, 0xd2, 0xd6)));
+            drawLink(p, r, index, true, state & 16);
         }
 
         // Chaînon des calques liés, à gauche du cadenas (montré quand un calque de leur lien est sélectionné)
@@ -673,7 +689,7 @@ public:
         if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) {
             auto* me = static_cast<QMouseEvent*>(e);
             if (me->button() == Qt::RightButton && me->position().x() < opt.rect.left() + kEyeWidth && !isEffect(index)) {
-                if (e->type() == QEvent::MouseButtonPress) clicked_(index.row(), LayersPanel::Click::ColorMenu);
+                if (e->type() == QEvent::MouseButtonPress) clicked_(index.row(), LayersPanel::Click::ColorMenu, me->modifiers());
                 return true;
             }
             if (me->button() == Qt::RightButton) return true; // le menu du clic droit choisit lui-même le calque
@@ -709,7 +725,7 @@ public:
             } else if (alt && e->type() == QEvent::MouseButtonPress && (pos.y() >= r.bottom() - 4 || (pos.y() <= r.top() + 3 && index.row() > 0))) {
                 // Alt + clic sur la ligne entre deux calques (Photoshop) : le calque du dessus est écrêté sur
                 // celui du dessous, ou libéré
-                clicked_(pos.y() >= r.bottom() - 4 ? index.row() : index.row() - 1, LayersPanel::Click::ToggleClip);
+                clicked_(pos.y() >= r.bottom() - 4 ? index.row() : index.row() - 1, LayersPanel::Click::ToggleClip, me->modifiers());
                 return true;
             } else if (background && lockBox(r).contains(pos)) {
                 what = LayersPanel::Click::Unlock;
@@ -725,13 +741,21 @@ public:
                 what = LayersPanel::Click::EditAdjustment;
             } else if (!isGroup(index) && layerBox(r, index).contains(pos)) {
                 what = ctrl ? LayersPanel::Click::SelectPixels : shift ? LayersPanel::Click::Range : LayersPanel::Click::LayerThumb;
+            } else if (ctrl && isFrame(index) && frameBox(r, index, false).contains(pos)) {
+                what = LayersPanel::Click::SelectVectorMask; // la forme du cadre
             } else if (hasMask(index) && maskBox(r, index).contains(pos)) {
-                if (alt) what = shift ? LayersPanel::Click::MaskOverlay : LayersPanel::Click::MaskAlone;
+                if (alt && !ctrl) what = shift ? LayersPanel::Click::MaskOverlay : LayersPanel::Click::MaskAlone;
                 else what = ctrl ? LayersPanel::Click::SelectMask : shift ? LayersPanel::Click::MaskToggle : LayersPanel::Click::MaskThumb;
-            } else if (hasVectorMask(index) && vectorMaskBox(r, index).contains(pos) && !ctrl && !shift && !alt) {
-                what = dbl ? LayersPanel::Click::VectorMaskProperties : LayersPanel::Click::VectorMaskThumb; // double-clic : le panneau Propriétés
-            } else if (hasMask(index) && pos.x() >= layerBox(r, index).right() && pos.x() < maskBox(r, index).left()) {
+            } else if (hasVectorMask(index) && vectorMaskBox(r, index).contains(pos)) {
+                // Alt n'a pas de vue pour ce masque : c'est un simple clic (PhotoCraft #19600). Double-clic : le panneau Propriétés
+                what = ctrl            ? LayersPanel::Click::SelectVectorMask
+                       : shift && !alt ? LayersPanel::Click::VectorMaskToggle
+                       : dbl           ? LayersPanel::Click::VectorMaskProperties
+                                       : LayersPanel::Click::VectorMaskThumb;
+            } else if (hasMask(index) && linkBox(r, index, false).contains(pos)) {
                 what = LayersPanel::Click::Link;
+            } else if (hasVectorMask(index) && linkBox(r, index, true).contains(pos)) {
+                what = LayersPanel::Click::VectorMaskLink;
             } else if (ctrl || shift) { // reste de la ligne : sélection de plusieurs calques
                 what = ctrl ? LayersPanel::Click::Toggle : LayersPanel::Click::Range;
             } else if (isGroup(index) && layerBox(r, index).contains(pos)) {
@@ -740,7 +764,7 @@ public:
             if (what) {
                 using C = LayersPanel::Click;
                 if (e->type() == QEvent::MouseButtonPress || *what == C::FromBackground || *what == C::EditAdjustment || *what == C::Style || *what == C::EditText || *what == C::EditContents || *what == C::VectorMaskProperties)
-                    clicked_(index.row(), *what);
+                    clicked_(index.row(), *what, me->modifiers());
                 // La liste ne change pas sa ligne courante quand le clic sélectionne plusieurs calques ou ouvre un groupe
                 return e->type() == QEvent::MouseButtonDblClick || (*what != C::LayerThumb);
             }
@@ -1103,9 +1127,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     layers->emptyMessage = tr("Aucun calque ne correspond au filtre.");
     list_ = layers;
     // Les actions des vignettes passent après le changement de calque actif que le clic provoque
-    list_->setItemDelegate(new LayerDelegate(list_, [this, layers](int row, Click what) {
+    list_->setItemDelegate(new LayerDelegate(list_, [this, layers](int row, Click what, Qt::KeyboardModifiers mods) {
         if (what == Click::LayerThumb) layers->layerThumb = row;
-        else QTimer::singleShot(0, this, [this, row, what] { clicked(row, what); });
+        else QTimer::singleShot(0, this, [this, row, what, mods] { clicked(row, what, mods); });
     }));
     list_->setEditTriggers(QAbstractItemView::DoubleClicked);
     list_->setDragDropMode(QAbstractItemView::InternalMove);
@@ -1657,6 +1681,21 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
     const QEvent::Type t = event->type();
     if (watched == list_->viewport()) {
         if (t == QEvent::Leave) emit layerHovered(-1);
+        if (t == QEvent::Leave || t == QEvent::MouseMove) {
+            auto* delegate = static_cast<LayerDelegate*>(list_->itemDelegate());
+            QRect link;
+            if (t == QEvent::MouseMove) {
+                const QPoint pos = static_cast<QMouseEvent*>(event)->position().toPoint();
+                const QModelIndex index = list_->indexAt(pos);
+                for (const bool vector : {false, true})
+                    if (index.isValid() && (vector ? LayerDelegate::hasVectorMask(index) : LayerDelegate::hasMask(index)))
+                        if (const QRect at = LayerDelegate::linkBox(list_->visualRect(index), index, vector); at.contains(pos)) link = at;
+            }
+            if (link != delegate->hoveredLink) {
+                list_->viewport()->update(link);
+                list_->viewport()->update(std::exchange(delegate->hoveredLink, link));
+            }
+        }
         // Un clic dans l'espace vide sous les calques les désélectionne tous (PhotoCraft)
         if (t == QEvent::MouseButtonPress && session_)
             if (const auto* m = static_cast<QMouseEvent*>(event); m->button() == Qt::LeftButton && !list_->indexAt(m->position().toPoint()).isValid()) {
@@ -2112,10 +2151,13 @@ void LayersPanel::rebuild()
         item->setData(kMaskBadgeRole, maskBadges_ && thumbnailSize_ != ThumbnailSize::None);
         rowThumbnails(item, doc, i, thumbnailSide(thumbnailSize_), clipThumbnails_);
         if (l.frame) item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
+        int maskState = 0;
         if (l.mask) {
             const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask() && !session_->editingVectorMask();
-            item->setData(kMaskStateRole, (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0));
+            maskState = (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0);
         }
+        if (l.vmask) maskState |= (l.vmask->enabled ? 8 : 0) | (l.vmask->linked ? 16 : 0);
+        item->setData(kMaskStateRole, maskState);
         item->setData(kVMaskTargetRole, i == doc.activeOrNone() && session_->editingVectorMask());
         if (filtered && listOpen) { // « Filtres dynamiques » (masque filtrant), puis les filtres, le dernier en haut
             const img::SmartObject& sm = *l.smart;
@@ -2283,19 +2325,46 @@ void LayersPanel::collapseEffects(const img::Document& doc)
         if ((l.style && !l.style->items.empty()) || (l.smart && !l.smart->filters.empty())) fxClosed_.insert(l.uid);
 }
 
-void LayersPanel::clicked(int row, Click what)
+void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
 {
     if (!session_ || row < 0 || row >= list_->count()) return;
     const int i = layerIndexOfRow(row);
-    if (what == Click::SelectPixels || what == Click::SelectMask) {
-        session_->selectFromLayer(i, what == Click::SelectMask);
+    if (what == Click::SelectPixels || what == Click::SelectMask || what == Click::SelectVectorMask) {
+        // Ctrl + clic : nouvelle sélection ; Maj l'ajoute, Alt la soustrait, les deux gardent l'intersection
+        const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
+                                 : (mods & Qt::ShiftModifier)                           ? img::Mask::Op::Add
+                                 : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
+                                                                                        : img::Mask::Op::Replace;
+        if (what == Click::SelectVectorMask) session_->selectFromVectorMask(i, op);
+        else session_->selectFromLayer(i, what == Click::SelectMask, op);
         const img::Document& doc = session_->doc();
         if (const img::Layer& l = doc.layer(i); what == Click::SelectPixels && img::isVideo(l) && l.video->path.empty() && !doc.hasSelection() &&
-                                                !(QApplication::keyboardModifiers() & (Qt::ShiftModifier | Qt::AltModifier)))
+                                                op == img::Mask::Op::Replace)
             emit blankVideoEmpty();
         const bool own = i == doc.activeOrNone();
-        recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, double(what == Click::SelectMask ? recorder::Op::LayerMask : recorder::Op::Transparency), own ? 0 : double(recorder::ordinal(doc, i))},
+        recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), double(what == Click::SelectMask ? recorder::Op::LayerMask : what == Click::SelectVectorMask ? recorder::Op::VectorMask : recorder::Op::Transparency), own ? 0 : double(recorder::ordinal(doc, i))},
                        .text = own ? std::string() : doc.layer(i).name});
+        return;
+    }
+    if (what == Click::MaskToggle || what == Click::Link || what == Click::VectorMaskToggle || what == Click::VectorMaskLink) {
+        // Le masque de cette ligne ; le calque actif reste choisi (PhotoCraft)
+        const img::Layer& l = session_->doc().layer(i);
+        const bool vector = what == Click::VectorMaskToggle || what == Click::VectorMaskLink;
+        if (vector ? !l.vmask : !l.mask) return;
+        const int active = session_->doc().activeOrNone();
+        if (i != active) recorder::add(recorder::layer(session_->doc(), i));
+        const auto turned = [&](const auto& mask, bool link) { return link ? !mask.linked : !mask.enabled; };
+        switch (what) {
+        case Click::MaskToggle: session_->setMaskEnabled(turned(*l.mask, false), i); break;
+        case Click::Link: session_->setMaskLinked(turned(*l.mask, true), i); break;
+        case Click::VectorMaskToggle: session_->setVectorMaskEnabled(turned(*l.vmask, false), i); break;
+        default: session_->setVectorMaskLinked(turned(*l.vmask, true), i); break;
+        }
+        recorder::command(what == Click::MaskToggle         ? "layer.layerMask.enabled"
+                          : what == Click::Link             ? "layer.layerMask.linked"
+                          : what == Click::VectorMaskToggle ? "layer.vectorMask.enabled"
+                                                            : "layer.vectorMask.linked");
+        if (i != active && active >= 0) recorder::add(recorder::layer(session_->doc(), active));
         return;
     }
     if (what == Click::ColorMenu) {
@@ -2422,14 +2491,6 @@ void LayersPanel::clicked(int row, Click what)
     // Alt + clic : le masque seul, ou l'image s'il l'était déjà ; Alt + Maj + clic : la surimpression (Photoshop)
     case Click::MaskAlone: session_->setMaskView(session_->maskView() == 1 ? 0 : 1); break;
     case Click::MaskOverlay: session_->setMaskView(session_->maskView() == 2 ? 0 : 2); break;
-    case Click::MaskToggle:
-        session_->setMaskEnabled(!(l.mask && l.mask->enabled));
-        recorder::command("layer.layerMask.enabled");
-        break;
-    case Click::Link:
-        session_->setMaskLinked(!(l.mask && l.mask->linked));
-        recorder::command("layer.layerMask.linked");
-        break;
     default: break;
     }
 }

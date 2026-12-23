@@ -172,7 +172,7 @@ struct Op {
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };
-    enum Source { Channel, Transparency, Target, Composite, LayerMask };
+    enum Source { Channel, Transparency, Target, Composite, LayerMask, VectorMask };
     enum WandFlags { AnyPlace = 4, AllLayers = 8, Recorded = 64 };             // pixels non contigus, tous les calques
     enum BucketFlags { Smooth = 1, Scattered = 2, Merged = 4, WithPattern = 8 }; // lissé, non contigus, tous les calques, motif
     // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis

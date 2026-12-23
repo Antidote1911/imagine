@@ -25752,6 +25752,134 @@ private slots:
         s->markSaved({});
     }
 
+    // Masque vectoriel dans la liste des calques : ses clics avec Ctrl, Maj et Alt, et son chaînon (PhotoCraft #196, #16788)
+    void vectorMaskClicks()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        Session* s = c->session();
+        s->addLayer();
+        const int at = s->doc().active();
+        s->doc().layer(at).pixels.fillRect({0, 0, 100, 80}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Fond rouge"));
+        const auto box = [](double x, double y, double w, double h) {
+            img::Path p;
+            p.subpaths.push_back({true, {img::Knot::corner(x, y), img::Knot::corner(x + w, y), img::Knot::corner(x + w, y + h), img::Knot::corner(x, y + h)}});
+            return p;
+        };
+        s->newPath(QStringLiteral("Tracé"));
+        s->doc().paths.back().path = box(20, 10, 40, 30);
+        QVERIFY(s->addVectorMask(2));
+        s->setEditingVectorMask(false);
+        s->setActiveLayer(0);
+        const auto mask = [&]() -> const img::VectorMask& { return *s->doc().layer(at).vmask; };
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 2);
+        const QRect row = list->visualItemRect(list->item(0));
+        const auto click = [&](int x, Qt::KeyboardModifiers mods = {}) {
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, mods, {x, row.center().y()});
+            QTest::qWait(5); // l'action de la vignette suit le clic
+        };
+        // Le chaînon : premier point de la ligne qui délie le masque ; l'autre calque reste actif
+        int x = row.left() + 30;
+        for (; x < row.right() && mask().linked; x += 4) click(x);
+        x -= 4;
+        QVERIFY(!mask().linked);
+        s->setActiveLayer(0);
+        const auto chain = [&] { return list->viewport()->grab(QRect(x - 4, row.top() + 2, 8, row.height() - 4)).toImage(); };
+        QTest::mouseMove(list->viewport(), {row.right() - 4, row.center().y()});
+        QTest::qWait(20);
+        const QImage rest = chain();
+        QTest::mouseMove(list->viewport(), {x, row.center().y()});
+        QTRY_VERIFY(chain() != rest); // montré au survol
+        click(x);
+        QVERIFY(mask().linked && s->doc().active() == 0);
+        // Maj : désactivé puis activé, sans choisir le calque
+        x += 16;
+        click(x, Qt::ShiftModifier);
+        QVERIFY(!mask().enabled && s->doc().active() == 0);
+        // Ctrl : sa forme en sélection, même désactivé, sans densité ni contour progressif
+        s->doc().layer(at).vmask->density = 0.5f;
+        s->doc().layer(at).vmask->feather = 4;
+        click(x, Qt::ControlModifier);
+        const auto bounds = [&] { return s->doc().hasSelection() ? s->doc().selection().bounds() : img::Rect{}; };
+        QCOMPARE(bounds(), (img::Rect{20, 10, 40, 30}));
+        QCOMPARE(int(s->doc().selection().at(30, 20)), 255);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Modification de la sélection"));
+        s->selectMask(img::Mask::rect(100, 80, {50, 0, 50, 80}), QStringLiteral("Rectangle"));
+        click(x, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(bounds(), (img::Rect{20, 0, 80, 80}));
+        s->selectMask(img::Mask::rect(100, 80, {50, 0, 50, 80}), QStringLiteral("Rectangle"));
+        click(x, Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
+        QCOMPARE(bounds(), (img::Rect{50, 10, 10, 30}));
+        s->selectMask(img::Mask::rect(100, 80, {20, 10, 60, 30}), QStringLiteral("Rectangle"));
+        click(x, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(bounds(), (img::Rect{60, 10, 20, 30}));
+        QVERIFY(!s->editingVectorMask());
+        click(x, Qt::ShiftModifier);
+        QVERIFY(mask().enabled);
+        // Alt n'a pas de vue pour ce masque : un simple clic (#19600)
+        click(x, Qt::AltModifier);
+        QVERIFY(s->editingVectorMask() && s->maskView() == 0);
+        s->markSaved({});
+    }
+
+    // Un calque de remplissage ou de réglage créé avec un tracé choisi est masqué par lui (PhotoCraft #1419, takes_path_mask)
+    void fillMaskedByPath()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        Session* s = c->session();
+        const auto box = [](double x, double y, double w, double h) {
+            img::Path p;
+            p.subpaths.push_back({true, {img::Knot::corner(x, y), img::Knot::corner(x + w, y), img::Knot::corner(x + w, y + h), img::Knot::corner(x, y + h)}});
+            return p;
+        };
+        s->newPath(QStringLiteral("Tracé"));
+        s->doc().paths.back().path = box(20, 10, 40, 30);
+        const int saved = s->activePath();
+        QVERIFY(saved >= 0);
+        s->selectMask(img::Mask::rect(100, 80, {0, 0, 10, 10}), QStringLiteral("Rectangle"));
+        const auto menu = [&](const char* id) {
+            QTimer::singleShot(0, &w, [] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+            });
+            w.command(QLatin1String(id))->trigger();
+        };
+        menu("layer.newAdjustmentLayer.invert");
+        const img::Layer* l = s->doc().activeLayer();
+        QVERIFY(l->adjustment && !l->mask && l->vmask);
+        QCOMPARE(l->vmask->path.controlBounds()->at(2), 60.);
+        QVERIFY(s->doc().hasSelection()); // la sélection reste : elle n'est pas devenue un masque
+        QVERIFY(s->editingVectorMask() && s->activePath() == Session::kLayerPath);
+        // Propriétés garde le réglage, jusqu'au clic sur la vignette (#3369)
+        QVERIFY(!s->vectorMaskShown());
+        s->setEditingVectorMask(false);
+        s->setEditingVectorMask(true);
+        QVERIFY(s->vectorMaskShown());
+        // Le tracé n'est plus choisi : le calque suivant prend la sélection
+        menu("layer.newAdjustmentLayer.threshold");
+        l = s->doc().activeLayer();
+        QVERIFY(l->adjustment && l->mask && !l->vmask && !s->doc().hasSelection());
+        // Annuler la création rend le tracé et retire le calque
+        s->setActivePath(saved);
+        const int layers = s->doc().layerCount();
+        const int index = s->newFillLayer(img::FillContent{}, QStringLiteral("Uni"), QStringLiteral("Uni"), img::BlendMode::Normal, 100, false, true);
+        QVERIFY(s->doc().layer(index).vmask && !s->doc().layer(index).mask);
+        s->revert();
+        QVERIFY(s->doc().layerCount() == layers && !s->editingVectorMask());
+        // Sans byPath (dégradé déposé, pinceau de réglage) : pas de tracé pris
+        s->setActivePath(saved);
+        QVERIFY(!s->doc().layer(s->newFillLayer(img::FillContent{}, QStringLiteral("Uni"), QStringLiteral("Uni"))).vmask);
+        s->markSaved({});
+    }
+
     void arrangeShapePresets()
     {
         auto& library = ShapeLibrary::instance();

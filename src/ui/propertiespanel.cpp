@@ -432,7 +432,7 @@ void PropertiesPanel::rebuild()
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     // Comme l'inspecteur de PhotoCraft, rattacher l'état du panneau au document, au calque et au masque ciblés.
     if (maskPage_ && (!l || !l->adjustment || l->uid != *maskPage_ || !s->hasMask())) maskPage_.reset();
-    const bool vector = s && s->editingVectorMask();
+    const bool vector = s && s->vectorMaskShown();
     const bool mask = !vector && l && s->hasMask() && s->editingMask() && (!l->adjustment || maskPage_) &&
                       !(l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Gradient);
     const bool multiple = s && s->doc().selectedLayers().size() > 1;

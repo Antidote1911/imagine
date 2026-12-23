@@ -11831,7 +11831,7 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
     // En RVB 8 bits, du premier plan vers l'arrière-plan avec le lissage de Photoshop ; ailleurs, du noir au blanc
     if (kind == img::Adjustment::Kind::GradientMap && s->doc().color.format == img::PixelFormat{} && !s->grayTarget())
         img::setGradientMapColors(adj, rgbFloats(tools_.foreground), rgbFloats(tools_.background));
-    const int created = s->newAdjustmentLayer(adj, name, tr(k->name), mode, opacity);
+    const int created = s->newAdjustmentLayer(adj, name, tr(k->name), mode, opacity, true, true);
     s->amendLayerColor(color);
     if (clip) s->amendClipping(created);
     editAdjustmentLayer(created);
@@ -11904,7 +11904,7 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
         const auto group = std::find_if(groups.begin(), groups.end(), [](const img::PatternGroup& g) { return !g.items.empty(); });
         setFillPattern(fill, group == groups.end() ? tools_.pattern : group->items.front());
     }
-    const int at = s->newFillLayer(fill, name, base, mode, opacity, false);
+    const int at = s->newFillLayer(fill, name, base, mode, opacity, false, true);
     if (at >= 0) s->doc().layer(at).color = static_cast<uint8_t>(color);
     if (at >= 0 && clip) s->doc().setClipped(at, true);
     // Un motif part de l'origine du document, même dans le cadre d'une sélection (PhotoCraft #19912)
@@ -12319,6 +12319,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         switch (static_cast<int>(op.v[1])) {
         case Op::Channel: return s->loadSelection(Session::SelectionSource::Channel, channelNamed(op.text), false, how);
         case Op::Composite: return s->loadSelection(Session::SelectionSource::Color, static_cast<int>(op.v[3]) - 1, false, how);
+        case Op::VectorMask: {
+            const int i = op.text.empty() ? active : layerNamed(op.text, op.v[2]);
+            if (i < 0 || !d.layer(i).vmask) return false;
+            s->selectFromVectorMask(i, how);
+            return true;
+        }
         case Op::Transparency:
         case Op::LayerMask: {
             const int i = op.text.empty() ? active : layerNamed(op.text, op.v[2]);
@@ -12447,7 +12453,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                 l.clipped = op.v[2] != 0 && d.layerCount() > 1;
                 l.color = static_cast<uint8_t>(std::clamp(op.v[4], 0.0, 11.0));
             },
-            name.empty() ? nextLayerName(d, kind) : QString::fromStdString(name), kind, static_cast<img::BlendMode>(static_cast<int>(op.v[0])), qRound(op.v[1]), true);
+            name.empty() ? nextLayerName(d, kind) : QString::fromStdString(name), kind, static_cast<img::BlendMode>(static_cast<int>(op.v[0])), qRound(op.v[1]), true, true);
         if (s->hasMask()) s->setEditingMask(true); // l'étape suivante, « Nuages » par exemple, vise le masque
         return true;
     }
@@ -13310,7 +13316,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
                 l.clipped = o.clip && s->doc().layerCount() > 1;
                 l.color = static_cast<uint8_t>(o.color);
             },
-            name, tr(k->name), static_cast<img::BlendMode>(o.mode), o.opacity, true);
+            name, tr(k->name), static_cast<img::BlendMode>(o.mode), o.opacity, true, true);
         if (at >= 0) editAdjustmentLayer(at);
         return at >= 0;
     }

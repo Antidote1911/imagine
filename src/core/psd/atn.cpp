@@ -2454,6 +2454,7 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
     case K::DeleteState: return Event{"Dlt ", "delete", "Delete", on("HstS")};
     case K::ClearHistory: return Event{"Cler", "clearEvent", "Clear History", std::move(Descriptor().with("null", reference({{"prop", "Prpr", "", "HsSt"}, {"Enmr", "Dcmn", "Ordn", "Trgt"}})))};
     case K::LoadChannel: {
+        if (static_cast<int>(o.v[1]) == Op::VectorMask) return std::nullopt; // pas d'évènement connu
         const int combine = static_cast<int>(o.v[0]);
         const Combined e = combinedEvent(combine);
         const char* what = nullptr;
