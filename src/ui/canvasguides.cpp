@@ -515,18 +515,20 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
 // même si l’affichage est tourné ou si la correction du format des pixels est active.
 std::vector<QLineF> CanvasWidget::smartDistances() const
 {
-    if (!extras_.smartGuides || !hover_ || !(mods_ & Qt::ControlModifier) || tools_->tool != Tool::Move ||
+    if (!extras_.smartGuides || !hover_ || !(mods_ & Qt::ControlModifier) || (mods_ & Qt::AltModifier) || tools_->tool != Tool::Move ||
         drag_ != Drag::None || isTransforming() || spaceDown_) return {};
     const auto& doc = session_->doc();
-    const int active = doc.activeOrNone();
-    if (active < 0 || !doc.shown(active) || doc.hasSelection()) return {};
-    const QRectF a = session_->layerOutline(active);
+    // Tous les calques choisis, en entier : une sélection de pixels ne limite pas la mesure (PhotoCraft #28920)
+    QRect chosen;
+    for (const int i : doc.selectedLayers()) chosen = chosen.united(session_->wholeBounds(i));
+    const QRectF a(chosen);
     if (a.isEmpty()) return {};
     const auto d = toDoc(lastPos_);
     const QPoint at(int(std::floor(d.x())), int(std::floor(d.y())));
-    const int hit = session_->layerAt(at, tools_->move.autoGroup);
-    if (hit == active || (hit >= 0 && doc.isSelected(hit))) return {};
-    const QRectF b = session_->layerOutline(hit);
+    const int hit = session_->layerAt(at, tools_->move.autoGroup, Session::LayerPick::Movable);
+    for (int i = hit; i >= 0; i = doc.parentOf(i)) // la sélection elle-même, ou un calque d'un groupe choisi
+        if (i == doc.activeOrNone() || doc.isSelected(i)) return {};
+    const QRectF b = session_->wholeBounds(hit);
     std::vector<QLineF> out;
     const auto add = [&](QLineF line) {
         if (!line.isNull()) out.push_back(line);

@@ -3103,6 +3103,20 @@ std::vector<int> Session::layersAt(QPoint p) const
     return hits;
 }
 
+QRect Session::wholeBounds(int i) const
+{
+    if (i < 0 || i >= doc_.layerCount() || doc_.layer(i).background) return {};
+    const img::Layer& l = doc_.layer(i);
+    if (l.group && !l.artboard) {
+        QRect all;
+        for (int k : doc_.childrenOf(i)) all = all.united(wholeBounds(k));
+        return all;
+    }
+    // Un réglage n'a pas d'étendue, sauf celle de son masque
+    if (l.isAdjustment()) return l.mask ? toQRect(img::coverageBounds(*l.mask)) : QRect();
+    return layerOutline(i);
+}
+
 QRect Session::layerOutline(int i) const
 {
     if (i < 0 || i >= doc_.layerCount() || doc_.layer(i).background) return {};

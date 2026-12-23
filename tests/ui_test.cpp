@@ -15242,6 +15242,62 @@ private slots:
         QCOMPARE(s->history().index(), steps);
     }
 
+    // Survol avec Ctrl : tout le calque choisi, tous les calques choisis, quelle que soit la sélection (PhotoCraft #28920)
+    void smartGuidesWithSelection()
+    {
+        MainWindow w;
+        w.resize(1450, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(1000, 800, true);
+        QTRY_VERIFY(c->width() > 200);
+        c->zoomTo(.8, QRectF(c->rect()).center());
+        auto* s = c->session();
+        const auto box = [&](int x, int y, int width, int height) {
+            QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(QColor(48, 101, 205));
+            s->pasteImage(image, QPoint(x, y));
+        };
+        box(100, 100, 200, 160);
+        box(700, 100, 50, 50);
+        box(600, 400, 150, 120);
+        w.setTool(Tool::Move);
+        const auto hover = [&](int x, int y, Qt::KeyboardModifiers mods = Qt::ControlModifier) {
+            const auto p = c->fromDoc({double(x), double(y)});
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QApplication::sendEvent(c, &move);
+            return c->smartDistances();
+        };
+        const auto release = qScopeGuard([&] { QTest::keyRelease(c, Qt::Key_Control); });
+        QTest::keyPress(c, Qt::Key_Control);
+        const auto toLayer = hover(200, 200), toCanvas = hover(500, 700);
+        QCOMPARE(toLayer.size(), size_t(2));
+        QCOMPARE(toLayer[0].length(), 300.);
+        QCOMPARE(toLayer[1].length(), 140.);
+        QCOMPARE(toCanvas.size(), size_t(4));
+        for (const QRect& r : {QRect(620, 420, 20, 20), QRect(150, 150, 60, 400), QRect(10, 600, 40, 40)}) {
+            s->selectMask(img::Mask::rect(1000, 800, {r.x(), r.y(), r.width(), r.height()}), QStringLiteral("Rectangle"));
+            QVERIFY(s->doc().hasSelection());
+            QCOMPARE(hover(200, 200), toLayer);
+            QCOMPARE(hover(500, 700), toCanvas);
+        }
+        QVERIFY(hover(200, 200, Qt::ControlModifier | Qt::AltModifier).empty()); // Alt duplique : pas de mesure
+        // Deux calques choisis : leur étendue commune, et rien sur l'un d'eux
+        s->setLayerSelection({2, 3}, 3);
+        const auto both = hover(200, 200);
+        QVERIFY(!both.empty());
+        QCOMPARE(both[0].length(), 300.);
+        QCOMPARE(both.size(), size_t(1));
+        QVERIFY(hover(725, 125).empty());
+        // Un groupe choisi : tout son contenu, et rien sur un calque qu'il contient
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe"), img::BlendMode::PassThrough, 100, true));
+        QVERIFY(s->doc().activeLayer()->group);
+        QCOMPARE(hover(200, 200), both);
+        QVERIFY(hover(725, 125).empty());
+    }
+
     void pixelAspectFiles()
     {
         MainWindow w;

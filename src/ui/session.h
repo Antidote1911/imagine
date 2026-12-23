@@ -985,6 +985,9 @@ public:
     std::vector<int> layersAt(QPoint p) const;
     // Limites du contenu visible d'un calque ou d'un groupe (vide pour l'arrière-plan)
     QRect layerOutline(int i) const;
+    // Ce que mesurent les repères commentés : tout le calque, quelle que soit la sélection, ou tout le contenu d'un groupe,
+    // calques masqués compris (PhotoCraft #28920)
+    QRect wholeBounds(int i) const;
     bool selectLayersIn(QRectF area, bool group, bool add, LayerPick pick);
     // Calque › Alignement (0 à 5) et Calque › Répartition (0 à 5, 6 Horizontalement, 7 Verticalement) des calques
     // choisis ; message reçoit le refus
