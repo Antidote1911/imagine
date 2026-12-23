@@ -36495,11 +36495,14 @@ private slots:
             w.setTool(t);
             QCOMPARE(snapped(104), 104.0);
         }
-        // Tranches masquées : plus de cible
-        w.setTool(Tool::RectMarquee);
-        show->trigger();
-        QCOMPARE(snapped(104), 104.0);
-        show->trigger();
+        // Tranches masquées : plus de cible, pour les outils de tranche non plus
+        for (const Tool t : {Tool::Slice, Tool::SliceSelect, Tool::RectMarquee}) {
+            w.setTool(t);
+            QCOMPARE(snapped(104), 100.0);
+            show->trigger();
+            QCOMPARE(snapped(104), 104.0);
+            show->trigger();
+        }
         const auto drag = [&](QPoint a, QPoint b) {
             QTest::mousePress(c, Qt::LeftButton, {}, a);
             for (int i = 1; i <= 4; ++i) {
