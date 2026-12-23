@@ -6384,6 +6384,7 @@ la 0.37.0.
 - `imagine-cli` : réglages nommés, `select.rect`, `command.list`, complétions et pages de manuel. Essais `cliNamedSettings`,
   `cliSelectRect`, `cliDocs`. Un filtre sans réglages prend les valeurs de départ de PhotoCraft, plus celles de la dernière boîte.
 - Non essayés : complétions fish, elvish et PowerShell, comparaison avec photocraft-cli, vrai écran.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (867 essais).
 
 ### PSD et PSB, ce qui reste
 
