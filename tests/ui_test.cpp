@@ -5299,9 +5299,9 @@ private slots:
         }();
         QVERIFY(fill && fill->isEnabled());
         fill->click();
-        QCOMPARE(canvas->zoom(), std::max(canvas->width() / 400.0, canvas->height() / 300.0));
-        const QPolygonF area = canvas->visibleDocArea();
-        QVERIFY(area.boundingRect().width() <= 400.5 && area.boundingRect().height() <= 300.5);
+        QCOMPARE(canvas->zoom(), std::max(canvas->openArea().width() / 400.0, canvas->openArea().height() / 300.0));
+        const QRectF area(canvas->toDoc(canvas->openArea().topLeft()), canvas->toDoc(canvas->openArea().bottomRight()));
+        QVERIFY(area.width() <= 400.5 && area.height() <= 300.5);
 
         // Main avec « Défilement de toutes les fenêtres » (ou Maj) : l'autre document défile d'autant
         auto* scrollAll = w.findChild<QCheckBox*>(QStringLiteral("handScrollAll"));
@@ -9954,7 +9954,7 @@ private slots:
         // Vue d'ensemble (PhotoCraft #18847) : H tenue, appuyer montre l'image entière ; le relâchement rend le zoom, centré
         // sur l'endroit où le pointeur a mené le cadre
         canvas->setViewAngle(0);
-        canvas->fitToWindow();
+        canvas->fitToWindow(true); // la vue d'ensemble agrandit aussi une petite image
         const double fit = canvas->zoom();
         const auto overview = [&](double zoom, QPoint from, QPoint by) {
             canvas->zoomTo(zoom, canvas->rect().center());
@@ -21805,7 +21805,7 @@ private slots:
             QVERIFY(floating->width() <= shown + 2 || top->width() <= std::max(200, top->minimumSizeHint().width()));
             emit w.findChild<OptionsBar*>()->fillScreenRequested();
             QCOMPARE(top->size(), area->size());
-            QVERIFY(doc.width() * floating->zoom() >= floating->width() - 1 && doc.height() * floating->zoom() >= floating->height() - 1);
+            QVERIFY(doc.width() * floating->zoom() >= floating->openArea().width() - 1 && doc.height() * floating->zoom() >= floating->openArea().height() - 1);
         }
         // Cascade ne touche que les fenêtres déjà flottantes ; toutes flottantes, elles sont en escalier
         w.command(QStringLiteral("window.arrange.cascade"))->trigger();
@@ -27810,9 +27810,9 @@ private slots:
                 QTRY_VERIFY(canvas->width() > 100);
                 QCOMPARE(canvas->viewStretch(), 2.);
                 canvas->fitToWindow();
-                QCOMPARE(canvas->zoom(), (canvas->width() - 24) / 2400.);
+                QCOMPARE(canvas->zoom(), (canvas->openArea().width() - 22) / 2400.);
                 canvas->fitArtboardToWindow();
-                QCOMPARE(canvas->zoom(), (canvas->width() - 24) / 2400.);
+                QCOMPARE(canvas->zoom(), (canvas->openArea().width() - 60) / 2400.);
             }
             QCOMPARE(d.layer(0).depth, 1);
             QVERIFY(!d.layer(0).background);
