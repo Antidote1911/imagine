@@ -691,7 +691,7 @@ const img::Document& CanvasWidget::displayDocument()
     auto& p = maskedPreview_;
     const img::Resample method = transformMethod();
     if (!p.shown || p.matrix.m != h->m || p.method != method || p.warp != grid) {
-        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, method, grid ? &*grid : nullptr));
+        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, method, grid ? &*grid : nullptr, tools_->imageInterpolation == img::Resample::Nearest));
         p.matrix = *h;
         p.method = method;
         p.warp = grid;
@@ -5624,7 +5624,7 @@ void CanvasWidget::commitCrop()
         const img::Quad q = *pquad_;
         pquad_.reset();
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool cropped = session_->perspectiveCrop(q, size.width(), size.height(), session_->docColor(toRgba8(tools_->background)));
+        const bool cropped = session_->perspectiveCrop(q, size.width(), size.height(), session_->docColor(toRgba8(tools_->background)), tools_->transformInterpolation());
         QApplication::restoreOverrideCursor();
         if (cropped && recorder::on()) {
             QStringList xy;
@@ -5654,6 +5654,7 @@ void CanvasWidget::commitCrop()
     Session::CropOptions o;
     o.deletePixels = tools_->cropDelete;
     o.fill = session_->docColor(toRgba8(tools_->background));
+    o.resample = tools_->imageInterpolation;
     o.contentAware = tools_->crop.contentAware && session_->contentAwareCropRefusal().isEmpty();
     if (target) {
         // Les champs acceptent des mesures que la conversion en pixels peut rendre trop grandes,
@@ -6107,7 +6108,7 @@ bool CanvasWidget::commitTransform()
         casPreviewKey_.clear();
     } else if (t.warp) {
         if (!t.isIdentity()) {
-            session_->endTransformWarp(*t.warp, method);
+            session_->endTransformWarp(*t.warp, method, {}, tools_->imageInterpolation == img::Resample::Nearest);
             if (remembered) tools_->lastTransform = t;
         } else {
             session_->endTransform(nullptr, method);
@@ -6116,7 +6117,7 @@ bool CanvasWidget::commitTransform()
         const auto h = t.homography();
         if (h && !t.isIdentity()) {
             recordTransform(*h, method);
-            session_->endTransformProjective(*h, method);
+            session_->endTransformProjective(*h, method, {}, true);
             if (remembered) tools_->lastTransform = t;
         } else {
             session_->endTransform(nullptr, method);
@@ -6124,7 +6125,7 @@ bool CanvasWidget::commitTransform()
     } else {
         const img::Affine m = t.matrix();
         if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, method);
-        session_->endTransform(&m, method);
+        session_->endTransform(&m, method, {}, true);
         if (remembered && !m.isIdentity()) tools_->lastTransform = t;
     }
     session_->finishPlacement(true);
@@ -6197,6 +6198,7 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
 {
     if (isTransforming() || !beginTransform()) return false;
     TransformState& t = tools_->transform;
+    const auto barMethod = std::pair{t.method, t.methodPicked}; // le choix de la barre reste celui de la prochaine boîte
     // Mêmes échelles, angle et inclinaisons, autour du même point de la grille dans la nouvelle boîte ; posé ailleurs, le
     // point garde sa place dans l'image, pour répéter une rotation autour de lui (Photoshop)
     if (const int at = last.ref ? last.anchor() : 4; at >= 0) t.ref = t.anchorPoint(at);
@@ -6224,6 +6226,7 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
     t.skewY = last.skewY;
     t.method = last.method;
     commitTransform();
+    std::tie(t.method, t.methodPicked) = barMethod;
     return true;
 }
 
@@ -8097,7 +8100,7 @@ bool CanvasWidget::straightenLayer(bool keepSize)
     }
     // Recadrage par défaut pour l'arrière-plan (règle de PhotoCraft) ; Alt : sans recadrer
     const bool crop = !keepSize && (!layer || layer->background);
-    if (!session_->straighten(ruler_->start, ruler_->end, crop)) return false;
+    if (!session_->straighten(ruler_->start, ruler_->end, crop, tools_->transformInterpolation())) return false;
     ruler_.reset(); // comme dans Photoshop, la ligne disparaît après le redressement
     update();
     emit rulerChanged();

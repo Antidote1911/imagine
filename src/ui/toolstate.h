@@ -417,9 +417,10 @@ struct TransformState {
     double angle = 0;            // degrés, sens horaire
     double skewX = 0, skewY = 0; // degrés
     bool link = true;            // « Conserver les proportions » pour les poignées d'angle
-    // Interpolation choisie dans la barre d'options ; au départ celle de Préférences › Général › Interpolation de l'image,
-    // qui ne propose que Bicubique automatique (PhotoCraft #15898)
+    // Interpolation choisie dans la barre d'options ; tant que rien n'y est choisi, celle de Préférences › Général ›
+    // Interpolation de l'image (ToolState::followInterpolation, PhotoCraft #15898)
     img::Resample method = img::Resample::BicubicAutomatic;
+    bool methodPicked = false;
 
     // Torsion et Perspective : les quatre coins (haut gauche, haut droit, bas droit, bas gauche) posés librement,
     // en coordonnées du document ; la transformation devient l'homographie de la boîte sur ces coins
@@ -781,6 +782,15 @@ struct ToolState {
     bool gradientOpacityStops = false; // la ligne édite les opacités, même après un changement d'outil
     TransformState transform;
     std::optional<TransformState> lastTransform; // pour Edition › Transformation › Répéter
+    // Préférences › Général › Interpolation de l'image, et la même pour ce qui ne connaît pas Conserver les détails :
+    // le Bicubique (PhotoCraft Interp::parse_all)
+    img::Resample imageInterpolation = img::Resample::BicubicAutomatic;
+    img::Resample transformInterpolation() const { return imageInterpolation == img::Resample::PreserveDetails ? img::Resample::Bicubic : imageInterpolation; }
+    // La Transformation manuelle repart de la préférence, sauf si une méthode a été choisie dans sa barre
+    void followInterpolation()
+    {
+        if (!transform.methodPicked) transform.method = transformInterpolation();
+    }
 
     double retouchStrength = 0.5; // Intensité commune à Goutte d’eau, Netteté et Doigt
     std::map<Tool, RetouchToolSettings> retouchTools;

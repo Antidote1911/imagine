@@ -339,7 +339,7 @@ std::vector<QRectF> PropertiesPanel::memberFrames(const Session& session)
 {
     std::vector<QRectF> out;
     for (int i : session.transformMembers())
-        if (const img::Rect b = layerBox(session.doc().layer(i)); !b.empty()) out.emplace_back(b.x, b.y, b.w, b.h);
+        if (const img::Rect b = session.limitedFrame(i).value_or(layerBox(session.doc().layer(i))); !b.empty()) out.emplace_back(b.x, b.y, b.w, b.h);
     return out;
 }
 
@@ -848,7 +848,7 @@ void PropertiesPanel::applyTransform(double nw, double nh, bool widthTyped)
     }
     const double sx = nw / b.w, sy = nh / b.h;
     const img::Affine m{sx, 0, 0, sy, b.x - sx * b.x, b.y - sy * b.y};
-    s->endTransform(&m, img::Resample::Bicubic, tr("Transformation"));
+    s->endTransform(&m, interpolation, tr("Transformation"));
     if (!keep.empty()) {
         s->doc().setSelection(keep);
         s->amendLast();
@@ -1483,7 +1483,7 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
         auto* b = new QPushButton(label);
         b->setObjectName(QStringLiteral("frameFit%1").arg(int(how)));
         b->setEnabled(!locked);
-        connect(b, &QPushButton::clicked, this, [this, frame, how = how] { session_->fitFrame(frame, how); });
+        connect(b, &QPushButton::clicked, this, [this, frame, how = how] { session_->fitFrame(frame, how, interpolation); });
         sec->addWidget(b);
     }
 }

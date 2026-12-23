@@ -553,7 +553,7 @@ public:
     enum class FrameTarget { Frame, Content, Both };
     FrameTarget frameTarget(int frame) const;
     void selectFrame(int frame, FrameTarget target);
-    QString fitFrame(int frame, img::FrameFit how);
+    QString fitFrame(int frame, img::FrameFit how, img::Resample method = img::Resample::Bicubic);
     void setFrameStroke(int frame, std::optional<img::ShapeStroke> stroke); // un état « Définir le contour du cadre »
     QString setFrameRect(int frame, std::array<double, 4> r);
     int makeFrame(const img::Path& outline, std::optional<img::ShapeStroke> stroke, const QString& name, int content);
@@ -1019,6 +1019,7 @@ public:
         bool fitArtboard = true; // l'outil adapte le plan de travail unique, Image › Recadrer garde sa taille
         QSize target;          // vide : pas de rééchantillonnage
         double resolution = 0; // 0 : inchangée
+        img::Resample resample = img::Resample::BicubicAutomatic; // vers target ; Au plus proche en Couleurs indexées
         img::Rgba8 fill{255, 255, 255, 255};
     };
     void cropFrame(const img::CropFrame& frame, const CropOptions& options);
@@ -1029,7 +1030,7 @@ public:
     // l'arrière-plan gagne hors de l'image prend la couleur fill
     // Image › Taille de la zone de travail : r dans l'ancienne zone (les calques gardent ce qui dépasse)
     void resizeCanvas(const QRect& r, img::Rgba8 fill);
-    bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill);
+    bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method = img::Resample::BicubicAutomatic);
     void resizeImage(int width, int height, img::Resample method, double resolution = 0, bool scaleStyles = true); // resolution 0 : inchangée
     void turn(img::Turn turn);      // tout le document
     void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
@@ -1041,11 +1042,12 @@ public:
     std::optional<QRect> loneTextBox() const; // le même en pixels entiers : la boîte de Transformation manuelle
     bool trim(img::TrimBasis basis, img::TrimSides sides); // false : il ne resterait rien
     void revealAll();
-    void rotateImage(double degrees, img::Rgba8 fill = {255, 255, 255, 255}); // Image › Rotation de l'image › Paramétrée
+    // Image › Rotation de l'image › Paramétrée ; les variantes du Bicubique y valent le Bicubique
+    void rotateImage(double degrees, img::Rgba8 fill = {255, 255, 255, 255}, img::Resample method = img::Resample::Bicubic);
     // Outil Règle, « Redresser le calque » (règle de PhotoCraft) : tourne de façon que la ligne de mesure tombe
     // sur l'axe le plus proche. crop (par défaut pour l'arrière-plan) : tout le document tourne puis est recadré
     // sur le plus grand rectangle intérieur ; sinon le calque actif tourne autour du centre de la zone de travail.
-    bool straighten(QPointF start, QPointF end, bool crop);
+    bool straighten(QPointF start, QPointF end, bool crop, img::Resample method = img::Resample::Bicubic); // method : sans recadrage
     // Avant un trait qui rend des pixels transparents (Gomme d'arrière-plan) : l'arrière-plan devient « Calque 0 »,
     // dans le même état d'historique que le trait
     void prepareTransparency();
@@ -1127,6 +1129,12 @@ public:
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }
     // Les calques qu'une transformation emporterait ensemble (vide : le calque actif seul)
     std::vector<int> transformMembers() const;
+    // Parmi eux, ceux qu'une sélection de pixels limite : les calques de pixels, de réglage et de remplissage choisis
+    // eux-mêmes. Un groupe et ses calques, un texte, une forme et un objet dynamique se transforment entiers (PhotoCraft)
+    bool limitedBySelection(int layer) const;
+    // Pendant leur transformation, le cadre des pixels qu'un tel calque donne à la boîte
+    std::optional<img::Rect> limitedFrame(int layer) const;
+    // La sélection suit la boîte
     bool transformingSelection() const { return floating_ && !floating_->selection.empty(); }
     bool transformingOutline() const { return floating_ && floating_->outline; }
     // Transformer la symétrie (PhotoCraft begin_symmetry) : la boîte entoure les axes d'une symétrie droite, à travers la
@@ -1145,7 +1153,7 @@ public:
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
     bool maskTransformTarget() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
-    img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp) const;
+    img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline = false) const;
     int floatingTop() const; // le plus haut des calques en cours de transformation
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
@@ -1154,10 +1162,12 @@ public:
     const QImage& floatingClipBase() const { return floating_->clipBase; }
     const std::vector<QImage>& floatingClipped() const { return floating_->clipped; }
     const img::Layer& floatingLayer() const { return floating_->original; } // opacité et visibilité pour l'aperçu
-    void endTransform(const img::Affine* m, img::Resample method, const QString& label = {});
+    // chosen : method a été choisie pour cette transformation, un objet dynamique la garde sans ses variantes (PhotoCraft)
+    void endTransform(const img::Affine* m, img::Resample method, const QString& label = {}, bool chosen = false);
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
-    void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {});
-    void endTransformWarp(const img::Warp& w, img::Resample method, const QString& label = {});
+    void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {}, bool chosen = false);
+    // hardOutline : contour net des calques de pixels (warpedLayerMesh)
+    void endTransformWarp(const img::Warp& w, img::Resample method, const QString& label = {}, bool hardOutline = false);
     // Déformation de la marionnette : les pixels flottants (la sélection, sinon le calque) passent par le maillage ;
     // le masque de fusion lié suit
     const img::Layer& floatingSource() const { return floating_->source; }
@@ -1339,12 +1349,26 @@ private:
         QRect rect;
         std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
         std::vector<img::Layer> originals;   // ces calques avant la transformation
+        // Ceux que selection limite (vide : aucun) : la partie qui bouge, le calque sans elle, et le cadre de la partie
+        struct Part {
+            img::Layer source, rest;
+            img::Rect frame;
+        };
+        std::vector<std::optional<Part>> parts;
+        const Part* part(size_t k) const { return k < parts.size() && parts[k] ? &*parts[k] : nullptr; }
         QImage clipBase;                     // base d'écrêtage du calque, qui reste en place (vide : calque non écrêté)
         std::vector<QImage> clipped;         // calques écrêtés sur lui, qui restent en place
     };
     void renderClipGroup(Floating& f) const;
-    bool beginTransformMany(const std::vector<int>& members);
-    void endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, bool changed, const QString& name);
+    bool beginTransformMany(const std::vector<int>& members, bool whole);
+    // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,
+    // qui suit entier ; puis la sélection
+    struct PartMaps {
+        std::function<img::Layer(const img::Layer&)> pixels, mask;
+        std::function<void(img::Layer&)> vector;
+        std::function<img::Mask(const img::Mask&)> selection;
+    };
+    void endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, const PartMaps& part, bool changed, const QString& name);
     // Fin de la transformation d'un tracé seul : map (nul : annulée) passe sur ses points
     void endSymmetryTransform(const Floating& f, const std::function<void(img::Path&)>* map);
     void endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label);

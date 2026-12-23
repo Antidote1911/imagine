@@ -33,6 +33,7 @@ public:
     using CommandLookup = std::function<QAction*(const QString&)>;
     explicit PropertiesPanel(CommandLookup commands, ToolState* tools, QWidget* parent = nullptr);
     void refreshText(bool editing);
+    img::Resample interpolation = img::Resample::BicubicAutomatic; // Préférences › Général › Interpolation de l'image, pour L et H
     void setRulerUnit(int unit);
     void setSession(Session* s, std::vector<int> components = {}); // et rafraîchit
     void refresh();

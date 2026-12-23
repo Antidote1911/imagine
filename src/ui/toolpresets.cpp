@@ -327,7 +327,12 @@ void resetTool(ToolState& t, Tool tool)
         t.pathOp = d.pathOp;
     };
     switch (tool) {
-    case Tool::Move: t.move = d.move; break;
+    case Tool::Move:
+        t.move = d.move;
+        // La Transformation manuelle reprend la méthode des Préférences (PhotoCraft)
+        t.transform.methodPicked = false;
+        t.followInterpolation();
+        break;
     case Tool::Artboard:
         t.artboard.width = d.artboard.width;
         t.artboard.height = d.artboard.height;

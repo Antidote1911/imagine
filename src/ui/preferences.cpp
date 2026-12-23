@@ -188,6 +188,7 @@ Preferences Preferences::load()
     p.resizeImageDuringPlace = s.value(QStringLiteral("prefs/resizeImageDuringPlace"), p.resizeImageDuringPlace).toBool();
     p.alwaysCreateSmartObjectsWhenPlacing = s.value(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), p.alwaysCreateSmartObjectsWhenPlacing).toBool();
     p.createNewLayerWhenBrushing = s.value(QStringLiteral("prefs/createNewLayerWhenBrushing"), p.createNewLayerWhenBrushing).toBool();
+    p.imageInterpolation = std::clamp(s.value(QStringLiteral("prefs/imageInterpolation"), p.imageInterpolation).toInt(), 0, static_cast<int>(kInterpolations.size()) - 1);
     p.skipTransformWhenPlacing = s.value(QStringLiteral("prefs/skipTransformWhenPlacing"), p.skipTransformWhenPlacing).toBool();
     p.openAsTabs = s.value(QStringLiteral("prefs/openAsTabs"), p.openAsTabs).toBool();
     p.showTooltips = s.value(QStringLiteral("prefs/showTooltips"), p.showTooltips).toBool();
@@ -304,6 +305,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/resizeImageDuringPlace"), resizeImageDuringPlace);
     s.setValue(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), alwaysCreateSmartObjectsWhenPlacing);
     s.setValue(QStringLiteral("prefs/createNewLayerWhenBrushing"), createNewLayerWhenBrushing);
+    s.setValue(QStringLiteral("prefs/imageInterpolation"), imageInterpolation);
     s.setValue(QStringLiteral("prefs/skipTransformWhenPlacing"), skipTransformWhenPlacing);
     s.setValue(QStringLiteral("prefs/openAsTabs"), openAsTabs);
     s.setValue(QStringLiteral("prefs/showTooltips"), showTooltips);
@@ -490,7 +492,15 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* general = new QFormLayout;
     general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Adobe")}));
     general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs HUD :"), greyedCombo({QCoreApplication::translate("Preferences", "Bande de teinte")}));
-    general->addRow(QCoreApplication::translate("Preferences", "Interpolation de l'image :"), greyedCombo({QCoreApplication::translate("Preferences", "Bicubique automatique")}));
+    // Dans l'ordre de Preferences::kInterpolations
+    auto* interpolation = new QComboBox;
+    interpolation->setObjectName(QStringLiteral("prefsImageInterpolation"));
+    interpolation->addItems({QCoreApplication::translate("Preferences", "Bicubique automatique"), QCoreApplication::translate("Preferences", "Au plus proche (contours nets)"),
+                             QCoreApplication::translate("Preferences", "Bilinéaire"), QCoreApplication::translate("Preferences", "Bicubique (dégradés lisses)"),
+                             QCoreApplication::translate("Preferences", "Bicubique plus lisse (agrandissement)"),
+                             QCoreApplication::translate("Preferences", "Bicubique plus net (réduction)"), QCoreApplication::translate("Preferences", "Conserver les détails (agrandissement)")});
+    interpolation->setCurrentIndex(prefs.imageInterpolation);
+    general->addRow(QCoreApplication::translate("Preferences", "Interpolation de l'image :"), interpolation);
     auto* generalOptions = new QVBoxLayout;
     auto* autoHome = check(QCoreApplication::translate("Preferences", "Afficher automatiquement l'écran d'accueil"), prefs.autoShowHome);
     autoHome->setObjectName(QStringLiteral("prefsAutoShowHome"));
@@ -1597,6 +1607,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.resizeImageDuringPlace = resizeImageDuringPlace->isChecked();
     prefs.alwaysCreateSmartObjectsWhenPlacing = alwaysCreateSmartObjectsWhenPlacing->isChecked();
     prefs.skipTransformWhenPlacing = skipTransformWhenPlacing->isChecked();
+    prefs.imageInterpolation = interpolation->currentIndex();
     prefs.createNewLayerWhenBrushing = brushLayer->isChecked();
     prefs.openAsTabs = openAsTabs->isChecked();
     prefs.showTooltips = tooltips->isChecked();

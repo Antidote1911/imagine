@@ -3017,6 +3017,7 @@ QWidget* OptionsBar::transformPage()
     connect(transformMethod_, &QComboBox::currentIndexChanged, this, [this] {
         if (syncing_) return;
         tools_->transform.method = static_cast<img::Resample>(transformMethod_->currentData().toInt());
+        tools_->transform.methodPicked = true;
         emit transformEdited();
     });
     return scrollableRow(w);

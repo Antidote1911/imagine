@@ -302,6 +302,13 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     if (nearestOnly)
         for (int k = method->count() - 1; k >= 0; --k)
             if (const int m = method->itemData(k).toInt(); k > 1 && m != static_cast<int>(img::Resample::Nearest)) method->removeItem(k);
+    // Au départ, Préférences › Général › Interpolation de l'image ; en Couleurs indexées et en Bitmap, tout autre choix
+    // qu'Automatique est Au plus proche (PhotoCraft)
+    {
+        const img::Resample preferred = prefs.interpolation() == img::Resample::BicubicAutomatic ? img::Resample::Automatic : prefs.interpolation();
+        const int at = method->findData(static_cast<int>(preferred));
+        method->setCurrentIndex(at >= 0 ? at : method->findData(static_cast<int>(img::Resample::Nearest)));
+    }
 
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Taille de l'image :")), 0, 0);
     grid->addWidget(size, 0, 1);

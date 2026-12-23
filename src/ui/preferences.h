@@ -2,6 +2,8 @@
 // dialogue a les pages de Photoshop, dans le même ordre ; les réglages pas encore faits sont grisés.
 #pragma once
 
+#include "core/geometry.h"
+
 #include <functional>
 #include <QRect>
 #include <QString>
@@ -24,6 +26,13 @@ struct Preferences {
     bool alwaysCreateSmartObjectsWhenPlacing = true;
     bool skipTransformWhenPlacing = false;
     bool createNewLayerWhenBrushing = false;
+    // « Interpolation de l'image » (PhotoCraft general.imageInterpolation) : la méthode de départ des commandes qui
+    // rééchantillonnent. Rang dans kInterpolations, qui suit le menu de Photoshop
+    static constexpr std::array<img::Resample, 7> kInterpolations{img::Resample::BicubicAutomatic, img::Resample::Nearest, img::Resample::Bilinear,
+                                                                  img::Resample::Bicubic, img::Resample::BicubicSmoother, img::Resample::BicubicSharper,
+                                                                  img::Resample::PreserveDetails};
+    int imageInterpolation = 0;
+    img::Resample interpolation() const { return kInterpolations[static_cast<size_t>(imageInterpolation)]; }
     // Espace de travail : « Réduire automatiquement les panneaux d'icônes » (désactivé, comme Photoshop et PhotoCraft)
     bool autoCollapseIconPanels = false;
     bool autoShowHiddenPanels = true; // au bord de la fenêtre ou de l'écran, panneaux masqués par Tab ou le plein écran

@@ -5073,7 +5073,10 @@ void MainWindow::updateShowAllNone()
 void MainWindow::applyExtras()
 {
     updateShowAllNone();
-    if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
+    if (propertiesPanel_) {
+        propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
+        propertiesPanel_->interpolation = prefs_.interpolation() == img::Resample::PreserveDetails ? img::Resample::Bicubic : prefs_.interpolation();
+    }
     ViewExtras e = viewExtras_;
     e.prefs = prefs_;
     // Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
@@ -10135,7 +10138,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
                 auto* a = new QAction(label, b);
                 connect(a, &QAction::triggered, this, [this, frame, how = how] {
                     if (Session* ss = idleSession()) {
-                        if (const QString refused = ss->fitFrame(frame, how); !refused.isEmpty()) statusBar()->showMessage(refused, 4000);
+                        if (const QString refused = ss->fitFrame(frame, how, tools_.transformInterpolation()); !refused.isEmpty()) statusBar()->showMessage(refused, 4000);
                     }
                 });
                 fits << a;
@@ -11331,13 +11334,13 @@ void MainWindow::updatePropertiesTransform()
     bool several = false;
     if (c && c->isTransforming() && !t.warp && !t.puppet && !t.perspective && !t.contentAware && !t.isIdentity()) {
         const Session* s = c->session();
-        // Un groupe se déplace entier : une sélection de pixels ne limite pas ses calques (PhotoCraft #19064)
+        // Un groupe se déplace entier : une sélection de pixels ne limite que les calques choisis eux-mêmes (PhotoCraft #19064)
         const std::vector<int> blocks = s->doc().selectedBlocks();
         const bool groups = s->transformingMany() && std::ranges::all_of(blocks, [&](int b) { return s->doc().layer(b).group; });
         if (s->loneTextFrame()) {
             if (QGuiApplication::mouseButtons() != Qt::NoButton) return; // pendant le glissement, les valeurs d'avant
             box = QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
-        } else if (groups || (s->doc().selectedLayers().size() > 1 && !s->doc().hasSelection())) {
+        } else if (groups || s->doc().selectedLayers().size() > 1) {
             box = membersBox(t, s->transformingMany() ? PropertiesPanel::memberFrames(*s) : std::vector<QRectF>());
             several = box.has_value();
         }
@@ -11836,7 +11839,7 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     m.tx = x + dx - m.a * x - m.c * y;
     m.ty = y + dy - m.b * x - m.d * y;
     const int shifted = flags / Op::MethodShift;
-    const img::Resample method = shifted > 0 ? static_cast<img::Resample>(std::min(shifted - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transform.method;
+    const img::Resample method = shifted > 0 ? static_cast<img::Resample>(std::min(shifted - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transformInterpolation();
     if (perspective) {
         // L'échelle et la perspective dans le cadre d'origine, puis la rotation et le décalage. Un coin qui passerait derrière
         // l'horizon : Photoshop refuse aussi.
@@ -11847,10 +11850,10 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
                     return false;
                 }
         const img::Homography local{{m.a, m.c, 0, m.b, m.d, 0, ph, pv, 1}}, from{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, to{{1, 0, x + dx, 0, 1, y + dy, 0, 0, 1}};
-        s->endTransformProjective(to * local * from, method);
+        s->endTransformProjective(to * local * from, method, {}, shifted > 0);
         return true;
     }
-    s->endTransform(&m, method);
+    s->endTransform(&m, method, {}, shifted > 0);
     return true;
 }
 
@@ -12099,6 +12102,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         o.contentAware = (static_cast<int>(op.v[5]) & 2) && s->contentAwareCropRefusal().isEmpty();
         o.fitArtboard = static_cast<int>(op.v[5]) & 4;
         o.fill = s->docColor(toRgba8(tools_.background));
+        o.resample = tools_.imageInterpolation;
         if (const QStringList to = QString::fromStdString(op.text).split(QLatin1Char(';')); to.size() == 3) {
             o.target = QSize(std::clamp(to[0].toInt(), 1, 300000), std::clamp(to[1].toInt(), 1, 300000));
             o.resolution = to[2].toDouble();
@@ -12118,7 +12122,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (!s->beginTransform(outline)) return false;
         const QRectF r = s->floatingRect();
         const double x = r.center().x(), y = r.center().y();
-        const img::Resample method = flags >= Op::MethodShift ? static_cast<img::Resample>(std::min(flags / Op::MethodShift - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transform.method;
+        const img::Resample method = flags >= Op::MethodShift ? static_cast<img::Resample>(std::min(flags / Op::MethodShift - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transformInterpolation();
         // Sur un cadre plus grand, un coin peut passer derrière l'horizon
         for (const double cx : {r.left() - x, r.right() - x})
             for (const double cy : {r.top() - y, r.bottom() - y})
@@ -12126,7 +12130,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                     s->endTransform(nullptr, method);
                     return false;
                 }
-        s->endTransformProjective(img::Homography{{1, 0, x, 0, 1, y, 0, 0, 1}} * local * img::Homography{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, method);
+        s->endTransformProjective(img::Homography{{1, 0, x, 0, 1, y, 0, 0, 1}} * local * img::Homography{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, method, {}, flags >= Op::MethodShift);
         return true;
     }
     case Kind::PerspectiveCrop: {
@@ -12135,7 +12139,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (n.size() != 8 || w < 1 || h < 1 || w > 300000 || h > 300000) return false;
         img::Quad q;
         for (size_t k = 0; k < 4; ++k) q[k][0] = n[static_cast<qsizetype>(2 * k)].toDouble(), q[k][1] = n[static_cast<qsizetype>(2 * k + 1)].toDouble();
-        return img::convexQuadAnyWinding(q) && s->perspectiveCrop(q, w, h, s->docColor(toRgba8(tools_.background)));
+        return img::convexQuadAnyWinding(q) && s->perspectiveCrop(q, w, h, s->docColor(toRgba8(tools_.background)), tools_.transformInterpolation());
     }
     case Kind::Bucket: {
         if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s) || s->targetLocked()) return false;
@@ -12770,7 +12774,7 @@ void MainWindow::rotateDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    if (const auto angle = askRotation(this)) s->rotateImage(*angle, s->docColor(toRgba8(tools_.background)));
+    if (const auto angle = askRotation(this)) s->rotateImage(*angle, s->docColor(toRgba8(tools_.background)), tools_.imageInterpolation);
 }
 
 void MainWindow::modifySelection(int kind, const char* key, const QString& title, const QString& label, double min, double max, int decimals,
@@ -16263,6 +16267,8 @@ void MainWindow::applyPreferences()
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* canvas = canvasAt(i)) canvas->refreshSpelling();
     tools_.createNewLayerWhenBrushing = prefs_.createNewLayerWhenBrushing;
+    tools_.imageInterpolation = prefs_.interpolation();
+    tools_.followInterpolation();
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
     tools_.showReferencePoint = prefs_.showReferencePoint;
     tools_.bundleNudges = prefs_.bundleNudges;

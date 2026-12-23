@@ -381,9 +381,11 @@ void TransformState::start(const QRectF& sourceBox)
 {
     const bool keepLink = link;
     const img::Resample keepMethod = method;
+    const bool keepPicked = methodPicked;
     *this = TransformState();
     link = keepLink;
     method = keepMethod;
+    methodPicked = keepPicked;
     active = true;
     box = sourceBox;
     x = box.center().x();

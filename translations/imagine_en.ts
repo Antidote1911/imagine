@@ -19390,6 +19390,30 @@ Do you want to continue?</translation>
         <source>Aperçu de la forme</source>
         <translation>Brush Preview</translation>
     </message>
+    <message>
+        <source>Au plus proche (contours nets)</source>
+        <translation>Nearest Neighbor (hard edges)</translation>
+    </message>
+    <message>
+        <source>Bilinéaire</source>
+        <translation>Bilinear</translation>
+    </message>
+    <message>
+        <source>Bicubique (dégradés lisses)</source>
+        <translation>Bicubic (smooth gradients)</translation>
+    </message>
+    <message>
+        <source>Bicubique plus lisse (agrandissement)</source>
+        <translation>Bicubic Smoother (enlargement)</translation>
+    </message>
+    <message>
+        <source>Bicubique plus net (réduction)</source>
+        <translation>Bicubic Sharper (reduction)</translation>
+    </message>
+    <message>
+        <source>Conserver les détails (agrandissement)</source>
+        <translation>Preserve Details (enlargement)</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
