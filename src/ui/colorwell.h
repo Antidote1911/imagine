@@ -14,7 +14,11 @@ class ColorWell : public QWidget {
     Q_OBJECT
 public:
     explicit ColorWell(ToolState* tools, QWidget* parent = nullptr);
-    QSize sizeHint() const override { return {44, 44}; }
+    QSize sizeHint() const override { return sizeFor(large_); }
+    // Barre d'outils à plusieurs colonnes : carrés et décalage près d'une fois et demie plus grands (PhotoCraft #27035)
+    static QSize sizeFor(bool large) { return large ? QSize(62, 62) : QSize(44, 44); }
+    void setLarge(bool large);
+    bool large() const { return large_; }
 
     // Panneau Couleur : rend vrai si l'arrière-plan est la couleur modifiée. Le carré modifié est encadré, un clic sur
     // l'autre le choisit, un clic sur le carré modifié ouvre le sélecteur. Vide (barre d'outils) : toujours le sélecteur.
@@ -33,10 +37,11 @@ protected:
 
 private:
     bool sampling() const;
-    QRect foregroundRect() const { return {2, 2, 24, 24}; }
-    QRect backgroundRect() const { return {16, 16, 24, 24}; }
-    QRect swapRect() const { return {28, 0, 14, 14}; }
-    QRect defaultRect() const { return {0, 28, 14, 14}; }
+    QRect foregroundRect() const { return large_ ? QRect(3, 3, 34, 34) : QRect(2, 2, 24, 24); }
+    QRect backgroundRect() const { return large_ ? QRect(23, 23, 34, 34) : QRect(16, 16, 24, 24); }
+    QRect swapRect() const { return {width() - 16, 0, 14, 14}; }
+    QRect defaultRect() const { return {0, height() - 16, 14, 14}; }
 
     ToolState* tools_;
+    bool large_ = false;
 };

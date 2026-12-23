@@ -647,7 +647,7 @@ QString ToolPresetLibrary::nextName(Tool tool) const
 
 namespace {
 
-const QSize kPickerLeast(200, 160);
+const QSize kPickerLeast(267, 169); // sa taille de départ aussi (PhotoCraft #19786)
 
 // Le coin du sélecteur : le glisser change sa taille, gardée pour tous les outils, sans sortir de l'écran (PhotoCraft 5380983500,
 // 7b8e063176). QSizeGrip ne convient pas : c'est le menu qui suit la taille de son contenu
@@ -722,7 +722,7 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
         foot->addWidget(new Grip(this), 0, Qt::AlignRight | Qt::AlignBottom);
         v->addLayout(foot);
         delete_->hide();
-        setFixedSize(QSettings().value(QStringLiteral("toolPresets/pickerSize"), QSize(300, 260)).toSize().expandedTo(kPickerLeast));
+        setFixedSize(QSettings().value(QStringLiteral("toolPresets/pickerSize"), kPickerLeast).toSize().expandedTo(kPickerLeast));
     } else {
         // Panneau : la liste, puis la case et les boutons en bas
         v->addWidget(list_, 1);

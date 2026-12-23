@@ -9754,6 +9754,40 @@ private slots:
         QTest::keyRelease(canvas, Qt::Key_H, Qt::ShiftModifier);
         QCOMPARE(w.tools().tool, Tool::Hand);
 
+        // L'outil prédéfini choisi reste surligné pendant qu'une touche est tenue ; un autre outil choisi l'efface (PhotoCraft #27037)
+        {
+            auto& lib = ToolPresetLibrary::instance();
+            const QString name = QStringLiteral("Pinceau surligné");
+            lib.add({name, Tool::Brush, {}, std::nullopt});
+            const auto index = [&] {
+                return static_cast<int>(std::ranges::find(lib.presets(), name, &ToolPreset::name) - lib.presets().begin());
+            };
+            const auto forget = qScopeGuard([&] { lib.remove(index()); });
+            const auto pick = [&] { w.chooseToolPreset(index()); return w.tools().tool == Tool::Brush && w.tools().toolPreset == name; };
+            QVERIFY(pick());
+            QTest::keyPress(canvas, Qt::Key_R);
+            QCOMPARE(w.tools().tool, Tool::RotateView);
+            QCOMPARE(w.tools().toolPreset, name);
+            QTest::qWait(220);
+            QTest::keyRelease(canvas, Qt::Key_R);
+            QCOMPARE(w.tools().tool, Tool::Brush);
+            QCOMPARE(w.tools().toolPreset, name);
+            QTest::keyClick(canvas, Qt::Key_R); // frappe brève : l'outil est choisi
+            QCOMPARE(w.tools().tool, Tool::RotateView);
+            QVERIFY(w.tools().toolPreset.isEmpty());
+            w.setTool(Tool::Brush);
+            QVERIFY(w.tools().toolPreset.isEmpty()); // y revenir ne la rend pas
+            QVERIFY(pick());
+            w.setTool(Tool::Gradient);
+            QVERIFY(w.tools().toolPreset.isEmpty());
+            QVERIFY(pick());
+            QTest::keyPress(canvas, Qt::Key_R);
+            w.setTool(Tool::Pencil); // choisi pendant que la touche est tenue
+            QTest::keyRelease(canvas, Qt::Key_R);
+            QVERIFY(w.tools().toolPreset.isEmpty());
+            w.setTool(Tool::Hand);
+        }
+
         // Vue d'ensemble (PhotoCraft #18847) : H tenue, appuyer montre l'image entière ; le relâchement rend le zoom, centré
         // sur l'endroit où le pointeur a mené le cadre
         canvas->setViewAngle(0);
@@ -23134,6 +23168,10 @@ private slots:
         QTRY_VERIFY(fits());
         capture(QStringLiteral("/outils-haut.png"));
         const int narrow = bar->width();
+        // Les carrés de couleur grandissent d'environ une fois et demie à deux colonnes, centrés (PhotoCraft #27035)
+        auto* well = rail->findChild<ColorWell*>();
+        QVERIFY(well && !well->large());
+        const QSize small = well->size();
         w.resize(1000, 520);
         QTRY_VERIFY(columns() >= 2 && bar->width() > narrow);
         QTRY_VERIFY(fits());
@@ -23151,8 +23189,23 @@ private slots:
         w.resize(1000, 1150);
         QTRY_COMPARE(columns(), 2);
         QTRY_VERIFY(fits());
+        capture(QStringLiteral("/outils-deux-colonnes.png"));
+        QVERIFY(well->large() && well->width() > small.width() * 1.3 && well->width() < small.width() * 1.7);
+        QVERIFY(rail->rect().contains(well->geometry()) && std::abs(well->geometry().center().x() - rail->rect().center().x()) <= 1);
+        QVERIFY(well->geometry().bottom() < bar->quickMaskButton()->y());
+        // La Pipette prélève sous le clic : le coin de l'arrière-plan agrandi répond, puis la flèche et les couleurs par défaut
+        tools.tool = Tool::Eyedropper;
+        tools.foreground = Qt::red;
+        tools.background = Qt::blue;
+        QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(well->width() - 7, well->height() - 7));
+        QCOMPARE(tools.foreground, QColor(Qt::blue));
+        QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(well->width() - 9, 7));
+        QCOMPARE(tools.foreground, QColor(Qt::red));
+        QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(7, well->height() - 9));
+        QCOMPARE(tools.foreground, QColor(Qt::black));
         QTest::mouseClick(arrow, Qt::LeftButton);
         QTRY_COMPARE(columns(), 1);
+        QCOMPARE(well->size(), small);
         QTRY_COMPARE(bar->width(), narrow);
         QCOMPARE(arrow->toolTip(), tip);
         // Une barre personnalisée peut avoir une case par outil. Le repli ne touche ni les groupes ni l'outil actif.

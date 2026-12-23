@@ -14,6 +14,14 @@ ColorWell::ColorWell(ToolState* tools, QWidget* parent) : QWidget(parent), tools
     setToolTip(tr("Couleurs de premier plan et d'arrière-plan\nD : couleurs par défaut — X : permuter"));
 }
 
+void ColorWell::setLarge(bool large)
+{
+    if (large_ == large) return;
+    large_ = large;
+    setFixedSize(sizeHint());
+    update();
+}
+
 void ColorWell::paintEvent(QPaintEvent*)
 {
     QPainter p(this);

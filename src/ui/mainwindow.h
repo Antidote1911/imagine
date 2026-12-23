@@ -584,6 +584,8 @@ private:
     int handKey_ = 0; // la touche qui a donné l'outil Main
     void activateToolKey(char key, bool shift);
     void finishToolHold();
+    void dropOtherToolPreset();
+    bool toolKeyDown_ = false; // touche d'outil en cours : tenue ou brève, on ne le sait pas encore
     std::vector<class QShortcut*> toolShortcuts_;
     int menusKind_ = 0; // onglet Menus : « Menu pour », de même
     int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler

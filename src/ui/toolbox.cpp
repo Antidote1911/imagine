@@ -241,7 +241,9 @@ void ToolBox::arrange()
     // Les colonnes de plus ne changent jamais la préférence, même si la fenêtre est enregistrée ainsi.
     const int pitch = extras_->width() + 1;
     const auto grid = [&](int columns, bool dividers, bool place) {
-        const int width = std::max(well_->width(), columns * pitch - 1);
+        const QSize well = ColorWell::sizeFor(columns > 1);
+        if (place) well_->setLarge(columns > 1);
+        const int width = std::max(well.width(), columns * pitch - 1);
         const int left = (width - (columns * pitch - 1)) / 2;
         int y = 0, column = 0;
         const auto center = [&](QWidget* w) {
@@ -270,7 +272,8 @@ void ToolBox::arrange()
         }
         cell(extras_);
         divider(footerDivider_);
-        center(well_);
+        if (place) well_->move((width - well.width()) / 2, y);
+        y += well.height() + 1;
         if (columns == 1) {
             center(quickMask_);
             center(screenMode_);

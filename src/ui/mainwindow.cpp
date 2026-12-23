@@ -4980,6 +4980,7 @@ void MainWindow::setTool(Tool tool)
             if (CanvasWidget* c = canvasAt(i)) c->session()->dropFloating();
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
+    if (!toolKeyDown_) dropOtherToolPreset();
     if (diagnostics::enabled()) diagnostics::record("tool.selected", currentSession(), &tools_);
     toolBox_->setCurrent(tool);
     if (toolPresetsPanel_ && toolPresetsPanel_->currentOnly()->isChecked()) toolPresetsPanel_->refresh();
@@ -10042,6 +10043,19 @@ void MainWindow::holdObjectPreview(bool down)
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
 }
 
+// Changer d'outil enlève la surbrillance de l'outil prédéfini d'un autre outil ; une touche tenue la laisse, puisqu'elle
+// rendra l'outil (PhotoCraft #27037)
+void MainWindow::dropOtherToolPreset()
+{
+    if (tools_.toolPreset.isEmpty()) return;
+    const Tool chosen = heldTool_ ? heldTool_->previous : tools_.tool;
+    const auto& presets = ToolPresetLibrary::instance().presets();
+    const auto at = std::ranges::find(presets, tools_.toolPreset, &ToolPreset::name);
+    if (at == presets.end() || at->tool == chosen) return;
+    tools_.toolPreset.clear();
+    if (toolPresetsPanel_) toolPresetsPanel_->mark();
+}
+
 void MainWindow::activateToolKey(char key, bool shift)
 {
     auto* canvas = currentCanvas();
@@ -10052,7 +10066,12 @@ void MainWindow::activateToolKey(char key, bool shift)
     heldTool_.reset();
     QElapsedTimer press;
     press.start();
-    toolBox_->selectByKey(key, shift);
+    // Une fois su si la touche est tenue ou l'outil choisi pour de bon
+    const auto settled = qScopeGuard([this] { dropOtherToolPreset(); });
+    {
+        const QScopedValueRollback<bool> down(toolKeyDown_, true);
+        toolBox_->selectByKey(key, shift);
+    }
     if (!canvas || canvas != currentCanvas() || shift || !prefs_.springTools) return;
     if (tools_.tool == Tool::Hand) { // déjà choisi ou non, sa touche tenue donne la vue d'ensemble
         tools_.handKeyHeld = true;
@@ -10076,6 +10095,7 @@ void MainWindow::finishToolHold()
         c->isEditingText() || c->isTransforming() || c->cropPending() || c->perspectiveQuad()) {
         // La saisie ou le cadre en cours appartient désormais à l'outil choisi.
         heldTool_.reset();
+        dropOtherToolPreset();
         return;
     }
     if (c->pointerBusy()) return; // attendre aussi la fin du geste au stylet ou à la souris
@@ -10108,8 +10128,12 @@ void MainWindow::keyReleaseEvent(QKeyEvent* e)
         if (!e->isAutoRepeat()) {
             heldTool_->keys.remove(e->key());
             if (heldTool_->keys.isEmpty()) {
-                if (!heldTool_->used && heldTool_->since.elapsed() < prefs_.springTimingMs) heldTool_.reset();
-                else finishToolHold();
+                if (!heldTool_->used && heldTool_->since.elapsed() < prefs_.springTimingMs) {
+                    heldTool_.reset();
+                    dropOtherToolPreset();
+                } else {
+                    finishToolHold();
+                }
             }
         }
         return;
@@ -16673,7 +16697,10 @@ void MainWindow::applyPreferences()
     }
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->setViewColor(gamutLook(c->viewColor()));
-    if (!prefs_.springTools) heldTool_.reset();
+    if (!prefs_.springTools) {
+        heldTool_.reset();
+        dropOtherToolPreset();
+    }
     tools_.wheelZooms = prefs_.wheelZooms;
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     tools_.animatedZoom = prefs_.animatedZoom;

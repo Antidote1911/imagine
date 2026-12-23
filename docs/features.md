@@ -61,7 +61,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
   **Panel Menus** lets you assign keys to the commands in the panel menus.
-- Use the toolbar arrow to choose one or two columns. Short windows temporarily show extra columns so the bottom buttons stay within reach.
+- Use the toolbar arrow to choose one or two columns; the colour swatches are larger in two. Short windows temporarily show extra columns so the bottom buttons stay within reach.
 - Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
