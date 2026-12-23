@@ -12820,6 +12820,88 @@ private slots:
         QVERIFY(s->doc().layer(group).expanded);
     }
 
+    // Avec une sélection, la boîte et les contrôles de Déplacement sont la sélection, pas les pixels qu'elle contient ; une étape
+    // d'action s'y rapporte aussi (PhotoCraft #5297, #21860, #11101, #25466)
+    void transformBoxIsTheSelection()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        w.setTool(Tool::Move);
+        w.tools().move = {};
+        w.tools().move.transformControls = true;
+        const auto frame = [&] {
+            const auto r = c->moveControlsRect();
+            return r ? QRectF(c->toDoc(r->topLeft()), c->toDoc(r->bottomRight())).toRect() : QRect();
+        };
+        const auto select = [&](img::Rect r) { s->selectMask(img::Mask::rect(400, 300, r), QStringLiteral("Sélection")); };
+        QCOMPARE(frame(), QRect()); // l'Arrière-plan seul
+        select({60, 80, 100, 120});
+        QCOMPARE(frame(), QRect(60, 80, 100, 120)); // sa partie choisie
+        s->deselect();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 100, 60}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        const int layer = s->doc().active();
+        QCOMPARE(frame(), QRect(100, 100, 100, 60));
+        s->doc().layer(layer).locks = img::LockPosition;
+        QCOMPARE(frame(), QRect());
+        s->doc().layer(layer).locks = 0;
+        s->doc().layer(layer).visible = false;
+        QCOMPARE(frame(), QRect());
+        s->doc().layer(layer).visible = true;
+        select({300, 200, 40, 40}); // rien du calque
+        QCOMPARE(frame(), QRect());
+        const auto open = [&] {
+            select({60, 80, 100, 120});
+            QCOMPARE(frame(), QRect(60, 80, 100, 120));
+            QVERIFY(c->beginTransform());
+            QCOMPARE(w.tools().transform.box, QRectF(60, 80, 100, 120));
+        };
+        open();
+        // Un demi-tour tourne autour du centre de la sélection (110, 140) : 100..160 × 100..160 devient 60..120 × 120..180
+        w.tools().transform.angle = 180;
+        QVERIFY(c->applyTransform());
+        QCOMPARE(s->doc().selection().bounds(), (img::Rect{60, 80, 100, 120}));
+        QCOMPARE(s->doc().layer(layer).pixelAt(61, 121).a, uint8_t(255));
+        QCOMPARE(s->doc().layer(layer).pixelAt(61, 119).a, uint8_t(0));
+        QCOMPARE(s->doc().layer(layer).pixelAt(125, 130).a, uint8_t(0));
+        QCOMPARE(s->doc().layer(layer).pixelAt(170, 130).a, uint8_t(255)); // hors de la sélection
+        s->undo();
+        // Le même demi-tour, rejoué par une étape d'action
+        auto* panel = w.findChild<ActionsPanel*>();
+        using Op = img::atn::Op;
+        img::ActionStep step;
+        step.command = "edit.freeTransform";
+        step.values = {img::atn::value(Op{.kind = Op::Kind::Transform, .v = {100, 100, 180, 0, 0, 0}})};
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A", .steps = {step}}}}});
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(s->doc().layer(layer).pixelAt(61, 121).a, uint8_t(255));
+        QCOMPARE(s->doc().layer(layer).pixelAt(61, 119).a, uint8_t(0));
+        s->undo();
+        panel->setSets(ActionsPanel::defaultSets());
+        // L'échelle basée sur le contenu garde le cadre des pixels choisis
+        QVERIFY(c->beginContentAwareScale());
+        QCOMPARE(w.tools().transform.box, QRectF(100, 100, 60, 60));
+        c->cancelTransform();
+        // Une forme, qui bouge entière : pas de contrôles avec une sélection
+        s->deselect();
+        img::Path shape;
+        shape.subpaths.push_back(img::Subpath{});
+        for (const auto& [x, y] : {std::pair{20., 20.}, {80., 20.}, {80., 60.}, {20., 60.}}) shape.subpaths[0].knots.push_back(img::Knot::corner(x, y));
+        shape.subpaths[0].closed = true;
+        s->newShapeLayer(shape, img::Rgba8{0, 0, 255, 255}, QStringLiteral("Forme"));
+        QCOMPARE(frame(), QRect(20, 20, 60, 40));
+        select({30, 30, 100, 100});
+        QCOMPARE(frame(), QRect());
+        w.tools().move = {};
+        s->setUnsaved(false);
+    }
+
     // Options de transf. : un simple clic sur un coin, à 100 %, ouvre la boîte telle quelle ; ailleurs il faut glisser (PhotoCraft #25468)
     void moveControlsClick()
     {

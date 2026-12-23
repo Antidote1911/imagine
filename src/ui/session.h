@@ -1171,7 +1171,7 @@ public:
     bool maskTransformLocked() const;
     // Les calques et groupes qu'une transformation emporte : les choisis et ceux qui leur sont liés (PhotoCraft box_targets)
     std::vector<int> transformBlocks() const;
-    // Le cadre de la boîte sur un masque : la sélection qui le limite, sinon son contenu (PhotoCraft target_frame)
+    // Le cadre de la boîte : la sélection qui limite les pixels ou le masque, sinon leur contenu (PhotoCraft #5297)
     QRect floatingBox() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline = false) const;

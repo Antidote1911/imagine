@@ -11917,7 +11917,7 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     }
     if (!s->beginTransform(outline)) return false;
     // Autour du point de référence du cadre, comme les champs de la barre d'options
-    const QRectF r = s->floatingRect();
+    const QRectF r = s->floatingBox();
     static constexpr double places[9][2] = {{.5, .5}, {0, 0}, {1, 0}, {1, 1}, {0, 1}, {.5, 0}, {1, .5}, {.5, 1}, {0, .5}};
     const double x = r.x() + r.width() * places[std::min(part, 8)][0], y = r.y() + r.height() * places[std::min(part, 8)][1];
     const double a = qDegreesToRadians(op.v[2]), c = std::cos(a), sn = std::sin(a), sx = op.v[0] / 100, sy = op.v[1] / 100;
@@ -12206,7 +12206,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         img::Homography local;
         for (size_t k = 0; k < 9; ++k) local.m[k] = n[static_cast<qsizetype>(k)].toDouble();
         if (!s->beginTransform(outline)) return false;
-        const QRectF r = s->floatingRect();
+        const QRectF r = s->floatingBox();
         const double x = r.center().x(), y = r.center().y();
         const img::Resample method = flags >= Op::MethodShift ? static_cast<img::Resample>(std::min(flags / Op::MethodShift - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transformInterpolation();
         // Sur un cadre plus grand, un coin peut passer derrière l'horizon

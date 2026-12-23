@@ -5194,7 +5194,9 @@ bool Session::maskTransformLocked() const
 
 QRect Session::floatingBox() const
 {
-    return floating_->maskOnly && !floating_->selection.empty() ? toQRect(floating_->selection.bounds()) : floating_->rect;
+    // Plusieurs calques : beginTransformMany a déjà compté la sélection
+    const Floating& f = *floating_;
+    return f.members.empty() && !f.outline && !f.ofPath() && !f.selection.empty() ? toQRect(f.selection.bounds()) : f.rect;
 }
 
 std::vector<int> Session::transformBlocks() const

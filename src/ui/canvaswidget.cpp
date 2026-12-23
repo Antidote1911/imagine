@@ -6409,7 +6409,7 @@ void CanvasWidget::recordTransform(const img::Homography& h, img::Resample metho
 {
     if (!recorder::on() || session_->transformingSymmetry()) return;
     using Op = recorder::Op;
-    const QPointF c = QRectF(session_->floatingRect()).center();
+    const QPointF c = QRectF(session_->floatingBox()).center();
     const img::Homography local = img::Homography{{1, 0, -c.x(), 0, 1, -c.y(), 0, 0, 1}} * h * img::Homography{{1, 0, c.x(), 0, 1, c.y(), 0, 0, 1}};
     const double w = local.m[8];
     const auto at = [&](size_t k) { return std::round(local.m[k] / w * 1e9) / 1e9; };
@@ -6455,6 +6455,7 @@ void CanvasWidget::cancelTransform()
 bool CanvasWidget::beginContentAwareScale()
 {
     if (isTransforming() || !beginTransform(TransformMode::Scale)) return false;
+    tools_->transform.start(QRectF(session_->floatingRect())); // le calcul prend le contenu choisi, pas toute la sélection
     tools_->transform.contentAware = true;
     casPreview_ = QImage();
     casPreviewKey_.clear();
@@ -9682,15 +9683,26 @@ void CanvasWidget::paintPaths(QPainter& p)
 
 std::optional<QRectF> CanvasWidget::moveControlsRect() const
 {
-    // Cadre de sélection du calque actif (d'un groupe : de tout son contenu), à l'écran
+    // La boîte que la Transformation manuelle ouvrirait sur les calques choisis, à l'écran (PhotoCraft transform_controls.rs)
     const img::Document& doc = session_->doc();
     const int a = doc.activeOrNone();
     if (a < 0 || isTransforming()) return std::nullopt;
+    const std::vector<int> chosen = doc.selectedLayers();
+    const bool several = chosen.size() > 1, limited = doc.hasSelection();
+    const auto whole = [](const img::Layer& l) { return l.group || l.text || l.shape || l.smart; };
+    if (!several) {
+        const img::Layer& l = doc.layer(a);
+        // Avec une sélection, un calque qui bouge entier n'a pas de cadre (#21860) ; sans elle, ni l'Arrière-plan (#11101),
+        // ni un calque masqué ou verrouillé en position (#25466)
+        if (limited ? whole(l) : l.background || !l.visible || (l.locks & (img::LockPosition | img::LockAll))) return std::nullopt;
+    }
     img::Rect b;
-    for (int k = doc.subtreeStart(a); k <= a; ++k) {
-        if (doc.layer(k).group) continue;
-        const img::Rect r = img::contentBounds(doc.layer(k));
-        if (!r.empty()) b = b.empty() ? r : b.united(r);
+    for (const int i : chosen) {
+        img::Rect content;
+        for (int k = doc.subtreeStart(i); k <= i; ++k) content = content.united(img::layerFrame(doc.layer(k)));
+        // La sélection qui limite un calque est son cadre (#5297), ou rien si elle ne prend rien de lui
+        if (limited && !whole(doc.layer(i))) content = content.intersected(doc.selection().bounds()).empty() ? img::Rect{} : doc.selection().bounds();
+        b = b.united(content);
     }
     if (b.empty()) return std::nullopt; // rien à déplacer (un paragraphe vidé garde pourtant son cadre)
     QRectF r(b.x, b.y, b.w, b.h);
