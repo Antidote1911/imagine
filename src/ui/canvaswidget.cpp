@@ -346,7 +346,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         }
         const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
         dropTail();
-        showPaintChange(stroke_ ? stroke_->advanceTime(ms) : mixer_ ? mixer_->advanceTime(ms) : retouch_->advanceTime(ms));
+        showPaintChange(stroke_ ? stroke_->advanceTime(ms) : mixer_ ? mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); }) : retouch_->advanceTime(ms));
         if (smoother_) showTail();
     });
     hoverTimer_.setSingleShot(true);
@@ -3584,7 +3584,10 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
                        session_->doc().bounds(), session_->doc().selection(), !onMask && layer->transparencyLocked());
         strokeLabel_ = tr("Pinceau mélangeur");
         drag_ = Drag::Paint;
-        session_->notifyPixels(toQRect(mixer_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
+        // Une très grande forme prend trop de temps pour suivre la souris : son trait se peint au relâchement
+        mixerWaits_ = b.size > kMixerPreviewSize;
+        session_->notifyPixels(toQRect(mixerStep([x = static_cast<float>(docPos.x()), y = static_cast<float>(docPos.y()), p = static_cast<float>(pressure),
+                                                  pose = pose_](img::MixerStroke& m) { return m.begin(x, y, p, pose); })));
         if (b.buildUp) airTimer_.start();
         if (!tools_->mixerSymmetryWarned && activeSymmetry()) showSymmetryAlert();
         return;
@@ -4120,6 +4123,11 @@ void CanvasWidget::finishPaint(bool commit)
     }
     airTimer_.stop();
     if (mixer_) {
+        mixerWaits_ = false;
+        img::Rect late;
+        for (const auto& step : std::exchange(mixerLate_, {}))
+            late = late.united(step(*mixer_));
+        if (!late.empty()) session_->notifyPixels(toQRect(late));
         mixer_.reset();
         mixerSample_.reset();
         tools_->mixerState.endStroke(session_->mixerColor(toToolColor(tools_->foreground)), tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
@@ -4187,7 +4195,7 @@ void CanvasWidget::finishPaint(bool commit)
 img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
     historyClick_ = {}; // un deuxième point : ce n'est plus un clic
-    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y, p, pose) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
+    const img::Rect changed = mixer_ ? mixerStep([=](img::MixerStroke& m) { return m.lineTo(x, y, p, pose); }) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
         heal_->coverage->lineTo(x, y, p, pose);
@@ -4203,12 +4211,20 @@ void CanvasWidget::dropTail()
     session_->notifyPixels(toQRect(std::exchange(tail_, {})));
 }
 
+// Un pas du Pinceau mélangeur, ou sa mise en attente jusqu'au relâchement
+img::Rect CanvasWidget::mixerStep(std::function<img::Rect(img::MixerStroke&)> step)
+{
+    if (!mixerWaits_) return step(*mixer_);
+    mixerLate_.push_back(std::move(step));
+    return {};
+}
+
 void CanvasWidget::showTail()
 {
     tailTimer_.stop();
     dropTail();
     // La Densité, la Goutte d'eau et les autres retouches n'en montrent pas, comme dans PhotoCraft
-    if ((!stroke_ && !mixer_) || !smoother_ || retouch_ || art_ || heal_) return;
+    if ((!stroke_ && !mixer_) || !smoother_ || retouch_ || art_ || heal_ || mixerWaits_) return;
     img::Plane* target = session_->paintTarget();
     if (!target) return;
     img::StrokeSmoother rest = *smoother_;
@@ -4244,7 +4260,7 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
         if (!airTimer_.isActive()) airTimer_.start();
     }
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));
-    if (mixer_) session_->notifyPixels(toQRect(mixer_->advanceTime(ms)));
+    if (mixer_) session_->notifyPixels(toQRect(mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); })));
     if (heal_ && heal_->remove) update(); // l'incrustation grandit avec le trait
     strokeEnd_ = StrokePoint{QPointF(x, y), p};
     if (cloneOffset_) update();

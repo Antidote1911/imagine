@@ -1306,6 +1306,11 @@ private:
     void paintSegment(float x, float y, float p, const img::PenPose& pose); // prolonge le trait jusqu'à (x, y)
     std::optional<img::ArtHistoryStroke> art_; // Forme d'historique artistique
     std::optional<img::MixerStroke> mixer_;    // Pinceau mélangeur
+    // Au-delà de cette taille de forme, le trait attend le relâchement (PhotoCraft, mixer_live.rs)
+    static constexpr float kMixerPreviewSize = 1024;
+    bool mixerWaits_ = false;
+    std::vector<std::function<img::Rect(img::MixerStroke&)>> mixerLate_;
+    img::Rect mixerStep(std::function<img::Rect(img::MixerStroke&)> step);
     std::optional<img::Plane> mixerSample_;    // image fusionnée (« Échantillonner tous les calques »)
     std::optional<img::RetouchStroke> retouch_; // outils de retouche
     QString strokeLabel_;                        // état d'historique du trait

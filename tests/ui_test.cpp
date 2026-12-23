@@ -11967,6 +11967,74 @@ private slots:
         QVERIFY(row() == bare);
     }
 
+    // Pinceau mélangeur au-delà de 1 024 px : un tampon prend trop de temps pour suivre la souris, le trait se peint au
+    // relâchement, le même que s'il s'était peint pendant le geste ; un calque verrouillé refuse dès l'appui (PhotoCraft)
+    void mixerLargeTipWaitsForRelease()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 100, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        auto* s = canvas->session();
+        img::Document& d = s->doc();
+        for (int x = 0; x < 300; x += 50) d.layer(0).pixels.fillRect({x, 0, 50, 100}, x / 50 % 2 ? img::Rgba8{255, 0, 0, 255} : img::Rgba8{0, 0, 255, 255});
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::MixerBrush);
+        w.tools().foreground = QColor(80, 160, 40);
+        w.tools().mixer = {.wet = 0.5f, .load = 0.5f, .mix = 0.5f, .flow = 0.5f};
+        img::BrushSettings& b = w.tools().mixerBrush;
+        b.hardness = 1;
+        b.smoothing = {.enabled = false};
+        const auto row = [&] {
+            std::vector<uint32_t> v;
+            for (int x = 0; x < 300; ++x) {
+                const auto c = d.layer(0).pixels.pixel(x, 50);
+                v.push_back(uint32_t(c.r) << 16 | uint32_t(c.g) << 8 | c.b);
+            }
+            return v;
+        };
+        const auto at = [&](double x) { return canvas->fromDoc({x, 50}).toPoint(); };
+        const std::vector<uint32_t> bare = row();
+        const int steps = s->history().index();
+        for (const float size : {1024.0f, 1100.0f}) {
+            b.size = size;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(20));
+            QTest::mouseMove(canvas, at(150));
+            QTest::mouseMove(canvas, at(280));
+            QCOMPARE(row() == bare, size > 1024);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(280));
+            QVERIFY(row() != bare);
+            QCOMPARE(s->history().index(), steps + 1);
+            // Le même trait, posé d'un coup par le moteur
+            const std::vector<uint32_t> painted = row();
+            img::Plane alone;
+            for (int x = 0; x < 300; x += 50) alone.pixels.fillRect({x, 0, 50, 100}, x / 50 % 2 ? img::Rgba8{255, 0, 0, 255} : img::Rgba8{0, 0, 255, 255});
+            const img::Mask none;
+            img::MixerState load;
+            load.beginStroke({80 / 255.0f, 160 / 255.0f, 40 / 255.0f, 1});
+            img::MixerStroke stroke(alone, nullptr, b, w.tools().mixer, load, {0, 0, 300, 100}, none, false);
+            const auto doc = [&](double x) { return canvas->toDoc(at(x)); };
+            stroke.begin(float(doc(20).x()), float(doc(20).y()));
+            for (const double x : {150.0, 280.0}) stroke.lineTo(float(doc(x).x()), float(doc(x).y()));
+            for (int x = 0; x < 300; ++x) {
+                const auto c = alone.pixels.pixel(x, 50);
+                QCOMPARE(painted[size_t(x)], uint32_t(c.r) << 16 | uint32_t(c.g) << 8 | c.b);
+            }
+            s->undo();
+            QVERIFY(row() == bare);
+        }
+        // Verrouillé : refusé à l'appui, sans état d'historique
+        d.layer(0).locks |= img::LockAll;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(20));
+        QVERIFY(!canvas->isStroking());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(20));
+        QVERIFY(row() == bare && s->history().index() == steps);
+        s->setUnsaved(false);
+    }
+
     void brushLeash()
     {
         QSettings().remove(QStringLiteral("prefs/showBrushLeash"));
