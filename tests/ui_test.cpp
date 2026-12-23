@@ -14116,6 +14116,67 @@ private slots:
         QVERIFY(*s->pathAt(0) == kept);
     }
 
+    // Rien de choisi dans le panneau Tracés : les commandes visent le tracé de travail montré, même devant une forme active,
+    // sinon le tracé du calque ; la Sélection de tracé et Suppr, la forme d'abord (PhotoCraft active_path_name, target_path)
+    void commandsWithoutChosenPath()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        w.tools().penShape = false;
+        const auto square = [](double x, double y, double side) {
+            img::Subpath sp;
+            sp.closed = true;
+            sp.knots = {img::Knot::corner(x, y), img::Knot::corner(x + side, y), img::Knot::corner(x + side, y + side), img::Knot::corner(x, y + side)};
+            return sp;
+        };
+        const auto loaded = [&](int x, int y) { return s->doc().hasSelection() && s->doc().selection().at(x, y) == 255; };
+        const auto load = [&] {
+            s->deselect();
+            QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
+        };
+        s->drawingPath();
+        s->pathAt(0)->subpaths = {square(20, 20, 60)};
+        s->pathEdited(QStringLiteral("essai"));
+        s->setActivePath(-1);
+        w.setTool(Tool::Pen);
+        // Une forme qui devient active choisit son tracé : tout la vise, comme le tracé choisi
+        s->newShapeLayer({{square(200, 100, 80)}}, {255, 0, 0, 255}, QStringLiteral("F"));
+        QCOMPARE(s->activePath(), Session::kLayerPath);
+        QVERIFY(s->targetPath() == Session::kLayerPath && s->toolPath() == Session::kLayerPath);
+        load();
+        QVERIFY(loaded(240, 140) && !loaded(50, 50));
+        // Plus rien de choisi : les commandes prennent le tracé de travail, qui se cache, puis la forme
+        s->setActivePath(-1);
+        QVERIFY(s->targetPath() == 0 && s->toolPath() == -1 && !canvas->deletableTargetPath());
+        const auto items = w.canvasContextItems({50, 50});
+        const auto row = [&](const QString& label) { return std::ranges::find_if(items, [&](const auto& one) { return one.label == label; }); };
+        QVERIFY(row(QStringLiteral("Supprimer le tracé"))->enabled && row(QStringLiteral("Créer une sélection…"))->enabled);
+        load();
+        QVERIFY(loaded(50, 50) && !loaded(240, 140) && s->shownWorkPath() == -1);
+        QCOMPARE(s->targetPath(), Session::kLayerPath);
+        load();
+        QVERIFY(loaded(240, 140) && !loaded(50, 50) && s->activePath() == -1);
+        s->deselect();
+        // Un masque vectoriel non choisi, sans tracé de travail montré
+        s->setActiveLayer(0);
+        s->addLayer();
+        QCOMPARE(s->targetPath(), -1);
+        s->doc().activeLayer()->vmask = img::VectorMask{};
+        s->doc().activeLayer()->vmask->path.subpaths = {square(300, 200, 40)};
+        s->commit(QStringLiteral("essai"));
+        QVERIFY(s->activePath() == -1 && s->targetPath() == Session::kLayerPath && s->toolPath() == -1);
+        load();
+        QVERIFY(loaded(320, 220) && !loaded(50, 50));
+        // « Créer : Forme » n'en fait pas une copie
+        QVERIFY(s->shapeFromPath(s->targetPath(), {255, 0, 0, 255}, {}) < 0);
+        s->setUnsaved(false);
+    }
+
     // Modifier le tracé de travail non choisi ne le choisit pas : le panneau Tracés garde son choix, et les commandes le visent
     // quand même (PhotoCraft : direct_selection.target, à part de selected_path)
     void workPathStaysUnchosen()

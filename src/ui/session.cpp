@@ -3771,6 +3771,13 @@ int Session::shownWorkPath(bool evenHidden) const
 
 int Session::targetPath() const
 {
+    if (doc_.activePath != -1) return doc_.activePath;
+    const int work = shownWorkPath();
+    return work < 0 && hasLayerPath() ? kLayerPath : work;
+}
+
+int Session::toolPath() const
+{
     const img::Layer* l = doc_.activeLayer();
     return doc_.activePath == -1 && !(l && l->shape) ? shownWorkPath() : doc_.activePath;
 }

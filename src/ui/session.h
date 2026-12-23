@@ -799,9 +799,12 @@ public:
     // Le tracé de travail non choisi se montre et se modifie quand même par les outils de tracé (PhotoCraft work_path_shown),
     // sauf caché par forgetPath() : jusqu'à ce qu'il soit choisi ou modifié. −1 si aucun, caché ou déjà choisi.
     int shownWorkPath(bool evenHidden = false) const;
-    // Le tracé que visent les commandes : celui choisi, sinon le tracé de travail montré, sauf devant la forme du calque
-    // actif (PhotoCraft active_path_name, target_path)
+    // Le tracé que visent les commandes : celui choisi, sinon le tracé de travail montré, sinon celui du calque actif
+    // (PhotoCraft active_path_name). Un calque de forme qui devient actif choisit le sien (syncLayerPath)
     int targetPath() const;
+    // Celui que visent la Sélection de tracé, Suppr et Ctrl+T : la forme du calque actif passe devant le tracé de travail non
+    // choisi (PhotoCraft target_path)
+    int toolPath() const;
     // Le tracé que les outils modifient : celui choisi, ou le tracé de travail quand editPath() le leur a donné. Modifier le
     // tracé de travail ne le choisit pas (PhotoCraft : direct_selection.target, à part de selected_path)
     int editedPath() const;

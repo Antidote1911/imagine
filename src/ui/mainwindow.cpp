@@ -1164,7 +1164,7 @@ void MainWindow::createBars()
         Session* s = idleSession();
         if (!s) return;
         const CanvasWidget* c = currentCanvas();
-        const int target = tools_.tool == Tool::DirectSelection && c && !c->pathSelection().empty() ? s->editedPath() : s->targetPath();
+        const int target = tools_.tool == Tool::DirectSelection && c && !c->pathSelection().empty() ? s->editedPath() : s->toolPath();
         if (target != Session::kLayerPath)
             if (img::Path* path = s->pathAt(target); path && !path->empty()) {
                 s->editPath(target);
@@ -7916,7 +7916,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         }
         if (!s->selectionFromPath(index, c.feather, c.antialias, c.op)) return;
         record({.kind = Op::Kind::PathSelection, .v = {double(c.op), double(c.feather), double(c.antialias)}});
-        if (dialog) s->forgetPath(); // comme Ctrl + Entrée (PhotoCraft #6079)
+        if (dialog && index != Session::kLayerPath) s->forgetPath(); // comme Ctrl + Entrée (PhotoCraft #6079)
         break;
     }
     case A::Fill: {
@@ -16474,7 +16474,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
 {
     CanvasWidget* canvas = currentCanvas();
     Session* s = canvas->session();
-    const int target = s->targetPath(); // le tracé choisi, ou le tracé de travail montré
+    const int target = s->targetPath(); // le tracé choisi, le tracé de travail montré ou celui du calque
     if (s->activePath() == -1 && canvas->penSubpath() < 0) s->editPath(target);
     const img::Layer* l = s->doc().activeLayer();
     const img::Path* path = s->pathAt(target);

@@ -6577,7 +6577,7 @@ std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools
 bool CanvasWidget::pathTransformTarget() const
 {
     if (tools_->tool != Tool::PathSelection && tools_->tool != Tool::DirectSelection) return false;
-    const int active = session_->targetPath();
+    const int active = session_->toolPath();
     // Le tracé du calque actif se transforme avec le calque, sauf quand des points y sont choisis (#16902)
     const bool points = tools_->tool == Tool::DirectSelection && active == session_->editedPath() && !pathSegment_ && !pathSel_.empty();
     const img::Path* p = active >= 0 || (active == Session::kLayerPath && points) ? session_->pathAt(active) : nullptr;
@@ -6586,7 +6586,7 @@ bool CanvasWidget::pathTransformTarget() const
 
 std::vector<std::pair<int, int>> CanvasWidget::pathTransformKnots() const
 {
-    if (tools_->tool != Tool::DirectSelection || pathSegment_ || !pathTransformTarget() || session_->targetPath() != session_->editedPath()) return {};
+    if (tools_->tool != Tool::DirectSelection || pathSegment_ || !pathTransformTarget() || session_->toolPath() != session_->editedPath()) return {};
     const img::Path* p = currentPath();
     for (const auto& [s, k] : pathSel_)
         if (s < 0 || k < 0 || s >= static_cast<int>(p->subpaths.size()) || k >= static_cast<int>(p->subpaths[static_cast<size_t>(s)].knots.size())) return {};
@@ -6595,7 +6595,7 @@ std::vector<std::pair<int, int>> CanvasWidget::pathTransformKnots() const
 
 std::optional<std::array<double, 4>> CanvasWidget::pathTransformFrame() const
 {
-    const img::Path* p = session_->pathAt(session_->targetPath());
+    const img::Path* p = session_->pathAt(session_->toolPath());
     const auto knots = pathTransformKnots();
     if (!p || knots.empty()) return p ? p->controlBounds() : std::nullopt;
     const auto cb = img::pickKnots(*p, knots).controlBounds();
@@ -6676,7 +6676,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
     if (polygon_) cancelPolygon();
     // Transformation libre du tracé : la boîte encadre ses ancrages et ses tangentes (un tracé droit garde un pixel)
     if (!placement && !outline && (path || pathTransformTarget())) {
-        const int active = session_->targetPath();
+        const int active = path ? session_->targetPath() : session_->toolPath(); // path : la commande du menu
         const img::Path* p = session_->pathAt(active);
         const auto knots = path ? std::vector<std::pair<int, int>>{} : pathTransformKnots();
         const auto cb = !p ? std::nullopt : path ? p->controlBounds() : pathTransformFrame();
@@ -7899,7 +7899,8 @@ bool CanvasWidget::event(QEvent* e)
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
              componentArrow(static_cast<QKeyEvent*>(e))) ||
-            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(session_->targetPath()))) ||
+            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(session_->toolPath()))) ||
+            ((key == Qt::Key_Return || key == Qt::Key_Enter) && (static_cast<QKeyEvent*>(e)->modifiers() & Qt::ControlModifier) && session_->pathAt(session_->targetPath())) ||
             ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && (!pathSel_.empty() || deletableTargetPath()))) {
             e->accept();
             return true;
@@ -8613,7 +8614,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
             if (deleteSelectedPathParts()) return;
             if (deletableTargetPath()) {
-                const int target = session_->targetPath();
+                const int target = session_->toolPath();
                 session_->deletePath(target, tr("Supprimer le tracé"));
                 update();
                 return;
@@ -8962,7 +8963,7 @@ img::Path* CanvasWidget::currentPath() const
 void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods)
 {
     if (penSub_ >= 0 || !showTargetPath_) return;
-    const int active = session_->activePath(), target = session_->targetPath();
+    const int active = session_->activePath(), target = session_->toolPath();
     const bool aimed = session_->editedPath() != active, only = tool == Tool::PathSelection && !direct;
     const int work = !only ? session_->shownWorkPath(direct) : target == active ? -1 : target;
     const img::Path *p = session_->pathAt(work), *own = session_->pathAt(active);
@@ -9390,7 +9391,7 @@ bool CanvasWidget::arrangeSelectedSubpaths(int how)
 // le tracé d'un calque de forme reste.
 bool CanvasWidget::deletableTargetPath() const
 {
-    const int active = session_->targetPath();
+    const int active = session_->toolPath();
     if (penSub_ >= 0 || !pathSel_.empty() || session_->isTransforming() || !showTargetPath_ || !session_->pathAt(active)) return false;
     const Tool t = tools_->tool;
     if (t == Tool::DirectSelection) return active >= 0 || !session_->doc().activeLayer()->shape;
