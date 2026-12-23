@@ -2207,6 +2207,8 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     const auto lasso = [&](Tool shown, Mark mark) { return paintcursors::arrowWithIcon(QLatin1String(toolInfo(shown).icon), ratio, mark); };
     const auto selecting = [&] { return static_cast<Mark>(selectionMark()); };
     // La croix du système ne porte pas de signe : avec un signe, c'est la croix ouverte
+    // Un outil de forme avec Ctrl : la flèche pleine de la Sélection de tracé, pendant tout son glisser (PhotoCraft #25464)
+    if (pathLent_ || (drag_ == Drag::None && lendsPathSelection(held))) return precise ? paintcursors::cross(ratio) : paintcursors::arrow(false, ratio);
     const auto cross = [&](Mark mark) { return mark == Mark::None ? QCursor(Qt::CrossCursor) : paintcursors::crossWithMark(mark, ratio); };
     switch (tool) {
     case Tool::Ruler: return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
@@ -2447,6 +2449,7 @@ void CanvasWidget::toolChanged()
     if (drag_ == Drag::Artboard) drag_ = Drag::None;
     shapeBoxCancel();
     textPathCancel();
+    lentPathCancel();
     if (tools_->tool != anchorsHiddenTool_) anchorsHidden_ = -1;
     session_->endNudges();
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
@@ -3176,7 +3179,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     const auto finder = qScopeGuard([this] {
         syncObjectFinder();
         // Le geste commencé a son propre curseur : pointe de flèche de Déplacement, signe gardé d'une sélection
-        if (drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BackgroundMove || drag_ == Drag::Lasso || drag_ == Drag::Marquee ||
+        if (pathLent_ || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BackgroundMove || drag_ == Drag::Lasso || drag_ == Drag::Marquee ||
             (polygon_ && drag_ == Drag::None))
             updateCursorShape();
     });
@@ -3418,7 +3421,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (shapeBoxPress(pos, mods)) return;
     if (textPathPress(pos, mods)) return;
-    if (ToolState::pathTool(tools_->tool)) {
+    if (ToolState::pathTool(tools_->tool) || lendsPathSelection(mods)) {
+        pressDoc_ = currentDoc_ = docPos;
         pathPress(pos, docPos, mods);
         return;
     }
@@ -4906,6 +4910,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         update();
         break;
     }
+    case Drag::PathClick: currentDoc_ = toDoc(pos); break;
     case Drag::PathEdit:
     case Drag::Freeform:
         pathDrag(toDoc(pos), mods);
@@ -5257,6 +5262,20 @@ void CanvasWidget::pointerRelease()
     if (drag_ == Drag::PathMarquee) {
         drag_ = Drag::None;
         emit pathSelectionChanged();
+        update();
+        return;
+    }
+    if (drag_ == Drag::PathClick) {
+        // Sélection de tracé hors de tout composant : un clic choisit la forme, même par un trou, ou aucun calque dans le
+        // vide (sauf avec Maj) ; un glisser ne fait rien (PhotoCraft path_selection_finish, #13272)
+        const QPointF travel = currentDoc_ - pressDoc_;
+        drag_ = Drag::None;
+        pathLent_ = false;
+        if (std::abs(travel.x()) + std::abs(travel.y()) < 0.5) {
+            if (const int hit = shapeLayerAt(pressDoc_); hit >= 0) session_->setActiveLayer(hit);
+            else if (!(pressMods_ & Qt::ShiftModifier)) session_->deselectLayers();
+        }
+        updateCursorShape();
         update();
         return;
     }
@@ -7877,7 +7896,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }
@@ -8485,6 +8504,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         shapeBoxCancel();
         return;
     }
+    if (e->key() == Qt::Key_Escape && pathLent_) {
+        lentPathCancel();
+        return;
+    }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::TextPath) {
         textPathCancel();
         return;
@@ -8900,7 +8923,12 @@ img::Path* CanvasWidget::currentPath() const
 CanvasWidget::PathGrab CanvasWidget::pathHit(QPointF pos, bool handles) const
 {
     const img::Path* p = currentPath();
-    if (!p) return {};
+    return p ? pathHit(*p, pos, handles) : PathGrab{};
+}
+
+CanvasWidget::PathGrab CanvasWidget::pathHit(const img::Path& path, QPointF pos, bool handles) const
+{
+    const img::Path* p = &path;
     const auto near = [&](img::PathPoint q, double r) { return QLineF(fromDoc(QPointF(q.x, q.y)), pos).length() <= r; };
     if (handles)
         for (const auto& [si, ki] : pathSel_) {
@@ -8994,29 +9022,46 @@ bool CanvasWidget::idleEscape()
     return true;
 }
 
-// Le composant sous le pointeur, pour la Sélection de tracé : son contour, sinon son intérieur (règle pair-impair)
+// Le composant sous le pointeur, pour la Sélection de tracé : son contour, sinon son intérieur (la règle du tracé)
 CanvasWidget::PathGrab CanvasWidget::componentAt(QPointF pos) const
 {
-    if (const PathGrab g = pathHit(pos, false); g.part >= 0) return g;
     const img::Path* p = currentPath();
-    if (!p) return {};
-    const QPointF d = toDoc(pos);
-    const auto parts = p->components();
-    for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
-        bool inside = false; // le trou d'un composant n'est pas dans le composant
-        for (size_t si = part->first; si < part->second; ++si) {
-            const img::Subpath& s = p->subpaths[si];
-            if (!s.closed) continue;
-            QPolygonF poly;
-            for (const img::PathPoint& q : img::flatten(s, 0.25)) poly << QPointF(q.x, q.y);
-            inside = inside != poly.containsPoint(d, Qt::OddEvenFill);
-        }
-        if (inside) return {static_cast<int>(part->first), 0, 3};
-    }
-    return {};
+    return p ? componentAt(*p, session_->activePath() == Session::kLayerPath, pos) : PathGrab{};
 }
 
-// Le calque de forme visible le plus haut dont le contour (à 6 points d'écran près) ou l'intérieur est en d
+CanvasWidget::PathGrab CanvasWidget::componentAt(const img::Path& p, bool layer, QPointF pos) const
+{
+    if (const PathGrab g = pathHit(p, pos, false); g.part >= 0) return g;
+    const QPointF d = toDoc(pos);
+    const auto part = img::componentInside(p, {d.x(), d.y()}, layer);
+    return part ? PathGrab{static_cast<int>(part->first), 0, 3} : PathGrab{};
+}
+
+// Maj en plus n'a pas été mesurée par PhotoCraft : l'appui reste celui de l'outil de forme
+bool CanvasWidget::lendsPathSelection(Qt::KeyboardModifiers mods) const
+{
+    return ToolState::shapeTool(tools_->tool) && (mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::MetaModifier)) == Qt::ControlModifier;
+}
+
+// Échap ou un autre outil pendant le geste prêté : rien n'a bougé, aucun composant ne reste choisi
+void CanvasWidget::lentPathCancel()
+{
+    if (!pathLent_) return;
+    img::Path* p = currentPath();
+    if (drag_ == Drag::PathEdit && pathMoved_ && p) {
+        *p = pathStart_;
+        session_->pathEdited(pathLabel_, false);
+    }
+    drag_ = Drag::None;
+    pathLent_ = pathMoved_ = false;
+    pathSel_.clear();
+    emit pathSelectionChanged();
+    updateCursorShape();
+    update();
+}
+
+// Le calque de forme visible le plus haut dont le contour (à 6 points d'écran près) ou l'intérieur est en d. L'intérieur est
+// celui d'un sous-tracé, ouvert ou non : un trou en fait partie (PhotoCraft pick_shape_at)
 int CanvasWidget::shapeLayerAt(QPointF d) const
 {
     const img::Document& doc = session_->doc();
@@ -9027,12 +9072,13 @@ int CanvasWidget::shapeLayerAt(QPointF d) const
         for (const img::Subpath& s : l.vmask->path.subpaths) {
             QPolygonF poly;
             for (const img::PathPoint& q : img::flatten(s, 0.25)) poly << QPointF(q.x, q.y);
+            if (l.fill && poly.containsPoint(d, Qt::OddEvenFill)) return i;
             outline.addPolygon(poly);
             if (s.closed) outline.closeSubpath();
         }
         QPainterPathStroker near;
         near.setWidth(12 / std::max(zoom_, 0.01));
-        if ((l.fill && outline.contains(d)) || near.createStroke(outline).contains(d)) return i;
+        if (near.createStroke(outline).contains(d)) return i;
     }
     return -1;
 }
@@ -9379,7 +9425,8 @@ static img::PathPoint penShifted(img::PathPoint from, img::PathPoint at)
 
 void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods)
 {
-    const Tool tool = tools_->tool;
+    pathLent_ = lendsPathSelection(mods);
+    const Tool tool = pathLent_ ? Tool::PathSelection : tools_->tool;
     img::PathPoint at{docPos.x(), docPos.y()};
     const bool leftSel = std::exchange(penLeftSel_, false); // le point choisi l'est d'un tracé fini, pas d'un clic
     pathMoved_ = false;
@@ -9394,14 +9441,17 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     const bool direct = tool == Tool::DirectSelection || ((tool == Tool::Pen || tool == Tool::FreeformPen || tool == Tool::CurvaturePen ||
                                                           tool == Tool::AddAnchorPoint || tool == Tool::DeleteAnchorPoint || tool == Tool::ConvertPoint) &&
                                                          (mods & Qt::ControlModifier)) ||
-                        (tool == Tool::PathSelection && (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)) == Qt::ControlModifier);
+                        (tool == Tool::PathSelection && !pathLent_ && (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)) == Qt::ControlModifier);
     anchorsHidden_ = -1;
     img::Path* p = currentPath();
     if (p) pathStart_ = *p;
 
     if (tool == Tool::PathSelection && !direct && componentAt(pos).part < 0) {
         // Hors des composants du tracé choisi : le calque de forme sous le pointeur devient actif, et son tracé avec lui
-        if (const int hit = shapeLayerAt(docPos); hit >= 0 && (hit != session_->doc().activeOrNone() || session_->activePath() != Session::kLayerPath)) {
+        // (prêtée à un outil de forme : seulement si l'appui tombe sur un de ses composants, pas dans un trou)
+        const int hit = shapeLayerAt(docPos);
+        if (hit >= 0 && (hit != session_->doc().activeOrNone() || session_->activePath() != Session::kLayerPath) &&
+            (!pathLent_ || componentAt(session_->doc().layer(hit).vmask->path, true, pos).part >= 0)) {
             pathSel_.clear();
             if (hit != session_->doc().activeOrNone()) session_->setActiveLayer(hit);
             session_->setActivePath(Session::kLayerPath);
@@ -9415,7 +9465,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         if (g.part < 0) {
             // Clic dans le vide : plus aucun point choisi ; la Sélection directe commence un rectangle
             if (!(mods & Qt::ShiftModifier)) pathSel_.clear();
-            drag_ = tool == Tool::DirectSelection && p ? Drag::PathMarquee : Drag::None;
+            drag_ = tool == Tool::DirectSelection && p ? Drag::PathMarquee : tool == Tool::PathSelection && !direct ? Drag::PathClick : Drag::None;
             pathMarqueeBase_ = pathSel_;
             currentDoc_ = docPos;
             update();
@@ -9850,7 +9900,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             m.in = shift(w.in);
             m.out = shift(w.out);
         }
-        if (extras_.smartGuides && (tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection))
+        if (extras_.smartGuides && (selectingComponents() || tools_->tool == Tool::DirectSelection))
             pathAlignmentGuides(*p, true);
         if (tools_->tool == Tool::CurvaturePen && pathGrab_.part == 0 && !(pressMods_ & Qt::ControlModifier))
             updateCurvature(s, pathGrab_.sub == penSub_ ? penKept_ : 0);
@@ -10116,6 +10166,11 @@ void CanvasWidget::pathRelease()
     }
     if (pathMoved_ && !pathLabel_.isEmpty()) session_->pathEdited(pathLabel_);
     pathMoved_ = false;
+    if (std::exchange(pathLent_, false)) { // l'outil de forme ne garde pas de composant choisi
+        pathSel_.clear();
+        emit pathSelectionChanged();
+        updateCursorShape();
+    }
     update();
 }
 

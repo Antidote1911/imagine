@@ -17133,6 +17133,21 @@ static void testPaths()
         const auto hit = hitSegment(s, {mid.x, mid.y + 2}, 4);
         CHECK(hit && hit->first == 0 && std::abs(hit->second - 0.5) < 0.02);
         CHECK(!hitSegment(s, {50, 50}, 4));
+        {
+            // Appui dans un composant : la règle de remplissage décide du trou, un contour ouvert compte pour un calque (#25464)
+            const auto square = [](double lo, double hi, PathOp op, bool closed = true) {
+                return Subpath{closed, {Knot::corner(lo, lo), Knot::corner(hi, lo), Knot::corner(hi, hi), Knot::corner(lo, hi)}, op};
+            };
+            Path joined{{square(500, 600, PathOp::Combine), square(100, 400, PathOp::Combine), square(200, 300, PathOp::Join)}, FillRule::EvenOdd};
+            const auto at = [&](double v, bool open = false) { return componentInside(joined, {v, v}, open); };
+            CHECK(!at(250) && at(150) == (std::pair<size_t, size_t>{1, 3}) && at(550) == (std::pair<size_t, size_t>{0, 1}) && !at(450));
+            joined.rule = FillRule::NonZero;
+            CHECK(at(250) == (std::pair<size_t, size_t>{1, 3}));
+            std::reverse(joined.subpaths[2].knots.begin(), joined.subpaths[2].knots.end()); // tourné à l'envers : un trou
+            CHECK(!at(250));
+            joined.subpaths = {square(100, 300, PathOp::Combine, false)};
+            CHECK(!at(200) && at(200, true) == (std::pair<size_t, size_t>{0, 1}));
+        }
         // Maj sur une tangente seule : mesures de PhotoCraft (2eab0188b3)
         CHECK((lockHandle({300, 300}, {360, 325}) == PathPoint{360, 360}));
         CHECK((lockHandle({300, 300}, {222, 440}) == PathPoint{222, 378}));

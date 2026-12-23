@@ -273,7 +273,7 @@ bool CanvasWidget::snapSkips(int layer) const
             if (layer <= b && layer >= doc.subtreeStart(b)) return true;
     if (drag_ == Drag::ShapeBox) return doc.isSelected(layer);
     // Sélection de tracé : ni la forme déplacée, ni les calques entièrement verrouillés (PhotoCraft #20769)
-    if (drag_ == Drag::PathEdit && tools_->tool == Tool::PathSelection)
+    if (drag_ == Drag::PathEdit && selectingComponents())
         return (session_->activePath() == Session::kLayerPath && layer == doc.activeOrNone()) || (doc.layer(layer).allLocks() & img::LockAll);
     return false;
 }

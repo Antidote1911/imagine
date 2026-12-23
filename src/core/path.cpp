@@ -93,6 +93,27 @@ std::pair<size_t, size_t> Path::componentOf(size_t sub) const
     return {first, last};
 }
 
+std::optional<std::pair<size_t, size_t>> componentInside(const Path& path, PathPoint p, bool openToo)
+{
+    const auto parts = path.components();
+    for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
+        int crossings = 0, winding = 0;
+        for (size_t si = part->first; si < part->second; ++si) {
+            const Subpath& s = path.subpaths[si];
+            if (!s.closed && !openToo) continue;
+            const std::vector<PathPoint> pts = flatten(s, 0.25);
+            for (size_t i = 0; i < pts.size(); ++i) {
+                const PathPoint a = pts[i], b = pts[(i + 1) % pts.size()];
+                if ((a.y > p.y) == (b.y > p.y) || p.x >= (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) continue;
+                ++crossings;
+                winding += b.y > a.y ? 1 : -1;
+            }
+        }
+        if (path.rule == FillRule::NonZero ? winding != 0 : crossings % 2 == 1) return *part;
+    }
+    return std::nullopt;
+}
+
 std::optional<std::array<double, 4>> Path::controlBounds() const
 {
     std::optional<std::array<double, 4>> b;

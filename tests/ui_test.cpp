@@ -13889,6 +13889,149 @@ private slots:
         QVERIFY(scaled(true, band));
     }
 
+    // Ctrl, seul ou avec Alt, donne la Sélection de tracé aux outils de forme le temps d'un geste (PhotoCraft #25464)
+    void shapeCtrlPathSelection()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        const auto square = [](double x, double y, double side, img::PathOp op = img::PathOp::Combine, bool closed = true) {
+            img::Subpath sp;
+            sp.closed = closed;
+            sp.op = op;
+            sp.knots = {img::Knot::corner(x, y), img::Knot::corner(x + side, y), img::Knot::corner(x + side, y + side), img::Knot::corner(x, y + side)};
+            return sp;
+        };
+        const auto send = [&](QEvent::Type type, QPointF doc, Qt::KeyboardModifiers mods) {
+            const QPointF at = canvas->fromDoc(doc);
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers press, Qt::KeyboardModifiers rest) {
+            send(QEvent::MouseButtonPress, from, press);
+            send(QEvent::MouseMove, (from + to) / 2, rest);
+            send(QEvent::MouseMove, to, rest);
+            send(QEvent::MouseButtonRelease, to, rest);
+        };
+        const auto click = [&](QPointF at, Qt::KeyboardModifiers mods) {
+            send(QEvent::MouseButtonPress, at, mods);
+            send(QEvent::MouseButtonRelease, at, mods);
+        };
+        const auto corners = [&](int layer) {
+            std::vector<std::pair<double, double>> out;
+            for (const img::Subpath& sp : s->doc().layer(layer).vmask->path.subpaths) out.emplace_back(sp.knots[0].anchor.x, sp.knots[0].anchor.y);
+            return out;
+        };
+        using Corners = std::vector<std::pair<double, double>>;
+        const auto steps = [&] { return s->history().index(); };
+        const Qt::KeyboardModifiers ctrl = Qt::ControlModifier, both = ctrl | Qt::AltModifier;
+        const std::initializer_list<Tool> tools{Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape};
+        // Sur un calque de pixels : rien, ni forme, ni couleur prélevée par Alt
+        for (const Tool t : tools)
+            for (const auto mods : {ctrl, both}) {
+                w.setTool(t);
+                const auto before = std::tuple{steps(), s->doc().layerCount(), w.tools().foreground};
+                drag({100, 100}, {150, 130}, mods, mods);
+                QVERIFY((std::tuple{steps(), s->doc().layerCount(), w.tools().foreground} == before));
+            }
+        // Un calque de deux carrés : le composant sous l'appui bouge seul, en un état, quel que soit l'outil
+        s->newShapeLayer({{square(50, 50, 60), square(200, 50, 60)}}, {255, 0, 0, 255}, QStringLiteral("F1"));
+        const int f1 = s->doc().active();
+        for (const Tool t : tools)
+            for (const auto mods : {ctrl, both}) {
+                w.setTool(t);
+                const int before = steps(), layers = s->doc().layerCount();
+                drag({230, 80}, {245, 100}, mods, mods);
+                QCOMPARE(corners(f1), (Corners{{50, 50}, {215, 70}}));
+                QCOMPARE(steps(), before + 1);
+                QCOMPARE(s->doc().layerCount(), layers);
+                QVERIFY(w.tools().tool == t && canvas->selectedComponents().empty());
+                s->undo();
+                QCOMPARE(corners(f1), (Corners{{50, 50}, {200, 50}}));
+            }
+        w.setTool(Tool::Rectangle);
+        // L'appui décide pour tout le glisser ; Ctrl pressé après dessine
+        int before = steps();
+        drag({230, 80}, {245, 100}, ctrl, {});
+        QCOMPARE(corners(f1), (Corners{{50, 50}, {215, 70}}));
+        s->undo();
+        const int layers = s->doc().layerCount();
+        drag({100, 200}, {150, 250}, {}, ctrl);
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        const int f2 = s->doc().active();
+        // Une autre forme active : celle de l'appui bouge et devient active, l'autre reste
+        const auto other = corners(f2);
+        drag({230, 80}, {245, 100}, ctrl, ctrl);
+        QCOMPARE(corners(f1), (Corners{{50, 50}, {215, 70}}));
+        QVERIFY(corners(f2) == other && s->doc().active() == f1);
+        s->undo();
+        // Hors de tout composant, un glisser ne fait rien ; un clic choisit la forme ou, dans le vide, plus aucun calque
+        s->setActiveLayer(f2);
+        before = steps();
+        drag({350, 150}, {370, 180}, ctrl, ctrl);
+        QVERIFY(steps() == before && s->doc().active() == f2);
+        click({80, 80}, ctrl);
+        QCOMPARE(s->doc().active(), f1);
+        click({350, 150}, ctrl);
+        QCOMPARE(s->doc().activeOrNone(), -1);
+        QCOMPARE(steps(), before);
+        s->setActiveLayer(f1);
+        // Échap, ou un autre outil, pendant le glisser : rien n'a bougé et le relâchement ne fait rien
+        for (const bool escape : {true, false}) {
+            send(QEvent::MouseButtonPress, {230, 80}, ctrl);
+            send(QEvent::MouseMove, {245, 100}, ctrl);
+            QCOMPARE(corners(f1), (Corners{{50, 50}, {215, 70}}));
+            if (escape) QTest::keyClick(canvas, Qt::Key_Escape);
+            else w.setTool(Tool::Brush);
+            send(QEvent::MouseButtonRelease, {245, 100}, {});
+            QVERIFY(corners(f1) == (Corners{{50, 50}, {200, 50}}) && steps() == before && canvas->selectedComponents().empty());
+            w.setTool(Tool::Rectangle);
+        }
+        // Maj en plus : l'appui reste celui de l'outil de forme
+        const int count = s->doc().layerCount();
+        drag({300, 200}, {340, 240}, ctrl | Qt::ShiftModifier, ctrl | Qt::ShiftModifier);
+        QCOMPARE(steps(), before + 1);
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), count);
+        // Un carré dans un carré : un trou ou un plein selon la règle de remplissage ; seul le plein se saisit
+        for (const auto rule : {img::FillRule::EvenOdd, img::FillRule::NonZero}) {
+            s->doc().layer(f1).vmask->path = {{square(50, 50, 120), square(80, 80, 60, img::PathOp::Join)}, rule};
+            s->commit(QStringLiteral("essai"));
+            s->setActiveLayer(f2);
+            before = steps();
+            drag({110, 110}, {120, 110}, ctrl, ctrl);
+            const bool filled = rule == img::FillRule::NonZero;
+            QCOMPARE(corners(f1), filled ? (Corners{{60, 50}, {90, 80}}) : (Corners{{50, 50}, {80, 80}}));
+            QVERIFY(steps() == before + (filled ? 1 : 0) && s->doc().active() == (filled ? f1 : f2));
+        }
+        s->setActiveLayer(f2);
+        // Un contour ouvert, que le calque remplit
+        s->doc().layer(f1).vmask->path = {{square(50, 50, 100, img::PathOp::Combine, false)}, img::FillRule::NonZero};
+        s->commit(QStringLiteral("essai"));
+        drag({100, 100}, {115, 120}, ctrl, ctrl);
+        QCOMPARE(corners(f1), (Corners{{65, 70}}));
+        // La flèche pleine au survol, avec Ctrl ou Ctrl + Alt, et le curseur de l'outil sans touche
+        const QCursor solid = paintcursors::arrow(false, canvas->devicePixelRatioF()), own = canvas->cursor();
+        QVERIFY(!(own == solid));
+        for (const auto mods : {ctrl, both, ctrl | Qt::ShiftModifier}) {
+            QTest::keyPress(canvas, Qt::Key_Control, mods);
+            const QCursor held = canvas->cursor();
+            QTest::keyRelease(canvas, Qt::Key_Control);
+            QCOMPARE(held == solid, !(mods & Qt::ShiftModifier));
+            QVERIFY(canvas->cursor() == own);
+        }
+        send(QEvent::MouseButtonPress, {100, 100}, ctrl);
+        send(QEvent::MouseMove, {110, 105}, {});
+        QVERIFY(canvas->cursor() == solid);
+        send(QEvent::MouseButtonRelease, {110, 105}, {});
+    }
+
     // Entrée et Échap des outils de tracé, copier-coller de composants, menus du canevas (PhotoCraft bca19b7cb8…)
     void pathComponentArrows()
     {

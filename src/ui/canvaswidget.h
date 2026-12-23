@@ -526,7 +526,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl, PathClick };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -1540,6 +1540,12 @@ private:
     Tool anchorsHiddenTool_{}; // l'outil de ce premier Échap : un autre repart de son propre premier Échap (PhotoCraft 5484840798)
     bool pathEndKey(class QKeyEvent* e);
     PathGrab componentAt(QPointF pos) const;
+    PathGrab componentAt(const img::Path& p, bool layer, QPointF pos) const; // layer : le tracé d'un calque, qui remplit ses contours ouverts
+    // Ctrl, seul ou avec Alt, prête la Sélection de tracé aux outils de forme le temps d'un geste (PhotoCraft #25464)
+    bool lendsPathSelection(Qt::KeyboardModifiers mods) const;
+    bool selectingComponents() const { return pathLent_ || tools_->tool == Tool::PathSelection; }
+    void lentPathCancel();
+    bool pathLent_ = false; // l'appui en cours est celui de la Sélection de tracé prêtée
     bool idleEscape();
     std::optional<QString> transformHint() const; // aide de la boîte de transformation ouverte ; rien : celle de l'outil
     bool transformDragged_ = false; // le glisser en cours sur la boîte a bougé
@@ -1583,6 +1589,7 @@ private:
     void cancelFreeform();
     void retractFreeform();
     PathGrab pathHit(QPointF pos, bool handles) const;
+    PathGrab pathHit(const img::Path& p, QPointF pos, bool handles) const;
     img::Path* currentPath() const;
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
     void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);

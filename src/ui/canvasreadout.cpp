@@ -126,7 +126,7 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
     case Drag::BoardMove: return readoutMoved_ ? moved(boardMoved_) : ReadoutRows{}; // la distance aimantée (#25458)
     case Drag::Patch: return tools_->tool == Tool::ContentAwareMove && readoutMoved_ ? by(patchOffset_.x(), patchOffset_.y()) : ReadoutRows{};
     case Drag::PathEdit: {
-        if (tools_->tool != Tool::PathSelection || pathGrab_.part != 3 || !pathMoved_) return {};
+        if (!selectingComponents() || pathGrab_.part != 3 || !pathMoved_) return {};
         ReadoutRows rows = by(pathShift_.x(), pathShift_.y());
         QLocale l;
         l.setNumberOptions(QLocale::OmitGroupSeparator);
