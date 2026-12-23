@@ -35878,6 +35878,87 @@ private slots:
         QVERIFY(why.contains(QStringLiteral("verrouillé")));
     }
 
+    // Magnétisme aux tranches : Déplacement, Rectangle de sélection, Rectangle et Recadrage ; tranches utilisateur et
+    // d'après un calque, sauf celle du calque déplacé (PhotoCraft #27954, #27955)
+    void snapToSliceEdges()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 500);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        img::Document& d = s->doc();
+        // Seules les tranches attirent
+        for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.documentBounds"}) {
+            QAction* a = w.command(QLatin1String(id));
+            if (a->isChecked()) a->trigger();
+        }
+        if (QAction* a = w.command(QStringLiteral("view.snapTo.slices")); !a->isChecked()) a->trigger();
+        s->addLayer();
+        const int followed = d.active();
+        d.layer(followed).pixels.fillRect({200, 150, 60, 40}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        QVERIFY(s->layerBasedSlice());
+        s->addLayer();
+        const int moving = d.active();
+        d.layer(moving).pixels.fillRect({20, 20, 30, 30}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        QVERIFY(s->addSlice({100, 80, 50, 40}, QStringLiteral("Tranche")));
+        QAction* show = w.command(QStringLiteral("view.show.slices"));
+        if (!show->isChecked()) show->trigger();
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto snapped = [&](double x) { return c->snapPoint({x, 40}).x(); };
+        for (const Tool t : {Tool::RectMarquee, Tool::Rectangle, Tool::Crop, Tool::Move}) {
+            w.setTool(t);
+            QCOMPARE(snapped(104), 100.0); // tranche utilisateur
+            QCOMPARE(snapped(256), 260.0); // d'après un calque
+            QCOMPARE(snapped(396), 400.0); // bord du canevas
+            QCOMPARE(snapped(330), 330.0);
+        }
+        for (const Tool t : {Tool::EllipseMarquee, Tool::EllipseShape, Tool::Brush}) {
+            w.setTool(t);
+            QCOMPARE(snapped(104), 104.0);
+        }
+        // Tranches masquées : plus de cible
+        w.setTool(Tool::RectMarquee);
+        show->trigger();
+        QCOMPARE(snapped(104), 104.0);
+        show->trigger();
+        const auto drag = [&](QPoint a, QPoint b) {
+            QTest::mousePress(c, Qt::LeftButton, {}, a);
+            for (int i = 1; i <= 4; ++i) {
+                const QPointF p = QPointF(a) + QPointF(b - a) * i / 4;
+                QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(c, &move);
+            }
+            QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+        };
+        // Rectangle de sélection
+        drag(at(103, 83), at(257, 187));
+        QCOMPARE(d.selection().bounds(), (img::Rect{100, 80, 160, 110}));
+        s->deselect();
+        // Rectangle : la forme
+        w.setTool(Tool::Rectangle);
+        drag(at(103, 83), at(257, 187));
+        QVERIFY(d.activeLayer()->shape);
+        const auto b = *d.activeLayer()->vmask->path.controlBounds();
+        QVERIFY(std::abs(b[0] - 100) < 0.01 && std::abs(b[1] - 80) < 0.01 && std::abs(b[2] - 260) < 0.01 && std::abs(b[3] - 190) < 0.01);
+        s->undo();
+        // Déplacement : la tranche d'un autre calque attire, celle du calque déplacé non
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        s->setActiveLayer(moving);
+        drag(at(35, 35), at(35 + 145, 35 + 200)); // droite de 50 à 195, à 5 px de la tranche
+        QCOMPARE(img::contentBounds(d.layer(moving)).x, 170);
+        s->undo();
+        s->setActiveLayer(followed);
+        drag(at(230, 170), at(233, 200));
+        QCOMPARE(img::contentBounds(d.layer(followed)).x, 203);
+    }
+
     void sliceTools()
     {
         MainWindow w;

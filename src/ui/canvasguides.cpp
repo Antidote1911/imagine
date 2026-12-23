@@ -314,12 +314,55 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
             consider(a + len / 2);
             consider(a + len);
         }
-    if ((kinds & SnapSlices) && extras_.snapSlices && (showSlices_ || sliceToolActive()))
-        for (const img::Slice& s : doc.slices) {
-            consider(vertical ? s.rect.x : s.rect.y);
-            consider(vertical ? s.rect.x + s.rect.w : s.rect.y + s.rect.h);
+    if ((kinds & SnapSlices) && extras_.snapSlices)
+        for (const img::Rect& r : sliceTargets()) {
+            consider(vertical ? r.x : r.y);
+            consider(vertical ? r.x + r.w : r.y + r.h);
         }
     return best;
+}
+
+std::vector<int> CanvasWidget::movedLayers() const
+{
+    const img::Document& doc = session_->doc();
+    std::vector<int> out;
+    const auto add = [&](int i) {
+        if (i < 0 || i >= doc.layerCount()) return;
+        for (int k = doc.subtreeStart(i); k <= i; ++k) out.push_back(k);
+    };
+    if (drag_ == Drag::BoardMove && !boardMoved_.isNull()) add(doc.activeOrNone());
+    else if (drag_ == Drag::BoardMove) add(boardMove_);
+    else if (drag_ == Drag::MoveLayer)
+        for (const int i : session_->movedBlocks()) add(i);
+    else if (snapSkipLayer_ >= 0) add(snapSkipLayer_);
+    return out;
+}
+
+std::vector<img::Rect> CanvasWidget::sliceTargets() const
+{
+    const img::Document& doc = session_->doc();
+    std::vector<img::Rect> out;
+    if (sliceToolActive()) { // les outils de tranche s'aimantent à toutes, même masquées
+        for (const img::Slice& s : doc.slices) out.push_back(s.rect);
+        return out;
+    }
+    if (!showSlices_ || drag_ == Drag::Guide || isTransforming()) return out;
+    const bool moves = tools_->tool == Tool::Move || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BoardMove;
+    if (!moves && tools_->tool != Tool::RectMarquee && tools_->tool != Tool::Rectangle && tools_->tool != Tool::Crop) return out;
+    const std::vector<int> moved = movedLayers();
+    // Une tranche qui suit un calque en mouvement, ou un groupe qui en contient un, n'est pas une cible
+    const auto follows = [&](uint64_t uid) {
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.layer(i).uid == uid)
+                return std::ranges::any_of(moved, [&](int m) { return m >= doc.subtreeStart(i) && m <= i; });
+        return false;
+    };
+    for (const img::Slice& s : doc.slices) {
+        if (s.origin == img::Slice::Origin::Auto || (s.origin == img::Slice::Origin::Layer && follows(s.layerUid))) continue;
+        if (const img::Rect r = s.rect.intersected(doc.bounds()); !r.empty()) out.push_back(r);
+    }
+    if (!out.empty()) out.push_back(doc.bounds()); // les tranches automatiques vont jusqu'aux bords du canevas
+    return out;
 }
 
 QPointF CanvasWidget::snapPoint(QPointF d) const

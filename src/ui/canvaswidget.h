@@ -511,6 +511,8 @@ private:
     QPointF guideAt_;
     std::vector<int> selectedGuides_;
     bool snapSkips(int layer) const; // calques écartés des cibles pendant le geste
+    std::vector<int> movedLayers() const; // ceux que le geste déplace, le contenu des groupes et les calques liés compris
+    std::vector<img::Rect> sliceTargets() const; // les tranches qui attirent l'outil actif (PhotoCraft #27954, #27955)
     int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même
     img::Rect moveBounds_;    // contenu du calque déplacé, à l'appui
     // Pinceau de réglage : le calque à peindre (celui de réglage actif du même réglage, ou un nouveau), ses couleurs ;
