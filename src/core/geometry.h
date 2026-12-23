@@ -27,6 +27,8 @@ std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& bloc
 // Le document devient le rectangle r (qui peut dépasser du document : la zone de travail s'agrandit).
 // deletePixels : ce qui sort du nouveau document est supprimé des calques, sinon gardé hors champ.
 void cropDocument(Document& doc, Rect r, bool deletePixels);
+// Un document où le calque i (avec son contenu) est seul, réduit à ses pixels ; un calque vide garde la zone de travail
+Document layerAlone(const Document& doc, int i);
 // Image › Taille de la zone de travail : les calques gardent leurs pixels hors de la nouvelle zone ; l'arrière-plan y est
 // coupé quand elle est plus petite, sauf dans un document à plans de travail (PhotoCraft).
 void resizeCanvas(Document& doc, Rect r);

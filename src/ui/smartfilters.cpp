@@ -305,7 +305,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     }
     if (id == QLatin1String("filter.cameraRaw")) {
         if (const auto text = extra(f.values, "l:"))
-            if (auto p = img::crDecode(*text)) return makeFilter(s->doc().layer(layer).transparencyLocked(), cameraRawFilter(*p));
+            if (auto p = img::crDecode(*text)) return makeFilter(s->doc().layer(layer).transparencyLocked(), cameraRawFilter(*p, storedSeed(f.values).value_or(0)));
     }
     // Un réglage gardé entier se refait sans sa boîte
     if (auto fn = img::recordedAdjustmentFilter(f)) return fn;

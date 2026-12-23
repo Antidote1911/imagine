@@ -75447,6 +75447,16 @@ private slots:
             {"filter.other.offset", R"({"horizontal":5,"undefinedAreas":"repeat"})", R"(["-","s:5","s:0","b:0","b:1","b:0"])"},
             {"filter.blur.radialBlur", R"({"amount":30,"method":"zoom","centerX":0.25})", R"(["-","s:30","-","b:0","b:1","b:0","b:1","b:0","l:[0.25,0.5]"])"},
             {"image.adjustments.threshold", R"({"level":90})", R"(["-","s:90"])"},
+            {"filter.distort.shear", R"({"amount":60})", R"(["-","l:0;0;0.5;0.6;1;0","b:1","b:0"])"},
+            {"filter.blur.shapeBlur", R"({"radius":8,"shape":"star"})", R"(["-","s:8","-","l:[6]"])"},
+            {"filter.other.hsbHsl", R"({"inputMode":"rgb","rowOrder":"hsl"})", R"(["-","b:1","b:0","b:0","b:0","b:0","b:1"])"},
+            {"filter.filterGallery", R"({"effects":[{"filter":"stamp","visible":false},{"filter":"grain","params":{"intensity":80,"grainType":"Soft"}}]})", "[\"-\",\"l:0#grain;intensity=80;grainType=1\"]"},
+            {"filter.render.lightingEffects", R"({"lightType":"point","lightX":0.5,"color":"#ff0000"})",
+             "[\"-\",\"l:{\\\"version\\\":1,\\\"selected\\\":0,\\\"lights\\\":[[1,0.5,0.2,0.6,0.5,0.55,135,45,1,0,0,75,45,50,0.8]],\\\"surface\\\":[0,0,0,8,0,50,true]}\"]"},
+            {"filter.blurGallery.spinBlur", R"({"blurAngle":40})",
+             "[\"-\",\"l:{\\\"version\\\":1,\\\"current\\\":4,\\\"points\\\":[[0,0],[1,1]],\\\"speed\\\":50,\\\"taper\\\":0,\\\"effects\\\":[{\\\"enabled\\\":false,\\\"selected\\\":0,\\\"pins\\\":[[0.5,0.5,15,0.35,0.25,0,0,0.5,0.1,0.15]]},{\\\"enabled\\\":false,\\\"selected\\\":0,\\\"pins\\\":[[0.5,0.5,15,0.35,0.25,0,0,0.5,0.1,0.15]]},{\\\"enabled\\\":false,\\\"selected\\\":0,\\\"pins\\\":[[0.5,0.5,15,0.35,0.25,0,0,0.5,0.1,0.15]]},{\\\"enabled\\\":false,\\\"selected\\\":0,\\\"pins\\\":[[0.5,0.5,15,0.35,0.25,0,0,0.5,0.1,0.15]]},{\\\"enabled\\\":true,\\\"selected\\\":0,\\\"pins\\\":[[0.5,0.5,40,0.3,0.3,0,0,0.5,0.1,0.15]]}]}\"]"},
+            {"filter.cameraRaw", R"({"exposure":1,"hslSat":[0,0,50,0,0,0,0,0],"gradeShadows":{"hue":40,"sat":30},"pointCurve":[[0,0],[128,160],[255,255]]})",
+             R"(["l:exposure=1;hslSat2=50;gradeShadowsHue=40;gradeShadowsSat=30;pointCurve=0,0 128,160 255,255"])"},
             {"image.imageSize", R"({"width":32,"height":24,"resample":"nearest"})", nullptr},
         };
         for (const auto& [id, named, values] : same) {
@@ -75467,6 +75477,34 @@ private slots:
         const QImage seven = noise(QStringLiteral("{\"amount\":40,\"seed\":7}"));
         QVERIFY(!seven.isNull() && seven == noise(QStringLiteral("{\"seed\":7,\"amount\":40}")) && seven != noise(QStringLiteral("{\"amount\":40,\"seed\":8}")));
         QCOMPARE(noise(QStringLiteral("{\"amount\":40}")), noise(QStringLiteral("{\"amount\":40,\"seed\":0}")));
+        // Dispersion : la carte est un fichier, un document ouvert ou l'un de ses calques
+        QImage red(8, 8, QImage::Format_RGB32);
+        red.fill(QColor(255, 128, 128));
+        QVERIFY(red.save(at(QStringLiteral("carte.png"))));
+        const auto played = [&](const char* id, const char* params) {
+            const CliRun r = play(id, QLatin1String(params), QStringLiteral("filtre.png"));
+            if (r.code) qWarning("%s", qPrintable(r.err));
+            return r.code == 0 ? QImage(at(QStringLiteral("filtre.png"))).convertToFormat(QImage::Format_RGB32) : QImage();
+        };
+        const QImage moved = played("filter.distort.displace", R"({"mapPath":"carte.png","horizontal":10,"vertical":0})");
+        QVERIFY(!moved.isNull());
+        const QColor read = moved.pixelColor(10, 15), there = image.pixelColor(23, 15); // 10 % de 128 : près de 13 pixels lus à droite
+        QVERIFY(qAbs(read.red() - there.red()) < 4 && qAbs(read.green() - there.green()) < 4 && qAbs(read.blue() - there.blue()) < 4);
+        const QImage own = played("filter.distort.displace", R"({"mapDocument":0,"horizontal":50})");
+        QVERIFY(!own.isNull() && own != image);
+        QCOMPARE(played("filter.distort.displace", R"({"mapDocument":"a.png","mapLayer":1,"horizontal":50})"), own);
+        // Un effet de la Galerie a aussi sa commande ; les épingles et les tracés en liste
+        QCOMPARE(played("filter.gallery.grain", R"({"intensity":80,"grainType":1})"), played("filter.filterGallery", R"({"effects":[{"filter":"Grain","intensity":80,"grainType":"soft"}]})"));
+        for (const auto& [id, params] : {std::pair{"filter.blurGallery.fieldBlur", R"({"pins":[{"x":0.1,"blur":2},{"x":0.9,"blur":9},{"x":"a"}]})"}, {"filter.blurGallery.irisBlur", R"({"blur":6})"},
+                                         {"filter.blurGallery.tiltShift", R"({"blur":6,"angle":30})"}, {"filter.blurGallery.pathBlur", R"({"paths":[{"speed":10},{"speed":4,"points":[[0,0],[1,1]]}]})"},
+                                         {"filter.blur.shapeBlur", R"({"radius":8,"shapePath":{"subpaths":[{"knots":[[0,0],[9,0],{"anchor":[0,9]}]}]}})"}}) {
+            const QImage done = played(id, params);
+            QVERIFY2(!done.isNull() && done != image, id);
+        }
+        QCOMPARE(played("filter.cameraRaw", R"({"grainAmount":80,"seed":0})"), played("filter.cameraRaw", R"({"grainAmount":80})"));
+        QVERIFY(played("filter.cameraRaw", R"({"grainAmount":80,"seed":5})") != played("filter.cameraRaw", R"({"grainAmount":80})"));
+        const QJsonObject catalogue = play("filter.filterGallery", QStringLiteral("{\"list\":true}"), QStringLiteral("filtre.png")).json().value(QLatin1String("result")).toObject();
+        QCOMPARE(catalogue.value(QLatin1String("filters")).toArray().size(), 47);
         // Des calques : leurs réglages et leurs options, tels que info les relit
         const auto top = [&](const char* id, const char* params) {
             const CliRun r = play(id, QLatin1String(params), QStringLiteral("calque.imagine"));
@@ -75500,6 +75538,13 @@ private slots:
             {"image.crop", R"({"x":1,"y":1})", "le réglage « width » manque"},
             {"layer.new.layer", R"({"mode":"nope"})", "mode de fusion inconnu « nope »"},
             {"select.all", R"({"a":1})", "n'a pas de réglages nommés"},
+            {"filter.distort.displace", R"({"horizontal":5})", "Dispersion demande une carte"},
+            {"filter.distort.displace", R"({"mapDocument":3})", "introuvable"},
+            {"filter.filterGallery", R"({"effects":[{"filter":"nope"}]})", "effet inconnu de la Galerie de filtres : « nope »"},
+            {"filter.gallery.grain", R"({"grainType":"nope"})", "« grainType » demande regular|soft"},
+            {"filter.blur.shapeBlur", R"({"shapeName":"nope"})", "aucune forme personnalisée nommée « nope »"},
+            {"filter.cameraRaw", R"({"hslHue":[1]})", "« hslHue » demande une liste de 8 nombres"},
+            {"filter.cameraRaw", R"({"pointCurve":[[9,0],[3,4]]})", "« pointCurve » demande de 2 à 16 points"},
         };
         for (const auto& [id, params, why] : refused) {
             const CliRun r = play(id, QLatin1String(params), QStringLiteral("z.png"));
@@ -75520,6 +75565,29 @@ private slots:
                                     QStringLiteral("--cmd=image.adjustments.threshold"), QStringLiteral("--params=[\"-\",\"s:90\"]"), QStringLiteral("--out=attendu.png")});
         QVERIFY2(r.code == 0, qPrintable(r.err));
         QVERIFY(samePixels(at(QStringLiteral("out/a.png")), QImage(at(QStringLiteral("attendu.png")))));
+        // Dans un traitement par lots, les réglages se lisent d'après le mode du document où l'étape arrive
+        const auto written = [&](const char* json) {
+            QFile f(at(QStringLiteral("mode.json")));
+            return f.open(QIODevice::WriteOnly) && f.write(json) > 0;
+        };
+        const auto lot = [&](const char* json) {
+            if (!written(json)) return CliRun{};
+            return imagineCli(dir.path(), {QStringLiteral("batch"), QStringLiteral("--actions=mode.json"), QStringLiteral("--in=in"), QStringLiteral("--out=out"), QStringLiteral("--format=png")}, "fr");
+        };
+        r = lot(R"(["image.mode.cmyk",["image.adjustments.levels",{"inBlack":60}],["image.adjustments.curves",{"points":[[0,0],[100,160],[255,255]]}]])");
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd=image.mode.cmyk"), QStringLiteral("--cmd=image.adjustments.levels"), QStringLiteral("--params={\"inBlack\":60}"),
+                                    QStringLiteral("--cmd=image.adjustments.curves"), QStringLiteral("--params={\"points\":[[0,0],[100,160],[255,255]]}"), QStringLiteral("--out=attendu.png")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(samePixels(at(QStringLiteral("out/a.png")), QImage(at(QStringLiteral("attendu.png")))));
+        r = lot(R"([["image.adjustments.channelMixer",{"monochrome":true}],["image.imageSize",{"percent":50,"width":30}]])");
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(QImage(at(QStringLiteral("out/a.png"))).size(), QSize(30, 18));
+        r = lot(R"(["image.mode.cmyk",["image.adjustments.channelMixer",{"monochrome":true}]])");
+        QVERIFY2(r.code == 1 && r.err.contains(QStringLiteral("`image.adjustments.channelMixer`")) && r.err.contains(QStringLiteral("mélangeur CMJN")), qPrintable(r.err));
+        // Un réglage refusé l'est avant d'ouvrir une image
+        r = lot(R"([["image.adjustments.levels",{"rayon":60}]])");
+        QVERIFY2(r.code == 1 && !r.err.contains(QStringLiteral("FAIL")), qPrintable(r.err));
     }
 
     // select.rect et command.list, que photocraft-cli joue sans commande de menu
@@ -76565,6 +76633,11 @@ private slots:
                 QCOMPARE(code(run(id, QJsonObject{{QStringLiteral("file"), QLatin1String(file)}})), QStringLiteral("path_not_authorized"));
             QVERIFY(run(id, QJsonObject{{QStringLiteral("lut"), QStringLiteral("warm")}}).value(QLatin1String("ok")).toBool());
         }
+        // La carte de Dispersion non plus, ni les valeurs internes qui désignent un fichier
+        for (const char* file : {"/etc/hostname", "absent.psd"})
+            QCOMPARE(code(run("filter.distort.displace", QJsonObject{{QStringLiteral("mapPath"), QLatin1String(file)}})), QStringLiteral("path_not_authorized"));
+        QCOMPARE(code(run("filter.distort.displace", QJsonArray{QStringLiteral("x:map={\"path\":\"absent.psd\"}")})), QStringLiteral("path_not_authorized"));
+        QCOMPARE(code(run("image.adjustments.colorLookup", QJsonArray{QStringLiteral("x:params={\"file\":\"absent.cube\"}")})), QStringLiteral("path_not_authorized"));
         // Un lot : arrêt à la première erreur, ou non ; 256 étapes au plus ; pas de lot dans un lot
         const QJsonObject good{{QStringLiteral("command"), QStringLiteral("image.adjustments.invert")}}, bad{{QStringLiteral("command"), QStringLiteral("file.saveAs")}}, ask{{QStringLiteral("method"), QStringLiteral("session.list")}},
             nested{{QStringLiteral("method"), QStringLiteral("batch")}, {QStringLiteral("params"), QJsonObject{{QStringLiteral("steps"), QJsonArray{}}}}};

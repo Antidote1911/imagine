@@ -205,10 +205,13 @@ std::optional<Value> direct(Context& c, const QString& id, const Value& params)
         Params(params, {});
         Value list = Value::array();
         for (const auto& known : w.commandList()) list.items().push_back(commandEntry(known));
-        for (const auto& known : c.player.commands())
-            if (known.id == QLatin1String("select.rect") || known.id == id) list.items().push_back(commandEntry(known));
+        for (const auto& known : c.player.commands()) // sans commande dans la fenêtre
+            if (known.id == QLatin1String("select.rect") || known.id.startsWith(QLatin1String("filter.gallery.")) || known.id == id)
+                list.items().push_back(commandEntry(known));
         return list;
     }
+    if (id == QLatin1String("filter.filterGallery"))
+        if (const Value* list = params.find("list"); list && list->isBool() && list->toBool()) return galleryCatalogue();
     if (id == QLatin1String("file.new")) {
         newDocument(c.player, params);
         return Value::object();
@@ -347,7 +350,7 @@ void runCommands(const Args& args)
         try {
             std::optional<Value> result = direct(c, s.id, s.params);
             if (!result) {
-                const img::ActionStep step = stepFor(s.id, s.params, player.document());
+                const img::ActionStep step = stepFor(s.id, s.params, player.place());
                 if (!player.knows(QString::fromStdString(step.command))) {
                     QStringList ids;
                     for (const auto& known : player.commands()) ids << known.id;

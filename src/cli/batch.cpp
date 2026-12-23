@@ -68,7 +68,7 @@ img::ActionStep readStep(const Value& v)
     const auto bad = [] { return Error{text(QT_TRANSLATE_NOOP("cli", "chaque étape est un identifiant, [id, réglages] ou {\"command\": id, \"params\": réglages}"))}; };
     const auto made = [](const std::string& id, const Value& params) {
         try {
-            return stepFor(str(id), params);
+            return laterStepFor(str(id), params);
         } catch (const Error& e) {
             throw Error{QStringLiteral("`%1`: %2").arg(str(id), e.message)};
         }

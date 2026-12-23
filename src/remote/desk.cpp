@@ -521,7 +521,7 @@ Value Desk::execute(const QString& id, const Value& params)
     if (std::ranges::find(methods(), id.toStdString()) != methods().end())
         throw Refusal{kUnknownCommand, text(QT_TRANSLATE_NOOP("cli", "« %1 » est une méthode, pas une commande : appelez-la directement")).arg(id)};
     if (const QString why = paramsRefusal(id, params); !why.isEmpty()) throw Refusal{kPath, why};
-    const img::ActionStep step = cli::stepFor(id, params, player_.document());
+    const img::ActionStep step = cli::stepFor(id, params, player_.place());
     const QString command = QString::fromStdString(step.command);
     if (!player_.knows(command)) {
         QStringList ids;

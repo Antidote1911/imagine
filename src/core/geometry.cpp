@@ -694,6 +694,21 @@ Rect coverageBounds(const Plane& mask)
     return {x0 + mask.x, y0 + mask.y, x1 - x0, y1 - y0};
 }
 
+Document layerAlone(const Document& doc, int i)
+{
+    std::vector<Layer> block;
+    for (int k = doc.subtreeStart(i); k <= i; ++k) block.push_back(doc.layer(k));
+    const int base = block.back().depth;
+    for (Layer& l : block) l.depth -= base;
+    block.back().clipped = false;
+    const Rect content = block.back().hasPixels() ? contentBounds(block.back()) : Rect{};
+    Document alone(doc.width(), doc.height());
+    alone.color = doc.color;
+    alone.insertLayers(std::move(block));
+    if (!content.empty()) cropDocument(alone, content, true);
+    return alone;
+}
+
 void cropDocument(Document& doc, Rect r, bool deletePixels)
 {
     if (r.empty()) return;

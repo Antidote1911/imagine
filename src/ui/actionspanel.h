@@ -45,6 +45,8 @@ public:
     std::function<bool(const QString& message, bool allowContinue)> stopMessage;
     // Étapes sautées pendant la lecture (Traitement par lots : priorité sur « Ouvrir », « Enregistrer sous »)
     std::function<bool(const img::ActionStep& step)> skipStep;
+    // Une étape dont les réglages dépendent du document où elle se joue : l'étape à jouer à sa place (rien : la même)
+    std::function<std::optional<img::ActionStep>(const img::ActionStep& step)> resolveStep;
     // Le tracé choisi dans le panneau Tracés, pour « Insérer des tracés » ; nullptr : aucun
     std::function<const img::Path*()> chosenPath;
 

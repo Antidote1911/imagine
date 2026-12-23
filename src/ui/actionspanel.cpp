@@ -887,7 +887,8 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
             return;
         }
     const QList<QWidget*> fields = dialogFields(d);
-    if (values.size() == 1 && values[0].starts_with("l:")) { // un .atn ne dit que le nom : où que soit son champ
+    // Un .atn ne dit que le nom : où que soit son champ (une graine ou d'autres réglages « x: » peuvent le suivre)
+    if (!values.empty() && values[0].starts_with("l:") && std::all_of(values.begin() + 1, values.end(), [](const std::string& v) { return v.starts_with("x:"); })) {
         const auto name = std::ranges::find_if(fields, [](QWidget* w) { return qobject_cast<QLineEdit*>(w) != nullptr; });
         if (name != fields.end()) static_cast<QLineEdit*>(*name)->setText(fromStd(values[0].substr(2)));
         return;
@@ -1070,7 +1071,8 @@ bool ActionsPanel::playAction(int set, int action, int fromStep)
     stopRequested_ = false;
     refreshButtons();
     for (size_t k = static_cast<size_t>(std::max(fromStep, 0)); k < a.steps.size() && !stopRequested_; ++k) {
-        const img::ActionStep& s = a.steps[k];
+        const auto resolved = resolveStep ? resolveStep(a.steps[k]) : std::nullopt;
+        const img::ActionStep& s = resolved ? *resolved : a.steps[k];
         if (!s.enabled || (skipStep && skipStep(s))) continue;
         if (speed_ != Speed::Accelerated) {
             // Pas à pas : l'étape en cours est choisie dans le panneau, et l'écran se redessine entre deux étapes
@@ -1112,7 +1114,9 @@ bool ActionsPanel::playSteps(const std::vector<img::ActionStep>& steps)
         refreshButtons();
     }
     bool complete = true;
-    for (const img::ActionStep& s : steps) {
+    for (const img::ActionStep& given : steps) {
+        const auto resolved = resolveStep ? resolveStep(given) : std::nullopt;
+        const img::ActionStep& s = resolved ? *resolved : given;
         if (!s.enabled || (skipStep && skipStep(s))) continue;
         if (stopRequested_ || playStep(s) != 0) {
             complete = false;

@@ -6,7 +6,11 @@
 #include "core/adjust.h"
 #include "core/base64.h"
 #include "core/psd/atn.h"
+#include "core/camerasettings.h"
+#include "core/fileformat.h"
+#include "core/filtergallery.h"
 #include "core/smartadjustment.h"
+#include "shapepicker.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -16,9 +20,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace cli {
@@ -30,6 +36,7 @@ using img::json::Value;
 using Op = img::atn::Op;
 
 constexpr const char* kSeed = "x:seed=";
+constexpr const char* kMap = "x:map=";
 
 // Une commande dont la boîte reçoit chaque réglage dans un champ. fields les nomme dans l'ordre des champs, après la case
 // Aperçu : « s:nom » nombre entier et son curseur, « d:nom » nombre décimal et son curseur, « n:nom » nombre seul,
@@ -98,6 +105,7 @@ constexpr Dialog kDialogs[] = {
     {"filter.other.minimum", R"({"radius":0.2..500=1,"preserve":"squareness|roundness"})", "d:radius c:preserve"},
     {"filter.other.maximum", R"({"radius":0.2..500=1,"preserve":"squareness|roundness"})", "d:radius c:preserve"},
     {"filter.other.offset", R"({"horizontal":px=0,"vertical":px=0,"undefinedAreas":"wrap|repeat|transparent"})", "n:horizontal n:vertical r:undefinedAreas=transparent|repeat|wrap"},
+    {"filter.other.hsbHsl", R"({"inputMode":"rgb|hsb|hsl","rowOrder":"hsb|hsl|rgb"})", "r:inputMode r:rowOrder=rgb|hsb|hsl"},
     {"filter.other.custom", R"({"kernel":int[25],"scale":1..9999=1,"offset":-9999..9999=0})", "noyau n:scale n:offset"},
     {"filter.video.deInterlace", R"({"eliminate":"oddFields|evenFields","createBy":"interpolation|duplication"})", "r:eliminate r:createBy=duplication|interpolation"},
     {"image.adjustments.shadowsHighlights",
@@ -247,7 +255,8 @@ Error refused(const QString& name, const QString& expected) { return {text(QT_TR
 class Given {
 public:
     // held : un nombre hors de sa plage est ramené à son bord (calque de réglage), au lieu d'être refusé
-    Given(const QString& schema, const Value& values, bool held = false) : params_(parseSchema(schema)), values_(values)
+    // ranks : un choix se donne aussi par son rang (effets de la Galerie de filtres)
+    Given(const QString& schema, const Value& values, bool held = false, bool ranks = false) : params_(parseSchema(schema)), values_(values)
     {
         if (!values.isObject() && !values.isNull()) throw Error{text(QT_TRANSLATE_NOOP("cli", "les réglages nommés sont un objet JSON"))};
         for (const auto& [key, value] : values.members()) {
@@ -258,7 +267,7 @@ public:
                 throw Error{names.isEmpty() ? text(QT_TRANSLATE_NOOP("cli", "réglage inconnu « %1 » : cette commande n'en prend pas")).arg(str(key))
                                             : text(QT_TRANSLATE_NOOP("cli", "réglage inconnu « %1 » (attendus : %2)")).arg(str(key), names.join(QStringLiteral(", ")))};
             }
-            if (!value.isNull()) check(*p, value, held);
+            if (!value.isNull() && !(ranks && p->kind == Param::Choice && value.isNumber())) check(*p, value, held);
         }
     }
 
@@ -811,10 +820,9 @@ img::ActionStep imageSize(const QString& id, const Given& g, const img::Document
             s.percent = true;
             s.points = false;
         } else { // un côté donné l'emporte
-            if (!doc) throw Error{text(QT_TRANSLATE_NOOP("cli", "« percent » ne se donne pas avec « width » ou « height » dans un traitement par lots"))};
-            const double unit = s.points ? doc->resolution / 72 : 1;
-            s.width = s.width == 0 ? doc->width() * percent / 100 : s.width * unit;
-            s.height = s.height == 0 ? doc->height() * percent / 100 : s.height * unit;
+            const double unit = s.points && doc ? doc->resolution / 72 : 1;
+            s.width = s.width == 0 && doc ? doc->width() * percent / 100 : s.width * unit;
+            s.height = s.height == 0 && doc ? doc->height() * percent / 100 : s.height * unit;
             s.points = false;
         }
     }
@@ -944,10 +952,414 @@ QString withLayerOptions(QString schema)
     return schema + QLatin1String(kLayerOptions);
 }
 
+// ---------------------------------------------------------------------------- filtres dont la boîte garde son état en texte
+// (engine-core/src/filters_ext.rs, gallery_cmds.rs, lens_cmds.rs)
+
+constexpr std::pair<const char*, const char*> kFilters[] = {
+    {"filter.distort.displace",
+     R"({"horizontal":-999..999=10,"vertical":-999..999=10,"fit":"stretch|tile","undefinedAreas":"repeat|wrap","mapDocument":doc,"mapPath":str,"mapLayer":json})"},
+    {"filter.distort.shear", R"({"amount":-100..100=0,"undefinedAreas":"wrap|repeat","points":json})"},
+    {"filter.blur.shapeBlur", R"({"radius":5..1000=10,"shape":"circle|ring|square|diamond|triangle|hexagon|star|heart|cross","shapeName":str,"shapePath":json})"},
+    {"filter.blurGallery.fieldBlur", R"({"blur":0..500=15,"centerX":0..1=0.5,"centerY":0..1=0.5,"pins":json})"},
+    {"filter.blurGallery.irisBlur",
+     R"({"blur":0..500=15,"centerX":0..1=0.5,"centerY":0..1=0.5,"radiusX":0.01..1=0.35,"radiusY":0.01..1=0.25,"angle":-180..180=0,"roundness":0..100=0,"feather":0..0.99=0.5,"pins":json})"},
+    {"filter.blurGallery.tiltShift", R"({"blur":0..500=15,"centerX":0..1=0.5,"centerY":0..1=0.5,"angle":-90..90=0,"focus":0..1=0.1,"transition":0.01..1=0.15})"},
+    {"filter.blurGallery.pathBlur",
+     R"({"speed":0..500=50,"taper":0..100=0,"startX":0..1=0.2,"startY":0..1=0.5,"endX":0..1=0.8,"endY":0..1=0.5,"paths":json})"},
+    {"filter.blurGallery.spinBlur",
+     R"({"blurAngle":0..360=15,"centerX":0..1=0.5,"centerY":0..1=0.5,"radiusX":0.01..1=0.3,"radiusY":0.01..1=0.3,"angle":-180..180=0,"pins":json})"},
+    {"filter.render.lightingEffects",
+     R"({"lightType":"spot|point|infinite","intensity":-100..100=75,"lightX":0..1=0.25,"lightY":0..1=0.2,"lightZ":0..2=0.6,"targetX":0..1=0.5,"targetY":0..1=0.55,"cone":1..89=45,"hotspot":0..100=50,"angle":-180..180=135,"elevation":0..90=45,"gloss":-100..100=0,"metallic":-100..100=0,"exposure":-100..100=0,"ambience":-100..100=8,"texture":"none|red|green|blue|alpha|luminance","height":0..100=50,"whiteIsHigh":bool=true,"radius":0.01..10=0.8,"color":color,"lights":json})"},
+    {"filter.filterGallery", R"({"effects":json,"foreground":color,"background":color,"list":bool})"},
+    {"filter.cameraRaw",
+     R"({"temperature":-100..100=0,"tint":-100..100=0,"exposure":-5..5=0,"contrast":-100..100=0,"highlights":-100..100=0,"shadows":-100..100=0,"whites":-100..100=0,"blacks":-100..100=0,"texture":-100..100=0,"clarity":-100..100=0,"dehaze":-100..100=0,"vibrance":-100..100=0,"saturation":-100..100=0,"curveHighlights":-100..100=0,"curveLights":-100..100=0,"curveDarks":-100..100=0,"curveShadows":-100..100=0,"curveSplits":json,"pointCurve":json,"pointCurveRed":json,"pointCurveGreen":json,"pointCurveBlue":json,"hslHue":json,"hslSat":json,"hslLum":json,"gradeShadows":json,"gradeMidtones":json,"gradeHighlights":json,"gradeGlobal":json,"gradeBlending":0..100=50,"gradeBalance":-100..100=0,"shadowTint":-100..100=0,"calibrationHue":json,"calibrationSat":json,"sharpenAmount":0..150=0,"sharpenRadius":0.5..3=1,"sharpenDetail":0..100=25,"sharpenMasking":0..100=0,"noiseLuminance":0..100=0,"noiseLuminanceDetail":0..100=50,"noiseColor":0..100=0,"noiseColorDetail":0..100=50,"grainAmount":0..100=0,"grainSize":0..100=25,"grainRoughness":0..100=50,"vignetteAmount":-100..100=0,"vignetteMidpoint":0..100=50,"vignetteRoundness":-100..100=0,"vignetteFeather":0..100=50,"vignetteHighlights":0..100=0,"vignetteStyle":"highlightPriority|colorPriority|paintOverlay","seed":u32=0})"},
+};
+
+constexpr QLatin1String kGallery("filter.gallery.");
+
+int galleryFilter(const QString& name)
+{
+    const QString key = name.startsWith(kGallery) ? name.mid(kGallery.size()) : name;
+    if (const int i = img::gallery::find(key.toStdString()); i >= 0) return i;
+    const auto& all = img::gallery::filters();
+    const auto at = std::ranges::find_if(all, [&](const auto& f) { return str(f.name).compare(key, Qt::CaseInsensitive) == 0; });
+    return at == all.end() ? -1 : static_cast<int>(at - all.begin());
+}
+
+QString gallerySchema(int filter)
+{
+    const auto& f = img::gallery::filters()[static_cast<size_t>(filter)];
+    QStringList out;
+    for (const auto& p : f.params) {
+        const QString key = QLatin1Char('"') + str(p.key) + QStringLiteral("\":");
+        if (p.kind == img::gallery::ParamKind::Range) out << key + QStringLiteral("%1..%2=%3").arg(numberText(p.min), numberText(p.max), numberText(p.def));
+        else if (p.kind == img::gallery::ParamKind::Bool) out << key + QStringLiteral("bool");
+        else {
+            QStringList names;
+            for (const std::string& c : p.choices) names << str(c);
+            out << key + QLatin1Char('"') + names.join(QLatin1Char('|')) + QLatin1Char('"');
+        }
+    }
+    if (f.glow) out << QStringLiteral("\"glowColor\":color");
+    if (f.colours) out << QStringLiteral("\"foreground\":color") << QStringLiteral("\"background\":color");
+    return QLatin1Char('{') + out.join(QLatin1Char(',')) + QLatin1Char('}');
+}
+
+// Un effet et ses réglages ; fallback : les couleurs que l'effet ne dit pas
+img::gallery::Effect galleryEffect(int filter, const Value& p, const Value& fallback, const Place& place)
+{
+    img::gallery::Effect e = img::gallery::makeEffect(filter);
+    e.foreground = place.foreground;
+    e.background = place.background;
+    for (const auto& known : img::gallery::filters()[static_cast<size_t>(filter)].params) {
+        const Value* v = p.find(known.key);
+        if (!v || v->isNull()) continue;
+        if (known.kind == img::gallery::ParamKind::Choice) {
+            const auto at = std::ranges::find_if(known.choices, [&](const std::string& c) { return v->isString() && str(c).compare(str(v->toString()), Qt::CaseInsensitive) == 0; });
+            if (at == known.choices.end() && !v->isNumber()) {
+                QStringList names;
+                for (const std::string& c : known.choices) names << str(c);
+                throw refused(str(known.key), names.join(QLatin1Char('|')));
+            }
+            e.set(known.key, at == known.choices.end() ? static_cast<float>(v->toNumber()) : static_cast<float>(at - known.choices.begin()));
+        } else if (v->isBool()) e.set(known.key, v->toBool() ? 1.f : 0.f);
+        else if (v->isNumber()) e.set(known.key, static_cast<float>(v->toNumber()));
+    }
+    const auto pick = [&](const char* key, std::array<float, 3>& out) {
+        for (const Value* from : {p.find(key), fallback.find(key)})
+            if (const auto c = from ? colorOf(*from) : std::nullopt) {
+                out = *c;
+                return;
+            }
+    };
+    pick("foreground", e.foreground);
+    pick("background", e.background);
+    pick("glowColor", e.color);
+    return e;
+}
+
+img::ActionStep galleryStep(const std::vector<img::gallery::Effect>& effects)
+{
+    return stepOf(QStringLiteral("filter.filterGallery"), {"-", "l:0#" + img::gallery::encode(effects)});
+}
+
+img::ActionStep filterGallery(const Value& params, const Place& place)
+{
+    const Value* list = params.find("effects");
+    if (!list || !list->isArray()) list = nullptr;
+    if (list && list->items().size() > 32) throw refused(QStringLiteral("effects"), text(QT_TRANSLATE_NOOP("cli", "au plus 32 effets")));
+    std::vector<img::gallery::Effect> effects;
+    if (list)
+        for (const Value& item : list->items()) {
+            if (const Value* shown = item.find("visible"); shown && shown->isBool() && !shown->toBool()) continue;
+            const Value* name = item.find("filter");
+            const int filter = name && name->isString() ? galleryFilter(str(name->toString())) : -1;
+            if (filter < 0) throw Error{text(QT_TRANSLATE_NOOP("cli", "effet inconnu de la Galerie de filtres : « %1 »")).arg(name ? str(name->isString() ? name->toString() : name->dump()) : QString())};
+            const Value* own = item.find("params");
+            effects.push_back(galleryEffect(filter, own && own->isObject() ? *own : item, params, place));
+        }
+    if (effects.empty()) throw refused(QStringLiteral("effects"), text(QT_TRANSLATE_NOOP("cli", "une liste comme [{\"filter\":\"grain\",\"params\":{\"intensity\":30}}] ({\"list\":true} montre les effets)")));
+    return galleryStep(effects);
+}
+
+// Les nombres d'une épingle, d'une lumière ou d'un tracé, chacun ramené à sa plage ; une valeur d'un autre genre annule l'entrée
+struct Entry {
+    const Value& v;
+    bool ok = true;
+    double operator()(const char* key, double other, double lo, double hi)
+    {
+        const Value* x = v.find(key);
+        if (!x) return other;
+        if (!x->isNumber() || !std::isfinite(x->toNumber())) ok = false;
+        return std::clamp(x->toNumber(), lo, hi);
+    }
+    // En degrés, d'un demi-tour à l'autre
+    double angle(const char* key, double other) { return std::remainder((*this)(key, other, -1e6, 1e6), 360); }
+};
+
+// Les entrées valables d'une liste ; vide : la liste n'est pas donnée, ou aucune ne vaut (les réglages simples servent alors)
+Value::Array entries(const Given& g, const char* key, size_t most, const std::function<std::optional<Value>(const Value&)>& read)
+{
+    Value::Array out;
+    const Value* list = g.get(QLatin1String(key));
+    if (list && list->isArray())
+        for (const Value& v : list->items())
+            if (auto one = v.isObject() ? read(v) : std::nullopt) out.push_back(std::move(*one));
+    if (out.size() > most) throw refused(QLatin1String(key), text(QT_TRANSLATE_NOOP("cli", "une liste d'au plus %1 entrées")).arg(most));
+    return out;
+}
+
+Value list(std::initializer_list<double> numbers)
+{
+    Value out = Value::array();
+    for (const double n : numbers) out.items().push_back(Value(n));
+    return out;
+}
+
+// La galerie d'effets de flou : l'état qu'en écrit sa boîte (blurgallery.cpp), un seul effet coché
+img::ActionStep blurGallery(const QString& id, const Given& g)
+{
+    enum { Field, Iris, Tilt, Line, Spin, Count };
+    constexpr const char* names[Count] = {"fieldBlur", "irisBlur", "tiltShift", "pathBlur", "spinBlur"};
+    const auto kind = static_cast<int>(std::ranges::find(names, id.section(QLatin1Char('.'), 2), [](const char* n) { return QString(QLatin1String(n)); }) - names);
+    // x, y, quantité, rayons, angle, arrondi, progressivité, zone nette, transition
+    const auto pin = [](double x, double y, double amount, double rx = 0.35, double ry = 0.25, double angle = 0, double round = 0, double feather = 0.5, double focus = 0.1, double transition = 0.15) {
+        return list({x, y, amount, rx, ry, angle, round, feather, focus, transition});
+    };
+    const double x = g.knows("centerX") ? g.number("centerX") : 0.5, y = g.knows("centerY") ? g.number("centerY") : 0.5;
+    Value::Array pins, paths;
+    if (kind == Line) {
+        paths = entries(g, "paths", 64, [](const Value& v) -> std::optional<Value> {
+            Entry n{v};
+            const double speed = n("speed", 50, 0, 500), taper = n("taper", 0, 0, 100);
+            Value points = Value::array({list({0.2, 0.5}), list({0.8, 0.5})});
+            if (const Value* own = v.find("points")) {
+                points = Value::array();
+                if (!own->isArray()) return std::nullopt;
+                for (const Value& p : own->items()) {
+                    if (!p.isArray() || p.items().size() != 2 || !p.items()[0].isNumber() || !p.items()[1].isNumber()) return std::nullopt;
+                    points.items().push_back(list({std::clamp(p.items()[0].toNumber(), 0.0, 1.0), std::clamp(p.items()[1].toNumber(), 0.0, 1.0)}));
+                }
+                if (points.items().size() < 2 || points.items().size() > 16) throw refused(QStringLiteral("points"), text(QT_TRANSLATE_NOOP("cli", "de 2 à 16 points [x, y] de 0 à 1")));
+            }
+            return n.ok ? std::optional(Value::object({{"points", points}, {"speed", speed}, {"taper", taper}})) : std::nullopt;
+        });
+        if (paths.empty())
+            paths = {Value::object({{"points", Value::array({list({g.number("startX"), g.number("startY")}), list({g.number("endX"), g.number("endY")})})},
+                                    {"speed", g.number("speed")}, {"taper", g.number("taper")}})};
+    } else if (kind == Tilt) {
+        pins = {pin(x, y, g.number("blur"), 0.35, 0.25, g.number("angle"), 0, 0.5, g.number("focus"), g.number("transition"))};
+    } else {
+        pins = entries(g, "pins", 64, [&](const Value& v) -> std::optional<Value> {
+            Entry n{v};
+            const double px = n("x", 0.5, 0, 1), py = n("y", 0.5, 0, 1);
+            Value one;
+            if (kind == Field) one = pin(px, py, n("blur", 15, 0, 500));
+            else if (kind == Iris)
+                one = pin(px, py, n("blur", 15, 0, 500), n("radiusX", 0.35, 0.01, 1), n("radiusY", 0.25, 0.01, 1), n.angle("angle", 0), n("roundness", 0, 0, 100), n("feather", 0.5, 0, 0.99));
+            else one = pin(px, py, n("blurAngle", 15, 0, 360), n("radiusX", 0.3, 0.01, 1), n("radiusY", 0.3, 0.01, 1), n.angle("angle", 0));
+            return n.ok ? std::optional(one) : std::nullopt;
+        });
+        if (pins.empty()) {
+            if (kind == Field) pins = {pin(x, y, g.number("blur"))};
+            else if (kind == Iris) pins = {pin(x, y, g.number("blur"), g.number("radiusX"), g.number("radiusY"), g.number("angle"), g.number("roundness"), g.number("feather"))};
+            else pins = {pin(x, y, g.number("blurAngle"), g.number("radiusX"), g.number("radiusY"), g.number("angle"))};
+        }
+    }
+    Value effects = Value::array();
+    for (int i = 0; i < Count; ++i) {
+        const Value::Array still{i == Spin ? pin(0.5, 0.5, 15, 0.3, 0.3) : pin(0.5, 0.5, 15)};
+        effects.items().push_back(Value::object({{"enabled", i == kind}, {"selected", 0}, {"pins", Value::array(i == kind && kind != Line ? pins : still)}}));
+    }
+    if (paths.empty()) paths = {Value::object({{"points", Value::array({list({0.2, 0.5}), list({0.8, 0.5})})}, {"speed", 50}, {"taper", 0}})};
+    Value state = paths.size() == 1 ? paths.front() : Value::object({{"paths", Value::array(paths)}, {"selectedPath", 0}});
+    state.set("version", paths.size() == 1 ? 1 : 2);
+    state.set("current", kind);
+    state.set("effects", effects);
+    return stepOf(id, {"-", "l:" + state.dump()});
+}
+
+// Éclairage : les lumières et la surface, dans l'état qu'en écrit la boîte (lightingdialog.cpp)
+img::ActionStep lighting(const QString& id, const Given& g)
+{
+    const auto lamp = [](double kind, std::initializer_list<double> place, const Rgb& c, std::initializer_list<double> rest) {
+        Value out = list({kind});
+        for (const double n : place) out.items().push_back(Value(n));
+        for (const float n : c) out.items().push_back(Value(double(n)));
+        for (const double n : rest) out.items().push_back(Value(n));
+        return out;
+    };
+    const QStringList& kinds = g.param(QStringLiteral("lightType")).choices;
+    Value::Array lights = entries(g, "lights", 16, [&](const Value& v) -> std::optional<Value> {
+        Entry n{v};
+        qsizetype kind = 0;
+        if (const Value* k = v.find("kind"))
+            if ((kind = k->isString() ? kinds.indexOf(str(k->toString())) : -1) < 0) return std::nullopt;
+        Rgb color{1, 1, 1};
+        if (const Value* c = v.find("color")) {
+            if (!c->isArray() || c->items().size() != 3 || !colorOf(*c)) return std::nullopt;
+            color = *colorOf(*c);
+        }
+        const Value one = lamp(double(kind), {n("x", 0.25, 0, 1), n("y", 0.2, 0, 1), n("z", 0.6, 0, 2), n("targetX", 0.5, 0, 1), n("targetY", 0.55, 0, 1), n.angle("angle", 135), n("elevation", 45, 0, 90)},
+                               color, {n("intensity", 75, -100, 100), n("cone", 45, 1, 89), n("hotspot", 50, 0, 100), n("radius", 0.8, 0.01, 10)});
+        return n.ok ? std::optional(one) : std::nullopt;
+    });
+    if (lights.empty())
+        lights = {lamp(double(kinds.indexOf(g.string("lightType"))), {g.number("lightX"), g.number("lightY"), g.number("lightZ"), g.number("targetX"), g.number("targetY"), g.number("angle"), g.number("elevation")},
+                       g.color("color").value_or(Rgb{1, 1, 1}), {g.number("intensity"), g.number("cone"), g.number("hotspot"), g.number("radius")})};
+    Value surface = list({g.number("gloss"), g.number("metallic"), g.number("exposure"), g.number("ambience"),
+                          double(g.param(QStringLiteral("texture")).choices.indexOf(g.string("texture"))), g.number("height")});
+    surface.items().push_back(Value(g.flag("whiteIsHigh")));
+    return stepOf(id, {"-", "l:" + Value::object({{"version", 1}, {"selected", 0}, {"lights", Value::array(lights)}, {"surface", surface}}).dump()});
+}
+
+img::ActionStep shear(const QString& id, const Given& g)
+{
+    std::vector<std::array<double, 2>> points;
+    if (const Value* v = g.get(QStringLiteral("points")); v && v->isArray())
+        for (const Value& p : v->items())
+            if (p.isArray() && p.items().size() == 2 && p.items()[0].isNumber() && p.items()[1].isNumber()) points.push_back({p.items()[0].toNumber(), p.items()[1].toNumber()});
+    if (points.empty()) points = {{0, 0}, {0.5, g.number("amount") / 100}, {1, 0}};
+    QStringList curve;
+    for (const auto& p : points) curve << numberText(p[0]) << numberText(p[1]);
+    const bool wrap = g.string("undefinedAreas") == QLatin1String("wrap");
+    return stepOf(id, {"-", "l:" + curve.join(QLatin1Char(';')).toStdString(), wrap ? "b:1" : "b:0", wrap ? "b:0" : "b:1"});
+}
+
+// Un tracé {"subpaths":[{"closed","op","knots":[[x,y] ou {"anchor","in","out","smooth"}]}],"fillRule","inverted"}
+img::Path pathOf(const Value& v)
+{
+    const auto bad = [] { return refused(QStringLiteral("shapePath"), QStringLiteral("{\"subpaths\":[{\"knots\":[[x,y],{\"anchor\":[x,y],\"in\":[x,y],\"out\":[x,y]}]}]}")); };
+    const auto point = [](const Value* p) -> std::optional<img::PathPoint> {
+        if (!p || !p->isArray() || p->items().size() < 2 || !p->items()[0].isNumber() || !p->items()[1].isNumber()) return std::nullopt;
+        return img::PathPoint{p->items()[0].toNumber(), p->items()[1].toNumber()};
+    };
+    static const std::map<QString, img::PathOp> ops{
+        {QStringLiteral("combine"), img::PathOp::Combine}, {QStringLiteral("add"), img::PathOp::Combine}, {QStringLiteral("union"), img::PathOp::Combine},
+        {QStringLiteral("subtract"), img::PathOp::Subtract}, {QStringLiteral("minus"), img::PathOp::Subtract}, {QStringLiteral("intersect"), img::PathOp::Intersect},
+        {QStringLiteral("exclude"), img::PathOp::Exclude}, {QStringLiteral("xor"), img::PathOp::Exclude}, {QStringLiteral("join"), img::PathOp::Join}};
+    const Value* subs = v.find("subpaths");
+    if (!subs || !subs->isArray()) throw bad();
+    img::Path out;
+    for (const Value& s : subs->items()) {
+        const Value* knots = s.find("knots");
+        if (!knots || !knots->isArray()) throw bad();
+        img::Subpath sub;
+        const Value* closed = s.find("closed");
+        sub.closed = !closed || !closed->isBool() || closed->toBool();
+        if (const Value* op = s.find("op"); op && op->isString()) {
+            const auto known = ops.find(str(op->toString()).toLower());
+            if (known == ops.end()) throw bad();
+            sub.op = known->second;
+        }
+        for (const Value& k : knots->items()) {
+            const auto anchor = point(k.isArray() ? &k : k.find("anchor"));
+            if (!anchor) throw bad();
+            const auto side = [&](std::initializer_list<const char*> names) {
+                for (const char* n : names)
+                    if (const auto p = point(k.find(n))) return *p;
+                return *anchor;
+            };
+            const Value* smooth = k.find("smooth");
+            sub.knots.push_back({*anchor, side({"in", "inCtrl", "in_ctrl"}), side({"out", "outCtrl", "out_ctrl"}), smooth && smooth->toBool()});
+        }
+        out.subpaths.push_back(std::move(sub));
+    }
+    const Value* rule = v.find("fillRule") ? v.find("fillRule") : v.find("fill_rule");
+    const QString even = rule ? str(rule->toString()).toLower().remove(QLatin1Char('-')).remove(QLatin1Char('_')) : QString();
+    if (even == QLatin1String("evenodd")) out.rule = img::FillRule::EvenOdd;
+    if (const Value* inverted = v.find("inverted"); inverted && inverted->toBool()) throw bad(); // un tracé inversé n'est pas une forme
+    if (std::ranges::all_of(out.subpaths, [](const img::Subpath& s) { return s.knots.empty(); })) throw bad();
+    return out;
+}
+
+img::ActionStep shapeBlur(const QString& id, const Given& g)
+{
+    Value state = Value::array();
+    std::optional<img::ShapePreset> own;
+    if (const Value* path = g.get(QStringLiteral("shapePath"))) own = {g.string("shapeName").toStdString(), pathOf(*path)};
+    else if (g.has("shapeName")) {
+        const QString name = g.string("shapeName");
+        for (const auto how : {Qt::CaseSensitive, Qt::CaseInsensitive})
+            for (const img::ShapeGroup& group : ShapeLibrary::instance().groups())
+                for (const img::ShapePreset& p : group.items)
+                    if (!own && str(p.name).compare(name, how) == 0) own = p;
+        if (!own) throw Error{text(QT_TRANSLATE_NOOP("cli", "aucune forme personnalisée nommée « %1 »")).arg(name)};
+    }
+    if (own) state = Value::array({Value(own->name), Value(img::base64Encode(img::encodePath(own->path)))});
+    else state.items().push_back(Value(double(g.param(QStringLiteral("shape")).choices.indexOf(g.string("shape")))));
+    return stepOf(id, {"-", "s:" + std::to_string(std::lround(g.number("radius"))), "-", "l:" + state.dump()});
+}
+
+img::ActionStep displace(const QString& id, const Given& g)
+{
+    const Value* doc = g.get(QStringLiteral("mapDocument"));
+    if (doc && doc->isNumber() && doc->toNumber() < 0) doc = nullptr; // le « Aucun » de la boîte de PhotoCraft
+    if (doc && !doc->isNumber() && !doc->isString()) throw refused(QStringLiteral("mapDocument"), text(QT_TRANSLATE_NOOP("cli", "le rang ou le nom d'un document ouvert")));
+    const QString path = g.string("mapPath");
+    if (path.isEmpty() && !doc) throw Error{text(QT_TRANSLATE_NOOP("cli", "Dispersion demande une carte : donnez « mapPath » ou « mapDocument »"))};
+    Value map = Value::object();
+    if (!path.isEmpty()) map.set("path", path.toStdString());
+    else map.set("document", *doc);
+    if (const Value* layer = g.get(QStringLiteral("mapLayer")); layer && layer->isNumber()) map.set("layer", *layer);
+    const auto number = [&](const char* key) { return "s:" + std::to_string(std::lround(g.number(key))); };
+    const bool stretch = g.string("fit") == QLatin1String("stretch"), wrap = g.string("undefinedAreas") == QLatin1String("wrap");
+    return stepOf(id, {"-", number("horizontal"), "-", number("vertical"), "-", stretch ? "b:1" : "b:0", stretch ? "b:0" : "b:1", wrap ? "b:1" : "b:0", wrap ? "b:0" : "b:1", "c:0",
+                       kMap + map.dump()});
+}
+
+img::ActionStep cameraRaw(const QString& id, const Given& g)
+{
+    img::CameraRaw p;
+    std::map<std::string, img::CrField> fields;
+    for (const img::CrField& f : img::crFields(p)) fields.emplace(f.name, f);
+    const auto put = [&](const std::string& name, double v) {
+        const img::CrField& f = fields.at(name);
+        *f.value = static_cast<float>(std::clamp(v, double(f.min), double(f.max)));
+    };
+    for (const auto& [name, field] : fields)
+        if (g.knows(name.c_str()) && g.has(name.c_str())) put(name, g.number(name.c_str()));
+    // Des listes : un nombre par plage de teintes, par couleur primaire ou par séparation
+    const std::tuple<const char*, const char*, size_t> lists[] = {{"hslHue", "hslHue", 8}, {"hslSat", "hslSat", 8}, {"hslLum", "hslLum", 8}, {"curveSplits", "curveSplit", 3},
+                                                                  {"calibrationHue", "calibrationHue", 3}, {"calibrationSat", "calibrationSat", 3}};
+    for (const auto& [name, field, count] : lists)
+        if (const auto v = numbersOf(g.get(QLatin1String(name)), name, count))
+            for (size_t i = 0; i < count; ++i) put(field + std::to_string(i), (*v)[i]);
+    for (const char* name : {"gradeShadows", "gradeMidtones", "gradeHighlights", "gradeGlobal"})
+        if (const Value* wheel = objectOf(g, name))
+            for (const auto& [key, field] : {std::pair{"hue", "Hue"}, {"sat", "Sat"}, {"lum", "Lum"}}) put(std::string(name) + field, part(*wheel, key, 0, -1e6, 1e6));
+    for (const img::CrCurve& c : img::crCurves(p)) {
+        const QString name = str(c.name);
+        const Value* v = g.get(name);
+        if (!v) continue;
+        const auto bad = [&] { return refused(name, text(QT_TRANSLATE_NOOP("cli", "de 2 à 16 points [entrée, sortie] de 0 à 255"))); };
+        if (!v->isArray()) throw bad();
+        for (const Value& q : v->items()) {
+            if (!q.isArray() || q.items().size() != 2 || !q.items()[0].isNumber() || !q.items()[1].isNumber()) throw bad();
+            c.points->push_back({static_cast<float>(q.items()[0].toNumber()), static_cast<float>(q.items()[1].toNumber())});
+        }
+        if (!img::crValidateCurve(*c.points).empty()) throw bad();
+    }
+    const QString style = g.string("vignetteStyle");
+    p.vignetteStyle = style == QLatin1String("colorPriority") ? img::CrVignetteStyle::ColorPriority : style == QLatin1String("paintOverlay") ? img::CrVignetteStyle::PaintOverlay
+                                                                                                                                             : img::CrVignetteStyle::HighlightPriority;
+    // Son champ caché pose tous les réglages : seul donné, il est trouvé où qu'il soit
+    return stepOf(id, {"l:" + img::crEncode(p), kSeed + std::to_string(static_cast<uint32_t>(g.number("seed")))});
+}
+
+std::optional<img::ActionStep> filterStep(const QString& id, const Given& g, const Value& params, const Place& place)
+{
+    if (id == QLatin1String("filter.distort.displace")) return displace(id, g);
+    if (id == QLatin1String("filter.distort.shear")) return shear(id, g);
+    if (id == QLatin1String("filter.blur.shapeBlur")) return shapeBlur(id, g);
+    if (id == QLatin1String("filter.render.lightingEffects")) return lighting(id, g);
+    if (id == QLatin1String("filter.filterGallery")) return filterGallery(params, place);
+    if (id == QLatin1String("filter.cameraRaw")) return cameraRaw(id, g);
+    if (id.startsWith(QLatin1String("filter.blurGallery."))) return blurGallery(id, g);
+    return std::nullopt;
+}
+
 } // namespace
+
+img::json::Value galleryCatalogue()
+{
+    Value categories = Value::array(), filters = Value::array();
+    for (const char* c : img::gallery::kCategories) categories.items().push_back(Value(c));
+    const auto& all = img::gallery::filters();
+    for (size_t i = 0; i < all.size(); ++i)
+        filters.items().push_back(Value::object({{"key", all[i].key}, {"name", all[i].name}, {"category", img::gallery::kCategories[all[i].category]},
+                                                 {"command", kGallery.toString().toStdString() + all[i].key}, {"params", gallerySchema(static_cast<int>(i)).toStdString()}}));
+    return Value::object({{"categories", categories}, {"filters", filters}});
+}
 
 QString namedSchema(const QString& id)
 {
+    if (id.startsWith(kGallery)) {
+        const int filter = img::gallery::find(id.mid(kGallery.size()).toStdString());
+        return filter < 0 ? QString() : gallerySchema(filter);
+    }
+    for (const auto& [filter, schema] : kFilters)
+        if (id == QLatin1String(filter)) return QLatin1String(schema);
     for (const Dialog& d : kDialogs)
         if (id == QLatin1String(d.id)) return QLatin1String(d.schema);
     if (id == QLatin1String("layer.newFillLayer.solidColor")) return withLayerOptions(QLatin1String(std::ranges::find(kOthers, std::string_view("layer.newFillLayer.solidColor"), [](const auto& o) { return std::string_view(o.first); })->second));
@@ -959,12 +1371,16 @@ QString namedSchema(const QString& id)
     return layer ? withLayerOptions(QLatin1String(schema)) : QLatin1String(schema);
 }
 
-std::optional<img::ActionStep> namedStep(const QString& id, const Value& params, const img::Document* doc)
+std::optional<img::ActionStep> namedStep(const QString& id, const Value& params, const Place& place)
 {
+    const img::Document* doc = place.doc;
     const QString schema = namedSchema(id);
     if (schema.isEmpty()) return std::nullopt;
     const bool layer = id.startsWith(kLayer);
-    const Given g(schema, params, layer);
+    const Given g(schema, params, layer, id.startsWith(kGallery));
+    if (id.startsWith(kGallery)) return galleryStep({galleryEffect(galleryFilter(id), params, {}, place)});
+    if (std::ranges::any_of(kFilters, [&](const auto& f) { return id == QLatin1String(f.first); }))
+        return g.empty() && id == QLatin1String("filter.cameraRaw") ? std::nullopt : filterStep(id, g, params, place);
     for (const Dialog& d : kDialogs)
         if (id == QLatin1String(d.id)) return stepOf(id, dialogValues(d, g));
     if (!layer && !id.startsWith(kImage)) return made(id, g, doc);
@@ -984,6 +1400,12 @@ std::optional<uint32_t> stepSeed(const img::ActionStep& step)
 {
     if (step.values.empty() || !step.values.back().starts_with(kSeed)) return std::nullopt;
     return QString::fromStdString(step.values.back().substr(std::char_traits<char>::length(kSeed))).toUInt();
+}
+
+std::optional<Value> stepMap(const img::ActionStep& step)
+{
+    if (step.values.empty() || !step.values.back().starts_with(kMap)) return std::nullopt;
+    return img::json::parse(step.values.back().substr(std::char_traits<char>::length(kMap)));
 }
 
 } // namespace cli

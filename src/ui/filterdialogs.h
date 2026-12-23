@@ -24,6 +24,7 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
 // dynamique est reconstruit (setFilterSeedOverride) ; lastFilterSeed rend la dernière donnée, gardée avec le filtre
 uint32_t filterSeed();
 std::optional<uint32_t> setFilterSeedOverride(std::optional<uint32_t> seed); // rend la graine imposée jusque-là
+uint32_t imposedFilterSeed(); // la graine imposée, sinon 0 : un filtre au grain fixe
 std::optional<uint32_t> lastFilterSeed();
 void clearFilterSeed();
 

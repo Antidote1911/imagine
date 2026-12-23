@@ -6,6 +6,7 @@
 #include "session.h"
 
 #include <QRegularExpression>
+#include <string_view>
 
 namespace remote {
 
@@ -62,9 +63,12 @@ QString commandRefusal(const QString& id)
 
 QString paramsRefusal(const QString& id, const img::json::Value& params)
 {
-    const img::json::Value* file = params.isObject() ? params.find("file") : nullptr;
-    const bool named = file && !(file->isNull() || (file->isString() && file->toString().empty()));
-    return named || holdsPath(params, false) ? commandRefusal(id) : QString();
+    // Un nom de fichier sans dossier compte aussi : il se lirait dans le dossier courant
+    const auto given = [&](const char* key) {
+        const img::json::Value* file = params.isObject() ? params.find(key) : nullptr;
+        return file && !(file->isNull() || (file->isString() && file->toString().empty()));
+    };
+    return given("file") || given("mapPath") || holdsPath(params, false) ? commandRefusal(id) : QString();
 }
 
 QString stepRefusal(const MainWindow& window, const img::ActionStep& step)
@@ -81,6 +85,12 @@ QString stepRefusal(const MainWindow& window, const img::ActionStep& step)
     }
     const bool files = oneOf(id, {"image.adjustments.colorLookup", "layer.newAdjustmentLayer.colorLookup", "filter.distort.displace", "filter.lensCorrection", "edit.assignProfile", "edit.convertToProfile"});
     for (const std::string& value : step.values) {
+        // Réglages lus au moment de jouer l'étape, carte de Dispersion : écrits à la main, ils désigneraient un fichier
+        if (value.starts_with("x:params=")) return commandRefusal(id);
+        if (constexpr std::string_view map = "x:map="; value.starts_with(map)) {
+            const auto from = img::json::parse(value.substr(map.size()));
+            if (!from || from->find("path")) return commandRefusal(id);
+        }
         if (value.starts_with("x:")) continue;
         const QString s = QString::fromStdString(value).mid(value.size() > 1 && value[1] == ':' ? 2 : 0);
         const auto state = s.startsWith(u'{') || s.startsWith(u'[') ? img::json::parse(s.toStdString()) : std::nullopt; // une boîte qui garde son état dans un texte

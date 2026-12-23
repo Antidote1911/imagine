@@ -11072,6 +11072,32 @@ bool MainWindow::displaceWith(const QString& mapPath)
     };
     img::Document supplied;
     std::vector<DisplaceSource> sources;
+    if (const auto wanted = std::exchange(displaceMap_, {})) {
+        const img::Document* map = nullptr;
+        QString name;
+        if (const auto* path = wanted->find("path")) {
+            name = QString::fromStdString(path->toString());
+            if (!load(name, supplied)) return false;
+            map = &supplied;
+        } else if (const auto* which = wanted->find("document")) {
+            name = which->isString() ? QString::fromStdString(which->toString()) : QString();
+            for (int i = 0; i < tabs_->count() && !map; ++i)
+                if (auto* c = canvasAt(i); c && (which->isNumber() ? i == which->toNumber() : c->session()->title() == name || c->session()->path() == name)) map = &c->session()->doc();
+        }
+        if (!map) {
+            QMessageBox::warning(this, tr("Imagine"), tr("Le document de la carte de déplacement est introuvable."));
+            return false;
+        }
+        img::Document alone;
+        if (const auto* id = wanted->find("layer"))
+            for (int i = 0; i < map->layerCount(); ++i)
+                if (map->layer(i).uid == id->toNumber()) {
+                    alone = img::layerAlone(*map, i);
+                    map = &alone;
+                    break;
+                }
+        return displaceFrom(s, {{name, map}}, {});
+    }
     if (mapPath.isEmpty()) sources.push_back({tr("Choisir un fichier après OK…")});
     else {
         if (!load(mapPath, supplied)) return false;
@@ -11083,11 +11109,16 @@ bool MainWindow::displaceWith(const QString& mapPath)
             if (std::none_of(sources.begin(), sources.end(), [&](const auto& entry) { return entry.doc == &src->doc(); }))
                 sources.push_back({src->title(), &src->doc()});
         }
-    auto done = runDisplace(this, s, sources, [&](img::Document& doc) {
+    return displaceFrom(s, sources, [&](img::Document& doc) {
         const QString path = QFileDialog::getOpenFileName(this, tr("Choisir une carte de déplacement"), QString(),
                                                          tr("Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd *.psb)"));
         return load(path, doc);
-    }, initialDisplacement_);
+    });
+}
+
+bool MainWindow::displaceFrom(Session* s, const std::vector<DisplaceSource>& sources, const std::function<bool(img::Document&)>& choose)
+{
+    auto done = runDisplace(this, s, sources, choose, initialDisplacement_);
     if (!done) return false;
     lastFilter_ = std::move(done);
     updateActions();

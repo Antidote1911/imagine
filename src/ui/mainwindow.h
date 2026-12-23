@@ -760,6 +760,9 @@ private:
 public:
     // Dispersion. Sans carte fournie, choisir un document ouvert ou demander le fichier après OK.
     bool displaceWith(const QString& mapPath = {});
+    bool displaceFrom(Session* s, const std::vector<struct DisplaceSource>& sources, const std::function<bool(img::Document&)>& choose);
+    // La carte que la prochaine Dispersion prend sans la demander : {"path" ou "document" (rang ou nom), "layer"}
+    void setDisplaceMap(std::optional<img::json::Value> map) { displaceMap_ = std::move(map); }
     void purge(int what); // Edition › Purger : 0 Annuler, 1 Presse-papiers, 2 Historiques, 3 Tout, 4 Cache vidéo
     // Affichage › Mode d'affichage : 0 standard, 1 plein écran avec barre de menus, 2 plein écran ; F et Maj+F
     // passent au suivant et au précédent, comme Photoshop
@@ -846,6 +849,7 @@ private:
     void renderClouds(bool difference);
     std::optional<LastFilter> lastFilter_;
     std::shared_ptr<const LastDisplacement> initialDisplacement_;
+    std::optional<img::json::Value> displaceMap_;
     // Commandes de menu faites, par identifiant ; la commande du menu Filtre en cours et la dernière (avec ses réglages)
     QHash<QString, std::function<void()>> commandRuns_;
     QString lastFilterCommand_, lastFilterName_;

@@ -15372,6 +15372,10 @@ Do you want to continue?</translation>
         <source>ce SVG montre un autre fichier : il ne s&apos;ouvre pas pendant un pilotage externe</source>
         <translation>this SVG shows another file: it does not open during external control</translation>
     </message>
+    <message>
+        <source>Le document de la carte de déplacement est introuvable.</source>
+        <translation>The displacement map document was not found.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -36838,6 +36842,38 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Le fichier du jeton de la fenêtre, avec --bridge</source>
         <translation>The window&apos;s token file, with --bridge</translation>
+    </message>
+    <message>
+        <source>au plus 32 effets</source>
+        <translation>at most 32 effects</translation>
+    </message>
+    <message>
+        <source>effet inconnu de la Galerie de filtres : « %1 »</source>
+        <translation>unknown Filter Gallery effect &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>une liste comme [{&quot;filter&quot;:&quot;grain&quot;,&quot;params&quot;:{&quot;intensity&quot;:30}}] ({&quot;list&quot;:true} montre les effets)</source>
+        <translation>a list like [{&quot;filter&quot;:&quot;grain&quot;,&quot;params&quot;:{&quot;intensity&quot;:30}}] ({&quot;list&quot;:true} shows the effects)</translation>
+    </message>
+    <message>
+        <source>une liste d&apos;au plus %1 entrées</source>
+        <translation>a list of at most %1 entries</translation>
+    </message>
+    <message>
+        <source>de 2 à 16 points [x, y] de 0 à 1</source>
+        <translation>2 to 16 points [x, y] from 0 to 1</translation>
+    </message>
+    <message>
+        <source>aucune forme personnalisée nommée « %1 »</source>
+        <translation>no custom shape named &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>le rang ou le nom d&apos;un document ouvert</source>
+        <translation>the index or the name of an open document</translation>
+    </message>
+    <message>
+        <source>Dispersion demande une carte : donnez « mapPath » ou « mapDocument »</source>
+        <translation>Displace needs a displacement map: pass &quot;mapPath&quot; or &quot;mapDocument&quot;</translation>
     </message>
 </context>
 <context>

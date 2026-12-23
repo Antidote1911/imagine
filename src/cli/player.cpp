@@ -3,8 +3,9 @@
 #include "actionspanel.h"
 #include "args.h"
 #include "canvaswidget.h"
+#include "core/filtergallery.h"
 #include "filterdialogs.h"
-#include "namedparams.h"
+#include "filtergallery.h"
 #include "session.h"
 #include "theme.h"
 
@@ -43,14 +44,14 @@ QString messageOf(const QMessageBox* box)
 
 } // namespace
 
-img::ActionStep stepFor(const QString& id, const img::json::Value& params, const img::Document* doc)
+img::ActionStep stepFor(const QString& id, const img::json::Value& params, const Place& place)
 {
     img::ActionStep step;
     step.command = id.toStdString();
     step.label = step.command;
     const img::json::Value* values = &params;
     if (params.isNull() || (params.isObject() && !params.find("values")))
-        if (const auto named = namedStep(id, params, doc)) return *named;
+        if (const auto named = namedStep(id, params, place)) return *named;
     if (params.isObject()) {
         if (params.members().empty() || (!params.find("values") && !namedSchema(id).isEmpty())) return step;
         if (id == QLatin1String("actions.play")) {
@@ -72,6 +73,20 @@ img::ActionStep stepFor(const QString& id, const img::json::Value& params, const
         step.values.push_back(v.toString());
     }
     step.hasDialog = !step.values.empty();
+    return step;
+}
+
+constexpr const char* kLater = "x:params=";
+
+img::ActionStep laterStepFor(const QString& id, const img::json::Value& params)
+{
+    img::ActionStep step = stepFor(id, params);
+    const bool named = params.isObject() && !params.members().empty() && !params.find("values") && !namedSchema(id).isEmpty();
+    if (!named) return step;
+    step = {};
+    step.command = id.toStdString();
+    step.label = step.command;
+    step.values = {kLater + params.dump()};
     return step;
 }
 
@@ -118,6 +133,9 @@ void Player::attach()
     commands_ = window_->commandList();
     // Celles de photocraft-cli qui n'ont pas de commande dans la fenêtre
     commands_.push_back({QStringLiteral("select.rect"), text(QT_TRANSLATE_NOOP("cli", "Sélection rectangulaire ou elliptique")), {}, {}, false, true});
+    const auto& effects = img::gallery::filters();
+    for (size_t i = 0; i < effects.size(); ++i)
+        commands_.push_back({QStringLiteral("filter.gallery.") + QString::fromStdString(effects[i].key), galleryFilterName(static_cast<int>(i)), {}, {}, false, true});
     commands_.push_back({QStringLiteral("command.list"), text(QT_TRANSLATE_NOOP("cli", "Liste des commandes")), {}, {}, true, false});
     for (size_t i = 0; i < commands_.size(); ++i) index_.insert(commands_[i].id, i);
 }
@@ -132,6 +150,13 @@ const img::Document* Player::document() const
 {
     const Session* s = window_->currentSession();
     return s ? &s->doc() : nullptr;
+}
+
+Place Player::place() const
+{
+    const auto rgb = [](const QColor& c) { return std::array<float, 3>{c.redF(), c.greenF(), c.blueF()}; };
+    const ToolState& tools = window_->tools();
+    return {document(), rgb(tools.foreground), rgb(tools.background)};
 }
 
 QString Player::path() const
@@ -217,6 +242,20 @@ Outcome Player::playSteps(const std::vector<img::ActionStep>& steps)
     current_ = {};
     return run([&] {
         ActionsPanel* panel = window_->actionsPanel();
+        panel->resolveStep = [this](const img::ActionStep& s) -> std::optional<img::ActionStep> {
+            if (allow) return std::nullopt; // piloté de l'extérieur : ces réglages liraient un fichier avant tout contrôle
+            if (s.values.size() != 1 || !s.values[0].starts_with(kLater) || !s.enabled) return std::nullopt;
+            img::ActionStep now;
+            try {
+                now = stepFor(QString::fromStdString(s.command), *img::json::parse(s.values[0].substr(std::char_traits<char>::length(kLater))), place());
+            } catch (const Error& e) {
+                now = s;
+                now.enabled = false;
+                current_ = s;
+                fail(e.message);
+            }
+            return now;
+        };
         panel->skipStep = [this, panel](const img::ActionStep& s) {
             const auto ops = s.command == img::kActionPhotoshopStep ? img::atn::ops(s.values) : std::vector<img::atn::Op>{};
             if ((ops.size() == 1 && ops[0].kind == img::atn::Op::Kind::Save) || nothingToDo(s)) return true;
@@ -228,6 +267,7 @@ Outcome Player::playSteps(const std::vector<img::ActionStep>& steps)
                 return true;
             }
             setFilterSeedOverride(stepSeed(s));
+            window_->setDisplaceMap(stepMap(s));
             return false;
         };
         panel->askContinue = [this](const QString& why) {
@@ -241,6 +281,8 @@ Outcome Player::playSteps(const std::vector<img::ActionStep>& steps)
         };
         const bool ok = panel->playSteps(steps);
         setFilterSeedOverride({});
+        window_->setDisplaceMap({});
+        panel->resolveStep = nullptr;
         panel->skipStep = nullptr;
         panel->askContinue = nullptr;
         panel->stopMessage = nullptr;
@@ -323,7 +365,7 @@ bool Player::eventFilter(QObject* watched, QEvent* event)
 QString Player::mismatch(QDialog* d) const
 {
     std::vector<std::string> given = current_.values;
-    if (stepSeed(current_)) given.pop_back();
+    if (stepSeed(current_) || stepMap(current_)) given.pop_back();
     if (given.empty() || given[0].starts_with("x:") || (given.size() == 1 && given[0].starts_with("l:"))) return {};
     Fields f;
     ActionsPanel::captureDialog(d, f.values, f.details);

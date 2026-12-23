@@ -6,6 +6,7 @@
 #include "core/actions.h"
 #include "core/json.h"
 #include "mainwindow.h"
+#include "namedparams.h"
 
 #include <QHash>
 #include <QObject>
@@ -21,8 +22,11 @@ class QDialog;
 namespace cli {
 
 // L'étape d'une commande et de ses réglages JSON : rien ({} ou null), ses réglages par leur nom (namedparams.h), la liste des
-// valeurs de sa boîte, ou {"values": […]}. doc : celui où elle se jouera (nul : pas encore connu)
-img::ActionStep stepFor(const QString& id, const img::json::Value& params, const img::Document* doc = nullptr);
+// valeurs de sa boîte, ou {"values": […]}. place : où elle se jouera
+img::ActionStep stepFor(const QString& id, const img::json::Value& params, const Place& place = {});
+// La même étape, mais ses réglages nommés ne sont lus qu'au moment de la jouer, d'après le document où elle arrive (un
+// traitement par lots en rencontre de tous les modes) ; ils sont vérifiés tout de suite
+img::ActionStep laterStepFor(const QString& id, const img::json::Value& params);
 // Enregistrer et affichage : sautées par un traitement, qui enregistre lui-même (PhotoCraft, shell_save_command)
 bool shellStep(const std::string& command);
 // Le document neuf que décrivent les paramètres nommés de file.new (run.cpp) ; Error s'ils ne conviennent pas
@@ -52,6 +56,7 @@ public:
     MainWindow& window() { return *window_; }
     const img::Document* document() const; // celui au premier plan ; nullptr : aucun
     QString path() const;                  // son fichier
+    Place place() const;                   // ce document et les couleurs des outils
 
     bool knows(const QString& id);
     const MainWindow::CommandInfo* command(const QString& id);

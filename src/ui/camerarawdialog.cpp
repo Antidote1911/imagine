@@ -881,14 +881,14 @@ QByteArray saveCameraRawXmp(const img::CameraRaw& params, const img::RawCrop& cr
 
 CameraRawDialog* currentCameraRawDialog() { return gCurrent; }
 
-FilterFn cameraRawFilter(const img::CameraRaw& p)
+FilterFn cameraRawFilter(const img::CameraRaw& p, uint32_t seed)
 {
     // Le calque entier, même hors du document (PhotoCraft : la zone de travail et le contenu du calque) ; l'alpha ne
     // change pas. Sur les couleurs exactes du document en RVB, au-delà de 1 en 32 bits
-    const auto run = [p](img::FloatImage& px, int w, int h, bool floatDoc) {
+    const auto run = [p, seed](img::FloatImage& px, int w, int h, bool floatDoc) {
         std::vector<float> alpha(static_cast<size_t>(w) * h);
         for (size_t i = 0; i < alpha.size(); ++i) alpha[i] = px[i * 4 + 3];
-        img::cameraRawDevelop(px, w, h, p, {}, floatDoc);
+        img::cameraRawDevelop(px, w, h, p, {.seed = seed}, floatDoc);
         for (size_t i = 0; i < alpha.size(); ++i) px[i * 4 + 3] = alpha[i];
     };
     return FilterFn{[run](img::FloatImage& px, int w, int h, int, int) { run(px, w, h, false); }, img::FilterReach::Layer,
@@ -904,7 +904,7 @@ std::optional<LastFilter> runCameraRawFilter(QWidget* parent, Session* session)
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const img::CameraRaw p = dlg.settings();
     if (p.isIdentity()) return std::nullopt; // rien à faire (PhotoCraft)
-    const FilterFn fn = cameraRawFilter(p);
+    const FilterFn fn = cameraRawFilter(p, imposedFilterSeed());
     const QString label = QObject::tr("Filtre de développement RAW");
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const bool ok = session->applyFilterNow(makeFilter(session, fn), label);

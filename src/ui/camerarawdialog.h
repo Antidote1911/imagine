@@ -98,4 +98,4 @@ QByteArray saveCameraRawXmp(const img::CameraRaw& p, const img::RawCrop& crop = 
 std::optional<LastFilter> runCameraRawFilter(QWidget* parent, Session* session);
 CameraRawDialog* currentCameraRawDialog();
 // Le calcul appliqué par OK (et Dernier filtre)
-FilterFn cameraRawFilter(const img::CameraRaw& p);
+FilterFn cameraRawFilter(const img::CameraRaw& p, uint32_t seed = 0); // seed : le grain

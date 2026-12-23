@@ -169,6 +169,13 @@ uint32_t filterSeed()
     return seed;
 }
 
+uint32_t imposedFilterSeed()
+{
+    if (!seedOverride) return 0;
+    seedLast = seedOverride;
+    return *seedOverride;
+}
+
 std::optional<uint32_t> setFilterSeedOverride(std::optional<uint32_t> seed) { return std::exchange(seedOverride, seed); }
 std::optional<uint32_t> lastFilterSeed() { return seedLast; }
 void clearFilterSeed() { seedLast.reset(); }
