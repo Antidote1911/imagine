@@ -5403,17 +5403,6 @@ QStringList MainWindow::missingFonts(const Session* s)
     return out;
 }
 
-void MainWindow::replaceFonts(const QMap<std::string, std::string>& map, const QString& label)
-{
-    if (map.isEmpty()) return;
-    replaceFonts(
-        [&map](const img::CharStyle& c) -> std::optional<std::string> {
-            if (!map.contains(c.family)) return std::nullopt;
-            return map.value(c.family);
-        },
-        label);
-}
-
 std::vector<std::pair<std::string, std::string>> MainWindow::missingFaces(const Session* s)
 {
     // Faces (famille et style) des polices manquantes, triées par famille puis par style (PhotoCraft)

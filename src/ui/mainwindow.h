@@ -375,7 +375,6 @@ private:
     std::vector<std::tuple<const img::TextContent*, size_t, size_t>> openTypeTargets() const;
     std::optional<bool> japaneseFeature(uint32_t bit) const;
     bool japaneseFeatureOffered(const char* tag) const;
-    void replaceFonts(const QMap<std::string, std::string>& map, const QString& label);
     void replaceFonts(const std::function<std::optional<std::string>(const img::CharStyle&)>& pick, const QString& label);
     void selectSubject(bool allLayers);
     void focusArea(); // Sélection › Zone de mise au point…
