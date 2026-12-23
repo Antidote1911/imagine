@@ -7,6 +7,7 @@
 #include "path.h"
 #include "stroke.h"
 
+#include <array>
 #include <optional>
 #include <string>
 
@@ -27,6 +28,8 @@ int frameFromLayers(Document& doc, std::string name, double w, double h);
 // Calque › Nouveau › Convertir en cadre : le calque de forme ou de texte i devient un cadre vide, de sa forme (un
 // texte : son rectangle) mise à w × h autour de son centre. -1 si ce n'est pas un calque de forme ou de texte.
 int convertToFrame(Document& doc, int i, std::string name, double w, double h);
+// Largeur et hauteur du contour dont Convertir en cadre part ; nullopt s'il n'en a pas
+std::optional<std::array<double, 2>> convertSize(const Layer& layer);
 // L'image du cadre frame (rang de son enfant), ou -1 s'il est vide
 int frameContent(const Document& doc, int frame);
 // Le cadre visible le plus haut sous le point, ou -1. Une portée positive inclut le voisinage

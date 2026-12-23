@@ -118,22 +118,30 @@ int frameFromLayers(Document& doc, std::string name, double w, double h)
     return makeFrame(doc, rectShape(r[0], r[1], r[2], r[3]), std::nullopt, std::move(name), content);
 }
 
+namespace {
+// Le contour d'un calque de forme, le rectangle d'un texte ; vide pour les autres
+Path convertOutline(const Layer& l)
+{
+    if (l.shape && l.vmask) return l.vmask->path;
+    if (l.text)
+        if (const Rect b = contentBounds(l); !b.empty()) return rectShape(b.x, b.y, b.w, b.h);
+    return {};
+}
+} // namespace
+
+std::optional<std::array<double, 2>> convertSize(const Layer& layer)
+{
+    const auto cb = convertOutline(layer).controlBounds();
+    if (!cb || (*cb)[2] <= (*cb)[0] || (*cb)[3] <= (*cb)[1]) return std::nullopt;
+    return std::array{(*cb)[2] - (*cb)[0], (*cb)[3] - (*cb)[1]};
+}
+
 int convertToFrame(Document& doc, int i, std::string name, double w, double h)
 {
-    if (i < 0 || i >= doc.layerCount()) return -1;
+    if (i < 0 || i >= doc.layerCount() || !convertSize(doc.layer(i))) return -1;
     Layer& l = doc.layer(i);
-    Path outline;
-    if (l.shape && l.vmask) {
-        outline = l.vmask->path;
-    } else if (l.text) {
-        const Rect b = contentBounds(l);
-        if (b.empty()) return -1;
-        outline = rectShape(b.x, b.y, b.w, b.h);
-    } else {
-        return -1;
-    }
+    Path outline = convertOutline(l);
     const auto cb = outline.controlBounds();
-    if (!cb || (*cb)[2] <= (*cb)[0] || (*cb)[3] <= (*cb)[1]) return -1;
     // La forme mise à la taille demandée autour de son centre
     const double w0 = (*cb)[2] - (*cb)[0], h0 = (*cb)[3] - (*cb)[1];
     const auto r = resized((*cb)[0], (*cb)[1], w0, h0, w, h);

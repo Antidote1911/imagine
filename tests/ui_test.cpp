@@ -48025,6 +48025,47 @@ private slots:
         QCOMPARE(d.activeLayer()->name, std::string("Ellipse 1"));
         QCOMPARE(label(), QStringLiteral("Convertir en cadre"));
 
+        // Une taille laissée telle quelle garde celle de la forme, au centième ; l'étape ne la retient pas, et se rejoue à la
+        // taille du calque de chacun (PhotoCraft #19453, #19620)
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Cadre"}}}});
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        const auto shape = [&](double width, double height) {
+            s->setActiveLayer(px);
+            s->newShapeLayer(img::ellipseShape(100, 10, width, height), img::Rgba8{0, 0, 255, 255}, QStringLiteral("Ellipse"));
+        };
+        const auto size = [&] {
+            const auto r = *d.activeLayer()->vmask->path.controlBounds();
+            return QSizeF(r[2] - r[0], r[3] - r[1]);
+        };
+        const auto near = [](QSizeF a, double x, double y) { return std::abs(a.width() - x) < 0.001 && std::abs(a.height() - y) < 0.001; };
+        shape(50.4, 2.5);
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        run("layer.frame.convert", [](QDialog* dlg) {
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>(QStringLiteral("frameWidth"))->value(), 50.);
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>(QStringLiteral("frameHeight"))->value(), 4.); // le moins que le champ prend
+        });
+        QVERIFY(near(size(), 50.4, 2.5));
+        shape(50.4, 20);
+        run("layer.frame.convert", [](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>(QStringLiteral("frameHeight"))->setValue(30); });
+        QVERIFY(near(size(), 50.4, 30));
+        panel->stop();
+        std::vector<img::ActionStep> converts;
+        for (const img::ActionStep& step : steps)
+            if (step.command == "layer.frame.convert") converts.push_back(step);
+        QCOMPARE(converts.size(), size_t(2));
+        QCOMPARE(converts[0].values.size(), size_t(3));
+        QVERIFY(converts[0].values[1] == "-" && converts[0].values[2] == "-");
+        QVERIFY(converts[1].values[1] == "-" && converts[1].values[2] == "s:30");
+        shape(70.2, 41);
+        QVERIFY(panel->playSteps({converts[0]}));
+        QVERIFY(near(size(), 70.2, 41));
+        shape(70.2, 30.3);
+        QVERIFY(panel->playSteps({converts[1]})); // la hauteur retenue vaut telle quelle
+        QVERIFY(near(size(), 70.2, 30));
+
         // Affichage › Afficher › Noms des plans de travail
         QAction* names = w.command(QStringLiteral("view.show.artboardNames"));
         QVERIFY(names->isCheckable() && names->isChecked());

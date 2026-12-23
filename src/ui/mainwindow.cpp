@@ -2963,13 +2963,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
              if (!l || !(l->shape || l->text)) return;
-             QSizeF size(100, 100);
-             if (l->shape && l->vmask) {
-                 if (const auto cb = l->vmask->path.controlBounds()) size = QSizeF((*cb)[2] - (*cb)[0], (*cb)[3] - (*cb)[1]);
-             } else if (const img::Rect r = img::contentBounds(*l); !r.empty()) {
-                 size = QSizeF(r.w, r.h);
-             }
-             const auto c = askFrame(this, QString::fromStdString(l->name), size);
+             const auto size = img::convertSize(*l);
+             const auto c = askFrame(this, QString::fromStdString(l->name), size ? QSizeF((*size)[0], (*size)[1]) : QSizeF(100, 100), true);
              if (!c) return;
              const std::string name = c->name.toStdString();
              s->editLayers([&](img::Document& doc) { return img::convertToFrame(doc, doc.active(), name, c->width, c->height) >= 0; },

@@ -816,6 +816,12 @@ void ActionsPanel::stepAdded()
     refresh();
 }
 
+bool ActionsPanel::keepsProposed(const QWidget* field)
+{
+    const QVariant proposed = field->property(kProposedValue);
+    return proposed.isValid() && proposed == field->property("value");
+}
+
 void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details)
 {
     values.clear();
@@ -823,6 +829,10 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
     const QString yes = tr("activé"), no = tr("désactivé");
     for (QWidget* w : dialogFields(d)) {
         QString value, shown;
+        if (keepsProposed(w)) {
+            values.push_back("-");
+            continue;
+        }
         QString label = cleanLabel(labelFor(d, w));
         if (auto* s = qobject_cast<QAbstractSpinBox*>(w)) {
             value = QStringLiteral("s:") + s->property("value").toString();
@@ -887,6 +897,7 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
         const QString x = v.mid(2);
         if (auto* s = qobject_cast<QAbstractSpinBox*>(w)) {
             if (kind != QLatin1Char('s')) return;
+            s->setProperty(kProposedValue, QVariant()); // une valeur enregistrée vaut telle quelle
             if (qobject_cast<QDoubleSpinBox*>(s)) s->setProperty("value", x.toDouble());
             else s->setProperty("value", x.toInt());
         } else if (auto* c = qobject_cast<QComboBox*>(w)) {

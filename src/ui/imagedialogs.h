@@ -92,7 +92,9 @@ struct FrameChoice {
     QString name;
     double width = 0, height = 0;
 };
-std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size);
+// ownSize : une largeur ou une hauteur laissée telle que la boîte l'a proposée revient à 0, et une étape d'action ne la
+// garde pas (Convertir en cadre, PhotoCraft #19453)
+std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size, bool ownSize = false);
 // Calque › Nouveau › Calque d'après l'arrière-plan… : la boîte « Nouveau calque » (nom, couleur, mode, opacité).
 // format : celui du document, dont les modes refusés sont grisés.
 // full : 1 avec « Utiliser le calque précédent pour créer un masque d'écrêtage » (calques de réglage et de

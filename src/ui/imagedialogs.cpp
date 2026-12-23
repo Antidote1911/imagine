@@ -1,4 +1,5 @@
 #include "imagedialogs.h"
+#include "actionspanel.h"
 #include "scaledslider.h"
 #include "newdocdialog.h"
 #include "preferences.h"
@@ -950,7 +951,7 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
     return c;
 }
 
-std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size)
+std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size, bool ownSize)
 {
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("frameDialog"));
@@ -959,13 +960,14 @@ std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF
     auto* nameEdit = new QLineEdit(name);
     nameEdit->setObjectName(QStringLiteral("frameName"));
     form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
-    const auto side = [](const QString& objectName, double v) {
+    const auto side = [ownSize](const QString& objectName, double v) {
         auto* sp = new QDoubleSpinBox;
         sp->setObjectName(objectName);
         sp->setRange(4, 32000);
         sp->setDecimals(0);
         sp->setSuffix(QStringLiteral(" px"));
         sp->setValue(std::clamp(v, 4.0, 32000.0));
+        if (ownSize) sp->setProperty(ActionsPanel::kProposedValue, sp->value());
         return sp;
     };
     auto* width = side(QStringLiteral("frameWidth"), size.width());
@@ -979,8 +981,8 @@ std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     FrameChoice c;
     c.name = nameEdit->text().trimmed().isEmpty() ? name : nameEdit->text().trimmed();
-    c.width = width->value();
-    c.height = height->value();
+    c.width = ActionsPanel::keepsProposed(width) ? 0 : width->value();
+    c.height = ActionsPanel::keepsProposed(height) ? 0 : height->value();
     return c;
 }
 

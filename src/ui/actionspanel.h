@@ -121,6 +121,9 @@ public:
     std::vector<img::ActionSet> libraryDefaults() const;
     std::function<QString(const QString& id)> commandLabel; // libellé de menu d'une commande
     // Relevé et réglage des champs d'une boîte (ordre de création ; boutons à cocher, listes, champs numériques, textes)
+    // Propriété d'un champ : la valeur que la boîte a proposée d'elle-même. Laissée telle quelle, l'étape ne la garde pas
+    static constexpr const char* kProposedValue = "proposedValue";
+    static bool keepsProposed(const QWidget* field);
     static void captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details);
     static void applyDialog(QDialog* d, const std::vector<std::string>& values);
     static void accept(QDialog* d); // le bouton OK de la boîte, sinon accept()
