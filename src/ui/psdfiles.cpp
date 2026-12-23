@@ -123,10 +123,10 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
 }
 
 bool write(const QString& path, const img::Document& doc, QString& error, QStringList* notes, std::optional<bool> maximize, bool embedProfile,
-           std::optional<bool> preview)
+           std::optional<bool> preview, std::optional<bool> big)
 {
     img::PsdWriteOptions options;
-    options.big = QFileInfo(path).suffix().toLower() == QLatin1String("psb");
+    options.big = big.value_or(QFileInfo(path).suffix().toLower() == QLatin1String("psb"));
     const Preferences prefs = Preferences::load();
     options.embedProfile = embedProfile;
     options.maximizeCompatibility = maximize.value_or(prefs.maximizePsd != 1);

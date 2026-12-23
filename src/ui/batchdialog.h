@@ -37,11 +37,19 @@ struct BatchSettings {
     std::optional<img::Action> droplet;
 };
 
+// Ce que le traitement a fait de chaque fichier (imagine-cli droplet), par chemin source
+struct BatchReport {
+    QStringList done;
+    std::vector<std::pair<QString, QString>> failed; // fichier, raison
+    bool logged = true;                              // faux : le fichier d'erreurs n'a pas pu être écrit
+};
+
 // Le fichier d'un droplet (JSON : l'action et les réglages du traitement) et son lanceur à côté (.desktop sous Linux,
 // .command sous macOS, .cmd sous Windows), qui lance « imagine --droplet fichier » sur les fichiers déposés.
 // Rend faux avec la raison ; launcher reçoit le chemin du lanceur écrit.
 bool writeDroplet(const BatchSettings& settings, const img::Action& action, const QString& program, QString& launcher, QString& error);
-std::optional<BatchSettings> readDroplet(const QString& path, QString& error);
+// anyFolder : un droplet « Dossier » sans dossier est rendu tel quel, son appelant en choisit un
+std::optional<BatchSettings> readDroplet(const QString& path, QString& error, bool anyFolder = false);
 
 class BatchDialog : public QDialog {
     Q_OBJECT

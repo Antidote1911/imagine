@@ -1104,7 +1104,7 @@ std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& imag
     case RasterFormat::Dds: return encodeDds(r, options.dds, error);
     case RasterFormat::Fits: return encodeFits(r, error);
     case RasterFormat::Cineon: return encodeCineon(r, error);
-    case RasterFormat::Dpx: return encodeDpx(r, 0, error);
+    case RasterFormat::Dpx: return encodeDpx(r, options.dpxBits, error);
     case RasterFormat::Iff: return encodeIff(r, error);
     case RasterFormat::Netpbm: return encodePnm(r, error);
     default: break;

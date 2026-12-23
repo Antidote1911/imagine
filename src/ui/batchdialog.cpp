@@ -439,7 +439,7 @@ bool writeDroplet(const BatchSettings& s, const img::Action& action, const QStri
     return true;
 }
 
-std::optional<BatchSettings> readDroplet(const QString& path, QString& error)
+std::optional<BatchSettings> readDroplet(const QString& path, QString& error, bool anyFolder)
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
@@ -483,7 +483,7 @@ std::optional<BatchSettings> readDroplet(const QString& path, QString& error)
     s.logErrors = o.value(QStringLiteral("errors")).toString() == QLatin1String("log");
     s.logFile = o.value(QStringLiteral("errorLog")).toString();
     // Un droplet « Dossier » sans dossier ne peut rien enregistrer
-    if (s.destination == BatchSettings::Destination::Folder && s.outputDir.isEmpty()) {
+    if (!anyFolder && s.destination == BatchSettings::Destination::Folder && s.outputDir.isEmpty()) {
         error = QObject::tr("Le droplet n'a pas de dossier de destination.");
         return std::nullopt;
     }

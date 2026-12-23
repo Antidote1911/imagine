@@ -391,6 +391,7 @@ add_library(imagine_ui STATIC
     src/ui/actionrecorder.h src/ui/actionrecorder.cpp
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
+    src/ui/documentio.h src/ui/documentio.cpp
     src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp
     src/ui/updater.h src/ui/updater.cpp
     src/ui/filtergallery.h src/ui/filtergallery.cpp

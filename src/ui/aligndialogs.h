@@ -6,6 +6,7 @@
 #include "core/autoalign.h"
 
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 
@@ -18,6 +19,7 @@ struct AutoBlendChoice {
 struct PhotomergeChoice {
     img::PhotomergeOptions options;
     QString folder;
+    QStringList paths; // ces fichiers à la place du dossier (imagine-cli)
     bool useOpen = false; // Utiliser les documents ouverts
 };
 

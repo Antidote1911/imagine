@@ -18,10 +18,10 @@ bool isSuffix(const QString& suffix); // en minuscules
 bool matches(const QString& path);
 img::PsdReadOptions layerReadOptions(); // contenu des objets dynamiques dans un PSD ou un TIFF à calques
 bool read(const QString& path, img::Document& doc, QString& error, QStringList* notes = nullptr);
-// Écrit dans un fichier temporaire puis remplace. PSB si le nom finit par .psb ; maximize : image fusionnée véritable
+// Écrit dans un fichier temporaire puis remplace. PSB si le nom finit par .psb, ou si big le dit ; maximize : image fusionnée véritable
 // (Préférences › Gestion des fichiers, si rien n'est demandé)
 bool write(const QString& path, const img::Document& doc, QString& error, QStringList* notes = nullptr, std::optional<bool> maximize = std::nullopt,
-           bool embedProfile = true, std::optional<bool> preview = std::nullopt);
+           bool embedProfile = true, std::optional<bool> preview = std::nullopt, std::optional<bool> big = std::nullopt);
 
 // Le calque seul, dans ses groupes, tous visibles ; trim : le canevas réduit à ses pixels (PhotoCraft, Calques vers
 // fichiers). Vide si le calque ne montre rien et que trim est demandé

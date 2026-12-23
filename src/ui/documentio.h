@@ -1,0 +1,32 @@
+// Lecture et écriture des documents, sans fenêtre : ce que partagent la fenêtre principale (Ouvrir, Enregistrer) et la
+// ligne de commande imagine-cli (src/cli). Les messages, le curseur d'attente et les boîtes restent à l'appelant.
+#pragma once
+
+#include "imageio.h"
+
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+
+#include <optional>
+
+namespace documentio {
+
+// Les formats à calques (Imagine, PSD et PSB, OpenRaster, Krita, GIMP, Paint.NET), par le format choisi, sinon par le nom ou
+// le contenu ; vide : le fichier n'en est pas un, doc ne change pas
+std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes);
+
+// Un PDF, ou un fichier Illustrator (.ai) enregistré avec son PDF : ses octets ; vide : le fichier n'en est pas un
+std::optional<bool> pdfBytes(const QString& path, const QString& format, QByteArray& bytes, QString& error);
+
+// Tout autre fichier : une image à plat ou un raw, avec Fichier › Informations
+bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored = false);
+
+// L'image aplatie de doc (imageio::write), avec le paquet XMP de source en JPEG et en PNG ; vide en cas d'échec
+QByteArray encodeImage(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error,
+                       QStringList* notes = nullptr);
+
+// Écrit d'un coup : le fichier en place reste entier en cas d'échec
+bool writeBytes(const QString& path, const QByteArray& bytes, QString& error);
+
+} // namespace documentio

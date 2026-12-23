@@ -28,6 +28,7 @@
 #include "core/pdn.h"
 #include "core/xcf.h"
 #include "pdfsave.h"
+#include "documentio.h"
 #include "krafile.h"
 #include "orafile.h"
 #include "psdfiles.h"
@@ -1829,6 +1830,13 @@ constexpr struct {
     {"other.maximum", img::FilterLayer::Kind::Maximum},
 };
 } // namespace
+
+QString MainWindow::filterLayerCommand(img::FilterLayer::Kind kind)
+{
+    for (const auto& entry : filterLayers)
+        if (entry.kind == kind) return QStringLiteral("filter.") + QLatin1String(entry.suffix);
+    return {};
+}
 
 QHash<QString, MainWindow::Handler> MainWindow::handlers()
 {
@@ -6504,64 +6512,19 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
     };
-    if (format == QLatin1String(kNativeSuffix) || (format.isEmpty() && QFileInfo(path).suffix().toLower() == QLatin1String(kNativeSuffix))) {
-        QString error;
-        if (!Session::readNative(path, doc, error)) return refuse(error);
-    } else if (psdfiles::isSuffix(format) || (format.isEmpty() && psdfiles::matches(path))) {
-        QString error;
-        QStringList notes;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = psdfiles::read(path, doc, error, &notes);
-        QApplication::restoreOverrideCursor();
-        if (!ok) return refuse(error);
+    QString error;
+    QStringList notes;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const std::optional<bool> layered = documentio::readLayered(path, format, doc, error, notes);
+    QApplication::restoreOverrideCursor();
+    if (layered) {
+        if (!*layered) return refuse(error);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
-    } else if (const int zipped = [&] { // OpenRaster (1) ou Krita (2), par l'extension choisie ou le contenu
-                   if (orafile::isSuffix(format)) return 1;
-                   if (krafile::isSuffix(format)) return 2;
-                   QFile f(path);
-                   if (!format.isEmpty() || !f.open(QIODevice::ReadOnly)) return 0;
-                   const QByteArray head = f.peek(512);
-                   return orafile::matches(head) ? 1 : krafile::matches(head) ? 2 : 0;
-               }()) {
-        QString error;
-        QStringList notes;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = zipped == 1 ? orafile::read(path, doc, error, &notes) : krafile::read(path, doc, error, &notes);
-        QApplication::restoreOverrideCursor();
-        if (!ok) return refuse(error);
-        if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
-    } else if (const int layered = [&] { // GIMP (1) ou Paint.NET (2), par l'extension choisie ou le contenu
-                   if (format == QLatin1String("xcf")) return 1;
-                   if (format == QLatin1String("pdn")) return 2;
-                   QFile f(path);
-                   if (!format.isEmpty() || !f.open(QIODevice::ReadOnly)) return 0;
-                   const QByteArray head = f.peek(16);
-                   const std::vector<uint8_t> bytes(head.begin(), head.end());
-                   return img::isXcf(bytes) || img::isGzippedXcf(QFileInfo(path).fileName().toStdString(), bytes) ? 1 : img::isPdn(bytes) ? 2 : 0;
-               }()) {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) return refuse(file.errorString());
-        const QByteArray data = file.readAll();
-        const std::vector<uint8_t> bytes(data.begin(), data.end());
-        std::string error;
-        std::vector<std::string> notes;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = layered == 1 ? img::readXcf(bytes, doc, error, &notes) : img::readPdn(bytes, doc, error, &notes);
-        QApplication::restoreOverrideCursor();
-        if (!ok) return refuse(QString::fromStdString(error));
-        QStringList shown;
-        for (const std::string& n : notes) shown << QString::fromStdString(n);
-        if (!shown.isEmpty()) statusBar()->showMessage(shown.join(QStringLiteral(" · ")), 10000);
-    } else if (const std::optional<bool> pdf = readPdf(path, doc, format, failure)) {
-        return *pdf;
-    } else {
-        QString error;
-        QImage image;
-        QStringList notes;
-        if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes, asStored)) return refuse(error);
-        if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
-        readFileMetadata(path, image, doc);
+        return true;
     }
+    if (const std::optional<bool> pdf = readPdf(path, doc, format, failure)) return *pdf;
+    if (!documentio::readImage(path, format, doc, error, notes, asStored)) return refuse(error);
+    if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     return true;
 }
 
@@ -6569,24 +6532,14 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
 // résolution et pour les pages choisies dans Préférences › Gestion des fichiers. Rien si le fichier n'en est pas un
 std::optional<bool> MainWindow::readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure)
 {
-    const QString suffix = format.isEmpty() ? QFileInfo(path).suffix().toLower() : format;
-    QFile file(path);
-    const bool opened = file.open(QIODevice::ReadOnly);
-    const bool named = suffix == QLatin1String("pdf") || suffix == QLatin1String("ai");
-    // Le contenu l'emporte sur l'extension, sauf pour « Ouvrir sous » un autre format
-    if (!named && (!format.isEmpty() || !opened || file.peek(5) != "%PDF-")) return std::nullopt;
-    const auto refuse = [&](const QString& why) {
-        if (failure) *failure = why;
-        else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+    QByteArray bytes;
+    QString error;
+    const std::optional<bool> found = documentio::pdfBytes(path, format, bytes, error);
+    if (!found) return std::nullopt;
+    if (!*found) {
+        if (failure) *failure = error;
+        else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), error));
         return false;
-    };
-    if (!opened) return refuse(file.errorString());
-    const QByteArray bytes = file.readAll();
-    if (!bytes.startsWith("%PDF-")) {
-        if (!QImageReader(path).canRead())
-            return refuse(suffix == QLatin1String("ai") ? tr("Ce fichier Illustrator est enregistré sans PDF : Imagine ne lit pas le PostScript.")
-                                                        : tr("Ce fichier n'est pas un PDF."));
-        return std::nullopt; // une image mal nommée
     }
     return readPdfData(path, bytes, doc, 0, failure);
 }
@@ -6751,6 +6704,43 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     return true;
 }
 
+// Le document que décrit la boîte Nouveau document, ou imagine-cli run --new
+img::Document MainWindow::documentFor(const NewDocumentSpec& spec)
+{
+    img::Document doc(spec.width, spec.height);
+    doc.resolution = spec.resolution;
+    doc.pixelAspect = {spec.pixelAspect, spec.pixelAspectName.toStdString()};
+    doc.light = newDocumentLight();
+    doc.color.format = {spec.mode, spec.depth};
+    if (!spec.profile.isEmpty()) doc.color.setProfile(img::resolveProfile(spec.profile.toStdString()));
+    if (spec.artboard) {
+        // Le fond est celui du plan, le calque de peinture reste vide (PhotoCraft, new_artboard_document).
+        img::Artboard board;
+        using Background = img::Artboard::Background;
+        if (!spec.background) board.background = Background::Transparent;
+        else if (*spec.background == Qt::black) board.background = Background::Black;
+        else if (*spec.background != Qt::white) {
+            board.background = Background::Custom;
+            board.color = toRgba8(*spec.background);
+        }
+        doc.addLayer(tr("Calque 1").toStdString());
+        doc.layer(0).depth = 1;
+        img::makeArtboard(doc, doc.bounds(), board, img::nextArtboardName(doc, tr("Plan de travail").toStdString()), false);
+    } else if (spec.background) { // fond coloré : le seul calque Arrière-plan
+        doc.addLayer(tr("Arrière-plan").toStdString());
+        const QColor& c = *spec.background;
+        img::Rgba8 fill{static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255};
+        if (spec.mode == img::ColorMode::Bitmap) fill = qGray(c.rgb()) >= 128 ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 255}; // noir ou blanc seulement
+        doc.layer(0).pixels.fillRect(doc.bounds(), fill);
+        doc.layer(0).background = true;
+        img::settle(doc, nullptr);
+    } else {
+        doc.addLayer(tr("Calque 1").toStdString());
+    }
+    doc.xmp = newDocumentXmp(doc);
+    return doc;
+}
+
 void MainWindow::newDialog()
 {
     // La boîte de Photoshop ; le préréglage « Presse-papiers » quand le presse-papiers contient une image
@@ -6772,38 +6762,7 @@ void MainWindow::newDialog()
     }
     const auto spec = askNewDocument(this, tr("Sans titre %1").arg(untitledCounter_ + 1), tools_.background, clip, defaults);
     if (!spec) return;
-    img::Document doc(spec->width, spec->height);
-    doc.resolution = spec->resolution;
-    doc.pixelAspect = {spec->pixelAspect, spec->pixelAspectName.toStdString()};
-    doc.light = newDocumentLight();
-    doc.color.format = {spec->mode, spec->depth};
-    if (!spec->profile.isEmpty()) doc.color.setProfile(img::resolveProfile(spec->profile.toStdString()));
-    if (spec->artboard) {
-        // Le fond est celui du plan, le calque de peinture reste vide (PhotoCraft, new_artboard_document).
-        img::Artboard board;
-        using Background = img::Artboard::Background;
-        if (!spec->background) board.background = Background::Transparent;
-        else if (*spec->background == Qt::black) board.background = Background::Black;
-        else if (*spec->background != Qt::white) {
-            board.background = Background::Custom;
-            board.color = toRgba8(*spec->background);
-        }
-        doc.addLayer(tr("Calque 1").toStdString());
-        doc.layer(0).depth = 1;
-        img::makeArtboard(doc, doc.bounds(), board, img::nextArtboardName(doc, tr("Plan de travail").toStdString()), false);
-    } else if (spec->background) { // fond coloré : le seul calque Arrière-plan
-        doc.addLayer(tr("Arrière-plan").toStdString());
-        const QColor& c = *spec->background;
-        img::Rgba8 fill{static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255};
-        if (spec->mode == img::ColorMode::Bitmap) fill = qGray(c.rgb()) >= 128 ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 255}; // noir ou blanc seulement
-        doc.layer(0).pixels.fillRect(doc.bounds(), fill);
-        doc.layer(0).background = true;
-        img::settle(doc, nullptr);
-    } else {
-        doc.addLayer(tr("Calque 1").toStdString());
-    }
-    doc.xmp = newDocumentXmp(doc);
-    auto* session = new Session(std::move(doc), tr("Nouveau"));
+    auto* session = new Session(documentFor(*spec), tr("Nouveau"));
     ++untitledCounter_;
     session->setUntitledName(spec->name);
     auto* canvas = addCanvas(session);
@@ -6924,8 +6883,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     if (suffix == QLatin1String("pdf")) {
         const PdfSaveResult pdf = documentToPdf(s->doc());
         if (pdf.bytes.isEmpty()) return refuse(pdf.error);
-        QSaveFile out(path);
-        if (!out.open(QIODevice::WriteOnly) || out.write(pdf.bytes) != pdf.bytes.size() || !out.commit()) return refuse(out.errorString());
+        QString error;
+        if (!documentio::writeBytes(path, pdf.bytes, error)) return refuse(error);
         if (!copy) s->markSaved(path);
         addRecent(path);
         statusBar()->showMessage(pdf.warnings.join(QLatin1Char(' ')), 10000);
@@ -7001,16 +6960,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     imageio::WriteOptions defaults;
     if (!options && s->doc().sourceJpegQuality && saveoptions::kindFor(s->doc(), suffix) == saveoptions::Kind::Jpeg)
         defaults.quality = s->doc().sourceJpegQuality;
-    QByteArray bytes = imageio::write(doc, suffix, options ? *options : defaults, error, &notes);
-    if (bytes.isEmpty()) return refuse(error);
-    // Fichier › Informations et le reste du paquet du fichier d'origine : segment APP1 du JPEG, bloc iTXt du PNG
-    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) {
-        bytes = jpegWithDocumentXmp(std::move(bytes), s->doc(), &error);
-        if (bytes.isEmpty()) return refuse(error);
-    }
-    if (suffix == QLatin1String("png")) bytes = pngWithXmp(bytes, QByteArray::fromStdString(img::documentXmp(s->doc())));
-    QSaveFile out(path);
-    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return refuse(out.errorString());
+    const QByteArray bytes = documentio::encodeImage(doc, suffix, options ? *options : defaults, s->doc(), error, &notes);
+    if (bytes.isEmpty() || !documentio::writeBytes(path, bytes, error)) return refuse(error);
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
     const bool layeredTiff = tiff && imageio::tiffCanKeepLayers(s->doc());
     const bool kept = layeredTiff && (!options || options->tiffLayers);
@@ -14979,7 +14930,7 @@ std::function<bool(img::Document&, QString&)> MainWindow::processorAction(const 
     };
 }
 
-int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool interactive)
+int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool interactive, BatchReport* report)
 {
     if (!actionsPanel_) return 0;
     if (!st.droplet) {
@@ -15063,7 +15014,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     }
     // Lecture : les priorités sur « Ouvrir » et « Enregistrer sous » sautent ces étapes ; une erreur est notée, et
     // arrête le traitement sauf si on la consigne dans un fichier
-    QString current;
+    QString current, currentPath;
     bool stopped = false;
     const auto oldSkip = actionsPanel_->skipStep;
     const auto oldAsk = actionsPanel_->askContinue;
@@ -15094,6 +15045,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     };
     const auto fail = [&](const QString& message) {
         errors << QStringLiteral("%1 : %2").arg(current, message);
+        if (report) report->failed.emplace_back(currentPath, message);
         if (!st.logErrors && !stopped) stopped = stops(message);
     };
     bool stepFailed = false;
@@ -15115,6 +15067,8 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         if (stopped) break;
         CanvasWidget* c = item.canvas;
         current = item.path.isEmpty() && c ? c->session()->title() : QFileInfo(item.path).fileName();
+        currentPath = item.path;
+        const qsizetype failures = errors.size();
         const int number = serial++;
         if (!c) {
             img::Document doc;
@@ -15161,6 +15115,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             }
         }
         ++done;
+        if (report && errors.size() == failures) report->done << item.path;
     }
     actionsPanel_->skipStep = oldSkip;
     actionsPanel_->askContinue = oldAsk;
@@ -15181,6 +15136,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     if (interactive && !st.droplet && !stopped && logged && (written > 0 || errors.isEmpty()))
         QSettings().setValue(QStringLiteral("batch/outputDir"), st.outputDir);
     if (errorsOut) *errorsOut = errors;
+    if (report) report->logged = logged;
     return done;
 }
 
@@ -15256,7 +15212,7 @@ CanvasWidget* MainWindow::photomerge(const PhotomergeChoice& choice, QString& er
                 paths << c->session()->path();
             }
     } else {
-        for (const QString& path : processorFolderFiles(choice.folder, false)) {
+        for (const QString& path : choice.paths.isEmpty() ? processorFolderFiles(choice.folder, false) : choice.paths) {
             img::Document d(1, 1);
             if (!readDocument(path, d)) continue;
             sources.push_back({QFileInfo(path).fileName().toStdString(), std::move(d)});
@@ -16596,6 +16552,44 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replac
         return false;
     }
     return true;
+}
+
+std::vector<MainWindow::CommandInfo> MainWindow::commandList()
+{
+    updateActions();
+    std::vector<CommandInfo> out;
+    QSet<QString> seen;
+    for (const MenuEntry& m : menusForRun(legacyUndo_)) {
+        const QString id = QLatin1String(m.id);
+        const QAction* a = commands_.value(id);
+        if (!a || a->menu() || !done_.contains(id) || seen.contains(id)) continue;
+        seen.insert(id);
+        out.push_back({id, QString::fromUtf8(m.label()), m.hidden() ? QStringList() : m.path().split(QLatin1Char('/')),
+                       a->shortcut().toString(QKeySequence::PortableText), a->isEnabled(), documentActions_.contains(a)});
+    }
+    for (const PanelCommand& row : panelCommands())
+        if (const QString id = QLatin1String(row.id); !seen.contains(id) && done_.contains(id)) {
+            seen.insert(id);
+            const QAction* a = commands_.value(id);
+            out.push_back({id, row.label(), {}, a->shortcut().toString(QKeySequence::PortableText), a->isEnabled(), false});
+        }
+    return out;
+}
+
+CanvasWidget* MainWindow::addDocument(img::Document doc, const QString& path, const QString& name)
+{
+    auto* session = new Session(std::move(doc), path.isEmpty() ? tr("Nouveau") : tr("Ouvrir"));
+    if (path.isEmpty()) session->setUntitledName(name);
+    else session->markSaved(path);
+    CanvasWidget* canvas = addCanvas(session);
+    tabs_->setCurrentIndex(area_->indexOf(canvas));
+    updateActions();
+    return canvas;
+}
+
+void MainWindow::dropDocuments()
+{
+    while (area_->count() > 0) area_->removeDocument(area_->count() - 1);
 }
 
 std::vector<SearchEntry> MainWindow::searchEntries()

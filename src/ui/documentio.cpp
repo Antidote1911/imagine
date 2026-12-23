@@ -1,0 +1,108 @@
+#include "documentio.h"
+
+#include "core/fileformat.h"
+#include "core/pdfimport.h"
+#include "core/pdn.h"
+#include "core/xcf.h"
+#include "core/xmp.h"
+#include "fileinfodialog.h"
+#include "krafile.h"
+#include "orafile.h"
+#include "psdfiles.h"
+#include "session.h"
+
+#include <QCoreApplication>
+#include <QFile>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QSaveFile>
+
+namespace documentio {
+
+static const char* const kNativeSuffix = "imagine";
+
+std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes)
+{
+    if (format == QLatin1String(kNativeSuffix) || (format.isEmpty() && QFileInfo(path).suffix().toLower() == QLatin1String(kNativeSuffix)))
+        return Session::readNative(path, doc, error);
+    if (psdfiles::isSuffix(format) || (format.isEmpty() && psdfiles::matches(path))) return psdfiles::read(path, doc, error, &notes);
+    enum class Kind { None, Ora, Kra, Xcf, Pdn };
+    const Kind kind = [&] { // par l'extension choisie ou le contenu
+        if (orafile::isSuffix(format)) return Kind::Ora;
+        if (krafile::isSuffix(format)) return Kind::Kra;
+        if (format == QLatin1String("xcf")) return Kind::Xcf;
+        if (format == QLatin1String("pdn")) return Kind::Pdn;
+        QFile f(path);
+        if (!format.isEmpty() || !f.open(QIODevice::ReadOnly)) return Kind::None;
+        const QByteArray head = f.peek(512);
+        if (orafile::matches(head)) return Kind::Ora;
+        if (krafile::matches(head)) return Kind::Kra;
+        const std::vector<uint8_t> bytes(head.begin(), head.begin() + std::min<qsizetype>(head.size(), 16));
+        if (img::isXcf(bytes) || img::isGzippedXcf(QFileInfo(path).fileName().toStdString(), bytes)) return Kind::Xcf;
+        return img::isPdn(bytes) ? Kind::Pdn : Kind::None;
+    }();
+    if (kind == Kind::None) return std::nullopt;
+    if (kind == Kind::Ora) return orafile::read(path, doc, error, &notes);
+    if (kind == Kind::Kra) return krafile::read(path, doc, error, &notes);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        error = file.errorString();
+        return false;
+    }
+    const QByteArray data = file.readAll();
+    const std::vector<uint8_t> bytes(data.begin(), data.end());
+    std::string why;
+    std::vector<std::string> said;
+    const bool ok = kind == Kind::Xcf ? img::readXcf(bytes, doc, why, &said) : img::readPdn(bytes, doc, why, &said);
+    if (!ok) error = QString::fromStdString(why);
+    for (const std::string& n : said) notes << QString::fromStdString(n);
+    return ok;
+}
+
+std::optional<bool> pdfBytes(const QString& path, const QString& format, QByteArray& bytes, QString& error)
+{
+    const QString suffix = format.isEmpty() ? QFileInfo(path).suffix().toLower() : format;
+    QFile file(path);
+    const bool opened = file.open(QIODevice::ReadOnly);
+    const bool named = suffix == QLatin1String("pdf") || suffix == QLatin1String("ai");
+    // Le contenu l'emporte sur l'extension, sauf pour « Ouvrir sous » un autre format
+    if (!named && (!format.isEmpty() || !opened || file.peek(5) != "%PDF-")) return std::nullopt;
+    if (!opened) {
+        error = file.errorString();
+        return false;
+    }
+    bytes = file.readAll();
+    if (bytes.startsWith("%PDF-")) return true;
+    if (QImageReader(path).canRead()) return std::nullopt; // une image mal nommée
+    error = suffix == QLatin1String("ai") ? QCoreApplication::translate("MainWindow", "Ce fichier Illustrator est enregistré sans PDF : Imagine ne lit pas le PostScript.")
+                                          : QCoreApplication::translate("MainWindow", "Ce fichier n'est pas un PDF.");
+    return false;
+}
+
+bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored)
+{
+    QImage image;
+    if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes, asStored)) return false;
+    readFileMetadata(path, image, doc);
+    return true;
+}
+
+QByteArray encodeImage(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error, QStringList* notes)
+{
+    QByteArray bytes = imageio::write(doc, suffix, options, error, notes);
+    if (bytes.isEmpty()) return bytes;
+    // Fichier › Informations et le reste du paquet du fichier d'origine : segment APP1 du JPEG, bloc iTXt du PNG
+    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) return jpegWithDocumentXmp(std::move(bytes), source, &error);
+    if (suffix == QLatin1String("png")) return pngWithXmp(bytes, QByteArray::fromStdString(img::documentXmp(source)));
+    return bytes;
+}
+
+bool writeBytes(const QString& path, const QByteArray& bytes, QString& error)
+{
+    QSaveFile out(path);
+    if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) return true;
+    error = out.errorString();
+    return false;
+}
+
+} // namespace documentio

@@ -18,6 +18,7 @@
 #include "toolstate.h"
 #include "viewextras.h"
 #include "core/effects.h"
+#include "core/filterlayer.h"
 #include "core/imagefile.h"
 #include "fileexport.h"
 
@@ -83,6 +84,7 @@ class NotesPanel;
 class LayerCompsPanel;
 class ActionsPanel;
 struct BatchSettings;
+struct BatchReport;
 struct ImageProcessorSettings;
 class TextStylesPanel;
 class QLabel;
@@ -140,7 +142,7 @@ public:
     // du menu Mode d'empilement : Entropie, Aplatissement, Maximum, Moyenne, Médiane…)
     CanvasWidget* imageStatistics(const QStringList& paths, int mode, bool align = false);
     // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
-    int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false);
+    int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false, BatchReport* report = nullptr);
     // Objets dynamiques (smartobjects.cpp)
     void convertToSmartObject();
     // Calque › Convertir en maquette, et la boîte Paramètres de la maquette de son filtre dynamique (smartobjects.cpp)
@@ -223,6 +225,20 @@ public:
     QString contextChoice_; // pour les tests : le libellé de l'entrée à lancer
     QStringList lastContextLabels_; // pour les tests : les entrées du dernier menu (« --- » pour un séparateur)
     std::vector<struct SearchEntry> searchEntries(); // Edition › Rechercher : commandes de menu et outils
+    // imagine-cli (src/cli) : les commandes que cette version exécute, dans l'ordre des menus puis des menus de panneau
+    struct CommandInfo {
+        QString id, label;
+        QStringList menu; // vide : pas dans les menus
+        QString shortcut;
+        bool enabled = true, needsDocument = false;
+    };
+    std::vector<CommandInfo> commandList();
+    ActionsPanel* actionsPanel() const { return actionsPanel_; }
+    static QString filterLayerCommand(img::FilterLayer::Kind kind); // « filter.blur.gaussianBlur »
+    static img::Document documentFor(const struct NewDocumentSpec& spec);
+    // Ouvre un document déjà lu, au premier plan (path vide : jamais enregistré, nommé name) ; les ferme tous sans question
+    CanvasWidget* addDocument(img::Document doc, const QString& path, const QString& name = {});
+    void dropDocuments();
     CanvasWidget* currentCanvas() const;
     bool closeDocumentView(CanvasWidget* canvas); // ferme l'onglet de la vue (false si l'utilisateur annule)
     // Symétrie de peinture : mode (img::SymmetryMode) ou -1 pour la désactiver ; axes < 0 : demande le nombre de
