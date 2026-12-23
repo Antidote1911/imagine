@@ -5207,7 +5207,7 @@ bool Session::beginTransform(bool outline, bool whole)
     Floating f;
     f.layer = doc_.active();
     f.original = *layer;
-    f.selection = (layer->smart && !mask) || whole ? img::Mask() : doc_.selection();
+    f.selection = ((layer->smart || layer->text) && !mask) || whole ? img::Mask() : doc_.selection();
     if (mask) {
         // La cible du panneau prime sur le tracé de la forme ou les enfants du groupe.
         // Le masque réel reste intact. Seule la copie servant à l'aperçu sera transformée.

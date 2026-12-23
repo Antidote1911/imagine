@@ -63107,6 +63107,60 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Propriétés, L et H hors transformation, avec une sélection : les pixels choisis seuls, la boîte restant celle du calque
+    // entier, et la sélection les suit ; un objet dynamique se transforme entier et laisse la sélection (PhotoCraft)
+    void propertiesScaleTheSelectedPart()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(200, 200, false)->session();
+        img::Document& d = s->doc();
+        d.activeLayer()->pixels.fillRect({20, 20, 40, 40}, {255, 0, 0, 255});
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Carré"));
+        const auto width = [&](double v) {
+            auto* f = w.propertiesPanel()->field(QStringLiteral("width"));
+            f->setValue(v);
+            QMetaObject::invokeMethod(f, "editingFinished");
+        };
+        QTRY_VERIFY(w.propertiesPanel()->field(QStringLiteral("width")));
+        s->selectMask(img::Mask::rect(200, 200, {40, 20, 20, 40}), QStringLiteral("Sélection")); // la moitié droite
+        width(80); // × 2 depuis (20, 20) : la moitié droite va de 60 à 100, sur 80 de haut
+        QCOMPARE(d.activeLayer()->pixelAt(30, 40).a, 255);
+        QCOMPARE(d.activeLayer()->pixelAt(50, 40).a, 0);
+        QCOMPARE(d.activeLayer()->pixelAt(80, 90).a, 255);
+        QCOMPARE(d.activeLayer()->pixelAt(30, 90).a, 0);
+        QCOMPARE(d.selection().bounds(), (img::Rect{60, 20, 40, 80}));
+        s->undo();
+        QCOMPARE(d.selection().bounds(), (img::Rect{40, 20, 20, 40}));
+        s->deselect();
+        width(80);
+        QCOMPARE(img::contentBounds(*d.activeLayer()), (img::Rect{20, 20, 80, 80}));
+        s->undo();
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        s->selectMask(img::Mask::rect(200, 200, {40, 20, 20, 40}), QStringLiteral("Sélection"));
+        width(80);
+        QCOMPARE(img::contentBounds(*d.activeLayer()), (img::Rect{20, 20, 80, 80}));
+        QCOMPARE(d.selection().bounds(), (img::Rect{40, 20, 20, 40}));
+        // Un texte aussi, et il reste un texte
+        img::TextContent t;
+        t.text = "Texte";
+        t.size = 30;
+        t.m = {1, 0, 0, 1, 30, 60};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const img::Rect was = img::contentBounds(*d.activeLayer());
+        s->selectMask(img::Mask::rect(200, 200, {was.x, was.y, was.w / 2, was.h}), QStringLiteral("Sélection"));
+        const img::Rect outline = d.selection().bounds();
+        width(was.w * 2);
+        QVERIFY(d.activeLayer()->text && std::abs(d.activeLayer()->text->m[0] - 2) < 0.01);
+        QVERIFY(std::abs(img::contentBounds(*d.activeLayer()).w - 2 * was.w) <= 2);
+        QCOMPARE(d.selection().bounds(), outline);
+        s->setUnsaved(false);
+    }
+
     // Une méthode choisie dans une transformation devient celle de l'objet dynamique, sans ses variantes : la boîte en choisit
     // toujours une ; une déformation et les champs des Propriétés n'y touchent pas (PhotoCraft requested.without_variants)
     void transformMethodOfSmartObjects()

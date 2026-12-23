@@ -839,20 +839,13 @@ void PropertiesPanel::applyTransform(double nw, double nh, bool widthTyped)
         else nw = std::max(1.0, nh * b.w / b.h);
     }
     if (std::abs(nw - b.w) < 0.5 && std::abs(nh - b.h) < 0.5) return;
-    // Mise à l'échelle depuis le coin haut gauche du contenu ; tout le calque, même avec une sélection
-    const img::Mask keep = s->doc().selection();
-    if (!keep.empty()) s->doc().setSelection(img::Mask{});
-    if (!s->beginTransform()) {
-        if (!keep.empty()) s->doc().setSelection(keep);
-        return;
-    }
+    // Mise à l'échelle depuis le coin haut gauche du contenu entier. Avec une sélection, seuls les pixels choisis d'un calque
+    // de pixels la suivent, et la sélection avec eux ; texte, forme, objet dynamique et groupe se transforment entiers
+    // (PhotoCraft)
+    if (!s->beginTransform()) return;
     const double sx = nw / b.w, sy = nh / b.h;
     const img::Affine m{sx, 0, 0, sy, b.x - sx * b.x, b.y - sy * b.y};
     s->endTransform(&m, interpolation, tr("Transformation"));
-    if (!keep.empty()) {
-        s->doc().setSelection(keep);
-        s->amendLast();
-    }
 }
 
 // Calque de réglage, comme dans Photoshop : ses commandes, puis la rangée du bas (écrêter, état précédent,
