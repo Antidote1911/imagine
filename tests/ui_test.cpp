@@ -16329,6 +16329,28 @@ private slots:
         QApplication::processEvents();
         load->trigger();
         QVERIFY(img::findTextStyle(os->doc().textStyles, false, "Grand"));
+        // Enregistrer ne change pas le texte à venir, dans ce document ni dans un nouveau (PhotoCraft #27927)
+        const auto typed = [&](CanvasWidget* c) {
+            w.setTool(Tool::Type);
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({20, 60}).toPoint());
+            QTest::keyClicks(c, QStringLiteral("a"));
+            c->commitText();
+            return *c->session()->doc().activeLayer()->text;
+        };
+        const img::TextContent fresh = typed(w.newDocument(100, 100, true));
+        os->editTextStyles([](img::Document& d) {
+            img::TextContent x;
+            x.size = 72;
+            x.tracking = 300;
+            return img::createTextStyle(d, false, "Énorme", x);
+        }, QStringLiteral("Style"));
+        w.command(QStringLiteral("type.saveDefaultTypeStyles"))->trigger();
+        for (CanvasWidget* c : {w.currentCanvas(), w.newDocument(100, 100, true)}) {
+            const img::TextContent now = typed(c);
+            QCOMPARE(now.size, fresh.size);
+            QCOMPARE(now.tracking, fresh.tracking);
+            QVERIFY(now.charStyle == fresh.charStyle && now.align == fresh.align);
+        }
         QSettings().remove(QStringLiteral("type/defaultTextStyles"));
     }
 
