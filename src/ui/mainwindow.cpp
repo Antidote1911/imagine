@@ -2650,7 +2650,17 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              const img::Path* p = customShapePath(s);
              if (!p) return;
-             const img::Path path = img::plainOutlines(*p);
+             // Un tracé du panneau s'enregistre avec celui du calque actif (PhotoCraft)
+             std::optional<img::Path> whole = *p;
+             if (const img::Layer* l = s->doc().activeLayer(); s->activePath() >= 0 && p == s->pathAt(s->activePath()) && l && l->vmask && !l->vmask->path.empty()) {
+                 whole = l->vmask->inverted ? std::nullopt : img::withLayerPath(l->vmask->path, *p);
+                 if (!whole) {
+                     QMessageBox::warning(this, tr("Imagine"), tr("Impossible de réunir le tracé choisi et celui du calque actif en une seule forme : les deux "
+                                                                  "découpent, l'un est inversé, ou leurs règles de remplissage diffèrent."));
+                     return;
+                 }
+             }
+             const img::Path path = img::plainOutlines(*whole);
              const img::ShapeRefusal refusal = img::shapeRefusal(path);
              if (refusal == img::ShapeRefusal::Empty)
                  QMessageBox::warning(this, tr("Imagine"), tr("Impossible de définir la forme personnalisée : le tracé est vide."));

@@ -40258,6 +40258,33 @@ private slots:
             QCOMPARE(alerts, 1);
             QCOMPARE(ShapeLibrary::instance().groups().back().items.size(), mine + 1);
             QCOMPARE(QString::fromStdString(ShapeLibrary::instance().groups().back().items.back().name), QStringLiteral(" ") + QString(239, QLatin1Char('a')));
+            // Un tracé enregistré choisi : lui et la forme du calque actif ; sur un calque sans tracé, lui seul (PhotoCraft
+            // #14284)
+            {
+                const auto defined = [&] {
+                    QTimer::singleShot(0, [] {
+                        if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+                    });
+                    define->trigger();
+                    return ShapeLibrary::instance().groups().back().items.back().path;
+                };
+                const auto bounds = [](const img::Path& p) { return *p.controlBounds(); };
+                const int shapeLayer = d.active();
+                const auto own = bounds(d.activeLayer()->vmask->path);
+                auto paths = s->paths();
+                d.paths = {{"Premier", img::rectShape(150, 5, 20, 10), false}, {"Second", img::rectShape(5, 150, 10, 20), false}};
+                s->setActivePath(0);
+                const auto both = defined();
+                QVERIFY(both.subpaths.size() > 1);
+                const auto b = bounds(both);
+                QVERIFY(std::abs(b[0] - own[0]) < 0.01 && std::abs(b[1] - 5) < 0.01 && std::abs(b[2] - 170) < 0.01 && std::abs(b[3] - own[3]) < 0.01);
+                s->setActiveLayer(0);
+                s->setActivePath(0);
+                QCOMPARE(bounds(defined()), (std::array<double, 4>{150, 5, 170, 15}));
+                d.paths = paths;
+                s->setActiveLayer(shapeLayer);
+                s->setActivePath(-1);
+            }
         }
         // Mode Tracé : un tracé de travail, pas de calque
         const int layers = d.layerCount();

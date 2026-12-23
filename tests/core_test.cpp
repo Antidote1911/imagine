@@ -16802,6 +16802,18 @@ static void testJoinedSubpaths()
     const Path plain = plainOutlines(squares);
     CHECK(plain.subpaths.size() == 2 && plain.components().size() == 1 && pathCoverage(plain, r) == pathCoverage(squares, r));
     CHECK(plainOutlines(ring) == ring && plainOutlines(rectShape(1, 2, 3, 4)) == rectShape(1, 2, 3, 4));
+    // Le tracé choisi avec celui du calque : la surface de chacun, celui qui découpe d'abord
+    const Path apart = rectShape(80, 80, 10, 10);
+    for (const auto& joined : {withLayerPath(squares, apart), withLayerPath(apart, squares)}) {
+        CHECK(joined && joined->subpaths.size() == 3 && joined->subpaths[1].op == PathOp::Subtract && joined->subpaths[2].op == PathOp::Combine);
+        if (!joined) continue;
+        const auto cover = pathCoverage(*joined, r);
+        CHECK(at(cover, 15, 15) == 1 && at(cover, 30, 30) == 0 && at(cover, 85, 85) == 1);
+    }
+    CHECK(!withLayerPath(squares, squares));
+    Path even = apart;
+    even.rule = even.rule == FillRule::NonZero ? FillRule::EvenOdd : FillRule::NonZero;
+    CHECK(!withLayerPath(rectShape(0, 0, 5, 5), even));
 }
 
 // Texte sur un tracé et dans une forme fermée : mesure du tracé, places, intervalles des lignes, enregistrement

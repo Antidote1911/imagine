@@ -312,6 +312,23 @@ Path plainOutlines(const Path& path)
     return *plain;
 }
 
+std::optional<Path> withLayerPath(const Path& layer, const Path& targeted)
+{
+    // Les opérations se suivent : le tracé qui découpe passe d'abord, celui qui ne fait qu'ajouter ensuite
+    const auto adds = [](const Path& p) {
+        return std::all_of(p.subpaths.begin() + (p.subpaths.empty() ? 0 : 1), p.subpaths.end(),
+                           [](const Subpath& s) { return s.op == PathOp::Combine || s.op == PathOp::Join; });
+    };
+    if (layer.rule != targeted.rule || (!adds(layer) && !adds(targeted))) return std::nullopt;
+    Path out = adds(targeted) ? layer : targeted;
+    const Path& rest = adds(targeted) ? targeted : layer;
+    const size_t first = out.subpaths.size();
+    out.subpaths.insert(out.subpaths.end(), rest.subpaths.begin(), rest.subpaths.end());
+    if (first < out.subpaths.size()) out.subpaths[first].op = PathOp::Combine;
+    for (Subpath& s : out.subpaths) s.closed = true;
+    return out;
+}
+
 ShapeRefusal shapeRefusal(const Path& path)
 {
     const std::vector<Subpath>& subs = path.subpaths;

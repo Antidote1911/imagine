@@ -36,6 +36,9 @@ ShapeRefusal shapeRefusal(const Path& path);
 // Ce qu'Edition › Créer une forme personnalisée enregistre (PhotoCraft #14294) : les opérations appliquées, des contours
 // simples en un seul composant. Un sous-tracé seul, des courbes, un tracé ouvert ou sans surface restent tels quels.
 Path plainOutlines(const Path& path);
+// Le tracé choisi enregistré avec celui du calque actif, à leur place : la forme couvre la surface de chacun (PhotoCraft
+// #14284). nullopt quand aucun ordre ne garde les deux : tous deux découpent, ou leurs règles de remplissage diffèrent.
+std::optional<Path> withLayerPath(const Path& layer, const Path& targeted);
 // Le tracé (son cadre de contrôle) posé sur le rectangle (x, y, w, h) ; keep : proportions gardées, centré
 Path fitPath(const Path& path, double x, double y, double w, double h, bool keep);
 
