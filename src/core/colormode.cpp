@@ -85,7 +85,17 @@ void convertAll(Document& doc, const DocumentColor& to, const PixelMap& map)
     const DocumentColor from = doc.color;
     for (int i = 0; i < doc.layerCount(); ++i)
         if (Layer& l = doc.layer(i); l.hasPixels()) convertNative(l.pixels, from, to, map);
+    std::vector<std::pair<int, Plane>> renderings; // pixels rendus d'un remplissage : ils suivent, avec ses nouvelles couleurs
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (const Layer& l = doc.layer(i); l.showsFillRendering()) {
+            renderings.emplace_back(i, l.fillRendering->pixels);
+            TileBuffer& pixels = renderings.back().second.pixels;
+            convertNative(pixels, from, to, map);
+            pixels.setColor(to.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(to));
+        }
     mapColors(doc, to, [&](const Vec3& c) { return convertColor(c, from, to, map); });
+    for (auto& [i, pixels] : renderings)
+        doc.layer(i).fillRendering = std::make_shared<const Layer::FillRendering>(Layer::FillRendering{doc.layer(i).fill, std::move(pixels)});
     doc.color = to;
     fitMasks(doc);
 }

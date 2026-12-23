@@ -502,6 +502,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         std::optional<LayerMask> mask = std::move(l.mask);
+        l.fillRendering.reset();
         if (!transformSmartObject(l, homographyOf(m))) l = transformedLayer(l, m, method); // un objet dynamique : depuis son contenu
         if (mask) transformMask(*mask, m, method);
         l.mask = std::move(mask);
@@ -515,6 +516,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
 
 void transformVectorMask(Layer& layer, const Affine& m)
 {
+    layer.fillRendering.reset(); // le remplissage transformé se recalcule (PhotoCraft)
     if (!layer.vmask || !layer.vmask->linked) return;
     mapVectorMask(*layer.vmask, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
 }

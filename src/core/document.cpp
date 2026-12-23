@@ -2293,7 +2293,9 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
     }
     const auto row = [&](uint8_t* base, std::ptrdiff_t st, int x, int y) { return base + (y - r.y) * st + static_cast<std::ptrdiff_t>(x - r.x) * 4; };
     std::vector<uint8_t> masked(static_cast<size_t>(std::max(r.w, kTile)) * 4);
-    const Layer& l = layers_[static_cast<size_t>(i)];
+    std::optional<Layer> rendering;
+    if (layers_[static_cast<size_t>(i)].showsFillRendering()) rendering = renderedFillLayer(layers_[static_cast<size_t>(i)]);
+    const Layer& l = rendering ? *rendering : layers_[static_cast<size_t>(i)];
     MaskRows rows(l, r, bounds(), maskUse);
 
     if (l.adjustment) {
@@ -2574,9 +2576,31 @@ void rasterizeShapeStroke(Layer& l)
     compositeOver(l, paint);
 }
 
+bool Layer::showsFillRendering() const
+{
+    return fill && fillRendering && fillRendering->fill && (fillRendering->fill == fill || encodeFill(*fillRendering->fill) == encodeFill(*fill));
+}
+
+Layer renderedFillLayer(const Layer& layer)
+{
+    Layer out = layer;
+    if (!layer.fillRendering) return out;
+    out.pixels = layer.fillRendering->pixels.pixels;
+    out.x = layer.x + layer.fillRendering->pixels.x;
+    out.y = layer.y + layer.fillRendering->pixels.y;
+    out.fill.reset();
+    out.fillRendering.reset();
+    return out;
+}
+
 void rasterizeFill(Layer& l, Rect canvas)
 {
     if (!l.fill) return;
+    if (l.showsFillRendering()) {
+        l = renderedFillLayer(l);
+        return;
+    }
+    l.fillRendering.reset();
     const Rect frame = fillFrame(l, canvas);
     std::vector<uint8_t> row(static_cast<size_t>(canvas.w) * 4);
     const std::shared_ptr<const DocumentColor> c = l.pixels.color();

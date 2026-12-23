@@ -27168,7 +27168,57 @@ static void testPsdNoiseFill()
         std::vector<std::string> warnings;
         Document in = openPsd(psd::writeFile(f), &warnings);
         CHECK(in.layer(1).fill && in.layer(1).fill->kind == FillContent::Kind::Gradient);
-        CHECK(std::any_of(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("bruit") != std::string::npos; }) == variable);
+        // Le fichier a les pixels du calque (ici le rouge au bleu d'avant) : montrés tels quels, sans avertissement
+        const auto noted = [](const std::vector<std::string>& list) { return std::any_of(list.begin(), list.end(), [](const std::string& w) { return w.find("bruit") != std::string::npos; }); };
+        CHECK(!noted(warnings) && in.layer(1).showsFillRendering() == variable);
+        if (variable) {
+            const auto same = [](const Document& a, const Document& b) {
+                for (int y = 0; y < a.height(); ++y)
+                    for (int x = 0; x < a.width(); ++x)
+                        if (!(compositeAt(a, x, y) == compositeAt(b, x, y))) return false;
+                return a.width() == b.width() && a.height() == b.height();
+            };
+            CHECK(same(in, d) && compositeAt(in, 3, 7).r > 200 && compositeAt(in, 3, 0).b > 200); // rouge en bas, bleu en haut
+            // Le style et la voie des valeurs exactes montrent les mêmes
+            Document wide = in;
+            convertDepth(wide, SampleType::U16, false, "", "");
+            CHECK(wide.layer(1).showsFillRendering() && std::abs(compositeAt(wide, 3, 1).r - compositeAt(d, 3, 1).r) <= 1);
+            // Gardés par le fichier d'Imagine, à 8 et 16 bits
+            for (const Document* doc : {&in, &wide}) {
+                const auto bytes = encodeDocument(*doc);
+                Document back;
+                std::string err;
+                CHECK(decodeDocument(bytes.data(), bytes.size(), back, err) && back.layer(1).showsFillRendering() && same(back, *doc));
+            }
+            // Ils suivent un déplacement, un recadrage et une rotation du document ; agrandi, le remplissage se recalcule
+            Document moved = in;
+            moved.moveLayerBy(1, 0, 3);
+            CHECK(compositeAt(moved, 3, 3) == compositeAt(in, 3, 0) && compositeAt(moved, 3, 1).a == 0);
+            Document cropped = in;
+            cropDocument(cropped, {2, 1, 4, 5}, true);
+            CHECK(cropped.layer(1).showsFillRendering() && compositeAt(cropped, 0, 0) == compositeAt(in, 2, 1));
+            Document turned = in;
+            turnDocument(turned, Turn::Rotate90Cw);
+            CHECK(turned.layer(1).showsFillRendering() && compositeAt(turned, 0, 5) == compositeAt(in, 5, 7));
+            Document grown = in;
+            resizeCanvas(grown, {0, 0, 12, 8});
+            CHECK(!grown.layer(1).showsFillRendering() && compositeAt(grown, 11, 4).a == 255);
+            Document bigger = in;
+            resizeDocument(bigger, 16, 16, Resample::Bilinear, false);
+            CHECK(bigger.layer(1).showsFillRendering() && compositeAt(bigger, 8, 14).r > 200);
+            Layer flat = in.layer(1);
+            rasterizeFill(flat, in.bounds());
+            CHECK(!flat.fill && flat.pixelAt(3, 0) == compositeAt(in, 3, 0));
+            // Sans pixels dans le fichier : du noir au blanc, avec l'avertissement
+            psd::File bare = psd::parseFile(source);
+            for (psd::Block& b : bare.layers[1].blocks)
+                if (b.key == "GdFl") b.data = std::make_shared<const psd::Bytes>(block);
+            bare.layers[1].rect = {};
+            for (psd::Channel& ch : bare.layers[1].channels) ch.data = {}, ch.compression = 0;
+            std::vector<std::string> said;
+            const Document empty = openPsd(psd::writeFile(bare), &said);
+            CHECK(noted(said) && !empty.layer(1).showsFillRendering());
+        }
         in.layer(1).opacity = 128;
         const auto kept = savePsd(in);
         const psd::File same = psd::parseFile(kept);
@@ -27176,6 +27226,7 @@ static void testPsdNoiseFill()
         FillContent turned = *in.layer(1).fill;
         turned.angle = 45;
         in.layer(1).fill = std::make_shared<const FillContent>(turned);
+        CHECK(!in.layer(1).showsFillRendering()); // changé, il se recalcule
         const auto changed = savePsd(in);
         const psd::File other = psd::parseFile(changed);
         CHECK(other.layers[1].block("GdFl") && *other.layers[1].block("GdFl")->data != block);

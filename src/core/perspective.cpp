@@ -165,6 +165,7 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
             continue;
         }
         std::optional<LayerMask> mask = std::move(l.mask);
+        l.fillRendering.reset();
         if (l.smart) {
             transformSmartObject(l, *forward);
         } else {

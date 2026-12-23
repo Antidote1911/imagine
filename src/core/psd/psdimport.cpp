@@ -382,8 +382,15 @@ Layer Reading::layer(const LayerRecord& r)
     }
     if (fill) {
         if (auto f = parseFill(fill->key, *fill->data, in_.ctx)) {
+            // Un dégradé de bruit garde les pixels de Photoshop ; sans eux, un avertissement
+            Layer shown;
+            shown.name = l.name;
+            const auto noise = fill->key == "GdFl" ? versionedPrefix(*fill->data) : std::nullopt;
+            const bool kept = noise && variableNoise(*noise) && !r.rect.empty() && pixels(shown, r);
             l.fill = std::make_shared<const FillContent>(std::move(*f));
-            noteNoise(l, fill->key, *fill->data);
+            if (!in_.doc.color.format.plainRgb8()) shown.pixels.setColor(std::make_shared<const DocumentColor>(in_.doc.color));
+            if (kept) l.fillRendering = std::make_shared<const Layer::FillRendering>(Layer::FillRendering{l.fill, static_cast<Plane&>(shown)});
+            else noteNoise(l, fill->key, *fill->data);
         } else {
             note(l, translate("core", "remplissage illisible ; gardé comme des pixels").c_str());
             pixels(l, r);

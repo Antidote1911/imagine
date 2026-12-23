@@ -212,6 +212,14 @@ struct Layer : Plane {
     bool isAdjustment() const { return adjustment != nullptr; }
     // Calque de remplissage : sans pixels, son contenu (couleur unie, dégradé) est calculé à la fusion
     std::shared_ptr<const FillContent> fill;
+    // Pixels d'un remplissage qu'Imagine ne sait pas calculer (dégradé de bruit d'un PSD), tels que Photoshop les a rendus :
+    // montrés à la place du remplissage tant qu'il ne change pas (PhotoCraft, fill_cache)
+    struct FillRendering {
+        std::shared_ptr<const FillContent> fill; // celui qu'ils montrent
+        Plane pixels;                            // par rapport à la position du calque
+    };
+    std::shared_ptr<const FillRendering> fillRendering;
+    bool showsFillRendering() const;
     // Masque d'écrêtage : le calque ne s'affiche que dans la forme du premier calque non écrêté au-dessous
     bool clipped = false;
     // Opacité de fond (« Fond » du panneau Calques) : comme l'opacité, sauf pour les huit modes spéciaux
@@ -233,6 +241,9 @@ struct Layer : Plane {
     bool pixelsLocked() const { return allLocks() & (LockPixels | LockAll); }
     bool positionLocked() const { return background || (allLocks() & (LockPosition | LockAll)); }
 };
+
+// Le calque de ces pixels, à leur place dans le document, sans le remplissage
+Layer renderedFillLayer(const Layer& layer);
 
 // Masque temporaire ajusté à la grille des pixels si le calque de forme le demande.
 // Sans valeur, le masque d’origine convient tel quel.

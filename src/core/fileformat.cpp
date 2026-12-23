@@ -722,6 +722,27 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
             w.bytes(bytes.data(), bytes.size());
             w.endChunk(c);
         }
+        // Pixels rendus de ce remplissage (Layer::FillRendering) : une version antérieure ignore le bloc et le calcule
+        if (l.showsFillRendering()) {
+            const Plane& p = l.fillRendering->pixels;
+            std::vector<uint64_t> tiles;
+            for (const auto& [k, t] : p.pixels.tiles()) tiles.push_back(k);
+            std::sort(tiles.begin(), tiles.end());
+            c = w.beginChunk("LFRN");
+            w.i32(p.x);
+            w.i32(p.y);
+            w.u32(static_cast<uint32_t>(tiles.size()));
+            for (const uint64_t k : tiles) {
+                w.i32(tileKeyX(k));
+                w.i32(tileKeyY(k));
+                const std::shared_ptr<const Tile> t = openTile(p.pixels.tiles().at(k));
+                w.compressed(t->px.data(), t->px.size());
+                if (doc.color.format.plainRgb8()) continue;
+                const std::vector<uint8_t> raw = shuffleNative(*nativeOf(p.pixels.tile(tileKeyX(k), tileKeyY(k)), doc.color));
+                w.compressed(raw.data(), raw.size());
+            }
+            w.endChunk(c);
+        }
         // Contour du calque de forme qui précède
         if (l.stroke) {
             c = w.beginChunk("LSTK");
@@ -1530,6 +1551,29 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             const auto fill = decodeFill(c.take(c.left()), static_cast<size_t>(len));
             if (!fill) return fail(img::translate("core", "Le fichier est endommagé (calque de remplissage illisible)."));
             layers.back().fill = std::make_shared<const FillContent>(*fill);
+        } else if (is("LFRN")) {
+            if (layers.empty() || !layers.back().fill) return fail(img::translate("core", "Le fichier est endommagé (remplissage sans calque)."));
+            Layer::FillRendering shown{layers.back().fill, {}};
+            shown.pixels.x = c.i32();
+            shown.pixels.y = c.i32();
+            const auto far = [](int v, int limit) { return std::abs(static_cast<int64_t>(v)) > limit; };
+            bool good = !far(shown.pixels.x, kMaxCoord) && !far(shown.pixels.y, kMaxCoord);
+            std::vector<uint8_t> raw(color.format.plainRgb8() ? 0 : static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes()));
+            const uint32_t tiles = c.u32();
+            for (uint32_t i = 0; i < tiles && good && c.ok(); ++i) {
+                const int tx = c.i32(), ty = c.i32();
+                auto t = std::make_shared<Tile>();
+                good = !far(tx, kMaxCoord / kTile) && !far(ty, kMaxCoord / kTile) && c.inflateInto(t->px.data(), t->px.size());
+                if (good && !raw.empty() && (good = c.inflateInto(raw.data(), raw.size()))) {
+                    auto n = std::make_shared<NativePixels>(color.format);
+                    unshuffleNative(raw, *n);
+                    t->native = std::move(n);
+                }
+                if (good) shown.pixels.pixels.setTile(tx, ty, std::move(t));
+            }
+            if (!good || !c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
+            if (!color.format.plainRgb8()) shown.pixels.pixels.setColor(std::make_shared<const DocumentColor>(color));
+            layers.back().fillRendering = std::make_shared<const Layer::FillRendering>(std::move(shown));
         } else if (is("LSTK")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (contour sans calque)."));
             const auto stroke = decodeStroke(c.take(c.left()), static_cast<size_t>(len));

@@ -106,6 +106,22 @@ template <class F> void throughMask(Layer& l, F f)
     setMaskFromLayer(*l.mask, d);
 }
 
+// f sur les pixels rendus d'un remplissage, comme sur ceux d'un calque ; le remplissage lui-même n'a pas de position
+template <class F> void throughRendering(Layer& l, F f)
+{
+    if (!l.fillRendering) return;
+    if (!l.showsFillRendering()) {
+        l.fillRendering.reset();
+        return;
+    }
+    Layer d;
+    const Layer shown = renderedFillLayer(l);
+    static_cast<Plane&>(d) = static_cast<const Plane&>(shown);
+    f(d);
+    l.x = l.y = 0;
+    l.fillRendering = std::make_shared<const Layer::FillRendering>(Layer::FillRendering{l.fill, static_cast<const Plane&>(d)});
+}
+
 // ---------------------------------------------------------------- rééchantillonnage
 
 // Filtres de Photoshop, mesurés par PhotoCraft (crates/algo/src/resample.rs) : cubiques de Keys de paramètre a, élargis de
@@ -582,7 +598,11 @@ void cropDocument(Document& doc, Rect r, bool deletePixels)
     if (r.empty()) return;
     doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
     std::vector<Layer> layers = doc.layers();
+    const bool grows = r.intersected(doc.bounds()) != r;
     for (Layer& l : layers) {
+        // Le remplissage couvre aussi ce qui s'ajoute, pas ses pixels d'avant (PhotoCraft #7362)
+        if (grows) l.fillRendering.reset();
+        else if (deletePixels) throughRendering(l, [&](Layer& d) { d.pixels.clip(r.translated(-d.x, -d.y)); });
         for (Plane* p : {static_cast<Plane*>(&l), l.mask ? static_cast<Plane*>(&*l.mask) : nullptr}) {
             if (!p) continue;
             if (deletePixels) p->pixels.clip(r.translated(-p->x, -p->y)); // un masque reprend sa valeur hors masque
@@ -671,6 +691,7 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
     for (Layer& l : layers) {
         if (cancel && cancel->load(std::memory_order_relaxed)) return;
         if (clip && !l.visible) continue;
+        throughRendering(l, [&](Layer& d) { resize(d, method, true); });
         resizePattern(l.fill, sx, sy);
         if (l.stroke) resizePattern(l.stroke->paint, sx, sy);
         // Le contour d'une forme fait partie de l'image, pas de son style : il suit toujours (PhotoCraft #8341)
@@ -751,6 +772,7 @@ void turnDocument(Document& doc, Turn turn)
         turnContent(l, b, turn, to.x, to.y);
     };
     for (Layer& l : layers) {
+        throughRendering(l, apply);
         apply(l);
         throughMask(l, apply);
     }
@@ -814,6 +836,7 @@ Rect layerFrame(const Layer& layer)
 void turnLayer(Layer& layer, Turn turn, const Rect* about)
 {
     const bool quarterTurn = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
+    layer.fillRendering.reset(); // le remplissage se recalcule dans son nouveau cadre (PhotoCraft)
     if ((layer.adjustment || layer.filterLayer) && layer.mask) {
         // Calque de réglage ou de filtre : son masque tourne autour du centre de son contenu (PhotoCraft prend le cadre du
         // masque d'un calque sans pixels), ou du cadre commun

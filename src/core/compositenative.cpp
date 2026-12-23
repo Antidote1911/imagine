@@ -282,6 +282,8 @@ public:
         } else if (strokedShape(l)) {
             auto [fill, stroke] = shapeParts(l, r);
             return mergeStroke(l, std::move(fill), stroke, masks(l, r, use & 1), 1.f, masks(l, r, use & 2));
+        } else if (l.showsFillRendering()) {
+            pixelsInto(renderedFillLayer(l), b);
         } else if (l.fill) {
             fillInto(l, b);
         } else {
