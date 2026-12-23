@@ -4222,7 +4222,7 @@ void MainWindow::createMenus()
         a->setChecked(true);
         connect(a, &QAction::toggled, this, [this](bool on) {
             showNotes_ = on;
-            for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowNotes(on);
+            for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowNotes(on && extrasOn_);
         });
         panels.insert(QStringLiteral("view.show.notes"), a);
     }
@@ -4263,8 +4263,16 @@ void MainWindow::createMenus()
             panels.insert(QLatin1String(id), a);
         };
         toggle("view.extras", &extrasOn_);
+        // Extras décoché cache la grille ; affichée ensuite, elle se voit sans les extras (PhotoCraft #18532, #28098)
+        connect(panels[QStringLiteral("view.extras")], &QAction::toggled, this, [this](bool on) {
+            if (std::exchange(gridOverExtras_, false) && !on) applyExtras();
+        });
         toggle("view.rulers", &viewExtras_.rulers);
         toggle("view.show.grid", &viewExtras_.grid);
+        connect(panels[QStringLiteral("view.show.grid")], &QAction::toggled, this, [this](bool on) {
+            gridOverExtras_ = on && !extrasOn_;
+            if (gridOverExtras_) applyExtras();
+        });
         // Repères commande ses deux sortes (PhotoCraft) : les deux, aucune, la zone de travail, les deux… ; dans un document
         // dont aucun repère n'est d'un plan de travail, la zone de travail seule
         auto* master = new QAction(this);
@@ -5082,6 +5090,22 @@ void MainWindow::updateShowAllNone()
     none->setEnabled(doc && !allOff);
 }
 
+// Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
+ViewExtras MainWindow::shownExtras() const
+{
+    ViewExtras e = viewExtras_;
+    e.prefs = prefs_;
+    e.guides = (canvasGuides_ || artboardGuides_) && extrasOn_;
+    e.canvasGuides = canvasGuides_;
+    e.artboardGuides = artboardGuides_;
+    e.grid = viewExtras_.grid && (extrasOn_ || gridOverExtras_);
+    e.pixelGrid = viewExtras_.pixelGrid && extrasOn_;
+    e.selectionEdges = viewExtras_.selectionEdges && extrasOn_;
+    e.layerEdges = viewExtras_.layerEdges && extrasOn_;
+    e.artboardNames = viewExtras_.artboardNames && extrasOn_;
+    return e;
+}
+
 void MainWindow::applyExtras()
 {
     updateShowAllNone();
@@ -5089,17 +5113,7 @@ void MainWindow::applyExtras()
         propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
         propertiesPanel_->interpolation = prefs_.interpolation() == img::Resample::PreserveDetails ? img::Resample::Bicubic : prefs_.interpolation();
     }
-    ViewExtras e = viewExtras_;
-    e.prefs = prefs_;
-    // Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
-    e.guides = (canvasGuides_ || artboardGuides_) && extrasOn_;
-    e.canvasGuides = canvasGuides_;
-    e.artboardGuides = artboardGuides_;
-    e.grid = viewExtras_.grid && extrasOn_;
-    e.pixelGrid = viewExtras_.pixelGrid && extrasOn_;
-    e.selectionEdges = viewExtras_.selectionEdges && extrasOn_;
-    e.layerEdges = viewExtras_.layerEdges && extrasOn_;
-    e.artboardNames = viewExtras_.artboardNames && extrasOn_;
+    ViewExtras e = shownExtras();
     for (CanvasWidget* c : findChildren<CanvasWidget*>()) {
         // Limites des carreaux : un choix par document (PhotoCraft), retenu par sa session
         e.tileBounds = extrasOn_ && !c->session()->property("tileBoundsHidden").toBool();
@@ -5956,19 +5970,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateActions();
     });
     canvas->setShowCounts(showCounts_ && extrasOn_);
-    canvas->setShowNotes(showNotes_);
+    canvas->setShowNotes(showNotes_ && extrasOn_);
     canvas->setPatternPreview(patternPreview_);
     canvas->setPixelArtPreview(pixelArtPreview_);
     canvas->setShowSlices(showSlices_ && extrasOn_);
-    {
-        ViewExtras e = viewExtras_;
-        e.prefs = prefs_;
-        e.guides = (canvasGuides_ || artboardGuides_) && extrasOn_;
-        e.canvasGuides = canvasGuides_;
-        e.artboardGuides = artboardGuides_;
-        e.grid = viewExtras_.grid && extrasOn_;
-        canvas->setExtras(e);
-    }
+    canvas->setExtras(shownExtras());
     connect(canvas, &CanvasWidget::guideSelectionChanged, this, [this, canvas] {
         if (canvas == currentCanvas()) updateActions();
     });
@@ -8911,9 +8917,11 @@ void MainWindow::fillDialog()
     auto* mode = new QComboBox;
     fillBlendModes(mode, true, true); // avec « Derrière » et « Effacer », comme dans Photoshop
     mode->setObjectName(QStringLiteral("fillMode"));
-    const bool transparency = !s->grayTarget() && s->targetHasTransparency();
-    setPaintModesEnabled(mode, transparency, !s->grayTarget());
-    selectBlendMode(mode, usableMode(given ? static_cast<img::BlendMode>(static_cast<int>(given->v[2])) : fillMode_, transparency, !s->grayTarget()));
+    // Un masque ou une seule couche n'a ni transparence ni couleur (PhotoCraft #17488, #27910)
+    const bool single = s->grayTarget() || (!s->allColorsTargeted() && std::popcount(s->colorTarget()) == 1);
+    const bool transparency = !single && s->targetHasTransparency();
+    setPaintModesEnabled(mode, transparency, !single);
+    selectBlendMode(mode, usableMode(given ? static_cast<img::BlendMode>(static_cast<int>(given->v[2])) : fillMode_, transparency, !single));
     greyBlendModes(mode, img::greyedModes(s->doc().color.format));
     auto* opacity = new OpacityField(given ? qRound(given->v[1]) : fillOpacity_);
     // Options du contenu pris en compte (visibles avec ce contenu, comme dans Photoshop)
@@ -8957,11 +8965,11 @@ void MainWindow::fillDialog()
     preserve->setObjectName(QStringLiteral("fillPreserve"));
     // L’arrière-plan impose « non », le verrou des pixels transparents impose « oui ».
     const img::Layer* layer = s->doc().activeLayer();
-    const bool forced = !s->grayTarget() && layer && layer->transparencyLocked();
-    preserve->setChecked(forced ? !layer->background : given ? given->v[3] != 0 : fillPreserve_);
+    const bool forced = !single && layer && layer->transparencyLocked();
+    preserve->setChecked(single ? false : forced ? !layer->background : given ? given->v[3] != 0 : fillPreserve_);
     const auto updatePreserve = [=] {
         const auto m = blendModeOf(mode);
-        preserve->setEnabled(!forced && m != img::BlendMode::Behind && m != img::BlendMode::Clear);
+        preserve->setEnabled(!single && !forced && m != img::BlendMode::Behind && m != img::BlendMode::Clear);
     };
     connect(mode, &QComboBox::currentIndexChanged, &dlg, updatePreserve);
     updatePreserve();
@@ -8990,7 +8998,8 @@ void MainWindow::fillDialog()
     if (answer != QDialog::Accepted) return;
 
     fillContents_ = contents->currentData().toInt();
-    fillMode_ = blendModeOf(mode);
+    const img::BlendMode chosen = blendModeOf(mode);
+    if (!single || usableMode(fillMode_, false, false) == fillMode_) fillMode_ = chosen; // le mode que la couche grisait sert encore ailleurs
     fillOpacity_ = opacity->value();
     if (preserve->isEnabled()) fillPreserve_ = preserve->isChecked();
     fillAdapt_ = adapt->isChecked();
@@ -9001,7 +9010,7 @@ void MainWindow::fillDialog()
         if (what != fillContents_ || (what == Pattern && !PatternLibrary::instance().find(pattern.name))) continue;
         std::string text = what == Pattern ? pattern.name : std::string();
         if (what == Custom) text = img::atn::colorText({custom.red() / 255.0f, custom.green() / 255.0f, custom.blue() / 255.0f});
-        actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(fillMode_), double(preserve->isChecked())}, .text = std::move(text)})});
+        actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(chosen), double(preserve->isChecked())}, .text = std::move(text)})});
     }
     QColor color;
     switch (fillContents_) {
@@ -9014,7 +9023,7 @@ void MainWindow::fillDialog()
     }
     img::FillOptions options;
     options.opacity = static_cast<float>(fillOpacity_) / 100.0f;
-    options.mode = usableMode(fillMode_, transparency, !s->grayTarget());
+    options.mode = usableMode(chosen, transparency, !single);
     options.preserveTransparency = (forced || preserve->isEnabled()) && preserve->isChecked();
     if (fillContents_ == ContentAware) {
         QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -12692,6 +12701,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         const img::Layer* layer = d.activeLayer();
         const bool locked = !s->grayTarget() && layer && layer->transparencyLocked();
         const bool transparency = !s->grayTarget() && s->targetHasTransparency();
+        // Un masque ou une couche alpha refuse les modes de couleur, Derrière, Effacer et la transparence conservée (PhotoCraft #27910)
+        if (const auto asked = static_cast<img::BlendMode>(static_cast<int>(op.v[2])); s->grayTarget() && (op.v[3] != 0 || usableMode(asked, false, false) != asked)) return false;
         img::FillOptions options;
         options.opacity = static_cast<float>(op.v[1]) / 100.0f;
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());

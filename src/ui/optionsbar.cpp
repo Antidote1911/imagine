@@ -680,6 +680,17 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         smoothingControls(l, QStringLiteral("smoothing"), [settings] { return settings; });
     }
     if (tool == Tool::Brush || pencil) l->addWidget(angleField([settings] { return settings; }));
+    if (eraser) { // l'angle, vide et grisé en Carré (PhotoCraft #25423)
+        QSpinBox* angle = angleField([settings] { return settings; });
+        l->addWidget(angle);
+        const auto block = [this, angle] {
+            const bool on = tools_->eraserMode == EraserMode::Block;
+            angle->setEnabled(!on);
+            angle->findChild<QLineEdit*>()->setVisible(!on);
+        };
+        connect(page.eraserMode, &QComboBox::currentIndexChanged, angle, [block] { QTimer::singleShot(0, block); });
+        styleSyncs_.push_back(block);
+    }
     if (eraser) l->addWidget(page.eraseHistory = new QCheckBox(tr("Effacer de l'historique")));
     if (stamp) {
         // Tampon de motif : sélecteur de motif, « Aligné », « Impressionniste », Echelle et Angle du motif

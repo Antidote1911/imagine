@@ -377,6 +377,7 @@ private:
     void focusArea(); // Sélection › Zone de mise au point…
     static inline int focusAreaOutput_ = 0; // dernière « Sortie vers » (Photoshop la garde)
     void editSliceOptions(); // Options de tranche de la tranche choisie
+    ViewExtras shownExtras() const;
     void applyExtras();
     QList<QAction*> showItems() const; // cases d'Affichage › Afficher
     void updateShowAllNone();           // Tout et Aucun grisés quand ils ne changeraient rien
@@ -605,6 +606,7 @@ private:
     bool pixelArtPreview_ = false; // Affichage › Aperçu pixel art
     bool showSlices_ = false; // Affichage › Afficher › Tranches
     bool extrasOn_ = true;
+    bool gridOverExtras_ = false; // grille affichée pendant qu'Extras était décoché
     // Copier le style de calque : les effets et les Options de fusion (mode, opacités, fusion avancée), comme
     // PhotoCraft
     struct CopiedStyle {

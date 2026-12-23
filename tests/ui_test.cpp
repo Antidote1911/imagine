@@ -2546,6 +2546,135 @@ private slots:
         }
     }
 
+    // Remplir sur un masque, une couche alpha ou une seule couche de couleur : ni modes de couleur, ni Derrière, ni Effacer,
+    // ni transparence conservée ; le mode retenu sert encore sur un calque (PhotoCraft #27910)
+    void fillOnMaskAndChannels()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        using Mode = img::BlendMode;
+        Session* s = w.newDocument(50, 30, true)->session();
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({0, 0, 50, 30}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        Mode shown = Mode::Normal;
+        const auto open = [&](bool single, std::optional<Mode> pick) {
+            QTimer::singleShot(0, &w, [&, single, pick] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("fillMode"));
+                auto* preserve = dlg->findChild<QCheckBox*>(QStringLiteral("fillPreserve"));
+                shown = static_cast<Mode>(mode->currentData().toInt());
+                for (Mode m : {Mode::Hue, Mode::Saturation, Mode::Color, Mode::Luminosity, Mode::DarkerColor, Mode::LighterColor, Mode::Behind, Mode::Clear})
+                    QCOMPARE(mode->model()->index(mode->findData(static_cast<int>(m)), 0).flags().testFlag(Qt::ItemIsEnabled), !single);
+                QVERIFY(mode->model()->index(mode->findData(static_cast<int>(Mode::Multiply)), 0).flags().testFlag(Qt::ItemIsEnabled));
+                QCOMPARE(preserve->isEnabled(), !single);
+                if (single) QVERIFY(!preserve->isChecked());
+                if (pick) mode->setCurrentIndex(mode->findData(static_cast<int>(*pick)));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+        };
+        open(false, Mode::Hue);
+        s->selectChannel(0, false); // le rouge seul
+        open(true, {});
+        QCOMPARE(shown, Mode::Normal);
+        s->selectChannel(-1, false);
+        open(false, {});
+        QCOMPARE(shown, Mode::Hue); // le mode grisé sur la couche est gardé
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setEditingMask(true);
+        QVERIFY(s->grayTarget());
+        open(true, {});
+        QCOMPARE(shown, Mode::Normal);
+        open(true, Mode::Multiply);
+        // Une étape d'action qui demande un mode refusé ou la transparence conservée échoue sans rien changer
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->askContinue = [](const QString&) { return false; };
+        using Op = img::atn::Op;
+        const auto play = [&](Mode m, bool preserve) {
+            img::ActionStep step;
+            step.command = "edit.fill";
+            step.values = {img::atn::value(Op{.kind = Op::Kind::Fill, .v = {double('w'), 100, double(m), double(preserve)}})};
+            panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A", .steps = {step}}}}});
+            const int before = s->history().index();
+            panel->playAction(0, 0);
+            return s->history().index() != before;
+        };
+        QVERIFY(!play(Mode::Hue, false));
+        QVERIFY(!play(Mode::Normal, true));
+        QVERIFY(play(Mode::Normal, false));
+        panel->askContinue = nullptr;
+        panel->setSets(ActionsPanel::defaultSets());
+        s->setUnsaved(false);
+    }
+
+    // Extras décoché cache la grille ; affichée pendant ce temps, elle se voit et attire, jusqu'au prochain Extras décoché
+    // (PhotoCraft #18532, #28098)
+    void gridWithoutExtras()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        QAction* extras = w.command(QStringLiteral("view.extras"));
+        QAction* grid = w.command(QStringLiteral("view.show.grid"));
+        if (!extras->isChecked()) extras->trigger();
+        if (!grid->isChecked()) grid->trigger();
+        QVERIFY(c->extras().grid);
+        extras->trigger();
+        QVERIFY(!c->extras().grid);
+        grid->trigger();
+        QVERIFY(!c->extras().grid);
+        grid->trigger(); // affichée sans les extras
+        QVERIFY(c->extras().grid && !c->extras().guides && !extras->isChecked());
+        CanvasWidget* other = w.newDocument(100, 100, true);
+        QVERIFY(other->extras().grid && !other->extras().pixelGrid && !other->extras().selectionEdges);
+        extras->trigger();
+        QVERIFY(c->extras().grid);
+        extras->trigger();
+        QVERIFY(!c->extras().grid && !other->extras().grid);
+        extras->trigger();
+        grid->trigger();
+    }
+
+    // Gomme : l'angle de la forme entre le lissage et « Effacer de l'historique », vide et grisé en Carré (PhotoCraft #25423)
+    void eraserAngle()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(100, 60, true);
+        w.tools().brush.angle = 60;
+        w.tools().eraser.angle = 0;
+        w.tools().eraserMode = EraserMode::Brush;
+        w.setTool(Tool::Eraser);
+        QSpinBox* angle = nullptr;
+        for (auto* a : w.findChildren<QSpinBox*>(QStringLiteral("brushAngle")))
+            if (a->isVisible()) angle = a;
+        QVERIFY(angle);
+        QCheckBox* history = nullptr;
+        for (auto* b : angle->parentWidget()->findChildren<QCheckBox*>())
+            if (b->text() == QStringLiteral("Effacer de l'historique")) history = b;
+        QVERIFY(history && angle->geometry().right() < history->geometry().left());
+        angle->setValue(25);
+        QCOMPARE(w.tools().eraser.angle, 25.f);
+        QCOMPARE(w.tools().brush.angle, 60.f);
+        QComboBox* mode = nullptr;
+        for (auto* b : angle->parentWidget()->findChildren<QComboBox*>())
+            if (b->findText(QStringLiteral("Carré")) >= 0) mode = b;
+        QVERIFY(mode);
+        auto* text = angle->findChild<QLineEdit*>();
+        mode->setCurrentIndex(static_cast<int>(EraserMode::Block));
+        QTRY_VERIFY(!angle->isEnabled() && !text->isVisible());
+        mode->setCurrentIndex(static_cast<int>(EraserMode::Pencil));
+        QTRY_VERIFY(angle->isEnabled() && text->isVisible());
+        QCOMPARE(angle->value(), 25);
+        mode->setCurrentIndex(static_cast<int>(EraserMode::Brush));
+    }
+
     void fillTransparency()
     {
         MainWindow w;
