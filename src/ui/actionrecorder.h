@@ -38,8 +38,11 @@ void command(const char* id, std::vector<std::string> values = {}, bool dialog =
 // Comme add ; et la commande de menu en cours s'enregistre comme cette étape, au lieu d'elle et des champs de sa boîte
 void instead(const std::vector<Op>& ops);
 // Le calque Dégradé actif, modifié sur l'image ou par ses panneaux, dans son cadre : parts (Op::GradientParts), ou ce qui a
-// changé de before à after
+// changé de before à after ; dialog : par sa boîte, où un style changé ne garde pas les deux bouts
+Op gradientOp(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts = 0, bool dialog = false);
 void gradient(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts = 0);
+// Le tracé choisi du document, tel qu'une retouche l'a laissé ; la commande de menu en cours s'enregistre comme cette étape
+void path(const img::Document& doc, const QString& label);
 // Ce qui a changé dans l'aspect d'un calque : style, opacité, fond, mode et options de fusion avancées
 std::vector<Op> look(const img::Layer& before, const img::Layer& after);
 

@@ -107,13 +107,14 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
 namespace {
 constexpr qint32 kTapeVersion = 2; // 1 : sans la graine ni les heures
 constexpr int kMaxTape = 1 << 20; // points d'un trait relu
+bool taped(Tool t) { return PathStrokeChoice::accepts(t) || t == Tool::ArtHistoryBrush; }
 }
 
 // « Permettre l'enregistrement d'outil » : le trait garde ses réglages, ses couleurs et ses points déjà lissés
 void CanvasWidget::startTape(QPointF at, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
 {
     tape_.reset();
-    if (!recorder::strokes() || eraserTip || !PathStrokeChoice::accepts(tools_->tool)) return;
+    if (!recorder::strokes() || eraserTip || !taped(tools_->tool)) return;
     tape_.emplace();
     tapeAlt_ = mods & Qt::AltModifier;
     tape_->push_back({at, static_cast<float>(pressure), pose_, 0, 0});
@@ -143,7 +144,7 @@ bool CanvasWidget::playTape(const std::string& text)
     QVariantMap options;
     ToolState local = *tools_;
     in >> version >> tool >> alt >> options >> local.foreground >> local.background >> count;
-    if (in.status() != QDataStream::Ok || version < 1 || version > kTapeVersion || count < 1 || count > kMaxTape || !PathStrokeChoice::accepts(static_cast<Tool>(tool))) return false;
+    if (in.status() != QDataStream::Ok || version < 1 || version > kTapeVersion || count < 1 || count > kMaxTape || !taped(static_cast<Tool>(tool))) return false;
     local.tool = static_cast<Tool>(tool);
     if (!session_->grayTarget() && !formatRefusal(local.tool, session_->doc().color.format).isEmpty()) return false;
     quint64 seed = 0;

@@ -162,7 +162,10 @@ struct Op {
         ObjectSelect,     // Sélection d'objet ; v[0] : Combine, v[1] : ObjectFlags ; text : le point, le rectangle (gauche;haut;droite;bas) ou le lasso (x;y…)
         BlendOptions,     // options de fusion avancées du calque actif ; v[0] : couches décochées, v[1] masquage, v[2] : BlendFlags ; text : Fusion si, seize nombres… (blendOptionsOp)
         ScriptFill,       // Remplir, Motif avec un script ; v[0] : PatternScript, v[1] opacité, v[2] mode, v[3] zones transparentes gardées ; text : le motif, puis ses réglages (scriptFillOp)
-        Last = ScriptFill
+        EditPath,         // le tracé après une retouche (points, composants, dessin) ; v[0] : PathTarget ; text : son nom et celui de l'état, puis le tracé (editPathOp)
+        GradientPreset,   // dégradé prédéfini choisi dans le panneau (v[0] = 0), ou déposé au point v[1], v[2] (v[0] = 1) ; text : gradientPresetOp
+        Symmetry,         // symétrie de peinture ; v[0] : SymmetryAction ; v[1] : SymmetryMode, v[2] ses segments, ou v[1] : 1 cachée
+        Last = Symmetry
     };
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
@@ -171,7 +174,8 @@ struct Op {
     enum WandFlags { AnyPlace = 4, AllLayers = 8, Recorded = 64 };             // pixels non contigus, tous les calques
     enum BucketFlags { Smooth = 1, Scattered = 2, Merged = 4, WithPattern = 8 }; // lissé, non contigus, tous les calques, motif
     // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis
-    enum PathTarget { WorkPath, SavedPath, LayerPath };
+    enum PathTarget { WorkPath, SavedPath, LayerPath, SymmetryAxes }; // SymmetryAxes : PathTransform seulement
+    enum SymmetryAction { SymmetryOff, SymmetryPreset, SymmetryOfPath, SymmetryLast, SymmetryHide };
     enum GradientParts { Line = 1, Stops = 2, Ratio = 4, Style = 8, Reversed = 16, Dither = 32, Angle = 64, Scale = 128, Aligned = 256, Offset = 512 };
     enum ObjectFlags { SampleAll = 1, HardEdge = 2, ObjectSubtract = 4, AtPoint = 8, Lassoed = 16 };
     enum BlendFlags { Interior = 1, Clipped = 2, Shapes = 4, MaskHides = 8, VectorMaskHides = 16 };
@@ -231,6 +235,16 @@ struct PathTransform {
 };
 Op pathTransformOp(const PathTransform& t);
 std::optional<PathTransform> pathTransform(const Op& o); // rien : illisible
+// Un tracé retouché, entier : PhotoCraft le garde de même (path.set)
+Op editPathOp(int target, const std::string& name, const std::string& label, const Path& path);
+struct PathEdit {
+    int target = Op::WorkPath;
+    std::string name, label;
+    Path path;
+};
+std::optional<PathEdit> pathEdit(const Op& o); // rien : illisible
+Op gradientPresetOp(const img::GradientPreset& g, const std::optional<std::array<double, 2>>& at);
+std::optional<img::GradientPreset> gradientPreset(const Op& o);
 // Des suites de points (x;y…), comme en gardent Op::QuickSelect et Op::ObjectSelect
 std::string pointsText(const std::vector<std::array<double, 2>>& points);
 std::vector<std::array<double, 2>> points(const std::string& text); // vide : illisible

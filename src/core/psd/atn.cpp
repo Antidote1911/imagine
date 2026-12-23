@@ -1,6 +1,7 @@
 #include "atn.h"
 
 #include "../base64.h"
+#include "../fileformat.h"
 #include "../smartadjustment.h"
 #include "../translate.h"
 #include "psdmap.h"
@@ -3215,7 +3216,7 @@ Op pathTransformOp(const PathTransform& t)
 
 std::optional<PathTransform> pathTransform(const Op& o)
 {
-    if (o.kind != Op::Kind::PathTransform || !whole(o.v[5], Op::LayerPath)) return std::nullopt;
+    if (o.kind != Op::Kind::PathTransform || !whole(o.v[5], Op::SymmetryAxes)) return std::nullopt;
     const auto [head, map] = parted(o.text);
     const auto [name, chosen] = parted(head);
     const auto knots = numbersOf(chosen), n = numbersOf(map);
@@ -3236,6 +3237,74 @@ std::optional<PathTransform> pathTransform(const Op& o)
     t.matrix.emplace();
     std::ranges::copy(*n, t.matrix->m.begin());
     return t;
+}
+
+Op editPathOp(int target, const std::string& name, const std::string& label, const Path& path)
+{
+    return {.kind = Op::Kind::EditPath, .v = {double(target)}, .text = joined(joined(name, label), base64Encode(encodePath(path)))};
+}
+
+std::optional<PathEdit> pathEdit(const Op& o)
+{
+    if (o.kind != Op::Kind::EditPath || !whole(o.v[0], Op::LayerPath)) return std::nullopt;
+    const auto [head, data] = parted(o.text);
+    const auto bytes = base64Decode(data);
+    auto path = bytes ? decodePath(*bytes) : std::nullopt;
+    if (!path) return std::nullopt;
+    const auto [name, label] = parted(head);
+    return PathEdit{static_cast<int>(o.v[0]), name, label, std::move(*path)};
+}
+
+Op gradientPresetOp(const img::GradientPreset& g, const std::optional<std::array<double, 2>>& at)
+{
+    std::vector<double> n{g.smoothness, double(g.colors.size())};
+    for (const auto& c : g.colors) n.insert(n.end(), {c.location, double(c.source), c.rgb[0], c.rgb[1], c.rgb[2]});
+    n.push_back(double(g.opacity.size()));
+    for (const auto& [where, alpha] : g.opacity) n.insert(n.end(), {where, alpha});
+    for (const auto* middle : {&g.colorMidpoints, &g.opacityMidpoints}) {
+        n.push_back(double(middle->size()));
+        n.insert(n.end(), middle->begin(), middle->end());
+    }
+    return {.kind = Op::Kind::GradientPreset, .v = {double(at.has_value()), at ? (*at)[0] : 0, at ? (*at)[1] : 0}, .text = joined(g.name, numbersText(n))};
+}
+
+std::optional<img::GradientPreset> gradientPreset(const Op& o)
+{
+    if (o.kind != Op::Kind::GradientPreset) return std::nullopt;
+    const auto [name, numbers] = parted(o.text);
+    const auto n = numbersOf(numbers);
+    if (!n) return std::nullopt;
+    size_t at = 0;
+    bool ok = true;
+    const auto next = [&] { return at < n->size() ? static_cast<float>((*n)[at++]) : (ok = false, 0.f); };
+    const auto count = [&](size_t each) { // jamais plus que ce que le texte contient
+        const float c = next();
+        ok = ok && whole(c, 100000) && static_cast<size_t>(c) * each <= n->size() - at;
+        return ok ? static_cast<size_t>(c) : 0;
+    };
+    const auto part = [&] {
+        const float v = next();
+        ok = ok && v >= 0 && v <= 1;
+        return v;
+    };
+    img::GradientPreset g;
+    g.name = name;
+    g.smoothness = part();
+    g.colors.resize(count(5));
+    for (auto& c : g.colors) {
+        c.location = part();
+        const float source = next();
+        ok = ok && whole(source, int(img::GradientPreset::Source::Rgb));
+        if (ok) c.source = static_cast<img::GradientPreset::Source>(static_cast<int>(source));
+        for (float& v : c.rgb) v = next();
+    }
+    g.opacity.resize(count(2));
+    for (auto& [where, alpha] : g.opacity) where = part(), alpha = part();
+    for (auto* middle : {&g.colorMidpoints, &g.opacityMidpoints}) {
+        middle->resize(count(1));
+        for (float& v : *middle) v = part();
+    }
+    return ok && !g.colors.empty() && at == n->size() ? std::optional(g) : std::nullopt;
 }
 
 std::string pointsText(const std::vector<std::array<double, 2>>& points)

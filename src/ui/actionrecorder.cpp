@@ -75,24 +75,41 @@ std::vector<Op> look(const img::Layer& before, const img::Layer& after)
     return out;
 }
 
-void gradient(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts)
+Op gradientOp(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts, bool dialog)
 {
-    if (!on()) return;
     const bool chosen = parts != 0;
     const auto changed = [&](bool different, int part) { parts |= !chosen && different ? part : 0; };
-    changed(before.stops != after.stops || before.midpoints != after.midpoints || before.opacity != after.opacity || before.opacityMidpoints != after.opacityMidpoints, Op::Stops);
+    changed(before.stops != after.stops || before.midpoints != after.midpoints || before.opacity != after.opacity || before.opacityMidpoints != after.opacityMidpoints ||
+                before.smoothness != after.smoothness || before.method != after.method,
+            Op::Stops);
     changed(before.aspectRatio != after.aspectRatio, Op::Ratio);
     changed(before.style != after.style, Op::Style);
     changed(before.reverse != after.reverse, Op::Reversed);
     changed(before.dither != after.dither, Op::Dither);
     changed(before.align != after.align, Op::Aligned);
-    if (before.style == after.style) { // un style changé garde ses deux bouts
+    if (dialog && before.style != after.style) parts |= Op::Angle | Op::Scale | Op::Offset; // la boîte garde les siens
+    else if (before.style == after.style) { // un style changé garde ses deux bouts
         changed(before.angle != after.angle, Op::Angle);
         changed(before.scale != after.scale, Op::Scale);
         changed(before.offsetX != after.offsetX || before.offsetY != after.offsetY, Op::Offset);
     }
     const img::GradientLine b = img::gradientHandles(after, frame);
-    add({.kind = Kind::GradientEdit, .v = {double(parts), b.start[0], b.start[1], b.end[0], b.end[1]}, .text = img::base64Encode(img::encodeFill(after))});
+    return {.kind = Kind::GradientEdit, .v = {double(parts), b.start[0], b.start[1], b.end[0], b.end[1]}, .text = img::base64Encode(img::encodeFill(after))};
+}
+void gradient(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts)
+{
+    if (on()) add(gradientOp(before, after, frame, parts));
+}
+
+void path(const img::Document& doc, const QString& label)
+{
+    if (!target) return;
+    const img::Layer* l = doc.activeLayer();
+    const bool saved = doc.activePath >= 0 && doc.activePath < static_cast<int>(doc.paths.size());
+    if (!saved && (doc.activePath >= 0 || doc.activePath == -1 || !l || !l->vmask)) return;
+    if (!saved) return instead({img::atn::editPathOp(Op::LayerPath, {}, label.toStdString(), l->vmask->path)});
+    const img::NamedPath& p = doc.paths[static_cast<size_t>(doc.activePath)];
+    instead({img::atn::editPathOp(p.work ? Op::WorkPath : Op::SavedPath, p.work ? std::string() : p.name, label.toStdString(), p.path)});
 }
 
 int ordinal(const img::Document& doc, int layer)
@@ -202,7 +219,9 @@ QString label(const Op& op)
     case Kind::PaintStroke: return ActionsPanel::tr("Trait");
     case Kind::Save: return on ? ActionsPanel::tr("Enregistrer une copie") : ActionsPanel::tr("Enregistrer sous");
     case Kind::ContentFill: return ActionsPanel::tr("Remplissage d'après le contenu");
-    case Kind::PathTransform: return img::atn::parted(img::atn::parted(op.text).first).second.empty() ? ActionsPanel::tr("Transformer le tracé") : ActionsPanel::tr("Transformer les points");
+    case Kind::PathTransform:
+        if (static_cast<int>(op.v[5]) == Op::SymmetryAxes) return ActionsPanel::tr("Transformer la symétrie");
+        return img::atn::parted(img::atn::parted(op.text).first).second.empty() ? ActionsPanel::tr("Transformer le tracé") : ActionsPanel::tr("Transformer les points");
     case Kind::GradientEdit: return op.v[5] != 0 ? ActionsPanel::tr("Nouveau calque Dégradé") : ActionsPanel::tr("Modifier le remplissage en dégradé");
     case Kind::FilterVisible:
         if (op.v[0] < 0) return op.v[2] != 0 ? ActionsPanel::tr("Activer les filtres dynamiques") : ActionsPanel::tr("Désactiver les filtres dynamiques");
@@ -211,6 +230,19 @@ QString label(const Op& op)
     case Kind::ObjectSelect: return toolShortName(Tool::ObjectSelection);
     case Kind::BlendOptions: return ActionsPanel::tr("Options de fusion");
     case Kind::ScriptFill: return ActionsPanel::tr("Remplir");
+    case Kind::EditPath: {
+        const std::string name = img::atn::parted(img::atn::parted(op.text).first).second;
+        return name.empty() ? ActionsPanel::tr("Modifier le tracé") : QString::fromStdString(name);
+    }
+    case Kind::GradientPreset: return ActionsPanel::tr("Dégradé prédéfini");
+    case Kind::Symmetry:
+        switch (static_cast<int>(op.v[0])) {
+        case Op::SymmetryOff: return ActionsPanel::tr("Désactiver la symétrie");
+        case Op::SymmetryPreset: return ActionsPanel::tr("Nouveau tracé de symétrie");
+        case Op::SymmetryOfPath: return ActionsPanel::tr("Créer un tracé de symétrie");
+        case Op::SymmetryLast: return ActionsPanel::tr("Dernière symétrie utilisée");
+        default: return op.v[1] != 0 ? ActionsPanel::tr("Masquer la symétrie") : ActionsPanel::tr("Afficher la symétrie");
+        }
     default: return ActionsPanel::tr("Étape");
     }
 }
@@ -282,6 +314,10 @@ QStringList details(const Op& op)
         if (!op.text.empty()) out << named();
         if (op.v[0] >= 0) out << ActionsPanel::tr("Filtre : %1").arg(op.v[0] + 1);
         break;
+    case Kind::EditPath:
+        if (static_cast<int>(op.v[0]) == Op::SavedPath) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(img::atn::parted(op.text).first).first));
+        break;
+    case Kind::GradientPreset: out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::QuickSelect: out << combined(static_cast<int>(op.v[0])) << ActionsPanel::tr("Épaisseur : %1").arg(pixels(op.v[1])); break;
     case Kind::ObjectSelect: out << combined(static_cast<int>(op.v[0])); break;
     default: break;

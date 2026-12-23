@@ -1127,6 +1127,42 @@
         <source>Épaisseur : %1</source>
         <translation>Size: %1</translation>
     </message>
+    <message>
+        <source>Modifier le tracé</source>
+        <translation>Edit Path</translation>
+    </message>
+    <message>
+        <source>Dégradé prédéfini</source>
+        <translation>Gradient Preset</translation>
+    </message>
+    <message>
+        <source>Désactiver la symétrie</source>
+        <translation>Disable Symmetry</translation>
+    </message>
+    <message>
+        <source>Nouveau tracé de symétrie</source>
+        <translation>New Symmetry Path</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de symétrie</source>
+        <translation>Make Symmetry Path</translation>
+    </message>
+    <message>
+        <source>Dernière symétrie utilisée</source>
+        <translation>Last Used Symmetry</translation>
+    </message>
+    <message>
+        <source>Masquer la symétrie</source>
+        <translation>Hide Symmetry</translation>
+    </message>
+    <message>
+        <source>Afficher la symétrie</source>
+        <translation>Show Symmetry</translation>
+    </message>
+    <message>
+        <source>Transformer la symétrie</source>
+        <translation>Transform Symmetry</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -15263,6 +15299,10 @@ Do you want to continue?</translation>
     <message>
         <source>Convertir</source>
         <translation>Convert</translation>
+    </message>
+    <message>
+        <source>Modifier le tracé</source>
+        <translation>Edit Path</translation>
     </message>
 </context>
 <context>

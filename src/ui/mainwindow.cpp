@@ -1424,7 +1424,10 @@ void MainWindow::createDocks()
     connect(optionsBar_, &OptionsBar::pathSymmetryRequested, this, [this] { pathAction(PathsPanel::Action::Symmetry, false); });
     connect(optionsBar_, &OptionsBar::transformSymmetryRequested, this, &MainWindow::transformSymmetry);
     connect(optionsBar_, &OptionsBar::hideSymmetryRequested, this, [this] {
-        if (Session* s = currentSession(); s && s->symmetry()) s->setSymmetryHidden(!s->symmetryHidden());
+        if (Session* s = currentSession(); s && s->symmetry()) {
+            s->setSymmetryHidden(!s->symmetryHidden());
+            recorder::add({.kind = recorder::Kind::Symmetry, .v = {recorder::Op::SymmetryHide, double(s->symmetryHidden())}});
+        }
     });
     optionsBar_->symmetryHidden = [this] {
         const Session* s = currentSession();
@@ -1481,7 +1484,7 @@ void MainWindow::createDocks()
     connect(gradientsPanel_, &GradientPicker::chosen, this, [this](const img::GradientPreset& preset) {
         tools_.gradient.preset = preset;
         optionsBar_->refresh();
-        gradientPresetClicked(preset);
+        if (gradientPresetClicked(preset)) recorder::add(img::atn::gradientPresetOp(preset, std::nullopt));
     });
     auto* gradientsView = new PresetPanel(gradientsPanel_);
     dm_->addDockWidgetTabToArea(dock("gradients", tr("Dégradés"), gradientsView), top);
@@ -5707,7 +5710,7 @@ void MainWindow::colorsChanged()
 // « Dernière symétrie utilisée » : celle que « Désactiver la symétrie » a retirée, où elle était (PhotoCraft #17379)
 void MainWindow::restoreLastSymmetry()
 {
-    if (Session* s = idleSession()) s->restoreSymmetry();
+    if (Session* s = idleSession(); s && s->restoreSymmetry()) recorder::add({.kind = recorder::Kind::Symmetry, .v = {recorder::Op::SymmetryLast}});
 }
 
 void MainWindow::symmetryChanged()
@@ -5734,7 +5737,7 @@ void MainWindow::chooseSymmetry(int mode, int axes, bool place)
     if (!c || !s) return;
     if (c->isTransforming()) c->cancelTransform();
     if (mode < 0) {
-        s->disableSymmetry();
+        if (s->disableSymmetry()) recorder::add({.kind = recorder::Kind::Symmetry, .v = {recorder::Op::SymmetryOff}});
         return;
     }
     const auto m = static_cast<img::SymmetryMode>(mode);
@@ -5754,7 +5757,10 @@ void MainWindow::chooseSymmetry(int mode, int axes, bool place)
         }
         chosen.axes = std::clamp(axes, range[0], range[1]);
     }
-    if (s->newSymmetryPath(chosen) && place) c->beginSymmetryTransform();
+    if (s->newSymmetryPath(chosen)) {
+        recorder::add({.kind = recorder::Kind::Symmetry, .v = {recorder::Op::SymmetryPreset, double(chosen.mode), double(chosen.axes)}});
+        if (place) c->beginSymmetryTransform();
+    }
     optionsBar_->refresh(); // la ligne cochée du menu, même si le type n'a pas changé
 }
 
@@ -7832,7 +7838,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         // son segment le plus proche (PhotoCraft paint.symmetryFromPath)
         // ou le tracé du calque de forme ou du masque vectoriel actif
         QString why;
-        if (!s->makeSymmetryPath(index, &why) && !why.isEmpty()) QMessageBox::information(this, tr("Imagine"), why);
+        if (s->makeSymmetryPath(index, &why)) record({.kind = Op::Kind::Symmetry, .v = {Op::SymmetryOfPath}});
+        else if (!why.isEmpty()) QMessageBox::information(this, tr("Imagine"), why);
         break;
     }
     case A::SymmetryOff: chooseSymmetry(-1); break;
@@ -11792,15 +11799,15 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
 }
 
 
-void MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
+bool MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
 {
     // Sur un calque de pixels ou un groupe : un calque Dégradé écrêté au-dessus ; sur un calque Dégradé : son dégradé.
     // Arrière-plan, calque entièrement verrouillé et autres genres de calque : rien d'autre que l'outil (PhotoCraft #17722)
     Session* s = currentSession();
-    if (!s || s->previewing() || !s->doc().activeLayer()) return;
+    if (!s || s->previewing() || !s->doc().activeLayer()) return false;
     const int i = s->doc().active();
     const img::Layer l = s->doc().layer(i);
-    if (l.background || (l.allLocks() & img::LockAll)) return;
+    if (l.background || (l.allLocks() & img::LockAll)) return false;
     const auto rgb = [light = img::linearLight(s->doc().color.format)](const QColor& c) { return toolRgb(c, light); };
     if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape) {
         img::FillContent f = *l.fill;
@@ -11808,9 +11815,9 @@ void MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
         f.method = img::GradientMethod::Classic;
         s->setLayerFill(i, f);
         s->commit(tr("Modifier le dégradé prédéfini"));
-        return;
+        return true;
     }
-    if (!l.group && !(l.hasPixels() && !l.text && !l.shape && !l.smart && !l.fill && !l.adjustment)) return;
+    if (!l.group && !(l.hasPixels() && !l.text && !l.shape && !l.smart && !l.fill && !l.adjustment)) return false;
     img::FillContent f;
     img::setFillGradient(f, preset, rgb(tools_.foreground), rgb(tools_.background));
     f.dither = true;
@@ -11818,11 +11825,12 @@ void MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
     if (l.group) s->doc().layer(i).expanded = false; // au-dessus du groupe, pas dedans
     const int at = s->newFillLayer(f, nextLayerName(s->doc(), tr("Dégradé")), tr("Dégradé"), img::BlendMode::Normal, 100, false);
     if (l.group) s->doc().layer(i).expanded = l.expanded;
-    if (at < 0) return;
+    if (at < 0) return false;
     s->doc().layer(at).clipped = true;
     emit s->layersChanged();
     emit s->pixelsChanged(s->docRect());
     s->commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
+    return true;
 }
 
 void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
@@ -11996,7 +12004,14 @@ void MainWindow::editAdjustmentLayer(int index)
             return;
         }
         if (fill->kind == img::FillContent::Kind::Solid) runSolidColorFill(this, s, index, tr("Modifier le calque de remplissage"));
-        else if (fill->kind == img::FillContent::Kind::Gradient) runGradientFill(this, s, index, tr("Modifier le calque de remplissage"));
+        else if (fill->kind == img::FillContent::Kind::Gradient) {
+            const img::FillContent was = *fill;
+            if (!runGradientFill(this, s, index, tr("Modifier le calque de remplissage")) || index >= s->doc().layerCount() || !s->doc().layer(index).fill) return;
+            const recorder::Op op = recorder::gradientOp(was, *s->doc().layer(index).fill, img::fillFrame(s->doc().layer(index), s->doc().bounds()), 0, true);
+            std::vector<recorder::Op> ops{op};
+            if (index != s->doc().activeOrNone()) ops.insert(ops.begin(), recorder::layer(s->doc(), index));
+            if (op.v[0] != 0) recorder::instead(ops);
+        }
         else runPatternFill(this, s, index, tr("Modifier le calque de remplissage"));
         return;
     }
@@ -12475,13 +12490,14 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::PathTransform: {
         const auto t = img::atn::pathTransform(op);
         if (!t) return false;
-        const int index = t->target == Op::LayerPath ? Session::kLayerPath : pathNamed(t->target == Op::WorkPath ? std::string() : t->name);
+        const bool axes = t->target == Op::SymmetryAxes;
+        const int index = t->target == Op::LayerPath ? Session::kLayerPath : axes ? -1 : pathNamed(t->target == Op::WorkPath ? std::string() : t->name);
         const img::Path* path = index == -1 ? nullptr : s->pathAt(index);
-        if (!path) return false;
+        if (axes ? !t->knots.empty() || !s->symmetry() || (t->warp && s->symmetry()->mode != img::SymmetryMode::Path) : !path) return false;
         for (const auto& [sub, knot] : t->knots) // un autre tracé peut avoir moins de points
             if (sub >= static_cast<int>(path->subpaths.size()) || knot >= static_cast<int>(path->subpaths[static_cast<size_t>(sub)].knots.size())) return false;
         if (t->matrix && !t->matrix->inverted()) return false;
-        if (!s->beginPathTransform(index, t->knots)) return false;
+        if (!(axes ? s->beginSymmetryTransform() : s->beginPathTransform(index, t->knots))) return false;
         const img::Resample method = tools_.transformInterpolation();
         if (t->warp) {
             s->endTransformWarp(*t->warp, method, {}, false);
@@ -12492,6 +12508,49 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             s->endTransformProjective(*t->matrix, method);
         }
         return true;
+    }
+    case Kind::EditPath: {
+        auto edit = img::atn::pathEdit(op);
+        if (!edit) return false;
+        int index = Session::kLayerPath;
+        if (edit->target == Op::LayerPath) {
+            if (!s->hasLayerPath() || !unlocked(active)) return false;
+        } else if (index = pathNamed(edit->target == Op::WorkPath ? std::string() : edit->name); index < 0) {
+            // PhotoCraft (path.set) crée le tracé qui manque
+            if (edit->target == Op::WorkPath) return s->workPathFromPath(std::move(edit->path), QString::fromStdString(edit->label), false);
+            index = s->newPath(QString::fromStdString(edit->name));
+        }
+        s->setActivePath(index);
+        *s->pathAt(index) = std::move(edit->path);
+        s->pathEdited(edit->label.empty() ? tr("Modifier le tracé") : QString::fromStdString(edit->label), true, false);
+        return true;
+    }
+    case Kind::GradientPreset: {
+        const auto preset = img::atn::gradientPreset(op);
+        if (!preset) return false;
+        if (op.v[0] == 0) return gradientPresetClicked(*preset);
+        const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+        return s->dropGradient(*preset, {static_cast<int>(op.v[1]), static_cast<int>(op.v[2])}, rgb(tools_.foreground), rgb(tools_.background)) >= 0;
+    }
+    case Kind::Symmetry: {
+        const int mode = static_cast<int>(op.v[1]);
+        switch (static_cast<int>(op.v[0])) {
+        case Op::SymmetryOff: return s->disableSymmetry();
+        case Op::SymmetryPreset: {
+            if (mode < 0 || mode >= static_cast<int>(img::SymmetryMode::Path)) return false;
+            auto chosen = img::Symmetry::forDocument(static_cast<img::SymmetryMode>(mode), d.width(), d.height());
+            const auto range = img::Symmetry::axesRange(chosen.mode);
+            chosen.axes = std::clamp(static_cast<int>(op.v[2]), range[0], range[1]);
+            return s->newSymmetryPath(chosen);
+        }
+        case Op::SymmetryOfPath: return s->makeSymmetryPath(s->activePath());
+        case Op::SymmetryLast: return s->restoreSymmetry();
+        case Op::SymmetryHide:
+            if (!s->symmetry()) return false;
+            s->setSymmetryHidden(mode != 0);
+            return true;
+        default: return false;
+        }
     }
     case Kind::GradientEdit: {
         CanvasWidget* c = currentCanvas();

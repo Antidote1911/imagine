@@ -790,7 +790,7 @@ public:
     int drawingPath();
     img::Path* pathAt(int index);
     // Après une modification d'un tracé : un état d'historique (commitNow faux : pendant un glissement)
-    void pathEdited(const QString& label, bool commitNow = true);
+    void pathEdited(const QString& label, bool commitNow = true, bool recorded = true);
     int newPath(const QString& name);            // « Nouveau tracé »
     void savePath(int index, const QString& name); // le tracé de travail devient un tracé enregistré
     void renamePath(int index, const QString& name);

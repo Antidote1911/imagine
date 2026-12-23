@@ -96,6 +96,11 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("eraseToHistory"), tools.eraseToHistory);
         break;
     case Tool::Pencil: m.insert(QStringLiteral("autoErase"), tools.autoErase); break;
+    case Tool::ArtHistoryBrush:
+        m.insert(QStringLiteral("artStyle"), static_cast<int>(tools.artStyle));
+        m.insert(QStringLiteral("artArea"), tools.artArea);
+        m.insert(QStringLiteral("artTolerance"), tools.artTolerance);
+        break;
     case Tool::CloneStamp:
         m.insert(QStringLiteral("aligned"), tools.clone.aligned);
         m.insert(QStringLiteral("sample"), static_cast<int>(tools.clone.sample));
@@ -211,6 +216,11 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         break;
     }
     case Tool::Pencil: flag("autoErase", tools.autoErase); break;
+    case Tool::ArtHistoryBrush:
+        choice("artStyle", tools.artStyle, img::ArtStyle::LooseCurlLong);
+        number("artArea", tools.artArea, 0, 500);
+        number("artTolerance", tools.artTolerance, 0, 100);
+        break;
     case Tool::CloneStamp: {
         flag("aligned", tools.clone.aligned);
         int sample = static_cast<int>(tools.clone.sample);

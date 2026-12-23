@@ -43,6 +43,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "actionrecorder.h"
 #include "core/fileformat.h"
 #include "core/layermask.h"
 
@@ -3761,7 +3762,7 @@ int Session::drawingPath()
     return doc_.activePath;
 }
 
-void Session::pathEdited(const QString& label, bool commitNow)
+void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
 {
     if (doc_.activePath == kLayerPath) {
         // Le masque vectoriel change l'image ; une forme dynamique déplacée reste dynamique
@@ -3770,7 +3771,9 @@ void Session::pathEdited(const QString& label, bool commitNow)
         emit layersChanged();
     }
     emit pathsChanged();
-    if (commitNow) commit(label);
+    if (!commitNow) return;
+    if (recorded) recorder::path(doc_, label);
+    commit(label);
 }
 
 QString Session::nextPathName() const
@@ -3895,7 +3898,7 @@ int Session::newPath(const QString& name)
     const auto index = at - doc_.paths.begin();
     doc_.paths.insert(at, {name.toStdString(), {}, false});
     doc_.activePath = static_cast<int>(index);
-    pathEdited(tr("Nouveau tracé"));
+    pathEdited(tr("Nouveau tracé"), true, false);
     return static_cast<int>(index);
 }
 
@@ -3911,7 +3914,7 @@ void Session::savePath(int index, const QString& name)
     const auto pos = at - doc_.paths.begin();
     doc_.paths.insert(at, std::move(p));
     doc_.activePath = static_cast<int>(pos);
-    pathEdited(tr("Enregistrer le tracé"));
+    pathEdited(tr("Enregistrer le tracé"), true, false);
 }
 
 void Session::renamePath(int index, const QString& name)
@@ -3919,7 +3922,7 @@ void Session::renamePath(int index, const QString& name)
     if (index < 0 || !pathAt(index) || name.isEmpty() || doc_.paths[static_cast<size_t>(index)].name == name.toStdString()) return;
     if (lastSymmetry_ && !lastSymmetry_->layer && lastSymmetry_->path == doc_.paths[static_cast<size_t>(index)].name) lastSymmetry_->path = name.toStdString();
     doc_.paths[static_cast<size_t>(index)].name = name.toStdString();
-    pathEdited(tr("Renommer le tracé"));
+    pathEdited(tr("Renommer le tracé"), true, false);
 }
 
 int Session::clippingPath() const
@@ -3960,7 +3963,7 @@ int Session::duplicatePath(int index)
     const auto pos = at - doc_.paths.begin();
     doc_.paths.insert(at, std::move(copy));
     doc_.activePath = static_cast<int>(pos);
-    pathEdited(tr("Dupliquer le tracé"));
+    pathEdited(tr("Dupliquer le tracé"), true, false);
     return static_cast<int>(pos);
 }
 
@@ -3975,12 +3978,12 @@ void Session::deletePath(int index, const QString& label)
         doc_.activePath = -1;
         emit pixelsChanged(docRect());
         emit layersChanged();
-        pathEdited(label.isEmpty() ? tr("Supprimer le masque vectoriel") : label);
+        pathEdited(label.isEmpty() ? tr("Supprimer le masque vectoriel") : label, true, false);
         return;
     }
     doc_.paths.erase(doc_.paths.begin() + index);
     doc_.activePath = -1;
-    pathEdited(tr("Supprimer le tracé"));
+    pathEdited(tr("Supprimer le tracé"), true, false);
 }
 
 bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op)
@@ -4067,7 +4070,7 @@ bool Session::workPathFromPath(img::Path p, const QString& label, bool dropSelec
         }
     doc_.paths.push_back({tr("Tracé de travail").toStdString(), std::move(p), true});
     doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
-    pathEdited(label);
+    pathEdited(label, true, false);
     return true;
 }
 
@@ -4182,7 +4185,7 @@ bool Session::workPathFromSelection(double tolerance)
         }
     doc_.paths.push_back({tr("Tracé de travail").toStdString(), std::move(p), true});
     doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
-    pathEdited(tr("Créer un tracé de travail"));
+    pathEdited(tr("Créer un tracé de travail"), true, false);
     return true;
 }
 

@@ -46544,7 +46544,7 @@ private slots:
     void ownGestureSteps_data()
     {
         QTest::addColumn<QString>("part");
-        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script"}) QTest::newRow(part) << QString::fromLatin1(part);
+        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory"}) QTest::newRow(part) << QString::fromLatin1(part);
     }
     void ownGestureSteps()
     {
@@ -46581,6 +46581,16 @@ private slots:
             d.paths.push_back({.name = "Carré", .path = square(30, 60)});
             s->notifyPixels(QRect(0, 0, 200, 150));
             s->setActiveLayer(1);
+            if (part == QLatin1String("artHistory")) { // la source : l'instantané blanc
+                d.layer(0).pixels.fillRect({0, 0, 200, 150}, {0, 0, 0, 255});
+                d.layer(1).visible = false;
+                s->setActiveLayer(0);
+            } else if (part == QLatin1String("gradientContent")) {
+                img::FillContent f;
+                f.kind = img::FillContent::Kind::Gradient;
+                f.stops = {{0.f, {1, 0, 0}}, {1.f, {0, 0, 1}}};
+                s->newFillLayer(f, QStringLiteral("Dégradé 1"), QStringLiteral("Dégradé"));
+            }
             s->commit(QStringLiteral("Départ"));
             if (part == QLatin1String("filters")) {
                 run("layer.smartObjects.convertToSmartObject");
@@ -46730,6 +46740,110 @@ private slots:
             QVERIFY(held > d.layer(1).pixels.pixel(31, 75).a + 20); // il s'est accumulé sous l'appui
             b.buildUp = false; // le trait garde ses réglages
             b.flow = 1;
+        } else if (part == QLatin1String("pathEdit")) {
+            // Un point déplacé, un tracé dessiné à la Plume, un point supprimé par Édition › Effacer, un composant déplacé
+            w.setTool(Tool::DirectSelection);
+            s->setActivePath(1);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(30, 30));
+            drag(at(30, 30), at(22, 14));
+            const img::PathPoint moved = d.paths[1].path.subpaths[0].knots[0].anchor;
+            QVERIFY(std::abs(moved.x - 22) < 1.5 && std::abs(moved.y - 14) < 1.5);
+            QCOMPARE(ops().size(), size_t(1));
+            QCOMPARE(int(ops()[0].kind), int(Kind::EditPath));
+            QCOMPARE(QString::fromStdString(steps[0].details.at(0)), QStringLiteral("Nom : Carré"));
+            const auto edit = img::atn::pathEdit(ops()[0]);
+            QVERIFY(edit && edit->path == d.paths[1].path && edit->label == steps[0].label && !edit->label.empty());
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QCOMPARE(d.paths[1].path.subpaths[0].knots.size(), size_t(3));
+            QCOMPARE(int(ops().back().kind), int(Kind::EditPath));
+            s->setActivePath(-1);
+            w.setTool(Tool::Pen);
+            const size_t before = ops().size();
+            for (const QPoint p : {at(110, 20), at(170, 30), at(150, 90)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, p);
+            QCOMPARE(d.paths.size(), size_t(3));
+            QVERIFY(d.paths[2].work && ops().size() > before && ops().back().v[0] == img::atn::Op::WorkPath);
+            // Nommer, dupliquer ou supprimer un tracé a déjà son étape
+            const size_t drawn = ops().size();
+            s->savePath(2, QStringLiteral("Triangle"));
+            QCOMPARE(ops().size(), drawn);
+            s->undo();
+        } else if (part == QLatin1String("gradientPreset")) {
+            auto* picker = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
+            QVERIFY(picker);
+            w.tools().foreground = QColor(20, 200, 60);
+            w.tools().background = QColor(240, 240, 20);
+            s->setActiveLayer(0);
+            picker->choose(0, 0); // l'arrière-plan : le dégradé de l'outil seulement
+            QCOMPARE(ops().size(), size_t(0));
+            s->setActiveLayer(1);
+            picker->choose(0, 0);
+            picker->choose(0, 1);
+            QCOMPARE(d.layerCount(), 3);
+            QCOMPARE(ops().size(), size_t(2));
+            for (const auto& op : ops()) QVERIFY(op.kind == Kind::GradientPreset && op.v[0] == 0);
+            QCOMPARE(QString::fromStdString(steps[0].label), QStringLiteral("Dégradé prédéfini"));
+            // Déposé sur l'image
+            img::GradientPreset own;
+            own.name = "Mien";
+            own.colors = {{0, img::GradientPreset::Source::Foreground}, {0.4f, img::GradientPreset::Source::Rgb, {0.1f, 0.2f, 0.9f}}, {1, img::GradientPreset::Source::Background}};
+            own.opacity = {{0, 1}, {1, 0.5f}};
+            own.colorMidpoints = {0.3f, 0.5f};
+            own.smoothness = 1;
+            const auto file = img::grd::writeLibrary({img::GradientGroup{"Essai", {own}}});
+            QVERIFY(file);
+            QMimeData mime;
+            mime.setData(QLatin1String(GradientPicker::kMime), QByteArray(reinterpret_cast<const char*>(file->data()), qsizetype(file->size())));
+            QDropEvent drop(QPointF(at(8, 8)), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &drop);
+            QCOMPARE(ops().size(), size_t(3));
+            QVERIFY(ops()[2].v[0] == 1 && ops()[2].v[1] == 8 && ops()[2].v[2] == 8);
+            QVERIFY(img::atn::gradientPreset(ops()[2]) == GradientPicker::presetFromMime(&mime));
+        } else if (part == QLatin1String("gradientContent")) {
+            modal([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>(QStringLiteral("angle"))->setValue(30); dlg->findChild<QComboBox*>(QStringLiteral("style"))->setCurrentIndex(1); });
+            run("layer.layerContentOptions");
+            QCOMPARE(d.activeLayer()->fill->angle, 30.f);
+            QCOMPARE(ops().size(), size_t(1));
+            QVERIFY(ops()[0].kind == Kind::GradientEdit && (int(ops()[0].v[0]) & img::atn::Op::Style));
+            QCOMPARE(steps.size(), size_t(1));
+        } else if (part == QLatin1String("symmetry")) {
+            w.setTool(Tool::Brush);
+            w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Radial), 4);
+            QVERIFY(canvas->isTransforming());
+            w.tools().transform.x += 20;
+            w.tools().transform.angle = 30;
+            canvas->commitTransform();
+            QCOMPARE(ops().size(), size_t(2));
+            QVERIFY(ops()[0].kind == Kind::Symmetry && ops()[0].v[0] == img::atn::Op::SymmetryPreset && ops()[0].v[2] == 4);
+            QVERIFY(ops()[1].kind == Kind::PathTransform && ops()[1].v[5] == img::atn::Op::SymmetryAxes);
+            QCOMPARE(QString::fromStdString(steps[1].label), QStringLiteral("Transformer la symétrie"));
+            w.chooseSymmetry(-1);
+            w.restoreLastSymmetry();
+            QCOMPARE(ops().size(), size_t(4));
+            QVERIFY(ops()[2].v[0] == img::atn::Op::SymmetryOff && ops()[3].v[0] == img::atn::Op::SymmetryLast);
+            QVERIFY(s->symmetry() && std::abs(s->symmetry()->cx - 120) < 0.01);
+        } else if (part == QLatin1String("artHistory")) {
+            ActionsPanel::setToolRecording(true);
+            w.setTool(Tool::ArtHistoryBrush);
+            w.tools().artArea = 60;
+            w.tools().artTolerance = 0;
+            w.tools().artHistoryBrush.size = 4;
+            w.tools().artHistoryBrush.hardness = 1;
+            const auto restored = [](const img::Document& doc) {
+                int n = 0;
+                for (int y = 0; y < 150; ++y)
+                    for (int x = 0; x < 200; ++x) n += doc.layer(0).pixels.pixel(x, y).r > 128;
+                return n;
+            };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(100, 70));
+            const int click = restored(d);
+            QTRY_VERIFY_WITH_TIMEOUT(restored(d) > click, 5000); // l'appui prolongé
+            QTest::mouseMove(canvas, at(120, 80));
+            QTest::qWait(60);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(120, 80));
+            held = restored(d);
+            QCOMPARE(ops().size(), size_t(1));
+            QCOMPARE(int(ops()[0].kind), int(Kind::PaintStroke));
+            w.tools().artArea = 200; // le trait garde ses réglages
         } else {
             QSettings().remove(QStringLiteral("fillScript"));
             QVERIFY(!PatternLibrary::instance().groups().empty());
@@ -46778,13 +46892,18 @@ private slots:
         QCOMPARE(other->session()->render(), image);
         QCOMPARE(e.layerCount(), d.layerCount());
         QVERIFY(e.layer(1).advanced == d.layer(1).advanced);
-        QVERIFY(e.paths[0].path == d.paths[0].path && e.paths[1].path == d.paths[1].path);
+        QCOMPARE(e.paths.size(), d.paths.size());
+        for (size_t k = 0; k < d.paths.size(); ++k) QVERIFY(e.paths[k].path == d.paths[k].path && e.paths[k].name == d.paths[k].name);
+        QVERIFY(e.activeLayer()->fill == nullptr || img::encodeFill(*e.activeLayer()->fill) == img::encodeFill(*d.activeLayer()->fill));
+        QCOMPARE(other->session()->symmetry().has_value(), s->symmetry().has_value());
+        if (s->symmetry()) QVERIFY(std::abs(other->session()->symmetry()->cx - s->symmetry()->cx) < 1e-6 && other->session()->symmetry()->axes == s->symmetry()->axes);
         QCOMPARE(e.hasSelection(), d.hasSelection());
         if (d.hasSelection())
             for (int y = 0; y < 150; ++y)
                 for (int x = 0; x < 200; ++x)
                     if (e.selection().at(x, y) != d.selection().at(x, y)) QFAIL("La sélection rejouée diffère");
         if (part == QLatin1String("airbrush")) QCOMPARE(int(e.layer(1).pixels.pixel(30, 30).a), held);
+        if (part == QLatin1String("artHistory")) QVERIFY(held > 0);
         if (part == QLatin1String("script")) {
             // Marquée, l'étape rouvre les deux boîtes avec ses réglages
             auto sets = panel->sets();
@@ -46816,6 +46935,10 @@ private slots:
     {
         MainWindow w;
         w.show();
+            QDragEnterEvent enter(at(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &enter);
+            QDragMoveEvent move(at(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &move);
         CanvasWidget* canvas = w.newDocument(100, 80, true);
         Session* s = canvas->session();
         auto* panel = w.findChild<ActionsPanel*>();

@@ -4038,11 +4038,12 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = tools_->artStyle;
             a.gray = !pixels;
-            a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0));
+            a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0))));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             drag_ = Drag::Paint;
             const img::ArtPoint press{static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure)};
             session_->notifyPixels(toQRect(art_->begin(press.x, press.y, press.pressure)));
+            if (playedMs_) return; // l'enregistrement a déjà les départs de l'appui prolongé
             artHold_.emplace(press, static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6, a.area, img::artSpacing(a.size, a.area, a.style));
             artTimer_.start();
             return;
@@ -4635,7 +4636,10 @@ void CanvasWidget::artHold(img::ArtPoint at)
     std::vector<img::ArtPoint> path;
     artHold_->advance(at, static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6, path);
     img::Rect changed;
-    for (const img::ArtPoint& q : path) changed = changed.united(art_->add(q.x, q.y, q.pressure));
+    for (const img::ArtPoint& q : path) {
+        changed = changed.united(art_->add(q.x, q.y, q.pressure));
+        if (tape_) tape_->push_back({QPointF(q.x, q.y), q.pressure, pose_, strokeMs(), 0}); // les points du trait, comme PhotoCraft
+    }
     if (!changed.empty()) session_->notifyPixels(toQRect(changed));
 }
 
@@ -6776,9 +6780,8 @@ bool CanvasWidget::commitTransform()
         }
     } else if (t.warp) {
         if (!t.isIdentity()) {
-            // Un axe de symétrie n'est pas le calque où l'étape se rejouerait
             if (session_->transformingPath()) recordPathTransform(std::nullopt, *t.warp);
-            else if (recorder::on() && !session_->transformingSymmetry())
+            else if (recorder::on())
                 recorder::add(img::atn::warpOp(*t.warp, recordedMethod + (session_->transformingOutline() ? recorder::Op::Outline : 0)));
             session_->endTransformWarp(*t.warp, method, {}, tools_->imageInterpolation == img::Resample::Nearest);
             if (remembered) tools_->lastTransform = t.overDocument();
@@ -6818,7 +6821,7 @@ bool CanvasWidget::commitTransform()
 // décalage suivent Photoshop ; le reste garde sa matrice.
 void CanvasWidget::recordTransform(const img::Homography& h, img::Resample method) const
 {
-    if (!recorder::on() || session_->transformingSymmetry()) return;
+    if (!recorder::on()) return;
     if (session_->transformingPath()) return recordPathTransform(h, std::nullopt);
     using Op = recorder::Op;
     const QPointF c = QRectF(session_->floatingBox()).center();
@@ -6842,14 +6845,14 @@ void CanvasWidget::recordTransform(const img::Homography& h, img::Resample metho
 // Un tracé se transforme en pixels du document, par son nom (PhotoCraft, path.transform)
 void CanvasWidget::recordPathTransform(const std::optional<img::Homography>& h, const std::optional<img::Warp>& warp) const
 {
-    if (!recorder::on() || session_->transformingSymmetry()) return;
+    if (!recorder::on()) return;
     const int index = session_->transformingPathIndex();
     img::atn::PathTransform t{.target = recorder::Op::LayerPath, .name = {}, .knots = session_->transformingKnots(), .matrix = h, .warp = warp};
     if (index >= 0) {
         const img::NamedPath& p = session_->paths()[static_cast<size_t>(index)];
         t.target = p.work ? recorder::Op::WorkPath : recorder::Op::SavedPath;
         if (!p.work) t.name = p.name;
-    }
+    } else if (session_->transformingSymmetry()) t.target = recorder::Op::SymmetryAxes;
     recorder::add(img::atn::pathTransformOp(t));
 }
 

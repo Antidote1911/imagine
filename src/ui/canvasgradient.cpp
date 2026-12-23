@@ -889,7 +889,7 @@ bool CanvasWidget::playGradient(const img::atn::Op& op)
         return true;
     }
     const int layer = d.activeOrNone(), parts = static_cast<int>(op.v[0]);
-    if (layer < 0 || d.layer(layer).shape || !d.layer(layer).fill || d.layer(layer).fill->kind != img::FillContent::Kind::Gradient || d.layer(layer).pixelsLocked()) return false;
+    if (layer < 0 || !d.layer(layer).fill || d.layer(layer).fill->kind != img::FillContent::Kind::Gradient || d.layer(layer).pixelsLocked()) return false;
     img::Layer l = d.layer(layer);
     img::FillContent f = *l.fill;
     const img::GradientLine was = img::gradientHandles(f, img::fillFrame(l, d.bounds()));
@@ -901,7 +901,7 @@ bool CanvasWidget::playGradient(const img::atn::Op& op)
     if (parts & Op::Offset) f.offsetX = given->offsetX, f.offsetY = given->offsetY;
     if (parts & Op::Reversed) f.reverse = given->reverse;
     if (parts & Op::Dither) f.dither = given->dither;
-    if (parts & Op::Stops) f.stops = given->stops, f.midpoints = given->midpoints, f.opacity = given->opacity, f.opacityMidpoints = given->opacityMidpoints;
+    if (parts & Op::Stops) f.stops = given->stops, f.midpoints = given->midpoints, f.opacity = given->opacity, f.opacityMidpoints = given->opacityMidpoints, f.smoothness = given->smoothness, f.method = given->method;
     l.fill = std::make_shared<const img::FillContent>(f);
     const img::Rect frame = img::fillFrame(l, d.bounds());
     if (parts & Op::Line) img::placeGradient(f, frame, from, to);
@@ -1065,5 +1065,7 @@ void CanvasWidget::dropEvent(QDropEvent* e)
     e->setDropAction(Qt::CopyAction);
     e->accept();
     const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
-    session_->dropGradient(*preset, dropPixel(*this, e->position()), rgb(tools_->foreground), rgb(tools_->background));
+    const QPoint at = dropPixel(*this, e->position());
+    if (session_->dropGradient(*preset, at, rgb(tools_->foreground), rgb(tools_->background)) >= 0)
+        recorder::add(img::atn::gradientPresetOp(*preset, std::array{double(at.x()), double(at.y())}));
 }
