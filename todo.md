@@ -6201,7 +6201,8 @@ la 0.37.0.
   une action (#14254) ; marge de Clarté sur les grandes images ; styles par défaut pris des styles nommés ; reflet des
   points du trait en symétrie ; pixels rendus d’un dégradé de bruit ; Déformation, marionnette et perspective dans les actions.
 - Non essayés : vrai écran, Photoshop, motif par script en Couleurs indexées ou rejoué par une action.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (794 essais).
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (794 essais). Vérification mémoire
+  passée, sans défaut.
 
 ### PSD et PSB, ce qui reste
 
