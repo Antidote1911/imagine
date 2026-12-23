@@ -179,6 +179,57 @@ int artBurstCount(float size, float area)
     return static_cast<int>(std::clamp(std::round(7 * area / size), 1.0f, static_cast<float>(kMaxBurst)));
 }
 
+float artSpacing(float size, float area, ArtStyle style) { return size * params(style).spacing * (0.25f + 0.02f * area); }
+
+// ---------------------------------------------------------------- appui maintenu
+
+namespace {
+constexpr double kHoldMs = 16, kFastMs = 1.6, kClickMs = 200;
+constexpr int kHoldMax = 250, kFastMax = 2500, kMaxPathDabs = 4096;
+double pathStep(ArtPoint a, ArtPoint b) { return std::hypot(double(a.x) - b.x, double(a.y) - b.y); }
+} // namespace
+
+ArtHold::ArtHold(ArtPoint press, double ms, float area, float spacing)
+    : press_(press), at_(press), end_(press), radius_(std::max(area, 0.0f) / 2.0), spacing_(std::max(double(spacing), 0.01)), since_(ms) {}
+
+bool ArtHold::take(ArtPoint p)
+{
+    // Le premier départ allonge aussi le retour au point tenu, de la Zone au plus
+    const double cost = (pathStep(end_, p) + (startsHere_ == 0 ? radius_ : 0)) / spacing_;
+    if (full_ || kMaxPathDabs - points_ <= 1 || dabs_ + cost > kMaxPathDabs) return !(full_ = true);
+    dabs_ += cost;
+    ++points_;
+    return true;
+}
+
+void ArtHold::advance(ArtPoint p, double ms, std::vector<ArtPoint>& out)
+{
+    const auto near = [](ArtPoint a, ArtPoint b) { return std::abs(a.x - b.x) + std::abs(a.y - b.y) <= 0.25f; };
+    if (!near(p, at_)) {
+        // Le geste repart du point tenu : le chemin ne coupe pas depuis le dernier départ
+        if (startsHere_ > 0) out.push_back(at_);
+        dabs_ += pathStep(at_, p) / spacing_;
+        ++points_;
+        out.push_back(end_ = at_ = p);
+        since_ = ms;
+        startsHere_ = 0;
+    }
+    if (!movedAt_ && !near(p, press_)) movedAt_ = ms;
+    if (radius_ <= 0) return;
+    int due;
+    if (movedAt_) due = static_cast<int>(std::min((ms - *movedAt_) / kFastMs, double(kFastMax))) - fast_;
+    else due = ms - since_ < kClickMs ? 0 : static_cast<int>(std::min((ms - since_) / kHoldMs, double(kHoldMax))) - startsHere_;
+    for (; due > 0; --due) {
+        const double k = starts_ + 1, a = std::fmod(k * 0.754877666246693, 1.0) * 2 * 3.14159265358979323846, d = radius_ * std::sqrt(std::fmod(k * 0.569840290998053, 1.0));
+        const ArtPoint q{static_cast<float>(at_.x + d * std::cos(a)), static_cast<float>(at_.y + d * std::sin(a)), at_.pressure};
+        if (!take(q)) return;
+        ++starts_;
+        ++startsHere_;
+        if (movedAt_) ++fast_;
+        out.push_back(end_ = q);
+    }
+}
+
 // ---------------------------------------------------------------- points le long du chemin
 
 ArtWalker::ArtWalker(const ArtHistorySettings& s) : size_(s.size), seed_(s.seed)
@@ -186,7 +237,7 @@ ArtWalker::ArtWalker(const ArtHistorySettings& s) : size_(s.size), seed_(s.seed)
     const StyleParams p = params(s.style);
     scatter_ = p.scatter;
     curl_ = p.curlDeg * kPi / 180;
-    spacing_ = std::max(s.size * p.spacing * (0.25f + 0.02f * s.area), 0.25f);
+    spacing_ = std::max(artSpacing(s.size, s.area, s.style), 0.25f);
     radius_ = std::max(s.size * p.size * 0.5f, 0.5f);
 }
 

@@ -49392,6 +49392,45 @@ private slots:
         w.tools().artTolerance = 0;
     }
 
+    // Bouton maintenu : la Forme d'historique artistique continue de peindre dans la Zone, en un seul état (PhotoCraft #12625)
+    void artHistoryHeldPress()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 200, 100}, {0, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Pinceau"));
+        w.setTool(Tool::ArtHistoryBrush);
+        w.tools().artArea = 50;
+        w.tools().artHistoryBrush.size = 4;
+        w.tools().artHistoryBrush.hardness = 1;
+        const auto restored = [&] {
+            int n = 0;
+            for (int y = 0; y < 100; ++y)
+                for (int x = 0; x < 200; ++x) n += s->doc().layer(0).pixels.pixel(x, y).r > 128;
+            return n;
+        };
+        const int states = s->history().count();
+        const QPoint at = canvas->fromDoc({100, 50}).toPoint();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+        const int click = restored();
+        QVERIFY(click > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(restored() > click, 3000);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
+        const int held = restored();
+        QTest::qWait(60);
+        QCOMPARE(restored(), held); // plus rien après le relâchement
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        QCOMPARE(restored(), 0);
+        s->setUnsaved(false);
+    }
+
     void backgroundEraserOnBackground()
     {
         MainWindow w;

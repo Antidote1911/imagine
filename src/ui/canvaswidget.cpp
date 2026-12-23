@@ -348,6 +348,12 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         showPaintChange(stroke_ ? stroke_->advanceTime(ms) : mixer_ ? mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); }) : retouch_->advanceTime(ms));
         if (smoother_) showTail();
     });
+    // Forme d'historique artistique : le bouton maintenu fait partir de nouveaux traits
+    artTimer_.setInterval(16);
+    connect(&artTimer_, &QTimer::timeout, this, [this] {
+        if (drag_ == Drag::Paint && art_ && artHold_) artHold(artHold_->last());
+        else artTimer_.stop();
+    });
     hoverTimer_.setSingleShot(true);
     connect(&hoverTimer_, &QTimer::timeout, this, [this] {
         hoverClock_.start();
@@ -3851,7 +3857,10 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             drag_ = Drag::Paint;
-            session_->notifyPixels(toQRect(art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
+            const img::ArtPoint press{static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure)};
+            session_->notifyPixels(toQRect(art_->begin(press.x, press.y, press.pressure)));
+            artHold_.emplace(press, static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6, a.area, img::artSpacing(a.size, a.area, a.style));
+            artTimer_.start();
             return;
         }
         if (remapped) historySource = [from = indexedSource_](int x, int y) { return from->at(x, y); };
@@ -4306,6 +4315,9 @@ void CanvasWidget::finishPaint(bool commit)
         tools_->mixerState.endStroke(session_->mixerColor(toToolColor(tools_->foreground)), tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
         emit toolOptionsChanged();
     }
+    if (art_ && artHold_ && commit) artHold(artHold_->last());
+    artTimer_.stop();
+    artHold_.reset();
     art_.reset();
     if (const auto click = std::exchange(historyClick_, {}); click && stroke_ && commit) click();
     if (stroke_) showPaintChange(stroke_->finish());
@@ -4422,8 +4434,22 @@ void CanvasWidget::showTail()
     tailClock_.start();
 }
 
+void CanvasWidget::artHold(img::ArtPoint at)
+{
+    std::vector<img::ArtPoint> path;
+    artHold_->advance(at, static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6, path);
+    img::Rect changed;
+    for (const img::ArtPoint& q : path) changed = changed.united(art_->add(q.x, q.y, q.pressure));
+    if (!changed.empty()) session_->notifyPixels(toQRect(changed));
+}
+
 void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& pose)
 {
+    if (art_ && artHold_) {
+        artHold({x, y, p});
+        strokeEnd_ = StrokePoint{QPointF(x, y), p};
+        return;
+    }
     dropTail();
     if (tape_) tape_->push_back({QPointF(x, y), p, pose});
     showPaintChange(paintStep(x, y, p, pose));

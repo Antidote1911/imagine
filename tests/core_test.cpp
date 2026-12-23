@@ -14324,6 +14324,29 @@ static void testArtHistoryStrokes()
     CHECK(near(artStrokeLength(400, ArtStyle::TightShort), 22 * std::pow(4.f, 0.75f) * std::pow(10.f, 0.6f)));
     // Rafale : un trait à Zone nulle, plus la Zone est grande devant la pointe plus il y en a, 150 au plus
     CHECK(artBurstCount(10, 0) == 1 && artBurstCount(10, 50) == 35 && artBurstCount(20, 100) == 35 && artBurstCount(21, 50) == 17 && artBurstCount(3, 500) == 150);
+
+    // L'appui maintenu (PhotoCraft #12625, #18332)
+    const auto held = [](float area, std::initializer_list<std::pair<float, double>> path) {
+        ArtHold hold({40, 50, 1}, 0, area, artSpacing(20, area, ArtStyle::TightMedium));
+        std::vector<ArtPoint> out;
+        for (const auto& [x, ms] : path) hold.advance({x, 50, 1}, ms, out);
+        return out;
+    };
+    const auto inside = [](const ArtPoint& q, float x) { return std::hypot(q.x - x, q.y - 50) <= 25.01f; };
+    CHECK(held(50, {{40, 190}}).empty()); // un clic
+    CHECK(held(0, {{40, 5000}}).empty()); // pas de cercle
+    const auto still = held(50, {{40, 100}, {40, 1000}});
+    CHECK(still.size() == 62 && std::ranges::all_of(still, [&](const ArtPoint& q) { return inside(q, 40); }));
+    CHECK(held(50, {{40, 100}, {40, 500}, {40, 1000}}).size() == 62); // le temps compte, pas les mouvements
+    CHECK(held(50, {{40, 60000}}).size() == 250);
+    // Une fois le pointeur parti, dix fois plus souvent, même revenu ; le chemin repasse par le point tenu
+    const auto fast = held(50, {{41, 0}, {41, 1000}});
+    CHECK(fast.size() == 626 && fast.front().x == 41);
+    CHECK(held(50, {{41, 0}, {40, 0}, {40, 1000}}).size() == 627);
+    const auto drag = held(50, {{80, 0}, {80, 100}, {160, 100}});
+    CHECK(drag.size() == 1 + 62 + 2 && drag.front().x == 80 && drag[63].x == 80 && drag[64].x == 160);
+    CHECK(std::ranges::all_of(drag.begin() + 1, drag.begin() + 63, [&](const ArtPoint& q) { return inside(q, 80); }));
+    CHECK(held(500, {{41, 0}, {41, 60000}}).size() < 4096);
     const ArtLight flat = [](float, float) { return std::optional<float>(0.5f); };
     for (const ArtStyle style : {ArtStyle::TightShort, ArtStyle::Dab, ArtStyle::LooseCurl, ArtStyle::TightCurlLong}) {
         const ArtStrokes g = generate({.size = 10, .area = 100, .style = style}, {{200, 200}}, flat);

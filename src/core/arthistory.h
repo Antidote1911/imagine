@@ -62,6 +62,29 @@ float artStrokeLength(float size, ArtStyle style);
 // Nombre de traits que l'appui fait partir
 int artBurstCount(float size, float area);
 
+// Écart entre deux points posés le long du chemin
+float artSpacing(float size, float area, ArtStyle style);
+
+// L'appui maintenu (PhotoCraft, retouch_ui.rs, #12625, #18332) : de nouveaux traits partent sans cesse dans le cercle de la
+// Zone, autour du pointeur, un toutes les 16 ms ; dès que le pointeur a quitté le point de l'appui, dix fois plus souvent,
+// arrêté ou non, jusqu'au relâchement. Un appui de moins de 200 ms est un clic. La suite R2 répartit les départs, et une Zone
+// de 0 n'en a pas. Les départs s'arrêtent avant qu'un geste dépasse 4 096 points ou touches.
+class ArtHold {
+public:
+    ArtHold(ArtPoint press, double ms, float area, float spacing);
+    // Le pointeur est en p à l'heure ms (la même place : le temps passe) ; out reçoit les points du chemin à suivre
+    void advance(ArtPoint p, double ms, std::vector<ArtPoint>& out);
+    ArtPoint last() const { return at_; }
+
+private:
+    bool take(ArtPoint p); // de la place pour ce départ
+    ArtPoint press_, at_, end_; // appui, point tenu, bout du chemin
+    double radius_, spacing_, since_, dabs_ = 1;
+    std::optional<double> movedAt_;
+    int startsHere_ = 0, fast_ = 0, starts_ = 0, points_ = 1;
+    bool full_ = false;
+};
+
 // Marche le long du chemin : un point tous les spacing pixels, dispersé et orienté selon le Style
 class ArtWalker {
 public:
