@@ -1,4 +1,4 @@
-Imagine 0.38.0 records most of your work in actions, lets you collapse panels to icons, and needs far less memory for masks.
+Imagine 0.39.0 makes brush strokes follow your pointer much more closely, adds a Timeline with video layers, and speaks 33 more languages.
 
 [Version française plus bas](#français)
 
@@ -6,62 +6,68 @@ Imagine 0.38.0 records most of your work in actions, lets you collapse panels to
 
 | Platform | File | Getting started |
 | --- | --- | --- |
-| Windows installer | `Imagine-0.38.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
-| Windows portable | `Imagine-0.38.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
-| Linux | `Imagine-0.38.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.38.0-linux-x86_64.AppImage`, then open the file. |
+| Windows installer | `Imagine-0.39.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
+| Windows portable | `Imagine-0.39.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
+| Linux | `Imagine-0.39.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.39.0-linux-x86_64.AppImage`, then open the file. |
 | Beauty retouch plug-in | `beauty-retouch.wasm` | Install it from Plugins › Manage Plugins…, then open Filter › Plug-ins. |
 
-Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.38.0/packaging/arch/PKGBUILD).
+Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.39.0/packaging/arch/PKGBUILD).
 
 ## What's new
 
-- **Actions** — Recording now covers the Layers, Channels, Paths and History panels, as well as selection, move, crop, fill, type and transform tools. Turn on Allow Tool Recording to include brush strokes. Save As and Export As keep their format, settings and location. Steps saved to `.atn` files have not been tested in Photoshop.
-- **Panels** — Click the double arrow at the top of a column to collapse it to icons, and drag panels onto an icon column to dock them. In full screen, or after pressing Tab, move the pointer to the edge to reveal hidden panels. The status bar now sits below the document.
-- **Transform** — Show the reference point, then drag it or pick a spot on the grid to rotate and scale around it. X and Y can be relative. You can also transform chosen points across several subpaths, in a shape or in a vector mask.
-- **Move tool** — Pixels you move with a selection stay whole, even past the edge of the document, until you deselect, switch tools or press Enter.
-- **Filters** — Filter dialogs gain a preview you can zoom and pan. Path Blur accepts up to 64 paths, each with its own speed and taper. Closing the Filter Gallery stops a long calculation.
-- **Memory** — Layer masks and alpha channels take a quarter of the space in 8-bit documents, and a third in 32-bit. A 6000 × 4000 document with ten masked layers drops from 960 to 241 MiB in 8-bit.
-- **Painting** — Wet Edges, the Block eraser and Color Replacement follow PhotoCraft more closely. Assign shortcuts to load or clean the Mixer Brush. Hold `H` and the mouse button to see the whole image and jump to another area.
-- **Type** — Find and Replace highlights each match, starts at the caret while you type, and asks what to do with hidden or locked layers.
-- **Color and export** — Auto in Levels now works in CMYK and Lab, one channel at a time. Exporting an Indexed Color document to PNG-8 keeps its color table.
-- **Windows fix** — Plug-ins could all fail from one launch to the next. The cause, a stack limit shared between threads, is fixed.
+- **Painting** — The brush ring is now the system pointer, so it keeps up with your mouse, and strokes trail far less on large images. Preferences › Cursors lets you choose the painting cursor, its outline and colors. The purple leash is hidden unless you turn it on. If strokes still trail too much for you, set Smoothing to 0%.
+- **Timeline and video layers** — Import images, animated GIF or WebP files, or multi-page TIFFs as frames, paint on each one, play them in a loop and export a PNG sequence. Imagine cannot read video files such as MP4 yet. A PSD keeps only the current frame of a video layer, so save to `.imagine` to keep them all.
+- **Languages** — The interface is available in 33 more languages. They are partly translated, and the rest appears in English.
+- **Command line** — `imagine-cli` converts files, describes a document, runs menu commands and plays actions on a folder, without opening a window. See [the guide](https://github.com/Antidote1911/imagine/blob/v0.39.0/docs/features.md#command-line).
+- **Transform** — Pick one of six interpolation methods. A bubble beside the pointer shows the size, distance or angle as you drag. Warp on a smart object reopens the warp you left. Scaling a large 8-bit layer previews several times faster.
+- **Clarity and Dehaze** — Use this new adjustment layer to clear or add haze and to strengthen or soften local contrast.
+- **Type** — Dynamic Text sizes every line to fill its box. Text edges blend with a gamma, so existing text may look slightly different; turn this off in Edit › Color Settings.
+- **Windows and tabs** — Drag a tab to another pane or out into a floating window, and keep several tabs in one floating window. Fit on Screen now enlarges small images too.
+- **Actions** — Recording now includes Warp, Puppet Warp, Perspective Warp, Content-Aware Fill, Quick Selection, blending options and path transforms.
+- **Selection and pens** — Lassos switch between freehand and straight segments with Alt. The Pen continues an open path. Remove Background now finds the subject itself, and your image stays on your computer.
+- **Files** — File › File Info has all its pages and keeps the information it does not edit. Save asks before replacing a file that another application changed.
 
-If you use Wayland, note that docking a panel onto an icon column has only been tested on X11.
+Your saved panel layout returns to the default once after this update.
 
-The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.38.0/docs/building.md). You can run Imagine without them.
+Reading animated PSD files made by Photoshop and playing these recorded steps in Photoshop have not been tested.
 
-Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.38.0/todo.md) (in French).
+The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.39.0/docs/building.md). You can run Imagine without them.
+
+Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.39.0/todo.md) (in French).
 
 ## Français
 
-Imagine 0.38.0 enregistre l’essentiel de votre travail dans les actions, réduit les panneaux en icônes et utilise bien moins de mémoire pour les masques.
+Avec Imagine 0.39.0, le trait suit le pointeur de bien plus près. Un panneau Montage, des calques vidéo et 33 langues de plus arrivent aussi.
 
 ### Téléchargements
 
 | Plateforme | Fichier | Mise en route |
 | --- | --- | --- |
-| Installateur Windows | `Imagine-0.38.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
-| Windows portable | `Imagine-0.38.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
-| Linux | `Imagine-0.38.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.38.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
+| Installateur Windows | `Imagine-0.39.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
+| Windows portable | `Imagine-0.39.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
+| Linux | `Imagine-0.39.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.39.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
 | Module de retouche beauté | `beauty-retouch.wasm` | Installez-le via Modules externes › Gérer les modules externes…, puis ouvrez Filtre › Modules externes. |
 
-Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.38.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
+Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.39.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
 
 ### Nouveautés
 
-- **Actions** — L’enregistrement couvre maintenant les panneaux Calques, Couches, Tracés et Historique, ainsi que les outils de sélection, de déplacement, de recadrage, de remplissage, de texte et de transformation. Activez « Permettre l’enregistrement d’outil » pour inclure les traits de pinceau. Enregistrer sous et Exporter sous gardent leur format, leurs réglages et leur emplacement. Les étapes enregistrées en `.atn` n’ont pas été essayées dans Photoshop.
-- **Panneaux** — Cliquez sur la double flèche en tête d’une colonne pour la réduire en icônes, et glissez des panneaux sur une colonne d’icônes pour les y ranger. En plein écran, ou après Tab, amenez le pointeur au bord pour faire paraître les panneaux masqués. La barre d’état se trouve maintenant sous le document.
-- **Transformation** — Affichez le point de référence, puis glissez-le ou choisissez une case de la grille pour tourner et redimensionner autour de lui. X et Y peuvent être relatifs. Vous pouvez aussi transformer des points choisis dans plusieurs sous-tracés, une forme ou un masque vectoriel.
-- **Outil Déplacement** — Les pixels déplacés avec une sélection restent entiers, même hors du document, jusqu’à la désélection, un changement d’outil ou Entrée.
-- **Filtres** — Les boîtes de filtre gagnent un aperçu que vous pouvez agrandir et déplacer. Le Flou de tracé accepte jusqu’à 64 tracés, chacun avec sa vitesse et son effilé. Fermer la Galerie de filtres interrompt un long calcul.
-- **Mémoire** — Les masques de fusion et les couches alpha prennent quatre fois moins de place en 8 bits et trois fois moins en 32 bits. Un document de 6000 × 4000 avec dix calques masqués passe de 960 à 241 Mio en 8 bits.
-- **Peinture** — Bords humides, la Gomme en mode Carré et Remplacement de couleur suivent PhotoCraft de plus près. Attribuez des raccourcis pour charger ou nettoyer le Pinceau mélangeur. Maintenez `H` et le bouton de la souris pour voir toute l’image et aller à un autre endroit.
-- **Texte** — Rechercher et remplacer surligne chaque occurrence, part du curseur pendant la saisie et demande quoi faire des calques masqués ou verrouillés.
-- **Couleurs et exportation** — Auto de Niveaux fonctionne maintenant en CMJN et en Lab, une couche à la fois. L’exportation d’un document en Couleurs indexées vers PNG-8 garde sa table des couleurs.
-- **Correction sous Windows** — Les modules externes pouvaient tous échouer d’un lancement à l’autre. La cause, une limite de pile commune à tous les fils de calcul, est corrigée.
+- **Peinture** — L’anneau du pinceau est maintenant le pointeur du système : il suit la souris sans traîner, et le trait prend bien moins de retard sur les grandes images. Préférences › Curseurs permet de choisir le curseur de peinture, son contour et ses couleurs. La corde violette reste cachée tant que vous ne l’activez pas. Si le trait traîne encore trop à votre goût, mettez Lissage à 0 %.
+- **Montage et calques vidéo** — Importez des images, des GIF ou WebP animés ou des TIFF de plusieurs pages, peignez sur chaque image, lisez-les en boucle et exportez une suite PNG. Imagine ne lit pas encore les fichiers vidéo comme le MP4. Un PSD ne garde que l’image actuelle d’un calque vidéo : enregistrez en `.imagine` pour les garder toutes.
+- **Langues** — L’interface existe dans 33 langues de plus. Leur traduction est partielle, et le reste s’affiche en anglais.
+- **Ligne de commande** — `imagine-cli` convertit des fichiers, décrit un document, lance des commandes de menu et joue des actions sur un dossier, sans ouvrir de fenêtre. Voir [le guide](https://github.com/Antidote1911/imagine/blob/v0.39.0/docs/features.fr.md#ligne-de-commande).
+- **Transformation** — Choisissez parmi six méthodes d’interpolation. Une bulle près du pointeur montre la taille, la distance ou l’angle pendant le geste. Déformation rouvre celle déjà appliquée à un objet dynamique. L’aperçu d’un grand calque 8 bits redimensionné est plusieurs fois plus rapide.
+- **Clarté et correction du voile** — Ce nouveau calque de réglage retire ou ajoute du voile, et renforce ou adoucit le contraste local.
+- **Texte** — Le Texte dynamique ajuste chaque ligne à la largeur de son bloc. Les bords du texte sont fondus avec un gamma : un texte existant peut donc changer légèrement d’aspect. Ce réglage se désactive dans Édition › Couleurs.
+- **Fenêtres et onglets** — Glissez un onglet vers un autre cadre ou dans une fenêtre flottante, qui peut en contenir plusieurs. Ajuster à l’écran agrandit aussi les petites images.
+- **Actions** — L’enregistrement couvre aussi Déformation, Déformation de la marionnette, Déformation de perspective, Remplissage d’après le contenu, Sélection rapide, les options de fusion et la transformation des tracés.
+- **Sélections et plumes** — Alt fait passer les lassos de la main levée aux segments droits. La Plume reprend un tracé ouvert. Supprimer l’arrière-plan trouve maintenant le sujet lui-même, sans que l’image quitte votre ordinateur.
+- **Fichiers** — Fichier › Informations a toutes ses pages et garde les données qu’il ne modifie pas. Enregistrer demande avant de remplacer un fichier changé par un autre logiciel.
 
-Si vous utilisez Wayland, sachez que le rangement d’un panneau sur une colonne d’icônes n’a été essayé que sous X11.
+La disposition des panneaux enregistrée revient une fois à celle de départ après cette mise à jour.
 
-Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.38.0/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
+La lecture de PSD animés créés par Photoshop et celle de ces étapes d’action dans Photoshop n’ont pas été essayées.
 
-Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.38.0/todo.md).
+Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.39.0/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
+
+Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.39.0/todo.md).

@@ -21,6 +21,7 @@ La [version stable 0.38.0](https://github.com/Antidote1911/imagine/releases/tag/
 correspond à `73e2b55` et inclut les travaux jusqu’à la série 188.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51163252627)
 a construit, testé et publié les paquets Linux et Windows de cette version.
+La version 0.39.0 est préparée pour les séries 189 à 209.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -39,7 +40,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
       chacune et avaient été tuées.
 
-### Après la version 0.38.0
+### Version 0.39.0
 
 - [x] Peinture, calques et transformations de PhotoCraft jusqu’à `e843793ed8`. Vérifications en série 189.
 
@@ -6316,6 +6317,7 @@ la 0.37.0.
 - Non essayés : PSD animé venant de Photoshop, lecture en vraie session, annulation du Rendu vidéo. Une action ne retient pas le
   chemin du métrage choisi.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (836 essais, séries 208 et 209 ensemble).
+  Vérification mémoire des séries 206 à 209 : passée sans défaut (931 réussis). Paquets Linux et Windows construits.
 
 ### PSD et PSB, ce qui reste
 
