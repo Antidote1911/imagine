@@ -368,6 +368,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Objet dynamique**, le bouton Bibliothèque retrouve les éléments liés à une bibliothèque dans un
   PSD ou PSB. Imagine utilise leur rendu enregistré sans se connecter à la bibliothèque. Le lien est conservé
   lors du réenregistrement en PSD ou PSB tant que les pixels du rendu restent intacts et en place.
+- Un PSD ou PSB garde les objets dynamiques emboîtés jusqu'à 8 niveaux. Au-delà, Enregistrer demande un autre fichier et
+  propose .imagine.
 - Sélection › Rechercher les calques, Isoler les calques.
   Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change, et liste
   aussi les calques créés pendant qu'il agit. Chaque
@@ -477,7 +479,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les 18 calques de réglage (Calque › Nouveau calque de réglage et bouton du panneau Calques),
   avec masque, opacité et mode de fusion ; réglés en direct dans le panneau Propriétés (écrêter au calque, état
   précédent maintenu, valeurs par défaut, visibilité, supprimer) ; enregistrés dans `.imagine`
-- **Clarté et correction du voile** agit sur le contraste local et la brume. **Grain** règle la quantité,
+- **Clarté et correction du voile** a deux curseurs de −100 à +100. La correction du voile retire ou ajoute de la brume
+  par rapport à la couleur la plus claire de l'image ; la clarté renforce ou adoucit le contraste local. Le réglage
+  fonctionne en RVB, niveaux de gris, CMJN et Lab, à 8, 16 et 32 bits. **Grain** règle la quantité,
   la taille et la rugosité. Le motif reste stable au zoom et à la réouverture. Le Pinceau de réglage
   permet de peindre chaque effet sur son masque. Imagine peut aussi rouvrir ces réglages et ceux de
   **Lumière** dans un PSD ou PSB grâce à une extension qui lui est propre. Pour les autres lecteurs,
@@ -983,10 +987,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   bord. En rotation, inclinaison, torsion ou perspective, le lissage reste dans les limites des coins transformés.
   Affichez le point de référence depuis la barre d'options, puis glissez-le ou choisissez une case de la grille ;
   `Alt` + glisser le déplace même masqué. X et Y peuvent être relatifs à ce point.
+  La barre d'options propose Au plus proche, Bilinéaire, Bicubique, Bicubique plus lisse, Bicubique plus net et
+  Bicubique automatique (par défaut). En RVB 32 bits, les trois bicubiques fixes sont grisés.
+  Imagine demande confirmation avant qu'une distorsion change une forme dynamique en tracé normal.
   L’aperçu tient compte des masques déliés du calque et de ses groupes. Les pixels se déplacent sous le masque
   fixe, avec les mêmes effets, réglages et écrêtages que dans le document.
 - Pendant la Transformation manuelle d'un calque de pixels ou d'un objet dynamique, L, H, X et Y du panneau Propriétés
-  suivent la boîte.
+  suivent la boîte. Avec plusieurs calques ou un groupe, ils donnent le cadre de leurs calques tels que la boîte les place.
 - En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
   les réglages quand la fenêtre est étroite.
 - Si vous transformez un groupe, ses calques et ses masques liés se déplacent ensemble, y compris dans
@@ -1823,7 +1830,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
   repères du plan de travail sélectionné
 - **Fichier › Exportation › Tables de correspondance des couleurs** demande un arrière-plan et au
-  moins un calque de réglage. Cochez un ou plusieurs formats (3DL, CUBE, CSP ou Profil ICC) et
+  moins un calque de réglage. Un calque Clarté et correction du voile doit d'abord être masqué : une table ne peut pas
+  contenir un réglage qui lit les pixels voisins. Cochez un ou plusieurs formats (3DL, CUBE, CSP ou Profil ICC) et
   donnez un nom commun aux fichiers. Imagine demande confirmation avant de remplacer les fichiers existants.
   - En RVB, **Tous les calques visibles** remplace l’arrière-plan par une grille de couleurs pour
     le calcul. Les pixels, les groupes et les masques influencent le résultat à chaque point de la

@@ -433,7 +433,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - All 18 adjustment layers (Layer › New Adjustment Layer and the Layers panel button), with mask,
   opacity and blend mode; edited live in the Properties panel (clip to layer, hold for previous state, reset, visibility,
   delete); saved in `.imagine`
-- **Clarity and Dehaze** controls local contrast and haze. **Grain** controls amount, size and
+- **Clarity and Dehaze** has two sliders from −100 to +100. Dehaze removes or adds haze against the brightest color of
+  the image; Clarity strengthens or softens local contrast. It works in RGB, Grayscale, CMYK and Lab, at 8, 16 and
+  32 bits. **Grain** controls amount, size and
   roughness. The pattern stays in place when zooming or reopening a document. Paint either effect
   on its mask with the Adjustment Brush. Imagine can also reopen these settings and **Light** in PSD
   and PSB files using its own extension. Include the composite image for other readers.
@@ -521,6 +523,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   on the visible part of the canvas. Otherwise they use the canvas center. For Place Embedded, a
   hard-edged rectangular selection takes priority. Placing the image clears the selection and Undo
   restores it.
+- A PSD or PSB keeps smart objects nested up to 8 deep. Deeper, Save asks for another file and proposes .imagine.
 - In Properties › Smart Object, choose Nearest Neighbor, Bilinear or Bicubic under Interpolation.
   Each change renders the placement from the original contents and can be undone in one step.
 - Smart Filters: a Filter menu command or an Image › Adjustments command (all but HDR Toning and Match Color) applied
@@ -895,10 +898,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat and arbitrary image rotation.
   Show the reference point from the options bar, then drag it or pick a spot on the grid; `Alt`-drag moves it even
   when hidden. X and Y can be relative to that point.
+  Pick Nearest Neighbor, Bilinear, Bicubic, Bicubic Smoother, Bicubic Sharper or Bicubic Automatic (the default) on the
+  options bar. 32-bit RGB documents dim the three fixed bicubics.
+  Imagine asks before a distortion turns a live shape into a regular path.
   Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective
   transforms keep the image within the bounds of its transformed corners. The preview keeps unlinked layer and
   group masks in place as pixels move underneath, including layer effects, adjustments and clipping masks.
 - While you transform a pixel layer or a smart object, W, H, X and Y in the Properties panel follow the box.
+  For several layers or a group, they give the bounds of their layers as the box places them.
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves
@@ -1663,6 +1670,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
 - **File › Export › Color Lookup Tables** requires a background and at least one adjustment layer.
+  A Clarity and Dehaze layer must be hidden first: a table cannot hold an adjustment that reads neighboring pixels.
   Select one or more formats (3DL, CUBE, CSP or ICC Profile) and enter a shared file name.
   Imagine asks before replacing existing files.
   - In RGB, **All Visible Layers** replaces the background with a color grid during export.

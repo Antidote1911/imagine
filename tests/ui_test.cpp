@@ -11230,9 +11230,19 @@ private slots:
         // « Rattraper en fin de trait » : la fin va jusqu'au pointeur
         b.smoothing = {.enabled = true, .amount = 0.5f, .catchUpOnEnd = true};
         stroke();
-        QVERIFY(alpha(358) > 0);
+        QTRY_VERIFY(alpha(358) > 0); // 8 ms plus tard au plus, si la fin vient d'être refaite
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
         QVERIFY(alpha(358) > 0);
+        canvas->session()->undo();
+        // Le pointeur s'arrête juste après une mise à jour, sans rattrapage : la fin le rejoint quand même
+        b.smoothing = {.enabled = true, .amount = 0.5f, .catchUp = false, .catchUpOnEnd = true};
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(40));
+        QTest::qWait(20);
+        QTest::mouseMove(canvas, at(200));
+        QTest::mouseMove(canvas, at(280));
+        QTest::mouseMove(canvas, at(360));
+        QTRY_VERIFY(alpha(358) > 0);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
         canvas->session()->undo();
         // Sinon le pinceau reste en retard, et relâcher n'ajoute rien
         b.smoothing = {.enabled = true, .amount = 0.5f, .catchUp = false};

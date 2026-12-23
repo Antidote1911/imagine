@@ -348,6 +348,11 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         hoverClock_.start();
         emit hoverChanged(toDoc(unrotate(hoverAt_)));
     });
+    tailTimer_.setSingleShot(true);
+    tailTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&tailTimer_, &QTimer::timeout, this, [this] {
+        if (drag_ == Drag::Paint && smoother_) showTail();
+    });
     // Rattrapage du trait : le pointeur arrêté, le pinceau continue d'avancer avec le temps
     smoothTimer_.setInterval(16);
     connect(&smoothTimer_, &QTimer::timeout, this, [this] {
@@ -3984,6 +3989,7 @@ void CanvasWidget::dropTail()
 
 void CanvasWidget::showTail()
 {
+    tailTimer_.stop();
     dropTail();
     // La Densité, la Goutte d'eau et les autres retouches n'en montrent pas, comme dans PhotoCraft
     if (!stroke_ || !smoother_ || mixer_ || retouch_ || art_ || heal_) return;
@@ -4039,6 +4045,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
     for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
     // Entre deux pas, la fin ne suit le pointeur qu'avec « Rattraper en fin de trait » : inutile de la refaire à 1000 Hz
     if (!out.empty() || (settled && smoother_->waiting()) || (cfg.catchUpOnEnd && (!tailClock_.isValid() || tailClock_.elapsed() >= 8))) showTail();
+    else if (cfg.catchUpOnEnd && !tailTimer_.isActive()) tailTimer_.start(static_cast<int>(std::max<qint64>(1, 8 - tailClock_.elapsed())));
     // Le pointeur peut s'arrêter : le pinceau continue de le rattraper
     if (smoother_->waiting() && !smoothTimer_.isActive()) smoothTimer_.start();
     if (cfg.pulledString || smoother_->smoother().string()) update(); // la corde suit le pointeur

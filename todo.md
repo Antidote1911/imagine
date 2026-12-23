@@ -1051,7 +1051,8 @@ est terminée. Les écarts qui restent sont en section 7.
       insérée ». Les noms français des styles sont à vérifier sur Photoshop. Un calque de texte ne se déforme
       pas (Photoshop passe par Déformer le texte)
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
-      un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
+      un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. Six méthodes d’interpolation, série 192 ; la
+      préférence Interpolation de l’image reste grisée. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
       calques en mode Normal ; un groupe dont le contenu se fond dans les calques de dessous se montre à sa place (série 189). Annuler (Ctrl+Z) abandonne la transformation en dehors des pas de grille et de boîte. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
       l'applique sans demander, comme PhotoCraft
 
@@ -5997,6 +5998,31 @@ la 0.37.0.
 - Non essayés : Alt + glisser d’une étiquette de plan, Tous les calques rejoué par une action, Remplir avec motif ou
   historique hors RVB, filtre Sélectionné dans un cadre. Rien vérifié à l’écran.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire avec la série suivante.
+
+**Série 192.** Changements de PhotoCraft jusqu’à `3f5427fccd` : transformation, réglage Clarté et correction du voile.
+
+- Transformation manuelle : six méthodes d’interpolation, Bicubique automatique au départ ; plus lisse, plus net et
+  automatique donnent les valeurs de pixels des essais de PhotoCraft (#15898). En RVB 32 bits, les trois bicubiques fixes
+  sont grisés.
+- Question avant qu’une distorsion change une forme dynamique en tracé (#25350). Déformation : Échap désarme d’abord un
+  fractionnement (#27832), une ancre choisie à un croisement retire ses deux lignes (#27818).
+- Propriétés : cadre de plusieurs calques ou d’un groupe pendant la transformation (#19064). Recadrage en perspective :
+  ordre des boutons de l’invite (#14965, #21052).
+- Clarté et correction du voile : rendu mesuré de PhotoCraft à la place du développement Camera Raw, par tuiles sans
+  couture, en RVB, gris, CMJN et Lab, à 8, 16 et 32 bits ; refusé dans les tables de correspondance (#22746).
+- PSD : objets dynamiques lus et écrits jusqu’à 8 niveaux ; au-delà, l’enregistrement n’est qu’une copie.
+- Lissage : quand le pointeur s’arrêtait juste après une mise à jour, la fin provisoire du trait pouvait ne pas le
+  rejoindre ; elle est refaite 8 ms plus tard au plus. L’essai `smoothedStrokeTail`, sensible à la charge, est corrigé.
+- Temps d’un pas d’aperçu de transformation sur 6000 × 4000 (machine chargée, à 15 % près) : le nouveau réglage de départ
+  coûte 15 à 70 % de plus que Bicubique sur une boîte mise à l’échelle (90 % : 163 à 191 ms ; 150 × 70 % : 103 à 173 ms),
+  rien sur un déplacement. Clarté : environ 1 s pour un rendu entier.
+- Écarts qui restent : préférence Interpolation de l’image grisée ; la méthode d’un objet dynamique n’est pas changée par
+  une transformation ; Propriétés avec plusieurs calques et une sélection garde les valeurs d’avant. Clarté : le calque
+  est gardé dans un PSD (bloc privé), alors que PhotoCraft impose une copie ; ni plafond de marge à 512 px, ni image
+  réduite au-delà de 16 mégapixels ; proposé dans tous les cas par le Pinceau de réglage.
+- Non essayés : l’application à l’écran, les nouvelles méthodes avec un masque seul, Transformer à nouveau et les actions,
+  Correction du voile dans un objet dynamique. `craft-libs` non lu.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire.
 
 ### PSD et PSB, ce qui reste
 
