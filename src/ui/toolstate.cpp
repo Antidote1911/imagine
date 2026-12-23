@@ -152,6 +152,42 @@ int adjustmentBrushEntryOf(img::Adjustment::Kind kind)
     return -1;
 }
 
+bool adjustmentBrushOffered(const AdjustmentBrushEntry& entry, const img::PixelFormat& f)
+{
+    using K = img::Adjustment::Kind;
+    using enum img::ColorMode;
+    if (!entry.kind) return false;
+    const K kind = *entry.kind;
+    const bool real = f.sample == img::SampleType::F32;
+    if (kind == K::Vibrance && ((f.mode == Rgb && real) || f.mode == Grayscale || f.mode == Cmyk || f.mode == Lab)) return false;
+    if (real && (kind == K::Invert || kind == K::Posterize || kind == K::Threshold || kind == K::GradientMap)) return false;
+    switch (f.mode) {
+    case Grayscale:
+        return kind != K::Grain && kind != K::HueSaturation && kind != K::ColorBalance && kind != K::BlackWhite && kind != K::PhotoFilter &&
+               kind != K::ChannelMixer && kind != K::ColorLookup && kind != K::SelectiveColor;
+    case Cmyk: return kind != K::Exposure && kind != K::BlackWhite;
+    case Lab: return kind != K::Exposure && kind != K::BlackWhite && kind != K::ChannelMixer && kind != K::SelectiveColor;
+    default: return true;
+    }
+}
+
+bool adjustmentBrushUnavailable(const AdjustmentBrushEntry& entry, const img::PixelFormat& f)
+{
+    using K = img::Adjustment::Kind;
+    if (!entry.kind || adjustmentBrushOffered(entry, f)) return false;
+    if (f.mode == img::ColorMode::Grayscale) return *entry.kind == K::Vibrance || *entry.kind == K::Grain;
+    return *entry.kind == K::Vibrance && f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32;
+}
+
+int adjustmentBrushEntryIn(int entry, const img::PixelFormat& f)
+{
+    const auto& e = adjustmentBrushEntries();
+    if (entry >= 0 && entry < static_cast<int>(e.size()) && adjustmentBrushOffered(e[static_cast<size_t>(entry)], f)) return entry;
+    for (size_t i = 0; i < e.size(); ++i)
+        if (adjustmentBrushOffered(e[i], f)) return static_cast<int>(i);
+    return entry;
+}
+
 bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
 {
     const uint64_t uid = active ? active->uid : 0;

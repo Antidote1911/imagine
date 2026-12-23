@@ -3555,6 +3555,14 @@
         <source>Transformation manuelle</source>
         <translation>Free Transform</translation>
     </message>
+    <message>
+        <source>Impossible de terminer votre requête, car l&apos;outil ne fonctionne pas avec les images en couleurs indexées. Convertissez l&apos;image en mode RVB ou dans un autre mode pris en charge avant de l&apos;utiliser.</source>
+        <translation>Could not complete your request because the tool does not work with Indexed Color images. Please convert the image to RGB or another supported mode before using.</translation>
+    </message>
+    <message>
+        <source>Impossible de terminer votre requête, car le type de réglage sélectionné pour l&apos;outil n&apos;est pas disponible dans le mode d&apos;image actuel.</source>
+        <translation>Could not complete your request because the tool has an unavailable adjustment type selected for the current image mode.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

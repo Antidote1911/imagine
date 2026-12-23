@@ -3148,6 +3148,19 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             }
             return;
         }
+        // Couleurs indexées : l'outil refuse. Un réglage devenu indisponible dans ce mode reste choisi et refuse aussi,
+        // sans calque ni état d'historique (PhotoCraft #25443)
+        if (session_->doc().color.format.mode == img::ColorMode::Indexed) {
+            emit refused(tr("Impossible de terminer votre requête, car l'outil ne fonctionne pas avec les images en couleurs indexées. Convertissez "
+                            "l'image en mode RVB ou dans un autre mode pris en charge avant de l'utiliser."));
+            return;
+        }
+        if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
+        if (const auto& entries = adjustmentBrushEntries(); tools_->adjustmentBrush.entry >= 0 && tools_->adjustmentBrush.entry < static_cast<int>(entries.size()) &&
+                                                            adjustmentBrushUnavailable(entries[static_cast<size_t>(tools_->adjustmentBrush.entry)], session_->doc().color.format)) {
+            emit refused(tr("Impossible de terminer votre requête, car le type de réglage sélectionné pour l'outil n'est pas disponible dans le mode d'image actuel."));
+            return;
+        }
         if (tools_->adjustmentBrush.chooseObject) {
             objStart_ = objEnd_ = toDoc(pos);
             drag_ = Drag::AdjustObject;
@@ -3747,8 +3760,10 @@ bool CanvasWidget::adjustmentBrushPrepare()
     auto& ab = tools_->adjustmentBrush;
     if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
     const auto& entries = adjustmentBrushEntries();
-    if (ab.entry < 0 || ab.entry >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(ab.entry)].kind) return false;
-    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(ab.entry)];
+    // Un choix grisé dans ce mode reste le choix : le trait prend la première entrée proposée (PhotoCraft, offered_kind)
+    const int used = adjustmentBrushEntryIn(ab.entry, session_->doc().color.format);
+    if (used < 0 || used >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(used)].kind) return false;
+    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(used)];
     // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop)
     tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
     tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
@@ -3772,8 +3787,9 @@ void CanvasWidget::finishAdjustObject()
     auto& ab = tools_->adjustmentBrush;
     if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
     const auto& entries = adjustmentBrushEntries();
-    if (ab.entry < 0 || ab.entry >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(ab.entry)].kind) return;
-    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(ab.entry)];
+    const int used = adjustmentBrushEntryIn(ab.entry, session_->doc().color.format);
+    if (used < 0 || used >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(used)].kind) return;
+    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(used)];
     // Un clic (moins de 2 pixels dans un sens) cherche l'objet sous le point, un rectangle celui qu'il contient
     const QRectF r = QRectF(objStart_, objEnd_).normalized();
     const bool rect = r.width() >= 2 && r.height() >= 2;

@@ -39449,6 +39449,163 @@ private slots:
         }
     }
 
+    // Pinceau de réglage : les réglages que le mode de l'image n'a pas sont grisés (relevés de PhotoCraft)
+    void adjustmentBrushModes()
+    {
+        using K = img::Adjustment::Kind;
+        using M = img::ColorMode;
+        using D = img::SampleType;
+        // La règle, entrée par entrée
+        const auto greyed = [](img::PixelFormat f) {
+            QStringList out;
+            for (const AdjustmentBrushEntry& e : adjustmentBrushEntries())
+                if (!adjustmentBrushOffered(e, f)) out << QString::fromUtf8(e.label);
+            return out;
+        };
+        const QStringList gray{QStringLiteral("Couleur et vibrance"), QStringLiteral("Grain"), QStringLiteral("Teinte/Saturation"), QStringLiteral("Balance des couleurs"),
+                               QStringLiteral("Noir et blanc"), QStringLiteral("Filtre photo"), QStringLiteral("Mélangeur de couches"),
+                               QStringLiteral("Correspondance de couleurs"), QStringLiteral("Correction sélective")};
+        const QStringList real{QStringLiteral("Négatif"), QStringLiteral("Isohélie"), QStringLiteral("Seuil"), QStringLiteral("Courbe de transfert de dégradé")};
+        const QStringList cmyk{QStringLiteral("Couleur et vibrance"), QStringLiteral("Exposition"), QStringLiteral("Noir et blanc")};
+        const QStringList lab{QStringLiteral("Couleur et vibrance"), QStringLiteral("Exposition"), QStringLiteral("Noir et blanc"), QStringLiteral("Mélangeur de couches"),
+                              QStringLiteral("Correction sélective")};
+        QCOMPARE(greyed({}), QStringList());
+        QCOMPARE(greyed({M::Rgb, D::U16}), QStringList());
+        QCOMPARE(greyed({M::Rgb, D::F32}), QStringList{QStringLiteral("Couleur et vibrance")} + real);
+        QCOMPARE(greyed({M::Grayscale}), gray);
+        QCOMPARE(greyed({M::Grayscale, D::U16}), gray);
+        QCOMPARE(greyed({M::Grayscale, D::F32}), gray + real);
+        QCOMPARE(greyed({M::Cmyk}), cmyk);
+        QCOMPARE(greyed({M::Lab, D::U16}), lab);
+        // Les modes non relevés ne grisent rien de plus, même en 32 bits pour Couleur et vibrance
+        for (M mode : {M::Bitmap, M::Indexed, M::Duotone, M::Multichannel}) QCOMPARE(greyed({mode}), QStringList());
+        QCOMPARE(greyed({M::Multichannel, D::F32}), real);
+        const auto& entries = adjustmentBrushEntries();
+        const int vibrance = adjustmentBrushEntryOf(K::Vibrance), grain = adjustmentBrushEntryOf(K::Grain), exposure = adjustmentBrushEntryOf(K::Exposure);
+        // Le choix grisé : la première entrée proposée sert à sa place, sauf les trois cas où l'outil refuse
+        QCOMPARE(adjustmentBrushEntryIn(exposure, {M::Cmyk}), 0);
+        QCOMPARE(adjustmentBrushEntryIn(exposure, {}), exposure);
+        QVERIFY(adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Grayscale}) && adjustmentBrushUnavailable(entries[size_t(grain)], {M::Grayscale}) &&
+                adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Rgb, D::F32}));
+        QVERIFY(!adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Cmyk}) && !adjustmentBrushUnavailable(entries[size_t(vibrance)], {}) &&
+                !adjustmentBrushUnavailable(entries[size_t(exposure)], {M::Cmyk}));
+
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setTool(Tool::AdjustmentBrush);
+        w.tools().adjustmentBrush.brush = {.size = 20, .hardness = 1};
+        w.tools().adjustmentBrush.brush.smoothing.amount = 0;
+        auto* kind = w.findChild<QComboBox*>(QStringLiteral("adjustmentBrushKind"));
+        auto* model = kind ? qobject_cast<QStandardItemModel*>(kind->model()) : nullptr;
+        QVERIFY(model);
+        const auto shownGreyed = [&] {
+            QStringList out;
+            for (int i = 0; i < kind->count(); ++i)
+                if (kind->itemData(i).isValid() && !model->item(i)->isEnabled()) out << kind->itemText(i);
+            return out;
+        };
+        const auto document = [&](img::PixelFormat f) {
+            CanvasWidget* canvas = w.newDocument(160, 80, true);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            d.layer(0).pixels.fillRect({0, 0, 160, 80}, {170, 150, 120, 255});
+            if (f.mode != M::Rgb) img::convertMode(d, f.mode, false, "Fond");
+            if (f.sample != D::U8) img::convertDepth(d, f.sample, false, "Fond", "Fond");
+            s->notifyPixels(QRect(0, 0, 160, 80));
+            s->commit(QStringLiteral("Mode"));
+            return canvas;
+        };
+        const auto click = [&](CanvasWidget* canvas) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30, 40}).toPoint()); };
+        const auto choose = [&](const QString& label) {
+            const int row = kind->findText(label);
+            QVERIFY(row >= 0 && model->item(row)->isEnabled());
+            kind->setCurrentIndex(row);
+        };
+        // Sans grisé en RVB 8 bits ; la liste suit le document actif
+        CanvasWidget* rgb = document({});
+        QTRY_VERIFY(rgb->width() > 50);
+        QTabWidget* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
+        QVERIFY(tabs);
+        QTRY_COMPARE(shownGreyed(), QStringList());
+        choose(QStringLiteral("Exposition"));
+        QCOMPARE(w.tools().adjustmentBrush.entry, exposure);
+        // CMJN : Exposition est grisée. La liste montre la première entrée proposée, le choix reste, et le trait fait un
+        // calque de cette entrée
+        CanvasWidget* canvas = document({M::Cmyk});
+        QTRY_VERIFY(canvas->width() > 50);
+        QTRY_COMPARE(shownGreyed(), cmyk);
+        QCOMPARE(kind->currentText(), QStringLiteral("Lumière"));
+        QCOMPARE(w.tools().adjustmentBrush.entry, exposure);
+        // La barre des tâches contextuelle, refaite à chaque document, montre la même entrée
+        const auto local = [&] {
+            auto* box = w.taskBar()->findChild<QComboBox*>("adjustmentTaskKind");
+            return box ? box->currentText() : QString();
+        };
+        QTRY_COMPARE(local(), QStringLiteral("Lumière"));
+        click(canvas);
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(canvas->session()->doc().layerCount(), 2);
+        QCOMPARE(canvas->session()->doc().activeLayer()->name, std::string("Lumière 1"));
+        QVERIFY(canvas->session()->doc().activeLayer()->adjustment->kind == K::BrightnessContrast);
+        // Lab et niveaux de gris 32 bits : leurs entrées
+        canvas = document({M::Lab});
+        QTRY_COMPARE(shownGreyed(), lab);
+        canvas = document({M::Grayscale, D::F32});
+        QTRY_COMPARE(shownGreyed(), gray + real);
+        // Les trois cas relevés où le choix reste affiché, grisé, et où l'outil refuse : ni calque ni état d'historique
+        struct Case {
+            int entry;
+            img::PixelFormat format;
+            const char* label;
+        };
+        for (const Case& c : {Case{vibrance, {M::Rgb, D::F32}, "Couleur et vibrance"}, Case{vibrance, {M::Grayscale}, "Couleur et vibrance"}, Case{grain, {M::Grayscale}, "Grain"}}) {
+            tabs->setCurrentIndex(0);
+            QTRY_COMPARE(w.currentCanvas(), rgb);
+            QTRY_COMPARE(shownGreyed(), QStringList());
+            choose(QString::fromUtf8(c.label));
+            QCOMPARE(w.tools().adjustmentBrush.entry, c.entry);
+            canvas = document(c.format);
+            QTRY_VERIFY(!shownGreyed().isEmpty());
+            QCOMPARE(kind->currentText(), QString::fromUtf8(c.label));
+            QVERIFY(!model->item(kind->currentIndex())->isEnabled());
+            QTRY_COMPARE(local(), QString::fromUtf8(c.label));
+            Session* s = canvas->session();
+            const int states = s->history().index();
+            click(canvas);
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            QCOMPARE(box->text(), QStringLiteral("Impossible de terminer votre requête, car le type de réglage sélectionné pour l'outil n'est pas disponible dans le mode d'image actuel."));
+            box->accept();
+            QCOMPARE(s->doc().layerCount(), 1);
+            QCOMPARE(s->history().index(), states);
+            QVERIFY(!canvas->isStroking());
+            // Un autre réglage, proposé, peint
+            choose(QStringLiteral("Courbes"));
+            click(canvas);
+            QVERIFY(!QApplication::activeModalWidget());
+            QCOMPARE(s->doc().layerCount(), 2);
+            QCOMPARE(s->doc().activeLayer()->name, std::string("Courbes 1"));
+        }
+        // Couleurs indexées : la liste est celle du RVB, et l'outil refuse
+        tabs->setCurrentIndex(0);
+        QTRY_COMPARE(w.currentCanvas(), rgb);
+        QTRY_COMPARE(shownGreyed(), QStringList());
+        rgb->session()->doc().color.format.mode = M::Indexed;
+        const int states = rgb->session()->history().index();
+        click(rgb);
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(box && box->text().contains(QStringLiteral("couleurs indexées")));
+        box->accept();
+        QCOMPARE(rgb->session()->doc().layerCount(), 1);
+        QCOMPARE(rgb->session()->history().index(), states);
+        rgb->session()->doc().color.format.mode = M::Rgb;
+        click(rgb);
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(rgb->session()->doc().activeLayer()->name, std::string("Courbes 1"));
+    }
+
     void puppetWarp()
     {
         QSettings().remove(QStringLiteral("puppet"));

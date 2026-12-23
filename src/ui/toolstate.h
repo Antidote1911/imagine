@@ -99,6 +99,16 @@ img::Adjustment adjustmentBrushLayer(const AdjustmentBrushEntry& entry, const im
 bool adjustmentBrushPaints(const AdjustmentBrushEntry& entry, const img::Layer* active);
 // Rang de l'entrée d'un réglage, ou -1
 int adjustmentBrushEntryOf(img::Adjustment::Kind kind);
+// L'entrée est-elle proposée (non grisée) dans un document de format f ? Relevés de PhotoCraft (enabled_in) : Couleur et
+// vibrance hors du RVB 8 et 16 bits, les réglages de couleur en niveaux de gris, ceux que le CMJN et le Lab n'ont pas, et en
+// 32 bits les quatre derniers. Bitmap, Couleurs indexées, Bichromie et Multicouche ne grisent rien de plus.
+bool adjustmentBrushOffered(const AdjustmentBrushEntry& entry, const img::PixelFormat& f);
+// Le choix reste affiché bien que grisé, et l'outil refuse de peindre : Couleur et vibrance ou Grain en niveaux de gris,
+// Couleur et vibrance en RVB 32 bits (PhotoCraft #25443)
+bool adjustmentBrushUnavailable(const AdjustmentBrushEntry& entry, const img::PixelFormat& f);
+// Rang de l'entrée dont l'outil se sert dans un document de format f : le choix s'il est proposé, sinon la première entrée
+// proposée (le choix, lui, reste)
+int adjustmentBrushEntryIn(int entry, const img::PixelFormat& f);
 // Un calque de réglage de la liste devenu actif y choisit son réglage, une fois par calque (règle de PhotoCraft) ;
 // rend vrai si l'entrée a changé
 struct ToolState;

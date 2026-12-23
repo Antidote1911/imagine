@@ -5163,6 +5163,28 @@ void OptionsBar::showArtHistoryMode()
     box->setCurrentIndex(row > 0 && model && model->item(row)->isEnabled() ? row : 0);
 }
 
+// Liste « Réglage » : les entrées que le mode du document n'a pas sont grisées. Un choix grisé reste le choix : la liste
+// montre la première entrée proposée, ou le choix lui-même quand l'outil refuse de peindre avec (PhotoCraft #25443).
+// Sans document, comme en RVB 8 bits.
+void OptionsBar::showAdjustmentBrushKinds()
+{
+    if (!adjBrushKind_) return;
+    const QSignalBlocker block(adjBrushKind_);
+    const img::PixelFormat f = documentTarget_ ? documentTarget_->doc().color.format : img::PixelFormat{};
+    const auto& entries = adjustmentBrushEntries();
+    if (auto* model = qobject_cast<QStandardItemModel*>(adjBrushKind_->model()))
+        for (int i = 0; i < model->rowCount(); ++i) {
+            const QVariant entry = adjBrushKind_->itemData(i);
+            if (entry.isValid()) model->item(i)->setEnabled(adjustmentBrushOffered(entries[static_cast<size_t>(entry.toInt())], f));
+        }
+    const int stored = tools_->adjustmentBrush.entry;
+    const bool kept = stored >= 0 && stored < static_cast<int>(entries.size()) && adjustmentBrushUnavailable(entries[static_cast<size_t>(stored)], f);
+    const int row = adjBrushKind_->findData(kept ? stored : adjustmentBrushEntryIn(stored, f));
+    if (row == adjBrushKind_->currentIndex()) return;
+    adjBrushKind_->setCurrentIndex(row);
+    emit adjustmentBrushRefreshed(); // la barre des tâches contextuelle montre la même entrée
+}
+
 bool OptionsBar::updateDocumentUnits()
 {
     const auto* session = documentTarget_.data();
@@ -5180,6 +5202,7 @@ void OptionsBar::setDocumentTarget(Session* session)
     documentTarget_ = session;
     if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
     showArtHistoryMode();
+    showAdjustmentBrushKinds();
     if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
 }
 
@@ -5502,7 +5525,7 @@ void OptionsBar::refresh()
         const auto& ab = tools_->adjustmentBrush;
         const QSignalBlocker b1(adjBrushKind_), b2(adjBrushSize_), b3(adjBrushHardness_), b4(adjBrushPressureSize_), b5(adjBrushChoose_),
             b6(adjBrushOverlay_), b7(adjBrushOpacity_), b8(adjBrushFlow_), b9(adjBrushOps_[0]), b10(adjBrushOps_[1]);
-        adjBrushKind_->setCurrentIndex(adjBrushKind_->findData(ab.entry));
+        showAdjustmentBrushKinds();
         adjBrushOps_[0]->setChecked(ab.subtract);
         adjBrushOps_[1]->setChecked(!ab.subtract);
         adjBrushSize_->setValue(static_cast<int>(std::lround(ab.brush.size)));
