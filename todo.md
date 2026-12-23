@@ -6434,6 +6434,8 @@ la 0.37.0.
 - Un document 0.40.0 ou plus ancien relit ses filtres comme avant. L'inverse n'est pas vrai : la 0.40.0 ne sait pas relire un
   filtre dynamique Camera Raw enregistré en ProPhoto, en Adobe RVB ou en sRVB linéaire par cette version.
 - `tests/ui_test.cpp` est compilé sans optimisation : 46 s au lieu de 187 s.
+- Contrôle : suite complète sans échec (892 essais d'interface et `core_test`) ; les quatre essais Camera Raw passent aussi sous
+  AddressSanitizer.
 
 ### PSD et PSB, ce qui reste
 
