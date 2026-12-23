@@ -9,7 +9,11 @@ namespace img
 struct TiffLayers {
     std::vector<uint8_t> resources, layers;
 };
-bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers);
+// page : une position donnée par tiffPages ; 0 : la première image en pleine résolution
+bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers, uint64_t page = 0);
+// Les pages d'un TIFF, dans l'ordre : sa suite principale sans les vignettes, copies réduites ni masques. complete : faux si
+// la suite est abîmée, tourne en rond ou dépasse 10 000 répertoires
+std::vector<uint64_t> tiffPages(const std::vector<uint8_t>& file, bool& complete);
 std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout = {}, std::string* error = nullptr);
 bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& out, std::string& error, std::vector<std::string>& warnings, const std::string& xmp = {});
 // Convertit en place une copie de travail. En cas d'échec, abandonner cette copie.

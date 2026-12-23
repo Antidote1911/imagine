@@ -81,6 +81,7 @@ class QMenu;
 class QMenuBar;
 class TitleBar;
 class NotesPanel;
+class TimelinePanel;
 class LayerCompsPanel;
 class ActionsPanel;
 struct BatchSettings;
@@ -515,6 +516,13 @@ public:
     // Fichier › Importation › Images vidéo dans des calques… (PhotoCraft) : les images d'un dossier (dans l'ordre des
     // noms ; les images d'un GIF ou d'un WebP animé, les pages d'un TIFF) en calques du document actif
     bool videoFramesToLayers(const QString& dir = {});
+    // Calque › Calques vidéo (videolayers.cpp) ; path : un fichier d'image ou un dossier d'images, demandé s'il est vide
+    bool newVideoLayerFromFile(const QString& path = {});
+    bool replaceFootage(const QString& path = {});
+    bool reloadVideoFrame();
+    void rasterizeVideo();
+    // Fichier › Exportation › Rendu vidéo… : une suite PNG dans dir ; rend le nombre d'images écrites
+    int renderVideo(const QString& dir = {});
     // Fichier › Générer › Fichiers d'image (PhotoCraft) : les fichiers que nomment les calques, écrits dans dir
     // (« <document>-assets » à côté du fichier) ; errors : un message par fichier refusé. Rend les fichiers écrits.
     QStringList generateImageAssets(Session* s, const QString& dir, QStringList* errors = nullptr);
@@ -659,6 +667,14 @@ private:
     ViewExtras viewExtras_;
     bool showTargetPath_ = true; // Affichage › Afficher › Tracé cible
     NotesPanel* notesPanel_ = nullptr;
+    TimelinePanel* timelinePanel_ = nullptr;
+    bool loadFootage(Session* s, const QString& path, const QString& title, img::Footage& out);
+    void footageWarnings(const img::Footage& footage, const QString& title);
+    bool editVideo(const QString& label, const std::function<std::string(img::Document&)>& change);
+    void videoCommand(const QString& label, img::VideoCommand command);
+    void interpretFootageDialog();
+    bool convertVideoForTransform();
+    bool videoTransformHeld(const Session* s) const;
     LayerCompsPanel* layerCompsPanel_ = nullptr;
     ActionsPanel* actionsPanel_ = nullptr;
     TextStylesPanel *characterStylesPanel_ = nullptr, *paragraphStylesPanel_ = nullptr;

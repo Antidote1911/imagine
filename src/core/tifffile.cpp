@@ -12,6 +12,7 @@
 #include <cstring>
 #include <utility>
 #include <map>
+#include <unordered_set>
 
 namespace img {
 
@@ -269,7 +270,27 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
     return decodeTiff(file, out, error, nullptr);
 }
 
-bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers)
+std::vector<uint64_t> tiffPages(const std::vector<uint8_t>& file, bool& complete)
+{
+    std::vector<uint64_t> pages;
+    complete = true;
+    if (!isTiff(file)) return pages;
+    Reader r{file, file[0] == 'M', false, {}};
+    r.bigTiff = r.uint(2, 2) == 43;
+    std::unordered_set<uint64_t> seen;
+    for (uint64_t at = r.bigTiff ? r.uint(8, 8) : r.uint(4, 4); at;) {
+        const uint64_t next = seen.size() < 10'000 && seen.insert(at).second ? r.directory(at) : ~0ull;
+        if (next == ~0ull) {
+            complete = false;
+            break;
+        }
+        if (!(static_cast<int>(r.value(254)) & 5) && static_cast<int>(r.value(255)) != 2) pages.push_back(at);
+        at = next;
+    }
+    return pages;
+}
+
+bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers, uint64_t page)
 {
     const auto fail = [&error](std::string why) {
         error = std::move(why);
@@ -295,6 +316,10 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
             if (!next || pages > 1000) break;
         }
         at = next;
+    }
+    if (page) {
+        chosen = page;
+        pages = 1;
     }
     if (!chosen) return fail(translate("core", "Le fichier TIFF ne contient aucune image lisible."));
     r.directory(chosen);

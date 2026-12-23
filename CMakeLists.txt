@@ -476,6 +476,8 @@ add_library(imagine_ui STATIC
     src/ui/pathdialogs.h src/ui/pathdialogs.cpp
     src/ui/pathstroke.cpp
     src/ui/notespanel.h src/ui/notespanel.cpp
+    src/ui/footage.h src/ui/footage.cpp src/ui/videolayers.cpp
+    src/ui/timelinepanel.h src/ui/timelinepanel.cpp
     src/ui/navigatorpanel.h src/ui/navigatorpanel.cpp
     src/ui/histogrampanel.h src/ui/histogrampanel.cpp
     src/ui/gradienttaskbar.h src/ui/gradienttaskbar.cpp

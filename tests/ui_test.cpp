@@ -125,6 +125,9 @@
 #include "kys.h"
 #include "stylepicker.h"
 #include "notespanel.h"
+#include "timelinepanel.h"
+#include "footage.h"
+#include "core/livegradient.h"
 #include "pathspanel.h"
 #include "shapepicker.h"
 #include <QPlainTextEdit>
@@ -59309,6 +59312,537 @@ private slots:
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
         });
         QVERIFY(!w.videoFramesToLayers(empty.path()));
+    }
+
+    // ---- Montage et calques vidéo (PhotoCraft timeline_ui, video_cmds)
+    static bool writeFile(const QString& path, const QByteArray& data)
+    {
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+    }
+    // Rouge, vert, bleu en 4 × 4 : un GIF à 40 ms par image, un TIFF de trois pages
+    static QByteArray footageGif()
+    {
+        return QByteArray::fromBase64("R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQEBAAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQEBAAAACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQEBAAAACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7");
+    }
+    static QByteArray footageTiff()
+    {
+        return QByteArray::fromBase64(
+            "SUkqAAgAAAAKAAABBAABAAAABAAAAAEBBAABAAAABAAAAAIBAwADAAAAhgAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAjAAAABUBAwABAAAAAwAAABYBBAABAAAABAAAABcBBAABAAAAMAAAABwBAwABAAAAAQAAAMgAAAAIAAgACAD/AAD/"
+            "AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAAAAAAASUkqAAgAAAAKAAABBAABAAAABAAAAAEBBAABAAAABAAAAAIBAwADAAAARgEAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAATAEAABUBAwABAAAAAwAAABYB"
+            "BAABAAAABAAAABcBBAABAAAAMAAAABwBAwABAAAAAQAAAIgBAAAIAAgACAAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAA/wAAAAAASUkqAAgAAAAKAAABBAABAAAABAAAAAEBBAABAAAABAAAAAIBAwADAAAABgIAAAMB"
+            "AwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAADAIAABUBAwABAAAAAwAAABYBBAABAAAABAAAABcBBAABAAAAMAAAABwBAwABAAAAAQAAAAAAAAAIAAgACAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAA");
+    }
+    // Répond à la boîte de message modale suivante ; son texte va dans said
+    static void answerBox(QString* said, const QString& button = {}, bool skip = false)
+    {
+        QTimer::singleShot(0, qApp, [=] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            if (said) *said = box->text();
+            if (skip && box->checkBox()) box->checkBox()->setChecked(true);
+            for (QAbstractButton* b : box->buttons())
+                if (b->text().remove(QLatin1Char('&')) == button) return b->click();
+            box->done(QMessageBox::Ok);
+        });
+    }
+
+    // Lecture d'un métrage : fichier seul ou dossier, GIF, TIFF de plusieurs pages, Targa, limites et chemins gardés
+    void footageFiles()
+    {
+        QTemporaryDir dir;
+        const auto read = [](const QString& path, img::Document& doc, QString* why) {
+            QString error;
+            const bool ok = imageio::read(path, {}, doc, error);
+            if (why) *why = error;
+            return ok;
+        };
+        const auto colour = [](const img::VideoFrame& f) { return f->pixels.pixel(1, 1); };
+        const QString gif = dir.filePath(QStringLiteral("anim.gif")), tiff = dir.filePath(QStringLiteral("pages.dat"));
+        QVERIFY(writeFile(gif, footageGif()));
+        QVERIFY(writeFile(tiff, footageTiff()));
+        img::Footage f;
+        QString error;
+        QVERIFY2(footage::load(gif, nullptr, read, f, error), qPrintable(error));
+        QCOMPARE(f.frames.size(), size_t(3));
+        QCOMPARE(colour(f.frames[0]), (img::Rgba8{255, 0, 0, 255}));
+        QCOMPARE(colour(f.frames[2]), (img::Rgba8{0, 0, 255, 255}));
+        QVERIFY(f.fps && std::abs(*f.fps - 25.f) < 0.01f && f.warnings.empty());
+        // Tronqué : les images lisibles, et un avertissement
+        const QString cut = dir.filePath(QStringLiteral("coupe.gif"));
+        QVERIFY(writeFile(cut, footageGif().left(130)));
+        QVERIFY2(footage::load(cut, nullptr, read, f, error), qPrintable(error));
+        QCOMPARE(f.frames.size(), size_t(2));
+        QCOMPARE(f.warnings.size(), size_t(1));
+        // Les pages d'un TIFF, reconnu à son contenu ; une suite de pages qui tourne en rond est refusée
+        QVERIFY2(footage::load(tiff, nullptr, read, f, error), qPrintable(error));
+        QCOMPARE(f.frames.size(), size_t(3));
+        QCOMPARE(colour(f.frames[1]), (img::Rgba8{0, 255, 0, 255}));
+        QVERIFY(!f.fps);
+        QByteArray loop = footageTiff();
+        QCOMPARE(loop.sliced(8 + 2 + 120, 4), QByteArray::fromHex("c8000000")); // le deuxième répertoire est en 200
+        const QByteArray last = QByteArray::fromHex("08000000");
+        loop.replace(200 + 2 + 120, 4, last); // la deuxième page renvoie à la première
+        QVERIFY(writeFile(tiff, loop));
+        QVERIFY(!footage::load(tiff, nullptr, read, f, error));
+        QCOMPARE(f.frames.size(), size_t(3)); // un échec ne change rien
+        // Dossier : dans l'ordre des noms, sans cadence ; l'alpha d'un Targa est de la transparence
+        QTemporaryDir mixed;
+        QVERIFY(writeFile(mixed.filePath(QStringLiteral("b.gif")), footageGif()));
+        img::RasterImage tga;
+        tga.width = tga.height = 2;
+        tga.layout = img::RasterImage::Layout::Rgba;
+        for (int i = 0; i < 4; ++i)
+            for (const uint8_t v : {uint8_t(200), uint8_t(100), uint8_t(0), uint8_t(i == 0 ? 0 : 128)}) tga.data.push_back(v);
+        std::string why;
+        const auto bytes = img::encodeTga(tga, why);
+        QVERIFY(writeFile(mixed.filePath(QStringLiteral("a.tga")), QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()))));
+        QVERIFY(writeFile(mixed.filePath(QStringLiteral("lisez.txt")), "texte"));
+        QVERIFY2(footage::load(mixed.path(), nullptr, read, f, error), qPrintable(error));
+        QCOMPARE(f.frames.size(), size_t(4));
+        QVERIFY(!f.fps);
+        QCOMPARE(int(f.frames[0]->pixels.pixel(0, 0).a), 0);
+        QCOMPARE(int(f.frames[0]->pixels.pixel(1, 1).a), 128);
+        // Au format du document
+        img::DocumentColor deep;
+        deep.format = {img::ColorMode::Rgb, img::SampleType::U16};
+        QVERIFY(footage::load(gif, std::make_shared<const img::DocumentColor>(deep), read, f, error));
+        QVERIFY(f.frames[0]->pixels.tiles().begin()->second->native);
+        // Limite de mémoire, dossier sans image, fichier absent
+        QVERIFY(!footage::load(gif, nullptr, read, f, error, quint64{img::kTile} * img::kTile * 4 * 2));
+        QVERIFY(error.contains(QStringLiteral("Mio")));
+        QTemporaryDir empty;
+        QVERIFY(!footage::load(empty.path(), nullptr, read, f, error) && error.contains(QStringLiteral("Aucune image")));
+        QVERIFY(!footage::load(dir.filePath(QStringLiteral("rien.png")), nullptr, read, f, error));
+        QCOMPARE(footage::resolve(QStringLiteral("suite/a.gif"), QStringLiteral("/docs/projet.imagine")), QStringLiteral("/docs/suite/a.gif"));
+        QCOMPARE(footage::resolve(QStringLiteral("/x/a.gif"), {}), QStringLiteral("/x/a.gif"));
+        QVERIFY(footage::resolve(QStringLiteral("a.gif"), {}).isEmpty());
+        QVERIFY(footage::resolve(QStringLiteral("//serveur/a.gif"), {}).isEmpty() && footage::resolve(QStringLiteral("\\\\serveur\\a.gif"), {}).isEmpty());
+    }
+
+    // Calque › Calques vidéo : chaque commande, un état d'historique, annulée et rétablie
+    void videoLayerCommands()
+    {
+        MainWindow w;
+        const auto cmd = [&](const char* id) { return w.command(QStringLiteral("layer.videoLayers.") + QLatin1String(id)); };
+        QVERIFY(!cmd("newBlankVideoLayer")->isEnabled());
+        Session* s = w.newDocument(8, 8, true)->session();
+        QVERIFY(cmd("newBlankVideoLayer")->isEnabled() && cmd("newVideoLayerFromFile")->isEnabled());
+        for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
+                               "restoreAllFrames", "reloadFrame", "rasterize"})
+            QVERIFY2(!cmd(id)->isEnabled(), id);
+        QVERIFY(!w.command(QStringLiteral("layer.rasterize.video"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("file.export.renderVideo"))->isEnabled()); // l'arrière-plan seul
+        const int start = s->history().index();
+        cmd("newBlankVideoLayer")->trigger();
+        const auto video = [&]() -> const img::VideoData& { return *s->doc().activeLayer()->video; };
+        QVERIFY(img::isVideo(*s->doc().activeLayer()) && s->doc().timeline);
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->name), QStringLiteral("Calque vidéo 1"));
+        QCOMPARE(s->history().index(), start + 1);
+        for (const char* id : {"insertBlankFrame", "rasterize", "replaceFootage"}) QVERIFY2(cmd(id)->isEnabled(), id);
+        QVERIFY(w.command(QStringLiteral("file.export.renderVideo"))->isEnabled());
+        const auto paint = [&](img::Rgba8 c) {
+            s->doc().activeLayer()->pixels.fillRect({0, 0, 8, 8}, c);
+            s->commit(QStringLiteral("Remplir"));
+        };
+        const auto shown = [&] { return s->doc().activeLayer()->pixelAt(3, 3); };
+        const img::Rgba8 red{255, 0, 0, 255}, none{};
+        paint(red);
+        cmd("insertBlankFrame")->trigger();
+        QCOMPARE(video().count(), 2);
+        QCOMPARE(s->doc().timeline->duration, 2);
+        QCOMPARE(shown(), red);
+        cmd("duplicateFrame")->trigger();
+        QCOMPARE(video().count(), 3);
+        QVERIFY(s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 1); }));
+        QCOMPARE(shown(), red);
+        QVERIFY(s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 2); }));
+        QCOMPARE(shown(), none);
+        cmd("deleteFrame")->trigger();
+        QCOMPARE(video().count(), 2);
+        s->undo();
+        QCOMPARE(video().count(), 3);
+        QCOMPARE(s->doc().timeline->current, 2); // la tête de lecture revient avec l'état
+        s->redo();
+        QCOMPARE(video().count(), 2);
+        s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 0); });
+        cmd("restoreFrame")->trigger(); // sans métrage, l'image redevient vide
+        QCOMPARE(shown(), none);
+        s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 1); });
+        QCOMPARE(shown(), red);
+        cmd("restoreAllFrames")->trigger();
+        QCOMPARE(shown(), none);
+        s->undo();
+        QCOMPARE(shown(), red);
+        cmd("showAlteredVideo")->trigger();
+        QVERIFY(!video().showAltered);
+        s->undo();
+        QVERIFY(video().showAltered);
+        // Recharger un calque vide : refusé, sans état d'historique
+        const int before = s->history().index();
+        QString said;
+        answerBox(&said);
+        cmd("reloadFrame")->trigger();
+        QVERIFY(!said.isEmpty());
+        QCOMPARE(s->history().index(), before);
+        w.command(QStringLiteral("layer.rasterize.video"))->trigger();
+        QVERIFY(!s->doc().activeLayer()->video);
+        QCOMPARE(shown(), red);
+        QVERIFY(!cmd("rasterize")->isEnabled());
+        s->undo();
+        QVERIFY(img::isVideo(*s->doc().activeLayer()));
+        cmd("rasterize")->trigger();
+        QVERIFY(!s->doc().activeLayer()->video);
+    }
+
+    // Nouveau calque vidéo d'après un fichier…, Remplacer le métrage…, Recharger l'image, Interpréter le métrage…
+    void videoLayerFromFile()
+    {
+        QTemporaryDir dir;
+        const QString gif = dir.filePath(QStringLiteral("anim.gif")), still = dir.filePath(QStringLiteral("fixe.png"));
+        QVERIFY(writeFile(gif, footageGif()));
+        QImage grey(4, 4, QImage::Format_RGB32);
+        grey.fill(QColor(90, 90, 90));
+        QVERIFY(grey.save(still));
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        Session* s = w.newDocument(4, 4, true)->session();
+        QAction* panel = w.command(QStringLiteral("window.panel.timeline"));
+        QVERIFY(panel && !panel->isChecked()); // fermé par défaut
+        QVERIFY(w.newVideoLayerFromFile(gif));
+        QVERIFY(panel->isChecked()); // le panneau Montage s'ouvre
+        const auto layer = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        QCOMPARE(QString::fromStdString(layer().name), QStringLiteral("anim 1"));
+        QCOMPARE(layer().video->count(), 3);
+        QCOMPARE(QString::fromStdString(layer().video->path), gif);
+        QCOMPARE(s->doc().timeline->duration, 3);
+        QVERIFY(std::abs(s->doc().timeline->fps - 25.f) < 0.01f);
+        s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 1); });
+        QCOMPARE(layer().pixelAt(1, 1), (img::Rgba8{0, 255, 0, 255}));
+        // Recharger l'image : le fichier a changé, seule l'image de la tête de lecture le suit
+        QByteArray changed = footageGif();
+        const qsizetype table = changed.indexOf(QByteArray::fromHex("8100ff00"));
+        QVERIFY(table > 0);
+        changed.replace(table, 4, QByteArray::fromHex("81ffff00"));
+        QVERIFY(writeFile(gif, changed));
+        QVERIFY(w.reloadVideoFrame());
+        QCOMPARE(layer().pixelAt(1, 1), (img::Rgba8{255, 255, 0, 255}));
+        s->undo();
+        QCOMPARE(layer().pixelAt(1, 1), (img::Rgba8{0, 255, 0, 255}));
+        // Interpréter le métrage : la cadence du calque
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == QLatin1String("interpretFootage"));
+            auto* fps = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("footageFps"));
+            QCOMPARE(fps->value(), 25.0);
+            QCOMPARE(fps->minimum(), 0.01);
+            QCOMPARE(fps->maximum(), 1000.0);
+            fps->setValue(12.5);
+            qobject_cast<QDialog*>(dialog)->accept();
+        });
+        w.command(QStringLiteral("layer.videoLayers.interpretFootage"))->trigger();
+        QCOMPARE(layer().video->fps, 12.5f);
+        QVERIFY(w.replaceFootage(still));
+        QCOMPARE(layer().video->count(), 1);
+        QCOMPARE(s->doc().timeline->duration, 3); // la durée ne diminue pas
+        QCOMPARE(layer().pixelAt(1, 1), (img::Rgba8{90, 90, 90, 255}));
+        // Un métrage illisible ne change rien
+        const int before = s->history().index();
+        QString said;
+        answerBox(&said);
+        QVERIFY(!w.replaceFootage(dir.filePath(QStringLiteral("absent.gif"))));
+        QVERIFY(said.contains(QStringLiteral("absent.gif")));
+        QCOMPARE(s->history().index(), before);
+        // La Lecture du fichier d'Imagine garde le calque et le montage
+        QString why;
+        const QString kept = dir.filePath(QStringLiteral("doc.imagine"));
+        QVERIFY2(s->writeNative(kept, why), qPrintable(why));
+        MainWindow again;
+        QVERIFY(again.openFile(kept));
+        QVERIFY(img::isVideo(*again.currentSession()->doc().activeLayer()));
+        QCOMPARE(again.currentSession()->doc().timeline, s->doc().timeline);
+    }
+
+    // Fichier › Exportation › Rendu vidéo… : une suite PNG numérotée depuis 0, sur du noir ; le document ne change pas
+    void renderVideoFrames()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(8, 4, false)->session();
+        w.command(QStringLiteral("layer.videoLayers.newBlankVideoLayer"))->trigger();
+        w.command(QStringLiteral("layer.videoLayers.insertBlankFrame"))->trigger();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 4, 4}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Remplir"));
+        for (int i = 0; i < s->doc().layerCount(); ++i)
+            if (s->doc().layer(i).background) s->setLayerVisible(i, false);
+        const int step = s->history().index();
+        QTemporaryDir dir;
+        const QString out = dir.filePath(QStringLiteral("rendu"));
+        QCOMPARE(w.renderVideo(out), 2);
+        const QStringList files = QDir(out).entryList(QDir::Files, QDir::Name);
+        QCOMPARE(files.size(), 2);
+        QVERIFY(files[0].endsWith(QStringLiteral("_0000.png")) && files[1].endsWith(QStringLiteral("_0001.png")));
+        const QImage first(QDir(out).filePath(files[0])), second(QDir(out).filePath(files[1]));
+        QCOMPARE(first.size(), QSize(8, 4));
+        QVERIFY(!first.hasAlphaChannel());
+        QCOMPARE(first.pixelColor(1, 1), QColor(255, 0, 0));
+        QCOMPARE(first.pixelColor(6, 1), QColor(0, 0, 0));
+        QCOMPARE(second.pixelColor(1, 1), QColor(0, 0, 0));
+        QCOMPARE(s->history().index(), step);
+        QCOMPARE(s->doc().timeline->current, 0);
+        // Sans montage : une seule image
+        QVERIFY(s->changeTimeline(&img::deleteTimeline));
+        QCOMPARE(w.renderVideo(dir.filePath(QStringLiteral("une"))), 1);
+    }
+
+    // Fenêtre › Montage : créer, lire en boucle, arrêter, reculer, avancer, déplacer, supprimer, sans état d'historique
+    void timelinePanel()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QAction* shown = w.command(QStringLiteral("window.panel.timeline"));
+        QVERIFY(shown->isEnabled() && !shown->isChecked());
+        shown->trigger();
+        auto* panel = w.findChild<TimelinePanel*>();
+        QTRY_VERIFY(panel && panel->isVisible());
+        QVERIFY(panel->findChild<QLabel*>(QStringLiteral("timelineNotice"))->isVisible());
+        Session* s = w.newDocument(100, 80, true)->session();
+        QVERIFY(panel->height() < w.currentCanvas()->height()); // sous les documents, moins haut qu'eux
+        QVERIFY(panel->mapToGlobal(QPoint()).y() > w.currentCanvas()->mapToGlobal(QPoint()).y());
+        const auto button = [&](const char* name) { return panel->findChild<QToolButton*>(QLatin1String(name)); };
+        const auto text = [&](const char* name) { return panel->findChild<QLabel*>(QLatin1String(name))->text(); };
+        const int step = s->history().index();
+        auto* create = panel->findChild<QPushButton*>(QStringLiteral("timelineCreate"));
+        QVERIFY(create->isVisible() && !button("timelinePlay")->isVisible());
+        create->click();
+        QVERIFY(s->doc().timeline && s->isModified());
+        const auto frame = [&] { return s->doc().timeline->current; };
+        QCOMPARE(s->doc().timeline->duration, 30);
+        QVERIFY(button("timelinePlay")->isVisible());
+        QCOMPARE(text("timelineFrame"), QStringLiteral("Image 1 / 30"));
+        QCOMPARE(text("timelineFps"), QStringLiteral("30 i/s"));
+        // Pistes : l'arrière-plan n'en a pas ; la piste audio est toujours là
+        QCOMPARE(panel->tracks()->count(), 1);
+        QCOMPARE(panel->tracks()->describe(0), QStringLiteral("Piste audio : aucun plan"));
+        s->addLayer();
+        s->renameLayer(s->doc().active(), QStringLiteral("Haut"));
+        QCOMPARE(panel->tracks()->count(), 2);
+        QCOMPARE(panel->tracks()->describe(0), QStringLiteral("Haut : plan de l'image 1 à l'image 30"));
+        QCOMPARE(panel->tracks()->clipRect(0).left(), TimelineTracks::kNameWidth);
+        QVERIFY(panel->tracks()->clipRect(1).isEmpty());
+        const int added = s->history().index();
+        QCOMPARE(added, step + 2); // seuls l'ajout et le nom du calque font des états
+        // Pas à pas, aux bords aussi
+        button("timelineBack")->click();
+        QCOMPARE(frame(), 0);
+        button("timelineForward")->click();
+        QCOMPARE(frame(), 1);
+        QCOMPARE(text("timelineFrame"), QStringLiteral("Image 2 / 30"));
+        // Lecture, d'après l'horloge : saute des images en retard et reprend au début
+        qint64 now = 0;
+        panel->clock = [&now] { return now; };
+        button("timelinePlay")->click();
+        QVERIFY(panel->playing());
+        now = 500'000'000;
+        panel->advance();
+        QCOMPARE(frame(), 16);
+        now = 1'000'000'000; // 31 images après le départ de la deuxième
+        panel->advance();
+        QCOMPARE(frame(), 1);
+        // Arrêter une fois arrête, deux fois revient au début
+        now = 1'100'000'000;
+        panel->advance();
+        const int at = frame();
+        QVERIFY(at > 1);
+        button("timelineStop")->click();
+        QVERIFY(!panel->playing());
+        QCOMPARE(frame(), at);
+        button("timelineStop")->click();
+        QCOMPARE(frame(), 0);
+        // Un pas, un déplacement de la tête ou la fermeture du panneau arrêtent la lecture
+        button("timelinePlay")->click();
+        button("timelineForward")->click();
+        QVERIFY(!panel->playing() && frame() == 1);
+        button("timelinePlay")->click();
+        panel->findChild<QSlider*>(QStringLiteral("timelinePlayhead"))->setValue(12);
+        QVERIFY(!panel->playing() && frame() == 12);
+        QCOMPARE(text("timelineTime"), QLocale().toString(0.4, 'f', 2) + QStringLiteral(" s"));
+        // Clavier, le panneau ayant la saisie
+        panel->setFocus();
+        QTest::keyClick(panel, Qt::Key_Left);
+        QCOMPARE(frame(), 11);
+        QTest::keyClick(panel, Qt::Key_Right);
+        QTest::keyClick(panel, Qt::Key_Right);
+        QCOMPARE(frame(), 13);
+        QTest::keyClick(panel, Qt::Key_Space);
+        QVERIFY(panel->playing());
+        shown->trigger();
+        QVERIFY(!panel->isVisible() && !panel->playing());
+        shown->trigger();
+        QCOMPARE(s->history().index(), added);
+        // Avec un calque vidéo : sa piste a la longueur de son métrage, la toile suit la tête
+        s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 0); });
+        w.command(QStringLiteral("layer.videoLayers.newBlankVideoLayer"))->trigger();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 50, 40}, {220, 90, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        button("timelineForward")->click();
+        QVERIFY(s->doc().activeLayer()->bounds().empty());
+        button("timelineBack")->click();
+        QCOMPARE(s->doc().activeLayer()->pixelAt(20, 20), (img::Rgba8{220, 90, 30, 255}));
+        // La session d'un autre document, puis plus de montage
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
+            s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 9); });
+            QTest::qWait(100);
+            w.grab().save(shots + QStringLiteral("/montage.png"));
+            panel->grab().save(shots + QStringLiteral("/montage-panneau.png"));
+        }
+        w.newDocument(20, 20, true);
+        QVERIFY(create->isVisible());
+        w.findChild<QTabWidget*>(QStringLiteral("documentTabs"))->setCurrentIndex(0);
+        QVERIFY(button("timelinePlay")->isVisible());
+        button("timelinePlay")->click();
+        button("timelineDelete")->click();
+        QVERIFY(!s->doc().timeline && !panel->playing() && create->isVisible());
+    }
+
+    // L'espace de travail Animation montre le Montage avec Propriétés et Calques (PhotoCraft)
+    void motionWorkspace()
+    {
+        QSettings().remove(QStringLiteral("workspace"));
+        MainWindow w;
+        w.show();
+        QAction* timeline = w.command(QStringLiteral("window.panel.timeline"));
+        w.selectWorkspace(QStringLiteral("motion"));
+        QVERIFY(timeline->isChecked() && w.command(QStringLiteral("window.panel.layers"))->isChecked());
+        QVERIFY(!w.command(QStringLiteral("window.panel.color"))->isChecked());
+        w.selectWorkspace(QStringLiteral("essentials"));
+        QVERIFY(!timeline->isChecked());
+        QSettings().remove(QStringLiteral("workspace"));
+    }
+
+    // Un calque vidéo dans le reste de l'interface : sélection par la vignette, transformation, menu, Propriétés, barre
+    void videoLayerElsewhere()
+    {
+        QSettings().remove(QStringLiteral("layers/skipBlankVideoNoPixels"));
+        QSettings().remove(QStringLiteral("dialogs/videoTransformSkip"));
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("layer.videoLayers.newBlankVideoLayer"))->trigger();
+        const int index = s->doc().active();
+        // Ctrl + clic sur la vignette vide : « Aucun pixel n'est sélectionné. », avec « Ne plus afficher »
+        auto* layers = w.findChild<LayersPanel*>();
+        auto* list = layers->findChild<QListWidget*>();
+        QVERIFY(list);
+        QTRY_COMPARE(list->count(), s->doc().layerCount());
+        const auto thumb = [&] { // premier point de la ligne qui répond au Ctrl + clic de la vignette
+            const QRect r = list->visualItemRect(list->item(0));
+            return QPoint(r.left() + 45, r.center().y());
+        };
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, thumb());
+        QPointer<QMessageBox> box;
+        QTRY_VERIFY((box = w.findChild<QMessageBox*>(QStringLiteral("blankVideoNoPixels")))); // l'action suit le clic
+        QVERIFY(!s->doc().hasSelection());
+        box->checkBox()->setChecked(true);
+        box->accept();
+        QTRY_VERIFY(!box);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, thumb());
+        QTest::qWait(50);
+        QVERIFY(!w.findChild<QMessageBox*>(QStringLiteral("blankVideoNoPixels")));
+        // Un dégradé dynamique ne prend pas la place du calque vide
+        QCOMPARE(img::liveGradientConvertTarget(s->doc()), -1);
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 15}, {0, 120, 200, 255});
+        s->commit(QStringLiteral("Remplir"));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, thumb());
+        QTRY_VERIFY(s->doc().hasSelection());
+        s->deselect();
+        // Pas d'Actions rapides, et le menu court de PhotoCraft
+        QTRY_VERIFY(!w.propertiesPanel()->findChild<QPushButton*>(QStringLiteral("select.subject")));
+        const auto has = [&](const char* id) {
+            const auto items = w.layerContextItems(index, int(LayersPanel::MenuPart::Layer));
+            return std::ranges::any_of(items, [&](const auto& item) { return item.id == QLatin1String(id); });
+        };
+        QVERIFY(has("layer.duplicate") && !has("layer.new.layer") && !has("layer.lockLayers") && !has("layer.new.artboard"));
+        // Sa barre des tâches est celle d'une image ; Tout verrouiller et l'œil fermé n'y grisent que la Transformation manuelle
+        const auto held = [&] {
+            for (auto* b : w.taskBar()->findChildren<QToolButton*>())
+                if (b->toolTip().startsWith(QStringLiteral("Transformation manuelle"))) return !b->isEnabled();
+            return false;
+        };
+        QTRY_VERIFY(w.taskBar() && w.taskBar()->findChild<QToolButton*>(QStringLiteral("imageTaskBarRemoveBackground")));
+        QVERIFY(!held());
+        s->setLayerVisible(index, false);
+        QTRY_VERIFY(held());
+        s->setLayerVisible(index, true);
+        QTRY_VERIFY(!held());
+        // OpenRaster garde l'image actuelle, et le dit
+        QString error;
+        QStringList warnings;
+        QVERIFY(!orafile::encode(s->doc(), error, &warnings).isEmpty());
+        QVERIFY(warnings.join(QLatin1Char('\n')).contains(QStringLiteral("image actuelle")));
+        // La Transformation manuelle demande de convertir ; Annuler ne change rien
+        const int step = s->history().index();
+        QString said;
+        answerBox(&said, QStringLiteral("Annuler"));
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(said.contains(QStringLiteral("objet dynamique")));
+        QVERIFY(!canvas->isTransforming() && s->history().index() == step);
+        answerBox(&said, QStringLiteral("Convertir"), true);
+        w.command(QStringLiteral("edit.transform.scale"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        canvas->cancelTransform();
+        QVERIFY(s->doc().activeLayer()->smart && !s->doc().activeLayer()->video);
+        s->undo();
+        QVERIFY(img::isVideo(*s->doc().activeLayer()));
+        // « Ne plus afficher » : convertit sans demander
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        canvas->cancelTransform();
+        QVERIFY(s->doc().activeLayer()->smart);
+        QSettings().remove(QStringLiteral("layers/skipBlankVideoNoPixels"));
+        QSettings().remove(QStringLiteral("dialogs/videoTransformSkip"));
+    }
+
+    // Enregistrer pour le web d'un document animé : les aperçus lisent le montage, le fichier garde l'image actuelle
+    void saveForWebAnimation()
+    {
+        QSettings().remove(QStringLiteral("saveForWeb"));
+        MainWindow w;
+        Session* s = w.newDocument(16, 12, true)->session();
+        {
+            SaveForWebDialog still(&w, s);
+            QVERIFY(!still.findChild<QToolButton*>(QStringLiteral("webFramePlay")));
+        }
+        QVERIFY(s->changeTimeline([](img::Document& d) { return img::createTimeline(d, 2, 5); }));
+        w.command(QStringLiteral("layer.videoLayers.newBlankVideoLayer"))->trigger();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 16, 12}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->changeTimeline([](img::Document& d) { return img::stepTimeline(d, 1); });
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 16, 12}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->changeTimeline([](img::Document& d) { return img::stepTimeline(d, -1); });
+        SaveForWebDialog d(&w, s);
+        auto* play = d.findChild<QToolButton*>(QStringLiteral("webFramePlay"));
+        auto* label = d.findChild<QLabel*>(QStringLiteral("webFrame"));
+        QVERIFY(play && label);
+        QCOMPARE(label->text(), QStringLiteral("1 / 2"));
+        QCOMPARE(d.encode(d.settings()).look.pixelColor(3, 3), QColor(255, 0, 0));
+        play->click();
+        QTRY_COMPARE(label->text(), QStringLiteral("2 / 2"));
+        play->click();
+        QCOMPARE(d.encode(d.settings()).look.pixelColor(3, 3), QColor(0, 0, 255));
+        QCOMPARE(s->doc().timeline->current, 0);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("image.png"));
+        QVERIFY(d.saveTo(path));
+        QCOMPARE(QImage(path).pixelColor(3, 3), QColor(255, 0, 0));
+        QSettings().remove(QStringLiteral("saveForWeb"));
     }
 
     // Fichier › Automatisation › Créer un droplet… (PhotoCraft) : la boîte de Photoshop, le fichier du droplet et son

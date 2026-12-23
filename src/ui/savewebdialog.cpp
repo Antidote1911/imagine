@@ -39,6 +39,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -344,6 +345,31 @@ SaveForWebDialog::SaveForWebDialog(QWidget* parent, Session* session) : QDialog(
     connect(browser, &QPushButton::clicked, this, &SaveForWebDialog::previewInBrowser);
     bar->addWidget(browser);
     left->addLayout(bar);
+    // Un document animé (deux images de montage ou plus) : la lecture dans les aperçus (PhotoCraft)
+    current_ = original_;
+    if (const auto& timeline = session_->doc().timeline; timeline && timeline->duration > 1) {
+        frame_ = timeline->current;
+        auto* row = new QHBoxLayout;
+        framePlay_ = new QToolButton;
+        framePlay_->setObjectName(QStringLiteral("webFramePlay"));
+        framePlay_->setCheckable(true);
+        framePlay_->setIcon(icons::get(QStringLiteral("play")));
+        framePlay_->setToolTip(tr("Lire l'animation"));
+        framePlay_->setAccessibleName(framePlay_->toolTip());
+        frameLabel_ = new QLabel(tr("%1 / %2").arg(frame_ + 1).arg(timeline->duration));
+        frameLabel_->setObjectName(QStringLiteral("webFrame"));
+        row->addWidget(framePlay_);
+        row->addWidget(frameLabel_);
+        row->addStretch();
+        left->addLayout(row);
+        frameTimer_ = new QTimer(this);
+        frameTimer_->setInterval(std::clamp(static_cast<int>(std::lround(1000.0 / static_cast<double>(timeline->fps))), 1, 1'000'000));
+        connect(frameTimer_, &QTimer::timeout, this, &SaveForWebDialog::advanceFrame);
+        connect(framePlay_, &QToolButton::toggled, this, [this](bool on) {
+            framePlay_->setIcon(icons::get(on ? QStringLiteral("pause") : QStringLiteral("play")));
+            on ? frameTimer_->start() : frameTimer_->stop();
+        });
+    }
     left->addWidget(new QLabel(tr("Glisser pour défiler · Ctrl + molette pour zoomer · Double-clic pour ajuster")));
     main->addLayout(left, 3);
 
@@ -1155,8 +1181,23 @@ void SaveForWebDialog::remember() const
     st.endGroup();
 }
 
+void SaveForWebDialog::advanceFrame() { showFrame((frame_ + 1) % std::max(1, session_->doc().timeline ? session_->doc().timeline->duration : 1)); }
+
+void SaveForWebDialog::showFrame(int frame)
+{
+    img::Document doc = session_->doc();
+    if (!frameLabel_ || !img::setTimelineFrame(doc, frame)) return;
+    frame_ = doc.timeline->current;
+    QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
+    doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
+    original_ = image.convertToFormat(QImage::Format_RGBA8888);
+    frameLabel_->setText(tr("%1 / %2").arg(frame_ + 1).arg(doc.timeline->duration));
+    refresh(); // les couleurs décalées de la table restent
+}
+
 bool SaveForWebDialog::saveTo(const QString& path, QString* error)
 {
+    const QScopedValueRollback image(original_, current_); // l'image actuelle du document, non celle de l'aperçu
     written_.clear();
     const auto fail = [&](const QString& why) {
         if (error) *error = why;
@@ -1289,6 +1330,7 @@ void SaveForWebDialog::saveClicked()
 void SaveForWebDialog::previewInBrowser()
 {
     // Le fichier optimisé et une page qui le montre avec ses réglages, dans un dossier temporaire
+    const QScopedValueRollback shown(original_, current_);
     const QString dir = QDir::temp().filePath(QStringLiteral("imagine-web-%1").arg(QCoreApplication::applicationPid()));
     QDir().mkpath(dir);
     const Encoded e = encode(settings_);

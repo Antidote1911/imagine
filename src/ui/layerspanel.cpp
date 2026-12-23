@@ -82,6 +82,7 @@ constexpr int kArtboardRole = Qt::UserRole + 18;  // plan de travail
 constexpr int kFrameContentRole = Qt::UserRole + 20;
 constexpr int kFrameTargetRole = Qt::UserRole + 21;
 constexpr int kSmartRole = Qt::UserRole + 19;     // 0 ou 1 + LinkState
+constexpr int kVideoRole = Qt::UserRole + 61;     // calque vidéo
 
 // Le PSD peut ne fournir que le rendu d'un objet externe. Son descripteur permet le filtrage
 // sans jamais ouvrir le chemin ou l'adresse de bibliothèque qu'il contient.
@@ -277,7 +278,7 @@ void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, i
             item->setData(kFrameContentRole, glyph("image"));
         } else if (!layer.group) {
             const char* kind = layer.text ? "type" : layer.shape ? "shapes" : layer.fill ? "paint-bucket" :
-                               layer.adjustment ? "contrast" : layer.filterLayer ? "sliders-horizontal" : layer.smart ? "file" : "brush";
+                               layer.adjustment ? "contrast" : layer.filterLayer ? "sliders-horizontal" : layer.smart ? "file" : img::isVideo(layer) ? "film" : "brush";
             item->setData(Qt::DecorationRole, glyph(kind));
         }
         if (layer.mask) item->setData(kMaskRole, glyph("circle-dot"));
@@ -527,6 +528,13 @@ public:
             }
         } else {
             drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 4), selected);
+            if (index.data(kVideoRole).toBool()) {
+                // Calque vidéo : une bande de film au coin de la vignette
+                const QRect f = layerBox(r, index);
+                const QRect badge(f.right() - 13, f.bottom() - 13, 14, 14);
+                p->fillRect(badge, Qt::white);
+                p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("film"), 12, QColor(40, 40, 40)));
+            }
             if (const int smart = index.data(kSmartRole).toInt()) {
                 // Objet dynamique : une page cornée au coin de la vignette, avec un chaînon s'il est lié (Photoshop)
                 const QRect f = layerBox(r, index);
@@ -1989,6 +1997,7 @@ void LayersPanel::setSession(Session* session)
         });
         connect(session_, &Session::layersChanged, this, &LayersPanel::rebuild, Qt::QueuedConnection);
         connect(session_, &Session::historyChanged, this, &LayersPanel::updateThumbnails, Qt::QueuedConnection);
+        connect(session_, &Session::timelineChanged, this, &LayersPanel::updateThumbnails, Qt::QueuedConnection); // image des calques vidéo
     }
     rebuild();
 }
@@ -2062,6 +2071,7 @@ void LayersPanel::rebuild()
         item->setData(kArtboardRole, l.artboard.has_value());
         const auto state = smartState(l, session_);
         item->setData(kSmartRole, state ? 1 + int(*state) : 0);
+        item->setData(kVideoRole, img::isVideo(l));
         item->setData(kDepthRole, l.depth); // le retrait réel reste visible quand un parent est filtré
         {
             const auto siblings = doc.childrenOf(doc.parentOf(i));
@@ -2258,6 +2268,9 @@ void LayersPanel::clicked(int row, Click what)
     if (what == Click::SelectPixels || what == Click::SelectMask) {
         session_->selectFromLayer(i, what == Click::SelectMask);
         const img::Document& doc = session_->doc();
+        if (const img::Layer& l = doc.layer(i); what == Click::SelectPixels && img::isVideo(l) && l.video->path.empty() && !doc.hasSelection() &&
+                                                !(QApplication::keyboardModifiers() & (Qt::ShiftModifier | Qt::AltModifier)))
+            emit blankVideoEmpty();
         const bool own = i == doc.activeOrNone();
         recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, double(what == Click::SelectMask ? recorder::Op::LayerMask : recorder::Op::Transparency), own ? 0 : double(recorder::ordinal(doc, i))},
                        .text = own ? std::string() : doc.layer(i).name});

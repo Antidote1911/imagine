@@ -1069,7 +1069,8 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         actions = {{"layer.ungroupLayers", QT_TR_NOOP("Dissocier les calques")},
                    {"layer.smartObjects.convertToSmartObject", QT_TR_NOOP("Convertir en objet dynamique")}};
     else if (l.fill) actions = {{"layer.rasterize.fillContent", QT_TR_NOOP("Pixelliser le contenu de remplissage")}};
-    else actions = {{"layer.removeBackground", QT_TR_NOOP("Supprimer l'arrière-plan")}, {"select.subject", QT_TR_NOOP("Sélectionner le sujet")}};
+    else if (!img::isVideo(l)) // un calque vidéo n'en a pas (PhotoCraft #23448)
+        actions = {{"layer.removeBackground", QT_TR_NOOP("Supprimer l'arrière-plan")}, {"select.subject", QT_TR_NOOP("Sélectionner le sujet")}};
     QuickActions* quick = nullptr;
     std::vector<std::pair<QPointer<QAction>, bool>> availability;
     for (const Quick& q : actions)

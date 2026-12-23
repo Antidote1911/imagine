@@ -125,6 +125,7 @@ int liveGradientConvertTarget(const Document& d)
     const Layer& l = d.layer(i);
     // Un calque de pixels simple : ni groupe, ni réglage, ni remplissage, ni texte, ni objet dynamique, ni arrière-plan
     if (!l.hasPixels() || l.text || l.smart || l.shape || l.frame || l.background || l.artboard) return -1;
+    if (l.video) return -1; // vide à cette image, un calque vidéo peut avoir des pixels sur les autres
     // Un verrou ou un groupe masqué autour du calque compte comme le sien
     if (l.allLocks() != 0 || !d.shown(i) || l.mask || l.vmask) return -1;
     return contentBounds(l).empty() ? i : -1;

@@ -30,6 +30,7 @@
 #include "core/pattern.h"
 #include "core/scriptedpattern.h"
 #include "core/transform.h"
+#include "core/video.h"
 #include "core/movepixels.h"
 #include "core/heal.h"
 
@@ -179,7 +180,13 @@ public:
     void importNotes(std::vector<img::Note> notes);
     // Fichier › Importation › Images vidéo dans des calques… : une image par calque (« Image 1 », « Image 2 »…), aplatie
     // dans le format du document, au-dessus du calque actif ; un état d'historique
-    bool insertFrameLayers(const std::vector<img::Document>& frames); // Fichier › Importation › Annotations… : à la suite, un état d'historique
+    bool insertFrameLayers(const std::vector<img::VideoFrame>& frames);
+    // Montage : la tête de lecture ou ses réglages changent sans état d'historique (PhotoCraft) ; le document est modifié.
+    // Faux si change refuse, ou pendant une transformation
+    bool changeTimeline(const std::function<bool(img::Document&)>& change);
+    // Calques vidéo : un état d'historique ; rend la raison du refus, vide en cas de succès
+    QString editVideo(const QString& label, const std::function<std::string(img::Document&)>& change);
+    // Fichier › Importation › Annotations… : à la suite, un état d'historique
     int selectedNote() const { return selectedNote_ < static_cast<int>(doc_.notes.size()) ? selectedNote_ : -1; }
     void selectNote(int index);
     // Taille du document aplati (RVB 8 bits) et avec ses calques, en octets, comme « Doc » dans le panneau Infos
@@ -1244,6 +1251,7 @@ signals:
     void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
     void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)
+    void timelineChanged(); // montage créé, supprimé, déplacé ou réglé
     void notesChanged(); // annotations ou note choisie
     void pathsChanged(); // tracés, tracé choisi ou points d'un tracé
     void slicesChanged();

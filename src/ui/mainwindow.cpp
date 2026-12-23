@@ -55,6 +55,7 @@
 #include "spellingdialog.h"
 #include "textrender.h"
 #include "notespanel.h"
+#include "timelinepanel.h"
 
 #include "core/history.h"
 
@@ -298,7 +299,7 @@ constexpr int kMaxSide = 30000;
 // Espaces de travail prédéfinis, dans l'ordre du menu Fenêtre › Espace de travail
 const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("photography"), QStringLiteral("painting"),
                                         QStringLiteral("pixelArt"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion")};
-constexpr int kLayoutVersion = 14; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
+constexpr int kLayoutVersion = 15; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
 
 // Arborescence des menus de Photoshop, en français et en anglais (tools/gen_menus.py).
 struct MenuEntry {
@@ -1322,6 +1323,19 @@ void MainWindow::createDocks()
         layersPanel_->addColorItems(&colors);
         execContextMenu(items, global, &colors);
     });
+    connect(layersPanel_, &LayersPanel::blankVideoEmpty, this, [this] {
+        const QString key = QStringLiteral("layers/skipBlankVideoNoPixels");
+        if (QSettings().value(key).toBool()) return;
+        auto* box = new QMessageBox(QMessageBox::Warning, tr("Avertissement"), tr("Aucun pixel n'est sélectionné."), QMessageBox::Ok, this);
+        box->setObjectName(QStringLiteral("blankVideoNoPixels"));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box->setCheckBox(skip);
+        connect(box, &QDialog::finished, this, [skip, key] {
+            if (skip->isChecked()) QSettings().setValue(key, true);
+        });
+        box->open();
+    });
     connect(layersPanel_, &LayersPanel::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
     connect(layersPanel_, &LayersPanel::duplicateDialogRequested, this, [this] { duplicateLayerDialog(); });
     connect(layersPanel_, &LayersPanel::newLayerDialog, this, &MainWindow::newLayerDialog);
@@ -1747,6 +1761,16 @@ void MainWindow::createDocks()
     connect(notes, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setNotesPanelVisible);
     dm_->addDockWidgetFloating(notes);
     notes->toggleView(false);
+    // Montage : sous les documents, fermé par défaut (PhotoCraft)
+    timelinePanel_ = new TimelinePanel;
+    timelinePanel_->ready = [this] { return idleSession() && !currentCanvas()->isTransforming(); };
+    ads::CDockWidget* timeline = dock("timeline", tr("Montage"), timelinePanel_);
+    ads::CDockAreaWidget* timelineArea = dm_->addDockWidget(ads::BottomDockWidgetArea, timeline, central->dockAreaWidget());
+    connect(timeline, &ads::CDockWidget::viewToggled, this, [this](bool open) {
+        if (!open) timelinePanel_->stop();
+    });
+    if (auto* split = qobject_cast<QSplitter*>(timelineArea->parentWidget())) split->setSizes({10'000, timelinePanel_->sizeHint().height()});
+    timeline->toggleView(false);
     // Formes : panneau flottant, fermé par défaut ; un clic choisit la forme de l'outil Forme personnalisée
     auto* shapes = new ShapePicker;
     shapes->setObjectName(QStringLiteral("shapesPanel"));
@@ -2933,6 +2957,23 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              s->editLayers([&](img::Document& doc) { return img::frameFromLayers(doc, name, c->width, c->height) >= 0; },
                            tr("Ajouter un cadre aux calques"));
          }}},
+        // Calque › Calques vidéo (videolayers.cpp)
+        {QStringLiteral("layer.videoLayers.newBlankVideoLayer"), {[this] {
+             editVideo(tr("Nouveau calque vidéo vide"), [this](img::Document& d) { return img::addBlankVideoLayer(d, tr("Calque vidéo").toStdString()); });
+         }}},
+        {QStringLiteral("layer.videoLayers.newVideoLayerFromFile"), {[this] { newVideoLayerFromFile(); }}},
+        {QStringLiteral("layer.videoLayers.insertBlankFrame"), {[this] { videoCommand(tr("Insérer une image vide"), img::VideoCommand::InsertBlank); }}},
+        {QStringLiteral("layer.videoLayers.duplicateFrame"), {[this] { videoCommand(tr("Dupliquer l'image"), img::VideoCommand::Duplicate); }}},
+        {QStringLiteral("layer.videoLayers.deleteFrame"), {[this] { videoCommand(tr("Supprimer l'image"), img::VideoCommand::Delete); }}},
+        {QStringLiteral("layer.videoLayers.replaceFootage"), {[this] { replaceFootage(); }}},
+        {QStringLiteral("layer.videoLayers.interpretFootage"), {[this] { interpretFootageDialog(); }}},
+        {QStringLiteral("layer.videoLayers.showAlteredVideo"), {[this] { videoCommand(tr("Afficher la vidéo modifiée"), img::VideoCommand::ShowAltered); }}},
+        {QStringLiteral("layer.videoLayers.restoreFrame"), {[this] { videoCommand(tr("Restaurer l'image"), img::VideoCommand::Restore); }}},
+        {QStringLiteral("layer.videoLayers.restoreAllFrames"), {[this] { videoCommand(tr("Restaurer toutes les images"), img::VideoCommand::RestoreAll); }}},
+        {QStringLiteral("layer.videoLayers.reloadFrame"), {[this] { reloadVideoFrame(); }}},
+        {QStringLiteral("layer.videoLayers.rasterize"), {[this] { rasterizeVideo(); }}},
+        {QStringLiteral("layer.rasterize.video"), {[this] { rasterizeVideo(); }}},
+        {QStringLiteral("file.export.renderVideo"), {[this] { renderVideo(); }}},
         // Calque › Objets dynamiques (smartobjects.cpp)
         {QStringLiteral("layer.smartObjects.convertToSmartObject"), {[this] { convertToSmartObject(); }}},
         {QStringLiteral("layer.convertToMockup"), {[this] { convertToMockup(); }}},
@@ -3867,7 +3908,7 @@ QStringList workspaceGroups(const QString& id)
     if (id == QLatin1String("painting")) return {QStringLiteral("color"), QStringLiteral("layers")};
     if (id == QLatin1String("graphicAndWeb")) return {QStringLiteral("properties"), QStringLiteral("character"), QStringLiteral("layers")};
     if (id == QLatin1String("pixelArt")) return {QStringLiteral("color"), QStringLiteral("navigator"), QStringLiteral("layers")};
-    if (id == QLatin1String("motion")) return {QStringLiteral("properties"), QStringLiteral("layers")};
+    if (id == QLatin1String("motion")) return {QStringLiteral("properties"), QStringLiteral("layers"), QStringLiteral("timeline")};
     return {QStringLiteral("color"), QStringLiteral("properties"), QStringLiteral("layers"), QStringLiteral("navigator"), QStringLiteral("history"), QStringLiteral("brushes")};
 }
 
@@ -4065,6 +4106,7 @@ void MainWindow::applyWorkspacePreset(const QString& id)
     for (const auto& [group, panels] : docked)
         if (!groups.contains(QLatin1String(group)))
             for (const char* p : panels) docks_[QLatin1String(p)]->toggleView(false);
+    if (groups.contains(QStringLiteral("timeline"))) docks_[QStringLiteral("timeline")]->toggleView(true);
     QStringList icons;
     for (const char* g : {"navigator", "history", "brushes"})
         if (groups.contains(QLatin1String(g))) icons << QLatin1String(g);
@@ -4229,6 +4271,7 @@ void MainWindow::createMenus()
         {QStringLiteral("window.panel.layers"), docks_[QStringLiteral("layers")]->toggleViewAction()},
         {QStringLiteral("window.panel.channels"), docks_[QStringLiteral("channels")]->toggleViewAction()},
         {QStringLiteral("window.panel.paths"), docks_[QStringLiteral("paths")]->toggleViewAction()},
+        {QStringLiteral("window.panel.timeline"), docks_[QStringLiteral("timeline")]->toggleViewAction()},
         {QStringLiteral("window.panel.notes"), docks_[QStringLiteral("notes")]->toggleViewAction()},
         {QStringLiteral("window.panel.character"), docks_[QStringLiteral("character")]->toggleViewAction()},
         {QStringLiteral("window.panel.paragraph"), docks_[QStringLiteral("paragraph")]->toggleViewAction()},
@@ -6523,6 +6566,16 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     if (!documentio::readImage(path, format, doc, error, notes, asStored)) return refuse(error);
     if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     return true;
+}
+
+// La Transformation manuelle de la barre d'un calque vidéo est grisée sous Tout verrouiller et quand il est masqué, sauf
+// si un tracé, un masque délié ou une couche se transforme à sa place (PhotoCraft #19743)
+bool MainWindow::videoTransformHeld(const Session* s) const
+{
+    const img::Document& d = s->doc();
+    const img::Layer* l = d.activeLayer();
+    if (!l || !img::isVideo(*l) || (!(l->allLocks() & img::LockAll) && d.shown(d.active()))) return false;
+    return s->alphaTarget() < 0 && !s->maskTransformTarget() && !(currentCanvas() && currentCanvas()->pathTransformTarget());
 }
 
 // Un PDF, ou un fichier Illustrator (.ai) enregistré avec son PDF : une page par plan de travail (core/pdfimport.h), à la
@@ -9361,62 +9414,6 @@ bool MainWindow::browseScript(const QString& given)
     return ok;
 }
 
-bool MainWindow::videoFramesToLayers(const QString& given)
-{
-    Session* s = idleSession();
-    if (!s) return false;
-    QString dir = given;
-    if (dir.isEmpty()) dir = QFileDialog::getExistingDirectory(this, tr("Images vidéo dans des calques"), QSettings().value(QStringLiteral("files/lastDir")).toString());
-    if (dir.isEmpty()) return false;
-    const auto refuse = [&](const QString& why) {
-        QMessageBox::warning(this, tr("Images vidéo dans des calques"), why);
-        return false;
-    };
-    static const QStringList kinds{QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("tif"), QStringLiteral("tiff"),
-                                   QStringLiteral("webp"), QStringLiteral("bmp"), QStringLiteral("gif"), QStringLiteral("tga"), QStringLiteral("exr"),
-                                   QLatin1String(kNativeSuffix), QStringLiteral("psd")};
-    QStringList files;
-    for (const QFileInfo& f : QDir(dir).entryInfoList(QDir::Files, QDir::Name))
-        if (kinds.contains(f.suffix().toLower())) files << f.absoluteFilePath();
-    if (files.isEmpty()) return refuse(tr("Aucune image dans « %1 ».").arg(QDir(dir).dirName()));
-    std::vector<img::Document> frames;
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    const auto cursor = qScopeGuard([] { QApplication::restoreOverrideCursor(); });
-    for (const QString& path : files) {
-        // Un GIF, un WebP animé ou un TIFF de plusieurs pages donne toutes ses images
-        const QString suffix = QFileInfo(path).suffix().toLower();
-        if (suffix == QLatin1String("gif") || suffix == QLatin1String("webp") || suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) {
-            QImageReader reader(path);
-            if (suffix == QLatin1String("webp")) {
-                reader.setFormat(imageio::kWebpFormat);
-                reader.setAutoDetectImageFormat(false);
-                reader.setAutoTransform(true);
-            }
-            if (reader.imageCount() > 1 || suffix == QLatin1String("gif")) {
-                std::vector<img::Document> pages;
-                const int count = reader.imageCount();
-                if (count > 10000 - int(frames.size())) return refuse(tr("Le métrage a plus de 10 000 images."));
-                for (;;) {
-                    const QImage frame = reader.read();
-                    if (frame.isNull()) break;
-                    pages.push_back(Session::documentFromImage(frame));
-                    if ((count > 0 && static_cast<int>(pages.size()) >= count) || !reader.jumpToNextImage()) break;
-                }
-                if (!pages.empty()) {
-                    for (img::Document& d : pages) frames.push_back(std::move(d));
-                    continue;
-                }
-            }
-        }
-        img::Document d;
-        QString why;
-        if (!readDocument(path, d, {}, &why)) return refuse(tr("« %1 » n'a pas pu être lu :\n%2").arg(QFileInfo(path).fileName(), why));
-        frames.push_back(std::move(d));
-    }
-    if (frames.size() > 10000) return refuse(tr("Le métrage a plus de 10 000 images."));
-    return s->insertFrameLayers(frames);
-}
-
 QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QStringList* errorsOut)
 {
     QStringList files, errors;
@@ -10205,6 +10202,7 @@ void MainWindow::currentChanged()
     navigatorPanel_->setCanvas(currentCanvas());
     histogramPanel_->setSession(s);
     notesPanel_->setSession(s);
+    timelinePanel_->setSession(s);
     layerCompsPanel_->setSession(s);
     characterStylesPanel_->setSession(s);
     paragraphStylesPanel_->setSession(s);
@@ -10704,7 +10702,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             // En couleurs indexées, lui, Sélectionner le sujet et Transformation manuelle sont grisés ; sur l'arrière-plan aussi
             // Transformation manuelle
             b->addCommand(indexed ? nullptr : cmd("select.subject"), "user", tr("Sélectionner le sujet"));
-            b->addCommand(indexed || c->session()->activeIsBackground() ? nullptr : cmd("edit.freeTransform"), "move-diagonal", tr("Transformation manuelle"));
+            b->addCommand(indexed || c->session()->activeIsBackground() || videoTransformHeld(c->session()) ? nullptr : cmd("edit.freeTransform"), "move-diagonal", tr("Transformation manuelle"));
             b->addMenu("image", tr("Ajouter une image"), {cmd("file.placeEmbedded")});
         }
         // En premier dans le menu, au-dessus des lignes de la barre (PhotoCraft #16947) ; montre le panneau sans le
@@ -10812,7 +10810,8 @@ void MainWindow::updateTaskBar()
             }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&
-                                                           ((l->hasPixels() && !l->text && !l->smart) || l->isAdjustment())) {
+                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment())) {
+            // Un calque vidéo garde la barre d'image, masque ciblé ou non (PhotoCraft #19743)
             // Masque de fusion ciblé d'un calque de pixels ou de réglage seul sélectionné, sans sélection : centrée sous l'image
             kind = QStringLiteral("mask");
             anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
@@ -10832,7 +10831,7 @@ void MainWindow::updateTaskBar()
         return;
     }
     // Les barres d'image et de cadre sont refaites pour un autre calque (leur contenu en dépend)
-    if (kind == QLatin1String("image")) build = context;
+    if (kind == QLatin1String("image")) build = videoTransformHeld(c->session()) ? context + QStringLiteral(" held") : context;
     if (!taskBar_ || taskBar_->parentWidget() != c || taskBarKind_ != kind || taskBar_->property("build").toString() != build) {
         delete taskBar_;
         taskBar_ = buildTaskBar(kind, c);
@@ -13207,6 +13206,7 @@ void MainWindow::startTransform(int mode)
         c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode));
         return;
     }
+    if (!convertVideoForTransform()) return;
     // Un groupe ou plusieurs calques : tous leurs calques se transforment ; un verrouillé l'empêche
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
         // La Déformation ne prend qu'un calque (PhotoCraft #18500, #25371) : la commande est grisée, le raccourci ne fait rien
@@ -13935,6 +13935,13 @@ void MainWindow::updateActions()
         if (s)
             for (const img::Layer& l : s->doc().layers()) anyFill = anyFill || l.fill;
         commands_[QStringLiteral("layer.rasterize.fillContent")]->setEnabled(active && active->fill);
+        // Calques vidéo : créer demande un document, le reste un calque vidéo actif ; Rendu vidéo, autre chose que l'arrière-plan
+        for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
+                               "restoreAllFrames", "reloadFrame", "rasterize"})
+            commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(active && img::isVideo(*active));
+        commands_[QStringLiteral("layer.rasterize.video")]->setEnabled(active && img::isVideo(*active));
+        commands_[QStringLiteral("file.export.renderVideo")]->setEnabled(
+            s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return !l.background; }));
         commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(active && (active->fill || active->vmask || active->text || active->smart));
         // Objets dynamiques : la plupart des commandes demandent un objet actif ; les objets liés, un objet lié
         const img::SmartObject* sm = active ? active->smart.get() : nullptr;
@@ -15816,7 +15823,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.new.layerFromBackground");
         sep();
     }
-    const bool common = !multi;
+    const bool common = !multi && !img::isVideo(l); // PhotoCraft garde le menu court d'un calque vidéo
     cmd("layer.layerStyle.blendingOptions");
     if (!multi && (l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable())))
         cmd("layer.layerContentOptions", l.filterLayer ? tr("Modifier le filtre…") : l.adjustment ? tr("Modifier le réglage…") : QString());

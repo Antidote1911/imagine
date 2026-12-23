@@ -121,6 +121,7 @@ signals:
     void duplicateDialogRequested(); // Alt + dépôt d'un calque sur « Créer un calque »
     void newLayerDialog();          // Alt + clic sur « Créer un calque »
     void newGroupDialog(bool fromLayers); // Alt + clic sur « Créer un groupe »
+    void blankVideoEmpty(); // Ctrl + clic sur la vignette d'un calque vidéo vide : aucun pixel à sélectionner
     void refused(const QString& why); // commande de calque impossible dans ce mode de couleurs
     void editStyle(int layer, int kind); // boîte Style de calque ; kind −1 : Options de fusion
     void editTextRequested(int layer);   // double-clic sur la vignette d'un calque de texte

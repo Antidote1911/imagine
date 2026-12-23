@@ -25,6 +25,7 @@ class QDoubleSpinBox;
 class QTabBar;
 class QToolButton;
 class QStackedWidget;
+class QTimer;
 class QWidget;
 class Session;
 
@@ -102,9 +103,16 @@ private:
     QImage source(bool proxy, double* ratio = nullptr) const;
     img::web::Settings paneSettings(int pane) const; // 1 : réglages ; 2, 3 : variantes de 4 vignettes
     void previewInBrowser();
+    void showFrame(int frame); // animation : les aperçus montrent une image du montage, l'écriture garde l'image actuelle
+    void advanceFrame();
 
     Session* session_;
     QImage original_; // image fusionnée du document, RVBA droits
+    QImage current_;  // la même, à la tête de lecture du document, pour l'écriture
+    int frame_ = 0;   // image du montage montrée
+    QToolButton* framePlay_ = nullptr;
+    QLabel* frameLabel_ = nullptr;
+    QTimer* frameTimer_ = nullptr;
     QString base_;
     img::web::Settings settings_;
     View view_ = TwoUp;

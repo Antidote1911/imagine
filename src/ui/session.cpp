@@ -870,15 +870,14 @@ void Session::importNotes(std::vector<img::Note> notes)
     commit(tr("Importer des annotations"));
 }
 
-bool Session::insertFrameLayers(const std::vector<img::Document>& frames)
+bool Session::insertFrameLayers(const std::vector<img::VideoFrame>& frames)
 {
     if (frames.empty()) return false;
-    const auto host = doc_.color.format.plainRgb8() ? nullptr : std::make_shared<const img::DocumentColor>(doc_.color);
     std::vector<img::Layer> layers;
     for (size_t i = 0; i < frames.size(); ++i) {
         img::Layer l;
         l.name = tr("Image %1").arg(i + 1).toStdString();
-        l.pixels = img::flattenedFor(frames[i], host);
+        l.pixels = frames[i]->pixels;
         layers.push_back(std::move(l));
     }
     if (!doc_.insertLayers(std::move(layers))) return false;
@@ -886,6 +885,37 @@ bool Session::insertFrameLayers(const std::vector<img::Document>& frames)
     emit pixelsChanged(docRect());
     commit(tr("Images vidéo dans des calques"));
     return true;
+}
+
+bool Session::changeTimeline(const std::function<bool(img::Document&)>& change)
+{
+    if (isTransforming()) return false;
+    const auto before = doc_.timeline;
+    const bool video = std::any_of(doc_.layers().begin(), doc_.layers().end(), [](const img::Layer& l) { return img::isVideo(l); });
+    if (!change(doc_)) return false;
+    if (doc_.timeline == before) return true; // même image, mêmes réglages : rien n'a changé
+    history_.updateTimeline(doc_);
+    setModified(true);
+    if (video) {
+        if (!fadeBlocked_) { // Atténuer ne mêle pas deux images différentes
+            fadeBlocked_ = true;
+            emit historyChanged();
+        }
+        emit pixelsChanged(docRect());
+    }
+    emit timelineChanged();
+    return true;
+}
+
+QString Session::editVideo(const QString& label, const std::function<std::string(img::Document&)>& change)
+{
+    if (isTransforming()) return tr("Terminez d'abord la transformation en cours.");
+    if (const std::string error = change(doc_); !error.empty()) return QString::fromStdString(error);
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    emit timelineChanged();
+    commit(label);
+    return {};
 }
 
 void Session::selectNote(int index)
@@ -1028,6 +1058,7 @@ void Session::afterRestore(QSize before)
     if (!hasMask()) editingMask_ = false;
     if (before != docRect().size()) emit sizeChanged();
     emit layersChanged();
+    emit timelineChanged();
     emit pixelsChanged(docRect());
     emit selectionChanged();
     emit countsChanged();

@@ -553,6 +553,10 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     if (exr || hdr) t.linear = true;
     if (hdr || jpeg || bmp) t.alpha = false;
     if (jpeg) t.matte = options.jpegMatte;
+    if (png && options.pngMatte) {
+        t.alpha = false;
+        t.matte = *options.pngMatte;
+    }
     if (tiff && options.tiffTransparency == false) t.alpha = false; // Enregistrer la transparence décoché : posée sur du blanc
     const bool avif = suffix == QLatin1String("avif");
     if (png || avif) t.deep16 = true;
