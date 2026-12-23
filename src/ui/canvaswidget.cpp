@@ -3327,8 +3327,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     const QPointF docPos = toDoc(pos);
-    pressDoc_ = currentDoc_ = (tools_->marquee() || ToolState::shapeTool(tools_->tool) || tools_->tool == Tool::Crop ||
-                                (tools_->tool == Tool::PerspectiveCrop && !pquad_)) ? snapPoint(docPos) : docPos;
+    pressDoc_ = currentDoc_ = (tools_->marquee() || ToolState::shapeTool(tools_->tool) || tools_->tool == Tool::Crop) ? snapPoint(docPos) : docPos;
     pressMods_ = mods_ = mods;
     // Tampon de duplication : Alt + clic pose le point source (et oublie le décalage aligné)
     if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && (mods & Qt::AltModifier)) {

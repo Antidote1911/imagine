@@ -15858,6 +15858,74 @@ private slots:
         }
     }
 
+    // La sélection attire les tracés, les repères et les calques entiers, sauf une sélection en cours de tracé (PhotoCraft
+    // #28094) et ce qui la déplace (#6290) ; un cadre de recadrage de perspective ne commence que sur les bords du document
+    void selectionSnap()
+    {
+        MoveBench b;
+        QVERIFY(b.open());
+        ViewExtras e = b.c->extras();
+        e.snap = e.smartGuides = true;
+        e.snapBounds = e.snapGuides = e.snapGrid = e.snapLayers = e.snapSlices = false; // aucune case de Magnétisme sur
+        b.c->setExtras(e);
+        const auto select = [&] { b.s->selectMask(img::Mask::rect(1000, 800, {200, 500, 200, 100}), QStringLiteral("Rectangle")); };
+        const auto stroke = [&](QPointF from, QPointF to) {
+            b.send(QEvent::MouseButtonPress, from);
+            b.send(QEvent::MouseMove, (from + to) / 2);
+            b.send(QEvent::MouseMove, to);
+            b.send(QEvent::MouseButtonRelease, to);
+        };
+        // Une forme : au bord et au centre
+        select();
+        b.w.setTool(Tool::Rectangle);
+        b.w.tools().shape.mode = ToolState::ShapeMode::Path;
+        const auto drawn = [&](QPointF from, QPointF to) {
+            stroke(from, to);
+            const auto& p = b.s->doc().paths.back().path;
+            const auto [x0, y0, x1, y1] = img::subpathBounds(p.subpaths.back());
+            return QRectF(QPointF(x0, y0), QPointF(x1, y1));
+        };
+        QCOMPARE(drawn({404, 604}, {700, 700}).topLeft(), QPointF(400, 600));
+        QCOMPARE(drawn({304, 554}, {620, 720}).topLeft(), QPointF(300, 550));
+        // Un rectangle de sélection s'arrête où est le pointeur
+        for (const Tool t : {Tool::RectMarquee, Tool::EllipseMarquee}) {
+            select();
+            b.w.setTool(t);
+            stroke({600, 450}, {700, 604});
+            QCOMPARE(b.s->doc().selection().bounds().y + b.s->doc().selection().bounds().h, 604);
+        }
+        // Les pixels sélectionnés ne s'aimantent pas à leur départ ; un groupe entier s'aimante à la sélection
+        b.w.setTool(Tool::Move);
+        b.box(200, 500, 200, 100);
+        select();
+        b.drag({300, 550}, {4, 60});
+        QCOMPARE(b.s->doc().selection().bounds().x, 204);
+        // Recadrage de perspective : ni la sélection, ni un repère ; un coin du document depuis dehors, un bord à portée
+        select();
+        e.snapBounds = e.snapGuides = e.guides = true;
+        b.c->setExtras(e);
+        img::Guide g;
+        g.vertical = true;
+        g.position = 450;
+        b.s->addGuide(g, QStringLiteral("Repère"));
+        const auto start = [&](QPointF from, Qt::KeyboardModifiers mods = {}) {
+            b.w.setTool(Tool::PerspectiveCrop);
+            const QPointF to(900, 700);
+            b.send(QEvent::MouseButtonPress, from);
+            b.send(QEvent::MouseMove, (from + to) / 2, mods);
+            b.send(QEvent::MouseMove, to, mods);
+            b.send(QEvent::MouseButtonRelease, to, mods);
+            const auto q = b.c->perspectiveQuad();
+            QTest::keyClick(b.c, Qt::Key_Escape);
+            return q ? QPointF(std::round((*q)[0][0] * 100) / 100, std::round((*q)[0][1] * 100) / 100) : QPointF(-1, -1);
+        };
+        QCOMPARE(start({404, 300}), QPointF(404, 300));
+        QCOMPARE(start({454, 397}), QPointF(454, 397)); // ni le repère, ni le centre du document
+        QCOMPARE(start({5, 300}), QPointF(0, 300));
+        QCOMPARE(start({-30, -20}), QPointF(0, 0));
+        QCOMPARE(start({5, 300}, Qt::ControlModifier), QPointF(5, 300));
+    }
+
     // Un texte de point s'aimante par les bords de ses lettres, le début de sa ligne de base et le centre du calque, cible ou
     // déplacé (PhotoCraft #19858)
     void typeSnap()

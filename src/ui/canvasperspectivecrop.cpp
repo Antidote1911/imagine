@@ -143,6 +143,30 @@ void CanvasWidget::perspectiveCursor(QPointF pos)
     }
 }
 
+// Un cadre tiré commence sur les limites du document et le bord des plans de travail, jamais sur un repère, la grille, un centre
+// ou la sélection ; un appui au-delà d'un coin, sur les deux axes, commence à ce coin. Un coin cliqué garde sa place.
+QPointF CanvasWidget::perspectiveStart(QPointF press, Qt::KeyboardModifiers mods) const
+{
+    if (extras_.snap == mods.testFlag(Qt::ControlModifier)) return press;
+    const QRectF doc(QPointF(), QSizeF(session_->docRect().size()));
+    if (extras_.snapBounds && (press.x() < 0 || press.x() > doc.right()) && (press.y() < 0 || press.y() > doc.bottom()))
+        return {std::clamp(press.x(), 0.0, doc.right()), std::clamp(press.y(), 0.0, doc.bottom())};
+    std::vector<QRectF> frames;
+    if (extras_.snapBounds) frames.push_back(doc);
+    if (extras_.snapLayers)
+        for (int i = 0; i < session_->doc().layerCount(); ++i)
+            if (const img::Layer& l = session_->doc().layer(i); l.artboard && snapsTo(i))
+                if (const auto r = snapObject(l)) frames.push_back(*r);
+    const auto pull = [&](double v, bool vertical) {
+        double best = 7 / zoom_, to = v;
+        for (const QRectF& r : frames)
+            for (const double t : {vertical ? r.left() : r.top(), vertical ? r.right() : r.bottom()})
+                if (std::abs(t - v) <= best) best = std::abs(t - v), to = t;
+        return to;
+    };
+    return {pull(press.x(), true), pull(press.y(), false)};
+}
+
 void CanvasWidget::dragPerspective(QPointF docPos, Qt::KeyboardModifiers mods)
 {
     const Snap snap{session_->docRect().size(), {8 / (zoom_ * viewStretch()), 8 / zoom_},
@@ -180,7 +204,7 @@ void CanvasWidget::dragPerspective(QPointF docPos, Qt::KeyboardModifiers mods)
         for (size_t i = 0; i < p.size(); ++i) (*pquad_)[i] = {p[i].x(), p[i].y()};
     } else if (QLineF(fromDoc(pressDoc_), fromDoc(docPos)).length() >= 3 || pquadPart_ == -2) {
         pclicks_.clear();
-        const QPointF from = snap.point(pressDoc_), to = snap.point(docPos);
+        const QPointF from = perspectiveStart(pressDoc_, mods), to = snap.point(docPos);
         const double x0 = std::min(from.x(), to.x()), x1 = std::max(from.x(), to.x());
         const double y0 = std::min(from.y(), to.y()), y1 = std::max(from.y(), to.y());
         pquad_ = img::Quad{{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}};

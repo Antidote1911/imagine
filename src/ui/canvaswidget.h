@@ -538,11 +538,13 @@ protected:
 private:
     enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl, PathClick };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
-    enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
+    enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapSelection = 32, SnapAll = 63 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
     bool guideVertical_ = false, guideFlip_ = false, guideMoved_ = false;
     QPointF guideAt_;
     std::vector<int> selectedGuides_;
+    std::optional<QRectF> selectionTarget() const; // la sélection en cours, si elle attire le geste (PhotoCraft #6290, #28094)
+    QPointF perspectiveStart(QPointF press, Qt::KeyboardModifiers mods) const; // où commence un cadre de recadrage de perspective
     bool snapSkips(int layer) const; // calques écartés des cibles pendant le geste
     std::optional<QRectF> snapStartBox() const; // la place de départ du calque glissé, si elle l'attire (PhotoCraft #25408)
     std::vector<int> movedLayers() const; // ceux que le geste déplace, le contenu des groupes et les calques liés compris

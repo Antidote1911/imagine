@@ -358,6 +358,18 @@ img::Rect CanvasWidget::movedBounds(bool shown) const
     return all;
 }
 
+// Les bords et le centre de la sélection attirent, quel que soit Affichage › Magnétisme sur, sauf ce qui la déplace, elle ou ses
+// pixels (PhotoCraft #6290), et une ellipse, un rectangle, une rangée ou une colonne de sélection en cours de tracé (#28094, #18173)
+std::optional<QRectF> CanvasWidget::selectionTarget() const
+{
+    const img::Document& doc = session_->doc();
+    if (!doc.hasSelection() || drag_ == Drag::MoveSelected || drag_ == Drag::MoveOutline || isTransforming()) return std::nullopt;
+    const bool line = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee;
+    if (drag_ != Drag::MoveLayer && (line || (tools_->marquee() && drag_ != Drag::Guide))) return std::nullopt;
+    const img::Rect b = doc.selection().bounds();
+    return b.empty() ? std::nullopt : std::optional(QRectF(b.x, b.y, b.w, b.h));
+}
+
 std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds) const
 {
     // La cible la plus proche dans la portée, parmi les sortes demandées et actives
@@ -389,6 +401,12 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
         for (const img::Rect& r : sliceTargets()) {
             consider(vertical ? r.x : r.y);
             consider(vertical ? r.x + r.w : r.y + r.h);
+        }
+    if (kinds & SnapSelection)
+        if (const auto r = selectionTarget()) {
+            consider(vertical ? r->left() : r->top());
+            consider(vertical ? r->center().x() : r->center().y());
+            consider(vertical ? r->right() : r->bottom());
         }
     return best;
 }
@@ -679,6 +697,7 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
             }
     }
     if (!extras_.snap || extras_.snapBounds) targets.emplace_back(0, 0, doc.width(), doc.height());
+    if (const auto r = selectionTarget()) targets.push_back(*r);
     const auto start = snapStartBox();
     const size_t startAt = targets.size();
     if (start) targets.push_back(*start);
