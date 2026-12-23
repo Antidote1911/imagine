@@ -118,6 +118,7 @@ private:
     bool keepAlpha_;
     std::unordered_map<uint64_t, std::unique_ptr<std::vector<float>>> cov_; // Densité : couverture par tuile du calque
     bool wetMeasured_ = false; // Remplacement de couleur aux Bords humides : measuredWetEdges
+    std::vector<float> dabCoverage_, working_, result_; // couverture d'un tampon, zone qu'il lit et ce qu'il en fait
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
     int carryRadius_ = 0;
     // Remplacement de couleur : un tampon que l'espacement met au bout du trait attend que le pointeur le dépasse

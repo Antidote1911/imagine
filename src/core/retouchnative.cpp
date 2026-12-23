@@ -5,11 +5,13 @@
 
 #include "blendnative.h"
 #include "paintnative.h"
+#include "parallel.h"
 #include "retouchkernels.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <optional>
 
 namespace img {
@@ -108,23 +110,44 @@ float stored(SampleType s, float v)
 
 } // namespace
 
+namespace {
+// fn(tx, ty, partie de local dans la tuile) sur chaque tuile, réparties quand la zone est grande
+template <class F> void eachTile(Rect local, F fn)
+{
+    const int tx0 = floorDiv(local.x, kTile), ty0 = floorDiv(local.y, kTile), across = floorDiv(local.right() - 1, kTile) - tx0 + 1;
+    const auto tiles = static_cast<size_t>(across) * static_cast<size_t>(floorDiv(local.bottom() - 1, kTile) - ty0 + 1);
+    const auto one = [&](size_t i) {
+        const int tx = tx0 + static_cast<int>(i) % across, ty = ty0 + static_cast<int>(i) / across;
+        fn(tx, ty, local.intersected({tx * kTile, ty * kTile, kTile, kTile}));
+    };
+    if (static_cast<int64_t>(local.w) * local.h >= 40000) parallelFor(tiles, one);
+    else
+        for (size_t i = 0; i < tiles; ++i) one(i);
+}
+} // namespace
+
 void RetouchStroke::readWork(Rect r, float* out)
 {
     const Plane& from = seen_ ? *seen_ : layer_;
     const auto n = static_cast<size_t>(exact_->format.channels());
     const Rect local = r.translated(-from.x, -from.y);
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect tile{tx * kTile, ty * kTile, kTile, kTile}, part = local.intersected(tile);
-            std::vector<float>& t = work_[tileKey(tx, ty)];
-            if (t.empty()) {
-                t.resize(static_cast<size_t>(kTile) * kTile * n);
-                readNative(from.pixels, *exact_, tile, t.data());
-            }
-            for (int y = part.y; y < part.bottom(); ++y)
-                std::copy_n(&t[(static_cast<size_t>(y - tile.y) * kTile + static_cast<size_t>(part.x - tile.x)) * n], static_cast<size_t>(part.w) * n,
-                            out + (static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(part.x - local.x)) * n);
+    std::mutex creation;
+    eachTile(local, [&](int tx, int ty, Rect part) {
+        const Rect tile{tx * kTile, ty * kTile, kTile, kTile};
+        std::vector<float>* found;
+        {
+            const std::scoped_lock held(creation);
+            found = &work_[tileKey(tx, ty)];
         }
+        std::vector<float>& t = *found;
+        if (t.empty()) {
+            t.resize(static_cast<size_t>(kTile) * kTile * n);
+            readNative(from.pixels, *exact_, tile, t.data());
+        }
+        for (int y = part.y; y < part.bottom(); ++y)
+            std::copy_n(&t[(static_cast<size_t>(y - tile.y) * kTile + static_cast<size_t>(part.x - tile.x)) * n], static_cast<size_t>(part.w) * n,
+                        out + (static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(part.x - local.x)) * n);
+    });
 }
 
 void RetouchStroke::writeWork(Rect r, const float* in)
@@ -132,20 +155,18 @@ void RetouchStroke::writeWork(Rect r, const float* in)
     const Plane& from = seen_ ? *seen_ : layer_;
     const auto n = static_cast<size_t>(exact_->format.channels());
     const Rect local = r.translated(-from.x, -from.y);
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect tile{tx * kTile, ty * kTile, kTile, kTile}, part = local.intersected(tile);
-            std::vector<float>& t = work_[tileKey(tx, ty)]; // déjà lue par readWork
-            for (int y = part.y; y < part.bottom(); ++y)
-                std::copy_n(in + (static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(part.x - local.x)) * n,
-                            static_cast<size_t>(part.w) * n, &t[(static_cast<size_t>(y - tile.y) * kTile + static_cast<size_t>(part.x - tile.x)) * n]);
-        }
+    eachTile(local, [&](int tx, int ty, Rect part) {
+        std::vector<float>& t = work_.at(tileKey(tx, ty)); // déjà lue par readWork
+        for (int y = part.y; y < part.bottom(); ++y)
+            std::copy_n(in + (static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(part.x - local.x)) * n,
+                        static_cast<size_t>(part.w) * n, &t[(static_cast<size_t>(y - ty * kTile) * kTile + static_cast<size_t>(part.x - tx * kTile)) * n]);
+    });
 }
 
 void RetouchStroke::readBase(Rect r, float* out) const
 {
     const Plane& from = seen_ ? *seen_ : layer_;
-    readNative(base_, *exact_, r.translated(-from.x, -from.y), out);
+    readNativeBands(base_, *exact_, r.translated(-from.x, -from.y), out);
 }
 
 Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std::vector<float>& mods, const DabAt& at)
@@ -162,24 +183,28 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     if (s_.kind == RetouchKind::Sharpen && s_.protectDetail) halo = static_cast<int>(std::ceil(kProtectSigma * 3)) + 1;
     const Rect area = Rect{box.x - halo, box.y - halo, box.w + 2 * halo, box.h + 2 * halo}.intersected(clip_);
     const int aw = area.w, ah = area.h;
-    std::vector<float> work(static_cast<size_t>(aw) * static_cast<size_t>(ah) * n);
+    std::vector<float>& work = working_;
+    work.resize(static_cast<size_t>(aw) * static_cast<size_t>(ah) * n);
     readWork(area, work.data());
     const auto workAt = [&](int x, int y) -> const float* { // coordonnées de la zone, bord répété
         return &work[(static_cast<size_t>(std::clamp(y, 0, ah - 1)) * static_cast<size_t>(aw) + static_cast<size_t>(std::clamp(x, 0, aw - 1))) * n];
     };
     const int hx = box.x - area.x, hy = box.y - area.y;
-    std::vector<float> out(count * n), orig;
-    for (int y = 0; y < bh; ++y) std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]);
+    std::vector<float>& out = result_;
+    out.resize(count * n);
+    std::vector<float> orig;
+    parallelRows(bh, count, [&](int y) { std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
     // Hors RVB 8 bits, Netteté et Doigt travaillent toujours en mode Normal.
     const bool tone = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
     if (tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
         orig.resize(count * n);
         readBase(box, orig.data());
     }
-    const auto each = [&](auto fn) {
-        for (int y = 0; y < bh; ++y)
+    const auto each = [&](auto fn) { // ligne par ligne, sur plusieurs cœurs : fn ne change que ce qui est à son pixel
+        parallelRows(bh, count, [&](int y) {
             for (int x = 0; x < bw; ++x)
                 if (const size_t i = static_cast<size_t>(y) * static_cast<size_t>(bw) + static_cast<size_t>(x); cov[i] > 0) fn(i, x, y, &out[i * n]);
+        });
     };
     const auto rgba = [&](const float* px) { return pixelToRgba(f, px, c.cmyk.get()); };
     const int scx = static_cast<int>(std::floor(at.x)), scy = static_cast<int>(std::floor(at.y));
@@ -215,12 +240,10 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             }
             putRgb(c, o, t);
         };
+        const StrokeCells cells(cov_, box.translated(-layer_.x, -layer_.y));
         each([&](size_t i, int x, int y, float* px) {
             const float k = cov[i];
-            const int lx = box.x + x - layer_.x, ly = box.y + y - layer_.y, tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
-            auto& cell = cov_[tileKey(tx, ty)];
-            if (!cell) cell = std::make_unique<std::vector<float>>(kTile * kTile, 0.f);
-            float& prev = (*cell)[static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)];
+            float& prev = cells.at(box.x + x - layer_.x, box.y + y - layer_.y);
             const float nk = prev + k * (1 - prev);
             if (nk <= prev || prev >= 1 - 1e-6f) {
                 if (!at.timed) return; // seul l'aérographe, pointeur immobile, dépasse le plafond du trait
@@ -324,7 +347,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             for (int i = -kr; i <= kr; ++i) ks += kernel[static_cast<size_t>(i + kr)] = std::exp(-static_cast<float>(i * i) / (2 * kProtectSigma * kProtectSigma));
             for (float& v : kernel) v /= ks;
             std::vector<float> h(work.size(), 0.f);
-            for (int y = 0; y < ah; ++y)
+            parallelRows(ah, static_cast<size_t>(aw) * static_cast<size_t>(ah), [&](int y) {
                 for (int x = 0; x < aw; ++x) {
                     float* o = &h[(static_cast<size_t>(y) * static_cast<size_t>(aw) + static_cast<size_t>(x)) * n];
                     for (int i = -kr; i <= kr; ++i) {
@@ -334,6 +357,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
                         o[a] += w * p[a];
                     }
                 }
+            });
             each([&](size_t i, int x, int y, float* px) {
                 const float k = cov[i] * s_.strength * detailShare_;
                 if (k <= 0) return;
@@ -494,7 +518,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     const Rect local = box.translated(-layer_.x, -layer_.y);
     if (seen_) {
         was.resize(count * n);
-        readNative(own_, c, local, was.data());
+        readNativeBands(own_, c, local, was.data());
         each([&](size_t i, int x, int y, float* px) {
             float* o = &was[i * n];
             if (keepAlpha_) px[a] = o[a];
@@ -502,22 +526,26 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         });
     }
     const std::vector<float>& result = seen_ ? was : out;
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            std::optional<NativeTileWriter> writer;
-            for (int y = part.y; y < part.bottom(); ++y)
-                for (int x = part.x; x < part.right(); ++x) {
-                    const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(bw) + static_cast<size_t>(x - local.x);
-                    if (cov[i] <= 0) continue;
-                    const float* px = &result[i * n];
-                    if (!writer) {
-                        if (px[a] <= 0 && !layer_.pixels.tile(tx, ty)) continue; // rien à poser sur du vide
-                        writer.emplace(layer_.pixels, c, tx, ty);
-                    }
-                    writer->set(x - tx * kTile, y - ty * kTile, px);
-                }
+    std::mutex creation;
+    eachTile(local, [&](int tx, int ty, Rect part) {
+        std::optional<NativeTileWriter> writer;
+        bool there;
+        {
+            const std::scoped_lock held(creation);
+            there = layer_.pixels.tile(tx, ty) != nullptr;
         }
+        for (int y = part.y; y < part.bottom(); ++y)
+            for (int x = part.x; x < part.right(); ++x) {
+                const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(bw) + static_cast<size_t>(x - local.x);
+                if (cov[i] <= 0) continue;
+                const float* px = &result[i * n];
+                if (!writer) {
+                    if (px[a] <= 0 && !there) continue; // rien à poser sur du vide
+                    writer.emplace(layer_.pixels, c, tx, ty, &creation);
+                }
+                writer->set(x - tx * kTile, y - ty * kTile, px);
+            }
+    });
     return box;
 }
 
@@ -536,7 +564,7 @@ void RetouchStroke::smudgeExact(Rect box, const std::vector<float>& cov, const D
     if (carry_.empty()) {
         carry_.resize(static_cast<size_t>(side) * static_cast<size_t>(side) * n);
         const PaintColor finger = PaintColor::fromTool(c, s_.finger);
-        for (int qy = 0; qy < side; ++qy)
+        parallelRows(side, static_cast<size_t>(side) * static_cast<size_t>(side), [&](int qy) {
             for (int qx = 0; qx < side; ++qx) {
                 const float* p = s_.fingerPainting ? finger.native.data()
                                                    : seenAt(std::clamp(ccx + qx - R, square.x, square.right() - 1), std::clamp(ccy + qy - R, square.y, square.bottom() - 1));
@@ -544,8 +572,9 @@ void RetouchStroke::smudgeExact(Rect box, const std::vector<float>& cov, const D
                 for (size_t k = 0; k < a; ++k) q[k] = p[k] * p[a];
                 q[a] = p[a];
             }
+        });
     }
-    for (int y = 0; y < box.h; ++y)
+    parallelRows(box.h, cov.size(), [&](int y) {
         for (int x = 0; x < box.w; ++x) {
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(box.w) + static_cast<size_t>(x);
             const int qx = box.x + x - ccx + R, qy = box.y + y - ccy + R;
@@ -557,15 +586,18 @@ void RetouchStroke::smudgeExact(Rect box, const std::vector<float>& cov, const D
             float* px = &out[i * n];
             mixTo(px, src, a, cov[i] * s_.strength);
         }
+    });
     // Reprise : la couleur portée garde « intensité » d'elle-même
     const float keep = s_.strength;
-    for (int y = square.y; y < square.bottom(); ++y)
+    parallelRows(square.h, static_cast<size_t>(square.w) * static_cast<size_t>(square.h), [&](int row) {
+        const int y = square.y + row;
         for (int x = square.x; x < square.right(); ++x) {
             const float* p = box.contains(x, y) ? &out[(static_cast<size_t>(y - box.y) * static_cast<size_t>(box.w) + static_cast<size_t>(x - box.x)) * n] : seenAt(x, y);
             float* q = &carry_[(static_cast<size_t>(y - ccy + R) * static_cast<size_t>(side) + static_cast<size_t>(x - ccx + R)) * n];
             for (size_t k = 0; k < a; ++k) q[k] = q[k] * keep + p[k] * p[a] * (1 - keep);
             q[a] = q[a] * keep + p[a] * (1 - keep);
         }
+    });
 }
 
 } // namespace img

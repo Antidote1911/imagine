@@ -112,21 +112,6 @@ template <class F> void forRows(Rect area, F fn)
         for (size_t i = 0; i < bands; ++i) band(i);
 }
 
-// Valeurs exactes d'une zone, lues par bandes de tuiles
-void readBands(const TileBuffer& from, const DocumentColor& c, Rect local, float* out)
-{
-    const int first = floorDiv(local.y, kTile), last = floorDiv(local.bottom() - 1, kTile);
-    const auto stride = static_cast<size_t>(local.w) * static_cast<size_t>(c.format.channels());
-    const auto band = [&](size_t i) {
-        const Rect part = local.intersected({local.x, (first + static_cast<int>(i)) * kTile, local.w, kTile});
-        readNative(from, c, part, out + static_cast<size_t>(part.y - local.y) * stride);
-    };
-    const auto bands = static_cast<size_t>(last - first + 1);
-    if (static_cast<int64_t>(local.w) * local.h >= 40000) parallelFor(bands, band);
-    else
-        for (size_t i = 0; i < bands; ++i) band(i);
-}
-
 // Couleur ramassée : une somme par ligne, réunies dans l'ordre, pour un résultat qui ne dépend pas du nombre de cœurs
 struct Pickup {
     std::array<float, 5> color{}; // pondérée par la couverture et l'alpha
@@ -422,7 +407,7 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
     const auto count = static_cast<size_t>(area.w) * static_cast<size_t>(area.h);
     const Rect local = area.translated(-target_.x, -target_.y);
     std::vector<float> buf(count * n);
-    readBands(target_.pixels, c, local, buf.data());
+    readNativeBands(target_.pixels, c, local, buf.data());
     // L'état de la forme garde des couleurs en RVB du document (lumière linéaire en 32 bits)
     const auto native = [&](const std::array<float, 4>& v) { return PaintColor::of(c, {v[0], v[1], v[2], 1.0f}).native; };
     std::optional<std::array<float, 5>> pickup;
@@ -432,7 +417,7 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
         std::vector<float> seen;
         if (sample_) {
             seen.resize(count * n);
-            readBands(sample_->pixels, c, area.translated(-sample_->x, -sample_->y), seen.data());
+            readNativeBands(sample_->pixels, c, area.translated(-sample_->x, -sample_->y), seen.data());
         }
         const std::vector<float>& from = sample_ ? seen : buf;
         const Pickup got = pickUp(area, [&](int py, Pickup& row) {

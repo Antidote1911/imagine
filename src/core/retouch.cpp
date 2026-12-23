@@ -1,9 +1,12 @@
 #include "retouch.h"
 
+#include "parallel.h"
 #include "retouchkernels.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <mutex>
 #include <optional>
 #include <limits>
 #include <numbers>
@@ -576,13 +579,19 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     // Couverture de la forme (et du flux pour l'Eponge), dosée par la sélection
     const float flow = s_.kind == RetouchKind::Sponge ? tipDab.flow : 1.0f;
     const int bw = box.w, bh = box.h;
-    std::vector<float> cov(static_cast<size_t>(bw) * bh, 0.0f);
+    const size_t count = static_cast<size_t>(bw) * bh;
+    // Un grand tampon se calcule sur plusieurs cœurs, ligne par ligne : aucune ne dépend d'une autre
+    const auto rows = [&](auto fn) { parallelRows(bh, count, fn); };
+    std::vector<float>& cov = dabCoverage_; // gardés d'un tampon au suivant : la mémoire d'un grand tampon coûte autant que son calcul
+    cov.resize(count);
     // Remplacement de couleur sans Lissage : la force du tampon une fois le bord de la pointe rendu plein, où la Texture de
     // chaque pointe, les Bords humides et la sélection comptent encore
     const bool replace = s_.kind == RetouchKind::ColorReplace, wet = replace && b_.wetEdges;
     std::vector<float> mods(replace && !s_.antialias ? cov.size() : 0, 0.0f);
-    bool any = false;
-    for (int y = 0; y < bh; ++y)
+    std::atomic<bool> covered = false;
+    rows([&](int y) {
+        bool any = false;
+        std::fill_n(&cov[static_cast<size_t>(y) * bw], bw, 0.0f);
         for (int x = 0; x < bw; ++x) {
             float a = tipAt(box.x + x, box.y + y);
             if (a <= 0) continue;
@@ -608,7 +617,9 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             cov[static_cast<size_t>(y) * bw + x] = a;
             any = any || a > 0;
         }
-    if (!any) return {};
+        if (any) covered = true;
+    });
+    if (!covered) return {};
     if (exact_) return dabExact(box, cov, mods, {cx, cy, pressure, firstDab, timed});
 
     // Pixels de travail : le tampon et ses voisins (bords du document répétés)
@@ -618,17 +629,21 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     if (s_.kind == RetouchKind::Smudge) halo = std::max(0, carryRadius_ - static_cast<int>(r) - 1);
     const Rect area = Rect{box.x - halo, box.y - halo, box.w + 2 * halo, box.h + 2 * halo}.intersected(clip_);
     const int aw = area.w, ah = area.h;
-    std::vector<float> work(static_cast<size_t>(aw) * ah * 4);
-    for (int y = 0; y < ah; ++y)
-        for (int x = 0; x < aw; ++x) readPx(from.pixels, area.x + x, area.y + y, &work[(static_cast<size_t>(y) * aw + x) * 4]);
+    std::vector<float>& work = working_;
+    if (work.size() < static_cast<size_t>(aw) * ah * 4) work.resize(static_cast<size_t>(aw) * ah * 4);
+    parallelRows(ah, static_cast<size_t>(aw) * ah, [&](int y) {
+        std::vector<uint8_t> line(static_cast<size_t>(aw) * 4);
+        from.pixels.readRect({area.x - from.x, area.y + y - from.y, aw, 1}, line.data(), static_cast<std::ptrdiff_t>(line.size()));
+        for (int x = 0; x < aw; ++x) toStraight(&line[static_cast<size_t>(x) * 4], &work[(static_cast<size_t>(y) * aw + x) * 4]);
+    });
     const auto at = [&](int x, int y) -> float* {
         x = std::clamp(x, area.x, area.right() - 1);
         y = std::clamp(y, area.y, area.bottom() - 1);
         return &work[(static_cast<size_t>(y - area.y) * aw + (x - area.x)) * 4];
     };
-    std::vector<float> out(static_cast<size_t>(bw) * bh * 4);
-    for (int y = 0; y < bh; ++y)
-        for (int x = 0; x < bw; ++x) std::memcpy(&out[(static_cast<size_t>(y) * bw + x) * 4], at(box.x + x, box.y + y), 4 * sizeof(float));
+    std::vector<float>& out = result_;
+    if (out.size() < count * 4) out.resize(count * 4);
+    rows([&](int y) { std::memcpy(&out[static_cast<size_t>(y) * bw * 4], at(box.x, box.y + y), static_cast<size_t>(bw) * 4 * sizeof(float)); });
     const auto backdrop = [&](int x, int y, float* o) { readPx(base_, x, y, o); };
 
     switch (s_.kind) {
@@ -636,14 +651,13 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     case RetouchKind::Burn: {
         // Une seule fois par pixel, depuis l'original, selon la couverture accumulée du trait
         const bool burn = s_.kind == RetouchKind::Burn;
-        for (int y = 0; y < bh; ++y)
+        const retouch::StrokeCells cells(cov_, box.translated(-ox, -oy));
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const float k = cov[static_cast<size_t>(y) * bw + x];
                 if (k <= 0) continue;
                 const int lx = box.x + x - ox, ly = box.y + y - oy;
-                auto& cell = cov_[tileKey(floorDiv(lx, kTile), floorDiv(ly, kTile))];
-                if (!cell) cell = std::make_unique<std::vector<float>>(kTile * kTile, 0.0f);
-                float& prev = (*cell)[static_cast<size_t>(ly - floorDiv(ly, kTile) * kTile) * kTile + (lx - floorDiv(lx, kTile) * kTile)];
+                float& prev = cells.at(lx, ly);
                 const float nk = prev + k * (1 - prev);
                 float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
                 const auto toned = [&](const float* o, float t[3]) {
@@ -678,13 +692,14 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 for (int c = 0; c < 3; ++c) px[c] = o[c] + (t[c] - o[c]) * nk;
                 px[3] = o[3];
             }
+        });
         break;
     }
     case RetouchKind::Sponge: {
         // Masque : réponse mesurée sur un gris ; le premier tampon s'applique en entier, les suivants pour leur
         // part d'un passage, quel que soit l'espacement
         const bool grey = s_.singleChannel && s_.vibrance && std::abs(b_.flow - 0.5f) < 1e-4f;
-        for (int y = 0; y < bh; ++y)
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const float k = cov[static_cast<size_t>(y) * bw + x];
                 if (k <= 0) continue;
@@ -696,11 +711,12 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                     spongeRgb(px, k, b_.spacing, s_.saturate, s_.vibrance);
                 }
             }
+        });
         break;
     }
     case RetouchKind::Blur:
         // Flou binomial 3 x 3 en prémultiplié, chaque tampon appliqué en entier au résultat du précédent
-        for (int y = 0; y < bh; ++y)
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const float k = cov[static_cast<size_t>(y) * bw + x] * s_.strength;
                 if (k <= 0) continue;
@@ -740,11 +756,12 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 for (int c = 0; c < 3 && !same; ++c) px[c] = oa > 0 ? (px[c] * da * (1 - k) + b[c] * sa * k) / oa : px[c] * (1 - k) + blurred[c] * k;
                 px[3] = oa;
             }
+        });
         break;
     case RetouchKind::Sharpen:
         if (!s_.protectDetail) {
             // v + ½·(v − moyenne des 8 voisins), alpha compris, puis écrêtage
-            for (int y = 0; y < bh; ++y)
+            rows([&](int y) {
                 for (int x = 0; x < bw; ++x) {
                     const float k = cov[static_cast<size_t>(y) * bw + x] * s_.strength;
                     if (k <= 0) continue;
@@ -763,6 +780,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                     float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
                     for (int c = 0; c < 4; ++c) px[c] = std::clamp(px[c] + (s[c] - px[c]) * k, 0.0f, 1.0f);
                 }
+            });
         } else {
             // Protéger les détails : écart au flou gaussien (sigma 2,5) limité en douceur à 6 niveaux ; un
             // glissement totalise 4 tampons par point, quel que soit l'espacement
@@ -772,8 +790,8 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             for (int i = -kr; i <= kr; ++i) ks += kernel[static_cast<size_t>(i + kr)] = std::exp(-(i * i) / (2 * kProtectSigma * kProtectSigma));
             for (float& v : kernel) v /= ks;
             // Flou séparable de la zone de travail, en prémultiplié
-            std::vector<float> h(static_cast<size_t>(aw) * ah * 4, 0.0f), v(h.size(), 0.0f);
-            for (int y = 0; y < ah; ++y)
+            std::vector<float> h(static_cast<size_t>(aw) * ah * 4, 0.0f);
+            parallelRows(ah, static_cast<size_t>(aw) * ah, [&](int y) {
                 for (int x = 0; x < aw; ++x) {
                     float* o = &h[(static_cast<size_t>(y) * aw + x) * 4];
                     for (int i = -kr; i <= kr; ++i) {
@@ -783,7 +801,8 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                         o[3] += w * p[3];
                     }
                 }
-            for (int y = 0; y < bh; ++y)
+            });
+            rows([&](int y) {
                 for (int x = 0; x < bw; ++x) {
                     const float k = cov[static_cast<size_t>(y) * bw + x] * s_.strength * detailShare_;
                     if (k <= 0) continue;
@@ -802,6 +821,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                         px[c] = std::clamp(px[c] + d * k, 0.0f, 1.0f);
                     }
                 }
+            });
         }
         break;
     case RetouchKind::BackgroundErase: {
@@ -842,7 +862,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         // reach : d'après les pixels d'avant le trait (le remplissage traverse ce qui est déjà effacé) ;
         // weight : d'après les pixels courants, décontaminés par les tampons précédents
         std::vector<float> reach(static_cast<size_t>(bw) * bh, 0.0f), weight(reach.size(), 0.0f);
-        for (int y = 0; y < bh; ++y)
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const size_t i = static_cast<size_t>(y) * bw + x;
                 if (cov[i] <= 0) continue;
@@ -853,13 +873,14 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 const float* c = &out[i * 4];
                 if (c[3] > 0) weight[i] = gradedWeight(matchDistance(c), tol);
             }
+        });
         if (s_.limits != ReplaceLimits::Discontiguous) {
             const int sx = std::clamp(scx - box.x, 0, bw - 1), sy = std::clamp(scy - box.y, 0, bh - 1);
             limitWeights(weight, reach, bw, bh, sx, sy, s_.limits == ReplaceLimits::Contiguous);
             if (s_.limits == ReplaceLimits::FindEdges) {
                 // Rechercher les contours : ce qui est derrière une marche de couleur est mieux gardé (PhotoCraft #18062)
                 std::vector<float> colors(reach.size() * 3), alpha(reach.size());
-                for (int y = 0; y < bh; ++y)
+                rows([&](int y) {
                     for (int x = 0; x < bw; ++x) {
                         const size_t i = static_cast<size_t>(y) * bw + x;
                         float o[4];
@@ -867,6 +888,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                         std::copy_n(o, 3, &colors[i * 3]);
                         alpha[i] = o[3];
                     }
+                });
                 const std::vector<uint8_t> near = nearSideOfEdges(reach, colors, alpha, 3, bw, bh, sx, sy);
                 weakenBeyondEdges(weight, near, bw, bh, tol, [&](size_t i) { return matchDistance(&out[i * 4]); });
             }
@@ -906,7 +928,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         const float tol = std::clamp(s_.tolerance, 0.0f, 1.0f) * (s_.pressureTolerance ? std::clamp(pressure, 0.0f, 1.0f) : 1.0f);
         const bool soft = s_.antialias && s_.limits != ReplaceLimits::FindEdges;
         std::vector<float> weight(static_cast<size_t>(bw) * bh, 0.0f);
-        for (int y = 0; y < bh; ++y)
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 if (cov[static_cast<size_t>(y) * bw + x] <= 0) continue;
                 float p[4];
@@ -916,12 +938,13 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 if (d > tol) continue;
                 weight[static_cast<size_t>(y) * bw + x] = soft && tol > 0 ? std::clamp(1 - std::pow(d / tol, 1.15f), 0.0f, 1.0f) : 1.0f;
             }
+        });
         if (s_.limits != ReplaceLimits::Discontiguous) {
             // Seule la zone reliée au centre (voisins à 4) est gardée
             keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         }
         const float fg[3] = {s_.finger.r / 255.0f, s_.finger.g / 255.0f, s_.finger.b / 255.0f};
-        for (int y = 0; y < bh; ++y)
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const size_t i = static_cast<size_t>(y) * bw + x;
                 float k = cov[i] * weight[i];
@@ -938,6 +961,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 }
                 for (int c = 0; c < 3; ++c) px[c] += (b[c] - px[c]) * k;
             }
+        });
         break;
     }
     case RetouchKind::Smudge: {
@@ -946,7 +970,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         const int ccx = static_cast<int>(std::floor(cx)), ccy = static_cast<int>(std::floor(cy));
         if (carry_.empty()) {
             carry_.assign(static_cast<size_t>(side) * side * 4, 0.0f);
-            for (int qy = 0; qy < side; ++qy)
+            parallelRows(side, static_cast<size_t>(side) * side, [&](int qy) {
                 for (int qx = 0; qx < side; ++qx) {
                     float* c = &carry_[(static_cast<size_t>(qy) * side + qx) * 4];
                     if (s_.fingerPainting) {
@@ -959,8 +983,9 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                         c[3] = p[3];
                     }
                 }
+            });
         }
-        for (int y = 0; y < bh; ++y)
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const float cv = cov[static_cast<size_t>(y) * bw + x];
                 const int qx = box.x + x - ccx + R, qy = box.y + y - ccy + R;
@@ -981,11 +1006,12 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                     mixPremultiplied(px, sm, cv);
                 }
             }
+        });
         // Reprise : la couleur portée garde « intensité » d'elle-même
         const float keep = s_.strength;
-        for (int qy = 0; qy < side; ++qy) {
+        parallelRows(side, static_cast<size_t>(side) * side, [&](int qy) {
             const int y = ccy + qy - R;
-            if (y < clip_.y || y >= clip_.bottom()) continue;
+            if (y < clip_.y || y >= clip_.bottom()) return;
             for (int qx = 0; qx < side; ++qx) {
                 const int x = ccx + qx - R;
                 if (x < clip_.x || x >= clip_.right()) continue;
@@ -996,47 +1022,78 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 for (int k = 0; k < 3; ++k) c[k] = c[k] * keep + p[k] * p[3] * (1 - keep);
                 c[3] = c[3] * keep + p[3] * (1 - keep);
             }
-        }
+        });
         break;
     }
     }
 
     // Mode des outils de netteté : fusion avec le pixel d'avant le trait
     if (s_.kind == RetouchKind::Sharpen && s_.mode != BlendMode::Normal)
-        for (int y = 0; y < bh; ++y)
+        rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 if (cov[static_cast<size_t>(y) * bw + x] <= 0) continue;
                 float bd[4];
                 backdrop(box.x + x, box.y + y, bd);
                 applyMode(&out[(static_cast<size_t>(y) * bw + x) * 4], bd, s_.mode);
             }
+        });
 
-    // Ecriture dans le calque (alpha d'origine gardé si les pixels transparents sont verrouillés)
-    for (int y = 0; y < bh; ++y)
-        for (int x = 0; x < bw; ++x) {
-            if (cov[static_cast<size_t>(y) * bw + x] <= 0) continue;
-            float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
-            if (keepAlpha_ && !seen_) px[3] = at(box.x + x, box.y + y)[3];
-            uint8_t q[4];
-            toPremultiplied(px, q);
-            const int lx = box.x + x - ox, ly = box.y + y - oy;
-            if (seen_) {
-                const int sx = box.x + x - from.x, sy = box.y + y - from.y, stx = floorDiv(sx, kTile), sty = floorDiv(sy, kTile);
-                std::memcpy(from.pixels.writable(stx, sty).at(sx - stx * kTile, sy - sty * kTile), q, 4);
-                const Rgba8 o = own_.pixel(lx, ly);
-                const uint8_t was[4] = {o.r, o.g, o.b, o.a};
-                if (keepAlpha_) {
-                    px[3] = o.a / 255.0f;
-                    toPremultiplied(px, q);
-                }
-                const float w = selection_.empty() ? 1.0f : selection_.at(box.x + x, box.y + y) / 255.0f;
-                for (int c = 0; c < 4; ++c) q[c] = static_cast<uint8_t>(std::lround(was[c] + (q[c] - was[c]) * w));
+    // Ecriture dans le calque (alpha d'origine gardé si les pixels transparents sont verrouillés), tuile par tuile
+    const auto writeTiles = [&](Plane& to, auto pixelOf) {
+        const Rect local = box.translated(-to.x, -to.y);
+        const int tx0 = floorDiv(local.x, kTile), ty0 = floorDiv(local.y, kTile), across = floorDiv(local.right() - 1, kTile) - tx0 + 1;
+        const Rgba8 fill = to.pixels.fillValue();
+        const uint8_t empty[4] = {fill.r, fill.g, fill.b, fill.a};
+        std::mutex creation;
+        const auto tile = [&](size_t n) {
+            const int tx = tx0 + static_cast<int>(n) % across, ty = ty0 + static_cast<int>(n) / across;
+            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            const Tile* now;
+            {
+                const std::scoped_lock held(creation); // le tampon peut gagner une tuile pendant la recherche de celle-ci
+                now = to.pixels.tile(tx, ty);
             }
-            const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
-            const Rgba8 cur = layer_.pixels.pixel(lx, ly);
-            if (cur.r == q[0] && cur.g == q[1] && cur.b == q[2] && cur.a == q[3]) continue;
-            std::memcpy(layer_.pixels.writable(tx, ty).at(lx - tx * kTile, ly - ty * kTile), q, 4);
-        }
+            Tile* writable = nullptr;
+            for (int ly = part.y; ly < part.bottom(); ++ly)
+                for (int lx = part.x; lx < part.right(); ++lx) {
+                    const int x = lx + to.x - box.x, y = ly + to.y - box.y;
+                    const size_t i = static_cast<size_t>(y) * bw + x;
+                    if (cov[i] <= 0) continue;
+                    uint8_t q[4];
+                    pixelOf(x, y, &out[i * 4], q);
+                    if (std::memcmp(q, now ? now->at(lx - tx * kTile, ly - ty * kTile) : empty, 4) == 0) continue;
+                    if (!writable) {
+                        std::shared_ptr<Tile>* slot;
+                        {
+                            const std::scoped_lock held(creation);
+                            slot = &to.pixels.slot(tx, ty);
+                        }
+                        now = writable = &to.pixels.open(*slot);
+                    }
+                    std::memcpy(writable->at(lx - tx * kTile, ly - ty * kTile), q, 4);
+                }
+        };
+        const auto tiles = static_cast<size_t>(across) * static_cast<size_t>(floorDiv(local.bottom() - 1, kTile) - ty0 + 1);
+        if (count >= 40000) parallelFor(tiles, tile);
+        else
+            for (size_t n = 0; n < tiles; ++n) tile(n);
+    };
+    if (!seen_) {
+        writeTiles(layer_, [&](int x, int y, float* px, uint8_t* q) {
+            if (keepAlpha_) px[3] = at(box.x + x, box.y + y)[3];
+            toPremultiplied(px, q);
+        });
+        return box;
+    }
+    writeTiles(from, [&](int, int, const float* px, uint8_t* q) { toPremultiplied(px, q); });
+    writeTiles(layer_, [&](int x, int y, float* px, uint8_t* q) {
+        const Rgba8 o = own_.pixel(box.x + x - ox, box.y + y - oy);
+        const uint8_t was[4] = {o.r, o.g, o.b, o.a};
+        if (keepAlpha_) px[3] = o.a / 255.0f;
+        toPremultiplied(px, q);
+        const float w = selection_.empty() ? 1.0f : selection_.at(box.x + x, box.y + y) / 255.0f;
+        for (int c = 0; c < 4; ++c) q[c] = static_cast<uint8_t>(std::lround(was[c] + (q[c] - was[c]) * w));
+    });
     return box;
 }
 

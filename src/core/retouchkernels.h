@@ -2,6 +2,10 @@
 // document (retouchnative.cpp).
 #pragma once
 
+#include "tilebuffer.h"
+
+#include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace img::retouch {
@@ -40,5 +44,29 @@ void weakenBeyondEdges(std::vector<float>& weight, const std::vector<uint8_t>& n
         if (!edge) weight[i] = gradedWeight(distance(i) + tol * 0.3f, tol);
     }
 }
+
+// La couverture du trait sous un tampon : ses tuiles créées d'avance, pour que chaque ligne y écrive sans attendre les autres
+class StrokeCells {
+public:
+    using Map = std::unordered_map<uint64_t, std::unique_ptr<std::vector<float>>>;
+    StrokeCells(Map& all, Rect local) : tx_(floorDiv(local.x, kTile)), ty_(floorDiv(local.y, kTile)), across_(floorDiv(local.right() - 1, kTile) - tx_ + 1)
+    {
+        for (int ty = ty_; ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+            for (int tx = tx_; tx < tx_ + across_; ++tx) {
+                auto& cell = all[tileKey(tx, ty)];
+                if (!cell) cell = std::make_unique<std::vector<float>>(kTile * kTile, 0.0f);
+                cells_.push_back(cell->data());
+            }
+    }
+    float& at(int lx, int ly) const
+    {
+        const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
+        return cells_[static_cast<size_t>(ty - ty_) * static_cast<size_t>(across_) + static_cast<size_t>(tx - tx_)][static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)];
+    }
+
+private:
+    int tx_, ty_, across_;
+    std::vector<float*> cells_;
+};
 
 } // namespace img::retouch
