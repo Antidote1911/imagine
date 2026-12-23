@@ -922,12 +922,14 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::pathMaskRequested, this, [this] {
         // Comme Calque › Masque vectoriel › Tracé sélectionné
+        if (Session* s = idleSession()) s->takeWorkPath();
         if (QAction* a = command(QStringLiteral("layer.vectorMask.currentPath")); a && a->isEnabled()) a->trigger();
     });
     connect(optionsBar_, &OptionsBar::pathShapeRequested, this, [this] {
         Session* s = idleSession();
         if (!s) return;
         if (CanvasWidget* c = currentCanvas()) c->endPath(); // le tracé en cours de dessin, terminé d'abord
+        s->takeWorkPath();
         const QColor fill = tools_.shape.fill.isValid() ? tools_.shape.fill : tools_.foreground;
         if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toToolColor(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges, ToolState::shapeFill(tools_.shape)) < 0)
             QMessageBox::warning(this, tr("Imagine"), tr("Aucun tracé pour créer une forme : dessinez-en un avec la Plume ou choisissez-en un dans le panneau Tracés."));
@@ -1476,7 +1478,7 @@ void MainWindow::createDocks()
     };
     optionsBar_->symmetrySources = [this] {
         const CanvasWidget* c = currentCanvas();
-        return std::pair{c && c->session()->canRestoreSymmetry(), c && c->session()->pathAt(c->session()->activePath())};
+        return std::pair{c && c->session()->canRestoreSymmetry(), c && (c->session()->pathAt(c->session()->activePath()) || c->session()->shownWorkPath() >= 0)};
     };
     connect(optionsBar_, &OptionsBar::brushSettingsToggled, this, [this] { togglePanel(QStringLiteral("brushSettings")); });
     connect(optionsBar_, &OptionsBar::toolPresetChosen, this, &MainWindow::chooseToolPreset);
@@ -7807,6 +7809,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     using A = PathsPanel::Action;
     Session* s = idleSession();
     if (!s) return;
+    if (action == A::Selection || action == A::Symmetry) s->takeWorkPath(); // boutons de la barre d'options
     const int index = s->activePath();
     const auto* named = index >= 0 ? &s->paths()[static_cast<size_t>(index)] : nullptr;
     using Op = img::atn::Op;
@@ -7891,7 +7894,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             c = pathSelection_ = *chosen;
         }
-        if (s->selectionFromPath(index, c.feather, c.antialias, c.op)) record({.kind = Op::Kind::PathSelection, .v = {double(c.op), double(c.feather), double(c.antialias)}});
+        if (!s->selectionFromPath(index, c.feather, c.antialias, c.op)) return;
+        record({.kind = Op::Kind::PathSelection, .v = {double(c.op), double(c.feather), double(c.antialias)}});
+        if (dialog) s->forgetPath(); // comme Ctrl + Entrée (PhotoCraft #6079)
         break;
     }
     case A::Fill: {
@@ -16447,6 +16452,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
 {
     CanvasWidget* canvas = currentCanvas();
     Session* s = canvas->session();
+    s->takeWorkPath(); // le menu vise le tracé de travail montré
     const img::Layer* l = s->doc().activeLayer();
     const img::Path* path = s->pathAt(s->activePath());
     const bool has = path && !path->empty();

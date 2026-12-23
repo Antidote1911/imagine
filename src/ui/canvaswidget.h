@@ -1632,6 +1632,9 @@ private:
     PathGrab pathHit(QPointF pos, bool handles) const;
     PathGrab pathHit(const img::Path& p, QPointF pos, bool handles) const;
     img::Path* currentPath() const;
+    int targetPath() const;
+    void takeWorkPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods);
+    const img::Path* shownWork(Qt::KeyboardModifiers mods) const; // le tracé de travail montré sans être choisi, ou nul
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
     void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);
     QPointF pathSelectionDelta(QPointF delta, Qt::KeyboardModifiers mods) const;

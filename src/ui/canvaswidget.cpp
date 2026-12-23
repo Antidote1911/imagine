@@ -2283,8 +2283,10 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         if (precise) return paintcursors::cross(ratio);
         const bool removes = tool == Tool::DeleteAnchorPoint;
         if (ctrl) return paintcursors::arrow(false, ratio);
-        if (!currentPath()) return paintcursors::arrow(removes, ratio);
-        const int part = hover_ && drag_ == Drag::None ? pathHit(lastPos_, false).part : -1;
+        const img::Path* work = shownWork(mods_);
+        if (!currentPath() && !work) return paintcursors::arrow(removes, ratio);
+        int part = hover_ && drag_ == Drag::None ? pathHit(lastPos_, false).part : -1;
+        if (part < 0 && work && hover_ && drag_ == Drag::None) part = pathHit(*work, lastPos_, false).part;
         const auto pen = [&](Mark mark) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::Pen).icon), {2.3, 2.3}, ratio, mark); };
         if (removes && part == 0) return alt ? paintcursors::arrow(true, ratio) : anchorsHidden_ == session_->activePath() ? paintcursors::arrow(false, ratio) : pen(Mark::Subtract);
         if (part == 4 && alt == removes) return pen(Mark::Add);
@@ -7888,7 +7890,7 @@ bool CanvasWidget::event(QEvent* e)
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
              componentArrow(static_cast<QKeyEvent*>(e))) ||
-            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(session_->activePath()))) ||
+            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(targetPath()))) ||
             ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && (!pathSel_.empty() || deletableTargetPath()))) {
             e->accept();
             return true;
@@ -8493,6 +8495,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (e->key() == Qt::Key_Control) { // Sélection auto s'inverse : le survol aussi
         mods_.setFlag(Qt::ControlModifier, true);
         updateHoverOutline();
+        if (shownWork(mods_)) update(); // un outil de forme le montre tant qu'il prête la Sélection de tracé
     }
     if ((e->key() == Qt::Key_Control || e->key() == Qt::Key_Alt) && drag_ == Drag::None)
         updateCursorShape(); // loupe + ou − selon les touches tenues
@@ -8584,9 +8587,15 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None && !polygon_) {
         // Ctrl + Entrée : le tracé choisi devient la sélection
-        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier) && session_->pathAt(session_->activePath())) {
+        // qui, comme dans Photoshop, n'est alors plus choisi ni montré
+        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier) && session_->pathAt(targetPath())) {
             endPath();
-            session_->selectionFromPath(session_->activePath(), 0, true, img::Mask::Op::Replace);
+            const int target = targetPath();
+            if (session_->selectionFromPath(target, 0, true, img::Mask::Op::Replace) && target != Session::kLayerPath) {
+                pathSel_.clear();
+                session_->forgetPath();
+                emit pathSelectionChanged();
+            }
             return;
         }
         if ((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !isTransforming() && !text_ && !camBox_ &&
@@ -8595,7 +8604,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
             if (deleteSelectedPathParts()) return;
             if (deletableTargetPath()) {
-                const int target = session_->activePath();
+                const int target = targetPath();
                 session_->deletePath(target, tr("Supprimer le tracé"));
                 update();
                 return;
@@ -8840,6 +8849,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
     if (e->key() == Qt::Key_Control) { // Sélection auto s'inverse : le survol aussi
         mods_.setFlag(Qt::ControlModifier, false);
         if (tools_->tool == Tool::Move && extras_.smartGuides) update(); // effacer les distances
+        if (ToolState::shapeTool(tools_->tool)) update();
         updateHoverOutline();
     }
     if ((e->key() == Qt::Key_Control || e->key() == Qt::Key_Alt) && drag_ == Drag::None)
@@ -8936,6 +8946,42 @@ img::Path* CanvasWidget::currentPath() const
     return session_->pathAt(session_->activePath());
 }
 
+// Le tracé que visent les touches : celui choisi, sinon le tracé de travail montré, sauf devant la forme du calque actif
+int CanvasWidget::targetPath() const
+{
+    const int active = session_->activePath();
+    const img::Layer* l = session_->doc().activeLayer();
+    return active == -1 && !(l && l->shape) ? session_->shownWorkPath() : active;
+}
+
+// Appui sur le tracé de travail montré sans être choisi : l'outil le modifie, il devient donc le tracé choisi. La Sélection de
+// tracé ne le vise que si rien d'autre ne l'est ; la Sélection directe et les outils de point, dès que leur appui manque le tracé
+// choisi ; une Plume, pour en reprendre un bout ou en changer les points (PhotoCraft target_path, direct_select::candidates)
+void CanvasWidget::takeWorkPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods)
+{
+    if (penSub_ >= 0 || !showTargetPath_) return;
+    const bool only = tool == Tool::PathSelection && !direct;
+    const int work = only ? (targetPath() == session_->activePath() ? -1 : targetPath()) : session_->shownWorkPath(direct);
+    const img::Path* p = session_->pathAt(work);
+    if (!p) return;
+    if (only) {
+        if (componentAt(*p, false, pos).part < 0) return;
+    } else {
+        if (pathHit(pos, true).part >= 0) return;
+        const PathGrab g = pathHit(*p, pos, false);
+        if (g.part < 0) return;
+        if (!direct && (tool == Tool::Pen || tool == Tool::FreeformPen)) {
+            const img::Subpath& s = p->subpaths[static_cast<size_t>(g.sub)];
+            const bool end = g.part == 0 && !s.closed && (g.knot == 0 || g.knot + 1 == static_cast<int>(s.knots.size()));
+            const bool resumes = end && !tools_->penShape && session_->activePath() == -1;
+            const bool edits = tool == Tool::Pen && !end && (tools_->autoAddDelete || (mods & Qt::AltModifier));
+            if (!resumes && !edits) return;
+        }
+    }
+    pathSel_.clear();
+    session_->setActivePath(work);
+}
+
 // Partie du tracé choisi sous le pointeur : tangentes des points choisis (handles), ancrages, segments
 CanvasWidget::PathGrab CanvasWidget::pathHit(QPointF pos, bool handles) const
 {
@@ -8988,7 +9034,8 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
     const auto forget = [&] {
         pathSel_.clear();
         anchorsHidden_ = -1;
-        session_->setActivePath(-1);
+        if (enter) session_->forgetPath();
+        else session_->setActivePath(-1);
         update();
     };
     if (penSub_ >= 0) {
@@ -9291,7 +9338,7 @@ bool CanvasWidget::arrangeSelectedSubpaths(int how)
 // le tracé d'un calque de forme reste.
 bool CanvasWidget::deletableTargetPath() const
 {
-    const int active = session_->activePath();
+    const int active = targetPath();
     if (penSub_ >= 0 || !pathSel_.empty() || session_->isTransforming() || !showTargetPath_ || !session_->pathAt(active)) return false;
     const Tool t = tools_->tool;
     if (t == Tool::DirectSelection) return active >= 0 || !session_->doc().activeLayer()->shape;
@@ -9460,6 +9507,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
                                                          (mods & Qt::ControlModifier)) ||
                         (tool == Tool::PathSelection && !pathLent_ && (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)) == Qt::ControlModifier);
     anchorsHidden_ = -1;
+    takeWorkPath(pos, tool, direct, mods);
     img::Path* p = currentPath();
     if (p) pathStart_ = *p;
 
@@ -10355,6 +10403,13 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
     }
 }
 
+const img::Path* CanvasWidget::shownWork(Qt::KeyboardModifiers mods) const
+{
+    if (!showTargetPath_ || session_->transformingPath() || session_->transformingSymmetry()) return nullptr;
+    if (!ToolState::pathTool(tools_->tool) && !lendsPathSelection(mods)) return nullptr;
+    return session_->pathAt(session_->shownWorkPath());
+}
+
 void CanvasWidget::paintPaths(QPainter& p)
 {
     paintFramePlaceholders(p);
@@ -10368,6 +10423,31 @@ void CanvasWidget::paintPaths(QPainter& p)
             QPolygonF poly;
             for (const img::PathPoint& q : img::flatten(s, 0.25 / std::max(zoom_, 0.01))) poly << fromDoc(QPointF(q.x, q.y));
             p.drawPolygon(poly);
+        }
+        p.restore();
+    }
+    if (const img::Path* work = shownWork(mods_)) {
+        // Le tracé de travail qui n'est pas choisi, avec un outil qui peut le modifier (PhotoCraft overlay shown_paths)
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const QColor color = theme::pathColor(tools_->pathColor);
+        p.setPen(QPen(color, std::clamp(tools_->pathThickness, 0.5, 8.0)));
+        p.setBrush(Qt::NoBrush);
+        for (const img::Subpath& s : work->subpaths) {
+            QPolygonF poly;
+            for (const img::PathPoint& q : img::flatten(s, 0.25 / std::max(zoom_, 0.01))) poly << fromDoc(QPointF(q.x, q.y));
+            if (s.closed) p.drawPolygon(poly);
+            else p.drawPolyline(poly);
+        }
+        if (ToolState::pathTool(tools_->tool)) {
+            p.setRenderHint(QPainter::Antialiasing, false);
+            p.setPen(QPen(color, 1));
+            p.setBrush(Qt::white);
+            for (const img::Subpath& s : work->subpaths)
+                for (const img::Knot& k : s.knots) {
+                    const QPointF a = fromDoc(QPointF(k.anchor.x, k.anchor.y));
+                    p.drawRect(QRectF(a.x() - 3, a.y() - 3, 6, 6));
+                }
         }
         p.restore();
     }

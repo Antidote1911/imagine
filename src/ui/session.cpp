@@ -3740,6 +3740,34 @@ void Session::setActivePath(int index)
     if (index == kLayerPath && !hasLayerPath()) return;
     if (index < kLayerPath || index >= static_cast<int>(doc_.paths.size()) || index == doc_.activePath) return;
     doc_.activePath = index;
+    if (index >= 0 && doc_.paths[static_cast<size_t>(index)].work) hiddenWork_.reset();
+    emit pathsChanged();
+}
+
+int Session::shownWorkPath(bool evenHidden) const
+{
+    for (size_t i = 0; i < doc_.paths.size(); ++i)
+        if (doc_.paths[i].work)
+            return static_cast<int>(i) != doc_.activePath && (evenHidden || !hiddenWork_ || *hiddenWork_ != doc_.paths[i].path) ? static_cast<int>(i) : -1;
+    return -1;
+}
+
+bool Session::takeWorkPath()
+{
+    const img::Layer* l = doc_.activeLayer();
+    const int work = shownWorkPath();
+    if (doc_.activePath != -1 || work < 0 || (l && l->shape)) return false; // la forme du calque actif passe d'abord
+    setActivePath(work);
+    return true;
+}
+
+void Session::forgetPath()
+{
+    if (doc_.activePath == kLayerPath) return;
+    doc_.activePath = -1;
+    hiddenWork_.reset();
+    for (const auto& p : doc_.paths)
+        if (p.work) hiddenWork_ = p.path;
     emit pathsChanged();
 }
 

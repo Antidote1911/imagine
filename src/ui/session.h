@@ -796,6 +796,14 @@ public:
     enum class RasterizePart { Shape, Fill, VectorMask, Text, SmartObject };
     bool rasterizePart(RasterizePart part);
     void setActivePath(int index);
+    // Le tracé de travail non choisi se montre et se modifie quand même par les outils de tracé (PhotoCraft work_path_shown),
+    // sauf caché par forgetPath() : jusqu'à ce qu'il soit choisi ou modifié. −1 si aucun, caché ou déjà choisi.
+    int shownWorkPath(bool evenHidden = false) const;
+    // Rien de choisi : le tracé de travail montré le devient. Vrai s'il l'est devenu.
+    bool takeWorkPath();
+    // Entrée, ou une sélection faite du tracé : plus aucun tracé choisi, et le tracé de travail reste dans le panneau sans
+    // être montré. Le tracé du calque, lui, reste choisi.
+    void forgetPath();
     // Tracé où la Plume dessine : le tracé choisi, sinon un nouveau tracé de travail (qui remplace l'ancien)
     int drawingPath();
     img::Path* pathAt(int index);
@@ -1375,6 +1383,7 @@ private:
     std::optional<FadeSource> fadeSource() const;
 
     img::Document doc_;
+    std::optional<img::Path> hiddenWork_; // tracé de travail caché, tel qu'il était
     struct {
         uint64_t layer = 0;
         size_t count = 0;

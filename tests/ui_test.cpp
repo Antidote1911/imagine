@@ -13978,6 +13978,143 @@ private slots:
         QVERIFY(scaled(true, band));
     }
 
+    // Le tracé de travail non choisi (celui d'un PSD, ou le panneau cliqué dans le vide) se montre avec les outils de tracé, et
+    // avec Ctrl d'un outil de forme ; il s'y modifie. Entrée ou une sélection faite de lui le cache (PhotoCraft #25464, #6079)
+    void shownWorkPath()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        w.tools().penShape = false;
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        const auto send = [&](QEvent::Type type, QPointF doc, Qt::KeyboardModifiers mods) {
+            const QPointF at = canvas->fromDoc(doc);
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods) {
+            send(QEvent::MouseButtonPress, from, mods);
+            send(QEvent::MouseMove, (from + to) / 2, mods);
+            send(QEvent::MouseMove, to, mods);
+            send(QEvent::MouseButtonRelease, to, mods);
+        };
+        const auto click = [&](QPointF at) {
+            send(QEvent::MouseButtonPress, at, {});
+            send(QEvent::MouseButtonRelease, at, {});
+        };
+        const auto work = [&]() -> img::Subpath& { return s->pathAt(0)->subpaths.front(); };
+        const auto shown = [&] { // du bleu du tracé au milieu de son côté du haut
+            const QImage view = canvas->grab().toImage();
+            const QPoint at = (canvas->fromDoc({150, 50}) * view.devicePixelRatio()).toPoint();
+            for (int dy = -2; dy <= 2; ++dy)
+                if (const QColor c = view.pixelColor(at.x(), at.y() + dy); c.blue() > c.red() + 60) return true;
+            return false;
+        };
+        const auto reset = [&](bool closed = true) {
+            s->setActivePath(-1);
+            s->drawingPath();
+            img::Subpath sp;
+            sp.closed = closed;
+            sp.knots = {img::Knot::corner(100, 50), img::Knot::corner(200, 50), img::Knot::corner(200, 150), img::Knot::corner(100, 150)};
+            s->pathAt(0)->subpaths = {sp};
+            s->pathEdited(QStringLiteral("essai"));
+            s->setActivePath(-1);
+        };
+        reset();
+        // Montré par les outils de tracé, et le temps de Ctrl par un outil de forme
+        w.setTool(Tool::Brush);
+        QVERIFY(!shown());
+        for (const Tool t : {Tool::Pen, Tool::PathSelection, Tool::DirectSelection, Tool::AddAnchorPoint}) {
+            w.setTool(t);
+            QVERIFY(shown());
+        }
+        w.setTool(Tool::Rectangle);
+        QVERIFY(!shown());
+        QTest::keyPress(canvas, Qt::Key_Control);
+        QVERIFY(shown());
+        QTest::keyRelease(canvas, Qt::Key_Control);
+        QVERIFY(!shown());
+        // Ctrl + glisser le déplace, en un état ; l'intérieur suffit, à côté il ne se passe rien
+        int before = s->history().index();
+        const int layers = s->doc().layerCount();
+        drag({300, 220}, {320, 240}, Qt::ControlModifier);
+        QVERIFY(s->history().index() == before && s->activePath() == -1);
+        drag({150, 100}, {165, 120}, Qt::ControlModifier);
+        QVERIFY(std::abs(work().knots[0].anchor.x - 115) < 0.01 && std::abs(work().knots[0].anchor.y - 70) < 0.01);
+        QVERIFY(s->history().index() == before + 1 && s->doc().layerCount() == layers && w.tools().tool == Tool::Rectangle);
+        // Sélection de tracé, Sélection directe, Ajout de point
+        for (const Tool t : {Tool::PathSelection, Tool::DirectSelection}) {
+            reset();
+            w.setTool(t);
+            drag({100, 50}, {90, 45}, {});
+            QVERIFY(std::abs(work().knots[0].anchor.x - 90) < 0.01);
+            QVERIFY(std::abs(work().knots[1].anchor.x - (t == Tool::PathSelection ? 190 : 200)) < 0.01);
+        }
+        reset();
+        w.setTool(Tool::AddAnchorPoint);
+        click({150, 50});
+        QCOMPARE(work().knots.size(), size_t(5));
+        // La Plume reprend un bout du tracé ouvert ; ailleurs, un nouveau tracé de travail remplace l'ancien
+        reset(false);
+        w.setTool(Tool::Pen);
+        click({100, 150});
+        click({60, 200});
+        QVERIFY(s->paths().size() == 1 && work().knots.size() == 5);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        reset(false);
+        click({300, 200});
+        QVERIFY(s->paths().size() == 1 && work().knots.size() == 1);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        // Suppr : le tracé montré s'en va
+        reset();
+        w.setTool(Tool::PathSelection);
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QVERIFY(s->paths().empty() && s->doc().layerCount() == layers);
+        // Ctrl + Entrée : la sélection vient de lui, et il n'est plus ni choisi, ni montré, ni saisi par Ctrl
+        reset();
+        QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(s->doc().hasSelection() && s->activePath() == -1 && s->paths().size() == 1);
+        s->deselect();
+        QVERIFY(!shown() && s->shownWorkPath() == -1);
+        QVERIFY(!canvas->deletableTargetPath());
+        w.setTool(Tool::Rectangle);
+        before = s->history().index();
+        drag({150, 100}, {165, 120}, Qt::ControlModifier);
+        QVERIFY(s->history().index() == before);
+        // Choisi dans le panneau, il redevient montré, et le reste une fois quitté ; Entrée le cache aussi
+        w.setTool(Tool::PathSelection);
+        s->setActivePath(0);
+        s->setActivePath(-1);
+        QVERIFY(shown());
+        s->setActivePath(0);
+        w.setTool(Tool::Pen);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(s->activePath() == -1 && !shown());
+        // Le bouton « Forme » de la barre d'options le prend quand il est montré
+        s->setActivePath(0);
+        s->setActivePath(-1);
+        w.setTool(Tool::Pen);
+        auto* shape = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget()->findChild<QPushButton*>(QStringLiteral("pathMakeShape"));
+        QVERIFY(shape);
+        shape->click();
+        QVERIFY(s->doc().layerCount() == layers + 1 && s->doc().activeLayer()->shape);
+        s->undo();
+        // Une forme active devant lui : il n'est pas saisi
+        s->setActivePath(0);
+        s->setActivePath(-1);
+        w.setTool(Tool::Rectangle);
+        s->newShapeLayer({{*img::Path{{work()}}.subpaths.begin()}}, {255, 0, 0, 255}, QStringLiteral("F"));
+        s->setActivePath(-1);
+        const auto kept = *s->pathAt(0);
+        drag({150, 100}, {165, 120}, Qt::ControlModifier);
+        QVERIFY(*s->pathAt(0) == kept);
+    }
+
     // Ctrl, seul ou avec Alt, donne la Sélection de tracé aux outils de forme le temps d'un geste (PhotoCraft #25464)
     void shapeCtrlPathSelection()
     {
