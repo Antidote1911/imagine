@@ -2,41 +2,50 @@
 
 #include "blendnative.h"
 #include "paintnative.h"
+#include "parallel.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <optional>
 
 namespace img {
 
 namespace {
 
 struct StyleParams {
-    float spacing, scatter, curlDeg, size;
+    float spacing, scatter, curlDeg, size; // points posés le long du chemin
+    float length;                          // longueur d'un trait avec une pointe de 10 px
+    float wiggle;                          // plus grand écart d'un pas à sa route, en radians
+    float turn;                            // rotation d'une boucle sur toute sa longueur, en radians
 };
 
-// Multiplicateurs de PhotoCraft (espacement, dispersion, enroulement en degrés, taille)
+constexpr float kPi = std::numbers::pi_v<float>;
+
+// Valeurs de PhotoCraft
 StyleParams params(ArtStyle s)
 {
     switch (s) {
-    case ArtStyle::TightShort: return {0.35f, 0.00f, 0, 0.7f};
-    case ArtStyle::TightMedium: return {0.55f, 0.00f, 0, 0.9f};
-    case ArtStyle::TightLong: return {0.85f, 0.05f, 0, 1.1f};
-    case ArtStyle::LooseMedium: return {0.70f, 0.45f, 0, 1.0f};
-    case ArtStyle::LooseLong: return {1.10f, 0.70f, 0, 1.2f};
-    case ArtStyle::Dab: return {1.60f, 0.10f, 0, 1.0f};
-    case ArtStyle::TightCurl: return {0.50f, 0.05f, 18, 0.9f};
-    case ArtStyle::LooseCurl: return {0.80f, 0.40f, 28, 1.1f};
-    // PhotoCraft n’a pas de valeurs pour ces deux styles. Garder la dispersion et la
-    // rotation des boucles, avec la taille des touches longues et un pas étiré d’environ 1,56.
-    case ArtStyle::TightCurlLong: return {0.80f, 0.05f, 18, 1.1f};
-    case ArtStyle::LooseCurlLong: return {1.25f, 0.40f, 28, 1.2f};
-    default: return {0.55f, 0.00f, 0, 0.9f};
+    case ArtStyle::TightShort: return {0.35f, 0.00f, 0, 0.7f, 22, 0.35f, 0};
+    case ArtStyle::TightMedium: return {0.55f, 0.00f, 0, 0.9f, 47, 0.25f, 0};
+    case ArtStyle::TightLong: return {0.85f, 0.05f, 0, 1.1f, 97, 0.45f, 0};
+    case ArtStyle::LooseMedium: return {0.70f, 0.45f, 0, 1.0f, 51, 0.06f, 0};
+    case ArtStyle::LooseLong: return {1.10f, 0.70f, 0, 1.2f, 108, 0.06f, 0};
+    case ArtStyle::Dab: return {1.60f, 0.10f, 0, 1.0f, 0, 0, 0};
+    case ArtStyle::TightCurl: return {0.50f, 0.05f, 18, 0.9f, 87, 0.05f, kPi};
+    case ArtStyle::LooseCurl: return {0.80f, 0.40f, 28, 1.1f, 87, 0.05f, kPi / 3};
+    // PhotoCraft n’a pas de valeurs pour ces deux styles. Garder la dispersion et la rotation des boucles, avec la taille
+    // des touches longues, un pas étiré d’environ 1,56 et la longueur dans le rapport du style long au style moyen.
+    case ArtStyle::TightCurlLong: return {0.80f, 0.05f, 18, 1.1f, 180, 0.05f, kPi};
+    case ArtStyle::LooseCurlLong: return {1.25f, 0.40f, 28, 1.2f, 184, 0.05f, kPi / 3};
+    default: return params(ArtStyle::TightMedium);
     }
 }
 
-constexpr uint32_t kMaxDabs = 4096;
+constexpr uint32_t kMaxDabs = 4096;                  // points posés le long d'un chemin
+constexpr size_t kMaxGeneratedDabs = kMaxDabs * 64;  // touches d'un geste
+constexpr uint32_t kMaxBurst = 150;                  // traits d'une rafale
+constexpr float kLengthJitter = 0.08f;               // la longueur varie d'autant d'un trait à l'autre
+constexpr float kMeasuredTip = 40.0f;                // plus grande pointe mesurée
 constexpr float kStartRadius = 2.5f;
 constexpr float kToleranceScale = 0.6f;
 
@@ -54,205 +63,78 @@ uint32_t mix32(uint32_t seed, uint32_t dab, uint32_t lane)
 
 float signed01(uint32_t seed, uint32_t dab, uint32_t lane) { return static_cast<float>(mix32(seed, dab, lane) >> 8) * (2.0f / 16777215.0f) - 1.0f; }
 
-float coverageAt(const ArtDab& d, int x, int y, float hardness)
-{
-    const float dist = std::hypot(x + 0.5f - d.x, y + 0.5f - d.y);
-    if (dist >= d.radius + 0.5f) return 0;
-    const float edge = std::clamp(d.radius + 0.5f - dist, 0.0f, 1.0f);
-    const float inner = d.radius * std::clamp(hardness, 0.0f, 1.0f);
-    float falloff = 1;
-    if (dist > inner && d.radius - inner >= 1e-3f) {
-        const float t = std::clamp((dist - inner) / (d.radius - inner), 0.0f, 1.0f);
-        falloff = 1 - t * t * (3 - 2 * t);
-    }
-    return edge * falloff;
-}
+float unitPressure(float p) { return std::isfinite(p) ? std::clamp(p, 0.0f, 1.0f) : 1.0f; }
 
-// Lecture bilinéaire prémultipliée (centres des pixels en i + 0,5), en 0..1
-void sample(const Plane& src, float sx, float sy, float out[4])
+// La route le long de la ligne de niveau de la luminosité en (x, y), rien si la source y est unie. Le gradient se lit sur
+// une grille de 7 × 7 points à moins de reach, par paires opposées : un côté absent ne le fait pas pencher.
+std::optional<std::array<float, 2>> levelDirection(const ArtLight& light, float x, float y, float reach)
 {
-    const float lx = sx - 0.5f, ly = sy - 0.5f;
-    const int x0 = static_cast<int>(std::floor(lx)), y0 = static_cast<int>(std::floor(ly));
-    const float fx = lx - x0, fy = ly - y0;
-    out[0] = out[1] = out[2] = out[3] = 0;
-    for (int iy = 0; iy < 2; ++iy)
-        for (int ix = 0; ix < 2; ++ix) {
-            const float w = (ix ? fx : 1 - fx) * (iy ? fy : 1 - fy);
-            if (w <= 0) continue;
-            const Rgba8 p = src.pixelAt(x0 + ix, y0 + iy);
-            out[0] += p.r / 255.0f * w;
-            out[1] += p.g / 255.0f * w;
-            out[2] += p.b / 255.0f * w;
-            out[3] += p.a / 255.0f * w;
+    const float step = reach / 3;
+    double gx = 0, gy = 0, norm = 0;
+    for (int j = 0; j <= 3; ++j)
+        for (int i = j == 0 ? 1 : -3; i <= 3; ++i) {
+            const float ox = static_cast<float>(i) * step, oy = static_cast<float>(j) * step;
+            const std::optional<float> a = light(x + ox, y + oy);
+            const std::optional<float> b = a ? light(x - ox, y - oy) : std::nullopt;
+            if (!b) continue;
+            const double d = *a - *b;
+            gx += d * ox;
+            gy += d * oy;
+            norm += 2.0 * (ox * ox + oy * oy);
         }
+    if (norm <= 0) return std::nullopt;
+    gx /= norm;
+    gy /= norm;
+    const double g = std::hypot(gx, gy);
+    if (!std::isfinite(g) || g < 1e-6) return std::nullopt; // moins d'un centième de niveau sur 40 px
+    return std::array{static_cast<float>(-gy / g), static_cast<float>(gx / g)};
 }
 
-} // namespace
-
-ArtHistoryStroke::ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettings s, Rect bounds, const Mask& selection, bool lockTransparency)
-    : target_(target), source_(std::move(source)), s_(s), bounds_(bounds), selection_(selection), lock_(lockTransparency)
+// d ou son opposé, celui qui va dans le sens de along
+std::array<float, 2> orient(std::array<float, 2> d, std::array<float, 2> along)
 {
-    const StyleParams p = params(s_.style);
-    spacing_ = std::max(s_.size * p.spacing * (0.25f + 0.02f * s_.area), 0.25f);
-    radius_ = std::max(s_.size * p.size * 0.5f, 0.5f);
-    read_ = PixelSource::of(source_);
+    if (d[0] * along[0] + d[1] * along[1] < 0) return {-d[0], -d[1]};
+    return d;
 }
 
-Rect ArtHistoryStroke::placeDab(float x, float y, float tx, float ty, float pressure)
-{
-    if (index_ >= kMaxDabs) return {};
-    const StyleParams p = params(s_.style);
-    const uint32_t i = index_++;
-    ArtDab d;
-    d.x = x + p.scatter * s_.size * signed01(s_.seed, i, 1);
-    d.y = y + p.scatter * s_.size * signed01(s_.seed, i, 2);
-    d.theta = std::atan2(ty, tx) + static_cast<float>(i) * p.curlDeg * std::numbers::pi_v<float> / 180.0f + p.scatter * signed01(s_.seed, i, 3);
-    // La pression de l'événement vaut pour toutes ses touches, sans changer l'espacement.
-    pressure = std::isfinite(pressure) ? std::clamp(pressure, 0.0f, 1.0f) : 1.0f;
-    d.radius = s_.pressureSize ? pressure * radius_ : radius_;
-    d.pressure = s_.pressureOpacity && s_.hardness == 1 ? pressure : 1.0f;
-    if (d.radius <= 0 || d.pressure <= 0) return {};
-    return stamp(d);
-}
-
-void ArtHistoryStroke::begin(float x, float y, float pressure)
-{
-    initialPressure_ = pressure;
-    started_ = true;
-    lastX_ = x;
-    lastY_ = y;
-    carry_ = 0;
-    index_ = 0;
-}
-
-Rect ArtHistoryStroke::finish()
-{
-    if (!started_ || index_ > 0) return {};
-    // Un clic sans mouvement : une touche horizontale, comme PhotoCraft sans second point
-    const Rect r = placeDab(lastX_, lastY_, 1, 0, initialPressure_);
-    dirty_ = dirty_.united(r);
-    return r;
-}
-
-Rect ArtHistoryStroke::add(float x, float y, float pressure)
-{
-    if (!started_) {
-        begin(x, y, pressure);
-        return {};
-    }
-    const float dx = x - lastX_, dy = y - lastY_;
-    const float len = std::hypot(dx, dy);
-    if (len < 1e-6f) return {};
-    Rect changed{};
-    if (index_ == 0) changed = placeDab(lastX_, lastY_, dx, dy, initialPressure_); // première touche, dans le sens du trait
-    float consumed = 0;
-    while (carry_ + (len - consumed) >= spacing_) {
-        consumed += spacing_ - carry_;
-        if (consumed > len) break;
-        const float t = consumed / len;
-        changed = changed.united(placeDab(lastX_ + dx * t, lastY_ + dy * t, dx, dy, pressure));
-        carry_ = 0;
-    }
-    carry_ += len - consumed;
-    lastX_ = x;
-    lastY_ = y;
-    dirty_ = dirty_.united(changed);
-    return changed;
-}
-
-Rect ArtHistoryStroke::stamp(const ArtDab& d)
+Rect dabRect(const ArtDab& d)
 {
     const float r = d.radius + 1;
     const int x0 = static_cast<int>(std::floor(d.x - r)), y0 = static_cast<int>(std::floor(d.y - r));
-    const int x1 = static_cast<int>(std::ceil(d.x + r)), y1 = static_cast<int>(std::ceil(d.y + r));
-    const Rect area = Rect{x0, y0, x1 - x0, y1 - y0}.intersected(bounds_);
-    if (area.empty()) return {};
-    if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return stampExact(d, area, *c);
+    return {x0, y0, static_cast<int>(std::ceil(d.x + r)) - x0, static_cast<int>(std::ceil(d.y + r)) - y0};
+}
 
-    // Tolérance : la différence moyenne entre la source et le calque autour du départ de la touche
-    if (s_.tolerance > 0) {
-        double sum = 0;
-        int count = 0;
-        bool colourCounts = false;
-        for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
-            for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
-                const float cx = x + 0.5f, cy = y + 0.5f;
-                if (std::hypot(cx - d.x, cy - d.y) > kStartRadius) continue;
-                float sp[4];
-                sample(source_, cx, cy, sp);
-                if (sp[3] <= 0) continue;
-                const Rgba8 dp = target_.pixelAt(x, y);
-                const float da = dp.a / 255.0f;
-                float colour = 0;
-                for (int c = 0; c < 3; ++c) {
-                    const float sv = sp[c] / sp[3];
-                    const float dv = da > 0 ? (c == 0 ? dp.r : c == 1 ? dp.g : dp.b) / 255.0f / da : 0.0f;
-                    colour += (sv - dv) * (sv - dv);
-                }
-                colour = std::sqrt(colour) * kToleranceScale;
-                const float alpha = std::abs(sp[3] - da);
-                colourCounts |= colour > alpha;
-                sum += std::max(colour, alpha);
-                ++count;
-            }
-        const float threshold = s_.tolerance * kToleranceScale;
-        if (count == 0) return {}; // rien à comparer (hors de la source) : la touche n'y change rien (PhotoCraft #18336)
-        if (count > 0) {
-            const float mean = static_cast<float>(sum / count);
-            if (mean < threshold || (colourCounts && mean == threshold)) return {};
+// Couverture de la touche sur les n pixels de la ligne y à partir de x, multipliée par k0
+void coverRow(const ArtDab& d, int x, int y, int n, float hardness, float k0, float* out)
+{
+    const float r = d.radius, inner = r * std::clamp(hardness, 0.0f, 1.0f), dy = static_cast<float>(y) + 0.5f - d.y, dy2 = dy * dy;
+    const bool soft = r - inner >= 1e-3f;
+    // Au cœur de la touche la couverture est entière, sans calcul de distance
+    const float full = std::min(inner, r - 0.5f), full2 = full > 0 ? full * full : -1;
+    const float outer2 = (r + 0.5f) * (r + 0.5f);
+    for (int i = 0; i < n; ++i) {
+        const float dx = static_cast<float>(x + i) + 0.5f - d.x, d2 = dx * dx + dy2;
+        if (d2 <= full2) {
+            out[i] = k0;
+            continue;
         }
+        if (d2 >= outer2) {
+            out[i] = 0;
+            continue;
+        }
+        const float dist = std::sqrt(d2);
+        float k = std::clamp(r + 0.5f - dist, 0.0f, 1.0f);
+        if (soft && dist > inner) {
+            const float t = std::min((dist - inner) / (r - inner), 1.0f);
+            k *= 1 - t * t * (3 - 2 * t);
+        }
+        out[i] = k * k0;
     }
-
-    const Rect local = area.translated(-target_.x, -target_.y);
-    std::vector<uint8_t> buf(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
-    target_.pixels.readRect(local, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
-    const float c = std::cos(d.theta), sn = std::sin(d.theta);
-    const float k0 = std::clamp(s_.opacity * d.pressure, 0.0f, 1.0f);
-    bool wrote = false;
-    for (int y = area.y; y < area.bottom(); ++y)
-        for (int x = area.x; x < area.right(); ++x) {
-            float k = coverageAt(d, x, y, s_.hardness) * k0;
-            if (k <= 0) continue;
-            if (!selection_.empty()) k *= selection_.at(x, y) / 255.0f;
-            if (k <= 0) continue;
-            // Lecture tournée : garde la distance au centre de la touche
-            const float dx = x + 0.5f - d.x, dy = y + 0.5f - d.y;
-            float sp[4];
-            sample(source_, d.x + c * dx + sn * dy, d.y - sn * dx + c * dy, sp);
-            if (sp[3] <= 0) continue; // une source transparente laisse le pixel tel quel
-            uint8_t* p = &buf[(static_cast<size_t>(y - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(x - area.x)) * 4];
-            const float da = p[3] / 255.0f;
-            if (lock_ && da <= 0) continue;
-            const float sa = sp[3] * k;
-            if (s_.mode == BlendMode::Darken || s_.mode == BlendMode::Lighten) {
-                // Dans le recouvrement, comparer les couleurs droites. Les produits croisés
-                // permettent de rester en prémultiplié, même si la destination est transparente.
-                for (int ch = 0; ch < 3; ++ch) {
-                    const float src = sp[ch] * da, dst = p[ch] / 255.0f * sp[3];
-                    const float blend = s_.mode == BlendMode::Darken ? std::min(src, dst) : std::max(src, dst);
-                    sp[ch] = sp[ch] * (1 - da) + blend;
-                }
-            }
-            if (lock_) {
-                // La couleur se mêle en conservant l’alpha de départ.
-                const float oa = sa + da * (1 - sa);
-                for (int ch = 0; ch < 3; ++ch) {
-                    const float straight = (sp[ch] * k + p[ch] / 255.0f * (1 - sa)) / std::max(oa, 1e-6f);
-                    p[ch] = static_cast<uint8_t>(std::lround(std::clamp(straight * da, 0.0f, 1.0f) * 255));
-                }
-            } else {
-                for (int ch = 0; ch < 4; ++ch) p[ch] = static_cast<uint8_t>(std::lround(std::clamp(sp[ch] * k + p[ch] / 255.0f * (1 - sa), 0.0f, 1.0f) * 255));
-            }
-            wrote = true;
-        }
-    if (!wrote) return {};
-    target_.pixels.writeRect(local, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
-    return area;
 }
 
 // Les quatre modes de couleur de la Forme d'historique artistique travaillent directement sur les
 // couches Lab ou CMJN (#18330). Un fond transparent laisse la couleur de la source intacte.
-static void blendArtSample(BlendMode mode, ColorMode space, const float* base, float* sample)
+void blendArtSample(BlendMode mode, ColorMode space, const float* base, float* sample)
 {
     if (mode != BlendMode::Hue && mode != BlendMode::Saturation && mode != BlendMode::Color && mode != BlendMode::Luminosity) return;
     if (space != ColorMode::Lab && space != ColorMode::Cmyk) return;
@@ -283,132 +165,458 @@ static void blendArtSample(BlendMode mode, ColorMode space, const float* base, f
     }
 }
 
-Rect ArtHistoryStroke::stampExact(const ArtDab& d, Rect area, const DocumentColor& c)
+} // namespace
+
+float artStrokeLength(float size, ArtStyle style)
 {
-    const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
-    // Lecture bilinéaire : couleurs droites du document, alpha
-    const auto sampleAt = [&](float sx, float sy) {
-        const float lx = sx - 0.5f, ly = sy - 0.5f;
-        const int x0 = static_cast<int>(std::floor(lx)), y0 = static_cast<int>(std::floor(ly));
-        const float fx = lx - static_cast<float>(x0), fy = ly - static_cast<float>(y0);
-        std::array<float, 5> o{};
-        for (int iy = 0; iy < 2; ++iy)
-            for (int ix = 0; ix < 2; ++ix) {
-                const float w = (ix ? fx : 1 - fx) * (iy ? fy : 1 - fy);
-                if (w <= 0) continue;
-                float p[5];
-                read_.read(c, x0 + ix, y0 + iy, p);
-                for (size_t k = 0; k < a; ++k) o[k] += p[k] * p[a] * w;
-                o[a] += p[a] * w;
-            }
-        if (o[a] > 0)
-            for (size_t k = 0; k < a; ++k) o[k] /= o[a];
-        return o;
-    };
-    // Tolérance : la différence moyenne entre la source et le calque autour du départ de la touche, en RVB
-    if (s_.tolerance > 0) {
-        double sum = 0;
-        int count = 0;
-        bool colourCounts = false;
-        for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
-            for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
-                const float cx = static_cast<float>(x) + 0.5f, cy = static_cast<float>(y) + 0.5f;
-                if (std::hypot(cx - d.x, cy - d.y) > kStartRadius) continue;
-                const std::array<float, 5> sp = sampleAt(cx, cy);
-                if (sp[a] <= 0) continue;
-                float dp[5];
-                readNative(target_.pixels, c, {x - target_.x, y - target_.y, 1, 1}, dp);
-                const std::array<float, 4> sv = pixelToRgba(c.format, sp.data(), c.cmyk.get());
-                const std::array<float, 4> dv = dp[a] > 0 ? pixelToRgba(c.format, dp, c.cmyk.get()) : std::array<float, 4>{};
-                float colour = 0;
-                for (size_t k = 0; k < 3; ++k) colour += (sv[k] - dv[k]) * (sv[k] - dv[k]);
-                colour = std::sqrt(colour) * kToleranceScale;
-                const float alpha = std::abs(sp[a] - dp[a]);
-                colourCounts |= colour > alpha;
-                sum += std::max(colour, alpha);
-                ++count;
-            }
-        const float threshold = s_.tolerance * kToleranceScale;
-        if (count == 0) return {}; // rien à comparer (hors de la source) : la touche n'y change rien (PhotoCraft #18336)
-        if (count > 0) {
-            const float mean = static_cast<float>(sum / count);
-            if (mean < threshold || (colourCounts && mean == threshold)) return {};
-        }
+    // Doubler la pointe allonge le trait de moins du double, et moins encore au-delà de la plus grande pointe mesurée
+    return params(style).length * std::pow(std::min(size, kMeasuredTip) / 10, 0.75f) * std::pow(std::max(size / kMeasuredTip, 1.0f), 0.6f);
+}
+
+int artBurstCount(float size, float area)
+{
+    if (!(size > 0) || !(area > 0)) return 1;
+    return static_cast<int>(std::clamp(std::round(7 * area / size), 1.0f, static_cast<float>(kMaxBurst)));
+}
+
+// ---------------------------------------------------------------- points le long du chemin
+
+ArtWalker::ArtWalker(const ArtHistorySettings& s) : size_(s.size), seed_(s.seed)
+{
+    const StyleParams p = params(s.style);
+    scatter_ = p.scatter;
+    curl_ = p.curlDeg * kPi / 180;
+    spacing_ = std::max(s.size * p.spacing * (0.25f + 0.02f * s.area), 0.25f);
+    radius_ = std::max(s.size * p.size * 0.5f, 0.5f);
+}
+
+ArtDab ArtWalker::pose(float x, float y, float tx, float ty, float pressure)
+{
+    const uint32_t i = index_++;
+    ArtDab d;
+    d.x = x + scatter_ * size_ * signed01(seed_, i, 1);
+    d.y = y + scatter_ * size_ * signed01(seed_, i, 2);
+    d.theta = std::atan2(ty, tx) + static_cast<float>(i) * curl_ + scatter_ * signed01(seed_, i, 3);
+    d.radius = radius_;
+    d.pressure = unitPressure(pressure);
+    return d;
+}
+
+ArtDab ArtWalker::begin(ArtPoint p)
+{
+    last_ = p;
+    carry_ = 0;
+    index_ = 0;
+    return pose(p.x, p.y, 1, 0, p.pressure);
+}
+
+void ArtWalker::add(ArtPoint p, std::vector<ArtDab>& out)
+{
+    const float dx = p.x - last_.x, dy = p.y - last_.y, len = std::hypot(dx, dy);
+    if (!(len >= 1e-6f)) return;
+    float consumed = 0;
+    while (carry_ + (len - consumed) >= spacing_) {
+        consumed += spacing_ - carry_;
+        if (consumed > len || index_ >= kMaxDabs) break;
+        const float t = consumed / len;
+        out.push_back(pose(last_.x + dx * t, last_.y + dy * t, dx, dy, p.pressure)); // la pression de l'évènement vaut pour tous ses points
+        carry_ = 0;
     }
-    const float cs = std::cos(d.theta), sn = std::sin(d.theta), k0 = std::clamp(s_.opacity * d.pressure, 0.0f, 1.0f);
-    const Rect local = area.translated(-target_.x, -target_.y);
-    bool wrote = false;
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            std::vector<float> px(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * n);
-            readNative(target_.pixels, c, part, px.data());
-            std::optional<NativeTileWriter> writer;
-            for (int ly = part.y; ly < part.bottom(); ++ly)
-                for (int lx = part.x; lx < part.right(); ++lx) {
-                    const int x = lx + target_.x, y = ly + target_.y;
-                    float k = coverageAt(d, x, y, s_.hardness) * k0;
-                    if (k > 0 && !selection_.empty()) k *= static_cast<float>(selection_.at(x, y)) / 255.0f;
-                    if (k <= 0) continue;
-                    // Lecture tournée : garde la distance au centre de la touche
-                    const float dx = static_cast<float>(x) + 0.5f - d.x, dy = static_cast<float>(y) + 0.5f - d.y;
-                    auto sp = sampleAt(d.x + cs * dx + sn * dy, d.y - sn * dx + cs * dy);
-                    if (sp[a] <= 0) continue; // une source transparente laisse le pixel tel quel
-                    float* p = &px[(static_cast<size_t>(ly - part.y) * static_cast<size_t>(part.w) + static_cast<size_t>(lx - part.x)) * n];
-                    if (lock_ && p[a] <= 0) continue;
-                    if (s_.mode == BlendMode::Darken || s_.mode == BlendMode::Lighten) {
-                        // En CMJN une encre plus dense assombrit la couleur.
-                        const bool minimum = (s_.mode == BlendMode::Darken) != (c.format.mode == ColorMode::Cmyk);
-                        for (size_t q = 0; q < a; ++q) {
-                            const float blended = minimum ? std::min(p[q], sp[q]) : std::max(p[q], sp[q]);
-                            sp[q] = std::lerp(sp[q], blended, p[a]);
-                        }
-                    } else if (s_.mode != BlendMode::Normal) blendArtSample(s_.mode, c.format.mode, p, sp.data());
-                    const float sa = sp[a] * k, under = p[a] * (1 - sa), oa = sa + under;
-                    for (size_t q = 0; q < a; ++q) p[q] = (sp[q] * sa + p[q] * under) / oa;
-                    if (!lock_) p[a] = oa;
-                    if (!writer) writer.emplace(target_.pixels, c, tx, ty);
-                    writer->set(lx - tx * kTile, ly - ty * kTile, p);
-                    wrote = true;
-                }
-        }
-    return wrote ? area : Rect{};
+    carry_ += len - consumed;
+    last_ = p;
 }
 
 std::vector<ArtDab> placeArtDabs(const std::vector<PointF>& points, const ArtHistorySettings& s)
 {
-    // Même marche que le trait, sans peindre : sert aux tests
     std::vector<ArtDab> out;
     if (points.empty()) return out;
-    const StyleParams p = params(s.style);
-    const float spacing = std::max(s.size * p.spacing * (0.25f + 0.02f * s.area), 0.25f);
-    const float radius = std::max(s.size * p.size * 0.5f, 0.5f);
-    uint32_t i = 0;
-    const auto emit = [&](float x, float y, float tx, float ty) {
-        ArtDab d;
-        d.x = x + p.scatter * s.size * signed01(s.seed, i, 1);
-        d.y = y + p.scatter * s.size * signed01(s.seed, i, 2);
-        d.theta = std::atan2(ty, tx) + static_cast<float>(i) * p.curlDeg * std::numbers::pi_v<float> / 180.0f + p.scatter * signed01(s.seed, i, 3);
-        d.radius = radius;
-        out.push_back(d);
-        ++i;
-    };
-    emit(points[0].x, points[0].y, 1, 0);
-    float carry = 0;
-    for (size_t k = 1; k < points.size() && out.size() < kMaxDabs; ++k) {
-        const float dx = points[k].x - points[k - 1].x, dy = points[k].y - points[k - 1].y;
-        const float len = std::hypot(dx, dy);
-        if (len < 1e-6f) continue;
-        float consumed = 0;
-        while (carry + (len - consumed) >= spacing) {
-            consumed += spacing - carry;
-            if (consumed > len) break;
-            emit(points[k - 1].x + dx * consumed / len, points[k - 1].y + dy * consumed / len, dx, dy);
-            carry = 0;
-        }
-        carry += len - consumed;
-    }
+    ArtWalker walk(s);
+    out.push_back(walk.begin({points[0].x, points[0].y}));
+    for (size_t i = 1; i < points.size(); ++i) walk.add({points[i].x, points[i].y}, out);
     return out;
+}
+
+// ---------------------------------------------------------------- générateur de traits
+
+ArtGenerator::ArtGenerator(const ArtHistorySettings& s, ArtLight light)
+    : s_(s), light_(std::move(light)), walk_(s), turnSign_(signed01(s.seed, 0, 8) < 0 ? -1.0f : 1.0f)
+{
+}
+
+void ArtGenerator::trace(uint32_t idx, float x, float y, std::array<float, 2> heading, std::array<float, 2> fallback, float pressure, ArtStrokes& out)
+{
+    // Avec la pression sur la taille, le trait d'un appui léger est le trait entier réduit : ses touches, leur écart, sa
+    // longueur et l'étalement de sa couleur (#21963). C'est la longueur de la pointe entière qui est réduite : celle d'une
+    // pointe plus petite diminue moins vite que la pointe.
+    const StyleParams style = params(s_.style);
+    pressure = unitPressure(pressure);
+    const float scale = s_.pressureSize ? pressure : 1.0f, tip = s_.size * scale;
+    const float reach = std::max(0.5f * s_.size, 4.0f);
+    const float len = artStrokeLength(s_.size, s_.style) * scale * (1 + kLengthJitter * signed01(s_.seed, idx, 9));
+    const float step = std::max(0.7f * s_.size, 1.0f) * scale;
+    ArtStroke stroke{x, y, out.dabs.size(), 0, 0.15f * tip + 0.8f};
+    ArtDab d{x, y, 0, tip * 0.5f, s_.pressureOpacity && s_.hardness == 1 ? pressure : 1.0f};
+    if (d.radius <= 0 || d.pressure <= 0) return; // un évènement sans pression ne peint rien
+    const auto push = [&] {
+        if (dabs_ >= kMaxGeneratedDabs) return false;
+        ++dabs_;
+        out.dabs.push_back(d);
+        return true;
+    };
+    const auto start = levelDirection(light_, x, y, reach);
+    std::array<float, 2> dir = start ? orient(*start, heading) : fallback;
+    float angle = std::atan2(dir[1], dir[0]);
+    d.theta = angle;
+    bool room = push();
+    float walked = 0;
+    for (uint32_t k = 1; room && walked + 1e-3f < len; ++k) {
+        const float dist = std::min(step, len - walked);
+        if (style.turn != 0) {
+            // Une boucle part le long de la ligne de niveau, puis tourne toujours du même côté
+            angle += turnSign_ * style.turn * dist / len;
+            d.theta = angle;
+        } else {
+            if (const auto level = levelDirection(light_, d.x, d.y, reach)) {
+                dir = orient(*level, dir);
+                angle = std::atan2(dir[1], dir[0]);
+            }
+            d.theta = angle + style.wiggle * signed01(s_.seed, idx, 10 + k);
+        }
+        d.x += dist * std::cos(d.theta);
+        d.y += dist * std::sin(d.theta);
+        walked += dist;
+        room = push();
+    }
+    stroke.len = out.dabs.size() - stroke.first;
+    if (stroke.len > 0) out.strokes.push_back(stroke);
+}
+
+void ArtGenerator::begin(ArtPoint p, ArtStrokes& out)
+{
+    walk_.begin(p);
+    // Le sens commun de la rafale le long des lignes de niveau
+    const float headingAngle = kPi * signed01(s_.seed, 0, 7);
+    const std::array<float, 2> heading{std::cos(headingAngle), std::sin(headingAngle)};
+    const int n = artBurstCount(s_.size, s_.area);
+    const float r = std::max(s_.area, 0.0f) / 2;
+    constexpr float golden = 2.3999632f;
+    for (int i = 0; i < n; ++i) {
+        const auto idx = static_cast<uint32_t>(i);
+        // Répartis dans le cercle, le premier au point de l'appui
+        const float d = r * std::sqrt(static_cast<float>(i) / static_cast<float>(n));
+        const float a = static_cast<float>(i) * golden + headingAngle + 0.3f * signed01(s_.seed, idx, 5);
+        const float w = kPi * signed01(s_.seed, idx, 6); // sur une source unie, chacun prend sa propre route
+        trace(idx, p.x + d * std::cos(a), p.y + d * std::sin(a), heading, {std::cos(w), std::sin(w)}, p.pressure, out);
+    }
+}
+
+void ArtGenerator::add(ArtPoint p, ArtStrokes& out)
+{
+    std::vector<ArtDab> anchors;
+    walk_.add(p, anchors);
+    for (const ArtDab& a : anchors) {
+        const std::array<float, 2> tangent{std::cos(a.theta), std::sin(a.theta)};
+        trace(kMaxBurst + anchors_++, a.x, a.y, tangent, tangent, a.pressure, out);
+    }
+}
+
+// ---------------------------------------------------------------- peinture
+
+ArtHistoryStroke::ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettings s, Rect bounds, const Mask& selection, bool lockTransparency)
+    : target_(target), source_(std::move(source)), s_(s), bounds_(bounds), selection_(selection), lock_(lockTransparency), color_(target.pixels.color()),
+      alpha_(color_ ? static_cast<size_t>(color_->format.channels()) - 1 : 3), read_(PixelSource::of(source_)),
+      generator_(s, [this](float x, float y) { return lightAt(x, y); })
+{
+}
+
+Rect ArtHistoryStroke::begin(float x, float y, float pressure)
+{
+    started_ = true;
+    ArtStrokes g;
+    generator_.begin({x, y, pressure}, g);
+    return paint(g);
+}
+
+Rect ArtHistoryStroke::add(float x, float y, float pressure)
+{
+    if (!started_) return begin(x, y, pressure);
+    ArtStrokes g;
+    generator_.add({x, y, pressure}, g);
+    return paint(g);
+}
+
+bool ArtHistoryStroke::sourceAt(int x, int y, Pixel& px) const
+{
+    if (!bounds_.contains(x, y)) return false;
+    if (color_) {
+        read_.read(*color_, x, y, px.data());
+        return true;
+    }
+    const Rgba8 p = source_.pixelAt(x, y);
+    const float a = p.a ? static_cast<float>(p.a) : 1.0f;
+    px = {static_cast<float>(p.r) / a, static_cast<float>(p.g) / a, static_cast<float>(p.b) / a, static_cast<float>(p.a) / 255.0f};
+    return true;
+}
+
+std::optional<float> ArtHistoryStroke::lightAt(float x, float y) const
+{
+    Pixel px;
+    const float fx = std::floor(x), fy = std::floor(y);
+    if (!(fx >= static_cast<float>(bounds_.x) && fy >= static_cast<float>(bounds_.y) && fx < static_cast<float>(bounds_.right()) &&
+          fy < static_cast<float>(bounds_.bottom())) ||
+        !sourceAt(static_cast<int>(fx), static_cast<int>(fy), px))
+        return std::nullopt;
+    const std::array<float, 4> c = color_ ? pixelToRgba(color_->format, px.data(), color_->cmyk.get()) : std::array{px[0], px[1], px[2], px[3]};
+    return 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+}
+
+// La différence moyenne entre la source et le calque autour du départ du trait
+bool ArtHistoryStroke::heldBack(const ArtDab& d) const
+{
+    if (s_.tolerance <= 0) return false;
+    double sum = 0;
+    int count = 0;
+    bool colourCounts = false;
+    const size_t colours = s_.gray ? 1 : alpha_;
+    for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
+        for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
+            if (std::hypot(static_cast<float>(x) + 0.5f - d.x, static_cast<float>(y) + 0.5f - d.y) > kStartRadius) continue;
+            Pixel s, t;
+            if (!sourceAt(x, y, s) || s[alpha_] <= 0) continue;
+            if (color_) readNative(target_.pixels, *color_, {x - target_.x, y - target_.y, 1, 1}, t.data());
+            else {
+                const Rgba8 p = target_.pixelAt(x, y);
+                const float a = p.a ? static_cast<float>(p.a) : 1.0f;
+                t = {static_cast<float>(p.r) / a, static_cast<float>(p.g) / a, static_cast<float>(p.b) / a, static_cast<float>(p.a) / 255.0f};
+            }
+            float colour = 0;
+            for (size_t c = 0; c < colours; ++c) colour += (s[c] - t[c]) * (s[c] - t[c]);
+            colour = std::sqrt(colour) * kToleranceScale;
+            const float alpha = std::abs(s[alpha_] - t[alpha_]);
+            colourCounts |= colour > alpha;
+            sum += std::max(colour, alpha);
+            ++count;
+        }
+    if (count == 0) return true; // rien à comparer (hors de la source) : le trait n'y change rien
+    const float mean = static_cast<float>(sum / count), threshold = s_.tolerance * kToleranceScale;
+    return mean < threshold || (colourCounts && mean == threshold);
+}
+
+// La couleur de la source autour du départ, moyenne gaussienne pondérée par la couverture ; un grand noyau lit une grille
+// d'environ 25 × 25 pixels au plus. Seuls les pixels de la zone de travail comptent.
+std::optional<ArtHistoryStroke::Pixel> ArtHistoryStroke::colourOf(const ArtStroke& s) const
+{
+    const float reach = 3 * s.sigma;
+    const int stride = std::max(static_cast<int>(std::ceil(reach / 12)), 1);
+    std::array<double, 5> sum{};
+    double weight = 0;
+    for (int y = static_cast<int>(std::floor(s.y - reach)); y <= static_cast<int>(std::floor(s.y + reach)); y += stride)
+        for (int x = static_cast<int>(std::floor(s.x - reach)); x <= static_cast<int>(std::floor(s.x + reach)); x += stride) {
+            Pixel px;
+            if (!sourceAt(x, y, px)) continue;
+            const float dx = static_cast<float>(x) + 0.5f - s.x, dy = static_cast<float>(y) + 0.5f - s.y;
+            const double w = std::exp(-(dx * dx + dy * dy) / (2 * s.sigma * s.sigma));
+            for (size_t c = 0; c < alpha_; ++c) sum[c] += w * px[c] * px[alpha_];
+            sum[alpha_] += w * px[alpha_];
+            weight += w;
+        }
+    if (weight <= 0 || sum[alpha_] <= 0) return std::nullopt; // une source transparente laisse le calque tel quel
+    Pixel out{};
+    out[alpha_] = static_cast<float>(sum[alpha_] / weight);
+    for (size_t c = 0; c < alpha_; ++c) out[c] = static_cast<float>(color_ ? sum[c] / sum[alpha_] : sum[c] / weight); // 8 bits : prémultipliée
+    return out;
+}
+
+Rect ArtHistoryStroke::paint(const ArtStrokes& g)
+{
+    Rect changed{};
+    std::vector<Painted> batch;
+    batch.reserve(g.strokes.size());
+    for (const ArtStroke& s : g.strokes) {
+        const std::span<const ArtDab> dabs(g.dabs.data() + s.first, s.len);
+        Rect box{};
+        for (const ArtDab& d : dabs) box = box.united(dabRect(d));
+        box = box.intersected(bounds_);
+        if (box.empty() || heldBack(dabs.front())) continue;
+        const std::optional<Pixel> colour = colourOf(s);
+        if (!colour) continue;
+        batch.push_back({dabs, *colour, box});
+        // La Tolérance regarde ce que les traits précédents ont laissé : ils se posent alors un par un
+        if (s_.tolerance > 0) {
+            changed = changed.united(paint(std::span<const Painted>(batch)));
+            batch.clear();
+        }
+    }
+    changed = changed.united(paint(std::span<const Painted>(batch)));
+    dirty_ = dirty_.united(changed);
+    return changed;
+}
+
+// Une touche sur les pixels x0 … x1 - 1 de la ligne y ; row et touched commencent au pixel x0
+void ArtHistoryStroke::compose(const Painted& s, const ArtDab& d, int y, int x0, int x1, float* row, uint8_t* touched) const
+{
+    const float dy = static_cast<float>(y) + 0.5f - d.y, r = d.radius + 0.5f;
+    if (std::abs(dy) >= r) return;
+    const float half = std::sqrt(r * r - dy * dy) + 1;
+    const int from = std::max(x0, static_cast<int>(std::floor(d.x - half))), to = std::min(x1, static_cast<int>(std::ceil(d.x + half)));
+    if (from >= to) return;
+    const int count = to - from;
+    std::array<float, kTile> cover;
+    coverRow(d, from, y, count, s_.hardness, std::clamp(s_.opacity * d.pressure, 0.0f, 1.0f), cover.data());
+    if (!selection_.empty()) {
+        std::array<uint8_t, kTile> kept;
+        selection_.readRow(y, from, count, kept.data());
+        for (size_t i = 0; i < static_cast<size_t>(count); ++i) cover[i] *= static_cast<float>(kept[i]) / 255.0f;
+    }
+    const size_t n = alpha_ + 1;
+    float* p = row + static_cast<size_t>(from - x0) * n;
+    touched += from - x0;
+    if (!color_) {
+        const std::array<float, 4> c{s.colour[0], s.colour[1], s.colour[2], s.colour[3]};
+        if (!lock_ && s_.mode != BlendMode::Darken && s_.mode != BlendMode::Lighten) {
+            for (int i = 0; i < count; ++i, p += 4) {
+                const float k = cover[static_cast<size_t>(i)], keep = 1 - c[3] * k;
+                touched[i] |= k > 0;
+                for (size_t q = 0; q < 4; ++q) p[q] = c[q] * k + p[q] * keep;
+            }
+            return;
+        }
+        for (int i = 0; i < count; ++i, p += 4) {
+            const float k = cover[static_cast<size_t>(i)], da = p[3];
+            if (k <= 0 || (lock_ && da <= 0)) continue;
+            std::array<float, 4> sp = c;
+            const float sa = c[3] * k;
+            if (s_.mode == BlendMode::Darken || s_.mode == BlendMode::Lighten)
+                // Dans le recouvrement, comparer les couleurs droites. Les produits croisés
+                // permettent de rester en prémultiplié, même si la destination est transparente.
+                for (size_t q = 0; q < 3; ++q) {
+                    const float src = c[q] * da, dst = p[q] * c[3];
+                    sp[q] = c[q] * (1 - da) + (s_.mode == BlendMode::Darken ? std::min(src, dst) : std::max(src, dst));
+                }
+            if (lock_) {
+                // La couleur se mêle en conservant l’alpha de départ.
+                const float oa = sa + da * (1 - sa);
+                for (size_t q = 0; q < 3; ++q) p[q] = (sp[q] * k + p[q] * (1 - sa)) / oa * da;
+            } else {
+                for (size_t q = 0; q < 4; ++q) p[q] = sp[q] * k + p[q] * (1 - sa);
+            }
+            touched[i] = 1;
+        }
+        return;
+    }
+    const size_t a = alpha_;
+    for (int i = 0; i < count; ++i, p += n) {
+        const float k = cover[static_cast<size_t>(i)];
+        if (k <= 0 || (lock_ && p[a] <= 0)) continue;
+        Pixel sp = s.colour;
+        if (s_.mode == BlendMode::Darken || s_.mode == BlendMode::Lighten) {
+            // En CMJN une encre plus dense assombrit la couleur.
+            const bool minimum = (s_.mode == BlendMode::Darken) != (color_->format.mode == ColorMode::Cmyk);
+            for (size_t q = 0; q < a; ++q) sp[q] = std::lerp(sp[q], minimum ? std::min(p[q], sp[q]) : std::max(p[q], sp[q]), p[a]);
+        } else if (s_.mode != BlendMode::Normal) blendArtSample(s_.mode, color_->format.mode, p, sp.data());
+        const float sa = sp[a] * k, under = p[a] * (1 - sa), oa = sa + under;
+        for (size_t q = 0; q < a; ++q) p[q] = (sp[q] * sa + p[q] * under) / oa;
+        if (!lock_) p[a] = oa;
+        touched[i] = 1;
+    }
+}
+
+// Les traits, dans l'ordre, tuile par tuile et en nombres à virgule : les touches d'un même appel s'ajoutent sans arrondi
+Rect ArtHistoryStroke::paint(std::span<const Painted> strokes)
+{
+    struct Part {
+        int tx, ty;
+        Rect r; // document
+        std::vector<float> px;
+        std::vector<uint8_t> touched, bytes;
+        std::optional<NativeTileWriter> writer;
+    };
+    struct Band {
+        Part* part;
+        int y0, y1;
+    };
+    Rect all{};
+    double work = 0;
+    for (const Painted& s : strokes) {
+        all = all.united(s.box);
+        for (const ArtDab& d : s.dabs) {
+            const Rect r = dabRect(d).intersected(bounds_);
+            work += static_cast<double>(r.w) * r.h;
+        }
+    }
+    if (all.empty()) return {};
+    const Rect local = all.translated(-target_.x, -target_.y);
+    std::vector<Part> parts;
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Rect tile = Rect{tx * kTile + target_.x, ty * kTile + target_.y, kTile, kTile}.intersected(bounds_);
+            Rect r{};
+            for (const Painted& s : strokes)
+                if (!s.box.intersected(tile).empty())
+                    for (const ArtDab& d : s.dabs) r = r.united(dabRect(d).intersected(tile));
+            if (!r.empty()) parts.push_back({tx, ty, r, {}, {}, {}, {}});
+        }
+    const size_t n = alpha_ + 1;
+    const auto each = [&](size_t count, const auto& fn) {
+        if (work > 250000) parallelFor(count, fn); // les petits gestes n'y gagneraient rien
+        else
+            for (size_t i = 0; i < count; ++i) fn(i);
+    };
+    Rect changed{};
+    constexpr size_t kAtOnce = 32; // tuiles gardées en mémoire à la fois
+    constexpr int kBand = 32;
+    for (size_t at = 0; at < parts.size(); at += kAtOnce) {
+        const std::span<Part> some(parts.data() + at, std::min(kAtOnce, parts.size() - at));
+        std::vector<Band> bands;
+        for (Part& p : some) {
+            const size_t area = static_cast<size_t>(p.r.w) * static_cast<size_t>(p.r.h);
+            p.px.resize(area * n);
+            p.touched.assign(area, 0);
+            if (!color_) p.bytes.resize(area * 4);
+            for (int y = p.r.y; y < p.r.bottom(); y += kBand) bands.push_back({&p, y, std::min(y + kBand, p.r.bottom())});
+        }
+        each(bands.size(), [&](size_t b) {
+            Part& p = *bands[b].part;
+            const auto w = static_cast<size_t>(p.r.w);
+            const Rect band{p.r.x, bands[b].y0, p.r.w, bands[b].y1 - bands[b].y0};
+            const size_t first = static_cast<size_t>(band.y - p.r.y) * w, area = w * static_cast<size_t>(band.h);
+            float* px = &p.px[first * n];
+            if (color_) readNative(target_.pixels, *color_, band.translated(-target_.x, -target_.y), px);
+            else {
+                target_.pixels.readRect(band.translated(-target_.x, -target_.y), &p.bytes[first * 4], p.r.w * 4);
+                for (size_t i = 0; i < area * 4; ++i) px[i] = static_cast<float>(p.bytes[first * 4 + i]) / 255.0f;
+            }
+            for (const Painted& s : strokes) {
+                if (s.box.intersected(band).empty()) continue;
+                for (const ArtDab& d : s.dabs) {
+                    const Rect r = dabRect(d).intersected(band);
+                    for (int y = r.y; y < r.bottom(); ++y) {
+                        const size_t i = static_cast<size_t>(y - p.r.y) * w;
+                        compose(s, d, y, p.r.x, p.r.right(), &p.px[i * n], &p.touched[i]);
+                    }
+                }
+            }
+            if (!color_)
+                for (size_t i = 0; i < area * 4; ++i) p.bytes[first * 4 + i] = static_cast<uint8_t>(std::clamp(px[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+        });
+        for (Part& p : some) {
+            if (std::none_of(p.touched.begin(), p.touched.end(), [](uint8_t t) { return t != 0; })) continue;
+            changed = changed.united(p.r);
+            if (color_) p.writer.emplace(target_.pixels, *color_, p.tx, p.ty);
+            else target_.pixels.writeRect(p.r.translated(-target_.x, -target_.y), p.bytes.data(), p.r.w * 4);
+        }
+        if (color_)
+            each(bands.size(), [&](size_t b) {
+                Part& p = *bands[b].part;
+                if (!p.writer) return;
+                size_t i = static_cast<size_t>(bands[b].y0 - p.r.y) * static_cast<size_t>(p.r.w);
+                for (int y = bands[b].y0; y < bands[b].y1; ++y)
+                    for (int x = p.r.x; x < p.r.right(); ++x, ++i)
+                        if (p.touched[i]) p.writer->set(x - target_.x - p.tx * kTile, y - target_.y - p.ty * kTile, &p.px[i * n]);
+            });
+        for (Part& p : some) std::vector<float>().swap(p.px), std::vector<uint8_t>().swap(p.touched), std::vector<uint8_t>().swap(p.bytes);
+    }
+    return changed;
 }
 
 } // namespace img

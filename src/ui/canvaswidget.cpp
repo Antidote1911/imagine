@@ -3456,10 +3456,11 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.area = static_cast<float>(tools_->artArea);
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = tools_->artStyle;
+            a.gray = !pixels;
             a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
-            art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
             drag_ = Drag::Paint;
+            session_->notifyPixels(toQRect(art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
             return;
         }
         if (remapped) historySource = [from = indexedSource_](int x, int y) { return from->at(x, y); };
@@ -3906,10 +3907,7 @@ void CanvasWidget::finishPaint(bool commit)
         tools_->mixerState.endStroke(session_->mixerColor(toToolColor(tools_->foreground)), tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
         emit toolOptionsChanged();
     }
-    if (art_) {
-        session_->notifyPixels(toQRect(art_->finish()));
-        art_.reset();
-    }
+    art_.reset();
     if (const auto click = std::exchange(historyClick_, {}); click && stroke_ && commit) click();
     if (stroke_) showPaintChange(stroke_->finish());
     if (const auto from = std::exchange(indexedSource_, nullptr); from && stroke_ && commit) {

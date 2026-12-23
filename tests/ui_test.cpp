@@ -45551,6 +45551,12 @@ private slots:
         QVERIFY(model && model->rowCount() == 7);
         QVERIFY(model->item(1)->isEnabled() && model->item(2)->isEnabled());
         for (int i = 3; i < 7; ++i) QVERIFY(!model->item(i)->isEnabled());
+        // Touche sans Zone : un seul trait, sur place ; les traits semés autour sont vérifiés dans core_test
+        auto* area = w.findChild<QSpinBox*>(QStringLiteral("artArea"));
+        QVERIFY(area && area->value() == 50);
+        w.findChild<QComboBox*>(QStringLiteral("artStyle"))->setCurrentIndex(5);
+        area->setValue(0);
+        QVERIFY(w.tools().artStyle == img::ArtStyle::Dab && w.tools().artArea == 0);
         const auto point = canvas->fromDoc({75, 20}).toPoint();
         mode->setCurrentIndex(1);
         QCOMPARE(w.tools().artHistoryBrush.mode, img::BlendMode::Darken);
@@ -45580,13 +45586,13 @@ private slots:
         };
         pen(30.5, 0.5);
         QVERIFY(std::abs(int(d.layer(0).pixelAt(30, 45).r) - 128) <= 1);
-        QCOMPARE(d.layer(0).pixelAt(30, 55).r, uint8_t(0));
+        QCOMPARE(d.layer(0).pixelAt(30, 62).r, uint8_t(0)); // pointe de 20 px, et un trait de 3 px au plus
         pen(90.5, 1);
-        QCOMPARE(d.layer(0).pixelAt(90, 55).r, uint8_t(255));
+        QCOMPARE(d.layer(0).pixelAt(90, 62).r, uint8_t(255)); // pointe de 40 px
         b.hardness = 0.4f;
         pen(145.5, 0.5);
         QCOMPARE(d.layer(0).pixelAt(145, 45).r, uint8_t(255));
-        QCOMPARE(d.layer(0).pixelAt(145, 55).r, uint8_t(0));
+        QCOMPARE(d.layer(0).pixelAt(145, 62).r, uint8_t(0));
         const auto change = [&](img::ColorMode space) {
             img::Document doc(180, 90);
             doc.color.format = {space, img::SampleType::U8};
@@ -45643,6 +45649,7 @@ private slots:
         QCOMPARE(w.tools().artStyle, img::ArtStyle::LooseCurlLong);
         style->setCurrentIndex(0);
         QCOMPARE(w.tools().artArea, 50);
+        w.findChild<QSpinBox*>(QStringLiteral("artArea"))->setValue(0); // les traits partent du geste, pas d'autour
         w.tools().artHistoryBrush.size = 20;
         w.tools().artHistoryBrush.hardness = 1;
         // Un trait horizontal : le blanc de l'instantané revient le long du trait

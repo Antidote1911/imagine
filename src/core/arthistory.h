@@ -1,14 +1,20 @@
-// Outil Forme d'historique artistique (règles de PhotoCraft, crates/algo/src/art_history.rs) : le long du trait,
-// des touches orientées lisent l'état d'historique source, tournées dans le sens du trait, et le peignent sur le
-// calque. Le Style règle l'espacement, la dispersion, l'enroulement et la taille des touches ; la Zone règle
-// l'espacement ; la Tolérance saute les touches qui partent d'un endroit encore proche de la source.
+// Outil Forme d'historique artistique (règles de PhotoCraft, crates/algo/src/art_history.rs) : l'appui fait partir une
+// rafale de traits dans le cercle de la Zone, puis chaque point posé le long du chemin en fait partir un. Un trait est une
+// suite de touches qui longe les lignes de niveau de la luminosité de l'état source, dans une seule couleur : celle de la
+// source, moyennée autour de son départ. Le Style règle la longueur et la forme des traits ; la Tolérance retient un trait
+// qui part d'un endroit encore proche de la source.
 #pragma once
 
 #include "layer.h"
 #include "mask.h"
 #include "pixelsource.h"
 
+#include <array>
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace img {
@@ -30,25 +36,92 @@ struct ArtHistorySettings {
     uint32_t seed = 0xA7B157E0u;
     bool pressureSize = false, pressureOpacity = false;
     BlendMode mode = BlendMode::Normal;
+    bool gray = false; // masque ou couche alpha : une seule composante compte dans la Tolérance
 };
 
-// Touches d'un trait, posées le long des points (dans l'ordre)
+struct ArtPoint {
+    float x = 0, y = 0, pressure = 1;
+};
+
+// Un trait produit : ses touches sont dabs[first … first + len[, sa couleur est la moyenne de la source autour de start,
+// d'étalement sigma
+struct ArtStroke {
+    float x = 0, y = 0;
+    size_t first = 0, len = 0;
+    float sigma = 0;
+};
+struct ArtStrokes {
+    std::vector<ArtDab> dabs;
+    std::vector<ArtStroke> strokes;
+};
+// Luminosité de la source en un point du document ; rien hors de la zone de travail
+using ArtLight = std::function<std::optional<float>(float x, float y)>;
+
+// Longueur d'un trait, du centre de sa première touche à celui de la dernière, avec une pointe de size pixels
+float artStrokeLength(float size, ArtStyle style);
+// Nombre de traits que l'appui fait partir
+int artBurstCount(float size, float area);
+
+// Marche le long du chemin : un point tous les spacing pixels, dispersé et orienté selon le Style
+class ArtWalker {
+public:
+    explicit ArtWalker(const ArtHistorySettings& s);
+    // Le premier point ; son orientation est celle du premier mouvement, que rien n'attend
+    ArtDab begin(ArtPoint p);
+    void add(ArtPoint p, std::vector<ArtDab>& out);
+
+private:
+    ArtDab pose(float x, float y, float tx, float ty, float pressure);
+    float size_, scatter_, curl_, spacing_, radius_;
+    uint32_t seed_, index_ = 0;
+    ArtPoint last_;
+    float carry_ = 0;
+};
+
+// Générateur de traits de PhotoCraft (#18336) : mêmes points, mêmes traits
+class ArtGenerator {
+public:
+    ArtGenerator(const ArtHistorySettings& s, ArtLight light);
+    void begin(ArtPoint p, ArtStrokes& out); // la rafale de l'appui
+    void add(ArtPoint p, ArtStrokes& out);   // un trait par point posé jusqu'à p
+
+private:
+    void trace(uint32_t idx, float x, float y, std::array<float, 2> heading, std::array<float, 2> fallback, float pressure, ArtStrokes& out);
+    ArtHistorySettings s_;
+    ArtLight light_;
+    ArtWalker walk_;
+    float turnSign_ = 1;
+    uint32_t anchors_ = 1;
+    size_t dabs_ = 0;
+};
+
+// Points posés le long du chemin, sans peindre : sert aux essais
 std::vector<ArtDab> placeArtDabs(const std::vector<PointF>& points, const ArtHistorySettings& s);
 
-// Un trait en cours : chaque point ajouté pose et peint les touches nouvelles (une touche voit les précédentes)
+// Un geste en cours : l'appui et chaque mouvement peignent aussitôt leurs traits (un trait voit les précédents)
 class ArtHistoryStroke {
 public:
     ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettings s, Rect bounds, const Mask& selection, bool lockTransparency);
-    // La première touche prend le sens du trait : elle est posée au premier mouvement, ou par finish() pour un clic
-    void begin(float x, float y, float pressure = 1);
+    ArtHistoryStroke(const ArtHistoryStroke&) = delete;
+    ArtHistoryStroke& operator=(const ArtHistoryStroke&) = delete;
+    Rect begin(float x, float y, float pressure = 1);
     Rect add(float x, float y, float pressure = 1);
-    Rect finish();
     Rect dirty() const { return dirty_; }
 
 private:
-    Rect stamp(const ArtDab& d);
-    Rect stampExact(const ArtDab& d, Rect area, const DocumentColor& c); // sur les couches exactes du document
-    Rect placeDab(float x, float y, float tx, float ty, float pressure);
+    using Pixel = std::array<float, 5>;
+    struct Painted {
+        std::span<const ArtDab> dabs;
+        Pixel colour; // 8 bits : prémultipliée ; document exact : couches droites, puis alpha
+        Rect box;
+    };
+    Rect paint(const ArtStrokes& g);
+    Rect paint(std::span<const Painted> strokes);
+    bool sourceAt(int x, int y, Pixel& px) const; // couches droites et alpha ; faux hors de la zone de travail
+    bool heldBack(const ArtDab& start) const;     // la Tolérance retient le trait qui part de là
+    std::optional<Pixel> colourOf(const ArtStroke& s) const;
+    std::optional<float> lightAt(float x, float y) const;
+    void compose(const Painted& s, const ArtDab& d, int y, int x0, int x1, float* row, uint8_t* touched) const;
 
     Plane& target_;
     Plane source_;
@@ -56,10 +129,10 @@ private:
     Rect bounds_;
     const Mask& selection_;
     bool lock_;
-    PixelSource read_; // la source, dans les valeurs du document peint
-    float spacing_ = 1, radius_ = 1;
-    float lastX_ = 0, lastY_ = 0, carry_ = 0, initialPressure_ = 1;
-    uint32_t index_ = 0;
+    std::shared_ptr<const DocumentColor> color_; // valeurs exactes du document, nul en RVB 8 bits
+    size_t alpha_ = 3;                           // place de l'alpha dans un pixel
+    PixelSource read_;                           // la source, dans les valeurs du document peint
+    ArtGenerator generator_;
     bool started_ = false;
     Rect dirty_{};
 };

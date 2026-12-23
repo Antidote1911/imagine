@@ -656,6 +656,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         l->addWidget(page.artStyle);
         l->addWidget(new QLabel(tr("Aire :")));
         page.artArea = new QSpinBox;
+        page.artArea->setObjectName(QStringLiteral("artArea"));
         page.artArea->setRange(0, 500);
         page.artArea->setSuffix(tr(" px"));
         page.artArea->setFixedWidth(68);

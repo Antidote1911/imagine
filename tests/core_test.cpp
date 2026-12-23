@@ -13920,7 +13920,9 @@ static void testArtHistory()
     source.pixels.fillRect({0, 0, 100, 100}, {255, 0, 0, 255});
     Plane target;
     const Mask none;
-    s.style = ArtStyle::TightShort;
+    // Touche et Zone nulle : un appui pose une seule touche, un chemin les pose l'une après l'autre
+    s.style = ArtStyle::Dab;
+    s.area = 0;
     {
         ArtHistoryStroke stroke(target, source, s, {0, 0, 100, 100}, none, false);
         stroke.begin(20, 50);
@@ -13929,13 +13931,12 @@ static void testArtHistory()
         CHECK(target.pixelAt(50, 10).a == 0);
         CHECK(stroke.dirty().contains(50, 50));
     }
-    // Un clic sans mouvement pose une touche
+    // L'appui peint sans attendre le mouvement
     {
         Plane t2;
         ArtHistoryStroke stroke(t2, source, s, {0, 0, 100, 100}, none, false);
-        stroke.begin(30, 30);
-        CHECK(!stroke.finish().empty());
-        CHECK(t2.pixelAt(30, 30).a == 255);
+        CHECK(!stroke.begin(30, 30).empty());
+        CHECK(t2.pixelAt(30, 30).a == 255 && t2.pixelAt(30, 42).a == 0);
     }
     // Obscurcir et Éclaircir comparent les couleurs droites seulement dans le recouvrement.
     {
@@ -13944,12 +13945,13 @@ static void testArtHistory()
             dst.pixels.fillRect({0, 0, 32, 32}, base);
             src.pixels.fillRect({0, 0, 32, 32}, sample);
             ArtHistorySettings options;
+            options.style = ArtStyle::Dab;
+            options.area = 0;
             options.hardness = 1;
             options.mode = mode;
             options.opacity = opacity;
             ArtHistoryStroke stroke(dst, src, options, {0, 0, 32, 32}, none, lock);
             stroke.begin(16.5f, 16.5f);
-            stroke.finish();
             return dst.pixelAt(16, 16);
         };
         const Rgba8 a{50, 180, 90, 255}, b{120, 110, 30, 255};
@@ -13963,21 +13965,22 @@ static void testArtHistory()
         const auto locked = paint(BlendMode::Lighten, {64, 0, 0, 128}, {0, 0, 64, 128}, 1, true);
         CHECK(locked == (Rgba8{43, 0, 43, 128}));
     }
-    // La première pression reste celle de l'appui même si l'orientation attend le mouvement.
+    // La pression de chaque évènement
     {
         ArtHistorySettings options;
+        options.style = ArtStyle::Dab;
+        options.area = 0;
         options.hardness = 1;
         options.pressureOpacity = options.pressureSize = true;
         Plane t2;
         ArtHistoryStroke stroke(t2, source, options, {0, 0, 100, 100}, none, false);
         stroke.begin(20.5f, 50.5f, 0.25f);
-        CHECK(!stroke.add(90.5f, 50.5f, 1).empty());
         CHECK(t2.pixelAt(20, 50).a == 64 && t2.pixelAt(20, 54).a == 0);
+        CHECK(!stroke.add(90.5f, 50.5f, 1).empty());
         CHECK(t2.pixelAt(55, 54).a == 255);
         Plane t3;
         ArtHistoryStroke tap(t3, source, options, {0, 0, 100, 100}, none, false);
-        tap.begin(40, 40, 0);
-        CHECK(tap.finish().empty());
+        CHECK(tap.begin(40, 40, 0).empty());
         // Un évènement sans pression ne peint rien quand la pression règle la seule taille : un stylet qui se lève ne
         // laisse pas de point (PhotoCraft #21963)
         for (const ArtStyle style : {ArtStyle::Dab, ArtStyle::LooseLong}) {
@@ -13987,15 +13990,13 @@ static void testArtHistory()
             sized.pressureSize = true;
             Plane t4;
             ArtHistoryStroke lift(t4, source, sized, {0, 0, 100, 100}, none, false);
-            lift.begin(20.5f, 20.5f, 0);
+            CHECK(lift.begin(20.5f, 20.5f, 0).empty());
             CHECK(lift.add(60.5f, 20.5f, 0).empty());
-            CHECK(lift.finish().empty());
             CHECK(t4.pixelAt(20, 20).a == 0 && t4.pixelAt(40, 20).a == 0 && t4.pixelAt(60, 20).a == 0);
         }
         options.hardness = 0.5f;
         ArtHistoryStroke soft(t3, source, options, {0, 0, 100, 100}, none, false);
-        soft.begin(40.5f, 40.5f, 0.5f);
-        CHECK(!soft.finish().empty());
+        CHECK(!soft.begin(40.5f, 40.5f, 0.5f).empty());
         CHECK(t3.pixelAt(40, 40).a == 255 && t3.pixelAt(40, 45).a == 0);
     }
     // Tolérance : là où le calque est déjà comme la source, rien ne change
@@ -14017,6 +14018,149 @@ static void testArtHistory()
         stroke.add(80, 50);
         CHECK(half.pixelAt(70, 50).a == 0);
         CHECK(half.pixelAt(30, 50) == (Rgba8{255, 0, 0, 255}));
+    }
+}
+
+// Générateur de traits de la Forme d'historique artistique (#18336, #21963). Les nombres attendus sortent du code de
+// PhotoCraft (generate_strokes et stamp_strokes) lancé sur la même source et les mêmes points.
+static void testArtHistoryStrokes()
+{
+    constexpr int W = 256, H = 200;
+    std::vector<uint8_t> px(W * H * 4);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            uint8_t* p = &px[static_cast<size_t>(y * W + x) * 4];
+            p[0] = static_cast<uint8_t>(x / 2);
+            p[1] = static_cast<uint8_t>(y * 3 / 2 % 256);
+            p[2] = x >= 140 ? 255 : static_cast<uint8_t>(static_cast<uint8_t>(x + y) / 2);
+            p[3] = 255;
+        }
+    Plane source;
+    source.pixels.writeRect({0, 0, W, H}, px.data(), W * 4);
+    const ArtLight light = [&](float x, float y) -> std::optional<float> {
+        const Rgba8 p = source.pixelAt(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)));
+        if (!p.a) return std::nullopt;
+        return 0.299f * (p.r / 255.0f) + 0.587f * (p.g / 255.0f) + 0.114f * (p.b / 255.0f);
+    };
+    const std::vector<ArtPoint> points{{60.5f, 80.25f, 0.8f}, {120, 90, 0.5f}, {200.5f, 60, 1}, {230, 150, 0}, {90, 170, 0.4f}};
+    const auto generate = [&](const ArtHistorySettings& s, const std::vector<ArtPoint>& at, const ArtLight& l) {
+        ArtStrokes g;
+        ArtGenerator from(s, l);
+        from.begin(at[0], g);
+        for (size_t i = 1; i < at.size(); ++i) from.add(at[i], g);
+        return g;
+    };
+    const Mask none;
+    struct Seen {
+        int x, y;
+        Rgba8 p;
+    };
+    const auto painted = [&](const ArtHistorySettings& s, const std::vector<Seen>& expected) {
+        Plane target;
+        target.pixels.fillRect({0, 0, W, H}, {40, 90, 140, 255});
+        ArtHistoryStroke stroke(target, source, s, {0, 0, W, H}, none, false);
+        stroke.begin(points[0].x, points[0].y, points[0].pressure);
+        for (size_t i = 1; i < points.size(); ++i) stroke.add(points[i].x, points[i].y, points[i].pressure);
+        for (const Seen& e : expected) {
+            const Rgba8 p = target.pixelAt(e.x, e.y);
+            CHECK(std::abs(p.r - e.p.r) <= 1 && std::abs(p.g - e.p.g) <= 1 && std::abs(p.b - e.p.b) <= 1 && p.a == 255);
+        }
+    };
+    const auto near = [](float a, float b) { return std::abs(a - b) < 2e-3f; };
+    {
+        // Serré moyen, 12 px, Zone 50
+        ArtHistorySettings s{.size = 12, .hardness = 1, .style = ArtStyle::TightMedium, .seed = 0xA7B157E0u ^ 3u};
+        const ArtStrokes g = generate(s, points, light);
+        CHECK(g.strokes.size() == 75 && g.dabs.size() == 594);
+        const ArtStroke a = g.strokes[1], b = g.strokes[74];
+        CHECK(near(a.x, 56.619175f) && near(a.y, 82.79773f) && a.len == 8 && near(a.sigma, 2.6f));
+        CHECK(near(g.dabs[a.first].theta, -0.21680474f) && near(g.dabs[a.first + 7].x, 109.86146f) && near(g.dabs[a.first + 7].y, 73.641136f));
+        CHECK(near(g.dabs[b.first].theta, 3.1077857f) && near(g.dabs[b.first + b.len - 1].x, 39.633095f) && near(g.dabs[b.first + b.len - 1].y, 170.59077f));
+        painted(s, {{60, 80, {23, 128, 66, 255}}, {100, 75, {42, 125, 84, 255}}, {130, 88, {66, 127, 109, 255}}, {160, 60, {70, 122, 200, 255}}, {200, 60, {100, 92, 255, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {50, 211, 6, 255}}, {30, 30, {40, 90, 140, 255}}});
+    }
+    {
+        // Lâche long, pointe douce, pression sur la taille : l'évènement sans pression ne produit rien
+        ArtHistorySettings s{.size = 21, .opacity = 0.6f, .area = 30, .style = ArtStyle::LooseLong, .seed = 0xA7B157E0u ^ 13u, .pressureSize = true};
+        const ArtStrokes g = generate(s, points, light);
+        CHECK(g.strokes.size() == 24 && g.dabs.size() == 341);
+        const ArtStroke a = g.strokes[0], b = g.strokes.back();
+        CHECK(a.len == 15 && near(a.sigma, 3.32f) && near(g.dabs[a.first].radius, 8.4f));
+        CHECK(near(g.dabs[a.first + 14].x, 204.59906f) && near(g.dabs[a.first + 14].y, 35.243088f) && near(g.dabs[a.first + 14].theta, -0.17170718f));
+        CHECK(b.len == 13 && near(b.x, 104.72761f) && near(g.dabs[b.first].radius, 4.2f) && near(g.dabs[b.first + 12].y, 159.03532f));
+        painted(s, {{60, 80, {29, 120, 78, 255}}, {100, 75, {31, 121, 78, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {54, 103, 153, 255}}, {200, 60, {56, 95, 181, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {42, 97, 146, 255}}, {30, 30, {40, 90, 140, 255}}});
+    }
+    // Lâche bouclé, grande pointe, Tolérance 15, pression sur la taille et l'opacité
+    painted({.size = 55, .hardness = 1, .area = 120, .tolerance = 0.15f, .style = ArtStyle::LooseCurl, .seed = 0xA7B157E0u ^ 23u, .pressureSize = true, .pressureOpacity = true},
+            {{60, 80, {18, 123, 61, 255}}, {100, 75, {20, 159, 72, 255}}, {130, 88, {18, 193, 83, 255}}, {160, 60, {81, 122, 254, 255}}, {200, 60, {81, 122, 254, 255}}, {180, 100, {81, 122, 254, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {49, 61, 94, 255}}, {30, 30, {34, 71, 97, 255}}});
+
+    // Longueur : 22, 47, 97… à 10 px, puis taille^0,75 jusqu'à 40 px et taille^0,6 au-delà
+    CHECK(artStrokeLength(10, ArtStyle::TightShort) == 22 && artStrokeLength(10, ArtStyle::LooseLong) == 108 && artStrokeLength(10, ArtStyle::Dab) == 0);
+    CHECK(near(artStrokeLength(40, ArtStyle::TightMedium), 47 * std::pow(4.f, 0.75f)));
+    CHECK(near(artStrokeLength(400, ArtStyle::TightShort), 22 * std::pow(4.f, 0.75f) * std::pow(10.f, 0.6f)));
+    // Rafale : un trait à Zone nulle, plus la Zone est grande devant la pointe plus il y en a, 150 au plus
+    CHECK(artBurstCount(10, 0) == 1 && artBurstCount(10, 50) == 35 && artBurstCount(20, 100) == 35 && artBurstCount(21, 50) == 17 && artBurstCount(3, 500) == 150);
+    const ArtLight flat = [](float, float) { return std::optional<float>(0.5f); };
+    for (const ArtStyle style : {ArtStyle::TightShort, ArtStyle::Dab, ArtStyle::LooseCurl, ArtStyle::TightCurlLong}) {
+        const ArtStrokes g = generate({.size = 10, .area = 100, .style = style}, {{200, 200}}, flat);
+        CHECK(g.strokes.size() == 70);
+        CHECK(std::all_of(g.strokes.begin(), g.strokes.end(), [](const ArtStroke& t) { return std::hypot(t.x - 200, t.y - 200) <= 50; }));
+        CHECK(style != ArtStyle::Dab || g.dabs.size() == 70);
+    }
+
+    // Lignes peintes le long d'un bord avec une pointe de 21 px, relevées dans Photoshop par PhotoCraft (#21963)
+    const ArtLight edge = [](float x, float) { return std::optional<float>(x < 40 ? 1.0f : 0.114f); };
+    Plane halves;
+    halves.pixels.fillRect({0, 0, 40, 560}, {255, 255, 255, 255});
+    halves.pixels.fillRect({40, 0, 40, 560}, {0, 0, 255, 255});
+    struct Rows {
+        ArtStyle style;
+        float pressure, rows;
+    };
+    for (const Rows& m : {Rows{ArtStyle::LooseLong, 1, 208}, Rows{ArtStyle::LooseLong, 0.75f, 159}, Rows{ArtStyle::LooseLong, 0.5f, 106.5f}, Rows{ArtStyle::LooseLong, 0.25f, 53},
+                          Rows{ArtStyle::LooseLong, 0.1f, 23.5f}, Rows{ArtStyle::TightShort, 1, 60.5f}, Rows{ArtStyle::TightShort, 0.5f, 31}, Rows{ArtStyle::TightShort, 0.25f, 15}}) {
+        std::vector<int> rows;
+        for (uint32_t seed = 0; seed < 9; ++seed) {
+            Plane t;
+            ArtHistoryStroke stroke(t, halves, {.size = 21, .hardness = 1, .area = 0, .style = m.style, .seed = seed * 7919, .pressureSize = true}, {0, 0, 80, 560}, none, false);
+            stroke.begin(40, 280, m.pressure);
+            int n = 0;
+            for (int y = 0; y < 560; ++y) {
+                bool any = false;
+                for (int x = 0; x < 80 && !any; ++x) any = t.pixelAt(x, y).a > 0;
+                n += any;
+            }
+            rows.push_back(n);
+        }
+        std::sort(rows.begin(), rows.end());
+        CHECK(std::abs(static_cast<float>(rows[4]) - m.rows) <= 2 + 0.05f * m.rows);
+    }
+    // Un appui léger garde ses départs, et ses touches se recouvrent ; sans la pression sur la taille, le trait est entier
+    const auto tap = [&](float pressure, bool sized) { return generate({.size = 21, .area = 0, .style = ArtStyle::LooseLong, .seed = 5, .pressureSize = sized}, {{40, 280, pressure}}, edge); };
+    const ArtStrokes full = tap(1, true), quarter = tap(0.25f, true);
+    CHECK(quarter.dabs.size() > 2);
+    for (size_t i = 1; i < quarter.dabs.size(); ++i)
+        CHECK(std::hypot(quarter.dabs[i].x - quarter.dabs[i - 1].x, quarter.dabs[i].y - quarter.dabs[i - 1].y) < 2 * quarter.dabs[0].radius);
+    CHECK(tap(0.25f, false).dabs.size() == full.dabs.size() && tap(0.25f, false).dabs.back().y == full.dabs.back().y);
+
+    // Un trait a une seule couleur, celle de la source à son départ ; seule la zone de travail compte
+    {
+        Plane t;
+        ArtHistoryStroke stroke(t, halves, {.size = 41, .hardness = 1, .area = 0, .style = ArtStyle::Dab, .seed = 1}, {0, 0, 80, 80}, none, false);
+        stroke.begin(43.5f, 40.5f);
+        const Rgba8 mixed = t.pixelAt(43, 40);
+        CHECK(mixed.r > 0 && mixed.r < 255 && mixed.b == 255 && t.pixelAt(30, 40) == mixed && t.pixelAt(55, 45) == mixed);
+        Plane u;
+        ArtHistoryStroke beyond(u, halves, {.size = 41, .hardness = 1, .area = 0, .style = ArtStyle::Dab, .seed = 1}, {0, 0, 40, 80}, none, false);
+        beyond.begin(39.5f, 40.5f);
+        CHECK(u.pixelAt(35, 40) == (Rgba8{255, 255, 255, 255}));
+    }
+    // Tolérance sur un masque ou en niveaux de gris : une composante, pas trois
+    for (const bool gray : {false, true}) {
+        Plane was, now;
+        was.pixels.fillRect({0, 0, 40, 40}, {100, 100, 100, 255});
+        now.pixels.fillRect({0, 0, 40, 40}, {120, 120, 120, 255});
+        ArtHistoryStroke stroke(now, was, {.size = 20, .hardness = 1, .area = 0, .tolerance = 0.1f, .style = ArtStyle::Dab, .gray = gray}, {0, 0, 40, 40}, none, false);
+        CHECK(stroke.begin(20, 20).empty() == gray); // 20 / 255 = 8 % sur une composante, 14 % sur trois
     }
 }
 
@@ -20558,10 +20702,11 @@ static void testArtHistoryColorModes()
         ArtHistorySettings s;
         s.size = 10;
         s.hardness = 1;
+        s.area = 0;
+        s.style = ArtStyle::Dab; // une seule touche
         s.mode = mode;
         ArtHistoryStroke stroke(doc.layer(0), doc.layer(1), s, doc.bounds(), none, false);
-        stroke.begin(4.5f, 4.5f);
-        CHECK(!stroke.finish().empty());
+        CHECK(!stroke.begin(4.5f, 4.5f).empty());
         return exactAt(doc.layer(0), doc.color, 4, 4);
     };
     const auto lab = [&](BlendMode mode, float alpha = 1.0f) {
@@ -21493,7 +21638,6 @@ static void testExactRetouch()
         ArtHistoryStroke stroke(d.layer(0), src.layer(0), s, canvas, none, false);
         stroke.begin(10, 24);
         stroke.add(38, 24);
-        stroke.finish();
         for (int i = 0; i < 4; ++i) CHECK(near(at(d, 24)[i], at(src, 24)[i], 1e-4f));
     }
 
@@ -34088,6 +34232,7 @@ int main()
     testMixer();
     testSelectionBrush();
     testArtHistory();
+    testArtHistoryStrokes();
     testArtHistoryColorModes();
     testMagnetic();
     testTiles();
