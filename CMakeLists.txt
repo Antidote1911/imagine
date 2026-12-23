@@ -558,7 +558,7 @@ add_library(imagine_remote STATIC src/cli/args.h src/cli/args.cpp src/cli/comman
                                   src/cli/namedparams.h src/cli/namedparams.cpp src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h
                                   src/remote/security.h src/remote/security.cpp src/remote/workspace.h src/remote/workspace.cpp src/remote/policy.h src/remote/policy.cpp
                                   src/remote/wire.h src/remote/wire.cpp src/remote/desk.h src/remote/desk.cpp src/remote/access.h src/remote/access.cpp
-                                  src/remote/commands.h src/remote/serve.cpp)
+                                  src/remote/appcontrol.h src/remote/appcontrol.cpp src/remote/commands.h src/remote/serve.cpp)
 target_include_directories(imagine_remote PUBLIC src src/cli)
 target_link_libraries(imagine_remote PUBLIC imagine_ui)
 if(NOT MSVC)
@@ -597,8 +597,8 @@ if(IMAGINE_BUILD_TESTS)
     add_executable(ui_test tests/ui_test.cpp)
     target_link_libraries(ui_test PRIVATE imagine_remote Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
-                                              IMAGINE_VERSION="${PROJECT_VERSION}" IMAGINE_CLI="$<TARGET_FILE:imagine-cli>" IMAGINE_CLI_DOCS="$<TARGET_FILE:imagine-cli-docs>")
-    add_dependencies(ui_test imagine-cli imagine-cli-docs) # essais de la ligne de commande et du pilotage externe
+                                              IMAGINE_VERSION="${PROJECT_VERSION}" IMAGINE_CLI="$<TARGET_FILE:imagine-cli>" IMAGINE_CLI_DOCS="$<TARGET_FILE:imagine-cli-docs>" IMAGINE_PROGRAM="$<TARGET_FILE:imagine>")
+    add_dependencies(ui_test imagine-cli imagine-cli-docs imagine) # essais de la ligne de commande et du pilotage externe
     add_test(NAME ui COMMAND ui_test)
     set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

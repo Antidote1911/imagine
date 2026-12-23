@@ -275,9 +275,7 @@
 #include <QMessageAuthenticationCode>
 #include "cli/args.h"
 #include "cli/files.h"
-#include "remote/access.h"
-#include "remote/desk.h"
-#include "remote/wire.h"
+#include "remote/appcontrol.h"
 #include "remote/policy.h"
 
 // Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
@@ -76384,6 +76382,170 @@ private slots:
         p.p.kill();
     }
 
+    // ---- Le port de contrôle de la fenêtre
+
+    void remoteWindow()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("r")) && QDir(dir.path()).mkpath(QStringLiteral("w")) && cliImage(60, 40).save(at("r/a.png")));
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(w.findChildren<QTcpServer*>().isEmpty()); // rien n'écoute au départ
+        auto* app = new remote::AppControl(w); // à la fenêtre
+        remote::Access access;
+        QString announce, error;
+        access.readRoots = QStringList{at("absent")};
+        QVERIFY(!app->start(0, access, announce, error) && app->port() == 0 && !error.isEmpty());
+        access.readRoots = QStringList{at("r")};
+        access.writeRoot = at("w");
+        access.token = QStringLiteral("court");
+        QVERIFY(!app->start(0, access, announce, error) && app->port() == 0);
+        access.token = remote::newToken();
+        QVERIFY(app->start(0, access, announce, error));
+        QCOMPARE(announce, QStringLiteral("control server on 127.0.0.1:%1").arg(app->port()));
+        QCOMPARE(app->server()->address(), QHostAddress(QHostAddress::LocalHost));
+        {
+            ControlLink stranger(app->port());
+            QCOMPARE(stranger.ask("app.quit", {{QStringLiteral("discard"), true}}).value(QLatin1String("error")).toString(), QStringLiteral("authentication required"));
+        }
+        ControlLink s(app->port());
+        QVERIFY(s.ask("auth", {{QStringLiteral("token"), access.token}}).value(QLatin1String("ok")).toBool());
+        const auto result = [&](const char* method, const QJsonObject& params = {}) {
+            const QJsonObject r = s.ask(method, params);
+            if (!r.value(QLatin1String("ok")).toBool()) qWarning("%s : %s", method, qPrintable(r.value(QLatin1String("error")).toString()));
+            return r.value(QLatin1String("result")).toObject();
+        };
+        const auto code = [&](const char* method, const QJsonObject& params = {}) { return s.ask(method, params).value(QLatin1String("errorCode")).toString(); };
+        const QString path = QStringLiteral("path"), command = QStringLiteral("command");
+        QCOMPARE(s.ask("methods").value(QLatin1String("result")).toArray().size(), 20);
+        QCOMPARE(code("rien"), QStringLiteral("unknown_command"));
+        QCOMPARE(code("doc.render"), QStringLiteral("unknown_command"));
+        QVERIFY(result("ui.inspect").value(QLatin1String("documents")).toArray().isEmpty());
+        QCOMPARE(code("ui.pointer", {{QStringLiteral("events"), QJsonArray{}}}), QStringLiteral("no_document"));
+        // Les fichiers : la même règle que sans écran
+        QCOMPARE(code("app.open", {{path, QStringLiteral("/etc/passwd")}}), QStringLiteral("path_not_authorized"));
+        QCOMPARE(result("app.open", {{path, QStringLiteral("a.png")}}).value(QLatin1String("width")).toInt(), 60);
+        Session* session = w.currentSession();
+        QVERIFY(session);
+        QCOMPARE(code("app.save", {{path, at("r/a.png")}}), QStringLiteral("path_not_authorized"));
+        QVERIFY(code("app.save", {{path, QStringLiteral("a.psd")}}).isEmpty() && QFileInfo::exists(at("w/a.psd")));
+        QVERIFY(session->path().endsWith(QStringLiteral("a.psd")) && !session->isModified());
+        // Les commandes
+        QVERIFY(code("engine.execute", {{command, QStringLiteral("image.adjustments.invert")}}).isEmpty() && session->isModified());
+        QCOMPARE(code("engine.execute", {{command, QStringLiteral("file.saveAs")}}), QStringLiteral("path_not_authorized"));
+        QVERIFY(s.ask("engine.commands").value(QLatin1String("result")).toArray().size() > 300);
+        QVERIFY(s.ask("ui.menu.list").value(QLatin1String("result")).toArray().size() > 300);
+        // Un travail non enregistré n'est jamais perdu sans le dire
+        QVERIFY(!code("engine.execute", {{command, QStringLiteral("file.close")}}).isEmpty());
+        QCOMPARE(w.documentArea()->count(), 1);
+        QVERIFY(session->isModified());
+        QCOMPARE(code("app.quit"), QStringLiteral("command_disabled"));
+        QVERIFY(w.currentSession() == session && w.isVisible());
+        // ui.set : tout est vérifié avant le premier changement
+        QCOMPARE(code("ui.set", {{QStringLiteral("tool"), QStringLiteral("eraser")}, {QStringLiteral("zoom"), 0}}), QStringLiteral("invalid_parameters"));
+        QVERIFY(w.tools().tool != Tool::Eraser);
+        for (const QJsonObject& bad : {QJsonObject{{QStringLiteral("tool"), QStringLiteral("rien")}}, {{QStringLiteral("panel"), QStringLiteral("rien")}}, {{QStringLiteral("workspace"), QStringLiteral("rien")}}, {{QStringLiteral("x"), 1}}})
+            QCOMPARE(code("ui.set", bad), QStringLiteral("invalid_parameters"));
+        QJsonObject r = result("ui.set", {{QStringLiteral("tool"), QStringLiteral("brush")}, {QStringLiteral("zoom"), 2}, {QStringLiteral("panel"), QStringLiteral("history")}});
+        QVERIFY(w.tools().tool == Tool::Brush && r.value(QLatin1String("tool")).toString() == QStringLiteral("brush"));
+        QCOMPARE(w.currentCanvas()->zoom(), 2.0);
+        QVERIFY(result("ui.set", {{QStringLiteral("fit"), true}}).value(QLatin1String("zoom")).toDouble() != 2.0);
+        // ui.pointer : un trait, en pixels du document, même si la vue est tournée
+        const auto gesture = [](const char* kind, double x, double y) { return QJsonObject{{QStringLiteral("kind"), QLatin1String(kind)}, {QStringLiteral("x"), x}, {QStringLiteral("y"), y}}; };
+        const QJsonObject rest{{QStringLiteral("kind"), QStringLiteral("wait")}, {QStringLiteral("x"), 40}, {QStringLiteral("y"), 20}, {QStringLiteral("wait"), 0.4}}, tooLong{{QStringLiteral("x"), 1}, {QStringLiteral("y"), 1}, {QStringLiteral("wait"), 11}};
+        const auto pointer = [&](const QJsonArray& events) { return code("ui.pointer", {{QStringLiteral("events"), events}}); };
+        const auto before = session->renderLayerAlone(session->doc().active(), false).copy();
+        w.tools().foreground = Qt::red;
+        w.currentCanvas()->setViewAngle(30);
+        QVERIFY(pointer({gesture("down", 20, 20), gesture("move", 40, 20), rest, gesture("up", 40, 20)}).isEmpty());
+        const auto after = session->renderLayerAlone(session->doc().active(), false);
+        QVERIFY(after.pixelColor(30, 20) != before.pixelColor(30, 20) && after.pixelColor(5, 35) == before.pixelColor(5, 35));
+        for (const QJsonArray& bad : {QJsonArray{gesture("down", 1, 1)}, {gesture("up", 1, 1)}, {gesture("clic", 1, 1)}, {tooLong}, {QJsonObject{{QStringLiteral("kind"), QStringLiteral("move")}}}, {5}})
+            QCOMPARE(pointer(bad), QStringLiteral("invalid_parameters"));
+        QCOMPARE(code("ui.pointer", {{QStringLiteral("events"), QJsonArray{}}, {QStringLiteral("button"), QStringLiteral("right")}}), QStringLiteral("invalid_parameters"));
+        // ui.resize, ui.screenshot, ui.focus
+        result("ui.resize", {{QStringLiteral("width"), 1300}, {QStringLiteral("height"), 850}});
+        QCOMPARE(w.size(), QSize(1300, 850));
+        QCOMPARE(code("ui.resize", {{QStringLiteral("width"), 10}, {QStringLiteral("height"), 850}}), QStringLiteral("invalid_parameters"));
+        r = result("ui.screenshot", {{QStringLiteral("maxSide"), 650}});
+        QCOMPARE(QImage::fromData(QByteArray::fromBase64(r.value(QLatin1String("base64")).toString().toLatin1())).size(), QSize(650, 425));
+        QCOMPARE(code("ui.screenshot", {{path, QStringLiteral("../f.png")}}), QStringLiteral("path_not_authorized"));
+        QVERIFY(result("ui.screenshot", {{path, QStringLiteral("f.png")}}).value(QLatin1String("bytes")).toInt() > 0 && QFileInfo::exists(at("w/f.png")));
+        QVERIFY(code("ui.focus").isEmpty());
+        // ui.menu.invoke : la réponse vient, la boîte attend l'utilisateur, et rien d'autre ne passe pendant ce temps
+        QCOMPARE(code("ui.menu.invoke", {{QStringLiteral("id"), QStringLiteral("file.open")}}), QStringLiteral("path_not_authorized"));
+        QCOMPARE(code("ui.menu.invoke", {{QStringLiteral("id"), QStringLiteral("rien")}}), QStringLiteral("unknown_command"));
+        QString busy, shown;
+        QTimer::singleShot(300, &w, [&] {
+            ControlLink other(app->port());
+            other.ask("auth", {{QStringLiteral("token"), access.token}});
+            const auto refused = [&](const char* method, const QJsonObject& params) { return other.ask(method, params).value(QLatin1String("errorCode")).toString(); };
+            shown = other.ask("ui.inspect").value(QLatin1String("result")).toObject().value(QLatin1String("dialog")).toString();
+            busy = refused("engine.execute", {{command, QStringLiteral("image.adjustments.invert")}}) + QLatin1Char(' ') + refused("ui.menu.invoke", {{QStringLiteral("id"), QStringLiteral("image.canvasSize")}});
+            if (QWidget* d = QApplication::activeModalWidget()) d->close();
+        });
+        QCOMPARE(result("ui.menu.invoke", {{QStringLiteral("id"), QStringLiteral("image.imageSize")}}).value(QLatin1String("invoked")).toString(), QStringLiteral("image.imageSize"));
+        QTRY_VERIFY(!busy.isEmpty());
+        QCOMPARE(busy, QStringLiteral("command_disabled command_disabled"));
+        QVERIFY(!shown.isEmpty());
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        // batch, doc.inspect, session.list, doc.select
+        r = result("batch", {{QStringLiteral("steps"), QJsonArray{QJsonObject{{command, QStringLiteral("image.adjustments.invert")}}, QJsonObject{{QStringLiteral("method"), QStringLiteral("ui.inspect")}},
+                                                                 QJsonObject{{QStringLiteral("method"), QStringLiteral("batch")}}}}});
+        QVERIFY(r.value(QLatin1String("completed")).toInt() == 2 && r.value(QLatin1String("failed")).toInt() == 1);
+        QCOMPARE(result("doc.inspect").value(QLatin1String("width")).toInt(), 60);
+        QCOMPARE(result("session.list").value(QLatin1String("documents")).toArray().size(), 1);
+        QCOMPARE(code("doc.select", {{QStringLiteral("index"), 4}}), QStringLiteral("no_document"));
+        // app.quit, une fois l'abandon demandé
+        QVERIFY(code("app.quit", {{QStringLiteral("discard"), true}}).isEmpty());
+        QTRY_VERIFY(!w.isVisible());
+    }
+
+    // Le programme : rien n'écoute sans --control, et 127.0.0.1 seulement avec
+    void remoteProgram()
+    {
+        QTemporaryDir dir;
+        const QStringList home{QStringLiteral("HOME=") + dir.path(), QStringLiteral("XDG_CONFIG_HOME=") + dir.path(), QStringLiteral("XDG_DATA_HOME=") + dir.path(), QStringLiteral("XDG_CACHE_HOME=") + dir.path(),
+                               QStringLiteral("IMAGINE_CONTROL_TOKEN=") + remote::newToken()};
+#ifdef Q_OS_LINUX
+        // Les ports ouverts par le programme : ses descripteurs, cherchés parmi les connexions à l'écoute
+        const auto listening = [](qint64 pid) {
+            QStringList out;
+            QSet<QString> mine;
+            for (const QFileInfo& fd : QDir(QStringLiteral("/proc/%1/fd").arg(pid)).entryInfoList(QDir::Files | QDir::System | QDir::NoDotAndDotDot))
+                if (const QString to = QFile::symLinkTarget(fd.filePath()); to.contains(QStringLiteral("socket:["))) mine << to.section(QLatin1Char('['), 1).chopped(1);
+            for (const char* table : {"tcp", "tcp6"})
+                for (const QString& line : QString::fromLatin1(readBytes(QStringLiteral("/proc/%1/net/%2").arg(pid).arg(QLatin1String(table)))).split(QLatin1Char('\n')))
+                    if (const QStringList f = line.simplified().split(QLatin1Char(' ')); f.size() > 9 && f[3] == QStringLiteral("0A") && mine.contains(f[9])) out << f[1];
+            return out;
+        };
+        {
+            Piloted off({}, home, QStringLiteral(IMAGINE_PROGRAM));
+            QVERIFY(off.p.waitForStarted());
+            QTest::qWait(2500);
+            QCOMPARE(off.p.state(), QProcess::Running);
+            QCOMPARE(listening(off.p.processId()), QStringList());
+            QVERIFY(!off.p.readAllStandardError().contains("control server"));
+            off.p.kill();
+        }
+#endif
+        Piloted on({QStringLiteral("--control"), QStringLiteral("0")}, home, QStringLiteral(IMAGINE_PROGRAM));
+        QByteArray line;
+        for (int i = 0; i < 20 && !line.startsWith("control server on "); ++i) line = on.line(true);
+        QVERIFY2(line.startsWith("control server on 127.0.0.1:"), line.constData());
+        const quint16 port = static_cast<quint16>(line.mid(28).trimmed().toUInt());
+#ifdef Q_OS_LINUX
+        QCOMPARE(listening(on.p.processId()), QStringList{QStringLiteral("0100007F:%1").arg(port, 4, 16, QLatin1Char('0')).toUpper()});
+#endif
+        ControlLink a(port);
+        QVERIFY(a.ask("auth", {{QStringLiteral("token"), home.last().section(QLatin1Char('='), 1)}}).value(QLatin1String("ok")).toBool());
+        QCOMPARE(a.ask("ui.inspect").value(QLatin1String("result")).toObject().value(QLatin1String("app")).toString(), QStringLiteral("Imagine"));
+        QVERIFY(a.ask("app.quit").value(QLatin1String("ok")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(on.p.state() == QProcess::NotRunning, 20000);
+        QCOMPARE(on.p.exitCode(), 0);
+    }
 };
 
 int main(int argc, char** argv)

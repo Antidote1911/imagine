@@ -2,6 +2,7 @@
 #include "diagnostics.h"
 #include "kys.h"
 #include "mainwindow.h"
+#include "remote/appcontrol.h"
 #include "theme.h"
 
 #include <QIcon>
@@ -21,6 +22,7 @@
 #include <QScreen>
 #include <QSet>
 #include <algorithm>
+#include <cstdio>
 #include <QWidget>
 
 namespace {
@@ -130,7 +132,49 @@ int main(int argc, char** argv)
     const QCommandLineOption droplet(QStringLiteral("droplet"), QCoreApplication::translate("main", "Exécute un droplet sur les fichiers donnés."),
                                      QCoreApplication::translate("main", "droplet"));
     parser.addOption(droplet);
+    // Pilotage externe (src/remote) : rien n'écoute sans --control
+    const auto option = [&](const char* name, const QString& about, const char* value) {
+        const QCommandLineOption o(QLatin1String(name), about, QLatin1String(value));
+        parser.addOption(o);
+        return o;
+    };
+    const auto control = option("control", QCoreApplication::translate("main", "Laisse un programme de cette machine piloter la fenêtre par ce port de 127.0.0.1, avec un jeton (0 : un port libre)."), "PORT");
+    const auto token = option("control-token", QCoreApplication::translate("main", "Le jeton du port, 64 chiffres hexadécimaux (sinon un neuf, écrit sur la sortie d'erreur)."), "64-HEX");
+    const auto tokenFile = option("control-token-file", QCoreApplication::translate("main", "Le fichier du jeton, lisible de son seul propriétaire ; créé s'il manque."), "PATH");
+    const auto readRoot = option("automation-read-root", QCoreApplication::translate("main", "Un dossier où le pilotage peut lire des fichiers (répétable)."), "DIR");
+    const auto writeRoot = option("automation-write-root", QCoreApplication::translate("main", "Le dossier où le pilotage peut écrire des fichiers."), "DIR");
     parser.process(app);
+    remote::Access access;
+    quint16 controlPort = 0;
+    if (parser.isSet(control)) {
+        // Une option donnée l'emporte sur sa variable d'environnement ; tout est vérifié avant d'ouvrir la fenêtre
+        const auto given = [&](const QCommandLineOption& o, const char* variable) {
+            if (parser.isSet(o)) return parser.values(o);
+            const QString v = qEnvironmentVariable(variable).trimmed();
+            return v.isEmpty() ? QStringList() : QStringList{v};
+        };
+        bool ok = false;
+        controlPort = parser.value(control).toUShort(&ok);
+        const bool own = parser.isSet(token) || parser.isSet(tokenFile);
+        access.token = own ? (parser.isSet(token) ? parser.value(token) : QString()) : given(token, "IMAGINE_CONTROL_TOKEN").value(0);
+        access.tokenPath = own ? (parser.isSet(tokenFile) ? parser.value(tokenFile) : QString()) : given(tokenFile, "IMAGINE_CONTROL_TOKEN_FILE").value(0);
+        access.readRoots = given(readRoot, "IMAGINE_AUTOMATION_READ_ROOT");
+        const QStringList write = given(writeRoot, "IMAGINE_AUTOMATION_WRITE_ROOT");
+        access.writeRoot = write.value(0);
+        QString error;
+        remote::Workspace files;
+        if (!ok) error = QCoreApplication::translate("main", "--control attend un port de 0 à 65535.");
+        else if (write.size() > 1) error = QCoreApplication::translate("main", "--automation-write-root ne se donne qu'une fois.");
+        else if (!access.token.isNull() && !access.tokenPath.isNull()) error = QCoreApplication::translate("main", "Donnez --control-token ou --control-token-file, pas les deux.");
+        else files.setRoots(access.readRoots, access.writeRoot, error);
+        if (!error.isEmpty()) {
+            std::fprintf(stderr, "error: %s\n", error.toUtf8().constData());
+            return 2;
+        }
+    } else if (parser.isSet(token) || parser.isSet(tokenFile) || parser.isSet(readRoot) || parser.isSet(writeRoot)) {
+        std::fprintf(stderr, "error: %s\n", QCoreApplication::translate("main", "Les options du pilotage demandent --control.").toUtf8().constData());
+        return 2;
+    }
 
     const bool diagnostic = QSettings().value(QStringLiteral("prefs/crashReports"), false).toBool();
     const bool started = diagnostic && diagnostics::start();
@@ -140,6 +184,15 @@ int main(int argc, char** argv)
     MainWindow window;
     window.show();
     diagnostics::graphicsReady();
+    if (parser.isSet(control)) {
+        auto* pilot = new remote::AppControl(window);
+        QString announce, error;
+        if (!pilot->start(controlPort, access, announce, error)) {
+            std::fprintf(stderr, "error: %s\n", error.toUtf8().constData());
+            return 2;
+        }
+        std::fprintf(stderr, "%s\n", announce.toUtf8().constData());
+    }
     if (interactive && diagnostic && !started)
         QMessageBox::warning(&window, QCoreApplication::translate("main", "Diagnostic"), QCoreApplication::translate("main", "Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible."));
     if (interactive && !recovered.isEmpty())
