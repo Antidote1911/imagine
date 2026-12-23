@@ -19,7 +19,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 La [version stable 0.39.0](https://github.com/Antidote1911/imagine/releases/tag/v0.39.0)
 correspond à `d11762f` et inclut les travaux jusqu’à la série 209.
-La version 0.40.0 est préparée pour les séries 210 à 215.
+La [version 0.40.0](https://github.com/Antidote1911/imagine/releases/tag/v0.40.0) correspond à `59b4fc1` et inclut les séries 210 à 215.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51352187534)
 a construit, testé et publié les paquets Linux et Windows de cette version.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
@@ -6423,6 +6423,8 @@ la 0.37.0.
 - Laissé : `pinSpace`, `shapeId`, `encodingGamma` et `layer` de Camera Raw en ligne de commande ; la sélection du masque
   vectoriel et certains remplissages (encres CMJN exactes, dégradés complexes) dans les `.atn`.
 - Non essayés : `.atn` dans Photoshop, PSD de Photoshop avec un tracé de travail, vrai écran.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (967 contrôles). AddressSanitizer et UBSan : les neuf essais
+  du lot, aucun défaut.
 
 ### PSD et PSB, ce qui reste
 
