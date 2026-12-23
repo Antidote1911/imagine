@@ -698,7 +698,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         page.patternAngle->setRange(-180, 180);
         page.patternAngle->setSuffix(QStringLiteral("°"));
         page.patternAngle->setToolTip(tr("Angle du motif"));
-        page.patternScale->setFixedWidth(66);
+        page.patternScale->setFixedWidth(70);
         page.patternAngle->setFixedWidth(58);
     }
     if (pencil) l->addWidget(page.autoErase = new QCheckBox(tr("Effacement automatique")));
@@ -5314,7 +5314,7 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
             f->setDecimals(size && unit == 0 ? 0 : 3);
             f->setRange(size ? 1 / scale : 0.001, size ? 30000 / scale : 999);
             f->setSuffix(size ? (unit == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit)) : QString());
-            f->setFixedWidth(size ? (unit ? 102 : 72) : 64);
+            f->setFixedWidth(size && unit ? 102 : 72); // « 999.000 » en entier
             f->setEnabled(s && style.kind != RectStyle::Normal);
             f->setValue(size ? pixels / scale : ratio);
             if (marquee) {

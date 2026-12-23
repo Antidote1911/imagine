@@ -23182,6 +23182,65 @@ private slots:
         QVERIFY(!small->doc().countGroups[0].color.light);
     }
 
+    // Aucun champ de nombre ne coupe ses valeurs extrêmes, aucune liste son choix de départ : barre d'options de chaque
+    // outil, chaque panneau
+    void shownValuesFit()
+    {
+        MainWindow w;
+        w.resize(1920, 1080);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        QStringList cut;
+        int spins = 0, combos = 0;
+        const auto check = [&](QWidget* root, const QString& where) {
+            for (auto* s : root->findChildren<QAbstractSpinBox*>()) {
+                auto* edit = s->findChild<QLineEdit*>();
+                if (!s->isVisibleTo(root) || !edit || edit->text().isEmpty()) continue;
+                QStyleOptionFrame option;
+                option.initFrom(edit);
+                const int room = edit->style()->subElementRect(QStyle::SE_LineEditContents, &option, edit).width() - 4;
+                ++spins;
+                QString text = edit->text();
+                QStringList bounds;
+                if (auto* q = qobject_cast<QSpinBox*>(s)) bounds << q->prefix() + QString::number(q->minimum()) + q->suffix() << q->prefix() + QString::number(q->maximum()) + q->suffix();
+                if (auto* q = qobject_cast<QDoubleSpinBox*>(s))
+                    for (const double v : {q->minimum(), q->maximum()}) bounds << q->prefix() + QString::number(v, 'f', q->decimals()) + q->suffix();
+                for (const QString& b : bounds)
+                    if (edit->fontMetrics().horizontalAdvance(b) > edit->fontMetrics().horizontalAdvance(text)) text = b;
+                const int need = edit->fontMetrics().horizontalAdvance(text);
+                if (need > room) cut << QStringLiteral("%1 | champ %2 « %3 » %4 > %5").arg(where, s->objectName(), text).arg(need).arg(room);
+            }
+            for (auto* c : root->findChildren<QComboBox*>()) {
+                if (!c->isVisibleTo(root) || c->currentText().isEmpty() || c->isEditable()) continue;
+                QStyleOptionComboBox option;
+                option.initFrom(c);
+                const int room = c->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, c).width();
+                ++combos;
+                const int need = c->fontMetrics().horizontalAdvance(c->currentText());
+                if (need > room) cut << QStringLiteral("%1 | liste %2 « %3 » %4 > %5").arg(where, c->objectName(), c->currentText()).arg(need).arg(room);
+            }
+        };
+        auto* bar = w.findChild<OptionsBar*>();
+        QVERIFY(bar);
+        for (const auto& group : toolGroups())
+            for (const Tool t : group) {
+                w.setTool(t);
+                QApplication::processEvents();
+                check(bar, toolName(t));
+            }
+        for (auto* dock : w.findChildren<ads::CDockWidget*>()) {
+            if (dock->objectName().startsWith(QStringLiteral("document")) || !dock->widget()) continue;
+            if (dock->isClosed()) dock->toggleView(true);
+            dock->setAsCurrentTab();
+            QApplication::processEvents();
+            check(dock, dock->windowTitle());
+        }
+        QVERIFY(spins > 100 && combos > 50); // le parcours a bien vu les barres et les panneaux
+        QVERIFY2(cut.isEmpty(), qPrintable(QLatin1Char('\n') + cut.join(QLatin1Char('\n'))));
+    }
+
     // Panneau Couleur : les bornes de chaque curseur se lisent en entier, dans toutes les vues (« 255 » était coupé à « 2 »)
     void colorPanelFieldsFit()
     {
@@ -52895,6 +52954,7 @@ private slots:
         for (QWidget* top : QApplication::topLevelWidgets()) QVERIFY(!qobject_cast<ads::CFloatingDockContainer*>(top) || !top->isVisible());
         QToolButton* navigatorIcon = iconOf(QStringLiteral("Navigation"));
         QVERIFY(navigatorIcon && navigatorIcon->isVisible());
+        QCursor::setPos(10, 10); // le panneau se pose d'après le pointeur, qu'un essai précédent a pu laisser sur l'image
         drag(navigatorIcon, QPoint(15, 15));
         QVERIFY(icons->isDetached(QStringLiteral("navigator")));
         QVERIFY(!navigatorDock->isClosed());
