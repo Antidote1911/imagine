@@ -466,6 +466,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
   adjustment layer and paints its mask (Add, Subtract), "Choose an object" highlights the object under the pointer and applies the adjustment on click,
   Overlay shows the painted areas. The contextual task bar offers these controls and opens Properties.
+  **Clarity and Dehaze** starts at 50 and 50, **Grain** at 50, in RGB at 8 and 16 bits.
   **Light** starts at +1 EV. Adjust exposure, contrast, highlights, shadows, whites and blacks in Properties.
   Save as `.imagine` to keep Light editable. **Color and vibrance** also offers temperature and tint for white balance.
   The list greys the adjustments the image mode or bit depth does not accept.
@@ -1321,6 +1322,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Type
 
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
+- **Dynamic Text** (Type › Convert to Dynamic Text › Block) sizes every line to fill the width of its box. The Dynamic Text
+  button in the options bar or the task bar turns it on and off. In Properties, set the word and line spacing: the box takes
+  the height of the block. PSD files keep the setting. Circle, Arch and Bow are kept, but not drawn yet.
 - Type conversions apply to every selected type layer; from the right-click menu, only to the clicked one. **Convert to
   Shape** and **Create Work Path** keep underline and strikethrough.
   A locked layer is not converted. **Create Work Path** drops the selection.

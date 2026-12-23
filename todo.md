@@ -7,7 +7,7 @@ Imagine porte PhotoCraft 0.24.6 en C++ 20 et Qt 6. PhotoCraft reste la référen
 réglages, les calculs et l’organisation de l’interface. Voir le [guide de contribution](CONTRIBUTING.md)
 et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
-- Avancement : menus 696/716, outils 72/72.
+- Avancement : menus 697/720, outils 72/72.
 - Les sections 0 et 1 détaillent les écarts de l’interface et du moteur. Les sections 2 et 3
   conservent le catalogue complet, avec `[x]` pour les fonctions disponibles et `[ ]` pour celles à faire.
 - Les sections 4 à 7 couvrent les formats, les autres chantiers et les écarts avec PhotoCraft.
@@ -1123,7 +1123,8 @@ est terminée. Les écarts qui restent sont en section 7.
       Saturation (le jeu caché de « Redéfinir » perdu, PhotoCraft n'ayant pas de place pour lui dans HStr), Négatif, et
       Tons foncés/Tons clairs à ses seules valeurs par défaut ; un Tons foncés/Tons clairs réglé autrement et les autres
       réglages (Luminosité/Contraste, Vibrance, Balance des couleurs…) ne sont pas écrits, comme dans PhotoCraft
-- [ ] Pinceau de réglage. Lumière commence à +1 IL, Clarté à +50 et Grain à 25, valeurs choisies dans Imagine.
+- [ ] Pinceau de réglage. Lumière commence à +1 IL, valeur choisie dans Imagine ; Clarté et correction du voile à 50 et 50,
+      Grain à 50, comme dans PhotoCraft.
       Le calque Lumière reste modifiable dans le format Imagine. Sa barre contextuelle est propre à Imagine.
       La Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous).
 
@@ -1967,6 +1968,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Convertir en forme
 - [x] Pixelliser le calque de texte
 - [x] Convertir le texte de point et de paragraphe (libellé selon le calque actif)
+- [x] Convertir en texte dynamique › Bloc
+- [ ] Convertir en texte dynamique › Cercle
+- [ ] Convertir en texte dynamique › Arche
+- [ ] Convertir en texte dynamique › Arc
 - [x] Déformer le texte…
 - [x] Correspondance de police…
 - [x] Mettre à jour tous les calques de texte
@@ -6204,6 +6209,20 @@ la 0.37.0.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (794 essais). Vérification mémoire
   passée, sans défaut.
 
+**Série 203.** Changements de PhotoCraft de `fe65e5675f` à `9d1b5e00bb`.
+
+- Texte dynamique, disposition Bloc (#16203) : menu Texte, bascules de la barre d’options et de la barre des tâches, section
+  de Propriétés, clés du PSD. Essais `testDynamicText`, `dynamicTextBlock`, `dynamicTextCommands`.
+- Pinceau de réglage : Clarté et correction du voile à 50 et 50, Grain à 50, en RVB 8 et 16 bits, une graine par calque Grain
+  (#25442). Essais `grainLayerSeeds`, `adjustmentBrushModes`.
+- Créer un tracé de travail garde ouverte la saisie d’un masque de texte (#28145). Essai `workPathWhileTyping`.
+- Curseur interdit des outils de peinture et du Dégradé sur un calque verrouillé (#28277). Essai `lockedLayerCursors`.
+- Ctrl + flèches déplace le calque avec les outils que Ctrl change en Déplacement (#28294). Essai `ctrlMovesWithTools`.
+- Tout flotter garde le document actif au premier plan (#28371). Essai `floatAllKeepsActive`.
+- Écarts qui restent : Cercle, Arche et Arc ne sont pas composés, comme dans PhotoCraft ; ils restent dans le PSD. Le SVG
+  copié d’un texte dynamique ne garde pas le corps de chaque ligne. Les coupures de ligne sont celles de Qt.
+- Non essayés : vrai écran, PSD de Photoshop avec texte dynamique, comparaison pixel à pixel avec PhotoCraft.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6336,7 +6355,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 ## 7. Écarts avec PhotoCraft
 
-Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`fe65e5675f`).
+Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`9d1b5e00bb`).
 Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les numéros de tickets et les vérifications.
 
 ### Comparaison du 20 décembre 2026

@@ -178,6 +178,7 @@ The plug-in interface is described in [plugins.md](plugins.md).
 | Built-in ICC profiles, from PhotoCraft | CC0 (public domain) |
 | WAMR | Apache 2.0 with the LLVM exception ([text](../licenses/LICENSE-wamr.txt)) |
 | Lucide icons | ISC ([text](../licenses/LICENSE-lucide.txt)) |
+| Dynamic Text icon, from PhotoCraft | MIT or Apache 2.0 |
 | Menu tree, from PhotoCraft's menu catalogue | MIT or Apache 2.0 |
 
 All third-party material is listed in [NOTICE](../NOTICE).

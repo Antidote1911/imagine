@@ -118,6 +118,7 @@ and the state you reached.
 | Ctrl+Alt+Z | toggle the last history state |
 | Ctrl+X, Ctrl+C, Ctrl+Shift+C, Ctrl+V, Ctrl+Shift+V, Del | cut, copy, copy merged, paste, paste in place, clear |
 | Arrows (move) | 1 px; with Shift: 10 px |
+| Ctrl+arrows (tools that Ctrl turns into Move) | move the layer by 1 px; with Shift: 10 px |
 | Ctrl+T, Ctrl+Shift+T | free transform, repeat the last transform |
 | Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
 | Enter or double-click, Esc, arrows (free transform) | commit, cancel, move by 1 px (10 with Shift) |

@@ -515,6 +515,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
   le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » surligne l'objet au survol et lui applique le réglage au clic,
   Incrustation montre les zones peintes. La barre contextuelle reprend ces commandes et ouvre Propriétés.
+  **Clarté et correction du voile** démarre à 50 et 50, **Grain** à 50, en RVB 8 et 16 bits.
   **Lumière** démarre à +1 IL. Ajustez l’exposition, le contraste, les tons clairs, les ombres, les blancs et
   les noirs dans Propriétés. Le format `.imagine` conserve ce réglage. **Couleur et vibrance** propose aussi
   la température et la teinte de la balance des blancs.
@@ -1448,6 +1449,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Texte
 
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
+- **Texte dynamique** (Texte › Convertir en texte dynamique › Bloc) donne à chaque ligne le corps qui lui fait remplir la
+  largeur du cadre. Le bouton Texte dynamique de la barre d'options ou de la barre des tâches l'active et le désactive. Dans
+  Propriétés, réglez l'espacement des mots et l'interligne : le cadre prend la hauteur du bloc. Les PSD gardent ce réglage.
+  Cercle, Arche et Arc sont gardés, mais pas encore dessinés.
 - Les conversions de texte agissent sur tous les calques de texte choisis ; par clic droit, sur le seul calque cliqué.
   **Convertir en forme** et **Créer un tracé de travail** gardent le soulignement et le texte barré.
   Un calque verrouillé ne se convertit pas. **Créer un tracé de travail** retire la sélection.

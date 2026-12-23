@@ -119,6 +119,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Ctrl+Alt+Z | basculer vers le dernier état de l'historique |
 | Ctrl+X, Ctrl+C, Ctrl+Maj+C, Ctrl+V, Ctrl+Maj+V, Suppr | couper, copier, copier avec fusion, coller, coller en place, effacer |
 | Flèches (déplacement) | 1 px ; avec Maj : 10 px |
+| Ctrl + flèches (outils que Ctrl change en Déplacement) | déplacer le calque de 1 px ; avec Maj : 10 px |
 | Ctrl+T, Ctrl+Maj+T | transformation manuelle, répéter la dernière transformation |
 | Maj, Alt, Ctrl (transformation) | inverser les proportions ou pas de 15°, depuis le centre, inclinaison sur un côté |
 | Entrée ou double-clic, Échap, flèches (transformation) | valider, annuler, déplacer de 1 px (10 avec Maj) |

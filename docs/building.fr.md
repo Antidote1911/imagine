@@ -184,6 +184,7 @@ L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md
 | Profils ICC intégrés, de PhotoCraft | CC0 (domaine public) |
 | WAMR | Apache 2.0 avec l'exception LLVM ([texte](../licenses/LICENSE-wamr.txt)) |
 | Icônes Lucide | ISC ([texte](../licenses/LICENSE-lucide.txt)) |
+| Icône Texte dynamique, de PhotoCraft | MIT ou Apache 2.0 |
 | Arborescence des menus, tirée du catalogue de PhotoCraft | MIT ou Apache 2.0 |
 
 Tous les éléments tiers sont listés dans [NOTICE](../NOTICE).
