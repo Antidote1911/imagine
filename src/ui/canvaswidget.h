@@ -119,7 +119,8 @@ public:
         objectControlsHidden_ = on;
         update();
     }
-    void fitToWindow();
+    QRectF openArea() const; // la vue sans ses règles ni ses barres de défilement
+    void fitToWindow(bool enlarge = false);
     QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
     bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
     double placedZoom() const { return fitPending_ ? 1 : zoom_; } // 100 % tant que la vue n'a pas eu sa place
@@ -130,7 +131,7 @@ public:
     void fitLayersToWindow(); // Affichage › Ajuster le ou les calques à l'écran : les calques sélectionnés
     void fitArtboardToWindow(); // Affichage › Ajuster le plan de travail à l'écran
     bool guideShown(const img::Guide& g) const; // repère de la zone de travail ou de plan de travail affiché
-    void fitRectToWindow(const img::Rect& box, bool enlarge = true); // le rectangle du document au centre, au plus grand zoom qui le montre
+    void fitRectToWindow(const img::Rect& box, bool enlarge, double margin); // le rectangle du document au centre, au plus grand zoom qui le montre
     void toolChanged();
     void refreshObjectFinder();
     // Outil Recadrage : cadre en cours (tout le document tant qu'il n'a pas été modifié)
@@ -949,6 +950,10 @@ private:
     bool lockBlocks(Tool tool) const;
     bool gradientLocked() const;
     bool ctrlNudges() const;
+    bool quickMovesOutline(QPointF docPos, Qt::KeyboardModifiers mods) const;
+    bool quickShowsMove() const;
+    void syncQuickCursor();
+    bool quickMove_ = false; // le curseur montré est celui du déplacement du contour
     bool showsBrush() const; // contour de la forme sous le pointeur
     void paintSamplers(QPainter& p);
     int samplerDrag_ = -1;
@@ -1217,7 +1222,7 @@ private:
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
     QPointF offset_; // position du coin haut gauche du document dans la vue
-    std::pair<double, QPointF> fittedView(const img::Rect& box, bool enlarge) const; // zoom et décalage qui montrent le rectangle entier
+    std::pair<double, QPointF> fittedView(const img::Rect& box, bool enlarge, double margin) const; // zoom et décalage qui montrent le rectangle entier
     // Vue d'ensemble de l'outil Main : la vue d'avant, et le centre (à l'écran) de la partie qu'elle montrera au relâchement
     struct BirdsEye {
         double zoom;

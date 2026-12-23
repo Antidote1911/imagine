@@ -7753,13 +7753,14 @@ private slots:
             canvas->paintOverlay(painter, canvas->rect());
             paintPointer(painter, canvas);
             painter.end();
-            return image.pixelColor(center).alpha();
+            // La barre verticale distingue « + » de « − »
+            return image.pixelColor(center + QPoint(0, 3)).alpha() ? 2 : image.pixelColor(center + QPoint(3, 0)).alpha() ? 1 : 0;
         };
-        QCOMPARE(cursorCenter(), 0);
+        QCOMPARE(cursorCenter(), 2);
         QTest::keyPress(canvas, Qt::Key_Alt);
-        QVERIFY(cursorCenter() > 0);
+        QCOMPARE(cursorCenter(), 1);
         QTest::keyRelease(canvas, Qt::Key_Alt);
-        QCOMPARE(cursorCenter(), 0);
+        QCOMPARE(cursorCenter(), 2);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(140.25, 100.25));
         QVERIFY(!d.hasSelection() || d.selection().at(140, 100) == 0);
         s->deselect();
@@ -7802,6 +7803,106 @@ private slots:
             QCOMPARE(s->history().index(), before);
         }
         d.color.format.mode = img::ColorMode::Rgb;
+    }
+
+    // L'anneau de la Sélection rapide annonce ce que fera le trait ; sur la sélection qu'un appui déplacerait, le curseur de
+    // déplacement (PhotoCraft #28278)
+    void quickSelectionCursor()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::QuickSelection);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto send = [&](QEvent::Type type, QPoint p, Qt::MouseButton button, Qt::MouseButtons held, Qt::KeyboardModifiers mods) {
+            QMouseEvent e(type, p, canvas->mapToGlobal(p), button, held, mods);
+            QApplication::sendEvent(canvas, &e);
+        };
+        // 0 anneau simple, 1 « − », 2 « + », 3 curseur de déplacement (aucun anneau)
+        const auto shown = [&](QPoint p) {
+            QImage image(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            if (canvas->brushPointer().isNull()) return 3;
+            QPainter painter(&image);
+            paintPointer(painter, canvas);
+            painter.end();
+            return image.pixelColor(p + QPoint(0, 3)).alpha() ? 2 : image.pixelColor(p + QPoint(3, 0)).alpha() ? 1 : 0;
+        };
+        const auto hover = [&](QPoint p, Qt::KeyboardModifiers mods) {
+            send(QEvent::MouseMove, p, Qt::NoButton, Qt::NoButton, mods);
+            return shown(p);
+        };
+        const QPoint out = at(150, 150), in = at(60, 60);
+        QEnterEvent enter(out, out, canvas->mapToGlobal(QPointF(out)));
+        QApplication::sendEvent(canvas, &enter);
+        const Qt::KeyboardModifiers none = Qt::NoModifier, shift = Qt::ShiftModifier, alt = Qt::AltModifier, both = shift | alt;
+        using Op = img::Mask::Op;
+        for (const bool selected : {false, true}) {
+            if (selected) {
+                s->doc().setSelection(img::Mask::rect(300, 200, {20, 20, 80, 80}));
+                s->commit(QStringLiteral("Sélection"));
+            }
+            for (const auto& [op, sign] : {std::pair{Op::Replace, 0}, {Op::Add, 2}, {Op::Subtract, 1}}) {
+                w.tools().quick.op = op;
+                QCOMPARE(hover(out, none), sign);
+                QCOMPARE(hover(out, shift), selected ? 2 : sign);
+                QCOMPARE(hover(out, alt), selected ? 1 : sign);
+                QCOMPARE(hover(out, both), selected ? 1 : sign);
+            }
+        }
+        for (const Op op : {Op::Add, Op::Subtract}) {
+            w.tools().quick.op = op;
+            QCOMPARE(hover(in, none), op == Op::Add ? 2 : 1);
+        }
+        w.tools().quick.op = Op::Replace;
+        QCOMPARE(hover(in, none), 3);
+        QCOMPARE(hover(in, shift), 2);
+        QCOMPARE(hover(in, alt), 1);
+        // Pendant le geste : ce que fera le relâchement, avec les touches de l'appui
+        struct Row { QPoint from; Qt::KeyboardModifiers press; QPoint to; Qt::KeyboardModifiers drag; int sign; };
+        for (const Row& r : {Row{out, none, in, none, 0}, Row{out, shift, in, none, 2}, Row{out, none, in, alt, 0}, Row{in, none, at(80, 70), none, 3}, Row{in, none, out, none, 2}}) {
+            hover(r.from, r.press);
+            send(QEvent::MouseButtonPress, r.from, Qt::LeftButton, Qt::LeftButton, r.press);
+            send(QEvent::MouseMove, r.to, Qt::NoButton, Qt::LeftButton, r.drag);
+            QVERIFY2(shown(r.to) == r.sign, qPrintable(QStringLiteral("signe %1 au lieu de %2, de %3 à %4, touches %5 puis %6").arg(shown(r.to)).arg(r.sign).arg(r.from.x()).arg(r.to.x()).arg(int(r.press)).arg(int(r.drag))));
+            // Échap abandonne le geste : la sélection et l'historique ne changent pas
+            const int step = s->history().index();
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            send(QEvent::MouseButtonRelease, r.to, Qt::LeftButton, Qt::NoButton, none);
+            QCOMPARE(s->history().index(), step);
+            QCOMPARE(s->doc().selection().bounds(), (img::Rect{20, 20, 80, 80}));
+        }
+    }
+
+    // Ajuster à l'écran agrandit une petite image ; ouvrir et recadrer s'arrêtent à 100 % (PhotoCraft #27039)
+    void fitOnScreenEnlarges()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (const QSize size : {QSize(200, 200), QSize(10, 10), QSize(200, 20)}) {
+            CanvasWidget* canvas = w.newDocument(size.width(), size.height(), true);
+            QTRY_VERIFY(canvas->width() > 50);
+            QTest::qWait(60); // la mise en page des documents se termine
+            QCOMPARE(canvas->zoom(), 1.0);
+            w.command(QStringLiteral("view.fitOnScreen"))->trigger();
+            QVERIFY(canvas->zoom() > 1);
+            const QRectF seen(canvas->fromDoc({0, 0}), canvas->fromDoc({double(size.width()), double(size.height())}));
+            const QRectF open = canvas->openArea();
+            QVERIFY2(open.adjusted(10, 10, -10, -10).contains(seen), qPrintable(QStringLiteral("%1 %2 %3 %4 dans %5 × %6").arg(seen.x()).arg(seen.y()).arg(seen.right()).arg(seen.bottom()).arg(canvas->width()).arg(canvas->height())));
+            QVERIFY(std::abs(std::min(seen.left(), seen.top()) - 11) <= 1);
+            QVERIFY(QLineF(seen.center(), open.center()).length() <= 1.5);
+        }
+        CanvasWidget* dot = w.newDocument(1, 1, true);
+        w.command(QStringLiteral("view.fitOnScreen"))->trigger();
+        QCOMPARE(dot->zoom(), 64.0); // le plus grand zoom
     }
 
     void selectionBrushPreview()
@@ -9939,21 +10040,21 @@ private slots:
         QTRY_VERIFY(canvas->width() > 200 && canvas->height() > 200);
         const int history = canvas->session()->history().count();
         w.setTool(Tool::Pencil);
-        const QRectF screen(canvas->rect());
+        const QRectF screen(canvas->rect()), open = canvas->openArea();
         canvas->setPixelAspect(1.5, true);
         for (const double angle : {90., 32., -125.}) {
             canvas->setViewAngle(angle);
             canvas->setViewFlipped(angle < 0);
             w.command(QStringLiteral("view.fitOnScreen"))->trigger();
             const auto extent = canvas->displayedDocumentSize();
-            QVERIFY(extent.width() <= screen.width() - 23 && extent.height() <= screen.height() - 23);
-            QVERIFY(extent.width() >= screen.width() - 25 || extent.height() >= screen.height() - 25);
+            QVERIFY(extent.width() <= open.width() - 21 && extent.height() <= open.height() - 21);
+            QVERIFY(extent.width() >= open.width() - 23 || extent.height() >= open.height() - 23);
             const auto display = [&](QPointF p) { return canvas->viewRotation().map(canvas->fromDoc(p)); };
-            QVERIFY(QLineF(display({675, 210}), screen.center()).length() < 1e-5);
+            QVERIFY(QLineF(display({675, 210}), open.center()).length() < 1e-5);
             for (const auto& p : {QPointF(0, 0), QPointF(0, 420), QPointF(1350, 420), QPointF(1350, 0)})
-                QVERIFY(screen.adjusted(11, 11, -11, -11).contains(display(p)));
+                QVERIFY(open.adjusted(10.9, 10.9, -10.9, -10.9).contains(display(p)));
             canvas->fillScreen();
-            for (const auto& p : {screen.topLeft(), screen.topRight(), screen.bottomRight(), screen.bottomLeft()})
+            for (const auto& p : {open.topLeft(), open.topRight(), open.bottomRight(), open.bottomLeft()})
                 QVERIFY(QRectF(-.01, -.01, 1350.02, 420.02).contains(canvas->toDoc(canvas->unrotate(p))));
         }
         canvas->setViewFlipped(false);
@@ -21696,8 +21797,8 @@ private slots:
             const img::Document& doc = floating->session()->doc();
             w.command(QStringLiteral("view.fitOnScreen"))->trigger();
             QVERIFY(QRect(QPoint(0, 0), area->size()).contains(top->geometry()));
-            const double fit = std::min({1.0, (area->width() - 24.0) / doc.width(), (area->height() - 24.0) / doc.height()});
-            QVERIFY(std::abs(floating->zoom() - fit) < 0.2);
+            const double fit = std::min((area->width() - 24.0) / doc.width(), (area->height() - 24.0) / doc.height());
+            QVERIFY(std::abs(floating->zoom() / fit - 1) < 0.2);
             // La fenêtre enroule l'image au zoom trouvé, sans descendre sous sa taille minimale
             const double shown = doc.width() * floating->zoom();
             QVERIFY(floating->width() >= shown - 2);

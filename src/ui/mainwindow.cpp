@@ -3928,7 +3928,7 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
 {
     QWidget* top = area_->floatingFrame(canvas);
     if (!top || !top->isVisible() || !canvas->isVisibleTo(top)) { // ou sous un autre onglet de sa fenêtre
-        fill ? canvas->fillScreen() : canvas->fitToWindow();
+        fill ? canvas->fillScreen() : canvas->fitToWindow(true);
         return;
     }
     // Fenêtre flottante (PhotoCraft #21055) : Ajuster et Remplir l'écran prennent toute la zone des documents ; Remplir
@@ -3938,7 +3938,7 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
     const QSize area = area_->size();
     top->setGeometry(QRect(QPoint(0, 0), area));
     if (QLayout* l = top->layout()) l->activate();
-    fill ? canvas->fillScreen() : canvas->fitToWindow();
+    fill ? canvas->fillScreen() : canvas->fitToWindow(true);
     QSize size = area;
     if (!fill) {
         const QSize want = canvas->displayedDocumentSize();

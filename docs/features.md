@@ -162,7 +162,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Under **Preferences › Units & Rulers**, set print and screen resolutions from 1 to 10,000 ppi.
   Paper presets retain their physical dimensions. Pixel grids use the print resolution. Screen presets
   and the clipboard keep their pixel dimensions at the screen resolution.
-- **Fit on Screen** accounts for view rotation and non-square pixels. **Fill Screen** keeps all four
+- **Fit on Screen** also enlarges small images, and accounts for view rotation and non-square pixels. **Fill Screen** keeps all four
   corners of the view covered. You can also fit selected layers or the active artboard.
   In an unrotated, unflipped view, the scroll bars track the corrected width. Part of the
   image stays visible even when you scroll past its edges.
@@ -614,7 +614,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   in the options bar to narrow the edge search as you press harder.
 - With Quick Selection (`W`), brush over an area to extend the selection to nearby edges. Enable Enhance Edge to
   fit the boundary to image details and soften it slightly on the inside. In New Selection mode, click inside the
-  selection to deselect or drag within it to move the outline. Clicking the pasteboard also deselects unless
+  selection to deselect or drag within it to move the outline. A + or − in the brush ring shows whether the stroke will
+  add or subtract. Clicking the pasteboard also deselects unless
   you are subtracting.
 - With Object Selection (`W`), hover over an object to highlight it, then click to select it. You can also draw a
   rectangle or lasso around it. Hold `N` to preview all detected objects or turn on Show All Objects. Use the gear

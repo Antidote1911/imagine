@@ -170,7 +170,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Documents, affichage et navigation
 
-- **Taille écran** ajuste la vue au document tourné, y compris avec des pixels non carrés.
+- **Taille écran** agrandit aussi les petites images, et ajuste la vue au document tourné, y compris avec des pixels non
+  carrés.
   **Remplir l’écran** garde les quatre coins de la vue dans l’image. Vous pouvez aussi ajuster
   les calques sélectionnés ou le plan de travail actif.
   En vue droite, les barres de défilement suivent la largeur corrigée. Si vous déplacez
@@ -674,7 +675,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec Sélection rapide (`W`), peignez sur une zone pour étendre la sélection jusqu'aux contours. Cochez
   « Améliorer le contour » pour ajuster le bord aux détails de l'image et l'adoucir légèrement vers l'intérieur.
   En mode Nouvelle sélection, un clic dans la sélection la désélectionne et un glissement à l'intérieur déplace
-  son contour. Un clic sur la table de montage désélectionne aussi, sauf en mode Soustraire.
+  son contour. Un signe + ou − dans l'anneau de la forme indique si le trait ajoutera ou soustraira. Un clic sur la table de montage désélectionne aussi, sauf en mode Soustraire.
 - Avec Sélection d'objet (`W`), survolez un objet pour le voir en surbrillance, puis cliquez pour le sélectionner.
   Vous pouvez aussi l'entourer au rectangle ou au lasso. Maintenez `N` pour voir tous les objets détectés ou activez
   « Afficher tous les objets ». La roue dentée permet de choisir l'actualisation automatique ou manuelle et de régler

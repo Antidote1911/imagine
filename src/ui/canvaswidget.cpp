@@ -215,8 +215,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         connect(b, &QScrollBar::valueChanged, this, [this, b](int value) {
             if (syncingBars_) return;
             // La vue suit la barre : son bord gauche (haut) est à value pixels du bord de l'image
-            if (b == hbar_) offset_.setX(scrollAxesAligned() ? unrotate(QPointF(-value, 0)).x() : -value);
-            else offset_.setY(-value);
+            const QPointF lead = openArea().topLeft();
+            if (b == hbar_) offset_.setX(scrollAxesAligned() ? unrotate(QPointF(lead.x() - value, 0)).x() : lead.x() - value);
+            else offset_.setY(lead.y() - value);
             update();
             emit viewChanged();
         });
@@ -441,11 +442,11 @@ void CanvasWidget::zoomToRect(const QRectF& box)
 void CanvasWidget::keepInEdges()
 {
     if (!scrollAxesAligned()) return;
-    const int t = hbar_ ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0;
+    const QRectF open = openArea();
     const auto keep = [](double offset, double image, double view) { return std::clamp(offset, std::min(0.0, view - image), std::max(0.0, view - image)); };
-    const auto shown = viewRotation().map(offset_);
-    offset_ = unrotate({keep(shown.x(), session_->doc().width() * zoom_ * viewStretch(), width() - t),
-                        keep(shown.y(), session_->doc().height() * zoom_, height() - t)});
+    const QPointF shown = viewRotation().map(offset_) - open.topLeft();
+    offset_ = unrotate(open.topLeft() + QPointF(keep(shown.x(), session_->doc().width() * zoom_ * viewStretch(), open.width()),
+                                                keep(shown.y(), session_->doc().height() * zoom_, open.height())));
     update();
     emit viewChanged();
 }
@@ -1470,6 +1471,12 @@ void CanvasWidget::updateSelectionArea()
     update(v.toAlignedRect().adjusted(-2, -2, 2, 2));
 }
 
+QRectF CanvasWidget::openArea() const
+{
+    const double t = hbar_ ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0, lead = extras_.rulers ? 16 : 0;
+    return {lead, lead, std::max(0.0, width() - t - lead), std::max(0.0, height() - t - lead)};
+}
+
 void CanvasWidget::updateScrollBars()
 {
     if (!hbar_) return;
@@ -1484,8 +1491,9 @@ void CanvasWidget::updateScrollBars()
     const bool aligned = scrollAxesAligned();
     const double stretch = aligned ? viewStretch() : 1.;
     const QSizeF image(doc.width() * zoom_ * stretch, doc.height() * zoom_);
-    const QSizeF view(width() - t, height() - t);
-    QPointF shown = aligned ? viewRotation().map(offset_) : offset_;
+    const QRectF open = openArea();
+    const QSizeF view = open.size();
+    QPointF shown = (aligned ? viewRotation().map(offset_) : offset_) - open.topLeft(); // depuis le coin libre
     const bool overflows = aligned && (image.width() > view.width() || image.height() > view.height());
     const auto kept = [](double imageSize) { return std::min(100.0, imageSize); };
     if (aligned && view.width() > 0 && view.height() > 0) {
@@ -1500,7 +1508,7 @@ void CanvasWidget::updateScrollBars()
         const QPointF o(constrain(shown.x(), image.width(), view.width()), constrain(shown.y(), image.height(), view.height()));
         if (o != shown) {
             shown = o;
-            offset_ = unrotate(shown);
+            offset_ = unrotate(shown + open.topLeft());
             update();
         }
     }
@@ -1617,13 +1625,52 @@ void CanvasWidget::updateBrushTone(QPointF pos)
     darkBrushCursor_ = img::darkBrushCursor(pyramid_, qFloor(at.x()), qFloor(at.y()), zoom_, clear);
 }
 
+// Signe au centre de l'anneau : 0 aucun, 1 « − », 2 « + ». Sélection rapide : avec une sélection, Maj ajoute et Alt (ou
+// Maj + Alt) soustrait ; sinon, le mode de la barre d'options. Pendant un trait, les touches de l'appui (PhotoCraft #28278).
+// Ctrl n'a pas été mesuré : le mode seul
 int CanvasWidget::brushCursorMark() const
 {
-    const bool quickMinus = tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
-                            (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier;
-    if (tools_->tool != Tool::SelectionBrush && !quickMinus) return 0;
+    if (tools_->tool == Tool::QuickSelection) {
+        Qt::KeyboardModifiers mods = mods_;
+        if (drag_ == Drag::Quick && !path_.empty()) {
+            mods = pressMods_;
+            if (quickMovesOutline(path_.front(), mods)) mods |= Qt::ShiftModifier; // sorti de la sélection : le trait ajoutera
+        }
+        if ((mods & (Qt::ShiftModifier | Qt::AltModifier)) && !(mods & Qt::ControlModifier) && session_->doc().hasSelection())
+            return mods & Qt::AltModifier ? 1 : 2;
+        return tools_->quick.op == img::Mask::Op::Subtract ? 1 : tools_->quick.op == img::Mask::Op::Add ? 2 : 0;
+    }
+    if (tools_->tool != Tool::SelectionBrush) return 0;
     // Le Pinceau de sélection garde toujours un signe au centre de l'anneau (PhotoCraft #20339).
-    return !quickMinus && !selectionBrushSubtracts(*tools_, session_->doc(), mods_) ? 2 : 1;
+    return selectionBrushSubtracts(*tools_, session_->doc(), mods_) ? 1 : 2;
+}
+
+// Un appui de Sélection rapide à cet endroit déplace le contour au lieu de peindre : mode Nouvelle sélection, dans la
+// sélection, sans Maj ni Alt (PhotoCraft #12925)
+bool CanvasWidget::quickMovesOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
+{
+    if (tools_->tool != Tool::QuickSelection || tools_->quick.op != img::Mask::Op::Replace || (mods & (Qt::ShiftModifier | Qt::AltModifier))) return false;
+    if (!session_->doc().hasSelection() || !formatRefusal(tools_->tool, session_->doc().color.format).isEmpty()) return false;
+    return session_->doc().selection().at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y()))) > 0;
+}
+
+// Le pointeur montre alors le curseur de déplacement du contour ; pendant le geste, tant qu'il reste dans la sélection
+bool CanvasWidget::quickShowsMove() const
+{
+    if (drag_ == Drag::Quick && !path_.empty())
+        return quickMovesOutline(path_.front(), pressMods_) && quickMovesOutline(toDoc(lastPos_), pressMods_);
+    return drag_ == Drag::None && hover_ && quickMovesOutline(toDoc(lastPos_), mods_);
+}
+
+void CanvasWidget::syncQuickCursor()
+{
+    if (tools_->tool != Tool::QuickSelection || spaceDown_) return;
+    if (quickShowsMove() == quickMove_) {
+        if (brushPointer_ && !quickMove_) syncBrushPointer(lastPos_); // le signe, à la nouvelle position
+        return;
+    }
+    updateCursorShape();
+    update();
 }
 
 // Croix au centre de la pointe (PhotoCraft, cursor_policy.rs) : la préférence, sauf le Tampon de duplication et le
@@ -1634,7 +1681,7 @@ bool CanvasWidget::brushTipCentre() const
     const Tool tool = tools_->tool;
     const bool alt = QGuiApplication::keyboardModifiers() & Qt::AltModifier;
     const bool show = extras_.prefs.showCrosshairInBrushTip;
-    if (tool == Tool::SelectionBrush || (tool == Tool::QuickSelection && alt)) return false;
+    if (tool == Tool::SelectionBrush || (tool == Tool::QuickSelection && brushCursorMark())) return false;
     if (tool == Tool::CloneStamp || tool == Tool::Healing) return alt || show;
     return show || tool == Tool::BackgroundEraser || tool == Tool::ColorReplacement || tool == Tool::Remove;
 }
@@ -1917,7 +1964,7 @@ bool CanvasWidget::paintCursorBlocked() const
 
 bool CanvasWidget::showsBrush() const
 {
-    if (paintCursorBlocked()) return false;
+    if (paintCursorBlocked() || quickShowsMove()) return false;
     return tools_->painting() || tools_->tool == Tool::QuickSelection || tools_->tool == Tool::SelectionBrush;
 }
 
@@ -2277,6 +2324,7 @@ bool CanvasWidget::otherCursorFollows() const
 void CanvasWidget::updateCursorShape()
 {
     brushPointer_ = false;
+    quickMove_ = quickShowsMove();
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
     // Autres curseurs : Précis donne la croix aux outils qui montrent leur icône ; Verr. maj inverse le réglage (PhotoCraft)
     const bool precise = (extras_.prefs.otherCursors == 1) != CapsLock::instance().on();
@@ -2341,6 +2389,7 @@ void CanvasWidget::updateCursorShape()
     // Alt du Pinceau mélangeur charge la forme : la cible de prélèvement, ou la croix, même sur un calque refusé (PhotoCraft)
     else if (tools_->tool == Tool::MixerBrush && drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier))
         setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::sampleTarget(devicePixelRatioF()));
+    else if (quickMove_) setCursor(outlineCursor());
     else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
     else if (const auto own = otherCursor(precise, held)) setCursor(*own);
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
@@ -2478,9 +2527,10 @@ void CanvasWidget::fillScreen()
     const img::Document& doc = session_->doc();
     if (doc.width() <= 0 || doc.height() <= 0) return;
     // Les quatre coins de la vue doivent entrer dans l’image après la rotation inverse.
-    const QSizeF extent = viewRotation().inverted().mapRect(QRectF(rect())).size();
+    const QRectF open = openArea();
+    const QSizeF extent = viewRotation().inverted().mapRect(open).size();
     zoom_ = std::clamp(std::max(extent.width() / doc.width(), extent.height() / doc.height()), kMinZoom, kMaxZoom);
-    offset_ = QRectF(rect()).center() - QPointF(doc.width(), doc.height()) * (zoom_ / 2);
+    offset_ = unrotate(open.center()) - QPointF(doc.width(), doc.height()) * (zoom_ / 2);
     if (!viewTransformed()) offset_ = offset_.toPoint();
     update();
     emit zoomChanged(zoom_);
@@ -2605,9 +2655,9 @@ QSize CanvasWidget::displayedDocumentSize() const
     return {qCeil(extent.width()), qCeil(extent.height())};
 }
 
-void CanvasWidget::fitToWindow()
+void CanvasWidget::fitToWindow(bool enlarge)
 {
-    fitRectToWindow(session_->doc().bounds(), false); // à l'ouverture, ne pas dépasser 100 %
+    fitRectToWindow(session_->doc().bounds(), enlarge, 0); // à l'ouverture, ne pas dépasser 100 % ; la commande agrandit (PhotoCraft #27039)
 }
 
 void CanvasWidget::fitLayersToWindow()
@@ -2617,7 +2667,7 @@ void CanvasWidget::fitLayersToWindow()
     for (int i : doc.selectedLayers())
         if (doc.layer(i).hasPixels()) box = box.united(img::contentBounds(doc.layer(i)).intersected(doc.bounds()));
     if (box.empty()) return fitToWindow();
-    fitRectToWindow(box);
+    fitRectToWindow(box, true, 20);
 }
 
 void CanvasWidget::fitArtboardToWindow()
@@ -2626,26 +2676,29 @@ void CanvasWidget::fitArtboardToWindow()
     const img::Document& doc = session_->doc();
     const int b = img::artboardOf(doc, doc.active());
     if (b < 0) return;
-    fitRectToWindow(doc.layer(b).artboard->rect);
+    fitRectToWindow(doc.layer(b).artboard->rect, true, 30);
 }
 
-void CanvasWidget::fitRectToWindow(const img::Rect& box, bool enlarge)
+void CanvasWidget::fitRectToWindow(const img::Rect& box, bool enlarge, double margin)
 {
     if (box.empty()) return;
-    std::tie(zoom_, offset_) = fittedView(box, enlarge);
+    std::tie(zoom_, offset_) = fittedView(box, enlarge, margin);
     update();
     emit zoomChanged(zoom_);
     emit viewChanged();
 }
 
-std::pair<double, QPointF> CanvasWidget::fittedView(const img::Rect& box, bool enlarge) const
+std::pair<double, QPointF> CanvasWidget::fittedView(const img::Rect& box, bool enlarge, double margin) const
 {
-    const double margin = 24;
+    // Dans la partie que les barres et les règles laissent (PhotoCraft #17924). Sans marge donnée, celle du document : 11 pixels
+    // d'écran, 10 en Bitmap
+    if (margin <= 0) margin = (session_->doc().color.format.mode == img::ColorMode::Bitmap ? 10 : 11) / devicePixelRatioF();
+    const QRectF open = openArea();
     const QSizeF extent = viewRotation().mapRect(QRectF(0, 0, box.w, box.h)).size();
-    const double fit = std::min((width() - margin) / extent.width(), (height() - margin) / extent.height());
+    const double fit = std::min((open.width() - 2 * margin) / extent.width(), (open.height() - 2 * margin) / extent.height());
     const double zoom = std::clamp(fit, kMinZoom, enlarge ? kMaxZoom : 1.);
     const QPointF center(box.x + box.w / 2., box.y + box.h / 2.);
-    QPointF offset = QRectF(rect()).center() - center * zoom;
+    QPointF offset = unrotate(open.center()) - center * zoom;
     if (!viewTransformed()) offset = offset.toPoint(); // netteté des pixels à 100 %
     return {zoom, offset};
 }
@@ -2654,7 +2707,7 @@ std::pair<double, QPointF> CanvasWidget::fittedView(const img::Rect& box, bool e
 // zoom, centré sur le cadre. Le zoom annoncé ne change pas. Au zoom ajusté même, la main déplace la vue (PhotoCraft #18847)
 bool CanvasWidget::beginBirdsEye(QPointF pos)
 {
-    const auto [zoom, offset] = fittedView(session_->doc().bounds(), false);
+    const auto [zoom, offset] = fittedView(session_->doc().bounds(), true, 0);
     if (std::abs(zoom_ - zoom) <= zoom * std::numeric_limits<float>::epsilon()) return false;
     const QPointF middle = QRectF(rect()).center(), seen = toDoc(middle);
     BirdsEye eye{zoom_, pos, {}, {}};
@@ -5008,6 +5061,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     lastPos_ = pos;
     pressure_ = pressure;
+    syncQuickCursor();
     // Outil Déplacement : la flèche vient et part avec la zone vide d'un plan de travail ; le curseur d'un repère reste
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
         cursor().shape() != Qt::SplitVCursor)
@@ -7816,7 +7870,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }
@@ -8349,6 +8403,7 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
     if (tools_->tool != Tool::QuickSelection && tools_->tool != Tool::SelectionBrush) return;
     if (key != Qt::Key_Alt && key != Qt::Key_Shift && key != Qt::Key_Control) return;
     mods_.setFlag(key == Qt::Key_Alt ? Qt::AltModifier : key == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, down);
+    syncQuickCursor();
     updateBrushOutline(lastPos_);
 }
 
@@ -8425,6 +8480,13 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::TextPath) {
         textPathCancel();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Quick) { // le trait est abandonné (PhotoCraft)
+        path_.clear();
+        drag_ = Drag::None;
+        updateCursorShape();
+        update();
         return;
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Patch) {
