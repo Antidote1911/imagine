@@ -1419,6 +1419,12 @@ bool CanvasWidget::textKey(QKeyEvent* e)
         textEdited();
         return true;
     }
+    // Page précédente et suivante : les bouts du texte ; sans Maj, un texte de point garde son point d'insertion et sa
+    // sélection (PhotoCraft #17905)
+    case Qt::Key_PageUp:
+    case Qt::Key_PageDown:
+        if (!ctrl && (shift || text_->t.box)) textCaretTo(e->key() == Qt::Key_PageUp ? 0 : static_cast<int>(s.size()), shift);
+        return true;
     case Qt::Key_Left:
         if (a != b && !shift) textCaretTo(a, false);
         else textCaretTo(ctrl ? wordLeft(text_->caret) : previousCharacter(s, text_->caret), shift);

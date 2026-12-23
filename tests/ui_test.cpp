@@ -62473,6 +62473,38 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Page précédente et suivante pendant la saisie : rien sur un texte de point, sauf avec Maj ; les bouts d'un texte de
+    // paragraphe (PhotoCraft #17905)
+    void textPageKeys()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, true);
+        Session* s = canvas->session();
+        w.setTool(Tool::Type);
+        for (const bool paragraph : {false, true}) {
+            img::TextContent t;
+            t.text = "ABCDEFGH\nIJKLMNOP";
+            if (paragraph) t.box = {{350, 150}};
+            const int layer = s->newTextLayer(t);
+            s->commit(QStringLiteral("Texte"));
+            QVERIFY(canvas->editTextLayer(layer));
+            for (const auto& [key, end] : {std::pair(Qt::Key_PageUp, 0), std::pair(Qt::Key_PageDown, 17)}) {
+                canvas->setTextSelection(6, 2);
+                QTest::keyClick(canvas, key);
+                QCOMPARE(canvas->textSelection(), paragraph ? std::pair(end, end) : std::pair(6, 2));
+                canvas->setTextSelection(4, 4);
+                QTest::keyClick(canvas, key, Qt::ShiftModifier);
+                QCOMPARE(canvas->textSelection(), std::pair(4, end));
+            }
+            QCOMPARE(canvas->editedText(), QStringLiteral("ABCDEFGH\nIJKLMNOP"));
+            canvas->cancelText();
+        }
+        s->setUnsaved(false);
+    }
+
     // La fenêtre reste ouverte pendant le travail, retient ses champs, passe de calque en calque avec Entrée et finit sur un
     // message qui compte les remplacements (PhotoCraft #14665, #18261, #18264, #18267, #18271)
     void findReplaceWindow()
