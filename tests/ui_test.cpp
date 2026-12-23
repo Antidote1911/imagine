@@ -16569,9 +16569,9 @@ private slots:
         const auto point = toPointText(t);
         QCOMPARE(point.listMarkers(), t.listMarkers());
         QCOMPARE(point.paragraphAt(point.text.size()), size_t(1));
-        t.boxH = 1;
-        QCOMPARE(toPointText(t).lists.size(), size_t(1));
-        QCOMPARE(textLines(t).size(), size_t(1));
+        t.boxH = 1; // trop bas pour la première ligne : rien n'est montré (PhotoCraft #28290)
+        QCOMPARE(layoutText(t)->shownLines, 0);
+        QVERIFY(textLines(t).empty());
         t.vertical = true;
         t.boxW = 420;
         const auto vertical = layoutText(t);
@@ -25283,7 +25283,10 @@ private slots:
         QVERIFY(s->doc().activeLayer()->vmask && live() && live()->arrowEnd);
         QVERIFY(std::abs(img::lineAngle(*live()) - 30) < 1e-9);
         QVERIFY(std::abs(img::lineFrameSize(*live())->first - 76.25) < 1e-9);
-        QCOMPARE(QPointF(live()->from[0], live()->from[1]), mid);
+        // Le clic s'aimante au centre des pixels peints du premier trait (PhotoCraft #28922)
+        const img::Rect painted = img::shapeFrame(s->doc().layer(s->doc().activeOrNone() - 1), s->doc().color.format.sample, s->doc().bounds());
+        QVERIFY(painted.contains(150, 100));
+        QCOMPARE(QPointF(live()->from[0], live()->from[1]), QPointF(painted.x + painted.w / 2., painted.y + painted.h / 2.));
         s->undo();
         QVERIFY(live() && *live() == first);
         s->redo();
@@ -73683,7 +73686,7 @@ private slots:
             r = commands({QStringLiteral("select.all"), QLatin1String(name)}, "en");
             QVERIFY2(r.code == 1 && r.out.isEmpty() && r.err.contains(QLatin1String(hint)), qPrintable(r.err));
         }
-        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--cmd=document.new")}, "en");
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--new={\"width\":5,\"height\":5}"), QStringLiteral("--cmd=document.new")}, "en");
         QVERIFY2(r.code == 1 && r.err.contains(QStringLiteral("`document.new`: unknown command; did you mean `file.new`")), qPrintable(r.err));
         r = commands({QStringLiteral("--filter=GAUSSIAN")});
         QVERIFY(r.code == 0 && r.out.contains(QStringLiteral("filter.blur.gaussianBlur")) && !r.out.contains(QStringLiteral("image.adjustments.invert")));
