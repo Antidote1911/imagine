@@ -7,7 +7,7 @@
 ; raccourcis choisis la première fois et relance Imagine à la fin.
 ;
 ; filelist.sh <dossier Imagine de l'archive> files.nsh
-; makensis -DVERSION=0.39.0 -DSRCDIR=<dossier Imagine> -DFILELIST=files.nsh -DOUTFILE=<setup.exe> imagine.nsi
+; makensis -DVERSION=0.40.0 -DSRCDIR=<dossier Imagine> -DFILELIST=files.nsh -DOUTFILE=<setup.exe> imagine.nsi
 
 !ifndef VERSION | SRCDIR | OUTFILE | FILELIST
   !error "Définir VERSION, SRCDIR, FILELIST et OUTFILE (-DVERSION=… -DSRCDIR=… -DFILELIST=… -DOUTFILE=…)"

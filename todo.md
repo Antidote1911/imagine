@@ -19,6 +19,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 La [version stable 0.39.0](https://github.com/Antidote1911/imagine/releases/tag/v0.39.0)
 correspond à `d11762f` et inclut les travaux jusqu’à la série 209.
+La version 0.40.0 est préparée pour les séries 210 à 215.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51352187534)
 a construit, testé et publié les paquets Linux et Windows de cette version.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
@@ -39,8 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
       chacune et avaient été tuées.
 
-### Après la version 0.39.0
+### Version 0.40.0
 
+- [x] Boîtes posées sur l’image sous Wayland et XWayland, pilotage externe. Vérifications en série 215.
+- [x] Réglages nommés d’`imagine-cli`, complétions et pages de manuel. Vérifications en série 214.
+- [x] Changements de PhotoCraft jusqu’à `27daf5bb78`. Vérifications en séries 211 à 213.
 - [x] Changements de PhotoCraft jusqu’à `5df5fdb37c`. Vérifications en série 210.
 
 ### Version 0.39.0
@@ -6396,6 +6400,12 @@ la 0.37.0.
   la boîte, pour toutes les boîtes qui prélèvent ou glissent sur l'image. Sous Windows et X11 seul, rien ne change. Essai
   `pickWindowStaysUnderItsDialog` ; vérifié dans packarch sans écran, en Wayland et en XWayland.
 - AppImage : modules Wayland de Qt ajoutés. Sans eux, elle passait toujours par XWayland.
+- AppImage, suite : modules OpenGL de Qt pour Wayland ajoutés ; ils manquaient avec les précédents. La construction échoue
+  désormais si l'un d'eux est absent. AppImage essayée dans packarch sans écran, en Wayland et en XWayland.
+- Panneau Calques : les champs Opacité et Fond suivent la police du système, leur « % » n'est plus coupé. Essai
+  `barFieldsFollowTheFont` étendu.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (886 essais), sur le code de la 0.40.0.
+  AddressSanitizer et UBSan : 986 contrôles réussis, aucun défaut, sur le code d'avant les deux dernières corrections.
 
 ### PSD et PSB, ce qui reste
 
