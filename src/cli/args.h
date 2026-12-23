@@ -42,6 +42,7 @@ struct Command {
     std::vector<Option> options;
 };
 const std::vector<Command>& commands();
+QString usageOf(const Command* c); // « imagine-cli convert [OPTIONS] <IN> <OUT> » ; nul : le programme
 
 struct Args {
     const Command* command = nullptr;

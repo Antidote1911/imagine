@@ -206,6 +206,8 @@ const std::vector<Command>& commands()
     return all;
 }
 
+QString usageOf(const Command* c) { return usage(c); }
+
 QString usageError(const Command* command, const QString& message)
 {
     return QStringLiteral("error: %1\n\nUsage: %2\n\n%3\n").arg(message, usage(command), text(QT_TRANSLATE_NOOP("cli", "Pour plus d'informations, essayez « --help ».")));

@@ -75432,6 +75432,55 @@ private slots:
         QCOMPARE(commands({QStringLiteral("select.all"), QStringLiteral("--all")}).code, 2);
     }
 
+    // Les complétions et les pages de manuel, tirées de la ligne de commande : les fichiers que les paquets installent
+    void cliDocs()
+    {
+        QTemporaryDir dir;
+        QCOMPARE(QProcess::execute(QStringLiteral(IMAGINE_CLI_DOCS), {dir.path()}), 0);
+        const QStringList subcommands{QStringLiteral("convert"), QStringLiteral("info"), QStringLiteral("run"), QStringLiteral("batch"), QStringLiteral("droplet"), QStringLiteral("commands")};
+        const QStringList shells{QStringLiteral("imagine-cli.bash"), QStringLiteral("_imagine-cli"), QStringLiteral("imagine-cli.fish"), QStringLiteral("imagine-cli.elv"), QStringLiteral("_imagine-cli.ps1")};
+        QStringList expected = shells, written = QDir(dir.path()).entryList(QDir::Files);
+        expected << QStringLiteral("imagine-cli.1");
+        for (const QString& s : subcommands) expected << QStringLiteral("imagine-cli-%1.1").arg(s);
+        expected.sort();
+        written.sort();
+        QCOMPARE(written, expected);
+        // Chaque sous-commande et chacune de ses options, telles que l'aide les montre
+        static const QRegularExpression option(QStringLiteral("^ {2,6}(?:-\\w, )?--([\\w-]+)"), QRegularExpression::MultilineOption);
+        for (const QString& name : subcommands) {
+            const QString page = QString::fromUtf8(readBytes(dir.filePath(QStringLiteral("imagine-cli-%1.1").arg(name)))).replace(QLatin1String("\\-"), QLatin1String("-"));
+            QVERIFY(page.startsWith(QStringLiteral(".TH imagine-cli-%1 1 ").arg(name)) && page.contains(QStringLiteral("\nimagine-cli %1 [OPTIONS]").arg(name)));
+            const QString help = imagineCli(dir.path(), {name, QStringLiteral("--help")}, "en").out;
+            int options = 0;
+            for (auto m = option.globalMatch(help); m.hasNext(); ++options) {
+                const QString o = m.next().captured(1);
+                QVERIFY2(page.contains(QStringLiteral("--") + o), qPrintable(name + QLatin1Char(' ') + o));
+                for (const QString& shell : shells) {
+                    const QString text = QString::fromUtf8(readBytes(dir.filePath(shell)));
+                    QVERIFY2(text.contains(name) && text.contains((shell.endsWith(QLatin1String(".fish")) ? QStringLiteral("-l ") : QStringLiteral("--")) + o), qPrintable(shell + QLatin1Char(' ') + o));
+                }
+            }
+            QVERIFY(options >= 3);
+        }
+        // Ce que bash propose
+        const QString bash = QStandardPaths::findExecutable(QStringLiteral("bash"));
+        if (!bash.isEmpty() && QSysInfo::productType() != QLatin1String("windows")) {
+            const auto proposed = [&](const QStringList& words) {
+                QProcess p;
+                p.setWorkingDirectory(dir.path());
+                p.start(bash, QStringList{QStringLiteral("--norc"), QStringLiteral("-c"), QStringLiteral("source ./imagine-cli.bash; COMP_WORDS=(imagine-cli \"$@\"); COMP_CWORD=$#; _imagine-cli; printf '%s\\n' \"${COMPREPLY[@]}\""), QStringLiteral("bash")} + words);
+                if (!p.waitForFinished() || p.exitCode() != 0) return QStringList();
+                return QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            };
+            QCOMPARE(proposed({QStringLiteral("co")}), (QStringList{QStringLiteral("convert"), QStringLiteral("commands")}));
+            QCOMPARE(proposed({QStringLiteral("convert"), QStringLiteral("--tiff-c")}), QStringList{QStringLiteral("--tiff-compression")});
+            QCOMPARE(proposed({QStringLiteral("convert"), QStringLiteral("--tiff-compression"), QString()}), (QStringList{QStringLiteral("none"), QStringLiteral("lzw"), QStringLiteral("zip")}));
+            QCOMPARE(proposed({QStringLiteral("info"), QStringLiteral("imagine-cli.f")}), QStringList{QStringLiteral("imagine-cli.fish")});
+        }
+        if (const QString zsh = QStandardPaths::findExecutable(QStringLiteral("zsh")); !zsh.isEmpty()) QCOMPARE(QProcess::execute(zsh, {QStringLiteral("-n"), dir.filePath(QStringLiteral("_imagine-cli"))}), 0);
+        QCOMPARE(QProcess::execute(QStringLiteral(IMAGINE_CLI_DOCS), {}), 2);
+    }
+
     // L'aide, la version et les erreurs d'usage : code 2, l'option nommée, dans les deux langues
     void cliUsage()
     {
