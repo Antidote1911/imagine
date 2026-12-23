@@ -6144,7 +6144,7 @@ la 0.37.0.
 - Une fenêtre détruite sans avoir été fermée se cache d’abord (signalé par UBSan). Essai `windowDestroyedWhileShown`.
 - Écart qui reste : cadre d’un texte d’après son rectangle.
 - Non essayés : vrai écran, forte densité, Windows, `.atn` de Photoshop avec une copie dans un dossier.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (776 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (776 essais). Vérification mémoire passée, sans défaut.
 
 ### PSD et PSB, ce qui reste
 
