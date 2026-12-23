@@ -850,6 +850,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sélectionniez à nouveau plusieurs couches de couleur.
   En 16 bits, le trait est refusé sans modifier le document. Vérifiez le calque et la source d’historique,
   puis utilisez une copie en 8 bits pour peindre.
+- Edition › Remplir › Motif › Script dispose le motif selon un script, avec ses réglages et un aperçu.
+- Préférences › Journal de l'historique écrit une ligne par état dans un fichier texte.
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
   Si la barre d'options manque de place, utilisez les flèches pour voir les autres réglages du Tampon de motif,
@@ -1484,7 +1486,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Préférences › Texte › Vérifier l’orthographe pendant la saisie est activé par défaut. Un trait rouge apparaît sous chaque mot inconnu dès que vous le quittez. Le texte sélectionné, les sigles en capitales, les liens, les adresses électroniques et les mots contenant des chiffres sont ignorés. Les traits restent à l’écran et ne figurent pas dans l’image exportée.
 - Un clic droit sur un mot propose jusqu’à trois corrections. « Tout ignorer » vaut jusqu’à la fermeture d’Imagine. « Ajouter au dictionnaire » conserve le mot pour les prochaines sessions. Le correcteur utilise l’anglais par défaut et reconnaît aussi l’allemand. Pour une autre langue, un message signale l’absence de dictionnaire une fois par saisie.
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
-- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est surlignée, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé
+- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est surlignée, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé. La fenêtre reste ouverte pendant le travail et garde ses champs d'une ouverture à l'autre
 - Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
   Cochez **Favorites seulement** pour limiter la recherche à vos familles favorites.
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut

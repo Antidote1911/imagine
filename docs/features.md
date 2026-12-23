@@ -778,6 +778,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   restores your previous mode.
   In 16-bit documents the stroke is refused without changing the image. Check the target layer and
   history source, then use an 8-bit copy to paint.
+- Edit › Fill › Pattern › Script arranges the pattern with a script, with its settings and a preview.
+- Preferences › History Log writes one line per state to a text file.
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer.
   If the options bar runs out of space, use the arrows to see the remaining settings for the Pattern Stamp,
@@ -1355,7 +1357,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Preferences › Type › Check Spelling as You Type is on by default. A red wavy line appears under an unknown word once the caret leaves it. The checker skips selected words, uppercase acronyms, links, email addresses and words containing digits. The lines appear only on the canvas and stay out of exported images.
 - Right-click a word for up to three suggestions. Ignore All lasts until you quit Imagine. Add to Dictionary keeps the word for future sessions. The checker uses English by default and also supports German. For other languages, a message identifies each missing dictionary once per editing session.
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
-- Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents): the match is highlighted, the search starts at the caret while typing, and Imagine asks what to do with a hidden or locked layer
+- Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents): the match is highlighted, the search starts at the caret while typing, and Imagine asks what to do with a hidden or locked layer. The window stays open while you work and keeps its fields from one opening to the next
 - Type › Match Font…: a box on the image, adjusted by its corners, sides and inside, and the ten installed fonts closest to the text it holds (Roman or Japanese); a click shows the font on the selected type layers, OK applies it and makes it the Type tool's font; favourite star (PhotoCraft's recognition)
   Check **Favorites Only** to search only your favorite families.
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles

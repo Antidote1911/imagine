@@ -876,8 +876,8 @@ est terminée. Les écarts qui restent sont en section 7.
 #### Texte, retouche et mesures
 
 - [ ] Texte. Pendant la saisie, le cadre
-      tourne uniquement autour de son centre. Page préc. et Page suiv. ne déplacent pas le point
-      d’insertion. Le lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
+      tourne uniquement autour de son centre. Page préc. et Page suiv. faits, série 202. Le
+      lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
 - [x] Source de duplication. Sans masquage automatique, les retouches sont
       visibles pendant le trait. L’échantillon du pinceau reste figé au départ.
 - [x] Correcteur. Le raccord s’affiche pendant le trait. Au relâchement, le calcul
@@ -956,9 +956,8 @@ est terminée. Les écarts qui restent sont en section 7.
       sur les axes du document, hors rotation et symétrie de l’affichage.
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
       sélection pendant la saisie)
-- [ ] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes. Une variante
-      manquante d'une famille installée peut lui échapper, car le style du texte importé ne conserve pas le nom
-      PostScript exact de la police du PSD (#10142).
+- [x] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes et les variantes
+      qu'une famille installée n'a pas (#10142, série 202).
 - [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe) ; pendant la
       saisie, le point d'insertion et la sélection suivent le texte droit, pas le texte déformé
 - [ ] Panneau Paragraphe : le sens du paragraphe n'est pas écrit dans le PSD (PhotoCraft non plus). Les listes sont conservées par paragraphe dans les fichiers Imagine.
@@ -981,8 +980,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Calque › Masquer tous les objets (règle de PhotoCraft) : un seul masque de fusion, sur le calque actif, avec
       tous les objets trouvés par la détection du sujet ; il remplace un masque existant
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
-      de la fenêtre) ; un onglet glissé ne crée pas de cadre et ne rejoint pas une fenêtre flottante
-- [ ] Menus personnalisés : 7 couleurs (11 dans PhotoCraft) ; couleurs de fond proches de celles de Photoshop, pas relevées ;
+      de la fenêtre). Dépôt d'un onglet glissé fait, série 190
+- [ ] Menus personnalisés : onze couleurs, série 202 ; couleurs de fond proches de celles de Photoshop, pas relevées ;
       les ensembles enregistrés (fichiers .mnu du dossier menu-sets) nomment les commandes par leur identifiant d'Imagine
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
       de Photoshop n'est pas lu
@@ -1015,19 +1014,19 @@ est terminée. Les écarts qui restent sont en section 7.
       même emplacement, les JPG dans JPEG, PSD dans PSD et TIF dans TIFF sont considérés comme des sorties.
       « Ouvrir la première image » concerne les RAW des dossiers. Les images ouvertes gardent leurs réglages.
 - [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : un fichier à plusieurs calques est aplati
-- [ ] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; seuls les objets liés du premier
-      niveau sont copiés dans Links (pas ceux d'un objet incorporé dans un autre) ; un fichier lié manquant garde
+- [x] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; les objets liés sont copiés dans Links,
+      y compris ceux des objets incorporés, jusqu'à huit niveaux (#14081, série 166) ; un fichier lié manquant garde
       son lien
 - [ ] Rechercher (`Ctrl+F`) : cherche les commandes de menu et les outils ; les onglets Apprentissage et Stock
       sont grisés (pas de contenu en ligne), les panneaux de réglages et les préréglages ne sont pas cherchés
 - [ ] Rechercher et remplacer du texte. Surlignage, départ au curseur et question pour un calque masqué ou verrouillé faits,
-      série 187. Restent la boîte non modale, les champs retenus d'une ouverture à l'autre, le surlignage d'un texte
-      déformé et le défilement de la vue jusqu'à l'occurrence
+      série 187 ; fenêtre qui reste ouverte et champs retenus, série 202. Restent le surlignage d'un texte déformé et
+      le défilement de la vue jusqu'à l'occurrence
 - [ ] Copier CSS (règles de PhotoCraft) : pas de border-radius ; le texte de point est placé au coin de ses pixels, non d'après
       les mesures de sa police ; line-height vaut toujours 1.2
 - [x] Fichier › Informations. Les huit champs élémentaires sont relus et enregistrés en JPEG (XMP APP1),
       en PNG et dans le format natif. Exporter sous et Exportation rapide filtrent aussi le XMP en JPEG.
-- [ ] Informations. Les dix autres catégories et Modèles… restent grisés. Données brutes montre le XMP
+- [ ] Informations. Les neuf autres catégories et Modèles… restent grisés. Données brutes montre le XMP
       des champs gérés. Le XMP étendu JPEG reste à faire (un seul segment de 65 504 octets utiles).
 - [ ] Imprimer (mise en page et repères de PhotoCraft) : la gestion des couleurs se limite à « L'imprimante gère
       les couleurs » et « Pas de gestion des couleurs » (profil, mode de rendu, épreuve grisés) ; Description, Fond,
@@ -1058,8 +1057,9 @@ est terminée. Les écarts qui restent sont en section 7.
 
 #### Préférences et commandes
 
-- [ ] Préférences. Les pages Intégrations IA, Journal de l’historique et Disques de travail ne contiennent
-      qu’une note. L’ancienne fonction « Exporter sous » reste grisée.
+- [ ] Préférences. Les pages Intégrations IA et Disques de travail ne contiennent qu’une note. Journal de l’historique :
+      fichier texte, série 202 ; « Métadonnées » et « Les deux » grisés (PhotoCraft n’écrit rien dans les métadonnées) ; le
+      mode détaillé donne l’identifiant de la commande, pas ses réglages. L’ancienne fonction « Exporter sous » reste grisée.
 - [x] Le SVG, le WebP et l’OpenEXR sont disponibles dans les préférences
       d’exportation rapide du document.
 - [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
@@ -1109,8 +1109,7 @@ est terminée. Les écarts qui restent sont en section 7.
 #### Objets dynamiques et retouche
 
 - [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues). Le cadre
-      de Transformation manuelle reste aligné sur la page, pas sur
-      l'objet tourné, et L et H ne sont pas relatifs à la taille d'origine du contenu ; un objet déformé ne se
+      de Transformation manuelle suit l'objet tourné (#17911, série 202) ; L et H ne sont pas relatifs à la taille d'origine du contenu ; un objet déformé ne se
       convertit pas en calques (il faut le pixelliser) ; « Ouvrir en tant qu'objet
       dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
@@ -1153,8 +1152,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié
 - [ ] Libellés des menus à relire avec la version française de Photoshop
 - [x] Outil Déplacement : avec une sélection, les pixels déplacés restent flottants, série 187
-- [ ] Remplir : « Script » du motif grisé ; avec « Contenu pris en compte »,
-      pas de rotation, d'échelle ni de symétrie des sources
+- [ ] Remplir : « Script » du motif fait, série 202 ; une action n'en retient que la commande, pas les réglages.
+      Avec « Contenu pris en compte », pas de rotation, d'échelle ni de symétrie des sources
 - [ ] Éditeur de dégradé : type Bruit grisé, PhotoCraft ne l'a pas (Nouveau : le dégradé entre dans le premier groupe ; Importer et
       Exporter : fichiers .grd) ;
       lissage à 0 % par défaut hors Courbe de transfert du menu Image (Photoshop ouvre ses dégradés à 100 %) ;
@@ -1224,7 +1223,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Appliquer une image. Les choix de calque et de couche suivent le document source,
       y compris dans le groupe Masque. Voir la série 149.
 - [x] Plage de couleurs. Charger et Enregistrer conservent les réglages et les prélèvements en JSON Imagine.
-- [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft.
+- [ ] Plage de couleurs. Détecter les visages reste grisé : PhotoCraft refuse aussi l'option.
       Les fichiers de réglages de Photoshop ne sont pas pris en charge.
 - [ ] Déformation de perspective. La commande reste grisée sur un objet dynamique, un calque de texte,
       de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel ne suit
@@ -6032,8 +6031,8 @@ la 0.37.0.
 - Arrière-plan changé en « Calque 0 » par une commande : le panneau Calques gardait l’ancien nom et l’ancien cadenas.
   `Session::commit` annonce maintenant ce changement. Liste des méthodes d’interpolation élargie : « Bicubique
   automatique » était coupé.
-- Écarts qui restent : longueurs de Boucle serrée longue et Boucle lâche longue estimées, PhotoCraft n’a pas ces styles ;
-  tenue de l’appui (#12625, #18332).
+- Écarts qui restent : longueurs de Boucle serrée longue et Boucle lâche longue estimées, PhotoCraft n’a pas ces styles.
+  Tenue de l’appui : série 202.
 - Non essayés : stylet réel, refus du cadenas et du double-clic de l’Arrière-plan, « Nouveau calque » rejoué par une
   action dans ces modes. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire faite avec la série 194.
@@ -6183,6 +6182,24 @@ la 0.37.0.
   Ctrl + Alt + glisser règle la pointe avec les outils à pointe, au lieu de copier. `craft-libs` lu à `49a8278`.
 - Non essayés : vrai écran, stylet, boîtes de fichiers du bureau, qualité du détourage sur des photos.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (785 essais, séries 200 et 201 ensemble).
+
+**Série 202.** Écarts anciens fermés : objets dynamiques, texte, motifs par script, journal.
+
+- La boîte de transformation d’un objet dynamique suit son contenu, tourné ou non (#17911). Essai
+  `smartObjectBoxStaysOnTheObject`.
+- Rechercher et remplacer du texte : fenêtre qui reste ouverte, champs retenus (#14665, #18261, #18264, #18267, #18271). Essais
+  `findReplaceWindow`, `findReplaceWarnings`.
+- Forme d’historique artistique : l’appui tenu continue de peindre (#12625, #18332). Essai `artHistoryHeldPress`.
+- Page préc. et Page suiv. pendant la saisie (#17905). Essai `textPageKeys`.
+- Édition › Menus : onze couleurs (#14336). Essai `menuColorList`.
+- Polices manquantes : variante absente d’une famille installée (#10142). Essai `missingFontFace`.
+- Édition › Remplir : motifs par script (#17428 à #17433). Essais `testScriptedPatterns`, `scriptedPatternFill`.
+- Préférences › Journal de l’historique : fichier texte, une ligne par état. Essai `historyLogFile`.
+- Portables, non faits : neuf catégories d’Informations ; trous minces du Contenu pris en compte (#1366) et ses réglages dans
+  une action (#14254) ; marge de Clarté sur les grandes images ; styles par défaut pris des styles nommés ; reflet des
+  points du trait en symétrie ; pixels rendus d’un dégradé de bruit ; Déformation, marionnette et perspective dans les actions.
+- Non essayés : vrai écran, Photoshop, motif par script en Couleurs indexées ou rejoué par une action.
+- Contrôle : @CONTROLE@
 
 ### PSD et PSB, ce qui reste
 
