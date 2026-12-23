@@ -5976,7 +5976,8 @@ la 0.37.0.
 - Vu, non corrigé : le carré entre les deux barres de défilement laisse voir un bout de l’image.
 - Non essayés : Wayland (onglets glissés, raccourcis d’un panneau flottant), plusieurs écrans, échelle autre que 100 %,
   Windows, Qt 6.8.3.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire avec la série suivante.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire passée sur `93d5c58` (727 essais ui,
+  aucun défaut), correctifs du pinceau et des panneaux compris.
 
 ### PSD et PSB, ce qui reste
 
