@@ -21330,6 +21330,7 @@ private slots:
                 QVERIFY(picker);
                 QTimer::singleShot(3000, picker, &QDialog::reject);
                 picker->selectFile(path);
+                picker->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(path); // selectFile garde le nom proposé si le champ a le focus
                 QTimer::singleShot(0, dialog, [&] {
                     auto* preview = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                     QVERIFY(preview);
@@ -42946,6 +42947,7 @@ private slots:
                 asked << QStringLiteral("fichier");
                 if (answer.isEmpty()) return files->reject();
                 files->selectFile(answer);
+                files->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(answer); // selectFile garde le nom proposé si le champ a le focus
                 files->setLabelText(QFileDialog::Accept, QStringLiteral("OK"));
                 static_cast<QDialog*>(files)->done(QDialog::Accepted);
             } else if (auto* exporter = qobject_cast<ExportAsDialog*>(box)) {
