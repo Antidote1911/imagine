@@ -308,7 +308,7 @@ void PluginPreview::next()
             return;
         }
         int level = target;
-        const double minimum = plugin_ ? plugin_->manifest().previewScale(params_, 0) : process_.split && process_.smallest ? process_.smallest(params_) : 1.0;
+        const double minimum = plugin_ ? plugin_->manifest().previewScale(params_, 0) : process_.split && process_.smallest ? process_.smallest(params_) / 2 : 1.0; // un cran de moins, le temps du geste
         const auto expected = [&](int l) {
             const img::Rect a = wantedArea(l, 0);
             return static_cast<double>(a.w) * a.h * 1e-6 * msPerMegapixel_;

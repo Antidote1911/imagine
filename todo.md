@@ -6449,6 +6449,8 @@ la 0.37.0.
   24 Mpx, rayon 10, ouverture comprise : 1,8 s, 2,5 s et 3,8 s. Essais `testFrequencySeparation` et `frequencySeparation`.
 - Contrôle : suite complète sans échec (893 essais d'interface et `core_test`) ; 19 essais liés, dont `core_test`, sans défaut sous
   AddressSanitizer.
+- [x] Aperçu pendant un glisser, image de 24 Mpx : de 9 à 100 calculs par seconde selon la méthode, le rayon et le zoom. Le
+      Bilatéral à petit rayon, image entière affichée, passe de 4 à 12 par un calcul plus grossier le temps du geste.
 - [ ] Réglages modifiables après coup (choix de l'utilisateur : plus tard).
 
 ### PSD et PSB, ce qui reste
