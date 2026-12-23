@@ -17512,6 +17512,50 @@ private slots:
         QCOMPARE(fresh->doc().layerCount(), 1);
         QCOMPARE(fresh->doc().layer(0).name, std::string("Encre"));
         QVERIFY(fresh->isModified()); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #27844)
+        // Un groupe suit la même règle ; un nom tapé reste, même s'il redevient la première proposition (PhotoCraft #27856)
+        {
+            QVERIFY(w.newDocument(64, 64, false));
+            Session* g = w.currentSession();
+            img::Layer in, folder;
+            in.depth = 1;
+            in.name = "Dedans";
+            folder.group = true;
+            folder.name = "Dossier";
+            g->doc().restore({in, folder}, 1, {});
+            g->commit(QStringLiteral("Groupe"));
+            const int at = w.documentArea()->tabs()->currentIndex();
+            const auto field = [](QDialog* d) { return d->findChild<QLineEdit*>(QStringLiteral("duplicateLayerName")); };
+            const auto to = [](QDialog* d) { return d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument")); };
+            answer(QStringLiteral("Dossier copie"), [&](QDialog* d) {
+                const int source = to(d)->currentIndex();
+                to(d)->setCurrentIndex(0);
+                QCOMPARE(field(d)->text(), QStringLiteral("Dossier"));
+                to(d)->setCurrentIndex(source);
+                QCOMPARE(field(d)->text(), QStringLiteral("Dossier copie"));
+                field(d)->setText(QStringLiteral("Lot"));
+                to(d)->setCurrentIndex(0);
+                QCOMPARE(field(d)->text(), QStringLiteral("Lot"));
+                field(d)->setText(QStringLiteral("Dossier copie"));
+                to(d)->setCurrentIndex(to(d)->count() - 1);
+                QCOMPARE(field(d)->text(), QStringLiteral("Dossier copie"));
+                field(d)->clear();
+                to(d)->setCurrentIndex(0);
+                QCOMPARE(field(d)->text(), QStringLiteral("Dossier"));
+                to(d)->setCurrentIndex(to(d)->count() - 1);
+                field(d)->clear(); // vide : le nom du groupe
+            });
+            Session* made = w.currentSession();
+            QVERIFY(made != g);
+            QCOMPARE(made->doc().layerCount(), 2);
+            QCOMPARE(made->doc().layer(1).name, std::string("Dossier"));
+            QCOMPARE(made->doc().layer(0).name, std::string("Dedans"));
+            // Les deux documents se ferment : la suite compte les onglets
+            made->markSaved(QStringLiteral("/tmp/essai.png"));
+            w.command(QStringLiteral("file.close"))->trigger();
+            w.documentArea()->tabs()->setCurrentIndex(at);
+            g->markSaved(QStringLiteral("/tmp/essai.png"));
+            w.command(QStringLiteral("file.close"))->trigger();
+        }
         // Destination › Plan de travail (PhotoCraft #14613, #27852) : Zone de travail, puis les plans du document choisi du
         // bas vers le haut, celui de son calque actif proposé ; la copie va dans le plan choisi, même quand deux plans
         // portent le même nom, et y garde sa place comptée depuis l'origine du plan

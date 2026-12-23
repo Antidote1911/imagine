@@ -8563,17 +8563,21 @@ void MainWindow::duplicateLayerDialog()
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    // Vers un autre document, le calque garde son nom ; un nom tapé reste
-    QString proposed = copy;
-    const bool group = l.group;
+    // Vers un autre document, le calque ou le groupe garde son nom ; un nom tapé reste, même s'il redevient celui d'une
+    // proposition d'avant (PhotoCraft #27856)
+    std::optional<QString> proposed = copy;
     connect(document, &QComboBox::currentIndexChanged, &dlg, [&](int k) {
         const bool fresh = k == static_cast<int>(targets.size());
         fillArtboards(k);
         documentName->setEnabled(fresh);
         if (fresh) documentName->setFocus();
-        if (several || group || (!name->text().isEmpty() && name->text() != proposed)) return;
+        if (several) return;
+        if (!name->text().isEmpty() && name->text() != proposed) {
+            proposed.reset();
+            return;
+        }
         proposed = !fresh && targets[static_cast<size_t>(k)] == s ? copy : own;
-        name->setText(proposed);
+        name->setText(*proposed);
     });
     if (dlg.exec() != QDialog::Accepted) return;
     const QString typed = several ? QString() : name->text();
