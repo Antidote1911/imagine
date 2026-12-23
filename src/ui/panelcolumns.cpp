@@ -432,8 +432,13 @@ void MainWindow::collapseColumn(QWidget* column)
     if (fresh) {
         openSilently(strip->dock);
         ads::CDockAreaWidget* beside = nullptr; // une zone voisine, pour que la colonne d'icônes entre dans ce séparateur
-        for (int i = 0; i < split->count() && !beside; ++i) beside = qobject_cast<ads::CDockAreaWidget*>(split->widget(i));
-        ads::CDockAreaWidget* area = dm_->addDockWidget(ads::RightDockWidgetArea, strip->dock, beside ? beside : dm_->centralWidget()->dockAreaWidget());
+        for (int i = 0; i < split->count() && !beside; ++i) {
+            beside = qobject_cast<ads::CDockAreaWidget*>(split->widget(i));
+            if (beside && beside == strip->dock->dockAreaWidget()) beside = nullptr; // sa propre zone disparaît en la quittant
+        }
+        // Avec un panneau sous les documents (Montage), leur zone n'est plus dans ce séparateur : celui du cadre se passe de voisine
+        if (!beside && split->parentWidget() != dm_) beside = dm_->centralWidget()->dockAreaWidget();
+        ads::CDockAreaWidget* area = dm_->addDockWidget(ads::RightDockWidgetArea, strip->dock, beside);
         const int from = split->indexOf(area), to = split->indexOf(column);
         split->insertWidget(from >= 0 && from < to ? to - 1 : to, area);
         area->show();

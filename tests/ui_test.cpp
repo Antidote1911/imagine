@@ -59717,6 +59717,20 @@ private slots:
         w.selectWorkspace(QStringLiteral("motion"));
         QVERIFY(timeline->isChecked() && w.command(QStringLiteral("window.panel.layers"))->isChecked());
         QVERIFY(!w.command(QStringLiteral("window.panel.color"))->isChecked());
+        // Réduire puis développer la colonne avec Montage sous les documents, deux fois : rien ne se perd
+        const auto dockOf = [&](const char* id) { return w.findChild<ads::CDockManager*>()->findDockWidget(QLatin1String(id)); };
+        for (int i = 0; i < 2; ++i) {
+            QWidget* column = dockOf("layers")->dockAreaWidget();
+            while (qobject_cast<QSplitter*>(column->parentWidget())->orientation() == Qt::Vertical) column = column->parentWidget();
+            w.collapseColumn(column);
+            PanelIcons* icons = w.iconColumn(1);
+            QTRY_VERIFY(icons->isVisible());
+            QVERIFY(dockOf("layers")->isClosed() && !dockOf("timeline")->isClosed());
+            QVERIFY(icons->mapTo(&w, QPoint()).x() > dockOf("timeline")->mapTo(&w, QPoint()).x() + dockOf("timeline")->width() / 2);
+            QTest::mouseClick(icons->expandButton(), Qt::LeftButton);
+            QTRY_VERIFY(!icons->isVisible());
+            QVERIFY(!dockOf("layers")->isClosed() && dockOf("timeline")->isVisible());
+        }
         w.selectWorkspace(QStringLiteral("essentials"));
         QVERIFY(!timeline->isChecked());
         QSettings().remove(QStringLiteral("workspace"));
