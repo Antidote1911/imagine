@@ -11758,14 +11758,6 @@ or drop a file in the window.</translation>
         <translation>Video Frames to Layers</translation>
     </message>
     <message>
-        <source>Aucune image dans « %1 ».</source>
-        <translation>No frames in &quot;%1&quot;.</translation>
-    </message>
-    <message>
-        <source>Le métrage a plus de 10 000 images.</source>
-        <translation>The footage has more than 10,000 frames.</translation>
-    </message>
-    <message>
         <source>%1 : %2</source>
         <translation>%1: %2</translation>
     </message>
@@ -15153,6 +15145,102 @@ Do you want to continue?</translation>
     <message>
         <source>Aucun style de texte par défaut n&apos;a été enregistré.</source>
         <translation>No default type styles have been saved.</translation>
+    </message>
+    <message>
+        <source>Montage</source>
+        <translation>Timeline</translation>
+    </message>
+    <message>
+        <source>Nouveau calque vidéo vide</source>
+        <translation>New Blank Video Layer</translation>
+    </message>
+    <message>
+        <source>Calque vidéo</source>
+        <translation>Video Layer</translation>
+    </message>
+    <message>
+        <source>Insérer une image vide</source>
+        <translation>Insert Blank Frame</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;image</source>
+        <translation>Delete Frame</translation>
+    </message>
+    <message>
+        <source>Afficher la vidéo modifiée</source>
+        <translation>Show Altered Video</translation>
+    </message>
+    <message>
+        <source>Restaurer l&apos;image</source>
+        <translation>Restore Frame</translation>
+    </message>
+    <message>
+        <source>Restaurer toutes les images</source>
+        <translation>Restore All Frames</translation>
+    </message>
+    <message>
+        <source>Pixelliser la vidéo</source>
+        <translation>Rasterize Video</translation>
+    </message>
+    <message>
+        <source>Nouveau calque vidéo d&apos;après un fichier</source>
+        <translation>New Video Layer from File</translation>
+    </message>
+    <message>
+        <source>Vidéo</source>
+        <translation>Video</translation>
+    </message>
+    <message>
+        <source>Remplacer le métrage</source>
+        <translation>Replace Footage</translation>
+    </message>
+    <message>
+        <source>Recharger l&apos;image</source>
+        <translation>Reload Frame</translation>
+    </message>
+    <message>
+        <source>Le métrage « %1 » n&apos;est pas ouvert : son chemin n&apos;est pas celui d&apos;un fichier de cet ordinateur.</source>
+        <translation>The footage &quot;%1&quot; is not opened: its path is not that of a file on this computer.</translation>
+    </message>
+    <message>
+        <source>Interpréter le métrage</source>
+        <translation>Interpret Footage</translation>
+    </message>
+    <message>
+        <source>Cadence (images par seconde) :</source>
+        <translation>Frame Rate:</translation>
+    </message>
+    <message>
+        <source>Rendu vidéo</source>
+        <translation>Render Video</translation>
+    </message>
+    <message>
+        <source>Impossible de créer le dossier « %1 ».</source>
+        <translation>The folder &quot;%1&quot; could not be created.</translation>
+    </message>
+    <message>
+        <source>Rendu de l&apos;image %1 sur %2</source>
+        <translation>Rendering frame %1 of %2</translation>
+    </message>
+    <message>
+        <source>Rendu vidéo annulé : %1 images écrites</source>
+        <translation>Render Video canceled: %1 frames written</translation>
+    </message>
+    <message>
+        <source>Image %1 : %2</source>
+        <translation>Frame %1: %2</translation>
+    </message>
+    <message>
+        <source>%1 images écrites dans « %2 »</source>
+        <translation>%1 frames written to &quot;%2&quot;</translation>
+    </message>
+    <message>
+        <source>Transformer un calque vidéo demande de le convertir en objet dynamique.</source>
+        <translation>Transforming a video layer requires converting it to a smart object layer.</translation>
+    </message>
+    <message>
+        <source>Convertir</source>
+        <translation>Convert</translation>
     </message>
 </context>
 <context>
@@ -25656,6 +25744,14 @@ Do you want to continue?</translation>
         <source>Enregistrer une version optimisée</source>
         <translation>Save Optimized As</translation>
     </message>
+    <message>
+        <source>Lire l&apos;animation</source>
+        <translation>Play the animation</translation>
+    </message>
+    <message>
+        <source>%1 / %2</source>
+        <translation>%1 / %2</translation>
+    </message>
 </context>
 <context>
     <name>SaveFormats</name>
@@ -27274,6 +27370,10 @@ Do you want to continue?</translation>
     <message>
         <source>Le tracé demande plus de %L1 carreaux à cette échelle et à cet espacement : rien n&apos;a été rempli. Prenez un motif, une échelle ou un espacement plus grands, ou un tracé plus court.</source>
         <translation>The path takes more than %L1 tiles at this scale and spacing: nothing was filled. Use a larger pattern, scale or spacing, or a shorter path.</translation>
+    </message>
+    <message>
+        <source>Terminez d&apos;abord la transformation en cours.</source>
+        <translation>Finish the current transform first.</translation>
     </message>
 </context>
 <context>
@@ -32548,6 +32648,90 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Appareil sans flash</source>
         <translation>No flash function</translation>
     </message>
+    <message>
+        <source>Le fichier est endommagé (images d&apos;un calque vidéo illisibles).</source>
+        <translation>The file is damaged (unreadable video layer frames).</translation>
+    </message>
+    <message>
+        <source>sa cadence manque ou n&apos;est pas utilisable</source>
+        <translation>its frame rate is missing or unusable</translation>
+    </message>
+    <message>
+        <source>sa durée n&apos;est pas utilisable</source>
+        <translation>its duration is unusable</translation>
+    </message>
+    <message>
+        <source>il dépasse %1 images</source>
+        <translation>it is longer than %1 frames</translation>
+    </message>
+    <message>
+        <source>Montage : la valeur « %1 » manque ou n&apos;est pas un temps.</source>
+        <translation>Timeline: the value &quot;%1&quot; is missing or is not a time.</translation>
+    </message>
+    <message>
+        <source>Montage : la tête de lecture ou la zone de travail sortait de la durée ; elle y est ramenée.</source>
+        <translation>Timeline: the playhead or the work area was outside the duration; it was moved back inside.</translation>
+    </message>
+    <message>
+        <source>Les réglages du montage sont illisibles ; ils sont gardés tels quels.</source>
+        <translation>The timeline settings could not be read; they are kept as they are.</translation>
+    </message>
+    <message>
+        <source>Le montage n&apos;a pas été repris : %1.</source>
+        <translation>The timeline was not imported: %1.</translation>
+    </message>
+    <message>
+        <source>Des calques ont des données de montage, mais le fichier n&apos;a pas de montage.</source>
+        <translation>Some layers have timeline data, but the file has no timeline.</translation>
+    </message>
+    <message>
+        <source>son métrage vidéo n&apos;est pas repris, le calque montre l&apos;image enregistrée dans le fichier</source>
+        <translation>its video footage is not imported; the layer shows the frame saved in the file</translation>
+    </message>
+    <message>
+        <source>piste sans nom</source>
+        <translation>unnamed track</translation>
+    </message>
+    <message>
+        <source>piste %1</source>
+        <translation>track %1</translation>
+    </message>
+    <message>
+        <source>ses données de montage sont illisibles et ne sont pas reprises</source>
+        <translation>its timeline data could not be read and is not imported</translation>
+    </message>
+    <message>
+        <source>ses pistes de montage à images clés ne sont pas reprises : %1</source>
+        <translation>its timeline keyframe tracks are not imported: %1</translation>
+    </message>
+    <message>
+        <source>Montage : la durée propre de %1 calques n&apos;est pas reprise ; chaque calque occupe tout le montage.</source>
+        <translation>Timeline: the individual durations of %1 layers are not imported; each layer spans the whole timeline.</translation>
+    </message>
+    <message>
+        <source>Un calque vidéo est limité à %1 images.</source>
+        <translation>A video layer is limited to %1 frames.</translation>
+    </message>
+    <message>
+        <source>Sélectionnez un calque vidéo.</source>
+        <translation>Select a video layer.</translation>
+    </message>
+    <message>
+        <source>Le métrage n&apos;a aucune image.</source>
+        <translation>The footage has no frames.</translation>
+    </message>
+    <message>
+        <source>La cadence doit être supérieure à 0 et d&apos;au plus 1000 images par seconde.</source>
+        <translation>The frame rate must be greater than 0 and at most 1000 frames per second.</translation>
+    </message>
+    <message>
+        <source>Ce calque n&apos;a pas de fichier à recharger.</source>
+        <translation>This layer has no file source to reload.</translation>
+    </message>
+    <message>
+        <source>Le métrage n&apos;a plus que %1 images : il n&apos;a pas d&apos;image %2 à recharger.</source>
+        <translation>The footage now has %1 frames, so it has no frame %2 to reload.</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -35628,6 +35812,116 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Réglages (--params), avec leurs valeurs de départ :</source>
         <translation>Settings (--params), with their initial values:</translation>
+    </message>
+</context>
+<context>
+    <name>OpenRaster</name>
+    <message>
+        <source>les calques vidéo sont enregistrés en OpenRaster avec leur image actuelle</source>
+        <translation>video layers are saved to OpenRaster as their current frame</translation>
+    </message>
+</context>
+<context>
+    <name>TimelineTracks</name>
+    <message>
+        <source>Pistes</source>
+        <translation>Tracks</translation>
+    </message>
+    <message>
+        <source>%1 : aucun plan</source>
+        <translation>%1: no clips</translation>
+    </message>
+    <message>
+        <source>Piste audio</source>
+        <translation>Audio Track</translation>
+    </message>
+    <message>
+        <source>%1 : plan de l&apos;image %2 à l&apos;image %3</source>
+        <translation>%1: clip from frame %2 to %3</translation>
+    </message>
+</context>
+<context>
+    <name>TimelinePanel</name>
+    <message>
+        <source>Ouvrez un document pour utiliser le montage.</source>
+        <translation>Open a document to use the timeline.</translation>
+    </message>
+    <message>
+        <source>Créer un montage vidéo</source>
+        <translation>Create Video Timeline</translation>
+    </message>
+    <message>
+        <source>30 images à 30 i/s</source>
+        <translation>30 frames @ 30 fps</translation>
+    </message>
+    <message>
+        <source>Lecture/Arrêt (Espace)</source>
+        <translation>Play-Stop Toggle (Space)</translation>
+    </message>
+    <message>
+        <source>Arrêter</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Reculer d&apos;une image (Gauche)</source>
+        <translation>Step Back 1 Frame (Left)</translation>
+    </message>
+    <message>
+        <source>Avancer d&apos;une image (Droite)</source>
+        <translation>Step Forward 1 Frame (Right)</translation>
+    </message>
+    <message>
+        <source>Supprimer le montage</source>
+        <translation>Delete Timeline</translation>
+    </message>
+    <message>
+        <source>Tête de lecture</source>
+        <translation>Playhead</translation>
+    </message>
+    <message>
+        <source>%1 i/s</source>
+        <translation>%1 fps</translation>
+    </message>
+    <message>
+        <source>Image %1 / %2</source>
+        <translation>Frame %1 / %2</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1s</translation>
+    </message>
+</context>
+<context>
+    <name>Footage</name>
+    <message>
+        <source>Aucune image dans « %1 ».</source>
+        <translation>No images in &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Le métrage a plus de %1 images.</source>
+        <translation>The footage has more than %1 frames.</translation>
+    </message>
+    <message>
+        <source>Le métrage demande plus de %1 Mio d&apos;images.</source>
+        <translation>The footage needs more than %1 MiB of frames.</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être lu :
+%2</source>
+        <translation>&quot;%1&quot; could not be read:
+%2</translation>
+    </message>
+    <message>
+        <source>« %1 » est incomplet : seules les %2 images lisibles sont importées.</source>
+        <translation>&quot;%1&quot; is incomplete: only its %2 readable frames are imported.</translation>
+    </message>
+    <message>
+        <source>Seules les %1 premières pages sont lisibles (la liste des pages est abîmée ou trop longue) : toutes ne seraient pas importées.</source>
+        <translation>Only the first %1 pages could be read (the page list is damaged or too long), so not every page would be imported.</translation>
+    </message>
+    <message>
+        <source>Page %1 : %2</source>
+        <translation>Page %1: %2</translation>
     </message>
 </context>
 </TS>
