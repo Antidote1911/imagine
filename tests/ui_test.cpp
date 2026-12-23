@@ -17400,6 +17400,123 @@ private slots:
         }
     }
 
+    // Barre d'options des formes : Fond et Contour avec la même pastille, sans calque (la forme suivante) et sur le calque choisi
+    void shapeOptionsPaint()
+    {
+        MainWindow w;
+        w.resize(1600, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 160, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.tools().shape = {};
+        w.tools().foreground = Qt::blue;
+        w.tools().background = Qt::green;
+        w.setTool(Tool::Rectangle);
+        using Kind = img::FillContent::Kind;
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* fillChip = page->findChild<QToolButton*>(QStringLiteral("shapeFill"));
+        auto* strokeChip = page->findChild<QToolButton*>(QStringLiteral("shapeStroke"));
+        QVERIFY(fillChip && strokeChip && fillChip->menu() && strokeChip->menu());
+        for (auto* chip : {fillChip, strokeChip}) {
+            const auto rows = chip->menu()->actions();
+            QCOMPARE(rows.at(0)->text(), QStringLiteral("Aucune couleur"));
+            QCOMPARE(rows.at(1)->text(), QStringLiteral("Couleur…"));
+            QCOMPARE(rows.at(2)->text(), QStringLiteral("Dégradé…"));
+            QVERIFY(rows.at(2)->isEnabled());
+        }
+        QCOMPARE(fillChip->menu()->actions().size(), 3);
+        const auto gradient = [&](QToolButton* chip, bool accept) {
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (accept) dlg->accept(); else dlg->reject(); });
+                auto* angle = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("angle"));
+                QVERIFY(angle);
+                angle->setValue(30);
+                seen = true;
+            });
+            chip->menu()->actions().at(2)->trigger();
+            QVERIFY(seen);
+        };
+        const auto color = [&](QToolButton* chip, const QColor& c) {
+            QTimer::singleShot(0, [c] {
+                auto* dialog = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                dialog->setColor(c);
+                dialog->accept();
+            });
+            chip->menu()->actions().at(1)->trigger();
+        };
+        const auto& o = w.tools().shape;
+        const auto draw = [&](QPoint a, QPoint b) {
+            const auto at = [&](QPoint p) { return canvas->fromDoc(p).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(a));
+            QTest::mouseMove(canvas, at((a + b) / 2));
+            QTest::mouseMove(canvas, at(b));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(b));
+        };
+        // Sans calque de forme : seuls les réglages de l'outil changent
+        const int start = s->history().index();
+        gradient(fillChip, false);
+        QVERIFY(!o.fillPaint && !o.noFill);
+        gradient(fillChip, true);
+        QVERIFY(o.fillPaint && o.fillPaint->kind == Kind::Gradient && o.fillPaint->angle == 30);
+        QCOMPARE(o.fillPaint->stops.front().second[2], 1.f);
+        QVERIFY(!fillChip->icon().isNull());
+        fillChip->menu()->actions().at(0)->trigger();
+        QVERIFY(o.noFill && o.fillPaint); // le dégradé attend que le fond revienne
+        gradient(fillChip, true);
+        QVERIFY(!o.noFill && o.fillPaint->angle == 30);
+        QCOMPARE(o.strokeWidth, 0.);
+        gradient(strokeChip, true);
+        QVERIFY(o.strokePaint && o.strokePaint->kind == Kind::Gradient);
+        QCOMPARE(o.strokeWidth, 3.); // une peinture choisie rend le contour visible
+        QCOMPARE(s->history().index(), start);
+        // Ces réglages sont gardés d'une session à l'autre
+        {
+            QTemporaryDir dir;
+            QSettings prefs(dir.filePath("tools.ini"), QSettings::IniFormat);
+            saveToolSettings(prefs, w.tools());
+            ToolState back;
+            loadToolSettings(prefs, back);
+            QVERIFY(back.shape.fillPaint && back.shape.strokePaint && !back.shape.noFill);
+            QVERIFY(img::encodeFill(*back.shape.fillPaint) == img::encodeFill(*o.fillPaint));
+        }
+        // La forme suivante les prend
+        draw({20, 20}, {100, 100});
+        const auto layer = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        QVERIFY(layer().shape && layer().fill->kind == Kind::Gradient && layer().fill->angle == 30);
+        QVERIFY(layer().stroke && layer().stroke->paint && layer().stroke->width == 3.f);
+        // Sur le calque choisi : un état par choix, rien pour une boîte annulée
+        const int made = s->history().index();
+        fillChip->menu()->actions().at(0)->trigger();
+        QCOMPARE(layer().fillOpacity, uint8_t(0));
+        QCOMPARE(s->history().index(), made + 1);
+        gradient(fillChip, false);
+        QCOMPARE(layer().fillOpacity, uint8_t(0));
+        QVERIFY(o.noFill);
+        QCOMPARE(s->history().index(), made + 1);
+        color(fillChip, Qt::yellow);
+        QVERIFY(layer().fill->kind == Kind::Solid && layer().fillOpacity == 255);
+        QCOMPARE(s->render().pixelColor(60, 60), QColor(Qt::yellow));
+        QVERIFY(!o.fillPaint && !o.noFill);
+        QCOMPARE(s->history().index(), made + 2);
+        color(strokeChip, Qt::red);
+        QVERIFY(layer().stroke && !layer().stroke->paint && layer().stroke->color[0] == 1.f);
+        strokeChip->menu()->actions().at(0)->trigger();
+        QVERIFY(!layer().stroke);
+        fillChip->menu()->actions().at(0)->trigger();
+        // Aucune couleur : la forme suivante n'a pas de fond
+        draw({120, 20}, {180, 60});
+        QCOMPARE(layer().fillOpacity, uint8_t(0));
+        QCOMPARE(s->render().pixelColor(150, 40), QColor(Qt::white));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) page->grab().save(out + QStringLiteral("/barre-fond.png"));
+        w.tools().shape = {};
+    }
+
     // Panneau Propriétés d'un calque de forme : section Aspect (fond, contour, épaisseur, type, alignement, extrémités,
     // angles), chaque changement en un état d'historique
     void propertiesShapeAppearance()

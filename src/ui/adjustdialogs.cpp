@@ -3879,9 +3879,10 @@ bool runSolidColorFill(QWidget* parent, Session* session, int index, const QStri
 // le cadre de référence du dégradé et du motif, comme lors du rendu dans StrokeRow.
 namespace {
 struct FillTarget {
-    Session* session;
+    Session* session; // nul : les réglages d'un outil, sans calque
     int index;
     bool stroke;
+    img::FillContent* result = nullptr; // sans session : le remplissage modifié
 
     img::Layer source() const
     {
@@ -3895,6 +3896,10 @@ struct FillTarget {
 
     void preview(const img::FillContent& fill) const
     {
+        if (!session) {
+            if (result) *result = fill;
+            return;
+        }
         if (!stroke) {
             session->setLayerFill(index, fill);
             return;
@@ -3982,7 +3987,7 @@ static bool editGradientFill(QWidget* parent, FillTarget target, const img::Fill
     resetAlign->setAutoDefault(false);
     align->setObjectName(QStringLiteral("alignGradient"));
     const auto movable = [=] {
-        if (index >= session->doc().layerCount()) return false;
+        if (!session || index >= session->doc().layerCount()) return false;
         const auto& layer = session->doc().layer(index);
         return layer.fill && !(layer.allLocks() & (img::LockAll | img::LockPixels));
     };
@@ -4265,8 +4270,14 @@ void showShapeStrokePaint(QToolButton* button, const img::FillContent& paint)
     button->setIconSize(chip.size());
 }
 
-// « Aucune couleur » : la case barrée
-static void showNoPaint(QToolButton* button)
+std::optional<img::FillContent> editToolGradient(QWidget* parent, const img::FillContent* current, const ToolState& tools, bool stroke)
+{
+    img::FillContent edited = current && current->kind == img::FillContent::Kind::Gradient ? *current : shapeGradient(tools);
+    if (!editGradientFill(parent, {nullptr, -1, stroke, &edited}, edited)) return std::nullopt;
+    return edited;
+}
+
+void showNoPaint(QToolButton* button)
 {
     QPixmap none(20, 16);
     none.fill(Qt::white);
@@ -4278,6 +4289,28 @@ static void showNoPaint(QToolButton* button)
     button->setIcon(QIcon(none));
     button->setIconSize(none.size());
     button->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid #888; }"));
+}
+
+// Un seul état d'historique à la validation ; l'aperçu change le fond du calque
+void editShapeFillGradient(QWidget* parent, Session* session, int index, const ToolState& tools)
+{
+    if (!session || index < 0 || index >= session->doc().layerCount() || session->isTransforming()) return;
+    const auto editable = [=, uid = session->doc().layer(index).uid, s = QPointer<Session>(session)] {
+        if (!s || s->isTransforming() || index >= s->doc().layerCount()) return false;
+        const auto& l = s->doc().layer(index);
+        return l.uid == uid && l.shape && l.fill && !l.pixelsLocked();
+    };
+    if (!editable()) return;
+    const auto before = session->doc().layer(index).fill;
+    const uint8_t opacity = session->doc().layer(index).fillOpacity;
+    if (opacity == 0) session->doc().layer(index).fillOpacity = 255;
+    const bool accepted = editGradientFill(parent, {session, index, false}, before->kind == img::FillContent::Kind::Gradient ? *before : shapeGradient(tools));
+    if (!editable()) return;
+    img::Layer& l = session->doc().layer(index);
+    const auto edited = std::exchange(l.fill, before);
+    l.fillOpacity = opacity;
+    if (accepted) session->setShapeFill(index, *edited);
+    else emit session->pixelsChanged(session->docRect());
 }
 
 // Une forme sans fond garde le sien sous une opacité de fond nulle, comme à la lecture d'un PSD
@@ -4307,19 +4340,7 @@ void setupShapeFillMenu(QToolButton* button, QWidget* parent, Session* session, 
         s->setShapeFill(index, std::move(f));
     })->setObjectName(prefix + QStringLiteral("Solid"));
     menu->addAction(QObject::tr("Dégradé…"), parent, [=] {
-        auto* s = target();
-        if (!s) return;
-        // L'aperçu change le fond du calque ; un seul état d'historique à la validation
-        const auto before = s->doc().layer(index).fill;
-        const uint8_t opacity = s->doc().layer(index).fillOpacity;
-        if (opacity == 0) s->doc().layer(index).fillOpacity = 255;
-        const bool accepted = editGradientFill(parent, {s, index, false}, before->kind == img::FillContent::Kind::Gradient ? *before : shapeGradient(*tools));
-        if (!target()) return;
-        img::Layer& l = s->doc().layer(index);
-        const auto edited = std::exchange(l.fill, before);
-        l.fillOpacity = opacity;
-        if (accepted) s->setShapeFill(index, *edited);
-        else emit s->pixelsChanged(s->docRect());
+        if (auto* s = target()) editShapeFillGradient(parent, s, index, *tools);
     })->setObjectName(prefix + QStringLiteral("Gradient"));
     button->setMenu(menu);
 }

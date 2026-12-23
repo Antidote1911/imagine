@@ -1936,13 +1936,27 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
     page.fill->setObjectName(QStringLiteral("shapeFill"));
     page.fill->setFixedSize(24, 20);
     page.fill->setToolTip(tr("Définir le type de remplissage de la forme"));
-    connect(page.fill, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"), true);
-        if (!c.isValid()) return;
-        tools_->shape.fill = c;
-        refresh();
-        emit shapeFillChosen(c);
-    });
+    // La même pastille pour le fond et le contour : Aucune couleur, Couleur…, Dégradé… (PhotoCraft)
+    page.fill->setPopupMode(QToolButton::InstantPopup);
+    {
+        auto* menu = new QMenu(page.fill);
+        menu->addAction(QObject::tr("Aucune couleur"), this, [this] {
+            tools_->shape.noFill = true; // le dégradé reste pour quand le fond revient
+            refresh();
+            emit shapeFillChanged();
+        })->setObjectName(QStringLiteral("shapeOptionsFillNone"));
+        menu->addAction(QObject::tr("Couleur…"), this, [this] {
+            const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"), true);
+            if (!c.isValid()) return;
+            tools_->shape.fill = c;
+            tools_->shape.fillPaint.reset();
+            tools_->shape.noFill = false;
+            refresh();
+            emit shapeFillChanged();
+        })->setObjectName(QStringLiteral("shapeOptionsFillSolid"));
+        menu->addAction(QObject::tr("Dégradé…"), this, &OptionsBar::shapeFillGradientRequested)->setObjectName(QStringLiteral("shapeOptionsFillGradient"));
+        page.fill->setMenu(menu);
+    }
     so->addWidget(page.fill);
     // Contour : couleur (ou aucune), épaisseur, type (Options de contour), comme Photoshop
     so->addWidget(new QLabel(tr("Contour :")));
@@ -1954,8 +1968,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
     {
         auto* menu = new QMenu(page.stroke);
         menu->addAction(tr("Aucune couleur"), this, [this] {
-            tools_->shape.stroke = QColor();
-            tools_->shape.strokePaint.reset();
+            tools_->shape.stroke = QColor(); // le dégradé reste pour quand le contour revient
             refresh();
             emit shapeStrokeChanged(StrokeChange::Color);
         });
@@ -1965,6 +1978,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
             if (!c.isValid()) return;
             tools_->shape.stroke = c;
             tools_->shape.strokePaint.reset();
+            if (tools_->shape.strokeWidth <= 0) tools_->shape.strokeWidth = 3; // PhotoCraft, enabled_stroke_width
             refresh();
             emit shapeStrokeChanged(StrokeChange::Color);
         });
@@ -1972,8 +1986,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         auto* pattern = menu->addAction(QObject::tr("Motif…"), this, [this] { emit shapeStrokePaintRequested(img::FillContent::Kind::Pattern); });
         gradient->setObjectName(QStringLiteral("shapeOptionsStrokeGradient"));
         pattern->setObjectName(QStringLiteral("shapeOptionsStrokePattern"));
-        connect(menu, &QMenu::aboutToShow, this, [this, gradient, pattern] {
-            gradient->setEnabled(shapeSize_.has_value());
+        connect(menu, &QMenu::aboutToShow, this, [this, pattern] {
             pattern->setEnabled(shapeSize_.has_value());
         });
         page.stroke->setMenu(menu);
@@ -2117,24 +2130,22 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
 {
     const ToolState::ShapeSettings& s = tools_->shape;
     const QColor fill = s.fill.isValid() ? s.fill : tools_->foreground;
-    p.fill->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }").arg(fill.name()));
-    // Contour : sa couleur, ou la case barrée de « Aucune couleur »
-    if (s.strokePaint) {
+    if (s.noFill) {
+        showNoPaint(p.fill);
+    } else if (s.fillPaint) {
+        showShapeStrokePaint(p.fill, *s.fillPaint);
+    } else {
+        p.fill->setIcon(QIcon());
+        p.fill->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }").arg(fill.name()));
+    }
+    // Contour : sa couleur, son dégradé, ou la case barrée ; une épaisseur nulle ne donne pas de contour à la forme suivante
+    if (!s.stroke.isValid() || (s.strokeWidth <= 0 && !shapeSize_)) {
+        showNoPaint(p.stroke);
+    } else if (s.strokePaint) {
         showShapeStrokePaint(p.stroke, *s.strokePaint);
-    } else if (s.stroke.isValid()) {
+    } else {
         p.stroke->setIcon(QIcon());
         p.stroke->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }").arg(s.stroke.name()));
-    } else {
-        QPixmap none(20, 16);
-        none.fill(Qt::white);
-        QPainter painter(&none);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(QColor(220, 40, 40), 2));
-        painter.drawLine(QPointF(1, 15), QPointF(19, 1));
-        painter.end();
-        p.stroke->setIcon(QIcon(none));
-        p.stroke->setIconSize(none.size());
-        p.stroke->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid #888; }"));
     }
     {
         const QSignalBlocker b(p.strokeWidth);

@@ -34,6 +34,12 @@ struct ShapeStroke {
     bool operator==(const ShapeStroke&) const = default;
 };
 
+// Le fond d'un nouveau calque de forme : un dégradé, rien, ou à défaut une couleur unie
+struct ShapeFill {
+    std::shared_ptr<const FillContent> paint;
+    bool none = false;
+};
+
 // Les pointillés de la liste de Photoshop : trait plein, tirets, points
 std::vector<float> strokeDashes(int preset);
 

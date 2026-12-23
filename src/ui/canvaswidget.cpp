@@ -8044,7 +8044,12 @@ void CanvasWidget::pick(QPointF pos)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
     const std::optional<QColor> c = session_->pickColor(d, tools_->eyedropperSize);
     if (!c) return;
-    if (pickFill_) tools_->shape.fill = *c;
+    if (pickFill_) {
+        // Un dégradé ou l'absence de fond cède la place à la couleur prélevée (PhotoCraft)
+        tools_->shape.fill = *c;
+        tools_->shape.fillPaint.reset();
+        tools_->shape.noFill = false;
+    }
     emit colorPicked(*c, pickBackground_);
 }
 
@@ -9733,7 +9738,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         seed.subpaths.push_back(std::move(s));
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-        session_->newShapeLayer(seed, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false, {}, tools_->shape.alignEdges);
+        session_->newShapeLayer(seed, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false, {}, tools_->shape.alignEdges, ToolState::shapeFill(tools_->shape));
         p = session_->pathAt(Session::kLayerPath);
         pathStart_ = img::Path{};
         penSub_ = 0;
@@ -10057,7 +10062,7 @@ void CanvasWidget::commitFreeform(img::Subpath s)
         img::Path shape;
         shape.subpaths.push_back(std::move(s));
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-        session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges);
+        session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges, ToolState::shapeFill(tools_->shape));
     } else if (!s.knots.empty()) {
         const bool fresh = !session_->pathAt(session_->activePath());
         img::Path* p = session_->pathAt(session_->drawingPath());
@@ -10317,7 +10322,7 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
             // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres
             // restent modifiables
             if (live) live = img::liveIfMatches(*live, shape);
-            const int made = session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), base, ToolState::shapeStroke(s), {}, true, live, s.alignEdges);
+            const int made = session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), base, ToolState::shapeStroke(s), {}, true, live, s.alignEdges, ToolState::shapeFill(s));
             if (tools_->tool == Tool::CustomShape && made >= 0) placedCustomShape_ = session_->doc().layer(made).uid;
         }
         break;

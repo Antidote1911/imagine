@@ -2,6 +2,7 @@
 
 #include "toolcolor.h"
 #include "toolstate.h"
+#include "core/filllayer.h"
 
 #include <QByteArray>
 #include <QSettings>
@@ -57,6 +58,9 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     const auto shape = [&](const QString& p, ToolState::ShapeSettings& s) {
         f(p + QLatin1String("Mode"), s.mode, ToolState::ShapeMode::Shape, ToolState::ShapeMode::Pixels);
         f(p + QLatin1String("Fill"), s.fill);
+        f(p + QLatin1String("NoFill"), s.noFill);
+        f(p + QLatin1String("FillPaint"), s.fillPaint);
+        f(p + QLatin1String("StrokePaint"), s.strokePaint);
         f(p + QLatin1String("Stroke"), s.stroke);
         f(p + QLatin1String("StrokeWidth"), s.strokeWidth, 0.0, 1000.0);
         f(p + QLatin1String("StrokeAlign"), s.strokeAlign, img::StrokeAlign::Inside, img::StrokeAlign::Outside);
@@ -261,6 +265,12 @@ struct OptionWriter {
         for (float length : lengths) values.push_back(double(length));
         s.setValue(key, values);
     }
+    void operator()(const QString& key, const std::shared_ptr<const img::FillContent>& paint)
+    {
+        // Seuls les dégradés : un motif n'est pas un réglage de l'outil
+        const auto bytes = paint && paint->kind == img::FillContent::Kind::Gradient ? img::encodeFill(*paint) : std::vector<uint8_t>();
+        s.setValue(key, QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())));
+    }
     void operator()(const QString& key, bool b) { s.setValue(key, b); }
     template<typename T> void operator()(const QString& key, T v, T, T)
     {
@@ -291,6 +301,13 @@ struct OptionReader {
             pattern.push_back(length);
         }
         if (std::ranges::any_of(pattern, [](float x) { return x >= 0.1f; })) lengths = std::move(pattern);
+    }
+    void operator()(const QString& key, std::shared_ptr<const img::FillContent>& paint)
+    {
+        const QByteArray bytes = value(key).toByteArray();
+        paint.reset();
+        if (auto f = img::decodeFill(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())); f && f->kind == img::FillContent::Kind::Gradient)
+            paint = std::make_shared<const img::FillContent>(std::move(*f));
     }
     void operator()(const QString& key, bool& b)
     {

@@ -135,7 +135,8 @@ signals:
     void pathAlignRequested(int group, int index);
     void pathArrangeRequested(int how);
     void pathShapeRequested();            // « Créer : Forme » : calque de forme d'après le tracé choisi
-    void shapeFillChosen(const QColor& c); // Fond choisi (appliqué aussi au calque de forme actif)
+    void shapeFillChanged(); // Aucune couleur ou Couleur… choisi pour le Fond (appliqué aussi au calque de forme actif)
+    void shapeFillGradientRequested();
     void shapeStrokeChanged(StrokeChange change);
     void shapeAlignEdgesChanged(bool on);
     void shapeStrokePaintRequested(img::FillContent::Kind kind);

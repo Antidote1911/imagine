@@ -637,10 +637,12 @@ struct ToolState {
         bool newLayer = true;     // opération « Nouveau calque » (mode Forme) ; sinon pathOp sur le calque de forme actif
         bool alignEdges = true; // Aligner les bords sur la grille des pixels à l’affichage
         QColor fill = Qt::black;  // Fond des calques de forme ; non valide : la couleur de premier plan
+        bool noFill = false;      // « Aucune couleur » : la forme suivante n'a pas de fond
+        std::shared_ptr<const img::FillContent> fillPaint; // dégradé du fond ; « Aucune couleur » le garde (PhotoCraft)
         // Contour des calques de forme (PhotoCraft : blanc, 0 px au départ, donc aucun ; à l'intérieur, extrémités
         // plates, angles en onglet) ; stroke non valide : pas de contour
         QColor stroke = Qt::white;
-        std::shared_ptr<const img::FillContent> strokePaint; // dégradé ou motif du contour choisi dans le document
+        std::shared_ptr<const img::FillContent> strokePaint; // dégradé du contour, ou motif lu du calque choisi
         double strokeWidth = 0;
         img::StrokeAlign strokeAlign = img::StrokeAlign::Inside;
         img::LineCap strokeCap = img::LineCap::Butt;
@@ -753,6 +755,7 @@ struct ToolState {
     static QString shapeBaseName(Tool tool); // « Rectangle », « Ellipse »… (nom des calques de forme)
     static img::ShapePreset customShape(const ShapeSettings& s); // la forme personnalisée en cours
     static std::optional<img::ShapeStroke> shapeStroke(const ShapeSettings& s); // le contour réglé (vide : aucun)
+    static img::ShapeFill shapeFill(const ShapeSettings& s) { return {s.fillPaint, s.noFill}; }
     BucketSettings bucket;
     OutlineFillSettings outlineFill;
     MagicEraserSettings magicEraser;

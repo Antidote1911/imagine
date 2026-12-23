@@ -256,6 +256,10 @@ void setFillPattern(img::FillContent& f, const img::Pattern& p);
 // Contour des formes, depuis les propriétés ou les barres d'outils.
 void editShapeStrokePaint(QWidget* parent, Session* session, int index, const ToolState& tools, img::FillContent::Kind kind);
 void showShapeStrokePaint(QToolButton* button, const img::FillContent& paint);
+void showNoPaint(QToolButton* button); // « Aucune couleur » : la case barrée
+void editShapeFillGradient(QWidget* parent, Session* session, int index, const ToolState& tools);
+// Le dégradé du fond ou du contour de la forme suivante, sans calque ; rien si la boîte est annulée
+std::optional<img::FillContent> editToolGradient(QWidget* parent, const img::FillContent* current, const ToolState& tools, bool stroke);
 // Le fond d'un calque de forme, sur un bouton : Aucune couleur, Couleur…, Dégradé… (ce que propose PhotoCraft)
 void setupShapeFillMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix);
 void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix);

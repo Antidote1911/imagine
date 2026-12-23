@@ -7901,17 +7901,17 @@ void Session::renderTextLayers()
         if (doc_.layer(i).text) renderTextLayer(doc_.layer(i));
 }
 
-int Session::shapeFromPath(int index, const img::ToolColor& color, std::optional<img::ShapeStroke> stroke, bool alignEdges)
+int Session::shapeFromPath(int index, const img::ToolColor& color, std::optional<img::ShapeStroke> stroke, bool alignEdges, const img::ShapeFill& fill)
 {
     if (index < 0 || index >= static_cast<int>(doc_.paths.size())) return -1;
     const img::Path path = doc_.paths[static_cast<size_t>(index)].path;
     if (std::none_of(path.subpaths.begin(), path.subpaths.end(), [](const img::Subpath& sp) { return sp.knots.size() >= 2; })) return -1;
     if (doc_.paths[static_cast<size_t>(index)].work) doc_.paths.erase(doc_.paths.begin() + index);
-    return newShapeLayer(path, color, tr("Forme"), std::move(stroke), tr("Créer une forme à partir du tracé"), true, {}, alignEdges);
+    return newShapeLayer(path, color, tr("Forme"), std::move(stroke), tr("Créer une forme à partir du tracé"), true, {}, alignEdges, fill);
 }
 
 int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, const QString& baseName, std::optional<img::ShapeStroke> stroke,
-                           const QString& label, bool commitNow, std::optional<img::LiveShape> live, bool alignEdges)
+                           const QString& label, bool commitNow, std::optional<img::LiveShape> live, bool alignEdges, const img::ShapeFill& fill)
 {
     if (shape.empty()) return -1;
     QString name;
@@ -7923,8 +7923,10 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
     const int at = doc_.addLayer(name.toStdString());
     img::Layer& l = doc_.layer(at);
     img::FillContent f;
+    if (fill.paint) f = *fill.paint;
     f.color = img::codedRgb(color);
     l.fill = std::make_shared<const img::FillContent>(f);
+    if (fill.none) l.fillOpacity = 0; // sans fond, comme à la lecture d'un PSD
     l.vmask = img::VectorMask{shape};
     if (live) l.vmask->live = live, l.vmask->liveStamp = shape;
     l.shape = true;

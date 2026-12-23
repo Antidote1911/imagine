@@ -929,12 +929,36 @@ void MainWindow::createBars()
         if (!s) return;
         if (CanvasWidget* c = currentCanvas()) c->endPath(); // le tracé en cours de dessin, terminé d'abord
         const QColor fill = tools_.shape.fill.isValid() ? tools_.shape.fill : tools_.foreground;
-        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toToolColor(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges) < 0)
+        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toToolColor(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges, ToolState::shapeFill(tools_.shape)) < 0)
             QMessageBox::warning(this, tr("Imagine"), tr("Aucun tracé pour créer une forme : dessinez-en un avec la Plume ou choisissez-en un dans le panneau Tracés."));
     });
-    connect(optionsBar_, &OptionsBar::shapeFillChosen, this, [this](const QColor& c) {
+    connect(optionsBar_, &OptionsBar::shapeFillChanged, this, [this] {
         // Comme dans Photoshop, le Fond s'applique aussi au calque de forme actif
-        if (Session* s = currentSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->shape) s->setShapeColor(s->doc().active(), toToolColor(c));
+        Session* s = idleSession();
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        if (!l || !l->shape || !l->fill) return;
+        const ToolState::ShapeSettings& o = tools_.shape;
+        if (o.noFill) return s->setShapeFill(s->doc().active(), std::nullopt);
+        img::FillContent f = o.fillPaint ? *o.fillPaint : *l->fill;
+        if (!o.fillPaint) {
+            f.kind = img::FillContent::Kind::Solid;
+            f.color = img::codedRgb(s->docColor(toToolColor(o.fill)));
+        }
+        s->setShapeFill(s->doc().active(), std::move(f));
+    });
+    connect(optionsBar_, &OptionsBar::shapeFillGradientRequested, this, [this] {
+        // L'aperçu suit sur le calque de forme actif ; sans lui, le dégradé est celui de la forme suivante
+        Session* s = idleSession();
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        if (l && l->shape && l->fill) {
+            editShapeFillGradient(this, s, s->doc().active(), tools_);
+            return syncShapeOptions(); // la pastille a pu suivre l'aperçu d'une boîte annulée
+        }
+        if (auto f = editToolGradient(this, tools_.shape.fillPaint.get(), tools_, false)) {
+            tools_.shape.fillPaint = std::make_shared<const img::FillContent>(std::move(*f));
+            tools_.shape.noFill = false;
+            optionsBar_->refresh();
+        }
     });
     connect(optionsBar_, &OptionsBar::shapeSizeRequested, this, [this](double width, double height) {
         Session* s = currentSession();
@@ -963,6 +987,7 @@ void MainWindow::createBars()
         if (next && layer->stroke) {
             auto stroke = *layer->stroke;
             if (change == OptionsBar::StrokeChange::Color) {
+                if (stroke.width <= 0) stroke.width = next->width; // une couleur rend le contour visible
                 stroke.color = next->color;
                 stroke.paint.reset();
             } else if (change == OptionsBar::StrokeChange::Width) {
@@ -979,7 +1004,20 @@ void MainWindow::createBars()
         s->setShapeStroke(s->doc().active(), std::move(next));
     });
     connect(optionsBar_, &OptionsBar::shapeStrokePaintRequested, this, [this](img::FillContent::Kind kind) {
-        if (Session* s = idleSession()) editShapeStrokePaint(this, s, s->doc().active(), tools_, kind);
+        Session* s = idleSession();
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        if (l && l->shape) {
+            editShapeStrokePaint(this, s, s->doc().active(), tools_, kind);
+            return syncShapeOptions();
+        }
+        if (kind != img::FillContent::Kind::Gradient) return;
+        ToolState::ShapeSettings& o = tools_.shape;
+        if (auto f = editToolGradient(this, o.strokePaint.get(), tools_, true)) {
+            o.strokePaint = std::make_shared<const img::FillContent>(std::move(*f));
+            if (!o.stroke.isValid()) o.stroke = Qt::white;
+            if (o.strokeWidth <= 0) o.strokeWidth = 3;
+            optionsBar_->refresh();
+        }
     });
     optionsBar_->componentsChosen = [this] {
         CanvasWidget* c = currentCanvas();
@@ -5643,6 +5681,8 @@ void MainWindow::syncShapeOptions()
     if (!l || !l->shape || !l->fill) return;
     ToolState::ShapeSettings& s = tools_.shape;
     if (l->fill->kind == img::FillContent::Kind::Solid) s.fill = codedColor(l->fill->color);
+    s.noFill = l->fillOpacity == 0;
+    s.fillPaint = l->fill->kind == img::FillContent::Kind::Solid ? nullptr : l->fill;
     s.strokePaint = l->stroke ? l->stroke->paint : nullptr;
     if (l->stroke) {
         const img::ShapeStroke& st = *l->stroke;
