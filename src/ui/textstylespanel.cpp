@@ -255,6 +255,7 @@ void TextStylesPanel::buildOptions()
     options_ = scroll;
     scroll->setObjectName(QStringLiteral("textStyleOptions"));
     scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // les champs se resserrent avec le panneau
     scroll->setFrameShape(QFrame::NoFrame);
     auto* page = new QWidget;
     auto* grid = new QGridLayout(page);
@@ -301,6 +302,7 @@ void TextStylesPanel::buildOptions()
         else if (bare.endsWith(QLatin1Char(':'))) bare.chop(1);
         check->setAccessibleName(tr("Inclure %1").arg(bare));
         check->setToolTip(check->accessibleName());
+        field->setMinimumWidth(48);
         field->setObjectName(QStringLiteral("style") + QLatin1String(key));
         grid->addWidget(check, row, 0);
         grid->addWidget(new QLabel(label), row, 1);
