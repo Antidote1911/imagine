@@ -706,7 +706,7 @@ bool previewImageSize(Document doc, int width, int height, Resample method, Rect
         for (const Layer& l : doc.layers())
             if (l.mask && l.mask->enabled && l.mask->feather > 0)
                 margin = std::max(margin, 3 * (1 + static_cast<int>(std::ceil(featherSigma(l.mask->feather)))));
-        const int reach = doc.filterMargin();
+        const int reach = doc.filterMargin(-1, true);
         margin += reach >= std::max(doc.width(), doc.height()) ? std::max(width, height) : std::max(0, reach);
         Rect clip = padded(area, margin);
         // Certains réglages analysent toute la photo. Si cette passe serait démesurée,

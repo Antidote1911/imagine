@@ -655,9 +655,10 @@ private:
             }
             return own;
         }
+        if (haze_)
+            if (const auto known = haze_->find(key); known != haze_->end()) return known->second;
         // Le tampon couvre la zone de travail : il contient tout ce que reçoit le calque
         if (!haze_ || b.rect.intersected(doc_.bounds()) == doc_.bounds()) return ownHaze(b);
-        if (const auto known = haze_->find(key); known != haze_->end()) return known->second;
         // Une couleur trouvée pour la première passe seulement reste commune à toutes les tuiles
         if (const auto first = haze_->find({l.uid, 0}); first != haze_->end()) return first->second;
         return ownHaze(b);
@@ -1247,17 +1248,126 @@ template <class F> void byTiles(Rect r, int margin, F fn)
 
 } // namespace
 
-// PhotoCraft (prepare_haze) fait un seul rendu de toute la zone de travail, réduit au-delà de 16 mégapixels. Ici une
-// passe par calque cherché, du bas vers le haut et par tuiles : chaque calque note le plus clair de ce qu'il reçoit,
-// les calques du dessous déjà trouvés s'appliquent avec leur couleur. La mémoire reste celle d'une tuile et la couleur
-// est exacte à toute taille.
+// Un tampon dont un pixel sur k est gardé, celui des coordonnées multiples de k dans le document (PhotoCraft proxy::downsample) ;
+// x, y : la place du tampon. Le résultat est en (0, 0).
+static TileBuffer decimated(const TileBuffer& b, int x, int y, int k)
+{
+    TileBuffer out;
+    out.setFillValue(b.fillValue());
+    out.setColor(b.color());
+    const Rect r = b.bounds().translated(x, y);
+    if (r.empty()) return out;
+    const auto down = [k](int v) { return v >= 0 ? v / k : -((-v + k - 1) / k); };
+    const int x0 = down(r.x), y0 = down(r.y), x1 = -down(-r.right()), y1 = -down(-r.bottom());
+    const DocumentColor* c = b.color().get();
+    const size_t n = c ? static_cast<size_t>(c->format.channels()) : 4;
+    const Rect row{x0 * k - x, 0, (x1 - x0) * k, 1};
+    // Une rangée de tuiles à la fois : la mémoire reste petite et chaque tuile ne s'écrit qu'une fois
+    for (int top = y0; top < y1;) {
+        const int bottom = std::min(y1, (floorDiv(top, kTile) + 1) * kTile);
+        const Rect to{x0, top, x1 - x0, bottom - top};
+        const size_t count = static_cast<size_t>(to.w) * to.h * n;
+        const auto pick = [&]<class T>(std::vector<T>& v, auto&& read) {
+            v.resize(count);
+            parallelFor(static_cast<size_t>(to.h), [&](size_t line) {
+                std::vector<T> from(static_cast<size_t>(row.w) * n);
+                read(row.translated(0, (to.y + static_cast<int>(line)) * k - y), from.data());
+                for (size_t i = 0; i < static_cast<size_t>(to.w); ++i) std::copy_n(&from[i * static_cast<size_t>(k) * n], n, &v[(line * static_cast<size_t>(to.w) + i) * n]);
+            });
+        };
+        if (c) {
+            std::vector<float> v;
+            pick(v, [&](Rect at, float* o) { readNative(b, *c, at, o); });
+            writeNative(out, *c, to, v.data());
+        } else {
+            std::vector<uint8_t> v;
+            pick(v, [&](Rect at, uint8_t* o) { b.readRect(at, o, static_cast<std::ptrdiff_t>(at.w) * 4); });
+            out.writeRect(to, v.data(), static_cast<std::ptrdiff_t>(to.w) * 4);
+        }
+        top = bottom;
+    }
+    return out;
+}
+
+// PhotoCraft proxy_document et scale_vector_masks : les pixels, les masques, les tracés et les plans de travail. Les styles et
+// les remplissages gardent leurs tailles, ce qui suffit à une couleur la plus claire.
+Document Document::reduced(int k) const
+{
+    const auto up = [k](int v) { return v >= 0 ? (v + k - 1) / k : -(-v / k); };
+    std::vector<Layer> layers = layers_;
+    for (Layer& l : layers) {
+        l.pixels = decimated(l.pixels, l.x, l.y, k);
+        l.x = l.y = 0;
+        if (l.mask) {
+            l.mask->pixels = decimated(l.mask->pixels, l.mask->x, l.mask->y, k);
+            l.mask->x = l.mask->y = 0;
+        }
+        if (l.vmask) {
+            mapPath(l.vmask->path, [k](double x, double y) { return std::pair{x / k, y / k}; });
+            l.vmask->feather /= static_cast<float>(k);
+            l.vmask->live.reset();
+        }
+        if (l.stroke) l.stroke->width /= static_cast<float>(k);
+        if (l.artboard) {
+            const Rect a = l.artboard->rect;
+            l.artboard->rect = {up(a.x), up(a.y), up(a.right()) - up(a.x), up(a.bottom()) - up(a.y)};
+        }
+    }
+    Document d(up(w_), up(h_));
+    d.color = color;
+    d.light = light;
+    d.layers_ = std::move(layers);
+    d.active_ = 0;
+    return d;
+}
+
+// PhotoCraft prepare_haze : au-delà de 16 mégapixels, la recherche se fait sur le document réduit d'un facteur entier. Un
+// masque très fin peut y perdre tous ses pixels, et son calque avec lui : il est cherché encore, sans son masque ni ceux de
+// ses groupes.
 Document::HazeColors Document::findHazeColors() const
 {
-    std::vector<int> wanted;
+    constexpr uint64_t most = uint64_t{16} << 20;
+    const uint64_t area = static_cast<uint64_t>(w_) * static_cast<uint64_t>(h_);
+    if (area <= most) return findHazeColorsHere();
+    const int k = static_cast<int>(std::sqrt(static_cast<double>((area + most - 1) / most))) + 1;
+    Document small = reduced(k);
+    HazeColors found = small.findHazeColorsHere();
+    std::vector<int> missing;
+    for (const int i : dehazeLayers())
+        if (!found.contains({layers_[static_cast<size_t>(i)].uid, 0})) missing.push_back(i);
+    if (missing.empty()) return found;
+    for (const int from : missing)
+        for (int i = from; i >= 0; i = small.parentOf(i)) {
+            small.layers_[static_cast<size_t>(i)].mask.reset();
+            small.layers_[static_cast<size_t>(i)].vmask.reset();
+        }
+    const HazeColors more = small.findHazeColorsHere();
+    for (const int i : missing) {
+        const uint64_t uid = layers_[static_cast<size_t>(i)].uid;
+        // Toujours pas atteint : du blanc, pour que toutes les tuiles aient au moins la même couleur
+        found[{uid, 0}] = {1.f, 1.f, 1.f};
+        for (const auto& [key, color] : more)
+            if (key.first == uid) found[key] = color;
+    }
+    return found;
+}
+
+std::vector<int> Document::dehazeLayers() const
+{
+    std::vector<int> out;
     for (int i = 0; i < layerCount(); ++i) {
         const Layer& l = layers_[static_cast<size_t>(i)];
-        if (l.adjustment && l.adjustment->kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(l.adjustment->dehaze) && l.opacity && shown(i)) wanted.push_back(i);
+        if (l.adjustment && l.adjustment->kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(l.adjustment->dehaze) && l.opacity && shown(i)) out.push_back(i);
     }
+    return out;
+}
+
+// PhotoCraft fait un seul rendu de toute la zone de travail. Ici une passe par calque cherché, du bas vers le haut et par
+// tuiles : chaque calque note le plus clair de ce qu'il reçoit, les calques du dessous déjà trouvés s'appliquent avec leur
+// couleur. La mémoire reste celle d'une tuile et la couleur est la même.
+Document::HazeColors Document::findHazeColorsHere() const
+{
+    const std::vector<int> wanted = dehazeLayers();
     HazeRecorder recorder;
     if (bounds().empty()) return {};
     for (size_t k = 0; k < wanted.size(); ++k) {

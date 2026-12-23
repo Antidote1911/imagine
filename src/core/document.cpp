@@ -1828,18 +1828,20 @@ std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas
     return out;
 }
 
-int Document::filterMargin(int below) const
+int Document::filterMargin(int below, bool whole) const
 {
-    int margin = -1;
+    int margin = -1, clarity = 0;
     const int count = below < 0 ? layerCount() : std::min(below, layerCount());
     for (int i = 0; i < count; ++i) {
         const Layer& l = layer(i);
         if (l.adjustment && l.adjustment->spatial() && l.opacity && shown(i)) {
             if (l.adjustment->needsFullFrame()) return std::max(w_, h_);
-            // Les Clartés empilées lisent chacune ce que rend celle du dessous : leurs portées s'ajoutent (PhotoCraft
-            // spatial_margin, sans son plafond de 512 px, au-delà duquel ses tuiles laissent des coutures)
-            const int reach = l.adjustment->kind == Adjustment::Kind::ClarityDehaze ? clarityReach(l.adjustment->clarity) : 0;
-            margin = std::min(std::max(w_, h_), std::max(0, margin) + reach);
+            // Les Clartés empilées lisent chacune ce que rend celle du dessous : leurs portées s'ajoutent, à 512 px au plus
+            // (PhotoCraft spatial_margin). Au-delà, plus de quatre Clartés, les tuiles peuvent laisser des coutures.
+            const int before = clarity;
+            clarity += l.adjustment->kind == Adjustment::Kind::ClarityDehaze ? clarityReach(l.adjustment->clarity) : 0;
+            if (!whole) clarity = std::min(clarity, kMaxClarityMargin);
+            margin = std::min(std::max(w_, h_), std::max(0, margin) + clarity - before);
         }
         if (l.filterLayer && l.opacity && shown(i))
             margin = std::min(std::max(w_, h_), std::max(margin, 0) + l.filterLayer->reach());

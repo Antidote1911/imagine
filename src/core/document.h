@@ -306,7 +306,9 @@ public:
     // c'est-à-dire ses propres valeurs RVB, en lumière linéaire et sans borne en 32 bits ; un gris en R = V = B ; CMJN et
     // Lab lus en sRVB (0 à 1). Mêmes règles que composite(), aux arrondis près (compositenative.cpp).
     // Portée cumulée des filtres visibles, ou -1 si aucun ne participe au rendu. below : les seuls calques sous ce rang.
-    int filterMargin(int below = -1) const;
+    // Les Clartés empilées n'y comptent que pour kMaxClarityMargin au plus, sauf avec whole : jusqu'où un changement se voit.
+    static constexpr int kMaxClarityMargin = 512;
+    int filterMargin(int below = -1, bool whole = false) const;
     // Couleurs du voile des calques Correction du voile visibles (PhotoCraft prepare_haze) : pour chacun, la couleur la
     // plus claire de tout ce qu'il reçoit dans la zone de travail, par couche et en lumière linéaire. Clé : l'uid du
     // calque et la passe où il est dessiné (0, ou celle d'un groupe redessiné seul pour ses calques écrêtés). Cherchées
@@ -342,6 +344,9 @@ private:
     using CompositePixels = std::vector<std::array<float, 4>>;
     std::shared_ptr<const CompositePixels> spatialComposite(const std::function<CompositePixels()>& render) const;
     HazeColors findHazeColors() const; // une fusion de toute la zone de travail par calque cherché (compositenative.cpp)
+    HazeColors findHazeColorsHere() const;
+    std::vector<int> dehazeLayers() const; // les calques Correction du voile visibles
+    Document reduced(int k) const; // un pixel sur k, pour cette recherche seule
     // composite() d'un document qui n'est pas en RVB 8 bits
     void compositeProxy(Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     void compositeInks(Rect r, float* out) const; // image multicouche

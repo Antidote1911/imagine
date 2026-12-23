@@ -11281,6 +11281,50 @@ static void testClarityDehazeLayer()
         CHECK(rendered(d, damage) == part(whole, 600, damage));
     }
     {
+        // La marge des Clartés empilées s'arrête à 512 px (PhotoCraft MAX_SPATIAL_MARGIN), pas ce qu'elles peuvent changer
+        Document d(1400, 40);
+        d.addLayer("Photo");
+        for (int k = 0; k < 4; ++k) add(d, 20, 0);
+        CHECK(d.filterMargin() == 512 && d.filterMargin(-1, true) == 512);
+        for (int k = 0; k < 2; ++k) add(d, 20, 0);
+        CHECK(d.filterMargin() == 512 && d.filterMargin(-1, true) == 768 && d.filterMargin(3) == 256);
+    }
+    {
+        // Au-delà de 16 mégapixels, la couleur du voile vient de l'image réduite d'un facteur entier : un pixel isolé compte
+        // s'il est aux coordonnées gardées (PhotoCraft HAZE_PIXELS)
+        const Rect zone{300, 200, 40, 30};
+        for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+            const auto shown = [&](int w, int h, int at, bool thin) {
+                Document d = painted(w, h, {{{0, 0, w, h}, 64, 77, 89}, {{310, 0, 600, h}, 150, 140, 130}, {{at, at, 1, 1}, 255, 255, 255}});
+                if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+                const int layer = add(d, 0, 60);
+                if (thin) { // un masque d'une colonne, que la réduction ne garde pas
+                    d.layer(layer).mask = LayerMask(0);
+                    d.layer(layer).mask->pixels.fillRect({311, 0, 1, h}, {255, 255, 255, 255});
+                }
+                return rendered(d, zone);
+            };
+            const auto expected = [&](std::array<float, 3> haze) {
+                FloatImage v = part(rendered([&] {
+                    Document d = painted(400, 300, {{{0, 0, 400, 300}, 64, 77, 89}, {{310, 0, 90, 300}, 150, 140, 130}});
+                    if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+                    return d;
+                }(), {0, 0, 400, 300}), 400, zone);
+                clarityDehaze(reinterpret_cast<std::array<float, 4>*>(v.data()), zone.w, zone.h, 0, 60, false, false, &haze);
+                return v;
+            };
+            const float step = depth == SampleType::U8 ? 0.5f / 255 : 0.5f / 32768;
+            const std::array<float, 3> white{1, 1, 1}, seen = hazeColor(reinterpret_cast<const std::array<float, 4>*>(std::array<float, 4>{150 / 255.f, 140 / 255.f, 130 / 255.f, 1}.data()), 1, false);
+            CHECK(maxDiff(expected(white), expected(seen)) > 0.05f);
+            // 4096 × 4096 : à la limite, tout compte. 4100 × 4100 : un pixel sur deux
+            CHECK(maxDiff(shown(4096, 4096, 101, false), expected(white)) <= step + 1e-5f);
+            CHECK(maxDiff(shown(4100, 4100, 100, false), expected(white)) <= step + 1e-5f);
+            CHECK(maxDiff(shown(4100, 4100, 101, false), expected(seen)) <= step + 2e-4f);
+            const FloatImage thin = shown(4100, 4100, 101, true), whole = expected(seen);
+            for (size_t c = 0; c < 3; ++c) CHECK(std::abs(thin[11 * 4 + c] - whole[11 * 4 + c]) <= step + 2e-4f);
+        }
+    }
+    {
         // Un groupe à style dont le masque cache les effets est dessiné en copie : son calque y trouve encore sa couleur
         Document d = checkered(SampleType::U8);
         d.layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 255, 255, 255});
