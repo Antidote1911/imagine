@@ -436,6 +436,9 @@ public:
     void setEditingFilterMask(bool on);
     // Cible en niveaux de gris : le masque de fusion ou une couche alpha (les couleurs y passent en gris)
     bool grayTarget() const { return editingMask() || alphaTarget() >= 0; }
+    // Édition › Remplir ne sait pas quel calque remplir : plusieurs sont choisis et la cible est leurs pixels, pas un
+    // masque ni une couche (PhotoCraft #27902). Les raccourcis de remplissage direct gardent le calque actif
+    bool severalToFill() const { return !grayTarget() && doc_.hasActive() && doc_.selectedLayers().size() > 1; }
     bool artHistoryModeAllowed(img::BlendMode mode) const;
     // L'état source de l'historique a le calque actif (ou son masque, si c'est la cible) : de quoi le peindre
     const img::Plane* historyPaintSource(bool erase) const;

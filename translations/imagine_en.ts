@@ -14858,6 +14858,10 @@ Do you want to continue?</translation>
         <source>« %1 » ne peut pas tout garder de ce document : objets dynamiques emboîtés sur plus de 8 niveaux. Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.</source>
         <translation>“%1” can&apos;t keep everything in this document: smart objects nested more than 8 deep. Choose a format that keeps them, such as Imagine (.imagine), or save a copy.</translation>
     </message>
+    <message>
+        <source>Plusieurs calques sont sélectionnés : sélectionnez-en un seul pour le remplir.</source>
+        <translation>Several layers are selected. Select a single layer to fill it.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

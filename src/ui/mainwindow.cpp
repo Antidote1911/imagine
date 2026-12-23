@@ -8839,7 +8839,12 @@ static std::optional<QColor> opColor(const std::string& text)
 void MainWindow::fillDialog()
 {
     Session* s = currentSession();
-    if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
+    if (!s || currentCanvas()->isStroking()) return;
+    if (s->severalToFill()) {
+        statusBar()->showMessage(tr("Plusieurs calques sont sélectionnés : sélectionnez-en un seul pour le remplir."), 5000);
+        return;
+    }
+    if (!canPaint(s)) return;
     enum Contents { Foreground, Background, Custom, ContentAware, Pattern, History, Black, Gray, White };
 
     QDialog dlg(this);
@@ -12649,7 +12654,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         return true;
     }
     case Kind::Fill: {
-        if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s)) return false;
+        if (!currentCanvas() || currentCanvas()->isStroking() || s->severalToFill() || !canPaint(s)) return false;
         const char content = static_cast<char>(op.v[0]);
         const QColor color = fillColor(content);
         // Un motif sans nom : le motif courant, le dernier défini
@@ -13820,8 +13825,12 @@ void MainWindow::updateActions()
                            "edit.transform.removeWarpSplit", "edit.contentAwareScale"})
         if (QAction* a = commands_.value(QLatin1String(id))) {
             const std::string_view sid(id);
-            if (many) {
-                a->setEnabled(sid != "edit.fill" && sid != "edit.contentAwareScale");
+            if (sid == "edit.fill" && s && s->severalToFill()) {
+                a->setEnabled(false);
+                continue;
+            }
+            if (many && sid != "edit.fill") { // les calques liés se transforment ensemble mais ne se remplissent pas
+                a->setEnabled(sid != "edit.contentAwareScale");
                 continue;
             }
             if (s && s->maskTransformTarget()) {

@@ -44543,6 +44543,58 @@ private slots:
     }
 
     // Un calque de remplissage verrouillé : le message vient à la place de la boîte (PhotoCraft 247a141fef)
+    // Remplir : refusé avec plusieurs calques choisis, sauf vers un masque ou une couche (PhotoCraft #27902)
+    void fillRefusedWithSeveralLayers()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(20, 20, true)->session();
+        s->addLayer();
+        const int a = s->doc().active();
+        s->addLayer();
+        const int b = s->doc().active();
+        QAction* fill = w.command(QStringLiteral("edit.fill"));
+        const auto opens = [&] {
+            bool opened = false;
+            QTimer::singleShot(0, &w, [&opened] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    opened = dlg->windowTitle() == QStringLiteral("Remplir");
+                    dlg->reject();
+                }
+            });
+            fill->trigger();
+            QApplication::processEvents();
+            return opened;
+        };
+        QTRY_VERIFY(fill->isEnabled());
+        QVERIFY(opens());
+        s->setLayerSelection({a, b}, b);
+        QTRY_VERIFY(!fill->isEnabled());
+        const int states = s->history().count();
+        QVERIFY(!opens());
+        // Même si l'état grisé n'a pas encore suivi
+        fill->setEnabled(true);
+        QVERIFY(!opens());
+        QCOMPARE(s->history().count(), states);
+        QVERIFY(img::contentBounds(s->doc().layer(b)).empty());
+        // Le masque du calque actif reste une cible
+        s->setActiveLayer(b);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setLayerSelection({a, b}, b);
+        s->setEditingMask(true);
+        QTRY_VERIFY(fill->isEnabled());
+        QVERIFY(opens());
+        s->setEditingMask(false);
+        QTRY_VERIFY(!fill->isEnabled());
+        // Mode Masque : la couche temporaire aussi
+        w.command(QStringLiteral("select.editInQuickMaskMode"))->trigger();
+        QTRY_VERIFY(fill->isEnabled());
+        w.command(QStringLiteral("select.editInQuickMaskMode"))->trigger();
+        QTRY_VERIFY(!fill->isEnabled());
+        s->setActiveLayer(a);
+        QTRY_VERIFY(fill->isEnabled());
+    }
+
     void lockedFillAlert()
     {
         MainWindow w;
