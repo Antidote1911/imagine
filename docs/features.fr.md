@@ -1041,6 +1041,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Depuis la grille, reprenez les poignées de taille, rotation, inclinaison, torsion ou
   perspective pour déplacer la déformation avec le cadre. Le retour à la grille, Annuler et Rétablir conservent les
   points déplacés. Entrée applique l’ensemble en une étape et Échap abandonne le tout.
+- Sur un objet dynamique déjà déformé, **Déformation** rouvre sa grille ou son style au lieu d'en ajouter un.
+  **Réinitialiser la déformation**, dans la barre d'options, remet la grille à plat ; validez pour retirer la déformation.
+- Pendant un déplacement, une transformation, un recadrage ou le tracé d'une sélection ou d'une forme, une bulle montre près
+  du pointeur le chemin parcouru, la taille ou l'angle. **Préférences › Outils › Afficher les valeurs de transformation**
+  choisit son coin ou la masque.
+- Transformer une partie choisie de l'arrière-plan le garde arrière-plan : le vide prend la couleur d'arrière-plan.
 - Dans Édition › Déformation de la marionnette, poser les épingles sur le maillage qui couvre les pixels opaques
   du calque. Choisir Rigide, Normal ou Distorsion et régler la densité, l'extension et la profondeur des épingles.
   Maj + clic sélectionne plusieurs épingles à déplacer ensemble. La barre d'options indique l'angle local d'une

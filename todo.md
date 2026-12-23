@@ -6224,6 +6224,24 @@ la 0.37.0.
 - Non essayés : vrai écran, PSD de Photoshop avec texte dynamique, comparaison pixel à pixel avec PhotoCraft.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (801 essais).
 
+**Série 205.** Changements de PhotoCraft de `9d1b5e00bb` à `658952fd38`.
+
+- Valeurs près du pointeur pendant un geste, et leur préférence dans Outils (#18999, #25458). Essai `dragReadout`.
+- Déformation d’un objet dynamique : la dernière se rouvre, une autre la remplace, Réinitialiser la retire (#27783, #12491).
+  Essai `storedWarpReopens`.
+- Dégradé sur un masque ou une couche alpha en 16 et 32 bits : rampes mesurées (#19361, #18670, #18671, #12010). Essais dans
+  `core_test`.
+- Dupliquer le calque : la copie se place d’après ce que montre un groupe ou un masque (#27850) ; l’arrière-plan le reste vers un
+  nouveau document (#28113). Essais `testCopyOffset`, `duplicateBackgroundToNew`.
+- Transformer une partie choisie de l’arrière-plan le garde arrière-plan, sur la couleur d’arrière-plan (#28099). Essai
+  `transformBackgroundSelection`.
+- Curseur interdit des outils de peinture sur un calque de texte (#28274). Essai `typeLayerCursors`.
+- Propriétés › Transformation retient aussi Ctrl + A, les chiffres et Tab pendant la boîte (#25387). Essai
+  `propertiesHoldEnter`.
+- Déjà conformes : #27937, #28094, #28419. Sans objet : #28682 (ligne de commande).
+- Écarts qui restent : un objet dynamique avec un masque lié ne rouvre pas sa déformation, une nouvelle s’y ajoute, car le masque a
+  suivi la première ; une boîte déjà déplacée ajoute aussi une déformation au lieu de remplacer l’ancienne, que PhotoCraft perd.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6356,7 +6374,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 ## 7. Écarts avec PhotoCraft
 
-Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`9d1b5e00bb`).
+Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`658952fd38`).
 Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les numéros de tickets et les vérifications.
 
 ### Comparaison du 20 décembre 2026

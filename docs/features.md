@@ -949,6 +949,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   distortion settings. Switch from the grid to Scale,
   Rotate, Skew, Distort or Perspective to move the warp with the box. Switching back to Warp, Undo and Redo
   preserve the control points. Enter applies both changes in one step and Escape discards them together.
+- On a smart object that is already warped, **Warp** reopens its grid or style instead of adding another one.
+  **Reset warp**, in the options bar, flattens the grid; commit to remove the warp.
+- While you move, transform, crop, or draw a selection or a shape, a bubble beside the pointer shows the distance, the size
+  or the angle. **Preferences › Tools › Show Transformation Values** picks its corner or hides it.
+- Transforming a selected part of the Background keeps it the Background: the gap takes the background colour.
 - In Edit › Puppet Warp, place pins on the mesh covering the layer’s opaque pixels. Choose Rigid, Normal or
   Distort and adjust Density, Expansion and Pin Depth. Shift-click to select several pins and drag them together.
   The options bar shows the local rotation of an Auto pin. Alt-drag near it to set a fixed angle starting from
