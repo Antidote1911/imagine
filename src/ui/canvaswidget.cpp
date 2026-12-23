@@ -6649,6 +6649,7 @@ bool CanvasWidget::commitTransform()
             TransformState again = t.overDocument();
             again.warpFromBox();
             again.stored.reset();
+            if (recorder::on()) recorder::add(img::atn::warpOp(*t.warp, recordedMethod));
             session_->endTransformStoredWarp(*t.warp, t.stored->overSource);
             if (!again.isIdentity()) tools_->lastTransform = std::move(again);
         } else {

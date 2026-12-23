@@ -35585,6 +35585,34 @@ private slots:
         check(Kind::PerspectiveWarp, "edit.perspectiveWarp", [&] {
             canvas->perspectiveSetPlanes({{{{{20, 30}, {140, 30}, {140, 90}, {20, 90}}}, {{{26.5, 20}, {130, 34}, {140, 90}, {20, 96}}}}}, 0);
         });
+        // Un objet dynamique tourné et déjà déformé : l'étape remplace sa déformation, puis la retire
+        QVERIFY(img::convertToSmartObject(s->doc()));
+        auto& object = s->doc().layer(s->doc().active());
+        QVERIFY(img::warpSmartObject(object, {.style = img::WarpStyle::Arc, .bend = 25, .bounds = {20, 30, 140, 90}}));
+        QVERIFY(img::transformSmartObject(object, {{0.96, -0.28, 20, 0.28, 0.96, -20, 0, 0, 1}}));
+        s->commit(QStringLiteral("Objet"));
+        const int first = s->history().index();
+        for (const bool reset : {false, true}) {
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Déformer"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            w.command(QStringLiteral("edit.transform.warp"))->trigger();
+            QVERIFY(w.tools().transform.stored && w.tools().transform.stored->overSource);
+            if (reset) canvas->resetWarp();
+            else
+                for (auto& p : w.tools().transform.warp->mesh->points) p[1] += 9;
+            QVERIFY(canvas->commitTransform());
+            panel->stop();
+            const QImage made = s->render();
+            QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(1));
+            s->undo();
+            QCOMPARE(s->history().index(), first);
+            QVERIFY(s->render() != made);
+            QVERIFY(panel->playAction(0, 0));
+            QCOMPARE(s->history().index(), first + 1);
+            QCOMPARE(s->render(), made);
+            s->undo();
+        }
     }
 
     void selectMaskBackgroundPreview()
@@ -70186,7 +70214,7 @@ private slots:
         QVERIFY(!d.hasBackground() && d.layer(0).mask && d.layer(0).name == "Calque 0");
         s->undo();
         QVERIFY(d.hasBackground() && !d.layer(0).mask);
-        // Transformation annulée : il reste l'arrière-plan ; validée : il devient un calque
+        // Transformation annulée : il reste l'arrière-plan ; validée sans sélection : il devient un calque
         s->combineSelection(img::Mask::rect(200, 100, {20, 20, 40, 40}), img::Mask::Op::Replace, QStringLiteral("sel"));
         s->setActiveLayer(0); // l'annulation a remis le calque actif enregistré
         QTimer::singleShot(0, &w, [] {
@@ -70201,11 +70229,23 @@ private slots:
         canvas->setFocus();
         QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
         canvas->commitTransform();
-        QVERIFY(!d.hasBackground() && d.layer(0).name == "Calque 0");
-        QTRY_COMPARE(list->item(list->count() - 1)->text(), QStringLiteral("Calque 0")); // le panneau suit le document
-        QCOMPARE(d.layer(0).pixelAt(25, 30).a, uint8_t(0)); // le trou laissé est transparent, comme dans PhotoCraft
+        // Une partie choisie le laisse arrière-plan, et le trou prend la couleur d'arrière-plan (PhotoCraft #28099)
+        QVERIFY(d.hasBackground());
+        const QColor back = w.tools().background;
+        QCOMPARE(d.layer(0).pixelAt(25, 30), (img::Rgba8{uint8_t(back.red()), uint8_t(back.green()), uint8_t(back.blue()), 255}));
         s->undo();
         s->deselect();
+        QVERIFY(d.hasBackground());
+        // Entier, il devient un calque
+        s->setActiveLayer(0);
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        canvas->commitTransform();
+        QVERIFY(!d.hasBackground() && d.layer(0).name == "Calque 0");
+        QTRY_COMPARE(list->item(list->count() - 1)->text(), QStringLiteral("Calque 0")); // le panneau suit le document
+        s->undo();
         QVERIFY(d.hasBackground());
         // Rotation du calque
         s->setActiveLayer(0);

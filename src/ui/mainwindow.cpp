@@ -12399,10 +12399,20 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (op.kind == Kind::Warp) {
             const bool outline = flags & Op::Outline;
             const auto warp = img::atn::warp(op);
-            if (!warp || warp->isIdentity() || (outline ? !d.hasSelection() : !d.hasActive())) return false;
+            if (!warp || (outline ? !d.hasSelection() : !d.hasActive())) return false;
             // Un calque à la fois ; un texte ne prend que les styles de Déformer le texte
             if (!outline && (!s->transformMembers().empty() || (d.activeLayer()->text && !s->maskTransformTarget()))) return false;
             if (!s->beginTransform(outline)) return false;
+            // Sur un objet dynamique déjà déformé, elle remplace sa déformation, ou la retire si elle est plane (PhotoCraft) ; la
+            // grille d'un objet tourné se reconnaît à sa boîte
+            if (const img::StoredWarp* stored = s->storedWarp()) {
+                s->endTransformStoredWarp(*warp, stored->overSource && warp->style == img::WarpStyle::Custom && warp->bounds == stored->warp.bounds);
+                return true;
+            }
+            if (warp->isIdentity()) {
+                s->endTransform(nullptr, method);
+                return false;
+            }
             s->endTransformWarp(*warp, method, {}, tools_.imageInterpolation == img::Resample::Nearest);
             return true;
         }
