@@ -44,9 +44,12 @@ std::vector<GradientGroup> builtinGradients();
 // Arrêts prêts à peindre : (position, couleur droite RVBA de 0 à 1), avec les couleurs de premier plan et
 // d'arrière-plan données (RVB de 0 à 1)
 using GradientStops = std::vector<std::pair<float, std::array<float, 4>>>;
+// Comment l'opacité avance entre deux arrêts : celle d'un calque ou d'un effet, celle de l'outil Dégradé (la courbe mesurée
+// de Lisse, en ligne droite pour les autres méthodes ; PhotoCraft #12010), ou celle de l'outil sur un masque (#18670)
+enum class GradientFade { Layer, Tool, ToolMask };
 // method : la méthode d'interpolation (Classique, sans lissage ni milieux : les arrêts tels quels)
 GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background,
-                              GradientMethod method = GradientMethod::Classic);
+                              GradientMethod method = GradientMethod::Classic, GradientFade fade = GradientFade::Layer);
 // Dégradé de l'outil (cuit à Lissage 100 %) dans la couche Gris d'un document en niveaux de gris 8 ou 16 bits, arrêts
 // opaques en mode Normal (PhotoCraft #17542) : les couleurs deviennent d'abord des gris (Rec. 601, comme une couleur
 // peinte), puis Lisse et Perceptive suivent les courbes mesurées sur Photoshop entre ces gris

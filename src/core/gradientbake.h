@@ -23,7 +23,14 @@ std::vector<std::pair<float, std::array<float, 3>>> bakeGradientColors(std::vect
 // Opacités (position, 0 à 1) → arrêts serrés
 std::vector<std::pair<float, float>> bakeGradientOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints,
                                                         float smoothness, GradientMethod method);
-
+// Opacité de la méthode Lisse dans l'outil Dégradé (mesurée à Lissage 100 % seulement) : sur des pixels (#12010), ou sur un
+// masque de fusion 8 ou 16 bits (#18670). Une opacité constante revient telle quelle
+std::vector<std::pair<float, float>> bakeSmoothToolOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints, bool mask);
+// Luminance (Y, D50) des couleurs d'un dégradé pour un masque 16 ou 32 bits (PhotoCraft #19361) : stops en sRVB linéaire,
+// hors de 0 à 1 pour une couleur à large gamme ; Lisse et Perceptive avancent en Oklab, Linéaire en lumière. L'appelant
+// change Y en niveau de gris. Le lissage ne change pas Lisse
+std::vector<std::pair<float, float>> bakeDeepMaskLuminance(std::vector<std::pair<float, std::array<float, 3>>> stops, const std::vector<float>& midpoints,
+                                                          float smoothness, GradientMethod method);
 
 // Bandes : chaque arrêt garde sa valeur jusqu'au suivant, en marches franches. De combien la marche tombe avant l'arrêt suivant ; au-delà de tous les pixels du segment (le dernier pixel
 // d'un tracé de 600 px est à t = 0,9992), la couleur suivante commence après la fin du segment (PhotoCraft, #12004)

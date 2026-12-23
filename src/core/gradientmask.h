@@ -29,6 +29,15 @@ namespace img {
 // Masque d'un document en niveaux de gris 32 bits, Dégradé classique en mode Normal : Lisse et Perceptive posent la lumière
 // linéaire mesurée (Y du sRVB linéarisé de chaque arrêt, avancée entre deux arrêts selon la table mesurée, en racine
 // cubique), et l'opacité de Lisse son propre fondu ; Linéaire est cuite comme Classique (#18672).
+//
+// Masque d'un document RVB, 16 bits (tous les modes de fusion) ou 32 bits (mode Normal) : Lisse, Perceptive et Linéaire
+// interpolent les couleurs en lumière, et le masque pose le niveau de l'espace de travail Gris de chaque luminance ; un noir
+// vers blanc donne la même rampe aux deux profondeurs, 0,3021 au milieu en Lisse (#19361). Un document 16 bits lit ses
+// arrêts dans son profil, un document 32 bits les prend comme de la lumière ; en mode Dégradé un arrêt de couleur pose un
+// niveau fixe, sa luminance Rec. 601 en 16 bits, sa clarté TSL en 32 bits. Classique et Bandes sur un masque 32 bits partent
+// des mêmes niveaux : le gris 128 pose 0,6725, le rouge 0,4210 (#18671).
+//
+// L'opacité de Lisse suit sur un masque 8 ou 16 bits son propre fondu (#18670).
 std::optional<GradientStops> maskToolGradient(const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background,
                                               GradientMethod method, bool classic, bool normal, const DocumentColor& document);
 

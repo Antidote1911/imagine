@@ -12740,6 +12740,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             o.fill.opacity = static_cast<float>(look->opacity) / 100.0f;
             o.fill.mode = usableMode(static_cast<img::BlendMode>(look->mode), s->targetHasTransparency(), true);
             if (const auto greyed = img::greyedLayerModes(d.color.format); std::ranges::find(greyed, o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
+            if (!g.transparency) preset.opacity.clear();
             if (s->editingMask() && s->alphaTarget() < 0 && !s->inQuickMask())
                 if (auto mask = img::maskToolGradient(preset, none, none, g.method, g.classic, o.fill.mode == img::BlendMode::Normal, d.color)) o.stops = std::move(*mask);
         }

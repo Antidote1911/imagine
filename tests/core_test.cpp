@@ -2744,12 +2744,10 @@ static void testGradientMaskLevels()
             CHECK(!s.empty() && std::fabs(at(s, 10) * 255 - level) <= 2);
         }
     CHECK(!maskToolGradient(preset({red, red}), black, white, GradientMethod::Classic, false, true, rgb8));
-    // Un masque 16 bits garde la rampe RVB (non mesurée) : les gris de travail des arrêts, cuits comme sur des pixels
+    // Un masque 16 bits garde la rampe du masque 8 bits, en plus fin (#19361) ; les pixels sont plus clairs au milieu
     const GradientStops deep = mask(preset({black, white}), GradientMethod::Smooth, true, rgb16);
     const GradientStops pixels = resolveGradient(preset({black, white}), black, white, GradientMethod::Smooth);
-    bool same = !deep.empty();
-    for (int i = 0; i < 21; ++i) same = same && std::fabs(at(deep, i) - at(pixels, i)) * 255 <= 2;
-    CHECK(same && at(pixels, 10) * 255 > at(mask(preset({black, white}), GradientMethod::Smooth, true, rgb8), 10) * 255 + 15);
+    CHECK(row(deep, kSmooth, 255, 2) && at(pixels, 10) * 255 > at(deep, 10) * 255 + 15);
     CHECK(std::fabs(at(mask(preset({{0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}}), GradientMethod::Classic, true, rgb16), 10) * 255 - 105) <= 1);
     // Bandes : la règle commune
     CHECK(!maskToolGradient(preset({black, white}), black, white, GradientMethod::Stripes, true, true, rgb8));
@@ -2762,6 +2760,94 @@ static void testGradientMaskLevels()
         const float gamma = at(mask(preset({{0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}}), GradientMethod::Classic, true, rgb8), 10) * 255;
         set = keep;
         CHECK(gamma > dotGain + 10);
+    }
+    // #19361 : masque 16 et 32 bits d'un document RVB, la rampe entière mesurée, dans les deux modes
+    {
+        const DocumentColor rgb32 = doc(ColorMode::Rgb, SampleType::F32);
+        static constexpr float kDeepSmooth[21] = {0.0000f, 0.0007f, 0.0080f, 0.0284f, 0.0510f, 0.0801f, 0.1153f, 0.1560f, 0.2013f, 0.2505f, 0.3021f,
+                                                  0.3577f, 0.4195f, 0.4865f, 0.5584f, 0.6340f, 0.7120f, 0.7907f, 0.8673f, 0.9392f, 1.0000f};
+        static constexpr float kDeepPerceptual[21] = {0.0000f, 0.0000f, 0.0039f, 0.0187f, 0.0384f, 0.0636f, 0.0963f, 0.1367f, 0.1845f, 0.2399f, 0.3021f,
+                                                      0.3701f, 0.4430f, 0.5189f, 0.5973f, 0.6756f, 0.7522f, 0.8252f, 0.8919f, 0.9509f, 1.0000f};
+        static constexpr float kDeepLinear[21] = {0.0000f, 0.1294f, 0.2055f, 0.2737f, 0.3380f, 0.3995f, 0.4584f, 0.5152f, 0.5693f, 0.6213f, 0.6710f,
+                                                  0.7179f, 0.7623f, 0.8036f, 0.8421f, 0.8774f, 0.9095f, 0.9380f, 0.9626f, 0.9834f, 1.0000f};
+        const auto deepRow = [&](const GradientStops& s, const auto& want, int step) {
+            bool ok = true;
+            for (size_t i = 0; i < std::size(want); ++i) ok = ok && std::fabs(at(s, static_cast<int>(i) * step) - want[i]) <= 0.002f;
+            return ok;
+        };
+        for (const bool classic : {true, false})
+            for (const DocumentColor& d : {rgb16, rgb32}) {
+                CHECK(deepRow(mask(preset({black, white}), GradientMethod::Smooth, classic, d), kDeepSmooth, 1));
+                CHECK(deepRow(mask(preset({black, white}), GradientMethod::Perceptual, classic, d), kDeepPerceptual, 1));
+                CHECK(deepRow(mask(preset({black, white}), GradientMethod::Linear, classic, d), kDeepLinear, 1));
+            }
+        // #18671 : couleurs unies d'un masque 32 bits ; un autre mode de fusion garde la règle commune
+        const std::array<float, 3> half{128 / 255.f, 128 / 255.f, 128 / 255.f}, quarter{64 / 255.f, 64 / 255.f, 64 / 255.f};
+        for (const GradientMethod m : {GradientMethod::Classic, GradientMethod::Smooth, GradientMethod::Stripes}) {
+            CHECK(std::fabs(at(mask(preset({half, half}), m, true, rgb32), 10) - 0.6725f) <= 0.002f);
+            CHECK(std::fabs(at(mask(preset({quarter, quarter}), m, true, rgb32), 10) - 0.4512f) <= 0.002f);
+            CHECK(std::fabs(at(mask(preset({red, red}), m, true, rgb32), 10) - 0.4210f) <= 0.002f);
+            CHECK(std::fabs(at(mask(preset({blue, blue}), m, true, rgb32), 10) - 0.1991f) <= 0.002f);
+            CHECK(std::fabs(at(mask(preset({half, half}), m, false, rgb32), 10) - 0.6725f) <= 0.002f);
+            CHECK(std::fabs(at(mask(preset({red, red}), m, false, rgb32), 10) - 0.5f) <= 0.002f);
+        }
+        CHECK(std::fabs(at(mask(preset({black, white}), GradientMethod::Classic, true, rgb32), 10) - 0.5f) <= 0.002f);
+        CHECK(!maskToolGradient(preset({black, white}), black, white, GradientMethod::Smooth, true, false, rgb32));
+        for (const DocumentColor& d : {rgb16, rgb32}) CHECK(std::fabs(at(mask(preset({{0, 1, 0}, {0, 1, 0}}), GradientMethod::Smooth, true, d), 10) - 211 / 255.f) <= 0.004f);
+        {
+            // Un autre espace de travail Gris : rampes mesurées en Gray Gamma 2.2
+            ColorSettings& set = colorSettings();
+            const ColorSettings keep = set;
+            set.gray = "gray-gamma-2.2";
+            const auto check = [&](const DocumentColor& d, std::vector<std::array<float, 3>> c, const std::array<float, 11>& want) {
+                CHECK(deepRow(mask(preset({c[0], c[1]}), GradientMethod::Smooth, true, d), want, 2));
+            };
+            check(rgb16, {black, half}, {0.0000f, 0.0157f, 0.0475f, 0.0904f, 0.1404f, 0.1935f, 0.2508f, 0.3143f, 0.3808f, 0.4451f, 0.4980f});
+            check(rgb16, {half, white}, {0.4980f, 0.5342f, 0.5806f, 0.6321f, 0.6853f, 0.7375f, 0.7907f, 0.8470f, 0.9038f, 0.9571f, 1.0000f});
+            check(rgb32, {black, half}, {0.0000f, 0.0230f, 0.0697f, 0.1327f, 0.2061f, 0.2839f, 0.3681f, 0.4614f, 0.5589f, 0.6532f, 0.7310f});
+            check(rgb32, {half, white}, {0.7310f, 0.7514f, 0.7773f, 0.8057f, 0.8346f, 0.8627f, 0.8910f, 0.9207f, 0.9503f, 0.9779f, 1.0000f});
+            check(rgb32, {red, blue}, {0.5049f, 0.4916f, 0.4743f, 0.4547f, 0.4339f, 0.4126f, 0.3898f, 0.3639f, 0.3356f, 0.3061f, 0.2795f});
+            check(rgb32, {red, white}, {0.5049f, 0.5411f, 0.5873f, 0.6384f, 0.6911f, 0.7426f, 0.7950f, 0.8503f, 0.9060f, 0.9581f, 1.0000f});
+            set = keep;
+        }
+        for (const DocumentColor& d : {rgb16, rgb32}) {
+            const auto alpha = [](const GradientStops& s, float t) { return sampleGradient(s, t)[3]; };
+            // Des centaines d'arrêts sont réduits, la marche reste franche
+            GradientPreset many = preset({});
+            for (int i = 0; i <= 300; ++i) many.colors.push_back({static_cast<float>(i) / 600, GradientPreset::Source::Rgb, black});
+            for (int i = 300; i <= 600; ++i) many.colors.push_back({static_cast<float>(i) / 600, GradientPreset::Source::Rgb, white});
+            const GradientStops hard = mask(many, GradientMethod::Smooth, true, d);
+            CHECK(hard.size() <= 256 && sampleGradient(hard, 0.499f)[0] <= 0.002f && sampleGradient(hard, 0.501f)[0] >= 0.998f);
+            for (const GradientMethod m : {GradientMethod::Smooth, GradientMethod::Linear, GradientMethod::Perceptual}) {
+                // Une encoche d'opacité entre deux échantillons, une marche, un fondu hors des arrêts de couleur
+                GradientPreset g = preset({black, black});
+                g.opacity = {{0, 1}, {.3372f, 1}, {.3392f, 0}, {.3412f, 1}, {1, 1}};
+                const GradientStops notch = mask(g, m, true, d);
+                CHECK(alpha(notch, .3392f) < 0.01f && alpha(notch, .33f) > 0.999f && alpha(notch, .35f) > 0.999f);
+                g.opacity = {{0, 1}, {.5f, 1}, {.5f, 0}, {1, 0}};
+                const GradientStops step = mask(g, m, true, d);
+                CHECK(alpha(step, .499f) > 0.999f && alpha(step, .501f) < 0.001f);
+                g.colors[0].location = .4f, g.colors[1].location = .6f;
+                g.opacity = {{0, 0}, {.4f, 1}, {.6f, 1}, {1, 0}};
+                const GradientStops inset = mask(g, m, true, d);
+                CHECK(alpha(inset, .5f) > 0.999f && alpha(inset, .1f) < alpha(inset, .3f) && alpha(inset, .9f) < alpha(inset, .7f) && alpha(inset, .1f) > 0);
+            }
+            // Un segment court garde la courbe
+            GradientPreset brief = preset({black, white});
+            brief.colors[0].location = .4f, brief.colors[1].location = .405f;
+            CHECK(std::fabs(sampleGradient(mask(brief, GradientMethod::Smooth, true, d), .4025f)[0] - kDeepSmooth[10]) <= 0.01f);
+        }
+    }
+    // #12010 : l'opacité de Lisse dans l'outil Dégradé, du premier plan au transparent ; en ligne droite pour les autres méthodes
+    {
+        GradientPreset fades = preset({black, black});
+        fades.opacity = {{0.f, 1.f}, {1.f, 0.f}};
+        const GradientStops tool = resolveGradient(fades, black, white, GradientMethod::Smooth, GradientFade::Tool);
+        for (const auto& [t, want] : std::initializer_list<std::pair<float, float>>{{0.f, 255.f}, {.25f, 179.f}, {.5f, 100.f}, {.75f, 35.f}, {1.f, 0.f}})
+            CHECK(std::fabs(sampleGradient(tool, t)[3] * 255 - want) <= 2);
+        // #18670 : son fondu propre sur un masque 8 bits, plus creux que celui des pixels
+        CHECK(sampleGradient(mask(fades, GradientMethod::Smooth, true, rgb8), .5f)[3] < sampleGradient(tool, .5f)[3] - .05f);
+        CHECK(std::fabs(sampleGradient(resolveGradient(fades, black, white, GradientMethod::Linear, GradientFade::Tool), .25f)[3] - .75f) < 1e-3f);
     }
     // #18673 : document en niveaux de gris 8 et 16 bits, les deux modes posent le gris du Dégradé classique
     for (const SampleType sample : {SampleType::U8, SampleType::U16})

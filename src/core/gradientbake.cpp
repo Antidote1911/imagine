@@ -16,9 +16,9 @@ float enc(float c)
     return c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1 / 2.4f) - 0.055f;
 }
 
-Rgb toOklab(const Rgb& rgb)
+Rgb linearToOklab(const Rgb& rgb)
 {
-    const float r = lin(rgb[0]), g = lin(rgb[1]), b = lin(rgb[2]);
+    const auto [r, g, b] = rgb;
     const float l = std::cbrt(0.41222146f * r + 0.53633255f * g + 0.051445995f * b);
     const float m = std::cbrt(0.2119035f * r + 0.6806995f * g + 0.10739696f * b);
     const float s = std::cbrt(0.08830246f * r + 0.28171885f * g + 0.6299787f * b);
@@ -26,13 +26,22 @@ Rgb toOklab(const Rgb& rgb)
             0.025904037f * l + 0.78277177f * m - 0.80867577f * s};
 }
 
-Rgb fromOklab(const Rgb& p)
+Rgb toOklab(const Rgb& rgb) { return linearToOklab({lin(rgb[0]), lin(rgb[1]), lin(rgb[2])}); }
+
+// sRVB linéaire, hors de 0 à 1 quand le sRVB ne montre pas la couleur
+Rgb oklabToLinear(const Rgb& p)
 {
     const float l = std::pow(p[0] + 0.39633778f * p[1] + 0.21580376f * p[2], 3.0f);
     const float m = std::pow(p[0] - 0.105561346f * p[1] - 0.06385417f * p[2], 3.0f);
     const float s = std::pow(p[0] - 0.08948418f * p[1] - 1.2914855f * p[2], 3.0f);
-    return {enc(4.0767417f * l - 3.3077116f * m + 0.23096994f * s), enc(-1.268438f * l + 2.6097574f * m - 0.34131938f * s),
-            enc(-0.0041960863f * l - 0.7034186f * m + 1.7076147f * s)};
+    return {4.0767417f * l - 3.3077116f * m + 0.23096994f * s, -1.268438f * l + 2.6097574f * m - 0.34131938f * s,
+            -0.0041960863f * l - 0.7034186f * m + 1.7076147f * s};
+}
+
+Rgb fromOklab(const Rgb& p)
+{
+    const Rgb v = oklabToLinear(p);
+    return {enc(v[0]), enc(v[1]), enc(v[2])};
 }
 
 Rgb intoSpace(GradientMethod m, const Rgb& c)
@@ -66,6 +75,26 @@ float smoothEase(float u)
     return kSmoothEase[i] + (kSmoothEase[i + 1] - kSmoothEase[i]) * (x - static_cast<float>(i));
 }
 
+// La même sur un masque 16 ou 32 bits, première moitié à u = 0, 1/40, … 1/2 ; la seconde en est le miroir (#19361)
+constexpr float kDeepMaskEase[21] = {0.0000f, 0.0165f, 0.0356f, 0.0565f, 0.0791f, 0.1027f, 0.1271f, 0.1527f, 0.1785f, 0.2051f, 0.2319f,
+                                     0.2589f, 0.2863f, 0.3136f, 0.3411f, 0.3682f, 0.3953f, 0.4223f, 0.4486f, 0.4748f, 0.5000f};
+
+float deepMaskEase(float u)
+{
+    u = std::clamp(u, 0.0f, 1.0f);
+    const float x = std::min(u, 1 - u) * 40;
+    const int i = std::min(static_cast<int>(x), 19);
+    const float e = kDeepMaskEase[i] + (kDeepMaskEase[i + 1] - kDeepMaskEase[i]) * (x - static_cast<float>(i));
+    return u <= 0.5f ? e : 1 - e;
+}
+
+// Position dans le segment i une fois son milieu déplacé : 50 % tombe sur le milieu
+float warped(const std::vector<float>& mids, size_t i, float u)
+{
+    const float mid = std::clamp(i < mids.size() ? mids[i] : 0.5f, 0.05f, 0.95f);
+    return u <= mid ? 0.5f * u / mid : 0.5f + 0.5f * (u - mid) / (1 - mid);
+}
+
 // La couleur à t pour des arrêts triés, dans l'espace de la méthode
 Rgb eval(const std::vector<std::pair<float, Rgb>>& stops, const std::vector<float>& mids, float smooth, float t, GradientMethod m)
 {
@@ -81,10 +110,7 @@ Rgb eval(const std::vector<std::pair<float, Rgb>>& stops, const std::vector<floa
         }
     const float t0 = stops[i].first, t1 = stops[i + 1].first;
     const float h = std::max(t1 - t0, 1e-6f);
-    float u = (t - t0) / h;
-    // Milieu : là où le segment atteint 50 %
-    const float mid = std::clamp(i < mids.size() ? mids[i] : 0.5f, 0.05f, 0.95f);
-    u = u <= mid ? 0.5f * u / mid : 0.5f + 0.5f * (u - mid) / (1 - mid);
+    const float u = warped(mids, i, (t - t0) / h);
     const Rgb& p0 = stops[i].second;
     const Rgb& p1 = stops[i + 1].second;
     if (m == GradientMethod::Smooth) {
@@ -180,6 +206,70 @@ std::vector<std::pair<float, float>> bakeGradientOpacity(std::vector<std::pair<f
         baked.emplace_back(t, out(eval(pts, midpoints, smoothness, t, GradientMethod::Classic)[0]));
     }
     return baked;
+}
+
+std::vector<std::pair<float, float>> bakeSmoothToolOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints, bool mask)
+{
+    // Chaque opacité entre comme une clarté : (o^2,2)^(1/3) sur des pixels, o^(1/1,75) sur un masque
+    constexpr float kGamma = 2.2f, kMaskPower = 1.75f;
+    for (auto& s : stops) s.second = std::isfinite(s.second) ? std::clamp(s.second, 0.0f, 1.0f) : 1.0f;
+    if (std::adjacent_find(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.second != b.second; }) == stops.end()) return stops;
+    std::stable_sort(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<std::pair<float, Rgb>> pts;
+    for (const auto& [t, o] : stops) {
+        const float l = mask ? std::pow(o, 1 / kMaskPower) : std::cbrt(std::pow(o, kGamma));
+        pts.emplace_back(t, Rgb{l, l, l});
+    }
+    std::vector<std::pair<float, float>> baked;
+    for (int k = 0; k <= kSamples; ++k) {
+        const float t = static_cast<float>(k) / kSamples;
+        const float l = std::clamp(eval(pts, midpoints, 0, t, GradientMethod::Smooth)[0], 0.0f, 1.0f);
+        baked.emplace_back(t, mask ? std::pow(l, kMaskPower) : std::pow(l * l * l, 1 / kGamma));
+    }
+    return baked;
+}
+
+std::vector<std::pair<float, float>> bakeDeepMaskLuminance(std::vector<std::pair<float, std::array<float, 3>>> stops, const std::vector<float>& midpoints,
+                                                          float smoothness, GradientMethod method)
+{
+    // Échantillons du dégradé entier, partagés selon la longueur des segments ; un segment court garde aussi sa courbe
+    constexpr float kSteps = 96, kMinSteps = 8;
+    const auto luminance = [](const Rgb& c) { return std::clamp(0.2225f * c[0] + 0.7169f * c[1] + 0.0606f * c[2], 0.0f, 1.0f); };
+    smoothness = std::isfinite(smoothness) ? std::clamp(smoothness, 0.0f, 1.0f) : 0.0f;
+    for (auto& [t, c] : stops) {
+        t = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 0.0f;
+        for (float& v : c) v = std::isfinite(v) ? std::clamp(v, -4.0f, 4.0f) : 0.0f;
+    }
+    std::stable_sort(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const bool oklab = method == GradientMethod::Smooth || method == GradientMethod::Perceptual;
+    std::vector<std::pair<float, Rgb>> points = stops;
+    if (oklab)
+        for (auto& p : points) p.second = linearToOklab(p.second);
+    int curved = 0; // des arrêts confondus n'ont pas de courbe
+    for (size_t i = 1; i < points.size(); ++i) curved += points[i].first > points[i - 1].first;
+    const float least = std::clamp(std::floor(kSteps / static_cast<float>(std::max(curved, 1))), 2.0f, kMinSteps);
+    std::vector<std::pair<float, float>> out;
+    for (size_t i = 0; i + 1 < points.size(); ++i) {
+        const auto& [t0, p0] = points[i];
+        const auto& [t1, p1] = points[i + 1];
+        out.emplace_back(t0, luminance(stops[i].second)); // l'arrêt lui-même : deux arrêts confondus restent une marche
+        const int steps = t1 > t0 ? static_cast<int>(std::max(std::ceil((t1 - t0) * kSteps), least)) : 0;
+        float at = t0;
+        for (int k = 1; k < steps; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(steps), t = t0 + (t1 - t0) * u;
+            if (t <= at || t >= t1) continue; // une position arrondie sur un arrêt est cet arrêt
+            at = t;
+            Rgb p;
+            if (method == GradientMethod::Smooth) {
+                const float e = deepMaskEase(warped(midpoints, i, u));
+                for (size_t c = 0; c < 3; ++c) p[c] = p0[c] + (p1[c] - p0[c]) * e;
+            } else
+                p = eval(points, midpoints, smoothness, t, method);
+            out.emplace_back(t, luminance(oklab ? oklabToLinear(p) : p));
+        }
+    }
+    if (!stops.empty()) out.emplace_back(stops.back().first, luminance(stops.back().second));
+    return out;
 }
 
 } // namespace img

@@ -528,7 +528,7 @@ struct ToolState {
             for (auto& s : grey) s.second[3] = 1.0f;
             return grey;
         }
-        img::GradientStops stops = img::resolveGradient(preset, rgb(foreground), rgb(background), gradient.method);
+        img::GradientStops stops = img::resolveGradient(preset, rgb(foreground), rgb(background), gradient.method, img::GradientFade::Tool);
         if (!gradient.transparency)
             for (auto& s : stops) s.second[3] = 1.0f;
         return stops;

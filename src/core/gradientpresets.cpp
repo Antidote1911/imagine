@@ -208,7 +208,8 @@ std::vector<GradientGroup> builtinGradients()
     };
 }
 
-GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method)
+GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method,
+                              GradientFade fade)
 {
     // Bandes : les arrêts tels quels (sans milieux), puis en marches ; couleur et opacité ensemble
     if (method == GradientMethod::Stripes) {
@@ -228,7 +229,13 @@ GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> fore
     std::vector<std::pair<float, float>> opacity;
     for (const auto& o : g.opacity) opacity.emplace_back(std::clamp(o.first, 0.0f, 1.0f), o.second);
     colors = bakeGradientColors(std::move(colors), g.colorMidpoints, g.smoothness, method);
-    if (!opacity.empty()) opacity = bakeGradientOpacity(std::move(opacity), g.opacityMidpoints, g.smoothness, method);
+    if (opacity.empty()) {
+    } else if (fade == GradientFade::Layer)
+        opacity = bakeGradientOpacity(std::move(opacity), g.opacityMidpoints, g.smoothness, method);
+    else if (method == GradientMethod::Smooth && g.smoothness >= 1)
+        opacity = bakeSmoothToolOpacity(std::move(opacity), g.opacityMidpoints, fade == GradientFade::ToolMask);
+    else
+        opacity = bakeGradientOpacity(std::move(opacity), g.opacityMidpoints, 0, GradientMethod::Classic);
     // Positions : celles des arrêts de couleur et d'opacité ; à chacune, la couleur et l'opacité interpolées
     std::set<float> at;
     for (const auto& c : colors) at.insert(c.first);

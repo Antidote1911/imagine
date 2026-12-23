@@ -5367,6 +5367,7 @@ void CanvasWidget::pointerRelease()
         if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
         // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
         if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
+            if (!g.transparency) preset.opacity.clear(); // « Transparence » décochée : opaque partout
             if (auto mask = img::maskToolGradient(preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.classic,
                                                   o.fill.mode == img::BlendMode::Normal, session_->doc().color))
                 o.stops = std::move(*mask);
