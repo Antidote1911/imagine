@@ -453,7 +453,13 @@ public:
     {
         if (index.column() != 2 || index.siblingAtColumn(0).data(kEntryRole).toInt() < 0) return nullptr;
         auto* c = new QComboBox(parent);
-        c->addItems(ColorMenu::colorNames());
+        c->setObjectName(QStringLiteral("menuColorList"));
+        for (const int i : ColorMenu::colorOrder()) {
+            QPixmap swatch(14, 14);
+            swatch.fill(i ? ColorMenu::swatch(i) : Qt::transparent);
+            c->addItem(QIcon(swatch), ColorMenu::colorNames().at(i));
+            if (i == 0) c->insertSeparator(1);
+        }
         return c;
     }
     void setEditorData(QWidget* editor, const QModelIndex& index) const override

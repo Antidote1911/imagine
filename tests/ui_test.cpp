@@ -62487,7 +62487,7 @@ private slots:
         for (const bool paragraph : {false, true}) {
             img::TextContent t;
             t.text = "ABCDEFGH\nIJKLMNOP";
-            if (paragraph) t.box = {{350, 150}};
+            if (paragraph) t.box = true, t.boxW = 350, t.boxH = 150;
             const int layer = s->newTextLayer(t);
             s->commit(QStringLiteral("Texte"));
             QVERIFY(canvas->editTextLayer(layer));
@@ -62503,6 +62503,48 @@ private slots:
             canvas->cancelText();
         }
         s->setUnsaved(false);
+    }
+
+    // Édition › Menus : onze couleurs, dans l'ordre de Photoshop, chacune avec sa pastille (PhotoCraft #14336)
+    void menuColorList()
+    {
+        QSettings().remove(QStringLiteral("menus"));
+        const auto reset = qScopeGuard([] { QSettings().remove(QStringLiteral("menus")); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QStringList names;
+        int swatches = 0;
+        QTimer::singleShot(0, &w, [&] {
+            QWidget* dlg = QApplication::activeModalWidget();
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { static_cast<QDialog*>(dlg)->accept(); });
+            auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("menusTree"));
+            QVERIFY(tree);
+            QTreeWidgetItem* item = nullptr;
+            for (QTreeWidgetItemIterator it(tree); *it && !item; ++it)
+                if ((*it)->data(0, Qt::UserRole).toInt() >= 0 && !(*it)->childCount() && (*it)->parent()) item = *it;
+            QVERIFY(item);
+            tree->scrollToItem(item);
+            tree->editItem(item, 2);
+            auto* list = tree->findChild<QComboBox*>(QStringLiteral("menuColorList"));
+            QVERIFY(list);
+            for (int i = 0; i < list->count(); ++i) {
+                names << list->itemText(i);
+                swatches += i > 1 && !list->itemIcon(i).isNull();
+            }
+            item->setText(2, QStringLiteral("Indigo"));
+        });
+        w.command(QStringLiteral("edit.menus"))->trigger();
+        QCOMPARE(names.size(), 13); // Aucune, un trait, les onze couleurs
+        QCOMPARE(names.mid(2), QStringList({QStringLiteral("Rouge"), QStringLiteral("Orange"), QStringLiteral("Jaune"), QStringLiteral("Vert"), QStringLiteral("Vert d'eau"),
+                                            QStringLiteral("Bleu"), QStringLiteral("Indigo"), QStringLiteral("Magenta"), QStringLiteral("Fuchsia"), QStringLiteral("Violet"),
+                                            QStringLiteral("Gris")}));
+        QCOMPARE(swatches, 11);
+        const QVariantMap colors = QSettings().value(QStringLiteral("menus/colors")).toMap();
+        QCOMPARE(colors.size(), 1);
+        QCOMPARE(colors.first().toInt(), 9); // le nombre d'une couleur ne dépend pas de sa place dans la liste
+        QCOMPARE(ColorMenu::color(9), QColor(70, 75, 200));
     }
 
     // La fenêtre reste ouverte pendant le travail, retient ses champs, passe de calque en calque avec Entrée et finit sur un

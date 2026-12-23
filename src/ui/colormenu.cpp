@@ -5,6 +5,8 @@
 #include <QPaintEvent>
 #include <QTimer>
 
+#include <iterator>
+
 void ColorMenuBar::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton && event->modifiers().testFlag(Qt::ControlModifier))
@@ -27,14 +29,29 @@ ColorMenu::ColorMenu(const QString& title, QWidget* parent) : QMenu(title, paren
 
 QStringList ColorMenu::colorNames()
 {
-    return {tr("Aucune"), tr("Rouge"), tr("Orange"), tr("Jaune"), tr("Vert"), tr("Bleu"), tr("Violet"), tr("Gris")};
+    return {tr("Aucune"), tr("Rouge"), tr("Orange"), tr("Jaune"), tr("Vert"), tr("Bleu"), tr("Violet"), tr("Gris"),
+            tr("Vert d'eau"), tr("Indigo"), tr("Magenta"), tr("Fuchsia")};
 }
 
 QColor ColorMenu::color(int index)
 {
     static const QColor colors[] = {QColor(), QColor(0xe0, 0x4a, 0x4a), QColor(0xe8, 0x8a, 0x2e), QColor(0xe6, 0xcc, 0x3a),
-                                    QColor(0x5c, 0xb8, 0x5c), QColor(0x4a, 0x86, 0xd8), QColor(0x9c, 0x6a, 0xd0), QColor(0x8c, 0x8c, 0x8c)};
-    return index > 0 && index < 8 ? colors[index] : QColor();
+                                    QColor(0x5c, 0xb8, 0x5c), QColor(0x4a, 0x86, 0xd8), QColor(0x9c, 0x6a, 0xd0), QColor(0x8c, 0x8c, 0x8c),
+                                    QColor(0x3c, 0xaa, 0xa0), QColor(0x46, 0x4b, 0xc8), QColor(0xc8, 0x3c, 0x7d), QColor(0xb4, 0x3c, 0xb4)};
+    return index > 0 && index < static_cast<int>(std::size(colors)) ? colors[index] : QColor();
+}
+
+QColor ColorMenu::swatch(int index)
+{
+    static const QColor colors[] = {QColor(), QColor(243, 197, 198), QColor(243, 223, 197), QColor(237, 243, 197), QColor(198, 243, 197), QColor(197, 217, 243),
+                                    QColor(218, 197, 243), QColor(221, 221, 221), QColor(205, 255, 252), QColor(183, 185, 247), QColor(233, 161, 193), QColor(221, 172, 221)};
+    return index > 0 && index < static_cast<int>(std::size(colors)) ? colors[index] : QColor();
+}
+
+const QList<int>& ColorMenu::colorOrder()
+{
+    static const QList<int> order{0, 1, 2, 3, 4, 8, 5, 9, 10, 11, 6, 7};
+    return order;
 }
 
 void ColorMenu::prepare()
