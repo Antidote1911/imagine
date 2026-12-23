@@ -64146,7 +64146,7 @@ private slots:
             const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
             auto* language = dlg->findChild<QComboBox*>(QStringLiteral("prefsLanguage"));
             QVERIFY(language && language->isEnabled() && language->isVisible());
-            QCOMPARE(language->count(), 2);
+            QCOMPARE(language->count(), 35);
             language->setCurrentIndex(language->findData(QStringLiteral("en")));
             done = true;
             dlg->accept();
@@ -64157,6 +64157,85 @@ private slots:
         QCOMPARE(i18n::savedLanguage(), QStringLiteral("en"));
         QCOMPARE(i18n::language(), QStringLiteral("fr")); // au prochain lancement seulement
         QSettings().remove(QStringLiteral("prefs"));
+    }
+
+    // Les langues de PhotoCraft : catalogues tirés de l'anglais, qui reste affiché quand une traduction manque
+    void catalogLanguages()
+    {
+        const auto restore = qScopeGuard([] { i18n::setLanguage(QStringLiteral("fr")); });
+        const auto& all = i18n::languages();
+        QCOMPARE(int(all.size()), 35);
+        QCOMPARE(all.front().code, QStringLiteral("en"));
+        QStringList names;
+        for (const auto& l : all) names << l.name;
+        QVERIFY(names.indexOf(QStringLiteral("Bosanski")) < names.indexOf(QStringLiteral("Čeština")) &&
+                names.indexOf(QStringLiteral("Čeština")) < names.indexOf(QStringLiteral("Dansk")));
+        // Étiquettes du système
+        for (const auto& [tag, code] : {std::pair{"de_AT.UTF-8", "de"}, {"zh-TW", "zh-hant"}, {"zh_CN.UTF-8", "zh-hans"}, {"zh-Hant-HK", "zh-hant"},
+                                        {"zh-Hans-TW", "zh-hans"}, {"pt-PT", "pt-br"}, {"sr_RS@latin", "sr-latn"}, {"nn-NO", "nb"}, {"iw", "he"},
+                                        {"fr-CA", "fr"}, {"C", "en"}, {"POSIX", "en"}, {"eo", ""}, {"", ""}})
+            QCOMPARE(i18n::fromTag(QLatin1String(tag)), QLatin1String(code));
+        static const QRegularExpression place(QStringLiteral("%L?\\d+"));
+        const auto places = [](const QString& text) {
+            QStringList found;
+            for (auto it = place.globalMatch(text); it.hasNext();) found << it.next().captured();
+            found.sort();
+            return found;
+        };
+        for (const auto& l : all) {
+            QCOMPARE(i18n::locale(l.code).zeroDigit(), QStringLiteral("0"));
+            if (l.code == QLatin1String("en") || l.code == QLatin1String("fr")) continue;
+            // Chaque ligne : deux colonnes, les mêmes repères %1, %2… des deux côtés
+            QFile f(QStringLiteral(":/languages/%1.tsv").arg(l.code));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            for (const QString& line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QStringList cells = line.split(QLatin1Char('\t'));
+                QVERIFY2(cells.size() == 2 && !cells[1].isEmpty() && (places(cells[0]).isEmpty() || places(cells[0]) == places(cells[1])) // « 50% » s'écrit « %50 » en turc
+                         , qPrintable(l.code + QStringLiteral(" : ") + line));
+            }
+        }
+
+        i18n::CatalogTranslator german(QStringLiteral("de"));
+        QCOMPARE(german.translate("Preferences", "Langue de l'interface :", nullptr, -1), QStringLiteral("UI Language:")); // sans traduction : l'anglais
+        QCOMPARE(german.translate("ads::CDockWidgetTab", "Close", nullptr, -1), QStringLiteral("Schließen"));
+        QVERIFY(german.translate("QPlatformTheme", "Cancel", nullptr, -1).isEmpty()); // au traducteur de Qt
+
+        // Menus, touches d'accès aux commandes et capture
+        i18n::setLanguage(QStringLiteral("de"));
+        QCoreApplication::installTranslator(&german);
+        {
+            MainWindow w;
+            w.resize(1400, 900);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            QCOMPARE(w.command(QStringLiteral("file.new"))->text(), QStringLiteral("Neu…"));
+            QCOMPARE(w.menuBar()->actions().value(0)->text(), QStringLiteral("Datei"));
+            QVERIFY(w.newDocument(300, 200, true));
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) w.grab().save(dir + QStringLiteral("/langue-allemand.png"));
+        }
+        QCoreApplication::removeTranslator(&german);
+        i18n::CatalogTranslator hebrew(QStringLiteral("he"));
+        i18n::setLanguage(QStringLiteral("he"));
+        QCoreApplication::installTranslator(&hebrew);
+        QGuiApplication::setLayoutDirection(i18n::locale(QStringLiteral("he")).textDirection());
+        {
+            const auto ltr = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
+            QCOMPARE(QGuiApplication::layoutDirection(), Qt::RightToLeft);
+            MainWindow w;
+            w.resize(1400, 900);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(300, 200, true);
+            // Tous les menus tiennent dans la barre, le premier à droite ; les outils sont à droite, les panneaux à gauche
+            const auto menus = w.menuBar()->actions();
+            QTRY_VERIFY(w.menuBar()->rect().contains(w.menuBar()->actionGeometry(menus.last())));
+            QVERIFY(w.menuBar()->actionGeometry(menus.first()).x() > w.menuBar()->actionGeometry(menus.last()).x());
+            QVERIFY(w.findChild<ToolBox*>()->mapTo(&w, QPoint()).x() > w.width() / 2);
+            // Le dessin ne se retourne pas : la gauche du document reste à gauche
+            QVERIFY(canvas->fromDoc({300, 0}).x() > canvas->fromDoc({0, 0}).x());
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) w.grab().save(dir + QStringLiteral("/langue-hebreu.png"));
+        }
+        QCoreApplication::removeTranslator(&hebrew);
     }
 
     // Edition › Personnaliser les formats de fichier de la boîte Enregistrer (PhotoCraft #18241)

@@ -42,6 +42,9 @@ est produit) — tiré du catalogue des menus de PhotoCraft (https://github.com/
 MIT OR Apache-2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors ; les textes de
 licence sont les mêmes que LICENSE-MIT et LICENSE-APACHE.
 
+Langues de l'interface (translations/languages) — tirées de craft-i18n (https://github.com/storytold/craft-i18n),
+MIT OR Apache-2.0, Copyright (c) 2026 ArtCraft Team and the craft-i18n contributors ; mêmes textes de licence.
+
 Qt Advanced Docking System v5.1.1 (https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System),
 téléchargé à la construction et modifié par cmake/patch-qtads.cmake — LGPL 2.1. Il est lié
 statiquement ; les sources d'Imagine et le correctif sont publiés, ce qui permet de refaire l'édition

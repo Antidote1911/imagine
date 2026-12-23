@@ -33,7 +33,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and typed text. Nothing is sent automatically. Exiting normally or turning off diagnostics clears the
   current log. You can review or delete any of the ten most recent reports.
 - Interface laid out like Photoshop: options bar, toolbar (all 72 PhotoCraft tools, all working), complete
-  menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
+  menus in English, French or 33 partly translated languages (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel; a panel dragged onto an icon column docks there; the double arrow at
   the top of a column collapses it to icons or expands it); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image

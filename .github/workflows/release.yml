@@ -105,7 +105,7 @@ jobs:
           WDQ="$(find /ucrt64/bin /ucrt64/share/qt6 -iname 'windeployqt*.exe' 2>/dev/null | head -n 1 || true)"
           echo "windeployqt : $WDQ"
           [ -n "$WDQ" ]
-          "$WDQ" --release --no-compiler-runtime --translations fr,en "$APP/imagine.exe"
+          "$WDQ" --release --no-compiler-runtime --translations fr,en,ar,cs,da,de,es,fi,he,hu,it,ja,ka,ko,nl,pl,pt_BR,ru,sv,tr,uk,zh_CN,zh_TW "$APP/imagine.exe"
           if compgen -G "/ucrt64/lib/libheif/*.dll" >/dev/null; then
             mkdir -p "$APP/libheif"
             cp /ucrt64/lib/libheif/*.dll "$APP/libheif/"

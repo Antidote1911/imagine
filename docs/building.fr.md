@@ -161,6 +161,15 @@ Après un changement des textes de l'interface, lancer cette commande puis rempl
 lupdate -source-language fr_FR -locations none -no-obsolete src -ts translations/imagine_en.ts
 ```
 
+Les 33 autres langues viennent des catalogues de PhotoCraft ([craft-i18n](https://github.com/storytold/craft-i18n)). Dans
+`translations/languages`, elles associent aux textes anglais d'Imagine leur traduction ; un texte sans traduction reste en
+anglais. Avec un clone de craft-i18n à la révision que donne `craft-i18n.rev` dans PhotoCraft, les refaire après un
+changement du fichier anglais ou des menus :
+
+```sh
+python3 tools/gen_languages.py ../craft-i18n
+```
+
 ## Modules externes
 
 L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md).

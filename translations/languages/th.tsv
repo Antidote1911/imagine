@@ -1,0 +1,2725 @@
+@name	ไทย
+ Vector Mask	มาสก์เวกเตอร์
+ copy	คัดลอก
+ files	ไฟล์
+ pixels	พิกเซล
+%1 (%2)	%1 (%2)
+%1 (was %2)	%1 (เป็น %2)
+%1 px x %2 px (%3 ppi)	%1 พิกเซล x %2 พิกเซล (%3 ppi)
+%1%	%1%
+&Preview	ดูตัวอย่าง
+(No neutral color exists for %1 mode.)	(ไม่มีสีที่เป็นกลางสำหรับโหมด %1)
+100%	100%
+101 by 101 Average	เฉลี่ย 101 x 101
+11 by 11 Average	เฉลี่ย 11 x 11
+16 Bits/Channel	16 บิต/ช่อง
+16 bits/channel	16 บิต/ช่อง
+180°	180°
+2-up Horizontal	แนวนอน 2 อัพ
+2-up Vertical	แนวตั้ง 2 ขึ้นไป
+200%	200%
+24 bits/pixel	24 บิต/พิกเซล
+3 by 3 Average	เฉลี่ย 3 x 3
+3 x 3	3x3
+3-up Horizontal	แนวนอน 3 อัพ
+3-up Stacked	3-up ซ้อนกัน
+3-up Vertical	แนวตั้ง 3 ขึ้นไป
+31 by 31 Average	31 x 31 เฉลี่ย
+32 Bits/Channel	32 บิต/ช่อง
+32 bits/pixel	32 บิต/พิกเซล
+32-bit Preview Options	ตัวเลือกการแสดงตัวอย่าง 32 บิต
+32-bit Preview Options…	ตัวเลือกการแสดงตัวอย่าง 32 บิต…
+4 x 4	4x4
+4-Up	4 อัพ
+4-up	4 อัพ
+5 by 5 Average	เฉลี่ย 5 x 5
+5 x 5	5x5
+50% Gray	50% สีเทา
+50% Threshold	เกณฑ์ 50%
+50% gray	50% สีเทา
+51 by 51 Average	51 x 51 เฉลี่ย
+6-up	6 อัพ
+8 Bit	8 บิต
+8 Bits/Channel	8 บิต/ช่อง
+8 bits/channel	8 บิต/ช่อง
+90° Clockwise	90° ตามเข็มนาฬิกา
+90° Counter Clockwise	90° ทวนเข็มนาฬิกา
+A:	ตอบ:
+AI Integrations	บูรณาการ AI
+AI Integrations…	การบูรณาการ AI…
+Absolute	แน่นอน
+Absolute Colorimetric	การวัดสีแบบสัมบูรณ์
+Accented Edges	ขอบเน้น
+Action	การดำเนินการ
+Action:	การดำเนินการ:
+Actions	การดำเนินการ
+Actual Color	สีจริง
+Adaptive	ปรับตัว
+Adaptive Wide Angle	มุมกว้างแบบปรับได้
+Adaptive Wide Angle…	มุมกว้างแบบปรับได้…
+Add	เพิ่ม
+Add Anchor Point Tool	เพิ่มเครื่องมือจุดยึด
+Add Layer Above to Selection	เพิ่มเลเยอร์ด้านบนให้กับส่วนที่เลือก
+Add Layer Below to Selection	เพิ่มเลเยอร์ด้านล่างลงในส่วนที่เลือก
+Add Layer Mask	เพิ่มเลเยอร์มาสก์
+Add Mask to Selection	เพิ่มมาสก์ลงในส่วนที่เลือก
+Add New Artboard	เพิ่มอาร์ตบอร์ดใหม่
+Add Noise	เพิ่มเสียงรบกวน
+Add Noise…	เพิ่มเสียงรบกวน…
+Add Open Files	เพิ่มไฟล์เปิด
+Add Shortcut	เพิ่มทางลัด
+Add Vector Mask	เพิ่มเวกเตอร์มาสก์
+Add a layer style	เพิ่มสไตล์เลเยอร์
+Add an Adjustment	เพิ่มการปรับ
+Add layer mask	เพิ่มเลเยอร์มาสก์
+Add space after paragraph	เพิ่มช่องว่างหลังย่อหน้า
+Add space before paragraph	เพิ่มช่องว่างก่อนย่อหน้า
+Add to Dictionary	เพิ่มลงในพจนานุกรม
+Add to Sample	เพิ่มลงในตัวอย่าง
+Add to Swatches	เพิ่มลงในสวอตช์
+Add “copy” to Copied Layers and Groups	เพิ่ม "คัดลอก" ลงในเลเยอร์และกลุ่มที่คัดลอก
+Adjust Interval for Loops	ปรับช่วงเวลาสำหรับลูป
+Adjust for Zoom	ปรับเพื่อซูม
+Adjustment	การปรับ
+Adjustment preview	ดูตัวอย่างการปรับ
+Adjustment:	การปรับ:
+Adjustments	การปรับแต่ง
+Adobe	อะโดบี
+Advanced	ขั้นสูง
+Advanced Blending	การผสมขั้นสูง
+Advanced Controls	การควบคุมขั้นสูง
+After	หลังจากนั้น
+Again	อีกครั้ง
+Align	จัดตำแหน่ง
+Align Horizontal Centers	จัดกึ่งกลางแนวนอน
+Align Left Edges	จัดแนวขอบด้านซ้าย
+Align Right Edges	จัดขอบด้านขวา
+Align and Distribute	จัดตำแหน่งและกระจาย
+Align horizontal centers	จัดกึ่งกลางแนวนอน
+Align left edges	จัดแนวขอบด้านซ้าย
+Align right edges	จัดขอบด้านขวา
+Align with Layer	จัดแนวกับเลเยอร์
+Align:	จัดตำแหน่ง:
+Aligned	จัดตำแหน่ง
+Alignment:	การจัดตำแหน่ง:
+All	ทั้งหมด
+All Caps	ตัวพิมพ์ใหญ่ทั้งหมด
+All Layers	ทุกเลเยอร์
+All Slices	ชิ้นทั้งหมด
+All User Slices	ส่วนผู้ใช้ทั้งหมด
+Allow Continue	อนุญาตให้ดำเนินการต่อ
+Allow Non-Linear History	อนุญาตประวัติที่ไม่ใช่เชิงเส้น
+Alpha	อัลฟ่า
+Alt	Alt
+Altitude:	ระดับความสูง:
+Always	เสมอ
+Always Create Smart Objects when Placing	สร้างวัตถุอัจฉริยะเสมอเมื่อวาง
+Always Show Overlay	แสดงภาพซ้อนทับเสมอ
+Always use Pressure for Opacity	ใช้แรงกดเพื่อความทึบเสมอ
+Always use Pressure for Size	ใช้แรงกดเพื่อขนาดเสมอ
+Ambience:	บรรยากาศ:
+Amount	จำนวน
+Amount:	จำนวน:
+Analysis	การวิเคราะห์
+Anamorphic 2:1 (2)	อนามอร์ฟิก 2:1 (2)
+Anchor:	สมอ:
+Android 1080p	แอนดรอยด์ 1080p
+Angle	มุม
+Angle Gradient	การไล่ระดับมุม
+Angle Jitter	มุมกระวนกระวายใจ
+Angle:	มุม:
+Angled Strokes	จังหวะมุม
+Animated Zoom	ซูมภาพเคลื่อนไหว
+Anisotropic	แอนไอโซทรอปิก
+Anti-Alias	ต่อต้านนามแฝง
+Anti-alias	ต่อต้านนามแฝง
+Appearance	ลักษณะที่ปรากฏ
+Appearance (Layer Style)	ลักษณะที่ปรากฏ (สไตล์เลเยอร์)
+Apply	นำไปใช้
+Apply Data Set	ใช้ชุดข้อมูล
+Apply Data Set…	ใช้ชุดข้อมูล…
+Apply Image	ใช้ภาพ
+Apply Image…	ใช้ภาพ…
+Apply Layer Comp	ใช้เลเยอร์คอมพ์
+Apply Layer Mask	ใช้เลเยอร์มาสก์
+Apply Per Tip	ใช้ต่อเคล็ดลับ
+Arbitrary…	กำหนดเอง…
+Arc	อาร์ค
+Arc Lower	อาร์คล่าง
+Arc Upper	อาร์คตอนบน
+Arch	อาร์ค
+Area	พื้นที่
+Area:	พื้นที่:
+Around Center	รอบศูนย์
+Arrange	จัดเรียง
+Arrows	ลูกศร
+Art History Brush	แปรงประวัติศาสตร์ศิลปะ
+Art History Brush Tool	เครื่องมือแปรงประวัติศาสตร์ศิลปะ
+Artboard	อาร์ตบอร์ด
+Artboard Background Color	สีพื้นหลังอาร์ตบอร์ด
+Artboard Guides	คำแนะนำอาร์ตบอร์ด
+Artboard Tool	เครื่องมืออาร์ตบอร์ด
+Artboard from Group	อาร์ตบอร์ดจากกลุ่ม
+Artboard from Layers	อาร์ตบอร์ดจากเลเยอร์
+Artboard from Layers…	อาร์ตบอร์ดจากเลเยอร์…
+Artboard:	อาร์ตบอร์ด:
+Artboards	อาร์ตบอร์ด
+Artboards to Files	อาร์ตบอร์ดเป็นไฟล์
+Artboards to Files…	อาร์ตบอร์ดเป็นไฟล์…
+Artboards to PDF	อาร์ตบอร์ดเป็น PDF
+Artboards to PDF…	อาร์ตบอร์ดเป็น PDF…
+Artboard…	อาร์ตบอร์ด…
+Artistic	เชิงศิลปะ
+Ask	ถาม
+Ask When Pasting	ถามเมื่อวาง
+Assign Profile	กำหนดโปรไฟล์
+Assign Profile…	กำหนดโปรไฟล์…
+Assign working space	กำหนดพื้นที่ทำงาน
+Attempt to Automatically Align Source Images	พยายามจัดแนวภาพต้นฉบับโดยอัตโนมัติ
+Author	ผู้เขียน
+Author Title:	ชื่อผู้แต่ง:
+Author:	ผู้เขียน:
+Auto	อัตโนมัติ
+Auto Add/Delete	เพิ่ม/ลบอัตโนมัติ
+Auto Adjust Opacity	ปรับความทึบอัตโนมัติ
+Auto Center Preview	ดูตัวอย่างศูนย์อัตโนมัติ
+Auto Color	สีอัตโนมัติ
+Auto Contrast	คอนทราสต์อัตโนมัติ
+Auto Erase	ลบอัตโนมัติ
+Auto Hide	ซ่อนอัตโนมัติ
+Auto Show Overlay	การแสดงภาพซ้อนทับอัตโนมัติ
+Auto Tone	โทนอัตโนมัติ
+Auto-Align Layers	จัดตำแหน่งเลเยอร์อัตโนมัติ
+Auto-Align Layers…	ปรับแนวเลเยอร์อัตโนมัติ…
+Auto-Blend Layers	ผสมผสานเลเยอร์อัตโนมัติ
+Auto-Blend Layers…	ผสมผสานเลเยอร์อัตโนมัติ…
+Auto-Select:	เลือกอัตโนมัติ:
+Automate	อัตโนมัติ
+Automatic	อัตโนมัติ
+Automatic paragraph direction	ทิศทางของย่อหน้าอัตโนมัติ
+Automatically Create First Snapshot	สร้างสแนปชอตแรกโดยอัตโนมัติ
+Automatically Create New Snapshot When Saving	สร้างสแนปชอตใหม่โดยอัตโนมัติเมื่อบันทึก
+Average	เฉลี่ย
+Background	พื้นหลัง
+Background (default)	พื้นหลัง (ค่าเริ่มต้น)
+Background Color	สีพื้นหลัง
+Background Contents	เนื้อหาพื้นหลัง
+Background Eraser Tool	เครื่องมือยางลบพื้นหลัง
+Background Level	ระดับพื้นหลัง
+Background from Layer	พื้นหลังจากเลเยอร์
+Background...	พื้นหลัง…
+Background:	พื้นหลัง:
+Balance	ยอดคงเหลือ
+Bas Relief	บาสรีลีฟ
+Base Tree Type:	ประเภทฐานต้นไม้:
+Based On	ขึ้นอยู่กับ
+Baseline	พื้นฐาน
+Baseline ("Standard")	พื้นฐาน ("มาตรฐาน")
+Baseline Optimized	ปรับให้เหมาะสมพื้นฐานแล้ว
+Baseline Shift:	การเปลี่ยนแปลงพื้นฐาน:
+Basic	ขั้นพื้นฐาน
+Basic Latin	ภาษาละตินขั้นพื้นฐาน
+Batch	แบทช์
+Batch…	แบทช์…
+Beep When Done	ส่งเสียงบี๊บเมื่อเสร็จแล้ว
+Before	ก่อน
+Begin recording	เริ่มการบันทึก
+Behind	ด้านหลัง
+Bend:	โค้งงอ:
+Best	ดีที่สุด
+Bevel	เบเวล
+Bicubic	ไบคิวบิค
+Bicubic (smooth gradients)	Bicubic (การไล่ระดับสีเรียบ)
+Bicubic Automatic	ไบคิวบิกอัตโนมัติ
+Bicubic Sharper	เครื่องลับ Bicubic
+Bicubic Sharper (reduction)	เครื่องลับ Bicubic (ลด)
+Bicubic Smoother	Bicubic เรียบเนียนยิ่งขึ้น
+Bicubic Smoother (enlargement)	Bicubic Smoother (ขยาย)
+Bilinear	ไบลิเนียร์
+Bit Depth:	ความลึกบิต:
+Bit depth	ความลึกบิต
+Bitmap	บิตแมป
+Black	ดำ
+Black Clip:	คลิปดำ:
+Black Intensity	ความเข้มของสีดำ
+Black Matte	สีดำด้าน
+Black Point Compensation	การชดเชยจุดดำ
+Black, White	ดำขาว
+Black:	ดำ:
+Blacks	คนผิวดำ
+Blade Curvature:	ความโค้งของใบมีด:
+Blast	ระเบิด
+Bleach Bypass	สารฟอกขาวบายพาส
+Blend	ผสมผสาน
+Blend Clipped Layers as Group	ผสมผสานเลเยอร์ที่ตัดเป็นกลุ่ม
+Blend If	ผสมผสานถ้า
+Blend If:	ผสมผสานหาก:
+Blend Interior Effects as Group	ผสมผสานเอฟเฟกต์ภายในเป็นกลุ่ม
+Blend Mode	โหมดผสมผสาน
+Blend Mode:	โหมดผสมผสาน:
+Blending	การผสม
+Blending Mode	โหมดการผสม
+Blending Options	ตัวเลือกการผสม
+Blending Options (%1)	ตัวเลือกการผสม (%1)
+Blending Options…	ตัวเลือกการผสม…
+Blending mode	โหมดการผสม
+Blending:	การผสม:
+Block	บล็อก
+Blocks	บล็อก
+Blue	สีฟ้า
+Blue:	สีฟ้า:
+Blues	บลูส์
+Blues:	บลูส์:
+Blur	เบลอ
+Blur Angle:	มุมเบลอ:
+Blur Gallery	แกลเลอรี่เบลอ
+Blur More	เบลอมากขึ้น
+Blur Tool	เครื่องมือเบลอ
+Blur:	เบลอ:
+Bold	ตัวหนา
+Border	ชายแดน
+Border Thickness	ความหนาของเส้นขอบ
+Border...	ขอบ…
+Border…	ขอบ…
+Both	ทั้งสองอย่าง
+Both Axes	ขวานทั้งสอง
+Bottom	ก้น
+Bottom Edges	ขอบล่าง
+Bottom Left	ล่างซ้าย
+Bottom Right	ล่างขวา
+Box Blur	กล่องเบลอ
+Box Blur…	กล่องเบลอ…
+Branches Height:	ความสูงของสาขา:
+Branches Thickness:	ความหนาของสาขา:
+Brick	อิฐ
+Brightness	ความสว่าง
+Brightness Cube	ลูกบาศก์ความสว่าง
+Brightness Jitter	ความสว่างกระวนกระวายใจ
+Brightness/Contrast	ความสว่าง/คอนทราสต์
+Brightness/Contrast…	ความสว่าง/คอนทราสต์…
+Brightness:	ความสว่าง:
+Bring Forward	นำไปข้างหน้า
+Bring to Front	นำมาไว้ข้างหน้า
+Bristle Detail:	รายละเอียดขนแปรง:
+Browse	เรียกดู
+Browse…	เรียกดู…
+Brush	แปรง
+Brush Pose	แปรงโพสท่า
+Brush Preview	ดูตัวอย่างแปรง
+Brush Projection	การฉายภาพด้วยแปรง
+Brush Settings	การตั้งค่าแปรง
+Brush Size	ขนาดแปรง
+Brush Strokes	แปรงจังหวะ
+Brush Tip Shape	รูปร่างปลายแปรง
+Brush Tool	เครื่องมือแปรง
+Brush Tool Options	ตัวเลือกเครื่องมือแปรง
+Brush Type	ประเภทแปรง
+Brush preset options	ตัวเลือกพรีเซ็ตแปรง
+Brushes	แปรง
+Bulge	นูน
+Bundle Arrow-Key Nudges	มัดปุ่มลูกศรแบบมัด
+Burlap	ผ้ากระสอบ
+Burn Tool	เครื่องมือเบิร์น
+Button Mode	โหมดปุ่ม
+CMYK	ซีเอ็มวายเค
+CMYK Color	สี CMYK
+CMYK Sliders	แถบเลื่อน CMYK
+CMYK Spectrum	สเปกตรัม CMYK
+CMYK:	สี CMYK:
+Cache Level:	ระดับแคช:
+Cache Levels:	ระดับแคช:
+Cache Tile Size:	ขนาดไทล์แคช:
+Calculations	การคำนวณ
+Calculations…	การคำนวณ…
+Calibration	การสอบเทียบ
+Camera Data	ข้อมูลกล้อง
+Camera Make	ยี่ห้อกล้อง
+Camera Model	รุ่นกล้อง
+Cancel	ยกเลิก
+Cancel Transform	ยกเลิกการแปลง
+Cancel transform (Esc)	ยกเลิกการแปลง (Esc)
+Canvas	ผ้าใบ
+Canvas Extension Color:	สีส่วนขยายของผ้าใบ:
+Canvas Guides	คู่มือผ้าใบ
+Canvas Size	ขนาดผ้าใบ
+Canvas Size…	ขนาดผ้าใบ…
+Caps:	หมวก:
+Capture	จับภาพ
+Capture Brush Size in Preset	จับขนาดแปรงในการตั้งค่าล่วงหน้า
+Cascade	น้ำตก
+Catch-up on Stroke End	ติดตามเรื่อง Stroke End
+Cell Size	ขนาดเซลล์
+Cell Size:	ขนาดเซลล์:
+Center	ศูนย์
+Center Columns	คอลัมน์กลาง
+Center Crop Marks	เครื่องหมายครอบตัดตรงกลาง
+Center text	ข้อความตรงกลาง
+Centimeters	เซนติเมตร
+Chalk Area	พื้นที่ชอล์ก
+Change	เปลี่ยน
+Change All	เปลี่ยนทั้งหมด
+Change To:	เปลี่ยนเป็น:
+Channel Mixer	มิกเซอร์ช่อง
+Channel Mixer…	ผสมช่องสัญญาณ…
+Channel:	ช่องทาง:
+Channels	ช่อง
+Channels:	ช่องทาง:
+Character	ตัวละคร
+Character Panel	แผงตัวละคร
+Character Styles	ลักษณะตัวละคร
+Character Styles Panel	แผงสไตล์ตัวละคร
+Charcoal	ถ่าน
+Charcoal Area	พื้นที่ถ่าน
+Charcoal Thickness	ความหนาของถ่าน
+Check All Layers	ตรวจสอบทุกเลเยอร์
+Check Spelling	ตรวจสอบการสะกด
+Check Spelling…	ตรวจสอบการสะกด…
+Check for Updates…	ตรวจสอบการอัปเดต…
+Checkerboard	กระดานหมากรุก
+Chisel Hard	สิ่วฮาร์ด
+Chisel Soft	สิ่วซอฟท์
+Choke:	สำลัก:
+Choose stack mode:	เลือกโหมดสแต็ก:
+Choose...	เลือก…
+Choose…	เลือก…
+Chrome	โครเมียม
+Circle	วงกลม
+Circularity	ความเป็นวงกลม
+Clarity	ความชัดเจน
+Classic	คลาสสิค
+Cleanliness:	ความสะอาด:
+Clear	ล้าง
+Clear All	ล้างทั้งหมด
+Clear Amount	ล้างจำนวนเงิน
+Clear Brush Controls	ล้างการควบคุมแปรง
+Clear Canvas Guides	คำแนะนำผ้าใบที่ชัดเจน
+Clear Existing Guides	ล้างคำแนะนำที่มีอยู่
+Clear Guides	ล้างคำแนะนำ
+Clear History	ล้างประวัติ
+Clear Layer Style	ล้างสไตล์เลเยอร์
+Clear Override	ล้างการแทนที่
+Clear Samples	ล้างตัวอย่าง
+Clear Selected Artboard Guides	ล้างคำแนะนำ Artboard ที่เลือก
+Clear Selected Guides	ล้างคำแนะนำที่เลือก
+Clear Selection	ล้างการเลือก
+Clear Slices	ล้างชิ้น
+Clear Smart Filters	ล้างฟิลเตอร์อัจฉริยะ
+Click to edit the gradient	คลิกเพื่อแก้ไขการไล่ระดับสี
+Clip Thumbnails to Layer Bounds	คลิปรูปขนาดย่อไปที่ Layer Bounds
+Clipboard	คลิปบอร์ด
+Clipped	ตัดแล้ว
+Clipping Path	เส้นทางการตัด
+Clipping Path…	เส้นทางการตัด…
+Clone Source	แหล่งที่มาของโคลน
+Clone Stamp	โคลนแสตมป์
+Clone Stamp Tool	เครื่องมือแสตมป์โคลน
+Close	ปิด
+Close All	ปิดทั้งหมด
+Close Others	ปิดเอกสารอื่น
+Close Tab Group	ปิดกลุ่มแท็บ
+Clouds	เมฆ
+Clumped	รวมตัวกันเป็นก้อน
+Coarse Dots	จุดหยาบ
+Collapse All Groups	ยุบกลุ่มทั้งหมด
+Color	สี
+Color Adaptation	การปรับสี
+Color Adaptation:	การปรับสี:
+Color Aware	การรับรู้สี
+Color Balance	ความสมดุลของสี
+Color Balance…	สมดุลสี…
+Color Burn	ทับสี
+Color Burn (Paint.NET)	เบิร์นสี (Paint.NET)
+Color Decontaminate	ฆ่าเชื้อสี
+Color Decontaminate…	ขจัดคราบสี…
+Color Detail	รายละเอียดสี
+Color Dodge	ทับแสงสี
+Color Dodge (Paint.NET)	ดอดจ์สี (Paint.NET)
+Color Dynamics	ไดนามิกของสี
+Color Grading	การจัดระดับสี
+Color Halftone	ฮาล์ฟโทนสี
+Color Halftone…	ฮาล์ฟโทนสี…
+Color Indicates:	สีบ่งบอกถึง:
+Color Lookup	การค้นหาสี
+Color Lookup Tables…	ตารางค้นหาสี…
+Color Lookup…	ค้นหาสี…
+Color Management	การจัดการสี
+Color Management Policies	นโยบายการจัดการสี
+Color Mixer	เครื่องผสมสี
+Color Mode	โหมดสี
+Color Noise Reduction	การลดสัญญาณรบกวนสี
+Color Overlay	การซ้อนทับสี
+Color Overlay…	การซ้อนทับสี…
+Color Picker	ตัวเลือกสี
+Color Picker (Background Color)	เครื่องมือเลือกสี (สีพื้นหลัง)
+Color Picker (Crop Shield Color)	ตัวเลือกสี (สีโล่ครอบตัด)
+Color Picker (Fill Color)	เครื่องมือเลือกสี (เติมสี)
+Color Picker (Foreground Color)	เครื่องมือเลือกสี (สีพื้นหน้า)
+Color Picker (Solid Color)	เครื่องมือเลือกสี (สีทึบ)
+Color Picker (Stroke Color)	เครื่องมือเลือกสี (สีเส้น)
+Color Picker (Text Color)	เครื่องมือเลือกสี (สีข้อความ)
+Color Picker:	ตัวเลือกสี:
+Color Priority	ลำดับความสำคัญของสี
+Color Profile	โปรไฟล์สี
+Color Profile:	โปรไฟล์สี:
+Color Range	ช่วงสี
+Color Range…	ช่วงสี…
+Color Replacement Tool	เครื่องมือเปลี่ยนสี
+Color Sampler Tool	เครื่องมือเก็บตัวอย่างสี
+Color Settings…	การตั้งค่าสี…
+Color Space	พื้นที่สี
+Color Table	ตารางสี
+Color Table:	ตารางสี:
+Color Table…	ตารางสี…
+Color Wheel	วงล้อสี
+Color space	พื้นที่สี
+Color...	สี…
+Color:	สี:
+Colored Pencil	ดินสอสี
+Colors	สี
+Colors:	สี:
+Color…	สี…
+Columns	คอลัมน์
+Columns:	คอลัมน์:
+Combine Shapes	รวมรูปร่าง
+Command	คำสั่ง
+Commit Transform	ยอมรับการเปลี่ยนแปลง
+Compatibility:	ความเข้ากันได้:
+Concise	กระชับ
+Conditional Mode Change	การเปลี่ยนแปลงโหมดตามเงื่อนไข
+Conditional Mode Change…	การเปลี่ยนโหมดตามเงื่อนไข…
+Cone	กรวย
+Cone - Inverted	กรวย - คว่ำ
+Cone:	กรวย:
+Conform	สอดคล้อง
+Consolidate All to Tabs	รวมทั้งหมดไว้ในแท็บ
+Constant:	ค่าคงที่:
+Constrain Proportions	จำกัดสัดส่วน
+Constraints (%1)	ข้อจำกัด (%1)
+Contact Sheet II	เอกสารการติดต่อ II
+Contact Sheet II…	เอกสารการติดต่อ II…
+Content-Aware	การรับรู้เนื้อหา
+Content-Aware Fill	การเติมการรับรู้เนื้อหา
+Content-Aware Fill…	เติมอย่างชาญฉลาด…
+Content-Aware Move	การเคลื่อนไหวแบบรับรู้เนื้อหา
+Content-Aware Move Tool	เครื่องมือย้ายเนื้อหา Aware
+Content-Aware Scale	ปรับขนาดอย่างชาญฉลาด
+Contents:	สารบัญ:
+Contextual Alternates	ทางเลือกตามบริบท
+Contiguous	ติดกัน
+Continue	ดำเนินการต่อ
+Contour	คอนทัวร์
+Contour:	คอนทัวร์:
+Contract	สัญญา
+Contract…	หด…
+Contrast	คอนทราสต์
+Contrast:	คอนทราสต์:
+Contrasty	คอนทราสต์
+Control:	การควบคุม:
+Conté Crayon	คอนเต้ เครยอน
+Convert Point Tool	แปลงเครื่องมือจุด
+Convert for Smart Filters	แปลงสำหรับสมาร์ตฟิลเตอร์
+Convert to Layers	แปลงเป็นเลเยอร์
+Convert to Linked	แปลงเป็นลิงค์
+Convert to Linked…	แปลงเป็นลิงก์…
+Convert to Paragraph Text	แปลงเป็นข้อความย่อหน้า
+Convert to Point Text	แปลงเป็นจุดข้อความ
+Convert to Profile	แปลงเป็นโปรไฟล์
+Convert to Profile…	แปลงเป็นโปรไฟล์…
+Convert to Shape	แปลงเป็นรูปร่าง
+Convert to Smart Object	แปลงเป็นวัตถุอัจฉริยะ
+Convert to sRGB	แปลงเป็น sRGB
+Convert to the working space (%1)	แปลงเป็นพื้นที่ทำงาน (%1)
+Cooling Filter (80)	ฟิลเตอร์ความเย็น (80)
+Cooling Filter (82)	ฟิลเตอร์ความเย็น (82)
+Cooling Filter (LBB)	ฟิลเตอร์ความเย็น (LBB)
+Copies:	สำเนา:
+Copy	คัดลอก
+Copy Color as HTML	คัดลอกสีเป็น HTML
+Copy Color's Hex Code	คัดลอกรหัสเลขฐานสิบหกของสี
+Copy Complete Stroke	คัดลอกจังหวะที่สมบูรณ์
+Copy Fill	คัดลอกเติม
+Copy Layer Style	คัดลอกสไตล์เลเยอร์
+Copy Merged	คัดลอกรวม
+Copy Texture to Other Tools	คัดลอกพื้นผิวไปยังเครื่องมืออื่น ๆ
+Copyright	ลิขสิทธิ์
+Copyright Info URL:	URL ข้อมูลลิขสิทธิ์:
+Copyright Notice:	ประกาศเกี่ยวกับลิขสิทธิ์:
+Copyright Status:	สถานะลิขสิทธิ์:
+Copyright and Contact Info	ลิขสิทธิ์และข้อมูลการติดต่อ
+Copyright:	ลิขสิทธิ์:
+Copyrighted	มีลิขสิทธิ์
+Corner	มุม
+Corner Crop Marks	เครื่องหมายครอบตัดมุม
+Corner Radius	รัศมีมุม
+Corner Radius:	รัศมีมุม:
+Corners:	มุม:
+Correction	การแก้ไข
+Correction:	การแก้ไข:
+Count	นับ
+Count Jitter	นับกระวนกระวายใจ
+Count Tool	เครื่องมือนับ
+Count:	จำนวน:
+Count: %1	นับ: %1
+Cove - Deep	โคฟ - ลึก
+Cove - Shallow	โคฟ - ตื้น
+Crack Brightness	แตกความสว่าง
+Crack Depth	ความลึกของรอยแตก
+Crack Spacing	ระยะห่างของรอยแตก
+Craquelure	คราเกวร์
+Create	สร้าง
+Create Clipping Mask	สร้างมาสก์ตัด
+Create Droplet	สร้างหยด
+Create Droplet…	สร้างหยด…
+Create Ellipse	สร้างวงรี
+Create Layer	สร้างเลเยอร์
+Create New Channel	สร้างช่องใหม่
+Create New Group	สร้างกลุ่มใหม่
+Create New Layer Comp	สร้างคอมพ์เลเยอร์ใหม่
+Create New Tool Preset	สร้างพรีเซ็ตเครื่องมือใหม่
+Create Polygon	สร้างรูปหลายเหลี่ยม
+Create Rectangle	สร้างสี่เหลี่ยมผืนผ้า
+Create Smart Object after Loading Layers	สร้าง Smart Object หลังจากโหลดเลเยอร์
+Create Texture	สร้างพื้นผิว
+Create Triangle	สร้างรูปสามเหลี่ยม
+Create Vector Mask	สร้างมาสก์เวกเตอร์
+Create Warped Text	สร้างข้อความบิดเบี้ยว
+Create Work Path	สร้างเส้นทางการทำงาน
+Create a new group	สร้างกลุ่มใหม่
+Create a new layer	สร้างเลเยอร์ใหม่
+Create new action	สร้างการกระทำใหม่
+Create new fill or adjustment layer	สร้างเลเยอร์การเติมหรือการปรับใหม่
+Create new group	สร้างกลุ่มใหม่
+Create new layer	สร้างเลเยอร์ใหม่
+Create new path	สร้างเส้นทางใหม่
+Create new set	สร้างชุดใหม่
+Create new snapshot	สร้างสแนปชอตใหม่
+Create new swatch	สร้างตัวอย่างใหม่
+Create warped text	สร้างข้อความบิดเบี้ยว
+Crisp	กรอบ
+Crop	ครอป
+Crop Factor:	ครอบตัดปัจจัย:
+Crop Tool	เครื่องมือครอป
+Crop and Straighten Photos	ครอบตัดและปรับภาพให้ตรง
+Cross	ข้าม
+Cross Process	ข้ามกระบวนการ
+Crosshatch	ครอสแฮทช์
+Crystallize	ตกผลึก
+Crystallize…	ตกผลึก…
+Ctrl	กดปุ่ม Ctrl
+Current	ปัจจุบัน
+Current Colors	สีปัจจุบัน
+Current Layer	เลเยอร์ปัจจุบัน
+Current Path	เส้นทางปัจจุบัน
+Current Tool	เครื่องมือปัจจุบัน
+Current Tool Only	เครื่องมือปัจจุบันเท่านั้น
+Cursors	เคอร์เซอร์
+Cursors…	เคอร์เซอร์…
+Curvature Pen Tool	เครื่องมือปากกาโค้ง
+Curve	เส้นโค้ง
+Curve Fit:	ความโค้งพอดี:
+Curves	เส้นโค้ง
+Curves…	เส้นโค้ง…
+Curve…	เส้นโค้ง…
+Custom	กำหนดเอง
+Custom Pattern	รูปแบบที่กำหนดเอง
+Custom Pattern:	รูปแบบที่กำหนดเอง:
+Custom Pixel Aspect Ratio	อัตราส่วนพิกเซลแบบกำหนดเอง
+Custom Pixel Aspect Ratio…	อัตราส่วนพิกเซลแบบกำหนดเอง…
+Custom Shape Tool	เครื่องมือรูปร่างแบบกำหนดเอง
+Custom Shapes	รูปร่างที่กำหนดเอง
+Custom...	กำหนดเอง…
+Custom…	กำหนดเอง…
+Cut	ตัด
+Cutout	คัตเอาท์
+Cyan	สีฟ้า
+Cyan:	สีฟ้า:
+Cyans	สีฟ้า
+Cyans:	สีฟ้า:
+Cycle Orientation	การวางแนววงจร
+Cycle Overlay	การซ้อนทับวงจร
+Cyrillic	ซีริลลิก
+D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ไวด์สกรีน (1.21)
+D1/DV PAL (1.09)	D1/DV PAL (1.09)
+D1/DV PAL Widescreen (1.46)	จอไวด์สกรีน D1/DV PAL (1.46)
+DDS Options	ตัวเลือก ท.บ
+DVCPRO HD 1080/HDV 1080 (1.5)	ดีวีซีโปร HD 1080/HDV 1080 (1.5)
+Dab	ตบเบาๆ
+Dark	มืด
+Dark Gray	สีเทาเข้ม
+Dark Intensity	ความเข้มของความมืด
+Dark Rough	เข้มหยาบ
+Dark Strokes	จังหวะมืด
+Darken	ทำให้มืดลง
+Darken Amount:	ทำให้ปริมาณเข้มขึ้น:
+Darken Only	เข้มขึ้นเท่านั้น
+Darker Color	สีเข้มขึ้น
+Darkness	ความมืด
+Darks	ความมืด
+Dash	แดช
+Dashed Line	เส้นประ
+Dashed Lines	เส้นประ
+Data Sets	ชุดข้อมูล
+Data Sets as Files…	ชุดข้อมูลเป็นไฟล์…
+Data Sets…	ชุดข้อมูล…
+Date Taken:	วันที่ถ่าย:
+Date and Time	วันที่และเวลา
+Date created	วันที่สร้าง
+Day for Night	วันคืน
+De-Interlace	เดอ-อินเทอร์เลซ
+De-Interlace…	ดีอินเทอร์เลซ…
+Decontaminate Colors	กำจัดสีที่ปนเปื้อน
+Deep	ลึก
+Deep Blue	ดีพบลู
+Deep Emerald	มรกตลึก
+Deep Red	สีแดงเข้ม
+Deep Yellow	สีเหลืองเข้ม
+Default	ค่าเริ่มต้น
+Default Features	คุณสมบัติเริ่มต้น
+Define	กำหนด
+Define Brush Preset…	กำหนดพรีเซ็ตแปรง…
+Define Custom Shape…	กำหนดรูปร่างที่กำหนดเอง…
+Define Pattern…	กำหนดลวดลาย…
+Define at least one variable first.	กำหนดตัวแปรอย่างน้อยหนึ่งตัวก่อน
+Define…	กำหนด…
+Definition	คำนิยาม
+Defringe	ละลาย
+Defringe…	กำลังละลาย…
+Dehaze	ลดหมอกควัน
+Delete	ลบ
+Delete All Empty Layers	ลบเลเยอร์ว่างทั้งหมด
+Delete Anchor Point Tool	ลบเครื่องมือจุดยึด
+Delete Brush	ลบแปรง
+Delete Channel	ลบช่อง
+Delete Count Group	ลบกลุ่มการนับ
+Delete Crop Preset…	ลบค่าที่ตั้งไว้ครอบตัด…
+Delete Cropped Pixels	ลบพิกเซลที่ครอบตัด
+Delete Current Channel	ลบช่องปัจจุบัน
+Delete Filter Mask	ลบมาสก์ฟิลเตอร์
+Delete Frame	ลบเฟรม
+Delete Group	ลบกลุ่ม
+Delete Group…	ลบกลุ่ม…
+Delete Hidden Layers	ลบเลเยอร์ที่ซ่อนอยู่
+Delete Layer	ลบเลเยอร์
+Delete Layer Comp	ลบเลเยอร์คอมพ์
+Delete Layer Mask	ลบเลเยอร์มาสก์
+Delete Layers	ลบเลเยอร์
+Delete Note	ลบบันทึก
+Delete Path	ลบเส้นทาง
+Delete Preset…	ลบค่าที่ตั้งล่วงหน้า…
+Delete Selected Measurements	ลบการวัดที่เลือก
+Delete Shortcut	ลบทางลัด
+Delete Snapshot	ลบสแนปชอต
+Delete Style	ลบสไตล์
+Delete Vector Mask	ลบเวกเตอร์มาสก์
+Delete Workspace	ลบพื้นที่ทำงาน
+Delete Workspace…	ลบพื้นที่ทำงาน…
+Delete and Fill Selection	ลบและเติมส่วนที่เลือก
+Delete current state	ลบสถานะปัจจุบัน
+Delete layer	ลบเลเยอร์
+Delete…	ลบ…
+Density	ความหนาแน่น
+Density:	ความหนาแน่น:
+Depth	ความลึก
+Depth Jitter	กระวนกระวายใจความลึก
+Depth:	ความลึก:
+Desaturate	ลดความอิ่มตัว
+Description	คำอธิบาย
+Description:	คำอธิบาย:
+Deselect	ยกเลิกการเลือก
+Deselect Layers	ยกเลิกการเลือกเลเยอร์
+Despeckle	เดสเปคเคิล
+Destination	จุดหมายปลายทาง
+Destination:	จุดหมายปลายทาง:
+Detail	รายละเอียด
+Detail:	รายละเอียด:
+Detailed	รายละเอียด
+Detect Faces	ตรวจจับใบหน้า
+Diagonal	เส้นทแยงมุม
+Diameter:	เส้นผ่านศูนย์กลาง:
+Diamond	เพชร
+Diamond Gradient	ไล่ระดับเพชร
+Difference	แตกต่าง
+Difference Clouds	ความแตกต่างเมฆ
+Diffuse	กระจาย
+Diffuse Glow	กระจายแสง
+Diffuse…	กระจาย…
+Diffusion	การแพร่กระจาย
+Diffusion Dither	การแพร่กระจาย Dither
+Diffusion:	การแพร่กระจาย:
+Digits:	ตัวเลข:
+Dimensions:	ขนาด:
+Direct Selection Tool	เครื่องมือการเลือกโดยตรง
+Direction	ทิศทาง
+Direction Balance	ทิศทางสมดุล
+Direction:	ทิศทาง:
+Disable Filter Mask	ปิดการใช้งานฟิลเตอร์มาสก์
+Disable Layer Mask	ปิดการใช้งานเลเยอร์มาสก์
+Disable Mask	ปิดการใช้งานมาสก์
+Disable Smart Filters	ปิดการใช้งานฟิลเตอร์อัจฉริยะ
+Disable Symmetry Path	ปิดการใช้งานเส้นทางสมมาตร
+Disabled	ปิดการใช้งาน
+Discard Layers and Save a Copy	ละทิ้งเลเยอร์และบันทึกสำเนา
+Discard the embedded profile (don't color manage)	ละทิ้งโปรไฟล์ที่ฝังไว้ (อย่าจัดการสี)
+Discontiguous	ไม่ต่อเนื่องกัน
+Discretionary Ligatures	ดุลยพินิจผูกมัด
+Displace…	แทนที่…
+Display Text	ข้อความที่แสดง
+Dissolve	ละลาย
+Distance:	ระยะทาง:
+Distort	บิดเบี้ยว
+Distortion:	การบิดเบือน:
+Distribute	แจกจ่าย
+Distribution	การกระจายสินค้า
+Distribution:	การกระจายสินค้า:
+Dither	ดิเธอร์
+Dither:	ดิเธอร์:
+Divide	แบ่ง
+Divide…	แบ่ง…
+Doc: %1/%2	เอกสาร: %1/%2
+Dock Panel	แผงท่าเรือ
+Document	เอกสาร
+Document Bounds	ขอบเขตเอกสาร
+Document Dimensions	ขนาดเอกสาร
+Document Profile	โปรไฟล์เอกสาร
+Document Sizes	ขนาดเอกสาร
+Document Title:	ชื่อเอกสาร:
+Document:	เอกสาร:
+Documents	เอกสาร
+Dodge Tool	เครื่องมือดอดจ์
+Don't Show Again	อย่าแสดงอีก
+Don't show again	อย่าแสดงอีก
+Done	เสร็จสิ้น
+Don’t Import	อย่านำเข้า
+Dot	จุด
+Dots	จุด
+Down	ลง
+Draft	ร่าง
+Drop Shadow	วางเงา
+Drop Shadow…	วางเงา…
+Dry Brush	แปรงแห้ง
+Dual Axis	แกนคู่
+Dual Brush	แปรงคู่
+Duotone	ดูโอโทน
+Duplicate	ทำซ้ำ
+Duplicate Channel	ช่องที่ซ้ำกัน
+Duplicate Channel…	ช่องที่ซ้ำกัน…
+Duplicate Frame	เฟรมที่ซ้ำกัน
+Duplicate Layer	เลเยอร์ซ้ำ
+Duplicate Layer Comp	คอมพ์เลเยอร์ซ้ำ
+Duplicate Layers	ทำซ้ำเลเยอร์
+Duplicate Layers…	ทำซ้ำเลเยอร์…
+Duplicate Layer…	ทำซ้ำเลเยอร์…
+Duplicate Path	เส้นทางที่ซ้ำกัน
+Duplicate Path...	เส้นทางที่ซ้ำกัน…
+Duplicate Style	สไตล์ที่ซ้ำกัน
+Duplicate:	ทำซ้ำ:
+Duplicate…	ทำสำเนา…
+Duplication	การทำสำเนา
+East Asian Features	คุณสมบัติของเอเชียตะวันออก
+Edge	ขอบ
+Edge Brightness	ความสว่างของขอบ
+Edge Detection	การตรวจจับขอบ
+Edge Extension	ส่วนขยายขอบ
+Edge Fidelity	ความเที่ยงตรงของขอบ
+Edge Intensity	ความเข้มของขอบ
+Edge Only	ขอบเท่านั้น
+Edge Simplicity	ความเรียบง่ายแบบขอบ
+Edge Thickness	ความหนาของขอบ
+Edge Width	ความกว้างของขอบ
+Edge:	ขอบ:
+Edit	แก้ไข
+Edit Contents	แก้ไขเนื้อหา
+Edit Pins	แก้ไขพิน
+Edit Selected Guides	แก้ไขคำแนะนำที่เลือก
+Edit Toolbar	แก้ไขแถบเครื่องมือ
+Edit Toolbar…	แก้ไขแถบเครื่องมือ…
+Edit Type	แก้ไขตัวอักษร
+Edit Type…	แก้ไขตัวอักษร…
+Edit in Quick Mask Mode	แก้ไขในโหมด Quick Mask
+Edit...	แก้ไข…
+Effects	ผลกระทบ
+Efficiency	ประสิทธิภาพ
+Efficiency: 100%	ประสิทธิภาพ: 100%
+Elevation:	ระดับความสูง:
+Eliminate	กำจัด
+Ellipse	วงรี
+Ellipse Tool	เครื่องมือวงรี
+Elliptical Marquee Tool	เครื่องมือปะรำวงรี
+Embed Color Profile	ฝังโปรไฟล์สี
+Embedded Profile Mismatch	โปรไฟล์ที่ฝังไม่ตรงกัน
+Emboss	ลายนูน
+Emboss…	ลายนูน…
+Emulsion Down	อิมัลชันลง
+Enable Crop Shield	เปิดใช้งานครอบตัดโล่
+Enable Floating Document Window Docking	เปิดใช้งานการเชื่อมต่อหน้าต่างเอกสารแบบลอย
+Enable Generator	เปิดใช้งานเครื่องกำเนิดไฟฟ้า
+Enable Layer Mask	เปิดใช้งานเลเยอร์มาสก์
+Enable Mask	เปิดใช้งานมาสก์
+Enable Narrow Options Bar	เปิดใช้งานแถบตัวเลือกแบบแคบ
+Enable Smart Filters	เปิดใช้งานฟิลเตอร์อัจฉริยะ
+Enable Vector Mask	เปิดใช้งานเวกเตอร์มาสก์
+Enable airbrush-style build-up effects	เปิดใช้งานเอฟเฟกต์การสร้างแบบแอร์บรัช
+Enabled	เปิดใช้งานแล้ว
+Enhance Edge	ปรับปรุงขอบ
+Enhanced Controls	การควบคุมที่ได้รับการปรับปรุง
+Enhanced Controls…	การควบคุมที่ได้รับการปรับปรุง…
+Enlarged	ขยายใหญ่ขึ้น
+Entire Document	เอกสารทั้งหมด
+Entire Font	แบบอักษรทั้งหมด
+Entropy	เอนโทรปี
+Equalize	ปรับให้เท่ากัน
+Eraser	ยางลบ
+Eraser Tool	เครื่องมือยางลบ
+Errors	ข้อผิดพลาด
+Essentials	สิ่งจำเป็น
+Even Fields	แม้กระทั่งฟิลด์
+Exact	แน่นอน
+Exclude Overlapping Shapes	ไม่รวมรูปร่างที่ทับซ้อนกัน
+Excluded Area	พื้นที่ยกเว้น
+Exclusion	ยกเว้น
+Exit	ออก
+Expand	ขยาย
+Expand New Effects	ขยายเอฟเฟกต์ใหม่
+Expand…	ขยาย…
+Expansion:	การขยายตัว:
+Export	ส่งออก
+Export As	ส่งออกเป็น
+Export As…	ส่งออกเป็น…
+Export Clipboard	ส่งออกคลิปบอร์ด
+Export Contents	ส่งออกเนื้อหา
+Export Contents…	ส่งออกเนื้อหา…
+Export Preferences…	การตั้งค่าการส่งออก…
+Export Swatches for Exchange…	ส่งออก Swatches เพื่อการแลกเปลี่ยน…
+Export Swatches…	ส่งออกตัวอย่าง…
+Export:	ส่งออก:
+Export…	ส่งออก…
+Exposure	การเปิดรับแสง
+Exposure and Gamma	การเปิดรับแสงและแกมมา
+Exposure:	การสัมผัส:
+Exposure…	การรับแสง…
+Extend	ขยาย
+Extra Bold	ตัวหนาเป็นพิเศษ
+Extra Large	ใหญ่พิเศษ
+Extras	บริการพิเศษ
+Extrude	ขับไล่
+Extrude…	ขับไล่…
+Eyedropper	ยาหยอดตา
+Eyedropper Tool	เครื่องมือหยดสี
+F cycles the views; hold X to see the image	F วนรอบมุมมอง; กด X ค้างไว้เพื่อดูภาพ
+F-Stop:	F-หยุด:
+Facet	ด้าน
+Factor:	ปัจจัย:
+Fade	จางลง
+Fade steps	ขั้นตอนจางลง
+Fade:	จางลง:
+Faded Film	ฟิล์มซีด
+Fade…	จางลง…
+Faux Bold	ตัวหนาเทียม
+Faux Italic	ตัวเอียงเทียม
+Feather	ขนนก
+Feather Radius:	รัศมีขนนก:
+Feather:	ขนนก:
+Feather…	ขอบฟุ้ง…
+Fewer Points	คะแนนน้อยลง
+Fiber Length	ความยาวไฟเบอร์
+Fibers	เส้นใย
+Fibers…	เส้นใย…
+Field Blur	สนามเบลอ
+Field Blur…	ฟิลด์เบลอ…
+File	ไฟล์
+File Handling	การจัดการไฟล์
+File Handling…	การจัดการไฟล์…
+File Info…	ข้อมูลไฟล์…
+File Name:	ชื่อไฟล์:
+File Naming	การตั้งชื่อไฟล์
+File Settings	การตั้งค่าไฟล์
+File:	ไฟล์:
+Files	ไฟล์
+Fill	เติม
+Fill Content	เติมเนื้อหา
+Fill Layer	เติมเลเยอร์
+Fill Opacity	เติมความทึบ
+Fill Opacity:	เติมความทึบ:
+Fill Path	เติมเส้นทาง
+Fill Path...	เติมเส้นทาง…
+Fill Path…	เติมเส้นทาง…
+Fill Screen	เติมหน้าจอ
+Fill Settings	กรอกการตั้งค่า
+Fill color	เติมสี
+Fill path with foreground color	เติมเส้นทางด้วยสีพื้นหน้า
+Fill:	กรอก:
+Fill…	เติม…
+Film Grain	เนื้อฟิล์ม
+Filter	ฟิลเตอร์
+Filter Gallery…	แกลเลอรีฟิลเตอร์…
+Filter Options	ตัวเลือกฟิลเตอร์
+Filter for Adjustment Layers	ฟิลเตอร์เลเยอร์การปรับ
+Filter for Pixel Layers	ฟิลเตอร์เลเยอร์พิกเซล
+Filter for Shape Layers	ฟิลเตอร์เลเยอร์รูปร่าง
+Filter for Smart Objects	ฟิลเตอร์สำหรับวัตถุอัจฉริยะ
+Filter for Type Layers	ฟิลเตอร์สำหรับเลเยอร์ตัวอักษร
+Filter:	ฟิลเตอร์:
+Find Edges	ค้นหาขอบ
+Find Layers	ค้นหาเลเยอร์
+Find and Replace Text	ค้นหาและแทนที่ข้อความ
+Find and Replace Text…	ค้นหาและแทนที่ข้อความ…
+Find:	ค้นหา:
+Fine Dots	จุดละเอียด
+Finger Painting	ลายนิ้วมือ
+First	อันดับแรก
+First Color Readout	การอ่านค่าสีครั้งแรก
+First Line Indent	เยื้องบรรทัดแรก
+Fish	ปลา
+Fisheye	ฟิชอาย
+Fit	พอดี
+Fit Artboard on Screen	ติดตั้ง Artboard บนหน้าจอ
+Fit Image	พอดีภาพ
+Fit Image…	พอดีภาพ…
+Fit Layer(s) on Screen	พอดีเลเยอร์บนหน้าจอ
+Fit Screen	พอดีกับหน้าจอ
+Fit in View	พอดีในมุมมอง
+Fit on Screen	พอดีหน้าจอ
+Fixed	แก้ไขแล้ว
+Fixed Ratio	อัตราส่วนคงที่
+Fixed Size	ขนาดคงที่
+Flag	ธง
+Flame	เปลวไฟ
+Flame Bottom Alignment:	การจัดตำแหน่งด้านล่างของเปลวไฟ:
+Flame Shape:	รูปร่างเปลวไฟ:
+Flame Style:	สไตล์เปลวไฟ:
+Flame Type:	ประเภทเปลวไฟ:
+Flame…	เปลวไฟ…
+Flash:	แฟลช:
+Flat Shading	การแรเงาแบบแบน
+Flatten All Layer Effects	ทำให้เอฟเฟ็กต์เลเยอร์ทั้งหมดเรียบขึ้น
+Flatten All Masks	ทำให้มาสก์ทั้งหมดเรียบขึ้น
+Flatten Image	แบนภาพ
+Flip	พลิก
+Flip Canvas Horizontal	พลิกผ้าใบแนวนอน
+Flip Canvas Vertical	พลิกผ้าใบแนวตั้ง
+Flip Horizontal	พลิกแนวนอน
+Flip Vertical	พลิกแนวตั้ง
+Flip X	พลิก X
+Flip X Jitter	พลิก X กระวนกระวายใจ
+Flip Y	พลิก Y
+Flip Y Jitter	พลิกและกระวนกระวายใจ
+Float All in Windows	ลอยทั้งหมดใน Windows
+Float in Window	ลอยอยู่ในหน้าต่าง
+Flow Jitter	กระแสกระวนกระวายใจ
+Flow:	การไหล:
+Flower Color:	สีดอกไม้:
+Focal Length (35 mm):	ทางยาวโฟกัส (35 มม.):
+Focal Length:	ทางยาวโฟกัส:
+Focus Area	พื้นที่โฟกัส
+Focus Area…	พื้นที่โฟกัส…
+Folder	โฟลเดอร์
+Font Preview Size	ขนาดตัวอย่างแบบอักษร
+Font Size:	ขนาดตัวอักษร:
+Font:	แบบอักษร:
+Foreground	เบื้องหน้า
+Foreground Color	สีพื้นหน้า
+Foreground Level	ระดับเบื้องหน้า
+Foreground to Background	เบื้องหน้าเป็นเบื้องหลัง
+Foreground/Background Jitter	กระวนกระวายใจเบื้องหน้า/พื้นหลัง
+Format Options	ตัวเลือกรูปแบบ
+Format:	รูปแบบ:
+Forward	ไปข้างหน้า
+Fractions	เศษส่วน
+Fragment	แฟรกเมนต์
+Frame	กรอบ
+Frame Tool	เครื่องมือเฟรม
+Frame from Layers…	เฟรมจากเลเยอร์…
+Frame:	กรอบ:
+Free	ฟรี
+Free Transform	แปลงอิสระ
+Free Transform Path	เส้นทางการแปลงอิสระ
+Freeform Pen Tool	เครื่องมือปากการูปแบบอิสระ
+Frequency:	ความถี่:
+Fresco	ปูนเปียก
+From Center	จากศูนย์
+From Transparency	จากความโปร่งใส
+Front Image	ภาพด้านหน้า
+Frosted	ฝ้า
+Fuchsia	บานเย็น
+Full	เต็ม
+Full Document	เอกสารฉบับเต็ม
+Full Screen	เต็มจอ
+Full Screen Mode	โหมดเต็มหน้าจอ
+Full Screen Mode With Menu Bar	โหมดเต็มหน้าจอพร้อมแถบเมนู
+Full Spherical	ทรงกลมเต็ม
+Functions	ฟังก์ชั่น
+Fuzziness:	ความคลุมเครือ:
+Gamma Correction:	การแก้ไขแกมมา:
+Gamma:	แกมมา:
+Gamut Warning	คำเตือนขอบเขต
+Gap	ช่องว่าง
+Gaussian	เกาส์เซียน
+Gaussian Blur	เกาส์เซียนเบลอ
+Gaussian Blur…	เบลอแบบเกาส์เซียน…
+General	ทั่วไป
+General Blending	การผสมทั่วไป
+General Brushes	แปรงทั่วไป
+General…	ทั่วไป…
+Generate	สร้าง
+Generate Mipmaps	สร้าง Mipmap
+Glass	แก้ว
+Global Light	โกลบอลไลท์
+Global Light…	โกลบอลไลท์…
+Global Refinements	การปรับแต่งระดับโลก
+Gloss Contour:	คอนทัวร์แบบเงา:
+Gloss:	เงา:
+Glow	เรืองแสง
+Glow Amount	ปริมาณเรืองแสง
+Glow Brightness	ความสว่างสดใส
+Glow Size	ขนาดเรืองแสง
+Glowing Edges	ขอบเรืองแสง
+Glyphs	ร่ายมนตร์
+Glyphs Panel	แผงร่ายมนตร์
+Golden Ratio	อัตราส่วนทองคำ
+Golden Spiral	เกลียวทอง
+Good	ดี
+Gradient	การไล่ระดับสี
+Gradient Editor	ตัวแก้ไขการไล่ระดับสี
+Gradient Map	แผนที่ไล่ระดับสี
+Gradient Map…	แมปไล่ระดับ…
+Gradient Options	ตัวเลือกการไล่ระดับสี
+Gradient Overlay	การซ้อนทับแบบไล่ระดับสี
+Gradient Overlay…	การซ้อนทับแบบไล่ระดับสี…
+Gradient Tool	เครื่องมือไล่ระดับสี
+Gradient:	การไล่ระดับสี:
+Gradients	การไล่ระดับสี
+Gradient…	ไล่ระดับสี…
+Grain	ธัญพืช
+Grain Roughness	ความหยาบของเมล็ดข้าว
+Grain Size	ขนาดเกรน
+Grain Type	ประเภทเกรน
+Graininess	ความหยาบ
+Grainy Dots	จุดหยาบ
+Grain…	ธัญพืช…
+Graphic Pen	ปากกากราฟฟิค
+Graphic and Web	กราฟิกและเว็บ
+Gray	สีเทา
+Gray Value (Maximum)	ค่าสีเทา (สูงสุด)
+Gray Value (Mean)	ค่าสีเทา (ค่าเฉลี่ย)
+Gray Value (Median)	ค่าสีเทา (ค่ามัธยฐาน)
+Gray Value (Minimum)	ค่าสีเทา (ขั้นต่ำ)
+Gray:	สีเทา:
+Grayscale	โทนสีเทา
+Grayscale Ramp	ทางลาดระดับสีเทา
+Grayscale Slider	ตัวเลื่อนระดับสีเทา
+Greek	ภาษากรีก
+Green	สีเขียว
+Green:	สีเขียว:
+Greens	ผักใบเขียว
+Greens:	ผักใบเขียว:
+Grid	ตาราง
+Grid Colors:	สีตาราง:
+Grid Size:	ขนาดตาราง:
+Grid View	มุมมองตาราง
+Grid color	สีตาราง
+Grid:	ตาราง:
+Gridline Every:	เส้นตารางทุกๆ:
+Group	กลุ่ม
+Group 	กลุ่ม
+Group Layers	จัดกลุ่มเลเยอร์
+Group Name	ชื่อกลุ่ม
+Group from Layers…	จัดกลุ่มจากเลเยอร์…
+Group…	กลุ่ม…
+Grout Width	ความกว้างของยาแนว
+Grow	ขยาย
+Guide Color	สีไกด์
+Guides	เส้นไกด์
+Gutter	รางน้ำ
+Gutter:	รางน้ำ:
+H	ฮ
+H:	ฮ:
+HDR Toning	การปรับสี HDR
+HDR Toning…	โทน HDR…
+HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+HSB	ฮสบ
+HSB Color	สี HSB
+HSB Sliders	สไลเดอร์ HSB
+HSB/HSL	HSB/HSL
+HSL	HSL
+Half Round	ครึ่งรอบ
+Halftone Pattern	รูปแบบฮาล์ฟโทน
+Halftone Screen	หน้าจอฮาล์ฟโทน
+Hand Tool	เครื่องมือมือ
+Hard	ยาก
+Hard Light	แสงแข็ง
+Hard Mix	ฮาร์ดมิกซ์
+Hardness	ความแข็ง
+Hardness:	ความแข็ง:
+Healing Brush	แปรงรักษา
+Healing Brush Tool	เครื่องมือแปรงรักษา
+Heart	หัวใจ
+Height	ความสูง
+Height:	ส่วนสูง:
+Help	ช่วยเหลือ
+Hexagon	หกเหลี่ยม
+Hidden	ซ่อนเร้น
+Hidden Layers	เลเยอร์ที่ซ่อนอยู่
+Hide All	ซ่อนทั้งหมด
+Hide All Effects	ซ่อนเอฟเฟกต์ทั้งหมด
+Hide Auto Slices	ซ่อนชิ้นอัตโนมัติ
+Hide Layers	ซ่อนเลเยอร์
+Hide Selection	ซ่อนการเลือก
+High	สูง
+High Pass	ผ่านสูง
+High Pass…	ผ่านสูง…
+High Quality Preview	ดูตัวอย่างคุณภาพสูง
+Highlight Area	พื้นที่ไฮไลท์
+Highlight Compression	ไฮไลท์การบีบอัด
+Highlight Mode:	โหมดไฮไลท์:
+Highlight Priority	เน้นลำดับความสำคัญ
+Highlight:	ไฮไลท์:
+Highlights	ไฮไลท์
+Highlights from:	ไฮไลท์จาก:
+Highlights:	ไฮไลท์:
+Histogram	ฮิสโตแกรม
+Histories	ประวัติศาสตร์
+History	ประวัติศาสตร์
+History Brush	แปรงประวัติศาสตร์
+History Brush Tool	เครื่องมือแปรงประวัติศาสตร์
+History Log	บันทึกประวัติศาสตร์
+History Log…	บันทึกประวัติ…
+History Options…	ตัวเลือกประวัติ…
+History States:	รัฐประวัติศาสตร์:
+Home	บ้าน
+Horizontal	แนวนอน
+Horizontal Centers	ศูนย์แนวนอน
+Horizontal Distortion:	การบิดเบือนแนวนอน:
+Horizontal Only	แนวนอนเท่านั้น
+Horizontal Scale:	ขนาดแนวนอน:
+Horizontal Type Mask Tool	เครื่องมือมาสก์ตัวอักษรแนวนอน
+Horizontal Type Tool	เครื่องมือตัวอักษรแนวนอน
+Horizontal:	แนวนอน:
+Horizontally	แนวนอน
+Hue	สี
+Hue Cube	เว้ คิวบ์
+Hue Jitter	เว้ จิตเตอร์
+Hue/Saturation	ฮิว/ความอิ่มตัว
+Hue/Saturation…	สี/ความอิ่มตัว…
+Hue:	สี:
+Huge	ใหญ่โต
+ISO Speed:	ความไวแสง ISO:
+ISO:	ไอเอสโอ:
+Ignore	ไม่สนใจ
+Ignore All	ละเว้นทั้งหมด
+Image	ภาพ
+Image Assets	เนื้อหาภาพ
+Image Balance	ความสมดุลของภาพ
+Image Interpolation:	การแก้ไขภาพ:
+Image Options	ตัวเลือกภาพ
+Image Processor	หน่วยประมวลผลภาพ
+Image Processor…	โปรเซสเซอร์ภาพ…
+Image Rotation	การหมุนภาพ
+Image Size	ขนาดภาพ
+Image Size:	ขนาดภาพ:
+Image Size…	ขนาดภาพ…
+Image previews:	ตัวอย่างภาพ:
+Import	นำเข้า
+Import Brushes	นำเข้าแปรง
+Import Brushes (.abr)	นำเข้าแปรง (.abr)
+Import Brushes…	นำเข้าแปรง…
+Import Options	ตัวเลือกการนำเข้า
+Import Swatches…	นำเข้าตัวอย่าง…
+Import keyboard shortcuts?	นำเข้าแป้นพิมพ์ลัดใช่ไหม
+Import…	นำเข้า…
+Impressionist	อิมเพรสชั่นนิสต์
+In Front	ข้างหน้า
+Inches	นิ้ว
+Include All Subfolders	รวมโฟลเดอร์ย่อยทั้งหมด
+Include Color	รวมสี
+Include ICC Profile	รวมโปรไฟล์ ICC
+Include Tool Settings	รวมการตั้งค่าเครื่องมือ
+Indent First Line:	เยื้องบรรทัดแรก:
+Indent Left Margin:	เยื้องขอบด้านซ้าย:
+Indent Right Margin:	เยื้องระยะขอบขวา:
+Indexed Color	สีแบบจัดดัชนี
+Indicates:	บ่งชี้:
+Indigo	สีคราม
+Infinite	อนันต์
+Inflate	พองตัว
+Info	ข้อมูล
+Initial Direction	ทิศทางเริ่มต้น
+Ink Characteristics	ลักษณะหมึก
+Ink Outlines	โครงร่างหมึก
+Inner Bevel	เอียงด้านใน
+Inner Glow	เรืองแสงภายใน
+Inner Glow…	เปล่งประกายภายใน…
+Inner Shadow	เงาภายใน
+Inner Shadow…	เงาภายใน…
+Input Levels:	ระดับอินพุต:
+Input Mode	โหมดอินพุต
+Input:	อินพุต:
+Insert Blank Frame	ใส่กรอบเปล่า
+Insert Stop…	แทรกหยุด…
+Inside	ข้างใน
+Install Plug-in	ติดตั้งปลั๊กอิน
+Integrated Density	ความหนาแน่นรวม
+Intensity	ความเข้ม
+Interface	อินเทอร์เฟซ
+Interface…	อินเทอร์เฟซ…
+Interlaced	อินเทอร์เลซ
+Interpolation	การแก้ไข
+Interpolation:	การแก้ไข:
+Interpret Footage…	ตีความภาพ…
+Intersect Mask with Selection	ตัดกันมาสก์กับส่วนที่เลือก
+Intersect Shape Areas	ตัดกันพื้นที่รูปร่าง
+Interval:	ช่วงเวลา:
+Inverse	กลับด้าน
+Invert	กลับสี
+Invert All	สลับกลับทั้งหมด
+Invert Mask	กลับด้านมาสก์
+Invert Selection	สลับการเลือก
+Invert…	กลับด้าน…
+Iris Blur	ไอริสเบลอ
+Iris Blur…	ไอริสเบลอ…
+Isolate Layers	แยกเลเยอร์
+Italic	ตัวเอียง
+JPEG Options	ตัวเลือก JPEG
+Jag:	จ๋า:
+Justification:	การให้เหตุผล:
+Justify All	ให้เหตุผลทั้งหมด
+Justify Last Centered	จัดชิดขอบสุดท้ายให้อยู่กึ่งกลาง
+Justify Last Left	จัดชิดขอบซ้ายสุดท้าย
+Justify Last Right	ชิดขวาสุดท้าย
+Justify all	ให้เหตุผลทั้งหมด
+Kernel	เคอร์เนล
+Keyboard Shortcuts	แป้นพิมพ์ลัด
+Keyboard Shortcuts and Menus	แป้นพิมพ์ลัดและเมนู
+Keyboard Shortcuts…	แป้นพิมพ์ลัด…
+Keywords:	คำหลัก:
+Kind	ชนิด
+Knockout	น็อคเอาท์
+Knockout:	น็อคเอาท์:
+Kurtosis	เคิร์ตโทซิส
+Lab	แล็บ
+Lab Color	สี Lab
+Lab Sliders	แล็บสไลเดอร์
+Label	ป้ายกำกับ
+Label Size:	ขนาดฉลาก:
+Labels	ป้ายกำกับ
+Landscape	ภูมิทัศน์
+Landscape, 10 x 8	แนวนอน 10 x 8
+Landscape, 6 x 4	แนวนอน 6 x 4
+Landscape, 7 x 5	แนวนอน 7 x 5
+Language	ภาษา
+Language Options	ตัวเลือกภาษา
+Large	ใหญ่
+Large Tabs	แท็บขนาดใหญ่
+Lasso	ลาสโซ
+Lasso Tool	เครื่องมือบ่วง
+Last	สุดท้าย
+Last Document State	สถานะเอกสารล่าสุด
+Last Filter	ฟิลเตอร์ล่าสุด
+Latin 1	ละติน 1
+Latin Extended-A	ละตินขยาย-A
+Latin Extended-B	ละตินขยาย-B
+Layer	เลเยอร์
+Layer 	เลเยอร์
+Layer Bounds	ขอบเขตของเลเยอร์
+Layer Comp	คอมพ์เลเยอร์
+Layer Comps	คอมพ์เลเยอร์
+Layer Comps to Files	เลเยอร์ Comps เป็นไฟล์
+Layer Comps to Files…	เลเยอร์ Comps เป็นไฟล์…
+Layer Content Options…	ตัวเลือกเนื้อหาเลเยอร์…
+Layer Count	จำนวนเลเยอร์
+Layer Edges	ขอบเลเยอร์
+Layer Knocks Out Drop Shadow	เลเยอร์ทำให้ Drop Shadow หลุดออกมา
+Layer Mask	มาสก์เลเยอร์
+Layer Mask Hides Effects	Layer Mask ซ่อนเอฟเฟกต์
+Layer Properties	คุณสมบัติของเลเยอร์
+Layer Style	สไตล์เลเยอร์
+Layer Style…	สไตล์เลเยอร์…
+Layer Via Copy	เลเยอร์ผ่านการคัดลอก
+Layer Via Cut	เลเยอร์ผ่านการตัด
+Layer from Background	เลเยอร์จากพื้นหลัง
+Layer from Background…	เลเยอร์จากพื้นหลัง…
+Layer mask	มาสก์เลเยอร์
+Layer:	เลเยอร์:
+Layers	เลเยอร์
+Layers Panel Options	ตัวเลือกแผงเลเยอร์
+Layers to Files	เลเยอร์เป็นไฟล์
+Layers to Files…	เลเยอร์เป็นไฟล์…
+Layer…	เลเยอร์…
+Layout	เค้าโครง
+Layout:	เค้าโครง:
+Leading:	เป็นผู้นำ:
+Leaf Color:	สีใบ:
+Leave as is (don't color manage)	ปล่อยไว้เหมือนเดิม (อย่าจัดการสี)
+Leaves Amount:	จำนวนใบ:
+Leaves Size:	ขนาดใบ:
+Left	ซ้าย
+Left Diagonal	เส้นทแยงมุมซ้าย
+Left Edges	ขอบซ้าย
+Left align text	จัดข้อความชิดซ้าย
+Left-to-right paragraph direction	ทิศทางของย่อหน้าจากซ้ายไปขวา
+Left:	ซ้าย:
+Legal	กฎหมาย
+Length	ความยาว
+Length:	ความยาว:
+Lens Blur	เลนส์เบลอ
+Lens Blur…	เลนส์เบลอ…
+Lens Correction	การแก้ไขเลนส์
+Lens Correction…	การแก้ไขเลนส์…
+Lens Flare	เลนส์แฟลร์
+Lens Flare…	เลนส์แฟลร์…
+Lens:	เลนส์:
+Letter	จดหมาย
+Level:	ระดับ:
+Levels	ระดับ
+Levels:	ระดับ:
+Levels…	ระดับ…
+Light	เบา
+Light Blue	ฟ้าอ่อน
+Light Direction:	ทิศทางแสง:
+Light Gray	สีเทาอ่อน
+Light Intensity	ความเข้มของแสง
+Light Red	สีแดงอ่อน
+Light Rough	หยาบเบา
+Lighten	ทำให้สว่างขึ้น
+Lighten Grout	ยาแนวเบาลง
+Lighten Only	เบาลงเท่านั้น
+Lighter Color	สีอ่อนกว่า
+Lighting	แสงสว่าง
+Lighting Effects	เอฟเฟกต์แสง
+Lighting Effects…	เอฟเฟกต์แสง…
+Lightness	ความเบา
+Lights	ไฟ
+Lights:	ไฟ:
+Limits:	ขีดจำกัด:
+Line	เส้น
+Line Tool	เครื่องมือเส้น
+Linear	เชิงเส้น
+Linear Burn	การเผาไหม้เชิงเส้น
+Linear Dodge (Add)	ลิเนียร์ดอดจ์ (เพิ่ม)
+Linear Gradient	การไล่ระดับสีเชิงเส้น
+Linear Height	ความสูงเชิงเส้น
+Linear Light	แสงเชิงเส้น
+Lines	เส้น
+Link Layer Mask	ลิงค์เลเยอร์มาสก์
+Link Layers	ลิงค์เลเยอร์
+Link Vector Mask	ลิงค์เว็กเตอร์มาสก์
+Link with Layer	เชื่อมโยงกับเลเยอร์
+Liquify	ทำให้เป็นของเหลว
+Liquify…	ทำให้เหลว…
+List	รายการ
+List View	มุมมองรายการ
+Load	โหลด
+Load 3D LUT	โหลด 3D LUT
+Load 3D LUT…	โหลด 3D LUT…
+Load Actions…	โหลดการดำเนินการ…
+Load Channel as Selection	โหลดช่องเป็นตัวเลือก
+Load Default Type Styles	โหลดสไตล์ตัวอักษรเริ่มต้น
+Load Files into Stack…	โหลดไฟล์ลงในสแต็ก…
+Load Selection	การเลือกโหลด
+Load Selection…	โหลดการเลือก…
+Load Settings…	โหลดการตั้งค่า…
+Load path as a selection	โหลดเส้นทางเป็นตัวเลือก
+Load:	โหลด:
+Load…	โหลด…
+Localized Color Clusters	กลุ่มสีที่มีการแปล
+Location	ที่ตั้ง
+Location:	ที่ตั้ง:
+Lock Guides	ล็อคคำแนะนำ
+Lock Layer	ล็อคเลเยอร์
+Lock Layers	ล็อคเลเยอร์
+Lock Layers…	ล็อคเลเยอร์…
+Lock Slices	ล็อคชิ้น
+Lock Workspace	ล็อคพื้นที่ทำงาน
+Lock all	ล็อคทั้งหมด
+Lock image pixels	ล็อคพิกเซลภาพ
+Lock position	ตำแหน่งล็อค
+Lock transparent pixels	ล็อคพิกเซลโปร่งใส
+Lock:	ล็อค:
+Locked	ล็อคแล้ว
+Log Errors to File	บันทึกข้อผิดพลาดไปยังไฟล์
+Logical Length:	ความยาวลอจิก:
+Logical Units:	หน่วยลอจิคัล:
+Long Lines	เส้นยาว
+Long Strokes	จังหวะยาว
+Loose Curl	ลอนหลวม
+Loose Long	ยาวหลวม
+Loose Medium	หลวมปานกลาง
+Lossless	ไม่มีการสูญเสีย
+Low	ต่ำ
+Lower	ล่าง
+Luminance	ความสว่าง
+Luminance Detail	รายละเอียดความสว่าง
+Luminance:	ความสว่าง:
+Luminosity	ความสว่าง
+Mac OS	แมคโอเอส
+Magenta	สีม่วงแดง
+Magenta:	สีม่วงแดง:
+Magentas	สีม่วงแดง
+Magentas:	สีม่วงแดง:
+Magic Eraser Tool	เครื่องมือยางลบวิเศษ
+Magic Wand Tool	เครื่องมือไม้กายสิทธิ์
+Magnetic Lasso Tool	เครื่องมือ Lasso แม่เหล็ก
+Maintain aspect ratio	รักษาอัตราส่วนภาพ
+Make Default	ทำให้เป็นค่าเริ่มต้น
+Make Landscape	ทำภูมิทัศน์
+Make Layer Visibility Changes Undoable	ทำให้การเปลี่ยนแปลงการมองเห็นเลเยอร์ไม่สามารถยกเลิกได้
+Make Portrait	สร้างภาพบุคคล
+Make Ramp Web Safe	ทำให้ทางลาดเว็บปลอดภัย
+Make Selection	ทำการเลือก
+Make Selection from Path	ทำการเลือกจากเส้นทาง
+Make Selection...	ทำการเลือก…
+Make Selection…	ทำการเลือก…
+Make Symmetry Path	สร้างเส้นทางสมมาตร
+Make Work Path	สร้างเส้นทางการทำงาน
+Make Work Path...	สร้างเส้นทางการทำงาน…
+Make Work Path…	สร้างเส้นทางการทำงาน…
+Make work path from selection	สร้างเส้นทางการทำงานจากการคัดเลือก
+Make:	ทำ:
+Map Document:	เอกสารแผนที่:
+Marching Ants	มดเดินขบวน
+Margin	ขอบ
+Margin:	ขอบ:
+Marker Size:	ขนาดเครื่องหมาย:
+Mask	มาสก์
+Mask All	มาสก์ทั้งหมด
+Mask All Objects	ปิดบังวัตถุทั้งหมด
+Mask Incomplete Blocks	มาสก์บล็อกที่ไม่สมบูรณ์
+Mask Options	ตัวเลือกมาสก์
+Masked Areas	พื้นที่สวมมาสก์
+Masking	การกำบัง
+Masks	มาสก์
+Mask…	มาสก์…
+Master	อาจารย์
+Match All	ตรงทั้งหมด
+Match Color	จับคู่สี
+Match Color…	จับคู่สี…
+Match Location	จับคู่ตำแหน่ง
+Match Rotation	การหมุนการแข่งขัน
+Match Zoom	จับคู่ซูม
+Matte	แมท
+Matte:	แมท:
+Matting	เครื่องปูลาด
+Maximize	ขยายใหญ่สุด
+Maximize PSD compatibility:	เพิ่มความเข้ากันได้ของ PSD ให้สูงสุด:
+Maximum	สูงสุด
+Maximum…	สูงสุด…
+Mean	หมายถึง
+Mean:	หมายถึง:
+Measurement Log	บันทึกการวัด
+Measurement Scale	สเกลการวัด
+Median	ค่ามัธยฐาน
+Median:	ค่ามัธยฐาน:
+Median…	ค่ามัธยฐาน…
+Medium	ปานกลาง
+Medium Blue	ฟ้ากลาง
+Medium Dots	จุดกลาง
+Medium Gray	สีเทากลาง
+Medium Lines	เส้นกลาง
+Medium Strokes	จังหวะปานกลาง
+Menus	เมนู
+Menus…	เมนู…
+Merge Channels…	รวมช่อง…
+Merge Down	รวมลง
+Merge Group	รวมกลุ่ม
+Merge Layers	รวมเลเยอร์
+Merge Shape Components	ผสานส่วนประกอบรูปร่าง
+Merge Spot Channel	รวมช่องสปอต
+Merge Visible	รวมเลเยอร์ที่มองเห็น
+Merge to HDR Pro	ผสานเป็น HDR Pro
+Merge to HDR Pro…	ผสานเป็น HDR Pro…
+Merged Layers	เลเยอร์ที่ผสาน
+Mesh	ตาข่าย
+Mesh Size:	ขนาดตาข่าย:
+Message:	ข้อความ:
+Metadata	ข้อมูลเมตา
+Metadata:	ข้อมูลเมตา:
+Metallic:	เมทัลลิค:
+Method	วิธีการ
+Method:	วิธีการ:
+Metrics	เมตริก
+Mezzotint	เมซโซตินท์
+Mezzotint…	เมซโซตินต์…
+Middle	กลาง
+Middle Eastern Features	คุณสมบัติของตะวันออกกลาง
+Midpoint	จุดกึ่งกลาง
+Midtones	มิดโทน
+Midtones from:	มิดโทนจาก:
+Midtones:	มิดโทน:
+Migrate Presets	ย้ายค่าที่ตั้งล่วงหน้า
+Millimeters	มิลลิเมตร
+Minimize	ย่อเล็กสุด
+Minimum	ขั้นต่ำ
+Minimum Depth	ความลึกขั้นต่ำ
+Minimum Diameter	เส้นผ่านศูนย์กลางขั้นต่ำ
+Minimum Roundness	ความกลมขั้นต่ำ
+Minimum…	ขั้นต่ำ…
+Mirror	กระจกเงา
+Miter	ตุ้มปี่
+Mix Jitter	ผสมกระวนกระวายใจ
+Mix:	ผสม:
+Mixer Brush	แปรงมิกเซอร์
+Mixer Brush Tool	เครื่องมือแปรงมิกเซอร์
+Mode	โหมด
+Mode:	โหมด:
+Model:	รุ่น:
+Modifier Keys	คีย์ตัวปรับแต่ง
+Modify	แก้ไข
+Monitor RGB	ตรวจสอบ RGB
+Monitor profile:	ตรวจสอบโปรไฟล์:
+Monochromatic	สีเดียว
+Monochrome	ขาวดำ
+More Points	คะแนนเพิ่มเติม
+Mosaic	โมเสก
+Mosaic Tiles	กระเบื้องโมเสก
+Mosaic…	โมเสก…
+Motion	การเคลื่อนไหว
+Motion Blur	โมชั่นเบลอ
+Motion Blur…	โมชั่นเบลอ…
+Move	ย้าย
+Move Effect Layer Down	ย้ายเลเยอร์เอฟเฟกต์ลง
+Move Effect Layer Up	ย้ายเลเยอร์เอฟเฟกต์ขึ้น
+Move Group Down	ย้ายกลุ่มลง
+Move Group Up	ย้ายกลุ่มขึ้น
+Move To	ย้ายไปที่
+Move Tool	เครื่องมือย้าย
+Movie Prime	หนังไพร์ม
+Multichannel	หลายช่องสัญญาณ
+Multiply	คูณ
+NTSC Colors	สี NTSC
+Name	ชื่อ
+Name:	ชื่อ:
+Navigator	นาวิเกเตอร์
+Nearest Neighbor	เพื่อนบ้านที่ใกล้ที่สุด
+Nearest Neighbor (hard edges)	เพื่อนบ้านที่ใกล้ที่สุด (ขอบแข็ง)
+Negation	การปฏิเสธ
+Neon Glow	นีออนโกลว์
+Neutralize	ทำให้เป็นกลาง
+Neutrals	ความเป็นกลาง
+Never	ไม่เคย
+Never Show Overlay	ไม่ต้องแสดงภาพซ้อนทับ
+New	ใหม่
+New Action…	แอคชั่นใหม่…
+New Adjustment Layer	เลเยอร์ปรับแต่งใหม่
+New Blank Video Layer	เลเยอร์วิดีโอเปล่าใหม่
+New Brush	แปรงใหม่
+New Brush Preset…	พรีเซ็ตแปรงใหม่…
+New Channel	ช่องใหม่
+New Channel…	ช่องใหม่…
+New Crop Preset…	ใหม่ Crop Preset…
+New Document	เอกสารใหม่
+New Fill Layer	เลเยอร์เติมสีใหม่
+New Group	กลุ่มใหม่
+New Group…	กลุ่มใหม่…
+New Guide	คู่มือใหม่
+New Guide Layout	เค้าโครงคำแนะนำใหม่
+New Guide Layout…	เค้าโครงคำแนะนำใหม่…
+New Guides From Shape	คำแนะนำใหม่จาก Shape
+New Guide…	คู่มือใหม่…
+New Layer	เลเยอร์ใหม่
+New Layer Based Slice	สไลซ์ใหม่ที่อ้างอิงเลเยอร์
+New Layer Comp	คอมพ์เลเยอร์ใหม่
+New Layer Comp…	คอมพ์เลเยอร์ใหม่…
+New Path	เส้นทางใหม่
+New Path...	เส้นทางใหม่…
+New Selection	การคัดเลือกใหม่
+New Set…	ชุดใหม่…
+New Shape Layer	เลเยอร์รูปร่างใหม่
+New Smart Object via Copy	สมาร์ตออบเจกต์ใหม่ผ่านการคัดลอก
+New Snapshot	สแนปชอตใหม่
+New Snapshot…	สแนปชอตใหม่…
+New Spot Channel…	ช่องสปอตใหม่…
+New Style…	รูปแบบใหม่…
+New Swatch Group…	กลุ่มสวอตช์ใหม่…
+New Swatch…	สวอตช์ใหม่…
+New Tool Preset	พรีเซ็ตเครื่องมือใหม่
+New Tool Preset…	พรีเซ็ตเครื่องมือใหม่…
+New Video Layer from File…	เลเยอร์วิดีโอใหม่จากไฟล์…
+New Window	หน้าต่างใหม่
+New Workspace	พื้นที่ทำงานใหม่
+New Workspace…	พื้นที่ทำงานใหม่…
+New selection	การคัดเลือกใหม่
+New…	ใหม่…
+Next	ถัดไป
+Next Note	หมายเหตุถัดไป
+No	ไม่
+No Color	ไม่มีสี
+No Color Management	ไม่มีการจัดการสี
+No Dither	ไม่มีดิเธอร์
+No Image	ไม่มีภาพ
+No Properties	ไม่มีคุณสมบัติ
+No Spelling Suggestions	ไม่มีคำแนะนำการสะกดคำ
+No presets of this type.	ไม่มีการตั้งค่าล่วงหน้าประเภทนี้
+No saved presets yet.	ยังไม่มีค่าที่ตั้งไว้ล่วงหน้าที่บันทึกไว้
+Noise	สัญญาณรบกวน
+Noise:	สัญญาณรบกวน:
+None	ไม่มี
+Normal	ปกติ
+Not in Dictionary:	ไม่ได้อยู่ในพจนานุกรม:
+Note Paper	กระดาษโน๊ต
+Note Tool	เครื่องมือหมายเหตุ
+Notes	หมายเหตุ
+Notes…	หมายเหตุ…
+Number	หมายเลข
+Number of Levels	จำนวนระดับ
+OK	ตกลง
+Object Aware	วัตถุรับรู้
+Object Aware needs a segmentation model, which isn't available yet	Object Aware จำเป็นต้องมีโมเดลการแบ่งส่วน ซึ่งยังไม่มีให้บริการ
+Object Finder	ตัวค้นหาวัตถุ
+Object Selection Tool	เครื่องมือเลือกวัตถุ
+Ocean Ripple	ระลอกคลื่นมหาสมุทร
+Octagon	แปดเหลี่ยม
+Odd Fields	สนามคี่
+Off	ปิด
+Offset	ออฟเซ็ต
+Offset:	ออฟเซ็ต:
+Offset…	ออฟเซ็ต…
+Oil Paint	สีน้ำมัน
+Oil Paint…	สีน้ำมัน…
+Oldstyle	แบบเก่า
+On Black	บนสีดำ
+On Layers	บนเลเยอร์
+On White	บนสีขาว
+Onion Skin	ผิวหัวหอม
+Only Web Colors	เฉพาะสีเว็บเท่านั้น
+Opacity	ความทึบ
+Opacity Jitter	ความทึบ กระวนกระวายใจ
+Opacity:	ความทึบ:
+Open	เปิด
+Open As	เปิดเป็น
+Open As…	เปิดเป็น…
+Open Documents as Tabs	เปิดเอกสารเป็นแท็บ
+Open EXR Parts…	เปิดอะไหล่ EXR…
+Open Recent	เปิดล่าสุด
+Open as Smart Object	เปิดเป็นวัตถุอัจฉริยะ
+Open as Smart Object…	เปิดเป็นวัตถุอัจฉริยะ…
+OpenType	OpenType
+Opening	กำลังเปิด
+Open…	เปิด…
+Operation	การดำเนินงาน
+Optical	ออปติคัล
+Optimized	ปรับให้เหมาะสม
+Options	ตัวเลือก
+Options...	ตัวเลือก…
+Orange	ส้ม
+Ordinals	ลำดับ
+Orientation	ปฐมนิเทศ
+Orientation:	ปฐมนิเทศ:
+Original	ต้นฉบับ
+Original Ratio	อัตราส่วนเดิม
+Ornaments	เครื่องประดับ
+Other	อื่นๆ
+Other…	อื่นๆ…
+Out from Center	ออกจากศูนย์
+Out of Gamut	ออกจากขอบเขต
+Outer Bevel	เอียงด้านนอก
+Outer Glow	เรืองแสงด้านนอก
+Outer Glow…	ภายนอกเรืองแสง…
+Output	เอาท์พุต
+Output Channel:	ช่องสัญญาณออก:
+Output Levels:	ระดับเอาท์พุท:
+Output Settings	การตั้งค่าเอาท์พุต
+Output To:	ส่งออกไปที่:
+Output:	เอาท์พุท:
+Outside	ภายนอก
+Overlay	โอเวอร์เลย์
+Overlay Edge	ขอบซ้อนทับ
+Overprint	พิมพ์ทับ
+Override Pressure	แทนที่ความดัน
+Override Rotation	แทนที่การหมุน
+Override Tilt X	แทนที่การเอียง X
+Override Tilt Y	แทนที่การเอียง Y
+PRESET DETAILS	รายละเอียดที่ตั้งไว้ล่วงหน้า
+Package	แพ็คเกจ
+Package…	แพ็คเกจ…
+Paint Bucket Tool	เครื่องมือถังสี
+Paint Daubs	ทาสีแต้ม
+Paint Overlay	การทาสีทับซ้อน
+Painting	จิตรกรรม
+Palette Knife	มีดแผงสี
+Panel Menu	เมนูแผง
+Panel Options...	ตัวเลือกแผง…
+Panel Options…	ตัวเลือกแผง…
+Panels	แผง
+Paper	กระดาษ
+Paper Brightness	ความสว่างของกระดาษ
+Paragraph	ย่อหน้า
+Paragraph Panel	แผงย่อหน้า
+Paragraph Styles	ลักษณะย่อหน้า
+Paragraph Styles Panel	แผงสไตล์ย่อหน้า
+Pass Through	ผ่าน
+Paste	วาง
+Paste Complete Stroke	วางจังหวะที่สมบูรณ์
+Paste Fill	วางเติม
+Paste Into	วางลงใน
+Paste Layer Style	วางสไตล์เลเยอร์
+Paste Lorem Ipsum	วาง Lorem Ipsum
+Paste Outside	วางด้านนอก
+Paste Special	วางแบบพิเศษ
+Paste in Place	วางในตำแหน่งเดิม
+Patch	แพทช์
+Patch Tool	เครื่องมือแก้ไข
+Patch:	แพทช์:
+Patchwork	การเย็บปะติดปะต่อกัน
+Path	เส้นทาง
+Path Blur	เส้นทางเบลอ
+Path Blur…	เส้นทางเบลอ…
+Path Selection Tool	เครื่องมือเลือกเส้นทาง
+Path:	เส้นทาง:
+Paths	เส้นทาง
+Paths to Illustrator…	เส้นทางสู่ Illustrator…
+Pattern	รูปแบบ
+Pattern Dither	รูปแบบ Dither
+Pattern Overlay	การซ้อนทับรูปแบบ
+Pattern Overlay…	การซ้อนทับรูปแบบ…
+Pattern Preview	ดูตัวอย่างรูปแบบ
+Pattern Size	ขนาดรูปแบบ
+Pattern Stamp	แสตมป์รูปแบบ
+Pattern Stamp Tool	เครื่องมือประทับตรารูปแบบ
+Pattern Type	ประเภทรูปแบบ
+Pattern:	รูปแบบ:
+Patterns	รูปแบบ
+Pattern…	รูปแบบ…
+Pen Pressure	แรงกดของปากกา
+Pen Tilt	ปากกาเอียง
+Pen Tool	เครื่องมือปากกา
+Pencil	ดินสอ
+Pencil Tool	เครื่องมือดินสอ
+Pencil Width	ความกว้างของดินสอ
+Percent	เปอร์เซ็นต์
+Percentile:	เปอร์เซ็นไทล์:
+Perceptual	การรับรู้
+Performance	ประสิทธิภาพ
+Performance…	ประสิทธิภาพ…
+Perimeter	เส้นรอบวง
+Perspective	เปอร์สเปกทีฟ
+Perspective Crop	ครอบตัดเปอร์สเปคทีฟ
+Perspective Crop Tool	เครื่องมือครอบตัดมุมมอง
+Perspective Warp	บิดภาพเปอร์สเปกทีฟ
+Photo Filter	ฟิลเตอร์ภาพถ่าย
+Photo Filter…	ฟิลเตอร์ภาพถ่าย…
+PhotoCraft	PhotoCraft
+Photocopy	ถ่ายเอกสาร
+Photography	การถ่ายภาพ
+Photomerge	ผสานภาพ
+Photomerge…	รวมภาพ…
+Picas	ปิกัส
+Picture Frame	กรอบรูป
+Picture Frame…	กรอบรูป…
+Pillow Emboss	หมอนลายนูน
+Pin Depth:	ความลึกของพิน:
+Pin Light	พินไลท์
+Pinch	หยิก
+Pinch…	หยิก…
+Pixel Art	ศิลปะพิกเซล
+Pixel Art Preview	การแสดงตัวอย่างศิลปะพิกเซล
+Pixel Aspect Ratio	อัตราส่วนพิกเซล
+Pixel Aspect Ratio Correction	การแก้ไขอัตราส่วนพิกเซล
+Pixel Grid	ตารางพิกเซล
+Pixel Layer	เลเยอร์พิกเซล
+Pixel Length:	ความยาวพิกเซล:
+Pixel Replacement	การเปลี่ยนพิกเซล
+Pixelate	พิกเซลเลต
+Pixels	พิกเซล
+Pixels/Centimeter	พิกเซล/เซนติเมตร
+Pixels/Inch	พิกเซล/นิ้ว
+Pixels/inch	พิกเซล/นิ้ว
+Pixels:	พิกเซล:
+Place Embedded	สถานที่ฝังตัว
+Place Embedded…	วางที่ฝัง…
+Place Linked	สถานที่ที่เชื่อมโยง
+Place Linked…	สถานที่ที่เชื่อมโยง…
+Place Scale Marker	วางเครื่องหมายมาตราส่วน
+Place Scale Marker…	วางเครื่องหมายมาตราส่วน…
+Plaster	พลาสเตอร์
+Plastic Wrap	พลาสติกห่อ
+Play	เล่น
+Play selection	เลือกเล่น
+Plug-ins	ปลั๊กอิน
+Point	จุด
+Point Sample	ตัวอย่างจุด
+Pointillize	ชี้นิ้ว
+Pointillize…	เล็ง…
+Points	คะแนน
+Polar Coordinates	พิกัดเชิงขั้ว
+Polar Coordinates…	พิกัดเชิงขั้ว…
+Polar to Rectangular	ขั้วเป็นสี่เหลี่ยม
+Polygon Tool	เครื่องมือรูปหลายเหลี่ยม
+Polygonal Lasso Tool	เครื่องมือ Lasso เหลี่ยม
+Pond Ripples	ระลอกคลื่น
+Portrait	แนวตั้ง
+Portrait, 4 x 6	แนวตั้ง, 4 x 6
+Portrait, 5 x 7	แนวตั้ง 5 x 7
+Position	ตำแหน่ง
+Position and Size	ตำแหน่งและขนาด
+Position:	ตำแหน่ง:
+Postcard	โปสการ์ด
+Poster	โปสเตอร์
+Poster Edges	ขอบโปสเตอร์
+Posterization	การทำโปสเตอร์
+Posterize	โปสเตอร์
+Posterize…	โพสเตอร์ไรซ์…
+Precise	แม่นยำ
+Preferences	การตั้งค่า
+Preserve Details	เก็บรายละเอียด
+Preserve Luminosity	รักษาความส่องสว่าง
+Preserve Transparency	รักษาความโปร่งใส
+Preserve:	อนุรักษ์:
+Preset Manager	ผู้จัดการที่ตั้งไว้ล่วงหน้า
+Preset Manager…	ผู้จัดการที่ตั้งไว้ล่วงหน้า…
+Preset Name	ชื่อที่ตั้งไว้ล่วงหน้า
+Preset Type:	ประเภทพรีเซ็ต:
+Preset:	ที่ตั้งไว้ล่วงหน้า:
+Presets	ค่าที่ตั้งล่วงหน้า
+Pressure	ความกดดัน
+Pressure:	ความกดดัน:
+Preview	ดูตัวอย่าง
+Preview on Canvas When Reordering Layers	ดูตัวอย่างบนผืนผ้าใบเมื่อเรียงลำดับเลเยอร์ใหม่
+Preview size	ขนาดตัวอย่าง
+Previous Note	บันทึกก่อนหน้า
+Print	พิมพ์
+Print One Copy	พิมพ์หนึ่งสำเนา
+Print Resolution:	ความละเอียดในการพิมพ์:
+Print Settings...	การตั้งค่าการพิมพ์…
+Print Size	ขนาดการพิมพ์
+Printer Manages Colors	เครื่องพิมพ์จัดการสี
+Printer Setup	การตั้งค่าเครื่องพิมพ์
+Printer:	เครื่องพิมพ์:
+Printing Marks	เครื่องหมายการพิมพ์
+Print…	พิมพ์…
+Profile:	โปรไฟล์:
+Progressive	ก้าวหน้า
+Promote	โปรโมท
+Proof Colors	สีหลักฐาน
+Proof Setup	การตั้งค่าการพิสูจน์
+Properties	คุณสมบัติ
+Protect Detail	ปกป้องรายละเอียด
+Protect Foreground Color	ปกป้องสีพื้นหน้า
+Protect Skin Tones	ปกป้องสีผิว
+Protect Texture	ปกป้องพื้นผิว
+Protect Tones	ปกป้องโทนเสียง
+Protect:	ป้องกัน:
+Proximity Match	การจับคู่ความใกล้ชิด
+Public Domain	โดเมนสาธารณะ
+Pulled String Mode	โหมดสายดึง
+Punctuation	เครื่องหมายวรรคตอน
+Pupil Size:	ขนาดรูม่านตา:
+Puppet Warp	บิดภาพ
+Purge	ล้างข้อมูล
+Purity	ความบริสุทธิ์
+Purple	สีม่วง
+Pyramids	ปิรามิด
+Quality	คุณภาพ
+Quality:	คุณภาพ:
+Quick Actions	การดำเนินการด่วน
+Quick Export Format:	รูปแบบการส่งออกด่วน:
+Quick Export Location:	สถานที่ส่งออกด่วน:
+Quick Export as PNG	ส่งออกเป็น PNG อย่างรวดเร็ว
+Quick Selection	การเลือกอย่างรวดเร็ว
+Quick Selection Tool	เครื่องมือการเลือกด่วน
+Quick mask	มาสก์ด่วน
+RAW Defaults	ค่าเริ่มต้น RAW
+RAW Defaults…	ค่าเริ่มต้น RAW…
+RAW Develop Filter…	ฟิลเตอร์ การปรับแต่ง RAW…
+RGB	RGB
+RGB Color	สี RGB
+RGB Sliders	แถบเลื่อน RGB
+RGB Spectrum	สเปกตรัม RGB
+RGB:	RGB:
+Radial	เรเดียล
+Radial Blur	เรเดียลเบลอ
+Radial Blur…	เรเดียลเบลอ…
+Radial Gradient	การไล่ระดับสีแบบเรเดียล
+Radius	รัศมี
+Radius:	รัศมี:
+Random	สุ่ม
+Randomize Length	สุ่มความยาว
+Range	พิสัย
+Range:	ช่วง:
+Rasterize	แรสเตอร์ไรซ์
+Rasterize Fill Content	เติมเนื้อหาแบบแรสเตอร์
+Rasterize Layer	แรสเตอร์เลเยอร์
+Rasterize Layer Style	แรสเตอร์สไตล์เลเยอร์
+Rasterize Layers	แรสเตอร์เลเยอร์
+Rasterize Shape	แปลงรูปร่างเป็นแรสเตอร์
+Rasterize Smart Object	แรสเตอร์วัตถุอัจฉริยะ
+Rasterize Type	แรสเตอร์ไรซ์ตัวอักษร
+Rasterize Type Layer	แรสเตอร์ไรซ์เลเยอร์ตัวอักษร
+Rate:	อัตรา:
+Ratio	อัตราส่วน
+Raw Data	ข้อมูลดิบ
+Real-Time Refinement	การปรับแต่งแบบเรียลไทม์
+Recent files	ไฟล์ล่าสุด
+Reconstruct	สร้างใหม่
+Record Measurements	บันทึกการวัด
+Rectangle	สี่เหลี่ยมผืนผ้า
+Rectangle Tool	เครื่องมือสี่เหลี่ยมผืนผ้า
+Rectangular	สี่เหลี่ยม
+Rectangular Marquee Tool	เครื่องมือปะรำสี่เหลี่ยม
+Rectangular to Polar	สี่เหลี่ยมถึงขั้ว
+Red	สีแดง
+Red Eye Tool	เครื่องมือตาแดง
+Red:	สีแดง:
+Redo	ทำซ้ำ
+Reds	สีแดง
+Reds:	สีแดง:
+Reduce Noise	ลดเสียงรบกวน
+Reduce Noise:	ลดเสียงรบกวน:
+Reduce Noise…	ลดเสียงรบกวน…
+Reference point location	ตำแหน่งจุดอ้างอิง
+Refine Edge	ปรับแต่งขอบ
+Refine Edge Brush Tool	ปรับแต่งเครื่องมือแปรงขอบ
+Refine Hair	ปรับแต่งเส้นผม
+Refine Hair needs hair detection, which isn't available yet	Refine Hair จำเป็นต้องมีการตรวจจับเส้นผม ซึ่งยังไม่มีให้บริการ
+Refine Mode	โหมดปรับแต่ง
+Refine:	ปรับแต่ง:
+Reflect	ไตร่ตรอง
+Reflected	สะท้อนออกมา
+Reflected Gradient	ไล่ระดับสีสะท้อน
+Registration Marks	เครื่องหมายทะเบียน
+Relative	ญาติ
+Relative Colorimetric	การวัดสีสัมพัทธ์
+Release Clipping Mask	ปล่อยมาสก์ตัด
+Relief	บรรเทา
+Relink to File	เชื่อมโยงไปยังไฟล์
+Relink to File…	เชื่อมโยงไปยังไฟล์…
+Reload Frame	โหลดเฟรมอีกครั้ง
+Remember Settings	จำการตั้งค่า
+Remove All	ลบทั้งหมด
+Remove All Pins	ลบพินทั้งหมด
+Remove Background	ลบพื้นหลัง
+Remove Black Matte	ลบสีดำด้าน
+Remove JPEG Artifact	ลบสิ่งประดิษฐ์ Jpeg
+Remove Tool	ลบเครื่องมือ
+Remove Warp Split	ลบ Warp Split
+Remove White Matte	ลบไวท์แมตต์
+Remove all pins	ลบพินทั้งหมด
+Remove from Recent	ลบออกจากล่าสุด
+Remove:	ลบ:
+Rename	เปลี่ยนชื่อ
+Rename Group…	เปลี่ยนชื่อกลุ่ม…
+Rename Layer	เปลี่ยนชื่อเลเยอร์
+Rename Layer…	เปลี่ยนชื่อเลเยอร์…
+Rename...	เปลี่ยนชื่อ…
+Rename…	เปลี่ยนชื่อ…
+Render	เรนเดอร์
+Render Video…	เรนเดอร์วิดีโอ…
+Replace	แทนที่
+Replace All Missing Fonts	แทนที่แบบอักษรที่หายไปทั้งหมด
+Replace Color	เปลี่ยนสี
+Replace Color…	แทนที่สี…
+Replace Contents	แทนที่เนื้อหา
+Replace Contents…	แทนที่เนื้อหา…
+Replace Footage…	แทนที่ฟุตเทจ…
+Replace Swatches…	แทนที่ Swatches…
+Resample:	ตัวอย่าง:
+Reselect	เลือกใหม่
+Reset	รีเซ็ต
+Reset Alignment	รีเซ็ตการจัดตำแหน่ง
+Reset All	รีเซ็ตทั้งหมด
+Reset All Locked Settings	รีเซ็ตการตั้งค่าที่ถูกล็อคทั้งหมด
+Reset All Tools	รีเซ็ตเครื่องมือทั้งหมด
+Reset All…	รีเซ็ตทั้งหมด…
+Reset Swatches	รีเซ็ต Swatches
+Reset Tool	รีเซ็ตเครื่องมือ
+Reset Transform	รีเซ็ตการแปลง
+Reset View	รีเซ็ตมุมมอง
+Reset Workspace	รีเซ็ตพื้นที่ทำงาน
+Reset all tools to their default settings?	รีเซ็ตเครื่องมือทั้งหมดเป็นการตั้งค่าเริ่มต้นหรือไม่
+Reset the crop box, image rotation, and aspect ratio settings	รีเซ็ตกรอบครอป การหมุนภาพ และอัตราส่วน
+Reset to Default	รีเซ็ตเป็นค่าเริ่มต้น
+Resize Image During Place	ปรับขนาดภาพระหว่างสถานที่
+Resize Windows to Fit	ปรับขนาด Windows ให้พอดี
+Resolution	ความละเอียด
+Resolution:	ความละเอียด:
+Resolution: %1 pixels/inch	ความละเอียด: %1 พิกเซล/นิ้ว
+Response curve	เส้นโค้งการตอบสนอง
+Restore	คืนค่า
+Restore All	คืนค่าทั้งหมด
+Restore All Frames	คืนค่าเฟรมทั้งหมด
+Restore Defaults	คืนค่าเริ่มต้น
+Restore Frame	คืนค่าเฟรม
+Restrictive (Web)	จำกัด (เว็บ)
+Result	ผลลัพธ์
+Result:	ผลลัพธ์:
+Reticulation	การกำหนดซ้ำ
+Reveal All	แสดงทั้งหมด
+Reveal Selection	เปิดเผยการคัดเลือก
+Reveal in Finder	เปิดเผยใน Finder
+Reverse	ย้อนกลับ
+Revert	ย้อนกลับ
+Ridges:	สันเขา:
+Right	ถูกต้อง
+Right Diagonal	เส้นทแยงมุมขวา
+Right Edges	ขอบขวา
+Right align text	จัดข้อความชิดขวา
+Right-to-left paragraph direction	ทิศทางของย่อหน้าจากขวาไปซ้าย
+Rigid	แข็ง
+Ring	แหวน
+Ring - Double	แหวน-คู่
+Ripple	ระลอกคลื่น
+Ripple Magnitude	ขนาดระลอกคลื่น
+Ripple Size	ขนาดระลอกคลื่น
+Ripple…	ระลอกคลื่น…
+Rise	ลุกขึ้น
+Roman	โรมัน
+Rotate	หมุน
+Rotate 180°	หมุน 180°
+Rotate 90° Clockwise	หมุน 90° ตามเข็มนาฬิกา
+Rotate 90° Counter Clockwise	หมุน 90° ทวนเข็มนาฬิกา
+Rotate View Tool	เครื่องมือหมุนมุมมอง
+Rotate View with Trackpad	หมุนมุมมองด้วยแทร็กแพด
+Rotation	การหมุน
+Rotation Adaptation:	การปรับตัวแบบหมุน:
+Rotation:	การหมุน:
+Rough Pastels	สีพาสเทลหยาบ
+Round	รอบ
+Rounded Steps	ขั้นตอนที่โค้งมน
+Roundness	ความกลม
+Roundness Jitter	ความกลมกระวนกระวายใจ
+Roundness:	ความกลม:
+Row Order	ลำดับแถว
+Rows	แถว
+Rows:	แถว:
+Rule of Thirds	กฎข้อที่สาม
+Ruler Tool	เครื่องมือไม้บรรทัด
+Ruler Units	หน่วยไม้บรรทัด
+Rulers	ไม้บรรทัด
+Rulers:	ไม้บรรทัด:
+Sample All Layers	ตัวอย่างเลเยอร์ทั้งหมด
+Sample Size:	ขนาดตัวอย่าง:
+Sample:	ตัวอย่าง:
+Sampled Colors	สีตัวอย่าง
+Sampling Area	พื้นที่สุ่มตัวอย่าง
+Sampling Area Options	ตัวเลือกพื้นที่สุ่มตัวอย่าง
+Sampling Area Overlay	การซ้อนทับพื้นที่สุ่มตัวอย่าง
+Sampling Brush Tool	เครื่องมือแปรงสุ่มตัวอย่าง
+Sampling: Background Swatch	การสุ่มตัวอย่าง: สวอตช์พื้นหลัง
+Sampling: Continuous	การสุ่มตัวอย่าง: ต่อเนื่อง
+Sampling: Once	การสุ่มตัวอย่าง: ครั้งเดียว
+Sandstone	หินทราย
+Satin	ผ้าซาติน
+Satin…	ผ้าซาติน…
+Saturate	อิ่มตัว
+Saturation	ความอิ่มตัว
+Saturation Jitter	ความอิ่มตัวของสี กระวนกระวายใจ
+Saturation:	ความอิ่มตัว:
+Save	บันทึก
+Save Actions…	บันทึกการดำเนินการ…
+Save As	บันทึกเป็น
+Save As…	บันทึกเป็น…
+Save Default Type Styles	บันทึกสไตล์ตัวอักษรเริ่มต้น
+Save Path	บันทึกเส้นทาง
+Save Pixel Aspect Ratio	บันทึกอัตราส่วนพิกเซล
+Save Preset...	บันทึกค่าที่ตั้งล่วงหน้า…
+Save Preset…	บันทึกค่าที่ตั้งล่วงหน้า…
+Save Selection	บันทึกการเลือก
+Save Selection as Channel	บันทึกการเลือกเป็นช่อง
+Save Selection…	บันทึกการเลือก…
+Save Settings…	บันทึกการตั้งค่า…
+Save a Copy	บันทึกสำเนา
+Save a Copy…	บันทึกสำเนา…
+Save as PDF	บันทึกเป็น PDF
+Save for Web (Legacy)	บันทึกสำหรับเว็บ (ดั้งเดิม)
+Save for Web (Legacy)…	บันทึกสำหรับเว็บ (ดั้งเดิม)…
+Save...	บันทึก…
+Saved %1	Saved %1
+Save…	บันทึก…
+Sawtooth 1	ฟันเลื่อย 1
+Scale	ปรับขนาด
+Scale Effects	สเกลเอฟเฟกต์
+Scale Effects…	สเกลเอฟเฟกต์…
+Scale Factor	สเกลแฟคเตอร์
+Scale Units	หน่วยสเกล
+Scale to Fit Media	ปรับขนาดให้พอดีกับสื่อ
+Scale:	ขนาด:
+Scaling	การปรับขนาด
+Scatter	กระจาย
+Scattering	กระจัดกระจาย
+Scope:	ขอบเขต:
+Scratch Disks	รอยขีดข่วนดิสก์
+Scratch Disks…	รอยขีดข่วนดิสก์…
+Scratch Sizes	ขนาดรอยขีดข่วน
+Screen	สกรีน
+Screen Mode	โหมดหน้าจอ
+Screen Resolution:	ความละเอียดหน้าจอ:
+Script	สคริปต์
+Script Events Manager	ผู้จัดการกิจกรรมสคริปต์
+Script Events Manager…	ผู้จัดการกิจกรรมสคริปต์…
+Script:	สคริปต์:
+Scripts	สคริปต์
+Scrubby Zoom	สครับบี้ซูม
+Seafoam	ซีโฟม
+Search	ค้นหา
+Search brushes	ค้นหาแปรง
+Search…	ค้นหา…
+Second Color Readout	การอ่านค่าสีที่สอง
+Select	เลือก
+Select All	เลือกทั้งหมด
+Select Bottom Layer	เลือกเลเยอร์ล่างสุด
+Select Custom Color…	เลือกสีที่กำหนดเอง…
+Select Data Points	เลือกจุดข้อมูล
+Select Folder…	เลือกโฟลเดอร์…
+Select Layer	เลือกเลเยอร์
+Select Layer Above	เลือกเลเยอร์ด้านบน
+Select Layer Below	เลือกเลเยอร์ด้านล่าง
+Select Linked Layers	เลือกเลเยอร์ที่เชื่อมโยง
+Select Subject	เลือกตัวแบบ
+Select Top Layer	เลือกเลเยอร์บนสุด
+Select and Mask	เลือกและมาสก์
+Select and Mask...	เลือกและมาสก์…
+Select and Mask…	เลือกและมาสก์…
+Select:	เลือก:
+Selected	เลือกแล้ว
+Selected Areas	พื้นที่ที่เลือก
+Selected Artboards	อาร์ตบอร์ดที่เลือก
+Selection	การคัดเลือก
+Selection Edges	ขอบการเลือก
+Selection Preview:	ดูตัวอย่างการเลือก:
+Selection:	การคัดเลือก:
+Selections	การเลือก
+Selection…	การคัดเลือก…
+Selective	คัดเลือก
+Selective Color	เลือกสี
+Selective Color…	เลือกสี…
+Send Backward	ส่งกลับ
+Send to Back	ส่งกลับ
+Sepia	ซีเปีย
+Sessions Only	เซสชันเท่านั้น
+Set Measurement Scale	ตั้งค่ามาตราส่วนการวัด
+Set additional crop options	ตั้งค่าตัวเลือกการครอบตัดเพิ่มเติม
+Set background color	ตั้งค่าสีพื้นหลัง
+Set foreground color	ตั้งค่าสีพื้นหน้า
+Set horizontal skew	ตั้งค่าการเอียงแนวนอน
+Set painting symmetry options	ตั้งค่าตัวเลือกสมมาตรของการวาดภาพ
+Set shape fill type	กำหนดประเภทการเติมรูปร่าง
+Set shape stroke type	กำหนดประเภทเส้นโครงร่าง
+Set the overlay options for the Crop tool	ตั้งค่าตัวเลือกการซ้อนทับสำหรับเครื่องมือครอบตัด
+Set the text color	ตั้งค่าสีข้อความ
+Set vertical skew	ตั้งค่าการเอียงแนวตั้ง
+Set:	ชุด:
+Settings	การตั้งค่า
+Settings:	การตั้งค่า:
+Shadow Intensity	ความเข้มของเงา
+Shadow Mode:	โหมดเงา:
+Shadow:	เงา:
+Shadows	เงา
+Shadows up to:	เงาสูงสุด:
+Shadows/Highlights	เงา/ไฮไลท์
+Shadows/Highlights…	เงา/ไฮไลต์…
+Shadows:	เงา:
+Shallow	ตื้น
+Shape	รูปร่าง
+Shape Blur	รูปร่างเบลอ
+Shape Blur…	รูปร่างเบลอ…
+Shape Dynamics	ไดนามิกส์ของรูปร่าง
+Shape Layer	เลเยอร์รูปร่าง
+Shape:	รูปร่าง:
+Shapes	รูปร่าง
+Sharp	ชาร์ป
+Sharpen	ทำให้คมชัด
+Sharpen Edges	ปรับขอบให้คมขึ้น
+Sharpen More	ทำให้คมชัดมากขึ้น
+Sharpen Tool	เครื่องมือลับคม
+Sharpening	การลับคม
+Sharpness	ความคม
+Shear	เฉือน
+Shear…	แรงเฉือน…
+Shell Lower	เชลล์ตัวล่าง
+Shell Upper	เชลล์ตอนบน
+Shift	กะ
+Shift Edge:	เลื่อนขอบ:
+Shine:	ส่องแสง:
+Short Lines	เส้นสั้น
+Short Strokes	จังหวะสั้น
+Shortcut	ทางลัด
+Shortcuts	ทางลัด
+Show	แสดง
+Show All Menu Items	แสดงรายการเมนูทั้งหมด
+Show Altered Video	แสดงวิดีโอที่เปลี่ยนแปลง
+Show Backdrop	แสดงฉากหลัง
+Show Channels in Color	แสดงช่องเป็นสี
+Show Cropped Area	แสดงพื้นที่ครอบตัด
+Show Crosshair in Brush Tip	แสดงเป้าเล็งที่ปลายแปรง
+Show Extras Options	แสดงตัวเลือกพิเศษ
+Show Extras Options…	แสดงตัวเลือกพิเศษ…
+Show Font Names in English	แสดงชื่อแบบอักษรเป็นภาษาอังกฤษ
+Show Grid	แสดงกริด
+Show Guides	แสดงคำแนะนำ
+Show Layer Mask Badges	แสดงป้ายเลเยอร์มาสก์
+Show Layers	แสดงเลเยอร์
+Show Mask	โชว์มาสก์
+Show Mesh	แสดงตาข่าย
+Show New Snapshot Dialog by Default	แสดงกล่องโต้ตอบสแนปชอตใหม่ตามค่าเริ่มต้น
+Show Only Crosshair While Painting	แสดงเฉพาะเป้าเล็งขณะวาดภาพ
+Show Overlay	แสดงภาพซ้อนทับ
+Show Sampling Area	แสดงพื้นที่สุ่มตัวอย่าง
+Show Sampling Ring	แสดงแหวนเก็บตัวอย่าง
+Show Slice Numbers	แสดงหมายเลขชิ้น
+Show Statistics	แสดงสถิติ
+Show Transformation Values:	แสดงค่าการแปลง:
+Show in Folder	แสดงในโฟลเดอร์
+Show:	แสดง:
+Sides	ด้านข้าง
+Similar	คล้ายกัน
+Simple	เรียบง่าย
+Simulate Pressure	จำลองความดัน
+Sine	ไซน์
+Single Column Marquee Tool	เครื่องมือปะรำคอลัมน์เดียว
+Single Row Marquee Tool	เครื่องมือปะรำแถวเดียว
+Size	ขนาด
+Size Jitter	ขนาดกระวนกระวายใจ
+Size:	ขนาด:
+Sketch	ร่าง
+Skew	เอียง
+Skewness	ความเบ้
+Skip	ข้าม
+Sky	ท้องฟ้า
+Slant	เอียง
+Slice Options	ตัวเลือกชิ้น
+Slice Select Tool	เครื่องมือเลือกชิ้น
+Slice Tool	เครื่องมือชิ้น
+Slices	ชิ้น
+Slices from Guides	ชิ้นจากคำแนะนำ
+Slices:	ชิ้น:
+Small	เล็ก
+Small Caps	หมวกเล็ก
+Smart Blur	สมาร์ทเบลอ
+Smart Blur…	สมาร์ทเบลอ…
+Smart Filter	ฟิลเตอร์อัจฉริยะ
+Smart Filters	ฟิลเตอร์อัจฉริยะ
+Smart Guides	ไกด์อัจฉริยะ
+Smart Object	สมาร์ตออบเจกต์
+Smart Objects	สมาร์ตออบเจกต์
+Smart Radius	รัศมีอัจฉริยะ
+Smart Sharpen	สมาร์ทคมชัด
+Smart Sharpen…	ทำให้คมชัดอัจฉริยะ…
+Smart object	สมาร์ตออบเจกต์
+Smooth	เรียบเนียน
+Smooth:	เรียบเนียน:
+Smoothing	ปรับให้เรียบ
+Smoothing:	ปรับให้เรียบ:
+Smoothness	ความเรียบเนียน
+Smoothness:	ความเรียบเนียน:
+Smooth…	ปรับเรียบ…
+Smudge Stick	รอยเปื้อนสติ๊ก
+Smudge Tool	เครื่องมือรอยเปื้อน
+Snap	ดูดติด
+Snap To	สแน็ปไปที่
+Snap to Origin	สแน็ปไปที่จุดเริ่มต้น
+Soft	นุ่มนวล
+Soft Light	แสงนุ่ม
+Soften	นุ่มลง
+Soften:	นุ่มลง:
+Softness	ความนุ่มนวล
+Solarize	แสงอาทิตย์
+Solid Color	สีทึบ
+Solid Color…	สีทึบ…
+Solid Front Faces	ใบหน้าด้านหน้าแข็ง
+Sort By Name	เรียงตามชื่อ
+Source	แหล่งที่มา
+Source Files	ไฟล์ต้นฉบับ
+Source:	ที่มา:
+Space After:	อวกาศหลังจาก:
+Space Before:	พื้นที่ก่อน:
+Spacing	ระยะห่าง
+Spacing:	ระยะห่าง:
+Sparkle	สปาร์คเคิล
+Spatter	โปรยลงมา
+Speckle	จุด
+Speed:	ความเร็ว:
+Spell check complete.	ตรวจตัวสะกดเสร็จแล้ว
+Spherize	ทรงกลม
+Spherize…	ทรงกลม…
+Spin	สปิน
+Spin Blur	หมุนเบลอ
+Spin Blur…	หมุนเบลอ…
+Split Channels	แยกช่อง
+Split Warp Crosswise	แยก Warp ตามขวาง
+Split Warp Horizontally	แยก Warp ในแนวนอน
+Split Warp Vertically	แยก Warp ในแนวตั้ง
+Split warp crosswise	แยก Warp ตามขวาง
+Split warp vertically	แยก Warp ในแนวตั้ง
+Split:	แยก:
+Sponge	ฟองน้ำ
+Sponge Tool	เครื่องมือฟองน้ำ
+Spot	สปอต
+Spot Color	สีเฉพาะจุด
+Spot Healing Brush Tool	เครื่องมือแปรงรักษาเฉพาะจุด
+Spot color	สีเฉพาะจุด
+Spray Radius	รัศมีสเปรย์
+Sprayed Strokes	พ่นจังหวะ
+Spread:	การแพร่กระจาย:
+Sprinkles	โรย
+Square	สี่เหลี่ยมจัตุรัส
+Square Size	ขนาดสี่เหลี่ยมจัตุรัส
+Squeeze	บีบ
+Stack Mode	โหมดสแต็ค
+Stagger	โซเซ
+Stained Glass	กระจกสี
+Stamp	แสตมป์
+Stamp Visible	มองเห็นแสตมป์ได้
+Standard	มาตรฐาน
+Standard Deviation	ส่วนเบี่ยงเบนมาตรฐาน
+Standard Ligatures	ลิเกเจอร์มาตรฐาน
+Standard Screen Mode	โหมดหน้าจอมาตรฐาน
+Star	ดาว
+Star Ratio	อัตราส่วนดาว
+Star Ratio:	อัตราส่วนดาว:
+Statistics	สถิติ
+Statistics…	สถิติ…
+Status Information	ข้อมูลสถานะ
+Std Dev:	มาตรฐานการพัฒนา:
+Step Backward	ก้าวถอยหลัง
+Step Forward	ก้าวไปข้างหน้า
+Stippled	แต้ม
+Stop	หยุด
+Stop for Errors	หยุดเพื่อหาข้อผิดพลาด
+Stop playing/recording	หยุดเล่น/บันทึก
+Stops	หยุด
+Straighten	ยืดตรง
+Straighten Layer	ปรับเลเยอร์ให้ตรง
+Straighten the image by drawing a line on it	ปรับภาพให้ตรงโดยลากเส้นลงไป
+Strength	ความแข็งแกร่ง
+Strength:	ความแข็งแกร่ง:
+Strikethrough	ขีดทับ
+Stroke	โรคหลอดเลือดสมอง
+Stroke Catch-up	จังหวะจับขึ้น
+Stroke Color	สีเส้นโครงร่าง
+Stroke Detail	รายละเอียดจังหวะ
+Stroke Direction	ทิศทางจังหวะ
+Stroke Length	ความยาวช่วงชัก
+Stroke Options	ตัวเลือกจังหวะ
+Stroke Path	เส้นทางโรคหลอดเลือดสมอง
+Stroke Path...	เส้นทางโรคหลอดเลือดสมอง…
+Stroke Path…	เส้นทางโรคหลอดเลือดสมอง…
+Stroke Pressure	ความดันโรคหลอดเลือดสมอง
+Stroke Size	ขนาดจังหวะ
+Stroke Width	ความกว้างของเส้นขีด
+Stroke path with brush	เส้นทางสโตรกด้วยแปรง
+Stroke width	ความกว้างของเส้นขีด
+Stroke:	โรคหลอดเลือดสมอง:
+Strokes to remove: %1 (Enter applies, Esc cancels)	จังหวะที่จะลบ: %1 (Enter ใช้, Esc ยกเลิก)
+Stroke…	เส้นขอบ…
+Strong	แข็งแรง
+Structure:	โครงสร้าง:
+Style	สไตล์
+Style Options…	ตัวเลือกสไตล์…
+Style:	สไตล์:
+Styles	สไตล์
+Stylistic Alternates	โวหารสำรอง
+Stylization:	การจัดสไตล์:
+Stylize	จัดสไตล์
+Stylus Wheel	ล้อสไตลัส
+Subdivisions:	เขตการปกครอง:
+Subject	เรื่อง
+Subscript	ตัวห้อย
+Subtract	ลบ
+Subtract Front Shape	ลบรูปร่างด้านหน้า
+Subtract Mask from Selection	ลบมาสก์ออกจากส่วนที่เลือก
+Subtract Shapes at Overlap	ลบรูปร่างที่ทับซ้อนกัน
+Subtract from Sample	ลบออกจากตัวอย่าง
+Suggestions:	คำแนะนำ:
+Sumi-e	ซูมิ-อี
+Summarize…	สรุป…
+Summation	การสรุป
+Superscript	ตัวยก
+Surface Blur	พื้นผิวเบลอ
+Surface Blur…	พื้นผิวเบลอ…
+Swaps height and width	สลับความสูงและความกว้าง
+Swash	หวด
+Swatches	สวอตช์
+Switch between free transform and warp modes	สลับระหว่างโหมดการแปลงอิสระและโหมดวาร์ป
+Symbols	สัญลักษณ์
+TIFF Options	ตัวเลือก TIFF
+Table	ตาราง
+Table:	ตาราง:
+Tabloid	แท็บลอยด์
+Taper:	เรียว:
+Targa Options	ตัวเลือกทาร์กา
+Target	เป้าหมาย
+Target Channel 3	เป้าหมายช่อง 3
+Target Channel 4	เป้าหมายช่อง 4
+Target Channel 5	เป้าหมายช่อง 5
+Target Channel 6	เป้าหมายช่อง 6
+Target Channel 7	เป้าช่อง7
+Target Channel 8	เป้าช่อง8
+Target Channel 9	เป้าช่อง 9
+Target Composite Channel	เป้าหมายช่องทางคอมโพสิต
+Target Path	เส้นทางเป้าหมาย
+Target:	เป้าหมาย:
+Technique:	เทคนิค:
+Temperature	อุณหภูมิ
+Text Color:	สีข้อความ:
+Text File	ไฟล์ข้อความ
+Text Position:	ตำแหน่งข้อความ:
+Text Replacement	การแทนที่ข้อความ
+Texture	พื้นผิว
+Texture Coverage	ความครอบคลุมของพื้นผิว
+Texture Each Tip	พื้นผิวแต่ละเคล็ดลับ
+Texture:	พื้นผิว:
+Texturizer	Texturizer
+Thickness:	ความหนา:
+Thin	บาง
+This Layer:	เลเยอร์นี้:
+This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	สมาร์ทออบเจ็กต์นี้ต้องได้รับการแรสเตอร์ก่อนดำเนินการต่อ เนื้อหาจะไม่สามารถแก้ไขได้อีกต่อไป แรสเตอร์วัตถุอัจฉริยะหรือไม่
+Threshold	เกณฑ์
+Threshold Level:	ระดับเกณฑ์:
+Threshold…	ขีดจำกัด…
+Thumbnail Contents	เนื้อหาภาพขนาดย่อ
+Thumbnail Size	ขนาดรูปขนาดย่อ
+Tight Curl	หยิกแน่น
+Tight Long	แน่นยาว
+Tight Medium	แน่นปานกลาง
+Tight Short	สั้นแน่น
+Tile	กระเบื้อง
+Tile All Horizontally	เรียงต่อกันในแนวนอนทั้งหมด
+Tile All Vertically	เรียงต่อกันในแนวตั้งทั้งหมด
+Tile Size	ขนาดกระเบื้อง
+Tiles	กระเบื้อง
+Tiles…	กระเบื้อง…
+Tilt Scale	สเกลเอียง
+Tilt X	เอียง X
+Tilt Y	เอียง Y
+Tilt-Shift	เอียง-Shift
+Tilt-Shift…	เอียง-Shift…
+Time	เวลา
+Timeline	ไทม์ไลน์
+Timing	เวลา
+Tint	โทนสี
+Tiny Lens	เลนส์จิ๋ว
+Titling Alternates	การตั้งชื่อทางเลือก
+Toggle Last State	สลับสถานะสุดท้าย
+Toggle text orientation	สลับการวางแนวข้อความ
+Toggle the Brush Settings panel	สลับแผงการตั้งค่าแปรง
+Tolerance:	ความอดทน:
+Tool Presets	ค่าที่ตั้งไว้ล่วงหน้าของเครื่องมือ
+Tool:	เครื่องมือ:
+Toolbar	แถบเครื่องมือ
+Toolbar…	แถบเครื่องมือ…
+Tools	เครื่องมือ
+Tools…	เครื่องมือ…
+Top	ด้านบน
+Top Edges	ขอบด้านบน
+Top Left	ซ้ายบน
+Top Right	ขวาบน
+Top:	ด้านบน:
+Torn Edges	ขอบฉีกขาด
+Total Ink	หมึกทั้งหมด
+Trace Contour	ติดตามรูปร่าง
+Trace Contour…	ติดตาม Contour…
+Tracking:	การติดตาม:
+Transfer	โอน
+Transform	แปลงร่าง
+Transform Selection	แปลงการเลือก
+Transform Symmetry	แปลงสมมาตร
+Transform on Drop	แปลงร่างเมื่อหล่น
+Transparency	ความโปร่งใส
+Transparency Shapes Layer	เลเยอร์รูปร่างโปร่งใส
+Transparent	โปร่งใส
+Transparent (default)	โปร่งใส (ค่าเริ่มต้น)
+Trap	ดักสี
+Trap…	กับดัก…
+Tree	ต้นไม้
+Tree…	ต้นไม้…
+Triangle	สามเหลี่ยม
+Triangle Tool	เครื่องมือสามเหลี่ยม
+Trim	ตัดแต่ง
+Trim…	ตัดขอบ…
+Twirl	หมุนวน
+Twirl…	หมุน…
+Twist	บิด
+Type	ตัวอักษร
+Type Layer	เลเยอร์ตัวอักษร
+Type Options	ตัวเลือกตัวอักษร
+Type:	ตัวอักษร:
+Type…	ตัวอักษร…
+UI Font Size:	ขนาดตัวอักษรของ UI:
+Unavailable in this color mode	ไม่พร้อมใช้งานในโหมดสีนี้
+Uncached Refresh	รีเฟรชที่ไม่ถูกแคช
+Undefined Areas	พื้นที่ที่ไม่ได้กำหนด
+Underline	ขีดเส้นใต้
+Underlying Layer:	เลเยอร์พื้นฐาน:
+Underpainting	การทาสีด้านล่าง
+Underwater	ใต้น้ำ
+Undo	เลิกทำ
+Ungroup Layers	แยกกลุ่มเลเยอร์
+Uniform	เครื่องแบบ
+Unite Shapes	รวมรูปร่าง
+Unite Shapes at Overlap	รวมรูปร่างที่ทับซ้อนกัน
+Units	หน่วย
+Units:	หน่วย:
+Unix	ยูนิกซ์
+Unknown	ไม่ทราบ
+Unlink Layer Mask	ยกเลิกการเชื่อมโยงเลเยอร์มาสก์
+Unlocked	ปลดล็อคแล้ว
+Unsharp Mask	มาสก์ที่ไม่คมชัด
+Unsharp Mask…	มาสก์ปรับความคมชัด…
+Untitled	ไม่มีชื่อ
+Up	ขึ้น
+Update	อัปเดต
+Update All Modified Content	อัปเดตเนื้อหาที่แก้ไขทั้งหมด
+Update All Text Layers	อัปเดตเลเยอร์ข้อความทั้งหมด
+Update Layer Comp	อัปเดตเลเยอร์คอมพ์
+Update Modified Content	อัปเดตเนื้อหาที่แก้ไข
+Update the current brush with these settings	อัปเดตแปรงปัจจุบันด้วยการตั้งค่าเหล่านี้
+Upper	บน
+Use	ใช้
+Use Classic Mode	ใช้โหมดคลาสสิก
+Use Default	ใช้ค่าเริ่มต้น
+Use Default Masks on Fill Layers	ใช้มาสก์เริ่มต้นในการเติมเลเยอร์
+Use Global Light	ใช้แสงสากล
+Use Legacy	ใช้มรดก
+Use Measurement Scale	ใช้มาตราส่วนการวัด
+Use Previous Layer to Create Clipping Mask	ใช้เลเยอร์ก่อนหน้าเพื่อสร้างรูปแบบการตัด
+Use Shift Key for Tool Switch	ใช้ปุ่ม Shift สำหรับสวิตช์เครื่องมือ
+Use the embedded profile (%1)	ใช้โปรไฟล์แบบฝัง (%1)
+Use:	ใช้:
+Uses the foreground and background colors.	ใช้สีพื้นหน้าและพื้นหลัง
+Vanishing Point	จุดที่หายไป
+Vanishing Point: click four corners to create a plane	จุดที่หายไป: คลิกมุมทั้งสี่เพื่อสร้างระนาบ
+Vanishing Point…	จุดลับสายตา…
+Variable Data Sets…	ชุดข้อมูลตัวแปร…
+Variables	ตัวแปร
+Variance	ความแปรปรวน
+Vector Mask	มาสก์เวกเตอร์
+Vector Mask Hides Effects	เวกเตอร์มาสก์ซ่อนเอฟเฟกต์
+Version	เวอร์ชัน
+Version %1	Version %1
+Vertical	แนวตั้ง
+Vertical Centers	ศูนย์แนวตั้ง
+Vertical Distortion:	การบิดเบือนแนวตั้ง:
+Vertical Only	แนวตั้งเท่านั้น
+Vertical Scale:	สเกลแนวตั้ง:
+Vertical Type Mask Tool	เครื่องมือมาสก์ตัวอักษรแนวตั้ง
+Vertical Type Tool	เครื่องมือตัวอักษรแนวตั้ง
+Vertical:	แนวตั้ง:
+Vertically	ในแนวตั้ง
+Very High	สูงมาก
+Vibrance	ความมีชีวิตชีวา
+Vibrance:	ความมีชีวิตชีวา:
+Vibrance…	ความสดใส…
+Video	วีดีโอ
+Video Cache	แคชวิดีโอ
+Video Frames to Layers	เฟรมวิดีโอเป็นเลเยอร์
+Video Frames to Layers…	เฟรมวิดีโอเป็นเลเยอร์…
+Video Layers	เลเยอร์วิดีโอ
+View	มุมมอง
+View Mode	โหมดมุมมอง
+View Mode:	โหมดมุมมอง:
+View Options	ตัวเลือกมุมมอง
+View:	มุมมอง:
+Vignette Highlights	ไฮไลท์บทความสั้น
+Vine Color:	สีเถาวัลย์:
+Violet	สีม่วง
+Visibility	การมองเห็น
+Visible	มองเห็นได้
+Vivid Light	แสงสดใส
+W	ว
+W x H x Resolution	กว้าง x สูง x ความละเอียด
+W:	ว:
+WIA Support…	การสนับสนุน WIA…
+Warming Filter (81)	แผ่นฟิลเตอร์ความร้อน (81)
+Warming Filter (85)	แผ่นฟิลเตอร์ความร้อน (85)
+Warming Filter (LBA)	แผ่นฟิลเตอร์ความร้อน (LBA)
+Warning	คำเตือน
+Warp	บิด
+Warp Text	ข้อความวาร์ป
+Warp Text…	ข้อความวาร์ป…
+Warp:	วาร์ป:
+Water Paper	กระดาษน้ำ
+Watercolor	สีน้ำ
+Wave	คลื่น
+Wave…	คลื่น…
+Web	เว็บ
+Web Color	สีเว็บ
+Web Color Sliders	ตัวเลื่อนสีของเว็บ
+Web Large	เว็บใหญ่
+Web Minimum	เว็บขั้นต่ำ
+Web Snap:	เว็บสแนป:
+Weight	น้ำหนัก
+Weight:	น้ำหนัก:
+Wet	เปียก
+Wet Edges	ขอบเปียก
+Wetness Jitter	ความเปียกชื้น กระวนกระวายใจ
+Wetness:	ความเปียกชื้น:
+White	ขาว
+White Clip:	คลิปขาว:
+White Intensity	ความเข้มของสีขาว
+White Is High	สีขาวอยู่สูง
+White Matte	สีขาวแมท
+Whites	คนผิวขาว
+Whole Word	ทั้งคำ
+Wide Blurry	กว้าง เบลอ
+Wide Sharp	กว้างคม
+Width	ความกว้าง
+Width:	ความกว้าง:
+Wind	ลม
+Window	หน้าต่าง
+Windows	หน้าต่าง
+Windows LCD	วินโดว์จอแอลซีดี
+Wind…	ลม…
+Word spacing	การเว้นวรรคคำ
+Work Path	เส้นทางการทำงาน
+Working Black Plate	จานดำทำงาน
+Working CMYK	การทำงานของ CMYK
+Working Cyan Plate	แผงสีฟ้าทำงาน
+Working Gray	ทำงานสีเทา
+Working Magenta Plate	แผงสีม่วงแดงทำงาน
+Working Space	พื้นที่ทำงาน
+Working Spaces	พื้นที่ทำงาน
+Working Yellow Plate	จานเหลืองทำงาน
+Working: %1	Working: %1
+Workspace	พื้นที่ทำงาน
+Workspace:	พื้นที่ทำงาน:
+Workspace…	พื้นที่ทำงาน…
+X	เอ็กซ์
+X:	เอ็กซ์:
+XOR	แฮคเกอร์
+Y	ย
+Y:	ย:
+Yellow	สีเหลือง
+Yellow:	สีเหลือง:
+Yellows	สีเหลือง
+Yellows:	สีเหลือง:
+Yes	ใช่
+ZigZag	ซิกแซก
+ZigZag…	ซิกแซก…
+Zoom	ซูม
+Zoom Clicked Point to Center	ซูมคลิกชี้ไปที่กึ่งกลาง
+Zoom In	ซูมเข้า
+Zoom Out	ซูมออก
+Zoom Resizes Windows	ซูมปรับขนาดหน้าต่าง
+Zoom Tool	เครื่องมือซูม
+Zoom in	ซูมเข้า
+Zoom out	ซูมออก
+Zoom with Scroll Wheel	ซูมด้วยล้อเลื่อน
+Zoom with Trackpad Pinch	ซูมด้วยการบีบแทร็กแพด
+a:	ตอบ:
+black	ดำ
+blue	สีน้ำเงิน
+channels	ช่อง
+color management	การจัดการสี
+compression	การบีบอัด
+copy	คัดลอก
+current	ปัจจุบัน
+disabled	ปิดการใช้งาน
+enabled	เปิดใช้งานแล้ว
+f-stop:	F-หยุด:
+files	ไฟล์
+green	สีเขียว
+inches	นิ้ว
+layer	เลเยอร์
+layers	เลเยอร์
+levels	ระดับ
+lines/inch	เส้น/นิ้ว
+new	ใหม่
+off	ปิด
+on	บน
+out of memory	หน่วยความจำไม่เพียงพอ
+pixel	พิกเซล
+pixels	พิกเซล
+pixels/inch	พิกเซล/นิ้ว
+plug-ins	ปลั๊กอิน
+red	สีแดง
+to:	ถึง:
+white	ขาว

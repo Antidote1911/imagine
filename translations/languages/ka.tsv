@@ -1,0 +1,2765 @@
+@name	ქართული
+ Vector Mask	ვექტორული ნიღაბი
+ copy	კოპირება
+ files	ფაილები
+ pixels	პიქსელი
+%1 (%2)	%1 (%2)
+%1 (was %2)	%1 (იყო %2)
+%1 px x %2 px (%3 ppi)	%1 px x %2 px (%3 ppi)
+%1%	%1%
+&Preview	წინასწარი ნახვა
+(No neutral color exists for %1 mode.)	(%1 რეჟიმისთვის ნეიტრალური ფერი არ არსებობს.)
+100%	100%
+101 by 101 Average	საშუალო 101×101
+11 by 11 Average	საშუალო 11×11
+16 Bits/Channel	16 ბიტი/არხი
+16 bits/channel	16 ბიტი/არხი
+180°	180°
+2-up Horizontal	2 ჰორიზონტალურად
+2-up Vertical	2 ვერტიკალურად
+200%	200%
+24 bits/pixel	24 ბიტი/პიქსელი
+3 by 3 Average	საშუალო 3×3
+3 x 3	3 x 3
+3-up Horizontal	3 ჰორიზონტალურად
+3-up Stacked	3 დასტად
+3-up Vertical	3 ვერტიკალურად
+31 by 31 Average	საშუალო 31×31
+32 Bits/Channel	32 ბიტი/არხი
+32 bits/pixel	32 ბიტი/პიქსელი
+32-bit Preview Options	32-ბიტიანი გადახედვის პარამეტრები
+32-bit Preview Options…	32-ბიტიანი გადახედვის პარამეტრები…
+4 x 4	4 x 4
+4-Up	4 ფანჯარა
+4-up	4 ფანჯარა
+5 by 5 Average	საშუალო 5×5
+5 x 5	5 x 5
+50% Gray	50% ნაცრისფერი
+50% Threshold	50%-იანი ზღვარი
+50% gray	50% ნაცრისფერი
+51 by 51 Average	საშუალო 51×51
+6-up	6 ფანჯარა
+8 Bit	8 ბიტი
+8 Bits/Channel	8 ბიტი/არხი
+8 bits/channel	8 ბიტი/არხი
+90° Clockwise	90° საათის ისრის მიმართულებით
+90° Counter Clockwise	90° საათის ისრის საწინააღმდეგოდ
+A:	კუთხე:
+AI Integrations	AI ინტეგრაციები
+AI Integrations…	AI ინტეგრაციები…
+Absolute	აბსოლუტური
+Absolute Colorimetric	აბსოლუტური კოლორიმეტრიული
+Accelerated	დაჩქარებული
+Accented Edges	აქცენტირებული კიდეები
+Action	მოქმედება
+Action:	მოქმედება:
+Actions	მოქმედებები
+Actual Color	ფაქტობრივი ფერი
+Adaptive	ადაპტური
+Adaptive Wide Angle	ადაპტიური ფართოკუთხა
+Adaptive Wide Angle…	ადაპტიური ფართოკუთხა…
+Add	დამატება
+Add Anchor Point Tool	საყრდენი წერტილის დამატების ხელსაწყო
+Add Layer Above to Selection	ზედა შრის მონიშნულზე დამატება
+Add Layer Below to Selection	ქვედა შრის მონიშნულზე დამატება
+Add Layer Mask	შრის ნიღბის დამატება
+Add Mask to Selection	ნიღბის მონიშნულში დამატება
+Add New Artboard	ახალი სამუშაო დაფის დამატება
+Add Noise	ხმაურის დამატება
+Add Noise…	ხმაურის დამატება…
+Add Open Files	გახსნილი ფაილების დამატება
+Add Shortcut	მალსახმობის დამატება
+Add Vector Mask	ვექტორული ნიღბის დამატება
+Add a layer style	შრის სტილის დამატება
+Add an Adjustment	კორექციის დამატება
+Add layer mask	შრის ნიღბის დამატება
+Add space after paragraph	ინტერვალის დამატება აბზაცის შემდეგ
+Add space before paragraph	ინტერვალის დამატება აბზაცის წინ
+Add to Dictionary	ლექსიკონში დამატება
+Add to Sample	ნიმუშში დამატება
+Add to Swatches	ფერის ნიმუშებში დამატება
+Add “copy” to Copied Layers and Groups	დაკოპირებულ შრეებსა და ჯგუფებზე „copy“-ის დამატება
+Adjust Interval for Loops	ინტერვალის მორგება ციკლებისთვის
+Adjust for Zoom	მასშტაბის გათვალისწინება
+Adjustment	კორექცია
+Adjustment preview	კორექციის გადახედვა
+Adjustment:	კორექცია:
+Adjustments	კორექცია
+Adobe	Adobe
+Advanced	დამატებითი
+Advanced Blending	გაფართოებული შერევა
+Advanced Controls	დამატებითი მართვის ელემენტები
+After	შემდეგ
+Again	ხელახლა
+Align	სწორება
+Align Horizontal Centers	ჰორიზონტალური ცენტრების სწორება
+Align Left Edges	მარცხენა კიდეების სწორება
+Align Right Edges	მარჯვენა კიდეების სწორება
+Align and Distribute	სწორება და განაწილება
+Align horizontal centers	ჰორიზონტალური ცენტრების სწორება
+Align left edges	მარცხენა კიდეების სწორება
+Align right edges	მარჯვენა კიდეების სწორება
+Align with Layer	შრესთან სწორება
+Align:	სწორება:
+Aligned	გასწორებული
+Alignment:	სწორება:
+All	ყველა
+All Caps	მთავრული
+All Layers	ყველა შრე
+All Slices	ყველა ნაჭერი
+All User Slices	მომხმარებლის ყველა ნაჭერი
+Allow Continue	გაგრძელების დაშვება
+Allow Non-Linear History	არაწრფივი ისტორიის დაშვება
+Alpha	ალფა
+Alt	Alt
+Altitude:	სიმაღლე:
+Always	ყოველთვის
+Always Create Smart Objects when Placing	განთავსებისას ყოველთვის ჭკვიანი ობიექტების შექმნა
+Always Show Overlay	გადაფარვის ყოველთვის ჩვენება
+Always use Pressure for Opacity	გაუმჭვირვალობისთვის ყოველთვის დაწოლის გამოყენება
+Always use Pressure for Size	ზომისთვის ყოველთვის დაწოლის გამოყენება
+Ambience:	გარემო:
+Amount	რაოდენობა
+Amount:	რაოდენობა:
+Analysis	ანალიზი
+Anamorphic 2:1 (2)	ანამორფული 2:1 (2)
+Anchor:	მიმაგრება:
+Android 1080p	Android 1080p
+Angle	კუთხე
+Angle Gradient	კუთხური გრადიენტი
+Angle Jitter	კუთხის ცვალებადობა
+Angle:	კუთხე:
+Angled Strokes	დახრილი შტრიხები
+Animated Zoom	ანიმირებული მასშტაბირება
+Anisotropic	ანიზოტროპული
+Anti-Alias	დაგლუვება
+Anti-alias	დაგლუვება
+Appearance	იერსახე
+Appearance (Layer Style)	იერსახე (შრის სტილი)
+Apply	გამოყენება
+Apply Data Set	მონაცემთა ნაკრების გამოყენება
+Apply Data Set…	მონაცემთა ნაკრების გამოყენება…
+Apply Image	გამოსახულების გამოყენება
+Apply Image…	გამოსახულების გამოყენება…
+Apply Layer Comp	შრეების კომპოზიციის გამოყენება
+Apply Layer Mask	შრის ნიღბის გამოყენება
+Apply Per Tip	თითოეულ წვერზე გამოყენება
+Arbitrary…	ნებისმიერი…
+Arc	რკალი
+Arc Lower	ქვედა რკალი
+Arc Upper	ზედა რკალი
+Arch	თაღი
+Area	ფართობი
+Area:	ფართობი:
+Around Center	ცენტრის გარშემო
+Arrange	დალაგება
+Arrows	ისრები
+Art History Brush	მხატვრული ისტორიის ფუნჯი
+Art History Brush Tool	მხატვრული ისტორიის ფუნჯის ხელსაწყო
+Artboard	სამუშაო დაფა
+Artboard Background Color	სამუშაო დაფის ფონის ფერი
+Artboard Guides	სამუშაო დაფის დამხმარე ხაზები
+Artboard Tool	სამუშაო დაფის ხელსაწყო
+Artboard from Group	სამუშაო დაფა ჯგუფიდან
+Artboard from Layers	სამუშაო დაფა შრეებიდან
+Artboard from Layers…	სამუშაო დაფა შრეებიდან…
+Artboard:	სამუშაო დაფა:
+Artboards	სამუშაო დაფები
+Artboards to Files	სამუშაო დაფები ფაილებად
+Artboards to Files…	სამუშაო დაფები ფაილებად…
+Artboards to PDF	სამუშაო დაფები PDF-ად
+Artboards to PDF…	სამუშაო დაფები PDF-ად…
+Artboard…	სამუშაო დაფა…
+Artistic	მხატვრული
+Ask	კითხვა
+Ask When Pasting	ჩასმისას შეკითხვა
+Assign Profile	პროფილის მინიჭება
+Assign Profile…	პროფილის მინიჭება…
+Assign working space	სამუშაო სივრცის მინიჭება
+Attempt to Automatically Align Source Images	წყაროს გამოსახულებების ავტომატური სწორების მცდელობა
+Author	ავტორი
+Author Title:	ავტორის თანამდებობა:
+Author:	ავტორი:
+Auto	ავტომატური
+Auto Add/Delete	ავტომატური დამატება/წაშლა
+Auto Adjust Opacity	გაუმჭვირვალობის ავტომატური მორგება
+Auto Center Preview	გადახედვის ავტომატური ცენტრირება
+Auto Color	ავტოფერი
+Auto Contrast	ავტოკონტრასტი
+Auto Erase	ავტომატური წაშლა
+Auto Hide	ავტომატური დამალვა
+Auto Show Overlay	გადაფარვის ავტომატური ჩვენება
+Auto Tone	ავტოტონი
+Auto-Align Layers	შრეების ავტომატური სწორება
+Auto-Align Layers…	შრეების ავტოსწორება…
+Auto-Blend Layers	შრეების ავტომატური შერევა
+Auto-Blend Layers…	შრეების ავტოშერევა…
+Auto-Select:	ავტომონიშვნა:
+Automate	ავტომატიზაცია
+Automatic	ავტომატური
+Automatic paragraph direction	აბზაცის ავტომატური მიმართულება
+Automatically Create First Snapshot	პირველი სნეპშოტის ავტომატურად შექმნა
+Automatically Create New Snapshot When Saving	შენახვისას ახალი სნეპშოტის ავტომატურად შექმნა
+Average	გასაშუალოება
+Background	ფონი
+Background (default)	ფონი (ნაგულისხმევი)
+Background Color	ფონის ფერი
+Background Contents	ფონის შიგთავსი
+Background Eraser Tool	ფონის საშლელის ხელსაწყო
+Background Level	ფონის დონე
+Background from Layer	ფონი შრიდან
+Background...	ფონი…
+Background:	ფონი:
+Balance	ბალანსი
+Bas Relief	ბარელიეფი
+Base Tree Type:	ხის ძირითადი ტიპი:
+Based On	საფუძველი
+Baseline	საბაზისო ხაზი
+Baseline ("Standard")	საბაზისო („სტანდარტული“)
+Baseline Optimized	საბაზისო ოპტიმიზებული
+Baseline Shift:	საბაზისო ხაზის წანაცვლება:
+Basic	საბაზო
+Basic Latin	საბაზო ლათინური
+Batch	პაკეტური დამუშავება
+Batch…	პაკეტური დამუშავება…
+Beep When Done	დასრულებისას ხმოვანი სიგნალი
+Before	მანამდე
+Begin recording	ჩაწერის დაწყება
+Behind	უკან
+Bend:	მოხრა:
+Best	საუკეთესო
+Bevel	წაკვეთილი
+Bicubic	ბიკუბური
+Bicubic (smooth gradients)	ბიკუბური (გლუვი გრადიენტებისთვის)
+Bicubic Automatic	ბიკუბური, ავტომატური
+Bicubic Sharper	ბიკუბური, უფრო მკვეთრი
+Bicubic Sharper (reduction)	ბიკუბური, უფრო მკვეთრი (შემცირებისთვის)
+Bicubic Smoother	ბიკუბური, უფრო გლუვი
+Bicubic Smoother (enlargement)	ბიკუბური, უფრო გლუვი (გადიდებისთვის)
+Bilinear	ბიწრფივი
+Bit Depth:	ბიტური სიღრმე:
+Bit depth	ბიტური სიღრმე
+Bitmap	ბიტური
+Black	შავი
+Black Clip:	შავის მოკვეთა:
+Black Intensity	შავის ინტენსივობა
+Black Matte	შავი ფონი
+Black Point Compensation	შავი წერტილის კომპენსაცია
+Black, White	შავი, თეთრი
+Black:	შავი:
+Blacks	შავები
+Blade Curvature:	ფრთების სიმრუდე:
+Blast	აფეთქება
+Bleach Bypass	გაუთეთრებელი დამუშავება
+Blend	შერევა
+Blend Clipped Layers as Group	ჩაჭრილი შრეების შერევა ჯგუფად
+Blend If	შერევა, თუ
+Blend If:	შერევა, თუ:
+Blend Interior Effects as Group	შიდა ეფექტების შერევა ჯგუფად
+Blend Mode	შერევის რეჟიმი
+Blend Mode:	შერევის რეჟიმი:
+Blending	შერევა
+Blending Mode	შერევის რეჟიმი
+Blending Options	შერევის პარამეტრები
+Blending Options (%1)	შერევის პარამეტრები (%1)
+Blending Options…	შერევის პარამეტრები…
+Blending mode	შერევის რეჟიმი
+Blending:	შერევა:
+Block	ბლოკი
+Blocks	ბლოკები
+Blue	ლურჯი
+Blue:	ლურჯი:
+Blues	ლურჯები
+Blues:	ლურჯები:
+Blur	გაბუნდოვნება
+Blur Angle:	გაბუნდოვნების კუთხე:
+Blur Gallery	გაბუნდოვნების გალერეა
+Blur More	მეტად გაბუნდოვნება
+Blur Tool	გაბუნდოვნების ხელსაწყო
+Blur:	გაბუნდოვნება:
+Bold	მუქი
+Border	საზღვარი
+Border Thickness	საზღვრის სისქე
+Border...	საზღვარი…
+Border…	საზღვარი…
+Both	ორივე
+Both Axes	ორივე ღერძი
+Bottom	ქვემოთ
+Bottom Edges	ქვედა კიდეები
+Bottom Left	ქვედა მარცხენა
+Bottom Right	ქვედა მარჯვენა
+Box Blur	კვადრატული გაბუნდოვნება
+Box Blur…	ბლოკური გაბუნდოვნება…
+Branches Height:	ტოტების სიმაღლე:
+Branches Thickness:	ტოტების სისქე:
+Brick	აგური
+Brightness	სიკაშკაშე
+Brightness Cube	სიკაშკაშის კუბი
+Brightness Jitter	სიკაშკაშის ცვალებადობა
+Brightness/Contrast	სიკაშკაშე/კონტრასტი
+Brightness/Contrast…	სიკაშკაშე/კონტრასტი…
+Brightness:	სიკაშკაშე:
+Bring Forward	წინ გადმოტანა
+Bring to Front	წინა პლანზე გადმოტანა
+Bristle Detail:	ჯაგრის დეტალი:
+Browse	არჩევა
+Browse…	არჩევა…
+Brush	ფუნჯი
+Brush Pose	ფუნჯის პოზა
+Brush Preview	ფუნჯის გადახედვა
+Brush Projection	ფუნჯის პროექცია
+Brush Settings	ფუნჯის პარამეტრები
+Brush Size	ფუნჯის ზომა
+Brush Strokes	ფუნჯის შტრიხები
+Brush Tip Shape	ფუნჯის წვერის ფორმა
+Brush Tool	ფუნჯის ხელსაწყო
+Brush Tool Options	ფუნჯის ხელსაწყოს პარამეტრები
+Brush Type	ფუნჯის ტიპი
+Brush preset options	ფუნჯის პრესეტის პარამეტრები
+Brushes	ფუნჯები
+Bulge	ამობურცვა
+Bundle Arrow-Key Nudges	ისრებით წანაცვლებების გაერთიანება
+Burlap	ტომრის ქსოვილი
+Burn Tool	გამამუქებლის ხელსაწყო
+Button Mode	ღილაკების რეჟიმი
+CMYK	CMYK
+CMYK Color	CMYK ფერი
+CMYK Sliders	CMYK სლაიდერები
+CMYK Spectrum	CMYK სპექტრი
+CMYK:	CMYK:
+Cache Level:	ქეშის დონე:
+Cache Levels:	ქეშის დონეები:
+Cache Tile Size:	ქეშის ფილის ზომა:
+Calculations	გამოთვლები
+Calculations…	გამოთვლები…
+Calibration	კალიბრაცია
+Camera Data	კამერის მონაცემები
+Camera Make	კამერის მწარმოებელი
+Camera Model	კამერის მოდელი
+Cancel	გაუქმება
+Cancel Transform	გარდაქმნის გაუქმება
+Cancel transform (Esc)	გარდაქმნის გაუქმება (Esc)
+Canvas	ტილო
+Canvas Extension Color:	ტილოს გაფართოების ფერი:
+Canvas Guides	ტილოს დამხმარე ხაზები
+Canvas Size	ტილოს ზომა
+Canvas Size…	ტილოს ზომა…
+Caps:	ბოლოები:
+Capture	ჩაწერა
+Capture Brush Size in Preset	ფუნჯის ზომის პრესეტში შენახვა
+Cascade	კასკადი
+Catch-up on Stroke End	მონასმის ბოლოს დაწევა
+Cell Size	უჯრის ზომა
+Cell Size:	უჯრის ზომა:
+Center	ცენტრში
+Center Columns	სვეტების ცენტრირება
+Center Crop Marks	ცენტრის ჭრის ნიშნები
+Center text	ტექსტის ცენტრირება
+Centimeters	სანტიმეტრი
+Chalk Area	ცარცის არე
+Change	ჩანაცვლება
+Change All	ყველას ჩანაცვლება
+Change To:	ჩანაცვლება:
+Channel Mixer	არხების მიქშერი
+Channel Mixer…	არხების მიქშერი…
+Channel Options…	არხის პარამეტრები…
+Channel:	არხი:
+Channels	არხები
+Channels:	არხები:
+Character	სიმბოლო
+Character Panel	სიმბოლოს პანელი
+Character Styles	სიმბოლოს სტილები
+Character Styles Panel	სიმბოლოს სტილების პანელი
+Charcoal	ნახშირი
+Charcoal Area	ნახშირის არე
+Charcoal Thickness	ნახშირის სისქე
+Check All Layers	ყველა შრის შემოწმება
+Check Spelling	მართლწერის შემოწმება
+Check Spelling…	მართლწერის შემოწმება…
+Check for Updates…	განახლებების შემოწმება…
+Checkerboard	ჭადრაკის დაფა
+Chisel Hard	მკვეთრი კვეთა
+Chisel Soft	რბილი კვეთა
+Choke:	შევიწროება:
+Choose stack mode:	აირჩიეთ დასტის რეჟიმი:
+Choose...	არჩევა…
+Choose…	არჩევა…
+Chrome	ქრომი
+Circle	წრე
+Circularity	წრიულობა
+Clarity	სიცხადე
+Classic	კლასიკური
+Cleanliness:	სისუფთავე:
+Clear	გასუფთავება
+Clear All	ყველას გასუფთავება
+Clear Amount	სისუფთავის ოდენობა
+Clear Brush Controls	ფუნჯის პარამეტრების გასუფთავება
+Clear Canvas Guides	ტილოს დამხმარე ხაზების წაშლა
+Clear Existing Guides	არსებული დამხმარე ხაზების წაშლა
+Clear Guides	დამხმარე ხაზების გასუფთავება
+Clear History	ისტორიის გასუფთავება
+Clear Layer Style	შრის სტილის გასუფთავება
+Clear Override	გადაფარვის მოხსნა
+Clear Recent File List	ბოლოს გახსნილი ფაილების სიის გასუფთავება
+Clear Samples	ნიმუშების გასუფთავება
+Clear Selected Artboard Guides	მონიშნული სამუშაო დაფის დამხმარე ხაზების წაშლა
+Clear Selected Guides	მონიშნული დამხმარე ხაზების გასუფთავება
+Clear Selection	მონიშნულის გასუფთავება
+Clear Slices	ნაჭრების წაშლა
+Clear Smart Filters	ჭკვიანი ფილტრების გასუფთავება
+Click to edit the gradient	დაწკაპეთ გრადიენტის რედაქტირებისთვის
+Clip Thumbnails to Document Bounds	ესკიზების დოკუმენტის საზღვრებით მოჭრა
+Clip Thumbnails to Layer Bounds	ესკიზების შრის საზღვრებით მოჭრა
+Clipboard	გაცვლის ბუფერი
+Clipped	ჩაჭრილი
+Clipping Path	ჩაჭრის ტრაექტორია
+Clipping Path…	ჩაჭრის ტრაექტორია…
+Clone Source	კლონირების წყარო
+Clone Stamp	კლონირების შტამპი
+Clone Stamp Tool	კლონირების შტამპის ხელსაწყო
+Close	დახურვა
+Close All	ყველას დახურვა
+Close Others	სხვების დახურვა
+Close Tab Group	ჩანართების ჯგუფის დახურვა
+Clouds	ღრუბლები
+Clumped	შეჯგუფებული
+Coarse Dots	მსხვილი წერტილები
+Collapse All Groups	ყველა ჯგუფის ჩაკეცვა
+Color	ფერი
+Color Adaptation	ფერის ადაპტაცია
+Color Adaptation:	ფერის ადაპტაცია:
+Color Aware	ფერის გათვალისწინებით
+Color Balance	ფერთა ბალანსი
+Color Balance…	ფერთა ბალანსი…
+Color Burn	ფერით ჩამუქება
+Color Burn (Paint.NET)	ფერით ჩამუქება (Paint.NET)
+Color Decontaminate	ფერის გაწმენდა
+Color Decontaminate…	ფერის გაწმენდა…
+Color Detail	ფერის დეტალები
+Color Dodge	ფერით გაღიავება
+Color Dodge (Paint.NET)	ფერით გაღიავება (Paint.NET)
+Color Dynamics	ფერის დინამიკა
+Color Grading	ფერის კორექცია (grading)
+Color Halftone	ფერადი ნახევარტონი
+Color Halftone…	ფერადი ნახევარტონი…
+Color Indicates:	ფერი აღნიშნავს:
+Color Lookup	ფერების ცხრილი (Color Lookup)
+Color Lookup Tables…	ფერების ცხრილები (Color Lookup)…
+Color Lookup…	ფერების ცხრილი (Color Lookup)…
+Color Management	ფერების მართვა
+Color Management Policies	ფერების მართვის წესები
+Color Mixer	ფერების მიქშერი
+Color Mode	ფერის რეჟიმი
+Color Noise Reduction	ფერის ხმაურის შემცირება
+Color Overlay	ფერის გადაფარვა
+Color Overlay…	ფერის გადაფარვა…
+Color Picker	ფერის ამრჩევი
+Color Picker (Background Color)	ფერის ამრჩევი (ფონის ფერი)
+Color Picker (Crop Shield Color)	ფერის ამრჩევი (ჩამოჭრის ფარის ფერი)
+Color Picker (Fill Color)	ფერის ამრჩევი (შევსების ფერი)
+Color Picker (Foreground Color)	ფერის ამრჩევი (წინა პლანის ფერი)
+Color Picker (Solid Color)	ფერის ამრჩევი (მყარი ფერი)
+Color Picker (Stroke Color)	ფერის ამრჩევი (კონტურის ფერი)
+Color Picker (Text Color)	ფერის ამრჩევი (ტექსტის ფერი)
+Color Picker:	ფერის ამრჩევი:
+Color Priority	ფერის პრიორიტეტი
+Color Profile	ფერის პროფილი
+Color Profile:	ფერის პროფილი:
+Color Range	ფერების დიაპაზონი
+Color Range…	ფერების დიაპაზონი…
+Color Replacement Tool	ფერის ჩანაცვლების ხელსაწყო
+Color Sampler Tool	ფერის სინჯის აღების ხელსაწყო
+Color Settings…	ფერის პარამეტრები…
+Color Space	ფერთა სივრცე
+Color Table	ფერთა ცხრილი
+Color Table:	ფერთა ცხრილი:
+Color Table…	ფერების ცხრილი…
+Color Wheel	ფერთა წრე
+Color space	ფერთა სივრცე
+Color...	ფერი…
+Color:	ფერი:
+Colored Pencil	ფერადი ფანქარი
+Colors	ფერები
+Colors:	ფერები:
+Color…	ფერი…
+Columns	სვეტები
+Columns:	სვეტები:
+Combine Shapes	ფიგურების შეერთება
+Command	ბრძანება
+Commit Transform	გარდაქმნის დადასტურება
+Compatibility:	თავსებადობა:
+Concise	მოკლე
+Conditional Mode Change	პირობითი რეჟიმის შეცვლა
+Conditional Mode Change…	რეჟიმის პირობითი შეცვლა…
+Cone	კონუსი
+Cone - Inverted	კონუსი - შებრუნებული
+Cone:	კონუსი:
+Conform	მორგება
+Consolidate All to Tabs	ყველას ჩანართებად გაერთიანება
+Constant:	მუდმივი:
+Constrain Proportions	პროპორციების შენარჩუნება
+Constraints (%1)	შეზღუდვები (%1)
+Contact Sheet II	საკონტაქტო ფურცელი II
+Contact Sheet II…	საკონტაქტო ფურცელი II…
+Content-Aware	შიგთავსის გათვალისწინებით
+Content-Aware Fill	შიგთავსის გათვალისწინებით შევსება
+Content-Aware Fill…	შიგთავსის გათვალისწინებით შევსება…
+Content-Aware Move	შიგთავსის გათვალისწინებით გადაადგილება
+Content-Aware Move Tool	შიგთავსის გათვალისწინებით გადაადგილების ხელსაწყო
+Content-Aware Scale	შიგთავსის გათვალისწინებით მასშტაბირება
+Contents:	შიგთავსი:
+Contextual Alternates	კონტექსტური ალტერნატივები
+Contextual Task Bar	კონტექსტური ამოცანების ზოლი
+Contiguous	მომიჯნავე
+Continue	გაგრძელება
+Contour	კონტური
+Contour:	კონტური:
+Contract	შევიწროება
+Contract…	შევიწროება…
+Contrast	კონტრასტი
+Contrast:	კონტრასტი:
+Contrasty	კონტრასტული
+Control:	მართვა:
+Conté Crayon	კონტეს ფანქარი
+Convert Point Tool	წერტილის გარდაქმნის ხელსაწყო
+Convert for Smart Filters	ჭკვიანი ფილტრებისთვის გარდაქმნა
+Convert to Layers	შრეებად გარდაქმნა
+Convert to Linked	დაკავშირებულად გარდაქმნა
+Convert to Linked…	დაკავშირებულად გარდაქმნა…
+Convert to Paragraph Text	აბზაცის ტექსტად გარდაქმნა
+Convert to Point Text	წერტილოვან ტექსტად გარდაქმნა
+Convert to Profile	პროფილში გარდაქმნა
+Convert to Profile…	პროფილში გარდაქმნა…
+Convert to Shape	ფიგურად გარდაქმნა
+Convert to Smart Object	ჭკვიან ობიექტად გარდაქმნა
+Convert to sRGB	sRGB-ად გარდაქმნა
+Convert to the working space (%1)	სამუშაო სივრცეში გარდაქმნა (%1)
+Cooling Filter (80)	გამაციებელი ფილტრი (80)
+Cooling Filter (82)	გამაციებელი ფილტრი (82)
+Cooling Filter (LBB)	გამაციებელი ფილტრი (LBB)
+Copies:	ასლები:
+Copy	კოპირება
+Copy Color as HTML	ფერის კოპირება HTML კოდად
+Copy Color's Hex Code	ფერის Hex კოდის კოპირება
+Copy Complete Stroke	სრული კონტურის კოპირება
+Copy Fill	შევსების კოპირება
+Copy Layer Style	შრის სტილის კოპირება
+Copy Merged	შერწყმულის კოპირება
+Copy Texture to Other Tools	ტექსტურის სხვა ხელსაწყოებში კოპირება
+Copyright	საავტორო უფლება
+Copyright Info URL:	საავტორო უფლებების ინფორმაციის URL:
+Copyright Notice:	საავტორო უფლების შენიშვნა:
+Copyright Status:	საავტორო უფლებების სტატუსი:
+Copyright and Contact Info	საავტორო უფლება და საკონტაქტო ინფორმაცია
+Copyright:	საავტორო უფლება:
+Copyrighted	დაცულია საავტორო უფლებით
+Corner	კუთხე
+Corner Crop Marks	კუთხის ჭრის ნიშნები
+Corner Radius	კუთხის რადიუსი
+Corner Radius:	კუთხის რადიუსი:
+Corners:	კუთხეები:
+Correction	კორექცია
+Correction:	კორექცია:
+Count	დათვლა
+Count Jitter	რაოდენობის ცვალებადობა
+Count Tool	დათვლის ხელსაწყო
+Count:	რაოდენობა:
+Count: %1	რაოდენობა: %1
+Cove - Deep	ღარი - ღრმა
+Cove - Shallow	ღარი - ზედაპირული
+Crack Brightness	ბზარის სიკაშკაშე
+Crack Depth	ბზარის სიღრმე
+Crack Spacing	ბზარებს შორის მანძილი
+Craquelure	კრაკელიური
+Create	შექმნა
+Create Clipping Mask	მომჭრელი ნიღბის შექმნა
+Create Droplet	დროპლეტის შექმნა
+Create Droplet…	დროპლეტის შექმნა…
+Create Ellipse	ელიფსის შექმნა
+Create Layer	შრის შექმნა
+Create New Channel	ახალი არხის შექმნა
+Create New Group	ახალი ჯგუფის შექმნა
+Create New Layer Comp	შრეების ახალი კომპოზიციის შექმნა
+Create New Tool Preset	ხელსაწყოს ახალი პრესეტის შექმნა
+Create Polygon	მრავალკუთხედის შექმნა
+Create Rectangle	მართკუთხედის შექმნა
+Create Smart Object after Loading Layers	შრეების ჩატვირთვის შემდეგ ჭკვიანი ობიექტის შექმნა
+Create Texture	ტექსტურის შექმნა
+Create Triangle	სამკუთხედის შექმნა
+Create Vector Mask	ვექტორული ნიღბის შექმნა
+Create Warped Text	დეფორმირებული ტექსტის შექმნა
+Create Work Path	სამუშაო ტრაექტორიის შექმნა
+Create a new group	ახალი ჯგუფის შექმნა
+Create a new layer	ახალი შრის შექმნა
+Create new action	ახალი მოქმედების შექმნა
+Create new fill or adjustment layer	ახალი შევსების ან მაკორექტირებელი შრის შექმნა
+Create new group	ახალი ჯგუფის შექმნა
+Create new layer	ახალი შრის შექმნა
+Create new path	ახალი ტრაექტორიის შექმნა
+Create new set	ახალი ნაკრების შექმნა
+Create new snapshot	ახალი სნეპშოტის შექმნა
+Create new swatch	ახალი ფერის ნიმუშის შექმნა
+Create warped text	დეფორმირებული ტექსტის შექმნა
+Crisp	მკაფიო
+Crop	ჩამოჭრა
+Crop Factor:	ჩამოჭრის კოეფიციენტი:
+Crop Tool	ჩამოჭრის ხელსაწყო
+Crop and Straighten Photos	ფოტოების ჩამოჭრა და გასწორება
+Cross	ჯვარი
+Cross Process	ჯვარედინი დამუშავება
+Crosshatch	ჯვარედინი დაშტრიხვა
+Crystallize	კრისტალიზაცია
+Crystallize…	კრისტალიზაცია…
+Ctrl	Ctrl
+Current	მიმდინარე
+Current Colors	მიმდინარე ფერები
+Current Layer	მიმდინარე შრე
+Current Path	მიმდინარე ტრაექტორია
+Current Tool	მიმდინარე ხელსაწყო
+Current Tool Only	მხოლოდ მიმდინარე ხელსაწყო
+Cursors	კურსორები
+Cursors…	კურსორები…
+Curvature Pen Tool	მრუდის კალმის ხელსაწყო
+Curve	მრუდი
+Curve Fit:	მრუდის მორგება:
+Curves	მრუდები
+Curves…	მრუდები…
+Curve…	მრუდი…
+Custom	მორგებული
+Custom Pattern	მორგებული პატერნი
+Custom Pattern:	მორგებული პატერნი:
+Custom Pixel Aspect Ratio	პიქსელის საკუთარი თანაფარდობა
+Custom Pixel Aspect Ratio…	პიქსელის გვერდების მომხმარებლის თანაფარდობა…
+Custom Shape Tool	მორგებული ფიგურის ხელსაწყო
+Custom Shapes	მორგებული ფიგურები
+Custom...	მომხმარებლის…
+Custom…	მომხმარებლის…
+Cut	ამოჭრა
+Cutout	აპლიკაცია
+Cyan	ცისფერი
+Cyan:	ცისფერი:
+Cyans	ცისფრები
+Cyans:	ცისფრები:
+Cycle Orientation	ორიენტაციის გადართვა
+Cycle Overlay	გადაფარვების გადართვა
+Cyrillic	კირილიცა
+D1/DV NTSC (0.91)	D1/DV NTSC (0,91)
+D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ფართოეკრანიანი (1,21)
+D1/DV PAL (1.09)	D1/DV PAL (1,09)
+D1/DV PAL Widescreen (1.46)	D1/DV PAL ფართოეკრანიანი (1,46)
+DDS Options	DDS-ის პარამეტრები
+DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1,5)
+Dab	ლაქა
+Dark	ბნელი
+Dark Gray	მუქი ნაცრისფერი
+Dark Intensity	მუქის ინტენსივობა
+Dark Rough	მუქი უხეში
+Dark Strokes	მუქი შტრიხები
+Darken	ჩამუქება
+Darken Amount:	ჩამუქების რაოდენობა:
+Darken Only	მხოლოდ ჩამუქება
+Darker Color	უფრო მუქი ფერი
+Darkness	სიმუქე
+Darks	მუქი ტონები
+Dash	ტირე
+Dashed Line	ტირეებიანი ხაზი
+Dashed Lines	წყვეტილი ხაზები
+Data Sets	მონაცემთა ნაკრებები
+Data Sets as Files…	მონაცემთა ნაკრებები ფაილებად…
+Data Sets…	მონაცემთა ნაკრებები…
+Date Taken:	გადაღების თარიღი:
+Date and Time	თარიღი და დრო
+Date created	შექმნის თარიღი
+Day for Night	დღე ღამედ
+De-Interlace	სტრიქონგამოტოვების მოცილება
+De-Interlace…	სტრიქონგამოტოვების მოცილება…
+Decontaminate Colors	ფერების გაწმენდა
+Deep	ღრმა
+Deep Blue	მუქი ლურჯი
+Deep Emerald	მუქი ზურმუხტისფერი
+Deep Red	მუქი წითელი
+Deep Yellow	მუქი ყვითელი
+Default	ნაგულისხმევი
+Default Features	ნაგულისხმევი შესაძლებლობები
+Define	განსაზღვრა
+Define Brush Preset…	ფუნჯის პრესეტის განსაზღვრა…
+Define Custom Shape…	მომხმარებლის ფიგურის განსაზღვრა…
+Define Pattern…	პატერნის განსაზღვრა…
+Define at least one variable first.	ჯერ განსაზღვრეთ ერთი ცვლადი მაინც.
+Define…	განსაზღვრა…
+Definition	სიცხადე
+Defringe	კიდის შარავანდის მოცილება
+Defringe…	კიდის შარავანდის მოცილება…
+Dehaze	ბურუსის მოცილება
+Delete	წაშლა
+Delete All Empty Layers	ყველა ცარიელი შრის წაშლა
+Delete Anchor Point Tool	საყრდენი წერტილის წაშლის ხელსაწყო
+Delete Brush	ფუნჯის წაშლა
+Delete Channel	არხის წაშლა
+Delete Count Group	დათვლის ჯგუფის წაშლა
+Delete Crop Preset…	ჩამოჭრის პრესეტის წაშლა…
+Delete Cropped Pixels	ჩამოჭრილი პიქსელების წაშლა
+Delete Current Channel	მიმდინარე არხის წაშლა
+Delete Effect	ეფექტის წაშლა
+Delete Filter Mask	ფილტრის ნიღბის წაშლა
+Delete Frame	კადრის წაშლა
+Delete Group	ჯგუფის წაშლა
+Delete Group…	ჯგუფის წაშლა…
+Delete Hidden Layers	დამალული შრეების წაშლა
+Delete Layer	შრის წაშლა
+Delete Layer Comp	შრეების კომპოზიციის წაშლა
+Delete Layer Mask	შრის ნიღბის წაშლა
+Delete Layers	შრეების წაშლა
+Delete Note	შენიშვნის წაშლა
+Delete Path	ტრაექტორიის წაშლა
+Delete Preset…	პრესეტის წაშლა…
+Delete Selected Measurements	მონიშნული გაზომვების წაშლა
+Delete Shortcut	მალსახმობის წაშლა
+Delete Snapshot	სნეპშოტის წაშლა
+Delete Style	სტილის წაშლა
+Delete Vector Mask	ვექტორული ნიღბის წაშლა
+Delete Workspace	სამუშაო სივრცის წაშლა
+Delete Workspace…	სამუშაო სივრცის წაშლა…
+Delete and Fill Selection	მონიშნულის წაშლა და შევსება
+Delete current state	მიმდინარე მდგომარეობის წაშლა
+Delete layer	შრის წაშლა
+Delete…	წაშლა…
+Density	სიმკვრივე
+Density:	სიმკვრივე:
+Depth	სიღრმე
+Depth Jitter	სიღრმის ცვალებადობა
+Depth:	სიღრმე:
+Desaturate	გაუფერულება
+Description	აღწერა
+Description:	აღწერა:
+Deselect	მონიშვნის მოხსნა
+Deselect Layers	შრეების მონიშვნის მოხსნა
+Despeckle	ლაქების მოცილება
+Destination	დანიშნულება
+Destination:	დანიშნულება:
+Detail	დეტალი
+Detail:	დეტალი:
+Detailed	დეტალური
+Detect Faces	სახეების ამოცნობა
+Diagonal	დიაგონალური
+Diameter:	დიამეტრი:
+Diamond	ბრილიანტი
+Diamond Gradient	ბრილიანტისებრი გრადიენტი
+Difference	სხვაობა
+Difference Clouds	სხვაობის ღრუბლები
+Diffuse	დიფუზია
+Diffuse Glow	გაბნეული ნათება
+Diffuse…	დიფუზია…
+Diffusion	დიფუზია
+Diffusion Dither	დიფუზიური დიზერინგი
+Diffusion:	დიფუზია:
+Digits:	ციფრები:
+Dimensions:	ზომები:
+Direct Selection Tool	პირდაპირი მონიშვნის ხელსაწყო
+Direction	მიმართულება
+Direction Balance	მიმართულების ბალანსი
+Direction:	მიმართულება:
+Disable Filter Mask	ფილტრის ნიღბის გამორთვა
+Disable Layer Mask	შრის ნიღბის გამორთვა
+Disable Mask	ნიღბის გამორთვა
+Disable Smart Filters	ჭკვიანი ფილტრების გამორთვა
+Disable Symmetry Path	სიმეტრიის ტრაექტორიის გამორთვა
+Disabled	გამორთული
+Discard Layers and Save a Copy	შრეების უგულებელყოფა და ასლის შენახვა
+Discard the embedded profile (don't color manage)	ჩაშენებული პროფილის უგულებელყოფა (ფერების მართვის გარეშე)
+Discontiguous	არამომიჯნავე
+Discretionary Ligatures	დამატებითი ლიგატურები
+Displace…	წანაცვლება…
+Display Text	ტექსტის ჩვენება
+Dissolve	გაფანტვა
+Distance:	მანძილი:
+Distort	დამახინჯება
+Distortion:	დეფორმაცია:
+Distribute	განაწილება
+Distribution	განაწილება
+Distribution:	განაწილება:
+Dither	დიზერინგი
+Dither:	დიზერინგი:
+Divide	გაყოფა
+Divide…	გაყოფა…
+Doc: %1/%2	დოკ.: %1/%2
+Dock Panel	პანელის მიმაგრება
+Document	დოკუმენტი
+Document Bounds	დოკუმენტის საზღვრები
+Document Dimensions	დოკუმენტის ზომები
+Document Profile	დოკუმენტის პროფილი
+Document Sizes	დოკუმენტის ზომები
+Document Title:	დოკუმენტის სათაური:
+Document:	დოკუმენტი:
+Documents	დოკუმენტები
+Dodge Tool	გამაღიავებლის ხელსაწყო
+Don't Show Again	აღარ აჩვენო
+Don't show again	აღარ აჩვენო
+Done	მზადაა
+Don’t Import	იმპორტის გარეშე
+Dot	წერტილი
+Dots	წერტილები
+Down	ქვემოთ
+Draft	მონახაზი
+Drop Shadow	ჩრდილი
+Drop Shadow…	ჩრდილი…
+Dry Brush	მშრალი ფუნჯი
+Dual Axis	ორი ღერძი
+Dual Brush	ორმაგი ფუნჯი
+Duotone	ორტონიანი
+Duplicate	დუბლირება
+Duplicate Channel	არხის დუბლირება
+Duplicate Channel…	არხის დუბლირება…
+Duplicate Frame	კადრის დუბლირება
+Duplicate Layer	შრის დუბლირება
+Duplicate Layer Comp	შრეების კომპოზიციის დუბლირება
+Duplicate Layers	შრეების დუბლირება
+Duplicate Layers…	შრეების დუბლირება…
+Duplicate Layer…	შრის დუბლირება…
+Duplicate Path	ტრაექტორიის დუბლირება
+Duplicate Path...	ტრაექტორიის დუბლირება…
+Duplicate Style	სტილის დუბლირება
+Duplicate:	დუბლირება:
+Duplicate…	დუბლირება…
+Duplication	დუბლირება
+East Asian Features	აღმოსავლეთაზიური შესაძლებლობები
+Edge	კიდე
+Edge Brightness	კიდის სიკაშკაშე
+Edge Detection	კიდის აღმოჩენა
+Edge Extension	კიდის გაგრძელება
+Edge Fidelity	კიდის სიზუსტე
+Edge Intensity	კიდის ინტენსივობა
+Edge Only	მხოლოდ კიდე
+Edge Simplicity	კიდის სიმარტივე
+Edge Thickness	კიდის სისქე
+Edge Width	კიდის სიგანე
+Edge:	კიდე:
+Edit	რედაქტირება
+Edit Contents	შიგთავსის რედაქტირება
+Edit Pins	სამაგრების რედაქტირება
+Edit Selected Guides	მონიშნული დამხმარე ხაზების რედაქტირება
+Edit Toolbar	ხელსაწყოთა ზოლის რედაქტირება
+Edit Toolbar…	ხელსაწყოთა ზოლის რედაქტირება…
+Edit Type	ტექსტის რედაქტირება
+Edit Type…	ტექსტის რედაქტირება…
+Edit in Quick Mask Mode	სწრაფი ნიღბის რეჟიმში რედაქტირება
+Edit...	რედაქტირება…
+Effects	ეფექტები
+Efficiency	ეფექტიანობა
+Efficiency: 100%	ეფექტიანობა: 100%
+Elevation:	სიმაღლე:
+Eliminate	აღმოფხვრა
+Ellipse	ელიფსი
+Ellipse Tool	ელიფსის ხელსაწყო
+Elliptical Marquee Tool	ელიფსური მონიშვნის ხელსაწყო
+Embed All Linked	ყველა დაკავშირებულის ჩაშენება
+Embed Color Profile	ფერის პროფილის ჩაშენება
+Embed Linked	დაკავშირებულის ჩაშენება
+Embedded Profile Mismatch	ჩაშენებული პროფილის შეუსაბამობა
+Emboss	რელიეფი
+Emboss…	რელიეფი…
+Emulsion Down	ემულსია ქვემოთ
+Enable Crop Shield	ჩამოჭრის ფარის ჩართვა
+Enable Floating Document Window Docking	მცურავი დოკუმენტის ფანჯრების მიმაგრების ჩართვა
+Enable Generator	გენერატორის ჩართვა
+Enable Layer Mask	შრის ნიღბის ჩართვა
+Enable Mask	ნიღბის ჩართვა
+Enable Narrow Options Bar	ვიწრო პარამეტრების ზოლის ჩართვა
+Enable Smart Filters	ჭკვიანი ფილტრების ჩართვა
+Enable Vector Mask	ვექტორული ნიღბის ჩართვა
+Enable airbrush-style build-up effects	აეროგრაფის სტილის დაგროვების ეფექტის ჩართვა
+Enabled	ჩართულია
+Enhance Edge	კიდის გაძლიერება
+Enhanced Controls	გაუმჯობესებული მართვის ელემენტები
+Enhanced Controls…	გაუმჯობესებული მართვის ელემენტები…
+Enlarged	გადიდებული
+Entire Document	მთელი დოკუმენტი
+Entire Font	მთელი შრიფტი
+Entropy	ენტროპია
+Equalize	გათანაბრება
+Eraser	საშლელი
+Eraser Tool	საშლელის ხელსაწყო
+Errors	შეცდომები
+Essentials	ძირითადი
+Even Fields	ლუწი ველები
+Exact	ზუსტი
+Exclude Overlapping Shapes	გადაფარული არეების გამორიცხვა
+Excluded Area	გამორიცხული არე
+Exclusion	გამორიცხვა
+Exit	გასვლა
+Expand	გაშლა
+Expand New Effects	ახალი ეფექტების გაშლა
+Expand…	გაფართოება…
+Expansion:	გაფართოება:
+Export	ექსპორტი
+Export As	ექსპორტი სხვა ფორმატით
+Export As…	ექსპორტი სხვა ფორმატით…
+Export Clipboard	გაცვლის ბუფერის ექსპორტი
+Export Contents	შიგთავსის ექსპორტი
+Export Contents…	შიგთავსის ექსპორტი…
+Export Preferences…	ექსპორტის პარამეტრები…
+Export Swatches for Exchange…	ფერის ნიმუშების ექსპორტი გასაცვლელად…
+Export Swatches…	ფერის ნიმუშების ექსპორტი…
+Export:	ექსპორტი:
+Export…	ექსპორტი…
+Exposure	ექსპოზიცია
+Exposure and Gamma	ექსპოზიცია და გამა
+Exposure:	ექსპოზიცია:
+Exposure…	ექსპოზიცია…
+Extend	გაფართოება
+Extra Bold	ძალიან მუქი
+Extra Large	ძალიან დიდი
+Extras	დამატებითი ელემენტები
+Extrude	ამოწევა
+Extrude…	ამოწევა…
+Eyedropper	პიპეტი
+Eyedropper Tool	პიპეტის ხელსაწყო
+F cycles the views; hold X to see the image	F ხედებს ცვლის; X-ის დაჭერით გამოსახულება გამოჩნდება
+F-Stop:	დიაფრაგმა:
+Facet	წახნაგი
+Factor:	კოეფიციენტი:
+Fade	მილევა
+Fade steps	მილევის ბიჯები
+Fade:	მილევა:
+Faded Film	გახუნებული ფირი
+Fade…	მილევა…
+Faux Bold	ხელოვნური მუქი
+Faux Italic	ხელოვნური დახრილი
+Feather	კიდეების შერბილება
+Feather Radius:	კიდეების შერბილების რადიუსი:
+Feather:	კიდეების შერბილება:
+Feather…	კიდეების შერბილება…
+Fewer Points	ნაკლები წერტილი
+Fiber Length	ბოჭკოს სიგრძე
+Fibers	ბოჭკოები
+Fibers…	ბოჭკოები…
+Field Blur	ველის გაბუნდოვნება
+Field Blur…	ველის გაბუნდოვნება…
+File	ფაილი
+File Handling	ფაილებთან მუშაობა
+File Handling…	ფაილებთან მუშაობა…
+File Info…	ფაილის ინფორმაცია…
+File Name:	ფაილის სახელი:
+File Naming	ფაილების დასახელება
+File Settings	ფაილის პარამეტრები
+File:	ფაილი:
+Files	ფაილები
+Fill	შევსება
+Fill Content	შევსების შიგთავსი
+Fill Layer	შევსების შრე
+Fill Opacity	შევსების გაუმჭვირვალობა
+Fill Opacity:	შევსების გაუმჭვირვალობა:
+Fill Path	ტრაექტორიის შევსება
+Fill Path...	ტრაექტორიის შევსება…
+Fill Path…	ტრაექტორიის შევსება…
+Fill Screen	ეკრანის შევსება
+Fill Settings	შევსების პარამეტრები
+Fill color	შევსების ფერი
+Fill path with foreground color	ტრაექტორიის წინა პლანის ფერით შევსება
+Fill:	შევსება:
+Fill…	შევსება…
+Film Grain	ფირის მარცვლოვნება
+Filter	ფილტრი
+Filter Gallery…	ფილტრების გალერეა…
+Filter Options	ფილტრის პარამეტრები
+Filter for Adjustment Layers	მაკორექტირებელი შრეების ფილტრი
+Filter for Pixel Layers	პიქსელური შრეების ფილტრი
+Filter for Shape Layers	ფიგურის შრეების ფილტრი
+Filter for Smart Objects	ჭკვიანი ობიექტების ფილტრი
+Filter for Type Layers	ტექსტური შრეების ფილტრი
+Filter:	ფილტრი:
+Find Edges	კიდეების პოვნა
+Find Layers	შრეების ძებნა
+Find and Replace Text	ტექსტის ძებნა და ჩანაცვლება
+Find and Replace Text…	ტექსტის ძებნა და ჩანაცვლება…
+Find:	ძებნა:
+Fine Dots	წვრილი წერტილები
+Finger Painting	თითით ხატვა
+First	პირველი
+First Color Readout	ფერის პირველი ანათვალი
+First Line Indent	პირველი სტრიქონის შეწევა
+Fish	თევზი
+Fisheye	თევზის თვალი
+Fit	მორგება
+Fit Artboard on Screen	სამუშაო დაფის ეკრანში ჩატევა
+Fit Frame to Content	ჩარჩოს შიგთავსზე მორგება
+Fit Image	გამოსახულების ჩატევა
+Fit Image…	გამოსახულების ჩატევა…
+Fit Layer(s) on Screen	შრე(ებ)ის ეკრანში ჩატევა
+Fit Screen	ეკრანში ჩატევა
+Fit in View	ხედში ჩატევა
+Fit on Screen	ეკრანში ჩატევა
+Fixed	ფიქსირებული
+Fixed Ratio	ფიქსირებული პროპორცია
+Fixed Size	ფიქსირებული ზომა
+Flag	დროშა
+Flame	ალი
+Flame Bottom Alignment:	ალის ქვედა სწორება:
+Flame Shape:	ალის ფორმა:
+Flame Style:	ალის სტილი:
+Flame Type:	ალის ტიპი:
+Flame…	ალი…
+Flash:	განათება (Flash):
+Flat Shading	ბრტყელი დაჩრდილვა
+Flatten All Layer Effects	შრეების ყველა ეფექტის რასტრირება
+Flatten All Masks	ყველა ნიღბის გამოყენება
+Flatten Image	ერთ შრედ გაერთიანება
+Flip	არეკვლა
+Flip Canvas Horizontal	ტილოს ჰორიზონტალურად არეკვლა
+Flip Canvas Vertical	ტილოს ვერტიკალურად არეკვლა
+Flip Horizontal	ჰორიზონტალურად არეკვლა
+Flip Vertical	ვერტიკალურად არეკვლა
+Flip X	X-ით არეკვლა
+Flip X Jitter	X-ით არეკვლის ცვალებადობა
+Flip Y	Y-ით არეკვლა
+Flip Y Jitter	Y-ით არეკვლის ცვალებადობა
+Float All in Windows	ყველას მცურავ ფანჯრებში
+Float in Window	ცალკე ფანჯარაში გამოტანა
+Flow Jitter	ნაკადის ცვალებადობა
+Flow:	ნაკადი:
+Flower Color:	ყვავილის ფერი:
+Focal Length (35 mm):	ფოკუსური მანძილი (35 მმ):
+Focal Length:	ფოკუსური მანძილი:
+Focus Area	ფოკუსის არე
+Focus Area…	ფოკუსის არე…
+Folder	საქაღალდე
+Font Preview Size	შრიფტის წინასწარი ნახვის ზომა
+Font Size:	შრიფტის ზომა:
+Font:	შრიფტი:
+Foreground	წინა პლანი
+Foreground Color	წინა პლანის ფერი
+Foreground Level	წინა პლანის დონე
+Foreground to Background	წინა პლანიდან ფონისკენ
+Foreground/Background Jitter	წინა პლანის/ფონის ცვალებადობა
+Format Options	ფორმატის პარამეტრები
+Format:	ფორმატი:
+Forward	წინ
+Fractions	წილადები
+Fragment	ფრაგმენტი
+Frame	ჩარჩო
+Frame Tool	ჩარჩოს ხელსაწყო
+Frame from Layers…	კადრი შრეებიდან…
+Frame:	ჩარჩო:
+Free	თავისუფალი
+Free Transform	თავისუფალი გარდაქმნა
+Free Transform Path	ტრაექტორიის თავისუფალი გარდაქმნა
+Freeform Pen Tool	თავისუფალი ფორმის კალმის ხელსაწყო
+Frequency:	სიხშირე:
+Fresco	ფრესკა
+From Center	ცენტრიდან
+From Transparency	გამჭვირვალობიდან
+Front Image	წინა გამოსახულება
+Frosted	მქრქალი
+Fuchsia	ფუქსია
+Full	სრული
+Full Document	მთელი დოკუმენტი
+Full Screen	მთელ ეკრანზე
+Full Screen Mode	სრულეკრანიანი რეჟიმი
+Full Screen Mode With Menu Bar	სრულეკრანიანი რეჟიმი მენიუს ზოლით
+Full Spherical	სრული სფერული
+Functions	ფუნქციები
+Fuzziness:	გაბნეულობა:
+Gamma Correction:	გამა-კორექცია:
+Gamma:	გამა:
+Gamut Warning	ფერთა გამიდან გასვლის გაფრთხილება
+Gap	შუალედი
+Gaussian	გაუსის
+Gaussian Blur	გაუსის გაბუნდოვნება
+Gaussian Blur…	გაუსის გაბუნდოვნება…
+General	ზოგადი
+General Blending	ზოგადი შერევა
+General Brushes	ზოგადი ფუნჯები
+General…	ზოგადი…
+Generate	გენერაცია
+Generate Mipmaps	მიპმაპების გენერაცია
+Glass	მინა
+Global Light	გლობალური განათება
+Global Light…	გლობალური განათება…
+Global Refinements	გლობალური დაზუსტებები
+Gloss Contour:	ბზინვარების კონტური:
+Gloss:	სიპრიალე:
+Glow	ნათება
+Glow Amount	ნათების ოდენობა
+Glow Brightness	ნათების სიკაშკაშე
+Glow Size	ნათების ზომა
+Glowing Edges	მანათობელი კიდეები
+Glyphs	გლიფები
+Glyphs Panel	გლიფების პანელი
+Golden Ratio	ოქროს კვეთა
+Golden Spiral	ოქროს სპირალი
+Good	კარგი
+Gradient	გრადიენტი
+Gradient Editor	გრადიენტის რედაქტორი
+Gradient Map	გრადიენტული რუკა
+Gradient Map…	გრადიენტული რუკა…
+Gradient Options	გრადიენტის პარამეტრები
+Gradient Overlay	გრადიენტის გადაფარვა
+Gradient Overlay…	გრადიენტის გადაფარვა…
+Gradient Tool	გრადიენტის ხელსაწყო
+Gradient:	გრადიენტი:
+Gradients	გრადიენტები
+Gradient…	გრადიენტი…
+Grain	მარცვლოვნება
+Grain Roughness	მარცვლის უხეშობა
+Grain Size	მარცვლის ზომა
+Grain Type	მარცვლის ტიპი
+Graininess	მარცვლოვნება
+Grainy Dots	მარცვლოვანი წერტილები
+Grain…	მარცვლოვნება…
+Graphic Pen	გრაფიკული კალამი
+Graphic and Web	გრაფიკა და ვები
+Gray	ნაცრისფერი
+Gray Value (Maximum)	რუხი მნიშვნელობა (მაქსიმუმი)
+Gray Value (Mean)	რუხი მნიშვნელობა (საშუალო)
+Gray Value (Median)	რუხი მნიშვნელობა (მედიანა)
+Gray Value (Minimum)	რუხი მნიშვნელობა (მინიმუმი)
+Gray:	რუხი:
+Grayscale	ნაცრისფერი ტონები
+Grayscale Ramp	ნაცრისფერი ტონების შკალა
+Grayscale Slider	ნაცრისფერი ტონების სლაიდერი
+Greek	ბერძნული
+Green	მწვანე
+Green:	მწვანე:
+Greens	მწვანეები
+Greens:	მწვანეები:
+Grid	ბადე
+Grid Colors:	ბადის ფერები:
+Grid Size:	ბადის ზომა:
+Grid View	ბადის ხედი
+Grid color	ბადის ფერი
+Grid:	ბადე:
+Gridline Every:	ბადის ხაზი ყოველ:
+Group	ჯგუფი
+Group 	ჯგუფი
+Group Layers	შრეების დაჯგუფება
+Group Name	ჯგუფის სახელი
+Group from Layers…	ჯგუფი შრეებიდან…
+Group…	ჯგუფი…
+Grout Width	ნაკერის სიგანე
+Grow	ზრდა
+Guide Color	დამხმარე ხაზის ფერი
+Guides	დამხმარე ხაზები
+Gutter	შუალედი
+Gutter:	შუალედი:
+H	H
+H:	H:
+HDR Toning	HDR ტონირება
+HDR Toning…	HDR ტონირება…
+HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1,33)
+HSB	HSB
+HSB Color	HSB ფერი
+HSB Sliders	HSB სლაიდერები
+HSB/HSL	HSB/HSL
+HSL	HSL
+Half Round	ნახევარწრიული
+Halftone Pattern	ნახევარტონური პატერნი
+Halftone Screen	ნახევარტონური რასტრი
+Hand Tool	ხელის ხელსაწყო
+Hard	მკვეთრი
+Hard Light	მკვეთრი სინათლე
+Hard Mix	მკვეთრი შერევა
+Hardness	სიხისტე
+Hardness:	სიხისტე:
+Healing Brush	აღმდგენი ფუნჯი
+Healing Brush Tool	აღმდგენი ფუნჯის ხელსაწყო
+Heart	გული
+Height	სიმაღლე
+Height:	სიმაღლე:
+Help	დახმარება
+Hexagon	ექვსკუთხედი
+Hidden	დამალული
+Hidden Layers	დამალული შრეები
+Hide All	ყველას დამალვა
+Hide All Effects	ყველა ეფექტის დამალვა
+Hide Auto Slices	ავტომატური ნაჭრების დამალვა
+Hide Layers	შრეების დამალვა
+Hide Selection	მონიშნულის დამალვა
+Hide bar	ზოლის დამალვა
+High	მაღალი
+High Pass	მაღალსიხშირული ფილტრი
+High Pass…	მაღალსიხშირული ფილტრი…
+High Quality Preview	მაღალი ხარისხის წინასწარი ნახვა
+Highlight Area	ნათელი არე
+Highlight Compression	ღია ტონების შეკუმშვა
+Highlight Mode:	ღია ტონების რეჟიმი:
+Highlight Priority	ღია ტონების პრიორიტეტი
+Highlight:	ღია ტონი:
+Highlights	ღია ტონები
+Highlights from:	ღია ტონები, საწყისი:
+Highlights:	ღია ტონები:
+Histogram	ჰისტოგრამა
+Histories	ისტორიები
+History	ისტორია
+History Brush	ისტორიის ფუნჯი
+History Brush Tool	ისტორიის ფუნჯის ხელსაწყო
+History Log	ისტორიის ჟურნალი
+History Log…	ისტორიის ჟურნალი…
+History Options…	ისტორიის პარამეტრები…
+History States:	ისტორიის მდგომარეობები:
+Home	საწყისი ეკრანი
+Horizontal	ჰორიზონტალური
+Horizontal Centers	ჰორიზონტალური ცენტრები
+Horizontal Distortion:	ჰორიზონტალური დეფორმაცია:
+Horizontal Only	მხოლოდ ჰორიზონტალური
+Horizontal Scale:	ჰორიზონტალური მასშტაბი:
+Horizontal Type Mask Tool	ჰორიზონტალური ტექსტური ნიღბის ხელსაწყო
+Horizontal Type Tool	ჰორიზონტალური ტექსტის ხელსაწყო
+Horizontal:	ჰორიზონტალური:
+Horizontally	ჰორიზონტალურად
+Hue	ფერის ტონი
+Hue Cube	ფერის ტონის კუბი
+Hue Jitter	ფერის ტონის ცვალებადობა
+Hue/Saturation	ფერის ტონი/გაჯერება
+Hue/Saturation…	ფერის ტონი/გაჯერება…
+Hue:	ფერის ტონი:
+Huge	უზარმაზარი
+ISO Speed:	ISO მგრძნობიარობა:
+ISO:	ISO:
+Ignore	უგულებელყოფა
+Ignore All	ყველას გამოტოვება
+Image	გამოსახულება
+Image Assets	გამოსახულების რესურსები
+Image Balance	გამოსახულების ბალანსი
+Image Interpolation:	გამოსახულების ინტერპოლაცია:
+Image Options	გამოსახულების პარამეტრები
+Image Processor	გამოსახულებების დამმუშავებელი
+Image Processor…	გამოსახულებების დამმუშავებელი…
+Image Rotation	გამოსახულების შემობრუნება
+Image Size	გამოსახულების ზომა
+Image Size:	გამოსახულების ზომა:
+Image Size…	გამოსახულების ზომა…
+Image previews:	გამოსახულების მინიატურები:
+Import	იმპორტი
+Import Brushes	ფუნჯების იმპორტი
+Import Brushes (.abr)	ფუნჯების იმპორტი (.abr)
+Import Brushes…	ფუნჯების იმპორტი…
+Import Options	იმპორტის პარამეტრები
+Import Swatches…	ფერის ნიმუშების იმპორტი…
+Import keyboard shortcuts?	მოხდეს კლავიატურის მალსახმობების იმპორტი?
+Import…	იმპორტი…
+Impressionist	იმპრესიონისტული
+In Front	წინ
+Inches	დუიმი
+Include All Subfolders	ყველა ქვესაქაღალდის ჩართვა
+Include Color	ფერის ჩართვა
+Include ICC Profile	ICC პროფილის ჩართვა
+Include Tool Settings	ხელსაწყოს პარამეტრების ჩართვა
+Indent First Line:	პირველი სტრიქონის შეწევა:
+Indent Left Margin:	მარცხენა ველის შეწევა:
+Indent Right Margin:	მარჯვენა ველის შეწევა:
+Indexed Color	ინდექსირებული ფერი
+Indicates:	აღნიშნავს:
+Indigo	ინდიგო
+Infinite	უსასრულო
+Inflate	გაბერვა
+Info	ინფორმაცია
+Initial Direction	საწყისი მიმართულება
+Ink Characteristics	მელნის მახასიათებლები
+Ink Outlines	მელნის კონტურები
+Inner Bevel	შიდა ფასკა
+Inner Glow	შიდა ნათება
+Inner Glow…	შიდა ნათება…
+Inner Shadow	შიდა ჩრდილი
+Inner Shadow…	შიდა ჩრდილი…
+Input Levels:	შემავალი დონეები:
+Input Mode	შეყვანის რეჟიმი
+Input:	შემავალი:
+Insert Blank Frame	ცარიელი კადრის ჩასმა
+Insert Stop…	შეჩერების ჩასმა…
+Inside	შიგნით
+Install Plug-in	პლაგინის დაყენება
+Integrated Density	ინტეგრალური სიმკვრივე
+Intensity	ინტენსივობა
+Interface	ინტერფეისი
+Interface…	ინტერფეისი…
+Interlaced	ინტერლეისი
+Internet Standard RGB (sRGB)	ინტერნეტის სტანდარტული RGB (sRGB)
+Interpolation	ინტერპოლაცია
+Interpolation:	ინტერპოლაცია:
+Interpret Footage…	მასალის ინტერპრეტაცია…
+Intersect Mask with Selection	ნიღბის მონიშნულთან გადაკვეთა
+Intersect Shape Areas	ფიგურების გადაკვეთის არე
+Interval:	ინტერვალი:
+Inverse	შებრუნება
+Invert	ინვერსია
+Invert All	ყველაფრის ინვერსია
+Invert Mask	ნიღბის ინვერსია
+Invert Selection	მონიშვნის შებრუნება
+Invert…	ინვერსია…
+Iris Blur	ირისის გაბუნდოვნება
+Iris Blur…	დიაფრაგმის გაბუნდოვნება…
+Isolate Layers	შრეების იზოლირება
+Italic	დახრილი
+JPEG Options	JPEG-ის პარამეტრები
+Jag:	დაკბილულობა:
+Justification:	სწორება:
+Justify All	სრული ორმხრივი სწორება
+Justify Last Centered	ორმხრივი სწორება, ბოლო სტრიქონი ცენტრში
+Justify Last Left	ორმხრივი სწორება, ბოლო სტრიქონი მარცხნივ
+Justify Last Right	ორმხრივი სწორება, ბოლო სტრიქონი მარჯვნივ
+Justify all	სრული ორმხრივი სწორება
+Kernel	ბირთვი
+Keyboard Shortcuts	კლავიატურის მალსახმობები
+Keyboard Shortcuts and Menus	კლავიატურის მალსახმობები და მენიუები
+Keyboard Shortcuts…	კლავიატურის მალსახმობები…
+Keywords:	საკვანძო სიტყვები:
+Kind	სახეობა
+Knockout	ამოგდება
+Knockout:	ამოგდება:
+Kurtosis	ექსცესი
+Lab	Lab
+Lab Color	Lab ფერი
+Lab Sliders	Lab სლაიდერები
+Label	იარლიყი
+Label Size:	წარწერის ზომა:
+Labels	წარწერები
+Landscape	ჰორიზონტალური
+Landscape, 10 x 8	ჰორიზონტალური, 10 x 8
+Landscape, 6 x 4	ჰორიზონტალური, 6 x 4
+Landscape, 7 x 5	ჰორიზონტალური, 7 x 5
+Language	ენა
+Language Options	ენის პარამეტრები
+Large	დიდი
+Large Tabs	დიდი ჩანართები
+Large Thumbnails	დიდი ესკიზები
+Lasso	ლასო
+Lasso Tool	ლასოს ხელსაწყო
+Last	ბოლო
+Last Document State	დოკუმენტის ბოლო მდგომარეობა
+Last Filter	ბოლო ფილტრი
+Latin 1	ლათინური 1
+Latin Extended-A	ლათინური გაფართოებული-A
+Latin Extended-B	ლათინური გაფართოებული-B
+Layer	შრე
+Layer 	შრე
+Layer Bounds	შრის საზღვრები
+Layer Comp	შრეების კომპოზიცია
+Layer Comps	შრეების კომპოზიციები
+Layer Comps to Files	შრეების კომპოზიციები ფაილებად
+Layer Comps to Files…	შრეების კომპოზიციები ფაილებად…
+Layer Content Options…	შრის შიგთავსის პარამეტრები…
+Layer Count	შრეების რაოდენობა
+Layer Edges	შრის კიდეები
+Layer Knocks Out Drop Shadow	შრე ჩრდილს ამოკვეთს
+Layer Mask	შრის ნიღაბი
+Layer Mask Hides Effects	შრის ნიღაბი მალავს ეფექტებს
+Layer Properties	შრის თვისებები
+Layer Style	შრის სტილი
+Layer Style…	შრის სტილი…
+Layer Via Copy	შრე კოპირებით
+Layer Via Cut	შრე ამოჭრით
+Layer from Background	შრე ფონიდან
+Layer from Background…	შრე ფონიდან…
+Layer mask	შრის ნიღაბი
+Layer:	შრე:
+Layers	შრეები
+Layers Panel Options	შრეების პანელის პარამეტრები
+Layers to Files	შრეები ფაილებად
+Layers to Files…	შრეები ფაილებად…
+Layer…	შრე…
+Layout	განლაგება
+Layout:	განლაგება:
+Leading:	სტრიქონთა დაშორება:
+Leaf Color:	ფოთლის ფერი:
+Learn	სწავლა
+Leave as is (don't color manage)	დატოვება როგორც არის (ფერების მართვის გარეშე)
+Leaves Amount:	ფოთლების რაოდენობა:
+Leaves Size:	ფოთლების ზომა:
+Left	მარცხნივ
+Left Diagonal	მარცხენა დიაგონალი
+Left Edges	მარცხენა კიდეები
+Left align text	ტექსტის მარცხნივ სწორება
+Left-to-right paragraph direction	აბზაცის მიმართულება მარცხნიდან მარჯვნივ
+Left:	მარცხნივ:
+Legacy Macintosh RGB (Gamma 1.8)	მოძველებული Macintosh RGB (გამა 1.8)
+Legal	Legal
+Length	სიგრძე
+Length:	სიგრძე:
+Lens Blur	ლინზის ბუნდოვნება
+Lens Blur…	ლინზის ბუნდოვნება…
+Lens Correction	ობიექტივის კორექცია
+Lens Correction…	ობიექტივის კორექცია…
+Lens Flare	ობიექტივის ანარეკლი
+Lens Flare…	ობიექტივის ანარეკლი…
+Lens:	ობიექტივი:
+Letter	Letter
+Level:	დონე:
+Levels	დონეები
+Levels:	დონეები:
+Levels…	დონეები…
+Light	ღია
+Light Blue	ღია ლურჯი
+Light Direction:	სინათლის მიმართულება:
+Light Gray	ღია ნაცრისფერი
+Light Intensity	სინათლის ინტენსივობა
+Light Red	ღია წითელი
+Light Rough	ღია უხეში
+Lighten	გაღიავება
+Lighten Grout	ნაკერის გაღიავება
+Lighten Only	მხოლოდ გაღიავება
+Lighter Color	უფრო ღია ფერი
+Lighting	განათება
+Lighting Effects	განათების ეფექტები
+Lighting Effects…	განათების ეფექტები…
+Lightness	სიღიავე
+Lights	ნათელი ტონები
+Lights:	ნათელი ტონები:
+Limits:	ზღვრები:
+Line	ხაზი
+Line Tool	ხაზის ხელსაწყო
+Linear	წრფივი
+Linear Burn	წრფივი ჩამუქება
+Linear Dodge (Add)	წრფივი გაღიავება (დამატება)
+Linear Gradient	წრფივი გრადიენტი
+Linear Height	წრფივი სიმაღლე
+Linear Light	წრფივი სინათლე
+Lines	ხაზები
+Link Layer Mask	შრის ნიღბის დაკავშირება
+Link Layers	შრეების დაკავშირება
+Link Vector Mask	ვექტორული ნიღბის დაკავშირება
+Link with Layer	შრესთან დაკავშირება
+Liquify	გათხევადება
+Liquify…	გათხევადება…
+List	სია
+List View	სიის ხედი
+Load	ჩატვირთვა
+Load 3D LUT	3D LUT-ის ჩატვირთვა
+Load 3D LUT…	3D LUT-ის ჩატვირთვა…
+Load Actions…	მოქმედებების ჩატვირთვა…
+Load Channel as Selection	არხის ჩატვირთვა მონიშნულად
+Load Default Type Styles	ტექსტის ნაგულისხმევი სტილების ჩატვირთვა
+Load Files into Stack…	ფაილების დასტაში ჩატვირთვა…
+Load Selection	მონიშნულის ჩატვირთვა
+Load Selection…	მონიშნულის ჩატვირთვა…
+Load Settings…	პარამეტრების ჩატვირთვა…
+Load path as a selection	ტრაექტორიის მონიშნულად ჩატვირთვა
+Load:	ჩატვირთვა:
+Load…	ჩატვირთვა…
+Localized Color Clusters	ფერთა ლოკალური კლასტერები
+Location	მდებარეობა
+Location:	მდებარეობა:
+Lock Guides	დამხმარე ხაზების ჩაკეტვა
+Lock Layer	შრის ჩაკეტვა
+Lock Layers	შრეების ჩაკეტვა
+Lock Layers…	შრეების ჩაკეტვა…
+Lock Slices	ნაჭრების ჩაკეტვა
+Lock Workspace	სამუშაო სივრცის ჩაკეტვა
+Lock all	ყველაფრის ჩაკეტვა
+Lock image pixels	გამოსახულების პიქსელების ჩაკეტვა
+Lock position	პოზიციის ჩაკეტვა
+Lock transparent pixels	გამჭვირვალე პიქსელების ჩაკეტვა
+Lock:	ჩაკეტვა:
+Locked	ჩაკეტილი
+Log Errors to File	შეცდომების ფაილში ჩაწერა
+Logical Length:	ლოგიკური სიგრძე:
+Logical Units:	ლოგიკური ერთეულები:
+Long Lines	გრძელი ხაზები
+Long Strokes	გრძელი შტრიხები
+Loose Curl	თავისუფალი ხვია
+Loose Long	თავისუფალი გრძელი
+Loose Medium	თავისუფალი საშუალო
+Lossless	უდანაკარგო
+Low	დაბალი
+Lower	ქვედა
+Luminance	სიკაშკაშე
+Luminance Detail	სიკაშკაშის დეტალი
+Luminance:	სიკაშკაშე:
+Luminosity	ნათება
+Mac OS	Mac OS
+Magenta	მეწამული
+Magenta:	მეწამული:
+Magentas	მეწამულები
+Magentas:	მეწამულები:
+Magic Eraser Tool	ჯადოსნური საშლელის ხელსაწყო
+Magic Wand Tool	ჯადოსნური ჯოხის ხელსაწყო
+Magnetic Lasso Tool	მაგნიტური ლასოს ხელსაწყო
+Maintain aspect ratio	თანაფარდობის შენარჩუნება
+Make Default	ნაგულისხმევად დაყენება
+Make Landscape	ჰორიზონტალურად
+Make Layer Visibility Changes Undoable	შრის ხილვადობის ცვლილებებისთვის დაბრუნების ჩართვა
+Make Portrait	ვერტიკალურად
+Make Ramp Web Safe	ვებისთვის უსაფრთხო შკალა
+Make Selection	მონიშნულის შექმნა
+Make Selection from Path	ტრაექტორიიდან მონიშნულის შექმნა
+Make Selection...	მონიშნულის შექმნა…
+Make Selection…	მონიშნულის შექმნა…
+Make Symmetry Path	სიმეტრიის ტრაექტორიის შექმნა
+Make Work Path	სამუშაო ტრაექტორიის შექმნა
+Make Work Path...	სამუშაო ტრაექტორიის შექმნა…
+Make Work Path…	სამუშაო ტრაექტორიის შექმნა…
+Make work path from selection	მონიშნულიდან სამუშაო ტრაექტორიის შექმნა
+Make:	მწარმოებელი:
+Map Document:	რუკის დოკუმენტი:
+Marching Ants	მოსიარულე ჭიანჭველები
+Margin	ველები
+Margin:	ველები:
+Marker Size:	მარკერის ზომა:
+Mask	ნიღაბი
+Mask All	ყველაფრის დაფარვა ნიღბით
+Mask All Objects	ყველა ობიექტის ნიღბით დაფარვა
+Mask Incomplete Blocks	არასრული ბლოკების დაფარვა
+Mask Options	ნიღბის პარამეტრები
+Masked Areas	ნიღბიანი არეები
+Masking	ნიღბვა
+Masks	ნიღბები
+Mask…	ნიღაბი…
+Master	საერთო
+Match All	ყველას შესაბამისობა
+Match Color	ფერის შეთანხმება
+Match Color…	ფერის შეთანხმება…
+Match Location	მდებარეობის შეთანხმება
+Match Rotation	შემობრუნების შეთანხმება
+Match Zoom	მასშტაბის შეთანხმება
+Matte	მატი
+Matte:	მატი:
+Matting	კიდის ფონის მოცილება
+Maximize	გაშლა
+Maximize PSD compatibility:	PSD-თავსებადობის მაქსიმიზაცია:
+Maximum	მაქსიმუმი
+Maximum…	მაქსიმუმი…
+Mean	საშუალო
+Mean:	საშუალო:
+Measurement Log	გაზომვების ჟურნალი
+Measurement Scale	საზომი მასშტაბი
+Median	მედიანა
+Median:	მედიანა:
+Median…	მედიანა…
+Medium	საშუალო
+Medium Blue	საშუალო ლურჯი
+Medium Dots	საშუალო წერტილები
+Medium Gray	საშუალო ნაცრისფერი
+Medium Lines	საშუალო ხაზები
+Medium Strokes	საშუალო შტრიხები
+Medium Thumbnails	საშუალო ესკიზები
+Menus	მენიუები
+Menus…	მენიუები…
+Merge Channels…	არხების შერწყმა…
+Merge Down	ქვედასთან შერწყმა
+Merge Group	ჯგუფის შერწყმა
+Merge Layers	შრეების შერწყმა
+Merge Shape Components	ფიგურის კომპონენტების შერწყმა
+Merge Spot Channel	სპოტ-ფერის არხის შერწყმა
+Merge Visible	ხილულების შერწყმა
+Merge to HDR Pro	HDR Pro-ში შერწყმა
+Merge to HDR Pro…	HDR Pro-ში შერწყმა…
+Merged Layers	შერწყმული შრეები
+Mesh	დეფორმაციის ბადე
+Mesh Size:	ბადის ზომა:
+Message	შეტყობინება
+Message:	შეტყობინება:
+Metadata	მეტამონაცემები
+Metadata:	მეტამონაცემები:
+Metallic:	მეტალიკური:
+Method	მეთოდი
+Method:	მეთოდი:
+Metrics	მეტრიკა
+Mezzotint	მეცოტინტო
+Mezzotint…	მეცოტინტა…
+Middle	შუა
+Middle Eastern Features	ახლოაღმოსავლური შესაძლებლობები
+Midpoint	შუა წერტილი
+Midtones	შუალედური ტონები
+Midtones from:	შუალედური ტონები, საწყისი:
+Midtones:	შუალედური ტონები:
+Migrate Presets	პრესეტების მიგრაცია
+Millimeters	მილიმეტრი
+Minimize	ჩაკეცვა
+Minimum	მინიმუმი
+Minimum Depth	მინიმალური სიღრმე
+Minimum Diameter	მინიმალური დიამეტრი
+Minimum Roundness	მინიმალური სიმრგვალე
+Minimum…	მინიმუმი…
+Mirror	არეკვლა
+Miter	მახვილი
+Mix Jitter	მიქსის ცვალებადობა
+Mix:	მიქსი:
+Mixer Brush	შემრევი ფუნჯი
+Mixer Brush Tool	შემრევი ფუნჯის ხელსაწყო
+Mode	რეჟიმი
+Mode:	რეჟიმი:
+Model:	მოდელი:
+Modifier Keys	მოდიფიკატორი კლავიშები
+Modify	შეცვლა
+Monitor RGB	მონიტორის RGB
+Monitor profile:	მონიტორის პროფილი:
+Monochromatic	მონოქრომული
+Monochrome	მონოქრომული
+More Options…	მეტი პარამეტრი…
+More Points	მეტი წერტილი
+More options	მეტი პარამეტრი
+Mosaic	მოზაიკა
+Mosaic Tiles	მოზაიკის ფილები
+Mosaic…	მოზაიკა…
+Motion	მოძრაობა
+Motion Blur	მოძრაობის გაბუნდოვნება
+Motion Blur…	მოძრაობის გაბუნდოვნება…
+Move	გადაადგილება
+Move Effect Down	ეფექტის ჩამოწევა
+Move Effect Layer Down	ეფექტის შრის ჩამოწევა
+Move Effect Layer Up	ეფექტის შრის აწევა
+Move Effect Up	ეფექტის აწევა
+Move Group Down	ჯგუფის ჩამოწევა
+Move Group Up	ჯგუფის აწევა
+Move To	გადატანა
+Move Tool	გადაადგილების ხელსაწყო
+Move to New Window	ახალ ფანჯარაში გადატანა
+Movie Prime	ფიქსირებული კინოობიექტივი
+Multichannel	მრავალარხიანი
+Multiply	გამრავლება
+NTSC Colors	NTSC ფერები
+Name	სახელი
+Name:	სახელი:
+Navigator	ნავიგატორი
+Nearest Neighbor	უახლოესი მეზობელი
+Nearest Neighbor (hard edges)	უახლოესი მეზობელი (მკვეთრი კიდეები)
+Negation	უარყოფა
+Neon Glow	ნეონის ნათება
+Neutralize	ნეიტრალიზება
+Neutrals	ნეიტრალურები
+Never	არასოდეს
+Never Show Overlay	გადაფარვის არასოდეს ჩვენება
+New	ახალი
+New Action…	ახალი მოქმედება…
+New Adjustment Layer	ახალი მაკორექტირებელი შრე
+New Blank Video Layer	ახალი ცარიელი ვიდეოშრე
+New Brush	ახალი ფუნჯი
+New Brush Preset…	ფუნჯის ახალი პრესეტი…
+New Channel	ახალი არხი
+New Channel…	ახალი არხი…
+New Crop Preset…	ჩამოჭრის ახალი პრესეტი…
+New Document	ახალი დოკუმენტი
+New Fill Layer	ახალი შევსების შრე
+New Frame	ახალი ჩარჩო
+New Group	ახალი ჯგუფი
+New Group…	ახალი ჯგუფი…
+New Guide	ახალი დამხმარე ხაზი
+New Guide Layout	დამხმარე ხაზების ახალი განლაგება
+New Guide Layout…	დამხმარე ხაზების ახალი განლაგება…
+New Guides From Shape	ახალი დამხმარე ხაზები ფიგურიდან
+New Guide…	ახალი დამხმარე ხაზი…
+New Layer	ახალი შრე
+New Layer Based Slice	ახალი შრეზე დაფუძნებული ნაჭერი
+New Layer Comp	შრეების ახალი კომპოზიცია
+New Layer Comp…	შრეების ახალი კომპოზიცია…
+New Path	ახალი ტრაექტორია
+New Path...	ახალი ტრაექტორია…
+New Selection	ახალი მონიშვნა
+New Set…	ახალი ნაკრები…
+New Shape Layer	ახალი ფიგურის შრე
+New Smart Object via Copy	ახალი ჭკვიანი ობიექტი კოპირებით
+New Snapshot	ახალი სნეპშოტი
+New Snapshot…	ახალი სნეპშოტი…
+New Spot Channel…	ახალი სპოტ-ფერის არხი…
+New Style…	ახალი სტილი…
+New Swatch Group…	ფერის ნიმუშების ახალი ჯგუფი…
+New Swatch…	ფერის ახალი ნიმუში…
+New Tool Preset	ხელსაწყოს ახალი პრესეტი
+New Tool Preset…	ხელსაწყოს ახალი პრესეტი…
+New Video Layer from File…	ახალი ვიდეოშრე ფაილიდან…
+New Window	ახალი ფანჯარა
+New Workspace	ახალი სამუშაო სივრცე
+New Workspace…	ახალი სამუშაო სივრცე…
+New selection	ახალი მონიშვნა
+New…	ახალი…
+Next	შემდეგი
+Next Note	შემდეგი შენიშვნა
+No	არა
+No Color	ფერის გარეშე
+No Color Management	ფერების მართვის გარეშე
+No Dither	დიზერინგის გარეშე
+No Image	გამოსახულება არ არის
+No Properties	თვისებები არ არის
+No Spelling Suggestions	მართლწერის შეთავაზებები არ არის
+No Thumbnails	ესკიზების გარეშე
+No presets of this type.	ამ ტიპის პრესეტები არ არის.
+No saved presets yet.	შენახული პრესეტები ჯერ არ არის.
+Noise	ხმაური
+Noise:	ხმაური:
+None	არცერთი
+Normal	ჩვეულებრივი
+Not enough grayscale documents for this mode.	ამ რეჟიმისთვის ნაცრისფერი ტონების დოკუმენტები საკმარისი არ არის.
+Not in Dictionary:	ლექსიკონში არ არის:
+Note Paper	ქაღალდი ჩანაწერებისთვის
+Note Tool	შენიშვნის ხელსაწყო
+Notes	შენიშვნები
+Notes…	შენიშვნები…
+Number	რაოდენობა
+Number of Levels	დონეების რაოდენობა
+OK	OK
+Object Aware	ობიექტის გათვალისწინებით
+Object Aware needs a segmentation model, which isn't available yet	„ობიექტის გათვალისწინებით“ რეჟიმს სჭირდება სეგმენტაციის მოდელი, რომელიც ჯერ მიუწვდომელია
+Object Finder	ობიექტების მაძიებელი
+Object Selection Tool	ობიექტის მონიშვნის ხელსაწყო
+Ocean Ripple	ოკეანის ტალღები
+Octagon	რვაკუთხედი
+Odd Fields	კენტი ველები
+Off	გამორთული
+Offset	წანაცვლება
+Offset:	წანაცვლება:
+Offset…	წანაცვლება…
+Oil Paint	ზეთის საღებავი
+Oil Paint…	ზეთის საღებავი…
+Oldstyle	ძველი სტილის ციფრები
+On Black	შავ ფონზე
+On Layers	შრეებზე
+On White	თეთრ ფონზე
+Onion Skin	ხახვის ფენები
+Only Web Colors	მხოლოდ ვებ-ფერები
+Opacity	გაუმჭვირვალობა
+Opacity Jitter	გაუმჭვირვალობის ცვალებადობა
+Opacity:	გაუმჭვირვალობა:
+Open	გახსნა
+Open As	გახსნა როგორც
+Open As…	გახსნა, როგორც…
+Open Documents as Tabs	დოკუმენტების ჩანართებად გახსნა
+Open EXR Parts…	EXR ნაწილების გახსნა…
+Open Recent	ბოლოს გახსნილი ფაილების გახსნა
+Open as Smart Object	ჭკვიან ობიექტად გახსნა
+Open as Smart Object…	ჭკვიან ობიექტად გახსნა…
+OpenType	OpenType
+Opening	იხსნება
+Open…	გახსნა…
+Operation	ოპერაცია
+Optical	ოპტიკური
+Optimized	ოპტიმიზებული
+Options	პარამეტრები
+Options...	პარამეტრები…
+Orange	ნარინჯისფერი
+Ordinals	რიგობითი რიცხვები
+Orientation	ორიენტაცია
+Orientation:	ორიენტაცია:
+Original	ორიგინალი
+Original Ratio	საწყისი პროპორცია
+Ornaments	ორნამენტები
+Other	სხვა
+Other…	სხვა…
+Out from Center	ცენტრიდან გარეთ
+Out of Gamut	ფერთა დიაპაზონს გარეთ
+Outer Bevel	გარე ფასკა
+Outer Glow	გარე ნათება
+Outer Glow…	გარე ნათება…
+Output	გამომავალი
+Output Channel:	გამომავალი არხი:
+Output Levels:	გამომავალი დონეები:
+Output Settings	გამოტანის პარამეტრები
+Output To:	გამოტანის ადგილი:
+Output:	გამომავალი:
+Outside	გარეთ
+Overlay	გადაფარვა
+Overlay Edge	კიდის გადაფარვა
+Overprint	ზედდაბეჭდვა
+Override Pressure	დაწოლის უგულებელყოფა
+Override Rotation	შემობრუნების უგულებელყოფა
+Override Tilt X	X-დახრის უგულებელყოფა
+Override Tilt Y	Y-დახრის უგულებელყოფა
+PRESET DETAILS	პრესეტის დეტალები
+Package	შეფუთვა
+Package…	შეფუთვა…
+Paint Bucket Tool	საღებავის ვედროს ხელსაწყო
+Paint Daubs	საღებავის ლაქები
+Paint Overlay	საღებავით გადაფარვა
+Painting	ხატვა
+Palette Knife	პალიტრის დანა
+Panel Menu	პანელის მენიუ
+Panel Options...	პანელის პარამეტრები…
+Panel Options…	პანელის პარამეტრები…
+Panels	პანელები
+Paper	ქაღალდი
+Paper Brightness	ქაღალდის სიკაშკაშე
+Paragraph	აბზაცი
+Paragraph Panel	აბზაცის პანელი
+Paragraph Styles	აბზაცის სტილები
+Paragraph Styles Panel	აბზაცის სტილების პანელი
+Pass Through	გატარება
+Paste	ჩასმა
+Paste Complete Stroke	სრული კონტურის ჩასმა
+Paste Fill	შევსების ჩასმა
+Paste Into	შიგნით ჩასმა
+Paste Layer Style	შრის სტილის ჩასმა
+Paste Lorem Ipsum	Lorem Ipsum-ის ჩასმა
+Paste Outside	გარეთ ჩასმა
+Paste Special	სპეციალური ჩასმა
+Paste in Place	ადგილზე ჩასმა
+Patch	საკერებელი
+Patch Tool	საკერებლის ხელსაწყო
+Patch:	საკერებელი:
+Patchwork	ნაჭრების მოზაიკა
+Path	ტრაექტორია
+Path Blur	ტრაექტორიის გასწვრივ გაბუნდოვნება
+Path Blur…	ტრაექტორიის გასწვრივ გაბუნდოვნება…
+Path Operations	ტრაექტორიის ოპერაციები
+Path Selection Tool	ტრაექტორიის მონიშვნის ხელსაწყო
+Path:	ტრაექტორია:
+Paths	ტრაექტორიები
+Paths to Illustrator…	ტრაექტორიები Illustrator-ში…
+Pattern	პატერნი
+Pattern Dither	პატერნული დიზერინგი
+Pattern Overlay	პატერნის გადაფარვა
+Pattern Overlay…	პატერნის გადაფარვა…
+Pattern Preview	პატერნის გადახედვა
+Pattern Size	პატერნის ზომა
+Pattern Stamp	პატერნის შტამპი
+Pattern Stamp Tool	პატერნის შტამპის ხელსაწყო
+Pattern Type	პატერნის ტიპი
+Pattern:	პატერნი:
+Patterns	პატერნები
+Pattern…	პატერნი…
+Pause For:	პაუზა:
+Pen Pressure	კალმის დაწოლა
+Pen Tilt	კალმის დახრა
+Pen Tool	კალმის ხელსაწყო
+Pencil	ფანქარი
+Pencil Tool	ფანქრის ხელსაწყო
+Pencil Width	ფანქრის სისქე
+Percent	პროცენტი
+Percentile:	პროცენტილი:
+Perceptual	აღქმითი
+Performance	წარმადობა
+Performance…	წარმადობა…
+Perimeter	პერიმეტრი
+Perspective	პერსპექტივა
+Perspective Crop	პერსპექტიული ჩამოჭრა
+Perspective Crop Tool	პერსპექტიული ჩამოჭრის ხელსაწყო
+Perspective Warp	პერსპექტიული დეფორმაცია
+Photo Filter	ფოტოფილტრი
+Photo Filter…	ფოტოფილტრი…
+PhotoCraft	PhotoCraft
+Photocopy	ფოტოასლი
+Photography	ფოტოგრაფია
+Photomerge	Photomerge
+Photomerge…	Photomerge…
+Picas	პიკა
+Pick a different document for each channel.	თითოეული არხისთვის სხვა დოკუმენტი აირჩიეთ.
+Picture Frame	სურათის ჩარჩო
+Picture Frame…	სურათის ჩარჩო…
+Pillow Emboss	ბალიშისებრი რელიეფი
+Pin Depth:	სამაგრის სიღრმე:
+Pin Light	წერტილოვანი სინათლე
+Pin bar position	ზოლის პოზიციის ჩამაგრება
+Pinch	მოჭყლეტა
+Pinch…	შეკუმშვა…
+Pixel Art	პიქსელ-არტი
+Pixel Art Preview	პიქსელ-არტის გადახედვა
+Pixel Aspect Ratio	პიქსელის გვერდების თანაფარდობა
+Pixel Aspect Ratio Correction	პიქსელის გვერდების თანაფარდობის კორექცია
+Pixel Grid	პიქსელური ბადე
+Pixel Layer	პიქსელური შრე
+Pixel Length:	სიგრძე პიქსელებში:
+Pixel Replacement	პიქსელების ჩანაცვლება
+Pixelate	პიქსელიზაცია
+Pixels	პიქსელი
+Pixels/Centimeter	პიქსელი/სანტიმეტრი
+Pixels/Inch	პიქსელი/დუიმი
+Pixels/inch	პიქსელი/დუიმი
+Pixels:	პიქსელები:
+Place Embedded	ჩაშენებულის განთავსება
+Place Embedded…	ჩადგმულის განთავსება…
+Place Linked	დაკავშირებულის განთავსება
+Place Linked…	დაკავშირებულის განთავსება…
+Place Scale Marker	მასშტაბის მარკერის განთავსება
+Place Scale Marker…	მასშტაბის მარკერის განთავსება…
+Plaster	თაბაშირი
+Plastic Wrap	პლასტიკური შეფუთვა
+Play	დაკვრა
+Play selection	მონიშნულის დაკვრა
+Playback Options	შესრულების პარამეტრები
+Playback Options…	შესრულების პარამეტრები…
+Plug-ins	პლაგინები
+Plugins	პლაგინები
+Plugins…	პლაგინები…
+Point	წერტილი
+Point Sample	წერტილოვანი ნიმუში
+Pointillize	პუანტილიზმი
+Pointillize…	პუანტილიზმი…
+Points	პუნქტი
+Polar Coordinates	პოლარული კოორდინატები
+Polar Coordinates…	პოლარული კოორდინატები…
+Polar to Rectangular	პოლარულიდან მართკუთხაში
+Polygon Tool	მრავალკუთხედის ხელსაწყო
+Polygonal Lasso Tool	მრავალკუთხა ლასოს ხელსაწყო
+Pond Ripples	ტბორის ტალღები
+Portrait	ვერტიკალური
+Portrait, 4 x 6	ვერტიკალური, 4 x 6
+Portrait, 5 x 7	ვერტიკალური, 5 x 7
+Position	პოზიცია
+Position and Size	პოზიცია და ზომა
+Position:	პოზიცია:
+Postcard	ღია ბარათი
+Poster	პოსტერი
+Poster Edges	პოსტერის კიდეები
+Posterization	პოსტერიზაცია
+Posterize	პოსტერიზაცია
+Posterize…	პოსტერიზაცია…
+Precise	ზუსტი
+Preferences	პარამეტრები
+Preserve Details	დეტალების შენარჩუნება
+Preserve Luminosity	სიკაშკაშის შენარჩუნება
+Preserve Transparency	გამჭვირვალობის შენარჩუნება
+Preserve:	შენარჩუნება:
+Preset Manager	პრესეტების მართვა
+Preset Manager…	პრესეტების მართვა…
+Preset Name	პრესეტის სახელი
+Preset Type:	პრესეტის ტიპი:
+Preset:	პრესეტი:
+Presets	პრესეტები
+Pressure	დაწოლა
+Pressure:	დაწოლა:
+Preview	წინასწარი ნახვა
+Preview on Canvas When Reordering Layers	შრეების გადალაგებისას ტილოზე წინასწარი ნახვა
+Preview size	გადახედვის ზომა
+Previous Note	წინა შენიშვნა
+Print	დაბეჭდვა
+Print One Copy	ერთი ასლის დაბეჭდვა
+Print Resolution:	ბეჭდვის გარჩევადობა:
+Print Settings...	ბეჭდვის პარამეტრები…
+Print Size	საბეჭდი ზომა
+Printer Manages Colors	ფერებს მართავს პრინტერი
+Printer Setup	პრინტერის პარამეტრები
+Printer:	პრინტერი:
+Printing Marks	საბეჭდი ნიშნები
+Print…	დაბეჭდვა…
+Profile:	პროფილი:
+Progressive	პროგრესული
+Promote	დაწინაურება
+Proof Colors	ფერების საცდელი ჩვენება
+Proof Setup	საცდელი ჩვენების პარამეტრები
+Properties	თვისებები
+Protect Detail	დეტალის დაცვა
+Protect Foreground Color	წინა პლანის ფერის დაცვა
+Protect Skin Tones	კანის ტონების დაცვა
+Protect Texture	ტექსტურის დაცვა
+Protect Tones	ტონების დაცვა
+Protect:	დაცვა:
+Proximity Match	სიახლოვით შესაბამისობა
+Public Domain	საზოგადოებრივი საკუთრება
+Pulled String Mode	დაჭიმული ძაფის რეჟიმი
+Punctuation	პუნქტუაცია
+Pupil Size:	გუგის ზომა:
+Puppet Warp	მარიონეტული დეფორმაცია
+Purge	გაწმენდა
+Purity	სისუფთავე
+Purple	იისფერი
+Pyramids	პირამიდები
+Quality	ხარისხი
+Quality:	ხარისხი:
+Quick Actions	სწრაფი მოქმედებები
+Quick Export Format:	სწრაფი ექსპორტის ფორმატი:
+Quick Export Location:	სწრაფი ექსპორტის მდებარეობა:
+Quick Export as PNG	სწრაფი ექსპორტი PNG ფორმატში
+Quick Selection	სწრაფი მონიშვნა
+Quick Selection Tool	სწრაფი მონიშვნის ხელსაწყო
+Quick mask	სწრაფი ნიღაბი
+RAW Defaults	RAW-ის ნაგულისხმევი პარამეტრები
+RAW Defaults…	RAW-ის ნაგულისხმევი პარამეტრები…
+RAW Develop Filter…	RAW დამუშავება ფილტრი…
+RGB	RGB
+RGB Color	RGB ფერი
+RGB Sliders	RGB სლაიდერები
+RGB Spectrum	RGB სპექტრი
+RGB:	RGB:
+Radial	რადიალური
+Radial Blur	რადიალური გაბუნდოვნება
+Radial Blur…	რადიალური გაბუნდოვნება…
+Radial Gradient	რადიალური გრადიენტი
+Radius	რადიუსი
+Radius:	რადიუსი:
+Random	შემთხვევითი
+Randomize Length	სიგრძის შემთხვევითობა
+Range	დიაპაზონი
+Range:	დიაპაზონი:
+Rasterize	რასტრირება
+Rasterize Fill Content	შევსების შიგთავსის რასტრირება
+Rasterize Layer	შრის რასტრირება
+Rasterize Layer Style	შრის სტილის რასტრირება
+Rasterize Layers	შრეების რასტრირება
+Rasterize Shape	ფიგურის რასტრირება
+Rasterize Smart Object	ჭკვიანი ობიექტის რასტრირება
+Rasterize Type	ტექსტის რასტრირება
+Rasterize Type Layer	ტექსტის შრის რასტრირება
+Rate:	სიხშირე:
+Ratio	პროპორცია
+Raw Data	დაუმუშავებელი მონაცემები
+Real-Time Refinement	დაზუსტება რეალურ დროში
+Recent files	ბოლოს გახსნილი ფაილები
+Reconstruct	რეკონსტრუქცია
+Record Measurements	გაზომვების ჩაწერა
+Rectangle	მართკუთხედი
+Rectangle Tool	მართკუთხედის ხელსაწყო
+Rectangular	მართკუთხა
+Rectangular Marquee Tool	მართკუთხა მონიშვნის ხელსაწყო
+Rectangular to Polar	მართკუთხიდან პოლარულში
+Red	წითელი
+Red Eye Tool	წითელი თვალების ხელსაწყო
+Red:	წითელი:
+Redo	გამეორება
+Reds	წითლები
+Reds:	წითლები:
+Reduce Noise	ხმაურის შემცირება
+Reduce Noise:	ხმაურის შემცირება:
+Reduce Noise…	ხმაურის შემცირება…
+Reference point location	საყრდენი წერტილის მდებარეობა
+Refine Edge	კიდის დაზუსტება
+Refine Edge Brush Tool	კიდის დაზუსტების ფუნჯის ხელსაწყო
+Refine Hair	თმის დაზუსტება
+Refine Hair needs hair detection, which isn't available yet	„თმის დაზუსტებას“ სჭირდება თმის აღმოჩენა, რომელიც ჯერ მიუწვდომელია
+Refine Mode	დაზუსტების რეჟიმი
+Refine:	დაზუსტება:
+Reflect	არეკვლა
+Reflected	არეკლილი
+Reflected Gradient	არეკლილი გრადიენტი
+Registration Marks	შეთავსების ნიშნები
+Relative	ფარდობითი
+Relative Colorimetric	ფარდობითი კოლორიმეტრიული
+Release Clipping Mask	მომჭრელი ნიღბის მოხსნა
+Relief	რელიეფი
+Relink to File	ფაილთან ხელახლა დაკავშირება
+Relink to File…	ფაილთან ხელახლა დაკავშირება…
+Reload Frame	კადრის ხელახლა ჩატვირთვა
+Remember Settings	პარამეტრების დამახსოვრება
+Remove All	ყველას წაშლა
+Remove All Pins	ყველა სამაგრის მოშორება
+Remove Background	ფონის მოშორება
+Remove Black Matte	შავი შემოსაზღვრის მოცილება
+Remove JPEG Artifact	JPEG არტეფაქტის მოცილება
+Remove Tool	მოშორების ხელსაწყო
+Remove Warp Split	დეფორმაციის გაყოფის მოცილება
+Remove White Matte	თეთრი შემოსაზღვრის მოცილება
+Remove all pins	ყველა სამაგრის მოშორება
+Remove from Recent	ბოლოს გახსნილებიდან ამოშლა
+Remove:	მოშორება:
+Rename	სახელის შეცვლა
+Rename Group…	ჯგუფის სახელის შეცვლა…
+Rename Layer	შრის სახელის შეცვლა
+Rename Layer…	შრის სახელის შეცვლა…
+Rename...	სახელის შეცვლა…
+Rename…	სახელის შეცვლა…
+Render	რენდერი
+Render Video…	ვიდეოს რენდერი…
+Replace	ჩანაცვლება
+Replace All Missing Fonts	ყველა ნაკლული შრიფტის ჩანაცვლება
+Replace Color	ფერის ჩანაცვლება
+Replace Color…	ფერის ჩანაცვლება…
+Replace Contents	შიგთავსის ჩანაცვლება
+Replace Contents…	შიგთავსის ჩანაცვლება…
+Replace Footage…	მასალის ჩანაცვლება…
+Replace Image…	გამოსახულების ჩანაცვლება…
+Replace Swatches…	ფერის ნიმუშების ჩანაცვლება…
+Resample:	ხელახალი დისკრეტიზაცია:
+Reselect	ხელახლა მონიშვნა
+Reset	ჩამოყრა
+Reset Alignment	სწორების ჩამოყრა
+Reset All	ყველაფრის ჩამოყრა
+Reset All Locked Settings	ყველა ჩაკეტილი პარამეტრის ჩამოყრა
+Reset All Tools	ყველა ხელსაწყოს ჩამოყრა
+Reset All…	ყველაფრის ჩამოყრა…
+Reset Swatches	ფერის ნიმუშების ჩამოყრა
+Reset Tool	ხელსაწყოს ჩამოყრა
+Reset Transform	გარდაქმნის საწყისზე დაბრუნება
+Reset View	ხედის ჩამოყრა
+Reset Workspace	სამუშაო სივრცის საწყისზე დაბრუნება
+Reset all tools to their default settings?	ჩამოიყაროს ყველა ხელსაწყო ნაგულისხმევ პარამეტრებზე?
+Reset bar position	ზოლის პოზიციის ჩამოყრა
+Reset the crop box, image rotation, and aspect ratio settings	ჩამოჭრის ჩარჩოს, სურათის ბრუნვისა და ასპექტის თანაფარდობის აღდგენა
+Reset to Default	ნაგულისხმევზე დაბრუნება
+Resize Image During Place	განთავსებისას გამოსახულების ზომის შეცვლა
+Resize Windows to Fit	ფანჯრების ზომის მორგება
+Resolution	გარჩევადობა
+Resolution:	გარჩევადობა:
+Resolution: %1 pixels/inch	გარჩევადობა: %1 პიქსელი/დუიმი
+Response curve	რეაქციის მრუდი
+Restore	აღდგენა
+Restore All	ყველაფრის აღდგენა
+Restore All Frames	ყველა კადრის აღდგენა
+Restore Defaults	ნაგულისხმევის აღდგენა
+Restore Frame	კადრის აღდგენა
+Restrictive (Web)	შეზღუდული (ვები)
+Result	შედეგი
+Result:	შედეგი:
+Reticulation	რეტიკულაცია
+Reveal All	ყველაფრის გამოჩენა
+Reveal Selection	მონიშნულის გამოჩენა
+Reveal in Finder	Finder-ში ჩვენება
+Reverse	შებრუნება
+Revert	წინა ვერსიაზე დაბრუნება
+Ridges:	ქედები:
+Right	მარჯვნივ
+Right Diagonal	მარჯვენა დიაგონალი
+Right Edges	მარჯვენა კიდეები
+Right align text	ტექსტის მარჯვნივ სწორება
+Right-to-left paragraph direction	აბზაცის მიმართულება მარჯვნიდან მარცხნივ
+Rigid	ხისტი
+Ring	რგოლი
+Ring - Double	რგოლი - ორმაგი
+Ripple	ტალღა
+Ripple Magnitude	ტალღის სიდიდე
+Ripple Size	ტალღის ზომა
+Ripple…	ტალღოვნება…
+Rise	აწევა
+Roman	რომაული
+Rotate	შემობრუნება
+Rotate 180°	180°-ით შემობრუნება
+Rotate 90° Clockwise	90°-ით შემობრუნება საათის ისრის მიმართულებით
+Rotate 90° Counter Clockwise	90°-ით შემობრუნება საათის ისრის საწინააღმდეგოდ
+Rotate View Tool	ხედის შემობრუნების ხელსაწყო
+Rotate View with Trackpad	ხედის შემობრუნება სენსორული პანელით
+Rotation	შემობრუნება
+Rotation Adaptation:	ბრუნვის ადაპტაცია:
+Rotation:	შემობრუნება:
+Rough Pastels	უხეში პასტელი
+Round	მომრგვალებული
+Rounded Steps	მომრგვალებული საფეხურები
+Roundness	სიმრგვალე
+Roundness Jitter	სიმრგვალის ცვალებადობა
+Roundness:	სიმრგვალე:
+Row Order	სტრიქონების რიგი
+Rows	სტრიქონები
+Rows:	სტრიქონები:
+Rule of Thirds	მესამედების წესი
+Ruler Tool	სახაზავის ხელსაწყო
+Ruler Units	სახაზავის ერთეულები
+Rulers	სახაზავები
+Rulers:	სახაზავები:
+Sample All Layers	ყველა შრიდან ნიმუშის აღება
+Sample Size:	ნიმუშის ზომა:
+Sample:	ნიმუში:
+Sampled Colors	ნიმუშად აღებული ფერები
+Sampling Area	ნიმუშის აღების არე
+Sampling Area Options	ნიმუშის აღების არის პარამეტრები
+Sampling Area Overlay	ნიმუშის აღების არის გადაფარვა
+Sampling Brush Tool	ნიმუშის აღების ფუნჯის ხელსაწყო
+Sampling: Background Swatch	ნიმუშის აღება: ფონის ფერის ნიმუში
+Sampling: Continuous	ნიმუშის აღება: უწყვეტი
+Sampling: Once	ნიმუშის აღება: ერთხელ
+Sandstone	ქვიშაქვა
+Satin	ატლასი
+Satin…	ატლასი…
+Saturate	გაჯერება
+Saturation	გაჯერება
+Saturation Jitter	გაჯერების ცვალებადობა
+Saturation:	გაჯერება:
+Save	შენახვა
+Save Actions…	მოქმედებების შენახვა…
+Save As	შენახვა როგორც
+Save As…	შენახვა როგორც…
+Save Default Type Styles	ტექსტის ნაგულისხმევი სტილების შენახვა
+Save Path	ტრაექტორიის შენახვა
+Save Pixel Aspect Ratio	პიქსელის გვერდების თანაფარდობის შენახვა
+Save Preset...	პრესეტის შენახვა…
+Save Preset…	პრესეტის შენახვა…
+Save Selection	მონიშნულის შენახვა
+Save Selection as Channel	მონიშნულის არხად შენახვა
+Save Selection…	მონიშნულის შენახვა…
+Save Settings…	პარამეტრების შენახვა…
+Save a Copy	ასლის შენახვა
+Save a Copy…	ასლის შენახვა…
+Save as PDF	PDF-ად შენახვა
+Save for Web (Legacy)	ვებისთვის შენახვა (მოძველებული)
+Save for Web (Legacy)…	ვებისთვის შენახვა (მოძველებული)…
+Save...	შენახვა…
+Saved %1	შენახულია %1
+Save…	შენახვა…
+Sawtooth 1	ხერხკბილა 1
+Scale	მასშტაბირება
+Scale Effects	ეფექტების მასშტაბირება
+Scale Effects…	ეფექტების მასშტაბირება…
+Scale Factor	მასშტაბის კოეფიციენტი
+Scale Units	მასშტაბის ერთეულები
+Scale to Fit Media	მედიაში ჩატევით მასშტაბირება
+Scale:	მასშტაბი:
+Scaling	მასშტაბირება
+Scatter	გაბნევა
+Scattering	გაბნევა
+Scope:	მოქმედების არე:
+Scratch Disks	დროებითი დისკები
+Scratch Disks…	დროებითი დისკები…
+Scratch Sizes	დროებითი დისკის ზომები
+Screen	ეკრანი
+Screen Mode	ეკრანის რეჟიმი
+Screen Resolution:	ეკრანის გარჩევადობა:
+Script	კალიგრაფიული
+Script Events Manager	სკრიპტის მოვლენების მართვა
+Script Events Manager…	სკრიპტის მოვლენების მართვა…
+Script:	კალიგრაფიული:
+Scripts	სკრიპტები
+Scrubby Zoom	მასშტაბირება გადათრევით
+Seafoam	ზღვის ქაფი
+Search	ძიება
+Search brushes	ფუნჯების ძიება
+Search…	ძიება…
+Second Color Readout	ფერის მეორე ანათვალი
+Select	მონიშვნა
+Select All	ყველაფრის მონიშვნა
+Select Bottom Layer	უქვედაესი შრის მონიშვნა
+Select Custom Color…	მორგებული ფერის არჩევა…
+Select Data Points	მონაცემთა წერტილების მონიშვნა
+Select Folder…	საქაღალდის არჩევა…
+Select Layer	შრის მონიშვნა
+Select Layer Above	ზედა შრის მონიშვნა
+Select Layer Below	ქვედა შრის მონიშვნა
+Select Linked Layers	დაკავშირებული შრეების მონიშვნა
+Select Subject	ობიექტის მონიშვნა
+Select Top Layer	უზედაესი შრის მონიშვნა
+Select and Mask	მონიშვნა და ნიღაბი
+Select and Mask...	მონიშვნა და ნიღაბი…
+Select and Mask…	მონიშვნა და ნიღაბი…
+Select:	მონიშვნა:
+Selected	მონიშნული
+Selected Areas	მონიშნული არეები
+Selected Artboards	მონიშნული სამუშაო დაფები
+Selection	მონიშნული
+Selection Edges	მონიშნულის კიდეები
+Selection Preview:	მონიშნულის გადახედვა:
+Selection:	მონიშნული:
+Selections	მონიშნულები
+Selection…	მონიშნული…
+Selective	შერჩევითი
+Selective Color	შერჩევითი ფერი
+Selective Color…	შერჩევითი ფერი…
+Send Backward	უკან გადატანა
+Send to Back	უკანა პლანზე გადატანა
+Sepia	სეპია
+Sessions Only	მხოლოდ სესიები
+Set Measurement Scale	საზომი მასშტაბის დაყენება
+Set additional crop options	ჩამოჭრის დამატებითი პარამეტრები
+Set background color	ფონის ფერის დაყენება
+Set foreground color	წინა პლანის ფერის დაყენება
+Set horizontal skew	ჰორიზონტალური დახრის დაყენება
+Set painting symmetry options	ხატვის სიმეტრიის პარამეტრები
+Set shape fill type	ფიგურის შევსების ტიპის დაყენება
+Set shape stroke type	ფიგურის კონტურის ტიპის დაყენება
+Set the overlay options for the Crop tool	ჩამოჭრის ხელსაწყოს გადაფარვის პარამეტრები
+Set the text color	ტექსტის ფერის დაყენება
+Set vertical skew	ვერტიკალური დახრის დაყენება
+Set:	ნაკრები:
+Settings	პარამეტრები
+Settings:	პარამეტრები:
+Shadow Intensity	ჩრდილის ინტენსივობა
+Shadow Mode:	ჩრდილის რეჟიმი:
+Shadow:	ჩრდილი:
+Shadows	ჩრდილები
+Shadows up to:	ჩრდილები, ზედა ზღვარი:
+Shadows/Highlights	ჩრდილები/ღია ტონები
+Shadows/Highlights…	ჩრდილები/ღია ტონები…
+Shadows:	ჩრდილები:
+Shallow	ზედაპირული
+Shape	ფიგურა
+Shape Blur	ფიგურით გაბუნდოვნება
+Shape Blur…	ფიგურით გაბუნდოვნება…
+Shape Dynamics	ფორმის დინამიკა
+Shape Layer	ფიგურის შრე
+Shape:	ფორმა:
+Shapes	ფიგურები
+Sharp	მკვეთრი
+Sharpen	გამკვეთრება
+Sharpen Edges	კიდეების გამკვეთრება
+Sharpen More	მეტად გამკვეთრება
+Sharpen Tool	გამკვეთრების ხელსაწყო
+Sharpening	გამკვეთრება
+Sharpness	სიმკვეთრე
+Shear	დახრა
+Shear…	დახრა…
+Shell Lower	ქვედა ნიჟარა
+Shell Upper	ზედა ნიჟარა
+Shift	Shift
+Shift Edge:	კიდის წანაცვლება:
+Shine:	ბზინვარება:
+Short Lines	მოკლე ხაზები
+Short Strokes	მოკლე შტრიხები
+Shortcut	მალსახმობი
+Shortcuts	მალსახმობები
+Show	ჩვენება
+Show All Menu Items	მენიუს ყველა პუნქტის ჩვენება
+Show Altered Video	შეცვლილი ვიდეოს ჩვენება
+Show Backdrop	ფონის ჩვენება
+Show Channels in Color	არხების ფერად ჩვენება
+Show Cropped Area	ჩამოჭრილი არის ჩვენება
+Show Crosshair in Brush Tip	ფუნჯის წვერში ჯვრის ჩვენება
+Show Extras Options	დამატებითი ელემენტების პარამეტრების ჩვენება
+Show Extras Options…	დამატებითი ელემენტების ჩვენების პარამეტრები…
+Show Font Names in English	შრიფტების სახელების ინგლისურად ჩვენება
+Show Grid	ბადის ჩვენება
+Show Guides	დამხმარე ხაზების ჩვენება
+Show Layer Mask Badges	შრის ნიღბის ნიშნების ჩვენება
+Show Layers	შრეების ჩვენება
+Show Mask	ნიღბის ჩვენება
+Show Mesh	ბადის ჩვენება
+Show New Snapshot Dialog by Default	ახალი სნეპშოტის დიალოგის ნაგულისხმევად ჩვენება
+Show Only Crosshair While Painting	ხატვისას მხოლოდ ჯვრის ჩვენება
+Show Overlay	გადაფარვის ჩვენება
+Show Sampling Area	ნიმუშის აღების არის ჩვენება
+Show Sampling Ring	ნიმუშის აღების რგოლის ჩვენება
+Show Slice Numbers	ნაჭრების ნომრების ჩვენება
+Show Statistics	სტატისტიკის ჩვენება
+Show Transformation Values:	გარდაქმნის მნიშვნელობების ჩვენება:
+Show in Folder	საქაღალდეში ჩვენება
+Show:	ჩვენება:
+Sides	გვერდები
+Similar	მსგავსი
+Simple	მარტივი
+Simulate Pressure	დაწოლის იმიტაცია
+Sine	სინუსი
+Single Column Marquee Tool	ერთი სვეტის მონიშვნის ხელსაწყო
+Single Row Marquee Tool	ერთი სტრიქონის მონიშვნის ხელსაწყო
+Size	ზომა
+Size Jitter	ზომის ცვალებადობა
+Size:	ზომა:
+Sketch	ესკიზი
+Skew	დახრა
+Skewness	ასიმეტრია
+Skip	გამოტოვება
+Sky	ცა
+Slant	დახრა
+Slice Options	ნაჭრის პარამეტრები
+Slice Select Tool	ნაჭრის მონიშვნის ხელსაწყო
+Slice Tool	ნაჭრის ხელსაწყო
+Slices	ნაჭრები
+Slices from Guides	ნაჭრები დამხმარე ხაზებიდან
+Slices:	ნაჭრები:
+Small	პატარა
+Small Caps	პატარა მთავრული
+Small Thumbnails	პატარა ესკიზები
+Smart Blur	ჭკვიანი გაბუნდოვნება
+Smart Blur…	ჭკვიანი გაბუნდოვნება…
+Smart Filter	ჭკვიანი ფილტრი
+Smart Filters	ჭკვიანი ფილტრები
+Smart Guides	ჭკვიანი დამხმარე ხაზები
+Smart Object	ჭკვიანი ობიექტი
+Smart Objects	ჭკვიანი ობიექტები
+Smart Radius	ჭკვიანი რადიუსი
+Smart Sharpen	ჭკვიანი გამკვეთრება
+Smart Sharpen…	ჭკვიანი გამკვეთრება…
+Smart object	ჭკვიანი ობიექტი
+Smooth	გლუვი
+Smooth:	გლუვი:
+Smoothing	დაგლუვება
+Smoothing:	დაგლუვება:
+Smoothness	სიგლუვე
+Smoothness:	სიგლუვე:
+Smooth…	დაგლუვება…
+Smudge Stick	გამღაბნელი ჩხირი
+Smudge Tool	გადღაბნის ხელსაწყო
+Snap	მიბმა
+Snap To	მიბმის ობიექტები
+Snap to Origin	სათავესთან მიბმა
+Soft	რბილი
+Soft Light	რბილი სინათლე
+Soften	დარბილება
+Soften:	დარბილება:
+Softness	სირბილე
+Solarize	სოლარიზაცია
+Solid Color	მყარი ფერი
+Solid Color…	მყარი ფერი…
+Solid Front Faces	უწყვეტი წინა წახნაგები
+Sort By Name	სახელის მიხედვით დალაგება
+Source	წყარო
+Source Files	წყაროს ფაილები
+Source:	წყარო:
+Space After:	ინტერვალი შემდეგ:
+Space Before:	ინტერვალი წინ:
+Spacing	ინტერვალი
+Spacing:	ინტერვალი:
+Sparkle	ბრჭყვიალი
+Spatter	შხეფები
+Speckle	ლაქები
+Speed:	სიჩქარე:
+Spell check complete.	მართლწერის შემოწმება დასრულდა.
+Spherize	სფერიზება
+Spherize…	სფერიზება…
+Spin	ბრუნვა
+Spin Blur	ბრუნვითი გაბუნდოვნება
+Spin Blur…	ბრუნვითი გაბუნდოვნება…
+Split Channels	არხების დაყოფა
+Split Warp Crosswise	დეფორმაციის ჯვარედინად გაყოფა
+Split Warp Horizontally	დეფორმაციის ჰორიზონტალურად გაყოფა
+Split Warp Vertically	დეფორმაციის ვერტიკალურად გაყოფა
+Split warp crosswise	დეფორმაციის ჯვარედინად გაყოფა
+Split warp vertically	დეფორმაციის ვერტიკალურად გაყოფა
+Split:	გაყოფა:
+Sponge	ღრუბელი
+Sponge Tool	ღრუბლის ხელსაწყო
+Spot	პროჟექტორი
+Spot Color	სპოტ-ფერი
+Spot Healing Brush Tool	წერტილოვანი აღმდგენი ფუნჯის ხელსაწყო
+Spot color	სპოტ-ფერი
+Spray Radius	შესხურების რადიუსი
+Sprayed Strokes	შესხურებული შტრიხები
+Spread:	გავრცობა:
+Sprinkles	მოფრქვეული ნაწილაკები
+Square	კვადრატული
+Square Size	კვადრატის ზომა
+Squeeze	შეკუმშვა
+Stack Mode	დასტის რეჟიმი
+Stagger	ჭადრაკული წანაცვლება
+Stained Glass	ვიტრაჟი
+Stamp	შტამპი
+Stamp Visible	ხილულის ანაბეჭდი
+Standard	სტანდარტული
+Standard Deviation	სტანდარტული გადახრა
+Standard Ligatures	სტანდარტული ლიგატურები
+Standard Screen Mode	ეკრანის სტანდარტული რეჟიმი
+Star	ვარსკვლავი
+Star Ratio	ვარსკვლავის თანაფარდობა
+Star Ratio:	ვარსკვლავის თანაფარდობა:
+Statistics	სტატისტიკა
+Statistics…	სტატისტიკა…
+Status Information	მდგომარეობის ინფორმაცია
+Std Dev:	სტანდ. გადახრა:
+Step Backward	ნაბიჯით უკან
+Step Forward	ნაბიჯით წინ
+Step by Step	ნაბიჯ-ნაბიჯ
+Stippled	პუნქტირებული
+Stop	შეწყვეტა
+Stop Color	გადასვლის წერტილის ფერი
+Stop for Errors	შეცდომისას შეჩერება
+Stop playing/recording	დაკვრის/ჩაწერის შეჩერება
+Stops	გადასვლის წერტილები
+Straighten	გასწორება
+Straighten Layer	შრის გასწორება
+Straighten the image by drawing a line on it	გამოსახულების გასწორება მასზე ხაზის გავლებით
+Strength	სიძლიერე
+Strength:	სიძლიერე:
+Strikethrough	გადახაზული
+Stroke	კონტური
+Stroke Catch-up	მონასმის დაწევა
+Stroke Color	კონტურის ფერი
+Stroke Detail	შტრიხის დეტალი
+Stroke Direction	შტრიხის მიმართულება
+Stroke Length	შტრიხის სიგრძე
+Stroke Options	კონტურის პარამეტრები
+Stroke Path	ტრაექტორიის კონტური
+Stroke Path...	ტრაექტორიის კონტური…
+Stroke Path…	ტრაექტორიის კონტური…
+Stroke Pressure	შტრიხის დაწოლა
+Stroke Size	შტრიხის ზომა
+Stroke Width	კონტურის სისქე
+Stroke path with brush	ტრაექტორიის კონტური ფუნჯით
+Stroke width	კონტურის სისქე
+Stroke:	კონტური:
+Strokes to remove: %1 (Enter applies, Esc cancels)	მოსაშორებელი შტრიხი: %1 (Enter — გამოყენება, Esc — გაუქმება)
+Stroke…	კონტური…
+Strong	ძლიერი
+Structure:	სტრუქტურა:
+Style	სტილი
+Style Options…	სტილის პარამეტრები…
+Style:	სტილი:
+Styles	სტილები
+Stylistic Alternates	სტილისტური ალტერნატივები
+Stylization:	სტილიზაცია:
+Stylize	სტილიზაცია
+Stylus Wheel	სტილუსის ბორბალი
+Subdivisions:	ქვედანაყოფები:
+Subject	საგანი
+Subscript	ქვედა ინდექსი
+Subtract	გამოკლება
+Subtract Front Shape	წინა ფიგურის გამოკლება
+Subtract Mask from Selection	ნიღბის მონიშნულიდან გამოკლება
+Subtract Shapes at Overlap	ფიგურების გამოკლება გადაფარვის არეში
+Subtract from Sample	ნიმუშს გამოკლება
+Suggestions:	შეთავაზებები:
+Sumi-e	სუმი-ე
+Summarize…	შეჯამება…
+Summation	ჯამი
+Superscript	ზედა ინდექსი
+Surface Blur	ზედაპირის გაბუნდოვნება
+Surface Blur…	ზედაპირის გაბუნდოვნება…
+Swaps height and width	სიმაღლისა და სიგანის გაცვლა
+Swash	მოხატული ასოები (swash)
+Swatches	ფერის ნიმუშები
+Switch between free transform and warp modes	თავისუფალი გარდაქმნისა და დეფორმაციის რეჟიმებს შორის გადართვა
+Symbols	სიმბოლოები
+TIFF Options	TIFF-ის პარამეტრები
+Table	ცხრილი
+Table:	ცხრილი:
+Tabloid	Tabloid
+Taper:	წაწვეტება:
+Targa Options	Targa-ს პარამეტრები
+Target	სამიზნე
+Target Channel 3	მე-3 არხის არჩევა
+Target Channel 4	მე-4 არხის არჩევა
+Target Channel 5	მე-5 არხის არჩევა
+Target Channel 6	მე-6 არხის არჩევა
+Target Channel 7	მე-7 არხის არჩევა
+Target Channel 8	მე-8 არხის არჩევა
+Target Channel 9	მე-9 არხის არჩევა
+Target Composite Channel	კომპოზიტური არხის არჩევა
+Target Path	სამიზნე ტრაექტორია
+Target:	სამიზნე:
+Technique:	ტექნიკა:
+Temperature	ტემპერატურა
+Text Color:	ტექსტის ფერი:
+Text File	ტექსტური ფაილი
+Text Position:	ტექსტის პოზიცია:
+Text Replacement	ტექსტის ჩანაცვლება
+Texture	ტექსტურა
+Texture Coverage	ტექსტურის დაფარვა
+Texture Each Tip	ტექსტურა თითოეულ წვერზე
+Texture:	ტექსტურა:
+Texturizer	ტექსტურირება
+Thickness:	სისქე:
+Thin	თხელი
+This Layer:	ეს შრე:
+This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	გასაგრძელებლად ეს ჭკვიანი ობიექტი უნდა დარასტრირდეს. მისი შიგთავსი აღარ იქნება რედაქტირებადი. დავარასტრირო ჭკვიანი ობიექტი?
+Threshold	ზღვარი
+Threshold Level:	ზღვრის დონე:
+Threshold…	ზღვარი…
+Thumbnail Contents	ესკიზის შიგთავსი
+Thumbnail Size	ესკიზის ზომა
+Tight Curl	მჭიდრო ხვია
+Tight Long	მჭიდრო გრძელი
+Tight Medium	მჭიდრო საშუალო
+Tight Short	მჭიდრო მოკლე
+Tile	ფილებად
+Tile All Horizontally	ყველას ჰორიზონტალურად განლაგება
+Tile All Vertically	ყველას ვერტიკალურად განლაგება
+Tile Size	ფილის ზომა
+Tiles	ფილები
+Tiles…	ფილები…
+Tilt Scale	დახრის მასშტაბი
+Tilt X	X-დახრა
+Tilt Y	Y-დახრა
+Tilt-Shift	დახრა-წანაცვლება
+Tilt-Shift…	დახრა-წანაცვლება…
+Time	დრო
+Timeline	დროის ხაზი
+Timing	დროის აღრიცხვა
+Tint	ტონირება
+Tiny Lens	პატარა ლინზა
+Titling Alternates	სათაურის ალტერნატივები
+Toggle Last State	ბოლო მდგომარეობის გადართვა
+Toggle text orientation	ტექსტის ორიენტაციის გადართვა
+Toggle the Brush Settings panel	ფუნჯის პარამეტრების პანელის ჩართვა/გამორთვა
+Tolerance:	დაშვება:
+Tool Presets	ხელსაწყოს პრესეტები
+Tool:	ხელსაწყო:
+Toolbar	ხელსაწყოთა ზოლი
+Toolbar…	ხელსაწყოთა ზოლი…
+Tools	ხელსაწყოები
+Tools…	ხელსაწყოები…
+Top	ზემოთ
+Top Edges	ზედა კიდეები
+Top Left	ზედა მარცხენა
+Top Right	ზედა მარჯვენა
+Top:	ზემოთ:
+Torn Edges	დახეული კიდეები
+Total Ink	საღებავის ჯამი
+Trace Contour	კონტურის მოხაზვა
+Trace Contour…	კონტურის გავლება…
+Tracking:	ტრეკინგი:
+Transfer	გადაცემა
+Transform	გარდაქმნა
+Transform Selection	მონიშნულის გარდაქმნა
+Transform Symmetry	სიმეტრიის გარდაქმნა
+Transform on Drop	გარდაქმნა ჩაგდებისას
+Transparency	გამჭვირვალობა
+Transparency Shapes Layer	გამჭვირვალობა განსაზღვრავს შრის ფორმას
+Transparent	გამჭვირვალე
+Transparent (default)	გამჭვირვალე (ნაგულისხმევი)
+Trap	ტრეპინგი
+Trap…	ტრეპინგი…
+Tree	ხე
+Tree…	ხე…
+Triangle	სამკუთხედი
+Triangle Tool	სამკუთხედის ხელსაწყო
+Trim	შეკვეცა
+Trim…	შეკვეცა…
+Twirl	გრიგალი
+Twirl…	დაგრეხა…
+Twist	გრეხა
+Type	ტექსტი
+Type Layer	ტექსტური შრე
+Type Options	ტექსტის პარამეტრები
+Type:	ტიპი:
+Type…	ტექსტი…
+UI Font Size:	ინტერფეისის შრიფტის ზომა:
+Unavailable in this color mode	მიუწვდომელია ამ ფერის რეჟიმში
+Uncached Refresh	განახლება ქეშის გარეშე
+Undefined Areas	განუსაზღვრელი არეები
+Underline	ხაზგასმული
+Underlying Layer:	ქვედა შრე:
+Underpainting	ქვედა ფენის ხატვა
+Underwater	წყალქვეშა
+Undo	დაბრუნება
+Ungroup Layers	შრეების დაჯგუფების მოხსნა
+Uniform	ერთგვაროვანი
+Unite Shapes	ფიგურების გაერთიანება
+Unite Shapes at Overlap	ფიგურების გაერთიანება გადაფარვის არეში
+Units	ერთეულები
+Units:	ერთეულები:
+Unix	Unix
+Unknown	უცნობი
+Unlink Layer Mask	შრის ნიღბის კავშირის გაწყვეტა
+Unlocked	განბლოკილი
+Unsharp Mask	არამკვეთრი ნიღაბი
+Unsharp Mask…	არამკვეთრი ნიღაბი…
+Untitled	უსათაურო
+Up	ზემოთ
+Update	განახლება
+Update All Modified Content	ყველა შეცვლილი შიგთავსის განახლება
+Update All Text Layers	ყველა ტექსტური შრის განახლება
+Update Layer Comp	შრეების კომპოზიციის განახლება
+Update Modified Content	შეცვლილი შიგთავსის განახლება
+Update the current brush with these settings	მიმდინარე ფუნჯის განახლება ამ პარამეტრებით
+Upper	ზედა
+Use	გამოყენება
+Use Classic Mode	კლასიკური რეჟიმის გამოყენება
+Use Default	ნაგულისხმევის გამოყენება
+Use Default Masks on Fill Layers	შევსების შრეებზე ნაგულისხმევი ნიღბების გამოყენება
+Use Global Light	გლობალური განათების გამოყენება
+Use Legacy	ძველი ვერსიის გამოყენება
+Use Measurement Scale	საზომი მასშტაბის გამოყენება
+Use Previous Layer to Create Clipping Mask	წინა შრის გამოყენება მომჭრელი ნიღბის შესაქმნელად
+Use Shift Key for Tool Switch	ხელსაწყოს გადართვა Shift კლავიშით
+Use the embedded profile (%1)	ჩაშენებული პროფილის გამოყენება (%1)
+Use:	გამოყენება:
+Uses the foreground and background colors.	იყენებს წინა პლანისა და ფონის ფერებს.
+Vanishing Point	გაქრობის წერტილი
+Vanishing Point: click four corners to create a plane	გაქრობის წერტილი: სიბრტყის შესაქმნელად დაწკაპეთ ოთხ კუთხეზე
+Vanishing Point…	გაქრობის წერტილი…
+Variable Data Sets…	ცვლადი მონაცემების ნაკრებები…
+Variables	ცვლადები
+Variance	დისპერსია
+Vector Mask	ვექტორული ნიღაბი
+Vector Mask Hides Effects	ვექტორული ნიღაბი მალავს ეფექტებს
+Version	ვერსია
+Version %1	ვერსია %1
+Vertical	ვერტიკალური
+Vertical Centers	ვერტიკალური ცენტრები
+Vertical Distortion:	ვერტიკალური დეფორმაცია:
+Vertical Only	მხოლოდ ვერტიკალური
+Vertical Scale:	ვერტიკალური მასშტაბი:
+Vertical Type Mask Tool	ვერტიკალური ტექსტური ნიღბის ხელსაწყო
+Vertical Type Tool	ვერტიკალური ტექსტის ხელსაწყო
+Vertical:	ვერტიკალური:
+Vertically	ვერტიკალურად
+Very High	ძალიან მაღალი
+Vibrance	სიხალასე
+Vibrance:	სიხალასე:
+Vibrance…	სიხალასე…
+Video	ვიდეო
+Video Cache	ვიდეოს ქეში
+Video Frames to Layers	ვიდეოკადრები შრეებად
+Video Frames to Layers…	ვიდეოკადრები შრეებად…
+Video Layers	ვიდეოშრეები
+View	ხედი
+View Mode	ხედის რეჟიმი
+View Mode:	ხედის რეჟიმი:
+View Options	ხედის პარამეტრები
+View:	ხედი:
+Vignette Highlights	ვინიეტის ღია ტონები
+Vine Color:	ვაზის ფერი:
+Violet	იისფერი
+Visibility	ხილვადობა
+Visible	ხილული
+Vivid Light	კაშკაშა სინათლე
+W	W
+W x H x Resolution	სიგ. x სიმ. x გარჩევადობა
+W:	სიგ.:
+WIA Support…	WIA მხარდაჭერა…
+Warming Filter (81)	გამათბობელი ფილტრი (81)
+Warming Filter (85)	გამათბობელი ფილტრი (85)
+Warming Filter (LBA)	გამათბობელი ფილტრი (LBA)
+Warning	გაფრთხილება
+Warp	დეფორმაცია
+Warp Text	ტექსტის დეფორმაცია
+Warp Text…	ტექსტის დეფორმაცია…
+Warp:	დეფორმაცია:
+Water Paper	სველი ქაღალდი
+Watercolor	აკვარელი
+Wave	ტალღა
+Wave…	ტალღა…
+Web	ვები
+Web Color	ვებფერი
+Web Color Sliders	ვებფერის სლაიდერები
+Web Large	ვები, დიდი
+Web Minimum	ვები, მინიმალური
+Web Snap:	ვებ-ფერებზე მიბმა:
+Website	ვებსაიტი
+Weight	სისქე
+Weight:	სისქე:
+Wet	სინოტივე
+Wet Edges	სველი კიდეები
+Wetness Jitter	სინოტივის ცვალებადობა
+Wetness:	სინოტივე:
+White	თეთრი
+White Clip:	თეთრის მოკვეთა:
+White Intensity	თეთრის ინტენსივობა
+White Is High	თეთრი მაღალია
+White Matte	თეთრი ფონი
+Whites	თეთრები
+Whole Word	მთლიანი სიტყვა
+Wide Blurry	ფართო ბუნდოვანი
+Wide Sharp	ფართო მკვეთრი
+Width	სიგანე
+Width:	სიგანე:
+Wind	ქარი
+Window	ფანჯარა
+Windows	Windows
+Windows LCD	Windows LCD
+Wind…	ქარი…
+Word spacing	სიტყვებს შორის ინტერვალი
+Work Path	სამუშაო ტრაექტორია
+Working Black Plate	სამუშაო შავი ფირფიტა
+Working CMY Plates	სამუშაო CMY ფირფიტები
+Working CMYK	სამუშაო CMYK
+Working Cyan Plate	სამუშაო ცისფერი ფირფიტა
+Working Gray	სამუშაო ნაცრისფერი
+Working Magenta Plate	სამუშაო მეწამული ფირფიტა
+Working Space	სამუშაო სივრცე
+Working Spaces	სამუშაო სივრცეები
+Working Yellow Plate	სამუშაო ყვითელი ფირფიტა
+Working: %1	სამუშაო: %1
+Workspace	სამუშაო სივრცე
+Workspace:	სამუშაო სივრცე:
+Workspace…	სამუშაო სივრცე…
+X	X
+X:	X:
+XOR	XOR
+Y	Y
+Y:	Y:
+Yellow	ყვითელი
+Yellow:	ყვითელი:
+Yellows	ყვითლები
+Yellows:	ყვითლები:
+Yes	დიახ
+ZigZag	ზიგზაგი
+ZigZag…	ზიგზაგი…
+Zoom	მასშტაბი
+Zoom Clicked Point to Center	დაწკაპუნებული წერტილის ცენტრში მოქცევა მასშტაბირებისას
+Zoom In	გადიდება
+Zoom Out	დაპატარავება
+Zoom Resizes Windows	მასშტაბირება ფანჯრების ზომას ცვლის
+Zoom Tool	მასშტაბის ხელსაწყო
+Zoom in	გადიდება
+Zoom out	დაპატარავება
+Zoom with Scroll Wheel	მასშტაბირება გორგოლაჭით
+Zoom with Trackpad Pinch	მასშტაბირება სენსორულ პანელზე თითების მოჭერით
+a:	კუთხე:
+black	შავი
+blue	ლურჯი
+channels	არხები
+color management	ფერების მართვა
+compression	შეკუმშვა
+copy	კოპირება
+current	მიმდინარე
+disabled	გამორთული
+enabled	ჩართულია
+f-stop:	დიაფრაგმა:
+files	ფაილები
+green	მწვანე
+inches	დუიმი
+layer	შრე
+layers	შრეები
+levels	დონეები
+lines/inch	ხაზი/დუიმი
+new	ახალი
+off	გამორთული
+on	ჩართული
+out of memory	მეხსიერება არ კმარა
+pixel	პიქსელი
+pixels	პიქსელი
+pixels/inch	პიქსელი/დუიმი
+plug-ins	პლაგინები
+red	წითელი
+seconds	წამი
+to:	საბოლოო:
+white	თეთრი

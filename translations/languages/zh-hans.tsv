@@ -1,0 +1,2433 @@
+@name	简体中文
+ Vector Mask	矢量蒙版
+ copy	复制
+ files	文件
+ pixels	像素
+%1 (%2)	%1（%2）
+%1 (was %2)	%1（原为 %2）
+%1 h ago	%1 小时前
+%1 min ago	%1 分钟前
+%1 px x %2 px (%3 ppi)	%1 px x %2 px (%3 ppi)
+&Preview	预览
+(No neutral color exists for %1 mode.)	（%1模式不存在中性色。）
+100%	100%
+101 by 101 Average	101 × 101 平均
+11 by 11 Average	11 × 11 平均
+16 Bits/Channel	16 位/通道
+16 bits/channel	16 位/通道
+180°	180°
+2-up Horizontal	2 窗口水平排列
+2-up Vertical	2 窗口垂直排列
+200%	200%
+24 bits/pixel	24 位/像素
+3 by 3 Average	3 × 3 平均
+3 x 3	3 × 3
+3-up Horizontal	3 窗口水平排列
+3-up Stacked	3 窗口堆叠排列
+3-up Vertical	3 窗口垂直排列
+31 by 31 Average	31 × 31 平均
+32 Bits/Channel	32 位/通道
+32 bits/pixel	32 位/像素
+32-bit Preview Options…	32 位预览选项…
+4 x 4	4 × 4
+4-Up	4 窗口排列
+4-up	4 窗口排列
+5 by 5 Average	5 × 5 平均
+5 x 5	5 × 5
+50% Gray	50% 灰色
+50% Threshold	50% 阈值
+50% gray	50% 灰色
+51 by 51 Average	51 × 51 平均
+6-up	6 窗口排列
+8 Bit	8 位
+8 Bits/Channel	8 位/通道
+8 bits/channel	8 位/通道
+90° Clockwise	顺时针 90°
+90° Counter Clockwise	逆时针 90°
+AI Integrations…	AI 集成…
+Absolute	绝对
+Absolute Colorimetric	绝对比色
+Accelerated	加速
+Accented Edges	强化的边缘
+Action	动作
+Action:	动作:
+Actions	动作
+Actual Size	实际大小
+Adaptive	自适应
+Adaptive Wide Angle…	自适应广角…
+Add	添加
+Add Anchor Point Tool	添加锚点工具
+Add Layer Above to Selection	将上方图层添加到选择
+Add Layer Below to Selection	将下方图层添加到选择
+Add Layer Mask	添加图层蒙版
+Add Mask to Selection	添加蒙版到选区
+Add New Artboard	添加新画板
+Add Noise…	添加杂色…
+Add Open Files	添加打开的文件
+Add Shortcut	添加快捷键
+Add Vector Mask	添加矢量蒙版
+Add a layer style	添加图层样式
+Add an Adjustment	添加调整
+Add layer mask	添加图层蒙版
+Add space after paragraph	添加段后间距
+Add space before paragraph	添加段前间距
+Add to Dictionary	添加到词典
+Add to Sample	添加到取样
+Add to Swatches	添加到色板
+Add “copy” to Copied Layers and Groups	为复制的图层和组添加“副本”
+Adjust for Zoom	随缩放调整
+Adjustment preview	调整预览
+Adjustments	调整
+Adobe	Adobe
+Advanced	高级
+Again	再次变换
+Align	对齐
+Align Bottom Edges	底端对齐
+Align Horizontal Centers	水平居中对齐
+Align Left Edges	左边缘对齐
+Align Right Edges	右边缘对齐
+Align Top Edges	顶端对齐
+Align Vertical Centers	垂直居中对齐
+Align and Distribute	对齐与分布
+Align bottom edges	底端对齐
+Align horizontal centers	水平居中对齐
+Align left edges	左边缘对齐
+Align right edges	右边缘对齐
+Align top edges	顶端对齐
+Align vertical centers	垂直居中对齐
+Align with Layer	与图层对齐
+Align:	对齐:
+Aligned	对齐
+Alignment:	对齐：
+All	全部
+All Caps	全部大写
+All Layers	所有图层
+All Slices	所有切片
+All User Slices	所有用户切片
+Allow Continue	允许继续
+Allow Non-Linear History	允许非线性历史记录
+Alpha	Alpha
+Alt	Alt
+Altitude:	高度角:
+Always	始终
+Always Create Smart Objects when Placing	置入时始终创建智能对象
+Always Show Overlay	总是显示叠加
+Always use Pressure for Opacity	始终用压感控制不透明度
+Always use Pressure for Size	始终用压感控制大小
+Amount	强度
+Amount:	数量：
+Analysis	分析
+Anamorphic 2:1 (2)	变形宽银幕 2:1 (2)
+Anchor:	定位点：
+Android 1080p	Android 1080p
+Angle	角度
+Angle Gradient	角度渐变
+Angle Jitter	角度抖动
+Angle:	角度：
+Animated Zoom	动画缩放
+Anti-Alias	抗锯齿
+Anti-alias	抗锯齿
+Appearance	外观
+Appearance (Layer Style)	外观（图层样式）
+Apply	应用
+Apply Character Style	应用字符样式
+Apply Data Set	应用数据集
+Apply Data Set…	应用数据组…
+Apply Image…	应用图像…
+Apply Layer Mask	应用图层蒙版
+Apply Per Tip	应用于每个笔尖
+Arbitrary…	任意角度…
+Arc	弧形
+Area	区域
+Area:	区域:
+Arrange	排列
+Arrows	箭头
+Art History Brush	艺术历史画笔
+Art History Brush Tool	艺术历史画笔工具
+Artboard	画板
+Artboard Background Color	画板背景颜色
+Artboard Guides	画板参考线
+Artboard Tool	画板工具
+Artboard from Layers…	从图层创建画板…
+Artboard:	画板:
+Artboards	画板
+Artboards to Files…	将画板导出为文件…
+Artboards to PDF…	将画板导出为 PDF…
+Artboard…	画板…
+Artistic	艺术效果
+Ask	询问
+Assign Profile…	指定配置文件…
+Assign working space	指定工作空间
+Attempt to Automatically Align Source Images	尝试自动对齐源图像
+Author	Author
+Author:	作者：
+Auto	自动
+Auto Add/Delete	自动添加/删除
+Auto Adjust Opacity	自动调整不透明度
+Auto Center Preview	自动居中预览
+Auto Color	自动颜色
+Auto Contrast	自动对比度
+Auto Erase	自动抹除
+Auto Hide	自动隐藏
+Auto Show Overlay	自动显示叠加
+Auto Tone	自动色调
+Auto-Align Layers…	自动对齐图层…
+Auto-Blend Layers…	自动混合图层…
+Auto-Select:	自动选择：
+Auto-nest Layers	自动嵌套图层
+Auto-size Canvas	自动调整画布大小
+Automate	自动化
+Automatic	自动
+Automatic paragraph direction	自动段落方向
+Automatically Create First Snapshot	自动创建第一幅快照
+Automatically Create New Snapshot When Saving	存储时自动创建新快照
+Average	平均
+Background	背景
+Background (default)	背景（默认）
+Background Color	背景颜色
+Background Contents	背景内容
+Background Eraser Tool	背景橡皮擦工具
+Background from Layer	从图层创建背景
+Background...	背景…
+Background:	背景:
+Balance	平衡
+Baseline	基线
+Baseline ("Standard")	基线（“标准”）
+Baseline Optimized	基线已优化
+Baseline Shift:	基线偏移:
+Basic	基本
+Basic Latin	基本拉丁文
+Batch	批处理
+Batch…	批处理…
+Beep When Done	完成时发出提示音
+Begin recording	开始录制
+Behind	后面
+Bend:	弯曲：
+Bevel	斜角
+Bicubic	双三次
+Bicubic (smooth gradients)	双三次（平滑渐变）
+Bicubic Automatic	双三次（自动）
+Bicubic Sharper	双三次（较锐利）
+Bicubic Sharper (reduction)	双三次（较锐利）（缩减）
+Bicubic Smoother	双三次（较平滑）
+Bicubic Smoother (enlargement)	双三次（较平滑）（扩大）
+Bilinear	双线性
+Bit Depth:	位深度:
+Bit depth	位深度
+Bitmap	位图
+Black	黑色
+Black Intensity	黑色强度
+Black Matte	黑色背景
+Black Point Compensation	黑点补偿
+Black, White	黑色、白色
+Black:	黑色:
+Blacks	黑色色阶
+Blend	混合
+Blend If	混合颜色带
+Blend If:	混合颜色带:
+Blend Mode	混合模式
+Blend Mode:	混合模式:
+Blending	混合
+Blending Mode	混合模式
+Blending Options	混合选项
+Blending Options (%1)	混合选项 (%1)
+Blending Options…	混合选项…
+Blending mode	混合模式
+Blending:	混合:
+Block	块
+Blocks	块
+Blue	蓝色
+Blue:	蓝色:
+Blues	蓝色
+Blues:	蓝色:
+Blur	模糊
+Blur Angle:	模糊角度:
+Blur Gallery	模糊库
+Blur More	进一步模糊
+Blur Tool	模糊工具
+Blur:	模糊:
+Bold	粗体
+Border	边框
+Border Thickness	边框粗细
+Border...	边界…
+Border…	边界…
+Both	两者
+Both Axes	双轴
+Bottom	底部
+Bottom Edges	底边
+Bottom Left	左下
+Bottom Right	右下
+Box Blur…	方框模糊…
+Brick	砖形
+Brightness	亮度
+Brightness Cube	亮度立方体
+Brightness Jitter	亮度抖动
+Brightness/Contrast	亮度/对比度
+Brightness/Contrast…	亮度/对比度…
+Brightness:	亮度:
+Bring Forward	前移一层
+Bring to Front	置于顶层
+Browse	浏览
+Browse…	浏览…
+Brush	画笔
+Brush Pose	画笔姿态
+Brush Preview	画笔预览
+Brush Projection	画笔投影
+Brush Settings	画笔设置
+Brush Size	笔刷大小
+Brush Strokes	画笔描边
+Brush Tip Shape	画笔笔尖形状
+Brush Tool	画笔工具
+Brush Tool Options	画笔工具选项
+Brush preset options	画笔预设选项
+Brushes	画笔
+Bulge	凸出
+Bundle Arrow-Key Nudges	合并方向键微移
+Burlap	粗麻布
+Burn Tool	加深工具
+Button Mode	按钮模式
+CMYK Color	CMYK 颜色
+CMYK Sliders	CMYK 滑块
+CMYK Spectrum	CMYK 色谱
+CMYK:	CMYK：
+Cache Level:	缓存级别：
+Cache Levels:	缓存级别:
+Cache Tile Size:	缓存图块大小:
+Calculations…	计算…
+Calibration	校准
+Camera Data	相机数据
+Cancel	取消
+Cancel transform (Esc)	取消变换（Esc）
+Canvas	画布
+Canvas Extension Color:	画布扩展颜色：
+Canvas Guides	画布参考线
+Canvas Size…	画布大小…
+Caps:	端点:
+Capture	捕获
+Capture Brush Size in Preset	在预设中存储画笔大小
+Cascade	层叠
+Catch-up on Stroke End	笔触结束时补齐
+Cell Size	单元格大小
+Cell Size:	单元格大小:
+Center	居中
+Center Columns	列居中
+Center Crop Marks	中央裁剪标记
+Center text	文字居中对齐
+Centimeters	厘米
+Change	更改
+Change All	全部更改
+Change To:	更改为：
+Channel Mixer	通道混合器
+Channel Mixer…	通道混合器…
+Channel Options…	通道选项…
+Channel:	通道：
+Channels	通道
+Channels:	通道:
+Character	字符
+Character Panel	字符面板
+Character Styles	字符样式
+Character Styles Panel	字符样式面板
+Check All Layers	检查所有图层
+Check Spelling	检查拼写
+Check Spelling…	检查拼写…
+Check for Updates…	检查更新…
+Checkerboard	棋盘
+Chisel Hard	雕刻清晰
+Chisel Soft	雕刻柔和
+Choke:	收缩:
+Choose stack mode:	选择堆栈模式：
+Choose...	选择…
+Choose…	选择…
+Circle	圆形
+Clarity	清晰度
+Classic	经典
+Clear	清除
+Clear All	全部清除
+Clear Brush Controls	清除画笔控件
+Clear Canvas Guides	清除画布参考线
+Clear Existing Guides	清除现有参考线
+Clear Guides	清除参考线
+Clear History	清除历史记录
+Clear Layer Style	清除图层样式
+Clear Override	清除覆盖设置
+Clear Recent File List	清除最近文件
+Clear Samples	清除取样
+Clear Selected Artboard Guides	清除所选画板的参考线
+Clear Selected Guides	清除所选参考线
+Clear Selection	清除选区
+Clear Slices	清除切片
+Clear Smart Filters	清除智能滤镜
+Click to edit the gradient	单击编辑渐变
+Clip Thumbnails to Document Bounds	将缩略图裁剪到文档边界
+Clip Thumbnails to Layer Bounds	将缩略图裁剪到图层边界
+Clipboard	剪贴板
+Clipped	已剪贴
+Clone Source	仿制源
+Clone Stamp	仿制图章
+Clone Stamp Tool	仿制图章工具
+Close	关闭
+Close All	关闭全部
+Close Others	关闭其他
+Close Tab Group	关闭标签页组
+Clouds	云彩
+Coarse Dots	粗点
+Collapse All Groups	折叠所有组
+Color	颜色
+Color Adaptation	颜色自适应
+Color Adaptation:	颜色自适应:
+Color Aware	颜色识别
+Color Balance	色彩平衡
+Color Balance…	色彩平衡…
+Color Blindness - Deuteranopia-type	色盲 - 绿色盲型
+Color Blindness - Protanopia-type	色盲 - 红色盲型
+Color Burn	颜色加深
+Color Burn (Paint.NET)	颜色加深 (Paint.NET)
+Color Decontaminate…	净化颜色…
+Color Detail	颜色细节
+Color Dodge	颜色减淡
+Color Dodge (Paint.NET)	颜色减淡 (Paint.NET)
+Color Dynamics	颜色动态
+Color Grading	色彩分级
+Color Halftone…	彩色半调…
+Color Indicates:	色彩指示：
+Color Lookup	颜色查找
+Color Lookup Tables…	颜色查找表…
+Color Lookup…	颜色查找…
+Color Management	色彩管理
+Color Mixer	颜色混合器
+Color Mode	颜色模式
+Color Overlay	颜色叠加
+Color Overlay…	颜色叠加…
+Color Picker	拾色器
+Color Picker (Crop Shield Color)	拾色器（裁剪屏蔽颜色）
+Color Picker (Fill Color)	拾色器（填充颜色）
+Color Picker (Solid Color)	拾色器（纯色）
+Color Picker (Stroke Color)	拾色器（描边颜色）
+Color Picker (Text Color)	拾色器（文字颜色）
+Color Picker:	拾色器:
+Color Priority	颜色优先
+Color Profile	颜色配置文件
+Color Profile:	颜色配置文件:
+Color Range…	色彩范围…
+Color Replacement Tool	颜色替换工具
+Color Sampler Tool	颜色取样器工具
+Color Settings…	颜色设置…
+Color Space	色彩空间
+Color Table	颜色表
+Color Table:	颜色表:
+Color Table…	颜色表…
+Color Wheel	色轮
+Color space	色彩空间
+Color...	颜色…
+Color:	颜色：
+Colors	颜色
+Colors:	颜色：
+Color…	颜色…
+Columns	列
+Columns:	列数：
+Combine Shapes	组合形状
+Command	命令
+Comment:	注释:
+Compatibility:	兼容性:
+Concise	简洁
+Conditional Mode Change…	条件模式转换…
+Cone	锥形
+Cone - Inverted	锥形 - 反转
+Cone:	锥形:
+Conform	拉伸
+Consolidate All to Tabs	将所有窗口合并为选项卡
+Constant:	恒定:
+Constrain Proportions	约束比例
+Constraints (%1)	约束 (%1)
+Contact Sheet II	联系表 II
+Contact Sheet II…	联系表 II…
+Content-Aware	内容识别
+Content-Aware Fill	内容识别填充
+Content-Aware Fill…	内容识别填充…
+Content-Aware Move Tool	内容感知移动工具
+Content-Aware Scale	内容识别缩放
+Contents:	内容：
+Contextual Alternates	上下文替代字形
+Contextual Task Bar	上下文任务栏
+Contiguous	连续
+Continue	继续
+Contour	等高线
+Contour:	等高线:
+Contract	收缩
+Contract…	收缩…
+Contrast	对比度
+Contrast:	对比度:
+Control:	控制：
+Convert Point Tool	转换点工具
+Convert for Smart Filters	转换为智能滤镜
+Convert to Layers	转换为图层
+Convert to Linked…	转换为链接对象…
+Convert to Paragraph Text	转换为段落文字
+Convert to Point Text	转换为点文字
+Convert to Profile…	转换为配置文件…
+Convert to Shape	转换为形状
+Convert to Smart Object	转换为智能对象
+Convert to sRGB	转换为 sRGB
+Convert to the working space (%1)	转换到工作空间（%1）
+Copies:	份数：
+Copy	复制
+Copy Color as HTML	将颜色复制为 HTML
+Copy Color's Hex Code	复制颜色的十六进制代码
+Copy Layer Style	复制图层样式
+Copy Merged	合并复制
+Copy Texture to Other Tools	将纹理复制到其他工具
+Copyright	版权
+Copyright Info URL:	版权信息 URL:
+Copyright Notice:	版权声明:
+Copyright and Contact Info	版权与联系信息
+Copyright:	版权:
+Corner	角点
+Corner Crop Marks	角落裁剪标记
+Corner Radius	圆角半径
+Corner Radius:	圆角半径:
+Corners:	拐角:
+Correction	校正
+Correction:	校正:
+Count	计数
+Count Jitter	数量抖动
+Count Tool	计数工具
+Count:	计数:
+Count: %1	计数：%1
+Cove - Deep	凹槽 - 深
+Cove - Shallow	凹槽 - 浅
+Crack Brightness	裂缝亮度
+Crack Depth	裂缝深度
+Crack Spacing	裂缝间距
+Create	创建
+Create Clipping Mask	创建剪贴蒙版
+Create Droplet	创建快捷批处理
+Create Droplet…	创建快捷批处理…
+Create Ellipse	创建椭圆
+Create Layer	创建图层
+Create New Channel	创建通道
+Create New Group	创建组
+Create New Layer Comp	创建图层复合
+Create New Tool Preset	创建工具预设
+Create Polygon	创建多边形
+Create Rectangle	创建矩形
+Create Smart Object after Loading Layers	载入图层后创建智能对象
+Create Texture	创建纹理
+Create Triangle	创建三角形
+Create Warped Text	创建变形文字
+Create Work Path	创建工作路径
+Create a new group	创建组
+Create a new layer	创建图层
+Create new action	创建动作
+Create new fill or adjustment layer	创建填充或调整图层
+Create new group	创建组
+Create new path	创建路径
+Create new snapshot	创建快照
+Create new swatch	创建新色板
+Create warped text	创建变形文字
+Crisp	清晰
+Crop	裁剪
+Crop Factor:	裁切系数:
+Crop Tool	裁剪工具
+Crop and Straighten Photos	裁剪并校直照片
+Cross	十字
+Crosshatch	阴影线
+Crystallize	晶格化
+Crystallize…	晶格化…
+Ctrl	Ctrl
+Current	当前
+Current Colors	当前颜色
+Current Layer	当前图层
+Current Path	当前路径
+Current Tool	当前工具
+Current Tool Only	仅当前工具
+Cursors	光标
+Cursors…	光标…
+Curvature Pen Tool	弯度钢笔工具
+Curve	曲线
+Curve Fit:	曲线拟合：
+Curves	曲线
+Curves…	曲线…
+Curve…	曲线…
+Custom	自定义
+Custom Pattern	自定图案
+Custom Pattern:	自定义图案：
+Custom Pixel Aspect Ratio…	自定像素长宽比…
+Custom Shape Tool	自定形状工具
+Custom Shapes	自定义形状
+Custom...	自定…
+Custom…	自定…
+Cut	剪切
+Cyan	青色
+Cyan:	青色:
+Cyans	青色
+Cyans:	青色:
+Cycle Orientation	循环切换取向
+Cycle Overlay	循环切换叠加
+D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+D1/DV NTSC Widescreen (1.21)	D1/DV NTSC 宽屏 (1.21)
+D1/DV PAL (1.09)	D1/DV PAL (1.09)
+D1/DV PAL Widescreen (1.46)	D1/DV PAL 宽屏 (1.46)
+DDS Options	DDS 选项
+DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
+Dab	点涂
+Dark	深色
+Dark Gray	深灰色
+Dark Strokes	深色线条
+Darken	变暗
+Darken Amount:	变暗程度:
+Darker Color	深色
+Darkness	暗度
+Darks	暗部
+Dash	线段
+Dashed Line	虚线
+Dashed Lines	虚线
+Data Sets	数据组
+Data Sets as Files…	将数据组导出为文件…
+Data Sets…	数据组…
+Date Taken:	拍摄日期:
+Date and Time	日期和时间
+Date created	创建日期
+De-Interlace	逐行
+De-Interlace…	去交错…
+Decontaminate Colors	净化颜色
+Default	默认
+Default Features	默认功能
+Define	定义
+Define Brush Preset…	定义画笔预设…
+Define Custom Shape…	定义自定形状…
+Define Pattern…	定义图案…
+Define at least one variable first.	请先定义至少一个变量。
+Define…	定义…
+Defringe…	去边…
+Dehaze	去雾
+Delete	删除
+Delete All Empty Layers	删除所有空图层
+Delete Anchor Point Tool	删除锚点工具
+Delete Brush	删除画笔
+Delete Channel	删除通道
+Delete Count Group	删除计数组
+Delete Crop Preset…	删除裁剪预设…
+Delete Cropped Pixels	删除裁剪像素
+Delete Current Channel	删除当前通道
+Delete Effect	删除效果
+Delete Filter Mask	删除滤镜蒙版
+Delete Frame	删除帧
+Delete Group	删除组
+Delete Group…	删除组…
+Delete Layer	删除图层
+Delete Layer Comp	删除图层复合
+Delete Layer Mask	删除图层蒙版
+Delete Layers	删除图层
+Delete Note	删除注释
+Delete Path	删除路径
+Delete Selected Measurements	删除选中的测量记录
+Delete Shortcut	删除快捷键
+Delete Style	删除样式
+Delete Vector Mask	删除矢量蒙版
+Delete Workspace	删除工作区
+Delete Workspace…	删除工作区…
+Delete and Fill Selection	删除并填充选区
+Delete current state	删除当前状态
+Delete layer	删除图层
+Delete…	删除…
+Density	浓度
+Density:	浓度：
+Depth	深度
+Depth Jitter	深度抖动
+Depth:	深度:
+Desaturate	去色
+Description	描述
+Description:	描述：
+Deselect	取消选择
+Deselect Layers	取消选择图层
+Despeckle	去斑
+Destination	目标
+Destination:	目的地：
+Detail	细节
+Detail:	细节:
+Detailed	详细
+Diagonal	对角线
+Diameter:	直径：
+Diamond	菱形
+Diamond Gradient	菱形渐变
+Difference	差值
+Difference Clouds	分层云彩
+Diffuse Glow	扩散亮光
+Diffuse…	扩散…
+Diffusion	扩散
+Diffusion Dither	扩散仿色
+Diffusion:	扩散:
+Digits:	数字:
+Dimensions	尺寸
+Dimensions:	尺寸：
+Direct Selection Tool	直接选择工具
+Direction	方向
+Direction Balance	方向平衡
+Direction:	方向：
+Disable Filter Mask	禁用滤镜蒙版
+Disable Layer Mask	禁用图层蒙版
+Disable Smart Filters	禁用智能滤镜
+Discard Layers and Save a Copy	扔掉图层并存储副本
+Discard the embedded profile (don't color manage)	丢弃嵌入的配置文件（不进行色彩管理）
+Discontiguous	不连续
+Discretionary Ligatures	任意连字
+Displace…	置换…
+Display Text	显示文字
+Dissolve	溶解
+Distance:	距离:
+Distort	扭曲
+Distortion:	扭曲:
+Distribute	分布
+Distribute horizontally	水平分布
+Distribute vertically	垂直分布
+Dither	仿色
+Dither:	仿色:
+Divide	划分
+Divide…	划分…
+Doc: %1/%2	文档：%1/%2
+Dock Panel	停靠面板
+Document	文档
+Document Bounds	文档边界
+Document Dimensions	文档尺寸
+Document Profile	文档配置文件
+Document Sizes	文档大小
+Document Title:	文档标题:
+Document:	文档:
+Documents	文档
+Dodge Tool	减淡工具
+Don't Show Again	不再显示
+Don't show again	不再显示
+Done	完成
+Don’t Import	不导入
+Dot	Dot
+Dots	点
+Down	向下
+Download:	下载:
+Draft	草稿
+Drop Shadow	投影
+Drop Shadow…	投影…
+Dual Axis	双轴
+Dual Brush	双重画笔
+Duotone	双色调
+Duplicate	复制
+Duplicate Channel	复制通道
+Duplicate Channel…	复制通道…
+Duplicate Frame	复制帧
+Duplicate Layer	复制图层
+Duplicate Layers…	复制图层…
+Duplicate Layer…	复制图层…
+Duplicate Style	复制样式
+Duplicate:	复制:
+Duplicate…	复制…
+Duplication	复制
+Dutch	荷兰语
+East Asian Features	东亚功能
+Edge	边缘
+Edge Brightness	边缘亮度
+Edge Detection	边缘检测
+Edge Intensity	边缘强度
+Edge Only	仅边缘
+Edge Simplicity	边缘简化度
+Edge Thickness	边缘厚度
+Edge Width	边缘宽度
+Edge:	边缘:
+Edit	编辑
+Edit Contents	编辑内容
+Edit Pins	编辑图钉
+Edit Selected Guides	编辑所选参考线
+Edit Toolbar	编辑工具栏
+Edit Toolbar…	编辑工具栏…
+Edit Type	编辑文字
+Edit Type…	编辑文字…
+Edit in Quick Mask Mode	在快速蒙版模式下编辑
+Edit...	编辑…
+Effect	效果
+Effects	效果
+Efficiency	效率
+Efficiency: 100%	效率：100%
+Elevation:	标高:
+Eliminate	消除
+Ellipse	椭圆
+Ellipse Tool	椭圆工具
+Elliptical Marquee Tool	椭圆选框工具
+Embed All Linked	嵌入所有链接对象
+Embed Color Profile	嵌入颜色配置文件
+Embed Linked	嵌入链接对象
+Embedded Profile Mismatch	嵌入配置文件不匹配
+Emboss	浮雕
+Emboss…	浮雕…
+Emulsion Down	药膜朝下
+Enable Crop Shield	启用裁剪屏蔽
+Enable Floating Document Window Docking	启用浮动文档窗口停靠
+Enable Generator	启用生成器
+Enable Layer Mask	启用图层蒙版
+Enable Narrow Options Bar	启用窄选项栏
+Enable Vector Mask	启用矢量蒙版
+Enable airbrush-style build-up effects	启用喷枪式颜色累积效果
+Enabled	已启用
+Enhance Edge	增强边缘
+Enhanced Controls	增强控件
+Enhanced Controls…	增强控件…
+Enlarged	扩大
+Entire Document	整个文档
+Entire Font	整个字体
+Entropy	熵
+Equalize	色调均化
+Equalize entire image based on selected area	基于选区色调均化整个图像
+Equalize selected area only	仅色调均化选区
+Eraser	橡皮擦
+Eraser Tool	橡皮擦工具
+Essentials	基本功能
+Even Fields	偶数场
+Exact	精确
+Example: %1	示例：%1
+Exclude Overlapping Shapes	排除重叠形状
+Excluded Area	排除区域
+Exclusion	排除
+Exit	退出
+Expand	展开
+Expand Layer Group on Click	单击时展开图层组
+Expand New Effects	展开新效果
+Expand…	扩展…
+Expansion:	扩展：
+Export	导出
+Export As	导出为
+Export As…	导出为…
+Export Clipboard	导出剪贴板
+Export Contents…	导出内容…
+Export Preferences…	导出首选项…
+Export Swatches for Exchange…	导出色板以供交换…
+Export Swatches…	导出色板…
+Export:	导出:
+Export…	导出…
+Exposure	曝光时间
+Exposure and Gamma	曝光与伽马
+Exposure:	曝光：
+Exposure…	曝光度…
+Extend	扩展
+Extra Large	特大
+Extras	辅助内容
+Extrude…	凸出…
+Eyedropper	吸管
+Eyedropper Tool	吸管工具
+F cycles the views; hold X to see the image	按 F 切换视图；按住 X 查看图像
+F-Stop:	光圈值:
+Facet	切面
+Factor:	系数：
+Fade	渐隐
+Fade steps	渐隐步数
+Fade:	渐隐:
+Faded Film	褪色胶片
+Fade…	渐隐…
+Faux Bold	仿粗体
+Faux Italic	仿斜体
+Feather	羽化
+Feather:	羽化:
+Feather…	羽化…
+Fewer Points	较少点
+Fibers…	纤维…
+Field Blur…	场景模糊…
+File	文件
+File Handling	文件处理
+File Handling…	文件处理…
+File Info…	文件信息…
+File Name:	文件名:
+File Naming	文件命名
+File Settings	文件设置
+File:	文件:
+Files	文件
+Fill	填充
+Fill Content	填充内容
+Fill Layer	填充图层
+Fill Opacity	填充不透明度
+Fill Opacity:	填充不透明度:
+Fill Screen	填充屏幕
+Fill Settings	填充设置
+Fill color	填充颜色
+Fill path with foreground color	以前景色填充路径
+Fill:	填充：
+Fill…	填充…
+Filter	滤镜
+Filter Gallery…	滤镜库…
+Filter Options	过滤选项
+Filter for Adjustment Layers	筛选调整图层
+Filter for Pixel Layers	筛选像素图层
+Filter for Shape Layers	筛选形状图层
+Filter for Smart Objects	筛选智能对象
+Filter for Type Layers	筛选文字图层
+Filter:	筛选：
+Find Edges	查找边缘
+Find Layers	查找图层
+Find Next	查找下一个
+Find and Replace	查找和替换
+Find and Replace Text…	查找和替换文本…
+Find:	查找：
+Fine Dots	细点
+Finger Painting	手指绘画
+First	首次
+Fisheye	鱼眼
+Fit	适合
+Fit Artboard on Screen	使画板适合屏幕
+Fit Frame to Content	使框架适合内容
+Fit Image…	适配图像…
+Fit Layer(s) on Screen	使图层适合屏幕
+Fit Screen	适合屏幕
+Fit in View	适合视图
+Fit on Screen	适合屏幕
+Fixed	固定
+Fixed Ratio	固定比例
+Fixed Size	固定大小
+Flame…	火焰…
+Flash:	闪光:
+Flatten	拼合
+Flatten All Layer Effects	合并所有图层效果
+Flatten All Masks	合并所有蒙版
+Flatten Image	拼合图像
+Flip	翻转
+Flip Canvas Horizontal	水平翻转画布
+Flip Canvas Vertical	垂直翻转画布
+Flip Horizontal	水平翻转
+Flip Vertical	垂直翻转
+Flip X	翻转 X
+Flip X Jitter	翻转 X 抖动
+Flip Y	翻转 Y
+Flip Y Jitter	翻转 Y 抖动
+Float All in Windows	使所有文档在窗口中浮动
+Float in Window	在窗口中浮动
+Flow Jitter	流量抖动
+Flow:	流量:
+Focal Length (35 mm):	焦距（35 毫米等效）:
+Focal Length:	焦距:
+Focus Area…	焦点区域…
+Folder	文件夹
+Font Preview Size	字体预览大小
+Font Size:	字号：
+Font:	字体：
+Foreground	前景色
+Foreground Color	前景色
+Foreground to Background	前景色到背景色
+Foreground/Background Jitter	前景色/背景色抖动
+Format Options	格式选项
+Format:	格式：
+Fractions	分数字形
+Fragment	碎片
+Frame	框架
+Frame Tool	图框工具
+Frame from Layers…	从图层创建帧…
+Frame:	框架:
+Free	自由
+Free Transform	自由变换
+Freeform Pen Tool	自由钢笔工具
+French	法语
+Frequency:	频率：
+From Center	从中心
+From Transparency	从透明区域
+Front Image	前面的图像
+Frosted	磨砂
+Fuchsia	紫红色
+Full	完全
+Full Document	完整文档
+Full Screen	Full Screen
+Full Screen Mode	全屏模式
+Full Screen Mode With Menu Bar	带菜单栏的全屏模式
+Full Spherical	完整球面
+Functions	功能
+Fuzziness:	容差：
+Gamma Correction:	伽马校正:
+Gamma:	伽马：
+Gamut Warning	色域警告
+Gap	间隔
+Gaussian	高斯
+Gaussian Blur	高斯模糊
+Gaussian Blur…	高斯模糊…
+General	常规
+General Brushes	常规画笔
+General…	常规…
+Generate	生成
+Generate Mipmaps	生成 Mipmap
+Geometry	几何图形
+German	德语
+Glass	玻璃
+Global Light…	全局光…
+Global Refinements	全局调整
+Gloss Contour:	光泽等高线:
+Glow	发光
+Glow Brightness	发光亮度
+Glow Size	发光大小
+Glyphs	字形
+Glyphs Panel	字形面板
+Golden Ratio	黄金比例
+Golden Spiral	金色螺线
+Good	良好
+Gradient	渐变
+Gradient Editor	渐变编辑器
+Gradient Map	渐变映射
+Gradient Map…	渐变映射…
+Gradient Options	渐变选项
+Gradient Overlay	渐变叠加
+Gradient Overlay…	渐变叠加…
+Gradient Tool	渐变工具
+Gradient:	渐变:
+Gradients	渐变
+Gradient…	渐变…
+Grain	颗粒
+Grain Type	颗粒类型
+Graininess	颗粒
+Grainy Dots	颗粒点
+Grain…	颗粒…
+Graphic and Web	图形与 Web
+Gray	灰色
+Gray:	灰色:
+Grayscale	灰度
+Grayscale Ramp	灰度色带
+Grayscale Slider	灰度滑块
+Green	绿色
+Green:	绿色:
+Greens	绿色
+Greens:	绿色:
+Grid	网格
+Grid Colors:	网格配色:
+Grid Size:	网格大小：
+Grid View	网格视图
+Grid color	网格颜色
+Grid:	网格：
+Gridline Every:	网格线间隔:
+Group	组
+Group 	组
+Group Layers	编组图层
+Group Name	组名称
+Group from Layers…	从图层创建组…
+Group…	组…
+Grout Width	缝隙宽度
+Grow	扩大选取
+Guide Color	参考线颜色
+Guides	参考线
+Gutter	栏间距
+Gutter:	栏间距:
+H	高
+H:	高:
+HDR Toning…	HDR 色调…
+HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+HSB Sliders	HSB 滑块
+HSB/HSL	HSB/HSL
+Half Round	半圆
+Halftone Pattern	半调图案
+Halftone Screen	半调网屏
+Hand Tool	抓手工具
+Hard	硬
+Hard Light	强光
+Hard Mix	实色混合
+Hardness	硬度
+Hardness:	硬度：
+Healing Brush	修复画笔
+Healing Brush Tool	修复画笔工具
+Heart	心形
+Height	高度
+Height:	高度：
+Help	帮助
+Hexagon	六边形
+Hidden	已隐藏
+Hidden Layers	隐藏的图层
+Hide All	隐藏全部
+Hide All Effects	隐藏所有效果
+Hide Auto Slices	隐藏自动切片
+Hide Layers	隐藏图层
+Hide Selection	隐藏选区
+Hide bar	隐藏栏
+High	高
+High Pass	高通
+High Pass…	高反差保留…
+High Quality Preview	高品质预览
+Highlight Area	高光区域
+Highlight Compression	高光压缩
+Highlight Mode:	高光模式:
+Highlight Priority	高光优先
+Highlights	高光
+Highlights from:	高光下限：
+Highlights:	高光:
+Hindi	印地数字
+Histogram	直方图
+Histories	历史记录
+History	历史记录
+History Brush	历史记录画笔
+History Brush Tool	历史记录画笔工具
+History Log	历史记录日志
+History Log…	历史记录日志…
+History Options…	历史记录选项…
+History States:	历史记录状态数:
+Home	主页
+Horizontal	水平
+Horizontal Centers	水平居中
+Horizontal Scale:	水平缩放:
+Horizontal Type Mask Tool	横排文字蒙版工具
+Horizontal Type Tool	横排文字工具
+Horizontal:	水平:
+Horizontally	水平
+Hue	色相
+Hue Cube	色相立方体
+Hue Jitter	色相抖动
+Hue/Saturation	色相/饱和度
+Hue/Saturation…	色相/饱和度…
+Hue:	色相:
+Huge	超大
+ISO Speed:	ISO 感光度:
+Ignore	忽略
+Ignore All	全部忽略
+Image	图像
+Image Assets	图像资源
+Image Compression	图像压缩
+Image Interpolation:	图像插值:
+Image Options	图像选项
+Image Processor…	图像处理器…
+Image Rotation	图像旋转
+Image Size	图像大小
+Image Size:	图像大小：
+Image Size…	图像大小…
+Image previews:	图像预览:
+Import	导入
+Import Brushes (.abr)	导入画笔（.abr）
+Import Brushes…	导入画笔…
+Import Swatches…	导入色板…
+Import keyboard shortcuts?	导入键盘快捷键？
+Import…	导入…
+Impressionist	印象派
+In Front	前面
+Inches	英寸
+Include All Subfolders	包含所有子文件夹
+Include Color	包含颜色
+Include Tool Settings	包含工具设置
+Indent First Line:	首行缩进:
+Indent Left Margin:	左边距缩进:
+Indent Right Margin:	右边距缩进:
+Index	索引
+Indexed Color	索引颜色
+Indicates:	指示:
+Indigo	靛蓝色
+Inflate	膨胀
+Info	信息
+Initial Direction	初始方向
+Ink Characteristics	油墨特性
+Inner Bevel	内斜面
+Inner Glow	内发光
+Inner Glow…	内发光…
+Inner Shadow	内阴影
+Inner Shadow…	内阴影…
+Input:	输入：
+Insert Blank Frame	插入空白帧
+Insert Stop…	插入停止…
+Inside	内部
+Install Plug-in	安装插件
+Intensity	强度
+Interface	界面
+Interface…	界面…
+Interlaced	隔行
+Internet Standard RGB (sRGB)	互联网标准 RGB (sRGB)
+Interpolation	插值
+Interpolation:	插值：
+Interpret Footage…	解释素材…
+Intersect Mask with Selection	蒙版与选区交叉
+Intersect Shape Areas	形状区域相交
+Inverse	反向
+Invert	反相
+Invert All	全部反相
+Invert Mask	反转蒙版
+Invert…	反相…
+Iris Blur…	光圈模糊…
+Isolate Layers	隔离图层
+Italian	意大利语
+Italic	斜体
+JPEG Options	JPEG 选项
+Japanese	日语
+Just now	刚刚
+Justification:	对齐设置:
+Justify All	全部两端对齐
+Justify Last Centered	两端对齐，末行居中
+Justify Last Left	两端对齐，末行左对齐
+Justify Last Right	两端对齐，末行右对齐
+Justify all	全部两端对齐
+Keep Relative Position During Layer Reordering	重新排列图层时保持相对位置
+Keyboard Shortcuts	键盘快捷键
+Keyboard Shortcuts and Menus	键盘快捷键与菜单
+Keyboard Shortcuts…	键盘快捷键…
+Keywords:	Keywords:
+Kind	种类
+Knockout	挖空
+Knockout:	挖空:
+Korean	韩语
+Kurtosis	峰度
+LZW	LZW
+Lab	Lab
+Lab Color	Lab 颜色
+Lab Sliders	Lab 滑块
+Label	标签
+Label Size:	标签大小:
+Labels	标签
+Landscape	横向
+Landscape, 10 x 8	横向，10 x 8
+Landscape, 6 x 4	横向，6 x 4
+Landscape, 7 x 5	横向，7 x 5
+Language	语言
+Language Options	语言选项
+Large	大
+Large Tabs	大标签页
+Large Thumbnails	大缩略图
+Lasso	套索
+Lasso Tool	套索工具
+Last	最近
+Last Document State	上一文档状态
+Last Filter	上次滤镜
+Later	稍后
+Layer	图层
+Layer 	图层
+Layer Bounds	图层边界
+Layer Comps	图层复合
+Layer Comps to Files…	将图层复合导出为文件…
+Layer Content Options…	图层内容选项…
+Layer Count	图层数量
+Layer Edges	图层边缘
+Layer Knocks Out Drop Shadow	图层挖空投影
+Layer Mask	图层蒙版
+Layer Style	图层样式
+Layer Style…	图层样式…
+Layer Via Copy	通过复制创建图层
+Layer Via Cut	通过剪切创建图层
+Layer from Background…	从背景创建图层…
+Layer mask	图层蒙版
+Layer:	图层:
+Layers	图层
+Layers Panel Options	图层面板选项
+Layers to Files…	将图层导出为文件…
+Layer…	图层…
+Layout	布局
+Layout:	布局：
+Leading:	行距:
+Learn	学习
+Leave as is (don't color manage)	保持原样（不进行色彩管理）
+Left	左
+Left Diagonal	左对角线
+Left Edges	左边
+Left align text	文字左对齐
+Left to Right	从左到右
+Left-to-right paragraph direction	从左到右的段落方向
+Left:	左:
+Legacy Macintosh RGB (Gamma 1.8)	旧版 Macintosh RGB (Gamma 1.8)
+Legal	Legal 纸
+Length	长度
+Length:	长度：
+Lens Blur…	镜头模糊…
+Lens Correction…	镜头校正…
+Lens Flare	镜头光晕
+Lens Flare…	镜头光晕…
+Lens:	镜头:
+Letter	Letter 纸
+Level:	级别:
+Levels	色阶
+Levels:	色阶:
+Levels…	色阶…
+Light	光线
+Light Blue	浅蓝色
+Light Direction:	光照方向:
+Light Gray	浅灰色
+Light Intensity	Light Intensity
+Light Red	浅红色
+Lighten	变亮
+Lighter Color	浅色
+Lighting	照明
+Lighting Effects	光照效果
+Lighting Effects…	光照效果…
+Lightness	明度
+Lights	亮部
+Lights:	亮部:
+Limits:	限制：
+Line	线条
+Line Tool	直线工具
+Line spacing	行距
+Linear	线性
+Linear Burn	线性加深
+Linear Dodge (Add)	线性减淡（添加）
+Linear Gradient	线性渐变
+Linear Height	线性高度
+Linear Light	线性光
+Lines	线条
+Link Layer Mask	链接图层蒙版
+Link Layers	链接图层
+Link Vector Mask	链接矢量蒙版
+Link with Layer	与图层链接
+Liquify…	液化…
+List	列表
+List View	列表视图
+Load	载入
+Load 3D LUT…	载入 3D LUT…
+Load Actions…	载入动作…
+Load Channel as Selection	将通道载入为选区
+Load Default Type Styles	载入默认文字样式
+Load Files into Stack…	将文件载入堆栈…
+Load Selection…	载入选区…
+Load Settings…	载入设置…
+Load path as a selection	将路径载入选区
+Load:	载入:
+Load…	载入…
+Localized Color Clusters	局部颜色簇
+Location	位置
+Location:	位置：
+Lock Guides	锁定参考线
+Lock Layer	锁定图层
+Lock Layers	锁定图层
+Lock Layers…	锁定图层…
+Lock Slices	锁定切片
+Lock Workspace	锁定工作区
+Lock all	全部锁定
+Lock image pixels	锁定图像像素
+Lock position	锁定位置
+Lock transparent pixels	锁定透明像素
+Lock:	锁定：
+Locked	已锁定
+Logical Length:	逻辑长度：
+Logical Units:	逻辑单位：
+Long Lines	长线
+Long Strokes	长笔画
+Loose Curl	宽松卷曲
+Loose Long	宽松长
+Loose Medium	宽松中
+Lossless	无损
+Low	低
+Lowercase	小写
+Luminance	亮度
+Luminance Detail	亮度细节
+Luminance:	亮度:
+Luminosity	明度
+Magenta	洋红
+Magenta:	洋红:
+Magentas	洋红色
+Magentas:	洋红色:
+Magic Eraser Tool	魔术橡皮擦工具
+Magic Wand Tool	魔棒工具
+Magnetic Lasso Tool	磁性套索工具
+Maintain aspect ratio	保持长宽比
+Make Default	设为默认
+Make Landscape	设为横向
+Make Layer Visibility Changes Undoable	允许撤销图层可见性更改
+Make Portrait	设为纵向
+Make Ramp Web Safe	使色带成为 Web 安全色
+Make Selection	建立选区
+Make Selection...	建立选区…
+Make Selection…	建立选区…
+Make work path from selection	从选区生成工作路径
+Make:	制造商:
+Marching Ants	蚂蚁线
+Margin	边距
+Margin:	边距:
+Marker Size:	标记大小:
+Mask	蒙版
+Mask All	蒙版覆盖全部
+Mask All Objects	为所有对象添加蒙版
+Mask Options	蒙版选项
+Masked Areas	被蒙版区域
+Masking	蒙版
+Masks	遮罩
+Mask…	蒙版…
+Master	整体
+Match All	全部匹配
+Match Color…	匹配颜色…
+Match Location	匹配位置
+Match Rotation	匹配旋转
+Match Zoom	匹配缩放
+Matte	杂边
+Matte:	杂边:
+Matting	修边
+Maximize	最大化
+Maximize PSD compatibility:	最大化 PSD 兼容性:
+Maximum	最大值
+Maximum…	最大值…
+Mean	平均值
+Mean:	平均值：
+Measurement Log	测量记录
+Measurement Scale	测量比例
+Median	中位数
+Median:	中值：
+Median…	中间值…
+Medium	中
+Medium Blue	中蓝色
+Medium Dots	中等点
+Medium Gray	中灰色
+Medium Lines	中等线
+Medium Thumbnails	中缩略图
+Menus	菜单
+Menus…	菜单…
+Merge Channels…	合并通道…
+Merge Down	向下合并
+Merge Group	合并组
+Merge Layers	合并图层
+Merge Shape Components	合并形状组件
+Merge Spot Channel	合并专色通道
+Merge Visible	合并可见图层
+Merge to HDR Pro…	合并到 HDR Pro…
+Merged Layers	合并的图层
+Mesh	变形网格
+Mesh Size:	网格大小:
+Message	信息
+Message:	信息:
+Metadata	元数据
+Metadata:	元数据:
+Method	方法
+Method:	方法：
+Metrics	度量
+Mezzotint	铜版雕刻
+Mezzotint…	铜版雕刻…
+Middle	中部
+Middle Eastern Features	中东功能
+Midpoint	中点
+Midtones	中间调
+Midtones from:	中间调下限：
+Midtones:	中间调:
+Migrate Presets	迁移预设
+Millimeters	毫米
+Minimize	最小化
+Minimum	最小值
+Minimum Depth	最小深度
+Minimum Diameter	最小直径
+Minimum Roundness	最小圆度
+Minimum…	最小值…
+Mirror	镜像
+Miter	斜接
+Mix Jitter	混合抖动
+Mix:	混合:
+Mixer Brush	混合器画笔
+Mixer Brush Tool	混合画笔工具
+Mode	模式
+Mode:	模式：
+Model:	型号:
+Modifier Keys	修饰键
+Modify	修改
+Monitor RGB	显示器 RGB
+Monochrome	单色
+More Options…	更多选项…
+More Points	较多点
+More options	更多选项
+Mosaic	马赛克
+Mosaic Tiles	马赛克拼贴
+Mosaic…	马赛克…
+Motion	动态
+Motion Blur…	动感模糊…
+Move	移动
+Move Effect Down	下移效果
+Move Effect Layer Down	下移效果图层
+Move Effect Layer Up	上移效果图层
+Move Effect Up	上移效果
+Move Group Down	向下移动组
+Move Group Up	向上移动组
+Move To	移动到
+Move Tool	移动工具
+Move to New Window	移到新窗口
+Multichannel	多通道
+Multiply	正片叠底
+NTSC Colors	NTSC 颜色
+Name	名称
+Name:	名称：
+Navigator	导航器
+Nearest Neighbor	最近邻
+Nearest Neighbor (hard edges)	最近邻（硬边缘）
+Negation	否定
+Neon Glow	霓虹灯光
+Netscape Gray	Netscape 灰色
+Neutrals	中性色
+Never	从不
+Never Show Overlay	从不显示叠加
+New	新建
+New Action…	新建动作…
+New Adjustment Layer	新建调整图层
+New Blank Video Layer	新建空白视频图层
+New Brush Preset…	新建画笔预设…
+New Channel…	新建通道…
+New Crop Preset…	新建裁剪预设…
+New Document	新建文档
+New Fill Layer	新建填充图层
+New Frame	新建框架
+New Group	新建组
+New Group…	新建组…
+New Guide	新建参考线
+New Guide Layout…	新建参考线布局…
+New Guides From Shape	从形状新建参考线
+New Guide…	新建参考线…
+New Layer	新建图层
+New Layer Based Slice	新建基于图层的切片
+New Selection	新选区
+New Set…	新建组…
+New Shape Layer	新建形状图层
+New Smart Object via Copy	通过复制新建智能对象
+New Snapshot	新建快照
+New Snapshot…	新建快照…
+New Spot Channel…	新建专色通道…
+New Style…	新建样式…
+New Swatch Group…	新建色板组…
+New Swatch…	新建色板…
+New Video Layer from File…	从文件新建视频图层…
+New Window	新建窗口
+New Workspace	新建工作区
+New Workspace…	新建工作区…
+New selection	新选区
+New…	新建…
+Next	Next
+Next Note	下一条注释
+No	否
+No Color	无颜色
+No Color Management	不进行色彩管理
+No Dither	无仿色
+No Properties	无属性
+No Spelling Suggestions	没有拼写建议
+No Thumbnails	无缩略图
+No presets of this type.	此类型没有预设。
+No saved presets yet.	尚无已保存的预设。
+Noise	杂色
+Noise:	杂色:
+None	无
+Normal	正常
+Not a web color: click for the nearest web color	不是 Web 颜色：单击使用最接近的 Web 颜色
+Not enough grayscale documents for this mode.	灰度文档不足，无法使用此模式。
+Not in Dictionary:	词典中未收录：
+Note Tool	注释工具
+Notes	注释
+Notes…	注释…
+Number	数量
+OK	确定
+Object Aware	对象识别
+Object Aware needs a segmentation model, which isn't available yet	对象识别需要分割模型，目前尚不可用
+Object Finder	对象查找程序
+Object Selection Tool	对象选择工具
+Octagon	八边形
+Odd Fields	奇数场
+Off	关闭
+Offset	偏移
+Offset:	偏移：
+Offset…	位移…
+Oil Paint…	油画…
+Oldstyle	旧式数字
+On Black	黑底
+On Layers	图层上
+On White	白底
+Onion Skin	洋葱皮
+Only Web Colors	仅 Web 颜色
+Opacity	不透明度
+Opacity Jitter	不透明度抖动
+Opacity:	不透明度：
+Open	打开
+Open As…	打开为…
+Open Documents as Tabs	以标签页打开文档
+Open EXR Parts…	打开 EXR 分段…
+Open Recent	打开最近文件
+Open as Smart Object	作为智能对象打开
+Open as Smart Object…	作为智能对象打开…
+OpenType	OpenType
+Open…	打开…
+Optical	视觉
+Optimized	优化
+Options	选项
+Options...	选项…
+Orange	橙色
+Ordinals	序数字形
+Orientation	方向
+Orientation:	方向：
+Original	原始
+Original Ratio	原始比例
+Ornaments	装饰字形
+Other	其他
+Other…	其他…
+Out of Gamut	超出色域
+Out of gamut for printing: click for the nearest printable color	超出打印色域：单击使用最接近的可打印颜色
+Outer Bevel	外斜面
+Outer Glow	外发光
+Outer Glow…	外发光…
+Output	输出
+Output Channel:	输出通道：
+Output Levels:	输出色阶：
+Output Settings	输出设置
+Output To:	输出到:
+Output:	输出：
+Outside	外部
+Overlay	叠加
+Overprint	叠印
+Override Pressure	覆盖压感
+Override Rotation	覆盖旋转
+Override Tilt X	覆盖 X 倾斜
+Override Tilt Y	覆盖 Y 倾斜
+PRESET DETAILS	预设详细信息
+Package…	打包…
+Paint Bucket Tool	油漆桶工具
+Paint Overlay	绘制叠加层
+Painting	绘画
+Panel Menu	面板菜单
+Panel Options...	面板选项…
+Panel Options…	面板选项…
+Panels	面板
+Paper	纸张
+Paragraph	段落
+Paragraph Panel	段落面板
+Paragraph Styles	段落样式
+Paragraph Styles Panel	段落样式面板
+Pass Through	穿透
+Paste	粘贴
+Paste Into	粘贴入选区
+Paste Layer Style	粘贴图层样式
+Paste Lorem Ipsum	粘贴占位文本
+Paste Outside	粘贴到选区外
+Paste Special	特殊粘贴
+Paste in Place	原位粘贴
+Patch Tool	修补工具
+Patch:	修补：
+Patchwork	拼缀图
+Path	路径
+Path Blur…	路径模糊…
+Path Operations	路径操作
+Path Selection Tool	路径选择工具
+Path:	路径：
+Paths	路径
+Paths to Illustrator…	将路径导出到 Illustrator…
+Pattern	图案
+Pattern Dither	图案仿色
+Pattern Overlay	图案叠加
+Pattern Overlay…	图案叠加…
+Pattern Preview	图案预览
+Pattern Size	图案大小
+Pattern Stamp	图案图章
+Pattern Stamp Tool	图案图章工具
+Pattern Type	图案类型
+Pattern:	图案:
+Patterns	图案
+Pattern…	图案…
+Pause For:	暂停：
+Pen Pressure	钢笔压力
+Pen Tilt	钢笔倾斜
+Pen Tool	钢笔工具
+Pencil	铅笔
+Pencil Tool	铅笔工具
+Percent	百分比
+Perceptual	感知
+Performance	性能
+Performance…	性能…
+Perimeter	周长
+Perspective	透视
+Perspective Crop Tool	透视裁剪工具
+Perspective Warp	透视变形
+Photo Filter	照片滤镜
+Photo Filter…	照片滤镜…
+PhotoCraft	PhotoCraft
+Photocopy	复印
+Photography	摄影
+Photomerge…	照片合并…
+Picas	派卡
+Pick a different document for each channel.	请为每个通道选择不同的文档。
+Picture Frame…	相框…
+Pillow Emboss	枕状浮雕
+Pin Depth:	控制点深度：
+Pin Light	点光
+Pin bar position	固定栏位置
+Pinch…	挤压…
+Pink	粉
+Pixel Art	像素画
+Pixel Art Preview	像素画预览
+Pixel Aspect Ratio	像素长宽比
+Pixel Aspect Ratio Correction	像素长宽比校正
+Pixel Grid	像素网格
+Pixel Layer	像素图层
+Pixel Length:	像素长度：
+Pixel Replacement	像素替换
+Pixelate	像素化
+Pixels	像素
+Pixels/Centimeter	像素/厘米
+Pixels/Inch	像素/英寸
+Pixels/inch	像素/英寸
+Pixels:	像素：
+Place Embedded…	置入嵌入对象…
+Place Linked…	置入链接对象…
+Place Scale Marker…	置入比例标记…
+Play	播放
+Play selection	播放选中项
+Playback Options	回放选项
+Playback Options…	回放选项…
+Plug-ins	插件
+Plugins	插件
+Plugins…	插件…
+Point	点
+Point Sample	采样点
+Pointillize	点彩
+Pointillize…	点状化…
+Points	点
+Polar Coordinates…	极坐标…
+Polygon	多边形
+Polygon Tool	多边形工具
+Polygonal Lasso Tool	多边形套索工具
+Portrait	纵向
+Portrait, 4 x 6	纵向，4 x 6
+Portrait, 5 x 7	纵向，5 x 7
+Position	位置
+Position and Size	位置与大小
+Position:	位置：
+Postcard	明信片
+Poster	海报
+Poster Edges	海报边缘
+Posterization	海报化
+Posterize	色调分离
+Posterize…	色调分离…
+Precise	精确
+Preferences	首选项
+Preserve Details	保留细节
+Preserve Luminosity	保留亮度
+Preserve Transparency	保留透明区域
+Preserve:	保留:
+Preset Manager	预设管理器
+Preset Manager…	预设管理器…
+Preset Name	预设名称
+Preset Type:	预设类型:
+Preset:	预设：
+Presets	预设
+Pressure	压感
+Pressure:	压感:
+Preview	预览
+Preview on Canvas When Reordering Layers	重新排列图层时在画布上预览
+Preview size	预览大小
+Previous Note	上一条注释
+Print	打印
+Print One Copy	打印一份
+Print Resolution:	打印分辨率：
+Print Settings...	打印设置…
+Print Size	打印尺寸
+Printer Manages Colors	由打印机管理颜色
+Printer Setup	打印机设置
+Printer:	打印机：
+Printing Marks	印刷标记
+Print…	打印…
+Profile:	配置文件:
+Progressive	渐进式
+Promote	提升为用户切片
+Proof Colors	校样颜色
+Proof Setup	校样设置
+Properties	属性
+Protect Detail	保护细节
+Protect Foreground Color	保护前景色
+Protect Skin Tones	保护肤色
+Protect Texture	保护纹理
+Protect Tones	保护色调
+Protect:	保护：
+Proximity Match	邻近匹配
+Pulled String Mode	拉绳模式
+Punctuation	标点符号
+Pupil Size:	瞳孔大小:
+Puppet Warp	操控变形
+Purge	清理
+Purity	纯度
+Purple	紫色
+Quality	品质
+Quality:	品质:
+Quick Actions	快速操作
+Quick Export Format:	快速导出格式:
+Quick Export Location:	快速导出位置:
+Quick Export as PNG	快速导出为 PNG
+Quick Selection Tool	快速选择工具
+Quick mask	快速蒙版
+RAW Defaults	RAW 默认设置
+RAW Defaults…	RAW 默认设置…
+RAW Develop Filter…	RAW 显影 滤镜…
+RGB	RGB
+RGB Color	RGB 颜色
+RGB Sliders	RGB 滑块
+RGB Spectrum	RGB 色谱
+RGB:	RGB：
+Radial	径向
+Radial Blur	径向模糊
+Radial Blur…	径向模糊…
+Radial Gradient	径向渐变
+Radius	半径
+Radius:	半径：
+Random	随机
+Range	极差
+Range:	范围：
+Rasterize	栅格化
+Rasterize Fill Content	栅格化填充内容
+Rasterize Layer	栅格化图层
+Rasterize Layer Style	栅格化图层样式
+Rasterize Layers	栅格化图层
+Rasterize Shape	栅格化形状
+Rasterize Smart Object	栅格化智能对象
+Rasterize Type	栅格化文字
+Rasterize Type Layer	栅格化文字图层
+Rate:	速率:
+Ratio	比例
+Real-Time Refinement	实时调整
+Recent files	最近使用的文件
+Reconstruct	重建
+Record Measurements	记录测量
+Rectangle	矩形
+Rectangle Tool	矩形工具
+Rectangular	矩形
+Rectangular Marquee Tool	矩形选框工具
+Red	红色
+Red Eye Tool	红眼工具
+Red:	红色:
+Redo	重做
+Reds	红色
+Reds:	红色:
+Reduce Noise	降低噪声
+Reduce Noise:	降低噪声:
+Reduce Noise…	减少杂色…
+Reference point location	参考点位置
+Refine Edge	调整边缘
+Refine Edge Brush Tool	调整边缘画笔工具
+Refine Hair	调整细线
+Refine Hair needs hair detection, which isn't available yet	调整细线需要毛发检测，目前尚不可用
+Refine Mode	调整模式
+Refine:	调整:
+Reflect	反射
+Reflected	对称
+Reflected Gradient	对称渐变
+Registration Marks	套准标记
+Relative	相对
+Relative Colorimetric	相对比色
+Release Clipping Mask	释放剪贴蒙版
+Relief	凸现
+Relink to File…	重新链接到文件…
+Reload Frame	重新载入帧
+Remember Settings	记住设置
+Remove All Pins	移除所有控制点
+Remove Background	移除背景
+Remove Black Matte	移去黑色杂边
+Remove Tool	移除工具
+Remove Warp Split	移除变形分割
+Remove White Matte	移去白色杂边
+Remove all pins	移除所有控制点
+Remove from Recent	从最近文件中移除
+Remove:	移除:
+Rename	重命名
+Rename Group…	重命名组…
+Rename Layer	重命名图层
+Rename Layer…	重命名图层…
+Rename...	重命名…
+Rename…	重命名…
+Render	渲染
+Render Video…	渲染视频…
+Replace	替换
+Replace All Missing Fonts	替换所有缺失字体
+Replace Color…	替换颜色…
+Replace Contents…	替换内容…
+Replace Footage…	替换素材…
+Replace Image…	替换图像…
+Replace Swatches…	替换色板…
+Resample:	重新采样:
+Reselect	重新选择
+Reset	复位
+Reset Alignment	重置对齐
+Reset All Locked Settings	复位所有锁定的设置
+Reset All Tools	重置所有工具
+Reset Swatches	复位色板
+Reset Tool	重置工具
+Reset Transform	重置变换
+Reset View	重置视图
+Reset Workspace	重置工作区
+Reset all tools to their default settings?	要将所有工具重置为默认设置吗？
+Reset bar position	重置栏位置
+Reset the crop box, image rotation, and aspect ratio settings	重置裁剪框、图像旋转和宽高比
+Reset to Default	重置为默认
+Resize Image During Place	置入时调整图像大小
+Resize Windows to Fit	调整窗口大小以适合
+Resolution	分辨率
+Resolution:	分辨率：
+Resolution: %1 pixels/inch	分辨率：%1 像素/英寸
+Response curve	响应曲线
+Restore	向下还原
+Restore All	全部还原
+Restore All Frames	恢复所有帧
+Restore Defaults	还原默认值
+Restore Frame	恢复帧
+Restrictive (Web)	限定（Web）
+Result	结果
+Result:	结果:
+Reveal All	显示全部
+Reveal Selection	显示选区
+Reveal in Finder	在 Finder 中显示
+Reverse	反向
+Revert	恢复
+Right	右
+Right Diagonal	右对角线
+Right Edges	右边
+Right align text	文字右对齐
+Right-to-left paragraph direction	从右到左的段落方向
+Rigid	刚性
+Ring	环形
+Ring - Double	环形 - 双
+Ripple…	波纹…
+Rotate	旋转
+Rotate 180°	旋转 180°
+Rotate 90° Clockwise	顺时针旋转 90°
+Rotate 90° Counter Clockwise	逆时针旋转 90°
+Rotate View Tool	旋转视图工具
+Rotate View with Trackpad	使用触控板旋转视图
+Rotation	旋转
+Rotation Adaptation:	旋转适应:
+Rotation:	旋转：
+Round	圆角
+Rounded Steps	圆角梯形
+Roundness	圆度
+Roundness Jitter	圆度抖动
+Roundness:	圆度：
+Rows	行
+Rows:	行:
+Rule of Thirds	三等分
+Ruler Tool	标尺工具
+Rulers	标尺
+Rulers:	标尺:
+Russian	俄语
+Sample All Layers	对所有图层采样
+Sample Size:	采样大小：
+Sample:	采样：
+Sampled Colors	采样颜色
+Sampling Area	取样区域
+Sampling Area Options	取样区域选项
+Sampling Area Overlay	取样区域叠加
+Sampling Brush Tool	取样画笔工具
+Sampling: Background Swatch	采样：背景色色板
+Sampling: Continuous	采样：连续
+Sampling: Once	采样：一次
+Sandstone	砂岩
+Satin	光泽
+Satin…	光泽…
+Saturate	增加饱和度
+Saturation	饱和度
+Saturation Jitter	饱和度抖动
+Saturation:	饱和度:
+Save	保存
+Save Actions…	存储动作…
+Save As	另存为
+Save As…	另存为…
+Save Default Type Styles	保存默认文字样式
+Save Image Pyramid	存储图像金字塔
+Save Pixel Aspect Ratio	保存像素长宽比
+Save Preset...	保存预设…
+Save Preset…	保存预设…
+Save Selection	保存选区
+Save Selection as Channel	将选区存储为通道
+Save Selection…	保存选区…
+Save Settings…	存储设置…
+Save Transparency	存储透明区域
+Save a Copy	存储副本
+Save a Copy…	保存副本…
+Save as PDF	另存为 PDF
+Save for Web (Legacy)…	存储为 Web 所用格式（旧版）…
+Save...	保存…
+Saved %1	已保存 %1
+Save…	保存…
+Sawtooth 1	锯齿 1
+Scale	缩放
+Scale Effects…	缩放效果…
+Scale to Fit Media	缩放以适应纸张
+Scale:	缩放：
+Scaling	缩放
+Scatter	散布
+Scattering	散布
+Scope:	范围:
+Scratch Disks	暂存盘
+Scratch Disks…	暂存盘…
+Scratch Sizes	暂存大小
+Screen	滤色
+Screen Mode	屏幕模式
+Screen Resolution:	屏幕分辨率:
+Script	手写花体
+Script Events Manager…	脚本事件管理器…
+Script:	手写花体:
+Scripts	脚本
+Scroll All Windows	滚动所有窗口
+Scrubby Zoom	细微缩放
+Seafoam	海沫色
+Search	搜索
+Search brushes	搜索画笔
+Search…	搜索…
+Select	选择
+Select All	全选
+Select Bottom Layer	选择底部图层
+Select Data Points	选择数据点
+Select Layer Above	选择上方图层
+Select Layer Below	选择下方图层
+Select Linked Layers	选择链接的图层
+Select Subject	选择主体
+Select Top Layer	选择顶部图层
+Select and Mask...	选择与蒙版…
+Select and Mask…	选择与蒙版…
+Select:	选择：
+Selected	已选
+Selected Areas	所选区域
+Selected Artboards	所选画板
+Selection	选区
+Selection Edges	选区边缘
+Selection Preview:	选区预览：
+Selection:	选区:
+Selections	选区
+Selection…	选区…
+Selective	选择性
+Selective Color	可选颜色
+Selective Color…	可选颜色…
+Send Backward	后移一层
+Send to Back	置于底层
+Sessions Only	仅会话
+Set	设置
+Set additional crop options	设置其他裁剪选项
+Set background color	设置背景色
+Set foreground color	设置前景色
+Set horizontal skew	设置水平斜切
+Set painting symmetry options	设置绘画对称选项
+Set shape fill type	设置形状填充类型
+Set shape stroke type	设置形状描边类型
+Set the overlay options for the Crop tool	设置裁剪工具的叠加选项
+Set the text color	设置文字颜色
+Set vertical skew	设置垂直斜切
+Set:	组：
+Settings	设置
+Settings:	设置：
+Shadow Mode:	阴影模式:
+Shadow:	阴影:
+Shadows	阴影
+Shadows up to:	阴影上限：
+Shadows/Highlights…	阴影/高光…
+Shadows:	阴影:
+Shape	形状
+Shape Blur…	形状模糊…
+Shape Dynamics	形状动态
+Shape Layer	形状图层
+Shape:	形状：
+Shapes	形状
+Share	共享
+Sharp	锐利
+Sharpen	锐化
+Sharpen Edges	锐化边缘
+Sharpen More	进一步锐化
+Sharpen Tool	锐化工具
+Sharpening	锐化
+Sharpness	锐化程度
+Shear…	切变…
+Shift	Shift
+Shift Edge:	移动边缘:
+Short Lines	短线
+Short Strokes	短笔画
+Shortcut	快捷键
+Shortcuts	快捷键
+Show	显示
+Show All Menu Items	显示所有菜单项
+Show Altered Video	显示已修改的视频
+Show Backdrop	显示背景
+Show Channels in Color	以彩色显示通道
+Show Cropped Area	显示裁剪区域
+Show Crosshair in Brush Tip	在笔尖中显示十字线
+Show Extras Options	显示额外内容选项
+Show Extras Options…	辅助内容显示选项…
+Show Font Names in English	以英文显示字体名称
+Show Grid	显示网格
+Show Guides	显示参考线
+Show Layer Bounds on Hover	悬停时显示图层边界
+Show Layer Mask Badges	显示图层蒙版标记
+Show Layers	显示图层
+Show Mask	显示蒙版
+Show Mesh	显示网格
+Show New Snapshot Dialog by Default	默认显示新建快照对话框
+Show Only Crosshair While Painting	绘画时仅显示十字线
+Show Overlay	显示叠加层
+Show Sampling Area	显示取样区域
+Show Sampling Ring	显示采样环
+Show Slice Numbers	显示切片编号
+Show Transformation Values:	显示变换值:
+Show in Folder	在文件夹中显示
+Show:	显示：
+Shrinkwrap Canvas on Save	保存时将画布缩至内容大小
+Sides	边数
+Similar	选择相似
+Simulate Pressure	模拟压力
+Single Column Marquee Tool	单列选框工具
+Single Row Marquee Tool	单行选框工具
+Size	大小
+Size Jitter	大小抖动
+Size:	大小：
+Sketch	素描
+Skew	斜切
+Skewness	偏度
+Skip Transform when Placing	置入时跳过变换
+Sky	天空
+Slant	倾斜
+Slice	切片
+Slice Options	切片选项
+Slice Select Tool	切片选择工具
+Slice Tool	切片工具
+Slices	切片
+Slices from Guides	从参考线创建切片
+Slices:	切片:
+Small	小
+Small Caps	小型大写字母
+Small Thumbnails	小缩略图
+Smart Blur	智能模糊
+Smart Blur…	智能模糊…
+Smart Filter	智能滤镜
+Smart Filters	智能滤镜
+Smart Guides	智能参考线
+Smart Object	智能对象
+Smart Objects	智能对象
+Smart Radius	智能半径
+Smart Sharpen…	智能锐化…
+Smart object	智能对象
+Smooth	平滑
+Smooth:	平滑:
+Smoothing	平滑
+Smoothing:	平滑:
+Smoothness	平滑度
+Smoothness:	平滑度:
+Smooth…	平滑…
+Smudge Tool	涂抹工具
+Snap	吸附
+Snap To	吸附到
+Snap to Origin	贴紧原点
+Soft	软
+Soft Light	柔光
+Soften	柔化
+Soften:	柔化:
+Softness	柔和度
+Solarize	曝光反转
+Solid Color	纯色
+Solid Color…	纯色…
+Sort By Name	按名称排序
+Sort by	排序方式
+Source	源
+Source Files	源文件
+Source:	源:
+Space After:	段后间距:
+Space Before:	段前间距:
+Spacing	间距
+Spacing:	间距：
+Spanish	西班牙语
+Spatter	喷溅
+Speckle	斑点
+Speed:	速度:
+Spell check complete.	拼写检查完成。
+Spelling	拼写
+Spherize	球面化
+Spherize…	球面化…
+Spin Blur…	旋转模糊…
+Split Channels	分离通道
+Split Warp Crosswise	交叉分割变形
+Split Warp Horizontally	水平分割变形
+Split Warp Vertically	垂直分割变形
+Split warp crosswise	交叉分割变形
+Split warp vertically	垂直分割变形
+Split:	拆分：
+Sponge	海绵
+Sponge Tool	海绵工具
+Spot Color	专色
+Spot Healing Brush Tool	污点修复画笔工具
+Spot color	专色
+Spray Radius	喷色半径
+Spread:	扩展:
+Square	正方形
+Square Size	方形大小
+Stack Mode	堆栈模式
+Stained Glass	染色玻璃
+Stamp	图章
+Stamp Visible	盖印可见图层
+Standard	标准
+Standard Deviation	标准差
+Standard Ligatures	标准连字
+Standard Screen Mode	标准屏幕模式
+Star	星形
+Star Ratio	星形比例
+Star Ratio:	星形比例：
+Start At:	起始编号：
+Statistics	统计信息
+Statistics…	统计…
+Std Dev:	标准差：
+Step Backward	后退一步
+Step Forward	前进一步
+Step by Step	逐步
+Stippled	点刻
+Stop	停止
+Stop Color	色标颜色
+Stop playing/recording	停止播放/录制
+Straighten	拉直
+Straighten Layer	拉直图层
+Straighten the image by drawing a line on it	通过在图像上画一条线来拉直图像
+Strength	力度
+Strength:	强度：
+Strikethrough	删除线
+Stroke	描边
+Stroke Catch-up	笔触跟随
+Stroke Color	描边颜色
+Stroke Length	描边长度
+Stroke Options	描边选项
+Stroke Path...	描边路径…
+Stroke Path…	描边路径…
+Stroke path with brush	用画笔描边路径
+Stroke:	描边：
+Strokes to remove: %1 (Enter applies, Esc cancels)	待移除的描边：%1（Enter 应用，Esc 取消）
+Stroke…	描边…
+Strong	浓厚
+Structure:	结构：
+Style	样式
+Style Options…	样式选项…
+Style:	样式：
+Styles	样式
+Stylistic Alternates	样式替代字形
+Stylize	风格化
+Stylus Wheel	触控笔滚轮
+Subdivisions:	细分:
+Subject	主体
+Subscript	下标
+Subtract	减去
+Subtract Front Shape	减去前面形状
+Subtract Mask from Selection	从选区中减去蒙版
+Subtract Shapes at Overlap	排除重叠形状
+Subtract from Sample	从采样中减去
+Suggestions:	建议：
+Sumi-e	水墨画
+Summarize…	摘要…
+Summation	总和
+Superscript	上标
+Surface Blur…	表面模糊…
+Swaps height and width	交换高度和宽度
+Swash	花饰字形
+Swatches	色板
+Switch between free transform and warp modes	在自由变换和变形模式之间切换
+Symbols	符号
+TIFF Options	TIFF 选项
+Table	表格
+Table:	表格:
+Tabloid	Tabloid 纸
+Taper:	锥化:
+Targa Options	Targa 选项
+Target	目标
+Target Path	目标路径
+Target:	目标:
+Technique:	方法:
+Temperature	色温
+Templates…	模板…
+Text	文本
+Text Color:	文字颜色:
+Text File	文本文件
+Text Position:	文字位置：
+Text Replacement	文字替换
+Texture	纹理
+Texture Each Tip	对每个笔尖应用纹理
+Texture:	纹理:
+Thickness:	Thickness:
+Thin	纤细
+Threshold	阈值
+Threshold Level:	阈值级别:
+Threshold…	阈值…
+Thumbnail Contents	缩略图内容
+Thumbnail Size	缩略图大小
+Thumbnails	缩略图
+Tight Curl	紧密卷曲
+Tight Long	紧密长
+Tight Medium	紧密中
+Tight Short	紧密短
+Tile	平铺
+Tile All Horizontally	水平平铺全部
+Tile All Vertically	垂直平铺全部
+Tile Size	拼贴大小
+Tiles…	拼贴…
+Tilt Scale	倾斜缩放
+Tilt X	X 倾斜
+Tilt Y	Y 倾斜
+Tilt-Shift…	移轴模糊…
+Time	时间
+Timeline	时间轴
+Tint	色偏
+Titling Alternates	标题替代字形
+Toggle Last State	切换到上一个状态
+Toggle text orientation	切换文字方向
+Tolerance:	容差：
+Tool Presets	工具预设
+Tool:	工具:
+Toolbar	工具栏
+Toolbar…	工具栏…
+Tools	工具
+Tools…	工具…
+Top	顶部
+Top Edges	顶边
+Top Left	左上
+Top Right	右上
+Top:	上:
+Trace Contour…	等高线…
+Tracking:	字符间距:
+Transfer	传递
+Transform	变换
+Transform Selection	变换选区
+Transform Symmetry	变换对称轴
+Transform on Drop	放下时变换
+Transparency	透明度
+Transparent	透明
+Transparent (default)	透明（默认）
+Trap…	陷印…
+Tree…	树…
+Triangle	三角形
+Triangle Tool	三角形工具
+Trim…	裁切…
+Twirl	旋转扭曲
+Twirl…	旋转扭曲…
+Twist	扭转
+Type	文字
+Type Layer	文字图层
+Type Options	文字选项
+Type:	类型：
+Type…	文字…
+UI Font Size:	界面字体大小:
+Unavailable in this color mode	此颜色模式下不可用
+Underline	下划线
+Underlying Layer:	下一图层:
+Undo	撤销
+Undo %1	撤消%1
+Ungroup Layers	取消图层编组
+Uniform	统一
+Unite Shapes	合并形状
+Unite Shapes at Overlap	形状区域相交
+Units	单位
+Units:	单位:
+Unknown	未知
+Unlink Layer Mask	取消链接图层蒙版
+Unsharp Mask	Unsharp Mask
+Unsharp Mask…	USM 锐化…
+Untitled	未标题
+Up	向上
+Update	更新
+Update All Modified Content	更新所有已修改的内容
+Update All Text Layers	更新所有文字图层
+Update Modified Content	更新已修改的内容
+Update the current brush with these settings	用这些设置更新当前画笔
+Use	使用
+Use Classic Mode	使用经典模式
+Use Default	使用默认值
+Use Default Masks on Fill Layers	在填充图层上使用默认蒙版
+Use Global Light	使用全局光
+Use Legacy	使用旧版
+Use Measurement Scale	使用测量比例
+Use Previous Layer to Create Clipping Mask	使用前一图层创建剪贴蒙版
+Use Shift Key for Tool Switch	使用 Shift 键切换工具
+Use the embedded profile (%1)	使用嵌入的配置文件（%1）
+Use:	使用:
+Uses the foreground and background colors.	使用前景色和背景色。
+Value	值
+Value:	值：
+Vanishing Point: click four corners to create a plane	消失点：单击四个角以创建平面
+Vanishing Point…	消失点…
+Variable Data Sets…	变量数据组…
+Variables	变量
+Variance	方差
+Vector Mask	矢量蒙版
+Version	版本
+Version %1	版本 %1
+Vertical	垂直
+Vertical Centers	垂直居中
+Vertical Scale:	垂直缩放:
+Vertical Type Mask Tool	直排文字蒙版工具
+Vertical Type Tool	直排文字工具
+Vertical:	垂直:
+Vertically	垂直
+Very High	非常高
+Vibrance	自然饱和度
+Vibrance:	自然饱和度:
+Vibrance…	自然饱和度…
+Video	视频
+Video Cache	视频缓存
+Video Frames to Layers…	将视频帧转换为图层…
+Video Layers	视频图层
+View	视图
+View Mode	视图模式
+View Mode:	视图模式:
+View Options	视图选项
+View:	视图:
+Violet	紫罗兰色
+Visibility	可见性
+Visible	可见
+Vivid Light	亮光
+W	宽
+W x H x Resolution	宽 x 高 x 分辨率
+W:	W：
+WIA Support…	WIA 支持…
+Warning	警告
+Warp	变形
+Warp Text…	文字变形…
+Warp:	变形：
+Wave	波浪
+Wave…	波浪…
+Web	Web
+Web Color Sliders	Web 颜色滑块
+Web Large	Web 大尺寸
+Web Minimum	Web 最小尺寸
+Web Snap:	Web 安全色吸附:
+Website	网站
+Weight	粗细
+Weight:	粗细：
+Wet	湿润
+Wet Edges	湿边
+Wetness Jitter	湿润度抖动
+White	白色
+White Intensity	白色强度
+White Is High	白色为高
+White Matte	白色背景
+Whites	白色色阶
+Width	宽度
+Width:	宽度：
+Window	窗口
+Windows	Windows
+Windows LCD	Windows LCD
+Wind…	风…
+Work Path	工作路径
+Working Black Plate	工作黑色版
+Working CMY Plates	工作 CMY 版
+Working CMYK	工作 CMYK
+Working Cyan Plate	工作青色版
+Working Magenta Plate	工作洋红版
+Working Yellow Plate	工作黄色版
+Working: %1	工作空间：%1
+Workspace	工作区
+Workspace:	工作区:
+Workspace…	工作区…
+X	X
+X:	X:
+XOR	XOR
+Y	Y
+Y:	Y:
+Yellow	黄色
+Yellow:	黄色:
+Yellows	黄色
+Yellows:	黄色:
+Yes	是
+ZIP	ZIP
+ZigZag…	水波…
+Zoom	缩放
+Zoom Clicked Point to Center	将单击点缩放到中心
+Zoom In	放大
+Zoom Out	缩小
+Zoom Resizes Windows	缩放时调整窗口大小
+Zoom Tool	缩放工具
+Zoom in	放大
+Zoom out	缩小
+Zoom with Scroll Wheel	使用滚轮缩放
+Zoom with Trackpad Pinch	使用触控板捏合缩放
+black	黑色
+blue	蓝色
+channels	通道
+color management	色彩管理
+compression	压缩
+copy	复制
+current	当前
+enabled	已启用
+f-stop:	光圈值:
+files	文件
+green	绿色
+inches	英寸
+layer	图层
+layers	图层
+levels	色阶
+lines/inch	线/英寸
+new	新建
+off	关闭
+on	开
+pixel	像素
+pixels	像素
+pixels/inch	像素/英寸
+plug-ins	插件
+red	红色
+seconds	秒
+to:	到:
+white	白色

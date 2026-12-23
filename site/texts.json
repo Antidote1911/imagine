@@ -50,7 +50,7 @@
 "d8h":["Automation","Automatisation"],"d8":["Record your steps as actions and replay them on a whole folder of images.","Enregistrez vos étapes sous forme d'actions et rejouez-les sur tout un dossier d'images."],
 "do_all":["Browse the detailed list of features","Parcourir la liste détaillée des fonctions"],
 "dl_h":["Download Imagine","Télécharger Imagine"],
-"dl_p":["Free, with no account. The interface is in English or French, following your system.","Gratuit et sans compte. L'interface est en français ou en anglais, selon votre système."],
+"dl_p":["Free, with no account. The interface is in English, French and 33 other languages, partly translated, following your system.","Gratuit et sans compte. L'interface est en français, en anglais et dans 33 autres langues, traduites en partie, selon votre système."],
 "dl_win":["Windows installer","Windows, installateur"],"dl_win_p":["No administrator rights needed. Imagine then offers its own updates.","Sans droits d'administrateur. Imagine propose ensuite ses mises à jour."],
 "dl_zip":["Windows, without installing","Windows, sans installation"],"dl_zip_p":["Unzip it anywhere, then run imagine.exe.","À décompresser où vous voulez, puis lancer imagine.exe."],
 "dl_lin":["Linux AppImage","Linux, AppImage"],"dl_lin_p":["Make the file executable (chmod +x), then run it.","Rendre le fichier exécutable (chmod +x), puis le lancer."],

@@ -526,6 +526,9 @@ file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
 qt_add_resources(imagine_ui "icons" PREFIX "/icons" BASE resources/icons FILES ${IMAGINE_ICONS})
 # Traduction anglaise de l'interface (les sources sont en français) : ressource :/i18n/imagine_en.qm
 qt_add_translations(imagine_ui TS_FILES translations/imagine_en.ts RESOURCE_PREFIX "/i18n" LUPDATE_OPTIONS -source-language fr_FR -locations none)
+# Les autres langues : texte anglais, traduction (tools/gen_languages.py)
+file(GLOB IMAGINE_LANGUAGES CONFIGURE_DEPENDS translations/languages/*.tsv)
+qt_add_resources(imagine_ui "languages" PREFIX "/languages" BASE translations/languages FILES ${IMAGINE_LANGUAGES})
 # Icône de l'application (papillon) : tailles tirées de resources/imagine.png
 set(IMAGINE_ICON_SIZES 16 32 48 64 128 256 512)
 list(TRANSFORM IMAGINE_ICON_SIZES PREPEND resources/app/imagine- OUTPUT_VARIABLE IMAGINE_APP_ICONS)

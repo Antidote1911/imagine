@@ -7,6 +7,7 @@
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QStyle>
 #include <QWindow>
 
 namespace {
@@ -110,10 +111,18 @@ void TitleBar::toggleMaximized()
 // raccourci au besoin.
 void TitleBar::placeTitle()
 {
+    if (isRightToLeft()) {
+        // Qt déduit la largeur voulue de la largeur en cours quand les titres se lisent de droite à gauche : elle ne grandit jamais
+        QRect titles;
+        for (QAction* a : menus_->actions()) titles |= menus_->actionGeometry(a);
+        const int wanted = titles.width() + 2 * menus_->style()->pixelMetric(QStyle::PM_MenuBarHMargin, nullptr, menus_) + 12;
+        if (menus_->minimumWidth() != wanted) menus_->setMinimumWidth(wanted);
+    }
     const QString text = title();
     const QFontMetrics fm(title_->font());
-    const int left = menus_->geometry().left() + menus_->sizeHint().width() + 16;
-    const int right = minimize_->geometry().left() - 16;
+    const bool rtl = isRightToLeft();
+    const int left = rtl ? minimize_->geometry().right() + 16 : menus_->geometry().left() + menus_->sizeHint().width() + 16;
+    const int right = rtl ? menus_->geometry().right() - menus_->minimumWidth() - 16 : minimize_->geometry().left() - 16;
     const int full = fm.horizontalAdvance(text) + 2; // marge : la largeur arrondie peut couper le dernier caractère
     QRect r(0, 0, std::min(full, std::max(0, right - left)), height());
     r.moveCenter(rect().center());

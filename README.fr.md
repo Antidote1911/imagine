@@ -53,7 +53,8 @@ Prenez le fichier de votre système sur la
 Sous Windows, Imagine cherche une nouvelle version une fois par heure et propose de l'installer. Sous Linux,
 téléchargez la nouvelle AppImage sur la même page.
 
-L'interface est en français ou en anglais, selon la langue du système. Pour en changer, allez dans Edition ›
+L'interface suit la langue du système : français, anglais ou l'une de 33 autres langues, où les textes pas encore traduits
+restent en anglais. Pour en changer, allez dans Edition ›
 Préférences › Interface › Langue de l'interface, puis relancez Imagine.
 
 ## Formats de fichiers

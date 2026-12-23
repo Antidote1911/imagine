@@ -44,7 +44,8 @@ Get the file for your system from the [download page](https://github.com/Antidot
 On Windows, Imagine looks for a new version once an hour and offers to install it. On Linux, download the new AppImage
 from the same page.
 
-The interface is in English or French, following your system. To change it, go to Edit › Preferences › Interface ›
+The interface follows your system: English, French, or one of 33 other languages, where texts not translated yet stay in
+English. To change it, go to Edit › Preferences › Interface ›
 UI Language, then restart Imagine.
 
 ## File formats

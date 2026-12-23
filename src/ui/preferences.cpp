@@ -559,8 +559,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     // Langue de l'interface, chacune dans sa propre langue, comme dans Photoshop
     auto* language = new QComboBox;
     language->setObjectName(QStringLiteral("prefsLanguage"));
-    language->addItem(QStringLiteral("English"), QStringLiteral("en"));
-    language->addItem(QStringLiteral("Français"), QStringLiteral("fr"));
+    for (const i18n::Language& l : i18n::languages()) language->addItem(l.name, l.code);
     language->setCurrentIndex(std::max(0, language->findData(prefs.language)));
     look->addRow(QCoreApplication::translate("Preferences", "Langue de l'interface :"), language);
     look->addRow(QCoreApplication::translate("Preferences", "Taille du texte de l'interface :"), greyedCombo({QCoreApplication::translate("Preferences", "Petite")}));

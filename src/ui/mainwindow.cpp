@@ -305,8 +305,16 @@ struct MenuEntry {
     // Commande sans ligne de menu (chemin précédé de « - ») : raccourcis seulement, comme dans PhotoCraft
     bool hidden() const { return pathEn[0] == '-'; }
     // Chemin (sans la marque « - ») et libellé dans la langue de l'interface
-    QString path() const { return QString::fromUtf8((i18n::english() ? pathEn : pathFr) + (hidden() ? 1 : 0)); }
-    const char* label() const { return i18n::english() ? labelEn : labelFr; }
+    QString path() const
+    {
+        const QString path = QString::fromUtf8((i18n::english() ? pathEn : pathFr) + (hidden() ? 1 : 0));
+        if (!i18n::english() || i18n::language() == QLatin1String("en")) return path;
+        QStringList parts = path.split(QLatin1Char('/'));
+        // « / » sépare les menus : celui d'une traduction devient une barre semblable
+        for (QString& part : parts) part = QString::fromUtf8(i18n::fromEnglish(part.toUtf8().constData())).replace(QLatin1Char('/'), QChar(0x2215));
+        return parts.join(QLatin1Char('/'));
+    }
+    const char* label() const { return i18n::english() ? i18n::fromEnglish(labelEn) : labelFr; }
 };
 QString channelCommand(int slot, bool load)
 {
@@ -721,7 +729,7 @@ void MainWindow::createBars()
     for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QStringLiteral("textDynamic"))) b->setDefaultAction(dynamicText_); // un par outil Texte
     addToolBar(Qt::TopToolBarArea, optionsBar_);
     toolBox_ = new ToolBox(&tools_);
-    addToolBar(Qt::LeftToolBarArea, toolBox_);
+    addToolBar(isRightToLeft() ? Qt::RightToolBarArea : Qt::LeftToolBarArea, toolBox_); // de droite à gauche, elle passe à droite (PhotoCraft)
     // Posées sur l'image quand elles reparaissent au bord ou en plein écran (screenmodes.cpp) : jamais transparentes
     for (QWidget* bar : std::initializer_list<QWidget*>{titleBar_, optionsBar_, toolBox_}) bar->setAutoFillBackground(true);
 

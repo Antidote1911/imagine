@@ -1,25 +1,52 @@
-// Langue de l'interface : français (langue des sources) ou anglais (translations/imagine_en.ts).
+// Langue de l'interface : français (langue des sources), anglais (translations/imagine_en.ts), ou l'une des langues de
+// PhotoCraft (translations/languages, tirées de l'anglais ; un texte sans traduction reste en anglais).
 #pragma once
 
 #include <QString>
+#include <QTranslator>
+
+#include <vector>
 
 class QApplication;
 
 namespace i18n {
 
-// Langue en cours : « fr » ou « en ». Fixée au démarrage ; le français par défaut (tests).
+// Langue en cours : « fr », « en », « de », « pt-br »… Fixée au démarrage ; le français par défaut (tests).
 QString language();
-bool english();
+bool english(); // textes de référence en anglais : toute langue autre que le français
 void setLanguage(const QString& code);
 
-// Langue proposée au premier lancement : le français si le système est en français, sinon l'anglais.
+struct Language {
+    QString code, name; // son nom dans sa propre langue
+};
+// L'ordre de la liste des préférences : l'anglais, puis les autres d'après leur nom, sans tenir compte des accents
+const std::vector<Language>& languages();
+// La langue proposée pour une étiquette de langue du système (« pt_PT.UTF-8 », « zh-TW ») ; vide si aucune ne convient
+QString fromTag(const QString& tag);
+QLocale locale(const QString& code); // nombres et dates, toujours en chiffres latins
+
+// Langue proposée au premier lancement : la première langue du système qu'Imagine propose, sinon l'anglais.
 QString systemLanguage();
 
 // Langue enregistrée dans les préférences (prefs/language), sinon celle du système.
 QString savedLanguage();
 
-// Installe les traducteurs de la langue enregistrée : textes d'Imagine en anglais, ou textes de Qt et des
-// panneaux ancrables en français.
+// Un texte anglais dans la langue en cours, ou lui-même ; le texte rendu dure autant que le programme.
+const char* fromEnglish(const char* text);
+
+// Les textes d'Imagine dans une langue de PhotoCraft : le texte anglais, puis sa traduction.
+class CatalogTranslator : public QTranslator {
+public:
+    explicit CatalogTranslator(const QString& code, QObject* parent = nullptr);
+    QString translate(const char* context, const char* sourceText, const char* disambiguation, int n) const override;
+    bool isEmpty() const override { return false; }
+
+private:
+    QString code_;
+    QTranslator english_;
+};
+
+// Installe les traducteurs de la langue enregistrée : textes d'Imagine, puis textes de Qt et des panneaux ancrables.
 void install(QApplication& app);
 
 } // namespace i18n
