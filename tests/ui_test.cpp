@@ -44271,6 +44271,16 @@ private slots:
             emit panel->activated(4);
             width->setCurrentIndex(4);
             emit width->activated(4);
+            // Le choix du sélecteur de couleurs n'est que pour Windows (PhotoCraft #21967) ; celui du HUD reste
+            const auto shown = [&](const QString& text) {
+                return std::ranges::any_of(dlg->findChildren<QLabel*>(), [&](const QLabel* l) { return l->text().remove(QLatin1Char('&')) == text; });
+            };
+#ifdef Q_OS_WIN
+            QVERIFY(shown(QStringLiteral("Sélecteur de couleurs :")));
+#else
+            QVERIFY(!shown(QStringLiteral("Sélecteur de couleurs :")));
+#endif
+            QVERIFY(shown(QStringLiteral("Sélecteur de couleurs HUD :")));
             dlg->accept();
         });
         QVERIFY(askPreferences(nullptr, hover, 0));

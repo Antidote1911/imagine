@@ -490,7 +490,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         if (box.exec() == QMessageBox::Ok) prefs.resetOnQuit = true;
     });
     auto* general = new QFormLayout;
+#ifdef Q_OS_WIN // l'autre choix est la boîte de couleurs de Windows (PhotoCraft #21967)
     general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Adobe")}));
+#endif
     general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs HUD :"), greyedCombo({QCoreApplication::translate("Preferences", "Bande de teinte")}));
     // Dans l'ordre de Preferences::kInterpolations
     auto* interpolation = new QComboBox;
