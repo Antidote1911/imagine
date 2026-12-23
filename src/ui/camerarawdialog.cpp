@@ -1,5 +1,6 @@
 #include "camerarawdialog.h"
 #include "core/camerasettings.h"
+#include "core/colormanage.h"
 
 #include "curveeditor.h"
 #include "camerarawview.h"
@@ -133,6 +134,9 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
     auto* bottom = new QHBoxLayout;
     auto* side = new QVBoxLayout;
     view_ = new CameraRawPreview(this, session, bottom, side);
+    const img::DocumentColor& color = session->doc().color;
+    gamma_ = img::cameraRawGamma(color.profile ? color.profile : img::workingProfile(color.format.mode));
+    view_->setGamma(gamma_);
     left->addWidget(view_, 1);
     beforeBox_ = new QCheckBox(tr("Avant"));
     beforeBox_->setObjectName(QStringLiteral("crBefore"));
@@ -490,6 +494,7 @@ void CameraRawDialog::opening(const QString& path, const img::CameraRaw& initial
     open_ = state_ = initial;
     history_ = {{state_, crop_}};
     historyAt_ = 0;
+    gamma_ = 0;
     view_->setGamma(1.8f);
     syncWidgets();
     develop();
@@ -498,6 +503,7 @@ void CameraRawDialog::opening(const QString& path, const img::CameraRaw& initial
 void CameraRawDialog::setSettings(const img::CameraRaw& s, bool record)
 {
     state_ = s;
+    state_.encodingGamma = 0; // celle du document ouvert, ajoutée par settings()
     if (record) {
         history_.resize(historyAt_ + 1);
         history_.push_back({state_, crop_});
@@ -581,7 +587,14 @@ void CameraRawDialog::develop()
     view_->develop(state_, beforeBox_->isChecked());
 }
 
-FilterFn CameraRawDialog::filter() const { return cameraRawFilter(state_); }
+FilterFn CameraRawDialog::filter() const { return cameraRawFilter(settings()); }
+
+img::CameraRaw CameraRawDialog::settings() const
+{
+    img::CameraRaw p = state_;
+    p.encodingGamma = gamma_;
+    return p;
+}
 
 bool CameraRawDialog::loadSettings(const QString& path, QString* error)
 {
@@ -888,7 +901,7 @@ FilterFn cameraRawFilter(const img::CameraRaw& p, uint32_t seed)
     const auto run = [p, seed](img::FloatImage& px, int w, int h, bool floatDoc) {
         std::vector<float> alpha(static_cast<size_t>(w) * h);
         for (size_t i = 0; i < alpha.size(); ++i) alpha[i] = px[i * 4 + 3];
-        img::cameraRawDevelop(px, w, h, p, {.seed = seed}, floatDoc);
+        img::cameraRawDevelop(px, w, h, p, {.seed = seed, .encodingGamma = p.encodingGamma}, floatDoc);
         for (size_t i = 0; i < alpha.size(); ++i) px[i * 4 + 3] = alpha[i];
     };
     return FilterFn{[run](img::FloatImage& px, int w, int h, int, int) { run(px, w, h, false); }, img::FilterReach::Layer,

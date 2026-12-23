@@ -1,5 +1,7 @@
 #include "colormanage.h"
 
+#include "cameraraw.h"
+
 #include "colormode.h"
 #include "document.h"
 #include "parallel.h"
@@ -597,6 +599,14 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
     if (recent.size() >= 12) recent.erase(recent.begin());
     recent.push_back({key, view, set, makeFilter(c, view)});
     return recent.back().filter;
+}
+
+float cameraRawGamma(const IccProfilePtr& profile)
+{
+    if (!profile || profile->space() != IccSpace::Rgb) return 0;
+    for (const auto& [id, gamma] : {std::pair{"prophoto-compat", 1.8f}, {"adobe-rgb-compat", 563.f / 256}, {"linear-srgb", 1.f}})
+        if (sameColors(profile, IccProfile::builtin(id))) return gamma;
+    return 0;
 }
 
 } // namespace img

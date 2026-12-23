@@ -35,7 +35,7 @@ public:
     CameraRawDialog(QWidget* parent, Session* session);
     ~CameraRawDialog() override;
 
-    const img::CameraRaw& settings() const { return state_; }
+    img::CameraRaw settings() const; // avec la courbe du document, que le filtre garde
     void opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop = {}, bool edit = false);
     const img::RawCrop& crop() const { return crop_; }
     void setSettings(const img::CameraRaw& s, bool record = true);
@@ -55,6 +55,7 @@ public:
     static img::CameraRaw decode(const QString& text);
 
 private:
+    float gamma_ = 0; // la courbe du document (cameraRawGamma) ; 0 à l'ouverture d'un fichier RAW, toujours en ProPhoto
     struct Row {
         std::function<float(const img::CameraRaw&)> get;
         std::function<void(img::CameraRaw&, float)> set;

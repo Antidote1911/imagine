@@ -6426,6 +6426,15 @@ la 0.37.0.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (967 contrôles). AddressSanitizer et UBSan : les neuf essais
   du lot, aucun défaut.
 
+**Série 217.** Filtre Camera Raw et durée des essais.
+
+- Camera Raw lit les valeurs avec la courbe du profil du document : gamma 1,8 en ProPhoto, 563/256 en Adobe RVB, 1 en sRVB
+  linéaire, sinon la courbe du sRVB. L'aperçu la suit, un filtre dynamique la garde, aussi en PSD. Essai
+  `cameraRawFollowsTheProfile`.
+- Un document 0.40.0 ou plus ancien relit ses filtres comme avant. L'inverse n'est pas vrai : la 0.40.0 ne sait pas relire un
+  filtre dynamique Camera Raw enregistré en ProPhoto, en Adobe RVB ou en sRVB linéaire par cette version.
+- `tests/ui_test.cpp` est compilé sans optimisation : 46 s au lieu de 187 s.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6521,7 +6530,7 @@ la 0.37.0.
 - [x] Ligne de commande : tous les réglages nommés de PhotoCraft, lus par `batch` dans le mode de chaque document, série 216.
 - [x] Masque vectoriel : clics sur la vignette et le lien, remplissage masqué par le tracé actif, série 216.
 - [x] Magnétisme à la sélection en cours, série 216.
-- [ ] Filtre Camera Raw : la courbe de transfert du document (ProPhoto, Adobe RVB, linéaire) n'est pas suivie.
+- [x] Filtre Camera Raw : courbe de transfert du document (ProPhoto, Adobe RVB, linéaire), série 217.
 - [ ] Tracé de travail non choisi : il devient le tracé choisi dès qu'on le modifie ; PhotoCraft le laisse non choisi.
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et

@@ -11,11 +11,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace img {
+
+class IccProfile;
 
 // Mesures sur les flottants droits. Les six bits d'écrêtage ne dépendent pas de l'arrondi à 8 bits.
 struct CrHistogram {
@@ -54,6 +57,8 @@ struct CameraRaw {
     CrVignetteStyle vignetteStyle = CrVignetteStyle::HighlightPriority;
     float shadowTint = 0;
     std::array<float, 3> calibrationHue{}, calibrationSat{};
+    // Courbe du document quand le filtre a été appliqué, gardée avec lui (CrInputs) ; ce n'est pas un réglage
+    float encodingGamma = 0;
 
     bool operator==(const CameraRaw&) const = default;
     bool isIdentity() const; // tous les réglages neutres
@@ -67,6 +72,10 @@ struct CrInputs {
     float encodingGamma = 0;  // courbe du document : 0 pour celle du sRVB, sinon le gamma d'une loi de puissance
     int originX = 0, originY = 0; // coordonnées du grain dans un rendu par tuiles
 };
+
+// Le gamma des valeurs d'un document, d'après les couleurs de son profil : ProPhoto 1,8 ; Adobe RVB 563/256 ; sRVB
+// linéaire 1 ; sinon 0, la courbe du sRVB
+float cameraRawGamma(const std::shared_ptr<const IccProfile>& profile);
 
 // Une courbe par points venue de l'extérieur : vide, ou de 2 à 16 points finis de 0 à 255, entrées croissantes d'au
 // moins un niveau. Vide si elle est valide, sinon la raison

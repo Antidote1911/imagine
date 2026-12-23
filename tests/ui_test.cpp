@@ -11,6 +11,7 @@
 #include "paintcursors.h"
 #include "colordialogs.h"
 #include "colorrangedialog.h"
+#include "core/camerasettings.h"
 #include "core/selectmodify.h"
 #include "core/xmp.h"
 #include "core/base64.h"
@@ -36555,6 +36556,84 @@ private slots:
         QTest::mouseClick(hist, Qt::LeftButton, Qt::NoModifier, QPoint(hist->width()-10, 9));
         QVERIFY(!d.undo());
         d.reject();
+    }
+
+    // Le filtre lit les valeurs avec la courbe du profil du document, et la garde avec ses réglages
+    void cameraRawFollowsTheProfile()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto applied = [&](const char* profile, bool smart) {
+            Session* s = w.newDocument(60, 40, true)->session();
+            s->doc().color.setProfile(img::IccProfile::builtin(profile));
+            s->doc().activeLayer()->pixels.fillRect(s->doc().bounds(), {30, 26, 21, 255});
+            s->notifyPixels(QRect(0, 0, 60, 40));
+            s->commit(QStringLiteral("Photo"));
+            if (smart) w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+            // La boîte peut mettre plus d'un tour de boucle à s'ouvrir : on l'attend
+            QTimer waiting;
+            QObject::connect(&waiting, &QTimer::timeout, &w, [&waiting] {
+                QWidget* modal = QApplication::activeModalWidget();
+                if (!modal) return;
+                auto* dlg = qobject_cast<CameraRawDialog*>(modal);
+                if (!dlg) {
+                    qWarning("boîte inattendue : %s « %s »", modal->metaObject()->className(), qPrintable(modal->windowTitle()));
+                    modal->close();
+                    return;
+                }
+                waiting.stop();
+                img::CameraRaw settings;
+                settings.whites = 60;
+                settings.blacks = -60;
+                settings.encodingGamma = 3; // venue d'un autre document : celle de ce document la remplace
+                dlg->setSettings(settings);
+                dlg->accept();
+            });
+            waiting.start(10);
+            w.command(QStringLiteral("filter.cameraRaw"))->trigger();
+            return s;
+        };
+        // Les mêmes nombres, développés par le moteur avec le gamma attendu
+        const auto expected = [](float gamma) {
+            img::CameraRaw p;
+            p.whites = 60;
+            p.blacks = -60;
+            std::vector<float> px(size_t(60) * 40 * 4);
+            for (size_t i = 0; i < px.size(); i += 4) px[i] = 30 / 255.f, px[i + 1] = 26 / 255.f, px[i + 2] = 21 / 255.f, px[i + 3] = 1;
+            img::cameraRawDevelop(px, 60, 40, p, {.encodingGamma = gamma});
+            return int(std::lround(px[(20 * 60 + 30) * 4] * 255));
+        };
+        QVERIFY(std::abs(expected(1.8f) - expected(0)) >= 2);
+        for (const auto& [id, gamma] : {std::pair{"srgb", 0.f}, {"display-p3", 0.f}, {"prophoto-compat", 1.8f}, {"adobe-rgb-compat", 563.f / 256}, {"linear-srgb", 1.f}}) {
+            QCOMPARE(img::cameraRawGamma(img::IccProfile::builtin(id)), gamma);
+            const int got = applied(id, false)->doc().activeLayer()->pixels.pixel(30, 20).r;
+            QVERIFY2(std::abs(got - expected(gamma)) <= 1, qPrintable(QStringLiteral("%1 : %2, attendu %3").arg(QLatin1String(id)).arg(got).arg(expected(gamma))));
+        }
+        const auto stored = [](Session* s) { return s->doc().activeLayer()->smart->filters.at(0).values.at(0); };
+        Session* pro = applied("prophoto-compat", true);
+        const auto gammaOf = [&](Session* s) {
+            const auto p = img::crDecode(stored(s).substr(2));
+            return p ? p->encodingGamma : -1.f;
+        };
+        QCOMPARE(gammaOf(pro), 1.8f);
+        // Un aller et retour en PSD la garde aussi
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("pro.psd"));
+        QVERIFY(w.writeFile(w.currentCanvas(), path));
+        QTimer question; // « Non-concordance du profil incorporé » : on garde celui du fichier
+        QObject::connect(&question, &QTimer::timeout, &w, [&question] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto* keep = d ? d->findChild<QRadioButton*>(QStringLiteral("open%1").arg(int(img::OpenAction::Preserve))) : nullptr;
+            if (!keep) return;
+            question.stop();
+            keep->setChecked(true);
+            d->accept();
+        });
+        question.start(10);
+        QVERIFY(w.openFile(path));
+        QCOMPARE(gammaOf(w.currentSession()), 1.8f);
+        QVERIFY(stored(applied("srgb", true)).find("encodingGamma") == std::string::npos);
     }
 
     void cameraRawFilter()

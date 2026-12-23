@@ -42,7 +42,8 @@ std::vector<CrField> crFields(CameraRaw& p)
                              {"vignetteRoundness", "PCVR", &p.vignetteRoundness},
                              {"vignetteFeather", "PCVF", &p.vignetteFeather, 0},
                              {"vignetteHighlights", "", &p.vignetteHighlights, 0},
-                             {"shadowTint", "", &p.shadowTint}};
+                             {"shadowTint", "", &p.shadowTint},
+                             {"encodingGamma", "", &p.encodingGamma, 0, 4, true}};
     for (int i = 0; i < 3; ++i) {
         out.push_back({"curveSplit" + std::to_string(i), "PC_" + std::to_string(i + 1), &p.curveSplits[i], 0});
         out.push_back({"calibrationHue" + std::to_string(i), "", &p.calibrationHue[i]});

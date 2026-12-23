@@ -596,7 +596,7 @@ if(IMAGINE_BUILD_TESTS)
     add_executable(measure_gallery EXCLUDE_FROM_ALL tools/measure_gallery.cpp)
     target_link_libraries(measure_gallery PRIVATE imagine_core Qt6::Gui)
     add_executable(ui_test tests/ui_test.cpp)
-    if(IMAGINE_SANITIZE) # un seul fichier très long : optimisé, il demande 10 Go et dix minutes au compilateur
+    if(NOT MSVC) # un seul fichier très long : optimisé, il demande trois minutes au compilateur, dix avec IMAGINE_SANITIZE
         set_source_files_properties(tests/ui_test.cpp PROPERTIES COMPILE_OPTIONS -O0)
     endif()
     target_link_libraries(ui_test PRIVATE imagine_remote Qt6::Test)
