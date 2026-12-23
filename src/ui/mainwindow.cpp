@@ -3010,7 +3010,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (s && !s->mergeVisible())
                  QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible de fusionner les calques visibles : il n'y a pas assez de calques visibles."));
          }}},
-        {QStringLiteral("select.allLayers"), {onSession(&Session::selectAllLayers)}},
+        // Tous les calques : ceux que le panneau Calques liste quand son filtre agit, sur le filtre du document actif
+        // (PhotoCraft #27747) ; le contenu d'un cadre n'a pas de ligne
+        {QStringLiteral("select.allLayers"), {[this] {
+             Session* s = idleSession();
+             if (!s) return;
+             layersPanel_->setSession(s);
+             if (!layersPanel_->filtering()) return s->selectAllLayers();
+             const std::vector<int> listed = layersPanel_->listedLayers();
+             s->selectAllLayers(&listed);
+         }}},
         {QStringLiteral("select.deselectLayers"), {onSession(&Session::deselectLayers)}},
         {QStringLiteral("select.focusArea"), {[this] { focusArea(); }}},
         // Sélection › Convertir en forme (règle de PhotoCraft) : le contour de la sélection, tracé avec une tolérance de

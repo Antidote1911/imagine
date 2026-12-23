@@ -18003,9 +18003,14 @@ private slots:
         panel->nameFilter()->setText(QStringLiteral("CIEL"));
         QCOMPARE(panel->rowCount(), 2);
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) panel->grab().save(out + QStringLiteral("/filtre-calques.png"));
+        // Sélection › Tous les calques ne prend que les calques que le panneau liste (PhotoCraft #27747)
+        w.command(QStringLiteral("select.allLayers"))->trigger();
+        QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{1, 3}));
         // L'interrupteur coupe le filtrage
         panel->findChild<QToolButton*>(QStringLiteral("layerFilterSwitch"))->click();
         QCOMPARE(panel->rowCount(), all);
+        w.command(QStringLiteral("select.allLayers"))->trigger();
+        QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{0, 1, 2, 3}));
         panel->setFilterOn(true);
         QCOMPARE(panel->rowCount(), 2);
         // Mode : Produit
@@ -18081,6 +18086,88 @@ private slots:
         panel->setFilterOn(true);
         QCOMPARE(panel->rowCount(), 1);
         QCOMPARE(panel->findChild<QListWidget*>()->item(0)->text(), QStringLiteral("ciel gris"));
+    }
+
+    // Filtre Sélectionné : un calque créé pendant qu'il agit est listé et l'annulation retire sa ligne (PhotoCraft
+    // #27799) ; annuler la suppression d'un calque listé ramène sa ligne, la rétablir la retire (#27800)
+    void layerFilterSelectedFollows()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(100, 100, false));
+        Session* s = w.currentSession();
+        s->addLayer();
+        s->renameLayer(s->doc().active(), QStringLiteral("Autre"));
+        s->addLayer();
+        s->renameLayer(s->doc().active(), QStringLiteral("Premier"));
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        QTRY_COMPARE(panel->rowCount(), 3);
+        const auto rows = [&] {
+            QApplication::processEvents();
+            QStringList names;
+            for (int i = 0; i < list->count(); ++i) names << list->item(i)->text();
+            return names.join(QLatin1Char(','));
+        };
+        const auto activeName = [&] { return QString::fromStdString(s->doc().layer(s->doc().active()).name); };
+        s->setActiveLayer(2);
+        QApplication::processEvents();
+        w.command(QStringLiteral("select.isolateLayers"))->trigger();
+        QVERIFY(panel->isolating());
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        // Un nouveau calque et une copie : listés au-dessus du calque d'origine et sélectionnés ; l'annulation retire la
+        // ligne, le rétablissement la ramène
+        s->addLayer();
+        const QString made = activeName();
+        QVERIFY(made != QStringLiteral("Premier"));
+        QCOMPARE(rows(), made + QStringLiteral(",Premier"));
+        s->undo();
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        s->redo();
+        QCOMPARE(rows(), made + QStringLiteral(",Premier"));
+        s->undo();
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        s->setActiveLayer(2);
+        QVERIFY(s->duplicateLayer());
+        QCOMPARE(activeName(), QStringLiteral("Premier copie"));
+        QCOMPARE(rows(), QStringLiteral("Premier copie,Premier"));
+        s->undo();
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        // Annuler la suppression d'un calque qui n'était pas listé ne l'ajoute pas
+        s->setActiveLayer(1);
+        s->removeLayer();
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        // Le calque listé supprimé quitte la liste ; annuler le liste et le sélectionne de nouveau, rétablir le retire,
+        // même avec une autre étape entre-temps
+        s->setActiveLayer(2);
+        s->removeLayer();
+        QCOMPARE(rows(), QString());
+        QVERIFY(panel->isolating());
+        s->undo();
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        QCOMPARE(activeName(), QStringLiteral("Premier"));
+        s->redo();
+        QCOMPARE(rows(), QString());
+        s->addLayer(); // sans calque listé, un nouveau calque ne s'ajoute pas
+        QCOMPARE(rows(), QString());
+        s->undo();
+        QCOMPARE(rows(), QString());
+        s->undo();
+        QCOMPARE(rows(), QStringLiteral("Premier"));
+        // Couper le filtre oublie les calques partis
+        s->removeLayer();
+        QCOMPARE(rows(), QString());
+        s->deselectLayers();
+        panel->setFilterOn(false);
+        panel->setFilterOn(true);
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(rows(), QString());
+        s->setUnsaved(false);
     }
 
     // Fenêtre › Disposition : 2, 3, 4 et 6 vues placent six documents comme PhotoCraft les a mesurés (#16884)

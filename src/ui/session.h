@@ -256,7 +256,8 @@ public:
     // Ctrl + clic dans le panneau : ajoute le calque à la sélection ou l'en retire ; Maj + clic : sélectionne
     // tous les calques affichés entre le calque actif et celui-ci (rows : index des lignes du panneau).
     void toggleLayerSelected(int i);
-    void selectAllLayers();
+    // listed : les lignes du panneau Calques quand son filtre agit ; seuls ces calques sont pris
+    void selectAllLayers(const std::vector<int>* listed = nullptr);
     // Sélection › Désélectionner les calques (PhotoCraft) : plus aucun calque actif ni sélectionné ; pas une étape d'historique
     void deselectLayers();
     void setLayerSelection(const std::vector<int>& layers, int active); // ces calques sélectionnés, active actif

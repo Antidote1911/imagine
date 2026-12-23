@@ -1188,12 +1188,19 @@ void Session::reverseLayers()
     commit(tr("Inverser"));
 }
 
-void Session::selectAllLayers()
+void Session::selectAllLayers(const std::vector<int>* listed)
 {
-    // Les calques du niveau supérieur (un groupe sélectionné emporte son contenu), sauf l'arrière-plan
+    // Les calques du niveau supérieur (un groupe sélectionné emporte son contenu), sauf l'arrière-plan ; avec un filtre
+    // du panneau Calques, ceux qu'il liste seulement (PhotoCraft #27747)
     std::vector<int> picked;
-    for (int i = 0; i < doc_.layerCount(); ++i)
-        if (doc_.parentOf(i) < 0 && !doc_.layer(i).background) picked.push_back(i);
+    if (listed) {
+        for (const int i : *listed)
+            if (i >= 0 && i < doc_.layerCount() && !doc_.layer(i).background) picked.push_back(i);
+        std::sort(picked.begin(), picked.end());
+    } else {
+        for (int i = 0; i < doc_.layerCount(); ++i)
+            if (doc_.parentOf(i) < 0 && !doc_.layer(i).background) picked.push_back(i);
+    }
     if (picked.empty()) return;
     const int active = std::find(picked.begin(), picked.end(), doc_.active()) != picked.end() ? doc_.active() : picked.back();
     beforeTargetChange();

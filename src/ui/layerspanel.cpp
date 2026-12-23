@@ -1446,7 +1446,7 @@ bool LayersPanel::passes(int i) const
         return has() == (choice < 9);
     }
     case Filter::Color: return l.color == colorFilter_->currentIndex();
-    case Filter::Selected: return isolated_.contains(l.uid);
+    case Filter::Selected: return isolation_.listed.contains(l.uid);
     case Filter::SmartObject: {
         const auto state = smartState(l, session_);
         static constexpr int button[] = {3, 0, 1, 2, 4}; // incorporé, local, modifié, manquant, bibliothèque
@@ -1500,15 +1500,60 @@ void LayersPanel::toggleIsolate()
 void LayersPanel::captureIsolation()
 {
     if (!session_) return;
-    isolated_.clear();
+    isolation_ = {};
     if (isolating()) {
         const auto& doc = session_->doc();
         for (int i : doc.selectedLayers()) {
             const int frame = img::frameOf(doc, i);
-            isolated_.insert(doc.layer(frame >= 0 ? frame : i).uid);
+            isolation_.listed.insert(doc.layer(frame >= 0 ? frame : i).uid);
         }
+        for (int i = 0; i < doc.layerCount(); ++i) isolation_.known.insert(doc.layer(i).uid);
+        const img::History& h = session_->history();
+        for (int k = 0; k < h.count(); ++k) isolation_.top = std::max(isolation_.top, h.stateId(k));
+        if (h.index() >= 0 && h.index() < h.count()) isolation_.state = h.stateId(h.index());
     }
     emit isolationChanged(isolating());
+}
+
+// Le filtre Sélectionné suit le document (PhotoCraft #27799, #27800). Un calque créé par une modification pendant
+// qu'il agit rejoint les calques listés : une étape d'historique nouvelle l'a fait, et l'annuler le retire. Un calque
+// listé puis supprimé est retenu à part : l'annulation de sa suppression, ou le rétablissement de sa création, le
+// liste de nouveau. L'annulation de la suppression d'un calque qui n'était pas listé ne l'ajoute pas.
+void LayersPanel::followIsolation()
+{
+    const img::Document& doc = session_->doc();
+    const img::History& h = session_->history();
+    Isolation& n = isolation_;
+    const uint64_t state = h.index() >= 0 && h.index() < h.count() ? h.stateId(h.index()) : n.state;
+    QSet<uint64_t> present, fresh;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const uint64_t uid = doc.layer(i).uid;
+        present.insert(uid);
+        if (!n.known.contains(uid)) fresh.insert(uid);
+    }
+    if (state > n.top) {
+        // Avant le tri de ceux qui sont partis : remplacer le seul calque listé garde le filtre, sur le nouveau. Sans
+        // calque listé, rien ne s'ajoute
+        fresh.unite(n.pending);
+        if (!n.listed.isEmpty())
+            for (int i = 0; i < doc.layerCount(); ++i)
+                if (fresh.contains(doc.layer(i).uid)) {
+                    const int frame = img::frameOf(doc, i);
+                    n.listed.insert(doc.layer(frame >= 0 ? frame : i).uid);
+                }
+        n.pending.clear();
+        n.top = state;
+    } else if (state == n.state) {
+        n.pending.unite(fresh); // un geste en cours : son étape n'est pas encore enregistrée
+    } else {
+        n.pending.clear(); // annulation ou rétablissement
+    }
+    n.state = state;
+    n.known = present;
+    const QSet<uint64_t> all = n.listed + n.removed;
+    n.listed.clear();
+    n.removed.clear();
+    for (const uint64_t uid : all) (present.contains(uid) ? n.listed : n.removed).insert(uid);
 }
 
 int LayersPanel::rowCount() const
@@ -1897,7 +1942,7 @@ void LayersPanel::setSession(Session* session)
     if (session_ == session) return;
     if (session_) {
         clearDropPreview();
-        filterStates_[session_] = {filterState(), isolated_};
+        filterStates_[session_] = {filterState(), isolation_};
         disconnect(session_, nullptr, this, nullptr);
     }
     // Rétablir les commandes sans reprendre la sélection du nouvel onglet.
@@ -1905,7 +1950,7 @@ void LayersPanel::setSession(Session* session)
     list_->clear(); // deux documents peuvent avoir les mêmes identifiants de calques
     const auto state = filterStates_.value(session);
     if (session) setFilterState(state.criteria);
-    isolated_ = state.isolated;
+    isolation_ = state.isolation;
     session_ = session;
     if (session_) {
         // list_ : ce lien survit au changement de document
@@ -1934,12 +1979,8 @@ void LayersPanel::rebuild()
     }
 
     img::Document& doc = session_->doc();
+    if (isolating()) followIsolation();
     const std::vector<int> layers = visibleLayers();
-    if (isolating() && layers.size() < static_cast<size_t>(isolated_.size())) {
-        // Un calque supprimé quitte la liste, même si une annulation le rétablit ensuite.
-        isolated_.clear();
-        for (int i : layers) isolated_.insert(doc.layer(i).uid);
-    }
     // L’appui qui sélectionne un calque déclenche déjà layersChanged. Effacer la liste à ce moment
     // invalide l’index pressé de Qt avant le premier mouvement et empêche le glisser de démarrer.
     // Garder les lignes de même identité, y compris les sous-lignes des effets et des filtres.

@@ -85,6 +85,7 @@ public:
     Filter filter() const;
     void setFilterOn(bool on);
     bool filtering() const; // un filtre agit sur la liste
+    std::vector<int> listedLayers() const { return visibleLayers(); } // les calques qui ont une ligne, du haut vers le bas
     void deselectHidden(); // après un changement du filtre dans la barre
     void findLayers();      // Sélection › Rechercher les calques : filtre Nom, le champ prend la saisie
     void toggleIsolate();   // Sélection › Isoler les calques : activer ou couper le filtre Sélectionné
@@ -173,9 +174,17 @@ private:
     void smartFilterMenu(int layer, int code, QPoint globalPos); // clic droit sur une ligne de filtre dynamique
     QVariantList filterState() const; // chaque document garde son filtre (PhotoCraft #11554)
     void setFilterState(const QVariantList& state); // vide : Type, rien d'activé
+    // Ce que le filtre Sélectionné retient d'un document
+    struct Isolation {
+        QSet<uint64_t> listed;  // identifiants des calques choisis à l'activation du filtre, et de ceux créés depuis
+        QSet<uint64_t> removed; // ceux que le document n'a plus : une annulation qui en ramène un le liste de nouveau
+        QSet<uint64_t> known;   // les calques du document à la dernière lecture
+        QSet<uint64_t> pending; // apparus sans nouvelle étape d'historique (geste en cours)
+        uint64_t top = 0, state = 0; // la plus récente étape d'historique vue, et l'étape courante d'alors
+    };
     struct SessionFilter {
         QVariantList criteria;
-        QSet<uint64_t> isolated;
+        Isolation isolation;
     };
     QHash<const QObject*, SessionFilter> filterStates_;
     QSet<uint64_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
@@ -196,5 +205,6 @@ private:
     bool clipThumbnails_ = false;
     bool filterOn_ = true;
     void captureIsolation();
-    QSet<uint64_t> isolated_; // identifiants des calques choisis à l'activation du filtre
+    void followIsolation(); // les calques créés ou revenus depuis la dernière lecture
+    Isolation isolation_;
 };
