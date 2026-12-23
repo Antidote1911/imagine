@@ -7490,7 +7490,7 @@ private slots:
         for (int i = 0; i < 5 && more->isEnabled(); ++i) more->click();
         QVERIFY(pen->mapTo(art, pen->rect().topRight()).x() < more->x());
         w.resize(1200, 800);
-        for (const auto& [tool, shown] : std::initializer_list<std::pair<Tool, int>>{{Tool::Brush, 1}, {Tool::Pencil, 1}, {Tool::Eraser, 0}, {Tool::CloneStamp, 0},
+        for (const auto& [tool, shown] : std::initializer_list<std::pair<Tool, int>>{{Tool::Brush, 1}, {Tool::Pencil, 1}, {Tool::Eraser, 1}, {Tool::CloneStamp, 0},
                                                                                       {Tool::Healing, 1}, {Tool::HistoryBrush, 1}, {Tool::ArtHistoryBrush, 1}, {Tool::Blur, 0},
                                                                                       {Tool::Sharpen, 1}, {Tool::Smudge, 1}, {Tool::Dodge, 1}, {Tool::Burn, 1}, {Tool::Sponge, 1},
                                                                                       {Tool::ColorReplacement, 1}, {Tool::BackgroundEraser, 1}, {Tool::QuickSelection, 1}}) {
@@ -12818,6 +12818,30 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({10, 10}).toPoint());
         QCOMPARE(s->doc().active(), top);
         QVERIFY(s->doc().layer(group).expanded);
+    }
+
+    // Détruite sans avoir été fermée, la fenêtre cache ses vues tant qu'elle existe encore : leurs signaux arrivent chez elle
+    void windowDestroyedWhileShown()
+    {
+        auto* w = new MainWindow;
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        CanvasWidget* c = w->newDocument(100, 60, true);
+        QTRY_VERIFY(c->isVisible());
+        struct Watch : QObject {
+            QObject* window = nullptr;
+            QByteArray seen;
+            bool eventFilter(QObject*, QEvent* e) override
+            {
+                if (e->type() == QEvent::Hide && seen.isEmpty()) seen = window->metaObject()->className();
+                return false;
+            }
+        } watch;
+        watch.window = w;
+        c->installEventFilter(&watch);
+        c->session()->setUnsaved(false);
+        delete w;
+        QCOMPARE(watch.seen, QByteArray("MainWindow"));
     }
 
     // Avec une sélection, la boîte et les contrôles de Déplacement sont la sélection, pas les pixels qu'elle contient ; une étape

@@ -688,7 +688,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
             angle->setEnabled(!on);
             angle->findChild<QLineEdit*>()->setVisible(!on);
         };
-        connect(page.eraserMode, &QComboBox::currentIndexChanged, angle, [block] { QTimer::singleShot(0, block); });
+        connect(page.eraserMode, &QComboBox::currentIndexChanged, angle, [angle, block] { QTimer::singleShot(0, angle, block); }); // apply() lit d'abord le mode ; angle : rien après la fenêtre
         styleSyncs_.push_back(block);
     }
     if (eraser) l->addWidget(page.eraseHistory = new QCheckBox(tr("Effacer de l'historique")));

@@ -635,7 +635,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     currentChanged();
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    hide(); // cachées plus tard, par ~QWidget, les vues préviendraient une fenêtre déjà détruite
+}
 
 void MainWindow::createHome()
 {
@@ -17060,7 +17063,7 @@ void MainWindow::addContextItems(QMenu& menu, const std::vector<ContextItem>& it
         }
         std::function<void()> run = it.run ? it.run : cmd ? std::function<void()>([cmd] { cmd->trigger(); }) : std::function<void()>();
         // Lancée une fois le menu fermé : elle peut ouvrir sa propre boîte de dialogue
-        if (run) connect(a, &QAction::triggered, this, [run] { QTimer::singleShot(0, run); });
+        if (run) connect(a, &QAction::triggered, this, [this, run] { QTimer::singleShot(0, this, run); });
     }
 }
 
