@@ -907,3 +907,4 @@ Window	Home		window.home
 -Tools	Mixer Brush Auto-Load		brush.mixer.autoLoad
 -Tools	Mixer Brush Auto-Clean		brush.mixer.autoClean
 -Tools	Mixer Brush Sample All Layers		brush.mixer.sampleAllLayers
+-Layer	Remove Background		layer.removeBackground

@@ -907,3 +907,4 @@
 {"-Outils", "Pinceau mélangeur : charger après chaque trait", "", "brush.mixer.autoLoad", "-Tools", "Mixer Brush Auto-Load"},
 {"-Outils", "Pinceau mélangeur : nettoyer après chaque trait", "", "brush.mixer.autoClean", "-Tools", "Mixer Brush Auto-Clean"},
 {"-Outils", "Pinceau mélangeur : échantillonner tous les calques", "", "brush.mixer.sampleAllLayers", "-Tools", "Mixer Brush Sample All Layers"},
+{"-Calque", "Supprimer l'arrière-plan", "", "layer.removeBackground", "-Layer", "Remove Background"},

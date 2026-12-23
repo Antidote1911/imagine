@@ -1072,8 +1072,10 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
     std::vector<std::pair<QPointer<QAction>, bool>> availability;
     for (const Quick& q : actions)
         if (QAction* a = commands_ ? commands_(QLatin1String(q.id)) : nullptr) {
+            const bool removes = QLatin1String(q.id) == QLatin1String("layer.removeBackground");
             availability.emplace_back(a, a->isEnabled());
-            if (!a->isEnabled()) continue;
+            // Pas proposé sous le Tout verrouiller du calque lui-même ; celui de son groupe le laisse (PhotoCraft #23448)
+            if (!a->isEnabled() || (removes && (l.locks & img::LockAll))) continue;
             if (!quick) {
                 quick = new QuickActions;
                 section(v, tr("Actions rapides"))->addWidget(quick);
@@ -1082,8 +1084,8 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         }
     // Pendant un glissement, conserver les widgets, le focus et le défilement tant que les sections restent identiques.
     if (const auto page = layerPage(*s); page != LayerPage::Other && target_.components.empty() && !target_.page) {
-        refreshLayer_ = [this, page, empty = b.empty(), extent = d.bounds(), dpi = d.resolution, availability = std::move(availability)] {
-            if (layerPage(*session_) != page) return false;
+        refreshLayer_ = [this, page, lockAll = l.locks & img::LockAll, empty = b.empty(), extent = d.bounds(), dpi = d.resolution, availability = std::move(availability)] {
+            if (layerPage(*session_) != page || (session_->doc().activeLayer()->locks & img::LockAll) != lockAll) return false;
             if (unit_ != 0 && (session_->doc().bounds() != extent || session_->doc().resolution != dpi)) return false;
             for (const auto& [action, enabled] : availability)
                 if (!action || action->isEnabled() != enabled) return false;

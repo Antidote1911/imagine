@@ -2924,6 +2924,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              QApplication::restoreOverrideCursor();
              if (!found) QMessageBox::information(this, tr("Imagine"), tr("Aucun objet n'a été trouvé dans le calque."));
          }}},
+        // Sans ligne de menu : barre des tâches et Actions rapides de Propriétés
+        {QStringLiteral("layer.removeBackground"), {[this] {
+             Session* s = idleSession();
+             if (!s) return;
+             QApplication::setOverrideCursor(Qt::WaitCursor);
+             const bool found = s->removeBackground();
+             QApplication::restoreOverrideCursor();
+             if (!found) statusBar()->showMessage(tr("Aucun sujet trouvé."), 5000);
+         }}},
         // Calque › Filtre dynamique (smartfilters.cpp) : sur l'objet dynamique actif, le filtre du haut pour les options
         {QStringLiteral("layer.smartFilter.disableSmartFilters"), {[this] {
              if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->smart)
@@ -10555,10 +10564,11 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             b->addCommand(cmd("file.placeEmbedded"), "image", tr("Ajouter depuis l'appareil"), true);
         } else {
             const bool indexed = c->session()->doc().color.format.mode == img::ColorMode::Indexed;
-            // Supprimer l'arrière-plan passe par l'IA de Photoshop : présent et grisé
+            // Supprimer l'arrière-plan reste actif sur un calque verrouillé (PhotoCraft #23448)
             QToolButton* remove = b->addText(tr("Supprimer l'arrière-plan"), QStringLiteral("imageTaskBarRemoveBackground"), "scissors");
-            remove->setEnabled(false);
-            // En couleurs indexées, Sélectionner le sujet et Transformation manuelle sont grisés ; sur l'arrière-plan aussi
+            remove->setEnabled(!indexed && c->session()->canRemoveBackground());
+            connect(remove, &QToolButton::clicked, commands_[QStringLiteral("layer.removeBackground")], &QAction::trigger);
+            // En couleurs indexées, lui, Sélectionner le sujet et Transformation manuelle sont grisés ; sur l'arrière-plan aussi
             // Transformation manuelle
             b->addCommand(indexed ? nullptr : cmd("select.subject"), "user", tr("Sélectionner le sujet"));
             b->addCommand(indexed || c->session()->activeIsBackground() ? nullptr : cmd("edit.freeTransform"), "move-diagonal", tr("Transformation manuelle"));
@@ -13660,6 +13670,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
         commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill ||
             (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
+        commands_[QStringLiteral("layer.removeBackground")]->setEnabled(s && s->canRemoveBackground());
         commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->allLocks() & img::LockAll));
         {
             // Calque › Filtre dynamique : les libellés suivent l'état, comme dans Photoshop

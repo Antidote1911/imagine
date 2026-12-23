@@ -3160,6 +3160,84 @@ bool Session::selectSubject(bool allLayers)
     return true;
 }
 
+bool Session::canRemoveBackground() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->hasPixels() && !l->text && !l->shape && !l->artboard;
+}
+
+// Supprimer l'arrière-plan (PhotoCraft, cutout_cmds.rs) : Sujet dans les pixels du calque seul, bord légèrement amélioré, puis
+// masque de fusion, en une étape. Les pixels et les verrous restent : même Tout verrouiller ne l'empêche pas (#23448)
+bool Session::removeBackground()
+{
+    if (!canRemoveBackground()) return false;
+    beforeTargetChange();
+    img::Layer layer = *doc_.activeLayer();
+    if (layer.smart && img::contentBounds(layer).empty()) img::renderSmartObject(layer); // son rendu fait partie de l'étape
+    const img::Rect canvas = doc_.bounds(), content = img::contentBounds(layer).intersected(canvas);
+    if (content.empty()) return false;
+    // Le sujet se cherche dans l'étendue du calque : une photo plus petite que l'image serait sinon elle-même le sujet (#8235)
+    const auto within = [&](img::Rect area) -> img::QuickSampler {
+        return [&layer, area](img::Rect r, std::vector<std::array<float, 4>>& out) {
+            std::vector<uint8_t> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+            layer.pixels.readRect(r.translated(area.x - layer.x, area.y - layer.y), px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+            out.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+            for (size_t i = 0; i < out.size(); ++i) {
+                const uint8_t* p = &px[i * 4];
+                const float a = p[3] / 255.0f;
+                for (int c = 0; c < 3; ++c) out[i][static_cast<size_t>(c)] = p[3] ? std::min(1.0f, p[c] / 255.0f / a) : 0.0f;
+                out[i][3] = a;
+            }
+        };
+    };
+    const img::Rect area = layer.background ? canvas : content;
+    const img::QuickSampler sampler = within(area);
+    img::QuickRegion found;
+    if (auto region = img::selectSubject(sampler, area.w, area.h)) {
+        constexpr img::RefineParams kEdge{.radius = 2, .smartRadius = true, .smooth = 10, .feather = 0.5f, .contrast = 10, .shiftEdge = 0};
+        const img::Mask edge = img::refineMask(sampler, regionMask(*region, area.w, area.h), kEdge);
+        if (edge.empty()) return false;
+        found.bounds = area;
+        found.coverage.resize(static_cast<size_t>(area.w) * static_cast<size_t>(area.h));
+        for (int y = 0; y < area.h; ++y) edge.readRow(y, 0, area.w, &found.coverage[static_cast<size_t>(y) * static_cast<size_t>(area.w)]);
+    } else {
+        // Un objet uni et opaque qui remplit son étendue n'a plus de fond autour de lui : la transparence du reste de l'image en
+        // est un. S'il s'y trouve, le masque garde son bord exact (#19672) ; une photo opaque, elle, reste refusée (#20460)
+        if (area == canvas) return false;
+        std::vector<std::array<float, 4>> row;
+        std::optional<std::array<float, 4>> first;
+        for (int y = 0; y < area.h; ++y) {
+            sampler({0, y, area.w, 1}, row);
+            if (!first) first = row.front();
+            for (const auto& p : row)
+                for (size_t c = 0; c < 4; ++c)
+                    if (c == 3 ? p[3] < 1 : std::abs(p[c] - (*first)[c]) > 1.5f / 255) return false;
+        }
+        const auto wide = img::selectSubject(within(canvas), canvas.w, canvas.h);
+        if (!wide) return false;
+        const img::Mask seen = regionMask(*wide, canvas.w, canvas.h);
+        bool touches = false;
+        for (int y = area.y; y < area.bottom() && !touches; ++y)
+            for (int x = area.x; x < area.right() && !touches; ++x) touches = seen.at(x, y) >= 128;
+        if (!touches) return false;
+        found.bounds = area;
+        found.coverage.assign(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 255);
+    }
+    unlockBackground(layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+    layer.mask = img::maskFromSelection(regionMask(found, canvas.w, canvas.h), true);
+    *doc_.activeLayer() = std::move(layer);
+    if (doc_.hasSelection()) {
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
+    editingMask_ = true; // le nouveau masque devient la cible (#19673)
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Supprimer l'arrière-plan"));
+    return true;
+}
+
 // Calque › Masquer tous les objets (règle de PhotoCraft) : les objets trouvés dans le calque (l'image fusionnée pour
 // un calque sans pixels) deviennent son masque de fusion, qui remplace l'ancien
 bool Session::maskAllObjects()

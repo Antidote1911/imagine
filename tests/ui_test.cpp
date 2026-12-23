@@ -38731,6 +38731,84 @@ private slots:
         QVERIFY(!canvas->quickMaskControlsRect());
     }
 
+    // Supprimer l'arrière-plan : un masque d'après le sujet, en une étape, les pixels et les verrous gardés (PhotoCraft #23448)
+    void removeBackground()
+    {
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 150, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        QAction* command = w.command(QStringLiteral("layer.removeBackground"));
+        QVERIFY(command && command->isEnabled());
+        const auto barButton = [&] { return w.taskBar()->findChild<QToolButton*>(QStringLiteral("imageTaskBarRemoveBackground")); };
+        const auto offered = [&] { // Actions rapides de Propriétés
+            return w.propertiesPanel()->findChild<QPushButton*>(QStringLiteral("layer.removeBackground")) != nullptr;
+        };
+        // Uni : aucun sujet, rien ne change
+        int step = s->history().index();
+        command->trigger();
+        QVERIFY(s->history().index() == step && !d.activeLayer()->mask && d.activeLayer()->background);
+        // L'arrière-plan devient un calque ordinaire ; la sélection s'en va et le masque devient la cible
+        d.activeLayer()->pixels.fillRect({50, 40, 80, 70}, {220, 30, 20, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        s->combineSelection(img::Mask::rect(200, 150, {5, 5, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        step = s->history().index();
+        command->trigger();
+        const auto masked = [&](int x, int y) { return d.activeLayer()->mask ? int(d.activeLayer()->mask->value(x, y)) : -1; };
+        QCOMPARE(s->history().index(), step + 1);
+        QVERIFY(!d.activeLayer()->background && !d.hasSelection() && s->editingMask());
+        QVERIFY(masked(90, 75) > 200 && masked(10, 10) < 50 && masked(190, 140) < 50);
+        QCOMPARE(d.activeLayer()->pixelAt(10, 10).a, 255);
+        s->undo();
+        QVERIFY(!d.activeLayer()->mask && d.activeLayer()->background && d.hasSelection());
+        s->deselect();
+
+        // Un objet uni sur un calque transparent : son bord exact ; un verrou, le sien ou celui du groupe, n'y change rien
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({50, 40, 80, 70}, {220, 30, 20, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        const auto masksAndKeeps = [&](const char* name) {
+            const uint8_t locks = d.activeLayer()->locks;
+            const int before = s->history().index();
+            QVERIFY2(command->isEnabled(), name);
+            QTRY_VERIFY2(barButton() && barButton()->isEnabled(), name);
+            barButton()->click();
+            QVERIFY2(s->history().index() == before + 1, name);
+            QVERIFY2(masked(50, 40) == 255 && masked(129, 109) == 255 && masked(49, 40) == 0 && masked(130, 109) == 0, name);
+            QCOMPARE(d.activeLayer()->locks, locks);
+            QCOMPARE(d.activeLayer()->pixelAt(90, 75).a, 255);
+            s->undo();
+            QVERIFY2(!d.activeLayer()->mask, name);
+        };
+        masksAndKeeps("libre");
+        QVERIFY(offered());
+        s->setSelectedLocks(img::LockAll | img::LockPixels, img::LockPixels);
+        masksAndKeeps("pixels");
+        QVERIFY(offered());
+        s->setSelectedLocks(img::LockAll | img::LockPixels, img::LockAll);
+        masksAndKeeps("tout");
+        QTRY_VERIFY(!offered());
+        s->setSelectedLocks(img::LockAll | img::LockPixels, 0);
+        QTRY_VERIFY(offered());
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        s->setSelectedLocks(img::LockAll | img::LockPixels, img::LockAll);
+        masksAndKeeps("objet dynamique");
+        s->setSelectedLocks(img::LockAll | img::LockPixels, 0);
+        const int object = d.active();
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe 1")));
+        QVERIFY(!command->isEnabled()); // un groupe
+        s->setSelectedLocks(img::LockAll | img::LockPixels, img::LockAll);
+        s->setActiveLayer(object);
+        QVERIFY(d.activeLayer()->allLocks() & img::LockAll);
+        masksAndKeeps("groupe");
+        s->setUnsaved(false);
+    }
+
     void contextTaskBars()
     {
         QSettings().remove(QStringLiteral("taskBar"));
@@ -38751,7 +38829,7 @@ private slots:
         const QRectF image(canvas->fromDoc({0, 0}), canvas->fromDoc({300, 200}));
         QVERIFY(std::abs(w.taskBar()->geometry().center().x() - image.center().x()) <= 2);
         QVERIFY(w.taskBar()->geometry().top() >= image.bottom() + 8);
-        QVERIFY(button(QStringLiteral("Supprimer l'arrière-plan")) && !button(QStringLiteral("Supprimer l'arrière-plan"))->isEnabled());
+        QVERIFY(button(QStringLiteral("Supprimer l'arrière-plan")) && button(QStringLiteral("Supprimer l'arrière-plan"))->isEnabled());
         QVERIFY(button(QStringLiteral("Sélectionner le sujet")));
         QVERIFY(!button(QStringLiteral("Transformation manuelle"))->isEnabled());
         auto* more = w.taskBar()->findChild<QMenu*>(QStringLiteral("imageTaskBarMenu"));

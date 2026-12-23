@@ -928,6 +928,8 @@ public:
     bool objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract, bool hardEdge = true);
     bool objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge = true, const img::QuickRegion* preview = nullptr);
     bool selectSubject(bool allLayers); // Sélection › Sujet
+    bool canRemoveBackground() const;   // un calque de pixels ou un objet dynamique, verrouillé ou non
+    bool removeBackground();            // faux : aucun sujet trouvé
     // Sélection › Sélectionner et masquer… (règles de PhotoCraft, select.refineEdge). La sélection de départ est la
     // sélection, sinon le masque de fusion du calque actif (targetMask : le masque d'abord) ; les retouches de l'espace
     // de travail s'y appliquent dans l'ordre, puis le contour est amélioré et le résultat va vers la sortie choisie
