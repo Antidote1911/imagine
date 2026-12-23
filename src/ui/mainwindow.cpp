@@ -2060,6 +2060,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("type.orientation.vertical"), {[this] { setTextVertical(true); }}},
         {QStringLiteral("type.createWorkPath"), {[this] {
              Session* s = idleSession();
+             // Un masque de texte en cours de saisie donne le tracé de ses lettres et reste ouvert (PhotoCraft #28145)
+             if (const CanvasWidget* c = currentCanvas(); s && c && c->isTypingMask()) {
+                 s->workPathFromPath(textOutline(*c->editedContent()), tr("Créer un tracé de travail"), true);
+                 return;
+             }
              const std::vector<int> layers = s ? textCommandLayers() : std::vector<int>();
              if (layers.size() == 1) s->workPathFromPath(textOutline(*s->doc().layer(layers.front()).text), tr("Créer un tracé de travail"), true);
          }}},
@@ -4566,7 +4571,7 @@ void MainWindow::createMenus()
                 }
             } end{announced ? actionsPanel_ : nullptr};
             CanvasWidget* c = currentCanvas();
-            if (c && c->isEditingText() && !id_keeps_text) {
+            if (c && c->isEditingText() && !id_keeps_text && !(id == QLatin1String("type.createWorkPath") && c->isTypingMask())) {
                 // Comme dans Photoshop, une commande valide le texte en cours ; Annuler et Rétablir en reprennent les pas
                 if (undo || redo) {
                     if (undo) c->textUndo();
@@ -13786,7 +13791,7 @@ void MainWindow::updateActions()
         const auto free = [this](const std::vector<int>& layers, bool ownOnly = false) { return !layers.empty() && !textsLocked(layers, ownOnly); };
         commands_[QStringLiteral("type.rasterizeTypeLayer")]->setEnabled(free(texts, true));
         commands_[QStringLiteral("type.convertToShape")]->setEnabled(free(texts));
-        commands_[QStringLiteral("type.createWorkPath")]->setEnabled(texts.size() == 1);
+        commands_[QStringLiteral("type.createWorkPath")]->setEnabled(texts.size() == 1 || (currentCanvas() && currentCanvas()->isTypingMask()));
         // Sur un tracé ou dans une forme, il faut d'abord libérer le texte (PhotoCraft)
         commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(free(textsToConvert(TextConversion::Paragraph)));
         commands_[QStringLiteral("type.convertToPointText")]->setEnabled(free(textsToConvert(TextConversion::Point)));

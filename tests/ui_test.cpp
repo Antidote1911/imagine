@@ -42270,6 +42270,54 @@ private slots:
             QVERIFY(all.indexOf(top) > all.indexOf(f));
         }
     }
+
+    // Créer un tracé de travail pendant la saisie : elle est validée et le tracé montré ; un calque neuf resté vide n'en donne
+    // pas, et un masque de texte reste en saisie (PhotoCraft #28145)
+    void workPathWhileTyping()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 160, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        QAction* make = w.command(QStringLiteral("type.createWorkPath"));
+        w.setTool(Tool::Type);
+        const auto click = [&](double x, double y) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({x, y}).toPoint()); };
+        click(30, 60);
+        QVERIFY(canvas->isEditingText());
+        QTest::keyClicks(canvas, QStringLiteral("HI"));
+        QTRY_VERIFY(make->isEnabled());
+        make->trigger();
+        QVERIFY(!canvas->isEditingText());
+        QVERIFY(d.activeLayer()->text && d.activeLayer()->text->text == "HI");
+        QVERIFY(s->pathAt(s->activePath()) && s->pathAt(s->activePath())->subpaths.size() == 2);
+        // Un nouveau calque sans caractère : ni tracé, ni celui du voisin
+        s->undo();
+        QVERIFY(!s->pathAt(s->activePath()));
+        const int layers = d.layerCount();
+        click(30, 140);
+        QVERIFY(canvas->isEditingText());
+        QTest::keyClick(canvas, Qt::Key_Backspace); // le texte de substitution, sélectionné
+        make->trigger();
+        QVERIFY(!canvas->isEditingText());
+        QCOMPARE(d.layerCount(), layers);
+        QVERIFY(!s->pathAt(s->activePath()));
+        // Masque de texte : le tracé des lettres, et la saisie continue
+        s->setActiveLayer(0); // aucun calque de texte choisi
+        w.setTool(Tool::HorizontalTypeMask);
+        click(30, 60);
+        QTest::keyClicks(canvas, QStringLiteral("HIH"));
+        QVERIFY(canvas->isTypingMask());
+        QTRY_VERIFY(make->isEnabled());
+        make->trigger();
+        QVERIFY(canvas->isTypingMask());
+        QVERIFY(s->pathAt(s->activePath()) && s->pathAt(s->activePath())->subpaths.size() == 3);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+    }
+
     // Pinceau de réglage : les réglages que le mode de l'image n'a pas sont grisés (relevés de PhotoCraft)
     void adjustmentBrushModes()
     {
