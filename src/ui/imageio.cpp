@@ -15,6 +15,7 @@
 #include "core/tifflayers.h"
 #include "core/parallel.h"
 #include "core/rastercodecs.h"
+#include "core/xcf.h"
 #include "session.h"
 
 #include <QBuffer>
@@ -25,7 +26,9 @@
 #include <QImageReader>
 #include <QtEndian>
 #include <QImageWriter>
+#include <QXmlStreamReader>
 
+#include <atomic>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -35,6 +38,8 @@
 namespace imageio {
 
 namespace {
+std::atomic<int> ownFilesOnly{0};
+
 QString tr(const char* s) { return QCoreApplication::translate("MainWindow", s); }
 
 std::vector<uint8_t> bytesOf(const QByteArray& b) { return {b.begin(), b.end()}; }
@@ -286,6 +291,34 @@ bool readDds(const std::vector<uint8_t>& data, img::Document& doc, QString& erro
 constexpr const char* kRasterSuffixes[] = {"iff", "lbm", "ilbm", "dds", "dcm", "dicom", "dc3", "dic", "dpx", "cin", "fits", "fit", "fts", "pcx",
                                            "pbm", "pgm", "ppm", "pnm", "pam", "pfm", "qoi", "tga", "icb", "vda", "vst"};
 
+OwnFilesOnly::OwnFilesOnly() { ++ownFilesOnly; }
+OwnFilesOnly::~OwnFilesOnly() { --ownFilesOnly; }
+
+bool svgRefused(const QByteArray& bytes)
+{
+    if (ownFilesOnly == 0) return false;
+    QByteArray text = bytes;
+    if (bytes.startsWith("\x1f\x8b")) { // .svgz
+        std::vector<uint8_t> out;
+        std::string why;
+        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return true;
+        text = arrayOf(out);
+    }
+    // Le même lecteur XML que celui de Qt SVG : il s'arrête à la même erreur
+    QXmlStreamReader xml(text);
+    while (!xml.atEnd()) {
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::ProcessingInstruction && xml.processingInstructionTarget() == QLatin1String("xml-stylesheet")) return true;
+        if (token != QXmlStreamReader::StartElement || xml.name() != QLatin1String("image")) continue;
+        for (const QXmlStreamAttribute& a : xml.attributes()) {
+            const auto name = a.qualifiedName();
+            if (name.mid(name.lastIndexOf(u':') + 1) != QLatin1String("href")) continue;
+            if (const QStringView v = a.value(); !v.isEmpty() && !(v.startsWith(QLatin1String("data:")) && v.contains(QLatin1String("base64,")))) return true;
+        }
+    }
+    return false;
+}
+
 QStringList readableSuffixes()
 {
     QStringList out;
@@ -397,6 +430,10 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         }
     }
 
+    if (svgRefused(data)) {
+        error = tr("ce SVG montre un autre fichier : il ne s'ouvre pas pendant un pilotage externe");
+        return false;
+    }
     QBuffer buffer;
     buffer.setData(withOnePlane(data));
     buffer.open(QIODevice::ReadOnly);

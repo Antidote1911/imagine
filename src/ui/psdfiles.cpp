@@ -56,6 +56,7 @@ std::optional<img::Document> openContents(const std::string&, const std::vector<
         return std::move(r.doc);
     }
     QByteArray data = QByteArray::fromRawData(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+    if (imageio::svgRefused(data)) return std::nullopt;
     QBuffer buffer(&data);
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer);

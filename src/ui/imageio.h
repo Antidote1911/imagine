@@ -25,6 +25,16 @@ QStringList writableSuffixes();
 // pixels (Préférences › Ignorer les métadonnées de rotation) ; les autres formats sont toujours redressés (PhotoCraft)
 bool read(const QString& path, const QByteArray& format, img::Document& doc, QString& error, QImage* shown = nullptr, QStringList* warnings = nullptr, bool asStored = false);
 
+// Un SVG peut montrer une image du disque par son chemin, et Qt la lit. Pendant un pilotage externe (src/remote), aucun fichier
+// hors des dossiers accordés : un tel SVG est refusé, aussi dans un autre document (un objet dynamique, un calque)
+class OwnFilesOnly {
+public:
+    OwnFilesOnly();
+    ~OwnFilesOnly();
+    Q_DISABLE_COPY(OwnFilesOnly)
+};
+bool svgRefused(const QByteArray& bytes); // vrai seulement pendant ce temps, pour un SVG qui sort de lui-même
+
 // Options JPEG : Options de format (PhotoCraft JpegFormat)
 enum class JpegFormat { Baseline, Optimized, Progressive }; // Standard de la ligne de base, Ligne de base optimisée, Progressif
 struct WriteOptions {

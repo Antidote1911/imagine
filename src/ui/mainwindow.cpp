@@ -5972,7 +5972,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     // Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document garde la session de la première
     if (!qobject_cast<CanvasWidget*>(session->parent())) {
         session->setParent(canvas);
-        watchLinks(session);
+        if (!property("linksNotWatched").toBool()) watchLinks(session); // le pilotage sans écran ne lit que ses dossiers (src/remote)
         logHistory(QString::fromStdString(session->history().label(0)), true);
         connect(session, &Session::committed, this, [this](const QString& label) { logHistory(label); });
     }
@@ -7617,7 +7617,7 @@ static QImage clipboardImage(const QMimeData* data)
         if (const QImage image = QApplication::clipboard()->image(); !image.isNull()) return image;
     const auto drawn = [](const QByteArray& svg) -> QImage {
         QSvgRenderer renderer;
-        if (svg.isEmpty() || svg.size() > kMaxClipboardSvg || !renderer.load(svg)) return {};
+        if (svg.isEmpty() || svg.size() > kMaxClipboardSvg || imageio::svgRefused(svg) || !renderer.load(svg)) return {};
         const QSize size = renderer.defaultSize();
         if (size.width() < 1 || size.height() < 1 || size.width() > 30000 || size.height() > 30000 || qint64(size.width()) * size.height() > 300'000'000) return {};
         QImage image(size, QImage::Format_RGBA8888_Premultiplied);

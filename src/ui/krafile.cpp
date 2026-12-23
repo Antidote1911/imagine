@@ -1,5 +1,7 @@
 #include "krafile.h"
 
+#include "imageio.h"
+
 #include "orafile.h"
 
 #include "core/imagefile.h"
@@ -471,7 +473,8 @@ bool preview(const img::ZipReader& zip, img::Document& doc, const QString& why, 
         error = tr("document Krita invalide : %1, et l'image fusionnée manque").arg(why);
         return false;
     }
-    QImage image = QImage::fromData(QByteArray(reinterpret_cast<const char*>(png->data()), static_cast<qsizetype>(png->size())));
+    const QByteArray bytes(reinterpret_cast<const char*>(png->data()), static_cast<qsizetype>(png->size()));
+    QImage image = imageio::svgRefused(bytes) ? QImage() : QImage::fromData(bytes);
     if (image.isNull()) {
         error = tr("document Krita invalide : %1, et l'image fusionnée est illisible").arg(why);
         return false;

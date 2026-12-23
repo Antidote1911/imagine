@@ -1,5 +1,7 @@
 #include "orafile.h"
 
+#include "imageio.h"
+
 #include "core/color.h"
 #include "core/colormanage.h"
 #include "core/nativepixels.h"
@@ -204,6 +206,10 @@ struct Reader {
             return -1;
         }
         QByteArray bytes(reinterpret_cast<const char*>(data->data()), static_cast<qsizetype>(data->size()));
+        if (imageio::svgRefused(bytes)) {
+            error = tr("%1 : image refusée, elle montre un autre fichier").arg(src);
+            return -2;
+        }
         QBuffer buffer(&bytes);
         buffer.open(QIODevice::ReadOnly);
         QImageReader reader(&buffer);
