@@ -7716,9 +7716,14 @@ private slots:
         QTest::mouseClick(c, Qt::LeftButton, Qt::ControlModifier, at(100, 100));
         QVERIFY(c->pathSelection().count({0, 1}));
         const QPoint end = at(180, 100);
-        QMouseEvent move(QEvent::MouseMove, end, c->mapToGlobal(end), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-        QApplication::sendEvent(c, &move);
-        QCOMPARE(c->cursor().shape(), Qt::BitmapCursor);
+        QEnterEvent enter(end, end, c->mapToGlobal(end));
+        QApplication::sendEvent(c, &enter);
+        QTest::keyRelease(c, Qt::Key_Control, Qt::NoModifier); // Ctrl du clic
+        QTest::mouseMove(c, end - QPoint(30, 30));
+        const auto nib = [&](bool resumes) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::FreeformPen).icon), {2.2, 21.8}, c->devicePixelRatioF(), resumes); };
+        QCOMPARE(c->cursor(), nib(false));
+        QTest::mouseMove(c, end);
+        QCOMPARE(c->cursor(), nib(true));
         drag(at(180, 100), at(270, 50));
         QCOMPARE(s->history().index(), before + 1);
         QCOMPARE(path().subpaths.size(), size_t(1));
@@ -41587,7 +41592,7 @@ private slots:
             row(1, Qt::ControlModifier);
             QCOMPARE(img::atn::op(steps.back().values)->v[1], 3.0);
             button(layers, "newLayerButton")->click();
-            button(layers, "newGroupButton")->click();
+            QTest::mouseClick(button(layers, "newGroupButton"), Qt::LeftButton); // sans le Ctrl des clics d'avant
             QVERIFY(s->activeIsGroup());
             layers->droppedOnButton(1, QStringLiteral("newLayerButton"), false); // duplique le nouveau calque
             layers->droppedOnButton(1, QStringLiteral("deleteLayerButton"), false);
