@@ -66030,15 +66030,19 @@ private slots:
         const int states = s->history().count(), active = s->doc().active();
         const auto text = [&](int i) { return QString::fromStdString(s->doc().layer(i).text->text); };
         QStringList asked;
-        const auto answer = [&](const QString& button) {
-            QTimer::singleShot(0, &w, [&asked, button] {
-                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                if (!box || box->objectName() != QLatin1String("findReplaceSkip")) return;
-                asked << box->text();
-                for (QAbstractButton* b : box->buttons())
-                    if (b->text() == button) return b->click();
-            });
-        };
+        // Chaque question reçoit la réponse suivante, sans délai fixe
+        QStringList answers;
+        QTimer replies;
+        connect(&replies, &QTimer::timeout, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box || box->objectName() != QLatin1String("findReplaceSkip")) return;
+            asked << box->text();
+            const QString button = answers.isEmpty() ? QString() : answers.takeFirst();
+            for (QAbstractButton* b : box->buttons())
+                if (b->text() == button) return b->click();
+            box->reject(); // une question de trop : asked le montre
+        });
+        replies.start(5);
         const auto fill = [](FindReplaceDialog& dlg) {
             dlg.findChild<QLineEdit*>(QStringLiteral("findWhat"))->setText(QStringLiteral("chat"));
             dlg.findChild<QLineEdit*>(QStringLiteral("changeTo"))->setText(QStringLiteral("chien"));
@@ -66060,11 +66064,7 @@ private slots:
             QVERIFY(!canvas->textMatch());
             // Le calque masqué demande d'abord, puis le verrouillé ; Annuler ferme la boîte et reprend le remplacement
             QCOMPARE(text(low), QStringLiteral("Bas chat chien"));
-            answer(QStringLiteral("Passer"));
-            QTimer::singleShot(50, &w, [&] { answer(QStringLiteral("Annuler")); });
-            QTimer::singleShot(100, &w, [&] {
-                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->reject();
-            });
+            answers = {QStringLiteral("Passer"), QStringLiteral("Annuler")};
             QVERIFY(!dlg.findNext());
             QCOMPARE(asked.size(), 2);
             QVERIFY(asked[0].contains(QStringLiteral("« Cache » est masqué")) && asked[1].contains(QStringLiteral("« Fixe » est verrouillé")));
@@ -66079,8 +66079,7 @@ private slots:
             asked.clear();
             FindReplaceDialog dlg(&w, s, canvas);
             fill(dlg);
-            answer(QStringLiteral("Tout passer"));
-            QTimer::singleShot(50, &w, [&] { answer(QStringLiteral("Tout passer")); });
+            answers = {QStringLiteral("Tout passer"), QStringLiteral("Tout passer")};
             QCOMPARE(dlg.replaceAll(), 3);
             QCOMPARE(asked.size(), 2);
             QCOMPARE(text(hidden), QStringLiteral("Cache chat"));
