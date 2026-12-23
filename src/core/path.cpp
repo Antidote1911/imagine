@@ -287,6 +287,56 @@ std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint 
     return best;
 }
 
+std::optional<std::pair<size_t, double>> splitBesideAnchor(const Subpath& s, size_t k, PathPoint p, double gap)
+{
+    constexpr int kSamples = 64, kRefine = 40;
+    const size_t n = s.knots.size();
+    if (k >= n) return std::nullopt;
+    const PathPoint anchor = s.knots[k].anchor;
+    const auto dist = [](PathPoint a, PathPoint b) { return std::hypot(a.x - b.x, a.y - b.y); };
+    struct Beside { double near; size_t from; double t; };
+    const auto beside = [&](size_t from, bool arriving) -> std::optional<Beside> {
+        if (from + 1 >= n && !s.closed) return std::nullopt;
+        const auto off = [&](double t) { return dist(segmentPoint(s, from, t), p); };
+        // Le point du segment le plus proche de p
+        double best = 0, least = std::numeric_limits<double>::infinity();
+        for (int i = 0; i <= kSamples; ++i)
+            if (const double d = off(double(i) / kSamples); d < least) least = d, best = double(i) / kSamples;
+        double lo = std::max(best - 1.0 / kSamples, 0.0), hi = std::min(best + 1.0 / kSamples, 1.0);
+        for (int i = 0; i < kRefine; ++i) {
+            const double a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+            if (off(a) <= off(b)) hi = b;
+            else lo = a;
+        }
+        if (off((lo + hi) / 2) < off(best)) best = (lo + hi) / 2;
+        const double near = off(best);
+        if (!std::isfinite(near)) return std::nullopt; // une coordonnée qui n'est pas un nombre
+        // u : le paramètre compté depuis l'ancrage
+        const auto tAt = [arriving](double u) { return arriving ? 1 - u : u; };
+        const auto clear = [&](double u) { return dist(segmentPoint(s, from, tAt(u)), anchor) >= gap; };
+        double u = tAt(best);
+        if (!clear(u)) { // s'en éloigner jusqu'au premier point à gap de lui
+            int first = 1;
+            while (first <= kSamples && !clear(double(first) / kSamples)) ++first;
+            if (first > kSamples) return std::nullopt;
+            double inside = double(first - 1) / kSamples, outside = double(first) / kSamples;
+            for (int i = 0; i < kRefine; ++i) {
+                const double mid = (inside + outside) / 2;
+                (clear(mid) ? outside : inside) = mid;
+            }
+            u = outside;
+        }
+        const double t = tAt(u);
+        return t > 0 && t < 1 ? std::optional(Beside{near, from, t}) : std::nullopt;
+    };
+    const auto arriving = k > 0 ? beside(k - 1, true) : s.closed ? beside(n - 1, true) : std::nullopt;
+    const auto leaving = beside(k, false);
+    if (!arriving && !leaving) return std::nullopt;
+    // Aussi proches à l'arrondi près : le segment qui arrive
+    const Beside& b = arriving && !(leaving && leaving->near + gap * 1e-3 < arriving->near) ? *arriving : *leaving;
+    return std::pair{b.from, b.t};
+}
+
 size_t insertKnot(Subpath& s, size_t seg, double t)
 {
     const size_t n = s.knots.size();

@@ -159,6 +159,9 @@ public:
     void endPath();
     std::optional<bool> pointRowAt(QPointF docPos) const; // ligne de point du menu : vrai Supprimer, faux Ajouter, vide aucune
     void editPointAt(QPointF docPos);                     // ce que fait cette ligne
+    // Sélection directe : un point montré sous le pointeur, dans le seul sous-tracé dont des points sont choisis. Le menu
+    // ne porte alors que sur lui (PhotoCraft #13210) ; −1 sinon
+    int pointMenuSubpath(QPointF docPos) const;
     int shapeLayerAt(QPointF docPos) const;
     std::vector<int> selectedComponents() const;      // composants du tracé dont un point est choisi
     void selectComponents(int first, int count);      // count composants à partir de first (collage)
@@ -1519,6 +1522,13 @@ private:
         int sub = -1, knot = -1, part = -1;
         double t = 0;
     };
+    // La ligne de point du menu et ce qu'elle vise : un point à supprimer, ou un segment à couper en t
+    struct PointRow {
+        PathGrab at;
+        bool remove = false;
+    };
+    std::optional<PointRow> pointRow(QPointF docPos) const;
+    std::optional<int> directMenuSubpath() const;
     int penSub_ = -1;
     size_t penKept_ = 0;      // premiers points du sous-tracé en cours, repris d'un tracé ouvert
     bool penLeftSel_ = false; // le point choisi est resté d'un tracé que la plume vient de finir

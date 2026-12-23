@@ -9031,37 +9031,82 @@ int CanvasWidget::shapeLayerAt(QPointF d) const
     return -1;
 }
 
-std::optional<bool> CanvasWidget::pointRowAt(QPointF docPos) const
+// Le sous-tracé dont des points sont choisis, −1 si aucun ne l'est : la Sélection directe n'a ses lignes de point que sur un
+// tracé du document choisi, au-dessus d'un calque de pixels RVB 8 bits visible et sans verrou, avec des points d'un seul
+// sous-tracé au plus (PhotoCraft direct_menu_selection, #13210). Rien ailleurs, où le menu garde ses lignes du tracé entier.
+std::optional<int> CanvasWidget::directMenuSubpath() const
+{
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    const int active = session_->activePath();
+    if (doc.color.format.mode != img::ColorMode::Rgb || doc.color.format.sample != img::SampleType::U8 || active < 0 || !currentPath() || penSub_ >= 0) return std::nullopt;
+    if (!l || !l->hasPixels() || l->text || l->shape || l->smart || l->background || l->allLocks() || !doc.shown(doc.active())) return std::nullopt;
+    if (pathSegment_ || pathSel_.empty()) return -1; // un segment choisi ne montre pas ses points
+    const int sub = pathSel_.begin()->first;
+    for (const auto& [si, ki] : pathSel_)
+        if (si != sub || si >= static_cast<int>(currentPath()->subpaths.size())) return std::nullopt;
+    return sub;
+}
+
+std::optional<CanvasWidget::PointRow> CanvasWidget::pointRow(QPointF docPos) const
 {
     const img::Path* p = currentPath();
-    switch (tools_->tool) {
+    const Tool tool = tools_->tool;
+    std::optional<int> chosen;
+    switch (tool) {
     case Tool::AddAnchorPoint: case Tool::DeleteAnchorPoint: case Tool::ConvertPoint: case Tool::FreeformPen: case Tool::CurvaturePen: break;
     case Tool::Pen: // seulement en mode Tracé, rien en cours, sur un sous-tracé fermé
         if (!tools_->penShape && penSub_ < 0) break;
         return std::nullopt;
+    case Tool::DirectSelection:
+        chosen = directMenuSubpath();
+        if (chosen) break;
+        return std::nullopt;
     default: return std::nullopt;
     }
-    const PathGrab g = pathHit(fromDoc(docPos), false);
-    if (!p || g.part < 0 || (tools_->tool == Tool::Pen && !p->subpaths[static_cast<size_t>(g.sub)].closed)) return std::nullopt;
+    PathGrab g = pathHit(fromDoc(docPos), tool == Tool::DirectSelection);
+    if (!p || g.part < 0 || (tool == Tool::Pen && !p->subpaths[static_cast<size_t>(g.sub)].closed)) return std::nullopt;
     if (g.part != 0 && g.part != 4) return std::nullopt;
-    return g.part == 0;
+    if (g.part == 0 && chosen && *chosen != g.sub) {
+        // Un point caché compte pour le segment à côté : un point s'y ajoute à l'endroit du clic, à un demi-point d'écran de
+        // l'ancrage au moins (PhotoCraft #25563)
+        const auto cut = img::splitBesideAnchor(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot), {docPos.x(), docPos.y()}, 0.5 / std::max(zoom_, 0.01));
+        if (!cut) return std::nullopt;
+        g = {g.sub, static_cast<int>(cut->first), 4, cut->second};
+    }
+    return PointRow{g, g.part == 0};
+}
+
+std::optional<bool> CanvasWidget::pointRowAt(QPointF docPos) const
+{
+    const auto row = pointRow(docPos);
+    return row ? std::optional(row->remove) : std::nullopt;
+}
+
+int CanvasWidget::pointMenuSubpath(QPointF docPos) const
+{
+    if (tools_->tool != Tool::DirectSelection) return -1;
+    const auto row = pointRow(docPos);
+    return row && row->remove ? row->at.sub : -1;
 }
 
 void CanvasWidget::editPointAt(QPointF docPos)
 {
-    const std::optional<bool> remove = pointRowAt(docPos);
-    if (!remove) return;
-    const PathGrab g = pathHit(fromDoc(docPos), false);
+    const auto row = pointRow(docPos);
+    if (!row) return;
+    const PathGrab& g = row->at;
     img::Path* p = currentPath();
     penSub_ = -1;
+    pathSegment_.reset();
     pathSel_.clear();
-    if (*remove) {
+    if (row->remove) {
         img::deleteKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot));
         img::dropEmptySubpaths(*p);
     } else {
         pathSel_ = {{g.sub, static_cast<int>(img::insertKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot), g.t))}};
     }
-    session_->pathEdited(*remove ? tr("Supprimer le point d'ancrage") : tr("Ajouter un point d'ancrage"));
+    session_->pathEdited(row->remove ? tr("Supprimer le point d'ancrage") : tr("Ajouter un point d'ancrage"));
+    emit pathSelectionChanged();
     update();
 }
 

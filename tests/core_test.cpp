@@ -17019,6 +17019,38 @@ static void testRoundPathCorners()
     }
 }
 
+// Ajouter un point d'ancrage près d'un point caché (PhotoCraft split_beside_anchor, #25563)
+static void testSplitBesideAnchor()
+{
+    const auto line = [](bool closed, std::initializer_list<PathPoint> pts) {
+        Subpath s;
+        s.closed = closed;
+        for (const PathPoint& p : pts) s.knots.push_back(Knot::corner(p.x, p.y));
+        return s;
+    };
+    const Subpath square = line(true, {{100, 300}, {300, 300}, {300, 500}, {100, 500}});
+    const auto added = [](Subpath s, size_t k, PathPoint p) {
+        const auto cut = splitBesideAnchor(s, k, p, 0.5);
+        if (!cut) return std::pair{size_t(99), PathPoint{}};
+        const size_t at = insertKnot(s, cut->first, cut->second);
+        return std::pair{at, s.knots[at].anchor};
+    };
+    const auto near = [&](size_t k, PathPoint click, size_t at, PathPoint want) {
+        const auto [i, p] = added(square, k, click);
+        return i == at && std::hypot(p.x - want.x, p.y - want.y) < 0.01;
+    };
+    CHECK(near(1, {300, 300}, 1, {299.5, 300})); // à égalité, le segment qui arrive
+    CHECK(near(1, {296, 299}, 1, {296, 300}));
+    CHECK(near(1, {301, 304}, 2, {300, 304}));
+    CHECK(near(0, {100, 300}, 4, {100, 300.5})); // le segment qui ferme arrive au premier point
+    const Subpath open = line(false, {{400, 300}, {700, 300}});
+    CHECK(added(open, 0, {400, 300}).first == 1 && added(open, 0, {398, 300}).second.x > 400 && added(open, 1, {703, 300}).second.x < 700);
+    // Aucun segment à couper
+    const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+    for (const Subpath& s : {line(true, {{5, 5}}), line(true, {{5, 5}, {5, 5}}), line(true, {{5, 5}, {nan, inf}})}) CHECK(!splitBesideAnchor(s, 0, {5, 5}, 0.5));
+    CHECK(!splitBesideAnchor(square, 9, {5, 5}, 0.5));
+}
+
 static void testPaths()
 {
     // Rectangle aligné sur les pixels : couverture pleine dedans, nulle dehors ; un bord au demi-pixel donne 0,5
@@ -36238,6 +36270,7 @@ int main()
     testDisplace();
     testHistoryAmend();
     testPaths();
+    testSplitBesideAnchor();
     testRoundPathCorners();
     testPolygonBoxAndArrowOutline();
     testShapesAndVectorMasks();

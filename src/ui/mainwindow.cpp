@@ -16134,9 +16134,21 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     const bool pixels = l && l->hasPixels() && !l->text && !l->shape && !l->group;
     std::vector<ContextItem> v;
     const Tool tool = tools_.tool;
-    // Outils de points : d'abord le point ou le segment sous le pointeur
+    // Une ligne visant un point ou un sous-tracé ne fait plus rien si l'historique, le tracé ou les points choisis ont changé
+    // depuis l'ouverture du menu (PhotoCraft DirectPointMenuOwner)
+    const auto current = [this, canvas = QPointer(canvas), step = s->history().index(), layer = s->doc().activeOrNone(), active = s->activePath(),
+                          chosen = canvas->pathSelection(), was = path ? *path : img::Path()] {
+        if (!canvas || currentCanvas() != canvas) return false;
+        Session* now = canvas->session();
+        const img::Path* p = now->pathAt(active);
+        return p && now->activePath() == active && now->history().index() == step && now->doc().activeOrNone() == layer && canvas->pathSelection() == chosen && *p == was;
+    };
+    // Outils de points et Sélection directe : d'abord le point ou le segment sous le pointeur
     if (const std::optional<bool> remove = canvas->pointRowAt(docPos))
-        v.push_back({QString(), *remove ? tr("Supprimer le point d'ancrage") : tr("Ajouter un point d'ancrage"), [canvas, docPos] { canvas->editPointAt(docPos); }}), v.push_back({});
+        v.push_back({QString(), *remove ? tr("Supprimer le point d'ancrage") : tr("Ajouter un point d'ancrage"), [canvas, docPos, current] {
+                         if (current()) canvas->editPointAt(docPos);
+                     }}), v.push_back({});
+    const int pointed = canvas->pointMenuSubpath(docPos);
     v.push_back({QStringLiteral("layer.vectorMask.currentPath"), tr("Créer un masque vectoriel")});
     v.push_back({QString(), tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, s->activePath() >= 0});
     v.push_back({});
@@ -16144,12 +16156,16 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({});
     v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
     v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
-    const std::vector<int> subs = tool == Tool::PathSelection ? canvas->selectedComponents() : std::vector<int>();
+    const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : tool == Tool::PathSelection ? canvas->selectedComponents() : std::vector<int>();
     const bool one = subs.size() == 1;
     v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
-                 [this, subs] { pathAction(PathsPanel::Action::Fill, true, subs); }, has && pixels});
+                 [this, subs, pointed, current] {
+                     if (pointed < 0 || current()) pathAction(PathsPanel::Action::Fill, true, subs);
+                 }, has && pixels});
     v.push_back({QString(), subs.empty() ? tr("Contourner le tracé…") : one ? tr("Contourner le sous-tracé…") : tr("Contourner les sous-tracés…"),
-                 [this, subs] { pathAction(PathsPanel::Action::Stroke, true, subs); }, has && pixels});
+                 [this, subs, pointed, current] {
+                     if (pointed < 0 || current()) pathAction(PathsPanel::Action::Stroke, true, subs);
+                 }, has && pixels});
     v.push_back({});
     // Tracé de détourage… : sur un tracé enregistré, ou avec la Sélection de tracé (PhotoCraft)
     const bool saved = s->activePath() >= 0 && !s->paths()[static_cast<size_t>(s->activePath())].work;
@@ -16157,8 +16173,12 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({QString(), tr("Tracé de détourage…"), [this] { pathAction(PathsPanel::Action::Clipping, true); }, anySaved && (saved || tool == Tool::PathSelection)});
     v.push_back({});
     // Le calque de forme se transforme avec son tracé ; le tracé de travail ou enregistré choisi, seul
-    v.push_back({QString(), path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
-                 [this, canvas, s] {
+    v.push_back({QString(), pointed >= 0 ? tr("Transformation manuelle des points") : path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
+                 [this, canvas, s, pointed, current] {
+                     if (pointed >= 0) { // les points choisis seuls, comme Ctrl+T
+                         if (current()) commands_[QStringLiteral("edit.freeTransform")]->trigger();
+                         return;
+                     }
                      if (s->activePath() >= 0) canvas->beginTransform(CanvasWidget::TransformMode::Free, false, true);
                      else commands_[QStringLiteral("edit.freeTransform")]->trigger();
                  },

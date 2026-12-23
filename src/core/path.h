@@ -133,6 +133,10 @@ PathPoint segmentPoint(const Subpath& s, size_t seg, double t);
 PathPoint lockHandle(PathPoint anchor, PathPoint p);
 // Segment le plus proche de p à moins de tol pixels : son numéro et le paramètre t du point le plus proche
 std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol);
+// Où Ajouter un point d'ancrage coupe le tracé quand le clic p tombe sur le point k (PhotoCraft split_beside_anchor,
+// #25563) : le segment voisin le plus proche de p, celui qui arrive à égalité, et le paramètre de son point le plus proche,
+// à gap au moins de l'ancrage. Rien si aucun segment ne va jusque-là.
+std::optional<std::pair<size_t, double>> splitBesideAnchor(const Subpath& s, size_t k, PathPoint p, double gap);
 // Ajoute un point lisse sur le segment seg au paramètre t, sans changer la courbe (de Casteljau) ; rend son indice
 size_t insertKnot(Subpath& s, size_t seg, double t);
 // Retire le point i ; ses voisins gardent leurs tangentes extérieures

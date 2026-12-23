@@ -14174,6 +14174,144 @@ private slots:
         QCOMPARE(s->history().index(), painted + 2);
     }
 
+    // Menu du clic droit de la Sélection directe (PhotoCraft #13210, #25563) : un segment, un point montré, un point caché
+    // et l'image vide
+    void directSelectionPointRows()
+    {
+        MainWindow w;
+        w.resize(1700, 1150);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(800, 600, true);
+        QTRY_VERIFY(c->width() > 800 && c->height() > 600);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        const auto corners = [](bool closed, std::initializer_list<img::PathPoint> pts) {
+            img::Subpath q;
+            q.closed = closed;
+            for (const auto& p : pts) q.knots.push_back(img::Knot::corner(p.x, p.y));
+            return q;
+        };
+        s->addLayer();
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = {corners(true, {{100, 300}, {300, 300}, {300, 500}, {100, 500}}), corners(false, {{400, 300}, {700, 300}}),
+                                  corners(true, {{500, 60}, {600, 60}, {600, 160}, {500, 160}})};
+        s->pathEdited(QStringLiteral("Tracé"));
+        const img::Path original = *s->pathAt(0);
+        w.setTool(Tool::DirectSelection);
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(c, Qt::LeftButton, mods, c->fromDoc({x, y}).toPoint()); };
+        const auto find = [&](QPointF p, const QString& label) -> std::optional<MainWindow::ContextItem> {
+            for (const auto& it : w.canvasContextItems(p))
+                if (it.label == label) return it;
+            return std::nullopt;
+        };
+        const QString add = QStringLiteral("Ajouter un point d'ancrage"), remove = QStringLiteral("Supprimer le point d'ancrage");
+        const QString points = QStringLiteral("Transformation manuelle des points");
+        using Chosen = std::set<std::pair<int, int>>;
+        // Les lignes du menu en p : la ligne du haut (vide : aucune) et la portée des autres ; l'ouvrir ne choisit rien
+        const auto rows = [&](QPointF p, const QString& top, bool subpath) {
+            const Chosen before = c->pathSelection();
+            const int step = s->history().index();
+            const auto items = w.canvasContextItems(p);
+            const auto has = [&](const QString& l) { return std::ranges::any_of(items, [&](const auto& i) { return i.label == l; }); };
+            bool ok = !items.empty() && c->pathSelection() == before && s->history().index() == step;
+            ok = ok && (top.isEmpty() ? !has(add) && !has(remove) : items[0].label == top && items[0].enabled && !has(top == add ? remove : add));
+            for (const auto& [full, part] : {std::pair{QStringLiteral("Remplir le tracé…"), QStringLiteral("Remplir le sous-tracé…")},
+                                              std::pair{QStringLiteral("Contourner le tracé…"), QStringLiteral("Contourner le sous-tracé…")},
+                                              std::pair{QStringLiteral("Transformation libre du tracé"), points}})
+                ok = ok && has(full) == !subpath && has(part) == subpath;
+            return ok;
+        };
+        const auto undo = [&] {
+            s->undo();
+            c->setFocus();
+            return *s->pathAt(0) == original;
+        };
+        // Un segment : un point au clic, choisi, en un état
+        QVERIFY(rows({550, 300}, add, false));
+        int step = s->history().index();
+        find({550, 300}, add)->run();
+        QCOMPARE(s->pathAt(0)->subpaths[1].knots.size(), size_t(3));
+        QVERIFY(std::abs(s->pathAt(0)->subpaths[1].knots[1].anchor.x - 550) < 3);
+        QCOMPARE(s->history().index(), step + 1);
+        QVERIFY(undo());
+        // Un autre segment choisi d'un clic n'y change rien
+        click(450, 300);
+        QVERIFY(rows({550, 300}, add, false));
+        // Un point caché : le nouveau se pose juste avant lui, sur le segment qui arrive, et devient le point choisi
+        click(350, 200);
+        QVERIFY(c->pathSelection().empty());
+        QVERIFY(rows({300, 300}, add, false));
+        find({300, 300}, add)->run();
+        const auto& square = s->pathAt(0)->subpaths[0].knots;
+        QCOMPARE(square.size(), size_t(5));
+        QVERIFY(square[2].anchor == original.subpaths[0].knots[1].anchor && square[1].anchor.y == 300);
+        QVERIFY(square[1].anchor.x < 300 && square[1].anchor.x > 298);
+        QCOMPARE(c->pathSelection(), (Chosen{{0, 1}}));
+        QVERIFY(undo());
+        // Un point choisi, ou montré avec lui : Supprimer, et les lignes du sous-tracé ; c'est le point visé qui part
+        click(350, 200);
+        click(300, 300);
+        QCOMPARE(c->pathSelection(), (Chosen{{0, 1}}));
+        QVERIFY(rows({300, 300}, remove, true) && rows({100, 300}, remove, true));
+        find({100, 300}, remove)->run();
+        QCOMPARE(s->pathAt(0)->subpaths[0].knots.size(), size_t(3));
+        QVERIFY(s->pathAt(0)->subpaths[0].knots[0].anchor == (img::PathPoint{300, 300}));
+        QVERIFY(undo());
+        // Le premier point caché d'un trait ouvert n'a que le segment qui en part
+        click(350, 200);
+        click(300, 300);
+        QVERIFY(rows({400, 300}, add, false));
+        find({400, 300}, add)->run();
+        QVERIFY(s->pathAt(0)->subpaths[1].knots[1].anchor.x > 400 && s->pathAt(0)->subpaths[1].knots[1].anchor.x < 402);
+        QCOMPARE(c->pathSelection(), (Chosen{{1, 1}}));
+        QVERIFY(undo());
+        // Transformation manuelle des points : la boîte des points choisis
+        click(350, 200);
+        click(300, 300);
+        click(100, 500, Qt::ShiftModifier);
+        QCOMPARE(c->pathSelection(), (Chosen{{0, 1}, {0, 3}}));
+        find({300, 300}, points)->run();
+        QVERIFY(c->isTransforming());
+        QCOMPARE(c->pathTransformKnots().size(), size_t(0)); // pris par la boîte
+        QCOMPARE(s->transformingKnots().size(), size_t(2));
+        c->cancelTransform();
+        // Une ligne gardée après un changement ne fait plus rien
+        click(350, 200);
+        click(300, 300);
+        const auto stale = find({300, 300}, remove), box = find({300, 300}, points);
+        click(350, 200);
+        step = s->history().index();
+        stale->run();
+        box->run();
+        QVERIFY(*s->pathAt(0) == original && s->history().index() == step && !c->isTransforming());
+        // L'image vide ouvre le menu du tracé, sans ligne de point, avec les trois outils
+        for (const Tool t : {Tool::DirectSelection, Tool::AddAnchorPoint, Tool::DeleteAnchorPoint}) {
+            w.setTool(t);
+            QVERIFY(rows({350, 560}, {}, false));
+        }
+        w.setTool(Tool::DirectSelection);
+        // Des points de deux sous-tracés, un calque verrouillé, l'arrière-plan ou une forme : le menu du tracé entier
+        click(300, 300);
+        click(400, 300, Qt::ShiftModifier);
+        QCOMPARE(c->pathSelection(), (Chosen{{0, 1}, {1, 0}}));
+        QVERIFY(rows({300, 300}, {}, false));
+        click(350, 200);
+        const int layer = s->doc().active();
+        s->setLayerLocks(layer, img::LockPixels);
+        QVERIFY(rows({550, 300}, {}, false));
+        s->setLayerLocks(layer, 0);
+        QVERIFY(rows({550, 300}, add, false));
+        s->setActiveLayer(0);
+        s->setActivePath(0);
+        QVERIFY(s->doc().activeLayer()->background && rows({550, 300}, {}, false));
+        s->setActiveLayer(layer);
+        s->setActivePath(0);
+        s->doc().color.format.sample = img::SampleType::U16;
+        QVERIFY(rows({550, 300}, {}, false));
+        s->doc().color.format.sample = img::SampleType::U8;
+    }
+
     void pathKeysAndMenus()
     {
         MainWindow w;
