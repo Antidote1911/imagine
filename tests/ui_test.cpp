@@ -38375,6 +38375,55 @@ private slots:
         w.setScreenMode(0);
     }
 
+    // Tous les documents flottants, hors du mode standard : l'actif prend toute la zone, puis chaque fenêtre revient
+    void fullScreenFloating()
+    {
+        QSettings().setValue(QStringLiteral("dialogs/fullScreenSkip"), true);
+        const auto notice = qScopeGuard([] { QSettings().remove(QStringLiteral("dialogs/fullScreenSkip")); });
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        CanvasWidget* a = w.newDocument(300, 200, true);
+        CanvasWidget* b = w.newDocument(200, 200, true);
+        // Un document ancré : les fenêtres restent
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        QVERIFY(area->isFloating(b) && !area->isFloating(a));
+        w.setScreenMode(1);
+        QVERIFY(area->floatingFrame(b) && area->floatingFrame(b)->isVisible() && area->floatingFrame(b)->size() != area->size());
+        w.setScreenMode(0);
+        w.command(QStringLiteral("window.arrange.floatAllInWindows"))->trigger();
+        QApplication::processEvents();
+        QWidget *fa = area->floatingFrame(a), *fb = area->floatingFrame(b);
+        QVERIFY(fa && fb && fa != fb);
+        const QRect ra = fa->geometry(), rb = fb->geometry();
+        const QSize sa = a->size(), sb = b->size();
+        QCOMPARE(w.currentCanvas(), b);
+        for (int mode : {1, 2}) {
+            w.setScreenMode(mode);
+            const auto alone = [&](QWidget* shown, QWidget* view, QWidget* hidden) {
+                return shown->isVisible() && !hidden->isVisible() && view->mapTo(area, QPoint()) == QPoint() && view->size() == area->size() &&
+                       !shown->findChild<QWidget*>(QStringLiteral("floatingTitle"))->isVisible();
+            };
+            QTRY_VERIFY(alone(fb, b, fa));
+            QVERIFY(!area->floatingFrame(b) && area->isFloating(b));
+            if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) w.grab().save(out + QStringLiteral("/plein-ecran-flottant-%1.png").arg(mode));
+            area->tabs()->setCurrentIndex(area->indexOf(a));
+            QCOMPARE(w.currentCanvas(), a);
+            QTRY_VERIFY(alone(fa, a, fb));
+            w.setScreenMode(0);
+            QTRY_VERIFY(fa->isVisible() && fb->isVisible());
+            QCOMPARE(area->floatingFrame(a), fa);
+            QCOMPARE(fa->geometry(), ra);
+            QCOMPARE(fb->geometry(), rb);
+            QTRY_COMPARE(a->size(), sa);
+            QTRY_COMPARE(b->size(), sb);
+            QCOMPARE(w.currentCanvas(), a);
+            area->tabs()->setCurrentIndex(area->indexOf(b));
+        }
+    }
+
     void screenModes()
     {
         MainWindow w;

@@ -43,7 +43,10 @@ public:
     void cascade();                     // Cascade : les fenêtres flottantes en escalier, à leur taille
     int floatingCount() const;          // documents en fenêtre flottante
     bool isFloating(const QWidget* view) const;
-    QWidget* floatingFrame(const QWidget* view) const;
+    QWidget* floatingFrame(const QWidget* view) const; // nulle tant que le plein écran range les fenêtres
+    // Hors du mode d'affichage standard : quand tous les documents flottent, l'actif prend toute la zone, sans sa fenêtre, et
+    // les autres se cachent ; ensuite chaque fenêtre revient à sa place et à sa taille (PhotoCraft #16846)
+    void setFullScreen(bool on);
     int frameCount() const; // cadres de la mosaïque
     // Des onglets glissés d'un cadre à l'autre : la mosaïque ne correspond plus à une disposition du menu
     bool customized() const { return customTiles_ && frameCount() != frames(layout_); }
@@ -74,6 +77,7 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     class Page;
@@ -106,6 +110,8 @@ private:
     QRect nextPlace(QSize size) const;          // la place suivante de l'escalier
     void cascadeFrames(const std::function<QSize(FloatFrame*)>& size);
     bool tileFloating();
+    void putAwayFrames();              // selon fullScreen_ et les documents flottants
+    void restoreFrames();              // toutes, avant de les disposer autrement
     void showLastTab();
     void showBehindFloat(); // sous une fenêtre flottante active, les onglets montrent un document ancré, pas une page vide
     QPointer<QWidget> behind_; // le dernier document ancré qui a été actif
@@ -132,4 +138,5 @@ private:
     std::vector<QPointer<FloatFrame>> floats_;
     Layout layout_ = Layout::Tabs;
     bool rebuilding_ = false, largeTabs_ = false, customTiles_ = false;
+    bool fullScreen_ = false, putAway_ = false;
 };

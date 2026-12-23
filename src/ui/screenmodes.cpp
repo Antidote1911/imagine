@@ -78,6 +78,7 @@ void MainWindow::setScreenMode(int mode)
     updateChrome();
     // Hors du mode standard, les onglets des documents disparaissent (Ctrl+Tab passe de l'un à l'autre)
     tabs_->tabBar()->setVisible(mode == 0);
+    area_->setFullScreen(mode != 0);
     if (mode == 0) {
         if (wasMaximized_) showMaximized();
         else showNormal();
