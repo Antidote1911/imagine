@@ -45,6 +45,9 @@ struct Preferences {
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
     bool animatedZoom = true;          // « Zoom animé »
     bool zoomResizesWindows = false;   // « Le zoom redimensionne les fenêtres »
+    // « Afficher les valeurs de transformation » : 0 jamais, sinon le coin du pointeur, 1 haut gauche, 2 haut droite,
+    // 3 bas gauche, 4 bas droite (PhotoCraft #18999)
+    int transformationValues = 2;
     bool showReferencePoint = false; // transformation manuelle : le point de référence est montré
     bool bundleNudges = true;
     int nudgeBundlePauseMs = 5000;

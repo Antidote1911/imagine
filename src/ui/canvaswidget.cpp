@@ -686,6 +686,7 @@ const img::Document& CanvasWidget::displayDocument()
         }
         return *maskedPreview_.shown;
     }
+    showStoredWarp();
     const auto h = t.docProjection();
     const auto carried = t.carriedWarp();
     const auto& grid = t.held ? carried : t.warp;
@@ -6436,7 +6437,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         }
         if (t.warp && mode != TransformMode::Warp && warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t);
         rememberWarpStep();
-        if (mode == TransformMode::Warp ? !t.makeWarp() : !t.leaveWarp()) {
+        if (mode == TransformMode::Warp ? !openStoredWarp() && !t.makeWarp() : !t.leaveWarp()) {
             emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
             return true;
         }
@@ -6471,7 +6472,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
             if (const auto b = session_->smartBox(session_->doc().activeOrNone())) tools_->transform.place(b->first, b->second);
     }
     transformMode_ = mode;
-    if (mode == TransformMode::Warp) tools_->transform.makeWarp();
+    if (mode == TransformMode::Warp && !openStoredWarp()) tools_->transform.makeWarp();
     else if (mode == TransformMode::Distort || mode == TransformMode::Perspective) tools_->transform.makeQuad();
     cropEdited_ = false;
     warpClick_.reset();
@@ -6581,6 +6582,17 @@ bool CanvasWidget::commitTransform()
                                        bg);
         casPreview_ = QImage();
         casPreviewKey_.clear();
+    } else if (t.warp && t.stored) {
+        // Rouverte sans être touchée, elle ne change rien ; plane, elle est retirée
+        if (t.stored->edited || !(*t.warp == t.stored->opened)) {
+            TransformState again = t.overDocument();
+            again.warpFromBox();
+            again.stored.reset();
+            session_->endTransformStoredWarp(*t.warp, t.stored->overSource);
+            if (!again.isIdentity()) tools_->lastTransform = std::move(again);
+        } else {
+            session_->endTransform(nullptr, method);
+        }
     } else if (t.warp) {
         if (!t.isIdentity()) {
             session_->endTransformWarp(*t.warp, method, {}, tools_->imageInterpolation == img::Resample::Nearest);
@@ -7029,7 +7041,7 @@ void CanvasWidget::rememberWarpStep()
     const auto& [mode, before] = warpSteps_[warpStep_];
     if (mode == transformMode_ && before.warp == t.warp && before.held == t.held && before.quad == t.quad &&
         before.x == t.x && before.y == t.y && before.scaleX == t.scaleX && before.scaleY == t.scaleY &&
-        before.angle == t.angle && before.skewX == t.skewX && before.skewY == t.skewY && before.method == t.method) return;
+        before.angle == t.angle && before.skewX == t.skewX && before.skewY == t.skewY && before.method == t.method && before.stored == t.stored) return;
     warpSteps_.resize(warpStep_ + 1);
     if (warpSteps_.size() == 64) warpSteps_.erase(warpSteps_.begin());
     warpSteps_.emplace_back(transformMode_, t);
@@ -7065,7 +7077,7 @@ void CanvasWidget::warpSplit(img::WarpSplit how)
 {
     if (!isTransforming()) return;
     TransformState& t = tools_->transform;
-    if (!t.makeWarp()) return;
+    if (!openStoredWarp() && !t.makeWarp()) return;
     transformMode_ = TransformMode::Warp;
     if (t.warp->style == img::WarpStyle::Cylinder) return; // un cylindre n'a pas de fractionnement (PhotoCraft)
     if (t.warp->style != img::WarpStyle::Custom) t.warp = img::resizeWarp(*t.warp, 1);
@@ -7080,6 +7092,37 @@ void CanvasWidget::warpSplit(img::WarpSplit how)
     updateCursorShape();
     update();
     emit transformChanged();
+}
+
+bool CanvasWidget::openStoredWarp()
+{
+    TransformState& t = tools_->transform;
+    if (t.warp || t.held || !t.isIdentity()) return false; // une boîte déjà déplacée part de ce qu'elle montre (PhotoCraft)
+    const img::StoredWarp* w = session_->storedWarp();
+    if (!w) return false;
+    t.warp = w->warp;
+    t.warpGrid = 0;
+    t.stored = TransformState::StoredWarp{w->warp, w->box, w->overSource, false};
+    return true;
+}
+
+// Les pixels que montre l'aperçu : ceux d'avant la déformation enregistrée tant qu'elle est ouverte
+void CanvasWidget::showStoredWarp()
+{
+    const TransformState& t = tools_->transform;
+    if (isTransforming()) session_->showStoredWarp(t.stored && (t.warp || t.held) ? std::optional(t.stored->overSource) : std::nullopt);
+}
+
+void CanvasWidget::resetWarp()
+{
+    TransformState& t = tools_->transform;
+    if (!isTransforming() || !t.warp) return;
+    if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t);
+    t.resetWarp();
+    rememberWarpStep();
+    warpSelected_.clear();
+    warpClick_.reset();
+    warpChanged();
 }
 
 void CanvasWidget::setWarpGrid(int n)
@@ -7383,6 +7426,7 @@ QImage CanvasWidget::navigatorThumbnail(int maxSide, QImage& below, QImage& abov
 // sélection restent réservés au canevas.
 void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSize target)
 {
+    showStoredWarp();
     const TransformState& t = tools_->transform;
     if (t.warp) {
         paintWarpImage(p, view, *t.warp);
@@ -7528,6 +7572,10 @@ static bool componentArrow(const QKeyEvent* e)
 
 bool CanvasWidget::event(QEvent* e)
 {
+    // Une boîte ouverte par le geste a pu fermer le document
+    const auto follow = qScopeGuard([self = QPointer(this), e] {
+        if (self) self->followReadout(e);
+    });
     // Qt fournit soit les incréments natifs du pavé tactile, soit un geste de pincement.
     // Ne jamais modifier les coordonnées de la vue au milieu d’un trait.
     const auto& prefs = extras_.prefs;
@@ -9482,7 +9530,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         }
         pathStart_ = *p;
     }
-    if (pathGrab_.part == 3) delta = pathSelectionDelta(delta, mods);
+    if (pathGrab_.part == 3) pathShift_ = delta = pathSelectionDelta(delta, mods);
     img::Subpath& s = p->subpaths[static_cast<size_t>(pathGrab_.sub)];
     img::Knot& k = s.knots[static_cast<size_t>(pathGrab_.knot)];
     img::PathPoint at{docPos.x(), docPos.y()};

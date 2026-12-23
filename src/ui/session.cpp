@@ -5692,6 +5692,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
 void Session::endTransform(const img::Affine* m, img::Resample method, const QString& label, bool chosen)
 {
     if (!floating_) return;
+    showStoredWarp({});
     const img::Resample maskMethod = img::freeTransformMaskMethod(doc_, method);
     const std::optional<img::Resample> objectMethod = chosen ? std::optional(method) : std::nullopt;
     Floating f = std::move(*floating_);
@@ -5896,6 +5897,67 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(name);
+}
+
+const img::StoredWarp* Session::storedWarp()
+{
+    if (!transformingSmartObject()) return nullptr;
+    Floating& f = *floating_;
+    if (!f.storedAsked) {
+        f.storedAsked = true;
+        const img::Layer& l = f.original;
+        const bool follows = (l.mask && l.mask->linked) || (l.vmask && l.vmask->linked);
+        if (auto w = follows ? std::nullopt : img::storedWarp(l); w && !img::contentBounds(w->flat).empty())
+            f.stored = std::make_shared<const img::StoredWarp>(std::move(*w));
+    }
+    return f.stored.get();
+}
+
+void Session::showStoredWarp(std::optional<bool> overSource)
+{
+    if (!floating_ || !floating_->stored) return;
+    Floating& f = *floating_;
+    const int want = !overSource ? 0 : *overSource ? 2 : 1;
+    if (want == f.showing) return;
+    f.shown[static_cast<size_t>(f.showing)] = Floating::Pixels{std::move(f.source), std::move(f.image), f.rect};
+    auto& kept = f.shown[static_cast<size_t>(want)];
+    if (!kept) {
+        Floating::Pixels px;
+        px.source = f.stored->flat;
+        if (want == 1 && f.stored->overSource) {
+            // Un style ou Réinitialiser repart du cadre droit : l'objet placé, sans déformation
+            px.source = f.original;
+            img::replaceStoredWarp(px.source, img::Warp{.style = img::WarpStyle::None}, false);
+        }
+        const img::Rect b = img::contentBounds(px.source);
+        px.rect = toQRect(b);
+        if (!b.empty()) {
+            px.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
+            px.source.pixels.readRect(b.translated(-px.source.x, -px.source.y), px.image.bits(), px.image.bytesPerLine());
+        }
+        kept = std::move(px);
+    }
+    f.source = std::move(kept->source);
+    f.image = std::move(kept->image);
+    f.rect = kept->rect;
+    kept.reset();
+    f.showing = want;
+}
+
+void Session::endTransformStoredWarp(const img::Warp& w, bool overSource)
+{
+    if (!floating_ || !floating_->stored) return;
+    showStoredWarp({});
+    const Floating f = std::move(*floating_);
+    floating_.reset();
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    unlockBackground(layer);
+    img::replaceStoredWarp(layer, w, overSource);
+    emit pixelsChanged(before.united(toQRect(layer.bounds())));
+    emit selectionChanged();
+    commit(tr("Déformation"));
 }
 
 void Session::endTransformWarp(const img::Warp& w, img::Resample method, const QString& label, bool hardOutline)

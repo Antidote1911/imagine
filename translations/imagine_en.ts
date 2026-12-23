@@ -3587,6 +3587,18 @@
         <source>Impossible de charger le pinceau : l'image sous la pointe se prélève jusqu'à 1 024 pixels.</source>
         <translation>The brush could not be loaded: the image under the tip is sampled up to 1,024 pixels.</translation>
     </message>
+    <message>
+        <source>L :</source>
+        <translation>W:</translation>
+    </message>
+    <message>
+        <source>H :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source>Angle :</source>
+        <translation>Angle:</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -18034,6 +18046,10 @@ Do you want to continue?</translation>
         <source>Afficher le point de référence</source>
         <translation>Show Reference Point</translation>
     </message>
+    <message>
+        <source>Réinitialiser la déformation</source>
+        <translation>Reset warp</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>
@@ -19581,6 +19597,30 @@ Do you want to continue?</translation>
     <message>
         <source>Détaillé</source>
         <translation>Detailed</translation>
+    </message>
+    <message>
+        <source>En haut à gauche</source>
+        <translation>Top Left</translation>
+    </message>
+    <message>
+        <source>En haut à droite</source>
+        <translation>Top Right</translation>
+    </message>
+    <message>
+        <source>En bas à gauche</source>
+        <translation>Bottom Left</translation>
+    </message>
+    <message>
+        <source>En bas à droite</source>
+        <translation>Bottom Right</translation>
+    </message>
+    <message>
+        <source>Afficher les valeurs de transformation :</source>
+        <translation>Show Transformation Values:</translation>
+    </message>
+    <message>
+        <source>La taille, l’angle ou le déplacement montrés près du pointeur pendant un geste, et leur place.</source>
+        <translation>The size, angle or offset shown beside the pointer during a drag, and where it sits.</translation>
     </message>
 </context>
 <context>

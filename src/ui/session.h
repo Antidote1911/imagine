@@ -1205,6 +1205,11 @@ public:
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
     void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {}, bool chosen = false);
     // hardOutline : contour net des calques de pixels (warpedLayerMesh)
+    // La déformation enregistrée de l'objet dynamique qui se transforme, à rouvrir ; rien s'il n'en a pas, ou si un masque
+    // lié l'a suivie. showStoredWarp choisit ce que montre l'aperçu : l'objet avec elle, ou les pixels qu'elle déforme.
+    const img::StoredWarp* storedWarp();
+    void showStoredWarp(std::optional<bool> overSource);
+    void endTransformStoredWarp(const img::Warp& w, bool overSource); // w plane : la déformation est retirée
     void endTransformWarp(const img::Warp& w, img::Resample method, const QString& label = {}, bool hardOutline = false);
     // Déformation de la marionnette : les pixels flottants (la sélection, sinon le calque) passent par le maillage ;
     // le masque de fusion lié suit
@@ -1401,6 +1406,17 @@ private:
         const Part* part(size_t k) const { return k < parts.size() && parts[k] ? &*parts[k] : nullptr; }
         QImage clipBase;                     // base d'écrêtage du calque, qui reste en place (vide : calque non écrêté)
         std::vector<QImage> clipped;         // calques écrêtés sur lui, qui restent en place
+        // Déformation enregistrée rouverte, et les pixels à montrer : avec elle, puis sans elle dans le document ou
+        // avant le placement
+        struct Pixels {
+            img::Layer source;
+            QImage image;
+            QRect rect;
+        };
+        bool storedAsked = false;
+        std::shared_ptr<const img::StoredWarp> stored;
+        std::array<std::optional<Pixels>, 3> shown;
+        int showing = 0;
     };
     void renderClipGroup(Floating& f) const;
     bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank);

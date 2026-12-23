@@ -442,6 +442,18 @@ struct TransformState {
     std::optional<HeldWarp> held; // déformation conservée sous les poignées de la boîte
     std::optional<img::Homography> boxProjection() const;
     std::optional<img::Warp> carriedWarp() const;
+    // Déformation enregistrée d'un objet dynamique, rouverte : la grille d'ouverture, et le cadre droit que prennent un
+    // style ou Réinitialiser. overSource : la grille part encore de la boîte d'avant le placement (img::StoredWarp).
+    // edited : Réinitialiser compte comme une modification, même sur une grille ouverte plane (PhotoCraft #27783).
+    struct StoredWarp {
+        img::Warp opened;
+        img::Box box{};
+        bool overSource = false, edited = false;
+        bool operator==(const StoredWarp&) const = default;
+    };
+    std::optional<StoredWarp> stored;
+    void warpFromBox(); // avant un style ou Réinitialiser : la boîte de la grille est le cadre droit
+    void resetWarp();   // la grille plane d'un carreau sur la boîte
     bool leaveWarp();
     bool makeWarp(); // passe en déformation, depuis la transformation du moment
 

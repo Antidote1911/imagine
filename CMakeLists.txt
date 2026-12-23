@@ -427,6 +427,7 @@ add_library(imagine_ui STATIC
     src/ui/colorhud.h     src/ui/colorhud.cpp
     src/ui/paintcursors.h src/ui/paintcursors.cpp
     src/ui/canvasgestures.cpp
+    src/ui/canvasreadout.cpp
     src/ui/canvasgradient.cpp
     src/ui/canvasobjectfinder.cpp
     src/ui/canvascontentmove.cpp

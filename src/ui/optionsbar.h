@@ -168,6 +168,7 @@ signals:
     void transformCommitRequested();
     void warpToggleRequested();      // bouton « Passer du mode Transformation manuelle au mode Déformation »
     void warpGridRequested(int n);   // Grille : 0 par défaut, 3 à 5
+    void warpResetRequested();
     void warpPicked();               // choix fait dans la barre : Entrée revient au canevas, qui valide (PhotoCraft #27757)
     void warpEdited();               // style, valeurs ou fractionnement armé changés dans la barre
     // Déformation de la marionnette : options changées (dans ToolState::transform.puppet), boutons de la barre

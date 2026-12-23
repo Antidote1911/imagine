@@ -305,6 +305,7 @@ public:
     void toggleWarp();
     bool canStepWarp(int by) const;
     bool stepWarp(int by);
+    void resetWarp(); // bouton Réinitialiser : la grille plane ; une déformation enregistrée est alors retirée à la validation
     void setWarpGrid(int n); // 0 : par défaut ; 3 à 5
     void warpChanged();      // la barre d'options a changé le style ou ses valeurs
     // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
@@ -1044,6 +1045,8 @@ private:
     void paintWarpImage(QPainter& p, const QTransform& view, const img::Warp& w);
     void paintWarpGrid(QPainter& p, const img::Warp& w);
     void rememberWarpStep();
+    bool openStoredWarp(); // la déformation enregistrée d'un objet dynamique, à la place d'une nouvelle grille
+    void showStoredWarp();
     std::vector<std::pair<TransformMode, TransformState>> warpSteps_;
     size_t warpStep_ = 0;
     QImage warpPreview_; // aperçu de la déformation, à warpPreviewRect_ (document)
@@ -1416,6 +1419,18 @@ private:
     bool overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const; // l'appui y déplacerait le contour
     bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement
     bool movePicked_ = false;       // la Sélection automatique a changé le calque actif à l'appui
+public:
+    // Valeurs montrées près du pointeur pendant un geste, une ligne par paire nom et valeur (canvasreadout.cpp)
+    using ReadoutRows = std::vector<std::pair<QString, QString>>;
+    ReadoutRows readoutRows() const;
+
+private:
+    void followReadout(QEvent* e); // après chaque évènement du pointeur ou du clavier
+    QString rulerLength(double px, bool vertical, int moreDecimals) const; // dans l'unité des règles
+    QPointer<QWidget> readout_;
+    QPointF readoutPress_, readoutPos_;
+    bool readoutMoved_ = false; // le pointeur a quitté le point d'appui
+    QPointF pathShift_;         // chemin du glisser de la Sélection de tracé
     QPoint moved_;                       // déplacement déjà appliqué au calque (outil Déplacement)
 
     int cropEnds_ = 0;

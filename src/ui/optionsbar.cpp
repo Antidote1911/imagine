@@ -3259,6 +3259,13 @@ QWidget* OptionsBar::warpPage()
         emit warpToggleRequested();
     });
     l->addWidget(back);
+    QToolButton* reset = iconButton("undo-2", tr("Réinitialiser la déformation"), true);
+    reset->setObjectName(QStringLiteral("resetWarp"));
+    connect(reset, &QToolButton::clicked, this, [this] {
+        emit warpResetRequested();
+        emit warpPicked();
+    });
+    l->addWidget(reset);
     QToolButton* cancel = iconButton("ban", tr("Annuler la transformation (Échap)"), true);
     QToolButton* commit = iconButton("check", tr("Valider la transformation (Entrée)"), true);
     connect(cancel, &QToolButton::clicked, this, &OptionsBar::transformCancelRequested);
@@ -3279,12 +3286,14 @@ QWidget* OptionsBar::warpPage()
         } else if (s == img::WarpStyle::Cylinder) {
             // Le cylindre de départ sur la boîte ; une boîte trop mince garde sa forme (PhotoCraft)
             if (wp.style != img::WarpStyle::Cylinder) {
+                tools_->transform.warpFromBox();
                 if (auto c = img::Warp::cylinderFor(wp.bounds)) wp = std::move(*c);
                 else wp = img::resizeWarp(wp, 1);
             }
         } else {
             if (wp.style == img::WarpStyle::Custom || wp.style == img::WarpStyle::Cylinder) wp.bend = 50, wp.hDistort = wp.vDistort = 0, wp.vertical = false; // valeur de départ de Photoshop
             else wp.bend = warpBend_->value(), wp.hDistort = warpH_->value(), wp.vDistort = warpV_->value(), wp.vertical = warpVertical_->isChecked();
+            tools_->transform.warpFromBox();
             wp.style = s;
             wp.mesh.reset();
             wp.values.clear();

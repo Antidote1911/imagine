@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <mutex>
 
@@ -535,6 +536,103 @@ bool warpSmartObject(Layer& l, const Warp& w)
     if (!l.smart) return false;
     SmartObject sm = folded(l);
     sm.steps.emplace_back(w);
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    renderSmartObject(l);
+    return true;
+}
+
+namespace {
+// Rang de la dernière déformation, et le placement fait depuis
+std::optional<std::pair<size_t, Homography>> lastWarp(const SmartObject& sm)
+{
+    Homography after;
+    for (size_t k = sm.steps.size(); k-- > 0;) {
+        const auto* h = std::get_if<Homography>(&sm.steps[k]);
+        if (!h) return std::pair{k, after};
+        after = after * *h;
+    }
+    return std::nullopt;
+}
+
+P2 through(const Homography& h, P2 p)
+{
+    const auto [x, y] = h.apply(p[0], p[1]);
+    return {x, y};
+}
+} // namespace
+
+std::optional<StoredWarp> storedWarp(const Layer& l)
+{
+    if (!l.smart || !l.smart->contents) return std::nullopt;
+    SmartObject sm = folded(l);
+    const auto last = lastWarp(sm);
+    if (!last || !last->second.inverted()) return std::nullopt;
+    const Warp w = std::get<Warp>(sm.steps[last->first]);
+    const Homography& t = last->second;
+    const auto& m = t.m;
+    const Box& b = w.bounds;
+    StoredWarp out;
+    out.box = {std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()};
+    for (const P2 corner : {P2{b[0], b[1]}, P2{b[2], b[1]}, P2{b[2], b[3]}, P2{b[0], b[3]}}) {
+        const P2 p = through(t, corner);
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1])) return std::nullopt;
+        out.box = {std::min(out.box[0], p[0]), std::min(out.box[1], p[1]), std::max(out.box[2], p[0]), std::max(out.box[3], p[1])};
+    }
+    const double sx = m[0] / m[8], sy = m[4] / m[8];
+    out.overSource = m[1] != 0 || m[3] != 0 || m[6] != 0 || m[7] != 0 || !(sx > 0 && sy > 0);
+    const bool even = std::abs(sx - sy) <= 1e-9 * std::max(sx, sy);
+    // Les styles de la famille de l'arc dépendent des proportions de leur boîte : une échelle inégale en fait une grille
+    const bool arcs = w.style == WarpStyle::Arc || w.style == WarpStyle::Arch || w.style == WarpStyle::Bulge || w.style == WarpStyle::ArcLower ||
+                      w.style == WarpStyle::ArcUpper || w.style == WarpStyle::ShellLower || w.style == WarpStyle::ShellUpper;
+    const bool preset = w.style != WarpStyle::None && w.style != WarpStyle::Custom && w.style != WarpStyle::Cylinder;
+    std::optional<Warp> kept;
+    if (!out.overSource && w.style == WarpStyle::Cylinder && w.values.size() == 7) {
+        const auto& v = w.values;
+        const double tx = m[2] / m[8], ty = m[5] / m[8], k = sy / sx;
+        kept = Warp::cylinder({sx * v[0] + tx, sy * v[1] + ty, sx * v[2] + tx, sy * v[3] + ty, v[4] * k, v[5] * k, v[6]}, out.box);
+    } else if (!out.overSource && preset && (even || !arcs)) {
+        kept = w;
+        kept->bounds = out.box;
+    }
+    if (kept) {
+        out.warp = *kept;
+    } else {
+        out.warp.mesh = w.toMesh();
+        for (P2& p : out.warp.mesh->points) {
+            p = through(t, p);
+            if (!std::isfinite(p[0]) || !std::isfinite(p[1])) return std::nullopt;
+        }
+        out.warp.bounds = out.overSource ? b : out.box;
+    }
+    out.flat = l;
+    sm.steps.resize(last->first);
+    if (!out.overSource) appendStep(sm.steps, t);
+    out.flat.smart = std::make_shared<const SmartObject>(std::move(sm));
+    renderSmartObject(out.flat);
+    return out;
+}
+
+bool replaceStoredWarp(Layer& l, const Warp& w, bool overSource)
+{
+    if (!l.smart) return false;
+    SmartObject sm = folded(l);
+    const auto last = lastWarp(sm);
+    if (!last) return false;
+    const Homography& t = last->second;
+    sm.steps.resize(last->first);
+    if (overSource) {
+        const auto inverse = t.inverted();
+        if (!inverse) return false;
+        Warp back;
+        back.bounds = w.bounds;
+        back.mesh = w.toMesh();
+        for (P2& p : back.mesh->points) p = through(*inverse, p);
+        if (!back.isIdentity()) sm.steps.emplace_back(std::move(back));
+        appendStep(sm.steps, t);
+    } else {
+        appendStep(sm.steps, t);
+        if (!w.isIdentity()) sm.steps.emplace_back(w);
+    }
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     renderSmartObject(l);
     return true;

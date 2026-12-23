@@ -120,6 +120,19 @@ bool setSmartInterpolation(Layer& l, Resample method);
 // method : l'interpolation que prend l'objet, celle choisie dans la transformation (vide : il garde la sienne)
 bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip = {}, std::optional<Resample> method = {});
 bool warpSmartObject(Layer& l, const Warp& w);
+// La dernière déformation enregistrée de l'objet, rouverte pour être modifiée (PhotoCraft, smart_warp_doc_space) : la
+// grille est dans le document. Sous un placement qui ne fait qu'agrandir et déplacer, un style et un cylindre gardent
+// leurs réglages, et warp.bounds est la boîte placée. Sous un autre (overSource), la grille est une grille libre et
+// warp.bounds reste la boîte d'avant le placement ; box est alors le cadre droit de la boîte placée.
+struct StoredWarp {
+    Warp warp;
+    Box box{};
+    bool overSource = false;
+    Layer flat; // l'objet sans cette déformation : les pixels que warp déforme
+};
+std::optional<StoredWarp> storedWarp(const Layer& l);
+// Remplace cette déformation par w, ou la retire si w est plane ; le placement reste (PhotoCraft #27783)
+bool replaceStoredWarp(Layer& l, const Warp& w, bool overSource);
 // Calque › Objets dynamiques › Réinitialiser la transformation : le contenu à 100 %, sans rotation, inclinaison,
 // torsion, perspective ni déformation, centré sur le centre des quatre coins de l'objet (règle de PhotoCraft)
 bool resetSmartTransform(Layer& l);

@@ -65505,6 +65505,145 @@ private slots:
 
     // La boîte d'un objet dynamique est le cadre de son contenu : elle se rouvre tournée avec lui, ses champs comptés depuis
     // le contenu (PhotoCraft, placed_box)
+    // Déformation rouvre celle d'un objet dynamique, la remplace, et Réinitialiser la retire (PhotoCraft #27783, #12491)
+    void storedWarpReopens()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, false);
+        Session* s = canvas->session();
+        TransformState& t = w.tools().transform;
+        const auto layer = [&]() -> img::Layer& { return s->doc().layer(0); };
+        const auto warps = [&] {
+            int n = 0;
+            for (const auto& step : layer().smart->steps) n += std::holds_alternative<img::Warp>(step);
+            return n;
+        };
+        const auto image = [&](const img::Layer& l) {
+            QImage out(400, 300, QImage::Format_RGBA8888_Premultiplied);
+            out.fill(Qt::transparent);
+            l.pixels.readRect({-l.x, -l.y, 400, 300}, out.bits(), out.bytesPerLine());
+            return out;
+        };
+        // La plus grande différence d'une image à l'autre
+        const auto apart = [](const QImage& a, const QImage& b) {
+            int most = 0;
+            for (int y = 0; y < a.height(); ++y)
+                for (int x = 0; x < a.width() * 4; ++x) most = std::max(most, std::abs(int(a.constScanLine(y)[x]) - int(b.constScanLine(y)[x])));
+            return most;
+        };
+        const auto warpCommand = [&] {
+            canvas->setFocus();
+            w.command(QStringLiteral("edit.transform.warp"))->trigger();
+            return canvas->isTransforming() && t.warp;
+        };
+        layer().pixels.fillRect({100, 80, 80, 40}, img::Rgba8{200, 60, 20, 255});
+        s->commit(QStringLiteral("pixels"));
+        QVERIFY(img::convertToSmartObject(s->doc()));
+        s->commit(QStringLiteral("objet"));
+        emit s->layersChanged();
+        QTRY_VERIFY(w.command(QStringLiteral("edit.transform.warp"))->isEnabled());
+
+        // Trois poses : droite, agrandie et déplacée ; tournée ; en miroir
+        const double c = std::cos(0.5), n = std::sin(0.5);
+        const std::array<img::Homography, 3> poses{img::Homography{{1.5, 0, -60, 0, 1.5, -40, 0, 0, 1}}, img::Homography{{c, -n, 90, n, c, -60, 0, 0, 1}},
+                                                   img::Homography{{-1, 0, 330, 0, 1, 10, 0, 0, 1}}};
+        const auto start = layer();
+        for (size_t k = 0; k < poses.size(); ++k) {
+            layer() = start;
+            QVERIFY(img::transformSmartObject(layer(), poses[k]));
+            const QImage flat = image(layer());
+            layer() = start;
+            img::Warp arc{.style = img::WarpStyle::Arc, .bend = 40, .bounds = {100, 80, 180, 120}};
+            QVERIFY(img::warpSmartObject(layer(), arc));
+            QVERIFY(img::transformSmartObject(layer(), poses[k]));
+            s->commit(QStringLiteral("déformé"));
+            const QImage warped = image(layer());
+            const int steps = s->history().count();
+
+            // Ouverte puis validée sans y toucher : aucune étape, rien ne change
+            QVERIFY(warpCommand());
+            QVERIFY(t.stored.has_value());
+            QCOMPARE(t.stored->overSource, k > 0);
+            QCOMPARE(t.warp->style, k == 0 ? img::WarpStyle::Arc : img::WarpStyle::Custom);
+            if (k == 0) {
+                QCOMPARE(t.warp->bend, 40.0);
+                QCOMPARE(t.warp->bounds, (img::Box{90, 80, 210, 140}));
+            }
+            const QImage preview = canvas->grab().toImage();
+            canvas->commitTransform();
+            QCOMPARE(s->history().count(), steps);
+            QCOMPARE(warps(), 1);
+            QCOMPARE(apart(image(layer()), warped), 0);
+            // L'aperçu rouvert montrait l'objet à sa place : les pixels pleins y sont peints, sauf sous les traits de la grille
+            const img::Rect b = img::contentBounds(layer());
+            int solid = 0, painted = 0;
+            for (int y = b.y; y < b.y + b.h; y += 3)
+                for (int x = b.x; x < b.x + b.w; x += 3) {
+                    if (layer().pixelAt(x, y).a != 255) continue;
+                    ++solid;
+                    const QColor seen = preview.pixelColor(canvas->fromDoc(QPointF(x + 0.5, y + 0.5)).toPoint() * preview.devicePixelRatio());
+                    painted += seen.red() > 150 && seen.green() < 110 && seen.blue() < 80;
+                }
+            QVERIFY2(solid > 100 && painted > solid * 0.8, qPrintable(QStringLiteral("%1 sur %2").arg(painted).arg(solid)));
+
+            // Une autre grille la remplace : toujours une seule déformation
+            QVERIFY(warpCommand());
+            if (t.warp->style != img::WarpStyle::Custom) t.warp = img::resizeWarp(*t.warp, 1);
+            for (auto& p : t.warp->mesh->points) p[0] += 12;
+            const img::Warp edited = *t.warp;
+            canvas->commitTransform();
+            QCOMPARE(warps(), 1);
+            QCOMPARE(s->history().count(), steps + 1);
+            QVERIFY(warpCommand());
+            for (size_t i = 0; i < edited.mesh->points.size(); ++i)
+                QVERIFY(std::abs(t.warp->mesh->points[i][0] - edited.mesh->points[i][0]) < 1e-6 && std::abs(t.warp->mesh->points[i][1] - edited.mesh->points[i][1]) < 1e-6);
+
+            // Réinitialiser : un pas annulable, puis la déformation part et le placement reste
+            auto* reset = w.findChild<QToolButton*>(QStringLiteral("resetWarp"));
+            QVERIFY(reset && reset->isVisible());
+            reset->click();
+            QVERIFY(t.warp->isIdentity() && t.stored && t.stored->edited);
+            QVERIFY(canvas->stepWarp(-1));
+            QVERIFY(!t.stored->edited && !t.warp->isIdentity());
+            QVERIFY(canvas->stepWarp(1));
+            canvas->commitTransform();
+            QCOMPARE(warps(), 0);
+            QCOMPARE(apart(image(layer()), flat), 0);
+            // Retour au départ : une nouvelle déformation part d'une grille neuve
+            QVERIFY(warpCommand());
+            QVERIFY(!t.stored);
+            canvas->cancelTransform();
+        }
+
+        // Transformation manuelle puis Déformation par le bouton : la même grille ; boîte déjà déplacée, une nouvelle
+        layer() = start;
+        QVERIFY(img::warpSmartObject(layer(), img::Warp{.style = img::WarpStyle::Flag, .bend = 30, .bounds = {100, 80, 180, 120}}));
+        s->commit(QStringLiteral("drapeau"));
+        QVERIFY(canvas->beginTransform());
+        canvas->toggleWarp();
+        QVERIFY(t.stored && t.warp->style == img::WarpStyle::Flag);
+        canvas->toggleWarp(); // la grille reste sous la boîte
+        QVERIFY(!t.warp && t.held);
+        canvas->cancelTransform();
+        QCOMPARE(warps(), 1);
+        QVERIFY(canvas->beginTransform());
+        t.x += 20;
+        canvas->toggleWarp();
+        QVERIFY(t.warp && !t.stored);
+        canvas->cancelTransform();
+        QCOMPARE(warps(), 1);
+
+        // Un masque lié a suivi la déformation : elle ne se rouvre pas
+        layer().mask.emplace();
+        s->commit(QStringLiteral("masque"));
+        QVERIFY(warpCommand());
+        QVERIFY(!t.stored);
+        canvas->cancelTransform();
+    }
+
     void smartObjectBoxStaysOnTheObject()
     {
         MainWindow w;
@@ -68038,6 +68177,114 @@ private slots:
 
     // Outil Déplacement : un appui sur l'étiquette du nom d'un plan de travail sélectionne le plan et l'outil Plan de
     // travail, qui prend la suite du geste ; la flèche simple sur une zone vide d'un plan (PhotoCraft #25451)
+    // Valeurs près du pointeur pendant un geste (PhotoCraft #18999, #25458)
+    void dragReadout()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(600, 400, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        img::Layer child, board;
+        child.depth = 1;
+        child.pixels.fillRect({240, 150, 25, 16}, {125, 0, 0, 255});
+        board.group = true;
+        board.name = "Plan 1";
+        board.artboard = img::Artboard{{210, 120, 120, 80}, img::Artboard::Background::Black};
+        d.restore({child, board}, 0, {});
+        s->commit(QStringLiteral("Plan"));
+        emit s->layersChanged();
+        w.tools().move = {};
+        auto extras = c->extras();
+        extras.snap = extras.smartGuides = false;
+        c->setExtras(extras);
+        c->zoomTo(1.0, c->rect().center());
+        using Rows = CanvasWidget::ReadoutRows;
+        const auto at = [&](double x, double y) { return c->fromDoc(QPointF(x, y)); };
+        const auto send = [&](QEvent::Type type, QPointF to, Qt::KeyboardModifiers mods = {}) {
+            const bool up = type == QEvent::MouseButtonRelease, move = type == QEvent::MouseMove;
+            QMouseEvent e(type, to, c->mapToGlobal(to), move ? Qt::NoButton : Qt::LeftButton, up ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        const auto box = [&]() -> QWidget* {
+            auto* b = w.findChild<QWidget*>(QStringLiteral("dragReadout"));
+            return b && b->isVisible() ? b : nullptr;
+        };
+        // Les lignes montrées bouton enfoncé, puis plus rien au relâchement
+        const auto during = [&](QPointF from, QPointF by, Qt::KeyboardModifiers mods = {}) {
+            send(QEvent::MouseButtonPress, from);
+            const Rows none = box() ? c->readoutRows() : Rows{};
+            send(QEvent::MouseMove, from + by / 2, mods);
+            send(QEvent::MouseMove, from + by, mods);
+            const Rows rows = box() ? c->readoutRows() : Rows{};
+            send(QEvent::MouseButtonRelease, from + by, mods);
+            // Un rectangle de sélection montre sa taille dès l'appui, 0 px ; les autres gestes attendent le mouvement
+            return (none.empty() || w.tools().tool == Tool::RectMarquee) && !box() ? rows : Rows{{QStringLiteral("resté"), QString()}};
+        };
+        // Un calque : le chemin et sa direction
+        w.setTool(Tool::Move);
+        s->setActiveLayer(0);
+        QCOMPARE(during(at(250, 158), {47, 25}), (Rows{{QStringLiteral("→"), QStringLiteral("47 px")}, {QStringLiteral("↓"), QStringLiteral("25 px")}}));
+        QCOMPARE(during(at(297, 183), {-47, -25}), (Rows{{QStringLiteral("←"), QStringLiteral("47 px")}, {QStringLiteral("↑"), QStringLiteral("25 px")}}));
+        // Un plan de travail par son étiquette, avec Déplacement puis Plan de travail ; 0 px une fois revenu, rien sans bouger
+        for (const Tool t : {Tool::Move, Tool::Artboard}) {
+            w.setTool(t);
+            const QPointF label = at(222, 110);
+            QCOMPARE(during(label, {37, 90}), (Rows{{QStringLiteral("→"), QStringLiteral("37 px")}, {QStringLiteral("↓"), QStringLiteral("90 px")}}));
+            QCOMPARE(d.layer(1).artboard->rect.x, 247);
+            s->undo();
+            QCOMPARE(during(label, {0, 0}), Rows{});
+            send(QEvent::MouseButtonPress, label);
+            send(QEvent::MouseMove, label + QPointF(0, 40));
+            send(QEvent::MouseMove, label);
+            QCOMPARE(c->readoutRows(), (Rows{{QStringLiteral("→"), QStringLiteral("0 px")}, {QStringLiteral("↓"), QStringLiteral("0 px")}}));
+            send(QEvent::MouseButtonRelease, label);
+        }
+        // Redimensionner un plan par sa poignée n'est pas un déplacement
+        w.setTool(Tool::Artboard);
+        QCOMPARE(during(at(330, 200), {20, 10}), Rows{});
+        // La taille d'une sélection et d'une forme
+        w.setTool(Tool::RectMarquee);
+        QCOMPARE(during(at(400, 250), {80, 40}), (Rows{{QStringLiteral("L :"), QStringLiteral("80 px")}, {QStringLiteral("H :"), QStringLiteral("40 px")}}));
+        s->deselect();
+        w.setTool(Tool::Rectangle);
+        QCOMPARE(during(at(400, 250), {60, 30}), (Rows{{QStringLiteral("L :"), QStringLiteral("60 px")}, {QStringLiteral("H :"), QStringLiteral("30 px")}}));
+        // Transformation manuelle : ΔX et ΔY, la taille par une poignée, l'angle dehors
+        w.setTool(Tool::Move);
+        s->setActiveLayer(0);
+        QVERIFY(c->beginTransform());
+        const Rows moved = during(at(252, 158), {10, -5});
+        QCOMPARE(moved, (Rows{{QStringLiteral("ΔX :"), QStringLiteral("10 px")}, {QStringLiteral("ΔY :"), QStringLiteral("-5 px")}}));
+        const Rows sized = during(at(275, 161), {25, 16}, Qt::ShiftModifier);
+        QCOMPARE(sized.size(), size_t{2});
+        QCOMPARE(sized[0].first, QStringLiteral("L :"));
+        const Rows turned = during(at(340, 230), {0, 40});
+        QCOMPARE(turned.size(), size_t{1});
+        QVERIFY(turned[0].first == QStringLiteral("Angle :") && turned[0].second.endsWith(QStringLiteral("°")));
+        c->cancelTransform();
+        // Le coin du pointeur, à 16 points ; Jamais
+        w.setTool(Tool::RectMarquee);
+        for (const int corner : {1, 2, 3, 4, 0}) {
+            auto e = c->extras();
+            e.prefs.transformationValues = corner;
+            c->setExtras(e);
+            send(QEvent::MouseButtonPress, at(100, 100));
+            send(QEvent::MouseMove, at(180, 140));
+            const QPoint to = c->mapTo(&w, at(180, 140).toPoint());
+            QCOMPARE(box() != nullptr, corner != 0);
+            if (corner) {
+                const QRect r = box()->geometry();
+                QCOMPARE(corner % 2 == 0 ? r.x() - to.x() : to.x() - (r.x() + r.width()), 16);
+                QCOMPARE(corner > 2 ? r.y() - to.y() : to.y() - (r.y() + r.height()), 16);
+            }
+            send(QEvent::MouseButtonRelease, at(180, 140));
+            QVERIFY(!box());
+            s->deselect();
+        }
+    }
+
     void moveToolArtboardLabel()
     {
         MainWindow w;

@@ -868,6 +868,9 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::warpGridRequested, this, [this](int n) {
         if (CanvasWidget* c = currentCanvas()) c->setWarpGrid(n);
     });
+    connect(optionsBar_, &OptionsBar::warpResetRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->resetWarp();
+    });
     connect(optionsBar_, &OptionsBar::warpPicked, this, [this] {
         if (CanvasWidget* c = currentCanvas(); c && c->isTransforming()) c->setFocus();
     });

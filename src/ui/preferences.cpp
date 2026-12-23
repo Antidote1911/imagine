@@ -203,6 +203,7 @@ Preferences Preferences::load()
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
     p.showReferencePoint = s.value(QStringLiteral("prefs/showReferencePoint"), p.showReferencePoint).toBool();
+    p.transformationValues = std::clamp(s.value(QStringLiteral("prefs/transformationValues"), p.transformationValues).toInt(), 0, 4);
     p.bundleNudges = s.value(QStringLiteral("prefs/bundleNudges"), p.bundleNudges).toBool();
     p.nudgeBundlePauseMs = std::clamp(s.value(QStringLiteral("prefs/nudgeBundlePauseMs"), p.nudgeBundlePauseMs).toInt(), 100, 10000);
     p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
@@ -323,6 +324,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
     s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
     s.setValue(QStringLiteral("prefs/arrowsRotateTip"), arrowsRotateTip);
+    s.setValue(QStringLiteral("prefs/transformationValues"), transformationValues);
     s.setValue(QStringLiteral("prefs/showReferencePoint"), showReferencePoint);
     s.setValue(QStringLiteral("prefs/bundleNudges"), bundleNudges);
     s.setValue(QStringLiteral("prefs/nudgeBundlePauseMs"), nudgeBundlePauseMs);
@@ -696,7 +698,19 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     delay->setRowVisible(pause, bundle->isChecked());
     QObject::connect(bundle, &QCheckBox::toggled, delay, [=](bool on) { delay->setRowVisible(pause, on); });
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false));
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), tools)}));
+    auto* values = new QComboBox;
+    values->setObjectName(QStringLiteral("transformationValues"));
+    values->addItem(QCoreApplication::translate("Preferences", "Jamais"), 0);
+    values->insertSeparator(1);
+    values->addItem(QCoreApplication::translate("Preferences", "En haut à gauche"), 1);
+    values->addItem(QCoreApplication::translate("Preferences", "En haut à droite"), 2);
+    values->addItem(QCoreApplication::translate("Preferences", "En bas à gauche"), 3);
+    values->addItem(QCoreApplication::translate("Preferences", "En bas à droite"), 4);
+    values->setCurrentIndex(values->findData(prefs.transformationValues));
+    values->setToolTip(QCoreApplication::translate("Preferences", "La taille, l’angle ou le déplacement montrés près du pointeur pendant un geste, et leur place."));
+    auto* shown = new QFormLayout;
+    shown->addRow(QCoreApplication::translate("Preferences", "Afficher les valeurs de transformation :"), values);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), tools), group(QString(), shown)}));
 
     // Journal de l'historique : comme dans PhotoCraft, rien ne s'écrit dans les métadonnées du document
     auto* logOn = check(QCoreApplication::translate("Preferences", "Journal de l'historique"), prefs.historyLog);
@@ -1673,6 +1687,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.zoomResizesWindows = resizes->isChecked();
     prefs.zoomClickedToCenter = clicked->isChecked();
     prefs.arrowsRotateTip = arrows->isChecked();
+    prefs.transformationValues = values->currentData().toInt();
     prefs.showReferencePoint = reference->isChecked();
     prefs.bundleNudges = bundle->isChecked();
     prefs.nudgeBundlePauseMs = pause->value();

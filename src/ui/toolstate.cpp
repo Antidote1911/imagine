@@ -626,7 +626,7 @@ bool TransformState::leaveWarp()
         const auto [x, y] = moved->apply(p[0], p[1]);
         return std::abs(x - q[0]) <= epsilon && std::abs(y - q[1]) <= epsilon;
     });
-    if (!plain) held = HeldWarp{std::move(*warp), start->m};
+    if (!plain || stored) held = HeldWarp{std::move(*warp), start->m};
     warp.reset();
     pendingSplit.reset();
     return true;
@@ -652,6 +652,26 @@ std::optional<img::Warp> TransformState::carriedWarp() const
         p = {x, y};
     }
     return result;
+}
+
+void TransformState::warpFromBox()
+{
+    if (!warp || !stored || !stored->overSource) return;
+    warp->bounds = stored->box;
+    stored->overSource = false;
+}
+
+void TransformState::resetWarp()
+{
+    if (!warp) return;
+    warpFromBox();
+    img::Warp flat;
+    flat.bounds = warp->bounds;
+    flat.mesh = img::BezierMesh::identity(flat.bounds, 1, 1);
+    warp = std::move(flat);
+    warpGrid = 0;
+    pendingSplit.reset();
+    if (stored) stored->edited = true;
 }
 
 bool TransformState::makeWarp()
