@@ -1102,11 +1102,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Plume libre. Fermeture au relâchement et reprise du dernier point.
 - [x] Plume libre. Segments droits avec Alt au milieu du tracé.
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
-- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
+- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi ou calque de texte choisi seul, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
       et calque d'image, Pinceau de réglage. Il manque encore celle
-      du calque détouré ; dans la
-      barre d'options des formes, le Fond ne prend encore qu'une couleur unie ; libellés du menu ⋯
+      du calque détouré ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
       pour l'écran
 
@@ -1173,7 +1172,6 @@ est terminée. Les écarts qui restent sont en section 7.
       Filter Factory (leurs formules comptent en 256 niveaux)
 - [ ] Modes et profondeurs, écarts avec PhotoCraft : encres d'une image multicouche imprimées à l'écran en 8 bits (leurs
       valeurs, elles, sont exactes) ;
-      encres CMJN d'un PSD arrondies pour les calques de remplissage et les effets ;
       en 32 bits, ces couleurs sont converties de sRVB en linéaire (PhotoCraft peint la valeur brute ; les champs flottants du sélecteur donnent la valeur du pixel) ; Vibrance
       fusionnée seulement au premier niveau ; courbes de bichromie par points de 10 % ; Correspondance de couleurs
       grisée en CMJN et Lab (PhotoCraft la laisse active puis échoue) ; éclaircies du Flou de l'objectif corrigées en
@@ -1197,8 +1195,7 @@ est terminée. Les écarts qui restent sont en section 7.
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
       format de son fichier (celui d'Imagine s'il n'en a pas d'enregistrable), comme une copie, puis fermé.
 - [x] Panneau Actions : gestes des panneaux et des outils, Insérer des tracés, Enregistrer sous. Vérifications en série 182.
-- [ ] Panneau Actions : ne s'enregistrent pas les boîtes Couleur unie et Motif ouvertes par double-clic dans le panneau
-      Calques. Les évènements écrits restent à vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
+- [ ] Panneau Actions : les évènements écrits restent à vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
       PhotoCraft. Bibliothèques (Commandes, Cadres, Effets d'image…) grisées : PhotoCraft n'en a pas et les fichiers
       d'Adobe ne sont pas libres. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus,
       sans avertissement ; « Interrompre pour l'annotation audio » grisé (pas d'annotations audio)
@@ -6330,7 +6327,7 @@ la 0.37.0.
   `testDuplicatedBoards`, `duplicateLayerDialog`.
 - Table de montage #191919 par défaut, noms des plans lisibles sur tout gris (#25943, #25945). Essai `boardNamesReadable`.
 - Modes d'écran depuis un panneau flottant (#27051) : déjà fait. Essai `screenModeFromFloatingPanel`.
-- Écarts : contour des objets mesurés (#16860), pointes ouvertes au bord de la zone de travail (#19848). L'encre des noms de
+- Contour des objets mesurés (#16860) et pointes ouvertes (#19848) : faits en série 211. L'encre des noms de
   plans est déduite des essais de PhotoCraft (craft-libs 0352075f non lu).
 - Non essayés : vrai écran, copie d'un plan contenant du texte ou un groupe.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (840 essais).
@@ -6348,8 +6345,6 @@ la 0.37.0.
   `cliTextCut`, `textCutByItsBox`.
 - Barre d'options : les champs s'élargissent avec la police du système (« 10 % » du Lissage était coupé dans l'AppImage). Essai
   `barFieldsFollowTheFont`.
-- Écarts : plans de travail et contours des lettres comme cibles du magnétisme ; barre du texte pour un calque choisi sans saisie ;
-  masque vectoriel visé seul ; `select.rect` et `command.list` de la ligne de commande.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (853 essais, séries 211 et 212 ensemble).
 
 **Série 212.** Écarts anciens fermés : styles, actions, fond des formes, plein écran.
@@ -6378,6 +6373,17 @@ la 0.37.0.
   compte dans le cadre de la boîte (non comparé).
 - Non essayés : filtres pendant la transformation d'un cadre et « Transformer à nouveau », vrai écran.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (858 essais).
+
+**Série 214.** Écarts signalés par les séries 210 à 212.
+
+- Barre des formes : Fond et Contour en Aucune couleur, Couleur…, Dégradé….
+- Encres CMJN d'un PSD gardées exactes pour les remplissages, les contours et les effets.
+- Actions : boîtes Couleur unie et Motif ouvertes par double-clic dans le panneau Calques.
+- Magnétisme aux plans de travail et aux lettres du texte de point ; étiquettes et flèches de PhotoCraft.
+- Barre des tâches pour un calque de texte choisi seul. Masque vectoriel visé seul : rotation, symétrie, déplacement (#28136).
+- `imagine-cli` : réglages nommés, `select.rect`, `command.list`, complétions et pages de manuel. Essais `cliNamedSettings`,
+  `cliSelectRect`, `cliDocs`. Un filtre sans réglages prend les valeurs de départ de PhotoCraft, plus celles de la dernière boîte.
+- Non essayés : complétions fish, elvish et PowerShell, comparaison avec photocraft-cli, vrai écran.
 
 ### PSD et PSB, ce qui reste
 
@@ -6470,7 +6476,12 @@ la 0.37.0.
       s’écarte de Photoshop jusqu’à 8 pixels sur une courbe extrême. Aucune action n’a été comparée en entier.
 - [x] Nouveaux calques de remplissage : le masque est visé dès la création, série 177.
 - [x] Ligne de commande `imagine-cli` : `convert`, `info`, `run`, `batch`, `droplet`, `commands`, série 207. Essais `cli*`.
-- [ ] Ligne de commande : réglages nommés comme ceux de PhotoCraft (`{"radius":2}`), complétions et pages de manuel.
+- [x] Ligne de commande : réglages nommés de PhotoCraft (`{"radius":2}`), complétions et pages de manuel, série 214.
+- [ ] Ligne de commande, réglages nommés absents : Dispersion, Cisaillement, Flou de forme, galerie de flous, Eclairage, Camera Raw,
+      Galerie de filtres (nom refusé, jamais ignoré). `batch` lit Niveaux, Courbes et Mélangeur en RVB sans clé d'encre.
+- [ ] Masque vectoriel : Ctrl ou Maj + clic sur la vignette, clic sur le lien, ligne du panneau Couches ; un remplissage créé avec
+      un tracé actif n'est pas masqué par lui.
+- [ ] Magnétisme à la sélection en cours et aux poignées du Recadrage en perspective.
 - [ ] Pilotage externe de PhotoCraft (serveur MCP et port de contrôle).
 - [x] Les 33 autres langues de PhotoCraft, série 206.
 - [ ] Langues : 2 400 à 2 840 textes sur 7 200 environ traduits (535 en hindi), le reste en anglais. Un seul des 34 textes à

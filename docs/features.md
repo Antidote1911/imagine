@@ -1550,9 +1550,12 @@ menu commands, `batch` plays an action on a folder, `droplet` runs a droplet and
 commands by group (`--all` lists them all, `commands select` shows one group). `run` and `info --detail` report type cut off
 by its box, with the size the box needs.
 A source file is never replaced without `--in-place`. `imagine-cli <command> --help` lists the options.
+Settings are given by name, as in photocraft-cli; `imagine-cli commands ID` shows them. Without settings, a filter uses its
+default values. Shell completions and man pages are installed on Linux.
 
     imagine-cli convert photo.psd photo.webp --quality 85
     imagine-cli run photo.png --cmd image.adjustments.invert --out negative.png
+    imagine-cli run photo.png --cmd filter.blur.gaussianBlur --params '{"radius":2}' --out soft.png
     imagine-cli batch --actions web.atn --action Resize --in photos --out web --format jpg
 
 With the AppImage, a link named `imagine-cli` to the file runs the command line.
