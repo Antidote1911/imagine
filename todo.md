@@ -38,6 +38,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
+### Version 0.41.0
+
+- [x] Séparation de fréquences. Vérifications en série 218.
+- [x] Filtre Camera Raw : courbe du profil. Vérifications en série 217.
+- [x] Masques vectoriels, magnétisme à la sélection, réglages nommés, tracé de travail. Vérifications en séries 216 et 219.
+- Contrôle avant publication : 895 essais sous AddressSanitizer et UBSan, aucun défaut, 11 minutes.
+
 ### Version 0.40.0
 
 - [x] Boîtes posées sur l’image sous Wayland et XWayland, pilotage externe. Vérifications en série 215.
