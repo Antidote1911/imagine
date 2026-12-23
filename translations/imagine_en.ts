@@ -15356,6 +15356,10 @@ Do you want to continue?</translation>
         <source>La nouvelle grille part à plat : les modifications apportées à la déformation sont perdues. Continuer ?</source>
         <translation>The new grid starts flat, so the changes you made to the warp are lost. Continue?</translation>
     </message>
+    <message>
+        <source>ce SVG montre un autre fichier : il ne s&apos;ouvre pas pendant un pilotage externe</source>
+        <translation>this SVG shows another file: it does not open during external control</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -33896,6 +33900,42 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible.</source>
         <translation>Could not start the diagnostic log. Check write permissions and free space.</translation>
     </message>
+    <message>
+        <source>Laisse un programme de cette machine piloter la fenêtre par ce port de 127.0.0.1, avec un jeton (0 : un port libre).</source>
+        <translation>Lets a program on this machine drive the window through this port of 127.0.0.1, with a token (0: a free port).</translation>
+    </message>
+    <message>
+        <source>Le jeton du port, 64 chiffres hexadécimaux (sinon un neuf, écrit sur la sortie d&apos;erreur).</source>
+        <translation>The port&apos;s token, 64 hexadecimal digits (default: a new one, written to standard error).</translation>
+    </message>
+    <message>
+        <source>Le fichier du jeton, lisible de son seul propriétaire ; créé s&apos;il manque.</source>
+        <translation>The token file, readable by its owner only; created if missing.</translation>
+    </message>
+    <message>
+        <source>Un dossier où le pilotage peut lire des fichiers (répétable).</source>
+        <translation>A folder where external control can read files (repeatable).</translation>
+    </message>
+    <message>
+        <source>Le dossier où le pilotage peut écrire des fichiers.</source>
+        <translation>The folder where external control can write files.</translation>
+    </message>
+    <message>
+        <source>--control attend un port de 0 à 65535.</source>
+        <translation>--control expects a port from 0 to 65535.</translation>
+    </message>
+    <message>
+        <source>--automation-write-root ne se donne qu&apos;une fois.</source>
+        <translation>--automation-write-root can only be given once.</translation>
+    </message>
+    <message>
+        <source>Donnez --control-token ou --control-token-file, pas les deux.</source>
+        <translation>Give --control-token or --control-token-file, not both.</translation>
+    </message>
+    <message>
+        <source>Les options du pilotage demandent --control.</source>
+        <translation>The external control options need --control.</translation>
+    </message>
 </context>
 <context>
     <name>orafile</name>
@@ -36139,12 +36179,660 @@ Data points must be set before measurements can be recorded.</translation>
         <source>le réglage « %1 » manque</source>
         <translation>the &quot;%1&quot; setting is missing</translation>
     </message>
+    <message>
+        <source>ce n&apos;est pas un fichier ordinaire</source>
+        <translation>it is not a regular file</translation>
+    </message>
+    <message>
+        <source>d&apos;autres utilisateurs ont des droits sur ce fichier de jeton ; retirez-les avec « chmod 600 »</source>
+        <translation>other users have rights on this token file; remove them with &quot;chmod 600&quot;</translation>
+    </message>
+    <message>
+        <source>ce fichier de jeton dépasse 4096 octets</source>
+        <translation>this token file is larger than 4096 bytes</translation>
+    </message>
+    <message>
+        <source>un jeton est fait de 64 chiffres hexadécimaux</source>
+        <translation>a token is 64 hexadecimal digits</translation>
+    </message>
+    <message>
+        <source>chemin refusé : %1 : « %2 »</source>
+        <translation>path refused: %1: &quot;%2&quot;</translation>
+    </message>
+    <message>
+        <source>aucun dossier d&apos;écriture n&apos;est accordé au pilotage</source>
+        <translation>no write folder is granted to external control</translation>
+    </message>
+    <message>
+        <source>aucun dossier de lecture n&apos;est accordé au pilotage</source>
+        <translation>no read folder is granted to external control</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;existe pas</source>
+        <translation>&quot;%1&quot; does not exist</translation>
+    </message>
+    <message>
+        <source>il est vide</source>
+        <translation>it is empty</translation>
+    </message>
+    <message>
+        <source>les dossiers se séparent par « / »</source>
+        <translation>folders are separated by &quot;/&quot;</translation>
+    </message>
+    <message>
+        <source>« : » n&apos;est pas admis</source>
+        <translation>&quot;:&quot; is not allowed</translation>
+    </message>
+    <message>
+        <source>un caractère de contrôle n&apos;est pas admis</source>
+        <translation>a control character is not allowed</translation>
+    </message>
+    <message>
+        <source>un nom y est vide</source>
+        <translation>a name in it is empty</translation>
+    </message>
+    <message>
+        <source>« . » et « .. » ne sont pas admis</source>
+        <translation>&quot;.&quot; and &quot;..&quot; are not allowed</translation>
+    </message>
+    <message>
+        <source>un nom y finit par un point ou une espace</source>
+        <translation>a name in it ends with a dot or a space</translation>
+    </message>
+    <message>
+        <source>ce nom est réservé à un périphérique</source>
+        <translation>this name is reserved for a device</translation>
+    </message>
+    <message>
+        <source>il sort des dossiers accordés</source>
+        <translation>it leaves the granted folders</translation>
+    </message>
+    <message>
+        <source>le dossier de pilotage « %1 » n&apos;existe pas</source>
+        <translation>the external control folder &quot;%1&quot; does not exist</translation>
+    </message>
+    <message>
+        <source>ce fichier existe et n&apos;est ni une image ni un document ; enregistrez sous un autre nom</source>
+        <translation>this file exists and is neither an image nor a document; save under another name</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un dossier</source>
+        <translation>it is not a folder</translation>
+    </message>
+    <message>
+        <source>la commande « %1 » sort des dossiers accordés ou change les préférences : elle est fermée au pilotage ; les fichiers passent par les méthodes de document</source>
+        <translation>command &quot;%1&quot; leaves the granted folders or changes the preferences: it is closed to external control; files go through the document methods</translation>
+    </message>
+    <message>
+        <source>la connexion avec Imagine a échoué : %1</source>
+        <translation>the connection with Imagine failed: %1</translation>
+    </message>
+    <message>
+        <source>Imagine n&apos;écoute pas sur le port %1 : lancez-le avec --control</source>
+        <translation>Imagine is not listening on port %1: start it with --control</translation>
+    </message>
+    <message>
+        <source>ce programme a refusé le jeton</source>
+        <translation>this program refused the token</translation>
+    </message>
+    <message>
+        <source>le programme qui écoute sur ce port ne connaît pas le jeton : rien ne lui est envoyé</source>
+        <translation>the program listening on this port does not know the token: nothing is sent to it</translation>
+    </message>
+    <message>
+        <source>réponse illisible du programme</source>
+        <translation>unreadable reply from the program</translation>
+    </message>
+    <message>
+        <source>donnez --control-token ou --control-token-file, pas les deux</source>
+        <translation>give --control-token or --control-token-file, not both</translation>
+    </message>
+    <message>
+        <source>donnez --control-token ou --control-token-file</source>
+        <translation>give --control-token or --control-token-file</translation>
+    </message>
+    <message>
+        <source>un jeton demande --port</source>
+        <translation>a token needs --port</translation>
+    </message>
+    <message>
+        <source>un port est un nombre de 0 à 65535 (0 : un port libre)</source>
+        <translation>a port is a number from 0 to 65535 (0: a free port)</translation>
+    </message>
+    <message>
+        <source>« %1 » refusé ; attendu : %2</source>
+        <translation>&quot;%1&quot; refused; expected: %2</translation>
+    </message>
+    <message>
+        <source>le paramètre « %1 » manque</source>
+        <translation>parameter &quot;%1&quot; is missing</translation>
+    </message>
+    <message>
+        <source>Imagine modifie des images à calques. Ouvrez ou créez un document (doc_open, doc_new), cherchez une commande avec command_list, jouez-la avec command_run, regardez le résultat avec render_preview, puis enregistrez avec doc_save.</source>
+        <translation>Imagine edits layered images. Open or create a document (doc_open, doc_new), find a command with command_list, run it with command_run, look at the result with render_preview, then save with doc_save.</translation>
+    </message>
+    <message>
+        <source>Le document au premier plan</source>
+        <translation>The document in front</translation>
+    </message>
+    <message>
+        <source>Les commandes du programme</source>
+        <translation>The program&apos;s commands</translation>
+    </message>
+    <message>
+        <source>ressource inconnue « %1 »</source>
+        <translation>unknown resource &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>outil inconnu « %1 »</source>
+        <translation>unknown tool &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>« index » n&apos;est pas admis avec --bridge : la fenêtre montre le document au premier plan</source>
+        <translation>&quot;index&quot; is not allowed with --bridge: the window shows the document in front</translation>
+    </message>
+    <message>
+        <source>--headless et --bridge ne vont pas ensemble</source>
+        <translation>--headless and --bridge cannot be used together</translation>
+    </message>
+    <message>
+        <source>avec --bridge, les dossiers sont ceux du programme ouvert : donnez-les à « imagine --control »</source>
+        <translation>with --bridge, the folders are those of the open program: give them to &quot;imagine --control&quot;</translation>
+    </message>
+    <message>
+        <source>--bridge attend un port, ou 127.0.0.1:port</source>
+        <translation>--bridge expects a port, or 127.0.0.1:port</translation>
+    </message>
+    <message>
+        <source>un jeton demande --bridge</source>
+        <translation>a token needs --bridge</translation>
+    </message>
+    <message>
+        <source>donnez --automation-read-root et --automation-write-root, ou --bridge</source>
+        <translation>give --automation-read-root and --automation-write-root, or --bridge</translation>
+    </message>
+    <message>
+        <source>Rang du document dans session_list (sinon : celui au premier plan)</source>
+        <translation>Index of the document in session_list (default: the one in front)</translation>
+    </message>
+    <message>
+        <source>Fichier sous le dossier d&apos;écriture : relatif, avec des « / », ou absolu. Son extension donne le format</source>
+        <translation>File under the write folder: relative, with &quot;/&quot;, or absolute. Its extension gives the format</translation>
+    </message>
+    <message>
+        <source>Format, à la place de celui de l&apos;extension</source>
+        <translation>Format, instead of the one of the extension</translation>
+    </message>
+    <message>
+        <source>Qualité JPEG ou WebP, de 1 à 100</source>
+        <translation>JPEG or WebP quality, from 1 to 100</translation>
+    </message>
+    <message>
+        <source>Garde les calques dans un TIFF</source>
+        <translation>Keeps the layers in a TIFF</translation>
+    </message>
+    <message>
+        <source>Garde la transparence d&apos;un TIFF</source>
+        <translation>Keeps the transparency of a TIFF</translation>
+    </message>
+    <message>
+        <source>Écrit la pyramide d&apos;un TIFF</source>
+        <translation>Writes the image pyramid of a TIFF</translation>
+    </message>
+    <message>
+        <source>Écrit les mipmaps d&apos;un DDS</source>
+        <translation>Writes the mipmaps of a DDS</translation>
+    </message>
+    <message>
+        <source>Faux : un PSD sans son image fusionnée</source>
+        <translation>False: a PSD without its composite image</translation>
+    </message>
+    <message>
+        <source>Les documents ouverts (rang, nom, taille, modifié) et celui au premier plan.</source>
+        <translation>The open documents (index, name, size, modified) and the one in front.</translation>
+    </message>
+    <message>
+        <source>Les dossiers où les fichiers sont lus et écrits. Les chemins des autres outils peuvent leur être relatifs ; null : aucun.</source>
+        <translation>The folders where files are read and written. Paths in the other tools can be relative to them; null: none.</translation>
+    </message>
+    <message>
+        <source>Ouvre une image ou un document au premier plan. Rend son rang, sa taille et les avertissements de lecture. Un fichier déjà ouvert n&apos;est pas relu : alreadyOpen vaut true.</source>
+        <translation>Opens an image or a document in front. Returns its index, its size and the reading warnings. A file that is already open is not read again: alreadyOpen is true.</translation>
+    </message>
+    <message>
+        <source>Fichier sous un dossier de lecture : relatif, avec des « / », ou absolu</source>
+        <translation>File under a read folder: relative, with &quot;/&quot;, or absolute</translation>
+    </message>
+    <message>
+        <source>Crée un document (sinon : 1920 × 1080, RVB 8 bits, blanc, 72 ppp).</source>
+        <translation>Creates a document (default: 1920 × 1080, 8-bit RGB, white, 72 ppi).</translation>
+    </message>
+    <message>
+        <source>Largeur en pixels</source>
+        <translation>Width in pixels</translation>
+    </message>
+    <message>
+        <source>Hauteur en pixels</source>
+        <translation>Height in pixels</translation>
+    </message>
+    <message>
+        <source>Résolution en points par pouce</source>
+        <translation>Resolution in pixels per inch</translation>
+    </message>
+    <message>
+        <source>Nom du document</source>
+        <translation>Document name</translation>
+    </message>
+    <message>
+        <source>Pose un plan de travail</source>
+        <translation>Adds an artboard</translation>
+    </message>
+    <message>
+        <source>Profil de couleur, par son nom</source>
+        <translation>Color profile, by its name</translation>
+    </message>
+    <message>
+        <source>Enregistre le document. .imagine garde tout ; une autre extension exporte (psd, png, jpg, tif, webp, exr…). Sans path, seul un document Imagine, PSD, PSB ou OpenRaster qui garde tout est réécrit. Rend ce que le format ne garde pas.</source>
+        <translation>Saves the document. .imagine keeps everything; another extension exports (psd, png, jpg, tif, webp, exr…). Without path, only an Imagine, PSD, PSB or OpenRaster document that keeps everything is rewritten. Returns what the format does not keep.</translation>
+    </message>
+    <message>
+        <source>Exporte le document dans le fichier path, dont l&apos;extension donne le format.</source>
+        <translation>Exports the document to the file path, whose extension gives the format.</translation>
+    </message>
+    <message>
+        <source>L&apos;état du document en JSON : arbre des calques de haut en bas, sélection, calque actif.</source>
+        <translation>The document&apos;s state as JSON: layer tree from top to bottom, selection, active layer.</translation>
+    </message>
+    <message>
+        <source>L&apos;image du document aplati, en PNG (avec --bridge : la fenêtre).</source>
+        <translation>The flattened document as a PNG image (with --bridge: the window).</translation>
+    </message>
+    <message>
+        <source>Plus grand côté en pixels, 2048 au plus (0 : taille réelle ; sinon 1024)</source>
+        <translation>Longest side in pixels, 2048 at most (0: actual size; default 1024)</translation>
+    </message>
+    <message>
+        <source>Met le document de rang index au premier plan.</source>
+        <translation>Brings the document of this index to the front.</translation>
+    </message>
+    <message>
+        <source>Rang du document dans session_list</source>
+        <translation>Index of the document in session_list</translation>
+    </message>
+    <message>
+        <source>Ferme un document sans l&apos;enregistrer (avec --bridge : refusé s&apos;il a des modifications).</source>
+        <translation>Closes a document without saving it (with --bridge: refused if it has changes).</translation>
+    </message>
+    <message>
+        <source>Importe et incorpore un fichier dans le document, en objet dynamique.</source>
+        <translation>Places and embeds a file in the document, as a smart object.</translation>
+    </message>
+    <message>
+        <source>Remplace le contenu de l&apos;objet dynamique actif par un fichier.</source>
+        <translation>Replaces the contents of the active smart object with a file.</translation>
+    </message>
+    <message>
+        <source>Exporte chaque calque dans son fichier. Un fichier déjà là n&apos;est jamais remplacé. Rend files, count et skipped.</source>
+        <translation>Exports each layer to its own file. An existing file is never replaced. Returns files, count and skipped.</translation>
+    </message>
+    <message>
+        <source>Dossier sous le dossier d&apos;écriture, créé s&apos;il manque</source>
+        <translation>Folder under the write folder, created if missing</translation>
+    </message>
+    <message>
+        <source>Format (sinon png)</source>
+        <translation>Format (default png)</translation>
+    </message>
+    <message>
+        <source>Début des noms (sinon le nom du document)</source>
+        <translation>Start of the names (default: the document&apos;s name)</translation>
+    </message>
+    <message>
+        <source>Seulement les calques affichés (sinon true)</source>
+        <translation>Only the visible layers (default true)</translation>
+    </message>
+    <message>
+        <source>Qualité, de 0 à 12</source>
+        <translation>Quality, from 0 to 12</translation>
+    </message>
+    <message>
+        <source>Exporte chaque ensemble de données dans son PSD. Deux noms égaux sont refusés avant le premier fichier.</source>
+        <translation>Exports each data set to its own PSD. Two equal names are refused before the first file.</translation>
+    </message>
+    <message>
+        <source>Modèle de nom : {name}, {index}, {number}, {document}</source>
+        <translation>Name pattern: {name}, {index}, {number}, {document}</translation>
+    </message>
+    <message>
+        <source>Importe les ensembles de données d&apos;un fichier CSV.</source>
+        <translation>Imports data sets from a CSV file.</translation>
+    </message>
+    <message>
+        <source>Séparateur (sinon reconnu)</source>
+        <translation>Delimiter (default: detected)</translation>
+    </message>
+    <message>
+        <source>Remplace les ensembles du document (sinon true)</source>
+        <translation>Replaces the document&apos;s data sets (default true)</translation>
+    </message>
+    <message>
+        <source>La première colonne nomme les ensembles</source>
+        <translation>The first column names the data sets</translation>
+    </message>
+    <message>
+        <source>Les commandes du programme. {&quot;compact&quot;: true} : id, label et enabled ; {&quot;id&quot;: …} : une seule, avec les réglages de sa boîte (params.values, à rendre à command_run dans le même ordre). Commencez par filter ou compact.</source>
+        <translation>The program&apos;s commands. {&quot;compact&quot;: true}: id, label and enabled; {&quot;id&quot;: …}: a single one, with the settings of its dialog (params.values, to give back to command_run in the same order). Start with filter or compact.</translation>
+    </message>
+    <message>
+        <source>Une commande exacte</source>
+        <translation>One exact command</translation>
+    </message>
+    <message>
+        <source>Un texte de l&apos;identifiant ou du nom</source>
+        <translation>A text found in the id or the name</translation>
+    </message>
+    <message>
+        <source>Des lignes courtes</source>
+        <translation>Short entries</translation>
+    </message>
+    <message>
+        <source>Seulement celles disponibles maintenant</source>
+        <translation>Only those available now</translation>
+    </message>
+    <message>
+        <source>Joue une commande par son identifiant. params : la liste des valeurs de sa boîte, ou {&quot;values&quot;: […]} (voir command_list) ; pour file.new, des paramètres nommés.</source>
+        <translation>Runs a command by its id. params: the list of its dialog&apos;s values, or {&quot;values&quot;: […]} (see command_list); for file.new, named parameters.</translation>
+    </message>
+    <message>
+        <source>Identifiant de la commande</source>
+        <translation>Command id</translation>
+    </message>
+    <message>
+        <source>Réglages de la commande</source>
+        <translation>Command settings</translation>
+    </message>
+    <message>
+        <source>Admis : la réponse vient toujours à la fin</source>
+        <translation>Accepted: the reply always comes at the end</translation>
+    </message>
+    <message>
+        <source>Joue plusieurs commandes à la suite et s&apos;arrête à la première erreur, sauf stop_on_error faux. Les étapes déjà faites restent faites.</source>
+        <translation>Runs several commands in order and stops at the first error, unless stop_on_error is false. Steps already done stay done.</translation>
+    </message>
+    <message>
+        <source>Les étapes {id, params}, 256 au plus</source>
+        <translation>The steps {id, params}, 256 at most</translation>
+    </message>
+    <message>
+        <source>Faux : continue après une erreur</source>
+        <translation>False: goes on after an error</translation>
+    </message>
+    <message>
+        <source>Les tâches en cours : toujours vide, une commande d&apos;Imagine finit avant de répondre.</source>
+        <translation>The running jobs: always empty, an Imagine command finishes before it replies.</translation>
+    </message>
+    <message>
+        <source>Annule une tâche.</source>
+        <translation>Cancels a job.</translation>
+    </message>
+    <message>
+        <source>Numéro de la tâche</source>
+        <translation>Job number</translation>
+    </message>
+    <message>
+        <source>L&apos;état de la fenêtre : outil, zoom, documents, boîte ouverte.</source>
+        <translation>The window&apos;s state: tool, zoom, documents, open dialog.</translation>
+    </message>
+    <message>
+        <source>La fenêtre, en PNG.</source>
+        <translation>The window, as a PNG.</translation>
+    </message>
+    <message>
+        <source>Des gestes de souris avec l&apos;outil choisi, en pixels du document.</source>
+        <translation>Mouse gestures with the current tool, in document pixels.</translation>
+    </message>
+    <message>
+        <source>Les gestes {kind: down, move, up ou wait, x, y, wait: secondes}</source>
+        <translation>The gestures {kind: down, move, up or wait, x, y, wait: seconds}</translation>
+    </message>
+    <message>
+        <source>Choisit une commande de menu, comme un clic : une boîte attend l&apos;utilisateur.</source>
+        <translation>Chooses a menu command, like a click: a dialog waits for the user.</translation>
+    </message>
+    <message>
+        <source>Change la fenêtre : outil, zoom, panneau, espace de travail.</source>
+        <translation>Changes the window: tool, zoom, panel, workspace.</translation>
+    </message>
+    <message>
+        <source>Appelle une méthode du port de contrôle (voir methods).</source>
+        <translation>Calls a method of the control port (see methods).</translation>
+    </message>
+    <message>
+        <source>La méthode</source>
+        <translation>The method</translation>
+    </message>
+    <message>
+        <source>Ses paramètres</source>
+        <translation>Its parameters</translation>
+    </message>
+    <message>
+        <source>l&apos;identifiant d&apos;un outil</source>
+        <translation>a tool id</translation>
+    </message>
+    <message>
+        <source>l&apos;identifiant d&apos;un panneau</source>
+        <translation>a panel id</translation>
+    </message>
+    <message>
+        <source>une liste de gestes {kind, x, y, wait}</source>
+        <translation>a list of gestures {kind, x, y, wait}</translation>
+    </message>
+    <message>
+        <source>de 0 à 10 secondes, 30 en tout</source>
+        <translation>0 to 10 seconds, 30 in all</translation>
+    </message>
+    <message>
+        <source>chaque « down » suivi de son « up »</source>
+        <translation>each &quot;down&quot; followed by its &quot;up&quot;</translation>
+    </message>
+    <message>
+        <source>une boîte de dialogue ou un geste est en cours dans la fenêtre</source>
+        <translation>a dialog or a gesture is in progress in the window</translation>
+    </message>
+    <message>
+        <source>l&apos;aperçu dépasse %1 octets : demandez un côté plus petit</source>
+        <translation>the preview is larger than %1 bytes: ask for a smaller side</translation>
+    </message>
+    <message>
+        <source>%1 document(s) non enregistré(s) : enregistrez, ou ajoutez {&quot;discard&quot;: true}</source>
+        <translation>%1 unsaved document(s): save, or add {&quot;discard&quot;: true}</translation>
+    </message>
+    <message>
+        <source>un lot ne peut pas en contenir un autre</source>
+        <translation>a batch cannot contain another one</translation>
+    </message>
+    <message>
+        <source>méthode inconnue `%1`</source>
+        <translation>unknown method `%1`</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas un nom de fichier</source>
+        <translation>&quot;%1&quot; is not a file name</translation>
+    </message>
+    <message>
+        <source>« %1 » existe déjà : une exportation ne remplace aucun fichier</source>
+        <translation>&quot;%1&quot; already exists: an export never replaces a file</translation>
+    </message>
+    <message>
+        <source>un nombre entier de %1 à %2</source>
+        <translation>a whole number from %1 to %2</translation>
+    </message>
+    <message>
+        <source>un nombre entier positif ou nul</source>
+        <translation>a whole number, zero or more</translation>
+    </message>
+    <message>
+        <source>aucun document n° %1</source>
+        <translation>no document no. %1</translation>
+    </message>
+    <message>
+        <source>une transformation, un texte ou un trait est en cours dans ce document</source>
+        <translation>a transform, a text or a stroke is in progress in this document</translation>
+    </message>
+    <message>
+        <source>ce document n&apos;a pas de fichier : donnez « path »</source>
+        <translation>this document has no file: give &quot;path&quot;</translation>
+    </message>
+    <message>
+        <source>ce document ne vient pas du dossier d&apos;écriture : donnez « path »</source>
+        <translation>this document does not come from the write folder: give &quot;path&quot;</translation>
+    </message>
+    <message>
+        <source>donnez « path » : sans lui, seul un document Imagine, PSD, PSB ou OpenRaster qui garde tout est réécrit dans son format</source>
+        <translation>give &quot;path&quot;: without it, only an Imagine, PSD, PSB or OpenRaster document that keeps everything is rewritten in its format</translation>
+    </message>
+    <message>
+        <source>le document a plus de %1 pixels : trop pour un aperçu</source>
+        <translation>the document has more than %1 pixels: too many for a preview</translation>
+    </message>
+    <message>
+        <source>le côté d&apos;un aperçu ne dépasse pas %1 pixels</source>
+        <translation>a preview&apos;s side is %1 pixels at most</translation>
+    </message>
+    <message>
+        <source>l&apos;aperçu n&apos;a pas pu être dessiné</source>
+        <translation>the preview could not be drawn</translation>
+    </message>
+    <message>
+        <source>le calque actif n&apos;est pas un objet dynamique</source>
+        <translation>the active layer is not a smart object</translation>
+    </message>
+    <message>
+        <source>cet objet dynamique est lié à un fichier : seul un objet incorporé se remplace ici</source>
+        <translation>this smart object is linked to a file: only an embedded one can be replaced here</translation>
+    </message>
+    <message>
+        <source>calque de réglage</source>
+        <translation>adjustment layer</translation>
+    </message>
+    <message>
+        <source>calque masqué</source>
+        <translation>hidden layer</translation>
+    </message>
+    <message>
+        <source>calque vide</source>
+        <translation>empty layer</translation>
+    </message>
+    <message>
+        <source>ce document n&apos;a pas d&apos;ensemble de données</source>
+        <translation>this document has no data set</translation>
+    </message>
+    <message>
+        <source>les ensembles « %1 » et « %2 » donneraient le même fichier</source>
+        <translation>data sets &quot;%1&quot; and &quot;%2&quot; would give the same file</translation>
+    </message>
+    <message>
+        <source>l&apos;ensemble « %1 » n&apos;a pas pu être appliqué</source>
+        <translation>data set &quot;%1&quot; could not be applied</translation>
+    </message>
+    <message>
+        <source>ce document n&apos;a pas de variable</source>
+        <translation>this document has no variable</translation>
+    </message>
+    <message>
+        <source>un seul caractère</source>
+        <translation>a single character</translation>
+    </message>
+    <message>
+        <source>ce fichier d&apos;ensembles de données dépasse 64 Mo</source>
+        <translation>this data set file is larger than 64 MB</translation>
+    </message>
+    <message>
+        <source>ce fichier ne convient pas aux variables du document (%1)</source>
+        <translation>this file does not fit the document&apos;s variables (%1)</translation>
+    </message>
+    <message>
+        <source>« %1 » est une méthode, pas une commande : appelez-la directement</source>
+        <translation>&quot;%1&quot; is a method, not a command: call it directly</translation>
+    </message>
+    <message>
+        <source>une boîte de dialogue, une action ou un enregistrement est en cours dans la fenêtre</source>
+        <translation>a dialog, an action or a recording is in progress in the window</translation>
+    </message>
+    <message>
+        <source>aucune tâche n° %1</source>
+        <translation>no job no. %1</translation>
+    </message>
+    <message>
+        <source>une liste d&apos;étapes</source>
+        <translation>a list of steps</translation>
+    </message>
+    <message>
+        <source>%1 étapes : un lot en a au plus %2</source>
+        <translation>%1 steps: a batch has %2 at most</translation>
+    </message>
+    <message>
+        <source>Garde une session ouverte et sert des demandes JSON, une par ligne, sur l&apos;entrée standard ou un port de cette machine</source>
+        <translation>Keeps a session open and serves JSON requests, one per line, on standard input or a port of this machine</translation>
+    </message>
+    <message>
+        <source>Une demande : {&quot;id&quot;: 1, &quot;method&quot;: &quot;doc.open&quot;, &quot;params&quot;: {&quot;path&quot;: &quot;photo.png&quot;}} ; la méthode « methods » les liste. Aucun fichier n&apos;est lu ni écrit sans les dossiers --automation-read-root et --automation-write-root. Le port n&apos;écoute que 127.0.0.1 et chaque connexion prouve qu&apos;elle connaît le jeton.</source>
+        <translation>A request: {&quot;id&quot;: 1, &quot;method&quot;: &quot;doc.open&quot;, &quot;params&quot;: {&quot;path&quot;: &quot;photo.png&quot;}}; the &quot;methods&quot; method lists them. No file is read or written without the --automation-read-root and --automation-write-root folders. The port listens on 127.0.0.1 only and each connection proves that it knows the token.</translation>
+    </message>
+    <message>
+        <source>Écoute 127.0.0.1:PORT au lieu de l&apos;entrée standard ; 0 choisit un port libre (sinon la variable IMAGINE_CONTROL_PORT)</source>
+        <translation>Listen on 127.0.0.1:PORT instead of standard input; 0 picks a free port (default: the IMAGINE_CONTROL_PORT variable)</translation>
+    </message>
+    <message>
+        <source>Le jeton du port, 64 chiffres hexadécimaux ; il se voit dans la liste des processus. Sans jeton, un neuf est écrit sur la sortie d&apos;erreur</source>
+        <translation>The port&apos;s token, 64 hexadecimal digits; it shows in the process list. Without a token, a new one is written to standard error</translation>
+    </message>
+    <message>
+        <source>Le fichier du jeton, lisible de son seul propriétaire ; créé s&apos;il manque</source>
+        <translation>The token file, readable by its owner only; created if missing</translation>
+    </message>
+    <message>
+        <source>Un dossier où les fichiers peuvent être lus ; répétez l&apos;option pour en chercher plusieurs, dans l&apos;ordre</source>
+        <translation>A folder where files can be read; repeat the option to search several, in order</translation>
+    </message>
+    <message>
+        <source>Le dossier où les fichiers peuvent être écrits ; il ne donne pas le droit de lire</source>
+        <translation>The folder where files can be written; it does not give the right to read</translation>
+    </message>
+    <message>
+        <source>Serveur MCP sur l&apos;entrée et la sortie standard, pour qu&apos;un assistant modifie des images</source>
+        <translation>MCP server on standard input and output, so that an assistant can edit images</translation>
+    </message>
+    <message>
+        <source>Sans --bridge, les deux dossiers sont exigés et les documents restent dans ce programme. Avec --bridge, les commandes vont à la fenêtre ouverte par « imagine --control PORT ».</source>
+        <translation>Without --bridge, both folders are required and the documents stay in this program. With --bridge, the commands go to the window opened by &quot;imagine --control PORT&quot;.</translation>
+    </message>
+    <message>
+        <source>Sans fenêtre (par défaut)</source>
+        <translation>Without a window (default)</translation>
+    </message>
+    <message>
+        <source>Pilote la fenêtre qui écoute sur ce port de 127.0.0.1 ; demande son jeton</source>
+        <translation>Drives the window that listens on this port of 127.0.0.1; needs its token</translation>
+    </message>
+    <message>
+        <source>Le jeton de la fenêtre, avec --bridge</source>
+        <translation>The window&apos;s token, with --bridge</translation>
+    </message>
+    <message>
+        <source>Le fichier du jeton de la fenêtre, avec --bridge</source>
+        <translation>The window&apos;s token file, with --bridge</translation>
+    </message>
 </context>
 <context>
     <name>OpenRaster</name>
     <message>
         <source>les calques vidéo sont enregistrés en OpenRaster avec leur image actuelle</source>
         <translation>video layers are saved to OpenRaster as their current frame</translation>
+    </message>
+    <message>
+        <source>%1 : image refusée, elle montre un autre fichier</source>
+        <translation>%1: image refused, it shows another file</translation>
     </message>
 </context>
 <context>
