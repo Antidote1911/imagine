@@ -6092,9 +6092,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::cropMoved, this, [this, canvas] {
         if (canvas == currentCanvas()) updateInfoSize();
     });
-    connect(canvas, &CanvasWidget::infoHintChanged, this, [this, canvas] {
-        if (canvas == currentCanvas()) updateInfoHint();
-    });
+    // La boîte de transformation a sa propre aide : elle suit aussi son ouverture et sa fermeture au clavier
+    for (auto signal : {&CanvasWidget::infoHintChanged, &CanvasWidget::transformChanged})
+        connect(canvas, signal, this, [this, canvas] {
+            if (canvas == currentCanvas()) updateInfoHint();
+        });
     connect(session, &Session::samplersChanged, this, [this] { updateInfo(); });
     connect(session, &Session::selectionChanged, this, [this] { updateInfo(); });
     connect(session, &Session::pixelsChanged, canvas, [this, canvas] {

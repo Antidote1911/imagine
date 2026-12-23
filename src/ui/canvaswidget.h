@@ -1433,6 +1433,8 @@ private:
     bool pathEndKey(class QKeyEvent* e);
     PathGrab componentAt(QPointF pos) const;
     bool idleEscape();
+    std::optional<QString> transformHint() const; // aide de la boîte de transformation ouverte ; rien : celle de l'outil
+    bool transformDragged_ = false; // le glisser en cours sur la boîte a bougé
     bool moveStandIn(Qt::KeyboardModifiers mods) const; // Ctrl tenu : l'outil Déplacement, le temps du geste
     void movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn);
     bool layerMarqueeAdd_ = false, layerMarqueeStandIn_ = false;

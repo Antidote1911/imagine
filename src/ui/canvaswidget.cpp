@@ -1847,6 +1847,7 @@ static bool altPicks(Tool t, Qt::KeyboardModifiers mods)
 // laisse la place aux mesures. Le Zoom garde l'indication de l'appui pendant tout le geste.
 QString CanvasWidget::infoHint() const
 {
+    if (const auto box = transformHint()) return *box;
     const Tool tool = tools_->tool;
     const bool shift = hintMods_.testFlag(Qt::ShiftModifier);
     const bool alt = hintMods_.testFlag(Qt::AltModifier);
@@ -1910,6 +1911,30 @@ QString CanvasWidget::infoHint() const
     default: break;
     }
     return {};
+}
+
+// La Transformation manuelle dit comment elle se valide et ce que fait le glisser en cours (PhotoCraft #25382). La
+// Déformation, l'échelle basée sur le contenu et les autres glissers (un côté mis à l'échelle, un déplacement, le point
+// de référence, Ctrl sur une poignée en mode libre) laissent l'aide de l'outil
+std::optional<QString> CanvasWidget::transformHint() const
+{
+    if (!isTransforming()) return std::nullopt;
+    const TransformState& t = tools_->transform;
+    if (t.warp || t.puppet || t.perspective || t.contentAware) return std::nullopt;
+    const QString bar = QLatin1Char('\n') + tr("La barre d’espace donne accès aux outils de navigation.");
+    if (drag_ != Drag::Transform || !transformDragged_) return tr("Entrée valide la transformation ; Échap l’annule.") + bar;
+    using M = TransformMode;
+    const bool handle = transformPart_ >= 0 && transformPart_ < 8, corner = handle && transformPart_ % 2 == 0;
+    if ((transformPart_ == TransformRotate && transformMode_ != M::Scale) || (handle && transformMode_ == M::Rotate))
+        return tr("Faites glisser pour faire pivoter la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
+    if (handle && (transformMode_ == M::Skew || transformMode_ == M::Distort || transformMode_ == M::Perspective))
+        return tr("Faites glisser pour incliner la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
+    // Un texte ne se tord pas : Ctrl n'y change rien et le coin reste une mise à l'échelle
+    const img::Layer* active = session_->doc().activeLayer();
+    const bool text = active && active->text;
+    if (corner && (text || (!t.quad && !hintMods_.testFlag(Qt::ControlModifier))))
+        return tr("Faites glisser pour mettre la boîte à l’échelle depuis son coin. Entrée valide la transformation ; Échap l’annule.");
+    return std::nullopt;
 }
 
 // Même flèche et même point actif pour les trois actions de l'outil Comptage.
@@ -2759,6 +2784,7 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
         emit transformChanged();
         return;
     }
+    transformDragged_ = false;
     transformPart_ = transformPartAt(pos, mods);
     // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation ; plus près, il
     // tourne (PhotoCraft)
@@ -4520,6 +4546,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::Transform:
+        transformDragged_ = transformDragged_ || toDoc(pos) != pressDoc_;
         dragTransform(toDoc(pos), mods);
         break;
     case Drag::ContentMoveBox: contentMoveDrag(toDoc(pos), mods); break;

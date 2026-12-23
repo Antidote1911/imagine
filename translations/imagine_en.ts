@@ -3563,6 +3563,22 @@
         <source>Impossible de terminer votre requête, car le type de réglage sélectionné pour l&apos;outil n&apos;est pas disponible dans le mode d&apos;image actuel.</source>
         <translation>Could not complete your request because the tool has an unavailable adjustment type selected for the current image mode.</translation>
     </message>
+    <message>
+        <source>Entrée valide la transformation ; Échap l’annule.</source>
+        <translation>Press Enter to apply the transform or Escape to cancel it.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour faire pivoter la boîte. Entrée valide la transformation ; Échap l’annule.</source>
+        <translation>Drag to rotate the box. Press Enter to apply the transform or Escape to cancel it.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour incliner la boîte. Entrée valide la transformation ; Échap l’annule.</source>
+        <translation>Drag to skew the box. Press Enter to apply the transform or Escape to cancel it.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour mettre la boîte à l’échelle depuis son coin. Entrée valide la transformation ; Échap l’annule.</source>
+        <translation>Drag to scale the box from its corner. Press Enter to apply the transform or Escape to cancel it.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

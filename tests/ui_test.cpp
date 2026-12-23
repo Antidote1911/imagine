@@ -4570,6 +4570,97 @@ private slots:
         check("peindre");
     }
 
+    // Aide du panneau Informations pendant la Transformation manuelle (PhotoCraft #25382)
+    void infoTransformHints()
+    {
+        QSettings().remove(QStringLiteral("info"));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* hint = w.findChild<QLabel*>(QStringLiteral("infoToolHint"));
+        auto* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 500);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({100, 100, 100, 100}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        w.setTool(Tool::Move);
+        QVERIFY(hint->isHidden());
+        const auto send = [&](QEvent::Type type, QPointF docPos, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = c->fromDoc(docPos);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        const QString apply = QStringLiteral("Entrée valide la transformation ; Échap l’annule."),
+                      bar = QStringLiteral("La barre d’espace donne accès aux outils de navigation.");
+        const QString idle = apply + QLatin1Char('\n') + bar;
+        const auto shown = [&] { return hint->isHidden() ? QString() : hint->text(); };
+        // L'aide pendant un glisser de from, puis celle du repos au relâchement
+        const auto during = [&](QPointF from, QPointF by, Qt::KeyboardModifiers mods = {}) {
+            send(QEvent::MouseButtonPress, from, mods);
+            const QString pressed = shown();
+            send(QEvent::MouseMove, from + by, mods);
+            const QString text = shown();
+            send(QEvent::MouseButtonRelease, from + by, mods);
+            return pressed == idle ? text : QStringLiteral("appui : ") + pressed;
+        };
+        const auto open = [&](const char* id) {
+            if (c->isTransforming()) c->cancelTransform();
+            QApplication::processEvents();
+            w.command(QLatin1String(id))->trigger();
+        };
+        const auto line = [&](const char* start) { return QString::fromUtf8(start) + QLatin1Char(' ') + apply; };
+        const QString rotate = line("Faites glisser pour faire pivoter la boîte.") + QLatin1Char('\n') + bar,
+                      skew = line("Faites glisser pour incliner la boîte.") + QLatin1Char('\n') + bar,
+                      scale = line("Faites glisser pour mettre la boîte à l’échelle depuis son coin."); // sans la barre d'espace
+        open("edit.freeTransform");
+        QVERIFY(c->isTransforming());
+        QCOMPARE(shown(), idle);
+        QCOMPARE(during({200, 200}, {20, 20}), scale);
+        QCOMPARE(shown(), idle);
+        open("edit.freeTransform");
+        QCOMPARE(during({230, 150}, {0, 30}), rotate);
+        open("edit.freeTransform");
+        QCOMPARE(during({170, 170}, {10, 0}), QString()); // déplacement : l'outil Déplacement n'a pas d'aide
+        open("edit.freeTransform");
+        QCOMPARE(during({200, 150}, {10, 0}), QString()); // un côté
+        open("edit.freeTransform");
+        QCOMPARE(during({200, 200}, {10, 0}, Qt::ControlModifier), QString()); // un coin tordu
+        for (const char* id : {"edit.transform.skew", "edit.transform.distort", "edit.transform.perspective"}) {
+            open(id);
+            QCOMPARE(during({200, 200}, {20, 0}), skew);
+            open(id);
+            QCOMPARE(during({200, 150}, {0, 20}), skew);
+        }
+        open("edit.transform.rotate");
+        QCOMPARE(during({200, 200}, {0, 20}), rotate);
+        open("edit.transform.scale");
+        QCOMPARE(during({200, 200}, {20, 20}), scale);
+        // La Déformation laisse l'aide de l'outil ; la fermeture de la boîte aussi
+        open("edit.transform.warp");
+        QCOMPARE(shown(), QString());
+        open("edit.freeTransform");
+        QCOMPARE(shown(), idle);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(!c->isTransforming());
+        QCOMPARE(shown(), QString());
+        // Un texte ne se tord pas : Ctrl sur un coin reste une mise à l'échelle
+        img::TextContent t;
+        t.text = "Texte";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 100, 200};
+        const int text = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const img::Rect b = img::contentBounds(s->doc().layer(text));
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Free));
+        const QRectF box = w.tools().transform.box;
+        QVERIFY(!b.empty() && box.isValid());
+        QCOMPARE(during(box.bottomRight(), {20, 20}, Qt::ControlModifier), scale);
+        c->cancelTransform();
+    }
+
     void infoPanelAndColorSampler()
     {
         MainWindow w;
