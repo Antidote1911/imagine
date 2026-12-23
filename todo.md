@@ -6059,10 +6059,6 @@ la 0.37.0.
 - Mise à l’échelle RVB 8 bits : un pas d’aperçu sur 6000 × 4000 passe de 97 à 180 ms à 14 à 27 ms (32 fils, machine
   chargée), environ trois fois plus rapide avec de la transparence. Pixels identiques à l’ancien calcul sur 1 500 cas au
   hasard. Les 16 et 32 bits, les réductions sous un quart et les rotations gardent l’ancien temps.
-- Écarts qui restent : rotations et symétries prédéfinies ne changent pas la méthode d’un objet dynamique (PhotoCraft lui
-  donne Au plus proche) ; barre d’options propre aux objets dynamiques (#17883, #25394) ; L et H de Propriétés hors
-  transformation agissent sur les calques entiers ; sélection rééchantillonnée en Au plus proche avec cette méthode
-  (Bilinéaire dans PhotoCraft).
 - Panneau Couleur : les champs R, V et B, trop étroits, montraient « 2 » au lieu de « 255 ». Essai `colorPanelFieldsFit`.
 - Non essayé : l’application lancée à la main. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (742 essais) ; une réduction vue à l’écran. Vérification
@@ -6082,10 +6078,8 @@ la 0.37.0.
   85 → 19 et 413 → 61 ms (32 fils, machine calme).
 - Barre d’options : largeur et hauteur des sélections et des tranches, échelle du motif, trop étroites pour leurs plus
   grandes valeurs. L’essai `shownValuesFit` parcourt la barre de chaque outil et chaque panneau.
-- Écarts qui restent : signes +, − et × des lassos et signes des plumes, flèche du Pot de peinture (#12539), pointes de
-  flèche de Déplacement pendant un glisser (#18160) ; Image d’après un seul plan de travail grisé ; Alt + clic du Pinceau
-  mélangeur prélève encore au-delà de 1 024 px. Une action rejoue Ctrl + clic sur Groupe au-dessus, pas au-dessous.
-  « Supprimer un groupe et son contenu » perd ce choix dans un fichier `.atn`.
+- Écarts qui restent : gestes de la Plume non portés (rétracter la tangente du dernier point, tangente du point précédent) ;
+  segment à main levée du Lasso polygonal ; reprise d’un tracé par la Plume de courbure.
 - Non essayés : vrai écran, forte densité, stylet. `craft-libs` lu à une révision plus ancienne que celle de PhotoCraft.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
   mémoire passée avec les séries 195 à 197, sans défaut signalé ; un essai dépendait d’un voisin, corrigé.
@@ -6102,11 +6096,29 @@ la 0.37.0.
   Infos (#25382).
 - Défauts anciens corrigés : contours du texte vertical dépendants de la résolution d’écran ; « Personnalisé… » de la
   déformation ouvert deux fois.
-- Écarts qui restent : outils Tranche aimantés aux tranches masquées ; styles par défaut pris des styles nommés.
+- Écart qui reste : styles par défaut pris des styles nommés.
 - Non essayés : application à l’écran, Remplir rejoué par une action avec plusieurs calques, glisser réel du cadre de
   Recadrage vers une tranche, Alt + glisser avec la position de départ.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
   mémoire passée avec les séries 195 à 197, sans défaut signalé ; un essai dépendait d’un voisin, corrigé.
+
+**Série 198.** Signes des curseurs, objets dynamiques, L et H, actions sur les groupes.
+
+- Signes +, − et × des outils de sélection, signes des plumes, flèche du Pot de peinture (#12539), pointes de flèche de
+  Déplacement pendant un glisser (#18160). La Plume reprend un tracé ouvert par l’un de ses bouts.
+- Objets dynamiques : barre de Transformation manuelle sans inclinaison ni Interpolation (#17883, #25394) ; les rotations
+  et symétries prédéfinies leur donnent Au plus proche.
+- L et H de Propriétés suivent la sélection de pixels ; la sélection transformée passe toujours en Bilinéaire.
+- Pinceau mélangeur : Alt + clic refusé au-delà de 1 024 px.
+- Le Lasso polygonal se ferme à 3 px sur chaque axe au lieu de 7 (#20370), la Plume de courbure à partir de trois points ;
+  les outils Tranche ne s’aimantent à aucune tranche. Essais `closingDistances`, `snapToSliceEdges`.
+- Actions : groupe rejoué au-dessous ; « Supprimer un groupe et son contenu » gardé dans un `.atn` (clé `deleteContained`,
+  non vérifiée dans Photoshop).
+- Image d’après un seul plan de travail reste grisé : PhotoCraft laisse la commande active, mais elle échoue.
+- Écarts qui restent : L et H ne font rien quand la sélection ne touche pas le calque (PhotoCraft déplace le contour seul) ;
+  curseurs du Masque rapide inactif, copie Ctrl + Alt et ciseaux de Ctrl sur une sélection.
+- Non essayés : vrai écran, forte densité, stylet, `.atn` ouvert dans Photoshop.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (765 essais). Vérification mémoire à faire.
 
 ### PSD et PSB, ce qui reste
 

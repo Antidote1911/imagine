@@ -602,7 +602,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso, magic wand; add, subtract,
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
-- Polygonal Lasso: Ctrl + click closes the outline with the clicked point. With a single vertex, it cancels and deselects.
+- Polygonal Lasso: a click within 3 px of the first point closes the outline. Ctrl + click closes the outline with the clicked point. With a single vertex, it cancels and deselects.
 - Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
 - Select › Transform Selection. The animated outline follows the handles, including during perspective changes and warps. The image stays visible without a color overlay. To hide the outline, turn off View › Show › Selection Edges.
 - The Magnetic Lasso (`L`) follows image edges. Increase Frequency to place more fastening points, or click
@@ -759,7 +759,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   With smoothing, the end of the stroke shows during the gesture.
   Above 1024 px, the stroke appears when you release the button.
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
-  brush tip. The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
+  brush tip (up to 1,024 px). The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
   If symmetry is on, a warning appears as soon as the first stroke starts. Finish the stroke, which
   paints without symmetry, then check **Don't Show Again** to hide the warning in future sessions.

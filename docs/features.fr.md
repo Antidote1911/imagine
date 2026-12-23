@@ -661,7 +661,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   soustraire, intersection ; contour progressif ; tout sélectionner, désélectionner, resélectionner, intervertir ;
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
   pinceau et la gomme respectent la sélection
-- Lasso polygonal : Ctrl + clic ferme le tracé avec le point cliqué. Avec un seul sommet, il annule et désélectionne.
+- Lasso polygonal : un clic à 3 px du premier point le ferme. Ctrl + clic ferme le tracé avec le point cliqué. Avec un seul sommet, il annule et désélectionne.
 - Outils de sélection : glisser à l'intérieur de la sélection ou les flèches déplacent son contour ; la barre d'espace pendant le tracé déplace la forme ; Alt au relâchement du lasso passe aux segments droits
 - Sélection › Transformer la sélection. Le contour animé suit les poignées, même en perspective ou en déformation. Les pixels restent visibles sans voile de couleur. Pour masquer le contour, décochez Affichage › Afficher › Contours de la sélection.
 - Le Lasso magnétique (`L`) suit les bords de l'image. Augmentez la fréquence pour rapprocher les points
@@ -829,7 +829,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Avec le lissage, la fin du trait se voit pendant le geste.
   Au-delà de 1 024 px, le trait apparaît au relâchement.
 - Le Pinceau mélangeur (`B`) ramasse et mêle les couleurs du calque. Avec `Alt` + clic, prélevez l'image sous
-  la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
+  la forme (jusqu'à 1 024 px). Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
   ou de la charger avec la couleur de premier plan.
   Si la symétrie est active, une alerte apparaît dès le début du premier trait. Vous pouvez terminer

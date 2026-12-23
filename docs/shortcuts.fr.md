@@ -144,6 +144,9 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | À attribuer dans Raccourcis clavier › Texte | basculer entre texte de point et texte de paragraphe |
 | Flèches, Maj + flèches (Sélection de tracé) | déplacer les composants choisis de 1 ou 10 px |
 | Entrée, Échap (plume) | terminer le tracé, abandonner |
+| Clic sur un bout d’un tracé ouvert (Plume) | reprendre ce tracé |
+| Alt + glisser une tangente (Plume) | la déplacer seule |
+| Alt + clic (Ajout de point) | choisir le sous-tracé entier ; glisser le copie |
 | Ctrl + glisser (autres outils) | outil Déplacement un instant |
 
 ## Image et réglages

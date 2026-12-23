@@ -143,6 +143,9 @@ and the state you reached.
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
 | Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |
 | Enter, Esc (pen) | finish the path, give it up |
+| Click an end of an open path (Pen) | continue that path |
+| Alt + drag a handle (Pen) | move it on its own |
+| Alt + click (Add Anchor Point) | select the whole subpath; drag to copy it |
 | Ctrl + drag (other tools) | Move tool for a moment |
 
 ## Image and adjustments
