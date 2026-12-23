@@ -6158,8 +6158,12 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
   d'attente à la présentation sous Wayland ; au plus 240 images par seconde pendant un geste (PhotoCraft #4472), la
   cadence de l'écran sinon (`main.cpp`, `FrameCap`). Mesuré au banc avec une souris à 1000 Hz : même écart curseur-trait
   que PhotoCraft à Lissage 10 % et 50 %, presque nul à 0 %. Non couvert par un essai automatique (dépend de Wayland).
-- [ ] Un groupe de panneaux trop étroit pour ses onglets se redessine en boucle au repos (bouton « liste des onglets »
-  d'ADS qui apparaît et disparaît) : à corriger dans ADS ou par un correctif de `cmake/patch-qtads.cmake`.
+- [x] Un groupe de panneaux dont les onglets tiennent sans le bouton « liste des onglets » mais pas avec lui se
+  redessinait en boucle au repos (le bouton apparaissait et disparaissait sans fin, processeur occupé) : cinquième
+  correctif d'ADS dans `cmake/patch-qtads.cmake`, essai `panelTabsSettle`. Les correctifs 3 à 5 ne sont pas encore
+  reportés dans Hydra64 et DollyDbg.
+- [x] Après une pause du pointeur, le premier segment du trait ne s'affichait qu'au mouvement suivant (fin provisoire
+  non refaite) : corrigé, essai `smoothedStrokeTail`.
 - [ ] Pinceau mélangeur : fin provisoire du trait pas encore montrée pendant le geste (PhotoCraft, mixer_live.rs).
 - [ ] Préférences › Curseurs : Curseurs de peinture, Autres curseurs et les autres réglages de PhotoCraft restent grisés ou
       absents. Seul l’anneau Normal existe. Libellé français de la corde à vérifier dans Photoshop.

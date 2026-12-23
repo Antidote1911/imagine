@@ -93,3 +93,58 @@ if(done EQUAL -1)
     file(WRITE "${file}" "${text}")
     message(STATUS "patch-qtads : oublier les fenêtres supprimées avant l'affichage du gestionnaire")
 endif()
+
+# Cinquième correctif : barre de titre qui se redessine sans fin quand les onglets tiennent sans le bouton « liste des
+# onglets » mais pas avec lui.
+#
+# markTabsMenuOutdated() met en file un setVisible() avec la valeur calculée à l'appel. Chaque étiquette qui change
+# d'élision en ajoute un : celui calculé pendant que le bouton était caché (« rien d'élidé, cacher ») s'exécute après
+# que le bouton a été remontré, le recache, les étiquettes s'allongent, et le cycle reprend à chaque tour de boucle
+# (processeur à 100 %, fenêtre redessinée en continu). La décision est prise une seule fois, plus tard, d'après
+# l'état du moment.
+set(file "${CMAKE_CURRENT_SOURCE_DIR}/src/DockAreaTitleBar.cpp")
+file(READ "${file}" text)
+set(marker "imagineTabsMenuCheck")
+string(FIND "${text}" "${marker}" done)
+if(done EQUAL -1)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    set(before "\t\tQMetaObject::invokeMethod(d->TabsMenuButton, \"setVisible\", Qt::QueuedConnection, Q_ARG(bool, TabsMenuButtonVisible));\n")
+    set(after "\t\tQ_UNUSED(TabsMenuButtonVisible); // Imagine (cmake/patch-qtads.cmake)
+\t\tif (!property(\"${marker}\").toBool())
+\t\t{
+\t\t\tsetProperty(\"${marker}\", true);
+\t\t\tQTimer::singleShot(0, this, [this]()
+\t\t\t{
+\t\t\t\tsetProperty(\"${marker}\", false);
+\t\t\t\tif (d->TabsMenuButton.isNull())
+\t\t\t\t{
+\t\t\t\t\treturn;
+\t\t\t\t}
+\t\t\t\tbool Visible = false;
+\t\t\t\tif (CDockManager::testConfigFlag(CDockManager::DisableTabTextEliding))
+\t\t\t\t{
+\t\t\t\t\tVisible = d->TabBar->areTabsOverflowing();
+\t\t\t\t}
+\t\t\t\telse if (d->TabBar->count() > 1)
+\t\t\t\t{
+\t\t\t\t\tfor (int i = 0; i < d->TabBar->count() && !Visible; ++i)
+\t\t\t\t\t{
+\t\t\t\t\t\tVisible = d->TabBar->isTabOpen(i) && d->TabBar->tab(i)->isTitleElided();
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t\tif (d->TabsMenuButton->isVisibleTo(this) != Visible)
+\t\t\t\t{
+\t\t\t\t\td->TabsMenuButton->setVisible(Visible);
+\t\t\t\t}
+\t\t\t});
+\t\t}
+")
+    string(FIND "${text}" "${before}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "patch-qtads : ligne attendue introuvable dans ${file} (version d'ADS changée ?)")
+    endif()
+    string(REPLACE "${before}" "${after}" text "${text}")
+    string(REPLACE "#include <QPointer>\n" "#include <QPointer>\n#include <QTimer>\n" text "${text}")
+    file(WRITE "${file}" "${text}")
+    message(STATUS "patch-qtads : bouton de liste des onglets décidé d'après l'état du moment")
+endif()

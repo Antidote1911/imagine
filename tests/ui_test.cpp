@@ -10958,6 +10958,61 @@ private slots:
     }
 
     // Pendant le geste, le trait lissé est montré comme si on relâchait maintenant ; son vrai calcul n'en garde rien
+    // Une zone de panneaux dont les onglets tiennent sans le bouton « liste des onglets » mais pas avec lui : ADS
+    // montrait et cachait ce bouton sans fin (cmake/patch-qtads.cmake, cinquième correctif).
+    void panelTabsSettle()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* layers = w.findChild<ads::CDockWidget*>(QStringLiteral("layers"));
+        QVERIFY(layers);
+        QVERIFY(layers->dockAreaWidget()->dockWidgetsCount() >= 2);
+        // Le groupe entier dans une fenêtre flottante, dont la largeur se règle au pixel
+        auto* menuButton = layers->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"));
+        QVERIFY(menuButton && menuButton->menu());
+        emit menuButton->menu()->aboutToShow();
+        QAction* floatGroup = nullptr;
+        for (QAction* a : menuButton->menu()->actions())
+            if (a->text() == QLatin1String("Faire flotter le groupe d'onglets")) floatGroup = a;
+        QVERIFY(floatGroup);
+        floatGroup->trigger();
+        QTRY_VERIFY(layers->isInFloatingContainer());
+        ads::CDockAreaWidget* area = layers->dockAreaWidget();
+        QVERIFY(area->dockWidgetsCount() >= 2);
+        // Assez d'onglets pour qu'ils débordent au-dessus de la largeur minimale de la fenêtre
+        for (const char* name : {"color", "swatches", "gradients", "patterns", "history", "properties"})
+            if (auto* dock = layers->dockManager()->findDockWidget(QLatin1String(name)); dock && dock->dockAreaWidget() != area)
+                layers->dockManager()->addDockWidgetTabToArea(dock, area);
+        QVERIFY(area->dockWidgetsCount() >= 6);
+        QWidget* window = area->window();
+        QVERIFY(window != &w);
+        auto* button = area->titleBar()->findChild<QWidget*>(QStringLiteral("tabsMenuButton"));
+        QVERIFY(button);
+        struct Counter : QObject {
+            int flips = 0;
+            bool eventFilter(QObject*, QEvent* e) override
+            {
+                if (e->type() == QEvent::Show || e->type() == QEvent::Hide) ++flips;
+                return false;
+            }
+        } counter;
+        button->installEventFilter(&counter);
+        for (QWidget* p = area; p; p = p->parentWidget()) p->setMinimumWidth(0);
+        bool shown = false, hidden = false;
+        int total = 0;
+        for (int width = 1000; width >= 240; --width) {
+            window->resize(width, 300);
+            QTest::qWait(12);
+            (button->isVisibleTo(area) ? shown : hidden) = true;
+        }
+        total = counter.flips;
+        // La fenêtre ne fait que rétrécir : le bouton apparaît une fois, et ne clignote pas autour de la largeur critique
+        QVERIFY2(total <= 4, qPrintable(QStringLiteral("%1 apparitions et disparitions").arg(total)));
+        QVERIFY(shown && hidden); // les deux états ont été traversés : la largeur critique aussi
+    }
+
     void smoothedStrokeTail()
     {
         MainWindow w;
@@ -10984,6 +11039,16 @@ private slots:
         QVERIFY(alpha(358) > 0);
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
         QVERIFY(alpha(358) > 0);
+        canvas->session()->undo();
+        QCOMPARE(alpha(200), 0);
+        // Après une pause, l'arc en attente est tracé : le premier mouvement qui suit se voit tout de suite lui aussi
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(40));
+        QTest::qWait(20);
+        QTest::mouseMove(canvas, at(200));
+        QTest::qWait(120);
+        QTest::mouseMove(canvas, at(360));
+        QVERIFY(alpha(358) > 0);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
         canvas->session()->undo();
         QCOMPARE(alpha(200), 0);
         // « Rattraper en fin de trait » : la fin va jusqu'au pointeur

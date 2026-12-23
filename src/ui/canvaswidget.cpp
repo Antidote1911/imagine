@@ -3969,10 +3969,11 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
     }
     img::SmoothPoint p = point;
     if (!strokeTimed()) p.time = 0;
+    const bool settled = !smoother_->waiting(); // après une pause, le point ne trace rien mais ouvre un arc en attente
     smoother_->push(p, out);
     for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
     // Entre deux pas, la fin ne suit le pointeur qu'avec « Rattraper en fin de trait » : inutile de la refaire à 1000 Hz
-    if (!out.empty() || (cfg.catchUpOnEnd && (!tailClock_.isValid() || tailClock_.elapsed() >= 8))) showTail();
+    if (!out.empty() || (settled && smoother_->waiting()) || (cfg.catchUpOnEnd && (!tailClock_.isValid() || tailClock_.elapsed() >= 8))) showTail();
     // Le pointeur peut s'arrêter : le pinceau continue de le rattraper
     if (smoother_->waiting() && !smoothTimer_.isActive()) smoothTimer_.start();
     if (cfg.pulledString || smoother_->smoother().string()) update(); // la corde suit le pointeur
