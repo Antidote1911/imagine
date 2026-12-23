@@ -104,6 +104,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   états d'historique, processeur graphique), raccourcis clavier et menus modifiables, enregistrés en ensembles nommés
   (Edition › Raccourcis clavier…, Edition › Menus…) ; info-bulles enrichies des outils et mode silencieux
   (Préférences › Notifications)
+- Préférences › Général › Interpolation de l’image : méthode de départ de Transformation manuelle, Taille de l’image,
+  Rotation de l’image, Recadrage et Recadrage en perspective.
 - Dans Édition › Raccourcis clavier, sélectionnez une commande de menu, puis cliquez sur
   **Ajouter un raccourci**. Vous pouvez ajouter jusqu’à huit combinaisons à la touche principale.
   Cliquez sur une combinaison pour la modifier ou la supprimer. **Utiliser par défaut** rétablit
@@ -583,6 +585,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   la désélectionne et Annuler la rétablit.
 - Dans Propriétés › Objet dynamique, le réglage Interpolation propose Au plus proche, Bilinéaire et Bicubique.
   Chaque changement recalcule le placement depuis le contenu d'origine et s'annule en une étape.
+  Une méthode choisie pendant une Transformation manuelle devient celle de l’objet.
 - Filtres dynamiques : une commande du menu Filtre ou d'Image › Réglages (sauf Virage HDR et Correspondance de la couleur)
   appliquée à un objet dynamique devient un filtre dynamique, refait
   à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
@@ -1001,6 +1004,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   fixe, avec les mêmes effets, réglages et écrêtages que dans le document.
 - Pendant la Transformation manuelle d'un calque de pixels ou d'un objet dynamique, L, H, X et Y du panneau Propriétés
   suivent la boîte. Avec plusieurs calques ou un groupe, ils donnent le cadre de leurs calques tels que la boîte les place.
+- Avec une sélection, plusieurs calques choisis ne transforment que leur partie sélectionnée ; groupes, textes, formes et
+  objets dynamiques vont en entier.
 - En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
   les réglages quand la fenêtre est étroite.
 - Si vous transformez un groupe, ses calques et ses masques liés se déplacent ensemble, y compris dans

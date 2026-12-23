@@ -1052,7 +1052,7 @@ est terminée. Les écarts qui restent sont en section 7.
       pas (Photoshop passe par Déformer le texte)
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
       un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. Six méthodes d’interpolation, série 192 ; la
-      préférence Interpolation de l’image reste grisée. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
+      préférence Interpolation de l’image est portée en série 195. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
       calques en mode Normal ; un groupe dont le contenu se fond dans les calques de dessous se montre à sa place (série 189). Annuler (Ctrl+Z) abandonne la transformation en dehors des pas de grille et de boîte. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
       l'applique sans demander, comme PhotoCraft
 
@@ -6012,8 +6012,7 @@ la 0.37.0.
 - Temps d’un pas d’aperçu de transformation sur 6000 × 4000 (machine chargée, à 15 % près) : le nouveau réglage de départ
   coûte 15 à 70 % de plus que Bicubique sur une boîte mise à l’échelle (90 % : 163 à 191 ms ; 150 × 70 % : 103 à 173 ms),
   rien sur un déplacement. Clarté : environ 1 s pour un rendu entier.
-- Écarts qui restent : préférence Interpolation de l’image grisée ; la méthode d’un objet dynamique n’est pas changée par
-  une transformation ; Propriétés avec plusieurs calques et une sélection garde les valeurs d’avant. Clarté : le calque
+- Écarts qui restent (préférence Interpolation, objets dynamiques et sélection sur plusieurs calques : portés en série 195). Clarté : le calque
   est gardé dans un PSD (bloc privé), alors que PhotoCraft impose une copie ; ni plafond de marge à 512 px, ni image
   réduite au-delà de 16 mégapixels ; proposé dans tous les cas par le Pinceau de réglage.
 - Non essayés : l’application à l’écran, les nouvelles méthodes avec un masque seul, Transformer à nouveau et les actions,
@@ -6049,6 +6048,26 @@ la 0.37.0.
   reporte l’aperçu au relâchement au-delà de 1 024 px, Imagine peint toujours pendant le geste ; coût non mesuré).
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (739 essais). Vérification mémoire de tout le
   code, séries 193 et 194 comprises : ni erreur ASan, ni comportement indéfini (UBSan), qui font maintenant échouer le passage.
+
+**Série 195.** Interpolation de l’image et vitesse de la transformation.
+
+- Préférences › Général › Interpolation de l’image réglable, Bicubique automatique au départ, suivie par les commandes qui
+  la lisent dans PhotoCraft (#15898, #18091, #17578, #17881). Le recadrage en perspective automatique passe en Bicubique
+  hors de 8 bits.
+- Objets dynamiques : la méthode choisie en validant une boîte devient celle de l’objet, sans variante.
+- Plusieurs calques avec une sélection de pixels : seule la partie sélectionnée des calques de pixels, de réglage et de
+  remplissage est transformée (#19064) ; Propriétés suit la boîte.
+- Déformation en Au plus proche : contour franc, à l’aperçu comme à la validation.
+- Mise à l’échelle RVB 8 bits : un pas d’aperçu sur 6000 × 4000 passe de 97 à 180 ms à 14 à 27 ms (32 fils, machine
+  chargée), environ trois fois plus rapide avec de la transparence. Pixels identiques à l’ancien calcul sur 1 500 cas au
+  hasard. Les 16 et 32 bits, les réductions sous un quart et les rotations gardent l’ancien temps.
+- Écarts qui restent : rotations et symétries prédéfinies ne changent pas la méthode d’un objet dynamique (PhotoCraft lui
+  donne Au plus proche) ; barre d’options propre aux objets dynamiques (#17883, #25394) ; L et H de Propriétés hors
+  transformation agissent sur les calques entiers ; sélection rééchantillonnée en Au plus proche avec cette méthode
+  (Bilinéaire dans PhotoCraft).
+- Non essayé : l’application lancée à la main. `craft-libs` non lu.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (742 essais) ; une réduction vue à l’écran. Vérification
+  mémoire à faire.
 
 ### PSD et PSB, ce qui reste
 

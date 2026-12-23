@@ -94,6 +94,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
   quiet mode (Preferences > Notifications)
+- Preferences › General › Image Interpolation: the starting method for Free Transform, Image Size, Image Rotation, Crop
+  and Perspective Crop.
 - In Edit › Keyboard Shortcuts, select a menu command and click **Add Shortcut**. You can add up to
   eight alternatives to its primary shortcut. Click a combination to edit or remove it.
   **Use Default** restores all shortcuts for that command. F2, F3 and F4 also cut, copy and paste.
@@ -527,6 +529,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A PSD or PSB keeps smart objects nested up to 8 deep. Deeper, Save asks for another file and proposes .imagine.
 - In Properties › Smart Object, choose Nearest Neighbor, Bilinear or Bicubic under Interpolation.
   Each change renders the placement from the original contents and can be undone in one step.
+  A method picked during Free Transform becomes the object’s.
 - Smart Filters: a Filter menu command or an Image › Adjustments command (all but HDR Toning and Match Color) applied
   to a Smart Object becomes a smart filter, redone at each render;
   Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
@@ -912,6 +915,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   group masks in place as pixels move underneath, including layer effects, adjustments and clipping masks.
 - While you transform a pixel layer or a smart object, W, H, X and Y in the Properties panel follow the box.
   For several layers or a group, they give the bounds of their layers as the box places them.
+- With a selection, several chosen layers transform only their selected part; groups, type, shapes and smart objects move
+  whole.
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves
