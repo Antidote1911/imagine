@@ -6558,9 +6558,13 @@ la 0.37.0.
 - [x] Filtre Camera Raw : courbe de transfert du document (ProPhoto, Adobe RVB, linéaire), série 217.
 - [x] Tracé de travail non choisi : les outils de tracé le modifient sans le choisir, les commandes le visent quand même, série 219.
       Contrôle : 894 essais d'interface et `core_test` ; 70 essais de tracés et de formes sous AddressSanitizer.
-- [ ] Tracé de travail, écarts restants : la Plume qui en reprend un bout le choisit dès la reprise (PhotoCraft, à la fin du
-      dessin) ; devant un calque de forme actif, Imagine vise la forme avant le tracé de travail (PhotoCraft fait l'inverse) ;
-      Fusionner les composants avec la Plume sur un tracé de travail caché.
+- [x] Tracé de travail : la Plume ne le choisit qu'à la fin du dessin, et annuler la reprise l'abandonne ; sans tracé choisi, les
+      commandes visent le tracé de travail même devant une forme, sinon le tracé du calque ; Fusionner les composants avec la
+      Plume fond aussi un tracé de travail caché. Série 220, essais `commandsWithoutChosenPath`, `workPathStaysUnchosen` et
+      `mergePathComponents`.
+- [ ] Tracé d'une forme active : Imagine le choisit dans le panneau Tracés, PhotoCraft non ; en mode Tracé, la Plume y dessine donc
+      au lieu de commencer un tracé de travail.
+- [ ] Fusionner les composants d'un masque vectoriel visé (PhotoCraft le fait avec la Plume).
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
       clavier pilotés, pression du stylet, `ui.set`.
