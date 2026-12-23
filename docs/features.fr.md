@@ -511,6 +511,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Lumière** démarre à +1 IL. Ajustez l’exposition, le contraste, les tons clairs, les ombres, les blancs et
   les noirs dans Propriétés. Le format `.imagine` conserve ce réglage. **Couleur et vibrance** propose aussi
   la température et la teinte de la balance des blancs.
+  La liste grise les réglages que le mode ou la profondeur de l’image n’acceptent pas.
 - Calques de remplissage : Couleur unie, Dégradé (cinq styles, angle, échelle, aligner sur le calque) et Motif (angle,
   échelle, lier au calque, aligner sur l'origine ; un glisser sur l'image déplace le motif lié pendant que sa boîte est
   ouverte) ; Calque › Pixellisation
@@ -765,6 +766,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   suit le pointeur avec un léger retard ; mettez-le à 0 % pour un tracé immédiat. Préférences › Curseurs peut montrer la corde
   entre les deux
 - Le contour de la pointe est le pointeur lui-même : il suit la souris sans retard ; quatre bras entourent les très petites pointes
+- Préférences › Curseurs : choisissez le curseur des outils de peinture (Standard, Précis, Pointe normale, Pointe pleine
+  taille), l’épaisseur du contour, la croix au centre de la pointe, et ce qui reste visible pendant le trait. Réglez à part
+  le curseur des autres outils et la couleur de l’aperçu de la forme. **Verr. maj** échange le curseur précis et la pointe.
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
 - Ouvrez le sélecteur de formes dans la barre d’options ou par clic droit dans l’image. Recherchez une forme ou un dossier.
@@ -813,6 +817,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   « Nouveau calque », une seule annulation suffit.
 - Le Pinceau mélangeur suit les pointes, la Dynamique de forme, la Diffusion, la Texture à chaque pointe, le Transfert et la
   Pose de Paramètres de forme. Transfert ajoute les variations de l’humidité et du mélange.
+  Avec le lissage, la fin du trait se voit pendant le geste.
 - Le Pinceau mélangeur (`B`) ramasse et mêle les couleurs du calque. Avec `Alt` + clic, prélevez l'image sous
   la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme

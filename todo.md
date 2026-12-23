@@ -6040,6 +6040,15 @@ la 0.37.0.
   action dans ces modes. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire.
 
+**Série 194.** Curseurs de peinture, fin du trait du Pinceau mélangeur, Pinceau de réglage.
+
+- Préférences › Curseurs complète, Pinceau mélangeur et Pinceau de réglage : voir les lignes cochées de « Écarts qui restent ».
+- Traits sans horodatage (Pinceau mélangeur, Tampon de motif) : la fin provisoire ne disparaît plus après 40 ms de
+  pointeur immobile.
+- Non essayés : suivi de la souris sur un vrai écran, forte densité, grandes pointes du Pinceau mélangeur (PhotoCraft
+  reporte l’aperçu au relâchement au-delà de 1 024 px, Imagine peint toujours pendant le geste ; coût non mesuré).
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (739 essais). Vérification mémoire à faire, avec la série 193.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6226,10 +6235,17 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
   reportés dans Hydra64 et DollyDbg.
 - [x] Après une pause du pointeur, le premier segment du trait ne s'affichait qu'au mouvement suivant (fin provisoire
   non refaite) : corrigé, essai `smoothedStrokeTail`.
-- [ ] Pinceau mélangeur : fin provisoire du trait pas encore montrée pendant le geste (PhotoCraft, mixer_live.rs).
-- [ ] Préférences › Curseurs : Curseurs de peinture, Autres curseurs et les autres réglages de PhotoCraft restent grisés ou
-      absents. Seul l’anneau Normal existe. Libellé français de la corde à vérifier dans Photoshop.
-- [ ] Pinceau de réglage : griser les effets selon le mode de l’image, comme PhotoCraft.
+- [x] Pinceau mélangeur : fin provisoire du trait lissé montrée pendant le geste, sans user la charge de la forme
+      (PhotoCraft, mixer_live.rs) ; elle reste montrée quand le pointeur s’arrête. Essai `mixerStrokeTail`.
+- [x] Préférences › Curseurs : page complète de PhotoCraft (Curseurs de peinture, Contour de la pointe, croix dans la
+      pointe, seulement la croix ou pas de curseur pendant la peinture, Autres curseurs, couleur de l’aperçu de la forme),
+      Verr. maj, limite des petites pointes (#25432). Essais `paintingCursors`, `cursorPreferences`.
+- [ ] Préférences › Curseurs : libellés français à vérifier dans Photoshop. Pas portés : croix ouverte de PhotoCraft,
+      cellule du Crayon calée sur les pixels, flèche du redimensionnement (#25363), curseur « Choisir un objet », cible Alt
+      du Pinceau mélangeur, « Autres curseurs » pour les outils déjà en croix. Verr. maj non essayé sur un vrai clavier.
+      Règle #25432 déduite des essais de PhotoCraft (craft-libs 344c16f non lu).
+- [x] Pinceau de réglage : effets grisés selon le mode et la profondeur de l’image, choix indisponible gardé avec alerte
+      (#25443), refus en couleurs indexées. Essai `adjustmentBrushModes`. Texte français des alertes à vérifier.
 - [ ] Formes `.abr`. Pointes ramenées à 2 500 pixels de côté et motifs à 1 024. Le format ne garde ni le bord crénelé, ni
       la cadence de l’aérographe, ni les courbes de réponse.
 

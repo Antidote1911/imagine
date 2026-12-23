@@ -461,6 +461,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Overlay shows the painted areas. The contextual task bar offers these controls and opens Properties.
   **Light** starts at +1 EV. Adjust exposure, contrast, highlights, shadows, whites and blacks in Properties.
   Save as `.imagine` to keep Light editable. **Color and vibrance** also offers temperature and tint for white balance.
+  The list greys the adjustments the image mode or bit depth does not accept.
 - Fill layers: Solid Color, Gradient (five styles, angle, scale, align with layer) and Pattern (angle, scale, link
   with layer, snap to origin; drag on the image to move a linked pattern while its dialog is open); Layer › Rasterize
 - Gradient tool: in Gradient mode (the default) a drag lays a Gradient fill layer (an empty selected pixel layer becomes
@@ -698,6 +699,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom): the brush
   trails slightly behind the pointer; set it to 0% for an immediate stroke. Preferences › Cursors can show the leash between them
 - The brush outline is the pointer itself, so it follows the mouse without delay; very small tips get four arms around them
+- Preferences › Cursors: choose the painting cursor (Standard, Precise, Normal Brush Tip, Full Size Brush Tip), the
+  outline weight, the crosshair in the brush tip and what stays visible during a stroke. Set the cursor of other tools
+  and the brush preview color separately. **Caps Lock** swaps the precise cursor and the brush tip.
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.
@@ -743,6 +747,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   A single undo reverses the operation, including the optional new layer.
 - The Mixer Brush follows the tips, Shape Dynamics, Scattering, Texture Each Tip, Transfer and Brush Pose of Brush Settings.
   Transfer adds wetness and mix jitter.
+  With smoothing, the end of the stroke shows during the gesture.
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
   brush tip. The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
