@@ -4,6 +4,7 @@
 
 #include "pixelkinds.h"
 #include "blendnative.h"
+#include "clarity.h"
 
 #include "fill.h"
 
@@ -1816,14 +1817,18 @@ std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas
     return out;
 }
 
-int Document::filterMargin() const
+int Document::filterMargin(int below) const
 {
     int margin = -1;
-    for (int i = 0; i < layerCount(); ++i) {
+    const int count = below < 0 ? layerCount() : std::min(below, layerCount());
+    for (int i = 0; i < count; ++i) {
         const Layer& l = layer(i);
         if (l.adjustment && l.adjustment->spatial() && l.opacity && shown(i)) {
             if (l.adjustment->needsFullFrame()) return std::max(w_, h_);
-            margin = std::max(0, margin);
+            // Les Clartés empilées lisent chacune ce que rend celle du dessous : leurs portées s'ajoutent (PhotoCraft
+            // spatial_margin, sans son plafond de 512 px, au-delà duquel ses tuiles laissent des coutures)
+            const int reach = l.adjustment->kind == Adjustment::Kind::ClarityDehaze ? clarityReach(l.adjustment->clarity) : 0;
+            margin = std::min(std::max(w_, h_), std::max(0, margin) + reach);
         }
         if (l.filterLayer && l.opacity && shown(i))
             margin = std::min(std::max(w_, h_), std::max(margin, 0) + l.filterLayer->reach());
@@ -1931,10 +1936,13 @@ struct LayerSig {
     std::shared_ptr<const LayerStyle> style;
     AdvancedBlending advanced;
     std::optional<Artboard> artboard;
+    // Empreinte légère : les révisions des tampons à la place de leurs tables de tuiles
+    uint64_t revision = 0, maskRevision = 0;
     bool operator==(const LayerSig&) const = default;
 };
 
-LayerSig layerSig(const Layer& l)
+// light : sans copier les tables de tuiles, pour une empreinte refaite à chaque tuile
+LayerSig layerSig(const Layer& l, bool light = false)
 {
     LayerSig g;
     g.uid = l.uid;
@@ -1950,7 +1958,8 @@ LayerSig layerSig(const Layer& l)
     g.opacity = l.opacity;
     g.fillOpacity = l.fillOpacity;
     g.blend = l.blend;
-    g.tiles = l.pixels.tiles();
+    if (light) g.revision = l.pixels.revision();
+    else g.tiles = l.pixels.tiles();
     g.fillValue = l.pixels.fillValue();
     if (l.mask) {
         g.hasMask = true;
@@ -1958,7 +1967,8 @@ LayerSig layerSig(const Layer& l)
         g.maskLinked = l.mask->linked;
         g.maskX = l.mask->x;
         g.maskY = l.mask->y;
-        g.maskTiles = l.mask->pixels.tiles();
+        if (light) g.maskRevision = l.mask->pixels.revision();
+        else g.maskTiles = l.mask->pixels.tiles();
         g.maskFill = l.mask->pixels.fillValue();
         g.maskDensity = l.mask->density;
         g.maskFeather = l.mask->feather;
@@ -2027,6 +2037,80 @@ std::shared_ptr<const Document::CompositePixels> Document::spatialComposite(cons
         }
     }
     return result.get();
+}
+
+// Ce dont dépend une couleur du voile (PhotoCraft haze_key) : les calques jusqu'au plus haut calque Correction du voile
+// visible, avec le reste de son bloc du premier niveau et les calques qui y sont écrêtés (un groupe qui en porte est
+// rendu isolé, ce qui change ce que lit un réglage à l'intérieur). Une retouche au-dessus laisse les couleurs comme
+// elles étaient ; les curseurs de ce plus haut calque aussi, qui ne changent pas ce qu'il reçoit.
+std::shared_ptr<const Document::HazeColors> Document::hazeColors() const
+{
+    using Result = std::shared_ptr<const HazeColors>;
+    const auto dehazes = [&](int i) {
+        const Layer& l = layers_[static_cast<size_t>(i)];
+        return l.adjustment && l.adjustment->kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(l.adjustment->dehaze) && l.opacity && shown(i);
+    };
+    int top = layerCount() - 1;
+    while (top >= 0 && !dehazes(top)) --top;
+    static const Result none = std::make_shared<const HazeColors>();
+    if (top < 0) return none;
+    // Sous un calque Lumière, chaque rendu couvre déjà toute la zone de travail : chaque calque y voit tout ce qu'il reçoit
+    for (int i = 0; i < layerCount(); ++i)
+        if (const Layer& l = layers_[static_cast<size_t>(i)]; l.adjustment && l.adjustment->needsFullFrame() && l.opacity && shown(i)) return none;
+    int end = top;
+    while (parentOf(end) >= 0) end = parentOf(end);
+    while (end + 1 < layerCount()) {
+        // Le bloc suivant du premier niveau, s'il est écrêté
+        int next = end + 1;
+        while (parentOf(next) >= 0) next = parentOf(next);
+        if (!layers_[static_cast<size_t>(next)].clipped) break;
+        end = next;
+    }
+    std::vector<LayerSig> signatures;
+    signatures.reserve(static_cast<size_t>(end) + 1);
+    for (int i = 0; i <= end; ++i) {
+        signatures.push_back(layerSig(layers_[static_cast<size_t>(i)], true));
+        if (i == top) signatures.back().adjustment = nullptr;
+    }
+    struct Entry {
+        Rect bounds;
+        DocumentColor color;
+        std::vector<uint8_t> light;
+        std::vector<LayerSig> layers;
+        std::shared_future<Result> result;
+    };
+    static std::mutex mutex;
+    static std::vector<std::shared_ptr<Entry>> cache;
+    const auto lighting = encodeLight(light);
+    std::shared_ptr<Entry> entry;
+    std::promise<Result> pending;
+    bool compute = false;
+    {
+        const std::lock_guard guard(mutex);
+        for (const auto& e : cache)
+            if (e->bounds == bounds() && e->color == color && e->light == lighting && e->layers == signatures) {
+                entry = e;
+                break;
+            }
+        if (!entry) {
+            entry = std::make_shared<Entry>(Entry{bounds(), color, lighting, std::move(signatures), pending.get_future().share()});
+            // Peu de documents ouverts à la fois montrent un tel calque
+            if (cache.size() >= 4) cache.erase(cache.begin());
+            cache.push_back(entry);
+            compute = true;
+        }
+    }
+    if (compute) {
+        try {
+            pending.set_value(std::make_shared<const HazeColors>(findHazeColors()));
+        } catch (...) {
+            // Un calcul abandonné n'est pas gardé : le prochain rendu le refait
+            pending.set_exception(std::current_exception());
+            const std::lock_guard guard(mutex);
+            std::erase(cache, entry);
+        }
+    }
+    return entry->result.get();
 }
 
 bool Document::strokeOnCanvas(int i) const

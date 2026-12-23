@@ -9,6 +9,7 @@
 #include "adjustnative.h"
 #include "cameraraw.h"
 #include "blendnative.h"
+#include "clarity.h"
 #include "layermask.h"
 #include "lutexport.h"
 #include "parallel.h"
@@ -16,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
+#include <set>
 
 namespace img {
 
@@ -175,6 +178,16 @@ private:
     std::optional<PatternTile> tile_;
 };
 
+// Recherche des couleurs du voile (Document::findHazeColors) : chaque calque Correction du voile y note la couleur la
+// plus claire de ce qu'il reçoit, tuile après tuile
+struct HazeRecorder {
+    std::mutex lock;
+    Document::HazeColors settled; // calques trouvés par les passes précédentes : ils s'appliquent avec leur couleur
+    Document::HazeColors found;   // le plus clair vu jusqu'ici par les autres
+    uint64_t target = 0;          // uid du calque cherché par cette passe
+    std::set<uint64_t> below;     // uid des calques sous lui : les seuls dont le résultat est lu, donc calculé
+};
+
 } // namespace
 
 // Le compositeur : une fusion d'un rectangle du document
@@ -183,9 +196,13 @@ public:
     // Cmy et K : les tampons RVB portent la luminosité de trois encres
     enum class Planes : uint8_t { None, Cmy, K };
     NativeCompositor(const Document& d, Planes p) : NativeCompositor(d, p, d.color) {}
-    NativeCompositor(const Document& d, Planes p, const DocumentColor& color)
-        : doc_(d), c_(color), planes_(p), space_(p == Planes::None ? BlendSpace::of(color.format) : BlendSpace{}), quantum_(quantumOf(color.format.sample))
+    // recorder : ce rendu cherche les couleurs du voile. haze : il s'en sert (pas une grille de table de couleurs)
+    NativeCompositor(const Document& d, Planes p, const DocumentColor& color, HazeRecorder* recorder = nullptr, bool haze = true)
+        : doc_(d), c_(color), planes_(p), space_(p == Planes::None ? BlendSpace::of(color.format) : BlendSpace{}), quantum_(quantumOf(color.format.sample)), recorder_(recorder)
     {
+        // Les couleurs du voile avant tout travail : une tuile qui les attendrait au milieu d'un calcul partagé (les
+        // cartes d'un style) bloquerait la passe qui les cherche, laquelle attend ce même calcul
+        if (haze && !recorder_ && p == Planes::None) haze_ = d.hazeColors();
     }
 
     // La grille remplace le fond, y compris pour un masquage fort. Les autres calques gardent
@@ -215,7 +232,7 @@ public:
     Buf run(Rect r, int margin = 0)
     {
         const Rect area = input(r, margin);
-        if (planes_ == Planes::None && margin > 0 && area == doc_.bounds() && margin >= std::max(area.w, area.h) &&
+        if (planes_ == Planes::None && !recorder_ && margin > 0 && area == doc_.bounds() && margin >= std::max(area.w, area.h) &&
             std::ranges::any_of(doc_.layers(), [](const Layer& l) { return l.adjustment && l.adjustment->needsFullFrame(); })) {
             const auto pixels = doc_.spatialComposite([&] {
                 Buf full(area);
@@ -233,6 +250,13 @@ public:
         Buf out(r);
         for (int y = 0; y < r.h; ++y) std::copy_n(b.row(r.y - area.y + y) + (r.x - area.x), r.w, out.row(y));
         return out;
+    }
+
+    // Le même rendu pour la recherche des couleurs du voile
+    void record(Rect r, int margin)
+    {
+        Buf b(input(r, margin));
+        stack(doc_.childrenOf(-1), b, {true, false});
     }
 
     // Le contenu d'un calque, dosé par ses masques (use : 1 de fusion, 2 vectoriel), sans son mode ni son opacité ; rien
@@ -602,10 +626,58 @@ private:
         }
     }
 
-    void adjust(const Layer& l, Buf& b) const
+    // Couleur du voile des pixels du tampon qui sont dans la zone de travail (ceux du dehors ne comptent pas)
+    std::array<float, 3> ownHaze(const Buf& b) const
+    {
+        const bool linear = linearLight(c_.format);
+        const Rect in = b.rect.intersected(doc_.bounds());
+        if (in == b.rect) return hazeColor(b.px.data(), b.px.size(), linear);
+        std::array<float, 3> haze{};
+        for (int y = in.y; y < in.bottom(); ++y) {
+            const std::array<float, 3> row = hazeColor(b.row(y - b.rect.y) + (in.x - b.rect.x), static_cast<size_t>(in.w), linear);
+            for (size_t c = 0; c < 3; ++c) haze[c] = std::max(haze[c], row[c]);
+        }
+        return haze;
+    }
+    // La couleur du voile d'un calque Correction du voile : celle de tout ce qu'il reçoit dans la zone de travail, la
+    // même pour toutes les tuiles (PhotoCraft HazeColours::colour)
+    std::array<float, 3> hazeFor(const Layer& l, const Buf& b)
+    {
+        const std::pair<uint64_t, uint64_t> key{l.uid, hazePass_};
+        if (recorder_) {
+            if (const auto known = recorder_->settled.find(key); known != recorder_->settled.end()) return known->second;
+            const std::array<float, 3> own = ownHaze(b);
+            // La première fois que cette tuile dessine le calque : c'est elle qui compte, comme dans un rendu entier
+            if (hazeSeen_.insert(key).second) {
+                const std::lock_guard guard(recorder_->lock);
+                std::array<float, 3>& most = recorder_->found[key];
+                for (size_t c = 0; c < 3; ++c) most[c] = std::max(most[c], own[c]);
+            }
+            return own;
+        }
+        // Le tampon couvre la zone de travail : il contient tout ce que reçoit le calque
+        if (!haze_ || b.rect.intersected(doc_.bounds()) == doc_.bounds()) return ownHaze(b);
+        if (const auto known = haze_->find(key); known != haze_->end()) return known->second;
+        // Une couleur trouvée pour la première passe seulement reste commune à toutes les tuiles
+        if (const auto first = haze_->find({l.uid, 0}); first != haze_->end()) return first->second;
+        return ownHaze(b);
+    }
+
+    void adjust(const Layer& l, Buf& b)
     {
         if (l.adjustment->spatial()) {
             const auto& a = *l.adjustment;
+            if (a.kind == Adjustment::Kind::ClarityDehaze) {
+                if (lutBackground_) return; // une table de couleurs ne décrit pas un réglage qui lit les pixels voisins
+                std::optional<std::array<float, 3>> haze;
+                if (recorder_ && !recorder_->below.contains(l.uid)) {
+                    if (recorder_->target == l.uid) hazeFor(l, b);
+                    return;
+                }
+                if (dehazeReadsImage(a.dehaze)) haze = hazeFor(l, b);
+                clarityDehaze(b.px.data(), b.rect.w, b.rect.h, a.clarity, a.dehaze, c_.format.sample == SampleType::F32, linearLight(c_.format), haze ? &*haze : nullptr);
+                return;
+            }
             if (a.kind == Adjustment::Kind::Grain) {
                 if (lutBackground_) return; // une table de couleurs ne garde pas un bruit lié à la position
                 const GrainNoise grain(a, doc_.bounds());
@@ -624,9 +696,6 @@ private:
             } else if (a.kind == Adjustment::Kind::Vibrance) {
                 settings.temperature = a.temperature;
                 settings.tint = a.tint;
-            } else {
-                settings.clarity = a.clarity;
-                settings.dehaze = a.dehaze;
             }
             if (settings.isIdentity()) return;
             static_assert(sizeof(PxF) == sizeof(float) * 4);
@@ -749,8 +818,13 @@ private:
                     b.px[p] = alpha > 0 ? PxF{(a[0] * wa + o[0] * wb) / alpha, (a[1] * wa + o[1] * wb) / alpha, (a[2] * wa + o[2] * wb) / alpha, alpha} : PxF{};
                 }
             if (clipped.empty()) return;
-            // Calques écrêtés sur un groupe en passe-transmission : ce qu'ils changent au groupe isolé s'ajoute au résultat
+            // Calques écrêtés sur un groupe en passe-transmission : ce qu'ils changent au groupe isolé s'ajoute au résultat.
+            // Un calque Correction du voile du groupe y reçoit autre chose, donc une autre couleur du voile (PhotoCraft
+            // isolated_haze_pass)
+            const uint64_t outer = hazePass_;
+            hazePass_ = outer * 0x0100000001b3ull + l.uid + 1;
             const std::optional<Buf> alone = content(i, r);
+            hazePass_ = outer;
             Buf with = *alone;
             clip(clipped, with);
             Buf a = *before, o = std::move(*before);
@@ -982,13 +1056,17 @@ private:
     const std::vector<PxF>* lutBackground_ = nullptr;
     int lutY_ = 0;
     int blendIfGroups_ = 0; // groupes rendus pour leur propre couleur (Fusion si), imbriqués
+    HazeRecorder* recorder_ = nullptr;
+    std::shared_ptr<const Document::HazeColors> haze_; // celles du document
+    uint64_t hazePass_ = 0;
+    std::set<std::pair<uint64_t, uint64_t>> hazeSeen_;
 };
 
 void compositeLutRow(const Document& doc, int y, std::vector<PxF>& row)
 {
     DocumentColor rgb;
     rgb.format.sample = SampleType::F32;
-    NativeCompositor(doc, NativeCompositor::Planes::None, rgb).lutRow(y, row);
+    NativeCompositor(doc, NativeCompositor::Planes::None, rgb, nullptr, false).lutRow(y, row);
 }
 
 // Piles qui se fusionnent sur les valeurs mêmes du document (encres, ou L, a et b)
@@ -1159,13 +1237,43 @@ template <class F> void byTiles(Rect r, int margin, F fn)
             for (int x = r.x; x < r.right(); x += step) fn(r.intersected({x, y, step, step}));
         return;
     }
+    // La marge se recalcule autour de chaque tuile : des tuiles de 512 px en refont près de deux fois moins
+    const int step = margin > 0 ? 2 * kTile : kTile;
     std::vector<Rect> tiles;
-    for (int y = floorDiv(r.y, kTile) * kTile; y < r.bottom(); y += kTile)
-        for (int x = floorDiv(r.x, kTile) * kTile; x < r.right(); x += kTile) tiles.push_back(r.intersected({x, y, kTile, kTile}));
+    for (int y = floorDiv(r.y, step) * step; y < r.bottom(); y += step)
+        for (int x = floorDiv(r.x, step) * step; x < r.right(); x += step) tiles.push_back(r.intersected({x, y, step, step}));
     parallelFor(tiles.size(), [&](size_t i) { fn(tiles[i]); });
 }
 
 } // namespace
+
+// PhotoCraft (prepare_haze) fait un seul rendu de toute la zone de travail, réduit au-delà de 16 mégapixels. Ici une
+// passe par calque cherché, du bas vers le haut et par tuiles : chaque calque note le plus clair de ce qu'il reçoit,
+// les calques du dessous déjà trouvés s'appliquent avec leur couleur. La mémoire reste celle d'une tuile et la couleur
+// est exacte à toute taille.
+Document::HazeColors Document::findHazeColors() const
+{
+    std::vector<int> wanted;
+    for (int i = 0; i < layerCount(); ++i) {
+        const Layer& l = layers_[static_cast<size_t>(i)];
+        if (l.adjustment && l.adjustment->kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(l.adjustment->dehaze) && l.opacity && shown(i)) wanted.push_back(i);
+    }
+    HazeRecorder recorder;
+    if (bounds().empty()) return {};
+    for (size_t k = 0; k < wanted.size(); ++k) {
+        const uint64_t uid = layers_[static_cast<size_t>(wanted[k])].uid;
+        recorder.found.clear();
+        recorder.target = uid;
+        recorder.below.clear();
+        for (int i = 0; i < wanted[k]; ++i) recorder.below.insert(layers_[static_cast<size_t>(i)].uid);
+        // Seuls les calques du dessous font ce que reçoit celui-ci : leur marge suffit
+        const int margin = std::max(0, filterMargin(wanted[k]));
+        byTiles(bounds(), margin, [&](Rect t) { NativeCompositor(*this, NativeCompositor::Planes::None, color, &recorder).record(t, margin); });
+        for (const auto& [key, color] : recorder.found)
+            if (key.first == uid) recorder.settled.emplace(key, color);
+    }
+    return std::move(recorder.settled);
+}
 
 // Multicouche : l'image est dans les couches, imprimées sur les calques (8 bits, d'ordinaire vides) et le papier
 void Document::compositeInks(Rect r, float* out) const

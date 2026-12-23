@@ -26,6 +26,10 @@ std::vector<int> lutLayers(const Document& doc, LutScope scope = LutScope::All);
 // Calques Grain laissés hors de la table (PhotoCraft : une table ne peut pas garder le grain).
 std::vector<std::string> lutGrainLayers(const Document& doc, LutScope scope = LutScope::All);
 std::string lutExportError(const Document& doc);
+// Un calque Clarté et correction du voile visible et réglé serait dans la table : il lit les pixels voisins, et les
+// voisins d'une couleur dans la grille sont des couleurs sans rapport (PhotoCraft refuse_spatial, #22746). Toute la
+// pile en RVB, les réglages du premier niveau pour la sélection ou les autres modes ; masqué, il ne gêne pas.
+bool lutReadsNeighbours(const Document& doc, LutScope scope = LutScope::All);
 bool lutGridFits(const Document& doc, int n, LutScope scope);
 // Les n³ couleurs de sortie, rouge le plus rapide, puis vert, puis bleu (ordre du format CUBE), valeurs 0..1.
 // Toute la pile en RVB, les seuls réglages sans masque pour la sélection ou les autres modes.

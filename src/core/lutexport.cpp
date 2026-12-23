@@ -1,5 +1,6 @@
 #include "lutexport.h"
 
+#include "clarity.h"
 #include "document.h"
 #include "lutfile.h"
 #include "translate.h"
@@ -40,6 +41,21 @@ std::vector<int> lutLayers(const Document& doc, LutScope scope)
     return out;
 }
 
+bool lutReadsNeighbours(const Document& doc, LutScope scope)
+{
+    const auto reads = [&](int i) {
+        const Layer& l = doc.layer(i);
+        return l.adjustment && l.adjustment->kind == Adjustment::Kind::ClarityDehaze && (clarityReach(l.adjustment->clarity) > 0 || dehazeReadsImage(l.adjustment->dehaze));
+    };
+    if (scope == LutScope::All && doc.color.format.mode == ColorMode::Rgb) {
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (reads(i) && doc.shown(i)) return true;
+        return false;
+    }
+    const std::vector<int> layers = lutLayers(doc, scope);
+    return std::ranges::any_of(layers, reads);
+}
+
 std::string lutExportError(const Document& doc)
 {
     const auto mode = doc.color.format.mode;
@@ -62,7 +78,7 @@ bool lutGridFits(const Document& doc, int n, LutScope scope)
 
 LutTable bakeLut(const Document& doc, int n, LutScope scope)
 {
-    if (!lutGridFits(doc, n, scope)) return {};
+    if (!lutGridFits(doc, n, scope) || lutReadsNeighbours(doc, scope)) return {};
     const int columns = n * n;
     Document adjustments(columns, n);
     const bool full = scope == LutScope::All && doc.color.format.mode == ColorMode::Rgb;

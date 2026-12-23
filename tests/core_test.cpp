@@ -19,6 +19,7 @@
 #include "core/xcf.h"
 #include "core/pdn.h"
 #include "core/cameraraw.h"
+#include "core/clarity.h"
 #include "core/rawfile.h"
 #include "core/heiffile.h"
 #include "core/jpegpixels.h"
@@ -10604,12 +10605,14 @@ static void testSpatialAdjustments()
                 cr.temperature = a.temperature = 35;
                 cr.tint = a.tint = -12;
             } else {
-                cr.clarity = a.clarity = 46;
-                cr.dehaze = a.dehaze = 22;
+                a.clarity = 46;
+                a.dehaze = 22;
             }
             d.layer(layer).adjustment = std::make_shared<const Adjustment>(a);
             FloatImage expected = input;
-            cameraRawDevelop(expected, w, h, cr, {}, depth == SampleType::F32);
+            if (kind == K::ClarityDehaze)
+                clarityDehaze(reinterpret_cast<std::array<float, 4>*>(expected.data()), w, h, a.clarity, a.dehaze, depth == SampleType::F32, depth == SampleType::F32);
+            else cameraRawDevelop(expected, w, h, cr, {}, depth == SampleType::F32);
             const auto full = rendered(d, d.bounds());
             const auto partial = rendered(d, {kTile - 7, 4, 17, 15});
             CHECK(full != input);
@@ -10656,6 +10659,448 @@ static void testSpatialAdjustments()
     auto bytes = encodeAdjustment(invalid);
     CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
     CHECK(adjustmentBrushStart(K::Grain).grainAmount > 0 && adjustmentBrushStart(K::ClarityDehaze).clarity > 0);
+}
+
+// Clarté et correction du voile (PhotoCraft #22746) : le calcul seul, sur un tampon (essais de clarity.rs)
+static void testClarityDehaze()
+{
+    using Px = std::array<float, 4>;
+    using Image = std::vector<Px>;
+    // Un carré sombre sur un fond clair, n pixels de côté
+    const auto edge = [](int n) {
+        Image b(size_t(n) * n, Px{0.7f, 0.7f, 0.7f, 1});
+        for (int y = n / 4; y < 3 * n / 4; ++y)
+            for (int x = n / 4; x < 3 * n / 4; ++x) b[size_t(y) * n + x] = {0.3f, 0.3f, 0.3f, 1};
+        return b;
+    };
+    const auto apply = [](Image& b, int w, float clarity, float dehaze, bool f32 = false, const std::array<float, 3>* haze = nullptr) {
+        clarityDehaze(b.data(), w, int(b.size()) / w, clarity, dehaze, f32, f32, haze);
+    };
+    const auto least = [](const Image& b) {
+        float v = INFINITY;
+        for (const Px& p : b) v = std::min({v, p[0], p[1], p[2]});
+        return v;
+    };
+    {
+        // Une haute lumière 32 bits laisse ses voisins sombres à 0 ou plus, et reste au-dessus de 1
+        const int n = 128;
+        Image b(size_t(n) * n, Px{0.02f, 0.02f, 0.02f, 1});
+        for (int y = n / 2 - 4; y < n / 2 + 4; ++y)
+            for (int x = n / 2 - 4; x < n / 2 + 4; ++x) b[size_t(y) * n + x] = {50, 50, 50, 1};
+        apply(b, n, 100, 100, true);
+        CHECK(least(b) >= 0);
+        CHECK(std::ranges::any_of(b, [](const Px& p) { return p[0] > 1; }));
+        // Une valeur 32 bits sous 0 remonte à 0 là où la Clarté n'ajoute rien
+        Image negative(16 * 16, Px{-0.25f, -0.25f, -0.25f, 1});
+        apply(negative, 16, 60, 0, true);
+        CHECK(least(negative) >= 0);
+    }
+    {
+        // Zéro ne change rien
+        Image b = edge(64);
+        apply(b, 64, 0, 0);
+        CHECK(b == edge(64));
+        CHECK(clarityReach(0) == 0 && !dehazeReadsImage(0));
+        CHECK(clarityReach(30) == 128 && clarityReach(-30) == 128 && dehazeReadsImage(30) && dehazeReadsImage(-30));
+        CHECK(clarityReach(NAN) == 0 && !dehazeReadsImage(NAN));
+    }
+    {
+        // La Clarté raidit un bord, une Clarté négative l'aplatit ; loin du bord, rien ne change
+        const int n = 640;
+        const size_t inside = size_t(n / 4 + 2) * n + n / 4 + 2, outside = size_t(n / 4 - 3) * n + n / 4 - 3;
+        const Image before = edge(n);
+        const auto gap = [&](const Image& b) { return b[outside][0] - b[inside][0]; };
+        Image more = edge(n), less = edge(n);
+        apply(more, n, 80, 0);
+        apply(less, n, -80, 0);
+        CHECK(gap(more) > gap(before) && gap(less) < gap(before));
+        CHECK(std::abs(more[0][0] - before[0][0]) < 1e-5f);
+    }
+    {
+        // La Correction du voile fonce une image voilée, une valeur négative l'éclaircit
+        const auto hazy = [](float v) {
+            Image b(40 * 40, Px{v, v + 0.1f, v + 0.2f, 1});
+            for (int y = 0; y < 40; ++y)
+                for (int x = 0; x < 4; ++x) b[size_t(y) * 40 + x] = {1, 1, 1, 1};
+            return b;
+        };
+        const Image before = hazy(0.5f);
+        Image clearer = hazy(0.5f), hazier = hazy(0.5f);
+        apply(clearer, 40, 0, 70);
+        apply(hazier, 40, 0, -70);
+        CHECK(clearer[820][0] < before[820][0] && hazier[820][0] > before[820][0]);
+        // La saturation (l'écart entre les couches) grandit avec la correction et diminue avec le voile
+        const auto spread = [](const Image& b) { return b[820][2] - b[820][0]; };
+        CHECK(spread(clearer) > spread(before) && spread(hazier) < spread(before));
+        // La couleur du voile elle-même reste
+        CHECK((clearer[0] == Px{1, 1, 1, 1}) && (hazier[0] == Px{1, 1, 1, 1}));
+    }
+    // Sans blanc, le fond clair est la couleur du voile : seul le carré sombre bouge
+    for (float d : {100.f, -100.f}) {
+        const Image before = edge(96);
+        Image b = edge(96);
+        apply(b, 96, 0, d);
+        const size_t centre = 48 * 96 + 48;
+        CHECK(b[0] == before[0]);
+        CHECK((b[centre][0] < before[centre][0]) == (d > 0));
+    }
+    {
+        // Un pixel blanc à l'autre bout de l'image fixe encore la couleur du voile d'un fond gris
+        const auto grey = [](bool white) {
+            Image b(900 * 4, Px{0.5f, 0.5f, 0.5f, 1});
+            if (white) b[0] = {1, 1, 1, 1};
+            return b;
+        };
+        Image lone = grey(false), far = grey(true), tile = grey(false);
+        apply(lone, 900, 0, 100);
+        CHECK((lone[899] == Px{0.5f, 0.5f, 0.5f, 1}));
+        apply(far, 900, 0, 100);
+        CHECK(far[899][0] < 0.4f);
+        // La couleur donnée à une tuile remplace la sienne
+        const Image source = grey(true);
+        const std::array<float, 3> haze = hazeColor(source.data(), source.size(), false);
+        CHECK(haze[0] == 1 && haze[1] == 1 && haze[2] == 1);
+        apply(tile, 900, 0, 100, false, &haze);
+        CHECK(tile[899] == far[899]);
+    }
+    {
+        // La même lumière, que les valeurs soient linéaires ou codées
+        Image encoded(8, Px{0.5f, 0.6f, 0.7f, 1});
+        encoded[0] = {1, 1, 1, 1};
+        Image linear = encoded;
+        for (Px& p : linear)
+            for (size_t c = 0; c < 3; ++c) p[c] = srgbToLinear(p[c]);
+        apply(encoded, 8, 0, 60);
+        apply(linear, 8, 0, 60, true);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::abs(srgbToLinear(encoded[7][c]) - linear[7][c]) < 1e-4f);
+    }
+    {
+        // Une marche ne bouge que près du bord : la médiane de chaque côté est le niveau de ce côté
+        Image step(400 * 8, Px{0.3f, 0.3f, 0.3f, 1});
+        for (size_t i = 0; i < step.size(); ++i)
+            if (i % 400 >= 200) step[i] = {0.7f, 0.7f, 0.7f, 1};
+        const Image before = step;
+        apply(step, 400, 100, 0);
+        for (size_t x : {0u, 150u, 189u, 211u, 250u, 399u}) CHECK(step[400 + x] == before[400 + x]);
+        CHECK(step[400 + 199][0] < 0.3f && step[400 + 200][0] > 0.7f);
+        // Un carré dans un fond plus grand : son centre, loin de ses bords, s'assombrit quand même
+        Image square = edge(256);
+        apply(square, 256, 100, 0);
+        CHECK(square[128 * 256 + 128][0] < 0.3f - 0.02f);
+    }
+    {
+        // Un pixel ne lit que sa portée : dans un morceau qui a cette marge, le résultat est celui de l'image
+        // entière, avec la couleur du voile de l'image entière
+        const float c = 60, d = 40;
+        const int r = clarityReach(c), n = 3 * r;
+        const Image full = edge(n);
+        const std::array<float, 3> haze = hazeColor(full.data(), full.size(), false);
+        Image whole = full;
+        apply(whole, n, c, d);
+        const int x0 = r / 2, y0 = r / 2, side = n - r / 2;
+        Image part(size_t(side) * side);
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x) part[size_t(y) * side + x] = full[size_t(y + y0) * n + x + x0];
+        apply(part, side, c, d, false, &haze);
+        bool same = true;
+        for (int y = r; y < side; ++y)
+            for (int x = r; x < side; ++x) same &= part[size_t(y) * side + x] == whole[size_t(y + y0) * n + x + x0];
+        CHECK(same);
+    }
+}
+
+// Le calque Clarté et correction du voile dans un document (PhotoCraft #22746, clarity_dehaze_layer.rs et
+// clarity_dehaze_tiles.rs) : niveaux mesurés sur Photoshop, tous les modes et profondeurs, tuiles sans couture
+static void testClarityDehazeLayer()
+{
+    using K = Adjustment::Kind;
+    struct Fill {
+        Rect r;
+        int red, green, blue;
+    };
+    // Un document RVB 8 bits peint de rectangles, dans l'ordre
+    const auto painted = [](int w, int h, std::initializer_list<Fill> fills) {
+        Document d(w, h);
+        d.addLayer("Photo");
+        for (const Fill& f : fills) d.layer(0).pixels.fillRect(f.r, {uint8_t(f.red), uint8_t(f.green), uint8_t(f.blue), 255});
+        return d;
+    };
+    const auto adjustment = [](float clarity, float dehaze) {
+        Adjustment a{.kind = K::ClarityDehaze};
+        a.clarity = clarity, a.dehaze = dehaze;
+        return std::make_shared<const Adjustment>(a);
+    };
+    // Les niveaux 8 bits en (x, y) une fois le calque ajouté avec ces réglages
+    const auto levels = [&](Document d, float clarity, float dehaze, int x, int y) {
+        d.layer(d.addLayer("Clarté et correction du voile 1")).adjustment = adjustment(clarity, dehaze);
+        const Rgba8 p = compositeAt(d, x, y);
+        return std::array<int, 3>{p.r, p.g, p.b};
+    };
+    const auto close = [](const std::array<int, 3>& got, const std::array<int, 3>& want) {
+        return std::abs(got[0] - want[0]) <= 2 && std::abs(got[1] - want[1]) <= 2 && std::abs(got[2] - want[2]) <= 2;
+    };
+    const auto grey = [](int v) { return std::array<int, 3>{v, v, v}; };
+
+    // Mesuré sur Photoshop : des aplats à côté d'une bande blanche, la couleur du voile. Le blanc reste à 255 ; la
+    // couleur est lue à 36 px de la bande. Niveaux à Correction du voile +100, +50, -50, -100
+    struct Beside {
+        int r, g, b;
+        std::array<std::array<int, 3>, 4> want;
+    };
+    for (const Beside& c : {Beside{179, 179, 179, {grey(72), grey(141), grey(218), grey(246)}}, Beside{128, 128, 128, {grey(43), grey(93), grey(184), grey(228)}},
+                            Beside{160, 120, 80, {{{129, 83, 0}, {146, 102, 49}, {195, 167, 142}, {219, 210, 204}}}}}) {
+        const Document d = painted(320, 4, {{{0, 0, 64, 4}, 255, 255, 255}, {{64, 0, 256, 4}, c.r, c.g, c.b}});
+        const float amounts[] = {100, 50, -50, -100};
+        for (size_t k = 0; k < 4; ++k) {
+            CHECK(close(levels(d, 0, amounts[k], 100, 2), c.want[k]));
+            CHECK(levels(d, 0, amounts[k], 10, 2) == grey(255));
+        }
+    }
+    {
+        // Une bande grise de 77 sur un fond de 179, sans blanc : le fond est la couleur du voile et reste à 179
+        const Document d = painted(320, 4, {{{0, 0, 320, 4}, 179, 179, 179}, {{128, 0, 64, 4}, 77, 77, 77}});
+        CHECK(close(levels(d, 0, 100, 160, 2), grey(23)) && close(levels(d, 0, -100, 160, 2), grey(157)));
+        CHECK(levels(d, 0, 100, 16, 2) == grey(179) && levels(d, 0, -100, 16, 2) == grey(179));
+    }
+    {
+        // Une bande blanche sur x 0 à 100 d'une image de 900 × 200, du 128 ailleurs : la couleur du voile est la plus
+        // claire de l'image où qu'elle soit. Le fond passe à 43 à +100 et à 227 à -100, même à 790 px du blanc
+        const Document d = painted(900, 200, {{{0, 0, 900, 200}, 128, 128, 128}, {{0, 0, 100, 200}, 255, 255, 255}});
+        for (int x : {110, 450, 890}) CHECK(close(levels(d, 0, 100, x, 100), grey(43)) && close(levels(d, 0, -100, x, 100), grey(227)));
+    }
+    {
+        // Un carré de 128 px à 77 sur un fond de 256 × 256 à 179 descend à 57 à Clarté +100, même en son centre
+        const Document d = painted(256, 256, {{{0, 0, 256, 256}, 179, 179, 179}, {{64, 64, 128, 128}, 77, 77, 77}});
+        CHECK(close(levels(d, 100, 0, 128, 128), grey(57)));
+    }
+    {
+        // Une image de 900 × 200 à 77 sur x 0 à 449 et à 179 ensuite : la Clarté ne change la marche que près d'elle.
+        // +100 la raidit sur 10 px, -100 l'adoucit sur 50 px
+        const Document d = painted(900, 200, {{{0, 0, 900, 200}, 179, 179, 179}, {{0, 0, 450, 200}, 77, 77, 77}});
+        for (const auto& [x, want] : {std::pair{440, 77}, {449, 44}, {450, 220}, {460, 179}}) CHECK(close(levels(d, 100, 0, x, 100), grey(want)));
+        for (const auto& [x, want] : {std::pair{440, 88}, {449, 98}, {450, 154}, {460, 169}, {500, 179}}) CHECK(close(levels(d, -100, 0, x, 100), grey(want)));
+    }
+    {
+        // Une bande de 100 px à 179 sur un fond de 128. À Clarté +100 le bord de la bande monte à 207 (194 à +50), le
+        // fond à côté descend à 117, et la bande gagne encore 7 niveaux à 50 px de ses bords
+        const Document d = painted(700, 4, {{{0, 0, 700, 4}, 128, 128, 128}, {{300, 0, 100, 4}, 179, 179, 179}});
+        CHECK(close(levels(d, 100, 0, 300, 2), grey(207)) && close(levels(d, 50, 0, 300, 2), grey(194)));
+        CHECK(close(levels(d, 100, 0, 299, 2), grey(117)) && close(levels(d, 100, 0, 350, 2), grey(186)));
+    }
+
+    const auto rendered = [](const Document& d, Rect r) {
+        FloatImage px(size_t(r.w) * r.h * 4);
+        d.compositeNative(r, px.data());
+        return px;
+    };
+    const auto part = [](const FloatImage& whole, int w, Rect r) {
+        FloatImage out(size_t(r.w) * r.h * 4);
+        for (int y = 0; y < r.h; ++y) std::copy_n(whole.begin() + (size_t(r.y + y) * w + r.x) * 4, size_t(r.w) * 4, out.begin() + size_t(y) * r.w * 4);
+        return out;
+    };
+    const auto maxDiff = [](const FloatImage& a, const FloatImage& b) {
+        float m = a.size() == b.size() ? 0.f : INFINITY;
+        for (size_t i = 0; i < a.size() && i < b.size(); ++i) m = std::max(m, std::abs(a[i] - b[i]));
+        return m;
+    };
+    {
+        // Un carré sombre sur un fond gris clair, dans chaque mode et chaque profondeur : la Clarté assombrit le côté
+        // sombre du bord. Un calque neuf ne change rien
+        for (ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale, ColorMode::Cmyk, ColorMode::Lab})
+            for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+                if (depth == SampleType::F32 && (mode == ColorMode::Cmyk || mode == ColorMode::Lab)) continue;
+                Document d = painted(64, 64, {{{0, 0, 64, 64}, 180, 180, 180}, {{16, 16, 32, 32}, 75, 75, 75}});
+                if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+                if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+                const FloatImage before = rendered(d, d.bounds());
+                const int layer = d.addLayer("Clarté et correction du voile 1");
+                d.layer(layer).adjustment = adjustment(0, 0);
+                // Le résultat d'un réglage est arrondi à la profondeur du document, en RVB pour le CMJN et le Lab
+                const float step = depth == SampleType::F32 ? 0.f : depth == SampleType::U16 ? 1.f / 32768.f : mode == ColorMode::Cmyk || mode == ColorMode::Lab ? 1.f / 255.f : 0.f;
+                CHECK(maxDiff(rendered(d, d.bounds()), before) <= step + 1e-6f);
+                d.layer(layer).adjustment = adjustment(80, 0);
+                const FloatImage after = rendered(d, d.bounds());
+                const size_t dark = (17 * 64 + 17) * 4, light = (14 * 64 + 14) * 4;
+                CHECK(after[dark] < before[dark] && after[light] > before[light]);
+                d.layer(layer).adjustment = adjustment(-80, 0);
+                const FloatImage softer = rendered(d, d.bounds());
+                CHECK(softer[dark] > before[dark] && softer[light] < before[light]);
+                // Sans blanc, le fond clair est la couleur du voile et reste ; le carré s'en éloigne ou s'en rapproche
+                d.layer(layer).adjustment = adjustment(0, 70);
+                const FloatImage clearer = rendered(d, d.bounds());
+                d.layer(layer).adjustment = adjustment(0, -70);
+                const FloatImage hazier = rendered(d, d.bounds());
+                const size_t centre = (32 * 64 + 32) * 4;
+                CHECK(clearer[dark] < before[dark] && clearer[centre] < before[centre] && hazier[dark] > before[dark] && hazier[centre] > before[centre]);
+                for (size_t c = 0; c < 4; ++c) CHECK(std::abs(clearer[light + c] - before[light + c]) <= step && std::abs(hazier[c] - before[c]) <= step);
+            }
+    }
+
+    // Des carrés de 50 px d'une couleur sombre et d'une claire : des bords près de chaque limite de tuile
+    const auto checkered = [](SampleType depth) {
+        Document d(600, 420);
+        d.addLayer("Photo");
+        for (int y = 0; y < 9; ++y)
+            for (int x = 0; x < 12; ++x) d.layer(0).pixels.fillRect({x * 50, y * 50, 50, 50}, (x + y) % 2 == 0 ? Rgba8{64, 77, 89, 255} : Rgba8{191, 179, 153, 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        return d;
+    };
+    const auto add = [&](Document& d, float clarity, float dehaze) {
+        const int layer = d.addLayer("Clarté et correction du voile 1");
+        d.layer(layer).adjustment = adjustment(clarity, dehaze);
+        return layer;
+    };
+    const Rect all{0, 0, 600, 420}, damage{230, 190, 60, 110}, far{400, 300, 200, 120};
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const Document plain = checkered(depth);
+        const FloatImage input = rendered(plain, all);
+        const float q = depth == SampleType::U8 ? 255.f : depth == SampleType::U16 ? 32768.f : 0.f;
+        for (const auto& [clarity, dehaze] : {std::pair{60.f, 0.f}, {0.f, 50.f}, {-40.f, 35.f}}) {
+            Document d = plain;
+            add(d, clarity, dehaze);
+            // Ce que donne un seul calcul sur toute la zone de travail, arrondi à la profondeur du document
+            FloatImage whole = input;
+            clarityDehaze(reinterpret_cast<std::array<float, 4>*>(whole.data()), 600, 420, clarity, dehaze, depth == SampleType::F32, depth == SampleType::F32);
+            if (q > 0)
+                for (float& v : whole) v = std::floor(v * q + 0.5f) / q;
+            const FloatImage tiled = rendered(d, all);
+            CHECK(maxDiff(tiled, whole) == 0);
+            // Une zone retouchée à cheval sur une limite de tuile, et un coin
+            CHECK(rendered(d, damage) == part(whole, 600, damage));
+            CHECK(rendered(d, far) == part(whole, 600, far));
+            CHECK(maxDiff(tiled, input) > 0.02f);
+        }
+    }
+    {
+        // La couleur du voile est la plus claire de toute la zone de travail : un coin blanc la fixe aussi pour le
+        // coin opposé, qui ne contient que les deux couleurs des carrés
+        Document d = checkered(SampleType::U8);
+        const int layer = add(d, 0, 60);
+        const FloatImage without = rendered(d, far);
+        d.layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 255, 255, 255});
+        FloatImage whole = rendered(d, all);
+        CHECK(rendered(d, far) == part(whole, 600, far));
+        CHECK(maxDiff(without, part(whole, 600, far)) > 0.02f);
+        // Les curseurs du calque ne changent pas ce qu'il reçoit ; une retouche au-dessus non plus
+        d.layer(layer).adjustment = adjustment(0, -35);
+        Document fresh = checkered(SampleType::U8);
+        fresh.layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 255, 255, 255});
+        add(fresh, 0, -35);
+        CHECK(rendered(d, far) == rendered(fresh, far));
+        Adjustment invert{.kind = K::Invert};
+        d.layer(d.addLayer("Négatif 1")).adjustment = std::make_shared<const Adjustment>(invert);
+        fresh.layer(fresh.addLayer("Négatif 1")).adjustment = std::make_shared<const Adjustment>(invert);
+        CHECK(rendered(d, far) == rendered(fresh, far) && rendered(d, far) != without);
+        // Une retouche au-dessous renouvelle la couleur
+        d.layer(0).pixels.fillRect({0, 0, 20, 20}, {64, 77, 89, 255});
+        fresh = checkered(SampleType::U8);
+        add(fresh, 0, -35);
+        fresh.layer(fresh.addLayer("Négatif 1")).adjustment = std::make_shared<const Adjustment>(invert);
+        CHECK(rendered(d, far) == rendered(fresh, far));
+        // Masqué ou à moitié opaque, le calque dose son résultat
+        d = checkered(SampleType::U8);
+        const FloatImage input = rendered(d, all);
+        const int masked = add(d, 60, 40);
+        whole = rendered(d, all);
+        d.layer(masked).opacity = 128;
+        const FloatImage half = rendered(d, all);
+        CHECK(half != whole && half != input);
+        d.layer(masked).mask = LayerMask(0);
+        CHECK(maxDiff(rendered(d, all), input) <= 1e-4f);
+    }
+    {
+        // Deux calques empilés : la Clarté du dessus lit ce que rend celle du dessous, et la Correction du voile du
+        // dessus ce que rend celle du dessous. Les tuiles donnent le calcul fait d'un seul bloc
+        Document d = checkered(SampleType::U8);
+        d.layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 255, 255, 255});
+        CHECK(convertDepth(d, SampleType::U16, false, "Fond", "Fusion"));
+        FloatImage whole = rendered(d, all);
+        add(d, 50, 30);
+        add(d, -30, -45);
+        const auto step = [&](float clarity, float dehaze) {
+            clarityDehaze(reinterpret_cast<std::array<float, 4>*>(whole.data()), 600, 420, clarity, dehaze, false, false);
+            for (float& v : whole) v = std::floor(v * 32768.f + 0.5f) / 32768.f;
+        };
+        step(50, 30);
+        step(-30, -45);
+        CHECK(d.filterMargin() == 256 && d.filterMargin(1) == -1 && d.filterMargin(2) == 128);
+        CHECK(maxDiff(rendered(d, all), whole) == 0);
+        CHECK(rendered(d, damage) == part(whole, 600, damage));
+    }
+    {
+        // Un groupe à style dont le masque cache les effets est dessiné en copie : son calque y trouve encore sa couleur
+        Document d = checkered(SampleType::U8);
+        d.layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 255, 255, 255});
+        add(d, 0, 60);
+        const int group = d.groupLayers(0, 1, "Groupe 1");
+        Layer& g = d.layer(group);
+        g.style = std::make_shared<const LayerStyle>(LayerStyle{true, {defaultEffect(FxKind::DropShadow)}});
+        g.mask = LayerMask(255);
+        g.advanced.maskHidesEffects = true;
+        const FloatImage whole = rendered(d, all);
+        CHECK(maxDiff(rendered(d, damage), part(whole, 600, damage)) <= 1e-4f && maxDiff(rendered(d, far), part(whole, 600, far)) <= 1e-4f);
+        // Le groupe lu seul (ses couleurs codées) se corrige comme le document
+        FloatImage alone(whole.size());
+        d.layerNative(group, all, alone.data());
+        CHECK(maxDiff(alone, whole) < 0.01f);
+    }
+    {
+        // Un calque écrêté sur le groupe l'isole : son calque Correction du voile ne voit plus le blanc du dessous, et
+        // la couleur gardée est renouvelée
+        const auto make = [&](bool clipped) {
+            Document d(600, 64);
+            d.layer(d.addLayer("Blanc")).pixels.fillRect({0, 0, 600, 64}, {255, 255, 255, 255});
+            d.layer(d.addLayer("Gris")).pixels.fillRect({0, 0, 300, 64}, {128, 128, 128, 255});
+            add(d, 0, 60);
+            d.layer(d.groupLayers(1, 2, "Groupe 1")).expanded = false; // le prochain calque va au-dessus du groupe
+            if (clipped) d.layer(d.addLayer("Écrêté")).clipped = true;
+            return d;
+        };
+        const Rect corner{0, 0, 16, 16};
+        Document d = make(false);
+        const FloatImage open = rendered(d, corner);
+        CHECK(open[0] < 0.4f); // foncé contre le blanc
+        d.layer(d.addLayer("Écrêté")).clipped = true;
+        const FloatImage isolated = rendered(d, corner);
+        CHECK(isolated == rendered(make(true), corner));
+        CHECK(maxDiff(isolated, open) > 0.02f && isolated[0] == 128 / 255.f);
+    }
+    {
+        // Un calque écrêté sur un groupe en passe-transmission s'applique au groupe dessiné seul, où le gris est le
+        // plus clair et reste ; sur le blanc du dessous, le même calque Correction du voile le fonce
+        Document d(600, 64);
+        d.layer(d.addLayer("Blanc")).pixels.fillRect({0, 0, 600, 64}, {255, 255, 255, 255});
+        d.layer(d.addLayer("Gris")).pixels.fillRect({0, 0, 300, 64}, {128, 128, 128, 255});
+        add(d, 0, 60);
+        const int inner = d.groupLayers(1, 2, "Dedans");
+        const int outer = d.groupLayers(1, inner, "Dehors");
+        CHECK(d.parentOf(inner) == outer && d.layer(outer).blend == BlendMode::PassThrough);
+        d.layer(outer).expanded = false;
+        const Rect corner{0, 0, 16, 16}, seam{240, 20, 40, 30};
+        const FloatImage open = rendered(d, corner);
+        CHECK(open[0] < 0.4f);
+        const int shade = d.addLayer("Ombre");
+        d.layer(shade).pixels.fillRect({0, 0, 300, 64}, {128, 128, 128, 255});
+        d.layer(shade).clipped = true;
+        d.layer(shade).blend = BlendMode::Multiply;
+        // Produit retire la moitié du groupe dessiné seul, 0,25
+        const FloatImage shaded = rendered(d, corner);
+        CHECK(std::abs(shaded[0] - (open[0] - 0.25f)) < 0.01f);
+        const FloatImage whole = rendered(d, {0, 0, 600, 64});
+        CHECK(shaded == part(whole, 600, corner) && rendered(d, seam) == part(whole, 600, seam));
+    }
+    {
+        // Les pixels hors de la zone de travail ne fixent pas la couleur du voile
+        Document d(300, 64);
+        d.addLayer("Photo");
+        d.layer(0).pixels.fillRect({0, 0, 300, 64}, {128, 128, 128, 255});
+        d.layer(0).pixels.fillRect({0, 0, 32, 32}, {77, 77, 77, 255});
+        add(d, 0, 60);
+        const FloatImage inside = rendered(d, d.bounds());
+        d.layer(0).pixels.fillRect({310, 0, 20, 64}, {255, 255, 255, 255});
+        CHECK(rendered(d, d.bounds()) == inside);
+        CHECK(inside[4 * 40] == 128 / 255.f && inside[0] < 77 / 255.f - 0.02f);
+    }
 }
 
 // Calque Grain (PhotoCraft #1748, grain_look_tests.rs)
@@ -23248,6 +23693,31 @@ static void testColorLookupStack()
     };
     const auto inverse = bakeLut(d, 7);
     CHECK(inverse.size() == 343 && near(inverse[171], {0.5f, 0.5f, 0.5f}));
+    {
+        // PhotoCraft #22746 (refuse_spatial) : une table ne peut pas contenir un calque Clarté et correction du voile
+        // visible et réglé, dans toute la pile ou dans la sélection ; neuf ou masqué, il ne gêne pas
+        Document c = d;
+        const int clarity = c.addLayer("Clarté et correction du voile 1");
+        Adjustment a{.kind = Adjustment::Kind::ClarityDehaze};
+        c.layer(clarity).adjustment = std::make_shared<const Adjustment>(a);
+        CHECK(!lutReadsNeighbours(c) && bakeLut(c, 7) == inverse);
+        a.clarity = 40;
+        c.layer(clarity).adjustment = std::make_shared<const Adjustment>(a);
+        CHECK(lutReadsNeighbours(c) && bakeLut(c, 7).empty());
+        CHECK(lutReadsNeighbours(c, LutScope::Selected) && bakeLut(c, 7, LutScope::Selected).empty());
+        c.setActive(inv);
+        CHECK(!lutReadsNeighbours(c, LutScope::Selected) && bakeLut(c, 7, LutScope::Selected) == inverse);
+        a.clarity = 0, a.dehaze = -20;
+        c.layer(clarity).adjustment = std::make_shared<const Adjustment>(a);
+        CHECK(lutReadsNeighbours(c));
+        c.color.format.mode = ColorMode::Lab;
+        CHECK(lutReadsNeighbours(c) && bakeLut(c, 7).empty());
+        c.color.format.mode = ColorMode::Rgb;
+        c.layer(clarity).visible = false;
+        CHECK(!lutReadsNeighbours(c) && bakeLut(c, 7) == inverse);
+        c.setActive(clarity);
+        CHECK(!lutReadsNeighbours(c, LutScope::Selected) && bakeLut(c, 7, LutScope::Selected).empty());
+    }
     CHECK(inverse[1][0] == 27307 / 32768.f && inverse[5][0] == 5461 / 32768.f);
     d.color.format.sample = SampleType::U16;
     CHECK(bakeLut(d, 7) == inverse);
@@ -26156,6 +26626,39 @@ static void testPsdSmartFilters()
     CHECK(changed && changed->obj("blendOptions")->number("Opct") == 0 && changed->obj("blendOptions")->number("Autr") == 37);
     CHECK(changed && changed->obj("blendOptions")->name == "Fusion" && !changed->obj("blendOptions")->nul);
     CHECK(changed && psd::filterFromItem(*changed).blend == BlendMode::Multiply);
+}
+
+// Un PSD convertit le contenu des objets dynamiques sur 8 niveaux ; plus profond, il l'écrit comme des pixels
+// (PhotoCraft #22746, only_the_native_format_holds_a_clarity_and_dehaze_layer : nested(8) tient, nested(9) non)
+static void testPsdNestedSmartObjects()
+{
+    const auto nested = [](int levels) {
+        Document d(12, 10);
+        d.addLayer("Rouge");
+        d.layer(0).pixels.fillRect({2, 2, 6, 5}, {200, 0, 0, 255});
+        for (int k = 0; k < levels; ++k) CHECK(convertToSmartObject(d));
+        return d;
+    };
+    CHECK(!psdFlattensNested(nested(0)) && !psdFlattensNested(nested(1)) && !psdFlattensNested(nested(8)));
+    const Document deep = nested(9);
+    CHECK(psdFlattensNested(deep));
+    // L'écriture le dit pour le plus profond, et la relecture ne trouve que 8 niveaux
+    for (const auto& [doc, flat] : {std::pair{nested(8), false}, {deep, true}}) {
+        std::string error;
+        std::vector<std::string> notes;
+        Document back;
+        CHECK(readPsd(writePsd(doc, error, &notes), back, error));
+        CHECK(std::ranges::any_of(notes, [](const std::string& n) { return n.find("comme des pixels") != std::string::npos; }) == flat);
+        int levels = 0;
+        for (const Document* at = &back; at->layerCount() == 1 && at->layer(0).smart && at->layer(0).smart->contents; at = at->layer(0).smart->contents.get()) ++levels;
+        CHECK(levels == 8);
+    }
+    // Un objet lié garde son fichier : son contenu n'est pas compté
+    Document linked = deep;
+    SmartObject sm = *linked.layer(0).smart;
+    sm.linkedPath = "/tmp/ailleurs.imagine";
+    linked.layer(0).smart = std::make_shared<const SmartObject>(sm);
+    CHECK(!psdFlattensNested(linked));
 }
 
 // Réglages d'Image › Réglages en filtres dynamiques dans un PSD (tests de PhotoCraft : smart_map/tests.rs,
@@ -33613,6 +34116,8 @@ int main()
     testGradientBake();
     testCurvesPencil();
     testSpatialAdjustments();
+    testClarityDehaze();
+    testClarityDehazeLayer();
     testGrainLayer();
     testFilterLayers();
     testSpecialLayerFill();
@@ -33755,6 +34260,7 @@ int main()
     testPsdDamaged();
     testPsdEngineAndDescriptors();
     testPsdSmartFilters();
+    testPsdNestedSmartObjects();
     testPsdAdjustmentSmartFilters();
     testBeautyRetouch();
     testPanorama();

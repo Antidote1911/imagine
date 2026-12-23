@@ -23,7 +23,10 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace img {
@@ -298,8 +301,14 @@ public:
     // prémultiplié ; transparent hors du document. Espace des couleurs : celui des tampons du document (documentRgb),
     // c'est-à-dire ses propres valeurs RVB, en lumière linéaire et sans borne en 32 bits ; un gris en R = V = B ; CMJN et
     // Lab lus en sRVB (0 à 1). Mêmes règles que composite(), aux arrondis près (compositenative.cpp).
-    // Portée cumulée des filtres visibles, ou -1 si aucun ne participe au rendu.
-    int filterMargin() const;
+    // Portée cumulée des filtres visibles, ou -1 si aucun ne participe au rendu. below : les seuls calques sous ce rang.
+    int filterMargin(int below = -1) const;
+    // Couleurs du voile des calques Correction du voile visibles (PhotoCraft prepare_haze) : pour chacun, la couleur la
+    // plus claire de tout ce qu'il reçoit dans la zone de travail, par couche et en lumière linéaire. Clé : l'uid du
+    // calque et la passe où il est dessiné (0, ou celle d'un groupe redessiné seul pour ses calques écrêtés). Cherchées
+    // une fois et gardées tant que rien ne change sous le plus haut de ces calques ; ses propres curseurs n'y changent rien.
+    using HazeColors = std::map<std::pair<uint64_t, uint64_t>, std::array<float, 3>>;
+    std::shared_ptr<const HazeColors> hazeColors() const;
     void compositeNative(Rect r, float* out) const;
     // La même image dans les couches du document (format.channels() valeurs normalisées par pixel, alpha droit en dernier) :
     // ce que garde un calque fusionné ou aplati. Les encres CMJN et L, a, b se mélangent sans passer par le RVB quand
@@ -328,6 +337,7 @@ private:
     int insertNewLayer(Layer layer);
     using CompositePixels = std::vector<std::array<float, 4>>;
     std::shared_ptr<const CompositePixels> spatialComposite(const std::function<CompositePixels()>& render) const;
+    HazeColors findHazeColors() const; // une fusion de toute la zone de travail par calque cherché (compositenative.cpp)
     // composite() d'un document qui n'est pas en RVB 8 bits
     void compositeProxy(Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     void compositeInks(Rect r, float* out) const; // image multicouche

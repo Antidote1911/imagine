@@ -51,6 +51,9 @@ bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, s
 // Vide et error rempli en cas d'échec.
 std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vector<std::string>* warnings = nullptr,
                               const PsdWriteOptions& options = {});
+// Le document porte-t-il des objets dynamiques emboîtés au-delà de ce qu'un PSD convertit (8 niveaux) ? Le contenu
+// des plus profonds y est écrit comme des pixels (PhotoCraft NESTED_CONTENTS, #22746). Un fichier lié garde le sien.
+bool psdFlattensNested(const Document& doc);
 // Paquet XMP du fichier d'où vient le document ; vide sinon
 std::string psdXmp(const Document& doc);
 // Ses données GPS : bloc EXIF (ressource 1058), puis paquet XMP

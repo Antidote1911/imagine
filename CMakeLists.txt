@@ -144,6 +144,7 @@ add_library(imagine_core STATIC
     src/core/alv.h src/core/alv.cpp
     src/core/hdt.h src/core/hdt.cpp
     src/core/adjustnative.h src/core/adjustnative.cpp
+    src/core/clarity.h src/core/clarity.cpp
     src/core/document.h   src/core/document.cpp src/core/textmetadata.h
     src/core/compositenative.cpp
     src/core/brush.h      src/core/brush.cpp

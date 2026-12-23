@@ -918,7 +918,8 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
                 if (r.data.empty()) break;
                 Document d(1, 1);
                 if (isPsd(r.data)) {
-                    if (in.options.depth + 1 >= kMaxNesting) break;
+                    // Autant de niveaux que writeSmart en écrit (PhotoCraft #22746 : huit, pas sept)
+                    if (in.options.depth >= kMaxNesting) break;
                     PsdReadOptions o = in.options;
                     o.depth = in.options.depth + 1;
                     o.pixelBudget = in.budget;
@@ -1296,3 +1297,26 @@ void finishSmart(Export& out)
 }
 
 } // namespace img::psd
+
+namespace img {
+
+namespace {
+bool nestedPast(const Document& doc, int depth, std::set<std::pair<const Document*, int>>& seen)
+{
+    for (const Layer& l : doc.layers()) {
+        if (!l.smart || !l.smart->contents || l.smart->linked()) continue;
+        if (depth >= psd::kMaxNesting) return true; // writeSmart le refuse à cette profondeur
+        // Les instances partagent leur contenu : il n'est regardé qu'une fois par profondeur
+        if (seen.emplace(l.smart->contents.get(), depth).second && nestedPast(*l.smart->contents, depth + 1, seen)) return true;
+    }
+    return false;
+}
+} // namespace
+
+bool psdFlattensNested(const Document& doc)
+{
+    std::set<std::pair<const Document*, int>> seen;
+    return nestedPast(doc, 0, seen);
+}
+
+} // namespace img

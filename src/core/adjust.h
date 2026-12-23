@@ -123,8 +123,9 @@ struct Adjustment {
     // hue, saturation, lightness
     std::array<float, 3> replaceColor = {0, 0, 0};
     float fuzziness = 40;
-    // Calques calculés sur la pile, avec les paramètres et les valeurs initiales de Camera Raw.
+    // Clarté et correction du voile (PhotoCraft #22746) : -100..100 chacune, 0 au départ (core/clarity.h)
     float clarity = 0, dehaze = 0;
+    // Calques calculés sur la pile, avec les paramètres et les valeurs initiales de Camera Raw.
     float grainAmount = 0, grainSize = 25, grainRoughness = 50;
     int grainSeed = 0;
     float highlights = 0, shadows = 0, whites = 0, blacks = 0;
@@ -140,11 +141,9 @@ struct Adjustment {
         return kind == Kind::ClarityDehaze || kind == Kind::Grain || kind == Kind::Light ||
                (kind == Kind::Vibrance && (temperature != 0 || tint != 0));
     }
-    bool needsFullFrame() const
-    {
-        return (kind == Kind::ClarityDehaze && (clarity != 0 || dehaze != 0)) ||
-               (kind == Kind::Light && (highlights != 0 || shadows != 0 || whites != 0 || blacks != 0));
-    }
+    // Lumière lit toute l'image. Clarté et correction du voile se contente d'une marge autour de chaque tuile
+    // (clarityReach) et d'une couleur du voile cherchée une fois (Document::hazeColors).
+    bool needsFullFrame() const { return kind == Kind::Light && (highlights != 0 || shadows != 0 || whites != 0 || blacks != 0); }
 };
 
 // « Redéfinir » cochée ou décochée : le global et « Redéfinir » gardent chacun leurs valeurs (PhotoCraft). La
