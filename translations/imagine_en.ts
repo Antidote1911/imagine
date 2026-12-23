@@ -28285,6 +28285,42 @@ Do you want to continue?</translation>
         <source>Sens :</source>
         <translation>Direction:</translation>
     </message>
+    <message>
+        <source>Aucun style de caractère</source>
+        <translation>No Character Style</translation>
+    </message>
+    <message>
+        <source>Cliquez pour appliquer, Alt + clic pour effacer les remplacements, double-cliquez pour les options de style</source>
+        <translation>Click to apply, Alt+click to clear overrides, double-click for style options</translation>
+    </message>
+    <message>
+        <source>Sélectionnez du texte pour appliquer un style de caractère</source>
+        <translation>Select text to apply a character style</translation>
+    </message>
+    <message>
+        <source>Options de style</source>
+        <translation>Style Options</translation>
+    </message>
+    <message>
+        <source>Fermer</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Inclure %1</source>
+        <translation>Include %1</translation>
+    </message>
+    <message>
+        <source>Police :</source>
+        <translation>Font:</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du texte)</source>
+        <translation>Color Picker (Text Color)</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
 </context>
 <context>
     <name>ToolBox</name>

@@ -1159,17 +1159,14 @@ void CanvasWidget::editText(const std::function<void(img::TextContent&, size_t, 
     textEdited();
 }
 
-void CanvasWidget::applyTextStyle(bool paragraph, const std::string& name)
+void CanvasWidget::applyTextStyle(bool paragraph, const std::string& name, bool clear)
 {
-    editText([&](img::TextContent& t, size_t from, size_t to) {
-        const img::TextStyles& styles = session_->doc().textStyles;
-        if (paragraph) {
-            t = img::withParagraphStyle(styles, t, name, from, to);
-            return;
-        }
-        if (from == to) from = 0, to = t.text.size();
-        t = img::withCharacterStyle(styles, t, name, from, to);
-    });
+    editText([&](img::TextContent& t, size_t from, size_t to) { t = img::withTextStyle(session_->doc().textStyles, t, paragraph, name, from, to, clear); });
+}
+
+void CanvasWidget::clearTextStyleOverrides(bool paragraph)
+{
+    editText([&](img::TextContent& t, size_t from, size_t to) { t = img::withoutTextOverrides(session_->doc().textStyles, t, paragraph, from, to); });
 }
 
 img::TextContent CanvasWidget::selectedText() const

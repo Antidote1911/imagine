@@ -1271,6 +1271,7 @@ signals:
     void slicesChanged();
     void guidesChanged();
     void paintTargetChanging(); // la vue termine le trait sur sa cible et abandonne les aperçus différés
+    void textStylesChanged(const img::TextStyles& before); // le texte en cours de saisie suit aussi
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
     void gradientSelectionChanged();
     void selectionChanged();

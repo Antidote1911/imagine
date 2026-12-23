@@ -1737,19 +1737,31 @@ void MainWindow::createDocks()
     // Styles de caractères et de paragraphes : fermés dans « Les indispensables »
     characterStylesPanel_ = new TextStylesPanel(&tools_, false);
     paragraphStylesPanel_ = new TextStylesPanel(&tools_, true);
-    for (TextStylesPanel* p : {characterStylesPanel_, paragraphStylesPanel_})
+    for (TextStylesPanel* p : {characterStylesPanel_, paragraphStylesPanel_}) {
         connect(p, &TextStylesPanel::toolTextChanged, this, [this] { syncTextOptions(); });
+        connect(p, &TextStylesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
+    }
     // Pendant la saisie : aux caractères sélectionnés, ou au paragraphe du texte en cours
     for (TextStylesPanel* p : {characterStylesPanel_, paragraphStylesPanel_})
-        p->setEditing({[this, p](const std::string& name) {
+        p->setEditing({[this, p](const std::string& name, bool clear) {
                            CanvasWidget* c = currentCanvas();
                            if (!c || !c->canFormatText()) return false;
-                           c->applyTextStyle(p == paragraphStylesPanel_, name);
+                           c->applyTextStyle(p == paragraphStylesPanel_, name, clear);
+                           return true;
+                       },
+                       [this, p] {
+                           CanvasWidget* c = currentCanvas();
+                           if (!c || !c->canFormatText()) return false;
+                           c->clearTextStyleOverrides(p == paragraphStylesPanel_);
                            return true;
                        },
                        [this]() -> std::optional<img::TextContent> {
                            const CanvasWidget* c = currentCanvas();
                            return c && c->canFormatText() ? std::optional(c->selectedText()) : std::nullopt;
+                       },
+                       [this] {
+                           const CanvasWidget* c = currentCanvas();
+                           return c && c->hasTextSelection();
                        }});
     ads::CDockWidget* charStylesDock = dock("characterStyles", tr("Styles de caractères"), characterStylesPanel_);
     dm_->addDockWidgetFloating(charStylesDock);
@@ -3358,7 +3370,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  const Session* s = idleSession();
                  if (!s) return;
                  defaultTypeStyles_ = s->doc().textStyles;
-                 defaultTypeStyles_.basicParagraph = {}; // ce style n'a pas de nom à ajouter
+                 defaultTypeStyles_.basic = {}; // ce style n'a pas de nom à ajouter
              }});
     h.insert(QStringLiteral("type.loadDefaultTypeStyles"), {[this] {
                  Session* s = idleSession();

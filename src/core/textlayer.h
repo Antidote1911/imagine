@@ -94,9 +94,9 @@ struct CharPatch {
     uint32_t fields = 0;
     uint8_t styles = 0;         // bits de CharStyle::styles à prendre dans value
     uint32_t openType = 0, stylisticSets = 0;
-    std::vector<std::string> axes; // axes de CharStyle::variations à prendre dans value (absent de value : retiré)
+    std::vector<std::string> axes{}; // axes de CharStyle::variations à prendre dans value (absent de value : retiré)
     bool everyAxis = false;        // tous, à la place de ceux du caractère
-    CharStyle value;
+    CharStyle value{};
     bool empty() const { return !fields && !styles && !openType && !stylisticSets && axes.empty() && !everyAxis; }
     void addAxis(std::string_view tag);
     // scale : celle du calque (TextContent::shownScale), value donnant les tailles montrées
@@ -106,6 +106,8 @@ struct CharPatch {
     // Ce qui diffère de before à after
     static CharPatch between(const CharStyle& before, const CharStyle& after);
     void add(const CharPatch& o);
+    void remove(const CharPatch& o); // les champs de o n'en font plus partie ; leur valeur revient à celle d'un style neuf
+    bool operator==(const CharPatch&) const = default;
 };
 
 // Un style de caractère différent à partir de l'octet start du texte
@@ -142,6 +144,9 @@ struct ParaPatch {
     void apply(ParaStyle& to) const;
     static ParaPatch between(const ParaStyle& before, const ParaStyle& after); // ce qui diffère
     static ParaPatch all(const ParaStyle& value); // tous, sauf le nom du style
+    void add(const ParaPatch& o);
+    void remove(uint32_t gone); // de même
+    bool operator==(const ParaPatch&) const = default;
 };
 
 // Texte sur un tracé ou dans une forme fermée (textpath.h). Le tracé est dans l'espace du texte : la matrice du calque

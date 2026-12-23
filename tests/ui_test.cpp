@@ -18681,7 +18681,7 @@ private slots:
         QCOMPARE(ts->history().count(), states);
         QVERIFY(*ts->doc().activeLayer()->text == before);
         QVERIFY2(status().startsWith(QLatin1String("2 ")) && status().contains(QLatin1String(" 1 ")), qPrintable(status()));
-        QCOMPARE(img::findTextStyle(ts->doc().textStyles, false, "Grand")->settings.size, 12.f);
+        QCOMPARE(img::findTextStyle(ts->doc().textStyles, false, "Grand")->chars.value.size, 12.f);
         ts->undo();
         QVERIFY(img::findTextStyle(ts->doc().textStyles, false, "Rouge") && img::findTextStyle(ts->doc().textStyles, true, "Titre"));
         for (Session* each : {s, os, ts}) each->setUnsaved(false);
@@ -19733,7 +19733,7 @@ private slots:
         QCOMPARE(textFont(bold, img::TextContent::AntiAlias::Smooth, false).weight(), plain.weight());
         // Le style de caractère garde l'axe
         QVERIFY(s->editTextStyles([&](img::Document& d) { return img::createTextStyle(d, false, "Lourd", *d.layer(layer).text); }, QStringLiteral("Style")));
-        QCOMPARE(s->doc().textStyles.character.front().settings.axis("wght").value(), 700.f);
+        QCOMPARE(s->doc().textStyles.character.front().chars.value.axis("wght").value(), 700.f);
         slider->setValue(0);
         QCOMPARE(s->doc().layer(layer).text->axis("wght").value(), static_cast<float>(value->minimum()));
         QVERIFY(ink() < regular);
@@ -19743,7 +19743,7 @@ private slots:
         QVERIFY(!s->doc().layer(layer).text->axis("wght"));
         QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->style), QStringLiteral("Bold"));
         QCOMPARE(value->value(), 700.0);
-        QVERIFY(s->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, false, "Lourd", {layer}); }, QStringLiteral("Style")));
+        QVERIFY(s->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, false, "Lourd", {layer}, true); }, QStringLiteral("Style")));
         QCOMPARE(s->doc().layer(layer).text->axis("wght").value(), 700.f);
 #endif
     }
@@ -45939,18 +45939,34 @@ private slots:
         chars->findChild<QToolButton*>(QStringLiteral("styleClearOverride"))->click();
         QCOMPARE(s->doc().layer(b).text->size, 40.f);
         QCOMPARE(chars->list()->currentItem()->text(), QStringLiteral("Style de caractère 1"));
-        // Options du style (double clic) : renommer, changer la taille ; les calques suivent
-        QTimer::singleShot(0, &w, [] {
-            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                dlg->findChild<QLineEdit*>(QStringLiteral("styleName"))->setText(QStringLiteral("Grand"));
-                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("styleSize"))->setValue(50);
-                dlg->accept();
-            }
-        });
+        // Options du style (double clic), sous la liste : renommer, changer la taille ; les calques suivent
         emit chars->list()->itemDoubleClicked(chars->list()->item(1));
+        QVERIFY(chars->options()->isVisibleTo(chars));
+        const auto option = [](TextStylesPanel* p, const char* name) { return p->options()->findChild<QWidget*>(QLatin1String(name)); };
+        const auto include = [&](TextStylesPanel* p, const char* name) { return qobject_cast<QCheckBox*>(option(p, name)); };
+        // Le style ne fixe que ce qui différait du texte ordinaire : le corps et le soulignement
+        QVERIFY(include(chars, "includeSize")->isChecked() && include(chars, "includeUnderline")->isChecked());
+        QVERIFY(!include(chars, "includeTracking")->isChecked() && !option(chars, "styleTracking")->isEnabled() && !option(chars, "styleAlign"));
+        qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(50);
+        auto* styleName = qobject_cast<QLineEdit*>(option(chars, "styleName"));
+        styleName->setText(QStringLiteral("Grand"));
+        emit styleName->editingFinished();
         QCOMPARE(s->doc().layer(b).text->charStyle, std::string("Grand"));
         QCOMPARE(s->doc().layer(b).text->size, 50.f);
         QCOMPARE(s->doc().layer(a).text->size, 40.f); // le titre n'utilisait pas le style
+        // Une case décochée rend le réglage hérité, recochée elle fixe cette valeur ; chaque changement s'annule
+        include(chars, "includeUnderline")->click();
+        QVERIFY(!s->doc().layer(b).text->has(img::TextContent::Underline) && !option(chars, "styleUnderline")->isEnabled());
+        include(chars, "includeTracking")->click();
+        QVERIFY(option(chars, "styleTracking")->isEnabled());
+        qobject_cast<QDoubleSpinBox*>(option(chars, "styleTracking"))->setValue(75);
+        QCOMPARE(s->doc().layer(b).text->tracking, 75);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Options de style"));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            chars->resize(280, 620);
+            chars->grab().save(out + QStringLiteral("/styles-options.png"));
+        }
+        for (int i = 0; i < 3; ++i) s->undo();
         // Annuler : le nom et la taille reviennent
         s->undo();
         QCOMPARE(s->doc().layer(b).text->charStyle, std::string("Style de caractère 1"));
@@ -45974,6 +45990,37 @@ private slots:
         QApplication::processEvents();
         emit paras->list()->itemClicked(paras->list()->item(1));
         QVERIFY(s->doc().layer(a).text->align == img::TextContent::Align::Center);
+        // Un style de paragraphe porte aussi des formats de caractères ; Alt + clic applique sans les remplacements
+        emit paras->list()->itemDoubleClicked(paras->list()->item(1));
+        QVERIFY(include(paras, "includeAlign")->isChecked() && option(paras, "styleAlign")->isEnabled());
+        if (!include(paras, "includeBold")->isChecked()) include(paras, "includeBold")->click();
+        auto* bold = qobject_cast<QCheckBox*>(option(paras, "styleBold"));
+        if (!bold->isChecked()) bold->click();
+        QVERIFY(s->doc().layer(a).text->has(img::TextContent::FauxBold));
+        paras->applyStyle("Style de paragraphe 1", true);
+        QVERIFY(!img::textStyleOverridden(s->doc().textStyles, *s->doc().layer(a).text, false));
+        // Pendant la saisie : à un point d'insertion un style de caractère n'a rien à changer ; à une sélection, à elle seule ;
+        // et le texte en cours suit un changement de style
+        {
+            CanvasWidget* c = w.currentCanvas();
+            QVERIFY(c->editTextLayer(b));
+            const std::string style = s->doc().textStyles.character[0].name;
+            c->applyTextStyle(false, "", true);
+            QTest::keyClick(c, Qt::Key_Home);
+            chars->applyStyle(style);
+            QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Sélectionnez du texte pour appliquer un style de caractère"));
+            QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+            QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+            QTest::keyRelease(c, Qt::Key_Shift);
+            chars->applyStyle(style, true);
+            QCOMPARE(c->selectedText().charStyle, style);
+            chars->editOptions(style);
+            qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(33);
+            QCOMPARE(c->selectedText().size, 33.f);
+            c->commitText();
+            QCOMPARE(s->doc().layer(b).text->styleAt(0).size, 33.f);
+            QVERIFY(s->doc().layer(b).text->styleAt(3).size != 33.f);
+        }
         // Supprimer le style : le calque garde ses réglages
         paras->list()->setCurrentRow(1);
         paras->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();

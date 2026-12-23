@@ -139,6 +139,22 @@ void CharPatch::add(const CharPatch& o)
     for (const std::string& tag : o.axes) addAxis(tag);
 }
 
+void CharPatch::remove(const CharPatch& o)
+{
+    fields &= ~o.fields;
+    styles = static_cast<uint8_t>(styles & ~o.styles);
+    openType &= ~o.openType;
+    stylisticSets &= ~o.stylisticSets;
+    everyAxis = everyAxis && !o.everyAxis;
+    if (o.everyAxis) axes.clear();
+    std::erase_if(axes, [&](const std::string& tag) { return std::ranges::find(o.axes, tag) != o.axes.end(); });
+    // Kana et Italiques romains attendent le japonais : la langue d'abord, puis leurs bits tels quels
+    CharStyle kept;
+    apply(kept);
+    kept.openType = (kept.openType & ~openType) | (value.openType & openType);
+    value = std::move(kept);
+}
+
 std::vector<CharRun> TextContent::charRuns() const
 {
     std::vector<CharRun> out{{0, firstStyle()}};
@@ -375,6 +391,20 @@ ParaPatch ParaPatch::between(const ParaStyle& a, const ParaStyle& b)
     if (a.direction != b.direction) p.fields |= Direction;
     if (a.paraStyle != b.paraStyle) p.fields |= Sheet;
     return p;
+}
+
+void ParaPatch::add(const ParaPatch& o)
+{
+    o.apply(value);
+    fields |= o.fields;
+}
+
+void ParaPatch::remove(uint32_t gone)
+{
+    fields &= ~gone;
+    ParaStyle kept;
+    apply(kept);
+    value = std::move(kept);
 }
 
 ParaPatch ParaPatch::all(const ParaStyle& value) { return {Sheet - 1u, value}; }

@@ -90,8 +90,9 @@ void mapColors(Document& doc, const DocumentColor& to, const PixelMap& map)
     }
     for (int i = 0; i < doc.layerCount(); ++i) mapLayer(doc.layer(i), m, text);
     for (auto* list : {&doc.textStyles.character, &doc.textStyles.paragraph})
-        for (TextStyle& s : *list) mapText(s.settings, text);
-    if (!(doc.textStyles.basicParagraph == TextContent{})) mapText(doc.textStyles.basicParagraph, text);
+        for (TextStyle& s : *list)
+            if (s.chars.fields & CharPatch::Color) text(s.chars.value);
+    if (doc.textStyles.basic.chars.fields & CharPatch::Color) text(doc.textStyles.basic.chars.value);
 }
 
 // Masques et couches alpha à la profondeur du document

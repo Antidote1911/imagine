@@ -253,6 +253,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (!text_) update();
     });
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    connect(session_, &Session::textStylesChanged, this, [this](const img::TextStyles& before) {
+        editText([&](img::TextContent& t, size_t, size_t) { t = img::followingTextStyles(t, before, session_->doc().textStyles); });
+    });
     connect(session_, &Session::paintTargetChanging, this, [this] {
         cancelContentMoveBox(); // invalide aussi un calcul d'aperçu encore en cours
         if (drag_ == Drag::Paint) {

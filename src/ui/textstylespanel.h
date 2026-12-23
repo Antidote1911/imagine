@@ -1,8 +1,8 @@
-// Panneaux Styles de caractères et Styles de paragraphes, comme ceux de Photoshop (core/textstyles.h) : la liste
-// des styles (en tête « Aucun » ou « Style de paragraphe de base »), le style du calque de texte actif choisi et
-// suivi de « + » s'il est remplacé ; un clic applique le style aux calques de texte sélectionnés (sans calque de
-// texte : aux réglages de l'outil Texte) ; un double clic ouvre les options ; en bas Effacer le remplacement,
-// Redéfinir le style d'après la sélection, Créer un style, Supprimer le style.
+// Panneaux Styles de caractères et Styles de paragraphes, comme ceux de PhotoCraft (core/textstyles.h) : la liste des
+// styles (en tête « Aucun » ou « Style de paragraphe de base »), le style du texte choisi, suivi de « + » s'il est
+// remplacé. Un clic applique le style en gardant les remplacements, Alt + clic les efface (sans calque de texte : aux
+// réglages de l'outil Texte) ; un double clic ouvre sous la liste les options du style, dont chaque ligne dit si le
+// style fixe ce réglage ou en hérite ; en bas Effacer le remplacement, Redéfinir, Créer, Supprimer.
 #pragma once
 
 #include "core/textlayer.h"
@@ -11,7 +11,9 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
+class QLineEdit;
 class QListWidget;
 class QMenu;
 class QToolButton;
@@ -30,35 +32,47 @@ public:
 
     // Texte en cours de saisie : applique le style et rend vrai ; les caractères sélectionnés, dont la liste montre le style
     struct Editing {
-        std::function<bool(const std::string& name)> apply;
+        std::function<bool(const std::string& name, bool clear)> apply;
+        std::function<bool()> clearOverrides;
         std::function<std::optional<img::TextContent>()> text;
+        std::function<bool()> selected; // des caractères sont sélectionnés
     };
     void setEditing(Editing e) { editing_ = std::move(e); }
 
     QListWidget* list() const { return list_; }
-    void applyStyle(const std::string& name);
+    void applyStyle(const std::string& name, bool clear = false);
     void clearOverride();
     void redefine();
     void createStyle();
     void deleteSelected();
-    void editOptions(const std::string& name);
+    void editOptions(const std::string& name); // sous la liste ; « Aucun » n'en a pas
+    void closeOptions();
+    QWidget* options() const { return options_; }
     void duplicateSelected();
     void fillMenu(QMenu& menu); // lignes du menu du panneau (PhotoCraft, TextStylesPanel::panel_rows)
-
-    // La boîte des options d'un style ; faux si annulée
-    static bool askOptions(QWidget* parent, bool paragraph, img::TextStyle& style, bool basic);
 
 signals:
     void toolTextChanged(); // les réglages de l'outil Texte ont pris un style
 
+    void message(const QString& text);
+
 private:
     std::string selectedName() const;
     std::vector<int> textLayers() const;
+    std::vector<img::TextContent> texts() const; // le texte visé : les caractères en cours de saisie, sinon les calques
+    void buildOptions();
+    void showOptions();
+    void changeOptions(const std::function<void(img::TextStyle&)>& change);
 
     ToolState* tools_;
     bool paragraph_;
     Editing editing_;
     Session* session_ = nullptr;
     QListWidget* list_ = nullptr;
+    QWidget* options_ = nullptr;
+    QLineEdit* name_ = nullptr;
+    std::vector<std::function<void()>> fillRows_; // chaque ligne reprend l'état du style
+    std::optional<std::string> open_;             // style dont les options sont ouvertes
+    bool filling_ = false;
     QToolButton *clear_ = nullptr, *redefine_ = nullptr, *new_ = nullptr, *delete_ = nullptr;
 };

@@ -4104,6 +4104,7 @@ bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const
 {
     std::vector<std::shared_ptr<const img::TextContent>> before;
     for (const img::Layer& l : doc_.layers()) before.push_back(l.text);
+    const img::TextStyles styles = doc_.textStyles;
     if (!f(doc_)) return false;
     for (int i = 0; i < doc_.layerCount() && i < static_cast<int>(before.size()); ++i) {
         img::Layer& l = doc_.layer(i);
@@ -4112,6 +4113,7 @@ bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const
         l.text = before[static_cast<size_t>(i)]; // le nom du calque suit le texte d'avant
         setLayerText(i, t);
     }
+    if (!(doc_.textStyles == styles)) emit textStylesChanged(styles);
     emit layersChanged();
     commit(label);
     return true;

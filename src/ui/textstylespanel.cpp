@@ -2,25 +2,34 @@
 
 #include "core/document.h"
 #include "core/textstyles.h"
+#include "colorpicker.h"
 #include "icons.h"
 #include "session.h"
+#include "textrender.h"
 #include "toolstate.h"
+#include "typefields.h"
 
+#include <QApplication>
 #include <QCheckBox>
-#include <functional>
 #include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFontComboBox>
-#include <QFormLayout>
+#include <QFontDatabase>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPushButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <functional>
+#include <tuple>
+#include <utility>
 
 namespace {
 constexpr int kNameRole = Qt::UserRole + 1;
@@ -33,8 +42,12 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
     list_ = new QListWidget;
     list_->setObjectName(paragraph ? QStringLiteral("paragraphStylesList") : QStringLiteral("characterStylesList"));
     layout->addWidget(list_, 1);
-    connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { applyStyle(item->data(kNameRole).toString().toStdString()); });
+    connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        applyStyle(item->data(kNameRole).toString().toStdString(), QApplication::keyboardModifiers() & Qt::AltModifier);
+    });
     connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) { editOptions(item->data(kNameRole).toString().toStdString()); });
+    buildOptions();
+    layout->addWidget(options_, 2);
     auto* row = new QHBoxLayout;
     row->setSpacing(0);
     row->addStretch();
@@ -57,6 +70,7 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
     connect(redefine_, &QToolButton::clicked, this, &TextStylesPanel::redefine);
     connect(new_, &QToolButton::clicked, this, &TextStylesPanel::createStyle);
     connect(delete_, &QToolButton::clicked, this, &TextStylesPanel::deleteSelected);
+    connect(list_, &QListWidget::currentRowChanged, this, [this] { delete_->setEnabled(session_ && !selectedName().empty()); });
     refresh();
 }
 
@@ -82,6 +96,14 @@ std::vector<int> TextStylesPanel::textLayers() const
     return out;
 }
 
+std::vector<img::TextContent> TextStylesPanel::texts() const
+{
+    if (const auto edited = editing_.text ? editing_.text() : std::nullopt) return {*edited};
+    std::vector<img::TextContent> out;
+    for (int i : textLayers()) out.push_back(*session_->doc().layer(i).text);
+    return out;
+}
+
 std::string TextStylesPanel::selectedName() const
 {
     const QListWidgetItem* item = list_->currentItem();
@@ -94,60 +116,64 @@ void TextStylesPanel::refresh()
     list_->clear();
     const img::TextStyles empty;
     const img::TextStyles& styles = session_ ? session_->doc().textStyles : empty;
-    // Le style du calque de texte actif (sinon celui de l'outil Texte)
-    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
-    const std::optional<img::TextContent> edited = editing_.text ? editing_.text() : std::nullopt;
-    const img::TextContent& current = edited ? *edited : l && l->text ? *l->text : tools_->text;
-    const std::string& used = paragraph_ ? current.paraStyle : current.charStyle;
-    const bool overridden = l && l->text && img::textStyleOverridden(styles, current, paragraph_);
+    // Le style du texte visé, s'il est partout le même (sans texte : celui de l'outil Texte)
+    const std::vector<img::TextContent> targets = texts();
+    std::optional<std::string> used = img::textStyleOf(targets.empty() ? tools_->text : targets.front(), paragraph_);
+    for (const img::TextContent& t : targets)
+        if (img::textStyleOf(t, paragraph_) != used) used.reset();
+    const bool overridden = std::ranges::any_of(targets, [&](const img::TextContent& t) { return img::textStyleOverridden(styles, t, paragraph_); });
     const auto add = [&](const std::string& name, const QString& shown) {
-        auto* item = new QListWidgetItem(shown + (name == used && overridden ? QStringLiteral("+") : QString()), list_);
+        auto* item = new QListWidgetItem(shown + (used == name && overridden ? QStringLiteral("+") : QString()), list_);
         item->setData(kNameRole, QString::fromStdString(name));
-        if (name == used) list_->setCurrentItem(item);
+        item->setToolTip(name.empty() && !paragraph_ ? tr("Aucun style de caractère")
+                                                     : tr("Cliquez pour appliquer, Alt + clic pour effacer les remplacements, double-cliquez pour les options de style"));
+        if (used == name) list_->setCurrentItem(item);
     };
     add(std::string(), paragraph_ ? tr("Style de paragraphe de base") : tr("Aucun"));
     for (const img::TextStyle& s : paragraph_ ? styles.paragraph : styles.character) add(s.name, QString::fromStdString(s.name));
     const bool doc = session_ != nullptr;
-    const bool named = !selectedName().empty();
     clear_->setEnabled(overridden);
-    redefine_->setEnabled(doc && l && l->text && (named || paragraph_) && overridden);
+    redefine_->setEnabled(doc && !targets.empty() && used && (paragraph_ || !used->empty()));
     new_->setEnabled(doc);
-    delete_->setEnabled(doc && named);
+    delete_->setEnabled(doc && !selectedName().empty());
+    showOptions();
 }
 
-void TextStylesPanel::applyStyle(const std::string& name)
+void TextStylesPanel::applyStyle(const std::string& name, bool clear)
 {
-    if (editing_.apply && editing_.apply(name)) return refresh();
+    // À un simple point d'insertion, un style de caractère n'a rien à changer
+    if (!paragraph_ && editing_.text && editing_.text() && editing_.selected && !editing_.selected()) {
+        emit message(tr("Sélectionnez du texte pour appliquer un style de caractère"));
+        return refresh();
+    }
+    if (editing_.apply && editing_.apply(name, clear)) return refresh();
     const std::vector<int> layers = textLayers();
     if (!session_ || layers.empty()) {
         // Sans calque de texte : le style va aux réglages de l'outil Texte (le prochain texte)
         const img::TextStyles empty;
-        tools_->text = img::withTextStyle(session_ ? session_->doc().textStyles : empty, tools_->text, paragraph_, name);
+        tools_->text = img::withTextStyle(session_ ? session_->doc().textStyles : empty, tools_->text, paragraph_, name, clear);
         emit toolTextChanged();
         refresh();
         return;
     }
-    session_->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, paragraph_, name, layers); },
+    session_->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, paragraph_, name, layers, clear); },
                              paragraph_ ? tr("Appliquer le style de paragraphe") : tr("Appliquer le style de caractère"));
     refresh();
 }
 
 void TextStylesPanel::clearOverride()
 {
+    if (editing_.clearOverrides && editing_.clearOverrides()) return refresh();
     const std::vector<int> layers = textLayers();
     if (!session_ || layers.empty()) return;
-    const img::TextContent& t = *session_->doc().layer(layers.front()).text;
-    if (const auto edited = editing_.text ? editing_.text() : std::nullopt) return applyStyle(paragraph_ ? edited->paraStyle : edited->charStyle);
-    session_->editTextStyles([&, name = t.charStyle](img::Document& d) {
-        return paragraph_ ? img::clearParagraphOverrides(d, layers) : img::applyTextStyle(d, false, name, layers);
-    }, tr("Effacer le remplacement"));
+    session_->editTextStyles([&](img::Document& d) { return img::clearTextOverrides(d, paragraph_, layers); }, tr("Effacer le remplacement"));
 }
 
 void TextStylesPanel::redefine()
 {
-    const std::vector<int> layers = textLayers();
-    if (!session_ || layers.empty()) return;
-    const img::TextContent t = *session_->doc().layer(layers.front()).text;
+    const std::vector<img::TextContent> targets = texts();
+    if (!session_ || targets.empty()) return;
+    const img::TextContent& t = targets.front();
     const std::string name = paragraph_ ? t.paraStyle : t.charStyle;
     session_->editTextStyles([&](img::Document& d) { return img::redefineTextStyle(d, paragraph_, name, t); },
                              paragraph_ ? tr("Redéfinir le style de paragraphe") : tr("Redéfinir le style de caractère"));
@@ -156,9 +182,9 @@ void TextStylesPanel::redefine()
 void TextStylesPanel::createStyle()
 {
     if (!session_) return;
-    // D'après le calque de texte actif, sinon d'après les réglages de l'outil Texte
-    const std::vector<int> layers = textLayers();
-    const img::TextContent from = layers.empty() ? tools_->text : *session_->doc().layer(layers.front()).text;
+    // D'après le texte visé ; sans texte, un style qui ne fixe encore rien. Ses options s'ouvrent (PhotoCraft)
+    const std::vector<img::TextContent> targets = texts();
+    const std::optional<img::TextContent> from = targets.empty() ? std::nullopt : std::optional(targets.front());
     const std::string name =
         img::nextTextStyleName(session_->doc().textStyles, paragraph_, (paragraph_ ? tr("Style de paragraphe") : tr("Style de caractère")).toStdString());
     session_->editTextStyles([&](img::Document& d) { return img::createTextStyle(d, paragraph_, name, from); },
@@ -166,6 +192,7 @@ void TextStylesPanel::createStyle()
     for (int k = 0; k < list_->count(); ++k)
         if (list_->item(k)->data(kNameRole).toString().toStdString() == name) list_->setCurrentRow(k);
     delete_->setEnabled(true);
+    editOptions(name);
 }
 
 void TextStylesPanel::deleteSelected()
@@ -178,137 +205,291 @@ void TextStylesPanel::deleteSelected()
 
 void TextStylesPanel::editOptions(const std::string& name)
 {
-    if (!session_) return;
-    const img::TextStyles& styles = session_->doc().textStyles;
-    img::TextStyle style;
-    if (paragraph_ && name.empty()) style = {tr("Style de paragraphe de base").toStdString(), styles.basicParagraph};
-    else if (const img::TextStyle* s = img::findTextStyle(styles, paragraph_, name)) style = *s;
-    else return; // Aucun : pas d'options
-    if (!askOptions(this, paragraph_, style, paragraph_ && name.empty())) return;
-    session_->editTextStyles([&](img::Document& d) { return img::setTextStyle(d, paragraph_, name, style); },
-                             paragraph_ ? tr("Options de style de paragraphe") : tr("Options de style de caractère"));
+    if (!session_ || (name.empty() && !paragraph_)) return; // Aucun : pas d'options
+    open_ = name;
+    showOptions();
 }
 
-bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle& style, bool basic)
+void TextStylesPanel::closeOptions()
 {
-    // Les boîtes « Options de style de caractère » (Formats de caractères de base et avancés) et « Options de style de
-    // paragraphe » (Retraits et espacement)
-    QDialog dlg(parent);
-    dlg.setObjectName(QStringLiteral("textStyleOptionsDialog"));
-    dlg.setWindowTitle(paragraph ? tr("Options de style de paragraphe") : tr("Options de style de caractère"));
-    auto* form = new QFormLayout(&dlg);
-    auto* name = new QLineEdit(QString::fromStdString(style.name));
-    name->setObjectName(QStringLiteral("styleName"));
-    name->setEnabled(!basic);
-    form->addRow(tr("Nom du style :"), name);
-    img::TextContent& t = style.settings;
-    const auto spin = [](double lo, double hi, double value, const QString& suffix, int decimals = 1) {
+    open_.reset();
+    showOptions();
+}
+
+// Le style ouvert, changé en une étape d'annulation
+void TextStylesPanel::changeOptions(const std::function<void(img::TextStyle&)>& change)
+{
+    if (filling_ || !session_ || !open_) return;
+    const img::TextStyles& styles = session_->doc().textStyles;
+    const img::TextStyle* found = open_->empty() ? &styles.basic : img::findTextStyle(styles, paragraph_, *open_);
+    if (!found) return;
+    img::TextStyle style = *found;
+    change(style);
+    if (style == *found) return showOptions();
+    const std::string was = std::exchange(*open_, open_->empty() ? std::string() : style.name);
+    if (!session_->editTextStyles([&](img::Document& d) { return img::setTextStyle(d, paragraph_, was, style); }, tr("Options de style"))) *open_ = was;
+    showOptions();
+}
+
+void TextStylesPanel::showOptions()
+{
+    const img::TextStyles empty;
+    const img::TextStyles& styles = session_ ? session_->doc().textStyles : empty;
+    if (open_ && (!session_ || (!open_->empty() && !img::findTextStyle(styles, paragraph_, *open_)))) open_.reset();
+    options_->setVisible(open_.has_value());
+    if (!open_) return;
+    filling_ = true;
+    name_->setText(open_->empty() ? tr("Style de paragraphe de base") : QString::fromStdString(*open_));
+    name_->setEnabled(!open_->empty());
+    for (const auto& fill : fillRows_) fill();
+    filling_ = false;
+}
+
+// Une ligne par réglage : la case dit si le style le fixe ; décochée, la valeur héritée est montrée grisée (PhotoCraft,
+// TextStyleOptions). Chaque changement est appliqué tout de suite.
+void TextStylesPanel::buildOptions()
+{
+    using C = img::CharPatch;
+    using P = img::ParaPatch;
+    auto* scroll = new QScrollArea;
+    options_ = scroll;
+    scroll->setObjectName(QStringLiteral("textStyleOptions"));
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto* page = new QWidget;
+    auto* grid = new QGridLayout(page);
+    grid->setContentsMargins(0, 4, 0, 4);
+    grid->setColumnStretch(2, 1);
+    auto* title = new QLabel(tr("Options de style"));
+    auto* close = new QToolButton;
+    close->setObjectName(QStringLiteral("styleOptionsClose"));
+    close->setIcon(icons::get(QStringLiteral("x")));
+    close->setToolTip(tr("Fermer"));
+    close->setAutoRaise(true);
+    connect(close, &QToolButton::clicked, this, &TextStylesPanel::closeOptions);
+    grid->addWidget(title, 0, 0, 1, 2);
+    grid->addWidget(close, 0, 2, Qt::AlignRight);
+    name_ = new QLineEdit;
+    name_->setObjectName(QStringLiteral("styleName"));
+    grid->addWidget(new QLabel(tr("Nom du style :")), 1, 0, 1, 2);
+    grid->addWidget(name_, 1, 2);
+    connect(name_, &QLineEdit::editingFinished, this, [this] {
+        const std::string text = name_->text().trimmed().toStdString();
+        changeOptions([&](img::TextStyle& s) {
+            if (!text.empty() && !s.name.empty()) s.name = text;
+        });
+    });
+
+    const auto style = [this]() -> const img::TextStyle& {
+        const img::TextStyles& all = session_->doc().textStyles;
+        const img::TextStyle* s = open_->empty() ? nullptr : img::findTextStyle(all, paragraph_, *open_);
+        return s ? *s : all.basic;
+    };
+    const auto chars = [this] {
+        const img::TextStyles& all = session_->doc().textStyles;
+        return paragraph_ ? img::resolvedCharacter(all, *open_, {}) : img::resolvedCharacter(all, {}, *open_);
+    };
+    const auto paras = [this] { return img::resolvedParagraph(session_->doc().textStyles, *open_); };
+    int row = 2;
+    // has : le style fixe-t-il ce réglage ; include : l'y mettre avec sa valeur héritée, ou l'en retirer
+    const auto line = [&](const QString& label, const char* key, QWidget* field, std::function<bool(const img::TextStyle&)> has,
+                          std::function<void(img::TextStyle&, bool)> include, std::function<void()> fill) {
+        auto* check = new QCheckBox;
+        check->setObjectName(QStringLiteral("include") + QLatin1String(key));
+        QString bare = label;
+        if (bare.endsWith(QStringLiteral(" :"))) bare.chop(2);
+        else if (bare.endsWith(QLatin1Char(':'))) bare.chop(1);
+        check->setAccessibleName(tr("Inclure %1").arg(bare));
+        check->setToolTip(check->accessibleName());
+        field->setObjectName(QStringLiteral("style") + QLatin1String(key));
+        grid->addWidget(check, row, 0);
+        grid->addWidget(new QLabel(label), row, 1);
+        grid->addWidget(field, row++, 2);
+        connect(check, &QCheckBox::clicked, this, [this, include](bool on) { changeOptions([&](img::TextStyle& s) { include(s, on); }); });
+        fillRows_.push_back([=] {
+            const bool on = has(style());
+            const QSignalBlocker b1(check), b2(field);
+            check->setChecked(on);
+            field->setEnabled(on);
+            fill();
+        });
+    };
+    const auto character = [&](const QString& label, const char* key, QWidget* field, C part, std::function<void()> fill) {
+        const auto has = [part](const img::TextStyle& s) { return (s.chars.fields & part.fields & ~uint32_t{C::FontStyle}) || (s.chars.styles & part.styles); };
+        line(label, key, field, has, [part, chars](img::TextStyle& s, bool on) {
+            if (!on) return s.chars.remove(part);
+            C more = part;
+            if (more.fields & C::Family) more.fields = C::Family; // la police choisie, pas son style
+            more.value = chars();
+            s.chars.add(more);
+        }, std::move(fill));
+    };
+    const auto setChars = [this](uint32_t fields, const std::function<void(img::CharStyle&)>& set) {
+        changeOptions([&](img::TextStyle& s) {
+            C p;
+            p.fields = fields;
+            p.value = s.chars.value;
+            set(p.value);
+            s.chars.add(p);
+        });
+    };
+    const auto spin = [this](double low, double high, bool length) {
         auto* b = new QDoubleSpinBox;
-        b->setRange(lo, hi);
-        b->setDecimals(decimals);
-        b->setValue(value);
-        b->setSuffix(suffix);
+        b->setKeyboardTracking(false);
+        b->setRange(low, high);
+        b->setDecimals(length ? 2 : 0);
         return b;
     };
-    std::function<void()> read;
-    if (!paragraph) {
-        auto* family = new QFontComboBox;
-        family->setObjectName(QStringLiteral("styleFamily"));
-        if (!t.family.empty()) family->setCurrentFont(QFont(QString::fromStdString(t.family)));
-        auto* fontStyle = new QLineEdit(QString::fromStdString(t.style));
-        auto* size = spin(0.01, 1296, t.size, tr(" pt"), 2);
-        size->setObjectName(QStringLiteral("styleSize"));
-        auto* leading = new QComboBox;
-        leading->setEditable(true);
-        leading->addItem(tr("(Auto)"));
-        if (t.leading > 0) leading->setEditText(QString::number(t.leading) + tr(" pt"));
-        auto* tracking = new QDoubleSpinBox;
-        tracking->setRange(-1000, 10000);
-        tracking->setDecimals(0);
-        tracking->setValue(t.tracking);
-        auto* vscale = spin(0, 1000, t.vscale, QStringLiteral(" %"));
-        auto* hscale = spin(0, 1000, t.hscale, QStringLiteral(" %"));
-        auto* shift = spin(-10000, 10000, t.baselineShift, tr(" pt"));
-        static const char* const flags[] = {QT_TR_NOOP("Faux gras"),   QT_TR_NOOP("Faux italique"), QT_TR_NOOP("Capitales"), QT_TR_NOOP("Petites capitales"),
-                                            QT_TR_NOOP("Exposant"),    QT_TR_NOOP("Indice"),        QT_TR_NOOP("Souligné"),  QT_TR_NOOP("Barré")};
-        std::vector<QCheckBox*> boxes;
-        auto* grid = new QWidget;
-        auto* gl = new QFormLayout(grid);
-        gl->setContentsMargins(0, 0, 0, 0);
-        for (int k = 0; k < 8; ++k) {
-            auto* c = new QCheckBox(tr(flags[k]));
-            c->setChecked(t.styles & (1u << k));
-            boxes.push_back(c);
-            gl->addRow(c);
-        }
-        form->addRow(tr("Famille de polices :"), family);
-        form->addRow(tr("Style de police :"), fontStyle);
-        form->addRow(tr("Taille :"), size);
-        form->addRow(tr("Interlignage :"), leading);
-        form->addRow(tr("Approche :"), tracking);
-        form->addRow(tr("Échelle verticale :"), vscale);
-        form->addRow(tr("Échelle horizontale :"), hscale);
-        form->addRow(tr("Décalage vertical :"), shift);
-        form->addRow(grid);
-        read = [=, &t] {
-            t.family = family->currentFont().family().toStdString();
-            t.style = fontStyle->text().toStdString();
-            t.size = static_cast<float>(size->value());
-            bool ok = false;
-            const double lead = QString(leading->currentText()).remove(tr(" pt")).trimmed().toDouble(&ok);
-            t.leading = ok && lead > 0 ? static_cast<float>(lead) : 0.f;
-            t.tracking = static_cast<int>(tracking->value());
-            t.vscale = static_cast<float>(vscale->value());
-            t.hscale = static_cast<float>(hscale->value());
-            t.baselineShift = static_cast<float>(shift->value());
-            t.styles = 0;
-            for (int k = 0; k < 8; ++k)
-                if (boxes[static_cast<size_t>(k)]->isChecked()) t.styles |= static_cast<uint8_t>(1u << k);
-        };
-    } else {
-        auto* align = new QComboBox;
-        align->setObjectName(QStringLiteral("styleAlign"));
-        align->addItems({tr("Gauche"), tr("Centre"), tr("Droite")});
-        align->setCurrentIndex(static_cast<int>(t.align));
-        auto* justify = new QComboBox;
-        justify->addItems({tr("Aucune"), tr("Justifier, dernière ligne à gauche"), tr("Justifier, dernière ligne centrée"),
-                           tr("Justifier, dernière ligne à droite"), tr("Tout justifier")});
-        justify->setCurrentIndex(static_cast<int>(t.justify));
-        auto* direction = new QComboBox;
-        direction->addItems({tr("Automatique"), tr("De gauche à droite"), tr("De droite à gauche")});
-        direction->setCurrentIndex(static_cast<int>(t.direction));
-        auto* left = spin(-10000, 10000, t.indentLeft, tr(" pt"));
-        auto* right = spin(-10000, 10000, t.indentRight, tr(" pt"));
-        auto* first = spin(-10000, 10000, t.indentFirst, tr(" pt"));
-        auto* before = spin(-10000, 10000, t.spaceBefore, tr(" pt"));
-        auto* after = spin(-10000, 10000, t.spaceAfter, tr(" pt"));
-        form->addRow(tr("Alignement :"), align);
-        form->addRow(tr("Justification :"), justify);
-        form->addRow(tr("Sens :"), direction);
-        form->addRow(tr("Retrait de la marge gauche :"), left);
-        form->addRow(tr("Retrait de la marge droite :"), right);
-        form->addRow(tr("Retrait de première ligne :"), first);
-        form->addRow(tr("Espace avant :"), before);
-        form->addRow(tr("Espace après :"), after);
-        read = [=, &t] {
-            t.align = static_cast<img::TextContent::Align>(align->currentIndex());
-            t.justify = static_cast<img::TextContent::Justify>(justify->currentIndex());
-            t.direction = static_cast<img::ParaStyle::Direction>(direction->currentIndex());
-            t.indentLeft = static_cast<float>(left->value());
-            t.indentRight = static_cast<float>(right->value());
-            t.indentFirst = static_cast<float>(first->value());
-            t.spaceBefore = static_cast<float>(before->value());
-            t.spaceAfter = static_cast<float>(after->value());
-        };
+    // Une longueur : gardée en points, montrée dans l'unité du texte
+    const auto showLength = [this](QDoubleSpinBox* b, double low, double high, double points) {
+        const auto& units = tools_->textUnits;
+        b->setDecimals(units.kind == 0 ? 2 : 3);
+        b->setRange(low * units.scale(), high * units.scale());
+        b->setSuffix(units.suffix());
+        b->setValue(points * units.scale());
+    };
+    const auto points = [this](const QDoubleSpinBox* b) { return static_cast<float>(b->value() / tools_->textUnits.scale()); };
+
+    auto* font = new QWidget;
+    auto* fontBox = new QHBoxLayout(font);
+    fontBox->setContentsMargins(0, 0, 0, 0);
+    auto* family = new QFontComboBox;
+    family->setObjectName(QStringLiteral("styleFamily"));
+    auto* face = new QComboBox;
+    face->setObjectName(QStringLiteral("styleFace"));
+    fontBox->addWidget(family, 3);
+    fontBox->addWidget(face, 2);
+    TypeFields::watchFamily(family, [this] { showOptions(); }, [](const QString&) {});
+    connect(family, &QFontComboBox::activated, this, [=](int i) {
+        if (i >= 0) setChars(C::Family, [&](img::CharStyle& c) { c.family = family->itemText(i).toStdString(); });
+    });
+    connect(face, &QComboBox::activated, this, [=] { setChars(C::FontStyle, [&](img::CharStyle& c) { c.style = face->currentText().toStdString(); }); });
+    character(tr("Police :"), "Font", font, {.fields = C::Family | C::FontStyle}, [=] {
+        const QSignalBlocker b1(family), b2(face);
+        const img::CharStyle c = chars();
+        const QString name = c.family.empty() ? textFont(c, img::TextContent::AntiAlias::Sharp, false).family() : QString::fromStdString(c.family);
+        family->setCurrentFont(QFont(name));
+        face->clear();
+        face->addItems(QFontDatabase::styles(name));
+        if (!face->count()) face->addItem(QStringLiteral("Regular"));
+        face->setCurrentIndex(std::max(0, face->findText(c.style.empty() ? QStringLiteral("Regular") : QString::fromStdString(c.style))));
+    });
+
+    auto* size = spin(0.1, 1296, true);
+    connect(size, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Size, [&](img::CharStyle& c) { c.size = points(size); }); });
+    character(tr("Taille :"), "Size", size, {.fields = C::Size}, [=] { showLength(size, 0.1, 1296, chars().size); });
+
+    auto* leading = new QComboBox;
+    leading->setEditable(true);
+    leading->setInsertPolicy(QComboBox::NoInsert);
+    leading->addItem(tr("(Auto)"));
+    const auto readLeading = [=, this] {
+        const double v = tools_->textUnits.readLength(leading).value_or(0.);
+        setChars(C::Leading, [&](img::CharStyle& c) { c.leading = v > 0 ? static_cast<float>(std::clamp(v, 0.1, 5000.0)) : 0.f; });
+    };
+    connect(leading, &QComboBox::activated, this, readLeading);
+    connect(leading->lineEdit(), &QLineEdit::editingFinished, this, [=, this] {
+        if (!filling_ && leading->currentText() != leading->property("shown").toString()) readLeading();
+    });
+    character(tr("Interlignage :"), "Leading", leading, {.fields = C::Leading}, [=, this] {
+        const float v = chars().leading;
+        tools_->textUnits.choices(leading, 1, 5000);
+        const QString shown = v > 0 ? tools_->textUnits.format(v) : tr("(Auto)");
+        leading->setProperty("shown", shown);
+        leading->setEditText(shown);
+    });
+
+    auto* tracking = spin(-1000, 10000, false);
+    connect(tracking, &QDoubleSpinBox::valueChanged, this, [=](double v) { setChars(C::Tracking, [&](img::CharStyle& c) { c.tracking = static_cast<int>(v); }); });
+    character(tr("Approche :"), "Tracking", tracking, {.fields = C::Tracking}, [=] { tracking->setValue(chars().tracking); });
+
+    auto* shift = spin(-1296, 1296, true);
+    connect(shift, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Shift, [&](img::CharStyle& c) { c.baselineShift = points(shift); }); });
+    character(tr("Décalage vertical :"), "Shift", shift, {.fields = C::Shift}, [=] { showLength(shift, -1296, 1296, chars().baselineShift); });
+
+    auto* swatch = new QPushButton;
+    swatch->setFixedSize(44, 18);
+    const auto shownColor = [chars] {
+        const auto c = chars().color;
+        return QColor::fromRgbF(c[0], c[1], c[2]);
+    };
+    connect(swatch, &QPushButton::clicked, this, [=, this] {
+        const QColor c = ColorPickerDialog::getColor(shownColor(), window(), tr("Sélecteur de couleurs (couleur du texte)"), true);
+        if (!c.isValid() || c == shownColor()) return; // la même couleur garde ses valeurs exactes
+        setChars(C::Color, [&](img::CharStyle& s) {
+            s.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+            s.inks.reset();
+        });
+    });
+    character(tr("Couleur :"), "Color", swatch, {.fields = C::Color}, [=] {
+        swatch->setStyleSheet(QStringLiteral("background: %1; border: 1px solid #a0a0a0;").arg(shownColor().name()));
+    });
+
+    const std::tuple<QString, const char*, img::CharStyle::Style> toggles[] = {{tr("Faux gras"), "Bold", img::CharStyle::FauxBold},
+                                                                             {tr("Faux italique"), "Italic", img::CharStyle::FauxItalic},
+                                                                             {tr("Souligné"), "Underline", img::CharStyle::Underline},
+                                                                             {tr("Barré"), "Strike", img::CharStyle::Strikethrough}};
+    for (const auto& [label, key, bit] : toggles) {
+        auto* on = new QCheckBox;
+        const img::CharStyle::Style which = bit;
+        connect(on, &QCheckBox::clicked, this, [this, which](bool checked) {
+            changeOptions([&](img::TextStyle& s) {
+                C p;
+                p.styles = which;
+                p.value.styles = checked ? which : 0;
+                s.chars.add(p);
+            });
+        });
+        character(label, key, on, {.styles = which}, [=] { on->setChecked(chars().has(which)); });
     }
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    form->addRow(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted) return false;
-    read();
-    if (!basic) style.name = name->text().trimmed().toStdString();
-    return !style.name.empty() || basic;
+
+    if (paragraph_) {
+        const auto paragraph = [&](const QString& label, const char* key, QWidget* field, P::Field part, std::function<void()> fill) {
+            line(label, key, field, [part](const img::TextStyle& s) { return (s.paras.fields & part) != 0; },
+                 [part, paras](img::TextStyle& s, bool on) {
+                     if (on) s.paras.add({part, paras()});
+                     else s.paras.remove(part);
+                 }, std::move(fill));
+        };
+        auto* align = new QComboBox;
+        align->addItems({tr("Gauche"), tr("Centre"), tr("Droite"), tr("Justifier, dernière ligne à gauche"), tr("Justifier, dernière ligne centrée"),
+                         tr("Justifier, dernière ligne à droite"), tr("Tout justifier")});
+        connect(align, &QComboBox::activated, this, [this](int i) {
+            changeOptions([&](img::TextStyle& s) {
+                img::ParaStyle v;
+                if (i < 3) v.align = static_cast<img::ParaStyle::Align>(i);
+                else v.justify = static_cast<img::ParaStyle::Justify>(i - 2);
+                s.paras.add({P::Alignment, v});
+            });
+        });
+        paragraph(tr("Alignement :"), "Align", align, P::Alignment, [=] {
+            const img::ParaStyle p = paras();
+            align->setCurrentIndex(p.justify == img::ParaStyle::Justify::None ? static_cast<int>(p.align) : static_cast<int>(p.justify) + 2);
+        });
+        const std::tuple<QString, const char*, P::Field, float img::ParaStyle::*, double> lengths[] = {
+            {tr("Retrait de première ligne :"), "First", P::IndentFirst, &img::ParaStyle::indentFirst, -1296},
+            {tr("Retrait de la marge gauche :"), "Left", P::IndentLeft, &img::ParaStyle::indentLeft, -1296},
+            {tr("Retrait de la marge droite :"), "Right", P::IndentRight, &img::ParaStyle::indentRight, -1296},
+            {tr("Espace avant :"), "Before", P::SpaceBefore, &img::ParaStyle::spaceBefore, 0},
+            {tr("Espace après :"), "After", P::SpaceAfter, &img::ParaStyle::spaceAfter, 0}};
+        for (const auto& entry : lengths) {
+            const P::Field part = std::get<2>(entry);
+            float img::ParaStyle::* const member = std::get<3>(entry);
+            const double low = std::get<4>(entry);
+            auto* b = spin(low, 1296, true);
+            connect(b, &QDoubleSpinBox::valueChanged, this, [=, this] {
+                changeOptions([&](img::TextStyle& s) {
+                    img::ParaStyle v;
+                    v.*member = points(b);
+                    s.paras.add({part, v});
+                });
+            });
+            paragraph(std::get<0>(entry), std::get<1>(entry), b, part, [=] { showLength(b, low, 1296, paras().*member); });
+        }
+    }
+    grid->setRowStretch(row, 1);
+    scroll->setWidget(page);
+    scroll->hide();
 }
 
 void TextStylesPanel::duplicateSelected()

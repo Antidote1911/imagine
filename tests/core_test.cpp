@@ -18211,7 +18211,7 @@ static void testTextRanges()
     red.color = {1, 0, 0};
     red.size = 40;
     CHECK(createTextStyle(doc, false, "Rouge", red));
-    doc.layer(0).text = std::make_shared<const TextContent>(withCharacterStyle(doc.textStyles, u, "Rouge", 0, 5));
+    doc.layer(0).text = std::make_shared<const TextContent>(withTextStyle(doc.textStyles, u, false, "Rouge", 0, 5, true));
     CHECK(doc.layer(0).text->charStyle == "Rouge" && doc.layer(0).text->styleAt(7).charStyle.empty() && doc.layer(0).text->styleAt(7).size == 24);
     red.size = 50;
     CHECK(redefineTextStyle(doc, false, "Rouge", red));
@@ -18219,7 +18219,7 @@ static void testTextRanges()
     // Dupliquer : la copie juste après sa source, avec ses réglages ; un nom pris est numéroté
     CHECK(createTextStyle(doc, false, "Bleu", red) && createTextStyle(doc, false, "Vert", red));
     CHECK(duplicateTextStyle(doc, false, "Bleu", "Bleu copie") == "Bleu copie");
-    CHECK(doc.textStyles.character[2].name == "Bleu copie" && doc.textStyles.character[2].settings.size == 50);
+    CHECK(doc.textStyles.character[2].name == "Bleu copie" && doc.textStyles.character[2].chars.value.size == 50);
     CHECK(duplicateTextStyle(doc, false, "Bleu", "Bleu copie") == "Bleu copie 1");
     CHECK(duplicateTextStyle(doc, false, "Inconnu", "x").empty());
     CHECK(deleteTextStyle(doc, false, "Rouge") && doc.layer(0).text->charStyle.empty() && doc.layer(0).text->size == 50);
@@ -27062,7 +27062,7 @@ static void testPsdFixtures()
             out.replaceText(out.text.size(), out.text.size(), "\n");
             out.restyleParagraphs(out.text.size(), out.text.size(), [](ParaStyle& s) { s = {.justify = ParaStyle::Justify::All, .spaceBefore = 5}; });
         }
-        d.textStyles.paragraph.push_back({"Retrait", {}});
+        d.textStyles.paragraph.push_back({"Retrait", {}, {}});
         d.layer(0).text = std::make_shared<const TextContent>(out);
         const Document read = openPsd(savePsd(d));
         CHECK(read.layer(0).text && read.layer(0).text->paraStyles() == out.paraStyles());
@@ -33774,21 +33774,22 @@ void testTextStyles()
     d.layer(t2).text = std::make_shared<const TextContent>(over);
     CHECK(textStyleOverridden(d.textStyles, *d.layer(t2).text, false));
     // Effacer le remplacement
-    CHECK(applyTextStyle(d, false, "Grand", {t2}) && d.layer(t2).text->size == 30);
+    CHECK(!applyTextStyle(d, false, "Grand", {t2})); // le même style garde les remplacements
+    CHECK(clearTextOverrides(d, false, {t2}) && d.layer(t2).text->size == 30);
     // Redéfinir : les calques qui l'utilisent suivent
     over.size = 40;
     CHECK(redefineTextStyle(d, false, "Grand", over) && d.layer(t2).text->size == 40);
     // Options : nouveau nom suivi par les calques
     TextStyle renamed = *findTextStyle(d.textStyles, false, "Grand");
     renamed.name = "Énorme";
-    renamed.settings.size = 50;
+    renamed.chars.value.size = 50;
     CHECK(setTextStyle(d, false, "Grand", renamed) && d.layer(t2).text->charStyle == "Énorme" && d.layer(t2).text->size == 50);
     // Style de paragraphe, et le style de paragraphe de base
     CHECK(createTextStyle(d, true, "Centré", a));
     CHECK(applyTextStyle(d, true, "Centré", {t2}) && d.layer(t2).text->align == TextContent::Align::Center && d.layer(t2).text->size == 50);
     CHECK(!textStyleOverridden(d.textStyles, *d.layer(t2).text, true));
     CHECK(textStyleOverridden(d.textStyles, *d.layer(t1).text, true)); // centré : diffère du style de base
-    CHECK(applyTextStyle(d, true, "", {t1}) && d.layer(t1).text->align == TextContent::Align::Left);
+    CHECK(applyTextStyle(d, true, "", {t1}, true) && d.layer(t1).text->align == TextContent::Align::Left && d.layer(t1).text->size == 12);
     {
         // Un style par paragraphe : redéfini, effacé et supprimé là où il sert
         Document e = d;
@@ -33799,11 +33800,11 @@ void testTextStyles()
         two.restyleParagraphs(2, 2, [](ParaStyle& p) { p.indentLeft = 4; });
         CHECK(textStyleOverridden(e.textStyles, two, true));
         e.layer(t2).text = std::make_shared<const TextContent>(two);
-        CHECK(clearParagraphOverrides(e, {t2}) && e.layer(t2).text->paraAt(1).indentLeft == 0 && e.layer(t2).text->paraStyle.empty());
+        CHECK(clearTextOverrides(e, true, {t2}) && e.layer(t2).text->paraAt(1).indentLeft == 0 && e.layer(t2).text->paraStyle.empty());
         TextContent spaced = a;
         spaced.spaceAfter = 7;
         CHECK(redefineTextStyle(e, true, "Centré", spaced) && e.layer(t2).text->paraAt(1).spaceAfter == 7 && e.layer(t2).text->spaceAfter == 0);
-        CHECK(withParagraphStyle(e.textStyles, two, "Centré", 0, 0).paraAt(0).spaceAfter == 7);
+        CHECK(withTextStyle(e.textStyles, two, true, "Centré", 0, 0).paraAt(0).spaceAfter == 7);
         CHECK(deleteTextStyle(e, true, "Centré") && e.layer(t2).text->paraAt(1).paraStyle.empty() && e.layer(t2).text->paraAt(1).spaceAfter == 7);
     }
     // Enregistrement : styles et associations relus
@@ -33815,6 +33816,101 @@ void testTextStyles()
     // Supprimer : le calque garde ses réglages, sans style
     CHECK(deleteTextStyle(d, false, "Énorme") && d.layer(t2).text->charStyle.empty() && d.layer(t2).text->size == 50);
     CHECK(!deleteTextStyle(d, false, "Énorme"));
+}
+
+// Styles qui ne fixent que certains réglages (PhotoCraft, text_styles.rs et type_styles_cmds.rs)
+void testPartialTextStyles()
+{
+    Document d(100, 50);
+    TextContent t;
+    t.text = "Un\nDeux";
+    t.size = 24;
+    t.styles = CharStyle::Underline;
+    t.align = ParaStyle::Align::Center;
+    const int a = d.addLayer("Texte");
+    const auto put = [&](const TextContent& x) { d.layer(a).text = std::make_shared<const TextContent>(x); };
+    const auto shown = [&]() -> const TextContent& { return *d.layer(a).text; };
+    put(t);
+    // Un style de paragraphe retient aussi les formats de caractères, et seulement ce qui diffère du style de base
+    CHECK(createTextStyle(d, true, "Titre", t));
+    const TextStyle& title = d.textStyles.paragraph[0];
+    CHECK(title.chars.fields == CharPatch::Size && title.chars.styles == CharStyle::Underline && title.paras.fields == ParaPatch::Alignment);
+    TextContent plain;
+    plain.text = "Un\nDeux";
+    put(plain);
+    CHECK(applyTextStyle(d, true, "Titre", {a}));
+    CHECK(shown().size == 24 && shown().has(CharStyle::Underline) && shown().align == ParaStyle::Align::Center && shown().charStyle.empty());
+    CHECK(!textStyleOverridden(d.textStyles, shown(), true) && !textStyleOverridden(d.textStyles, shown(), false));
+    // Un style de caractère ne porte que sa différence avec le paragraphe ; « Aucun » rend les réglages du paragraphe
+    TextContent red = shown();
+    red.color = {1, 0, 0};
+    CHECK(createTextStyle(d, false, "Rouge", red));
+    CHECK(d.textStyles.character[0].chars.fields == CharPatch::Color && !d.textStyles.character[0].chars.styles);
+    put(withTextStyle(d.textStyles, shown(), false, "Rouge", 3, 5));
+    CHECK(shown().styleAt(0).color[0] == 0 && shown().styleAt(4).color[0] == 1 && shown().styleAt(4).size == 24 && shown().styleAt(6).charStyle.empty());
+    CHECK(!textStyleOf(shown(), false) && textStyleOf(shown(), true) == std::string("Titre"));
+    // Le style de paragraphe change : le style de caractère suit pour ce qu'il ne fixe pas, un remplacement reste
+    TextContent bold = shown();
+    bold.restyle(5, 7, [](CharStyle& c) { c.size = 9; });
+    put(bold);
+    TextStyle bigger = title;
+    bigger.chars.value.size = 36;
+    bigger.chars.fields |= CharPatch::Tracking;
+    bigger.chars.value.tracking = 50;
+    CHECK(setTextStyle(d, true, "Titre", bigger));
+    CHECK(shown().size == 36 && shown().styleAt(4).size == 36 && shown().styleAt(4).color[0] == 1 && shown().styleAt(6).size == 9 && shown().styleAt(6).tracking == 50);
+    // Un réglage retiré du style revient à celui hérité
+    TextStyle less = d.textStyles.paragraph[0];
+    CharPatch tracking;
+    tracking.fields = CharPatch::Tracking;
+    less.chars.remove(tracking);
+    CHECK(less.chars.value.tracking == 0 && setTextStyle(d, true, "Titre", less) && shown().tracking == 0 && shown().size == 36);
+    CHECK(applyTextStyle(d, false, "", {a}) && shown().styleAt(4).color[0] == 0 && shown().styleAt(4).size == 36 && shown().styleAt(6).size == 9);
+    CHECK(clearTextOverrides(d, false, {a}) && shown().runs.empty() && shown().size == 36);
+    // Le style de paragraphe de base porte aussi des formats, dont héritent les autres
+    TextStyle basic;
+    basic.chars.fields = CharPatch::Tracking;
+    basic.chars.value.tracking = 20;
+    CHECK(setTextStyle(d, true, "", basic) && shown().tracking == 20 && shown().size == 36);
+    // Redéfinir le paragraphe : ce que donne le style de caractère n'y entre pas
+    put(withTextStyle(d.textStyles, shown(), false, "Rouge"));
+    TextContent from = shown();
+    from.leading = 40;
+    CHECK(redefineTextStyle(d, true, "Titre", from) && shown().leading == 40);
+    CHECK(!(d.textStyles.paragraph[0].chars.fields & CharPatch::Color) && (d.textStyles.paragraph[0].chars.fields & CharPatch::Leading));
+    // Un style vide ne fixe rien ; renommé, supprimé, le texte garde son aspect
+    CHECK(createTextStyle(d, false, "Vide", std::nullopt) && d.textStyles.character[1].chars == CharPatch{});
+    TextStyle renamed = d.textStyles.character[0];
+    renamed.name = "Vermillon";
+    CHECK(setTextStyle(d, false, "Rouge", renamed) && shown().charStyle == "Vermillon" && shown().color[0] == 1);
+    CHECK(!setTextStyle(d, false, "Vermillon", {"Vide", {}, {}}));
+    // Les fichiers gardent quels réglages un style fixe, et ceux d'avant (réglages complets) se lisent encore
+    const std::vector<uint8_t> bytes = encodeTextStyles(d.textStyles);
+    CHECK(decodeTextStyles(bytes.data(), bytes.size()) == d.textStyles);
+    for (size_t cut = 1; cut < bytes.size(); cut += 11) CHECK(!decodeTextStyles(bytes.data(), bytes.size() - cut));
+    {
+        std::vector<uint8_t> old;
+        const auto put32 = [&](size_t v) { for (int i = 0; i < 4; ++i) old.push_back(static_cast<uint8_t>(v >> (8 * i))); };
+        const auto text = [&](const TextContent& x) {
+            const auto b = encodeText(x);
+            put32(b.size());
+            old.insert(old.end(), b.begin(), b.end());
+        };
+        put32(1);
+        put32(1);
+        put32(1);
+        old.push_back('A');
+        text(t);
+        put32(0);
+        TextContent spaced;
+        spaced.spaceAfter = 6;
+        text(spaced);
+        const auto read = decodeTextStyles(old.data(), old.size());
+        CHECK(read && read->character.size() == 1 && read->character[0].chars.value.size == 24 && (read->character[0].chars.fields & CharPatch::Family));
+        CHECK(read && read->basic.paras.fields == ParaPatch::SpaceAfter && read->basic.paras.value.spaceAfter == 6);
+    }
+    CHECK(deleteTextStyle(d, true, "Titre") && shown().size == 36 && shown().leading == 40 && shown().paraStyle.empty());
+    CHECK(textStyleOverridden(d.textStyles, shown(), true) && textStyleOverridden(d.textStyles, shown(), false));
 }
 
 void testArtboardAndFrameCommands()
@@ -36589,6 +36685,7 @@ int main()
     testPdf();
     testLayerComps();
     testTextStyles();
+    testPartialTextStyles();
     testPsdTextPaths();
     testPsdFixtures();
     testPsdLibraryLinks();

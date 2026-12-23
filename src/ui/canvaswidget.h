@@ -234,7 +234,9 @@ public:
     float newTextSize() const; // corps d'un nouveau texte : celui choisi dans ce document, sinon d'après le zoom
     bool canFormatText() const { return text_ && !text_->mask; }
     void editText(const std::function<void(img::TextContent&, size_t from, size_t to)>& change); // un pas sur la sélection (octets)
-    void applyTextStyle(bool paragraph, const std::string& name); // panneaux Styles, pendant la saisie
+    void applyTextStyle(bool paragraph, const std::string& name, bool clear); // panneaux Styles, pendant la saisie
+    void clearTextStyleOverrides(bool paragraph);
+    bool hasTextSelection() const { return text_ && text_->caret != text_->anchor; }
     img::TextContent selectedText() const; // les caractères sélectionnés et leurs styles ; sans sélection, celui d'avant le point d'insertion
     void toggleTextStyle(uint8_t bit); // Faux gras… (CharStyle::Style) : à la sélection, sinon à tout le texte
     void copyText(bool cut);
