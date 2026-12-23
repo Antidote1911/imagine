@@ -39025,6 +39025,81 @@ private slots:
         w.tools().move.transformControls = false;
     }
 
+    // La boîte ouverte montre un calque par le profil du document, comme au repos (PhotoCraft #28956)
+    void transformPreviewKeepsTheProfile()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        struct Case {
+            img::ColorMode mode;
+            int bits;
+            const char* profile;
+        };
+        for (const Case& c : {Case{img::ColorMode::Cmyk, 8, "coated-fogra39"}, Case{img::ColorMode::Cmyk, 16, "coated-fogra39"}, Case{img::ColorMode::Cmyk, 8, nullptr},
+                              Case{img::ColorMode::Rgb, 8, "adobe-rgb-compat"}, Case{img::ColorMode::Grayscale, 8, "dot-gain-20-compat"}, Case{img::ColorMode::Lab, 8, nullptr}}) {
+            CanvasWidget* canvas = w.newDocument(400, 300, true);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({100, 75, 200, 150}, {200, 60, 40, 255});
+            d.activeLayer()->pixels.fillRect({150, 75, 60, 60}, {30, 90, 220, 255});
+            if (c.mode != img::ColorMode::Rgb) QVERIFY(img::convertMode(d, c.mode, false, "Arrière-plan"));
+            if (c.bits == 16) QVERIFY(img::convertDepth(d, img::SampleType::U16, false, "Arrière-plan", "Calque"));
+            if (c.profile) {
+                const auto icc = img::IccProfile::builtin(c.profile);
+                QVERIFY2(icc && img::assignProfile(d, icc), c.profile);
+            }
+            s->notifyPixels(QRect(0, 0, 400, 300));
+            s->commit(QStringLiteral("Mode"));
+            d.setActive(1);
+            canvas->zoomActual();
+            canvas->centerOn({200, 150});
+            const auto shown = [&](double dx) {
+                const QImage view = canvas->grab().toImage();
+                std::array<QColor, 2> out;
+                const QPointF points[] = {{180.5, 100.5}, {260.5, 180.5}};
+                for (size_t i = 0; i < 2; ++i) out[i] = view.pixelColor(canvas->fromDoc(points[i] + QPointF(dx, 0)).toPoint());
+                return out;
+            };
+            const auto rest = shown(0);
+            QVERIFY(rest[0] != rest[1]);
+            const auto same = [&](double dx, const char* when) {
+                const auto now = shown(dx);
+                for (size_t i = 0; i < 2; ++i) {
+                    const bool close = std::abs(now[i].red() - rest[i].red()) <= 2 && std::abs(now[i].green() - rest[i].green()) <= 2 && std::abs(now[i].blue() - rest[i].blue()) <= 2;
+                    QVERIFY2(close, qPrintable(QStringLiteral("mode %1, %2 bits, %3, point %4 : %5 au lieu de %6")
+                                                   .arg(int(c.mode)).arg(c.bits).arg(QLatin1String(when)).arg(i).arg(now[i].name(), rest[i].name())));
+                }
+            };
+            TransformState& t = w.tools().transform;
+            const auto box = [&](const char* what) {
+                QVERIFY(canvas->beginTransform());
+                same(0, what);
+                t.x += 8;
+                canvas->update();
+                same(8, what);
+                canvas->cancelTransform();
+            };
+            box("calque entier");
+            QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Warp));
+            for (auto& p : t.warp->mesh->points) p[0] += 8;
+            canvas->warpChanged();
+            same(8, "déformation");
+            canvas->cancelTransform();
+            QVERIFY(canvas->beginContentAwareScale());
+            same(0, "échelle basée sur le contenu");
+            canvas->cancelTransform();
+            s->groupSelected(QStringLiteral("Groupe"));
+            box("groupe");
+            s->undo();
+            d.setActive(1);
+            s->combineSelection(img::Mask::rect(400, 300, {160, 80, 120, 120}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            box("pixels sélectionnés");
+        }
+    }
+
     // Edition › Transformation › Rotation avec une sélection : seuls les pixels sélectionnés tournent, et la sélection
     // les suit (Photoshop)
     void turnSelectedPixels()
