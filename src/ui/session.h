@@ -305,7 +305,9 @@ public:
     QString duplicateRefusal() const;
     // Copie dans ce document les calques sélectionnés d'un autre. artboard, pour la boîte Dupliquer le calque :
     // l'identifiant du plan de travail qui les reçoit, 0 pour Zone de travail ; un glisser n'en donne pas
-    bool receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard = std::nullopt);
+    // Dupliqué par la boîte, un plan de travail se place à côté de ce qui est là et la zone de travail grandit
+    // (PhotoCraft #28103) ; error : pourquoi la copie est refusée, s'il y a de quoi le dire
+    bool receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard = std::nullopt, QString* error = nullptr);
     // Couleur des calques sélectionnés (clic droit sur l'œil) : « Propriétés du calque »
     void setLayerColor(int color);
     // Couleur du calque actif dans l'état qui vient d'être enregistré (boîtes Nouveau calque, Nouveau groupe…)

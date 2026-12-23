@@ -110,26 +110,134 @@ int addArtboardBeside(Document& doc, int index, ArtboardSide side, bool copy, st
     if (!next.insertLayers(std::move(layers))) return -1;
     const int added = next.active();
     const int dx = static_cast<int>(x - r.x), dy = static_cast<int>(y - r.y);
-    next.moveLayerBy(added, dx, dy);
-    // Un masque délié reste délié mais vient avec le contenu du plan dupliqué.
-    for (int i = next.subtreeStart(added); i <= added; ++i) {
-        Layer& l = next.layer(i);
-        if (l.mask && !l.mask->linked) next.moveMaskBy(i, dx, dy);
-        if (l.vmask && !l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
-    }
+    moveArtboard(next, added, dx, dy);
     fitCanvasToArtboards(next);
     doc = std::move(next);
     return added;
 }
 
+void moveArtboard(Document& doc, int i, int dx, int dy)
+{
+    doc.moveLayerBy(i, dx, dy);
+    // Un masque délié reste délié mais vient avec le contenu du plan dupliqué.
+    for (int k = doc.subtreeStart(i); k <= i; ++k) {
+        Layer& l = doc.layer(k);
+        if (l.mask && !l.mask->linked) doc.moveMaskBy(k, dx, dy);
+        if (l.vmask && !l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
+    }
+}
+
+namespace {
+// Les pixels que dessine une forme, contour compris, même hors du canevas où elle paraîtra s'il grandit
+Rect shapeExtent(const Document& doc, int i)
+{
+    constexpr int64_t kMaxPixels = int64_t{64} << 20; // au-delà, le cadre du tracé
+    const Layer& l = doc.layer(i);
+    if (l.vmask && (l.vmask->inverted || l.vmask->density < 1)) return doc.bounds();
+    const Rect b = shownBounds(doc, i);
+    if (b.empty() || static_cast<int64_t>(b.w) * b.h > kMaxPixels) return b;
+    Layer shown = l;
+    shown.mask.reset();
+    rasterizeFill(shown, {b.x - 1, b.y - 1, b.w + 2, b.h + 2});
+    rasterizeShapeStroke(shown);
+    return contentBounds(shown);
+}
+
+// Les calques qui se voient dans la pile parent (-1 : le premier niveau) : ni masqués, ni écrêtés à un calque du dessous,
+// dont l'étendue les couvre déjà ; écrêtés à un remplissage ou à un réglage, sans étendue, ils comptent pour eux-mêmes
+std::vector<int> visibleChildren(const Document& doc, int parent)
+{
+    std::vector<int> children = doc.childrenOf(parent), out;
+    std::ranges::sort(children);
+    int base = -1;
+    for (const int c : children) {
+        const Layer& l = doc.layer(c);
+        const bool clipped = l.clipped && base >= 0;
+        if (l.visible && (!clipped || (doc.layer(base).visible && (doc.layer(base).adjustment || (doc.layer(base).fill && !doc.layer(base).shape))))) out.push_back(c);
+        if (!l.clipped) base = c;
+    }
+    return out;
+}
+
+// Ce que montre un calque libre à côté des plans
+Rect besideExtent(const Document& doc, int i)
+{
+    const Layer& l = doc.layer(i);
+    if (l.group) {
+        Rect r;
+        for (const int c : visibleChildren(doc, i)) r = r.united(besideExtent(doc, c));
+        return r;
+    }
+    if (l.adjustment || l.filterLayer || (l.fill && !l.shape)) return {};
+    return l.shape ? shapeExtent(doc, i) : contentBounds(l);
+}
+} // namespace
+
+namespace {
+// Une étendue en 64 bits : deux plans aux deux bouts du plan ne tiendraient pas dans un Rect
+struct Span {
+    int64_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool empty() const { return x1 <= x0 || y1 <= y0; }
+    void add(const Rect& r)
+    {
+        if (r.empty()) return;
+        const Span s{r.x, r.y, int64_t{r.x} + r.w, int64_t{r.y} + r.h};
+        *this = empty() ? s : Span{std::min(x0, s.x0), std::min(y0, s.y0), std::max(x1, s.x1), std::max(y1, s.y1)};
+    }
+};
+
+// La zone de travail et tous les plans, masqués compris
+Span boardSpan(const Document& doc)
+{
+    Span s;
+    s.add(doc.bounds());
+    for (const Layer& l : doc.layers())
+        if (l.artboard) s.add(l.artboard->rect);
+    return s;
+}
+} // namespace
+
+std::optional<std::vector<std::pair<int, int>>> duplicatedBoardShifts(const Document& dest, const std::vector<Rect>& boards)
+{
+    constexpr int64_t kGap = 100, kFar = INT32_MAX / 2; // au-delà, un calque ne se déplace plus
+    std::vector<std::pair<int, int>> out;
+    const auto add = [&](const Rect& r, int64_t dx, int64_t dy) {
+        const auto inside = [](int64_t v) { return v >= -kFar && v <= kFar; };
+        if (!inside(r.x + dx) || !inside(int64_t{r.x} + r.w + dx) || !inside(r.y + dy) || !inside(int64_t{r.y} + r.h + dy)) return false;
+        out.emplace_back(static_cast<int>(dx), static_cast<int>(dy));
+        return true;
+    };
+    Span there;
+    for (const Layer& l : dest.layers())
+        if (l.artboard) there.add(l.artboard->rect);
+    if (there.empty()) {
+        for (const Rect& r : boards)
+            if (!add(r, r.w + kGap, 0)) return std::nullopt;
+        return out;
+    }
+    for (const int i : visibleChildren(dest, -1))
+        if (!dest.layer(i).artboard && !dest.layer(i).background) there.add(besideExtent(dest, i));
+    Span all;
+    for (const Rect& r : boards) all.add(r);
+    const int64_t dx = there.x1 + kGap - all.x0, dy = (there.y0 + there.y1 - all.y0 - all.y1) >> 1; // le demi-pixel vers le haut
+    for (const Rect& r : boards)
+        if (!add(r, dx, dy)) return std::nullopt;
+    return out;
+}
+
 std::pair<int, int> fitCanvasToArtboards(Document& doc)
 {
-    Rect all = doc.bounds();
-    for (const Layer& l : doc.layers())
-        if (l.artboard) all = all.united(l.artboard->rect);
-    if (all == doc.bounds()) return {0, 0};
-    cropDocument(doc, all, false);
-    return {-all.x, -all.y};
+    Span all = boardSpan(doc);
+    // Un côté plus long que le plus grand canevas reste à sa place : le plan dépasse (PhotoCraft)
+    const auto keep = [](int64_t& a, int64_t& b) {
+        if (b - a > kMaxDocumentSide) a = 0, b = std::clamp<int64_t>(b, 1, kMaxDocumentSide);
+    };
+    keep(all.x0, all.x1);
+    keep(all.y0, all.y1);
+    const Rect grown{static_cast<int>(all.x0), static_cast<int>(all.y0), static_cast<int>(all.x1 - all.x0), static_cast<int>(all.y1 - all.y0)};
+    if (grown == doc.bounds()) return {0, 0};
+    cropDocument(doc, grown, false);
+    return {-grown.x, -grown.y};
 }
 
 Rect artboardArea(const Document& doc)
@@ -139,6 +247,19 @@ Rect artboardArea(const Document& doc)
         if (l.artboard) all = all.united(l.artboard->rect);
     all = all.intersected(doc.bounds());
     return all.empty() || all == doc.bounds() ? Rect{} : all;
+}
+
+std::pair<int, int> fitCanvasToDuplicatedBoards(Document& doc)
+{
+    const Span all = boardSpan(doc);
+    const auto growth = [](int64_t over, int64_t side) { return over <= 0 ? 0 : (over / side + 1) * side; };
+    const int64_t w = doc.width(), h = doc.height();
+    const int64_t left = growth(-all.x0, w), right = growth(all.x1 - w, w);
+    const int64_t top = growth(-all.y0, h), bottom = growth(all.y1 - h, h);
+    if (left + right + top + bottom == 0) return {0, 0};
+    if (left + w + right > kMaxDocumentSide || top + h + bottom > kMaxDocumentSide) return fitCanvasToArtboards(doc); // au plus juste
+    cropDocument(doc, {static_cast<int>(-left), static_cast<int>(-top), static_cast<int>(left + w + right), static_cast<int>(top + h + bottom)}, false);
+    return {static_cast<int>(left), static_cast<int>(top)};
 }
 
 std::pair<int, int> growCanvasBySteps(Document& doc, const std::vector<Rect>& layers)

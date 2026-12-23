@@ -33296,6 +33296,103 @@ static void testArtboardBeside()
     CHECK(large.width() == 300000 && large.layerCount() == 1 && large.active() == 0);
 }
 
+// Plan de travail dupliqué vers un autre document : sa place et l'agrandissement (PhotoCraft #28103)
+static void testDuplicatedBoards()
+{
+    using Shifts = std::vector<std::pair<int, int>>;
+    const auto solid = [](Rect r) {
+        Layer l;
+        l.name = "Calque";
+        l.pixels.fillRect(r, {200, 0, 0, 255});
+        return l;
+    };
+    // Un plan posé tel quel : makeArtboard agrandirait déjà la zone de travail
+    const auto put = [](Document& d, Rect r) {
+        Layer board;
+        board.group = true;
+        board.name = "Plan";
+        board.artboard = Artboard{r, Artboard::Background::White};
+        d.restore({board}, 0, {});
+        return 0;
+    };
+    // Sans plan dans la destination : 100 px à droite de sa place, le canevas grandit par zones de travail entières
+    struct Case {
+        int w, h;
+        Rect board;
+        int x, width, height;
+    };
+    for (const Case& c : {Case{400, 300, {300, 100, 200, 150}, 600, 1200, 300}, Case{800, 600, {300, 100, 200, 150}, 600, 800, 600},
+                          Case{400, 300, {210, 100, 200, 150}, 510, 800, 300}, Case{400, 300, {1000, 100, 200, 150}, 1300, 1600, 300},
+                          Case{400, 300, {350, 250, 200, 150}, 650, 1200, 600}, Case{400, 300, {0, 500, 100, 100}, 200, 400, 900}}) {
+        Document d(c.w, c.h);
+        const auto shifts = duplicatedBoardShifts(d, {c.board});
+        CHECK(shifts && *shifts == (Shifts{{c.board.w + 100, 0}}));
+        if (!shifts) continue;
+        const int i = put(d, c.board);
+        moveArtboard(d, i, (*shifts)[0].first, (*shifts)[0].second);
+        CHECK(fitCanvasToDuplicatedBoards(d) == std::make_pair(0, 0));
+        CHECK(d.layer(i).artboard->rect == (Rect{c.x, c.board.y, c.board.w, c.board.h}));
+        CHECK(d.width() == c.width && d.height() == c.height);
+    }
+    // À gauche et en haut, le document se décale d'autant
+    {
+        Document d(400, 300);
+        const int i = put(d, {-50, -310, 80, 40});
+        CHECK(fitCanvasToDuplicatedBoards(d) == std::make_pair(400, 600));
+        CHECK(d.width() == 800 && d.height() == 900 && d.layer(i).artboard->rect == (Rect{350, 290, 80, 40}));
+    }
+    // À côté d'un plan : à droite de tout ce qui se voit, centré en hauteur ; plusieurs plans gardent leurs places
+    const Rect source{40, 220, 80, 60};
+    const auto beside = [&](std::vector<Layer> loose, std::vector<Rect> boards) {
+        Document d(1000, 600);
+        d.restore(std::move(loose), 0, {});
+        makeArtboard(d, {0, 0, 200, 150}, {}, "Là", false);
+        return duplicatedBoardShifts(d, boards);
+    };
+    Layer hidden = solid({980, 580, 10, 10}), shown = hidden, group, inside = hidden, adjustment;
+    hidden.visible = inside.visible = false;
+    inside.depth = 1;
+    group.group = true;
+    adjustment.adjustment = std::make_shared<Adjustment>();
+    CHECK(beside({hidden}, {source}) == (Shifts{{260, -175}}));
+    CHECK(beside({inside, group}, {source}) == (Shifts{{260, -175}}));
+    CHECK(beside({adjustment}, {source}) == (Shifts{{260, -175}}));
+    CHECK(beside({shown}, {source}) == (Shifts{{1050, 45}}));
+    CHECK(beside({shown}, {{0, 0, 100, 100}, {150, 20, 60, 80}}) == (Shifts{{1090, 245}, {1090, 245}}));
+    Layer background = shown; // l'Arrière-plan ne compte pas ; ce qui est écrêté dessous un calque, sa base le couvre
+    background.background = true;
+    CHECK(beside({background}, {source}) == (Shifts{{260, -175}}));
+    Layer clipped = shown;
+    clipped.clipped = true;
+    CHECK(beside({solid({0, 0, 10, 10}), clipped}, {source}) == (Shifts{{260, -175}}));
+    // Une forme compte tout ce qu'elle dessine, au-delà du bord aussi
+    Layer shape;
+    shape.shape = true;
+    shape.fill = std::make_shared<FillContent>();
+    shape.vmask.emplace();
+    Subpath rect;
+    rect.closed = true;
+    rect.knots = {Knot::corner(980, 0), Knot::corner(1280, 0), Knot::corner(1280, 150), Knot::corner(980, 150)};
+    shape.vmask->path.subpaths = {rect};
+    const auto past = beside({shape}, {source});
+    CHECK(past && (*past)[0].first == 1340 && (*past)[0].second == -175);
+    // Hors des coordonnées permises : rien ; au-delà du plus grand canevas : il grandit jusque-là, le plan dépasse
+    CHECK(!duplicatedBoardShifts(Document(400, 300), {{2147483400, 0, 200, 150}}));
+    CHECK(!duplicatedBoardShifts(Document(400, 300), {{1073741700, 0, 200, 150}}));
+    for (const int x : {299800, 1073741000}) {
+        Document d(400, 300);
+        put(d, {x, 0, 200, 150});
+        CHECK(fitCanvasToDuplicatedBoards(d) == std::make_pair(0, 0));
+        CHECK(d.width() == 300000 && d.height() == 300);
+    }
+    {
+        Document d(700, 64); // pas la place d'un pas entier, mais juste celle du plan
+        put(d, {299700, 0, 250, 64});
+        fitCanvasToDuplicatedBoards(d);
+        CHECK(d.width() == 299950);
+    }
+}
+
 void testArtboardExport()
 {
     // Deux plans qui se chevauchent : A (blanc, 0..40) et B au-dessus (noir, 30..70)
@@ -36357,6 +36454,7 @@ int main()
     testArtboards();
     testArtboardPassThrough();
     testArtboardBeside();
+    testDuplicatedBoards();
     testArtboardAndFrameCommands();
     testArtboardExport();
     testPdf();

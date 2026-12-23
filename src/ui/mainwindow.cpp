@@ -8783,7 +8783,10 @@ void MainWindow::duplicateLayerDialog()
         s->duplicateLayer(typed);
         return;
     }
-    target->receiveLayers(s->doc(), typed, artboard->currentData().toULongLong()); // le document d'origine reste actif (PhotoCraft #14605)
+    // Le document d'origine reste actif (PhotoCraft #14605)
+    QString why;
+    if (!target->receiveLayers(s->doc(), typed, artboard->currentData().toULongLong(), &why) && !why.isEmpty())
+        QMessageBox::warning(this, tr("Dupliquer le calque"), why);
 }
 
 void MainWindow::newHistoryDocument(int index, bool snapshot)

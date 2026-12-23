@@ -5,6 +5,7 @@
 
 #include "layer.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +32,16 @@ int addArtboardBeside(Document& doc, int index, ArtboardSide side, bool copy, st
 // Agrandit le canevas pour contenir tous les plans de travail ; un plan à gauche ou au-dessus décale tout le document
 // d'autant. Rend le décalage.
 std::pair<int, int> fitCanvasToArtboards(Document& doc);
+// Dupliquer le calque… vers un autre document (PhotoCraft #28103). De combien se déplace chaque plan copié seul, dont
+// boards donne les rectangles : sans plan dans dest, à 100 px à droite de sa place d'origine ; sinon tous ensemble, à
+// 100 px à droite de tout ce qui se voit dans dest, plans et calques libres sauf l'Arrière-plan, et centrés en hauteur.
+// Vide s'ils sortiraient des coordonnées permises.
+std::optional<std::vector<std::pair<int, int>>> duplicatedBoardShifts(const Document& dest, const std::vector<Rect>& boards);
+// Déplace le plan i et tout son contenu, masques non liés compris : le plan garde son aspect
+void moveArtboard(Document& doc, int i, int dx, int dy);
+// fitCanvasToArtboards après cette copie : du côté où un plan dépasse, le canevas grandit de zones de travail entières
+// jusqu'à le contenir, une de plus s'il finit juste sur un pas (400 px et un plan qui finit à 710 : 800 ; à 800 : 1200)
+std::pair<int, int> fitCanvasToDuplicatedBoards(Document& doc);
 // Ce qu'Exporter sous écrit d'un document à plans de travail : leur réunion, dans le canevas (qui ne rétrécit jamais) ;
 // vide sans plan, ou s'ils couvrent déjà le canevas
 Rect artboardArea(const Document& doc);

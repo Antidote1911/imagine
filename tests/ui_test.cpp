@@ -19569,6 +19569,59 @@ private slots:
         // Un glisser de calques n'en désigne pas : les copies vont au-dessus du calque actif, sans décalage du plan
         QVERIFY(boards->receiveLayers(s->doc(), {}));
         QCOMPARE(img::contentBounds(boards->doc().layer(boards->doc().active())), (img::Rect{50, 50, 10, 10}));
+        // Dupliquer un plan de travail vers un autre document (PhotoCraft #28103) : à côté de ce qui y est, la zone de
+        // travail grandit, en une étape ; trop loin, la boîte le dit et rien ne change
+        {
+            Session source(img::Document(700, 700), QStringLiteral("Nouveau"));
+            img::Layer in, plan;
+            in.depth = 1;
+            in.name = "Dedans";
+            in.pixels.fillRect({310, 110, 30, 30}, {0, 90, 0, 255});
+            in.mask.emplace(255); // non lié : il suit quand même
+            in.mask->linked = false;
+            in.mask->pixels.fillRect({310, 110, 5, 5}, {0, 0, 0, 255});
+            plan.group = true;
+            plan.name = "Venu";
+            plan.artboard = img::Artboard{{300, 100, 200, 150}, img::Artboard::Background::White};
+            source.doc().restore({in, plan}, 1, {});
+            Session dest(img::Document(400, 300), QStringLiteral("Nouveau"));
+            const int steps = dest.history().count();
+            QString why;
+            QVERIFY(dest.receiveLayers(source.doc(), QStringLiteral("Venu copie"), uint64_t(0), &why));
+            const auto rectOf = [&] { return dest.doc().activeLayer()->artboard->rect; };
+            QCOMPARE(rectOf(), (img::Rect{600, 100, 200, 150}));
+            QCOMPARE(dest.docRect(), QRect(0, 0, 1200, 300));
+            const int content = dest.doc().active() - 1;
+            QCOMPARE(img::contentBounds(dest.doc().layer(content)), (img::Rect{610, 110, 30, 30}));
+            QVERIFY(!dest.doc().layer(content).mask->linked && dest.doc().layer(content).mask->value(612, 112) == 0);
+            QCOMPARE(dest.history().count(), steps + 1);
+            dest.undo();
+            QCOMPARE(dest.docRect(), QRect(0, 0, 400, 300));
+            QCOMPARE(dest.doc().layerCount(), 0);
+            // Un glisser garde sa place, la zone de travail au plus juste ; un point d'échantillonnage suit un décalage à gauche
+            QVERIFY(dest.receiveLayers(source.doc(), {}));
+            QCOMPARE(rectOf(), (img::Rect{300, 100, 200, 150}));
+            QCOMPARE(dest.docRect(), QRect(0, 0, 500, 300));
+            dest.undo();
+            source.doc().layer(1).artboard->rect.x = -80;
+            dest.setSamplers({QPoint(40, 50)});
+            QVERIFY(dest.receiveLayers(source.doc(), {}));
+            QCOMPARE(rectOf(), (img::Rect{0, 100, 200, 150}));
+            QCOMPARE(dest.docRect(), QRect(0, 0, 480, 300));
+            QCOMPARE(dest.samplers(), std::vector<QPoint>{QPoint(120, 50)});
+            dest.undo();
+            source.doc().layer(1).artboard->rect.x = 299800;
+            const int kept = dest.history().index();
+            QVERIFY(!dest.receiveLayers(source.doc(), {}, uint64_t(0), &why));
+            QVERIFY(!why.isEmpty());
+            why.clear();
+            source.doc().layer(1).artboard->rect.x = 2147483400;
+            QVERIFY(!dest.receiveLayers(source.doc(), {}, uint64_t(0), &why));
+            QVERIFY(!why.isEmpty());
+            QCOMPARE(dest.docRect(), QRect(0, 0, 400, 300));
+            QCOMPARE(dest.doc().layerCount(), 0);
+            QCOMPARE(dest.history().index(), kept);
+        }
         // Un plan qui n'est plus dans le document : refus
         QVERIFY(!boards->receiveLayers(s->doc(), {}, uint64_t(1) << 60));
         // Destinations par mode (PhotoCraft #14612) : ni Couleurs indexées, ni Bitmap, ni Multicouche, ni Bichromie ; les

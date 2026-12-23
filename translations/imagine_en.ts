@@ -27397,6 +27397,14 @@ Do you want to continue?</translation>
         <source>Terminez d&apos;abord la transformation en cours.</source>
         <translation>Finish the current transform first.</translation>
     </message>
+    <message>
+        <source>Ce document n&apos;a pas la place de recevoir les plans de travail copiés.</source>
+        <translation>There is no room for the copied artboards in this document.</translation>
+    </message>
+    <message>
+        <source>La zone de travail de ce document ne peut pas assez grandir pour contenir les plans de travail copiés.</source>
+        <translation>This document&apos;s canvas can&apos;t grow enough to hold the copied artboards.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

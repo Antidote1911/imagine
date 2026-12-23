@@ -1420,13 +1420,13 @@ bool Session::duplicateLayer(const QString& name)
     return true;
 }
 
-bool Session::receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard)
+bool Session::receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard, QString* error)
 {
     std::vector<img::Layer> copies;
     const std::vector<int> blocks = from.selectedBlocks();
-    bool boards = false;
+    std::vector<img::Rect> boards; // les plans de travail copiés
     for (const int i : blocks) {
-        boards |= from.layer(i).artboard.has_value();
+        if (from.layer(i).artboard) boards.push_back(from.layer(i).artboard->rect);
         for (int k = from.subtreeStart(i); k <= i; ++k) {
             copies.push_back(from.layer(k));
             copies.back().depth -= from.depth(i);
@@ -1442,8 +1442,8 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     if (artboard && *artboard) {
         for (int i = 0; i < doc_.layerCount() && board < 0; ++i)
             if (doc_.layer(i).uid == *artboard && doc_.layer(i).artboard && doc_.parentOf(i) < 0) board = i;
-        if (board < 0 || boards) return false; // un plan de travail reste au premier niveau : il n'entre pas dans un autre
-    } else if (artboard && !boards && doc_.hasActive() && !doc_.layer(doc_.active()).artboard) board = img::artboardOf(doc_, doc_.active());
+        if (board < 0 || !boards.empty()) return false; // un plan de travail reste au premier niveau : il n'entre pas dans un autre
+    } else if (artboard && boards.empty() && doc_.hasActive() && !doc_.layer(doc_.active()).artboard) board = img::artboardOf(doc_, doc_.active());
     if (blocks.size() == 1 && !name.isEmpty()) copies.back().name = name.toStdString();
     const size_t n = copies.size();
     // Au-dessus du calque actif s'il est dans ce plan, sinon en haut du contenu du plan
@@ -1459,10 +1459,45 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         oy = r.y;
     }
     const auto [dx, dy] = img::copyOffset(from, blocks, target);
+    // Des plans de travail dupliqués seuls par la boîte ont leur place à côté de ce que montre ce document ; un glisser, ou
+    // d'autres calques avec eux, gardent la place d'avant (PhotoCraft #28103)
+    std::optional<std::vector<std::pair<int, int>>> shifts;
+    if (artboard && !boards.empty() && boards.size() == blocks.size()) {
+        shifts = img::duplicatedBoardShifts(doc_, boards);
+        if (!shifts) {
+            if (error) *error = tr("Ce document n'a pas la place de recevoir les plans de travail copiés.");
+            return false;
+        }
+    }
+    const QSize before = docRect().size();
+    std::optional<img::Document> undone;
+    if (shifts) undone = doc_;
     if (!doc_.insertLayers(std::move(copies), board >= 0 && !onBoard ? board : -1)) return false;
     // Ce qui tomberait hors du canevas est centré sur lui (PhotoCraft)
-    if (dx + ox || dy + oy)
+    if (shifts) {
+        const std::vector<int> placed = doc_.selectedBlocks();
+        for (size_t k = 0; k < placed.size() && k < shifts->size(); ++k) img::moveArtboard(doc_, placed[k], (*shifts)[k].first, (*shifts)[k].second);
+    } else if (dx + ox || dy + oy) {
         for (const int i : doc_.selectedBlocks()) doc_.moveLayerBy(i, dx + ox, dy + oy);
+    }
+    // Un plan copié hors de la zone de travail l'agrandit : par zones de travail entières depuis la boîte, au plus juste
+    // après un glisser
+    if (!boards.empty()) {
+        const auto [sx, sy] = artboard ? img::fitCanvasToDuplicatedBoards(doc_) : img::fitCanvasToArtboards(doc_);
+        if (undone) {
+            const img::Rect canvas = doc_.bounds();
+            const std::vector<int> placed = doc_.selectedBlocks();
+            if (!std::ranges::all_of(placed, [&](int i) { return doc_.layer(i).artboard->rect.intersected(canvas) == doc_.layer(i).artboard->rect; })) {
+                doc_ = std::move(*undone);
+                if (error) *error = tr("La zone de travail de ce document ne peut pas assez grandir pour contenir les plans de travail copiés.");
+                return false;
+            }
+        }
+        if (sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
+        editingMask_ = false;
+        geometryChanged(before, n > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque"));
+        return true;
+    }
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -7185,7 +7220,7 @@ void Session::setArtboardRect(int i, const QRect& r, bool moveContents)
         if (old.x != r.x() || old.y != r.y()) doc_.moveLayerBy(i, r.x() - old.x, r.y() - old.y);
     }
     doc_.layer(i).artboard->rect = toRect(r);
-    img::fitCanvasToArtboards(doc_);
+    if (const auto [sx, sy] = img::fitCanvasToArtboards(doc_); sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
     geometryChanged(before, tr("Modifier le plan de travail"));
 }
 
@@ -7200,7 +7235,7 @@ void Session::copyMovedArtboard(QPoint moved)
 void Session::fitArtboards(const QString& label)
 {
     const QSize before = docRect().size();
-    img::fitCanvasToArtboards(doc_);
+    if (const auto [sx, sy] = img::fitCanvasToArtboards(doc_); sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
     geometryChanged(before, label);
 }
 
