@@ -3,6 +3,7 @@
 // de la forme ; Intérieur et Extérieur le placent d'un seul côté du tracé.
 #pragma once
 
+#include "exactinks.h"
 #include "path.h"
 #include "types.h"
 
@@ -23,6 +24,7 @@ struct FillContent;
 struct ShapeStroke {
     float width = 1;                        // px
     std::array<float, 3> color{0, 0, 0};    // 0..1
+    ExactInks inks;                         // celles de color, quand elle en a
     float opacity = 1;
     StrokeAlign align = StrokeAlign::Inside; // Photoshop : Intérieur par défaut
     LineCap cap = LineCap::Butt;

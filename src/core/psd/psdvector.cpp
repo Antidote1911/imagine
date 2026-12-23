@@ -164,6 +164,7 @@ std::optional<StrokeInfo> parseStroke(View data, const Context& c)
         if (const auto f = fillFromDesc(solid ? "SoCo" : gradient ? "GdFl" : "PtFl", *paint, c)) {
             if (f->kind == FillContent::Kind::Solid) {
                 s.color = f->color;
+                s.inks = f->inks;
             } else {
                 s.paint = std::make_shared<const FillContent>(*f);
                 if (gradient && !f->stops.empty()) s.color = f->stops.front().second;
@@ -191,7 +192,7 @@ Bytes writeStroke(const ShapeStroke* stroke, bool fillEnabled, Context& ctx)
         auto [key, desc] = fillToDesc(*s.paint, ctx);
         paint = std::move(desc);
         paint.classId = key == "GdFl" ? "gradientLayer" : key == "PtFl" ? "patternLayer" : "solidColorLayer";
-    } else paint.with("Clr ", Value::obj(colorToDesc(s.color)));
+    } else paint.with("Clr ", Value::obj(colorToDesc(s.color, &s.inks)));
     return versionedBytes(Descriptor("strokeStyle")
                               .with("strokeStyleVersion", Value::integer(2))
                               .with("strokeEnabled", Value::boolean(stroke != nullptr))

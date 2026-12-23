@@ -174,6 +174,7 @@ add_library(imagine_core STATIC
     src/core/lutexport.h  src/core/lutexport.cpp
     src/core/lutfile.h src/core/lutfile.cpp
     src/core/filllayer.h  src/core/filllayer.cpp
+    src/core/exactinks.h
     src/core/livegradient.h src/core/livegradient.cpp
     src/core/effects.h    src/core/effects.cpp
     src/core/strokeedges.h src/core/strokeedges.cpp

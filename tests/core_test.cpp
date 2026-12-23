@@ -26849,6 +26849,145 @@ static void testTextInks()
     CHECK(convertMode(d, ColorMode::Cmyk, false, "Fond") && d.layer(d.active()).text->exactInks());
 }
 
+// Encres des calques de remplissage, des contours de forme et des effets : gardées dans les deux fichiers, peintes telles
+// quelles et converties elles-mêmes (PhotoCraft : io/src/blocks.rs, compose/src/cmyk_split.rs, gradient_fill.rs)
+static void testFillInks()
+{
+    using namespace img;
+    using Inks = ExactInks::Cmyk;
+    const Inks rich{.6f, .4f, .4f, 1}, plain{0, 0, 0, 1}, violet{.7f, .9f, .1f, 0}, sun{0, .2f, .9f, 0};
+    const auto near = [](const Inks* a, const Inks& b) {
+        if (!a) return false;
+        for (size_t i = 0; i < 4; ++i)
+            if (std::abs((*a)[i] - b[i]) > 1e-4f) return false;
+        return true;
+    };
+    {
+        // Deux noirs pareils à l'écran gardent chacun leurs encres ; une autre couleur n'en a pas
+        ExactInks held;
+        const auto a = held.add({0, 0, 0}, rich), b = held.add({0, 0, 0}, plain);
+        CHECK(a != b && near(held.find(a), rich) && near(held.find(b), plain) && held.add({0, 0, 0}, rich) == a);
+        CHECK(!held.find({1, 0, 0}) && held.all().size() == 2);
+    }
+
+    Document d(60, 40);
+    CHECK(convertMode(d, ColorMode::Cmyk, false, "Fond"));
+    const auto shown = [&](const Inks& k) { return cmykToRgb(k, d.color.cmyk.get()); };
+    // 0 : couleur unie ; 1 : dégradé ; 2 : forme et son contour ; 3 : effets
+    d.addLayer("Uni");
+    FillContent solid;
+    solid.color = solid.inks.add(shown(rich), rich);
+    d.layer(d.active()).fill = std::make_shared<const FillContent>(solid);
+    d.addLayer("Dégradé");
+    FillContent g;
+    g.kind = FillContent::Kind::Gradient;
+    g.angle = 0;
+    g.smoothness = 0;
+    g.method = GradientMethod::Classic;
+    g.stops.clear();
+    g.stops.emplace_back(0.f, g.inks.add(shown(violet), violet));
+    g.stops.emplace_back(1.f, g.inks.add(shown(sun), sun));
+    d.layer(d.active()).fill = std::make_shared<const FillContent>(g);
+    d.addLayer("Forme");
+    {
+        Layer& l = d.layer(d.active());
+        l.fill = std::make_shared<const FillContent>(solid);
+        l.shape = true;
+        VectorMask m;
+        m.path = rectShape(10, 10, 30, 20);
+        l.vmask = m;
+        ShapeStroke st;
+        st.width = 4;
+        st.color = st.inks.add(shown(violet), violet);
+        l.stroke = st;
+    }
+    d.addLayer("Effets");
+    {
+        Layer& l = d.layer(d.active());
+        l.pixels.fillRect({20, 10, 20, 20}, {255, 255, 255, 255});
+        LayerStyle style;
+        Effect over;
+        over.kind = FxKind::ColorOverlay;
+        over.blend = BlendMode::Normal;
+        over.opacity = 1;
+        over.color = over.inks.add(shown(plain), plain);
+        style.items.push_back(over);
+        l.style = std::make_shared<const LayerStyle>(style);
+    }
+    const auto sampleAt = [](Document& doc, int only, int x, int y) {
+        for (int i = 0; i < doc.layerCount(); ++i) doc.layer(i).visible = i == only;
+        std::array<float, 5> px{};
+        mergedNative(doc, {x, y, 1, 1}, px.data());
+        return Inks{px[0], px[1], px[2], px[3]};
+    };
+    const auto check = [&](const char* what, Document doc) {
+        const int n = doc.layerCount();
+        CHECK(n >= 4);
+        if (n < 4) return;
+        const auto &uni = doc.layer(n - 4).fill, &grad = doc.layer(n - 3).fill;
+        const auto& st = doc.layer(n - 2).stroke;
+        const auto& fx = doc.layer(n - 1).style;
+        const bool held = uni && near(uni->inks.find(uni->color), rich) && grad && grad->stops.size() == 2 && near(grad->inks.find(grad->stops[0].second), violet)
+            && near(grad->inks.find(grad->stops[1].second), sun) && st && !st->paint && near(st->inks.find(st->color), violet) && fx && fx->items.size() == 1
+            && near(fx->items[0].inks.find(fx->items[0].color), plain);
+        CHECK(held);
+        const auto say = [&](const char* part, const Inks& a, const Inks& b) {
+            bool same = true;
+            for (size_t i = 0; i < 4; ++i) same = same && std::abs(a[i] - b[i]) < 0.006f;
+            if (!same) std::printf("  %s, %s : %.3f %.3f %.3f %.3f\n", what, part, a[0], a[1], a[2], a[3]);
+            CHECK(same);
+        };
+        say("uni", sampleAt(doc, n - 4, 5, 5), rich);
+        const float t = 0.5f;
+        Inks mid{};
+        for (size_t i = 0; i < 4; ++i) mid[i] = violet[i] + (sun[i] - violet[i]) * t;
+        say("dégradé", sampleAt(doc, n - 3, 30, 20), mid); // d'un arrêt à l'autre dans les encres
+        say("fond de la forme", sampleAt(doc, n - 2, 25, 20), rich);
+        say("contour", sampleAt(doc, n - 2, 12, 20), violet);
+        say("incrustation", sampleAt(doc, n - 1, 30, 20), plain);
+    };
+    check("document", d);
+    {
+        const auto bytes = encodeDocument(d);
+        Document back;
+        std::string error;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error) && encodeDocument(back) == bytes);
+        check("fichier Imagine", back);
+    }
+    check("PSD", openPsd(savePsd(d)));
+    // Une couleur choisie ensuite n'a plus ces encres, et s'écrit en RVB
+    {
+        FillContent red = solid;
+        red.color = {1, 0, 0};
+        const psd::Descriptor c = psd::colorToDesc(red.color, &red.inks);
+        CHECK(c.classId == "RGBC" && psd::colorToDesc(solid.color, &solid.inks).classId == "CMYC");
+    }
+    // Un milieu déplacé devient un arrêt à mi-valeur
+    std::vector<std::pair<float, Inks>> stops{{0.f, violet}, {1.f, sun}};
+    splitMidpoints(stops, {0.25f});
+    CHECK(stops.size() == 3 && stops[1].first == 0.25f && std::abs(stops[1].second[0] - .35f) < 1e-6f && std::abs(stops[1].second[1] - .55f) < 1e-6f);
+    // Le contour pixellisé garde ses encres
+    {
+        Document flat = d;
+        Layer& l = flat.layer(flat.layerCount() - 2);
+        rasterizeShapeStroke(l);
+        std::array<float, 5> px{};
+        readNative(l.pixels, flat.color, {12, 20, 1, 1}, px.data());
+        CHECK(px[4] > 0.99f && std::abs(px[0] - violet[0]) < 0.006f && std::abs(px[1] - violet[1]) < 0.006f && std::abs(px[2] - violet[2]) < 0.006f && px[3] < 0.006f);
+    }
+    // Attribuer un profil : les encres restent. En RVB elles donnent la couleur ; de retour en CMJN, chaque couleur a les siennes
+    Document assigned = d;
+    CHECK(assignProfile(assigned, IccProfile::builtin("coated-fogra39")));
+    check("autre profil", assigned);
+    Document rgb = d;
+    CHECK(convertMode(rgb, ColorMode::Rgb, false, "Fond"));
+    const int n = rgb.layerCount();
+    CHECK(rgb.layer(n - 4).fill->inks.all().empty() && rgb.layer(n - 3).fill->inks.all().empty() && rgb.layer(n - 2).stroke->inks.all().empty() && rgb.layer(n - 1).style->items[0].inks.all().empty());
+    CHECK(convertMode(rgb, ColorMode::Cmyk, false, "Fond"));
+    const auto& again = *rgb.layer(n - 3).fill;
+    CHECK(again.inks.all().size() >= 2 && again.inks.find(again.stops[0].second) && rgb.layer(n - 2).stroke->inks.find(rgb.layer(n - 2).stroke->color));
+}
+
 // Texte dynamique (PhotoCraft #16203, #17426) : modèle, clés du PSD et choix des lignes
 static void testDynamicText()
 {
@@ -36435,6 +36574,7 @@ int main()
     testTextPaths();
     testTextLayers();
     testTextInks();
+    testFillInks();
     testDynamicText();
     testTextNamesAndScale();
     testTextRanges();

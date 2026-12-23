@@ -46,6 +46,7 @@ struct Effect {
     BlendMode blend = BlendMode::Normal;
     float opacity = 1;                 // 0 à 1
     std::array<float, 3> color{};      // ombre, lueur, contour, incrustation, satin ; biseau : les tons clairs
+    ExactInks inks{};                  // celles de color et shadowColor, quand elles en ont
     // Ombres, satin, biseau : lumière
     float angle = 120;                 // degrés, d'où vient la lumière (sens inverse des aiguilles d'une montre)
     float altitude = 30;               // biseau
@@ -146,16 +147,17 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
 // Les mêmes en virgule flottante, couleurs droites (documents 16 et 32 bits, CMJN, Lab, gris). shape : la forme sur area ;
 // color : une couleur sRVB des effets vers les tampons ; quantum : niveaux d'un dégradé tramé (0 : aucun arrondi) ;
 // raster : calque de pixels (le contour prend aussi son intérieur translucide) ; content : le calque sur r, out : ce qui est dessous sur r, puis le résultat.
+using EffectColor = std::function<std::array<float, 3>(const std::array<float, 3>& srgb, const ExactInks* held)>; // held : ses encres exactes
 struct EffectPaint {
     BlendSpace space;
     float quantum = 0;
-    std::function<std::array<float, 3>(const std::array<float, 3>&)> color;
+    EffectColor color;
     const DocumentColor* document = nullptr; // celui où se peignent les motifs
     float textGamma = 1; // calque de texte : le gamma où il se fond (les effets, eux, n'en ont pas)
 };
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shape, Rect area, Rect frame,
-                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster = true,
-                                                    std::optional<Rect> strokesEnd = std::nullopt);
+                                                    const EffectColor& color, bool raster = true, std::optional<Rect> strokesEnd = std::nullopt,
+                                                    bool cmyk = false); // cmyk : les dégradés vont d'un arrêt à l'autre dans les encres
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
                   PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
                   const float* vectorStroke = nullptr, bool strokeOnCanvas = false);

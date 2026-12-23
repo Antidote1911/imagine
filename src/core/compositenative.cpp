@@ -83,7 +83,12 @@ public:
             return;
         }
         if (f.kind == FillContent::Kind::Gradient && !f.stops.empty()) {
-            for (const auto& [t, rgb] : bakeGradientColors(f.stops, f.midpoints, f.smoothness, f.method)) stops_.emplace_back(t, color(rgb));
+            if (inks_ && f.method == GradientMethod::Classic && f.smoothness <= 0) {
+                // D'un arrêt à l'autre dans les encres (PhotoCraft, render_cmyk_fill)
+                for (const auto& [t, rgb] : f.stops) stops_.emplace_back(t, color(rgb));
+                splitMidpoints(stops_, f.midpoints);
+            } else
+                for (const auto& [t, rgb] : bakeGradientColors(f.stops, f.midpoints, f.smoothness, f.method)) stops_.emplace_back(t, color(rgb));
             if (!f.opacity.empty()) alphas_ = bakeGradientOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method);
             return;
         }
@@ -130,7 +135,10 @@ public:
 private:
     Color color(const Rgb& srgb) const
     {
-        if (inks_) return rgbToCmyk(srgb, c_.cmyk.get());
+        if (inks_) {
+            const auto* held = f_.inks.find(srgb);
+            return held ? *held : rgbToCmyk(srgb, c_.cmyk.get());
+        }
         const Rgb v = documentRgb(&c_, srgb);
         return {v[0], v[1], v[2], 0.f};
     }
@@ -311,14 +319,13 @@ private:
         if (c_.format.mode == ColorMode::Rgb) return l.advanced.excluded & 7u;
         return c_.format.colors() == 1 && (l.advanced.excluded & 1) ? 7u : 0u;
     }
-    // Une couleur sRVB du document (effet, contour, fond) dans les tampons
-    Rgb paint(const Rgb& srgb) const
+    // Une couleur sRVB du document (effet, contour, fond) dans les tampons ; held : ses encres exactes, si elle en a
+    Rgb paint(const Rgb& srgb, const ExactInks* held = nullptr) const
     {
-        if (planes_ == Planes::None) {
-            if (c_.format.mode == ColorMode::Cmyk) return cmykToRgb(rgbToCmyk(srgb, c_.cmyk.get()), c_.cmyk.get());
-            return documentRgb(&c_, srgb);
-        }
-        return plane(rgbToCmyk(srgb, c_.cmyk.get()));
+        if (c_.format.mode != ColorMode::Cmyk) return documentRgb(&c_, srgb);
+        const auto* k = held ? held->find(srgb) : nullptr;
+        const std::array<float, 4> ink = k ? *k : rgbToCmyk(srgb, c_.cmyk.get());
+        return planes_ == Planes::None ? cmykToRgb(ink, c_.cmyk.get()) : plane(ink);
     }
     Rgb plane(const std::array<float, 4>& ink) const
     {
@@ -424,7 +431,7 @@ private:
             for (size_t i = 0; i < result.px.size(); ++i) result.px[i][3] *= std::clamp(cov[i] * st.opacity, 0.f, 1.f);
             return result;
         }
-        const Rgb c = paint(st.color);
+        const Rgb c = paint(st.color, &st.inks);
         Buf b(r);
         for (size_t i = 0; i < b.px.size(); ++i) b.px[i] = {c[0], c[1], c[2], std::clamp(cov[i] * st.opacity, 0.f, 1.f)};
         return b;
@@ -911,7 +918,7 @@ private:
             return std::move(*own);
         };
         const bool whole = !l.advanced.transparencyShapes;
-        const EffectPaint exact{space_, quantum_, [this](const Rgb& c) { return paint(c); }, &c_, textGamma(l)};
+        const EffectPaint exact{space_, quantum_, [this](const Rgb& c, const ExactInks* held) { return paint(c, held); }, &c_, textGamma(l)};
         const auto make = [&](Rect area, Rect frame) {
             // La forme seule, par bandes : un calque entier en flottant prendrait trop de mémoire
             std::vector<float> shape(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 1.f);
@@ -927,7 +934,7 @@ private:
                 for (size_t p = 0; p < own->px.size(); ++p) o[p] = own->px[p][3];
             }
             return computeEffectMaps(*l.style, doc_.light, std::move(shape), area, frame, exact.color, !l.group && !l.fill && !l.text && !l.smart,
-                                     l.fill && whole ? std::optional<Rect>(doc_.bounds()) : std::nullopt);
+                                     l.fill && whole ? std::optional<Rect>(doc_.bounds()) : std::nullopt, c_.format.mode == ColorMode::Cmyk);
         };
         // Le format et le plan d'encres choisissent les couleurs des effets
         const uint64_t kind = 1 + static_cast<uint64_t>(planes_) + 4 * static_cast<uint64_t>(c_.format.mode) + 64 * static_cast<uint64_t>(c_.format.sample) +

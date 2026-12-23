@@ -1064,7 +1064,7 @@ void paintFill(Buf& dst, const Map& m, const Effect& e, FxFill fill, Rect frame,
               [&](size_t i) {
                   const Px p = pattern.at(dst.rect.x + static_cast<int>(i % w) + 0.5f, dst.rect.y + static_cast<int>(i / w) + 0.5f);
                   if (!exactPaint || p[3] <= 0 || pattern.sampler->converted()) return p;
-                  const Rgb c = exactPaint->color({p[0], p[1], p[2]});
+                  const Rgb c = exactPaint->color({p[0], p[1], p[2]}, nullptr);
                   return Px{c[0], c[1], c[2], p[3]};
               },
               blend, opacity);
@@ -1402,8 +1402,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
 }
 
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shapeOn, Rect big, Rect frame,
-                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster,
-                                                    std::optional<Rect> strokesEnd)
+                                                    const EffectColor& color, bool raster, std::optional<Rect> strokesEnd, bool cmyk)
 {
     auto M = std::make_shared<Maps>();
     M->area = big;
@@ -1419,6 +1418,11 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
             continue;
         }
         Effect c = e;
+        if (color && cmyk && g.method == GradientMethod::Classic && g.smoothness <= 0) {
+            c.gradient.stops.clear(); // les couleurs d'abord, les milieux ensuite
+            M->effects.push_back(std::move(c));
+            continue;
+        }
         c.gradient.stops = bakeGradientColors(g.stops, g.midpoints, g.smoothness, g.method);
         c.gradient.opacity = bakeGradientOpacity(g.opacity, g.opacityMidpoints, g.smoothness, g.method);
         c.gradient.midpoints.clear();
@@ -1427,12 +1431,21 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
         c.gradient.method = GradientMethod::Classic;
         M->effects.push_back(std::move(c));
     }
-    if (color)
+    if (color) {
+        auto source = style.items.begin();
         for (Effect& e : M->effects) {
-            e.color = color(e.color);
-            e.shadowColor = color(e.shadowColor);
-            for (auto& stop : e.gradient.stops) stop.second = color(stop.second);
+            while (!source->enabled) ++source;
+            const FillContent& g = (source++)->gradient;
+            e.color = color(e.color, &e.inks);
+            e.shadowColor = color(e.shadowColor, &e.inks);
+            const bool split = e.gradient.stops.empty() && !g.stops.empty();
+            if (split) e.gradient.stops = g.stops;
+            for (auto& stop : e.gradient.stops) stop.second = color(stop.second, &g.inks);
+            if (!split) continue;
+            splitMidpoints(e.gradient.stops, g.midpoints);
+            e.gradient.midpoints.clear();
         }
+    }
     std::vector<const Effect*> items;
     for (const Effect& e : M->effects) items.push_back(&e);
     const PatternPlace place{static_cast<float>(frame.x), static_cast<float>(frame.y), 1};
@@ -2142,8 +2155,9 @@ std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight*)
         w.contour(e.bevelContourCurve);
     }
     // Ajout en fin de bloc, que les versions d'avant ignorent : les décalages des motifs, puis leurs angles et leurs valeurs
-    // exactes, s'il y en a
-    const bool exact = std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.pattern.exact != nullptr; });
+    // exactes, puis les encres de leurs couleurs, s'il y en a
+    const bool inks = std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return !e.inks.all().empty(); });
+    const bool exact = inks || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.pattern.exact != nullptr; });
     const bool turned = exact || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.patternAngle != 0; });
     if (turned || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.phaseX != 0 || e.phaseY != 0; }))
         for (const Effect& e : s.items) {
@@ -2154,6 +2168,14 @@ std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight*)
         for (const Effect& e : s.items) w.f32(e.patternAngle);
     if (exact)
         for (const Effect& e : s.items) w.bytes(e.pattern.exact ? encodeClip(*e.pattern.exact) : std::vector<uint8_t>{});
+    if (inks)
+        for (const Effect& e : s.items) {
+            w.u8(static_cast<uint8_t>(e.inks.all().size()));
+            for (const auto& [rgb, cmyk] : e.inks.all()) {
+                w.rgb(rgb);
+                for (float v : cmyk) w.f32(v);
+            }
+        }
     return w.o;
 }
 
@@ -2232,6 +2254,13 @@ std::optional<LayerStyle> decodeStyle(const uint8_t* data, size_t size)
         e.pattern.exact = decodeClip(clip.data(), clip.size());
         if (e.pattern.exact && (e.pattern.exact->size.w != e.pattern.width || e.pattern.exact->size.h != e.pattern.height)) e.pattern.exact = nullptr;
     }
+    for (Effect& e : s.items)
+        for (uint8_t k = r.u8(); r.ok && k > 0; --k) {
+            const auto rgb = r.rgb();
+            ExactInks::Cmyk cmyk{};
+            for (float& v : cmyk) v = std::clamp(r.f32(), 0.f, 1.f);
+            if (r.ok && std::ranges::all_of(cmyk, [](float v) { return std::isfinite(v); })) e.inks.add(rgb, cmyk);
+        }
     return s;
 }
 

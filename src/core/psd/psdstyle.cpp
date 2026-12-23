@@ -122,7 +122,7 @@ FillContent gradientFrom(const Descriptor& d, const CmykSpace* cmyk, bool* burst
             for (const Value& v : *l)
                 if (const Descriptor* s = v.desc())
                     if (const Descriptor* c = s->obj("Clr "))
-                        if (const auto rgb = colorFromDesc(*c, cmyk)) {
+                        if (const auto rgb = colorFromDesc(*c, cmyk, &f.inks)) {
                             f.stops.emplace_back(num(*s, "Lctn", 0) / 4096, *rgb);
                             f.midpoints.push_back(num(*s, "Mdpn", 50) / 100);
                         }
@@ -184,7 +184,7 @@ Descriptor gradientDesc(const FillContent& f)
     std::vector<Value> colors, opacities;
     for (size_t i = 0; i < f.stops.size(); ++i)
         colors.push_back(Value::obj(Descriptor("Clrt")
-                                        .with("Clr ", Value::obj(colorToDesc(f.stops[i].second)))
+                                        .with("Clr ", Value::obj(colorToDesc(f.stops[i].second, &f.inks)))
                                         .with("Type", Value::enumeration("Clry", "UsrS"))
                                         .with("Lctn", Value::integer(static_cast<int>(std::lround(f.stops[i].first * 4096))))
                                         .with("Mdpn", Value::integer(midpoint(f.midpoints, i)))));
@@ -352,7 +352,7 @@ std::optional<Rgb> legacyColor(int space, const std::array<uint16_t, 4>& c, cons
     }
 }
 
-std::optional<Rgb> colorFromDesc(const Descriptor& d, const CmykSpace* cmyk)
+std::optional<Rgb> colorFromDesc(const Descriptor& d, const CmykSpace* cmyk, ExactInks* inks)
 {
     const auto all = [&](std::initializer_list<const char*> keys) -> std::optional<std::array<float, 4>> {
         std::array<float, 4> out{};
@@ -367,7 +367,10 @@ std::optional<Rgb> colorFromDesc(const Descriptor& d, const CmykSpace* cmyk)
     if (d.classId == "CMYC") {
         const auto v = all({"Cyn ", "Mgnt", "Ylw ", "Blck"});
         if (!v) return std::nullopt;
-        return cmykToRgb({(*v)[0] / 100, (*v)[1] / 100, (*v)[2] / 100, (*v)[3] / 100}, cmyk);
+        const ExactInks::Cmyk k{(*v)[0] / 100, (*v)[1] / 100, (*v)[2] / 100, (*v)[3] / 100};
+        const Rgb shown = cmykToRgb(k, cmyk);
+        if (!inks || !std::ranges::all_of(k, [](float x) { return std::isfinite(x); })) return shown;
+        return inks->add(shown, {std::clamp(k[0], 0.f, 1.f), std::clamp(k[1], 0.f, 1.f), std::clamp(k[2], 0.f, 1.f), std::clamp(k[3], 0.f, 1.f)});
     }
     if (d.classId == "Grsc") {
         const auto v = all({"Gry "});
@@ -395,8 +398,12 @@ std::optional<Rgb> colorFromDesc(const Descriptor& d, const CmykSpace* cmyk)
     return Rgb{fromPsdComponent((*v)[0] / 255), fromPsdComponent((*v)[1] / 255), fromPsdComponent((*v)[2] / 255)};
 }
 
-Descriptor colorToDesc(const Rgb& c)
+Descriptor colorToDesc(const Rgb& c, const ExactInks* inks)
 {
+    if (const auto* k = inks ? inks->find(c) : nullptr) {
+        const auto ink = [&](size_t i) { return Value::dbl((*k)[i] * 100.f); };
+        return Descriptor("CMYC").with("Cyn ", ink(0)).with("Mgnt", ink(1)).with("Ylw ", ink(2)).with("Blck", ink(3));
+    }
     const auto v = [&](size_t i) { return Value::dbl(toPsdComponent(c[i]) * 255); };
     return Descriptor("RGBC").with("Rd  ", v(0)).with("Grn ", v(1)).with("Bl  ", v(2));
 }
@@ -422,9 +429,9 @@ std::optional<FillContent> fillFromDesc(std::string_view key, const Descriptor& 
 {
     if (key == "SoCo") {
         const Descriptor* color = d.obj("Clr ");
-        const auto rgb = color ? colorFromDesc(*color, c.cmyk.get()) : std::nullopt;
-        if (!rgb) return std::nullopt;
         FillContent f;
+        const auto rgb = color ? colorFromDesc(*color, c.cmyk.get(), &f.inks) : std::nullopt;
+        if (!rgb) return std::nullopt;
         f.color = *rgb;
         return f;
     }
@@ -473,7 +480,7 @@ std::pair<std::string, Descriptor> fillToDesc(const FillContent& f, Context& c)
 {
     Descriptor d;
     switch (f.kind) {
-    case FillContent::Kind::Solid: d.with("Clr ", Value::obj(colorToDesc(f.color))); return {"SoCo", d};
+    case FillContent::Kind::Solid: d.with("Clr ", Value::obj(colorToDesc(f.color, &f.inks))); return {"SoCo", d};
     case FillContent::Kind::Gradient:
         d.with("Angl", ang(f.angle)).with("Type", Value::enumeration("GrdT", gradientStyle(f.style))).with("Scl ", prc(f.scale * 100)).with("Grad", Value::obj(gradientDesc(f)));
         if (const float ratio = validGradientRatio(f.aspectRatio); ratio != 1) d.with("gradientAspectRatio", Value::dbl(ratio));
@@ -813,10 +820,10 @@ Value contourValue(const FxContour& c)
     return Value::obj(Descriptor("ShpC").with("Nm  ", Value::str(c.linear() ? "Linear" : c.name)).with("Crv ", Value::listOf(std::move(list))));
 }
 
-Rgb colorOf(const Descriptor& d, std::string_view key, const Context& c, Rgb fallback = {})
+Rgb colorOf(const Descriptor& d, std::string_view key, const Context& c, ExactInks& inks, Rgb fallback = {})
 {
     const Descriptor* x = d.obj(key);
-    return x ? colorFromDesc(*x, c.cmyk.get()).value_or(fallback) : fallback;
+    return x ? colorFromDesc(*x, c.cmyk.get(), &inks).value_or(fallback) : fallback;
 }
 
 BlendMode blendOf(const Descriptor& d, std::string_view key, BlendMode fallback)
@@ -874,7 +881,7 @@ std::optional<Effect> parseEffect(FxKind kind, const Descriptor& d, const Contex
     case FxKind::DropShadow:
     case FxKind::InnerShadow:
         common(BlendMode::Multiply, 0.75f);
-        e.color = colorOf(d, "Clr ", c);
+        e.color = colorOf(d, "Clr ", c, e.inks);
         light(120);
         e.distance = num(d, "Dstn", 5);
         e.spread = percent(d, "Ckmt", 0);
@@ -888,7 +895,7 @@ std::optional<Effect> parseEffect(FxKind kind, const Descriptor& d, const Contex
     case FxKind::InnerGlow:
         common(BlendMode::Screen, 0.75f);
         if (d.get("Grad")) gradient();
-        else e.color = colorOf(d, "Clr ", c);
+        else e.color = colorOf(d, "Clr ", c, e.inks);
         e.precise = d.enumValue("GlwT") == "PrBL";
         e.spread = percent(d, "Ckmt", 0);
         e.size = num(d, "blur", 5);
@@ -909,12 +916,12 @@ std::optional<Effect> parseEffect(FxKind kind, const Descriptor& d, const Contex
             e.fill = FxFill::Pattern;
             e.pattern = findPattern(d, c);
             e.patternScale = percent(d, "Scl ", 1);
-        } else e.color = colorOf(d, "Clr ", c);
+        } else e.color = colorOf(d, "Clr ", c, e.inks);
         break;
     }
     case FxKind::ColorOverlay:
         common(BlendMode::Normal, 1);
-        e.color = colorOf(d, "Clr ", c);
+        e.color = colorOf(d, "Clr ", c, e.inks);
         break;
     case FxKind::GradientOverlay:
         common(BlendMode::Normal, 1);
@@ -935,7 +942,7 @@ std::optional<Effect> parseEffect(FxKind kind, const Descriptor& d, const Contex
         break;
     case FxKind::Satin:
         common(BlendMode::Multiply, 0.5f);
-        e.color = colorOf(d, "Clr ", c);
+        e.color = colorOf(d, "Clr ", c, e.inks);
         e.angle = num(d, "lagl", 19);
         e.distance = num(d, "Dstn", 11);
         e.size = num(d, "blur", 14);
@@ -961,10 +968,10 @@ std::optional<Effect> parseEffect(FxKind kind, const Descriptor& d, const Contex
         e.glossAntiAlias = d.flag("antialiasGloss", false);
         e.blend = blendOf(d, "hglM", BlendMode::Screen);
         e.opacity = percent(d, "hglO", 0.75f);
-        e.color = colorOf(d, "hglC", c, {1, 1, 1});
+        e.color = colorOf(d, "hglC", c, e.inks, {1, 1, 1});
         e.shadowBlend = blendOf(d, "sdwM", BlendMode::Multiply);
         e.shadowOpacity = percent(d, "sdwO", 0.75f);
-        e.shadowColor = colorOf(d, "sdwC", c);
+        e.shadowColor = colorOf(d, "sdwC", c, e.inks);
         if ((e.bevelContour = d.flag("useShape", false))) {
             e.bevelContourCurve = contourFrom(d, "MpgS");
             e.bevelRange = percent(d, "Inpr", 0.5f);
@@ -1010,7 +1017,7 @@ Descriptor writeEffect(const Effect& e, Context& c)
     switch (e.kind) {
     case FxKind::DropShadow:
     case FxKind::InnerShadow:
-        d.with("Clr ", Value::obj(colorToDesc(e.color)))
+        d.with("Clr ", Value::obj(colorToDesc(e.color, &e.inks)))
             .with("uglg", Value::boolean(e.globalLight))
             .with("lagl", ang(e.angle))
             .with("Dstn", pxl(e.distance))
@@ -1024,7 +1031,7 @@ Descriptor writeEffect(const Effect& e, Context& c)
     case FxKind::OuterGlow:
     case FxKind::InnerGlow:
         if (e.fill == FxFill::Gradient) gradient();
-        else d.with("Clr ", Value::obj(colorToDesc(e.fill == FxFill::Color ? e.color : Rgb{1, 1, 1})));
+        else d.with("Clr ", Value::obj(colorToDesc(e.fill == FxFill::Color ? e.color : Rgb{1, 1, 1}, &e.inks)));
         d.with("GlwT", Value::enumeration("BETE", e.precise ? "PrBL" : "SfBL"))
             .with("Ckmt", pxl(e.spread * 100))
             .with("blur", pxl(e.size))
@@ -1044,9 +1051,9 @@ Descriptor writeEffect(const Effect& e, Context& c)
             gradient();
             d.with("Dthr", Value::boolean(e.gradient.dither));
         } else if (e.fill == FxFill::Pattern) d.with("Ptrn", Value::obj(patternDesc(e.pattern, c))).with("Scl ", prc(e.patternScale * 100));
-        else d.with("Clr ", Value::obj(colorToDesc(e.color)));
+        else d.with("Clr ", Value::obj(colorToDesc(e.color, &e.inks)));
         break;
-    case FxKind::ColorOverlay: d.with("Clr ", Value::obj(colorToDesc(e.color))); break;
+    case FxKind::ColorOverlay: d.with("Clr ", Value::obj(colorToDesc(e.color, &e.inks))); break;
     case FxKind::GradientOverlay:
         gradient();
         d.with("Dthr", Value::boolean(e.gradient.dither));
@@ -1056,7 +1063,7 @@ Descriptor writeEffect(const Effect& e, Context& c)
         placePattern(d, e.patternAngle, e.link, e.phaseX, e.phaseY);
         break;
     case FxKind::Satin:
-        d.with("Clr ", Value::obj(colorToDesc(e.color)))
+        d.with("Clr ", Value::obj(colorToDesc(e.color, &e.inks)))
             .with("AntA", Value::boolean(e.antiAlias))
             .with("Invr", Value::boolean(e.invert))
             .with("lagl", ang(e.angle))
@@ -1068,10 +1075,10 @@ Descriptor writeEffect(const Effect& e, Context& c)
         static constexpr const char* kStyles[] = {"OtrB", "InrB", "Embs", "PlEb", "strokeEmboss"};
         static constexpr const char* kTechniques[] = {"SfBL", "PrBL", "Slmt"};
         d.with("hglM", blendValue(e.blend))
-            .with("hglC", Value::obj(colorToDesc(e.color)))
+            .with("hglC", Value::obj(colorToDesc(e.color, &e.inks)))
             .with("hglO", prc(e.opacity * 100))
             .with("sdwM", blendValue(e.shadowBlend))
-            .with("sdwC", Value::obj(colorToDesc(e.shadowColor)))
+            .with("sdwC", Value::obj(colorToDesc(e.shadowColor, &e.inks)))
             .with("sdwO", prc(e.shadowOpacity * 100))
             .with("bvlT", Value::enumeration("bvlT", kTechniques[static_cast<size_t>(e.technique)]))
             .with("bvlS", Value::enumeration("BESl", kStyles[static_cast<size_t>(e.style)]))

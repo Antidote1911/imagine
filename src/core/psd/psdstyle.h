@@ -43,8 +43,9 @@ const char* methodCode(GradientMethod m);
 
 // Couleur d'une structure ancienne : espace (0 RVB, 1 TSL, 2 CMJN, 7 Lab, 8 gris) et quatre mots.
 std::optional<Rgb> legacyColor(int space, const std::array<uint16_t, 4>& c, const CmykSpace* cmyk);
-std::optional<Rgb> colorFromDesc(const Descriptor& d, const CmykSpace* cmyk);
-Descriptor colorToDesc(const Rgb& c);
+// inks : où garder les encres exactes d'une couleur CMJN ; à l'écriture, une couleur qui a les siennes les rend
+std::optional<Rgb> colorFromDesc(const Descriptor& d, const CmykSpace* cmyk, ExactInks* inks = nullptr);
+Descriptor colorToDesc(const Rgb& c, const ExactInks* inks = nullptr);
 
 // key : SoCo, GdFl ou PtFl
 std::optional<FillContent> fillFromDesc(std::string_view key, const Descriptor& d, const Context& c);

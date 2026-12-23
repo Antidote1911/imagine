@@ -335,8 +335,13 @@ std::vector<uint8_t> encodeStroke(const ShapeStroke& s)
     u32(o, static_cast<uint32_t>(s.dashes.size()));
     for (float d : s.dashes) f32(o, d);
     f32(o, s.dashOffset);
-    if (s.paint) {
-        const auto data = encodeFill(*s.paint);
+    // Les encres exactes de la couleur s'écrivent comme une peinture unie, que les anciens lecteurs acceptent
+    const auto* inks = s.paint ? nullptr : s.inks.find(s.color);
+    if (s.paint || inks) {
+        FillContent solid;
+        solid.color = s.color;
+        if (inks) solid.inks.add(s.color, *inks);
+        const auto data = encodeFill(s.paint ? *s.paint : solid);
         u32(o, static_cast<uint32_t>(data.size()));
         o.insert(o.end(), data.begin(), data.end());
     }
@@ -391,7 +396,8 @@ std::optional<ShapeStroke> decodeStroke(const uint8_t* p, size_t size)
         if (!ok || size_t(end - p) != length) return {};
         auto fill = decodeFill(p, length);
         if (!fill) return {};
-        s.paint = std::make_shared<const FillContent>(std::move(*fill));
+        if (fill->kind == FillContent::Kind::Solid) s.color = fill->color, s.inks = std::move(fill->inks);
+        else s.paint = std::make_shared<const FillContent>(std::move(*fill));
     }
     if (!ok) return std::nullopt;
     return s;

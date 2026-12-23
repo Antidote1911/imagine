@@ -2573,8 +2573,25 @@ void rasterizeShapeStroke(Layer& l)
     const std::vector<float> cov = l.pixels.color() ? strokeCoverage(vm->path, st, b) : strokeCoverage8(vm->path, st, b);
     StrokeRow brush(st, *vm, b, b);
     if (const std::shared_ptr<const DocumentColor> c = l.pixels.color()) {
-        const std::array<float, 3> v = documentRgb(c.get(), st.color);
         const Rect local = b.translated(-l.x, -l.y);
+        if (c->format.mode == ColorMode::Cmyk && !st.paint) {
+            // Une couleur unie se pose dans les encres, les siennes quand elle en a
+            const auto* held = st.inks.find(st.color);
+            const std::array<float, 4> ink = held ? *held : rgbToCmyk(st.color, c->cmyk.get());
+            std::vector<float> px(cov.size() * 5);
+            readNative(l.pixels, *c, local, px.data());
+            for (size_t i = 0; i < cov.size(); ++i) {
+                const float a = std::clamp(cov[i] * st.opacity, 0.f, 1.f);
+                if (a <= 0.f) continue;
+                float* p = px.data() + i * 5;
+                const float under = p[4] * (1 - a), all = a + under;
+                for (size_t k = 0; k < 4; ++k) p[k] = (ink[k] * a + p[k] * under) / all;
+                p[4] = all;
+            }
+            writeNative(l.pixels, *c, local, px.data());
+            return;
+        }
+        const std::array<float, 3> v = documentRgb(c.get(), st.color);
         std::vector<PxF> px(cov.size());
         readRgba(l.pixels, c.get(), local, px.front().data());
         const std::vector<PxF> before = px;

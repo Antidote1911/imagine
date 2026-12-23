@@ -2,12 +2,15 @@
 // pixels ; son contenu est calculé à la fusion, sur tout le document, puis dosé par son masque.
 #pragma once
 
+#include "exactinks.h"
 #include "gradientbake.h"
 #include "gradientpresets.h"
 
 #include "types.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -30,6 +33,7 @@ struct FillContent {
     Kind kind = Kind::Solid;
     std::array<float, 3> color{};                                     // couleur unie (0 à 1)
     std::vector<std::pair<float, std::array<float, 3>>> stops{};      // dégradé : arrêts de couleur
+    ExactInks inks{};                                                 // celles de color et des arrêts, quand ils en ont
     // Éditeur de dégradé : milieux, Lissage, Méthode (par défaut : Classique sans lissage, comme PhotoCraft)
     std::vector<float> midpoints{};
     // Arrêts de transparence (position, opacité de 0 à 1) et leurs milieux ; vide : opaque
@@ -68,6 +72,24 @@ float fillGradientPosition(const FillContent& f, Rect frame, float x, float y, b
 float fillDither(int x, int y);
 // Pixels prémultipliés opaques du remplissage sur une ligne du document (count pixels depuis x, y)
 void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, uint8_t* out);
+
+// Arrêts d'un dégradé Classique sans lissage, chaque milieu devenu un arrêt : l'interpolation reste celle des valeurs données
+template <class T> void splitMidpoints(std::vector<std::pair<float, T>>& stops, const std::vector<float>& midpoints)
+{
+    std::stable_sort(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<std::pair<float, T>> out;
+    for (size_t i = 0; i < stops.size(); ++i) {
+        if (const float m = i && i <= midpoints.size() ? std::clamp(midpoints[i - 1], 0.05f, 0.95f) : 0.5f; std::abs(m - 0.5f) >= 1e-6f) {
+            const auto& [p0, c0] = stops[i - 1];
+            const auto& [p1, c1] = stops[i];
+            T half{};
+            for (size_t k = 0; k < half.size(); ++k) half[k] = (c0[k] + c1[k]) / 2;
+            out.emplace_back(p0 + (p1 - p0) * m, half);
+        }
+        out.push_back(stops[i]);
+    }
+    stops = std::move(out);
+}
 
 std::vector<uint8_t> encodeFill(const FillContent& f);
 std::optional<FillContent> decodeFill(const uint8_t* data, size_t size);

@@ -259,7 +259,10 @@ std::vector<uint8_t> encodeFill(const FillContent& f)
     const bool pattern = f.kind == FillContent::Kind::Pattern;
     const float ratio = validGradientRatio(f.aspectRatio);
     const bool moved = f.kind == FillContent::Kind::Gradient && (f.offsetX != 0 || f.offsetY != 0 || ratio != 1);
-    if (!f.opacity.empty() || pattern || moved) {
+    // Des encres exactes viennent en dernier : tout ce qui les précède est alors écrit
+    const auto& inks = f.inks.all();
+    const bool gradient = f.kind == FillContent::Kind::Gradient, inked = !pattern && !inks.empty();
+    if (!f.opacity.empty() || pattern || moved || inked) {
         u32(o, static_cast<uint32_t>(f.opacity.size()));
         for (const auto& [t, a] : f.opacity) {
             f32(o, t);
@@ -278,9 +281,16 @@ std::vector<uint8_t> encodeFill(const FillContent& f)
         o.insert(o.end(), exact.begin(), exact.end());
     }
     // ou le centre du dégradé
-    if (moved) {
+    if (moved || (inked && gradient)) {
         for (float v : {f.offsetX, f.offsetY}) f32(o, v);
-        if (ratio != 1) f32(o, ratio);
+        if (ratio != 1 || inked) f32(o, ratio);
+    }
+    if (inked) {
+        u32(o, static_cast<uint32_t>(inks.size()));
+        for (const auto& [rgb, cmyk] : inks) {
+            for (float v : rgb) f32(o, v);
+            for (float v : cmyk) f32(o, v);
+        }
     }
     return o;
 }
@@ -382,6 +392,14 @@ std::optional<FillContent> decodeFill(const uint8_t* p, size_t size)
                     if (ok) c.offsetX = std::clamp(x, -100.0f, 100.0f), c.offsetY = std::clamp(y, -100.0f, 100.0f);
                     if (ok && end - p >= 4) c.aspectRatio = validGradientRatio(f());
                 }
+                if (ok && !pattern && end - p >= 4)
+                    for (uint32_t k = u(); ok && k > 0 && c.inks.all().size() < 4098; --k) {
+                        ExactInks::Rgb rgb{};
+                        ExactInks::Cmyk cmyk{};
+                        for (float& v : rgb) v = f();
+                        for (float& v : cmyk) v = std::clamp(f(), 0.0f, 1.0f);
+                        if (ok) c.inks.add(rgb, cmyk);
+                    }
                 if (ok && pattern && end - p >= 12) {
                     const float angle = f(), x = f(), y = f();
                     if (ok) {

@@ -18,26 +18,21 @@ uint8_t to8(float v) { return static_cast<uint8_t>(unit(v) * 255.f + 0.5f); }
 
 ColorMode modeOf(IccSpace s) { return s == IccSpace::Gray ? ColorMode::Grayscale : s == IccSpace::Cmyk ? ColorMode::Cmyk : s == IccSpace::Lab ? ColorMode::Lab : ColorMode::Rgb; }
 
-using ColorMap = std::function<Vec3(const Vec3&)>;
+// Une couleur d'un modèle à l'autre, encres exactes comprises : celles qu'elle a sont converties telles quelles, et un
+// document CMJN en donne à chacune (PhotoCraft convert_color)
+struct Converted {
+    Vec3 color{};
+    std::optional<ExactInks::Cmyk> inks;
+};
+using ColorMap = std::function<Converted(const Vec3&, const ExactInks::Cmyk* held)>;
 
-void mapFill(FillContent& f, const ColorMap& m)
+Converted convertInk(const Vec3& color, const ExactInks::Cmyk* held, const DocumentColor& from, const DocumentColor& to, const PixelMap& map)
 {
-    f.color = m(f.color);
-    for (auto& s : f.stops) s.second = m(s.second);
-}
-// La couleur d'un caractère : ses encres sont converties telles quelles, et gardées en CMJN (PhotoCraft convert_color)
-using TextMap = std::function<void(CharStyle&)>;
-void convertInk(CharStyle& c, const DocumentColor& from, const DocumentColor& to, const PixelMap& map)
-{
-    const auto* held = c.exactInks();
-    if (!held && to.format.mode != ColorMode::Cmyk) {
-        c.color = convertColor(c.color, from, to, map);
-        return;
-    }
+    if (!held && to.format.mode != ColorMode::Cmyk) return {convertColor(color, from, to, map), {}};
     float in[5] = {}, out[5] = {}; // quatre encres et l'opacité
     if (held && from.format.mode == ColorMode::Cmyk) std::copy(held->begin(), held->end(), in);
     else {
-        std::array<float, 4> v{c.color[0], c.color[1], c.color[2], 1.f};
+        std::array<float, 4> v{color[0], color[1], color[2], 1.f};
         if (linearLight(from.format))
             for (size_t i = 0; i < 3; ++i) v[i] = srgbToLinear(v[i]);
         pixelFromRgba(from.format, v, in, from.cmyk.get());
@@ -45,10 +40,26 @@ void convertInk(CharStyle& c, const DocumentColor& from, const DocumentColor& to
     map(in, out);
     out[to.format.colors()] = 1.f;
     const auto v = pixelToRgba(to.format, out, to.cmyk.get());
+    Converted c;
     for (size_t i = 0; i < 3; ++i) c.color[i] = unit(linearLight(to.format) ? linearToSrgb(unit(v[i])) : v[i]);
-    c.inks.reset();
-    if (to.format.mode == ColorMode::Cmyk) c.setInks({unit(out[0]), unit(out[1]), unit(out[2]), unit(out[3])});
+    if (to.format.mode == ColorMode::Cmyk) c.inks = {unit(out[0]), unit(out[1]), unit(out[2]), unit(out[3])};
+    return c;
 }
+// Des couleurs qui partagent leur liste d'encres : elle est refaite avec elles
+void mapInked(std::initializer_list<Vec3*> colors, std::vector<std::pair<float, Vec3>>* stops, ExactInks& inks, const ColorMap& m)
+{
+    ExactInks next;
+    const auto change = [&](Vec3& c) {
+        const Converted to = m(c, inks.find(c));
+        c = to.inks ? next.add(to.color, *to.inks) : to.color;
+    };
+    for (Vec3* c : colors) change(*c);
+    if (stops)
+        for (auto& s : *stops) change(s.second);
+    inks = std::move(next);
+}
+void mapFill(FillContent& f, const ColorMap& m) { mapInked({&f.color}, &f.stops, f.inks, m); }
+using TextMap = std::function<void(CharStyle&)>;
 void mapText(TextContent& t, const TextMap& m)
 {
     m(t);
@@ -61,7 +72,7 @@ void mapLayer(Layer& l, const ColorMap& m, const TextMap& text)
         mapFill(*f, m);
         l.fill = std::move(f);
     }
-    if (l.stroke) l.stroke->color = m(l.stroke->color);
+    if (l.stroke) mapInked({&l.stroke->color}, nullptr, l.stroke->inks, m);
     if (l.text) {
         auto t = std::make_shared<TextContent>(*l.text);
         mapText(*t, text);
@@ -70,8 +81,7 @@ void mapLayer(Layer& l, const ColorMap& m, const TextMap& text)
     if (l.style) {
         auto s = std::make_shared<LayerStyle>(*l.style);
         for (Effect& e : s->items) {
-            e.color = m(e.color);
-            e.shadowColor = m(e.shadowColor);
+            mapInked({&e.color, &e.shadowColor}, nullptr, e.inks, m);
             mapFill(e.gradient, m);
         }
         l.style = std::move(s);
@@ -80,8 +90,13 @@ void mapLayer(Layer& l, const ColorMap& m, const TextMap& text)
 void mapColors(Document& doc, const DocumentColor& to, const PixelMap& map)
 {
     const DocumentColor from = doc.color;
-    const ColorMap m = [&](const Vec3& c) { return convertColor(c, from, to, map); };
-    const TextMap text = [&](CharStyle& c) { convertInk(c, from, to, map); };
+    const ColorMap m = [&](const Vec3& c, const ExactInks::Cmyk* held) { return convertInk(c, held, from, to, map); };
+    const TextMap text = [&](CharStyle& c) {
+        const Converted k = m(c.color, c.exactInks());
+        c.color = k.color;
+        c.inks.reset();
+        if (k.inks) c.setInks(*k.inks);
+    };
     // Un plan de travail et un comptage ne gardent leurs valeurs au-delà du blanc que dans un document RVB 32 bits
     if (!linearLight(to.format) || to.format.mode != ColorMode::Rgb) {
         for (int i = 0; i < doc.layerCount(); ++i)
