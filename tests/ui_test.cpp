@@ -75589,7 +75589,7 @@ private slots:
     {
         QTemporaryDir dir;
         QCOMPARE(QProcess::execute(QStringLiteral(IMAGINE_CLI_DOCS), {dir.path()}), 0);
-        const QStringList subcommands{QStringLiteral("convert"), QStringLiteral("info"), QStringLiteral("run"), QStringLiteral("batch"), QStringLiteral("droplet"), QStringLiteral("commands")};
+        const QStringList subcommands{QStringLiteral("convert"), QStringLiteral("info"), QStringLiteral("run"), QStringLiteral("batch"), QStringLiteral("droplet"), QStringLiteral("commands"), QStringLiteral("serve"), QStringLiteral("mcp")};
         const QStringList shells{QStringLiteral("imagine-cli.bash"), QStringLiteral("_imagine-cli"), QStringLiteral("imagine-cli.fish"), QStringLiteral("imagine-cli.elv"), QStringLiteral("_imagine-cli.ps1")};
         QStringList expected = shells, written = QDir(dir.path()).entryList(QDir::Files);
         expected << QStringLiteral("imagine-cli.1");
