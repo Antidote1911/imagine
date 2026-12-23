@@ -27266,6 +27266,70 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Bouton « Créer un groupe » du panneau (PhotoCraft, layers_events.rs) : plusieurs calques choisis, ou Maj, s'associent ;
+    // un seul, un groupe vide au-dessus de lui, au-dessous avec Ctrl ; Alt ouvre la boîte (#14717)
+    void newGroupButtonGroupsSelection()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        img::Document& d = s->doc();
+        auto* button = w.findChild<LayersPanel*>()->findChild<QToolButton*>(QStringLiteral("newGroupButton"));
+        s->addLayer();
+        s->addLayer();
+        s->addLayer(); // 0 : l'arrière-plan ; 1, 2, 3
+        const auto click = [&](std::vector<int> picked, Qt::KeyboardModifiers mods = {}) {
+            s->setLayerSelection(picked, picked.back());
+            QApplication::processEvents();
+            QTest::mouseClick(button, Qt::LeftButton, mods);
+        };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        // Un calque : un groupe vide au-dessus de lui
+        click({2});
+        QVERIFY(d.layer(3).group && d.active() == 3 && d.subtreeStart(3) == 3);
+        s->undo();
+        // Maj : le calque entre dans le groupe
+        click({2}, Qt::ShiftModifier);
+        QVERIFY(d.layer(3).group && d.parentOf(2) == 3);
+        QCOMPARE(label(), QStringLiteral("Associer les calques"));
+        s->undo();
+        // Plusieurs calques : un groupe fermé qui les prend
+        click({1, 2});
+        QCOMPARE(d.layerCount(), 5);
+        QVERIFY(d.layer(3).group && d.parentOf(1) == 3 && d.parentOf(2) == 3 && !d.layer(3).expanded);
+        QCOMPARE(label(), QStringLiteral("Associer les calques"));
+        s->undo();
+        // Ctrl : un groupe vide sous le calque actif, même avec plusieurs calques ; jamais sous l'arrière-plan
+        click({3, 2}, Qt::ControlModifier);
+        QVERIFY(d.layer(2).group && d.active() == 2 && d.subtreeStart(2) == 2 && d.layer(2).depth == 0);
+        QCOMPARE(label(), QStringLiteral("Nouveau groupe"));
+        s->undo();
+        click({0}, Qt::ControlModifier);
+        QVERIFY(d.layer(0).background && d.layer(1).group);
+        s->undo();
+        // Alt : la boîte, d'après les calques sauf pour l'arrière-plan seul
+        const auto title = [&](std::vector<int> picked) {
+            QString seen;
+            s->setLayerSelection(picked, picked.back());
+            QApplication::processEvents();
+            QTimer::singleShot(0, &w, [&seen] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    seen = dlg->windowTitle();
+                    dlg->reject();
+                }
+            });
+            QTest::mouseClick(button, Qt::LeftButton, Qt::AltModifier);
+            return seen;
+        };
+        const QString fresh = title({0}), from = title({2});
+        QVERIFY2(!fresh.isEmpty() && !from.isEmpty() && fresh != from, qPrintable(fresh + QLatin1Char('/') + from));
+        QCOMPARE(title({1, 2}), from);
+        QCOMPARE(d.layerCount(), 4);
+        s->setUnsaved(false);
+    }
+
     // Calque › Nouveau et les boutons du panneau par mode, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028, #24475)
     void newLayerMenuByMode()
     {

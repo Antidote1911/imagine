@@ -197,7 +197,7 @@ public:
     // sans calque actif) ; il devient actif. Renvoie son index.
     int addLayer(std::string name, std::shared_ptr<const FilterLayer> filter = {});
     // Groupe vide au-dessus de la sélection, sans couper le masque d'écrêtage.
-    int addGroup(std::string name);
+    int addGroup(std::string name, bool below = false); // below : sous le calque actif, sauf l'arrière-plan
     // Calque › Style de calque › Créer un calque : chaque effet visible du calque i devient un calque de pixels
     // (« Ombre portée de Calque 1 »), avec le mode et l'opacité de l'effet. Ombre portée, lueur externe, contour
     // extérieur et biseaux externes passent sous le calque ; les autres au-dessus, écrêtés (règle de PhotoCraft).

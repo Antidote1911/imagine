@@ -324,7 +324,7 @@ public:
 
     // Groupes
     QString nextGroupName() const { return tr("Groupe %1").arg(groupCounter_ + 1); }
-    void newGroup(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100);
+    void newGroup(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool below = false);
     bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool fromLayers = false);
     bool ungroupLayers(); // groupe actif : dissous ; calque dans un groupe : il en sort
     enum class GroupScope { Single, All, Others };

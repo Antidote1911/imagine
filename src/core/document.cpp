@@ -468,13 +468,23 @@ bool Document::setClipped(int i, bool on)
     return true;
 }
 
-int Document::addGroup(std::string name)
+int Document::addGroup(std::string name, bool below)
 {
     Layer g;
     g.name = std::move(name);
     g.group = true;
     g.blend = BlendMode::PassThrough;
-    return insertNewLayer(std::move(g));
+    int at = activeOrNone();
+    for (int p = at; p >= 0; p = parentOf(p))
+        if (layers_[static_cast<size_t>(p)].frame) at = p; // l'image d'un cadre reste seule : sous le cadre
+    if (!below || at < 0 || layers_[static_cast<size_t>(at)].background) return insertNewLayer(std::move(g));
+    g.depth = depth(at);
+    at = subtreeStart(at);
+    clearSelected();
+    layers_.insert(layers_.begin() + at, std::move(g));
+    active_ = at;
+    settleClipped(at, {});
+    return at;
 }
 
 bool Document::removeLayer(int i)

@@ -1210,8 +1210,20 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     });
     connect(addGroup, &QToolButton::clicked, this, [this] {
         if (!session_) return;
-        session_->newGroup(session_->nextGroupName());
-        recorder::command("layer.new.group", {}, true);
+        // PhotoCraft (layers_events.rs) : plusieurs calques choisis, ou Maj, les associe ; sinon un groupe vide au-dessus du
+        // calque, au-dessous avec Ctrl. Alt ouvre la boîte : d'après des calques, aussi pour un seul (#14717), sauf
+        // l'arrière-plan et un plan de travail, qui n'entrent pas dans un groupe
+        const Qt::KeyboardModifiers mods = QGuiApplication::keyboardModifiers();
+        const img::Document& doc = session_->doc();
+        const img::Layer* active = doc.activeLayer();
+        const bool groups = active && ((mods & Qt::ShiftModifier) || doc.selectedLayers().size() > 1);
+        if (mods & Qt::AltModifier) emit newGroupDialog(groups || (active && !active->background && !active->artboard));
+        else if (groups && !(mods & Qt::ControlModifier)) {
+            if (session_->groupSelected(session_->nextGroupName())) recorder::command("layer.groupLayers");
+        } else {
+            session_->newGroup(session_->nextGroupName(), img::BlendMode::PassThrough, 100, mods & Qt::ControlModifier);
+            recorder::command("layer.new.group", {}, true);
+        }
     });
     connect(remove, &QToolButton::clicked, this, &LayersPanel::deleteTarget);
     connect(list_, &QListWidget::currentRowChanged, this, [this, layers](int row) {

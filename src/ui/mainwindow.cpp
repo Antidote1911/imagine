@@ -1302,6 +1302,9 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
     connect(layersPanel_, &LayersPanel::duplicateDialogRequested, this, [this] { duplicateLayerDialog(); });
     connect(layersPanel_, &LayersPanel::newLayerDialog, this, &MainWindow::newLayerDialog);
+    connect(layersPanel_, &LayersPanel::newGroupDialog, this, [this](bool fromLayers) {
+        commands_[fromLayers ? QStringLiteral("layer.new.groupFromLayers") : QStringLiteral("layer.new.group")]->trigger();
+    });
     connect(layersPanel_, &LayersPanel::isolationChanged, this, [this](bool on) {
         commands_[QStringLiteral("select.isolateLayers")]->setChecked(on);
     });

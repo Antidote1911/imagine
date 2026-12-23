@@ -1743,11 +1743,11 @@ void Session::mergeDown()
 
 // ---------------------------------------------------------------- groupes
 
-void Session::newGroup(const QString& name, img::BlendMode mode, int opacity)
+void Session::newGroup(const QString& name, img::BlendMode mode, int opacity, bool below)
 {
     beforeTargetChange();
     ++groupCounter_;
-    const int g = doc_.addGroup(name.toStdString());
+    const int g = doc_.addGroup(name.toStdString(), below);
     doc_.layer(g).blend = mode;
     doc_.layer(g).opacity = static_cast<uint8_t>(std::clamp(opacity, 0, 100) * 255 / 100);
     emit layersChanged();
