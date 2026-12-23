@@ -26,10 +26,11 @@ int makeFrame(Document& doc, Path outline, std::optional<ShapeStroke> stroke, st
 // d'échec.
 int frameFromLayers(Document& doc, std::string name, double w, double h);
 // Calque › Nouveau › Convertir en cadre : le calque de forme ou de texte i devient un cadre vide, de sa forme (un
-// texte : son rectangle) mise à w × h autour de son centre. -1 si ce n'est pas un calque de forme ou de texte.
-int convertToFrame(Document& doc, int i, std::string name, double w, double h);
+// texte : le contour de ses lettres, letters) mise à w × h autour de son centre. -1 si ce n'est pas un calque de forme ou de
+// texte, ou si son contour est vide.
+int convertToFrame(Document& doc, int i, std::string name, double w, double h, const Path& letters = {});
 // Largeur et hauteur du contour dont Convertir en cadre part ; nullopt s'il n'en a pas
-std::optional<std::array<double, 2>> convertSize(const Layer& layer);
+std::optional<std::array<double, 2>> convertSize(const Layer& layer, const Path& letters = {});
 // L'image du cadre frame (rang de son enfant), ou -1 s'il est vide
 int frameContent(const Document& doc, int frame);
 // Le cadre visible le plus haut sous le point, ou -1. Une portée positive inclut le voisinage

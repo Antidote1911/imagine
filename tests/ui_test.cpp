@@ -48884,6 +48884,20 @@ private slots:
         QVERIFY(panel->playSteps({converts[1]})); // la hauteur retenue vaut telle quelle
         QVERIFY(near(size(), 70.2, 30));
 
+        // Un texte : le cadre a le contour de ses lettres, creux compris
+        s->setActiveLayer(px);
+        img::TextContent word;
+        word.text = "OI";
+        word.size = 40;
+        word.m = {1, 0, 0, 1, 20, 60};
+        s->newTextLayer(word);
+        s->commitText(QStringLiteral("Texte"));
+        const img::Path letters = textOutline(*d.activeLayer()->text);
+        run("layer.frame.convert");
+        QVERIFY(d.activeLayer()->frame && !d.activeLayer()->text);
+        QCOMPARE(d.activeLayer()->vmask->path.subpaths.size(), size_t(3)); // le O et son creux, le I
+        QVERIFY(d.activeLayer()->vmask->path == letters);
+
         // Affichage › Afficher › Noms des plans de travail
         QAction* names = w.command(QStringLiteral("view.show.artboardNames"));
         QVERIFY(names->isCheckable() && names->isChecked());

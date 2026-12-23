@@ -2976,11 +2976,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
              if (!l || !(l->shape || l->text)) return;
-             const auto size = img::convertSize(*l);
+             const img::Path letters = l->text ? textOutline(*l->text) : img::Path{};
+             const auto size = img::convertSize(*l, letters);
              const auto c = askFrame(this, QString::fromStdString(l->name), size ? QSizeF((*size)[0], (*size)[1]) : QSizeF(100, 100), true);
              if (!c) return;
              const std::string name = c->name.toStdString();
-             s->editLayers([&](img::Document& doc) { return img::convertToFrame(doc, doc.active(), name, c->width, c->height) >= 0; },
+             s->editLayers([&](img::Document& doc) { return img::convertToFrame(doc, doc.active(), name, c->width, c->height, letters) >= 0; },
                            tr("Convertir en cadre"));
          }}},
         {QStringLiteral("layer.new.layerFromBackground"), {[this] {
