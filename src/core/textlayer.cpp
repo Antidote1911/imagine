@@ -1,4 +1,5 @@
 #include "textlayer.h"
+#include "textblock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -467,6 +468,31 @@ void putS(std::vector<uint8_t>& o, const std::string& s)
 
 } // namespace
 
+DynamicText DynamicText::normalized() const
+{
+    DynamicText d = of(layout);
+    if (layout != Layout::Block) {
+        d.position = position;
+        d.reverse = reverse;
+        return d;
+    }
+    if (std::isfinite(wordSpacing)) d.wordSpacing = std::clamp(wordSpacing, 0.0, kMaxWord);
+    if (std::isfinite(lineSpacing)) d.lineSpacing = std::clamp(lineSpacing, 0.0, kMaxLine);
+    return d;
+}
+
+bool TextContent::drawsBlock() const
+{
+    if (!dynamic || dynamic->layout != DynamicText::Layout::Block || !box || onPath() || text.empty() || text.size() > block::kMaxText) return false;
+    // Fins de paragraphe et retours dans un paragraphe
+    size_t lines = 1;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const std::string_view at = std::string_view(text).substr(i, 3);
+        lines += text[i] == '\n' || text[i] == '\v' || text[i] == '\f' || at == "\xE2\x80\xA8" || at == "\xE2\x80\xA9" || at.starts_with("\xC2\x85");
+    }
+    return lines <= block::kMaxLines;
+}
+
 std::vector<uint8_t> encodeText(const TextContent& t)
 {
     std::vector<uint8_t> o;
@@ -575,6 +601,14 @@ std::vector<uint8_t> encodeText(const TextContent& t)
                 o.push_back(k.smooth ? 1 : 0);
             }
         }
+    }
+    // Texte dynamique : sa présence au bout suffit, les anciens lecteurs l'ignorent
+    if (t.dynamic) {
+        o.push_back(static_cast<uint8_t>(t.dynamic->layout));
+        o.push_back(static_cast<uint8_t>(t.dynamic->position));
+        o.push_back(t.dynamic->reverse ? 1 : 0);
+        putD(o, t.dynamic->wordSpacing);
+        putD(o, t.dynamic->lineSpacing);
     }
     return o;
 }
@@ -775,6 +809,16 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         }
         if (s.area != t.box) return std::nullopt;
         t.shape = std::move(s);
+    }
+    if (ok && end - p >= 19) {
+        DynamicText d;
+        const uint8_t layout = u8(), position = u8();
+        d.reverse = u8() != 0;
+        d.wordSpacing = f64();
+        d.lineSpacing = f64();
+        d.layout = static_cast<DynamicText::Layout>(layout);
+        d.position = static_cast<DynamicText::Position>(position);
+        if (layout <= static_cast<uint8_t>(DynamicText::Layout::Bow) && position <= static_cast<uint8_t>(DynamicText::Position::Below)) t.dynamic = d;
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

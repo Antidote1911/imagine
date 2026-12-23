@@ -14,8 +14,10 @@
 
 #include "core/adjust.h"
 #include "core/geometry.h"
+#include "core/textlayer.h"
 
 class QAction;
+class QCheckBox;
 class QDoubleSpinBox;
 class AdjustDialog;
 class QLabel;
@@ -33,6 +35,7 @@ public:
     using CommandLookup = std::function<QAction*(const QString&)>;
     explicit PropertiesPanel(CommandLookup commands, ToolState* tools, QWidget* parent = nullptr);
     void refreshText(bool editing);
+    void setDynamicText(const img::TextContent* t, bool enabled); // section Texte dynamique ; nul sans texte
     img::Resample interpolation = img::Resample::BicubicAutomatic; // Préférences › Général › Interpolation de l'image, pour L et H
     void setRulerUnit(int unit);
     void setSession(Session* s, std::vector<int> components = {}); // et rafraîchit
@@ -57,6 +60,8 @@ public:
 
 signals:
     void textChanged();
+    void dynamicTextSwitched(bool on);
+    void dynamicSpacingChanged(bool words, double value); // fraction : 1 = 100 %
     void familyHovered(const QString& family);
     void orientationRequested();
     void rulerUnitRequested(int unit);
@@ -98,6 +103,12 @@ private:
 
     CommandLookup commands_;
     ToolState* tools_;
+    std::optional<img::DynamicText> dynamic_; // montré par la section Texte dynamique
+    bool dynamicEnabled_ = false;
+    void showDynamicText();
+    QCheckBox* dynamicFit_ = nullptr;
+    QWidget* dynamicSpacing_ = nullptr;
+    QDoubleSpinBox* dynamicFields_[2] = {}; // mots, lignes
     CharacterPanel* character_ = nullptr;
     ParagraphPanel* paragraph_ = nullptr;
     bool textEditing_ = false;

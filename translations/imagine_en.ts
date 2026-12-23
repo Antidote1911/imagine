@@ -14962,6 +14962,30 @@ Do you want to continue?</translation>
         <source>Journal de l&apos;historique (%1) : %2</source>
         <translation>History Log (%1): %2</translation>
     </message>
+    <message>
+        <source>Texte dynamique</source>
+        <translation>Dynamic Text</translation>
+    </message>
+    <message>
+        <source>Texte dynamique : ajuster chaque ligne à la largeur de son cadre</source>
+        <translation>Dynamic Text: fit each line of text to the width of its box</translation>
+    </message>
+    <message>
+        <source>Convertir en texte dynamique (Bloc)</source>
+        <translation>Convert to Dynamic Text Block</translation>
+    </message>
+    <message>
+        <source>Désactiver le texte dynamique</source>
+        <translation>Turn Off Dynamic Text</translation>
+    </message>
+    <message>
+        <source>Espacement des mots du texte dynamique</source>
+        <translation>Set Dynamic Text Word Spacing</translation>
+    </message>
+    <message>
+        <source>Interligne du texte dynamique</source>
+        <translation>Set Dynamic Text Line Spacing</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -20602,6 +20626,22 @@ Do you want to continue?</translation>
     <message>
         <source>Libérer le texte du tracé</source>
         <translation>Release Type from Path</translation>
+    </message>
+    <message>
+        <source>Texte dynamique</source>
+        <translation>Dynamic Text</translation>
+    </message>
+    <message>
+        <source>Ajustement dynamique</source>
+        <translation>Dynamic fit</translation>
+    </message>
+    <message>
+        <source>Espacement des mots</source>
+        <translation>Word spacing</translation>
+    </message>
+    <message>
+        <source>Interligne</source>
+        <translation>Line spacing</translation>
     </message>
 </context>
 <context>
@@ -32235,6 +32275,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>dégradé de bruit montré du noir au blanc ; il est enregistré tel quel tant que le remplissage ne change pas</source>
         <translation>noise gradient shown from black to white; it is saved unchanged as long as the fill is not edited</translation>
+    </message>
+    <message>
+        <source>disposition du texte dynamique conservée, mais pas composée ; le fichier n&apos;a pas ses pixels, le texte est dessiné comme un texte ordinaire</source>
+        <translation>Dynamic Text layout kept, but not laid out; the file does not have its pixels, so the text is drawn as ordinary type</translation>
+    </message>
+    <message>
+        <source>disposition du texte dynamique conservée, mais pas composée ; le texte montre les pixels du fichier jusqu&apos;à sa modification</source>
+        <translation>Dynamic Text layout kept, but not laid out; the type shows the file&apos;s pixels until it is edited</translation>
     </message>
 </context>
 <context>

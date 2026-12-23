@@ -64,6 +64,8 @@ struct TextLayoutInfo {
     QRectF bounds; // encre approchée de tout le texte
     bool vertical = false;
     std::vector<std::unique_ptr<QTextLayout>> layouts;
+    std::vector<int> layoutStarts; // place de chacun dans le texte
+    bool fitted = false;           // disposition Bloc : chaque ligne a ses propres corps
     QString text;
     QFont font; // celle du premier caractère
     // Plages de même style, dans l'ordre ; shift : leur décalage vertical quand il n'est pas celui de tout le texte
@@ -104,6 +106,12 @@ int nextCharacter(const QString& s, int i);
 int previousCharacter(const QString& s, int i);
 std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInfo& info);
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t);
+// Texte dynamique, disposition Bloc : la place que prennent les lignes en travers (hauteur, ou largeur en vertical) avec les
+// intervalles de dynamic, quand elles gardent leurs mots et remplissent le cadre ; rien pour un texte ordinaire
+std::optional<double> blockExtent(const img::TextContent& t, const img::DynamicText& dynamic);
+// Texte › Convertir en texte dynamique › Bloc (un texte de point reçoit un cadre) ; ses intervalles, le cadre suivant le bloc
+img::TextContent toDynamicBlock(const img::TextContent& t);
+img::TextContent withDynamicSpacing(const img::TextContent& t, const img::DynamicText& next);
 // Les lignes affichées du texte et le début de leur ligne de base dans le document (Copier le SVG)
 std::vector<img::SvgTextLine> textLines(const img::TextContent& t);
 // Point d'insertion avant le caractère index : son segment (haut et bas en horizontal, gauche et droite en vertical)

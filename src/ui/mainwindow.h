@@ -359,6 +359,12 @@ private:
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     enum class TextConversion { Point, Paragraph, Toggle };
     void convertText(TextConversion conversion);
+    int dynamicTextLayer() const; // le calque que visent les commandes du texte dynamique, -1 sans un seul calque modifiable
+    void switchDynamicText(bool on);
+    void setDynamicSpacing(bool words, double value); // fraction
+    void changeDynamicText(const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label);
+    void syncDynamicText();
+    QAction* dynamicText_ = nullptr; // bascule Texte dynamique : barre d'options et barre des tâches
     // Les calques que visent les commandes de conversion du menu Texte : les calques de texte choisis ou, depuis le menu
     // du clic droit, le seul calque cliqué (PhotoCraft #27881)
     std::vector<int> textCommandLayers() const;

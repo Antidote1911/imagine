@@ -102,6 +102,7 @@
 #include "core/layersvg.h"
 #include "core/toolbarpreset.h"
 #include "core/path.h"
+#include "core/textblock.h"
 #include "core/textpath.h"
 #include "core/shapes.h"
 #include "core/pathcorners.h"
@@ -25767,6 +25768,187 @@ static void testPsdTextPaths()
     CHECK(saved && saved->box && !saved->shape && std::abs(saved->boxW - 200) < 0.01);
 }
 
+// Texte dynamique (PhotoCraft #16203, #17426) : modèle, clés du PSD et choix des lignes
+static void testDynamicText()
+{
+    using namespace img;
+    using Layout = DynamicText::Layout;
+    using Position = DynamicText::Position;
+    {
+        TextContent t;
+        t.text = "Dynamic text";
+        const std::vector<uint8_t> plain = encodeText(t);
+        for (const DynamicText& d : {DynamicText{.wordSpacing = 1.5, .lineSpacing = 0.5}, DynamicText{.layout = Layout::Bow, .position = Position::Centered, .reverse = true}}) {
+            t.dynamic = d;
+            const auto raw = encodeText(t);
+            const auto back = decodeText(raw.data(), raw.size());
+            CHECK(back && *back == t);
+        }
+        t.dynamic.reset();
+        CHECK(encodeText(t) == plain && !decodeText(plain.data(), plain.size())->dynamic); // un ancien fichier
+        CHECK(DynamicText::of(Layout::Bow).position == Position::Below && DynamicText::of(Layout::Arch).position == Position::Above);
+        const DynamicText wild = DynamicText{.wordSpacing = 9, .lineSpacing = -1, .reverse = true}.normalized();
+        CHECK(wild == (DynamicText{.wordSpacing = 3, .lineSpacing = 0}));
+        CHECK((DynamicText{.wordSpacing = std::nan("")}.normalized() == DynamicText{}));
+        // Bloc : dans un cadre, sans être démesuré
+        t.dynamic = DynamicText{};
+        CHECK(!t.drawsBlock());
+        t.box = true;
+        CHECK(t.drawsBlock());
+        t.dynamic->layout = Layout::Circle;
+        CHECK(!t.drawsBlock());
+        t.dynamic = DynamicText{};
+        t.text = std::string(1023, '\n');
+        CHECK(t.drawsBlock());
+        t.text += "\xE2\x80\xA8";
+        CHECK(!t.drawsBlock());
+        t.text.assign(32 * 1024 + 1, 'a');
+        CHECK(!t.drawsBlock());
+    }
+
+    // Le PSD : les clés que Photoshop écrit
+    using psd::Value;
+    using Keys = std::vector<std::pair<std::string, Value>>;
+    const auto choice = [](const char* key, const char* value) { return std::pair<std::string, Value>(key, Value::enumeration(key, value)); };
+    const auto block = [&](double line, double word) {
+        return Keys{choice("textDynamicConvert", "textDynamicToBlockType"), {"textDynamicLineGap", Value::dbl(line)}, {"textDynamicWordGapV2", Value::dbl(word)},
+                    {"textDynamicMagicPath", Value::boolean(true)}};
+    };
+    const auto onPath = [&](const char* convert, const char* alignment, const char* direction, const char* to, double end) {
+        return Keys{choice("textDynamicConvert", convert), choice("textDynamicPathAlignment", alignment), choice("textDynamicPathDirection", direction),
+                    choice("textDynamicPathAlignTo", to), {"textDynamicPathStartOffset", Value::dbl(0)}, {"textDynamicPathEndOffset", Value::dbl(end)},
+                    {"textDynamicMagicPath", Value::boolean(true)}};
+    };
+    const char *top = "textDynamicPathAlignmentHorizontalOrCenter", *center = "textDynamicPathAlignmentEmboxCenter", *cap = "textDynamicPathAlignmentCapHeight";
+    const Keys off{{"textDynamicMagicPath", Value::boolean(false)}};
+    const auto descriptor = [](const Document& d, std::vector<uint8_t>* head = nullptr, std::vector<uint8_t>* tail = nullptr) {
+        const psd::Block* b = psd::findBlock(d.layer(0).psd->blocks, "TySh");
+        const psd::Bytes data(b->data->begin(), b->data->end());
+        psd::Reader r(psd::View(data).subspan(52)); // version, matrice, version du texte
+        const psd::Descriptor text = psd::readVersioned(r);
+        if (head) head->assign(data.begin(), data.begin() + 52);
+        if (tail) tail->assign(data.end() - static_cast<ptrdiff_t>(r.remaining()), data.end());
+        return text;
+    };
+    const auto summary = [](const Keys& keys) {
+        std::string out;
+        for (const auto& [k, v] : keys)
+            if (k.starts_with("textDynamic")) out += k + "=" + (v.type == Value::Type::Enum ? v.id : std::to_string(v.number)) + ";";
+        return out;
+    };
+    const auto written = [&](const Document& d) { return summary(descriptor(d).items); };
+    const auto make = [](std::optional<DynamicText> dynamic, bool box = true) {
+        Document d(200, 200);
+        d.addLayer("Texte");
+        TextContent t;
+        t.text = "Dynamic type";
+        t.box = box;
+        t.boxW = 100;
+        t.boxH = 60;
+        t.m = {1, 0, 0, 1, 20, 30};
+        t.dynamic = dynamic;
+        d.layer(0).text = std::make_shared<const TextContent>(t);
+        return d;
+    };
+    const Document ordinary = openPsd(savePsd(make({})));
+    // Un fichier qui a ces clés, relu ; expected : ce qu'il dit
+    const auto fileWith = [&](const Keys& keys, std::optional<DynamicText> expected) {
+        Document d = ordinary;
+        std::vector<uint8_t> head, tail;
+        psd::Descriptor text = descriptor(d, &head, &tail);
+        std::erase_if(text.items, [](const auto& i) { return i.first.starts_with("textDynamic"); });
+        text.items.insert(text.items.end(), keys.begin(), keys.end());
+        psd::Writer w;
+        psd::writeVersioned(w, text);
+        head.insert(head.end(), w.out.begin(), w.out.end());
+        head.insert(head.end(), tail.begin(), tail.end());
+        auto raw = std::make_shared<std::remove_cvref_t<decltype(*d.layer(0).psd)>>(*d.layer(0).psd);
+        for (psd::Block& b : raw->blocks)
+            if (b.key == "TySh") b.data = psd::share(psd::Bytes(head.begin(), head.end()));
+        d.layer(0).psd = raw;
+        TextContent t = *d.layer(0).text;
+        t.dynamic = expected;
+        d.layer(0).text = std::make_shared<const TextContent>(t);
+        return d;
+    };
+    const auto change = [](Document d, std::optional<DynamicText> dynamic) {
+        TextContent t = *d.layer(0).text;
+        t.dynamic = dynamic;
+        d.layer(0).text = std::make_shared<const TextContent>(t);
+        return openPsd(savePsd(d));
+    };
+    CHECK(written(ordinary).empty());
+    const auto on = [](Layout l, Position p, bool reverse = false) { return DynamicText{.layout = l, .position = p, .reverse = reverse}; };
+    const std::vector<std::pair<Keys, std::optional<DynamicText>>> measured{
+        {block(0.25, 1), DynamicText{}},
+        {block(0.25, 0.37), DynamicText{.wordSpacing = 0.37}},
+        {onPath("textDynamicToCircle", top, "Clockwise", "Top", 3.94), on(Layout::Circle, Position::Above)},
+        {onPath("textDynamicToCircle", center, "Clockwise", "Center", 3.94), on(Layout::Circle, Position::Centered)},
+        {onPath("textDynamicToCircle", cap, "Clockwise", "Bottom", 3.94), on(Layout::Circle, Position::Below)},
+        {onPath("textDynamicToCircle", top, "CounterClockwise", "Top", 3.94), on(Layout::Circle, Position::Above, true)},
+        {onPath("textDynamicToSemiCircleUp", top, "Clockwise", "Top", 2), on(Layout::Arch, Position::Above)},
+        {onPath("textDynamicToSemiCircleDown", cap, "Clockwise", "Bottom", 2), on(Layout::Bow, Position::Below)},
+        {off, std::nullopt},
+        // Mal formées : un texte ordinaire, dont les clés restent
+        {onPath("textDynamicToCircle", top, "Clockwise", "Bottom", 3.94), std::nullopt},
+        {onPath("textDynamicToCircle", top, "Sideways", "Top", 3.94), std::nullopt},
+        {block(2.5, 1), std::nullopt},
+        {block(0.25, -0.1), std::nullopt},
+    };
+    for (const auto& [keys, dynamic] : measured) {
+        const Document read = openPsd(savePsd(fileWith(keys, dynamic)));
+        CHECK(read.layer(0).text && read.layer(0).text->dynamic == dynamic && written(read) == summary(keys));
+        if (!dynamic) continue;
+        CHECK(written(change(ordinary, dynamic)) == summary(keys) && written(openPsd(savePsd(make(dynamic)))) == summary(keys));
+        const Document plain = change(read, std::nullopt);
+        CHECK(!plain.layer(0).text->dynamic && written(plain) == summary(off));
+    }
+    // Un intervalle négatif s'ouvre à 0 et reste dans le fichier, sauf si l'interligne change
+    const Document negative = openPsd(savePsd(fileWith(block(-0.25, 1), DynamicText{.lineSpacing = 0})));
+    CHECK(negative.layer(0).text->dynamic == (DynamicText{.lineSpacing = 0}) && written(negative) == summary(block(-0.25, 1)));
+    CHECK(written(change(negative, DynamicText{.wordSpacing = 2, .lineSpacing = 0})) == summary(block(-0.25, 2)));
+    CHECK(written(change(negative, DynamicText{.lineSpacing = 0.5})) == summary(block(0.5, 1)));
+    // Les décalages du fichier restent avec la même disposition
+    Keys odd = onPath("textDynamicToCircle", top, "Clockwise", "Top", 3);
+    odd[4].second = Value::dbl(0.5);
+    const Document circle = openPsd(savePsd(fileWith(odd, on(Layout::Circle, Position::Above))));
+    odd[2] = choice("textDynamicPathDirection", "CounterClockwise");
+    CHECK(written(change(circle, on(Layout::Circle, Position::Above, true))) == summary(odd));
+    CHECK(written(change(circle, DynamicText{})) == summary(block(0.25, 1)));
+    // Une disposition qui n'est pas composée le dit à l'ouverture
+    for (const auto& [dynamic, box, warns] : {std::tuple{on(Layout::Arch, Position::Above), true, true}, std::tuple{DynamicText{}, false, true}, std::tuple{DynamicText{}, true, false}}) {
+        std::vector<std::string> notes;
+        openPsd(savePsd(make(dynamic, box)), &notes);
+        CHECK(anyWarning(notes, {"texte dynamique"}) == warns);
+    }
+
+    // Le choix des lignes, sans police : vingt mots égaux dans des cadres de plus en plus hauts
+    {
+        block::Text t;
+        t.paragraphs.push_back({});
+        block::Segment s;
+        for (int i = 0; i < 20; ++i) s.words.push_back({i * 5, i ? 5. : 0., 40, {10, 0, 3, 14}, 12});
+        s.end = 99;
+        s.first = true;
+        t.segments.push_back(s);
+        size_t before = 0;
+        for (const block::Frame& f : {block::Frame{0, 0, 800, 20}, block::Frame{0, 0, 400, 100}, block::Frame{0, 0, 200, 400}}) {
+            const auto rows = t.chooseRows(f);
+            CHECK(rows.size() > before && rows.front().first == 0 && rows.back().end == 20);
+            for (size_t i = 1; i < rows.size(); ++i) CHECK(rows[i].first == rows[i - 1].end);
+            before = rows.size();
+        }
+        CHECK(t.chooseRows({0, 0, 800, 20}).size() == 1);
+        // Une ligne remplit sa place, moins les retraits
+        t.paragraphs[0].style.indentLeft = 30;
+        t.paragraphs[0].style.indentFirst = 15;
+        t.paragraphs[0].style.indentRight = 20;
+        const block::Frame f{10, 0, 300, 100};
+        CHECK(t.span({0, 0, 5}, f) == std::pair(55., 235.) && t.span({0, 5, 9}, f) == std::pair(40., 250.));
+        CHECK(std::abs(t.scale({0, 5, 9}, 125, f) - 2) < 1e-9 && t.scale({0, 5, 5}, 125, f) == 1);
+    }
+}
+
 // tests/fixtures/psd : fichiers écrits par PhotoCraft (photocraft-io), relus puis réécrits
 static void testPsdFixtures()
 {
@@ -34810,6 +34992,7 @@ int main()
     testJoinedSubpaths();
     testTextPaths();
     testTextLayers();
+    testDynamicText();
     testTextNamesAndScale();
     testTextRanges();
     testObjectSelection();

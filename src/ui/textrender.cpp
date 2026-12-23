@@ -4,6 +4,7 @@
 #include "core/nativepixels.h"
 #include "core/paintnative.h"
 #include "core/parallel.h"
+#include "core/textblock.h"
 #include "core/warp.h"
 
 #include <QFontDatabase>
@@ -300,7 +301,8 @@ const TextLayoutInfo::Span& TextLayoutInfo::spanAt(int index) const
 
 double TextLayoutInfo::shiftOver(int from, int to) const
 {
-    if (from >= to) return spanAt(std::max(0, from - 1)).shift;
+    // Au début d'une ligne ajustée, le caractère d'avant est à l'échelle d'une autre : le premier de la ligne compte
+    if (from >= to) return spanAt(fitted && std::ranges::any_of(lines, [from](const Line& l) { return l.start == from; }) ? from : std::max(0, from - 1)).shift;
     const double shift = spanAt(from).shift;
     for (const Span& s : spans)
         if (s.start > from && s.start < to && s.shift != shift) return 0;
@@ -656,7 +658,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
+// Un texte ordinaire ; markers : les marqueurs de liste, par paragraphe
+static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, const std::vector<std::string>& markers)
 {
     auto info = std::make_unique<TextLayoutInfo>();
     info->text = QString::fromStdString(t.text);
@@ -701,7 +704,6 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
     std::optional<size_t> areaShown; // la forme est pleine après ces lignes
     // Le marqueur et son espace tabulaire insécable prennent leur place avant la coupure de la première ligne.
     // Les indices de Qt, de la sélection et des styles restent ceux du texte saisi.
-    const auto markers = t.listMarkers();
     struct Marker {
         std::shared_ptr<TextLayoutInfo> layout;
         double gap = 0, advance = 0;
@@ -715,7 +717,7 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
         item.vertical = t.vertical;
         item.m = t.m;
         item.fractionalWidths = t.fractionalWidths;
-        auto layout = layoutText(item);
+        auto layout = layoutLines(item, {});
         const auto& c = layout->lines.front().carets;
         const QFontMetricsF fm(layout->font, device72());
         const double gap = t.vertical ? fm.height() : fm.horizontalAdvance(QChar(0x2007));
@@ -877,6 +879,7 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 info->lines.push_back(std::move(l));
             }
             info->layouts.push_back(std::move(layout));
+            info->layoutStarts.push_back(offset);
             offset += static_cast<int>(para.size()) + 1;
             baseline += ps.spaceAfter; // espace après
         }
@@ -1147,7 +1150,12 @@ int hitText(const TextLayoutInfo& info, QPointF p)
     const TextLayoutInfo::Line* best = nullptr;
     double bestD = 1e300, bestSide = 1e300;
     for (const auto& l : info.lines) {
-        const double d = info.vertical ? std::abs(p.x() - l.base) : std::abs(p.y() - (l.base - (l.ascent - l.descent) / 2));
+        double d = info.vertical ? std::abs(p.x() - l.base) : std::abs(p.y() - (l.base - (l.ascent - l.descent) / 2));
+        if (info.fitted) {
+            // Une grande ligne descend dans la petite d'en dessous : là où les deux sont, la plus proche pour sa hauteur
+            const double height = std::max(1e-3, l.ascent + l.descent);
+            d = 1000 * std::max(0.0, d - height / 2) + d / height;
+        }
         const auto [lo, hi] = std::minmax_element(l.carets.begin(), l.carets.end());
         const double side = lo == l.carets.end() ? 0 : std::max({0.0, *lo - along, along - *hi});
         if (d < bestD - 1e-6 || (best && l.base == best->base && d < bestD + 1e-6 && side < bestSide)) {
@@ -1225,8 +1233,9 @@ bool bitmapFont(const QRawFont& font)
 void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const QRawFont&, quint32, QPointF, const QString&, const Span&)>& fn)
 {
     const double lastBase = info.shownLines > 0 ? info.lines[static_cast<size_t>(info.shownLines - 1)].base : -1e300;
-    int offset = 0;
-    for (const auto& layout : info.layouts) {
+    for (size_t n = 0; n < info.layouts.size(); ++n) {
+        const auto& layout = info.layouts[n];
+        const int offset = info.layoutStarts[n];
         for (const QGlyphRun& raw : layout->glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes)) {
             const auto run = positionedRun(info, raw, offset);
             const QRawFont font = run.rawFont();
@@ -1241,7 +1250,6 @@ void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const 
                     fn(font, glyphs[g], positions[g] - QPointF(0, span.shift), layout->text().mid(i, nextCharacter(layout->text(), i) - i), span);
             }
         }
-        offset += static_cast<int>(layout->text().size()) + 1;
     }
 }
 
@@ -1551,6 +1559,477 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
         painter.restore();
     }
     forEachDecoration(info, [&](const QPainterPath& p, const Span& s) { painter.fillPath(p, colorOf(s.style)); }, false);
+}
+
+namespace {
+
+namespace blk = img::block;
+
+// Une espace où une ligne peut se couper ; une insécable reste dans son mot
+bool breakingSpace(QChar c) { return c.isSpace() && c != QChar(0xA0) && c != QChar(0x2007) && c != QChar(0x202F); }
+
+// Fin de ligne dans un paragraphe : le retour forcé et ceux d'Unicode
+bool hardBreak(QChar c) { return c == kForcedBreak || c == QChar(0x2029) || c == QChar(0x0B) || c == QChar(0x0C) || c == QChar(0x85); }
+
+char32_t codeAt(const QString& s, qsizetype i)
+{
+    if (i > 0 && s[i].isLowSurrogate() && s[i - 1].isHighSurrogate()) return QChar::surrogateToUcs4(s[i - 1], s[i]);
+    return i + 1 < s.size() && s[i].isHighSurrogate() ? QChar::surrogateToUcs4(s[i], s[i + 1]) : s[i].unicode();
+}
+
+// Idéogrammes et kanas (sans les petits), et pictogrammes : une ligne se coupe avant et après
+bool ideographic(char32_t c)
+{
+    if ((c >= 0x1F000 && c <= 0x1FAFF && !(c >= 0x1F1E6 && c <= 0x1F1FF) && !(c >= 0x1F3FB && c <= 0x1F3FF)) || (c >= 0x20000 && c <= 0x3FFFD)) return true;
+    static const QString small = QStringLiteral("ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶーゝゞヽヾ々〻");
+    if (c > 0xFFFF || small.contains(QChar(static_cast<char16_t>(c)))) return false;
+    if (!QChar::isLetter(c)) return false;
+    const QChar::Script s = QChar::script(c);
+    return s == QChar::Script_Han || s == QChar::Script_Hiragana || s == QChar::Script_Katakana || s == QChar::Script_Yi || s == QChar::Script_Bopomofo;
+}
+
+// Petits kanas et ponctuations fermantes, après lesquels une ligne se coupe devant une lettre, un chiffre ou une ouverture
+bool closesIdeographs(char32_t c)
+{
+    static const QString marks = QStringLiteral("ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶーゝゞヽヾ々〻、。，．・：；！？」』】〕〉》｝］）}");
+    return c <= 0xFFFF && marks.contains(QChar(static_cast<char16_t>(c)));
+}
+
+// La place d'un caractère d'une ligne : son bord de gauche (le haut dans une colonne) et son avance
+struct Place {
+    int start = 0, end = 0; // dans le texte
+    double x = 0, advance = 0;
+    bool reversed = false;  // de droite à gauche
+};
+
+std::vector<Place> placesOf(const TextLayoutInfo& info, const TextLayoutInfo::Line& line)
+{
+    std::vector<Place> out;
+    QTextBoundaryFinder cut(QTextBoundaryFinder::Grapheme, info.text);
+    for (int i = line.start; i < line.end;) {
+        cut.setPosition(i);
+        int next = static_cast<int>(cut.toNextBoundary());
+        if (next <= i || next > line.end) next = line.end;
+        const double a = line.carets[static_cast<size_t>(i - line.start)];
+        double b = line.carets[static_cast<size_t>(next - line.start)];
+        if (line.layout && info.glyphOffsets.empty() && !vanished(info)) {
+            // Au changement de sens, le point d'insertion suivant est à l'autre bout de la plage
+            const QTextLine qt = line.layout->lineAt(line.qtLine);
+            b = qt.cursorToX(qt.textStart() + next - 1 - line.start, QTextLine::Trailing);
+        }
+        out.push_back({i, next, std::min(a, b), std::abs(b - a), b < a});
+        i = next;
+    }
+    return out;
+}
+
+// Étendue de chaque glyphe, par la place de son caractère dans le texte (PhotoCraft, glyph_extents)
+void forEachExtent(const TextLayoutInfo& info, const std::function<void(int, const blk::Extent&)>& fn)
+{
+    const auto shifted = [&](blk::Extent e, const Span& s) {
+        const double shift = shiftOf(s.style);
+        return blk::Extent{std::max(0.0, e.top + shift), info.vertical ? std::max(0.0, e.below - shift) : 0, std::max(0.0, e.bottom - shift), e.height};
+    };
+    if (info.vertical) {
+        for (const auto& g : info.glyphs) {
+            const Span& s = info.spanAt(g.start);
+            const double em = s.style.size * (scripted(s.style) ? kScriptSize : 1) * (g.turned ? std::max(0.01, s.style.vscale / 100.0) : 1);
+            fn(g.start, shifted({em / 2, em / 2, em / 2, em}, s));
+        }
+        return;
+    }
+    std::map<const Span*, blk::Extent> faces;
+    for (const Span& s : info.spans) {
+        const QFontMetricsF fm(s.font, device72());
+        // L'échelle verticale étire les lettres, et la place qu'elles prennent
+        faces[&s] = {firstAscent(s.style, s.font) * std::max(0.01, s.style.vscale / 100.0), 0, 0, fm.ascent() + fm.descent()};
+    }
+    for (size_t n = 0; n < info.layouts.size(); ++n) {
+        const auto& layout = info.layouts[n];
+        const int offset = info.layoutStarts[n];
+        for (const QGlyphRun& run : layout->glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes)) {
+            const QRawFont font = run.rawFont();
+            const bool bitmap = bitmapFont(font);
+            const QList<quint32> glyphs = run.glyphIndexes();
+            const QList<qsizetype> indexes = run.stringIndexes();
+            for (qsizetype g = 0; g < std::min(glyphs.size(), indexes.size()); ++g) {
+                const int at = offset + static_cast<int>(indexes[g]);
+                const Span& s = info.spanAt(at);
+                blk::Extent e = faces[&s];
+                e.bottom = std::max(0.0, bitmap ? font.descent() : font.boundingRect(glyphs[g]).bottom());
+                fn(at, shifted(e, s));
+            }
+        }
+    }
+}
+
+// Le cadre que la disposition Bloc remplit, dans l'espace des lignes : la boîte, ou le rectangle autour de la forme ; rien
+// pour un autre calque, composé comme un texte ordinaire
+std::optional<blk::Frame> blockFrame(const img::TextContent& t)
+{
+    if (!t.drawsBlock()) return std::nullopt;
+    blk::Frame f = t.vertical ? blk::Frame{0, -t.boxW, t.boxH, t.boxW} : blk::Frame{0, 0, t.boxW, t.boxH};
+    if (t.inArea()) {
+        const auto area = img::AreaShape::make(t.shape->path, t.vertical);
+        if (!area) return std::nullopt;
+        const auto& b = area->bounds();
+        f = {b[0], b[1], b[2] - b[0], b[3] - b[1]};
+    }
+    for (const double v : {f.x, f.y, f.width, f.height})
+        if (!std::isfinite(v)) return std::nullopt;
+    f.width = std::max(1.0, f.width);
+    f.height = std::max(1.0, f.height);
+    return f;
+}
+
+// Un texte de point avec les réglages communs à toutes les lignes de t
+img::TextContent lineContent(const img::TextContent& t)
+{
+    img::TextContent r;
+    r.antialias = t.antialias;
+    r.vertical = t.vertical;
+    r.fractionalWidths = t.fractionalWidths;
+    r.m = t.m;
+    return r;
+}
+
+struct BlockText {
+    blk::Text text;
+    std::unique_ptr<TextLayoutInfo> measured; // le texte sur des lignes sans fin, à ses propres corps
+    std::vector<std::string> markers;         // par paragraphe
+};
+
+BlockText measureBlock(const img::TextContent& t)
+{
+    BlockText out;
+    img::TextContent plain = lineContent(t);
+    plain.text = t.text;
+    std::vector<img::CharRun> runs = t.charRuns();
+    for (img::CharRun& r : runs)
+        r.style.size = std::isfinite(r.style.size) ? std::clamp(r.style.size, static_cast<float>(blk::kMinSize), static_cast<float>(blk::kMaxSize)) : 12.f;
+    plain.setCharRuns(std::move(runs));
+    out.measured = layoutLines(plain, {});
+    const TextLayoutInfo& info = *out.measured;
+    const QString& text = info.text; // chiffres tels que dessinés
+    const QString typed = QString::fromStdString(t.text);
+    out.text.dynamic = t.dynamic->normalized();
+    out.text.vertical = t.vertical;
+    out.markers = t.listMarkers();
+
+    std::vector<Place> places;
+    std::map<int, const TextLayoutInfo::Line*> lines; // par début
+    for (const auto& l : info.lines) {
+        std::vector<Place> more = placesOf(info, l);
+        places.insert(places.end(), more.begin(), more.end());
+        lines.emplace(l.start, &l);
+    }
+    std::map<int, blk::Extent> extents;
+    forEachExtent(info, [&](int at, const blk::Extent& e) {
+        const auto [it, fresh] = extents.emplace(at, e);
+        if (!fresh) it->second = it->second.max(e);
+    });
+    std::vector<bool> breaks(static_cast<size_t>(text.size()) + 1);
+    for (QTextBoundaryFinder f(QTextBoundaryFinder::Line, text); f.position() >= 0 && f.position() < text.size(); f.toNextBoundary())
+        if (f.isAtBoundary() && f.boundaryReasons().testFlag(QTextBoundaryFinder::BreakOpportunity)) breaks[static_cast<size_t>(f.position())] = true;
+    const auto splits = [&](int at) { // entre deux caractères sans espace
+        if (at <= 0 || !breaks[static_cast<size_t>(at)]) return false;
+        const char32_t a = codeAt(text, at - 1), b = codeAt(text, at);
+        return ideographic(b) || ideographic(a) || closesIdeographs(a);
+    };
+    size_t next = 0;
+    const auto segment = [&](int start, int end, size_t paragraph, bool first) {
+        blk::Segment s{start, end, {}, paragraph, first, {}};
+        const auto it = lines.upper_bound(start);
+        const TextLayoutInfo::Line& l = *(it == lines.begin() ? it : std::prev(it))->second;
+        if (t.vertical) {
+            const double half = info.spanAt(std::max(0, start == end ? start - 1 : start)).style.size / 2.0;
+            s.empty = {half, half, half, 2 * half};
+        } else {
+            s.empty = {std::max(0.0, l.ascent) * 0.8, 0, 0, std::max(0.0, l.ascent) + std::max(0.0, l.descent)};
+        }
+        double spaces = 0;
+        bool open = false;
+        while (next < places.size() && places[next].start < start) ++next;
+        for (; next < places.size() && places[next].start < end; ++next) {
+            const Place& p = places[next];
+            const double advance = std::isfinite(p.advance) ? p.advance : 0;
+            if (breakingSpace(text[p.start])) {
+                spaces += advance;
+                open = false;
+                continue;
+            }
+            blk::Extent e;
+            for (auto x = extents.lower_bound(p.start); x != extents.end() && x->first < p.end; ++x) e = e.max(x->second);
+            const double size = info.spanAt(p.start).style.size;
+            if (open && !splits(p.start)) {
+                blk::Word& w = s.words.back();
+                w.width += spaces + advance;
+                w.extent = w.extent.max(e);
+                w.size = std::max(w.size, size);
+            } else {
+                s.words.push_back({p.start, spaces, advance, e, size});
+            }
+            spaces = 0;
+            open = true;
+        }
+        out.text.segments.push_back(std::move(s));
+    };
+    int offset = 0;
+    size_t paragraph = 0;
+    for (const QString& para : typed.split(QLatin1Char('\n'))) {
+        using D = img::ParaStyle::Direction;
+        const img::ParaStyle& ps = t.paraAt(paragraph);
+        out.text.paragraphs.push_back({ps, ps.direction == D::Rtl || (ps.direction == D::Auto && !t.vertical && startsRightToLeft(para))});
+        int start = 0;
+        bool first = true;
+        for (int i = 0; i <= para.size(); ++i)
+            if (i == para.size() || hardBreak(para[i])) {
+                segment(offset + start, offset + i, paragraph, first);
+                first = false;
+                start = i + 1;
+            }
+        offset += static_cast<int>(para.size()) + 1;
+        ++paragraph;
+    }
+    return out;
+}
+
+// Une ligne composée seule, ses caractères à l'échelle scale
+struct PlacedRow {
+    std::unique_ptr<TextLayoutInfo> info;
+    std::vector<Place> places;        // de ses caractères, comme posés
+    double scale = 1, x0 = 0, x1 = 0; // étendue le long de la ligne, marqueur compris, sans les espaces du bout
+    double width() const { return x1 - x0; }
+};
+
+// Pose les caractères de la ligne aux places to : leurs glyphes et les points d'insertion suivent
+void movePlaces(PlacedRow& row, std::vector<Place> to)
+{
+    TextLayoutInfo& info = *row.info;
+    TextLayoutInfo::Line& line = info.lines.front();
+    if (!info.vertical && info.glyphOffsets.empty()) info.glyphOffsets.resize(static_cast<size_t>(info.text.size()));
+    std::vector<double> carets = line.carets;
+    std::map<int, std::pair<const Place*, const Place*>> starts;
+    for (size_t k = 0; k < to.size(); ++k) {
+        const Place &p = row.places[k], &q = to[k];
+        for (int i = p.start; i < p.end; ++i) {
+            if (!info.vertical) info.glyphOffsets[static_cast<size_t>(i)] += q.x - p.x;
+            const double inner = std::abs(line.carets[static_cast<size_t>(i - line.start)] - (p.reversed ? p.x + p.advance : p.x));
+            carets[static_cast<size_t>(i - line.start)] = q.reversed ? q.x + q.advance - inner : q.x + inner;
+        }
+        carets[static_cast<size_t>(p.end - line.start)] = q.reversed ? q.x : q.x + q.advance;
+        starts[p.start] = {&p, &q};
+    }
+    for (auto& g : info.glyphs) {
+        const auto it = starts.find(g.start);
+        if (it == starts.end()) continue;
+        const auto [p, q] = it->second;
+        g.cell.translate(0, q->x - p->x);
+        if (q->advance != p->advance) g.cell.setHeight(q->advance);
+    }
+    line.carets = std::move(carets);
+    row.places = std::move(to);
+}
+
+// Élargit les espaces entre les mots de la ligne et pousse ce qui les suit
+void widenSpaces(PlacedRow& row, double spacing)
+{
+    if (spacing == 1) return;
+    const QString& text = row.info->text;
+    double first = 1e300, last = -1e300;
+    for (const Place& p : row.places)
+        if (!text[p.start].isSpace()) {
+            first = std::min(first, p.x);
+            last = std::max(last, p.x);
+        }
+    const auto widens = [&](const Place& p) {
+        const QChar c = text[p.start];
+        return p.end == p.start + 1 && (c == QLatin1Char(' ') || c == QChar(0xA0)) && p.x > first && p.x < last;
+    };
+    std::vector<std::pair<double, double>> spaces; // milieu de chaque espace, et décalage de ce qui la suit
+    for (const Place& p : row.places)
+        if (widens(p)) spaces.emplace_back(p.x + p.advance / 2, p.advance * (spacing - 1));
+    if (spaces.empty()) return;
+    std::ranges::sort(spaces);
+    double sum = 0;
+    for (auto& s : spaces) s.second = sum += s.second;
+    std::vector<Place> to = row.places;
+    for (Place& p : to) {
+        double by = 0;
+        for (const auto& [middle, moved] : spaces) {
+            if (middle >= p.x) break;
+            by = moved;
+        }
+        if (widens(p)) p.advance *= spacing;
+        p.x += by;
+    }
+    movePlaces(row, std::move(to));
+    row.x1 += sum;
+}
+
+// Répartit entre les caractères ce qui manque à la ligne, ou la dépasse
+void stretchRow(PlacedRow& row, double width)
+{
+    const double by = width / row.width();
+    if (!std::isfinite(by) || by <= 0 || by == 1) return;
+    std::vector<Place> to = row.places;
+    for (Place& p : to) {
+        p.x = row.x0 + (p.x - row.x0) * by;
+        p.advance *= by;
+    }
+    movePlaces(row, std::move(to));
+    row.x1 = row.x0 + width;
+}
+
+PlacedRow layRow(const img::TextContent& t, const BlockText& b, const blk::Row& row, double scale)
+{
+    const auto [from, to] = b.text.range(row);
+    const TextLayoutInfo& m = *b.measured;
+    img::TextContent one = lineContent(t);
+    const QStringView text = QStringView(m.text).mid(from, to - from);
+    one.text = text.toUtf8().toStdString();
+    std::vector<img::CharRun> runs;
+    const auto add = [&](size_t start, img::CharStyle s) {
+        s.size = static_cast<float>(std::clamp(s.size * scale, blk::kMinSize / 100, blk::kMaxSize));
+        s.leading = 0;
+        s.baselineShift = std::isfinite(s.baselineShift * scale) ? static_cast<float>(s.baselineShift * scale) : 0.f;
+        s.digits = img::CharStyle::Digits::AsTyped; // déjà choisis pour tout le paragraphe
+        runs.push_back({start, std::move(s)});
+    };
+    for (const Span& s : m.spans)
+        if (const int a = std::max(from, s.start); a < std::min(to, s.end)) add(static_cast<size_t>(text.left(a - from).toUtf8().size()), s.style);
+    if (runs.empty()) add(0, m.spanAt(from).style);
+    one.setCharRuns(std::move(runs));
+    const blk::Paragraph& p = b.text.paragraph(row);
+    one.direction = p.rtl ? img::ParaStyle::Direction::Rtl : img::ParaStyle::Direction::Ltr;
+    std::vector<std::string> marker;
+    if (const size_t n = b.text.segments[row.segment].paragraph; b.text.startsParagraph(row) && n < b.markers.size()) marker = {b.markers[n]};
+    PlacedRow out{layoutLines(one, marker), {}, scale, 1e300, -1e300};
+    const TextLayoutInfo::Line& l = out.info->lines.front();
+    out.places = placesOf(*out.info, l);
+    for (const Place& place : out.places) {
+        if (std::all_of(l.carets.begin(), l.carets.end(), [](double c) { return !std::isfinite(c); })) break;
+        // Les espaces du bout ne comptent pas
+        if (const auto rest = QStringView(out.info->text).mid(place.start, l.end - place.start); rest.trimmed().isEmpty()) break;
+        out.x0 = std::min(out.x0, place.x);
+        out.x1 = std::max(out.x1, place.x + place.advance);
+    }
+    if (out.x0 > out.x1) out.x0 = out.x1 = l.origin;
+    else widenSpaces(out, b.text.dynamic.wordSpacing);
+    if (l.marker) {
+        const auto& c = l.marker->lines.front().carets;
+        const double at = t.vertical ? l.markerAt.y() : l.markerAt.x();
+        out.x0 = std::min(out.x0, at + std::min(c.front(), c.back()));
+        out.x1 = std::max(out.x1, at + std::max(c.front(), c.back()));
+    }
+    return out;
+}
+
+// Compose les lignes aux corps qui remplissent le cadre, empilées depuis son haut ; rend aussi la hauteur du bloc
+std::pair<std::unique_ptr<TextLayoutInfo>, double> placeRows(const img::TextContent& t, const BlockText& b, const std::vector<blk::Row>& rows, const blk::Frame& frame)
+{
+    const blk::Text& text = b.text;
+    const auto extentOf = [&](size_t i, const PlacedRow& p) {
+        std::optional<blk::Extent> e;
+        forEachExtent(*p.info, [&](int, const blk::Extent& g) { e = e ? e->max(g) : g; });
+        return e.value_or(text.extent(rows[i]).scaled(p.scale));
+    };
+    // Qt compose à un nombre entier de pixels par cadratin : chaque ligne se mesure à un corps entier proche du sien, puis
+    // ses caractères se posent aux places que cette mesure donne à son corps exact
+    std::vector<double> scales, widths; // widths : à l'échelle 1
+    std::vector<blk::Extent> extents;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const double size = text.size(rows[i]), guess = text.scale(rows[i], text.width(rows[i], text.dynamic.wordSpacing), frame);
+        const PlacedRow row = layRow(t, b, rows[i], std::clamp(std::round(size * guess), 1.0, blk::kMaxSize) / size);
+        widths.push_back(row.width() / row.scale);
+        scales.push_back(text.scale(rows[i], widths.back(), frame));
+        extents.push_back(extentOf(i, row).scaled(scales.back() / row.scale));
+    }
+    const double shrink = text.shrink(rows, extents, frame);
+    std::vector<PlacedRow> placed;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        placed.push_back(layRow(t, b, rows[i], scales[i] * shrink));
+        stretchRow(placed.back(), widths[i] * scales[i] * shrink);
+        extents[i] = extents[i].scaled(shrink);
+    }
+    const auto [baselines, height] = text.stack(rows, extents, shrink);
+
+    auto info = std::make_unique<TextLayoutInfo>();
+    info->text = b.measured->text;
+    info->vertical = t.vertical;
+    info->fitted = true;
+    info->font = placed.front().info->font;
+    if (!t.vertical && std::ranges::any_of(placed, [](const PlacedRow& p) { return !p.info->glyphOffsets.empty(); }))
+        info->glyphOffsets.resize(static_cast<size_t>(info->text.size()));
+    for (size_t i = 0; i < rows.size(); ++i) {
+        TextLayoutInfo& one = *placed[i].info;
+        const int start = text.range(rows[i]).first;
+        const auto [x, width] = text.span(rows[i], frame);
+        // Une ligne moins large que sa place reste du côté où son paragraphe s'aligne
+        const double free = width - placed[i].width();
+        const blk::Paragraph& p = text.paragraph(rows[i]);
+        using A = img::ParaStyle::Align;
+        using J = img::ParaStyle::Justify;
+        double at = x;
+        if (p.style.justify == J::None ? p.style.align == A::Center : p.style.justify == J::LastCenter) at += free / 2;
+        else if (p.style.justify == J::None ? p.style.align == A::Right : p.style.justify == J::LastRight || p.rtl) at += free;
+        const double along = at - placed[i].x0, across = t.vertical ? -(frame.y + baselines[i]) : frame.y + baselines[i];
+        const QPointF moved = t.vertical ? QPointF(across, along) : QPointF(along, across);
+        TextLayoutInfo::Line l = std::move(one.lines.front());
+        l.start += start;
+        l.end += start;
+        for (double& c : l.carets) c += along;
+        l.base += across;
+        l.origin += along;
+        l.markerAt += moved;
+        if (l.layout) {
+            QTextLine qt = l.layout->lineAt(l.qtLine);
+            qt.setPosition(qt.position() + moved);
+        }
+        for (Span& s : one.spans) {
+            s.start += start;
+            s.end += start;
+            s.style.digits = b.measured->spanAt(s.start).style.digits;
+            info->spans.push_back(std::move(s));
+        }
+        for (auto& g : one.glyphs) {
+            g.start += start;
+            g.cell.translate(moved);
+            info->glyphs.push_back(g);
+        }
+        for (size_t k = 0; k < one.glyphOffsets.size(); ++k) info->glyphOffsets[static_cast<size_t>(start) + k] = one.glyphOffsets[k];
+        for (auto& layout : one.layouts) {
+            info->layouts.push_back(std::move(layout));
+            info->layoutStarts.push_back(start);
+        }
+        info->bounds |= t.vertical ? one.bounds.translated(moved) : QRectF(frame.x, l.base - l.ascent, frame.width, l.ascent + l.descent);
+        if (l.marker) info->bounds |= l.marker->bounds.translated(l.markerAt);
+        info->lines.push_back(std::move(l));
+    }
+    info->shownLines = static_cast<int>(info->lines.size());
+    return {std::move(info), height};
+}
+
+} // namespace
+
+std::optional<double> blockExtent(const img::TextContent& t, const img::DynamicText& dynamic)
+{
+    auto frame = blockFrame(t);
+    if (!frame) return std::nullopt;
+    BlockText b = measureBlock(t);
+    const std::vector<blk::Row> rows = b.text.chooseRows(*frame);
+    b.text.dynamic = dynamic.normalized();
+    frame->height = 1e30;
+    return placeRows(t, b, rows, *frame).second;
+}
+
+std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
+{
+    if (const auto frame = blockFrame(t)) {
+        const BlockText b = measureBlock(t);
+        return placeRows(t, b, b.text.chooseRows(*frame), *frame).first;
+    }
+    return layoutLines(t, t.listMarkers());
 }
 
 // Déformation du texte (Texte › Déformer le texte) sur la boîte de ses lignes ; rien si elle ne change rien
@@ -1902,9 +2381,41 @@ bool hidesText(const img::TextContent& t)
     return info->shownLines < static_cast<int>(info->lines.size());
 }
 
-img::TextContent toPointText(const img::TextContent& t)
+img::TextContent toDynamicBlock(const img::TextContent& t)
 {
-    if (!t.box || t.shape) return t;
+    if (t.onPath() || (t.box && t.dynamic && t.dynamic->layout == img::DynamicText::Layout::Block)) return t;
+    img::TextContent r = toParagraphText(t);
+    if (!r.dynamic || r.dynamic->layout != img::DynamicText::Layout::Block) r.dynamic = img::DynamicText{};
+    return r;
+}
+
+img::TextContent withDynamicSpacing(const img::TextContent& t, const img::DynamicText& next)
+{
+    img::TextContent r = t;
+    // Le cadre devient aussi haut que le bloc ; en vertical aussi large, son bord droit restant en place. Une forme reste
+    if (const auto extent = t.shape ? std::nullopt : blockExtent(t, next); extent && std::isfinite(*extent)) {
+        double& size = t.vertical ? r.boxW : r.boxH;
+        const double to = std::max(1.0, *extent);
+        if (std::abs(size - to) > 0.01) {
+            if (t.vertical) {
+                const auto [x, y] = t.map(size - to, 0);
+                r.m[4] = x;
+                r.m[5] = y;
+            }
+            size = to;
+        }
+    }
+    r.dynamic = next;
+    return r;
+}
+
+img::TextContent toPointText(const img::TextContent& given)
+{
+    if (!given.box || given.shape) return given;
+    // Le texte dynamique finit avec son cadre. Les lignes d'un bloc aussi : seuls restent les retours tapés, et tout le texte
+    img::TextContent t = given;
+    t.dynamic.reset();
+    const bool block = given.drawsBlock();
     const auto info = layoutText(t);
     img::TextContent r = t;
     // Les retours à la ligne automatiques deviennent des retours forcés, à la place de l'espace où la ligne se coupe ; les
@@ -1914,7 +2425,7 @@ img::TextContent toPointText(const img::TextContent& t)
     QString text;
     std::vector<int> from; // pour chaque caractère gardé, sa place d'avant : il garde son style
     std::vector<img::ParaStyle> styles{t.firstPara()};
-    for (size_t i = 0; i < kept; ++i) {
+    for (size_t i = 0; i < kept && !block; ++i) {
         const auto& l = info->lines[i];
         if (i > 0) {
             const int end = info->lines[i - 1].end;
@@ -1934,13 +2445,13 @@ img::TextContent toPointText(const img::TextContent& t)
         text += QStringView(typed).mid(l.start, l.end - l.start);
         for (int k = l.start; k < l.end; ++k) from.push_back(k);
     }
-    r.text = text.toStdString();
-    if (!r.lists.empty()) {
+    if (!block) r.text = text.toStdString();
+    if (!block && !r.lists.empty()) {
         r.lists.resize(std::min(r.lists.size(), r.paragraphAt(r.text.size()) + 1));
         while (!r.lists.empty() && r.lists.back() == img::TextContent::List::None) r.lists.pop_back();
     }
-    if (!t.paras.empty()) r.setParaStyles(std::move(styles));
-    if (!t.runs.empty()) {
+    if (!block && !t.paras.empty()) r.setParaStyles(std::move(styles));
+    if (!block && !t.runs.empty()) {
         std::vector<img::CharRun> runs;
         const Span* last = nullptr;
         for (qsizetype k = 0; k < text.size(); ++k)

@@ -716,7 +716,14 @@ void MainWindow::refreshHome()
 
 void MainWindow::createBars()
 {
+    dynamicText_ = new QAction(icons::get("type-dynamic"), tr("Texte dynamique"), this);
+    dynamicText_->setObjectName(QStringLiteral("dynamicTextToggle"));
+    dynamicText_->setToolTip(tr("Texte dynamique : ajuster chaque ligne à la largeur de son cadre"));
+    dynamicText_->setCheckable(true);
+    dynamicText_->setEnabled(false);
+    connect(dynamicText_, &QAction::triggered, this, &MainWindow::switchDynamicText);
     optionsBar_ = new OptionsBar(&tools_);
+    for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QStringLiteral("textDynamic"))) b->setDefaultAction(dynamicText_); // un par outil Texte
     addToolBar(Qt::TopToolBarArea, optionsBar_);
     toolBox_ = new ToolBox(&tools_);
     addToolBar(Qt::LeftToolBarArea, toolBox_);
@@ -1329,6 +1336,8 @@ void MainWindow::createDocks()
     });
     propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); }, &tools_);
     connect(propertiesPanel_, &PropertiesPanel::textChanged, this, [this] { applyTextOptions(); });
+    connect(propertiesPanel_, &PropertiesPanel::dynamicTextSwitched, this, &MainWindow::switchDynamicText);
+    connect(propertiesPanel_, &PropertiesPanel::dynamicSpacingChanged, this, &MainWindow::setDynamicSpacing);
     connect(propertiesPanel_, &PropertiesPanel::familyHovered, this, &MainWindow::previewTextFamily);
     connect(propertiesPanel_, &PropertiesPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(propertiesPanel_, &PropertiesPanel::rulerUnitRequested, this, &MainWindow::setRulerUnit);
@@ -2333,6 +2342,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("type.convertToParagraphText"), {[this] { convertText(TextConversion::Paragraph); }}},
         {QStringLiteral("type.convertToPointText"), {[this] { convertText(TextConversion::Point); }}},
+        {QStringLiteral("type.dynamicText.block"), {[this] { switchDynamicText(true); }}},
+        {QStringLiteral("type.dynamicText.off"), {[this] { switchDynamicText(false); }}},
         {QStringLiteral("type.togglePointParagraph"), {[this] { convertText(TextConversion::Toggle); }}},
         {QStringLiteral("type.detachFromPath"), {[this] { releaseTextFromPath(); }}},
         {QStringLiteral("layer.rasterize.vectorMask"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::VectorMask); }}},
@@ -4582,7 +4593,8 @@ void MainWindow::createMenus()
                 const bool convert = id == QLatin1String("type.togglePointParagraph") || id == QLatin1String("type.convertTextShape") ||
                                      id == QLatin1String("type.convertToPointText") || id == QLatin1String("type.convertToParagraphText") ||
                                      id == QLatin1String("type.convertToShape") || id == QLatin1String("type.createWorkPath") ||
-                                     id == QLatin1String("type.rasterizeTypeLayer") || id == QLatin1String("type.detachFromPath");
+                                     id == QLatin1String("type.rasterizeTypeLayer") || id == QLatin1String("type.detachFromPath") ||
+                                     id.startsWith(QLatin1String("type.dynamicText."));
                 const int layer = convert ? c->textEditContext().second : -1;
                 const uint64_t uid = layer >= 0 ? c->session()->doc().layer(layer).uid : 0;
                 c->commitText();
@@ -5284,6 +5296,55 @@ void MainWindow::convertText(TextConversion conversion)
     if (s->changeTexts(layers, toPointText, tr("Convertir en texte de point")) && remember) QSettings().setValue(skipKey, true);
 }
 
+int MainWindow::dynamicTextLayer() const
+{
+    const std::vector<int> layers = textCommandLayers();
+    return layers.size() == 1 && layers.front() == currentSession()->doc().activeOrNone() && !textsLocked(layers) ? layers.front() : -1;
+}
+
+// Pendant la saisie, le changement est un pas du texte en cours : Annuler le reprend avec la frappe (PhotoCraft)
+void MainWindow::changeDynamicText(const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label)
+{
+    CanvasWidget* c = currentCanvas();
+    if (c && c->isEditingText()) {
+        if (!c->isTypingMask()) c->editText([&f](img::TextContent& t, size_t, size_t) { t = f(t); });
+    } else if (const int i = dynamicTextLayer(); i >= 0) {
+        if (Session* s = idleSession()) s->changeTexts({i}, f, label);
+    }
+    syncTextOptions();
+    updateActions(); // la coche suit le calque, pas le clic
+}
+
+void MainWindow::switchDynamicText(bool on)
+{
+    if (on) changeDynamicText(toDynamicBlock, tr("Convertir en texte dynamique (Bloc)"));
+    else changeDynamicText([](img::TextContent t) { t.dynamic.reset(); return t; }, tr("Désactiver le texte dynamique"));
+}
+
+void MainWindow::setDynamicSpacing(bool words, double value)
+{
+    changeDynamicText([&](const img::TextContent& t) {
+        if (!t.dynamic || t.dynamic->layout != img::DynamicText::Layout::Block) return t;
+        img::DynamicText next = *t.dynamic;
+        (words ? next.wordSpacing : next.lineSpacing) = value;
+        return next == *t.dynamic ? t : withDynamicSpacing(t, next);
+    }, words ? tr("Espacement des mots du texte dynamique") : tr("Interligne du texte dynamique"));
+}
+
+// Le texte en cours de saisie, sinon le calque de texte actif ; un masque de texte reste tel qu'il est saisi
+void MainWindow::syncDynamicText()
+{
+    const CanvasWidget* c = currentCanvas();
+    const bool editing = c && c->isEditingText();
+    const int i = !editing && idleSession() ? dynamicTextLayer() : -1;
+    const img::TextContent* t = editing ? (c->isTypingMask() ? nullptr : c->editedContent()) : i >= 0 ? currentSession()->doc().layer(i).text.get() : nullptr;
+    const img::Layer* active = c ? c->session()->doc().activeLayer() : nullptr;
+    const img::TextContent* shown = t ? t : active && !editing ? active->text.get() : nullptr;
+    dynamicText_->setChecked(shown && shown->dynamic);
+    dynamicText_->setEnabled(t && (t->dynamic || !t->onPath()));
+    if (propertiesPanel_) propertiesPanel_->setDynamicText(shown, dynamicText_->isEnabled());
+}
+
 void MainWindow::releaseTextFromPath()
 {
     if (Session* s = idleSession())
@@ -5535,6 +5596,7 @@ void MainWindow::syncTextOptions()
         if (tools_.textIsDefault) tools_.keepTextChange();
         tools_.showTextDefaults(tools_.textDefault.size);
     }
+    syncDynamicText();
     // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
     if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedParagraphs == tools_.paraMixed && mixedAxes == tools_.textMixed.axes) return;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
@@ -10190,7 +10252,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
     const auto cmd = [this](const char* id) { return commands_.value(QLatin1String(id)); };
     ContextTaskBar* bar = nullptr;
     if (kind == QLatin1String("type")) {
-        auto* t = new TypeTaskBar(&tools_, c);
+        auto* t = new TypeTaskBar(&tools_, dynamicText_, c);
         connect(t, &TypeTaskBar::familyHovered, this, &MainWindow::previewTextFamily);
         connect(t, &TypeTaskBar::warpRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
         connect(t, &TypeTaskBar::changed, this, [this] {
@@ -11445,6 +11507,7 @@ void MainWindow::updateProperties()
     if (!propertiesPanel_) return;
     const CanvasWidget* c = currentCanvas();
     propertiesPanel_->setSession(currentSession(), c && tools_.tool == Tool::PathSelection ? c->selectedComponents() : std::vector<int>());
+    syncDynamicText();
     updatePropertiesTransform();
 }
 
@@ -13807,6 +13870,17 @@ void MainWindow::updateActions()
             slot->setText(convertToParagraph_ ? tr("Convertir en texte de paragraphe") : tr("Convertir en texte de point"));
             slot->setEnabled(toggles);
         }
+        // Texte dynamique : un seul calque de texte, celui qui est actif ; la disposition qu'il a est cochée (PhotoCraft #16203)
+        const int dynamicLayer = dynamicTextLayer();
+        commands_[QStringLiteral("type.dynamicText.block")]->setEnabled(dynamicLayer >= 0 && !text->onPath());
+        commands_[QStringLiteral("type.dynamicText.off")]->setEnabled(dynamicLayer >= 0 && text->dynamic);
+        for (const auto& [id, layout] : {std::pair("block", img::DynamicText::Layout::Block), std::pair("circle", img::DynamicText::Layout::Circle),
+                                         std::pair("arch", img::DynamicText::Layout::Arch), std::pair("bow", img::DynamicText::Layout::Bow)}) {
+            QAction* a = commands_[QStringLiteral("type.dynamicText.%1").arg(QLatin1String(id))];
+            a->setCheckable(true);
+            a->setChecked(text && text->dynamic && text->dynamic->layout == layout);
+        }
+        syncDynamicText();
         commands_[QStringLiteral("type.warpText")]->setEnabled(text);
         // Polices manquantes : sans effet s'il n'y en a pas, mais jamais grisé (PhotoCraft)
         commands_[QStringLiteral("type.replaceAllMissingFonts")]->setEnabled(s);

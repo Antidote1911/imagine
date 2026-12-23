@@ -1733,6 +1733,9 @@ QWidget* OptionsBar::typePage(Tool tool)
     warp->setObjectName(QStringLiteral("textWarp"));
     connect(warp, &QToolButton::clicked, this, &OptionsBar::warpTextRequested);
     l->addWidget(warp);
+    QToolButton* dynamic = iconButton("type-dynamic", QString(), true);
+    dynamic->setObjectName(QStringLiteral("textDynamic")); // reçoit la bascule de la fenêtre
+    l->addWidget(dynamic);
     l->addWidget(iconButton("panel-right", tr("Afficher/masquer les panneaux Caractère et Paragraphe"), false));
     l->addWidget(new QLabel(QStringLiteral("3D")));
     l->itemAt(l->count() - 1)->widget()->setEnabled(false);

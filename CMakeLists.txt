@@ -255,6 +255,7 @@ add_library(imagine_core STATIC
     src/core/shapes.h src/core/shapes.cpp src/core/liveshape.h src/core/liveshape.cpp
     src/core/stroke.h src/core/stroke.cpp
     src/core/shapelibrary.h src/core/shapelibrary.cpp
+    src/core/textblock.h src/core/textblock.cpp
     src/core/textlayer.h src/core/textlayer.cpp
     src/core/textpath.h src/core/textpath.cpp
     src/core/objectselect.h src/core/objectselect.cpp

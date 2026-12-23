@@ -15257,6 +15257,411 @@ private slots:
         QVERIFY(!w.command(QStringLiteral("type.antiAlias.windows"))->isChecked());
     }
 
+    // Texte dynamique, disposition Bloc (PhotoCraft #16203) : chaque ligne remplit le cadre, à son propre corps
+    void dynamicTextBlock()
+    {
+        using D = img::DynamicText;
+        const auto block = [](const QString& text, double w, double h) {
+            img::TextContent t;
+            t.text = text.toStdString();
+            t.size = 24;
+            t.box = true;
+            t.boxW = w;
+            t.boxH = h;
+            t.dynamic = D{};
+            return t;
+        };
+        // Étendue de l'encre d'une ligne : les points d'insertion, sans les espaces du bout
+        const auto ends = [](const TextLayoutInfo& i, size_t n) {
+            const auto& l = i.lines[n];
+            int last = l.end;
+            while (last > l.start && i.text[last - 1].isSpace()) --last;
+            double a = 1e300, b = -1e300;
+            for (int k = l.start; k <= last; ++k) {
+                a = std::min(a, l.carets[size_t(k - l.start)]);
+                b = std::max(b, l.carets[size_t(k - l.start)]);
+            }
+            return std::pair(a, b);
+        };
+        const auto spans = [&](const TextLayoutInfo& i, size_t n, double a, double b) {
+            const auto [x0, x1] = ends(i, n);
+            return std::abs(x0 - a) < 0.5 && std::abs(x1 - b) < 0.5;
+        };
+        const auto allSpan = [&](const TextLayoutInfo& i, double a, double b) {
+            for (size_t n = 0; n < i.lines.size(); ++n)
+                if (!spans(i, n, a, b)) {
+                    qWarning() << "ligne" << n << ends(i, n) << "voulu" << a << b;
+                    return false;
+                }
+            return true;
+        };
+        const auto size = [](const TextLayoutInfo& i, size_t n) { return double(i.spanAt(i.lines[n].start).style.size); };
+        const auto rows = [](const TextLayoutInfo& i) {
+            QStringList out;
+            for (const auto& l : i.lines) out << i.text.mid(l.start, l.end - l.start);
+            return out;
+        };
+        const QString lines = QStringLiteral("Dynamic text fits\ninto any box\nnow");
+        const QString prose = QStringLiteral("the quick brown fox jumps over the lazy dog while five wizards box quietly");
+        {
+            const auto i = layoutText(block(lines, 300, 300));
+            QCOMPARE(rows(*i), lines.split(QLatin1Char('\n')));
+            QVERIFY(allSpan(*i, 0, 300));
+            QVERIFY(size(*i, 0) < size(*i, 1) && size(*i, 1) < size(*i, 2)); // moins de lettres, plus grandes
+            QVERIFY(i->lines[0].base > 0 && i->lines[0].base < i->lines[1].base && i->lines[1].base < i->lines[2].base);
+            // Les lettres dessinées aussi
+            QRectF ink;
+            for (const TextGlyph& g : textGlyphs(*i)) ink |= g.path.boundingRect();
+            QVERIFY(ink.left() > -5 && ink.left() < 15 && ink.right() > 285 && ink.right() < 305);
+        }
+        // Trop haut pour le cadre : tout le bloc rapetisse, ses lignes toujours égales
+        for (const auto align : {img::ParaStyle::Align::Left, img::ParaStyle::Align::Center, img::ParaStyle::Align::Right}) {
+            img::TextContent t = block(lines, 300, 120);
+            t.align = align;
+            t.spaceAfter = 10;
+            const auto i = layoutText(t);
+            QCOMPARE(i->shownLines, 3);
+            QVERIFY(!hidesText(t));
+            const auto [a, b] = ends(*i, 0);
+            QVERIFY(b - a < 270 && allSpan(*i, a, b));
+            QVERIFY(i->lines[2].base <= 120.5 && i->lines[2].base > 90);
+            if (align == img::ParaStyle::Align::Left) QVERIFY(std::abs(a) < 0.5);
+            else if (align == img::ParaStyle::Align::Right) QVERIFY(std::abs(b - 300) < 0.5);
+            else QVERIFY(std::abs(a - (300 - b)) < 1);
+        }
+        // Les intervalles changent la hauteur du bloc : 0,88 à 0 % et 1,37 à 100 %, d'après les relevés de PhotoCraft
+        {
+            const img::TextContent t = block(lines, 300, 120);
+            const auto tall = [&](double line, double word) { return *blockExtent(t, D{.wordSpacing = word, .lineSpacing = line}); };
+            const double base = tall(0.25, 1);
+            QVERIFY2(std::abs(tall(0, 1) / base - 0.88) < 0.04 && std::abs(tall(1, 1) / base - 1.37) < 0.08,
+                     qPrintable(QStringLiteral("%1 %2").arg(tall(0, 1) / base).arg(tall(1, 1) / base)));
+            QVERIFY(tall(0.25, 3) < base && base < tall(0.25, 0));
+            for (const auto& [line, word] : {std::pair(0., 1.), std::pair(1., 1.), std::pair(0.25, 3.), std::pair(0.25, 0.)})
+                for (const QString& text : {lines, prose}) {
+                    const img::TextContent before = block(text, 300, 120), after = withDynamicSpacing(before, D{.wordSpacing = word, .lineSpacing = line});
+                    QVERIFY(after.boxW == 300 && after.boxH != 120);
+                    QVERIFY(allSpan(*layoutText(after), 0, 300));
+                    QCOMPARE(rows(*layoutText(after)), rows(*layoutText(before)));
+                }
+        }
+        // Espacement des mots : l'espace change, les lettres restent ensemble, en ligne comme en colonne
+        for (const bool vertical : {false, true}) {
+            const auto space = [&](double word) {
+                img::TextContent t = block(QStringLiteral("into any"), vertical ? 110 : 300, vertical ? 300 : 110);
+                t.vertical = vertical;
+                t.dynamic->wordSpacing = word;
+                const auto i = layoutText(t);
+                const auto& c = i->lines[0].carets;
+                return i->lines.size() == 1 ? (c[5] - c[4]) / (c[4] - c[3]) : -1;
+            };
+            QVERIFY(space(0) < 0.01 && space(0) > -0.01);
+            QVERIFY(std::abs(space(3) / space(1) - 3) < 0.1);
+        }
+        // Un cadre plus haut : plus de lignes, et tous les mots
+        {
+            size_t before = 0;
+            for (const auto& [w, h] : {std::pair(400., 60.), std::pair(300., 300.), std::pair(150., 600.)}) {
+                const auto i = layoutText(block(prose, w, h));
+                QVERIFY(i->lines.size() > before && i->lines.back().base <= h + 0.5);
+                QCOMPARE(rows(*i).join(QString()), prose);
+                before = i->lines.size();
+            }
+        }
+        // Une ligne vide garde le corps de son texte
+        for (const QString& text : {QStringLiteral("Now\n"), QStringLiteral("Now\n\nthen"), QStringLiteral("Now") + QChar(0x2028)}) {
+            const auto i = layoutText(block(text, 300, 900));
+            const auto& empty = i->lines[1];
+            QVERIFY(spans(*i, 0, 0, 300));
+            QVERIFY(empty.start == empty.end && empty.ascent + empty.descent < 0.5 * (i->lines[0].ascent + i->lines[0].descent));
+            QVERIFY(std::abs(empty.carets.front()) < 0.5);
+        }
+        // Les retraits restent libres
+        {
+            img::TextContent t = block(prose, 300, 400);
+            t.indentLeft = 30;
+            t.indentRight = 20;
+            t.indentFirst = 15;
+            const auto i = layoutText(t);
+            QVERIFY(i->lines.size() > 1 && spans(*i, 0, 45, 280));
+            for (size_t n = 1; n < i->lines.size(); ++n) QVERIFY(spans(*i, n, 30, 280));
+        }
+        // Une forme se remplit comme son rectangle
+        {
+            img::Path diamond;
+            diamond.subpaths = {img::Subpath{true, {img::Knot::corner(150, 0), img::Knot::corner(300, 150), img::Knot::corner(150, 300), img::Knot::corner(0, 150)}}};
+            img::TextContent t = block(lines, 1, 1);
+            QVERIFY(img::putTextInArea(t, diamond));
+            const auto i = layoutText(t);
+            QCOMPARE(int(i->lines.size()), 3);
+            const auto [a, b] = ends(*i, 0);
+            QVERIFY(std::abs(b - a - 300) < 1 && allSpan(*i, a, b));
+        }
+        // Colonnes : toute la hauteur, depuis le bord droit
+        {
+            img::TextContent t = block(QStringLiteral("Up\nand down"), 400, 300);
+            t.vertical = true;
+            t.openType |= img::CharStyle::RotateRoman;
+            const auto i = layoutText(t);
+            QCOMPARE(rows(*i), (QStringList{QStringLiteral("Up"), QStringLiteral("and down")}));
+            QVERIFY2(allSpan(*i, 0, 300), qPrintable(QString::number(i->bounds.left())));
+            QVERIFY(i->lines[1].base < i->lines[0].base && i->lines[1].base > 0 && std::abs(i->lines[0].base + size(*i, 0) / 2 - 400) < 1);
+            // L'intervalle : la largeur suit, le bord droit reste en place
+            t.m = {2, 0, 0, 1, 100, 50};
+            const img::TextContent wide = withDynamicSpacing(t, D{.lineSpacing = 0});
+            QVERIFY(wide.boxW != 400 && wide.boxH == 300);
+            QVERIFY(std::abs(wide.map(wide.boxW, 0).first - t.map(400, 0).first) < 1e-6);
+        }
+        // De droite à gauche, un bloc réduit reste à droite
+        {
+            img::TextContent t = block(QStringLiteral("one two\nno"), 300, 60);
+            t.direction = img::ParaStyle::Direction::Rtl;
+            t.justify = img::ParaStyle::Justify::LastLeft;
+            const auto i = layoutText(t);
+            for (size_t n = 0; n < i->lines.size(); ++n) QVERIFY(std::abs(ends(*i, n).second - 300) < 0.5 && ends(*i, n).first > 1);
+        }
+        // Japonais : entre deux caractères, jamais devant un point
+        {
+            const QStringList r = rows(*layoutText(block(QStringLiteral("春夏秋冬。東西南北。"), 100, 400)));
+            QVERIFY(r.size() > 2);
+            for (const QString& l : r) QVERIFY(!l.startsWith(QChar(0x3002)));
+        }
+        // Les autres dispositions et un texte de point restent ordinaires
+        {
+            img::TextContent t = block(prose, 300, 300);
+            t.dynamic.reset();
+            const QStringList plain = rows(*layoutText(t));
+            for (const auto layout : {D::Layout::Circle, D::Layout::Arch, D::Layout::Bow}) {
+                t.dynamic = D::of(layout);
+                QCOMPARE(rows(*layoutText(t)), plain);
+            }
+            t.dynamic = D{};
+            QVERIFY(blockExtent(t, D{}));
+            t.box = false;
+            QCOMPARE(int(layoutText(t)->lines.size()), 1);
+            QVERIFY(!blockExtent(t, D{}));
+        }
+        // Un paragraphe de plus de mots qu'une ligne n'en prend : pas de dernier mot géant ; un cadre étroit s'arrête à 1 024 lignes
+        {
+            const auto i = layoutText(block(QStringList(129, QStringLiteral("word")).join(QLatin1Char(' ')), 600, 120));
+            double small = 1e300, large = 0;
+            for (size_t n = 0; n < i->lines.size(); ++n) small = std::min(small, size(*i, n)), large = std::max(large, size(*i, n));
+            QVERIFY(large < 4 * small && i->lines.back().base <= 120.5);
+            const QString many = QStringLiteral("ab ").repeated(3000);
+            const auto narrow = layoutText(block(many, 40, 1e6));
+            QVERIFY(narrow->lines.size() <= 1024);
+            QCOMPARE(rows(*narrow).join(QString()), many);
+        }
+        // Décalage vertical et échelle verticale : à la taille de la ligne, avec leur place ; le point d'insertion suit
+        {
+            img::TextContent t = block(QStringLiteral("Dynamic text fits here\nnow\nand here it does as well"), 300, 260);
+            // La première lettre de chaque ligne monte, pas la dernière
+            const size_t starts[] = {0, t.text.find("now"), t.text.find("and here")};
+            for (const size_t at : starts) t.restyle(at, at + 1, [](img::CharStyle& c) { c.baselineShift = 4; });
+            t.dynamic->lineSpacing = 0;
+            const auto i = layoutText(t);
+            QCOMPARE(int(i->lines.size()), 3);
+            const int start = i->lines[1].start;
+            QCOMPARE(i->shiftOver(start, start), i->shiftOver(start, start + 1));
+            QVERIFY(i->shiftOver(start, start) > 1.5 * i->shiftOver(0, 1) && i->shiftOver(0, 1) > 0);
+            // Le clic va à la ligne qui est là, même plus près du milieu de la petite d'en dessous ; où elles se couvrent, à la petite
+            const auto &large = i->lines[1], &last = i->lines[2];
+            const auto away = [](const TextLayoutInfo::Line& l, double y) { return std::abs(y - (l.base - (l.ascent - l.descent) / 2)); };
+            const double top = last.base - last.ascent;
+            QVERIFY(top < large.base + large.descent && away(last, top - 2) < away(large, top - 2));
+            QVERIFY(hitText(*i, {150, top - 2}) < last.start);
+            QVERIFY(hitText(*i, {150, last.base - last.ascent * 0.4}) >= last.start);
+
+            img::TextContent raised = block(QStringLiteral("dd"), 300, 900);
+            const double low = layoutText(raised)->lines[0].base;
+            raised.restyle(1, 2, [](img::CharStyle& c) { c.baselineShift = 6; });
+            const auto up = layoutText(raised);
+            QVERIFY(std::abs(up->lines[0].base - low - up->shiftOver(1, 2)) < 0.5 && up->shiftOver(1, 2) > 6);
+
+            img::TextContent tall = block(QStringLiteral("dd"), 300, 900);
+            const double plain = layoutText(tall)->lines[0].base;
+            tall.vscale = 200;
+            QVERIFY(layoutText(tall)->lines[0].base > 1.8 * plain);
+            img::TextContent column = block(QStringLiteral("dddd"), 900, 300);
+            column.vertical = true;
+            column.openType |= img::CharStyle::RotateRoman;
+            const double narrow = *blockExtent(column, D{});
+            column.vscale = 200;
+            QVERIFY(*blockExtent(column, D{}) > 1.5 * narrow);
+        }
+        // Textes et cadres démesurés : rien d'infini
+        for (const QString& text : {QString(), QStringLiteral(" "), QStringLiteral("\n"), QString(2, QChar(0x2028)), QStringLiteral("   \u0301a"), QStringLiteral("a\u00a0b"),
+                                    QString(1020, QLatin1Char('\n'))})
+            for (const auto& [w, h] : {std::pair(300., 100.), std::pair(0., 0.), std::pair(-5., 10.), std::pair(double(NAN), 10.), std::pair(1e30, 1e30), std::pair(1e-9, 1e9)})
+                for (const auto& [corps, gap] : {std::pair(24.f, 0.25), std::pair(1e30f, -0.5), std::pair(0.f, 1e30)}) {
+                    if (text.size() > 100 && w != 300) continue;
+                    img::TextContent t = block(text, w, h);
+                    t.size = corps;
+                    t.dynamic = D{.wordSpacing = gap, .lineSpacing = gap};
+                    const auto i = layoutText(t);
+                    for (const auto& l : i->lines) QVERIFY((std::isfinite(l.base) && std::isfinite(l.carets.front())) || !std::isfinite(w) || !std::isfinite(corps));
+                }
+        // Retour au texte de point : seuls restent les retours tapés
+        {
+            const img::TextContent t = block(lines, 120, 400);
+            QVERIFY(layoutText(t)->lines.size() > 3);
+            const img::TextContent point = toPointText(t);
+            QVERIFY(!point.box && !point.dynamic && point.text == t.text);
+            img::TextContent arch = t;
+            arch.dynamic = D::of(D::Layout::Arch);
+            const int shown = int(layoutText(arch)->lines.size());
+            const img::TextContent wrapped = toPointText(arch);
+            QVERIFY(shown > 3 && !wrapped.dynamic);
+            QCOMPARE(int(layoutText(wrapped)->lines.size()), shown);
+        }
+    }
+
+    // Texte dynamique : menu, bascule de la barre d'options et de la barre des tâches, section des Propriétés
+    void dynamicTextCommands()
+    {
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(500, 500, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto cmd = [&](const char* id) { return w.command(QStringLiteral("type.dynamicText.%1").arg(QLatin1String(id))); };
+        auto* toggle = w.findChild<QAction*>(QStringLiteral("dynamicTextToggle"));
+        QVERIFY(toggle && !toggle->isEnabled() && !cmd("block")->isEnabled() && !cmd("off")->isEnabled());
+        const auto add = [&](bool box) {
+            img::TextContent t;
+            t.text = "Dynamic text fits\ninto any box\nnow";
+            t.size = 24;
+            t.box = box;
+            t.boxW = 300;
+            t.boxH = 120;
+            t.m = {1, 0, 0, 1, 40, 60};
+            s->newTextLayer(t);
+            s->commitText(QStringLiteral("texte"));
+            w.setTool(Tool::Move);
+            QApplication::processEvents();
+            return d.activeOrNone();
+        };
+        const int first = add(true);
+        QVERIFY(first >= 0 && d.layer(first).text);
+        const auto text = [&]() -> const img::TextContent& { return *d.activeLayer()->text; };
+        const img::TextContent before = text();
+        QTRY_VERIFY(cmd("block")->isEnabled() && !cmd("off")->isEnabled() && toggle->isEnabled() && !toggle->isChecked());
+        for (const char* id : {"circle", "arch", "bow"}) QVERIFY(cmd(id) && !cmd(id)->isEnabled()); // présentes et grisées
+        // La section des Propriétés suit
+        const auto fit = [&] { return w.findChild<PropertiesPanel*>()->findChild<QCheckBox*>(QStringLiteral("dynamicTextFit")); };
+        const auto field = [&](const char* name) { return w.findChild<PropertiesPanel*>()->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        QTRY_VERIFY(fit() && fit()->isEnabled() && !fit()->isChecked() && field("dynamicTextWords")->isHidden() == field("dynamicTextLines")->isHidden());
+        QVERIFY(!field("dynamicTextWords")->isVisibleTo(w.findChild<PropertiesPanel*>()));
+
+        const int steps = s->history().index();
+        cmd("block")->trigger();
+        QVERIFY(text().dynamic == img::DynamicText{} && text().text == before.text && text().size == before.size && text().boxH == before.boxH);
+        QCOMPARE(s->history().index(), steps + 1);
+        QTRY_VERIFY(cmd("block")->isChecked() && !cmd("arch")->isChecked() && cmd("off")->isEnabled() && toggle->isChecked());
+        // Choisi encore, rien de plus à annuler, et la coche reste
+        cmd("block")->trigger();
+        QCOMPARE(s->history().index(), steps + 1);
+        QVERIFY(cmd("block")->isChecked());
+        QTRY_VERIFY(fit() && fit()->isChecked() && field("dynamicTextWords")->isVisibleTo(w.findChild<PropertiesPanel*>()));
+        QCOMPARE(field("dynamicTextWords")->value(), 100.);
+        QCOMPARE(field("dynamicTextLines")->value(), 25.);
+        QCOMPARE(field("dynamicTextWords")->maximum(), 300.);
+        QCOMPARE(field("dynamicTextLines")->maximum(), 200.);
+
+        // Les espacements : le cadre suit le bloc
+        field("dynamicTextLines")->setValue(0);
+        const double tight = text().boxH;
+        QTRY_VERIFY(field("dynamicTextLines") && field("dynamicTextLines")->value() == 0);
+        field("dynamicTextLines")->setValue(100);
+        const double loose = text().boxH;
+        QVERIFY(text().boxW == 300 && tight < loose && text().dynamic->lineSpacing == 1);
+        QTRY_VERIFY(field("dynamicTextWords"));
+        field("dynamicTextWords")->setValue(300);
+        QVERIFY(text().boxH < loose && text().dynamic->wordSpacing == 3 && text().dynamic->lineSpacing == 1);
+        QCOMPARE(s->history().index(), steps + 4);
+
+        // Un autre réglage du texte garde la disposition ; éteinte, elle ne revient pas
+        s->changeActiveText([](img::TextContent t) { t.size = 20; return t; }, QStringLiteral("corps"));
+        QVERIFY(text().dynamic);
+        QTRY_VERIFY(fit());
+        fit()->click();
+        QVERIFY(!text().dynamic);
+        QTRY_VERIFY(!toggle->isChecked() && !cmd("off")->isEnabled());
+        toggle->trigger();
+        QVERIFY(text().dynamic);
+        cmd("off")->trigger();
+        QVERIFY(!text().dynamic);
+        s->undo();
+        QVERIFY(text().dynamic);
+
+        // Un texte de point reçoit un cadre qui tient ses lignes ; un Bloc de fichier sans cadre garde ses espacements
+        const int second = add(false);
+        cmd("block")->trigger();
+        QVERIFY(text().box && text().dynamic);
+        QCOMPARE(int(layoutText(text())->lines.size()), 3);
+        const img::DynamicText kept{.wordSpacing = 1.5, .lineSpacing = 0.5};
+        s->changeActiveText([&](img::TextContent t) { t.box = false; t.dynamic = kept; return t; }, QStringLiteral("fichier"));
+        cmd("block")->trigger();
+        QVERIFY(text().box && text().dynamic == kept);
+        // Une disposition de fichier qui n'est pas composée : cochée, remplacée ou éteinte
+        s->changeActiveText([](img::TextContent t) { t.dynamic = img::DynamicText::of(img::DynamicText::Layout::Arch); return t; }, QStringLiteral("fichier"));
+        QTRY_VERIFY(cmd("arch")->isChecked() && !cmd("arch")->isEnabled() && !cmd("block")->isChecked() && cmd("off")->isEnabled() && cmd("block")->isEnabled());
+        QVERIFY(fit()->isChecked() && !field("dynamicTextWords")->isVisibleTo(w.findChild<PropertiesPanel*>()));
+        cmd("block")->trigger();
+        QVERIFY(text().dynamic == img::DynamicText{});
+
+        // Deux textes choisis, ou un calque verrouillé : rien à faire
+        s->setLayerSelection({first, second}, second);
+        QTRY_VERIFY(!cmd("block")->isEnabled() && !cmd("off")->isEnabled() && !toggle->isEnabled());
+        s->setLayerSelection({second}, second);
+        QTRY_VERIFY(cmd("off")->isEnabled());
+        d.layer(second).locks |= img::LockAll;
+        emit s->layersChanged();
+        QTRY_VERIFY(!cmd("block")->isEnabled() && !cmd("off")->isEnabled() && !toggle->isEnabled());
+        d.layer(second).locks &= ~img::LockAll;
+
+        // Pendant la saisie : la bascule est un pas de cette saisie, et Annuler la reprend avec elle
+        s->setLayerSelection({first}, first);
+        s->changeActiveText([&](img::TextContent) { return before; }, QStringLiteral("départ"));
+        w.setTool(Tool::Type);
+        const int typed = s->history().index();
+        QVERIFY(canvas->editTextLayer(first));
+        QTRY_VERIFY(toggle->isEnabled() && !toggle->isChecked());
+        auto* bar = w.findChild<QToolButton*>(QStringLiteral("typeTaskBarDynamic"));
+        QToolButton* option = nullptr;
+        for (auto* b : w.findChildren<QToolButton*>(QStringLiteral("textDynamic")))
+            if (b->isVisible()) option = b;
+        QVERIFY(bar && option && bar->isEnabled() && option->isEnabled() && !bar->icon().isNull());
+        bar->click();
+        QVERIFY(canvas->isEditingText() && canvas->editedContent()->dynamic);
+        QTRY_VERIFY(bar->isChecked() && option->isChecked() && fit()->isChecked());
+        option->click();
+        QVERIFY(!canvas->editedContent()->dynamic && !bar->isChecked());
+        bar->click();
+        canvas->cancelText();
+        QVERIFY(!canvas->isEditingText() && !text().dynamic);
+        QCOMPARE(s->history().index(), typed);
+        QTRY_VERIFY(!toggle->isChecked());
+        // Validée, elle reste, et un nouveau texte n'en hérite pas
+        QVERIFY(canvas->editTextLayer(first));
+        QTRY_VERIFY(toggle->isEnabled());
+        toggle->trigger();
+        canvas->commitText();
+        QVERIFY(text().dynamic);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30, 450}).toPoint());
+        QVERIFY(canvas->isEditingText() && !canvas->editedContent()->dynamic);
+        canvas->cancelText();
+        // Un masque de texte reste tel qu'il est saisi
+        w.setTool(Tool::HorizontalTypeMask);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30, 450}).toPoint());
+        QVERIFY(canvas->isTypingMask());
+        QTRY_VERIFY(!toggle->isEnabled());
+        canvas->cancelText();
+    }
+
     // Règles de mise en page du moteur de texte de PhotoCraft
     void textLayoutRules()
     {
@@ -39443,7 +39848,8 @@ private slots:
         emit bar->activated(row);
         QCOMPARE(text().size, 12.f); // les choix arrondis en mm gardent le corps exact en points
         QCOMPARE(text().indentRight, t.indentRight);
-        TypeTaskBar task(&w.tools(), &w);
+        QAction dynamic;
+        TypeTaskBar task(&w.tools(), &dynamic, &w);
         task.refresh();
         auto* taskSize = task.findChild<QDoubleSpinBox*>("typeTaskBarSize");
         QVERIFY(taskSize && taskSize->suffix() == QStringLiteral(" mm"));

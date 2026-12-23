@@ -457,6 +457,92 @@ std::optional<size_t> frameOf(const E& object)
     return n && n->whole() && *n->whole() >= 0 ? std::optional(static_cast<size_t>(*n->whole())) : std::nullopt;
 }
 
+// Clés textDynamic… du descripteur (PhotoCraft #17426, #16203)
+constexpr std::string_view kDynamic = "textDynamic";
+constexpr const char* kDynamicLayouts[] = {"textDynamicToBlockType", "textDynamicToCircle", "textDynamicToSemiCircleUp", "textDynamicToSemiCircleDown"};
+constexpr std::string_view kDynamicAlignment = "textDynamicPathAlignment";
+constexpr std::pair<const char*, const char*> kDynamicPositions[] = {
+    {"textDynamicPathAlignmentHorizontalOrCenter", "Top"}, {"textDynamicPathAlignmentEmboxCenter", "Center"}, {"textDynamicPathAlignmentCapHeight", "Bottom"}};
+
+// Rien pour un texte ordinaire, une disposition éteinte (textDynamicMagicPath faux) et des clés mal formées
+std::optional<DynamicText> readDynamic(const Descriptor& text)
+{
+    bool ok = true;
+    const auto chosen = [&](const char* key) -> std::optional<std::string> {
+        const Value* v = text.get(key);
+        if (!v) return std::nullopt;
+        if (v->type != Value::Type::Enum) ok = false;
+        return v->id;
+    };
+    const auto spacing = [&](const char* key, double fallback, double min, double max) {
+        const Value* v = text.get(key);
+        if (!v) return fallback;
+        if (!v->isNumber() || !(v->number >= min && v->number <= max)) ok = false;
+        return v->number;
+    };
+    const auto convert = chosen("textDynamicConvert");
+    const auto layout = std::ranges::find_if(kDynamicLayouts, [&](const char* v) { return convert == v; });
+    const Value* on = text.get("textDynamicMagicPath");
+    if (!ok || layout == std::end(kDynamicLayouts) || (on && (on->type != Value::Type::Boolean || on->number == 0))) return std::nullopt;
+    DynamicText d = DynamicText::of(static_cast<DynamicText::Layout>(layout - std::begin(kDynamicLayouts)));
+    if (d.layout == DynamicText::Layout::Block) {
+        d.wordSpacing = spacing("textDynamicWordGapV2", d.wordSpacing, 0, DynamicText::kMaxWord);
+        // Des fichiers ont des intervalles jusqu'à -50 % : ils s'ouvrent à 0
+        d.lineSpacing = std::max(0.0, spacing("textDynamicLineGap", d.lineSpacing, -0.5, DynamicText::kMaxLine));
+        return ok ? std::optional(d) : std::nullopt;
+    }
+    const auto alignment = chosen("textDynamicPathAlignment"), to = chosen("textDynamicPathAlignTo"), direction = chosen("textDynamicPathDirection");
+    if (alignment || to) {
+        const auto position = std::ranges::find_if(kDynamicPositions, [&](const auto& p) {
+            return alignment && to && *to == p.second && (*alignment == p.first || *alignment == std::string_view(p.first).substr(kDynamicAlignment.size()));
+        });
+        if (position == std::end(kDynamicPositions)) return std::nullopt;
+        d.position = static_cast<DynamicText::Position>(position - std::begin(kDynamicPositions));
+    }
+    if (direction && *direction != "Clockwise" && *direction != "CounterClockwise") return std::nullopt;
+    d.reverse = direction == "CounterClockwise";
+    for (const char* key : {"textDynamicPathStartOffset", "textDynamicPathEndOffset"})
+        if (const Value* v = text.get(key); v && !v->isNumber()) ok = false;
+    return ok ? std::optional(d) : std::nullopt;
+}
+
+// Les clés qui disent déjà cette disposition restent telles quelles, de même des clés mal formées d'un texte ordinaire ; une
+// disposition éteinte ne laisse que textDynamicMagicPath faux
+void writeDynamic(Descriptor& text, std::optional<DynamicText> dynamic)
+{
+    if (dynamic) dynamic = dynamic->normalized();
+    const auto read = readDynamic(text);
+    if (read == dynamic) return;
+    std::vector<std::pair<std::string, Value>> items;
+    if (dynamic) {
+        const DynamicText& d = *dynamic;
+        const bool same = read && read->layout == d.layout;
+        const auto kept = [&](const char* key, double fallback) {
+            const Value* v = same ? text.get(key) : nullptr;
+            return v ? *v : Value::dbl(fallback);
+        };
+        const auto number = [](double v) { return std::round(v * 1e6) / 1e6; };
+        items.emplace_back("textDynamicConvert", Value::enumeration("textDynamicConvert", kDynamicLayouts[static_cast<size_t>(d.layout)]));
+        if (d.layout == DynamicText::Layout::Block) {
+            // Un intervalle négatif lu comme 0 reste celui du fichier tant que l'interligne ne change pas
+            items.emplace_back("textDynamicLineGap", same && read->lineSpacing == d.lineSpacing ? kept("textDynamicLineGap", number(d.lineSpacing)) : Value::dbl(number(d.lineSpacing)));
+            items.emplace_back("textDynamicWordGapV2", Value::dbl(number(d.wordSpacing)));
+        } else {
+            const auto& [alignment, to] = kDynamicPositions[static_cast<size_t>(d.position)];
+            items.emplace_back("textDynamicPathAlignment", Value::enumeration("textDynamicPathAlignment", alignment));
+            items.emplace_back("textDynamicPathDirection", Value::enumeration("textDynamicPathDirection", d.reverse ? "CounterClockwise" : "Clockwise"));
+            items.emplace_back("textDynamicPathAlignTo", Value::enumeration("textDynamicPathAlignTo", to));
+            items.emplace_back("textDynamicPathStartOffset", kept("textDynamicPathStartOffset", 0));
+            items.emplace_back("textDynamicPathEndOffset", kept("textDynamicPathEndOffset", d.layout == DynamicText::Layout::Circle ? 3.94 : 2));
+        }
+        items.emplace_back("textDynamicMagicPath", Value::boolean(true));
+    } else {
+        items.emplace_back("textDynamicMagicPath", Value::boolean(false));
+    }
+    std::erase_if(text.items, [](const auto& i) { return i.first.starts_with(kDynamic); });
+    std::ranges::move(items, std::back_inserter(text.items));
+}
+
 struct Parsed {
     TextContent text;
     std::vector<TextStyle> charStyles, paragraphStyles; // feuilles nommées
@@ -474,6 +560,7 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
     if (direct) c.text = withBreaks(*direct);
     const std::string orientation = t->text.enumValue("Ornt");
     c.vertical = orientation == "Vrtc";
+    c.dynamic = readDynamic(t->text);
 
     const auto engine = engineOf(*t);
     using AA = TextContent::AntiAlias;
@@ -1015,6 +1102,7 @@ TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextS
         out.text.set(key, Value::obj(std::move(d)));
     }
     out.text.set("EngineData", Value::rawData(writeEngine(buildEngine(t, old ? engineOf(*old) : std::nullopt, styles, onPath))));
+    writeDynamic(out.text, t.dynamic);
     if (t.warped()) {
         out.warp = Descriptor("warp")
                        .with("warpStyle", Value::enumeration("warpStyle", kWarps[t.warpStyle]))

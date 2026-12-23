@@ -322,6 +322,9 @@ Layer Reading::layer(const LayerRecord& r)
         l.text = readText(in_, *type->data, l.name);
         pixels(l, r);
         if (!l.text) note(l, translate("core", "texte illisible ; gardé comme des pixels").c_str());
+        else if (l.text->dynamic && !l.text->drawsBlock() && l.text->text.find_first_not_of(" \t\n\r") != std::string::npos)
+            note(l, contentBounds(l).empty() ? translate("core", "disposition du texte dynamique conservée, mais pas composée ; le fichier n'a pas ses pixels, le texte est dessiné comme un texte ordinaire").c_str()
+                                             : translate("core", "disposition du texte dynamique conservée, mais pas composée ; le texte montre les pixels du fichier jusqu'à sa modification").c_str());
         freeze(l);
         if (rendered) l.mask.reset();
         vectorMask(l, r);

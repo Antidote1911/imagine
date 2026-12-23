@@ -556,6 +556,10 @@ Type	Convert to Shape		type.convertToShape
 Type	---		---
 Type	Rasterize Type Layer		type.rasterizeTypeLayer
 Type	Convert Point and Paragraph Text		type.convertTextShape
+Type/Convert to Dynamic Text	Block		type.dynamicText.block
+Type/Convert to Dynamic Text	Circle		type.dynamicText.circle
+Type/Convert to Dynamic Text	Arch		type.dynamicText.arch
+Type/Convert to Dynamic Text	Bow		type.dynamicText.bow
 Type	Warp Text…		type.warpText
 Type	Match Font…		type.matchFont
 Type	---		---
@@ -870,6 +874,7 @@ Window	Home		window.home
 -Type	Convert to Paragraph Text		type.convertToParagraphText
 -Type	Convert to Point Text		type.convertToPointText
 -Type	Toggle Point/Paragraph Text		type.togglePointParagraph
+-Type	Turn Off Dynamic Text		type.dynamicText.off
 -Type	Release Type from Path		type.detachFromPath
 -Type	Replace All Missing Fonts		type.replaceAllMissingFonts
 -Layer	Fill Behind		layer.fillBehind

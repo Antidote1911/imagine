@@ -145,6 +145,23 @@ struct TextShape {
     bool operator==(const TextShape&) const = default;
 };
 
+// Texte dynamique (PhotoCraft #16203) : réglages tels que le PSD les garde, en fractions (1 = 100 %). Seule la disposition
+// Bloc est composée ici (textblock.h) ; Cercle, Arche et Arc gardent les pixels de leur fichier jusqu'à une modification,
+// puis se dessinent comme un texte ordinaire
+struct DynamicText {
+    enum class Layout : uint8_t { Block, Circle, Arch, Bow };
+    enum class Position : uint8_t { Above, Centered, Below }; // du texte contre son cercle
+    Layout layout = Layout::Block;
+    double wordSpacing = 1, lineSpacing = 0.25; // Bloc
+    Position position = Position::Above;
+    bool reverse = false; // sens inverse des aiguilles d'une montre
+    static constexpr double kMaxWord = 3, kMaxLine = 2;
+    static DynamicText of(Layout layout) { return {.layout = layout, .position = layout == Layout::Bow ? Position::Below : Position::Above}; }
+    // Avec les seuls réglages de sa disposition, dans leurs bornes
+    DynamicText normalized() const;
+    bool operator==(const DynamicText&) const = default;
+};
+
 // Les styles hérités sont ceux du premier caractère et du premier paragraphe ; runs et paras donnent ceux qui suivent
 struct TextContent : CharStyle, ParaStyle {
     // Lissage de Photoshop : Sans, Nette, Plus nette, Forte, Lissée
@@ -183,6 +200,9 @@ struct TextContent : CharStyle, ParaStyle {
     std::optional<TextShape> shape;
     bool onPath() const { return shape && !shape->area; }
     bool inArea() const { return shape && shape->area; }
+    std::optional<DynamicText> dynamic;
+    // La disposition Bloc compose ce texte : dans un cadre ou une forme, sans être démesuré
+    bool drawsBlock() const;
     // Espace du texte → document : x' = m[0]·x + m[2]·y + m[4], y' = m[1]·x + m[3]·y + m[5]
     std::array<double, 6> m{1, 0, 0, 1, 0, 0};
 

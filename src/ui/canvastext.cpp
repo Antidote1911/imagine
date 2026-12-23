@@ -537,6 +537,7 @@ void CanvasWidget::newText(const QRectF& r)
     const float size = model ? static_cast<float>(model->text->size * model->text->shownScale()) : newTextSize();
     tools_->showTextDefaults(size);
     img::TextContent t = tools_->text;
+    t.dynamic.reset(); // la disposition est celle d'un calque
     if (model) {
         t.family = model->text->family;
         t.style = model->text->style;

@@ -477,6 +477,7 @@ void PropertiesPanel::rebuild()
     editor_ = nullptr;
     target_ = target;
     character_ = nullptr;
+    dynamicFit_ = nullptr;
     paragraph_ = nullptr;
     layerText_.reset();
     // Préparer le contenu hors de la zone visible pour ne jamais y montrer une liste de sections vide.
@@ -1338,6 +1339,30 @@ void PropertiesPanel::textSections(QVBoxLayout* v)
     section(v, tr("Paragraphe"))->addWidget(paragraph_);
     connect(paragraph_, &ParagraphPanel::changed, this, change);
 
+    // Texte dynamique (PhotoCraft #16203) : les espacements ne concernent que la disposition Bloc
+    QVBoxLayout* dynamic = section(v, tr("Texte dynamique"));
+    dynamicFit_ = new QCheckBox(tr("Ajustement dynamique"));
+    dynamicFit_->setObjectName(QStringLiteral("dynamicTextFit"));
+    connect(dynamicFit_, &QCheckBox::clicked, this, &PropertiesPanel::dynamicTextSwitched);
+    dynamic->addWidget(dynamicFit_);
+    dynamicSpacing_ = new QWidget;
+    auto* fields = new QFormLayout(dynamicSpacing_);
+    fields->setContentsMargins(0, 0, 0, 0);
+    for (const bool words : {true, false}) {
+        auto* f = dynamicFields_[words ? 0 : 1] = new QDoubleSpinBox;
+        f->setObjectName(words ? QStringLiteral("dynamicTextWords") : QStringLiteral("dynamicTextLines"));
+        f->setDecimals(0);
+        f->setRange(0, 100 * (words ? img::DynamicText::kMaxWord : img::DynamicText::kMaxLine));
+        f->setSuffix(tr(" %"));
+        f->setKeyboardTracking(false);
+        connect(f, &QDoubleSpinBox::valueChanged, this, [this, words, page = body_](double value) {
+            if (page == body_ && !rebuilding_) emit dynamicSpacingChanged(words, value / 100);
+        });
+        fields->addRow(words ? tr("Espacement des mots") : tr("Interligne"), f);
+    }
+    dynamic->addWidget(dynamicSpacing_);
+    showDynamicText();
+
     auto* row = new QHBoxLayout;
     row->addWidget(new QLabel(QStringLiteral("<i>a</i>a")));
     row->addWidget(character_->antialiasBox(), 1);
@@ -1372,6 +1397,27 @@ void PropertiesPanel::refreshText(bool editing)
     character_->refresh();
     paragraph_->setTarget(!l->text->box, l->text->vertical);
     paragraph_->refresh();
+}
+
+void PropertiesPanel::setDynamicText(const img::TextContent* t, bool enabled)
+{
+    dynamic_ = t ? t->dynamic : std::nullopt;
+    dynamicEnabled_ = enabled;
+    showDynamicText();
+}
+
+void PropertiesPanel::showDynamicText()
+{
+    if (!dynamicFit_) return;
+    dynamicFit_->setChecked(dynamic_.has_value());
+    dynamicFit_->setEnabled(dynamicEnabled_);
+    const bool block = dynamic_ && dynamic_->layout == img::DynamicText::Layout::Block;
+    dynamicSpacing_->setVisible(block);
+    dynamicSpacing_->setEnabled(dynamicEnabled_);
+    for (int i = 0; block && i < 2; ++i) {
+        const QSignalBlocker quiet(dynamicFields_[i]);
+        dynamicFields_[i]->setValue(100 * (i ? dynamic_->lineSpacing : dynamic_->wordSpacing));
+    }
 }
 
 void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)

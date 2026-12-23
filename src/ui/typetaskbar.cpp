@@ -28,7 +28,7 @@ QFrame* divider() { return ContextTaskBar::divider(); }
 
 } // namespace
 
-TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QStringLiteral("typeTaskBar"), parent), tools_(tools)
+TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : ContextTaskBar(QStringLiteral("typeTaskBar"), parent), tools_(tools)
 {
     QHBoxLayout* l = body();
 
@@ -106,13 +106,20 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QSt
     }
     l->addWidget(divider());
 
-    // 6. Créer un texte déformé
+    // 6. Texte dynamique
+    QToolButton* fit = barButton("type-dynamic", QString());
+    fit->setObjectName(QStringLiteral("typeTaskBarDynamic"));
+    fit->setDefaultAction(dynamic);
+    l->addWidget(fit);
+    l->addWidget(divider());
+
+    // 7. Créer un texte déformé
     QToolButton* warp = barButton("spline", tr("Créer un texte déformé"));
     warp->setObjectName(QStringLiteral("typeTaskBarWarp"));
     connect(warp, &QToolButton::clicked, this, &TypeTaskBar::warpRequested);
     l->addWidget(warp);
 
-    // 7. Le menu ⋯
+    // 8. Le menu ⋯
     addMore();
 
     adjustSize();
