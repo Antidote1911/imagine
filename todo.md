@@ -1105,8 +1105,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
       et calque d'image, Pinceau de réglage. Il manque encore celle
-      du calque détouré ; les pastilles Fond et Contour de
-      la barre des formes ne prennent qu'une couleur unie (pas de dégradé ni de motif, comme le panneau Propriétés) ; libellés du menu ⋯
+      du calque détouré ; dans la
+      barre d'options des formes, le Fond ne prend encore qu'une couleur unie ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
       pour l'écran
 
@@ -1173,7 +1173,7 @@ est terminée. Les écarts qui restent sont en section 7.
       Filter Factory (leurs formules comptent en 256 niveaux)
 - [ ] Modes et profondeurs, écarts avec PhotoCraft : encres d'une image multicouche imprimées à l'écran en 8 bits (leurs
       valeurs, elles, sont exactes) ;
-      couleur du texte arrondie à 8 bits en CMJN, Lab et niveaux de gris ; couleurs des effets bornées au blanc ;
+      encres CMJN d'un PSD arrondies pour les calques de remplissage et les effets ;
       en 32 bits, ces couleurs sont converties de sRVB en linéaire (PhotoCraft peint la valeur brute ; les champs flottants du sélecteur donnent la valeur du pixel) ; Vibrance
       fusionnée seulement au premier niveau ; courbes de bichromie par points de 10 % ; Correspondance de couleurs
       grisée en CMJN et Lab (PhotoCraft la laisse active puis échoue) ; éclaircies du Flou de l'objectif corrigées en
@@ -1197,15 +1197,13 @@ est terminée. Les écarts qui restent sont en section 7.
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
       format de son fichier (celui d'Imagine s'il n'en a pas d'enregistrable), comme une copie, puis fermé.
 - [x] Panneau Actions : gestes des panneaux et des outils, Insérer des tracés, Enregistrer sous. Vérifications en série 182.
-- [ ] Panneau Actions : ne s'enregistrent pas les modifications partielles d'un tracé, le clic sur un préréglage de dégradé, la
-      boîte Contenu du calque d'un dégradé, la transformation de la symétrie ni l'appui prolongé de la Forme d'historique
-      artistique. Les évènements écrits restent à vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
+- [ ] Panneau Actions : ne s'enregistrent pas les boîtes Couleur unie et Motif ouvertes par double-clic dans le panneau
+      Calques. Les évènements écrits restent à vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
       PhotoCraft. Bibliothèques (Commandes, Cadres, Effets d'image…) grisées : PhotoCraft n'en a pas et les fichiers
       d'Adobe ne sont pas libres. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus,
       sans avertissement ; « Interrompre pour l'annotation audio » grisé (pas d'annotations audio)
-- [ ] Styles de caractères et de paragraphes : un style de paragraphe ne retient que les réglages
-      du panneau Paragraphe (Photoshop y met aussi les formats de caractères) ; « Aucun » garde la mise en forme du calque ; les boîtes d'options n'ont
-      qu'une page (pas de couleur ni de fonctions OpenType) ; libellés traduits de l'anglais
+- [x] Styles de caractères et de paragraphes, série 212 : libellés traduits de l'anglais ; comme dans PhotoCraft, les formats de
+      caractères d'un style de paragraphe ne s'écrivent pas dans un PSD
 - [ ] Compositions de calques (règles de PhotoCraft) : la case « Sélection de compositions de calques d'objets
       dynamiques » est grisée (les objets dynamiques n'ont pas de compositions de calques).
       Les libellés français restent à vérifier dans Photoshop.
@@ -6353,6 +6351,18 @@ la 0.37.0.
 - Écarts : plans de travail et contours des lettres comme cibles du magnétisme ; barre du texte pour un calque choisi sans saisie ;
   masque vectoriel visé seul ; `select.rect` et `command.list` de la ligne de commande.
 
+**Série 212.** Écarts anciens fermés : styles, actions, fond des formes, plein écran.
+
+- Texte CMJN d'un PSD : encres exactes jusqu'aux pixels. Essais `testTextInks`, `textInks`.
+- Styles de paragraphe avec formats de caractères, styles partiels, « Aucun », pages des Options de style. Essais `testTextStyles`,
+  `testPartialTextStyles`, `textStylesPanels`.
+- Actions : modification partielle d'un tracé, préréglage de dégradé, boîte Contenu du calque d'un dégradé, symétrie, Forme
+  d'historique artistique. Essai `ownGestureSteps`.
+- Fond d'une forme dans la barre des tâches et Propriétés : Aucune couleur, Couleur…, Dégradé…. Essai `shapeFillPaint`.
+- Plein écran quand tous les documents flottent (#16846). Essai `fullScreenFloating`.
+- Pluriels des langues : une ligne `@plural` par texte. Essai `catalogLanguages`.
+- Non essayés : ces étapes dans Photoshop, plein écran sous un vrai gestionnaire de fenêtres.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6447,7 +6457,8 @@ la 0.37.0.
 - [ ] Ligne de commande : réglages nommés comme ceux de PhotoCraft (`{"radius":2}`), complétions et pages de manuel.
 - [ ] Pilotage externe de PhotoCraft (serveur MCP et port de contrôle).
 - [x] Les 33 autres langues de PhotoCraft, série 206.
-- [ ] Langues : 2 400 à 2 830 textes sur 6 996 traduits (533 en hindi), le reste en anglais. Les pluriels (32 textes) restent en anglais. Qt n'a pas de
+- [ ] Langues : 2 400 à 2 840 textes sur 7 200 environ traduits (535 en hindi), le reste en anglais. Un seul des 34 textes à
+      pluriel est dans les catalogues (24 langues). Qt n'a pas de
       traduction de ses boîtes dans toutes ces langues.
 - [ ] Prise en charge de macOS.
 
@@ -6568,7 +6579,7 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 ### Calques, documents et panneaux
 
 - [x] Fenêtre flottante à plusieurs documents, agrandie de sa rangée d'onglets (#20664), série 207.
-- [ ] Plein écran avec tous les documents flottants : PhotoCraft cache les fenêtres et montre l'actif (#16846).
+- [x] Plein écran avec tous les documents flottants : les fenêtres se cachent et l'actif remplit la zone (#16846), série 212.
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
 - [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
 - [x] Couleurs au-delà du blanc en 32 bits. Remplacement de couleur et Gomme d’arrière-plan refusent le RVB 32 bits ; la
