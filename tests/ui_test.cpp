@@ -70303,6 +70303,21 @@ private slots:
         s->setActiveLayer(0);
         QCOMPARE(during(at(250, 158), {47, 25}), (Rows{{QStringLiteral("→"), QStringLiteral("47 px")}, {QStringLiteral("↓"), QStringLiteral("25 px")}}));
         QCOMPARE(during(at(297, 183), {-47, -25}), (Rows{{QStringLiteral("←"), QStringLiteral("47 px")}, {QStringLiteral("↑"), QStringLiteral("25 px")}}));
+        // L'unité des règles, en pourcentage de la largeur ou de la hauteur ; pareil pour les pixels sélectionnés
+        // (PhotoCraft #28921)
+        for (const bool pixels : {false, true}) {
+            if (pixels) s->selectMask(img::Mask::rect(600, 400, {240, 150, 25, 16}), QStringLiteral("Rectangle"));
+            for (const auto& [unit, across, down] : {std::tuple{2, QStringLiteral("0.64 cm"), QStringLiteral("1.27 cm")}, std::tuple{3, QStringLiteral("6.35 mm"), QStringLiteral("12.7 mm")},
+                                                     std::tuple{6, QStringLiteral("3 %"), QStringLiteral("9 %")}, std::tuple{0, QStringLiteral("18 px"), QStringLiteral("36 px")}}) {
+                extras.prefs.rulerUnit = unit;
+                c->setExtras(extras);
+                Rows got = during(at(250, 158), {18, 36});
+                for (auto& row : got) row.second.replace(QLatin1Char(','), QLatin1Char('.'));
+                QCOMPARE(got, (Rows{{QStringLiteral("→"), across}, {QStringLiteral("↓"), down}}));
+                s->undo();
+            }
+            s->deselect();
+        }
         // Un plan de travail par son étiquette, avec Déplacement puis Plan de travail ; 0 px une fois revenu, rien sans bouger
         for (const Tool t : {Tool::Move, Tool::Artboard}) {
             w.setTool(t);

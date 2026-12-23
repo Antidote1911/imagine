@@ -104,6 +104,14 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
         return ReadoutRows{{dx < 0 ? QStringLiteral("←") : QStringLiteral("→"), pixels(std::abs(dx))},
                            {dy < 0 ? QStringLiteral("↑") : QStringLiteral("↓"), pixels(std::abs(dy))}};
     };
+    // Déplacement : la distance dans l'unité des règles, le pourcentage de la zone de travail sur chaque axe (PhotoCraft #28921)
+    const auto moved = [&](QPoint d) {
+        ReadoutRows rows = by(d.x(), d.y());
+        const int decimals = extras_.prefs.rulerUnit == 3 ? 2 : 0; // au centième de millimètre
+        rows[0].second = rulerLength(std::abs(d.x()), false, decimals);
+        rows[1].second = rulerLength(std::abs(d.y()), true, decimals);
+        return rows;
+    };
     const auto size = [](double w, double h) { return ReadoutRows{{tr("L :"), pixels(w)}, {tr("H :"), pixels(h)}}; };
     const auto lengths = [this](double w, double h) { return ReadoutRows{{tr("L :"), rulerLength(w, false, 2)}, {tr("H :"), rulerLength(h, true, 2)}}; };
     const auto turned = [](double degrees) {
@@ -114,8 +122,8 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
     switch (drag_) {
     case Drag::MoveLayer:
     case Drag::MoveSelected:
-        return readoutMoved_ ? by(moved_.x(), moved_.y()) : ReadoutRows{};
-    case Drag::BoardMove: return readoutMoved_ ? by(boardMoved_.x(), boardMoved_.y()) : ReadoutRows{}; // la distance aimantée (#25458)
+        return readoutMoved_ ? moved(moved_) : ReadoutRows{};
+    case Drag::BoardMove: return readoutMoved_ ? moved(boardMoved_) : ReadoutRows{}; // la distance aimantée (#25458)
     case Drag::Patch: return tools_->tool == Tool::ContentAwareMove && readoutMoved_ ? by(patchOffset_.x(), patchOffset_.y()) : ReadoutRows{};
     case Drag::PathEdit: {
         if (tools_->tool != Tool::PathSelection || pathGrab_.part != 3 || !pathMoved_) return {};
