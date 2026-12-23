@@ -1455,6 +1455,7 @@ New…	新增…
 Next	下一個
 Next Note	下一則註解
 No	否
+No Character Style	無字元樣式
 No Color	無顏色
 No Color Management	不進行色彩管理
 No Dither	無遞色
@@ -1928,6 +1929,7 @@ Select Subject	選取主體
 Select Top Layer	選取最上層圖層
 Select and Mask...	選取並遮住…
 Select and Mask…	選取並遮住…
+Select text to apply a character style	選取文字以套用字元樣式
 Select:	選取：
 Selected	已選取
 Selected Areas	選取區域
@@ -2140,6 +2142,7 @@ Stroke…	筆畫…
 Strong	加強
 Structure:	結構：
 Style	樣式
+Style Options	樣式選項
 Style Options…	樣式選項…
 Style:	樣式：
 Styles	樣式

@@ -1667,6 +1667,7 @@ New…	Nowy…
 Next	Next
 Next Note	Następna notatka
 No	Nie
+No Character Style	Brak stylu znaku
 No Color	Bez koloru
 No Color Management	Bez zarządzania kolorami
 No Dither	Bez rozpraszania
@@ -2206,6 +2207,7 @@ Select Top Layer	Zaznacz najwyższą warstwę
 Select and Mask	Zaznacz i maskuj
 Select and Mask...	Zaznacz i maskuj…
 Select and Mask…	Zaznacz i maskuj…
+Select text to apply a character style	Zaznacz tekst, aby zastosować styl znaku
 Select:	Zaznacz:
 Selected	Zaznaczone
 Selected Areas	Obszary zaznaczone
@@ -2451,6 +2453,7 @@ Stroke…	Obrys…
 Strong	Mocne
 Structure:	Struktura:
 Style	Styl
+Style Options	Opcje stylu
 Style Options…	Opcje stylu…
 Style:	Styl:
 Styles	Style
@@ -2755,3 +2758,4 @@ plug-ins	Wtyczki
 red	Czerwony
 seconds	s
 white	Biały
+@plural	%n file|%n files	%n plik|%n pliki|%n plików

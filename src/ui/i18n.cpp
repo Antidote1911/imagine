@@ -11,6 +11,7 @@
 #include <QSettings>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -57,7 +58,9 @@ public:
     bool isEmpty() const override { return false; }
 };
 
-using Catalog = QHash<QByteArray, QByteArray>; // texte anglais, traduction (UTF-8)
+using Catalog = QHash<QByteArray, QByteArray>; // texte anglais, traduction (UTF-8) ; un pluriel : ses formes, séparées par « | »
+
+const QByteArray kPlural = "@plural\t"; // devant le texte anglais, pour qu'il ne se confonde pas avec un texte simple
 
 QByteArray unescape(QByteArrayView text)
 {
@@ -91,7 +94,11 @@ const Catalog& catalog(const QString& code)
             qsizetype end = all.indexOf('\n', from);
             if (end < 0) end = all.size();
             const QByteArrayView line = QByteArrayView(all).sliced(from, end - from);
-            if (const qsizetype tab = line.indexOf('\t'); tab > 0) rows.insert(unescape(line.first(tab)), unescape(line.sliced(tab + 1)));
+            if (line.startsWith(kPlural)) {
+                const QByteArrayView rest = line.sliced(kPlural.size());
+                if (const qsizetype tab = rest.indexOf('\t'); tab > 0)
+                    for (const QByteArray& form : unescape(rest.first(tab)).split('|')) rows.insert(kPlural + form, unescape(rest.sliced(tab + 1)));
+            } else if (const qsizetype tab = line.indexOf('\t'); tab > 0) rows.insert(unescape(line.first(tab)), unescape(line.sliced(tab + 1)));
             from = end + 1;
         }
     }
@@ -175,6 +182,23 @@ const char* fromEnglish(const char* text)
     return it == rows.constEnd() ? text : it->constData();
 }
 
+int pluralForm(const QString& code, int n)
+{
+    n = std::abs(n);
+    const int ten = n % 10, hundred = n % 100;
+    const auto few = [&] { return ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14); };
+    const auto in = [&](std::initializer_list<const char*> codes) { return std::ranges::any_of(codes, [&](const char* c) { return code == QLatin1String(c); }); };
+    if (in({"ja", "zh-hans", "zh-hant", "id", "ko", "vi", "th"})) return 0;
+    if (in({"pt-br", "hi", "fr"})) return n > 1;
+    if (in({"ru", "uk", "sr-latn", "bs"})) return ten == 1 && hundred != 11 ? 0 : few() ? 1 : 2;
+    if (in({"cs"})) return n == 1 ? 0 : n >= 2 && n <= 4 ? 1 : 2;
+    if (in({"pl"})) return n == 1 ? 0 : few() ? 1 : 2;
+    if (in({"he"})) return n == 1 ? 0 : n == 2 ? 1 : 2;
+    if (in({"ro"})) return n == 1 ? 0 : n == 0 || (hundred >= 1 && hundred <= 19) ? 1 : 2;
+    if (in({"ar"})) return n <= 2 ? n : hundred >= 3 && hundred <= 10 ? 3 : hundred >= 11 ? 4 : 5;
+    return n != 1;
+}
+
 CatalogTranslator::CatalogTranslator(const QString& code, QObject* parent) : QTranslator(parent), code_(code)
 {
     Q_UNUSED(english_.load(QStringLiteral(":/i18n/imagine_en.qm")));
@@ -188,6 +212,11 @@ QString CatalogTranslator::translate(const char* context, const char* sourceText
     if (english.isEmpty() && std::strncmp(context, "ads::", 5) == 0) english = QString::fromUtf8(sourceText);
     if (english.isEmpty()) return {};
     const Catalog& rows = catalog(code_);
+    if (n >= 0)
+        if (const auto it = rows.constFind(kPlural + english.toUtf8()); it != rows.constEnd()) {
+            const QList<QByteArray> forms = it->split('|');
+            return QString::fromUtf8(forms[std::min<qsizetype>(pluralForm(code_, n), forms.size() - 1)]);
+        }
     const auto it = rows.constFind(english.toUtf8());
     return it == rows.constEnd() ? english : QString::fromUtf8(*it);
 }

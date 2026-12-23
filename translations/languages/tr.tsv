@@ -1673,6 +1673,7 @@ New…	Yeni…
 Next	Sonraki
 Next Note	Sonraki not
 No	Hayır
+No Character Style	Karakter stili yok
 No Color	Renk Yok
 No Color Management	Renk Yönetimi Yok
 No Dither	Titreşim Yok
@@ -2217,6 +2218,7 @@ Select Top Layer	Üst Katmanı Seç
 Select and Mask	Seç ve Maskele
 Select and Mask...	Seç ve Maskele…
 Select and Mask…	Seç ve Maskele…
+Select text to apply a character style	Karakter stili uygulamak için metni seçin
 Select:	Seç:
 Selected	Seçilen
 Selected Areas	Seçilen Alanlar
@@ -2460,6 +2462,7 @@ Stroke…	Kontur…
 Strong	Güçlü
 Structure:	Yapı:
 Style	Stil
+Style Options	Stil Seçenekleri
 Style Options…	Stil Seçenekleri…
 Style:	Stil:
 Styles	Stiller
@@ -2768,3 +2771,4 @@ plug-ins	Eklentiler
 red	Kırmızı
 seconds	saniye
 white	Beyaz
+@plural	%n file|%n files	%n dosya|%n dosya

@@ -1696,6 +1696,7 @@ New…	Nuevo…
 Next	Siguiente
 Next Note	Nota siguiente
 No	No
+No Character Style	Sin estilo de carácter
 No Color	Sin color
 No Color Management	Sin gestión de color
 No Dither	Sin tramado
@@ -2243,6 +2244,7 @@ Select Top Layer	Seleccionar la capa superior
 Select and Mask	Selección y máscara
 Select and Mask...	Selección y máscara…
 Select and Mask…	Selección y máscara…
+Select text to apply a character style	Seleccione texto para aplicar un estilo de carácter
 Select:	Selección:
 Selected	Seleccionadas
 Selected Areas	Áreas seleccionadas
@@ -2490,6 +2492,7 @@ Stroke…	Contornear…
 Strong	Fuerte
 Structure:	Estructura:
 Style	Estilo
+Style Options	Opciones de estilo
 Style Options…	Opciones de estilo…
 Style:	Estilo:
 Styles	Estilos
@@ -2804,3 +2807,4 @@ red	Rojos
 seconds	segundos
 to:	Hasta:
 white	Blanco
+@plural	%n file|%n files	%n archivo|%n archivos

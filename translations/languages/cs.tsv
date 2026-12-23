@@ -1675,6 +1675,7 @@ New…	Nový…
 Next	Další
 Next Note	Další poznámka
 No	Ne
+No Character Style	Žádný styl znaků
 No Color	Žádná barva
 No Color Management	Bez správy barev
 No Dither	Bez ditheringu
@@ -2220,6 +2221,7 @@ Select Top Layer	Vybrat horní vrstvu
 Select and Mask	Vybrat a maskovat
 Select and Mask...	Vybrat a maskovat…
 Select and Mask…	Vybrat a maskovat…
+Select text to apply a character style	Vyberte text, na který chcete použít styl znaků
 Select:	Vybrat:
 Selected	Vybrané
 Selected Areas	Vybrané oblasti
@@ -2465,6 +2467,7 @@ Stroke…	Tah…
 Strong	Silné
 Structure:	Struktura:
 Style	Styl
+Style Options	Možnosti stylu
 Style Options…	Možnosti stylu…
 Style:	Styl:
 Styles	Styly
@@ -2788,3 +2791,4 @@ red	červená
 seconds	sekund
 to:	Do:
 white	Bílá
+@plural	%n file|%n files	%n soubor|%n soubory|%n souborů

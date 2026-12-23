@@ -1484,6 +1484,7 @@ New…	جديد…
 Next	التالي
 Next Note	الملاحظة التالية
 No	لا
+No Character Style	بلا نمط حرف
 No Color	بلا لون
 No Color Management	بدون إدارة ألوان
 No Dither	بلا ترقيش
@@ -1970,6 +1971,7 @@ Select Subject	تحديد الموضوع
 Select Top Layer	تحديد الطبقة العليا
 Select and Mask...	تحديد وقناع…
 Select and Mask…	تحديد وقناع…
+Select text to apply a character style	حدد نصًا لتطبيق نمط حرف
 Select:	التحديد:
 Selected	محدد
 Selected Areas	المناطق المحددة
@@ -2168,6 +2170,7 @@ Stroke…	حدود…
 Strong	قوي
 Structure:	البنية:
 Style	النمط
+Style Options	خيارات النمط
 Style Options…	خيارات النمط…
 Style:	النمط:
 Styles	الأنماط
@@ -2453,3 +2456,4 @@ red	أحمر
 seconds	ثانية
 to:	إلى:
 white	أبيض
+@plural	%n file|%n files	%n ملف|%n ملف|%n ملفان|%n ملفات|%n ملفاً|%n ملف

@@ -1716,6 +1716,7 @@ New…	Создать…
 Next	Далее
 Next Note	Следующая заметка
 No	Нет
+No Character Style	Нет стиля символов
 No Color	Без цвета
 No Color Management	Без управления цветом
 No Dither	Без дизеринга
@@ -2264,6 +2265,7 @@ Select Top Layer	Выбрать верхний слой
 Select and Mask	Выделение и маска
 Select and Mask...	Выделение и маска…
 Select and Mask…	Выделение и маска…
+Select text to apply a character style	Выделите текст, чтобы применить стиль символов
 Select:	Выбрать:
 Selected	Выбранные
 Selected Areas	Выделенные области
@@ -2511,6 +2513,7 @@ Stroke…	Обвести…
 Strong	Жирный
 Structure:	Структура:
 Style	Стиль
+Style Options	Параметры стиля
 Style Options…	Параметры стиля…
 Style:	Стиль:
 Styles	Стили
@@ -2838,3 +2841,4 @@ red	красный
 seconds	с
 to:	До:
 white	Белый
+@plural	%n file|%n files	%n файл|%n файла|%n файлов

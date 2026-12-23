@@ -1700,6 +1700,7 @@ New…	Uusi…
 Next	Seuraava
 Next Note	Seuraava muistiinpano
 No	Ei
+No Character Style	Ei merkkityyliä
 No Color	Ei väriä
 No Color Management	Ei värinhallintaa
 No Dither	Ei ditteröintiä
@@ -2247,6 +2248,7 @@ Select Top Layer	Valitse ylin taso
 Select and Mask	Valitse ja maskaa
 Select and Mask...	Valitse ja maskaa…
 Select and Mask…	Valitse ja maskaa…
+Select text to apply a character style	Valitse teksti, johon merkkityyli käytetään
 Select:	Valitse:
 Selected	Valittu
 Selected Areas	Valitut alueet
@@ -2490,6 +2492,7 @@ Stroke…	Piirrä reunaviiva…
 Strong	Voimakas
 Structure:	Rakenne:
 Style	Tyyli
+Style Options	Tyyliasetukset
 Style Options…	Tyyliasetukset…
 Style:	Tyyli:
 Styles	Tyylit
@@ -2815,3 +2818,4 @@ red	punainen
 seconds	sekuntia
 to:	Loppuväri:
 white	Valkoinen
+@plural	%n file|%n files	%n tiedosto|%n tiedostoa

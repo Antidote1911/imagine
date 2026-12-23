@@ -1707,6 +1707,7 @@ New…	Nytt…
 Next	Nästa
 Next Note	Nästa anteckning
 No	Nej
+No Character Style	Inget teckenformat
 No Color	Ingen färg
 No Color Management	Ingen färghantering
 No Dither	Ingen dithering
@@ -2255,6 +2256,7 @@ Select Top Layer	Markera översta lagret
 Select and Mask	Markera och maskera
 Select and Mask...	Markera och maskera…
 Select and Mask…	Markera och maskera…
+Select text to apply a character style	Markera text för att använda ett teckenformat
 Select:	Markera:
 Selected	Markerade
 Selected Areas	Markerade områden
@@ -2501,6 +2503,7 @@ Stroke…	Linje…
 Strong	Stark
 Structure:	Struktur:
 Style	Stil
+Style Options	Stilalternativ
 Style Options…	Stilalternativ…
 Style:	Stil:
 Styles	Stilar
@@ -2830,3 +2833,4 @@ red	röd
 seconds	sekunder
 to:	Till:
 white	Vit
+@plural	%n file|%n files	%n fil|%n filer

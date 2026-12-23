@@ -1661,6 +1661,7 @@ Next	اگلا
 Next Note	اگلا نوٹ
 No	نہیں
 No Adv. Blending	ایڈوانسڈ امتزاج نہیں
+No Character Style	کوئی کریکٹر اسٹائل نہیں
 No Color	بلا رنگ
 No Color Management	کوئی رنگ انتظام نہیں
 No Dither	کوئی ڈیدر نہیں
@@ -2205,6 +2206,7 @@ Select Top Layer	سب سے اوپر کی تہہ منتخب کریں
 Select and Mask	منتخب کریں اور ماسک کریں
 Select and Mask...	منتخب کریں اور ماسک کریں…
 Select and Mask…	منتخب کریں اور ماسک کریں…
+Select text to apply a character style	کریکٹر اسٹائل لاگو کرنے کے لیے متن منتخب کریں
 Select:	منتخب کریں:
 Selected	منتخب
 Selected Areas	منتخب حصے
@@ -2465,6 +2467,7 @@ Stroke…	لکیر…
 Strong	مضبوط
 Structure:	ساخت:
 Style	اسٹائل
+Style Options	اسٹائل اختیارات
 Style Options…	اسٹائل اختیارات…
 Style:	اسٹائل:
 Styles	اسٹائلز
@@ -2789,3 +2792,4 @@ red	سرخ
 seconds	سیکنڈ
 to:	تا:
 white	سفید
+@plural	%n file|%n files	%n فائل|%n فائلیں

@@ -1695,6 +1695,7 @@ New…	Új…
 Next	Tovább
 Next Note	Következő jegyzet
 No	Nem
+No Character Style	Nincs karakterstílus
 No Color	Nincs szín
 No Color Management	Nincs színkezelés
 No Dither	Nincs árnyalatkeverés
@@ -2242,6 +2243,7 @@ Select Top Layer	Legfelső réteg kijelölése
 Select and Mask	Kijelölés és maszk
 Select and Mask...	Kijelölés és maszk…
 Select and Mask…	Kijelölés és maszk…
+Select text to apply a character style	Karakterstílus alkalmazásához jelölj ki szöveget
 Select:	Kijelölés:
 Selected	Kijelölt
 Selected Areas	Kijelölt területek
@@ -2489,6 +2491,7 @@ Stroke…	Körvonal…
 Strong	Erős
 Structure:	Struktúra:
 Style	Stílus
+Style Options	Stílusbeállítások
 Style Options…	Stílusbeállítások…
 Style:	Stílus:
 Styles	Stílusok

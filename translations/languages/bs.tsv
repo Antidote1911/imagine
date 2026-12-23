@@ -1706,6 +1706,7 @@ New…	Novo…
 Next	Sljedeće
 Next Note	Sljedeća bilješka
 No	Ne
+No Character Style	Bez stila znakova
 No Color	Bez boje
 No Color Management	Bez upravljanja bojama
 No Dither	Bez ditheringa
@@ -2248,6 +2249,7 @@ Select Top Layer	Odaberi gornji sloj
 Select and Mask	Odaberi i maskiraj
 Select and Mask...	Odaberi i maskiraj…
 Select and Mask…	Odaberi i maskiraj…
+Select text to apply a character style	Odaberite tekst da primijenite stil znakova
 Select:	Odaberi:
 Selected	Odabrano
 Selected Areas	Odabrana područja
@@ -2494,6 +2496,7 @@ Stroke…	Potez…
 Strong	Snažno
 Structure:	Struktura:
 Style	Stil
+Style Options	Opcije stila
 Style Options…	Opcije stila…
 Style:	Stil:
 Styles	Stilovi
@@ -2822,3 +2825,4 @@ plug-ins	Dodaci
 red	crvena
 to:	Do:
 white	Bijela
+@plural	%n file|%n files	%n datoteka|%n datoteke|%n datoteka

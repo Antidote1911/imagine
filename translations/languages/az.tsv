@@ -1671,6 +1671,7 @@ New…	Yeni…
 Next	Sonrakı
 Next Note	Növbəti qeyd
 No	Xeyr
+No Character Style	Xarakter tərzi yoxdur
 No Color	Rəng yoxdur
 No Color Management	Rəng İdarəetmə Yoxdur
 No Dither	Dither yoxdur
@@ -2207,6 +2208,7 @@ Select Top Layer	Üst qat seçin
 Select and Mask	Seç və Maska
 Select and Mask...	Seç və maskala…
 Select and Mask…	Seç və maskala…
+Select text to apply a character style	Simvol üslubunu tətbiq etmək üçün mətn seçin
 Select:	Seçim:
 Selected	Seçildi
 Selected Areas	Seçilmiş ərazilər
@@ -2465,6 +2467,7 @@ Stroke…	Kontur çək…
 Strong	Güclü
 Structure:	Struktur:
 Style	Üslub
+Style Options	Üslub Seçimləri
 Style Options…	Üslub Seçimləri…
 Style:	Üslub:
 Styles	Üslublar

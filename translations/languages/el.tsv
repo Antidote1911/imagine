@@ -1667,6 +1667,7 @@ New…	Νέο…
 Next	Επόμενο
 Next Note	Επόμενη σημείωση
 No	Όχι
+No Character Style	Χωρίς στυλ χαρακτήρων
 No Color	Χωρίς χρώμα
 No Color Management	Χωρίς διαχείριση χρώματος
 No Dither	Χωρίς πρόσμειξη θορύβου
@@ -2207,6 +2208,7 @@ Select Top Layer	Επιλογή ανώτατου επιπέδου
 Select and Mask	Επιλογή και μάσκα
 Select and Mask...	Επιλογή και μάσκα…
 Select and Mask…	Επιλογή και μάσκα…
+Select text to apply a character style	Επιλέξτε κείμενο για εφαρμογή στυλ χαρακτήρων
 Select:	Επιλογή:
 Selected	Επιλεγμένα
 Selected Areas	Επιλεγμένες περιοχές
@@ -2451,6 +2453,7 @@ Stroke…	Περίγραμμα…
 Strong	Έντονο
 Structure:	Δομή:
 Style	Στυλ
+Style Options	Επιλογές στυλ
 Style Options…	Επιλογές στυλ…
 Style:	Στυλ:
 Styles	Στυλ

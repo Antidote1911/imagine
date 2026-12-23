@@ -1519,6 +1519,7 @@ New…	Baru…
 Next	Berikutnya
 Next Note	Catatan berikutnya
 No	Tidak
+No Character Style	Tanpa gaya karakter
 No Color	Tanpa Warna
 No Color Management	Tanpa Manajemen Warna
 No Dither	Tanpa Dither
@@ -2011,6 +2012,7 @@ Select Subject	Pilih Subjek
 Select Top Layer	Pilih Layer Teratas
 Select and Mask...	Seleksi dan Mask…
 Select and Mask…	Seleksi dan Mask…
+Select text to apply a character style	Pilih teks untuk menerapkan gaya karakter
 Select:	Pilih:
 Selected	Terpilih
 Selected Areas	Area Terpilih
@@ -2227,6 +2229,7 @@ Stroke…	Stroke…
 Strong	Kuat
 Structure:	Struktur:
 Style	Gaya
+Style Options	Opsi Gaya
 Style Options…	Opsi Gaya…
 Style:	Gaya:
 Styles	Gaya
@@ -2502,3 +2505,4 @@ red	Merah
 seconds	detik
 to:	Ke:
 white	Putih
+@plural	%n file|%n files	%n file

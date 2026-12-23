@@ -1475,6 +1475,7 @@ New…	新建…
 Next	Next
 Next Note	下一条注释
 No	否
+No Character Style	无字符样式
 No Color	无颜色
 No Color Management	不进行色彩管理
 No Dither	无仿色
@@ -1956,6 +1957,7 @@ Select Subject	选择主体
 Select Top Layer	选择顶部图层
 Select and Mask...	选择与蒙版…
 Select and Mask…	选择与蒙版…
+Select text to apply a character style	选择文字以应用字符样式
 Select:	选择：
 Selected	已选
 Selected Areas	所选区域
@@ -2169,6 +2171,7 @@ Stroke…	描边…
 Strong	浓厚
 Structure:	结构：
 Style	样式
+Style Options	样式选项
 Style Options…	样式选项…
 Style:	样式：
 Styles	样式

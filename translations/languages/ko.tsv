@@ -1667,6 +1667,7 @@ New…	새로 만들기…
 Next	다음
 Next Note	다음 메모
 No	아니요
+No Character Style	문자 스타일 없음
 No Color	색상 없음
 No Color Management	색상 관리 안 함
 No Dither	디더링 없음
@@ -2204,6 +2205,7 @@ Select Top Layer	맨 위 레이어 선택
 Select and Mask	선택 및 마스크
 Select and Mask...	선택 및 마스크…
 Select and Mask…	선택 및 마스크…
+Select text to apply a character style	문자 스타일을 적용하려면 텍스트를 선택하세요
 Select:	선택:
 Selected	선택됨
 Selected Areas	선택 영역
@@ -2447,6 +2449,7 @@ Stroke…	획…
 Strong	강하게
 Structure:	구조:
 Style	스타일
+Style Options	스타일 옵션
 Style Options…	스타일 옵션…
 Style:	스타일:
 Styles	스타일
@@ -2760,3 +2763,4 @@ red	빨강
 seconds	초
 to:	대상:
 white	흰색
+@plural	%n file|%n files	파일 %n개

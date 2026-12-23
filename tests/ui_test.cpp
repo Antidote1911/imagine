@@ -46935,6 +46935,10 @@ private slots:
             QVERIFY(file);
             QMimeData mime;
             mime.setData(QLatin1String(GradientPicker::kMime), QByteArray(reinterpret_cast<const char*>(file->data()), qsizetype(file->size())));
+            QDragEnterEvent enter(at(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &enter);
+            QDragMoveEvent move(at(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &move);
             QDropEvent drop(QPointF(at(8, 8)), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
             QApplication::sendEvent(canvas, &drop);
             QCOMPARE(ops().size(), size_t(3));
@@ -47077,10 +47081,6 @@ private slots:
     {
         MainWindow w;
         w.show();
-            QDragEnterEvent enter(at(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, {});
-            QApplication::sendEvent(canvas, &enter);
-            QDragMoveEvent move(at(8, 8), Qt::CopyAction, &mime, Qt::LeftButton, {});
-            QApplication::sendEvent(canvas, &move);
         CanvasWidget* canvas = w.newDocument(100, 80, true);
         Session* s = canvas->session();
         auto* panel = w.findChild<ActionsPanel*>();
@@ -66897,7 +66897,12 @@ private slots:
             QFile f(QStringLiteral(":/languages/%1.tsv").arg(l.code));
             QVERIFY(f.open(QIODevice::ReadOnly));
             for (const QString& line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-                const QStringList cells = line.split(QLatin1Char('\t'));
+                QStringList cells = line.split(QLatin1Char('\t'));
+                // Un pluriel : ses formes anglaises, puis celles de la langue, qui gardent toutes le nombre sauf « un » et « deux »
+                if (cells[0] == QLatin1String("@plural")) {
+                    cells.removeFirst();
+                    QVERIFY2(cells.size() == 2 && cells[0].count(QLatin1Char('|')) == 1 && cells[1].split(QLatin1Char('|')).last().contains(QLatin1String("%n")), qPrintable(l.code + QStringLiteral(" : ") + line));
+                }
                 QVERIFY2(cells.size() == 2 && !cells[1].isEmpty() && (places(cells[0]).isEmpty() || places(cells[0]) == places(cells[1])) // « 50% » s'écrit « %50 » en turc
                          , qPrintable(l.code + QStringLiteral(" : ") + line));
             }
@@ -66907,6 +66912,23 @@ private slots:
         QCOMPARE(german.translate("Preferences", "Langue de l'interface :", nullptr, -1), QStringLiteral("UI Language:")); // sans traduction : l'anglais
         QCOMPARE(german.translate("ads::CDockWidgetTab", "Close", nullptr, -1), QStringLiteral("Schließen"));
         QVERIFY(german.translate("QPlatformTheme", "Cancel", nullptr, -1).isEmpty()); // au traducteur de Qt
+        // Pluriels : la forme de la langue pour ce nombre (Qt remplace ensuite %n)
+        const auto files = [](const char* code, int n) {
+            return i18n::CatalogTranslator(QLatin1String(code)).translate("ContactSheetDialog", "%n fichier(s)", nullptr, n);
+        };
+        QCOMPARE(files("de", 1), QStringLiteral("%n Datei"));
+        QCOMPARE(files("de", 0), QStringLiteral("%n Dateien"));
+        for (const auto& [n, text] : {std::pair{1, "%n файл"}, {3, "%n файла"}, {5, "%n файлов"}, {11, "%n файлов"}, {21, "%n файл"}, {112, "%n файлов"}})
+            QCOMPARE(files("ru", n), QString::fromUtf8(text));
+        QCOMPARE(files("pl", 21), QStringLiteral("%n plików"));
+        QCOMPARE(files("pl", 22), QStringLiteral("%n pliki"));
+        QCOMPARE(files("pt-br", 0), QStringLiteral("%n arquivo"));
+        QCOMPARE(files("ko", 4), QStringLiteral("파일 %n개"));
+        QCOMPARE(files("ja", 1), QStringLiteral("%n file")); // sans traduction : la forme anglaise
+        QCOMPARE(files("ja", 2), QStringLiteral("%n files"));
+        for (const auto& [code, n, form] : {std::tuple{"ar", 0, 0}, {"ar", 2, 2}, {"ar", 103, 3}, {"ar", 11, 4}, {"ar", 100, 5}, {"he", 2, 1}, {"cs", 4, 1}, {"cs", 5, 2},
+                                            {"ro", 0, 1}, {"ro", 119, 1}, {"ro", 20, 2}, {"tr", 1, 0}, {"tr", 2, 1}})
+            QCOMPARE(i18n::pluralForm(QLatin1String(code), n), form);
 
         // Menus, touches d'accès aux commandes et capture
         i18n::setLanguage(QStringLiteral("de"));

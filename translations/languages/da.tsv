@@ -1700,6 +1700,7 @@ New…	Ny…
 Next	Næste
 Next Note	Næste note
 No	Nej
+No Character Style	Ingen tegnstil
 No Color	Ingen farve
 No Color Management	Ingen farvestyring
 No Dither	Ingen dither
@@ -2247,6 +2248,7 @@ Select Top Layer	Markér øverste lag
 Select and Mask	Markér og maskér
 Select and Mask...	Markér og maskér…
 Select and Mask…	Markér og maskér…
+Select text to apply a character style	Markér tekst for at anvende en tegnstil
 Select:	Markér:
 Selected	Markeret
 Selected Areas	Markerede områder
@@ -2490,6 +2492,7 @@ Stroke…	Kontur…
 Strong	Stærk
 Structure:	Struktur:
 Style	Stil
+Style Options	Stilindstillinger
 Style Options…	Stilindstillinger…
 Style:	Typografi:
 Styles	Stile
@@ -2815,3 +2818,4 @@ red	rød
 seconds	sekunder
 to:	Til:
 white	Hvid
+@plural	%n file|%n files	%n fil|%n filer

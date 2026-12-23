@@ -1690,6 +1690,7 @@ New…	Novo…
 Next	Sledeće
 Next Note	Sledeća beleška
 No	Ne
+No Character Style	Bez stila znakova
 No Color	Bez boje
 No Color Management	Bez upravljanja bojama
 No Dither	Bez diterovanja
@@ -2236,6 +2237,7 @@ Select Top Layer	Izaberi gornji sloj
 Select and Mask	Izaberi i maskiraj
 Select and Mask...	Izaberi i maskiraj…
 Select and Mask…	Izaberi i maskiraj…
+Select text to apply a character style	Izaberite tekst da primenite stil znakova
 Select:	Izaberi:
 Selected	Izabrano
 Selected Areas	Izabrane oblasti
@@ -2481,6 +2483,7 @@ Stroke…	Ocrtaj…
 Strong	Snažno
 Structure:	Struktura:
 Style	Stil
+Style Options	Opcije stila
 Style Options…	Opcije stila…
 Style:	Stil:
 Styles	Stilovi

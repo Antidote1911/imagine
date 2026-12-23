@@ -1675,6 +1675,7 @@ New…	Створити…
 Next	Далі
 Next Note	Наступна нотатка
 No	Ні
+No Character Style	Без стилю символів
 No Color	Без кольору
 No Color Management	Без керування кольором
 No Dither	Без дизерингу
@@ -2214,6 +2215,7 @@ Select Top Layer	Вибрати верхній шар
 Select and Mask	Виділити та маскувати
 Select and Mask...	Виділити та маскувати…
 Select and Mask…	Виділити та маскувати…
+Select text to apply a character style	Виділіть текст, щоб застосувати стиль символів
 Select:	Виділити:
 Selected	Вибрані
 Selected Areas	Виділені області
@@ -2459,6 +2461,7 @@ Stroke…	Обведення…
 Strong	Сильне
 Structure:	Структура:
 Style	Стиль
+Style Options	Параметри стилю
 Style Options…	Параметри стилю…
 Style:	Стиль:
 Styles	Стилі

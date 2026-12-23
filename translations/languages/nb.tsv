@@ -1711,6 +1711,7 @@ New…	Ny…
 Next	Neste
 Next Note	Neste notat
 No	Nei
+No Character Style	Ingen tegnstil
 No Color	Ingen farge
 No Color Management	Ingen fargestyring
 No Dither	Ingen dithering
@@ -2259,6 +2260,7 @@ Select Top Layer	Velg øverste lag
 Select and Mask	Velg og masker
 Select and Mask...	Velg og masker…
 Select and Mask…	Velg og masker…
+Select text to apply a character style	Velg tekst for å bruke en tegnstil
 Select:	Velg:
 Selected	Valgt
 Selected Areas	Valgte områder
@@ -2505,6 +2507,7 @@ Stroke…	Strek…
 Strong	Sterk
 Structure:	Struktur:
 Style	Stil
+Style Options	Stilalternativer
 Style Options…	Stilalternativer…
 Style:	Stil:
 Styles	Stiler
@@ -2835,3 +2838,4 @@ red	rød
 seconds	sekunder
 to:	Til:
 white	Hvit
+@plural	%n file|%n files	%n fil|%n filer

@@ -1671,6 +1671,7 @@ New…	ახალი…
 Next	შემდეგი
 Next Note	შემდეგი შენიშვნა
 No	არა
+No Character Style	სიმბოლოს სტილის გარეშე
 No Color	ფერის გარეშე
 No Color Management	ფერების მართვის გარეშე
 No Dither	დიზერინგის გარეშე
@@ -2212,6 +2213,7 @@ Select Top Layer	უზედაესი შრის მონიშვნა
 Select and Mask	მონიშვნა და ნიღაბი
 Select and Mask...	მონიშვნა და ნიღაბი…
 Select and Mask…	მონიშვნა და ნიღაბი…
+Select text to apply a character style	სიმბოლოს სტილის გამოსაყენებლად მონიშნეთ ტექსტი
 Select:	მონიშვნა:
 Selected	მონიშნული
 Selected Areas	მონიშნული არეები
@@ -2450,6 +2452,7 @@ Stroke…	კონტური…
 Strong	ძლიერი
 Structure:	სტრუქტურა:
 Style	სტილი
+Style Options	სტილის პარამეტრები
 Style Options…	სტილის პარამეტრები…
 Style:	სტილი:
 Styles	სტილები
@@ -2773,3 +2776,4 @@ red	წითელი
 seconds	წამი
 to:	საბოლოო:
 white	თეთრი
+@plural	%n file|%n files	%n ფაილი|%n ფაილი

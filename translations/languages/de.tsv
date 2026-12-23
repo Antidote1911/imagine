@@ -1545,6 +1545,7 @@ New…	Neu…
 Next	Weiter
 Next Note	Nächste Notiz
 No	Nein
+No Character Style	Kein Zeichenformat
 No Color	Keine Farbe
 No Color Management	Keine Farbverwaltung
 No Dither	Kein Dithering
@@ -2040,6 +2041,7 @@ Select Subject	Motiv auswählen
 Select Top Layer	Oberste Ebene auswählen
 Select and Mask...	Auswählen und maskieren…
 Select and Mask…	Auswählen und maskieren…
+Select text to apply a character style	Wähle Text aus, um ein Zeichenformat anzuwenden
 Select:	Auswählen:
 Selected	Ausgewählt
 Selected Areas	Ausgewählte Bereiche
@@ -2257,6 +2259,7 @@ Stroke…	Nachziehen…
 Strong	Stark
 Structure:	Struktur:
 Style	Stil
+Style Options	Stiloptionen
 Style Options…	Stiloptionen…
 Style:	Stil:
 Styles	Stile
@@ -2548,3 +2551,4 @@ red	Rot
 seconds	Sekunden
 to:	Nach:
 white	Weiß
+@plural	%n file|%n files	%n Datei|%n Dateien

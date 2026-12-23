@@ -46,6 +46,9 @@ private:
     QTranslator english_;
 };
 
+// Rang de la forme d'un pluriel pour ce nombre, dans l'ordre des catalogues (règles CLDR)
+int pluralForm(const QString& code, int n);
+
 // Installe les traducteurs de la langue enregistrée : textes d'Imagine, puis textes de Qt et des panneaux ancrables.
 void install(QApplication& app);
 

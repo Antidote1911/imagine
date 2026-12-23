@@ -1602,6 +1602,7 @@ New…	புதியது…
 Next	அடுத்து
 Next Note	அடுத்த குறிப்பு
 No	இல்லை
+No Character Style	எழுத்துப் பாணி இல்லை
 No Color	நிறம் இல்லை
 No Color Management	நிற மேலாண்மை இல்லை
 No Dither	நிறக் கலப்பு இல்லை
@@ -2121,6 +2122,7 @@ Select Top Layer	மேல் அடுக்கைத் தேர்ந்த�
 Select and Mask	தேர்ந்தெடுத்து மறையச் செய்
 Select and Mask...	தேர்ந்தெடுத்து மறையச் செய்…
 Select and Mask…	தேர்ந்தெடுத்து மறையச் செய்…
+Select text to apply a character style	எழுத்துப் பாணியைப் பயன்படுத்த உரையைத் தேர்ந்தெடுக்கவும்
 Select:	தேர்வு:
 Selected	தேர்ந்தெடுக்கப்பட்டவை
 Selected Areas	தேர்ந்தெடுக்கப்பட்ட பகுதிகள்
@@ -2355,6 +2357,7 @@ Stroke…	கோடிடு…
 Strong	வலிமை
 Structure:	கட்டமைப்பு:
 Style	பாணி
+Style Options	பாணி விருப்பங்கள்
 Style Options…	பாணி விருப்பங்கள்…
 Style:	பாணி:
 Styles	பாணிகள்
@@ -2664,3 +2667,4 @@ plug-ins	செருகுநிரல்கள்
 red	சிவப்பு
 to:	வரை:
 white	வெள்ளை
+@plural	%n file|%n files	%n கோப்பு|%n கோப்புகள்

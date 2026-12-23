@@ -1649,6 +1649,7 @@ New…	ใหม่…
 Next	ถัดไป
 Next Note	หมายเหตุถัดไป
 No	ไม่
+No Character Style	ไม่มีสไตล์ตัวละคร
 No Color	ไม่มีสี
 No Color Management	ไม่มีการจัดการสี
 No Dither	ไม่มีดิเธอร์
@@ -2178,6 +2179,7 @@ Select Top Layer	เลือกเลเยอร์บนสุด
 Select and Mask	เลือกและมาสก์
 Select and Mask...	เลือกและมาสก์…
 Select and Mask…	เลือกและมาสก์…
+Select text to apply a character style	เลือกข้อความเพื่อใช้ลักษณะอักขระ
 Select:	เลือก:
 Selected	เลือกแล้ว
 Selected Areas	พื้นที่ที่เลือก
@@ -2413,6 +2415,7 @@ Stroke…	เส้นขอบ…
 Strong	แข็งแรง
 Structure:	โครงสร้าง:
 Style	สไตล์
+Style Options	ตัวเลือกสไตล์
 Style Options…	ตัวเลือกสไตล์…
 Style:	สไตล์:
 Styles	สไตล์
@@ -2733,3 +2736,4 @@ plug-ins	ปลั๊กอิน
 red	สีแดง
 to:	ถึง:
 white	ขาว
+@plural	%n file|%n files	%n ไฟล์

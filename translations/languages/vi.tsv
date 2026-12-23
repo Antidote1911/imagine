@@ -1644,6 +1644,7 @@ New…	Mới…
 Next	Tiếp theo
 Next Note	Ghi chú tiếp theo
 No	Không
+No Character Style	Không có kiểu ký tự
 No Color	Không màu
 No Color Management	Không quản lý màu
 No Dither	Không hòa sắc
@@ -2182,6 +2183,7 @@ Select Top Layer	Chọn lớp trên cùng
 Select and Mask	Chọn và Mặt nạ
 Select and Mask...	Chọn và tạo mặt nạ…
 Select and Mask…	Chọn và tạo mặt nạ…
+Select text to apply a character style	Chọn văn bản để áp dụng kiểu ký tự
 Select:	Chọn:
 Selected	Đã chọn
 Selected Areas	Vùng đã chọn
@@ -2425,6 +2427,7 @@ Stroke…	Viền…
 Strong	Mạnh
 Structure:	Cấu trúc:
 Style	Kiểu
+Style Options	Tùy chọn kiểu
 Style Options…	Tùy chọn kiểu…
 Style:	Kiểu:
 Styles	Kiểu
@@ -2728,3 +2731,4 @@ red	Đỏ
 seconds	giây
 to:	Đến:
 white	Trắng
+@plural	%n file|%n files	%n tệp

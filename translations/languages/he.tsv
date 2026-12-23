@@ -1677,6 +1677,7 @@ Next	הבא
 Next Note	הערה הבאה
 No	לא
 No Adv. Blending	ללא מיזוג מתקדם
+No Character Style	בלי סגנון תווים
 No Color	בלי צבע
 No Color Management	בלי ניהול צבע
 No Dither	בלי דיתור
@@ -2222,6 +2223,7 @@ Select Top Layer	בחר שכבה עליונה
 Select and Mask	בחירה ומיסוך
 Select and Mask...	בחירה ומיסוך…
 Select and Mask…	בחירה ומיסוך…
+Select text to apply a character style	בחר טקסט כדי להחיל סגנון תווים
 Select:	בחירה:
 Selected	נבחר
 Selected Areas	אזורים נבחרים
@@ -2486,6 +2488,7 @@ Stroke…	קו מתאר…
 Strong	חזק
 Structure:	מבנה:
 Style	סגנון
+Style Options	אפשרויות סגנון
 Style Options…	אפשרויות סגנון…
 Style:	סגנון:
 Styles	סגנונות
@@ -2815,3 +2818,4 @@ red	אדום
 seconds	שניות
 to:	אל:
 white	לבן
+@plural	%n file|%n files	%n קובץ|%n קבצים|%n קבצים

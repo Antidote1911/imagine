@@ -1661,6 +1661,7 @@ Next	Următor
 Next Note	Nota următoare
 No	Nu
 No Adv. Blending	Fără fuziune avansată
+No Character Style	Fără stil de caracter
 No Color	Fără culoare
 No Color Management	Fără gestionare a culorii
 No Dither	Fără tramare
@@ -2205,6 +2206,7 @@ Select Top Layer	Selectare strat superior
 Select and Mask	Selecție și mască
 Select and Mask...	Selecție și mască…
 Select and Mask…	Selecție și mască…
+Select text to apply a character style	Selectați text pentru a aplica un stil de caracter
 Select:	Selecție:
 Selected	Selectate
 Selected Areas	Zone selectate
@@ -2465,6 +2467,7 @@ Stroke…	Contur…
 Strong	Puternic
 Structure:	Structură:
 Style	Stil
+Style Options	Opțiuni de stil
 Style Options…	Opțiuni de stil…
 Style:	Stil:
 Styles	Stiluri
@@ -2789,3 +2792,4 @@ red	Roșu
 seconds	secunde
 to:	Până la:
 white	Alb
+@plural	%n file|%n files	%n fișier|%n fișiere|%n de fișiere

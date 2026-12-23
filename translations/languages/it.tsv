@@ -1712,6 +1712,7 @@ New…	Nuovo…
 Next	Avanti
 Next Note	Nota successiva
 No	No
+No Character Style	Nessun stile carattere
 No Color	Nessun colore
 No Color Management	Nessuna gestione colore
 No Dither	Nessun dithering
@@ -2260,6 +2261,7 @@ Select Top Layer	Seleziona livello superiore
 Select and Mask	Seleziona e maschera
 Select and Mask...	Seleziona e maschera…
 Select and Mask…	Seleziona e maschera…
+Select text to apply a character style	Seleziona testo per applicare uno stile carattere
 Select:	Selezione:
 Selected	Selezionati
 Selected Areas	Aree selezionate
@@ -2507,6 +2509,7 @@ Stroke…	Traccia…
 Strong	Forte
 Structure:	Struttura:
 Style	Stile
+Style Options	Opzioni stile
 Style Options…	Opzioni stile…
 Style:	Stile:
 Styles	Stili

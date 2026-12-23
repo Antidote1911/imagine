@@ -1668,6 +1668,7 @@ New…	Nieuw…
 Next	Volgende
 Next Note	Volgende notitie
 No	Nee
+No Character Style	Geen tekenstijl
 No Color	Geen kleur
 No Color Management	Geen kleurbeheer
 No Dither	Geen dithering
@@ -2211,6 +2212,7 @@ Select Top Layer	Bovenste laag selecteren
 Select and Mask	Selecteren en maskeren
 Select and Mask...	Selecteren en maskeren…
 Select and Mask…	Selecteren en maskeren…
+Select text to apply a character style	Selecteer tekst om een tekenstijl toe te passen
 Select:	Selecteren:
 Selected	Geselecteerd
 Selected Areas	Geselecteerde gebieden
@@ -2454,6 +2456,7 @@ Stroke…	Omlijnen…
 Strong	Krachtig
 Structure:	Structuur:
 Style	Stijl
+Style Options	Stijlopties
 Style Options…	Stijlopties…
 Style:	Stijl:
 Styles	Stijlen
@@ -2757,3 +2760,4 @@ plug-ins	Plug-ins
 red	Rood
 seconds	seconden
 white	Wit
+@plural	%n file|%n files	%n bestand|%n bestanden

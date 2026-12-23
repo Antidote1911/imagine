@@ -1682,6 +1682,7 @@ New…	新規…
 Next	次へ
 Next Note	次の注釈
 No	いいえ
+No Character Style	文字スタイルなし
 No Color	カラーなし
 No Color Management	カラーマネジメントなし
 No Dither	ディザなし
@@ -2224,6 +2225,7 @@ Select Top Layer	最上位のレイヤーを選択
 Select and Mask	選択とマスク
 Select and Mask...	選択とマスク…
 Select and Mask…	選択とマスク…
+Select text to apply a character style	文字スタイルを適用するテキストを選択してください
 Select:	選択:
 Selected	選択済み
 Selected Areas	選択された領域
@@ -2469,6 +2471,7 @@ Stroke…	境界線を描く…
 Strong	強く
 Structure:	構造:
 Style	スタイル
+Style Options	スタイルオプション
 Style Options…	スタイルオプション…
 Style:	スタイル:
 Styles	スタイル
