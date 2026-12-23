@@ -6019,7 +6019,7 @@ la 0.37.0.
 - Non essayés : l’application à l’écran, les nouvelles méthodes avec un masque seul, Transformer à nouveau et les actions,
   Correction du voile dans un objet dynamique. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire passée (734 essais, aucune erreur ASan). Jusqu’ici,
-  les comportements indéfinis (UBSan) étaient écrits dans les journaux sans faire échouer le passage : à refaire en série 193.
+  les comportements indéfinis (UBSan) étaient écrits dans les journaux sans faire échouer le passage ; refait en série 194.
 
 **Série 193.** Suites des séries 191 et 192 : Forme d’historique artistique, calques.
 
@@ -6038,7 +6038,7 @@ la 0.37.0.
   bouton Groupe crée un groupe vide au lieu d’associer les calques choisis.
 - Non essayés : stylet réel, refus du cadenas et du double-clic de l’Arrière-plan, « Nouveau calque » rejoué par une
   action dans ces modes. `craft-libs` non lu.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire faite avec la série 194.
 
 **Série 194.** Curseurs de peinture, fin du trait du Pinceau mélangeur, Pinceau de réglage.
 
@@ -6047,7 +6047,8 @@ la 0.37.0.
   pointeur immobile.
 - Non essayés : suivi de la souris sur un vrai écran, forte densité, grandes pointes du Pinceau mélangeur (PhotoCraft
   reporte l’aperçu au relâchement au-delà de 1 024 px, Imagine peint toujours pendant le geste ; coût non mesuré).
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (739 essais). Vérification mémoire à faire, avec la série 193.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (739 essais). Vérification mémoire de tout le
+  code, séries 193 et 194 comprises : ni erreur ASan, ni comportement indéfini (UBSan), qui font maintenant échouer le passage.
 
 ### PSD et PSB, ce qui reste
 
