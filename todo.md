@@ -6087,7 +6087,8 @@ la 0.37.0.
   mélangeur prélève encore au-delà de 1 024 px. Une action rejoue Ctrl + clic sur Groupe au-dessus, pas au-dessous.
   « Supprimer un groupe et son contenu » perd ce choix dans un fichier `.atn`.
 - Non essayés : vrai écran, forte densité, stylet. `craft-libs` lu à une révision plus ancienne que celle de PhotoCraft.
-- Contrôle : à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
+  mémoire à faire, avec la série 195.
 
 **Série 197.** Changements de PhotoCraft jusqu’à `7f1b3e572e` : texte, calques, magnétisme.
 
@@ -6104,7 +6105,8 @@ la 0.37.0.
 - Écarts qui restent : outils Tranche aimantés aux tranches masquées ; styles par défaut pris des styles nommés.
 - Non essayés : application à l’écran, Remplir rejoué par une action avec plusieurs calques, glisser réel du cadre de
   Recadrage vers une tranche, Alt + glisser avec la position de départ.
-- Contrôle : à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
+  mémoire à faire, avec la série 195.
 
 ### PSD et PSB, ce qui reste
 
