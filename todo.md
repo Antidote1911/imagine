@@ -6267,6 +6267,7 @@ la 0.37.0.
   et ourdou, la fenêtre se lit de droite à gauche. Essai `catalogLanguages`, captures en allemand et en hébreu.
 - Écart : l'intérieur des panneaux et les boîtes se retournent aussi, par Qt ; PhotoCraft les laisse de gauche à droite.
 - Non essayés : relecture par des personnes qui parlent ces langues, polices des écritures d'Asie sous Windows, vrai écran.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (810 essais).
 
 ### PSD et PSB, ce qui reste
 
