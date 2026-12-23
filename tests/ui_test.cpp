@@ -42987,6 +42987,126 @@ private slots:
         QVERIFY(forbidden(Tool::Pencil));
     }
 
+    // Objet dynamique et calque de remplissage : curseur interdit dans tous les modes et toutes les profondeurs, sauf le Pinceau
+    // qui crée un calque au-dessus d'un objet dynamique (PhotoCraft #28282)
+    void smartAndFillCursors()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const QList<Tool> tools{Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::PaintBucket, Tool::CloneStamp, Tool::PatternStamp, Tool::HistoryBrush,
+                                Tool::ArtHistoryBrush, Tool::Blur, Tool::Sharpen, Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::Smudge, Tool::SpotHealing,
+                                Tool::Healing, Tool::MixerBrush, Tool::BackgroundEraser, Tool::MagicEraser, Tool::ColorReplacement};
+        for (const auto format : {img::PixelFormat{}, img::PixelFormat{img::ColorMode::Rgb, img::SampleType::U16}, img::PixelFormat{img::ColorMode::Cmyk, img::SampleType::U8}})
+        for (const bool smart : {true, false}) {
+            CanvasWidget* canvas = w.newDocument(120, 80, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            s->doc().color.format = format;
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({0, 0, 120, 80}, {90, 120, 150, 255});
+            s->commit(QStringLiteral("Calque"));
+            if (smart) QVERIFY(img::convertToSmartObject(s->doc()));
+            else s->doc().activeLayer()->fill = std::make_shared<const img::FillContent>();
+            const auto forbidden = [&](Tool t) {
+                w.setTool(t == Tool::Hand ? Tool::Move : Tool::Hand);
+                w.setTool(t);
+                return canvas->cursor().shape() == Qt::ForbiddenCursor;
+            };
+            for (const Tool t : tools) QVERIFY2(forbidden(t), qPrintable(QString::number(int(t))));
+            w.tools().createNewLayerWhenBrushing = true;
+            QCOMPARE(forbidden(Tool::Brush), !smart);
+            QVERIFY(forbidden(Tool::Pencil));
+            const int at = s->doc().active();
+            s->setLayerLocks(at, img::LockAll);
+            QVERIFY(forbidden(Tool::Brush));
+            s->setLayerLocks(at, 0);
+            w.tools().createNewLayerWhenBrushing = false;
+            s->doc().activeLayer()->visible = false;
+            QVERIFY(!forbidden(Tool::Pencil));
+        }
+    }
+
+    // Alt avec un outil de forme : l'appui prélève le premier plan et le Fond, le curseur l'annonce (PhotoCraft #13245, #28276)
+    void shapeAltEyedropper()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 150, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 100, 150}, {220, 30, 30, 255});
+        s->commit(QStringLiteral("Rouge"));
+        const QColor red(220, 30, 30);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers press, Qt::KeyboardModifiers rest) {
+            QTest::mousePress(canvas, Qt::LeftButton, press, a);
+            QMouseEvent move(QEvent::MouseMove, b, canvas->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, rest);
+            QApplication::sendEvent(canvas, &move);
+            QTest::mouseRelease(canvas, Qt::LeftButton, rest, b);
+        };
+        const auto reset = [&] {
+            w.tools().foreground = Qt::black;
+            w.tools().shape.fill = Qt::green;
+        };
+        const Qt::KeyboardModifiers alt = Qt::AltModifier, shiftAlt = Qt::AltModifier | Qt::ShiftModifier;
+        const int layers = s->doc().layerCount(), step = s->history().index();
+        for (const Tool t : {Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape}) {
+            w.setTool(t);
+            const bool draws = t == Tool::Star || t == Tool::Line;
+            for (const auto mods : {alt, shiftAlt}) {
+                if (mods == shiftAlt && draws) continue;
+                reset();
+                drag(at(50, 50), at(50, 50), mods, mods);
+                QCOMPARE(w.tools().foreground, red);
+                QCOMPARE(w.tools().shape.fill, red);
+                drag(at(50, 50), at(150, 50), mods, mods); // la couleur sous le relâchement
+                QCOMPARE(w.tools().foreground, QColor(Qt::white));
+                QCOMPARE(w.tools().shape.fill, QColor(Qt::white));
+            }
+            QCOMPARE(s->doc().layerCount(), layers);
+            QCOMPARE(s->history().index(), step);
+        }
+        // Le curseur l'annonce sur l'image, pas à côté
+        w.setTool(Tool::Rectangle);
+        const auto image = [&](QPoint p, Qt::KeyboardModifiers mods) {
+            QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QApplication::sendEvent(canvas, &move);
+            // L'état des touches lu par le curseur est celui du dernier événement de clavier
+            if (mods) QTest::keyPress(canvas, Qt::Key_Alt, mods);
+            else QTest::keyRelease(canvas, Qt::Key_Alt);
+            const QImage out = canvas->cursor().pixmap().toImage();
+            if (mods) QTest::keyRelease(canvas, Qt::Key_Alt);
+            return out;
+        };
+        const QImage own = image(at(50, 50), Qt::NoModifier);
+        const QImage pipette = image(at(50, 50), alt);
+        QVERIFY(pipette != own);
+        QCOMPARE(image(at(50, 50), Qt::NoModifier), own);
+        QVERIFY(image(at(-20, 50), alt) != pipette);
+        // Mode Pixels : la forme se dessine
+        reset();
+        w.tools().shape.mode = ToolState::ShapeMode::Pixels;
+        QVERIFY(image(at(50, 50), alt) != pipette);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        // Alt enfoncé après l'appui : la forme part toujours de son centre
+        drag(at(100, 75), at(140, 95), Qt::NoModifier, alt);
+        QCOMPARE(w.tools().foreground, QColor(Qt::black));
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        QVERIFY(s->doc().activeLayer()->shape);
+        // Calque de forme actif : Alt ne prélève plus
+        QVERIFY(image(at(20, 20), alt) != pipette);
+        drag(at(20, 20), at(60, 60), alt, alt);
+        QCOMPARE(w.tools().foreground, QColor(Qt::black));
+    }
+
     // Transformer une partie choisie de l'arrière-plan le laisse arrière-plan ; le vide prend la couleur d'arrière-plan
     // (PhotoCraft #28099)
     void transformBackgroundSelection()

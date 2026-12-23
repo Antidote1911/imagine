@@ -859,6 +859,8 @@ private:
     std::unique_ptr<img::SelectionBrushStroke> selectBrushStroke_;
     void addSelectionDab(QPointF p, bool endpoint = false);
     void paintSelectionTint(QPainter& p, const QRect& exposed);
+    bool shapeAltPicks(QPointF pos, Qt::KeyboardModifiers mods) const;
+    bool pickFill_ = false;        // Alt avec un outil de forme : la couleur prélevée va aussi au Fond de l'outil
     bool pickBackground_ = false;  // Pipette : la couleur prélevée va à l'arrière-plan
     bool gradientStarted_ = false; // Dégradé : le pointeur s'est éloigné de l'appui
     // Dégradé dynamique : le tracé en cours (gradientLive_), le calque qu'il redessine (gradientRedraw_) ou celui qu'il

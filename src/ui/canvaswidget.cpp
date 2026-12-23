@@ -1846,8 +1846,8 @@ bool CanvasWidget::paintCursorBlocked() const
     if (tool == Tool::Gradient) return gradientLocked();
     if (lockBlocks(tool)) return true;
     {
-        // Le contenu d'un objet dynamique ou d'un calque de remplissage ne se peint pas : relevé en RVB 8 bits, un seul calque
-        // choisi et visible (PhotoCraft #19625). Le Pinceau et le Pot de peinture non plus sur un calque de texte (#16815)
+        // Le contenu d'un objet dynamique ou d'un calque de remplissage ne se peint pas : un seul calque choisi et visible, dans
+        // tous les modes (PhotoCraft #19625, #28282). Le Pinceau et le Pot de peinture non plus sur un calque de texte (#16815)
         const auto& d = session_->doc();
         const img::Layer* active = d.activeLayer();
         const bool pixels = active && !session_->grayTarget() && !session_->editingFilterMask() && d.shown(d.active());
@@ -1859,11 +1859,16 @@ bool CanvasWidget::paintCursorBlocked() const
             case Tool::MagicEraser: case Tool::ColorReplacement: case Tool::Blur: case Tool::Smudge: case Tool::Dodge: return true;
             default: break;
             }
-        if (pixels && (active->smart || (active->fill && !active->shape)) && d.color.format == img::PixelFormat{} && session_->allColorsTargeted() &&
-            d.selectedLayers().size() == 1)
+        // Le Pinceau garde sa pointe là où il peint un nouveau calque au-dessus d'un objet dynamique
+        const auto newLayer = [&] {
+            const auto [all, locked] = pixelLocks();
+            return tool == Tool::Brush && active->smart && tools_->createNewLayerWhenBrushing && !all && !locked;
+        };
+        if (pixels && (active->smart || (active->fill && !active->shape)) && d.selectedLayers().size() == 1 && !newLayer())
             switch (tool) {
             case Tool::Brush: case Tool::Pencil: case Tool::Eraser: case Tool::PaintBucket: case Tool::CloneStamp: case Tool::HistoryBrush:
             case Tool::Blur: case Tool::Dodge: case Tool::Smudge: case Tool::SpotHealing: case Tool::MixerBrush: case Tool::BackgroundEraser:
+            case Tool::PatternStamp: case Tool::ArtHistoryBrush: case Tool::Sharpen: case Tool::Burn: case Tool::Sponge: case Tool::Healing:
             case Tool::MagicEraser: case Tool::ColorReplacement: return true;
             default: break;
             }
@@ -1940,6 +1945,19 @@ static bool altPicks(Tool t, Qt::KeyboardModifiers mods)
     if (!(mods & Qt::AltModifier) || (mods & Qt::ControlModifier)) return false;
     return t == Tool::Brush || t == Tool::Pencil || t == Tool::ColorReplacement || t == Tool::Gradient || t == Tool::PaintBucket ||
            t == Tool::BackgroundEraser || t == Tool::MagicEraser;
+}
+
+// Alt avec un outil de forme, en mode Forme et sans calque de forme actif : l'appui prélève la couleur de premier plan et le
+// Fond de l'outil, là où un pixel se prélève (PhotoCraft #13245, #28276). Maj + Alt dessine toujours l'étoile et le trait
+bool CanvasWidget::shapeAltPicks(QPointF pos, Qt::KeyboardModifiers mods) const
+{
+    const Tool t = tools_->tool;
+    if (!(mods & Qt::AltModifier) || (mods & Qt::ControlModifier) || !ToolState::shapeTool(t)) return false;
+    if ((mods & Qt::ShiftModifier) && (t == Tool::Star || t == Tool::Line)) return false;
+    if (tools_->shape.mode != ToolState::ShapeMode::Shape) return false;
+    if (const img::Layer* l = session_->doc().activeLayer(); l && l->shape) return false;
+    const QPointF d = toDoc(pos);
+    return session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize).has_value();
 }
 
 // Aides du panneau Informations relevées dans PhotoCraft (panels/info.rs). Une aide vide
@@ -2270,10 +2288,10 @@ void CanvasWidget::updateCursorShape()
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if (spaceDown_ && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
-    else if (drag_ == Drag::None && !isTransforming() && (altPicks(tools_->tool, held) ||
+    else if (drag_ == Drag::None && !isTransforming() && (altPicks(tools_->tool, held) || shapeAltPicks(lastPos_, held) ||
              // Alt + clic y prélève aussi une couleur (PhotoCraft #20043)
              (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (held & Qt::AltModifier) && !(held & Qt::ControlModifier)))) {
-        if (held & Qt::ShiftModifier) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
+        if ((held & Qt::ShiftModifier) && !ToolState::shapeTool(tools_->tool)) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
         else if (precise) setCursor(paintcursors::cross(devicePixelRatioF()));
         else setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     } else if (isPuppetWarping()) {
@@ -3239,7 +3257,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (gradientGesture()) emit gradientGestureChanged();
         return;
     }
-    if (tools_->tool == Tool::Eyedropper || altPicks(tools_->tool, mods)) {
+    pickFill_ = shapeAltPicks(pos, mods);
+    if (tools_->tool == Tool::Eyedropper || altPicks(tools_->tool, mods) || pickFill_) {
         pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // Alt + Pipette : l'arrière-plan
         drag_ = Drag::Pick;
         pick(pos);
@@ -4983,6 +5002,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
     else if ((otherCursorFollows() || outlineTool()) && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
+    // Alt tenu avec un outil de forme : la Pipette vient et part avec les pixels à prélever
+    else if (ToolState::shapeTool(tools_->tool) && (mods & Qt::AltModifier) && drag_ == Drag::None && !spaceDown_) updateCursorShape();
     syncObjectFinder();
     updateHoverOutline();
     if (!edgeTimer_.isActive() && scrollsAtEdge() && !edgeDepth(viewRotation().map(pos)).isNull()) {
@@ -7890,6 +7911,7 @@ void CanvasWidget::pick(QPointF pos)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
     const std::optional<QColor> c = session_->pickColor(d, tools_->eyedropperSize);
     if (!c) return;
+    if (pickFill_) tools_->shape.fill = *c;
     emit colorPicked(*c, pickBackground_);
 }
 
