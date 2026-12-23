@@ -14,6 +14,7 @@
 #include "core/transform.h"
 #include "session.h"
 #include "spellcheck.h"
+#include "textrender.h"
 #include "toolstate.h"
 #include "viewextras.h"
 #include "core/brushcursor.h"
@@ -559,6 +560,26 @@ private:
     mutable std::unordered_map<uint64_t, ShapeFrames> shapeFrames_;
     img::Rect snapBounds(const img::Layer& l, bool shown = false) const;
     img::Rect movedBounds(bool shown) const;
+    // Les lettres d'un texte de point, mesurées une fois par texte ; nul pour un autre calque (PhotoCraft #19858)
+    struct TypeFrame {
+        std::shared_ptr<const img::TextContent> text;
+        std::optional<TypeGuides> guides;
+    };
+    mutable std::unordered_map<uint64_t, TypeFrame> typeFrames_;
+    const TypeGuides* typeGuidesOf(const img::Layer& l) const;
+    std::optional<TypeGuides> moveType_; // le texte de point que le glisser déplace seul, à l'appui
+    // Où un calque aimante : at, et l'étendue lo à hi de son repère commenté
+    struct SnapStop {
+        double at, lo, hi;
+    };
+    std::vector<SnapStop> snapStops(const img::Layer& l, bool vertical) const;
+    bool snapsTo(int layer) const; // ce calque, ou ce plan de travail, est une cible
+    std::optional<QRectF> snapObject(const img::Layer& l) const; // son cadre, pour les intervalles égaux
+    QPointF snapMovedType(QPointF delta) const;
+    mutable std::vector<QLineF> typeLines_; // les repères commentés du texte déplacé
+    std::vector<QRectF> alignedBoards_;     // plans de travail alignés sur celui qui se déplace, et lui (PhotoCraft #25459)
+    std::vector<QRectF> movedBoards_;       // ceux que le glisser emporte, à l'appui
+    void alignBoards(QPointF delta);
     // Pinceau de réglage : le calque à peindre (celui de réglage actif du même réglage, ou un nouveau), ses couleurs ;
     // faux si le réglage n'est pas fait. finishAdjustObject : « Choisir un objet » au relâchement
     bool adjustmentBrushPrepare();
@@ -714,6 +735,7 @@ public:
     QString smartLabel(QLineF gap) const { return rulerLength(gap.length(), gap.dy() != 0, 0); }
     const std::vector<QLineF>& smartGaps() const { return smartGaps_; }
     const std::vector<QLineF>& smartGuides() const { return smartGuides_; } // pour les tests
+    const std::vector<QRectF>& alignedBoards() const { return alignedBoards_; }
 private:
     void paintLayerEdges(QPainter& p);
     void paintTileBounds(QPainter& p);

@@ -264,9 +264,12 @@ void CanvasWidget::guideRelease(QPointF pos)
 bool CanvasWidget::snapSkips(int layer) const
 {
     if (layer == snapSkipLayer_) return true;
-    // Des pixels sélectionnés s'aimantent aux repères et à la zone de travail, à aucun calque (PhotoCraft #28927)
-    if (drag_ == Drag::MoveSelected) return true;
     const img::Document& doc = session_->doc();
+    // Des pixels sélectionnés s'aimantent aux repères, à la zone de travail et aux plans de travail, à aucun calque (PhotoCraft #28927)
+    if (drag_ == Drag::MoveSelected) return !doc.layer(layer).artboard || doc.isSelected(layer);
+    if (drag_ == Drag::BoardMove && std::ranges::count(movedLayers(), layer)) return true;
+    // Recadrage en perspective : les plans de travail seuls (PhotoCraft #18087)
+    if (tools_->tool == Tool::PerspectiveCrop && !doc.layer(layer).artboard) return true;
     // Tout ce que le glisser déplace : calques choisis ou liés, contenu des groupes
     if (drag_ == Drag::MoveLayer)
         for (const int b : session_->movedBlocks())
@@ -293,6 +296,52 @@ img::Rect CanvasWidget::snapBounds(const img::Layer& l, bool shown) const
         f.snaps = img::strokedPathFrame(l, sample, f.canvas).value_or(f.shown);
     }
     return shown ? f.shown : f.snaps;
+}
+
+const TypeGuides* CanvasWidget::typeGuidesOf(const img::Layer& l) const
+{
+    if (!l.text) return nullptr;
+    TypeFrame& f = typeFrames_[l.uid];
+    if (f.text != l.text) f = {l.text, typeGuides(*l.text)};
+    return f.guides ? &*f.guides : nullptr;
+}
+
+bool CanvasWidget::snapsTo(int i) const
+{
+    const img::Document& doc = session_->doc();
+    const img::Layer& l = doc.layer(i);
+    // Les bords et le centre de l'Arrière-plan sont ceux de la zone de travail : à « Limites du document » (PhotoCraft #27922)
+    return !snapSkips(i) && (!l.group || l.artboard) && !(extras_.snap && l.background) && doc.shown(i);
+}
+
+// Un cadre et ses arrêts : les bords et le centre. Ceux d'un texte de point sont les bords de ses lettres, en pixels entiers, le
+// début de sa ligne de base et le centre du calque (PhotoCraft, add_point_type_targets)
+std::optional<QRectF> CanvasWidget::snapObject(const img::Layer& l) const
+{
+    if (const TypeGuides* t = typeGuidesOf(l)) {
+        const QPointF a(std::round(t->glyphs.left()), std::round(t->glyphs.top())), b(std::round(t->glyphs.right()), std::round(t->glyphs.bottom()));
+        return QRectF(a, b);
+    }
+    const img::Rect b = l.artboard ? l.artboard->rect : snapBounds(l);
+    return b.empty() ? std::nullopt : std::optional(QRectF(b.x, b.y, b.w, b.h));
+}
+
+std::vector<CanvasWidget::SnapStop> CanvasWidget::snapStops(const img::Layer& l, bool vertical) const
+{
+    const auto object = snapObject(l);
+    if (!object) return {};
+    const QRectF& r = *object;
+    const auto side = [vertical](QRectF q) { return vertical ? std::array{q.left(), q.right(), q.top(), q.bottom()} : std::array{q.top(), q.bottom(), q.left(), q.right()}; };
+    const auto [a, b, lo, hi] = side(r);
+    const TypeGuides* t = typeGuidesOf(l);
+    if (!t) return {{a, lo, hi}, {(a + b) / 2, lo, hi}, {b, lo, hi}};
+    std::vector<SnapStop> out{{a, lo, hi}, {b, lo, hi}};
+    out.push_back(vertical ? SnapStop{t->origin.x(), t->origin.y(), std::max(r.bottom(), t->origin.y())} : SnapStop{t->origin.y(), t->origin.x(), std::max(r.right(), t->origin.x())});
+    if (const img::Rect whole = snapBounds(l); !whole.empty()) {
+        const auto [c, d, from, to] = side(QRectF(whole.x, whole.y, whole.w, whole.h));
+        out.push_back({(c + d) / 2, from, to});
+    }
+    return out;
 }
 
 // Le cadre commun de ce que le glisser déplace ; un groupe compte en entier, avec ses contours (PhotoCraft)
@@ -333,16 +382,9 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
         consider(extent);
     }
     if ((kinds & SnapLayers) && extras_.snapLayers)
-        for (int i = 0; i < doc.layerCount(); ++i) {
-            // Les bords et le centre de l'Arrière-plan sont ceux de la zone de travail : à « Limites du document » (PhotoCraft #27922)
-            if (snapSkips(i) || doc.layer(i).group || doc.layer(i).background || !doc.shown(i)) continue;
-            const img::Rect b = snapBounds(doc.layer(i));
-            if (b.empty()) continue;
-            const double a = vertical ? b.x : b.y, len = vertical ? b.w : b.h;
-            consider(a);
-            consider(a + len / 2);
-            consider(a + len);
-        }
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (snapsTo(i))
+                for (const SnapStop& stop : snapStops(doc.layer(i), vertical)) consider(stop.at);
     if ((kinds & SnapSlices) && extras_.snapSlices)
         for (const img::Rect& r : sliceTargets()) {
             consider(vertical ? r.x : r.y);
@@ -415,8 +457,80 @@ std::optional<QRectF> CanvasWidget::snapStartBox() const
     return QRectF(moveBounds_.x, moveBounds_.y, moveBounds_.w, moveBounds_.h);
 }
 
+// Un texte de point déplacé seul : sur chaque axe, le plus proche alignement des bords de ses lettres, du centre du calque ou
+// du début de sa ligne de base (PhotoCraft, snap_moving_type)
+QPointF CanvasWidget::snapMovedType(QPointF delta) const
+{
+    typeLines_.clear();
+    if ((tools_->tool == Tool::Move && (mods_ & Qt::ControlModifier)) || (!extras_.snap && !extras_.smartGuides)) return delta;
+    const double reach = extras_.snap ? kSnapPx / zoom_ : 1e-6; // sans magnétisme, un trait marque seulement la coïncidence
+    if (!extras_.snap) delta = {std::round(delta.x()), std::round(delta.y())};
+    const img::Document& doc = session_->doc();
+    const QRectF glyphs = moveType_->glyphs.translated(delta), whole = QRectF(moveBounds_.x, moveBounds_.y, moveBounds_.w, moveBounds_.h).translated(delta);
+    const QPointF origin = moveType_->origin + delta;
+    std::vector<QRectF> neighbours;
+    if (useEqualGaps()) appendLayerTargets(neighbours, true);
+    const auto start = snapStartBox();
+    struct Pull {
+        double by;
+        std::optional<QLineF> line; // rien pour un intervalle égal
+    };
+    const auto pull = [&](bool vertical, bool gaps) {
+        std::vector<SnapStop> stops;
+        for (int i = 0; extras_.snapLayers && i < doc.layerCount(); ++i)
+            if (snapsTo(i)) std::ranges::copy(snapStops(doc.layer(i), vertical), std::back_inserter(stops));
+        const double along = vertical ? doc.height() : doc.width();
+        size_t barred = SIZE_MAX; // le bas ne s'aimante pas au haut du départ (#25408)
+        if (extras_.snap && extras_.snapLayers && start) {
+            const double a = vertical ? start->left() : start->top(), b = vertical ? start->right() : start->bottom();
+            const double lo = vertical ? start->top() : start->left(), hi = vertical ? start->bottom() : start->right();
+            if (!vertical) barred = stops.size();
+            for (const double at : {a, (a + b) / 2, b}) stops.push_back({at, lo, hi});
+        }
+        const double low = vertical ? glyphs.left() : glyphs.top(), high = vertical ? glyphs.right() : glyphs.bottom();
+        const double lo = vertical ? glyphs.top() : glyphs.left(), hi = vertical ? glyphs.bottom() : glyphs.right();
+        const double middle = vertical ? whole.center().x() : whole.center().y();
+        const double from = vertical ? whole.top() : whole.left(), to = vertical ? whole.bottom() : whole.right();
+        const double foot = vertical ? origin.x() : origin.y(), side = vertical ? origin.y() : origin.x();
+        std::optional<Pull> best;
+        const auto consider = [&](double at, double a, double b, std::optional<SnapStop> stop) {
+            if (!stop) return;
+            const double by = stop->at - at;
+            if (std::abs(by) > reach || (best && std::abs(by) >= std::abs(best->by) - 1e-9)) return; // à égalité, les bords d'abord
+            const double t0 = std::min(a, stop->lo), t1 = std::max(b, stop->hi);
+            best = Pull{by, vertical ? QLineF(stop->at, t0, stop->at, t1) : QLineF(t0, stop->at, t1, stop->at)};
+        };
+        // Par sorte de cible : les calques, puis les repères, la grille, le document et les tranches
+        const auto nearest = [&](double at, size_t skip = SIZE_MAX) -> std::optional<SnapStop> {
+            std::optional<SnapStop> near;
+            for (size_t k = 0; k < stops.size(); ++k)
+                if (k != skip && (!near || std::abs(stops[k].at - at) < std::abs(near->at - at))) near = stops[k];
+            if (const auto v = extras_.snap ? snapValue(at, vertical, SnapAll & ~SnapLayers) : std::nullopt; v && (!near || std::abs(*v - at) < std::abs(near->at - at)))
+                near = SnapStop{*v, 0, along};
+            return near;
+        };
+        consider(low, lo, hi, nearest(low));
+        consider(high, lo, hi, nearest(high, barred));
+        consider(middle, from, to, nearest(middle));
+        consider(foot, side, side, nearest(foot));
+        if (gaps && neighbours.size() >= 2)
+            if (const auto g = equalGaps(glyphs, neighbours, vertical, kGapPx / zoom_); g && (!best || std::abs(g->shift) < std::abs(best->by) - 1e-9)) best = Pull{g->shift, {}};
+        return best;
+    };
+    std::array<std::optional<Pull>, 2> pulls{pull(true, true), pull(false, true)};
+    // Un intervalle égal ne compte que s'il tient encore, les deux corrections faites
+    const QRectF landed = glyphs.translated(pulls[0] ? pulls[0]->by : 0, pulls[1] ? pulls[1]->by : 0);
+    for (const bool vertical : {true, false})
+        if (auto& p = pulls[vertical ? 0 : 1]; p && !p->line && !equalGaps(landed, neighbours, vertical, 1e-6)) p = pull(vertical, false);
+    for (const auto& p : pulls)
+        if (p && p->line && extras_.smartGuides) typeLines_.push_back(*p->line);
+    if (!extras_.snap) return delta;
+    return delta + QPointF(pulls[0] ? pulls[0]->by : 0, pulls[1] ? pulls[1]->by : 0);
+}
+
 QPointF CanvasWidget::snapMove(QPointF delta) const
 {
+    if (drag_ == Drag::MoveLayer && moveType_ && !moveBounds_.empty()) return snapMovedType(delta);
     // Déplacement d'un calque : ses bords et son centre s'aimantent ; le plus petit écart l'emporte sur chaque axe
     if (!extras_.snap || moveBounds_.empty()) return delta;
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && (mods_ & Qt::ControlModifier)) return delta;
@@ -452,7 +566,58 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
 void CanvasWidget::updateSmartGuides(QPointF delta)
 {
     const QRectF moved(moveBounds_.x + std::round(delta.x()), moveBounds_.y + std::round(delta.y()), moveBounds_.w, moveBounds_.h);
+    if (drag_ == Drag::MoveLayer && moveType_) {
+        update();
+        smartGuides_ = extras_.smartGuides ? typeLines_ : std::vector<QLineF>{};
+        smartGaps_.clear();
+        std::vector<QRectF> neighbours;
+        if (useEqualGaps()) appendLayerTargets(neighbours, true);
+        const QRectF glyphs = moveType_->glyphs.translated(std::round(delta.x()), std::round(delta.y()));
+        for (const bool horizontal : {true, false})
+            if (const auto gaps = neighbours.size() >= 2 ? equalGaps(glyphs, neighbours, horizontal, 0) : std::nullopt) {
+                smartGaps_.push_back(gaps->first);
+                smartGaps_.push_back(gaps->second);
+            }
+        return;
+    }
     showAlignmentGuides(moved, drag_ != Drag::MoveOutline);
+    alignBoards(delta);
+}
+
+// Un plan de travail déplacé à la hauteur d'un autre, par un bord ou par le centre : les deux sont entourés (PhotoCraft #25459)
+void CanvasWidget::alignBoards(QPointF delta)
+{
+    alignedBoards_.clear();
+    if (!extras_.snap || !extras_.smartGuides || (drag_ != Drag::MoveLayer && drag_ != Drag::BoardMove) || (mods_ & Qt::ControlModifier)) return;
+    const img::Document& doc = session_->doc();
+    const std::vector<int> moved = movedLayers();
+    std::vector<QRectF> dragged, still;
+    if (drag_ == Drag::MoveLayer)
+        for (const QRectF& r : movedBoards_) dragged.push_back(r.translated(std::round(delta.x()), std::round(delta.y())));
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const img::Layer& l = doc.layer(i);
+        if (!l.artboard) continue;
+        const QRectF r(l.artboard->rect.x, l.artboard->rect.y, l.artboard->rect.w, l.artboard->rect.h);
+        if (!std::ranges::count(moved, i)) {
+            if (l.visible) still.push_back(r);
+        } else if (drag_ == Drag::BoardMove) dragged.push_back(r); // il a déjà suivi le pointeur
+    }
+    const auto stops = [](const QRectF& r, bool vertical) {
+        return vertical ? std::array{r.left(), r.center().x(), r.right()} : std::array{r.top(), r.center().y(), r.bottom()};
+    };
+    const auto lined = [&](const QRectF& a, const QRectF& b) {
+        for (const bool vertical : {true, false})
+            for (const double p : stops(a, vertical))
+                for (const double q : stops(b, vertical))
+                    if (std::abs(p - q) < 0.5) return true;
+        return false;
+    };
+    for (const QRectF& a : dragged)
+        for (const QRectF& b : still)
+            if (lined(a, b))
+                for (const QRectF& r : {a, b})
+                    if (!std::ranges::count(alignedBoards_, r)) alignedBoards_.push_back(r);
+    if (!alignedBoards_.empty()) update();
 }
 
 void CanvasWidget::pathAlignmentGuides(const img::Path& path, bool editing)
@@ -490,10 +655,10 @@ void CanvasWidget::appendLayerTargets(std::vector<QRectF>& targets, bool movingL
     const auto& doc = session_->doc();
     const int first = doc.active() >= 0 ? doc.subtreeStart(doc.active()) : 0; // contenu d'un groupe déplacé
     for (int i = 0; i < doc.layerCount(); ++i) {
-        if (doc.layer(i).group || !doc.shown(i) || (extras_.snap && doc.layer(i).background)) continue;
+        const img::Layer& l = doc.layer(i);
+        if ((l.group && !l.artboard) || !doc.shown(i) || (extras_.snap && l.background)) continue;
         if (movingLayer && ((i >= first && i <= doc.active()) || doc.isSelected(i) || snapSkips(i))) continue;
-        const img::Rect b = snapBounds(doc.layer(i));
-        if (!b.empty()) targets.emplace_back(b.x, b.y, b.w, b.h);
+        if (const auto r = snapObject(l)) targets.push_back(*r);
     }
 }
 
@@ -531,6 +696,21 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
                     const double lo = vertical ? std::min(m.top(), t.top()) : std::min(m.left(), t.left());
                     const double hi = vertical ? std::max(m.bottom(), t.bottom()) : std::max(m.right(), t.right());
                     smartGuides_.push_back(vertical ? QLineF(a, lo, a, hi) : QLineF(lo, a, hi, a));
+                }
+        }
+    }
+    // Un texte de point : le début de sa ligne de base et le centre du calque, en plus du cadre de ses lettres
+    const int first = doc.active() >= 0 ? doc.subtreeStart(doc.active()) : 0;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const img::Layer& l = doc.layer(i);
+        if (!doc.shown(i) || !typeGuidesOf(l) || (movingLayer && ((i >= first && i <= doc.active()) || doc.isSelected(i) || snapSkips(i)))) continue;
+        for (const bool vertical : {true, false}) {
+            const auto stops = snapStops(l, vertical);
+            for (size_t k = 2; k < stops.size(); ++k)
+                for (const double a : vertical ? std::array{m.left(), m.center().x(), m.right()} : std::array{m.top(), m.center().y(), m.bottom()}) {
+                    if (std::abs(a - stops[k].at) > 0.25) continue;
+                    const double lo = std::min(vertical ? m.top() : m.left(), stops[k].lo), hi = std::max(vertical ? m.bottom() : m.right(), stops[k].hi);
+                    smartGuides_.push_back(vertical ? QLineF(stops[k].at, lo, stops[k].at, hi) : QLineF(lo, stops[k].at, hi, stops[k].at));
                 }
         }
     }
@@ -616,9 +796,12 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
     const SmartMeasure measured = smartMeasure();
     std::vector<QLineF> measures = smartGaps_;
     measures.insert(measures.end(), measured.lines.begin(), measured.lines.end());
-    if (smartGuides_.empty() && measures.empty() && measured.selected.isEmpty()) return;
+    if (smartGuides_.empty() && measures.empty() && measured.selected.isEmpty() && alignedBoards_.empty()) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
+    p.setPen(QPen(extras_.prefs.smartGuideColor, 2));
+    p.setBrush(Qt::NoBrush);
+    for (const QRectF& r : alignedBoards_) p.drawRect(QRectF(fromDoc(r.topLeft()), fromDoc(r.bottomRight())));
     p.setPen(QPen(extras_.prefs.smartGuideColor, 1));
     for (const QLineF& l : smartGuides_) {
         const QPointF a = fromDoc(l.p1()), b = fromDoc(l.p2());
@@ -656,7 +839,9 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
         font.setBold(true);
         p.setFont(font);
         const QFontMetricsF metrics(font);
-        for (const auto& gap : measures) {
+        for (size_t n = 0; n < measures.size(); ++n) {
+            const QLineF& gap = measures[n];
+            const bool equal = n < smartGaps_.size(); // un intervalle égal : une flèche ouverte aux deux bouts (PhotoCraft #19830)
             const QLineF line(view.map(fromDoc(gap.p1())), view.map(fromDoc(gap.p2())));
             if (line.length() < 1) continue;
             const auto normal = line.normalVector().unitVector();
@@ -668,20 +853,26 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
                 const auto& doc = session_->doc();
                 return measured.toCanvas && (gap.dy() == 0 ? q.x() == 0 || q.x() == doc.width() : q.y() == 0 || q.y() == doc.height());
             };
-            const QPointF along = 6 * (line.unitVector().p2() - line.p1()), across = 1.5 * tick;
+            const double reach = equal ? 4 : 6;
+            const QPointF along = reach * (line.unitVector().p2() - line.p1()), across = reach / 4 * tick;
             for (const bool first : {true, false}) {
                 const QPointF tip = first ? line.p1() : line.p2(), inward = first ? along : -along;
-                if (onEdge(first ? gap.p1() : gap.p2())) {
+                if (equal || onEdge(first ? gap.p1() : gap.p2())) {
                     p.drawLine(tip, tip + inward + across);
                     p.drawLine(tip, tip + inward - across);
                 } else p.drawLine(tip - tick, tip + tick);
             }
             const QString text = smartLabel(gap);
             QRectF label(0, 0, metrics.horizontalAdvance(text) + 10, metrics.height() + 4);
-            label.moveCenter(line.center() + tick * (std::abs(line.dx()) > std::abs(line.dy()) ? 3.5 : 7.5));
+            // Au milieu d'une distance, à 9 pixels à droite de lui et centrée sur sa ligne ; sous un intervalle égal en largeur, à
+            // gauche d'un intervalle en hauteur (PhotoCraft #16860)
+            if (!equal) label.setRect(std::floor(line.center().x()) + 9, std::floor(line.center().y()) - 9, std::ceil(label.width()), 19);
+            else if (std::abs(line.dx()) >= std::abs(line.dy())) label.moveCenter(line.center() + QPointF(0, 9 + label.height() / 2));
+            else label.moveCenter(line.center() - QPointF(9 + label.width() / 2, 0));
+            // Un carré sans ses quatre coins (#19847)
             p.setPen(Qt::NoPen);
-            p.setBrush(color);
-            p.drawRoundedRect(label, 3, 3);
+            p.fillRect(label.adjusted(1, 0, -1, 0), color);
+            p.fillRect(label.adjusted(0, 1, 0, -1), color);
             p.setPen(color.lightnessF() > .55 ? Qt::black : Qt::white);
             p.drawText(label, Qt::AlignCenter, text);
         }

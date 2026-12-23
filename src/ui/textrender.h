@@ -156,5 +156,12 @@ std::optional<CutText> cutText(const img::TextContent& t);
 // Cadre que la transformation entoure, dans le document : le cadre d'un texte de paragraphe ; pour un texte de point
 // seul (alone) d'une ligne, sa boîte d'avance et de ligne. Rien : l'encre, comme un calque de pixels (PhotoCraft)
 std::optional<QRectF> textFrame(const img::TextContent& t, bool alone);
+// Un texte de point horizontal et droit, pour le magnétisme : le cadre de ses lettres sans marge et le début de sa première
+// ligne de base, dans le document (PhotoCraft point_type_guides, #19858). Rien pour les autres
+struct TypeGuides {
+    QRectF glyphs;
+    QPointF origin;
+};
+std::optional<TypeGuides> typeGuides(const img::TextContent& t);
 // Masque du texte (outils Masque de texte), à la taille du document
 img::Mask textMask(const img::TextContent& t, int width, int height);

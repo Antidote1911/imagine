@@ -15698,6 +15698,138 @@ private slots:
         QVERIFY(b.c->smartMeasure().lines.empty()); // relâché : plus rien
     }
 
+    // Les plans de travail sont des cibles, pour un calque, un autre plan ou des pixels sélectionnés ; deux plans alignés
+    // s'entourent (PhotoCraft #25459) et un Recadrage en perspective commence sur leur bord seul (#18087)
+    void artboardSnap()
+    {
+        const auto bench = [](MoveBench& b) {
+            if (!b.open()) return false;
+            ViewExtras e = b.c->extras();
+            e.snap = e.smartGuides = e.snapLayers = true;
+            e.snapBounds = e.snapGuides = e.snapGrid = false;
+            b.c->setExtras(e);
+            return true;
+        };
+        {
+            MoveBench b;
+            QVERIFY(bench(b));
+            QVERIFY(b.s->makeArtboard(QRect(100, 100, 300, 250), QStringLiteral("Plan 1")) >= 0);
+            b.s->setActiveLayer(0);
+            b.box(700, 500, 100, 80);
+            const auto lines = b.drag({750, 540}, {-295, 0}); // la gauche à 405, le bord droit du plan est à 400
+            QCOMPARE(img::contentBounds(*b.s->doc().activeLayer()).x, 400);
+            QVERIFY(std::ranges::any_of(lines, [](const QLineF& l) { return l.x1() == 400 && l.x2() == 400; }));
+            // Des pixels sélectionnés aussi
+            b.s->selectMask(img::Mask::rect(1000, 800, {410, 510, 60, 40}), QStringLiteral("Rectangle"));
+            b.drag({430, 530}, {-6, 100});
+            QCOMPARE(b.s->doc().selection().bounds().x, 400);
+        }
+        {
+            MoveBench b;
+            QVERIFY(bench(b));
+            QVERIFY(b.s->makeArtboard(QRect(100, 100, 300, 250), QStringLiteral("Plan 1")) >= 0);
+            b.s->setActiveLayer(0);
+            const int second = b.s->makeArtboard(QRect(600, 420, 200, 150), QStringLiteral("Plan 2"));
+            QVERIFY(second >= 0);
+            const auto uid = b.s->doc().layer(second).uid;
+            const auto rect = [&] {
+                for (const auto& l : b.s->doc().layers())
+                    if (l.uid == uid) return l.artboard->rect;
+                return img::Rect{};
+            };
+            b.s->setActiveLayer(second);
+            // Par son nom : le haut arrive à 354, le bas du premier plan est à 350
+            const QPointF name(610, 414);
+            b.send(QEvent::MouseButtonPress, name);
+            b.send(QEvent::MouseMove, name + QPointF(0, -30));
+            b.send(QEvent::MouseMove, name + QPointF(0, -66));
+            QCOMPARE(b.c->alignedBoards().size(), size_t(2));
+            QVERIFY(std::ranges::count(b.c->alignedBoards(), QRectF(100, 100, 300, 250)) && std::ranges::count(b.c->alignedBoards(), QRectF(600, 350, 200, 150)));
+            b.send(QEvent::MouseButtonRelease, name + QPointF(0, -66));
+            QCOMPARE(rect(), (img::Rect{600, 350, 200, 150}));
+            QVERIFY(b.c->alignedBoards().empty());
+        }
+        {
+            MoveBench b;
+            QVERIFY(bench(b));
+            QVERIFY(b.s->makeArtboard(QRect(100, 300, 400, 300), QStringLiteral("Plan 1")) >= 0);
+            b.s->setActiveLayer(0);
+            b.box(700, 300, 100, 80);
+            const auto start = [&](QPointF from) {
+                b.w.setTool(Tool::PerspectiveCrop);
+                b.drag(from, QPointF(900, 700) - from);
+                const auto q = b.c->perspectiveQuad();
+                QTest::keyClick(b.c, Qt::Key_Escape);
+                return q ? QPointF((*q)[0][0], (*q)[0][1]) : QPointF();
+            };
+            QCOMPARE(start({506, 400}), QPointF(500, 400));
+            QCOMPARE(start({494, 400}), QPointF(500, 400));
+            QCOMPARE(start({530, 400}), QPointF(530, 400));
+            QCOMPARE(start({706, 340}), QPointF(706, 340)); // le bord d'un calque ordinaire n'attire pas
+        }
+    }
+
+    // Un texte de point s'aimante par les bords de ses lettres, le début de sa ligne de base et le centre du calque, cible ou
+    // déplacé (PhotoCraft #19858)
+    void typeSnap()
+    {
+        img::TextContent t;
+        t.text = "Hxg";
+        t.size = 60;
+        t.m = {1, 0, 0, 1, 400.25, 300.25};
+        const auto guides = typeGuides(t);
+        QVERIFY(guides);
+        QCOMPARE(guides->origin, QPointF(400.25, 300.25));
+        QVERIFY(guides->glyphs.left() > 400.25 && guides->glyphs.top() < 300.25 && guides->glyphs.bottom() > 300.25); // le g descend
+        img::TextContent lined = t;
+        lined.restyle([](img::CharStyle& s) { s.styles |= img::CharStyle::Underline; });
+        QCOMPARE(typeGuides(lined)->glyphs, guides->glyphs); // le soulignement ne compte pas
+        for (const int k : {0, 1, 2}) {
+            img::TextContent other = t;
+            if (k == 0) other.box = true, other.boxW = other.boxH = 200;
+            if (k == 1) other.vertical = true;
+            if (k == 2) other.m[1] = 0.2;
+            QVERIFY(!typeGuides(other));
+        }
+        const auto bench = [&](MoveBench& b) {
+            if (!b.open()) return false;
+            ViewExtras e = b.c->extras();
+            e.snap = e.smartGuides = e.snapLayers = true;
+            e.snapBounds = e.snapGuides = e.snapGrid = false;
+            b.c->setExtras(e);
+            return true;
+        };
+        // Cible : le haut d'un cadre attiré par la ligne de base
+        {
+            MoveBench b;
+            QVERIFY(bench(b));
+            t.m = {1, 0, 0, 1, 400, 300};
+            b.s->newTextLayer(t);
+            b.box(700, 500, 100, 80);
+            const auto lines = b.drag({750, 540}, {0, -196}); // 304
+            QCOMPARE(img::contentBounds(*b.s->doc().activeLayer()).y, 300);
+            QVERIFY(std::ranges::any_of(lines, [](const QLineF& l) { return l.y1() == 300 && l.y2() == 300 && l.x1() == 400; }));
+        }
+        // Déplacé : sa ligne de base à 3 pixels du bord d'un calque, ses lettres loin de tout ; Ctrl suspend
+        for (const bool held : {false, true}) {
+            MoveBench b;
+            QVERIFY(bench(b));
+            b.box(650, 400, 100, 200);
+            t.m = {1, 0, 0, 1, 400, 300};
+            const int at = b.s->newTextLayer(t);
+            b.s->commit(QStringLiteral("Texte"));
+            b.s->setActiveLayer(at);
+            b.send(QEvent::MouseButtonPress, {421, 280});
+            b.send(QEvent::MouseMove, {421, 330});
+            b.send(QEvent::MouseMove, {421, 383}, held ? Qt::ControlModifier : Qt::NoModifier);
+            const auto lines = b.c->smartGuides();
+            b.send(QEvent::MouseButtonRelease, {421, 383}, held ? Qt::ControlModifier : Qt::NoModifier);
+            if (held) QTest::keyRelease(b.c, Qt::Key_Control);
+            QCOMPARE(std::ranges::any_of(lines, [](const QLineF& l) { return l.y1() == 400 && l.y2() == 400; }), !held);
+            QCOMPARE(b.s->doc().activeLayer()->text->m[5], held ? 403.0 : 400.0);
+        }
+    }
+
     // Des pixels sélectionnés s'aimantent aux repères et à la zone de travail, pas aux autres calques (PhotoCraft #28927)
     void selectedPixelsSnap()
     {

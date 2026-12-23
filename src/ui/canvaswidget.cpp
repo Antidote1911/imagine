@@ -3093,6 +3093,12 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     snapSkipLayer_ = session_->doc().active();
     moveBounds_ = movedBounds(false);
     moveShown_ = movedBounds(true);
+    movedBoards_.clear();
+    for (const int b : session_->movedBlocks())
+        if (const auto& board = session_->doc().layer(b).artboard) movedBoards_.emplace_back(board->rect.x, board->rect.y, board->rect.w, board->rect.h);
+    moveType_.reset();
+    if (const std::vector<int> blocks = session_->movedBlocks(); blocks.size() == 1)
+        if (const TypeGuides* type = typeGuidesOf(session_->doc().layer(blocks.front()))) moveType_ = *type;
     drag_ = Drag::MoveLayer;
     return;
 }
@@ -3321,7 +3327,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     const QPointF docPos = toDoc(pos);
-    pressDoc_ = currentDoc_ = (tools_->marquee() || ToolState::shapeTool(tools_->tool) || tools_->tool == Tool::Crop) ? snapPoint(docPos) : docPos;
+    pressDoc_ = currentDoc_ = (tools_->marquee() || ToolState::shapeTool(tools_->tool) || tools_->tool == Tool::Crop ||
+                                (tools_->tool == Tool::PerspectiveCrop && !pquad_)) ? snapPoint(docPos) : docPos;
     pressMods_ = mods_ = mods;
     // Tampon de duplication : Alt + clic pose le point source (et oublie le décalage aligné)
     if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && (mods & Qt::AltModifier)) {
@@ -5161,7 +5168,8 @@ void CanvasWidget::pointerRelease()
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
-    if (!smartGuides_.empty() || !smartGaps_.empty() || moveDuplicated_) {
+    if (!smartGuides_.empty() || !smartGaps_.empty() || !alignedBoards_.empty() || moveDuplicated_) {
+        alignedBoards_.clear();
         smartGuides_.clear();
         smartGaps_.clear();
         moveDuplicated_ = false;
