@@ -6618,12 +6618,14 @@ bool CanvasWidget::commitTransform()
     const bool smartStep = session_->transformingSmartObject() && !session_->placing() && !t.warp && !t.held && !t.contentAware && t.isIdentity() &&
                            (transformMode_ == TransformMode::Free || transformMode_ == TransformMode::Scale);
     const img::Resample method = transformMethod(); // Bilinéaire à la place d'un bicubique grisé en RVB 32 bits
+    const int recordedMethod = recorder::Op::MethodShift * (1 + static_cast<int>(method)); // pour l'étape d'une action
     t.active = false;
     t.pendingSplit.reset();
     if (t.puppet) {
         const img::PuppetWarp w = t.puppet->warp;
         t.puppet.reset();
         if (drag_ == Drag::Puppet) drag_ = Drag::None;
+        if (recorder::on() && !w.isIdentity()) recorder::add(img::atn::puppetOp(w, recordedMethod));
         session_->endTransformPuppet(w, method);
         puppetSolver_.reset();
         puppetPreview_ = QImage();
@@ -6631,6 +6633,7 @@ bool CanvasWidget::commitTransform()
         const std::vector<img::PerspectivePlane> planes = t.perspective->planes;
         t.perspective.reset();
         if (drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
+        if (recorder::on() && img::PerspectiveMap::make(planes) && !img::perspectiveIdentity(planes)) recorder::add(img::atn::planesOp(planes, recordedMethod));
         session_->endTransformPerspective(planes, method);
         perspectivePreview_ = QImage();
     } else if (t.contentAware) {
@@ -6653,6 +6656,9 @@ bool CanvasWidget::commitTransform()
         }
     } else if (t.warp) {
         if (!t.isIdentity()) {
+            // Un tracé ou un axe de symétrie n'est pas le calque où l'étape se rejouerait
+            if (recorder::on() && !session_->transformingPath() && !session_->transformingSymmetry())
+                recorder::add(img::atn::warpOp(*t.warp, recordedMethod + (session_->transformingOutline() ? recorder::Op::Outline : 0)));
             session_->endTransformWarp(*t.warp, method, {}, tools_->imageInterpolation == img::Resample::Nearest);
             if (remembered) tools_->lastTransform = t.overDocument();
         } else {

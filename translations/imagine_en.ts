@@ -1067,6 +1067,18 @@
         <source>Remplissage d&apos;après le contenu</source>
         <translation>Content-Aware Fill</translation>
     </message>
+    <message>
+        <source>Déformation</source>
+        <translation>Warp</translation>
+    </message>
+    <message>
+        <source>Déformation de la marionnette</source>
+        <translation>Puppet Warp</translation>
+    </message>
+    <message>
+        <source>Déformation de perspective</source>
+        <translation>Perspective Warp</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

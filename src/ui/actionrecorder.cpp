@@ -167,6 +167,9 @@ QString label(const Op& op)
         if (op.v[0] == 100 && op.v[1] == 100 && op.v[2] == 0) return static_cast<int>(op.v[5]) & Op::Outline ? ActionsPanel::tr("Déplacer la sélection") : ActionsPanel::tr("Déplacement");
         return ActionsPanel::tr("Transformation");
     case Kind::Distort: return ActionsPanel::tr("Transformation");
+    case Kind::Warp: return ActionsPanel::tr("Déformation");
+    case Kind::PuppetWarp: return ActionsPanel::tr("Déformation de la marionnette");
+    case Kind::PerspectiveWarp: return ActionsPanel::tr("Déformation de perspective");
     case Kind::CopySelected: return ActionsPanel::tr("Copier et déplacer");
     case Kind::Gradient: return toolShortName(Tool::Gradient);
     case Kind::Bucket: return toolShortName(Tool::PaintBucket);

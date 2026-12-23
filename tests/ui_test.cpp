@@ -35504,6 +35504,89 @@ private slots:
         QCOMPARE(s->history().index(), at + 1);
     }
 
+    // Déformation, marionnette et perspective : validées pendant l'enregistrement, une étape chacune, qui refait les mêmes pixels
+    void warpActions()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(160, 120, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        for (int x = 20; x < 140; x += 20) s->doc().activeLayer()->pixels.fillRect({x, 30, 20, 60}, {static_cast<uint8_t>(x), 90, static_cast<uint8_t>(255 - x), 255});
+        s->commit(QStringLiteral("Bandes"));
+        const int start = s->history().index();
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+        });
+        panel->askContinue = [](const QString&) { return false; };
+        using Kind = img::atn::Op::Kind;
+        const auto check = [&](Kind kind, const char* command, const std::function<void()>& change) {
+            const QImage before = s->render();
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Déformer"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            w.command(QLatin1String(command))->trigger();
+            QVERIFY(canvas->isTransforming());
+            change();
+            QVERIFY(canvas->commitTransform());
+            panel->stop();
+            const QImage made = s->render();
+            QVERIFY(made != before);
+            const auto steps = panel->sets()[0].actions[0].steps;
+            QCOMPARE(steps.size(), size_t(1));
+            const auto o = img::atn::op(steps[0].values);
+            QVERIFY(o && o->kind == kind);
+            const QString label = QString::fromStdString(s->history().label(s->history().index()));
+            QCOMPARE(QString::fromStdString(steps[0].label), label);
+            const auto back = [&] {
+                while (s->history().index() > start) s->undo();
+                QCOMPARE(s->render(), before);
+            };
+            back();
+            QVERIFY(panel->playAction(0, 0));
+            QCOMPARE(s->history().index(), start + 1);
+            QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), label);
+            QCOMPARE(s->render(), made);
+            back();
+            // Sur un groupe, elle s'arrête sans rien changer (un calque à la fois)
+            const int layer = s->doc().active();
+            s->newGroup(QStringLiteral("Dossier"));
+            const int at = s->history().index();
+            QVERIFY(!panel->playAction(0, 0));
+            QCOMPARE(s->history().index(), at);
+            QVERIFY(!canvas->isTransforming());
+            back();
+            s->setActiveLayer(layer);
+            // Annulée ou sans effet : pas d'étape
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Rien"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            w.command(QLatin1String(command))->trigger();
+            change();
+            canvas->cancelTransform();
+            w.command(QLatin1String(command))->trigger();
+            canvas->commitTransform();
+            panel->stop();
+            QVERIFY(panel->sets()[0].actions[0].steps.empty());
+        };
+        check(Kind::Warp, "edit.transform.warp", [&] {
+            auto& warp = w.tools().transform.warp;
+            QVERIFY(warp && warp->mesh);
+            warp->mesh->points[0] = {8.5, 12.25};
+        });
+        check(Kind::PuppetWarp, "edit.puppetWarp", [&] {
+            canvas->puppetSetPins({{.src = {30, 60}, .dst = {30, 60}}, {.src = {130, 60}, .dst = {128, 84.5}, .rotate = 20.0, .depth = 1}}, {1});
+        });
+        check(Kind::PerspectiveWarp, "edit.perspectiveWarp", [&] {
+            canvas->perspectiveSetPlanes({{{{{20, 30}, {140, 30}, {140, 90}, {20, 90}}}, {{{26.5, 20}, {130, 34}, {140, 90}, {20, 96}}}}}, 0);
+        });
+    }
+
     void selectMaskBackgroundPreview()
     {
         img::Document doc(1664, 48);

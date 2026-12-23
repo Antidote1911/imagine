@@ -1722,6 +1722,57 @@ Mapped contentFillStep(const Descriptor& d)
     return {stepOf("edit.contentAwareFill", {value(o)}, true)};
 }
 
+// Edition › Déformation de perspective (PhotoCraft #10710, steps_perspective_warp.rs) : ses plans, en pixels du document. Les
+// octets de l'étape sont gardés ; un calque nommé, ou ce que l'évènement mesuré n'a pas, laisse l'étape telle quelle.
+constexpr size_t kMaxPlanes = 256;
+constexpr const char* kPerspectiveWarpEvent = "perspectiveWarpTransform";
+
+Mapped perspectiveWarpStep(const Descriptor& d)
+{
+    if (d.items.size() != 6 || !only(d, {"null", "Md  ", "referenceRect", "vertices", "warpedVertices", "quads"})) return {};
+    if (!is(refOf(d, "null"), "Lyr ") || d.enumValue("Md  ") != "warp" || !d.obj("referenceRect")) return {};
+    const auto objects = [&d](const char* key, std::string_view cls, size_t most) {
+        std::vector<const Descriptor*> out;
+        const Value* v = d.get(key);
+        if (!v || v->type != Value::Type::List || v->list.empty() || v->list.size() > most) return out;
+        for (const Value& item : v->list) {
+            if (!item.desc() || item.desc()->classId != cls) return std::vector<const Descriptor*>{};
+            out.push_back(item.desc());
+        }
+        return out;
+    };
+    const auto points = [&](const char* key) {
+        std::vector<std::array<double, 2>> out;
+        for (const Descriptor* p : objects(key, "Pnt ", 4 * kMaxPlanes)) {
+            std::array<double, 2> at{};
+            for (size_t k = 0; k < 2; ++k) {
+                const Value* v = p->get(k ? "Vrtc" : "Hrzn");
+                if (!v || !(v->type == Value::Type::Double || (v->type == Value::Type::Unit && v->text == "#Pxl")) || !std::isfinite(v->number)) return decltype(out){};
+                at[k] = v->number;
+            }
+            out.push_back(at);
+        }
+        return out;
+    };
+    const auto src = points("vertices"), dst = points("warpedVertices");
+    const auto quads = objects("quads", "perspectiveWarpQuad", kMaxPlanes);
+    if (src.empty() || src.size() != dst.size() || quads.empty()) return {};
+    std::vector<PerspectivePlane> all;
+    for (const Descriptor* q : quads) {
+        const Value* indices = q->get("indices");
+        if (!indices || indices->type != Value::Type::List || indices->list.size() != 4) return {};
+        PerspectivePlane p;
+        for (size_t k = 0; k < 4; ++k) {
+            const Value& v = indices->list[k];
+            if (v.type != Value::Type::Integer || v.number < 0 || v.number >= static_cast<double>(src.size())) return {};
+            p.src[k] = src[static_cast<size_t>(v.number)], p.dst[k] = dst[static_cast<size_t>(v.number)];
+        }
+        all.push_back(p);
+    }
+    const Op o = planesOp(all, 0);
+    return planes(o) ? playable(o) : Mapped{};
+}
+
 Mapped map(const Item& it)
 {
     static const Descriptor none;
@@ -1749,6 +1800,7 @@ Mapped map(const Item& it)
     }
     if (code == "autoCutout" && only(d, {"sampleAllLayers"})) return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.subject")} : playable({.kind = Op::Kind::Subject}); // la commande prend tous les calques
     if (code == kContentFillEvent) return contentFillStep(d);
+    if (code == kPerspectiveWarpEvent) return perspectiveWarpStep(d);
     if (code == "Ply ") {
         const Refs r = refsOf(d, "null");
         const auto named = [](const Ref& f, std::string_view cls) { return f.kind == "name" && f.classId == cls && !f.value.empty(); };
@@ -3036,6 +3088,28 @@ std::pair<std::string, std::string> parted(const std::string& text)
     return at == std::string::npos ? std::pair{text, std::string()} : std::pair{text.substr(0, at), text.substr(at + 1)};
 }
 
+// Des nombres séparés par « ; »
+static std::string numbersText(const std::vector<double>& v)
+{
+    std::string out;
+    for (const double x : v) out += numberText(x) + ';';
+    return out;
+}
+
+static std::optional<std::vector<double>> numbersOf(const std::string& text)
+{
+    std::vector<double> n;
+    if (text.empty()) return n;
+    for (const std::string& part : split(text, ';')) {
+        double x = 0;
+        if (part.empty()) continue; // après le dernier séparateur
+        const auto r = std::from_chars(part.data(), part.data() + part.size(), x);
+        if (r.ec != std::errc{} || r.ptr != part.data() + part.size() || !std::isfinite(x)) return std::nullopt;
+        n.push_back(x);
+    }
+    return n;
+}
+
 Op contentFillOp(const CafRequest& rq, bool sampleAll, int output)
 {
     Op o{.kind = Op::Kind::ContentFill, .v = {double(rq.sampling), double(sampleAll), double(rq.color), double(rq.rotation), double(rq.scale + 2 * rq.mirror), double(output)}};
@@ -3059,15 +3133,9 @@ std::optional<CafRequest> contentFill(const Op& o)
     rq.rotation = static_cast<RotationAdaptation>(static_cast<int>(o.v[3]));
     rq.scale = static_cast<int>(o.v[4]) & 1;
     rq.mirror = static_cast<int>(o.v[4]) & 2;
-    std::vector<double> n;
-    if (!o.text.empty())
-        for (const std::string& part : split(o.text, ';')) {
-            double x = 0;
-            const auto r = std::from_chars(part.data(), part.data() + part.size(), x);
-            if (part.empty()) continue; // après le dernier séparateur
-            if (r.ec != std::errc{} || !std::isfinite(x)) return std::nullopt;
-            n.push_back(x);
-        }
+    const auto read = numbersOf(o.text);
+    if (!read) return std::nullopt;
+    const std::vector<double>& n = *read;
     for (size_t at = 0; at < n.size();) {
         const bool stroke = n[at] != 0;
         const size_t head = at + (stroke ? 3 : 5);
@@ -3081,6 +3149,97 @@ std::optional<CafRequest> contentFill(const Op& o)
         at = head + 1 + 2 * static_cast<size_t>(n[head]);
     }
     return rq;
+}
+
+constexpr double kWarpReach = 1 << 20; // les coordonnées que PhotoCraft accepte (WARP_REACH)
+static bool warpPoint(const std::array<double, 2>& p) { return std::abs(p[0]) <= kWarpReach && std::abs(p[1]) <= kWarpReach; }
+static bool whole(double v, int last) { return v >= 0 && v <= last && v == std::floor(v); }
+
+Op warpOp(const img::Warp& w, int flags)
+{
+    std::vector<double> n(w.bounds.begin(), w.bounds.end());
+    n.push_back(static_cast<double>(w.values.size()));
+    n.insert(n.end(), w.values.begin(), w.values.end());
+    for (const auto* knots : {w.mesh ? &w.mesh->us : nullptr, w.mesh ? &w.mesh->vs : nullptr}) {
+        n.push_back(knots ? static_cast<double>(knots->size()) : 0);
+        if (knots) n.insert(n.end(), knots->begin(), knots->end());
+    }
+    if (w.mesh)
+        for (const P2& p : w.mesh->points) n.push_back(p[0]), n.push_back(p[1]);
+    return {.kind = Op::Kind::Warp, .v = {double(w.style), double(w.vertical), w.bend, w.hDistort, w.vDistort, double(flags)}, .text = numbersText(n)};
+}
+
+std::optional<img::Warp> warp(const Op& o)
+{
+    const auto n = numbersOf(o.text);
+    if (o.kind != Op::Kind::Warp || !n || n->size() < 7 || !whole(o.v[0], static_cast<int>(WarpStyle::Cylinder))) return std::nullopt;
+    for (size_t k = 2; k < 5; ++k)
+        if (std::abs(o.v[k]) > 100) return std::nullopt;
+    img::Warp w{.style = static_cast<WarpStyle>(static_cast<int>(o.v[0])), .bend = o.v[2], .hDistort = o.v[3], .vDistort = o.v[4], .vertical = o.v[1] != 0, .bounds = {(*n)[0], (*n)[1], (*n)[2], (*n)[3]}, .mesh = {}, .values = {}};
+    if (!warpPoint({w.bounds[0], w.bounds[1]}) || !warpPoint({w.bounds[2], w.bounds[3]}) || w.bounds[0] >= w.bounds[2] || w.bounds[1] >= w.bounds[3]) return std::nullopt;
+    size_t at = 4;
+    const auto list = [&](std::vector<double>& out, int last) {
+        if (at >= n->size() || !whole((*n)[at], last) || (*n)[at] > static_cast<double>(n->size() - at - 1)) return false;
+        const auto first = n->begin() + static_cast<std::ptrdiff_t>(at) + 1;
+        out.assign(first, first + static_cast<std::ptrdiff_t>((*n)[at]));
+        at += out.size() + 1;
+        return true;
+    };
+    BezierMesh mesh;
+    if (!list(w.values, 7) || !list(mesh.us, 65) || !list(mesh.vs, 65)) return std::nullopt;
+    for (; at + 1 < n->size(); at += 2) mesh.points.push_back({(*n)[at], (*n)[at + 1]});
+    if (at != n->size() || (w.style == WarpStyle::Cylinder && !w.values.empty() && !cylinderMesh(w.values))) return std::nullopt;
+    if (!mesh.us.empty() || !mesh.vs.empty() || !mesh.points.empty()) {
+        if (!mesh.valid() || !std::ranges::all_of(mesh.points, warpPoint)) return std::nullopt;
+        w.mesh = std::move(mesh);
+    }
+    if (w.style == WarpStyle::Custom && !w.mesh) return std::nullopt;
+    return w;
+}
+
+Op puppetOp(const img::PuppetWarp& w, int flags)
+{
+    std::vector<double> n;
+    for (const PuppetPin& p : w.pins) n.insert(n.end(), {p.src[0], p.src[1], p.dst[0], p.dst[1], double(p.rotate.has_value()), p.rotate.value_or(0), double(p.depth)});
+    return {.kind = Op::Kind::PuppetWarp, .v = {double(w.mode), double(w.density), w.expansion, 0, 0, double(flags)}, .text = numbersText(n)};
+}
+
+std::optional<img::PuppetWarp> puppet(const Op& o)
+{
+    const auto n = numbersOf(o.text);
+    if (o.kind != Op::Kind::PuppetWarp || !n || n->empty() || n->size() % 7 != 0 || n->size() > 7 * 1000 || !whole(o.v[0], 2) || !whole(o.v[1], 2) || std::abs(o.v[2]) > 200) return std::nullopt;
+    img::PuppetWarp w{.pins = {}, .mode = static_cast<PuppetMode>(static_cast<int>(o.v[0])), .density = static_cast<PuppetDensity>(static_cast<int>(o.v[1])), .expansion = o.v[2]};
+    for (size_t i = 0; i < n->size(); i += 7) {
+        const double* v = n->data() + i;
+        PuppetPin p{.src = {v[0], v[1]}, .dst = {v[2], v[3]}, .rotate = v[4] != 0 ? std::optional(v[5]) : std::nullopt, .depth = static_cast<int>(std::clamp(v[6], -1e6, 1e6))};
+        if (!warpPoint(p.src) || !warpPoint(p.dst)) return std::nullopt;
+        w.pins.push_back(p);
+    }
+    return w;
+}
+
+Op planesOp(const std::vector<PerspectivePlane>& planes, int flags)
+{
+    std::vector<double> n;
+    for (const PerspectivePlane& p : planes)
+        for (const Quad* q : {&p.src, &p.dst})
+            for (const auto& c : *q) n.push_back(c[0]), n.push_back(c[1]);
+    return {.kind = Op::Kind::PerspectiveWarp, .v = {0, 0, 0, 0, 0, double(flags)}, .text = numbersText(n)};
+}
+
+std::optional<std::vector<PerspectivePlane>> planes(const Op& o)
+{
+    const auto n = numbersOf(o.text);
+    if (o.kind != Op::Kind::PerspectiveWarp || !n || n->empty() || n->size() % 16 != 0 || n->size() > 16 * kMaxPlanes) return std::nullopt;
+    std::vector<PerspectivePlane> out(n->size() / 16);
+    for (size_t i = 0; i < n->size(); ++i) {
+        Quad& q = i % 16 < 8 ? out[i / 16].src : out[i / 16].dst;
+        q[i % 8 / 2][i % 2] = (*n)[i];
+    }
+    for (const PerspectivePlane& p : out)
+        for (const Quad* q : {&p.src, &p.dst})
+            if (!std::ranges::all_of(*q, warpPoint) || !convexQuad(*q)) return std::nullopt;
+    return PerspectiveMap::make(out) ? std::optional(std::move(out)) : std::nullopt;
 }
 
 constexpr std::string_view kOwnStyle = "i:";

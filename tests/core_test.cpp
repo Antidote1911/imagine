@@ -19417,6 +19417,61 @@ static void testActionsAtn()
         }
     }
 
+    // Déformation, marionnette et perspective : l'étape dit toute la déformation, au bit près
+    {
+        const auto again = [](const atn::Op& o) { return atn::op({atn::value(o)}); };
+        Warp bent{.style = WarpStyle::Flag, .bend = 33.3, .hDistort = -12, .vDistort = 7.5, .vertical = true, .bounds = {1.25, 2, 60, 1 / 3.0 + 40}};
+        Warp grid{.style = WarpStyle::Custom, .bounds = {0, 0, 40, 30}, .mesh = BezierMesh::identity({0, 0, 40, 30}, 2, 3)};
+        grid.mesh->points[5] = {17.1, -4.7};
+        const auto tube = Warp::cylinderFor({0, 0, 40, 30});
+        CHECK(tube.has_value());
+        for (const Warp& w : {bent, grid, *tube}) {
+            const auto o = again(atn::warpOp(w, atn::Op::MethodShift + atn::Op::Outline));
+            CHECK(o && o->v[5] == atn::Op::MethodShift + atn::Op::Outline && atn::warp(*o) == std::optional(w) && !atn::puppet(*o) && !atn::planes(*o));
+        }
+        PuppetWarp doll{.pins = {{.src = {10.5, 20}, .dst = {12, 28.25}, .rotate = -30.0, .depth = 2}, {.src = {40, 20}, .dst = {40, 20}, .rotate = {}, .depth = 0}}, .mode = PuppetMode::Distort, .density = PuppetDensity::More, .expansion = -3.5};
+        CHECK(atn::puppet(*again(atn::puppetOp(doll, 0))) == std::optional(doll));
+        const std::vector<PerspectivePlane> planes{{{{{4, 4}, {16, 4}, {16, 20}, {4, 20}}}, {{{5.5, 5}, {18, 4}, {17, 20}, {4, 19}}}}, {{{{16, 4}, {28, 4}, {28, 20}, {16, 20}}}, {{{18, 4}, {27, 6}, {26, 17}, {17, 20}}}}};
+        CHECK(atn::planes(*again(atn::planesOp(planes, 0))) == std::optional(planes));
+        // Textes modifiés à la main : refusés
+        for (const char* bad : {"", "x;", "0;0;40;30;0;2;0;1;2;0;1;", "0;0;40;30;9;", "0;0;40;30;0;99999999;", "0;0;40;30;0;0;0;1;", "1;2;3;4;5;6;7;8;"}) {
+            atn::Op w = atn::warpOp(grid, 0), p = atn::puppetOp(doll, 0), q = atn::planesOp(planes, 0);
+            w.text = p.text = q.text = bad;
+            CHECK(!atn::warp(w) && !atn::puppet(p) && !atn::planes(q));
+        }
+
+        // L'évènement de Photoshop (PhotoCraft #10710) : deux plans qui partagent une arête, sommets dans le désordre
+        const auto px = [](double v) { return Value::unit("#Pxl", v); };
+        const auto points = [&](const std::vector<std::array<double, 2>>& all) {
+            std::vector<Value> list;
+            for (const auto& p : all) list.push_back(Value::obj(std::move(Descriptor("Pnt ").with("Hrzn", px(p[0])).with("Vrtc", px(p[1])))));
+            return Value::listOf(std::move(list));
+        };
+        const auto quad = [](std::array<int, 4> k) { return Value::obj(std::move(Descriptor("perspectiveWarpQuad").with("indices", Value::listOf({Value::integer(k[0]), Value::integer(k[1]), Value::integer(k[2]), Value::integer(k[3])})))); };
+        const auto event = [&](Value target, std::array<int, 4> second) {
+            Descriptor d("null");
+            d.with("null", std::move(target)).with("Md  ", Value::enumeration("perspectiveWarpMode", "warp"));
+            d.with("referenceRect", Value::obj(std::move(Descriptor("Rctn").with("Top ", px(0)).with("Left", px(0)).with("Btom", px(24)).with("Rght", px(32)))));
+            d.with("vertices", points({{16, 20}, {4, 4}, {28, 4}, {4, 20}, {16, 4}, {28, 20}})).with("warpedVertices", points({{17, 20}, {5.5, 5}, {27, 6}, {4, 19}, {18, 4}, {26, 17}}));
+            d.with("quads", Value::listOf({quad({1, 4, 0, 3}), quad(second)}));
+            return item("perspectiveWarpTransform", d, "Perspective Warp");
+        };
+        const auto target = [&] { return ref("Enmr", {"Lyr ", "Ordn", "Trgt"}); };
+        const auto recorded = file({event(target(), {4, 2, 5, 0})});
+        const auto read = atn::read(recorded, report);
+        const auto o = read.empty() ? std::nullopt : atn::op(read[0].actions[0].steps[0].values);
+        CHECK(report.kept.empty() && o && atn::planes(*o) == std::optional(planes));
+        atn::Report written;
+        const auto out = atn::write(read, written);
+        const auto raw = event(target(), {4, 2, 5, 0});
+        CHECK(written.own.empty() && atn::read(out, report) == read && std::search(out.begin(), out.end(), raw.begin() + 4, raw.end()) != out.end());
+        // Un indice hors de la liste, un plan croisé ou un autre calque : l'étape est gardée telle quelle
+        for (const auto& strange : {event(target(), {4, 2, 6, 0}), event(target(), {4, 5, 2, 0}), event(ref("Enmr", {"Lyr ", "Ordn", "Bckw"}), {4, 2, 5, 0})}) {
+            const ActionStep s = one(strange);
+            CHECK(s.command == kActionPhotoshopStep && s.values.empty());
+        }
+    }
+
     // Plusieurs ensembles à la suite, fichier coupé, nombres absurdes
     CHECK(atn::read(file({item("Invr")}, 16, 3), report).size() == 3);
     for (size_t n = 0; n < bytes.size(); ++n) {

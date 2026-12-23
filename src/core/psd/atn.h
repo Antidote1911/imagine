@@ -4,6 +4,9 @@
 #include "../document.h"
 #include "../geometry.h"
 #include "../heal.h"
+#include "../perspectivewarp.h"
+#include "../puppet.h"
+#include "../warp.h"
 
 #include <array>
 #include <cstdint>
@@ -148,7 +151,10 @@ struct Op {
         PaintStroke,      // trait d'un outil de peinture ; text : ses réglages et ses points, lus par l'interface
         AddText,          // calque de texte que NewText ne dit pas ; text : un document d'Imagine (base 64) qui n'a que lui ; v[0], v[1] : place en % ; v[2] : 1 remplace le texte actif
         ContentFill,      // Remplissage d'après le contenu ; v[0] CafSampling (−1 : les réglages retenus du dernier remplissage), v[1] : 1 tous les calques, v[2] ColorAdaptation, v[3] RotationAdaptation, v[4] : 1 échelle, 2 miroir, v[5] : 0 calque actif, 1 nouveau, 2 copie ; text : retouches et traits (contentFillOp)
-        Last = ContentFill
+        Warp,             // Déformation ; v[0] : WarpStyle, v[1] : 1 vertical, v[2..4] : inflexion et distorsions, v[5] : comme Transform ; text : cadre et grille (warpOp)
+        PuppetWarp,       // marionnette ; v[0] : PuppetMode, v[1] : PuppetDensity, v[2] : extension, v[5] : comme Transform ; text : les épingles (puppetOp)
+        PerspectiveWarp,  // déformation de perspective ; v[5] : comme Transform ; text : les seize nombres de chaque plan, source puis arrivée
+        Last = PerspectiveWarp
     };
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
@@ -195,6 +201,13 @@ std::string gradientText(const GradientLook& look);
 // que Photoshop n'enregistre pas (une étape qui en a reste à Imagine)
 Op contentFillOp(const CafRequest& request, bool sampleAll, int output);
 std::optional<CafRequest> contentFill(const Op& o); // rien : illisible, ou des réglages retenus
+// Déformation, marionnette et perspective, en pixels du document comme dans PhotoCraft ; flags : TransformFlags. Rien : illisible
+Op warpOp(const img::Warp& w, int flags);
+std::optional<img::Warp> warp(const Op& o);
+Op puppetOp(const img::PuppetWarp& w, int flags);
+std::optional<img::PuppetWarp> puppet(const Op& o);
+Op planesOp(const std::vector<PerspectivePlane>& planes, int flags);
+std::optional<std::vector<PerspectivePlane>> planes(const Op& o);
 Op pathOp(const Path& p); // Op::SetPath
 std::optional<Path> path(const Op& o);
 // Source d'une opération : « t » la couche ciblée, « m » et son rang une couleur de l'image fusionnée, « c » et son nom une

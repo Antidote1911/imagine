@@ -362,7 +362,9 @@ bool actionRecordable(const QString& id)
     for (const char* other : {"edit.undo", "edit.redo", "history.stepForward", "history.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
                               // La boîte de transformation s'ouvre seulement : l'étape est la transformation validée
                               "edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
-                              "edit.transform.perspective", "select.transformSelection", "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
+                              "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
+                              "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit", "edit.puppetWarp", "edit.perspectiveWarp",
+                              "select.transformSelection", "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
 }
@@ -12387,6 +12389,35 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                 }
         s->endTransformProjective(img::Homography{{1, 0, x, 0, 1, y, 0, 0, 1}} * local * img::Homography{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, method, {}, flags >= Op::MethodShift);
         return true;
+    }
+    case Kind::Warp:
+    case Kind::PuppetWarp:
+    case Kind::PerspectiveWarp: {
+        // En pixels du document, comme dans PhotoCraft : l'étape ne suit pas le cadre du calque où elle se joue
+        const int flags = static_cast<int>(op.v[5]);
+        const img::Resample method = img::offeredTransformMethod(d, flags >= Op::MethodShift ? static_cast<img::Resample>(std::min(flags / Op::MethodShift - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transformInterpolation());
+        if (op.kind == Kind::Warp) {
+            const bool outline = flags & Op::Outline;
+            const auto warp = img::atn::warp(op);
+            if (!warp || warp->isIdentity() || (outline ? !d.hasSelection() : !d.hasActive())) return false;
+            // Un calque à la fois ; un texte ne prend que les styles de Déformer le texte
+            if (!outline && (!s->transformMembers().empty() || (d.activeLayer()->text && !s->maskTransformTarget()))) return false;
+            if (!s->beginTransform(outline)) return false;
+            s->endTransformWarp(*warp, method, {}, tools_.imageInterpolation == img::Resample::Nearest);
+            return true;
+        }
+        if (!s->canPuppetWarp()) return false;
+        if (op.kind == Kind::PerspectiveWarp) {
+            const auto planes = img::atn::planes(op);
+            if (!planes || img::perspectiveIdentity(*planes) || !s->beginTransform(false, true)) return false;
+            s->endTransformPerspective(*planes, method);
+            return true;
+        }
+        const auto warp = img::atn::puppet(op);
+        if (!warp || warp->isIdentity() || !s->beginTransform(false)) return false;
+        const bool meshed = !img::buildPuppetMesh(s->floatingSource(), warp->density, warp->expansion).tris.empty();
+        s->endTransformPuppet(*warp, method); // sans pixel assez opaque, il rend le calque tel quel
+        return meshed;
     }
     case Kind::PerspectiveCrop: {
         const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
