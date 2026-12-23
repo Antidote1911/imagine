@@ -6330,6 +6330,86 @@ or drop a file in the window.</translation>
         <source>Position de l&apos;appareil photo</source>
         <translation>Camera location</translation>
     </message>
+    <message>
+        <source>Les propriétés TIFF et Exif les plus importantes</source>
+        <translation>Contains the most important TIFF and Exif properties</translation>
+    </message>
+    <message>
+        <source>Informations sur l&apos;origine de la ressource</source>
+        <translation>Displays information about the origin of the asset</translation>
+    </message>
+    <message>
+        <source>Propriétés du schéma principal de l&apos;International Press Telecommunications Council</source>
+        <translation>International Press Telecommunications Council Core schema properties</translation>
+    </message>
+    <message>
+        <source>Le paquet XMP sous sa forme RDF/XML</source>
+        <translation>Displays the XMP packet in raw RDF/XML form</translation>
+    </message>
+    <message>
+        <source>Marque :</source>
+        <translation>Make:</translation>
+    </message>
+    <message>
+        <source>Modèle :</source>
+        <translation>Model:</translation>
+    </message>
+    <message>
+        <source>Propriétaire :</source>
+        <translation>Owner:</translation>
+    </message>
+    <message>
+        <source>Objectif :</source>
+        <translation>Lens:</translation>
+    </message>
+    <message>
+        <source>Distance focale :</source>
+        <translation>Focal Length:</translation>
+    </message>
+    <message>
+        <source>Exposition :</source>
+        <translation>Exposure:</translation>
+    </message>
+    <message>
+        <source>Taille de l&apos;image :</source>
+        <translation>Image Size:</translation>
+    </message>
+    <message>
+        <source>Orientation :</source>
+        <translation>Orientation:</translation>
+    </message>
+    <message>
+        <source>Résolution :</source>
+        <translation>Resolution:</translation>
+    </message>
+    <message>
+        <source>Flash :</source>
+        <translation>Flash:</translation>
+    </message>
+    <message>
+        <source>Date de la prise de vue :</source>
+        <translation>Date Taken:</translation>
+    </message>
+    <message>
+        <source>Ouverture :</source>
+        <translation>F-Stop:</translation>
+    </message>
+    <message>
+        <source>Sensibilité ISO :</source>
+        <translation>ISO Speed:</translation>
+    </message>
+    <message>
+        <source>Distance focale (35 mm) :</source>
+        <translation>Focal Length (35 mm):</translation>
+    </message>
+    <message>
+        <source>Informations sur la prise de vue</source>
+        <translation>Shot Information</translation>
+    </message>
+    <message>
+        <source>Informations sur l&apos;appareil photo</source>
+        <translation>Camera Information</translation>
+    </message>
 </context>
 <context>
     <name>FilterGallery</name>
@@ -32323,6 +32403,74 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>disposition du texte dynamique conservée, mais pas composée ; le texte montre les pixels du fichier jusqu&apos;à sa modification</source>
         <translation>Dynamic Text layout kept, but not laid out; the type shows the file&apos;s pixels until it is edited</translation>
+    </message>
+    <message>
+        <source>Horizontale (normale)</source>
+        <translation>Horizontal (normal)</translation>
+    </message>
+    <message>
+        <source>Symétrie horizontale</source>
+        <translation>Mirrored horizontally</translation>
+    </message>
+    <message>
+        <source>Rotation de 180°</source>
+        <translation>Rotated 180°</translation>
+    </message>
+    <message>
+        <source>Symétrie verticale</source>
+        <translation>Mirrored vertically</translation>
+    </message>
+    <message>
+        <source>Rotation de 90° horaire</source>
+        <translation>Rotated 90° CW</translation>
+    </message>
+    <message>
+        <source>Rotation de 90° antihoraire</source>
+        <translation>Rotated 90° CCW</translation>
+    </message>
+    <message>
+        <source>pouces</source>
+        <translation>inches</translation>
+    </message>
+    <message>
+        <source>centimètres</source>
+        <translation>centimetres</translation>
+    </message>
+    <message>
+        <source>Sans flash</source>
+        <translation>No flash</translation>
+    </message>
+    <message>
+        <source>Déclenché</source>
+        <translation>Fired</translation>
+    </message>
+    <message>
+        <source>Déclenché, retour non détecté</source>
+        <translation>Fired, return not detected</translation>
+    </message>
+    <message>
+        <source>Déclenché, retour détecté</source>
+        <translation>Fired, return detected</translation>
+    </message>
+    <message>
+        <source>Activé, déclenché</source>
+        <translation>On, fired</translation>
+    </message>
+    <message>
+        <source>Désactivé, non déclenché</source>
+        <translation>Off, did not fire</translation>
+    </message>
+    <message>
+        <source>Automatique, non déclenché</source>
+        <translation>Auto, did not fire</translation>
+    </message>
+    <message>
+        <source>Automatique, déclenché</source>
+        <translation>Auto, fired</translation>
+    </message>
+    <message>
+        <source>Appareil sans flash</source>
+        <translation>No flash function</translation>
     </message>
 </context>
 <context>

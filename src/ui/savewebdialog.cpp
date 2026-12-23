@@ -6,6 +6,7 @@
 #include "webpformat.h"
 #include "session.h"
 
+#include "core/xmp.h"
 #include "core/geometry.h"
 #include "core/gif.h"
 #include "core/slices.h"
@@ -932,7 +933,8 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
     const img::Rgb8 m8 = s.matte.value_or(img::Rgb8{255, 255, 255});
     const auto over = [&](const img::RgbaF& p, int k) { return static_cast<uint8_t>(std::lround(std::clamp(p[static_cast<size_t>(k)] * p[3] + m8[static_cast<size_t>(k)] / 255.f * (1 - p[3]), 0.f, 1.f) * 255)); };
     const img::Document::FileInfo info = metadataOf(doc.info, s.metadata);
-    const QByteArray xmp = info.empty() ? QByteArray() : fileInfoXmp(info).toUtf8();
+    // « Toutes » : le paquet entier du document (PhotoCraft, web_xmp)
+    const QByteArray xmp = s.metadata == img::web::Metadata::All ? QByteArray::fromStdString(img::documentXmp(doc)) : info.empty() ? QByteArray() : fileInfoXmp(info).toUtf8();
     const img::IccProfilePtr embedded = s.embedIcc ? (profile ? profile : img::IccProfile::builtin("srgb")) : nullptr;
     img::web::PngExtras extras;
     extras.dpi = doc.resolution;

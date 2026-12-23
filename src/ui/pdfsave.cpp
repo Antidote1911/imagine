@@ -1,9 +1,9 @@
 #include "pdfsave.h"
 
+#include "core/xmp.h"
 #include "core/artboard.h"
 #include "core/document.h"
 #include "core/pdfwriter.h"
-#include "fileinfodialog.h"
 #include "textrender.h"
 
 #include <QCoreApplication>
@@ -223,9 +223,9 @@ PdfSaveResult documentToPdf(const img::Document& doc)
         page.vectors = std::move(vectors);
         pages.push_back(std::move(page));
     }
-    std::string xmp;
-    if (!doc.info.empty())
-        xmp = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n" + fileInfoXmp(doc.info).toStdString() + "\n<?xpacket end=\"w\"?>";
+    std::string xmp = img::documentXmp(doc);
+    if (!xmp.empty() && xmp.find("<?xpacket") == std::string::npos)
+        xmp = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n" + xmp + "\n<?xpacket end=\"w\"?>";
     r.bytes = QByteArray::fromStdString(img::documentPdf(pages, xmp));
     if (r.bytes.isEmpty()) r.error = PdfSave::tr("Le PDF n'a pas pu être écrit.");
     return r;

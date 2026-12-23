@@ -16,6 +16,7 @@
 #include "documentarea.h"
 #include "colormenu.h"
 #include "toolbardialog.h"
+#include "core/xmp.h"
 #include "core/smartadjustment.h"
 #include "core/psd/atn.h"
 #include "core/psd/psdmap.h"
@@ -6322,6 +6323,7 @@ CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackgroun
         doc.addLayer(tr("Calque 1").toStdString());
     }
     if (const auto styles = defaultTextStyles()) doc.textStyles = *styles; // Texte › Enregistrer les styles de texte par défaut
+    doc.xmp = newDocumentXmp(doc);
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     return addCanvas(session);
@@ -6553,8 +6555,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         QStringList notes;
         if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes, asStored)) return refuse(error);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
-        if (!doc.psd) doc.info = fileInfoFromFile(path, image);
-        doc.gps = gpsFromFile(path);
+        readFileMetadata(path, image, doc);
     }
     return true;
 }
@@ -6727,8 +6728,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
             if (!error.isEmpty()) QMessageBox::warning(this, tr("Ouverture impossible"), error);
             return false;
         }
-        doc.info = fileInfoFromFile(path, {});
-        doc.gps = gpsFromFile(path);
+        readFileMetadata(path, {}, doc);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     } else {
         file.close();
@@ -6797,6 +6797,7 @@ void MainWindow::newDialog()
     } else {
         doc.addLayer(tr("Calque 1").toStdString());
     }
+    doc.xmp = newDocumentXmp(doc);
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     ++untitledCounter_;
     session->setUntitledName(spec->name);
@@ -6997,11 +6998,12 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         defaults.quality = s->doc().sourceJpegQuality;
     QByteArray bytes = imageio::write(doc, suffix, options ? *options : defaults, error, &notes);
     if (bytes.isEmpty()) return refuse(error);
-    if ((suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) && !s->doc().info.empty()) {
-        bytes = jpegWithXmp(std::move(bytes), fileInfoXmp(s->doc().info).toUtf8(), &error);
+    // Fichier › Informations et le reste du paquet du fichier d'origine : segment APP1 du JPEG, bloc iTXt du PNG
+    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) {
+        bytes = jpegWithDocumentXmp(std::move(bytes), s->doc(), &error);
         if (bytes.isEmpty()) return refuse(error);
     }
-    if (suffix == QLatin1String("png")) bytes = pngWithXmp(bytes, s->doc().info); // Fichier › Informations, dans un bloc iTXt
+    if (suffix == QLatin1String("png")) bytes = pngWithXmp(bytes, QByteArray::fromStdString(img::documentXmp(s->doc())));
     QSaveFile out(path);
     if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return refuse(out.errorString());
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
@@ -15233,7 +15235,9 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
     stack.resolution = docs.back().second.resolution;
     // Les métadonnées aussi viennent du fichier du bas (PhotoCraft #26330)
     stack.info = docs.back().second.info;
+    stack.xmp = docs.back().second.xmp;
     stack.gps = docs.back().second.gps;
+    stack.camera = docs.back().second.camera;
     stack.textMetadata = docs.back().second.textMetadata;
     // Le fichier du bas donne le mode, la profondeur et le profil ; un fichier 16 bits porte une pile 8 bits à 16 (PhotoCraft)
     if (const img::ColorMode m = docs.back().second.color.format.mode;

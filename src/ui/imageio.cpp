@@ -7,6 +7,7 @@
 #include "psdfiles.h"
 #include "fileinfodialog.h"
 
+#include "core/xmp.h"
 #include "core/gif.h"
 #include "core/heiffile.h"
 #include "core/jp2file.h"
@@ -362,8 +363,10 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             return false;
         }
         doc = img::documentFromFlat(flat, background, layer);
-        if (!layers.layers.empty() && img::restoreTiffLayers(layers, doc, flat.warnings, psdfiles::layerReadOptions()))
-            doc.info = fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)));
+        if (!layers.layers.empty() && img::restoreTiffLayers(layers, doc, flat.warnings, psdfiles::layerReadOptions())) {
+            doc.xmp = img::psdXmp(doc);
+            doc.info = img::readFileInfo(doc.xmp);
+        }
         if (warnings)
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
         return true;
@@ -592,14 +595,13 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
             error = tr("La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum.");
             return {};
         }
+        flat.xmp = img::documentXmp(doc);
         img::TiffLayers layers;
         const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
         std::string why;
         if (keep) {
             std::vector<std::string> messages;
-            std::string xmp;
-            if (doc.info != fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)))) xmp = fileInfoXmp(doc.info).toStdString();
-            if (!img::tiffLayerData(doc, options.tiffLayerZip, flat.alpha, options.embed, layers, why, messages, xmp)) {
+            if (!img::tiffLayerData(doc, options.tiffLayerZip, flat.alpha, options.embed, layers, why, messages, flat.xmp)) {
                 error = QString::fromStdString(why);
                 return {};
             }
@@ -646,7 +648,10 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     buffer.open(QIODevice::WriteOnly);
     const bool webp = suffix == QLatin1String("webp");
     QImageWriter writer(&buffer, webp ? kWebpFormat : suffix.toLatin1());
-    if (webp) writer.setQuality(options.quality);
+    if (webp) {
+        writer.setQuality(options.quality);
+        if (const std::string xmp = img::documentXmp(doc); !xmp.empty()) image.setText(QString::fromLatin1(kXmpKey), QString::fromStdString(xmp));
+    }
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
     if (!writer.write(image)) {
         error = writer.errorString();

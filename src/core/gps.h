@@ -17,6 +17,12 @@ using GpsRows = std::array<std::string, 13>;
 // exif : un bloc TIFF, avec ou sans l'en-tête « Exif\0\0 » ; xmp : un paquet XMP. L'un comme l'autre peut être vide.
 GpsRows readGps(std::span<const uint8_t> exif, const std::string& xmp);
 
+// Page « Données de l'appareil photo » : Marque, Modèle, Propriétaire, Objectif ; Focale, Exposition, Taille de l'image,
+// Orientation, Résolution, Flash ; puis Date de prise de vue, Ouverture, Sensibilité ISO, Focale (35 mm), que PhotoCraft
+// n'ajoute que si le fichier les a. EXIF d'abord, puis les propriétés tiff:, exif:, exifEX: et aux: du paquet XMP.
+using CameraRows = std::array<std::string, 14>;
+CameraRows readCamera(std::span<const uint8_t> exif, const std::string& xmp);
+
 // Les blocs d'un fichier JPEG, PNG, WebP ou TIFF
 struct MetadataBlocks {
     std::span<const uint8_t> exif;

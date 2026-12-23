@@ -2,9 +2,12 @@
 
 #include "core/heiffile.h"
 #include "core/pngtext.h"
+#include "core/xmp.h"
 #include "session.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFormLayout>
@@ -16,6 +19,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QXmlStreamReader>
@@ -27,29 +31,47 @@ QString escaped(const std::string& s) { return QString::fromStdString(s).toHtmlE
 
 // Identifiant APP1 du XMP standard, zéro terminal compris.
 const QByteArray xmpTag = QByteArrayLiteral("http://ns.adobe.com/xap/1.0/\0");
+constexpr int kMaxSegment = 65535 - 2;
 
-QByteArray jpegXmp(QFile& file)
+struct FileMetadata {
+    std::string xmp;
+    img::GpsRows gps;
+    img::CameraRows camera;
+};
+
+FileMetadata metadataOf(const QString& path)
 {
-    if (file.read(2) != QByteArrayLiteral("\xff\xd8")) return {};
-    // Les métadonnées précèdent le premier balayage. Sauter notamment EXIF (autre APP1) et ICC (APP2).
-    char c;
-    while (file.getChar(&c) && uchar(c) == 0xff) {
-        do {
-            if (!file.getChar(&c)) return {};
-        } while (uchar(c) == 0xff);
-        const uchar marker = uchar(c);
-        if (!marker || marker == 0xda || marker == 0xd9 || marker == 0xd8) break;
-        if (marker == 1 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-        char length[2];
-        if (file.read(length, 2) != 2) break;
-        const int size = int(qFromBigEndian<quint16>(length)) - 2;
-        if (size < 0 || size > file.size() - file.pos()) break;
-        if (marker == 0xe1) {
-            const QByteArray body = file.read(size);
-            if (body.startsWith(xmpTag)) return body.mid(xmpTag.size());
-        } else if (file.skip(size) != size) break;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 2LL * 1024 * 1024 * 1024) return {};
+    QByteArray copy;
+    const uchar* bytes = f.map(0, f.size());
+    if (!bytes) {
+        copy = f.readAll();
+        bytes = reinterpret_cast<const uchar*>(copy.constData());
     }
-    return {};
+    const std::span<const uint8_t> file(bytes, static_cast<size_t>(f.size()));
+    if (img::isHeif(file.first(std::min<size_t>(file.size(), 65536)))) {
+        const std::vector<uint8_t> exif = img::heifExif(file);
+        return {{}, img::readGps(exif, {}), img::readCamera(exif, {})};
+    }
+    const img::MetadataBlocks blocks = img::metadataBlocks(file);
+    return {blocks.xmp, img::readGps(blocks.exif, blocks.xmp), img::readCamera(blocks.exif, blocks.xmp)};
+}
+
+img::Document::FileInfo infoOf(const std::string& xmp, const QString& path, const QImage& image)
+{
+    if (const auto info = img::readFileInfo(xmp); !info.empty()) return info;
+    if (!image.isNull()) return fileInfoFromImage(image);
+    // Le lecteur par bandes ne construit pas de QImage. Lire les commentaires de l’en-tête seulement.
+    img::Document::FileInfo info;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || !f.peek(2).startsWith("\xff\xd8")) return info;
+    QImageReader reader(&f, "jpeg");
+    info.title = reader.text(QStringLiteral("Title")).toStdString();
+    info.author = reader.text(QStringLiteral("Author")).toStdString();
+    info.description = reader.text(QStringLiteral("Description")).toStdString();
+    info.copyright = reader.text(QStringLiteral("Copyright")).toStdString();
+    return info;
 }
 
 } // namespace
@@ -57,9 +79,8 @@ QByteArray jpegXmp(QFile& file)
 QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error)
 {
     if (xmp.isEmpty()) return jpeg;
-    constexpr int maxBody = 65535 - 2;
-    if (xmp.size() > maxBody - xmpTag.size()) {
-        if (error) *error = QObject::tr("Les métadonnées XMP dépassent la limite d’un segment JPEG (%1 octets).").arg(maxBody - xmpTag.size());
+    if (xmp.size() > kMaxSegment - xmpTag.size()) {
+        if (error) *error = QObject::tr("Les métadonnées XMP dépassent la limite d’un segment JPEG (%1 octets).").arg(kMaxSegment - xmpTag.size());
         return {};
     }
     // Garder JFIF en tête, sans toucher au profil ICC ni aux données compressées.
@@ -75,6 +96,15 @@ QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error)
     segment += xmp;
     jpeg.insert(at, segment);
     return jpeg;
+}
+
+QByteArray jpegWithDocumentXmp(QByteArray jpeg, const img::Document& doc, QString* error)
+{
+    const auto fits = [](const std::string& x) { return qsizetype(x.size()) <= kMaxSegment - xmpTag.size(); };
+    std::string xmp = img::documentXmp(doc);
+    if (!fits(xmp)) xmp = img::flatXmp(std::move(xmp));
+    if (!fits(xmp)) xmp = doc.info.empty() ? std::string() : fileInfoXmp(doc.info).toStdString();
+    return jpegWithXmp(std::move(jpeg), QByteArray::fromStdString(xmp), error);
 }
 
 QString fileInfoXmp(const img::Document::FileInfo& f)
@@ -108,43 +138,61 @@ QString fileInfoXmp(const img::Document::FileInfo& f)
         .arg(body.join(QLatin1Char('\n')));
 }
 
-img::Document::FileInfo fileInfoFromXmp(const QString& xmp)
+img::Document::FileInfo fileInfoFromXmp(const QString& xmp) { return img::readFileInfo(xmp.toStdString()); }
+
+QString xmpHistory(const QString& xmp)
 {
-    img::Document::FileInfo f;
-    QXmlStreamReader x(xmp);
-    QString element;
-    QStringList keywords;
-    while (!x.atEnd()) {
-        x.readNext();
-        if (x.isStartElement()) {
-            const QString name = x.name().toString();
-            if (name != QLatin1String("li") && name != QLatin1String("Alt") && name != QLatin1String("Seq") && name != QLatin1String("Bag"))
-                element = name;
-            // Valeur en attribut (forme abrégée de RDF)
-            for (const QXmlStreamAttribute& a : x.attributes()) {
-                const QString n = a.name().toString();
-                const std::string v = a.value().toString().toStdString();
-                if (n == QLatin1String("AuthorsPosition")) f.authorTitle = v;
-                else if (n == QLatin1String("WebStatement")) f.copyrightUrl = v;
-                else if (n == QLatin1String("Marked")) f.copyrightStatus = v == "True" ? 1 : 2;
+    static const auto rdf = QLatin1String("http://www.w3.org/1999/02/22-rdf-syntax-ns#"), photoshop = QLatin1String("http://ns.adobe.com/photoshop/1.0/"),
+                      meta = QLatin1String("adobe:ns:meta/");
+    if (!xmp.contains(QLatin1String("History"))) return {};
+    QXmlStreamReader x(xmp.startsWith(QChar(0xFEFF)) ? xmp.mid(1) : xmp);
+    std::optional<QString> found;
+    // Seulement les descriptions placées dans l'élément RDF même : une description imbriquée parle d'autre chose
+    const auto description = [&] {
+        const bool here = !found && x.namespaceUri() == rdf && x.name() == QLatin1String("Description");
+        const auto attributes = x.attributes();
+        while (x.readNextStartElement()) {
+            if (!here || found || x.namespaceUri() != photoshop || x.name() != QLatin1String("History")) {
+                x.skipCurrentElement();
+                continue;
             }
-        } else if (x.isCharacters() && !x.isWhitespace()) {
-            const std::string v = x.text().toString().toStdString();
-            if (element == QLatin1String("title")) f.title = v;
-            else if (element == QLatin1String("creator")) f.author = f.author.empty() ? v : f.author + "; " + v;
-            else if (element == QLatin1String("description")) f.description = v;
-            else if (element == QLatin1String("subject")) keywords << QString::fromStdString(v);
-            else if (element == QLatin1String("rights")) f.copyright = v;
-            else if (element == QLatin1String("AuthorsPosition")) f.authorTitle = v;
-            else if (element == QLatin1String("WebStatement")) f.copyrightUrl = v;
-            else if (element == QLatin1String("Marked")) f.copyrightStatus = v == "True" ? 1 : 2;
-        } else if (x.isEndElement() && x.name() == QLatin1String("Description")) {
-            element.clear();
+            QString text;
+            bool simple = true;
+            for (int depth = 1; depth > 0 && !x.atEnd();) {
+                x.readNext();
+                if (x.isStartElement()) simple = false, ++depth;
+                else if (x.isEndElement()) --depth;
+                else if (x.isCharacters() || x.isEntityReference()) text += x.text();
+            }
+            if (simple) found = text;
+        }
+        if (here && !found && attributes.hasAttribute(photoshop, QLatin1String("History"))) found = attributes.value(photoshop, QLatin1String("History")).toString();
+    };
+    const auto body = [&] {
+        while (x.readNextStartElement()) description();
+    };
+    const auto isRdf = [&] { return x.namespaceUri() == rdf && x.name() == QLatin1String("RDF"); };
+    if (x.readNextStartElement()) {
+        if (isRdf()) body();
+        else if (x.namespaceUri() == meta && (x.name() == QLatin1String("xmpmeta") || x.name() == QLatin1String("xapmeta"))) {
+            bool first = true;
+            while (x.readNextStartElement()) {
+                if (first && isRdf()) first = false, body();
+                else x.skipCurrentElement();
+            }
         }
     }
-    if (x.hasError()) return {};
-    f.keywords = keywords.join(QStringLiteral("; ")).toStdString();
-    return f;
+    while (!x.atEnd()) x.readNext(); // un paquet mal formé plus loin n'a pas d'historique
+    return x.hasError() ? QString() : found.value_or(QString());
+}
+
+std::string newDocumentXmp(const img::Document& doc)
+{
+    QDateTime now = QDateTime::currentDateTime();
+    now = now.toOffsetFromUtc(now.offsetFromUtc()); // la date locale et son décalage
+    QString text = now.toString(Qt::ISODate);
+    if (text.endsWith(QLatin1Char('Z'))) text.replace(text.size() - 1, 1, QStringLiteral("+00:00"));
+    return img::startingXmp(doc, QStringLiteral("Imagine %1").arg(QCoreApplication::applicationVersion()).trimmed().toStdString(), text.toStdString());
 }
 
 img::Document::FileInfo fileInfoFromImage(const QImage& image)
@@ -160,58 +208,28 @@ img::Document::FileInfo fileInfoFromImage(const QImage& image)
     return f;
 }
 
-img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& image)
+img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& image) { return infoOf(metadataOf(path).xmp, path, image); }
+
+void readFileMetadata(const QString& path, const QImage& image, img::Document& doc)
 {
-    QFile f(path);
-    if (f.open(QIODevice::ReadOnly)) {
-        const QByteArray head = f.peek(8);
-        if (head.startsWith("\xff\xd8")) {
-            const QByteArray xmp = jpegXmp(f);
-            if (!xmp.isEmpty()) {
-                const auto info = fileInfoFromXmp(QString::fromUtf8(xmp));
-                if (!info.empty()) return info;
-            }
-            if (image.isNull()) {
-                // Le lecteur par bandes ne construit pas de QImage. Lire les commentaires de l’en-tête seulement.
-                QImageReader reader(path, "jpeg");
-                img::Document::FileInfo info;
-                info.title = reader.text(QStringLiteral("Title")).toStdString();
-                info.author = reader.text(QStringLiteral("Author")).toStdString();
-                info.description = reader.text(QStringLiteral("Description")).toStdString();
-                info.copyright = reader.text(QStringLiteral("Copyright")).toStdString();
-                return info;
-            }
-        } else if (head.startsWith("\x89PNG")) {
-            const QByteArray all = f.readAll();
-            const auto xmp = img::pngText(std::vector<uint8_t>(all.begin(), all.end()), kXmpKey);
-            if (xmp) return fileInfoFromXmp(QString::fromStdString(*xmp));
-        }
-    }
-    return fileInfoFromImage(image);
+    const FileMetadata m = metadataOf(path);
+    doc.gps = m.gps;
+    doc.camera = m.camera;
+    if (doc.psd && m.xmp.empty()) return; // calques d'un TIFF : le paquet est venu avec eux
+    doc.xmp = m.xmp;
+    doc.info = infoOf(m.xmp, path, image);
 }
 
-img::GpsRows gpsFromFile(const QString& path)
+QByteArray pngWithXmp(const QByteArray& png, const QByteArray& xmp)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 2LL * 1024 * 1024 * 1024) return {};
-    QByteArray copy;
-    const uchar* bytes = f.map(0, f.size());
-    if (!bytes) {
-        copy = f.readAll();
-        bytes = reinterpret_cast<const uchar*>(copy.constData());
-    }
-    const std::span<const uint8_t> file(bytes, static_cast<size_t>(f.size()));
-    if (img::isHeif(file.first(std::min<size_t>(file.size(), 65536)))) return img::readGps(img::heifExif(file), {});
-    const img::MetadataBlocks blocks = img::metadataBlocks(file);
-    return img::readGps(blocks.exif, blocks.xmp);
+    if (xmp.isEmpty()) return png;
+    const std::vector<uint8_t> out = img::pngWithText(std::vector<uint8_t>(png.begin(), png.end()), kXmpKey, xmp.toStdString());
+    return out.empty() ? png : QByteArray(reinterpret_cast<const char*>(out.data()), static_cast<qsizetype>(out.size()));
 }
 
 QByteArray pngWithXmp(const QByteArray& png, const img::Document::FileInfo& info)
 {
-    if (info.empty()) return png;
-    const std::vector<uint8_t> out =
-        img::pngWithText(std::vector<uint8_t>(png.begin(), png.end()), kXmpKey, fileInfoXmp(info).toStdString());
-    return out.empty() ? png : QByteArray(reinterpret_cast<const char*>(out.data()), static_cast<qsizetype>(out.size()));
+    return info.empty() ? png : pngWithXmp(png, fileInfoXmp(info).toUtf8());
 }
 
 img::Document::FileInfo copyrightAndContact(const img::Document::FileInfo& info)
@@ -225,9 +243,10 @@ img::Document::FileInfo copyrightAndContact(const img::Document::FileInfo& info)
     return f;
 }
 
-FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document::FileInfo& f, const QString& documentName, const img::GpsRows& gps)
-    : QDialog(parent)
+FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document& doc, const QString& documentName)
+    : QDialog(parent), xmp_(doc.xmp)
 {
+    const img::Document::FileInfo& f = doc.info;
     setWindowTitle(documentName);
     auto* main = new QVBoxLayout(this);
     auto* row = new QHBoxLayout;
@@ -237,10 +256,10 @@ FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document::FileInfo& f
     const QStringList names = {tr("Élémentaire"),          tr("Données de l'appareil photo"), tr("Origine"),       tr("IPTC"),
                                tr("Extension IPTC"),       tr("Données GPS"),                 tr("Données audio"), tr("Données vidéo"),
                                tr("Historique"),           tr("DICOM"),                       tr("Balises de ressource"), tr("Données brutes")};
-    for (const QString& n : names) {
-        auto* item = new QListWidgetItem(n, categories);
-        if (n != names.first() && n != names.last() && n != names[5]) item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
-    }
+    categories->addItems(names);
+    for (const auto& [i, tip] : {std::pair{1, tr("Les propriétés TIFF et Exif les plus importantes")}, {2, tr("Informations sur l'origine de la ressource")},
+                                 {3, tr("Propriétés du schéma principal de l'International Press Telecommunications Council")}, {11, tr("Le paquet XMP sous sa forme RDF/XML")}})
+        categories->item(i)->setToolTip(tip);
     row->addWidget(categories);
     auto* pages = new QStackedWidget;
     row->addWidget(pages, 1);
@@ -288,25 +307,45 @@ FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document::FileInfo& f
     const QStringList gpsNames = {tr("Position :"), tr("Altitude :"), tr("Direction de l'image :"), tr("Destination :"), tr("Relèvement :"),
                                   tr("Distance :"), tr("Horodatage (GMT) :"), tr("Déplacement du récepteur :"), tr("Méthode de traitement :"),
                                   tr("Système géodésique :"), tr("Informations sur la zone :"), tr("Correction différentielle :"), tr("Version des balises :")};
+    const auto readOnly = [&](QFormLayout* rows, const QString& name, const std::string& value, const QString& object) {
+        auto* e = line(value, object);
+        e->setReadOnly(true);
+        e->setCursorPosition(0);
+        rows->addRow(name, e);
+    };
     for (int i = 0; i < gpsNames.size(); ++i) {
         if (i == 0 || i == 3) gpsForm->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(i ? tr("Position du sujet") : tr("Position de l'appareil photo"))));
         if (i == 6) gpsForm->addRow(new QLabel);
-        auto* e = line(gps[static_cast<size_t>(i)], QStringLiteral("fileInfoGps%1").arg(i));
-        e->setReadOnly(true);
-        e->setCursorPosition(0);
-        gpsForm->addRow(gpsNames[i], e);
+        readOnly(gpsForm, gpsNames[i], doc.gps[static_cast<size_t>(i)], QStringLiteral("fileInfoGps%1").arg(i));
     }
-    for (int i = 1; i < names.size() - 1; ++i) pages->addWidget(i == 5 ? gpsPage : new QWidget);
+    // Données de l'appareil photo : dix lignes toujours là, puis les quatre que PhotoCraft n'ajoute que si le fichier les a
+    auto* cameraPage = new QWidget;
+    auto* cameraForm = new QFormLayout(cameraPage);
+    const QStringList cameraNames = {tr("Marque :"), tr("Modèle :"), tr("Propriétaire :"), tr("Objectif :"), tr("Distance focale :"), tr("Exposition :"),
+                                     tr("Taille de l'image :"), tr("Orientation :"), tr("Résolution :"), tr("Flash :"), tr("Date de la prise de vue :"),
+                                     tr("Ouverture :"), tr("Sensibilité ISO :"), tr("Distance focale (35 mm) :")};
+    for (int i = 0; i < cameraNames.size(); ++i) {
+        const std::string& value = doc.camera[static_cast<size_t>(i)];
+        if (i == 0 || i == 4) cameraForm->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(i ? tr("Informations sur la prise de vue") : tr("Informations sur l'appareil photo"))));
+        if (i < 10 || !value.empty()) readOnly(cameraForm, cameraNames[i], value, QStringLiteral("fileInfoCamera%1").arg(i));
+    }
+    // Historique : le journal que Photoshop range dans le fichier, en lecture seule
+    auto* history = new QPlainTextEdit(xmpHistory(QString::fromStdString(doc.xmp)));
+    history->setObjectName(QStringLiteral("fileInfoHistory"));
+    history->setReadOnly(true);
+    for (int i = 1; i < names.size() - 1; ++i) pages->addWidget(i == 1 ? cameraPage : i == 5 ? gpsPage : i == 8 ? static_cast<QWidget*>(history) : new QWidget);
     raw_ = new QPlainTextEdit;
     raw_->setObjectName(QStringLiteral("fileInfoRaw"));
     raw_->setReadOnly(true);
     raw_->setLineWrapMode(QPlainTextEdit::NoWrap);
     pages->addWidget(raw_);
     connect(categories, &QListWidget::currentRowChanged, this, [this, pages](int r) {
-        if (r == pages->count() - 1) raw_->setPlainText(fileInfoXmp(info()));
+        if (r == pages->count() - 1) raw_->setPlainText(QString::fromStdString(img::xmpText(img::fileInfoPreview(xmp_, info()))));
         pages->setCurrentIndex(std::max(0, r));
+        QSettings().setValue(QStringLiteral("fileInfo/category"), r);
     });
-    categories->setCurrentRow(0);
+    // La boîte se rouvre sur la dernière page montrée
+    categories->setCurrentRow(std::clamp(QSettings().value(QStringLiteral("fileInfo/category")).toInt(), 0, categories->count() - 1));
 
     auto* bottom = new QHBoxLayout;
     auto* templates = new QPushButton(tr("Modèles…"));
@@ -339,7 +378,7 @@ img::Document::FileInfo FileInfoDialog::info() const
 
 bool runFileInfo(QWidget* parent, Session* session)
 {
-    FileInfoDialog dlg(parent, session->doc().info, session->title(), session->doc().gps);
+    FileInfoDialog dlg(parent, session->doc(), session->title());
     if (dlg.exec() != QDialog::Accepted) return false;
     session->setFileInfo(dlg.info());
     return true;

@@ -1,5 +1,6 @@
-// Fichier › Informations… : la boîte de Photoshop, catégories à gauche. Élémentaire se modifie ; Données brutes
-// montre le paquet XMP de ces champs ; les autres catégories sont présentes et grisées.
+// Fichier › Informations… : la boîte de Photoshop, ses douze catégories à gauche. Comme dans PhotoCraft, Élémentaire se
+// modifie, Données de l'appareil photo, Données GPS et Historique se lisent, Données brutes montre le paquet XMP que
+// laisserait OK, et les pages Origine, IPTC, Extension IPTC, audio, vidéo, DICOM et Balises de ressource sont vides.
 #pragma once
 
 #include "core/document.h"
@@ -15,29 +16,38 @@ class QStackedWidget;
 class FileInfoDialog : public QDialog {
     Q_OBJECT
 public:
-    FileInfoDialog(QWidget* parent, const img::Document::FileInfo& info, const QString& documentName, const img::GpsRows& gps = {});
+    FileInfoDialog(QWidget* parent, const img::Document& doc, const QString& documentName);
     img::Document::FileInfo info() const;
 
 private:
     QLineEdit *title_ = nullptr, *author_ = nullptr, *authorTitle_ = nullptr, *copyrightUrl_ = nullptr;
     QPlainTextEdit *description_ = nullptr, *keywords_ = nullptr, *copyright_ = nullptr, *raw_ = nullptr;
     QComboBox* status_ = nullptr;
+    std::string xmp_; // le paquet du document
 };
 
 // Le paquet XMP (Dublin Core, Photoshop, XMP Rights) des informations
 QString fileInfoXmp(const img::Document::FileInfo& info);
+// L'historique de Photoshop que garde le paquet (photoshop:History) ; vide si le paquet n'est pas lisible
+QString xmpHistory(const QString& xmp);
+// Le paquet d'un document qu'on vient de créer
+std::string newDocumentXmp(const img::Document& doc);
 // Lecture d'un paquet XMP ; et des textes d'une image (XMP « XML:com.adobe.xmp », sinon Title, Author…)
 img::Document::FileInfo fileInfoFromXmp(const QString& xmp);
 class QImage;
 img::Document::FileInfo fileInfoFromImage(const QImage& image);
 // Les informations d'un fichier image : le paquet XMP d'un PNG ou d'un JPEG, sinon les textes lus par Qt
 img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& image);
-// Les données GPS d'un fichier image (EXIF, puis XMP)
-img::GpsRows gpsFromFile(const QString& path);
+// Le paquet, les informations, les données GPS et celles de l'appareil photo d'un fichier image, mis dans doc
+void readFileMetadata(const QString& path, const QImage& image, img::Document& doc);
 // Un PNG avec le paquet XMP de ces informations
 QByteArray pngWithXmp(const QByteArray& png, const img::Document::FileInfo& info);
+QByteArray pngWithXmp(const QByteArray& png, const QByteArray& xmp);
 // Ajoute le paquet XMP à un JPEG fraîchement encodé. Renvoie un tableau vide en cas d'erreur.
 QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error);
+// De même avec le paquet entier du document. S'il ne tient pas dans un segment, il perd les propriétés qui ne décrivent que
+// les calques ; sinon, tout sauf Fichier › Informations
+QByteArray jpegWithDocumentXmp(QByteArray jpeg, const img::Document& doc, QString* error);
 // Copyright et coordonnées seulement (Exporter sous)
 img::Document::FileInfo copyrightAndContact(const img::Document::FileInfo& info);
 // La clé des textes PNG qui porte le paquet XMP

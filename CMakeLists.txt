@@ -166,6 +166,7 @@ add_library(imagine_core STATIC
     src/core/lens.h src/core/lens.cpp
     src/core/exif.h src/core/exif.cpp
     src/core/gps.h src/core/gps.cpp
+    src/core/xmp.h src/core/xmp.cpp
     src/core/fill.h       src/core/fill.cpp
     src/core/outlinefill.h src/core/outlinefill.cpp
     src/core/stack.h      src/core/stack.cpp

@@ -26,6 +26,7 @@ struct FlatImage {
         std::vector<float> a; // 0 à 1
     };
     std::vector<Extra> extras; // couches alpha du fichier
+    std::string xmp; // paquet XMP à écrire dans un TIFF (balise 700)
     TextMetadata textMetadata;
     std::vector<std::string> warnings;
 

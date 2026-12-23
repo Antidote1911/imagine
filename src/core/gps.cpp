@@ -2,12 +2,15 @@
 
 #include "pngtext.h"
 #include "translate.h"
+#include "xmp.h"
 
 #include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -454,6 +457,124 @@ GpsRows readGps(std::span<const uint8_t> exif, const std::string& xmp)
     return out;
 }
 
+CameraRows readCamera(std::span<const uint8_t> exif, const std::string& xmp)
+{
+    const Source s(exif, xmp);
+    // Les premières entrées du répertoire principal et du répertoire EXIF
+    std::map<uint16_t, Source::Entry> main, photo;
+    if (s.has(0, 8) && s.u16(2) == 42 && s.tiff[0] == s.tiff[1] && (s.tiff[0] == 'I' || s.tiff[0] == 'M')) {
+        size_t next = 0;
+        s.each(s.u32(4), [&](uint16_t tag, const Source::Entry& e, size_t at) {
+            if (tag == 0x8769 && e.count == 1) next = s.u32(at + 8);
+            else main.try_emplace(tag, e);
+        });
+        if (next) s.each(next, [&](uint16_t tag, const Source::Entry& e, size_t) { photo.try_emplace(tag, e); });
+    }
+    const auto entry = [&](uint16_t tag) -> const Source::Entry* {
+        if (const auto it = photo.find(tag); it != photo.end()) return &it->second;
+        const auto it = main.find(tag);
+        return it == main.end() ? nullptr : &it->second;
+    };
+    const auto value = [&](const Source::Entry& e) -> std::optional<double> {
+        double v = 0;
+        switch (e.type) {
+        case 3: v = s.u16(e.at); break;
+        case 4: v = s.u32(e.at); break;
+        case 5: v = double(s.u32(e.at)) / s.u32(e.at + 4); break;
+        case 10: v = double(static_cast<int32_t>(s.u32(e.at))) / static_cast<int32_t>(s.u32(e.at + 4)); break;
+        default: return std::nullopt;
+        }
+        return std::isfinite(v) ? std::optional(v) : std::nullopt;
+    };
+    const auto ascii = [&](const Source::Entry& e) {
+        std::string t(reinterpret_cast<const char*>(s.tiff.data() + e.at), std::min<size_t>(e.count, 1 << 20));
+        while (!t.empty() && !t.back()) t.pop_back();
+        return trimmed(t);
+    };
+    using Names = std::initializer_list<const char*>;
+    const auto stored = [&](Names names) -> std::string {
+        for (const char* name : names)
+            if (const auto v = xmpValue(xmp, name)) return *v;
+        return {};
+    };
+    const auto text = [&](uint16_t tag, Names names) {
+        const auto* e = entry(tag);
+        const std::string t = e && e->type == 2 ? ascii(*e) : std::string();
+        return t.empty() ? stored(names) : t;
+    };
+    const auto num = [&](uint16_t tag, Names names) {
+        const auto* e = entry(tag);
+        std::optional<double> v = e ? value(*e) : std::nullopt;
+        if (v && *v > 0) return v;
+        for (const char* name : names) {
+            const auto t = xmpValue(xmp, name);
+            if (!t) continue;
+            const size_t slash = t->find('/');
+            const auto a = number(t->substr(0, slash)), b = slash == std::string::npos ? std::optional(1.) : number(t->substr(slash + 1));
+            if (a && b && *b != 0) return *a / *b > 0 ? std::optional(*a / *b) : std::nullopt;
+        }
+        return std::optional<double>();
+    };
+    // Valeur d'une balise écrite en toutes lettres : codes nommés, fractions à quatre décimales
+    const auto spelled = [&](uint16_t tag, bool inMain, bool inPhoto) -> std::string {
+        const Source::Entry* e = nullptr;
+        if (const auto it = photo.find(tag); inPhoto && it != photo.end()) e = &it->second;
+        else if (const auto m = main.find(tag); inMain && m != main.end()) e = &m->second;
+        if (!e) return {};
+        if (e->type == 2) return ascii(*e);
+        const auto v = value(*e);
+        if (!v) return e->type == 5 || e->type == 10 ? "—" : std::string();
+        if (e->type > 4) return shortNumber(*v, 4);
+        const auto code = [&](std::initializer_list<std::pair<int, std::string>> names) {
+            for (const auto& [n, name] : names)
+                if (n == *v) return name;
+            return shortNumber(*v, 0);
+        };
+        switch (tag) {
+        case 0x0112:
+            return code({{1, translate("core", "Horizontale (normale)")}, {2, translate("core", "Symétrie horizontale")}, {3, translate("core", "Rotation de 180°")},
+                         {4, translate("core", "Symétrie verticale")}, {6, translate("core", "Rotation de 90° horaire")}, {8, translate("core", "Rotation de 90° antihoraire")}});
+        case 0x0128: return code({{2, translate("core", "pouces")}, {3, translate("core", "centimètres")}});
+        case 0x9209:
+            return code({{0, translate("core", "Sans flash")}, {1, translate("core", "Déclenché")}, {5, translate("core", "Déclenché, retour non détecté")},
+                         {7, translate("core", "Déclenché, retour détecté")}, {9, translate("core", "Activé, déclenché")}, {16, translate("core", "Désactivé, non déclenché")},
+                         {24, translate("core", "Automatique, non déclenché")}, {25, translate("core", "Automatique, déclenché")}, {32, translate("core", "Appareil sans flash")}});
+        default: return shortNumber(*v, 0);
+        }
+    };
+    const auto extra = [&](std::string t, Names names) { return t.empty() ? stored(names) : t; };
+    const auto unit = [](const std::optional<double>& v, int decimals, const char* before, const char* after) {
+        return v ? before + shortNumber(*v, decimals) + after : std::string();
+    };
+    // « 1/250 s » sous le dixième de seconde ou quand l'inverse est presque entier ; sinon trois chiffres significatifs
+    std::string exposure;
+    if (const auto t = num(0x829A, {"exif:ExposureTime"})) {
+        const double r = 1 / *t, n = std::round(r);
+        if (std::isfinite(n) && n >= 1 && n <= 1e9 && (*t < 0.1 || (*t < 1 && n > 1 && std::abs(r - n) <= r * 0.01))) exposure = "1/" + shortNumber(n, 0) + " s";
+        else exposure = shortNumber(*t, static_cast<int>(std::clamp(2 - std::floor(std::log10(*t)), 0., 320.))) + " s";
+    }
+    std::string date = text(0x9003, {"exif:DateTimeOriginal"});
+    if (date.size() >= 10 && digits(date.substr(0, 4)) && digits(date.substr(5, 2)) && digits(date.substr(8, 2)) && (date[4] == ':' || date[4] == '-') && (date[7] == ':' || date[7] == '-')) {
+        date[4] = date[7] = '-';
+        const bool clock = date.size() >= 19 && digits(date.substr(11, 2)) && digits(date.substr(14, 2)) && digits(date.substr(17, 2)) &&
+                           (date[10] == ' ' || date[10] == 'T') && date[13] == ':' && date[16] == ':';
+        date = date.substr(0, 10) + (clock ? " " + date.substr(11, 8) : "");
+    }
+    const std::string width = extra(spelled(0xA002, false, true).empty() ? spelled(0x0100, true, false) : spelled(0xA002, false, true), {"exif:PixelXDimension", "tiff:ImageWidth"});
+    const std::string height = extra(spelled(0xA003, false, true).empty() ? spelled(0x0101, true, false) : spelled(0xA003, false, true), {"exif:PixelYDimension", "tiff:ImageLength"});
+    const std::string x = extra(spelled(0x011A, true, false), {"tiff:XResolution"}), y = extra(spelled(0x011B, true, false), {"tiff:YResolution"});
+    const std::string per = extra(spelled(0x0128, true, false), {"tiff:ResolutionUnit"});
+    std::string resolution = x.empty() ? y : y.empty() ? x : x + " x " + y;
+    if (!resolution.empty() && !per.empty()) resolution += " / " + per;
+    CameraRows out{text(0x010F, {"tiff:Make"}), text(0x0110, {"tiff:Model"}), extra(spelled(0xA430, false, true), {"exifEX:CameraOwnerName", "aux:OwnerName"}),
+                   text(0xA434, {"exifEX:LensModel", "aux:Lens"}), unit(num(0x920A, {"exif:FocalLength"}), 1, "", " mm"), exposure,
+                   width.empty() || height.empty() ? std::string() : width + " x " + height, extra(spelled(0x0112, true, false), {"tiff:Orientation"}), resolution,
+                   extra(spelled(0x9209, false, true), {"exif:Flash", "exif:Fired"}), date, unit(num(0x829D, {"exif:FNumber"}), 1, "f/", ""),
+                   unit(num(0x8827, {"exif:ISOSpeedRatings", "exifEX:PhotographicSensitivity"}), 0, "ISO ", ""), unit(num(0xA405, {"exif:FocalLengthIn35mmFilm"}), 1, "", " mm")};
+    for (std::string& row : out) row = clean(row);
+    return out;
+}
+
 MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
 {
     MetadataBlocks out;
@@ -472,6 +593,10 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
                 continue;
             }
             if (marker == 0xDA || marker == 0xD9) break;
+            if (marker == 1 || (marker >= 0xD0 && marker <= 0xD7)) { // marqueur sans contenu
+                at += 2;
+                continue;
+            }
             const size_t len = static_cast<size_t>(p[at + 2] << 8 | p[at + 3]);
             if (len < 2 || at + 2 + len > f.size()) break;
             if (marker == 0xE1 && len >= 8 && std::memcmp(p + at + 4, "Exif\0\0", 6) == 0) exif(at + 10, len - 8);

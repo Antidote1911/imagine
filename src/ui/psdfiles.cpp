@@ -1,9 +1,9 @@
 #include "psdfiles.h"
-#include "fileinfodialog.h"
 #include "imageio.h"
 #include "preferences.h"
 #include "session.h"
 
+#include "core/xmp.h"
 #include "core/fileformat.h"
 #include "core/geometry.h"
 #include "core/pdfimport.h"
@@ -114,8 +114,10 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
         error = QString::fromStdString(why);
         return false;
     }
-    doc.info = fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)));
+    doc.xmp = img::psdXmp(doc);
+    doc.info = img::readFileInfo(doc.xmp);
     doc.gps = img::psdGps(doc);
+    doc.camera = img::psdCamera(doc);
     tell(notes, warnings);
     return true;
 }
@@ -129,8 +131,8 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     options.embedProfile = embedProfile;
     options.maximizeCompatibility = maximize.value_or(prefs.maximizePsd != 1);
     if (preview.value_or(prefs.imagePreviews != 1)) options.thumbnail = thumbnail(doc);
-    // Le paquet du fichier d'origine reste tant que Fichier › Informations n'a rien changé
-    if (doc.info != fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)))) options.xmp = fileInfoXmp(doc.info).toStdString();
+    // Le paquet du fichier d'origine, avec les seuls champs que Fichier › Informations a changés
+    options.xmp = img::documentXmp(doc);
     std::string why;
     std::vector<std::string> warnings;
     const std::vector<uint8_t> bytes = img::writePsd(doc, why, &warnings, options);

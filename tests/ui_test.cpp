@@ -12,6 +12,7 @@
 #include "colordialogs.h"
 #include "colorrangedialog.h"
 #include "core/selectmodify.h"
+#include "core/xmp.h"
 #include "core/base64.h"
 #include "core/psd/atn.h"
 #include "core/pdfimport.h"
@@ -64344,8 +64345,89 @@ private slots:
         QSettings().remove(QStringLiteral("exportAs"));
     }
 
+    // Un paquet XMP inconnu d'Imagine traverse l'ouverture, une modification des informations et l'enregistrement
+    void fileInfoKeepsPacket()
+    {
+        QSettings().remove(QStringLiteral("fileInfo"));
+        QTemporaryDir dir;
+        const QByteArray property = "<mine:note mine:k=\"1 &lt; 2\"><mine:a>gardé</mine:a></mine:note>";
+        const QByteArray history = "  Ouvert\n   Enregistré  ";
+        const QByteArray packet = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" "
+                                  "xmlns:mine=\"https://exemple.invalid/\" xmlns:p=\"http://ns.adobe.com/photoshop/1.0/\" xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" tiff:Model=\"Essai 1\">" +
+                                  property + "<p:History>" + history + "</p:History></rdf:Description></rdf:RDF></x:xmpmeta>";
+        QCOMPARE(xmpHistory(QString::fromUtf8(packet)), QString::fromUtf8(history));
+        QCOMPARE(xmpHistory(QStringLiteral("<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:p=\"http://ns.adobe.com/photoshop/1.0/\"><rdf:Description><p:History xmlns:p=\"urn:autre\">Autre</p:History>"
+                                           "<p:x><rdf:Description p:History=\"Imbriqué\"/></p:x></rdf:Description></rdf:RDF>")), QString());
+        QImage image(8, 6, QImage::Format_RGB32);
+        image.fill(Qt::darkCyan);
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(image.save(&buffer, "JPEG"));
+        QString error;
+        const auto write = [](const QString& name, const QByteArray& data) {
+            QFile f(name);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        const QString source = dir.filePath(QStringLiteral("source.jpg"));
+        QVERIFY(write(source, jpegWithXmp(jpeg, packet, &error)));
+        MainWindow w;
+        QVERIFY(w.openFile(source));
+        Session* s = w.currentSession();
+        QCOMPARE(QByteArray::fromStdString(s->doc().xmp), packet);
+        bool done = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<FileInfoDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("fileInfoCamera1"))->text(), QStringLiteral("Essai 1"));
+            auto* text = dlg->findChild<QPlainTextEdit*>(QStringLiteral("fileInfoHistory"));
+            QVERIFY(text->isReadOnly());
+            QCOMPARE(text->toPlainText(), QString::fromUtf8(history));
+            dlg->findChild<QLineEdit*>(QStringLiteral("fileInfoTitle"))->setText(QStringLiteral("Titre neuf"));
+            auto* categories = dlg->findChild<QListWidget*>(QStringLiteral("fileInfoCategories"));
+            categories->setCurrentRow(11);
+            const QString raw = dlg->findChild<QPlainTextEdit*>(QStringLiteral("fileInfoRaw"))->toPlainText();
+            QVERIFY(raw.startsWith(QStringLiteral("<x:xmpmeta")) && raw.contains(QStringLiteral("\n         <mine:note")) && raw.contains(QStringLiteral("Titre neuf")));
+            done = true;
+            dlg->accept();
+        });
+        w.command(QStringLiteral("file.fileInfo"))->trigger();
+        QVERIFY(done);
+        QCOMPARE(QSettings().value(QStringLiteral("fileInfo/category")).toInt(), 11); // rouverte sur la dernière page
+        for (const char* name : {"a.jpg", "a.png", "a.psd", "a.tif", "a.webp", "a.imagine"}) {
+            const QString path = dir.filePath(QLatin1String(name));
+            QVERIFY2(w.writeFile(w.currentCanvas(), path, true, &error), name);
+            MainWindow other;
+            QVERIFY2(other.openFile(path), name);
+            const img::Document& d = other.currentSession()->doc();
+            QVERIFY2(QByteArray::fromStdString(img::documentXmp(d)).contains(property), name);
+            QCOMPARE(d.info.title, std::string("Titre neuf"));
+            QCOMPARE(d.camera[1], std::string("Essai 1"));
+            QCOMPARE(xmpHistory(QString::fromStdString(img::documentXmp(d))), QString::fromUtf8(history));
+        }
+        // Un paquet trop long pour un segment JPEG : il perd d'abord ce qui ne décrit que les calques
+        img::Document d = s->doc();
+        d.xmp.insert(d.xmp.find("<mine:note"), "<p:TextLayers>" + std::string(70000, 'x') + "</p:TextLayers>");
+        QByteArray out = jpegWithDocumentXmp(jpeg, d, &error);
+        QVERIFY(out.contains(property) && !out.contains("TextLayers"));
+        d.xmp.insert(d.xmp.find("<mine:note"), "<p:Long>" + std::string(70000, 'x') + "</p:Long>");
+        out = jpegWithDocumentXmp(jpeg, d, &error);
+        QVERIFY(!out.contains(property) && out.contains("Titre neuf"));
+        // Un nouveau document a son paquet de départ ; un fichier sans paquet n'en reçoit pas
+        w.newDocument(5, 5, true);
+        const std::string start = w.currentSession()->doc().xmp;
+        QCOMPARE(img::xmpValue(start, "dc:format").value_or(""), std::string("image/vnd.adobe.photoshop"));
+        QVERIFY(QDateTime::fromString(QString::fromStdString(img::xmpValue(start, "xmp:CreateDate").value_or("")), Qt::ISODate).isValid());
+        QVERIFY(write(source, jpeg));
+        QVERIFY(w.openFile(source));
+        QVERIFY(w.currentSession()->doc().xmp.empty());
+        QSettings().remove(QStringLiteral("fileInfo"));
+    }
+
     void fileInfo()
     {
+        QSettings().remove(QStringLiteral("fileInfo"));
         MainWindow w;
         w.resize(1200, 800);
         w.show();
@@ -64360,13 +64442,13 @@ private slots:
             QVERIFY(dlg);
             const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
             QCOMPARE(dlg->windowTitle(), s->title());
-            // Seules Élémentaire, Données GPS et Données brutes sont actives
+            // Les douze catégories se choisissent (PhotoCraft)
             auto* categories = dlg->findChild<QListWidget*>(QStringLiteral("fileInfoCategories"));
             QCOMPARE(categories->count(), 12);
-            QVERIFY(categories->item(0)->flags() & Qt::ItemIsEnabled);
-            QVERIFY(!(categories->item(1)->flags() & Qt::ItemIsEnabled));
+            for (int i = 0; i < 12; ++i) QVERIFY(categories->item(i)->flags() & Qt::ItemIsEnabled);
+            // Données de l'appareil photo : dix lignes, sans les quatre qui demandent une valeur
+            for (int i = 0; i < 14; ++i) QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("fileInfoCamera%1").arg(i)) != nullptr, i < 10);
             // Données GPS : treize lignes en lecture seule, vides sans données
-            QVERIFY(categories->item(5)->flags() & Qt::ItemIsEnabled);
             for (int i = 0; i < 13; ++i) {
                 auto* gps = dlg->findChild<QLineEdit*>(QStringLiteral("fileInfoGps%1").arg(i));
                 QVERIFY(gps && gps->isReadOnly() && gps->text().isEmpty());
@@ -64392,6 +64474,7 @@ private slots:
         QCOMPARE(s->history().count(), states); // hors de l'historique
         // Le paquet XMP se relit tel quel
         QVERIFY(fileInfoFromXmp(fileInfoXmp(s->doc().info)) == s->doc().info);
+        QSettings().remove(QStringLiteral("fileInfo"));
         // Enregistré dans un PNG puis rouvert : les informations reviennent
         QTemporaryDir dir;
         const QString png = dir.filePath(QStringLiteral("soleil.png"));

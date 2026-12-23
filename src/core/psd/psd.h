@@ -58,6 +58,8 @@ bool psdFlattensNested(const Document& doc);
 std::string psdXmp(const Document& doc);
 // Ses données GPS : bloc EXIF (ressource 1058), puis paquet XMP
 GpsRows psdGps(const Document& doc);
+// Et celles de l'appareil photo
+CameraRows psdCamera(const Document& doc);
 // Supprimer le dernier effet d'un calque abandonne aussi les effets d'origine qu'Imagine n'a pas su lire (PhotoCraft)
 void dropPsdStyle(Layer& layer);
 

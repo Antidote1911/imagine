@@ -732,6 +732,7 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
     shorts(339, std::vector<unsigned>(static_cast<size_t>(spp), f.sample == SampleType::F32 ? 3u : 1u));
     if (photometric == 6) shorts(530, {1, 1});
     if (layers && (out.size() + layers->resources.size() + layers->layers.size() > 0xfff00000u)) return 0;
+    if (!reduced && !image->xmp.empty()) tags.push_back({700, 1, static_cast<uint32_t>(image->xmp.size()), {image->xmp.begin(), image->xmp.end()}});
     if (layers && !layers->resources.empty()) tags.push_back({34377, 1, static_cast<uint32_t>(layers->resources.size()), std::move(layers->resources)});
     if (!image->icc.empty()) tags.push_back({34675, 7, static_cast<uint32_t>(image->icc.size()), image->icc});
     if (layers && !layers->layers.empty()) tags.push_back({37724, 7, static_cast<uint32_t>(layers->layers.size()), std::move(layers->layers)});

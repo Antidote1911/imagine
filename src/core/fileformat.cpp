@@ -1252,6 +1252,20 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         }
         w.endChunk(c);
     }
+    if (doc.camera != CameraRows{}) {
+        c = w.beginChunk("CAMR");
+        w.u32(static_cast<uint32_t>(doc.camera.size()));
+        for (const std::string& t : doc.camera) {
+            w.u32(static_cast<uint32_t>(t.size()));
+            w.bytes(t.data(), t.size());
+        }
+        w.endChunk(c);
+    }
+    if (!doc.xmp.empty() && (!doc.psd || doc.psd->xmp != doc.xmp)) { // celui d'un PSD est déjà dans son bloc
+        c = w.beginChunk("XMPP");
+        w.bytes(doc.xmp.data(), doc.xmp.size());
+        w.endChunk(c);
+    }
     if (!doc.textMetadata.empty()) {
         c = w.beginChunk("META");
         w.u32(static_cast<uint32_t>(doc.textMetadata.size()));
@@ -1330,6 +1344,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     Document::FileInfo info;
     TextMetadata textMetadata;
     GpsRows gps;
+    CameraRows camera;
+    std::string xmp;
     int sourceJpegQuality = 0;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
@@ -2076,8 +2092,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (bytes) t->assign(reinterpret_cast<const char*>(bytes), len);
             }
             f.copyrightStatus = std::min<int>(c.u8(), 2);
-        } else if (is("GPSD")) {
-            GpsRows rows;
+        } else if (is("GPSD") || is("CAMR")) {
+            const std::span<std::string> rows = is("GPSD") ? std::span<std::string>(gps) : std::span<std::string>(camera);
             const uint32_t n = c.u32();
             for (uint32_t i = 0; i < n && i < rows.size() && c.ok(); ++i) {
                 const uint32_t length = c.u32();
@@ -2085,7 +2101,9 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (!bytes) break;
                 rows[i].assign(reinterpret_cast<const char*>(bytes), length);
             }
-            gps = rows;
+        } else if (is("XMPP")) {
+            const size_t length = c.left();
+            if (const uint8_t* bytes = c.take(length)) xmp.assign(reinterpret_cast<const char*>(bytes), length);
         } else if (is("META")) {
             const uint32_t n = c.u32();
             if (!c.ok() || n > c.left() / 8) return fail(img::translate("core", "Le fichier est endommagé (informations illisibles)."));
@@ -2158,6 +2176,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.info = std::move(info);
     doc.textMetadata = std::move(textMetadata);
     doc.gps = std::move(gps);
+    doc.camera = std::move(camera);
+    doc.xmp = xmp.empty() && doc.psd ? doc.psd->xmp : std::move(xmp);
     doc.sourceJpegQuality = sourceJpegQuality;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);

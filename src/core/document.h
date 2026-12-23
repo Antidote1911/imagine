@@ -110,7 +110,9 @@ public:
         bool operator==(const FileInfo&) const = default;
     };
     FileInfo info;
-    GpsRows gps; // Fichier › Informations, Données GPS : lues à l'ouverture, seulement montrées
+    std::string xmp;   // le paquet XMP du fichier, gardé tel quel ; info y est réécrit à l'enregistrement (xmp.h)
+    GpsRows gps;       // Fichier › Informations, Données GPS : lues à l'ouverture, seulement montrées
+    CameraRows camera; // de même, Données de l'appareil photo
     TextMetadata textMetadata; // en-têtes FITS et DPX, indépendants de Fichier › Informations
     // Qualité estimée du JPEG à l'ouverture, sur l'échelle 1 à 100 du codeur. Zéro si elle est inconnue.
     int sourceJpegQuality = 0;

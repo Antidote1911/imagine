@@ -1,6 +1,7 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
 #include "dicomfixture.h"
+#include "core/xmp.h"
 #include "core/adjustnative.h"
 #include "core/channelshortcuts.h"
 #include "core/matchfont.h"
@@ -15691,6 +15692,102 @@ static void testPngText()
     CHECK(!pngText(out, "XML"));
     CHECK(!pngText(bytes, "XML:com.adobe.xmp"));
     CHECK(pngWithText({1, 2, 3}, "a", "b").empty());
+}
+
+// Fichier › Informations : seuls les champs changés sont réécrits, le reste du paquet est gardé (PhotoCraft)
+static void testXmpPacket()
+{
+    const std::string packet = R"(<x:xmpmeta xmlns:x="adobe:ns:meta/">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:mine="https://exemple.invalid/"
+ xmlns:xmpRights="http://ns.adobe.com/xap/1.0/rights/" mine:opaque="garde &amp; moi" xmpRights:Marked = 'True' xmpRights:WebStatement="https://example.com/a?x=1&amp;y=2">
+<dc:title><rdf:Alt><rdf:li xml:lang="x-default">Sun</rdf:li><rdf:li xml:lang="fr">Soleil</rdf:li></rdf:Alt></dc:title>
+<dc:creator><rdf:Seq><rdf:li>Ann</rdf:li><rdf:li>Bob</rdf:li></rdf:Seq></dc:creator>
+<dc:subject><rdf:Bag><rdf:li>ciel</rdf:li><rdf:li>mer</rdf:li></rdf:Bag></dc:subject>
+<mine:note><![CDATA[<dc:rights>pas ici</dc:rights>]]></mine:note>
+</rdf:Description></rdf:RDF></x:xmpmeta>)";
+    Document::FileInfo f = readFileInfo(packet);
+    CHECK(f.title == "Sun" && f.author == "Ann; Bob" && f.keywords == "ciel; mer" && f.copyright.empty());
+    CHECK(f.copyrightStatus == 1 && f.copyrightUrl == "https://example.com/a?x=1&y=2");
+    CHECK(writeFileInfo(packet, f) == packet); // rien de changé : le même paquet, caractère pour caractère
+    f.authorTitle = "Peintre";
+    f.copyright = "© <moi>";
+    f.copyrightStatus = 2;
+    const std::string out = writeFileInfo(packet, f);
+    CHECK(readFileInfo(out) == f);
+    for (const char* kept : {"mine:opaque=\"garde &amp; moi\"", "xml:lang=\"fr\">Soleil<", "<![CDATA[<dc:rights>pas ici</dc:rights>]]>", "<rdf:li>Bob</rdf:li>"})
+        CHECK(out.find(kept) != std::string::npos);
+    CHECK(out.find("'True'") == std::string::npos && out.find("<xmpRights:Marked>False<") != std::string::npos);
+    // Balise fermante d'un autre préfixe, avec un blanc ; un commentaire en cite une autre
+    const std::string foreign = "<r:RDF xmlns:r = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'><r:Description k=\"1\"/></r:RDF ><!-- </r:RDF> -->";
+    Document::FileInfo t;
+    t.title = "T";
+    const std::string bound = writeFileInfo(foreign, t);
+    CHECK(bound.starts_with("<r:RDF xmlns:r = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'><r:Description k=\"1\"/>  <rdf:Description rdf:about=\"\" xmlns:rdf="));
+    CHECK(bound.ends_with("</r:RDF ><!-- </r:RDF> -->") && readFileInfo(bound) == t);
+    // Un paquet illisible se montre tel quel tant qu'aucun champ ne change
+    CHECK(fileInfoPreview("<x:xmpmeta>cassé", {}) == "<x:xmpmeta>cassé" && fileInfoPreview("<x:xmpmeta>cassé", t).find("cassé") == std::string::npos);
+
+    // À l'enregistrement : à l'endroit, et à la résolution du document
+    Document d(4, 4);
+    d.addLayer("Calque 1");
+    CHECK(documentXmp(d).empty());
+    d.resolution = 300;
+    d.xmp = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description tiff:Orientation=\"6\" tiff:XResolution=\"72/1\" tiff:YResolution=\"72/1\" a:b=\"c\"/></rdf:RDF>";
+    CHECK(documentXmp(d) == "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description tiff:Orientation=\"1\" tiff:XResolution=\"300/1\" tiff:YResolution=\"300/1\" a:b=\"c\"/></rdf:RDF>");
+    d.camera[0] = "SONY";
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    Document back;
+    std::string error;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.xmp == d.xmp && back.camera == d.camera);
+    CHECK(flatXmp("<a><p:TextLayers>x</p:TextLayers><p:TextLayersToo/><q:DocumentAncestors/>b</a>") == "<a><p:TextLayersToo/>b</a>");
+
+    // Données brutes : un élément par ligne ; tel quel si le paquet est mal formé ou si un retrait changerait une valeur
+    CHECK(xmpText("<?xpacket begin=\"\"?><x:xmpmeta><rdf:RDF>\n </rdf:RDF><a b=\"1 > 0\"><c>x &amp; y</c><d/></a></x:xmpmeta><?xpacket end=\"w\"?>") ==
+          "<x:xmpmeta>\n   <rdf:RDF>\n   </rdf:RDF>\n   <a b=\"1 > 0\">\n      <c>x &amp; y</c>\n      <d/>\n   </a>\n</x:xmpmeta>");
+    CHECK(xmpText("<a><xmp:Label> <![CDATA[ ]]></xmp:Label><b><![CDATA[x]]> </b></a>") == "<a>\n   <xmp:Label> <![CDATA[ ]]></xmp:Label>\n   <b><![CDATA[x]]> </b>\n</a>");
+    for (const std::string bad : {"<a></b></a></a>", "<a><b></a></b>", "<a b=\"1\"c=\"2\"/>", "<a k='1' j=\"2\" k = \"3\"></a>", "<a/><b/>", "<a><1bad/></a>", "<a>un<b/>deux</a>",
+                                  "<a><!-- a--b --><b/></a>", "<a><b>&bogus;</b></a>", "<a><b>&#0;</b></a>", "<a><b>\x01</b></a>", "<a> <!--note--> </a>", "<a><b>x]]>y</b></a>", "<a><!bogus><b/></a>", "<", ""})
+        CHECK(xmpText(bad) == bad);
+}
+
+// Données de l'appareil photo : EXIF d'abord, XMP pour ce qui manque ; mêmes essais que PhotoCraft
+static void testCameraRows()
+{
+    std::vector<uint8_t> t = {'I', 'I'};
+    const auto u16 = [&](uint32_t v) { t.push_back(uint8_t(v)), t.push_back(uint8_t(v >> 8)); };
+    const auto u32 = [&](uint32_t v) { u16(v & 0xFFFF), u16(v >> 16); };
+    const auto entry = [&](uint32_t tag, uint32_t type, uint32_t count, uint32_t value) { u16(tag), u16(type), u32(count), u32(value); };
+    u16(42); u32(8);
+    u16(5);
+    entry(0x0112, 3, 1, 6);
+    entry(0x011A, 5, 1, 140);
+    entry(0x011B, 5, 1, 148);
+    entry(0x0128, 3, 1, 3);
+    entry(0x8769, 4, 1, 74);
+    u32(0);
+    u16(4);
+    entry(0x9209, 3, 1, 0);
+    entry(0xA002, 4, 1, 4032);
+    entry(0xA003, 4, 1, 3024);
+    entry(0xA430, 2, 11, 128);
+    u32(0);
+    for (char c : std::string("EXIF owner")) t.push_back(uint8_t(c));
+    u16(0);
+    for (uint32_t v : {240u, 1u, 180u, 1u}) u32(v);
+    const std::string xmp = R"(<rdf:Description aux:OwnerName="Autre" exif:PixelXDimension="6016" exif:PixelYDimension="4000" tiff:Orientation="1" exif:Flash="1"
+ tiff:Make="SONY" exif:ExposureTime="1/250" exif:FNumber="8/1" exif:FocalLength="331/10" exif:FocalLengthIn35mmFilm="50" exif:DateTimeOriginal="2024-02-17T12:40:19.00+01:00"
+ aux:Lens="Lens &amp; Co"><exif:ISOSpeedRatings><rdf:Seq><rdf:li>400</rdf:li></rdf:Seq></exif:ISOSpeedRatings></rdf:Description>)";
+    const CameraRows r = readCamera(t, xmp);
+    CHECK(r[2] == "EXIF owner" && r[6] == "4032 x 3024" && r[7] == "Rotation de 90° horaire" && r[8] == "240 x 180 / centimètres" && r[9] == "Sans flash");
+    CHECK(r[0] == "SONY" && r[1].empty() && r[3] == "Lens & Co" && r[4] == "33.1 mm" && r[5] == "1/250 s");
+    CHECK(r[10] == "2024-02-17 12:40:19" && r[11] == "f/8" && r[12] == "ISO 400" && r[13] == "50 mm");
+    const auto exposure = [](const std::string& seconds) { return readCamera({}, "<a exif:ExposureTime='" + seconds + "'/>")[5]; };
+    CHECK(exposure("0.031714") == "1/32 s" && exposure("0.0215") == "1/47 s" && exposure("1/3") == "1/3 s" && exposure("0.2731") == "0.273 s");
+    CHECK(exposure("0.4") == "0.4 s" && exposure("0.5") == "1/2 s" && exposure("2") == "2 s" && exposure("0").empty() && exposure("-1/0").empty());
+    for (size_t n = 0; n < t.size(); ++n) readCamera(std::span(t).first(n), {});
+    CHECK(readCamera({}, "<exif:FNumber>0/0</exif:FNumber>") == CameraRows{});
 }
 
 static void testFileInfo()
@@ -35249,6 +35346,8 @@ int main()
     testRasterCodecs();
     testPrintLayout();
     testFileInfo();
+    testXmpPacket();
+    testCameraRows();
     testPngText();
     testLayerCss();
     testDuplicateAndGroup();
