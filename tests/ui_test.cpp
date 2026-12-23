@@ -68626,6 +68626,51 @@ private slots:
         QSettings().remove(QStringLiteral("dialogs/liveShapeToPathSkip"));
     }
 
+    // Point de référence des contrôles de transformation (PhotoCraft #25467) : caché tant que la préférence ne le montre pas,
+    // le centre déplace le calque ; montré, un seul glisser va jusqu'au bout de la souris
+    void moveControlsReferencePoint()
+    {
+        MoveBench t;
+        QVERIFY(t.open());
+        const int layer = t.box(200, 200, 100, 80);
+        img::Document& d = t.s->doc();
+        t.w.tools().move.transformControls = true;
+        t.w.tools().showReferencePoint = false;
+        const auto at = [&](double x, double y) { return t.c->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(t.c, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 5; ++i) {
+                const QPointF p = QPointF(from) + QPointF(to - from) * i / 5;
+                QMouseEvent move(QEvent::MouseMove, p, t.c->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(t.c, &move);
+            }
+            QTest::mouseRelease(t.c, Qt::LeftButton, {}, to);
+        };
+        t.w.command(QStringLiteral("view.snap"))->setChecked(false);
+        const auto centre = [&] { // l'image autour du centre du calque
+            QApplication::processEvents();
+            return t.c->grab(QRect(at(250, 240) - QPoint(8, 8), QSize(17, 17))).toImage();
+        };
+        const QImage hidden = centre();
+        t.w.tools().showReferencePoint = true;
+        t.c->update();
+        QVERIFY(centre() != hidden);
+        t.w.tools().showReferencePoint = false;
+        t.c->update();
+        QCOMPARE(centre(), hidden); // la préférence agit aussitôt
+        drag(at(250, 240), at(300, 270));
+        QVERIFY(!t.c->isTransforming());
+        QCOMPARE(img::contentBounds(d.layer(layer)), (img::Rect{250, 230, 100, 80}));
+        t.w.tools().showReferencePoint = true;
+        drag(at(300, 270), at(330, 240));
+        QVERIFY(t.c->isTransforming());
+        const QPointF pivot = t.w.tools().transform.pivot();
+        QVERIFY2(QLineF(pivot, QPointF(330, 240)).length() <= 1.5, qPrintable(QStringLiteral("%1 ; %2").arg(pivot.x()).arg(pivot.y())));
+        QTest::keyClick(t.c, Qt::Key_Escape);
+        QVERIFY(!t.c->isTransforming());
+        QCOMPARE(img::contentBounds(d.layer(layer)), (img::Rect{250, 230, 100, 80}));
+    }
+
     // Point de référence déplaçable de la transformation manuelle (règles de PhotoCraft, craft transform_box.rs)
     void transformReferencePoint()
     {
