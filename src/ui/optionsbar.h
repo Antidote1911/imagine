@@ -425,7 +425,8 @@ private:
     QToolButton* transformLink_ = nullptr;
     QComboBox* transformMethod_ = nullptr;
     // Echelle basée sur le contenu : la page de transformation sans rotation ni inclinaison, avec ses réglages
-    QList<QWidget*> freeOnly_, casOnly_;
+    QList<QWidget*> freeOnly_, casOnly_, objectHidden_; // objectHidden_ : absents pour un objet dynamique
+    QWidget* objectSmoothing_ = nullptr;
     QSpinBox* casAmount_ = nullptr;
     QComboBox* casProtect_ = nullptr;
     QToolButton* casSkin_ = nullptr;

@@ -62977,6 +62977,86 @@ private slots:
         w.setTool(Tool::Move);
     }
 
+    // Transformation manuelle, Torsion, Distorsion et Perspective d'un objet dynamique : ni inclinaison ni Interpolation, une
+    // case Lissage grisée à leur place (PhotoCraft #17883, #25394) ; son masque délié et un calque de pixels gardent la barre
+    void transformBarOfSmartObjects()
+    {
+        using M = CanvasWidget::TransformMode;
+        MainWindow w;
+        w.resize(1500, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(120, 90, false);
+        Session* s = canvas->session();
+        s->doc().activeLayer()->pixels.fillRect({30, 30, 30, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Bande"));
+        auto* method = w.findChild<QComboBox*>(QStringLiteral("transformMethod"));
+        auto* smoothing = w.findChild<QCheckBox*>(QStringLiteral("transformAntiAlias"));
+        QWidget* skew = nullptr;
+        for (auto* f : w.findChildren<QDoubleSpinBox*>())
+            if (f->toolTip() == QStringLiteral("Définir l'inclinaison horizontale")) skew = f;
+        QVERIFY(method && smoothing && skew);
+        const auto shows = [&](bool object, M mode) {
+            if (!canvas->beginTransform(mode)) return false;
+            const bool right = smoothing->isHidden() == !object && method->isHidden() == object && skew->isHidden() == object && !smoothing->isEnabled() && !smoothing->isChecked();
+            canvas->cancelTransform();
+            return right;
+        };
+        const M modes[] = {M::Free, M::Skew, M::Distort, M::Perspective};
+        for (const M mode : modes) QVERIFY(shows(false, mode));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(s->doc().activeLayer()->smart);
+        for (const M mode : modes) QVERIFY(shows(true, mode));
+        // Le mode pris dans la boîte ouverte garde cette barre
+        QVERIFY(canvas->beginTransform());
+        QVERIFY(canvas->beginTransform(M::Distort));
+        QVERIFY(method->isHidden() && !smoothing->isHidden());
+        canvas->cancelTransform();
+        // Le masque délié seul
+        img::LayerMask mask(0);
+        mask.pixels.fillRect({30, 30, 20, 20}, {255, 255, 255, 255});
+        mask.linked = false;
+        s->doc().activeLayer()->mask = mask;
+        s->commit(QStringLiteral("Masque"));
+        s->setEditingMask(true);
+        QVERIFY(s->maskTransformTarget());
+        QVERIFY(shows(false, M::Free));
+        s->setUnsaved(false);
+    }
+
+    // Edition › Transformation › Rotation de 180° et les autres préréglages nomment Au plus proche, que l'objet garde ;
+    // la rotation de l'image ne change pas sa méthode (PhotoCraft)
+    void presetTurnsSetTheObjectMethod()
+    {
+        using R = img::Resample;
+        MainWindow w;
+        Session* s = w.newDocument(120, 90, false)->session();
+        s->doc().activeLayer()->pixels.fillRect({30, 30, 30, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Bande"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const auto method = [&] { return s->doc().activeLayer()->smart->method; };
+        QVERIFY(!method());
+        w.command(QStringLiteral("image.imageRotation.180"))->trigger();
+        QVERIFY(!method());
+        s->undo();
+        for (const char* id : {"rotate180", "rotate90Cw", "rotate90Ccw", "flipHorizontal", "flipVertical"}) {
+            w.command(QStringLiteral("edit.transform.") + QLatin1String(id))->trigger();
+            QVERIFY2(method() == R::Nearest, id);
+            s->undo();
+            QVERIFY(!method());
+        }
+        // Avec d'autres calques et une sélection
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 40, 40}, {0, 255, 0, 255});
+        s->commit(QStringLiteral("Fond"));
+        const int object = s->doc().active() - 1;
+        s->selectMask(img::Mask::rect(120, 90, {5, 5, 30, 30}), QStringLiteral("Sélection"));
+        s->setLayerSelection({object, object + 1}, object + 1);
+        w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
+        QVERIFY(s->doc().layer(object).smart->method == R::Nearest);
+        s->setUnsaved(false);
+    }
+
     // Une méthode choisie dans une transformation devient celle de l'objet dynamique, sans ses variantes : la boîte en choisit
     // toujours une ; une déformation et les champs des Propriétés n'y touchent pas (PhotoCraft requested.without_variants)
     void transformMethodOfSmartObjects()

@@ -2922,6 +2922,12 @@ QWidget* OptionsBar::transformPage()
     l->addWidget(new QLabel(QStringLiteral("∠")));
     transformAngle_ = field(QString(), QStringLiteral(" °"), -180, 180, 1, 62);
     transformAngle_->setWrapping(true);
+    // Objet dynamique : une case Lissage grisée à la place des inclinaisons et de l'interpolation (PhotoCraft #17883, #25394)
+    objectSmoothing_ = new QCheckBox(tr("Lissage"));
+    objectSmoothing_->setObjectName(QStringLiteral("transformAntiAlias"));
+    objectSmoothing_->setEnabled(false);
+    l->addWidget(objectSmoothing_);
+    const int hiddenFrom = l->count();
     l->addWidget(new QLabel(tr("H :")));
     transformSkewX_ = field(QString(), QStringLiteral(" °"), -80, 80, 1, 56);
     transformSkewX_->setToolTip(tr("Définir l'inclinaison horizontale"));
@@ -2942,6 +2948,8 @@ QWidget* OptionsBar::transformPage()
     transformMethod_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     transformMethod_->setMinimumContentsLength(17);
     l->addWidget(transformMethod_);
+    for (int i = hiddenFrom; i < l->count(); ++i)
+        if (QWidget* item = l->itemAt(i)->widget()) objectHidden_ << item;
     QToolButton* toWarp = iconButton("spline", tr("Basculer entre les modes transformation libre et déformation"), true);
     toWarp->setObjectName(QStringLiteral("toWarp"));
     connect(toWarp, &QToolButton::clicked, this, &OptionsBar::warpToggleRequested);
@@ -5774,7 +5782,8 @@ void OptionsBar::refresh()
     casAmount_->setValue(static_cast<int>(std::lround(t.casAmount)));
     casProtect_->setCurrentIndex(std::max(0, casProtect_->findData(t.casProtect)));
     casSkin_->setChecked(t.casSkin);
-    for (QWidget* item : freeOnly_) item->setVisible(!t.contentAware);
+    const bool object = documentTarget_ && documentTarget_->transformingSmartObject() && !t.contentAware;
+    for (QWidget* item : freeOnly_) item->setVisible(!t.contentAware && !(object && objectHidden_.contains(item)) && (object || item != objectSmoothing_));
     for (QWidget* item : casOnly_) item->setVisible(t.contentAware);
     if (t.warp) {
         const img::Warp& wp = *t.warp;

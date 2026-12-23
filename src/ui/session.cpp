@@ -4521,7 +4521,7 @@ void Session::turnLayer(img::Turn turn)
         case img::Turn::FlipVertical: m = {1, 0, 0, -1, 0, oy + b.h + b.y}; break;
         }
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-        endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"));
+        endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"), true);
         return;
     }
     if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !((layer->adjustment || layer->filterLayer) && layer->mask)) return;

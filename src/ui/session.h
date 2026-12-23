@@ -1153,6 +1153,11 @@ public:
     bool transformingStraightSymmetry() const { return transformingSymmetry() && floating_->symmetry->mode != img::SymmetryMode::Path; }
     // La boîte emporte un calque de forme dynamique seul (sa forme est cachée dans le document pendant la transformation)
     bool transformingLiveShape() const { return floating_ && floating_->shape && floating_->original.vmask && img::liveShape(*floating_->original.vmask); }
+    // Un objet dynamique seul : sa barre n'a ni inclinaison ni interpolation (PhotoCraft #17883)
+    bool transformingSmartObject() const
+    {
+        return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.smart;
+    }
     // Transformation libre du tracé (PhotoCraft begin_path) : le tracé de travail ou enregistré index se transforme
     // seul, sans pixels ; pathBeforeTransform() le donne tel qu'il était, pour l'aperçu. Faux sans point à transformer.
     bool beginPathTransform(int index, const std::vector<std::pair<int, int>>& knots = {}); // knots : ces points seulement
