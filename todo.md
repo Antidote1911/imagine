@@ -6366,6 +6366,18 @@ la 0.37.0.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (853 essais, séries 211 et 212 ensemble).
   Vérification mémoire des séries 210 à 212 : passée sans défaut.
 
+**Série 213.** Changements de PhotoCraft de `720a2ee4d7` à `27daf5bb78`.
+
+- Outils de forme : Ctrl donne la Sélection de tracé (#25464). Essai `shapeCtrlPathSelection`.
+- Transformation : objets dynamiques montrés sans leurs filtres, aussi dans un groupe, avec un avis (#25570, #21137). Essai
+  `transformSmartFilterPreview`. Couleurs du profil dans la boîte (#28956) : déjà fait. Essai `transformPreviewKeepsTheProfile`.
+- Déformation : question avant qu'une autre grille perde les points déplacés ; la liste Grille montre la grille réelle, et « Par
+  défaut » revient à un seul carreau (#27835). Essai `warpGridQuestion`.
+- Préférences : nombre de fichiers récents entier, de 0 à 100, avec alerte (#25911). Essai `recentFilesPreference`.
+- Écarts : Ctrl avec un outil de forme ne prend pas un tracé de travail visible mais non choisi ; un calque masqué d'un groupe
+  compte dans le cadre de la boîte (non comparé).
+- Non essayés : filtres pendant la transformation d'un cadre et « Transformer à nouveau », vrai écran.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.

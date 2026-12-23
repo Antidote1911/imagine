@@ -939,6 +939,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   whole. If the layer mask is targeted, the selection limits the transform to that mask.
 - Layers linked to the chosen layers transform with them.
 - For selected pixels, the transform box is the selection itself.
+- While you transform, smart objects are shown without their filters, which are applied again when you commit.
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves
@@ -953,6 +954,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   distortion settings. Switch from the grid to Scale,
   Rotate, Skew, Distort or Perspective to move the warp with the box. Switching back to Warp, Undo and Redo
   preserve the control points. Enter applies both changes in one step and Escape discards them together.
+- If you moved points of a warp, choosing another grid size asks first, then starts from a flat grid.
 - On a smart object that is already warped, **Warp** reopens its grid or style instead of adding another one.
   **Reset warp**, in the options bar, flattens the grid; commit to remove the warp.
 - While you move, transform, crop, or draw a selection or a shape, a bubble beside the pointer shows the distance, the size
@@ -1425,6 +1427,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With Path Selection (`A`), arrow keys move the selected components by 1 px, or 10 px with `Shift`.
   Live shapes stay editable. Preferences › Tools can group successive arrow presses into one undo step.
   The default interval is five seconds. The setting also applies to layers, selected pixels and selection outlines.
+- With a shape tool, hold `Ctrl` to use the Path Selection tool.
 - A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it and
   the round widgets to round its corners, with **Alt** for a single rectangle corner.
 - The anchor points you transform can belong to several subpaths, a shape or a vector mask. Rotate and Flip also apply

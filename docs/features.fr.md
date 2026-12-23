@@ -592,6 +592,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Importer et lier centrent l'image sur la partie visible. Sinon, le centre de la page sert de repère.
   Pour Importer et incorporer, une sélection rectangulaire à bords nets est prioritaire. L'importation
   la désélectionne et Annuler la rétablit.
+- Pendant la transformation, les objets dynamiques s’affichent sans leurs filtres, appliqués à nouveau à la validation.
 - Dans Propriétés › Objet dynamique, le réglage Interpolation propose Au plus proche, Bilinéaire et Bicubique.
   Chaque changement recalcule le placement depuis le contenu d'origine et s'annule en une étape.
   Une méthode choisie pendant une Transformation manuelle devient celle de l’objet.
@@ -1045,6 +1046,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Depuis la grille, reprenez les poignées de taille, rotation, inclinaison, torsion ou
   perspective pour déplacer la déformation avec le cadre. Le retour à la grille, Annuler et Rétablir conservent les
   points déplacés. Entrée applique l’ensemble en une étape et Échap abandonne le tout.
+  Si des points ont été déplacés, choisir une autre taille de grille demande une confirmation, puis repart d’une grille plane.
 - Sur un objet dynamique déjà déformé, **Déformation** rouvre sa grille ou son style au lieu d'en ajouter un.
   **Réinitialiser la déformation**, dans la barre d'options, remet la grille à plat ; validez pour retirer la déformation.
 - Pendant un déplacement, une transformation, un recadrage ou le tracé d'une sélection ou d'une forme, une bulle montre près
@@ -1558,6 +1560,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   `Maj`. Les formes dynamiques restent modifiables. Préférences › Outils permet de regrouper les appuis
   successifs sur les flèches en une seule annulation. Le délai par défaut est de cinq secondes. Ce réglage
   vaut aussi pour les déplacements de calques, de pixels sélectionnés et de contours de sélection.
+- Avec un outil de forme, maintenez `Ctrl` pour utiliser Sélection de tracé.
 - Une forme choisie avec Sélection de tracé ou un outil de forme montre son cadre sur l’image. Glissez les poignées
   pour changer sa taille, les pastilles pour arrondir les coins, avec **Alt** pour un seul coin d’un rectangle.
 - Les points d’ancrage à transformer peuvent appartenir à plusieurs sous-tracés, à une forme ou à un masque vectoriel.
