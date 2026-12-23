@@ -104,6 +104,21 @@ TextContent withCharacterStyle(const TextStyles& styles, const TextContent& t, c
     return out;
 }
 
+DefaultTypeStyles defaultTypeStylesOf(const TextContent& t)
+{
+    return {t.firstStyle(), t.firstPara(), t.listAt(0)};
+}
+
+TextContent withDefaultTypeStyles(const TextContent& t, const DefaultTypeStyles& d)
+{
+    TextContent out = t;
+    out.restyle([&](CharStyle& c) { c = d.character; });
+    out.restyleParagraphs([&](ParaStyle& p) { p = d.paragraph; });
+    const size_t paragraphs = out.paraStyles().size();
+    for (size_t i = 0; i < paragraphs; ++i) out.setList(i, d.list);
+    return out;
+}
+
 bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool paragraph)
 {
     if (paragraph) return withoutParagraphOverrides(styles, t) != t;

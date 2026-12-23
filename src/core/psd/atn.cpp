@@ -352,6 +352,8 @@ constexpr Plain kPlain[] = {
     {"", "disableLayerStyle", "Clear Layer Style", "layer.layerStyle.clear", true},
     {"", "rasterizeTypeLayer", "Rasterize Type Layer", "layer.rasterize.type"},
     {"", "rasterizeAll", "Rasterize All Layers", "layer.rasterize.allLayers", true},
+    {"", "textLoadDefaultTypeStyles", "Load Default Type Styles", "type.loadDefaultTypeStyles", true},
+    {"", "textSaveDefaultTypeStyles", "Save Default Type Styles", "type.saveDefaultTypeStyles", true},
     {"", "newPlacedLayer", "Convert to Smart Object", "layer.smartObjects.convertToSmartObject"},
     {"", "placedLayerMakeCopy", "New Smart Object via Copy", "layer.smartObjects.newSmartObjectViaCopy", true},
     {"", "placedLayerConvertToLayers", "Convert to Layers", "layer.smartObjects.convertToLayers", true},

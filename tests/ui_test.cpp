@@ -17766,7 +17766,6 @@ private slots:
 
     void missingFontsAndDefaults()
     {
-        QSettings().remove(QStringLiteral("type/defaultTextStyles"));
         MainWindow w;
         w.show();
         QVERIFY(w.newDocument(400, 300, true));
@@ -17800,7 +17799,7 @@ private slots:
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) w.findChild<LayersPanel*>()->grab().save(out + QStringLiteral("/police-manquante.png"));
         // Gérer : une ligne par face, triée ; « Ne pas remplacer » par défaut, la police par défaut ensuite ; la case
         // grise les listes ; aucun choix ne change rien (PhotoCraft #18322)
-        const int states = s->history().count();
+        int states = s->history().count();
         QCOMPARE(MainWindow::missingFaces(s).size(), size_t(2));
         QCOMPARE(QString::fromStdString(MainWindow::missingFaces(s)[0].first), QStringLiteral("Autre Police Absente"));
         QTimer::singleShot(0, [&] {
@@ -17871,24 +17870,21 @@ private slots:
             },
             QStringLiteral("Réglages"));
         QApplication::processEvents();
-        // Enregistrer les styles de texte par défaut : les styles du document (Photoshop) ; un nouveau document les
-        // reçoit, Charger les ajoute au document actif
+        // Enregistrer les styles de texte par défaut : ceux du calque de texte actif, pas les styles nommés du document
+        // (PhotoCraft) ; Charger les pose sur les calques de texte choisis
         QAction* load = w.command(QStringLiteral("type.loadDefaultTypeStyles"));
-        QVERIFY(!load->isEnabled());
+        QAction* save = w.command(QStringLiteral("type.saveDefaultTypeStyles"));
+        QVERIFY(load->isEnabled() && save->isEnabled());
+        states = s->history().count();
+        load->trigger(); // rien d'enregistré
+        QCOMPARE(s->history().count(), states);
         s->editTextStyles([&](img::Document& d) { return img::createTextStyle(d, false, "Grand", *d.layer(a).text); }, QStringLiteral("Style"));
-        w.command(QStringLiteral("type.saveDefaultTypeStyles"))->trigger();
-        QApplication::processEvents();
-        QVERIFY(load->isEnabled());
+        save->trigger();
         CanvasWidget* other = w.newDocument(100, 100, true);
-        QVERIFY(img::findTextStyle(other->session()->doc().textStyles, false, "Grand"));
-        QCOMPARE(img::findTextStyle(other->session()->doc().textStyles, false, "Grand")->settings.size, 48.f);
         Session* os = other->session();
-        os->editTextStyles([&](img::Document& d) { return img::deleteTextStyle(d, false, "Grand"); }, QStringLiteral("Supprimer"));
-        QVERIFY(!img::findTextStyle(os->doc().textStyles, false, "Grand"));
+        QVERIFY(os->doc().textStyles.empty()); // un nouveau document ne reçoit pas de style
         QApplication::processEvents();
-        load->trigger();
-        QVERIFY(img::findTextStyle(os->doc().textStyles, false, "Grand"));
-        // Enregistrer ne change pas le texte à venir, dans ce document ni dans un nouveau (PhotoCraft #27927)
+        QVERIFY(load->isEnabled() && save->isEnabled());
         const auto typed = [&](CanvasWidget* c) {
             w.setTool(Tool::Type);
             QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({20, 60}).toPoint());
@@ -17896,21 +17892,24 @@ private slots:
             c->commitText();
             return *c->session()->doc().activeLayer()->text;
         };
-        const img::TextContent fresh = typed(w.newDocument(100, 100, true));
-        os->editTextStyles([](img::Document& d) {
-            img::TextContent x;
-            x.size = 72;
-            x.tracking = 300;
-            return img::createTextStyle(d, false, "Énorme", x);
-        }, QStringLiteral("Style"));
-        w.command(QStringLiteral("type.saveDefaultTypeStyles"))->trigger();
-        for (CanvasWidget* c : {w.currentCanvas(), w.newDocument(100, 100, true)}) {
-            const img::TextContent now = typed(c);
-            QCOMPARE(now.size, fresh.size);
-            QCOMPARE(now.tracking, fresh.tracking);
-            QVERIFY(now.charStyle == fresh.charStyle && now.align == fresh.align);
-        }
-        QSettings().remove(QStringLiteral("type/defaultTextStyles"));
+        // Sur un calque de pixels, ni l'un ni l'autre ne fait rien : ce qui est enregistré reste
+        states = os->history().count();
+        save->trigger();
+        load->trigger();
+        QCOMPARE(os->history().count(), states);
+        // Enregistrer ne change pas le texte à venir (PhotoCraft #27927)
+        const img::TextContent fresh = typed(other);
+        QVERIFY(fresh.size != 48.f && fresh.tracking != 120);
+        states = os->history().count();
+        load->trigger();
+        const img::TextContent loaded = *os->doc().activeLayer()->text;
+        QCOMPARE(os->history().count(), states + 1);
+        QCOMPARE(loaded.size, 48.f);
+        QCOMPARE(loaded.tracking, 120);
+        QVERIFY(loaded.align == img::TextContent::Align::Center);
+        QCOMPARE(QString::fromStdString(loaded.text), QStringLiteral("a"));
+        QVERIFY(loaded.m == fresh.m);
+        QVERIFY(os->doc().textStyles.empty());
     }
 
     // Convertir, pixelliser : tous les calques de texte choisis, en une étape ; le clic droit, le seul calque cliqué

@@ -341,14 +341,6 @@ std::span<const MenuEntry> menusForRun(bool legacyUndo)
     return legacy;
 }
 
-// Les styles de texte par défaut (Texte › Enregistrer les styles de texte par défaut)
-std::optional<img::TextStyles> defaultTextStyles()
-{
-    const QByteArray b = QSettings().value(QStringLiteral("type/defaultTextStyles")).toByteArray();
-    if (b.isEmpty()) return std::nullopt;
-    return img::decodeTextStyles(reinterpret_cast<const uint8_t*>(b.constData()), static_cast<size_t>(b.size()));
-}
-
 // Éclairage global des nouveaux documents : 120° et 30° s'il n'a pas été réglé sans document ouvert
 img::GlobalLight newDocumentLight()
 {
@@ -3298,33 +3290,25 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      },
                      tr("Remplacer les polices"));
              }});
-    // Texte › Enregistrer / Charger les styles de texte par défaut (Photoshop) : les styles de caractères et de
-    // paragraphes du document, gardés dans les préférences ; un nouveau document les reçoit
+    // Texte › Enregistrer / Charger les styles de texte par défaut (PhotoCraft) : les réglages du calque de texte actif,
+    // gardés tant qu'Imagine est ouvert, puis posés sur les calques de texte choisis. Sans calque de texte, rien ne se
+    // passe. Le texte à venir et les nouveaux documents n'en dépendent pas (#27927)
     h.insert(QStringLiteral("type.saveDefaultTypeStyles"), {[this] {
-                 Session* s = idleSession();
-                 if (!s) return;
-                 const std::vector<uint8_t> bytes = img::encodeTextStyles(s->doc().textStyles);
-                 QSettings().setValue(QStringLiteral("type/defaultTextStyles"), QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
-                 updateActions();
+                 const Session* s = idleSession();
+                 if (!s || !s->doc().hasActive() || !s->doc().activeLayer()->text) return;
+                 defaultTypeStyles_ = img::defaultTypeStylesOf(*s->doc().activeLayer()->text);
              }});
     h.insert(QStringLiteral("type.loadDefaultTypeStyles"), {[this] {
-                 const auto d = defaultTextStyles();
                  Session* s = idleSession();
-                 if (!d || !s) return;
-                 // Les styles par défaut s'ajoutent ; un style du même nom est remplacé et ses calques le suivent
-                 s->editTextStyles(
-                     [&d](img::Document& doc) {
-                         const img::TextStyles before = doc.textStyles;
-                         for (const bool paragraph : {false, true})
-                             for (const img::TextStyle& st : paragraph ? d->paragraph : d->character) {
-                                 if (img::findTextStyle(doc.textStyles, paragraph, st.name)) img::setTextStyle(doc, paragraph, st.name, st);
-                                 else (paragraph ? doc.textStyles.paragraph : doc.textStyles.character).push_back(st);
-                             }
-                         img::TextStyle basic{std::string(), d->basicParagraph};
-                         img::setTextStyle(doc, true, std::string(), basic);
-                         return !(doc.textStyles == before);
-                     },
-                     tr("Charger les styles de texte par défaut"));
+                 if (!s) return;
+                 const std::vector<int> layers = s->selectedTextLayers();
+                 if (layers.empty()) return;
+                 if (!defaultTypeStyles_) {
+                     statusBar()->showMessage(tr("Aucun style de texte par défaut n'a été enregistré."), 8000);
+                     return;
+                 }
+                 s->changeTexts(layers, [this](const img::TextContent& t) { return img::withDefaultTypeStyles(t, *defaultTypeStyles_); },
+                                tr("Charger les styles de texte par défaut"));
              }});
     // Texte › Déformer le texte… : sur le calque de texte actif, avec aperçu en direct
     h.insert(QStringLiteral("type.warpText"), {[this] {
@@ -6333,7 +6317,6 @@ CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackgroun
     } else {
         doc.addLayer(tr("Calque 1").toStdString());
     }
-    if (const auto styles = defaultTextStyles()) doc.textStyles = *styles; // Texte › Enregistrer les styles de texte par défaut
     doc.xmp = newDocumentXmp(doc);
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
@@ -7583,7 +7566,6 @@ bool MainWindow::pasteAsDocument()
                 img::pastePixels(doc.layer(0), doc.color, exact);
             }
         }
-    if (const auto styles = defaultTextStyles()) doc.textStyles = *styles;
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     session->setUnsaved(true);
@@ -13945,7 +13927,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("type.replaceAllMissingFonts")]->setEnabled(s);
         commands_[QStringLiteral("type.resolveMissingFonts")]->setEnabled(s);
         commands_[QStringLiteral("type.saveDefaultTypeStyles")]->setEnabled(s);
-        commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(s && defaultTextStyles().has_value());
+        commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(s);
         if (characterPanel_) characterPanel_->setTarget(text, currentCanvas() && currentCanvas()->isEditingText(), text && text->vertical);
         // Texte déformé et orientation : sur un calque de texte ou le texte en cours
         for (const char* name : {"textWarp", "textOrientation"})

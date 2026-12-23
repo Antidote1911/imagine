@@ -56,6 +56,17 @@ bool deleteTextStyle(Document& doc, bool paragraph, const std::string& name);
 // sa source ; name vide en paragraphe : le style de paragraphe de base. Rend le nom de la copie, vide si name est inconnu.
 std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string& name, const std::string& copyName);
 
+// Texte › Enregistrer / Charger les styles de texte par défaut (PhotoCraft) : les réglages de caractère du premier
+// caractère d'un calque de texte et ceux de son premier paragraphe, puce comprise
+struct DefaultTypeStyles {
+    CharStyle character;
+    ParaStyle paragraph;
+    TextContent::List list = TextContent::List::None;
+};
+DefaultTypeStyles defaultTypeStylesOf(const TextContent& t);
+// t dont tout le texte et tous les paragraphes les prennent
+TextContent withDefaultTypeStyles(const TextContent& t, const DefaultTypeStyles& d);
+
 std::vector<uint8_t> encodeTextStyles(const TextStyles& styles);
 std::optional<TextStyles> decodeTextStyles(const uint8_t* data, size_t size);
 

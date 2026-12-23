@@ -15086,6 +15086,10 @@ Do you want to continue?</translation>
         <source>Interligne du texte dynamique</source>
         <translation>Set Dynamic Text Line Spacing</translation>
     </message>
+    <message>
+        <source>Aucun style de texte par défaut n&apos;a été enregistré.</source>
+        <translation>No default type styles have been saved.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
