@@ -1159,20 +1159,25 @@ void MainWindow::createBars()
         if (CanvasWidget* c = currentCanvas()) c->clearRuler();
     });
     connect(optionsBar_, &OptionsBar::mergeComponentsRequested, this, [this] {
-        // Comme Photoshop : sur le tracé visé (tracé de travail ou enregistré), ses composants sont fondus ; sinon, sur le
-        // calque de forme. Avec la Sélection directe, le tracé de ses points choisis d'abord (PhotoCraft merge_target)
+        // Ce que fond PhotoCraft (merge_target) : la Sélection directe, le tracé de ses points choisis ; elle et la Sélection
+        // de tracé, le tracé qu'elles visent ; les plumes et les outils de forme, le calque de forme en mode Forme, sinon le
+        // tracé choisi, ou le tracé de travail même caché. Il faut deux composants au moins
         Session* s = idleSession();
-        if (!s) return;
-        const CanvasWidget* c = currentCanvas();
-        const int target = tools_.tool == Tool::DirectSelection && c && !c->pathSelection().empty() ? s->editedPath() : s->toolPath();
-        if (target != Session::kLayerPath)
-            if (img::Path* path = s->pathAt(target); path && !path->empty()) {
-                s->editPath(target);
-                *path = img::bakePath(*path);
-                s->pathEdited(tr("Fusionner les composants de forme"));
-                return;
-            }
-        combineShapes(-1);
+        CanvasWidget* c = currentCanvas();
+        if (!s || !c) return;
+        c->endPath(); // le tracé en cours de dessin, terminé d'abord
+        const Tool tool = tools_.tool;
+        const bool selects = tool == Tool::PathSelection || tool == Tool::DirectSelection;
+        const bool shapes = !selects && (ToolState::shapeTool(tool) ? tools_.shape.mode == ToolState::ShapeMode::Shape : tools_.penShape);
+        const int target = shapes ? Session::kLayerPath : tool == Tool::DirectSelection && !c->pathSelection().empty() ? s->editedPath()
+                                              : selects ? s->toolPath() : s->activePath() != -1 ? s->activePath() : s->shownWorkPath(true);
+        if (target == Session::kLayerPath || (selects && target == -1)) return combineShapes(-1);
+        img::Path* path = s->pathAt(target);
+        if (!path || path->components().size() < 2) return;
+        if (target != s->activePath()) s->editPath(target); // fondu sans être choisi ; caché, il se montre à nouveau
+        else s->editPath(-1);
+        *path = img::bakePath(*path);
+        s->pathEdited(tr("Fusionner les composants de forme"));
     });
     connect(optionsBar_, &OptionsBar::fitOnScreenRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) fitOnScreen(c, false);

@@ -39174,6 +39174,52 @@ private slots:
         QVERIFY(cb && std::abs((*cb)[0] - 10) < 0.6 && std::abs((*cb)[2] - 70) < 0.6);
         s->undo();
         QCOMPARE(s->pathAt(index)->subpaths.size(), size_t(2));
+        // Rien de choisi : la Plume fond le tracé de travail, même caché, sans le choisir (PhotoCraft merge_target)
+        const auto subs = [&](int i) { return s->pathAt(i)->subpaths.size(); };
+        s->setActivePath(-1);
+        const int work = s->drawingPath();
+        const auto refill = [&] {
+            s->setActivePath(work);
+            s->pathAt(work)->subpaths = {a, b};
+            s->pathEdited(QStringLiteral("test"));
+        };
+        refill();
+        s->forgetPath();
+        QVERIFY(s->activePath() == -1 && s->shownWorkPath() == -1);
+        w.setTool(Tool::PathSelection); // la Sélection de tracé ne vise pas un tracé caché
+        int before = s->history().index();
+        merge->trigger();
+        QVERIFY(subs(work) == 2 && s->history().index() == before);
+        w.setTool(Tool::Pen);
+        merge->trigger();
+        QVERIFY(subs(work) == 1 && subs(index) == 2 && s->history().index() == before + 1);
+        QVERIFY(s->activePath() == -1 && s->shownWorkPath() == work); // changé, il se montre à nouveau
+        merge->trigger(); // un seul composant : rien à fondre
+        QCOMPARE(s->history().index(), before + 1);
+        // En mode Forme, le calque de forme, jamais le tracé de travail choisi
+        w.tools().penShape = true;
+        refill();
+        before = s->history().index();
+        merge->trigger();
+        QVERIFY(subs(work) == 2 && s->history().index() == before);
+        s->newShapeLayer({{a, b}}, {255, 0, 0, 255}, QStringLiteral("F"));
+        s->setActivePath(work);
+        merge->trigger();
+        QVERIFY(subs(work) == 2 && s->doc().activeLayer()->vmask->path.subpaths.size() == 1);
+        // En mode Tracé, le tracé de travail choisi, pas la forme active ; sans tracé, la forme non choisie reste
+        w.tools().penShape = false;
+        s->setActivePath(work);
+        merge->trigger();
+        QCOMPARE(subs(work), size_t(1));
+        s->deletePath(work, QStringLiteral("essai"));
+        s->pathAt(Session::kLayerPath)->subpaths = {a, b};
+        s->setActivePath(-1);
+        merge->trigger();
+        QCOMPARE(s->doc().activeLayer()->vmask->path.subpaths.size(), size_t(2));
+        s->setActivePath(Session::kLayerPath); // choisie, elle est fondue
+        merge->trigger();
+        QCOMPARE(s->doc().activeLayer()->vmask->path.subpaths.size(), size_t(1));
+        s->setUnsaved(false);
     }
 
     // « Créer : Masque » et « Forme » de la barre des plumes : masque vectoriel, puis calque de forme d'après le
