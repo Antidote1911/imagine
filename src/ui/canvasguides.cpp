@@ -343,12 +343,9 @@ std::vector<img::Rect> CanvasWidget::sliceTargets() const
 {
     const img::Document& doc = session_->doc();
     std::vector<img::Rect> out;
-    if (!showSlices_) return out; // masquées (Affichage › Afficher › Tranches), elles n'attirent aucun outil (PhotoCraft #27954)
-    if (sliceToolActive()) {
-        for (const img::Slice& s : doc.slices) out.push_back(s.rect);
-        return out;
-    }
-    if (drag_ == Drag::Guide || isTransforming()) return out;
+    // Masquées (Affichage › Afficher › Tranches), elles n'attirent aucun outil ; affichées, elles n'attirent pas les outils
+    // de tranche (PhotoCraft #27954)
+    if (!showSlices_ || sliceToolActive() || drag_ == Drag::Guide || isTransforming()) return out;
     const bool moves = tools_->tool == Tool::Move || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BoardMove;
     if (!moves && tools_->tool != Tool::RectMarquee && tools_->tool != Tool::Rectangle && tools_->tool != Tool::Crop) return out;
     const std::vector<int> moved = movedLayers();

@@ -162,7 +162,7 @@ img::PointF toPointF(QPointF p)
     return {static_cast<float>(p.x()), static_cast<float>(p.y())};
 }
 
-constexpr double kCloseDistance = 7; // en pixels de la vue : clic assez près du premier point pour fermer le lasso
+constexpr double kCloseDistance = 3; // en pixels de la vue, sur chaque axe : clic qui ferme le Lasso polygonal (PhotoCraft #20370)
 
 QPointF cropCenter(const img::CropFrame& f)
 {
@@ -5565,7 +5565,9 @@ std::vector<QPointF> CanvasWidget::magneticOutline() const
 
 bool CanvasWidget::nearPolygonStart(QPointF pos) const
 {
-    return polygon_ && !magnetic_ && path_.size() >= 3 && QLineF(fromDoc(path_.front()), pos).length() <= kCloseDistance;
+    if (!polygon_ || magnetic_ || path_.size() < 3) return false;
+    const QPointF d = fromDoc(path_.front()) - pos;
+    return std::abs(d.x()) <= kCloseDistance + 1e-3 && std::abs(d.y()) <= kCloseDistance + 1e-3;
 }
 
 // On peut fermer sur le premier clic ou sur le bord auquel il s'est accroché, dans un carré à l'écran.
@@ -9201,7 +9203,8 @@ bool CanvasWidget::penClosesAt(QPointF pos) const
     const img::Path* p = currentPath();
     if (!p || penSub_ < 0 || penSub_ >= static_cast<int>(p->subpaths.size())) return false;
     const img::Subpath& s = p->subpaths[static_cast<size_t>(penSub_)];
-    return !s.closed && s.knots.size() >= 2 && QLineF(fromDoc(QPointF(s.knots[0].anchor.x, s.knots[0].anchor.y)), pos).length() <= 6;
+    const size_t least = tools_->tool == Tool::CurvaturePen ? 3 : 2; // une courbe fermée demande trois points
+    return !s.closed && s.knots.size() >= least && QLineF(fromDoc(QPointF(s.knots[0].anchor.x, s.knots[0].anchor.y)), pos).length() <= 6;
 }
 
 // Rien en cours, la Plume reprend un sous-tracé ouvert par l'une de ses extrémités, la dernière d'abord : en mode Forme celui

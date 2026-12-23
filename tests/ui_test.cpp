@@ -36451,6 +36451,52 @@ private slots:
         QVERIFY(why.contains(QStringLiteral("verrouillé")));
     }
 
+    // Le Lasso polygonal se ferme à 3 px de son premier point sur chaque axe, à tout zoom ; la Plume de courbure demande
+    // trois points (PhotoCraft #20370)
+    void closingDistances()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 500);
+        if (QAction* a = w.command(QStringLiteral("view.snap")); a && a->isChecked()) a->trigger();
+        Session* s = c->session();
+        const auto click = [&](QPoint p) {
+            QTest::mouseClick(c, Qt::LeftButton, {}, p);
+            QTest::qWait(QApplication::doubleClickInterval() + 20); // deux clics ne font jamais un double-clic
+        };
+        for (const double zoom : {1., 2.}) {
+            w.setTool(Tool::PolygonLasso);
+            s->deselect();
+            c->zoomTo(zoom, QRectF(c->rect()).center());
+            const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+            const QPoint start = at(180, 120);
+            click(start);
+            click(at(240, 120));
+            click(at(240, 180));
+            click(start + QPoint(-4, 0));
+            QVERIFY(s->doc().selection().empty()); // un sommet de plus
+            click(start + QPoint(-3, 3));
+            QVERIFY(!s->doc().selection().empty());
+        }
+        s->deselect();
+        w.setTool(Tool::CurvaturePen);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        click(at(180, 120));
+        click(at(240, 120));
+        click(at(180, 120));
+        const auto closed = [&] {
+            const img::Path* p = s->pathAt(s->activePath());
+            return p && !p->subpaths.empty() && p->subpaths.back().closed;
+        };
+        QVERIFY(!closed());
+        click(at(240, 180));
+        click(at(180, 120));
+        QVERIFY(closed());
+    }
+
     // Magnétisme aux tranches : Déplacement, Rectangle de sélection, Rectangle et Recadrage ; tranches utilisateur et
     // d'après un calque, sauf celle du calque déplacé (PhotoCraft #27954, #27955)
     void snapToSliceEdges()
@@ -36495,14 +36541,17 @@ private slots:
             w.setTool(t);
             QCOMPARE(snapped(104), 104.0);
         }
-        // Tranches masquées : plus de cible, pour les outils de tranche non plus
-        for (const Tool t : {Tool::Slice, Tool::SliceSelect, Tool::RectMarquee}) {
+        // Les outils de tranche ne s'aimantent à aucune tranche
+        for (const Tool t : {Tool::Slice, Tool::SliceSelect}) {
             w.setTool(t);
-            QCOMPARE(snapped(104), 100.0);
-            show->trigger();
             QCOMPARE(snapped(104), 104.0);
-            show->trigger();
         }
+        // Tranches masquées : plus de cible
+        w.setTool(Tool::RectMarquee);
+        QCOMPARE(snapped(104), 100.0);
+        show->trigger();
+        QCOMPARE(snapped(104), 104.0);
+        show->trigger();
         const auto drag = [&](QPoint a, QPoint b) {
             QTest::mousePress(c, Qt::LeftButton, {}, a);
             for (int i = 1; i <= 4; ++i) {
