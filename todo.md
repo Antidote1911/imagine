@@ -6222,6 +6222,7 @@ la 0.37.0.
 - Écarts qui restent : Cercle, Arche et Arc ne sont pas composés, comme dans PhotoCraft ; ils restent dans le PSD. Le SVG
   copié d’un texte dynamique ne garde pas le corps de chaque ligne. Les coupures de ligne sont celles de Qt.
 - Non essayés : vrai écran, PSD de Photoshop avec texte dynamique, comparaison pixel à pixel avec PhotoCraft.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (801 essais).
 
 ### PSD et PSB, ce qui reste
 
