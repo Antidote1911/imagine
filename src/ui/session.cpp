@@ -5577,7 +5577,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
             {.pixels = [&](const img::Layer& l) { return img::transformedLayer(l, *m, img::freeTransformMethod(l.pixels, method)); },
              .mask = [&](const img::Layer& l) { return img::transformedLayer(l, *m, maskMethod); },
              .vector = [&](img::Layer& l) { img::transformVectorMask(l, *m); },
-             .selection = [&](const img::Mask& k) { return img::transformedMask(k, *m, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()); }},
+             .selection = [&](const img::Mask& k) { return img::transformedMask(k, *m, img::Resample::Bilinear, doc_.width(), doc_.height()); }},
             changed, label.isEmpty() ? tr("Transformation manuelle") : label);
         return;
     }
@@ -5593,7 +5593,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         // Le masque délié seul ; avec une sélection, sa partie sélectionnée, et la sélection suit
         img::transformMaskPart(*layer.mask, f.selection, *m, maskMethod);
         if (!f.selection.empty())
-            doc_.setSelection(img::transformedMask(f.selection, *m, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+            doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit pixelsChanged(docRect());
         emit selectionChanged();
         emit layersChanged();
@@ -5628,7 +5628,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         // Le masque lié : sa partie sélectionnée suit les pixels (règle de PhotoCraft)
         if (layer.mask && layer.mask->linked) img::transformMaskPart(*layer.mask, f.selection, *m, maskMethod);
         // La sélection suit les pixels
-        doc_.setSelection(img::transformedMask(f.selection, *m, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+        doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
@@ -5682,7 +5682,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
             {.pixels = [&](const img::Layer& l) { return img::projectedLayer(l, h, img::freeTransformMethod(l.pixels, method)); },
              .mask = [&](const img::Layer& l) { return img::projectedLayer(l, h, maskMethod); },
              .vector = [&](img::Layer& l) { img::mapVectorMask(*l.vmask, map); },
-             .selection = [&](const img::Mask& k) { return img::projectedMask(k, h, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()); }},
+             .selection = [&](const img::Mask& k) { return img::projectedMask(k, h, img::Resample::Bilinear, doc_.width(), doc_.height()); }},
             true, name);
         return;
     }
@@ -5693,7 +5693,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     if (f.maskOnly) {
         projectPart(*layer.mask);
         if (!f.selection.empty())
-            doc_.setSelection(img::projectedMask(f.selection, h, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+            doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit pixelsChanged(docRect());
         emit selectionChanged();
         emit layersChanged();
@@ -5726,7 +5726,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         img::compositeOver(layer, moved);
         if (layer.mask && layer.mask->linked) projectPart(*layer.mask); // sa partie sélectionnée suit
         // La sélection suit les pixels
-        doc_.setSelection(img::projectedMask(f.selection, h, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+        doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
@@ -5778,7 +5778,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
             {.pixels = [&](const img::Layer& l) { return img::warpedLayerMesh(l, w, method, hardOutline); },
              .mask = [&](const img::Layer& l) { return img::warpedLayerMesh(l, w, method); },
              .vector = [&](img::Layer& l) { img::bendPath(l.vmask->path, map); },
-             .selection = [&](const img::Mask& k) { return img::warpedMask(k, w, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()); }},
+             .selection = [&](const img::Mask& k) { return img::warpedMask(k, w, img::Resample::Bilinear, doc_.width(), doc_.height()); }},
             true, name);
         return;
     }
@@ -5789,7 +5789,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     if (f.maskOnly) {
         warpPart(*layer.mask);
         if (!f.selection.empty())
-            doc_.setSelection(img::warpedMask(f.selection, w, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+            doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit pixelsChanged(docRect());
         emit selectionChanged();
         emit layersChanged();
@@ -5821,7 +5821,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         img::clearPixels(layer, f.selection.bounds(), f.selection, true);
         img::compositeOver(layer, moved);
         if (layer.mask && layer.mask->linked) warpPart(*layer.mask); // sa partie sélectionnée suit
-        doc_.setSelection(img::warpedMask(f.selection, w, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+        doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();

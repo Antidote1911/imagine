@@ -63057,6 +63057,56 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // La sélection qui suit ses pixels passe toujours en Bilinéaire, même quand eux prennent Au plus proche (PhotoCraft)
+    void transformedSelectionIsBilinear()
+    {
+        using R = img::Resample;
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(120, 90, false);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.activeLayer()->pixels.fillRect({20, 20, 60, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Bande"));
+        s->selectMask(img::Mask::rect(120, 90, {30, 30, 20, 20}), QStringLiteral("Sélection"));
+        const img::Mask start = d.selection();
+        const auto partial = [&] {
+            int n = 0;
+            for (int y = 0; y < 90; ++y)
+                for (int x = 0; x < 120; ++x) n += d.selection().at(x, y) > 0 && d.selection().at(x, y) < 255;
+            return n;
+        };
+        QCOMPARE(partial(), 0);
+        for (const int shape : {0, 1, 2}) {
+            QVERIFY(canvas->beginTransform(shape == 2 ? CanvasWidget::TransformMode::Warp : CanvasWidget::TransformMode::Free));
+            TransformState& t = w.tools().transform;
+            t.method = R::Nearest;
+            img::Mask expected;
+            if (shape == 0) {
+                t.angle = 20;
+                expected = img::transformedMask(start, t.matrix(), R::Bilinear, 120, 90);
+            } else if (shape == 1) {
+                t.makeQuad();
+                (*t.quad)[2] += QPointF(7, 5);
+                expected = img::projectedMask(start, *t.homography(), R::Bilinear, 120, 90);
+            } else {
+                t.warp->mesh->points[0][0] -= 7;
+                expected = img::warpedMask(start, *t.warp, R::Bilinear, 120, 90);
+            }
+            emit canvas->transformChanged();
+            canvas->commitTransform();
+            QVERIFY2(partial() > 0, qPrintable(QString::number(shape)));
+            for (int y = 0; y < 90; ++y)
+                for (int x = 0; x < 120; ++x) QCOMPARE(d.selection().at(x, y), expected.at(x, y));
+            for (int y = 0; y < 90; ++y)
+                for (int x = 0; x < 120; ++x) QVERIFY(shape == 2 || d.activeLayer()->pixelAt(x, y).a % 255 == 0); // les pixels, eux, au plus proche
+            s->undo();
+        }
+        s->setUnsaved(false);
+    }
+
     // Une méthode choisie dans une transformation devient celle de l'objet dynamique, sans ses variantes : la boîte en choisit
     // toujours une ; une déformation et les champs des Propriétés n'y touchent pas (PhotoCraft requested.without_variants)
     void transformMethodOfSmartObjects()
