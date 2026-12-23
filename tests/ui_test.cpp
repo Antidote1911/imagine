@@ -57959,6 +57959,8 @@ private slots:
         QCOMPARE(s->doc().resolution, 72.0);
         QCOMPARE(size(), QSize(400, 300));
 
+        // La boîte retient ses derniers choix (« Relative »…) : un autre essai a pu en laisser
+        QSettings().remove(QStringLiteral("canvasSize"));
         // Taille de la zone de travail : 500 × 400 autour du centre ; la marge du calque Arrière-plan prend la
         // couleur choisie (noir), celle des autres calques reste transparente
         accept([](QDialog* dlg) {

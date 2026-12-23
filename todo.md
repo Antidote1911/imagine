@@ -6066,7 +6066,7 @@ la 0.37.0.
 - Panneau Couleur : les champs R, V et B, trop étroits, montraient « 2 » au lieu de « 255 ». Essai `colorPanelFieldsFit`.
 - Non essayé : l’application lancée à la main. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (742 essais) ; une réduction vue à l’écran. Vérification
-  mémoire à faire.
+  mémoire passée avec les séries 196 et 197.
 
 **Série 196.** Curseurs des autres outils, bouton Groupe, vitesse du Pinceau mélangeur, champs de nombre.
 
@@ -6088,7 +6088,7 @@ la 0.37.0.
   « Supprimer un groupe et son contenu » perd ce choix dans un fichier `.atn`.
 - Non essayés : vrai écran, forte densité, stylet. `craft-libs` lu à une révision plus ancienne que celle de PhotoCraft.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
-  mémoire à faire, avec la série 195.
+  mémoire passée avec les séries 195 à 197, sans défaut signalé ; un essai dépendait d’un voisin, corrigé.
 
 **Série 197.** Changements de PhotoCraft jusqu’à `7f1b3e572e` : texte, calques, magnétisme.
 
@@ -6106,7 +6106,7 @@ la 0.37.0.
 - Non essayés : application à l’écran, Remplir rejoué par une action avec plusieurs calques, glisser réel du cadre de
   Recadrage vers une tranche, Alt + glisser avec la position de départ.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
-  mémoire à faire, avec la série 195.
+  mémoire passée avec les séries 195 à 197, sans défaut signalé ; un essai dépendait d’un voisin, corrigé.
 
 ### PSD et PSB, ce qui reste
 
