@@ -16495,6 +16495,82 @@ private slots:
         QVERIFY(!d.layer(full).text->box && !d.layer(free).text->box);
     }
 
+    // Soulignement et barré gardés par Convertir en forme et Créer un tracé de travail (PhotoCraft #27914)
+    void textDecorationOutlines()
+    {
+        img::TextContent t;
+        t.text = "Hello World";
+        t.size = 48;
+        t.m = {1, 0, 0, 1, 100, 200};
+        const auto box = [](const img::Subpath& sub) {
+            QRectF r(sub.knots.front().anchor.x, sub.knots.front().anchor.y, 0, 0);
+            for (const img::Knot& k : sub.knots) {
+                r.setLeft(std::min(r.left(), k.anchor.x));
+                r.setRight(std::max(r.right(), k.anchor.x));
+                r.setTop(std::min(r.top(), k.anchor.y));
+                r.setBottom(std::max(r.bottom(), k.anchor.y));
+            }
+            return r;
+        };
+        const img::Path plain = textOutline(t);
+        const auto ink = *plain.controlBounds();
+        for (const int style : {int(img::TextContent::Underline), int(img::TextContent::Strikethrough)}) {
+            img::TextContent u = t;
+            u.styles = static_cast<uint8_t>(style);
+            const img::Path p = textOutline(u);
+            QCOMPARE(p.subpaths.size(), plain.subpaths.size() + 1);
+            const img::Subpath& line = p.subpaths.back(); // après toutes les lettres
+            QVERIFY(line.closed && line.op == img::PathOp::Combine);
+            const QRectF r = box(line);
+            QVERIFY(r.left() <= ink[0] + 1 && r.right() >= ink[2] - 1);
+            QVERIFY(style == img::TextContent::Underline ? r.top() > 200 : r.bottom() < 200);
+        }
+        img::TextContent both = t;
+        both.styles = img::TextContent::Underline | img::TextContent::Strikethrough;
+        QCOMPARE(textOutline(both).subpaths.size(), plain.subpaths.size() + 2);
+        QVERIFY(textOutline(both).subpaths.back().op == img::PathOp::Combine);
+        // L'image reste : à plat, déformé, vertical, sur un tracé
+        for (const int style : {int(img::TextContent::Underline), int(img::TextContent::Strikethrough)})
+            for (int kind = 0; kind < 4; ++kind) {
+                Session s(img::Document(500, 600), QStringLiteral("Nouveau"));
+                img::TextContent u = t;
+                u.styles = static_cast<uint8_t>(style);
+                if (kind == 1) {
+                    u.warpStyle = static_cast<uint8_t>(img::WarpStyle::Arc);
+                    u.warpBend = 50;
+                }
+                if (kind == 2) {
+                    u.vertical = true;
+                    u.m = {1, 0, 0, 1, 250, 40};
+                }
+                if (kind == 3) {
+                    img::Subpath sub;
+                    for (const auto& q : {img::PathPoint{60, 220}, img::PathPoint{250, 120}, img::PathPoint{440, 220}}) sub.knots.push_back({q, q, q});
+                    u.m = {1, 0, 0, 1, 0, 0};
+                    u.shape.emplace();
+                    u.shape->path.subpaths = {sub};
+                }
+                const int layer = s.newTextLayer(u);
+                const img::Rect all = s.doc().bounds();
+                const auto picture = [&] {
+                    std::vector<uint8_t> v(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
+                    s.doc().composite(all, v.data(), all.w * 4);
+                    return v;
+                };
+                const auto before = picture();
+                QVERIFY(s.convertTextsToShapes({layer}));
+                QVERIFY(s.doc().layer(layer).shape);
+                const auto after = picture();
+                int inked = 0, lost = 0, gained = 0; // les bords diffèrent : Qt ajuste les lettres à la grille des pixels
+                for (size_t i = 3; i < before.size(); i += 4) {
+                    inked += before[i] > 230;
+                    lost += before[i] > 230 && after[i] < 25;
+                    gained += before[i] < 25 && after[i] > 230;
+                }
+                QVERIFY2(inked > 500 && lost == 0 && gained < inked / 50, qPrintable(QStringLiteral("%1 %2 : %3 %4 %5").arg(style).arg(kind).arg(inked).arg(lost).arg(gained)));
+            }
+    }
+
     void warpText()
     {
         MainWindow w;

@@ -1200,14 +1200,20 @@ void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const 
 
 double glyphAdvance(const QRawFont& font, quint32 glyph) { return font.advancesForGlyphIndexes({glyph}).value(0).x(); }
 
-// Contours des caractères des lignes visibles, dans l'espace du texte (un tracé par caractère), puis, si demandé,
-// soulignés et barrés
-void forEachGlyph(const TextLayoutInfo& info, const std::function<void(const QPainterPath&, const Span&)>& fn, bool decorations = true)
+// Police d'un caractère vertical : Qt y mettrait un trait par caractère, en travers de la colonne
+QFont undecorated(QFont f)
+{
+    f.setUnderline(false);
+    f.setStrikeOut(false);
+    return f;
+}
+
+// Contours des caractères des lignes visibles, dans l'espace du texte (un tracé par caractère)
+void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QPainterPath&, const Span&)>& fn)
 {
     for (int n = 0; n < info.shownLines; ++n) {
         const auto& l = info.lines[static_cast<size_t>(n)];
-        if (l.marker)
-            forEachGlyph(*l.marker, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(l.markerAt), s); }, decorations);
+        if (l.marker) forEachLetter(*l.marker, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(l.markerAt), s); });
     }
     if (!info.vertical) {
         forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span) {
@@ -1215,27 +1221,6 @@ void forEachGlyph(const TextLayoutInfo& info, const std::function<void(const QPa
             if (p.isEmpty()) return;
             if (const auto place = info.glyphPlace(at.x() + glyphAdvance(font, glyph) / 2)) fn((slantOf(span.style) * QTransform::fromTranslate(at.x(), at.y()) * *place).map(p), span);
         });
-        for (int n = 0; decorations && n < info.shownLines; ++n) {
-            const auto& l = info.lines[static_cast<size_t>(n)];
-            for (const Span& s : info.spans) {
-                const int a = std::max(l.start, s.start), b = std::min(l.end, s.end);
-                if (a >= b || vanished(s.style)) continue;
-                const QFontMetricsF fm(s.font, device72());
-                const double x0 = l.carets[static_cast<size_t>(a - l.start)], x1 = l.carets[static_cast<size_t>(b - l.start)];
-                const double w = std::max(0.5, fm.lineWidth()), base = l.base - s.shift;
-                QPainterPath p;
-                p.setFillRule(Qt::WindingFill);
-                const auto band = [&](double y) {
-                    const QRectF r(x0, y, x1 - x0, w);
-                    if (!info.onPath) return p.addRect(r);
-                    p.addPolygon(info.placed(r.normalized()));
-                    p.closeSubpath();
-                };
-                if (s.style.has(img::TextContent::Underline)) band(base + fm.underlinePos());
-                if (s.style.has(img::TextContent::Strikethrough)) band(base - fm.strikeOutPos());
-                if (!p.isEmpty()) fn(p, s);
-            }
-        }
         return;
     }
     for (const auto& g : info.shownGlyphs()) {
@@ -1244,10 +1229,57 @@ void forEachGlyph(const TextLayoutInfo& info, const std::function<void(const QPa
         const QFontMetricsF fm(s.font, device72());
         const QString ch = info.text.mid(g.start, g.length);
         QPainterPath p;
-        p.addText(QPointF(), s.font, ch);
+        p.addText(QPointF(), layoutFont(undecorated(s.font)), ch); // à la résolution de Qt, sans surface
         if (p.isEmpty()) continue;
         if (const auto place = info.glyphPlace(g.cell.center().y())) fn((slantOf(s.style) * verticalPlacement(g, fm, ch) * *place).map(p), s);
     }
+}
+
+// Soulignés et barrés des lignes visibles, dans l'espace du texte : un tracé fermé par trait (PhotoCraft #27914).
+// En vertical, le soulignement longe la colonne à sa droite et le barré suit son axe. markers : ceux des marqueurs aussi
+void forEachDecoration(const TextLayoutInfo& info, const std::function<void(const QPainterPath&, const Span&)>& fn, bool markers = true)
+{
+    for (int n = 0; n < info.shownLines; ++n) {
+        const auto& l = info.lines[static_cast<size_t>(n)];
+        if (l.marker && markers) forEachDecoration(*l.marker, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(l.markerAt), s); });
+        for (const Span& s : info.spans) {
+            const int a = std::max(l.start, s.start), b = std::min(l.end, s.end);
+            if (a >= b || vanished(s.style)) continue;
+            const QFontMetricsF fm(s.font, device72());
+            const double from = l.carets[static_cast<size_t>(a - l.start)], to = l.carets[static_cast<size_t>(b - l.start)];
+            const auto band = [&](const QRectF& r) {
+                QPainterPath p;
+                p.setFillRule(Qt::WindingFill);
+                if (info.onPath) {
+                    p.addPolygon(info.placed(r.normalized()));
+                    p.closeSubpath();
+                } else {
+                    p.addRect(r.normalized());
+                }
+                if (!p.boundingRect().isEmpty()) fn(p, s);
+            };
+            const bool under = s.style.has(img::TextContent::Underline), strike = s.style.has(img::TextContent::Strikethrough);
+            if (info.vertical) {
+                const double w = std::max(1.0, fm.lineWidth());
+                if (under) band({l.base + s.style.size / 2, from, w, to - from});
+                if (strike) band({l.base - w / 2, from, w, to - from});
+            } else {
+                const double w = std::max(0.5, fm.lineWidth()), base = l.base - s.shift;
+                // Là où Qt les peint dans un texte à plat : centrés, le soulignement calé sur un pixel et tenu dans la descente
+                const double offset = fm.underlinePos(), snapped = std::ceil(offset) + 0.5;
+                const double line = offset <= fm.descent() ? std::min(snapped, fm.descent() - 0.5) : snapped;
+                if (under) band({from, base + line - w / 2, to - from, w});
+                if (strike) band({from, base - fm.ascent() / 3 - w / 2, to - from, w});
+            }
+        }
+    }
+}
+
+// Les caractères, puis tous les traits : le creux d'une lettre ne coupe ainsi aucun trait
+void forEachGlyph(const TextLayoutInfo& info, const std::function<void(const QPainterPath&, const Span&)>& fn)
+{
+    forEachLetter(info, fn);
+    forEachDecoration(info, fn);
 }
 
 // Case d'un glyphe sans contour (Qt ne sait pas toujours donner le cadre d'un glyphe en image)
@@ -1459,17 +1491,19 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
         const QString ch = info.text.mid(g.start, g.length);
         painter.save();
         painter.setPen(colorOf(s.style));
-        painter.setFont(s.font);
+        const QFont plain = undecorated(s.font); // ses traits longent la colonne, plus bas
+        painter.setFont(plain);
         painter.setTransform(verticalPlacement(g, fm, ch), true);
         painter.setTransform(slantOf(s.style), true);
         painter.drawText(QPointF(0, 0), ch);
         if (s.style.has(img::TextContent::FauxBold)) {
             QPainterPath p;
-            p.addText(QPointF(0, 0), s.font, ch);
+            p.addText(QPointF(0, 0), layoutFont(plain), ch);
             painter.strokePath(p, QPen(colorOf(s.style), fauxBoldWidth(s.font), Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
         }
         painter.restore();
     }
+    forEachDecoration(info, [&](const QPainterPath& p, const Span& s) { painter.fillPath(p, colorOf(s.style)); }, false);
 }
 
 // Déformation du texte (Texte › Déformer le texte) sur la boîte de ses lignes ; rien si elle ne change rien
@@ -1750,7 +1784,7 @@ img::Path textOutline(const img::TextContent& t)
         forEachGlyph(*info, [&](const QPainterPath& g, const Span&) { appendOutline(warpPath(g, *w, step), m, out); });
         return out;
     }
-    forEachGlyph(*info, [&](const QPainterPath& g, const Span&) { appendOutline(g, m, out); }, false);
+    forEachGlyph(*info, [&](const QPainterPath& g, const Span&) { appendOutline(g, m, out); });
     return out;
 }
 

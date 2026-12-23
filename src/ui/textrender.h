@@ -122,8 +122,8 @@ struct TextGlyph {
     std::array<float, 3> color;
 };
 std::vector<TextGlyph> textGlyphs(const TextLayoutInfo& info);
-// Contours des caractères, dans le document (Créer un tracé de travail, Convertir en forme). Dans chaque caractère,
-// le premier contour s'ajoute et les suivants s'excluent : les creux (o, a, e) restent vides
+// Contours des caractères, puis des soulignés et barrés, dans le document (Créer un tracé de travail, Convertir en
+// forme). Dans chaque caractère, le premier contour s'ajoute et les suivants s'excluent : les creux (o, a, e) restent vides
 img::Path textOutline(const img::TextContent& t);
 // Un caractère visible ne tient pas sur le tracé
 bool pathHidesText(const TextLayoutInfo& info);
