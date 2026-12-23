@@ -378,6 +378,11 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             std::vector<img::SmoothPoint> out;
             smoother_->settle(out);
             for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+            if (mirrorSmoother_) {
+                out.clear();
+                mirrorSmoother_->settle(out);
+                paintMirror(out);
+            }
             showTail(); // la fin provisoire reste montrée, à jour du dernier point reçu
             smoothTimer_.stop();
             return;
@@ -3098,6 +3103,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     });
     // Début d'un trait éventuel : le lissage part de ce point
     smoother_.reset();
+    mirrorSmoother_.reset();
+    mirrorAxis_.reset();
     smoothTimer_.stop();
     strokeClock_.start();
     stampOffset_.reset();
@@ -4396,7 +4403,13 @@ void CanvasWidget::finishPaint(bool commit)
         std::vector<img::SmoothPoint> out;
         smoother_->finish(out);
         for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+        if (mirrorSmoother_) {
+            out.clear();
+            mirrorSmoother_->finish(out);
+            paintMirror(out);
+        }
         smoother_.reset();
+        mirrorSmoother_.reset();
         smoothTimer_.stop();
         update();
     }
@@ -4512,7 +4525,12 @@ void CanvasWidget::showTail()
     img::StrokeSmoother rest = *smoother_;
     std::vector<img::SmoothPoint> out;
     rest.finish(out);
-    if (out.empty()) return;
+    std::vector<img::SmoothPoint> mirrored;
+    if (mirrorSmoother_) {
+        img::StrokeSmoother other = *mirrorSmoother_;
+        other.finish(mirrored);
+    }
+    if (out.empty() && mirrored.empty()) return;
     underTail_ = target->pixels;
     if (mixer_) {
         // Pinceau mélangeur : la fin se peint sur une copie du trait, et la charge de la forme, que la copie partage avec
@@ -4524,6 +4542,7 @@ void CanvasWidget::showTail()
     } else {
         img::BrushStroke copy = *stroke_;
         for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+        for (const img::SmoothPoint& q : mirrored) tail_ = tail_.united(copy.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
         tail_ = tail_.united(copy.finish());
     }
     if (tail_.empty()) underTail_.reset();
@@ -4562,6 +4581,14 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
     if (cloneOffset_) update();
 }
 
+// La copie du trait d'après un tracé, par des points déjà reflétés et lissés
+void CanvasWidget::paintMirror(const std::vector<img::SmoothPoint>& points)
+{
+    if (!stroke_ || points.empty()) return;
+    dropTail();
+    for (const img::SmoothPoint& q : points) showPaintChange(stroke_->mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+}
+
 void CanvasWidget::paintThrough(const img::SmoothPoint& point)
 {
     const img::SmoothingSettings cfg = strokeSmoothing();
@@ -4570,16 +4597,37 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
         return;
     }
     std::vector<img::SmoothPoint> out;
+    // D'après un tracé, les points du pointeur se reflètent avant le lissage, comme dans PhotoCraft : la copie a le sien
+    const auto reflected = [this](img::SmoothPoint q) {
+        if (const std::optional<img::Mirror> m = mirrorAxis_->localMirror(q.x, q.y)) {
+            const auto at = m->map(q.x, q.y);
+            q.x = at[0];
+            q.y = at[1];
+        }
+        return q;
+    };
     if (!smoother_) {
         smoother_.emplace(cfg, zoom_);
         smoother_->push(smoothStart_, out); // le point du clic, déjà peint
         out.clear();
+        mirrorSmoother_.reset();
+        if (stroke_ && mirrorAxis_) {
+            mirrorSmoother_.emplace(cfg, zoom_);
+            mirrorSmoother_->push(reflected(smoothStart_), out);
+            out.clear();
+            stroke_->setMirrorApart(true);
+        }
     }
     img::SmoothPoint p = point;
     if (!strokeTimed()) p.time = 0;
     const bool settled = !smoother_->waiting(); // après une pause, le point ne trace rien mais ouvre un arc en attente
     smoother_->push(p, out);
     for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+    if (mirrorSmoother_) {
+        std::vector<img::SmoothPoint> other;
+        mirrorSmoother_->push(reflected(p), other);
+        paintMirror(other);
+    }
     // Entre deux pas, la fin ne suit le pointeur qu'avec « Rattraper en fin de trait » : inutile de la refaire à 1000 Hz
     if (!out.empty() || (settled && smoother_->waiting()) || (cfg.catchUpOnEnd && (!tailClock_.isValid() || tailClock_.elapsed() >= 8))) showTail();
     else if (cfg.catchUpOnEnd && !tailTimer_.isActive()) tailTimer_.start(static_cast<int>(std::max<qint64>(1, 8 - tailClock_.elapsed())));
@@ -6353,10 +6401,12 @@ double safeScale(double v)
 void CanvasWidget::mirrorStroke()
 {
     const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt;
+    mirrorAxis_.reset();
     if (!symmetry) return;
     stroke_->setMirrors(symmetry->mirrors());
-    if (symmetry->mode == img::SymmetryMode::Path)
-        stroke_->setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
+    if (symmetry->mode != img::SymmetryMode::Path) return;
+    mirrorAxis_ = symmetry;
+    stroke_->setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
 }
 
 std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools_->ignoreSymmetry ? std::nullopt : session_->symmetry(); }

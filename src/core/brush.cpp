@@ -623,36 +623,34 @@ std::vector<BrushStroke::Dab> BrushStroke::nextDabs(float x, float y, float pres
     return dabs;
 }
 
-// Le tampon et ses copies : leur position, l'axe long de leur pointe et la direction de leur projection passent par la copie
-template<class Put>
-void BrushStroke::mirrored(const Dab& d, Put put) const
+std::array<float, 2> BrushStroke::placed(size_t pass, float x, float y) const
 {
-    put(d);
-    std::vector<Mirror> local;
-    if (localMirror_)
-        if (const std::optional<Mirror> m = localMirror_(d.x, d.y)) {
-            const auto q = m->map(d.x, d.y);
-            if (std::abs(q[0] - d.x) > 1e-6 || std::abs(q[1] - d.y) > 1e-6) local = mirrors_, local.push_back(*m);
-        }
-    for (const Mirror& m : local.empty() ? mirrors_ : local) {
-        const auto turned = [&m](float angle) {
-            const double vx = std::cos(angle), vy = -std::sin(angle); // y vers le bas
-            return static_cast<float>(std::atan2(-(m.c * vx + m.d * vy), m.a * vx + m.b * vy));
-        };
-        Dab e = d;
-        const auto p = m.map(d.x, d.y);
-        e.x = static_cast<float>(p[0]);
-        e.y = static_cast<float>(p[1]);
-        e.angle = turned(d.angle);
-        if (d.projection.active()) e.projection.angle = turned(d.projection.angle);
-        put(e);
+    if (pass == 0) return {x, y};
+    const std::optional<Mirror> m = pass <= mirrors_.size() ? mirrors_[pass - 1] : localMirror_(x, y);
+    if (!m) return {x, y};
+    const auto q = m->map(x, y);
+    return {static_cast<float>(q[0]), static_cast<float>(q[1])};
+}
+
+template<class Step>
+Rect BrushStroke::eachPass(Step step)
+{
+    Rect dirty = step(size_t(0));
+    const size_t n = copies_.size() - (mirrorApart_ && localMirror_ ? 1 : 0);
+    for (pass_ = 1; pass_ <= n; ++pass_) {
+        BrushPass& copy = copies_[pass_ - 1];
+        std::swap(static_cast<BrushPass&>(*this), copy);
+        dirty = dirty.united(step(pass_));
+        std::swap(static_cast<BrushPass&>(*this), copy);
     }
+    pass_ = 0;
+    return dirty;
 }
 
 Rect BrushStroke::step(float x, float y, float pressure)
 {
     Rect dirty;
-    for (const Dab& d : nextDabs(x, y, pressure)) mirrored(d, [&](const Dab& e) { dirty = dirty.united(dab(e)); });
+    for (const Dab& d : nextDabs(x, y, pressure)) dirty = dirty.united(dab(d));
     steppedX_ = x;
     steppedY_ = y;
     return dirty;
@@ -674,7 +672,7 @@ void BrushStroke::dualStep(float x, float y)
         d.x = x + (b.bothAxes ? ox : std::sin(direction_) * ox);
         d.y = y + (b.bothAxes ? oy : std::cos(direction_) * ox);
         d.flipX = b.flip && brushRandom(seed, i, kDualFlip) < 0.5f;
-        mirrored(d, [this](const Dab& e) { dualDab(e); });
+        dualDab(d);
     }
 }
 
@@ -723,8 +721,8 @@ Rect BrushStroke::gridTo(float x, float y, float pressure)
 
 Rect BrushStroke::finish()
 {
-    if (!s_.square || (steppedX_ == x_ && steppedY_ == y_)) return {};
-    return flushed(step(x_, y_, p_));
+    if (!s_.square) return {};
+    return eachPass([this](size_t) { return steppedX_ == x_ && steppedY_ == y_ ? Rect{} : flushed(step(x_, y_, p_)); });
 }
 
 // Ce que les réglages décident pour tout le trait
@@ -758,6 +756,47 @@ Rect BrushStroke::begin(float x, float y, float pressure, PenPose pen)
 {
     applyPose(s_, pressure, pen);
     prepare();
+    copies_.assign(mirrors_.size() + (localMirror_ ? 1 : 0), {});
+    const bool apart = std::exchange(mirrorApart_, false); // le premier point n'est pas lissé
+    const Rect dirty = eachPass([&](size_t pass) {
+        const auto [px, py] = placed(pass, x, y);
+        return start(px, py, pressure, pen);
+    });
+    mirrorApart_ = apart;
+    return dirty;
+}
+
+Rect BrushStroke::lineTo(float x, float y, float pressure, PenPose pen)
+{
+    applyPose(s_, pressure, pen);
+    return eachPass([&](size_t pass) {
+        const auto [px, py] = placed(pass, x, y);
+        return advance(px, py, pressure, pen);
+    });
+}
+
+Rect BrushStroke::mirrorTo(float x, float y, float pressure, PenPose pen)
+{
+    if (!localMirror_ || copies_.empty()) return {};
+    applyPose(s_, pressure, pen);
+    pass_ = copies_.size();
+    std::swap(static_cast<BrushPass&>(*this), copies_.back());
+    const Rect dirty = advance(x, y, pressure, pen);
+    std::swap(static_cast<BrushPass&>(*this), copies_.back());
+    pass_ = 0;
+    return dirty;
+}
+
+Rect BrushStroke::advanceTime(double ms)
+{
+    const bool apart = std::exchange(mirrorApart_, false); // le temps passe pour toutes les copies
+    const Rect dirty = eachPass([&](size_t) { return wait(ms); });
+    mirrorApart_ = apart;
+    return dirty;
+}
+
+Rect BrushStroke::start(float x, float y, float pressure, const PenPose& pen)
+{
     x_ = x;
     y_ = y;
     p_ = pressure;
@@ -774,7 +813,7 @@ Rect BrushStroke::begin(float x, float y, float pressure, PenPose pen)
     return flushed(dirty);
 }
 
-Rect BrushStroke::advanceTime(double ms)
+Rect BrushStroke::wait(double ms)
 {
     const double dt = ms - time_;
     time_ = std::max(time_, ms);
@@ -795,9 +834,8 @@ Rect BrushStroke::advanceTime(double ms)
     return flushed(dirty);
 }
 
-Rect BrushStroke::lineTo(float x, float y, float pressure, PenPose pen)
+Rect BrushStroke::advance(float x, float y, float pressure, const PenPose& pen)
 {
-    applyPose(s_, pressure, pen);
     penTo_ = pen;
     const float dx = x - x_, dy = y - y_;
     const float dist = std::hypot(dx, dy);
@@ -850,18 +888,29 @@ void BrushStroke::setDabColor(std::function<Rgba8(float cx, float cy)> color, Ex
 Rect BrushStroke::touched() const
 {
     Rect r;
-    for (const auto& [key, c] : cov_)
-        if (c) r = r.united({tileKeyX(key) * kTile + layer_.x, tileKeyY(key) * kTile + layer_.y, kTile, kTile});
+    const auto add = [&](const BrushPass& pass) {
+        for (const auto& [key, c] : pass.cov_)
+            if (c) r = r.united({tileKeyX(key) * kTile + layer_.x, tileKeyY(key) * kTile + layer_.y, kTile, kTile});
+    };
+    add(*this);
+    for (const BrushPass& copy : copies_) add(copy);
     return r;
 }
 
 float BrushStroke::covered(int x, int y) const
 {
     const int lx = x - layer_.x, ly = y - layer_.y, tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
-    const auto it = cov_.find(tileKey(tx, ty));
-    if (it == cov_.end() || !it->second) return 0;
+    uint16_t strongest = 0;
+    const auto add = [&](const BrushPass& pass) {
+        const auto it = pass.cov_.find(tileKey(tx, ty));
+        if (it != pass.cov_.end() && it->second)
+            strongest = std::max(strongest, (*it->second)[static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)]);
+    };
+    add(*this);
+    for (const BrushPass& copy : copies_) add(copy);
+    if (strongest == 0) return 0;
     const unsigned sel = selection_.empty() ? 255u : selection_.at(x, y);
-    const float k = static_cast<float>((*it->second)[static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)]) / 65535.0f *
+    const float k = static_cast<float>(strongest) / 65535.0f *
                     std::clamp(s_.opacity, 0.0f, 1.0f) * static_cast<float>(sel) / 255.0f;
     if (s_.opacitySwitch) return k < 0.5f ? 0.0f : 1.0f;
     if (s_.mode == BlendMode::Dissolve) return brushNoise(x, y, s_.seed) < k ? 1.0f : 0.0f;
@@ -893,6 +942,19 @@ struct BrushStroke::TilePaint {
     {
         const Rgba8 f = s.base_.fillValue();
         outside = {f.r, f.g, f.b, f.a};
+        for (size_t i = 0; i < s.copies_.size(); ++i) {
+            // Dans l'ordre des passages : le trait, rangé à la place de la copie qui avance, puis les copies
+            const bool own = s.pass_ > 0;
+            const BrushPass& pass = !own ? s.copies_[i] : i == 0 ? s.copies_[s.pass_ - 1] : s.copies_[i <= s.pass_ - 1 ? i - 1 : i];
+            const auto at = [key = tileKey(x, y)](const auto& tiles) {
+                const auto it = tiles.find(key);
+                return it != tiles.end() && it->second ? &*it->second : nullptr;
+            };
+            const Other o{at(pass.cov_), at(pass.depth_), at(pass.dualCov_), at(pass.mix_)};
+            if (!o.cov && !o.dual) continue;
+            if (i < s.pass_) ++before;
+            others.push_back(o);
+        }
         if (!s.exact_) return;
         std::shared_ptr<const NativePixels>& b = s.exactBase_[tileKey(x, y)];
         if (!b) b = nativeOf(s.base_, x, y, *s.exact_);
@@ -920,6 +982,29 @@ struct BrushStroke::TilePaint {
     {
         if (!writer) writer.emplace(s.layer_.pixels, *s.exact_, tx, ty);
         writer->set(lx, ly, px);
+    }
+
+    // Ce que les autres passages d'un trait symétrique ont couvert dans la tuile, dans l'ordre ; les before premiers viennent
+    // avant celui qui avance
+    struct Other {
+        const Coverage *cov, *depth, *dual;
+        const std::vector<float>* mix;
+    };
+    std::vector<Other> others;
+    size_t before = 0;
+    // Pixel i : c et depth, ceux du passage qui avance, deviennent les plus forts de tous ; à égalité, le premier passage
+    // l'emporte. Rend le passage dont la couleur reste, rien : celui qui avance
+    const Other* strongest(size_t i, uint16_t& c, uint16_t& depth) const
+    {
+        const Other* winner = nullptr;
+        for (size_t n = 0; n < others.size(); ++n) {
+            const Other& o = others[n];
+            if (o.depth) depth = std::max(depth, (*o.depth)[i]);
+            if (!o.cov) continue;
+            const uint16_t v = (*o.cov)[i];
+            if (v > c || (v == c && v > 0 && n < before && !winner)) c = v, winner = &o;
+        }
+        return winner;
     }
 
     int tx, ty;
@@ -1112,8 +1197,11 @@ void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float fl
             else if (c < top) nc = static_cast<uint16_t>(c + (top - c) * a * flow + 0.5f);
             if (nc == c && !deeper) continue;
             c = nc;
-            float k = static_cast<float>(c) / 65535.0f;
-            if constexpr (wet) k = wetCoverage(k, 1 - static_cast<float>((*depth)[i]) / 65535.0f, measured);
+            uint16_t most = c, deepest = 0;
+            if constexpr (wet) deepest = (*depth)[i];
+            if (!t.others.empty()) t.strongest(i, most, deepest);
+            float k = static_cast<float>(most) / 65535.0f;
+            if constexpr (wet) k = wetCoverage(k, 1 - static_cast<float>(deepest) / 65535.0f, measured);
             k = k * opacity * static_cast<float>(sel) / 255.0f * strength;
             const float noise = std::clamp(brushNoise(x + ox, y + oy, seed) - 0.5f, -0.499f, 0.499f) + 0.5f;
             uint8_t* px = t.pixel(*this, lx, ly);
@@ -1154,23 +1242,29 @@ Rect BrushStroke::flushDual()
     const ToolColor color = strokeColor_.value_or(color_);
     for (const auto& [key, part] : dualDirty_) {
         const auto cov = cov_.find(key);
-        if (cov == cov_.end() || !cov->second) continue; // la seconde pointe seule ne peint rien
         const int tx = floorDiv(part.x, kTile), ty = floorDiv(part.y, kTile);
         const auto second = dualCov_.find(key), depth = depth_.find(key);
         const auto mix = mix_.find(key);
         const size_t channels = exact_ ? 9 : 4;
         TilePaint paint(*this, tx, ty);
+        const bool any = cov != cov_.end() && cov->second;
+        if (!any && paint.others.empty()) continue; // la seconde pointe seule ne peint rien
         for (int y = part.y; y < part.bottom(); ++y)
             for (int x = part.x; x < part.right(); ++x) {
                 const size_t i = static_cast<size_t>(y - ty * kTile) * kTile + static_cast<size_t>(x - tx * kTile);
-                const uint16_t c = (*cov->second)[i];
+                uint16_t c = any ? (*cov->second)[i] : uint16_t(0), deepest = depth == depth_.end() ? uint16_t(0) : (*depth->second)[i];
+                uint16_t two = second == dualCov_.end() ? uint16_t(0) : (*second->second)[i];
+                const TilePaint::Other* other = paint.strongest(i, c, deepest);
+                for (const TilePaint::Other& o : paint.others)
+                    if (o.dual) two = std::max(two, (*o.dual)[i]);
                 if (c == 0) continue;
                 float k = static_cast<float>(c) / 65535.0f;
-                if (depth != depth_.end()) k = wetCoverage(k, 1 - static_cast<float>((*depth->second)[i]) / 65535.0f, wetMeasured_);
-                const float t = second == dualCov_.end() ? 0.0f : static_cast<float>((*second->second)[i]) / 65535.0f;
+                if (s_.wetEdges) k = wetCoverage(k, 1 - static_cast<float>(deepest) / 65535.0f, wetMeasured_);
+                const float t = static_cast<float>(two) / 65535.0f;
                 k = dualMeasured_ ? dualCombine(s_.dualBrush.mode, k, t) : maskCombine(s_.dualBrush.mode, k, t, 1);
                 const unsigned sel = selection_.empty() ? 255u : selection_.at(x + layer_.x, y + layer_.y);
-                compose(paint, x, y, k, sel, color, mix == mix_.end() ? nullptr : &(*mix->second)[i * channels]);
+                const std::vector<float>* colors = other ? other->mix : mix == mix_.end() ? nullptr : &*mix->second;
+                compose(paint, x, y, k, sel, color, colors ? &(*colors)[i * channels] : nullptr);
             }
         dirty = dirty.united(part.translated(layer_.x, layer_.y));
     }
@@ -1413,9 +1507,13 @@ Rect BrushStroke::dab(const Dab& dd)
 
                     covered = true;
                     if (dual) continue; // composé après les tampons de la seconde pointe
-                    float k = static_cast<float>(c) / 65535.0f;
-                    if (depth) k = wetCoverage(k, 1 - static_cast<float>(*depth) / 65535.0f, wetMeasured_);
-                    compose(paint, x, y, k, sel, dd.color, mix ? &(*mix)[(static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)) * (exact ? 9 : 4)] : nullptr);
+                    const size_t i = static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx);
+                    uint16_t most = c, deepest = depth ? *depth : uint16_t(0);
+                    const TilePaint::Other* other = paint.others.empty() ? nullptr : paint.strongest(i, most, deepest);
+                    const std::vector<float>* colors = other ? other->mix : mix;
+                    float k = static_cast<float>(most) / 65535.0f;
+                    if (depth) k = wetCoverage(k, 1 - static_cast<float>(deepest) / 65535.0f, wetMeasured_);
+                    compose(paint, x, y, k, sel, dd.color, colors ? &(*colors)[i * (exact ? 9 : 4)] : nullptr);
                 }
             }
             if (dual && covered) {

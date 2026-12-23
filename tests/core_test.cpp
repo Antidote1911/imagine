@@ -5393,6 +5393,75 @@ static void testSymmetry()
     stroke.setMirrors(Symmetry::forDocument(SymmetryMode::Vertical, 100, 100).mirrors());
     stroke.begin(20.5f, 40.5f, 1);
     CHECK(layer.pixels.pixel(20, 40).a == 255 && layer.pixels.pixel(79, 40).a == 255 && layer.pixels.pixel(50, 40).a == 0);
+
+    // Les points du trait se placent, pas ses tampons (PhotoCraft reflected_passes) : chaque copie est la même brosse, avec
+    // le même hasard, sur ses propres points. Attendu : le plus fort, pixel par pixel, des deux passages peints seuls.
+    const auto stroked = [](const BrushSettings& set, std::vector<std::array<float, 2>> points, const std::vector<Mirror>& mirrors) {
+        Plane plane;
+        BrushStroke s(plane, set, {0, 0, 0, 255}, false, {0, 0, 100, 100});
+        s.setMirrors(mirrors);
+        s.begin(points[0][0], points[0][1], 1);
+        for (size_t i = 1; i < points.size(); ++i) s.lineTo(points[i][0], points[i][1], 1);
+        std::vector<int> a;
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 100; ++x) a.push_back(plane.pixels.pixel(x, y).a);
+        return a;
+    };
+    const auto vertical = Symmetry::forDocument(SymmetryMode::Vertical, 100, 100).mirrors();
+    const std::vector<std::array<float, 2>> path{{30, 20}, {46, 45}, {36, 80}};
+    std::vector<std::array<float, 2>> other;
+    for (const auto& p : path) other.push_back({100 - p[0], p[1]});
+    BrushSettings oval; // pointe inclinée : elle garde son angle des deux côtés
+    oval.size = 20;
+    oval.hardness = 0.5f;
+    oval.roundness = 0.3f;
+    oval.angle = 30;
+    oval.flow = 0.4f;
+    oval.seed = 7;
+    BrushSettings scattered = oval;
+    scattered.scattering.enabled = true;
+    scattered.scattering.scatter.jitter = 0.8f;
+    BrushSettings soft = oval; // les deux passages se recouvrent sur l'axe
+    soft.roundness = 1;
+    soft.size = 40;
+    BrushSettings wet = soft;
+    wet.wetEdges = true;
+    BrushSettings twoTips = soft;
+    twoTips.dualBrush.enabled = true;
+    twoTips.dualBrush.size = 9;
+    twoTips.dualBrush.spacing = 0.7f;
+    for (const BrushSettings& set : {oval, scattered, soft, wet, twoTips}) {
+        const auto both = stroked(set, path, vertical), left = stroked(set, path, {}), right = stroked(set, other, {});
+        int off = 0;
+        // À un niveau près : l'arrondi du tramage. Bords humides et Forme double unissent leurs cartes, pas les alphas
+        for (size_t i = 0; i < both.size(); ++i)
+            if (!((set.wetEdges || set.dualBrush.enabled) && left[i] && right[i]) && std::abs(both[i] - std::max(left[i], right[i])) > 1) ++off;
+        CHECK(off == 0);
+        CHECK(*std::ranges::max_element(right) > 0);
+    }
+    // D'après un tracé en coude : les points reflétés, et le trait droit entre eux ; de même par mirrorTo
+    Path elbow;
+    Subpath corner;
+    for (const auto& p : std::vector<std::array<double, 2>>{{0, 50}, {50, 50}, {50, 0}}) corner.knots.push_back(Knot::corner(p[0], p[1]));
+    elbow.subpaths.push_back(corner);
+    const auto axis = Symmetry::fromPath(elbow, "coude");
+    const auto bent = [&](bool apart) {
+        Plane plane;
+        BrushStroke s(plane, oval, {0, 0, 0, 255}, false, {0, 0, 100, 100});
+        s.setLocalMirror([&](double x, double y) { return axis->localMirror(x, y); });
+        s.setMirrorApart(apart);
+        s.begin(10, 60, 1);
+        s.lineTo(60, 10, 1);
+        if (apart) s.mirrorTo(40, 10, 1);
+        std::vector<int> a;
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 100; ++x) a.push_back(plane.pixels.pixel(x, y).a);
+        return a;
+    };
+    const auto direct = bent(false), main = stroked(oval, {{10, 60}, {60, 10}}, {}), copy = stroked(oval, {{10, 40}, {40, 10}}, {});
+    int off = 0;
+    for (size_t i = 0; i < direct.size(); ++i) off += std::abs(direct[i] - std::max(main[i], copy[i])) > 1;
+    CHECK(off == 0 && direct == bent(true));
 }
 
 // La symétrie gardée dans les tracés du document (PhotoCraft symmetry_cmds, path_symmetry_map)

@@ -289,8 +289,35 @@ private:
     std::shared_ptr<T> part_;
 };
 
+// Un passage du trait : son chemin, et ce qu'il a couvert. La symétrie en ajoute un par copie
+struct BrushPass {
+protected:
+    using Coverage = std::array<uint16_t, kTile * kTile>;
+
+    std::unordered_map<uint64_t, SharedPart<Coverage>> cov_; // par tuile du calque
+    // Bords humides : la plus grande profondeur atteinte par un tampon en chaque pixel (1 au centre, 0 au bord)
+    std::unordered_map<uint64_t, SharedPart<Coverage>> depth_;
+    // Forme double : la couverture de la seconde pointe et, par tuile, ce qui reste à recomposer
+    std::unordered_map<uint64_t, SharedPart<Coverage>> dualCov_;
+    std::unordered_map<uint64_t, Rect> dualDirty_;
+    float dualNext_ = 0;
+    uint64_t dualIndex_ = 0;
+    // Dynamique de la couleur par pointe : la couleur de chaque pixel, selon la force de chaque tampon
+    std::unordered_map<uint64_t, SharedPart<std::vector<float>>> mix_;
+    PenPose pen_{}, penLast_{}, penTo_{}; // stylet du tampon en cours, et des deux bouts du segment
+    float x_ = 0, y_ = 0, p_ = 1;
+    float next_ = 0; // distance restante avant le prochain tampon
+    std::optional<std::array<float, 3>> cell_; // Crayon fin : dernier pixel posé (centre du tampon, pression)
+    float steppedX_ = 0, steppedY_ = 0;        // dernier pas du trait
+    uint64_t step_ = 0, index_ = 0; // pas du trait (fondu), numéro du tampon (hasard)
+    double time_ = 0, timeAcc_ = 0;  // aérographe : temps du trait, temps accumulé depuis le dernier tampon
+    float direction_ = 0, initialDirection_ = 0; // direction du trait (radians, y vers le haut)
+    bool hasDirection_ = false;
+    friend class BrushStroke;
+};
+
 // Copiable : la copie peint sur le même calque et continue le trait à part (fin provisoire montrée en direct)
-class BrushStroke {
+class BrushStroke : private BrushPass {
 public:
     // color : alpha droit (non prémultiplié). erase : le trait efface au lieu de peindre.
     // clip : zone du document où le trait peut peindre. selection : si elle n'est pas vide, le trait est
@@ -310,11 +337,16 @@ public:
     // couleur (coordonnées du document)
     Rect touched() const;
     float covered(int x, int y) const;
-    // Symétrie : chaque tampon est aussi posé à travers ces copies, dans la même couverture (un seul trait)
+    // Symétrie (PhotoCraft) : chaque copie est un passage de la même brosse sur les points du trait placés par elle, avec le
+    // même hasard ; l'angle de la pointe ne change donc pas. Le trait garde en chaque pixel la plus forte couverture de ses
+    // passages. À donner avant begin.
     void setMirrors(std::vector<Mirror> mirrors) { mirrors_ = std::move(mirrors); }
-    // Symétrie d'après un tracé : la copie de chaque tampon par la réflexion que donne sa position (Symmetry::localMirror) ;
-    // un tampon sur le tracé lui-même n'est pas posé deux fois (PhotoCraft has_distinct_mirror)
+    // Symétrie d'après un tracé : une copie, dont chaque point suit la réflexion que donne sa position (Symmetry::localMirror)
     void setLocalMirror(std::function<std::optional<Mirror>(double x, double y)> mirror) { localMirror_ = std::move(mirror); }
+    // La copie d'après un tracé avance à part, par mirrorTo, avec des points déjà reflétés : ceux du pointeur le sont avant
+    // le lissage, qui n'arrondit pas de la même façon des deux côtés d'un tracé courbe
+    void setMirrorApart(bool on) { mirrorApart_ = on; }
+    Rect mirrorTo(float x, float y, float pressure, PenPose pen = {});
     // « Verrouiller les pixels transparents » : le trait change les couleurs, jamais l'alpha. Une gomme
     // peint alors la couleur donnée au constructeur, comme dans Photoshop.
     void setPreserveTransparency(bool on) { preserve_ = on; }
@@ -333,10 +365,6 @@ public:
     using ExactDabColor = std::function<void(float cx, float cy, float* px)>;
     void setDabColor(std::function<Rgba8(float cx, float cy)> color, ExactDabColor exact = {});
 
-private:
-    using Coverage = std::array<uint16_t, kTile * kTile>;
-
-public:
     // Un tampon : centre, rayon, angle (radians), arrondi, flux, plafond d'opacité, couleur (alpha droit)
     struct Dab {
         float x = 0, y = 0, radius = 0.5f, angle = 0, roundness = 1, flow = 1, opacity = 1;
@@ -372,7 +400,12 @@ private:
     float dualSpacing() const { return std::max(0.5f, std::max(s_.dualBrush.size, 1.0f) * std::max(s_.dualBrush.spacing, 0.01f)); }
     Rect flushDual();
     Rect flushed(Rect dirty) { return dual_ ? flushDual() : dirty; } // fin d'un appel : ce que la Forme double a retardé
-    template<class Put> void mirrored(const Dab& d, Put put) const;
+    Rect start(float x, float y, float pressure, const PenPose& pen);
+    Rect advance(float x, float y, float pressure, const PenPose& pen);
+    Rect wait(double ms);
+    // step(passage) sur le trait, puis sur chaque copie ; pendant qu'une copie avance, copies_ tient les autres passages
+    template<class Step> Rect eachPass(Step step);
+    std::array<float, 2> placed(size_t pass, float x, float y) const; // le point du trait (0) ou d'une copie
     Rect step(float x, float y, float pressure);
     float radiusFor(float pressure) const;
     float baseDiameter(float pressure) const;
@@ -402,36 +435,20 @@ private:
     ExactDabColor exactDab_;
     TileBuffer work_; // Impressionniste : le calque avec les tampons à pleine opacité
     std::unordered_map<uint64_t, SharedPart<std::vector<float>>> exactWork_; // le même en valeurs exactes
-    std::unordered_map<uint64_t, SharedPart<Coverage>> cov_; // par tuile du calque
-    // Bords humides : la plus grande profondeur atteinte par un tampon en chaque pixel (1 au centre, 0 au bord)
-    std::unordered_map<uint64_t, SharedPart<Coverage>> depth_;
     bool wetMeasured_ = false; // measuredWetEdges
     bool measuredTip_ = false;         // la pointe échantillonnée suit les mesures de Photoshop (voir SampledTip)
     std::shared_ptr<const TextureImage> texture_;
     bool plainTip_ = false;            // pour textureCombine
     bool strokeTexture_ = false;       // texture combinée au trait entier
     float opacity_ = 1;                // celle du trait
-    // Forme double : la couverture de la seconde pointe et, par tuile, ce qui reste à recomposer
-    bool dual_ = false, dualMeasured_ = false;
-    std::unordered_map<uint64_t, SharedPart<Coverage>> dualCov_;
-    std::unordered_map<uint64_t, Rect> dualDirty_;
-    float dualNext_ = 0;
-    uint64_t dualIndex_ = 0;
-    // Dynamique de la couleur par pointe : la couleur de chaque pixel, selon la force de chaque tampon
-    bool mixing_ = false;
-    std::unordered_map<uint64_t, SharedPart<std::vector<float>>> mix_;
-    PenPose pen_{}, penLast_{}, penTo_{}; // stylet du tampon en cours, et des deux bouts du segment
-    float x_ = 0, y_ = 0, p_ = 1;
-    float next_ = 0; // distance restante avant le prochain tampon
-    std::optional<std::array<float, 3>> cell_; // Crayon fin : dernier pixel posé (centre du tampon, pression)
-    float steppedX_ = 0, steppedY_ = 0;        // dernier pas du trait
-    uint64_t step_ = 0, index_ = 0; // pas du trait (fondu), numéro du tampon (hasard)
-    double time_ = 0, timeAcc_ = 0;  // aérographe : temps du trait, temps accumulé depuis le dernier tampon
-    float direction_ = 0, initialDirection_ = 0; // direction du trait (radians, y vers le haut)
-    bool hasDirection_ = false;
+    bool dual_ = false, dualMeasured_ = false; // Forme double
+    bool mixing_ = false;                      // Dynamique de la couleur par pointe
     std::optional<ToolColor> strokeColor_; // Dynamique de la couleur appliquée une fois par trait
     std::vector<Mirror> mirrors_;
     std::function<std::optional<Mirror>(double, double)> localMirror_;
+    std::vector<BrushPass> copies_; // une par copie de mirrors_, puis celle de localMirror_
+    size_t pass_ = 0;               // passage en cours : 0 le trait, sinon la copie pass_ - 1
+    bool mirrorApart_ = false;
     std::shared_ptr<const DocumentColor> exact_; // document 16 ou 32 bits, CMJN, Lab ou gris : le trait se calcule dans ses valeurs
     std::unordered_map<uint64_t, std::shared_ptr<const NativePixels>> exactBase_; // valeurs du calque au début du trait
     PaintColor paint_;                                                             // dernière couleur convertie

@@ -1265,6 +1265,9 @@ private:
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
     // pinceau quand le pointeur s'arrête
     std::optional<img::StrokeSmoother> smoother_;
+    // Symétrie d'après un tracé : l'axe du trait en cours, et le lissage de sa copie, dont les points sont déjà reflétés
+    std::optional<img::Symmetry> mirrorAxis_;
+    std::optional<img::StrokeSmoother> mirrorSmoother_;
     img::SmoothPoint smoothStart_;
     QElapsedTimer strokeClock_;
     QTimer smoothTimer_;
@@ -1318,6 +1321,7 @@ private:
     std::optional<StrokeAxis> strokeAxis_;
     QPointF strokeLast_; // dernier point du pointeur, contraint
     QPointF constrainStroke(QPointF p, bool shift);
+    void paintMirror(const std::vector<img::SmoothPoint>& points);
     void paintThrough(const img::SmoothPoint& p); // passe par le lissage
     void beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
     img::Rect paintStep(float x, float y, float p, const img::PenPose& pose = {});

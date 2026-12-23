@@ -32195,6 +32195,17 @@ private slots:
         click(50, 100);
         QVERIFY(s->doc().layer(0).pixels.pixel(50, 100).r < 50 && s->doc().layer(0).pixels.pixel(150, 100).r < 50);
         QVERIFY(s->doc().layer(0).pixels.pixel(100, 100).r > 200);
+        {
+            // Un trait lissé : la copie a son propre lissage, et finit en face du trait
+            const auto smoothing = w.tools().brush.smoothing;
+            w.tools().brush.smoothing = {.enabled = true, .amount = 0.5f, .catchUpOnEnd = true};
+            const int states = s->history().count();
+            drag({30, 40}, {70, 150});
+            w.tools().brush.smoothing = smoothing;
+            QCOMPARE(s->history().count(), states + 1);
+            const auto dark = [&](int x, int y) { return s->doc().layer(0).pixels.pixel(x, y).r < 50; };
+            QVERIFY(dark(30, 40) && dark(169, 40) && dark(70, 150) && dark(129, 150) && dark(50, 95) && dark(149, 95));
+        }
         // Le tracé changé, la symétrie le suit ; supprimé, plus de symétrie (PhotoCraft #17384)
         s->pathAt(axisIndex)->subpaths[0].knots = {img::Knot::corner(120, 0), img::Knot::corner(120, 200)};
         s->pathEdited(QStringLiteral("Tracé"));
