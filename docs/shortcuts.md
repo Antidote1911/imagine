@@ -171,6 +171,7 @@ and the state you reached.
 | Key | Action |
 |---|---|
 | Click, Shift + click, Ctrl + click on a thumbnail (Layers panel) | target the layer or its mask, disable the mask, load as selection |
+| Ctrl + Shift, Ctrl + Alt, Ctrl + Shift + Alt + click on a thumbnail (Layers panel) | add to the selection, subtract from it, intersect with it |
 | Ctrl + click, Shift + click on a row (Layers panel) | add a layer to the selection, select a range |
 | `Alt+]` and `Alt+[` | select the layer above or below, skipping the contents of collapsed groups |
 | `Alt+Shift+]` and `Alt+Shift+[` | add the layer above or below to the selection |

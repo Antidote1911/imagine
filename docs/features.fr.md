@@ -252,7 +252,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Avec l’outil Déplacement, utilisez Ctrl + clic ou Maj + clic pour ajouter ou retirer un repère de la sélection.
   Vous pouvez ensuite modifier ou effacer les repères choisis en une fois. Ctrl + glisser déplace un repère.
-- Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches et les limites du document
+- Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches, les limites du document et la sélection en cours (bords et centre)
 - **Affichage › Afficher › Repères commentés** signale les alignements des bords et des centres
   pendant le dessin d’une forme ou d’une sélection rectangulaire ou elliptique. Ces repères
   apparaissent aussi en déplaçant un calque, une sélection ou son contour.
@@ -433,7 +433,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Un clic sur la corbeille avec le calque lui-même ciblé demande confirmation.
 - Affichage du masque de fusion : Alt + clic sur sa vignette le montre seul, `\` en surimpression rouge ; « Options du
   masque de fusion… » règle la couleur et l'opacité de la surimpression
-- Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel
+- Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel ; dans le panneau Calques, Ctrl + clic sur sa vignette le récupère comme sélection, Maj + clic le désactive, un clic sur le lien le délie ; un calque de remplissage créé avec un tracé actif est masqué par lui
   En RVB 8 bits, une grille de 17 × 15 points par pixel lisse les bords des masques vectoriels
   et les contours des calques de forme et des cadres.
   La densité et le contour progressif s’appliquent après ce lissage. Les documents 16 et
@@ -1552,7 +1552,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   point ou double-cliquez pour fermer le tracé. Alt + double-clic le ferme par une droite.
   Retour arrière retire le dernier point, Échap annule. La roue dentée règle la largeur de
   détection, le contraste, la fréquence et la pression du stylet, indépendamment du Lasso magnétique.
-- Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection, Tracé de détourage… avec sa flèche, gardé dans les PSD) ; Transformation libre du tracé (avec la Sélection de tracé ou directe, Édition › Transformation manuelle et les commandes de Transformation agissent sur le tracé choisi seul, déformation et torsion comprises) ; la Sélection directe supprime un seul segment cliqué ; les tracés suivent le recadrage, la taille de l'image et les rotations
+- Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection, Tracé de détourage… avec sa flèche, gardé dans les PSD) ; le tracé de travail se montre et se modifie sans être choisi, et Ctrl + Entrée le cache ; Transformation libre du tracé (avec la Sélection de tracé ou directe, Édition › Transformation manuelle et les commandes de Transformation agissent sur le tracé choisi seul, déformation et torsion comprises) ; la Sélection directe supprime un seul segment cliqué ; les tracés suivent le recadrage, la taille de l'image et les rotations
 - Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; Rectangle, Ellipse, Triangle, Polygone, Étoile et Trait donnent des formes dynamiques : taille, rayons des angles, côtés, rapport de l'étoile et épaisseur du trait restent modifiables dans le panneau Propriétés (section Forme ; Transformer montre la longueur, l'épaisseur et l'angle d'un trait), déplacements et mises à l'échelle les gardent, les outils de tracé demandent avant d'en faire un tracé normal, les PSD les gardent (vogk) ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
 - Dans Propriétés, les boutons de symétrie du trait retournent le trait et les calques qui lui sont liés autour
   de son propre centre. Les autres calques sélectionnés restent en place.
@@ -1700,7 +1700,10 @@ prend ses valeurs de départ. Les complétions et les pages de manuel sont insta
     imagine-cli convert photo.psd photo.webp --quality 85
     imagine-cli run photo.png --cmd image.adjustments.invert --out negatif.png
     imagine-cli run photo.png --cmd filter.blur.gaussianBlur --params '{"radius":2}' --out flou.png
+    imagine-cli run photo.png --cmd filter.filterGallery --params '{"list":true}'
     imagine-cli batch --actions web.atn --action Réduire --in photos --out web --format jpg
+
+L'avant-dernière ligne montre les effets de la Galerie de filtres ; chacun se joue aussi par `filter.gallery.EFFET`.
 
 Avec l'AppImage, un lien nommé `imagine-cli` vers le fichier lance la ligne de commande.
 

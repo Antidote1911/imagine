@@ -1106,7 +1106,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Plume libre. Fermeture au relâchement et reprise du dernier point.
 - [x] Plume libre. Segments droits avec Alt au milieu du tracé.
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
-- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi ou calque de texte choisi seul, transformation manuelle, sélection,
+- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi ou calque de texte choisi seul (aussi avec un outil de masque de texte), transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
       et calque d'image, Pinceau de réglage. Il manque encore celle
       du calque détouré ; libellés du menu ⋯
@@ -6286,7 +6286,7 @@ la 0.37.0.
 - `imagine-cli` : convertir, décrire, exécuter des commandes, traiter un dossier, sans écran. Dix essais `cli*`.
 - Déformation, Grille › Personnalisé… : la boîte pouvait se rouvrir après OK. Essai `warpEnterAfterPick`.
 - Écarts : déposer sur une autre fenêtre flottante et y réordonner les onglets sont propres à Imagine ; rendre flottant depuis
-  une mosaïque garde les cadres ; `--params` attend la liste des valeurs de la boîte, pas des réglages nommés.
+  une mosaïque garde les cadres.
 - Non essayés : fenêtres à la vraie souris, sous Wayland et en échelle fractionnaire, calque déposé sur un onglet flottant ;
   `imagine-cli` comparé au vrai `photocraft-cli` ; pixels de ses sorties AVIF, JPEG XL, JPEG 2000, HDR et GIF.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (824 essais).
@@ -6373,8 +6373,7 @@ la 0.37.0.
 - Déformation : question avant qu'une autre grille perde les points déplacés ; la liste Grille montre la grille réelle, et « Par
   défaut » revient à un seul carreau (#27835). Essai `warpGridQuestion`.
 - Préférences : nombre de fichiers récents entier, de 0 à 100, avec alerte (#25911). Essai `recentFilesPreference`.
-- Écarts : Ctrl avec un outil de forme ne prend pas un tracé de travail visible mais non choisi ; un calque masqué d'un groupe
-  compte dans le cadre de la boîte (non comparé).
+- Un calque masqué d'un groupe compte dans le cadre de la boîte, comme dans PhotoCraft.
 - Non essayés : filtres pendant la transformation d'un cadre et « Transformer à nouveau », vrai écran.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (858 essais).
 
@@ -6406,6 +6405,26 @@ la 0.37.0.
   `barFieldsFollowTheFont` étendu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (886 essais), sur le code de la 0.40.0.
   AddressSanitizer et UBSan : 986 contrôles réussis, aucun défaut, sur le code d'avant les deux dernières corrections.
+
+**Série 216.** Masques vectoriels, tracé de travail et derniers réglages nommés.
+
+- Masque vectoriel : Ctrl + clic sur sa vignette le récupère comme sélection, Maj + clic le désactive, un clic sur le lien le
+  délie. Ctrl + Maj ou Alt ajoute, soustrait ou croise. Un calque de remplissage créé avec un tracé actif est masqué par lui.
+  Essais `vectorMaskClicks`, `fillMaskedByPath`.
+- Magnétisme aux bords et au centre de la sélection. Le Recadrage en perspective ne s'accroche, à son départ, qu'aux limites du
+  document. Essai `selectionSnap`.
+- Barre des tâches du texte aussi avec les outils de masque de texte. Essai `typeLayerTaskBar`.
+- Actions : calques de remplissage et de réglage du bouton du panneau Calques, enregistrés, rejoués et écrits en `.atn`. Essai
+  `newLayerButtonActions`.
+- `imagine-cli` : Dispersion, Cisaillement, Flou de forme, galerie de flous, Eclairage, Galerie de filtres (`filter.gallery.…`)
+  et Camera Raw. Essai `cliNamedSettings`.
+- Tracé de travail non choisi : montré et modifiable avec les outils de tracé, et par Ctrl avec un outil de forme (#25464,
+  #6079). Ctrl + Entrée le cache ; il reste dans le panneau. Essai `shownWorkPath`.
+- Pilotage externe : la carte de Dispersion et les valeurs internes d'une étape ne peuvent pas désigner un fichier hors des
+  dossiers accordés. Essai `remoteCommands` complété.
+- Laissé : `pinSpace`, `shapeId`, `encodingGamma` et `layer` de Camera Raw en ligne de commande ; la sélection du masque
+  vectoriel et certains remplissages (encres CMJN exactes, dégradés complexes) dans les `.atn`.
+- Non essayés : `.atn` dans Photoshop, PSD de Photoshop avec un tracé de travail, vrai écran.
 
 ### PSD et PSB, ce qui reste
 
@@ -6499,11 +6518,11 @@ la 0.37.0.
 - [x] Nouveaux calques de remplissage : le masque est visé dès la création, série 177.
 - [x] Ligne de commande `imagine-cli` : `convert`, `info`, `run`, `batch`, `droplet`, `commands`, série 207. Essais `cli*`.
 - [x] Ligne de commande : réglages nommés de PhotoCraft (`{"radius":2}`), complétions et pages de manuel, série 214.
-- [ ] Ligne de commande, réglages nommés absents : Dispersion, Cisaillement, Flou de forme, galerie de flous, Eclairage, Camera Raw,
-      Galerie de filtres (nom refusé, jamais ignoré). `batch` lit Niveaux, Courbes et Mélangeur en RVB sans clé d'encre.
-- [ ] Masque vectoriel : Ctrl ou Maj + clic sur la vignette, clic sur le lien, ligne du panneau Couches ; un remplissage créé avec
-      un tracé actif n'est pas masqué par lui.
-- [ ] Magnétisme à la sélection en cours et aux poignées du Recadrage en perspective.
+- [x] Ligne de commande : tous les réglages nommés de PhotoCraft, lus par `batch` dans le mode de chaque document, série 216.
+- [x] Masque vectoriel : clics sur la vignette et le lien, remplissage masqué par le tracé actif, série 216.
+- [x] Magnétisme à la sélection en cours, série 216.
+- [ ] Filtre Camera Raw : la courbe de transfert du document (ProPhoto, Adobe RVB, linéaire) n'est pas suivie.
+- [ ] Tracé de travail non choisi : il devient le tracé choisi dès qu'on le modifie ; PhotoCraft le laisse non choisi.
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
       clavier pilotés, pression du stylet, `ui.set`.

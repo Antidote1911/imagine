@@ -226,7 +226,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - With the Move tool, Ctrl-click or Shift-click to add a guide to the selection or remove it.
   Edit or clear the selected guides together. Ctrl-drag moves a guide.
-- Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices and document bounds
+- Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices, document bounds and the current selection (edges and center)
 - **View › Show › Smart Guides** highlights matching edges and centres as you draw shapes,
   rectangular or elliptical selections, or move a layer, selected pixels or a selection outline.
   With the Path Selection tool, guides follow entire path components. With Direct Selection,
@@ -387,7 +387,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   with the layer itself targeted asks for confirmation.
 - Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
   the overlay colour and opacity
-- Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask
+- Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask; in the Layers panel, Ctrl-click its thumbnail to load it as a selection, Shift-click to disable it, click the link to unlink it; a fill layer created with an active path is masked by it
   In 8-bit RGB documents, a 17 × 15 grid of samples per pixel smooths vector mask edges and strokes
   on shape layers and frames. Mask density and feathering are applied after smoothing.
   In 16-bit and 32-bit documents, masks retain intermediate shades.
@@ -1420,7 +1420,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   or double-click to close the path. Alt-double-click closes it with a straight line. Backspace
   removes the last point and Escape cancels. Use the gear menu to set detection width, contrast,
   frequency and pen pressure independently of the Magnetic Lasso.
-- Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection, Clipping Path… with its flatness, kept in PSD files); Free Transform Path (with Path Selection or Direct Selection, Edit › Free Transform and the Transform commands act on the chosen path alone, warp and distort included); Direct Selection deletes a single clicked segment; paths follow crops, resizes and rotations
+- Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection, Clipping Path… with its flatness, kept in PSD files); the work path is shown and edited without being chosen, and Ctrl+Enter hides it; Free Transform Path (with Path Selection or Direct Selection, Edit › Free Transform and the Transform commands act on the chosen path alone, warp and distort included); Direct Selection deletes a single clicked segment; paths follow crops, resizes and rotations
 - Shapes: Rectangle, Ellipse, Triangle, Polygon (with stars), Star, Line (with arrowheads) and Custom Shape (34 built-in shapes from PhotoCraft, Shapes panel, Edit › Define Custom Shape) (`U`), in Shape mode (shape layers), Path mode or Pixels mode; Shift for squares, circles and 45° lines, Alt to draw from the centre, a click opens « Create Rectangle »; Rectangle, Ellipse, Triangle, Polygon, Star and Line make live shapes: size, corner radii, sides, star ratio and line weight stay editable in the Properties panel (Shape section; a line's Transform shows its length, thickness and angle), moves and scales keep them, the path tools ask before turning one into a regular path, and PSD files keep them (vogk); shape layers can be edited with the path tools and transformed with Free Transform
 - In Properties, a live line’s flip buttons mirror the line and its linked layers around the line’s own centre.
   Other selected layers stay in place.
@@ -1556,7 +1556,10 @@ default values. Shell completions and man pages are installed on Linux.
     imagine-cli convert photo.psd photo.webp --quality 85
     imagine-cli run photo.png --cmd image.adjustments.invert --out negative.png
     imagine-cli run photo.png --cmd filter.blur.gaussianBlur --params '{"radius":2}' --out soft.png
+    imagine-cli run photo.png --cmd filter.filterGallery --params '{"list":true}'
     imagine-cli batch --actions web.atn --action Resize --in photos --out web --format jpg
+
+The line before last lists the Filter Gallery effects; each one can also be run as `filter.gallery.EFFECT`.
 
 With the AppImage, a link named `imagine-cli` to the file runs the command line.
 

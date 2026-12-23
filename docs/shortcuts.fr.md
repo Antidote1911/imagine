@@ -172,6 +172,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Touche | Action |
 |---|---|
 | Clic, Maj + clic, Ctrl + clic sur une vignette (panneau Calques) | cibler le calque ou son masque, désactiver le masque, récupérer la sélection |
+| Ctrl + Maj, Ctrl + Alt, Ctrl + Maj + Alt + clic sur une vignette (panneau Calques) | ajouter à la sélection, en soustraire, ne garder que la partie commune |
 | Ctrl + clic, Maj + clic sur une ligne (panneau Calques) | ajouter un calque à la sélection, sélectionner une plage |
 | `Alt+]` et `Alt+[` | sélectionner le calque au-dessus ou au-dessous, en sautant le contenu des groupes fermés |
 | `Alt+Maj+]` et `Alt+Maj+[` | ajouter le calque au-dessus ou au-dessous à la sélection |
