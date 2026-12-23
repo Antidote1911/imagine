@@ -3891,20 +3891,50 @@ bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const
     return true;
 }
 
-bool Session::convertTextToShape()
+std::vector<int> Session::selectedTextLayers() const
 {
-    img::Layer* l = doc_.activeLayer();
-    if (!l || !l->text) return false;
-    img::Path outline = textOutline(*l->text);
-    img::FillContent f;
-    f.color = l->text->color;
-    l->text.reset();
-    l->pixels = img::TileBuffer();
-    l->x = l->y = 0;
-    l->fill = std::make_shared<const img::FillContent>(f);
-    l->vmask = img::VectorMask{std::move(outline)};
-    l->shape = true;
-    doc_.activePath = kLayerPath;
+    std::vector<int> out;
+    if (!doc_.hasActive()) return out;
+    for (const int i : doc_.selectedLayers())
+        if (doc_.layer(i).text) out.push_back(i);
+    std::ranges::sort(out);
+    return out;
+}
+
+bool Session::changeTexts(const std::vector<int>& layers, const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label)
+{
+    if (std::ranges::any_of(layers, [this](int i) { return (doc_.layer(i).allLocks() & img::LockAll) != 0; })) return false;
+    bool any = false;
+    for (const int i : layers) {
+        if (!doc_.layer(i).text) continue;
+        const img::TextContent t = f(*doc_.layer(i).text);
+        if (t == *doc_.layer(i).text) continue;
+        setLayerText(i, t);
+        any = true;
+    }
+    if (any) commit(label);
+    return any;
+}
+
+bool Session::convertTextsToShapes(const std::vector<int>& layers)
+{
+    bool any = false;
+    for (const int i : layers) {
+        img::Layer& l = doc_.layer(i);
+        if (!l.text) continue;
+        img::Path outline = textOutline(*l.text);
+        img::FillContent f;
+        f.color = l.text->color;
+        l.text.reset();
+        l.pixels = img::TileBuffer();
+        l.x = l.y = 0;
+        l.fill = std::make_shared<const img::FillContent>(f);
+        l.vmask = img::VectorMask{std::move(outline)};
+        l.shape = true;
+        if (i == doc_.activeOrNone()) doc_.activePath = kLayerPath;
+        any = true;
+    }
+    if (!any) return false;
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
@@ -7008,6 +7038,20 @@ bool Session::rasterize(bool all)
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(all ? tr("Pixelliser tous les calques") : tr("Pixelliser le calque"));
+    return true;
+}
+
+bool Session::rasterizeTexts(const std::vector<int>& layers)
+{
+    bool any = false;
+    for (const int i : layers) {
+        any = any || doc_.layer(i).text;
+        doc_.layer(i).text.reset();
+    }
+    if (!any) return false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Pixelliser le calque de texte"));
     return true;
 }
 

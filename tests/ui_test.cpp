@@ -16332,6 +16332,169 @@ private slots:
         QSettings().remove(QStringLiteral("type/defaultTextStyles"));
     }
 
+    // Convertir, pixelliser : tous les calques de texte choisis, en une étape ; le clic droit, le seul calque cliqué
+    // (PhotoCraft #27881)
+    void convertSelectedTexts()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        img::TextContent t;
+        t.size = 24;
+        const auto add = [&](const char* text, double y, bool box) {
+            t.text = text;
+            t.m = {1, 0, 0, 1, 20, y};
+            t.box = box;
+            t.boxW = 200;
+            t.boxH = 60;
+            return s->newTextLayer(t);
+        };
+        const int a = add("Un", 40, false), b = add("Deux", 80, true), c = add("Trois", 160, false);
+        s->addLayer();
+        const int pixels = d.active();
+        s->commit(QStringLiteral("Calques"));
+        const auto act = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto pick = [&](std::vector<int> layers, int active) {
+            s->setLayerSelection(layers, active);
+            QApplication::processEvents();
+        };
+        const auto box = [&](int i) { return d.layer(i).text && d.layer(i).text->box; };
+        const auto names = [&] {
+            std::vector<std::string> v;
+            for (const img::Layer& l : d.layers()) v.push_back(l.name);
+            return v;
+        };
+        const auto before = names();
+        const int states = s->history().count();
+        // Un calque de pixels est actif : les textes choisis comptent, un tracé de travail n'en veut qu'un
+        pick({a, b, c, pixels}, pixels);
+        for (const char* id : {"type.convertToShape", "type.rasterizeTypeLayer", "type.convertToParagraphText", "type.convertToPointText", "type.convertTextShape"})
+            QVERIFY2(act(id)->isEnabled(), id);
+        QVERIFY(!act("type.createWorkPath")->isEnabled() && !act("layer.rasterize.type")->isEnabled());
+        pick({a, pixels}, pixels);
+        QVERIFY(act("type.createWorkPath")->isEnabled() && !act("type.convertToPointText")->isEnabled());
+        pick({pixels}, pixels);
+        for (const char* id : {"type.convertToShape", "type.rasterizeTypeLayer", "type.createWorkPath", "type.convertToParagraphText", "type.convertTextShape"})
+            QVERIFY2(!act(id)->isEnabled(), id);
+        // Vers le paragraphe : une étape, le choix et les noms restent
+        pick({a, b, c, pixels}, pixels);
+        act("type.convertToParagraphText")->trigger();
+        QVERIFY(box(a) && box(b) && box(c));
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{a, b, c, pixels}));
+        QCOMPARE(d.active(), pixels);
+        QVERIFY(names() == before);
+        s->undo();
+        QVERIFY(!box(a) && box(b) && !box(c));
+        // L'entrée unique suit le calque actif ou, s'il n'est pas un texte, le plus bas
+        pick({a, b, c}, b);
+        QCOMPARE(act("type.convertTextShape")->text(), QStringLiteral("Convertir en texte de point"));
+        pick({a, b, c, pixels}, pixels);
+        QCOMPARE(act("type.convertTextShape")->text(), QStringLiteral("Convertir en texte de paragraphe"));
+        act("type.convertTextShape")->trigger();
+        QVERIFY(box(a) && box(b) && box(c));
+        s->undo();
+        // Un calque entièrement verrouillé : rien ne change
+        const int count = s->history().count();
+        d.layer(c).locks = img::LockAll;
+        pick({a, c}, a);
+        act("type.convertToParagraphText")->trigger();
+        QVERIFY(!box(a) && !box(c));
+        QCOMPARE(s->history().count(), count);
+        d.layer(c).locks = 0;
+        // Clic droit : le seul calque cliqué, qui devient actif ; le choix reste, même pour le tracé de travail
+        w.setTool(Tool::Type);
+        const auto click = [&](int layer, const QString& label) {
+            w.contextChoice_ = label;
+            const bool ran = w.execContextMenu(w.textLayerContextItems(canvas, layer), QPoint());
+            QApplication::processEvents();
+            return ran;
+        };
+        pick({a, b, c}, a);
+        QVERIFY(click(c, QStringLiteral("Créer un tracé de travail")));
+        QVERIFY(d.paths.size() == 1 && d.paths.front().work);
+        QCOMPARE(d.paths.front().path.subpaths.size(), textOutline(*d.layer(c).text).subpaths.size());
+        QCOMPARE(d.active(), c);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{a, b, c}));
+        QVERIFY(!act("type.createWorkPath")->isEnabled()); // de nouveau jugé sur les trois
+        QVERIFY(click(c, QStringLiteral("Convertir en texte de paragraphe")));
+        QVERIFY(!box(a) && box(b) && box(c));
+        QVERIFY(click(a, QStringLiteral("Pixelliser le calque de texte")) || click(a, act("type.rasterizeTypeLayer")->text()));
+        QVERIFY(!d.layer(a).text && d.layer(b).text && d.layer(c).text);
+        s->undo();
+        // Un texte neuf et vide disparaît à la validation : la commande n'atteint aucun autre calque
+        w.tools().textPrefs.placeholder = false;
+        pick({c}, c);
+        const int edited = s->history().count();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({300, 250}).toPoint());
+        QVERIFY(canvas->isEditingText());
+        {
+            w.contextChoice_ = QStringLiteral("Convertir en texte de paragraphe");
+            w.execContextMenu(w.textContextItems(canvas, {300, 250}), QPoint());
+            QVERIFY(!canvas->isEditingText());
+            QVERIFY(!box(a) && box(b) && box(c));
+            QCOMPARE(s->history().count(), edited);
+        }
+        // En forme : les trois, d'un seul pas
+        w.setTool(Tool::Move);
+        pick({a, b, c, pixels}, pixels);
+        const int step = s->history().index();
+        act("type.convertToShape")->trigger();
+        QVERIFY(d.layer(a).shape && d.layer(b).shape && d.layer(c).shape && !d.layer(pixels).shape);
+        QCOMPARE(s->history().index(), step + 1);
+        s->undo();
+        QVERIFY(d.layer(a).text && d.layer(b).text && d.layer(c).text);
+        pick({a, b, c, pixels}, pixels);
+        act("type.rasterizeTypeLayer")->trigger();
+        QVERIFY(!d.layer(a).text && !d.layer(b).text && !d.layer(c).text && d.layer(a).hasPixels());
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{a, b, c, pixels}));
+    }
+
+    // Un cadre trop plein, choisi sans être actif, pose aussi la question avant de perdre du texte (PhotoCraft #27881)
+    void convertSelectedTextsOverflow()
+    {
+        QSettings().remove(QStringLiteral("dialogs/pointTextOverflowSkip"));
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(400, 300, true)->session();
+        img::Document& d = s->doc();
+        img::TextContent t;
+        t.size = 20;
+        t.box = true;
+        t.boxW = 60;
+        t.boxH = 30;
+        t.m = {1, 0, 0, 1, 20, 20};
+        t.text = "un deux trois quatre cinq six";
+        const int full = s->newTextLayer(t);
+        t.text = "ab";
+        t.boxW = 200;
+        t.boxH = 100;
+        const int free = s->newTextLayer(t);
+        s->commit(QStringLiteral("Calques"));
+        s->setLayerSelection({full, free}, free);
+        QApplication::processEvents();
+        int asked = 0;
+        const auto answer = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(0, &w, [&, b] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box || box->objectName() != QStringLiteral("pointTextOverflowBox")) return;
+                ++asked;
+                box->button(b)->click();
+            });
+            w.command(QStringLiteral("type.convertToPointText"))->trigger();
+        };
+        answer(QMessageBox::Cancel);
+        QCOMPARE(asked, 1);
+        QVERIFY(d.layer(full).text->box && d.layer(free).text->box);
+        answer(QMessageBox::Ok);
+        QCOMPARE(asked, 2);
+        QVERIFY(!d.layer(full).text->box && !d.layer(free).text->box);
+    }
+
     void warpText()
     {
         MainWindow w;

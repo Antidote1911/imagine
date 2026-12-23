@@ -2041,7 +2041,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.rasterize.layer"), {[this] { if (Session* s = idleSession()) s->rasterize(false); }}},
         {QStringLiteral("layer.rasterize.shape"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::Shape); }}},
         {QStringLiteral("layer.rasterize.type"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::Text); }}},
-        {QStringLiteral("type.rasterizeTypeLayer"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::Text); }}},
+        {QStringLiteral("type.rasterizeTypeLayer"), {[this] { if (Session* s = idleSession()) s->rasterizeTexts(textCommandLayers()); }}},
         {QStringLiteral("type.antiAlias.none"), {[this] { setTextAntialias(img::TextContent::AntiAlias::None); }}},
         {QStringLiteral("type.antiAlias.sharp"), {[this] { setTextAntialias(img::TextContent::AntiAlias::Sharp); }}},
         {QStringLiteral("type.antiAlias.crisp"), {[this] { setTextAntialias(img::TextContent::AntiAlias::Crisp); }}},
@@ -2053,8 +2053,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("type.orientation.vertical"), {[this] { setTextVertical(true); }}},
         {QStringLiteral("type.createWorkPath"), {[this] {
              Session* s = idleSession();
-             const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-             if (l && l->text) s->workPathFromPath(textOutline(*l->text), tr("Créer un tracé de travail"));
+             const std::vector<int> layers = s ? textCommandLayers() : std::vector<int>();
+             if (layers.size() == 1) s->workPathFromPath(textOutline(*s->doc().layer(layers.front()).text), tr("Créer un tracé de travail"));
          }}},
         {QStringLiteral("select.subject"), {[this] { selectSubject(true); }}},
         {QStringLiteral("layer.align.topEdges"), {[this] { alignLayers(0); }}},
@@ -2307,7 +2307,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (Session* s = idleSession())
                  if (const uint32_t id = s->layerBasedSlice()) s->selectSlices({id});
          }}},
-        {QStringLiteral("type.convertToShape"), {[this] { if (Session* s = idleSession()) s->convertTextToShape(); }}},
+        {QStringLiteral("type.convertToShape"), {[this] { if (Session* s = idleSession()) s->convertTextsToShapes(textCommandLayers()); }}},
         {QStringLiteral("type.updateAllTextLayers"), {[this] {
              // Redessine tous les calques de texte d'après leur texte (police installée depuis, par exemple)
              Session* s = idleSession();
@@ -4540,7 +4540,8 @@ void MainWindow::createMenus()
                 // Valider un calque vide peut le supprimer. La conversion ne doit jamais atteindre le calque du dessous.
                 const bool convert = id == QLatin1String("type.togglePointParagraph") || id == QLatin1String("type.convertTextShape") ||
                                      id == QLatin1String("type.convertToPointText") || id == QLatin1String("type.convertToParagraphText") ||
-                                     id == QLatin1String("type.detachFromPath");
+                                     id == QLatin1String("type.convertToShape") || id == QLatin1String("type.createWorkPath") ||
+                                     id == QLatin1String("type.rasterizeTypeLayer") || id == QLatin1String("type.detachFromPath");
                 const int layer = convert ? c->textEditContext().second : -1;
                 const uint64_t uid = layer >= 0 ? c->session()->doc().layer(layer).uid : 0;
                 c->commitText();
@@ -5152,22 +5153,68 @@ void MainWindow::applyTextOptions(const QString& label)
     syncTextOptions();
 }
 
+std::vector<int> MainWindow::textCommandLayers() const
+{
+    const Session* s = currentSession();
+    if (!s) return {};
+    if (!textCommandLayer_) return s->selectedTextLayers();
+    for (int i = 0; i < s->doc().layerCount(); ++i)
+        if (s->doc().layer(i).uid == textCommandLayer_ && s->doc().layer(i).text) return {i};
+    return {};
+}
+
+std::vector<int> MainWindow::textsToConvert(TextConversion conversion, bool* paragraph) const
+{
+    std::vector<int> layers = textCommandLayers();
+    if (layers.empty()) return layers;
+    const img::Document& d = currentSession()->doc();
+    std::erase_if(layers, [&](int i) { return d.layer(i).text->shape.has_value(); }); // un texte sur un tracé reste
+    if (layers.empty()) return layers;
+    const int first = std::ranges::count(layers, d.activeOrNone()) ? d.activeOrNone() : layers.front();
+    const bool toParagraph = conversion == TextConversion::Toggle ? !d.layer(first).text->box : conversion == TextConversion::Paragraph;
+    if (paragraph) *paragraph = toParagraph;
+    std::erase_if(layers, [&](int i) { return d.layer(i).text->box == toParagraph; });
+    return layers;
+}
+
+void MainWindow::runTextCommand(const QString& id, uint64_t layer)
+{
+    if (!layer) return;
+    textCommandLayer_ = layer;
+    const auto done = qScopeGuard([this] {
+        textCommandLayer_ = 0;
+        updateActions();
+    });
+    updateActions(); // la commande est jugée sur ce calque
+    commands_[id]->trigger();
+}
+
 void MainWindow::convertText(TextConversion conversion)
 {
     Session* s = idleSession();
-    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-    if (!l || !l->text || l->text->shape) return;
-    if (!l->text->box) {
-        if (conversion != TextConversion::Point) s->changeActiveText(toParagraphText, tr("Convertir en texte de paragraphe"));
+    if (!s) return;
+    bool paragraph = false;
+    const std::vector<int> layers = textsToConvert(conversion, &paragraph);
+    if (layers.empty()) return;
+    if (std::ranges::any_of(layers, [s](int i) { return (s->doc().layer(i).allLocks() & img::LockAll) != 0; })) {
+        statusBar()->showMessage(tr("Impossible de modifier le texte : le calque est verrouillé."), 5000);
         return;
     }
-    if (conversion == TextConversion::Paragraph) return;
-    // Le texte qui sort du cadre sera supprimé : la même question pour le menu et pour le raccourci.
+    if (paragraph) {
+        s->changeTexts(layers, toParagraphText, tr("Convertir en texte de paragraphe"));
+        return;
+    }
+    // Le texte qui sort d'un des cadres sera supprimé : la même question pour le menu et pour le raccourci.
     const QString skipKey = QStringLiteral("dialogs/pointTextOverflowSkip");
     bool remember = false;
-    if (hidesText(*l->text) && !QSettings().value(skipKey).toBool()) {
-        const auto text = l->text;
-        const uint64_t uid = l->uid;
+    if (!QSettings().value(skipKey).toBool() && std::ranges::any_of(layers, [s](int i) { return hidesText(*s->doc().layer(i).text); })) {
+        const auto texts = [&] {
+            std::vector<std::pair<uint64_t, std::shared_ptr<const img::TextContent>>> v;
+            for (const int i : layers)
+                if (i < s->doc().layerCount()) v.emplace_back(s->doc().layer(i).uid, s->doc().layer(i).text);
+            return v;
+        };
+        const auto before = texts();
         QMessageBox box(QMessageBox::Warning, tr("Convertir en texte de point"),
                         tr("Une partie du texte ne tient pas dans son cadre et sera supprimée si vous convertissez en texte de point. Continuer ?"),
                         QMessageBox::Ok | QMessageBox::Cancel, this);
@@ -5175,11 +5222,10 @@ void MainWindow::convertText(TextConversion conversion)
         auto* skip = new QCheckBox(tr("Ne plus afficher"));
         box.setCheckBox(skip);
         if (box.exec() != QMessageBox::Ok || idleSession() != s) return;
-        l = s->doc().activeLayer();
-        if (!l || l->uid != uid || l->text != text) return;
+        if (texts() != before || textsToConvert(conversion) != layers) return;
         remember = skip->isChecked();
     }
-    if (s->changeActiveText(toPointText, tr("Convertir en texte de point")) && remember) QSettings().setValue(skipKey, true);
+    if (s->changeTexts(layers, toPointText, tr("Convertir en texte de point")) && remember) QSettings().setValue(skipKey, true);
 }
 
 void MainWindow::releaseTextFromPath()
@@ -13572,18 +13618,24 @@ void MainWindow::updateActions()
         // Menu Texte : sur le calque de texte actif
         const img::TextContent* text = active ? active->text.get() : nullptr;
         commands_[QStringLiteral("layer.rasterize.type")]->setEnabled(text);
-        for (const char* id : {"type.rasterizeTypeLayer", "type.createWorkPath", "type.convertToShape"}) commands_[QLatin1String(id)]->setEnabled(text);
+        // Conversions : sur tous les calques de texte choisis, même si un calque de pixels est actif ; un tracé de travail
+        // ne vient que d'un seul (PhotoCraft #27881)
+        const size_t texts = textCommandLayers().size();
+        for (const char* id : {"type.rasterizeTypeLayer", "type.convertToShape"}) commands_[QLatin1String(id)]->setEnabled(texts > 0);
+        commands_[QStringLiteral("type.createWorkPath")]->setEnabled(texts == 1);
         // Sur un tracé ou dans une forme, il faut d'abord libérer le texte (PhotoCraft)
-        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(text && !text->box && !text->shape);
-        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(text && text->box && !text->shape);
-        commands_[QStringLiteral("type.togglePointParagraph")]->setEnabled(text && !text->shape);
+        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(!textsToConvert(TextConversion::Paragraph).empty());
+        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(!textsToConvert(TextConversion::Point).empty());
+        bool toParagraph = false;
+        const bool toggles = !textsToConvert(TextConversion::Toggle, &toParagraph).empty();
+        commands_[QStringLiteral("type.togglePointParagraph")]->setEnabled(toggles);
         commands_[QStringLiteral("type.detachFromPath")]->setEnabled(text && text->shape);
         {
-            // Sans calque de texte actif, l'entrée est grisée et garde son dernier libellé
-            if (text) convertToParagraph_ = !text->box;
+            // Sans texte à convertir, l'entrée est grisée et garde son dernier libellé
+            if (toggles) convertToParagraph_ = toParagraph;
             QAction* slot = commands_[QStringLiteral("type.convertTextShape")];
             slot->setText(convertToParagraph_ ? tr("Convertir en texte de paragraphe") : tr("Convertir en texte de point"));
-            slot->setEnabled(text && !text->shape);
+            slot->setEnabled(toggles);
         }
         commands_[QStringLiteral("type.warpText")]->setEnabled(text);
         // Polices manquantes : sans effet s'il n'y en a pas, mais jamais grisé (PhotoCraft)
@@ -15551,8 +15603,18 @@ std::vector<MainWindow::ContextItem> MainWindow::textContextItems(CanvasWidget* 
     if (active && active->text && active->text->shape) {
         onLayer("type.detachFromPath");
     } else {
-        if (mask || !box) onLayer("type.convertToParagraphText");
-        if (mask || box) onLayer("type.convertToPointText");
+        // Sur le seul texte modifié ; vide et neuf, il disparaît à la validation et la commande n'atteint aucun autre calque
+        const int edited = mask ? -1 : canvas->textEditContext().second;
+        const uint64_t uid = edited >= 0 ? canvas->session()->doc().layer(edited).uid : 0;
+        const auto convert = [&](const char* id) {
+            v.push_back({QString(), commands_[QLatin1String(id)]->text(), [this, canvas, id = QString::fromLatin1(id), uid] {
+                             canvas->commitText();
+                             runTextCommand(id, uid);
+                         },
+                         !mask});
+        };
+        if (mask || !box) convert("type.convertToParagraphText");
+        if (mask || box) convert("type.convertToPointText");
     }
     if (!mask) sep();
     onLayer("type.warpText");
@@ -15564,7 +15626,11 @@ std::vector<MainWindow::ContextItem> MainWindow::textLayerContextItems(CanvasWid
 {
     Session* s = canvas->session();
     const std::vector<int> chosen = s->doc().selectedLayers();
-    if (layer != s->doc().activeOrNone() && std::find(chosen.begin(), chosen.end(), layer) == chosen.end()) s->setActiveLayer(layer);
+    if (layer != s->doc().activeOrNone()) {
+        // L'un de plusieurs calques choisis : il devient actif et le choix reste
+        if (std::ranges::count(chosen, layer)) s->setLayerSelection(chosen, layer);
+        else s->setActiveLayer(layer);
+    }
     updateActions();
     std::vector<ContextItem> v;
     const auto cmd = [&](const char* id) { v.push_back({QLatin1String(id), QString()}); };
@@ -15574,9 +15640,13 @@ std::vector<MainWindow::ContextItem> MainWindow::textLayerContextItems(CanvasWid
     cmd("edit.checkSpelling");
     cmd("edit.findAndReplaceText");
     sep();
-    cmd("type.rasterizeTypeLayer");
-    cmd("type.createWorkPath");
-    cmd("type.convertToShape");
+    // Ces lignes ne visent que le calque cliqué, même s'il est l'un de plusieurs calques choisis (PhotoCraft #27881)
+    const auto here = [&, uid = s->doc().layer(layer).uid](const char* id) {
+        v.push_back({QLatin1String(id), QString(), [this, id = QString::fromLatin1(id), uid] { runTextCommand(id, uid); }});
+    };
+    here("type.rasterizeTypeLayer");
+    here("type.createWorkPath");
+    here("type.convertToShape");
     sep();
     cmd("type.orientation.horizontal");
     cmd("type.orientation.vertical");
@@ -15584,7 +15654,8 @@ std::vector<MainWindow::ContextItem> MainWindow::textLayerContextItems(CanvasWid
     textStyleItems(v, canvas, false);
     sep();
     const auto& text = *s->doc().layer(layer).text;
-    cmd(text.shape ? "type.detachFromPath" : text.box ? "type.convertToPointText" : "type.convertToParagraphText");
+    if (text.shape) cmd("type.detachFromPath");
+    else here(text.box ? "type.convertToPointText" : "type.convertToParagraphText");
     sep();
     cmd("type.warpText");
     sep();

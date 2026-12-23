@@ -357,6 +357,12 @@ private:
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     enum class TextConversion { Point, Paragraph, Toggle };
     void convertText(TextConversion conversion);
+    // Les calques que visent les commandes de conversion du menu Texte : les calques de texte choisis ou, depuis le menu
+    // du clic droit, le seul calque cliqué (PhotoCraft #27881)
+    std::vector<int> textCommandLayers() const;
+    // Ceux que cette conversion change ; paragraph : le sens (Inverser suit le calque actif, sinon le plus bas)
+    std::vector<int> textsToConvert(TextConversion conversion, bool* paragraph = nullptr) const;
+    void runTextCommand(const QString& id, uint64_t layer); // la commande sur ce seul calque ; rien s'il n'existe plus
     void releaseTextFromPath();
     void updateOpenTypeActions();
     void changeTextFeatures(const std::function<void(img::TextContent&)>& change); // OpenType : réglages et texte ciblé
@@ -593,6 +599,7 @@ private:
     void runPanelCommand(const PanelCommand& command);
     bool showCounts_ = true; // Affichage › Afficher › Comptage
     bool showNotes_ = true; // Affichage › Afficher › Annotations
+    uint64_t textCommandLayer_ = 0; // uid du calque visé par la commande du clic droit en cours
     bool convertToParagraph_ = true; // Texte › Convertir le texte de point et de paragraphe : dernier sens montré
     bool patternPreview_ = false; // Affichage › Aperçu du motif
     bool pixelArtPreview_ = false; // Affichage › Aperçu pixel art
