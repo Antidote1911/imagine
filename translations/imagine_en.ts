@@ -1195,6 +1195,18 @@
         <source>Cibler le masque vectoriel</source>
         <translation>Target the vector mask</translation>
     </message>
+    <message>
+        <source>Nouveau calque Motif</source>
+        <translation>New Pattern Layer</translation>
+    </message>
+    <message>
+        <source>Nouveau calque Couleur unie</source>
+        <translation>New Solid Color Layer</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de réglage</source>
+        <translation>Modify Adjustment Layer</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

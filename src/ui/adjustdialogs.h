@@ -191,6 +191,7 @@ public:
     }
     bool embedded() const { return embedded_; }
     void done(int r) override; // dans le panneau, Entrée et Échap ne ferment pas la boîte
+    static void recordAdjustment(const img::Document& doc, int layer); // étape du panneau Actions
     void flush(); // inscrit dans l'historique le réglage appliqué, s'il ne l'est pas encore
     // Le réglage que la boîte a mis sur le calque (encodé), pour savoir si le calque l'a toujours
     const std::vector<uint8_t>& applied() const { return applied_; }

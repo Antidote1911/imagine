@@ -6,6 +6,7 @@
 #include "curvepresets.h"
 #include "hdrpresets.h"
 #include "adjustmentpresets.h"
+#include "actionrecorder.h"
 #include "core/smartadjustment.h"
 #include "gradientpicker.h"
 #include "colorpicker.h"
@@ -108,6 +109,19 @@ void AdjustDialog::flush()
     if (img::encodeAdjustment(*guard_->doc().layer(i).adjustment) != applied_) return;
     committed_ = applied_;
     guard_->commit(label_);
+    recordAdjustment(guard_->doc(), i);
+}
+
+// L'étape « Modifier le calque de réglage », sur ce calque même s'il n'est plus l'actif ; des retouches qui se suivent n'en font
+// qu'une (PhotoCraft)
+void AdjustDialog::recordAdjustment(const img::Document& doc, int i)
+{
+    const recorder::Op op{.kind = recorder::Kind::SetAdjustment, .text = img::smartAdjustmentValue(*doc.layer(i).adjustment)};
+    const int active = doc.activeOrNone();
+    if (i == active) return recorder::add(op, recorder::Merge::Replace);
+    std::vector<recorder::Op> ops{recorder::layer(doc, i), op};
+    if (active >= 0) ops.push_back(recorder::layer(doc, active));
+    recorder::add(ops);
 }
 
 std::optional<std::array<float, 3>> AdjustDialog::sampleImage(QPoint p) const

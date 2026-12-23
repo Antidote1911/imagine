@@ -11558,26 +11558,27 @@ struct AdjustmentLayerKind {
     img::Adjustment::Kind kind;
     const char* name;
     bool (*run)(QWidget*, Session*);
+    const char* command; // sous layer.newAdjustmentLayer
 };
 const AdjustmentLayerKind kAdjustmentLayers[] = {
-    {img::Adjustment::Kind::BrightnessContrast, QT_TRANSLATE_NOOP("MainWindow", "Luminosité/Contraste"), runBrightnessContrast},
-    {img::Adjustment::Kind::Levels, QT_TRANSLATE_NOOP("MainWindow", "Niveaux"), runLevels},
-    {img::Adjustment::Kind::Curves, QT_TRANSLATE_NOOP("MainWindow", "Courbes"), runCurves},
-    {img::Adjustment::Kind::Exposure, QT_TRANSLATE_NOOP("MainWindow", "Exposition"), runExposure},
-    {img::Adjustment::Kind::ClarityDehaze, QT_TRANSLATE_NOOP("MainWindow", "Clarté et correction du voile"), runClarityDehaze},
-    {img::Adjustment::Kind::Grain, QT_TRANSLATE_NOOP("MainWindow", "Grain"), runGrain},
-    {img::Adjustment::Kind::Vibrance, QT_TRANSLATE_NOOP("MainWindow", "Couleur et vibrance"), runVibrance},
-    {img::Adjustment::Kind::HueSaturation, QT_TRANSLATE_NOOP("MainWindow", "Teinte/Saturation"), runHueSaturation},
-    {img::Adjustment::Kind::ColorBalance, QT_TRANSLATE_NOOP("MainWindow", "Balance des couleurs"), runColorBalance},
-    {img::Adjustment::Kind::BlackWhite, QT_TRANSLATE_NOOP("MainWindow", "Noir et blanc"), runBlackWhite},
-    {img::Adjustment::Kind::PhotoFilter, QT_TRANSLATE_NOOP("MainWindow", "Filtre photo"), runPhotoFilter},
-    {img::Adjustment::Kind::ChannelMixer, QT_TRANSLATE_NOOP("MainWindow", "Mélangeur de couches"), runChannelMixer},
-    {img::Adjustment::Kind::ColorLookup, QT_TRANSLATE_NOOP("MainWindow", "Correspondance de couleurs"), runColorLookup},
-    {img::Adjustment::Kind::Invert, QT_TRANSLATE_NOOP("MainWindow", "Négatif"), nullptr},
-    {img::Adjustment::Kind::Posterize, QT_TRANSLATE_NOOP("MainWindow", "Isohélie"), runPosterize},
-    {img::Adjustment::Kind::Threshold, QT_TRANSLATE_NOOP("MainWindow", "Seuil"), runThreshold},
-    {img::Adjustment::Kind::GradientMap, QT_TRANSLATE_NOOP("MainWindow", "Courbe de transfert de dégradé"), nullptr},
-    {img::Adjustment::Kind::SelectiveColor, QT_TRANSLATE_NOOP("MainWindow", "Correction sélective"), runSelectiveColor},
+    {img::Adjustment::Kind::BrightnessContrast, QT_TRANSLATE_NOOP("MainWindow", "Luminosité/Contraste"), runBrightnessContrast, "brightnessContrast"},
+    {img::Adjustment::Kind::Levels, QT_TRANSLATE_NOOP("MainWindow", "Niveaux"), runLevels, "levels"},
+    {img::Adjustment::Kind::Curves, QT_TRANSLATE_NOOP("MainWindow", "Courbes"), runCurves, "curves"},
+    {img::Adjustment::Kind::Exposure, QT_TRANSLATE_NOOP("MainWindow", "Exposition"), runExposure, "exposure"},
+    {img::Adjustment::Kind::ClarityDehaze, QT_TRANSLATE_NOOP("MainWindow", "Clarté et correction du voile"), runClarityDehaze, "clarityDehaze"},
+    {img::Adjustment::Kind::Grain, QT_TRANSLATE_NOOP("MainWindow", "Grain"), runGrain, "grain"},
+    {img::Adjustment::Kind::Vibrance, QT_TRANSLATE_NOOP("MainWindow", "Couleur et vibrance"), runVibrance, "vibrance"},
+    {img::Adjustment::Kind::HueSaturation, QT_TRANSLATE_NOOP("MainWindow", "Teinte/Saturation"), runHueSaturation, "hueSaturation"},
+    {img::Adjustment::Kind::ColorBalance, QT_TRANSLATE_NOOP("MainWindow", "Balance des couleurs"), runColorBalance, "colorBalance"},
+    {img::Adjustment::Kind::BlackWhite, QT_TRANSLATE_NOOP("MainWindow", "Noir et blanc"), runBlackWhite, "blackWhite"},
+    {img::Adjustment::Kind::PhotoFilter, QT_TRANSLATE_NOOP("MainWindow", "Filtre photo"), runPhotoFilter, "photoFilter"},
+    {img::Adjustment::Kind::ChannelMixer, QT_TRANSLATE_NOOP("MainWindow", "Mélangeur de couches"), runChannelMixer, "channelMixer"},
+    {img::Adjustment::Kind::ColorLookup, QT_TRANSLATE_NOOP("MainWindow", "Correspondance de couleurs"), runColorLookup, "colorLookup"},
+    {img::Adjustment::Kind::Invert, QT_TRANSLATE_NOOP("MainWindow", "Négatif"), nullptr, "invert"},
+    {img::Adjustment::Kind::Posterize, QT_TRANSLATE_NOOP("MainWindow", "Isohélie"), runPosterize, "posterize"},
+    {img::Adjustment::Kind::Threshold, QT_TRANSLATE_NOOP("MainWindow", "Seuil"), runThreshold, "threshold"},
+    {img::Adjustment::Kind::GradientMap, QT_TRANSLATE_NOOP("MainWindow", "Courbe de transfert de dégradé"), nullptr, "gradientMap"},
+    {img::Adjustment::Kind::SelectiveColor, QT_TRANSLATE_NOOP("MainWindow", "Correction sélective"), runSelectiveColor, "selectiveColor"},
 };
 // Premier nom libre « base n » parmi les calques du document
 QString nextLayerName(const img::Document& doc, const QString& base)
@@ -11596,7 +11597,7 @@ QString nextLayerName(const img::Document& doc, const QString& base)
 const AdjustmentLayerKind* adjustmentLayerKind(img::Adjustment::Kind kind)
 {
     // Lumière est créé par le Pinceau de réglage, sans entrée dans le menu Calque.
-    static const AdjustmentLayerKind light{img::Adjustment::Kind::Light, QT_TRANSLATE_NOOP("MainWindow", "Lumière"), runLight};
+    static const AdjustmentLayerKind light{img::Adjustment::Kind::Light, QT_TRANSLATE_NOOP("MainWindow", "Lumière"), runLight, "light"};
     if (kind == light.kind) return &light;
     for (const AdjustmentLayerKind& k : kAdjustmentLayers)
         if (k.kind == kind) return &k;
@@ -11833,6 +11834,8 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
     const int created = s->newAdjustmentLayer(adj, name, tr(k->name), mode, opacity, true, true);
     s->amendLayerColor(color);
     if (clip) s->amendClipping(created);
+    // Par un bouton : la commande du menu, avec ses réglages, sans nom (numéroté à la lecture)
+    recorder::command((std::string("layer.newAdjustmentLayer.") + k->command).c_str(), {img::smartAdjustmentValue(adj)});
     editAdjustmentLayer(created);
 }
 
@@ -11918,8 +11921,21 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
     const bool ok = kind == img::FillContent::Kind::Solid      ? runSolidColorFill(this, s, at, label)
                     : kind == img::FillContent::Kind::Gradient ? runGradientFill(this, s, at, label)
                                                                : runPatternFill(this, s, at, label);
-    if (!ok) s->revert(); // Annuler : pas de calque, comme dans Photoshop
-    else if (s->hasMask()) s->setEditingMask(true); // un dégradé aussi : les outils et les filtres visent son masque (PhotoCraft #3369)
+    if (!ok) {
+        s->revert(); // Annuler : pas de calque, comme dans Photoshop
+        return;
+    }
+    if (s->hasMask()) s->setEditingMask(true); // un dégradé aussi : les outils et les filtres visent son masque (PhotoCraft #3369)
+    // Une étape avec le contenu choisi dans la boîte, par le menu ou par le bouton du panneau Calques (PhotoCraft)
+    if (at < s->doc().layerCount() && s->doc().layer(at).fill) {
+        img::FillContent done = *s->doc().layer(at).fill;
+        if (const auto anchor = img::patternAnchor(s->doc().layer(at), s->doc().bounds())) {
+            done.patternX += static_cast<float>((*anchor)[0]);
+            done.patternY += static_cast<float>((*anchor)[1]);
+        }
+        recorder::instead({img::atn::newFillOp(ask ? name.toStdString() : std::string(), done, {static_cast<int>(mode), opacity, clip, color},
+                                               PatternLibrary::instance().find(done.patternName) != nullptr)});
+    }
 }
 
 void MainWindow::fadeDialog()
@@ -12443,14 +12459,30 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             content->color = {c.redF(), c.greenF(), c.blueF()};
         }
         if (!content) return false;
-        const bool gradient = content->kind == img::FillContent::Kind::Gradient;
-        const QString kind = gradient ? tr("Dégradé") : tr("Couleur unie");
+        const bool pattern = content->kind == img::FillContent::Kind::Pattern;
+        const QString kind = content->kind == img::FillContent::Kind::Gradient ? tr("Dégradé") : pattern ? tr("Motif") : tr("Couleur unie");
+        if (pattern && content->patternPixels.empty()) { // nommé : celui de la bibliothèque ; sans nom : le premier
+            const auto& groups = PatternLibrary::instance().groups();
+            const auto group = std::ranges::find_if(groups, [](const img::PatternGroup& g) { return !g.items.empty(); });
+            const img::Pattern* p = !content->patternName.empty() ? PatternLibrary::instance().find(content->patternName) : group != groups.end() ? &group->items.front() : nullptr;
+            if (!p) return false;
+            setFillPattern(*content, *p);
+        }
+        if (!content->inks.all().empty() && d.color.format.mode != img::ColorMode::Cmyk) content->inks = {};
         const std::string name = img::atn::parted(op.text).first;
         s->newContentLayer(
             [&](img::Layer& l) {
                 l.fill = std::make_shared<const img::FillContent>(*content);
                 l.clipped = op.v[2] != 0 && d.layerCount() > 1;
                 l.color = static_cast<uint8_t>(std::clamp(op.v[4], 0.0, 11.0));
+                if (!pattern) return;
+                // Placé dans le document, pas dans le cadre du masque
+                if (const auto anchor = img::patternAnchor(l, d.bounds())) {
+                    img::FillContent f = *l.fill;
+                    f.patternX -= static_cast<float>((*anchor)[0]);
+                    f.patternY -= static_cast<float>((*anchor)[1]);
+                    l.fill = std::make_shared<const img::FillContent>(std::move(f));
+                }
             },
             name.empty() ? nextLayerName(d, kind) : QString::fromStdString(name), kind, static_cast<img::BlendMode>(static_cast<int>(op.v[0])), qRound(op.v[1]), true, true);
         if (s->hasMask()) s->setEditingMask(true); // l'étape suivante, « Nuages » par exemple, vise le masque

@@ -1,5 +1,5 @@
 #include "actionspanel.h"
-
+#include "core/smartadjustment.h"
 #include "icons.h"
 #include "lensdialog.h"
 
@@ -774,7 +774,11 @@ void ActionsPanel::replaceCommand(const img::ActionStep& step)
 static bool mergeStep(img::ActionStep& last, const img::ActionStep& step, recorder::Merge merge)
 {
     const auto a = img::atn::ops(last.values), b = img::atn::ops(step.values);
-    if (last.command != step.command || a.size() != 1 || b.size() != 1 || a[0].kind != b[0].kind || a[0].text != b[0].text) return false;
+    if (last.command != step.command || a.size() != 1 || b.size() != 1 || a[0].kind != b[0].kind) return false;
+    // Le même calque de réglage : la valeur est dans le texte
+    const auto adjustment = [](const img::atn::Op& o) { return o.kind == recorder::Kind::SetAdjustment ? img::storedSmartAdjustment({o.text}) : std::nullopt; };
+    const auto was = adjustment(a[0]), now = adjustment(b[0]);
+    if (was && now ? was->kind != now->kind : a[0].text != b[0].text) return false;
     img::atn::Op op = b[0];
     if (merge == recorder::Merge::Replace) {
         if ((a[0].v[0] >= 0) != (op.v[0] >= 0) || (a[0].v[1] >= 0) != (op.v[1] >= 0)) return false;

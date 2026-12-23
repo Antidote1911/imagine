@@ -222,6 +222,8 @@ QString label(const Op& op)
     case Kind::PathTransform:
         if (static_cast<int>(op.v[5]) == Op::SymmetryAxes) return ActionsPanel::tr("Transformer la symétrie");
         return img::atn::parted(img::atn::parted(op.text).first).second.empty() ? ActionsPanel::tr("Transformer le tracé") : ActionsPanel::tr("Transformer les points");
+    case Kind::NewFill: return op.v[5] == 1 ? ActionsPanel::tr("Nouveau calque Dégradé") : op.v[5] == 2 ? ActionsPanel::tr("Nouveau calque Motif") : ActionsPanel::tr("Nouveau calque Couleur unie");
+    case Kind::SetAdjustment: return ActionsPanel::tr("Modifier le calque de réglage");
     case Kind::GradientEdit: return op.v[5] != 0 ? ActionsPanel::tr("Nouveau calque Dégradé") : ActionsPanel::tr("Modifier le remplissage en dégradé");
     case Kind::FilterVisible:
         if (op.v[0] < 0) return op.v[2] != 0 ? ActionsPanel::tr("Activer les filtres dynamiques") : ActionsPanel::tr("Désactiver les filtres dynamiques");
@@ -317,6 +319,9 @@ QStringList details(const Op& op)
         break;
     case Kind::EditPath:
         if (static_cast<int>(op.v[0]) == Op::SavedPath) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(img::atn::parted(op.text).first).first));
+        break;
+    case Kind::NewFill:
+        if (const std::string name = img::atn::parted(op.text).first; !name.empty()) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(name));
         break;
     case Kind::GradientPreset: out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::EditFill:

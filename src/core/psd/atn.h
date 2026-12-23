@@ -89,7 +89,7 @@ struct Op {
         NewChannel,       // text : nom ; v[0] : 1 zones sélectionnées ; v[1..3] couleur ; v[4] opacité en %
         DeleteLayer,      // text : nom
         NewLayer,         // text : nom ; v[0] mode, v[1] opacité, v[2] écrêté, v[3] couleur neutre, v[4] couleur d'étiquette
-        NewFill,          // comme NewLayer, v[5] : 1 dégradé ; text : nom, puis le descripteur du contenu (joined, base 64)
+        NewFill,          // comme NewLayer, v[5] : 1 dégradé, 2 motif ; text : nom, puis le descripteur du contenu (joined, base 64), ou « i: » et encodeFill
         NewDocument,      // text : nom ; v[0], v[1] : taille ; v[2] résolution ; v[3] fond (« w », « b », « t ») ; v[4] : Unit
         Guide,            // v[0] : 1 vertical ; v[1] position ; v[2] : Unit
         GuideLayout,      // v[0], v[1] : colonnes et gouttière ; v[2], v[3] : rangées ; v[4] : 1 remplace ; v[5] : Unit
@@ -203,6 +203,8 @@ std::optional<Op> editFillOp(const FillContent& before, std::array<int, 2> from,
 // Un calque de remplissage de couleur unie (Op::NewFill) ; nom vide : numéroté ; sans couleur : celle de premier plan
 struct LayerOptions;
 Op newColorFillOp(const std::string& name, const std::optional<std::array<float, 3>>& rgb, const LayerOptions& options);
+// Le même avec son contenu, un motif placé dans le document ; library : ce motif est dans la bibliothèque, son nom suffit
+Op newFillOp(const std::string& name, const FillContent& content, const LayerOptions& options, bool library);
 std::optional<FillContent> editedColor(const Op& o, std::shared_ptr<const CmykSpace> cmyk); // couleur, et encres exactes
 struct NewText {
     TextContent text;       // tailles en points, matrice à poser

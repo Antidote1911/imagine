@@ -1152,6 +1152,20 @@ Mapped transformStep(const Descriptor& d)
 // Un texte de point, d'un seul style, dont tous les réglages ont un équivalent (voir newText)
 bool readableText(const Descriptor& t);
 
+// Un calque de remplissage de motif ; ses pixels sont ceux de la bibliothèque
+std::optional<FillContent> namedPattern(const Descriptor& d)
+{
+    const Descriptor* p = d.obj("Ptrn");
+    FillContent f{.kind = FillContent::Kind::Pattern};
+    f.patternName = p ? p->text("Nm  ").value_or("") : std::string(); // les bibliothèques d'Imagine nomment leurs motifs, sans identifiant
+    const double scale = num(d, "Scl ", 100), angle = num(d, "Angl", 0);
+    if ((d.get("Ptrn") && f.patternName.empty()) || !(scale >= 1 && scale <= 1000) || !(std::abs(angle) <= 180)) return std::nullopt;
+    f.scale = static_cast<float>(scale / 100);
+    f.patternAngle = static_cast<float>(angle);
+    f.align = d.flag("Algn", true);
+    return f;
+}
+
 // Un calque de réglage ; with : son objet AdjL
 Mapped adjustmentLayerStep(const Descriptor& with)
 {
@@ -1270,6 +1284,11 @@ Mapped makeStep(const Descriptor& d)
         const auto options = optionsOf(*with);
         const Descriptor* type = with->obj("Type");
         if (!options || !type) return {};
+        if (type->classId == "patternLayer") { // le motif, l'échelle, l'angle et le lien ; un motif sans nom ni identifiant : rien (PhotoCraft)
+            if (!only(*type, {"Ptrn", "Scl ", "Angl", "Algn"}) || !namedPattern(*type)) return {};
+            return playable({.kind = Op::Kind::NewFill, .v = {double(options->mode), double(options->opacity), double(options->clip), 0, double(options->color), 2},
+                             .text = joined(with->text("Nm  ").value_or(""), packed(*type))});
+        }
         const bool gradient = type->classId == "gradientLayer";
         if (gradient ? !plainGradient(*type) || !only(*type, {"Grad", "Angl", "Type", "Scl ", "Rvrs", "Dthr", "Algn", "Ofst", "gradientsInterpolationMethod"})
                      : type->classId != "solidColorLayer" || !only(*type, {"Clr "}) || !fillFromDesc("SoCo", *type, Context{}))
@@ -3455,7 +3474,13 @@ std::optional<LayerStyle> style(const Op& o)
 
 std::optional<FillContent> fill(const Op& o)
 {
-    const auto d = unpacked(parted(o.text).second);
+    const std::string content = parted(o.text).second;
+    if (content.starts_with(kOwnStyle)) { // enregistré dans Imagine
+        const auto raw = base64Decode(std::string_view(content).substr(kOwnStyle.size()));
+        return raw ? decodeFill(raw->data(), raw->size()) : std::nullopt;
+    }
+    const auto d = unpacked(content);
+    if (d && o.v[5] == 2) return namedPattern(*d);
     if (!d || (o.v[5] != 0 && !plainGradient(*d))) return std::nullopt;
     return fillFromDesc(o.v[5] != 0 ? "GdFl" : "SoCo", *d, Context{});
 }
@@ -3494,6 +3519,48 @@ Op newColorFillOp(const std::string& name, const std::optional<std::array<float,
         content = packed(d);
     }
     return {.kind = Op::Kind::NewFill, .v = {double(options.mode), double(options.opacity), double(options.clip), 0, double(options.color), 0}, .text = joined(name, content)};
+}
+
+Op newFillOp(const std::string& name, const FillContent& content, const LayerOptions& options, bool library)
+{
+    using K = FillContent::Kind;
+    Op o{.kind = Op::Kind::NewFill, .v = {double(options.mode), double(options.opacity), double(options.clip), 0, double(options.color), double(content.kind == K::Gradient ? 1 : content.kind == K::Pattern ? 2 : 0)}};
+    if (content.kind == K::Pattern) {
+        if (library && !content.patternName.empty() && content.patternX == 0 && content.patternY == 0) {
+            Descriptor d("patternLayer");
+            d.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", Value::str(content.patternName)))));
+            d.with("Scl ", Value::unit("#Prc", std::round(double(content.scale) * 1e6) / 1e4)).with("Angl", Value::unit("#Ang", content.patternAngle)).with("Algn", Value::boolean(content.align));
+            o.text = joined(name, packed(d));
+            return o;
+        }
+    } else {
+        // Le descripteur de Photoshop s'il redonne le même contenu ; des encres exactes n'y tiennent pas
+        Context none;
+        Descriptor d = fillToDesc(content, none).second;
+        d.classId = content.kind == K::Gradient ? "gradientLayer" : "solidColorLayer";
+        o.text = joined(name, packed(d));
+        const auto near = [](double a, double b) { return std::abs(a - b) < 1e-3; };
+        const auto colors = [&](const std::array<float, 3>& a, const std::array<float, 3>& b) { return near(a[0], b[0]) && near(a[1], b[1]) && near(a[2], b[2]); };
+        const auto middles = [&](const std::vector<float>& a, const std::vector<float>& b) {
+            for (size_t i = 0; i < std::max(a.size(), b.size()); ++i)
+                if (!near(i < a.size() ? a[i] : .5f, i < b.size() ? b[i] : .5f)) return false;
+            return true;
+        };
+        const auto back = content.inks.all().empty() ? fill(o) : std::nullopt;
+        if (back && back->kind == content.kind &&
+            (content.kind == K::Solid
+                 ? colors(back->color, content.color)
+                 : back->style == content.style && back->reverse == content.reverse && back->dither == content.dither && back->align == content.align && back->method == content.method &&
+                       near(back->angle, content.angle) && near(back->scale, content.scale) && near(back->smoothness, content.smoothness) && near(back->offsetX, content.offsetX) &&
+                       near(back->offsetY, content.offsetY) && near(validGradientRatio(back->aspectRatio), validGradientRatio(content.aspectRatio)) &&
+                       std::ranges::equal(back->stops, content.stops, [&](const auto& a, const auto& b) { return near(a.first, b.first) && colors(a.second, b.second); }) &&
+                       (content.opacity.empty() ? std::ranges::all_of(back->opacity, [&](const auto& a) { return near(a.second, 1); })
+                                                : std::ranges::equal(back->opacity, content.opacity, [&](const auto& a, const auto& b) { return near(a.first, b.first) && near(a.second, b.second); })) &&
+                       middles(back->midpoints, content.midpoints) && middles(back->opacityMidpoints, content.opacityMidpoints)))
+            return o;
+    }
+    o.text = joined(name, std::string(kOwnStyle) + base64Encode(encodeFill(content)));
+    return o;
 }
 
 std::optional<FillContent> editedColor(const Op& o, std::shared_ptr<const CmykSpace> cmyk)

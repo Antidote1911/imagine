@@ -37617,6 +37617,87 @@ private slots:
         QVERIFY(held && std::abs((*held)[2] - .75f) < 1e-4f && std::abs((*held)[3] - .1f) < 1e-4f);
     }
 
+    // Un calque de remplissage ou de réglage créé par le bouton du panneau Calques, puis retouché dans Propriétés, s'enregistre
+    void newLayerButtonActions()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(80, 60, true);
+        Session* s = canvas->session();
+        const img::Document& d = s->doc();
+        auto* panel = w.findChild<ActionsPanel*>();
+        auto* layers = w.findChild<LayersPanel*>();
+        auto* properties = w.findChild<PropertiesPanel*>();
+        QVERIFY(panel && layers && properties);
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+        });
+        QMenu* menu = nullptr;
+        for (auto* b : layers->findChildren<QToolButton*>())
+            if (b->menu() && b->menu()->actions().size() > 15 && b->menu()->actions().front()->text() == QStringLiteral("Couleur unie…")) menu = b->menu();
+        QVERIFY(menu);
+        const auto item = [&](const char* text) {
+            for (QAction* a : menu->actions())
+                if (a->text() == QLatin1String(text) || a->text() == QString::fromUtf8(text)) return a;
+            return static_cast<QAction*>(nullptr);
+        };
+        panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Calques"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        const auto make = [&](const char* text, const std::function<void(QDialog*)>& act, bool ok = true) {
+            QTimer::singleShot(0, &w, [&, act, ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                act(dlg);
+                ok ? dlg->accept() : dlg->reject();
+            });
+            QAction* a = item(text);
+            if (a) a->trigger();
+            return a != nullptr;
+        };
+        QVERIFY(make("Couleur unie…", [](QDialog*) {}, false)); // annulé : ni calque, ni étape
+        QCOMPARE(d.layerCount(), 1);
+        QVERIFY(make("Couleur unie…", [](QDialog* dlg) { static_cast<ColorPickerDialog*>(dlg)->setColor(QColor(10, 200, 30)); }));
+        QVERIFY(make("Dégradé…", [](QDialog*) {}));
+        QVERIFY(make("Motif…", [](QDialog* dlg) { dlg->findChild<QSpinBox*>(QStringLiteral("scale"))->setValue(150); }));
+        QVERIFY(make("Seuil…", [](QDialog*) {}));
+        QCOMPARE(d.layerCount(), 5);
+        // Deux retouches de suite : une étape, la dernière valeur
+        for (const int level : {90, 60}) {
+            img::Adjustment a = *d.layer(4).adjustment;
+            a.threshold = level;
+            s->setLayerAdjustment(4, a);
+            s->commit(QStringLiteral("Seuil"));
+            AdjustDialog::recordAdjustment(d, 4);
+        }
+        panel->stop();
+        const auto steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(5));
+        using Kind = img::atn::Op::Kind;
+        for (const int i : {0, 1, 2}) {
+            const auto ops = img::atn::ops(steps[size_t(i)].values);
+            QVERIFY(ops.size() == 1 && ops[0].kind == Kind::NewFill && ops[0].v[5] == i && ops[0].text.find("i:") == std::string::npos);
+        }
+        QCOMPARE(QString::fromStdString(steps[2].label), QStringLiteral("Nouveau calque Motif"));
+        QCOMPARE(QString::fromStdString(steps[3].command), QStringLiteral("layer.newAdjustmentLayer.threshold"));
+        QCOMPARE(img::atn::ops(steps[4].values).at(0).kind, Kind::SetAdjustment);
+        // Rejouée sans boîte dans un autre document
+        std::vector<img::Layer> made;
+        for (int i = 1; i < 5; ++i) made.push_back(d.layer(i));
+        CanvasWidget* other = w.newDocument(80, 60, true);
+        const img::Document& e = other->session()->doc();
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(e.layerCount(), 5);
+        for (int i = 0; i < 4; ++i) QCOMPARE(e.layer(i + 1).name, made[size_t(i)].name);
+        for (const int c : {0, 1, 2}) QVERIFY(std::abs(e.layer(1).fill->color[size_t(c)] - made[0].fill->color[size_t(c)]) < 1e-3f);
+        QCOMPARE(e.layer(2).fill->stops.size(), made[1].fill->stops.size());
+        QVERIFY(e.layer(3).fill->patternPixels == made[2].fill->patternPixels && e.layer(3).fill->scale == 1.5f);
+        QCOMPARE(e.layer(4).adjustment->threshold, 60);
+    }
+
     // Déformation, marionnette et perspective : validées pendant l'enregistrement, une étape chacune, qui refait les mêmes pixels
     void warpActions()
     {

@@ -953,6 +953,7 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
         session_->setLayerAdjustment(i, def);
         session_->commit(tr("Modifier le calque %1").arg(title)); // l'historique refait les commandes
+        AdjustDialog::recordAdjustment(session_->doc(), i);
     });
     eyeButton_ = button("adjustVisible", "eye", tr("Activer/Désactiver la visibilité du calque"));
     connect(eyeButton_, &QToolButton::clicked, this, [this] {

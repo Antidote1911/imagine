@@ -20044,6 +20044,51 @@ static void testActionsAtn()
             CHECK(!kept(other));
         }
         {
+            // Un nouveau calque de remplissage : le descripteur de Photoshop s'il dit tout le contenu, sinon celui d'Imagine
+            const auto kept = [](const Op& from) {
+                ActionStep step;
+                step.command = kActionPhotoshopStep;
+                step.values = {atn::value(from)};
+                ActionSet set;
+                set.name = "E";
+                set.actions.emplace_back();
+                set.actions[0].name = "A";
+                set.actions[0].steps = {step};
+                atn::Report out, in;
+                const auto back = atn::read(atn::write({set}, out), in);
+                return out.own.empty() && back.size() == 1 && back[0].actions[0].steps[0].values == step.values;
+            };
+            const atn::LayerOptions o{static_cast<int>(BlendMode::Multiply), 40, true, 3};
+            FillContent f;
+            f.color = {.2f, .4f, .6f};
+            Op op = atn::newFillOp("Bleu", f, o, false);
+            CHECK(kept(op) && op.v == (std::array<double, 6>{double(BlendMode::Multiply), 40, 1, 0, 3, 0}));
+            CHECK(atn::fill(op) && std::abs(atn::fill(op)->color[1] - .4f) < 1e-3f);
+            f.color = f.inks.add(f.color, {.1f, .2f, .3f, .4f});
+            op = atn::newFillOp("", f, {}, false);
+            CHECK(!kept(op) && atn::fill(op) && atn::fill(op)->inks.find(atn::fill(op)->color));
+            f = {.kind = FillContent::Kind::Gradient};
+            f.stops = {{0.f, {1, 0, 0}}, {1.f, {0, 0, 1}}};
+            f.opacity = {{0.f, 1.f}, {1.f, 0.f}};
+            f.angle = 30;
+            f.style = GradientType::Radial;
+            op = atn::newFillOp("", f, {}, false);
+            CHECK(kept(op) && atn::fill(op) && atn::fill(op)->style == GradientType::Radial && atn::fill(op)->opacity.size() == 2);
+            f = {.kind = FillContent::Kind::Pattern};
+            f.patternName = "Briques";
+            f.patternWidth = f.patternHeight = 1;
+            f.patternPixels = {1, 2, 3, 255};
+            f.scale = 1.5f;
+            f.patternAngle = 20;
+            f.align = false;
+            op = atn::newFillOp("Mur", f, {}, true);
+            const auto wall = atn::fill(op);
+            CHECK(kept(op) && op.v[5] == 2 && wall && wall->patternName == "Briques" && wall->scale == 1.5f && wall->patternAngle == 20 && !wall->align && wall->patternPixels.empty());
+            f.patternX = 4; // une phase reste à Imagine, comme un motif absent des bibliothèques
+            for (const auto& own : {atn::newFillOp("Mur", f, {}, true), atn::newFillOp("Mur", FillContent(f), {}, false)})
+                CHECK(!kept(own) && atn::fill(own) && atn::fill(own)->patternPixels == f.patternPixels && atn::fill(own)->patternX == 4);
+        }
+        {
             // Couleur unie et Motif ouverts par la vignette : « set contentLayer », relu tel quel (PhotoCraft layer.fill.pattern.set)
             const auto kept = [](const Op& from) {
                 ActionStep step;
