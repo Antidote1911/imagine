@@ -882,6 +882,40 @@ private slots:
         QCOMPARE(s->history().count(), states + 1);
         QCOMPARE(int(s->doc().selection().at(290, 210)), 255);
 
+        // Ctrl-clic : son point ferme le tracé (PhotoCraft #18112) ; avec un seul sommet, il l'abandonne (#21652)
+        w.command(QStringLiteral("view.snap"))->trigger();
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, at(x, y)); };
+        const auto step = [&] { return s->history().label(s->history().index()); };
+        click(10, 10);
+        click(110, 10);
+        click(110, 110, Qt::ControlModifier);
+        QCOMPARE(s->history().count(), states + 2);
+        QCOMPARE(int(s->doc().selection().at(100, 50)), 255);
+        QCOMPARE(int(s->doc().selection().at(20, 100)), 0);
+        // Ajouter à la sélection : rien n'est enregistré, la sélection reste
+        click(10, 200, Qt::ShiftModifier);
+        click(60, 200, Qt::ControlModifier);
+        QCOMPARE(s->history().count(), states + 2);
+        QCOMPARE(int(s->doc().selection().at(100, 50)), 255);
+        QTest::keyClick(canvas, Qt::Key_Return); // plus de tracé ouvert
+        QCOMPARE(s->history().count(), states + 2);
+        // Nouvelle sélection : une étape Désélectionner
+        click(10, 200);
+        click(60, 200, Qt::ControlModifier);
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(s->history().count(), states + 3);
+        QCOMPARE(step(), QStringLiteral("Désélectionner"));
+        // Sans sélection : rien
+        click(10, 200);
+        click(60, 200, Qt::ControlModifier);
+        QCOMPARE(s->history().count(), states + 3);
+        click(60, 200, Qt::ControlModifier | Qt::AltModifier); // le premier appui ne pose aucun point
+        click(110, 200);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(s->history().count(), states + 3);
+        s->undo();
+        w.command(QStringLiteral("view.snap"))->trigger();
+
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
         if (!shots.isEmpty()) {
             QTest::qWait(100);

@@ -5343,11 +5343,21 @@ void CanvasWidget::finishLasso()
 }
 
 // Lasso polygonal : chaque clic pose un sommet ; un clic sur le premier point, un double-clic ou Entrée
-// ferment le polygone ; Échap l'abandonne ; Retour arrière retire le dernier sommet.
+// ferment le polygone, un Ctrl-clic aussi en y ajoutant son point ; Échap l'abandonne ; Retour arrière retire le dernier sommet.
 void CanvasWidget::polygonClick(QPointF pos, Qt::KeyboardModifiers mods)
 {
-    polygonTool_ = Tool::PolygonLasso;
     const QPointF docPos = toDoc(pos);
+    // Ctrl-clic : son point ferme le tracé, qui demande au moins deux sommets avant lui (PhotoCraft #18112) ; avec un
+    // seul, il l'abandonne et désélectionne comme un tracé sans surface (#21652). Au premier appui, il ne pose rien
+    const bool ends = mods & Qt::ControlModifier;
+    if (ends && !polygon_) return;
+    polygonTool_ = Tool::PolygonLasso;
+    if (ends && path_.size() < 2) {
+        const bool replaces = dragOp_ == img::Mask::Op::Replace;
+        cancelPolygon();
+        if (replaces) dropSelection();
+        return;
+    }
     if (!polygon_) {
         polygon_ = true;
         dragOp_ = opFor(mods);
@@ -5359,6 +5369,7 @@ void CanvasWidget::polygonClick(QPointF pos, Qt::KeyboardModifiers mods)
         path_.push_back(docPos);
     }
     currentDoc_ = docPos;
+    if (ends) closePolygon();
     update();
 }
 
