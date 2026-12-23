@@ -2807,7 +2807,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.removeWarpSplit"), {[this] { splitWarp(int(img::WarpSplit::Remove)); }}},
         {QStringLiteral("edit.transform.again"), {[this] {
              CanvasWidget* c = currentCanvas();
-             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canPaint(c->session())) && !c->repeatTransform(*tools_.lastTransform))
+             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canTransform(c->session())) && !c->repeatTransform(*tools_.lastTransform))
                  statusBar()->showMessage(tr("Rien à transformer : le calque ou la sélection est vide."), 5000);
          }}},
         {QStringLiteral("image.canvasSize"), {[this] { canvasSizeDialog(); }}},
@@ -7453,6 +7453,34 @@ bool MainWindow::canPaint(Session* s)
         return false;
     }
     return true;
+}
+
+// Une transformation peut commencer : PhotoCraft la refuse avant d'ouvrir sa boîte. Elle ne peint pas, donc un texte reste
+// un texte et le verrou des pixels ne compte que pour les pixels sélectionnés (#28136)
+bool MainWindow::canTransform(Session* s)
+{
+    if (s->alphaTarget() >= 0) return true;
+    const auto refuse = [this](const QString& why, const img::Layer& l) {
+        QMessageBox::information(this, tr("Imagine"), why.arg(QString::fromStdString(l.name)));
+        return false;
+    };
+    if (const std::vector<int> many = s->transformMembers(); !many.empty()) {
+        for (int k : many) // un seul verrouillé l'empêche
+            if (s->transformLocked(k)) return refuse(tr("Impossible de transformer : le calque « %1 » est verrouillé."), s->doc().layer(k));
+        return true;
+    }
+    const img::Layer* layer = s->doc().activeLayer();
+    const bool mask = s->maskTransformTarget();
+    // Un calque de forme se transforme par son tracé ; un groupe vide n'a rien à transformer
+    if (layer && !mask && !layer->shape && !layer->hasPixels())
+        return refuse(layer->group ? tr("Impossible : le calque cible « %1 » est un groupe.") : tr("Impossible : le calque cible « %1 » n'a pas de pixels."), *layer);
+    if (!layer || (!layer->shape && !layer->smart && !s->doc().shown(s->doc().active()))) {
+        statusBar()->showMessage(tr("Le calque actif est masqué : impossible de le modifier."), 5000);
+        return false;
+    }
+    if (!(mask ? s->maskTransformLocked() : s->transformLocked(s->doc().active()))) return true;
+    return refuse(layer->allLocks() & (img::LockPosition | img::LockAll) ? tr("Impossible de transformer : la position du calque « %1 » est verrouillée.")
+                                                                        : tr("Impossible : les pixels du calque « %1 » sont verrouillés."), *layer);
 }
 
 // Composants de tracé dans le presse-papiers
@@ -13221,15 +13249,11 @@ void MainWindow::startTransform(int mode)
         return;
     }
     if (!convertVideoForTransform()) return;
-    // Un groupe ou plusieurs calques : tous leurs calques se transforment ; un verrouillé l'empêche
+    // Un groupe ou plusieurs calques : tous leurs calques se transforment
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
         // La Déformation ne prend qu'un calque (PhotoCraft #18500, #25371) : la commande est grisée, le raccourci ne fait rien
         if (mode == int(CanvasWidget::TransformMode::Warp)) return;
-        for (int k : many)
-            if (const img::Layer& l = c->session()->doc().layer(k); l.allLocks() & (img::LockPosition | img::LockAll | img::LockPixels)) {
-                QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : le calque « %1 » est verrouillé.").arg(QString::fromStdString(l.name)));
-                return;
-            }
+        if (!canTransform(c->session())) return;
         if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))
             QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : les calques sont vides."));
         return;
@@ -13238,15 +13262,7 @@ void MainWindow::startTransform(int mode)
         statusBar()->showMessage(tr("Cette commande n'est pas disponible : le calque visé est masqué."), 5000);
         return;
     }
-    // Un calque de forme se transforme par son tracé
-    const img::Layer* active = c->session()->doc().activeLayer();
-    const bool freeMask = c->session()->maskTransformTarget() && !c->session()->maskTransformLocked(); // délié, il ignore les verrous du calque
-    if (!c->isTransforming() && !(active && (active->shape || active->smart)) && !canPaint(c->session())) return;
-    // Le verrou de position de l'utilisateur ; l'arrière-plan, lui, devient un calque à la validation
-    if (const img::Layer* l = c->session()->doc().activeLayer(); !c->isTransforming() && l && !freeMask && (l->allLocks() & (img::LockPosition | img::LockAll))) {
-        QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : la position du calque « %1 » est verrouillée.").arg(QString::fromStdString(l->name)));
-        return;
-    }
+    if (!c->isTransforming() && !canTransform(c->session())) return;
     if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : le calque ou la zone sélectionnée est vide."));
 }
@@ -14275,21 +14291,23 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
                                "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
-    // Objet dynamique seul, masqué (PhotoCraft #25418) ou à la position verrouillée (#25417) : Édition › Transformation est
-    // grisé ; masqué, la Transformation manuelle aussi. Une couche alpha, le masque rapide et le masque délié se
-    // transforment à sa place
-    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && layer && layer->smart && !many && s->alphaTarget() < 0 && !s->inQuickMask() &&
-                                           (s->maskTransformTarget() ? s->maskTransformLocked() : !layer->visible || layer->positionLocked()))
+    // Objet dynamique seul et masqué (PhotoCraft #25418), ou verrous qui retiennent l'objet ou les pixels sélectionnés
+    // (#25417, #28136) : la Transformation manuelle et Édition › Transformation sont grisées. Une couche alpha, le masque
+    // rapide et le masque délié se transforment à leur place ; À nouveau reprend sur le calque même
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && layer && s->alphaTarget() < 0 && !s->inQuickMask()) {
+        const bool hidden = layer->smart && !many && !s->maskTransformTarget() && !layer->visible, locked = s->transformGreyed(), again = s->transformGreyed(false);
         for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
                                "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit",
                                "edit.transform.again", "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw",
                                "edit.transform.flipHorizontal", "edit.transform.flipVertical"}) {
             const std::string_view sid(id);
-            const bool free = sid == "edit.freeTransform", turns = sid.starts_with("edit.transform.rotate") || sid.starts_with("edit.transform.flip");
-            if ((free && layer->visible) || (pathTarget && (!turns || sid == "edit.transform.rotate") && sid != "edit.transform.again")) continue;
-            commands_[QLatin1String(id)]->setEnabled(false);
+            const bool repeats = sid == "edit.transform.again";
+            const bool turns = sid != "edit.transform.rotate" && (sid.starts_with("edit.transform.rotate") || sid.starts_with("edit.transform.flip"));
+            // Le tracé visé se transforme seul, malgré les verrous ; masqué, l'objet garde ses rotations et symétries grisées
+            if (repeats ? hidden || again : pathTarget ? hidden && turns : hidden || locked) commands_[QLatin1String(id)]->setEnabled(false);
         }
+    }
     // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp());

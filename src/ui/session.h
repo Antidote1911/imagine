@@ -1203,6 +1203,12 @@ public:
     bool maskTransformTarget() const;
     // Un masque lié est refusé comme son calque quand la position de celui-ci est verrouillée ; un masque délié jamais
     bool maskTransformLocked() const;
+    // Les verrous du calque, les siens et ceux de ses groupes, refusent sa transformation (PhotoCraft locks_refuse, #28136) ;
+    // whole : il bouge en entier malgré la sélection
+    bool transformLocked(int layer, bool whole = false) const;
+    // Édition › Transformation est grisé par un verrou plutôt que refusé par une alerte : un objet dynamique seul, ou un
+    // calque de pixels limité par la sélection, même parmi d'autres ; ownMask : le masque visé suit sa propre règle
+    bool transformGreyed(bool ownMask = true) const;
     // Les calques et groupes qu'une transformation emporte : les choisis et ceux qui leur sont liés (PhotoCraft box_targets)
     std::vector<int> transformBlocks() const;
     // Le cadre de la boîte : la sélection qui limite les pixels ou le masque, sinon leur contenu (PhotoCraft #5297)

@@ -4722,7 +4722,7 @@ void Session::turnLayer(img::Turn turn)
         img::Rect frame;
         for (int i : many) {
             const img::Layer& l = doc_.layer(i);
-            if (positionLockedByUser(l) || l.pixelsLocked()) return;
+            if (transformLocked(i)) return;
             frame = frame.united(img::layerFrame(l));
         }
         if (frame.empty()) return;
@@ -4738,7 +4738,7 @@ void Session::turnLayer(img::Turn turn)
     }
     img::Layer* layer = doc_.activeLayer();
     const bool mask = maskTransformTarget();
-    if (!layer || (!limited && (mask ? maskTransformLocked() : layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()))) return;
+    if (!layer || (!limited && (mask ? maskTransformLocked() : layer->group || transformLocked(doc_.active())))) return;
     if (mask || limited || (doc_.hasSelection() && !editingMask() && layer->hasPixels() && !layer->text && !layer->shape && !layer->adjustment)) {
         // Avec une sélection, seuls les pixels sélectionnés tournent, autour du centre de leur cadre (Photoshop) ;
         // la sélection les suit ; de plusieurs calques aussi (PhotoCraft)
@@ -5175,7 +5175,7 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
         return true;
     }
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()) return false;
+    if (!layer || layer->group) return false;
     const double cx = doc_.width() / 2.0, cy = doc_.height() / 2.0;
     const double sn = std::sin(rot * M_PI / 180), cs = std::cos(rot * M_PI / 180);
     const img::Affine m{cs, sn, -sn, cs, cx - (cs * cx - sn * cy), cy - (sn * cx + cs * cy)};
@@ -5188,6 +5188,7 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
         for (int y = b.y; y < b.bottom() && plain; ++y)
             for (int x = b.x; x < b.right() && plain; ++x) plain = doc_.selection().at(x, y) == 255;
     }
+    if (transformLocked(doc_.active(), plain)) return false;
     const QRect old = toQRect(layer->bounds());
     if (plain) {
         unlockBackground(*layer);
@@ -5428,6 +5429,34 @@ bool Session::maskTransformLocked() const
     return maskTransformTarget() && doc_.activeLayer()->mask->linked && positionLockedByUser(*doc_.activeLayer());
 }
 
+bool Session::transformLocked(int layer, bool whole) const
+{
+    // Un calque de pixels qu'une sélection limite garde sa place et change ses pixels : leur verrou l'arrête, pas celui de la
+    // position. Tout le reste bouge en entier, et c'est l'inverse ; un tracé lié bouge en entier dans tous les cas.
+    const img::Layer& l = doc_.layer(layer);
+    bool part = !whole && doc_.hasSelection() && l.hasPixels() && !l.text && !l.shape && !l.smart;
+    if (part) {
+        const std::vector<int> blocks = transformBlocks(); // ce qu'un groupe emporte bouge en entier
+        part = std::ranges::find(blocks, layer) != blocks.end();
+    }
+    const int locks = l.allLocks();
+    return (locks & img::LockAll) || (part && (locks & img::LockPixels)) || ((!part || (l.vmask && l.vmask->linked)) && (locks & img::LockPosition));
+}
+
+bool Session::transformGreyed(bool ownMask) const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l || floating_) return false;
+    const bool selected = doc_.hasSelection(), lone = ownMask && maskTransformTarget();
+    if (const std::vector<int> blocks = transformBlocks(); !lone && blocks.size() > 1)
+        return selected && std::ranges::any_of(blocks, [this](int i) {
+                   const img::Layer& b = doc_.layer(i);
+                   return b.hasPixels() && !b.text && !b.smart && transformLocked(i);
+               });
+    if (!l->smart && !(selected && l->hasPixels() && !l->text)) return false; // les autres gardent leur alerte
+    return lone ? maskTransformLocked() : transformLocked(doc_.active());
+}
+
 QRect Session::floatingBox() const
 {
     // Plusieurs calques : beginTransformMany a déjà compté la sélection
@@ -5471,7 +5500,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank)
     img::Layer* layer = doc_.activeLayer();
     const bool mask = maskTransformTarget();
     // Un masque délié se déplace sans son calque, donc malgré ses verrous ; lié, il en garde la place (#22382)
-    if (!layer || floating_ || (mask ? maskTransformLocked() : layer->group || positionLockedByUser(*layer) || layer->pixelsLocked())) return false;
+    if (!layer || floating_ || (mask ? maskTransformLocked() : layer->group || transformLocked(doc_.active(), whole))) return false;
     Floating f;
     f.layer = doc_.active();
     f.original = *layer;
@@ -5633,12 +5662,12 @@ void Session::vacate(img::Layer& l, const Floating& f) const
 
 bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bool blank)
 {
-    // Un calque verrouillé empêche la transformation, comme dans Photoshop
+    // Un seul calque que ses verrous retiennent empêche la transformation, comme dans Photoshop
     Floating f;
     img::Rect frame;
     for (int i : members) {
         const img::Layer& l = doc_.layer(i);
-        if (positionLockedByUser(l) || l.pixelsLocked()) return false;
+        if (transformLocked(i, whole)) return false;
         if (whole || !limitedBySelection(i)) {
             f.parts.emplace_back();
             frame = frame.united(img::layerFrame(l));

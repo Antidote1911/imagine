@@ -24805,7 +24805,165 @@ private slots:
         QVERIFY(!on("edit.transform.flipHorizontal") && !on("edit.transform.scale") && !on("edit.freeTransform"));
         s->doc().activeLayer()->visible = true;
         s->setLayerLocks(s->doc().active(), img::LockPosition);
-        QVERIFY(!on("edit.transform.flipHorizontal") && !on("edit.transform.rotate90Cw") && on("edit.freeTransform"));
+        QVERIFY(!on("edit.transform.flipHorizontal") && !on("edit.transform.rotate90Cw") && !on("edit.freeTransform"));
+    }
+
+    // Verrous et transformation (PhotoCraft #28136) : une sélection sur un calque de pixels ne craint que le verrou de ses
+    // pixels, le reste ne craint que celui de la position ; les menus sont grisés par la même règle
+    void transformLocksAndSelection()
+    {
+        MainWindow w;
+        CanvasWidget* c = w.newDocument(100, 100, true);
+        Session* s = c->session();
+        img::Document& d = s->doc();
+        s->addLayer();
+        const int a = d.active();
+        d.layer(a).pixels.fillRect({30, 30, 20, 20}, {255, 0, 0, 255});
+        d.layer(a).pixels.fillRect({30, 30, 20, 5}, {0, 0, 255, 255});
+        s->notifyPixels(QRect(0, 0, 100, 100));
+        s->commit(QStringLiteral("Carré"));
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        constexpr const char* ids[] = {"edit.freeTransform", "edit.transform.warp", "edit.transform.scale", "edit.transform.distort", "edit.transform.flipHorizontal"};
+        const auto all = [&](bool want) { return std::ranges::all_of(ids, [&](const char* id) { return on(id) == want; }); };
+        // Ouvre la boîte et dit si elle s'est ouverte ; une alerte est fermée et retenue
+        QString alert;
+        const auto opens = [&](const char* id) {
+            alert.clear();
+            QTimer closer;
+            closer.setInterval(20);
+            connect(&closer, &QTimer::timeout, &closer, [&alert] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    alert = box->text();
+                    box->accept();
+                }
+            });
+            closer.start();
+            w.command(QLatin1String(id))->trigger();
+            const bool open = c->isTransforming();
+            c->cancelTransform();
+            return open;
+        };
+        const auto flips = [&] { // la symétrie change les pixels et garde les verrous
+            const auto state = [&] { return s->history().stateId(s->history().index()); }; // l'indice plafonne à 50 états
+            const auto before = state();
+            const uint8_t locks = d.activeLayer()->locks;
+            s->turnLayer(img::Turn::FlipVertical);
+            const bool done = state() != before;
+            if (done) {
+                if (d.activeLayer()->locks != locks) return false;
+                s->undo();
+                emit s->layersChanged();
+            }
+            return done;
+        };
+        const auto select = [&](bool yes) {
+            if (!yes) return s->deselect();
+            s->selectMask(img::Mask::rect(100, 100, {30, 30, 10, 20}), QStringLiteral("Sélection"));
+        };
+        struct Case { bool selection; uint8_t locks; bool runs; };
+        for (const auto& [selection, locks, runs] : {Case{true, img::LockPosition, true}, Case{true, img::LockTransparency, true}, Case{true, img::LockPixels, false},
+                                                      Case{true, img::LockAll, false}, Case{false, img::LockPosition, false}, Case{false, img::LockPixels, true},
+                                                      Case{false, img::LockAll, false}}) {
+            s->setLayerLocks(a, 0);
+            select(selection);
+            s->setLayerLocks(a, locks);
+            QCOMPARE(s->transformLocked(a), !runs);
+            QVERIFY(all(!selection || runs)); // sans sélection, l'alerte le dit
+            QCOMPARE(flips(), runs);
+            QCOMPARE(opens("edit.freeTransform"), runs);
+            QCOMPARE(alert.isEmpty(), runs || selection);
+            QCOMPARE(opens("edit.transform.warp"), runs);
+        }
+        // Une déformation de la sélection se valide sur un calque à la position verrouillée, en un état, et le verrou reste
+        s->setLayerLocks(a, 0);
+        select(true);
+        s->setLayerLocks(a, img::LockPosition);
+        const int step = s->history().index();
+        w.command(QStringLiteral("edit.transform.warp"))->trigger();
+        QVERIFY(c->isTransforming() && w.tools().transform.warp);
+        w.tools().transform.warp->style = img::WarpStyle::Arc;
+        w.tools().transform.warp->bend = 50;
+        c->commitTransform();
+        QCOMPARE(s->history().index(), step + 1);
+        QCOMPARE(int(d.layer(a).locks), int(img::LockPosition));
+        s->undo();
+        // Un masque vectoriel lié bouge en entier : la position le retient aussi ; délié, non
+        s->setLayerLocks(a, 0);
+        select(true);
+        d.layer(a).vmask = img::VectorMask{};
+        for (const bool linked : {true, false}) {
+            d.layer(a).vmask->linked = linked;
+            s->setLayerLocks(a, img::LockPosition);
+            QCOMPARE(s->transformLocked(a), linked);
+            s->setLayerLocks(a, img::LockPixels);
+            QVERIFY(s->transformLocked(a));
+        }
+        d.layer(a).vmask.reset();
+        // À nouveau suit la même règle
+        s->setLayerLocks(a, 0);
+        select(true);
+        QVERIFY(c->beginTransform());
+        w.tools().transform.x += 10;
+        c->commitTransform();
+        QVERIFY(on("edit.transform.again"));
+        s->setLayerLocks(a, img::LockPosition);
+        QVERIFY(on("edit.transform.again"));
+        s->setLayerLocks(a, img::LockPixels);
+        QVERIFY(!on("edit.transform.again"));
+        s->deselect();
+        QVERIFY(on("edit.transform.again"));
+        s->setLayerLocks(a, 0);
+        d.layer(a).pixels.fillRect({30, 30, 20, 20}, {255, 0, 0, 255}); // sous la sélection, de nouveau des pixels
+        d.layer(a).pixels.fillRect({30, 30, 20, 5}, {0, 0, 255, 255});
+        // Un masque visé : lié, la position le retient ; délié, rien ; À nouveau reste réglé sur le calque
+        s->setLayerLocks(a, 0);
+        s->addMask(Session::MaskKind::RevealAll);
+        for (const bool linked : {true, false})
+            for (const uint8_t lock : {img::LockPosition, img::LockPixels, img::LockAll}) {
+                select(true);
+                s->setMaskLinked(linked);
+                s->setEditingMask(true);
+                s->setLayerLocks(a, lock);
+                QVERIFY(s->maskTransformTarget());
+                const bool runs = !linked || lock == img::LockPixels;
+                QVERIFY2(all(runs), qPrintable(QStringLiteral("masque lié %1, verrou %2").arg(linked).arg(lock)));
+                QCOMPARE(on("edit.transform.again"), lock == img::LockPosition);
+                QCOMPARE(opens("edit.freeTransform"), runs);
+            }
+        s->setLayerLocks(a, 0);
+        s->setEditingMask(false);
+        s->deleteMask();
+        // Plusieurs calques choisis, ou liés : un seul calque aux pixels verrouillés suffit avec une sélection
+        s->duplicateLayer();
+        const int b = d.active();
+        QVERIFY(b != a);
+        for (const bool linked : {false, true}) {
+            d.layer(a).link = d.layer(b).link = linked ? 7 : 0;
+            s->setActiveLayer(b);
+            d.setLayerSelected(a, !linked);
+            for (const auto& [selection, locks, runs] : {Case{true, img::LockPixels, false}, Case{true, img::LockPosition, true}, Case{false, img::LockPixels, true}}) {
+                select(selection);
+                s->setLayerLocks(a, locks);
+                QCOMPARE(s->transformBlocks().size(), size_t(2));
+                for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.distort", "edit.transform.flipHorizontal"}) QCOMPARE(on(id), runs);
+                const bool opened = opens("edit.freeTransform");
+                QVERIFY2(opened == runs, qPrintable(QStringLiteral("liés %1, sélection %2, verrou %3 : %4").arg(linked).arg(selection).arg(locks).arg(alert)));
+                QCOMPARE(flips(), runs);
+            }
+        }
+        d.layer(a).link = d.layer(b).link = 0;
+        // Dans un groupe transformé, tout bouge en entier : la sélection ne libère pas la position
+        s->setLayerLocks(a, 0);
+        s->setActiveLayer(b);
+        s->groupSelected(QStringLiteral("Groupe"));
+        QVERIFY(d.activeLayer()->group);
+        const int group = d.active();
+        d.layer(group - 1).locks = img::LockPosition;
+        select(true);
+        QVERIFY(s->transformLocked(group - 1));
+        QVERIFY(!opens("edit.freeTransform") && alert.contains(QStringLiteral("verrouillé")));
+        d.layer(group - 1).locks = img::LockPixels;
+        QVERIFY(!s->transformLocked(group - 1) && opens("edit.freeTransform"));
     }
 
     void arrangeShapePresets()

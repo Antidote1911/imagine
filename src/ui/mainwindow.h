@@ -586,6 +586,7 @@ private:
     void transformStateChanged();
     void fillWith(const QColor& color);
     bool canPaint(Session* s);
+    bool canTransform(Session* s); // sinon, dit pourquoi
     // Fichiers récents (Fichier › Ouvrir les fichiers récents)
     void addRecent(const QString& path);
     void storeRecent(const QStringList& paths, const QString& opened = {});
