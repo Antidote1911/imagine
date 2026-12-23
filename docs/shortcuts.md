@@ -73,6 +73,8 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Shift, Alt while dragging (selection) | square or circle, from the center |
 | Enter, Esc, Backspace (Polygonal or Magnetic Lasso) | Close, cancel, remove the last point |
 | Alt-click, Alt-drag, Alt+Enter (Magnetic Lasso) | Place a straight segment, draw freehand, close with a straight line |
+| Alt + drag (Polygonal Lasso), Alt (Lasso) | Draw freehand, draw straight segments |
+| Ctrl+Alt + drag (tools that borrow Move) | Move a copy |
 | [ or ], Shift+[ or Shift+] (Magnetic Lasso) | Change the width by one pixel, set the width to 1 or 256 pixels |
 | Alt, Shift-click (Selection Brush) | Switch between adding and subtracting for one stroke, draw a straight line from the previous endpoint |
 | Esc, Enter (Selection Brush) | Finish the stroke at the current point, focus the opacity field between strokes |

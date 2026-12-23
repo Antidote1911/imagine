@@ -73,6 +73,8 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Maj, Alt pendant le tracé (sélection) | carré ou cercle, à partir du centre |
 | Entrée, Échap, Retour arrière (Lasso polygonal ou magnétique) | Fermer, abandonner, retirer le dernier point |
 | Alt + clic, Alt + glisser, Alt + Entrée (Lasso magnétique) | Poser un segment droit, tracer à main levée, fermer en ligne droite |
+| Alt + glisser (Lasso polygonal), Alt (Lasso) | Tracer à main levée, tracer des segments droits |
+| Ctrl + Alt + glisser (outils qui empruntent Déplacement) | Déplacer une copie |
 | [ ou ], Maj + [ ou Maj + ] (Lasso magnétique) | Modifier la largeur d'un pixel, passer à 1 ou 256 pixels |
 | Alt, Maj + clic (Pinceau de sélection) | Inverser le mode pour un trait, tracer une ligne droite depuis la fin du trait précédent |
 | Échap, Entrée (Pinceau de sélection) | Terminer le trait au point atteint, sélectionner le champ Opacité entre deux traits |

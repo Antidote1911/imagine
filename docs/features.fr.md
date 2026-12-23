@@ -619,7 +619,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   avec son contenu ; Calque › Nouveau › Plan de travail…, d'après un groupe ou d'après des calques
 - Outil Image (`K`) : tracer un cadre (rectangle, ellipse, triangle, polygone, forme personnalisée, avec contour) ;
   tracé sur un calque, il en fait son image découpée par la forme ; glisser dans un cadre déplace son image ;
-  Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre
+  Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre (un texte donne un cadre à la forme de ses lettres)
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
 - Avec l’outil Image, saisissez le bord du cadre pour le déplacer et tirez une de ses huit poignées pour
   le redimensionner. **Maj** sur un coin garde les proportions et **Alt** fixe le centre. L’image reste en place.
@@ -663,6 +663,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
   pinceau et la gomme respectent la sélection
 - Lasso polygonal : un clic à 3 px du premier point le ferme. Ctrl + clic ferme le tracé avec le point cliqué. Avec un seul sommet, il annule et désélectionne.
+- Lasso et Lasso polygonal : Alt passe de la main levée aux segments droits, et inversement. Espace déplace le tracé en
+  cours ; un clic droit ou Retour arrière retire le dernier point.
 - Outils de sélection : glisser à l'intérieur de la sélection ou les flèches déplacent son contour ; la barre d'espace pendant le tracé déplace la forme ; Alt au relâchement du lasso passe aux segments droits
 - Sélection › Transformer la sélection. Le contour animé suit les poignées, même en perspective ou en déformation. Les pixels restent visibles sans voile de couleur. Pour masquer le contour, décochez Affichage › Afficher › Contours de la sélection.
 - Le Lasso magnétique (`L`) suit les bords de l'image. Augmentez la fréquence pour rapprocher les points
@@ -679,6 +681,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sélection › Sujet et les boutons « Sélectionner le sujet » trouvent l'objet le plus saillant par la méthode de
   PhotoCraft (GrabCut et saillance). Pour Sujet et Sélection d'objet, le contour est affiné à la résolution de l'image.
   Calque › Masquer tous les objets utilise les objets trouvés comme masque de fusion.
+- Supprimer l’arrière-plan (barre des tâches contextuelle et Propriétés) trouve le sujet du calque et cache le reste avec
+  un masque de fusion. Le calcul se fait sur votre ordinateur, sans modèle externe.
 - Le Pinceau de sélection (`L`) affiche la sélection pendant le tracé. La roue dentée donne le choix entre
   13 couleurs de superposition. En mode Ajouter, tracez une boucle puis relâchez pour sélectionner son intérieur.
   Alt inverse le mode pour un trait. Maj + clic trace une ligne droite depuis la fin du trait précédent.
@@ -1506,10 +1510,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Choisissez parmi 17 outils de peinture et de retouche, chacun avec ses propres réglages.
   « Simuler la pression » fait varier la pression de zéro aux extrémités à son maximum au milieu de chaque sous-tracé.
   Une seule annulation retire tous les contours de l’opération.
+- Avec la **Plume**, appuyez sur le dernier point pour retirer sa tangente de sortie, ou faites glisser pour en tirer
+  une nouvelle. Alt règle la tangente du point précédent.
 - Avec la **Plume de courbure**, faites glisser un point pour ajuster la courbe. Maintenez Ctrl
   pour déplacer le point sans recalculer les tangentes voisines. Un double-clic sur un point
   le transforme en sommet ou en point lisse. Cliquez sur un segment d’un tracé terminé pour
-  y ajouter un point et faites-le glisser dans le même geste.
+  y ajouter un point et faites-le glisser dans le même geste. Cliquez sur le bout d’un tracé ouvert pour le choisir,
+  puis cliquez de nouveau pour le continuer.
 - Avec la **Plume libre**, ouvrez la roue dentée et réglez **Ajustement de courbe**.
   Une petite valeur suit les détails du geste. Une valeur plus élevée atténue les irrégularités.
   Les sommets marqués et les changements de direction guident le placement des points.
@@ -1765,6 +1772,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
     l’alpha garde ses 8 bits. BC1 applique un seuil de 50 %, BC2 conserve 16 niveaux et BC3
     compresse l’opacité par blocs. BC4 (gris) et BC5 (rouge et vert) ignorent l’alpha. Les mipmaps
     pondèrent les couleurs par l’opacité pour éviter les liserés.
+- Une copie en PSD, en PSB ou en TIFF à calques peut laisser les couches alpha ; en PSD et PSB, elle peut aussi être
+  aplatie. Les tons directs restent.
+- Enregistrer demande avant de remplacer un fichier qu’une autre application a modifié depuis son ouverture ou son
+  dernier enregistrement.
 - Imagine estime la qualité d'un JPEG à l'ouverture. Si vous laissez le curseur à sa position initiale,
   Imagine réutilise cette valeur sans l'arrondir au cran affiché. Le document `.imagine` la conserve même
   si vous déplacez ou remplacez le JPEG d'origine.

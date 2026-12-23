@@ -562,7 +562,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Artboard…, Artboard from Group and Artboard from Layers…
 - Frame tool (`K`): draw a frame (rectangle, ellipse, triangle, polygon, custom shape, with a stroke); drawn over a
   layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image; Layer ›
-  New › Frame from Layers… and Convert to Frame
+  New › Frame from Layers… and Convert to Frame (a text layer gives a frame shaped like its letters)
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
 - With the Frame tool, drag the border to move the frame or one of its eight handles to resize it.
   Hold **Shift** on a corner to keep the aspect ratio or **Alt** to keep the center fixed. The image stays in place.
@@ -604,6 +604,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
 - Polygonal Lasso: a click within 3 px of the first point closes the outline. Ctrl + click closes the outline with the clicked point. With a single vertex, it cancels and deselects.
+- Lasso and Polygonal Lasso: hold Alt to switch between freehand and straight segments. Space moves the outline while
+  drawing; right-click or Backspace removes the last point.
 - Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
 - Select › Transform Selection. The animated outline follows the handles, including during perspective changes and warps. The image stays visible without a color overlay. To hide the outline, turn off View › Show › Selection Edges.
 - The Magnetic Lasso (`L`) follows image edges. Increase Frequency to place more fastening points, or click
@@ -620,6 +622,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select › Subject and the Select Subject buttons find the most salient object using PhotoCraft's GrabCut and saliency
   method. Both Subject and Object Selection refine the edges at full image resolution. Layer › Mask All Objects turns
   the detected objects into a layer mask.
+- Remove Background (Contextual Task Bar and Properties) finds the subject of the layer and hides the rest with a layer
+  mask. It runs on your computer, without an external model.
 - The Selection Brush (`L`) shows the selection as you paint. Choose one of 13 overlay colors from the gear
   menu. In Add mode, draw a loop and release to select its interior. Alt switches between adding and subtracting
   for one stroke. Shift-click draws a straight line from the end of the last stroke.
@@ -1376,10 +1380,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In the Paths panel, the stroke button uses the Brush. Alt-click to open Stroke Path and choose from 17 painting
   and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
   midpoint of each subpath and reduces it back to zero at the end. Undo removes all the strokes in one step.
+- With the **Pen**, press the last anchor to remove its outgoing handle, or drag from it to pull a new one. Hold Alt to
+  adjust the previous anchor's handle.
 - With the **Curvature Pen**, drag an anchor to reshape the curve. Hold Ctrl to move it
   without recalculating the neighbouring handles. Double-click an anchor to switch between
   a corner and a smooth point. Click a segment of a finished path to add an anchor and drag
-  it into place in the same gesture.
+  it into place in the same gesture. Click the end of an open path to select it, then click again to
+  continue the path.
 - With the **Freeform Pen**, open the gear menu and adjust **Curve Fit**. A lower value
   follows small details in your stroke. A higher value smooths out minor deviations.
   Sharp corners and changes of direction guide anchor placement.
@@ -1609,6 +1616,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
     the image over white before applying that channel. Uncompressed DDS stores 8-bit alpha. BC1
     uses a 50% threshold, BC2 keeps 16 levels, and BC3 compresses opacity in blocks. BC4 (grayscale)
     and BC5 (red and green) discard alpha. Mipmaps weight colors by opacity to prevent fringes.
+- Save a Copy to PSD, PSB or a layered TIFF can leave out the alpha channels; PSD and PSB copies can also be flattened.
+  Spot channels stay.
+- Save asks before replacing a file that another application changed after you opened or saved it.
 - Imagine estimates JPEG quality when you open the image. Leave the slider at its initial position to reuse
   that estimate without rounding it to the displayed step. The `.imagine` document keeps the value even
   if you move or replace the original JPEG.

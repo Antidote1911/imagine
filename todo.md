@@ -1101,8 +1101,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
       et calque d'image, Pinceau de réglage. Il manque encore celle
-      du calque détouré (Supprimer l'arrière-plan manque) ; les pastilles Fond et Contour de
-      la barre des formes ne prennent qu'une couleur unie (pas de dégradé ni de motif, comme le panneau Propriétés) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
+      du calque détouré ; les pastilles Fond et Contour de
+      la barre des formes ne prennent qu'une couleur unie (pas de dégradé ni de motif, comme le panneau Propriétés) ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
       pour l'écran
 
@@ -6078,8 +6078,7 @@ la 0.37.0.
   85 → 19 et 413 → 61 ms (32 fils, machine calme).
 - Barre d’options : largeur et hauteur des sélections et des tranches, échelle du motif, trop étroites pour leurs plus
   grandes valeurs. L’essai `shownValuesFit` parcourt la barre de chaque outil et chaque panneau.
-- Écarts qui restent : gestes de la Plume non portés (rétracter la tangente du dernier point, tangente du point précédent) ;
-  segment à main levée du Lasso polygonal ; reprise d’un tracé par la Plume de courbure.
+- Gestes de la Plume, segment à main levée et Plume de courbure : portés en série 201.
 - Non essayés : vrai écran, forte densité, stylet. `craft-libs` lu à une révision plus ancienne que celle de PhotoCraft.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (756 essais, séries 196 et 197 ensemble). Vérification
   mémoire passée avec les séries 195 à 197, sans défaut signalé ; un essai dépendait d’un voisin, corrigé.
@@ -6115,8 +6114,7 @@ la 0.37.0.
 - Actions : groupe rejoué au-dessous ; « Supprimer un groupe et son contenu » gardé dans un `.atn` (clé `deleteContained`,
   non vérifiée dans Photoshop).
 - Image d’après un seul plan de travail reste grisé : PhotoCraft laisse la commande active, mais elle échoue.
-- Écarts qui restent : L et H ne font rien quand la sélection ne touche pas le calque (PhotoCraft déplace le contour seul) ;
-  curseurs du Masque rapide inactif, copie Ctrl + Alt et ciseaux de Ctrl sur une sélection.
+- L et H sans calque touché, curseurs du Masque rapide, copie Ctrl + Alt et ciseaux : portés en série 201.
 - Non essayés : vrai écran, forte densité, stylet, `.atn` ouvert dans Photoshop.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (765 essais). Vérification mémoire passée ; elle a signalé
   un seul défaut, dans une fenêtre détruite sans avoir été fermée, corrigé en série 199.
@@ -6142,7 +6140,6 @@ la 0.37.0.
   (#21860), sur l’Arrière-plan seul (#11101), ni sur un calque masqué ou verrouillé (#25466). Essai
   `transformBoxIsTheSelection`.
 - Une fenêtre détruite sans avoir été fermée se cache d’abord (signalé par UBSan). Essai `windowDestroyedWhileShown`.
-- Écart qui reste : cadre d’un texte d’après son rectangle.
 - Non essayés : vrai écran, forte densité, Windows, `.atn` de Photoshop avec une copie dans un dossier.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (776 essais). Vérification mémoire passée, sans défaut.
 
@@ -6163,7 +6160,29 @@ la 0.37.0.
 - Une graine de filtre imposée le reste après chaque filtre : l’essai `filters` tirait la sienne au hasard et échouait de
   temps en temps sur Soufflerie.
 - Non essayés : vrai écran, Windows.
-- Contrôle : @CONTROLE@
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (785 essais, séries 200 et 201 ensemble).
+
+**Série 201.** Gestes de la Plume et des lassos, curseurs, enregistrement, Supprimer l’arrière-plan.
+
+- Plume : le dernier point rétracte ou retire sa tangente, Alt saisit celle du point précédent (#10726, #12893). La Plume de
+  courbure reprend un tracé ouvert ; un tracé neuf se ferme dès deux points, un tracé repris à partir de trois (la série 198
+  en demandait trois partout). Essais `penLastPointAndPreviousHandle`, `curvaturePenResumesOpenPath`, `closingDistances`.
+- Lassos : main levée avec Alt dans le Lasso polygonal (#20371), segments droits avec Alt dans le Lasso, sommet posé au
+  relâchement (#18111), opération fixée au premier appui (#18115), ligne de deux points sans sélection (#18113). Essais
+  `lassoFreehandAndStraight`, `testOutlineDraft`.
+- Curseurs : flèche simple en Masque rapide inactif, copie Ctrl + Alt, ciseaux de Ctrl (#19882, #20372, #18121). Essai
+  `moveStandInCursors`.
+- L et H de Propriétés changent le contour seul quand la sélection ne touche pas le calque (#19629).
+- Convertir en cadre part du contour des lettres.
+- Supprimer l’arrière-plan : sujet masqué sans modèle externe, calques verrouillés compris (#19672, #23448). Essai
+  `removeBackground`.
+- Enregistrer une copie : Calques et Couches alpha (#19865), dans une petite boîte propre à Imagine ; PhotoCraft n’en fait que
+  des paramètres de commande. Enregistrer et Tout enregistrer demandent avant de remplacer un fichier modifié ailleurs
+  (#6596). Essais `copyWithoutLayersOrAlpha`, `saveAsksWhenChangedOnDisk`.
+- Écarts qui restent : barre des tâches après un détourage ; copie sans calques ou sans couches alpha absente des `.atn` ;
+  Ctrl + Alt + glisser règle la pointe avec les outils à pointe, au lieu de copier. `craft-libs` lu à `49a8278`.
+- Non essayés : vrai écran, stylet, boîtes de fichiers du bureau, qualité du détourage sur des photos.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (785 essais, séries 200 et 201 ensemble).
 
 ### PSD et PSB, ce qui reste
 
