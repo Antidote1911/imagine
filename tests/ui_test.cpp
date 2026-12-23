@@ -3993,6 +3993,89 @@ private slots:
         QCOMPARE(back.width(), 8);
     }
 
+    // PhotoCraft #22746 : un PSD ne garde pas les objets dynamiques emboîtés sur plus de 8 niveaux (l'enregistrement
+    // n'est qu'une copie, et Enregistrer demande où écrire), et un document dont le fichier a été remplacé par
+    // l'enregistrement d'un autre, copie ou non, n'est plus ce fichier
+    void savesThatCannotKeepEverything()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QTemporaryDir dir;
+        MainWindow w;
+        w.resize(1150, 740);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(24, 16, false);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({2, 2, 10, 8}, {200, 0, 0, 255});
+        for (int k = 0; k < 8; ++k) QVERIFY(img::convertToSmartObject(s->doc()));
+        s->commit(QStringLiteral("Convertir en objet dynamique"));
+        const QString psd = dir.filePath(QStringLiteral("emboîtés.psd"));
+        QVERIFY(w.writeFile(canvas, psd));
+        QCOMPARE(s->path(), psd);
+        QVERIFY(!s->isModified());
+        const auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray kept = bytes(psd);
+        // Un niveau de plus : le PSD écrirait le plus profond comme des pixels
+        QVERIFY(img::convertToSmartObject(s->doc()));
+        s->commit(QStringLiteral("Convertir en objet dynamique"));
+        QVERIFY(w.writeFile(canvas, dir.filePath(QStringLiteral("copie.psd"))));
+        QCOMPARE(s->path(), psd);
+        QVERIFY(s->isModified());
+        QVERIFY2(w.statusBar()->currentMessage().contains(QStringLiteral("comme des pixels")), qPrintable(w.statusBar()->currentMessage()));
+        // Enregistrer ne remplace pas son fichier par moins que le document : il dit ce qui s'y perdrait et propose le
+        // format d'Imagine ; annuler laisse le fichier tel quel
+        QString proposed;
+        QTimer::singleShot(0, &w, [&] {
+            auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            QVERIFY(picker);
+            if (auto* edit = picker->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))) proposed = edit->text();
+            picker->reject();
+        });
+        w.command(QStringLiteral("file.save"))->trigger();
+        QVERIFY2(proposed.endsWith(QStringLiteral("emboîtés.imagine")), qPrintable(proposed));
+        QVERIFY2(w.statusBar()->currentMessage().contains(QStringLiteral("8 niveaux")), qPrintable(w.statusBar()->currentMessage()));
+        QCOMPARE(bytes(psd), kept);
+        QVERIFY(s->isModified());
+        const QString native = dir.filePath(QStringLiteral("emboîtés.imagine"));
+        QVERIFY(w.writeFile(canvas, native));
+        QCOMPARE(s->path(), native);
+        QVERIFY(!s->isModified());
+
+        // L'accueil revient au document déjà ouvert pour son fichier…
+        QImage photo(9, 9, QImage::Format_RGB32);
+        photo.fill(Qt::blue);
+        const QString png = dir.filePath(QStringLiteral("photo.png"));
+        QVERIFY(photo.save(png));
+        QVERIFY(w.openFile(png));
+        Session* first = w.currentSession();
+        auto* home = w.findChild<HomeScreen*>();
+        auto* area = w.findChild<DocumentArea*>();
+        QVERIFY(home && area && first->doc().width() == 9 && !first->fileReplaced());
+        CanvasWidget* other = w.newDocument(5, 5, false);
+        const int count = area->count();
+        w.command(QStringLiteral("window.home"))->trigger();
+        QVERIFY(home->isVisible());
+        emit home->openRecent(png);
+        QCOMPARE(area->count(), count);
+        QCOMPARE(w.currentSession(), first);
+        // … sauf si un autre document vient d'être enregistré par-dessus, même en copie : le fichier est relu
+        QVERIFY(w.writeFile(other, png, true));
+        QVERIFY(first->fileReplaced() && first->isModified() && first->path() == png);
+        w.command(QStringLiteral("window.home"))->trigger();
+        QVERIFY(home->isVisible());
+        emit home->openRecent(png);
+        QCOMPARE(area->count(), count + 1);
+        QVERIFY(w.currentSession() != first && w.currentSession() != other->session());
+        QCOMPARE(w.currentSession()->doc().width(), 5);
+        // Enregistré de nouveau, le premier document est ce fichier
+        first->markSaved(png);
+        QVERIFY(!first->fileReplaced());
+    }
+
     void fileAndHistoryCommands()
     {
         MainWindow w;
@@ -5852,6 +5935,99 @@ private slots:
         QCOMPARE(d.layer(0).pixels.pixel(16, 20), (img::Rgba8{110, 125, 140, 255}));
         if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
             w.grab().save(dir + "/calques-photo.png");
+    }
+
+    // Calque Clarté et correction du voile (PhotoCraft #22746) : le bouton du panneau Réglages, les deux curseurs du
+    // panneau Propriétés et les niveaux mesurés sur Photoshop (clarity_dehaze_layer.rs)
+    void clarityDehazeLayer()
+    {
+        MainWindow w;
+        w.resize(1350, 840);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(320, 40, true)->session();
+        auto& d = s->doc();
+        // Une bande blanche, la couleur du voile, à côté d'un aplat de 128
+        d.layer(0).pixels.fillRect(d.bounds(), {128, 128, 128, 255});
+        d.layer(0).pixels.fillRect({0, 0, 64, 40}, {255, 255, 255, 255});
+        s->notifyPixels(QRect(0, 0, 320, 40));
+        s->commit("Photo");
+        const QImage original = s->render();
+        QAction* command = w.command("layer.newAdjustmentLayer.clarityDehaze");
+        QVERIFY(command && command->isEnabled() && command->text().startsWith(QStringLiteral("Clarté et correction du voile")));
+        auto* button = w.panel("adjustments")->findChild<QToolButton*>(QStringLiteral("adjust-%1").arg(int(img::Adjustment::Kind::ClarityDehaze)));
+        QVERIFY(button && button->isEnabled());
+        QTimer::singleShot(0, &w, [] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+        });
+        button->click();
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(QString::fromStdString(d.layer(1).name), QStringLiteral("Clarté et correction du voile 1"));
+        QVERIFY(d.layer(1).adjustment && d.layer(1).adjustment->kind == img::Adjustment::Kind::ClarityDehaze);
+        QCOMPARE(d.layer(1).adjustment->clarity, 0.f);
+        QCOMPARE(d.layer(1).adjustment->dehaze, 0.f);
+        QCOMPARE(s->render(), original); // un calque neuf ne change rien
+        auto* panel = w.propertiesPanel();
+        QTRY_VERIFY(panel->adjustmentEditor());
+        auto* clarity = panel->adjustmentEditor()->findChild<QDoubleSpinBox*>("adjustClarity");
+        auto* dehaze = panel->adjustmentEditor()->findChild<QDoubleSpinBox*>("adjustDehaze");
+        QVERIFY(clarity && dehaze);
+        for (QDoubleSpinBox* box : {clarity, dehaze}) {
+            QCOMPARE(box->minimum(), -100.);
+            QCOMPARE(box->maximum(), 100.);
+            QCOMPARE(box->value(), 0.);
+        }
+        QStringList labels;
+        for (QLabel* l : panel->adjustmentEditor()->findChildren<QLabel*>()) labels << l->text();
+        QVERIFY2(labels.contains(QStringLiteral("Clarté")) && labels.contains(QStringLiteral("Correction du voile")), qPrintable(labels.join('|')));
+        // Correction du voile : le gris à 36 px de la bande blanche, qui reste à 255
+        for (const auto& [amount, want] : {std::pair{100., 43}, {50., 93}, {-50., 184}, {-100., 228}}) {
+            dehaze->setValue(amount);
+            QTRY_COMPARE(d.layer(1).adjustment->dehaze, float(amount));
+            panel->adjustmentEditor()->flush();
+            const QImage out = s->render();
+            QCOMPARE(out.pixelColor(10, 20), QColor(255, 255, 255));
+            const QColor grey = out.pixelColor(100, 20);
+            QVERIFY2(std::abs(grey.red() - want) <= 2 && grey.green() == grey.red() && grey.blue() == grey.red(), qPrintable(QStringLiteral("%1 : %2").arg(amount).arg(grey.red())));
+        }
+        QCOMPARE(d.layer(1).adjustment->clarity, 0.f);
+        // Chaque curseur garde la valeur de l'autre ; la Clarté creuse le côté sombre du bord et éclaircit l'autre
+        dehaze->setValue(0);
+        clarity->setValue(100);
+        QTRY_COMPARE(d.layer(1).adjustment->clarity, 100.f);
+        QTRY_COMPARE(d.layer(1).adjustment->dehaze, 0.f);
+        panel->adjustmentEditor()->flush();
+        const QImage crisp = s->render();
+        QVERIFY(crisp.pixelColor(64, 20).red() < 128 - 20 && crisp.pixelColor(200, 20).red() == 128);
+        dehaze->setValue(-30);
+        QTRY_COMPARE(d.layer(1).adjustment->dehaze, -30.f);
+        QCOMPARE(d.layer(1).adjustment->clarity, 100.f);
+        panel->adjustmentEditor()->flush();
+        const QImage both = s->render();
+        QVERIFY(both != crisp && both.pixelColor(200, 20).red() > 128);
+        s->undo();
+        QCOMPARE(s->render(), crisp);
+        s->redo();
+        QCOMPARE(s->render(), both);
+        // Le format d'Imagine garde le calque et ses deux réglages
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("voile.imagine"));
+        QString error;
+        QVERIFY2(s->writeNative(file, error), qPrintable(error));
+        img::Document back;
+        QVERIFY2(Session::readNative(file, back, error), qPrintable(error));
+        QVERIFY(back.layerCount() == 2 && back.layer(1).adjustment && back.layer(1).adjustment->kind == img::Adjustment::Kind::ClarityDehaze);
+        QCOMPARE(back.layer(1).adjustment->clarity, 100.f);
+        QCOMPARE(back.layer(1).adjustment->dehaze, -30.f);
+        QImage reread(320, 40, QImage::Format_RGBA8888_Premultiplied);
+        back.composite(back.bounds(), reread.bits(), reread.bytesPerLine());
+        QCOMPARE(reread.pixelColor(64, 20), both.pixelColor(64, 20));
+        QCOMPARE(reread.pixelColor(200, 20), both.pixelColor(200, 20));
+        if (const auto captures = qEnvironmentVariable("IMAGINE_CAPTURES"); !captures.isEmpty()) {
+            w.grab().save(captures + "/clarte-voile.png");
+            panel->grab().save(captures + "/clarte-voile-proprietes.png");
+            w.panel("adjustments")->grab().save(captures + "/clarte-voile-reglages.png");
+        }
     }
 
     void adjustmentsPanel()

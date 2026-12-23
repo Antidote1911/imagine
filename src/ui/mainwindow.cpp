@@ -6666,6 +6666,14 @@ static bool mockupLosesEditability(const Session* s, const QString& path)
     return QFileInfo(path).suffix().toLower() != QLatin1String(kNativeSuffix) && img::hasMockups(s->doc());
 }
 
+// Un PSD écrit comme des pixels les objets dynamiques emboîtés sur plus de 8 niveaux : il ne garde pas tout le document
+// (PhotoCraft holds_at et losses_at, #22746). L'enregistrement n'est alors qu'une copie, et Enregistrer passe par
+// Enregistrer sous pour ne pas remplacer le fichier du document par moins que ce qu'il contient.
+static bool psdLosesNested(const Session* s, const QString& path)
+{
+    return psdfiles::isSuffix(QFileInfo(path).suffix().toLower()) && img::psdFlattensNested(s->doc());
+}
+
 bool MainWindow::refuseMockupExport(const Session* s, const QString& path, QString* failure)
 {
     if (s->path().isEmpty() || !mockupLosesEditability(s, path)) return false;
@@ -6684,6 +6692,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
         if (refuseMockupExport(canvas->session(), path, failure)) return false;
         copy = true;
     }
+    if (psdLosesNested(canvas->session(), path)) copy = true;
     if (canvas->isTransforming()) {
         const bool applied = canvas->commitTransform();
         if (canvas->isTransforming()) {
@@ -6703,7 +6712,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
     for (int i = 0; i < area_->count(); ++i) {
         auto* other = canvasAt(i);
         if (!other || other->session() == session || other->session()->path().isEmpty()) continue;
-        if (QFileInfo(other->session()->path()) == target) other->session()->setUnsaved(true);
+        if (QFileInfo(other->session()->path()) == target) other->session()->setFileReplaced();
     }
     refreshLinked(path, session); // les objets dynamiques liés à ce fichier reprennent son contenu
     fireScriptEvent(QStringLiteral("saveDocument"));
@@ -7006,7 +7015,7 @@ static bool savesCopy(const Session* s, const QString& path, const imageio::Writ
 {
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QLatin1String(kNativeSuffix)) return false;
-    if (img::hasMockups(s->doc())) return true;
+    if (img::hasMockups(s->doc()) || psdLosesNested(s, path)) return true;
     if (psdfiles::isSuffix(suffix) || orafile::isSuffix(suffix)) return false;
     if ((suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) && imageio::tiffCanKeepLayers(s->doc()))
         return !options.tiffLayers;
@@ -7027,6 +7036,14 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
         return saveAs(canvas, failure);
     if (refuseMockupExport(canvas->session(), path, failure)) return false;
+    if (psdLosesNested(canvas->session(), path)) {
+        // Son propre fichier ne garderait pas tout : dire ce qui s'y perdrait, puis demander où enregistrer
+        statusBar()->showMessage(tr("« %1 » ne peut pas tout garder de ce document : objets dynamiques emboîtés sur plus de 8 niveaux. "
+                                    "Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.")
+                                     .arg(QFileInfo(path).fileName()),
+                                 10000);
+        return saveAs(canvas, failure);
+    }
     // Le fichier du document lui-même demande aussi ses options (PhotoCraft save_flat_in_place, #2223, #3531)
     imageio::WriteOptions options;
     if (!askSaveOptions(canvas->session(), path, options)) return false;
@@ -7050,6 +7067,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
         (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !layeredTiff))
         suffix = QLatin1String(kNativeSuffix);
     if (img::hasMockups(s->doc())) suffix = QLatin1String(kNativeSuffix); // le seul format qui garde une maquette (PhotoCraft)
+    if (psdLosesNested(s, QStringLiteral("x.") + suffix)) suffix = QLatin1String(kNativeSuffix);
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter;
     const QStringList filters = saveformats::dialogFilters(suffix, &filter);
@@ -14131,7 +14149,9 @@ void MainWindow::openRecent(const QString& path)
     if (pages_->currentWidget() == home_) {
         // Revenir au document déjà ouvert, sans perdre ses modifications ni créer un second onglet.
         for (int i = 0; i < tabs_->count(); ++i) {
-            const QString file = canvasAt(i)->session()->path();
+            // Un document dont le fichier a été remplacé par l'enregistrement d'un autre n'est plus ce fichier : l'ouvrir
+            // lit ce qui y a été écrit (PhotoCraft #22746, copie ou non)
+            const QString file = canvasAt(i)->session()->fileReplaced() ? QString() : canvasAt(i)->session()->path();
             if (!file.isEmpty() && QFileInfo(file).absoluteFilePath() == path) {
                 tabs_->setCurrentIndex(i);
                 setHomeVisible(false);
@@ -14313,8 +14333,10 @@ void MainWindow::exportColorLookupDialog()
         const bool iccOnly = checked.size() == 1 && checked.first() == QLatin1String("ICC");
         const int n = iccOnly ? std::min(grid->value(), 255) : grid->value();
         const bool fits = s && img::lutGridFits(s->doc(), n, selectedScope());
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(!checked.isEmpty() && fits);
+        const bool spatial = s && img::lutReadsNeighbours(s->doc(), selectedScope());
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!checked.isEmpty() && fits && !spatial);
         QStringList notes;
+        if (spatial) notes << tr("Une table de correspondance des couleurs ne peut pas contenir un calque Clarté et correction du voile : masquez-le, puis exportez à nouveau.");
         if (!fits) notes << tr("L’image est trop petite pour cette grille. Réduisez le nombre de points ou agrandissez l’image.");
         if (checked.contains(QStringLiteral("3DL")))
             notes << tr("Certains lecteurs 3DL éclaircissent ou refusent les tables sombres. Pour ces tables, choisissez CUBE ou CSP.");
@@ -14378,7 +14400,7 @@ bool MainWindow::exportColorLookup(const QStringList& files, int gridPoints, con
 {
     Session* s = currentSession();
     if (failed) *failed = files.value(0);
-    if (!s || files.isEmpty() || !img::lutExportError(s->doc()).empty()) return false;
+    if (!s || files.isEmpty() || !img::lutExportError(s->doc()).empty() || img::lutReadsNeighbours(s->doc(), scope)) return false;
     // Préparer tous les fichiers temporaires avant de remplacer la première destination.
     struct Output {
         img::LutExportFormat format;

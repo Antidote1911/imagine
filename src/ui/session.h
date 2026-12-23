@@ -197,6 +197,10 @@ public:
     bool upright() const { return upright_; }
     void setUpright(bool on) { upright_ = on; }
     void setUnsaved(bool on) { setModified(on); } // document fait d'autres (Diviser, Fusionner les couches), ou fermé sans rien perdre
+    // Un autre document vient d'être enregistré par-dessus le fichier de celui-ci, qui n'est plus celui du disque
+    // (#6597) ; l'accueil ne revient plus à ce document pour ce fichier jusqu'à son prochain enregistrement
+    void setFileReplaced() { fileReplaced_ = true, setModified(true); }
+    bool fileReplaced() const { return fileReplaced_; }
 
     // Image fusionnée de tout le document (RGBA prémultiplié).
     QImage render() const;
@@ -1293,6 +1297,7 @@ private:
     QPointer<Session> smartParent_;
     uint64_t smartContentsId_ = 0;
     bool modified_ = false;
+    bool fileReplaced_ = false;
     int layerCounter_ = 0;
     int groupCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques

@@ -169,6 +169,7 @@ void Session::markSaved(const QString& path)
     dropFloating(); // l'état enregistré n'est plus remplacé
     path_ = path;
     modified_ = false;
+    fileReplaced_ = false;
     if (fresh_) { // ouverture d'un fichier : l'instantané d'ouverture prend son nom
         history_.setOpenSnapshotName(title().toStdString());
         fresh_ = false;

@@ -14842,6 +14842,14 @@ Do you want to continue?</translation>
         <source>Zone de travail</source>
         <translation>Canvas</translation>
     </message>
+    <message>
+        <source>Une table de correspondance des couleurs ne peut pas contenir un calque Clarté et correction du voile : masquez-le, puis exportez à nouveau.</source>
+        <translation>A color lookup table can&apos;t hold a Clarity and Dehaze layer: hide it and export again.</translation>
+    </message>
+    <message>
+        <source>« %1 » ne peut pas tout garder de ce document : objets dynamiques emboîtés sur plus de 8 niveaux. Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.</source>
+        <translation>“%1” can&apos;t keep everything in this document: smart objects nested more than 8 deep. Choose a format that keeps them, such as Imagine (.imagine), or save a copy.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -24720,6 +24728,11 @@ Do you want to continue?</translation>
         <source>Suppr retire le tracé choisi.</source>
         <translation>Delete removes the selected path.</translation>
     </message>
+    <message>
+        <source>Clarté</source>
+        <comment>contraste local</comment>
+        <translation>Clarity</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -28687,6 +28700,10 @@ Do you want to continue?</translation>
     <message>
         <source>Agrandit ou réduit la vue là où vous cliquez.</source>
         <translation>Zooms the view in or out where you click.</translation>
+    </message>
+    <message>
+        <source>Clarté et correction du voile</source>
+        <translation>Clarity and Dehaze</translation>
     </message>
 </context>
 <context>

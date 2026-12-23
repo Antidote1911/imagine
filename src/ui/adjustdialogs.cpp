@@ -1999,7 +1999,7 @@ bool runClarityDehaze(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, title);
     const AdjustDialog::Owner owner(dlg);
     const auto init = dlg.start(Adjustment::Kind::ClarityDehaze);
-    auto* clarity = dlg.addSlider(QObject::tr("Clarté"), -100, 100, init.clarity, 0, Readout::Signed);
+    auto* clarity = dlg.addSlider(QObject::tr("Clarté", "contraste local"), -100, 100, init.clarity, 0, Readout::Signed);
     auto* dehaze = dlg.addSlider(QObject::tr("Correction du voile"), -100, 100, init.dehaze, 0, Readout::Signed);
     clarity->setObjectName("adjustClarity");
     dehaze->setObjectName("adjustDehaze");
