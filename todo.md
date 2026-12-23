@@ -6377,6 +6377,7 @@ la 0.37.0.
 - Écarts : Ctrl avec un outil de forme ne prend pas un tracé de travail visible mais non choisi ; un calque masqué d'un groupe
   compte dans le cadre de la boîte (non comparé).
 - Non essayés : filtres pendant la transformation d'un cadre et « Transformer à nouveau », vrai écran.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (858 essais).
 
 ### PSD et PSB, ce qui reste
 
