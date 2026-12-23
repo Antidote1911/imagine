@@ -1338,14 +1338,20 @@ std::string Session::copySuffix()
     return QSettings().value(QStringLiteral("layers/addCopy"), true).toBool() ? tr("copie").toStdString() : std::string();
 }
 
-QString Session::duplicateRefusal() const
+QString Session::layerModeRefusal() const
 {
     switch (doc_.color.format.mode) {
     case img::ColorMode::Bitmap: return tr("Non disponible en mode Bitmap.");
     case img::ColorMode::Indexed: return tr("Non disponible en mode Couleurs indexées.");
     case img::ColorMode::Multichannel: return tr("Non disponible en mode Multicouche.");
-    default: return doc_.activeLayer() ? QString() : tr("Aucun calque actif.");
+    default: return {};
     }
+}
+
+QString Session::duplicateRefusal() const
+{
+    const QString why = layerModeRefusal();
+    return !why.isEmpty() || doc_.activeLayer() ? why : tr("Aucun calque actif.");
 }
 
 bool Session::duplicateLayer(const QString& name)

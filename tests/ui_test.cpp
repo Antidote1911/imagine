@@ -26292,6 +26292,86 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Calque › Nouveau et les boutons du panneau par mode, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028, #24475)
+    void newLayerMenuByMode()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* add = panel->findChild<QToolButton*>(QStringLiteral("newLayerButton"));
+        auto* addGroup = panel->findChild<QToolButton*>(QStringLiteral("newGroupButton"));
+        QVERIFY(add && addGroup);
+        const QStringList rows{"layer.new.layer", "layer.new.layerFromBackground", "layer.new.backgroundFromLayer", "layer.new.group",
+                               "layer.new.groupFromLayers", "layer.new.artboard", "layer.new.artboardFromGroup", "layer.new.artboardFromLayers",
+                               "layer.new.frameFromLayers", "layer.new.layerViaCopy", "layer.new.layerViaCut", "layer.groupLayers"};
+        // Les lignes actives ; trois documents : l'Arrière-plan, un calque ordinaire, un groupe
+        enum Kind { Background, Plain, Group };
+        const auto set = [&](img::ColorMode mode, Kind kind) {
+            img::Document doc(60, 40);
+            doc.addLayer("Dessin");
+            doc.layer(0).pixels.fillRect({0, 0, 60, 40}, {255, 255, 255, 255});
+            if (kind == Background) doc.layer(0).background = true;
+            if (kind == Group) doc.addGroup("Groupe");
+            doc.color.format = {mode, img::SampleType::U8};
+            if (mode == img::ColorMode::Indexed) {
+                img::ColorTable table;
+                table.colors = {{255, 255, 255}, {0, 0, 0}};
+                doc.color.table = std::make_shared<const img::ColorTable>(table);
+            }
+            s->replaceColors(std::move(doc), QStringLiteral("Mode"));
+            QApplication::processEvents();
+            QSet<QString> on;
+            for (const QString& id : rows)
+                if (w.command(id)->isEnabled()) on << id;
+            return on;
+        };
+        const QSet<QString> modeFree{"layer.new.artboardFromGroup", "layer.new.artboardFromLayers"};
+        const QSet<QString> refusedInAll{"layer.new.layerFromBackground", "layer.new.group", "layer.new.artboard",
+                                         "layer.new.frameFromLayers", "layer.new.layerViaCopy", "layer.new.layerViaCut"};
+        for (const Kind kind : {Background, Plain, Group}) {
+            const QSet<QString> rgb = set(img::ColorMode::Rgb, kind);
+            QVERIFY(rgb.contains("layer.new.layer") && rgb.contains("layer.new.group") && rgb.contains("layer.new.layerViaCopy"));
+            QCOMPARE(rgb.contains("layer.new.layerFromBackground"), kind == Background);
+            QCOMPARE(rgb.contains("layer.new.backgroundFromLayer"), kind == Plain);
+            QVERIFY(add->isEnabled() && addGroup->isEnabled());
+            for (const img::ColorMode mode : {img::ColorMode::Grayscale, img::ColorMode::Cmyk, img::ColorMode::Lab, img::ColorMode::Duotone}) QCOMPARE(set(mode, kind), rgb);
+            QCOMPARE(set(img::ColorMode::Indexed, kind), rgb & modeFree);
+            QVERIFY(!add->isEnabled() && !addGroup->isEnabled());
+            for (const img::ColorMode mode : {img::ColorMode::Bitmap, img::ColorMode::Multichannel}) {
+                QCOMPARE(set(mode, kind), rgb - refusedInAll);
+                QVERIFY(add->isEnabled() && !addGroup->isEnabled());
+            }
+        }
+        // Nouveau calque, actif en Bitmap et Multicouche, dit pourquoi il refuse ; le bouton du panneau aussi
+        for (const auto& [mode, why] : {std::pair{img::ColorMode::Bitmap, QStringLiteral("Non disponible en mode Bitmap.")},
+                                        std::pair{img::ColorMode::Multichannel, QStringLiteral("Non disponible en mode Multicouche.")}}) {
+            set(mode, Background);
+            const int index = s->history().index();
+            bool opened = false;
+            QTimer::singleShot(0, &w, [&opened] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    opened = true;
+                    dlg->reject();
+                }
+            });
+            w.statusBar()->clearMessage();
+            w.command(QStringLiteral("layer.new.layer"))->trigger();
+            QCOMPARE(w.statusBar()->currentMessage(), why);
+            w.statusBar()->clearMessage();
+            add->click();
+            QCOMPARE(w.statusBar()->currentMessage(), why);
+            QApplication::processEvents();
+            QVERIFY(!opened);
+            QCOMPARE(s->doc().layerCount(), 1);
+            QCOMPARE(s->history().index(), index);
+        }
+        s->setUnsaved(false);
+    }
+
     void pixelArtPreview()
     {
         MainWindow w;

@@ -1299,6 +1299,7 @@ void MainWindow::createDocks()
         layersPanel_->addColorItems(&colors);
         execContextMenu(items, global, &colors);
     });
+    connect(layersPanel_, &LayersPanel::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
     connect(layersPanel_, &LayersPanel::duplicateDialogRequested, this, [this] { duplicateLayerDialog(); });
     connect(layersPanel_, &LayersPanel::newLayerDialog, this, &MainWindow::newLayerDialog);
     connect(layersPanel_, &LayersPanel::isolationChanged, this, [this](bool on) {
@@ -11651,6 +11652,10 @@ void MainWindow::newLayerDialog()
 {
     Session* s = idleSession();
     if (!s) return;
+    if (const QString why = s->layerModeRefusal(); !why.isEmpty()) {
+        statusBar()->showMessage(why, 8000);
+        return;
+    }
     using Op = img::atn::Op;
     std::optional<GroupChoice> given;
     if (const auto o = img::atn::op(actionsPanel_->takeSettings()); o && o->kind == Op::Kind::NewLayer) {
@@ -12044,6 +12049,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         return true;
     }
     case Kind::NewLayer: {
+        if (!s->layerModeRefusal().isEmpty()) return false;
         const auto mode = static_cast<img::BlendMode>(static_cast<int>(op.v[0]));
         std::optional<img::Rgba8> neutral;
         if (op.v[3] != 0) {
@@ -13860,6 +13866,17 @@ void MainWindow::updateActions()
             "layer.layerStyle.outerGlow", "layer.layerStyle.dropShadow", "layer.layerStyle.copyLayerStyle", "select.isolateLayers"};
         for (const char* id : kNeedLayer)
             if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(false);
+    }
+    // Calque › Nouveau dans les modes sans calques, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028).
+    // Nouveau calque reste actif en Bitmap et Multicouche, où il dit pourquoi il refuse ; les plans de travail d'après
+    // un groupe ou des calques ne dépendent pas du mode.
+    if (s && !s->layerModeRefusal().isEmpty()) {
+        for (const char* id : {"layer.new.layerFromBackground", "layer.new.group", "layer.new.artboard", "layer.new.frameFromLayers",
+                               "layer.new.layerViaCopy", "layer.new.layerViaCut"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+        if (s->doc().color.format.mode == img::ColorMode::Indexed)
+            for (const char* id : {"layer.new.layer", "layer.new.backgroundFromLayer", "layer.new.groupFromLayers", "layer.groupLayers"})
+                commands_[QLatin1String(id)]->setEnabled(false);
     }
     // Dupliquer le calque : grisé en Bitmap, Couleurs indexées et Multicouche, des modes sans calques (PhotoCraft #27888)
     if (s && !s->duplicateRefusal().isEmpty()) commands_[QStringLiteral("layer.duplicate")]->setEnabled(false);

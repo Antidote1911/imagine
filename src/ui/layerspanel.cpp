@@ -1201,8 +1201,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     remove->setObjectName(QStringLiteral("deleteLayerButton"));
     connect(add, &QToolButton::clicked, this, [this] {
         if (!session_) return;
-        // Alt + clic : la boîte Nouveau calque, comme dans Photoshop
-        if (QGuiApplication::keyboardModifiers() & Qt::AltModifier) emit newLayerDialog();
+        // Alt + clic : la boîte Nouveau calque, comme dans Photoshop ; dans un mode sans calques, elle dit pourquoi elle refuse
+        if ((QGuiApplication::keyboardModifiers() & Qt::AltModifier) || !session_->layerModeRefusal().isEmpty()) emit newLayerDialog();
         else {
             session_->addLayer();
             recorder::command("layer.new.layer", {img::atn::value({.kind = recorder::Kind::NewLayer, .v = {double(img::BlendMode::Normal), 100}})}, true);
@@ -2116,6 +2116,9 @@ void LayersPanel::rebuild()
         remove->setToolTip(label);
         remove->setAccessibleName(label);
     }
+    // Comme les commandes Nouveau calque et Nouveau groupe (PhotoCraft #24475)
+    if (auto* add = footer_->findChild<QToolButton*>(QStringLiteral("newLayerButton"))) add->setEnabled(doc.color.format.mode != img::ColorMode::Indexed);
+    if (auto* add = footer_->findChild<QToolButton*>(QStringLiteral("newGroupButton"))) add->setEnabled(session_->layerModeRefusal().isEmpty());
     link_->setEnabled(session_->canLinkLayers());
     if (const img::Layer* a = doc.activeLayer()) {
         setPassThroughOffered(blend_, a->group);
@@ -2243,6 +2246,11 @@ void LayersPanel::clicked(int row, Click what)
         if (chosen) chosen->trigger();
         return;
     }
+    if (what == Click::Unlock || what == Click::FromBackground)
+        if (const QString why = session_->layerModeRefusal(); !why.isEmpty()) { // l'Arrière-plan y reste (PhotoCraft #16762)
+            emit refused(why);
+            return;
+        }
     if (what == Click::Unlock) { // directement « Calque 0 », sans boîte de dialogue
         session_->setActiveLayer(i);
         session_->layerFromBackground(tr("Calque 0"));

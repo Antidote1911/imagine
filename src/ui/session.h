@@ -284,6 +284,9 @@ public:
     void removeHiddenLayers();
     static std::string copySuffix();
     bool duplicateLayer(const QString& name = QString()); // les calques sélectionnés ; name : celui d'une copie seule
+    // Ce que répondent les commandes de calques dans un mode sans calques (Bitmap, Couleurs indexées, Multicouche) ;
+    // vide dans les autres modes
+    QString layerModeRefusal() const;
     // Pourquoi Dupliquer le calque est grisé : pas de calque actif, ou un mode sans calques (Bitmap, Couleurs indexées,
     // Multicouche), comme Calque › Nouveau de PhotoCraft (#27888) ; vide quand la copie est possible
     QString duplicateRefusal() const;
