@@ -18862,6 +18862,30 @@ static void testActionsAtn()
         CHECK(fit.command == "file.automate.fitImage" && fit.values == (std::vector<std::string>{"s:120", "s:80", "b:1"}));
     }
 
+    {
+        // Supprimer un groupe : deleteContained ; absent (fichiers d'avant), l'étape reste sans réglage
+        const auto del = [&](std::optional<Value> contained) {
+            Descriptor d;
+            d.with("null", ref("Enmr", {"Lyr ", "Ordn", "Trgt"}));
+            if (contained) d.with("deleteContained", *contained);
+            return one(item("Dlt ", d));
+        };
+        CHECK(del({}).command == "layer.delete" && del({}).values.empty());
+        CHECK(del(Value::boolean(true)).values == std::vector<std::string>{atn::kGroupAndContents});
+        CHECK(del(Value::boolean(false)).values == std::vector<std::string>{atn::kGroupOnly});
+        CHECK(del(Value::integer(1)).command == kActionPhotoshopStep);
+        // Photoshop lit la suppression avec le contenu ; les deux autres étapes sont écrites pour Imagine seulement
+        for (const auto& [command, value, own] : {std::tuple{"layer.delete", atn::kGroupAndContents, false}, std::tuple{"layer.delete", atn::kGroupOnly, true}, std::tuple{"layer.new.group", atn::kGroupBelow, true}}) {
+            ActionStep s;
+            s.command = command;
+            s.values = {value};
+            atn::Report written;
+            const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+            CHECK(written.own.size() == (own ? 1u : 0u) && report.kept.empty() && back.size() == 1);
+            if (back.size() == 1) CHECK(back[0].actions[0].steps[0].command == command && back[0].actions[0].steps[0].values == s.values);
+        }
+    }
+
     // Les réglages écrits par Imagine se relisent tels quels
     const auto keep = [&](const Adjustment& a, const char* command) {
         ActionStep s;

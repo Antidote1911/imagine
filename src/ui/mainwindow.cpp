@@ -12718,6 +12718,14 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         changeMode(to->second, false, true);
         return true;
     }
+    if (step.values[0] == img::atn::kGroupBelow) {
+        if (step.dialog) return std::nullopt; // sa boîte s'ouvre
+        Session* s = idleSession();
+        updateActions();
+        if (!s || !commands_.value(QStringLiteral("layer.new.group"))->isEnabled()) return false;
+        s->newGroup(s->nextGroupName(), img::BlendMode::PassThrough, 100, true);
+        return true;
+    }
     if (step.values[0] == img::atn::kGroupAndContents || step.values[0] == img::atn::kGroupOnly) { // Supprimer un groupe, sans sa question
         Session* s = idleSession();
         if (!s || !s->doc().hasActive()) return false;

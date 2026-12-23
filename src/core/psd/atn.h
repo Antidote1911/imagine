@@ -32,6 +32,8 @@ inline constexpr const char* kClippingOff = "x:clipping=0";
 // Supprimer un groupe : avec son contenu, ou en gardant ses calques
 inline constexpr const char* kGroupAndContents = "x:group=1";
 inline constexpr const char* kGroupOnly = "x:group=0";
+// Nouveau groupe posé sous le calque actif (Ctrl + clic sur le bouton du panneau)
+inline constexpr const char* kGroupBelow = "x:below";
 inline constexpr const char* kModeFlatten = "x:flatten"; // changer de mode en aplatissant l'image
 
 // Taille de l'image et Taille de la zone de travail dépendent du document où l'action se joue : leurs réglages sont gardés

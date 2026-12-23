@@ -1894,7 +1894,13 @@ Mapped map(const Item& it)
     if (code == "Dlt ") {
         if (d.items.empty()) return {stepOf("edit.clear")};
         const auto r = refOf(d, "null");
-        if (is(r, "Lyr ") && only(d, {"null"})) return {stepOf("layer.delete")};
+        // Un groupe : deleteContained dit s'il part avec son contenu ; sans la clé, tout part (fichiers d'avant)
+        if (is(r, "Lyr ") && only(d, {"null", "deleteContained"})) {
+            const Value* contained = d.get("deleteContained");
+            if (!contained) return {stepOf("layer.delete")};
+            if (contained->type != Value::Type::Boolean) return {};
+            return {stepOf("layer.delete", {d.flag("deleteContained", true) ? kGroupAndContents : kGroupOnly})};
+        }
         if (is(r, "Path") && only(d, {"null"})) return playable({.kind = Op::Kind::DeletePath});
         if (is(r, "HstS") && only(d, {"null"})) return playable({.kind = Op::Kind::DeleteState});
         if (r && r->kind == "name" && r->classId == "SnpS" && only(d, {"null"})) return playable({.kind = Op::Kind::DeleteSnapshot, .text = r->value});
@@ -2566,6 +2572,7 @@ std::optional<Event> settingsEvent(const ActionStep& s)
     }
     const auto o = op(s.values);
     // Groupe et copie d'un calque, au nom donné ou à celui de Photoshop
+    if (s.command == "layer.new.group" && !s.values.empty() && s.values[0] == kGroupBelow) return std::nullopt; // Photoshop le poserait au-dessus
     if (s.command == "layer.new.group" || s.command == "layer.duplicate") {
         const bool group = s.command == "layer.new.group", named = !s.values.empty() && s.values[0].starts_with("l:");
         Descriptor d;
@@ -2704,7 +2711,11 @@ std::optional<Event> eventOf(const ActionStep& s)
     if (s.command == "edit.pasteSpecial.pasteInPlace") return Event{"past", "paste", "Paste", std::move(Descriptor().with("inPlace", Value::boolean(true)))};
     if (s.command == "edit.clear") return Event{"Dlt ", "delete", "Delete", std::nullopt};
     if (s.command == "layer.delete" && !s.values.empty() && s.values[0] == kGroupOnly) return std::nullopt; // le groupe sans son contenu
-    if (s.command == "layer.delete") return Event{"Dlt ", "delete", "Delete", onLayer()};
+    if (s.command == "layer.delete") {
+        Descriptor d = onLayer();
+        if (!s.values.empty() && s.values[0] == kGroupAndContents) d.with("deleteContained", Value::boolean(true));
+        return Event{"Dlt ", "delete", "Delete", std::move(d)};
+    }
     if (s.command == "layer.layerMask.delete" || s.command == "layer.layerMask.apply") {
         Descriptor d;
         d.with("null", enumRef("Chnl", "Chnl", "Msk ")).with("Aply", Value::boolean(s.command == "layer.layerMask.apply"));

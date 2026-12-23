@@ -28230,6 +28230,65 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Ctrl + clic sur « Créer un groupe » et la suppression d'un groupe dans une action : le groupe rejoué va au-dessous, et le
+    // choix « avec son contenu » ou « seul » passe par un fichier .atn
+    void groupStepsInActions()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        img::Document& d = s->doc();
+        s->addLayer();
+        s->addLayer(); // 0 : l'arrière-plan ; 1, 2
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Groupe"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QTest::mouseClick(w.findChild<LayersPanel*>()->findChild<QToolButton*>(QStringLiteral("newGroupButton")), Qt::LeftButton, Qt::ControlModifier);
+        panel->stop();
+        QVERIFY(d.layer(2).group && d.active() == 2);
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(1));
+        QCOMPARE(steps[0].command, std::string("layer.new.group"));
+        QVERIFY(steps[0].values == std::vector<std::string>{img::atn::kGroupBelow});
+        s->undo();
+        const auto through = [](const std::vector<img::ActionStep>& in) { // par un fichier
+            img::atn::Report report;
+            return img::atn::read(img::atn::write({img::ActionSet{"Essai", {img::Action{.name = "Fichier", .steps = in}}}}, report), report);
+        };
+        for (const bool file : {false, true}) {
+            if (file) panel->setSets(through(std::vector(steps)));
+            s->setActiveLayer(2);
+            panel->select({0, 0, -1});
+            panel->play();
+            QCOMPARE(d.layerCount(), 4);
+            QVERIFY(d.layer(2).group && d.active() == 2 && d.subtreeStart(2) == 2);
+            s->undo();
+        }
+        // Supprimer un groupe : avec son contenu, ou seul ; un fichier d'avant, sans la précision, prend tout
+        s->setLayerSelection({1, 2}, 2);
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+        QCOMPARE(d.layerCount(), 4);
+        const std::vector<std::string> all{img::atn::kGroupAndContents}, alone{img::atn::kGroupOnly};
+        for (const auto& values : {all, alone, std::vector<std::string>{}}) {
+            img::ActionStep step;
+            step.command = "layer.delete";
+            step.label = "Supprimer";
+            step.values = values;
+            panel->setSets(through({step}));
+            QVERIFY(panel->sets()[0].actions[0].steps[0].values == values);
+            s->setActiveLayer(3);
+            panel->select({0, 0, -1});
+            panel->play();
+            QCOMPARE(d.layerCount(), values == alone ? 3 : 1);
+            s->undo();
+            QCOMPARE(d.layerCount(), 4);
+        }
+        s->setUnsaved(false);
+    }
+
     // Calque › Nouveau et les boutons du panneau par mode, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028, #24475)
     void newLayerMenuByMode()
     {

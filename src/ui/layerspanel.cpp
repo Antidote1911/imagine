@@ -1221,8 +1221,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         else if (groups && !(mods & Qt::ControlModifier)) {
             if (session_->groupSelected(session_->nextGroupName())) recorder::command("layer.groupLayers");
         } else {
-            session_->newGroup(session_->nextGroupName(), img::BlendMode::PassThrough, 100, mods & Qt::ControlModifier);
-            recorder::command("layer.new.group", {}, true);
+            const bool below = mods & Qt::ControlModifier;
+            session_->newGroup(session_->nextGroupName(), img::BlendMode::PassThrough, 100, below);
+            recorder::command("layer.new.group", below ? std::vector<std::string>{img::atn::kGroupBelow} : std::vector<std::string>{}, true);
         }
     });
     connect(remove, &QToolButton::clicked, this, &LayersPanel::deleteTarget);
