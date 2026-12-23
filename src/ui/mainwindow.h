@@ -234,7 +234,7 @@ public:
     static const std::vector<std::pair<const char*, DocumentArea::Layout>>& arrangeLayouts(); // Fenêtre › Disposition
     class DocumentArea* documentArea() const { return area_; }
     class CharacterPanel* characterPanel() const { return characterPanel_; }
-    static QStringList missingFonts(const Session* s); // familles des calques de texte absentes de la base des polices
+    static QStringList missingFonts(const Session* s); // polices des calques de texte absentes de la base
     static std::vector<std::pair<std::string, std::string>> missingFaces(const Session* s); // leurs faces (famille, style), triées
     class ParagraphPanel* paragraphPanel() const { return paragraphPanel_; }
     class GlyphsPanel* glyphsPanel() const { return glyphsPanel_; }

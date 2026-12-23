@@ -2038,7 +2038,7 @@ void LayersPanel::rebuild()
         item->setFlags((item->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
         item->setData(kVisibleRole, l.visible);
         item->setData(kLockRole, l.locks);
-        const bool missing = l.text && !missingTextFamilies(*l.text).isEmpty();
+        const bool missing = l.text && !missingTextFonts(*l.text).isEmpty();
         item->setData(kMissingFontRole, missing);
         item->setData(kRolloverRole, rollover_ >= 0 && i == rollover_);
         if (missing) {

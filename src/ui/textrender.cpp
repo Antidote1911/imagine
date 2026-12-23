@@ -12,6 +12,8 @@
 #include <QImage>
 #include <QGlyphRun>
 #include <QHash>
+#include <QGuiApplication>
+#include <QHash>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRawFont>
@@ -178,13 +180,58 @@ QString defaultFontFamily()
     return QFontInfo(QFontDatabase::systemFont(QFontDatabase::GeneralFont)).family();
 }
 
-QStringList missingTextFamilies(const img::TextContent& text)
+namespace {
+
+// Graisse et inclinaison que dit un nom de style ; sans mot de graisse, la normale
+std::pair<int, bool> styleFace(const QString& style)
+{
+    QString s = style.toLower();
+    s.remove(QLatin1Char(' ')).remove(QLatin1Char('-'));
+    static constexpr std::pair<const char*, int> words[] = {{"thin", 100}, {"hairline", 100}, {"extralight", 200}, {"ultralight", 200}, {"light", 300},
+                                                            {"medium", 500}, {"semibold", 600}, {"demi", 600}, {"extrabold", 800}, {"ultrabold", 800},
+                                                            {"heavy", 800}, {"black", 900}, {"bold", 700}};
+    int weight = 400;
+    for (const auto& [word, w] : words)
+        if (s.contains(QLatin1String(word))) {
+            weight = w;
+            break;
+        }
+    return {weight, s.contains(QLatin1String("italic")) || s.contains(QLatin1String("oblique"))};
+}
+
+bool drawsStyle(const QString& family, const QString& style)
+{
+    const QStringList styles = QFontDatabase::styles(family);
+    if (styles.isEmpty()) return true;
+    const auto key = [](QString s) { return s.remove(QLatin1Char(' ')).toLower(); };
+    const auto [weight, italic] = styleFace(style);
+    return std::ranges::any_of(styles, [&](const QString& s) {
+        return key(s) == key(style) || (QFontDatabase::weight(family, s) == weight && QFontDatabase::italic(family, s) == italic);
+    });
+}
+
+} // namespace
+
+QString missingTextFont(const img::CharStyle& style)
+{
+    const QString family = QString::fromStdString(style.family), face = QString::fromStdString(style.style);
+    if (family.isEmpty()) return {};
+    // Le panneau Calques le demande à chaque changement : la réponse est gardée jusqu'à ce que les polices changent
+    static QHash<std::pair<QString, QString>, QString> known;
+    static const bool watched = qGuiApp && QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, qGuiApp, [] { known.clear(); });
+    if (const auto it = known.constFind({family, face}); watched && it != known.constEnd()) return *it;
+    const QString missing = !QFontDatabase::hasFamily(family) ? family : face.isEmpty() || drawsStyle(family, face) ? QString() : family + QLatin1Char(' ') + face;
+    known.insert({family, face}, missing);
+    return missing;
+}
+
+QStringList missingTextFonts(const img::TextContent& text)
 {
     QStringList missing;
-    for (const img::CharRun& r : text.charRuns()) {
-        const QString family = QString::fromStdString(r.style.family);
-        if (!family.isEmpty() && !QFontDatabase::hasFamily(family) && !missing.contains(family)) missing << family;
-    }
+    for (const img::CharRun& r : text.charRuns())
+        // Une graisse choisie sur l'axe d'une police variable ne vient pas du style
+        if (const QString name = missingTextFont(r.style); !name.isEmpty() && !missing.contains(name) && !(r.style.axis("wght") && QFontDatabase::hasFamily(QString::fromStdString(r.style.family))))
+            missing << name;
     return missing;
 }
 

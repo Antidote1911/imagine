@@ -437,7 +437,7 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
                 emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
                 return true;
             }
-            const QStringList missing = missingTextFamilies(*session_->doc().layer(i).text);
+            const QStringList missing = missingTextFonts(*session_->doc().layer(i).text);
             if (!missing.isEmpty()) {
                 emit editMissingFontsRequested(i, d, missing);
                 return true;

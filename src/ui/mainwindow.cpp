@@ -3196,10 +3196,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("type.convertTextShape"), {[this] { convertText(TextConversion::Toggle); }, false});
     // Texte › Remplacer toutes les polices manquantes : par la police par défaut (règle de PhotoCraft)
     h.insert(QStringLiteral("type.replaceAllMissingFonts"), {[this] {
-                 const QString fallback = defaultFontFamily();
-                 QMap<std::string, std::string> map;
-                 for (const QString& f : missingFonts(currentSession())) map.insert(f.toStdString(), fallback.toStdString());
-                 replaceFonts(map, tr("Remplacer toutes les polices manquantes"));
+                 if (missingFonts(currentSession()).isEmpty()) return;
+                 replaceFonts([fallback = defaultFontFamily().toStdString()](const img::CharStyle& c) { return missingTextFont(c).isEmpty() ? std::nullopt : std::optional(fallback); },
+                              tr("Remplacer toutes les polices manquantes"));
              }});
     // Texte › Gérer les polices manquantes… (PhotoCraft #18322) : une ligne par face manquante (famille et style), qui
     // garde la face ou prend la police par défaut ou une police installée que le document utilise déjà ; la case
@@ -3208,13 +3207,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  Session* s = currentSession();
                  const std::vector<std::pair<std::string, std::string>> faces = missingFaces(s);
                  if (faces.empty()) return;
-                 const QStringList missing = missingFonts(s);
                  const QString fallback = defaultFontFamily();
                  QStringList used;
                  for (const img::Layer& l : s->doc().layers()) {
                      if (!l.text) continue;
                      for (const img::CharRun& r : l.text->charRuns())
-                         if (const QString f = QString::fromStdString(r.style.family); !f.isEmpty() && !missing.contains(f) && f != fallback && !used.contains(f)) used << f;
+                         if (const QString f = QString::fromStdString(r.style.family); !f.isEmpty() && QFontDatabase::hasFamily(f) && f != fallback && !used.contains(f)) used << f;
                  }
                  used.sort();
                  QDialog dlg(this);
@@ -5390,13 +5388,13 @@ bool MainWindow::japaneseFeatureOffered(const char* tag) const
 
 QStringList MainWindow::missingFonts(const Session* s)
 {
-    // Familles des calques de texte que la base des polices ne fournit pas, dans l'ordre des calques
+    // Polices des calques de texte que la base ne fournit pas (famille, ou famille et style), dans l'ordre des calques
     QStringList out;
     if (!s) return out;
     for (const img::Layer& l : s->doc().layers()) {
         if (!l.text) continue;
-        for (const QString& family : missingTextFamilies(*l.text))
-            if (!out.contains(family)) out << family;
+        for (const QString& font : missingTextFonts(*l.text))
+            if (!out.contains(font)) out << font;
     }
     return out;
 }
@@ -5420,7 +5418,7 @@ std::vector<std::pair<std::string, std::string>> MainWindow::missingFaces(const 
     for (const img::Layer& l : s->doc().layers()) {
         if (!l.text) continue;
         for (const img::CharRun& r : l.text->charRuns())
-            if (!r.style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(r.style.family))) out.emplace_back(r.style.family, r.style.style);
+            if (!missingTextFont(r.style).isEmpty()) out.emplace_back(r.style.family, r.style.style);
     }
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
@@ -6079,7 +6077,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         const std::string fallback = defaultFontFamily().toStdString();
         img::TextContent changed = *text;
         changed.restyle([&](img::CharStyle& c) {
-            if (missing.contains(QString::fromStdString(c.family))) replaceTextFamily(c, fallback);
+            if (missing.contains(missingTextFont(c))) replaceTextFamily(c, fallback);
         });
         s->setLayerText(layer, changed);
         canvas->editTextLayer(layer, at);

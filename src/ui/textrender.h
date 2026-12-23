@@ -28,7 +28,10 @@ struct TextLayoutInfo;
 // Crénage montré entre le caractère start et le suivant, en millièmes de cadratin : celui choisi, sinon celui de la police
 int pairKerning(const TextLayoutInfo& info, const QString& s, int start);
 QString defaultFontFamily();
-QStringList missingTextFamilies(const img::TextContent& text); // sans doublons, dans l'ordre du texte
+// Le nom d'une police que cet ordinateur n'a pas : sa famille, ou la famille et le style quand la famille est installée sans
+// ce style, ni un autre de même graisse et de même inclinaison (PhotoCraft #10142) ; vide : elle est là
+QString missingTextFont(const img::CharStyle& style);
+QStringList missingTextFonts(const img::TextContent& text); // sans doublons, dans l'ordre du texte
 void replaceTextFamily(img::CharStyle& style, const std::string& family);
 QFont textFont(const img::CharStyle& s, img::TextContent::AntiAlias antialias, bool vertical);
 // La police du style a-t-elle la fonction OpenType tag (« hkna », « jp78 »…) dans ses tables GSUB ou GPOS ?

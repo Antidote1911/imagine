@@ -17202,6 +17202,58 @@ private slots:
         QCOMPARE(canvas->textLayerUnder({40.0 + width / 2.0, 190}), aligned); // entre les lettres, sur la ligne
     }
 
+    // Une famille installée sans le style du texte : une police manquante comme une autre (PhotoCraft #10142)
+    void missingFontFace()
+    {
+        const int font = QFontDatabase::addApplicationFont(QStringLiteral(IMAGINE_TEST_FIXTURES "/opentype.ttf"));
+        QVERIFY(font >= 0);
+        const auto remove = qScopeGuard([font] { QFontDatabase::removeApplicationFont(font); });
+        const QString family = QFontDatabase::applicationFontFamilies(font).first();
+        QCOMPARE(QFontDatabase::styles(family), QStringList{QStringLiteral("Regular")});
+        const auto named = [&](const char* style) {
+            img::CharStyle c;
+            c.family = family.toStdString();
+            c.style = style;
+            return missingTextFont(c);
+        };
+        QCOMPARE(named("Black"), family + QStringLiteral(" Black"));
+        QCOMPARE(named("Italic"), family + QStringLiteral(" Italic"));
+        QVERIFY(named("").isEmpty() && named("Regular").isEmpty() && named("Book").isEmpty()); // même graisse, même inclinaison
+
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(300, 200, true));
+        Session* s = w.currentSession();
+        img::TextContent t;
+        t.family = family.toStdString();
+        t.style = "Regular";
+        t.text = "Normal Noir";
+        t.restyle(7, 11, [](img::CharStyle& c) { c.style = "Black"; });
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        QCOMPARE(MainWindow::missingFonts(s), QStringList{family + QStringLiteral(" Black")});
+        QCOMPARE(MainWindow::missingFaces(s).size(), size_t(1));
+        // La famille elle-même est proposée : la face qui manque prend celle qui est installée
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("resolveFont0"));
+            const int i = box->findData(family);
+            QVERIFY(i > 0);
+            box->setCurrentIndex(i);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("type.resolveMissingFonts"))->trigger();
+        QCOMPARE(s->doc().layer(layer).text->styleAt(8).style, std::string("Regular"));
+        QVERIFY(MainWindow::missingFonts(s).isEmpty());
+        s->undo();
+        // Tout remplacer ne touche que la face qui manque
+        w.command(QStringLiteral("type.replaceAllMissingFonts"))->trigger();
+        QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->styleAt(8).family), defaultFontFamily());
+        QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->styleAt(0).family), family);
+        s->setUnsaved(false);
+    }
+
     void missingFontsAndDefaults()
     {
         QSettings().remove(QStringLiteral("type/defaultTextStyles"));
