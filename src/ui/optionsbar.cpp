@@ -2937,7 +2937,7 @@ QWidget* OptionsBar::transformPage()
     transformMethod_->addItem(tr("Bicubique automatique"), static_cast<int>(img::Resample::BicubicAutomatic));
     transformMethod_->setCurrentIndex(transformMethod_->findData(static_cast<int>(tools_->transform.method)));
     transformMethod_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    transformMethod_->setMinimumContentsLength(14);
+    transformMethod_->setMinimumContentsLength(17);
     l->addWidget(transformMethod_);
     QToolButton* toWarp = iconButton("spline", tr("Basculer entre les modes transformation libre et déformation"), true);
     toWarp->setObjectName(QStringLiteral("toWarp"));

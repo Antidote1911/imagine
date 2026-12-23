@@ -962,6 +962,13 @@ void Session::commit(const QString& label, img::History::Change change)
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
+    // Arrière-plan devenu « Calque 0 » (ou l'inverse) : le panneau Calques doit relire son nom et son verrou
+    bool backgroundChanged = false;
+    if (doc_.layerCount() > 0) {
+        const img::Layer& bottom = doc_.layer(0);
+        const img::Layer* was = history_.currentLayer(bottom.uid);
+        backgroundChanged = was && was->background != bottom.background;
+    }
     // Si la transformation a déplacé l'image, sa validation est aussi celle du placement.
     const std::string name = (placement_ ? placement_->label : label).toStdString();
     placement_.reset();
@@ -972,6 +979,7 @@ void Session::commit(const QString& label, img::History::Change change)
     if (nudge_ != Nudge::None) nudge_ = Nudge::Recorded;
     setModified(true);
     emit historyChanged();
+    if (backgroundChanged) emit layersChanged();
 }
 
 void Session::afterRestore(QSize before)

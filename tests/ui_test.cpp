@@ -178,6 +178,7 @@
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStyleOptionComboBox>
 #include <QStandardItemModel>
 #include <QSvgRenderer>
 #include <QRadioButton>
@@ -60215,6 +60216,11 @@ private slots:
         QCOMPARE(entries, (QStringList{QStringLiteral("Au plus proche"), QStringLiteral("Bilinéaire"), QStringLiteral("Bicubique"), QStringLiteral("Bicubique plus lisse"),
                                        QStringLiteral("Bicubique plus net"), QStringLiteral("Bicubique automatique")}));
         QCOMPARE(menu->currentText(), QStringLiteral("Bicubique automatique"));
+        // Le nom le plus long se lit en entier dans la barre
+        QStyleOptionComboBox box;
+        box.initFrom(menu);
+        const int room = menu->style()->subControlRect(QStyle::CC_ComboBox, &box, QStyle::SC_ComboBoxEditField, menu).width();
+        QVERIFY2(menu->fontMetrics().horizontalAdvance(menu->currentText()) <= room, qPrintable(QString::number(room)));
         QCOMPARE(enabled(), (QList<bool>{true, true, true, true, true, true}));
         canvas->cancelTransform();
         // Chaque méthode choisie dans le menu est celle que la validation applique, agrandie comme réduite
@@ -63744,6 +63750,7 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
         canvas->commitTransform();
         QVERIFY(!d.hasBackground() && d.layer(0).name == "Calque 0");
+        QTRY_COMPARE(list->item(list->count() - 1)->text(), QStringLiteral("Calque 0")); // le panneau suit le document
         QCOMPARE(d.layer(0).pixelAt(25, 30).a, uint8_t(0)); // le trou laissé est transparent, comme dans PhotoCraft
         s->undo();
         s->deselect();
