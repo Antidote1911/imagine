@@ -13156,6 +13156,20 @@ static void testArtHistory()
         ArtHistoryStroke tap(t3, source, options, {0, 0, 100, 100}, none, false);
         tap.begin(40, 40, 0);
         CHECK(tap.finish().empty());
+        // Un évènement sans pression ne peint rien quand la pression règle la seule taille : un stylet qui se lève ne
+        // laisse pas de point (PhotoCraft #21963)
+        for (const ArtStyle style : {ArtStyle::Dab, ArtStyle::LooseLong}) {
+            ArtHistorySettings sized;
+            sized.size = 21;
+            sized.style = style;
+            sized.pressureSize = true;
+            Plane t4;
+            ArtHistoryStroke lift(t4, source, sized, {0, 0, 100, 100}, none, false);
+            lift.begin(20.5f, 20.5f, 0);
+            CHECK(lift.add(60.5f, 20.5f, 0).empty());
+            CHECK(lift.finish().empty());
+            CHECK(t4.pixelAt(20, 20).a == 0 && t4.pixelAt(40, 20).a == 0 && t4.pixelAt(60, 20).a == 0);
+        }
         options.hardness = 0.5f;
         ArtHistoryStroke soft(t3, source, options, {0, 0, 100, 100}, none, false);
         soft.begin(40.5f, 40.5f, 0.5f);
