@@ -169,7 +169,7 @@ QString label(const Op& op)
     case Kind::Reorder: return op.kind == Kind::Reorder && op.v[3] != 0 ? ActionsPanel::tr("Dupliquer le calque") : ActionsPanel::tr("Ordre des calques");
     case Kind::DuplicateLayer: return ActionsPanel::tr("Dupliquer le calque");
     case Kind::EffectVisible: return op.v[2] != 0 ? ActionsPanel::tr("Afficher l'effet de calque") : ActionsPanel::tr("Masquer l'effet de calque");
-    case Kind::TargetMask: return ActionsPanel::tr("Cibler le masque de fusion");
+    case Kind::TargetMask: return op.v[0] == 2 ? ActionsPanel::tr("Cibler le masque vectoriel") : ActionsPanel::tr("Cibler le masque de fusion");
     case Kind::LoadChannel:
     case Kind::Select:
     case Kind::Polygon: return ActionsPanel::tr("Définir une sélection");

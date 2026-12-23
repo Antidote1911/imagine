@@ -2494,7 +2494,7 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         const char* id = k < 0 ? nullptr : m == ColorMode::Rgb && k < 4 ? rgb[k] : m == ColorMode::Cmyk && k < 5 ? cmyk[k] : m == ColorMode::Lab && k < 4 ? lab[k] : nullptr;
         return id ? std::optional(Event{"slct", "select", "Select", std::move(Descriptor().with("null", enumRef("Chnl", "Chnl", id)))}) : std::nullopt;
     }
-    case K::TargetMask: return o.v[0] != 0 ? std::optional(Event{"slct", "select", "Select", std::move(Descriptor().with("null", enumRef("Chnl", "Chnl", "Msk ")).with("MkVs", Value::boolean(false)))}) : std::nullopt;
+    case K::TargetMask: return o.v[0] == 1 ? std::optional(Event{"slct", "select", "Select", std::move(Descriptor().with("null", enumRef("Chnl", "Chnl", "Msk ")).with("MkVs", Value::boolean(false)))}) : std::nullopt;
     case K::ShowChannel: return Event{o.v[0] != 0 ? "Shw " : "Hd  ", o.v[0] != 0 ? "show" : "hide", o.v[0] != 0 ? "Show" : "Hide", std::move(Descriptor().with("null", Value::listOf({nameRef("Chnl", o.text)})))};
     case K::NewChannel: {
         Descriptor c("Chnl");

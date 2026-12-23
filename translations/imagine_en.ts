@@ -1191,6 +1191,10 @@
         <source>Origine : %1 ; %2</source>
         <translation>Origin: %1; %2</translation>
     </message>
+    <message>
+        <source>Cibler le masque vectoriel</source>
+        <translation>Target the vector mask</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -10078,6 +10082,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Déverrouiller l&apos;arrière-plan : la position et la transparence sont verrouillées ; on peut toujours peindre sur ses pixels. Le déverrouiller en fait un calque normal.</source>
         <translation>Unlock Background: position and transparency are locked; its pixels can still be painted. Unlocking makes it a normal layer.</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque vectoriel</source>
+        <translation>Delete Vector Mask</translation>
     </message>
 </context>
 <context>

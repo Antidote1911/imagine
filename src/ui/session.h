@@ -612,6 +612,9 @@ public:
         return !l.group && !editingMask() && !l.transparencyLocked();
     }
     void setEditingMask(bool on);
+    // Le masque vectoriel du calque actif est visé seul (sa vignette du panneau Calques), pas une forme, dont le tracé est le contenu
+    bool editingVectorMask() const;
+    void setEditingVectorMask(bool on);
     // Affichage du masque de fusion du calque actif (Photoshop) : 0 l'image, 1 le masque seul en gris (Alt + clic sur
     // sa vignette ; il devient la cible), 2 en surimpression (touche « \ »). Revient à l'image en changeant de calque.
     int maskView() const { return doc_.activeLayer() && doc_.activeLayer()->mask ? doc_.maskView : 0; }
@@ -1068,6 +1071,8 @@ public:
     bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method = img::Resample::BicubicAutomatic);
     void resizeImage(int width, int height, img::Resample method, double resolution = 0, bool scaleStyles = true); // resolution 0 : inchangée
     void turn(img::Turn turn);      // tout le document
+    void turnVectorMask(img::Turn turn);
+    bool movesVectorMask() const { return editingVectorMask() && !doc_.activeLayer()->vmask->linked; } // délié et visé, il se déplace seul
     void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
     // Cadre du calque de texte actif, seul choisi et sans sélection ni masque ; rien : le cadre de ses pixels
     std::optional<QRectF> loneTextFrame() const;
@@ -1390,6 +1395,7 @@ private:
     int groupCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
+    uint64_t vectorMaskTarget_ = 0; // le calque dont le masque vectoriel est visé ; 0 : aucun
     // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)
     std::map<uint64_t, std::string> typedNames_;
     // Graine reçue par un calque Grain à sa première modification : l'aperçu et la validation donnent le même motif, et une

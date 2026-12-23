@@ -71,7 +71,7 @@ bool GradientTaskBar::available(const CanvasWidget& canvas)
     const auto& d = s->doc();
     const img::Layer* l = d.activeLayer();
     return l && l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Gradient && d.shown(d.active()) &&
-           !(l->allLocks() & img::LockAll) && !s->grayTarget() && !s->inQuickMask() && !canvas.isStroking();
+           !(l->allLocks() & img::LockAll) && !s->grayTarget() && !s->editingVectorMask() && !s->inQuickMask() && !canvas.isStroking();
 }
 
 const img::Layer* GradientTaskBar::target() const

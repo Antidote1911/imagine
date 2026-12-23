@@ -25558,6 +25558,111 @@ private slots:
         QVERIFY(!s->transformLocked(group - 1) && opens("edit.freeTransform"));
     }
 
+    // Le masque vectoriel visé seul : sa vignette, sa rotation et ses symétries, son déplacement s'il est délié (PhotoCraft
+    // #12283, #16783, #28136)
+    void vectorMaskTarget()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 200, true);
+        Session* s = c->session();
+        s->addLayer();
+        const int at = s->doc().active();
+        s->doc().layer(at).pixels.fillRect({20, 20, 100, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        img::Path triangle;
+        triangle.subpaths.push_back({true, {img::Knot::corner(40, 30), img::Knot::corner(100, 30), img::Knot::corner(100, 70)}});
+        s->newPath(QStringLiteral("Tracé"));
+        s->doc().paths.back().path = triangle;
+        // Un masque ajouté devient la cible, et son tracé le tracé choisi
+        QVERIFY(s->addVectorMask(2));
+        QVERIFY(s->editingVectorMask() && !s->editingMask() && s->activePath() == Session::kLayerPath);
+        const auto layer = [&]() -> const img::Layer& { return s->doc().layer(at); };
+        const auto points = [&] {
+            std::vector<std::pair<double, double>> out;
+            for (const auto& k : layer().vmask->path.subpaths[0].knots) out.emplace_back(k.anchor.x, k.anchor.y);
+            return out;
+        };
+        using Points = std::vector<std::pair<double, double>>;
+        const img::Rect pixels = img::contentBounds(layer());
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        run("edit.transform.flipHorizontal");
+        QCOMPARE(points(), (Points{{100, 30}, {40, 30}, {40, 70}}));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Transformer le tracé"));
+        run("edit.transform.flipVertical");
+        QCOMPARE(points(), (Points{{100, 70}, {40, 70}, {40, 30}}));
+        run("edit.transform.rotate180");
+        QCOMPARE(points(), (Points{{40, 30}, {100, 30}, {100, 70}}));
+        run("edit.transform.rotate90Cw"); // autour de (70, 50)
+        QCOMPARE(points(), (Points{{90, 20}, {90, 80}, {50, 80}}));
+        run("edit.transform.rotate90Ccw");
+        QCOMPARE(points(), (Points{{40, 30}, {100, 30}, {100, 70}}));
+        QCOMPARE(img::contentBounds(layer()), pixels);
+        // Les verrous de position et de pixels ne retiennent pas le tracé ; Tout verrouiller, si
+        for (const auto& [locks, runs] : {std::pair<uint8_t, bool>{img::LockPosition, true}, {img::LockPixels, true}, {img::LockAll, false}}) {
+            s->setLayerLocks(at, locks);
+            QCOMPARE(w.command(QStringLiteral("edit.transform.flipHorizontal"))->isEnabled(), runs);
+            const auto before = points();
+            s->turnLayer(img::Turn::FlipHorizontal);
+            QCOMPARE(points() != before, runs);
+            if (runs) s->turnLayer(img::Turn::FlipHorizontal);
+        }
+        s->setLayerLocks(at, 0);
+        // Délié, il se déplace seul ; lié, avec le calque
+        s->setVectorMaskLinked(false);
+        s->moveActiveLayerBy(5, 7);
+        QCOMPARE(points().front(), (std::pair{45., 37.}));
+        QCOMPARE(img::contentBounds(layer()), pixels);
+        s->moveActiveLayerBy(-5, -7);
+        s->setVectorMaskLinked(true);
+        s->moveActiveLayerBy(5, 7);
+        QCOMPARE(points().front(), (std::pair{45., 37.}));
+        QCOMPARE(img::contentBounds(layer()), pixels.translated(5, 7));
+        s->moveActiveLayerBy(-5, -7);
+        // Propriétés montre le masque vectoriel seul
+        auto* properties = w.findChild<PropertiesPanel*>();
+        QVERIFY(properties);
+        QTRY_VERIFY(properties->findChild<QWidget*>(QStringLiteral("vectorMaskRefine")));
+        QVERIFY(!properties->findChild<QWidget*>(QStringLiteral("maskRefine")));
+        // La vignette : un clic vise le masque, un second rend la cible au calque et retire son tracé
+        auto* panel = w.findChild<LayersPanel*>();
+        QVERIFY(panel);
+        auto* list = panel->findChild<QListWidget*>();
+        QVERIFY(list);
+        s->setEditingMask(false);
+        QVERIFY(!s->editingVectorMask());
+        QTRY_COMPARE(list->count(), 2);
+        const int y = list->visualItemRect(list->item(0)).center().y();
+        int x = 60;
+        for (; x < 200 && !s->editingVectorMask(); x += 6) {
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, {x, y});
+            QTest::qWait(10); // l'action de la vignette suit le clic
+        }
+        x -= 6;
+        QVERIFY(s->editingVectorMask() && s->activePath() == Session::kLayerPath);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, {x, y});
+        QTRY_VERIFY(!s->editingVectorMask() && s->activePath() == -1);
+        // Calque visé : la symétrie prend les pixels et le masque lié
+        s->turnLayer(img::Turn::FlipHorizontal);
+        QCOMPARE(points().front(), (std::pair{100., 30.}));
+        // Un autre calque et le retour : la cible reste aux pixels
+        s->setEditingVectorMask(true);
+        s->setActiveLayer(0);
+        s->setActiveLayer(at);
+        QVERIFY(!s->editingVectorMask());
+        // La corbeille supprime le masque visé, pas le calque
+        s->setEditingVectorMask(true);
+        const int layers = s->doc().layerCount();
+        auto* trash = panel->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"));
+        QCOMPARE(trash->toolTip(), QStringLiteral("Supprimer le masque vectoriel"));
+        trash->click();
+        QVERIFY(!layer().vmask && s->doc().layerCount() == layers && !s->editingVectorMask());
+        s->markSaved({});
+    }
+
     void arrangeShapePresets()
     {
         auto& library = ShapeLibrary::instance();

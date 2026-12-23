@@ -432,7 +432,8 @@ void PropertiesPanel::rebuild()
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     // Comme l'inspecteur de PhotoCraft, rattacher l'état du panneau au document, au calque et au masque ciblés.
     if (maskPage_ && (!l || !l->adjustment || l->uid != *maskPage_ || !s->hasMask())) maskPage_.reset();
-    const bool mask = l && s->hasMask() && s->editingMask() && (!l->adjustment || maskPage_) &&
+    const bool vector = s && s->editingVectorMask();
+    const bool mask = !vector && l && s->hasMask() && s->editingMask() && (!l->adjustment || maskPage_) &&
                       !(l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Gradient);
     const bool multiple = s && s->doc().selectedLayers().size() > 1;
     // Une forme dynamique conserve ses champs propres. Les tracés de travail et enregistrés
@@ -440,9 +441,9 @@ void PropertiesPanel::rebuild()
     const int path = s && !components_.empty() ? s->activePath() : -1;
     const bool live = path == Session::kLayerPath && l && l->shape && l->vmask && img::liveShape(*l->vmask);
     const auto bounds = path != -1 && !live ? componentBounds(s->pathAt(path), components_) : std::nullopt;
-    const auto page = s && !mask && !s->editingMask() ? mixedPage(s->doc()) : std::nullopt;
-    const bool combine = s && !mask && page != -1 && canCombine(s->doc());
-    const Target target{s, l ? std::optional(l->uid) : std::nullopt, mask, multiple, combine, page,
+    const auto page = s && !mask && !vector && !s->editingMask() ? mixedPage(s->doc()) : std::nullopt;
+    const bool combine = s && !mask && !vector && page != -1 && canCombine(s->doc());
+    const Target target{s, l ? std::optional(l->uid) : std::nullopt, mask, vector, multiple, combine, page,
                         bounds ? path : -1, bounds ? components_ : std::vector<int>()};
     const bool same = s && target == target_;
     // Les commandes d'un calque de réglage restent tant que le calque a le réglage qu'elles y ont mis (leurs
@@ -510,6 +511,10 @@ void PropertiesPanel::rebuild()
     if (page && *page >= 0) l = &s->doc().layer(*page);
     if (!s || page == -1) {
         kindText = tr("Aucune propriété");
+    } else if (vector) {
+        kindText = tr("Masques");
+        iconName = QStringLiteral("square-dashed");
+        vectorMaskSection(v);
     } else if (mask) {
         kindText = tr("Masques");
         iconName = QStringLiteral("square-dashed");

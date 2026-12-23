@@ -71,6 +71,7 @@ constexpr int kMissingFontRole = Qt::UserRole + 40; // calque de texte dont la p
 constexpr int kRolloverRole = Qt::UserRole + 41;    // calque survolé dans la vue avec l'outil Déplacement
 constexpr int kClipRole = Qt::UserRole + 11;       // 1 : calque écrêté ; 2 : base d'un masque d'écrêtage
 constexpr int kVMaskRole = Qt::UserRole + 12;      // vignette du masque vectoriel (QPixmap), absente sans lui
+constexpr int kVMaskTargetRole = Qt::UserRole + 62; // le masque vectoriel est la cible
 constexpr int kEffectRole = Qt::UserRole + 13;    // −1 : calque ; −2 : « Effets » ; −3 : « Filtres dynamiques » ; −10 − k : filtre k ; sinon effet
 constexpr int kFilterMaskRole = Qt::UserRole + 20; // « Filtres dynamiques » : vignette du masque filtrant (QPixmap)
 constexpr int kFilterStateRole = Qt::UserRole + 21; // bits : 1 masque activé, 2 cible des outils
@@ -537,7 +538,7 @@ public:
                 p->drawRect(f.adjusted(-1, 3, 0, -4));
             }
         } else {
-            drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 4), selected);
+            drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 4) && !index.data(kVMaskTargetRole).toBool(), selected);
             if (index.data(kVideoRole).toBool()) {
                 // Calque vidéo : une bande de film au coin de la vignette
                 const QRect f = layerBox(r, index);
@@ -629,7 +630,7 @@ public:
 
         if (hasVectorMask(index)) {
             const QRect box = vectorMaskBox(r, index);
-            drawThumb(p, box, index.data(kVMaskRole).value<QPixmap>(), false, selected);
+            drawThumb(p, box, index.data(kVMaskRole).value<QPixmap>(), index.data(kVMaskTargetRole).toBool(), selected);
             maskBadge(p, box, index, true);
             p->drawPixmap(box.left() - kLinkWidth + 1, r.center().y() - 5, icons::pixmap(QStringLiteral("link"), 10, QColor(0xd2, 0xd2, 0xd6)));
         }
@@ -726,6 +727,8 @@ public:
             } else if (hasMask(index) && maskBox(r, index).contains(pos)) {
                 if (alt) what = shift ? LayersPanel::Click::MaskOverlay : LayersPanel::Click::MaskAlone;
                 else what = ctrl ? LayersPanel::Click::SelectMask : shift ? LayersPanel::Click::MaskToggle : LayersPanel::Click::MaskThumb;
+            } else if (hasVectorMask(index) && vectorMaskBox(r, index).contains(pos) && !ctrl && !shift && !alt) {
+                what = dbl ? LayersPanel::Click::VectorMaskProperties : LayersPanel::Click::VectorMaskThumb; // double-clic : le panneau Propriétés
             } else if (hasMask(index) && pos.x() >= layerBox(r, index).right() && pos.x() < maskBox(r, index).left()) {
                 what = LayersPanel::Click::Link;
             } else if (ctrl || shift) { // reste de la ligne : sélection de plusieurs calques
@@ -735,7 +738,7 @@ public:
             }
             if (what) {
                 using C = LayersPanel::Click;
-                if (e->type() == QEvent::MouseButtonPress || *what == C::FromBackground || *what == C::EditAdjustment || *what == C::Style || *what == C::EditText || *what == C::EditContents)
+                if (e->type() == QEvent::MouseButtonPress || *what == C::FromBackground || *what == C::EditAdjustment || *what == C::Style || *what == C::EditText || *what == C::EditContents || *what == C::VectorMaskProperties)
                     clicked_(index.row(), *what);
                 // La liste ne change pas sa ligne courante quand le clic sélectionne plusieurs calques ou ouvre un groupe
                 return e->type() == QEvent::MouseButtonDblClick || (*what != C::LayerThumb);
@@ -1695,6 +1698,11 @@ void LayersPanel::deleteTarget()
         session_->editSmartFilters(session_->doc().active(), tr("Supprimer le masque filtrant"), [](img::SmartObject& sm) { sm.filterMask.reset(); });
         return;
     }
+    if (session_->editingVectorMask()) {
+        session_->deleteVectorMask();
+        recorder::command("layer.vectorMask.delete");
+        return;
+    }
     if (session_->editingMask()) {
         session_->deleteMask();
         recorder::command("layer.layerMask.delete");
@@ -2103,9 +2111,10 @@ void LayersPanel::rebuild()
         rowThumbnails(item, doc, i, thumbnailSide(thumbnailSize_), clipThumbnails_);
         if (l.frame) item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
         if (l.mask) {
-            const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask();
+            const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask() && !session_->editingVectorMask();
             item->setData(kMaskStateRole, (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0));
         }
+        item->setData(kVMaskTargetRole, i == doc.activeOrNone() && session_->editingVectorMask());
         if (filtered && listOpen) { // « Filtres dynamiques » (masque filtrant), puis les filtres, le dernier en haut
             const img::SmartObject& sm = *l.smart;
             const auto addRow = [&](const QString& text, int code, bool visible, bool shown) {
@@ -2158,6 +2167,7 @@ void LayersPanel::rebuild()
     if (auto* remove = footer_->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"))) {
         remove->setEnabled(doc.hasActive());
         const QString label = session_->editingFilterMask() ? tr("Supprimer le masque filtrant")
+                              : session_->editingVectorMask() ? tr("Supprimer le masque vectoriel")
                               : session_->editingMask() ? tr("Supprimer le masque de fusion")
                               : session_->activeIsGroup() ? tr("Supprimer le groupe") : tr("Supprimer le calque");
         remove->setToolTip(label);
@@ -2400,6 +2410,12 @@ void LayersPanel::clicked(int row, Click what)
         session_->setEditingMask(what == Click::MaskThumb);
         if (session_->editingMask() != masked) recorder::add({.kind = recorder::Kind::TargetMask, .v = {double(!masked)}});
         emit thumbnailClicked(i, what == Click::MaskThumb);
+        break;
+    case Click::VectorMaskProperties: emit propertiesRequested(); break;
+    // Un second clic sur le masque vectoriel visé rend la cible au calque (PhotoCraft #16783)
+    case Click::VectorMaskThumb:
+        session_->setEditingVectorMask(!session_->editingVectorMask());
+        recorder::add({.kind = recorder::Kind::TargetMask, .v = {session_->editingVectorMask() ? 2. : 0.}});
         break;
     // Alt + clic : le masque seul, ou l'image s'il l'était déjà ; Alt + Maj + clic : la surimpression (Photoshop)
     case Click::MaskAlone: session_->setMaskView(session_->maskView() == 1 ? 0 : 1); break;

@@ -1405,6 +1405,7 @@ void MainWindow::createDocks()
     connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
     connect(propertiesPanel_, &PropertiesPanel::smartInterpolationRequested, this, &MainWindow::setSmartInterpolation);
     connect(layersPanel_, &LayersPanel::thumbnailClicked, propertiesPanel_, &PropertiesPanel::showLayerMask);
+    connect(layersPanel_, &LayersPanel::propertiesRequested, this, &MainWindow::showProperties);
     propertiesPanel_->setAdjustmentEditor([this](QWidget* host, int index) { buildAdjustmentEditor(host, index); });
     // Pipettes des réglages : la vue de l'image active
     imagepick::setSource(this, {[this]() -> QRect {
@@ -12387,8 +12388,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         return k >= 0 && (k == static_cast<int>(op.v[0]) || s->moveChannel(k, static_cast<int>(op.v[0])));
     }
     case Kind::TargetMask:
-        if (op.v[0] != 0 && !s->hasMask()) return false;
+        if (op.v[0] == 1 && !s->hasMask()) return false;
         if (s->alphaTarget() >= 0) s->selectChannel(-1, false);
+        if (op.v[0] == 2) {
+            s->setEditingVectorMask(true);
+            return s->editingVectorMask();
+        }
         s->setEditingMask(op.v[0] != 0);
         return true;
     case Kind::ShowChannel: {
@@ -14525,6 +14530,11 @@ void MainWindow::updateActions()
             if (repeats ? hidden || again : pathTarget ? hidden && turns : hidden || locked) commands_[QLatin1String(id)]->setEnabled(false);
         }
     }
+    // Le masque vectoriel visé tourne ou se reflète seul : « Tout verrouiller » seul le retient (PhotoCraft #28136)
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && s->editingVectorMask())
+        for (const char* id : {"edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
+                               "edit.transform.flipVertical"})
+            commands_[QLatin1String(id)]->setEnabled(!(layer->smart && !layer->visible) && !(layer->allLocks() & img::LockAll));
     // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp());

@@ -1057,6 +1057,7 @@ void Session::afterRestore(QSize before)
         }
     fixChannelView();
     if (!hasMask()) editingMask_ = false;
+    if (!editingVectorMask()) vectorMaskTarget_ = 0;
     if (before != docRect().size()) emit sizeChanged();
     emit layersChanged();
     emit timelineChanged();
@@ -1138,6 +1139,7 @@ void Session::setActiveLayer(int i, bool reveal)
     if (reveal)
         for (int g = doc_.parentOf(i); g >= 0; g = doc_.parentOf(g)) doc_.layer(g).expanded = true;
     editingMask_ = false; // un autre calque : la cible redevient ses pixels
+    vectorMaskTarget_ = 0;
     editingFilterMask_ = false;
     filterMaskWork_.reset();
     if (doc_.maskView) {
@@ -2299,7 +2301,7 @@ std::vector<int> Session::movedBlocks() const
 void Session::commitMove(const QString& label, bool nest)
 {
     const img::Layer* active = doc_.activeLayer();
-    const bool maskOnly = active && active->mask && !active->mask->linked && editingMask();
+    const bool maskOnly = active && ((active->mask && !active->mask->linked && editingMask()) || movesVectorMask());
     const std::vector<int> movedNow = movedBlocks();
     if (doc_.hasBackground() && !maskOnly && !doc_.movesInks(0) && std::ranges::find(movedNow, 0) != movedNow.end()) {
         img::fillBehind(doc_.layer(0), doc_.bounds(), {255, 255, 255, 255}); // l'arrière-plan déplacé découvre du blanc
@@ -2332,7 +2334,10 @@ void Session::moveActiveLayerBy(int dx, int dy)
     if ((dx == 0 && dy == 0) || !layer || moveLocked(doc_.active())) return;
     QRect dirty = docRect();
     // Un masque délié se déplace seul quand il est la cible ; sinon le calque bouge (avec son masque s'il est lié)
-    if (layer->mask && !layer->mask->linked && editingMask()) {
+    if (movesVectorMask()) {
+        img::mapVectorMask(*layer->vmask, [dx, dy](double x, double y) { return std::pair{x + dx, y + dy}; });
+        emit pathsChanged();
+    } else if (layer->mask && !layer->mask->linked && editingMask()) {
         if (wrapMoves_) doc_.moveMaskWrapped(doc_.active(), dx, dy);
         else doc_.moveMaskBy(doc_.active(), dx, dy);
     } else if (const auto blocks = movedBlocks(); blocks.size() > 1 || layer->group) {
@@ -4718,8 +4723,35 @@ std::optional<QRect> Session::loneTextBox() const
     return QRect(QPoint(x, y), QPoint(std::max(static_cast<int>(std::floor(frame->right() + 0.5)), x + 1) - 1, std::max(static_cast<int>(std::floor(frame->bottom() + 0.5)), y + 1) - 1));
 }
 
+// Le masque vectoriel visé tourne ou se reflète seul, lié ou non, autour du centre de son tracé, tangentes comprises
+// (PhotoCraft #12283) ; seul « Tout verrouiller » le retient (#28136)
+void Session::turnVectorMask(img::Turn turn)
+{
+    img::Layer& layer = *doc_.activeLayer();
+    const auto box = layer.vmask->path.controlBounds();
+    if (!box || (layer.allLocks() & img::LockAll)) return;
+    const double sx = (*box)[0] + (*box)[2], sy = (*box)[1] + (*box)[3], cx = sx / 2, cy = sy / 2;
+    const img::Path before = layer.vmask->path;
+    img::mapVectorMask(*layer.vmask, [&](double x, double y) {
+        switch (turn) {
+        case img::Turn::Rotate180: return std::pair{sx - x, sy - y};
+        case img::Turn::Rotate90Cw: return std::pair{cx + cy - y, x + cy - cx};
+        case img::Turn::Rotate90Ccw: return std::pair{y + cx - cy, cx + cy - x};
+        case img::Turn::FlipHorizontal: return std::pair{sx - x, y};
+        case img::Turn::FlipVertical: break;
+        }
+        return std::pair{x, sy - y};
+    });
+    if (layer.vmask->path == before) return;
+    emit layersChanged();
+    emit pathsChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Transformer le tracé"));
+}
+
 void Session::turnLayer(img::Turn turn)
 {
+    if (editingVectorMask()) return turnVectorMask(turn);
     const std::vector<int> many = transformMembers();
     const bool limited = std::ranges::any_of(many, [this](int i) { return limitedBySelection(i); });
     if (!many.empty() && !limited) {
@@ -6803,9 +6835,30 @@ img::Plane* Session::paintTarget()
     return layer;
 }
 
+bool Session::editingVectorMask() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && vectorMaskTarget_ == l->uid && l->vmask && !l->shape && alphaTarget() < 0 && !inQuickMask();
+}
+
+void Session::setEditingVectorMask(bool on)
+{
+    const img::Layer* l = doc_.activeLayer();
+    on = on && l && l->vmask && !l->shape;
+    if (on == editingVectorMask()) return;
+    if (on) setEditingMask(false);
+    vectorMaskTarget_ = on ? l->uid : 0;
+    // Son tracé est montré avec lui, et quitte la vue avec lui (PhotoCraft #16783)
+    if (on) setActivePath(kLayerPath);
+    else if (doc_.activePath == kLayerPath) setActivePath(-1);
+    emit layersChanged();
+}
+
 void Session::setEditingMask(bool on)
 {
     if (editingFilterMask_) setEditingFilterMask(false);
+    const bool vector = editingVectorMask();
+    vectorMaskTarget_ = 0;
     // Un calque de réglage n'a que son masque ; une forme a aussi son tracé, qu'une transformation peut viser
     on = (on || (activeIsAdjustment() && !doc_.activeLayer()->shape)) && hasMask();
     // Clic sur la vignette du calque : le masque seul quitte l'écran (Photoshop)
@@ -6813,7 +6866,10 @@ void Session::setEditingMask(bool on)
         doc_.maskView = 0;
         emit pixelsChanged(docRect());
     }
-    if (on == editingMask_) return;
+    if (on == editingMask_) {
+        if (vector) emit layersChanged();
+        return;
+    }
     beforeTargetChange();
     editingMask_ = on;
     emit layersChanged();
@@ -7538,8 +7594,13 @@ bool Session::addVectorMask(int kind)
         if (!p || doc_.activePath == kLayerPath) return false;
         m.path = *p; // Tracé sélectionné
     }
+    beforeTargetChange();
     unlockBackground(*l); // l'arrière-plan devient « Calque 0 »
     l->vmask = std::move(m);
+    // Le nouveau masque devient la cible ; celui d'un tracé devient aussi le tracé choisi (PhotoCraft #4728)
+    editingMask_ = false;
+    vectorMaskTarget_ = l->uid;
+    if (kind == 2) doc_.activePath = kLayerPath;
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
@@ -7552,6 +7613,7 @@ void Session::deleteVectorMask()
     img::Layer* l = doc_.activeLayer();
     if (!l || !l->vmask || l->shape) return;
     l->vmask.reset();
+    vectorMaskTarget_ = 0;
     if (doc_.activePath == kLayerPath) doc_.activePath = -1;
     emit layersChanged();
     emit pathsChanged();
@@ -7585,6 +7647,7 @@ void Session::revert()
     emit countsChanged();
     emit notesChanged();
     if (!hasMask()) editingMask_ = false;
+    if (!editingVectorMask()) vectorMaskTarget_ = 0;
     if (before != docRect().size()) emit sizeChanged();
     emit layersChanged();
     emit pixelsChanged(docRect());

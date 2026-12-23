@@ -136,7 +136,7 @@ bool CanvasWidget::liveGradientForced() const
 {
     const img::Document& d = session_->doc();
     const int i = d.activeOrNone();
-    if (i < 0 || session_->alphaTarget() >= 0 || session_->inQuickMask() || session_->editingMask()) return false;
+    if (i < 0 || session_->alphaTarget() >= 0 || session_->inQuickMask() || session_->editingMask() || session_->editingVectorMask()) return false;
     const img::Layer& l = d.layer(i);
     return l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape && d.shown(i) && l.allLocks() == 0;
 }

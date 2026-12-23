@@ -127,7 +127,7 @@ struct Op {
         LayerColor,       // v[0] : couleur d'étiquette des calques choisis
         Reorder,          // calques choisis posés au-dessus de celui de text (vide : en bas) ; v[0] son rang, v[1] : 1 dans ce groupe, v[2] profondeur, v[3] : 1 des copies
         EffectVisible,    // œil d'un effet du calque de text (vide : l'actif ; v[3] : son rang) ; v[0] : FxKind (−1 : tous), v[1] son rang parmi ceux de ce genre, v[2] : 1 affiché
-        TargetMask,       // v[0] : 1 le masque de fusion devient la cible, 0 le calque
+        TargetMask,       // v[0] : 1 le masque de fusion devient la cible, 2 le masque vectoriel (Imagine seul), 0 le calque
         ChannelOptions,   // la couche ciblée ; comme NewChannel
         ColorChannel,     // œil d'une couche de couleur ; v[0] : rang, v[1] : 1 affichée
         MoveChannel,      // text : nom ; v[0] : rang d'arrivée parmi les couches alpha

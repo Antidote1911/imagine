@@ -46,7 +46,7 @@ public:
     void editActiveName();
 
     // Ce qu'un clic sur une vignette demande (voir plus haut).
-    enum class Click { LayerThumb, MaskThumb, MaskToggle, Link, SelectPixels, SelectMask, Expand, ExpandAll, Toggle, Range,
+    enum class Click { LayerThumb, MaskThumb, VectorMaskThumb, VectorMaskProperties, MaskToggle, Link, SelectPixels, SelectMask, Expand, ExpandAll, Toggle, Range,
                        Unlock,      // clic sur le cadenas de l'arrière-plan : il devient « Calque 0 »
                        FromBackground, // double-clic sur l'arrière-plan : boîte « Nouveau calque »
                        EditAdjustment, // double-clic sur la vignette d'un calque de réglage
@@ -115,6 +115,7 @@ protected:
 signals:
     void isolationChanged(bool on);
     void thumbnailClicked(int layer, bool mask); // vignette du calque ou de son masque
+    void propertiesRequested(); // double-clic sur le masque vectoriel
     void layerHovered(int layer); // −1 : le pointeur a quitté la liste
     void artboardLockClicked();
     void editAdjustment(int layer); // Propriétés du calque de réglage

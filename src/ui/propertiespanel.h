@@ -126,6 +126,7 @@ private:
         QPointer<Session> session;
         std::optional<uint64_t> layer;
         bool mask;
+        bool vectorMask; // le masque vectoriel visé seul
         bool multiple;
         bool combine;           // Combiner les formes est proposé
         std::optional<int> page; // calque montré au lieu du calque actif ; -1 : aucune propriété
