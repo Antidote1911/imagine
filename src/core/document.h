@@ -358,9 +358,11 @@ private:
     // Un document de même taille et de mêmes couleurs, avec ces seuls calques
     Document with(std::vector<Layer> layers) const;
     // Cartes des effets du calque i (ses calques écrêtés compris), gardées d'une tuile à l'autre ; nullptr loin de la forme.
-    // kind : 0 en RVB 8 bits, sinon ce dont dépendent les couleurs ; make(zone, cadre) les calcule
+    // kind : 0 en RVB 8 bits, sinon ce dont dépendent les couleurs ; shapeOf(zone, valeurs) écrit la forme, make(forme, zone,
+    // cadre) calcule les cartes
     std::shared_ptr<const EffectMaps> styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
-                                                const std::function<std::shared_ptr<const EffectMaps>(Rect, Rect)>& make) const;
+                                                const std::function<void(Rect, float*)>& shapeOf,
+                                                const std::function<std::shared_ptr<const EffectMaps>(std::vector<float>, Rect, Rect)>& make) const;
     bool strokeOnCanvas(int i) const; // le dégradé du contour d'un groupe ordinaire couvre le document
     std::optional<Rect> styleGradientBox(int i) const; // cadre d'une Incrustation en dégradé alignée sur un calque de pixels
     void clearSelected();

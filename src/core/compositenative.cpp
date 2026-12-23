@@ -919,20 +919,16 @@ private:
         };
         const bool whole = !l.advanced.transparencyShapes;
         const EffectPaint exact{space_, quantum_, [this](const Rgb& c, const ExactInks* held) { return paint(c, held); }, &c_, textGamma(l)};
-        const auto make = [&](Rect area, Rect frame) {
-            // La forme seule, par bandes : un calque entier en flottant prendrait trop de mémoire
-            std::vector<float> shape(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 1.f);
-            constexpr int kBand = 256;
-            for (int y = 0; y < area.h; y += kBand) {
-                const Rect band{area.x, area.y + y, area.w, std::min(kBand, area.h - y)};
-                float* o = shape.data() + static_cast<size_t>(y) * static_cast<size_t>(area.w);
-                if (whole) {
-                    if (const std::vector<float> m = masks(l, band, use); !m.empty()) std::copy(m.begin(), m.end(), o);
-                    continue;
-                }
-                const std::optional<Buf> own = content(i, band, use, false); // les calques écrêtés ne changent pas la forme
-                for (size_t p = 0; p < own->px.size(); ++p) o[p] = own->px[p][3];
+        const auto shapeOf = [&](Rect area, float* shape) {
+            if (whole) {
+                if (const std::vector<float> m = masks(l, area, use); !m.empty()) std::copy(m.begin(), m.end(), shape);
+                else std::fill_n(shape, static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 1.f);
+                return;
             }
+            const std::optional<Buf> own = content(i, area, use, false); // les calques écrêtés ne changent pas la forme
+            for (size_t p = 0; p < own->px.size(); ++p) shape[p] = own->px[p][3];
+        };
+        const auto make = [&](std::vector<float> shape, Rect area, Rect frame) {
             return computeEffectMaps(*l.style, doc_.light, std::move(shape), area, frame, exact.color, !l.group && !l.fill && !l.text && !l.smart,
                                      l.fill && whole ? std::optional<Rect>(doc_.bounds()) : std::nullopt, c_.format.mode == ColorMode::Cmyk);
         };
@@ -942,7 +938,7 @@ private:
         std::optional<Buf> before;
         if (hidden) before = b;
         const Rect frame = frameOf(i);
-        if (const auto maps = doc_.styleMaps(i, clipped, frame, r, kind, make)) {
+        if (const auto maps = doc_.styleMaps(i, clipped, frame, r, kind, shapeOf, make)) {
             const Buf own = render(r);
             // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (PhotoCraft #21901)
             std::vector<float> vstroke;

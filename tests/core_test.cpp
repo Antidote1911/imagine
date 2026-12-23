@@ -13660,6 +13660,70 @@ static void testRepeatingPatch()
     CHECK(repeatingPatch(n, n, 4, std::vector<float>(clean.size(), 1), hole, box).empty()); // aplat
 }
 
+// Peindre sur un calque à effets : les cartes gardées d'une étape à l'autre (peinture dans les pixels opaques, hors d'eux,
+// gomme, masque) donnent les pixels d'un document neuf, dont les cartes sont calculées d'un bloc et à un seul fil
+static void testStyleWhilePainting()
+{
+    using namespace img;
+    const Rect canvas{0, 0, 760, 600};
+    const auto shot = [&](const Document& d) {
+        std::vector<uint8_t> px(static_cast<size_t>(canvas.w) * canvas.h * 4);
+        d.composite(canvas, px.data(), canvas.w * 4);
+        return px;
+    };
+    // Le même document, son calque sous un autre identifiant : rien de gardé pour lui
+    uint64_t unseen = uint64_t{1} << 40;
+    const auto fresh = [&](const Document& d) {
+        Document o = d;
+        o.layer(1).uid = ++unseen;
+        const SerialScope serial;
+        return shot(o);
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16})
+        for (const FxKind kind : {FxKind::DropShadow, FxKind::InnerShadow, FxKind::OuterGlow, FxKind::InnerGlow, FxKind::Satin, FxKind::BevelEmboss, FxKind::Stroke,
+                                  FxKind::GradientOverlay, FxKind::ColorOverlay}) {
+            Document d(canvas.w, canvas.h);
+            d.addLayer("fond");
+            d.activeLayer()->pixels.fillRect(canvas, {200, 180, 90, 255});
+            d.addLayer("objet");
+            Effect e = defaultEffect(kind);
+            e.size = kind == FxKind::Stroke ? 5 : 18;
+            if (kind == FxKind::DropShadow) e.spread = 0.3f;
+            LayerStyle st;
+            st.items.push_back(e);
+            d.activeLayer()->style = std::make_shared<const LayerStyle>(st);
+            d.activeLayer()->pixels.fillRect({120, 90, 420, 380}, {90, 120, 200, 255});
+            d.activeLayer()->x = 13;
+            if (depth != SampleType::U8) convertDepth(d, depth, false, "f", "g");
+            TileBuffer& px = d.activeLayer()->pixels;
+            const auto step = [&](const char* what) {
+                const bool same = shot(d) == fresh(d);
+                if (!same) std::printf("effet %d, %s\n", static_cast<int>(kind), what);
+                CHECK(same);
+            };
+            const auto first = shot(d);
+            step("premier rendu");
+            px.fillRect({200, 200, 90, 90}, {250, 20, 20, 255});
+            step("dedans");
+            px.fillRect({500, 300, 160, 60}, {250, 20, 20, 255}); // le cadre s'agrandit
+            step("dehors");
+            px.fillRect({300, 60, 30, 300}, {0, 60, 0, 128}); // une partie devient translucide
+            step("translucide");
+            px.fillRect({140, 380, 80, 90}, {});
+            step("gomme");
+            px.fillRect({120, 90, 540, 60}, {}); // le cadre rétrécit
+            step("gomme au bord");
+            CHECK(shot(d) != first);
+            if (depth != SampleType::U8) continue;
+            d.activeLayer()->mask.emplace();
+            step("masque");
+            d.activeLayer()->mask->pixels.fillRect({230, 230, 60, 200}, {40, 40, 40, 255});
+            step("masque peint");
+            d.activeLayer()->mask->pixels.fillRect({250, 330, 150, 60}, {200, 200, 200, 255});
+            step("masque repeint");
+        }
+}
+
 // Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour
 // l'aperçu, et la membrane même quand ses passes s'arrêtent avant la dernière
 static void testSharedHealing()
@@ -37224,6 +37288,7 @@ int main()
     testLocks();
     testRepeatingPatch();
     testSharedHealing();
+    testStyleWhilePainting();
     testHeal();
     testInpaint();
     testRemoveStrokes();

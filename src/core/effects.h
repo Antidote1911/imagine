@@ -137,6 +137,7 @@ struct EffectMaps {
 // strokesEnd : la forme vue par les contours s'arrête à ce rectangle (calque de remplissage : la zone de travail, PhotoCraft #16209)
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect area, Rect frame,
                                                     const uint8_t* shape = nullptr, std::optional<Rect> strokesEnd = std::nullopt);
+const std::vector<float>& effectShape(const EffectMaps& maps); // la forme donnée au calcul, sur sa zone
 std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r);
 // vectorStroke : le contour d'un calque de forme (RVBA droit sur la zone des cartes), peint par-dessus les effets intérieurs
 // et sous l'effet Contour ; textGamma : le gamma où se fond un calque de texte (blend.h) ; quand le calque se fond d'abord dans ce qui est dessous, il prend le mode du calque (PhotoCraft

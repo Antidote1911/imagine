@@ -9,10 +9,13 @@
 #include "fill.h"
 
 #include "layermask.h"
+#include "parallel.h"
 #include "pathsymmetry.h"
 #include "transform.h"
 #include "translate.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstring>
 #include <algorithm>
 #include <iterator>
@@ -1879,12 +1882,18 @@ int Document::styleMargin() const
 Rect Document::styleFrame(int i, bool opaque) const
 {
     // Cadre serré des pixels (gardé par identifiant du calque et tuiles, le calcul parcourt tout le calque)
+    // Le cadre de chaque tuile est gardé aussi : un coup de pinceau ne fait relire que les siennes
+    struct TileFrame {
+        std::weak_ptr<const Tile> tile; // l'adresse n'est pas réutilisée tant qu'il existe
+        Rect visible, half;             // dans la tuile
+    };
     struct Entry {
         std::vector<const void*> tiles;
         int x, y;
         Rect frame, opaque;
+        std::unordered_map<const Tile*, TileFrame> each;
     };
-    static std::mutex lock;
+    static std::mutex lock, reading;
     static std::unordered_map<uint64_t, Entry> cache;
     const Layer& l = layers_[static_cast<size_t>(i)];
     if (l.group) {
@@ -1900,35 +1909,69 @@ Rect Document::styleFrame(int i, bool opaque) const
     // Le cadre à demi opaque ne vaut que pour un calque de pixels (PhotoCraft gradient_overlay_frame_in)
     std::vector<const void*> tiles;
     for (const auto& [key, t] : l.pixels.tiles()) tiles.push_back(t.get());
-    {
+    std::optional<Entry> kept;
+    const auto known = [&](bool take) {
         const std::lock_guard g(lock);
-        if (const auto it = cache.find(l.uid); it != cache.end() && it->second.tiles == tiles && it->second.x == l.x && it->second.y == l.y) return opaque ? it->second.opaque : it->second.frame;
-    }
-    // Les pixels visibles, et ceux d'au moins la moitié de l'opacité
-    struct Box {
-        int x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
-        void add(int x, int y)
-        {
-            x0 = std::min(x0, x);
-            x1 = std::max(x1, x + 1);
-            y0 = std::min(y0, y);
-            y1 = std::max(y1, y + 1);
+        const auto it = cache.find(l.uid);
+        if (it == cache.end()) return false;
+        if (it->second.tiles == tiles && it->second.x == l.x && it->second.y == l.y) {
+            kept.emplace(Entry{{}, l.x, l.y, it->second.frame, it->second.opaque, {}});
+            return true;
         }
-        Rect rect(const Layer& at) const { return x0 > x1 ? Rect{} : Rect{x0 + at.x, y0 + at.y, x1 - x0, y1 - y0}; }
-    } visible, half;
+        if (take) kept.emplace(std::move(it->second)), cache.erase(it);
+        return false;
+    };
+    const auto result = [&] { return opaque ? kept->opaque : kept->frame; };
+    if (known(false)) return result();
+    // Un seul fil lit ce calque ; les autres tuiles de l'écran attendent son résultat
+    const std::lock_guard once(reading);
+    if (known(true)) return result();
+    // Les pixels visibles, et ceux d'au moins la moitié de l'opacité
+    struct Item {
+        const Tile* tile;
+        int ox, oy;
+        TileFrame frame;
+        bool read;
+    };
+    std::vector<Item> items;
+    items.reserve(tiles.size());
     for (const auto& [key, t] : l.pixels.tiles()) {
-        const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
+        Item item{t.get(), tileKeyX(key) * kTile, tileKeyY(key) * kTile, {t, {}, {}}, false};
+        if (kept)
+            if (const auto it = kept->each.find(t.get()); it != kept->each.end() && it->second.tile.lock() == t) item.frame = it->second, item.read = true;
+        items.push_back(std::move(item));
+    }
+    const auto read = [&](size_t n) {
+        Item& item = items[n];
+        if (item.read) return;
+        int x0[2] = {kTile, kTile}, y0[2] = {kTile, kTile}, x1[2] = {0, 0}, y1[2] = {0, 0};
+        const uint8_t* px = item.tile->at(0, 0);
         for (int y = 0; y < kTile; ++y)
             for (int x = 0; x < kTile; ++x)
-                if (const uint8_t a = t->at(x, y)[3]) {
-                    visible.add(ox + x, oy + y);
-                    if (a >= 128) half.add(ox + x, oy + y);
-                }
+                if (const uint8_t a = px[(static_cast<size_t>(y) * kTile + static_cast<size_t>(x)) * 4 + 3])
+                    for (int k = 0; k < (a >= 128 ? 2 : 1); ++k) {
+                        x0[k] = std::min(x0[k], x);
+                        x1[k] = std::max(x1[k], x + 1);
+                        y0[k] = std::min(y0[k], y);
+                        y1[k] = std::max(y1[k], y + 1);
+                    }
+        if (x0[0] < x1[0]) item.frame.visible = {x0[0], y0[0], x1[0] - x0[0], y1[0] - y0[0]};
+        if (x0[1] < x1[1]) item.frame.half = {x0[1], y0[1], x1[1] - x0[1], y1[1] - y0[1]};
+    };
+    if (std::count_if(items.begin(), items.end(), [](const Item& item) { return !item.read; }) > 8) parallelFor(items.size(), read);
+    else
+        for (size_t n = 0; n < items.size(); ++n) read(n);
+    Rect f, solid;
+    std::unordered_map<const Tile*, TileFrame> each;
+    for (Item& item : items) {
+        const int ox = item.ox + l.x, oy = item.oy + l.y;
+        if (!item.frame.visible.empty()) f = f.united(item.frame.visible.translated(ox, oy));
+        if (!item.frame.half.empty()) solid = solid.united(item.frame.half.translated(ox, oy));
+        each.emplace(item.tile, std::move(item.frame));
     }
-    const Rect f = visible.rect(l), solid = half.rect(l);
     const std::lock_guard g(lock);
     if (cache.size() > 4096) cache.clear();
-    cache[l.uid] = {std::move(tiles), l.x, l.y, f, solid};
+    cache[l.uid] = {std::move(tiles), l.x, l.y, f, solid, std::move(each)};
     return opaque ? solid : f;
 }
 
@@ -2162,8 +2205,106 @@ std::optional<Rect> Document::styleGradientBox(int i) const
     return solid.empty() ? std::nullopt : std::optional<Rect>(solid);
 }
 
+namespace {
+
+// Les tuiles qui diffèrent d'une table à l'autre, en coordonnées du document
+void changedTiles(const TileBuffer::Map& was, const TileBuffer::Map& now, int x, int y, std::vector<Rect>& out)
+{
+    const auto add = [&](uint64_t key) { out.push_back({tileKeyX(key) * kTile + x, tileKeyY(key) * kTile + y, kTile, kTile}); };
+    for (const auto& [key, t] : now)
+        if (const auto it = was.find(key); it == was.end() || it->second != t) add(key);
+    for (const auto& [key, t] : was)
+        if (!now.contains(key)) add(key);
+}
+
+// Les cartes d'une entrée neuve. Pendant un trait, seules quelques tuiles du calque diffèrent de celles des cartes d'avant :
+// la forme n'est relue que là, et si elle n'a pas changé (peinture sur des pixels opaques), ces cartes servent encore
+std::shared_ptr<const EffectMaps> makeStyleMaps(const Document& doc, const Layer& l, bool alone, const StyleMapsEntry& e, std::shared_ptr<StyleMapsEntry> previous,
+                                                const std::function<void(Rect, float*)>& shapeOf,
+                                                const std::function<std::shared_ptr<const EffectMaps>(std::vector<float>, Rect, Rect)>& make)
+{
+    const Rect area = e.area;
+    const auto w = static_cast<size_t>(std::max(area.w, 0));
+    const size_t cells = w * static_cast<size_t>(std::max(area.h, 0));
+    std::vector<float> shape;
+    const auto at = [&](int x, int y) { return shape.data() + static_cast<size_t>(y - area.y) * w + (x - area.x); };
+    // Un calque de pixels seul : sa forme en un point ne dépend que de ses pixels et de ses masques en ce point
+    const bool local = alone && !l.group && !l.fill && !l.text && !l.adjustment && !l.filterLayer && !l.frame && !l.shape;
+    std::shared_ptr<const EffectMaps> before;
+    std::vector<Rect> changed;
+    if (local && previous && previous->canvas == e.canvas && previous->style == e.style && previous->layers.size() == 1 && e.layers.size() == 1 &&
+        !e.layers[0].fillValue.a && previous->maps.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        LayerSig was = previous->layers[0];
+        const LayerSig& now = e.layers[0];
+        changedTiles(was.tiles, now.tiles, l.x, l.y, changed);
+        was.tiles = now.tiles;
+        if (now.hasMask && now.maskFeather == 0) {
+            changedTiles(was.maskTiles, now.maskTiles, now.maskX, now.maskY, changed);
+            was.maskTiles = now.maskTiles;
+        }
+        // Sans l'alpha du calque, la forme vaut 1 hors des masques : la zone est alors toujours la même
+        if (was == now && (previous->area == area || l.advanced.transparencyShapes)) {
+            try {
+                before = previous->maps.get();
+            } catch (...) {
+            }
+        }
+    }
+    if (before) {
+        const std::vector<float>& old = effectShape(*before);
+        const auto oldRow = [&](int x, int y) {
+            return old.data() + static_cast<size_t>(y - previous->area.y) * static_cast<size_t>(previous->area.w) + (x - previous->area.x);
+        };
+        // Ces tuiles d'abord, à part : la zone entière ne se copie que si l'une d'elles change la forme
+        std::vector<std::vector<float>> values(changed.size());
+        std::atomic<bool> same{previous->area == area && previous->frame == e.frame};
+        const auto read = [&](size_t n) {
+            const Rect part = changed[n] = changed[n].intersected(area);
+            if (part.empty()) return;
+            const EffectShapeScope shapeScope(&doc);
+            values[n].resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h));
+            shapeOf(part, values[n].data());
+            for (int y = 0; same && y < part.h; ++y) {
+                const float* row = values[n].data() + static_cast<size_t>(y) * static_cast<size_t>(part.w);
+                if (!std::equal(row, row + part.w, oldRow(part.x, part.y + y))) same = false;
+            }
+        };
+        if (changed.size() > 2) parallelFor(changed.size(), read);
+        else
+            for (size_t n = 0; n < changed.size(); ++n) read(n);
+        if (same) return before;
+        shape.assign(cells, 0.f);
+        const Rect both = previous->area.intersected(area);
+        parallelRows(both.h, static_cast<size_t>(both.w) * static_cast<size_t>(both.h),
+                     [&](int y) { std::copy_n(oldRow(both.x, both.y + y), both.w, at(both.x, both.y + y)); });
+        for (size_t n = 0; n < changed.size(); ++n)
+            for (int y = 0; y < changed[n].h && !changed[n].empty(); ++y)
+                std::copy_n(values[n].data() + static_cast<size_t>(y) * static_cast<size_t>(changed[n].w), changed[n].w, at(changed[n].x, changed[n].y + y));
+        before.reset();
+    } else {
+        shape.assign(cells, 0.f);
+        // Les tuiles de 8 bits d'un groupe se dessinent d'un bloc ; en flottant, par bandes : le calque entier prendrait trop de mémoire
+        const int band = local ? 64 : e.kind ? 256 : std::max(area.h, 1);
+        const auto fill = [&](size_t n) {
+            const int y = static_cast<int>(n) * band;
+            const EffectShapeScope shapeScope(&doc);
+            shapeOf({area.x, area.y + y, area.w, std::min(band, area.h - y)}, at(area.x, area.y + y));
+        };
+        const auto bands = static_cast<size_t>((area.h + band - 1) / band);
+        if (local) parallelFor(bands, fill);
+        else
+            for (size_t n = 0; n < bands; ++n) fill(n);
+    }
+    previous.reset();
+    const EffectShapeScope shapeScope(&doc);
+    return make(std::move(shape), area, e.frame);
+}
+
+} // namespace
+
 std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
-                                                      const std::function<std::shared_ptr<const EffectMaps>(Rect, Rect)>& make) const
+                                                      const std::function<void(Rect, float*)>& shapeOf,
+                                                      const std::function<std::shared_ptr<const EffectMaps>(std::vector<float>, Rect, Rect)>& make) const
 {
     const Layer& l = layers_[static_cast<size_t>(i)];
     const bool clipBase = !clipRun.empty(), overrideShape = !l.advanced.transparencyShapes;
@@ -2195,7 +2336,7 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
     static std::vector<std::shared_ptr<StyleMapsEntry>> cache;
     std::shared_future<std::shared_ptr<const EffectMaps>> maps;
     std::promise<std::shared_ptr<const EffectMaps>> made;
-    bool compute = false;
+    std::shared_ptr<StyleMapsEntry> mine, previous; // l'entrée à calculer, et les cartes qu'elle remplace
     {
         const std::lock_guard g(lock);
         for (const auto& e : cache)
@@ -2209,19 +2350,25 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
             *e = {l.uid, kind, clipBase, area, frame, bounds(), style, std::move(layers), made.get_future().share()};
             maps = e->maps;
             // Une entrée par calque, et peu de calques : la mémoire d'une grande zone compte
-            std::erase_if(cache, [&](const auto& c) { return c->uid == l.uid && c->kind == kind && c->clipBase == clipBase; });
+            std::erase_if(cache, [&](const auto& c) {
+                if (c->uid != l.uid || c->kind != kind || c->clipBase != clipBase) return false;
+                previous = c;
+                return true;
+            });
             if (cache.size() >= 6) cache.erase(cache.begin());
-            cache.push_back(std::move(e));
-            compute = true;
+            cache.push_back(e);
+            mine = std::move(e);
         }
     }
-    if (compute) {
+    if (mine) {
         // Cette tuile calcule ; les autres l'attendent
         try {
-            const EffectShapeScope shapeScope(this);
-            made.set_value(make(area, frame));
+            made.set_value(makeStyleMaps(*this, l, clipRun.empty(), *mine, std::move(previous), shapeOf, make));
         } catch (...) {
+            // Un calcul abandonné n'est pas gardé : le prochain rendu le refait
             made.set_exception(std::current_exception());
+            const std::lock_guard g(lock);
+            std::erase(cache, mine);
         }
     }
     return maps.get();
@@ -2235,14 +2382,20 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     const Layer& l = layers_[static_cast<size_t>(i)];
     const int hidden = hiddenMasks(l);
     const bool overrideShape = !l.advanced.transparencyShapes;
-    const auto shapeOn = [&](Rect area) {
-        std::vector<uint8_t> shape;
-        if (!overrideShape) return shape;
-        shape.assign(static_cast<size_t>(area.w) * area.h, 255);
-        MaskRows masks(l, area, bounds(), 3 & ~hidden);
-        for (int y = 0; y < area.h; ++y)
-            if (const uint8_t* m = masks.row(area.y + y)) std::memcpy(shape.data() + static_cast<size_t>(y) * area.w, m, static_cast<size_t>(area.w));
-        return shape;
+    const auto shapeOf = [&](Rect area, float* shape) {
+        const size_t w = static_cast<size_t>(area.w);
+        if (overrideShape) {
+            MaskRows masks(l, area, bounds(), 3 & ~hidden);
+            for (int y = 0; y < area.h; ++y, shape += w) {
+                const uint8_t* m = masks.row(area.y + y);
+                for (size_t x = 0; x < w; ++x) shape[x] = m ? m[x] / 255.f : 1.f;
+            }
+            return;
+        }
+        // L'alpha du contenu
+        std::vector<uint8_t> content(w * static_cast<size_t>(area.h) * 4, 0);
+        render(area, content.data());
+        for (size_t p = 0; p < content.size() / 4; ++p) shape[p] = content[p * 4 + 3] / 255.f;
     };
     const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(r.w) * 4;
     std::vector<uint8_t> before;
@@ -2252,14 +2405,10 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     }
     const BlendMode mode = blend == BlendMode::PassThrough ? BlendMode::Normal : blend;
     const Rect frame = styleFrame(i);
-    const auto make = [&](Rect area, Rect on) {
-        std::vector<uint8_t> content(static_cast<size_t>(area.w) * area.h * 4, 0);
-        render(area, content.data());
-        const std::vector<uint8_t> shape = shapeOn(area);
-        return computeEffectMaps(*l.style, light, content.data(), area, on, shape.empty() ? nullptr : shape.data(),
-                                 l.fill && overrideShape ? std::optional<Rect>(bounds()) : std::nullopt);
+    const auto make = [&](std::vector<float> shape, Rect area, Rect on) {
+        return computeEffectMaps(*l.style, light, std::move(shape), area, on, {}, true, l.fill && overrideShape ? std::optional<Rect>(bounds()) : std::nullopt);
     };
-    if (const auto maps = styleMaps(i, clipRun, frame, r, 0, make)) {
+    if (const auto maps = styleMaps(i, clipRun, frame, r, 0, shapeOf, make)) {
         const auto tile = cropEffectMaps(*maps, r);
         std::vector<uint8_t> local(static_cast<size_t>(r.w) * r.h * 4, 0);
         render(r, local.data());

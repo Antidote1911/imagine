@@ -31,6 +31,14 @@ using Rgb = std::array<float, 3>;
 bool inside(float a) { return a > kInsideEps; }
 
 // Carte à une valeur par pixel sur un rectangle
+
+// fn(premier, fin) sur les cases de chaque ligne d'une carte ; les lignes vont ensemble
+template <class F> void eachRow(int w, int h, F fn)
+{
+    const auto n = static_cast<size_t>(std::max(w, 0));
+    parallelRows(h, n * static_cast<size_t>(std::max(h, 0)), [&](int y) { fn(static_cast<size_t>(y) * n, static_cast<size_t>(y + 1) * n); });
+}
+
 struct Map {
     int w = 0, h = 0;
     std::vector<float> v;
@@ -39,8 +47,10 @@ struct Map {
     float get(long x, long y) const { return x < 0 || y < 0 || x >= w || y >= h ? 0.f : v[static_cast<size_t>(y) * w + x]; }
     template <class F> Map mapped(F f) const
     {
-        Map m = *this;
-        for (float& x : m.v) x = f(x);
+        Map m(w, h, 0);
+        eachRow(w, h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) m.v[i] = f(v[i]);
+        });
         return m;
     }
     // Copie décalée (bilinéaire) ; ce qui vient de l'extérieur vaut outside
@@ -52,13 +62,14 @@ struct Map {
         const float fx = std::floor(dx), fy = std::floor(dy), ax = dx - fx, ay = dy - fy;
         Map out(w, h, 0);
         const auto s = [&](long x, long y) { return x < 0 || y < 0 || x >= w || y >= h ? outside : v[static_cast<size_t>(y) * w + x]; };
-        for (long y = 0; y < h; ++y)
+        parallelRows(h, v.size(), [&](long y) {
             for (long x = 0; x < w; ++x) {
                 const long sx = x - static_cast<long>(fx), sy = y - static_cast<long>(fy);
                 const float top = s(sx, sy) * (1 - ax) + s(sx - 1, sy) * ax;
                 const float bot = s(sx, sy - 1) * (1 - ax) + s(sx - 1, sy - 1) * ax;
                 out.v[static_cast<size_t>(y) * w + x] = top * (1 - ay) + bot * ay;
             }
+        });
         return out;
     }
 };
@@ -423,8 +434,10 @@ Map dilate(const Map& s, float r)
 {
     if (r <= 0) return s;
     const std::vector<float> d = distOutside(s, Metric::Chamfer);
-    Map out = s;
-    for (size_t i = 0; i < out.v.size(); ++i) out.v[i] = d[i] < 0 ? std::min(out.v[i] + r, 1.f) : std::max(out.v[i], std::clamp(r + 0.5f - d[i], 0.f, 1.f));
+    Map out(s.w, s.h, 0);
+    eachRow(s.w, s.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) out.v[i] = d[i] < 0 ? std::min(s.v[i] + r, 1.f) : std::max(s.v[i], std::clamp(r + 0.5f - d[i], 0.f, 1.f));
+    });
     return out;
 }
 
@@ -471,7 +484,9 @@ Lut contourLut(const FxContour& c)
 Map applyLut(Map m, const Lut& l)
 {
     if (!l) return m;
-    for (float& v : m.v) v = lutAt(*l, v);
+    eachRow(m.w, m.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) m.v[i] = lutAt(*l, m.v[i]);
+    });
     return m;
 }
 
@@ -662,10 +677,9 @@ Map shadowMap(const Map& shape, const Effect& s, const GlobalLight& light, bool 
     const float angle = s.globalLight ? light.angle : s.angle;
     const auto [dx, dy] = offset(angle, s.distance);
     const float aa = aaShift(s.antiAlias, s.contour, s.size, s.spread);
-    const Map src = inner ? shape.mapped([](float a) { return 1 - a; }) : shape;
-    Map m = src.shifted(dx + aa, dy + aa, inner ? 1.f : 0.f);
+    Map m = inner ? shape.mapped([](float a) { return 1 - a; }).shifted(dx + aa, dy + aa, 1.f) : shape.shifted(dx + aa, dy + aa, 0.f);
     const auto [r, bw] = spreadSplit(s.size, s.spread);
-    m = dilate(m, r);
+    if (r > 0) m = dilate(m, r);
     if (inner && s.size == 1 && s.spread == 0) sizeOneBlur(m);
     else blur(m, bw);
     m = applyLut(std::move(m), contourLut(s.contour));
@@ -1940,6 +1954,11 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
     if (big.w <= 0 || big.h <= 0 || r.empty()) return;
     const auto maps = computeEffectMaps(style, light, content, big, frame, shapeOverride);
     paintEffects(*maps, style, layerBlend, opacity8, fill8, content, frame, canvas, out, stride, r, shapeOverride != nullptr, blendInterior);
+}
+
+const std::vector<float>& effectShape(const EffectMaps& maps)
+{
+    return static_cast<const Maps&>(maps).shape.v;
 }
 
 std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
