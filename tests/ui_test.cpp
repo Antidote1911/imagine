@@ -35185,9 +35185,9 @@ private slots:
         QVERIFY(!toggle->isChecked() && !bar->isVisible());
         toggle->setChecked(true);
         QVERIFY(bar->isVisible());
-        // Ordre du menu ⋯ : Masquer, Épingler, Réinitialiser (TaskBar de PhotoCraft)
-        QCOMPARE(menu->actions()[1]->text(), QStringLiteral("Épingler la position de la barre"));
-        QCOMPARE(menu->actions()[2]->text(), QStringLiteral("Réinitialiser la position de la barre"));
+        // Ordre du menu ⋯ : Masquer, Réinitialiser, Épingler (TaskBar de PhotoCraft)
+        QCOMPARE(menu->actions()[1]->text(), QStringLiteral("Réinitialiser la position de la barre"));
+        QCOMPARE(menu->actions()[2]->text(), QStringLiteral("Épingler la position de la barre"));
         // Déplacée par la poignée : elle garde son décalage et suit le texte pendant la saisie, replacée pour un autre texte
         bar->dragTo(QPoint(20, 20));
         const int dragged = bar->pos().x();
@@ -35203,14 +35203,14 @@ private slots:
         // En bas de la vue : la barre passe au-dessus du texte
         QVERIFY(bar->geometry().bottom() <= canvas->textEditRect().top() || bar->geometry().top() >= canvas->textEditRect().bottom());
         // Épinglée : la position reste d'un texte à l'autre
-        menu->actions()[1]->trigger();
+        menu->actions()[2]->trigger();
         QVERIFY(bar->pinned());
         bar->dragTo(QPoint(30, 25));
         canvas->cancelText();
         click(200, 60);
         QVERIFY(canvas->isEditingText() && bar->isVisible() && bar->pos() == QPoint(30, 25));
         // Réinitialiser la position : de nouveau sous le texte, plus épinglée
-        menu->actions()[2]->trigger();
+        menu->actions()[1]->trigger();
         QVERIFY(!bar->pinned() && !bar->moved());
         QTRY_VERIFY(bar->pos() != QPoint(30, 25));
         if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
@@ -35757,7 +35757,14 @@ private slots:
         QVERIFY(more && more->actions().size() == 5);
         QCOMPARE(more->actions()[0]->text(), QStringLiteral("Plus de propriétés"));
         QVERIFY(more->actions()[1]->isSeparator());
-        QCOMPARE(more->actions()[2]->text(), QStringLiteral("Masquer la barre"));
+        // Masquer, Réinitialiser, Épingler, le même ordre dans toutes les barres
+        const auto barRows = [](const QMenu* menu, int first) {
+            const QList<QAction*> a = menu->actions();
+            return a.size() >= first + 3 && a[first]->text() == QStringLiteral("Masquer la barre") &&
+                   a[first + 1]->text() == QStringLiteral("Réinitialiser la position de la barre") &&
+                   a[first + 2]->text() == QStringLiteral("Épingler la position de la barre");
+        };
+        QVERIFY(barRows(more, 2));
         for (QAction* a : more->actions()) QVERIFY(a->text() != QStringLiteral("Propriétés"));
         // Calque vide : « Ajouter depuis l'appareil »
         QTimer::singleShot(0, [] {
@@ -35808,6 +35815,7 @@ private slots:
         // Le menu ⋯ de la sélection : Masquer la barre décoche Fenêtre › Barre des tâches contextuelle
         QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
         auto* menu = w.taskBar()->findChild<QMenu*>(QStringLiteral("selectionTaskBarMenu"));
+        QVERIFY(barRows(menu, 0));
         menu->actions()[0]->trigger();
         QVERIFY(!w.command(QStringLiteral("window.panel.contextualTaskBar"))->isChecked());
         QVERIFY(w.taskBarKind().isEmpty());
@@ -35858,6 +35866,7 @@ private slots:
         // ⋯ : Réinitialiser, Inverser, Charger comme sélection, Plus de propriétés après les lignes de la barre
         auto* more2 = w.taskBar()->findChild<QMenu*>(QStringLiteral("maskTaskBarMenu"));
         QCOMPARE(more2->actions().size(), 8);
+        QVERIFY(barRows(more2, 0));
         QCOMPARE(more2->actions()[4]->text(), QStringLiteral("Réinitialiser le masque de fusion"));
         more2->actions()[6]->trigger(); // Charger comme sélection : un masque blanc sélectionne tout
         QVERIFY(s->doc().hasSelection());
@@ -35873,6 +35882,7 @@ private slots:
         QVERIFY(!w.taskBar()->findChild<QToolButton*>(QStringLiteral("frameTaskBarFit"))); // pas d'image : pas d'ajustement
         auto* frameMenu = w.taskBar()->findChild<QMenu*>(QStringLiteral("frameTaskBarMenu"));
         QCOMPARE(frameMenu->actions()[0]->text(), QStringLiteral("Plus de propriétés")); // en tête du menu ⋯ (#19679)
+        QVERIFY(barRows(frameMenu, 2));
         // Le contour du cadre choisi : un état « Définir le contour du cadre »
         auto* width = w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("frameTaskBarStrokeWidth"));
         width->setValue(4);

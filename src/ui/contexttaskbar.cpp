@@ -121,10 +121,10 @@ void ContextTaskBar::addMore(const QList<QAction*>& rows, const QList<QAction*>&
         menu->addSeparator();
     }
     menu->addAction(icons::get(QStringLiteral("eye-off")), tr("Masquer la barre"), this, &ContextTaskBar::hideRequested);
+    QAction* reset = menu->addAction(icons::get(QStringLiteral("rotate-ccw")), tr("Réinitialiser la position de la barre"), this, &ContextTaskBar::resetPosition);
     QAction* pin = menu->addAction(icons::get(QStringLiteral("pin")), tr("Épingler la position de la barre"));
     pin->setCheckable(true);
     connect(pin, &QAction::triggered, this, [this](bool on) { setPinned(on); });
-    QAction* reset = menu->addAction(icons::get(QStringLiteral("rotate-ccw")), tr("Réinitialiser la position de la barre"), this, &ContextTaskBar::resetPosition);
     if (!rows.isEmpty()) {
         menu->addSeparator();
         for (QAction* a : rows) {

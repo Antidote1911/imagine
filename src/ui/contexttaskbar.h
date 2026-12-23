@@ -2,8 +2,8 @@
 
 // Barre des tâches contextuelle (Photoshop, disposition de PhotoCraft) : une petite barre flottante posée sur la vue du
 // document, sous ce qu'elle concerne (le texte saisi, la sélection, l'image, le cadre de transformation…). De gauche à
-// droite : la poignée, les commandes de la barre, puis le menu « ⋯ » : Masquer la barre, Épingler la position de la
-// barre, Réinitialiser la position de la barre, puis les lignes propres à la barre.
+// droite : la poignée, les commandes de la barre, puis le menu « ⋯ » : Masquer la barre, Réinitialiser la
+// position de la barre, Épingler la position de la barre, puis les lignes propres à la barre.
 //
 // Placement (TaskBar de PhotoCraft) : sous l'étendue de l'ancre à 12 px, alignée sur son bord gauche ou centrée, au-dessus
 // quand la place manque en bas, toujours dans la vue. Glissée par la poignée, elle garde son décalage et suit l'ancre ;
