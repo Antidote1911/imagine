@@ -1988,6 +1988,46 @@ bool CanvasWidget::overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
     return doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128;
 }
 
+using paintcursors::Mark;
+
+static Mark markOf(img::Mask::Op op)
+{
+    switch (op) {
+    case img::Mask::Op::Add: return Mark::Add;
+    case img::Mask::Op::Subtract: return Mark::Subtract;
+    case img::Mask::Op::Intersect: return Mark::Intersect;
+    default: return Mark::None;
+    }
+}
+
+bool CanvasWidget::marksSelection() const
+{
+    switch (tools_->tool) {
+    case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee: case Tool::Patch: case Tool::ContentAwareMove: return true;
+    default: return outlineTool();
+    }
+}
+
+// Signe de l'opération qu'aura la forme tracée. Un tracé commencé garde celui de son appui. Avant lui, les touches passent
+// devant le bouton de la barre d'options, et sans sélection rien ne se montre : il n'y a rien à combiner (PhotoCraft
+// #16816, #18119 ; Maj + Alt sur Soustraire n'y a pas été relevé et garde le ×). La Pièce et le Déplacement basé sur le
+// contenu montrent aussi l'opération sans sélection ; la Baguette magique ne montre que celle des touches (#16817)
+int CanvasWidget::selectionMark() const
+{
+    const bool has = session_->doc().hasSelection(), shift = mods_ & Qt::ShiftModifier, alt = mods_ & Qt::AltModifier;
+    // Alt sans sélection : rien à retirer, une nouvelle sélection (#1106)
+    const auto resolved = [&](img::Mask::Op op) {
+        const bool combines = op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect;
+        return static_cast<int>(combines && !has && tools_->selectionOp == img::Mask::Op::Replace ? Mark::None : markOf(op));
+    };
+    if (polygon_ || drag_ == Drag::Lasso || drag_ == Drag::Marquee) return resolved(dragOp_);
+    if (mods_ & Qt::ControlModifier) return static_cast<int>(Mark::None);
+    if (tools_->tool == Tool::Patch || tools_->tool == Tool::ContentAwareMove) return resolved(opFor(mods_));
+    if (!has && !(tools_->selectionOp == img::Mask::Op::Subtract && shift && alt)) return static_cast<int>(Mark::None);
+    if (tools_->tool == Tool::MagicWand && !shift && !alt) return static_cast<int>(Mark::None);
+    return static_cast<int>(markOf(opFor(mods_)));
+}
+
 // Curseurs des outils sans pointe, selon « Autres curseurs » (PhotoCraft) : l'icône de l'outil, sa flèche ou son signe en
 // Standard, la croix ouverte en Précis. Les lassos et la Règle prennent alors la croix du système, comme les cadres de
 // sélection et les formes, qui la gardent dans les deux cas. nullopt : le curseur habituel de l'outil
@@ -1997,11 +2037,32 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     const qreal ratio = devicePixelRatioF();
     const auto icon = [&] { return QLatin1String(toolInfo(tool).icon); };
     const bool ctrl = held & Qt::ControlModifier, alt = held & Qt::AltModifier;
+    const auto lasso = [&](Tool shown, Mark mark) { return paintcursors::arrowWithIcon(QLatin1String(toolInfo(shown).icon), ratio, mark); };
+    const auto selecting = [&] { return static_cast<Mark>(selectionMark()); };
+    // La croix du système ne porte pas de signe : avec un signe, c'est la croix ouverte
+    const auto cross = [&](Mark mark) { return mark == Mark::None ? QCursor(Qt::CrossCursor) : paintcursors::crossWithMark(mark, ratio); };
     switch (tool) {
-    case Tool::Lasso: case Tool::PolygonLasso: case Tool::Ruler:
-        return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
+    case Tool::Ruler: return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
+    case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee: {
+        const Mark mark = selecting();
+        return cross(mark == Mark::Intersect && tool == Tool::RectMarquee && precise ? Mark::Star : mark);
+    }
+    case Tool::Lasso: {
+        Mark mark = selecting();
+        if (precise) return cross(mark == Mark::Intersect ? Mark::Star : mark);
+        if (!polygon_) return lasso(tool, mark);
+        // Segments droits, Alt tenu : l'icône du Lasso polygonal. Une nouvelle sélection tracée sur une autre montre le ×,
+        // mais la remplace (PhotoCraft #19881)
+        if (dragOp_ == img::Mask::Op::Replace && session_->doc().hasSelection()) mark = Mark::Intersect;
+        return lasso(Tool::PolygonLasso, mark);
+    }
+    case Tool::PolygonLasso:
+        // Là où un clic fermerait le tracé, et partout avec Ctrl, même en Précis (PhotoCraft #20370)
+        if (polygon_ && (ctrl || nearPolygonStart(lastPos_))) return lasso(tool, Mark::Close);
+        return precise ? cross(selecting()) : lasso(tool, selecting());
     case Tool::MagneticLasso: {
-        if (!precise) return paintcursors::arrowWithIcon(icon(), ratio);
+        if (magnetic_ && (ctrl || nearMagneticStart(lastPos_))) return lasso(tool, Mark::Close);
+        if (!precise) return lasso(!magnetic_ ? tool : magnetic_->freehand() ? Tool::Lasso : magnetic_->straight() ? Tool::PolygonLasso : tool, selecting());
         // La largeur de détection, à l'échelle de l'image ; au-delà de ce qu'un curseur du système peut montrer, la croix
         const int width = tools_->magnetic.width;
         if (width <= 1) return paintcursors::fourDots(ratio);
@@ -2013,27 +2074,47 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         const img::Document& doc = session_->doc();
         const QPointF at = toDoc(lastPos_);
         const int px = static_cast<int>(std::floor(at.x())), py = static_cast<int>(std::floor(at.y()));
-        const bool drags = hover_ && doc.hasSelection() && !(held & (Qt::ShiftModifier | Qt::AltModifier)) && doc.bounds().contains(px, py) && doc.selection().at(px, py) > 0;
+        const bool drags = drag_ == Drag::Patch || (drag_ == Drag::None && hover_ && doc.hasSelection() && !(mods_ & (Qt::ShiftModifier | Qt::AltModifier)) &&
+                                                    doc.bounds().contains(px, py) && doc.selection().at(px, py) > 0);
+        const Mark mark = !drags ? selecting() : tool == Tool::Patch ? Mark::Arrow : Mark::None;
+        if (mark != Mark::None) return paintcursors::crossWithMark(mark, ratio);
         return precise || drags ? paintcursors::cross(ratio) : paintcursors::arrowWithIcon(icon(), ratio);
     }
+    case Tool::MagicWand: // l'étincelle de la baguette (PhotoCraft #16817)
+        return precise ? paintcursors::cross(ratio) : paintcursors::iconAt(icon(), {15, 9}, ratio, selecting());
+    case Tool::PaintBucket: // la pointe de la flèche : le pixel rempli (PhotoCraft #12539)
     case Tool::OutlineFill:
         return precise ? paintcursors::cross(ratio) : paintcursors::arrowWithIcon(icon(), ratio);
-    case Tool::Pen: // la pointe de la plume
-        return precise ? paintcursors::cross(ratio) : paintcursors::iconAt(icon(), {2.3, 2.3}, ratio);
-    case Tool::CurvaturePen: // l'icône n'a pas de plume : le nœud de départ de sa courbe
-        return precise ? paintcursors::cross(ratio) : paintcursors::iconAt(icon(), {5, 19}, ratio);
+    case Tool::Pen: case Tool::CurvaturePen: {
+        if (precise) return paintcursors::cross(ratio);
+        const bool idle = hover_ && drag_ == Drag::None && !ctrl;
+        if (idle && penHandleAt(lastPos_, held).part > 0) // Alt y saisit la tangente : le signe de la Conversion de point
+            return paintcursors::iconAt(QLatin1String(toolInfo(Tool::ConvertPoint).icon), {12, 9}, ratio);
+        const Mark mark = idle && penClosesAt(lastPos_) ? Mark::Close : idle && penEndAt(lastPos_, held).part == 0 ? Mark::Continue : Mark::None;
+        // La pointe de la plume ; l'icône de la Plume de courbure n'en a pas : le nœud de départ de sa courbe
+        return paintcursors::iconAt(icon(), tool == Tool::Pen ? QPointF(2.3, 2.3) : QPointF(5, 19), ratio, mark);
+    }
     case Tool::FreeformPen:
         if (precise) return paintcursors::cross(ratio);
-        if (hover_ && freeform_.empty() && freeformEndAt(lastPos_, held).part == 0) return paintcursors::iconAt(icon(), {2.2, 21.8}, ratio, true);
+        if (hover_ && freeform_.empty() && freeformEndAt(lastPos_, held).part == 0) return paintcursors::iconAt(icon(), {2.2, 21.8}, ratio, Mark::Continue);
         if (ctrl || alt) return QCursor(Qt::ArrowCursor);
         return paintcursors::iconAt(icon(), {2.2, 21.8}, ratio);
     case Tool::ConvertPoint:
         if (precise) return paintcursors::cross(ratio);
         return ctrl ? paintcursors::arrow(false, ratio) : paintcursors::iconAt(icon(), {12, 9}, ratio);
-    case Tool::AddAnchorPoint:
-        return precise ? paintcursors::cross(ratio) : paintcursors::arrow(false, ratio);
-    case Tool::DeleteAnchorPoint: // creuse sans tracé à modifier
-        return precise ? paintcursors::cross(ratio) : paintcursors::arrow(!ctrl && !currentPath(), ratio);
+    case Tool::AddAnchorPoint: case Tool::DeleteAnchorPoint: {
+        // La plume et + sur un segment, la plume et − sur un point montré ; ailleurs la flèche, creuse sans tracé à modifier.
+        // Alt : l'Ajout prend tout le sous-tracé, la Suppression ajoute sur un segment (PhotoCraft #12709, #12729, #12770)
+        if (precise) return paintcursors::cross(ratio);
+        const bool removes = tool == Tool::DeleteAnchorPoint;
+        if (ctrl) return paintcursors::arrow(false, ratio);
+        if (!currentPath()) return paintcursors::arrow(removes, ratio);
+        const int part = hover_ && drag_ == Drag::None ? pathHit(lastPos_, false).part : -1;
+        const auto pen = [&](Mark mark) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::Pen).icon), {2.3, 2.3}, ratio, mark); };
+        if (removes && part == 0) return alt ? paintcursors::arrow(true, ratio) : anchorsHidden_ == session_->activePath() ? paintcursors::arrow(false, ratio) : pen(Mark::Subtract);
+        if (part == 4 && alt == removes) return pen(Mark::Add);
+        return alt ? paintcursors::arrowWithMark(Mark::Add, ratio) : paintcursors::arrow(false, ratio);
+    }
     case Tool::PathSelection: // creuse ; pleine avec Alt sur un composant, qu'un glisser copierait (PhotoCraft #13295)
         if (precise) return paintcursors::cross(ratio);
         return paintcursors::arrow(!(alt && !ctrl && hover_ && (componentAt(lastPos_).part >= 0 || shapeLayerAt(toDoc(lastPos_)) >= 0)), ratio);
@@ -2043,7 +2124,8 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         return precise ? paintcursors::cross(ratio) : paintcursors::iconAt(icon(), {4.6, 18.4}, ratio);
     case Tool::Note:
         return precise ? paintcursors::cross(ratio) : paintcursors::noteSheet(ratio);
-    case Tool::ObjectSelection:
+    case Tool::ObjectSelection: // seul le bouton de la barre d'options montre son signe, pas les touches (PhotoCraft #12853, #12865)
+        if (const Mark mark = markOf(tools_->selectionOp); mark != Mark::None) return paintcursors::crossWithMark(mark, ratio);
         return precise ? paintcursors::cross(ratio) : paintcursors::objectSelection(ratio);
     case Tool::AdjustmentBrush: // « Choisir un objet » : le curseur de Sélection d'objet (PhotoCraft #17619)
         if (!tools_->adjustmentBrush.chooseObject) return std::nullopt;
@@ -2051,7 +2133,7 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     case Tool::Eyedropper: // en Précis, la cible de prélèvement
         if (precise) return paintcursors::sampleTarget(ratio);
         return std::nullopt;
-    case Tool::ColorSampler: case Tool::PaintBucket: case Tool::MagicWand: case Tool::RedEye: case Tool::Slice:
+    case Tool::ColorSampler: case Tool::RedEye: case Tool::Slice:
         if (precise) return paintcursors::cross(ratio);
         return std::nullopt;
     default: return std::nullopt;
@@ -2063,6 +2145,7 @@ bool CanvasWidget::otherCursorFollows() const
 {
     switch (tools_->tool) {
     case Tool::Patch: case Tool::ContentAwareMove: case Tool::FreeformPen: case Tool::PathSelection: case Tool::DeleteAnchorPoint:
+    case Tool::AddAnchorPoint: case Tool::Pen: case Tool::CurvaturePen: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
         return true;
     default: return false;
     }
@@ -2098,8 +2181,14 @@ void CanvasWidget::updateCursorShape()
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (const auto shape = drag_ == Drag::ShapeBox || (drag_ == Drag::None && hover_ && !(held & Qt::ControlModifier)) ? shapeBoxCursor(lastPos_) : std::nullopt) setCursor(*shape);
     else if (moveShowsArrow()) setCursor(Qt::ArrowCursor);
-    else if ((held & Qt::AltModifier) && moveOverLabel()) setCursor(Qt::DragCopyCursor); // Alt + glisser l'étiquette copie le plan
-    else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected)
+    // Pendant un glisser, la pointe de flèche seule, quelles que soient les touches : creuse pour le calque qui était déjà
+    // actif et pour les pixels sélectionnés, pleine pour un calque que la Sélection automatique vient de prendre (PhotoCraft #18160)
+    else if (drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected) setCursor(paintcursors::arrow(!movePicked_, devicePixelRatioF()));
+    else if (drag_ == Drag::BackgroundMove) setCursor(Qt::ArrowCursor);
+    // Alt : un glisser copierait le calque, les pixels ou le plan de l'étiquette
+    else if (tools_->tool == Tool::Move && (held & Qt::AltModifier) && (drag_ == Drag::None || drag_ == Drag::LayerMarquee)) setCursor(Qt::DragCopyCursor);
+    else if (moveShowsHead(held)) setCursor(paintcursors::arrow(false, devicePixelRatioF()));
+    else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)))
         setCursor(paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), devicePixelRatioF())); // la pointe de la flèche vise (PhotoCraft #16819)
     else if (tools_->tool == Tool::Count) setCursor(countCursor(countAt(lastPos_).has_value(), mods_ & Qt::AltModifier));
     else if (tools_->tool == Tool::Artboard) artboardCursor(lastPos_);
@@ -2130,8 +2219,6 @@ void CanvasWidget::updateCursorShape()
         setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::sampleTarget(devicePixelRatioF()));
     else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
     else if (const auto own = otherCursor(precise, held)) setCursor(*own);
-    else if (tools_->tool == Tool::PaintBucket) setCursor(QCursor(icons::pixmap(QStringLiteral("paint-bucket"), 22, Qt::white), 3, 19));
-    else if (tools_->tool == Tool::MagicWand) setCursor(QCursor(icons::pixmap(QStringLiteral("wand"), 22, Qt::white), 14, 8)); // l'étincelle
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     else if (tools_->tool == Tool::ColorSampler) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
     else if (tools_->tool == Tool::RedEye) {
@@ -2620,11 +2707,25 @@ bool CanvasWidget::moveOverLabel() const
            !(QGuiApplication::keyboardModifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) && !moveTakesPixels() && moveLabelBoard(lastPos_) >= 0;
 }
 
+// Outil Déplacement avec Ctrl, au-dessus de l'image : la pointe de flèche pleine, sans la croix. Relevé sans sélection sous
+// le pointeur ni cadre des Options de transf. (PhotoCraft #25465)
+bool CanvasWidget::moveShowsHead(Qt::KeyboardModifiers held) const
+{
+    return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && (held & Qt::ControlModifier) && !(tools_->move.transformControls && moveControlsRect()) &&
+           QRectF(session_->docRect()).contains(toDoc(lastPos_));
+}
+
 // Outil Déplacement, Sélection automatique : la flèche simple sur une zone vide d'un plan de travail, où un appui ne
 // déplace rien ; relevé sans touche, sans le cadre des Options de transf. et sans pixels sélectionnés qu'un appui
 // déplacerait (PhotoCraft #25451)
 bool CanvasWidget::moveShowsArrow() const
 {
+    // Dans la sélection aussi, quelles que soient les touches sauf Alt (PhotoCraft, inside_selection)
+    if (tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && !(QGuiApplication::keyboardModifiers() & Qt::AltModifier) && session_->doc().hasSelection()) {
+        const QPointF d = toDoc(lastPos_);
+        const int x = static_cast<int>(std::floor(d.x())), y = static_cast<int>(std::floor(d.y()));
+        if (session_->docRect().contains(x, y) && session_->doc().selection().at(x, y) > 0) return true;
+    }
     return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && tools_->move.autoSelect && QGuiApplication::keyboardModifiers() == Qt::NoModifier &&
            !(tools_->move.transformControls && moveControlsRect()) && !moveTakesPixels() && !moveOverLabel() && moveOverEmptyBoard(lastPos_);
 }
@@ -2675,6 +2776,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     const QPoint at(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
     const bool shift = mods & Qt::ShiftModifier;
     const auto movesPixels = [&] { return moveTakesPixels(); };
+    movePicked_ = false;
     const auto marquee = [&](bool clears = false) {
         layerMarqueeAdd_ = shift;
         layerMarqueeStandIn_ = standIn;
@@ -2706,11 +2808,13 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         if (hit >= 0) {
             const bool locked = standIn && session_->moveLocked(hit);
             const auto before = recorder::picked(doc);
+            const int activeBefore = doc.activeOrNone();
             // Maj : le calque touché rejoint la sélection de calques (ou la quitte), comme dans Photoshop
             if (shift) {
                 if (!doc.isSelected(hit) || (!standIn && hit == doc.activeOrNone())) session_->toggleLayerSelected(hit);
             } else if (hit != doc.activeOrNone() && !doc.isSelected(hit)) session_->setActiveLayer(hit, tools_->move.expandGroup);
             recorder::selection(doc, before);
+            movePicked_ = doc.activeOrNone() != activeBefore;
             if (locked) return marquee();
         }
     }
@@ -2842,7 +2946,13 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     emit canvasPressed();
     lastPos_ = pos;
     if (tools_->tool == Tool::Zoom) zoomPressHint_ = infoHint();
-    const auto finder = qScopeGuard([this] { syncObjectFinder(); });
+    const auto finder = qScopeGuard([this] {
+        syncObjectFinder();
+        // Le geste commencé a son propre curseur : pointe de flèche de Déplacement, signe gardé d'une sélection
+        if (drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BackgroundMove || drag_ == Drag::Lasso || drag_ == Drag::Marquee ||
+            (polygon_ && drag_ == Drag::None))
+            updateCursorShape();
+    });
     // Début d'un trait éventuel : le lissage part de ce point
     smoother_.reset();
     smoothTimer_.stop();
@@ -4646,9 +4756,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     pressure_ = pressure;
     // Outil Déplacement : la flèche vient et part avec la zone vide d'un plan de travail ; le curseur d'un repère reste
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
-        cursor().shape() != Qt::SplitVCursor &&
-        (moveShowsArrow() != (cursor().shape() == Qt::ArrowCursor) ||
-         ((QGuiApplication::keyboardModifiers() & Qt::AltModifier) && moveOverLabel()) != (cursor().shape() == Qt::DragCopyCursor)))
+        cursor().shape() != Qt::SplitVCursor)
         updateCursorShape();
     if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
@@ -5394,7 +5502,7 @@ void CanvasWidget::polygonClick(QPointF pos, Qt::KeyboardModifiers mods)
         polygon_ = true;
         dragOp_ = opFor(mods);
         path_.assign(1, docPos);
-    } else if (path_.size() >= 3 && QLineF(fromDoc(path_.front()), pos).length() <= kCloseDistance) {
+    } else if (nearPolygonStart(pos)) {
         closePolygon();
         return;
     } else if (path_.back() != docPos) {
@@ -5425,6 +5533,7 @@ void CanvasWidget::closePolygon(bool straight)
         for (const auto& [x, y] : points) path_.emplace_back(x, y);
     }
     finishLasso();
+    updateCursorShape();
 }
 
 void CanvasWidget::cancelPolygon()
@@ -5432,6 +5541,7 @@ void CanvasWidget::cancelPolygon()
     polygon_ = altPolygon_ = false;
     path_.clear();
     magnetic_.reset();
+    updateCursorShape();
     update();
 }
 
@@ -5451,6 +5561,11 @@ std::vector<QPointF> CanvasWidget::magneticOutline() const
     for (const auto& [x, y] : magnetic_->fixed()) points.emplace_back(x, y);
     for (size_t i = 1; i < live.size(); ++i) points.emplace_back(live[i].first, live[i].second);
     return points;
+}
+
+bool CanvasWidget::nearPolygonStart(QPointF pos) const
+{
+    return polygon_ && !magnetic_ && path_.size() >= 3 && QLineF(fromDoc(path_.front()), pos).length() <= kCloseDistance;
 }
 
 // On peut fermer sur le premier clic ou sur le bord auquel il s'est accroché, dans un carré à l'écran.
@@ -7842,7 +7957,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(true);
-    if ((e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt) && outlineTool() && drag_ == Drag::None) { // Maj, Alt : plus de contour à déplacer
+    if ((e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt) && marksSelection() && drag_ == Drag::None) { // Maj, Alt : plus de contour à déplacer
         mods_.setFlag(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier, true);
         updateCursorShape();
     }
@@ -8143,7 +8258,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         pointerMove(lastPos_, 1.0, e->modifiers() & ~Qt::ControlModifier);
         return;
     }
-    if ((e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt) && !e->isAutoRepeat() && outlineTool() && drag_ == Drag::None) {
+    if ((e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt) && !e->isAutoRepeat() && marksSelection() && drag_ == Drag::None) {
         mods_.setFlag(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier, false);
         updateCursorShape();
     }
@@ -8773,7 +8888,28 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         }
     }
 
-    if (tool == Tool::ConvertPoint) {
+    if (const PathGrab g = penHandleAt(pos, mods); g.part > 0) {
+        pathGrab_ = g;
+        pathLabel_ = tr("Faire glisser la tangente");
+        update();
+        return;
+    }
+    if (const PathGrab g = penEndAt(pos, mods); g.part == 0) {
+        img::Subpath& s = p->subpaths[static_cast<size_t>(g.sub)];
+        if (g.knot == 0 && s.knots.size() > 1) { // par le début : le sous-tracé change de sens
+            std::reverse(s.knots.begin(), s.knots.end());
+            for (img::Knot& k : s.knots) std::swap(k.in, k.out);
+        }
+        penSub_ = g.sub;
+        pathSel_ = {{g.sub, static_cast<int>(s.knots.size()) - 1}};
+        drag_ = Drag::None;
+        session_->pathEdited(tr("Reprendre le tracé"));
+        update();
+        return;
+    }
+
+    if (tool == Tool::ConvertPoint || (tool == Tool::Pen && penSub_ < 0 && p && (mods & Qt::AltModifier) && pathHit(pos, true).part >= 0 &&
+                                       pathHit(pos, true).part != 4)) { // Alt donne la Conversion de point à la Plume
         const PathGrab g = pathHit(pos, true);
         if (g.part < 0 || g.part == 4) {
             drag_ = Drag::None;
@@ -8801,6 +8937,19 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     if (tool == Tool::AddAnchorPoint || tool == Tool::DeleteAnchorPoint ||
         (tool == Tool::Pen && tools_->autoAddDelete && penSub_ < 0 && p && !(mods & Qt::AltModifier))) {
         const PathGrab g = pathHit(pos, false);
+        const bool alt = mods & Qt::AltModifier;
+        if (alt && (tool == Tool::AddAnchorPoint ? g.part >= 0 : g.part == 0)) {
+            // Alt : tout le sous-tracé ; avec l'Ajout, un glisser en déplace une copie (PhotoCraft #12709, #12770)
+            pathSel_.clear();
+            for (int ki = 0; ki < static_cast<int>(p->subpaths[static_cast<size_t>(g.sub)].knots.size()); ++ki) pathSel_.insert({g.sub, ki});
+            if (tool == Tool::AddAnchorPoint) {
+                pathGrab_ = {g.sub, g.knot, 3};
+                pathDuplicate_ = true;
+                pathLabel_ = tr("Dupliquer le tracé");
+            } else drag_ = Drag::None;
+            update();
+            return;
+        }
         if (g.part == 0 && tool != Tool::AddAnchorPoint) {
             drag_ = Drag::None;
             if (!liveShapeEditAllowed(tr("Supprimer le point d'ancrage"))) return;
@@ -8815,7 +8964,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             update();
             return;
         }
-        if (g.part == 4 && tool != Tool::DeleteAnchorPoint) {
+        if (g.part == 4 && (tool != Tool::DeleteAnchorPoint || alt)) {
             const size_t k = img::insertKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot), g.t);
             pathGrab_ = {g.sub, static_cast<int>(k), 0};
             pathSel_ = {{g.sub, static_cast<int>(k)}};
@@ -8850,8 +8999,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     const bool curvature = tool == Tool::CurvaturePen;
     if (penSub_ >= 0 && p && penSub_ < static_cast<int>(p->subpaths.size()) && !p->subpaths[static_cast<size_t>(penSub_)].closed) {
         img::Subpath& s = p->subpaths[static_cast<size_t>(penSub_)];
-        // Sur le premier point : le sous-tracé se ferme
-        if (s.knots.size() >= 2 && QLineF(fromDoc(QPointF(s.knots[0].anchor.x, s.knots[0].anchor.y)), pos).length() <= 6) {
+        if (penClosesAt(pos)) { // sur le premier point
             s.closed = true;
             if (curvature) updateCurvature(s);
             pathGrab_ = {penSub_, 0, 2};
@@ -9046,6 +9194,44 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     }
     session_->pathEdited(pathLabel_, false);
     update();
+}
+
+bool CanvasWidget::penClosesAt(QPointF pos) const
+{
+    const img::Path* p = currentPath();
+    if (!p || penSub_ < 0 || penSub_ >= static_cast<int>(p->subpaths.size())) return false;
+    const img::Subpath& s = p->subpaths[static_cast<size_t>(penSub_)];
+    return !s.closed && s.knots.size() >= 2 && QLineF(fromDoc(QPointF(s.knots[0].anchor.x, s.knots[0].anchor.y)), pos).length() <= 6;
+}
+
+// Rien en cours, la Plume reprend un sous-tracé ouvert par l'une de ses extrémités, la dernière d'abord : en mode Forme celui
+// du calque de forme actif, en mode Tracé celui du tracé affiché (PhotoCraft #6593). Alt est à la Conversion de point ; avec
+// la Plume de courbure, un appui sur un point le déplace
+CanvasWidget::PathGrab CanvasWidget::penEndAt(QPointF pos, Qt::KeyboardModifiers mods) const
+{
+    if (tools_->tool != Tool::Pen || penSub_ >= 0 || !showTargetPath_ || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
+    const img::Path* p = currentPath();
+    const img::Layer* l = session_->doc().activeLayer();
+    const bool shape = session_->activePath() == Session::kLayerPath && l && l->shape;
+    if (!p || shape != tools_->penShape || (shape && (l->pixelsLocked() || l->positionLocked()))) return {};
+    for (int si = 0; si < static_cast<int>(p->subpaths.size()); ++si) {
+        const img::Subpath& s = p->subpaths[static_cast<size_t>(si)];
+        if (s.closed) continue;
+        for (const int ki : {static_cast<int>(s.knots.size()) - 1, 0}) {
+            if (ki < 0) continue;
+            const img::PathPoint at = s.knots[static_cast<size_t>(ki)].anchor;
+            if (QLineF(fromDoc({at.x, at.y}), pos).length() <= 5) return {si, ki, 0};
+        }
+    }
+    return {};
+}
+
+// Alt sur une tangente montrée du tracé en cours la saisit seule (PhotoCraft, grabbed_handle)
+CanvasWidget::PathGrab CanvasWidget::penHandleAt(QPointF pos, Qt::KeyboardModifiers mods) const
+{
+    if (tools_->tool != Tool::Pen || penSub_ < 0 || !(mods & Qt::AltModifier) || (mods & Qt::ControlModifier)) return {};
+    const PathGrab g = pathHit(pos, true);
+    return g.sub == penSub_ && (g.part == 1 || g.part == 2) ? g : PathGrab{};
 }
 
 // En mode Tracé, seul le dernier point d’un sous-tracé ouvert du tracé de travail affiché

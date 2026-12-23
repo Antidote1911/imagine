@@ -712,6 +712,7 @@ private:
     int moveLabelBoard(QPointF pos) const;
     bool moveOverEmptyBoard(QPointF pos) const; // zone vide d'un plan de travail, où la sélection automatique ne prend rien
     bool moveOverLabel() const;
+    bool moveShowsHead(Qt::KeyboardModifiers held) const; // la pointe de flèche pleine, avec Ctrl
     bool moveShowsArrow() const;                // la flèche simple de l'outil Déplacement, au dernier point survolé
     // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
     int moveControlAt(QPointF pos) const;
@@ -1105,6 +1106,8 @@ private:
     void updateCursorShape();
     std::optional<QCursor> otherCursor(bool precise, Qt::KeyboardModifiers held) const;
     bool otherCursorFollows() const;
+    bool marksSelection() const; // le curseur de l'outil porte le signe de l'opération sur la sélection
+    int selectionMark() const;   // paintcursors::Mark
     void updateBrushOutline(QPointF pos);
     QRect brushCursorRect(QPointF pos) const;
     // Anneau de la pointe : curseur du système, ou peint dans la vue s'il est trop grand
@@ -1383,6 +1386,7 @@ private:
     void magneticClick(QPointF pos, Qt::KeyboardModifiers mods, double pressure);
     void magneticRelease(QPointF pos, Qt::KeyboardModifiers mods);
     bool nearMagneticStart(QPointF pos) const;
+    bool nearPolygonStart(QPointF pos) const; // un clic y ferme le Lasso polygonal
     img::MagneticSettings magneticSettings(double pressure = -1) const;
 public:
     // Tests : contour du lasso magnétique en cours (posé puis vivant)
@@ -1394,6 +1398,7 @@ private:
     bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
     bool overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const; // l'appui y déplacerait le contour
     bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement
+    bool movePicked_ = false;       // la Sélection automatique a changé le calque actif à l'appui
     QPoint moved_;                       // déplacement déjà appliqué au calque (outil Déplacement)
 
     int cropEnds_ = 0;
@@ -1479,6 +1484,9 @@ private:
     QPointF pathSelectionDelta(QPointF delta, Qt::KeyboardModifiers mods) const;
     void pathRelease();
     PathGrab freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const;
+    bool penClosesAt(QPointF pos) const; // un appui de la Plume y ferme le sous-tracé en cours
+    PathGrab penEndAt(QPointF pos, Qt::KeyboardModifiers mods) const; // l'extrémité ouverte qu'un appui de la Plume reprendrait
+    PathGrab penHandleAt(QPointF pos, Qt::KeyboardModifiers mods) const; // la tangente du tracé en cours qu'Alt saisirait
     void commitFreeform(img::Subpath path);
     void finishMagneticPen(bool closed, bool straight);
     void paintPaths(QPainter& p);

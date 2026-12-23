@@ -3579,6 +3579,14 @@
         <source>Faites glisser pour mettre la boîte à l’échelle depuis son coin. Entrée valide la transformation ; Échap l’annule.</source>
         <translation>Drag to scale the box from its corner. Press Enter to apply the transform or Escape to cancel it.</translation>
     </message>
+    <message>
+        <source>Reprendre le tracé</source>
+        <translation>Pick-up Path</translation>
+    </message>
+    <message>
+        <source>Impossible de charger le pinceau : l'image sous la pointe se prélève jusqu'à 1 024 pixels.</source>
+        <translation>The brush could not be loaded: the image under the tip is sampled up to 1,024 pixels.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

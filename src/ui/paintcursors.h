@@ -67,10 +67,15 @@ QCursor cross(qreal ratio);
 
 // Curseurs « Standard » des outils sans pointe (PhotoCraft, pointer_art.rs). Chacun est gardé : le redonner au système à
 // chaque mouvement de la souris ne le refait pas
+// Petit signe en bas à droite : ce qu'un appui ferait (PhotoCraft, CursorBadge). Star : le × et le + superposés, sous Précis ;
+// Close : fermer le tracé ; Continue : le reprendre ; Arrow : déplacer la pièce
+enum class Mark { None, Add, Subtract, Intersect, Star, Close, Continue, Arrow };
 QCursor crossWithIcon(const QString& icon, qreal ratio); // petite croix, l'icône en bas à droite
-QCursor arrowWithIcon(const QString& icon, qreal ratio); // flèche, la pointe sur le point actif, et l'icône
-QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, bool resumes = false); // l'icône, son point tip (boîte de 24) sur
-                                                                                     // le point actif ; resumes : un tiret à côté
+QCursor crossWithMark(Mark mark, qreal ratio);           // croix ouverte et signe
+QCursor arrowWithIcon(const QString& icon, qreal ratio, Mark mark = Mark::None); // flèche, la pointe sur le point actif, et l'icône
+QCursor arrowWithMark(Mark mark, qreal ratio);           // flèche pleine et signe
+QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, Mark mark = Mark::None); // l'icône, son point tip (boîte de 24)
+                                                                                       // sur le point actif
 QCursor arrow(bool hollow, qreal ratio); // flèche pleine ou creuse des outils de tracé
 QCursor objectSelection(qreal ratio);    // croix et petit rectangle pointillé
 QCursor noteSheet(qreal ratio);          // feuille au coin plié

@@ -7845,7 +7845,7 @@ private slots:
         QApplication::sendEvent(c, &enter);
         QTest::keyRelease(c, Qt::Key_Control, Qt::NoModifier); // Ctrl du clic
         QTest::mouseMove(c, end - QPoint(30, 30));
-        const auto nib = [&](bool resumes) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::FreeformPen).icon), {2.2, 21.8}, c->devicePixelRatioF(), resumes); };
+        const auto nib = [&](bool resumes) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::FreeformPen).icon), {2.2, 21.8}, c->devicePixelRatioF(), resumes ? paintcursors::Mark::Continue : paintcursors::Mark::None); };
         QCOMPARE(c->cursor(), nib(false));
         QTest::mouseMove(c, end);
         QCOMPARE(c->cursor(), nib(true));
@@ -11663,6 +11663,8 @@ private slots:
             {Tool::Patch, paintcursors::arrowWithIcon(icon(Tool::Patch), ratio), cross},
             {Tool::ContentAwareMove, paintcursors::arrowWithIcon(icon(Tool::ContentAwareMove), ratio), cross},
             {Tool::OutlineFill, paintcursors::arrowWithIcon(icon(Tool::OutlineFill), ratio), cross},
+            {Tool::PaintBucket, paintcursors::arrowWithIcon(icon(Tool::PaintBucket), ratio), cross},
+            {Tool::MagicWand, paintcursors::iconAt(icon(Tool::MagicWand), {15, 9}, ratio), cross},
             {Tool::Pen, paintcursors::iconAt(icon(Tool::Pen), {2.3, 2.3}, ratio), cross},
             {Tool::CurvaturePen, paintcursors::iconAt(icon(Tool::CurvaturePen), {5, 19}, ratio), cross},
             {Tool::FreeformPen, paintcursors::iconAt(icon(Tool::FreeformPen), {2.2, 21.8}, ratio), cross},
@@ -11716,7 +11718,7 @@ private slots:
         // Pièce : sur la sélection, qu'un appui déplace, la croix ouverte ; Maj trace un contour
         canvas->session()->combineSelection(img::Mask::rect(400, 200, {180, 80, 40, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
         w.setTool(Tool::Patch);
-        QCOMPARE(hover(200, 100), cross);
+        QCOMPARE(hover(200, 100), paintcursors::crossWithMark(paintcursors::Mark::Arrow, ratio));
         QCOMPARE(hover(240, 100), paintcursors::arrowWithIcon(icon(Tool::Patch), ratio));
         canvas->session()->deselect();
 
@@ -11768,6 +11770,291 @@ private slots:
             QVERIFY(ring());
         }
         canvas->session()->setUnsaved(false);
+    }
+
+    // Signes des outils de sélection : l'opération qu'aura la forme, rien sans sélection, fermeture d'un tracé
+    void selectionCursorMarks()
+    {
+        using paintcursors::Mark;
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 200, false);
+        QTRY_VERIFY(c->width() > 100);
+        const qreal ratio = c->devicePixelRatioF();
+        const auto send = [&](QEvent::Type type, double x, double y, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = c->fromDoc({x, y});
+            const bool move = type == QEvent::MouseMove;
+            QMouseEvent e(type, p, c->mapToGlobal(p), move ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        const auto hover = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = c->fromDoc({x, y});
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QApplication::sendEvent(c, &move);
+            return c->cursor();
+        };
+        const auto icon = [](Tool t) { return QString(QLatin1String(toolInfo(t).icon)); };
+        const auto marked = [&](Tool tool, Mark mark) {
+            if (tool == Tool::RectMarquee || tool == Tool::SingleRowMarquee) return mark == Mark::None ? QCursor(Qt::CrossCursor) : paintcursors::crossWithMark(mark, ratio);
+            if (tool == Tool::MagicWand) return paintcursors::iconAt(icon(tool), {15, 9}, ratio, mark);
+            return paintcursors::arrowWithIcon(icon(tool), ratio, mark);
+        };
+        const Qt::KeyboardModifiers shift = Qt::ShiftModifier, alt = Qt::AltModifier;
+        const auto select = [&] { c->session()->combineSelection(img::Mask::rect(400, 200, {300, 20, 50, 50}), img::Mask::Op::Replace, QStringLiteral("Rectangle")); };
+        // Le signe est blanc sur la flèche, noir sur l'icône et la croix, à son coin
+        {
+            const QCursor plus = marked(Tool::Lasso, Mark::Add), minus = marked(Tool::Lasso, Mark::Subtract);
+            const auto at = [&](const QCursor& cur, int x, int y) { return cur.pixmap().toImage().convertToFormat(QImage::Format_ARGB32).pixelColor((cur.hotSpot() + QPoint(x, y)) * ratio); };
+            QVERIFY(at(plus, 28, 32).lightness() > 200 && at(plus, 30, 30).lightness() > 200);
+            QVERIFY(at(minus, 28, 32).alpha() == 0 && at(minus, 30, 30).lightness() > 200);
+            QVERIFY(at(marked(Tool::RectMarquee, Mark::Add), 12, 14).lightness() < 60);
+        }
+        for (const Tool tool : {Tool::RectMarquee, Tool::SingleRowMarquee, Tool::Lasso, Tool::PolygonLasso, Tool::MagneticLasso, Tool::MagicWand}) {
+            w.setTool(tool);
+            for (const auto& [bar, own] : {std::pair(img::Mask::Op::Replace, Mark::None), std::pair(img::Mask::Op::Add, Mark::Add),
+                                           std::pair(img::Mask::Op::Subtract, Mark::Subtract), std::pair(img::Mask::Op::Intersect, Mark::Intersect)}) {
+                w.tools().selectionOp = bar;
+                c->session()->deselect();
+                for (const Qt::KeyboardModifiers mods : {Qt::KeyboardModifiers(), shift, alt}) QVERIFY2(hover(100, 150, mods) == marked(tool, Mark::None), toolInfo(tool).name);
+                select();
+                QVERIFY2(hover(100, 150) == marked(tool, tool == Tool::MagicWand ? Mark::None : own), toolInfo(tool).name); // la Baguette ne montre que les touches
+                QVERIFY2(hover(100, 150, shift) == marked(tool, Mark::Add), toolInfo(tool).name);
+                QVERIFY2(hover(100, 150, alt) == marked(tool, Mark::Subtract), toolInfo(tool).name);
+                QVERIFY2(hover(100, 150, shift | alt) == marked(tool, Mark::Intersect), toolInfo(tool).name);
+            }
+            w.tools().selectionOp = img::Mask::Op::Replace;
+            // La touche seule, sans bouger la souris
+            hover(100, 150);
+            QTest::keyPress(c, Qt::Key_Shift, Qt::ShiftModifier);
+            QVERIFY2(c->cursor() == marked(tool, Mark::Add), toolInfo(tool).name);
+            QTest::keyRelease(c, Qt::Key_Shift, Qt::NoModifier);
+            QVERIFY2(c->cursor() == marked(tool, Mark::None), toolInfo(tool).name);
+        }
+        // Précis : la croix et le signe ; le × du Lasso et du Rectangle y est une étoile
+        CapsLock::instance().force(true);
+        for (const auto& [tool, mark] : {std::pair(Tool::Lasso, Mark::Star), std::pair(Tool::RectMarquee, Mark::Star), std::pair(Tool::PolygonLasso, Mark::Intersect)}) {
+            w.setTool(tool);
+            QCOMPARE(hover(100, 150, shift | alt), paintcursors::crossWithMark(mark, ratio));
+            QCOMPARE(hover(100, 150), QCursor(Qt::CrossCursor));
+        }
+        CapsLock::instance().force(false);
+        // Un tracé commencé garde le signe de son appui, quelles que soient les touches ensuite
+        w.setTool(Tool::Lasso);
+        hover(60, 100, shift);
+        send(QEvent::MouseButtonPress, 60, 100, shift);
+        send(QEvent::MouseMove, 90, 100);
+        QCOMPARE(c->cursor(), marked(Tool::Lasso, Mark::Add));
+        send(QEvent::MouseMove, 90, 130);
+        send(QEvent::MouseButtonRelease, 60, 130);
+        QCOMPARE(c->cursor(), marked(Tool::Lasso, Mark::None));
+        // Lasso polygonal : le rond là où un clic fermerait, et partout avec Ctrl ; même en Précis
+        c->session()->deselect();
+        w.setTool(Tool::PolygonLasso);
+        for (const QPoint p : {QPoint(60, 40), QPoint(160, 40), QPoint(160, 140)}) {
+            hover(p.x(), p.y());
+            send(QEvent::MouseButtonPress, p.x(), p.y());
+            send(QEvent::MouseButtonRelease, p.x(), p.y());
+        }
+        for (const bool caps : {false, true}) {
+            CapsLock::instance().force(caps);
+            QCOMPARE(hover(60, 40), marked(Tool::PolygonLasso, Mark::Close));
+            QCOMPARE(hover(100, 100), caps ? QCursor(Qt::CrossCursor) : marked(Tool::PolygonLasso, Mark::None));
+            QTest::keyPress(c, Qt::Key_Control, Qt::ControlModifier);
+            QCOMPARE(c->cursor(), marked(Tool::PolygonLasso, Mark::Close));
+            QTest::keyRelease(c, Qt::Key_Control, Qt::NoModifier);
+            QCOMPARE(c->cursor(), caps ? QCursor(Qt::CrossCursor) : marked(Tool::PolygonLasso, Mark::None));
+        }
+        CapsLock::instance().force(false);
+        QTest::keyClick(c, Qt::Key_Escape);
+        // Sélection d'objet : le signe du bouton seulement
+        w.setTool(Tool::ObjectSelection);
+        select();
+        QCOMPARE(hover(100, 150, shift), paintcursors::objectSelection(ratio));
+        w.tools().selectionOp = img::Mask::Op::Subtract;
+        QCOMPARE(hover(100, 150), paintcursors::crossWithMark(Mark::Subtract, ratio));
+        w.tools().selectionOp = img::Mask::Op::Replace;
+        c->session()->setUnsaved(false);
+    }
+
+    // Signes des plumes, et ce que fait l'appui qu'ils annoncent : fermer, reprendre par un bout, ajouter, supprimer
+    void penCursorMarks()
+    {
+        using paintcursors::Mark;
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 200, false);
+        QTRY_VERIFY(c->width() > 100);
+        const qreal ratio = c->devicePixelRatioF();
+        auto* s = c->session();
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto hover = [&](double x, double y) {
+            const QPointF p = c->fromDoc({x, y});
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QTest::mouseMove(c, p.toPoint() + QPoint(40, 40));
+            QTest::mouseMove(c, p.toPoint());
+            return c->cursor();
+        };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            if (mods & Qt::AltModifier) QTest::keyPress(c, Qt::Key_Alt, Qt::AltModifier);
+            QTest::mouseClick(c, Qt::LeftButton, mods, at(x, y));
+            if (mods & Qt::AltModifier) QTest::keyRelease(c, Qt::Key_Alt, Qt::NoModifier);
+        };
+        const auto withAlt = [&](double x, double y) {
+            hover(x, y);
+            QTest::keyPress(c, Qt::Key_Alt, Qt::AltModifier);
+            const QCursor made = c->cursor();
+            QTest::keyRelease(c, Qt::Key_Alt, Qt::NoModifier);
+            return made;
+        };
+        const auto pen = [&](Mark mark) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::Pen).icon), {2.3, 2.3}, ratio, mark); };
+        w.setTool(Tool::Pen);
+        w.tools().penShape = false;
+        w.tools().autoAddDelete = true;
+        for (const QPoint p : {QPoint(60, 40), QPoint(160, 40), QPoint(160, 140)}) click(p.x(), p.y());
+        const auto path = [&]() -> const img::Path& { return s->paths().front().path; };
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(3));
+        QCOMPARE(hover(60, 40), pen(Mark::Close));
+        QCOMPARE(hover(110, 90), pen(Mark::None));
+        QTest::keyClick(c, Qt::Key_Escape); // fini, ouvert
+        QCOMPARE(hover(110, 90), pen(Mark::None));
+        QCOMPARE(hover(160, 140), pen(Mark::Continue));
+        QCOMPARE(hover(60, 40), pen(Mark::Continue));
+        // Par le premier point : le sous-tracé change de sens et le point suivant s'y attache
+        const int before = s->history().index();
+        click(60, 40);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(3));
+        QCOMPARE(path().subpaths.front().knots.back().anchor.x, 60.0);
+        click(60, 140);
+        QCOMPARE(path().subpaths.size(), size_t(1));
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(4));
+        QCOMPARE(hover(160, 140), pen(Mark::Close));
+        click(160, 140);
+        QVERIFY(path().subpaths.front().closed);
+        QCOMPARE(hover(160, 140), pen(Mark::None));
+        // Alt saisit la tangente du point qu'on vient de tirer
+        QTest::mousePress(c, Qt::LeftButton, {}, at(250, 60));
+        QTest::mouseMove(c, at(270, 60));
+        QTest::mouseMove(c, at(290, 60));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(290, 60));
+        QCOMPARE(withAlt(290, 60), paintcursors::iconAt(QLatin1String(toolInfo(Tool::ConvertPoint).icon), {12, 9}, ratio));
+        QTest::mousePress(c, Qt::LeftButton, Qt::AltModifier, at(290, 60));
+        for (const double y : {80.0, 100.0}) {
+            QMouseEvent held(QEvent::MouseMove, c->fromDoc({290, y}), c->mapToGlobal(c->fromDoc({290, y})), Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+            QApplication::sendEvent(c, &held);
+        }
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::AltModifier, at(290, 100));
+        QTest::keyRelease(c, Qt::Key_Alt, Qt::NoModifier);
+        QCOMPARE(path().subpaths.size(), size_t(2));
+        QCOMPARE(path().subpaths.back().knots.size(), size_t(1));
+        QVERIFY(std::abs(path().subpaths.back().knots.front().out.y - 100) < 1 && std::abs(path().subpaths.back().knots.front().in.y - 60) < 1);
+        s->undo();
+        s->undo();
+        QTest::keyClick(c, Qt::Key_Escape);
+        QCOMPARE(path().subpaths.size(), size_t(1));
+
+        // Ajout et Suppression de point : la plume et + sur un segment, − sur un point ; Alt prend le sous-tracé ou ajoute
+        w.setTool(Tool::AddAnchorPoint);
+        QCOMPARE(hover(110, 40), pen(Mark::Add));
+        QCOMPARE(hover(60, 40), paintcursors::arrow(false, ratio));
+        QCOMPARE(withAlt(110, 40), paintcursors::arrowWithMark(Mark::Add, ratio));
+        const int steps = s->history().index();
+        click(110, 40, Qt::AltModifier);
+        QCOMPARE(s->history().index(), steps);
+        QCOMPARE(c->pathSelection().size(), size_t(4));
+        w.setTool(Tool::DeleteAnchorPoint);
+        QCOMPARE(hover(60, 40), pen(Mark::Subtract));
+        QCOMPARE(hover(110, 40), paintcursors::arrow(false, ratio));
+        QCOMPARE(withAlt(110, 40), pen(Mark::Add));
+        QCOMPARE(withAlt(60, 40), paintcursors::arrow(true, ratio));
+        QCOMPARE(withAlt(300, 100), paintcursors::arrowWithMark(Mark::Add, ratio));
+        click(60, 40, Qt::AltModifier);
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(4));
+        click(110, 40, Qt::AltModifier);
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(5));
+        click(110, 40);
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(4));
+        s->setUnsaved(false);
+    }
+
+    // Déplacement : la pointe de flèche pendant le glisser, creuse ou pleine selon le calque pris ; la copie avec Alt
+    void moveDragCursors()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 200, true);
+        QTRY_VERIFY(c->width() > 100);
+        const qreal ratio = c->devicePixelRatioF();
+        auto* s = c->session();
+        img::Layer low, top;
+        low.pixels.fillRect({20, 20, 40, 40}, {255, 0, 0, 255});
+        top.pixels.fillRect({100, 100, 40, 40}, {0, 0, 255, 255});
+        s->doc().restore({low, top}, 1, {});
+        s->commit(QStringLiteral("Calques"));
+        emit s->layersChanged();
+        w.setTool(Tool::Move);
+        w.tools().move = {};
+        w.tools().move.autoSelect = true;
+        const auto send = [&](QEvent::Type type, double x, double y, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = c->fromDoc({x, y});
+            const bool move = type == QEvent::MouseMove;
+            QMouseEvent e(type, p, c->mapToGlobal(p), move ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        const auto hover = [&](double x, double y) {
+            const QPointF p = c->fromDoc({x, y});
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QTest::mouseMove(c, p.toPoint() + QPoint(3, 3));
+            QTest::mouseMove(c, p.toPoint());
+            return c->cursor();
+        };
+        const auto drag = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            send(QEvent::MouseButtonPress, x, y, mods);
+            send(QEvent::MouseMove, x + 8, y + 5, mods);
+            const QCursor seen = c->cursor();
+            send(QEvent::MouseButtonRelease, x + 8, y + 5, mods);
+            s->undo();
+            s->setActiveLayer(1);
+            return seen;
+        };
+        const QCursor cross = paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), ratio);
+        const QCursor hollow = paintcursors::arrow(true, ratio), solid = paintcursors::arrow(false, ratio);
+        QCOMPARE(hover(120, 120), cross);
+        for (const Qt::KeyboardModifiers mods : {Qt::KeyboardModifiers(), Qt::KeyboardModifiers(Qt::ShiftModifier), Qt::KeyboardModifiers(Qt::AltModifier)}) {
+            w.tools().move.autoSelect = !(mods & Qt::ShiftModifier); // avec elle, Maj + clic retirerait le calque du choix
+            QCOMPARE(drag(120, 120, mods), hollow);
+        }
+        w.tools().move.autoSelect = true;
+        QCOMPARE(drag(40, 40), solid);
+        QCOMPARE(hover(120, 120), cross);
+        QTest::keyPress(c, Qt::Key_Alt, Qt::AltModifier);
+        QCOMPARE(c->cursor().shape(), Qt::DragCopyCursor);
+        QTest::keyRelease(c, Qt::Key_Alt, Qt::NoModifier);
+        QCOMPARE(c->cursor(), cross);
+        // Ctrl dans l'image : la pointe pleine (#25465) ; la croix à côté de l'image
+        QTest::keyPress(c, Qt::Key_Control, Qt::ControlModifier);
+        QCOMPARE(c->cursor(), solid);
+        QTest::keyRelease(c, Qt::Key_Control, Qt::NoModifier);
+        // Pixels sélectionnés : la flèche simple au-dessus d'eux, la pointe creuse pendant le glisser
+        s->combineSelection(img::Mask::rect(400, 200, {100, 100, 40, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QCOMPARE(hover(120, 120).shape(), Qt::ArrowCursor);
+        QCOMPARE(hover(200, 60), cross);
+        QCOMPARE(drag(120, 120), hollow);
+        s->setUnsaved(false);
     }
 
     // La page Curseurs : valeurs de départ de PhotoCraft, cases grisées ou forcées sans toucher aux valeurs gardées,

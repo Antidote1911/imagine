@@ -169,6 +169,43 @@ void paintTarget(QPainter& p, QPointF at, double radius)
     }
 }
 
+// Signe centré en at, traits d'un point sur un halo d'un point de plus (PhotoCraft, pointer_art.rs badge)
+void paintMark(QPainter& p, QPointF at, Mark mark, QColor ink, QColor around)
+{
+    constexpr double h = 3.5; // demi-côté
+    const double d = 0.8 * h, s = h * std::sqrt(0.5);
+    QPainterPath path;
+    const auto stroke = [&](QPointF a, QPointF b) {
+        path.moveTo(at + a);
+        path.lineTo(at + b);
+    };
+    switch (mark) {
+    case Mark::None: return;
+    case Mark::Star:
+        stroke({-s, -s}, {s, s});
+        stroke({-s, s}, {s, -s});
+        [[fallthrough]];
+    case Mark::Add: stroke({0, -h}, {0, h}); [[fallthrough]];
+    case Mark::Subtract: stroke({-h, 0}, {h, 0}); break;
+    case Mark::Intersect:
+        stroke({-d, -d}, {d, d});
+        stroke({-d, d}, {d, -d});
+        break;
+    case Mark::Close: path.addEllipse(at, d, d); break;
+    case Mark::Continue: stroke({-0.7 * h, h}, {0.7 * h, -h}); break;
+    case Mark::Arrow:
+        stroke({-h, 0}, {h, 0});
+        stroke({h, 0}, {0.4 * h, -0.6 * h});
+        stroke({h, 0}, {0.4 * h, 0.6 * h});
+        break;
+    }
+    p.setBrush(Qt::NoBrush);
+    for (const auto& [color, width] : {std::pair(around, 3), std::pair(ink, 1)}) {
+        p.setPen(QPen(color, width, Qt::SolidLine, Qt::FlatCap));
+        p.drawPath(path);
+    }
+}
+
 } // namespace
 
 void paintRing(QPainter& p, const QPainterPath& outline, double haloWidth, bool dark)
@@ -270,26 +307,40 @@ QCursor crossWithIcon(const QString& icon, qreal ratio)
     });
 }
 
-QCursor arrowWithIcon(const QString& icon, qreal ratio)
+QCursor crossWithMark(Mark mark, qreal ratio)
 {
-    return kept(QStringLiteral("fleche/") + icon, QRect(-2, -2, 33, 35), ratio, [&](QPainter& p) {
+    return kept(QStringLiteral("croix-signe/%1").arg(static_cast<int>(mark)), QRect(-10, -10, 28, 28), ratio, [&](QPainter& p) {
+        paintCross(p, {});
+        paintMark(p, {12, 12}, mark, Qt::black, Qt::white);
+    });
+}
+
+QCursor arrowWithIcon(const QString& icon, qreal ratio, Mark mark)
+{
+    const int more = mark == Mark::None ? 0 : 4; // le signe, au coin de l'icône, en dépasse
+    return kept(QStringLiteral("fleche/%1/%2").arg(icon).arg(static_cast<int>(mark)), QRect(-2, -2, 33 + more, 35 + more), ratio, [&](QPainter& p) {
         paintIcon(p, icon, 18, {10, 12}, ratio, Qt::white, Qt::black);
+        paintMark(p, {28, 30}, mark, Qt::white, Qt::black);
         paintArrow(p, false);
     });
 }
 
-QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, bool resumes)
+QCursor arrowWithMark(Mark mark, qreal ratio)
 {
-    const QRect box = QRectF(-tip, QSizeF(kIconSide, kIconSide)).toAlignedRect().adjusted(-2, -2, resumes ? 8 : 2, 2);
-    return kept(QStringLiteral("icone/%1/%2/%3/%4").arg(icon).arg(tip.x()).arg(tip.y()).arg(resumes), box, ratio, [&](QPainter& p) {
+    // Un peu plus loin que PhotoCraft (12, 12), qui pose le signe à côté de la flèche du système : la nôtre est plus large
+    return kept(QStringLiteral("fleche-signe/%1").arg(static_cast<int>(mark)), QRect(-2, -2, 25, 25), ratio, [&](QPainter& p) {
+        paintMark(p, {16, 16}, mark, Qt::white, Qt::black);
+        paintArrow(p, false);
+    });
+}
+
+QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, Mark mark)
+{
+    const int more = mark == Mark::None ? 2 : 6;
+    const QRect box = QRectF(-tip, QSizeF(kIconSide, kIconSide)).toAlignedRect().adjusted(-2, -2, more, more);
+    return kept(QStringLiteral("icone/%1/%2/%3/%4").arg(icon).arg(tip.x()).arg(tip.y()).arg(static_cast<int>(mark)), box, ratio, [&](QPainter& p) {
         paintIcon(p, icon, kIconSide, -tip - QPointF(0.5, 0.5), ratio, Qt::black, Qt::white);
-        if (!resumes) return;
-        QPainterPath dash(QPointF(kIconSide, 2) - tip);
-        dash.lineTo(QPointF(kIconSide + 7, 2) - tip);
-        p.setPen(QPen(Qt::white, 4, Qt::SolidLine, Qt::SquareCap));
-        p.drawPath(dash);
-        p.setPen(QPen(Qt::black, 2, Qt::SolidLine, Qt::FlatCap));
-        p.drawPath(dash);
+        paintMark(p, QPointF(kIconSide, kIconSide) - tip, mark, Qt::black, Qt::white);
     });
 }
 
