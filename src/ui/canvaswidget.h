@@ -934,6 +934,9 @@ private:
     std::pair<int, int> countDrag_{-1, -1};
     img::Mask::Op quickOp_ = img::Mask::Op::Replace;
     bool paintCursorBlocked() const;
+    std::pair<bool, bool> pixelLocks() const; // Tout verrouiller, Verrouiller les pixels : sur le calque actif ou un groupe autour
+    bool lockBlocks(Tool tool) const;
+    bool gradientLocked() const;
     bool showsBrush() const; // contour de la forme sous le pointeur
     void paintSamplers(QPainter& p);
     int samplerDrag_ = -1;

@@ -42123,6 +42123,59 @@ private slots:
         s->setLayerAdjustment(at, edit);
         QCOMPARE(grain().grainSeed, second);
     }
+
+    // Le pointeur dit avant l'appui qu'un verrou refuse le trait ou le dégradé (PhotoCraft #28277)
+    void lockedLayerCursors()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(120, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 120, 80}, {90, 120, 150, 255});
+        s->commit(QStringLiteral("Fond"));
+        QVERIFY(s->setHistorySource(s->history().index()));
+        const auto forbidden = [&](Tool t) {
+            w.setTool(t == Tool::Hand ? Tool::Move : Tool::Hand);
+            w.setTool(t);
+            return canvas->cursor().shape() == Qt::ForbiddenCursor;
+        };
+        const QList<Tool> stopped{Tool::Brush, Tool::Pencil, Tool::PaintBucket, Tool::Dodge, Tool::CloneStamp};
+        const QList<Tool> allOnly{Tool::Eraser, Tool::Gradient, Tool::PatternStamp, Tool::Healing, Tool::SpotHealing, Tool::Remove, Tool::MixerBrush,
+                                  Tool::HistoryBrush, Tool::ArtHistoryBrush, Tool::Blur, Tool::Sharpen, Tool::Smudge, Tool::Burn, Tool::Sponge};
+        const auto check = [&](bool a, bool b) {
+            for (const Tool t : stopped) QVERIFY2(forbidden(t) == a, qPrintable(QString::number(int(t))));
+            for (const Tool t : allOnly) QVERIFY2(forbidden(t) == b, qPrintable(QString::number(int(t))));
+        };
+        const int at = s->doc().active();
+        check(false, false);
+        s->setLayerLocks(at, img::LockAll);
+        check(true, true);
+        s->setLayerLocks(at, img::LockPixels);
+        check(true, false);
+        s->setLayerLocks(at, img::LockTransparency | img::LockPosition);
+        check(false, false);
+        // Masqué : les pixels verrouillés n'arrêtent plus le pointeur, Tout verrouiller si
+        s->doc().activeLayer()->visible = false;
+        s->setLayerLocks(at, img::LockPixels);
+        QVERIFY(!forbidden(Tool::Brush));
+        s->setLayerLocks(at, img::LockAll);
+        QVERIFY(forbidden(Tool::Brush));
+        // Le masque se peint malgré le verrou
+        s->doc().activeLayer()->visible = true;
+        s->setLayerLocks(at, 0);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setLayerLocks(at, img::LockAll);
+        s->setEditingMask(true);
+        QVERIFY(!forbidden(Tool::Brush));
+        s->setEditingMask(false);
+        QVERIFY(forbidden(Tool::Brush));
+    }
     // Pinceau de réglage : les réglages que le mode de l'image n'a pas sont grisés (relevés de PhotoCraft)
     void adjustmentBrushModes()
     {

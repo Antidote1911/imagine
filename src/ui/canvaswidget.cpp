@@ -1771,6 +1771,60 @@ void CanvasWidget::holdShift(bool held)
     if (strokeEnd_ && tools_->painting()) update();
 }
 
+std::pair<bool, bool> CanvasWidget::pixelLocks() const
+{
+    const img::Document& d = session_->doc();
+    bool all = false, pixels = false;
+    for (int i = d.activeOrNone(); i >= 0; i = d.parentOf(i)) {
+        const img::Layer& l = d.layer(i);
+        all = all || (l.locks & img::LockAll);
+        pixels = pixels || ((l.locks & img::LockPixels) && !l.artboard);
+    }
+    return {all, pixels};
+}
+
+// Un verrou empêche-t-il l'outil de peindre les pixels du calque actif ? Dans tous les modes : Tout verrouiller sur le calque ou
+// un groupe autour de lui, même masqué, pour tous les outils de peinture ; Verrouiller les pixels sur le calque visible, pour
+// les seuls outils relevés. La transparence et la position n'arrêtent aucun outil (PhotoCraft #28277)
+bool CanvasWidget::lockBlocks(Tool tool) const
+{
+    bool pixelsBlock = false;
+    switch (tool) {
+    case Tool::Brush: case Tool::Pencil: case Tool::PaintBucket: case Tool::Dodge: case Tool::CloneStamp: pixelsBlock = true; break;
+    case Tool::Eraser: case Tool::Gradient: case Tool::PatternStamp: case Tool::Healing: case Tool::SpotHealing: case Tool::Remove:
+    case Tool::MixerBrush: case Tool::HistoryBrush: case Tool::ArtHistoryBrush: case Tool::BackgroundEraser: case Tool::MagicEraser:
+    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Burn: case Tool::Sponge: break;
+    default: return false;
+    }
+    const img::Document& d = session_->doc();
+    const img::Layer* l = d.activeLayer();
+    if (!l || !l->hasPixels() || l->smart || l->text || l->shape || l->fill || session_->grayTarget() || session_->editingFilterMask()) return false;
+    const auto [all, pixels] = pixelLocks();
+    return all || (pixelsBlock && pixels && d.shown(d.active()));
+}
+
+// Le glisser du Dégradé serait-il refusé par un verrou, sur un calque de pixels ou un groupe ? En mode Dégradé, la règle de
+// la pose du calque : Tout verrouiller sur un des calques choisis, hors plan de travail. En mode classique, celle des outils
+// de peinture, et le groupe verrouillé (PhotoCraft #28277)
+bool CanvasWidget::gradientLocked() const
+{
+    const img::Document& d = session_->doc();
+    const img::Layer* l = d.activeLayer();
+    if (!l) return false;
+    if (!liveGradientMode())
+        return lockBlocks(Tool::Gradient) || (l->group && !session_->grayTarget() && !session_->editingFilterMask() && pixelLocks().first);
+    const bool raster = l->hasPixels() && !l->smart && !l->text && !l->shape && !l->fill;
+    if (!raster && !l->group) return false;
+    bool locked = false;
+    for (const int i : d.selectedLayers()) {
+        int top = i;
+        while (d.parentOf(top) >= 0) top = d.parentOf(top);
+        if (d.layer(top).artboard) return false;
+        locked = locked || (d.layer(i).allLocks() & img::LockAll);
+    }
+    return locked;
+}
+
 // Le curseur et le refus au clic ont des règles distinctes dans PhotoCraft.
 // Par exemple, deux composantes ne suffisent pas à remplacer une couleur, mais gardent la pointe.
 bool CanvasWidget::paintCursorBlocked() const
@@ -1782,9 +1836,29 @@ bool CanvasWidget::paintCursorBlocked() const
         const img::Layer* active = session_->doc().activeLayer();
         if (active && active->group && !session_->grayTarget() && !session_->editingFilterMask()) return true;
     }
+    if (tool == Tool::Gradient) return gradientLocked();
+    if (lockBlocks(tool)) return true;
+    {
+        // Le contenu d'un objet dynamique ou d'un calque de remplissage ne se peint pas : relevé en RVB 8 bits, un seul calque
+        // choisi et visible (PhotoCraft #19625). Le Pinceau et le Pot de peinture non plus sur un calque de texte (#16815)
+        const auto& d = session_->doc();
+        const img::Layer* active = d.activeLayer();
+        const bool pixels = active && !session_->grayTarget() && !session_->editingFilterMask() && d.shown(d.active());
+        if (pixels && active->text && (tool == Tool::Brush || tool == Tool::PaintBucket)) return true;
+        if (pixels && (active->smart || (active->fill && !active->shape)) && d.color.format == img::PixelFormat{} && session_->allColorsTargeted() &&
+            d.selectedLayers().size() == 1)
+            switch (tool) {
+            case Tool::Brush: case Tool::Pencil: case Tool::Eraser: case Tool::PaintBucket: case Tool::CloneStamp: case Tool::HistoryBrush:
+            case Tool::Blur: case Tool::Dodge: case Tool::Smudge: case Tool::SpotHealing: case Tool::MixerBrush: case Tool::BackgroundEraser:
+            case Tool::MagicEraser: case Tool::ColorReplacement: return true;
+            default: break;
+            }
+        // Le verrou du calque lui-même, quelle que soit la cible (#11957)
+        if (tool == Tool::MixerBrush) return active && (active->locks & img::LockAll);
+    }
     // Densité et Goutte d'eau refusent Couleurs indexées et Bitmap : le pointeur le dit avant l'appui (PhotoCraft #12817) ;
     // non mesuré pour la Netteté et le Doigt
-    if ((tool == Tool::Dodge || tool == Tool::Burn || tool == Tool::Sponge || tool == Tool::Blur) &&
+    if ((tool == Tool::Dodge || tool == Tool::Burn || tool == Tool::Sponge || tool == Tool::Blur || tool == Tool::ArtHistoryBrush) &&
         (mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap)) return true;
     if (tool != Tool::HistoryBrush && tool != Tool::BackgroundEraser && tool != Tool::MagicEraser && tool != Tool::ColorReplacement) return false;
     const auto& doc = session_->doc();
@@ -1807,7 +1881,8 @@ bool CanvasWidget::paintCursorBlocked() const
         if (alpha) return rgb;
         if (!l || session_->editingFilterMask()) return false;
         const bool shown = doc.shown(doc.active());
-        if (!mask && (raster || l->group) && ((l->allLocks() & img::LockAll) || (shown && l->pixelsLocked()))) return true;
+        const auto [all, pixels] = pixelLocks();
+        if (!mask && (raster || l->group) && (all || (shown && pixels))) return true;
         if (!rgb || !shown || l->pixelsLocked()) return false;
         if (mask) return l->mask && l->mask->enabled && (raster || l->adjustment || (rgb8 && l->fill));
         return std::has_single_bit(session_->colorTarget()) || (l->smart && session_->allColorsTargeted());
