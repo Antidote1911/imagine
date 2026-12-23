@@ -263,6 +263,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pendant le glisser pour suspendre le magnétisme.
 - Avec le magnétisme, un calque déplacé s’aligne aussi sur sa position de départ. Les tranches affichées, y compris d’après
   un calque, attirent l’outil Déplacement, le Rectangle de sélection, le Rectangle et le Recadrage.
+  Les bords et le centre de la zone de travail attirent avec **Magnétisme › Limites du document**.
 - Avec **Déplacement**, maintenez **Ctrl** sans cliquer et survolez le fond pour connaître
   les distances entre le calque actif et les bords du document. Survolez un autre calque
   pour mesurer les écarts entre les deux. Les **Repères commentés** doivent être visibles.
@@ -376,7 +377,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   propose .imagine.
 - Sélection › Rechercher les calques, Isoler les calques.
   Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change, et liste
-  aussi les calques créés pendant qu'il agit. Chaque
+  aussi les calques créés pendant qu'il agit. Un groupe choisi y apparaît avec tout son contenu. Chaque
   document garde sa liste. Désactivez puis réactivez le filtre pour reprendre la sélection actuelle.
 - Faites glisser un calque par son nom ou sa vignette, même s’il n’est pas encore sélectionné. Relâchez au centre
   de la ligne du groupe quand elle s’encadre pour y placer le calque. Le groupe peut être vide ou fermé.
@@ -1013,7 +1014,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pendant la Transformation manuelle d'un calque de pixels ou d'un objet dynamique, L, H, X et Y du panneau Propriétés
   suivent la boîte. Avec plusieurs calques ou un groupe, ils donnent le cadre de leurs calques tels que la boîte les place.
 - Avec une sélection, plusieurs calques choisis ne transforment que leur partie sélectionnée ; groupes, textes, formes et
-  objets dynamiques vont en entier.
+  objets dynamiques vont en entier. Si le masque de fusion est ciblé, la sélection limite la transformation à ce masque.
+- Les calques liés aux calques choisis se transforment avec eux.
+- Pour des pixels sélectionnés, la boîte de transformation est la sélection elle-même.
 - En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
   les réglages quand la fenêtre est étroite.
 - Si vous transformez un groupe, ses calques et ses masques liés se déplacent ensemble, y compris dans
@@ -1739,7 +1742,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Imagine lit aussi les TIFF à compression JPEG moderne en niveaux de gris, RVB ou CMJN
   8 bits, par bandes ou par tuiles, même lorsque les tables JPEG sont partagées.
 - Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
-  Après l'enregistrement d'une copie, l'original reste à enregistrer.
+  Après l'enregistrement d'une copie, l'original reste à enregistrer. Une action qui enregistre une copie ne remplace
+  le fichier du document que si vous l'aviez accepté en l'enregistrant.
 - Enregistrer, Enregistrer sous et Enregistrer une copie proposent les options de chaque format.
   - **JPEG** accepte une qualité de 0 à 12, avec les préréglages Faible, Moyenne, Élevée et Maximum.
     Le poids estimé suit le réglage de qualité, la couleur du cache et le format standard, optimisé ou progressif.

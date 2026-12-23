@@ -236,6 +236,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and **Snap To › Layers**. Hold **Ctrl** while dragging to suspend snapping.
 - With snapping on, a dragged layer also lines up with its start position. Visible slices, layer-based ones included,
   attract the Move tool, the Rectangular Marquee, the Rectangle and the Crop.
+  The canvas edges and center attract with **Snap To › Document Bounds**.
 - With **Smart Guides** on and the **Move** tool selected, hold **Ctrl** without clicking.
   Hover over the background to see the active layer’s margins, or over another layer
   to measure the gaps between them.
@@ -334,7 +335,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the link as long as the rendered pixels are unchanged and stay in place.
 - Select › Find Layers, Isolate Layers.
   The Selected filter keeps the layers selected when you turned it on, even if the selection changes, and also
-  lists the layers made while it is on. Each
+  lists the layers made while it is on. A selected group is listed with everything inside it. Each
   document keeps its own list. Switch the filter off and on to capture the current selection.
 - Drag a layer by its name or thumbnail, even if it is not already selected. Release over the centre of the group
   row when an outline appears to put the layer inside. The group can be empty or collapsed.
@@ -924,7 +925,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - While you transform a pixel layer or a smart object, W, H, X and Y in the Properties panel follow the box.
   For several layers or a group, they give the bounds of their layers as the box places them.
 - With a selection, several chosen layers transform only their selected part; groups, type, shapes and smart objects move
-  whole.
+  whole. If the layer mask is targeted, the selection limits the transform to that mask.
+- Layers linked to the chosen layers transform with them.
+- For selected pixels, the transform box is the selection itself.
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves

@@ -6118,7 +6118,33 @@ la 0.37.0.
 - Écarts qui restent : L et H ne font rien quand la sélection ne touche pas le calque (PhotoCraft déplace le contour seul) ;
   curseurs du Masque rapide inactif, copie Ctrl + Alt et ciseaux de Ctrl sur une sélection.
 - Non essayés : vrai écran, forte densité, stylet, `.atn` ouvert dans Photoshop.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (765 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (765 essais). Vérification mémoire passée ; elle a signalé
+  un seul défaut, dans une fenêtre détruite sans avoir été fermée, corrigé en série 199.
+
+**Série 199.** Changements de PhotoCraft jusqu’à `f1ee41b557` : masques, actions, cadres, magnétisme, Remplir.
+
+- Une sélection limite la transformation au masque ciblé ; masque délié indépendant des verrous ; calques liés emportés
+  par la Transformation manuelle (#22382, #22085, #11217).
+- Enregistrer une copie dans un dossier, lu et écrit dans un `.atn` ; le fichier du document n’est remplacé qu’avec accord
+  (#17197, #21262).
+- Convertir en cadre garde la taille exacte du calque (#19453) ; forme personnalisée d’après le tracé choisi et celui du
+  calque actif (#14284).
+- L’Arrière-plan n’est plus une cible du magnétisme aux calques ; centre de la zone de travail avec Limites du document
+  (#27922). Le filtre Sélectionné liste le contenu d’un groupe choisi (#27796).
+- Sélecteur de couleurs des préférences montré sous Windows seulement (#21967).
+- Remplir sur un masque ou une seule couche : modes de couleur, Derrière, Effacer et transparence conservée grisés ; une
+  étape d’action qui les demande est refusée (#27910). Essai `fillOnMaskAndChannels`.
+- Grille affichée pendant qu’Extras est décoché (#18532, #28098), commune à tous les documents ; une vue ouverte sans les
+  extras ne montre plus la grille de pixels, les annotations ni les contours. Essai `gridWithoutExtras`.
+- Gomme : angle de la forme dans la barre d’options, vide et grisé en Carré (#25423). Essai `eraserAngle`.
+- Avec une sélection, la boîte de transformation d’un calque de pixels et les contrôles de l’outil Déplacement sont la
+  sélection (#5297), comme les étapes d’action. Pas de contrôles sur un calque qui bouge entier avec une sélection
+  (#21860), sur l’Arrière-plan seul (#11101), ni sur un calque masqué ou verrouillé (#25466). Essai
+  `transformBoxIsTheSelection`.
+- Une fenêtre détruite sans avoir été fermée se cache d’abord (signalé par UBSan). Essai `windowDestroyedWhileShown`.
+- Écart qui reste : cadre d’un texte d’après son rectangle.
+- Non essayés : vrai écran, forte densité, Windows, `.atn` de Photoshop avec une copie dans un dossier.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (776 essais). Vérification mémoire à faire.
 
 ### PSD et PSB, ce qui reste
 
@@ -6252,7 +6278,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 ## 7. Écarts avec PhotoCraft
 
-Dernière référence examinée le 22 décembre 2026, PhotoCraft 0.24.6 (`e6f1498314`).
+Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`f1ee41b557`).
 Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les numéros de tickets et les vérifications.
 
 ### Comparaison du 20 décembre 2026
