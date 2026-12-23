@@ -197,9 +197,10 @@ const std::vector<Command>& commands()
          {{"FILE.imaginedroplet", QT_TRANSLATE_NOOP("cli", "Le droplet à exécuter")},
           {"FILE-OR-DIR", QT_TRANSLATE_NOOP("cli", "Les images et dossiers à traiter"), true, true}},
          {{"out", "DIR", QT_TRANSLATE_NOOP("cli", "Remplace le dossier de destination. À omettre pour un droplet Enregistrer et fermer.")}}},
-        {"commands", QT_TRANSLATE_NOOP("cli", "Liste les commandes, ou montre les réglages de l'une d'elles"), nullptr,
-         {{"ID", QT_TRANSLATE_NOOP("cli", "L'identifiant exact de la commande à décrire"), false}},
-         {{"json", nullptr, QT_TRANSLATE_NOOP("cli", "Écrit la liste ou la commande choisie en JSON")},
+        {"commands", QT_TRANSLATE_NOOP("cli", "Résume les commandes par groupe, liste un groupe, ou montre les réglages de commandes"), nullptr,
+         {{"ID|GROUP", QT_TRANSLATE_NOOP("cli", "Identifiants de commandes à décrire, ou groupes (la partie avant le premier point) à lister"), false, true}},
+         {{"all", nullptr, QT_TRANSLATE_NOOP("cli", "Toutes les commandes, avec leur nom et leur menu")},
+          {"json", nullptr, QT_TRANSLATE_NOOP("cli", "Écrit du JSON : toutes les commandes, ou celles demandées")},
           {"filter", "TEXT", QT_TRANSLATE_NOOP("cli", "Seulement les commandes qui contiennent ce texte"), nullptr, false, true}}},
     };
     return all;
@@ -301,7 +302,10 @@ int parse(const QStringList& line, Args& args, QString& out, QString& err)
         return refuse(text(QT_TRANSLATE_NOOP("cli", "l'argument « %1 » ne peut pas être employé avec « %2 »")).arg(QLatin1String(option), QLatin1String(shown)));
     };
     if (run && args.has("new") && !args.positionals.isEmpty()) return excludes("--new <JSON>", "[FILE]");
-    if (first == QLatin1String("commands") && args.has("filter") && !args.positionals.isEmpty()) return excludes("--filter <TEXT>", "[ID]");
+    if (first == QLatin1String("commands") && !args.positionals.isEmpty()) {
+        if (args.has("filter")) return excludes("--filter <TEXT>", "[ID|GROUP]...");
+        if (args.has("all")) return excludes("--all", "[ID|GROUP]...");
+    }
     if (run) {
         for (qsizetype i = 0; i < args.steps.size(); ++i) {
             if (args.steps[i].first != QLatin1String("params")) continue;

@@ -35448,16 +35448,16 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Override the output folder. Omit for Save and Close droplets.</translation>
     </message>
     <message>
-        <source>Liste les commandes, ou montre les réglages de l&apos;une d&apos;elles</source>
-        <translation>List commands or show the settings for one command ID</translation>
+        <source>Résume les commandes par groupe, liste un groupe, ou montre les réglages de commandes</source>
+        <translation>Summarize the commands by group, list one group, or show the settings of commands</translation>
     </message>
     <message>
-        <source>L&apos;identifiant exact de la commande à décrire</source>
-        <translation>Exact command ID to describe</translation>
+        <source>Identifiants de commandes à décrire, ou groupes (la partie avant le premier point) à lister</source>
+        <translation>Command IDs to describe, or groups (the part before the first dot) to list</translation>
     </message>
     <message>
-        <source>Écrit la liste ou la commande choisie en JSON</source>
-        <translation>Print the list or the selected command as JSON</translation>
+        <source>Écrit du JSON : toutes les commandes, ou celles demandées</source>
+        <translation>Print JSON: every command, or the ones asked for</translation>
     </message>
     <message>
         <source>Seulement les commandes qui contiennent ce texte</source>
@@ -35840,12 +35840,36 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>currently unavailable</translation>
     </message>
     <message>
-        <source>commande inconnue : %1</source>
-        <translation>unknown command: %1</translation>
+        <source>commande inconnue `%1`</source>
+        <translation>unknown command `%1`</translation>
     </message>
     <message>
         <source>Réglages (--params), avec leurs valeurs de départ :</source>
         <translation>Settings (--params), with their initial values:</translation>
+    </message>
+    <message>
+        <source>Toutes les commandes, avec leur nom et leur menu</source>
+        <translation>Every command, with its label and menu</translation>
+    </message>
+    <message>
+        <source>commande ou groupe inconnu `%1`</source>
+        <translation>unknown command or group `%1`</translation>
+    </message>
+    <message>
+        <source>`imagine-cli commands` liste les groupes</source>
+        <translation>`imagine-cli commands` lists the groups</translation>
+    </message>
+    <message>
+        <source>; vouliez-vous dire %1 ?</source>
+        <translation>; did you mean %1?</translation>
+    </message>
+    <message>
+        <source>; vouliez-vous dire %1 ou %2 ?</source>
+        <translation>; did you mean %1 or %2?</translation>
+    </message>
+    <message>
+        <source>%1 commandes dans %2 groupes. `imagine-cli commands GROUP` liste un groupe, `commands ID...` montre les réglages, `--filter TEXT` cherche, `--all` liste toutes les commandes, `--json` pour les programmes.</source>
+        <translation>%1 commands in %2 groups. `imagine-cli commands GROUP` lists one group, `commands ID...` shows parameters, `--filter TEXT` searches, `--all` lists every command, `--json` for machines.</translation>
     </message>
 </context>
 <context>

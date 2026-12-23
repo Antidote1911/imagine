@@ -3,6 +3,7 @@
 #include "aligndialogs.h"
 #include "canvaswidget.h"
 #include "core/colormanage.h"
+#include "commandhints.h"
 #include "files.h"
 #include "info.h"
 #include "mergehdr.h"
@@ -13,6 +14,9 @@
 #include <QColor>
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
+
+#include <map>
 
 namespace cli {
 
@@ -314,7 +318,11 @@ void runCommands(const Args& args)
             std::optional<Value> result = direct(c, s.id, s.params);
             if (!result) {
                 const img::ActionStep step = stepFor(s.id, s.params);
-                if (!player.knows(QString::fromStdString(step.command))) throw Error{text(QT_TRANSLATE_NOOP("cli", "commande inconnue"))};
+                if (!player.knows(QString::fromStdString(step.command))) {
+                    QStringList ids;
+                    for (const auto& known : player.commands()) ids << known.id;
+                    throw Error{text(QT_TRANSLATE_NOOP("cli", "commande inconnue")) + unknownCommandHint(s.id, ids)};
+                }
                 const Outcome o = player.play(step);
                 result = o.nothing ? Value() : answered(o, c);
             }
@@ -340,10 +348,56 @@ void runCommands(const Args& args)
     warnings.say(notes);
 }
 
+namespace {
+
+// Les identifiants que « commands » montre pour chaque groupe : ceux qu'un script cherche d'abord (PhotoCraft MOST_USED, dans les
+// commandes d'Imagine). Un groupe absent d'ici montre ses premiers.
+constexpr const char* kMostUsed[] = {
+    "edit.fill", "edit.stroke", "edit.undo", "edit.copy", "edit.paste", "edit.freeTransform",
+    "file.new", "file.placeEmbedded", "file.openAs", "file.export.quickExportAsPng", "file.export.layersToFiles", "file.close",
+    "filter.blur.gaussianBlur", "filter.sharpen.unsharpMask", "filter.noise.addNoise", "filter.convertForSmartFilters",
+    "image.imageSize", "image.canvasSize", "image.crop", "image.trim", "image.adjustments.levels", "image.adjustments.hueSaturation",
+    "layer.new.layer", "layer.duplicate", "layer.groupLayers", "layer.flattenImage", "layer.layerMask.revealAll", "layer.layerStyle.dropShadow", "layer.newFillLayer.solidColor",
+    "panel.actions.play", "panel.actions.load", "panel.swatches.import",
+    "select.all", "select.deselect", "select.inverse", "select.subject", "select.colorRange", "select.modify.feather",
+    "type.warpText", "type.convertToShape", "type.rasterizeTypeLayer", "type.matchFont",
+    "view.newGuide", "view.newGuideLayout", "view.clearGuides",
+};
+constexpr size_t kShownUnranked = 3;
+
+// La partie d'un identifiant avant son premier point
+QString groupOf(const QString& id) { return id.section(QLatin1Char('.'), 0, 0); }
+
+// Le nom n'apprend rien quand tous ses mots sont déjà dans l'identifiant
+bool labelInId(const QString& label, const QString& id)
+{
+    static const QRegularExpression between(QStringLiteral("[^\\p{L}\\p{N}]+"));
+    const QStringList words = label.split(between, Qt::SkipEmptyParts);
+    return std::ranges::all_of(words, [&](const QString& w) { return id.contains(w, Qt::CaseInsensitive); });
+}
+
+// Sans argument : chaque groupe, sa taille et ses commandes les plus employées, puis comment continuer
+void overview(const std::vector<MainWindow::CommandInfo>& all)
+{
+    std::map<QString, QStringList> groups;
+    for (const auto& c : all) groups[groupOf(c.id)] << c.id;
+    for (const auto& [group, ids] : groups) {
+        QStringList shown;
+        for (const char* id : kMostUsed)
+            if (groupOf(QLatin1String(id)) == group && ids.contains(QLatin1String(id))) shown << QLatin1String(id);
+        if (shown.isEmpty()) shown = ids.mid(0, kShownUnranked);
+        print(QStringLiteral("%1 (%2): %3%4").arg(group).arg(ids.size()).arg(shown.join(QStringLiteral(", ")), ids.size() > shown.size() ? QStringLiteral(", …") : QString()));
+    }
+    print(QLatin1Char('\n') + text(QT_TRANSLATE_NOOP("cli", "%1 commandes dans %2 groupes. `imagine-cli commands GROUP` liste un groupe, `commands ID...` montre les réglages, `--filter TEXT` cherche, `--all` liste toutes les commandes, `--json` pour les programmes."))
+                                  .arg(all.size()).arg(groups.size()));
+}
+
+} // namespace
+
 void listCommands(const Args& args)
 {
     Player player;
-    const QString wanted = args.positionals.value(0);
+    const std::vector<MainWindow::CommandInfo>& all = player.commands();
     const auto entry = [&](const MainWindow::CommandInfo& c) {
         Value v = Value::object(), menu = Value::array();
         for (const QString& m : c.menu) menu.items().push_back(Value(m.toStdString()));
@@ -356,53 +410,91 @@ void listCommands(const Args& args)
         v.set("needsDocument", c.needsDocument);
         return v;
     };
-    if (!wanted.isEmpty()) {
-        const MainWindow::CommandInfo* c = player.command(wanted);
-        if (!c) throw Error{text(QT_TRANSLATE_NOOP("cli", "commande inconnue : %1")).arg(wanted)};
-        // Les champs de sa boîte, lus sur un petit document ; les commandes qui sortent du document ne sont pas ouvertes
-        std::optional<Player::Fields> fields;
-        const bool safe = wanted.startsWith(QLatin1String("filter.")) || wanted.startsWith(QLatin1String("image.")) || wanted.startsWith(QLatin1String("layer.")) || wanted.startsWith(QLatin1String("select."));
-        if (safe && (c->label.endsWith(QChar(0x2026)) || c->label.endsWith(QLatin1String("...")))) {
-            NewDocumentSpec spec;
-            spec.width = spec.height = 64;
-            spec.background = QColor(Qt::gray);
-            img::Document doc = MainWindow::documentFor(spec);
-            doc.layer(0).background = false;
-            player.window().addDocument(std::move(doc), {}, QStringLiteral("commands"));
-            fields = player.fields(wanted);
-        }
-        if (args.has("json")) {
-            Value v = entry(*c), params;
-            if (fields) {
-                params = Value::object();
-                Value values = Value::array(), labels = Value::array();
-                for (const std::string& x : fields->values) values.items().push_back(Value(x));
-                for (const std::string& x : fields->details) labels.items().push_back(Value(x));
-                params.set("values", values);
-                params.set("fields", labels);
-            }
-            v.set("params", params);
-            print(pretty(v));
-            return;
-        }
-        print(c->id + QStringLiteral("  ") + c->label);
-        if (!c->menu.isEmpty()) print(c->menu.join(QStringLiteral(" > ")));
-        if (fields && !fields->values.empty()) {
-            Value values = Value::array();
+    // Les champs de sa boîte, lus sur un petit document ; les commandes qui sortent du document ne sont pas ouvertes
+    const auto fieldsOf = [&](const MainWindow::CommandInfo& c) -> std::optional<Player::Fields> {
+        const bool safe = c.id.startsWith(QLatin1String("filter.")) || c.id.startsWith(QLatin1String("image.")) || c.id.startsWith(QLatin1String("layer.")) || c.id.startsWith(QLatin1String("select."));
+        if (!safe || !(c.label.endsWith(QChar(0x2026)) || c.label.endsWith(QLatin1String("...")))) return std::nullopt;
+        NewDocumentSpec spec;
+        spec.width = spec.height = 64;
+        spec.background = QColor(Qt::gray);
+        img::Document doc = MainWindow::documentFor(spec);
+        doc.layer(0).background = false;
+        player.window().dropDocuments(); // chaque commande sur un document neuf
+        player.window().addDocument(std::move(doc), {}, QStringLiteral("commands"));
+        return player.fields(c.id);
+    };
+    const auto detailed = [&](const MainWindow::CommandInfo& c) {
+        Value v = entry(c), params;
+        if (const auto fields = fieldsOf(c)) {
+            params = Value::object();
+            Value values = Value::array(), labels = Value::array();
             for (const std::string& x : fields->values) values.items().push_back(Value(x));
-            print(QStringLiteral("\n%1\n%2").arg(text(QT_TRANSLATE_NOOP("cli", "Réglages (--params), avec leurs valeurs de départ :")), str(values.dump())));
-            for (const std::string& x : fields->details) print(QStringLiteral("  ") + str(x));
+            for (const std::string& x : fields->details) labels.items().push_back(Value(x));
+            params.set("values", values);
+            params.set("fields", labels);
+        }
+        v.set("params", params);
+        return v;
+    };
+    const bool json = args.has("json");
+    if (!args.positionals.isEmpty()) {
+        // Tous les noms sont cherchés avant d'écrire quoi que ce soit
+        struct Named {
+            const MainWindow::CommandInfo* command = nullptr;
+            std::vector<const MainWindow::CommandInfo*> group;
+        };
+        std::vector<Named> found;
+        for (const QString& name : args.positionals) {
+            Named n;
+            for (const auto& c : all)
+                if (c.id.contains(QLatin1Char('.')) && groupOf(c.id) == name) n.group.push_back(&c);
+            if (n.group.empty() && !(n.command = player.command(name))) {
+                QStringList ids;
+                for (const auto& c : all) ids << c.id;
+                if (name.contains(QLatin1Char('.'))) throw Error{text(QT_TRANSLATE_NOOP("cli", "commande inconnue `%1`")).arg(name) + unknownCommandHint(name, ids)};
+                QStringList names = ids;
+                for (const QString& id : ids) names << groupOf(id);
+                names.removeDuplicates();
+                const QStringList near = nearMatches(name, names);
+                throw Error{text(QT_TRANSLATE_NOOP("cli", "commande ou groupe inconnu `%1`")).arg(name) + (near.isEmpty() ? QStringLiteral(";") : didYouMean(near)) + QLatin1Char(' ') +
+                            text(QT_TRANSLATE_NOOP("cli", "`imagine-cli commands` liste les groupes"))};
+            }
+            found.push_back(std::move(n));
+        }
+        if (json) {
+            if (found.size() == 1 && found[0].command) return print(pretty(detailed(*found[0].command)));
+            Value list = Value::array();
+            for (const Named& n : found) {
+                if (n.command) list.items().push_back(detailed(*n.command));
+                for (const auto* c : n.group) list.items().push_back(entry(*c));
+            }
+            return print(pretty(list));
+        }
+        for (size_t at = 0; at < found.size(); ++at) {
+            if (at) print(QString());
+            for (const auto* c : found[at].group) print(labelInId(c->label, c->id) ? c->id : c->id + QStringLiteral("  ") + c->label);
+            const MainWindow::CommandInfo* c = found[at].command;
+            if (!c) continue;
+            print(c->id + QStringLiteral("  ") + c->label);
+            if (!c->menu.isEmpty()) print(c->menu.join(QStringLiteral(" > ")));
+            if (const auto fields = fieldsOf(*c); fields && !fields->values.empty()) {
+                Value values = Value::array();
+                for (const std::string& x : fields->values) values.items().push_back(Value(x));
+                print(QStringLiteral("\n%1\n%2").arg(text(QT_TRANSLATE_NOOP("cli", "Réglages (--params), avec leurs valeurs de départ :")), str(values.dump())));
+                for (const std::string& x : fields->details) print(QStringLiteral("  ") + str(x));
+            }
         }
         return;
     }
+    if (!json && !args.has("all") && !args.has("filter")) return overview(all);
     const QString needle = args.value("filter");
-    Value all = Value::array();
-    for (const MainWindow::CommandInfo& c : player.commands()) {
+    Value list = Value::array();
+    for (const MainWindow::CommandInfo& c : all) {
         if (!needle.isEmpty() && !c.id.contains(needle, Qt::CaseInsensitive) && !c.label.contains(needle, Qt::CaseInsensitive)) continue;
-        if (args.has("json")) all.items().push_back(entry(c));
+        if (json) list.items().push_back(entry(c));
         else print(QStringLiteral("%1 %2 %3").arg(c.id, -44).arg(c.label, -32).arg(c.menu.join(QStringLiteral(" > "))));
     }
-    if (args.has("json")) print(pretty(all));
+    if (json) print(pretty(list));
 }
 
 } // namespace cli

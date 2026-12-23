@@ -40017,6 +40017,29 @@ private slots:
         bool sized = false;
         for (QComboBox* c : w.findChildren<QComboBox*>(QStringLiteral("textSize"))) sized = sized || c->currentText() == QStringLiteral("60 pt");
         QVERIFY(sized);
+        // Hors de 0,01 à 1 296 pt : la borne la plus proche est posée et l'alerte le dit une fois (PhotoCraft #25606)
+        for (const auto& [typed, kept] : {std::pair<const char*, float>{"0", 0.01f}, {"5000", 1296.f}, {"60", 60.f}}) {
+            int alerts = 0;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, this, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                ++alerts;
+                QCOMPARE(box->objectName(), QStringLiteral("typeSizeWarning"));
+                QVERIFY(box->text().contains(QStringLiteral("La valeur la plus proche a été insérée")));
+                box->accept();
+            });
+            timer.start(20);
+            size->setFocus();
+            size->selectAll();
+            QTest::keyClicks(size, QLatin1String(typed));
+            QTest::keyClick(size, Qt::Key_Return);
+            QCOMPARE(s->doc().activeLayer()->text->size, kept);
+            QTest::qWait(60);
+            QCOMPARE(alerts, kept == 60 ? 0 : 1);
+        }
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->text), QStringLiteral("Lorem")); // Entrée n'écrit pas dans le texte
+        canvas->setFocus();
         bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1"))->click();
         QCOMPARE(s->doc().activeLayer()->text->align, img::TextContent::Align::Center);
         QVERIFY(bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1"))->isChecked());
@@ -40097,29 +40120,6 @@ private slots:
         QVERIFY(warpOpened);
         // Un autre outil : plus de barre
         if (canvas->isEditingText()) canvas->cancelText();
-        // Hors de 0,01 à 1 296 pt : la borne la plus proche est posée et l'alerte le dit une fois (PhotoCraft #25606)
-        for (const auto& [typed, kept] : {std::pair<const char*, float>{"0", 0.01f}, {"5000", 1296.f}, {"60", 60.f}}) {
-            int alerts = 0;
-            QTimer timer;
-            connect(&timer, &QTimer::timeout, this, [&] {
-                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                if (!box) return;
-                ++alerts;
-                QCOMPARE(box->objectName(), QStringLiteral("typeSizeWarning"));
-                QVERIFY(box->text().contains(QStringLiteral("La valeur la plus proche a été insérée")));
-                box->accept();
-            });
-            timer.start(20);
-            size->setFocus();
-            size->selectAll();
-            QTest::keyClicks(size, QLatin1String(typed));
-            QTest::keyClick(size, Qt::Key_Return);
-            QCOMPARE(s->doc().activeLayer()->text->size, kept);
-            QTest::qWait(60);
-            QCOMPARE(alerts, kept == 60 ? 0 : 1);
-        }
-        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->text), QStringLiteral("Lorem")); // Entrée n'écrit pas dans le texte
-        canvas->setFocus();
         w.setTool(Tool::Brush);
         QVERIFY(w.taskBarKind() != QStringLiteral("type"));
         QSettings().remove(QStringLiteral("taskBar"));
@@ -73505,7 +73505,11 @@ private slots:
     {
         QTemporaryDir dir;
         const auto commands = [&](const QStringList& more, const char* lang = "fr") { return imagineCli(dir.path(), QStringList{QStringLiteral("commands")} + more, lang); };
-        CliRun r = commands({});
+        // Sans argument : un groupe par ligne, ses commandes les plus employées, puis comment continuer (PhotoCraft #27730)
+        CliRun r = commands({}, "en");
+        QVERIFY(r.code == 0 && r.out.size() < 8000);
+        const QString shortList = r.out;
+        r = commands({QStringLiteral("--all")});
         QCOMPARE(r.code, 0);
         QVERIFY(r.out.contains(QStringLiteral("\nfilter.blur.gaussianBlur                     Flou gaussien…                   Filtre > Flou\n")));
         const QJsonArray all = QJsonDocument::fromJson(commands({QStringLiteral("--json")}).out.toUtf8()).array();
@@ -73518,6 +73522,47 @@ private slots:
             QCOMPARE(o.value(QLatin1String("disabledReason")).isNull(), o.value(QLatin1String("enabled")).toBool());
         }
         QCOMPARE(ids.size(), all.size()); // chaque identifiant une fois
+        QMap<QString, int> groups;
+        for (const QString& id : ids) ++groups[id.section(QLatin1Char('.'), 0, 0)];
+        const QStringList parts = shortList.split(QStringLiteral("\n\n"));
+        QCOMPARE(parts.size(), 2);
+        const QStringList summary = parts[0].split(QLatin1Char('\n'));
+        QCOMPARE(summary.size(), groups.size());
+        for (qsizetype i = 0; i < summary.size(); ++i) {
+            const QString group = groups.keys()[i], head = QStringLiteral("%1 (%2): ").arg(group).arg(groups[group]);
+            QVERIFY2(summary[i].startsWith(head), qPrintable(summary[i]));
+            QStringList shown = summary[i].mid(head.size()).split(QStringLiteral(", "));
+            const bool more = shown.last() == QStringLiteral("…");
+            if (more) shown.removeLast();
+            QCOMPARE(more, shown.size() < groups[group]);
+            for (const QString& id : shown) QVERIFY2(ids.contains(id), qPrintable(id));
+        }
+        QVERIFY(summary.filter(QStringLiteral("edit (")).value(0).contains(QStringLiteral("edit.fill, edit.stroke, edit.undo")));
+        QVERIFY(parts[1].startsWith(QStringLiteral("%1 commands in %2 groups. `imagine-cli commands GROUP` lists one group").arg(ids.size()).arg(groups.size())));
+        // Un groupe ; plusieurs noms, séparés par une ligne vide ; le nom omis quand l'identifiant le dit déjà
+        r = commands({QStringLiteral("workspace")}, "en");
+        QCOMPARE(r.out.count(QLatin1Char('\n')), groups[QStringLiteral("workspace")]);
+        r = commands({QStringLiteral("select"), QStringLiteral("image.adjustments.invert")}, "en");
+        QVERIFY(r.out.contains(QStringLiteral("\nselect.inverse\n")) && r.out.contains(QStringLiteral("\n\nimage.adjustments.invert  Invert\n")));
+        QCOMPARE(QJsonDocument::fromJson(commands({QStringLiteral("workspace"), QStringLiteral("select.all"), QStringLiteral("--json")}).out.toUtf8()).array().size(), groups[QStringLiteral("workspace")] + 1);
+        // Un nom inconnu : rien sur la sortie, les noms proches dans l'erreur
+        const std::pair<const char*, const char*> hints[] = {
+            {"selct", "unknown command or group `selct`; did you mean `select`? `imagine-cli commands` lists the groups"},
+            {"editundo", "did you mean `edit.undo`?"},
+            {"zzzzz", "unknown command or group `zzzzz`; `imagine-cli commands` lists the groups"},
+            {"select.al", "unknown command `select.al`; did you mean `select.all` or `select.allLayers`?"},
+            {"Edit.Undo", "did you mean `edit.undo`, "},
+            {"document.undo", "did you mean `edit.undo`"},
+            {"document.new", "did you mean `file.new`, "},
+            {"filter.gaussianBlur", "`filter.blur.gaussianBlur`"},
+            {"filter.blur.gauss", "`filter.blur.gaussianBlur`"},
+        };
+        for (const auto& [name, hint] : hints) {
+            r = commands({QStringLiteral("select.all"), QLatin1String(name)}, "en");
+            QVERIFY2(r.code == 1 && r.out.isEmpty() && r.err.contains(QLatin1String(hint)), qPrintable(r.err));
+        }
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--cmd=document.new")}, "en");
+        QVERIFY2(r.code == 1 && r.err.contains(QStringLiteral("`document.new`: unknown command; did you mean `file.new`")), qPrintable(r.err));
         r = commands({QStringLiteral("--filter=GAUSSIAN")});
         QVERIFY(r.code == 0 && r.out.contains(QStringLiteral("filter.blur.gaussianBlur")) && !r.out.contains(QStringLiteral("image.adjustments.invert")));
         r = commands({QStringLiteral("--filter"), QStringLiteral("rien de tel")});
@@ -73527,6 +73572,7 @@ private slots:
         QVERIFY(commands({QStringLiteral("image.adjustments.invert"), QStringLiteral("--json")}).json().value(QLatin1String("params")).isNull());
         QCOMPARE(commands({QStringLiteral("nope")}).code, 1);
         QCOMPARE(commands({QStringLiteral("select.all"), QStringLiteral("--filter=x")}).code, 2);
+        QCOMPARE(commands({QStringLiteral("select.all"), QStringLiteral("--all")}).code, 2);
     }
 
     // L'aide, la version et les erreurs d'usage : code 2, l'option nommée, dans les deux langues
