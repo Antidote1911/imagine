@@ -74946,7 +74946,7 @@ private slots:
         const QList<QStringList> failures{
             {QStringLiteral("--cmd"), QStringLiteral("nope")},
             {QStringLiteral("--cmd"), QStringLiteral("layer.ungroupLayers"), QStringLiteral("--cmd"), QStringLiteral("nope")},
-            {QStringLiteral("--cmd"), QStringLiteral("filter.blur.gaussianBlur"), QStringLiteral("--params"), QStringLiteral("{\"radius\":2}")},
+            {QStringLiteral("--cmd"), QStringLiteral("filter.blur.gaussianBlur"), QStringLiteral("--params"), QStringLiteral("{\"rayon\":2}")},
             {QStringLiteral("--cmd"), QStringLiteral("filter.blur.gaussianBlur"), QStringLiteral("--params"), QStringLiteral("[\"c:9\"]")},
             {QStringLiteral("--cmd"), QStringLiteral("image.adjustments.invert"), QStringLiteral("--params"), QStringLiteral("[\"s:1\"]")},
             {QStringLiteral("--cmd"), QStringLiteral("image.adjustments.invert {\"a\":1}")},
@@ -74973,6 +74973,145 @@ private slots:
                                          {QStringLiteral("a.png"), QStringLiteral("--params={}"), QStringLiteral("--cmd=x")}, {QStringLiteral("a.png"), QStringLiteral("--cmd=x"), QStringLiteral("--params={")},
                                          {QStringLiteral("a.png"), QStringLiteral("--cmd=x"), QStringLiteral("--params={}"), QStringLiteral("--params={}")}})
             QCOMPARE(run(usage).code, 2);
+    }
+
+    // Les réglages par leur nom, ceux de photocraft-cli : les mêmes pixels que la boîte, les plages et les noms vérifiés
+    void cliNamedSettings()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const QString& n) { return dir.filePath(n); };
+        QImage image(48, 36, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) image.setPixelColor(x, y, QColor(x * 5, y * 7, (x / 6 + y / 6) % 2 * 200));
+        QVERIFY(image.save(at(QStringLiteral("a.png"))));
+        const auto play = [&](const char* id, const QString& params, const QString& out) {
+            return imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd"), QLatin1String(id), QStringLiteral("--params"), params, QStringLiteral("--out"), out}, "fr");
+        };
+        const std::array<const char*, 3> same[] = {
+            {"filter.blur.gaussianBlur", R"({"radius":2.5})", R"(["-","s:2.5"])"},
+            {"filter.sharpen.unsharpMask", R"({"amount":200,"radius":3,"threshold":4})", R"(["-","s:200","-","s:3","-","s:4"])"},
+            {"filter.distort.zigZag", R"({"amount":40,"ridges":7,"style":"outFromCenter"})", R"(["-","s:40","-","s:7","-","c:1"])"},
+            {"filter.other.offset", R"({"horizontal":5,"undefinedAreas":"repeat"})", R"(["-","s:5","s:0","b:0","b:1","b:0"])"},
+            {"filter.blur.radialBlur", R"({"amount":30,"method":"zoom","centerX":0.25})", R"(["-","s:30","-","b:0","b:1","b:0","b:1","b:0","l:[0.25,0.5]"])"},
+            {"image.adjustments.threshold", R"({"level":90})", R"(["-","s:90"])"},
+            {"image.imageSize", R"({"width":32,"height":24,"resample":"nearest"})", nullptr},
+        };
+        for (const auto& [id, named, values] : same) {
+            CliRun r = play(id, QLatin1String(named), QStringLiteral("nom.png"));
+            QVERIFY2(r.code == 0, qPrintable(r.err));
+            QVERIFY2(QImage(at(QStringLiteral("nom.png"))).convertToFormat(QImage::Format_RGB32) != image, id);
+            if (!values) continue;
+            r = play(id, QLatin1String(values), QStringLiteral("boite.png"));
+            QVERIFY2(r.code == 0, qPrintable(r.err));
+            QVERIFY2(samePixels(at(QStringLiteral("nom.png")), QImage(at(QStringLiteral("boite.png")))), id);
+        }
+        QCOMPARE(QImage(at(QStringLiteral("nom.png"))).size(), QSize(32, 24));
+        // Une graine : le même bruit chaque fois, un autre pour une autre graine ; 0 par défaut
+        const auto noise = [&](const QString& params) {
+            const CliRun r = play("filter.noise.addNoise", params, QStringLiteral("bruit.png"));
+            return r.code == 0 ? QImage(at(QStringLiteral("bruit.png"))).convertToFormat(QImage::Format_RGB32) : QImage();
+        };
+        const QImage seven = noise(QStringLiteral("{\"amount\":40,\"seed\":7}"));
+        QVERIFY(!seven.isNull() && seven == noise(QStringLiteral("{\"seed\":7,\"amount\":40}")) && seven != noise(QStringLiteral("{\"amount\":40,\"seed\":8}")));
+        QCOMPARE(noise(QStringLiteral("{\"amount\":40}")), noise(QStringLiteral("{\"amount\":40,\"seed\":0}")));
+        // Des calques : leurs réglages et leurs options, tels que info les relit
+        const auto top = [&](const char* id, const char* params) {
+            const CliRun r = play(id, QLatin1String(params), QStringLiteral("calque.imagine"));
+            if (r.code) qWarning("%s", qPrintable(r.err));
+            return imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("calque.imagine")}).json().value(QLatin1String("layers")).toArray().first().toObject();
+        };
+        QJsonObject l = top("layer.newAdjustmentLayer.levels", R"({"inBlack":20,"gamma":1.5,"red":{"outWhite":200},"name":"N","mode":"colorDodge","clipToPrevious":true})");
+        const QJsonObject levels = l.value(QLatin1String("adjustment")).toObject().value(QLatin1String("params")).toObject();
+        QCOMPARE(l.value(QLatin1String("name")).toString(), QStringLiteral("N"));
+        QCOMPARE(l.value(QLatin1String("blend")).toString(), QStringLiteral("Color Dodge"));
+        QCOMPARE(levels.value(QLatin1String("inBlack")).toDouble(), 20.0);
+        QCOMPARE(levels.value(QLatin1String("gamma")).toDouble(), 1.5);
+        QCOMPARE(levels.value(QLatin1String("red")).toObject().value(QLatin1String("outWhite")).toDouble(), 200.0);
+        l = top("layer.newAdjustmentLayer.vibrance", R"({"vibrance":500})"); // hors de sa plage : ramené à son bord
+        QCOMPARE(l.value(QLatin1String("adjustment")).toObject().value(QLatin1String("params")).toObject().value(QLatin1String("vibrance")).toDouble(), 100.0);
+        l = top("layer.newAdjustmentLayer.colorLookup", R"({"lut":"warm"})");
+        QCOMPARE(l.value(QLatin1String("adjustment")).toObject().value(QLatin1String("params")).toObject().value(QLatin1String("interpolation")).toString(), QStringLiteral("tetrahedral"));
+        l = top("layer.newFillLayer.solidColor", R"({"color":[1,0.5,0],"name":"Orange","opacity":0.4})");
+        QCOMPARE(l.value(QLatin1String("kind")).toString(), QStringLiteral("Fill"));
+        QVERIFY(l.value(QLatin1String("name")).toString() == QLatin1String("Orange") && qAbs(l.value(QLatin1String("opacity")).toDouble() - 0.4) < 0.01);
+        l = top("layer.new.layer", R"({"name":"Neuf","mode":"linearDodge","color":"fuchsia"})");
+        QCOMPARE(l.value(QLatin1String("blend")).toString(), QStringLiteral("Linear Dodge (Add)"));
+        // Refusés avant de rien changer : la raison nomme le réglage
+        const std::array<const char*, 3> refused[] = {
+            {"filter.blur.gaussianBlur", R"({"rayon":2})", "réglage inconnu « rayon » (attendus : radius)"},
+            {"filter.blur.gaussianBlur", R"({"radius":0})", "« radius » demande un nombre de 0.1 à 1000"},
+            {"filter.blur.gaussianBlur", R"({"radius":"2"})", "« radius » demande un nombre"},
+            {"filter.blur.radialBlur", R"({"method":"tour"})", "« method » demande spin|zoom"},
+            {"image.adjustments.hueSaturation", R"({"hue":200})", "« hue » demande un nombre de -180 à 180"},
+            {"image.adjustments.curves", R"({"points":[[0,0]]})", "« points » demande de 2 à 16 points"},
+            {"image.crop", R"({"x":1,"y":1})", "le réglage « width » manque"},
+            {"layer.new.layer", R"({"mode":"nope"})", "mode de fusion inconnu « nope »"},
+            {"select.all", R"({"a":1})", "n'a pas de réglages nommés"},
+        };
+        for (const auto& [id, params, why] : refused) {
+            const CliRun r = play(id, QLatin1String(params), QStringLiteral("z.png"));
+            QVERIFY2(r.code == 1 && r.err.contains(QString::fromUtf8(why)), qPrintable(r.err));
+            QVERIFY(!QFileInfo::exists(at(QStringLiteral("z.png"))));
+        }
+        // commands les montre ; un traitement par lots les prend aussi
+        const CliRun shown = imagineCli(dir.path(), {QStringLiteral("commands"), QStringLiteral("filter.blur.gaussianBlur")}, "en");
+        QVERIFY2(shown.out.contains(QStringLiteral("{\"radius\":0.1..1000=1}")), qPrintable(shown.out));
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("in")) && image.save(at(QStringLiteral("in/a.png"))));
+        QFile steps(at(QStringLiteral("etapes.json")));
+        QVERIFY(steps.open(QIODevice::WriteOnly));
+        steps.write(R"([["filter.blur.gaussianBlur",{"radius":2.5}],{"command":"image.adjustments.threshold","params":{"level":90}}])");
+        steps.close();
+        CliRun r = imagineCli(dir.path(), {QStringLiteral("batch"), QStringLiteral("--actions=etapes.json"), QStringLiteral("--in=in"), QStringLiteral("--out=out"), QStringLiteral("--format=png")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd=filter.blur.gaussianBlur"), QStringLiteral("--params=[\"-\",\"s:2.5\"]"),
+                                    QStringLiteral("--cmd=image.adjustments.threshold"), QStringLiteral("--params=[\"-\",\"s:90\"]"), QStringLiteral("--out=attendu.png")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(samePixels(at(QStringLiteral("out/a.png")), QImage(at(QStringLiteral("attendu.png")))));
+    }
+
+    // select.rect et command.list, que photocraft-cli joue sans commande de menu
+    void cliSelectRect()
+    {
+        QTemporaryDir dir;
+        const auto steps = [&](const QStringList& pairs) { // après chaque réglage, la sélection est remplie de blanc
+            QStringList args{QStringLiteral("run"), QStringLiteral("--new={\"width\":20,\"height\":10,\"background\":\"black\"}")};
+            for (const QString& p : pairs) args << QStringLiteral("--cmd=select.rect") << QStringLiteral("--params=") + p;
+            return imagineCli(dir.path(), args << QStringLiteral("--cmd=edit.fill") << QStringLiteral("--params={\"contents\":\"white\"}") << QStringLiteral("--out=o.png"), "fr");
+        };
+        const auto white = [&] {
+            const QImage o = QImage(dir.filePath(QStringLiteral("o.png"))).convertToFormat(QImage::Format_RGB32);
+            int n = 0;
+            for (int y = 0; y < o.height(); ++y)
+                for (int x = 0; x < o.width(); ++x) n += qRed(o.pixel(x, y)) > 127;
+            return n;
+        };
+        const QString first = QStringLiteral("{\"x\":2,\"y\":1,\"width\":6,\"height\":4}");
+        CliRun r = steps({first});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(r.out.startsWith(QStringLiteral("{\"command\":\"select.rect\",\"result\":null}\n")));
+        QCOMPARE(white(), 24);
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("o.png"))).pixelColor(2, 1), QColor(Qt::white));
+        for (const auto& [mode, count] : {std::pair{"add", 24 + 24 - 8}, {"subtract", 24 - 8}, {"intersect", 8}}) {
+            QCOMPARE(steps({first, QStringLiteral("{\"x\":6,\"y\":1,\"width\":6,\"height\":4,\"mode\":\"%1\"}").arg(QLatin1String(mode))}).code, 0);
+            QCOMPARE(white(), count);
+        }
+        QCOMPARE(steps({QStringLiteral("{\"x\":2,\"y\":1,\"width\":8,\"height\":8,\"ellipse\":true,\"antiAlias\":false}")}).code, 0);
+        QVERIFY(white() > 40 && white() < 60);
+        // Un cadre vide désélectionne ; une ellipse ou une intersection vides le disent
+        r = steps({first, QStringLiteral("{\"x\":2,\"y\":1,\"width\":0,\"height\":4}")});
+        QVERIFY2(r.code == 0 && !r.out.contains(QStringLiteral("noPixels")), qPrintable(r.err));
+        QCOMPARE(white(), 200);
+        QVERIFY(steps({QStringLiteral("{\"x\":2,\"y\":1,\"width\":0,\"height\":4,\"ellipse\":true}")}).out.contains(QStringLiteral("{\"noPixels\":true}")));
+        QVERIFY(steps({first, QStringLiteral("{\"x\":12,\"y\":1,\"width\":3,\"height\":4,\"mode\":\"intersect\"}")}).out.contains(QStringLiteral("{\"noPixels\":true}")));
+        QVERIFY(steps({QStringLiteral("{\"x\":2,\"y\":1,\"width\":4,\"height\":4,\"ellipse\":true,\"feather\":6}")}).out.contains(QStringLiteral("{\"noPixelsAbove50Percent\":true}")));
+        QVERIFY(steps({QStringLiteral("{\"x\":2,\"y\":1,\"width\":4}")}).err.contains(QStringLiteral("le réglage « height » manque")));
+        // La liste des commandes est celle de commands --json
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--new={}"), QStringLiteral("--cmd=command.list")});
+        QCOMPARE(r.code, 0);
+        QSet<QString> ids;
+        for (const QJsonValue& v : r.json().value(QLatin1String("result")).toArray()) ids << v.toObject().value(QLatin1String("id")).toString();
+        QCOMPARE(ids.size(), QJsonDocument::fromJson(imagineCli(dir.path(), {QStringLiteral("commands"), QStringLiteral("--json")}).out.toUtf8()).array().size());
+        QVERIFY(ids.contains(QStringLiteral("select.rect")) && ids.contains(QStringLiteral("command.list")) && ids.contains(QStringLiteral("edit.fill")));
     }
 
     // Un texte que son cadre coupe : textCut et un avertissement, une fois par mesure (PhotoCraft #28290)

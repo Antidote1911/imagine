@@ -17,6 +17,7 @@ constexpr qsizetype kMaxSuggestions = 3;
 
 // Des noms attendus que l'orthographe seule ne retrouve pas, et la commande qui le fait
 constexpr std::pair<const char*, const char*> kAliases[] = {
+    {"engine.commands", "command.list"},
     {"document.undo", "edit.undo"},
     {"document.redo", "edit.redo"},
     {"document.new", "file.new"},

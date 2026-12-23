@@ -3481,6 +3481,20 @@ std::optional<Op> editFillOp(const FillContent& before, std::array<int, 2> from,
     return changed ? std::optional(o) : std::nullopt;
 }
 
+Op newColorFillOp(const std::string& name, const std::optional<std::array<float, 3>>& rgb, const LayerOptions& options)
+{
+    std::string content;
+    if (rgb) {
+        Context none;
+        FillContent fill;
+        fill.color = *rgb;
+        Descriptor d = fillToDesc(fill, none).second;
+        d.classId = "solidColorLayer";
+        content = packed(d);
+    }
+    return {.kind = Op::Kind::NewFill, .v = {double(options.mode), double(options.opacity), double(options.clip), 0, double(options.color), 0}, .text = joined(name, content)};
+}
+
 std::optional<FillContent> editedColor(const Op& o, std::shared_ptr<const CmykSpace> cmyk)
 {
     const auto d = o.v[0] == 0 ? unpacked(o.text) : std::nullopt;
@@ -3625,7 +3639,7 @@ std::optional<LayerOptions> layerOptions(const std::vector<std::string>& values)
 {
     for (const std::string& v : values)
         if (const auto n = numbers({v}, kLayerKey, 4)) {
-            if ((*n)[0] < 0 || (*n)[0] > static_cast<int>(BlendMode::Clear) || (*n)[1] < 0 || (*n)[1] > 100 || (*n)[3] < 0 || (*n)[3] > 7) return std::nullopt;
+            if ((*n)[0] < 0 || (*n)[0] > static_cast<int>(BlendMode::Clear) || (*n)[1] < 0 || (*n)[1] > 100 || (*n)[3] < 0 || (*n)[3] > 11) return std::nullopt;
             return LayerOptions{static_cast<int>((*n)[0]), static_cast<int>((*n)[1]), (*n)[2] != 0, static_cast<int>((*n)[3])};
         }
     return std::nullopt;

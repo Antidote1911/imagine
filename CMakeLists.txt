@@ -563,7 +563,7 @@ target_compile_definitions(imagine PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 
 # La ligne de commande, sans écran : un programme de console, aussi sous Windows
 qt_add_executable(imagine-cli src/cli/main.cpp src/cli/args.h src/cli/args.cpp src/cli/commandhints.h src/cli/commandhints.cpp src/cli/files.h src/cli/files.cpp src/cli/info.h src/cli/info.cpp
-                              src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h)
+                              src/cli/namedparams.h src/cli/namedparams.cpp src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h)
 target_link_libraries(imagine-cli PRIVATE imagine_ui)
 target_compile_definitions(imagine-cli PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 if(NOT MSVC)

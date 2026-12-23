@@ -200,6 +200,9 @@ std::optional<FillContent> fill(const Op& o);
 // Une boîte Couleur unie ou Motif (Op::EditFill) : ce qu'elle a changé, comme layer.fill.solidColor.set et layer.fill.pattern.set
 // de PhotoCraft ; from, to : l'ancrage du motif avant et après. Rien : rien n'a changé
 std::optional<Op> editFillOp(const FillContent& before, std::array<int, 2> from, const FillContent& after, std::array<int, 2> to);
+// Un calque de remplissage de couleur unie (Op::NewFill) ; nom vide : numéroté ; sans couleur : celle de premier plan
+struct LayerOptions;
+Op newColorFillOp(const std::string& name, const std::optional<std::array<float, 3>>& rgb, const LayerOptions& options);
 std::optional<FillContent> editedColor(const Op& o, std::shared_ptr<const CmykSpace> cmyk); // couleur, et encres exactes
 struct NewText {
     TextContent text;       // tailles en points, matrice à poser

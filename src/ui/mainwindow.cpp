@@ -12427,11 +12427,16 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             if (!n) return false;
             neutral = n->first;
         }
-        s->newLayer(QString::fromStdString(op.text), std::clamp(static_cast<int>(op.v[4]), 0, 7), mode, qRound(op.v[1]), op.v[2] != 0, neutral);
+        s->newLayer(QString::fromStdString(op.text), std::clamp(static_cast<int>(op.v[4]), 0, 11), mode, qRound(op.v[1]), op.v[2] != 0, neutral);
         return true;
     }
     case Kind::NewFill: {
-        const auto content = img::atn::fill(op);
+        auto content = img::atn::fill(op);
+        if (!content && img::atn::parted(op.text).second.empty()) { // sans couleur : celle de premier plan
+            content.emplace();
+            const QColor c = tools_.foreground;
+            content->color = {c.redF(), c.greenF(), c.blueF()};
+        }
         if (!content) return false;
         const bool gradient = content->kind == img::FillContent::Kind::Gradient;
         const QString kind = gradient ? tr("Dégradé") : tr("Couleur unie");
@@ -12440,7 +12445,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             [&](img::Layer& l) {
                 l.fill = std::make_shared<const img::FillContent>(*content);
                 l.clipped = op.v[2] != 0 && d.layerCount() > 1;
-                l.color = static_cast<uint8_t>(std::clamp(op.v[4], 0.0, 7.0));
+                l.color = static_cast<uint8_t>(std::clamp(op.v[4], 0.0, 11.0));
             },
             name.empty() ? nextLayerName(d, kind) : QString::fromStdString(name), kind, static_cast<img::BlendMode>(static_cast<int>(op.v[0])), qRound(op.v[1]), true);
         if (s->hasMask()) s->setEditingMask(true); // l'étape suivante, « Nuages » par exemple, vise le masque
@@ -13191,9 +13196,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Select: {
         const auto at = [&](size_t k, int side) { return qRound(length(op.v[k], op.v[5], side)); };
         const int top = at(1, d.height()), left = at(2, d.width()), bottom = at(3, d.height()), right = at(4, d.width());
-        if (right <= left || bottom <= top) return false;
         const int shape = static_cast<int>(op.v[0]) % 10, how = static_cast<int>(op.v[0]) / 10;
-        const img::Mask mask = soft(shape ? img::Mask::ellipse(d.width(), d.height(), static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom), shape == 1)
+        // Un cadre vide ne choisit rien : il désélectionne, ou ne change pas la sélection (PhotoCraft, select.rect)
+        const bool empty = right <= left || bottom <= top;
+        const img::Mask mask = empty ? img::Mask(d.width(), d.height()) : soft(shape ? img::Mask::ellipse(d.width(), d.height(), static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom), shape == 1)
                                      : img::Mask::rect(d.width(), d.height(), {left, top, right - left, bottom - top}),
                                     QString::fromStdString(op.text).toDouble());
         const QString label = shape ? tr("Sélection elliptique") : tr("Sélection rectangulaire");

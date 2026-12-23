@@ -35520,8 +35520,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Open a file (or start a new document), run commands in order, save the result</translation>
     </message>
     <message>
-        <source>Écrit le résultat JSON de chaque commande. Donnez &lt;FILE&gt; ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d&apos;une commande sont ceux de sa boîte de dialogue, dans l&apos;ordre de ses champs, comme les actions les gardent : « imagine-cli commands ID » les montre.</source>
-        <translation>Prints each command&apos;s JSON result. Give &lt;FILE&gt; or --new, and at least one --cmd or --out. An --out that is an input file is refused unless --in-place is given. A command&apos;s settings are those of its dialog, in the order of its fields, as actions store them: “imagine-cli commands ID” shows them.</translation>
+        <source>Écrit le résultat JSON de chaque commande. Donnez &lt;FILE&gt; ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d&apos;une commande se donnent par leur nom, comme {&quot;radius&quot;: 2}, ou par la liste des champs de sa boîte de dialogue, comme les actions les gardent : « imagine-cli commands ID » les montre.</source>
+        <translation>Prints each command&apos;s JSON result. Give &lt;FILE&gt; or --new, and at least one --cmd or --out. An --out that is an input file is refused unless --in-place is given. A command&apos;s settings are given by name, as in {&quot;radius&quot;: 2}, or as the list of its dialog&apos;s fields, as actions store them: “imagine-cli commands ID” shows them.</translation>
     </message>
     <message>
         <source>Le document à ouvrir</source>
@@ -35536,8 +35536,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>A command to run; repeat for several, run in order</translation>
     </message>
     <message>
-        <source>Les réglages JSON du --cmd qui précède, une fois par commande : la liste des valeurs de sa boîte, ou {&quot;values&quot;: […]}</source>
-        <translation>JSON settings for the preceding --cmd, once per command: the list of its dialog&apos;s values, or {&quot;values&quot;: […]}</translation>
+        <source>Les réglages JSON du --cmd qui précède, une fois par commande : par leur nom ({&quot;radius&quot;: 2}), ou la liste des valeurs de sa boîte</source>
+        <translation>JSON settings for the preceding --cmd, once per command: by name ({&quot;radius&quot;: 2}), or the list of its dialog&apos;s values</translation>
     </message>
     <message>
         <source>Enregistre le résultat dans ce fichier</source>
@@ -35552,8 +35552,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Apply an action list to every image in a directory</translation>
     </message>
     <message>
-        <source>Le fichier d&apos;actions est un ensemble du panneau Actions (.json), un fichier d&apos;actions de Photoshop (.atn), un droplet, ou une liste d&apos;étapes JSON : [id, [réglages]], {&quot;command&quot;: id, &quot;values&quot;: [réglages]} ou un identifiant seul. --action choisit l&apos;action d&apos;un ensemble qui en a plusieurs ; ses étapes peuvent en jouer d&apos;autres.</source>
-        <translation>The actions file is an Actions panel set (.json), a Photoshop Actions file (.atn), a droplet, or a list of JSON steps: [id, [settings]], {&quot;command&quot;: id, &quot;values&quot;: [settings]} or a bare id. --action picks the action of a set that holds several; its steps can play other ones.</translation>
+        <source>Le fichier d&apos;actions est un ensemble du panneau Actions (.json), un fichier d&apos;actions de Photoshop (.atn), un droplet, ou une liste d&apos;étapes JSON : [id, réglages], {&quot;command&quot;: id, &quot;params&quot;: réglages} ou un identifiant seul ; les réglages sont ceux de run. --action choisit l&apos;action d&apos;un ensemble qui en a plusieurs ; ses étapes peuvent en jouer d&apos;autres.</source>
+        <translation>The actions file is an Actions panel set (.json), a Photoshop Actions file (.atn), a droplet, or a list of JSON steps: [id, settings], {&quot;command&quot;: id, &quot;params&quot;: settings} or a bare id; settings are those of run. --action picks the action of a set that holds several; its steps can play other ones.</translation>
     </message>
     <message>
         <source>La liste d&apos;actions : un ensemble .json, un droplet ou un fichier d&apos;actions de Photoshop (.atn)</source>
@@ -35688,8 +35688,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>no action named `%1` in the set (it holds %2)</translation>
     </message>
     <message>
-        <source>chaque étape est un identifiant, [id, [réglages]] ou {&quot;command&quot;: id, &quot;values&quot;: [réglages]}</source>
-        <translation>each step is a command ID, [id, [settings]] or {&quot;command&quot;: id, &quot;values&quot;: [settings]}</translation>
+        <source>chaque étape est un identifiant, [id, réglages] ou {&quot;command&quot;: id, &quot;params&quot;: réglages}</source>
+        <translation>each step is a command ID, [id, settings] or {&quot;command&quot;: id, &quot;params&quot;: settings}</translation>
     </message>
     <message>
         <source>les étapes doivent être une liste</source>
@@ -35900,8 +35900,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>“actions.play” needs {&quot;action&quot;: name}</translation>
     </message>
     <message>
-        <source>les réglages sont la liste des valeurs de la boîte de la commande, dans l&apos;ordre de ses champs, et non des paramètres par leur nom ; « imagine-cli commands %1 » les montre</source>
-        <translation>settings are the list of the values of the command&apos;s dialog, in the order of its fields, not named parameters; “imagine-cli commands %1” shows them</translation>
+        <source>cette commande n&apos;a pas de réglages nommés : donnez la liste des valeurs de sa boîte, dans l&apos;ordre de ses champs ; « imagine-cli commands %1 » les montre</source>
+        <translation>this command has no named settings: give the list of its dialog&apos;s values, in the order of its fields; “imagine-cli commands %1” shows them</translation>
     </message>
     <message>
         <source>les réglages sont une liste, dans l&apos;ordre des champs de la boîte</source>
@@ -36008,8 +36008,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>unknown command `%1`</translation>
     </message>
     <message>
-        <source>Réglages (--params), avec leurs valeurs de départ :</source>
-        <translation>Settings (--params), with their initial values:</translation>
+        <source>Champs de la boîte (--params), avec leurs valeurs de départ :</source>
+        <translation>Dialog fields (--params), with their initial values:</translation>
     </message>
     <message>
         <source>Toutes les commandes, avec leur nom et leur menu</source>
@@ -36042,6 +36042,102 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>calque de texte « %1 » (calque %2) : %3 caractères sur %4 tiennent dans son cadre ; il lui faut une largeur de %5 px et il en a %6</source>
         <translation>type layer &quot;%1&quot; (layer %2): %3 of %4 characters fit its text box; the box needs a width of %5 px and has %6</translation>
+    </message>
+    <message>
+        <source>Sélection rectangulaire ou elliptique</source>
+        <translation>Rectangular or Elliptical Selection</translation>
+    </message>
+    <message>
+        <source>Liste des commandes</source>
+        <translation>Command List</translation>
+    </message>
+    <message>
+        <source>Réglages nommés (--params) : plage ou choix, puis =valeur de départ</source>
+        <translation>Named settings (--params): range or choices, then =initial value</translation>
+    </message>
+    <message>
+        <source>« %1 » demande %2</source>
+        <translation>&quot;%1&quot; takes %2</translation>
+    </message>
+    <message>
+        <source>les réglages nommés sont un objet JSON</source>
+        <translation>named settings are a JSON object</translation>
+    </message>
+    <message>
+        <source>réglage inconnu « %1 » : cette commande n&apos;en prend pas</source>
+        <translation>unknown setting &quot;%1&quot;: this command takes none</translation>
+    </message>
+    <message>
+        <source>réglage inconnu « %1 » (attendus : %2)</source>
+        <translation>unknown setting &quot;%1&quot; (expected: %2)</translation>
+    </message>
+    <message>
+        <source>mode de fusion inconnu « %1 »</source>
+        <translation>unknown blend mode &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>un nombre</source>
+        <translation>a number</translation>
+    </message>
+    <message>
+        <source>un nombre positif</source>
+        <translation>a positive number</translation>
+    </message>
+    <message>
+        <source>un nombre de %1 à %2, et non %3</source>
+        <translation>a number from %1 to %2, not %3</translation>
+    </message>
+    <message>
+        <source>un nombre entier</source>
+        <translation>an integer</translation>
+    </message>
+    <message>
+        <source>un nombre entier de 0 à 4294967295</source>
+        <translation>an integer from 0 to 4294967295</translation>
+    </message>
+    <message>
+        <source>un texte</source>
+        <translation>a string</translation>
+    </message>
+    <message>
+        <source>&quot;#rrggbb&quot; ou [r, v, b] de 0 à 1</source>
+        <translation>&quot;#rrggbb&quot; or [r, g, b] from 0 to 1</translation>
+    </message>
+    <message>
+        <source>une liste d&apos;au plus 25 nombres</source>
+        <translation>a list of up to 25 numbers</translation>
+    </message>
+    <message>
+        <source>une liste de %1 nombres</source>
+        <translation>a list of %1 numbers</translation>
+    </message>
+    <message>
+        <source>un objet</source>
+        <translation>an object</translation>
+    </message>
+    <message>
+        <source>de 2 à 16 points [entrée, sortie] de 0 à 255</source>
+        <translation>2 to 16 [input, output] points from 0 to 255</translation>
+    </message>
+    <message>
+        <source>de 1 à 64 arrêts [position de 0 à 1, couleur]</source>
+        <translation>1 to 64 [position from 0 to 1, color] stops</translation>
+    </message>
+    <message>
+        <source>« monochrome » n&apos;existe pas pour un mélangeur CMJN</source>
+        <translation>&quot;monochrome&quot; does not exist for a CMYK mixer</translation>
+    </message>
+    <message>
+        <source>« percent » ne se donne pas avec « width » ou « height » dans un traitement par lots</source>
+        <translation>&quot;percent&quot; cannot be given with &quot;width&quot; or &quot;height&quot; in a batch</translation>
+    </message>
+    <message>
+        <source>un nombre de pixels, ou un texte comme &quot;2.5cm&quot; (px, in, cm, mm, pt, pc, %)</source>
+        <translation>a number of pixels, or a string such as &quot;2.5cm&quot; (px, in, cm, mm, pt, pc, %)</translation>
+    </message>
+    <message>
+        <source>le réglage « %1 » manque</source>
+        <translation>the &quot;%1&quot; setting is missing</translation>
     </message>
 </context>
 <context>

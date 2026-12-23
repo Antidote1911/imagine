@@ -3,6 +3,8 @@
 #include "actionspanel.h"
 #include "args.h"
 #include "canvaswidget.h"
+#include "filterdialogs.h"
+#include "namedparams.h"
 #include "session.h"
 #include "theme.h"
 
@@ -41,14 +43,16 @@ QString messageOf(const QMessageBox* box)
 
 } // namespace
 
-img::ActionStep stepFor(const QString& id, const img::json::Value& params)
+img::ActionStep stepFor(const QString& id, const img::json::Value& params, const img::Document* doc)
 {
     img::ActionStep step;
     step.command = id.toStdString();
     step.label = step.command;
     const img::json::Value* values = &params;
+    if (params.isNull() || (params.isObject() && !params.find("values")))
+        if (const auto named = namedStep(id, params, doc)) return *named;
     if (params.isObject()) {
-        if (params.members().empty()) return step;
+        if (params.members().empty() || (!params.find("values") && !namedSchema(id).isEmpty())) return step;
         if (id == QLatin1String("actions.play")) {
             const img::json::Value* name = params.find("action");
             const img::json::Value* set = params.find("set");
@@ -59,7 +63,7 @@ img::ActionStep stepFor(const QString& id, const img::json::Value& params)
         }
         values = params.find("values");
         if (!values || params.members().size() > 1)
-            throw Error{text(QT_TRANSLATE_NOOP("cli", "les réglages sont la liste des valeurs de la boîte de la commande, dans l'ordre de ses champs, et non des paramètres par leur nom ; « imagine-cli commands %1 » les montre")).arg(id)};
+            throw Error{text(QT_TRANSLATE_NOOP("cli", "cette commande n'a pas de réglages nommés : donnez la liste des valeurs de sa boîte, dans l'ordre de ses champs ; « imagine-cli commands %1 » les montre")).arg(id)};
     }
     if (values->isNull()) return step;
     if (!values->isArray()) throw Error{text(QT_TRANSLATE_NOOP("cli", "les réglages sont une liste, dans l'ordre des champs de la boîte"))};
@@ -95,6 +99,9 @@ Player::Player()
         return false;
     };
     commands_ = window_->commandList();
+    // Celles de photocraft-cli qui n'ont pas de commande dans la fenêtre
+    commands_.push_back({QStringLiteral("select.rect"), text(QT_TRANSLATE_NOOP("cli", "Sélection rectangulaire ou elliptique")), {}, {}, false, true});
+    commands_.push_back({QStringLiteral("command.list"), text(QT_TRANSLATE_NOOP("cli", "Liste des commandes")), {}, {}, true, false});
     for (size_t i = 0; i < commands_.size(); ++i) index_.insert(commands_[i].id, i);
 }
 
@@ -198,6 +205,7 @@ Outcome Player::playSteps(const std::vector<img::ActionStep>& steps)
             if ((ops.size() == 1 && ops[0].kind == img::atn::Op::Kind::Save) || nothingToDo(s)) return true;
             current_ = s;
             valuesPending_ = true;
+            setFilterSeedOverride(stepSeed(s));
             return false;
         };
         panel->askContinue = [this](const QString& why) {
@@ -210,6 +218,7 @@ Outcome Player::playSteps(const std::vector<img::ActionStep>& steps)
             return allow;
         };
         const bool ok = panel->playSteps(steps);
+        setFilterSeedOverride({});
         panel->skipStep = nullptr;
         panel->askContinue = nullptr;
         panel->stopMessage = nullptr;
@@ -291,7 +300,8 @@ bool Player::eventFilter(QObject* watched, QEvent* event)
 
 QString Player::mismatch(QDialog* d) const
 {
-    const std::vector<std::string>& given = current_.values;
+    std::vector<std::string> given = current_.values;
+    if (stepSeed(current_)) given.pop_back();
     if (given.empty() || given[0].starts_with("x:") || (given.size() == 1 && given[0].starts_with("l:"))) return {};
     Fields f;
     ActionsPanel::captureDialog(d, f.values, f.details);

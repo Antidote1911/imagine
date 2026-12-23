@@ -20,9 +20,9 @@ class QDialog;
 
 namespace cli {
 
-// L'étape d'une commande et de ses réglages JSON : rien ({} ou null), la liste des valeurs de sa boîte, ou {"values": […]}.
-// Error si les réglages sont donnés par leur nom : Imagine les tient de sa boîte, dans l'ordre de ses champs.
-img::ActionStep stepFor(const QString& id, const img::json::Value& params);
+// L'étape d'une commande et de ses réglages JSON : rien ({} ou null), ses réglages par leur nom (namedparams.h), la liste des
+// valeurs de sa boîte, ou {"values": […]}. doc : celui où elle se jouera (nul : pas encore connu)
+img::ActionStep stepFor(const QString& id, const img::json::Value& params, const img::Document* doc = nullptr);
 // Enregistrer et affichage : sautées par un traitement, qui enregistre lui-même (PhotoCraft, shell_save_command)
 bool shellStep(const std::string& command);
 

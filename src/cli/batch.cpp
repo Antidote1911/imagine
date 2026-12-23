@@ -65,7 +65,7 @@ void pick(Actions& out, const Args& args)
 
 img::ActionStep readStep(const Value& v)
 {
-    const auto bad = [] { return Error{text(QT_TRANSLATE_NOOP("cli", "chaque étape est un identifiant, [id, [réglages]] ou {\"command\": id, \"values\": [réglages]}"))}; };
+    const auto bad = [] { return Error{text(QT_TRANSLATE_NOOP("cli", "chaque étape est un identifiant, [id, réglages] ou {\"command\": id, \"params\": réglages}"))}; };
     const auto made = [](const std::string& id, const Value& params) {
         try {
             return stepFor(str(id), params);

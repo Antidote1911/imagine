@@ -7,6 +7,7 @@
 #include "files.h"
 #include "info.h"
 #include "mergehdr.h"
+#include "namedparams.h"
 #include "newdocdialog.h"
 #include "player.h"
 #include "session.h"
@@ -171,6 +172,37 @@ Value answered(const Outcome& o, Context& c)
     return o.result;
 }
 
+// Une commande dans une liste (commands --json, command.list)
+Value entry(const MainWindow::CommandInfo& c)
+{
+    Value v = Value::object(), menu = Value::array();
+    for (const QString& m : c.menu) menu.items().push_back(Value(m.toStdString()));
+    v.set("id", c.id.toStdString());
+    v.set("label", c.label.toStdString());
+    v.set("menu", menu);
+    v.set("shortcut", c.shortcut.isEmpty() ? Value() : Value(c.shortcut.toStdString()));
+    v.set("enabled", c.enabled);
+    v.set("disabledReason", c.enabled ? Value() : Value((c.needsDocument ? text(QT_TRANSLATE_NOOP("cli", "aucun document ouvert")) : text(QT_TRANSLATE_NOOP("cli", "indisponible actuellement"))).toStdString()));
+    v.set("needsDocument", c.needsDocument);
+    return v;
+}
+
+// Ce que répond select.rect (PhotoCraft) : rien de choisi par une ellipse ou une intersection, ou aucun contour à montrer
+Value selected(const img::Mask& mask, const Value& params)
+{
+    const Value *ellipse = params.find("ellipse"), *mode = params.find("mode");
+    const bool round = ellipse && ellipse->toBool();
+    int most = 0;
+    const img::Rect r = mask.bounds();
+    for (int y = r.y; y < r.bottom() && most < 128; ++y)
+        for (int x = r.x; x < r.right(); ++x) most = std::max<int>(most, mask.at(x, y));
+    Value out = Value::object();
+    if (most == 0 && (round || (mode && mode->toString() == "intersect"))) out.set("noPixels", true);
+    else if (most > 0 && most < 128 && round) out.set("noPixelsAbove50Percent", true);
+    else return {};
+    return out;
+}
+
 // Les commandes que run joue avec des paramètres nommés, celles de PhotoCraft : elles demanderaient sinon un fichier à
 // choisir dans une boîte. Vide : la commande se joue comme une étape d'action
 std::optional<Value> direct(Context& c, const QString& id, const Value& params)
@@ -179,6 +211,14 @@ std::optional<Value> direct(Context& c, const QString& id, const Value& params)
     if (id == QLatin1String("document.inspect")) {
         Params(params, {});
         return described(c);
+    }
+    if (id == QLatin1String("command.list")) {
+        Params(params, {});
+        Value list = Value::array();
+        for (const auto& known : w.commandList()) list.items().push_back(entry(known));
+        for (const auto& known : c.player.commands())
+            if (known.id == QLatin1String("select.rect") || known.id == id) list.items().push_back(entry(known));
+        return list;
     }
     if (id == QLatin1String("file.new")) {
         newDocument(c.player, params);
@@ -318,7 +358,7 @@ void runCommands(const Args& args)
         try {
             std::optional<Value> result = direct(c, s.id, s.params);
             if (!result) {
-                const img::ActionStep step = stepFor(s.id, s.params);
+                const img::ActionStep step = stepFor(s.id, s.params, player.document());
                 if (!player.knows(QString::fromStdString(step.command))) {
                     QStringList ids;
                     for (const auto& known : player.commands()) ids << known.id;
@@ -326,6 +366,7 @@ void runCommands(const Args& args)
                 }
                 const Outcome o = player.play(step);
                 result = o.nothing ? Value() : answered(o, c);
+                if (s.id == QLatin1String("select.rect")) result = selected(player.document()->selection(), s.params);
             }
             // Une commande de texte dit quels calques leur cadre coupe : le premier en détail, tous par un avertissement
             if (s.id.startsWith(QLatin1String("type.")) && result->isObject() && player.document()) {
@@ -370,7 +411,7 @@ constexpr const char* kMostUsed[] = {
     "image.imageSize", "image.canvasSize", "image.crop", "image.trim", "image.adjustments.levels", "image.adjustments.hueSaturation",
     "layer.new.layer", "layer.duplicate", "layer.groupLayers", "layer.flattenImage", "layer.layerMask.revealAll", "layer.layerStyle.dropShadow", "layer.newFillLayer.solidColor",
     "panel.actions.play", "panel.actions.load", "panel.swatches.import",
-    "select.all", "select.deselect", "select.inverse", "select.subject", "select.colorRange", "select.modify.feather",
+    "select.rect", "select.all", "select.deselect", "select.inverse", "select.subject", "select.colorRange", "select.modify.feather",
     "type.warpText", "type.convertToShape", "type.rasterizeTypeLayer", "type.matchFont",
     "view.newGuide", "view.newGuideLayout", "view.clearGuides",
 };
@@ -409,18 +450,6 @@ void listCommands(const Args& args)
 {
     Player player;
     const std::vector<MainWindow::CommandInfo>& all = player.commands();
-    const auto entry = [&](const MainWindow::CommandInfo& c) {
-        Value v = Value::object(), menu = Value::array();
-        for (const QString& m : c.menu) menu.items().push_back(Value(m.toStdString()));
-        v.set("id", c.id.toStdString());
-        v.set("label", c.label.toStdString());
-        v.set("menu", menu);
-        v.set("shortcut", c.shortcut.isEmpty() ? Value() : Value(c.shortcut.toStdString()));
-        v.set("enabled", c.enabled);
-        v.set("disabledReason", c.enabled ? Value() : Value((c.needsDocument ? text(QT_TRANSLATE_NOOP("cli", "aucun document ouvert")) : text(QT_TRANSLATE_NOOP("cli", "indisponible actuellement"))).toStdString()));
-        v.set("needsDocument", c.needsDocument);
-        return v;
-    };
     // Les champs de sa boîte, lus sur un petit document ; les commandes qui sortent du document ne sont pas ouvertes
     const auto fieldsOf = [&](const MainWindow::CommandInfo& c) -> std::optional<Player::Fields> {
         const bool safe = c.id.startsWith(QLatin1String("filter.")) || c.id.startsWith(QLatin1String("image.")) || c.id.startsWith(QLatin1String("layer.")) || c.id.startsWith(QLatin1String("select."));
@@ -430,12 +459,14 @@ void listCommands(const Args& args)
         spec.background = QColor(Qt::gray);
         img::Document doc = MainWindow::documentFor(spec);
         doc.layer(0).background = false;
+        if (c.id.startsWith(QLatin1String("select."))) doc.setSelection(img::Mask::rect(64, 64, {16, 16, 32, 32}));
         player.window().dropDocuments(); // chaque commande sur un document neuf
         player.window().addDocument(std::move(doc), {}, QStringLiteral("commands"));
         return player.fields(c.id);
     };
     const auto detailed = [&](const MainWindow::CommandInfo& c) {
         Value v = entry(c), params;
+        if (const QString named = namedSchema(c.id); !named.isEmpty()) v.set("named", named.toStdString());
         if (const auto fields = fieldsOf(c)) {
             params = Value::object();
             Value values = Value::array(), labels = Value::array();
@@ -488,10 +519,12 @@ void listCommands(const Args& args)
             if (!c) continue;
             print(c->id + QStringLiteral("  ") + c->label);
             if (!c->menu.isEmpty()) print(c->menu.join(QStringLiteral(" > ")));
+            const QString named = namedSchema(c->id);
+            if (!named.isEmpty()) print(QStringLiteral("\n%1\n%2").arg(text(QT_TRANSLATE_NOOP("cli", "Réglages nommés (--params) : plage ou choix, puis =valeur de départ")), named));
             if (const auto fields = fieldsOf(*c); fields && !fields->values.empty()) {
                 Value values = Value::array();
                 for (const std::string& x : fields->values) values.items().push_back(Value(x));
-                print(QStringLiteral("\n%1\n%2").arg(text(QT_TRANSLATE_NOOP("cli", "Réglages (--params), avec leurs valeurs de départ :")), str(values.dump())));
+                print(QStringLiteral("\n%1\n%2").arg(text(QT_TRANSLATE_NOOP("cli", "Champs de la boîte (--params), avec leurs valeurs de départ :")), str(values.dump())));
                 for (const std::string& x : fields->details) print(QStringLiteral("  ") + str(x));
             }
         }

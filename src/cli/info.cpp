@@ -623,6 +623,20 @@ void indent(std::string& out, const Value& v, int level)
 
 } // namespace
 
+std::optional<img::BlendMode> blendModeNamed(const QString& name)
+{
+    const auto plain = [](QString s) {
+        s = s.toLower();
+        s.removeIf([](QChar c) { return c.isSpace() || QStringLiteral("_-()").contains(c); });
+        return s;
+    };
+    const QString wanted = plain(name);
+    if (wanted == QLatin1String("lineardodge")) return img::BlendMode::Add;
+    for (int m = 0; m < static_cast<int>(img::BlendMode::Count); ++m)
+        if (plain(QLatin1String(blendName(static_cast<img::BlendMode>(m)))) == wanted) return static_cast<img::BlendMode>(m);
+    return std::nullopt;
+}
+
 Value describe(const img::Document& doc, const QString& path, bool detail, const QString& title)
 {
     Tree tree{doc, detail, {}};
