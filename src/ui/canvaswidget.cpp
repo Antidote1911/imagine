@@ -372,6 +372,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             std::vector<img::SmoothPoint> out;
             smoother_->settle(out);
             for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+            showTail(); // la fin provisoire reste montrée, à jour du dernier point reçu
             smoothTimer_.stop();
             return;
         }
@@ -4095,9 +4096,18 @@ void CanvasWidget::showTail()
     rest.finish(out);
     if (out.empty()) return;
     underTail_ = target->pixels;
-    img::BrushStroke copy = *stroke_;
-    for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
-    tail_ = tail_.united(copy.finish());
+    if (mixer_) {
+        // Pinceau mélangeur : la fin se peint sur une copie du trait, et la charge de la forme, que la copie partage avec
+        // lui, revient à ce qu'elle était. Rien de la fin n'entre dans le pas suivant (PhotoCraft, LiveMixer::push).
+        const img::MixerState load = tools_->mixerState;
+        img::MixerStroke copy = *mixer_;
+        for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+        tools_->mixerState = load;
+    } else {
+        img::BrushStroke copy = *stroke_;
+        for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+        tail_ = tail_.united(copy.finish());
+    }
     if (tail_.empty()) underTail_.reset();
     else session_->notifyPixels(toQRect(tail_));
     tailClock_.start();

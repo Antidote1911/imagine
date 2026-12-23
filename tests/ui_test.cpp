@@ -11744,6 +11744,76 @@ private slots:
         QCOMPARE(alpha(60), 0);
     }
 
+    // Pinceau mélangeur : la fin provisoire du trait lissé se voit pendant le geste, et rien d'elle n'entre dans la suite
+    void mixerStrokeTail()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        auto* session = canvas->session();
+        for (int x = 0; x < 400; x += 40) session->doc().layer(0).pixels.fillRect({x, 0, 40, 200}, x / 40 % 2 ? img::Rgba8{255, 0, 0, 255} : img::Rgba8{0, 0, 255, 255});
+        session->notifyPixels(session->docRect());
+        session->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::MixerBrush);
+        w.tools().foreground = QColor(80, 160, 40);
+        img::BrushSettings& b = w.tools().mixerBrush;
+        b.size = 12;
+        b.hardness = 1;
+        w.tools().mixer = {.wet = 0.5f, .load = 0.5f, .mix = 0.5f, .flow = 1.0f};
+        const auto row = [&] {
+            std::vector<std::array<int, 3>> v;
+            for (int x = 0; x < 400; ++x) {
+                const auto c = session->doc().layer(0).pixels.pixel(x, 100);
+                v.push_back({c.r, c.g, c.b});
+            }
+            return v;
+        };
+        const std::vector<std::array<int, 3>> bare = row();
+        const auto at = [&](double x) { return canvas->fromDoc({x, 100}).toPoint(); };
+        const auto stroke = [&] {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(40));
+            for (int x = 80; x <= 360; x += 40) {
+                QTest::qWait(20);
+                QTest::mouseMove(canvas, at(x));
+            }
+        };
+        // Sans rattrapage le pinceau reste en retard, et relâcher n'ajoute rien à ce qui se voyait
+        b.smoothing = {.enabled = true, .amount = 0.5f, .catchUp = false};
+        stroke();
+        QTest::qWait(120); // le pointeur arrêté : l'arc en attente est tracé, la fin est à jour du dernier point
+        QVERIFY(row()[356] == bare[356]);
+        QVERIFY(row()[100] != bare[100]);
+        const std::vector<std::array<int, 3>> late = row();
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
+        QVERIFY(row() == late);
+        session->undo();
+        QVERIFY(row() == bare);
+        int reached = 399; // où le pinceau en retard s'est arrêté
+        while (reached > 0 && late[reached] == bare[reached]) --reached;
+        QVERIFY(reached > 200 && reached < 340);
+        // « Rattraper en fin de trait » : la fin va jusqu'au pointeur pendant le geste
+        b.smoothing = {.enabled = true, .amount = 0.5f, .catchUp = false, .catchUpOnEnd = true};
+        stroke();
+        QTRY_VERIFY(row()[356] != bare[356]);
+        // Le pointeur arrêté, l'arc en attente est tracé pour de bon : la fin reste montrée jusqu'au pointeur
+        const std::vector<std::array<int, 3>> moving = row();
+        QTest::qWait(120);
+        QVERIFY(row()[356] != bare[356]);
+        QVERIFY(row() == moving);
+        // Relâcher peint pour de bon ce que la fin montrait
+        const std::vector<std::array<int, 3>> held = row();
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
+        QVERIFY(row() == held);
+        // Les fins montrées à chaque mouvement n'ont ni usé la charge de la forme ni changé ce qu'elle ramasse : avant
+        // l'endroit où le pinceau en retard s'était arrêté, le trait est le même que sans rattrapage
+        for (int x = 0; x < reached - 2 * int(b.size); ++x) QVERIFY2(held[x] == late[x], qPrintable(QString::number(x)));
+        session->undo();
+        QVERIFY(row() == bare);
+    }
+
     void brushLeash()
     {
         QSettings().remove(QStringLiteral("prefs/showBrushLeash"));
