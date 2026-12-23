@@ -14910,6 +14910,18 @@ Do you want to continue?</translation>
         <source>Dupliquer le plan de travail</source>
         <translation>Duplicate Artboard</translation>
     </message>
+    <message>
+        <source>Fichier modifié</source>
+        <translation>File changed</translation>
+    </message>
+    <message>
+        <source>« %1 » a été modifié par une autre application depuis que ce document l&apos;a ouvert ou enregistré.</source>
+        <translation>“%1” was changed by another app after it was opened or saved here.</translation>
+    </message>
+    <message>
+        <source>Remplacez-le par ce document, ou annulez et choisissez Enregistrer sous pour garder les deux.</source>
+        <translation>Replace it with this document, or cancel and use Save As to keep both.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -26935,6 +26947,10 @@ Do you want to continue?</translation>
         <source>Non disponible en mode Multicouche.</source>
         <translation>Not available in Multichannel mode.</translation>
     </message>
+    <message>
+        <source>Supprimer l&apos;arrière-plan</source>
+        <translation>Remove Background</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -33604,6 +33620,30 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Générer les mipmaps</source>
         <translation>Generate Mipmaps</translation>
+    </message>
+    <message>
+        <source>Enregistrer une copie</source>
+        <translation>Save a Copy</translation>
+    </message>
+    <message>
+        <source>Calques</source>
+        <translation>Layers</translation>
+    </message>
+    <message>
+        <source>Couches alpha</source>
+        <translation>Alpha Channels</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Décoché : la copie n&apos;a qu&apos;un calque, l&apos;image aplatie.</source>
+        <translation>Off: the copy has a single layer, the flattened image.</translation>
+    </message>
+    <message>
+        <source>Décoché : la copie n&apos;a ni les couches alpha ni le mode Masque ; les tons directs restent.</source>
+        <translation>Off: the copy leaves out the alpha channels and the Quick Mask; spot channels stay.</translation>
     </message>
 </context>
 <context>

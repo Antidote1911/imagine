@@ -109,7 +109,7 @@ struct Op {
         PixelAspect,      // text : nom ; v[0] : proportions
         TextWarp,         // v[0] : WarpStyle, v[1] : 1 vertical, v[2..4] : inflexion et distorsions
         NewText,          // text : le contenu (base 64 du descripteur)
-        Save,             // v[0] : 1 une copie ; v[1] : 1 text est un dossier ; v[2] : qualité JPEG (−1 : absente) ; v[3] : 1 la copie peut remplacer le fichier du document ; text : chemin, puis extension (joined), suivie de « ; » et des réglages du format que l'interface relit
+        Save,             // v[0] : 1 une copie ; v[1] : 1 text est un dossier ; v[2] : qualité JPEG (−1 : absente) ; v[3] : 1 la copie peut remplacer le fichier du document ; v[4] : la copie laisse les calques (1), les couches alpha (2) ; text : chemin, puis extension (joined), suivie de « ; » et des réglages du format que l'interface relit
         ScreenView,       // text : commande d'affichage, ou panneau à montrer ou masquer
         CopySelected,     // les pixels sélectionnés, copiés dans leur calque ; v[0], v[1] : décalage ; v[2] : Unit
         DuplicateLayer,   // text : nom, vide : proposé

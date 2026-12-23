@@ -42,6 +42,8 @@ struct WriteOptions {
     int jpegScans = 3;   // balayages du mode progressif, de 3 à 5
     int jp2Quality = 100; // JPEG 2000 : 100 sans perte, 1 à 99 avec perte
     int jxlQuality = 100; // JPEG XL : 100 sans perte, 1 à 99 avec perte
+    // Enregistrer une copie › Calques et Couches alpha (PhotoCraft layers et alphaChannels, #19865) ; l'étape les garde à part
+    bool copyLayers = true, copyAlpha = true;
 };
 bool tiffCanKeepLayers(const img::Document& doc);
 // Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison. notes : ce que le format n'a pas gardé

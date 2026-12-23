@@ -1008,14 +1008,15 @@ bool Document::mergeDown(int i)
     return true;
 }
 
-void Document::flatten(std::string name)
+void Document::flatten(std::string name, bool transparent)
 {
+    if (!layers_.empty() && layers_.front().background && layers_.front().visible) transparent = false; // rien ne transparaît
     // Ce qui dépasse du document est perdu, comme dans Photoshop.
     Layer flat;
     flat.name = std::move(name);
     if (!color.format.plainRgb8()) {
-        flat.pixels = nativePixels(bounds(), true);
-        flat.background = true;
+        flat.pixels = nativePixels(bounds(), !transparent);
+        flat.background = !transparent;
         layers_.clear();
         layers_.push_back(std::move(flat));
         active_ = 0;
@@ -1036,8 +1037,8 @@ void Document::flatten(std::string name)
             if (any) flat.pixels.writeRect(part, buf.data(), kTile * 4);
         }
     }
-    fillBehind(flat, bounds(), {255, 255, 255, 255});
-    flat.background = true;
+    if (!transparent) fillBehind(flat, bounds(), {255, 255, 255, 255});
+    flat.background = !transparent;
     layers_.clear();
     layers_.push_back(std::move(flat));
     active_ = 0;

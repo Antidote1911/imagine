@@ -33,6 +33,7 @@
 #include "core/heal.h"
 
 #include <QColor>
+#include <QDateTime>
 #include <QImage>
 #include <QElapsedTimer>
 #include <QObject>
@@ -201,6 +202,10 @@ public:
     // (#6597) ; l'accueil ne revient plus à ce document pour ce fichier jusqu'à son prochain enregistrement
     void setFileReplaced() { fileReplaced_ = true, setModified(true); }
     bool fileReplaced() const { return fileReplaced_; }
+    // Le fichier du document tel qu'il l'a lu ou écrit, taille et date : Fichier › Enregistrer demande avant de remplacer
+    // celui qu'une autre application a modifié depuis (#6596). Un fichier disparu ne compte pas comme modifié
+    void stampFile();
+    bool changedOnDisk() const;
 
     // Image fusionnée de tout le document (RGBA prémultiplié).
     QImage render() const;
@@ -1336,6 +1341,7 @@ private:
     uint64_t smartContentsId_ = 0;
     bool modified_ = false;
     bool fileReplaced_ = false;
+    std::optional<std::pair<qint64, QDateTime>> fileStamp_; // taille et date de path_ à la dernière lecture ou écriture
     int layerCounter_ = 0;
     int groupCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques

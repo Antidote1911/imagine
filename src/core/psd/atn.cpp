@@ -2450,6 +2450,7 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         const auto format = std::ranges::find_if(kSaveFormats, [&](const SaveFormat& f) { return f.suffixes[0] == suffix; });
         if (format == std::end(kSaveFormats)) return std::nullopt;
         if (o.v[0] != 0 && o.v[1] != 0 && o.v[3] != 0) return std::nullopt; // l'accord ne s'écrit pas : la copie serait refusée
+        if (o.v[4] != 0) return std::nullopt; // Calques ou Couches alpha décochés : l'étape ne dirait pas ce que la copie laisse
         Descriptor as(format->cls), d;
         if (o.v[2] >= 0) as.with("EQlt", o.v[2] == std::round(o.v[2]) ? Value::integer(static_cast<int>(o.v[2])) : Value::dbl(o.v[2])).with("MttC", Value::enumeration("MttC", "None"));
         d.with("As  ", Value::obj(std::move(as))).with("In  ", pathValue(where));

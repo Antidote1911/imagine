@@ -508,6 +508,54 @@ Kind kindFor(const img::Document& doc, const QString& suffix)
     return Kind::None;
 }
 
+static bool isPsdSuffix(const QString& suffix)
+{
+    return suffix.compare(QLatin1String("psd"), Qt::CaseInsensitive) == 0 || suffix.compare(QLatin1String("psb"), Qt::CaseInsensitive) == 0;
+}
+
+// Une couche que « Couches alpha » décochée laisse, dans un fichier qui les garde avec les calques
+static bool dropsAlpha(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options)
+{
+    const bool layeredTiff = kindFor(doc, suffix) == Kind::Tiff && options.tiffLayers && imageio::tiffCanKeepLayers(doc);
+    return (isPsdSuffix(suffix) || layeredTiff) && std::ranges::any_of(doc.channels, [](const img::AlphaChannel& c) { return !c.spot; });
+}
+
+bool askCopy(QWidget* parent, const img::Document& doc, const QString& suffix, imageio::WriteOptions& options)
+{
+    const bool layered = isPsdSuffix(suffix) && (doc.layerCount() > 1 || (doc.layerCount() == 1 && !doc.layer(0).background));
+    const bool alpha = dropsAlpha(doc, suffix, options);
+    if (!layered && !alpha) return true;
+    QVBoxLayout* column = nullptr;
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Enregistrer une copie"), column));
+    const auto box = [&](const QString& text, const char* name, bool enabled) {
+        auto* b = new QCheckBox(text);
+        b->setObjectName(QLatin1String(name));
+        b->setChecked(enabled);
+        b->setEnabled(enabled);
+        column->addWidget(b);
+        return b;
+    };
+    QCheckBox* layers = isPsdSuffix(suffix) ? box(tr("Calques"), "copyLayers", layered) : nullptr;
+    QCheckBox* channels = box(tr("Couches alpha"), "copyAlpha", alpha);
+    if (layers) layers->setToolTip(tr("Décoché : la copie n'a qu'un calque, l'image aplatie."));
+    channels->setToolTip(tr("Décoché : la copie n'a ni les couches alpha ni le mode Masque ; les tons directs restent."));
+    if (!finish(dlg.get(), column)) return false;
+    options.copyLayers = !layers || !layered || layers->isChecked();
+    options.copyAlpha = !alpha || channels->isChecked();
+    return true;
+}
+
+std::optional<img::Document> copyOf(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options)
+{
+    const bool flat = !options.copyLayers && doc.layerCount() > 0 && isPsdSuffix(suffix);
+    const bool drop = !options.copyAlpha && dropsAlpha(doc, suffix, options);
+    if (!flat && !drop) return std::nullopt;
+    img::Document copy = doc;
+    if (flat) copy.flatten(tr("Arrière-plan").toStdString(), true);
+    if (drop) std::erase_if(copy.channels, [](const img::AlphaChannel& c) { return !c.spot; });
+    return copy;
+}
+
 JpegStart jpegStart(const img::Document& doc, int fallbackPercent)
 {
     JpegStart start;

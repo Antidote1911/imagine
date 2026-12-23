@@ -6779,6 +6779,13 @@ bool MainWindow::refuseMockupExport(const Session* s, const QString& path, QStri
     return true;
 }
 
+static bool isOwnFile(const Session* s, const QString& path)
+{
+    if (s->path().isEmpty()) return false;
+    const QFileInfo target(path), own(s->path());
+    return target.absoluteFilePath() == own.absoluteFilePath() || target == own;
+}
+
 bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
     // Les appels directs doivent enregistrer le même résultat que les commandes du menu Fichier.
@@ -6801,6 +6808,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
     const QPointer<Session> session = canvas->session();
     if (!writeSessionFile(session, path, copy, failure, options)) return false;
     wrote_ = true;
+    if (copy && session && isOwnFile(session, path)) session->stampFile(); // la copie posée sur le fichier du document vient d'ici
     // Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).
     const QFileInfo target(path);
     for (int i = 0; i < area_->count(); ++i) {
@@ -6849,6 +6857,9 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         statusBar()->showMessage(pdf.warnings.join(QLatin1Char(' ')), 10000);
         return true;
     }
+    // Une copie sans ses calques ou ses couches alpha : le document ouvert les garde
+    const std::optional<img::Document> lighter = copy && options ? saveoptions::copyOf(s->doc(), suffix, *options) : std::nullopt;
+    const img::Document& doc = lighter ? *lighter : s->doc();
     std::optional<bool> preview, maximize;
     const bool psd = psdfiles::isSuffix(suffix);
     const bool native = suffix == QLatin1String(kNativeSuffix);
@@ -6899,7 +6910,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         QString error;
         QStringList notes;
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = psd ? psdfiles::write(path, s->doc(), error, &notes, maximize, true, preview) : orafile::write(path, s->doc(), error, &notes);
+        const bool ok = psd ? psdfiles::write(path, doc, error, &notes, maximize, true, preview) : orafile::write(path, s->doc(), error, &notes);
         QApplication::restoreOverrideCursor();
         if (!ok) return refuse(error);
         // Les avertissements d'écriture OpenRaster signalent des données que l'archive ne garde pas.
@@ -6916,7 +6927,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     imageio::WriteOptions defaults;
     if (!options && s->doc().sourceJpegQuality && saveoptions::kindFor(s->doc(), suffix) == saveoptions::Kind::Jpeg)
         defaults.quality = s->doc().sourceJpegQuality;
-    QByteArray bytes = imageio::write(s->doc(), suffix, options ? *options : defaults, error, &notes);
+    QByteArray bytes = imageio::write(doc, suffix, options ? *options : defaults, error, &notes);
     if (bytes.isEmpty()) return refuse(error);
     if ((suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) && !s->doc().info.empty()) {
         bytes = jpegWithXmp(std::move(bytes), fileInfoXmp(s->doc().info).toUtf8(), &error);
@@ -7047,13 +7058,6 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     return true;
 }
 
-static bool isOwnFile(const Session* s, const QString& path)
-{
-    if (s->path().isEmpty()) return false;
-    const QFileInfo target(path), own(s->path());
-    return target.absoluteFilePath() == own.absoluteFilePath() || target == own;
-}
-
 // L'étape du panneau Actions : le fichier, son format et ses réglages. named : le document a gardé son nom, l'étape ne garde
 // alors que le dossier, et chaque document s'enregistre sous le sien (PhotoCraft)
 static img::atn::Op saveStep(const QString& path, const imageio::WriteOptions& options, bool copy, bool named)
@@ -7096,9 +7100,11 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     if (refuseMockupExport(s, path)) return false;
     imageio::WriteOptions options; // Options du format avant l'écriture (PhotoCraft save_a_copy)
     if (!askSaveOptions(s, path, options)) return false;
+    if (!saveoptions::askCopy(this, s->doc(), QFileInfo(path).suffix(), options)) return false;
     const bool replaces = isOwnFile(s, path);
     if (!writeFile(canvas, path, true, nullptr, &options)) return false;
     savedStep_ = saveStep(path, options, true, false);
+    savedStep_->v[4] = (options.copyLayers ? 0 : 1) + (options.copyAlpha ? 0 : 2);
     savedStep_->v[3] = replaces; // la boîte a demandé : la lecture peut le remplacer aussi (PhotoCraft)
     return true;
 }
@@ -7146,6 +7152,20 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
                                      .arg(QFileInfo(path).fileName()),
                                  10000);
         return saveAs(canvas, failure);
+    }
+    // Une autre application a modifié le fichier depuis : demander d'abord, sauf pendant une action (PhotoCraft disk_change_prompt)
+    if (canvas->session()->changedOnDisk() && !actionsPanel_->playing()) {
+        const QPointer<CanvasWidget> asked(canvas);
+        QMessageBox box(QMessageBox::Warning, tr("Fichier modifié"),
+                        tr("« %1 » a été modifié par une autre application depuis que ce document l'a ouvert ou enregistré.").arg(QFileInfo(path).fileName()),
+                        QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("changedOnDisk"));
+        box.setTextFormat(Qt::PlainText);
+        box.setInformativeText(tr("Remplacez-le par ce document, ou annulez et choisissez Enregistrer sous pour garder les deux."));
+        QPushButton* replace = box.addButton(tr("Remplacer"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(replace); // la réponse d'Entrée, comme dans PhotoCraft
+        box.exec();
+        if (box.clickedButton() != replace || !asked) return false;
     }
     // Le fichier du document lui-même demande aussi ses options (PhotoCraft save_flat_in_place, #2223, #3531)
     imageio::WriteOptions options;
@@ -12513,6 +12533,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (op.v[0] != 0 && op.v[1] != 0) options.tiffLayers = false; // une copie dans un dossier est aplatie, sauf réponse contraire
         if (!answers.isEmpty() && !saveoptions::setAnswers(options, answers)) return false;
         if (op.v[2] >= 0) options.quality = std::clamp(qRound(op.v[2] * 100 / 12), 1, 100);
+        const int left = static_cast<int>(op.v[4]);
+        options.copyLayers = !(left & 1), options.copyAlpha = !(left & 2);
         QString failure;
         if (writeFile(c, path, op.v[0] != 0 || savesCopy(s, path, options), &failure, &options)) return true;
         statusBar()->showMessage(failure, 10000);

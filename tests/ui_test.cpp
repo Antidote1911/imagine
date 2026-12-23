@@ -43893,6 +43893,200 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Enregistrer une copie › Calques et Couches alpha (PhotoCraft #19865) : la boîte, ce que la copie garde, l'étape rejouée
+    void copyWithoutLayersOrAlpha()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        Session* s = w.newDocument(40, 30, true)->session();
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({0, 0, 20, 30}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->combineSelection(img::Mask::rect(40, 30, {2, 2, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(s->saveSelection(-1, QStringLiteral("Alpha 1"), img::Mask::Op::Replace));
+        s->deselect();
+        img::AlphaChannel spot;
+        spot.name = "Encre";
+        spot.spot = true;
+        s->doc().channels.push_back(spot);
+        s->commit(QStringLiteral("Ton direct"));
+        QCOMPARE(s->doc().channels.size(), size_t(2));
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Copie"}}}});
+        const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+        QString answer;
+        bool layers = true, alpha = true, cancel = false;
+        int asked = 0;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, &w, [&] {
+            QWidget* box = QApplication::activeModalWidget();
+            if (auto* files = qobject_cast<QFileDialog*>(box)) {
+                files->selectFile(answer);
+                files->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(answer);
+                static_cast<QDialog*>(files)->done(QDialog::Accepted);
+            } else if (auto* options = qobject_cast<QDialog*>(box)) {
+                if (auto* channels = options->findChild<QCheckBox*>(QStringLiteral("copyAlpha"))) {
+                    ++asked;
+                    QVERIFY(channels->isEnabled() && channels->isChecked());
+                    channels->setChecked(alpha);
+                    if (auto* b = options->findChild<QCheckBox*>(QStringLiteral("copyLayers"))) b->setChecked(layers);
+                    if (cancel) return options->reject();
+                }
+                options->accept();
+            }
+        });
+        watch.start(5);
+        const auto copy = [&](const char* name, bool keepLayers, bool keepAlpha) {
+            answer = dir.filePath(QString::fromLatin1(name)), layers = keepLayers, alpha = keepAlpha;
+            w.command(QStringLiteral("file.saveACopy"))->trigger();
+            return answer;
+        };
+        const auto read = [&](const QString& path) {
+            const int tab = w.documentArea()->tabs()->currentIndex();
+            img::Document d(1, 1);
+            if (w.openFile(path)) {
+                d = w.currentSession()->doc();
+                w.currentSession()->setUnsaved(false);
+            }
+            w.documentArea()->tabs()->setCurrentIndex(tab);
+            return d;
+        };
+        const auto names = [](const img::Document& d) {
+            QStringList out;
+            for (const auto& c : d.channels) out << QString::fromStdString(c.name);
+            return out;
+        };
+        const QStringList both{QStringLiteral("Alpha 1"), QStringLiteral("Encre")}, ink{QStringLiteral("Encre")};
+        img::Document d = read(copy("tout.psd", true, true));
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(names(d), both);
+        d = read(copy("alpha.psd", true, false));
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(names(d), ink);
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        const QString flat = copy("plat.psd", false, false);
+        panel->stop();
+        d = read(flat);
+        QCOMPARE(d.layerCount(), 1);
+        QCOMPARE(names(d), ink);
+        QCOMPARE(int(d.layer(0).pixelAt(5, 5).r), 200);
+        // Le TIFF ne nomme pas ses couches : leur nombre suffit
+        QCOMPARE(read(copy("tout.tif", true, true)).channels.size(), size_t(2));
+        d = read(copy("calques.tif", true, false));
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(d.channels.size(), size_t(1));
+        QCOMPARE(asked, 5);
+        // Annuler n'écrit rien ; un PNG ne demande rien
+        cancel = true;
+        QVERIFY(!QFile::exists(copy("rien.psd", true, true)));
+        QCOMPARE(asked, 6);
+        QVERIFY(QFile::exists(copy("image.png", true, true)));
+        QCOMPARE(asked, 6);
+        // Le document ouvert garde tout ; l'étape rejouée laisse les mêmes choses, sans demander
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(names(s->doc()), both);
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(1));
+        const auto op = img::atn::op(steps[0].values);
+        QVERIFY(op && op->v[4] == 3);
+        QVERIFY(QFile::remove(flat));
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(asked, 6);
+        d = read(flat);
+        QCOMPARE(d.layerCount(), 1);
+        QCOMPARE(names(d), ink);
+        // Sans arrière-plan, la copie aplatie garde sa transparence
+        img::Document clear = s->doc();
+        clear.layer(0).visible = false;
+        clear.flatten("Fond", true);
+        QVERIFY(clear.layerCount() == 1 && !clear.layer(0).background);
+        QCOMPARE(int(clear.layer(0).pixelAt(30, 5).a), 0);
+        watch.stop();
+        s->setUnsaved(false);
+    }
+
+    // Fichier › Enregistrer demande avant de remplacer un fichier qu'une autre application a modifié (PhotoCraft #6596)
+    void saveAsksWhenChangedOnDisk()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("image.psd"));
+        CanvasWidget* canvas = w.newDocument(20, 20, true);
+        Session* s = canvas->session();
+        QVERIFY(w.writeFile(canvas, path));
+        const auto edit = [&] {
+            s->doc().layer(0).pixels.fillRect({0, 0, 5, 5}, {uint8_t(s->history().index() * 20), 9, 9, 255});
+            s->notifyPixels(QRect(0, 0, 5, 5));
+            s->commit(QStringLiteral("Remplir"));
+        };
+        const auto bytes = [&] {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray foreign("autre application");
+        const auto intrude = [&] {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(foreign) == foreign.size();
+        };
+        int asked = 0;
+        bool replace = false;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            ++asked;
+            QCOMPARE(box->objectName(), QStringLiteral("changedOnDisk"));
+            QVERIFY(box->text().contains(QStringLiteral("image.psd")));
+            for (auto* b : box->buttons())
+                if ((b->text() == QStringLiteral("Remplacer")) == replace) return b->click();
+        });
+        watch.start(5);
+        // Personne n'y a touché : rien à demander, même après ses propres enregistrements ou une copie posée dessus
+        for (int i = 0; i < 2; ++i) {
+            edit();
+            w.command(QStringLiteral("file.save"))->trigger();
+            QVERIFY(!s->isModified());
+        }
+        edit();
+        QVERIFY(w.writeFile(canvas, path, true));
+        w.command(QStringLiteral("file.save"))->trigger();
+        QVERIFY(!s->isModified());
+        QCOMPARE(asked, 0);
+        // Modifié ailleurs : Annuler laisse le fichier et le document tels quels
+        edit();
+        QVERIFY(intrude());
+        w.command(QStringLiteral("file.save"))->trigger();
+        QCOMPARE(asked, 1);
+        QCOMPARE(bytes(), foreign);
+        QVERIFY(s->isModified());
+        // Remplacer l'écrit, et la question ne revient pas
+        replace = true;
+        w.command(QStringLiteral("file.save"))->trigger();
+        QCOMPARE(asked, 2);
+        QVERIFY(!s->isModified() && bytes().startsWith("8BPS"));
+        edit();
+        w.command(QStringLiteral("file.save"))->trigger();
+        QCOMPARE(asked, 2);
+        // Une action ne demande pas ; un fichier disparu est simplement écrit de nouveau
+        auto* panel = w.findChild<ActionsPanel*>();
+        edit();
+        QVERIFY(intrude());
+        QVERIFY(panel->playSteps({img::ActionStep{"file.save"}}));
+        QCOMPARE(asked, 2);
+        QVERIFY(bytes().startsWith("8BPS"));
+        edit();
+        QVERIFY(QFile::remove(path));
+        w.command(QStringLiteral("file.save"))->trigger();
+        QCOMPARE(asked, 2);
+        QVERIFY(!s->isModified() && QFile::exists(path));
+        watch.stop();
+    }
+
     // Enregistrer sous, Enregistrer une copie et Exporter sous : l'étape garde le format, ses réglages et l'emplacement
     void saveSteps()
     {

@@ -230,7 +230,9 @@ public:
     bool moveLayerToEdge(int i, bool top); // premier ou arrière-plan, dans son groupe
     bool canMergeDown(int i) const;  // le calque du dessous est un calque de pixels frère
     bool mergeDown(int i);           // fusionne le calque i dans le calque i - 1 ; un groupe devient un calque
-    void flatten(std::string name); // un seul calque : l'arrière-plan, blanc là où l'image était transparente
+    // Un seul calque : l'arrière-plan, blanc là où l'image était transparente ; transparent : la transparence reste, en un
+    // calque ordinaire si le document n'a pas d'arrière-plan visible
+    void flatten(std::string name, bool transparent = false);
     // Fusionner les calques visibles (règle de PhotoCraft) : l'image des calques visibles va dans le plus bas
     // d'entre eux (son nom, sa place, ses verrous) ; les calques masqués restent. Faux s'il y a moins de deux
     // calques visibles.

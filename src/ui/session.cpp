@@ -164,10 +164,29 @@ QString Session::title() const
     return path_.isEmpty() ? untitled_ : QFileInfo(path_).fileName();
 }
 
+static std::optional<std::pair<qint64, QDateTime>> stampOf(const QString& path)
+{
+    const QFileInfo file(path);
+    if (path.isEmpty() || !file.exists()) return std::nullopt;
+    return std::pair(file.size(), file.lastModified());
+}
+
+void Session::stampFile()
+{
+    fileStamp_ = stampOf(path_);
+}
+
+bool Session::changedOnDisk() const
+{
+    const auto now = stampOf(path_);
+    return fileStamp_ && now && *now != *fileStamp_;
+}
+
 void Session::markSaved(const QString& path)
 {
     dropFloating(); // l'état enregistré n'est plus remplacé
     path_ = path;
+    stampFile();
     modified_ = false;
     fileReplaced_ = false;
     if (fresh_) { // ouverture d'un fichier : l'instantané d'ouverture prend son nom
