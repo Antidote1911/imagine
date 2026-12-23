@@ -59723,7 +59723,7 @@ private slots:
             QWidget* column = dockOf("layers")->dockAreaWidget();
             while (qobject_cast<QSplitter*>(column->parentWidget())->orientation() == Qt::Vertical) column = column->parentWidget();
             w.collapseColumn(column);
-            PanelIcons* icons = w.iconColumn(1);
+            PanelIcons* icons = w.panelIcons(); // l'espace n'a pas de colonne d'icônes : la première est libre
             QTRY_VERIFY(icons->isVisible());
             QVERIFY(dockOf("layers")->isClosed() && !dockOf("timeline")->isClosed());
             QVERIFY(icons->mapTo(&w, QPoint()).x() > dockOf("timeline")->mapTo(&w, QPoint()).x() + dockOf("timeline")->width() / 2);
