@@ -53,7 +53,9 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QToolButton>
+#include <QWheelEvent>
 #include <QWidgetAction>
 
 #include "toolcolor.h"
@@ -3095,9 +3097,35 @@ void OptionsBar::openCustomWarpGrid()
         t.warpGrid = -1;
         t.pendingSplit.reset();
         emit warpEdited();
+        emit warpPicked();
     }
     refresh();
 }
+
+namespace {
+
+// Une liste qui sait si son choix vient de sa fenêtre ouverte, ou des flèches ou de la molette sur la liste fermée
+class PickBox : public QComboBox {
+public:
+    bool stepping() const { return stepping_; }
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        const QScopedValueRollback guard(stepping_, true);
+        QComboBox::keyPressEvent(e);
+    }
+    void wheelEvent(QWheelEvent* e) override
+    {
+        const QScopedValueRollback guard(stepping_, true);
+        QComboBox::wheelEvent(e);
+    }
+
+private:
+    bool stepping_ = false;
+};
+
+} // namespace
 
 QWidget* OptionsBar::warpPage()
 {
@@ -3121,11 +3149,13 @@ QWidget* OptionsBar::warpPage()
             if (on) tools_->transform.pendingSplit = kinds[i];
             else tools_->transform.pendingSplit.reset();
             emit warpEdited();
+            emit warpPicked();
             refresh();
         });
     }
     l->addWidget(new QLabel(tr("Grille :")));
-    warpGrid_ = new QComboBox;
+    auto* gridBox = new PickBox;
+    warpGrid_ = gridBox;
     warpGrid_->setObjectName(QStringLiteral("warpGrid"));
     warpGrid_->addItem(tr("Par défaut"), 0);
     warpGrid_->addItem(tr("3 × 3"), 3);
@@ -3135,14 +3165,25 @@ QWidget* OptionsBar::warpPage()
     l->addWidget(warpGrid_);
     connect(warpGrid_, &QComboBox::currentIndexChanged, this, [this] {
         if (syncing_) return;
-        if (warpGrid_->currentData().toInt() < 0) openCustomWarpGrid();
-        else emit warpGridRequested(warpGrid_->currentData().toInt());
+        if (warpGrid_->currentData().toInt() < 0) {
+            warpGridAsked_ = true; // le même choix émet ensuite activated : une seule boîte
+            openCustomWarpGrid();
+            QTimer::singleShot(0, this, [this] { warpGridAsked_ = false; });
+        } else {
+            emit warpGridRequested(warpGrid_->currentData().toInt());
+        }
     });
-    connect(warpGrid_, &QComboBox::activated, this, [this](int i) { // Personnalisé… choisi de nouveau
-        if (warpGrid_->itemData(i).toInt() < 0 && tools_->transform.warpGrid < 0) openCustomWarpGrid();
+    connect(warpGrid_, &QComboBox::activated, this, [this, gridBox](int i) {
+        if (warpGridAsked_) return;
+        if (warpGrid_->itemData(i).toInt() >= 0) {
+            if (!gridBox->stepping()) emit warpPicked();
+        } else if (tools_->transform.warpGrid < 0) { // Personnalisé… choisi de nouveau
+            openCustomWarpGrid();
+        }
     });
     l->addWidget(new QLabel(tr("Déformation :")));
-    warpStyle_ = new QComboBox;
+    auto* styleBox = new PickBox;
+    warpStyle_ = styleBox;
     warpStyle_->setObjectName(QStringLiteral("warpStyle"));
     warpStyle_->addItem(warpIcon(img::WarpStyle::Custom), tr("Personnalisé"), static_cast<int>(img::WarpStyle::Custom));
     const std::array<std::pair<img::WarpStyle, QString>, 15> styles{{{img::WarpStyle::Arc, tr("Arc")},
@@ -3231,7 +3272,11 @@ QWidget* OptionsBar::warpPage()
         refresh();
     };
     connect(warpStyle_, &QComboBox::currentIndexChanged, this, changed);
+    connect(warpStyle_, &QComboBox::activated, this, [this, styleBox] { // le style déjà montré compte aussi
+        if (!styleBox->stepping()) emit warpPicked();
+    });
     connect(warpVertical_, &QToolButton::toggled, this, changed);
+    connect(warpVertical_, &QToolButton::clicked, this, &OptionsBar::warpPicked);
     for (QDoubleSpinBox* f : {warpBend_, warpH_, warpV_}) connect(f, &QDoubleSpinBox::valueChanged, this, changed);
     return scrollableRow(w);
 }

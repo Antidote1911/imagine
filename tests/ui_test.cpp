@@ -58178,6 +58178,112 @@ private slots:
         QCOMPARE(s->render(), original);
     }
 
+    // Un choix dans la barre de la Déformation rend le clavier au canevas : Entrée valide aussitôt (PhotoCraft #27757)
+    void warpEnterAfterPick()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({100, 100, 100, 100}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        TransformState& t = w.tools().transform;
+        auto* style = w.findChild<QComboBox*>(QStringLiteral("warpStyle"));
+        auto* grid = w.findChild<QComboBox*>(QStringLiteral("warpGrid"));
+        auto* split = w.findChild<QToolButton*>(QStringLiteral("warpSplit0"));
+        QVERIFY(style && grid && split);
+        const auto open = [&] {
+            QTRY_VERIFY(w.command(QStringLiteral("edit.transform.warp"))->isEnabled());
+            w.command(QStringLiteral("edit.transform.warp"))->trigger();
+            QTRY_VERIFY(canvas->isTransforming() && style->isVisible());
+        };
+        const auto focused = [&] { return w.focusWidget(); };
+        const auto pick = [&](QComboBox* box, int item) { // au pointeur, dans la liste ouverte
+            box->setFocus();
+            box->showPopup();
+            QTRY_VERIFY(box->view()->isVisible());
+            const QModelIndex i = box->model()->index(item, 0);
+            box->view()->scrollTo(i);
+            QTest::mouseClick(box->view()->viewport(), Qt::LeftButton, {}, box->view()->visualRect(i).center());
+            QTRY_VERIFY(!box->view()->isVisible());
+        };
+        const int states = s->history().count();
+        const int arc = style->findText(QStringLiteral("Arc")), flag = style->findText(QStringLiteral("Drapeau"));
+        open();
+        pick(style, arc);
+        QCOMPARE(t.warp->style, img::WarpStyle::Arc);
+        QCOMPARE(focused(), canvas);
+        QTest::keyClick(focused(), Qt::Key_Return);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        // Le style déjà montré ; puis au clavier dans la liste ouverte
+        open();
+        pick(style, style->currentIndex());
+        QCOMPARE(focused(), canvas);
+        style->setFocus();
+        style->showPopup();
+        style->view()->setCurrentIndex(style->model()->index(flag, 0));
+        QTest::keyClick(style->view(), Qt::Key_Return);
+        QCOMPARE(t.warp->style, img::WarpStyle::Flag);
+        QCOMPARE(focused(), canvas);
+        // Échap referme la liste sans rendre le clavier, et les flèches sur la liste fermée non plus
+        style->setFocus();
+        style->showPopup();
+        QTest::keyClick(style->view(), Qt::Key_Escape);
+        QTRY_VERIFY(!style->view()->isVisible());
+        QCOMPARE(focused(), style);
+        QTest::keyClick(style, Qt::Key_Up);
+        QVERIFY(t.warp->style != img::WarpStyle::Flag);
+        QCOMPARE(focused(), style);
+        // Un champ garde Entrée pour sa valeur
+        auto* bend = w.findChild<QDoubleSpinBox*>(QStringLiteral("warpBend"));
+        bend->setFocus();
+        bend->selectAll();
+        QTest::keyClicks(bend, QStringLiteral("20"));
+        QTest::keyClick(bend, Qt::Key_Return);
+        QVERIFY(canvas->isTransforming());
+        QCOMPARE(t.warp->bend, 20.0);
+        QVERIFY(focused() != canvas);
+        canvas->cancelTransform();
+        // La grille, le fractionnement, et Personnalisé… une fois sa boîte acceptée, ouverte une seule fois
+        open();
+        pick(grid, grid->findData(4));
+        QCOMPARE(t.warp->mesh->us.size(), size_t(5));
+        QCOMPARE(focused(), canvas);
+        grid->setFocus();
+        QTest::mouseClick(split, Qt::LeftButton);
+        QVERIFY(t.pendingSplit);
+        QCOMPARE(focused(), canvas);
+        QTest::mouseClick(split, Qt::LeftButton);
+        int asked = 0;
+        for (const bool ok : {false, true}) {
+            QTimer answer; // la liste se referme par une boucle d'évènements : la boîte peut tarder
+            connect(&answer, &QTimer::timeout, &w, [&, ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->objectName() != QStringLiteral("warpCustomGridDialog")) return;
+                ++asked;
+                ok ? dlg->accept() : dlg->reject();
+            });
+            answer.start(10);
+            grid->setFocus();
+            grid->showPopup();
+            grid->view()->setCurrentIndex(grid->model()->index(grid->findData(-1), 0));
+            QTest::keyClick(grid->view(), Qt::Key_Return);
+            QTest::qWait(30);
+            QCOMPARE(asked, ok ? 2 : 1);
+            QCOMPARE(focused() == canvas, ok);
+        }
+        QTest::keyClick(focused(), Qt::Key_Return); // la grille n'a pas bougé : fermée sans étape
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(s->history().index(), states - 1);
+    }
+
     void warpTransform()
     {
         MainWindow w;
