@@ -4154,13 +4154,23 @@ private slots:
         ora->markSaved(dir.filePath(QStringLiteral("pertes.ora")));
         ora->doc().color.format.mode = img::ColorMode::Grayscale;
         ora->addLayer();
-        QTimer::singleShot(0, &w, [&] {
+        // Le premier vient d'écrire le fichier du second, qui demande donc avant de le remplacer (PhotoCraft #6596)
+        int asked = 0;
+        QTimer answers;
+        connect(&answers, &QTimer::timeout, &w, [&] {
             auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            QVERIFY(box);
+            if (!box) return;
+            if (box->objectName() == QStringLiteral("changedOnDisk")) {
+                ++asked;
+                return box->defaultButton()->click();
+            }
             report = box->text();
             box->accept();
         });
+        answers.start(5);
         all->trigger();
+        answers.stop();
+        QCOMPARE(asked, 1);
         QVERIFY(a->isModified() && !twin->isModified() && ora->isModified());
         QVERIFY(report.contains(QStringLiteral("premier.imagine")) && report.contains(QStringLiteral("pertes.ora")));
         QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("enregistrés : 1.")));
