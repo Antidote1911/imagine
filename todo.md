@@ -6269,6 +6269,25 @@ la 0.37.0.
 - Non essayés : relecture par des personnes qui parlent ces langues, polices des écritures d'Asie sous Windows, vrai écran.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (810 essais).
 
+**Série 207.** Fenêtres flottantes à onglets, ligne de commande, et PhotoCraft jusqu'à `428441a8b9`.
+
+- Fenêtres flottantes à onglets : un nouveau document, un onglet ou une fenêtre déposés s'y joignent (#19797, #20664). Essai
+  `floatingWindowTabs`.
+- Nouvelle fenêtre : un onglet juste après la vue active, dans le même groupe (#28420). Essai `newWindowForDocument`.
+- Toutes les fenêtres flottantes, Cascade et Mosaïque : pas, tailles et état des commandes de PhotoCraft (#16887, #16890,
+  #16892, #28370). Essai `floatCascadeTile`.
+- Objet dynamique et calque de remplissage : curseur interdit dans tous les modes, pour six outils de plus ; le Pinceau garde sa
+  pointe s'il crée un calque (#28282). Essai `smartAndFillCursors`.
+- Alt avec un outil de forme : l'appui prélève le premier plan et le Fond, et le curseur l'annonce (#13245, #28276). Essai
+  `shapeAltEyedropper`.
+- `imagine-cli` : convertir, décrire, exécuter des commandes, traiter un dossier, sans écran. Dix essais `cli*`.
+- Déformation, Grille › Personnalisé… : la boîte pouvait se rouvrir après OK. Essai `warpEnterAfterPick`.
+- Écarts : déposer sur une autre fenêtre flottante et y réordonner les onglets sont propres à Imagine ; rendre flottant depuis
+  une mosaïque garde les cadres ; `--params` attend la liste des valeurs de la boîte, pas des réglages nommés.
+- Non essayés : fenêtres à la vraie souris, sous Wayland et en échelle fractionnaire, calque déposé sur un onglet flottant ;
+  `imagine-cli` comparé au vrai `photocraft-cli` ; pixels de ses sorties AVIF, JPEG XL, JPEG 2000, HDR et GIF.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (824 essais).
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6359,7 +6378,9 @@ la 0.37.0.
       Windows, PDF et GIF, Courbes automatiques, fonctions génératives, Camera Raw, motifs absents. Le Cisaillement des actions
       s’écarte de Photoshop jusqu’à 8 pixels sur une courbe extrême. Aucune action n’a été comparée en entier.
 - [x] Nouveaux calques de remplissage : le masque est visé dès la création, série 177.
-- [ ] Ligne de commande et pilotage externe de PhotoCraft (`photocraft-cli` et serveur MCP).
+- [x] Ligne de commande `imagine-cli` : `convert`, `info`, `run`, `batch`, `droplet`, `commands`, série 207. Essais `cli*`.
+- [ ] Ligne de commande : réglages nommés comme ceux de PhotoCraft (`{"radius":2}`), complétions et pages de manuel.
+- [ ] Pilotage externe de PhotoCraft (serveur MCP et port de contrôle).
 - [x] Les 33 autres langues de PhotoCraft, série 206.
 - [ ] Langues : 2 400 à 2 830 textes sur 6 996 traduits (533 en hindi), le reste en anglais. Les pluriels (32 textes) restent en anglais. Qt n'a pas de
       traduction de ses boîtes dans toutes ces langues.
@@ -6482,8 +6503,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 
 ### Calques, documents et panneaux
 
-- [ ] Fenêtre flottante agrandie de sa rangée d'onglets (#20664) : les fenêtres flottantes d'Imagine ne tiennent qu'un
-      document, sans rangée d'onglets
+- [x] Fenêtre flottante à plusieurs documents, agrandie de sa rangée d'onglets (#20664), série 207.
+- [ ] Plein écran avec tous les documents flottants : PhotoCraft cache les fenêtres et montre l'actif (#16846).
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
 - [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
 - [x] Couleurs au-delà du blanc en 32 bits. Remplacement de couleur et Gomme d’arrière-plan refusent le RVB 32 bits ; la

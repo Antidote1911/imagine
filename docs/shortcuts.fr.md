@@ -42,6 +42,7 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | ← et → (outils de peinture) | tourner la pointe |
 | Maj + clic | segment droit depuis le dernier point |
 | Alt + clic (pinceau) | prélever une couleur |
+| Alt + clic (outils de forme, mode Forme) | prélever la couleur de premier plan et le remplissage, sans calque de forme actif |
 | Alt + clic (Pinceau mélangeur) | charger l’image sous la forme ou la couleur du point selon le réglage de la charge |
 | X, D | permuter les couleurs, noir et blanc |
 | F5 | panneau Paramètres de forme |

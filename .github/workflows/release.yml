@@ -42,9 +42,9 @@ jobs:
           [ "$GITHUB_REF_TYPE" = tag ] || VERSION="$(grep -oP 'project\(Imagine VERSION \K[0-9.]+' CMakeLists.txt)"
           DESTDIR="$PWD/AppDir" cmake --install build
           mkdir -p dist
-          objcopy --only-keep-debug build/imagine build/imagine.debug
-          strip --strip-debug AppDir/usr/bin/imagine
-          zip -qj "dist/Imagine-$VERSION-linux-x86_64-symbols.zip" build/imagine.debug
+          for program in imagine imagine-cli; do objcopy --only-keep-debug build/$program build/$program.debug; done
+          strip --strip-debug AppDir/usr/bin/imagine AppDir/usr/bin/imagine-cli
+          zip -qj "dist/Imagine-$VERSION-linux-x86_64-symbols.zip" build/imagine.debug build/imagine-cli.debug
           # Les décodeurs et l’encodeur AV1 sont chargés à la demande par libheif.
           mkdir -p AppDir/usr/lib/libheif
           for package in libheif-plugin-libde265 libheif-plugin-dav1d libheif-plugin-aomenc; do
@@ -60,11 +60,16 @@ jobs:
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
           export APPIMAGE_EXTRACT_AND_RUN=1 QMAKE="$QT_ROOT_DIR/bin/qmake" EXTRA_QT_MODULES="svg" LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
-          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage \
+          export EXTRA_PLATFORM_PLUGINS=libqoffscreen.so # imagine-cli tourne sans écran
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage --custom-apprun packaging/linux/AppRun \
             --desktop-file AppDir/usr/share/applications/io.github.antidote1911.Imagine.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/io.github.antidote1911.Imagine.png
           mkdir -p dist
           mv Imagine*.AppImage "dist/Imagine-$VERSION-linux-x86_64.AppImage"
+          # La ligne de commande, par un lien vers l'AppImage
+          ln -s "dist/Imagine-$VERSION-linux-x86_64.AppImage" imagine-cli
+          ./imagine-cli convert resources/app/imagine-256.png essai.webp
+          test -s essai.webp
       - uses: actions/upload-artifact@v7
         with:
           name: linux
@@ -99,13 +104,14 @@ jobs:
           [ "$GITHUB_REF_TYPE" = tag ] || VERSION="$(grep -oP 'project\(Imagine VERSION \K[0-9.]+' CMakeLists.txt)"
           APP="dist/Imagine"
           mkdir -p "$APP"
-          cp build/imagine.exe build/pdfium.dll "$APP/"
-          objcopy --only-keep-debug build/imagine.exe build/imagine.debug
-          strip --strip-debug "$APP/imagine.exe"
+          cp build/imagine.exe build/imagine-cli.exe build/pdfium.dll "$APP/"
+          for program in imagine imagine-cli; do objcopy --only-keep-debug build/$program.exe build/$program.debug; done
+          strip --strip-debug "$APP/imagine.exe" "$APP/imagine-cli.exe"
           WDQ="$(find /ucrt64/bin /ucrt64/share/qt6 -iname 'windeployqt*.exe' 2>/dev/null | head -n 1 || true)"
           echo "windeployqt : $WDQ"
           [ -n "$WDQ" ]
           "$WDQ" --release --no-compiler-runtime --translations fr,en,ar,cs,da,de,es,fi,he,hu,it,ja,ka,ko,nl,pl,pt_BR,ru,sv,tr,uk,zh_CN,zh_TW "$APP/imagine.exe"
+          cp /ucrt64/share/qt6/plugins/platforms/qoffscreen.dll "$APP/platforms/" # imagine-cli tourne sans écran
           if compgen -G "/ucrt64/lib/libheif/*.dll" >/dev/null; then
             mkdir -p "$APP/libheif"
             cp /ucrt64/lib/libheif/*.dll "$APP/libheif/"
@@ -135,7 +141,9 @@ jobs:
           sha256sum "$APP/imagine.exe" | cut -d ' ' -f1 > build/sha256.txt
           objdump -p "$APP/imagine.exe" | awk '$1 == "ImageBase" {print $2}' > build/image-base.txt
           test -s build/image-base.txt
-          zip -qj "dist/Imagine-$VERSION-windows-x64-symbols.zip" build/imagine.debug build/sha256.txt build/image-base.txt
+          zip -qj "dist/Imagine-$VERSION-windows-x64-symbols.zip" build/imagine.debug build/imagine-cli.debug build/sha256.txt build/image-base.txt
+          "$APP/imagine-cli.exe" convert resources/app/imagine-256.png essai.webp
+          test -s essai.webp
           cd dist && zip -qr "Imagine-$VERSION-windows-x64.zip" Imagine
       # Installateur NSIS (pour l'utilisateur, sans élévation ; raccourcis bureau et menu Démarrer), du même dossier
       - name: Installateur

@@ -185,9 +185,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   field to restore collapsed groups. You can delete individual search results.
   Clear the search field to delete a whole group.
 - Panel menu (≡ button of each panel group): tab group, the panel's own rows, float, dock, move to another group, close, move the group up or down
-- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area; drag a tab to another pane, or off the tab bars to float it (Esc cancels); drop a floating window by its title on a tab bar to dock it; the views of one document are numbered ":1", ":2"
+- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area; drag a tab to another pane, or off the tab bars to float it (Esc cancels); drop a floating window by its title on a tab bar to dock it; drop a tab or a window on a floating window's title bar to join it as a tab; Cascade and Tile lay floating windows out without docking them; the views of one document are numbered ":1", ":2"
 - Window › Arrange: Match Zoom, Location, Rotation and All across open documents
-- Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
+- Window › Arrange › New Window: a second view of the same document, in a tab beside the first (own zoom, scroll and rotation)
 - As you pan across a large photo, each view caches up to 128 MiB of recently
   displayed pixels. The visible area stays available even if it exceeds this limit.
   Imagine redraws discarded tiles when you return to them.
@@ -1531,6 +1531,18 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Search Online** lets you choose a Lensfun profile. Imagine stores the profile with the batch settings
   and adapts it to each file’s EXIF data, even offline. Include All Subfolders preserves the folder structure at the destination.
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
+
+## Command line
+
+`imagine-cli` works without a screen. `convert` changes a file's format, `info` describes a document as JSON, `run` executes
+menu commands, `batch` plays an action on a folder, `droplet` runs a droplet and `commands` lists the commands.
+A source file is never replaced without `--in-place`. `imagine-cli <command> --help` lists the options.
+
+    imagine-cli convert photo.psd photo.webp --quality 85
+    imagine-cli run photo.png --cmd image.adjustments.invert --out negative.png
+    imagine-cli batch --actions web.atn --action Resize --in photos --out web --format jpg
+
+With the AppImage, a link named `imagine-cli` to the file runs the command line.
 
 ## Files, export and printing
 

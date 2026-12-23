@@ -207,9 +207,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Échap dans le champ rétablit les groupes repliés. Pendant la recherche, vous pouvez
   supprimer une nuance individuelle. Effacez le champ pour supprimer un groupe entier.
 - Menu du panneau (bouton ≡ de chaque groupe de panneaux) : groupe d'onglets, lignes propres au panneau, faire flotter, ancrer, déplacer vers un autre groupe, fermer, monter ou descendre le groupe
-- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents ; glisser un onglet vers un autre cadre, ou hors des barres pour le rendre flottant (Échap annule) ; lâcher une fenêtre flottante par son titre sur une barre d'onglets pour l'ancrer ; les vues d'un même document sont numérotées « :1 », « :2 »
+- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents ; glisser un onglet vers un autre cadre, ou hors des barres pour le rendre flottant (Échap annule) ; lâcher une fenêtre flottante par son titre sur une barre d'onglets pour l'ancrer ; déposer un onglet ou une fenêtre sur la barre de titre d'une fenêtre flottante l'y joint en onglet ; Cascade et Mosaïque rangent les fenêtres flottantes sans les ancrer ; les vues d'un même document sont numérotées « :1 », « :2 »
 - Fenêtre › Disposition : faire correspondre le zoom, la position, la rotation ou tout entre les documents ouverts
-- Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document (zoom, défilement et rotation propres)
+- Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document, dans un onglet à côté de la première (zoom, défilement et rotation propres)
 - Pour parcourir une grande photo, chaque vue garde en mémoire les tuiles les plus
   récentes, jusqu’à 128 Mio de pixels. La zone visible reste disponible même si elle
   dépasse cette limite. Revenir sur une zone oubliée recalcule son affichage.
@@ -1675,6 +1675,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Rechercher en ligne** permet de choisir un profil Lensfun. Imagine garde ce profil avec les réglages
   du lot et l’adapte aux EXIF de chaque fichier, même sans connexion. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
+
+## Ligne de commande
+
+`imagine-cli` travaille sans écran. `convert` change un fichier de format, `info` décrit un document en JSON, `run` exécute
+des commandes de menu, `batch` joue une action sur un dossier, `droplet` lance un droplet et `commands` liste les commandes.
+Un fichier source n'est jamais remplacé sans `--in-place`. `imagine-cli <commande> --help` donne les options.
+
+    imagine-cli convert photo.psd photo.webp --quality 85
+    imagine-cli run photo.png --cmd image.adjustments.invert --out negatif.png
+    imagine-cli batch --actions web.atn --action Réduire --in photos --out web --format jpg
+
+Avec l'AppImage, un lien nommé `imagine-cli` vers le fichier lance la ligne de commande.
 
 ## Fichiers, exportation et impression
 

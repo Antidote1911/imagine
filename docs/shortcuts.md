@@ -42,6 +42,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | ← and → (painting tools) | rotate the tip |
 | Shift + click | straight line from the last point |
 | Alt + click (brush) | pick a color |
+| Alt + click (shape tools, Shape mode) | pick the foreground color and the fill, with no shape layer active |
 | Alt + click (Mixer Brush) | load the image under the brush tip or the color at the pointer, depending on the load setting |
 | X, D | swap colors, black and white |
 | F5 | Brush Settings panel |
