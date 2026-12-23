@@ -93,9 +93,13 @@ std::shared_ptr<const NativePixels> nativeOf(const Tile* t, const DocumentColor&
 
 // La même, d'un tampon : une tuile absente d'un masque a sa valeur de remplissage (nullptr si elle est transparente)
 std::shared_ptr<const NativePixels> nativeOf(const TileBuffer& b, int tx, int ty, const DocumentColor& c);
+// Une tuile entière de cette valeur ; nullptr si elle est transparente
+std::shared_ptr<const NativePixels> filledNative(Rgba8 fill, const DocumentColor& c);
 
 // Rectangle en valeurs normalisées (format.channels() par pixel) ; hors des tuiles : la valeur de remplissage
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out);
+// La même sur plusieurs cœurs quand la zone est grande, une rangée de tuiles chacun
+void readNativeBands(const TileBuffer& b, const DocumentColor& c, Rect r, float* out);
 void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in);
 
 // Rectangle en RVBA flottant (4 valeurs par pixel), couleurs droites du document : linéaires en 32 bits RVB et gris,

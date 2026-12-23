@@ -938,7 +938,7 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const PaintColor&
 
 // Une tuile du calque pendant sa peinture : ses pixels au début du trait, et sa copie modifiable, demandée à la première écriture
 struct BrushStroke::TilePaint {
-    TilePaint(BrushStroke& s, int x, int y) : tx(x), ty(y), base(s.base_.tile(x, y))
+    TilePaint(BrushStroke& s, int x, int y, std::mutex* creation = nullptr) : tx(x), ty(y), base(s.base_.tile(x, y)), lock(creation)
     {
         const Rgba8 f = s.base_.fillValue();
         outside = {f.r, f.g, f.b, f.a};
@@ -956,9 +956,25 @@ struct BrushStroke::TilePaint {
             others.push_back(o);
         }
         if (!s.exact_) return;
-        std::shared_ptr<const NativePixels>& b = s.exactBase_[tileKey(x, y)];
+        std::shared_ptr<const NativePixels>& b = own(s.exactBase_);
         if (!b) b = nativeOf(s.base_, x, y, *s.exact_);
         exactBase = b.get();
+    }
+    // Ce que des tables par tuile du trait gardent de celle-ci, créé s'il manque ; seule la recherche attend les autres fils
+    template <class T> T& own(std::unordered_map<uint64_t, T>& tiles)
+    {
+        const auto held = locked();
+        return tiles[tileKey(tx, ty)];
+    }
+    std::unique_lock<std::mutex> locked() const { return lock ? std::unique_lock(*lock) : std::unique_lock<std::mutex>(); }
+    Tile* writable(TileBuffer& b)
+    {
+        std::shared_ptr<Tile>* slot;
+        {
+            const auto held = locked();
+            slot = &b.slot(tx, ty);
+        }
+        return &b.open(*slot);
     }
     const uint8_t* under(int lx, int ly)
     {
@@ -972,15 +988,12 @@ struct BrushStroke::TilePaint {
     }
     uint8_t* pixel(BrushStroke& s, int lx, int ly)
     {
-        if (!out) {
-            const auto held = lock ? std::unique_lock(*lock) : std::unique_lock<std::mutex>();
-            out = &s.layer_.pixels.writable(tx, ty);
-        }
+        if (!out) out = writable(s.layer_.pixels);
         return out->at(lx, ly);
     }
     void set(BrushStroke& s, int lx, int ly, const float* px)
     {
-        if (!writer) writer.emplace(s.layer_.pixels, *s.exact_, tx, ty);
+        if (!writer) writer.emplace(s.layer_.pixels, *s.exact_, tx, ty, lock);
         writer->set(lx, ly, px);
     }
 
@@ -1016,6 +1029,14 @@ struct BrushStroke::TilePaint {
     std::mutex* lock = nullptr; // tuiles peintes en parallèle : leur création se fait une à la fois
 };
 
+// La couleur des tampons qui suivent, dans les couches du document (la Dynamique de la couleur en change à chaque tampon)
+void BrushStroke::convertColor(const ToolColor& color)
+{
+    if (!exact_ || (painted_ && *painted_ == color)) return;
+    painted_ = color;
+    paint_ = dabPaint(*exact_, color);
+}
+
 // Un tampon de couleur, de force value, par-dessus les précédents. Leur force est la couverture d'avant le plafond : le
 // mélange ne dépend pas de l'opacité et ne saute pas au plafond (PhotoCraft, DabValues::tile).
 void BrushStroke::mixColor(float* under, const ToolColor& color, float covered, float value, float ceiling)
@@ -1032,10 +1053,6 @@ void BrushStroke::mixColor(float* under, const ToolColor& color, float covered, 
     if (!exact_) {
         const float c[4] = {static_cast<float>(color.r), static_cast<float>(color.g), static_cast<float>(color.b), static_cast<float>(color.a)};
         return blend(c, 4);
-    }
-    if (!painted_ || *painted_ != color) {
-        painted_ = color;
-        paint_ = dabPaint(*exact_, color);
     }
     blend(paint_.rgba.data(), 4);
     blend(paint_.native.data(), 5);
@@ -1056,19 +1073,14 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
             for (int n = 0; n < exact_->format.channels(); ++n) px[static_cast<size_t>(n)] = readSample(from, exact_->format.sample, n);
         }
         if (k > 0) {
-            if (source_) {
-                source_.read(*exact_, docX, docY, paint_.native.data()); // le pinceau ne lit que les couches
-            } else if (!mixed && (!painted_ || *painted_ != color)) {
-                painted_ = color;
-                // La Dynamique de la couleur peint d'autres couleurs que celle du trait
-                paint_ = dabPaint(*exact_, color);
-            }
             PaintColor own;
-            if (mixed) {
+            if (source_) {
+                source_.read(*exact_, docX, docY, own.native.data()); // le pinceau ne lit que les couches
+            } else if (mixed) {
                 std::copy_n(mixed, 4, own.rgba.begin());
                 std::copy_n(mixed + 4, 5, own.native.begin());
             }
-            paintExact(px.data(), docX, docY, std::min(k, 1.0f), mixed ? own : paint_);
+            paintExact(px.data(), docX, docY, std::min(k, 1.0f), source_ || mixed ? own : paint_);
         }
         t.set(*this, lx, ly, px.data());
         return;
@@ -1163,10 +1175,7 @@ void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float fl
     const uint64_t seed = 0x646974686572ull ^ s_.seed;
     const bool measured = wetMeasured_;
     Coverage *cov = nullptr, *depth = nullptr;
-    const auto coverage = [&](auto& tiles) {
-        const auto held = t.lock ? std::unique_lock(*t.lock) : std::unique_lock<std::mutex>();
-        return &tiles[tileKey(t.tx, t.ty)].own();
-    };
+    const auto coverage = [&](auto& tiles) { return &t.own(tiles).own(); };
     const Tip tip = shared; // copie locale : rien d'autre ne peut la changer pendant la boucle
     for (int y = part.y; y < part.bottom(); ++y)
         for (int x = part.x; x < part.right(); ++x) {
@@ -1240,6 +1249,7 @@ Rect BrushStroke::flushDual()
 {
     Rect dirty;
     const ToolColor color = strokeColor_.value_or(color_);
+    if (!dualDirty_.empty() && !source_ && !mixing_) convertColor(color);
     for (const auto& [key, part] : dualDirty_) {
         const auto cov = cov_.find(key);
         const int tx = floorDiv(part.x, kTile), ty = floorDiv(part.y, kTile);
@@ -1350,177 +1360,166 @@ Rect BrushStroke::dab(const Dab& dd)
     const int ox = layer_.x, oy = layer_.y;
     const Rect local = box.translated(-ox, -oy);
 
-    if (plain && static_cast<int64_t>(box.w) * box.h >= kParallelDab) {
-        // Grand tampon simple : chaque tuile ne dépend que d'elle-même, donc le résultat est le même qu'à la suite
-        std::vector<std::pair<int, int>> tiles;
-        for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-            for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) tiles.emplace_back(tx, ty);
-        std::mutex creation;
-        const auto paintAll = [&](const auto& tip) {
-            parallelFor(tiles.size(), [&](size_t i) {
-                const auto [tx, ty] = tiles[i];
-                TilePaint paint(*this, tx, ty);
-                paint.lock = &creation;
-                const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+    if (!dabColor_ && !source_) convertColor(dd.color);
+    const auto paintTile = [&](int tx, int ty, std::mutex* creation) {
+        const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+        Coverage *cov = nullptr, *deep = nullptr; // cherchée à la première couverture seulement
+        TilePaint paint(*this, tx, ty, creation);
+        const bool exact = exact_ != nullptr;
+        if (plain) {
+            const auto rows = [&](const auto& tip) {
                 if (wet) plainRows<true>(paint, part, tip, flow, 65535.0f * ceiling, dd.color);
                 else plainRows<false>(paint, part, tip, flow, 65535.0f * ceiling, dd.color);
-            });
-        };
-        if (fine) paintAll(fineTip);
-        else if (bitmap) paintAll(*bitmap);
-        else paintAll(round);
-        return box;
-    }
+            };
+            if (fine) rows(fineTip);
+            else if (bitmap) rows(*bitmap);
+            else rows(round);
+            return;
+        }
+        bool covered = false; // Forme double : la tuile est à recomposer
+        std::vector<float>*mix = nullptr, *work = nullptr;
+        Tile* dabs = nullptr; // Impressionniste : la tuile de work_
 
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty) {
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            Coverage *cov = nullptr, *deep = nullptr; // cherchée à la première couverture seulement
-            TilePaint paint(*this, tx, ty);
-            const bool exact = exact_ != nullptr;
-            if (plain) {
-                const auto rows = [&](const auto& tip) {
-                    if (wet) plainRows<true>(paint, part, tip, flow, 65535.0f * ceiling, dd.color);
-                    else plainRows<false>(paint, part, tip, flow, 65535.0f * ceiling, dd.color);
-                };
-                if (fine) rows(fineTip);
-                else if (bitmap) rows(*bitmap);
-                else rows(round);
-                continue;
-            }
-            bool covered = false; // Forme double : la tuile est à recomposer
-            std::vector<float>*mix = nullptr, *work = nullptr;
+        for (int y = part.y; y < part.bottom(); ++y) {
+            const float fy = static_cast<float>(y + oy) + 0.5f - cy;
+            for (int x = part.x; x < part.right(); ++x) {
+                const float fx = static_cast<float>(x + ox) + 0.5f - cx;
+                float a, raw = 0;
+                if (fine) {
+                    a = fineTip.at(x + ox, y + oy);
+                    if (a <= 0) continue;
+                } else if (sampled) {
+                    a = raw = bitmap->at(x + ox, y + oy);
+                    if (s_.aliased) a = a >= 0.5f ? 1.0f : 0.0f;
+                    if (a <= 0) continue;
+                } else if (s_.square) {
+                    const double px = x + ox, py = y + oy;
+                    if (px < bx0 || px >= bx1 || py < by0 || py >= by1) continue;
+                    a = 1;
+                } else if (rim) {
+                    if (!rim->covers(fx, fy)) continue;
+                    a = 1;
+                } else if (s_.aliased) {
+                    // Tout ou rien : le centre du pixel dans la pointe
+                    float u, v;
+                    frame.map(fx, fy, u, v);
+                    if (thin ? (u / r) * (u / r) + (v / 1.5f) * (v / 1.5f) > 1 : std::sqrt(u * ro * u * ro + v * v) > rm) continue;
+                    a = 1;
+                } else {
+                    a = round.value(x + ox, y + oy);
+                    if (a <= 0) continue;
+                }
+                if (noisy && a < 1) {
+                    // Bruit : un grain léger et sans biais, plutôt qu'un tramage presque binaire
+                    constexpr uint64_t kNoiseSalt = 0x006E6F697365ull;
+                    const float hard = brushNoise(x + ox, y + oy, kNoiseSalt ^ s_.seed) < a ? 1.0f : 0.0f;
+                    a += (hard - a) * 0.15f;
+                }
+                if (tipTexture) {
+                    a = textureCombine(s_.texture.mode, a, texture_->at(x + ox, y + oy), dd.depth, plainTip_);
+                    if (a <= 0) continue;
+                }
+                const unsigned sel = masked ? selection_.at(x + ox, y + oy) : 255u;
+                if (sel == 0) continue;
 
-            for (int y = part.y; y < part.bottom(); ++y) {
-                const float fy = static_cast<float>(y + oy) + 0.5f - cy;
-                for (int x = part.x; x < part.right(); ++x) {
-                    const float fx = static_cast<float>(x + ox) + 0.5f - cx;
-                    float a, raw = 0;
-                    if (fine) {
-                        a = fineTip.at(x + ox, y + oy);
-                        if (a <= 0) continue;
-                    } else if (sampled) {
-                        a = raw = bitmap->at(x + ox, y + oy);
-                        if (s_.aliased) a = a >= 0.5f ? 1.0f : 0.0f;
-                        if (a <= 0) continue;
-                    } else if (s_.square) {
-                        const double px = x + ox, py = y + oy;
-                        if (px < bx0 || px >= bx1 || py < by0 || py >= by1) continue;
-                        a = 1;
-                    } else if (rim) {
-                        if (!rim->covers(fx, fy)) continue;
-                        a = 1;
-                    } else if (s_.aliased) {
-                        // Tout ou rien : le centre du pixel dans la pointe
-                        float u, v;
-                        frame.map(fx, fy, u, v);
-                        if (thin ? (u / r) * (u / r) + (v / 1.5f) * (v / 1.5f) > 1 : std::sqrt(u * ro * u * ro + v * v) > rm) continue;
-                        a = 1;
-                    } else {
-                        a = round.value(x + ox, y + oy);
-                        if (a <= 0) continue;
-                    }
-                    if (noisy && a < 1) {
-                        // Bruit : un grain léger et sans biais, plutôt qu'un tramage presque binaire
-                        constexpr uint64_t kNoiseSalt = 0x006E6F697365ull;
-                        const float hard = brushNoise(x + ox, y + oy, kNoiseSalt ^ s_.seed) < a ? 1.0f : 0.0f;
-                        a += (hard - a) * 0.15f;
-                    }
-                    if (tipTexture) {
-                        a = textureCombine(s_.texture.mode, a, texture_->at(x + ox, y + oy), dd.depth, plainTip_);
-                        if (a <= 0) continue;
-                    }
-                    const unsigned sel = masked ? selection_.at(x + ox, y + oy) : 255u;
-                    if (sel == 0) continue;
-
-                    if (dabColor_) {
-                        const int lx = x - tx * kTile, ly = y - ty * kTile;
-                        const float k = std::min(a * flow, ceiling);
-                        if (k <= 0 || single.a == 0) continue;
-                        if (exact) {
-                            const auto n = static_cast<size_t>(exact_->format.channels());
-                            if (!work) work = &exactWork_[tileKey(tx, ty)].own();
-                            std::vector<float>& t = *work;
-                            if (t.empty()) {
-                                t.resize(static_cast<size_t>(kTile) * kTile * n);
-                                readNative(base_, *exact_, {tx * kTile, ty * kTile, kTile, kTile}, t.data());
-                            }
-                            float* at = &t[(static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)) * n];
-                            paintPixel(*exact_, at, singleExact, k, s_.mode, preserve_, PaintMix::Brush);
-                            std::array<float, 5> px{};
-                            if (paint.exactBase)
-                                for (size_t i = 0; i < n; ++i) px[i] = readSample(paint.exactBase->at(lx, ly), exact_->format.sample, static_cast<int>(i));
-                            mixPixel(*exact_, px.data(), at, switched(opacity * static_cast<float>(sel) / 255.0f));
-                            paint.set(*this, lx, ly, px.data());
-                            continue;
+                if (dabColor_) {
+                    const int lx = x - tx * kTile, ly = y - ty * kTile;
+                    const float k = std::min(a * flow, ceiling);
+                    if (k <= 0 || single.a == 0) continue;
+                    if (exact) {
+                        const auto n = static_cast<size_t>(exact_->format.channels());
+                        if (!work) work = &paint.own(exactWork_).own();
+                        std::vector<float>& t = *work;
+                        if (t.empty()) {
+                            t.resize(static_cast<size_t>(kTile) * kTile * n);
+                            readNative(base_, *exact_, {tx * kTile, ty * kTile, kTile, kTile}, t.data());
                         }
-                        uint8_t* work = work_.writable(tx, ty).at(lx, ly);
-                        const uint8_t src[4] = {single.r, single.g, single.b, single.a};
-                        uint8_t before[4];
-                        std::memcpy(before, work, 4);
-                        if (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Behind) {
-                            const float keep = 1 - k * single.a / 255.0f;
-                            for (int n = 0; n < 4; ++n) work[n] = static_cast<uint8_t>(std::clamp(work[n] * keep + src[n] * k + 0.5f, 0.0f, 255.0f));
-                        } else {
-                            blendRow(work, src, 1, static_cast<unsigned>(k * 255 + 0.5f), s_.mode, x + ox, y + oy);
-                        }
-                        if (preserve_) {
-                            for (int c = 0; c < 3; ++c)
-                                work[c] = work[3] ? static_cast<uint8_t>(std::min<unsigned>(before[3], (work[c] * before[3] + work[3] / 2) / work[3])) : uint8_t(0);
-                            work[3] = before[3];
-                        }
-                        const uint8_t* bp = paint.under(lx, ly);
-                        const float w = switched(opacity * static_cast<float>(sel) / 255.0f);
-                        uint8_t* px = paint.pixel(*this, lx, ly);
-                        for (int n = 0; n < 4; ++n) px[n] = static_cast<uint8_t>(static_cast<float>(bp[n]) + (static_cast<float>(work[n]) - static_cast<float>(bp[n])) * w + 0.5f);
+                        float* at = &t[(static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)) * n];
+                        paintPixel(*exact_, at, singleExact, k, s_.mode, preserve_, PaintMix::Brush);
+                        std::array<float, 5> px{};
+                        if (paint.exactBase)
+                            for (size_t i = 0; i < n; ++i) px[i] = readSample(paint.exactBase->at(lx, ly), exact_->format.sample, static_cast<int>(i));
+                        mixPixel(*exact_, px.data(), at, switched(opacity * static_cast<float>(sel) / 255.0f));
+                        paint.set(*this, lx, ly, px.data());
                         continue;
                     }
-
-                    if (!cov) cov = &cov_[tileKey(tx, ty)].own();
-                    const int lx = x - tx * kTile, ly = y - ty * kTile;
-                    uint16_t& c = (*cov)[static_cast<size_t>(ly) * kTile + lx];
-                    const float top = 65535.0f * ceiling;
-                    uint16_t* depth = nullptr;
-                    bool deeper = false;
-                    if (wet) {
-                        // Profondeur de ce tampon en ce pixel ; le trait garde la plus grande
-                        if (!deep) deep = &depth_[tileKey(tx, ty)].own();
-                        depth = &(*deep)[static_cast<size_t>(ly) * kTile + lx];
-                        const auto dd16 = static_cast<uint16_t>(std::clamp(sampled ? raw : 1 - round.depth(x + ox, y + oy), 0.0f, 1.0f) * 65535 + 0.5f);
-                        if (dd16 > *depth) {
-                            *depth = dd16;
-                            deeper = true;
-                        }
+                    if (!dabs) dabs = paint.writable(work_);
+                    uint8_t* work = dabs->at(lx, ly);
+                    const uint8_t src[4] = {single.r, single.g, single.b, single.a};
+                    uint8_t before[4];
+                    std::memcpy(before, work, 4);
+                    if (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Behind) {
+                        const float keep = 1 - k * single.a / 255.0f;
+                        for (int n = 0; n < 4; ++n) work[n] = static_cast<uint8_t>(std::clamp(work[n] * keep + src[n] * k + 0.5f, 0.0f, 255.0f));
+                    } else {
+                        blendRow(work, src, 1, static_cast<unsigned>(k * 255 + 0.5f), s_.mode, x + ox, y + oy);
                     }
-                    if (mixing) {
-                        // Une couleur se pose par-dessus les précédentes, même où la couverture est à son plafond
-                        const size_t channels = exact ? 9 : 4;
-                        if (!mix) mix = &mix_[tileKey(tx, ty)].own();
-                        if (mix->empty()) mix->resize(static_cast<size_t>(kTile) * kTile * channels);
-                        mixColor(&(*mix)[(static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)) * channels], dd.color, static_cast<float>(c) / 65535.0f, a * flow, ceiling);
-                        deeper = c > 0;
+                    if (preserve_) {
+                        for (int c = 0; c < 3; ++c)
+                            work[c] = work[3] ? static_cast<uint8_t>(std::min<unsigned>(before[3], (work[c] * before[3] + work[3] / 2) / work[3])) : uint8_t(0);
+                        work[3] = before[3];
                     }
-                    if (c >= top && !deeper) continue;
-                    const auto nc = c >= top ? c : fine ? std::max(c, static_cast<uint16_t>(top * a + 0.5f)) : static_cast<uint16_t>(c + (top - c) * a * flow + 0.5f);
-                    if (nc == c && !deeper) continue;
-                    c = nc;
-
-                    covered = true;
-                    if (dual) continue; // composé après les tampons de la seconde pointe
-                    const size_t i = static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx);
-                    uint16_t most = c, deepest = depth ? *depth : uint16_t(0);
-                    const TilePaint::Other* other = paint.others.empty() ? nullptr : paint.strongest(i, most, deepest);
-                    const std::vector<float>* colors = other ? other->mix : mix;
-                    float k = static_cast<float>(most) / 65535.0f;
-                    if (depth) k = wetCoverage(k, 1 - static_cast<float>(deepest) / 65535.0f, wetMeasured_);
-                    compose(paint, x, y, k, sel, dd.color, colors ? &(*colors)[i * (exact ? 9 : 4)] : nullptr);
+                    const uint8_t* bp = paint.under(lx, ly);
+                    const float w = switched(opacity * static_cast<float>(sel) / 255.0f);
+                    uint8_t* px = paint.pixel(*this, lx, ly);
+                    for (int n = 0; n < 4; ++n) px[n] = static_cast<uint8_t>(static_cast<float>(bp[n]) + (static_cast<float>(work[n]) - static_cast<float>(bp[n])) * w + 0.5f);
+                    continue;
                 }
-            }
-            if (dual && covered) {
-                Rect& r = dualDirty_[tileKey(tx, ty)];
-                r = r.united(part);
+
+                if (!cov) cov = &paint.own(cov_).own();
+                const int lx = x - tx * kTile, ly = y - ty * kTile;
+                uint16_t& c = (*cov)[static_cast<size_t>(ly) * kTile + lx];
+                const float top = 65535.0f * ceiling;
+                uint16_t* depth = nullptr;
+                bool deeper = false;
+                if (wet) {
+                    // Profondeur de ce tampon en ce pixel ; le trait garde la plus grande
+                    if (!deep) deep = &paint.own(depth_).own();
+                    depth = &(*deep)[static_cast<size_t>(ly) * kTile + lx];
+                    const auto dd16 = static_cast<uint16_t>(std::clamp(sampled ? raw : 1 - round.depth(x + ox, y + oy), 0.0f, 1.0f) * 65535 + 0.5f);
+                    if (dd16 > *depth) {
+                        *depth = dd16;
+                        deeper = true;
+                    }
+                }
+                if (mixing) {
+                    // Une couleur se pose par-dessus les précédentes, même où la couverture est à son plafond
+                    const size_t channels = exact ? 9 : 4;
+                    if (!mix) mix = &paint.own(mix_).own();
+                    if (mix->empty()) mix->resize(static_cast<size_t>(kTile) * kTile * channels);
+                    mixColor(&(*mix)[(static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)) * channels], dd.color, static_cast<float>(c) / 65535.0f, a * flow, ceiling);
+                    deeper = c > 0;
+                }
+                if (c >= top && !deeper) continue;
+                const auto nc = c >= top ? c : fine ? std::max(c, static_cast<uint16_t>(top * a + 0.5f)) : static_cast<uint16_t>(c + (top - c) * a * flow + 0.5f);
+                if (nc == c && !deeper) continue;
+                c = nc;
+
+                covered = true;
+                if (dual) continue; // composé après les tampons de la seconde pointe
+                const size_t i = static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx);
+                uint16_t most = c, deepest = depth ? *depth : uint16_t(0);
+                const TilePaint::Other* other = paint.others.empty() ? nullptr : paint.strongest(i, most, deepest);
+                const std::vector<float>* colors = other ? other->mix : mix;
+                float k = static_cast<float>(most) / 65535.0f;
+                if (depth) k = wetCoverage(k, 1 - static_cast<float>(deepest) / 65535.0f, wetMeasured_);
+                compose(paint, x, y, k, sel, dd.color, colors ? &(*colors)[i * (exact ? 9 : 4)] : nullptr);
             }
         }
+        if (dual && covered) {
+            Rect& r = paint.own(dualDirty_);
+            r = r.united(part);
+        }
+    };
+    // Chaque tuile ne dépend que d'elle-même : un grand tampon se peint sur plusieurs cœurs, avec le même résultat qu'à la suite
+    const int tx0 = floorDiv(local.x, kTile), ty0 = floorDiv(local.y, kTile), columns = floorDiv(local.right() - 1, kTile) - tx0 + 1;
+    const auto count = static_cast<size_t>(columns) * static_cast<size_t>(floorDiv(local.bottom() - 1, kTile) - ty0 + 1);
+    const auto tile = [&](size_t i, std::mutex* creation) { paintTile(tx0 + static_cast<int>(i) % columns, ty0 + static_cast<int>(i) / columns, creation); };
+    if (static_cast<int64_t>(box.w) * box.h >= kParallelDab && (!source_ || source_.concurrent())) {
+        std::mutex creation;
+        parallelFor(count, [&](size_t i) { tile(i, &creation); });
+    } else {
+        for (size_t i = 0; i < count; ++i) tile(i, nullptr);
     }
     return box;
 }

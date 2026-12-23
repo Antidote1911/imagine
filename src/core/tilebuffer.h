@@ -96,6 +96,15 @@ public:
     }
     // Tuile en écriture : créée si absente, copiée si elle est partagée.
     Tile& writable(int tx, int ty);
+    // La même en deux temps, pour écrire dans plusieurs tuiles à la fois : slot, une tuile après l'autre (sous verrou), donne
+    // la place de la tuile, qui ne bouge plus tant qu'on n'en retire pas ; open, chacun la sienne, en copie les pixels
+    std::shared_ptr<Tile>& slot(int tx, int ty)
+    {
+        touch();
+        return tiles_[tileKey(tx, ty)];
+    }
+    // proxy : garder l'image d'avant à côté des valeurs exactes ; inutile à qui écrit les deux ensemble
+    Tile& open(std::shared_ptr<Tile>& slot, bool proxy = true) const;
     // Pose une tuile toute faite (lecture d'un fichier) ; nullptr la retire.
     void setTile(int tx, int ty, std::shared_ptr<Tile> tile);
     const Map& tiles() const { return tiles_; }

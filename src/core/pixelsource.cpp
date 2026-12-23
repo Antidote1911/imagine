@@ -4,6 +4,7 @@
 #include "paintnative.h"
 
 #include <algorithm>
+#include <atomic>
 
 namespace img {
 
@@ -155,23 +156,25 @@ PixelSource PixelSource::of(Plane plane)
     const auto image = std::make_shared<const Plane>(std::move(plane));
     Rgba rgba = [image](int x, int y) { return image->pixelAt(x, y); };
     const std::shared_ptr<const DocumentColor> own = image->pixels.color();
-    if (!own) return PixelSource(std::move(rgba));
+    if (!own) return std::move(PixelSource(std::move(rgba)).setConcurrent(true));
     // Les pixels demandés se suivent : la dernière tuile lue et la dernière comparaison des formats sont gardées
     struct Last {
+        uint64_t source = 0; // la source lue par ce fil ; 0 : aucune
         uint64_t key = 0;
-        bool known = false;
         std::shared_ptr<const NativePixels> tile;
         const DocumentColor* color = nullptr;
         bool same = false;
     };
-    const auto last = std::make_shared<Last>();
-    Exact exact = [image, own, last](const DocumentColor& c, int x, int y, float* px) {
+    Exact exact = [image, own, id = newId()](const DocumentColor& c, int x, int y, float* px) {
+        static thread_local Last kept;
+        Last* const last = &kept;
+        if (last->source != id) *last = {};
         const int lx = x - image->x, ly = y - image->y, tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
         const uint64_t key = tileKey(tx, ty);
-        if (!last->known || last->key != key) {
+        if (last->source != id || last->key != key) {
             last->tile = nativeOf(image->pixels, tx, ty, *own);
             last->key = key;
-            last->known = true;
+            last->source = id;
         }
         if (last->color != &c) {
             last->color = &c;
@@ -186,7 +189,13 @@ PixelSource PixelSource::of(Plane plane)
         if (last->same) std::copy_n(v, n, px);
         else if (v[n - 1] > 0.f) convertPixel(*own, v, c, px);
     };
-    return {std::move(rgba), std::move(exact)};
+    return std::move(PixelSource(std::move(rgba), std::move(exact)).setConcurrent(true));
+}
+
+uint64_t PixelSource::newId()
+{
+    static std::atomic<uint64_t> next{0};
+    return ++next;
 }
 
 void PixelSource::read(const DocumentColor& c, int x, int y, float* px) const
@@ -195,12 +204,16 @@ void PixelSource::read(const DocumentColor& c, int x, int y, float* px) const
     const Rgba8 p = rgba_(x, y);
     std::fill_n(px, c.format.channels(), 0.f);
     if (!p.a) return;
-    if (lastFor_ != &c || last_ != p) {
-        lastPx_ = PaintColor::fromProxy(c, p).native;
-        lastFor_ = &c;
-        last_ = p;
-    }
-    std::copy_n(lastPx_.begin(), c.format.channels(), px);
+    // Dernière couleur 8 bits convertie : les pixels voisins d'un motif se ressemblent
+    struct Last {
+        uint64_t source = 0;
+        const DocumentColor* to = nullptr;
+        Rgba8 from{};
+        std::array<float, 5> px{};
+    };
+    static thread_local Last last;
+    if (last.source != id_ || last.to != &c || last.from != p) last = {id_, &c, p, PaintColor::fromProxy(c, p).native};
+    std::copy_n(last.px.begin(), c.format.channels(), px);
 }
 
 } // namespace img

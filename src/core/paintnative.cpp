@@ -233,16 +233,21 @@ void paintPixelFill(const DocumentColor& c, float* px, const PaintColor& color, 
     px[a] = o[3];
 }
 
-NativeTileWriter::NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty) : c_(c)
+NativeTileWriter::NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty, std::mutex* lock) : c_(c)
 {
     std::shared_ptr<const NativePixels> now;
-    if (const Tile* t = b.tile(tx, ty); t && t->gray && t->gray->bytes == sampleBytes(c.format.sample) && c.format.coverage) {
-        const auto open = std::const_pointer_cast<Tile>(openTile(b.tiles().at(tileKey(tx, ty)))); // masque au repos : une copie à nous seuls
-        b.setTile(tx, ty, open);
-        tile_ = open.get();
+    std::shared_ptr<Tile>* place;
+    {
+        const auto held = lock ? std::unique_lock(*lock) : std::unique_lock<std::mutex>();
+        place = &b.slot(tx, ty);
+    }
+    std::shared_ptr<Tile>& slot = *place;
+    if (slot && slot->gray && slot->gray->bytes == sampleBytes(c.format.sample) && c.format.coverage) {
+        slot = std::const_pointer_cast<Tile>(openTile(slot)); // masque au repos : une copie à nous seuls
+        tile_ = slot.get();
     } else {
-        now = nativeOf(b, tx, ty, c);
-        tile_ = &b.writable(tx, ty);
+        now = slot ? nativeOf(slot.get(), c) : filledNative(b.fillValue(), c);
+        tile_ = &b.open(slot, false);
         tile_->nativeProxy.reset();
         if (now != tile_->native) tile_->native = std::move(now);
     }

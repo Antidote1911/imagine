@@ -37,14 +37,20 @@ public:
     explicit operator bool() const { return static_cast<bool>(rgba_); }
     Rgba8 operator()(int x, int y) const { return rgba_(x, y); }
     void read(const DocumentColor& c, int x, int y, float* px) const;
+    // Plusieurs fils peuvent la lire ensemble : vrai d'une image figée ou d'un motif, à dire pour une autre fonction
+    bool concurrent() const { return concurrent_; }
+    PixelSource& setConcurrent(bool on)
+    {
+        concurrent_ = on;
+        return *this;
+    }
 
 private:
     Rgba rgba_;
     Exact exact_;
-    // Dernière couleur 8 bits convertie : les pixels voisins d'un motif se ressemblent
-    mutable const DocumentColor* lastFor_ = nullptr;
-    mutable Rgba8 last_{};
-    mutable std::array<float, 5> lastPx_{};
+    bool concurrent_ = false;
+    uint64_t id_ = newId(); // pour ce que chaque fil retient d'elle
+    static uint64_t newId();
 };
 
 // L'image fusionnée, en coordonnées du document, avec ses valeurs exactes hors du RVB 8 bits

@@ -98,8 +98,9 @@ PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor
     const QPointF src = *slot.source;
     if (slot.identity()) {
         const int dx = static_cast<int>(std::lround(anchor.x() - src.x())), dy = static_cast<int>(std::lround(anchor.y() - src.y()));
-        return {[read, dx, dy](int x, int y) { return read(x - dx, y - dy); },
-                [read, dx, dy](const img::DocumentColor& c, int x, int y, float* px) { read.read(c, x - dx, y - dy, px); }};
+        return std::move(PixelReader([read, dx, dy](int x, int y) { return read(x - dx, y - dy); },
+                                     [read, dx, dy](const img::DocumentColor& c, int x, int y, float* px) { read.read(c, x - dx, y - dy, px); })
+                             .setConcurrent(read.concurrent()));
     }
     const std::array<double, 4> m = slot.matrix();
     const auto exact = [read, m, src, anchor](const img::DocumentColor& c, int x, int y, float* px) {
@@ -133,7 +134,7 @@ PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor
         };
         return img::Rgba8{mix(p00.r, p10.r, p01.r, p11.r), mix(p00.g, p10.g, p01.g, p11.g), mix(p00.b, p10.b, p01.b, p11.b), mix(p00.a, p10.a, p01.a, p11.a)};
     };
-    return {rgba, exact};
+    return std::move(PixelReader(rgba, exact).setConcurrent(read.concurrent()));
 }
 
 QBrush checkerBrush()

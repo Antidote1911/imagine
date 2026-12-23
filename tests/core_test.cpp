@@ -5855,6 +5855,108 @@ static void testStrokeTail()
     }
 }
 
+// Un grand tampon de toute sorte, réparti sur les cœurs, donne les pixels du même calcul fait à la suite : Pinceau, Crayon,
+// Gomme, source (clonage, historique, motif), modes, Bruit, Bords humides, Dynamique de la couleur, Impressionniste et outils de
+// retouche, en 8, 16 et 32 bits, sur un calque décalé
+static void testSharedDabs()
+{
+    using namespace img;
+    const Rgba8 empty{};
+    const auto exactOf = [](const Plane& p, Rect r) {
+        std::vector<float> v;
+        if (const auto c = p.pixels.color()) {
+            v.resize(static_cast<size_t>(r.w) * r.h * c->format.channels());
+            readNative(p.pixels, *c, r, v.data());
+        }
+        return v;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document doc(720, 560);
+        doc.addLayer("Fond");
+        std::vector<uint8_t> px(720 * 560 * 4);
+        for (int y = 0; y < 560; ++y)
+            for (int x = 0; x < 720; ++x) {
+                const int a = x < 500 ? 255 : 720 - x;
+                uint8_t* p = &px[(static_cast<size_t>(y) * 720 + x) * 4];
+                p[0] = static_cast<uint8_t>((x * 7 + y * 3) % 256 * a / 255), p[1] = static_cast<uint8_t>(y * 255 / 560 * a / 255);
+                p[2] = static_cast<uint8_t>(((x / 40 + y / 40) & 1) * 180 * a / 255), p[3] = static_cast<uint8_t>(a);
+            }
+        doc.activeLayer()->pixels.writeRect({0, 0, 720, 560}, px.data(), 720 * 4);
+        if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
+        doc.activeLayer()->x = -37;
+        doc.activeLayer()->y = 21;
+        const Plane start = *doc.activeLayer();
+        const Mask oval = Mask::ellipse(720, 560, 60, 40, 640, 520, true);
+        const auto same = [&](const auto& paint) {
+            Plane shared = start, alone = start;
+            paint(shared);
+            {
+                const SerialScope serial;
+                paint(alone);
+            }
+            const Rect all{-40, -40, 820, 640};
+            std::vector<uint8_t> a(static_cast<size_t>(all.w) * all.h * 4), b(a.size()), was(a.size());
+            shared.pixels.readRect(all, a.data(), all.w * 4);
+            alone.pixels.readRect(all, b.data(), all.w * 4);
+            start.pixels.readRect(all, was.data(), all.w * 4);
+            CHECK(a == b);
+            CHECK(a != was);
+            CHECK(exactOf(shared, all) == exactOf(alone, all));
+        };
+        const auto drag = [](auto& s) {
+            s.begin(180.3f, 160.7f, 1);
+            s.lineTo(520.9f, 330.2f, 0.9f);
+            s.lineTo(300.1f, 420.4f, 1);
+        };
+        Plane moved = start;
+        moved.x += 30;
+        const PixelSource own = PixelSource::of(moved);
+        CHECK(own.concurrent() && !PixelSource([&](int, int) { return empty; }).concurrent());
+        for (int kind = 0; kind < 11; ++kind)
+            same([&](Plane& p) {
+                BrushSettings b;
+                b.size = 330;
+                b.hardness = kind % 2 ? 1.0f : 0.0f;
+                b.spacing = 0.25f;
+                b.seed = 41;
+                if (kind == 1) b.aliased = true;
+                if (kind == 5) b.mode = BlendMode::Multiply;
+                if (kind == 6) b.noise = b.wetEdges = true;
+                if (kind == 7) {
+                    b.colorDynamics.enabled = true;
+                    b.colorDynamics.hueJitter = 0.6f;
+                }
+                if (kind == 8) {
+                    b.dualBrush.enabled = true;
+                    b.dualBrush.size = 90;
+                }
+                if (kind == 9) b.mode = BlendMode::Dissolve;
+                BrushStroke s(p, b, Rgba8{200, 40, 90, 230}, kind == 2, doc.bounds(), kind % 3 == 0 ? oval : Mask{});
+                s.setPreserveTransparency(kind == 0);
+                if (kind == 3) s.setSource(own, true);
+                if (kind == 4) s.setSource(patternSource(builtinPatterns()[0].items[0], {.scale = 0.7, .angle = 15}, p.pixels.color(), false));
+                if (kind == 10) s.setDabColor([](float x, float y) { return Rgba8{static_cast<uint8_t>(static_cast<int>(x) % 200), static_cast<uint8_t>(static_cast<int>(y) % 200), 30, 200}; });
+                drag(s);
+            });
+        for (const RetouchKind kind : {RetouchKind::Blur, RetouchKind::Sharpen, RetouchKind::Smudge, RetouchKind::Dodge, RetouchKind::Burn, RetouchKind::Sponge, RetouchKind::ColorReplace,
+                                       RetouchKind::BackgroundErase})
+            for (const bool locked : {false, true})
+                same([&](Plane& p) {
+                    BrushSettings b;
+                    b.size = 330;
+                    b.hardness = 0;
+                    b.spacing = 0.25f;
+                    RetouchSettings r;
+                    r.kind = kind;
+                    if (kind == RetouchKind::ColorReplace) r.mode = BlendMode::Color, r.finger = Rgba8{30, 160, 220, 255};
+                    r.protectDetail = !locked;
+                    RetouchStroke s(p, b, r, doc.bounds(), locked ? oval : Mask{}, locked && kind != RetouchKind::BackgroundErase);
+                    if (locked && (kind == RetouchKind::Blur || kind == RetouchKind::Smudge)) s.setVisible(start);
+                    drag(s);
+                });
+    }
+}
+
 static void testBrushPresets()
 {
     const auto& presets = builtinBrushPresets();
@@ -36985,6 +37087,7 @@ int main()
     testSmoothingPerSampleAndCorners();
     testAbr();
     testStrokeTail();
+    testSharedDabs();
     testBrushPresets();
     testSymmetry();
     testPathSymmetry();

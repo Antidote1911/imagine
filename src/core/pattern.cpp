@@ -97,11 +97,12 @@ PixelSource patternSource(const Pattern& pattern, const PatternPlacement& place,
 {
     const auto sampler = std::make_shared<const PatternSampler>(pattern, place, c.get());
     PixelSource::Rgba rgba = [sampler, gray](int x, int y) { return gray ? patternGray(sampler->at(x, y)) : sampler->at(x, y); };
-    if (!c || !pattern.valid()) return PixelSource(std::move(rgba));
-    return {std::move(rgba), [sampler, gray](const DocumentColor& to, int x, int y, float* px) {
-                sampler->read(x, y, px);
-                if (float& a = px[to.format.colors()]; gray && a > 0) a = 1;
-            }};
+    if (!c || !pattern.valid()) return std::move(PixelSource(std::move(rgba)).setConcurrent(true));
+    PixelSource::Exact exact = [sampler, gray](const DocumentColor& to, int x, int y, float* px) {
+        sampler->read(x, y, px);
+        if (float& a = px[to.format.colors()]; gray && a > 0) a = 1;
+    };
+    return std::move(PixelSource(std::move(rgba), std::move(exact)).setConcurrent(true));
 }
 
 Rgba8 PatternSampler::at(int x, int y) const

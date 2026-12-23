@@ -454,7 +454,7 @@ private:
     PaintColor paint_;                                                             // dernière couleur convertie
     std::optional<ToolColor> painted_;
     void paintExact(float* px, int x, int y, float k, const PaintColor& color);
-    const PaintColor& exactColor(const ToolColor& color);
+    void convertColor(const ToolColor& color);
 };
 
 } // namespace img

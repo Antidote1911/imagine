@@ -262,14 +262,34 @@ std::shared_ptr<Tile> grayTile(const NativePixels& n)
 std::shared_ptr<const NativePixels> nativeOf(const TileBuffer& b, int tx, int ty, const DocumentColor& c)
 {
     const Tile* t = b.tile(tx, ty);
-    if (t || !b.fillValue().a) return nativeOf(t, c);
+    return t ? nativeOf(t, c) : filledNative(b.fillValue(), c);
+}
+
+std::shared_ptr<const NativePixels> filledNative(Rgba8 fill, const DocumentColor& c)
+{
+    if (!fill.a) return nullptr;
     float px[kMaxChannels] = {};
-    nativePixel(c, b.fillValue(), px);
+    nativePixel(c, fill, px);
     auto n = std::make_shared<NativePixels>(c.format);
     const auto bytes = static_cast<size_t>(c.format.pixelBytes());
     store(n->px.data(), c.format, px);
     for (size_t i = 1; i < kPixels; ++i) std::memcpy(n->px.data() + i * bytes, n->px.data(), bytes);
     return n;
+}
+
+void readNativeBands(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
+{
+    if (r.empty()) return;
+    const int first = floorDiv(r.y, kTile), last = floorDiv(r.bottom() - 1, kTile);
+    const auto stride = static_cast<size_t>(r.w) * static_cast<size_t>(c.format.channels());
+    const auto band = [&](size_t i) {
+        const Rect part = r.intersected({r.x, (first + static_cast<int>(i)) * kTile, r.w, kTile});
+        readNative(b, c, part, out + static_cast<size_t>(part.y - r.y) * stride);
+    };
+    const auto bands = static_cast<size_t>(last - first + 1);
+    if (static_cast<int64_t>(r.w) * r.h >= 40000) parallelFor(bands, band);
+    else
+        for (size_t i = 0; i < bands; ++i) band(i);
 }
 
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)

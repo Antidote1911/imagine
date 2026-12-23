@@ -5,6 +5,7 @@
 #include "blend.h"
 #include "nativepixels.h"
 
+#include <mutex>
 #include <optional>
 
 namespace img {
@@ -42,7 +43,8 @@ void mixPixel(const DocumentColor& c, float* px, const float* to, float k);
 // refaire la tuile à chaque tampon. La tuile est créée si elle manque.
 class NativeTileWriter {
 public:
-    NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty);
+    // lock : d'autres fils préparent en même temps d'autres tuiles de b
+    NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty, std::mutex* lock = nullptr);
     void set(int x, int y, const float* px); // (x, y) dans la tuile
 
 private:
