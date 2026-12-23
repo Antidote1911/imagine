@@ -58012,6 +58012,76 @@ private slots:
         QVERIFY(!w.isVisible());
     }
 
+    // Modes d'écran depuis une fenêtre de panneaux flottante : F, Maj+F et les commandes du menu ; F dans un champ est du
+    // texte (PhotoCraft #27051)
+    void screenModeFromFloatingPanel()
+    {
+        const QString key = QStringLiteral("dialogs/fullScreenSkip");
+        QSettings().remove(key);
+        QSettings().remove(QStringLiteral("window/docks"));
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        auto* dm = w.findChild<ads::CDockManager*>();
+        ads::CDockWidget* color = dm->findDockWidget(QStringLiteral("color"));
+        QVERIFY(color);
+        color->toggleView(true);
+        color->setFloating();
+        QTRY_VERIFY(color->isInFloatingContainer() && color->isVisible());
+        QWidget* floating = color->window();
+        QVERIFY(floating != &w);
+        const auto front = [&] {
+            floating->show(); // « offscreen » : ADS la cache en changeant ses attributs quand la fenêtre principale s'active
+            floating->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(floating));
+        };
+        color->widget()->setFocusPolicy(Qt::StrongFocus);
+        front();
+        color->widget()->setFocus();
+        QTest::keyClick(color->widget(), Qt::Key_F);
+        QCOMPARE(w.screenMode(), 1);
+        front();
+        QTest::keyClick(color->widget(), Qt::Key_F, Qt::ShiftModifier);
+        QCOMPARE(w.screenMode(), 0);
+        front();
+        w.command(QStringLiteral("view.screenMode.fullScreenWithMenuBar"))->trigger();
+        QCOMPARE(w.screenMode(), 1);
+        QVERIFY(w.command(QStringLiteral("view.screenMode.fullScreenWithMenuBar"))->isChecked());
+        front();
+        w.command(QStringLiteral("view.screenMode.standard"))->trigger();
+        QCOMPARE(w.screenMode(), 0);
+        // Plein écran depuis le menu demande toujours
+        front();
+        int asked = 0;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++asked;
+                box->button(QMessageBox::Cancel)->click();
+            }
+        });
+        w.command(QStringLiteral("view.screenMode.fullScreen"))->trigger();
+        QCOMPARE(asked, 1);
+        QCOMPARE(w.screenMode(), 0);
+        // Dans un champ, F s'écrit et le mode reste
+        auto* panel = color->findChild<ColorPanel*>();
+        QVERIFY(panel);
+        const auto shown = panel->mode();
+        const auto restore = qScopeGuard([&] { panel->setMode(shown); });
+        panel->setMode(ColorPanel::HueCube);
+        front();
+        QTRY_VERIFY(panel->findChild<QLineEdit*>(QStringLiteral("colorHex")) && panel->findChild<QLineEdit*>(QStringLiteral("colorHex"))->isVisible());
+        auto* field = panel->findChild<QLineEdit*>(QStringLiteral("colorHex"));
+        front();
+        field->setFocus();
+        field->clear();
+        QTest::keyClick(field, Qt::Key_F);
+        QCOMPARE(field->text().toLower(), QStringLiteral("f"));
+        QCOMPARE(w.screenMode(), 0);
+        s->setUnsaved(false);
+    }
+
     void floatingPanelsStayInFront()
     {
         QSettings().remove(QStringLiteral("window/docks"));
