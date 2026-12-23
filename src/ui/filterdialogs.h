@@ -23,7 +23,7 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
 // Graine des filtres aléatoires (Ajout de bruit, Nuages…) : une nouvelle à chaque appel, sauf quand un filtre
 // dynamique est reconstruit (setFilterSeedOverride) ; lastFilterSeed rend la dernière donnée, gardée avec le filtre
 uint32_t filterSeed();
-void setFilterSeedOverride(std::optional<uint32_t> seed);
+std::optional<uint32_t> setFilterSeedOverride(std::optional<uint32_t> seed); // rend la graine imposée jusque-là
 std::optional<uint32_t> lastFilterSeed();
 void clearFilterSeed();
 

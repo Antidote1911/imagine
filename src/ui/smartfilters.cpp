@@ -126,9 +126,10 @@ auto useFilterInputs(ToolState& tools, const std::vector<std::string>& values)
     const QColor fg = tools.foreground, bg = tools.background;
     if (const auto c = extra(values, kForeground)) tools.foreground = QColor(fromStd(*c));
     if (const auto c = extra(values, kBackground)) tools.background = QColor(fromStd(*c));
-    if (const auto seed = storedSeed(values)) setFilterSeedOverride(seed);
-    return qScopeGuard([&tools, fg, bg] {
-        setFilterSeedOverride(std::nullopt);
+    const auto seed = storedSeed(values);
+    const auto previous = seed ? setFilterSeedOverride(seed) : std::nullopt;
+    return qScopeGuard([&tools, fg, bg, replaced = seed.has_value(), previous] {
+        if (replaced) setFilterSeedOverride(previous); // une graine déjà imposée le reste
         tools.foreground = fg;
         tools.background = bg;
     });
