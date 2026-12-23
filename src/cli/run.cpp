@@ -176,21 +176,6 @@ Value answered(const Outcome& o, Context& c)
     return o.result;
 }
 
-// Une commande dans une liste (commands --json, command.list)
-Value entry(const MainWindow::CommandInfo& c)
-{
-    Value v = Value::object(), menu = Value::array();
-    for (const QString& m : c.menu) menu.items().push_back(Value(m.toStdString()));
-    v.set("id", c.id.toStdString());
-    v.set("label", c.label.toStdString());
-    v.set("menu", menu);
-    v.set("shortcut", c.shortcut.isEmpty() ? Value() : Value(c.shortcut.toStdString()));
-    v.set("enabled", c.enabled);
-    v.set("disabledReason", c.enabled ? Value() : Value((c.needsDocument ? text(QT_TRANSLATE_NOOP("cli", "aucun document ouvert")) : text(QT_TRANSLATE_NOOP("cli", "indisponible actuellement"))).toStdString()));
-    v.set("needsDocument", c.needsDocument);
-    return v;
-}
-
 // Ce que répond select.rect (PhotoCraft) : rien de choisi par une ellipse ou une intersection, ou aucun contour à montrer
 Value selected(const img::Mask& mask, const Value& params)
 {
@@ -219,9 +204,9 @@ std::optional<Value> direct(Context& c, const QString& id, const Value& params)
     if (id == QLatin1String("command.list")) {
         Params(params, {});
         Value list = Value::array();
-        for (const auto& known : w.commandList()) list.items().push_back(entry(known));
+        for (const auto& known : w.commandList()) list.items().push_back(commandEntry(known));
         for (const auto& known : c.player.commands())
-            if (known.id == QLatin1String("select.rect") || known.id == id) list.items().push_back(entry(known));
+            if (known.id == QLatin1String("select.rect") || known.id == id) list.items().push_back(commandEntry(known));
         return list;
     }
     if (id == QLatin1String("file.new")) {

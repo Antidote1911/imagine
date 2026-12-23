@@ -1,4 +1,5 @@
 // imagine-cli : Imagine en ligne de commande, sans écran (les sous-commandes de photocraft-cli)
+#include "remote/commands.h"
 #include "tasks.h"
 
 #include "files.h"
@@ -143,6 +144,7 @@ int main(int argc, char** argv)
             else if (name == "run") cli::runCommands(args);
             else if (name == "batch") cli::batch(args);
             else if (name == "droplet") cli::droplet(args);
+            else if (name == "serve") code = remote::serve(args);
             else cli::listCommands(args);
         } catch (const cli::Error& e) {
             cli::complain(QStringLiteral("error: ") + e.message);

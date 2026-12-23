@@ -202,6 +202,14 @@ const std::vector<Command>& commands()
          {{"all", nullptr, QT_TRANSLATE_NOOP("cli", "Toutes les commandes, avec leur nom et leur menu")},
           {"json", nullptr, QT_TRANSLATE_NOOP("cli", "Écrit du JSON : toutes les commandes, ou celles demandées")},
           {"filter", "TEXT", QT_TRANSLATE_NOOP("cli", "Seulement les commandes qui contiennent ce texte"), nullptr, false, true}}},
+        {"serve", QT_TRANSLATE_NOOP("cli", "Garde une session ouverte et sert des demandes JSON, une par ligne, sur l'entrée standard ou un port de cette machine"),
+         QT_TRANSLATE_NOOP("cli", "Une demande : {\"id\": 1, \"method\": \"doc.open\", \"params\": {\"path\": \"photo.png\"}} ; la méthode « methods » les liste. Aucun fichier n'est lu ni écrit sans les dossiers --automation-read-root et --automation-write-root. Le port n'écoute que 127.0.0.1 et chaque connexion prouve qu'elle connaît le jeton."),
+         {},
+         {{"port", "PORT", QT_TRANSLATE_NOOP("cli", "Écoute 127.0.0.1:PORT au lieu de l'entrée standard ; 0 choisit un port libre (sinon la variable IMAGINE_CONTROL_PORT)")},
+          {"control-token", "64-HEX", QT_TRANSLATE_NOOP("cli", "Le jeton du port, 64 chiffres hexadécimaux ; il se voit dans la liste des processus. Sans jeton, un neuf est écrit sur la sortie d'erreur")},
+          {"control-token-file", "PATH", QT_TRANSLATE_NOOP("cli", "Le fichier du jeton, lisible de son seul propriétaire ; créé s'il manque")},
+          {"automation-read-root", "DIR", QT_TRANSLATE_NOOP("cli", "Un dossier où les fichiers peuvent être lus ; répétez l'option pour en chercher plusieurs, dans l'ordre"), nullptr, true},
+          {"automation-write-root", "DIR", QT_TRANSLATE_NOOP("cli", "Le dossier où les fichiers peuvent être écrits ; il ne donne pas le droit de lire")}}},
     };
     return all;
 }

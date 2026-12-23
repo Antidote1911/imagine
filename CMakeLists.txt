@@ -553,25 +553,36 @@ if(NOT MSVC)
     target_compile_options(imagine_ui PRIVATE -Wall -Wextra)
 endif()
 
+# La ligne de commande (src/cli) et le pilotage externe (src/remote), que la fenêtre, imagine-cli et les essais partagent
+add_library(imagine_remote STATIC src/cli/args.h src/cli/args.cpp src/cli/commandhints.h src/cli/commandhints.cpp src/cli/files.h src/cli/files.cpp src/cli/info.h src/cli/info.cpp
+                                  src/cli/namedparams.h src/cli/namedparams.cpp src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h
+                                  src/remote/security.h src/remote/security.cpp src/remote/workspace.h src/remote/workspace.cpp src/remote/policy.h src/remote/policy.cpp
+                                  src/remote/wire.h src/remote/wire.cpp src/remote/desk.h src/remote/desk.cpp src/remote/access.h src/remote/access.cpp
+                                  src/remote/commands.h src/remote/serve.cpp)
+target_include_directories(imagine_remote PUBLIC src src/cli)
+target_link_libraries(imagine_remote PUBLIC imagine_ui)
+if(NOT MSVC)
+    target_compile_options(imagine_remote PRIVATE -Wall -Wextra)
+endif()
+
 if(WIN32)
     qt_add_executable(imagine WIN32 src/main.cpp resources/imagine.rc) # icône du programme (imagine.ico)
 else()
     qt_add_executable(imagine src/main.cpp)
 endif()
-target_link_libraries(imagine PRIVATE imagine_ui)
+target_link_libraries(imagine PRIVATE imagine_remote)
 target_compile_definitions(imagine PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 
 # La ligne de commande, sans écran : un programme de console, aussi sous Windows
-qt_add_executable(imagine-cli src/cli/main.cpp src/cli/args.h src/cli/args.cpp src/cli/commandhints.h src/cli/commandhints.cpp src/cli/files.h src/cli/files.cpp src/cli/info.h src/cli/info.cpp
-                              src/cli/namedparams.h src/cli/namedparams.cpp src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h)
-target_link_libraries(imagine-cli PRIVATE imagine_ui)
+qt_add_executable(imagine-cli src/cli/main.cpp)
+target_link_libraries(imagine-cli PRIVATE imagine_remote)
 target_compile_definitions(imagine-cli PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 if(NOT MSVC)
     target_compile_options(imagine-cli PRIVATE -Wall -Wextra)
 endif()
 # Les complétions et les pages de manuel d'imagine-cli, écrites d'après sa ligne de commande
-add_executable(imagine-cli-docs src/cli/docs.cpp src/cli/args.h src/cli/args.cpp)
-target_link_libraries(imagine-cli-docs PRIVATE imagine_ui)
+add_executable(imagine-cli-docs src/cli/docs.cpp)
+target_link_libraries(imagine-cli-docs PRIVATE imagine_remote)
 target_compile_definitions(imagine-cli-docs PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE AND NOT CMAKE_CROSSCOMPILING)
     set(IMAGINE_CLI_DOCS_DIR ${CMAKE_CURRENT_BINARY_DIR}/cli-docs)
@@ -584,10 +595,10 @@ if(IMAGINE_BUILD_TESTS)
     add_executable(measure_gallery EXCLUDE_FROM_ALL tools/measure_gallery.cpp)
     target_link_libraries(measure_gallery PRIVATE imagine_core Qt6::Gui)
     add_executable(ui_test tests/ui_test.cpp)
-    target_link_libraries(ui_test PRIVATE imagine_ui Qt6::Test)
+    target_link_libraries(ui_test PRIVATE imagine_remote Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                                               IMAGINE_VERSION="${PROJECT_VERSION}" IMAGINE_CLI="$<TARGET_FILE:imagine-cli>" IMAGINE_CLI_DOCS="$<TARGET_FILE:imagine-cli-docs>")
-    add_dependencies(ui_test imagine-cli imagine-cli-docs) # essais de la ligne de commande
+    add_dependencies(ui_test imagine-cli imagine-cli-docs) # essais de la ligne de commande et du pilotage externe
     add_test(NAME ui COMMAND ui_test)
     set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

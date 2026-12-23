@@ -269,6 +269,16 @@
 #include <QToolTip>
 #include <QTabWidget>
 #include <QTextBrowser>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QNetworkInterface>
+#include <QMessageAuthenticationCode>
+#include "cli/args.h"
+#include "cli/files.h"
+#include "remote/access.h"
+#include "remote/desk.h"
+#include "remote/wire.h"
+#include "remote/policy.h"
 
 // Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
 // L'anneau de la pointe, que le système dessine par-dessus la vue
@@ -366,6 +376,86 @@ static bool samePixels(const QString& path, const QImage& expected)
                 return false;
             }
     return true;
+}
+
+// Le pilotage externe : un programme gardé ouvert, une demande par ligne
+static QJsonObject jsonObject(const QByteArray& line) { return QJsonDocument::fromJson(line).object(); }
+static QByteArray requestLine(const char* method, const QJsonObject& params, int id = 1)
+{
+    return QJsonDocument(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("method"), QLatin1String(method)}, {QStringLiteral("params"), params}}).toJson(QJsonDocument::Compact) + '\n';
+}
+class Piloted {
+public:
+    Piloted(const QStringList& args, const QStringList& env = {}, const QString& program = QStringLiteral(IMAGINE_CLI))
+    {
+        QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+        e.insert(QStringLiteral("IMAGINE_LANG"), QStringLiteral("fr"));
+        for (const QString& v : env) e.insert(v.section(QLatin1Char('='), 0, 0), v.section(QLatin1Char('='), 1));
+        p.setProcessEnvironment(e);
+        p.start(program, args);
+    }
+    ~Piloted()
+    {
+        p.closeWriteChannel();
+        if (p.state() == QProcess::NotRunning || p.waitForFinished(5000)) return;
+        p.kill();
+        p.waitForFinished();
+    }
+    // La boucle d'évènements tourne : la fenêtre pilotée peut être celle de l'essai
+    QByteArray line(bool errors = false)
+    {
+        QByteArray& kept = errors ? err : out;
+        (void)QTest::qWaitFor([&] {
+            kept += errors ? p.readAllStandardError() : p.readAllStandardOutput();
+            return kept.contains('\n');
+        }, 60000);
+        const qsizetype end = kept.indexOf('\n') + 1;
+        const QByteArray got = kept.left(end);
+        kept.remove(0, end);
+        return got;
+    }
+    QJsonObject send(const QByteArray& request)
+    {
+        p.write(request);
+        return jsonObject(line());
+    }
+    QJsonObject ask(const char* method, const QJsonObject& params = {}) { return send(requestLine(method, params)); }
+    QJsonObject result(const char* method, const QJsonObject& params = {})
+    {
+        const QJsonObject r = ask(method, params);
+        if (!r.value(QLatin1String("ok")).toBool()) qWarning("%s : %s", method, qPrintable(r.value(QLatin1String("error")).toString()));
+        return r.value(QLatin1String("result")).toObject();
+    }
+    QString code(const char* method, const QJsonObject& params = {}) { return ask(method, params).value(QLatin1String("errorCode")).toString(); }
+    QProcess p;
+    QByteArray out, err;
+};
+// Une connexion au port de contrôle ; vide : le port a fermé
+struct ControlLink {
+    explicit ControlLink(quint16 port)
+    {
+        s.connectToHost(QHostAddress(QHostAddress::LocalHost), port);
+        (void)QTest::qWaitFor([&] { return s.state() == QAbstractSocket::ConnectedState; });
+    }
+    QByteArray line(int ms = 5000)
+    {
+        (void)QTest::qWaitFor([&] { return s.canReadLine() || s.state() == QAbstractSocket::UnconnectedState; }, ms);
+        return s.readLine();
+    }
+    QJsonObject send(const QByteArray& bytes)
+    {
+        s.write(bytes);
+        return jsonObject(line());
+    }
+    QJsonObject ask(const char* method, const QJsonObject& params = {}) { return send(requestLine(method, params)); }
+    bool closed(int ms = 3000) { return QTest::qWaitFor([&] { return s.state() == QAbstractSocket::UnconnectedState; }, ms); }
+    QTcpSocket s;
+};
+// Le refus d'un chemin, d'un jeton… : son code ; vide : accepté
+static QString refusalCode(const std::function<void()>& work)
+{
+    const auto r = remote::attempt(work);
+    return r ? QString::fromLatin1(r->code) : QString();
 }
 
 class UiTest : public QObject {
@@ -75491,7 +75581,7 @@ private slots:
         for (const QStringList& ask : {QStringList{QStringLiteral("--help")}, {QStringLiteral("-h")}, {QStringLiteral("help")}}) {
             r = cli(ask);
             QVERIFY(r.code == 0 && r.err.isEmpty());
-            for (const char* name : {"convert", "info", "run", "batch", "droplet", "commands"}) QVERIFY(r.out.contains(QStringLiteral("\n  ") + QLatin1String(name)));
+            for (const char* name : {"convert", "info", "run", "batch", "droplet", "commands", "serve"}) QVERIFY(r.out.contains(QStringLiteral("\n  ") + QLatin1String(name)));
         }
         const QString help = cli({QStringLiteral("convert"), QStringLiteral("--help")}).out;
         QVERIFY(help.contains(QStringLiteral("Usage: imagine-cli convert [OPTIONS] <IN> <OUT>")) && help.contains(QStringLiteral("--quality <1-100>")) && help.contains(QStringLiteral("Allow an <OUT>")));
@@ -75527,6 +75617,773 @@ private slots:
         const QStringList data = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Imagine")).entryList({QStringLiteral("imagine-cli-*")}, QDir::Dirs);
         QVERIFY(data.isEmpty());
     }
+
+    // ---- Le pilotage externe (src/remote) : ses règles de sécurité
+
+    // Le jeton : 256 bits du générateur du système, comparé en entier, gardé dans un fichier que seul son propriétaire lit
+    void remoteToken()
+    {
+        const QString token = remote::newToken();
+        QVERIFY(remote::isToken(token) && token != remote::newToken());
+        QVERIFY(remote::isToken(token.toUpper()) && !remote::isToken(token.left(63)) && !remote::isToken(token + QLatin1Char('0')) && !remote::isToken(QString(64, QLatin1Char('g'))));
+        QVERIFY(remote::sameSecret(token.toLatin1(), token.toUpper().toLatin1()));
+        QByteArray other = token.toLatin1();
+        other[63] = other[63] == '0' ? '1' : '0';
+        QVERIFY(!remote::sameSecret(token.toLatin1(), other) && !remote::sameSecret(token.toLatin1(), token.left(63).toLatin1()) && !remote::sameSecret(token.toLatin1(), {}));
+
+        QTemporaryDir dir;
+        QString error;
+        const QString path = dir.filePath(QStringLiteral("neuf/jeton"));
+        QVERIFY(remote::tokenFile(path, false, error).isEmpty() && !error.isEmpty() && !QFileInfo::exists(path)); // un client n'en crée pas
+        const QString made = remote::tokenFile(path, true, error);
+        QVERIFY(remote::isToken(made));
+        QCOMPARE(remote::tokenFile(path, true, error), made); // gardé d'un lancement à l'autre
+        QCOMPARE(remote::tokenFile(path, false, error), made);
+#ifdef Q_OS_UNIX
+        const auto mine = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser;
+        QCOMPARE(QFile::permissions(path) & ~mine, QFileDevice::Permissions());
+        for (const auto more : {QFileDevice::ReadGroup, QFileDevice::ReadOther, QFileDevice::WriteOther}) {
+            QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | more));
+            error.clear();
+            QVERIFY(remote::tokenFile(path, true, error).isEmpty() && error.contains(QStringLiteral("chmod 600")));
+        }
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        QVERIFY(QFile::link(dir.filePath(QStringLiteral("absent")), dir.filePath(QStringLiteral("lien"))));
+        QVERIFY(remote::tokenFile(dir.filePath(QStringLiteral("lien")), true, error).isEmpty() && !QFileInfo::exists(dir.filePath(QStringLiteral("absent"))));
+#endif
+        QVERIFY(remote::tokenFile(dir.path(), true, error).isEmpty());
+        for (const QByteArray& bad : {QByteArray(), QByteArray("abc"), QByteArray(5000, ' ') + token.toLatin1()}) {
+            const QString wrong = dir.filePath(QStringLiteral("faux"));
+            QVERIFY(writeText(wrong, bad) && QFile::setPermissions(wrong, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+            QVERIFY(remote::tokenFile(wrong, true, error).isEmpty());
+            QCOMPARE(readBytes(wrong), bad); // jamais remplacé
+        }
+        // Donné, ou neuf et alors montré une fois à qui a lancé le programme
+        remote::Access access;
+        QString announce;
+        const QString fresh = access.serverToken(announce, error);
+        QVERIFY(remote::isToken(fresh) && announce.contains(fresh));
+        QVERIFY(access.clientToken(error).isEmpty());
+        access.token = token.toUpper();
+        announce.clear();
+        QVERIFY(access.serverToken(announce, error) == token && announce.isEmpty() && access.clientToken(error) == token);
+        access.tokenPath = path;
+        QVERIFY(access.serverToken(announce, error).isEmpty() && access.clientToken(error).isEmpty());
+        access.token = QString();
+        QVERIFY(access.serverToken(announce, error) == made && announce.contains(path) && !announce.contains(made));
+        access = {};
+        access.token = QStringLiteral("court");
+        QVERIFY(access.serverToken(announce, error).isEmpty() && access.clientToken(error).isEmpty());
+    }
+
+    // Le défi : chaque côté prouve qu'il connaît le jeton, qui n'est pas envoyé
+    void remoteHandshake()
+    {
+        using Step = remote::Handshake::Step;
+        const QString token = remote::newToken(), nonce = remote::newToken(), other = remote::newToken();
+        // La preuve, calculée ici sans le code du programme
+        const QByteArray expected = QMessageAuthenticationCode::hash("imagine-control-v1 server\n" + nonce.toLatin1() + '\n' + other.toLatin1(), token.toLatin1(), QCryptographicHash::Sha256).toHex();
+        QCOMPARE(remote::proof(token, remote::Side::Server, nonce, other), expected);
+        QVERIFY(remote::proof(token, remote::Side::Client, nonce, other) != expected);
+        remote::Value reply;
+        const auto say = [&](remote::Handshake& h, const char* method, const QJsonObject& params) { return h.answer(requestLine(method, params), token, reply); };
+        const auto challenge = [&](remote::Handshake& h) {
+            if (say(h, "auth.challenge", {{QStringLiteral("clientNonce"), nonce}}) != Step::Challenged) return QString();
+            const QJsonObject r = jsonObject(QByteArray::fromStdString(reply.dump())).value(QLatin1String("result")).toObject();
+            const QString server = r.value(QLatin1String("serverNonce")).toString();
+            return r.value(QLatin1String("serverProof")).toString().toLatin1() == remote::proof(token, remote::Side::Server, nonce, server) ? server : QString();
+        };
+        {
+            remote::Handshake h;
+            const QString server = challenge(h);
+            QVERIFY(remote::isToken(server));
+            QCOMPARE(say(h, "auth", {{QStringLiteral("proof"), QString::fromLatin1(remote::proof(token, remote::Side::Client, nonce, server))}}), Step::Accepted);
+        }
+        {
+            remote::Handshake h;
+            QCOMPARE(say(h, "auth", {{QStringLiteral("token"), token.toUpper()}}), Step::Accepted);
+        }
+        {
+            // La preuve du serveur renvoyée telle quelle, celle d'un autre jeton, et après un défi le jeton lui-même
+            for (int i = 0; i < 4; ++i) {
+                remote::Handshake h;
+                const QString server = challenge(h);
+                const QJsonObject bad = i == 0   ? QJsonObject{{QStringLiteral("proof"), QString::fromLatin1(remote::proof(token, remote::Side::Server, nonce, server))}}
+                                        : i == 1 ? QJsonObject{{QStringLiteral("proof"), QString::fromLatin1(remote::proof(other, remote::Side::Client, nonce, server))}}
+                                        : i == 2 ? QJsonObject{{QStringLiteral("token"), token}}
+                                                 : QJsonObject{};
+                QCOMPARE(say(h, "auth", bad), Step::Refused);
+                QVERIFY(QString::fromStdString(reply.dump()).contains(QStringLiteral("authentication required")));
+            }
+        }
+        for (const auto& [method, params] : {std::pair<const char*, QJsonObject>{"methods", {}}, {"auth", {}}, {"auth", {{QStringLiteral("token"), other}}}, {"auth", {{QStringLiteral("token"), 5}}},
+                                             {"auth", {{QStringLiteral("proof"), token}}}, {"auth.challenge", {}}, {"auth.challenge", {{QStringLiteral("clientNonce"), QStringLiteral("court")}}}}) {
+            remote::Handshake h;
+            QCOMPARE(say(h, method, params), Step::Refused);
+        }
+        for (const char* line : {"", "rien", "[]", "5", "{\"method\":5}", "{\"method\":\"auth\",\"params\":[1]}"}) {
+            remote::Handshake h;
+            QCOMPARE(h.answer(line, token, reply), Step::Refused);
+        }
+        remote::Handshake twice; // un second défi ne remplace pas le premier
+        QVERIFY(!challenge(twice).isEmpty());
+        QCOMPARE(say(twice, "auth.challenge", {{QStringLiteral("clientNonce"), nonce}}), Step::Refused);
+        remote::Handshake none; // sans jeton, personne n'entre
+        QCOMPARE(none.answer(requestLine("auth", {{QStringLiteral("token"), QString()}}), {}, reply), Step::Refused);
+    }
+
+    // Les dossiers accordés : rien au départ, et aucun chemin n'en sort
+    void remoteFolders()
+    {
+        QTemporaryDir dir;
+        QDir d(dir.path());
+        QVERIFY(d.mkpath(QStringLiteral("un/sous")) && d.mkpath(QStringLiteral("deux")) && d.mkpath(QStringLiteral("sortie")) && d.mkpath(QStringLiteral("unique")));
+        const auto at = [&](const char* n) { return QFileInfo(dir.path()).canonicalFilePath() + QLatin1Char('/') + QLatin1String(n); };
+        const QImage image = cliImage();
+        for (const char* n : {"un/a.png", "un/sous/b.png", "deux/a.png", "deux/c.png", "secret.png", "unique/d.png", "sortie/vieux.png"}) QVERIFY(image.save(at(n)));
+        remote::Workspace w;
+        const auto read = [&](const QString& p) { return refusalCode([&] { w.readable(p); }); };
+        const auto write = [&](const QString& p) { return refusalCode([&] { w.writable(p); }); };
+        const auto exported = [&](const QString& p) { return refusalCode([&] { w.exportDir(p); }); };
+        const QString denied = QStringLiteral("path_not_authorized"), missing = QStringLiteral("file_not_found");
+        // Aucun dossier : rien ne se lit ni ne s'écrit
+        QVERIFY(read(at("un/a.png")) == denied && write(at("sortie/n.png")) == denied && exported(QStringLiteral("x")) == denied);
+        QString error;
+        QVERIFY(!w.setRoots({at("absent")}, {}, error) && !error.isEmpty());
+        QVERIFY(!w.setRoots({at("un/a.png")}, {}, error) && !w.setRoots({}, at("absent"), error) && !w.setRoots({}, QStringLiteral(""), error));
+        // Lire ne donne pas le droit d'écrire, ni écrire celui de lire
+        QVERIFY(w.setRoots({at("un")}, {}, error));
+        QVERIFY(read(QStringLiteral("a.png")).isEmpty() && write(QStringLiteral("n.png")) == denied);
+        QVERIFY(w.setRoots({}, at("sortie"), error));
+        QVERIFY(write(QStringLiteral("n.png")).isEmpty() && read(QStringLiteral("vieux.png")) == denied);
+        QVERIFY(w.setRoots({at("un"), at("deux")}, at("sortie"), error));
+        // Dans l'ordre des dossiers, relatif ou absolu
+        QCOMPARE(w.readable(QStringLiteral("a.png")), at("un/a.png"));
+        QCOMPARE(w.readable(QStringLiteral("c.png")), at("deux/c.png"));
+        QCOMPARE(w.readable(QStringLiteral("sous/b.png")), at("un/sous/b.png"));
+        QCOMPARE(w.readable(at("deux/a.png")), at("deux/a.png"));
+        QCOMPARE(w.writable(at("sortie/n.png")), at("sortie/n.png"));
+        QCOMPARE(read(QStringLiteral("rien.png")), missing);
+        QCOMPARE(write(QStringLiteral("absent/n.png")), missing);
+        // Hors des dossiers, ou un nom que PhotoCraft refuse
+        for (const QString& bad : {at("secret.png"), at("unique/d.png"), at("un"), QStringLiteral("../secret.png"), QStringLiteral("sous/../../secret.png"), at("un/../secret.png"), QStringLiteral("./a.png"),
+                                   QStringLiteral("sous//b.png"), QStringLiteral("sous/"), QString(), QStringLiteral("sous\\b.png"), QStringLiteral("C:/a.png"), QStringLiteral("a.png:x"), QStringLiteral("a.png\n"),
+                                   QStringLiteral("a.png."), QStringLiteral("a.png "), QStringLiteral("NUL"), QStringLiteral("con.png"), QStringLiteral("com1.png"), QStringLiteral("sous/lpt9"), QStringLiteral("/etc/passwd"),
+                                   QStringLiteral("/dev/zero")}) {
+            QVERIFY2(read(bad) == denied, qPrintable(bad));
+            QVERIFY2(write(bad) == denied, qPrintable(bad));
+            QVERIFY2(exported(bad) == denied, qPrintable(bad));
+        }
+        QVERIFY(read(QStringLiteral("sous")) == denied && write(QStringLiteral("a.png")).isEmpty()); // un dossier n'est pas un fichier
+        // Le dossier où un document lu peut être réécrit
+        bool back = true;
+        w.readable(QStringLiteral("a.png"), &back);
+        QVERIFY(!back);
+#ifdef Q_OS_UNIX
+        // Les liens : suivis dans leur dossier, refusés dès qu'ils en sortent, même vers un fichier qui n'existe pas encore
+        QVERIFY(QFile::link(at("un/a.png"), at("un/dedans.png")) && QFile::link(at("secret.png"), at("un/dehors.png")) && QFile::link(dir.path(), at("un/parent")));
+        QVERIFY(read(QStringLiteral("dedans.png")).isEmpty() && read(QStringLiteral("dehors.png")) == denied && read(QStringLiteral("parent/secret.png")) == denied);
+        QVERIFY(QFile::link(at("secret.png"), at("sortie/dehors.png")) && QFile::link(at("neuf.png"), at("sortie/vide.png")) && QFile::link(dir.path(), at("sortie/parent")));
+        QVERIFY(write(QStringLiteral("dehors.png")) == denied && write(QStringLiteral("vide.png")) == denied && write(QStringLiteral("parent/n.png")) == denied);
+        QVERIFY(exported(QStringLiteral("parent/neuf")) == denied && !QFileInfo::exists(at("neuf")));
+        // Un tube ferait attendre pour toujours
+        QCOMPARE(QProcess::execute(QStringLiteral("mkfifo"), {at("un/tube.png"), at("sortie/tube.png")}), 0);
+        QVERIFY(read(QStringLiteral("tube.png")) == denied && write(QStringLiteral("tube.png")) == denied);
+#endif
+        // Un fichier déjà là : seulement une image ou un document que le programme écrit
+        QVERIFY(writeText(at("sortie/code.py"), "print(1)") && writeText(at("sortie/sans"), "texte") && writeText(at("sortie/photo.dng"), "II*") && writeText(at("sortie/d.svg"), "<svg/>"));
+        QVERIFY(image.save(at("sortie/image"), "PNG"));
+        for (const char* n : {"code.py", "sans", "photo.dng", "d.svg"}) QVERIFY2(write(QLatin1String(n)) == denied, n);
+        QVERIFY(write(QStringLiteral("vieux.png")).isEmpty() && write(QStringLiteral("image")).isEmpty());
+        // Un dossier d'exportation, créé sous le dossier d'écriture
+        QCOMPARE(w.exportDir(QStringLiteral("x/y")), at("sortie/x/y"));
+        QVERIFY(QFileInfo(at("sortie/x/y")).isDir());
+        QCOMPARE(exported(QStringLiteral("vieux.png")), denied);
+    }
+
+    // Les commandes fermées au pilotage : celles qui touchent des fichiers ou les préférences, même dans une action
+    void remotePolicy()
+    {
+        MainWindow w;
+        for (const char* id : {"file.open", "file.openRecent", "file.save", "file.saveAs", "file.saveACopy", "file.export.exportAs", "file.export.quickExportAsPng", "file.export.exportPreferences", "file.placeEmbedded",
+                               "file.placeLinked", "file.exit", "file.print", "file.automate.batch", "file.scripts.loadFilesIntoStack", "file.revert", "file.saveForWeb", "edit.preferences.general", "edit.presets.presetManager",
+                               "edit.colorSettings", "edit.keyboardShortcuts", "edit.menus", "edit.toolbar", "view.proofSetup.custom", "layer.smartObjects.replaceContents", "layer.smartObjects.exportContents",
+                               "layer.smartObjects.relinkToFile", "layer.exportAs", "layer.quickExportAsPng", "layer.videoLayers.replaceFootage", "plugins.quelconque", "panel.actions.play", "panel.actions.loadActions"})
+            QVERIFY2(!remote::commandAllowed(QLatin1String(id)), id);
+        for (const char* id : {"file.new", "file.close", "file.fileInfo", "file.automate.fitImage", "edit.undo", "edit.fill", "image.imageSize", "filter.blur.gaussianBlur", "layer.smartObjects.convertToSmartObject",
+                               "select.all", "layer.new.layer"})
+            QVERIFY2(remote::commandAllowed(QLatin1String(id)), id);
+        // Toute commande Fichier du programme passe par la liste permise : une nouvelle est fermée d'office
+        int open = 0;
+        for (const auto& c : w.commandList())
+            if (c.id.startsWith(QLatin1String("file."))) open += remote::commandAllowed(c.id);
+        QVERIFY(open > 0 && open <= 11);
+        const auto refused = [&](const char* id, const std::vector<std::string>& values = {}) {
+            img::ActionStep s;
+            s.command = id;
+            s.values = values;
+            return !remote::stepRefusal(w, s).isEmpty();
+        };
+        QVERIFY(refused("file.saveAs") && !refused("edit.undo") && !refused("filter.blur.gaussianBlur", {"d:3"}));
+        // Un chemin glissé dans les réglages d'une commande permise
+        for (const char* path : {"s:/etc/passwd", "s:~/x.cube", "s:C:\\x.cube", "s:\\\\serveur\\x", "s:file:///x"}) QVERIFY2(refused("image.adjustments.levels", {path}), path);
+        QVERIFY(refused("image.adjustments.colorLookup", {"s:dossier/x.cube"}) && !refused("image.adjustments.levels", {"s:a/b"}));
+        QVERIFY(refused("filter.renderFilters.flame", {"s:{\"a\":[1,{\"b\":\"/etc/passwd\"}]}"}));
+        // Le contenu d'un objet lié s'ouvrirait, où qu'il soit
+        img::Document doc(8, 8);
+        doc.addLayer("lié");
+        auto smart = std::make_shared<img::SmartObject>();
+        smart->linkedPath = "/ailleurs/x.png";
+        doc.layer(doc.active()).smart = smart;
+        w.addDocument(std::move(doc), {}, QStringLiteral("lié"));
+        QVERIFY(refused("layer.smartObjects.editContents"));
+        // Un ensemble de données qui remplace des pixels lirait les images qu'il nomme
+        img::Document sets(8, 8);
+        sets.variables.defs.push_back({.name = "photo", .layer = 1, .kind = img::VarKind::Visibility});
+        w.addDocument(sets, {}, QStringLiteral("ensembles"));
+        QVERIFY(!refused("image.applyDataSet") && !refused("layer.smartObjects.editContents"));
+        sets.variables.defs[0].kind = img::VarKind::Pixels;
+        w.addDocument(std::move(sets), {}, QStringLiteral("images"));
+        QVERIFY(refused("image.applyDataSet") && refused("image.variables.dataSets"));
+        // Dans une action : l'étape fermée arrête tout, avec sa raison
+        cli::Player player(w);
+        player.allow = [&](const img::ActionStep& s) { return remote::stepRefusal(w, s); };
+        img::ActionStep invert, save;
+        invert.command = "select.all";
+        save.command = "file.export.quickExportAsPng";
+        const cli::Outcome o = player.playSteps({invert, save, invert});
+        QVERIFY(!o.ok && o.why.contains(QStringLiteral("file.export.quickExportAsPng")));
+        QVERIFY(player.playSteps({invert}).ok);
+        w.dropDocuments();
+    }
+
+    // Les lignes du protocole : bornes, demandes mal formées, réponses trop longues, budget d'un lot
+    void remoteLines()
+    {
+        const remote::Handler echo = [](const std::string& method, const remote::Value& params) -> remote::Value {
+            if (method == "refus") throw remote::Refusal{remote::kPath, QStringLiteral("non")};
+            if (method == "erreur") throw cli::Error{QStringLiteral("mauvais")};
+            if (method == "panne") throw std::runtime_error("panne");
+            return params;
+        };
+        const auto ask = [&](const QByteArray& line, qint64 limit = remote::kMaxResponse) { return jsonObject(remote::answer(line, echo, limit)); };
+        const auto error = [&](const QByteArray& line) { return ask(line).value(QLatin1String("error")).toString(); };
+        QCOMPARE(ask("{\"id\":\"x\",\"method\":\"m\",\"params\":{\"a\":1}}"), jsonObject("{\"id\":\"x\",\"ok\":true,\"result\":{\"a\":1}}"));
+        QCOMPARE(ask("{\"id\":7,\"method\":\"refus\"}"), jsonObject("{\"id\":7,\"ok\":false,\"error\":\"non\",\"errorCode\":\"path_not_authorized\"}"));
+        QCOMPARE(ask("{\"method\":\"erreur\"}").value(QLatin1String("errorCode")).toString(), QStringLiteral("invalid_parameters"));
+        QCOMPARE(ask("{\"method\":\"panne\"}").value(QLatin1String("errorCode")).toString(), QStringLiteral("internal_error"));
+        for (const QByteArray& bad : {QByteArray("{"), QByteArray("rien"), QByteArray("{\"id\":1,}"), QByteArray(200000, '[')}) QVERIFY(error(bad).startsWith(QStringLiteral("bad JSON: ")));
+        for (const char* bad : {"[]", "5", "null", "{}", "{\"id\":1,\"method\":5}"}) QCOMPARE(error(bad), QStringLiteral("missing `method`"));
+        // Une réponse trop longue devient une erreur, qui garde le numéro de la demande
+        const QByteArray longOne = "{\"id\":3,\"method\":\"m\",\"params\":{\"a\":\"" + QByteArray(400, 'x') + "\"}}";
+        QVERIFY(ask(longOne).value(QLatin1String("ok")).toBool());
+        const QByteArray cut = remote::answer(longOne, echo, 300);
+        QVERIFY(cut.size() <= 300 && jsonObject(cut).value(QLatin1String("id")).toInt() == 3 && cut.contains("budget_exceeded"));
+        // Le budget : compté comme il s'écrit
+        const remote::Value quote("\"\"\"\"");
+        QVERIFY(remote::Budget(false, 11).charge(quote) && !remote::Budget(false, 10).charge(quote) && !remote::Budget(true, 11).charge(quote));
+        remote::Budget two(false, 6);
+        QVERIFY(two.charge(remote::Value("a")) && !two.charge(remote::Value("a")));
+        // L'entrée standard : une ligne trop longue est oubliée en entier, la suivante est lue
+        FILE* f = std::tmpfile();
+        QVERIFY(f);
+        const QByteArray text = "court\n" + QByteArray(8, 'a') + "\n" + QByteArray(7, 'b') + "\n\xff\xfe\n\nfin";
+        std::fwrite(text.constData(), 1, static_cast<size_t>(text.size()), f);
+        std::rewind(f);
+        QByteArray line;
+        using remote::Line;
+        QVERIFY(remote::readLine(f, line, 8) == Line::Read && line == "court");
+        QVERIFY(remote::readLine(f, line, 8) == Line::TooLong && line.isEmpty());
+        QVERIFY(remote::readLine(f, line, 8) == Line::Read && line == QByteArray(7, 'b')); // la borne compte le retour
+        QCOMPARE(remote::readLine(f, line, 8), Line::NotUtf8);
+        QVERIFY(remote::readLine(f, line, 8) == Line::Read && line.isEmpty());
+        QVERIFY(remote::readLine(f, line, 8) == Line::Read && line == "fin");
+        QCOMPARE(remote::readLine(f, line, 8), Line::End);
+        std::fclose(f);
+    }
+
+    // Le port : 127.0.0.1 seulement, un jeton d'abord, et des bornes que rien ne prolonge
+    void remotePort()
+    {
+        const QString token = remote::newToken();
+        int calls = 0;
+        const remote::Handler echo = [&](const std::string&, const remote::Value& params) {
+            ++calls;
+            return params;
+        };
+        QString error;
+        QVERIFY(!remote::Server(QStringLiteral("court"), echo).listen(0, error) && !error.isEmpty());
+        remote::Server server(token, echo);
+        QVERIFY(server.listen(0, error));
+        QVERIFY(server.port() != 0 && server.address() == QHostAddress(QHostAddress::LocalHost));
+        QVERIFY(!remote::Server(token, echo).listen(server.port(), error)); // déjà pris
+        for (const QHostAddress& a : QNetworkInterface::allAddresses()) { // les autres adresses de la machine
+            if (a.isLoopback() || a.protocol() != QAbstractSocket::IPv4Protocol) continue;
+            QTcpSocket s;
+            s.connectToHost(a, server.port());
+            QVERIFY(!QTest::qWaitFor([&] { return s.state() == QAbstractSocket::ConnectedState; }, 300));
+        }
+        const QJsonObject good{{QStringLiteral("token"), token}};
+        const auto message = [](const QJsonObject& r) { return r.value(QLatin1String("error")).toString(); };
+        {
+            // Sans jeton, ou avec un faux : une réponse, puis plus rien ; aucune commande n'est jouée
+            ControlLink a(server.port()), b(server.port());
+            QCOMPARE(message(a.ask("methods")), QStringLiteral("authentication required"));
+            QVERIFY(a.closed());
+            QCOMPARE(message(b.send(requestLine("auth", {{QStringLiteral("token"), remote::newToken()}}) + requestLine("methods", {}))), QStringLiteral("authentication required"));
+            QVERIFY(b.line().isEmpty() && b.closed());
+            QCOMPARE(calls, 0);
+        }
+        {
+            ControlLink a(server.port());
+            QVERIFY(a.ask("auth", good).value(QLatin1String("ok")).toBool());
+            QCOMPARE(a.ask("m", {{QStringLiteral("x"), 1}}).value(QLatin1String("result")).toObject().value(QLatin1String("x")).toInt(), 1);
+            QCOMPARE(message(a.ask("auth", good)), QStringLiteral("already authenticated"));
+            QVERIFY(message(a.send("rien\n")).startsWith(QStringLiteral("bad JSON"))); // la connexion reste
+            // Deux demandes d'un coup : deux réponses, dans l'ordre
+            a.s.write("\n" + requestLine("m", {}, 5) + requestLine("m", {}, 6));
+            QCOMPARE(jsonObject(a.line()).value(QLatin1String("id")).toInt(), 5);
+            QCOMPARE(jsonObject(a.line()).value(QLatin1String("id")).toInt(), 6);
+            QCOMPARE(message(a.send("\xff\xfe\n")), QStringLiteral("request is not valid UTF-8"));
+            QVERIFY(a.closed());
+        }
+        {
+            // Une demande plus longue que la borne : une erreur puis la fermeture, avant même son retour
+            ControlLink a(server.port());
+            QVERIFY(a.ask("auth", good).value(QLatin1String("ok")).toBool());
+            QCOMPARE(message(a.send(QByteArray(remote::kMaxRequest + 10, 'x'))), QStringLiteral("request exceeds 1048576 bytes"));
+            QVERIFY(a.closed());
+            // Une ligne à la borne passe
+            ControlLink b(server.port());
+            QVERIFY(b.ask("auth", good).value(QLatin1String("ok")).toBool());
+            QByteArray full = requestLine("m", {});
+            full.insert(full.size() - 1, QByteArray(remote::kMaxRequest - full.size(), ' '));
+            QCOMPARE(full.size(), remote::kMaxRequest);
+            QVERIFY(b.send(full).value(QLatin1String("ok")).toBool());
+        }
+        {
+            server.limits.connections = 2;
+            QTRY_COMPARE(server.findChildren<QTcpSocket*>().size(), 0);
+            ControlLink a(server.port()), b(server.port());
+            QVERIFY(b.ask("auth", good).value(QLatin1String("ok")).toBool());
+            ControlLink c(server.port());
+            QCOMPARE(message(jsonObject(c.line())), QStringLiteral("connection limit reached"));
+            QVERIFY(c.closed());
+            a.s.abort();
+            QTRY_COMPARE(server.findChildren<QTcpSocket*>().size(), 1);
+            ControlLink d(server.port());
+            QVERIFY(d.ask("auth", good).value(QLatin1String("ok")).toBool());
+        }
+        {
+            // Le délai pour s'identifier part de la connexion : écrire sans cesse ne le prolonge pas
+            server.limits.connections = 16;
+            server.limits.authMs = 400;
+            ControlLink a(server.port()), b(server.port());
+            QVERIFY(b.ask("auth", good).value(QLatin1String("ok")).toBool());
+            QElapsedTimer t;
+            t.start();
+            while (a.s.state() == QAbstractSocket::ConnectedState && t.elapsed() < 5000) {
+                a.s.write(" ");
+                QTest::qWait(30);
+            }
+            QVERIFY(t.elapsed() < 5000);
+            QVERIFY(b.ask("m").value(QLatin1String("ok")).toBool()); // celle qui s'est identifiée reste
+        }
+        {
+            server.limits.idleMs = 400; // le silence ferme aussi une connexion identifiée
+            ControlLink a(server.port());
+            QVERIFY(a.ask("auth", good).value(QLatin1String("ok")).toBool());
+            QVERIFY(a.closed());
+        }
+    }
+
+    // Le client : il ne prouve qu'il connaît le jeton qu'à un programme qui le connaît
+    void remoteBridge()
+    {
+        for (const char* text : {"9000", "127.0.0.1:9000", "localhost:9000"}) QCOMPARE(remote::Bridge::address(QLatin1String(text)).value_or(0), quint16(9000));
+        for (const char* text : {"", "0", "65536", "-1", "+9", " 9", "192.168.1.2:9000", "exemple.org:80", "0.0.0.0:9000", "9000x"}) QVERIFY2(!remote::Bridge::address(QLatin1String(text)), text);
+        const QString token = remote::newToken();
+        remote::Server server(token, [](const std::string& method, const remote::Value& params) {
+            if (method == "refus") throw remote::Refusal{remote::kNoDocument, QStringLiteral("rien")};
+            return params;
+        });
+        QString error;
+        QVERIFY(server.listen(0, error));
+        // Le client attend ses réponses : il a son fil, comme son programme
+        const auto call = [](quint16 port, const QString& key, const char* method) {
+            QString got;
+            std::unique_ptr<QThread> t(QThread::create([&] {
+                remote::Bridge bridge(port, key);
+                const auto r = remote::attempt([&] {
+                    remote::Value v = remote::Value::object();
+                    v.set("x", 3);
+                    got = QString::fromStdString(bridge.call(method, v).dump() + bridge.call(method, v).dump());
+                });
+                if (r) got = QLatin1String(r->code) + QLatin1Char(' ') + r->message;
+            }));
+            t->start();
+            (void)QTest::qWaitFor([&] { return t->isFinished(); }, 20000);
+            t->wait();
+            return got;
+        };
+        QCOMPARE(call(server.port(), token, "m"), QStringLiteral("{\"x\":3}{\"x\":3}"));
+        QCOMPARE(call(server.port(), token, "refus"), QStringLiteral("no_document rien"));
+        QVERIFY(call(server.port(), remote::newToken(), "m").startsWith(QStringLiteral("internal_error ")));
+        // Un autre programme à l'écoute : il ne reçoit ni le jeton ni une preuve
+        QTcpServer fake;
+        QVERIFY(fake.listen(QHostAddress::LocalHost));
+        QByteArray heard;
+        connect(&fake, &QTcpServer::newConnection, &fake, [&] {
+            QTcpSocket* s = fake.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, s, [&heard, s] {
+                heard += s->readAll();
+                const QString nonce = remote::newToken();
+                s->write("{\"id\":0,\"ok\":true,\"result\":{\"serverNonce\":\"" + nonce.toLatin1() + "\",\"serverProof\":\"" + nonce.toLatin1() + "\"}}\n");
+            });
+        });
+        QVERIFY(call(fake.serverPort(), token, "m").contains(QStringLiteral("ne connaît pas le jeton")));
+        QVERIFY(heard.contains("auth.challenge") && heard.count('\n') == 1 && !heard.contains(token.toLatin1()));
+        const quint16 gone = fake.serverPort();
+        fake.close();
+        QVERIFY(call(gone, token, "m").contains(QStringLiteral("--control")));
+    }
+
+    // ---- imagine-cli serve
+
+    void remoteServe()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("r")) && QDir(dir.path()).mkpath(QStringLiteral("w")));
+        const QImage image = cliImage();
+        QVERIFY(image.save(dir.filePath(QStringLiteral("r/a.png"))) && image.save(dir.filePath(QStringLiteral("secret.png"))));
+        const QString key = QStringLiteral("path");
+        {
+            // Sans dossier accordé, aucun fichier
+            Piloted none({QStringLiteral("serve")});
+            QCOMPARE(none.code("doc.open", {{key, dir.filePath(QStringLiteral("r/a.png"))}}), QStringLiteral("path_not_authorized"));
+            QVERIFY(none.result("doc.new", {{QStringLiteral("width"), 5}, {QStringLiteral("height"), 4}}).value(QLatin1String("documents")).toArray().size() == 1);
+            QCOMPARE(none.code("doc.save", {{key, dir.filePath(QStringLiteral("w/n.png"))}}), QStringLiteral("path_not_authorized"));
+            QCOMPARE(none.code("doc.render", {{key, dir.filePath(QStringLiteral("w/n.png"))}}), QStringLiteral("path_not_authorized"));
+            QCOMPARE(none.code("doc.exportLayers", {{QStringLiteral("dir"), dir.filePath(QStringLiteral("w/n"))}}), QStringLiteral("path_not_authorized"));
+            QVERIFY(QDir(dir.filePath(QStringLiteral("w"))).isEmpty());
+        }
+        Piloted s({QStringLiteral("serve"), QStringLiteral("--automation-read-root"), dir.filePath(QStringLiteral("r")), QStringLiteral("--automation-write-root"), dir.filePath(QStringLiteral("w"))});
+        const QJsonArray methods = s.ask("methods").value(QLatin1String("result")).toArray();
+        QCOMPARE(methods.size(), 19);
+        for (const QJsonValue& m : methods) QVERIFY2(s.code(qPrintable(m.toString()), {{QStringLiteral("inconnu"), 1}}) != QStringLiteral("unknown_command"), qPrintable(m.toString()));
+        // Mal formé : une erreur, et la session continue
+        QVERIFY(s.send("{\n").value(QLatin1String("error")).toString().startsWith(QStringLiteral("bad JSON")));
+        QVERIFY(s.send("\xff\n").value(QLatin1String("error")).toString().contains(QStringLiteral("UTF-8")));
+        QVERIFY(s.send(QByteArray(remote::kMaxRequest + 5, 'x') + '\n').value(QLatin1String("error")).toString().contains(QStringLiteral("1048576")));
+        QCOMPARE(s.code("doc.opne"), QStringLiteral("unknown_command"));
+        QVERIFY(s.ask("doc.opne").value(QLatin1String("error")).toString().contains(QStringLiteral("doc.open")));
+        QCOMPARE(s.code("doc.inspect"), QStringLiteral("no_document"));
+        QVERIFY(s.result("session.list").value(QLatin1String("active")).isNull());
+        // doc.open
+        QCOMPARE(s.code("doc.open"), QStringLiteral("invalid_parameters"));
+        QCOMPARE(s.code("doc.open", {{key, 5}}), QStringLiteral("invalid_parameters"));
+        QCOMPARE(s.code("doc.open", {{key, QStringLiteral("a.png")}, {QStringLiteral("force"), true}}), QStringLiteral("invalid_parameters"));
+        QCOMPARE(s.code("doc.open", {{key, QStringLiteral("b.png")}}), QStringLiteral("file_not_found"));
+        for (const QString& bad : {QStringLiteral("../secret.png"), dir.filePath(QStringLiteral("secret.png"))}) QCOMPARE(s.code("doc.open", {{key, bad}}), QStringLiteral("path_not_authorized"));
+        QJsonObject r = s.result("doc.open", {{key, QStringLiteral("a.png")}});
+        QVERIFY(r.value(QLatin1String("index")).toInt() == 0 && r.value(QLatin1String("width")).toInt() == image.width() && r.value(QLatin1String("name")).toString() == QStringLiteral("a.png"));
+        QVERIFY(s.result("doc.open", {{key, dir.filePath(QStringLiteral("r/a.png"))}}).value(QLatin1String("alreadyOpen")).toBool());
+        // doc.new, session.list, doc.select, doc.inspect
+        r = s.result("doc.new", {{QStringLiteral("width"), 12}, {QStringLiteral("height"), 8}, {QStringLiteral("name"), QStringLiteral("neuf")}, {QStringLiteral("background"), QStringLiteral("#ff0000")}});
+        QVERIFY(r.value(QLatin1String("active")).toInt() == 1 && r.value(QLatin1String("documents")).toArray().size() == 2);
+        QCOMPARE(s.code("doc.new", {{QStringLiteral("profile"), QStringLiteral("/etc/x.icc")}}), QStringLiteral("path_not_authorized"));
+        QVERIFY(!s.code("doc.new", {{QStringLiteral("width"), 0}}).isEmpty());
+        QCOMPARE(s.code("doc.select"), QStringLiteral("invalid_parameters"));
+        QCOMPARE(s.code("doc.select", {{QStringLiteral("index"), 9}}), QStringLiteral("no_document"));
+        QCOMPARE(s.code("doc.select", {{QStringLiteral("index"), -1}}), QStringLiteral("invalid_parameters"));
+        QCOMPARE(s.result("doc.select", {{QStringLiteral("index"), 0}}).value(QLatin1String("active")).toInt(), 0);
+        QCOMPARE(s.result("doc.inspect", {{QStringLiteral("index"), 1}}).value(QLatin1String("width")).toInt(), 12);
+        QCOMPARE(s.result("session.list").value(QLatin1String("active")).toInt(), 0); // lire un autre document ne change pas de document
+        // doc.render : dans la réponse, ou dans le dossier d'écriture
+        const auto shown = [&](const QJsonObject& p) { return QImage::fromData(QByteArray::fromBase64(s.result("doc.render", p).value(QLatin1String("base64")).toString().toLatin1())); };
+        QCOMPARE(shown({{QStringLiteral("index"), 1}, {QStringLiteral("maxSide"), 0}}).size(), QSize(12, 8));
+        QCOMPARE(shown({{QStringLiteral("index"), 1}}).pixelColor(3, 3), QColor(255, 0, 0));
+        QCOMPARE(shown({{QStringLiteral("index"), 1}, {QStringLiteral("maxSide"), 6}}).size(), QSize(6, 4));
+        QCOMPARE(s.code("doc.render", {{QStringLiteral("maxSide"), 2049}}), QStringLiteral("budget_exceeded"));
+        QVERIFY(s.result("doc.render", {{key, QStringLiteral("vue.png")}}).value(QLatin1String("bytes")).toInt() > 0);
+        QVERIFY(samePixels(dir.filePath(QStringLiteral("w/vue.png")), image));
+        QCOMPARE(s.code("doc.render", {{key, QStringLiteral("../vue.png")}}), QStringLiteral("path_not_authorized"));
+        // jobs : une commande finit toujours avant sa réponse
+        QCOMPARE(s.ask("jobs.list").value(QLatin1String("result")).toArray().size(), 0);
+        QCOMPARE(s.result("jobs.cancel").value(QLatin1String("cancelled")).toInt(-1), 0);
+        QCOMPARE(s.code("jobs.cancel", {{QStringLiteral("job"), 3}}), QStringLiteral("invalid_parameters"));
+        // doc.close : sans question, même modifié
+        r = s.result("doc.close", {{QStringLiteral("index"), 1}});
+        QCOMPARE(r.value(QLatin1String("documents")).toArray().size(), 1);
+        s.result("doc.close");
+        QCOMPARE(s.code("doc.close"), QStringLiteral("no_document"));
+        // Un document trop grand pour un aperçu
+        QVERIFY(!s.result("doc.new", {{QStringLiteral("width"), 8200}, {QStringLiteral("height"), 8200}}).isEmpty());
+        QCOMPARE(s.code("doc.render"), QStringLiteral("budget_exceeded"));
+        s.p.closeWriteChannel(); // la fin de l'entrée finit le programme
+        QVERIFY(s.p.waitForFinished(20000));
+        QCOMPARE(s.p.exitCode(), 0);
+    }
+
+    // doc.save : dans le dossier d'écriture ; sans chemin, seul un document à calques venu de là est réécrit
+    void remoteSave()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("r")) && QDir(dir.path()).mkpath(QStringLiteral("w")));
+        const QImage image = cliImage();
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        QVERIFY(image.save(at("r/a.png")) && image.save(at("w/plat.png")) && writeText(at("w/code.py"), "print(1)"));
+        QVERIFY(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("r/a.png"), QStringLiteral("r/a.psd")}).code == 0);
+        const QByteArray original = readBytes(at("r/a.psd")), flat = readBytes(at("w/plat.png"));
+        Piloted s({QStringLiteral("serve"), QStringLiteral("--automation-read-root"), at("r"), QStringLiteral("--automation-read-root"), at("w"), QStringLiteral("--automation-write-root"), at("w")});
+        const QString key = QStringLiteral("path");
+        const auto save = [&](const QString& path, QJsonObject more = {}) {
+            more.insert(key, path);
+            return s.code("doc.save", more);
+        };
+        QCOMPARE(s.code("doc.save"), QStringLiteral("no_document"));
+        // Lu dans le dossier de lecture : jamais réécrit
+        s.result("doc.open", {{key, QStringLiteral("a.psd")}});
+        QCOMPARE(s.code("doc.save"), QStringLiteral("path_not_authorized"));
+        QCOMPARE(save(at("r/a.psd")), QStringLiteral("path_not_authorized"));
+        QCOMPARE(save(QStringLiteral("code.py")), QStringLiteral("path_not_authorized"));
+        QVERIFY(!save(QStringLiteral("x.heic")).isEmpty() && !QFileInfo::exists(at("w/x.heic")));
+        QCOMPARE(save(QStringLiteral("x.jpg"), {{QStringLiteral("quality"), 0}}), QStringLiteral("invalid_parameters"));
+        QCOMPARE(save(QStringLiteral("x.tif"), {{QStringLiteral("tiffCompression"), QStringLiteral("jpeg")}}), QStringLiteral("invalid_parameters"));
+        QCOMPARE(save(QStringLiteral("x.tga"), {{QStringLiteral("tgaBits"), 16}}), QStringLiteral("invalid_parameters"));
+        const QJsonObject jpeg = s.result("doc.save", {{key, QStringLiteral("x.jpg")}, {QStringLiteral("quality"), 90}, {QStringLiteral("jpegFormat"), QStringLiteral("progressive")}});
+        QVERIFY(jpeg.value(QLatin1String("warnings")).toArray().size() == 1 && QImageReader::imageFormat(at("w/x.jpg")) == "jpeg");
+        QVERIFY(save(QStringLiteral("nom.sans"), {{QStringLiteral("format"), QStringLiteral("png")}}).isEmpty() && readBytes(at("w/nom.sans")).startsWith("\x89PNG"));
+        // Enregistré dans le dossier d'écriture : il peut ensuite l'être sans chemin
+        QVERIFY(save(QStringLiteral("b.psd")).isEmpty());
+        QVERIFY(!s.result("doc.inspect").value(QLatin1String("dirty")).toBool());
+        QVERIFY(s.result("engine.execute", {{QStringLiteral("command"), QStringLiteral("image.adjustments.invert")}}).isEmpty());
+        QVERIFY(s.result("doc.inspect").value(QLatin1String("dirty")).toBool());
+        const QByteArray before = readBytes(at("w/b.psd"));
+        QCOMPARE(s.code("doc.save", {{QStringLiteral("format"), QStringLiteral("png")}}), QStringLiteral("invalid_parameters"));
+        QVERIFY(s.code("doc.save").isEmpty() && readBytes(at("w/b.psd")) != before);
+        // Une image à plat demande son chemin
+        s.result("doc.open", {{key, at("w/plat.png")}});
+        QCOMPARE(s.code("doc.save"), QStringLiteral("invalid_parameters"));
+        QCOMPARE(readBytes(at("w/plat.png")), flat);
+        QCOMPARE(readBytes(at("r/a.psd")), original);
+        QCOMPARE(readBytes(at("w/code.py")), QByteArray("print(1)"));
+        // Un document dont le fichier a été remplacé par un autre n'est plus celui du disque : relu, pas « déjà ouvert »
+        QVERIFY(s.code("doc.save", {{key, QStringLiteral("plat.png")}, {QStringLiteral("index"), 0}}).isEmpty());
+        QVERIFY(!s.result("doc.open", {{key, at("w/plat.png")}}).contains(QLatin1String("alreadyOpen")));
+    }
+
+    // engine.commands, engine.execute et batch : les commandes par leur identifiant, sans boîte
+    void remoteCommands()
+    {
+        QTemporaryDir dir;
+        Piloted s({QStringLiteral("serve"), QStringLiteral("--automation-write-root"), dir.path()});
+        const auto run = [&](const char* id, const QJsonValue& params = QJsonValue::Null) { return s.ask("engine.execute", {{QStringLiteral("command"), QLatin1String(id)}, {QStringLiteral("params"), params}}); };
+        const auto code = [](const QJsonObject& r) { return r.value(QLatin1String("errorCode")).toString(); };
+        QCOMPARE(code(run("image.adjustments.invert")), QStringLiteral("no_document"));
+        s.result("doc.new", {{QStringLiteral("width"), 10}, {QStringLiteral("height"), 6}});
+        const QJsonArray all = s.ask("engine.commands").value(QLatin1String("result")).toArray();
+        QVERIFY(all.size() > 300);
+        for (const QJsonValue& c : all) QVERIFY(remote::commandAllowed(c.toObject().value(QLatin1String("id")).toString()));
+        const QJsonArray some = s.ask("engine.commands", {{QStringLiteral("filter"), QStringLiteral("gaussianBlur")}}).value(QLatin1String("result")).toArray();
+        QVERIFY(some.size() == 2 && some[1].toObject().value(QLatin1String("id")).toString() == QStringLiteral("filter.blur.gaussianBlur") && some[1].toObject().value(QLatin1String("enabled")).toBool());
+        const auto color = [&] { return QImage::fromData(QByteArray::fromBase64(s.result("doc.render").value(QLatin1String("base64")).toString().toLatin1())).pixelColor(2, 2); };
+        QCOMPARE(color(), QColor(Qt::white));
+        QVERIFY(run("image.adjustments.invert").value(QLatin1String("ok")).toBool());
+        QCOMPARE(color(), QColor(Qt::black));
+        QVERIFY(run("image.adjustments.threshold", QJsonArray{QStringLiteral("d:0")}).contains(QLatin1String("ok")));
+        QCOMPARE(code(run("image.adjustments.invret")), QStringLiteral("unknown_command"));
+        QCOMPARE(code(run("doc.open")), QStringLiteral("unknown_command"));
+        QVERIFY(!code(run("filter.blur.gaussianBlur", QJsonArray{QStringLiteral("d:1"), QStringLiteral("d:2"), QStringLiteral("d:3")})).isEmpty());
+        for (const char* id : {"file.saveAs", "file.open", "file.exit", "edit.preferences.general", "panel.actions.play"}) QVERIFY2(code(run(id)) == QStringLiteral("path_not_authorized"), id);
+        // Un lot : arrêt à la première erreur, ou non ; 256 étapes au plus ; pas de lot dans un lot
+        const QJsonObject good{{QStringLiteral("command"), QStringLiteral("image.adjustments.invert")}}, bad{{QStringLiteral("command"), QStringLiteral("file.saveAs")}}, ask{{QStringLiteral("method"), QStringLiteral("session.list")}},
+            nested{{QStringLiteral("method"), QStringLiteral("batch")}, {QStringLiteral("params"), QJsonObject{{QStringLiteral("steps"), QJsonArray{}}}}};
+        QJsonObject r = s.result("batch", {{QStringLiteral("steps"), QJsonArray{good, bad, good}}});
+        QVERIFY(r.value(QLatin1String("completed")).toInt() == 1 && r.value(QLatin1String("failed")).toInt() == 1 && r.value(QLatin1String("results")).toArray().size() == 2);
+        r = s.result("batch", {{QStringLiteral("steps"), QJsonArray{good, bad, ask, nested}}, {QStringLiteral("stopOnError"), false}});
+        QVERIFY(r.value(QLatin1String("completed")).toInt() == 2 && r.value(QLatin1String("failed")).toInt() == 2);
+        QCOMPARE(r.value(QLatin1String("results")).toArray()[1].toObject().value(QLatin1String("errorCode")).toString(), QStringLiteral("path_not_authorized"));
+        QJsonArray many;
+        for (int i = 0; i < 257; ++i) many << ask;
+        QCOMPARE(s.code("batch", {{QStringLiteral("steps"), many}}), QStringLiteral("budget_exceeded"));
+        many.removeLast();
+        QCOMPARE(s.result("batch", {{QStringLiteral("steps"), many}}).value(QLatin1String("completed")).toInt(), 256);
+        QCOMPARE(s.code("batch"), QStringLiteral("invalid_parameters"));
+        // Les réponses d'un lot sont comptées : il s'arrête avant de dépasser celle qui peut partir
+        QImage noise(1100, 1100, QImage::Format_RGB32);
+        QRandomGenerator random(5);
+        for (int y = 0; y < noise.height(); ++y)
+            for (int x = 0; x < noise.width(); ++x) noise.setPixel(x, y, random.generate());
+        QVERIFY(noise.save(dir.filePath(QStringLiteral("bruit.png"))));
+        Piloted big({QStringLiteral("serve"), QStringLiteral("--automation-read-root"), dir.path()});
+        big.result("doc.open", {{QStringLiteral("path"), QStringLiteral("bruit.png")}});
+        const QJsonObject view{{QStringLiteral("method"), QStringLiteral("doc.render")}, {QStringLiteral("params"), QJsonObject{{QStringLiteral("maxSide"), 0}}}};
+        r = big.result("batch", {{QStringLiteral("steps"), QJsonArray{view, view, view, view}}});
+        QVERIFY(r.value(QLatin1String("completed")).toInt() == 1 && r.value(QLatin1String("failed")).toInt() == 1);
+        QCOMPARE(r.value(QLatin1String("results")).toArray().last().toObject().value(QLatin1String("errorCode")).toString(), QStringLiteral("budget_exceeded"));
+    }
+
+    // doc.exportLayers, doc.place, doc.replaceSmartObject, doc.exportDataSets et doc.importDataSets
+    void remoteDocuments()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("r")) && QDir(dir.path()).mkpath(QStringLiteral("w")));
+        QImage red(6, 4, QImage::Format_RGB32), green(6, 4, QImage::Format_RGB32);
+        red.fill(QColor(200, 0, 0));
+        green.fill(QColor(0, 200, 0));
+        QVERIFY(red.save(at("r/rouge.png")) && green.save(at("r/vert.png")) && green.save(at("secret.png")));
+        img::Document doc = Session::documentFromImage(red);
+        doc.layer(doc.active()).name = "fond";
+        const uint64_t uid = doc.layer(doc.active()).uid;
+        const int hidden = doc.addLayer("caché");
+        doc.layer(hidden).visible = false;
+        doc.variables.defs.push_back({.name = "vu", .layer = uid, .kind = img::VarKind::Visibility});
+        doc.variables.dataSets.push_back({"un", {{.variable = "vu", .kind = img::VarKind::Visibility, .visible = true}}});
+        doc.variables.dataSets.push_back({"deux", {{.variable = "vu", .kind = img::VarKind::Visibility, .visible = false}}});
+        cli::save(doc, at("r/jeu.imagine"), {}, {});
+        QVERIFY(writeText(at("r/jeu.csv"), "vu\ntrue\nfalse\ntrue\n"));
+        Piloted s({QStringLiteral("serve"), QStringLiteral("--automation-read-root"), at("r"), QStringLiteral("--automation-write-root"), at("w")});
+        const QString path = QStringLiteral("path"), folder = QStringLiteral("dir");
+        QVERIFY(!s.result("doc.open", {{path, QStringLiteral("jeu.imagine")}}).isEmpty());
+        // Un fichier par calque affiché ; les autres sont dits
+        QJsonObject r = s.result("doc.exportLayers", {{folder, QStringLiteral("calques")}, {QStringLiteral("prefix"), QStringLiteral("p")}});
+        QVERIFY(r.value(QLatin1String("count")).toInt() == 1 && r.value(QLatin1String("skipped")).toArray().size() == 1);
+        const QString file = r.value(QLatin1String("files")).toArray()[0].toString();
+        QVERIFY(file.startsWith(QStringLiteral("calques/p")) && samePixels(at("w/") + file, red));
+        QCOMPARE(s.code("doc.exportLayers", {{folder, QStringLiteral("calques")}, {QStringLiteral("prefix"), QStringLiteral("p")}}), QStringLiteral("path_not_authorized")); // jamais par-dessus
+        QCOMPARE(s.code("doc.exportLayers", {{folder, QStringLiteral("../dehors")}}), QStringLiteral("path_not_authorized"));
+        QVERIFY(!QFileInfo::exists(at("dehors")));
+        QCOMPARE(s.code("doc.exportLayers", {{folder, QStringLiteral("x")}, {QStringLiteral("format"), QStringLiteral("heic")}}), QStringLiteral("invalid_parameters"));
+        // Les ensembles de données
+        r = s.result("doc.exportDataSets", {{folder, QStringLiteral("jeux")}, {QStringLiteral("naming"), QStringLiteral("{name}")}});
+        QVERIFY(r.value(QLatin1String("count")).toInt() == 2 && QFileInfo::exists(at("w/jeux/un.psd")) && QFileInfo::exists(at("w/jeux/deux.psd")));
+        QCOMPARE(s.code("doc.exportDataSets", {{folder, QStringLiteral("memes")}, {QStringLiteral("naming"), QStringLiteral("fixe")}}), QStringLiteral("invalid_parameters"));
+        QVERIFY(QDir(at("w/memes")).isEmpty());
+        QCOMPARE(s.code("doc.importDataSets", {{path, QStringLiteral("../jeu.csv")}}), QStringLiteral("path_not_authorized"));
+        r = s.result("doc.importDataSets", {{path, QStringLiteral("jeu.csv")}});
+        QVERIFY(r.value(QLatin1String("imported")).toInt() == 3 && r.value(QLatin1String("dataSets")).toInt() == 3);
+        QCOMPARE(s.result("doc.importDataSets", {{path, QStringLiteral("jeu.csv")}, {QStringLiteral("replace"), false}}).value(QLatin1String("dataSets")).toInt(), 6);
+        QCOMPARE(s.code("doc.importDataSets", {{path, QStringLiteral("rouge.png")}}), QStringLiteral("invalid_parameters"));
+        // Importer et incorporer, puis remplacer l'objet dynamique
+        const auto color = [&] { return QImage::fromData(QByteArray::fromBase64(s.result("doc.render").value(QLatin1String("base64")).toString().toLatin1())).pixelColor(3, 2); };
+        QCOMPARE(s.code("doc.replaceSmartObject", {{path, QStringLiteral("vert.png")}}), QStringLiteral("command_disabled"));
+        QCOMPARE(s.code("doc.place", {{path, at("secret.png")}}), QStringLiteral("path_not_authorized"));
+        r = s.result("doc.place", {{path, QStringLiteral("vert.png")}});
+        QVERIFY(r.value(QLatin1String("layer")).toInt() > 0 && r.value(QLatin1String("name")).toString() == QStringLiteral("vert"));
+        QCOMPARE(color(), QColor(0, 200, 0));
+        s.result("doc.replaceSmartObject", {{path, QStringLiteral("rouge.png")}});
+        QCOMPARE(color(), QColor(200, 0, 0));
+        s.result("doc.new", {{QStringLiteral("width"), 5}, {QStringLiteral("height"), 5}});
+        QCOMPARE(s.code("doc.exportDataSets", {{folder, QStringLiteral("rien")}}), QStringLiteral("command_disabled"));
+        QCOMPARE(s.code("doc.importDataSets", {{path, QStringLiteral("jeu.csv")}}), QStringLiteral("command_disabled"));
+    }
+
+    // Un document accordé ne fait pas lire un autre fichier : images d'un SVG, fichiers liés, images des ensembles de données
+    void remoteConfinement()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("r")) && QDir(dir.path()).mkpath(QStringLiteral("w")));
+        QImage red(8, 8, QImage::Format_RGB32);
+        red.fill(QColor(255, 0, 0));
+        QVERIFY(red.save(at("secret.png")));
+        const auto svg = [](const QByteArray& inside, const QByteArray& before = {}) {
+            return before + "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"8\" height=\"8\">" + inside + "</svg>";
+        };
+        const QByteArray outside = at("secret.png").toUtf8();
+        QBuffer png;
+        png.open(QIODevice::WriteOnly);
+        QVERIFY(red.save(&png, "PNG"));
+        const QByteArray image = "<image width=\"8\" height=\"8\" xlink:href=\"";
+        QVERIFY(writeText(at("r/dehors.svg"), svg(image + outside + "\"/>")));
+        QVERIFY(writeText(at("r/dehors.png"), svg("<g><image width=\"8\" height=\"8\" href=\"file://" + outside + "\"/></g>"))); // le nom ne trompe pas
+        QVERIFY(writeText(at("r/style.svg"), svg("<rect width=\"8\" height=\"8\"/>", "<?xml-stylesheet href=\"/etc/passwd\"?>")));
+        QVERIFY(writeText(at("r/dedans.svg"), svg(image + "data:image/png;base64," + png.data().toBase64() + "\"/>")));
+        QVERIFY(writeText(at("r/simple.svg"), svg("<rect width=\"8\" height=\"8\" fill=\"#00f\"/>")));
+        // Un document lié à un fichier d'ailleurs, et un ensemble de données qui le nomme
+        // (rouge dans le document, vert plus loin dans le fichier : le programme n'a pas le droit de le relire)
+        QVERIFY(red.save(at("lien.png")));
+        {
+            MainWindow w;
+            img::Document doc(8, 8);
+            doc.addLayer("fond");
+            w.addDocument(std::move(doc), {}, QStringLiteral("lié"));
+            w.placeFile(true, at("lien.png"));
+            if (w.currentSession()->isTransforming()) w.currentCanvas()->commitTransform();
+            QVERIFY(!w.currentSession()->doc().activeLayer()->smart->linkedPath.empty());
+            cli::save(w.currentSession()->doc(), at("r/lie.imagine"), {}, {});
+            w.dropDocuments();
+        }
+        img::Document sets = Session::documentFromImage(red);
+        sets.variables.defs.push_back({.name = "photo", .layer = sets.layer(sets.active()).uid, .kind = img::VarKind::Pixels});
+        sets.variables.dataSets.push_back({"un", {{.variable = "photo", .kind = img::VarKind::Pixels, .text = at("secret.png").toStdString()}}});
+        cli::save(sets, at("r/jeu.imagine"), {}, {});
+        Piloted s({QStringLiteral("serve"), QStringLiteral("--automation-read-root"), at("r"), QStringLiteral("--automation-write-root"), at("w")});
+        const QString path = QStringLiteral("path");
+        for (const char* n : {"dehors.svg", "dehors.png", "style.svg"}) {
+            QVERIFY2(s.code("doc.open", {{path, QLatin1String(n)}}) == QStringLiteral("invalid_parameters"), n);
+        }
+        const auto color = [&] { return QImage::fromData(QByteArray::fromBase64(s.result("doc.render").value(QLatin1String("base64")).toString().toLatin1())).pixelColor(3, 3); };
+        s.result("doc.open", {{path, QStringLiteral("dedans.svg")}});
+        QCOMPARE(color(), QColor(255, 0, 0));
+        s.result("doc.open", {{path, QStringLiteral("simple.svg")}});
+        QCOMPARE(color(), QColor(0, 0, 255));
+        QVERIFY(!s.code("doc.place", {{path, QStringLiteral("dehors.svg")}}).isEmpty());
+        QCOMPARE(color(), QColor(0, 0, 255));
+        s.result("doc.open", {{path, QStringLiteral("lie.imagine")}});
+        QCOMPARE(s.code("engine.execute", {{QStringLiteral("command"), QStringLiteral("layer.smartObjects.editContents")}}), QStringLiteral("path_not_authorized"));
+        QImage green(8, 8, QImage::Format_RGB32);
+        green.fill(QColor(0, 255, 0));
+        QVERIFY(green.save(at("lien.png")));
+        QFile changed(at("lien.png"));
+        QVERIFY(changed.open(QIODevice::ReadWrite) && changed.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+        changed.close();
+        for (int i = 0; i < 25; ++i) { // la veille des liens regarde toutes les deux secondes
+            QCOMPARE(color(), QColor(255, 0, 0));
+            QTest::qWait(200);
+        }
+        s.result("doc.open", {{path, QStringLiteral("jeu.imagine")}});
+        QCOMPARE(s.code("doc.exportDataSets", {{QStringLiteral("dir"), QStringLiteral("jeux")}}), QStringLiteral("path_not_authorized"));
+        QVERIFY(QDir(at("w/jeux")).isEmpty());
+        // Hors du pilotage, ces mêmes fichiers s'ouvrent comme avant
+        QVERIFY(!imageio::svgRefused(readBytes(at("r/dehors.svg"))));
+        const imageio::OwnFilesOnly closed;
+        QVERIFY(imageio::svgRefused(readBytes(at("r/dehors.svg"))) && !imageio::svgRefused(readBytes(at("r/dedans.svg"))) && !imageio::svgRefused(png.data()));
+    }
+
+    // imagine-cli serve --port : le jeton est montré une fois, ou gardé dans son fichier
+    void remoteServePort()
+    {
+        QTemporaryDir dir;
+        const auto portOf = [](Piloted& p) {
+            QByteArray line = p.line(true);
+            const QByteArray start = "serving on 127.0.0.1:";
+            return line.startsWith(start) ? static_cast<quint16>(line.mid(start.size()).trimmed().toUInt()) : quint16(0);
+        };
+        {
+            Piloted p({QStringLiteral("serve"), QStringLiteral("--port=0")});
+            const QByteArray token = p.line(true).trimmed();
+            QVERIFY(token.startsWith("control token: ") && remote::isToken(QString::fromLatin1(token.mid(15))));
+            const quint16 port = portOf(p);
+            QVERIFY(port != 0);
+            ControlLink stranger(port), a(port);
+            QCOMPARE(stranger.ask("methods").value(QLatin1String("error")).toString(), QStringLiteral("authentication required"));
+            QVERIFY(a.ask("auth", {{QStringLiteral("token"), QString::fromLatin1(token.mid(15))}}).value(QLatin1String("ok")).toBool());
+            QCOMPARE(a.ask("methods").value(QLatin1String("result")).toArray().size(), 19);
+            p.p.kill(); // le port reste ouvert sans l'entrée standard
+        }
+        const QString file = dir.filePath(QStringLiteral("jeton"));
+        Piloted p({QStringLiteral("serve")}, {QStringLiteral("IMAGINE_CONTROL_PORT=0"), QStringLiteral("IMAGINE_CONTROL_TOKEN_FILE=") + file});
+        QCOMPARE(p.line(true), QByteArray("IMAGINE_CONTROL_PORT=0\n"));
+        QCOMPARE(p.line(true).trimmed(), "control token file: " + file.toUtf8());
+        const quint16 port = portOf(p);
+        ControlLink a(port);
+        QVERIFY(a.ask("auth", {{QStringLiteral("token"), QString::fromLatin1(readBytes(file).trimmed())}}).value(QLatin1String("ok")).toBool());
+        p.p.kill();
+    }
+
 };
 
 int main(int argc, char** argv)
