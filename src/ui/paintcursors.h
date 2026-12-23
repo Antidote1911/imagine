@@ -60,6 +60,23 @@ QCursor toolIcon(const QString& icon, qreal ratio);
 // Cible de prélèvement (Alt du Tampon de duplication et des Correcteurs) : petit cercle et croix au centre
 QCursor sampleTarget(qreal ratio);
 
+// Croix ouverte de « Précis » pour les outils sans pointe (PhotoCraft, crosshair) : quatre bras de 2 à 9 points, rien sur
+// le pixel visé
+void paintCross(QPainter& p, QPointF at);
+QCursor cross(qreal ratio);
+
+// Curseurs « Standard » des outils sans pointe (PhotoCraft, pointer_art.rs). Chacun est gardé : le redonner au système à
+// chaque mouvement de la souris ne le refait pas
+QCursor crossWithIcon(const QString& icon, qreal ratio); // petite croix, l'icône en bas à droite
+QCursor arrowWithIcon(const QString& icon, qreal ratio); // flèche, la pointe sur le point actif, et l'icône
+QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, bool resumes = false); // l'icône, son point tip (boîte de 24) sur
+                                                                                     // le point actif ; resumes : un tiret à côté
+QCursor arrow(bool hollow, qreal ratio); // flèche pleine ou creuse des outils de tracé
+QCursor objectSelection(qreal ratio);    // croix et petit rectangle pointillé
+QCursor noteSheet(qreal ratio);          // feuille au coin plié
+QCursor fourDots(qreal ratio);           // Lasso magnétique, Précis, largeur 1
+QCursor circle(double radius, qreal ratio); // Lasso magnétique, Précis : sa largeur, avec la croix au centre
+
 // Petite image des préférences : un trait d'exemple et le curseur choisi à son bout (PhotoCraft, cursor_preview_image)
 QPixmap preview(bool painting, int cursor, bool centre, int weight, qreal ratio);
 

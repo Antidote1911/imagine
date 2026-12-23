@@ -1099,6 +1099,8 @@ private:
     void pick(QPointF pos);
     void onPixelsChanged(const QRect& r);
     void updateCursorShape();
+    std::optional<QCursor> otherCursor(bool precise, Qt::KeyboardModifiers held) const;
+    bool otherCursorFollows() const;
     void updateBrushOutline(QPointF pos);
     QRect brushCursorRect(QPointF pos) const;
     // Anneau de la pointe : curseur du système, ou peint dans la vue s'il est trop grand

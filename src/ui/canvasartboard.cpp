@@ -1,5 +1,6 @@
 // Plan de travail. Les poignées et les boutons restent de taille fixe dans la vue.
 #include "canvaswidget.h"
+#include "paintcursors.h"
 
 #include "core/artboard.h"
 #include "core/effects.h"
@@ -301,7 +302,11 @@ void CanvasWidget::artboardCursor(QPointF pos)
     else if (part >= 0) setCursor(cursors[part % 4]);
     else if (drag_ == Drag::BoardMove || artboardLabelAt(pos) >= 0 ||
              (!tools_->artboard.adding && img::artboardAt(session_->doc(), toDoc(pos).x(), toDoc(pos).y()) >= 0)) setCursor(Qt::SizeAllCursor);
-    else setCursor(Qt::CrossCursor);
+    else {
+        // Un appui trace un plan : la croix et l'icône de l'outil ; la croix seule en Précis (PhotoCraft)
+        const bool precise = (extras_.prefs.otherCursors == 1) != CapsLock::instance().on();
+        setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::crossWithIcon(QLatin1String(toolInfo(Tool::Artboard).icon), devicePixelRatioF()));
+    }
 }
 
 void CanvasWidget::artboardPress(QPointF pos, Qt::KeyboardModifiers mods)

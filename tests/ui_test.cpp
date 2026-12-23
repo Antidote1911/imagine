@@ -11420,7 +11420,7 @@ private slots:
         // Avec la croix dans la pointe, une pointe en pixels entiers ne montre que la croix
         prefs([](Preferences& p) { p.showCrosshairInBrushTip = true; });
         QCOMPARE(canvas->brushPointerKind(), B::Cross);
-        QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+        QCOMPARE(canvas->cursor(), paintcursors::cross(ratio));
         prefs([](Preferences& p) { p.showCrosshairInBrushTip = false; });
 
         // Maj après un trait : sans pointe au pointeur (Standard), l'aperçu de la ligne montre aussi l'empreinte de la forme
@@ -11443,19 +11443,21 @@ private slots:
         cursor(2);
         canvas->session()->undo();
 
-        // Autres curseurs : Précis donne la croix aux outils qui montrent leur icône ; Verr. maj inverse le réglage ; l'outil
-        // Déplacement garde le sien
+        // Autres curseurs : Précis donne la croix aux outils qui montrent leur icône, la cible à la Pipette ; Verr. maj
+        // inverse le réglage ; l'outil Déplacement garde le sien
         for (const Tool tool : {Tool::Eyedropper, Tool::PaintBucket, Tool::MagicWand}) {
             w.setTool(tool);
-            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+            const QCursor sharp = tool == Tool::Eyedropper ? paintcursors::sampleTarget(ratio) : paintcursors::cross(ratio);
+            const auto plain = [&] { return canvas->cursor().shape() == Qt::BitmapCursor && canvas->cursor() != sharp; };
+            QVERIFY(plain());
             prefs([](Preferences& p) { p.otherCursors = 1; });
-            QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+            QCOMPARE(canvas->cursor(), sharp);
             CapsLock::instance().force(true);
-            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+            QVERIFY(plain());
             prefs([](Preferences& p) { p.otherCursors = 0; });
-            QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+            QCOMPARE(canvas->cursor(), sharp);
             CapsLock::instance().force(false);
-            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+            QVERIFY(plain());
         }
         w.setTool(Tool::Move);
         const QImage move = image();
@@ -11485,6 +11487,157 @@ private slots:
         const QColor blue = resizeTint();
         QVERIFY2(blue.blue() > 200 && blue.red() < 60 && blue.green() < 60, qPrintable(blue.name()));
         canvas->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+    }
+
+    // Autres curseurs, Standard et Précis, pour les outils sans pointe (PhotoCraft, cursor_policy.rs et pointer_art.rs) ;
+    // le Pinceau pendant son redimensionnement (#25363), « Choisir un objet » (#17619), Alt du Pinceau mélangeur
+    void otherToolCursors()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        const qreal ratio = canvas->devicePixelRatioF();
+        const auto hover = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = canvas->fromDoc({x, y});
+            QEnterEvent enter(p, p, canvas->mapToGlobal(p));
+            QApplication::sendEvent(canvas, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QApplication::sendEvent(canvas, &move);
+            return canvas->cursor();
+        };
+        const auto precise = [&](bool on) {
+            ViewExtras e = canvas->extras();
+            e.prefs.otherCursors = on;
+            canvas->setExtras(e);
+        };
+        const auto icon = [](Tool t) { return QString(QLatin1String(toolInfo(t).icon)); };
+        const QCursor cross = paintcursors::cross(ratio), system(Qt::CrossCursor);
+        // La croix ouverte : rien sur le pixel visé, des bras de 2 à 9 points, noirs sur halo blanc
+        {
+            const QImage im = cross.pixmap().toImage().convertToFormat(QImage::Format_ARGB32);
+            const auto at = [&](int x, int y) { return im.pixelColor((cross.hotSpot() + QPoint(x, y)) * ratio); };
+            QCOMPARE(at(0, 0).alpha(), 0);
+            for (const QPoint d : {QPoint(5, 0), QPoint(-5, 0), QPoint(0, 5), QPoint(0, -5)}) QVERIFY(at(d.x(), d.y()).alpha() > 200 && at(d.x(), d.y()).lightness() < 40);
+            QVERIFY(at(5, 1).lightness() > 200 && at(5, 3).alpha() == 0);
+        }
+        struct Row { Tool tool; QCursor standard, sharp; };
+        const std::vector<Row> rows{
+            {Tool::Lasso, paintcursors::arrowWithIcon(icon(Tool::Lasso), ratio), system},
+            {Tool::PolygonLasso, paintcursors::arrowWithIcon(icon(Tool::PolygonLasso), ratio), system},
+            {Tool::Ruler, paintcursors::arrowWithIcon(icon(Tool::Ruler), ratio), system},
+            {Tool::Patch, paintcursors::arrowWithIcon(icon(Tool::Patch), ratio), cross},
+            {Tool::ContentAwareMove, paintcursors::arrowWithIcon(icon(Tool::ContentAwareMove), ratio), cross},
+            {Tool::OutlineFill, paintcursors::arrowWithIcon(icon(Tool::OutlineFill), ratio), cross},
+            {Tool::Pen, paintcursors::iconAt(icon(Tool::Pen), {2.3, 2.3}, ratio), cross},
+            {Tool::CurvaturePen, paintcursors::iconAt(icon(Tool::CurvaturePen), {5, 19}, ratio), cross},
+            {Tool::FreeformPen, paintcursors::iconAt(icon(Tool::FreeformPen), {2.2, 21.8}, ratio), cross},
+            {Tool::ConvertPoint, paintcursors::iconAt(icon(Tool::ConvertPoint), {12, 9}, ratio), cross},
+            {Tool::AddAnchorPoint, paintcursors::arrow(false, ratio), cross},
+            {Tool::DeleteAnchorPoint, paintcursors::arrow(true, ratio), cross},
+            {Tool::PathSelection, paintcursors::arrow(true, ratio), cross},
+            {Tool::DirectSelection, paintcursors::arrow(true, ratio), cross},
+            {Tool::MagicEraser, paintcursors::iconAt(icon(Tool::MagicEraser), {4.6, 18.4}, ratio), cross},
+            {Tool::Note, paintcursors::noteSheet(ratio), cross},
+            {Tool::ObjectSelection, paintcursors::objectSelection(ratio), cross},
+            {Tool::Artboard, paintcursors::crossWithIcon(icon(Tool::Artboard), ratio), cross},
+            {Tool::RectMarquee, system, system}, // les cadres de sélection et les formes ne changent pas
+            {Tool::Rectangle, system, system},
+        };
+        const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
+        for (const Row& row : rows) {
+            w.setTool(row.tool);
+            QVERIFY2(hover(200, 100) == row.standard, toolInfo(row.tool).name);
+            precise(true);
+            QVERIFY2(hover(200, 100) == row.sharp, toolInfo(row.tool).name);
+            precise(false);
+            CapsLock::instance().force(true); // Verr. maj échange les deux
+            QVERIFY2(hover(200, 100) == row.sharp, toolInfo(row.tool).name);
+            CapsLock::instance().force(false);
+            QVERIFY2(canvas->cursor() == row.standard, toolInfo(row.tool).name);
+            if (shots.isEmpty() || row.standard == system) continue;
+            const QImage im = row.standard.pixmap().toImage();
+            QImage out(im.size() * 6, QImage::Format_RGB32);
+            out.fill(QColor(128, 128, 128));
+            QPainter p(&out);
+            p.drawImage(out.rect(), im);
+            // Le point actif, en rouge
+            p.fillRect(QRect(row.standard.hotSpot() * ratio * 6 + QPoint(2, 2), QSize(2, 2)), Qt::red);
+            p.end();
+            out.save(shots + QStringLiteral("/outil-%1.png").arg(int(row.tool)));
+        }
+        // Lasso magnétique, Précis : sa largeur à l'écran, quatre points pour une largeur de 1, la croix quand le cercle ne
+        // tient pas dans un curseur du système
+        w.setTool(Tool::MagneticLasso);
+        QCOMPARE(hover(200, 100), paintcursors::arrowWithIcon(icon(Tool::MagneticLasso), ratio));
+        precise(true);
+        canvas->zoomTo(2, canvas->fromDoc({200, 100}));
+        w.tools().magnetic.width = 10;
+        QCOMPARE(hover(200, 100), paintcursors::circle(20, ratio));
+        w.tools().magnetic.width = 1;
+        QCOMPARE(hover(200, 100), paintcursors::fourDots(ratio));
+        w.tools().magnetic.width = 256;
+        QCOMPARE(hover(200, 100), cross);
+        precise(false);
+        // Pièce : sur la sélection, qu'un appui déplace, la croix ouverte ; Maj trace un contour
+        canvas->session()->combineSelection(img::Mask::rect(400, 200, {180, 80, 40, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        w.setTool(Tool::Patch);
+        QCOMPARE(hover(200, 100), cross);
+        QCOMPARE(hover(240, 100), paintcursors::arrowWithIcon(icon(Tool::Patch), ratio));
+        canvas->session()->deselect();
+
+        // Pinceau de réglage : « Choisir un objet » prend le curseur de Sélection d'objet, puis rend la pointe
+        w.setTool(Tool::AdjustmentBrush);
+        w.tools().activeBrush().size = 30;
+        hover(200, 100);
+        const auto ring = [&] { return !canvas->brushPointer().isNull() && canvas->cursor() != paintcursors::objectSelection(ratio); };
+        QVERIFY(ring());
+        w.tools().adjustmentBrush.chooseObject = true;
+        QCOMPARE(hover(200, 101), paintcursors::objectSelection(ratio));
+        precise(true);
+        QCOMPARE(hover(200, 100), cross);
+        precise(false);
+        w.tools().adjustmentBrush.chooseObject = false;
+        hover(200, 101);
+        QVERIFY(ring());
+
+        // Alt du Pinceau mélangeur charge la forme : la cible, ou la croix en Précis ; Ctrl + Alt redimensionne
+        w.setTool(Tool::MixerBrush);
+        w.tools().activeBrush().size = 30;
+        hover(200, 100);
+        QVERIFY(ring());
+        QTest::keyPress(canvas, Qt::Key_Alt, Qt::AltModifier);
+        QCOMPARE(canvas->cursor(), paintcursors::sampleTarget(ratio));
+        precise(true);
+        QCOMPARE(canvas->cursor(), cross);
+        precise(false);
+        QTest::keyRelease(canvas, Qt::Key_Alt, Qt::NoModifier);
+        QVERIFY(ring());
+
+        // Pendant le redimensionnement : la flèche du système pour le Pinceau, rien pour les autres outils
+        for (const Tool tool : {Tool::Brush, Tool::Eraser}) {
+            w.setTool(tool);
+            w.tools().activeBrush().size = 30;
+            hover(200, 100);
+            const QPointF at = canvas->fromDoc({200, 100});
+            const auto right = [&](QEvent::Type type, QPointF p) {
+                QMouseEvent e(type, p, canvas->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::RightButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::RightButton, Qt::AltModifier);
+                QApplication::sendEvent(canvas, &e);
+            };
+            right(QEvent::MouseButtonPress, at);
+            right(QEvent::MouseMove, at + QPointF(5, 0));
+            canvas->grab();
+            QCOMPARE(canvas->cursor().shape(), tool == Tool::Brush ? Qt::ArrowCursor : Qt::BlankCursor);
+            right(QEvent::MouseButtonRelease, at + QPointF(5, 0));
+            hover(200, 100);
+            QVERIFY(ring());
+        }
+        canvas->session()->setUnsaved(false);
     }
 
     // La page Curseurs : valeurs de départ de PhotoCraft, cases grisées ou forcées sans toucher aux valeurs gardées,

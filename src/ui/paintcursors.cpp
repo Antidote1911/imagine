@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QHash>
 #include <QKeyEvent>
 #include <QPainter>
 
@@ -104,6 +105,70 @@ QCursor centred(int half, qreal ratio, const std::function<void(QPainter&, QPoin
     return QCursor(image, half, half);
 }
 
+// Curseur gardé sous un nom ; box : ce qu'il couvre autour du point actif, en points
+QCursor kept(const QString& name, QRect box, qreal ratio, const std::function<void(QPainter&)>& paint)
+{
+    static QHash<QString, QCursor> made;
+    const QString key = name + QLatin1Char('@') + QString::number(ratio);
+    if (const auto it = made.constFind(key); it != made.constEnd()) return *it;
+    QPixmap image(box.size() * ratio);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(QPointF(-box.topLeft()) + QPointF(0.5, 0.5)); // le centre du pixel actif
+    paint(p);
+    p.end();
+    if (made.size() > 256) made.clear(); // le cercle du Lasso magnétique change à chaque zoom
+    return *made.insert(key, QCursor(image, -box.left(), -box.top()));
+}
+
+// Icône de side points, coin en haut à gauche à corner, d'une encre sur un halo d'un point dans les huit directions
+void paintIcon(QPainter& p, const QString& icon, double side, QPointF corner, qreal ratio, QColor ink, QColor around)
+{
+    const auto scaled = [&](const QColor& c) {
+        QPixmap pm = icons::pixmap(icon, static_cast<int>(std::lround(side * ratio)), c);
+        pm.setDevicePixelRatio(ratio);
+        return pm;
+    };
+    const QPixmap under = scaled(around), over = scaled(ink);
+    for (int dx = -1; dx <= 1; ++dx)
+        for (int dy = -1; dy <= 1; ++dy)
+            if (dx || dy) p.drawPixmap(corner + QPointF(dx, dy), under);
+    p.drawPixmap(corner, over);
+}
+
+void paintArrow(QPainter& p, bool hollow)
+{
+    static const QPolygonF shape({{0, 0}, {0, 16}, {3.6, 12.6}, {6.8, 19}, {9.6, 17.8}, {6.6, 11.6}, {11.5, 11.5}});
+    p.setPen(QPen(hollow ? Qt::black : Qt::white, 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(hollow ? Qt::white : Qt::black);
+    p.drawPolygon(shape);
+}
+
+// Traits noirs sur halo blanc
+void paintStrokes(QPainter& p, const QPainterPath& path)
+{
+    p.setBrush(Qt::NoBrush);
+    for (const auto& [color, width] : {std::pair(Qt::white, 3), std::pair(Qt::black, 1)}) {
+        p.setPen(QPen(color, width, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+        p.drawPath(path);
+    }
+}
+
+// Cercle et croix au centre, blancs sur halo noir
+void paintTarget(QPainter& p, QPointF at, double radius)
+{
+    p.setBrush(Qt::NoBrush);
+    const QLineF lines[] = {{at - QPointF(kCentreArm, 0), at + QPointF(kCentreArm, 0)}, {at - QPointF(0, kCentreArm), at + QPointF(0, kCentreArm)}};
+    for (const auto& [color, width] : {std::pair(Qt::black, 3), std::pair(Qt::white, 1)}) {
+        p.setPen(QPen(color, width));
+        p.drawEllipse(at, radius, radius);
+        p.setPen(QPen(color, width, Qt::SolidLine, Qt::FlatCap));
+        p.drawLines(lines, 2);
+    }
+}
+
 } // namespace
 
 void paintRing(QPainter& p, const QPainterPath& outline, double haloWidth, bool dark)
@@ -162,19 +227,7 @@ void paintPrecise(QPainter& p, QPointF at)
 
 void paintToolIcon(QPainter& p, const QString& icon, QPointF at, qreal ratio)
 {
-    // L'icône blanche décalée d'un point dans les huit directions fait le halo de la noire
-    const int side = static_cast<int>(std::lround(kIconSide * ratio));
-    const auto scaled = [&](const QColor& c) {
-        QPixmap pm = icons::pixmap(icon, side, c);
-        pm.setDevicePixelRatio(ratio);
-        return pm;
-    };
-    const QPixmap white = scaled(Qt::white), black = scaled(Qt::black);
-    const QPointF corner = at - QPointF(kIconSide / 2.0, kIconSide / 2.0);
-    for (int dx = -1; dx <= 1; ++dx)
-        for (int dy = -1; dy <= 1; ++dy)
-            if (dx || dy) p.drawPixmap(corner + QPointF(dx, dy), white);
-    p.drawPixmap(corner, black);
+    paintIcon(p, icon, kIconSide, at - QPointF(kIconSide / 2.0, kIconSide / 2.0), ratio, Qt::black, Qt::white);
 }
 
 QCursor precise(qreal ratio)
@@ -190,19 +243,112 @@ QCursor toolIcon(const QString& icon, qreal ratio)
 QCursor sampleTarget(qreal ratio)
 {
     // PhotoCraft (sample_target) : cercle de 5 points de rayon au trait le plus gras, blanc sur halo noir, croix au centre
-    return centred(8, ratio, [](QPainter& p, QPointF at) {
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(Qt::black, 3));
-        p.drawEllipse(at, 5.0, 5.0);
-        const QLineF lines[] = {{at - QPointF(kCentreArm, 0), at + QPointF(kCentreArm, 0)}, {at - QPointF(0, kCentreArm), at + QPointF(0, kCentreArm)}};
-        p.setPen(QPen(Qt::black, 3, Qt::SolidLine, Qt::FlatCap));
-        p.drawLines(lines, 2);
-        p.setPen(QPen(Qt::white, 1));
-        p.drawEllipse(at, 5.0, 5.0);
-        p.setPen(QPen(Qt::white, 1, Qt::SolidLine, Qt::FlatCap));
-        p.drawLines(lines, 2);
+    return circle(5, ratio);
+}
+
+void paintCross(QPainter& p, QPointF at)
+{
+    QLineF lines[4];
+    int n = 0;
+    for (const QPointF d : {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)}) lines[n++] = QLineF(at + d * 2, at + d * 9);
+    p.setPen(QPen(Qt::white, 3.2, Qt::SolidLine, Qt::FlatCap));
+    p.drawLines(lines, 4);
+    p.setPen(QPen(Qt::black, 1.2, Qt::SolidLine, Qt::FlatCap));
+    p.drawLines(lines, 4);
+}
+
+QCursor cross(qreal ratio)
+{
+    return kept(QStringLiteral("croix"), QRect(-10, -10, 21, 21), ratio, [](QPainter& p) { paintCross(p, {}); });
+}
+
+QCursor crossWithIcon(const QString& icon, qreal ratio)
+{
+    return kept(QStringLiteral("croix/") + icon, QRect(-10, -10, 36, 36), ratio, [&](QPainter& p) {
+        paintCross(p, {});
+        paintIcon(p, icon, 14, {10, 10}, ratio, Qt::black, Qt::white);
     });
+}
+
+QCursor arrowWithIcon(const QString& icon, qreal ratio)
+{
+    return kept(QStringLiteral("fleche/") + icon, QRect(-2, -2, 33, 35), ratio, [&](QPainter& p) {
+        paintIcon(p, icon, 18, {10, 12}, ratio, Qt::white, Qt::black);
+        paintArrow(p, false);
+    });
+}
+
+QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, bool resumes)
+{
+    const QRect box = QRectF(-tip, QSizeF(kIconSide, kIconSide)).toAlignedRect().adjusted(-2, -2, resumes ? 8 : 2, 2);
+    return kept(QStringLiteral("icone/%1/%2/%3/%4").arg(icon).arg(tip.x()).arg(tip.y()).arg(resumes), box, ratio, [&](QPainter& p) {
+        paintIcon(p, icon, kIconSide, -tip - QPointF(0.5, 0.5), ratio, Qt::black, Qt::white);
+        if (!resumes) return;
+        QPainterPath dash(QPointF(kIconSide, 2) - tip);
+        dash.lineTo(QPointF(kIconSide + 7, 2) - tip);
+        p.setPen(QPen(Qt::white, 4, Qt::SolidLine, Qt::SquareCap));
+        p.drawPath(dash);
+        p.setPen(QPen(Qt::black, 2, Qt::SolidLine, Qt::FlatCap));
+        p.drawPath(dash);
+    });
+}
+
+QCursor arrow(bool hollow, qreal ratio)
+{
+    return kept(hollow ? QStringLiteral("fleche-creuse") : QStringLiteral("fleche-pleine"), QRect(-2, -2, 16, 24), ratio,
+                [&](QPainter& p) { paintArrow(p, hollow); });
+}
+
+QCursor objectSelection(qreal ratio)
+{
+    return kept(QStringLiteral("objet"), QRect(-10, -10, 25, 23), ratio, [](QPainter& p) {
+        QPainterPath path;
+        const auto stroke = [&](QPointF a, QPointF b) {
+            path.moveTo(a);
+            path.lineTo(b);
+        };
+        stroke({-8, 0}, {8, 0});
+        stroke({0, -8}, {0, 8});
+        // Le rectangle : des tirets de 2 points, un vide d'un point entre eux
+        const QPointF corners[] = {{4, 4}, {12, 4}, {12, 10}, {4, 10}, {4, 4}};
+        for (int i = 0; i < 4; ++i) {
+            const QLineF side(corners[i], corners[i + 1]);
+            for (double t = 0; t < side.length(); t += 3) stroke(side.pointAt(t / side.length()), side.pointAt(std::min(t + 2, side.length()) / side.length()));
+        }
+        paintStrokes(p, path);
+    });
+}
+
+QCursor noteSheet(qreal ratio)
+{
+    return kept(QStringLiteral("note"), QRect(-3, -3, 19, 22), ratio, [](QPainter& p) {
+        QPainterPath path;
+        path.addPolygon(QPolygonF({{0, 0}, {8, 0}, {12, 4}, {12, 15}, {0, 15}, {0, 0}}));
+        path.addPolygon(QPolygonF({{8, 0}, {8, 4}, {12, 4}}));
+        for (const double y : {6.5, 9.5, 12.5}) {
+            path.moveTo(2.5, y);
+            path.lineTo(9.5, y);
+        }
+        paintStrokes(p, path);
+    });
+}
+
+QCursor fourDots(qreal ratio)
+{
+    return kept(QStringLiteral("points"), QRect(-5, -5, 11, 11), ratio, [](QPainter& p) {
+        p.setPen(Qt::NoPen);
+        for (const auto& [color, radius] : {std::pair(Qt::white, 1.0), std::pair(Qt::black, 0.5)}) {
+            p.setBrush(color);
+            for (const QPointF d : {QPointF(3, 0), QPointF(-3, 0), QPointF(0, 3), QPointF(0, -3)}) p.drawEllipse(d, radius, radius);
+        }
+    });
+}
+
+QCursor circle(double radius, qreal ratio)
+{
+    const int half = static_cast<int>(std::ceil(radius)) + 3;
+    return kept(QStringLiteral("cercle/%1").arg(radius), QRect(-half, -half, 2 * half + 1, 2 * half + 1), ratio,
+                [&](QPainter& p) { paintTarget(p, {}, radius); });
 }
 
 QPixmap preview(bool painting, int cursor, bool centre, int weight, qreal ratio)
@@ -226,28 +372,10 @@ QPixmap preview(bool painting, int cursor, bool centre, int weight, qreal ratio)
     const QPointF at(std::floor(end.x()) + 0.5, std::floor(end.y()) + 0.5);
     if (!painting) {
         if (cursor == 1) {
-            // Croix ouverte des autres outils : bras de 2 à 9 points, noirs sur halo blanc
-            QLineF lines[4];
-            int n = 0;
-            for (const QPointF d : {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)}) lines[n++] = QLineF(at + d * 2, at + d * 9);
-            p.setPen(QPen(Qt::white, 3.2, Qt::SolidLine, Qt::FlatCap));
-            p.drawLines(lines, 4);
-            p.setPen(QPen(Qt::black, 1.2, Qt::SolidLine, Qt::FlatCap));
-            p.drawLines(lines, 4);
+            paintCross(p, at);
         } else {
             // La Pipette, sa pointe (en bas à gauche de l'icône) sur le point actif
-            const int side = static_cast<int>(std::lround(kIconSide * ratio));
-            const auto scaled = [&](const QColor& c) {
-                QPixmap pm = icons::pixmap(QStringLiteral("pipette"), side, c);
-                pm.setDevicePixelRatio(ratio);
-                return pm;
-            };
-            const QPixmap white = scaled(Qt::white), black = scaled(Qt::black);
-            const QPointF corner = at - QPointF(2, 22);
-            for (int dx = -1; dx <= 1; ++dx)
-                for (int dy = -1; dy <= 1; ++dy)
-                    if (dx || dy) p.drawPixmap(corner + QPointF(dx, dy), white);
-            p.drawPixmap(corner, black);
+            paintIcon(p, QStringLiteral("pipette"), kIconSide, at - QPointF(2, 22), ratio, Qt::black, Qt::white);
         }
         return image;
     }

@@ -1,6 +1,7 @@
 // Correction de perspective par recadrage, d'après le contrôle de PhotoCraft
 // (draw/src/ui/crop/perspective_crop.rs). Les poignées restent à taille fixe dans la vue.
 #include "canvaswidget.h"
+#include "paintcursors.h"
 
 #include "icons.h"
 #include "session.h"
@@ -128,7 +129,7 @@ int CanvasWidget::perspectivePartAt(QPointF pos) const
 void CanvasWidget::perspectiveCursor(QPointF pos)
 {
     const int part = perspectivePartAt(pos);
-    if (part < 0) setCursor(Qt::CrossCursor);
+    if (part < 0) setCursor(paintcursors::crossWithIcon(QLatin1String(toolInfo(Tool::PerspectiveCrop).icon), devicePixelRatioF()));
     else if (part == PerspectiveMove) setCursor(Qt::SizeAllCursor);
     else if (part == PerspectiveTurn) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10));
     else {

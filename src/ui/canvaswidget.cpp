@@ -1677,9 +1677,17 @@ void CanvasWidget::paintBrushRing(QPainter& p, const RingKey& ring, QPointF at) 
 // suivante. Au-delà, l'anneau est peint dans la vue et le curseur du système disparaît. Jamais les deux ensemble.
 void CanvasWidget::syncBrushPointer(QPointF pos)
 {
+    // « Choisir un objet » s'allume et s'éteint dans la barre d'options, ou seul après un objet : la pointe suit
+    if (tools_->tool == Tool::AdjustmentBrush && drag_ == Drag::None && brushPointer_ == tools_->adjustmentBrush.chooseObject) {
+        updateCursorShape();
+        return;
+    }
     if (!brushPointer_) return;
-    if (drag_ == Drag::BrushResize) { // l'aperçu de la taille est peint à l'endroit de l'appui
-        if (cursor().shape() != Qt::BlankCursor) setCursor(Qt::BlankCursor);
+    if (drag_ == Drag::BrushResize) {
+        // L'aperçu de la taille est peint à l'endroit de l'appui ; le Pinceau montre à côté la flèche du système, les autres
+        // outils la cachent (PhotoCraft #25363)
+        const Qt::CursorShape shape = tools_->tool == Tool::Brush ? Qt::ArrowCursor : Qt::BlankCursor;
+        if (cursor().shape() != shape) setCursor(shape);
         ringKey_ = {};
         return;
     }
@@ -1697,7 +1705,7 @@ void CanvasWidget::syncBrushPointer(QPointF pos)
         else if (kind == img::BrushPointer::Hidden) setCursor(Qt::BlankCursor);
         else if (kind == img::BrushPointer::Icon) setCursor(paintcursors::toolIcon(QLatin1String(toolInfo(tools_->tool).icon), key.ratio));
         else if (kind == img::BrushPointer::Precise) setCursor(paintcursors::precise(key.ratio));
-        else setCursor(Qt::CrossCursor);
+        else setCursor(paintcursors::cross(key.ratio));
         ringKey_ = std::move(key);
         return;
     }
@@ -1955,6 +1963,86 @@ bool CanvasWidget::overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
     return doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128;
 }
 
+// Curseurs des outils sans pointe, selon « Autres curseurs » (PhotoCraft) : l'icône de l'outil, sa flèche ou son signe en
+// Standard, la croix ouverte en Précis. Les lassos et la Règle prennent alors la croix du système, comme les cadres de
+// sélection et les formes, qui la gardent dans les deux cas. nullopt : le curseur habituel de l'outil
+std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModifiers held) const
+{
+    const Tool tool = tools_->tool;
+    const qreal ratio = devicePixelRatioF();
+    const auto icon = [&] { return QLatin1String(toolInfo(tool).icon); };
+    const bool ctrl = held & Qt::ControlModifier, alt = held & Qt::AltModifier;
+    switch (tool) {
+    case Tool::Lasso: case Tool::PolygonLasso: case Tool::Ruler:
+        return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
+    case Tool::MagneticLasso: {
+        if (!precise) return paintcursors::arrowWithIcon(icon(), ratio);
+        // La largeur de détection, à l'échelle de l'image ; au-delà de ce qu'un curseur du système peut montrer, la croix
+        const int width = tools_->magnetic.width;
+        if (width <= 1) return paintcursors::fourDots(ratio);
+        const double radius = std::max(std::round(width * zoom_ * 2) / 2, 3.0);
+        return (2 * radius + 7) * ratio > kMaxRingCursor ? paintcursors::cross(ratio) : paintcursors::circle(radius, ratio);
+    }
+    case Tool::Patch: case Tool::ContentAwareMove: {
+        // Sur la sélection, qu'un appui déplace, la croix ouverte dans les deux cas
+        const img::Document& doc = session_->doc();
+        const QPointF at = toDoc(lastPos_);
+        const int px = static_cast<int>(std::floor(at.x())), py = static_cast<int>(std::floor(at.y()));
+        const bool drags = hover_ && doc.hasSelection() && !(held & (Qt::ShiftModifier | Qt::AltModifier)) && doc.bounds().contains(px, py) && doc.selection().at(px, py) > 0;
+        return precise || drags ? paintcursors::cross(ratio) : paintcursors::arrowWithIcon(icon(), ratio);
+    }
+    case Tool::OutlineFill:
+        return precise ? paintcursors::cross(ratio) : paintcursors::arrowWithIcon(icon(), ratio);
+    case Tool::Pen: // la pointe de la plume
+        return precise ? paintcursors::cross(ratio) : paintcursors::iconAt(icon(), {2.3, 2.3}, ratio);
+    case Tool::CurvaturePen: // l'icône n'a pas de plume : le nœud de départ de sa courbe
+        return precise ? paintcursors::cross(ratio) : paintcursors::iconAt(icon(), {5, 19}, ratio);
+    case Tool::FreeformPen:
+        if (precise) return paintcursors::cross(ratio);
+        if (hover_ && freeform_.empty() && freeformEndAt(lastPos_, held).part == 0) return paintcursors::iconAt(icon(), {2.2, 21.8}, ratio, true);
+        if (ctrl || alt) return QCursor(Qt::ArrowCursor);
+        return paintcursors::iconAt(icon(), {2.2, 21.8}, ratio);
+    case Tool::ConvertPoint:
+        if (precise) return paintcursors::cross(ratio);
+        return ctrl ? paintcursors::arrow(false, ratio) : paintcursors::iconAt(icon(), {12, 9}, ratio);
+    case Tool::AddAnchorPoint:
+        return precise ? paintcursors::cross(ratio) : paintcursors::arrow(false, ratio);
+    case Tool::DeleteAnchorPoint: // creuse sans tracé à modifier
+        return precise ? paintcursors::cross(ratio) : paintcursors::arrow(!ctrl && !currentPath(), ratio);
+    case Tool::PathSelection: // creuse ; pleine avec Alt sur un composant, qu'un glisser copierait (PhotoCraft #13295)
+        if (precise) return paintcursors::cross(ratio);
+        return paintcursors::arrow(!(alt && !ctrl && hover_ && (componentAt(lastPos_).part >= 0 || shapeLayerAt(toDoc(lastPos_)) >= 0)), ratio);
+    case Tool::DirectSelection: // creuse ; pleine avec Ctrl (PhotoCraft #13220)
+        return precise ? paintcursors::cross(ratio) : paintcursors::arrow(!ctrl, ratio);
+    case Tool::MagicEraser: // le bout de la gomme (PhotoCraft #12001)
+        return precise ? paintcursors::cross(ratio) : paintcursors::iconAt(icon(), {4.6, 18.4}, ratio);
+    case Tool::Note:
+        return precise ? paintcursors::cross(ratio) : paintcursors::noteSheet(ratio);
+    case Tool::ObjectSelection:
+        return precise ? paintcursors::cross(ratio) : paintcursors::objectSelection(ratio);
+    case Tool::AdjustmentBrush: // « Choisir un objet » : le curseur de Sélection d'objet (PhotoCraft #17619)
+        if (!tools_->adjustmentBrush.chooseObject) return std::nullopt;
+        return precise ? paintcursors::cross(ratio) : paintcursors::objectSelection(ratio);
+    case Tool::Eyedropper: // en Précis, la cible de prélèvement
+        if (precise) return paintcursors::sampleTarget(ratio);
+        return std::nullopt;
+    case Tool::ColorSampler: case Tool::PaintBucket: case Tool::MagicWand: case Tool::RedEye: case Tool::Slice:
+        if (precise) return paintcursors::cross(ratio);
+        return std::nullopt;
+    default: return std::nullopt;
+    }
+}
+
+// Outils dont le curseur dépend de ce qui est sous le pointeur
+bool CanvasWidget::otherCursorFollows() const
+{
+    switch (tools_->tool) {
+    case Tool::Patch: case Tool::ContentAwareMove: case Tool::FreeformPen: case Tool::PathSelection: case Tool::DeleteAnchorPoint:
+        return true;
+    default: return false;
+    }
+}
+
 void CanvasWidget::updateCursorShape()
 {
     brushPointer_ = false;
@@ -1969,9 +2057,11 @@ void CanvasWidget::updateCursorShape()
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if (spaceDown_ && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
-    else if (drag_ == Drag::None && !isTransforming() && altPicks(tools_->tool, held)) {
+    else if (drag_ == Drag::None && !isTransforming() && (altPicks(tools_->tool, held) ||
+             // Alt + clic y prélève aussi une couleur (PhotoCraft #20043)
+             (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (held & Qt::AltModifier) && !(held & Qt::ControlModifier)))) {
         if (held & Qt::ShiftModifier) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
-        else if (precise) setCursor(Qt::CrossCursor);
+        else if (precise) setCursor(paintcursors::cross(devicePixelRatioF()));
         else setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     } else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
@@ -1995,7 +2085,9 @@ void CanvasWidget::updateCursorShape()
         const int part = hover_ ? cropPartAt(lastPos_) : CropNew;
         const bool line = tools_->crop.straighten || (held & Qt::ControlModifier);
         if (part == CropTurn && !line) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10));
-        else if (line || part >= 8) setCursor(part == CropMove && !line ? Qt::SizeAllCursor : Qt::CrossCursor);
+        else if (part == CropMove && !line) setCursor(Qt::SizeAllCursor);
+        else if (line) setCursor(Qt::CrossCursor);
+        else if (part >= 8) setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::crossWithIcon(QLatin1String(toolInfo(Tool::Crop).icon), devicePixelRatioF()));
         else {
             const int turn = tools_->crop.classic ? static_cast<int>(std::lround(cropFrame().angle / 45)) : 0;
             setCursor(shapes[(part + turn + 16) % 8]);
@@ -2006,9 +2098,11 @@ void CanvasWidget::updateCursorShape()
     // Pendant le glisser du contour, les rectangles et ellipses de sélection montrent la flèche seule (PhotoCraft #18122)
     else if (drag_ == Drag::MoveOutline && (tools_->tool == Tool::RectMarquee || tools_->tool == Tool::EllipseMarquee)) setCursor(Qt::ArrowCursor);
     else if (drag_ == Drag::MoveOutline || (drag_ == Drag::None && hover_ && overOutline(toDoc(lastPos_), mods_))) setCursor(outlineCursor());
+    // Alt du Pinceau mélangeur charge la forme : la cible de prélèvement, ou la croix, même sur un calque refusé (PhotoCraft)
+    else if (tools_->tool == Tool::MixerBrush && drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier))
+        setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::sampleTarget(devicePixelRatioF()));
     else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
-    else if (precise && (tools_->tool == Tool::PaintBucket || tools_->tool == Tool::MagicWand || tools_->tool == Tool::Eyedropper || tools_->tool == Tool::RedEye ||
-                         tools_->tool == Tool::Slice)) setCursor(Qt::CrossCursor);
+    else if (const auto own = otherCursor(precise, held)) setCursor(*own);
     else if (tools_->tool == Tool::PaintBucket) setCursor(QCursor(icons::pixmap(QStringLiteral("paint-bucket"), 22, Qt::white), 3, 19));
     else if (tools_->tool == Tool::MagicWand) setCursor(QCursor(icons::pixmap(QStringLiteral("wand"), 22, Qt::white), 14, 8)); // l'étincelle
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
@@ -4464,25 +4558,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         if (tools_->tool == Tool::PerspectiveCrop) perspectiveCursor(pos);
         else if (tools_->tool == Tool::Crop || isTransforming() || camBox_) updateCursorShape();
-        if (tools_->tool == Tool::FreeformPen && !spaceDown_ && !isTransforming() && !camBox_) {
-            if (!freeform_.empty()) {
-                currentDoc_ = toDoc(pos);
-                update();
-            } else if (freeformEndAt(pos, mods).part == 0) {
-                static const QCursor resume = [] {
-                    QPixmap nib(28, 26);
-                    nib.fill(Qt::transparent);
-                    QPainter p(&nib);
-                    p.drawPixmap(0, 0, icons::pixmap(QStringLiteral("pen-tool"), 21, Qt::white));
-                    p.setPen(QPen(Qt::black, 4));
-                    p.drawLine(18, 19, 25, 19);
-                    p.setPen(QPen(Qt::white, 2));
-                    p.drawLine(18, 19, 25, 19);
-                    p.end();
-                    return QCursor(nib, 2, 19);
-                }();
-                setCursor(resume);
-            } else setCursor(Qt::CrossCursor);
+        if (tools_->tool == Tool::FreeformPen && !spaceDown_ && !isTransforming() && !camBox_ && !freeform_.empty()) {
+            currentDoc_ = toDoc(pos);
+            update();
         }
         if (tools_->tool == Tool::Gradient && !spaceDown_ && !(mods & (Qt::AltModifier | Qt::ControlModifier)) && !isTransforming())
             setCursor(liveCursor(pos)); // parties de la ligne du dégradé dynamique
@@ -4513,6 +4591,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         cursor().shape() != Qt::SplitVCursor && moveShowsArrow() != (cursor().shape() == Qt::ArrowCursor))
         updateCursorShape();
     if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
+    // Un repère survolé avec Ctrl garde son curseur
+    else if (otherCursorFollows() && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
     syncObjectFinder();
     updateHoverOutline();
     if (!edgeTimer_.isActive() && scrollsAtEdge() && !edgeDepth(viewRotation().map(pos)).isNull()) {
