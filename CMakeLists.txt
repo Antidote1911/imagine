@@ -225,6 +225,7 @@ add_library(imagine_core STATIC
     src/core/mixer.h src/core/mixer.cpp
     src/core/perspective.h src/core/perspective.cpp
     src/core/projection.h src/core/projection.cpp
+    src/core/scaleaxes.h  src/core/scaleaxes.cpp
     src/core/warp.h src/core/warp.cpp
     src/core/cropframe.h src/core/cropframe.cpp
     src/core/scancrop.h src/core/scancrop.cpp

@@ -45,6 +45,7 @@
 #include "core/psd/psdstyle.h"
 #include "core/translate.h"
 #include "core/plugin.h"
+#include "core/scaleaxes.h"
 #include "core/json.h"
 #include "core/number.h"
 #include "wasmbuilder.h"
@@ -8136,6 +8137,364 @@ static void testProjectionBounds()
     faint.pixels.fillRect(area, {96, 0, 0, 128});
     const Layer reduced = transformedLayer(faint, shrink, Resample::Bicubic);
     CHECK(reduced.pixelAt(291, 215).a == 128 && reduced.pixelAt(109, 85).r == 96);
+}
+
+// Transformation manuelle en Bicubique plus lisse, plus net et automatique (PhotoCraft #15898) : entrées et sorties des
+// essais de crates/algo/src/scale_axes.rs, transform/tests.rs et transform_interpolation_tests.rs
+static void testScaleAxes()
+{
+    const auto deep = [](SampleType sample) {
+        auto color = std::make_shared<DocumentColor>();
+        color->format = {ColorMode::Rgb, sample};
+        return color;
+    };
+    // Un calque uni, ou une rampe horizontale (et verticale avec both), à 8, 16 ou 32 bits
+    const auto flat = [&](std::optional<SampleType> sample, Rect r, std::array<float, 4> rgba) {
+        Layer l;
+        if (!sample) {
+            const auto b = [&](int k) { return static_cast<uint8_t>(std::lround(rgba[static_cast<size_t>(k)] * (k < 3 ? rgba[3] : 1) * 255)); };
+            l.pixels.fillRect(r, {b(0), b(1), b(2), b(3)});
+            return l;
+        }
+        const auto color = deep(*sample);
+        l.pixels.setColor(color);
+        std::vector<float> px;
+        for (int i = 0; i < r.w * r.h; ++i) px.insert(px.end(), rgba.begin(), rgba.end());
+        writeNative(l.pixels, *color, r, px.data());
+        return l;
+    };
+    const auto ramp = [&](std::optional<SampleType> sample, int w, int h, bool both = false) {
+        Layer l;
+        const auto color = sample ? deep(*sample) : nullptr;
+        if (color) l.pixels.setColor(color);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float u = static_cast<float>(x) / static_cast<float>(w - 1), v = both ? static_cast<float>(y) / static_cast<float>(h - 1) : 1 - u;
+                const float px[4] = {u, v, both ? 1 - u : 0.5f, 1};
+                if (color) writeNative(l.pixels, *color, {x, y, 1, 1}, px);
+                else l.pixels.fillRect({x, y, 1, 1}, {static_cast<uint8_t>(std::lround(px[0] * 255)), static_cast<uint8_t>(std::lround(px[1] * 255)), static_cast<uint8_t>(std::lround(px[2] * 255)), 255});
+            }
+        return l;
+    };
+    const auto exact = [](const Layer& l, int x, int y) {
+        std::array<float, 4> px{};
+        if (const auto* c = l.pixels.color().get()) {
+            readNative(l.pixels, *c, {x - l.x, y - l.y, 1, 1}, px.data());
+        } else {
+            const Rgba8 p = l.pixelAt(x, y);
+            px = {p.r / 255.f, p.g / 255.f, p.b / 255.f, p.a / 255.f};
+            for (int k = 0; k < 3 && p.a; ++k) px[static_cast<size_t>(k)] *= 255.f / p.a;
+        }
+        return px;
+    };
+    const auto same = [&](const Layer& a, const Layer& b) {
+        const Rect r = contentBounds(a);
+        if (r != contentBounds(b)) return false;
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x)
+                if (exact(a, x, y) != exact(b, x, y)) return false;
+        return true;
+    };
+    const auto bounds = [](int x0, int y0, int x1, int y1) { return Rect{x0, y0, x1 - x0, y1 - y0}; };
+    using Filter = AxisFilter;
+
+    // Chaque bord de la boîte est arrondi où il tombe : 128 px à 173 % autour de x = 160, de 49,28 à 270,72
+    {
+        const Layer src = flat({}, {96, 96, 128, 128}, {0.2f, 0.4f, 0.6f, 1});
+        const double k = 1.73, at = 160.0 - 64.0 * k;
+        CHECK((contentBounds(*scaleAxes(src, {96, 96, 128, 128}, {k, k, at, at}, Filter::Smoother)) == bounds(49, 49, 271, 271)));
+        // Le contour s'estompe comme dans l'application de référence : 238 en plus lisse (173 % et 250 %), 242 en plus
+        // net à 50 % ; le pixel suivant est opaque, et la couleur, filtrée droite, reste celle du calque jusqu'au bord
+        struct Fade { double k; Filter filter; int first; };
+        for (const Fade f : {Fade{1.73, Filter::Smoother, 238}, {2.5, Filter::Smoother, 238}, {0.5, Filter::Sharper, 242}}) {
+            const double to = 160.0 - 64.0 * f.k;
+            const Layer out = *scaleAxes(src, {96, 96, 128, 128}, {f.k, f.k, to, to}, f.filter);
+            const Rect b = contentBounds(out);
+            const int mid = b.y + b.h / 2;
+            CHECK(out.pixelAt(b.x, mid).a == f.first && out.pixelAt(b.right() - 1, mid).a == f.first && out.pixelAt(b.x + 3, mid).a == 255);
+            const auto p = exact(out, b.x, mid);
+            CHECK(std::abs(p[0] - 0.2f) < 0.006f && std::abs(p[2] - 0.6f) < 0.006f);
+        }
+    }
+    // La transparence à l'intérieur du calque n'assombrit pas ses bords, dans aucune passe ni dans la moyenne d'une forte réduction
+    for (const std::optional<SampleType> sample : {std::optional<SampleType>(), std::optional(SampleType::U16)}) {
+        Layer src = flat(sample, {0, 0, 7, 7}, {1, 1, 1, 1});
+        for (const auto& [x, y, a] : {std::tuple{25, 0, 0.5f}, {0, 25, 0.25f}, {57, 57, 1.f}}) {
+            const Layer block = flat(sample, {x, y, 7, 7}, {1, 1, 1, a});
+            if (sample) {
+                std::vector<float> px(7 * 7 * 4);
+                readNative(block.pixels, *block.pixels.color(), {x, y, 7, 7}, px.data());
+                writeNative(src.pixels, *src.pixels.color(), {x, y, 7, 7}, px.data());
+            } else {
+                const auto v = static_cast<uint8_t>(std::lround(a * 255));
+                src.pixels.fillRect({x, y, 7, 7}, {v, v, v, v});
+            }
+        }
+        for (const Filter filter : {Filter::Smoother, Filter::Sharper})
+            for (const auto& [kx, ky] : {std::pair{1.73, 1.73}, {0.57, 0.57}, {0.12, 0.15}}) {
+                const Layer out = *scaleAxes(src, {0, 0, 64, 64}, {kx, ky, 0.3, 0.0}, filter);
+                const Rect b = contentBounds(out);
+                bool white = !b.empty();
+                for (int y = b.y; y < b.bottom(); ++y)
+                    for (int x = b.x; x < b.right(); ++x) {
+                        if (sample) {
+                            const auto p = exact(out, x, y);
+                            white = white && (p[3] == 0 || (p[0] > 0.99f && p[1] > 0.99f && p[2] > 0.99f));
+                        } else {
+                            const Rgba8 p = out.pixelAt(x, y);
+                            white = white && p.r == p.a && p.g == p.a && p.b == p.a;
+                        }
+                    }
+                CHECK(white);
+            }
+    }
+    // Automatique : plus net en réduction, plus lisse en agrandissement
+    {
+        const Layer src = ramp({}, 64, 64);
+        for (const auto& [k, as, other] : {std::tuple{0.6, Filter::Sharper, Filter::Smoother}, {1.4, Filter::Smoother, Filter::Sharper}}) {
+            const std::array<double, 4> place{k, k, 3.25, 1.5};
+            const Layer automatic = *scaleAxes(src, {0, 0, 64, 64}, place, Filter::Automatic);
+            CHECK(same(automatic, *scaleAxes(src, {0, 0, 64, 64}, place, as)));
+            CHECK(!same(automatic, *scaleAxes(src, {0, 0, 64, 64}, place, other)));
+        }
+    }
+    // Un axe qui garde sa taille est recopié
+    {
+        const Layer src = ramp({}, 40, 10);
+        const Layer out = *scaleAxes(src, {0, 0, 40, 10}, {1.0, 2.0, 5.0, 0.0}, Filter::Smoother);
+        CHECK((contentBounds(out) == bounds(5, 0, 45, 20)));
+        for (int x = 0; x < 40; ++x) CHECK(src.pixelAt(x, 0) == out.pixelAt(x + 5, 10));
+    }
+    // Toutes les profondeurs dessinent la même image
+    {
+        const std::array<double, 4> place{0.37, 1.7, 2.6, 4.1};
+        const Layer reference = *scaleAxes(ramp({}, 48, 48), {0, 0, 48, 48}, place, Filter::Automatic);
+        const Rect b = contentBounds(reference);
+        for (const SampleType sample : {SampleType::U16, SampleType::F32}) {
+            const Layer out = *scaleAxes(ramp(sample, 48, 48), {0, 0, 48, 48}, place, Filter::Automatic);
+            CHECK(contentBounds(out) == b);
+            bool close = true;
+            for (int y = b.y; y < b.bottom(); ++y)
+                for (int x = b.x; x < b.right(); ++x) {
+                    const auto p = exact(reference, x, y), q = exact(out, x, y);
+                    for (size_t c = 0; c < 4; ++c) close = close && std::abs(p[c] - q[c]) < 1.5f / 255;
+                }
+            CHECK(close);
+        }
+    }
+    // Sous un quart, l'axe est d'abord moyenné à quatre fois l'arrivée : un calque uni le reste
+    {
+        const Layer src = flat({}, {0, 0, 400, 40}, {0.5f, 0.25f, 0.75f, 1});
+        const Layer out = *scaleAxes(src, {0, 0, 400, 40}, {0.05, 1.0, 0.0, 0.0}, Filter::Sharper);
+        CHECK((contentBounds(out) == bounds(0, 0, 20, 40)) && out.pixelAt(10, 20) == src.pixelAt(10, 20));
+    }
+    // Par bandes de lignes, la même image que d'un seul tenant : lignes filtrées (agrandies, réduites), recopiées, moyennées
+    {
+        const Layer src = ramp({}, 90, 70);
+        for (const std::array<double, 4> place : {std::array{1.3, 1.9, 2.4, 0.7}, {0.8, 0.45, 1.1, 3.3}, {1.6, 1.0, 0.5, 4.0}, {1.2, 0.1, 0.0, 0.25},
+                                                   {0.1, 0.1, 0.3, 0.6}, {0.1, 0.6, 0.0, 0.0}, {1.0, 0.24, 0.0, 0.4}}) {
+            const Layer whole = *detail::scaleAxesInBands(src, {0, 0, 90, 70}, place, Filter::Automatic, {}, SIZE_MAX);
+            for (const size_t band : {size_t(1), size_t(600), size_t(2000)}) CHECK(same(whole, *detail::scaleAxesInBands(src, {0, 0, 90, 70}, place, Filter::Automatic, {}, band)));
+            // Une partie seulement : les valeurs du résultat entier
+            const Rect b = contentBounds(whole), part{b.x + b.w / 3, b.y + b.h / 4, std::max(1, b.w / 2), std::max(1, b.h / 2)};
+            const Layer cut = *detail::scaleAxesInBands(src, {0, 0, 90, 70}, place, Filter::Automatic, part, 600);
+            bool equal = contentBounds(cut) == part;
+            for (int y = part.y; y < part.bottom(); ++y)
+                for (int x = part.x; x < part.right(); ++x) equal = equal && cut.pixelAt(x, y) == whole.pixelAt(x, y);
+            CHECK(equal);
+        }
+    }
+    // Un petit résultat d'un grand calque ne tient jamais tous ses échantillons à la fois
+    {
+        const Layer src = ramp({}, 400, 400);
+        const size_t whole = 400 * 400 * 4;
+        for (const auto& [kx, ky] : {std::pair{0.125, 0.125}, {0.125, 0.5}, {1.0, 0.05}, {0.125, 1.0}, {1.0, 0.24}, {0.5, 0.24}}) {
+            detail::takeLargestScaleAxesBuffer();
+            CHECK(detail::scaleAxesInBands(src, {0, 0, 400, 400}, {kx, ky, 0.0, 0.0}, Filter::Automatic, {}, whole / 16));
+            CHECK(detail::takeLargestScaleAxesBuffer() < whole / 4);
+        }
+    }
+    // Une annulation arrête le calcul
+    {
+        const Layer src = ramp({}, 64, 64);
+        const std::atomic<bool> stop{true};
+        for (const std::array<double, 4> place : {std::array{1.6, 1.3, 0.0, 0.0}, {1.0, 1.6, 0.0, 0.0}, {0.5, 0.1, 0.0, 0.0}}) {
+            bool cancelled = false;
+            try {
+                const CancelScope scope(&stop);
+                scaleAxes(src, {0, 0, 64, 64}, place, Filter::Automatic);
+            } catch (const Cancelled&) {
+                cancelled = true;
+            }
+            CHECK(cancelled);
+        }
+    }
+    // Un axe plus mince que le filtre est laissé au chemin général : une rangée étirée s'effacerait
+    {
+        const Layer row = flat({}, {0, 0, 8, 1}, {1, 1, 1, 1});
+        for (const Filter filter : {Filter::Smoother, Filter::Sharper, Filter::Automatic}) {
+            CHECK(!scaleAxes(row, {0, 0, 8, 1}, {1.0, 50.0, 0.0, 0.0}, filter));
+            CHECK(scaleAxes(row, {0, 0, 8, 1}, {3.0, 1.0, 0.0, 0.0}, filter));
+        }
+        // Par le chemin général, elle reste pleine (#3773)
+        const Layer tall = projectPixels(row, Homography{{1, 0, 0, 0, 50, 0, 0, 0, 1}}, Resample::BicubicSmoother);
+        CHECK(tall.pixelAt(4, 25) == (Rgba8{255, 255, 255, 255}) && tall.pixelAt(0, 25).a == 255 && tall.pixelAt(7, 40).a == 255);
+    }
+    // Une entrée inutilisable est refusée, pas dessinée
+    {
+        const Layer src = flat({}, {0, 0, 8, 8}, {1, 1, 1, 1});
+        const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+        for (const std::array<double, 4> place : {std::array{nan, 1.0, 0.0, 0.0}, {1.0, inf, 0.0, 0.0}, {0.0, 1.0, 0.0, 0.0}, {-1.0, 1.0, 0.0, 0.0}, {1.0, 1.0, 1e300, 0.0},
+                                                   {0.01, 1.0, 0.2, 0.0}, {1e5, 1e5, 0.0, 0.0}})
+            CHECK(!scaleAxes(src, {0, 0, 8, 8}, place, Filter::Smoother));
+        CHECK(!scaleAxes(src, {}, {2.0, 2.0, 0.0, 0.0}, Filter::Smoother));
+    }
+
+    // Par projectPixels : une échelle avec une variante est dessinée par les passes de Taille de l'image
+    {
+        const Layer src = ramp({}, 40, 30, true);
+        const Homography h{{1.6, 0, 3.3, 0, 0.7, -2.1, 0, 0, 1}};
+        for (const auto& [method, filter] : {std::pair{Resample::BicubicSmoother, Filter::Smoother}, {Resample::BicubicSharper, Filter::Sharper}, {Resample::BicubicAutomatic, Filter::Automatic}})
+            CHECK(same(projectPixels(src, h, method), *scaleAxes(src, {0, 0, 40, 30}, {1.6, 0.7, 3.3, -2.1}, filter)));
+        CHECK(!same(projectPixels(src, h, Resample::Bicubic), projectPixels(src, h, Resample::BicubicSmoother)));
+        // La même, écrite avec un autre facteur homogène
+        Homography twice = h;
+        for (double& v : twice.m) v *= 2;
+        CHECK(same(projectPixels(src, h, Resample::BicubicAutomatic), projectPixels(src, twice, Resample::BicubicAutomatic)));
+        // Limitée à une zone (l'aperçu) : les valeurs de la validation
+        ProjectionOptions part;
+        part.clip = Rect{10, 3, 30, 9};
+        const Layer whole = projectPixels(src, h, Resample::BicubicAutomatic), cut = projectPixels(src, h, Resample::BicubicAutomatic, part);
+        for (int y = 3; y < 12; ++y)
+            for (int x = 10; x < 40; ++x) CHECK(cut.pixelAt(x, y) == whole.pixelAt(x, y));
+        // Annulée
+        const std::atomic<bool> stop{true};
+        bool cancelled = false;
+        try {
+            const CancelScope scope(&stop);
+            projectPixels(src, Homography{{1.7, 0, 0, 0, 0.6, 0, 0, 0, 1}}, Resample::BicubicSharper);
+        } catch (const Cancelled&) {
+            cancelled = true;
+        }
+        CHECK(cancelled);
+        // Le moindre terme de perspective prend le chemin général, où Automatique vaut Bicubique
+        const Homography tilted{{3, 0, 0, 0, 3, 0, 1.5e-9, 0, 2}};
+        CHECK(same(projectPixels(src, tilted, Resample::BicubicAutomatic), projectPixels(src, tilted, Resample::Bicubic)));
+    }
+    // Une rotation dessine Automatique comme Bicubique, et les deux autres avec leurs filtres
+    for (const double k : {1.0, 0.6, 1.7}) {
+        const double c = std::cos(std::numbers::pi / 6), s = std::sin(std::numbers::pi / 6);
+        const Homography h{{k * c, -k * s, 20, k * s, k * c, 5, 0, 0, 1}};
+        for (const std::optional<SampleType> sample : {std::optional<SampleType>(), std::optional(SampleType::U16), std::optional(SampleType::F32)}) {
+            const Layer src = ramp(sample, 36, 28, true);
+            const Layer bicubic = projectPixels(src, h, Resample::Bicubic);
+            CHECK(same(projectPixels(src, h, Resample::BicubicAutomatic), bicubic));
+            const Rect b = contentBounds(bicubic);
+            for (const Resample method : {Resample::BicubicSmoother, Resample::BicubicSharper}) {
+                const Layer out = projectPixels(src, h, method);
+                float worst = 0;
+                bool differs = false;
+                for (int y = b.y; y < b.bottom(); ++y)
+                    for (int x = b.x; x < b.right(); ++x) {
+                        const auto p = exact(out, x, y), q = exact(bicubic, x, y);
+                        for (size_t i = 0; i < 4; ++i) {
+                            // La couleur compte par ce qu'on en voit
+                            const float d = std::abs(p[i] * (i < 3 ? p[3] : 1) - q[i] * (i < 3 ? q[3] : 1));
+                            worst = std::max(worst, d), differs = differs || d > 0;
+                        }
+                    }
+                CHECK(differs && worst < 0.25f);
+            }
+        }
+    }
+    // Un bord sur un demi-pixel négatif s'arrondit vers le haut avec chaque bicubique, comme le dessine l'application de
+    // référence : un calque de −13 à 11 réduit de moitié autour de 0 couvre −6 à 6
+    for (const auto& [x0, x1, left, right] : {std::tuple{-11, 0, -5, 0}, {-13, 11, -6, 6}, {-31, -11, -15, -5}}) {
+        const Layer src = flat({}, {x0, 40, x1 - x0, 20}, {0.8f, 0.1f, 0.1f, 1});
+        for (const Resample method : {Resample::Bicubic, Resample::BicubicSmoother, Resample::BicubicSharper, Resample::BicubicAutomatic}) {
+            const Rect b = contentBounds(projectPixels(src, Homography{{0.5, 0, 0, 0, 1, 0, 0, 0, 1}}, method));
+            CHECK(b.x == left && b.right() == right);
+        }
+    }
+    // Un axe qui garde sa taille garde son détail quand l'autre rétrécit : une ligne d'un pixel, en miroir, reste d'un pixel
+    {
+        Layer src = flat({}, {0, 0, 20, 20}, {0, 0, 0, 1});
+        src.pixels.fillRect({8, 0, 1, 20}, {255, 255, 255, 255});
+        for (const Resample method : {Resample::BicubicSmoother, Resample::BicubicSharper, Resample::BicubicAutomatic}) {
+            const Layer out = projectPixels(src, Homography{{-1, 0, 20, 0, 0.5, 0, 0, 0, 1}}, method);
+            CHECK(out.pixelAt(10, 5).r == 0 && out.pixelAt(11, 5).r == 255 && out.pixelAt(12, 5).r == 0);
+        }
+    }
+
+    // Le document mesuré sur l'application de référence : 400 × 300, un calque de 200 × 150 en (100, 75), gris 128 avec
+    // une ligne noire au début de chaque case de 10 px
+    {
+        Layer lined;
+        lined.pixels.fillRect({100, 75, 200, 150}, {128, 128, 128, 255});
+        for (int x = 100; x < 300; x += 10) lined.pixels.fillRect({x, 75, 1, 150}, {0, 0, 0, 255});
+        for (int y = 75; y < 225; y += 10) lined.pixels.fillRect({100, y, 200, 1}, {0, 0, 0, 255});
+        const auto centred = [](double sx, double sy) { return Affine{sx, 0, 0, sy, 200 - 200 * sx, 150 - 150 * sy}; };
+        const auto overWhite = [](const Layer& l, int x, int y) { return l.pixelAt(x, y).r + 255 - l.pixelAt(x, y).a; };
+        // Rangées et colonne lues dans les rendus de l'application de référence, x ou y de 140 à 151
+        const int enlarged[12] = {128, 128, 128, 128, 128, 131, 138, 99, 29, 33, 104, 138}, reduced[12] = {255, 255, 255, 68, 149, 128, 128, 144, 75, 77, 144, 128};
+        for (const auto& [scale, method, row] : {std::tuple{1.73, Resample::BicubicSmoother, enlarged}, {1.73, Resample::BicubicAutomatic, enlarged},
+                                                 {0.57, Resample::BicubicSharper, reduced}, {0.57, Resample::BicubicAutomatic, reduced}}) {
+            const Layer out = transformedLayer(lined, centred(scale, scale), method);
+            for (int i = 0; i < 12; ++i) CHECK(std::abs(overWhite(out, 140 + i, 150) - row[i]) <= 2);
+        }
+        // Un axe grandit et l'autre rétrécit : chacun a son filtre
+        const Layer mixed = transformedLayer(lined, centred(1.5, 0.7), Resample::BicubicAutomatic);
+        const int across[12] = {22, 54, 129, 135, 128, 128, 128, 128, 128, 128, 128, 128}, down[12] = {82, 141, 128, 128, 128, 146, 55, 82, 141, 128, 128, 128};
+        for (int i = 0; i < 12; ++i) CHECK(std::abs(overWhite(mixed, 140 + i, 150) - across[i]) <= 2 && std::abs(overWhite(mixed, 145, 140 + i) - down[i]) <= 2);
+        // Bicubique simple : autre chose
+        CHECK(!same(mixed, transformedLayer(lined, centred(1.5, 0.7), Resample::Bicubic)));
+        // Un déplacement garde l'échantillonnage du Bicubique, aussi validé depuis la boîte (rectangle et quadrilatère)
+        for (const Affine& move : {Affine::translation(3, 4), Affine::translation(2.5, 0.25)}) {
+            const Layer bicubic = transformedLayer(lined, move, Resample::Bicubic);
+            for (const Resample method : {Resample::BicubicSmoother, Resample::BicubicSharper, Resample::BicubicAutomatic}) CHECK(same(transformedLayer(lined, move, method), bicubic));
+        }
+        Layer narrow;
+        for (int x = 0; x < 49; ++x) narrow.pixels.fillRect({100 + x, 75, 1, 49}, {static_cast<uint8_t>(x * 255 / 49), 128, 0, 255});
+        for (const double by : {0.5, 0.3, 7.0}) {
+            const auto h = Homography::rectToQuad({100, 75, 149, 124}, {{{100 + by, 75 + by}, {149 + by, 75 + by}, {149 + by, 124 + by}, {100 + by, 124 + by}}});
+            CHECK(h);
+            const Layer bicubic = projectPixels(narrow, *h, Resample::Bicubic);
+            for (const Resample method : {Resample::BicubicSmoother, Resample::BicubicSharper, Resample::BicubicAutomatic}) CHECK(same(projectPixels(narrow, *h, method), bicubic));
+        }
+        // Une réduction en miroir garde ses bords opaques : à côté du bord, du gris ou une ligne noire, jamais le vide
+        const Affine flipped{-0.57, 0, 0, 0.57, 314, 64.5};
+        const Rect want = contentBounds(transformedLayer(lined, flipped, Resample::Bicubic));
+        for (const Resample method : {Resample::BicubicSmoother, Resample::BicubicSharper, Resample::BicubicAutomatic}) {
+            const Layer out = transformedLayer(lined, flipped, method);
+            const Rect b = contentBounds(out);
+            CHECK(b == want);
+            const int y = b.y + b.h / 2;
+            CHECK(out.pixelAt(b.x, y).a == 255 && out.pixelAt(b.right() - 1, y).a == 255 && std::abs(overWhite(out, b.x, y) - 128) < 30);
+        }
+    }
+    // Du rouge à côté de bleu à moitié transparent, à côté de rien : la couleur compte en entier pour tout pixel qui en
+    // a une, et un pixel entièrement transparent n'en retire aucune. Rangée 80 des rendus de l'application de référence.
+    {
+        Layer blocks;
+        blocks.pixels.fillRect({100, 60, 20, 40}, {255, 255, 255, 255});
+        blocks.pixels.fillRect({130, 60, 20, 40}, {255, 255, 255, 255});
+        blocks.pixels.fillRect({150, 60, 20, 40}, {255, 0, 0, 255});
+        blocks.pixels.fillRect({170, 60, 20, 40}, {0, 0, 128, 128});
+        blocks.pixels.fillRect({190, 60, 10, 10}, {0, 255, 0, 255});
+        struct Want { int x; int rgba[4]; };
+        const std::vector<Want> enlarged{{98, {255, 255, 255, 200}}, {99, {255, 255, 255, 55}}, {183, {200, 0, 55, 227}}, {184, {55, 0, 200, 156}}};
+        const std::vector<Want> reduced{{132, {255, 255, 255, 16}}, {161, {239, 0, 16, 247}}, {162, {16, 0, 239, 136}}};
+        const std::vector<Want> far{{147, {255, 255, 255, 242}}, {152, {242, 0, 13, 248}}, {153, {13, 0, 242, 135}}, {156, {0, 0, 255, 7}}};
+        for (const auto& [sx, sy, method, pixels] : {std::tuple{1.7, 1.7, Resample::BicubicSmoother, &enlarged}, {0.6, 0.6, Resample::BicubicSharper, &reduced}, {0.15, 0.6, Resample::BicubicSharper, &far}}) {
+            const Layer out = transformedLayer(blocks, Affine{sx, 0, 0, sy, 150 - 150 * sx, 80 - 80 * sy}, method);
+            for (const Want& w : *pixels) {
+                const Rgba8 p = out.pixelAt(w.x, 80);
+                // Le calque est gardé prémultiplié : la couleur se compare telle qu'on la voit
+                const auto seen = [&](int k) { return w.rgba[k] * w.rgba[3] / 255.0; };
+                CHECK(std::abs(p.a - w.rgba[3]) <= 2 && std::abs(p.r - seen(0)) <= 2.5 && std::abs(p.g - seen(1)) <= 2.5 && std::abs(p.b - seen(2)) <= 2.5);
+            }
+        }
+    }
 }
 
 static void testTransform()
@@ -33270,6 +33629,7 @@ int main()
     testGeometry();
     testProjection();
     testProjectionBounds();
+    testScaleAxes();
     testTransform();
     testLayerMasks();
     testMaskDensityFeather();

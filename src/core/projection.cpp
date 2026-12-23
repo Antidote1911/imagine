@@ -2,6 +2,7 @@
 
 #include "parallel.h"
 #include "pixelkinds.h"
+#include "scaleaxes.h"
 
 #include <algorithm>
 #include <array>
@@ -119,25 +120,88 @@ template <class K> Pixels<K> filterColumns(const Pixels<K>& s, Rect dst, const W
     return out;
 }
 
-Rect scaledRect(Rect r, double f)
+Rect scaledRect(Rect r, double fx, double fy)
 {
-    const int x0 = static_cast<int>(std::floor(r.x * f)), y0 = static_cast<int>(std::floor(r.y * f));
-    return {x0, y0, static_cast<int>(std::ceil(r.right() * f)) - x0, static_cast<int>(std::ceil(r.bottom() * f)) - y0};
+    const int x0 = static_cast<int>(std::floor(r.x * fx)), y0 = static_cast<int>(std::floor(r.y * fy));
+    return {x0, y0, static_cast<int>(std::ceil(r.right() * fx)) - x0, static_cast<int>(std::ceil(r.bottom() * fy)) - y0};
 }
 
-// Taille de l'image en bicubique, à l'échelle f autour de l'origine du document : la largeur, puis la hauteur
-template <class K> Pixels<K> reduced(const Pixels<K>& s, double f, const std::optional<Rect>& canvas)
+Rect scaledRect(Rect r, double f) { return scaledRect(r, f, f); }
+
+// Taille de l'image, aux échelles fx et fy autour de l'origine du document : la largeur avec le filtre kx, puis la
+// hauteur avec ky. Un axe à l'échelle 1 n'est pas filtré.
+template <class K>
+Pixels<K> reduced(Pixels<K> s, double fx, double fy, ProjectionOptions::Keys kx, ProjectionOptions::Keys ky, const std::optional<Rect>& canvas)
 {
-    const Keys k = keysFor(ProjectionOptions::Keys::None, f);
-    const Rect to = scaledRect(s.r, f);
+    const Rect to = scaledRect(s.r, fx, fy);
     const std::optional<Rect> edge = canvas ? std::optional(s.r.united(*canvas)) : std::nullopt;
-    const auto weights = [&](int from, int n, std::optional<std::pair<int, int>> e) {
+    const auto weights = [&](int from, int n, double f, ProjectionOptions::Keys kind, std::optional<std::pair<int, int>> e) {
+        const Keys k = keysFor(kind, f);
         Weights w;
         for (int i = 0; i < n; ++i) w.push_back(axisWeights((from + i + 0.5) / f - 0.5, f, k, e));
         return w;
     };
-    const Pixels<K> wide = filterColumns(s, {to.x, s.r.y, to.w, s.r.h}, weights(to.x, to.w, edge ? std::optional(std::pair{edge->x, edge->right() - 1}) : std::nullopt));
-    return filterRows(wide, to, weights(to.y, to.h, edge ? std::optional(std::pair{edge->y, edge->bottom() - 1}) : std::nullopt));
+    if (fx != 1) s = filterColumns(s, {to.x, s.r.y, to.w, s.r.h}, weights(to.x, to.w, fx, kx, edge ? std::optional(std::pair{edge->x, edge->right() - 1}) : std::nullopt));
+    if (fy != 1) s = filterRows(s, to, weights(to.y, to.h, fy, ky, edge ? std::optional(std::pair{edge->y, edge->bottom() - 1}) : std::nullopt));
+    return s;
+}
+
+// Taille de l'image en bicubique, à l'échelle f : la largeur, puis la hauteur
+template <class K> Pixels<K> reduced(const Pixels<K>& s, double f, const std::optional<Rect>& canvas)
+{
+    return reduced(s, f, f, ProjectionOptions::Keys::None, ProjectionOptions::Keys::None, canvas);
+}
+
+bool isVariant(Resample m) { return m == Resample::BicubicSmoother || m == Resample::BicubicSharper || m == Resample::BicubicAutomatic; }
+
+// h ramenée à un dernier terme de 1 (la même application) ; rien quand ce terme est nul ou n'est pas fini
+std::optional<Homography> normalized(const Homography& h)
+{
+    const double w = h.m[8];
+    if (!std::isfinite(w) || std::abs(w) <= 1e-12) return std::nullopt;
+    Homography out = h;
+    for (double& v : out.m) v /= w;
+    return out;
+}
+
+// L'échelle par axe d'une h affine qui garde les axes de r (ni rotation ni inclinaison, peut-être une symétrie) ; rien
+// pour toute autre, y compris avec le moindre terme de perspective (PhotoCraft, axis_scales)
+std::optional<std::pair<double, double>> axisScales(const Homography& h, Rect r)
+{
+    const auto n = normalized(h);
+    if (!n) return std::nullopt;
+    const auto& m = n->m;
+    // L'arrondi laisse une trace d'inclinaison dans un demi-tour. Elle compte par le déplacement qu'elle donne aux
+    // pixels de r, qui peut être loin de l'origine.
+    const auto still = [](double v, int a, int b) { return std::abs(v) * std::max(std::abs(static_cast<double>(a)), std::abs(static_cast<double>(b))) < 1e-4; };
+    // Une boîte déplacée comme rectangle et quadrilatère a une échelle à une erreur d'arrondi de 1 : elle garde sa taille
+    const auto whole = [](double k) { return std::abs(k - 1.0) < 1e-9 ? 1.0 : k; };
+    if (!still(m[1], r.y, r.bottom()) || !still(m[3], r.x, r.right()) || m[6] != 0.0 || m[7] != 0.0) return std::nullopt;
+    return std::pair{whole(std::abs(m[0])), whole(std::abs(m[4]))};
+}
+
+// Filtre de Keys (a, étirement) d'un axe après une réduction éventuelle : celui du Bicubique, ou celui de Bicubique plus
+// lisse ou plus net à pleine échelle
+struct Sampling {
+    double a = -0.75, stretch = 1;
+};
+
+Sampling samplingOf(ProjectionOptions::Keys kind)
+{
+    if (kind == ProjectionOptions::Keys::Smoother) return {-0.625, 1.15};
+    if (kind == ProjectionOptions::Keys::Sharper) return {-1.0, 1.05};
+    return {};
+}
+
+// Poids normalisés du filtre k pour un échantillon à t (0 à 1) après le pixel i : les pixels de i + 1 − n à i + n,
+// n = ⌈2 × étirement⌉ (3 au plus). Rend n.
+int keysTaps(double t, Sampling k, float w[6])
+{
+    const int n = std::clamp(static_cast<int>(std::ceil(2.0 * k.stretch)), 2, 3);
+    double v[6], total = 0;
+    for (int i = 0; i < 2 * n; ++i) total += v[i] = keysWeight((t - (i + 1 - n)) / k.stretch, k.a);
+    for (int i = 0; i < 2 * n; ++i) w[i] = static_cast<float>(std::abs(total) > 1e-12 ? v[i] / total : v[i]);
+    return n;
 }
 
 // Échelle locale de h au point (x, y) : racine de l'aire d'un pixel
@@ -166,11 +230,13 @@ std::optional<Rect> projectedBounds(const Homography& h, const std::array<double
     const auto lo = [&](double v) { return limit(std::floor(v + 1e-6)); };
     const auto hi = [&](double v) { return limit(std::ceil(v - 1e-6)); };
     if (frame == Frame::Filter) return Rect{lo(x0) - 1, lo(y0) - 1, hi(x1) - lo(x0) + 2, hi(y1) - lo(y0) + 2};
-    int left = limit(std::round(x0)), right = limit(std::round(x1));
     if (frame == Frame::Shrink) {
-        const int top = limit(std::round(y0));
-        return Rect{left, top, right - left, limit(std::round(y1)) - top};
+        // Les moitiés s'arrondissent vers le haut, aussi sous zéro : un bord en −5,5 se dessine en −5 (mesure de PhotoCraft)
+        const auto up = [&](double v) { return limit(std::floor(v + 0.5)); };
+        const int left = up(x0), top = up(y0);
+        return Rect{left, top, up(x1) - left, up(y1) - top};
     }
+    int left = limit(std::round(x0)), right = limit(std::round(x1));
     if (left == right) left = lo(x0), right = hi(x1); // trait plus fin qu'une colonne
     return Rect{left, lo(y0), right - left, hi(y1) - lo(y0)};
 }
@@ -183,11 +249,27 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
     out.mask.reset();
     out.pixels.clear();
     out.x = out.y = 0;
-    Pixels<K> s(kind, contentBounds(source));
+    const Rect content = contentBounds(source);
     auto inverse = forward.inverted();
-    if (s.r.empty() || !inverse || (options.clip && options.clip->empty())) return out;
+    if (content.empty() || !inverse || (options.clip && options.clip->empty())) return out;
+    Rect edge = options.source ? options.source->united(content) : content; // hors d'elle, son bord se répète
+    // Les variantes du bicubique sont celles de la transformation manuelle ; un recadrage garde son propre filtre
+    const bool free = !options.crop && options.keys == ProjectionOptions::Keys::None;
+    // Un simple déplacement n'a pas d'échelle que les variantes puissent filtrer : il garde l'échantillonnage du Bicubique
+    if (free && isVariant(method) && axisScales(forward, edge) == std::optional(std::pair{1.0, 1.0})) method = Resample::Bicubic;
+    // Une transformation qui garde les axes (échelle et déplacement), en Bicubique plus lisse, plus net ou automatique,
+    // se dessine comme dans l'application de référence : les passes de Taille de l'image dans la boîte arrondie.
+    if (free && isVariant(method) && !options.canvas && !options.source) {
+        const auto scales = axisScales(forward, edge);
+        const auto n = normalized(forward);
+        if (scales && n && n->m[0] > 0 && n->m[4] > 0) {
+            const AxisFilter filter = method == Resample::BicubicSmoother ? AxisFilter::Smoother : method == Resample::BicubicSharper ? AxisFilter::Sharper : AxisFilter::Automatic;
+            if (auto done = scaleAxes(source, edge, {scales->first, scales->second, n->m[0] * edge.x + n->m[2], n->m[4] * edge.y + n->m[5]}, filter, options.clip))
+                return std::move(*done);
+        }
+    }
+    Pixels<K> s(kind, content);
     kind.read(source.pixels, s.r.translated(-source.x, -source.y), s.px.data());
-    Rect edge = options.source ? options.source->united(s.r) : s.r; // hors d'elle, son bord se répète
     // Étendue exacte de la source : réduite, elle finit entre deux pixels (PhotoCraft l'arrondit et déborde d'un pixel)
     std::array<double, 4> span{double(edge.x), double(edge.y), double(edge.right()), double(edge.bottom())};
     Homography h = forward;
@@ -199,15 +281,43 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
     const bool hard = smooth && aligned && eight && std::isfinite(unit) && sx > 0 && sy > 0 && sx <= unit && sy <= unit && (sx < unit || sy < unit);
     // Les coins d'origine déterminent les limites du contenu, même après une pré-réduction bicubique.
     const auto given = span;
-    if (method == Resample::Bicubic && !keys) {
+    // Bicubique automatique choisit plus net ou plus lisse par axe quand la transformation garde les axes, et vaut le
+    // Bicubique pour toute autre. Les deux autres gardent leur filtre sur les deux axes.
+    const auto axes = free && isVariant(method) ? axisScales(h, edge) : std::nullopt;
+    if (free && method == Resample::BicubicAutomatic && !axes) method = Resample::Bicubic;
+    const bool variant = free && isVariant(method);
+    Sampling kernelX, kernelY;
+    if ((method == Resample::Bicubic && !keys) || variant) {
         const auto [cx, cy] = options.clip ? inverse->apply(options.clip->x + options.clip->w / 2.0, options.clip->y + options.clip->h / 2.0)
                                            : std::pair{edge.x + edge.w / 2.0, edge.y + edge.h / 2.0};
-        if (const double scale = localScale(h, cx, cy); scale > 0 && scale < 0.999) {
-            const double f = std::max(scale, 1.0 / 64);
-            s = reduced(s, f, hard ? std::optional(edge) : options.canvas);
-            h = h * Homography{{1 / f, 0, 0, 0, 1 / f, 0, 0, 0, 1}};
-            edge = scaledRect(edge, f);
-            if (options.canvas) for (double& v : span) v *= f;
+        const double scale = localScale(h, cx, cy);
+        double fx = 1, fy = 1;
+        using Filter = ProjectionOptions::Keys;
+        Filter filterX = Filter::None, filterY = Filter::None;
+        if (!variant) {
+            if (scale > 0 && scale < 0.999) fx = fy = std::max(scale, 1.0 / 64);
+        } else {
+            // Chaque axe qui rétrécit est d'abord réduit par son filtre, comme le fait Taille de l'image ; l'échantillonnage
+            // lit ensuite l'image réduite à peu près à 1:1.
+            const auto [kx, ky] = axes.value_or(std::pair{scale, scale});
+            const auto perAxis = [&](double k) {
+                if (method == Resample::BicubicAutomatic) return k < 1 ? Filter::Sharper : k > 1 ? Filter::Smoother : Filter::None;
+                return method == Resample::BicubicSmoother ? Filter::Smoother : Filter::Sharper;
+            };
+            filterX = perAxis(kx), filterY = perAxis(ky);
+            if (kx < 0.999 && kx > 0) fx = std::max(kx, 1.0 / 64);
+            if (ky < 0.999 && ky > 0) fy = std::max(ky, 1.0 / 64);
+            // Un axe réduit se lit à 1:1 en Bicubique simple, comme celui qui garde sa taille ; celui qui grandit
+            // s'échantillonne avec le filtre propre à sa méthode.
+            const auto plain = [&](double k) { return k < 0.999 || (axes && k <= 1); };
+            if (!plain(kx)) kernelX = samplingOf(filterX);
+            if (!plain(ky)) kernelY = samplingOf(filterY);
+        }
+        if (fx != 1 || fy != 1) {
+            s = reduced(std::move(s), fx, fy, filterX, filterY, hard ? std::optional(edge) : options.canvas);
+            h = h * Homography{{1 / fx, 0, 0, 0, 1 / fy, 0, 0, 0, 1}};
+            edge = scaledRect(edge, fx, fy);
+            if (options.canvas) span = {span[0] * fx, span[1] * fy, span[2] * fx, span[3] * fy};
             else span = {double(edge.x), double(edge.y), double(edge.right()), double(edge.bottom())};
             inverse = h.inverted();
             if (!inverse) return out;
@@ -322,15 +432,20 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
                     if (cu * cv <= 0) continue;
                     const int ix = static_cast<int>(std::floor(u)), iy = static_cast<int>(std::floor(v));
                     const double tx = u - ix, ty = v - iy;
-                    float acc[channels] = {}, wu[4], wv[4];
-                    const int n = method == Resample::Bilinear ? 2 : 4, first = n == 2 ? 0 : -1;
-                    for (int k = 0; k < n; ++k) {
-                        wu[k] = static_cast<float>(n == 2 ? (k ? tx : 1 - tx) : keysWeight(tx - (k - 1), -0.75));
-                        wv[k] = static_cast<float>(n == 2 ? (k ? ty : 1 - ty) : keysWeight(ty - (k - 1), -0.75));
+                    float acc[channels] = {}, wu[6], wv[6];
+                    int nu = method == Resample::Bilinear ? 2 : 4, nv = nu, firstU = nu == 2 ? 0 : -1, firstV = firstU;
+                    if (variant) {
+                        const int hu = keysTaps(tx, kernelX, wu), hv = keysTaps(ty, kernelY, wv);
+                        nu = 2 * hu, nv = 2 * hv, firstU = 1 - hu, firstV = 1 - hv;
+                    } else {
+                        for (int k = 0; k < nu; ++k) {
+                            wu[k] = static_cast<float>(nu == 2 ? (k ? tx : 1 - tx) : keysWeight(tx - (k - 1), -0.75));
+                            wv[k] = static_cast<float>(nu == 2 ? (k ? ty : 1 - ty) : keysWeight(ty - (k - 1), -0.75));
+                        }
                     }
-                    for (int b = 0; b < n; ++b)
-                        for (int a = 0; a < n; ++a) {
-                            const T* p = px(ix + first + a, iy + first + b);
+                    for (int b = 0; b < nv; ++b)
+                        for (int a = 0; a < nu; ++a) {
+                            const T* p = px(ix + firstU + a, iy + firstV + b);
                             const float m = wu[a] * wv[b];
                             for (int c = 0; c < channels; ++c) acc[c] += m * p[c];
                         }
