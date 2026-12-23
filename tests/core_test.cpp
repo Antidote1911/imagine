@@ -13541,6 +13541,88 @@ static void testContentMoveTransform()
     }
 }
 
+// Un objet long et mince (cordes, fils) se retire d'un fond doux sans laisser d'ombre ni de sa couleur (PhotoCraft #1366)
+static void testThinContentFill()
+{
+    const int w = 360, h = 270;
+    const auto noise = [](int nw, int nh, uint64_t z) {
+        std::vector<float> v(static_cast<size_t>(nw) * nh * 3);
+        for (float& x : v) {
+            z = z * 6364136223846793005ull + 1442695040888963407ull;
+            x = 0.2f + 0.6f * (static_cast<float>(z >> 40) / static_cast<float>(1 << 24));
+        }
+        return v;
+    };
+    const std::vector<float> fine = noise(w, h, 11), blob = noise(3, 3, 5);
+    std::vector<float> bg(static_cast<size_t>(w) * h * 3);
+    for (size_t i = 0; i < bg.size(); ++i) {
+        const float x = static_cast<float>(i / 3 % w) / w, y = static_cast<float>(i / 3 / w) / h;
+        const size_t c = i % 3;
+        float v = c == 0 ? 0.18f + 0.25f * x : c == 1 ? 0.22f + 0.1f * y : 0.3f - 0.1f * x;
+        for (size_t b = 0; b < blob.size(); b += 3) {
+            const float bx = blob[b] * 1.6f - 0.3f, by = blob[b + 1] * 1.6f - 0.3f, s = 0.1f + 0.25f * blob[b + 2];
+            v += (blob[b + (c + 1) % 3] - 0.2f) * 0.5f * std::exp(-((x - bx) * (x - bx) + (y - by) * (y - by) * 0.56f) / (2 * s * s));
+        }
+        bg[i] = v + (fine[i] - 0.5f) * 0.03f;
+    }
+    // Distance signée à la surface de chaque objet
+    const auto stamp = [&](std::vector<float>& sd, float px, float py, float half) {
+        const int reach = static_cast<int>(half + 4) + 1;
+        for (int y = static_cast<int>(py) - reach; y <= static_cast<int>(py) + reach; ++y)
+            for (int x = static_cast<int>(px) - reach; x <= static_cast<int>(px) + reach; ++x)
+                if (x >= 0 && y >= 0 && x < w && y < h) {
+                    float& d = sd[static_cast<size_t>(y) * w + x];
+                    d = std::min(d, std::hypot(static_cast<float>(x) - px, static_cast<float>(y) - py) - half);
+                }
+    };
+    std::vector<float> coils(static_cast<size_t>(w) * h, std::numeric_limits<float>::infinity()), straight = coils;
+    for (int k = 0; k < 3; ++k) {
+        const float y0 = (0.22f + 0.28f * static_cast<float>(k)) * h, r = 10.f + 2.f * static_cast<float>(k);
+        for (int j = 0; j < 4000; ++j) {
+            const float t = static_cast<float>(j) / 4000, a = 8 * 6.2831853f * t;
+            stamp(coils, 18 + t * (w - 60.f) + r * std::cos(a), y0 + 6 * std::sin(6 * t) + 0.7f * r * std::sin(a), 1.5f + static_cast<float>(k));
+        }
+    }
+    for (float y : {0.07f, 0.93f})
+        for (int j = 0; j < 2000; ++j) stamp(straight, static_cast<float>(j) / 2000 * w, y * h + 3 * std::sin(static_cast<float>(j) / 300), 2);
+    const auto draw = [&](const std::vector<float>& sd) {
+        std::vector<float> im = bg;
+        for (size_t i = 0; i < sd.size(); ++i) {
+            const float cover = std::clamp(0.5f - sd[i], 0.f, 1.f), halo = sd[i] > 0 ? 0.08f * std::exp(-sd[i] * sd[i] / 2.9f) : 0.f;
+            constexpr float metal[3] = {0.9f, 0.85f, 0.7f};
+            for (size_t c = 0; c < 3; ++c) im[i * 3 + c] = im[i * 3 + c] * (1 - cover) + metal[c] * cover + halo * (1 - cover);
+        }
+        return im;
+    };
+    const std::vector<float> clean = draw(straight);
+    std::vector<float> both(coils.size());
+    std::vector<uint8_t> hole(coils.size());
+    for (size_t i = 0; i < both.size(); ++i) both[i] = std::min(coils[i], straight[i]), hole[i] = coils[i] <= 2;
+    const std::vector<float> im = draw(both);
+    const std::vector<uint8_t> source = img::autoSampling(w, h, 3, im, hole);
+    const std::vector<float> out = img::contentFill(w, h, 3, im, hole, source, {});
+    // Erreur moyennée sur 7 × 7 pixels : le bruit s'annule, une ombre ou une tache reste
+    double sum = 0;
+    size_t n = 0, bright = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            if (!hole[i]) continue;
+            bright += out[i * 3] + out[i * 3 + 1] + out[i * 3 + 2] > clean[i * 3] + clean[i * 3 + 1] + clean[i * 3 + 2] + 0.18f;
+            if (x < 3 || y < 3 || x >= w - 3 || y >= h - 3) continue;
+            for (size_t c = 0; c < 3; ++c) {
+                float e = 0;
+                for (int yy = y - 3; yy <= y + 3; ++yy)
+                    for (int xx = x - 3; xx <= x + 3; ++xx) e += out[(static_cast<size_t>(yy) * w + xx) * 3 + c] - clean[(static_cast<size_t>(yy) * w + xx) * 3 + c];
+                sum += double(e / 49) * (e / 49) / 3;
+            }
+            ++n;
+        }
+    const double blotch = std::sqrt(sum / static_cast<double>(n)) * 255;
+    if (blotch >= 2.5 || bright) std::printf("trou mince : tache %.2f, pixels clairs %zu\n", blotch, bright);
+    CHECK(blotch < 2.5 && bright == 0);
+}
+
 static void testContentMove()
 {
     // Valeurs mesurées de PhotoCraft (content_aware_move_color_tests.rs, patch_content_aware_fill_tests.rs)
@@ -35477,6 +35559,7 @@ int main()
     testInpaint();
     testRemoveStrokes();
     testContentMove();
+    testThinContentFill();
     testScripts();
     testHistogram();
     testHistogramCache();

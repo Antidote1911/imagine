@@ -2,6 +2,7 @@
 
 #include "heal.h"
 #include "parallel.h"
+#include "quickselect.h"
 
 #include <algorithm>
 #include <cmath>
@@ -57,6 +58,43 @@ Box holeBounds(const Level& l)
                 b.y1 = std::max(b.y1, y + 1);
             }
     return b;
+}
+
+// Un trou au plus quatre fois moins épais que long est mince : un fil, une corde, un cheveu, un long trait (PhotoCraft #1366)
+constexpr int kThinRatio = 4;
+
+// L'épaisseur du trou : deux fois la plus grande distance d'un de ses pixels au plus proche pixel hors du trou
+int holeThickness(const Level& l, Box hb)
+{
+    const int w = hb.width() + 2, h = hb.height() + 2; // et un tour de pixels hors du trou
+    std::vector<bool> outside(static_cast<size_t>(w) * h, true);
+    for (int y = 1; y < h - 1; ++y)
+        for (int x = 1; x < w - 1; ++x) outside[static_cast<size_t>(y) * w + x] = !l.hole[static_cast<size_t>(hb.y0 + y - 1) * l.w + hb.x0 + x - 1];
+    float deepest = 0;
+    for (float d : distanceTransform(outside, w, h)) deepest = std::max(deepest, d);
+    return static_cast<int>(std::ceil(2 * deepest));
+}
+
+// Les pelures d'oignon d'un trou mince comparent chaque pixel à toutes les sources : au-delà, ce serait trop long
+bool peelAffordable(const Level& l, size_t sources)
+{
+    const auto holes = static_cast<size_t>(std::count_if(l.hole.begin(), l.hole.end(), [](uint8_t v) { return v != 0; }));
+    return sources == 0 || holes <= (size_t{1} << 28) / sources;
+}
+
+// Départ par une membrane, là où rien ne se recopie ou en travers d'un trou mince. Dans ce cas elle part d'un rayon de
+// pièce plus loin, au-delà de la frange que laisse une sélection faite au plus près de l'objet
+void fillWithMembrane(Level& l, int ch, int radius, bool thin)
+{
+    std::vector<uint8_t> unknown = l.hole;
+    for (size_t i = 0; i < unknown.size(); ++i) unknown[i] = unknown[i] || l.isVoid(i);
+    if (thin) {
+        const std::vector<float> d = distanceTransform({l.hole.begin(), l.hole.end()}, l.w, l.h);
+        for (size_t i = 0; i < unknown.size(); ++i) unknown[i] = unknown[i] || d[i] <= static_cast<float>(radius);
+    }
+    const std::vector<float> m = membraneFill(l.w, l.h, ch, l.img, unknown);
+    for (size_t i = 0; i < l.hole.size(); ++i)
+        if (l.hole[i]) std::copy_n(m.begin() + static_cast<std::ptrdiff_t>(i * ch), ch, l.img.begin() + static_cast<std::ptrdiff_t>(i * ch));
 }
 
 // Réduction de moitié : moyenne des enfants connus ; un pixel est dans le trou si l'un de ses enfants l'est
@@ -526,10 +564,14 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
     if (options.voids) levels[0].voids = *options.voids;
     Box hb0 = holeBounds(levels[0]);
     if (hb0.empty()) return img;
-    // Pyramide : jusqu'à un trou d'environ quatre pièces
+    // Pyramide : jusqu'à un trou d'environ quatre pièces. C'est l'épaisseur d'un trou mince qui compte, pas sa longueur : elle
+    // s'arrête à deux pièces. Plus loin, l'entourage n'est qu'un flou, et ce qui lui ressemble laisse l'ombre de l'objet
     std::vector<Box> boxes{hb0};
     std::vector<int> exts{std::max(hb0.width(), hb0.height())};
-    while (exts.back() > 4 * kPatch && levels.back().w / 2 >= 3 * kPatch && levels.back().h / 2 >= 3 * kPatch) {
+    const int thickness = holeThickness(levels[0], hb0);
+    const bool thin = static_cast<int64_t>(thickness) * kThinRatio <= exts[0];
+    if (thin) exts[0] = thickness;
+    while (exts.back() > (thin ? 2 : 4) * kPatch && levels.back().w / 2 >= 3 * kPatch && levels.back().h / 2 >= 3 * kPatch) {
         if (cancelled()) return {};
         levels.push_back(downsample(levels.back(), ch));
         boxes.push_back(holeBounds(levels.back()));
@@ -568,7 +610,7 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         if (solver.sources.empty()) {
             if (li == 0) return {};
             // Rien à recopier à ce niveau : une membrane, puis on passe au niveau plus fin
-            l.img = membraneFill(l.w, l.h, ch, l.img, l.hole);
+            fillWithMembrane(l, ch, options.radius, thin);
             advance(em * (pmIters + 1));
             prevField.clear();
             continue;
@@ -576,7 +618,8 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         Rng rng(seed ^ (static_cast<uint64_t>(li) << 20));
         const bool coarsest = li == nlev - 1;
         if (coarsest) {
-            onionPeel(l, ch, hb, solver);
+            if (!thin || peelAffordable(l, solver.sources.size())) onionPeel(l, ch, hb, solver);
+            else fillWithMembrane(l, ch, options.radius, thin);
             if (cancelled()) return {};
         } else {
             // Pixels du niveau plus grossier
@@ -596,6 +639,7 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         for (int y = tb.y0; y < tb.y1; ++y)
             for (int x = tb.x0; x < tb.x1; ++x) {
                 const size_t k = static_cast<size_t>(y - tb.y0) * tw + (x - tb.x0);
+                if (!solver.target[k]) continue; // le hasard ne sert qu'aux cibles, comme dans PhotoCraft
                 bool set = false;
                 if (!prevField.empty()) {
                     const int cx = x / 2, cy = y / 2;

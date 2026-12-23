@@ -1,7 +1,7 @@
 // Remplissage d'après le contenu (« Contenu pris en compte ») : complétion par correspondance de pièces à plusieurs
 // échelles (PatchMatch et vote, Wexler, Shechtman et Irani ; Barnes et al.), sur le modèle de PhotoCraft
 // (crates/algo/src/inpaint.rs) : pièces de 7 × 7, pyramide réduite jusqu'à ce que le trou fasse environ quatre
-// pièces, départ par pelures d'oignon au niveau le plus grossier, dix itérations EM puis moins aux niveaux fins.
+// pièces (deux pour l'épaisseur d'un trou mince), départ par pelures d'oignon au niveau le plus grossier, dix itérations EM puis moins aux niveaux fins.
 #pragma once
 
 #include "types.h"
