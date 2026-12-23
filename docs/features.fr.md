@@ -258,7 +258,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   apparaissent aussi en déplaçant un calque, une sélection ou son contour.
   Avec la flèche noire, les repères suivent les composants entiers du tracé. Avec la flèche
   blanche, ils suivent les points d’ancrage sélectionnés.
-  Les calques de forme servent aussi de repères et de cibles du magnétisme.
+  Les calques de forme servent aussi de repères et de cibles du magnétisme ; une forme à contour s’aligne par son tracé. Des
+  pixels sélectionnés ne s’alignent sur aucun calque. Avec plusieurs calques choisis, les distances partent de leur cadre commun.
 - Avec **Déplacement**, approchez un calque de deux autres pour reproduire leur espacement
   ou pour le centrer entre eux. Les deux intervalles s’affichent dans l’unité des règles.
   Activez **Repères commentés**, **Magnétisme** et **Magnétisme › Calques**. Maintenez **Ctrl**
@@ -1686,7 +1687,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Ligne de commande
 
 `imagine-cli` travaille sans écran. `convert` change un fichier de format, `info` décrit un document en JSON, `run` exécute
-des commandes de menu, `batch` joue une action sur un dossier, `droplet` lance un droplet et `commands` liste les commandes.
+des commandes de menu, `batch` joue une action sur un dossier, `droplet` lance un droplet et `commands` résume les
+commandes par groupe (`--all` les liste toutes, `commands select` montre un groupe). `run` et `info --detail` signalent un texte
+que son cadre coupe, avec la taille qu'il lui faudrait.
 Un fichier source n'est jamais remplacé sans `--in-place`. `imagine-cli <commande> --help` donne les options.
 
     imagine-cli convert photo.psd photo.webp --quality 85

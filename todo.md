@@ -6337,6 +6337,22 @@ la 0.37.0.
 - Non essayés : vrai écran, copie d'un plan contenant du texte ou un groupe.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (840 essais).
 
+**Série 211.** Changements de PhotoCraft de `5df5fdb37c` à `720a2ee4d7`.
+
+- Magnétisme et repères commentés : forme à contour par son tracé, pixels sélectionnés, cadre commun des calques choisis, signe
+  décimal du système (#28922, #28927, #28932, #28935).
+- Sélection directe : ajouter ou supprimer un point depuis le menu du clic droit (#25563, #27223). Essai `directSelectionPointRows`.
+- Transformation : avec une sélection, le verrou des pixels décide ; sinon celui de la position (#28136). Essai
+  `transformLocksAndSelection`. Contrôles de Déplacement et point de référence (#25467) : déjà fait.
+- Barre du texte : Plus de propriétés, corps hors bornes ramené à la plus proche valeur ; Entrée dans ce champ n'ajoute plus une
+  ligne au texte (#25606). Essai `typeTaskBar`.
+- `imagine-cli` : résumé de `commands`, noms proches, texte coupé par son cadre (#27730, #28290). Essais `cliCommands`,
+  `cliTextCut`, `textCutByItsBox`.
+- Barre d'options : les champs s'élargissent avec la police du système (« 10 % » du Lissage était coupé dans l'AppImage). Essai
+  `barFieldsFollowTheFont`.
+- Écarts : plans de travail et contours des lettres comme cibles du magnétisme ; barre du texte pour un calque choisi sans saisie ;
+  masque vectoriel visé seul ; `select.rect` et `command.list` de la ligne de commande.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.

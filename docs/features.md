@@ -231,7 +231,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   rectangular or elliptical selections, or move a layer, selected pixels or a selection outline.
   With the Path Selection tool, guides follow entire path components. With Direct Selection,
   they follow the selected anchor points.
-  Shape layers also provide guides and snap targets.
+  Shape layers also provide guides and snap targets; a shape with a stroke aligns by its path. Selected pixels do not align
+  to other layers. With several layers selected, distances start from their common frame.
 - With the **Move** tool, drag a layer near two others to match their spacing or centre it
   between them. The two gaps appear in the ruler unit. Turn on **Smart Guides**, **Snap**
   and **Snap To › Layers**. Hold **Ctrl** while dragging to suspend snapping.
@@ -1542,7 +1543,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Command line
 
 `imagine-cli` works without a screen. `convert` changes a file's format, `info` describes a document as JSON, `run` executes
-menu commands, `batch` plays an action on a folder, `droplet` runs a droplet and `commands` lists the commands.
+menu commands, `batch` plays an action on a folder, `droplet` runs a droplet and `commands` summarizes the
+commands by group (`--all` lists them all, `commands select` shows one group). `run` and `info --detail` report type cut off
+by its box, with the size the box needs.
 A source file is never replaced without `--in-place`. `imagine-cli <command> --help` lists the options.
 
     imagine-cli convert photo.psd photo.webp --quality 85

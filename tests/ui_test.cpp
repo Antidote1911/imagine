@@ -26214,6 +26214,41 @@ private slots:
         QVERIFY(!small->doc().countGroups[0].color.light);
     }
 
+    // Avec une police plus large que celle des essais, les champs de la barre d'options s'élargissent (« 10 % » du Lissage était coupé)
+    void barFieldsFollowTheFont()
+    {
+        const QFont before = QApplication::font();
+        const auto restore = qScopeGuard([&] { QApplication::setFont(before); });
+        QFont wide = before;
+        wide.setPointSizeF(before.pointSizeF() * 1.3);
+        QApplication::setFont(wide);
+        MainWindow w;
+        w.resize(1920, 1080);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(400, 300, false);
+        auto* bar = w.findChild<OptionsBar*>();
+        QVERIFY(bar);
+        QStringList cut;
+        int fields = 0;
+        for (const Tool t : {Tool::Brush, Tool::Eraser, Tool::Pencil, Tool::Move, Tool::MagicWand, Tool::Gradient, Tool::Type, Tool::Rectangle}) {
+            w.setTool(t);
+            QApplication::processEvents();
+            for (auto* s : bar->findChildren<QSpinBox*>()) {
+                auto* edit = s->findChild<QLineEdit*>();
+                if (!s->isVisibleTo(bar) || !edit || s->minimumWidth() != s->maximumWidth()) continue;
+                QStyleOptionFrame option;
+                option.initFrom(edit);
+                const int room = edit->style()->subElementRect(QStyle::SE_LineEditContents, &option, edit).width() - 4;
+                const QString text = QString::number(s->maximum()) + s->suffix();
+                ++fields;
+                if (edit->fontMetrics().horizontalAdvance(text) > room) cut << QStringLiteral("%1 %2 %3 > %4").arg(toolName(t), s->objectName(), text).arg(room);
+            }
+        }
+        QVERIFY(fields > 8);
+        QVERIFY2(cut.isEmpty(), qPrintable(cut.join(QLatin1Char('\n'))));
+    }
+
     // Aucun champ de nombre ne coupe ses valeurs extrêmes, aucune liste son choix de départ : barre d'options de chaque
     // outil, chaque panneau
     void shownValuesFit()
