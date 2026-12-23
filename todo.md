@@ -6255,7 +6255,8 @@ la 0.37.0.
 - Déjà conformes : #27937, #28094, #28419. Sans objet : #28682 (ligne de commande).
 - Écarts qui restent : un objet dynamique avec un masque lié ne rouvre pas sa déformation, une nouvelle s’y ajoute, car le masque a
   suivi la première ; une boîte déjà déplacée ajoute aussi une déformation au lieu de remplacer l’ancienne, que PhotoCraft perd.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (809 essais, séries 204 et 205 ensemble).
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (809 essais, séries 204 et 205 ensemble). Vérification mémoire passée, sans
+  défaut.
 
 ### PSD et PSB, ce qui reste
 

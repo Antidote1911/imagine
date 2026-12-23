@@ -61353,9 +61353,8 @@ private slots:
             grid->showPopup();
             grid->view()->setCurrentIndex(grid->model()->index(grid->findData(-1), 0));
             QTest::keyClick(grid->view(), Qt::Key_Return);
-            QTest::qWait(30);
-            QCOMPARE(asked, ok ? 2 : 1);
-            QCOMPARE(focused() == canvas, ok);
+            QTRY_COMPARE(asked, ok ? 2 : 1);
+            QTRY_COMPARE(focused() == canvas, ok); // le focus revient quand la boîte a fini de se fermer
         }
         QTest::keyClick(focused(), Qt::Key_Return); // la grille n'a pas bougé : fermée sans étape
         QVERIFY(!canvas->isTransforming());
