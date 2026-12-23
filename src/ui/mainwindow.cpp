@@ -2385,7 +2385,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("edit.findAndReplaceText"), {[this] {
              // Aussi pendant la saisie d'un texte : ce texte seul
-             if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runFindReplace(this, c->session(), c);
+             CanvasWidget* c = currentCanvas();
+             if (!c || c->isStroking()) return;
+             if (findReplace_ && findReplace_->isVisible()) {
+                 findReplace_->activateWindow();
+                 findReplace_->focusFind();
+             } else findReplace_ = openFindReplace(this, c);
          }}},
         {QStringLiteral("file.scripts.imageProcessor"), {[this] {
              if (currentCanvas() && !idleSession()) return;
@@ -10077,6 +10082,7 @@ void MainWindow::showSelectedNote()
 void MainWindow::currentChanged()
 {
     if (scaleDialog_ && scaleDialog_->parentWidget() != currentCanvas()) scaleDialog_->reject();
+    if (findReplace_ && findReplace_->canvas() != currentCanvas()) findReplace_->reject(); // elle est à son document
     setHomeVisible(tabs_->count() == 0 && prefs_.autoShowHome);
     if (familyCanvas_) familyCanvas_->previewTextFamily({});
     familyCanvas_ = nullptr;

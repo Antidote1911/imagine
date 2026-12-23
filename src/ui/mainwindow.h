@@ -49,6 +49,7 @@ struct WriteOptions;
 namespace updater {
 struct Release;
 }
+class FindReplaceDialog;
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -396,6 +397,7 @@ private:
     void distributeLayers(int kind);
     void setTextVertical(bool vertical);
     QPointer<QDialog> scaleDialog_;
+    QPointer<FindReplaceDialog> findReplace_;
     QPointer<QObject> familyOwner_;
     QPointer<CanvasWidget> familyCanvas_;
     void previewTextFamily(const QString& family);

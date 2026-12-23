@@ -7,16 +7,22 @@
 // fermeture, les calques choisis à l'ouverture le sont de nouveau.
 // Pendant la saisie d'un texte : ce texte seul, depuis le point d'insertion et sans revenir au début. L'occurrence
 // devient la sélection de la saisie, et les remplacements en sont des pas.
+// La fenêtre n'est pas modale : elle reste ouverte pendant le travail et se ferme avec son document ou quand un autre
+// passe devant. Ses champs et ses cases sont retenus, même après un redémarrage (PhotoCraft #18271). Entrée dans un champ
+// passe au calque de texte suivant (#18261) ; au bout de la recherche un message compte les remplacements, et son OK
+// ferme la fenêtre (#14665).
 #pragma once
 
 #include <QDialog>
 #include <QList>
 #include <QPair>
+#include <QPointer>
 
 class CanvasWidget;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class Session;
 
 // Occurrences de find dans text (début, fin, en unités de QString) : casse respectée ou non, mot entier, accents
@@ -31,10 +37,19 @@ public:
     bool replace();       // Remplacer l'occurrence trouvée
     int replaceAll();     // Tout remplacer ; le nombre de remplacements
     bool replaceFind();   // Rechercher/Remplacer : remplace puis cherche la suivante
-    int foundLayer() const { return layer_; }
+    bool nextLayer();     // Entrée dans un champ : la première occurrence du calque de texte suivant
+    int foundLayer() const { return indexOf(layer_); }
+    CanvasWidget* canvas() const { return canvas_; }
+    void focusFind(); // la commande choisie de nouveau
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
+    bool event(QEvent* e) override;
 
 private:
     enum class Pass { None, Hidden, Locked };
+    enum class Action { Find, NextLayer, Change, ChangeAll, ChangeFind };
     struct Candidate {
         int layer;
         Pass blocked;
@@ -47,22 +62,38 @@ private:
     void endRound();
     bool findInEdit(int from, int to);
     void done(int result) override;
+    void run(Action action); // un bouton ou Entrée : l'action, puis la suite dans la fenêtre
+    void endMessage();
+    bool editing() const; // la saisie d'un texte est ouverte dans l'image
+    bool allLayers() const { return !editing() && allLayers_; }
+    int indexOf(uint64_t uid) const; // -1 : le calque n'est plus là
+    bool matchStands() const;        // l'occurrence trouvée est toujours là
+    bool joinsHistory() const;       // le dernier état est celui des remplacements de la fenêtre
+    void syncButtons();
+    void checkMatch(); // le document a changé
+    void remember() const;
     bool replaceIn(int layer, const QList<QPair<int, int>>& ranges);
 
-    Session* session_;
+    QPointer<Session> session_;
     QLineEdit *find_ = nullptr, *change_ = nullptr;
     QCheckBox *all_ = nullptr, *forward_ = nullptr, *case_ = nullptr, *whole_ = nullptr, *accents_ = nullptr;
     QLabel* status_ = nullptr;
-    CanvasWidget* canvas_ = nullptr;
-    bool editing_ = false; // ouverte pendant la saisie d'un texte
+    QPushButton *next_ = nullptr, *one_ = nullptr, *everything_ = nullptr, *both_ = nullptr;
+    QPointer<CanvasWidget> canvas_;
+    bool allLayers_ = true; // la case, que la saisie d'un texte montre décochée
     bool found_ = false;   // l'occurrence start_, end_ est là
     bool closed_ = false;
-    int origin_ = -1, active_ = -1; // premier calque du parcours, calque actif à l'ouverture
+    bool working_ = false; // ses propres changements du document
+    uint64_t origin_ = 0, active_ = 0; // uid du premier calque du parcours, du calque actif à l'ouverture
     QList<int> skipAll_; // Pass passés par Tout passer
     uint64_t state_ = 0; // l'état d'historique des remplacements
-    QList<int> scope_; // calques choisis à l'ouverture (« Rechercher dans tous les calques » décoché)
-    int layer_ = -1, start_ = 0, end_ = 0; // occurrence trouvée
-    bool committed_ = false;
+    QList<uint64_t> scope_; // calques choisis à l'ouverture (« Rechercher dans tous les calques » décoché)
+    uint64_t layer_ = 0; // occurrence trouvée
+    int start_ = 0, end_ = 0;
+    QString searched_; // le texte de ce calque quand on l'a cherché : changé d'ailleurs, le parcours recommence
+    int states_ = 0;       // états d'historique que la fenêtre a commencés
+    int replacements_ = 0; // depuis l'ouverture
 };
 
-bool runFindReplace(QWidget* parent, Session* session, CanvasWidget* canvas = nullptr);
+// La fenêtre, sur ce document ; détruite à sa fermeture
+FindReplaceDialog* openFindReplace(QWidget* parent, CanvasWidget* canvas);

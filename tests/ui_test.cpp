@@ -39833,6 +39833,7 @@ private slots:
         const size_t cat = t.text.rfind("chat");
         t.restyle(cat, cat + 4, [](img::CharStyle& c) { c.size = 33; });
         s->setLayerText(third, t);
+        QSettings().remove(QStringLiteral("findReplace"));
         FindReplaceDialog dlg(nullptr, s);
         dlg.findChild<QLineEdit*>(QStringLiteral("findWhat"))->setText(QStringLiteral("chat"));
         dlg.findChild<QLineEdit*>(QStringLiteral("changeTo"))->setText(QStringLiteral("lynx gris"));
@@ -62251,6 +62252,7 @@ private slots:
         QCOMPARE(m(QStringLiteral("café cafe"), QStringLiteral("cafe"), false, false, true).size(), 2);
         QCOMPARE(m(QStringLiteral("aaaa"), QStringLiteral("aa"), false, false, false).size(), 2);
 
+        QSettings().remove(QStringLiteral("findReplace"));
         MainWindow w;
         w.resize(1200, 800);
         w.show();
@@ -62268,9 +62270,11 @@ private slots:
         const int states = s->history().count();
         QVERIFY(w.command(QStringLiteral("edit.findAndReplaceText"))->isEnabled());
         bool done = false;
-        QTimer::singleShot(0, [&] {
-            auto* dlg = qobject_cast<FindReplaceDialog*>(QApplication::activeModalWidget());
+        w.command(QStringLiteral("edit.findAndReplaceText"))->trigger();
+        [&] {
+            auto* dlg = w.findChild<FindReplaceDialog*>();
             QVERIFY(dlg);
+            QVERIFY(!dlg->isModal());
             const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->accept(); });
             QCOMPARE(dlg->windowTitle(), QStringLiteral("Rechercher et remplacer du texte"));
             dlg->findChild<QLineEdit*>(QStringLiteral("findWhat"))->setText(QStringLiteral("chat"));
@@ -62291,8 +62295,7 @@ private slots:
             QCOMPARE(dlg->replaceAll(), 1);
             QCOMPARE(s->doc().layer(high).text->text, std::string("Un chien, deux chiens"));
             done = true;
-        });
-        w.command(QStringLiteral("edit.findAndReplaceText"))->trigger();
+        }();
         QVERIFY(done);
         // Un seul état d'historique pour toute la boîte ; l'annuler rend les deux textes
         QCOMPARE(s->history().count(), states + 1);
@@ -62310,6 +62313,7 @@ private slots:
     // Rechercher et remplacer : occurrence surlignée, calques masqués et verrouillés, texte en cours de saisie
     void findReplaceWarnings()
     {
+        QSettings().remove(QStringLiteral("findReplace"));
         MainWindow w;
         w.resize(1200, 800);
         w.show();
@@ -62399,8 +62403,9 @@ private slots:
         QVERIFY(canvas->editTextLayer(low));
         canvas->setTextSelection(5, 5);
         bool ran = false;
-        QTimer::singleShot(0, &w, [&] {
-            auto* dlg = qobject_cast<FindReplaceDialog*>(QApplication::activeModalWidget());
+        w.command(QStringLiteral("edit.findAndReplaceText"))->trigger();
+        [&] {
+            auto* dlg = w.findChild<FindReplaceDialog*>();
             QVERIFY(dlg);
             const auto close = qScopeGuard([dlg] { dlg->reject(); });
             fill(*dlg);
@@ -62418,8 +62423,7 @@ private slots:
             QCOMPARE(dlg->replaceAll(), 1);
             QCOMPARE(canvas->editedText(), QStringLiteral("Bas chien chien"));
             ran = true;
-        });
-        w.command(QStringLiteral("edit.findAndReplaceText"))->trigger();
+        }();
         QVERIFY(ran);
         QVERIFY(canvas->isEditingText());
         QCOMPARE(s->history().count(), states + 1); // celui que l'on peut rétablir : rien de validé
@@ -62428,6 +62432,137 @@ private slots:
         canvas->commitText();
         QCOMPARE(text(low), QStringLiteral("Bas chat chien"));
         s->setUnsaved(false);
+    }
+
+    // La fenêtre reste ouverte pendant le travail, retient ses champs, passe de calque en calque avec Entrée et finit sur un
+    // message qui compte les remplacements (PhotoCraft #14665, #18261, #18264, #18267, #18271)
+    void findReplaceWindow()
+    {
+        QSettings().remove(QStringLiteral("findReplace"));
+        const auto reset = qScopeGuard([] { QSettings().remove(QStringLiteral("findReplace")); });
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        Session* s = canvas->session();
+        const auto add = [&](const char* text) {
+            img::TextContent t;
+            t.text = text;
+            const int i = s->newTextLayer(t);
+            s->commit(QStringLiteral("Texte"));
+            return i;
+        };
+        const int a = add("un un un"), b = add("un deux un"), c = add("trois");
+        s->setActiveLayer(a);
+        const auto text = [&](int i) { return QString::fromStdString(s->doc().layer(i).text->text); };
+        QAction* command = w.command(QStringLiteral("edit.findAndReplaceText"));
+        const auto open = [&] {
+            command->trigger();
+            for (auto* d : w.findChildren<FindReplaceDialog*>())
+                if (d->isVisible()) return d;
+            return static_cast<FindReplaceDialog*>(nullptr);
+        };
+        const auto field = [](FindReplaceDialog* d, const char* name) { return d->findChild<QLineEdit*>(QLatin1String(name)); };
+        const auto button = [](FindReplaceDialog* d, const char* name) { return d->findChild<QPushButton*>(QLatin1String(name)); };
+        QStringList messages;
+        bool never = false;
+        const auto okEnd = [&] {
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                messages << box->text();
+                box->checkBox()->setChecked(never);
+                box->accept();
+            });
+        };
+
+        QPointer<FindReplaceDialog> dlg = open();
+        QVERIFY(dlg && !dlg->isModal());
+        QVERIFY(field(dlg, "findWhat")->text().isEmpty() && !button(dlg, "findNext")->isEnabled());
+        field(dlg, "findWhat")->setText(QStringLiteral("un"));
+        field(dlg, "changeTo")->setText(QStringLiteral("dix"));
+        QCOMPARE(open(), dlg.data()); // la même fenêtre
+        // Rechercher : l'occurrence, puis le clavier va à « Remplacer par »
+        button(dlg, "findNext")->click();
+        QCOMPARE(dlg->foundLayer(), a);
+        QCOMPARE(dlg->focusWidget(), field(dlg, "changeTo"));
+        QVERIFY(button(dlg, "findReplace")->isEnabled());
+        // Entrée : la première du calque suivant, qui reste dans son champ
+        field(dlg, "findWhat")->setFocus();
+        QTest::keyClick(field(dlg, "findWhat"), Qt::Key_Return);
+        QCOMPARE(dlg->foundLayer(), b);
+        QCOMPARE(canvas->textMatch()->start, 0);
+        QCOMPARE(dlg->focusWidget(), field(dlg, "findWhat"));
+        QTest::keyClick(field(dlg, "findWhat"), Qt::Key_Return); // et de nouveau le premier
+        QCOMPARE(dlg->foundLayer(), a);
+        button(dlg, "findReplace")->click();
+        QCOMPARE(text(a), QStringLiteral("dix un un"));
+        QVERIFY(!button(dlg, "findReplace")->isEnabled());
+        const int states = s->history().count();
+        // Le document change pendant ce temps : ses états ne sont pas repris par la fenêtre
+        const int d = add("quatre");
+        button(dlg, "findNext")->click();
+        QVERIFY(button(dlg, "findReplaceFind")->isEnabled());
+        img::TextContent other = *s->doc().layer(dlg->foundLayer()).text;
+        other.text = "rien";
+        s->setLayerText(dlg->foundLayer(), other);
+        s->commit(QStringLiteral("Ailleurs"));
+        QVERIFY(!button(dlg, "findReplaceFind")->isEnabled() && !canvas->textMatch()); // elle n'est plus là
+        QCOMPARE(s->history().count(), states + 2);
+        // Tout remplacer : le compte depuis l'ouverture ; OK ferme la fenêtre et rend le calque de l'ouverture
+        field(dlg, "changeTo")->setFocus();
+        okEnd();
+        button(dlg, "findReplaceAll")->click();
+        const int left = text(b).count(QStringLiteral("un")) + text(a).count(QStringLiteral("un"));
+        QCOMPARE(left, 0);
+        QCOMPARE(messages.size(), 1);
+        QVERIFY(messages[0].startsWith(QStringLiteral("Plus aucune occurrence, ")));
+        QVERIFY(!dlg || !dlg->isVisible());
+        QCOMPARE(s->doc().active(), a);
+        QCOMPARE(s->history().count(), states + 3);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!dlg);
+
+        // Champs et cases retenus ; Entrée ferme quand un seul calque est cherché ; Espace laisse les cases
+        dlg = open();
+        QCOMPARE(field(dlg, "findWhat")->text(), QStringLiteral("un"));
+        QCOMPARE(field(dlg, "changeTo")->text(), QStringLiteral("dix"));
+        auto* accents = dlg->findChild<QCheckBox*>(QStringLiteral("findAccents"));
+        QTest::keyClick(accents, Qt::Key_Space);
+        QVERIFY(!accents->isChecked());
+        accents->click();
+        dlg->findChild<QCheckBox*>(QStringLiteral("findAllLayers"))->click();
+        field(dlg, "changeTo")->setFocus();
+        QTest::keyClick(field(dlg, "changeTo"), Qt::Key_Return);
+        QVERIFY(!dlg || !dlg->isVisible());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        dlg = open();
+        QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("findAccents"))->isChecked());
+        QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("findAllLayers"))->isChecked());
+        dlg->findChild<QCheckBox*>(QStringLiteral("findAllLayers"))->click();
+        // Rien à trouver ; « Ne plus afficher » : la fenêtre se ferme ensuite sans message
+        field(dlg, "findWhat")->setText(QStringLiteral("absent"));
+        never = true;
+        okEnd();
+        button(dlg, "findNext")->click();
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages[1], QStringLiteral("Aucune occurrence trouvée, aucun remplacement effectué."));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        dlg = open();
+        button(dlg, "findNext")->click();
+        QCOMPARE(messages.size(), 2);
+        QVERIFY(!dlg || !dlg->isVisible());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        // Un autre document passe devant : elle se ferme
+        dlg = open();
+        QVERIFY(dlg->isVisible());
+        CanvasWidget* second = w.newDocument(50, 50, true);
+        QVERIFY(!dlg || !dlg->isVisible());
+        Q_UNUSED(c)
+        Q_UNUSED(d)
+        s->setUnsaved(false);
+        second->session()->setUnsaved(false);
     }
 
     void copyCss()
