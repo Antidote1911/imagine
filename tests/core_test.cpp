@@ -13660,6 +13660,84 @@ static void testRepeatingPatch()
     CHECK(repeatingPatch(n, n, 4, std::vector<float>(clean.size(), 1), hole, box).empty()); // aplat
 }
 
+// Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour
+// l'aperçu, et la membrane même quand ses passes s'arrêtent avant la dernière
+static void testSharedHealing()
+{
+    const int w = 700, h = 600;
+    std::vector<uint8_t> hole(static_cast<size_t>(w) * h);
+    std::vector<float> rough(hole.size()), almost(hole.size()), flat(hole.size(), 0.25f);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            // Une grande zone, qui touche deux bords, et des îles
+            hole[i] = std::hypot(x - 300.0, y - 260.0) < 270 || x > 650 || (x / 20 + y / 20) % 7 == 0;
+            rough[i] = 0.5f + 0.4f * std::sin(0.07f * x + 0.03f * y) * std::cos(0.05f * y);
+            almost[i] = 0.5f + 0.00005f * std::sin(0.02f * x); // converge en quelques passes
+        }
+    for (const std::vector<float>& from : {rough, almost, flat}) {
+        std::vector<float> shared = from, alone = from;
+        img::solveMembrane(w, h, hole, shared);
+        {
+            const img::SerialScope serial;
+            img::solveMembrane(w, h, hole, alone);
+        }
+        CHECK(shared == alone);
+    }
+    using namespace img;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document doc(800, 640);
+        if (depth != SampleType::U8) doc.color.format.sample = depth;
+        const auto color = depth == SampleType::U8 ? nullptr : std::make_shared<const DocumentColor>(doc.color);
+        Plane before;
+        before.pixels.setColor(color);
+        std::vector<uint8_t> px(800 * 640 * 4);
+        for (int y = 0; y < 640; ++y)
+            for (int x = 0; x < 800; ++x) {
+                uint8_t* p = &px[static_cast<size_t>(y * 800 + x) * 4];
+                p[3] = x > 700 ? 128 : 255;
+                p[0] = static_cast<uint8_t>((x * 7 + y * 3) % 251 * p[3] / 255);
+                p[1] = static_cast<uint8_t>((x + y * 5) % 241 * p[3] / 255);
+                p[2] = static_cast<uint8_t>((x / 9 + y / 7) * p[3] / 255);
+            }
+        before.pixels.writeRect({0, 0, 800, 640}, px.data(), 800 * 4);
+        Plane moved = before;
+        moved.x = 37;
+        moved.y = -21;
+        const PixelSource source = PixelSource::of(moved);
+        CHECK(source.concurrent());
+        Plane cover;
+        for (int y = 40; y < 600; ++y)
+            for (int x = 60; x < 780; ++x)
+                if (const double d = std::hypot(x - std::clamp(x, 300, 520), y - 320.0); d < 260)
+                    cover.pixels.fillRect({x, y, 1, 1}, {0, 0, 0, static_cast<uint8_t>(std::min(255.0, (260 - d) * 4))});
+        for (const int cells : {0, 4096})
+            for (const bool keep : {false, true})
+                for (const bool replace : {false, true}) {
+                    Plane shared = before, alone = before;
+                    const auto run = [&](Plane& to) {
+                        return healStroke(to, before, cover, source, keep ? BlendMode::Multiply : BlendMode::Normal, replace, keep, {0, 0, 800, 640}, cells);
+                    };
+                    const Rect a = run(shared);
+                    Rect b;
+                    {
+                        const SerialScope serial;
+                        b = run(alone);
+                    }
+                    CHECK(a == b && !a.empty());
+                    std::vector<uint8_t> pa(px.size()), pb(px.size());
+                    shared.pixels.readRect({0, 0, 800, 640}, pa.data(), 800 * 4);
+                    alone.pixels.readRect({0, 0, 800, 640}, pb.data(), 800 * 4);
+                    CHECK(pa == pb && pa != px);
+                    if (!color) continue;
+                    std::vector<float> na(800 * 640 * 4), nb(na.size());
+                    readNative(shared.pixels, *color, {0, 0, 800, 640}, na.data());
+                    readNative(alone.pixels, *color, {0, 0, 800, 640}, nb.data());
+                    CHECK(na == nb);
+                }
+    }
+}
+
 static void testHeal()
 {
     // Membrane : une fonction linéaire est harmonique, la résolution la retrouve dans le trou
@@ -37145,6 +37223,7 @@ int main()
     testMaskDensityFeather();
     testLocks();
     testRepeatingPatch();
+    testSharedHealing();
     testHeal();
     testInpaint();
     testRemoveStrokes();

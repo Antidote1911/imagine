@@ -9,145 +9,328 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <numbers>
 #include <optional>
+#include <thread>
 
 namespace img {
 
 namespace {
 
+// Alpha d'une ligne d'un calque, du pixel (x, y) au n-ième vers la droite ; row : tampon de travail
+void readAlpha(const Plane& p, int x, int y, int n, std::vector<uint8_t>& row)
+{
+    row.resize(static_cast<size_t>(n) * 4);
+    p.pixels.readRect({x - p.x, y - p.y, n, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+}
+
 // Rectangle englobant exact des pixels non transparents d'un calque de couverture, limité à clip
 Rect tightBounds(const Plane& p, Rect clip)
 {
     const Rect b = p.bounds().intersected(clip);
-    int x0 = b.right(), y0 = b.bottom(), x1 = b.x, y1 = b.y;
-    for (int y = b.y; y < b.bottom(); ++y)
-        for (int x = b.x; x < b.right(); ++x)
-            if (p.pixelAt(x, y).a > 0) {
-                x0 = std::min(x0, x);
-                y0 = std::min(y0, y);
-                x1 = std::max(x1, x + 1);
-                y1 = std::max(y1, y + 1);
-            }
-    return x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+    if (b.empty()) return {};
+    std::vector<std::pair<int, int>> ends(static_cast<size_t>(b.h), {b.right(), b.x}); // première colonne couverte, et fin
+    parallelRows(b.h, static_cast<size_t>(b.w) * static_cast<size_t>(b.h), [&](int y) {
+        thread_local std::vector<uint8_t> row;
+        readAlpha(p, b.x, b.y + y, b.w, row);
+        const auto on = [&](int x) { return row[static_cast<size_t>(x) * 4 + 3] > 0; };
+        int from = 0, to = b.w;
+        while (from < to && !on(from)) ++from;
+        while (to > from && !on(to - 1)) --to;
+        if (from < to) ends[static_cast<size_t>(y)] = {b.x + from, b.x + to};
+    });
+    Rect r;
+    for (int y = 0; y < b.h; ++y)
+        if (const auto [from, to] = ends[static_cast<size_t>(y)]; from < to) r = r.united({from, b.y + y, to - from, 1});
+    return r;
 }
 
 constexpr float kTol = 2e-5f;
 constexpr int kFineIters = 30;
 constexpr float kFineOmega = 1.7f;
 
-// Passes de sur-relaxation sur les pixels inconnus, jusqu'à ce que la plus grande mise à jour passe sous kTol
-void sor(int w, int h, const std::vector<uint8_t>& unknown, std::vector<float>& v, int maxIter, float omega)
+// Appelle fn(0) à fn(n - 1), chacun dans son fil
+template <class F> void onThreads(int n, F fn)
 {
-    struct Cell {
-        uint32_t i;
-        uint8_t m;
+    std::vector<std::thread> pool;
+    for (int i = 1; i < n; ++i) pool.emplace_back(fn, i);
+    fn(0);
+    for (std::thread& t : pool) t.join();
+}
+
+int healThreads() { return detail::serialOnly ? 1 : static_cast<int>(std::max(1u, std::thread::hardware_concurrency())); }
+
+// Une grille de la résolution : ses inconnues, par suites de chaque ligne
+struct Grid {
+    struct Run {
+        int from, to;
     };
-    std::vector<Cell> cells;
-    for (int i = 0; i < w * h; ++i) {
-        if (!unknown[static_cast<size_t>(i)]) continue;
-        const int x = i % w, y = i / w;
-        cells.push_back({static_cast<uint32_t>(i), static_cast<uint8_t>((x > 0) | ((x + 1 < w) << 1) | ((y > 0) << 2) | ((y + 1 < h) << 3))});
-    }
-    for (int it = 0; it < maxIter; ++it) {
-        float maxD = 0;
-        for (const Cell& c : cells) {
-            const size_t i = c.i;
-            float s = 0, n = 0;
-            if (c.m & 1) s += v[i - 1], n += 1;
-            if (c.m & 2) s += v[i + 1], n += 1;
-            if (c.m & 4) s += v[i - static_cast<size_t>(w)], n += 1;
-            if (c.m & 8) s += v[i + static_cast<size_t>(w)], n += 1;
-            if (n == 0) continue;
-            const float d = omega * (s / n - v[i]);
-            v[i] += d;
-            maxD = std::max(maxD, std::abs(d));
+    int w = 0, h = 0;
+    std::vector<uint8_t> unknown;
+    std::vector<Run> runs;
+    std::vector<uint32_t> first; // celles de la ligne y : de first[y] à first[y + 1]
+    size_t holes = 0;
+
+    Grid(int width, int height, std::vector<uint8_t> u) : w(width), h(height), unknown(std::move(u))
+    {
+        first.reserve(static_cast<size_t>(h) + 1);
+        for (int y = 0; y < h; ++y) {
+            first.push_back(static_cast<uint32_t>(runs.size()));
+            const uint8_t* row = unknown.data() + static_cast<size_t>(y) * w;
+            for (int x = 0; x < w;) {
+                while (x < w && !row[x]) ++x;
+                if (x == w) break;
+                const int from = x;
+                while (x < w && row[x]) ++x;
+                runs.push_back({from, x});
+                holes += static_cast<size_t>(x - from);
+            }
         }
-        if (maxD < kTol) break;
+        first.push_back(static_cast<uint32_t>(runs.size()));
+    }
+    // Rien à résoudre : pas d'inconnue, ou pas une valeur d'où partir
+    bool idle() const { return holes == 0 || holes == unknown.size(); }
+    bool reducible(size_t depth) const { return w >= 8 && h >= 8 && holes > 64 && depth < 16; }
+    // Les inconnues seules, à la suite
+    void save(const std::vector<float>& v, std::vector<float>& packed) const
+    {
+        packed.resize(holes);
+        float* to = packed.data();
+        eachRun([&](size_t i, size_t n) { to = std::copy_n(&v[i], n, to); });
+    }
+    void restore(const std::vector<float>& packed, std::vector<float>& v) const
+    {
+        const float* from = packed.data();
+        eachRun([&](size_t i, size_t n) {
+            std::copy_n(from, n, &v[i]);
+            from += n;
+        });
+    }
+    // Grille deux fois plus grossière : une cellule est connue si l'un de ses enfants l'est
+    Grid reduced() const
+    {
+        const int cw = (w + 1) / 2, ch = (h + 1) / 2;
+        std::vector<uint8_t> u(static_cast<size_t>(cw) * ch, 1);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (!unknown[static_cast<size_t>(y) * w + x]) u[static_cast<size_t>(y / 2) * cw + x / 2] = 0;
+        return Grid(cw, ch, std::move(u));
+    }
+
+private:
+    template <class F> void eachRun(F fn) const
+    {
+        for (int y = 0; y < h; ++y)
+            for (uint32_t k = first[static_cast<size_t>(y)]; k < first[static_cast<size_t>(y) + 1]; ++k)
+                fn(static_cast<size_t>(y) * w + static_cast<size_t>(runs[k].from), static_cast<size_t>(runs[k].to - runs[k].from));
+    }
+};
+
+// Une passe sur la ligne y, de gauche à droite ; rend la plus grande mise à jour
+float relaxRow(const Grid& g, int y, float* v, float omega)
+{
+    const auto w = static_cast<size_t>(g.w);
+    float* row = v + static_cast<size_t>(y) * w;
+    float maxD = 0;
+    const auto move = [&](size_t x, float s, float n) {
+        const float d = omega * (s / n - row[x]);
+        row[x] += d;
+        maxD = std::max(maxD, std::abs(d));
+    };
+    const auto border = [&](size_t x) {
+        float s = 0, n = 0;
+        if (x > 0) s += row[x - 1], n += 1;
+        if (x + 1 < w) s += row[x + 1], n += 1;
+        if (y > 0) s += *(row + x - w), n += 1;
+        if (y + 1 < g.h) s += row[x + w], n += 1;
+        if (n > 0) move(x, s, n);
+    };
+    const bool inside = y > 0 && y + 1 < g.h;
+    for (uint32_t k = g.first[static_cast<size_t>(y)]; k < g.first[static_cast<size_t>(y) + 1]; ++k) {
+        size_t x = static_cast<size_t>(g.runs[k].from);
+        const auto to = static_cast<size_t>(g.runs[k].to);
+        if (!inside) {
+            for (; x < to; ++x) border(x);
+            continue;
+        }
+        if (x == 0) border(x++);
+        for (const size_t end = std::min(to, w - 1); x < end; ++x) move(x, 0.0f + row[x - 1] + row[x + 1] + *(row + x - w) + row[x + w], 4);
+        if (x < to) border(x);
+    }
+    return maxD;
+}
+
+// n passes à la fois, chacune dans son fil, deux lignes au moins derrière la précédente : chaque pixel lit exactement ce
+// qu'il lirait si elles se suivaient. Rend le nombre de passes jusqu'à la première dont la plus grande mise à jour est sous
+// tol (les suivantes ont pu commencer : v est alors à refaire), n + 1 s'il n'y en a pas
+int relaxTogether(const Grid& g, float* v, int n, float omega, int threads, float tol)
+{
+    struct alignas(64) Done {
+        std::atomic<int> rows{0};
+    };
+    std::vector<Done> done(static_cast<size_t>(n));
+    std::atomic<int> settled{n + 1};
+    const int band = std::clamp(g.h / (threads * 4), 1, 32);
+    onThreads(threads, [&](int t) {
+        for (int it = t; it < n; it += threads) {
+            float maxD = 0;
+            for (int y = 0; y < g.h; y += band) {
+                const int end = std::min(y + band, g.h);
+                if (it > 0)
+                    for (int spin = 0; done[static_cast<size_t>(it) - 1].rows.load(std::memory_order_acquire) < std::min(end + 1, g.h); ++spin) {
+                        if (settled.load(std::memory_order_relaxed) <= n) return;
+                        if (spin > 200) std::this_thread::yield();
+                    }
+                if (settled.load(std::memory_order_relaxed) <= n) return;
+                for (int r = y; r < end; ++r) maxD = std::max(maxD, relaxRow(g, r, v, omega));
+                // La dernière ligne ne s'annonce qu'une fois la passe jugée : les passes finissent dans l'ordre
+                if (end == g.h && maxD < tol) {
+                    settled = it + 1;
+                    return;
+                }
+                done[static_cast<size_t>(it)].rows.store(end, std::memory_order_release);
+            }
+        }
+    });
+    return settled;
+}
+
+// Passes de sur-relaxation sur les pixels inconnus, jusqu'à ce que la plus grande mise à jour passe sous kTol
+void sor(const Grid& g, std::vector<float>& v, int maxIter, float omega, int threads)
+{
+    threads = static_cast<int>(std::min({static_cast<size_t>(threads), static_cast<size_t>(g.h / 8), g.holes / 4000, static_cast<size_t>(kFineIters)}));
+    if (threads < 2) {
+        for (int it = 0; it < maxIter; ++it) {
+            float maxD = 0;
+            for (int y = 0; y < g.h; ++y) maxD = std::max(maxD, relaxRow(g, y, v.data(), omega));
+            if (maxD < kTol) break;
+        }
+        return;
+    }
+    std::vector<float> start; // les inconnues avant ces passes
+    for (int it = 0; it < maxIter; it += kFineIters) {
+        const int n = std::min(kFineIters, maxIter - it);
+        g.save(v, start);
+        const int stop = relaxTogether(g, v.data(), n, omega, threads, kTol);
+        if (stop > n) continue;
+        // Des passes de trop ont commencé : reprise, avec le nombre exact
+        g.restore(start, v);
+        relaxTogether(g, v.data(), stop, omega, std::min(threads, stop), 0);
+        return;
     }
 }
 
-void solveRec(int w, int h, const std::vector<uint8_t>& unknown, std::vector<float>& v, int depth)
-{
-    size_t nUnknown = 0;
-    double knownSum = 0;
-    size_t nKnown = 0;
-    for (size_t i = 0; i < unknown.size(); ++i) {
-        if (unknown[i]) {
-            ++nUnknown;
-        } else {
-            knownSum += v[i];
-            ++nKnown;
-        }
+// La même résolution pour plusieurs couches : mêmes inconnues, donc mêmes grilles
+class Membrane {
+public:
+    Membrane(int w, int h, const std::vector<uint8_t>& unknown)
+    {
+        grids_.emplace_back(w, h, unknown);
+        while (!grids_.back().idle() && grids_.back().reducible(grids_.size() - 1)) grids_.push_back(grids_.back().reduced());
     }
-    if (nUnknown == 0 || nKnown == 0) return;
-    if (w >= 8 && h >= 8 && nUnknown > 64 && depth < 16) {
-        // Grille deux fois plus grossière : une cellule est connue si l'un de ses enfants l'est (moyenne)
-        const int cw = (w + 1) / 2, chh = (h + 1) / 2;
-        std::vector<uint8_t> cu(static_cast<size_t>(cw) * chh, 1);
-        std::vector<float> cv(cu.size(), 0.0f);
-        for (int cy = 0; cy < chh; ++cy)
-            for (int cx = 0; cx < cw; ++cx) {
-                float s = 0;
-                int n = 0;
-                for (int k = 0; k < 4; ++k) {
-                    const int x = cx * 2 + (k & 1), y = cy * 2 + (k >> 1);
-                    if (x < w && y < h && !unknown[static_cast<size_t>(y) * w + x]) {
-                        s += v[static_cast<size_t>(y) * w + x];
-                        ++n;
+    void solve(std::vector<float>& v, int threads) const { solve(0, v, threads); }
+
+private:
+    void solve(size_t level, std::vector<float>& v, int threads) const
+    {
+        const Grid& g = grids_[level];
+        if (g.idle()) return;
+        if (level + 1 == grids_.size()) {
+            double sum = 0;
+            for (size_t i = 0; i < v.size(); ++i)
+                if (!g.unknown[i]) sum += v[i];
+            const float mean = static_cast<float>(sum / static_cast<double>(v.size() - g.holes));
+            for (size_t i = 0; i < v.size(); ++i)
+                if (g.unknown[i]) v[i] = mean;
+            sor(g, v, 2000, 1.85f, threads);
+            return;
+        }
+        const Grid& c = grids_[level + 1];
+        const int w = g.w, h = g.h, cw = c.w, chh = c.h;
+        const int strips = g.unknown.size() < 40000 ? 1 : threads;
+        // Une cellule connue vaut la moyenne de ses enfants connus
+        std::vector<float> cv(c.unknown.size(), 0.0f);
+        onThreads(strips, [&](int t) {
+            for (int cy = chh * t / strips; cy < chh * (t + 1) / strips; ++cy)
+                for (int cx = 0; cx < cw; ++cx) {
+                    if (c.unknown[static_cast<size_t>(cy) * cw + cx]) continue;
+                    float s = 0;
+                    int n = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        const int x = cx * 2 + (k & 1), y = cy * 2 + (k >> 1);
+                        if (x < w && y < h && !g.unknown[static_cast<size_t>(y) * w + x]) {
+                            s += v[static_cast<size_t>(y) * w + x];
+                            ++n;
+                        }
                     }
-                }
-                if (n > 0) {
-                    cu[static_cast<size_t>(cy) * cw + cx] = 0;
                     cv[static_cast<size_t>(cy) * cw + cx] = s / static_cast<float>(n);
                 }
-            }
-        solveRec(cw, chh, cu, cv, depth + 1);
+        });
+        solve(level + 1, cv, threads);
         // Retour à la grille fine par interpolation bilinéaire, comme départ des passes
-        for (int y = 0; y < h; ++y) {
-            const float fy = std::clamp((y + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(chh - 1));
-            const int y0 = static_cast<int>(fy), y1 = std::min(y0 + 1, chh - 1);
-            const float ty = fy - static_cast<float>(y0);
-            for (int x = 0; x < w; ++x) {
-                if (!unknown[static_cast<size_t>(y) * w + x]) continue;
-                const float fx = std::clamp((x + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(cw - 1));
-                const int x0 = static_cast<int>(fx), x1 = std::min(x0 + 1, cw - 1);
-                const float tx = fx - static_cast<float>(x0);
-                const auto c = [&](int xx, int yy) { return cv[static_cast<size_t>(yy) * cw + xx]; };
-                const float a = c(x0, y0) + (c(x1, y0) - c(x0, y0)) * tx;
-                const float b = c(x0, y1) + (c(x1, y1) - c(x0, y1)) * tx;
-                v[static_cast<size_t>(y) * w + x] = a + (b - a) * ty;
+        onThreads(strips, [&](int t) {
+            for (int y = static_cast<int>(static_cast<int64_t>(h) * t / strips); y < static_cast<int>(static_cast<int64_t>(h) * (t + 1) / strips); ++y) {
+                const float fy = std::clamp((y + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(chh - 1));
+                const int y0 = static_cast<int>(fy), y1 = std::min(y0 + 1, chh - 1);
+                const float ty = fy - static_cast<float>(y0);
+                for (int x = 0; x < w; ++x) {
+                    if (!g.unknown[static_cast<size_t>(y) * w + x]) continue;
+                    const float fx = std::clamp((x + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(cw - 1));
+                    const int x0 = static_cast<int>(fx), x1 = std::min(x0 + 1, cw - 1);
+                    const float tx = fx - static_cast<float>(x0);
+                    const auto at = [&](int xx, int yy) { return cv[static_cast<size_t>(yy) * cw + xx]; };
+                    const float a = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
+                    const float b = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
+                    v[static_cast<size_t>(y) * w + x] = a + (b - a) * ty;
+                }
             }
-        }
-        sor(w, h, unknown, v, kFineIters, kFineOmega);
-    } else {
-        const float mean = static_cast<float>(knownSum / static_cast<double>(nKnown));
-        for (size_t i = 0; i < v.size(); ++i)
-            if (unknown[i]) v[i] = mean;
-        sor(w, h, unknown, v, 2000, 1.85f);
+        });
+        cv = {};
+        sor(g, v, kFineIters, kFineOmega, threads);
     }
+    std::vector<Grid> grids_;
+};
+
+// Résout chaque couche : load(c, v) donne ses valeurs connues, store(c, v) reçoit la solution. Les couches vont ensemble
+template <class Load, class Store> void solveChannels(int w, int h, int ch, const std::vector<uint8_t>& unknown, Load load, Store store)
+{
+    const Membrane membrane(w, h, unknown);
+    const int threads = unknown.size() < 2000 ? 1 : healThreads();
+    const int lanes = std::min(threads, ch);
+    onThreads(lanes, [&](int t) {
+        std::vector<float> v(unknown.size());
+        for (int c = t; c < ch; c += lanes) {
+            load(static_cast<size_t>(c), v);
+            membrane.solve(v, threads / lanes);
+            store(static_cast<size_t>(c), v);
+        }
+    });
 }
 
 } // namespace
 
 void solveMembrane(int w, int h, const std::vector<uint8_t>& unknown, std::vector<float>& v)
 {
-    solveRec(w, h, unknown, v, 0);
+    Membrane(w, h, unknown).solve(v, healThreads());
 }
 
 std::vector<float> seamlessClone(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask)
 {
     const size_t n = static_cast<size_t>(w) * h;
     std::vector<float> out(n * ch);
-    std::vector<float> hv(n);
-    for (int c = 0; c < ch; ++c) {
-        for (size_t i = 0; i < n; ++i) hv[i] = mask[i] ? 0.0f : dst[i * ch + c] - src[i * ch + c];
-        solveMembrane(w, h, mask, hv);
-        for (size_t i = 0; i < n; ++i) out[i * ch + c] = mask[i] ? src[i * ch + c] + hv[i] : dst[i * ch + c];
-    }
+    solveChannels(
+        w, h, ch, mask,
+        [&](size_t c, std::vector<float>& v) {
+            for (size_t i = 0; i < n; ++i) v[i] = mask[i] ? 0.0f : dst[i * ch + c] - src[i * ch + c];
+        },
+        [&](size_t c, const std::vector<float>& v) {
+            for (size_t i = 0; i < n; ++i) out[i * ch + c] = mask[i] ? src[i * ch + c] + v[i] : dst[i * ch + c];
+        });
     return out;
 }
 
@@ -155,12 +338,14 @@ std::vector<float> membraneFill(int w, int h, int ch, const std::vector<float>& 
 {
     const size_t n = static_cast<size_t>(w) * h;
     std::vector<float> out(n * ch);
-    std::vector<float> v(n);
-    for (int c = 0; c < ch; ++c) {
-        for (size_t i = 0; i < n; ++i) v[i] = hole[i] ? 0.0f : img[i * ch + c];
-        solveMembrane(w, h, hole, v);
-        for (size_t i = 0; i < n; ++i) out[i * ch + c] = v[i];
-    }
+    solveChannels(
+        w, h, ch, hole,
+        [&](size_t c, std::vector<float>& v) {
+            for (size_t i = 0; i < n; ++i) v[i] = hole[i] ? 0.0f : img[i * ch + c];
+        },
+        [&](size_t c, const std::vector<float>& v) {
+            for (size_t i = 0; i < n; ++i) out[i * ch + c] = v[i];
+        });
     return out;
 }
 
@@ -194,57 +379,84 @@ public:
     }
     void read(const Plane& from, Rect r, float* o) const
     {
-        if (color_) return readNative(from.pixels, *color_, r.translated(-from.x, -from.y), o);
-        for (int y = r.y; y < r.bottom(); ++y)
-            for (int x = r.x; x < r.right(); ++x, o += 4) toStraightF(from.pixelAt(x, y), o);
+        if (color_) return readNativeBands(from.pixels, *color_, r.translated(-from.x, -from.y), o);
+        const size_t stride = static_cast<size_t>(std::max(r.w, 0)) * 4;
+        parallelRows(r.h, static_cast<size_t>(std::max(r.h, 0)) * stride / 4, [&](int y) {
+            thread_local std::vector<uint8_t> row;
+            row.resize(stride);
+            from.pixels.readRect({r.x - from.x, r.y + y - from.y, r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(stride));
+            float* to = o + static_cast<size_t>(y) * stride;
+            for (size_t i = 0; i < stride; i += 4) toStraightF({row[i], row[i + 1], row[i + 2], row[i + 3]}, to + i);
+        });
     }
     // sample, ou le calque lui-même s'il n'y en a pas
     void read(const PixelSource& sample, const Plane& layer, Rect r, float* o) const
     {
         if (!sample) return read(layer, r, o);
-        for (int y = r.y; y < r.bottom(); ++y)
-            for (int x = r.x; x < r.right(); ++x, o += channels()) read(sample, x, y, o);
+        const size_t cells = sample.concurrent() ? static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)) : 0;
+        parallelRows(r.h, cells, [&](int y) {
+            float* to = o + static_cast<size_t>(y) * static_cast<size_t>(r.w) * channels();
+            for (int x = r.x; x < r.right(); ++x, to += channels()) read(sample, x, r.y + y, to);
+        });
     }
 
 private:
     std::shared_ptr<const DocumentColor> color_;
 };
 
+// Appelle tile(tx, ty, part) pour chaque tuile que touche local, chacune dans son fil si la zone est grande, et réunit les
+// zones qu'elles rendent
+template <class F> Rect eachTile(Rect local, F tile)
+{
+    if (local.empty()) return {};
+    const int tx0 = floorDiv(local.x, kTile), ty0 = floorDiv(local.y, kTile);
+    const int across = floorDiv(local.right() - 1, kTile) - tx0 + 1, down = floorDiv(local.bottom() - 1, kTile) - ty0 + 1;
+    std::vector<Rect> changed(static_cast<size_t>(across) * static_cast<size_t>(down));
+    const auto one = [&](size_t n) {
+        const int tx = tx0 + static_cast<int>(n) % across, ty = ty0 + static_cast<int>(n) / across;
+        changed[n] = tile(tx, ty, local.intersected({tx * kTile, ty * kTile, kTile, kTile}));
+    };
+    if (static_cast<int64_t>(local.w) * local.h >= 40000) parallelFor(changed.size(), one);
+    else
+        for (size_t n = 0; n < changed.size(); ++n) one(n);
+    Rect all;
+    for (const Rect& r : changed) all = all.united(r);
+    return all;
+}
+
 // Écrit les pixels de g que fn change (px : ceux d'avant) ; rend la zone où l'image a changé
 Rect writePixels(Plane& layer, const DocumentColor& c, Rect g, std::vector<float>& px, const std::function<bool(size_t, float*)>& fn)
 {
     const auto ch = static_cast<size_t>(c.format.channels());
     const Rect local = g.translated(-layer.x, -layer.y);
-    Rect changed;
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            std::optional<NativeTileWriter> writer;
-            for (int y = part.y; y < part.bottom(); ++y)
-                for (int x = part.x; x < part.right(); ++x) {
-                    const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(x - local.x);
-                    float* p = &px[i * ch];
-                    float was[5];
-                    std::copy_n(p, ch, was);
-                    if (!fn(i, p) || std::equal(p, p + ch, was)) continue;
-                    if (!writer) writer.emplace(layer.pixels, c, tx, ty);
-                    writer->set(x - tx * kTile, y - ty * kTile, p);
-                    changed = changed.united({x + layer.x, y + layer.y, 1, 1});
-                }
-        }
-    return changed;
+    std::mutex lock;
+    return eachTile(local, [&](int tx, int ty, Rect part) {
+        Rect changed;
+        std::optional<NativeTileWriter> writer;
+        for (int y = part.y; y < part.bottom(); ++y)
+            for (int x = part.x; x < part.right(); ++x) {
+                const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(x - local.x);
+                float* p = &px[i * ch];
+                float was[5];
+                std::copy_n(p, ch, was);
+                if (!fn(i, p) || std::equal(p, p + ch, was)) continue;
+                if (!writer) writer.emplace(layer.pixels, c, tx, ty, &lock);
+                writer->set(x - tx * kTile, y - ty * kTile, p);
+                changed = changed.united({x + layer.x, y + layer.y, 1, 1});
+            }
+        return changed;
+    });
 }
 
 // Pose healed (couches du document, alpha droit) sur before selon la couverture, en mode Normal, dans layer ; rend la zone modifiée
 Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<float>& healed, const std::vector<float>& cov, bool keepAlpha,
                    BlendMode mode)
 {
-    Rect changed;
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
         // Sur les couches du document, comme une couleur de peinture propre à chaque pixel
         const auto ch = static_cast<size_t>(c->format.channels());
         std::vector<float> px(static_cast<size_t>(g.w) * static_cast<size_t>(g.h) * ch);
-        readNative(before.pixels, *c, g.translated(-before.x, -before.y), px.data());
+        readNativeBands(before.pixels, *c, g.translated(-before.x, -before.y), px.data());
         return writePixels(layer, *c, g, px, [&](size_t i, float* p) {
             if (cov[i] <= 0) return false;
             PaintColor v;
@@ -254,30 +466,50 @@ Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<
             return true;
         });
     }
-    for (int y = 0; y < g.h; ++y)
-        for (int x = 0; x < g.w; ++x) {
-            const size_t i = static_cast<size_t>(y) * g.w + x;
-            if (cov[i] <= 0) continue;
-            const int X = g.x + x, Y = g.y + y;
-            const Rgba8 b = before.pixelAt(X, Y);
-            uint8_t d[4] = {b.r, b.g, b.b, b.a}, s[4];
-            const float* p = &healed[i * 4];
-            const float a = std::clamp(p[3], 0.0f, 1.0f);
-            for (int c = 0; c < 3; ++c) s[c] = static_cast<uint8_t>(std::lround(std::clamp(p[c], 0.0f, 1.0f) * a * 255));
-            s[3] = static_cast<uint8_t>(std::lround(a * 255));
-            blendRow(d, s, 1, static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255)), mode, X, Y);
-            if (keepAlpha && d[3] != b.a) {
-                const float k = d[3] > 0 ? static_cast<float>(b.a) / d[3] : 0.0f;
-                for (int c = 0; c < 3; ++c) d[c] = static_cast<uint8_t>(std::min(255.0f, d[c] * k + 0.5f));
-                d[3] = b.a;
-            }
-            const int lx = X - layer.x, ly = Y - layer.y;
-            const Rgba8 cur = layer.pixels.pixel(lx, ly);
-            if (cur.r == d[0] && cur.g == d[1] && cur.b == d[2] && cur.a == d[3]) continue;
-            layer.pixels.fillRect({lx, ly, 1, 1}, {d[0], d[1], d[2], d[3]});
-            changed = changed.united({X, Y, 1, 1});
+    std::mutex lock;
+    return eachTile(g.translated(-layer.x, -layer.y), [&](int tx, int ty, Rect part) {
+        Rect changed;
+        const uint8_t* now; // la tuile telle qu'elle est ; nullptr : absente
+        {
+            const std::scoped_lock held(lock); // le tampon peut gagner une tuile pendant la recherche de celle-ci
+            const Tile* t = layer.pixels.tile(tx, ty);
+            now = t ? t->at(0, 0) : nullptr;
         }
-    return changed;
+        const Rgba8 fill = layer.pixels.fillValue();
+        const uint8_t absent[4] = {fill.r, fill.g, fill.b, fill.a};
+        uint8_t* to = nullptr;
+        for (int ly = part.y; ly < part.bottom(); ++ly)
+            for (int lx = part.x; lx < part.right(); ++lx) {
+                const int X = lx + layer.x, Y = ly + layer.y;
+                const size_t i = static_cast<size_t>(Y - g.y) * g.w + static_cast<size_t>(X - g.x);
+                if (cov[i] <= 0) continue;
+                const Rgba8 b = before.pixelAt(X, Y);
+                uint8_t d[4] = {b.r, b.g, b.b, b.a}, s[4];
+                const float* p = &healed[i * 4];
+                const float a = std::clamp(p[3], 0.0f, 1.0f);
+                for (int c = 0; c < 3; ++c) s[c] = static_cast<uint8_t>(std::lround(std::clamp(p[c], 0.0f, 1.0f) * a * 255));
+                s[3] = static_cast<uint8_t>(std::lround(a * 255));
+                blendRow(d, s, 1, static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255)), mode, X, Y);
+                if (keepAlpha && d[3] != b.a) {
+                    const float k = d[3] > 0 ? static_cast<float>(b.a) / d[3] : 0.0f;
+                    for (int c = 0; c < 3; ++c) d[c] = static_cast<uint8_t>(std::min(255.0f, d[c] * k + 0.5f));
+                    d[3] = b.a;
+                }
+                const size_t at = (static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)) * 4;
+                if (std::memcmp(now ? now + at : absent, d, 4) == 0) continue;
+                if (!to) {
+                    std::shared_ptr<Tile>* slot;
+                    {
+                        const std::scoped_lock held(lock);
+                        slot = &layer.pixels.slot(tx, ty);
+                    }
+                    now = to = layer.pixels.open(*slot).at(0, 0);
+                }
+                std::memcpy(to + at, d, 4);
+                changed = changed.united({X, Y, 1, 1});
+            }
+        return changed;
+    });
 }
 
 std::vector<float> blendPatch(int w, int h, size_t ch, const std::vector<float>& src, std::vector<float> dst,
@@ -299,17 +531,21 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
     std::vector<float> src(n * ch), dst(n * ch), cov(n);
     std::vector<uint8_t> mask(n, 0);
     px.read(before, g, dst.data());
-    for (int y = 0; y < h; ++y)
+    parallelRows(h, source.concurrent() ? n : 0, [&](int y) {
+        thread_local std::vector<uint8_t> row;
+        readAlpha(coverage, g.x, g.y + y, w, row);
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            const int X = g.x + x, Y = g.y + y;
-            px.read(source, X, Y, &src[i * ch]);
-            cov[i] = coverage.pixelAt(X, Y).a / 255.0f;
+            px.read(source, g.x + x, g.y + y, &src[i * ch]);
+            cov[i] = row[static_cast<size_t>(x) * 4 + 3] / 255.0f;
             mask[i] = cov[i] > 0 && src[(i + 1) * ch - 1] > 0;
         }
+    });
     std::vector<float> healed = replace ? std::move(src) : blendPatch(w, h, ch, src, std::move(dst), mask, previewCells);
-    for (size_t i = 0; i < n; ++i)
-        if (!mask[i]) std::fill_n(&healed[i * ch], ch, 0.0f); // pas de source : rien à poser
+    parallelRows(h, n, [&](int y) {
+        for (size_t i = static_cast<size_t>(y) * w; i < static_cast<size_t>(y + 1) * w; ++i)
+            if (!mask[i]) std::fill_n(&healed[i * ch], ch, 0.0f); // pas de source : rien à poser
+    });
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, mode);
 }
 
@@ -649,15 +885,16 @@ std::vector<float> coarsePatch(int w, int h, size_t ch, const std::vector<float>
     std::vector<float> diff(cells * ch, 0);
     std::vector<int> counts(cells, 0);
     std::vector<uint8_t> hole(cells);
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) {
-            const size_t i = size_t(y) * w + x;
-            if (mask[i]) continue;
-            const size_t cell = size_t(y / step) * cw + x / step;
-            ++counts[cell];
-            for (size_t c = 0; c < ch; ++c) diff[cell * ch + c] += dst[i * ch + c] - src[i * ch + c];
-        }
-    }
+    parallelRows(rh, mask.size(), [&](int cy) {
+        for (int y = cy * step; y < std::min((cy + 1) * step, h); ++y)
+            for (int x = 0; x < w; ++x) {
+                const size_t i = size_t(y) * w + x;
+                if (mask[i]) continue;
+                const size_t cell = size_t(cy) * cw + x / step;
+                ++counts[cell];
+                for (size_t c = 0; c < ch; ++c) diff[cell * ch + c] += dst[i * ch + c] - src[i * ch + c];
+            }
+    });
     for (size_t i = 0; i < cells; ++i) {
         hole[i] = counts[i] == 0;
         if (!hole[i])
