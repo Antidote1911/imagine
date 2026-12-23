@@ -295,6 +295,12 @@ static void dropFiles(MainWindow& w, QPoint pos, const QStringList& paths)
     QVERIFY(event.isAccepted());
 }
 
+// Le cadre, dans le document, de la boîte ouverte : celle d'un objet dynamique est comptée dans son contenu
+static QRectF shownBox(const TransformState& t)
+{
+    return QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
+}
+
 class UiTest : public QObject {
     Q_OBJECT
 private slots:
@@ -44960,7 +44966,7 @@ private slots:
         dropFiles(w, at(175, 130), {first, second});
         QCOMPARE(w.documentArea()->count(), 1);
         QVERIFY(view->isTransforming() && active().name == "page_10");
-        QCOMPARE(w.tools().transform.box, QRectF(108, 82, 24, 16));
+        QCOMPARE(shownBox(w.tools().transform), QRectF(108, 82, 24, 16));
         QCOMPARE(img::frameContent(s->doc(), frame), -1);
         view->commitTransform();
         QTRY_VERIFY(view->isTransforming() && active().name == "page_2");
@@ -47595,7 +47601,7 @@ private slots:
         });
         w.command(QStringLiteral("file.placeEmbedded"))->trigger();
         QVERIFY(view->isTransforming() && layer().smart && layer().name == "c");
-        QCOMPARE(w.tools().transform.box, QRectF(10, 10, 20, 10));
+        QCOMPARE(shownBox(w.tools().transform), QRectF(10, 10, 20, 10));
         QCOMPARE(s->doc().layerCount(), 2);
         QCOMPARE(s->history().index(), before);
         QCOMPARE(s->isModified(), dirty);
@@ -47605,7 +47611,7 @@ private slots:
         QCOMPARE(s->history().label(before + 1), QStringLiteral("Importer et incorporer un objet dynamique"));
         QCOMPARE(img::contentBounds(layer()).x, 13);
         QTRY_VERIFY(view->isTransforming() && layer().name == "b");
-        QCOMPARE(w.tools().transform.box, QRectF(16, 12, 8, 6));
+        QCOMPARE(shownBox(w.tools().transform), QRectF(16, 12, 8, 6));
         // Le troisième fichier est lu à son tour, y compris si son contenu change entre-temps.
         QCOMPARE(image("a", 10, 8), third);
         view->cancelTransform();
@@ -47613,7 +47619,7 @@ private slots:
         QCOMPARE(s->history().index(), before + 1);
         QVERIFY(!s->history().canRedo());
         QTRY_VERIFY(view->isTransforming() && layer().name == "a");
-        QCOMPARE(w.tools().transform.box, QRectF(15, 11, 10, 8));
+        QCOMPARE(shownBox(w.tools().transform), QRectF(15, 11, 10, 8));
         view->commitTransform();
         QCOMPARE(s->history().index(), before + 2);
         s->undo();
@@ -47733,7 +47739,7 @@ private slots:
             select(false);
             w.placeFile(false, file);
             QVERIFY(view->isTransforming() && s->doc().activeLayer()->smart);
-            QCOMPARE(w.tools().transform.box.width(), 60.);
+            QCOMPARE(shownBox(w.tools().transform).width(), 60.);
             view->cancelTransform();
             QCOMPARE(s->doc().layerCount(), 1);
             select(true);
@@ -47841,7 +47847,7 @@ private slots:
             const auto before = s->history().index();
             w.placeFile(linked, file);
             QVERIFY(view->isTransforming());
-            const auto box = w.tools().transform.box;
+            const auto box = shownBox(w.tools().transform);
             view->commitTransform();
             QCOMPARE(box, expected);
             QCOMPARE(s->doc().hasSelection(), !selection.empty() && !clearsSelection);
@@ -47935,7 +47941,7 @@ private slots:
             const auto check = [&](const QString& path, bool linked, QRectF box, double k) {
                 w.placeFile(linked, path);
                 QVERIFY(c->isTransforming());
-                const QRectF placement = w.tools().transform.box;
+                const QRectF placement = shownBox(w.tools().transform);
                 const QPointF centre(w.tools().transform.x, w.tools().transform.y);
                 c->commitTransform();
                 QCOMPARE(placement, box);
