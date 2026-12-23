@@ -235,6 +235,7 @@
 #include <QPointingDevice>
 #include <QImageReader>
 #include <QTimer>
+#include <QWindow>
 #include <QTranslator>
 #include <QKeySequence>
 #include <QLabel>
@@ -55002,6 +55003,69 @@ private slots:
         QCOMPARE(reopened->render(), filtered);
     }
 
+    // Sous Wayland et XWayland, la fenêtre posée sur l'image est une fille de celle de l'image : elle passait devant la boîte
+    // (Eclairage impossible à déplacer) ou la couvrait de noir (Flamme, Cadre photo)
+    void pickWindowStaysUnderItsDialog()
+    {
+        imagepick::setEmbedded(true);
+        const auto restore = qScopeGuard([] { imagepick::setEmbedded(false); });
+        MainWindow w;
+        w.resize(1410, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, false);
+        auto* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 240, 160}, {90, 120, 90, 255});
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Vert"));
+        const auto open = [&](const char* id, std::function<void(QDialog*)> edit) {
+            bool seen = false;
+            QTimer::singleShot(40, &w, [&, edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                seen = true;
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+            w.command(QLatin1String(id))->trigger();
+            QVERIFY2(seen, id);
+        };
+        const auto child = [&](QWidget* o, QWidget* box) {
+            QTRY_VERIFY(o->isVisible());
+            QCOMPARE(o->windowHandle()->parent(), w.windowHandle());
+            QCOMPARE(o->windowHandle()->transientParent(), box->windowHandle()); // la boîte modale ne la bloque pas
+            QCOMPARE(o->geometry(), QRect(canvas->mapTo(&w, QPoint()), canvas->size()));
+            QVERIFY(o->mask().isEmpty());
+        };
+        for (const char* id : {"filter.render.flame", "filter.render.pictureFrame", "filter.render.tree"})
+            open(id, [&](QDialog* dlg) { child(dlg->findChild<QWidget*>("canvasDrag"), dlg); });
+        open("filter.render.lightingEffects", [&](QDialog* dlg) {
+            auto* overlay = dlg->findChild<QWidget*>("canvasDrag");
+            child(overlay, dlg);
+            auto* state = dlg->findChild<QLineEdit*>("lightingState");
+            const QString start = state->text();
+            const auto at = [&](QPointF p) { return overlay->mapFromGlobal(canvas->mapToGlobal(canvas->fromDoc(p).toPoint())); };
+            QTest::mousePress(overlay, Qt::LeftButton, {}, at({60, 32}));
+            QTest::mouseMove(overlay, at({90, 60}));
+            QTest::mouseRelease(overlay, Qt::LeftButton, {}, at({90, 60}));
+            QVERIFY(state->text() != start);
+        });
+        // Une pipette armée : Échap et un clic dans la boîte l'arrêtent sans atteindre la boîte
+        open("image.adjustments.hueSaturation", [&](QDialog* dlg) {
+            auto* tool = dlg->findChild<QToolButton*>("huePick0");
+            const auto arm = [&] {
+                tool->click();
+                QVERIFY(imagepick::active());
+            };
+            arm();
+            QTest::keyClick(dlg, Qt::Key_Escape);
+            QVERIFY(!imagepick::active() && dlg->isVisible());
+            arm();
+            QTest::mouseClick(tool, Qt::LeftButton);
+            QVERIFY(!imagepick::active() && !tool->isChecked());
+        });
+    }
+
     void lightingEffects()
     {
         MainWindow w;
@@ -76194,6 +76258,12 @@ private slots:
         QCOMPARE(code(run("doc.open")), QStringLiteral("unknown_command"));
         QVERIFY(!code(run("filter.blur.gaussianBlur", QJsonArray{QStringLiteral("d:1"), QStringLiteral("d:2"), QStringLiteral("d:3")})).isEmpty());
         for (const char* id : {"file.saveAs", "file.open", "file.exit", "edit.preferences.general", "panel.actions.play"}) QVERIFY2(code(run(id)) == QStringLiteral("path_not_authorized"), id);
+        // Le fichier d'une Correspondance de couleurs n'est pas lu, même pour dire qu'il manque ; les autres réglages passent
+        for (const char* id : {"image.adjustments.colorLookup", "layer.newAdjustmentLayer.colorLookup"}) {
+            for (const char* file : {"/etc/hostname", "absent.cube"})
+                QCOMPARE(code(run(id, QJsonObject{{QStringLiteral("file"), QLatin1String(file)}})), QStringLiteral("path_not_authorized"));
+            QVERIFY(run(id, QJsonObject{{QStringLiteral("lut"), QStringLiteral("warm")}}).value(QLatin1String("ok")).toBool());
+        }
         // Un lot : arrêt à la première erreur, ou non ; 256 étapes au plus ; pas de lot dans un lot
         const QJsonObject good{{QStringLiteral("command"), QStringLiteral("image.adjustments.invert")}}, bad{{QStringLiteral("command"), QStringLiteral("file.saveAs")}}, ask{{QStringLiteral("method"), QStringLiteral("session.list")}},
             nested{{QStringLiteral("method"), QStringLiteral("batch")}, {QStringLiteral("params"), QJsonObject{{QStringLiteral("steps"), QJsonArray{}}}}};

@@ -60,6 +60,13 @@ QString commandRefusal(const QString& id)
     return cli::text(QT_TRANSLATE_NOOP("cli", "la commande « %1 » sort des dossiers accordés ou change les préférences : elle est fermée au pilotage ; les fichiers passent par les méthodes de document")).arg(id);
 }
 
+QString paramsRefusal(const QString& id, const img::json::Value& params)
+{
+    const img::json::Value* file = params.isObject() ? params.find("file") : nullptr;
+    const bool named = file && !(file->isNull() || (file->isString() && file->toString().empty()));
+    return named || holdsPath(params, false) ? commandRefusal(id) : QString();
+}
+
 QString stepRefusal(const MainWindow& window, const img::ActionStep& step)
 {
     const QString id = QString::fromStdString(step.command);

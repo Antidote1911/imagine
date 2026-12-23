@@ -1704,6 +1704,27 @@ prend ses valeurs de départ. Les complétions et les pages de manuel sont insta
 
 Avec l'AppImage, un lien nommé `imagine-cli` vers le fichier lance la ligne de commande.
 
+### Piloter Imagine depuis un autre programme
+
+`imagine-cli serve` garde une session ouverte, sans écran, et lit des demandes JSON, une par ligne :
+
+    imagine-cli serve --automation-read-root photos --automation-write-root sortie
+    {"id": 1, "method": "doc.open", "params": {"path": "photo.png"}}
+    {"id": 2, "method": "engine.execute", "params": {"command": "image.adjustments.invert"}}
+    {"id": 3, "method": "doc.save", "params": {"path": "negatif.png"}}
+
+La méthode `methods` donne la liste. Avec `--port`, le programme écoute sur un port de cette machine.
+
+`imagine-cli mcp` sert le protocole MCP, pour qu'un assistant modifie des images. Il demande les deux mêmes dossiers.
+
+`imagine --control PORT` laisse un programme piloter la fenêtre ouverte ; `imagine-cli mcp --bridge PORT` y relie un
+assistant.
+
+- Rien n'écoute sans ces options, et le port n'est ouvert que sur cette machine (127.0.0.1).
+- Un jeton est demandé. Il s'affiche au lancement, ou se garde dans un fichier avec `--control-token-file`.
+- Les fichiers sont lus et écrits seulement dans les dossiers donnés. Sans dossier, aucun fichier.
+- Les commandes qui ouvrent d'autres fichiers ou changent les préférences sont refusées.
+
 ## Fichiers, exportation et impression
 
 - Fichier › Tout enregistrer traite chaque document modifié une fois, puis revient à l'onglet de départ.

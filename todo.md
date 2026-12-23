@@ -6385,6 +6385,17 @@ la 0.37.0.
   `cliSelectRect`, `cliDocs`. Un filtre sans réglages prend les valeurs de départ de PhotoCraft, plus celles de la dernière boîte.
 - Non essayés : complétions fish, elvish et PowerShell, comparaison avec photocraft-cli, vrai écran.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (867 essais).
+- Paquets Linux et Windows construits à blanc sur GitHub, sans publication.
+
+**Série 215.** Pilotage externe et fenêtre posée sur l'image.
+
+- `imagine-cli serve` (JSON, une demande par ligne) et `mcp`, `imagine --control` et `mcp --bridge` : 127.0.0.1 seulement,
+  jeton demandé, fichiers limités aux dossiers accordés. Essais `remote…`.
+- Eclairage passait sous ses poignées et ne se déplaçait plus (Wayland) ; Flamme, Cadre photo et Arbre étaient couverts de
+  noir (AppImage, donc XWayland). La fenêtre transparente posée sur l'image est maintenant une fille de celle de l'image, sous
+  la boîte, pour toutes les boîtes qui prélèvent ou glissent sur l'image. Sous Windows et X11 seul, rien ne change. Essai
+  `pickWindowStaysUnderItsDialog` ; vérifié dans packarch sans écran, en Wayland et en XWayland.
+- AppImage : modules Wayland de Qt ajoutés. Sans eux, elle passait toujours par XWayland.
 
 ### PSD et PSB, ce qui reste
 
@@ -6483,7 +6494,9 @@ la 0.37.0.
 - [ ] Masque vectoriel : Ctrl ou Maj + clic sur la vignette, clic sur le lien, ligne du panneau Couches ; un remplissage créé avec
       un tracé actif n'est pas masqué par lui.
 - [ ] Magnétisme à la sélection en cours et aux poignées du Recadrage en perspective.
-- [ ] Pilotage externe de PhotoCraft (serveur MCP et port de contrôle).
+- [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
+- [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
+      clavier pilotés, pression du stylet, `ui.set`.
 - [x] Les 33 autres langues de PhotoCraft, série 206.
 - [ ] Langues : 2 400 à 2 840 textes sur 7 200 environ traduits (535 en hindi), le reste en anglais. Un seul des 34 textes à
       pluriel est dans les catalogues (24 langues). Qt n'a pas de

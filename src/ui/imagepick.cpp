@@ -12,6 +12,7 @@
 #include <QScreen>
 #include <QShowEvent>
 #include <QTimer>
+#include <QWindow>
 #include <QWheelEvent>
 #include <QApplication>
 #include <QWidget>
@@ -40,16 +41,45 @@ const Source& source()
     return sources().empty() ? none : sources().back().second;
 }
 
-// Sur X11 sans compositeur, une fenêtre transparente est noire. Reprendre alors le
+bool forcedEmbedded = false;
+
+// X11 sans gestionnaire de composition, ou XWayland : tous les compositeurs Wayland n'y suivent pas la découpe des fenêtres
+bool plainX11()
+{
+#ifdef IMAGINE_X11_INFO
+    return QX11Info::isPlatformX11() && (!QX11Info::isCompositingManagerRunning() || !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"));
+#else
+    return false;
+#endif
+}
+
+// La fenêtre de prise est-elle une fille de celle de l'image ? Sous Wayland, une fenêtre à part passerait toujours devant
+// la boîte, à une place que le programme ignore ; sous XWayland, sa partie découpée sous la boîte serait noire.
+bool embedded() { return forcedEmbedded || QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || plainX11(); }
+
+// Pose w sur la vue, dans la fenêtre qui la contient : elle reste sous la boîte. La boîte modale ne la bloque pas, car elle
+// en est la fenêtre parente au sens de Qt (transientParent).
+void embed(QWidget* w, QWidget* owner)
+{
+    QWidget* v = source().view ? source().view() : nullptr;
+    if (!v || !owner) return;
+    w->winId();
+    v->window()->winId();
+    QWindow *mine = w->windowHandle(), *host = v->window()->windowHandle(), *box = owner->window()->windowHandle();
+    if (!mine || !host) return;
+    if (mine->parent() != host) mine->setParent(host);
+    if (box && mine->transientParent() != box) mine->setTransientParent(box);
+    const QRect r(v->mapTo(v->window(), QPoint()), v->size());
+    if (w->geometry() != r) w->setGeometry(r);
+}
+
+// Sur X11 sans compositeur, une fenêtre transparente est noire, et une fenêtre fille l'est toujours. Reprendre alors le
 // contenu de la vue sous la pipette et l'invalider quand l'aperçu change.
 class PickSurface : public QWidget {
 public:
     PickSurface(QWidget* parent, Qt::WindowFlags flags) : QWidget(parent, flags)
     {
-#ifdef IMAGINE_X11_INFO
-        if (QX11Info::isPlatformX11() && !QX11Info::isCompositingManagerRunning() && source().view)
-            view_ = source().view();
-#endif
+        if (plainX11() && source().view) view_ = source().view();
         if (view_) {
             // Le rendu OpenGL est fait par un enfant, sans événement de peinture sur la vue.
             gl_ = view_->findChild<QOpenGLWidget*>();
@@ -97,11 +127,16 @@ private:
 class Overlay : public PickSurface {
 public:
     Overlay(QWidget* owner, Pick picked, std::function<void()> ended)
-        : PickSurface(owner, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint), picked_(std::move(picked)), ended_(std::move(ended))
+        : PickSurface(owner, (embedded() ? Qt::Window | Qt::WindowDoesNotAcceptFocus : Qt::WindowFlags(Qt::Popup)) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
+          picked_(std::move(picked)), ended_(std::move(ended)), embedded_(embedded())
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
-        setGeometry(source().viewRect ? source().viewRect() : QRect());
+        if (embedded_) {
+            setAttribute(Qt::WA_ShowWithoutActivating);
+            embed(this, owner);
+            qApp->installEventFilter(this); // ce que la fenêtre surgissante ferait d'elle-même
+        } else setGeometry(source().viewRect ? source().viewRect() : QRect());
     }
     ~Overlay() override { end(); }
     void end()
@@ -116,7 +151,8 @@ public:
     {
         // La vue a pu bouger (panneau ouvert, fenêtre redimensionnée) : la fenêtre de prise la suit
         const QRect view = source().viewRect ? source().viewRect() : QRect();
-        if (view != geometry() && !view.isEmpty()) setGeometry(view);
+        if (embedded_) embed(this, parentWidget());
+        else if (view != geometry() && !view.isEmpty()) setGeometry(view);
         if (!view.contains(global)) {
             close();
             return;
@@ -125,6 +161,22 @@ public:
     }
 
 protected:
+    // Échap et un clic ailleurs arrêtent la prise, sans atteindre la boîte
+    bool eventFilter(QObject* object, QEvent* e) override
+    {
+        if (embedded_ && isVisible() && object->isWidgetType() && object != this) {
+            const bool escape = (e->type() == QEvent::KeyPress || e->type() == QEvent::ShortcutOverride) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape;
+            if (escape && e->type() == QEvent::ShortcutOverride) {
+                e->accept();
+                return true;
+            }
+            if (escape || e->type() == QEvent::MouseButtonPress) {
+                close();
+                return true;
+            }
+        }
+        return PickSurface::eventFilter(object, e);
+    }
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
@@ -149,6 +201,7 @@ protected:
 private:
     Pick picked_;
     std::function<void()> ended_;
+    bool embedded_ = false;
 };
 
 QPointer<Overlay>& current()
@@ -160,8 +213,8 @@ QPointer<Overlay>& current()
 class DialogOverlay : public PickSurface {
 public:
     DialogOverlay(QWidget* dialog, Drag d, Pick picked)
-        : PickSurface(dialog, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
-          drag_(std::move(d)), picked_(std::move(picked))
+        : PickSurface(dialog, (embedded() ? Qt::Window : Qt::ToolTip) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
+          drag_(std::move(d)), picked_(std::move(picked)), embedded_(embedded())
     {
         setObjectName(picked_ ? QStringLiteral("canvasPick") : QStringLiteral("canvasDrag"));
         if (picked_) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
@@ -182,9 +235,12 @@ public:
             hide();
             return;
         }
-        if (view != geometry()) setGeometry(view);
+        // Fille de la fenêtre de l'image, elle est déjà sous la boîte ; la boîte n'a sa fenêtre qu'une fois montrée
+        if (embedded_) {
+            if (parentWidget() && parentWidget()->window()->windowHandle()) embed(this, parentWidget());
+        } else if (view != geometry()) setGeometry(view);
         // La boîte reste cliquable là où elle couvre la vue : la fenêtre n'a pas de forme sous elle
-        if (QWidget* dlg = parentWidget()) {
+        if (QWidget* dlg = embedded_ ? nullptr : parentWidget()) {
             const QRegion shape = QRegion(QRect(QPoint(0, 0), view.size())) - QRegion(dlg->frameGeometry().translated(-view.topLeft()));
             if (shape != mask()) setMask(shape);
         }
@@ -263,6 +319,8 @@ protected:
             forward(e);
             panning_ = false;
         } else if (e->button() == Qt::LeftButton) releaseAt(e->globalPosition().toPoint());
+        // Le clic a pu donner le clavier à la fenêtre de l'image, bloquée : la boîte le reprend
+        if (embedded_ && parentWidget()) parentWidget()->window()->activateWindow();
     }
     // Le bouton du milieu déplace la vue, comme sans la boîte
     void forward(QMouseEvent* e)
@@ -285,7 +343,7 @@ protected:
 private:
     Drag drag_;
     Pick picked_;
-    bool held_ = false, panning_ = false;
+    bool held_ = false, panning_ = false, embedded_ = false;
 };
 
 QWidget* attach(QWidget* dialog, Drag d, Pick picked)
@@ -365,7 +423,9 @@ void stop()
     current() = nullptr;
 }
 
-bool active() { return current() != nullptr; }
+void setEmbedded(bool on) { forcedEmbedded = on; }
+
+bool active() { return current() && current()->isVisible(); } // fermée, elle disparaît un peu plus tard
 
 void clickAt(QPoint global, Qt::KeyboardModifiers mods)
 {

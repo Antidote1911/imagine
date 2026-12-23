@@ -37,6 +37,7 @@ using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
 void start(QWidget* owner, Pick picked, std::function<void()> ended);
 void stop();
 bool active();
+void setEmbedded(bool on); // pour les tests : la fenêtre de prise fille de celle de l'image, comme sous Wayland
 // Pour les tests : un clic à ce point de l'écran
 void clickAt(QPoint global, Qt::KeyboardModifiers mods = {});
 

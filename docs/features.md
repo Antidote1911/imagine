@@ -1560,6 +1560,26 @@ default values. Shell completions and man pages are installed on Linux.
 
 With the AppImage, a link named `imagine-cli` to the file runs the command line.
 
+### Driving Imagine from another program
+
+`imagine-cli serve` keeps a session open, without a screen, and reads JSON requests, one per line:
+
+    imagine-cli serve --automation-read-root photos --automation-write-root out
+    {"id": 1, "method": "doc.open", "params": {"path": "photo.png"}}
+    {"id": 2, "method": "engine.execute", "params": {"command": "image.adjustments.invert"}}
+    {"id": 3, "method": "doc.save", "params": {"path": "negative.png"}}
+
+The `methods` method lists them all. With `--port`, the program listens on a port of this machine.
+
+`imagine-cli mcp` serves the MCP protocol, so that an assistant can edit images. It needs the same two folders.
+
+`imagine --control PORT` lets a program drive the open window; `imagine-cli mcp --bridge PORT` connects an assistant to it.
+
+- Nothing listens without these options, and the port is only open on this machine (127.0.0.1).
+- A token is required. It is shown at startup, or kept in a file with `--control-token-file`.
+- Files are only read and written in the folders you give. Without a folder, no file at all.
+- Commands that open other files or change the preferences are refused.
+
 ## Files, export and printing
 
 - File › Save All saves each modified document once and returns to the original tab. If you cancel one save,
