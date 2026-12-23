@@ -78,7 +78,7 @@ void CanvasWidget::gestureRelease()
     update();
 }
 
-// Aperçu : la forme en rouge sur place, et ses valeurs à côté du pointeur
+// Aperçu : la forme teintée sur place, et ses valeurs à côté du pointeur
 void CanvasWidget::paintBrushResize(QPainter& p)
 {
     const img::BrushSettings& b = tools_->activeBrush();
@@ -88,7 +88,9 @@ void CanvasWidget::paintBrushResize(QPainter& p)
     // Alpha de la teinte selon l'opacité de la forme, comme Photoshop : pâle à 5 %, pleine à 100 % (PhotoCraft #23954,
     // #14058). Le Remplacement de couleur, réglé par sa tolérance, garde la teinte pleine
     const int alpha = tools_->tool == Tool::ColorReplacement ? 255 : static_cast<int>(std::lround(255 * std::clamp(b.opacity, 0.0f, 1.0f)));
-    const QColor tint(255, 0, 0, alpha);
+    // La couleur est celle de Préférences › Curseurs › Aperçu de la forme, rouge au départ
+    QColor tint = extras_.prefs.brushPreviewColor;
+    tint.setAlpha(alpha);
     if (resizeLevel_ == ResizeLevel::None || b.tip) {
         p.setBrush(Qt::NoBrush);
     } else {

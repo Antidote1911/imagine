@@ -19278,6 +19278,110 @@ Do you want to continue?</translation>
         <source>Opacité de la couleur des zones non imprimables</source>
         <translation>Opacity for the out of gamut colored areas</translation>
     </message>
+    <message>
+        <source>Précis</source>
+        <translation>Precise</translation>
+    </message>
+    <message>
+        <source>Pointe pleine taille</source>
+        <translation>Full Size Brush Tip</translation>
+    </message>
+    <message>
+        <source>Les outils de peinture montrent l&apos;icône de l&apos;outil comme pointeur.</source>
+        <translation>Painting tools show their tool icon as the pointer.</translation>
+    </message>
+    <message>
+        <source>Les outils de peinture montrent une croix comme pointeur.</source>
+        <translation>Painting tools show a crosshair as the pointer.</translation>
+    </message>
+    <message>
+        <source>Le contour de la forme marque l&apos;endroit où elle peint à la moitié de sa force.</source>
+        <translation>The brush outline marks where the brush paints at half strength.</translation>
+    </message>
+    <message>
+        <source>Le contour de la forme marque toute la zone qu&apos;elle couvre.</source>
+        <translation>The brush outline marks the whole area the brush covers.</translation>
+    </message>
+    <message>
+        <source>Contour de la pointe</source>
+        <translation>Brush Tip Outline</translation>
+    </message>
+    <message>
+        <source>Fin</source>
+        <translation>Thin</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Gras</source>
+        <translation>Bold</translation>
+    </message>
+    <message>
+        <source>Très gras</source>
+        <translation>Extra Bold</translation>
+    </message>
+    <message>
+        <source>Épaisseur du contour de la forme sur la zone de travail.</source>
+        <translation>How thick the brush outline is drawn on the canvas.</translation>
+    </message>
+    <message>
+        <source>Afficher la croix dans la pointe</source>
+        <translation>Show Crosshair in Brush Tip</translation>
+    </message>
+    <message>
+        <source>Trace une croix au centre du contour de la forme.</source>
+        <translation>Draws a crosshair at the center of the brush outline.</translation>
+    </message>
+    <message>
+        <source>Afficher seulement la croix pendant la peinture</source>
+        <translation>Show Only Crosshair While Painting</translation>
+    </message>
+    <message>
+        <source>Ne montre qu&apos;une croix pendant le trait : les grandes formes restent réactives.</source>
+        <translation>Shows just a crosshair during a stroke, which keeps large brushes responsive.</translation>
+    </message>
+    <message>
+        <source>Pas de curseur pendant la peinture</source>
+        <translation>No Cursor While Painting</translation>
+    </message>
+    <message>
+        <source>Cache le curseur pendant le trait : les grandes formes restent réactives.</source>
+        <translation>Hides the cursor during a stroke, which keeps large brushes responsive.</translation>
+    </message>
+    <message>
+        <source>Quand le lissage laisse le trait en retard sur le pointeur, une ligne relie le trait au pointeur.</source>
+        <translation>While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.</translation>
+    </message>
+    <message>
+        <source>Couleur de la ligne qui relie un trait lissé au pointeur.</source>
+        <translation>The color of the line that joins a smoothed stroke to the pointer.</translation>
+    </message>
+    <message>
+        <source>Les autres outils montrent l&apos;icône de l&apos;outil comme pointeur.</source>
+        <translation>Other tools show their tool icon as the pointer.</translation>
+    </message>
+    <message>
+        <source>Les autres outils montrent une croix comme pointeur.</source>
+        <translation>Other tools show a crosshair as the pointer.</translation>
+    </message>
+    <message>
+        <source>Couleur de l&apos;aperçu montré pendant le réglage d&apos;une forme.</source>
+        <translation>The color of the preview shown while you edit a brush.</translation>
+    </message>
+    <message>
+        <source>Curseurs de peinture</source>
+        <translation>Painting Cursors</translation>
+    </message>
+    <message>
+        <source>Autres curseurs</source>
+        <translation>Other Cursors</translation>
+    </message>
+    <message>
+        <source>Aperçu de la forme</source>
+        <translation>Brush Preview</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

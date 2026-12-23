@@ -7669,6 +7669,74 @@ static void testBrushCursor()
         CHECK(std::abs(2 * brushRingRadius(size, hardness, true) + 3 - width) <= 2);
     for (const double hardness : {0.0, 0.5, 1.0})
         for (double size = 10; size < 5000; size *= 1.3) CHECK(brushRingRadius(size * 1.3, hardness, true) > brushRingRadius(size, hardness, true));
+    // Pointe pleine taille : presque tout le dégradé d'une pointe douce (20 px -> 33, 40 -> 65, 1 000 -> 1 649 de large, trait
+    // compris), le bord nominal d'une pointe nette, jamais en dedans de l'anneau normal ; ovale ou tournée : le bord nominal
+    for (const auto& [size, hardness, width] : std::initializer_list<std::array<double, 3>>{{20, 0, 33}, {40, 0, 65}, {1000, 0, 1649}, {40, 1, 43}, {1000, 1, 1003}})
+        CHECK(std::abs(2 * brushFullRingRadius(size, hardness, true) + 3 - width) <= 1e-9);
+    for (const double hardness : {0.0, 0.3, 0.7, 1.0})
+        for (double size = 1; size < 5000; size *= 1.7) {
+            CHECK(brushFullRingRadius(size, hardness, true) >= brushRingRadius(size, hardness, true));
+            CHECK(brushFullRingRadius(size, hardness, false) == size / 2);
+        }
+    // Contour de la pointe : Fin, Normal, Gras, Très gras
+    CHECK(brushOutlineWidth(0) == 1 && brushOutlineWidth(1) == 2 && brushOutlineWidth(2) == 2.5 && brushOutlineWidth(3) == 3 && brushOutlineWidth(9) == 3);
+    {
+        // Ce que montre le pointeur (PhotoCraft, brush_cursor.rs et BrushCursor::painted)
+        using P = PaintingCursor;
+        using B = BrushPointer;
+        const auto shown = [](BrushPointerState s) { return brushPointer(s); };
+        CHECK(shown({}) == B::NormalRing); // valeurs de départ
+        CHECK(shown({.cursor = P::Standard}) == B::Icon);
+        CHECK(shown({.cursor = P::Precise}) == B::Precise);
+        CHECK(shown({.cursor = P::FullSizeTip}) == B::FullRing);
+        // Verr. maj : Précis devient Pointe normale, les trois autres la croix précise
+        CHECK(shown({.cursor = P::Precise, .capsLock = true}) == B::NormalRing);
+        for (const P cursor : {P::Standard, P::NormalTip, P::FullSizeTip}) CHECK(shown({.cursor = cursor, .capsLock = true}) == B::Precise);
+        // Exceptions (#17697) : sous Précis, le Crayon et la Gomme en mode Crayon gardent la croix ; le Carré garde son
+        // carré, son icône ou sa croix
+        CHECK(shown({.cursor = P::Precise, .capsLock = true, .aliased = true}) == B::Precise);
+        CHECK(shown({.cursor = P::NormalTip, .capsLock = true, .aliased = true}) == B::Precise);
+        CHECK(shown({.cursor = P::NormalTip, .capsLock = true, .block = true}) == B::NormalRing);
+        CHECK(shown({.cursor = P::Precise, .capsLock = true, .block = true}) == B::Precise);
+        CHECK(shown({.cursor = P::Standard, .capsLock = true, .block = true}) == B::Icon);
+        // Seulement la croix pendant la peinture : les deux pointes, pendant le trait
+        CHECK(shown({.onlyCrosshairWhilePainting = true}) == B::NormalRing);
+        CHECK(shown({.onlyCrosshairWhilePainting = true, .stroking = true}) == B::Precise);
+        CHECK(shown({.cursor = P::FullSizeTip, .onlyCrosshairWhilePainting = true, .stroking = true}) == B::Precise);
+        CHECK(shown({.cursor = P::Standard, .onlyCrosshairWhilePainting = true, .stroking = true}) == B::Icon);
+        // Pas de curseur pendant la peinture : tous les réglages, sauf avec Verr. maj ou « Seulement la croix »
+        for (const P cursor : {P::Standard, P::Precise, P::NormalTip, P::FullSizeTip}) {
+            CHECK(shown({.cursor = cursor, .noCursorWhilePainting = true, .stroking = true}) == B::Hidden);
+            CHECK(shown({.cursor = cursor, .noCursorWhilePainting = true}) != B::Hidden);
+            CHECK(shown({.cursor = cursor, .noCursorWhilePainting = true, .capsLock = true, .stroking = true}) != B::Hidden);
+        }
+        CHECK(shown({.onlyCrosshairWhilePainting = true, .noCursorWhilePainting = true, .stroking = true}) == B::Precise);
+        // Une pointe en pixels entiers dont la croix centrale est demandée ne montre que la croix
+        CHECK(shown({.aliased = true, .centre = true}) == B::Cross);
+        CHECK(shown({.block = true, .centre = true}) == B::Cross);
+        CHECK(shown({.centre = true}) == B::NormalRing);
+        CHECK(shown({.cursor = P::Standard, .aliased = true, .centre = true}) == B::Icon);
+    }
+    // Le contour de la Pointe pleine taille entoure tout ce qui dépasse 1/255 : un dégradé horizontal de 40 pixels, coupé
+    // à sa moitié par le contour normal, presque entier par l'autre
+    {
+        BrushTip ramp;
+        ramp.width = 40;
+        ramp.height = 20;
+        ramp.data.resize(800);
+        for (int y = 0; y < 20; ++y)
+            for (int x = 0; x < 40; ++x) ramp.data[static_cast<size_t>(40 * y + x)] = static_cast<uint16_t>(65535 * x / 39);
+        const auto left = [](const std::vector<std::vector<Point2>>& loops) {
+            double x0 = 2;
+            for (const auto& loop : loops)
+                for (auto [x, y] : loop) x0 = std::min(x, x0);
+            return x0;
+        };
+        const auto normal = sampledTipOutline(ramp), full = sampledTipOutline(ramp, true);
+        CHECK(normal.size() == 1 && full.size() == 1);
+        CHECK(std::abs(left(normal)) < 0.06);
+        CHECK(left(full) < -0.9);
+    }
     std::fill(tip.data.begin(), tip.data.end(), uint16_t(127 * 257));
     CHECK(sampledTipOutline(tip).empty());
     std::fill(tip.data.begin(), tip.data.end(), uint16_t(128 * 257));

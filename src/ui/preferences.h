@@ -97,6 +97,15 @@ struct Preferences {
     // Curseurs : la corde entre le pinceau en retard et le pointeur, avec le Lissage (cachée au départ, PhotoCraft #16828)
     bool showBrushLeash = false;
     QColor brushLeashColor{255, 74, 255};
+    // Curseurs de peinture (0 Standard, 1 Précis, 2 Pointe normale, 3 Pointe pleine taille), contour de la pointe (0 Fin,
+    // 1 Normal, 2 Gras, 3 Très gras), autres curseurs (0 Standard, 1 Précis) : valeurs de départ de PhotoCraft (prefs.rs)
+    int paintingCursor = 2;
+    int brushTipOutline = 2;
+    bool showCrosshairInBrushTip = false;
+    bool showOnlyCrosshairWhilePainting = false;
+    bool noCursorWhilePainting = false;
+    int otherCursors = 0;
+    QColor brushPreviewColor{255, 0, 0}; // la forme montrée pendant son redimensionnement (Alt + clic droit)
     QColor gamutColor{128, 128, 128}; // Affichage › Couleurs non imprimables
     int gamutOpacity = 100;
     // Repères, grille et tranches (valeurs par défaut de PhotoCraft) ; style : 0 lignes, 1 tirets (grille : 2 points)

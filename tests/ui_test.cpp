@@ -8,6 +8,7 @@
 #include "variablesdialogs.h"
 #include "wasmbuilder.h"
 #include "theme.h"
+#include "paintcursors.h"
 #include "colordialogs.h"
 #include "colorrangedialog.h"
 #include "core/base64.h"
@@ -11132,6 +11133,488 @@ private slots:
         // Un autre outil retrouve son curseur
         w.setTool(Tool::RectMarquee);
         QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+    }
+
+    // Préférences › Curseurs : ce que montre le pointeur des outils de peinture et des autres outils, Verr. maj comprise
+    // (PhotoCraft, brush_cursor.rs, cursor_policy.rs et le dessin de craft-libs)
+    void paintingCursors()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        const QPoint mid = canvas->fromDoc({200, 100}).toPoint();
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, mods);
+            QCoreApplication::sendEvent(canvas, &e);
+        };
+        QEnterEvent enter(mid, mid, canvas->mapToGlobal(mid));
+        QCoreApplication::sendEvent(canvas, &enter);
+        const auto prefs = [&](const std::function<void(Preferences&)>& change) {
+            ViewExtras e = canvas->extras();
+            change(e.prefs);
+            canvas->setExtras(e);
+            send(QEvent::MouseMove, mid, Qt::NoButton);
+        };
+        const auto cursor = [&](int painting) { prefs([painting](Preferences& p) { p.paintingCursor = painting; }); };
+        using B = img::BrushPointer;
+        const double zoom = canvas->zoom();
+        const qreal ratio = canvas->devicePixelRatioF();
+        // Image du curseur du système, son point actif, et la largeur de ce qui s'y voit sur la ligne du point actif
+        const auto image = [&] { return canvas->cursor().pixmap().toImage().convertToFormat(QImage::Format_ARGB32); };
+        const auto spot = [&] { return canvas->cursor().hotSpot() * ratio; };
+        const auto alphaAt = [&](int dx, int dy = 0) {
+            const QImage im = image();
+            const QPoint at = spot() + QPoint(dx, dy) * ratio;
+            return im.rect().contains(at) ? qAlpha(im.pixel(at)) : -1;
+        };
+        const auto width = [&](int least) {
+            const QImage im = image();
+            const int y = spot().y();
+            int x0 = im.width(), x1 = -1;
+            for (int x = 0; x < im.width(); ++x)
+                if (qAlpha(im.pixel(x, y)) >= least) x0 = std::min(x0, x), x1 = std::max(x1, x);
+            return x1 < x0 ? 0.0 : (x1 - x0 + 1) / ratio;
+        };
+        const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
+        const auto shot = [&](const char* name) {
+            if (shots.isEmpty()) return;
+            // Agrandi quatre fois sur gris moyen : le noir, le blanc et les halos se voient
+            const QImage im = image();
+            QImage out(im.size() * 4, QImage::Format_RGB32);
+            out.fill(QColor(128, 128, 128));
+            QPainter p(&out);
+            p.drawImage(out.rect(), im);
+            p.end();
+            out.save(shots + QStringLiteral("/curseur-%1.png").arg(QLatin1String(name)));
+        };
+        w.setTool(Tool::Brush);
+        img::BrushSettings& b = w.tools().activeBrush();
+        b.size = static_cast<float>(40 / zoom);
+        b.hardness = 0;
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+
+        // Au départ : Pointe normale, contour Gras, sans croix
+        QCOMPARE(canvas->extras().prefs.paintingCursor, 2);
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+        QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+        // Le trait est centré sur le rayon de la règle, élargi de (3 − halo) / 2 pour que le bord extérieur ne dépende pas
+        // de l'épaisseur : le diamètre vu dépasse celui de la règle de 3 − halo + halo / 3
+        const double rim = 3 - img::brushOutlineWidth(2) * 2 / 3;
+        const double normal = width(100);
+        QVERIFY2(std::abs(normal - 2 * img::brushRingRadius(b.size, 0, true) * zoom - rim) < 2, qPrintable(QString::number(normal)));
+        QCOMPARE(alphaAt(0), 0);
+        shot("pointe-normale");
+        // Pointe pleine taille : presque tout le dégradé de la pointe douce, le bord nominal de la pointe nette
+        cursor(3);
+        QCOMPARE(canvas->brushPointerKind(), B::FullRing);
+        const double full = width(100);
+        QVERIFY2(std::abs(full - 2 * img::brushFullRingRadius(b.size, 0, true) * zoom - rim) < 2, qPrintable(QString::number(full)));
+        QVERIFY(full > normal + 15);
+        shot("pointe-pleine-taille");
+        b.hardness = 1;
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QVERIFY(std::abs(width(100) - 40 - rim) < 2);
+        // Contour de la pointe : de Fin à Très gras, le trait s'épaissit vers le dedans, le bord extérieur ne bouge pas
+        cursor(2);
+        std::array<int, 4> ink{};
+        std::array<double, 4> outer{};
+        for (int weight = 0; weight < 4; ++weight) {
+            prefs([weight](Preferences& p) { p.brushTipOutline = weight; });
+            const QImage im = image();
+            for (int y = 0; y < im.height(); ++y)
+                for (int x = 0; x < im.width(); ++x) ink[static_cast<size_t>(weight)] += qAlpha(im.pixel(x, y));
+            outer[static_cast<size_t>(weight)] = width(20);
+            shot(qPrintable(QStringLiteral("contour-%1").arg(weight)));
+        }
+        QVERIFY2(ink[0] < ink[1] && ink[1] < ink[2] && ink[2] < ink[3], qPrintable(QStringLiteral("%1 %2 %3 %4").arg(ink[0]).arg(ink[1]).arg(ink[2]).arg(ink[3])));
+        for (int weight = 0; weight < 3; ++weight) QVERIFY2(std::abs(outer[static_cast<size_t>(weight)] - outer[3]) <= 1, qPrintable(QString::number(outer[static_cast<size_t>(weight)])));
+        prefs([](Preferences& p) { p.brushTipOutline = 2; });
+        // Afficher la croix dans la pointe : trois points de chaque côté du centre
+        prefs([](Preferences& p) { p.showCrosshairInBrushTip = true; });
+        QVERIFY(alphaAt(0) > 200 && alphaAt(2) > 200 && alphaAt(0, 2) > 200);
+        QCOMPARE(alphaAt(6), 0);
+        shot("croix-dans-la-pointe");
+        // Au-delà de 256 points le curseur du système n'y suffit plus : la vue peint le même anneau et la même croix
+        {
+            const float size = b.size;
+            b.size = static_cast<float>(400 / zoom);
+            send(QEvent::MouseMove, mid, Qt::NoButton);
+            QCOMPARE(canvas->cursor().shape(), Qt::BlankCursor);
+            QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+            const QImage crossed = canvas->grab().toImage();
+            prefs([](Preferences& p) { p.showCrosshairInBrushTip = false; });
+            const QImage plain = canvas->grab().toImage();
+            if (!shots.isEmpty()) crossed.save(shots + QStringLiteral("/curseur-grande-pointe.png"));
+            const QPoint c = mid * ratio;
+            QVERIFY(crossed.pixel(c) != plain.pixel(c) && crossed.pixel(c + QPoint(int(2 * ratio), 0)) != plain.pixel(c + QPoint(int(2 * ratio), 0)));
+            QCOMPARE(crossed.pixel(c + QPoint(int(8 * ratio), 0)), plain.pixel(c + QPoint(int(8 * ratio), 0)));
+            // L'anneau : à 200 points du centre, à l'épaisseur près
+            cursor(0);
+            const QImage bare = canvas->grab().toImage(); // Standard : la vue ne peint rien
+            cursor(2);
+            int ring = 0;
+            for (int x = int(190 * ratio); x <= int(210 * ratio); ++x) ring += plain.pixel(c + QPoint(x, 0)) != bare.pixel(c + QPoint(x, 0));
+            QVERIFY2(ring >= 1 && ring <= int(6 * ratio), qPrintable(QString::number(ring)));
+            QCOMPARE(plain.pixel(c + QPoint(int(150 * ratio), 0)), bare.pixel(c + QPoint(int(150 * ratio), 0)));
+            b.size = size;
+            b.hardness = 1;
+            send(QEvent::MouseMove, mid, Qt::NoButton);
+        }
+        QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+        QCOMPARE(alphaAt(0), 0);
+        // La Gomme d'arrière-plan la montre toujours ; le Tampon de duplication, avec Alt, montre sa cible à la place
+        w.setTool(Tool::BackgroundEraser);
+        w.tools().activeBrush().size = static_cast<float>(40 / zoom);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QVERIFY(alphaAt(0) > 200);
+        w.setTool(Tool::CloneStamp);
+        w.tools().activeBrush().size = static_cast<float>(40 / zoom);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QCOMPARE(alphaAt(0), 0);
+        const int ringSide = image().width();
+        QTest::keyPress(canvas, Qt::Key_Alt, Qt::AltModifier);
+        QVERIFY2(image().width() < ringSide && alphaAt(0) > 200 && alphaAt(5) > 200, qPrintable(QString::number(image().width())));
+        shot("cible-de-prelevement");
+        QTest::keyRelease(canvas, Qt::Key_Alt, Qt::NoModifier);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QCOMPARE(image().width(), ringSide);
+
+        // Standard : l'icône de l'outil, noire sur halo blanc, le point actif en son centre
+        w.setTool(Tool::Brush);
+        cursor(0);
+        QCOMPARE(canvas->brushPointerKind(), B::Icon);
+        QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+        QCOMPARE(canvas->cursor().hotSpot(), QPoint(13, 13));
+        const QImage brushIcon = image();
+        int black = 0, white = 0;
+        for (int y = 0; y < brushIcon.height(); ++y)
+            for (int x = 0; x < brushIcon.width(); ++x) {
+                const QColor c = brushIcon.pixelColor(x, y);
+                if (c.alpha() > 200 && c.lightness() < 40) ++black;
+                if (c.alpha() > 200 && c.lightness() > 215) ++white;
+            }
+        QVERIFY2(black > 30 && white > black, qPrintable(QStringLiteral("%1 %2").arg(black).arg(white)));
+        shot("standard");
+        w.setTool(Tool::Eraser);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QCOMPARE(canvas->brushPointerKind(), B::Icon);
+        QVERIFY(image() != brushIcon); // l'icône de la Gomme
+        // Précis : un point sur le pixel visé, un vide, puis quatre bras de 3,5 à 8,5 points, noirs sur halo blanc
+        w.setTool(Tool::Brush);
+        cursor(1);
+        QCOMPARE(canvas->brushPointerKind(), B::Precise);
+        {
+            const QImage im = image();
+            const QPoint c = spot();
+            const auto at = [&](int dx, int dy) { return im.pixelColor(c + QPoint(dx, dy) * ratio); };
+            QCOMPARE(at(0, 0), QColor(Qt::black));
+            QCOMPARE(at(1, 0), QColor(Qt::white));
+            QCOMPARE(at(2, 0).alpha(), 0);
+            QCOMPARE(at(3, 0), QColor(Qt::white));
+            for (const QPoint d : {QPoint(1, 0), QPoint(-1, 0), QPoint(0, 1), QPoint(0, -1)}) {
+                for (int k = 4; k <= 8; ++k) QCOMPARE(at(d.x() * k, d.y() * k), QColor(Qt::black));
+                QCOMPARE(at(d.x() * 9, d.y() * 9), QColor(Qt::white));
+                QCOMPARE(at(d.x() * 6 + d.y(), d.y() * 6 + d.x()), QColor(Qt::white));
+            }
+        }
+        shot("precis");
+
+        // Verr. maj : Précis devient Pointe normale ; les autres réglages, la croix précise
+        CapsLock::instance().force(true);
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+        QVERIFY(std::abs(width(100) - 40) < 2.5); // le curseur a suivi sans mouvement de la souris
+        for (const int painting : {0, 2, 3}) {
+            cursor(painting);
+            QCOMPARE(canvas->brushPointerKind(), B::Precise);
+        }
+        // Le Crayon et la Gomme en mode Crayon gardent la croix sous Précis ; le Carré de la Gomme reste un carré (#17697)
+        cursor(1);
+        w.setTool(Tool::Pencil);
+        QCOMPARE(canvas->brushPointerKind(), B::Precise);
+        w.setTool(Tool::Eraser);
+        w.tools().eraserMode = EraserMode::Pencil;
+        QCOMPARE(canvas->brushPointerKind(), B::Precise);
+        w.tools().eraserMode = EraserMode::Block;
+        QCOMPARE(canvas->brushPointerKind(), B::Precise);
+        cursor(2);
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+        // Un carré de 16 points : ses coins sont tracés, ceux d'un cercle ne le seraient pas
+        QVERIFY2(alphaAt(7, 7) > 100 || alphaAt(8, 8) > 100, qPrintable(QStringLiteral("%1 %2").arg(alphaAt(7, 7)).arg(alphaAt(8, 8))));
+        shot("carre-de-la-gomme");
+        w.tools().eraserMode = EraserMode::Brush;
+        CapsLock::instance().force(false);
+        w.setTool(Tool::Brush);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+
+        // Pendant la peinture : seulement la croix, ou pas de curseur ; la pointe revient au relâchement
+        const auto whilePainting = [&] {
+            send(QEvent::MouseButtonPress, mid, Qt::LeftButton);
+            send(QEvent::MouseMove, mid + QPoint(20, 0), Qt::LeftButton);
+            const std::pair<B, Qt::CursorShape> seen{canvas->brushPointerKind(), canvas->cursor().shape()};
+            send(QEvent::MouseButtonRelease, mid + QPoint(20, 0), Qt::NoButton);
+            send(QEvent::MouseMove, mid, Qt::NoButton);
+            canvas->session()->undo();
+            return seen;
+        };
+        QCOMPARE(whilePainting().first, B::NormalRing);
+        prefs([](Preferences& p) { p.showOnlyCrosshairWhilePainting = true; });
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+        QCOMPARE(whilePainting(), (std::pair{B::Precise, Qt::BitmapCursor}));
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+        prefs([](Preferences& p) {
+            p.showOnlyCrosshairWhilePainting = false;
+            p.noCursorWhilePainting = true;
+        });
+        QCOMPARE(whilePainting(), (std::pair{B::Hidden, Qt::BlankCursor}));
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+        QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+        prefs([](Preferences& p) { p.noCursorWhilePainting = false; });
+
+        // Pointe trop petite pour se voir : un point d'au moins un demi-point de rayon, et quatre bras qui laissent cinq
+        // points de vide autour de lui (#13602)
+        b.size = static_cast<float>(1 / zoom);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QVERIFY(alphaAt(3) < 40 && alphaAt(7) > 200 && alphaAt(-7) > 200 && alphaAt(0, 7) > 200 && alphaAt(0, -7) > 200);
+        QVERIFY(alphaAt(12) < 40);
+        shot("petite-pointe");
+        // La limite, en points d'écran (PhotoCraft #25432) : une pointe douce passe aux bras à 3 points de taille en Pointe
+        // normale, à 3 points d'anneau tracé en Pointe pleine taille (2 px à 100 %) ; une pointe nette de 3 points garde
+        // son anneau
+        {
+            const double before = canvas->zoom();
+            const auto arms = [&](int painting, double size, float hardness, double at) {
+                canvas->zoomTo(at, mid);
+                b.size = static_cast<float>(size);
+                b.hardness = hardness;
+                cursor(painting);
+                return alphaAt(9) > 200 && alphaAt(-9) > 200 && alphaAt(0, 9) > 200;
+            };
+            QVERIFY(arms(2, 3, 0, 1));
+            QVERIFY(!arms(2, 4, 0, 1) && !arms(2, 5, 0, 1));
+            QVERIFY(arms(3, 2, 0, 1));
+            QVERIFY(!arms(3, 3, 0, 1));
+            QVERIFY(!arms(2, 3, 0, 2) && !arms(3, 2, 0, 2));
+            QVERIFY(arms(2, 6, 0, 0.5) && arms(3, 4, 0, 0.5));
+            QVERIFY(!arms(2, 3, 1, 1) && !arms(3, 3, 1, 1));
+            QVERIFY(arms(2, 2, 1, 1));
+            canvas->zoomTo(before, mid);
+            b.hardness = 1;
+            cursor(2);
+        }
+        // Un Crayon de 2 pixels est un carré, de 8 un disque
+        w.setTool(Tool::Pencil);
+        w.tools().activeBrush().size = 2;
+        canvas->zoomTo(16, mid);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QVERIFY(alphaAt(15, 15) > 100 || alphaAt(16, 16) > 100);
+        w.tools().activeBrush().size = 8;
+        canvas->zoomTo(4, mid);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QVERIFY(alphaAt(15, 15) < 40 && alphaAt(16, 16) < 40 && alphaAt(16, 0) > 100);
+        // Avec la croix dans la pointe, une pointe en pixels entiers ne montre que la croix
+        prefs([](Preferences& p) { p.showCrosshairInBrushTip = true; });
+        QCOMPARE(canvas->brushPointerKind(), B::Cross);
+        QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+        prefs([](Preferences& p) { p.showCrosshairInBrushTip = false; });
+
+        // Maj après un trait : sans pointe au pointeur (Standard), l'aperçu de la ligne montre aussi l'empreinte de la forme
+        w.setTool(Tool::Brush);
+        b.size = 12;
+        b.hardness = 1;
+        send(QEvent::MouseButtonPress, mid - QPoint(60, 0), Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, mid - QPoint(60, 0), Qt::NoButton);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QTest::keyPress(canvas, Qt::Key_Shift, Qt::ShiftModifier);
+        const QImage lineOnly = canvas->grab().toImage();
+        cursor(0);
+        const QImage withFootprint = canvas->grab().toImage();
+        int changed = 0;
+        for (int y = 0; y < lineOnly.height(); ++y)
+            for (int x = 0; x < lineOnly.width(); ++x)
+                if (lineOnly.pixel(x, y) != withFootprint.pixel(x, y)) ++changed;
+        QVERIFY2(changed > 40, qPrintable(QString::number(changed)));
+        QTest::keyRelease(canvas, Qt::Key_Shift, Qt::NoModifier);
+        cursor(2);
+        canvas->session()->undo();
+
+        // Autres curseurs : Précis donne la croix aux outils qui montrent leur icône ; Verr. maj inverse le réglage ; l'outil
+        // Déplacement garde le sien
+        for (const Tool tool : {Tool::Eyedropper, Tool::PaintBucket, Tool::MagicWand}) {
+            w.setTool(tool);
+            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+            prefs([](Preferences& p) { p.otherCursors = 1; });
+            QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+            CapsLock::instance().force(true);
+            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+            prefs([](Preferences& p) { p.otherCursors = 0; });
+            QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+            CapsLock::instance().force(false);
+            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+        }
+        w.setTool(Tool::Move);
+        const QImage move = image();
+        CapsLock::instance().force(true);
+        QCOMPARE(image(), move);
+        CapsLock::instance().force(false);
+
+        // Couleur de l'aperçu de la forme, pendant son redimensionnement par Alt + glisser droit
+        w.setTool(Tool::Brush);
+        b.size = static_cast<float>(60 / zoom);
+        b.hardness = 1;
+        const auto resizeTint = [&] {
+            const auto right = [&](QEvent::Type type, QPointF at) {
+                QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::RightButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::RightButton, Qt::AltModifier);
+                QApplication::sendEvent(canvas, &e);
+            };
+            right(QEvent::MouseButtonPress, mid);
+            right(QEvent::MouseMove, mid + QPoint(2, 0));
+            const QColor c = canvas->grab().toImage().pixelColor(mid * ratio);
+            right(QEvent::MouseButtonRelease, mid + QPoint(2, 0));
+            return c;
+        };
+        const QColor red = resizeTint();
+        QVERIFY2(red.red() > 200 && red.green() < 60 && red.blue() < 60, qPrintable(red.name()));
+        prefs([](Preferences& p) { p.brushPreviewColor = QColor(0, 0, 255); });
+        const QColor blue = resizeTint();
+        QVERIFY2(blue.blue() > 200 && blue.red() < 60 && blue.green() < 60, qPrintable(blue.name()));
+        canvas->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+    }
+
+    // La page Curseurs : valeurs de départ de PhotoCraft, cases grisées ou forcées sans toucher aux valeurs gardées,
+    // aperçus, et enregistrement
+    void cursorPreferences()
+    {
+        const QStringList keys{QStringLiteral("paintingCursor"), QStringLiteral("brushTipOutline"), QStringLiteral("showCrosshairInBrushTip"),
+                               QStringLiteral("showOnlyCrosshairWhilePainting"), QStringLiteral("noCursorWhilePainting"), QStringLiteral("otherCursors"),
+                               QStringLiteral("brushPreviewColor")};
+        const auto forgetAll = [keys] {
+            for (const QString& key : keys) QSettings().remove(QStringLiteral("prefs/") + key);
+        };
+        forgetAll();
+        const auto forget = qScopeGuard(forgetAll);
+        const Preferences start = Preferences::load();
+        QCOMPARE(start.paintingCursor, 2);
+        QCOMPARE(start.brushTipOutline, 2);
+        QVERIFY(!start.showCrosshairInBrushTip && !start.showOnlyCrosshairWhilePainting && !start.noCursorWhilePainting);
+        QCOMPARE(start.otherCursors, 0);
+        QCOMPARE(start.brushPreviewColor, QColor(0xff, 0, 0));
+        QVERIFY(!start.showBrushLeash);
+        QCOMPARE(start.brushLeashColor, QColor(0xff, 0x4a, 0xff));
+        bool seen = false;
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto close = qScopeGuard([dlg] { dlg->accept(); });
+            const auto radio = [&](const char* name, int i) { return dlg->findChild<QRadioButton*>(QStringLiteral("%1%2").arg(QLatin1String(name)).arg(i)); };
+            auto* outline = dlg->findChild<QComboBox*>(QStringLiteral("brushTipOutline"));
+            auto* cross = dlg->findChild<QCheckBox*>(QStringLiteral("showCrosshairInBrushTip"));
+            auto* only = dlg->findChild<QCheckBox*>(QStringLiteral("showOnlyCrosshairWhilePainting"));
+            auto* hide = dlg->findChild<QCheckBox*>(QStringLiteral("noCursorWhilePainting"));
+            auto* leash = dlg->findChild<QCheckBox*>(QStringLiteral("showBrushLeash"));
+            auto* painted = dlg->findChild<QLabel*>(QStringLiteral("paintingCursorPreview"));
+            auto* other = dlg->findChild<QLabel*>(QStringLiteral("otherCursorPreview"));
+            QVERIFY(outline && cross && only && hide && leash && painted && other);
+            QVERIFY(dlg->findChild<QWidget*>(QStringLiteral("brushPreviewColor")) && dlg->findChild<QWidget*>(QStringLiteral("brushLeashColor")));
+            for (int i = 0; i < 4; ++i) QVERIFY(radio("paintingCursor", i) && radio("paintingCursor", i)->isVisible());
+            // Libellés et ordre de la page
+            const QStringList names{QStringLiteral("Standard"), QStringLiteral("Précis"), QStringLiteral("Pointe normale"), QStringLiteral("Pointe pleine taille")};
+            for (int i = 0; i < 4; ++i) QCOMPARE(radio("paintingCursor", i)->text(), names[i]);
+            QCOMPARE(radio("otherCursor", 0)->text(), QStringLiteral("Standard"));
+            QCOMPARE(radio("otherCursor", 1)->text(), QStringLiteral("Précis"));
+            QStringList weights;
+            for (int i = 0; i < outline->count(); ++i) weights << outline->itemText(i);
+            QCOMPARE(weights, (QStringList{QStringLiteral("Fin"), QStringLiteral("Normal"), QStringLiteral("Gras"), QStringLiteral("Très gras")}));
+            QStringList groups;
+            for (QGroupBox* g : radio("paintingCursor", 0)->window()->findChildren<QGroupBox*>())
+                if (g->isVisible()) groups << g->title();
+            QCOMPARE(groups, (QStringList{QStringLiteral("Curseurs de peinture"), QStringLiteral("Autres curseurs"), QStringLiteral("Aperçu de la forme")}));
+            // Départ : Pointe normale, Gras, rien de coché, Standard
+            QVERIFY(radio("paintingCursor", 2)->isChecked() && radio("otherCursor", 0)->isChecked());
+            QCOMPARE(outline->currentIndex(), 2);
+            QVERIFY(outline->isEnabled() && cross->isEnabled() && only->isEnabled() && hide->isEnabled());
+            QVERIFY(!cross->isChecked() && !only->isChecked() && !hide->isChecked());
+            const QImage normalTip = painted->pixmap().toImage();
+            QCOMPARE(normalTip.size() / normalTip.devicePixelRatio(), QSize(65, 38));
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) dlg->grab().save(shots + QStringLiteral("/preferences-curseurs.png"));
+            // Précis : la croix dans la pointe est montrée cochée et grisée, sans que la valeur gardée change ; le contour
+            // reste réglable, « Pas de curseur » aussi
+            radio("paintingCursor", 1)->click();
+            QVERIFY(cross->isChecked() && !cross->isEnabled() && !only->isEnabled() && hide->isEnabled() && outline->isEnabled());
+            QVERIFY(painted->pixmap().toImage() != normalTip);
+            const QImage preciseShown = painted->pixmap().toImage();
+            radio("paintingCursor", 0)->click();
+            QVERIFY(!cross->isChecked() && !cross->isEnabled());
+            QVERIFY(painted->pixmap().toImage() != preciseShown);
+            radio("paintingCursor", 3)->click();
+            QVERIFY(!cross->isChecked() && cross->isEnabled() && only->isEnabled());
+            const QImage fullTip = painted->pixmap().toImage();
+            QVERIFY(fullTip != normalTip);
+            // L'aperçu suit la croix et le contour
+            cross->click();
+            QVERIFY(painted->pixmap().toImage() != fullTip);
+            cross->click();
+            QCOMPARE(painted->pixmap().toImage(), fullTip);
+            outline->setCurrentIndex(0);
+            QVERIFY(painted->pixmap().toImage() != fullTip);
+            outline->setCurrentIndex(3);
+            // « Seulement la croix » et « Pas de curseur » se grisent l'une l'autre
+            only->click();
+            QVERIFY(only->isChecked() && !hide->isEnabled() && !hide->isChecked());
+            only->click();
+            QVERIFY(hide->isEnabled());
+            hide->click();
+            QVERIFY(hide->isChecked() && !only->isEnabled());
+            // Autres curseurs
+            const QImage standard = other->pixmap().toImage();
+            radio("otherCursor", 1)->click();
+            QVERIFY(other->pixmap().toImage() != standard);
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) dlg->grab().save(shots + QStringLiteral("/preferences-curseurs-2.png"));
+            seen = true;
+        });
+        w.command(QStringLiteral("edit.preferences.cursors"))->trigger();
+        QVERIFY(seen);
+        w.close();
+        const Preferences saved = Preferences::load();
+        QCOMPARE(saved.paintingCursor, 3);
+        QCOMPARE(saved.brushTipOutline, 3);
+        QVERIFY(!saved.showCrosshairInBrushTip && !saved.showOnlyCrosshairWhilePainting && saved.noCursorWhilePainting);
+        QCOMPARE(saved.otherCursors, 1);
+        // Un fichier de réglages modifié à la main peut garder les deux cases : « Seulement la croix » l'emporte dans la
+        // page, et la décocher retire aussi « Pas de curseur »
+        QSettings().setValue(QStringLiteral("prefs/showOnlyCrosshairWhilePainting"), true);
+        seen = false;
+        // La fenêtre lit ses réglages enregistrés à sa création : une autre, pour le fichier modifié
+        MainWindow again;
+        again.resize(1240, 800);
+        again.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&again));
+        QTimer::singleShot(0, &again, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto close = qScopeGuard([dlg] { dlg->accept(); });
+            auto* only = dlg->findChild<QCheckBox*>(QStringLiteral("showOnlyCrosshairWhilePainting"));
+            auto* hide = dlg->findChild<QCheckBox*>(QStringLiteral("noCursorWhilePainting"));
+            QVERIFY(only && hide);
+            QVERIFY(only->isChecked() && only->isEnabled() && !hide->isChecked() && !hide->isEnabled());
+            only->click();
+            QVERIFY(!only->isChecked() && hide->isEnabled() && !hide->isChecked());
+            seen = true;
+        });
+        again.command(QStringLiteral("edit.preferences.cursors"))->trigger();
+        QVERIFY(seen);
+        const Preferences cleaned = Preferences::load();
+        QVERIFY(!cleaned.showOnlyCrosshairWhilePainting && !cleaned.noCursorWhilePainting);
     }
 
     // Pendant le geste, le trait lissé est montré comme si on relâchait maintenant ; son vrai calcul n'en garde rien

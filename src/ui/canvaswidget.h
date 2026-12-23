@@ -16,6 +16,7 @@
 #include "spellcheck.h"
 #include "toolstate.h"
 #include "viewextras.h"
+#include "core/brushcursor.h"
 #include "core/arthistory.h"
 #include "core/magnetic.h"
 #include "core/selectbrush.h"
@@ -394,6 +395,8 @@ private:
 public:
     // Image de l'anneau quand c'est le curseur du système, et sa place dans la vue ; vide sinon
     QPixmap brushPointer(QPoint* topLeft = nullptr) const;
+    // Ce que montre le pointeur d'un outil de peinture, d'après Préférences › Curseurs, Verr. maj et le trait en cours
+    img::BrushPointer brushPointerKind() const;
     // Dégradé dynamique (canvasgradient.cpp, PhotoCraft gradient_ui) : en mode Dégradé, un tracé pose un calque de
     // remplissage Dégradé ; le calque Dégradé choisi montre sa ligne (début, fin, arrêts de couleur, milieux), qui se
     // retouche sur l'image, et un tracé ailleurs le redessine
@@ -663,7 +666,9 @@ public:
     // préférences de couleur et de style
     void setExtras(const ViewExtras& e)
     {
+        const bool cursors = e.prefs.otherCursors != extras_.prefs.otherCursors;
         extras_ = e;
+        if (cursors) updateCursorShape(); // les curseurs de peinture, eux, suivent à chaque image
         update();
     }
     const ViewExtras& extras() const { return extras_; }
@@ -1101,15 +1106,26 @@ private:
         QPainterPath outline;
         QTransform view;
         double diameter = 0, ratio = 0;
+        double extent = 0;   // du pointeur au point le plus éloigné du contour
+        double halo = 3;     // largeur du trait (Préférences › Curseurs › Contour de la pointe)
         bool dark = false;
+        bool small = false;  // pointe trop petite pour se voir : quatre bras autour d'elle
+        bool centre = false; // croix au centre
         int mark = 0; // 1 : moins, 2 : plus
+        int kind = -1; // img::BrushPointer, ou kSampleTarget
+        int tool = -1; // l'outil dont le curseur Standard montre l'icône
         bool operator==(const RingKey&) const = default;
     };
     static constexpr double kMaxRingCursor = 256; // pixels d'écran : limite des curseurs de nombreuses cartes graphiques
-    QPainterPath brushCursorOutline(double& diameter);
+    static constexpr int kSampleTarget = 100;
+    // Contour de la pointe normale ou pleine taille (full), pour un trait de halo points de large ; extent et small comme
+    // dans RingKey
+    QPainterPath brushCursorOutline(double& diameter, bool full, double halo, double& extent, bool& small);
     void updateBrushTone(QPointF pos);
     int brushCursorMark() const;
-    void paintBrushRing(QPainter& painter, const QPainterPath& ring, double diameter, QPointF at) const;
+    bool brushTipCentre() const;
+    bool sampleTargetCursor() const;
+    void paintBrushRing(QPainter& painter, const RingKey& ring, QPointF at) const;
     void syncBrushPointer(QPointF pos);
     RingKey ringKey_;
     bool brushPointer_ = false; // le pointeur est celui de la pointe
@@ -1126,6 +1142,7 @@ private:
     bool darkBrushCursor_ = false;
     std::weak_ptr<const img::BrushTip> outlineTip_;
     QPainterPath tipOutline_; // en unités du rayon, avant rotation et retournements
+    bool outlineFull_ = false; // tipOutline_ est celui de la Pointe pleine taille
 
     Session* session_;
     ToolState* tools_;

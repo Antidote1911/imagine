@@ -7,6 +7,7 @@
 #include "adjustdialogs.h"
 #include "colorpicker.h"
 #include "optionsbar.h"
+#include "paintcursors.h"
 #include "scaledslider.h"
 
 #include <QButtonGroup>
@@ -221,6 +222,13 @@ Preferences Preferences::load()
     p.checkerDark = s.value(QStringLiteral("prefs/checkerDark"), p.checkerDark).value<QColor>();
     p.showBrushLeash = s.value(QStringLiteral("prefs/showBrushLeash"), p.showBrushLeash).toBool();
     p.brushLeashColor = s.value(QStringLiteral("prefs/brushLeashColor"), p.brushLeashColor).value<QColor>();
+    p.paintingCursor = std::clamp(s.value(QStringLiteral("prefs/paintingCursor"), p.paintingCursor).toInt(), 0, 3);
+    p.brushTipOutline = std::clamp(s.value(QStringLiteral("prefs/brushTipOutline"), p.brushTipOutline).toInt(), 0, 3);
+    p.showCrosshairInBrushTip = s.value(QStringLiteral("prefs/showCrosshairInBrushTip"), p.showCrosshairInBrushTip).toBool();
+    p.showOnlyCrosshairWhilePainting = s.value(QStringLiteral("prefs/showOnlyCrosshairWhilePainting"), p.showOnlyCrosshairWhilePainting).toBool();
+    p.noCursorWhilePainting = s.value(QStringLiteral("prefs/noCursorWhilePainting"), p.noCursorWhilePainting).toBool();
+    p.otherCursors = std::clamp(s.value(QStringLiteral("prefs/otherCursors"), p.otherCursors).toInt(), 0, 1);
+    p.brushPreviewColor = s.value(QStringLiteral("prefs/brushPreviewColor"), p.brushPreviewColor).value<QColor>();
     p.gamutColor = s.value(QStringLiteral("prefs/gamutColor"), p.gamutColor).value<QColor>();
     p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 1, 100);
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
@@ -353,6 +361,13 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/checkerDark"), checkerDark);
     s.setValue(QStringLiteral("prefs/showBrushLeash"), showBrushLeash);
     s.setValue(QStringLiteral("prefs/brushLeashColor"), brushLeashColor);
+    s.setValue(QStringLiteral("prefs/paintingCursor"), paintingCursor);
+    s.setValue(QStringLiteral("prefs/brushTipOutline"), brushTipOutline);
+    s.setValue(QStringLiteral("prefs/showCrosshairInBrushTip"), showCrosshairInBrushTip);
+    s.setValue(QStringLiteral("prefs/showOnlyCrosshairWhilePainting"), showOnlyCrosshairWhilePainting);
+    s.setValue(QStringLiteral("prefs/noCursorWhilePainting"), noCursorWhilePainting);
+    s.setValue(QStringLiteral("prefs/otherCursors"), otherCursors);
+    s.setValue(QStringLiteral("prefs/brushPreviewColor"), brushPreviewColor);
     s.setValue(QStringLiteral("prefs/gamutColor"), gamutColor);
     s.setValue(QStringLiteral("prefs/gamutOpacity"), gamutOpacity);
     s.setValue(QStringLiteral("prefs/gridUnit"), gridUnit);
@@ -879,17 +894,138 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
 
     stack->addWidget(notYet()); // Disques de travail
 
-    // Curseurs
-    auto* cursors = new QFormLayout;
-    cursors->addRow(QCoreApplication::translate("Preferences", "Curseurs de peinture :"), greyedCombo({QCoreApplication::translate("Preferences", "Pointe normale")}));
-    cursors->addRow(QCoreApplication::translate("Preferences", "Autres curseurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Standard")}));
+    // Curseurs : les trois groupes de PhotoCraft côte à côte, mêmes réglages dans le même ordre. Chaque groupe de
+    // curseurs montre le sien au bout d'un trait d'exemple
+    auto* paintingBox = new QVBoxLayout;
+    auto* paintingPreview = new QLabel;
+    paintingPreview->setObjectName(QStringLiteral("paintingCursorPreview"));
+    paintingBox->addWidget(paintingPreview);
+    auto* paintingChoice = new QButtonGroup(&dlg);
+    const std::pair<QString, QString> paintingChoices[4] = {
+        {QCoreApplication::translate("Preferences", "Standard"), QCoreApplication::translate("Preferences", "Les outils de peinture montrent l'icône de l'outil comme pointeur.")},
+        {QCoreApplication::translate("Preferences", "Précis"), QCoreApplication::translate("Preferences", "Les outils de peinture montrent une croix comme pointeur.")},
+        {QCoreApplication::translate("Preferences", "Pointe normale"), QCoreApplication::translate("Preferences", "Le contour de la forme marque l'endroit où elle peint à la moitié de sa force.")},
+        {QCoreApplication::translate("Preferences", "Pointe pleine taille"), QCoreApplication::translate("Preferences", "Le contour de la forme marque toute la zone qu'elle couvre.")},
+    };
+    for (int i = 0; i < 4; ++i) {
+        auto* radio = new QRadioButton(paintingChoices[i].first);
+        radio->setObjectName(QStringLiteral("paintingCursor%1").arg(i));
+        radio->setToolTip(paintingChoices[i].second);
+        radio->setChecked(i == prefs.paintingCursor);
+        paintingChoice->addButton(radio, i);
+        paintingBox->addWidget(radio);
+    }
+    // Le libellé au-dessus de la liste, pour ne pas élargir le groupe
+    paintingBox->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Contour de la pointe")));
+    auto* tipOutline = new QComboBox;
+    tipOutline->setObjectName(QStringLiteral("brushTipOutline"));
+    tipOutline->addItems({QCoreApplication::translate("Preferences", "Fin"), QCoreApplication::translate("Preferences", "Normal"), QCoreApplication::translate("Preferences", "Gras"), QCoreApplication::translate("Preferences", "Très gras")});
+    tipOutline->setCurrentIndex(prefs.brushTipOutline);
+    tipOutline->setToolTip(QCoreApplication::translate("Preferences", "Épaisseur du contour de la forme sur la zone de travail."));
+    paintingBox->addWidget(tipOutline);
+    auto* tipCross = check(QCoreApplication::translate("Preferences", "Afficher la croix dans la pointe"), prefs.showCrosshairInBrushTip);
+    tipCross->setObjectName(QStringLiteral("showCrosshairInBrushTip"));
+    tipCross->setToolTip(QCoreApplication::translate("Preferences", "Trace une croix au centre du contour de la forme."));
+    paintingBox->addWidget(tipCross);
+    auto* onlyCross = check(QCoreApplication::translate("Preferences", "Afficher seulement la croix pendant la peinture"), prefs.showOnlyCrosshairWhilePainting);
+    onlyCross->setObjectName(QStringLiteral("showOnlyCrosshairWhilePainting"));
+    onlyCross->setToolTip(QCoreApplication::translate("Preferences", "Ne montre qu'une croix pendant le trait : les grandes formes restent réactives."));
+    paintingBox->addWidget(onlyCross);
+    auto* noCursor = check(QCoreApplication::translate("Preferences", "Pas de curseur pendant la peinture"), prefs.noCursorWhilePainting);
+    noCursor->setObjectName(QStringLiteral("noCursorWhilePainting"));
+    noCursor->setToolTip(QCoreApplication::translate("Preferences", "Cache le curseur pendant le trait : les grandes formes restent réactives."));
+    paintingBox->addWidget(noCursor);
+    // La corde et sa couleur valent pour tous les curseurs de peinture
     auto* leash = check(QCoreApplication::translate("Preferences", "Afficher la corde du pinceau pendant le lissage"), prefs.showBrushLeash);
     leash->setObjectName(QStringLiteral("showBrushLeash"));
-    cursors->addRow(leash);
+    leash->setToolTip(QCoreApplication::translate("Preferences", "Quand le lissage laisse le trait en retard sur le pointeur, une ligne relie le trait au pointeur."));
+    paintingBox->addWidget(leash);
     auto* leashColor = new ColorSwatch(prefs.brushLeashColor, {}); // toujours active : elle sert aussi au cercle de la Corde tendue
     leashColor->setObjectName(QStringLiteral("brushLeashColor"));
-    cursors->addRow(QCoreApplication::translate("Preferences", "Couleur de la corde :"), leashColor);
-    stack->addWidget(page({group(QString(), cursors)}));
+    leashColor->setToolTip(QCoreApplication::translate("Preferences", "Couleur de la ligne qui relie un trait lissé au pointeur."));
+    auto* leashRow = new QHBoxLayout;
+    leashRow->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Couleur de la corde :")));
+    leashRow->addWidget(leashColor);
+    leashRow->addStretch();
+    paintingBox->addLayout(leashRow);
+    paintingBox->addStretch();
+
+    auto* otherBox = new QVBoxLayout;
+    auto* otherPreview = new QLabel;
+    otherPreview->setObjectName(QStringLiteral("otherCursorPreview"));
+    otherBox->addWidget(otherPreview);
+    auto* otherChoice = new QButtonGroup(&dlg);
+    const std::pair<QString, QString> otherChoices[2] = {
+        {QCoreApplication::translate("Preferences", "Standard"), QCoreApplication::translate("Preferences", "Les autres outils montrent l'icône de l'outil comme pointeur.")},
+        {QCoreApplication::translate("Preferences", "Précis"), QCoreApplication::translate("Preferences", "Les autres outils montrent une croix comme pointeur.")},
+    };
+    for (int i = 0; i < 2; ++i) {
+        auto* radio = new QRadioButton(otherChoices[i].first);
+        radio->setObjectName(QStringLiteral("otherCursor%1").arg(i));
+        radio->setToolTip(otherChoices[i].second);
+        radio->setChecked(i == prefs.otherCursors);
+        otherChoice->addButton(radio, i);
+        otherBox->addWidget(radio);
+    }
+    otherBox->addStretch();
+
+    auto* previewBox = new QVBoxLayout;
+    auto* previewColor = new ColorSwatch(prefs.brushPreviewColor, {});
+    previewColor->setObjectName(QStringLiteral("brushPreviewColor"));
+    previewColor->setToolTip(QCoreApplication::translate("Preferences", "Couleur de l'aperçu montré pendant le réglage d'une forme."));
+    auto* previewRow = new QHBoxLayout;
+    previewRow->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Couleur :")));
+    previewRow->addWidget(previewColor);
+    previewRow->addStretch();
+    previewBox->addLayout(previewRow);
+    previewBox->addStretch();
+
+    // Cases grisées ou forcées : affichage seulement, les valeurs gardées ne changent que par un clic sur une case
+    // active (PhotoCraft, cursors_rows). Sous Précis, la croix dans la pointe est montrée cochée ; « Seulement la croix »
+    // et « Pas de curseur » se grisent l'une l'autre, la première l'emporte si un fichier modifié garde les deux
+    struct CursorChecks {
+        bool cross, only, hide;
+    } cursorChecks{prefs.showCrosshairInBrushTip, prefs.showOnlyCrosshairWhilePainting, prefs.noCursorWhilePainting};
+    const auto showCursors = [=, &cursorChecks] {
+        const int painting = paintingChoice->checkedId();
+        const bool tip = painting >= 2;
+        const bool hide = !cursorChecks.only && cursorChecks.hide;
+        const QSignalBlocker b1(tipCross), b2(onlyCross), b3(noCursor);
+        tipCross->setChecked(cursorChecks.cross || painting == 1);
+        tipCross->setEnabled(tip);
+        onlyCross->setChecked(cursorChecks.only);
+        onlyCross->setEnabled(tip && !hide);
+        noCursor->setChecked(hide);
+        noCursor->setEnabled(!cursorChecks.only);
+        const qreal ratio = paintingPreview->devicePixelRatioF();
+        paintingPreview->setPixmap(paintcursors::preview(true, painting, cursorChecks.cross, tipOutline->currentIndex(), ratio));
+        otherPreview->setPixmap(paintcursors::preview(false, otherChoice->checkedId(), false, 0, ratio));
+    };
+    QObject::connect(paintingChoice, &QButtonGroup::idClicked, &dlg, [showCursors] { showCursors(); });
+    QObject::connect(otherChoice, &QButtonGroup::idClicked, &dlg, [showCursors] { showCursors(); });
+    QObject::connect(tipOutline, &QComboBox::currentIndexChanged, &dlg, [showCursors] { showCursors(); });
+    QObject::connect(tipCross, &QCheckBox::toggled, &dlg, [showCursors, &cursorChecks](bool on) {
+        cursorChecks.cross = on;
+        showCursors();
+    });
+    QObject::connect(onlyCross, &QCheckBox::toggled, &dlg, [showCursors, &cursorChecks](bool on) {
+        cursorChecks.only = on;
+        if (!on) cursorChecks.hide = false; // sinon décocher ferait revenir un « Pas de curseur » resté dans un fichier modifié
+        showCursors();
+    });
+    QObject::connect(noCursor, &QCheckBox::toggled, &dlg, [showCursors, &cursorChecks](bool on) {
+        cursorChecks.hide = on;
+        showCursors();
+    });
+    showCursors();
+    auto* cursorGroups = new QWidget;
+    auto* cursorRow = new QHBoxLayout(cursorGroups);
+    cursorRow->setContentsMargins(0, 0, 0, 0);
+    cursorRow->addWidget(group(QCoreApplication::translate("Preferences", "Curseurs de peinture"), paintingBox));
+    cursorRow->addWidget(group(QCoreApplication::translate("Preferences", "Autres curseurs"), otherBox));
+    cursorRow->addWidget(group(QCoreApplication::translate("Preferences", "Aperçu de la forme"), previewBox));
+    cursorRow->addStretch();
+    stack->addWidget(page({cursorGroups}));
 
     // Transparence et couleurs non imprimables
     auto* grid = new QFormLayout;
@@ -1488,6 +1624,13 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.extraPluginsFolder = chosenFolder;
     prefs.showBrushLeash = leash->isChecked();
     prefs.brushLeashColor = leashColor->color();
+    prefs.paintingCursor = paintingChoice->checkedId();
+    prefs.brushTipOutline = tipOutline->currentIndex();
+    prefs.showCrosshairInBrushTip = cursorChecks.cross;
+    prefs.showOnlyCrosshairWhilePainting = cursorChecks.only;
+    prefs.noCursorWhilePainting = cursorChecks.hide;
+    prefs.otherCursors = otherChoice->checkedId();
+    prefs.brushPreviewColor = previewColor->color();
     prefs.gamutColor = gamutColor->color();
     prefs.gamutOpacity = gamutOpacity->value();
     prefs.checkerSize = checkerSize->currentIndex();

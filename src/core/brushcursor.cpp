@@ -57,7 +57,7 @@ namespace {
 
 using Ring = std::vector<Point2>;
 
-// Chaque intersection à 50 % est partagée par deux cases. L'indice de l'arête
+// Chaque intersection au seuil est partagée par deux cases. L'indice de l'arête
 // de la grille les relie exactement, sans comparer des coordonnées flottantes.
 struct Crossing {
     Point2 point;
@@ -65,7 +65,7 @@ struct Crossing {
     void link(int other) { (first < 0 ? first : second) = other; }
 };
 
-std::vector<Ring> trace(const BrushTip& tip, double scale)
+std::vector<Ring> trace(const BrushTip& tip, double scale, float level)
 {
     // Une ligne et une colonne transparentes de chaque côté ferment les bords peints.
     const int w = static_cast<int>(std::ceil(tip.width * scale)) + 2;
@@ -80,7 +80,7 @@ std::vector<Ring> trace(const BrushTip& tip, double scale)
         int& id = edges[static_cast<size_t>(2 * base + vertical)];
         if (id >= 0) return id;
         const float a = coverage[static_cast<size_t>(base)], b = coverage[static_cast<size_t>(base + (vertical ? w : 1))];
-        const double t = (0.5 - a) / (b - a);
+        const double t = (level - a) / (b - a);
         id = static_cast<int>(nodes.size());
         nodes.push_back({{base % w + (vertical ? 0 : t), base / w + (vertical ? t : 0)}});
         return id;
@@ -93,7 +93,7 @@ std::vector<Ring> trace(const BrushTip& tip, double scale)
         for (int x = 0; x + 1 < w; ++x) {
             const int i = y * w + x;
             const float* p = coverage.data() + i;
-            const bool a = p[0] >= .5f, b = p[1] >= .5f, c = p[w + 1] >= .5f, d = p[w] >= .5f;
+            const bool a = p[0] >= level, b = p[1] >= level, c = p[w + 1] >= level, d = p[w] >= level;
             int cut[4], n = 0;
             if (a != b) cut[n++] = crossing(i, false);
             if (b != c) cut[n++] = crossing(i + 1, true);
@@ -102,7 +102,7 @@ std::vector<Ring> trace(const BrushTip& tip, double scale)
             if (n == 2) connect(cut[0], cut[1]);
             if (n == 4) {
                 // Deux diagonales possibles : la valeur au centre départage les deux.
-                if (a == (p[0] + p[1] + p[w] + p[w + 1] >= 2)) std::swap(cut[1], cut[3]);
+                if (a == (p[0] + p[1] + p[w] + p[w + 1] >= 4 * level)) std::swap(cut[1], cut[3]);
                 connect(cut[0], cut[1]);
                 connect(cut[2], cut[3]);
             }
@@ -140,12 +140,12 @@ double area(const Ring& r)
 
 } // namespace
 
-std::vector<Ring> sampledTipOutline(const BrushTip& tip)
+std::vector<Ring> sampledTipOutline(const BrushTip& tip, bool full)
 {
     if (tip.width <= 0 || tip.height <= 0 || tip.data.size() != static_cast<size_t>(tip.width) * tip.height) return {};
     const double size = std::max(tip.width, tip.height);
     const double scale = size <= 160 ? 2 : 160 / size;
-    auto rings = trace(tip, scale);
+    auto rings = trace(tip, scale, full ? 1.0f / 255 : 0.5f);
     std::erase_if(rings, [&](const Ring& r) { return area(r) < 0.9 * scale * scale; });
     std::stable_sort(rings.begin(), rings.end(), [](const Ring& a, const Ring& b) { return area(a) > area(b); });
     // Simplifier les boucles fermées, en gardant les plus grandes en priorité.
@@ -194,6 +194,38 @@ double brushRingRadius(double size, double hardness, bool upright)
     const double large = std::clamp(std::log(std::max(size, 40.0) / 40) / std::log(50.0), 0.0, 1.0);
     const double soft = std::max(0.68 * r, 0.7825 * r - 1.5), hard = r * (0.98 + 0.018 * large);
     return soft + (hard - soft) * h;
+}
+
+double brushFullRingRadius(double size, double hardness, bool upright)
+{
+    const double r = size / 2, h = std::clamp(hardness, 0.0, 1.0);
+    if (!upright) return r;
+    // Bout doux : 20 px -> 33, 40 -> 65, 1 000 -> 1 649 de large, trait compris ; il peut couper la queue pâle du tampon
+    const double soft = std::max(1.5 * r, 1.65 * r - 2);
+    return std::max(soft + (r - soft) * h, brushRingRadius(size, hardness, true));
+}
+
+double brushOutlineWidth(int weight)
+{
+    static constexpr double widths[4] = {1, 2, 2.5, 3};
+    return widths[std::clamp(weight, 0, 3)];
+}
+
+BrushPointer brushPointer(const BrushPointerState& s)
+{
+    if (s.stroking && s.noCursorWhilePainting && !s.onlyCrosshairWhilePainting && !s.capsLock) return BrushPointer::Hidden;
+    const bool pixels = s.aliased || s.block;
+    const bool swap = s.capsLock && !s.block && !(s.aliased && s.cursor == PaintingCursor::Precise);
+    PaintingCursor cursor = s.cursor;
+    if (swap) {
+        if (cursor != PaintingCursor::Precise) return BrushPointer::Precise;
+        cursor = PaintingCursor::NormalTip;
+    }
+    if (cursor == PaintingCursor::Precise) return BrushPointer::Precise;
+    if (cursor == PaintingCursor::Standard) return BrushPointer::Icon;
+    if (s.stroking && s.onlyCrosshairWhilePainting) return BrushPointer::Precise;
+    if (pixels && s.centre) return BrushPointer::Cross;
+    return cursor == PaintingCursor::FullSizeTip ? BrushPointer::FullRing : BrushPointer::NormalRing;
 }
 
 } // namespace img

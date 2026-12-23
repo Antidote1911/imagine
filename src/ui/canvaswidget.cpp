@@ -22,6 +22,7 @@
 
 #include "glview.h"
 #include "icons.h"
+#include "paintcursors.h"
 #include "theme.h"
 
 #include <bit>
@@ -180,6 +181,11 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
+    // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
+    connect(&CapsLock::instance(), &CapsLock::changed, this, [this] {
+        updateCursorShape();
+        update();
+    });
     grabGesture(Qt::PinchGesture);
     setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
@@ -1184,6 +1190,23 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         p.drawLine(*line);
         p.setPen(QPen(QColor(255, 255, 255, 220), 1));
         p.drawLine(*line);
+        // Sans pointe au pointeur (curseur Standard, ou Précis que Verr. maj ne change pas en pointe), l'aperçu montre
+        // aussi l'empreinte de la forme : un disque de sa taille, un carré pour le Carré de la Gomme (PhotoCraft #16830)
+        const bool eraser = tools_->tool == Tool::Eraser;
+        const bool block = eraser && tools_->eraserMode == EraserMode::Block;
+        const bool pixels = block || tools_->tool == Tool::Pencil || (eraser && tools_->eraserMode == EraserMode::Pencil);
+        const int cursor = extras_.prefs.paintingCursor;
+        if (cursor == static_cast<int>(img::PaintingCursor::Standard) ||
+            (cursor == static_cast<int>(img::PaintingCursor::Precise) && !(CapsLock::instance().on() && !pixels))) {
+            const double r = block ? 8.0 : std::max(0.5, tools_->activeBrush().size * zoom_ / 2);
+            const QRectF cell(lastPos_.x() - r, lastPos_.y() - r, 2 * r, 2 * r);
+            p.setBrush(Qt::NoBrush);
+            for (const QPen& pen : {QPen(QColor(0, 0, 0, 160), 3), QPen(QColor(255, 255, 255, 220), 1)}) {
+                p.setPen(pen);
+                if (block) p.drawRect(cell);
+                else p.drawEllipse(cell);
+            }
+        }
         p.restore();
     }
     if (birdsEye_ && birdsEye_->zoom > zoom_) { // le cadre de la vue d'avant
@@ -1200,9 +1223,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     }
     if (drag_ == Drag::BrushResize) paintBrushResize(p);
     else if (hover_ && brushPointer_ && ringPainted_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) {
-        double diameter = 0;
-        const QPainterPath outline = brushCursorOutline(diameter);
-        paintBrushRing(p, outline, diameter, lastPos_);
+        paintBrushRing(p, ringKey_, lastPos_); // tenu à jour au début de ce passage
     }
     if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() && !session_->transformingSymmetry() && !session_->symmetryHidden() ? activeSymmetry() : std::nullopt) {
         // Les axes de la symétrie, coupés au document, comme le tracé de symétrie de Photoshop
@@ -1502,28 +1523,40 @@ QRect CanvasWidget::brushCursorRect(QPointF pos) const
     const img::BrushSettings& b = tools_->activeBrush();
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
     // Une pointe échantillonnée tournée peut atteindre les coins du carré du tampon.
-    const double r = block ? 8.0 : std::max(1.0, b.size * zoom_ / 2) * (b.tip ? std::sqrt(2.0) : 1.0);
+    // L'anneau « Pointe pleine taille » d'une pointe douce déborde de la taille de la forme
+    const double r = std::max(block ? 12.0 : std::max(1.0, b.size * zoom_ / 2) * (b.tip ? std::sqrt(2.0) : 1.0), ringKey_.extent);
     return QRectF(pos.x() - r, pos.y() - r, 2 * r, 2 * r).toAlignedRect().adjusted(-3, -3, 3, 3);
 }
 
 // Contour de la pointe, centré sur l'origine, en points d'écran
-QPainterPath CanvasWidget::brushCursorOutline(double& diameter)
+QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, double halo, double& extent, bool& small)
 {
     const img::BrushSettings& b = tools_->activeBrush();
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
-    // Une pointe ronde lissée suit la largeur mesurée ; le Crayon et la Gomme en mode Crayon ou Pavé, leur taille
+    // Une pointe ronde lissée suit la largeur mesurée ; le Crayon et la Gomme en mode Crayon ou Carré, leur taille
     const bool aliased = tools_->tool == Tool::Pencil || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Pencil);
     const bool ring = tools_->painting() && !block && !aliased && !b.square && !b.tip;
-    diameter = block ? 16.0 : std::max(2.0, (ring ? 2 * img::brushRingRadius(b.size, b.hardness, b.roundness >= 1 && b.angle == 0) : b.size) * zoom_);
-    const double radius = diameter / 2;
+    const bool upright = b.roundness >= 1 && b.angle == 0;
+    const double ringRadius = full ? img::brushFullRingRadius(b.size, b.hardness, upright) : img::brushRingRadius(b.size, b.hardness, upright);
+    // Pas de taille minimale au-delà du plus petit point : une pointe minuscule se montre à sa taille, entre quatre bras
+    // (PhotoCraft #13602)
+    diameter = block ? 16.0 : std::max(2 * paintcursors::kSmallTipDot, (ring ? 2 * ringRadius : b.size) * zoom_);
+    double radius = diameter / 2;
+    // La taille de la forme décide, pas seulement l'anneau : celui d'une pointe douce est bien en dedans d'elle
+    // Une pointe ronde douce passe aux quatre bras dès 3 points, limite comprise (3 px en Pointe normale, 2 px en Pointe
+    // pleine taille à 100 %) ; une pointe nette de 3 points garde son anneau (PhotoCraft #25432)
+    const double reach = std::max(radius, b.size * zoom_ / 2);
+    small = !block && (ring && b.hardness < 1 ? reach <= paintcursors::kSmallTip / 2 + 1e-6 : reach < paintcursors::kSmallTip / 2);
+    extent = radius;
     QTransform place;
     QPainterPath outline;
     if (tools_->painting() && !block && !b.square && b.tip) {
         // La géométrie locale ne change ni avec le zoom, ni avec l'angle ou la taille.
-        if (outlineTip_.lock() != b.tip) {
+        if (outlineTip_.lock() != b.tip || outlineFull_ != full) {
             outlineTip_ = b.tip;
+            outlineFull_ = full;
             tipOutline_.clear();
-            for (const auto& ring : img::sampledTipOutline(*b.tip)) {
+            for (const auto& ring : img::sampledTipOutline(*b.tip, full)) {
                 tipOutline_.moveTo(ring.front().first, ring.front().second);
                 for (size_t i = 1; i < ring.size(); ++i) tipOutline_.lineTo(ring[i].first, ring[i].second);
                 tipOutline_.closeSubpath();
@@ -1533,13 +1566,24 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter)
             place.rotate(-b.angle);
             place.scale(b.flipX ? -radius : radius, (b.flipY ? -radius : radius) * std::clamp(b.roundness, 0.01f, 1.f));
             outline = place.map(tipOutline_);
+            extent = 0;
+            for (int i = 0; i < outline.elementCount(); ++i) extent = std::max(extent, std::hypot(outline.elementAt(i).x, outline.elementAt(i).y));
+            small = !block && std::max(extent, radius) < paintcursors::kSmallTip / 2;
         }
+    }
+    if (outline.isEmpty() && (block || (aliased && !b.square && !b.tip && std::lround(b.size) < 4))) {
+        // Le Carré de la Gomme, et le Crayon jusqu'à 3 pixels : son tampon remplit alors tout son carré (PhotoCraft #2662)
+        outline.addRect(QRectF(-radius, -radius, diameter, diameter));
+        extent = radius * std::sqrt(2.0);
     }
     if (outline.isEmpty()) {
         const bool ellipse = tools_->painting() && !block && !b.square && b.roundness < 0.999f;
         if (ellipse) place.rotate(b.flipX != b.flipY ? b.angle : -b.angle);
+        // Un cercle plus fin garde le bord extérieur du trait le plus gras : il paraît aussi grand à toute épaisseur
+        if (!ellipse && !small) radius += (3 - halo) / 2;
         outline.addEllipse(QPointF(), radius, ellipse ? std::max(0.5, radius * b.roundness) : radius);
         outline = place.map(outline);
+        extent = radius;
     }
     return outline;
 }
@@ -1564,45 +1608,72 @@ int CanvasWidget::brushCursorMark() const
     return !quickMinus && !selectionBrushSubtracts(*tools_, session_->doc(), mods_) ? 2 : 1;
 }
 
-void CanvasWidget::paintBrushRing(QPainter& p, const QPainterPath& ring, double diameter, QPointF at) const
+// Croix au centre de la pointe (PhotoCraft, cursor_policy.rs) : la préférence, sauf le Tampon de duplication et le
+// Correcteur, qui la montrent aussi avec Alt (le point source), la Gomme d'arrière-plan, le Remplacement de couleur et
+// l'outil Supprimer, qui la montrent toujours, et les outils de sélection, qui ont leurs propres signes
+bool CanvasWidget::brushTipCentre() const
 {
-    const QPainterPath outline = ring.translated(at);
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setBrush(Qt::NoBrush);
-    // Les raccords arrondis évitent les pics aux angles aigus des pointes fines.
-    const int value = darkBrushCursor_ ? 0 : 255;
-    const int edge = 255 - value;
-    p.setPen(QPen(QColor(edge, edge, edge, 100), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p.drawPath(outline);
-    p.setPen(QPen(QColor(value, value, value), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p.drawPath(outline);
-    if (diameter < 3) { // très petite pointe : quatre bras la font voir (PhotoCraft #13602)
-        QPainterPath arms;
-        for (const QPointF d : {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)}) {
-            arms.moveTo(at + d * 4);
-            arms.lineTo(at + d * 8);
-        }
-        p.setPen(QPen(QColor(edge, edge, edge, 100), 3));
-        p.drawPath(arms);
-        p.setPen(QPen(QColor(value, value, value), 1));
-        p.drawPath(arms);
-    }
-    if (const int mark = brushCursorMark()) {
-        const bool plus = mark == 2;
-        const double half = std::clamp(diameter / 4, 1.0, 4.0);
+    const Tool tool = tools_->tool;
+    const bool alt = QGuiApplication::keyboardModifiers() & Qt::AltModifier;
+    const bool show = extras_.prefs.showCrosshairInBrushTip;
+    if (tool == Tool::SelectionBrush || (tool == Tool::QuickSelection && alt)) return false;
+    if (tool == Tool::CloneStamp || tool == Tool::Healing) return alt || show;
+    return show || tool == Tool::BackgroundEraser || tool == Tool::ColorReplacement || tool == Tool::Remove;
+}
+
+// Alt avec « Pointe normale » : la cible de prélèvement, à toute taille de pointe, pour le Correcteur (PhotoCraft #12113),
+// le Tampon de duplication (#12610) et le Correcteur localisé (#12561) ; ces deux derniers gardent leur pointe avec
+// Ctrl + Alt, le geste de redimensionnement. Verr. maj garde la croix précise ; les autres réglages n'ont pas été mesurés
+bool CanvasWidget::sampleTargetCursor() const
+{
+    const Tool tool = tools_->tool;
+    const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
+    const bool sampler = tool == Tool::Healing || ((tool == Tool::CloneStamp || tool == Tool::SpotHealing) && !(held & Qt::ControlModifier));
+    return sampler && (held & Qt::AltModifier) && drag_ == Drag::None && extras_.prefs.paintingCursor == static_cast<int>(img::PaintingCursor::NormalTip) &&
+           !CapsLock::instance().on();
+}
+
+img::BrushPointer CanvasWidget::brushPointerKind() const
+{
+    const Preferences& prefs = extras_.prefs;
+    const bool eraser = tools_->tool == Tool::Eraser;
+    img::BrushPointerState s;
+    s.cursor = static_cast<img::PaintingCursor>(std::clamp(prefs.paintingCursor, 0, 3));
+    s.onlyCrosshairWhilePainting = prefs.showOnlyCrosshairWhilePainting;
+    s.noCursorWhilePainting = prefs.noCursorWhilePainting;
+    s.capsLock = CapsLock::instance().on();
+    s.stroking = drag_ == Drag::Paint || drag_ == Drag::SelectBrush || drag_ == Drag::Quick;
+    s.block = eraser && tools_->eraserMode == EraserMode::Block;
+    s.aliased = tools_->tool == Tool::Pencil || (eraser && tools_->eraserMode == EraserMode::Pencil);
+    s.centre = brushTipCentre();
+    const img::BrushPointer kind = img::brushPointer(s);
+    // Une cellule trop petite pour se voir garde ses quatre bras au lieu de la croix
+    if (kind == img::BrushPointer::Cross && !s.block && tools_->activeBrush().size * zoom_ < paintcursors::kSmallTip) return img::BrushPointer::NormalRing;
+    return kind;
+}
+
+void CanvasWidget::paintBrushRing(QPainter& p, const RingKey& ring, QPointF at) const
+{
+    paintcursors::paintRing(p, ring.outline.translated(at), ring.halo, ring.dark);
+    if (ring.small) paintcursors::paintSmallTipArms(p, at, ring.extent, ring.dark); // les bras font la croix (PhotoCraft #13602)
+    else if (ring.centre) paintcursors::paintCentre(p, at, ring.dark);
+    if (ring.mark) {
+        const bool plus = ring.mark == 2;
+        const double half = std::clamp(ring.diameter / 4, 1.0, 4.0);
         const QLineF lines[] = {{at - QPointF(half, 0), at + QPointF(half, 0)},
                                 {at - QPointF(0, half), at + QPointF(0, half)}};
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QPen(QColor(0, 0, 0, 180), 3));
         p.drawLines(lines, plus ? 2 : 1);
         p.setPen(QPen(Qt::white, 1));
         p.drawLines(lines, plus ? 2 : 1);
+        p.restore();
     }
-    p.restore();
 }
 
-// L'anneau est le curseur du système tant que sa taille le permet : il suit alors la souris sans attendre l'image
-// suivante. Au-delà, il est peint dans la vue et le curseur du système disparaît. Jamais les deux ensemble.
+// Le pointeur est le curseur du système tant que sa taille le permet : il suit alors la souris sans attendre l'image
+// suivante. Au-delà, l'anneau est peint dans la vue et le curseur du système disparaît. Jamais les deux ensemble.
 void CanvasWidget::syncBrushPointer(QPointF pos)
 {
     if (!brushPointer_) return;
@@ -1611,18 +1682,39 @@ void CanvasWidget::syncBrushPointer(QPointF pos)
         ringKey_ = {};
         return;
     }
-    updateBrushTone(pos);
     RingKey key;
-    key.outline = brushCursorOutline(key.diameter);
+    key.ratio = devicePixelRatioF();
+    const img::BrushPointer kind = brushPointerKind();
+    const bool target = sampleTargetCursor();
+    key.kind = target ? kSampleTarget : static_cast<int>(kind);
+    if (target || (kind != img::BrushPointer::NormalRing && kind != img::BrushPointer::FullRing)) {
+        // Icône, croix ou rien : toujours un curseur du système, sans rapport avec la taille de la pointe
+        key.tool = static_cast<int>(tools_->tool);
+        if (ringKey_ == key) return;
+        if (std::exchange(ringPainted_, false)) update(); // l'anneau peint dans la vue s'en va
+        if (target) setCursor(paintcursors::sampleTarget(key.ratio));
+        else if (kind == img::BrushPointer::Hidden) setCursor(Qt::BlankCursor);
+        else if (kind == img::BrushPointer::Icon) setCursor(paintcursors::toolIcon(QLatin1String(toolInfo(tools_->tool).icon), key.ratio));
+        else if (kind == img::BrushPointer::Precise) setCursor(paintcursors::precise(key.ratio));
+        else setCursor(Qt::CrossCursor);
+        ringKey_ = std::move(key);
+        return;
+    }
+    updateBrushTone(pos);
+    key.halo = img::brushOutlineWidth(extras_.prefs.brushTipOutline);
+    key.outline = brushCursorOutline(key.diameter, kind == img::BrushPointer::FullRing, key.halo, key.extent, key.small);
     const QTransform view = viewRotation();
     key.view = QTransform(view.m11(), view.m12(), view.m21(), view.m22(), 0, 0);
-    key.ratio = devicePixelRatioF();
     key.dark = darkBrushCursor_;
     key.mark = brushCursorMark();
+    key.centre = brushTipCentre();
     if (ringKey_ == key) return;
     const QRectF box = key.view.map(key.outline).boundingRect();
-    const int half = static_cast<int>(std::ceil(std::max({-box.left(), box.right(), -box.top(), box.bottom(), key.diameter < 3 ? 8.0 : 5.0}))) + 3;
-    ringPainted_ = (2 * half + 1) * key.ratio > kMaxRingCursor;
+    const double marks = key.small ? key.extent + paintcursors::kSmallTipGap + paintcursors::kSmallTipArm : 5.0;
+    const int half = static_cast<int>(std::ceil(std::max({-box.left(), box.right(), -box.top(), box.bottom(), marks}))) + 3;
+    const bool painted = (2 * half + 1) * key.ratio > kMaxRingCursor;
+    if (ringPainted_ != painted) update();
+    ringPainted_ = painted;
     if (ringPainted_) {
         if (cursor().shape() != Qt::BlankCursor) setCursor(Qt::BlankCursor);
     } else {
@@ -1630,8 +1722,8 @@ void CanvasWidget::syncBrushPointer(QPointF pos)
         image.setDevicePixelRatio(key.ratio);
         image.fill(Qt::transparent);
         QPainter p(&image);
-        p.setTransform(key.view * QTransform::fromTranslate(half, half));
-        paintBrushRing(p, key.outline, key.diameter, {});
+        p.setTransform(key.view * QTransform::fromTranslate(half + 0.5, half + 0.5)); // le centre du pixel actif
+        paintBrushRing(p, key, {});
         p.end();
         setCursor(QCursor(image, half, half));
     }
@@ -1866,6 +1958,8 @@ void CanvasWidget::updateCursorShape()
 {
     brushPointer_ = false;
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
+    // Autres curseurs : Précis donne la croix aux outils qui montrent leur icône ; Verr. maj inverse le réglage (PhotoCraft)
+    const bool precise = (extras_.prefs.otherCursors == 1) != CapsLock::instance().on();
     const auto zoomCursor = [this](bool out) {
         setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
     };
@@ -1876,6 +1970,7 @@ void CanvasWidget::updateCursorShape()
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
     else if (drag_ == Drag::None && !isTransforming() && altPicks(tools_->tool, held)) {
         if (held & Qt::ShiftModifier) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
+        else if (precise) setCursor(Qt::CrossCursor);
         else setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     } else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
@@ -1911,6 +2006,8 @@ void CanvasWidget::updateCursorShape()
     else if (drag_ == Drag::MoveOutline && (tools_->tool == Tool::RectMarquee || tools_->tool == Tool::EllipseMarquee)) setCursor(Qt::ArrowCursor);
     else if (drag_ == Drag::MoveOutline || (drag_ == Drag::None && hover_ && overOutline(toDoc(lastPos_), mods_))) setCursor(outlineCursor());
     else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
+    else if (precise && (tools_->tool == Tool::PaintBucket || tools_->tool == Tool::MagicWand || tools_->tool == Tool::Eyedropper || tools_->tool == Tool::RedEye ||
+                         tools_->tool == Tool::Slice)) setCursor(Qt::CrossCursor);
     else if (tools_->tool == Tool::PaintBucket) setCursor(QCursor(icons::pixmap(QStringLiteral("paint-bucket"), 22, Qt::white), 3, 19));
     else if (tools_->tool == Tool::MagicWand) setCursor(QCursor(icons::pixmap(QStringLiteral("wand"), 22, Qt::white), 14, 8)); // l'étincelle
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
@@ -3990,7 +4087,7 @@ void CanvasWidget::showTail()
     tailTimer_.stop();
     dropTail();
     // La Densité, la Goutte d'eau et les autres retouches n'en montrent pas, comme dans PhotoCraft
-    if (!stroke_ || !smoother_ || mixer_ || retouch_ || art_ || heal_) return;
+    if ((!stroke_ && !mixer_) || !smoother_ || retouch_ || art_ || heal_) return;
     img::Plane* target = session_->paintTarget();
     if (!target) return;
     img::StrokeSmoother rest = *smoother_;
