@@ -93,6 +93,7 @@
 #include "panelcommands.h"
 #include "presetmanager.h"
 #include "savewebdialog.h"
+#include "scriptedfilldialog.h"
 #include "mergehdr.h"
 #include "core/hdrmerge.h"
 #include "core/exif.h"
@@ -8977,7 +8978,7 @@ void MainWindow::fillDialog()
     adapt->setObjectName(QStringLiteral("fillColorAdaptation"));
     adapt->setChecked(fillAdapt_);
     adapt->setVisible(contents->currentData().toInt() == ContentAware);
-    // Options du motif : « Motif personnalisé » (sélecteur), « Script » grisé (pas encore fait)
+    // Options du motif : « Motif personnalisé » (sélecteur) et « Script », dont OK ouvre la boîte (PhotoCraft #17428)
     img::Pattern pattern = tools_.pattern;
     if (given && given->v[0] == 'p')
         if (const img::Pattern* named = PatternLibrary::instance().find(given->text)) pattern = *named;
@@ -9001,12 +9002,19 @@ void MainWindow::fillDialog()
         patternMenu->close();
     });
     auto* script = new QCheckBox(tr("Script"));
-    script->setEnabled(false); // pas encore fait
+    script->setObjectName(QStringLiteral("fillScripted"));
+    script->setChecked(fillScripted_);
+    auto* scripts = new QComboBox;
+    scripts->setObjectName(QStringLiteral("fillScript"));
+    for (int i = 0; i < img::kPatternScripts; ++i) scripts->addItem(ScriptedFillDialog::scriptName(static_cast<img::PatternScript>(i)));
+    scripts->setCurrentIndex(fillScript_);
+    scripts->setEnabled(fillScripted_);
+    connect(script, &QCheckBox::toggled, scripts, &QWidget::setEnabled);
     auto* patternLabel = new QLabel(tr("Motif personnalisé :"));
     const auto showOptions = [&] {
         const int what = contents->currentData().toInt();
         adapt->setVisible(what == ContentAware);
-        for (QWidget* widget : std::initializer_list<QWidget*>{patternLabel, patternButton, script}) widget->setVisible(what == Pattern);
+        for (QWidget* widget : std::initializer_list<QWidget*>{patternLabel, patternButton, script, scripts}) widget->setVisible(what == Pattern);
     };
     connect(contents, &QComboBox::currentIndexChanged, &dlg, showOptions);
     auto* preserve = new QCheckBox(tr("Conserver les zones transparentes"));
@@ -9025,7 +9033,7 @@ void MainWindow::fillDialog()
     form->addRow(tr("Contenu :"), contents);
     form->addRow(QString(), adapt);
     form->addRow(patternLabel, patternButton);
-    form->addRow(QString(), script);
+    form->addRow(script, scripts);
     showOptions();
     form->addRow(new QLabel(tr("Fusion")));
     form->addRow(tr("Mode :"), mode);
@@ -9052,10 +9060,15 @@ void MainWindow::fillDialog()
     if (preserve->isEnabled()) fillPreserve_ = preserve->isChecked();
     fillAdapt_ = adapt->isChecked();
     fillCustom_ = custom;
-    if (fillContents_ == Pattern) tools_.pattern = pattern;
-    // L'étape enregistrée garde les réglages mêmes, sauf ceux que Photoshop n'a pas et un motif qui n'est pas dans la bibliothèque
+    if (fillContents_ == Pattern) {
+        tools_.pattern = pattern;
+        fillScripted_ = script->isChecked();
+        fillScript_ = scripts->currentIndex();
+    }
+    const bool scripted = fillContents_ == Pattern && fillScripted_;
+    // L'étape enregistrée garde les réglages mêmes, sauf ceux que Photoshop n'a pas, un script et un motif qui n'est pas dans la bibliothèque
     for (const auto& [code, what] : kinds) {
-        if (what != fillContents_ || (what == Pattern && !PatternLibrary::instance().find(pattern.name))) continue;
+        if (what != fillContents_ || (what == Pattern && (scripted || !PatternLibrary::instance().find(pattern.name)))) continue;
         std::string text = what == Pattern ? pattern.name : std::string();
         if (what == Custom) text = img::atn::colorText({custom.red() / 255.0f, custom.green() / 255.0f, custom.blue() / 255.0f});
         actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(chosen), double(preserve->isChecked())}, .text = std::move(text)})});
@@ -9081,6 +9094,26 @@ void MainWindow::fillDialog()
     }
     if (fillContents_ == History) {
         if (const QString why = s->fillHistory(options, tr("Remplir")); !why.isEmpty()) QMessageBox::warning(this, tr("Remplir"), why);
+        return;
+    }
+    if (scripted) {
+        img::ScriptedPattern fill{.script = static_cast<img::PatternScript>(fillScript_), .values = {}, .seed = 1, .path = {}};
+        QString why;
+        const auto refuse = [&] { QMessageBox::warning(this, tr("Remplir"), why); };
+        // Sans tracé à suivre, le refus vient avant la boîte du script
+        if (fill.script == img::PatternScript::PlaceAlongPath && !s->hasSelectedPath()) {
+            s->fillScripted(pattern, fill, options, tr("Remplir"), &why);
+            if (!why.isEmpty()) refuse();
+            return;
+        }
+        ScriptedFillDialog settings(this, fill.script, pattern, fill.usesPath() && s->hasSelectedPath());
+        if (settings.exec() != QDialog::Accepted) return;
+        fill.values = settings.values();
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool filled = s->fillScripted(pattern, fill, options, tr("Remplir"), &why);
+        QApplication::restoreOverrideCursor();
+        if (filled) settings.remember();
+        else if (!why.isEmpty()) refuse();
         return;
     }
     s->fill(toToolColor(color), options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);

@@ -85,6 +85,7 @@
 #include "core/gradientmask.h"
 #include "core/livegradient.h"
 #include "core/pattern.h"
+#include "core/scriptedpattern.h"
 #include "core/arthistory.h"
 #include "core/magnetic.h"
 #include "core/outlinedraft.h"
@@ -13896,6 +13897,170 @@ static void testGradientPresets()
         // Bandes : le noir tient jusqu'au bout du tracé, le blanc commence après
         l.pixels.readRect({701, 0, 1, 1}, px, 4);
         if (m.method == img::GradientMethod::Stripes) CHECK(px[0] == 255);
+    }
+}
+
+// Remplir › Motif › Script : les six scripts, sur les mesures des essais de PhotoCraft (fill_script_*_tests.rs)
+static void testScriptedPatterns()
+{
+    using Script = img::PatternScript;
+    // Moitié gauche rouge ; la droite bleue en haut, verte en bas
+    img::Pattern probe{"probe", 40, 30, std::vector<uint8_t>(40 * 30 * 4, 255)};
+    for (int y = 0; y < 30; ++y)
+        for (int x = 0; x < 40; ++x) {
+            uint8_t* p = &probe.rgba[static_cast<size_t>(y * 40 + x) * 4];
+            p[0] = x < 20 ? 255 : 0;
+            p[1] = x >= 20 && y >= 15 ? 255 : 0;
+            p[2] = x >= 20 && y < 15 ? 255 : 0;
+        }
+    const img::Rect canvas{0, 0, 600, 400};
+    using Values = std::map<std::string, double, std::less<>>;
+    using Lines = std::vector<img::ScriptLine>;
+    struct Result {
+        std::vector<std::array<float, 4>> px;
+        img::Rect area;
+        char at(int x, int y) const // R, B, V ; . : transparent ; ? : autre
+        {
+            const auto& q = px[static_cast<size_t>((y - area.y) * area.w + x - area.x)];
+            if (q[3] <= 0) return '.';
+            const auto near = [&q](float r, float g, float b) { return std::abs(q[0] - r) + std::abs(q[1] - g) + std::abs(q[2] - b) < 0.01f; };
+            return near(1, 0, 0) ? 'R' : near(0, 0, 1) ? 'B' : near(0, 1, 0) ? 'V' : '?';
+        }
+        std::string row(int y, int from, int to) const // les suites de couleurs, « R20 B20 »
+        {
+            std::string out;
+            for (int x = from; x < to;) {
+                const char c = at(x, y);
+                int n = 0;
+                while (x < to && at(x, y) == c) ++x, ++n;
+                out += (out.empty() ? "" : " ") + std::string(1, c) + std::to_string(n);
+            }
+            return out;
+        }
+        img::Rect bounds() const
+        {
+            img::Rect b;
+            for (int y = 0; y < area.h; ++y)
+                for (int x = 0; x < area.w; ++x)
+                    if (px[static_cast<size_t>(y * area.w + x)][3] > 0) b = b.united({area.x + x, area.y + y, 1, 1});
+            return b;
+        }
+        double coverage() const { return static_cast<double>(std::ranges::count_if(px, [](const auto& q) { return q[3] > 0; })) / static_cast<double>(px.size()); }
+    };
+    const auto lay = [&](Script script, Values values, std::optional<Lines> path = {}, uint64_t seed = 1, img::Rect area = {0, 0, 600, 400}) {
+        values.emplace("colorRandomness", 0);
+        values.emplace("brightnessRandomness", 0);
+        auto px = img::renderScripted({.script = script, .values = std::move(values), .seed = seed, .path = std::move(path)}, probe, nullptr, area, canvas, area.x + area.w / 2.0, area.y + area.h / 2.0);
+        return Result{px ? std::move(*px) : std::vector<std::array<float, 4>>{}, area};
+    };
+
+    // Remplissage de briques : une rangée sur deux décalée d'un demi-carreau
+    {
+        const Result r = lay(Script::BrickFill, {});
+        CHECK(r.row(3, 0, 80) == "R20 B20 R20 B20" && r.row(33, 0, 80) == "B20 R20 B20 R20" && r.row(63, 0, 80) == r.row(3, 0, 80) && r.at(5, 50) == 'V');
+        const Result apart = lay(Script::BrickFill, {{"spacing", 10}, {"offsetBetweenRows", 0}});
+        CHECK(apart.at(45, 3) == '.' && apart.at(55, 3) == 'R' && apart.at(5, 35) == '.');
+        CHECK(lay(Script::BrickFill, {{"patternScale", 0.5}, {"offsetBetweenRows", 0}}).at(25, 3) == 'R');
+        CHECK(lay(Script::BrickFill, {{"patternRotateAngle", 180}}).at(5, 20) == 'B');
+        CHECK(lay(Script::BrickFill, {{"patternScale", 1e9}}).px == lay(Script::BrickFill, {{"patternScale", 1.25}}).px); // ramenée dans ses bornes
+        CHECK(lay(Script::BrickFill, {{"spacing", -1e12}, {"patternRotateAngle", 45}}).coverage() == 1);
+        const Result drift = lay(Script::BrickFill, {{"colorRandomness", 0.5}, {"brightnessRandomness", 0.5}});
+        CHECK(drift.px[3 * 600 + 5] == drift.px[10 * 600 + 15] && drift.px[3 * 600 + 5] != drift.px[3 * 600 + 45]);
+    }
+    // Tissage croisé : un trou de 5 × 5 à chaque nœud de la grille de 35 pixels
+    {
+        const Result r = lay(Script::CrossWeave, {}, {}, 7);
+        for (int y = 0; y < 400; y += 35)
+            for (int x = 0; x < 595; x += 35) {
+                CHECK(r.at(x, y) == '.' && r.at(x + 5, y + 2) != '.');
+                if (y + 5 < 400) CHECK(r.at(x + 4, y + 4) == '.' && r.at(x + 2, y + 5) != '.');
+            }
+        CHECK(r.px == lay(Script::CrossWeave, {}, {}, 7).px && r.px != lay(Script::CrossWeave, {}, {}, 8).px);
+    }
+    // Placer le long du tracé
+    const auto line = [](std::vector<img::PathPoint> points) { return Lines{{std::move(points), false}}; };
+    const Lines straight = line({{50, 200}, {550, 200}});
+    {
+        const Result r = lay(Script::PlaceAlongPath, {}, straight);
+        CHECK((r.bounds() == img::Rect{30, 185, 520, 30}));
+        CHECK(r.row(190, 30, 130) == "R20 V10 R20 B10 R20 V10 R10" && r.row(210, 30, 130) == "R20 B10 R20 V10 R20 B10 R10");
+        CHECK(lay(Script::PlaceAlongPath, {{"alternatePatterns", 0}}, straight).row(190, 30, 100) == "R20 B10 R20 B10 R10");
+        const Lines down = line({{300, 50}, {300, 350}});
+        const img::Rect turned = lay(Script::PlaceAlongPath, {}, down).bounds(), upright = lay(Script::PlaceAlongPath, {{"skipSymbolRotation", 1}, {"angleFromPath", 45}}, down).bounds();
+        CHECK(turned.x == 285 && turned.w == 30 && upright.x == 280 && upright.w == 40);
+        CHECK(lay(Script::PlaceAlongPath, {{"distanceFromPath", 50}}, straight).bounds().y == 135);
+        const Lines uneven = line({{50, 200}, {565, 200}});
+        CHECK(lay(Script::PlaceAlongPath, {{"adjustSpacingToFit", 1}, {"spacing", 37}}, uneven).bounds().right() == 565 && lay(Script::PlaceAlongPath, {}, uneven).bounds().right() < 565);
+        CHECK(lay(Script::PlaceAlongPath, {{"adjustSpacingToFit", 1}, {"skipSymbolRotation", 1}}, line({{300, 50}, {300, 365}})).bounds().bottom() == 365);
+        // Un départ très loin de la zone : les carreaux y tombent comme sur un tracé qui part de son bord
+        const Result near = lay(Script::PlaceAlongPath, {}, line({{0, 200}, {600, 200}})), far = lay(Script::PlaceAlongPath, {}, line({{-6'000'000, 200}, {600, 200}}));
+        CHECK(near.row(190, 0, 600) == far.row(190, 0, 600) && near.row(210, 0, 600) == far.row(210, 0, 600));
+        // Trop de carreaux : rien plutôt qu'une partie
+        std::vector<img::PathPoint> zigzag;
+        for (int i = 0; i < 300; ++i) zigzag.push_back({i * 2.0, i % 2 ? 400.0 : 0.0});
+        CHECK(lay(Script::PlaceAlongPath, {{"patternScale", 0.1}, {"spacing", -50}}, line(zigzag)).px.empty());
+        for (const auto& odd : {std::vector<img::PathPoint>{}, {{300, 200}}, {{300, 200}, {300, 200}}, {{-1e12, 200}, {1e12, 200}}, {{1e15, 1e15}, {-1e15, -1e15}}})
+            lay(Script::PlaceAlongPath, {{"scaleProgression", 90}, {"adjustSpacingToFit", 1}}, line(odd)); // sans plantage ni boucle
+    }
+    // Remplissage aléatoire : environ les trois quarts de la zone, ou près du tracé
+    {
+        for (const uint64_t seed : {1, 2, 17}) {
+            const double c = lay(Script::RandomFill, {}, {}, seed).coverage();
+            CHECK(c > 0.6 && c < 0.85);
+        }
+        const double thin = lay(Script::RandomFill, {{"density", 0.1}}).coverage(), thick = lay(Script::RandomFill, {{"density", 10}}).coverage();
+        CHECK(thin > 0 && thin < 0.6 && thick > 0.85);
+        const img::Rect near = lay(Script::RandomFill, {{"maxDistanceFromPath", 0}}, straight).bounds();
+        CHECK(near.y >= 174 && near.bottom() <= 226 && near.x < 120 && near.right() > 480);
+        CHECK(lay(Script::RandomFill, {}, Lines{}).bounds().empty()); // un tracé sans longueur
+    }
+    // Spirale : depuis le centre de la zone de travail
+    {
+        CHECK((lay(Script::Spiral, {{"keepUpright", 1}}).bounds() == canvas && lay(Script::Spiral, {}).bounds() == canvas));
+        const Result r = lay(Script::Spiral, {{"keepUpright", 1}, {"ringSpacing", 60}, {"patternSpacing", 60}});
+        CHECK(r.row(190, 270, 330) == ".10 R20 B20 .10" && r.at(300, 184) == '.' && r.at(300, 215) == '.');
+        CHECK(r.coverage() < 0.5);
+        CHECK(lay(Script::Spiral, {{"patternScale", 0.1}, {"ringSpacing", -28}, {"patternSpacing", -28}}, {}, 1, {290, 190, 20, 20}).at(300, 200) != '.');
+    }
+    // Remplissage symétrique : 33 dispositions différentes
+    {
+        const Result r = lay(Script::SymmetryFill, {{"symmetryType", 1}});
+        CHECK((r.bounds() == img::Rect{250, 207, 100, 30}));
+        CHECK(r.at(315, 210) == 'R' && r.at(345, 210) == 'B' && r.at(345, 230) == 'V' && r.at(285, 210) == 'R' && r.at(255, 210) == 'B' && r.at(255, 230) == 'V' && r.at(300, 220) == '.');
+        const img::Rect part{0, 0, 200, 150};
+        CHECK((lay(Script::SymmetryFill, {{"symmetryType", 1}}, {}, 1, part).bounds() == img::Rect{50, 82, 100, 30}));
+        std::set<std::vector<bool>> layouts;
+        for (int kind = 1; kind <= img::kSymmetryTypes; ++kind) {
+            std::vector<bool> shown;
+            for (const auto& q : lay(Script::SymmetryFill, {{"symmetryType", kind}}, {}, 1, part).px) shown.push_back(q[3] > 0);
+            CHECK(std::ranges::count(shown, true) > 0);
+            layouts.insert(shown);
+        }
+        CHECK(layouts.size() == static_cast<size_t>(img::kSymmetryTypes));
+        const Result six = lay(Script::SymmetryFill, {});
+        int same = 0, all = 0;
+        for (int y = 60; y < 340; y += 3)
+            for (int x = 160; x < 440; x += 3, ++all) {
+                const double dx = x + 0.5 - 300, dy = y + 0.5 - 200, c = 0.5, s = std::sqrt(3.0) / 2;
+                const auto shown = [&](double u, double v) { return six.at(static_cast<int>(std::floor(300 + u)), static_cast<int>(std::floor(200 + v))) != '.'; };
+                same += shown(dx, dy) == shown(dx * c - dy * s, dx * s + dy * c);
+            }
+        CHECK(same * 100 > all * 95); // un sixième de tour
+    }
+    // Sur un calque : dans la sélection, à l'opacité demandée, et sur un masque en gris
+    {
+        const img::ScriptedPattern brick{.script = Script::BrickFill, .values = {{"colorRandomness", 0}, {"brightnessRandomness", 0}}, .seed = 1, .path = {}};
+        img::Layer l;
+        const img::Rect done = img::fillScripted(l, canvas, probe, brick, img::Mask::rect(600, 400, {0, 0, 100, 50}), {.opacity = 0.5f}, false);
+        CHECK(!done.empty() && std::abs(l.pixelAt(5, 3).a - 128) <= 1 && l.pixelAt(150, 3).a == 0 && l.pixelAt(5, 80).a == 0);
+        for (const img::ColorMode mode : {img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab, img::ColorMode::Grayscale}) {
+            img::Document doc(80, 60);
+            doc.addLayer("Calque 1");
+            img::convertDepth(doc, img::SampleType::U16, false, "Fond", "Fusion");
+            if (mode != img::ColorMode::Rgb) img::convertMode(doc, mode, false, "Fond");
+            img::fillScripted(doc.layer(0), doc.bounds(), probe, brick, {}, {}, false);
+            CHECK(doc.layer(0).pixelAt(5, 3).a == 255 && !(doc.layer(0).pixelAt(5, 3) == doc.layer(0).pixelAt(5, 33)));
+        }
     }
 }
 
@@ -34848,6 +35013,7 @@ int main()
     testReadout();
     testGradientPresets();
     testPatterns();
+    testScriptedPatterns();
     testQuickSelect();
     testGroups();
     testHistoryLimit();

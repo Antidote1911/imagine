@@ -52,6 +52,7 @@ public:
     std::array<float, 4> at(double x, double y) const;
     void sample(double x, double y, float* out) const; // toutes les couches
     std::pair<double, double> map(double x, double y) const; // du document au motif
+    void turn(double angle);                                 // un autre angle, à la même échelle
 
 private:
     void tap(double x, double y, float* out) const;

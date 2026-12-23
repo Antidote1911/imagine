@@ -3527,6 +3527,36 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o), label);
 }
 
+bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern script, const img::FillOptions& options, const QString& label, QString* why)
+{
+    img::Plane* target = paintTarget();
+    if (!target || targetLocked()) return false;
+    if (script.usesPath() && hasSelectedPath()) script.path = img::scriptLines(*pathAt(doc_.activePath));
+    if (script.script == img::PatternScript::PlaceAlongPath && !script.path) {
+        if (why) *why = tr("Aucun tracé n'est sélectionné. Sélectionnez au moins un tracé.");
+        return false;
+    }
+    img::FillOptions o = options;
+    o.fillRule = true;
+    if (grayTarget()) o.preserveTransparency = false;
+    else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    bool tooMany = false;
+    const img::Rect area = img::fillScripted(*target, doc_.bounds(), pattern, script, doc_.selection(), o, grayTarget(), &tooMany);
+    if (tooMany) {
+        if (why)
+            *why = tr("Le tracé demande plus de %L1 carreaux à cette échelle et à cet espacement : rien n'a été rempli. Prenez un motif, une échelle ou un espacement plus grands, "
+                      "ou un tracé plus court.")
+                       .arg(img::kMaxPathTiles);
+        return false;
+    }
+    return painted(area, label);
+}
+
+bool Session::hasSelectedPath() const
+{
+    return doc_.activePath == kLayerPath ? hasLayerPath() : doc_.activePath >= 0 && doc_.activePath < static_cast<int>(doc_.paths.size());
+}
+
 const img::Plane* Session::historyPaintSource(bool erase) const
 {
     if (const int k = alphaTarget(); k >= 0) {

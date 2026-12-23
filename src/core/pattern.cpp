@@ -325,8 +325,7 @@ int PatternTile::prepare(double scale, double angle)
 {
     constexpr int kMaxTaps = 8;
     inverse_ = std::isfinite(scale) && scale > 0 ? 1 / std::max(scale, 1e-6) : 1;
-    cos_ = std::cos(angle * std::numbers::pi / 180);
-    sin_ = std::sin(angle * std::numbers::pi / 180);
+    turn(angle);
     if (inverse_ <= 1 + 1e-7) return 0;
     taps_ = static_cast<int>(std::min(std::ceil(inverse_), static_cast<double>(kMaxTaps)));
     const double spacing = inverse_ / kMaxTaps;
@@ -334,6 +333,12 @@ int PatternTile::prepare(double scale, double angle)
     int k = 2;
     while (k < spacing) k *= 2;
     return k;
+}
+
+void PatternTile::turn(double angle)
+{
+    cos_ = std::cos(angle * std::numbers::pi / 180);
+    sin_ = std::sin(angle * std::numbers::pi / 180);
 }
 
 std::pair<double, double> PatternTile::map(double x, double y) const

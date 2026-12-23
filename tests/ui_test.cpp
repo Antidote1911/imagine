@@ -17202,6 +17202,103 @@ private slots:
         QCOMPARE(canvas->textLayerUnder({40.0 + width / 2.0, 190}), aligned); // entre les lettres, sur la ligne
     }
 
+    // Remplir › Motif › Script : OK ouvre la boîte du script, dont seul OK remplit (PhotoCraft #17428 à #17433)
+    void scriptedPatternFill()
+    {
+        QSettings().remove(QStringLiteral("fillScript"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(120, 90, false)->session();
+        // Remplir : Motif, Script coché, le script donné ; puis inScript dans la boîte qui suit
+        const auto fill = [&](int script, const std::function<void(QDialog*)>& inScript) {
+            QTimer::singleShot(0, &w, [&, script] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* contents = dlg->findChildren<QComboBox*>().first();
+                contents->setCurrentIndex(contents->findText(QStringLiteral("Motif")));
+                auto* on = dlg->findChild<QCheckBox*>(QStringLiteral("fillScripted"));
+                auto* list = dlg->findChild<QComboBox*>(QStringLiteral("fillScript"));
+                QVERIFY(on && list && on->isEnabled() && !list->isHidden());
+                QCOMPARE(list->count(), 6);
+                on->setChecked(false);
+                QVERIFY(!list->isEnabled());
+                on->setChecked(true);
+                QVERIFY(list->isEnabled());
+                list->setCurrentIndex(script);
+                QTimer::singleShot(0, &w, [&] {
+                    auto* next = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(next);
+                    inScript(next);
+                });
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+        };
+        const auto number = [](QDialog* dlg, const char* name) { return dlg->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const auto preset = [](QDialog* dlg) { return dlg->findChild<QComboBox*>(QStringLiteral("scriptPreset")); };
+        const int before = s->history().index();
+        const auto painted = [&](int x, int y) { return s->doc().layer(0).pixelAt(x, y).a; };
+
+        fill(0, [&](QDialog* dlg) { // Annuler ne remplit rien
+            QCOMPARE(dlg->windowTitle(), QStringLiteral("Remplissage de briques"));
+            QCOMPARE(number(dlg, "offsetBetweenRows")->value(), 50.0);
+            QCOMPARE(preset(dlg)->currentText(), QStringLiteral("Par défaut"));
+            QVERIFY(!dlg->findChild<QLabel*>(QStringLiteral("scriptPreview"))->pixmap().isNull());
+            dlg->reject();
+        });
+        QCOMPARE(s->history().index(), before);
+        fill(0, [&](QDialog* dlg) {
+            number(dlg, "spacing")->setValue(6);
+            QCOMPARE(preset(dlg)->currentText(), QStringLiteral("Personnalisé"));
+            preset(dlg)->setCurrentIndex(0); // Par défaut remet les valeurs d'usine
+            emit preset(dlg)->activated(0);
+            QCOMPARE(number(dlg, "spacing")->value(), 0.0);
+            QCOMPARE(preset(dlg)->currentText(), QStringLiteral("Par défaut"));
+            number(dlg, "spacing")->setValue(6);
+            dlg->accept();
+        });
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(painted(3, 3) == 255 && painted(18, 3) == 0); // damier de 16 pixels, espacé de 6
+        fill(0, [&](QDialog* dlg) { // les valeurs sont retenues ; Réinitialiser remet celles d'ouverture
+            QCOMPARE(number(dlg, "spacing")->value(), 6.0);
+            number(dlg, "spacing")->setValue(20);
+            dlg->findChild<QPushButton*>(QStringLiteral("scriptReset"))->click();
+            QCOMPARE(number(dlg, "spacing")->value(), 6.0);
+            QVERIFY(dlg->isVisible());
+            dlg->reject();
+        });
+
+        // Placer le long du tracé : refusé sans tracé, sans ouvrir la boîte du script
+        QString said;
+        fill(2, [&](QDialog* dlg) {
+            said = qobject_cast<QMessageBox*>(dlg) ? static_cast<QMessageBox*>(dlg)->text() : QString();
+            dlg->accept();
+        });
+        QVERIFY2(said.contains(QStringLiteral("tracé")), qPrintable(said));
+        QCOMPARE(s->history().index(), before + 1);
+        fill(3, [&](QDialog* dlg) { // sans tracé, la distance ne sert pas
+            QVERIFY(!number(dlg, "maxDistanceFromPath")->isEnabled());
+            dlg->reject();
+        });
+        s->addLayer();
+        s->newPath(QStringLiteral("Ligne"));
+        s->pathAt(s->activePath())->subpaths = {img::Subpath{.closed = false, .knots = {img::Knot::corner(20, 45), img::Knot::corner(100, 45)}}};
+        s->pathEdited(QStringLiteral("Tracé"));
+        fill(2, [&](QDialog* dlg) {
+            auto* fit = dlg->findChild<QCheckBox*>(QStringLiteral("adjustSpacingToFit"));
+            fit->setChecked(true); // grise l'espacement
+            QVERIFY(!number(dlg, "spacing")->isEnabled());
+            fit->setChecked(false);
+            QVERIFY(number(dlg, "spacing")->isEnabled());
+            dlg->accept();
+        });
+        const auto px = [&](int x, int y) { return s->doc().activeLayer()->pixelAt(x, y).a; };
+        QVERIFY(px(50, 45) == 255 && px(50, 30) == 0 && px(50, 60) == 0);
+        QSettings().remove(QStringLiteral("fillScript"));
+        s->setUnsaved(false);
+    }
+
     // Une famille installée sans le style du texte : une police manquante comme une autre (PhotoCraft #10142)
     void missingFontFace()
     {

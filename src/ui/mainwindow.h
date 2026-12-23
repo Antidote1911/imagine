@@ -894,6 +894,8 @@ private:
     int untitledCounter_ = 0;
     int panoramaCounter_ = 0;
     // Derniers réglages de la boîte Remplir
+    int fillScript_ = 0;        // script du motif, le dernier choisi
+    bool fillScripted_ = false; // « Script » coché
     int fillContents_ = 0, fillOpacity_ = 100;
     img::BlendMode fillMode_ = img::BlendMode::Normal;
     bool fillPreserve_ = false;

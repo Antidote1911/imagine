@@ -28,6 +28,7 @@
 #include "core/trap.h"
 #include "core/colorrange.h"
 #include "core/pattern.h"
+#include "core/scriptedpattern.h"
 #include "core/transform.h"
 #include "core/movepixels.h"
 #include "core/heal.h"
@@ -673,6 +674,9 @@ public:
     // Remplissages du calque actif, limités à la sélection. false : rien n'a changé.
     // pattern : remplit avec ce motif au lieu de la couleur
     bool fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern = nullptr);
+    // Remplir › Motif › Script. Le tracé sélectionné sert aux scripts qui en suivent un ; why : la raison d'un refus
+    bool fillScripted(const img::Pattern& pattern, img::ScriptedPattern script, const img::FillOptions& options, const QString& label, QString* why = nullptr);
+    bool hasSelectedPath() const;
 
     // Panneau Tracés et outils Plume. Le tracé choisi n'entre pas dans l'historique ; les modifications, si.
     const std::vector<img::NamedPath>& paths() const { return doc_.paths; }

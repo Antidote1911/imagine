@@ -216,6 +216,7 @@ add_library(imagine_core STATIC
     src/core/gradientpresets.h src/core/gradientpresets.cpp src/core/gradientbake.h src/core/gradientbake.cpp
     src/core/gradientmask.h src/core/gradientmask.cpp
     src/core/pattern.h    src/core/pattern.cpp
+    src/core/scriptedpattern.h    src/core/scriptedpattern.cpp
     src/core/maxflow.h    src/core/maxflow.cpp
     src/core/quickselect.h src/core/quickselect.cpp
     src/core/refineedge.h src/core/refineedge.cpp
@@ -364,6 +365,7 @@ add_library(imagine_ui STATIC
     src/ui/liquifydialog.h src/ui/liquifydialog.cpp
     src/ui/selectmaskdialog.h src/ui/selectmaskdialog.cpp src/ui/focusareadialog.cpp
     src/ui/contentawarefilldialog.h src/ui/contentawarefilldialog.cpp
+    src/ui/scriptedfilldialog.h src/ui/scriptedfilldialog.cpp
     src/ui/matchfontdialog.h src/ui/matchfontdialog.cpp
     src/ui/variablesdialogs.h src/ui/variablesdialogs.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp
