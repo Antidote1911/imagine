@@ -405,6 +405,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
 - Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif
+- Dans le panneau Calques, **Créer un groupe** range les calques choisis dans le groupe. Ctrl + clic crée un groupe vide
+  sous le calque actif, Alt + clic ouvre la boîte de dialogue.
 - Outil Déplacement : un appui sur le nom d'un plan de travail le sélectionne et passe à l'outil Plan de travail
 - Outil Déplacement : un rectangle tiré dans le vide choisit les calques qu'il touche ; Ctrl le prend un instant depuis les
   autres outils ; les limites du calque s'affichent au survol
@@ -772,6 +774,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Préférences › Curseurs : choisissez le curseur des outils de peinture (Standard, Précis, Pointe normale, Pointe pleine
   taille), l’épaisseur du contour, la croix au centre de la pointe, et ce qui reste visible pendant le trait. Réglez à part
   le curseur des autres outils et la couleur de l’aperçu de la forme. **Verr. maj** échange le curseur précis et la pointe.
+  Les autres outils montrent leur propre pointeur, ou une croix ouverte en Précis.
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
 - Ouvrez le sélecteur de formes dans la barre d’options ou par clic droit dans l’image. Recherchez une forme ou un dossier.
@@ -821,6 +824,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le Pinceau mélangeur suit les pointes, la Dynamique de forme, la Diffusion, la Texture à chaque pointe, le Transfert et la
   Pose de Paramètres de forme. Transfert ajoute les variations de l’humidité et du mélange.
   Avec le lissage, la fin du trait se voit pendant le geste.
+  Au-delà de 1 024 px, le trait apparaît au relâchement.
 - Le Pinceau mélangeur (`B`) ramasse et mêle les couleurs du calque. Avec `Alt` + clic, prélevez l'image sous
   la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme

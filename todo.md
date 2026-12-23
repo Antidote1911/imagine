@@ -5990,7 +5990,7 @@ la 0.37.0.
 - Filtre Sélectionné : liste les calques créés pendant qu’il agit, et la ligne revient quand on annule une suppression
   (#27799, #27800). Sélection › Tous les calques ne prend que les calques listés (#27747).
 - Barre des tâches contextuelle, calque d’image : Plus de propriétés en premier dans le menu ⋯ (#16947).
-- Écart qui reste : sur l’étiquette d’un plan, le curseur reste celui du déplacement. Les autres sont portés en série 193.
+- Les écarts qui restaient sont portés en séries 193 et 196.
 - Non essayés : Alt + glisser d’une étiquette de plan, Tous les calques rejoué par une action, Remplir avec motif ou
   historique hors RVB, filtre Sélectionné dans un cadre. Rien vérifié à l’écran.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire passée avec la série 192.
@@ -6033,8 +6033,7 @@ la 0.37.0.
   `Session::commit` annonce maintenant ce changement. Liste des méthodes d’interpolation élargie : « Bicubique
   automatique » était coupé.
 - Écarts qui restent : longueurs de Boucle serrée longue et Boucle lâche longue estimées, PhotoCraft n’a pas ces styles ;
-  tenue de l’appui (#12625, #18332) ; Calque › Nouveau, conditions hors du mode (#17306, #14709, #18190, #17327) ; le
-  bouton Groupe crée un groupe vide au lieu d’associer les calques choisis.
+  tenue de l’appui (#12625, #18332).
 - Non essayés : stylet réel, refus du cadenas et du double-clic de l’Arrière-plan, « Nouveau calque » rejoué par une
   action dans ces modes. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent. Vérification mémoire faite avec la série 194.
@@ -6044,8 +6043,7 @@ la 0.37.0.
 - Préférences › Curseurs complète, Pinceau mélangeur et Pinceau de réglage : voir les lignes cochées de « Écarts qui restent ».
 - Traits sans horodatage (Pinceau mélangeur, Tampon de motif) : la fin provisoire ne disparaît plus après 40 ms de
   pointeur immobile.
-- Non essayés : suivi de la souris sur un vrai écran, forte densité, grandes pointes du Pinceau mélangeur (PhotoCraft
-  reporte l’aperçu au relâchement au-delà de 1 024 px, Imagine peint toujours pendant le geste ; coût non mesuré).
+- Non essayés : suivi de la souris sur un vrai écran, forte densité.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (739 essais). Vérification mémoire de tout le
   code, séries 193 et 194 comprises : ni erreur ASan, ni comportement indéfini (UBSan), qui font maintenant échouer le passage.
 
@@ -6069,6 +6067,27 @@ la 0.37.0.
 - Non essayé : l’application lancée à la main. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (742 essais) ; une réduction vue à l’écran. Vérification
   mémoire à faire.
+
+**Série 196.** Curseurs des autres outils, bouton Groupe, vitesse du Pinceau mélangeur, champs de nombre.
+
+- Outils sans pointe : le curseur de PhotoCraft en Standard, sa croix ouverte en Précis ; flèche pendant le
+  redimensionnement de la forme (#25363), « Choisir un objet » (#17619), cible Alt du Pinceau mélangeur. L’outil
+  Déplacement prend son curseur, une flèche avec une croix à quatre branches, aussi sur l’étiquette d’un plan de travail.
+- Calque › Nouveau : conditions selon les calques choisis (#17306, #14709, #18190, #17327).
+- Bouton Groupe du panneau Calques : plusieurs calques choisis, ou Maj, sont associés ; Ctrl crée un groupe vide au-dessous,
+  Alt ouvre la boîte.
+- Pinceau mélangeur : au-delà de 1 024 px, le trait se peint au relâchement, comme dans PhotoCraft. Un tampon est maintenant
+  calculé sur plusieurs cœurs,
+  à un niveau près : en 8 bits, 10 → 2 ms à 500 px, 44 → 6 ms à 1 024 px, 228 → 30 ms à 2 500 px ; en 16 bits, 20 → 7,
+  85 → 19 et 413 → 61 ms (32 fils, machine calme).
+- Barre d’options : largeur et hauteur des sélections et des tranches, échelle du motif, trop étroites pour leurs plus
+  grandes valeurs. L’essai `shownValuesFit` parcourt la barre de chaque outil et chaque panneau.
+- Écarts qui restent : signes +, − et × des lassos et signes des plumes, flèche du Pot de peinture (#12539), pointes de
+  flèche de Déplacement pendant un glisser (#18160) ; Image d’après un seul plan de travail grisé ; Alt + clic du Pinceau
+  mélangeur prélève encore au-delà de 1 024 px. Une action rejoue Ctrl + clic sur Groupe au-dessus, pas au-dessous.
+  « Supprimer un groupe et son contenu » perd ce choix dans un fichier `.atn`.
+- Non essayés : vrai écran, forte densité, stylet. `craft-libs` lu à une révision plus ancienne que celle de PhotoCraft.
+- Contrôle : à faire.
 
 ### PSD et PSB, ce qui reste
 
@@ -6261,9 +6280,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [x] Préférences › Curseurs : page complète de PhotoCraft (Curseurs de peinture, Contour de la pointe, croix dans la
       pointe, seulement la croix ou pas de curseur pendant la peinture, Autres curseurs, couleur de l’aperçu de la forme),
       Verr. maj, limite des petites pointes (#25432). Essais `paintingCursors`, `cursorPreferences`.
-- [ ] Préférences › Curseurs : libellés français à vérifier dans Photoshop. Pas portés : croix ouverte de PhotoCraft,
-      cellule du Crayon calée sur les pixels, flèche du redimensionnement (#25363), curseur « Choisir un objet », cible Alt
-      du Pinceau mélangeur, « Autres curseurs » pour les outils déjà en croix. Verr. maj non essayé sur un vrai clavier.
+- [ ] Préférences › Curseurs : libellés français à vérifier dans Photoshop. Pas portée : la cellule du
+      Crayon et du Carré de la Gomme calée sur les pixels (elle ferait perdre le curseur du système). Verr. maj non essayé sur un vrai clavier.
       Règle #25432 déduite des essais de PhotoCraft (craft-libs 344c16f non lu).
 - [x] Pinceau de réglage : effets grisés selon le mode et la profondeur de l’image, choix indisponible gardé avec alerte
       (#25443), refus en couleurs indexées. Essai `adjustmentBrushModes`. Texte français des alertes à vérifier.

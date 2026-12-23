@@ -361,6 +361,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
 - Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one
+- In the Layers panel, **Create New Group** puts the selected layers in the group. Ctrl + click creates an empty group
+  below the active layer, Alt + click opens the dialog.
 - Move tool: a press on an artboard's name selects the board and switches to the Artboard tool
 - Move tool: a box dragged from an empty area selects the layers it touches; Ctrl borrows the tool from the others; layer
   bounds are shown on hover
@@ -705,6 +707,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Preferences › Cursors: choose the painting cursor (Standard, Precise, Normal Brush Tip, Full Size Brush Tip), the
   outline weight, the crosshair in the brush tip and what stays visible during a stroke. Set the cursor of other tools
   and the brush preview color separately. **Caps Lock** swaps the precise cursor and the brush tip.
+  Other tools show their own pointer, or an open crosshair when set to Precise.
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.
@@ -751,6 +754,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Mixer Brush follows the tips, Shape Dynamics, Scattering, Texture Each Tip, Transfer and Brush Pose of Brush Settings.
   Transfer adds wetness and mix jitter.
   With smoothing, the end of the stroke shows during the gesture.
+  Above 1024 px, the stroke appears when you release the button.
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
   brush tip. The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
