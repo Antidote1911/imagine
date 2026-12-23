@@ -630,7 +630,8 @@ void ColorPanel::rebuild()
         s->setObjectName(QStringLiteral("colorChannel%1").arg(i));
         s->setRange(c.min, c.max);
         s->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        s->setFixedWidth(42);
+        s->ensurePolished();
+        s->setFixedWidth(s->sizeHint().width()); // la plus longue valeur tient en entier, quels que soient la police et le thème
         s->setKeyboardTracking(false);
         spins_.push_back(s);
         return s;
@@ -660,7 +661,6 @@ void ColorPanel::rebuild()
         row->addStretch();
         for (int i = 0; i < 3; ++i) {
             auto* s = spin(i, kRgbRows[i]);
-            s->setFixedWidth(34);
             s->setToolTip(label(kRgbRows[i]));
             connect(s, &QSpinBox::valueChanged, this, [this] {
                 if (!syncing_) setColor(QColor(spins_[0]->value(), spins_[1]->value(), spins_[2]->value()));

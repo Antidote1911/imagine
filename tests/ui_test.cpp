@@ -22956,6 +22956,34 @@ private slots:
         QVERIFY(!small->doc().countGroups[0].color.light);
     }
 
+    // Panneau Couleur : les bornes de chaque curseur se lisent en entier, dans toutes les vues (« 255 » était coupé à « 2 »)
+    void colorPanelFieldsFit()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* panel = w.findChild<ColorPanel*>();
+        QVERIFY(panel);
+        int seen = 0;
+        for (int m = 0; m < ColorPanel::ModeCount; ++m) {
+            panel->setMode(m);
+            QApplication::processEvents();
+            for (auto* s : panel->findChild<QWidget*>(QStringLiteral("colorBody"))->findChildren<QSpinBox*>()) {
+                auto* edit = s->findChild<QLineEdit*>();
+                QVERIFY(edit);
+                QStyleOptionFrame option;
+                option.initFrom(edit);
+                // QLineEdit garde 2 pixels de chaque côté du texte
+                const int room = edit->style()->subElementRect(QStyle::SE_LineEditContents, &option, edit).width() - 4;
+                for (const int v : {s->minimum(), s->maximum()})
+                    QVERIFY2(edit->fontMetrics().horizontalAdvance(QString::number(v)) <= room, qPrintable(QStringLiteral("vue %1, %2 : %3").arg(m).arg(v).arg(room)));
+                ++seen;
+            }
+        }
+        QVERIFY(seen > 10);
+    }
+
     // Panneau Couleur : vues, curseurs par modèle, rampe, alertes, carré modifié
     void colorPanelModes()
     {

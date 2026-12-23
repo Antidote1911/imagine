@@ -6065,6 +6065,7 @@ la 0.37.0.
   donne Au plus proche) ; barre d’options propre aux objets dynamiques (#17883, #25394) ; L et H de Propriétés hors
   transformation agissent sur les calques entiers ; sélection rééchantillonnée en Au plus proche avec cette méthode
   (Bilinéaire dans PhotoCraft).
+- Panneau Couleur : les champs R, V et B, trop étroits, montraient « 2 » au lieu de « 255 ». Essai `colorPanelFieldsFit`.
 - Non essayé : l’application lancée à la main. `craft-libs` non lu.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (742 essais) ; une réduction vue à l’écran. Vérification
   mémoire à faire.
