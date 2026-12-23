@@ -10355,7 +10355,6 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
     if (kind == QLatin1String("type")) {
         auto* t = new TypeTaskBar(&tools_, dynamicText_, c);
         connect(t, &TypeTaskBar::familyHovered, this, &MainWindow::previewTextFamily);
-        connect(t, &TypeTaskBar::warpRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
         connect(t, &TypeTaskBar::propertiesRequested, this, &MainWindow::showProperties);
         connect(t, &TypeTaskBar::changed, this, [this] {
             optionsBar_->refresh();
@@ -10870,12 +10869,18 @@ void MainWindow::updateTaskBar()
             if (sl->fill) build += QStringLiteral(" f%1 %2 %3 %4").arg(int(sl->fill->kind)).arg(sl->fill->color[0]).arg(sl->fill->color[1]).arg(sl->fill->color[2]);
             if (sl->stroke)
                 build += QStringLiteral(" s%1 %2 %3 %4 %5").arg(sl->stroke->color[0]).arg(sl->stroke->color[1]).arg(sl->stroke->color[2]).arg(sl->stroke->width).arg(sl->stroke->dashes.size());
-        } else if (ToolState::typeTool(tools_.tool) && c->isEditingText()) {
-            if (!c->textEditRect().isEmpty()) {
+        } else if (const int typed = c->isEditingText() ? c->textEditContext().second
+                                     : d.selectedLayers().size() == 1 && d.activeLayer() && d.activeLayer()->text && !ToolState::typeMaskTool(tools_.tool) ? d.active()
+                                                                                                                                                         : -2;
+                   c->isEditingText() || typed >= 0) {
+            // Le texte en saisie, ou un calque de texte choisi seul avec tout autre outil que Recadrage : sous le texte, alignée
+            // sur son bord gauche, à la même place dans les deux cas (PhotoCraft)
+            const QRectF frame = c->isEditingText() ? c->textEditRect() : c->textLayerRect(typed);
+            if (!frame.isEmpty() && (!c->isEditingText() || ToolState::typeTool(tools_.tool))) {
                 kind = QStringLiteral("type");
-                anchor = c->textEditRect();
-                const auto [layer, index] = c->textEditContext();
-                context = QStringLiteral("type %1 %2").arg(quintptr(layer)).arg(index);
+                anchor = c->viewRotation().mapRect(frame);
+                context = QStringLiteral("type %1 %2").arg(quintptr(s)).arg(typed >= 0 && typed < d.layerCount() ? qlonglong(d.layer(typed).uid) : typed);
+                align = ContextTaskBar::Align::Start;
             }
         } else if (const img::Layer* fl = d.activeLayer(); fl && fl->frame && fl->vmask && fl->vmask->path.controlBounds() && d.selectedLayers().size() == 1 &&
                                                            (fl->depth == 0 && frameIsRectangle(fl->vmask->path) ? tools_.tool != Tool::Crop && !d.hasSelection()
@@ -10933,7 +10938,7 @@ void MainWindow::updateTaskBar()
         taskBarKind_ = kind;
         taskBar_->setProperty("build", build);
     }
-    if (TypeTaskBar* t = typeTaskBar()) t->refresh();
+    if (TypeTaskBar* t = typeTaskBar()) t->refresh(c->editingTextMask());
     if (auto* g = qobject_cast<GradientTaskBar*>(taskBar_.data())) {
         g->refresh();
         anchor = g->anchor();

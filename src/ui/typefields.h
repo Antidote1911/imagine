@@ -28,9 +28,11 @@ struct Units {
     void choices(QComboBox* box, int first, double maximum) const;
     std::optional<double> readLength(const QComboBox* box) const;
     SizeEntry readSize(const QComboBox* box) const;
-    SizeEntry outOfRange(double points = 0) const; // la borne la plus proche et son alerte
+    SizeEntry outOfRange(double points = 0, double low = 0.01, double high = 1296) const; // la borne la plus proche et son alerte
     bool operator==(const Units&) const = default;
 };
+
+QString rangeWarning(const QString& low, const QString& high); // « Une valeur comprise entre… »
 
 // Le survol ne valide rien. Une famille vide met fin à l'aperçu.
 void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview);

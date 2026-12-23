@@ -184,6 +184,8 @@ public:
     void takeTextEdit(); // reprend la saisie commencée dans une autre vue du même document
     QString infoHint() const; // aide de l'outil actif dans le panneau Informations
     QRectF textEditRect() const;  // étendue du texte en cours de saisie, dans la vue (vide sans saisie)
+    QRectF textLayerRect(int layer) const; // de même, un calque de texte qui n'est pas en saisie
+    bool editingTextMask() const { return text_ && text_->mask; }
     std::pair<const void*, int> textEditContext() const; // le calque de texte saisi : un changement replace la barre des tâches
     void newParagraph(const QRectF& box) { newText(box); }
     void pasteText(const QString& s) { insertText(s); } // Texte › Coller le texte Lorem Ipsum
@@ -566,6 +568,11 @@ private:
         std::optional<TypeGuides> guides;
     };
     mutable std::unordered_map<uint64_t, TypeFrame> typeFrames_;
+    mutable struct {
+        uint64_t layer = 0;
+        std::shared_ptr<const img::TextContent> text;
+        QRectF rect;
+    } textRect_; // cadre du dernier calque de texte mesuré, en pixels du document
     const TypeGuides* typeGuidesOf(const img::Layer& l) const;
     std::optional<TypeGuides> moveType_; // le texte de point que le glisser déplace seul, à l'appui
     // Où un calque aimante : at, et l'étendue lo à hi de son repère commenté
@@ -890,6 +897,7 @@ private:
         bool moved = false;
     } textFrame_;
     QRectF textFrameRect() const; // espace du texte
+    static QRectF textFrame(const img::TextContent& t, const TextLayoutInfo& info);
     int textFramePartAt(QPointF pos) const; // −1 : hors du cadre et de sa zone de rotation
     bool textFramePress(QPointF pos, bool whole);
     void textFrameMove(QPointF pos, Qt::KeyboardModifiers mods);

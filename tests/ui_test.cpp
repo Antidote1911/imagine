@@ -40980,7 +40980,7 @@ private slots:
         w.setTool(Tool::Type);
         w.tools().text.size = 40;
         QVERIFY(!w.typeTaskBar() || !w.typeTaskBar()->isVisible()); // pas de saisie : pas de barre
-        // Saisie : la barre flotte sous le texte, centrée, dans la vue
+        // Saisie : la barre flotte sous le texte, alignée sur son bord gauche, dans la vue
         click(60, 80);
         QTest::keyClicks(canvas, QStringLiteral("Lorem"));
         TypeTaskBar* bar = w.typeTaskBar();
@@ -40988,7 +40988,7 @@ private slots:
         const QRectF text = canvas->textEditRect();
         QVERIFY(!text.isEmpty());
         QVERIFY(bar->geometry().top() >= text.bottom() + 8);
-        QVERIFY(std::abs(bar->geometry().center().x() - text.center().x()) <= 2);
+        QVERIFY(std::abs(bar->x() - text.left()) <= 1);
         QVERIFY(canvas->rect().contains(bar->geometry()));
         // Les réglages : corps, alignement (au texte saisi et à la barre d'options)
         auto* size = bar->findChild<QDoubleSpinBox*>(QStringLiteral("typeTaskBarSize"));
@@ -41035,11 +41035,11 @@ private slots:
                 break;
             }
         // La barre suit le texte qui s'allonge
-        bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign0"))->click(); // à gauche : le texte s'allonge vers la droite
-        const int before = bar->geometry().center().x();
-        QTest::keyClicks(canvas, QStringLiteral(" ipsum dolor"));
-        QTRY_VERIFY(bar->geometry().center().x() > before);
-        QVERIFY(std::abs(bar->geometry().center().x() - canvas->textEditRect().center().x()) <= 2);
+        bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign2"))->click(); // à droite : le texte s'allonge vers la gauche
+        const int before = bar->x();
+        QTest::keyClicks(canvas, QStringLiteral(" ipsum"));
+        QTRY_VERIFY(bar->x() < before);
+        QVERIFY(std::abs(bar->x() - canvas->textEditRect().left()) <= 1);
         // Menu ⋯ : Masquer la barre décoche Fenêtre › Barre des tâches contextuelle ; la recocher la remontre
         auto* menu = bar->findChild<QMenu*>(QStringLiteral("typeTaskBarMenu"));
         QVERIFY(menu);
@@ -41062,13 +41062,11 @@ private slots:
         QVERIFY(bar->isVisible());
         // Déplacée par la poignée : elle garde son décalage et suit le texte pendant la saisie, replacée pour un autre texte
         bar->dragTo(QPoint(20, 20));
-        const int dragged = bar->pos().x();
         QTest::keyClicks(canvas, QStringLiteral(" sit"));
         QVERIFY(bar->moved());
         QCOMPARE(bar->pos().y(), 20);
-        QVERIFY(bar->pos().x() > dragged); // le texte s'allonge vers la droite, la barre centrée le suit
         canvas->commitText();
-        QVERIFY(!bar->isVisible());
+        QVERIFY(bar->isVisible() && bar->moved()); // le calque reste choisi : la même barre, au même endroit
         click(60, 170);
         QVERIFY(canvas->isEditingText() && bar->isVisible());
         QVERIFY(!bar->moved() && bar->pos() != QPoint(20, 20));
@@ -41090,20 +41088,120 @@ private slots:
             QTest::qWait(100);
             w.grab().save(shots + QStringLiteral("/barre-texte.png"));
         }
-        // Créer un texte déformé ouvre sa boîte
-        bool warpOpened = false;
-        QTimer::singleShot(0, [&] {
-            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                warpOpened = true;
-                dlg->reject();
-            }
-        });
-        bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarWarp"))->click();
-        QVERIFY(warpOpened);
-        // Un autre outil : plus de barre
         if (canvas->isEditingText()) canvas->cancelText();
-        w.setTool(Tool::Brush);
-        QVERIFY(w.taskBarKind() != QStringLiteral("type"));
+        QSettings().remove(QStringLiteral("taskBar"));
+        s->markSaved({});
+    }
+
+    // Barre du texte d'un calque choisi seul, sans saisie, et Plus d'options de texte (PhotoCraft)
+    void typeLayerTaskBar()
+    {
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::TextContent t;
+        t.text = "Lorem";
+        t.size = 32;
+        t.m = {1, 0, 0, 1, 100, 100};
+        const int at = s->newTextLayer(t);
+        s->commit(QStringLiteral("Texte"));
+        w.setTool(Tool::Move);
+        const auto shown = [&] { return w.taskBarKind() == QStringLiteral("type") && w.typeTaskBar() && w.typeTaskBar()->isVisible(); };
+        // Le calque choisi seul, sans saisie : sous lui, alignée sur son bord gauche
+        QTRY_VERIFY(shown());
+        TypeTaskBar* bar = w.typeTaskBar();
+        const QRectF frame = canvas->textLayerRect(at);
+        QVERIFY(bar->y() >= frame.bottom() + 8 && bar->y() < frame.bottom() + 40 && std::abs(bar->x() - frame.left()) <= 1);
+        const QPoint place = bar->pos();
+        // En saisie : la même barre, à la même place
+        w.setTool(Tool::Type);
+        const QPoint inside = canvas->fromDoc({120, 92}).toPoint();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, inside);
+        QVERIFY(canvas->isEditingText() && shown() && w.typeTaskBar() == bar && bar->pos() == place);
+        QVERIFY(canvas->textEditRect().toAlignedRect() == frame.toAlignedRect());
+        canvas->commitText();
+        w.setTool(Tool::Move);
+        QVERIFY(shown());
+        // Une sélection ne la remplace pas ; Recadrage, deux calques choisis ou la bascule décochée, si
+        s->selectMask(img::Mask::rect(400, 300, {10, 10, 50, 50}), QStringLiteral("Rectangle"));
+        QTRY_VERIFY(shown());
+        s->deselect();
+        w.setTool(Tool::Crop);
+        QVERIFY(!shown());
+        w.setTool(Tool::Move);
+        QTRY_VERIFY(shown());
+        s->setLayerSelection({0, at}, at);
+        QTRY_VERIFY(!shown());
+        s->setLayerSelection({at}, at);
+        QTRY_VERIFY(shown());
+        bar = w.typeTaskBar();
+        // Le corps, puis Plus d'options de texte : chacun un état d'historique
+        const auto text = [&] { return *s->doc().layer(at).text; };
+        const auto states = [&] { return s->history().count(); };
+        auto before = states();
+        bar->findChild<QDoubleSpinBox*>(QStringLiteral("typeTaskBarSize"))->setValue(40);
+        QCOMPARE(text().size, 40.f);
+        QCOMPARE(states(), before + 1);
+        auto* options = bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarOptions"));
+        QVERIFY(options && options->menu() && !bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarWarp")));
+        for (const auto& [name, bit] : {std::pair{"typeTaskBarBold", img::CharStyle::FauxBold}, {"typeTaskBarItalic", img::CharStyle::FauxItalic},
+                                        {"typeTaskBarUnderline", img::CharStyle::Underline}}) {
+            auto* b = options->menu()->findChild<QToolButton*>(QLatin1String(name));
+            QVERIFY(b && !b->isChecked());
+            before = states();
+            b->click();
+            QVERIFY((text().styles & bit) && b->isChecked());
+            QCOMPARE(states(), before + 1);
+        }
+        auto* leading = options->menu()->findChild<QDoubleSpinBox*>(QStringLiteral("typeTaskBarLeading"));
+        auto* tracking = options->menu()->findChild<QDoubleSpinBox*>(QStringLiteral("typeTaskBarTracking"));
+        QVERIFY(leading && tracking);
+        QCOMPARE(leading->text(), QStringLiteral("(Auto)"));
+        const auto type = [&](QDoubleSpinBox* box, const char* value) {
+            int alerts = 0;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, this, [&] {
+                if (auto* alert = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    ++alerts;
+                    alert->accept();
+                }
+            });
+            timer.start(20);
+            options->menu()->popup(bar->mapToGlobal(QPoint(0, bar->height())));
+            box->setFocus();
+            box->selectAll();
+            QTest::keyClicks(box, QLatin1String(value));
+            QTest::keyClick(box, Qt::Key_Return);
+            QTest::qWait(60);
+            options->menu()->close();
+            return alerts;
+        };
+        QCOMPARE(type(leading, "48"), 0);
+        QCOMPARE(text().leading, 48.f);
+        QCOMPARE(type(leading, "0"), 1);
+        QCOMPARE(text().leading, 0.01f);
+        QCOMPARE(type(leading, "a"), 0);
+        QCOMPARE(text().leading, 0.f);
+        QCOMPARE(leading->text(), QStringLiteral("(Auto)"));
+        QCOMPARE(type(tracking, "200"), 0);
+        QCOMPARE(text().tracking, 200);
+        QCOMPARE(type(tracking, "20000"), 1);
+        QCOMPARE(text().tracking, 10000);
+        QCOMPARE(QString::fromStdString(text().text), QStringLiteral("Lorem"));
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
+            options->menu()->popup(bar->mapToGlobal(QPoint(0, bar->height())));
+            QTest::qWait(100);
+            options->menu()->grab().save(shots + QStringLiteral("/options-texte.png"));
+            options->menu()->close();
+            bar->grab().save(shots + QStringLiteral("/barre-calque-texte.png"));
+        }
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
+        QVERIFY(!bar->isVisible());
         QSettings().remove(QStringLiteral("taskBar"));
         s->markSaved({});
     }

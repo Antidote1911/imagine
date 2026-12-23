@@ -29530,10 +29530,6 @@ Do you want to continue?</translation>
         <translation>Color Picker (Text Color)</translation>
     </message>
     <message>
-        <source>Créer un texte déformé</source>
-        <translation>Create warped text</translation>
-    </message>
-    <message>
         <source>Aligner le texte en haut</source>
         <translation>Top align text</translation>
     </message>
@@ -29556,6 +29552,34 @@ Do you want to continue?</translation>
     <message>
         <source>Plus de propriétés</source>
         <translation>More Properties</translation>
+    </message>
+    <message>
+        <source>Plus d&apos;options de texte</source>
+        <translation>More text options</translation>
+    </message>
+    <message>
+        <source>Interligne :</source>
+        <translation>Leading:</translation>
+    </message>
+    <message>
+        <source>Approche :</source>
+        <translation>Tracking:</translation>
+    </message>
+    <message>
+        <source>Faux gras</source>
+        <translation>Faux Bold</translation>
+    </message>
+    <message>
+        <source>Faux italique</source>
+        <translation>Faux Italic</translation>
+    </message>
+    <message>
+        <source>Souligné</source>
+        <translation>Underline</translation>
+    </message>
+    <message>
+        <source>(Auto)</source>
+        <translation>(Auto)</translation>
     </message>
 </context>
 <context>

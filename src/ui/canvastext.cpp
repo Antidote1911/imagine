@@ -91,16 +91,28 @@ QTransform CanvasWidget::textToWidget() const
 
 QRectF CanvasWidget::textEditRect() const { return textToWidget().mapRect(textFrameRect()); }
 
-QRectF CanvasWidget::textFrameRect() const
+QRectF CanvasWidget::textLayerRect(int layer) const
 {
-    if (!text_ || !textLayout_) return {};
-    if (text_->t.box) return QRectF(0, 0, text_->t.boxW, text_->t.boxH);
-    if (textLayout_->onPath) return textLayout_->bounds;
+    const img::Layer& l = session_->doc().layer(layer);
+    if (!l.text) return {};
+    if (textRect_.layer != l.uid || textRect_.text != l.text) {
+        const auto info = layoutText(*l.text);
+        textRect_ = {l.uid, l.text, matrixOf(*l.text).mapRect(textFrame(*l.text, *info))};
+    }
+    return QRectF(fromDoc(textRect_.rect.topLeft()), fromDoc(textRect_.rect.bottomRight()));
+}
+
+QRectF CanvasWidget::textFrameRect() const { return text_ && textLayout_ ? textFrame(text_->t, *textLayout_) : QRectF(); }
+
+QRectF CanvasWidget::textFrame(const img::TextContent& t, const TextLayoutInfo& info)
+{
+    if (t.box) return QRectF(0, 0, t.boxW, t.boxH);
+    if (info.onPath) return info.bounds;
     // Texte de point : l'union des lignes (des colonnes en texte vertical)
     QRectF r;
-    for (const auto& l : textLayout_->lines) {
+    for (const auto& l : info.lines) {
         const double a = l.carets.empty() ? 0 : l.carets.front(), b = l.carets.empty() ? 1 : std::max(l.carets.back(), a + 1);
-        const QRectF line = textLayout_->vertical ? QRectF(l.base - std::max(l.ascent, l.descent), a, 2 * std::max(l.ascent, l.descent), b - a)
+        const QRectF line = info.vertical ? QRectF(l.base - std::max(l.ascent, l.descent), a, 2 * std::max(l.ascent, l.descent), b - a)
                                                   : QRectF(a, l.base - l.ascent, b - a, l.ascent + l.descent);
         r = r.united(line);
         if (l.marker) r = r.united(l.marker->bounds.translated(l.markerAt));

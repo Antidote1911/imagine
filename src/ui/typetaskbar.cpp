@@ -12,16 +12,19 @@
 #include <QDoubleSpinBox>
 #include <QFontDatabase>
 #include <QFontComboBox>
+#include <QFormLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QWidgetAction>
 
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -33,27 +36,44 @@ QFrame* divider() { return ContextTaskBar::divider(); }
 
 namespace {
 
-// Le corps : tout nombre se tape, 0 et les trop grands compris ; hors de 0,01 à 1 296 pt, la borne la plus proche le remplace
-class SizeSpin final : public QDoubleSpinBox {
+// Un nombre de la barre : tout nombre se tape ; hors des bornes, la plus proche le remplace. Le minimum du champ est à part :
+// des valeurs différentes ou l'interlignage automatique, le champ est alors vide ou montre un mot
+class BarSpin final : public QDoubleSpinBox {
 public:
-    explicit SizeSpin(const TypeFields::Units* units) : units_(units) {}
-    mutable bool outside = false;
+    BarSpin(double low, double high, const TypeFields::Units* units = nullptr) : low_(low), high_(high), units_(units)
+    {
+        setButtonSymbols(QAbstractSpinBox::NoButtons);
+        setKeyboardTracking(false);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
+    bool takesWords = false; // tout autre texte que des chiffres donne le minimum : (Auto)
+
+    bool outside() const { return outside_; }
+    // La borne qui a remplacé la saisie est posée : le dire, une fois
+    void warnOutside(QWidget* parent)
+    {
+        if (!std::exchange(outside_, false)) return;
+        const auto entry = units_ ? units_->outOfRange(low_, low_, high_)
+                                  : TypeFields::SizeEntry{low_, TypeFields::rangeWarning(locale().toString(low_, 'f', 0), locale().toString(high_, 'f', 0))};
+        entry.warn(parent);
+    }
 
 protected:
     QValidator::State validate(QString& text, int& pos) const override
     {
+        if (takesWords) return QValidator::Acceptable;
         const QValidator::State s = QDoubleSpinBox::validate(text, pos);
         return s != QValidator::Acceptable && typed(text) ? QValidator::Acceptable : s;
     }
     double valueFromText(const QString& text) const override
     {
         const auto v = typed(text);
-        if (!v) return QDoubleSpinBox::valueFromText(text);
-        const double points = *v / units_->scale(), kept = std::clamp(points, 0.01, 1296.0);
-        outside = kept != points;
-        return kept * units_->scale();
+        if (!v) return takesWords ? minimum() : QDoubleSpinBox::valueFromText(text);
+        const double scale = units_ ? units_->scale() : 1, value = *v / scale, kept = std::clamp(value, low_, high_);
+        outside_ = kept != value;
+        return kept * scale;
     }
-    // Entrée valide le corps et s'arrête là : laissée au parent, elle ajouterait une ligne au texte en saisie
+    // Entrée valide le nombre et s'arrête là : laissée au parent, elle ajouterait une ligne au texte en saisie
     void keyPressEvent(QKeyEvent* e) override
     {
         QDoubleSpinBox::keyPressEvent(e);
@@ -61,7 +81,9 @@ protected:
     }
 
 private:
+    double low_, high_;
     const TypeFields::Units* units_;
+    mutable bool outside_ = false;
     std::optional<double> typed(QString text) const
     {
         const QString unit = suffix().trimmed();
@@ -97,15 +119,12 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
     });
 
     // 3. Le corps, en points
-    auto* size = new SizeSpin(&tools_->textUnits);
+    auto* size = new BarSpin(0.01, 1296, &tools_->textUnits);
     size_ = size;
     size_->setObjectName(QStringLiteral("typeTaskBarSize"));
     size_->setToolTip(tr("Définir le corps de la police"));
     size_->setRange(0, 1296); // 0,01 à 1 296 dans Photoshop ; 0 : des corps différents, le champ est vide
     size_->setSpecialValueText(QStringLiteral(" "));
-    size_->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    size_->setKeyboardTracking(false);
-    size_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     l->addWidget(size_);
     connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (syncing_) return;
@@ -123,9 +142,7 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
         emit changed();
     });
     // Hors des bornes : la plus proche est posée, puis l'alerte le dit, une fois (PhotoCraft #25606)
-    connect(size_, &QDoubleSpinBox::editingFinished, this, [this, size] {
-        if (std::exchange(size->outside, false)) tools_->textUnits.outOfRange().warn(window());
-    });
+    connect(size_, &QDoubleSpinBox::editingFinished, this, [this, size] { size->warnOutside(window()); });
     l->addWidget(divider());
 
     // 4. La couleur du texte
@@ -165,11 +182,8 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
     l->addWidget(fit);
     l->addWidget(divider());
 
-    // 7. Créer un texte déformé
-    QToolButton* warp = barButton("spline", tr("Créer un texte déformé"));
-    warp->setObjectName(QStringLiteral("typeTaskBarWarp"));
-    connect(warp, &QToolButton::clicked, this, &TypeTaskBar::warpRequested);
-    l->addWidget(warp);
+    // 7. Plus d'options de texte : Interligne, Approche, Faux gras, Faux italique et Souligné
+    addTextOptions();
 
     // 8. Le menu ⋯ : Plus de propriétés d'abord, qui montre le panneau sans jamais le fermer (PhotoCraft #25606)
     auto* properties = new QAction(tr("Plus de propriétés"), this);
@@ -180,7 +194,85 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
     refresh();
 }
 
-void TypeTaskBar::refresh()
+void TypeTaskBar::addTextOptions()
+{
+    options_ = barButton("sliders-horizontal", tr("Plus d'options de texte"));
+    options_->setObjectName(QStringLiteral("typeTaskBarOptions"));
+    options_->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(options_);
+    menu->setObjectName(QStringLiteral("typeTaskBarOptionsPopup"));
+    auto* content = new QWidget;
+    auto* form = new QFormLayout(content);
+    form->setContentsMargins(10, 8, 10, 8);
+
+    auto* leading = new BarSpin(0.01, 5000, &tools_->textUnits);
+    leading->takesWords = true;
+    leading_ = leading;
+    leading_->setObjectName(QStringLiteral("typeTaskBarLeading"));
+    leading_->setMinimumWidth(90);
+    form->addRow(tr("Interligne :"), leading_);
+    auto* tracking = new BarSpin(-1000, 10000);
+    tracking_ = tracking;
+    tracking_->setObjectName(QStringLiteral("typeTaskBarTracking"));
+    tracking_->setMinimumWidth(90);
+    tracking_->setDecimals(0);
+    tracking_->setRange(-1001, 10000); // -1001 : des approches différentes, le champ est vide
+    tracking_->setSpecialValueText(QStringLiteral(" "));
+    form->addRow(tr("Approche :"), tracking_);
+    connect(leading_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+        if (syncing_) return;
+        tools_->text.leading = static_cast<float>(v / tools_->textUnits.scale()); // 0 : (Auto)
+        tools_->chooseText(img::CharPatch::Leading);
+        emit changed();
+    });
+    connect(tracking_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+        if (syncing_ || v < -1000) return;
+        tools_->text.tracking = static_cast<int>(std::lround(v));
+        tools_->chooseText(img::CharPatch::Tracking);
+        emit changed();
+    });
+    // La borne est posée : la fenêtre des options se ferme et l'alerte le dit
+    for (BarSpin* spin : {leading, tracking})
+        connect(spin, &QDoubleSpinBox::editingFinished, this, [this, spin] { if (spin->outside()) options_->menu()->close(), spin->warnOutside(window()); });
+
+    auto* row = new QHBoxLayout;
+    row->setSpacing(4);
+    const std::tuple<const char*, QString, uint8_t> toggles[3] = {{"typeTaskBarBold", tr("Faux gras"), img::CharStyle::FauxBold},
+                                                                  {"typeTaskBarItalic", tr("Faux italique"), img::CharStyle::FauxItalic},
+                                                                  {"typeTaskBarUnderline", tr("Souligné"), img::CharStyle::Underline}};
+    for (int k = 0; k < 3; ++k) {
+        const auto& [name, tip, bit] = toggles[k];
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setText(QStringLiteral("T"));
+        b->setToolTip(tip);
+        b->setAccessibleName(tip);
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        b->setFixedSize(28, 26);
+        QFont f = b->font();
+        f.setBold(k == 0);
+        f.setItalic(k == 1);
+        f.setUnderline(k == 2);
+        b->setFont(f);
+        connect(b, &QToolButton::clicked, this, [this, bit](bool on) {
+            uint8_t& styles = tools_->text.styles;
+            styles = static_cast<uint8_t>(on ? styles | bit : styles & ~bit);
+            emit changed();
+        });
+        styles_[k] = b;
+        row->addWidget(b);
+    }
+    row->addStretch();
+    form->addRow(row);
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(content);
+    menu->addAction(action);
+    options_->setMenu(menu);
+    body()->addWidget(options_);
+}
+
+void TypeTaskBar::refresh(bool mask)
 {
     const img::TextContent& t = tools_->text;
     syncing_ = true;
@@ -204,6 +296,20 @@ void TypeTaskBar::refresh()
     const QString sheet = QStringLiteral("QToolButton { background: %1; border: 1px solid #222; border-radius: 2px; }").arg(c.name());
     if (color_->styleSheet() != sheet) color_->setStyleSheet(sheet);
     color_->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes
+    color_->setEnabled(!mask); // un masque de texte fait une sélection, sans couleur (PhotoCraft)
+    // Plus d'options de texte
+    if (leading_->suffix() != units.suffix()) {
+        leading_->setDecimals(units.kind == 0 ? 2 : 4);
+        leading_->setSuffix(units.suffix());
+    }
+    leading_->setMaximum(5000 * units.scale());
+    leading_->setSpecialValueText(tools_->mixedText(img::CharPatch::Leading) ? QStringLiteral(" ") : tr("(Auto)"));
+    const double leading = tools_->mixedText(img::CharPatch::Leading) ? 0 : t.leading * units.scale();
+    if (std::abs(leading_->value() - leading) > 1e-5) leading_->setValue(leading);
+    const double tracking = tools_->mixedText(img::CharPatch::Tracking) ? -1001 : t.tracking;
+    if (tracking_->value() != tracking) tracking_->setValue(tracking);
+    constexpr uint8_t bits[3] = {img::CharStyle::FauxBold, img::CharStyle::FauxItalic, img::CharStyle::Underline};
+    for (int k = 0; k < 3; ++k) styles_[k]->setChecked(t.styles & bits[k]);
     // Texte vertical : en haut, au centre, en bas
     const bool vertical = t.vertical || tools_->tool == Tool::VerticalType || tools_->tool == Tool::VerticalTypeMask;
     const QString tips[3] = {vertical ? tr("Aligner le texte en haut") : tr("Aligner le texte à gauche"), tr("Centrer le texte"),

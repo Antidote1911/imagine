@@ -94,11 +94,14 @@ SizeEntry Units::readSize(const QComboBox* box) const
     return outOfRange(*points);
 }
 
-SizeEntry Units::outOfRange(double points) const
+SizeEntry Units::outOfRange(double points, double low, double high) const
 {
-    const QString range = QCoreApplication::translate(
-        "TypeFields", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.");
-    return {std::clamp(points, 0.01, 1296.0), range.arg(format(0.01), format(1296))};
+    return {std::clamp(points, low, high), rangeWarning(format(low), format(high))};
+}
+
+QString rangeWarning(const QString& low, const QString& high)
+{
+    return QCoreApplication::translate("TypeFields", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.").arg(low, high);
 }
 
 void SizeEntry::warn(QWidget* parent) const
