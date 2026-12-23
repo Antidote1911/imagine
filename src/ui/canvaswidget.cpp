@@ -2198,7 +2198,8 @@ void CanvasWidget::updateCursorShape()
     // Alt : un glisser copierait le calque, les pixels ou le plan de l'étiquette
     else if (tools_->tool == Tool::Move && (held & Qt::AltModifier) && (drag_ == Drag::None || drag_ == Drag::LayerMarquee)) setCursor(Qt::DragCopyCursor);
     else if (moveShowsHead(held)) setCursor(paintcursors::arrow(false, devicePixelRatioF()));
-    else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)))
+    else if (const auto stand = tools_->tool != Tool::Move && drag_ == Drag::None && moveStandIn(held) ? standInCursor(precise, held) : std::nullopt) setCursor(*stand);
+    else if (tools_->tool == Tool::Move)
         setCursor(paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), devicePixelRatioF())); // la pointe de la flèche vise (PhotoCraft #16819)
     else if (tools_->tool == Tool::Count) setCursor(countCursor(countAt(lastPos_).has_value(), mods_ & Qt::AltModifier));
     else if (tools_->tool == Tool::Artboard) artboardCursor(lastPos_);
@@ -2674,8 +2675,9 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
 
 bool CanvasWidget::moveStandIn(Qt::KeyboardModifiers mods) const
 {
-    if (!(mods & Qt::ControlModifier) || (mods & Qt::AltModifier) || isTransforming() || polygon_ || text_) return false;
+    if (!(mods & Qt::ControlModifier) || isTransforming() || polygon_ || text_) return false;
     const Tool t = tools_->tool;
+    if ((mods & Qt::AltModifier) && showsBrush()) return false; // Ctrl + Alt + glisser y règle la taille de la forme
     if (ToolState::pathTool(t) || ToolState::shapeTool(t)) return false;
     switch (t) {
     case Tool::Move: case Tool::Hand: case Tool::RotateView: case Tool::Crop: case Tool::PerspectiveCrop: case Tool::Slice:
@@ -2683,6 +2685,27 @@ bool CanvasWidget::moveStandIn(Qt::KeyboardModifiers mods) const
     case Tool::ColorSampler: return samplerAt(lastPos_) < 0; // sur un point, la touche est pour lui
     default: return true;
     }
+}
+
+// Ce que montre Ctrl avec un outil qui cède l'appui au Déplacement : sa flèche, la copie avec Alt. Les rectangles et les
+// lassos montrent en plus, sur la sélection, les ciseaux (ou la flèche simple si les pixels flottent déjà) ; ailleurs, en
+// Précis ou sur un calque de texte, qui n'a pas de pixels à couper, ils gardent leur curseur (PhotoCraft, cursor_over)
+std::optional<QCursor> CanvasWidget::standInCursor(bool precise, Qt::KeyboardModifiers held) const
+{
+    const qreal ratio = devicePixelRatioF();
+    const bool alt = held & Qt::AltModifier;
+    const QCursor mover = alt ? paintcursors::arrowWithMark(Mark::Copy, ratio) : paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), ratio);
+    const Tool t = tools_->tool;
+    if ((!tools_->marquee() && t != Tool::Lasso && t != Tool::PolygonLasso && t != Tool::MagneticLasso) || !hover_) return mover;
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    const bool text = l && l->text && session_->alphaTarget() < 0;
+    const QPointF d = toDoc(lastPos_);
+    const int x = static_cast<int>(std::floor(d.x())), y = static_cast<int>(std::floor(d.y()));
+    if (!doc.hasSelection() || !doc.bounds().contains(x, y) || doc.selection().at(x, y) == 0) return precise || text ? std::nullopt : std::optional(mover);
+    if (alt) return mover;
+    if (session_->hasFloatingPixels()) return QCursor(Qt::ArrowCursor);
+    return text ? mover : paintcursors::arrowWithMark(Mark::Scissors, ratio);
 }
 
 // L'appui de l'outil Déplacement
@@ -2735,6 +2758,13 @@ bool CanvasWidget::moveShowsArrow() const
         const QPointF d = toDoc(lastPos_);
         const int x = static_cast<int>(std::floor(d.x())), y = static_cast<int>(std::floor(d.y()));
         if (session_->docRect().contains(x, y) && session_->doc().selection().at(x, y) > 0) return true;
+    }
+    // En mode Masque sans sélection à l'entrée ni depuis, tant qu'aucune couche alpha n'est ciblée (PhotoCraft #19629)
+    if (tools_->tool == Tool::Move && (drag_ == Drag::None || drag_ == Drag::LayerMarquee) && !(QGuiApplication::keyboardModifiers() & Qt::AltModifier) && !session_->doc().hasSelection()) {
+        const auto& channels = session_->doc().channels;
+        const int target = session_->alphaTarget();
+        const bool alpha = target >= 0 && !channels[static_cast<size_t>(target)].quickMask;
+        if (!alpha && std::any_of(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask && c.fromNothing; })) return true;
     }
     return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && tools_->move.autoSelect && QGuiApplication::keyboardModifiers() == Qt::NoModifier &&
            !(tools_->move.transformControls && moveControlsRect()) && !moveTakesPixels() && !moveOverLabel() && moveOverEmptyBoard(lastPos_);
@@ -4773,7 +4803,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         updateCursorShape();
     if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
-    else if (otherCursorFollows() && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
+    else if ((otherCursorFollows() || outlineTool()) && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
     syncObjectFinder();
     updateHoverOutline();
     if (!edgeTimer_.isActive() && scrollsAtEdge() && !edgeDepth(viewRotation().map(pos)).isNull()) {

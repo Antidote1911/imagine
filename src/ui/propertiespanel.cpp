@@ -841,8 +841,8 @@ void PropertiesPanel::applyTransform(double nw, double nh, bool widthTyped)
     if (std::abs(nw - b.w) < 0.5 && std::abs(nh - b.h) < 0.5) return;
     // Mise à l'échelle depuis le coin haut gauche du contenu entier. Avec une sélection, seuls les pixels choisis d'un calque
     // de pixels la suivent, et la sélection avec eux ; texte, forme, objet dynamique et groupe se transforment entiers
-    // (PhotoCraft)
-    if (!s->beginTransform()) return;
+    // (PhotoCraft). Une sélection à côté du contenu change seule
+    if (!s->beginTransform(false, false, true)) return;
     const double sx = nw / b.w, sy = nh / b.h;
     const img::Affine m{sx, 0, 0, sy, b.x - sx * b.x, b.y - sy * b.y};
     s->endTransform(&m, interpolation, tr("Transformation"));

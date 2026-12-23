@@ -68,8 +68,8 @@ QCursor cross(qreal ratio);
 // Curseurs « Standard » des outils sans pointe (PhotoCraft, pointer_art.rs). Chacun est gardé : le redonner au système à
 // chaque mouvement de la souris ne le refait pas
 // Petit signe en bas à droite : ce qu'un appui ferait (PhotoCraft, CursorBadge). Star : le × et le + superposés, sous Précis ;
-// Close : fermer le tracé ; Continue : le reprendre ; Arrow : déplacer la pièce
-enum class Mark { None, Add, Subtract, Intersect, Star, Close, Continue, Arrow };
+// Close : fermer le tracé ; Continue : le reprendre ; Arrow : déplacer la pièce ; Scissors : couper les pixels ; Copy : les copier
+enum class Mark { None, Add, Subtract, Intersect, Star, Close, Continue, Arrow, Scissors, Copy };
 QCursor crossWithIcon(const QString& icon, qreal ratio); // petite croix, l'icône en bas à droite
 QCursor crossWithMark(Mark mark, qreal ratio);           // croix ouverte et signe
 QCursor arrowWithIcon(const QString& icon, qreal ratio, Mark mark = Mark::None); // flèche, la pointe sur le point actif, et l'icône

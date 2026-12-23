@@ -5217,7 +5217,7 @@ std::vector<int> Session::transformBlocks() const
     return out;
 }
 
-bool Session::beginTransform(bool outline, bool whole)
+bool Session::beginTransform(bool outline, bool whole, bool blank)
 {
     if (outline) {
         if (floating_ || !doc_.hasSelection() || !doc_.activeLayer()) return false;
@@ -5236,7 +5236,7 @@ bool Session::beginTransform(bool outline, bool whole)
         return true;
     }
     if (!floating_)
-        if (const std::vector<int> many = transformMembers(); !many.empty()) return beginTransformMany(many, whole);
+        if (const std::vector<int> many = transformMembers(); !many.empty()) return beginTransformMany(many, whole, blank);
     img::Layer* layer = doc_.activeLayer();
     const bool mask = maskTransformTarget();
     // Un masque délié se déplace sans son calque, donc malgré ses verrous ; lié, il en garde la place (#22382)
@@ -5322,7 +5322,8 @@ bool Session::beginTransform(bool outline, bool whole)
     } else {
         rest.pixels.clear();
     }
-    const img::Rect b = img::shownThroughMask(*layer, img::contentBounds(f.source));
+    img::Rect b = img::shownThroughMask(*layer, img::contentBounds(f.source));
+    if (b.empty() && blank && !f.selection.empty()) b = f.selection.bounds();
     if (b.empty()) return false; // rien à transformer
     f.rect = toQRect(b);
     f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
@@ -5392,7 +5393,7 @@ std::optional<img::Rect> Session::limitedFrame(int layer) const
     return std::nullopt;
 }
 
-bool Session::beginTransformMany(const std::vector<int>& members, bool whole)
+bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bool blank)
 {
     // Un calque verrouillé empêche la transformation, comme dans Photoshop
     Floating f;
@@ -5420,6 +5421,7 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole)
         f.parts.emplace_back(std::move(part));
         f.selection = doc_.selection();
     }
+    if (frame.empty() && blank && !f.selection.empty()) frame = f.selection.bounds();
     if (frame.empty()) return false; // rien à transformer
     f.layer = doc_.active();
     f.original = doc_.layer(f.layer);

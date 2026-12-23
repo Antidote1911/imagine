@@ -198,6 +198,14 @@ void paintMark(QPainter& p, QPointF at, Mark mark, QColor ink, QColor around)
         stroke({h, 0}, {0.4 * h, -0.6 * h});
         stroke({h, 0}, {0.4 * h, 0.6 * h});
         break;
+    case Mark::Scissors:
+        stroke({h, -0.5 * h}, {-h, 0.5 * h});
+        stroke({h, 0.5 * h}, {-h, -0.5 * h});
+        for (const double y : {-0.5 * h, 0.5 * h}) path.addEllipse(at + QPointF(-h, y), 0.35 * h, 0.35 * h);
+        break;
+    case Mark::Copy: // une feuille derrière une autre
+        for (const double off : {-h / 3, h / 3}) path.addRect(QRectF(at + QPointF(off - 0.7 * h, off - 0.7 * h), QSizeF(1.4 * h, 1.4 * h)));
+        break;
     }
     p.setBrush(Qt::NoBrush);
     for (const auto& [color, width] : {std::pair(around, 3), std::pair(ink, 1)}) {

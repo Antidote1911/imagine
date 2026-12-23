@@ -12021,6 +12021,108 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Ctrl avec un outil qui cède l'appui au Déplacement : ciseaux sur la sélection, copie avec Alt, flèche et croix ailleurs ;
+    // et la flèche simple du Déplacement en mode Masque sans sélection (PhotoCraft #19882, #20372, #18121, #19629)
+    void moveStandInCursors()
+    {
+        using paintcursors::Mark;
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 200, false);
+        QTRY_VERIFY(c->width() > 100);
+        Session* s = c->session();
+        const qreal ratio = c->devicePixelRatioF();
+        const auto hover = [&](double x, double y) {
+            const QPointF p = c->fromDoc({x, y});
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, QGuiApplication::keyboardModifiers());
+            QApplication::sendEvent(c, &move);
+            return c->cursor();
+        };
+        const auto held = [&](bool shift, bool alt, double x, double y) {
+            Qt::KeyboardModifiers m = Qt::ControlModifier;
+            QTest::keyPress(c, Qt::Key_Control, m);
+            if (shift) QTest::keyPress(c, Qt::Key_Shift, m |= Qt::ShiftModifier);
+            if (alt) QTest::keyPress(c, Qt::Key_Alt, m |= Qt::AltModifier);
+            const QCursor seen = hover(x, y);
+            if (alt) QTest::keyRelease(c, Qt::Key_Alt, m &= ~Qt::AltModifier);
+            if (shift) QTest::keyRelease(c, Qt::Key_Shift, m &= ~Qt::ShiftModifier);
+            QTest::keyRelease(c, Qt::Key_Control, Qt::NoModifier);
+            return seen;
+        };
+        const QCursor mover = paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), ratio);
+        const QCursor copy = paintcursors::arrowWithMark(Mark::Copy, ratio), scissors = paintcursors::arrowWithMark(Mark::Scissors, ratio);
+        QVERIFY(copy != scissors && copy != mover);
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 400, 200}, {200, 0, 0, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        const auto select = [&] { s->combineSelection(img::Mask::rect(400, 200, {50, 50, 100, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle")); };
+        for (const Tool tool : {Tool::Lasso, Tool::PolygonLasso, Tool::MagneticLasso, Tool::RectMarquee, Tool::EllipseMarquee}) {
+            w.setTool(tool);
+            s->deselect();
+            const QCursor own = hover(300, 150);
+            QCOMPARE(held(false, false, 300, 150), mover);
+            QCOMPARE(held(true, false, 300, 150), mover);
+            QCOMPARE(held(false, true, 300, 150), copy);
+            QCOMPARE(hover(300, 150), own);
+            select();
+            QCOMPARE(held(false, false, 100, 100), scissors);
+            QCOMPARE(held(true, false, 100, 100), scissors);
+            QCOMPARE(held(false, true, 100, 100), copy);
+            QCOMPARE(held(false, false, 300, 150), mover);
+        }
+        // Les autres outils ne connaissent pas les ciseaux ; le Pinceau garde Ctrl + Alt pour sa taille
+        w.setTool(Tool::Eyedropper);
+        QCOMPARE(held(false, false, 100, 100), mover);
+        QCOMPARE(held(false, true, 100, 100), copy);
+        w.setTool(Tool::Brush);
+        QCOMPARE(held(false, false, 100, 100), mover);
+        QVERIFY(held(false, true, 100, 100) != copy);
+        // Ctrl + Alt + glisser copie bien le calque
+        w.setTool(Tool::RectMarquee);
+        s->deselect();
+        const int layers = s->doc().layerCount();
+        const auto send = [&](QEvent::Type type, double x, double y) {
+            const QPointF p = c->fromDoc({x, y});
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::ControlModifier | Qt::AltModifier);
+            QApplication::sendEvent(c, &e);
+        };
+        send(QEvent::MouseButtonPress, 100, 100);
+        send(QEvent::MouseMove, 120, 110);
+        send(QEvent::MouseMove, 140, 120);
+        send(QEvent::MouseButtonRelease, 140, 120);
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        // Un calque de texte n'a rien à couper : la flèche du Déplacement sur la sélection
+        img::TextContent letter;
+        letter.text = "A";
+        letter.m = {1, 0, 0, 1, 20, 40};
+        s->newTextLayer(letter);
+        s->commitText(QStringLiteral("Texte"));
+        QVERIFY(s->doc().activeLayer()->text);
+        select();
+        QCOMPARE(held(false, false, 100, 100), mover);
+        // Mode Masque
+        s->deselect();
+        w.setTool(Tool::Move);
+        QCOMPARE(hover(300, 150), mover);
+        s->toggleQuickMask();
+        QCOMPARE(hover(300, 150).shape(), Qt::ArrowCursor);
+        QCOMPARE(held(false, false, 300, 150).shape(), Qt::ArrowCursor);
+        s->toggleQuickMask();
+        QCOMPARE(hover(300, 150), mover);
+        select();
+        s->toggleQuickMask(); // entré avec une sélection : la croix reste
+        QCOMPARE(hover(100, 100), mover);
+        s->toggleQuickMask();
+        s->setUnsaved(false);
+    }
+
     // Signes des plumes, et ce que fait l'appui qu'ils annoncent : fermer, reprendre par un bout, ajouter, supprimer
     void penCursorMarks()
     {
@@ -64095,6 +64197,24 @@ private slots:
         QCOMPARE(d.selection().bounds(), (img::Rect{60, 20, 40, 80}));
         s->undo();
         QCOMPARE(d.selection().bounds(), (img::Rect{40, 20, 20, 40}));
+        // Sélection à côté des pixels : son contour seul, un calque comme deux
+        s->selectMask(img::Mask::rect(200, 200, {70, 20, 20, 40}), QStringLiteral("Sélection"));
+        const int step = s->history().index();
+        width(80);
+        QCOMPARE(d.selection().bounds(), (img::Rect{120, 20, 40, 80}));
+        QCOMPARE(img::contentBounds(*d.activeLayer()), (img::Rect{20, 20, 40, 40}));
+        QCOMPARE(s->history().index(), step + 1);
+        s->undo();
+        QCOMPARE(d.selection().bounds(), (img::Rect{70, 20, 20, 40}));
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({20, 20, 40, 40}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Carré"));
+        s->toggleLayerSelected(d.active() - 1);
+        QCOMPARE(d.selectedLayers().size(), size_t(2));
+        width(80);
+        QCOMPARE(d.selection().bounds(), (img::Rect{120, 20, 40, 80}));
+        for (const int i : d.selectedLayers()) QCOMPARE(img::contentBounds(d.layer(i)), (img::Rect{20, 20, 40, 40}));
+        s->jumpTo(step);
         s->deselect();
         width(80);
         QCOMPARE(img::contentBounds(*d.activeLayer()), (img::Rect{20, 20, 80, 80}));

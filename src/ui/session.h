@@ -1131,7 +1131,9 @@ public:
     // sélection, sinon tout le calque) ; floatingImage() les donne pour l'aperçu, à floatingRect() dans le
     // document. endTransform(&m) les pose transformés et valide l'action ; endTransform(nullptr) les remet.
     // outline : Sélection › Transformer la sélection, seul le contour de la sélection se transforme
-    bool beginTransform(bool outline = false, bool whole = false); // whole : le calque entier, quelle que soit la sélection
+    // whole : le calque entier, quelle que soit la sélection ; blank : même si la sélection ne prend rien du calque, son
+    // contour se transforme alors seul
+    bool beginTransform(bool outline = false, bool whole = false, bool blank = false);
     bool isTransforming() const { return floating_.has_value(); }
     // Un groupe, ou plusieurs calques sélectionnés : la transformation emporte tous leurs calques, comme Photoshop
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }
@@ -1381,7 +1383,7 @@ private:
         std::vector<QImage> clipped;         // calques écrêtés sur lui, qui restent en place
     };
     void renderClipGroup(Floating& f) const;
-    bool beginTransformMany(const std::vector<int>& members, bool whole);
+    bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank);
     // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,
     // qui suit entier ; puis la sélection
     struct PartMaps {
