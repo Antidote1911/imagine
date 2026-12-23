@@ -19470,6 +19470,14 @@ static void testActionsAtn()
         return sets.empty() ? ActionStep{} : sets[0].actions[0].steps[0];
     };
 
+    // Calques vidéo (PhotoCraft steps_video.rs) : sans descripteur ou avec un descripteur vide ; un réglage inconnu reste
+    for (const auto& [event, command] : {std::pair{"insertBlankFrame", "layer.videoLayers.insertBlankFrame"}, {"duplicateFrame", "layer.videoLayers.duplicateFrame"},
+                                         {"deleteFrame", "layer.videoLayers.deleteFrame"}, {"addBlankVideoLayer", "layer.videoLayers.newBlankVideoLayer"}}) {
+        CHECK(one(item(event)).command == command && one(item(event, object())).command == command);
+        CHECK(one(item(event, object().with("zzzz", Value::integer(1)))).command != command);
+    }
+    CHECK(one(item("addBlankVideoLayer", object().with("null", ref("Enmr", {"Lyr ", "Ordn", "Trgt"})))).command == "layer.videoLayers.newBlankVideoLayer");
+
     // Le fichier relu puis réécrit garde les étapes à l'octet près, qu'elles aient un équivalent ou non
     Descriptor levels;
     Descriptor channel("LvlA");
@@ -24705,6 +24713,214 @@ static void testNonLinearHistory()
     CHECK(!h.canRedo() && h.count() == 3 && h.origin(2) == 1);
 }
 
+// Montage : durée, tête de lecture et zone de travail (PhotoCraft timeline_cmds.rs), sans étape d'historique
+static void testTimeline()
+{
+    Document d(40, 30);
+    d.addLayer("Fond");
+    CHECK(!d.timeline && !setTimelineFrame(d, 3) && timelineTracks(d).empty());
+    CHECK(!createTimeline(d, 0, 30) && !createTimeline(d, 10, 0) && !createTimeline(d, 10, 1000.5f) && !createTimeline(d, kMaxTimelineFrames + 1, 30) && !d.timeline);
+    CHECK(createTimeline(d) && *d.timeline == Timeline::make(30, 30.f) && d.timeline->workEnd == 30);
+    CHECK(!createTimeline(d)); // déjà un montage
+    CHECK(setTimelineFrame(d, 12) && d.timeline->current == 12 && std::abs(d.timeline->time() - 0.4) < 1e-9);
+    CHECK(stepTimeline(d, 1) && d.timeline->current == 13 && stepTimeline(d, -40) && d.timeline->current == 0);
+    CHECK(setTimelineFrame(d, 5000) && d.timeline->current == 29 && stepTimeline(d, 1) && d.timeline->current == 29);
+    // Une zone de travail qui va jusqu'à la fin suit la durée ; resserrée, elle reste
+    CHECK(setTimelineProps(d, {.fps = 12.0, .duration = 60}) && d.timeline->fps == 12.f && d.timeline->workEnd == 60);
+    CHECK(setTimelineProps(d, {.workStart = 5, .workEnd = 20}) && setTimelineProps(d, {.duration = 90}) && d.timeline->workEnd == 20 && d.timeline->workStart == 5);
+    CHECK(setTimelineProps(d, {.duration = 10}) && d.timeline->workEnd == 10 && d.timeline->current == 9);
+    const Timeline before = *d.timeline;
+    CHECK(!setTimelineProps(d, {.fps = 0.0, .duration = 50}) && !setTimelineProps(d, {.duration = 0}) && !setTimelineProps(d, {.fps = 1001.0}) && *d.timeline == before);
+    CHECK(deleteTimeline(d) && !d.timeline && !deleteTimeline(d));
+    CHECK(!fpsFromDelays({}) && *fpsFromDelays({40, 50, 40}) == 25.f && *fpsFromDelays({50, 40}) == 20.f && *fpsFromDelays({0, 10}) == 10.f);
+
+    // Pistes : du haut vers le bas, sans l'arrière-plan ni les groupes, dont les calques comptent
+    Document t(20, 20);
+    t.addLayer("Arrière-plan");
+    t.layer(0).background = true;
+    t.addLayer("Bas");
+    t.addGroup("Groupe");
+    t.addLayer("Dedans");
+    createTimeline(t, 24, 12);
+    CHECK(addBlankVideoLayer(t, "Vidéo").empty());
+    videoCommand(t, VideoCommand::Delete);
+    const auto tracks = timelineTracks(t);
+    CHECK(tracks.size() == 3 && tracks[0].name == "Vidéo 1" && tracks[0].length == 23 && tracks[1].name == "Dedans" && tracks[2].name == "Bas" && tracks[2].length == 24);
+}
+
+// Calques vidéo : images, retouches et métrage (PhotoCraft video_cmds.rs)
+static void testVideoLayers()
+{
+    const auto frame = [](uint8_t red) {
+        auto p = std::make_shared<Plane>();
+        p->pixels.fillRect({0, 0, 16, 16}, {red, 0, 0, 255});
+        return VideoFrame(std::move(p));
+    };
+    Document d(16, 16);
+    d.addLayer("Fond");
+    CHECK(!videoCommand(d, VideoCommand::Duplicate).empty()); // pas un calque vidéo
+    CHECK(addBlankVideoLayer(d, "Calque vidéo").empty() && d.timeline->duration == 1 && d.timeline->fps == 30.f);
+    CHECK(d.activeLayer()->name == "Calque vidéo 1" && d.activeLayer()->video->count() == 1 && isVideo(*d.activeLayer()));
+    const auto red = [&] { return int(d.activeLayer()->pixelAt(3, 3).r); };
+    const auto paint = [&](uint8_t v) { d.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {v, 0, 0, 255}); };
+    paint(10);
+    CHECK(videoCommand(d, VideoCommand::InsertBlank).empty() && d.activeLayer()->video->count() == 2 && d.timeline->duration == 2 && d.timeline->workEnd == 2);
+    CHECK(red() == 10 && setTimelineFrame(d, 1) && red() == 0); // la retouche de l'image 1 est rangée
+    paint(20);
+    CHECK(videoCommand(d, VideoCommand::Duplicate).empty() && setTimelineFrame(d, 2) && red() == 20 && setTimelineFrame(d, 0) && red() == 10);
+    CHECK(videoCommand(d, VideoCommand::Delete).empty() && d.activeLayer()->video->count() == 2 && red() == 20 && d.timeline->duration == 3); // la durée ne diminue pas
+    CHECK(videoCommand(d, VideoCommand::Restore).empty() && red() == 0 && setTimelineFrame(d, 1) && red() == 20);
+    CHECK(setTimelineFrame(d, 2) && red() == 20); // au-delà du plan : sa dernière image
+    CHECK(videoCommand(d, VideoCommand::RestoreAll).empty() && red() == 0);
+    CHECK(!reloadFrame(d, {{frame(9)}, {}, {}}).empty()); // un calque vide n'a pas de fichier
+
+    // Métrage : les images d'origine restent à côté des images retouchées
+    Document f(16, 16);
+    f.addLayer("Fond");
+    const Footage footage{{frame(50), frame(60), frame(70)}, 12.f, {}};
+    CHECK(addVideoLayer(f, footage, "/tmp/clip.gif", "clip").empty() && f.timeline->duration == 3 && f.timeline->fps == 12.f && f.activeLayer()->name == "clip 1");
+    const auto at = [&](int n) {
+        setTimelineFrame(f, n);
+        return int(f.activeLayer()->pixelAt(3, 3).r);
+    };
+    CHECK(at(0) == 50 && at(1) == 60 && at(2) == 70);
+    at(1);
+    f.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {200, 0, 0, 255});
+    CHECK(videoCommand(f, VideoCommand::ShowAltered).empty() && at(1) == 60 && at(0) == 50 && at(1) == 60); // le métrage
+    CHECK(videoCommand(f, VideoCommand::ShowAltered).empty() && at(1) == 200);
+    // Recharger : une image peinte reste, son métrage change ; une image intacte suit le fichier
+    const Footage changed{{frame(51), frame(61)}, {}, {}};
+    CHECK(reloadFrame(f, changed).empty() && at(1) == 200 && videoCommand(f, VideoCommand::Restore).empty() && at(1) == 61 && at(0) == 50);
+    CHECK(reloadFrame(f, changed).empty() && at(0) == 51 && at(2) == 70);
+    CHECK(!reloadFrame(f, changed).empty() && at(2) == 70); // le fichier n'a plus cette image
+    CHECK(interpretFootage(f, 24).empty() && f.activeLayer()->video->fps == 24.f && f.timeline->fps == 12.f && !interpretFootage(f, 0).empty());
+    CHECK(replaceFootage(f, {{frame(1), frame(2), frame(3), frame(4)}, {}, {}}, "/tmp/autre").empty() && f.timeline->duration == 4 && at(3) == 4);
+    // Les commandes touchent aussi le métrage, qui reste aligné
+    at(0);
+    videoCommand(f, VideoCommand::Duplicate);
+    CHECK(f.activeLayer()->video->originals->size() == 5 && at(1) == 1);
+    CHECK(rasterizeVideo(f) && !f.activeLayer()->video && int(f.activeLayer()->pixelAt(3, 3).r) == 1 && !rasterizeVideo(f));
+    f.setActive(0);
+    CHECK(addVideoLayer(f, footage, "", "clip").empty() && f.active() == 1); // au-dessus du calque actif
+}
+
+// Le document entier entraîne toutes les images d'un calque vidéo, pas seulement celle qui est montrée (PhotoCraft #4956)
+static void testVideoFollowsDocument()
+{
+    const auto plane = [](Rect r, uint8_t red) {
+        auto p = std::make_shared<Plane>();
+        p->pixels.fillRect(r, {red, 0, 0, 255});
+        return VideoFrame(std::move(p));
+    };
+    const auto make = [&] {
+        Document d(40, 20);
+        d.addLayer("Fond");
+        addVideoLayer(d, {{plane({0, 0, 10, 10}, 100), plane({30, 10, 10, 10}, 200)}, 10.f, {}}, "clip", "clip");
+        return d;
+    };
+    const auto shown = [](Document& d, int frame) {
+        setTimelineFrame(d, frame);
+        return contentBounds(*d.activeLayer());
+    };
+    Document d = make();
+    turnDocument(d, Turn::Rotate90Cw);
+    CHECK(shown(d, 1) == (Rect{0, 30, 10, 10}) && shown(d, 0) == (Rect{10, 0, 10, 10}));
+    videoCommand(d, VideoCommand::ShowAltered); // le métrage aussi
+    CHECK(shown(d, 1) == (Rect{0, 30, 10, 10}));
+    d = make();
+    cropDocument(d, {20, 0, 20, 20}, true);
+    CHECK(shown(d, 1) == (Rect{10, 10, 10, 10}) && shown(d, 0).empty());
+    d = make();
+    resizeDocument(d, 80, 40, Resample::Nearest);
+    CHECK(shown(d, 1) == (Rect{60, 20, 20, 20}) && shown(d, 0) == (Rect{0, 0, 20, 20}));
+    d = make();
+    rotateDocument(d, 180, Resample::Nearest);
+    CHECK(shown(d, 1) == (Rect{0, 0, 10, 10}));
+    d = make();
+    CHECK(perspectiveCrop(d, Quad{{{20, 0}, {40, 0}, {40, 20}, {20, 20}}}, 20, 20, Resample::Nearest) && shown(d, 1) == (Rect{10, 10, 10, 10}));
+    d = make();
+    d.moveLayerBy(d.active(), 5, 3);
+    CHECK(shown(d, 0) == (Rect{5, 3, 10, 10}) && shown(d, 1) == (Rect{35, 13, 10, 10}));
+    d = make();
+    CHECK(d.moveLayerWrapped(d.active(), 20, 0) && shown(d, 1) == (Rect{10, 10, 10, 10}));
+    // Mode et profondeur : une image hors de la tête de lecture a ses valeurs exactes
+    d = make();
+    CHECK(convertDepth(d, SampleType::U16, false, "Fond", "Fusion"));
+    shown(d, 1);
+    const Tile* t = d.activeLayer()->pixels.tile(0, 0);
+    CHECK(t && t->native && t->native->format == d.color.format && d.activeLayer()->pixelAt(35, 15).r == 200);
+    CHECK(convertMode(d, ColorMode::Grayscale, false, "Fond"));
+    shown(d, 1);
+    const Rgba8 gray = d.activeLayer()->pixelAt(35, 15);
+    CHECK(gray.r == gray.g && gray.g == gray.b && gray.a == 255 && gray.r > 20);
+    // Fusionner avec un calque vidéo donne un calque de pixels
+    d = make();
+    d.addLayer("Dessus");
+    d.layer(d.active()).pixels.fillRect({0, 0, 5, 5}, {0, 255, 0, 255});
+    CHECK(d.mergeDown(d.active()) && !d.activeLayer()->video);
+    // Tampon des calques visibles : un calque vidéo vide n'est pas un calque ordinaire à remplir
+    d = make();
+    addBlankVideoLayer(d, "Vide");
+    const int n = d.layerCount();
+    CHECK(d.stampVisible("Tampon") && d.layerCount() == n + 1);
+}
+
+// Annuler, rétablir et l'enregistrement .imagine gardent le montage et les images
+static void testVideoHistoryAndFile()
+{
+    Document d(16, 16);
+    d.addLayer("Fond");
+    History h;
+    h.reset(d, "Ouverture");
+    createTimeline(d, 8, 12);
+    h.updateTimeline(d);
+    CHECK(h.count() == 1);
+    addBlankVideoLayer(d, "Vidéo");
+    h.push(d, "Ajouter");
+    d.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {90, 0, 0, 255});
+    h.push(d, "Pinceau");
+    setTimelineFrame(d, 4);
+    h.updateTimeline(d);
+    CHECK(h.count() == 3 && h.label(2) == "Pinceau" && d.activeLayer()->pixelAt(1, 1).r == 0);
+    CHECK(h.undo(d) && d.timeline->current == 0 && d.activeLayer()->pixelAt(1, 1).r == 0);
+    h.updateTimeline(d);
+    CHECK(h.canRedo() && h.redo(d) && d.timeline->current == 4 && setTimelineFrame(d, 0) && d.activeLayer()->pixelAt(1, 1).r == 90);
+    CHECK(h.undo(d) && h.undo(d) && d.timeline && d.layerCount() == 1);
+    CHECK(h.jumpTo(2, d));
+
+    for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+        Document s = d;
+        convertDepth(s, depth, false, "Fond", "Fusion");
+        setTimelineFrame(s, 2);
+        s.activeLayer()->pixels.fillRect({4, 4, 4, 4}, {0, 80, 0, 255}); // retouche pas encore rangée
+        settle(s, nullptr, nullptr);
+        setTimelineProps(s, {.workStart = 1, .workEnd = 6});
+        VideoData v = *s.activeLayer()->video;
+        v.originals = v.frames;
+        v.path = "/clips/été.gif";
+        v.fps = 23.976f;
+        s.activeLayer()->video = std::make_shared<const VideoData>(v);
+        const auto bytes = encodeDocument(s);
+        Document back;
+        std::string error;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error) && back.timeline == s.timeline);
+        const Layer& l = back.layer(1);
+        CHECK(isVideo(l) && l.video->count() == 8 && l.video->path == v.path && l.video->fps == v.fps && l.video->originals->size() == 8 && l.video->showAltered);
+        storeVideo(s);
+        bool same = true;
+        for (size_t i = 0; i < 8; ++i) same = same && sameFrame(*l.video->frames[i], *s.activeLayer()->video->frames[i]);
+        CHECK(same && l.video->frames[5] == l.video->frames[6]); // une image partagée n'est écrite qu'une fois
+        CHECK(setTimelineFrame(back, 0) && back.layer(1).pixelAt(1, 1).r == 90 && setTimelineFrame(back, 2) && back.layer(1).pixelAt(5, 5).g == 80);
+        CHECK(encodeDocument(s) == bytes);
+        for (size_t cut = bytes.size() / 2; cut < bytes.size(); cut += 97) { // un fichier abîmé est refusé, sans plantage
+            auto wrong = bytes;
+            wrong[cut] ^= 0x5a;
+            Document bad;
+            decodeDocument(wrong.data(), wrong.size(), bad, error);
+        }
+    }
+}
+
 static void testHistoryVisibility()
 {
     Document d(8, 8);
@@ -27344,6 +27560,122 @@ static void testPsdUnknownBlocks()
     CHECK(has(out, "bloc de calque!!") && has(out, "bloc du document") && has(out, "ressource inconnue"));
     const Document back = openPsd(out);
     CHECK(back.layer(1).name == "Renommé" && back.layer(1).opacity == 90);
+}
+
+// Montage dans un PSD : ressource 1075 (PhotoCraft psd_timeline.rs)
+static void testPsdTimeline()
+{
+    using namespace img;
+    using psd::Descriptor;
+    using psd::Value;
+    const auto time = [](int n, int d) { return Value::obj(Descriptor().with("numerator", Value::integer(n)).with("denominator", Value::integer(d))); };
+    const auto bytesOf = [](const Descriptor& d) {
+        psd::Writer w;
+        psd::writeVersioned(w, d);
+        if (w.out.size() % 2) w.u8(0);
+        return w.out;
+    };
+    const auto resource = [&](double fps, int ticks, bool motion) {
+        Descriptor d;
+        d.with("Vrsn", Value::integer(1)).with("frameStep", time(20, 600)).with("frameRate", Value::dbl(fps)).with("time", time(300, 600));
+        d.with("duration", time(ticks, 600)).with("workInTime", time(60, 600)).with("workOutTime", time(3000, 600));
+        d.with("LCnt", Value::integer(7)).with("globalTrackList", Value::listOf({})).with("hasMotion", Value::boolean(motion));
+        return bytesOf(d);
+    };
+    const auto track = [&](const char* id, bool keys) {
+        std::vector<Value> list;
+        if (keys) list.push_back(Value::obj(Descriptor().with("time", time(0, 600))));
+        return Value::obj(Descriptor().with("trackID", Value::enumeration("stdTrackID", id)).with("keyList", Value::listOf(std::move(list))));
+    };
+    const auto shmd = [&] {
+        const psd::Bytes data = bytesOf(Descriptor().with("timeScope", Value::obj(Descriptor())).with("trackList", Value::listOf({track("opacityTrack", true), track("sheetPositionTrack", false)})));
+        psd::Writer w;
+        w.u32(1);
+        w.tag("8BIM");
+        w.tag("tmln");
+        w.u32(0);
+        w.u32(static_cast<uint32_t>(data.size()));
+        w.bytes(data);
+        return w.out;
+    }();
+    Document plain(40, 30);
+    plain.addLayer("A");
+    plain.layer(0).pixels.fillRect({2, 2, 18, 18}, {255, 0, 0, 255});
+    plain.addLayer("B");
+    const auto patched = [&](std::optional<psd::Bytes> res, bool layered) {
+        const auto base = savePsd(plain);
+        psd::File f = psd::parseFile(base);
+        if (res) f.resources.push_back({1075, {}, std::make_shared<const psd::Bytes>(*res)});
+        if (layered) f.layers[0].blocks.push_back({"8BIM", "shmd", std::make_shared<const psd::Bytes>(shmd)});
+        return psd::writeFile(f);
+    };
+    const auto open = [](const std::vector<uint8_t>& b, std::vector<std::string>& notes) {
+        Document d;
+        std::string error;
+        CHECK(readPsd(b, d, error, &notes));
+        return d;
+    };
+    const auto res1075 = [](const std::vector<uint8_t>& b) {
+        const psd::File f = psd::parseFile(b);
+        const psd::Resource* r = f.resource(1075);
+        return r ? *r->data : psd::Bytes{};
+    };
+    const auto hasTmln = [](const std::vector<uint8_t>& b) {
+        const psd::File f = psd::parseFile(b);
+        return std::any_of(f.layers.begin(), f.layers.end(), [](const psd::LayerRecord& r) { return r.block("shmd"); });
+    };
+
+    CHECK(res1075(savePsd(plain)).empty()); // sans montage, pas de ressource
+    for (const float fps : {10.f, 29.97f, 23.976f, 0.5f, 1000.f, 7.3f}) {
+        Document d = plain;
+        createTimeline(d, 2000, fps);
+        setTimelineProps(d, {.workStart = 2, .workEnd = 1501});
+        setTimelineFrame(d, 1234);
+        std::vector<std::string> notes;
+        CHECK(open(savePsd(d), notes).timeline == d.timeline && notes.empty());
+    }
+    // Une seule ressource : 30 i/s, 10 s, tête à 0,5 s, zone de 0,1 à 5 s ; intacte, elle revient telle quelle
+    std::vector<std::string> notes;
+    Document d = open(patched(resource(30, 6000, true), false), notes);
+    CHECK(notes.empty() && d.timeline && d.timeline->duration == 300 && d.timeline->current == 15 && d.timeline->workStart == 3 && d.timeline->workEnd == 150);
+    CHECK(res1075(savePsd(d)) == resource(30, 6000, true));
+    setTimelineFrame(d, 30);
+    const auto moved = res1075(savePsd(d));
+    CHECK(moved != resource(30, 6000, true));
+    psd::Reader r(moved);
+    CHECK(psd::readVersioned(r).number("LCnt") == 7); // le reste est gardé
+    // Supprimé : hasMotion à faux, le fichier ne rouvre pas avec lui, même en passant par le format Imagine
+    deleteTimeline(d);
+    const auto native = encodeDocument(d);
+    std::string error;
+    Document viaNative;
+    CHECK(decodeDocument(native.data(), native.size(), viaNative, error));
+    CHECK(res1075(savePsd(viaNative)) == resource(30, 6000, false) && !open(savePsd(viaNative), notes).timeline);
+    // Sans mouvement, la ressource ne fait pas de montage et reste
+    d = open(patched(resource(30, 6000, false), false), notes);
+    CHECK(!d.timeline && notes.empty() && res1075(savePsd(d)) == resource(30, 6000, false));
+    // Les données d'un calque en font un ; ce qui n'est pas repris est dit
+    d = open(patched(resource(30, 6000, false), true), notes);
+    CHECK(d.timeline && notes.size() == 2 && notes[0].find("opacityTrack") != std::string::npos && notes[0].find("sheetPosition") == std::string::npos);
+    CHECK(hasTmln(savePsd(d)));
+    deleteTimeline(d);
+    CHECK(!hasTmln(savePsd(d)));
+    notes.clear();
+    d = open(patched(std::nullopt, true), notes); // sans réglages : pas de montage, les données restent
+    CHECK(!d.timeline && notes.size() == 3 && hasTmln(savePsd(d)));
+    for (const auto& bad : {resource(0, 6000, true), resource(1001, 6000, true), resource(30, 0, true), resource(1000, 700000, true)}) {
+        notes.clear();
+        d = open(patched(bad, false), notes);
+        CHECK(!d.timeline && notes.size() == 1 && res1075(savePsd(d)) == bad);
+    }
+    // Un calque vidéo s'enregistre avec son image courante
+    Document video = plain;
+    createTimeline(video, 2, 10);
+    addBlankVideoLayer(video, "Vidéo");
+    setTimelineFrame(video, 1);
+    video.activeLayer()->pixels.fillRect({0, 0, 8, 8}, {0, 0, 255, 255});
+    const Document back = openPsd(savePsd(video));
+    CHECK(back.layerCount() == 3 && back.layer(2).pixelAt(4, 4).b == 255 && !back.layer(2).video && back.timeline == video.timeline);
 }
 
 // Dégradé de bruit : le calque reste un remplissage, et son bloc revient tel quel tant qu'on n'y touche pas (PhotoCraft #6272)
@@ -35860,6 +36192,10 @@ int main()
     testFitSize();
     testHistoryDropFrom();
     testNonLinearHistory();
+    testTimeline();
+    testVideoLayers();
+    testVideoFollowsDocument();
+    testVideoHistoryAndFile();
     testHistoryVisibility();
     testBakePath();
     testRenderArt();
@@ -36037,6 +36373,7 @@ int main()
     testPsdLinkedCache();
     testPsdNativeTones();
     testPsdUnknownBlocks();
+    testPsdTimeline();
     testPsdNoiseFill();
     testPsdPathNames();
     testPsdPreview();

@@ -1142,6 +1142,234 @@ Bytes layerCompsBlock(const Export& out, const Layer& l, uint32_t id, const Bloc
     return items.empty() ? Bytes() : writeMeta(items);
 }
 
+// ---------------------------------------------------------------- montage (PhotoCraft io/src/timeline_map.rs)
+//
+// La ressource 1075 est aussi dans les fichiers sans montage, hasMotion à faux : elle n'en crée un qu'avec hasMotion, ou
+// si un calque porte des données de montage (tmln dans son shmd). Tant qu'elle dit encore le montage du document, elle est
+// réécrite telle quelle.
+
+namespace {
+
+constexpr uint16_t kTimeline = 1075;
+
+const Resource* timelineResource(const Document& doc)
+{
+    if (doc.psd)
+        for (auto it = doc.psd->resources.rbegin(); it != doc.psd->resources.rend(); ++it)
+            if (it->id == kTimeline) return &*it;
+    return nullptr;
+}
+
+bool isLayerTimeline(const MetaItem& m) { return m.sig == "8BIM" && m.key == "tmln"; }
+
+std::vector<Bytes> layerTimelines(const Layer& l)
+{
+    std::vector<Bytes> out;
+    if (l.psd)
+        for (const Block& b : l.psd->blocks)
+            if (b.key == "shmd")
+                for (MetaItem& m : parseMeta(*b.data))
+                    if (isLayerTimeline(m)) out.push_back(std::move(m.data));
+    return out;
+}
+
+bool anyLayerTimeline(const Document& doc)
+{
+    return std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return !layerTimelines(l).empty(); });
+}
+
+std::optional<int64_t> whole(const Value* v)
+{
+    if (v && v->type == Value::Type::Integer) return static_cast<int64_t>(v->number);
+    if (v && v->type == Value::Type::Large) return v->large;
+    return std::nullopt;
+}
+
+std::optional<double> seconds(const Descriptor& d, std::string_view key)
+{
+    const Descriptor* t = d.obj(key);
+    const auto n = t ? whole(t->get("numerator")) : std::nullopt, den = t ? whole(t->get("denominator")) : std::nullopt;
+    if (!n || !den || *den <= 0 || *n < 0) return std::nullopt;
+    return static_cast<double>(*n) / static_cast<double>(*den);
+}
+
+// Les réglages lus ; sinon la raison. notes : ce qui a dû être corrigé
+std::optional<Timeline> timelineSettings(const Descriptor& d, std::string& why, std::vector<std::string>* notes = nullptr)
+{
+    const auto rate = d.number("frameRate");
+    if (!rate || !validFps(*rate)) {
+        why = translate("core", "sa cadence manque ou n'est pas utilisable");
+        return std::nullopt;
+    }
+    const auto fps = static_cast<float>(*rate);
+    const auto length = seconds(d, "duration");
+    const double duration = length ? std::round(*length * static_cast<double>(fps)) : 0;
+    if (!(duration > 0)) {
+        why = translate("core", "sa durée n'est pas utilisable");
+        return std::nullopt;
+    }
+    if (duration > kMaxTimelineFrames) { // ramenée à la limite, elle serait réécrite plus courte
+        why = arg(translate("core", "il dépasse %1 images"), std::to_string(kMaxTimelineFrames));
+        return std::nullopt;
+    }
+    Timeline t = Timeline::make(static_cast<int>(duration), fps);
+    const auto at = [&](std::string_view key, int fallback) {
+        if (const auto s = seconds(d, key)) return static_cast<int>(std::clamp(std::round(*s * static_cast<double>(fps)), 0.0, double(kMaxTimelineFrames)));
+        if (notes) notes->push_back(arg(translate("core", "Montage : la valeur « %1 » manque ou n'est pas un temps."), std::string(key)));
+        return fallback;
+    };
+    t.current = at("time", 0);
+    t.workStart = at("workInTime", 0);
+    t.workEnd = at("workOutTime", t.duration);
+    const Timeline read = t;
+    t.clamp();
+    if (notes && !(read == t)) notes->push_back(translate("core", "Montage : la tête de lecture ou la zone de travail sortait de la durée ; elle y est ramenée."));
+    return t;
+}
+
+std::optional<Timeline> fileTimeline(const Document& doc)
+{
+    const Resource* r = timelineResource(doc);
+    const auto d = r ? versionedPrefix(*r->data) : std::nullopt;
+    if (!d || !(d->flag("hasMotion", false) || anyLayerTimeline(doc))) return std::nullopt;
+    std::string why;
+    return timelineSettings(*d, why);
+}
+
+// L'image index en secondes : en ticks de 1/600 s si la cadence en a un nombre entier, sinon en millièmes de cadence, sinon
+// la première fraction arrondie qui se relit à la même image
+Value timeValue(int index, float fps)
+{
+    const double rate = fps;
+    const auto readsBack = [&](std::pair<int64_t, int64_t> r) {
+        return r.second > 0 && r.first >= 0 && std::round(static_cast<double>(r.first) / static_cast<double>(r.second) * rate) == index;
+    };
+    std::vector<std::pair<int64_t, int64_t>> tries;
+    if (const double ticks = 600.0 / rate; ticks >= 1 && std::abs(ticks - std::round(ticks)) < 1e-6) tries.push_back({index * std::llround(ticks), 600});
+    tries.push_back({static_cast<int64_t>(index) * 1000, std::llround(rate * 1000)});
+    for (const int64_t k : {1, 10, 100, 1000}) tries.push_back({std::llround(index * static_cast<double>(600 * k) / rate), 600 * k});
+    const auto it = std::find_if(tries.begin(), tries.end(), readsBack);
+    const auto [n, den] = it == tries.end() ? tries.back() : *it;
+    const auto put = [](int64_t v) {
+        if (v >= INT32_MIN && v <= INT32_MAX) return Value::integer(static_cast<int32_t>(v));
+        Value large;
+        large.type = Value::Type::Large;
+        large.large = v;
+        return large;
+    };
+    return Value::obj(Descriptor().with("numerator", put(n)).with("denominator", put(den)));
+}
+
+// La ressource à écrire à la place de celle du fichier ; rien : celle-ci reste
+std::optional<Bytes> timelineBytes(const Document& doc)
+{
+    const Resource* r = timelineResource(doc);
+    auto kept = r ? versionedPrefix(*r->data) : std::nullopt;
+    const auto bytes = [](const Descriptor& d) {
+        Bytes b = versionedBytes(d);
+        if (b.size() % 2) b.push_back(0);
+        return b;
+    };
+    if (!doc.timeline) {
+        if (!timelineDeleted(doc) || !kept || !kept->flag("hasMotion", false)) return std::nullopt;
+        kept->set("hasMotion", Value::boolean(false));
+        return bytes(*kept);
+    }
+    const Timeline& t = *doc.timeline;
+    if (fileTimeline(doc) == t) return std::nullopt;
+    Descriptor d;
+    if (kept) d = std::move(*kept);
+    else {
+        d.with("Vrsn", Value::integer(1));
+        for (const char* key : {"frameStep", "frameRate", "time", "duration", "workInTime", "workOutTime"}) d.with(key, Value::integer(0));
+        d.with("LCnt", Value::integer(1)).with("globalTrackList", Value::listOf({})).with("hasMotion", Value::boolean(true));
+    }
+    d.set("frameStep", timeValue(1, t.fps));
+    d.set("frameRate", Value::dbl(t.fps));
+    d.set("time", timeValue(t.current, t.fps));
+    d.set("duration", timeValue(t.duration, t.fps));
+    d.set("workInTime", timeValue(t.workStart, t.fps));
+    d.set("workOutTime", timeValue(t.workEnd, t.fps));
+    d.set("hasMotion", Value::boolean(true));
+    return bytes(d);
+}
+
+} // namespace
+
+void readTimeline(Import& in)
+{
+    Document& doc = in.doc;
+    const bool layered = anyLayerTimeline(doc);
+    if (const Resource* r = timelineResource(doc)) {
+        const auto d = versionedPrefix(*r->data);
+        if (!d) in.warn(translate("core", "Les réglages du montage sont illisibles ; ils sont gardés tels quels."));
+        else if (d->flag("hasMotion", false) || layered) {
+            std::string why;
+            std::vector<std::string> notes;
+            doc.timeline = timelineSettings(*d, why, &notes);
+            if (!doc.timeline) in.warn(arg(translate("core", "Le montage n'a pas été repris : %1."), why));
+            for (const std::string& n : notes) in.warn(n);
+        }
+    } else if (layered) in.warn(translate("core", "Des calques ont des données de montage, mais le fichier n'a pas de montage."));
+    int ranges = 0;
+    for (const Layer& l : doc.layers()) {
+        if (!l.psd) continue;
+        if (findBlock(l.psd->blocks, "PxSc")) in.warn(layerNote(l.name, translate("core", "son métrage vidéo n'est pas repris, le calque montre l'image enregistrée dans le fichier")));
+        bool unreadable = false, range = false;
+        std::vector<std::string> keyed;
+        for (const Block& b : l.psd->blocks)
+            if (b.key == "shmd" && b.data->size() > 4 && parseMeta(*b.data).empty()) {
+                constexpr std::string_view tag = "tmln";
+                unreadable = unreadable || std::search(b.data->begin(), b.data->end(), tag.begin(), tag.end()) != b.data->end();
+            }
+        for (const Bytes& data : layerTimelines(l)) {
+            const auto d = versionedPrefix(data);
+            if (!d) {
+                unreadable = true;
+                continue;
+            }
+            range = range || d->get("timeScope");
+            const Value* tracks = d->get("trackList");
+            if (!tracks) continue;
+            if (tracks->type != Value::Type::List) {
+                unreadable = true;
+                continue;
+            }
+            for (const Value& v : tracks->list) {
+                const Descriptor* t = v.desc();
+                if (!t) continue;
+                const Value* keys = t->get("keyList");
+                if (keys && keys->type != Value::Type::List) unreadable = true;
+                if (!keys || keys->type != Value::Type::List || keys->list.empty()) continue;
+                const Value* id = t->get("trackID");
+                std::string name = translate("core", "piste sans nom");
+                if (id && id->type == Value::Type::Enum) name = id->id;
+                else if (id && id->type == Value::Type::Text) name = id->text;
+                else if (const auto n = whole(id)) name = arg(translate("core", "piste %1"), std::to_string(*n));
+                if (std::find(keyed.begin(), keyed.end(), name) == keyed.end()) keyed.push_back(name);
+            }
+        }
+        if (unreadable) in.warn(layerNote(l.name, translate("core", "ses données de montage sont illisibles et ne sont pas reprises")));
+        ranges += range;
+        if (!keyed.empty()) {
+            std::string list;
+            for (const std::string& k : keyed) list += (list.empty() ? "" : ", ") + k;
+            in.warn(layerNote(l.name, arg(translate("core", "ses pistes de montage à images clés ne sont pas reprises : %1"), list)));
+        }
+    }
+    if (ranges)
+        in.warn(arg(translate("core", "Montage : la durée propre de %1 calques n'est pas reprise ; chaque calque occupe tout le montage."), std::to_string(ranges)));
+}
+
+bool timelineDeleted(const Document& doc) { return !doc.timeline && fileTimeline(doc); }
+
+std::optional<Bytes> withoutTimeline(View shmd)
+{
+    std::vector<MetaItem> items = parseMeta(shmd);
+    if (!std::erase_if(items, isLayerTimeline)) return std::nullopt;
+    return items.empty() ? Bytes() : writeMeta(items);
+}
+
 void writeDocumentExtras(Export& out, const MergedInfo& merged)
 {
     const Document& doc = out.doc;
@@ -1286,8 +1514,11 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     const Resource* scale = stored(doc, kScale);
     const auto oldScale = scale ? parseScale(*scale->data) : std::nullopt;
     const bool scaleKept = oldScale.value_or(MeasurementScale{}) == doc.scale;
+    const std::optional<Bytes> timeline = timelineBytes(doc);
+    if (timeline) add(kTimeline, *timeline);
     if (doc.psd)
         for (const Resource& r : doc.psd->resources) {
+            if (r.id == kTimeline && timeline) continue;
             if ((r.id == kGuides || r.id == kGuideIds) && !guidesKept) continue;
             if ((r.id == kSamplers || r.id == kOldSamplers) && !samplesKept) continue;
             if (r.id == kSlices && !slicesKept) continue;

@@ -80,11 +80,21 @@ void fitMasks(Document& doc)
 }
 
 // Pixels et couleurs de tous les calques, d'un format à l'autre ; le document prend to
+// Les images des calques vidéo suivent le document (PhotoCraft for_each_surface)
+void videoFrames(Document& doc, const std::function<void(Plane&)>& change)
+{
+    if (std::none_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.video != nullptr; })) return;
+    std::vector<Layer> layers = doc.layers();
+    mapVideoFrames(layers, doc.color, change);
+    for (int i = 0; i < doc.layerCount(); ++i) doc.layer(i).video = layers[static_cast<size_t>(i)].video;
+}
+
 void convertAll(Document& doc, const DocumentColor& to, const PixelMap& map)
 {
     const DocumentColor from = doc.color;
     for (int i = 0; i < doc.layerCount(); ++i)
         if (Layer& l = doc.layer(i); l.hasPixels()) convertNative(l.pixels, from, to, map);
+    videoFrames(doc, [&](Plane& p) { convertNative(p.pixels, from, to, map); });
     std::vector<std::pair<int, Plane>> renderings; // pixels rendus d'un remplissage : ils suivent, avec ses nouvelles couleurs
     for (int i = 0; i < doc.layerCount(); ++i)
         if (const Layer& l = doc.layer(i); l.showsFillRendering()) {
@@ -339,6 +349,7 @@ bool convertToProfile(Document& doc, const IccProfilePtr& profile, const Convert
     } else if (o.dither && from.format.sample == SampleType::U8 && !(from.profile && from.profile->bytes() == dst->bytes()) && from.format.mode != ColorMode::Duotone) {
         for (int i = 0; i < doc.layerCount(); ++i)
             if (Layer& l = doc.layer(i); l.hasPixels()) convertDithered(l.pixels, from, to, *t, l.x, l.y);
+        videoFrames(doc, [&](Plane& p) { convertDithered(p.pixels, from, to, *t, p.x, p.y); });
         mapColors(doc, to, [&](const Vec3& c) { return convertColor(c, from, to, run); });
         doc.color = to;
     } else convertAll(doc, to, run);
@@ -747,21 +758,22 @@ bool setDuotone(Document& doc, std::vector<DuotoneInk> inks)
     if (inks.empty() || inks.size() > 4) return false;
     doc.color.format.mode = ColorMode::Duotone;
     // Les valeurs des tuiles sont les mêmes (une couche de gris) : seul leur format change de nom
+    const auto relabel = [&doc](TileBuffer& pixels) {
+        std::vector<uint64_t> keys;
+        for (const auto& e : pixels.tiles()) keys.push_back(e.first);
+        for (const uint64_t key : keys) {
+            const Tile* t = pixels.tile(tileKeyX(key), tileKeyY(key));
+            if (!t->native || t->native->format == doc.color.format) continue;
+            auto copy = std::make_shared<Tile>(*t);
+            auto n = std::make_shared<NativePixels>(*t->native);
+            n->format = doc.color.format;
+            copy->native = std::move(n);
+            pixels.setTile(tileKeyX(key), tileKeyY(key), std::move(copy));
+        }
+    };
     for (int i = 0; i < doc.layerCount(); ++i)
-        if (Layer& l = doc.layer(i); l.hasPixels())
-            for (const uint64_t key : [&l] {
-                     std::vector<uint64_t> k;
-                     for (const auto& e : l.pixels.tiles()) k.push_back(e.first);
-                     return k;
-                 }()) {
-                const Tile* t = l.pixels.tile(tileKeyX(key), tileKeyY(key));
-                if (!t->native || t->native->format == doc.color.format) continue;
-                auto copy = std::make_shared<Tile>(*t);
-                auto n = std::make_shared<NativePixels>(*t->native);
-                n->format = doc.color.format;
-                copy->native = std::move(n);
-                l.pixels.setTile(tileKeyX(key), tileKeyY(key), std::move(copy));
-            }
+        if (Layer& l = doc.layer(i); l.hasPixels()) relabel(l.pixels);
+    videoFrames(doc, [&](Plane& p) { relabel(p.pixels); });
     doc.color.table.reset();
     doc.color.duotone = std::make_shared<const Duotone>(Duotone{std::move(inks), {}});
     return true;

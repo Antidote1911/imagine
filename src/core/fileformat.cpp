@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_map>
 #include <bit>
 #include <cstdlib>
 #include <cmath>
@@ -588,10 +589,132 @@ bool readColor(Reader& r, DocumentColor& out)
     return r.ok();
 }
 
+// Images d'un calque vidéo : une tuile ou une image partagée n'est écrite qu'une fois
+void writeVideo(Writer& w, const VideoData& v, const DocumentColor& color)
+{
+    std::unordered_map<const Tile*, uint32_t> tileRank;
+    std::unordered_map<const Plane*, uint32_t> frameRank;
+    std::vector<std::shared_ptr<const Tile>> tiles;
+    std::vector<const Plane*> frames;
+    const auto keysOf = [](const Plane& p) {
+        std::vector<uint64_t> keys;
+        for (const auto& [k, t] : p.pixels.tiles()) keys.push_back(k);
+        std::sort(keys.begin(), keys.end());
+        return keys;
+    };
+    const auto collect = [&](const std::vector<VideoFrame>& list) {
+        for (const VideoFrame& f : list) {
+            if (!frameRank.emplace(f.get(), static_cast<uint32_t>(frames.size())).second) continue;
+            frames.push_back(f.get());
+            for (const uint64_t k : keysOf(*f)) {
+                const auto& t = f->pixels.tiles().at(k);
+                if (tileRank.emplace(t.get(), static_cast<uint32_t>(tiles.size())).second) tiles.push_back(t);
+            }
+        }
+    };
+    collect(v.frames);
+    if (v.originals) collect(*v.originals);
+    const size_t c = w.beginChunk("LVID");
+    w.f64(v.fps);
+    w.u8(static_cast<uint8_t>((v.showAltered ? 1 : 0) | (v.originals ? 2 : 0)));
+    writeString(w, v.path);
+    w.u32(static_cast<uint32_t>(tiles.size()));
+    for (const auto& t : tiles) {
+        const auto open = openTile(t);
+        w.compressed(open->px.data(), open->px.size());
+        if (color.format.plainRgb8()) continue;
+        const std::vector<uint8_t> raw = shuffleNative(*nativeOf(t.get(), color));
+        w.compressed(raw.data(), raw.size());
+    }
+    w.u32(static_cast<uint32_t>(frames.size()));
+    for (const Plane* p : frames) {
+        w.i32(p->x);
+        w.i32(p->y);
+        const std::vector<uint64_t> keys = keysOf(*p);
+        w.u32(static_cast<uint32_t>(keys.size()));
+        for (const uint64_t k : keys) {
+            w.i32(tileKeyX(k));
+            w.i32(tileKeyY(k));
+            w.u32(tileRank.at(p->pixels.tiles().at(k).get()));
+        }
+    }
+    const auto ranks = [&](const std::vector<VideoFrame>& list) {
+        w.u32(static_cast<uint32_t>(list.size()));
+        for (const VideoFrame& f : list) w.u32(frameRank.at(f.get()));
+    };
+    ranks(v.frames);
+    if (v.originals) ranks(*v.originals);
+    w.endChunk(c);
+}
+
+std::shared_ptr<const VideoData> readVideo(Reader& c, const DocumentColor& color)
+{
+    VideoData v;
+    const double fps = c.f64();
+    v.fps = validFps(fps) ? static_cast<float>(fps) : 30.f;
+    const uint8_t flags = c.u8();
+    v.showAltered = flags & 1;
+    const auto path = readString(c);
+    if (!path) return nullptr;
+    v.path = *path;
+    const uint32_t tileCount = c.u32();
+    if (tileCount > c.left() / 4) return nullptr;
+    std::vector<std::shared_ptr<Tile>> tiles;
+    std::vector<uint8_t> raw(static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes()));
+    for (uint32_t i = 0; i < tileCount; ++i) {
+        auto t = std::make_shared<Tile>();
+        if (!c.inflateInto(t->px.data(), t->px.size())) return nullptr;
+        if (!color.format.plainRgb8()) {
+            if (!c.inflateInto(raw.data(), raw.size())) return nullptr;
+            auto n = std::make_shared<NativePixels>(color.format);
+            unshuffleNative(raw, *n);
+            t->native = std::move(n);
+        }
+        tiles.push_back(std::move(t));
+    }
+    const auto host = color.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(color);
+    const uint32_t frameCount = c.u32();
+    if (frameCount > c.left() / 12) return nullptr;
+    std::vector<VideoFrame> frames;
+    for (uint32_t i = 0; i < frameCount; ++i) {
+        auto p = std::make_shared<Plane>();
+        p->x = c.i32();
+        p->y = c.i32();
+        const uint32_t n = c.u32();
+        if (!c.ok() || n > c.left() / 12 || std::abs(static_cast<int64_t>(p->x)) > kMaxCoord || std::abs(static_cast<int64_t>(p->y)) > kMaxCoord) return nullptr;
+        for (uint32_t k = 0; k < n; ++k) {
+            const int tx = c.i32(), ty = c.i32();
+            const uint32_t at = c.u32();
+            if (at >= tiles.size() || std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile) return nullptr;
+            p->pixels.setTile(tx, ty, tiles[at]);
+        }
+        p->pixels.setColor(host);
+        frames.push_back(std::move(p));
+    }
+    const auto ranks = [&](std::vector<VideoFrame>& list) {
+        const uint32_t n = c.u32();
+        if (!c.ok() || n > c.left() / 4 || n > static_cast<uint32_t>(kMaxTimelineFrames)) return false;
+        for (uint32_t i = 0; i < n; ++i) {
+            const uint32_t at = c.u32();
+            if (at >= frames.size()) return false;
+            list.push_back(frames[at]);
+        }
+        return true;
+    };
+    if (!ranks(v.frames) || v.frames.empty()) return nullptr;
+    if ((flags & 2) && !ranks(v.originals.emplace())) return nullptr;
+    return c.ok() ? std::make_shared<const VideoData>(std::move(v)) : nullptr;
+}
+
 } // namespace
 
-std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng)
+std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint8_t> thumbnailPng)
 {
+    // Les retouches de l'image affichée vont d'abord dans la pile de leur calque vidéo
+    Document stored;
+    const bool video = std::any_of(source.layers().begin(), source.layers().end(), [](const Layer& l) { return l.video != nullptr; });
+    if (video) storeVideo(stored = source);
+    const Document& doc = video ? stored : source;
     Writer w;
     w.bytes(kMagic, 8);
     w.u32(std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.filterLayer != nullptr; }) ? kVersion : 1);
@@ -671,6 +794,8 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
             }
             w.endChunk(c);
         }
+
+        if (isVideo(l)) writeVideo(w, *l.video, doc.color);
 
         // Masque de fusion du calque qui précède : une seule couche (le gris), tuiles compressées
         if (l.mask) {
@@ -970,6 +1095,13 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         if (l.psd) writePsdLayer(w, l);
     }
     if (doc.psd) writePsdData(w, *doc.psd);
+    if (doc.timeline) {
+        const Timeline& t = *doc.timeline;
+        c = w.beginChunk("TIML");
+        w.f64(t.fps);
+        for (const int n : {t.duration, t.current, t.workStart, t.workEnd}) w.u32(static_cast<uint32_t>(n));
+        w.endChunk(c);
+    }
 
     if (doc.hasSelection()) {
         const Mask& m = doc.selection();
@@ -1350,6 +1482,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     LayerComps comps;
     TextStyles textStyles;
     Variables variables;
+    std::optional<Timeline> timeline;
     std::vector<AlphaChannel> channels;
     GlobalLight light;
     double resolution = 72.0;
@@ -1486,6 +1619,16 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (c.left() >= 4) l.link = c.u32();
             }
             layers.push_back(std::move(l));
+        } else if (is("LVID")) {
+            if (layers.empty() || !(layers.back().video = readVideo(c, color)))
+                return fail(img::translate("core", "Le fichier est endommagé (images d'un calque vidéo illisibles)."));
+        } else if (is("TIML") && c.left() >= 24) {
+            Timeline t;
+            const double fps = c.f64();
+            t.fps = validFps(fps) ? static_cast<float>(fps) : 30.f;
+            for (int* n : {&t.duration, &t.current, &t.workStart, &t.workEnd}) *n = static_cast<int>(std::min<uint32_t>(c.u32(), kMaxTimelineFrames));
+            t.clamp();
+            timeline = t;
         } else if (is("LMSK")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
             LayerMask m;
@@ -2243,6 +2386,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     for (VariableDef& d : variables.defs) d.layer = doc.layer(static_cast<int>(d.layer)).uid;
     if (variables.active < -1 || variables.active >= static_cast<int>(variables.dataSets.size())) variables.active = -1;
     doc.variables = std::move(variables);
+    doc.timeline = timeline;
     doc.textStyles = std::move(textStyles);
     doc.channels = std::move(channels);
     doc.light = light;

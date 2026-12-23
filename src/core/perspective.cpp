@@ -174,6 +174,11 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
         if (mask) setMaskFromLayer(*mask, project(maskAsLayer(*mask)));
         l.mask = std::move(mask);
     }
+    mapVideoFrames(layers, doc.color, [&](Plane& p) {
+        Layer l;
+        static_cast<Plane&>(l) = std::move(p);
+        p = static_cast<Plane&&>(project(l));
+    });
     // La sélection suit, échantillonnée en bilinéaire
     Mask selection;
     if (doc.hasSelection()) {

@@ -442,6 +442,12 @@ std::vector<Block> Writing::content(const Layer& l)
         if (meta.empty()) dropBlocks(raw, [](std::string_view k) { return k == "shmd"; });
         else putBlock(raw, "shmd", std::move(meta));
     }
+    if (out_.dropTimeline)
+        if (const Block* shmd = find("shmd"))
+            if (auto rest = withoutTimeline(*shmd->data)) {
+                if (rest->empty()) dropBlocks(raw, [](std::string_view k) { return k == "shmd"; });
+                else putBlock(raw, "shmd", std::move(*rest));
+            }
     raw.insert(raw.begin(), made.begin(), made.end());
     return raw;
 }
@@ -985,6 +991,7 @@ void Writing::run()
     if (flatMode && doc_.channels.empty()) return flat();
     if (mode == ColorMode::Multichannel) return inks();
     out_.freshComps = compsChanged(doc_);
+    out_.dropTimeline = timelineDeleted(doc_);
     if (out_.options.layers) layers();
     finishText(out_);
     finishSmart(out_);

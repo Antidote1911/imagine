@@ -22,7 +22,7 @@ void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 
 History::State History::capture(const Document& doc)
 {
-    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables};
+    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables, doc.timeline};
     for (Layer& l : s.layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
     return s;
 }
@@ -47,6 +47,7 @@ void History::apply(const State& s, Document& doc)
     doc.comps = s.comps;
     doc.textStyles = s.textStyles;
     doc.variables = s.variables;
+    doc.timeline = s.timeline;
     doc.color = s.color;
     restoreChannels(doc, s.channels);
 }
@@ -406,6 +407,19 @@ void History::amend(const Document& doc)
     next.origin = current.origin;
     next.visibility = std::move(current.visibility);
     noteVisibility(current.layers, next.layers, next.visibility);
+    current = std::move(next);
+}
+
+void History::updateTimeline(const Document& doc)
+{
+    if (index_ < 0 || index_ >= count()) return;
+    State& current = states_[static_cast<size_t>(index_)];
+    State next = capture(doc);
+    next.label = std::move(current.label);
+    next.id = current.id;
+    next.change = current.change;
+    next.origin = current.origin;
+    next.visibility = std::move(current.visibility);
     current = std::move(next);
 }
 

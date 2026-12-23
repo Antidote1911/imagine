@@ -61,6 +61,7 @@ struct Export {
     uint32_t nextId = 0;
     std::vector<Block> globals; // blocs globaux à écrire
     bool freshComps = false;
+    bool dropTimeline = false;
     std::shared_ptr<TextState> texts; // psdtext.cpp
     std::shared_ptr<SmartState> smart; // psdsmart.cpp
 
@@ -122,6 +123,9 @@ struct MergedInfo {
 };
 void writeDocumentExtras(Export& out, const MergedInfo& merged); // ressources d'après le document et celles gardées
 bool compsChanged(const Document& doc);
+void readTimeline(Import& in); // Montage (ressource 1075), une fois les calques lus
+bool timelineDeleted(const Document& doc); // le montage du fichier a été supprimé
+std::optional<Bytes> withoutTimeline(View shmd); // shmd sans les données de montage ; vide : pas de bloc ; rien : inchangé
 // shmd d'un calque avec ses réglages de compositions ; vide : pas de bloc
 Bytes layerCompsBlock(const Export& out, const Layer& l, uint32_t id, const Block* shmd);
 std::shared_ptr<const Duotone> readDuotone(const File& f, const CmykSpace* cmyk, bool& unknown);

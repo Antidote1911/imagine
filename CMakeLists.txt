@@ -269,6 +269,7 @@ add_library(imagine_core STATIC
     src/core/geometry.h   src/core/geometry.cpp
     src/core/measure.h    src/core/measure.cpp
     src/core/history.h    src/core/history.cpp
+    src/core/video.h src/core/video.cpp
     src/core/layermask.h  src/core/layermask.cpp
     src/core/transform.h  src/core/transform.cpp
     src/core/fileformat.h src/core/fileformat.cpp

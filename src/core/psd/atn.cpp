@@ -322,6 +322,7 @@ struct Plain {
     const char* label;
     const char* command;
     bool target = false; // Photoshop y joint le calque actif
+    bool described = false; // écrit avec un descripteur vide, au lieu d'aucun
 };
 constexpr Plain kPlain[] = {
     {"Invr", "invert", "Invert", "image.adjustments.invert"},
@@ -352,6 +353,10 @@ constexpr Plain kPlain[] = {
     {"", "disableLayerStyle", "Clear Layer Style", "layer.layerStyle.clear", true},
     {"", "rasterizeTypeLayer", "Rasterize Type Layer", "layer.rasterize.type"},
     {"", "rasterizeAll", "Rasterize All Layers", "layer.rasterize.allLayers", true},
+    {"", "addBlankVideoLayer", "New Blank Video Layer", "layer.videoLayers.newBlankVideoLayer", true},
+    {"", "insertBlankFrame", "Insert Blank Frame", "layer.videoLayers.insertBlankFrame", false, true},
+    {"", "duplicateFrame", "Duplicate Frame", "layer.videoLayers.duplicateFrame", false, true},
+    {"", "deleteFrame", "Delete Frame", "layer.videoLayers.deleteFrame", false, true},
     {"", "textLoadDefaultTypeStyles", "Load Default Type Styles", "type.loadDefaultTypeStyles", true},
     {"", "textSaveDefaultTypeStyles", "Save Default Type Styles", "type.saveDefaultTypeStyles", true},
     {"", "newPlacedLayer", "Convert to Smart Object", "layer.smartObjects.convertToSmartObject"},
@@ -2727,7 +2732,7 @@ std::optional<Event> eventOf(const ActionStep& s)
         return same ? std::move(e) : std::nullopt;
     }
     for (const Plain& p : kPlain)
-        if (s.command == p.command) return Event{p.code, p.name, p.label, p.target ? std::optional(onLayer()) : std::nullopt};
+        if (s.command == p.command) return Event{p.code, p.name, p.label, p.target ? std::optional(onLayer()) : p.described ? std::optional(Descriptor()) : std::nullopt};
     if (s.command == kActionStopCommand) {
         Descriptor d;
         d.with("Msge", Value::str(s.values.size() > 1 ? s.values[1] : "")).with("Cntn", Value::boolean(!s.values.empty() && s.values[0] == "1"));

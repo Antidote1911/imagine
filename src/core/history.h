@@ -32,6 +32,9 @@ public:
     void amend(const Document& doc);
     // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
     void updateGroupView(const Document& doc);
+    // Montage : la tête de lecture et les réglages ne font pas d'étape (PhotoCraft) ; l'état courant prend le document,
+    // les états rétablissables restent.
+    void updateTimeline(const Document& doc);
     // Le mode d'affichage d'un échantillonnage de couleur ne crée pas d'étape et reste quand on annule : les états voisins de
     // même taille qui ont ce point le prennent.
     void updateSamplerModes(const Document& doc);
@@ -162,6 +165,7 @@ private:
         TextStyles textStyles;
         DocumentColor color;
         Variables variables;
+        std::optional<Timeline> timeline;
         Change change = Change::Other; // nature de l’action, indépendante du libellé traduit
         std::optional<uint64_t> origin = {};
         std::vector<uint64_t> visibility = {}; // yeux modifiés par une étape enregistrée depuis la ligne précédente

@@ -20,6 +20,7 @@
 namespace img {
 
 struct LayerStyle; // effects.h
+struct VideoData;  // video.h
 struct SmartObject; // smartobject.h
 namespace psd {
 struct LayerData; // psd/psddata.h
@@ -194,6 +195,9 @@ struct Layer : Plane {
     // Objet dynamique : son contenu et son placement ; ses pixels sont le rendu du contenu (core/smartobject.h),
     // partagé entre les états de l'historique (on le remplace, on ne le modifie pas)
     std::shared_ptr<const SmartObject> smart;
+    // Calque vidéo : sa pile d'images ; ses pixels sont celle de la tête de lecture (core/video.h). Partagé entre les
+    // états de l'historique (on le remplace, on ne le modifie pas)
+    std::shared_ptr<const VideoData> video;
     // Groupe : entrée sans pixels de la pile ; ses enfants sont les calques juste en dessous (Document).
     bool group = false;
     bool expanded = true; // groupe ouvert dans le panneau Calques

@@ -519,6 +519,18 @@ struct Tree {
             if (detail) fx.set("data", data);
             v.set("effects", fx);
         }
+        if (img::isVideo(l)) {
+            Value video = Value::object(), source("blank");
+            if (!l.video->path.empty()) {
+                source = Value::object();
+                source.set("file", l.video->path);
+            }
+            video.set("frames", l.video->count());
+            video.set("fps", num(l.video->fps));
+            video.set("showAltered", l.video->showAltered);
+            video.set("source", source);
+            v.set("video", video);
+        }
         return v;
     }
 
@@ -676,7 +688,14 @@ Value describe(const img::Document& doc, const QString& path, bool detail, const
         notes.items().push_back(std::move(one));
     }
     v.set("notes", notes);
-    v.set("timeline", Value()); // Imagine n'a pas de montage
+    Value timeline;
+    if (doc.timeline) {
+        timeline = Value::object();
+        timeline.set("fps", num(doc.timeline->fps));
+        timeline.set("duration", doc.timeline->duration);
+        timeline.set("current", doc.timeline->current);
+    }
+    v.set("timeline", timeline);
     Value variables;
     if (!doc.variables.empty()) {
         Value defs = Value::array(), sets = Value::array();

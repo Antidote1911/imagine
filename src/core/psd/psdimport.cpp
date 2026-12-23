@@ -884,6 +884,7 @@ bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, s
         if (layeredMode(file.header)) reading.layers();
         reading.merged();
         if (d.layerCount() == 0) throw PsdError(translate("core", "le fichier n'a ni calque ni image lisible"));
+        readTimeline(in);
         reading.keepMerged();
         doc = std::move(d);
         if (warnings) {

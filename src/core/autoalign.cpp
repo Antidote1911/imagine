@@ -654,6 +654,7 @@ AutoAlignResult autoAlignLayers(Document& doc, const AutoAlignOptions& options, 
         const bool placed = al->placements[k].has_value();
         if (placed && (ex || ey)) {
             l.x += ex, l.y += ey;
+            mapVideoFrames(l, [&](Plane& p) { p.x += ex, p.y += ey; });
             if (l.mask) l.mask->x += ex, l.mask->y += ey;
             if (l.vmask) translateVectorMask(*l.vmask, ex, ey);
         }
@@ -662,7 +663,10 @@ AutoAlignResult autoAlignLayers(Document& doc, const AutoAlignOptions& options, 
     if (grew && doc.hasBackground()) fillBehind(doc.layer(0), doc.bounds(), {255, 255, 255, 255});
     // Les calques de pixels qui n'étaient pas sélectionnés sont coupés à la zone de travail
     for (int i = 0; i < doc.layerCount(); ++i)
-        if (Layer& l = doc.layer(i); plainPixels(l) && std::find(ids.begin(), ids.end(), i) == ids.end()) l.pixels.clip(doc.bounds().translated(-l.x, -l.y));
+        if (Layer& l = doc.layer(i); plainPixels(l) && std::find(ids.begin(), ids.end(), i) == ids.end()) {
+            l.pixels.clip(doc.bounds().translated(-l.x, -l.y));
+            mapVideoFrames(l, [&](Plane& p) { p.pixels.clip(doc.bounds().translated(-p.x, -p.y)); });
+        }
     return out;
 }
 

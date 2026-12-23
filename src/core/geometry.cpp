@@ -610,6 +610,11 @@ void cropDocument(Document& doc, Rect r, bool deletePixels)
             p->y -= r.y;
         }
     }
+    mapVideoFrames(layers, doc.color, [&](Plane& p) {
+        if (deletePixels) p.pixels.clip(r.translated(-p.x, -p.y));
+        p.x -= r.x;
+        p.y -= r.y;
+    });
     Mask selection;
     if (doc.hasSelection()) {
         Buffer m(r.w, r.h, 1);
@@ -701,6 +706,13 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
         if (cancel && cancel->load(std::memory_order_relaxed)) return;
         throughMask(l, [&](Layer& d) { resize(d, Resample::Bilinear, false); }); // un masque, toujours en bilinéaire
     }
+    if (!clip) // un aperçu ne montre que l'image courante
+        mapVideoFrames(layers, doc.color, [&](Plane& p) {
+            Layer l;
+            static_cast<Plane&>(l) = std::move(p);
+            resize(l, method, true);
+            p = std::move(static_cast<Plane&>(l));
+        });
     doc.setSize(width, height);
     doc.restore(std::move(layers), doc.activeOrNone(), Mask{}); // la sélection tombe, comme dans Photoshop (PhotoCraft d6475da125)
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x * sx, y * sy}; });
@@ -776,6 +788,12 @@ void turnDocument(Document& doc, Turn turn)
         apply(l);
         throughMask(l, apply);
     }
+    mapVideoFrames(layers, doc.color, [&](Plane& p) {
+        Layer l;
+        static_cast<Plane&>(l) = std::move(p);
+        apply(l);
+        p = std::move(static_cast<Plane&>(l));
+    });
     Mask selection;
     if (doc.hasSelection()) {
         const Buffer m = turned(readMask(doc.selection()), turn);

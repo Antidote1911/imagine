@@ -507,6 +507,11 @@ void rotateDocument(Document& doc, double degrees, Resample method)
         if (mask) transformMask(*mask, m, method);
         l.mask = std::move(mask);
     }
+    mapVideoFrames(layers, doc.color, [&](Plane& p) {
+        Layer l;
+        static_cast<Plane&>(l) = std::move(p);
+        p = static_cast<Plane&&>(transformedLayer(l, m, method));
+    });
     Mask selection;
     if (doc.hasSelection()) selection = transformedMask(doc.selection(), m, Resample::Bilinear, b.w, b.h);
     doc.setSize(b.w, b.h);

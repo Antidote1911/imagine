@@ -16,6 +16,11 @@
 //         ICC (u32 taille, octets), palette (u32 entrées + 1, RVB, i32 entrée transparente), encres de bichromie
 //   LNAT  (après le LAYR d'un calque de ce document) u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille,
 //         valeurs exactes compressées (par couche et par octet, en écarts sur la ligne)
+//   LVID  (après le LAYR d'un calque vidéo) f64 images par seconde, u8 drapeaux (1 : vidéo altérée montrée, 2 : métrage
+//         gardé), chemin du métrage, u32 tuiles distinctes (u32 taille et pixels compressés, puis, si le document a un
+//         COLR autre que RVB 8 bits, u32 taille et valeurs exactes comme LNAT), u32 images distinctes (i32 x, i32 y,
+//         u32 tuiles, puis i32 tx, i32 ty, u32 rang de la tuile), u32 images et le rang de chacune, puis celles du métrage
+//   TIML  (si le document a un montage) f64 images par seconde, u32 durée, tête de lecture, début et fin de la zone de travail
 //   LMSK  (après le LAYR d'un calque qui a un masque de fusion) u8 valeur hors masque, u8 activé, u8 lié,
 //         i32 x, i32 y, u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, gris zlib (256 × 256)
 //   LMNT, LSFN, ACNT  (document 16 ou 32 bits, après le LMSK, le LSFM ou l'ACHN) valeurs exactes du masque, du masque

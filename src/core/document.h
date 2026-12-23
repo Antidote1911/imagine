@@ -16,6 +16,7 @@
 #include "textstyles.h"
 #include "slices.h"
 #include "variables.h"
+#include "video.h"
 
 #include <optional>
 #include "path.h"
@@ -166,6 +167,7 @@ public:
     double resolution = 72.0; // pixels par pouce (Taille de l'image, Nouveau document)
     MeasurementScale scale;   // Image › Analyse › Définir l'échelle de mesure (dans l'historique et le fichier)
     Variables variables;      // Image › Variables : variables et ensembles de données (dans l'historique et le fichier)
+    std::optional<Timeline> timeline; // Fenêtre › Montage (dans l'historique et le fichier)
     int activeCountGroup = 0;
     std::shared_ptr<const psd::DocumentData> psd; // document lu dans un PSD : ce qu'imagine n'en comprend pas, réécrit tel quel
     Document(int width, int height) : w_(width), h_(height) {}

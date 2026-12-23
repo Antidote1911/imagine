@@ -956,6 +956,7 @@ bool Document::mergeDown(int i)
         Layer& down = layers_[static_cast<size_t>(i - 1)];
         if (down.fill) rasterizeFill(down, bounds());
         down.text.reset();
+        down.video.reset();
         down.smart.reset(); // le résultat est un calque de pixels
         applyLayerMask(down, bounds());
         applyVectorMask(down);
@@ -985,6 +986,7 @@ bool Document::mergeDown(int i)
     applyVectorMask(down);
     down.text.reset(); // le résultat est un calque de pixels
     down.smart.reset();
+    down.video.reset();
     if (up.visible) {
         // Chaque tuile du calque du haut, ligne par ligne, dans les tuiles du calque du bas (les deux
         // calques n'ont pas forcément la même position).
@@ -1072,7 +1074,7 @@ bool Document::stampVisible(std::string name)
     if (!any) return false;
     TileBuffer image = visiblePixels(false);
     const Layer* l = activeLayer();
-    const int at = l && !l->background && l->hasPixels() && !l->text && !l->smart && !l->pixelsLocked() && contentBounds(*l).empty() ? active() : addLayer(std::move(name));
+    const int at = l && !l->background && l->hasPixels() && !l->text && !l->smart && !l->video && !l->pixelsLocked() && contentBounds(*l).empty() ? active() : addLayer(std::move(name));
     Layer& to = layer(at);
     to.x = to.y = 0;
     to.pixels = std::move(image);
@@ -1163,6 +1165,7 @@ void Document::moveLayerBy(int i, int dx, int dy)
         Layer& l = layers_[static_cast<size_t>(k)];
         l.x += dx;
         l.y += dy;
+        mapVideoFrames(l, [&](Plane& p) { p.x += dx, p.y += dy; });
         if (l.mask && l.mask->linked) {
             l.mask->x += dx;
             l.mask->y += dy;
@@ -1231,6 +1234,10 @@ bool Document::moveLayerWrapped(int i, int dx, int dy)
             continue;
         }
         changed |= wrapPlane(l, bounds(), dx, dy);
+        mapVideoFrames(l, [&](Plane& p) {
+            p.pixels.setColor(l.pixels.color());
+            wrapPlane(p, bounds(), dx, dy);
+        });
         if (l.mask && l.mask->linked) changed |= wrapPlane(*l.mask, bounds(), dx, dy);
     }
     return changed;
