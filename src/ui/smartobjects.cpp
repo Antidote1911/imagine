@@ -841,20 +841,25 @@ void MainWindow::convertToLinked(const QString& given)
     if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + QLatin1String(kNative);
     Session contents(*l->smart->contents, tr("Ouvrir"));
     if (!writeSessionFile(&contents, path, true)) return;
-    const uint64_t id = l->smart->contentsId;
+    // Ce calque seul est lié, avec un contenu à lui : les copies qui partageaient le sien le gardent (PhotoCraft #26917)
+    const uint64_t layer = l->uid;
     const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
     s->editLayers(
         [&](img::Document& d) {
-            return editInstances(
-                d, id,
-                [&](img::SmartObject& sm) {
-                    sm.raw.reset();
-                    sm.pendingLink = false;
-                    sm.linkedPath = abs;
-                    sm.linkedStamp = linkedFileStamp(path);
-                    sm.fileName = fileName;
-                },
-                false);
+            for (int i = 0; i < d.layerCount(); ++i) {
+                img::Layer& x = d.layer(i);
+                if (x.uid != layer || !x.smart) continue;
+                img::SmartObject sm = *x.smart;
+                sm.contentsId = img::newContentsId();
+                sm.raw.reset();
+                sm.pendingLink = false;
+                sm.linkedPath = abs;
+                sm.linkedStamp = linkedFileStamp(path);
+                sm.fileName = fileName;
+                x.smart = std::make_shared<const img::SmartObject>(std::move(sm));
+                return true;
+            }
+            return false;
         },
         tr("Convertir en objet lié"));
 }

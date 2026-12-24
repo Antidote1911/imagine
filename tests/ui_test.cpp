@@ -55990,6 +55990,36 @@ private slots:
         QCOMPARE(img::contentBounds(active()), (img::Rect{10, 10, 8, 6}));
         QCOMPARE(active().pixelAt(13, 12).g, uint8_t(255));
 
+        // Convertir en objet lié ne lie que ce calque : une copie qui partageait son contenu le garde, ainsi que sa fenêtre
+        // de contenu ouverte depuis l'un ou l'autre (PhotoCraft #26917)
+        {
+            const int one = s->doc().active(), at = s->history().index();
+            const uint64_t shared = active().smart->contentsId;
+            QVERIFY(s->duplicateLayer(QStringLiteral("Double")));
+            const int two = s->doc().active();
+            QCOMPARE(active().smart->contentsId, shared);
+            cmd("layer.smartObjects.editContents")->trigger();
+            Session* inside = w.currentSession();
+            QVERIFY(inside != s);
+            for (int k = 0; k < w.documentArea()->tabs()->count() && w.currentSession() != s; ++k) w.documentArea()->tabs()->setCurrentIndex(k);
+            QCOMPARE(w.currentSession(), s);
+            const QString alone = dir.filePath(QStringLiteral("seul.png"));
+            const int states = s->history().index();
+            w.convertToLinked(alone);
+            QCOMPARE(s->history().index(), states + 1);
+            QVERIFY(!s->doc().layer(two).smart->linkedPath.empty() && s->doc().layer(two).smart->contentsId != shared);
+            QVERIFY(s->doc().layer(one).smart->linkedPath.empty() && s->doc().layer(one).smart->contentsId == shared);
+            const auto kept = s->doc().layer(two).pixelAt(13, 12);
+            for (int k = 0; k < w.documentArea()->tabs()->count() && w.currentSession() != inside; ++k) w.documentArea()->tabs()->setCurrentIndex(k);
+            cmd("image.adjustments.invert")->trigger();
+            cmd("file.save")->trigger();
+            cmd("file.close")->trigger();
+            QCOMPARE(w.currentSession(), s);
+            QCOMPARE(s->doc().layer(two).pixelAt(13, 12), kept);
+            QCOMPARE(s->doc().layer(one).pixelAt(13, 12).g, uint8_t(0));
+            while (s->history().index() > at) s->undo();
+            QCOMPARE(s->doc().active(), one);
+        }
         // Convertir en objet lié, puis le fichier change : Mettre à jour le contenu modifié le relit
         const QString linkPath = dir.filePath(QStringLiteral("lien.png"));
         w.convertToLinked(linkPath);
