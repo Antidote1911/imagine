@@ -2822,6 +2822,54 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     return ok;
 }
 
+namespace {
+// Écrêtages de Tons foncés/Tons clairs : au millième, arrondi au plus proche et sans zéros de fin. Une flèche avance de
+// 0,001 et Maj + flèche de 0,01, jusqu'au multiple suivant (PhotoCraft #26556).
+class ClipSpin final : public QDoubleSpinBox {
+public:
+    ClipSpin() { setSingleStep(0.001); }
+    QString textFromValue(double v) const override
+    {
+        QString out = QDoubleSpinBox::textFromValue(v);
+        const QString point = locale().decimalPoint();
+        if (!out.contains(point)) return out;
+        while (out.endsWith(locale().zeroDigit())) out.chop(1);
+        if (out.endsWith(point)) out.chop(point.size());
+        return out;
+    }
+    double valueFromText(const QString& text) const override { return std::floor(number(text).value_or(value()) * 1000 + 0.5) / 1000; }
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        const auto v = number(text);
+        return v && *v >= minimum() && *v <= maximum() ? QValidator::Acceptable : QDoubleSpinBox::validate(text, pos);
+    }
+    void stepBy(int steps) override { stepTo(steps, 1); }
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        if (e->modifiers().testFlag(Qt::ShiftModifier) && (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down)) stepTo(e->key() == Qt::Key_Up ? 1 : -1, 10);
+        else QDoubleSpinBox::keyPressEvent(e);
+    }
+
+private:
+    std::optional<double> number(QString text) const
+    {
+        if (text.endsWith(suffix())) text.chop(suffix().size());
+        bool ok = false;
+        const double v = locale().toDouble(text.trimmed(), &ok);
+        return ok ? std::optional(v) : std::nullopt;
+    }
+    void stepTo(int steps, int thousandths)
+    {
+        interpretText();
+        const double at = value() * 1000 / thousandths;
+        setValue(((steps > 0 ? std::floor(at + 1e-6) : std::ceil(at - 1e-6)) + steps) * thousandths / 1000);
+        selectAll();
+    }
+};
+} // namespace
+
 bool runShadowsHighlights(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Tons foncés/Tons clairs"));
@@ -2844,7 +2892,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
                             bool extra) {
         const double scale = std::pow(10.0, decimals);
         auto* name = new QLabel(label);
-        auto* field = new QDoubleSpinBox;
+        auto* field = decimals == 3 ? new ClipSpin : new QDoubleSpinBox;
         field->setDecimals(decimals);
         field->setRange(min, max);
         field->setValue(value);

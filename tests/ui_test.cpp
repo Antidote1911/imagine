@@ -63514,6 +63514,37 @@ private slots:
             amount->setValue(61);
             clip->setValue(.125);
             radius->setValue(258);
+            // Écrêtages au millième, sans zéros de fin, un pas de 0,001 ou de 0,01 avec Maj (PhotoCraft #26556)
+            for (const char* name : {"blackClip", "whiteClip"}) {
+                auto* f = dialog->findChild<QDoubleSpinBox*>(QLatin1String(name));
+                auto* edit = f->findChild<QLineEdit*>();
+                const QString point = f->locale().decimalPoint();
+                const auto shown = [&] { return f->cleanText().replace(point, QStringLiteral(".")); };
+                const auto type = [&](QString text) {
+                    edit->selectAll();
+                    QTest::keyClicks(edit, text.replace(QLatin1Char('.'), point));
+                    f->interpretText();
+                };
+                QVERIFY(edit->text().endsWith(QLatin1Char('%')));
+                type(QStringLiteral("1.2345"));
+                QCOMPARE(f->value(), 1.235);
+                QCOMPARE(shown(), QStringLiteral("1.235"));
+                type(QStringLiteral("0.005"));
+                QCOMPARE(shown(), QStringLiteral("0.005"));
+                type(QStringLiteral("50"));
+                QCOMPARE(shown(), QStringLiteral("50"));
+                f->setValue(.01);
+                QCOMPARE(shown(), QStringLiteral("0.01"));
+                QTest::keyClick(f, Qt::Key_Up);
+                QCOMPARE(f->value(), .011);
+                QTest::keyClick(f, Qt::Key_Down);
+                QCOMPARE(f->value(), .01);
+                QTest::keyClick(f, Qt::Key_Up, Qt::ShiftModifier);
+                QCOMPARE(f->value(), .02);
+                QTest::keyClick(f, Qt::Key_Down, Qt::ShiftModifier);
+                QCOMPARE(f->value(), .01);
+            }
+            clip->setValue(.125);
             defaults->click();
             choose();
             dialog->findChild<QPushButton*>("shadowsSave")->click();
