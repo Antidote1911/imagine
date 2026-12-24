@@ -63369,6 +63369,58 @@ private slots:
         });
         tones->trigger();
         QVERIFY2(alert.contains(QStringLiteral("le calque actif est vide")), qPrintable(alert));
+
+        // Correction sélective : RVB et CMJN seulement, ni masque, ni une seule couche, ni calque masqué (PhotoCraft #26545)
+        auto* selective = w.command(QStringLiteral("image.adjustments.selectiveColor"));
+        const auto offered = [&](img::ColorMode mode, D depth) {
+            refused(open(mode, depth));
+            return selective->isEnabled();
+        };
+        QVERIFY(offered(Rgb, D::U8) && offered(Rgb, D::F32) && offered(Cmyk, D::U8));
+        QVERIFY(!offered(Lab, D::U8) && !offered(Grayscale, D::U8));
+        s = open(Rgb, D::U8);
+        s->selectChannel(0, false);
+        refused(s);
+        QVERIFY(!selective->isEnabled());
+        s->selectChannel(-1, false);
+        refused(s);
+        QVERIFY(selective->isEnabled());
+        s->setLayerVisible(0, false);
+        refused(s);
+        QVERIFY(!selective->isEnabled());
+        s->setLayerVisible(0, true);
+        s->addMask(Session::MaskKind::RevealAll);
+        s->setEditingMask(true);
+        refused(s);
+        QVERIFY(!selective->isEnabled() && w.command(QStringLiteral("image.adjustments.brightnessContrast"))->isEnabled());
+        s->setEditingMask(false);
+        refused(s);
+        QVERIFY(selective->isEnabled());
+        // Calque vide : Correction sélective et Cristallisation (#27719) alertent sans ouvrir leur boîte
+        s->doc().layer(0).pixels.clear();
+        const int states = s->history().count();
+        for (const auto& [id, why] : {std::pair{"image.adjustments.selectiveColor", "le calque actif est vide"}, {"filter.pixelate.crystallize", "la zone sélectionnée est vide"}}) {
+            alert.clear();
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
+            });
+            w.command(QLatin1String(id))->trigger();
+            QVERIFY2(alert.contains(QString::fromUtf8(why)), qPrintable(alert));
+        }
+        QCOMPARE(s->history().count(), states);
+        // Un calque peint, même là où la sélection n'a rien, passe comme avant
+        s->doc().layer(0).pixels.fillRect({0, 0, 4, 4}, {200, 20, 20, 255});
+        s->combineSelection(img::Mask::rect(24, 16, {10, 10, 5, 5}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        bool opened = false;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                opened = !qobject_cast<QMessageBox*>(dlg);
+                dlg->reject();
+            }
+        });
+        w.command(QStringLiteral("filter.pixelate.crystallize"))->trigger();
+        QVERIFY(opened);
     }
 
     void shadowsHighlightsSettings()

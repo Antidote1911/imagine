@@ -14495,6 +14495,14 @@ void MainWindow::updateActions()
             }
         }
         refuse("image.adjustments.channelMixer", {Grayscale, Lab, Indexed, Multichannel});
+        // Correction sélective : en RVB et en CMJN seulement, ni sur un masque, ni sur une seule couche de couleur, ni sur un
+        // calque de pixels masqué (PhotoCraft #26545) ; une couche alpha et le mode Masque suivent la règle commune
+        if (s && s->alphaTarget() < 0 && !s->editingFilterMask()) {
+            const img::Layer* l = s->doc().activeLayer();
+            refuse("image.adjustments.selectiveColor", {Lab, Grayscale, Indexed, Bitmap, Multichannel});
+            if (s->editingMask() || std::popcount(s->colorTarget()) == 1 || (l && l->hasPixels() && !l->smart && !l->visible))
+                commands_[QStringLiteral("image.adjustments.selectiveColor")]->setEnabled(false);
+        }
         refuse("image.adjustments.colorLookup", {Grayscale, Indexed, Multichannel, Cmyk, Lab});
         commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
         refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});

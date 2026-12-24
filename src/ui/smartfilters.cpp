@@ -180,18 +180,22 @@ bool MainWindow::refusesEmptyLayer(const QString& id)
     const bool hue = id == QLatin1String("image.adjustments.hueSaturation"), lookup = id == QLatin1String("image.adjustments.colorLookup"),
                bright = id == QLatin1String("image.adjustments.brightnessContrast"), mixer = id == QLatin1String("image.adjustments.channelMixer");
     const bool blackWhite = id == QLatin1String("image.adjustments.blackWhite"), shadows = id == QLatin1String("image.adjustments.shadowsHighlights");
-    if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows) return false;
+    const bool selective = id == QLatin1String("image.adjustments.selectiveColor"), crystallize = id == QLatin1String("filter.pixelate.crystallize");
+    if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows && !selective && !crystallize) return false;
     const Session* s = currentSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     if (!l || !l->hasPixels() || s->grayTarget()) return false;
     if (blackWhite && (l->smart || s->doc().color.format.mode != img::ColorMode::Rgb)) return false;
-    if (shadows && l->smart) return false;
+    if ((shadows || selective || crystallize) && l->smart) return false;
+    if (crystallize && (l->text || !s->allColorsTargeted())) return false; // une seule couche reste permise (PhotoCraft #27719)
     if (!img::contentBounds(*l).empty()) return false;
     QMessageBox::warning(this, tr("Imagine"),
                          blackWhite ? tr("Impossible d'exécuter la commande Noir et blanc : le calque actif est vide.")
                          : shadows ? tr("Impossible d'exécuter la commande Tons foncés/Tons clairs : le calque actif est vide.")
                          : hue    ? tr("Impossible d'exécuter la commande Teinte/Saturation : le calque actif est vide.")
                          : lookup ? tr("Impossible d'exécuter la commande Correspondance de couleurs : le calque actif est vide.")
+                         : selective ? tr("Impossible d'exécuter la commande Correction sélective : le calque actif est vide.")
+                         : crystallize ? tr("Impossible d'exécuter la commande : la zone sélectionnée est vide.")
                          : bright ? tr("Impossible d'exécuter la commande Luminosité/Contraste : le calque actif est vide.")
                                   : tr("Impossible d'exécuter la commande Mélangeur de couches : le calque actif est vide."));
     return true;
