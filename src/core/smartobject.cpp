@@ -1249,6 +1249,12 @@ int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<c
         if (!l.smart || l.smart->linkedPath != path) continue;
         doc.tagged(l);
         SmartObject sm = folded(l);
+        // Un objet seulement placé, à l'échelle 1, garde son centre quand son fichier change de taille ; sinon l'échelle
+        // reste la sienne, depuis le même coin (PhotoCraft #27064)
+        if (auto* h = sm.steps.size() == 1 ? std::get_if<Homography>(&sm.steps.front()) : nullptr; h && sm.contents && h->m == std::array<double, 9>{1, 0, h->m[2], 0, 1, h->m[5], 0, 0, 1}) {
+            h->m[2] += (sm.contents->width() - c->width()) / 2.0;
+            h->m[5] += (sm.contents->height() - c->height()) / 2.0;
+        }
         sm.raw.reset();
         sm.contents = c;
         sm.linkedStamp = stamp;

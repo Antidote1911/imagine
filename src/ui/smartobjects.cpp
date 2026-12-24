@@ -319,7 +319,7 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     contents.clearSelection();
     auto c = std::make_shared<const img::Document>(std::move(contents));
     const uint64_t id = child->smartContentsId();
-    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
+    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c, false) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
         // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
         QMessageBox::information(this, tr("Imagine"), tr("L'objet dynamique d'origine n'existe plus : enregistrez ce contenu dans un fichier."));
         child->setSmartParent(nullptr, 0);
@@ -368,7 +368,8 @@ void MainWindow::exportSmartContents(const QString& given)
 {
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
-    if (!l) return;
+    // Un seul objet, incorporé : un objet lié a déjà son fichier (PhotoCraft #27007)
+    if (!l || l->smart->linked() || s->doc().selectedLayers().size() > 1) return;
     QString name = QString::fromStdString(l->smart->fileName);
     if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);
     const QString path = !given.isEmpty() ? given

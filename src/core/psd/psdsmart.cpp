@@ -1111,7 +1111,10 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
         return true;
     }
 
-    const auto [w, h] = sameSource && old->size ? *old->size : std::pair(cw, ch);
+    // Un contenu de la même taille, copié ou modifié, garde la taille écrite : rapportée à une autre, même arrondie, un style
+    // de déformation deviendrait une grille (PhotoCraft #27064)
+    const bool sameSize = sameSource || (was && was->contents && was->contents->width() == cw && was->contents->height() == ch);
+    const auto [w, h] = sameSize && old->size ? *old->size : std::pair(cw, ch);
     auto steps = sm.steps;
     if (std::abs(w - cw) > 1e-6 || std::abs(h - ch) > 1e-6) {
         Homography back;

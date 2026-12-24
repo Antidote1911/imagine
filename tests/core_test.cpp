@@ -21,6 +21,7 @@
 #include "core/vanishing.h"
 #include "core/zip.h"
 #include "core/lutfile.h"
+#include <bit>
 #include <future>
 #include <thread>
 #include <lcms2.h>
@@ -36463,6 +36464,67 @@ void testSmartObjects()
         Layer t = back.layer(2);
         renderSmartObject(t);
         CHECK(contentBounds(t) == contentBounds(d.layer(copy)));
+    }
+
+    // Fichier lié mis à jour à une autre taille : seulement placé, l'objet garde son centre ; mis à l'échelle, son échelle
+    // et son coin (PhotoCraft #27064). Le contenu modifié d'un objet incorporé remplit l'ancien cadre
+    {
+        Document wide(16, 4);
+        wide.addLayer("Large");
+        wide.layer(0).pixels.fillRect({0, 0, 16, 4}, {0, 0, 255, 255});
+        const auto next = std::make_shared<const Document>(wide);
+        for (const bool scaled : {false, true}) {
+            Document linked(100, 60);
+            linked.addLayer("Lié");
+            linked.layer(0) = smartLayerFromDocument(green, "Vert", "vert.png", homographyOf(scaled ? Affine{2, 0, 0, 2, 20, 10} : Affine::translation(20, 10)), "vert.png", {});
+            Document inside = linked;
+            CHECK(relinkSmartObjects(linked, "vert.png", next) == 1);
+            CHECK(contentBounds(linked.layer(0)) == (scaled ? Rect{20, 10, 32, 8} : Rect{15, 10, 16, 4}));
+            const Rect frame = contentBounds(inside.layer(0));
+            CHECK(replaceSmartContents(inside, inside.layer(0).smart->contentsId, next, false) == 1 && contentBounds(inside.layer(0)) == frame);
+        }
+    }
+    // Taille écrite dans le PSD (Sz) autre que celle du contenu, moitié ou double : le cadre tient, Réinitialiser revient aux
+    // pixels du contenu, et le fichier réécrit se relit pareil (PhotoCraft #11529, #27064)
+    for (const double k : {0.5, 2.0}) {
+        Document source(60, 40);
+        source.addLayer("Objet");
+        source.layer(0) = smartLayerFromDocument(green, "Vert", "vert.png", homographyOf(Affine{2, 0, 0, 2, 20, 10}));
+        std::vector<uint8_t> psd = strictPsd(source, error);
+        const auto patch = [&](const char* key, double was) { // la valeur « doub » qui suit la clé, dans la taille
+            const std::string head = std::string(key) + "doub";
+            int n = 0;
+            for (size_t i = 0; i + 16 <= psd.size(); ++i) {
+                if (std::memcmp(psd.data() + i, head.data(), 8) != 0) continue;
+                uint64_t bits = 0;
+                for (size_t b = 0; b < 8; ++b) bits = bits << 8 | psd[i + 8 + b];
+                if (std::bit_cast<double>(bits) != was) continue;
+                bits = std::bit_cast<uint64_t>(was * k);
+                for (size_t b = 0; b < 8; ++b) psd[i + 8 + b] = static_cast<uint8_t>(bits >> (56 - 8 * b));
+                ++n;
+            }
+            return n;
+        };
+        CHECK(patch("Wdth", 6) == 1 && patch("Hght", 4) == 1);
+        Document read;
+        CHECK(readPsd(psd, read, error) && read.layer(0).smart);
+        if (!read.layer(0).smart) continue;
+        const Rect frame{20, 10, 12, 8};
+        CHECK(contentBounds(read.layer(0)) == frame);
+        Layer moved = read.layer(0);
+        CHECK(transformSmartObject(moved, homographyOf(Affine::translation(3, 4))) && contentBounds(moved) == frame.translated(3, 4));
+        Layer reset = read.layer(0);
+        CHECK(resetSmartTransform(reset) && contentBounds(reset) == Rect(23, 12, 6, 4));
+        read.layer(0) = reset;
+        const std::vector<uint8_t> rewritten = strictPsd(read, error);
+        Document last;
+        CHECK(readPsd(rewritten, last, error) && last.layer(0).smart);
+        if (!last.layer(0).smart) continue;
+        Layer drawn = last.layer(0);
+        renderSmartObject(drawn);
+        CHECK(contentBounds(drawn) == Rect(23, 12, 6, 4) && smartTransformIsIdentity(drawn));
+        CHECK(replaceSmartContents(last, drawn.smart->contentsId, std::make_shared<const Document>(Document(green)), false) == 1);
+        CHECK(contentBounds(last.layer(0)) == Rect(23, 12, 6, 4));
     }
 
     // Les anciens fichiers ne donnent que la date en millisecondes. Les nouveaux distinguent

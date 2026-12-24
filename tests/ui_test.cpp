@@ -55293,6 +55293,28 @@ private slots:
         const QString exported = dir.filePath(QStringLiteral("contenu.png"));
         w.exportSmartContents(exported);
         QCOMPARE(QImage(exported).size(), QSize(8, 6));
+        QVERIFY(cmd("layer.smartObjects.exportContents")->isEnabled());
+        {
+            // Avec un autre calque choisi, la commande est grisée et ne fait rien (PhotoCraft #27007)
+            const int at = s->doc().active();
+            s->selectLayerRange(at - 1, {at, at - 1});
+            QVERIFY(!cmd("layer.smartObjects.exportContents")->isEnabled());
+            w.exportSmartContents(dir.filePath(QStringLiteral("refus.png")));
+            QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("refus.png"))));
+            s->selectLayerRange(at, {at});
+            // Le contenu enregistré avec une autre zone de travail remplit l'ancien cadre (PhotoCraft #27064)
+            const img::Rect frame = img::contentBounds(active());
+            cmd("layer.smartObjects.editContents")->trigger();
+            Session* inside = w.currentSession();
+            QVERIFY(inside != s && inside->smartParent() == s);
+            inside->doc().layer(0).pixels.fillRect({-40, -40, 100, 100}, {0, 0, 255, 255});
+            inside->crop(QRect(0, 0, 16, 6), true, QStringLiteral("Taille"), {});
+            cmd("file.save")->trigger();
+            cmd("file.close")->trigger();
+            QCOMPARE(w.currentSession(), s);
+            QCOMPARE(active().smart->contents->width(), 16);
+            QCOMPARE(img::contentBounds(active()), frame);
+        }
         QImage green(4, 4, QImage::Format_RGB32);
         green.fill(Qt::green);
         QVERIFY(green.save(dir.filePath(QStringLiteral("vert.png"))));
@@ -55306,6 +55328,7 @@ private slots:
         w.convertToLinked(linkPath);
         QVERIFY(!active().smart->linkedPath.empty() && QFileInfo::exists(linkPath));
         QVERIFY(cmd("layer.smartObjects.updateModifiedContent")->isEnabled() && cmd("layer.smartObjects.embedAllLinked")->isEnabled());
+        QVERIFY(!cmd("layer.smartObjects.exportContents")->isEnabled()); // un objet lié a déjà son fichier
         QImage blue(4, 4, QImage::Format_RGB32);
         blue.fill(Qt::blue);
         QVERIFY(blue.save(linkPath));

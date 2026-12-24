@@ -14404,13 +14404,14 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);
         }
         for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
-                               "layer.smartObjects.replaceContents", "layer.smartObjects.exportContents",
+                               "layer.smartObjects.replaceContents",
                                "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
             commands_[QLatin1String(id)]->setEnabled(sm);
         commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(
             sm || (active && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked));
         for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})
             commands_[QLatin1String(id)]->setEnabled(linked);
+        commands_[QStringLiteral("layer.smartObjects.exportContents")]->setEnabled(sm && !sm->linked() && s->doc().selectedLayers().size() == 1);
         commands_[QStringLiteral("layer.smartObjects.convertToEmbedded")]->setEnabled(sm && sm->linked());
         commands_[QStringLiteral("layer.smartObjects.convertToLinked")]->setEnabled(sm && !sm->linked());
         commands_[QStringLiteral("layer.smartObjects.embedAllLinked")]->setEnabled(anyLinked);
