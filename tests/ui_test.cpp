@@ -71360,6 +71360,21 @@ private slots:
             QCOMPARE(back.layerCount(), suffix == QLatin1String("tif") ? 2 : 1);
             if (suffix != QLatin1String("bmp")) QCOMPARE(back.info.title, std::string("Falaise"));
         }
+        // BMP en gris : les octets qui complètent chaque rangée sont nuls
+        img::Document gray(37, 50);
+        gray.addLayer("Fond");
+        gray.layer(0).pixels.fillRect({0, 0, 37, 50}, {200, 200, 200, 255});
+        QVERIFY(img::convertMode(gray, img::ColorMode::Grayscale, false, "Fond"));
+        for (int round = 0; round < 3; ++round) {
+            const QByteArray bmp = documentio::encodeImage(gray, QStringLiteral("bmp"), options, gray, error);
+            const auto first = qFromLittleEndian<quint32>(bmp.constData() + 10);
+            QCOMPARE(qFromLittleEndian<quint16>(bmp.constData() + 28), quint16(8));
+            QCOMPARE(bmp.size(), qsizetype(first + 40 * 50));
+            for (int y = 0; y < 50; ++y) {
+                QVERIFY(bmp[first + 40 * y + 36] != 0);
+                QCOMPARE(bmp.mid(first + 40 * y + 37, 3), QByteArray(3, '\0'));
+            }
+        }
 #ifdef Q_OS_LINUX
         // Aucun fichier de plus de 100 Ko : l'écriture est refusée en chemin
         Session session(img::Document(doc), {});

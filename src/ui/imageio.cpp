@@ -421,6 +421,18 @@ static QByteArray withOnePlane(const QByteArray& data)
     return fixed;
 }
 
+// Les rangées d'un BMP tiennent un multiple de quatre octets ; Qt laisse au hasard ceux qui suivent une rangée de gris
+static void clearBmpPadding(QByteArray& data)
+{
+    if (!data.startsWith("BM") || data.size() < 54) return;
+    const auto u32 = [&](qsizetype at) { return qFromLittleEndian<quint32>(data.constData() + at); };
+    const qint64 start = u32(10), width = qint32(u32(18)), height = std::abs(qint64(qint32(u32(22)))), bits = qFromLittleEndian<quint16>(data.constData() + 28);
+    const qint64 used = (width * bits + 7) / 8, row = (width * bits + 31) / 32 * 4;
+    if (u32(30) != 0 || width <= 0 || used == row || start + row * height > data.size()) return; // rangées compressées, ou déjà pleines
+    char* const px = data.data() + start;
+    for (qint64 y = 0; y < height; ++y) std::fill(px + y * row + used, px + (y + 1) * row, '\0');
+}
+
 bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings, bool asStored)
 {
     filebands::Input input(path);
@@ -784,6 +796,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     }
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
     if (!writer.write(image)) return fail(writer.errorString());
+    if (suffix == QLatin1String("bmp")) clearBmpPadding(out);
     return put(out);
 }
 
