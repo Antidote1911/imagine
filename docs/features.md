@@ -1091,6 +1091,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to see the image without the filter.
 - On large images the preview keeps up with the slider: the visible part is computed first, at the displayed
   resolution, then the whole image once you stop.
+- The same goes for Displace, filter layers, smart filters and the Filter Gallery. During the drag the image may be an
+  approximation at the displayed resolution; at rest it is the one OK gives.
 - **Filter › Other › Frequency Separation** splits the active layer into two layers grouped above it: **Low Frequency**
   (tone and color) and **High Frequency** (texture and detail, in Linear Light). Together they give the image back; the
   original stays untouched below. The preview shows both side by side: drag on the image to set the radius, or with the

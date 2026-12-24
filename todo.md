@@ -6607,9 +6607,13 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Aperçu en direct dans tous les filtres : calcul hors du fil de l'interface, partie visible à la résolution affichée, puis
       calque entier au repos, série 221. Sur 24 Mpx, vue entière : flou gaussien 2,8 → 28,7 images par seconde, Accentuation
       1,6 → 24, Réduction du bruit 0,4 → 8,6. Essais `livePreview` et `core_test`.
-- [ ] Aperçu en direct, écarts restants : Galerie de filtres en vue entière, Dispersion, calques de filtre et filtres
-      dynamiques ; version réduite d'Ondulation, Demi-teintes, Pointillisme, Extrusion, Carrelage, Fibres, Halo, Éclairage.
-      Remplacement de couleur, Halo et Carrelage un peu plus lents qu'avant. Geste non essayé en 16 et 32 bits, CMJN et Lab.
+- [x] Aperçu en direct : Galerie de filtres en vue entière, Dispersion, calques de filtre et filtres dynamiques suivent le
+      curseur, calculés dans un fil à part ; version réduite d'Ondulation, Demi-teintes, Pointillisme, Extrusion, Carrelage,
+      Fibres, Halo et Éclairage, série 224. Geste essayé en 16 et 32 bits, CMJN et Lab, et fermeture pendant un calcul.
+      Essais `livePreviewTargets`, `livePreviewClosing`, `testReducedFilters`.
+- [ ] Aperçu en direct, écarts restants : Tampon, Bas-relief, Chrome, Patchwork et Emballage plastique de la galerie (1 à 5
+      images par seconde sur 12 Mpx) ; calque de filtre sous d'autres calques et filtre dynamique au milieu d'une pile, sans
+      aperçu partiel ; recomposition de la vue après OK d'un calque de filtre dans le fil de l'interface.
 - [x] Grands pinceaux : tampons du Clonage, de la Forme d'historique et des retouches répartis sur les cœurs, et tous les
       pinceaux en 16 et 32 bits, série 222. À 1000 px sur 24 Mpx, 15 à 39 ms par position deviennent 1 à 5. Essai `testSharedDabs`.
 - [x] Correcteur : raccord au relâchement sur plusieurs cœurs, 9,4 s → 0,5 s pour un long trait de 1000 px, série 222. Essai
