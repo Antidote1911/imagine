@@ -1,6 +1,7 @@
 #include "mask.h"
 #include "selectioncoverage.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 
@@ -51,7 +52,7 @@ MaskTile& Mask::writable(int tx, int ty)
         ++count_;
     } else if (t.use_count() > 1) {
         t = std::make_shared<MaskTile>(*t);
-    }
+    } else std::atomic_thread_fence(std::memory_order_acquire); // un autre fil a pu la copier avant de la rendre
     return *t;
 }
 
