@@ -165,6 +165,7 @@ bool Reading::pixels(Layer& l, const LayerRecord& r)
             return false;
         }
         std::vector<Bytes> planes(count);
+        FlatTiles flat;
         for (int y = 0; y < r.rect.h; y += kTile) {
             const int rows = std::min(kTile, r.rect.h - y);
             const auto read = [&](size_t c) {
@@ -185,7 +186,7 @@ bool Reading::pixels(Layer& l, const LayerRecord& r)
             if (full) throw std::bad_alloc();
             if (bad) throw PsdError(translate("core", "données compressées invalides"));
             const std::vector<View> views(planes.begin(), planes.end());
-            fillTiles(made, in_.doc.color, r.rect.w, rows, views, false, y);
+            fillTiles(made, in_.doc.color, r.rect.w, rows, views, false, y, &flat);
         }
     } catch (const PsdError&) {
         unreadable_ = true;
@@ -764,6 +765,7 @@ void Reading::mergedPixels(ReadMode mode)
     Layer l;
     l.name = translate("core", "Arrière-plan");
     std::vector<Bytes> planes(static_cast<size_t>(first));
+    FlatTiles flat;
     for (int y = 0; y < h_.height; y += kTile) {
         const int rows = std::min(kTile, h_.height - y);
         for (int c = 0; c < std::min(first, h_.channels); ++c) {
@@ -772,7 +774,7 @@ void Reading::mergedPixels(ReadMode mode)
             all.rows(static_cast<size_t>(c) * static_cast<size_t>(h_.height) + static_cast<size_t>(y), static_cast<size_t>(rows), p.data());
         }
         const std::vector<View> views(planes.begin(), planes.end());
-        fillTiles(l.pixels, in_.doc.color, h_.width, rows, views, alpha, y);
+        fillTiles(l.pixels, in_.doc.color, h_.width, rows, views, alpha, y, &flat);
     }
     l.background = !alpha;
     if (alpha) l.name = translate("core", "Calque 0");

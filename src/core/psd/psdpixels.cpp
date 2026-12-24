@@ -100,7 +100,7 @@ uint8_t maskByte(const uint8_t* plane, size_t i, size_t row, size_t x, int depth
 
 int sampleDepth(SampleType s) { return sampleBytes(s) * 8; }
 
-void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int height, std::span<const View> planes, bool unmatte, int top)
+void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int height, std::span<const View> planes, bool unmatte, int top, FlatTiles* flat)
 {
     const PixelFormat fmt = color.format;
     const auto colors = static_cast<size_t>(fmt.colors());
@@ -109,7 +109,40 @@ void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int heigh
     const std::vector<TileSpot> spots = tilesOf(width, height);
     std::vector<std::shared_ptr<Tile>> made(spots.size());
     const auto plane = [&](size_t c) { return c < planes.size() && !planes[c].empty() ? planes[c].data() : nullptr; };
+    // Tuile pleine d'une seule valeur : ces échantillons, pour n'en faire qu'une par couleur
+    FlatTiles own;
+    FlatTiles& known = flat ? *flat : own;
+    std::vector<Bytes> plainColor(spots.size());
+    const auto uniform = [&](const Rect& r) {
+        Bytes value;
+        if (r.w != kTile || r.h != kTile) return value;
+        const auto step = static_cast<size_t>(width) * bytes, n = static_cast<size_t>(kTile) * bytes;
+        for (size_t c = 0; c <= colors; ++c) {
+            const uint8_t* src = plane(c);
+            if (!src) { // couche absente : la même partout
+                value.push_back(0);
+                continue;
+            }
+            src += (static_cast<size_t>(r.y) * static_cast<size_t>(width) + static_cast<size_t>(r.x)) * bytes;
+            if (std::memcmp(src, src + bytes, n - bytes) != 0) return Bytes();
+            for (size_t y = 1; y < static_cast<size_t>(kTile); ++y)
+                if (std::memcmp(src, src + y * step, n) != 0) return Bytes();
+            value.push_back(1);
+            value.insert(value.end(), src, src + bytes);
+        }
+        return value;
+    };
+    eachTile(spots.size(), [&](size_t k) { plainColor[k] = uniform(spots[k].in); });
+    std::vector<size_t> twin(spots.size()); // la première tuile de la même couleur
+    std::map<Bytes, size_t> first;
+    for (size_t k = 0; k < spots.size(); ++k) {
+        twin[k] = k;
+        if (plainColor[k].empty()) continue;
+        if (const auto it = known.find(plainColor[k]); it != known.end()) made[k] = it->second;
+        else twin[k] = first.emplace(plainColor[k], k).first->second;
+    }
     eachTile(spots.size(), [&](size_t k) {
+        if (made[k] || twin[k] != k) return;
         const Rect r = spots[k].in;
         const auto at = [&](int x, int y) { return static_cast<size_t>(r.y + y) * static_cast<size_t>(width) + static_cast<size_t>(r.x + x); };
         // Une tuile transparente partout n'existe pas.
@@ -183,8 +216,10 @@ void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int heigh
                 }
         made[k] = tileFromNative(std::move(native), color);
     });
+    for (const auto& [value, k] : first)
+        if (made[k]) known.emplace(value, made[k]);
     for (size_t k = 0; k < spots.size(); ++k)
-        if (made[k]) out.setTile(spots[k].tx, spots[k].ty + top / kTile, std::move(made[k]));
+        if (const auto& t = made[twin[k]]) out.setTile(spots[k].tx, spots[k].ty + top / kTile, t);
 }
 
 std::vector<Bytes> takePlanes(const TileBuffer& in, const DocumentColor& color, Rect r)

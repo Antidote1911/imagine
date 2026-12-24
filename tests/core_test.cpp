@@ -29438,7 +29438,7 @@ static void testPsdStreamed()
     CHECK(!readPsdFile(broken, none, error) && !error.empty() && none.width() == 3);
 }
 
-// Un grand PSD ne passe jamais entier en mémoire
+// Un grand PSD ne passe jamais entier en mémoire, et ses tuiles unies n'en prennent qu'une par couleur
 static void testPsdLarge()
 {
     using namespace img;
@@ -29493,6 +29493,34 @@ static void testPsdLarge()
         CHECK(same);
     }
     std::filesystem::remove(path);
+
+    for (const SampleType sample : {SampleType::U8, SampleType::U16}) {
+        Document flat(2048, 1100);
+        flat.addLayer("Aplat");
+        flat.layer(0).pixels.fillRect({0, 0, 2048, 700}, {200, 10, 30, 255});
+        flat.layer(0).pixels.fillRect({0, 700, 1024, 400}, {0, 0, 128, 128});
+        if (sample != SampleType::U8) convertDepth(flat, sample, false, "Fond", "Fusion");
+        const auto whole = [&](bool layers) {
+            PsdWriteOptions options;
+            options.layers = layers;
+            Document back(1, 1);
+            CHECK(readPsd(writePsd(flat, error, nullptr, options), back, error) && back.layerCount() == 1);
+            CHECK(flatPixels(back) == flatPixels(flat));
+            return back;
+        };
+        for (const bool layers : {true, false}) {
+            Document back = whole(layers);
+            TileBuffer& t = back.layer(0).pixels;
+            CHECK(t.tiles().size() >= 28 && t.tile(0, 0) == t.tile(7, 1) && t.tile(0, 3) == t.tile(3, 3) && t.tile(0, 0) != t.tile(0, 3));
+            std::set<const Tile*> held;
+            for (const auto& [key, tile] : t.tiles()) held.insert(tile.get());
+            CHECK(held.size() <= t.tiles().size() / 2);
+            // Peindre sur l'une ne change pas les autres
+            const Rgba8 other = back.layer(0).pixelAt(300, 5);
+            t.fillRect({0, 0, 10, 10}, {0, 255, 0, 255});
+            CHECK(back.layer(0).pixelAt(5, 5) == (Rgba8{0, 255, 0, 255}) && back.layer(0).pixelAt(300, 5) == other && t.tile(0, 0) != t.tile(1, 0) && t.tile(1, 0) == t.tile(7, 1));
+        }
+    }
 }
 
 // Des fichiers abîmés de plusieurs façons, à graine fixe : jamais de plantage ni de mémoire démesurée, et un document
