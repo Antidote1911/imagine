@@ -57063,20 +57063,31 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Forme d'historique artistique"));
         QVERIFY(d.layer(0).pixels.pixel(100, 50) == (img::Rgba8{255, 255, 255, 255}));
         QVERIFY(d.layer(0).pixels.pixel(100, 10) == (img::Rgba8{0, 0, 255, 255}));
-        // Tolérance élevée : seules les zones très différentes de la source sont peintes (gris presque blanc à
-        // gauche : laissé ; bleu à droite : repeint)
+        // Tolérance élevée, source bleue : seules les zones très différentes d'elle sont peintes (presque bleu à gauche :
+        // laissé ; noir à droite : repeint)
         s->undo();
-        d.layer(0).pixels.fillRect({0, 0, 100, 100}, {250, 250, 250, 255});
-        s->notifyPixels(QRect(0, 0, 200, 100));
-        s->commit(QStringLiteral("Pinceau"));
+        const int blue = s->history().index();
+        const auto across = [&](img::Rgba8 left, img::Rgba8 right) {
+            d.layer(0).pixels.fillRect({0, 0, 100, 100}, left);
+            d.layer(0).pixels.fillRect({100, 0, 100, 100}, right);
+            s->notifyPixels(QRect(0, 0, 200, 100));
+            s->commit(QStringLiteral("Pinceau"));
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 50));
+            for (int x = 25; x <= 180; x += 5) {
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(x, 50)), canvas->mapToGlobal(QPointF(at(x, 50))), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(180, 50));
+        };
         w.tools().artTolerance = 50;
-        QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 50));
-        for (int x = 25; x <= 180; x += 5) {
-            QMouseEvent move(QEvent::MouseMove, QPointF(at(x, 50)), canvas->mapToGlobal(QPointF(at(x, 50))), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
-            QApplication::sendEvent(canvas, &move);
-        }
-        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(180, 50));
-        QVERIFY(d.layer(0).pixels.pixel(50, 50) == (img::Rgba8{250, 250, 250, 255}));
+        QVERIFY(s->setHistorySource(blue));
+        across({10, 10, 250, 255}, {0, 0, 0, 255});
+        QVERIFY(d.layer(0).pixels.pixel(50, 50) == (img::Rgba8{10, 10, 250, 255}));
+        QVERIFY(d.layer(0).pixels.pixel(150, 50) == (img::Rgba8{0, 0, 255, 255}));
+        // Source blanche : un trait part aussi du gris presque blanc, proche du blanc (PhotoCraft #28459)
+        QVERIFY(s->setHistorySource(0));
+        across({250, 250, 250, 255}, {0, 0, 255, 255});
+        QVERIFY(d.layer(0).pixels.pixel(50, 50) == (img::Rgba8{255, 255, 255, 255}));
         QVERIFY(d.layer(0).pixels.pixel(150, 50) == (img::Rgba8{255, 255, 255, 255}));
         w.tools().artTolerance = 0;
     }
