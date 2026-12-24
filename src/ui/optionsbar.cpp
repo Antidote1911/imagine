@@ -3189,6 +3189,84 @@ private:
 
 } // namespace
 
+// Paramètres des repères de la grille, dans l'ordre de Photoshop (PhotoCraft #12501)
+QToolButton* OptionsBar::warpGuidesButton()
+{
+    using Show = WarpGuides::Show;
+    QToolButton* gear = iconButton("settings", tr("Définir les options d'affichage des lignes de repère de la déformation"), true);
+    gear->setObjectName(QStringLiteral("warpGuides"));
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(gear);
+    auto* page = new QWidget;
+    auto* form = new QFormLayout(page);
+    auto* color = new QComboBox;
+    color->setObjectName(QStringLiteral("warpGuidesColor"));
+    for (const auto& [name, value] : WarpGuides::colors()) {
+        if (!value.isValid()) {
+            color->addItem(tr(name));
+            continue;
+        }
+        QPixmap chip(12, 12);
+        chip.fill(value);
+        color->addItem(chip, tr(name));
+    }
+    form->addRow(tr("Couleur :"), color);
+    const auto number = [&](const char* id, const QString& label, int max, const QString& suffix) {
+        auto* f = new QSpinBox;
+        f->setObjectName(QLatin1String(id));
+        f->setRange(1, max);
+        f->setSuffix(suffix);
+        form->addRow(label, f);
+        return f;
+    };
+    QSpinBox* opacity = number("warpGuidesOpacity", tr("Opacité :"), 100, QStringLiteral(" %"));
+    QSpinBox* density = number("warpGuidesDensity", tr("Densité :"), 10, {});
+    std::array<QRadioButton*, 3> show{};
+    const std::array<std::pair<Show, QString>, 3> choices{
+        {{Show::Auto, tr("Affichage automatique des repères")}, {Show::Always, tr("Toujours afficher les repères")}, {Show::Never, tr("Ne jamais afficher les repères")}}};
+    for (size_t i = 0; i < 3; ++i) {
+        show[i] = new QRadioButton(choices[i].second);
+        show[i]->setObjectName(QStringLiteral("warpGuidesShow%1").arg(i));
+        form->addRow(show[i]);
+    }
+    const auto sync = [this, color, opacity, density, show] {
+        const WarpGuides& g = tools_->warpGuides;
+        const QSignalBlocker a(color), b(opacity), c(density);
+        color->setCurrentIndex(g.color);
+        opacity->setValue(g.opacity);
+        density->setValue(g.density);
+        for (size_t i = 0; i < 3; ++i) {
+            const QSignalBlocker block(show[i]);
+            show[i]->setChecked(static_cast<size_t>(g.show) == i);
+        }
+    };
+    const auto apply = [this, color, opacity, density] {
+        WarpGuides& g = tools_->warpGuides;
+        g.color = color->currentIndex();
+        g.opacity = opacity->value();
+        g.density = density->value();
+        g.save();
+        emit warpEdited();
+    };
+    connect(color, &QComboBox::currentIndexChanged, this, apply);
+    connect(opacity, &QSpinBox::valueChanged, this, apply);
+    connect(density, &QSpinBox::valueChanged, this, apply);
+    for (size_t i = 0; i < 3; ++i)
+        connect(show[i], &QRadioButton::toggled, this, [this, i](bool on) {
+            if (!on) return;
+            tools_->warpGuides.setShow(static_cast<Show>(i));
+            tools_->warpGuides.save();
+            emit warpEdited();
+        });
+    connect(menu, &QMenu::aboutToShow, this, sync);
+    sync();
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(page);
+    menu->addAction(action);
+    gear->setMenu(menu);
+    return gear;
+}
+
 QWidget* OptionsBar::warpPage()
 {
     auto* w = new QWidget;
@@ -3262,6 +3340,7 @@ QWidget* OptionsBar::warpPage()
     warpStyle_->insertSeparator(warpStyle_->count());
     warpStyle_->addItem(warpIcon(img::WarpStyle::Cylinder), tr("Cylindre"), static_cast<int>(img::WarpStyle::Cylinder));
     l->addWidget(warpStyle_);
+    l->addWidget(warpGuidesButton());
     warpVertical_ = iconButton("arrow-down-up", tr("Modifier l'orientation de la déformation"), true);
     warpVertical_->setCheckable(true);
     l->addWidget(warpVertical_);

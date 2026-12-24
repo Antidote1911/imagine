@@ -121,6 +121,8 @@ Edit/Transform	Split Warp Vertically		edit.transform.splitWarpVertically
 Edit/Transform	Split Warp Crosswise		edit.transform.splitWarpCrosswise
 Edit/Transform	Remove Warp Split		edit.transform.removeWarpSplit
 Edit/Transform	---		---
+Edit/Transform	Toggle Guides		edit.transform.toggleWarpGuides
+Edit/Transform	---		---
 Edit/Transform	Rotate 180°		edit.transform.rotate180
 Edit/Transform	Rotate 90° Clockwise		edit.transform.rotate90Cw
 Edit/Transform	Rotate 90° Counter Clockwise		edit.transform.rotate90Ccw

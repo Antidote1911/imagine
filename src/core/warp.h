@@ -90,12 +90,15 @@ struct Warp {
     Box bounds{0, 0, 1, 1};
     std::optional<BezierMesh> mesh; // déformation personnalisée, grille du cylindre
     std::vector<double> values;     // les sept valeurs du cylindre ; vide pour les autres styles
+    P2 moved{0, 0};                 // un style déplacé tout entier garde sa forme et sa courbure (PhotoCraft #27831) ; nul pour une grille
     bool operator==(const Warp&) const = default;
 
     std::pair<double, double> map(double x, double y) const;
     bool isIdentity() const;
     // La déformation en grille (un style devient son carreau, fractionné en cols × rangées)
     BezierMesh toMesh(size_t cols = 1, size_t rows = 1) const;
+    Warp settled() const;            // à appliquer : un style déplacé devient la grille de sa forme, seule à dire sa place
+    void moveBy(double dx, double dy); // toute la déformation, son style gardé
     // Poignée d'inflexion d'un style (image du point de la boîte), et l'inflexion qui l'amène au plus près de target
     std::optional<P2> bendHandle() const;
     double bendForHandle(P2 target) const;
@@ -106,6 +109,9 @@ struct Warp {
     // Le cylindre du menu sur la boîte ; rien pour une boîte trop mince
     static std::optional<Warp> cylinderFor(Box bounds);
 };
+
+// La même déformation, au bruit des flottants près : des flèches opposées ramènent la grille où elle était
+bool sameWarp(const Warp& a, const Warp& b);
 
 // Fractionnements (règles de PhotoCraft) : au point at du document, ou au milieu ; rend la déformation devenue
 // personnalisée, ou rien s'il n'y a rien à fractionner ou à retirer là.

@@ -692,15 +692,16 @@ std::pair<double, double> Warp::map(double x, double y) const
     }
     if (const auto g = styleGrid(*this)) {
         const P2 p = applyGrid(g->first, g->second, x, y);
-        return {p[0], p[1]};
+        return {p[0] + moved[0], p[1] + moved[1]};
     }
-    return {x, y};
+    return {x + moved[0], y + moved[1]};
 }
 
 bool Warp::isIdentity() const
 {
     if (style == WarpStyle::None) return true;
-    if (!meshStyle(style)) return !styleGrid(*this);
+    // Des flèches opposées s'annulent, au bruit des flottants près dans une vue tournée
+    if (!meshStyle(style)) return !styleGrid(*this) && std::hypot(moved[0], moved[1]) < 1e-9;
     if (!mesh) return true;
     if (!mesh->valid()) return false;
     const size_t pc = mesh->us.size() - 1, pr = mesh->vs.size() - 1, n = mesh->nx();
@@ -728,12 +729,36 @@ BezierMesh Warp::toMesh(size_t cols, size_t rows) const
         m.us = {0, 1}, m.vs = {0, 1};
         const Box& b = g->second;
         for (const auto& row : g->first)
-            for (const P2& p : row) m.points.push_back({b[0] + p[0] * (b[2] - b[0]), b[1] + p[1] * (b[3] - b[1])});
+            for (const P2& p : row) m.points.push_back({b[0] + p[0] * (b[2] - b[0]) + moved[0], b[1] + p[1] * (b[3] - b[1]) + moved[1]});
         for (size_t i = 1; i < cols; ++i) m.splitU(static_cast<double>(i) / static_cast<double>(cols));
         for (size_t j = 1; j < rows; ++j) m.splitV(static_cast<double>(j) / static_cast<double>(rows));
         return m;
     }
-    return BezierMesh::identity(bounds, cols, rows);
+    return BezierMesh::identity({bounds[0] + moved[0], bounds[1] + moved[1], bounds[2] + moved[0], bounds[3] + moved[1]}, cols, rows);
+}
+
+Warp Warp::settled() const
+{
+    Warp out = *this;
+    out.moved = {0, 0};
+    if (meshStyle(style) || std::hypot(moved[0], moved[1]) < 1e-9) return out;
+    out.mesh = toMesh();
+    out.style = WarpStyle::Custom;
+    out.bend = out.hDistort = out.vDistort = 0;
+    out.vertical = false;
+    return out;
+}
+
+void Warp::moveBy(double dx, double dy)
+{
+    if (style == WarpStyle::Cylinder && values.size() == 7) {
+        setCylinder(CylinderValues::fromValues(values).moved(CylinderHandle::Surface, {dx, dy}).values(), bounds);
+    } else if (meshStyle(style)) {
+        if (!mesh) mesh = toMesh();
+        for (P2& p : mesh->points) p[0] += dx, p[1] += dy;
+    } else {
+        moved = {moved[0] + dx, moved[1] + dy};
+    }
 }
 
 std::optional<P2> Warp::bendHandle() const
@@ -772,6 +797,21 @@ double Warp::bendForHandle(P2 target) const
     }
     const double refined = (lo + hi) / 2;
     return distance(refined) < bestD - kNearer ? refined : best;
+}
+
+bool sameWarp(const Warp& a, const Warp& b)
+{
+    const auto near = [](double x, double y) { return std::abs(x - y) <= 1e-9 * std::max({1.0, std::abs(x), std::abs(y)}); };
+    if (a.mesh.has_value() != b.mesh.has_value() || a.values.size() != b.values.size()) return false;
+    Warp c = a;
+    if (near(a.moved[0], b.moved[0]) && near(a.moved[1], b.moved[1])) c.moved = b.moved;
+    for (size_t i = 0; i < c.values.size(); ++i)
+        if (near(c.values[i], b.values[i])) c.values[i] = b.values[i];
+    if (c.mesh && c.mesh->points.size() == b.mesh->points.size())
+        for (size_t i = 0; i < c.mesh->points.size(); ++i)
+            for (size_t k = 0; k < 2; ++k)
+                if (near(c.mesh->points[i][k], b.mesh->points[i][k])) c.mesh->points[i][k] = b.mesh->points[i][k];
+    return c == b;
 }
 
 std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how, std::optional<size_t> picked)

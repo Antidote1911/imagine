@@ -409,6 +409,23 @@ inline img::Rgba8 toRgba8(const QColor& c)
 
 // Transformation manuelle en cours. Le point de référence (au départ le centre de la boîte) arrive en (x, y),
 // puis la boîte est mise à l'échelle, inclinée et tournée autour de lui. La barre d'options montre ces valeurs.
+// Lignes de repère de la grille de déformation (PhotoCraft #12501, #28970) : le bouton Paramètres de la barre d'options, et
+// Édition › Transformation › Afficher/masquer les repères, qui passe de Toujours au dernier autre choix et retour
+struct WarpGuides {
+    enum class Show : uint8_t { Auto, Always, Never }; // Auto : pendant un glissement de la grille seulement
+    int color = 1;    // rang dans colors() ; 0, Classique : le trait de la grille
+    int opacity = 70; // %
+    int density = 2;  // lignes par carreau, dans chaque sens
+    Show show = Show::Always, other = Show::Auto; // other : le dernier choix qui n'est pas Toujours
+    bool operator==(const WarpGuides&) const = default;
+
+    static const std::vector<std::pair<const char*, QColor>>& colors(); // nom à traduire (contexte OptionsBar), couleur
+    void setShow(Show s);
+    void toggle() { setShow(show == Show::Always ? other : Show::Always); }
+    static WarpGuides load();
+    void save() const;
+};
+
 struct TransformState {
     bool active = false;
     QRectF box;          // pixels de départ, en coordonnées du document
@@ -593,6 +610,7 @@ struct ToolState {
     // Transformation manuelle : point de référence montré et saisissable (barre d'options et Préférences › Outils), X et Y
     // comptés depuis sa place de départ
     bool showReferencePoint = false;
+    WarpGuides warpGuides = WarpGuides::load();
     bool transformRelative = false;
     bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)

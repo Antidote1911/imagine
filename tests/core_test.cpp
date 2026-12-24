@@ -3075,6 +3075,29 @@ static void testWarpCylinder()
     arc.style = WarpStyle::Arc;
     arc.bend = 40;
     arc.bounds = {0, 0, 120, 80};
+    // Déplacé tout entier, un style garde sa courbure ; à appliquer, il devient la grille de sa forme (PhotoCraft #27831)
+    {
+        Warp by = arc;
+        by.moveBy(1, 0), by.moveBy(0, -10);
+        CHECK(by.style == WarpStyle::Arc && by.bend == 40);
+        const auto [x, y] = arc.map(30, 50);
+        CHECK(close(by.map(30, 50), {x + 1, y - 10}, 1e-9) && close(by.settled().map(30, 50), {x + 1, y - 10}, 1e-9));
+        CHECK(by.settled().style == WarpStyle::Custom && by.settled().moved == P2{});
+        CHECK((*by.bendHandle())[0] == (*arc.bendHandle())[0] + 1 && std::abs(by.bendForHandle(*by.bendHandle()) - 40) < 1e-6);
+        by.moveBy(-1, 0), by.moveBy(0, 10);
+        CHECK(by.settled() == arc && sameWarp(by, arc));
+        Warp flat = arc;
+        flat.bend = 0;
+        CHECK(flat.isIdentity());
+        flat.moveBy(0, 3);
+        CHECK(!flat.isIdentity() && close(flat.settled().map(30, 50), {30, 53}, 1e-9));
+        Warp around = *Warp::cylinderFor({0.1, 0.3, 120, 80});
+        const Warp opened = around;
+        around.moveBy(0.6, 0.8);
+        CHECK(around.style == WarpStyle::Cylinder && !sameWarp(around, opened));
+        around.moveBy(-0.6, -0.8);
+        CHECK(sameWarp(around, opened));
+    }
     const Warp grid = resizeWarp(arc, 2, 3);
     CHECK(grid.style == WarpStyle::Custom && grid.mesh->us.size() == 3 && grid.mesh->vs.size() == 4);
     CHECK(close(grid.map(30, 50), arc.map(30, 50), 1e-6) && close(grid.map(100, 10), arc.map(100, 10), 1e-6));

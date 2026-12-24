@@ -380,6 +380,55 @@ const std::vector<std::vector<Tool>>& toolGroups()
 
 // ---------------------------------------------------------------- transformation manuelle
 
+const std::vector<std::pair<const char*, QColor>>& WarpGuides::colors()
+{
+    static const std::vector<std::pair<const char*, QColor>> list{
+        {QT_TRANSLATE_NOOP("OptionsBar", "Classique"), QColor()},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Par défaut"), QColor(0x78, 0xad, 0xf6)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Vert"), QColor(0x00, 0x80, 0x00)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Chartreuse"), QColor(0x7f, 0xff, 0x00)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Jaune"), QColor(0xff, 0xff, 0x00)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Orange"), QColor(0xff, 0xa5, 0x00)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Rouge"), QColor(0xff, 0x00, 0x00)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Magenta"), QColor(0xff, 0x00, 0xff)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Violet"), QColor(0x80, 0x00, 0x80)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Indigo"), QColor(0x4b, 0x00, 0x82)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Fuchsia"), QColor(0xff, 0x00, 0xff)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Écume de mer"), QColor(0x1c, 0x84, 0x88)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Blanc"), QColor(0xff, 0xff, 0xff)},
+        {QT_TRANSLATE_NOOP("OptionsBar", "Noir"), QColor(0x00, 0x00, 0x00)}};
+    return list;
+}
+
+void WarpGuides::setShow(Show s)
+{
+    show = s;
+    if (s != Show::Always) other = s;
+}
+
+WarpGuides WarpGuides::load()
+{
+    const QSettings s;
+    WarpGuides g;
+    const auto whole = [&](const char* key, int value, int low, int high) {
+        const int v = s.value(QStringLiteral("transform/warpGuides/") + QLatin1String(key), value).toInt();
+        return std::clamp(v, low, high);
+    };
+    g.color = whole("color", g.color, 0, static_cast<int>(colors().size()) - 1);
+    g.opacity = whole("opacity", g.opacity, 1, 100);
+    g.density = whole("density", g.density, 1, 10);
+    g.other = whole("other", static_cast<int>(g.other), 0, 2) == static_cast<int>(Show::Never) ? Show::Never : Show::Auto;
+    g.setShow(static_cast<Show>(whole("show", static_cast<int>(g.show), 0, 2)));
+    return g;
+}
+
+void WarpGuides::save() const
+{
+    QSettings s;
+    const std::pair<const char*, int> values[] = {{"color", color}, {"opacity", opacity}, {"density", density}, {"show", static_cast<int>(show)}, {"other", static_cast<int>(other)}};
+    for (const auto& [key, value] : values) s.setValue(QStringLiteral("transform/warpGuides/") + QLatin1String(key), value);
+}
+
 void TransformState::start(const QRectF& sourceBox)
 {
     const bool keepLink = link;

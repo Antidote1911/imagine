@@ -377,7 +377,7 @@ bool actionRecordable(const QString& id)
                               // La boîte de transformation s'ouvre seulement : l'étape est la transformation validée
                               "edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
                               "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
-                              "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit", "edit.puppetWarp", "edit.perspectiveWarp",
+                              "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit", "edit.transform.toggleWarpGuides", "edit.puppetWarp", "edit.perspectiveWarp",
                               "select.transformSelection", "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
@@ -2890,6 +2890,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.splitWarpVertically"), {[this] { splitWarp(int(img::WarpSplit::Vertical)); }}},
         {QStringLiteral("edit.transform.splitWarpCrosswise"), {[this] { splitWarp(int(img::WarpSplit::Crosswise)); }}},
         {QStringLiteral("edit.transform.removeWarpSplit"), {[this] { splitWarp(int(img::WarpSplit::Remove)); }}},
+        {QStringLiteral("edit.transform.toggleWarpGuides"), {[this] {
+             CanvasWidget* c = currentCanvas();
+             const auto& warp = tools_.transform.warp;
+             if (!c || !c->isTransforming() || !warp || warp->style == img::WarpStyle::Cylinder) {
+                 statusBar()->showMessage(tr("Les repères se montrent sur la grille d'une déformation ouverte."), 5000);
+                 return;
+             }
+             tools_.warpGuides.toggle();
+             tools_.warpGuides.save();
+             optionsBar_->refresh();
+             c->update();
+         }}},
         {QStringLiteral("edit.transform.again"), {[this] {
              CanvasWidget* c = currentCanvas();
              if (refusesHiddenTransform()) return;
@@ -4699,6 +4711,7 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
                                     id == QLatin1String("edit.transform.perspective") || id.startsWith(QLatin1String("edit.transform.splitWarp")) ||
                                     id == QLatin1String("edit.transform.warp") || id == QLatin1String("edit.transform.removeWarpSplit") ||
+                                    id == QLatin1String("edit.transform.toggleWarpGuides") ||
                                     // Rotations et symétries : elles changent la boîte ouverte (PhotoCraft)
                                     id == QLatin1String("edit.transform.rotate180") || id == QLatin1String("edit.transform.rotate90Cw") ||
                                     id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip"));
@@ -14721,6 +14734,11 @@ void MainWindow::updateActions()
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp());
     // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
     if (layer && (layer->shape || layer->text || layer->smart)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
+    // Afficher/masquer les repères : la grille de déformation ouverte, pas le cylindre, qui a ses propres lignes
+    if (QAction* a = commands_.value(QStringLiteral("edit.transform.toggleWarpGuides"))) {
+        const auto& w = tools_.transform.warp;
+        a->setEnabled(currentCanvas() && currentCanvas()->isTransforming() && w && w->style != img::WarpStyle::Cylinder);
+    }
     // Supprimer le fractionnement : seulement pendant une déformation fractionnée
     if (CanvasWidget* c = currentCanvas(); QAction* a = commands_.value(QStringLiteral("edit.transform.removeWarpSplit"))) {
         const auto& w = tools_.transform.warp;
@@ -16744,7 +16762,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             sep();
             v.push_back({QString(), tr("Convertir le point d'ancrage de la déformation"), {}, false});
             sep();
-            v.push_back({QString(), tr("Afficher/masquer les repères"), {}, false});
+            cmd("edit.transform.toggleWarpGuides", tr("Afficher/masquer les repères"));
             sep();
         };
         if (placement) {

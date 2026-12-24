@@ -15408,6 +15408,10 @@ Do you want to continue?</translation>
         <source>Impossible de modifier le style : le calque « %1 » est verrouillé.</source>
         <translation>Cannot change the style: the layer “%1” is locked.</translation>
     </message>
+    <message>
+        <source>Les repères se montrent sur la grille d&apos;une déformation ouverte.</source>
+        <translation>Guides are shown on the grid of an open warp.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -18459,6 +18463,26 @@ Do you want to continue?</translation>
     <message>
         <source>Réinitialiser la déformation</source>
         <translation>Reset warp</translation>
+    </message>
+    <message>
+        <source>Définir les options d&apos;affichage des lignes de repère de la déformation</source>
+        <translation>Set warp guide line display options</translation>
+    </message>
+    <message>
+        <source>Écume de mer</source>
+        <translation>Seafoam</translation>
+    </message>
+    <message>
+        <source>Affichage automatique des repères</source>
+        <translation>Auto Show Guides</translation>
+    </message>
+    <message>
+        <source>Toujours afficher les repères</source>
+        <translation>Always Show Guides</translation>
+    </message>
+    <message>
+        <source>Ne jamais afficher les repères</source>
+        <translation>Never Show Guides</translation>
     </message>
 </context>
 <context>

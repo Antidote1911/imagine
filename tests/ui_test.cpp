@@ -55829,6 +55829,8 @@ private slots:
             return true;
         };
         QVERIFY(!enabled(box[5][0]) && !enabled(box[5][1]) && !enabled(box[2][1]) && !enabled(QStringLiteral("Afficher/masquer les repères")));
+        w.command(QStringLiteral("edit.transform.warp"))->trigger();
+        QVERIFY(enabled(QStringLiteral("Afficher/masquer les repères"))); // sur la grille ouverte
         canvas->cancelTransform();
         // Objet dynamique incorporé : le menu du placement, Placer et Annuler en tête, puis les symétries à la fin
         w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
@@ -68858,6 +68860,106 @@ private slots:
         w.command(QStringLiteral("edit.transform.again"))->trigger();
         QCOMPARE(int(alpha(230, 88)), 255);
         s->undo();
+        // Les flèches déplacent toute la déformation, une étape annulable à la fois ; un style garde sa courbure, un cylindre
+        // reste un cylindre, et le sens suit l'écran dans une vue tournée (PhotoCraft #27831)
+        {
+            const int before = s->history().index();
+            const img::Rect square = img::contentBounds(s->doc().layer(1));
+            const auto open = [&](img::WarpStyle kind) {
+                w.command(QStringLiteral("edit.transform.warp"))->trigger();
+                style->setCurrentIndex(style->findData(int(kind)));
+                canvas->setFocus();
+            };
+            open(img::WarpStyle::Arc);
+            const img::Warp arc = *t.warp;
+            const auto middle = arc.map(150, 150);
+            QTest::keyClick(canvas, Qt::Key_Right);
+            QTest::keyClick(canvas, Qt::Key_Down, Qt::ShiftModifier);
+            QVERIFY(t.warp->style == img::WarpStyle::Arc && t.warp->bend == 50 && style->currentData().toInt() == int(img::WarpStyle::Arc));
+            const auto now = t.warp->map(150, 150);
+            QVERIFY(std::abs(now.first - middle.first - 1) < 1e-9 && std::abs(now.second - middle.second - 10) < 1e-9);
+            QVERIFY(canvas->canStepWarp(-1) && canvas->stepWarp(-1));
+            QCOMPARE(t.warp->moved, (img::P2{1, 0}));
+            QVERIFY(canvas->stepWarp(-1) && *t.warp == arc);
+            QVERIFY(canvas->stepWarp(1) && canvas->stepWarp(1));
+            canvas->resetWarp();
+            QVERIFY(t.warp->isIdentity());
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QCOMPARE(s->history().index(), before);
+            // Validée, la forme déplacée ; à plat, un simple déplacement ; annulé par la flèche opposée, rien
+            open(img::WarpStyle::Custom);
+            QTest::keyClick(canvas, Qt::Key_Left, Qt::ShiftModifier);
+            QTest::keyClick(canvas, Qt::Key_Return);
+            QCOMPARE(label(), QStringLiteral("Déformation"));
+            QCOMPARE(img::contentBounds(s->doc().layer(1)), square.translated(-10, 0));
+            s->undo();
+            open(img::WarpStyle::Custom);
+            QTest::keyClick(canvas, Qt::Key_Left);
+            QTest::keyClick(canvas, Qt::Key_Right);
+            QTest::keyClick(canvas, Qt::Key_Return);
+            QCOMPARE(s->history().index(), before);
+            open(img::WarpStyle::Arc);
+            QTest::keyClick(canvas, Qt::Key_Return);
+            const img::Rect plain = img::contentBounds(s->doc().layer(1));
+            s->undo();
+            open(img::WarpStyle::Arc);
+            QTest::keyClick(canvas, Qt::Key_Down, Qt::ShiftModifier);
+            QTest::keyClick(canvas, Qt::Key_Return);
+            const img::Rect lower = img::contentBounds(s->doc().layer(1));
+            QVERIFY(std::abs(lower.y - plain.y - 10) <= 1 && std::abs(lower.x - plain.x) <= 1 && std::abs(lower.w - plain.w) <= 1);
+            s->undo();
+            open(img::WarpStyle::Cylinder);
+            const double left = t.warp->values[0];
+            canvas->setViewAngle(90);
+            QTest::keyClick(canvas, Qt::Key_Up);
+            QVERIFY(t.warp->style == img::WarpStyle::Cylinder && std::abs(std::abs(t.warp->values[0] - left) - 1) < 1e-9);
+            canvas->setViewAngle(0);
+            QVERIFY(!w.command(QStringLiteral("edit.transform.toggleWarpGuides"))->isEnabled()); // ses lignes à lui
+            QTest::keyClick(canvas, Qt::Key_Escape);
+        }
+        // Afficher/masquer les repères : de Toujours au dernier autre choix et retour, sans valider la grille (PhotoCraft
+        // #28970) ; le bouton Paramètres règle couleur, opacité, densité et affichage (#12501)
+        {
+            const WarpGuides kept = w.tools().warpGuides;
+            const auto restore = qScopeGuard([&] {
+                w.tools().warpGuides = kept;
+                QSettings().remove(QStringLiteral("transform/warpGuides"));
+            });
+            w.tools().warpGuides = {};
+            QAction* toggle = w.command(QStringLiteral("edit.transform.toggleWarpGuides"));
+            QVERIFY(toggle && !toggle->isEnabled());
+            w.command(QStringLiteral("edit.transform.warp"))->trigger();
+            QVERIFY(toggle->isEnabled());
+            const auto line = [&] { return canvasView(canvas).pixelColor(at(133.333, 150) * canvas->devicePixelRatioF()); };
+            const QColor guided = line();
+            toggle->trigger();
+            QVERIFY(canvas->isTransforming() && t.warp);
+            QCOMPARE(w.tools().warpGuides.show, WarpGuides::Show::Auto);
+            QVERIFY(line() != guided); // seulement pendant un glissement
+            toggle->trigger();
+            QCOMPARE(w.tools().warpGuides.show, WarpGuides::Show::Always);
+            QCOMPARE(line(), guided);
+            auto* gear = w.findChild<QToolButton*>(QStringLiteral("warpGuides"));
+            QVERIFY(gear && gear->isVisible() && gear->menu());
+            const auto part = [&]<class T>(T*, const char* name) { return gear->menu()->findChild<T*>(QLatin1String(name)); };
+            part((QRadioButton*)nullptr, "warpGuidesShow2")->setChecked(true);
+            QCOMPARE(w.tools().warpGuides.show, WarpGuides::Show::Never);
+            QVERIFY(line() != guided);
+            toggle->trigger();
+            QCOMPARE(line(), guided);
+            toggle->trigger();
+            QCOMPARE(w.tools().warpGuides.show, WarpGuides::Show::Never); // le dernier autre choix
+            toggle->trigger();
+            part((QSpinBox*)nullptr, "warpGuidesOpacity")->setValue(100);
+            part((QComboBox*)nullptr, "warpGuidesColor")->setCurrentIndex(3);
+            const QColor green = line();
+            QVERIFY(green.green() > 200 && green.blue() < 100); // Chartreuse sur le carré rouge
+            part((QSpinBox*)nullptr, "warpGuidesDensity")->setValue(1);
+            QVERIFY(line() != green);
+            QCOMPARE(WarpGuides::load(), w.tools().warpGuides);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(!toggle->isEnabled());
+        }
         // Échap désarme d'abord un fractionnement armé : la déformation et ses modifications restent, et l'Échap suivant
         // annule ; le bouton Annuler de la barre d'options annule aussitôt (PhotoCraft #27832)
         const int rest = s->history().index();

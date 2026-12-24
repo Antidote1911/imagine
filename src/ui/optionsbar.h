@@ -272,6 +272,7 @@ private:
     QWidget* cropPage();
     QWidget* transformPage();
     QWidget* warpPage();
+    QToolButton* warpGuidesButton();
     void openCustomWarpGrid(); // Grille › Personnalisé… : boîte Taille de grille personnalisée
 
 public:

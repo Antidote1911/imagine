@@ -6985,22 +6985,22 @@ bool CanvasWidget::commitTransform()
         casPreviewKey_.clear();
     } else if (t.warp && t.stored) {
         // Rouverte sans être touchée, elle ne change rien ; plane, elle est retirée
-        if (t.stored->edited || !(*t.warp == t.stored->opened)) {
+        if (t.stored->edited || !img::sameWarp(*t.warp, t.stored->opened)) {
             TransformState again = t.overDocument();
             again.warpFromBox();
             again.stored.reset();
-            if (recorder::on()) recorder::add(img::atn::warpOp(*t.warp, recordedMethod));
-            session_->endTransformStoredWarp(*t.warp, t.stored->overSource);
+            if (recorder::on()) recorder::add(img::atn::warpOp(t.warp->settled(), recordedMethod));
+            session_->endTransformStoredWarp(t.warp->settled(), t.stored->overSource);
             if (!again.isIdentity()) tools_->lastTransform = std::move(again);
         } else {
             session_->endTransform(nullptr, method);
         }
     } else if (t.warp) {
         if (!t.isIdentity()) {
-            if (session_->transformingPath()) recordPathTransform(std::nullopt, *t.warp);
+            if (session_->transformingPath()) recordPathTransform(std::nullopt, t.warp->settled());
             else if (recorder::on())
-                recorder::add(img::atn::warpOp(*t.warp, recordedMethod + (session_->transformingOutline() ? recorder::Op::Outline : 0)));
-            session_->endTransformWarp(*t.warp, method, {}, tools_->imageInterpolation == img::Resample::Nearest);
+                recorder::add(img::atn::warpOp(t.warp->settled(), recordedMethod + (session_->transformingOutline() ? recorder::Op::Outline : 0)));
+            session_->endTransformWarp(t.warp->settled(), method, {}, tools_->imageInterpolation == img::Resample::Nearest);
             if (remembered) tools_->lastTransform = t.overDocument();
         } else {
             session_->endTransform(nullptr, method);
@@ -7619,7 +7619,7 @@ void CanvasWidget::paintWarpImage(QPainter& p, const QTransform& view, const img
 void CanvasWidget::paintWarpGrid(QPainter& p, const img::Warp& w)
 {
     p.save();
-    // Grille : les bornes des carreaux ; sur la grille par défaut, les tiers en repères
+    // Grille : les bornes des carreaux, et les lignes de repère entre elles
     const img::BezierMesh m = w.toMesh();
     const auto curve = [&](bool alongT, double at) {
         QPolygonF line;
@@ -7632,16 +7632,16 @@ void CanvasWidget::paintWarpGrid(QPainter& p, const img::Warp& w)
     };
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setBrush(Qt::NoBrush);
-    const auto stroke = [&](const QPolygonF& line, bool guide) {
-        p.setPen(QPen(QColor(0, 0, 0, guide ? 90 : 160), 1));
+    const auto stroke = [&](const QPolygonF& line) {
+        p.setPen(QPen(QColor(0, 0, 0, 160), 1));
         p.drawPolyline(line);
-        p.setPen(QPen(QColor(255, 255, 255, guide ? 140 : 255), 1, guide ? Qt::DotLine : Qt::SolidLine));
+        p.setPen(QPen(Qt::white, 1));
         p.drawPolyline(line);
     };
     if (w.style == img::WarpStyle::Cylinder && w.values.size() == 7) {
         // Cylindre (PhotoCraft #12513) : son contour, le milieu et les tiers de la hauteur ; cinq poignées carrées
-        for (const double u : {0.0, 0.5, 1.0}) stroke(curve(true, u), false);
-        for (const double v : {0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0}) stroke(curve(false, v), false);
+        for (const double u : {0.0, 0.5, 1.0}) stroke(curve(true, u));
+        for (const double v : {0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0}) stroke(curve(false, v));
         p.setRenderHint(QPainter::Antialiasing, false);
         p.setBrush(Qt::white);
         p.setPen(QPen(QColor(0, 0, 0, 160), 1));
@@ -7652,11 +7652,25 @@ void CanvasWidget::paintWarpGrid(QPainter& p, const img::Warp& w)
         p.restore();
         return;
     }
-    const bool single = m.us.size() == 2 && m.vs.size() == 2;
-    for (double u : m.us) stroke(curve(true, u), false);
-    for (double v : m.vs) stroke(curve(false, v), false);
-    if (single)
-        for (double g : {1.0 / 3.0, 2.0 / 3.0}) stroke(curve(true, g), true), stroke(curve(false, g), true);
+    // Les repères d'abord, sous les lignes de la grille : autant dans chaque carreau
+    const WarpGuides& guides = tools_->warpGuides;
+    if (guides.show == WarpGuides::Show::Always || (guides.show == WarpGuides::Show::Auto && drag_ == Drag::Transform)) {
+        const QColor picked = WarpGuides::colors()[static_cast<size_t>(guides.color)].second;
+        QColor line = picked.isValid() ? picked : QColor(Qt::white), shade(0, 0, 0, picked.isValid() ? 0 : 160 * guides.opacity / 100);
+        line.setAlphaF(static_cast<float>(guides.opacity) / 100.f);
+        const auto between = [&](const std::vector<double>& knots, bool alongT) {
+            for (size_t i = 0; i + 1 < knots.size(); ++i)
+                for (int k = 1; k <= guides.density; ++k) {
+                    const QPolygonF at = curve(alongT, knots[i] + (knots[i + 1] - knots[i]) * k / (guides.density + 1));
+                    for (const QColor& color : {shade, line})
+                        if (color.alpha()) p.setPen(QPen(color, 1)), p.drawPolyline(at);
+                }
+        };
+        between(m.us, true);
+        between(m.vs, false);
+    }
+    for (double u : m.us) stroke(curve(true, u));
+    for (double v : m.vs) stroke(curve(false, v));
     if (w.style == img::WarpStyle::Custom && w.mesh) {
         const size_t nx = m.nx(), ny = m.ny();
         const auto at = [&](size_t i, size_t j) { return fromDoc(QPointF(m.points[j * nx + i][0], m.points[j * nx + i][1])); };
@@ -8997,17 +9011,16 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         case Qt::Key_Down: d = {0, step}; break;
         default: break;
         }
-        if (!d.isNull() && tools_->transform.warp) { // Déformation : les ancres choisies, sinon toute la grille se déplace
+        if (!d.isNull() && tools_->transform.warp) { // Déformation : les ancres choisies, sinon tout se déplace ;
+            // un style et un cylindre restent ce qu'ils sont, dans le sens de l'écran, un pas annulable (PhotoCraft #27831)
+            if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, tools_->transform);
+            d = nudgeInView(d.toPoint());
             img::Warp& w = *tools_->transform.warp;
-            const std::vector<size_t> sel = warpSelection();
-            if (w.style == img::WarpStyle::Cylinder && w.values.size() == 7) { // le cylindre se déplace tout entier
-                w.setCylinder(img::CylinderValues::fromValues(w.values).moved(img::CylinderHandle::Surface, {d.x(), d.y()}).values(), w.bounds);
-            } else if (!sel.empty()) {
+            if (const std::vector<size_t> sel = warpSelection(); !sel.empty()) {
                 const std::vector<img::P2> base = w.mesh->points;
                 w.mesh->dragPoints(base, sel, sel.front(), {d.x(), d.y()});
             } else {
-                if (w.style != img::WarpStyle::Custom || !w.mesh) w = img::resizeWarp(w, 1); // le style devient une grille
-                for (img::P2& p : w.mesh->points) p[0] += d.x(), p[1] += d.y();
+                w.moveBy(d.x(), d.y());
             }
             update();
             emit transformChanged();
@@ -9020,6 +9033,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             return;
         }
     }
+    // Pendant un glissement de la grille, une flèche est perdue : elle n'atteint pas le calque derrière
+    if (isTransforming() && tools_->transform.warp && drag_ == Drag::Transform && !arrowDelta(e).isNull()) return;
     if (drag_ == Drag::Crop && e->key() == Qt::Key_Escape) {
         crop_ = cropStart_;
         cropEdited_ = cropStartEdited_;
