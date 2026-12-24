@@ -1510,11 +1510,35 @@ QString Session::duplicateRefusal() const
     return !why.isEmpty() || doc_.activeLayer() ? why : tr("Aucun calque actif.");
 }
 
-bool Session::duplicateLayer(const QString& name)
+bool Session::duplicateLayer(const QString& name, uint64_t board, QString* error)
 {
     if (!duplicateRefusal().isEmpty()) return false;
-    const size_t n = doc_.selectedBlocks().size();
-    if (!doc_.duplicateSelected(copySuffix())) return false;
+    const std::vector<int> blocks = doc_.selectedBlocks();
+    const size_t n = blocks.size();
+    int to = -1;
+    if (board) {
+        for (int i = 0; i < doc_.layerCount() && to < 0; ++i)
+            if (doc_.layer(i).uid == board && doc_.layer(i).artboard && doc_.parentOf(i) < 0) to = i;
+        if (to < 0 || n != 1) return false;
+        if (img::artboardOf(doc_, blocks[0]) == to) to = -1; // une simple copie, à côté de l'original
+        else if (doc_.layer(blocks[0]).group) return false;
+    }
+    if (to >= 0) {
+        const auto by = img::boardCopyOffset(doc_, blocks[0], to);
+        if (!by) {
+            if (error) *error = tr("La copie sortirait des coordonnées possibles dans ce plan de travail.");
+            return false;
+        }
+        img::Layer copy = doc_.layer(blocks[0]);
+        const uint32_t link = copy.link;
+        copy.depth = 0;
+        copy.name = doc_.copyName(copy.name, copySuffix());
+        if (copy.background) copy.locks = 0;
+        if (!doc_.insertLayers({std::move(copy)}, to)) return false;
+        doc_.activeLayer()->link = link; // un calque copié seul garde son lien
+        img::moveArtboard(doc_, doc_.active(), by->first, by->second);
+        editingMask_ = false;
+    } else if (!doc_.duplicateSelected(copySuffix())) return false;
     if (auto& l = doc_.layer(doc_.active()); n == 1 && !name.isEmpty() && l.name != name.toStdString()) {
         l.name = name.toStdString();
         noteTypedName(l);
@@ -1563,7 +1587,15 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         ox = r.x;
         oy = r.y;
     }
-    const auto [dx, dy] = img::copyOffset(from, blocks, target, {ox, oy}, artboard && *artboard);
+    // Des calques d'un même plan de travail y gardent leur place, comptée depuis son origine ; un glisser compte depuis la
+    // zone de travail (PhotoCraft #28104)
+    const auto within = artboard ? img::sharedArtboardOrigin(from, blocks) : std::pair{0, 0};
+    const auto [dx, dy] = img::copyOffset(from, blocks, target, {ox, oy}, artboard && *artboard, within);
+    const bool apart = std::abs(int64_t(ox) - within.first) > INT_MAX || std::abs(int64_t(oy) - within.second) > INT_MAX;
+    if ((board >= 0 || within != std::pair{0, 0}) && (apart || !std::ranges::all_of(blocks, [&](int i) { return img::canShift(from, i, dx, dy); }))) {
+        if (error) *error = tr("Les copies sortiraient des coordonnées possibles dans ce document.");
+        return false;
+    }
     // Des plans de travail dupliqués seuls par la boîte ont leur place à côté de ce que montre ce document ; un glisser, ou
     // d'autres calques avec eux, gardent la place d'avant (PhotoCraft #28103)
     std::optional<std::vector<std::pair<int, int>>> shifts;

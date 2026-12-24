@@ -42,9 +42,8 @@ void add(const std::vector<Op>& ops, Merge merge)
 }
 void add(const Op& op, Merge merge) { add(std::vector{op}, merge); }
 
-void command(const char* id, std::vector<std::string> values, bool dialog)
+static img::ActionStep commandStep(const char* id, std::vector<std::string> values)
 {
-    if (!on()) return;
     img::ActionStep s;
     s.command = id;
     const QString name = target->commandLabel ? target->commandLabel(QLatin1String(id)) : QString();
@@ -52,6 +51,13 @@ void command(const char* id, std::vector<std::string> values, bool dialog)
     for (const std::string& v : values)
         if (v.starts_with("l:")) s.details.push_back(ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(v.substr(2))).toStdString());
     s.values = std::move(values);
+    return s;
+}
+
+void command(const char* id, std::vector<std::string> values, bool dialog)
+{
+    if (!on()) return;
+    img::ActionStep s = commandStep(id, std::move(values));
     s.hasDialog = dialog;
     target->addStep(s);
 }
@@ -61,6 +67,27 @@ void instead(const std::vector<Op>& ops)
     if (!target || ops.empty()) return;
     if (on()) add(ops);
     else target->replaceCommand(step(ops));
+}
+
+void insteadCommand(const char* id, std::vector<std::string> values)
+{
+    if (!target) return;
+    img::ActionStep s = commandStep(id, std::move(values));
+    s.hasDialog = true;
+    if (on()) target->addStep(s);
+    else target->replaceCommand(s);
+}
+
+std::optional<Op> boardCopyOp(const img::Document& doc, uint64_t board, const std::string& name)
+{
+    std::vector<std::string> above; // les plans de travail au-dessus de lui
+    for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        const img::Layer& l = doc.layer(i);
+        if (!l.artboard || doc.parentOf(i) >= 0) continue;
+        if (l.uid == board) return Op{.kind = Kind::DuplicateLayer, .v = {1, double(std::ranges::count(above, l.name))}, .text = img::atn::joined(name, l.name)};
+        above.push_back(l.name);
+    }
+    return std::nullopt;
 }
 
 std::vector<Op> look(const img::Layer& before, const img::Layer& after)
@@ -329,10 +356,15 @@ QStringList details(const Op& op)
     case Kind::Snapshot:
     case Kind::SelectSnapshot:
     case Kind::DeleteSnapshot:
-    case Kind::DuplicateLayer:
     case Kind::DeleteLayer:
         if (!op.text.empty()) out << named();
         break;
+    case Kind::DuplicateLayer: {
+        const auto [copy, board] = op.v[0] != 0 ? img::atn::parted(op.text) : std::pair{op.text, std::string()};
+        if (!copy.empty()) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(copy));
+        if (op.v[0] != 0) out << ActionsPanel::tr("Dans le plan de travail : %1").arg(QString::fromStdString(board));
+        break;
+    }
     case Kind::SelectChannel:
         if (!op.text.empty()) out << named();
         else out << (op.v[0] < 0 ? ActionsPanel::tr("Couche composite") : ActionsPanel::tr("Couche %1").arg(op.v[0] + 1));

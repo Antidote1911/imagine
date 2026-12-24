@@ -23,7 +23,18 @@ Rect coverageBounds(const Plane& mask);
 // centre si rien n'en tomberait sur elle, sinon nul. Un calque de remplissage ou de réglage a la place que lui donnent les
 // masques qui le limitent (PhotoCraft #22431). origin : l'origine du plan de travail qui les reçoit, ajoutée au déplacement ;
 // chosen : ce plan est désigné par son nom, l'arrondi va alors toujours vers le haut et la gauche.
-std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target, std::pair<int, int> origin = {0, 0}, bool chosen = false);
+// from : l'origine du plan de travail d'où viennent tous les calques (sharedArtboardOrigin) : ils y gardent leur place.
+std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target, std::pair<int, int> origin = {0, 0}, bool chosen = false,
+                               std::pair<int, int> from = {0, 0});
+// L'origine du plan de travail qui contient tous les calques blocks, sinon 0,0 : des calques de plans différents, ou l'un
+// hors des plans, gardent leur place dans la zone de travail (PhotoCraft #28104). Un plan n'est pas dans lui-même.
+std::pair<int, int> sharedArtboardOrigin(const Document& doc, const std::vector<int>& blocks);
+// Dupliquer le calque i dans le plan de travail board du même document (PhotoCraft #27140) : le déplacement de la copie, à
+// sa place comptée depuis son propre plan (ou la zone de travail hors des plans), ou centrée quand elle tomberait toute
+// hors du plan. Rien : elle sortirait des coordonnées possibles.
+std::optional<std::pair<int, int>> boardCopyOffset(const Document& doc, int i, int board);
+// Tout ce que porte le bloc i (pixels, masques) garde des coordonnées possibles après ce déplacement
+bool canShift(const Document& doc, int i, int64_t dx, int64_t dy);
 
 // Le document devient le rectangle r (qui peut dépasser du document : la zone de travail s'agrandit).
 // deletePixels : ce qui sort du nouveau document est supprimé des calques, sinon gardé hors champ.

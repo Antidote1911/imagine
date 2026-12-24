@@ -21853,7 +21853,7 @@ private slots:
         answer(QStringLiteral("Encre copie"), [](QDialog* d) {
             auto* to = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"));
             auto* board = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerArtboard"));
-            QVERIFY(board && !board->isEnabled()); // le document d'origine n'en propose pas
+            QVERIFY(board && !board->isEnabled()); // pas de plan de travail dans le document d'origine
             QCOMPARE(board->count(), 1);
             QCOMPARE(board->itemText(0), QStringLiteral("Zone de travail"));
             to->setCurrentIndex(to->count() - 1);
@@ -22002,6 +22002,141 @@ private slots:
         card->doc().color.format = rgb;
         QCOMPARE(fresh->doc().layerCount(), 9);
         for (Session* each : {card, s, fresh, boards}) each->setUnsaved(false);
+    }
+
+    // Dupliquer le calque dans un autre plan de travail du même document (PhotoCraft #27140), et hors d'un plan (#28104)
+    void duplicateLayerArtboards()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(600, 400, false)->session();
+        const auto layer = [](const char* name, img::Rect r, int depth = 1) {
+            img::Layer l;
+            l.depth = depth;
+            l.name = name;
+            l.pixels.fillRect(r, {255, 0, 0, 255});
+            return l;
+        };
+        const auto board = [](const char* name, img::Rect r) {
+            img::Layer l;
+            l.group = true;
+            l.name = name;
+            l.artboard = img::Artboard{r, img::Artboard::Background::White};
+            return l;
+        };
+        img::Layer inTwo = layer("Dans deux", {310, 110, 30, 30});
+        inTwo.mask.emplace(0); // non lié : il vient avec la copie et reste délié
+        inTwo.mask->linked = false;
+        inTwo.mask->pixels.fillRect({310, 110, 10, 30}, {255, 255, 255, 255});
+        s->doc().restore({layer("Dans un", {20, 20, 30, 30}), layer("Dessus", {0, 0, 5, 5}), board("Un", {0, 0, 200, 150}), std::move(inTwo),
+                          board("Deux", {300, 100, 200, 150}), layer("Libre", {50, 200, 40, 40}, 0)},
+                         0, {});
+        s->commit(QStringLiteral("Plans"));
+        const int start = s->history().index();
+        const auto find = [&](const QString& name) {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (QString::fromStdString(s->doc().layer(i).name) == name) return i;
+            return -1;
+        };
+        const auto duplicate = [&](const QString& name, std::optional<int> pick, int proposed) {
+            s->setActiveLayer(find(name));
+            QTimer::singleShot(0, &w, [&, pick, proposed] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* row = dlg->findChild<QComboBox*>(QStringLiteral("duplicateLayerArtboard"));
+                QCOMPARE(row->isEnabled(), proposed >= 0);
+                if (proposed >= 0) QCOMPARE(row->currentIndex(), proposed);
+                if (pick) row->setCurrentIndex(*pick);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("layer.duplicate"))->trigger();
+            return s->doc().active();
+        };
+        const auto back = [&] {
+            QCOMPARE(s->history().index(), start + 1); // une seule étape
+            s->undo();
+        };
+        struct Case {
+            const char* name;
+            int proposed, pick;
+            const char* board;
+            QPoint at;
+        };
+        for (const Case& c : {Case{"Dans deux", 2, 1, "Un", {10, 10}}, Case{"Dans un", 1, 2, "Deux", {320, 120}}, Case{"Libre", 0, 1, "Un", {79, 55}},
+                              Case{"Dans un", 1, 0, "Un", {20, 20}}, Case{"Libre", 0, 0, nullptr, {50, 200}}}) {
+            const int copy = duplicate(QString::fromUtf8(c.name), c.pick, c.proposed);
+            const img::Rect r = img::contentBounds(s->doc().layer(copy));
+            QCOMPARE(QPoint(r.x, r.y), c.at);
+            const int on = img::artboardOf(s->doc(), copy);
+            QCOMPARE(on < 0 ? std::string() : s->doc().layer(on).name, std::string(c.board ? c.board : ""));
+            if (c.pick && on >= 0) QCOMPARE(copy, on - 1); // en haut du plan
+            if (const auto& m = s->doc().layer(copy).mask) QVERIFY(!m->linked && img::coverageBounds(*m) == (img::Rect{10, 10, 10, 30}));
+            back();
+        }
+        // Le plan proposé laissé tel quel : une simple copie, juste au-dessus de l'original
+        QCOMPARE(duplicate(QStringLiteral("Dans un"), {}, 1), 1);
+        back();
+        // Ni un plan de travail ni plusieurs calques ne vont dans un autre plan
+        duplicate(QStringLiteral("Deux"), {}, -1);
+        s->undo();
+        s->setActiveLayer(0);
+        s->toggleLayerSelected(1);
+        QVERIFY(!s->duplicateLayer({}, s->doc().layer(4).uid));
+        // Enregistré par le nom du plan et son rang : rejoué dans un document où il n'est plus, l'étape s'arrête
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+        });
+        panel->askContinue = [](const QString&) { return false; };
+        for (const bool plain : {false, true}) {
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Copie"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            const int made = duplicate(QStringLiteral("Dans deux"), plain ? 2 : 1, 2);
+            panel->stop();
+            const auto steps = panel->sets()[0].actions[0].steps;
+            QCOMPARE(steps.size(), size_t(1));
+            const std::string name = s->doc().layer(made).name;
+            if (plain) QCOMPARE(steps[0].values, std::vector<std::string>{"l:" + name}); // l'étape de Photoshop
+            else {
+                const auto o = img::atn::op(steps[0].values);
+                QVERIFY(o && o->kind == img::atn::Op::Kind::DuplicateLayer && o->v[0] == 1 && o->v[1] == 0);
+                QCOMPARE(o->text, img::atn::joined(name, "Un"));
+            }
+            // Dans un .atn, une copie vers un plan est une étape propre à Imagine, signalée, jamais une simple copie
+            img::atn::Report report, read;
+            const auto bytes = img::atn::write(panel->sets(), report);
+            QCOMPARE(report.own.size(), size_t(plain ? 0 : 1));
+            const auto relu = img::atn::read(bytes, read);
+            QCOMPARE(relu[0].actions[0].steps[0].values, steps[0].values);
+            const QImage image = s->render();
+            s->undo();
+            s->setActiveLayer(find(QStringLiteral("Dans deux")));
+            QVERIFY(panel->playAction(0, 0));
+            QCOMPARE(s->render(), image);
+            QCOMPARE(s->doc().active(), made);
+            s->undo();
+            if (plain) break;
+            s->renameLayer(2, QStringLiteral("Autre"));
+            s->setActiveLayer(3);
+            const int at = s->history().index();
+            QVERIFY(!panel->playAction(0, 0));
+            QCOMPARE(s->history().index(), at);
+            s->undo();
+        }
+        // Vers un autre document, depuis un plan : à sa place dans le plan ; un glisser garde celle de la zone de travail
+        {
+            Session dest(img::Document(400, 300), QStringLiteral("Nouveau"));
+            s->setActiveLayer(find(QStringLiteral("Dans deux")));
+            QVERIFY(dest.receiveLayers(s->doc(), {}, uint64_t(0)));
+            QCOMPARE(img::contentBounds(dest.doc().layer(0)), (img::Rect{10, 10, 30, 30}));
+            QVERIFY(!dest.doc().layer(0).mask->linked && img::coverageBounds(*dest.doc().layer(0).mask) == (img::Rect{10, 10, 10, 30}));
+            QVERIFY(dest.receiveLayers(s->doc(), {}));
+            QCOMPARE(img::contentBounds(dest.doc().layer(1)), (img::Rect{310, 110, 30, 30}));
+        }
+        s->setUnsaved(false);
     }
 
     // Entrée seule ouvre le sélecteur au pointeur dans les deux modes, sans toucher au document (#17545).

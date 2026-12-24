@@ -1289,17 +1289,74 @@ std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target, bo
 }
 } // namespace
 
-std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target, std::pair<int, int> origin, bool chosen)
+std::pair<int, int> sharedArtboardOrigin(const Document& doc, const std::vector<int>& blocks)
 {
+    int board = -1;
+    for (size_t k = 0; k < blocks.size(); ++k) {
+        const int own = doc.layer(blocks[k]).artboard ? -1 : artboardOf(doc, blocks[k]);
+        if (own < 0 || (k && own != board)) return {0, 0};
+        board = own;
+    }
+    if (board < 0) return {0, 0};
+    const Rect r = doc.layer(board).artboard->rect;
+    return {r.x, r.y};
+}
+
+bool canShift(const Document& doc, int i, int64_t dx, int64_t dy)
+{
+    const auto fits = [](int64_t v) { return v >= std::numeric_limits<int>::min() && v <= std::numeric_limits<int>::max(); };
+    const auto moved = [&](const Rect& r) { return r.empty() || (fits(r.x + dx) && fits(int64_t(r.x) + r.w + dx) && fits(r.y + dy) && fits(int64_t(r.y) + r.h + dy)); };
+    if (!fits(dx) || !fits(dy)) return false;
+    for (int k = doc.subtreeStart(i); k <= i; ++k) {
+        const Layer& l = doc.layer(k);
+        if (!moved(contentBounds(l)) || (l.mask && !moved(coverageBounds(*l.mask)))) return false;
+        if (l.vmask)
+            if (const auto b = l.vmask->path.controlBounds();
+                b && !(fits(std::llround((*b)[0]) + dx) && fits(std::llround((*b)[2]) + dx) && fits(std::llround((*b)[1]) + dy) && fits(std::llround((*b)[3]) + dy)))
+                return false;
+    }
+    return true;
+}
+
+std::optional<std::pair<int, int>> boardCopyOffset(const Document& doc, int i, int board)
+{
+    // Les masques viennent avec la copie, liés ou non : la mesure les tient pour liés
+    Document linked = doc;
+    Layer& l = linked.layer(i);
+    if (l.mask) l.mask->linked = true;
+    if (l.vmask) l.vmask->linked = true;
+    const Rect to = doc.layer(board).artboard->rect;
+    const auto [ox, oy] = sharedArtboardOrigin(doc, {i});
+    const Rect r = l.filterLayer ? Rect{} : copyPlace(linked, i, to, false).second;
+    // Ce qui n'a pas de place (un réglage sans masque, un calque vide) garde la sienne. Sur 64 bits : un plan peut être à
+    // un bout des coordonnées
+    const auto beside = [](int64_t p, int64_t size, int64_t from, int64_t length) { return p + size <= from || p >= from + length; };
+    const bool off = !r.empty() && (beside(r.x, r.w, ox, to.w) || beside(r.y, r.h, oy, to.h));
+    const auto shift = [&](int64_t p, int64_t size, int64_t at, int64_t length, int64_t from) -> int64_t {
+        if (!off) return at - from;
+        // Vers la droite ou le bas, la copie finit sur le dernier pixel entier avant le centre ; vers la gauche ou le haut,
+        // sur le centre, un demi vers le bas. Un pixel seul reste sur un plan large d'un pixel
+        const int64_t twice = 2 * at + length - 2 * p - size;
+        return twice > 0 ? std::max((twice - 1) / 2, at - (p + size) + 1) : -((-twice + 1) / 2);
+    };
+    const int64_t dx = shift(r.x, r.w, to.x, to.w, ox), dy = shift(r.y, r.h, to.y, to.h, oy);
+    if (!canShift(doc, i, dx, dy)) return std::nullopt;
+    return std::pair{static_cast<int>(dx), static_cast<int>(dy)};
+}
+
+std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target, std::pair<int, int> origin, bool chosen, std::pair<int, int> from)
+{
+    // Vus depuis l'origine du plan d'où viennent les calques, où leur place se compte
+    const Rect seen = target.translated(from.first, from.second), fixed = doc.bounds().translated(from.first, from.second);
     Rect all;
     bool shows = false, meets = false;
     const auto take = [&](int i, bool counts) {
-        auto [place, r] = copyPlace(doc, i, target, !counts);
-        if (place == CopyPlace::Stationary) r = doc.bounds();
+        auto [place, r] = copyPlace(doc, i, seen, !counts);
+        if (place == CopyPlace::Stationary) r = fixed;
         else if (!counts || place == CopyPlace::None) return;
         shows = true;
         if (r.empty()) return;
-        meets = meets || !r.intersected(target).empty();
+        meets = meets || !r.intersected(seen).empty();
         all = all.united(r);
     };
     for (const int i : blocks)
@@ -1308,7 +1365,10 @@ std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& bloc
     if (!shows)
         for (const int i : blocks)
             if (doc.layer(i).adjustment) take(i, true);
-    if (meets || all.empty()) return origin;
+    if (meets || all.empty()) {
+        const auto less = [](int a, int b) { return static_cast<int>(std::clamp<int64_t>(int64_t(a) - b, INT_MIN, INT_MAX)); };
+        return {less(origin.first, from.first), less(origin.second, from.second)};
+    }
     // Vers la gauche ou le haut, la copie finit sur le centre (un demi vers le bas) ; vers la droite ou le bas, sur le
     // dernier pixel entier avant lui. L'écart compte l'origine du plan (PhotoCraft #27139)
     const auto move = [&](double delta, int from) {

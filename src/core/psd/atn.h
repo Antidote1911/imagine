@@ -117,7 +117,9 @@ struct Op {
         Save,             // v[0] : 1 une copie ; v[1] : 1 text est un dossier ; v[2] : qualité JPEG (−1 : absente) ; v[3] : 1 la copie peut remplacer le fichier du document ; v[4] : la copie laisse les calques (1), les couches alpha (2) ; text : chemin, puis extension (joined), suivie de « ; » et des réglages du format que l'interface relit
         ScreenView,       // text : commande d'affichage, ou panneau à montrer ou masquer
         CopySelected,     // les pixels sélectionnés, copiés dans leur calque ; v[0], v[1] : décalage ; v[2] : Unit
-        DuplicateLayer,   // text : nom, vide : proposé
+        // text : nom, vide : proposé ; v[0] : 1 dans un plan de travail du document, text : nom de la copie puis du plan (joined),
+        // v[1] : rang du plan, du haut, parmi ceux de ce nom (étape propre à Imagine, Photoshop n'en a pas)
+        DuplicateLayer,
         ApplyMerged,      // Appliquer une image : la composite fusionnée remplace le calque
         Calculation,      // Opérations ; v[0] : BlendMode, -1 Ajout ; v[1] : 1 une sélection, 0 une couche ; v[2] échelle, v[3] décalage ; text : les deux sources (joined, voir calculationSource)
         Gradient,         // v[0..3] : début et fin (x, y) ; v[4] : Unit + 10 × GradientType ; v[5] : 1 tramé, 2 inversé ; text : vide du premier plan à l'arrière-plan, sinon GradientLook (gradientLook)

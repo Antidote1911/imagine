@@ -313,7 +313,9 @@ public:
     bool hasHiddenLayers() const;
     void removeHiddenLayers();
     static std::string copySuffix();
-    bool duplicateLayer(const QString& name = QString()); // les calques sélectionnés ; name : celui d'une copie seule
+    // Les calques sélectionnés ; name : celui d'une copie seule ; board : l'identifiant du plan de travail de ce document
+    // où va la copie d'un seul calque (PhotoCraft #27140) ; le sien ne change rien. error : pourquoi c'est refusé
+    bool duplicateLayer(const QString& name = QString(), uint64_t board = 0, QString* error = nullptr);
     // Ce que répondent les commandes de calques dans un mode sans calques (Bitmap, Couleurs indexées, Multicouche) ;
     // vide dans les autres modes
     QString layerModeRefusal() const;

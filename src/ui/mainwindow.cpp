@@ -8936,15 +8936,15 @@ void MainWindow::duplicateLayerDialog()
     documentName->setEnabled(false);
     // Destination › Plan de travail (PhotoCraft #14613) : Zone de travail, puis les plans de travail du document choisi,
     // du bas vers le haut, celui de son calque actif proposé. Chaque entrée porte l'identifiant du plan : plusieurs
-    // peuvent avoir le même nom (#27852). Grisé sur Zone de travail quand le document choisi n'en a pas ; le document
-    // d'origine et Nouveau n'en proposent pas (une copie dans le document d'origine reste une simple copie)
+    // peuvent avoir le même nom (#27852). Grisé sur Zone de travail quand le document choisi n'en a pas ; Nouveau n'en
+    // propose pas, ni le document d'origine pour plusieurs calques, un groupe ou un plan de travail (#27140)
     auto* artboard = new QComboBox;
     artboard->setObjectName(QStringLiteral("duplicateLayerArtboard"));
     const auto fillArtboards = [&, artboard](int k) {
         artboard->clear();
         artboard->addItem(tr("Zone de travail"), QVariant::fromValue<qulonglong>(0));
         const Session* to = k >= 0 && k < static_cast<int>(targets.size()) ? targets[static_cast<size_t>(k)].data() : nullptr;
-        if (to && to != s) {
+        if (to && (to != s || (!several && !l.group))) {
             const img::Document& d = to->doc();
             const int on = d.hasActive() ? img::artboardOf(d, d.active()) : -1;
             for (int i = 0; i < d.layerCount(); ++i)
@@ -9023,7 +9023,20 @@ void MainWindow::duplicateLayerDialog()
     const QPointer<Session> target = targets[static_cast<size_t>(document->currentIndex())];
     if (!target) return;
     if (target == s) {
-        s->duplicateLayer(typed);
+        // Zone de travail, ou le plan où est déjà le calque : une simple copie à côté de l'original (PhotoCraft #27140)
+        const int source = blocks.back(), own = img::artboardOf(s->doc(), source);
+        const uint64_t chosen = artboard->currentData().toULongLong();
+        const uint64_t board = own >= 0 && s->doc().layer(own).uid == chosen ? 0 : chosen;
+        const std::string as = typed.toStdString();
+        const auto action = board ? recorder::boardCopyOp(s->doc(), board, as) : std::nullopt;
+        QString why;
+        if (!s->duplicateLayer(typed, board, &why)) {
+            if (!why.isEmpty()) QMessageBox::warning(this, tr("Dupliquer le calque"), why);
+            return;
+        }
+        // Enregistré par le nom de la copie et du plan, jamais par le rang d'une liste
+        if (action) recorder::instead({*action});
+        else recorder::insteadCommand("layer.duplicate", as.empty() ? std::vector<std::string>{} : std::vector<std::string>{"l:" + as});
         return;
     }
     // Le document d'origine reste actif (PhotoCraft #14605)
@@ -13290,7 +13303,16 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         s->endMoveSelected();
         return true;
     }
-    case Kind::DuplicateLayer: return active >= 0 && s->duplicateLayer(QString::fromStdString(op.text));
+    case Kind::DuplicateLayer: {
+        if (active < 0) return false;
+        if (op.v[0] == 0) return s->duplicateLayer(QString::fromStdString(op.text));
+        // Dans un plan de travail de ce document : le sien, ou le rang v[1] depuis le haut parmi ceux de ce nom
+        const auto [as, named] = img::atn::parted(op.text);
+        int rank = static_cast<int>(op.v[1]);
+        for (int i = d.layerCount() - 1; i >= 0; --i)
+            if (d.layer(i).artboard && d.parentOf(i) < 0 && d.layer(i).name == named && rank-- == 0) return s->duplicateLayer(QString::fromStdString(as), d.layer(i).uid);
+        return false;
+    }
     case Kind::ApplyMerged: {
         if (!currentCanvas() || currentCanvas()->isStroking() || d.color.format.mode != img::ColorMode::Rgb || !canPaint(s) || !s->paintTarget() || s->grayTarget() || !s->allColorsTargeted()) return false;
         const auto planes = std::make_shared<const img::SourcePlanes>(img::sourcePlanes(d, -1, 0, false));

@@ -9,6 +9,7 @@
 
 #include <QStringList>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,10 @@ void add(const Op& op, Merge merge = Merge::None);
 void command(const char* id, std::vector<std::string> values = {}, bool dialog = false);
 // Comme add ; et la commande de menu en cours s'enregistre comme cette étape, au lieu d'elle et des champs de sa boîte
 void instead(const std::vector<Op>& ops);
+// De même, comme la commande id avec ces réglages : une boîte dont des champs ne valent que pour ce document
+void insteadCommand(const char* id, std::vector<std::string> values);
+// Dupliquer le calque actif sous le nom name dans le plan de travail board (son identifiant) de doc
+std::optional<Op> boardCopyOp(const img::Document& doc, uint64_t board, const std::string& name);
 // La couche c (Session::channelCopy) de s vient d'être dupliquée : to : Op::ChannelTo, document : le nom de l'ouvert
 void duplicatedChannel(const Session& s, int c, const std::string& name, bool invert, int to, const std::string& document = {});
 // Le calque Dégradé actif, modifié sur l'image ou par ses panneaux, dans son cadre : parts (Op::GradientParts), ou ce qui a

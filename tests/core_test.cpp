@@ -20518,6 +20518,53 @@ static void testCopyOffset()
         const auto [dx, dy] = copyOffset(t, {pixels(t, r)}, {0, 0, 200, 150}, {300, 100}, chosen);
         CHECK(r.x + dx == x && r.y + dy == y);
     }
+    {
+        // Des calques d'un même plan de travail y gardent leur place (PhotoCraft #28104)
+        Document d(600, 400);
+        const auto add = [&](std::vector<Layer>& all, Rect r) {
+            Layer l;
+            l.depth = 1;
+            l.pixels.fillRect(r, {255, 0, 0, 255});
+            all.push_back(std::move(l));
+        };
+        std::vector<Layer> all;
+        const auto board = [&](Rect r) {
+            Layer b;
+            b.group = true;
+            b.artboard = Artboard{r, Artboard::Background::White};
+            all.push_back(std::move(b));
+        };
+        add(all, {20, 20, 30, 30});
+        board({0, 0, 200, 150});
+        add(all, {310, 110, 30, 30});
+        add(all, {280, 90, 30, 30});
+        add(all, {450, 220, 20, 20});
+        board({300, 100, 200, 150});
+        add(all, {50, 200, 40, 40});
+        all.back().depth = 0;
+        d.restore(std::move(all), 0, {});
+        enum { InOne, One, InTwo, Part, Far, Two, Loose };
+        const auto from = [&](std::vector<int> blocks) { return sharedArtboardOrigin(d, blocks); };
+        CHECK(from({InTwo, Far}) == std::pair(300, 100) && from({InOne, InTwo}) == std::pair(0, 0) && from({InTwo, Loose}) == std::pair(0, 0) && from({Two}) == std::pair(0, 0));
+        const auto away = [&](int i, Rect target, std::pair<int, int> origin = {0, 0}) { return copyOffset(d, {i}, target, origin, false, from({i})); };
+        CHECK(away(InTwo, {0, 0, 400, 300}) == std::pair(-300, -100));
+        CHECK(away(Part, {0, 0, 400, 300}) == std::pair(-300, -100)); // en partie hors de son plan
+        CHECK(away(Far, {0, 0, 400, 300}) == std::pair(-300, -100));  // sur la zone une fois déplacé : pas centré
+        CHECK(away(Far, {0, 0, 100, 80}) == std::pair(40 - 450, 30 - 220));
+        CHECK(away(InTwo, {0, 0, 200, 150}, {200, 200}) == std::pair(-100, 100)); // d'un plan à un autre
+        // Dans un autre plan du même document (#27140) : à sa place dans le sien, ou centrée
+        CHECK(boardCopyOffset(d, InTwo, One) == std::pair(-300, -100));
+        CHECK(boardCopyOffset(d, InOne, Two) == std::pair(300, 100));
+        CHECK(boardCopyOffset(d, Loose, One) == std::pair(29, -145));
+        d.layer(One).artboard->rect = {550, 100, 1, 150};
+        d.layer(Loose).pixels.clear();
+        CHECK(boardCopyOffset(d, Loose, One) == std::pair(550, 100)); // un calque vide n'est pas centré
+        d.layer(Loose).pixels.fillRect({10, 10, 1, 1}, {255, 0, 0, 255});
+        CHECK(boardCopyOffset(d, Loose, One)->first == 540); // un pixel reste sur un plan large d'un pixel
+        d.layer(One).artboard->rect = {2147483500, 0, 100, 100};
+        d.layer(InTwo).pixels.fillRect({450, 220, 20, 20}, {255, 0, 0, 255});
+        CHECK(!boardCopyOffset(d, InTwo, One));
+    }
     for (const bool nested : {true, false}) {
         // Un groupe masqué n'a pas de place : seul il reste, à côté d'un autre il suit
         Document t = two();
