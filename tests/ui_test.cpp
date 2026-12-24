@@ -26521,6 +26521,56 @@ private slots:
         QVERIFY(!on("edit.transform.flipHorizontal") && !on("edit.transform.rotate90Cw") && !on("edit.freeTransform"));
     }
 
+    // Calque de pixels masqué : transformations et déformations grisées et refusées (PhotoCraft #28115) ; un calque que seul
+    // son groupe masque, un texte, plusieurs calques et une couche alpha gardent les leurs
+    void hiddenLayerTransform()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 200, false);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 50, 30}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        const int layer = s->doc().active();
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        constexpr const char* ids[] = {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
+                                       "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpCrosswise", "edit.transform.again",
+                                       "edit.transform.rotate180", "edit.transform.flipHorizontal", "edit.puppetWarp", "edit.perspectiveWarp"};
+        const auto all = [&](bool want) { return std::ranges::all_of(ids, [&](const char* id) { return on(id) == want; }); };
+        QVERIFY(all(true));
+        s->setLayerVisible(layer, false);
+        QVERIFY(all(false));
+        const int steps = s->history().index();
+        emit c->freeTransformRequested();
+        QVERIFY(!c->isTransforming());
+        w.turnLayerOrBox(img::Turn::FlipHorizontal);
+        QCOMPARE(s->history().index(), steps);
+        // Son masque, délié et ciblé, est refusé avec lui
+        s->doc().layer(layer).mask.emplace(255);
+        s->doc().layer(layer).mask->linked = false;
+        s->setEditingMask(true);
+        emit s->layersChanged();
+        QVERIFY(s->maskTransformTarget() && !on("edit.freeTransform") && !on("edit.transform.flipHorizontal"));
+        s->setEditingMask(false);
+        // Une couche alpha se transforme à la place du calque
+        QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+        QVERIFY(!s->hiddenForTransform());
+        s->selectChannel(-1, false);
+        QVERIFY(s->hiddenForTransform());
+        s->selectChannel(1, false); // une couche de couleur est celle du calque
+        QVERIFY(s->hiddenForTransform());
+        s->selectChannel(-1, false);
+        // Masqué par son groupe seul
+        s->doc().layer(layer).visible = true;
+        const int group = s->doc().groupLayers(layer, layer, "Groupe");
+        s->doc().layer(group).visible = false;
+        s->setActiveLayer(layer);
+        emit s->layersChanged();
+        QVERIFY(!s->hiddenForTransform() && on("edit.freeTransform"));
+    }
+
     // Verrous et transformation (PhotoCraft #28136) : une sélection sur un calque de pixels ne craint que le verrou de ses
     // pixels, le reste ne craint que celui de la position ; les menus sont grisés par la même règle
     void transformLocksAndSelection()

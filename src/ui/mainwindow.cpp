@@ -2891,6 +2891,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.removeWarpSplit"), {[this] { splitWarp(int(img::WarpSplit::Remove)); }}},
         {QStringLiteral("edit.transform.again"), {[this] {
              CanvasWidget* c = currentCanvas();
+             if (refusesHiddenTransform()) return;
              if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canTransform(c->session())) && !c->repeatTransform(*tools_.lastTransform))
                  statusBar()->showMessage(tr("Rien à transformer : le calque ou la sélection est vide."), 5000);
          }}},
@@ -12249,6 +12250,14 @@ QMenu* MainWindow::adjustmentLayerMenu()
     return menu;
 }
 
+bool MainWindow::refusesHiddenTransform()
+{
+    const Session* s = idleSession();
+    if (!s || !s->hiddenForTransform()) return false;
+    statusBar()->showMessage(tr("Cette commande n'est pas disponible : le calque visé est masqué."), 5000);
+    return true;
+}
+
 void MainWindow::turnLayerOrBox(img::Turn turn)
 {
     // Pendant la transformation manuelle, la boîte tourne ou se reflète (PhotoCraft : les préréglages changent la boîte)
@@ -12259,6 +12268,7 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
         emit c->transformChanged(); // la barre d'options et la barre des tâches suivent
         return;
     }
+    if (refusesHiddenTransform()) return;
     // Un tracé visé par la Sélection de tracé ou directe tourne ou se reflète seul, en un état « Transformer le tracé »
     if (CanvasWidget* c = currentCanvas(); c && !c->isStroking() && c->pathTransformTarget()) {
         if (!c->turnPathPoints(turn) && c->beginTransform()) {
@@ -13566,14 +13576,6 @@ void MainWindow::modifySelection(int kind, const char* key, const QString& title
 
 // ---------------------------------------------------------------- transformation manuelle
 
-// Le calque actif est un objet dynamique masqué, et c'est lui que viserait une transformation
-static bool hiddenSmartTarget(const Session* s)
-{
-    if (!s || s->alphaTarget() >= 0 || s->inQuickMask()) return false;
-    const img::Layer* l = s->doc().activeLayer();
-    return l && l->smart && !l->visible && s->doc().selectedLayers().size() < 2;
-}
-
 void MainWindow::startTransform(int mode)
 {
     CanvasWidget* c = currentCanvas();
@@ -13583,6 +13585,7 @@ void MainWindow::startTransform(int mode)
         c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode));
         return;
     }
+    if (!c->isTransforming() && refusesHiddenTransform()) return;
     if (!convertVideoForTransform()) return;
     // Un groupe ou plusieurs calques : tous leurs calques se transforment
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
@@ -13592,10 +13595,6 @@ void MainWindow::startTransform(int mode)
         if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))
             QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : les calques sont vides."));
         else noticeSmartFilters(c);
-        return;
-    }
-    if (!c->isTransforming() && hiddenSmartTarget(c->session())) {
-        statusBar()->showMessage(tr("Cette commande n'est pas disponible : le calque visé est masqué."), 5000);
         return;
     }
     if (!c->isTransforming() && !canTransform(c->session())) return;
@@ -14689,11 +14688,11 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
                                "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
-    // Objet dynamique seul et masqué (PhotoCraft #25418), ou verrous qui retiennent l'objet ou les pixels sélectionnés
+    // Calque de pixels ou objet dynamique seul et masqué (PhotoCraft #25418, #28115), ou verrous qui retiennent l'objet ou les pixels sélectionnés
     // (#25417, #28136) : la Transformation manuelle et Édition › Transformation sont grisées. Une couche alpha, le masque
     // rapide et le masque délié se transforment à leur place ; À nouveau reprend sur le calque même
     if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && layer && s->alphaTarget() < 0 && !s->inQuickMask()) {
-        const bool hidden = layer->smart && !many && !s->maskTransformTarget() && !layer->visible, locked = s->transformGreyed(), again = s->transformGreyed(false);
+        const bool hidden = s->hiddenForTransform(), locked = s->transformGreyed(), again = s->transformGreyed(false);
         for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
                                "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit",
@@ -14710,7 +14709,7 @@ void MainWindow::updateActions()
     if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && s->editingVectorMask())
         for (const char* id : {"edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
                                "edit.transform.flipVertical"})
-            commands_[QLatin1String(id)]->setEnabled(!(layer->smart && !layer->visible) && !(layer->allLocks() & img::LockAll));
+            commands_[QLatin1String(id)]->setEnabled(!s->hiddenForTransform() && !(layer->allLocks() & img::LockAll));
     // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp());

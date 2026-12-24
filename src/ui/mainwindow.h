@@ -445,6 +445,7 @@ public:
     void updateTaskBar();
     void showProperties(); // montre le panneau Propriétés (lignes « Propriétés » des barres des tâches)
     void turnLayerOrBox(img::Turn turn); // Edition › Transformation › Rotation et Symétrie
+    bool refusesHiddenTransform();       // le calque visé est masqué : le dit dans la barre d'état
 private:
     ContextTaskBar* buildTaskBar(const QString& kind, CanvasWidget* c);
     QPointer<ContextTaskBar> taskBar_; // enfant de la vue en cours, refaite pour une autre vue ou une autre barre

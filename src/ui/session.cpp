@@ -5626,6 +5626,13 @@ bool Session::transformLocked(int layer, bool whole) const
     return (locks & img::LockAll) || (part && (locks & img::LockPixels)) || ((!part || (l.vmask && l.vmask->linked)) && (locks & img::LockPosition));
 }
 
+bool Session::hiddenForTransform() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l || l->visible || alphaTarget() >= 0 || inQuickMask() || doc_.selectedLayers().size() > 1) return false;
+    return l->smart || !(l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer);
+}
+
 bool Session::transformGreyed(bool ownMask) const
 {
     const img::Layer* l = doc_.activeLayer();
@@ -6412,7 +6419,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
 bool Session::canPuppetWarp() const
 {
     const img::Layer* l = doc_.activeLayer();
-    if (!l || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->smart || l->frame) return false;
+    if (!l || !l->visible || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->smart || l->frame) return false;
     if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask) || doc_.selectedBlocks().size() > 1) return false;
     return !img::contentBounds(*l).empty();
 }

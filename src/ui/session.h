@@ -1329,6 +1329,10 @@ public:
     // Les verrous du calque, les siens et ceux de ses groupes, refusent sa transformation (PhotoCraft locks_refuse, #28136) ;
     // whole : il bouge en entier malgré la sélection
     bool transformLocked(int layer, bool whole = false) const;
+    // Le calque de pixels ou l'objet dynamique actif, seul sélectionné, est masqué par son propre œil : ni transformation ni
+    // déformation, de ses masques non plus ; une couche alpha ou le masque rapide se transforme à sa place (PhotoCraft
+    // #25418, #28115). Texte, forme, remplissage, groupe et calque que seul son groupe masque ne sont pas concernés
+    bool hiddenForTransform() const;
     // Édition › Transformation est grisé par un verrou plutôt que refusé par une alerte : un objet dynamique seul, ou un
     // calque de pixels limité par la sélection, même parmi d'autres ; ownMask : le masque visé suit sa propre règle
     bool transformGreyed(bool ownMask = true) const;
