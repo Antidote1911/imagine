@@ -319,6 +319,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Shift + click) to group, merge, delete or move them
 - PSD and PSB files are read and written in bands. A document 20,000 or 30,000 pixels wide opens if its pixels fit in three
   quarters of the free memory.
+- Imagine, TIFF and JPEG files are also written in bands, and common large TIFF, PNG and JPEG files are read the same way. If
+  writing fails, the previous file is left untouched.
 - Imagine files and layered PSD and PSB files remember the selected layers and the active layer.
   Deselect all layers before saving to reopen the document with no layer targeted.
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)

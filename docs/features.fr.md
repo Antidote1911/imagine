@@ -359,6 +359,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
 - Les fichiers PSD et PSB sont lus et écrits par bandes. Un document de 20 000 ou 30 000 pixels de côté s'ouvre si ses pixels
   tiennent dans les trois quarts de la mémoire libre.
+- Les fichiers `.imagine`, TIFF et JPEG sont aussi écrits par bandes, et les grands TIFF, PNG et JPEG courants lus de même. Si
+  l'écriture échoue, l'ancien fichier reste intact.
 - Les fichiers Imagine, PSD et PSB avec calques conservent les calques sélectionnés et le calque actif.
   Si vous avez désélectionné tous les calques, la liste se rouvre sans cible.
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)

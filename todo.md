@@ -1270,8 +1270,17 @@ est terminée. Les écarts qui restent sont en section 7.
       `testPyramidCache`, `testPaintedArea`, `undoRefreshesPaintedTilesOnly`.
 - [x] Dégradé ou motif posé sur le cadre d'un calque : un trait qui change ce cadre refait tout l'effet à l'écran, série 227.
       Essai `strokeStretchesGradientOverlay`.
-- [ ] Documents plus grands que la mémoire : fichier d'échange pour les tuiles froides, comme PhotoCraft ; `.imagine`, TIFF à
-      calques et exports par bandes
+- [x] Grands `.imagine`, TIFF, PNG et JPEG lus et écrits par bandes, à octets identiques, série 228. À 20 000 × 20 000 px et
+      4 calques, la pointe de mémoire à l'enregistrement passe de 5,7 à 2,5 Gio en `.imagine` (20 s → 2 s) et de 13,5 à 3,2 Gio
+      en TIFF à calques. Un TIFF de cette taille se rouvre avec tous ses calques. Essais `testFilesByBands`, `pngBands`.
+- [x] Écriture interrompue en `.imagine`, TIFF, PNG, JPEG ou PSD : l'ancien fichier reste entier, série 228. Essai `savesByBands`,
+      par une limite de taille, pas sur un disque réellement plein.
+- [ ] Documents plus grands que la mémoire : fichier d'échange pour les tuiles froides, comme PhotoCraft.
+- [ ] Encore entiers en mémoire : PNG à l'enregistrement, TIFF à couches séparées, à redresser ou à calques en ordre Intel, JPEG
+      progressifs, autres formats. Pas de BigTIFF : un TIFF de plus de 4 Go est refusé.
+- [ ] BMP gris : mettre à zéro les octets de bourrage en fin de rangée.
+- [ ] Récupération après un plantage, comme PhotoCraft : copie de secours des documents non enregistrés, réouverte au
+      démarrage suivant.
 
 ## 2. Outils (72)
 
