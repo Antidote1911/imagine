@@ -59,7 +59,7 @@ struct SmartFilter {
     }
 };
 
-// Fluidité, Grand-angle adaptatif et les rendus Flamme, Cadre et Arbre se règlent à une place du document : ils suivent l'objet
+// Fluidité, Grand-angle adaptatif, les rendus Flamme, Cadre et Arbre, la marionnette et la perspective se règlent à une place du document : ils suivent l'objet
 // quand il se déplace, sans quoi le prochain rendu les ferait sauter. Ce déplacement (pixels entiers) depuis le réglage est
 // gardé avec leurs réglages (« x:moved=dx,dy »)
 bool followsMoves(const SmartFilter& f);

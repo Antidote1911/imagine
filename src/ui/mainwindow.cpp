@@ -45,6 +45,7 @@
 #include "filtergallery.h"
 #include "core/frame.h"
 #include "core/smartobject.h"
+#include "core/smartwarp.h"
 #include "core/mockup.h"
 #include "core/layermask.h"
 #include "core/stack.h"
@@ -2890,7 +2891,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.perspectiveWarp"), {[this] {
              CanvasWidget* c = currentCanvas();
              Session* s = idleSession();
-             if (!c || !s || c->isStroking() || !s->canPuppetWarp()) return;
+             if (!c || !s || c->isStroking() || !s->canPuppetWarp(true)) return;
              c->beginPerspectiveWarp();
          }}},
         {QStringLiteral("edit.transform.splitWarpHorizontally"), {[this] { splitWarp(int(img::WarpSplit::Horizontal)); }}},
@@ -12904,15 +12905,17 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             s->endTransformWarp(*warp, method, {}, tools_.imageInterpolation == img::Resample::Nearest);
             return true;
         }
-        if (!s->canPuppetWarp()) return false;
+        if (!s->canPuppetWarp(op.kind == Kind::PerspectiveWarp)) return false;
+        const bool object = d.activeLayer()->smart != nullptr;
         if (op.kind == Kind::PerspectiveWarp) {
             const auto planes = img::atn::planes(op);
-            if (!planes || img::perspectiveIdentity(*planes) || !s->beginTransform(false, true)) return false;
+            if (!planes || img::perspectiveIdentity(*planes) ||
+                !(object ? s->beginSmartWarp(QLatin1String(img::kPerspectiveFilter), -1) : s->beginTransform(false, true))) return false;
             s->endTransformPerspective(*planes, method);
             return true;
         }
         const auto warp = img::atn::puppet(op);
-        if (!warp || warp->isIdentity() || !s->beginTransform(false)) return false;
+        if (!warp || warp->isIdentity() || !(object ? s->beginSmartWarp(QLatin1String(img::kPuppetFilter), -1) : s->beginTransform(false))) return false;
         const bool meshed = !img::buildPuppetMesh(s->floatingSource(), warp->density, warp->expansion).tris.empty();
         s->endTransformPuppet(*warp, method); // sans pixel assez opaque, il rend le calque tel quel
         return meshed;
@@ -14943,9 +14946,9 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
                                "edit.transform.flipVertical"})
             commands_[QLatin1String(id)]->setEnabled(!s->hiddenForTransform() && !(layer->allLocks() & img::LockAll));
-    // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
+    // Déformation de la marionnette : un calque de pixels ou un objet dynamique seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
-    if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp());
+    if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp(true));
     // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
     if (layer && (layer->shape || layer->text || layer->smart)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
     // Afficher/masquer les repères : la grille de déformation ouverte, pas le cylindre, qui a ses propres lignes

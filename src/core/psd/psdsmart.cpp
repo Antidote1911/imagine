@@ -773,6 +773,8 @@ SmartObject currentSmart(const Layer& l)
     if (const int dx = l.x - sm.originX, dy = l.y - sm.originY; dx || dy) {
         sm.steps.emplace_back(homographyOf(Affine::translation(dx, dy)));
         if (sm.filterMask) sm.filterMask->x += dx, sm.filterMask->y += dy;
+        for (size_t i = 0; i < sm.filters.size(); ++i) // les plans et les épingles l'ont suivi
+            if (followsMoves(sm.filters[i])) sm.filters[i].values = smartFilterValues(l, static_cast<int>(i));
         sm.originX = l.x, sm.originY = l.y;
     }
     return sm;
@@ -845,6 +847,7 @@ static std::shared_ptr<SmartObject> fromPlacement(const Placed& p, const LinkedF
         if (const auto* list = fx->list("filterFXList"))
             for (const Value& v : *list)
                 if (const Descriptor* d = v.desc()) sm->filters.push_back(filterFromItem(*d));
+        for (SmartFilter& f : sm->filters) keepPuppetMesh(f, p.corners);
         for (const SmartFilter& f : sm->filters) {
             if (f.name.empty()) continue;
             const auto message = pendingGallery(f)

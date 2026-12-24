@@ -80,6 +80,13 @@ constexpr int kPuppetIterations = 40;
 std::vector<std::array<double, 4>> puppetVertices(const PuppetMesh& mesh, const std::vector<std::array<double, 2>>& deformed);
 std::vector<std::array<int, 3>> puppetTriangles(const PuppetMesh& mesh, const std::vector<int>& order);
 
+// Le maillage d'un calque, déformé par les épingles (sans triangle : aucun pixel assez opaque)
+struct PuppetSolution {
+    PuppetMesh mesh;
+    std::vector<std::array<double, 2>> deformed;
+    std::vector<int> order; // ordre de dessin
+};
+PuppetSolution solvePuppet(const Layer& source, const PuppetWarp& w);
 // La déformation complète d'un calque (rien si son maillage est vide : le calque est rendu tel quel)
 Layer puppetWarpedLayer(const Layer& source, const PuppetWarp& w, Resample method);
 // Le masque de fusion lié suit, sur le même maillage déformé ; hors du maillage, il garde ses valeurs

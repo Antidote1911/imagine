@@ -55691,6 +55691,169 @@ private slots:
             w.grab().save(dirPath + QStringLiteral("/filtres-dynamiques.png"));
     }
 
+    // Déformation de la marionnette et de perspective sur un objet dynamique : des filtres dynamiques modifiables
+    void smartWarpFilters()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+        });
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        for (const bool puppet : {true, false}) {
+            const char* id = puppet ? "edit.puppetWarp" : "edit.perspectiveWarp";
+            CanvasWidget* canvas = w.newDocument(300, 200, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            const auto label = [&] { return s->history().label(s->history().index()); };
+            const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            const auto drag = [&](QPointF a, QPointF b) {
+                QTest::mousePress(canvas, Qt::LeftButton, {}, at(a.x(), a.y()));
+                for (int k = 1; k <= 4; ++k) {
+                    const QPointF p = a + (b - a) * (k / 4.0);
+                    QMouseEvent move(QEvent::MouseMove, QPointF(at(p.x(), p.y())), canvas->mapToGlobal(QPointF(at(p.x(), p.y()))), Qt::NoButton, Qt::LeftButton, {});
+                    QApplication::sendEvent(canvas, &move);
+                }
+                QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(b.x(), b.y()));
+            };
+            s->editLayers(
+                [](img::Document& d) {
+                    const int i = d.addLayer("Barre");
+                    for (int x = 50; x < 250; x += 20) d.layer(i).pixels.fillRect({x, 60, 12, 80}, {static_cast<uint8_t>(x), 60, 30, 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+            const int layer = s->doc().active();
+            const auto shape = [&] { // la même déformation que sur un calque de pixels
+                if (puppet) {
+                    drag({60, 100}, {60, 100});
+                    drag({240, 100}, {240, 130});
+                } else {
+                    drag({50, 60}, {240, 140});
+                    w.findChild<QToolButton*>(QStringLiteral("perspectiveWarp"))->click();
+                    drag({240, 60}, {225, 85});
+                }
+            };
+            // Calque de pixels : les pixels changent, sans filtre
+            const QImage plain = s->render();
+            cmd(id)->trigger();
+            shape();
+            QVERIFY(canvas->commitTransform());
+            QVERIFY(!s->doc().layer(layer).smart);
+            const QImage pixels = s->render();
+            QVERIFY2(pixels != plain, id);
+            s->undo();
+            cmd("layer.smartObjects.convertToSmartObject")->trigger();
+            const auto active = [&]() -> const img::Layer& { return s->doc().layer(layer); };
+            QCOMPARE(s->render(), plain);
+            const int states = s->history().index();
+
+            // Annulée : rien
+            QVERIFY(cmd(id)->isEnabled());
+            cmd(id)->trigger();
+            QVERIFY(canvas->isTransforming());
+            shape();
+            canvas->cancelTransform();
+            QVERIFY(active().smart->filters.empty() && s->history().index() == states);
+            QCOMPARE(s->render(), plain);
+
+            // Validée : un filtre dynamique ; l'action enregistrée le refait
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Déformer"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            cmd(id)->trigger();
+            shape();
+            QVERIFY(canvas->commitTransform());
+            panel->stop();
+            QCOMPARE(active().smart->filters.size(), size_t(1));
+            QCOMPARE(active().smart->filters[0].command, std::string(id));
+            QCOMPARE(s->history().index(), states + 1);
+            const auto made = label();
+            const QImage first = s->render();
+            QVERIFY(first != plain);
+            const auto kept = active().smart->filters[0].values;
+            QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(1));
+            s->undo();
+            QCOMPARE(s->render(), plain);
+            QVERIFY(panel->playAction(0, 0));
+            QCOMPARE(active().smart->filters.size(), size_t(1));
+            QCOMPARE(label(), made);
+            QCOMPARE(s->render(), first);
+
+            // Relu : mêmes réglages, même image une fois recalculée
+            const QString saved = dir.filePath(QStringLiteral("deformation.imagine"));
+            QVERIFY(w.writeFile(canvas, saved));
+            QVERIFY(w.openFile(saved));
+            Session* again = w.currentSession();
+            QVERIFY(again != s);
+            QCOMPARE(again->doc().layer(layer).smart->filters.at(0).values, kept);
+            again->setActiveLayer(layer);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QCOMPARE(again->render(), plain);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QCOMPARE(again->render(), first);
+            again->markSaved(saved);
+            cmd("file.close")->trigger();
+            QCOMPARE(w.currentSession(), s);
+
+            // Rouverte et validée telle quelle : rien ne bouge
+            const int before = s->history().index();
+            w.editSmartFilter(layer, 0);
+            QVERIFY(canvas->isTransforming());
+            if (puppet) QCOMPARE(w.tools().transform.puppet->warp.pins.size(), size_t(2));
+            else QCOMPARE(w.tools().transform.perspective->planes.size(), size_t(1));
+            canvas->commitTransform();
+            QVERIFY(!canvas->isTransforming());
+            QCOMPARE(s->history().index(), before);
+            QCOMPARE(s->render(), first);
+            // Modifiée : le même filtre, d'autres réglages ; Annuler rend les premiers
+            const auto change = [&] {
+                w.editSmartFilter(layer, 0);
+                QVERIFY(canvas->isTransforming());
+                if (puppet) drag({240, 130}, {240, 70});
+                else drag({225, 85}, {235, 40});
+                QVERIFY(canvas->commitTransform());
+            };
+            change();
+            QCOMPARE(label(), QStringLiteral("Modifier le filtre dynamique"));
+            QCOMPARE(active().smart->filters.size(), size_t(1));
+            QVERIFY(active().smart->filters[0].values != kept);
+            QVERIFY(s->render() != first);
+            s->undo();
+            QCOMPARE(s->render(), first);
+            QCOMPARE(active().smart->filters[0].values, kept);
+
+            // L'objet déplacé, puis son contenu refait à l'identique : la déformation suit
+            s->editLayers([&](img::Document& d) { return d.layer(layer).x += 9, d.layer(layer).y += 5, true; }, QStringLiteral("Déplacement"));
+            const QImage moved = s->render();
+            QCOMPARE(moved.copy(9, 5, 291, 195), first.copy(0, 0, 291, 195));
+            s->editLayers([&](img::Document& d) {
+                return img::replaceSmartContents(d, d.layer(layer).smart->contentsId, std::make_shared<const img::Document>(*d.layer(layer).smart->contents), false) == 1;
+            }, QStringLiteral("Contenu"));
+            QCOMPARE(s->render(), moved);
+
+            // PSD : jamais de descripteur deviné. La marionnette d'Imagine n'y a pas de place, et c'est dit
+            std::vector<std::string> notes;
+            std::string psdError;
+            QVERIFY(!img::writePsd(s->doc(), psdError, &notes).empty());
+            const bool warned = std::any_of(notes.begin(), notes.end(), [](const std::string& n) { return n.find("filtre dynamique") != std::string::npos; });
+            QCOMPARE(warned, puppet);
+
+            // Masqué : le filtre ne s'ouvre pas, et la barre d'état dit pourquoi
+            s->editLayers([&](img::Document& d) { return d.layer(layer).visible = false, true; }, QStringLiteral("Masquer"));
+            w.editSmartFilter(layer, 0);
+            QVERIFY(!canvas->isTransforming());
+            QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("ne peut pas être modifié")));
+        }
+    }
+
     // Impression : les tons directs dans un fichier PDF, et ce que la boîte dit de l'imprimante
     void printSpotPlates()
     {

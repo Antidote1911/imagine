@@ -9,6 +9,7 @@
 #include "pixelsource.h"
 #include "projection.h"
 #include "smartadjustment.h"
+#include "smartwarp.h"
 #include "transform.h"
 
 #include <algorithm>
@@ -31,8 +32,8 @@ static constexpr const char* kMoved = "x:moved=";
 
 bool followsMoves(const SmartFilter& f)
 {
-    static constexpr std::array<std::string_view, 5> known{"filter.liquify", "filter.adaptiveWideAngle", "filter.render.flame", "filter.render.pictureFrame",
-                                                           "filter.render.tree"};
+    static constexpr std::array<std::string_view, 7> known{"filter.liquify", "filter.adaptiveWideAngle", "filter.render.flame", "filter.render.pictureFrame",
+                                                           "filter.render.tree", kPuppetFilter, kPerspectiveFilter};
     return std::ranges::find(known, f.command) != known.end();
 }
 
@@ -473,6 +474,7 @@ PlaneFilter resolveFilter(const SmartFilter& f)
 {
     if (smartFilterResolver)
         if (auto fn = smartFilterResolver(f)) return fn;
+    if (auto fn = recordedWarpFilter(f)) return fn;
     return recordedAdjustmentFilter(f);
 }
 }
@@ -562,8 +564,10 @@ static std::optional<std::pair<Plane, Rect>> runSmartFilters(Layer& placed, cons
             // Options de fusion : le résultat fondu sur ce que le filtre a reçu, comme Édition › Atténuer
             Plane out = before;
             fadePixels(out, before, placed, f.opacity, f.blend);
-            placed.pixels = out.pixels;
+            static_cast<Plane&>(placed) = out; // une déformation peut avoir changé l'origine
         }
+        // Elle emmène des pixels hors du cadre : le masque filtrant les dose aussi, et les filtres suivants les voient
+        if (isWarpFilter(f)) extent = extent.united(contentBounds(placed));
     }
     if (!any) return {};
     return std::pair(original, extent.united(original.bounds()));
@@ -801,10 +805,14 @@ bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> cli
     if (!l.smart) return false;
     SmartObject sm = folded(l);
     appendStep(sm.steps, h);
-    // Un simple déplacement par la transformation, comme par l'outil Déplacement
-    if (const auto by = wholeShift(snapped(h)))
+    // Un simple déplacement par la transformation, comme par l'outil Déplacement ; les épingles et les plans suivent aussi une
+    // échelle ou une rotation
+    if (const auto by = wholeShift(snapped(h))) {
         for (SmartFilter& f : sm.filters)
             if (followsMoves(f)) moveFilter(f.values, by->first, by->second);
+    } else {
+        for (SmartFilter& f : sm.filters) placeWarpFilter(f, h);
+    }
     if (method) sm.method = withoutVariants(*method);
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     renderSmart(l, false, clip);
@@ -966,8 +974,13 @@ bool resetSmartTransform(Layer& l)
             cy += py / 4;
         }
     }
+    const auto was = warped ? std::nullopt : smartPose(l);
+    const Homography straight = homographyOf(Affine::translation(std::round(cx - cw / 2), std::round(cy - ch / 2)));
+    if (const auto back = was ? was->inverted() : std::nullopt) // les épingles et les plans restent sur l'image
+        if (const Homography change = snapped(straight * *back); change.m != Homography().m)
+            for (SmartFilter& f : sm.filters) placeWarpFilter(f, change);
     sm.steps.clear();
-    sm.steps.emplace_back(homographyOf(Affine::translation(std::round(cx - cw / 2), std::round(cy - ch / 2))));
+    sm.steps.emplace_back(straight);
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     // Le rendu repart du contenu : l'origine n'a plus de sens, elle suit le nouveau rendu
     l.x = l.smart->originX;

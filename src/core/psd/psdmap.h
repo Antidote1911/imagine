@@ -4,6 +4,7 @@
 #include "psddata.h"
 #include "psdstyle.h"
 
+#include "../puppet.h"
 #include "../smartobject.h"
 
 #include <map>
@@ -163,5 +164,14 @@ struct PendingGallery {
 std::optional<PendingGallery> pendingGallery(const SmartFilter& f);
 SmartFilter filterFromItem(const Descriptor& item);
 std::optional<Descriptor> filterToItem(const SmartFilter& f); // rien : ce filtre ne s'écrit pas en PSD
+// Le maillage que Photoshop a résolu pour une Déformation de la marionnette lue dans un PSD ; rien : pas de maillage, ou il ne
+// vaut plus pour ces épingles
+struct PuppetMeshData {
+    PuppetMesh mesh;
+    std::vector<std::array<double, 2>> deformed;
+};
+std::shared_ptr<const PuppetMeshData> storedPuppetMesh(const SmartFilter& f);
+// Le maillage a été bâti pour ces coins de l'objet (x, y à la suite). Sinon ses épingles sont résolues ici
+void keepPuppetMesh(SmartFilter& f, const std::optional<std::array<double, 8>>& corners);
 
 } // namespace img::psd

@@ -15464,6 +15464,10 @@ Do you want to continue?</translation>
         <source>Dupliquer la couche</source>
         <translation>Duplicate Channel</translation>
     </message>
+    <message>
+        <source>Ce filtre dynamique ne peut pas être modifié : le calque est masqué, vide ou verrouillé, ou plusieurs calques sont sélectionnés.</source>
+        <translation>This smart filter cannot be edited: the layer is hidden, empty or locked, or several layers are selected.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

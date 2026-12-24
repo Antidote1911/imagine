@@ -350,7 +350,8 @@ public:
     std::vector<size_t> warpSelectedAnchors() const { return warpSelection(); } // ancres choisies de la grille
     // Edition › Déformation de la marionnette (canvaspuppet.cpp) : false si le calque actif ne s'y prête pas ou
     // n'a aucun pixel assez opaque. Les épingles et les options sont dans ToolState::transform.puppet.
-    bool beginPuppetWarp();
+    // replace : le filtre dynamique de l'objet actif à rouvrir (−1 : une nouvelle déformation)
+    bool beginPuppetWarp(int replace = -1);
     bool isPuppetWarping() const;
     void puppetOptionsChanged();              // mode, densité, extension ou maillage changés dans la barre d'options
     void puppetRemoveAll();                   // Supprimer toutes les épingles
@@ -367,7 +368,7 @@ public:
     void puppetSetPins(std::vector<img::PuppetPin> pins, std::vector<int> selected); // un pas annulable
     const img::PuppetMesh& puppetMesh() const { return puppetMesh_; }
     // Edition › Déformation de perspective (canvasperspective.cpp) : plans et mode dans ToolState::transform.perspective
-    bool beginPerspectiveWarp();
+    bool beginPerspectiveWarp(int replace = -1);
     bool isPerspectiveWarping() const;
     void perspectiveSetMode(bool warping);    // Disposition (false) ou Déformation (true)
     void perspectiveStraighten(img::Straighten how);

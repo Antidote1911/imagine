@@ -1145,10 +1145,10 @@ std::vector<std::array<int, 3>> puppetTriangles(const PuppetMesh& mesh, const st
     return t;
 }
 
-Layer puppetWarpedLayer(const Layer& source, const PuppetWarp& w, Resample method)
+PuppetSolution solvePuppet(const Layer& source, const PuppetWarp& w)
 {
     PuppetMesh mesh = buildPuppetMesh(source, w.density, w.expansion);
-    if (mesh.tris.empty()) return source; // une extension qui ne laisse aucun pixel : rien à déformer
+    if (mesh.tris.empty()) return {};
     std::vector<std::array<double, 2>> src, dst;
     std::vector<bool> fixed;
     std::vector<std::optional<double>> rot;
@@ -1161,9 +1161,14 @@ Layer puppetWarpedLayer(const Layer& source, const PuppetWarp& w, Resample metho
         depths.push_back(p.depth);
     }
     const PuppetSolver solver(std::move(mesh), src, fixed);
-    const auto deformed = solver.solve(dst, rot, w.mode, kPuppetIterations);
-    const auto order = solver.drawOrder(depths, src);
-    return meshWarpedLayer(source, puppetVertices(solver.mesh(), deformed), puppetTriangles(solver.mesh(), order), method);
+    return {solver.mesh(), solver.solve(dst, rot, w.mode, kPuppetIterations), solver.drawOrder(depths, src)};
+}
+
+Layer puppetWarpedLayer(const Layer& source, const PuppetWarp& w, Resample method)
+{
+    const PuppetSolution s = solvePuppet(source, w);
+    if (s.mesh.tris.empty()) return source; // une extension qui ne laisse aucun pixel : rien à déformer
+    return meshWarpedLayer(source, puppetVertices(s.mesh, s.deformed), puppetTriangles(s.mesh, s.order), method);
 }
 
 void puppetWarpLayerMask(LayerMask& mask, const PuppetMesh& mesh, const std::vector<std::array<double, 2>>& deformed, const std::vector<int>& order,

@@ -14,6 +14,7 @@
 #include "core/parallel.h"
 
 #include "core/smartobject.h"
+#include "core/smartwarp.h"
 #include "core/projection.h"
 
 #include "filebands.h"
@@ -5777,7 +5778,7 @@ std::vector<int> Session::transformBlocks() const
 
 Session::FilterNotice Session::transformFilterNotice() const
 {
-    if (!floating_ || floating_->outline || floating_->maskOnly || floating_->ofPath()) return FilterNotice::None;
+    if (!floating_ || floating_->outline || floating_->maskOnly || floating_->ofPath() || smartWarping()) return FilterNotice::None;
     const std::vector<int> blocks = transformBlocks();
     const bool filtered = std::ranges::any_of(blocks, [this](int b) {
         for (int i = doc_.subtreeStart(b); i <= b; ++i)
@@ -6534,12 +6535,103 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     commit(name);
 }
 
-bool Session::canPuppetWarp() const
+bool Session::canPuppetWarp(bool whole) const
 {
     const img::Layer* l = doc_.activeLayer();
-    if (!l || !l->visible || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->smart || l->frame) return false;
+    if (l && l->smart) {
+        if (!l->visible || floating_ || !l->smart->contents || !smartFilterTarget() || l->pixelsLocked() || doc_.selectedBlocks().size() > 1) return false;
+        return !(whole && doc_.hasSelection()) && !img::contentBounds(*l).empty();
+    }
+    if (!l || !l->visible || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->frame) return false;
     if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask) || doc_.selectedBlocks().size() > 1) return false;
     return !img::contentBounds(*l).empty();
+}
+
+// Ce que reçoit le filtre replace (−1 : un nouveau, en dernier) de l'objet l : la pile jusqu'à lui, sans le masque filtrant
+static img::Plane smartInput(img::Layer l, const img::Rect& canvas, int replace)
+{
+    if (replace < 0 && !l.smart->filterMask && l.smart->filtersEnabled) return static_cast<img::Plane&>(l);
+    img::editSmartFilters(l, canvas, [replace](img::SmartObject& sm) {
+        if (replace >= 0 && size_t(replace) < sm.filters.size()) sm.filters.resize(size_t(replace));
+        sm.filtersEnabled = true;
+        sm.filterMask.reset();
+    });
+    return static_cast<img::Plane&>(l);
+}
+
+bool Session::beginSmartWarp(const QString& command, int replace)
+{
+    finishLate();
+    // Un filtre qu'on modifie a déjà son masque : la sélection ne compte plus
+    if (!canPuppetWarp(replace < 0 && command == QLatin1String(img::kPerspectiveFilter))) return false;
+    img::Layer& layer = doc_.layer(doc_.active());
+    Floating f;
+    f.layer = doc_.active();
+    f.original = layer;
+    f.source = layer;
+    f.smartCommand = command;
+    if (replace >= 0 && size_t(replace) < layer.smart->filters.size()) {
+        f.smartReplace = replace;
+        f.smartOpened = img::smartFilterValues(layer, replace);
+    }
+    static_cast<img::Plane&>(f.source) = smartInput(layer, doc_.bounds(), f.smartReplace);
+    const img::Rect b = img::contentBounds(f.source);
+    if (b.empty()) return false;
+    f.rect = toQRect(b);
+    f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
+    f.source.pixels.readRect(b.translated(-f.source.x, -f.source.y), f.image.bits(), f.image.bytesPerLine());
+    const QRect changed = toQRect(layer.bounds());
+    layer.pixels.clear();
+    floating_ = std::move(f);
+    emit pixelsChanged(changed);
+    emit selectionChanged();
+    return true;
+}
+
+void Session::maskSmartWarp(QImage& preview, const QRectF& rect) const
+{
+    if (!smartWarping() || preview.isNull()) return;
+    const img::Layer& l = floating_->original;
+    const bool gray = l.mask && l.mask->enabled, vector = l.vmask && l.vmask->enabled && !l.shape;
+    if (!gray && !vector) return;
+    const int x0 = static_cast<int>(std::floor(rect.left())), w = std::max(1, static_cast<int>(std::ceil(rect.right())) - x0);
+    std::vector<uint8_t> row(static_cast<size_t>(w));
+    for (int y = 0; y < preview.height(); ++y) {
+        const int at = static_cast<int>(std::floor(rect.top() + (y + 0.5) * rect.height() / preview.height()));
+        std::vector<uint8_t> path;
+        if (gray) img::readEffectiveMaskRow(*l.mask, doc_.bounds(), x0, at, w, row.data());
+        if (vector) path = img::vectorMaskCoverage(*l.vmask, {x0, at, w, 1}, doc_.bounds());
+        uchar* line = preview.scanLine(y);
+        for (int x = 0; x < preview.width(); ++x) {
+            const auto from = static_cast<size_t>(std::clamp(static_cast<int>((x + 0.5) * rect.width() / preview.width() + rect.left()) - x0, 0, w - 1));
+            for (int k = 0; k < 4; ++k) {
+                if (gray) line[x * 4 + k] = img::mul255(line[x * 4 + k], row[from]);
+                if (vector) line[x * 4 + k] = img::mul255(line[x * 4 + k], path[from]);
+            }
+        }
+    }
+}
+
+// value vide : rien à poser. Le masque de fusion et le masque vectoriel de l'objet restent en place (PhotoCraft)
+void Session::endSmartWarp(Floating f, std::string value)
+{
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    emit pixelsChanged(before.united(toQRect(layer.bounds())));
+    emit selectionChanged();
+    if (value.empty()) return;
+    img::SmartFilter filter;
+    filter.command = f.smartCommand.toStdString();
+    filter.values = {std::move(value)};
+    if (filter.command == img::kPerspectiveFilter) // l'élément du PSD reprendra les nouveaux plans
+        for (const std::string& v : f.smartOpened)
+            if (v.starts_with("x:psd=")) filter.values.push_back(v);
+    const QString label = filter.command == img::kPuppetFilter ? tr("Déformation de la marionnette") : tr("Déformation de perspective");
+    beginSmartFilter(f.smartCommand, f.smartReplace, label);
+    setSmartFilterValues(filter.values);
+    applyFilterNow(img::recordedWarpFilter(filter), label);
+    endSmartFilter();
 }
 
 void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
@@ -6547,36 +6639,27 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
     if (!floating_) return;
     Floating f = std::move(*floating_);
     floating_.reset();
+    if (!f.smartCommand.isEmpty()) {
+        std::string value = f.smartReplace < 0 && w.isIdentity() ? std::string() : img::puppetValue({w, method});
+        endSmartWarp(std::move(f), std::move(value));
+        return;
+    }
     img::Layer& layer = doc_.layer(f.layer);
     const QRect before = toQRect(layer.bounds()).united(f.rect);
     layer = f.original;
-    img::PuppetMesh mesh = img::buildPuppetMesh(f.source, w.density, w.expansion);
-    if (w.isIdentity() || mesh.tris.empty()) {
+    const img::PuppetSolution bent = w.isIdentity() ? img::PuppetSolution() : img::solvePuppet(f.source, w);
+    if (bent.mesh.tris.empty()) {
         emit pixelsChanged(before);
         emit selectionChanged();
         return;
     }
-    std::vector<std::array<double, 2>> src, dst;
-    std::vector<bool> fixed;
-    std::vector<std::optional<double>> rot;
-    std::vector<int> depths;
-    for (const img::PuppetPin& p : w.pins) {
-        src.push_back(p.src);
-        dst.push_back(p.dst);
-        fixed.push_back(p.rotate.has_value());
-        rot.push_back(p.rotate);
-        depths.push_back(p.depth);
-    }
-    const img::PuppetSolver solver(std::move(mesh), src, fixed);
-    const auto deformed = solver.solve(dst, rot, w.mode, img::kPuppetIterations);
-    const auto order = solver.drawOrder(depths, src);
-    const img::Layer moved = img::meshWarpedLayer(f.source, img::puppetVertices(solver.mesh(), deformed), img::puppetTriangles(solver.mesh(), order), method);
+    const img::Layer moved = img::meshWarpedLayer(f.source, img::puppetVertices(bent.mesh, bent.deformed), img::puppetTriangles(bent.mesh, bent.order), method);
     if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
         if (layer.vmask && layer.vmask->linked) {
-            img::bendPath(layer.vmask->path, img::puppetPointMap(solver.mesh(), deformed));
+            img::bendPath(layer.vmask->path, img::puppetPointMap(bent.mesh, bent.deformed));
             emit pathsChanged();
         }
     } else {
@@ -6585,7 +6668,7 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
         img::compositeOver(layer, moved);
     }
     // Le masque de fusion lié suit sous le maillage, posé sur la partie choisie s'il y en a une (PhotoCraft)
-    if (layer.mask && layer.mask->linked) img::puppetWarpLayerMask(*layer.mask, solver.mesh(), deformed, order, method);
+    if (layer.mask && layer.mask->linked) img::puppetWarpLayerMask(*layer.mask, bent.mesh, bent.deformed, bent.order, method);
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(tr("Déformation de la marionnette"));
@@ -6596,6 +6679,12 @@ void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& 
     if (!floating_) return;
     Floating f = std::move(*floating_);
     floating_.reset();
+    if (!f.smartCommand.isEmpty()) {
+        const bool plain = planes.empty() || img::perspectiveIdentity(planes);
+        std::string value = f.smartReplace < 0 && plain ? std::string() : img::perspectiveValue({planes, method});
+        endSmartWarp(std::move(f), std::move(value));
+        return;
+    }
     img::Layer& layer = doc_.layer(f.layer);
     const QRect before = toQRect(layer.bounds()).united(f.rect);
     layer = f.original;
@@ -9139,18 +9228,6 @@ void Session::beginSmartFilter(const QString& command, int replace, const QStrin
     smartName_ = name;
     smartReplace_ = replace;
     smartValues_.clear();
-}
-
-// Ce que reçoit le filtre replace (−1 : un nouveau, en dernier) de l'objet l : la pile jusqu'à lui, sans le masque filtrant
-static img::Plane smartInput(img::Layer l, const img::Rect& canvas, int replace)
-{
-    if (replace < 0 && !l.smart->filterMask && l.smart->filtersEnabled) return static_cast<img::Plane&>(l);
-    img::editSmartFilters(l, canvas, [replace](img::SmartObject& sm) {
-        if (replace >= 0 && size_t(replace) < sm.filters.size()) sm.filters.resize(size_t(replace));
-        sm.filtersEnabled = true;
-        sm.filterMask.reset();
-    });
-    return static_cast<img::Plane&>(l);
 }
 
 std::optional<img::Plane> Session::filterInput()

@@ -12,6 +12,7 @@
 
 #include "session.h"
 #include "core/geometry.h"
+#include "core/smartwarp.h"
 
 #include <QPainter>
 
@@ -70,20 +71,29 @@ void moveHandle(std::vector<img::PerspectivePlane>& planes, int selected, int ha
 
 bool CanvasWidget::isPerspectiveWarping() const { return isTransforming() && tools_->transform.perspective.has_value(); }
 
-bool CanvasWidget::beginPerspectiveWarp()
+bool CanvasWidget::beginPerspectiveWarp(int replace)
 {
-    if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->canPuppetWarp()) return false;
+    if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->canPuppetWarp(replace < 0)) return false;
     if (polygon_) cancelPolygon();
     // Le calque entier et son masque lié, quelle que soit la sélection, qui reste (PhotoCraft #25055)
-    if (!session_->beginTransform(false, true)) return false;
+    const img::Layer* active = session_->doc().activeLayer();
+    if (active && active->smart ? !session_->beginSmartWarp(QLatin1String(img::kPerspectiveFilter), replace) : !session_->beginTransform(false, true)) return false;
     TransformState& t = tools_->transform;
     t.start(QRectF(session_->floatingRect()));
     transformMode_ = TransformMode::Free;
     t.perspective = TransformState::PerspectiveWarp{};
+    if (session_->smartWarping())
+        if (auto saved = img::savedPerspective(session_->openedSmartWarp())) {
+            t.method = saved->method;
+            t.methodPicked = true;
+            t.perspective->warping = !saved->planes.empty();
+            t.perspective->opened.emplace(saved->planes, transformMethod());
+            t.perspective->planes = std::move(saved->planes);
+        }
     perspectiveHandle_ = -1;
     perspectivePreview_ = QImage();
     cropEdited_ = false;
-    emit message(tr("Tracez des plans qui suivent les lignes de l'image, puis passez en mode Déformation."));
+    if (!t.perspective->warping) emit message(tr("Tracez des plans qui suivent les lignes de l'image, puis passez en mode Déformation."));
     updateCursorShape();
     update();
     emit transformChanged();
@@ -406,6 +416,7 @@ void CanvasWidget::paintPerspective(QPainter& p, const QTransform& view)
                     perspectivePreview_ = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
                     out.pixels.readRect(b.translated(-out.x, -out.y), perspectivePreview_.bits(), perspectivePreview_.bytesPerLine());
                     perspectivePreviewRect_ = QRectF(b.x / kx, b.y / ky, b.w / kx, b.h / ky);
+                    session_->maskSmartWarp(perspectivePreview_, perspectivePreviewRect_);
                 }
             }
         }

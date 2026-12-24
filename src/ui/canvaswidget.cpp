@@ -6998,18 +6998,29 @@ bool CanvasWidget::commitTransform()
     t.pendingSplit.reset();
     if (t.puppet) {
         const img::PuppetWarp w = t.puppet->warp;
+        const auto opened = std::move(t.puppet->opened);
         t.puppet.reset();
         if (drag_ == Drag::Puppet) drag_ = Drag::None;
-        if (recorder::on() && !w.isIdentity()) recorder::add(img::atn::puppetOp(w, recordedMethod));
-        session_->endTransformPuppet(w, method);
+        if (opened && opened->first == w && opened->second == method) { // filtre rouvert sans être touché
+            session_->endTransform(nullptr, method);
+        } else {
+            if (!opened && recorder::on() && !w.isIdentity()) recorder::add(img::atn::puppetOp(w, recordedMethod));
+            session_->endTransformPuppet(w, method);
+        }
         puppetSolver_.reset();
         puppetPreview_ = QImage();
     } else if (t.perspective) {
         const std::vector<img::PerspectivePlane> planes = t.perspective->planes;
+        const auto opened = std::move(t.perspective->opened);
         t.perspective.reset();
         if (drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
-        if (recorder::on() && img::PerspectiveMap::make(planes) && !img::perspectiveIdentity(planes)) recorder::add(img::atn::planesOp(planes, recordedMethod));
-        session_->endTransformPerspective(planes, method);
+        if (opened && opened->first == planes && opened->second == method) {
+            session_->endTransform(nullptr, method);
+        } else {
+            if (!opened && recorder::on() && img::PerspectiveMap::make(planes) && !img::perspectiveIdentity(planes))
+                recorder::add(img::atn::planesOp(planes, recordedMethod));
+            session_->endTransformPerspective(planes, method);
+        }
         perspectivePreview_ = QImage();
     } else if (t.contentAware) {
         const QRect dst = contentAwareTarget();

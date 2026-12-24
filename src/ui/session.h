@@ -1331,7 +1331,8 @@ public:
     bool placing() const { return placement_.has_value(); } // une image importée attend sa boîte
     bool transformingSmartObject() const
     {
-        return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.smart;
+        return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.smart &&
+               floating_->smartCommand.isEmpty();
     }
     // Transformation libre du tracé (PhotoCraft begin_path) : le tracé de travail ou enregistré index se transforme
     // seul, sans pixels ; pathBeforeTransform() le donne tel qu'il était, pour l'aperçu. Faux sans point à transformer.
@@ -1386,7 +1387,16 @@ public:
     void endTransformPuppet(const img::PuppetWarp& w, img::Resample method);
     // Le calque actif peut-il passer par la marionnette ou la déformation de perspective (un calque de pixels seul,
     // ni arrière-plan ni verrouillé)
-    bool canPuppetWarp() const;
+    // un objet dynamique seul les reçoit comme filtre dynamique, même verrouillé en position. whole : la perspective, qui prend
+    // le calque entier ; un objet dynamique la refuse tant qu'il y a une sélection (PhotoCraft #25055)
+    bool canPuppetWarp(bool whole = false) const;
+    // Les mêmes, en filtre dynamique (core/smartwarp.h) : floatingSource() est ce que reçoit le filtre replace (−1 : un nouveau).
+    // Valider passe par endTransformPuppet ou endTransformPerspective
+    bool beginSmartWarp(const QString& command, int replace);
+    bool smartWarping() const { return floating_ && !floating_->smartCommand.isEmpty(); }
+    const std::vector<std::string>& openedSmartWarp() const { return floating_->smartOpened; } // ses réglages ; vide : nouveau
+    // Les masques de l'objet ne se déforment pas avec lui : l'aperçu passe à travers. rect : sa place dans le document
+    void maskSmartWarp(QImage& preview, const QRectF& rect) const;
     void endTransformPerspective(const std::vector<img::PerspectivePlane>& planes, img::Resample method);
     // Edition › Echelle basée sur le contenu (règles de PhotoCraft) : les pixels flottants (la sélection, sinon
     // le contenu du calque) passent à dst par coutures ; leur place est vidée comme par Effacer (la couleur
@@ -1649,6 +1659,9 @@ private:
         QRect box;             // le cadre de la boîte quand l'image, sans les filtres dynamiques, a le sien ; vide : rect
         bool bare = false;     // source est l'objet dynamique sans ses filtres
         std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
+        QString smartCommand;  // déformation d'un objet dynamique en filtre : sa commande, celui qu'on modifie, ses réglages
+        int smartReplace = -1;
+        std::vector<std::string> smartOpened;
         std::vector<img::Layer> originals;   // ces calques avant la transformation
         // Ceux que selection limite (vide : aucun) : la partie qui bouge, le calque sans elle, et le cadre de la partie
         struct Part {
@@ -1678,6 +1691,7 @@ private:
     // un calque ordinaire (PhotoCraft #28099)
     bool staysBackground(const img::Layer& l, const Floating& f) const { return l.background && f.hole && !f.selection.empty(); }
     void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
+    void endSmartWarp(Floating f, std::string value);
     void renderClipGroup(Floating& f) const;
     bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare);
     // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,

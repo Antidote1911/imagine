@@ -47,6 +47,7 @@
 #include "core/imagefile.h"
 #include "core/cropframe.h"
 #include "core/smartadjustment.h"
+#include "core/smartwarp.h"
 #include "core/smartobject.h"
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
@@ -29674,7 +29675,6 @@ static void testTextAlternates()
     CHECK(!(findTextStyle(d.textStyles, false, "Neuf")->chars.fields & CharPatch::Alternate) && (findTextStyle(d.textStyles, false, "Neuf")->chars.fields & CharPatch::Color));
 }
 
-// Encres des calques de remplissage, des contours de forme et des effets : gardées dans les deux fichiers, peintes telles
 // Variantes de glyphes posées par Photoshop (Txt2, « /9 /0 » du texte) : lues sur leurs caractères, gardées avec le fichier
 static void testPsdTextAlternates()
 {
@@ -29777,6 +29777,7 @@ static void testPsdTextAlternates()
     }
 }
 
+// Encres des calques de remplissage, des contours de forme et des effets : gardées dans les deux fichiers, peintes telles
 // quelles et converties elles-mêmes (PhotoCraft : io/src/blocks.rs, compose/src/cmyk_split.rs, gradient_fill.rs)
 static void testFillInks()
 {
@@ -34321,6 +34322,260 @@ static void testSmartFilterFollowsMove()
     }
     CHECK(workableFrame({-50, 0, 300, 200}, {0, 0, 200, 200}) && workableFrame({0, 0, 60000, 60000}, {0, 0, 30000, 30000}));
     CHECK(!workableFrame({0, 0, 300000, 300000}, {0, 0, 200, 200}) && !workableFrame({}, {0, 0, 200, 200}));
+}
+
+// Déformation de la marionnette et de perspective sur un objet dynamique : filtres dynamiques exacts, qui suivent l'objet
+static void testSmartWarpFilters()
+{
+    // Réglages : un texte exact, et rien d'un texte abîmé
+    const SavedPuppet puppet{{{{{20.1, 30}, {20.1, 30}}, {{70, 1.0 / 3}, {80, 45}, -12.5, 2}}, PuppetMode::Rigid, PuppetDensity::More, -1.5}, Resample::Bilinear};
+    const SavedPerspective plane{{{{{{10, 10}, {50, 10}, {50, 50}, {10, 50}}}, {{{10, 10}, {60, 0}, {60, 60}, {10, 50}}}}}, Resample::Bicubic};
+    CHECK(savedPuppet({puppetValue(puppet)}) == puppet && savedPerspective({perspectiveValue(plane)}) == plane);
+    CHECK(savedPerspective({perspectiveValue({})}).has_value());
+    const std::string text = puppetValue(puppet), planes = perspectiveValue(plane);
+    for (const std::string& bad : {std::string(), std::string("l:puppet1"), text + " 1", text + " nan", text.substr(0, text.size() - 2), std::string("l:puppet1 9 0 2 2"), planes})
+        CHECK(!savedPuppet({bad}));
+    for (const std::string& bad : {planes + " 1", planes + "x", std::string("l:planes1 99"), std::string("l:planes1 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"), text}) CHECK(!savedPerspective({bad}));
+    CHECK(!recordedWarpFilter({.command = kPuppetFilter, .values = {"l:puppet1 0"}}) && !recordedWarpFilter({.command = "filter.test", .values = {text}}));
+    {
+        const auto moved = savedPuppet({text, "x:moved=5,-3"});
+        CHECK(moved && moved->warp.pins[1].dst == (std::array{85.0, 42.0}) && moved->warp.pins[1].rotate == -12.5);
+    }
+
+    Document c(40, 40);
+    c.addLayer("Aplat");
+    c.layer(0).pixels.fillRect({0, 0, 20, 40}, {200, 90, 40, 255});
+    c.layer(0).pixels.fillRect({20, 0, 20, 40}, {20, 90, 240, 255});
+    const auto samePixels = [](const Layer& a, const Layer& b, int dx = 0, int dy = 0) {
+        bool same = true;
+        for (int y = -10; y < 110; ++y)
+            for (int x = -10; x < 140; ++x) same &= a.pixelAt(x, y) == b.pixelAt(x + dx, y + dy);
+        return same;
+    };
+    const SavedPuppet pull{{{{{15, 30}, {15, 30}}, {{45, 30}, {55, 38}}}}, Resample::Bilinear};
+    for (const bool isPuppet : {true, false}) {
+        Document d(120, 90);
+        d.addLayer("Objet");
+        const auto l = [&]() -> Layer& { return d.layer(0); };
+        l() = smartLayerFromDocument(c, "Aplat", "a.imagine", homographyOf({1, 0, 0, 1, 10, 10}));
+        const Layer flat = l();
+        SmartFilter f;
+        f.command = isPuppet ? kPuppetFilter : kPerspectiveFilter, f.name = "Déformation";
+        f.values = {isPuppet ? puppetValue(pull) : planes};
+        const auto put = [&](std::vector<SmartFilter> all) {
+            CHECK(editSmartFilters(l(), d.bounds(), [&](SmartObject& sm) { sm.filters = std::move(all); }));
+        };
+        put({f});
+        // Les mêmes pixels que la commande sur un calque de pixels
+        const Layer direct = isPuppet ? puppetWarpedLayer(flat, pull.warp, pull.method) : perspectiveWarpedLayer(flat, *PerspectiveMap::make(plane.planes), plane.method);
+        const Layer warped = l();
+        CHECK(samePixels(warped, direct) && !samePixels(warped, flat));
+        // Déplacé puis refait : la même image plus loin
+        l().x += 9, l().y += 5;
+        for (int k = 0; k < 2; ++k) {
+            CHECK(replaceSmartContents(d, l().smart->contentsId, std::make_shared<const Document>(c), false) == 1);
+            CHECK(samePixels(warped, l(), 9, 5));
+        }
+        if (isPuppet) CHECK(savedPuppet(smartFilterValues(l(), 0))->warp.pins[1].dst == (std::array{64.0, 43.0}));
+        else CHECK(savedPerspective(smartFilterValues(l(), 0))->planes[0].dst[1] == (std::array{69.0, 5.0}));
+        // Un quart de tour : les épingles et les plans tournent, la déformation aussi
+        l() = warped;
+        const Homography turn = homographyOf({0, 1, -1, 0, 100, 0}); // (x, y) → (100 − y, x)
+        CHECK(transformSmartObject(l(), turn));
+        if (isPuppet) CHECK(savedPuppet(smartFilterValues(l(), 0))->warp.pins[1].dst == (std::array{62.0, 55.0}));
+        else CHECK(savedPerspective(smartFilterValues(l(), 0))->planes[0].dst[2] == (std::array{40.0, 60.0}));
+        int off = 0;
+        for (int y = 12; y < 58; y += 3)
+            for (int x = 12; x < 58; x += 3) off += std::abs(warped.pixelAt(x, y).a - l().pixelAt(99 - y, x).a) > 40;
+        CHECK(off <= 6);
+        // Un reflet inverse la rotation d'une épingle ; une échelle agrandit l'extension
+        if (isPuppet) {
+            SmartFilter g{.command = kPuppetFilter, .values = {text}};
+            Homography flip;
+            flip.m = {-2, 0, 100, 0, 2, 0, 0, 0, 1};
+            CHECK(placeWarpFilter(g, flip) && savedPuppet(g.values)->warp.pins[1].rotate == 12.5 && savedPuppet(g.values)->warp.expansion == -3);
+        }
+        // Fondu à moitié, puis dosé par un masque filtrant noir : rien ne reste coupé au cadre d'avant
+        l() = warped;
+        f.opacity = 128;
+        put({f});
+        const auto probe = isPuppet ? std::pair{53, 36} : std::pair{56, 30};
+        CHECK(flat.pixelAt(probe.first, probe.second).a == 0 && warped.pixelAt(probe.first, probe.second).a > 200);
+        CHECK(std::abs(l().pixelAt(probe.first, probe.second).a - warped.pixelAt(probe.first, probe.second).a / 2) < 4);
+        f.opacity = 255;
+        put({f});
+        CHECK(samePixels(l(), warped));
+        CHECK(editSmartFilters(l(), d.bounds(), [&](SmartObject& sm) { sm.filterMask = LayerMask(0); }));
+        CHECK(samePixels(l(), flat));
+        // Un réglage illisible ne casse pas l'objet
+        l() = flat;
+        f.values = {"l:puppet1 9"};
+        put({f});
+        CHECK(samePixels(l(), flat));
+    }
+    // Une épingle lâchée bien trop loin : l'objet reste tel quel, sans remplir la mémoire
+    {
+        Document d(120, 90);
+        d.addLayer("Objet");
+        d.layer(0) = smartLayerFromDocument(c, "Aplat", "a.imagine", homographyOf({1, 0, 0, 1, 10, 10}));
+        const Layer flat = d.layer(0);
+        SavedPuppet wide = pull;
+        wide.warp.pins[1].dst = {9e6, 9e6};
+        CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& sm) { sm.filters = {{.command = kPuppetFilter, .values = {puppetValue(wide)}}}; }));
+        CHECK(samePixels(d.layer(0), flat));
+    }
+}
+
+// Les mêmes dans un PSD, comme PhotoCraft (perspective_warp_map.rs, puppet_map.rs)
+static void testSmartWarpPsd()
+{
+    using psd::Descriptor, psd::Value;
+    Document c(40, 40);
+    c.addLayer("Aplat");
+    c.layer(0).pixels.fillRect({0, 0, 40, 40}, {200, 90, 40, 255});
+    Document d(120, 90);
+    d.addLayer("Objet");
+    d.layer(0) = smartLayerFromDocument(c, "Aplat", "a.imagine", homographyOf({1, 0, 0, 1, 10, 10}));
+    const Document plain = d;
+    const auto put = [&](const SmartFilter& f) { CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& sm) { sm.filters = {f}; })); };
+    const auto save = [](const Document& doc, size_t warnings) {
+        std::vector<std::string> notes;
+        std::string error;
+        const auto bytes = writePsd(doc, error, &notes);
+        CHECK(!bytes.empty() && notes.size() == warnings);
+        Document back(1, 1);
+        CHECK(readPsd(bytes, back, error));
+        return back;
+    };
+    const auto same = [](const Layer& a, const Layer& b) {
+        bool all = true;
+        for (int y = -10; y < 110; ++y)
+            for (int x = -10; x < 140; ++x) all &= a.pixelAt(x, y) == b.pixelAt(x, y);
+        return all;
+    };
+
+    // Deux plans qui partagent une arête : six sommets
+    std::vector<PerspectivePlane> planes{{{{{10, 10}, {30, 10}, {30, 50}, {10, 50}}}, {{{10, 10}, {32, 5}, {32, 55}, {10, 50}}}},
+                                         {{{{30, 10}, {50, 10}, {50, 50}, {30, 50}}}, {{{32, 5}, {50, 10}, {50, 50}, {32, 55}}}}};
+    put({.command = kPerspectiveFilter, .name = "Déformation de perspective", .values = {perspectiveValue({planes})}});
+    {
+        const auto item = psd::filterToItem(d.layer(0).smart->filters[0]);
+        const Descriptor* f = item ? item->obj("Fltr") : nullptr;
+        CHECK(f && f->classId == "perspectiveWarpTransform" && item->number("filterID", 0) == 1023 && item->text("Nm  ") == "Perspective Warp...");
+        CHECK(f && f->list("vertices")->size() == 6 && f->list("warpedVertices")->size() == 6 && f->list("quads")->size() == 2);
+        CHECK(f && f->obj("referenceRect")->number("Rght", 0) == 50 && f->get("null")->type == Value::Type::Reference);
+    }
+    {
+        Document back = save(d, 0);
+        const SmartFilter f = back.layer(0).smart->filters.at(0);
+        CHECK(f.command == kPerspectiveFilter && savedPerspective(f.values)->planes == planes && same(back.layer(0), d.layer(0)));
+        // Déplacé : les plans s'écrivent à leur nouvelle place, et la clé inconnue du fichier reste
+        Descriptor item = *psd::filterToItem(f), fltr = *item.obj("Fltr");
+        fltr.set("PuX0", Value::dbl(10));
+        item.set("Fltr", Value::obj(fltr));
+        item.set("filterID", Value::integer(1077));
+        CHECK(editSmartFilters(back.layer(0), back.bounds(), [&](SmartObject& sm) { sm.filters = {psd::filterFromItem(item)}; }));
+        back.layer(0).x += 7;
+        const Document again = save(back, 0);
+        const SmartFilter g = again.layer(0).smart->filters.at(0);
+        CHECK(savedPerspective(g.values)->planes[1].dst[0] == (std::array{39.0, 5.0}));
+        const auto kept = psd::filterToItem(g);
+        CHECK(kept && kept->number("filterID", 0) == 1077 && kept->obj("Fltr")->number("PuX0", 0) == 10);
+        CHECK(same(again.layer(0), back.layer(0)));
+        // Rien de changé : l'élément d'origine, aux options de fusion près
+        SmartFilter h = psd::filterFromItem(item);
+        CHECK(h.command == kPerspectiveFilter);
+        const auto bytes = [](const Descriptor& x) {
+            psd::Writer w;
+            psd::writeDescriptor(w, x);
+            return w.out;
+        };
+        CHECK(bytes(*psd::filterToItem(h)) == bytes(item));
+        h.opacity = 128;
+        CHECK(psd::filterFromItem(*psd::filterToItem(h)).opacity == 128);
+        for (int bad = 0; bad < 4; ++bad) { // incohérent : gardé tel quel
+            Descriptor x = item, e = fltr;
+            if (bad == 0) e.set("vertices", Value::listOf({}));
+            if (bad == 1) e.set("quads", Value::listOf({Value::obj(Descriptor("perspectiveWarpQuad").with("indices", Value::listOf({Value::integer(0), Value::integer(1), Value::integer(2), Value::integer(6)})))}));
+            if (bad == 2) e.set("quads", Value::listOf({Value::obj(Descriptor("perspectiveWarpQuad").with("indices", Value::listOf({Value::integer(0), Value::integer(0), Value::integer(0), Value::integer(0)})))}));
+            if (bad == 3) e.erase("warpedVertices");
+            x.set("Fltr", Value::obj(e));
+            const SmartFilter o = psd::filterFromItem(x);
+            CHECK(o.command == "psd.unsupportedFilter" && bytes(*psd::filterToItem(o)) == bytes(x));
+        }
+    }
+
+    // Une marionnette faite ici ne s'écrit pas en PSD : le fichier garde l'image et l'avertit
+    d = plain;
+    const PuppetWarp pull{.pins = {{{15, 30}, {15, 30}}, {{45, 30}, {55, 38}}}};
+    put({.command = kPuppetFilter, .name = "Déformation de la marionnette", .values = {puppetValue({pull})}});
+    CHECK(save(d, 1).layer(0).smart->filters.empty());
+
+    // Celle de Photoshop : dessinée par son maillage, réécrite telle quelle
+    const auto raw = [](const auto& numbers) {
+        Value v;
+        v.type = Value::Type::Raw;
+        for (const auto n : numbers) {
+            const auto u = std::bit_cast<uint32_t>(n);
+            for (int k = 0; k < 4; ++k) v.raw.push_back(static_cast<uint8_t>(u >> (8 * k)));
+        }
+        return v;
+    };
+    const auto list = [](std::initializer_list<double> v) {
+        std::vector<Value> out;
+        for (const double x : v) out.push_back(Value::dbl(x));
+        return Value::listOf(std::move(out));
+    };
+    const std::vector<float> at{10, 10, 50, 10, 50, 50, 10, 50}, to{14, 10, 54, 10, 54, 50, 14, 50};
+    const std::vector<int32_t> tris{0, 1, 2, 0, 2, 3};
+    const auto item = [&](int bad, double corner = 10) {
+        Descriptor shape("puppetShape");
+        shape.with("originalVertexArray", raw(at)).with("deformedVertexArray", raw(bad == 1 ? std::vector<float>{1, 2} : to));
+        shape.with("indexArray", raw(bad == 2 ? std::vector<int32_t>{0, 1, 4} : bad == 3 ? std::vector<int32_t>{0, 1, -1} : bad == 4 ? std::vector<int32_t>{} : tris));
+        shape.with("posFinalPins", list({34, 30})).with("PinP", bad == 5 ? list({30}) : list({30, 30})).with("inconnu", Value::integer(7));
+        Descriptor f("rigidTransform");
+        f.with("puppetShapeList", Value::listOf({Value::obj(std::move(shape))}));
+        const double x[] = {corner, 50, 50, 10}, y[] = {10, 10, 50, 50};
+        for (int i = 0; i < 4; ++i) f.with("PuX" + std::to_string(i), Value::dbl(x[i])).with("PuY" + std::to_string(i), Value::dbl(y[i]));
+        Descriptor fx("filterFX");
+        fx.with("Nm  ", Value::str("Puppet Warp")).with("enab", Value::boolean(true)).with("hasoptions", Value::boolean(true)).with("Fltr", Value::obj(std::move(f))).with("filterID", Value::integer(973));
+        return fx;
+    };
+    const auto bytes = [](const Descriptor& x) {
+        psd::Writer w;
+        psd::writeDescriptor(w, x);
+        return w.out;
+    };
+    for (int bad = 1; bad <= 5; ++bad) {
+        const SmartFilter o = psd::filterFromItem(item(bad));
+        CHECK(o.command == "psd.unsupportedFilter" && bytes(*psd::filterToItem(o)) == bytes(item(bad)));
+    }
+    const SmartFilter read = psd::filterFromItem(item(0));
+    CHECK(read.command == kPuppetFilter && savedPuppet(read.values)->warp.pins.size() == 1 && psd::storedPuppetMesh(read) && bytes(*psd::filterToItem(read)) == bytes(item(0)));
+    d = plain;
+    put(read);
+    // Le maillage emmène l'image de 4 pixels à droite, bords nets
+    CHECK(d.layer(0).pixelAt(12, 30).a == 0 && d.layer(0).pixelAt(15, 30).a == 255 && d.layer(0).pixelAt(53, 30).a == 255 && d.layer(0).pixelAt(55, 30).a == 0);
+    {
+        Document back = save(d, 0);
+        CHECK(psd::storedPuppetMesh(back.layer(0).smart->filters.at(0)) && same(back.layer(0), d.layer(0)));
+        // Déplacé : le même maillage plus loin, mais Photoshop l'attend à sa place : il ne s'écrit plus
+        back.layer(0).x += 6;
+        renderSmartObject(back.layer(0));
+        CHECK(back.layer(0).pixelAt(19, 30).a == 0 && back.layer(0).pixelAt(21, 30).a == 255 && psd::storedPuppetMesh(back.layer(0).smart->filters.at(0)));
+        CHECK(save(back, 1).layer(0).smart->filters.empty());
+        // Tourné ou agrandi : les épingles suivent, sans le maillage du fichier
+        CHECK(transformSmartObject(back.layer(0), homographyOf({1.5, 0, 0, 1.5, 0, 0})));
+        CHECK(!psd::storedPuppetMesh(back.layer(0).smart->filters.at(0)) && savedPuppet(back.layer(0).smart->filters.at(0).values)->warp.pins[0].src == (std::array{54.0, 45.0}));
+    }
+    // Bâti pour d'autres coins : ses épingles sont résolues ici, et l'élément repart inchangé
+    d = plain;
+    put(psd::filterFromItem(item(0, 20)));
+    {
+        const Document back = save(d, 0);
+        const SmartFilter f = back.layer(0).smart->filters.at(0);
+        CHECK(f.command == kPuppetFilter && !psd::storedPuppetMesh(f) && bytes(*psd::filterToItem(f)) == bytes(item(0, 20)));
+    }
 }
 
 // Contenu en bichromie ou multicouche dans un document 16 ou 32 bits : ses valeurs, sans passer par 8 bits
@@ -41933,6 +42188,7 @@ static void testFrequencySeparation()
     X(testTextLayers) \
     X(testTextInks) \
     X(testTextAlternates) \
+    X(testPsdTextAlternates) \
     X(testFillInks) \
     X(testDynamicText) \
     X(testTextNamesAndScale) \
@@ -42182,13 +42438,14 @@ static void testFrequencySeparation()
     X(testPlugins) \
     X(testSmartReplaceFit) \
     X(testSmartFilterFollowsMove) \
+    X(testSmartWarpFilters) \
+    X(testSmartWarpPsd) \
     X(testSmartInkContents) \
     X(testFilterFactory) \
     X(testAdjustmentBrush) \
     X(testFrameFit) \
     X(testAutoNest) \
     X(testAutoNestLockFiles) \
-    X(testPsdTextAlternates) \
     X(testBendPath) \
     X(testCropFrame) \
     X(testSoftObjectEdge) \

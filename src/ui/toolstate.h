@@ -496,6 +496,7 @@ struct TransformState {
         double autoAngle = 0; // angle du maillage sous la première épingle choisie en rotation automatique
         std::vector<int> selected;
         std::vector<std::vector<img::PuppetPin>> undo, redo;
+        std::optional<std::pair<img::PuppetWarp, img::Resample>> opened; // le filtre dynamique qu'on modifie, tel qu'ouvert
     };
     std::optional<Puppet> puppet;
     // Edition › Déformation de perspective : les plans, le mode (Disposition ou Déformation), le plan choisi, et les
@@ -505,6 +506,7 @@ struct TransformState {
         bool warping = false;
         int selected = -1;
         std::vector<std::vector<img::PerspectivePlane>> undo, redo;
+        std::optional<std::pair<std::vector<img::PerspectivePlane>, img::Resample>> opened;
     };
     std::optional<PerspectiveWarp> perspective;
 

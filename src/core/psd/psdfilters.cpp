@@ -7,11 +7,13 @@
 #include "../adjust.h"
 #include "../camerasettings.h"
 #include "../smartadjustment.h"
+#include "../smartwarp.h"
 #include "../json.h"
 #include "../filtergallery.h"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -1412,7 +1414,254 @@ std::optional<Descriptor> displaceItem(const SmartFilter& f)
     return itemFor(f, "Displace...", std::move(d), codeOf("Dspl"));
 }
 
+// ---- Déformation de la marionnette et de perspective (PhotoCraft, crates/io/src/puppet_map.rs et perspective_warp_map.rs)
+
+constexpr const char *kPuppetClass = "rigidTransform", *kPerspectiveClass = "perspectiveWarpTransform";
+constexpr const char* kSolve = "x:solve"; // le maillage du fichier ne va pas à la place de l'objet
+constexpr size_t kMaxVerts = 1 << 16, kMaxQuads = 256, kMaxTemplate = 1 << 20;
+using Points = std::vector<std::array<double, 2>>;
+
+std::optional<Descriptor> templateOf(const SmartFilter& f)
+{
+    const auto text = extra(f, kRaw);
+    const auto raw = text ? unhex(*text) : std::nullopt;
+    if (!raw) return std::nullopt;
+    try {
+        Reader r(*raw);
+        return readDescriptor(r);
+    } catch (const PsdError&) {
+        return std::nullopt;
+    }
+}
+
+// L'élément d'origine doit retrouver son descripteur exact, y compris les clés inconnues et la terminaison des noms. Ne
+// remplacer que les options réellement modifiées.
+void updateBlendOptions(Descriptor& d, const SmartFilter& f)
+{
+    SmartFilter before;
+    readBlendOptions(d, before);
+    if (f.opacity != before.opacity || f.blend != before.blend) {
+        Descriptor options = d.obj("blendOptions") ? *d.obj("blendOptions") : Descriptor("blendOptions");
+        if (f.opacity != before.opacity) options.set("Opct", Value::unit("#Prc", f.opacity * 100.0 / 255));
+        if (f.blend != before.blend) options.set("Md  ", blendValue(f.blend, true));
+        d.set("blendOptions", Value::obj(std::move(options)));
+    }
+    if (f.visible != before.visible) d.set("enab", Value::boolean(f.visible));
+}
+
+uint32_t littleWord(const uint8_t* p) { return uint32_t{p[0]} | uint32_t{p[1]} << 8 | uint32_t{p[2]} << 16 | uint32_t{p[3]} << 24; }
+
+// Des x, y en flottants petit-boutistes
+std::optional<Points> meshPoints(const Descriptor& d, const char* key)
+{
+    const Value* v = d.get(key);
+    if (!v || v->type != Value::Type::Raw || v->raw.size() % 8 || v->raw.size() / 8 > kMaxVerts) return {};
+    Points out(v->raw.size() / 8);
+    for (size_t i = 0; i < out.size() * 2; ++i) {
+        const float x = std::bit_cast<float>(littleWord(v->raw.data() + i * 4));
+        if (!std::isfinite(x)) return {};
+        out[i / 2][i % 2] = x;
+    }
+    return out;
+}
+
+std::optional<std::vector<double>> finiteList(const Descriptor& d, const char* key)
+{
+    const auto* list = d.list(key);
+    if (!list) return {};
+    std::vector<double> out;
+    for (const Value& v : *list) {
+        if (!v.isNumber()) return {};
+        const double x = v.type == Value::Type::Large ? static_cast<double>(v.large) : v.number;
+        if (!std::isfinite(x)) return {};
+        out.push_back(x);
+    }
+    return out;
+}
+
+// Les épingles et le maillage de toutes les formes, réunis. Le mode, la densité et l'extension ne sont pas identifiés dans le
+// fichier : ils restent ceux d'origine
+std::optional<std::pair<SavedPuppet, PuppetMeshData>> puppetOf(const Descriptor& item)
+{
+    const Descriptor* f = item.obj("Fltr");
+    const auto* shapes = f && f->classId == kPuppetClass ? f->list("puppetShapeList") : nullptr;
+    if (!shapes) return {};
+    std::pair<SavedPuppet, PuppetMeshData> out;
+    auto& [pins, data] = out;
+    for (const Value& v : *shapes) {
+        const Descriptor* s = v.desc();
+        if (!s) return {};
+        const auto from = finiteList(*s, "PinP"), to = finiteList(*s, "posFinalPins");
+        const auto verts = meshPoints(*s, "originalVertexArray"), deformed = meshPoints(*s, "deformedVertexArray");
+        const Value* index = s->get("indexArray");
+        if (!from || !to || from->size() != to->size() || from->size() % 2 || !verts || !deformed || verts->size() != deformed->size() || !index ||
+            index->type != Value::Type::Raw || index->raw.size() % 12 || index->raw.size() / 12 > 2 * kMaxVerts)
+            return {};
+        for (size_t i = 0; i < from->size(); i += 2)
+            pins.warp.pins.push_back({{(*from)[i], (*from)[i + 1]}, {(*to)[i], (*to)[i + 1]}, std::nullopt, 0});
+        const auto base = static_cast<int>(data.mesh.verts.size());
+        for (size_t i = 0; i < index->raw.size(); i += 12) {
+            std::array<int, 3> t{};
+            for (size_t k = 0; k < 3; ++k) {
+                const uint32_t n = littleWord(index->raw.data() + i + k * 4);
+                if (n >= verts->size()) return {};
+                t[k] = base + static_cast<int>(n);
+            }
+            data.mesh.tris.push_back(t);
+        }
+        data.mesh.verts.insert(data.mesh.verts.end(), verts->begin(), verts->end());
+        data.deformed.insert(data.deformed.end(), deformed->begin(), deformed->end());
+        if (data.mesh.verts.size() > kMaxVerts || data.mesh.tris.size() > 2 * kMaxVerts) return {};
+    }
+    if (data.mesh.tris.empty()) return {};
+    return out;
+}
+
+std::optional<Points> cornerPoints(const Descriptor& f, const char* key)
+{
+    const auto* list = f.list(key);
+    if (!list || list->empty() || list->size() > 4 * kMaxQuads) return {};
+    Points out;
+    for (const Value& v : *list) {
+        const Descriptor* p = v.desc();
+        std::array<double, 2> at{};
+        for (size_t i = 0; i < 2; ++i) {
+            const Value* c = p ? p->get(i ? "Vrtc" : "Hrzn") : nullptr;
+            if (!c || !(c->type == Value::Type::Double || (c->type == Value::Type::Unit && c->text == "#Pxl")) || !std::isfinite(c->number)) return {};
+            at[i] = c->number;
+        }
+        out.push_back(at);
+    }
+    return out;
+}
+
+std::optional<std::vector<PerspectivePlane>> planesOf(const Descriptor& item)
+{
+    const Descriptor* f = item.obj("Fltr");
+    if (!f || f->classId != kPerspectiveClass) return {};
+    const auto src = cornerPoints(*f, "vertices"), dst = cornerPoints(*f, "warpedVertices");
+    const auto* quads = f->list("quads");
+    if (!src || !dst || src->size() != dst->size() || !quads || quads->empty() || quads->size() > kMaxQuads) return {};
+    std::vector<PerspectivePlane> out;
+    for (const Value& v : *quads) {
+        const Descriptor* q = v.desc();
+        const auto* at = q ? q->list("indices") : nullptr;
+        if (!at || at->size() != 4) return {};
+        PerspectivePlane p;
+        for (size_t i = 0; i < 4; ++i) {
+            const Value& n = (*at)[i];
+            if (n.type != Value::Type::Integer || n.number < 0 || n.number >= static_cast<double>(src->size())) return {};
+            p.src[i] = (*src)[static_cast<size_t>(n.number)];
+            p.dst[i] = (*dst)[static_cast<size_t>(n.number)];
+        }
+        out.push_back(p);
+    }
+    if (!PerspectiveMap::make(out)) return {};
+    return out;
+}
+
+// Un coin partagé par plusieurs plans (même place, même arrivée) n'est écrit qu'une fois
+void writePlanes(Descriptor& f, const std::vector<PerspectivePlane>& planes)
+{
+    const auto point = [](const std::array<double, 2>& p) {
+        return Value::obj(Descriptor("Pnt ").with("Hrzn", Value::unit("#Pxl", p[0])).with("Vrtc", Value::unit("#Pxl", p[1])));
+    };
+    std::vector<std::pair<std::array<double, 2>, std::array<double, 2>>> corners;
+    std::vector<Value> src, dst, quads;
+    for (const PerspectivePlane& p : planes) {
+        std::vector<Value> at;
+        for (size_t i = 0; i < 4; ++i) {
+            const std::pair c(p.src[i], p.dst[i]);
+            const auto found = std::find(corners.begin(), corners.end(), c);
+            at.push_back(Value::integer(static_cast<int32_t>(found - corners.begin())));
+            if (found != corners.end()) continue;
+            corners.push_back(c);
+            src.push_back(point(c.first));
+            dst.push_back(point(c.second));
+        }
+        quads.push_back(Value::obj(Descriptor("perspectiveWarpQuad").with("indices", Value::listOf(std::move(at)))));
+    }
+    f.set("vertices", Value::listOf(std::move(src)));
+    f.set("warpedVertices", Value::listOf(std::move(dst)));
+    f.set("quads", Value::listOf(std::move(quads)));
+}
+
+std::optional<Descriptor> perspectiveItem(const SmartFilter& f)
+{
+    const auto s = savedPerspective(f.values);
+    if (!s || s->planes.empty() || s->planes.size() > kMaxQuads) return {};
+    if (auto item = templateOf(f)) {
+        const auto was = planesOf(*item);
+        if (!was) return {};
+        if (*was != s->planes) { // l'ordre des sommets d'origine ne reste que si rien n'a bougé
+            Descriptor d = *item->obj("Fltr");
+            writePlanes(d, s->planes);
+            item->set("Fltr", Value::obj(std::move(d)));
+        }
+        updateBlendOptions(*item, f);
+        return item;
+    }
+    double x0 = s->planes[0].src[0][0], y0 = s->planes[0].src[0][1], x1 = x0, y1 = y0;
+    for (const PerspectivePlane& p : s->planes)
+        for (const auto& c : p.src) x0 = std::min(x0, c[0]), y0 = std::min(y0, c[1]), x1 = std::max(x1, c[0]), y1 = std::max(y1, c[1]);
+    Writer target; // le calque visé par l'action
+    target.u32(1);
+    target.tag("Enmr");
+    writeUnicode(target, "", true);
+    for (const char* id : {"Lyr ", "Ordn", "Trgt"}) target.u32(0), target.tag(id);
+    Value reference;
+    reference.type = Value::Type::Reference;
+    reference.raw = std::move(target.out);
+    Descriptor d(kPerspectiveClass);
+    d.with("null", std::move(reference))
+        .with("referenceRect", Value::obj(Descriptor("Rctn")
+                                              .with("Top ", Value::unit("#Pxl", y0))
+                                              .with("Left", Value::unit("#Pxl", x0))
+                                              .with("Btom", Value::unit("#Pxl", y1))
+                                              .with("Rght", Value::unit("#Pxl", x1))));
+    writePlanes(d, s->planes);
+    return itemFor(f, "Perspective Warp...", std::move(d), 1023);
+}
+
+// PhotoCraft n'écrit pas une marionnette faite ou changée ici : les réglages de Photoshop ne sont pas tous identifiés. Celle du
+// fichier repart telle quelle tant que rien n'a bougé
+std::optional<Descriptor> puppetItem(const SmartFilter& f)
+{
+    const auto s = savedPuppet(f.values);
+    auto item = s ? templateOf(f) : std::nullopt;
+    const auto was = item ? puppetOf(*item) : std::nullopt;
+    if (!was || was->first.warp != s->warp) return {};
+    updateBlendOptions(*item, f);
+    return item;
+}
+
 } // namespace
+
+std::shared_ptr<const PuppetMeshData> storedPuppetMesh(const SmartFilter& f)
+{
+    if (f.command != kPuppetFilter || extra(f, kSolve)) return {};
+    const auto item = templateOf(f);
+    auto was = item ? puppetOf(*item) : std::nullopt;
+    // Les épingles telles que réglées : l'objet a pu se déplacer depuis
+    auto values = f.values;
+    std::erase_if(values, [](const std::string& v) { return v.starts_with("x:moved="); });
+    const auto s = savedPuppet(values);
+    if (!was || !s || was->first.warp != s->warp) return {};
+    return std::make_shared<const PuppetMeshData>(std::move(was->second));
+}
+
+void keepPuppetMesh(SmartFilter& f, const std::optional<std::array<double, 8>>& corners)
+{
+    if (f.command != kPuppetFilter) return;
+    const auto item = templateOf(f);
+    const Descriptor* d = item ? item->obj("Fltr") : nullptr;
+    bool fits = d && corners;
+    for (size_t i = 0; fits && i < 8; ++i) {
+        const auto v = d->number((i % 2 ? "PuY" : "PuX") + std::to_string(i / 2));
+        fits = v && std::abs(*v - (*corners)[i]) < 0.01;
+    }
+    if (!fits) f.values.push_back(kSolve);
+}
 
 SmartFilter filterFromItem(const Descriptor& item)
 {
@@ -1494,6 +1743,24 @@ SmartFilter filterFromItem(const Descriptor& item)
             f.values = std::move(*values);
             return f;
         }
+    if (d && (d->classId == kPuppetClass || d->classId == kPerspectiveClass)) {
+        Writer w;
+        writeDescriptor(w, item);
+        const std::string raw = kRaw + hex(w.out);
+        if (const auto p = puppetOf(item)) {
+            f.values = {puppetValue(p->first), raw};
+            if (savedPuppet(f.values)) {
+                f.command = kPuppetFilter;
+                return f;
+            }
+        } else if (const auto planes = planesOf(item); planes && w.out.size() <= kMaxTemplate) {
+            f.values = {perspectiveValue({*planes}), raw};
+            if (savedPerspective(f.values)) {
+                f.command = kPerspectiveFilter;
+                return f;
+            }
+        }
+    }
     // Inconnu : l'élément entier, gardé avec ses options de fusion neutres
     f.command = kUnsupported;
     f.name = item.text("Nm  ").value_or(std::string());
@@ -1511,28 +1778,12 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
     if (f.command == kGallery) return galleryItem(f);
     if (f.command == kFlare) return flareItem(f);
     if (f.command == "filter.distort.displace") return displaceItem(f);
+    if (f.command == kPuppetFilter) return puppetItem(f);
+    if (f.command == kPerspectiveFilter) return perspectiveItem(f);
     if (f.command == kUnsupported) {
-        const auto text = extra(f, kRaw);
-        const auto raw = text ? unhex(*text) : std::nullopt;
-        if (!raw) return std::nullopt;
-        try {
-            Reader r(*raw);
-            Descriptor d = readDescriptor(r);
-            // Un filtre opaque doit retrouver son descripteur exact, y compris les clés inconnues
-            // et la terminaison des noms. Ne remplacer que les options réellement modifiées.
-            SmartFilter before;
-            readBlendOptions(d, before);
-            if (f.opacity != before.opacity || f.blend != before.blend) {
-                Descriptor options = d.obj("blendOptions") ? *d.obj("blendOptions") : Descriptor("blendOptions");
-                if (f.opacity != before.opacity) options.set("Opct", Value::unit("#Prc", f.opacity * 100.0 / 255));
-                if (f.blend != before.blend) options.set("Md  ", blendValue(f.blend, true));
-                d.set("blendOptions", Value::obj(std::move(options)));
-            }
-            if (f.visible != before.visible) d.set("enab", Value::boolean(f.visible));
-            return d;
-        } catch (const PsdError&) {
-            return std::nullopt;
-        }
+        auto d = templateOf(f);
+        if (d) updateBlendOptions(*d, f);
+        return d;
     }
     if (f.command == kLevels || f.command == kCurves || f.command == kHueSat) {
         const auto a = storedSmartAdjustment(f.values);

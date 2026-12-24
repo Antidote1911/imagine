@@ -24,6 +24,7 @@
 #include "core/geometry.h"
 #include "core/smartadjustment.h"
 #include "core/smartobject.h"
+#include "core/smartwarp.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -41,6 +42,7 @@
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QTimer>
 
 #include <algorithm>
@@ -330,6 +332,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     if (id == QLatin1String("filter.distort.displace")) return {};
     if (id == QLatin1String("filter.liquify")) return recordedLiquify(f.values);
     if (id == QLatin1String("filter.adaptiveWideAngle")) return recordedWideAngle(f.values);
+    if (img::isWarpFilter(f)) return img::recordedWarpFilter(f);
     if (id == QLatin1String("filter.lensCorrection")) {
         if (auto fn = recordedLensCorrection(f.values)) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
         return {};
@@ -425,6 +428,21 @@ void MainWindow::editSmartFilter(int layer, int index)
     if (f.mockup) { // Paramètres de la maquette
         if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
         mockupSettings(layer, index);
+        return;
+    }
+    if (img::isWarpFilter(f)) { // ses épingles ou ses plans, sur l'image
+        CanvasWidget* c = currentCanvas();
+        if (!c || c->isTransforming() || c->isStroking()) return;
+        if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
+        s->setEditingFilterMask(false);
+        s->setEditingMask(false);
+        const bool puppet = f.command == img::kPuppetFilter;
+        if (!s->canPuppetWarp()) {
+            statusBar()->showMessage(tr("Ce filtre dynamique ne peut pas être modifié : le calque est masqué, vide ou verrouillé, ou plusieurs calques sont sélectionnés."), 5000);
+            return;
+        }
+        if (puppet) c->beginPuppetWarp(index);
+        else c->beginPerspectiveWarp(index);
         return;
     }
     const bool chooseMap = img::psd::pendingDisplacement(f).has_value();

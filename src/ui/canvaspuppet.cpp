@@ -10,6 +10,7 @@
 #include "icons.h"
 #include "session.h"
 #include "core/geometry.h"
+#include "core/smartwarp.h"
 
 #include <QKeyEvent>
 #include <QPainter>
@@ -32,11 +33,12 @@ QPointF qp(const std::array<double, 2>& p) { return {p[0], p[1]}; }
 
 bool CanvasWidget::isPuppetWarping() const { return isTransforming() && tools_->transform.puppet.has_value(); }
 
-bool CanvasWidget::beginPuppetWarp()
+bool CanvasWidget::beginPuppetWarp(int replace)
 {
     if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->canPuppetWarp()) return false;
     if (polygon_) cancelPolygon();
-    if (!session_->beginTransform(false)) return false;
+    const img::Layer* active = session_->doc().activeLayer();
+    if (active && active->smart ? !session_->beginSmartWarp(QLatin1String(img::kPuppetFilter), replace) : !session_->beginTransform(false)) return false;
     TransformState& t = tools_->transform;
     t.start(QRectF(session_->floatingRect()));
     transformMode_ = TransformMode::Free;
@@ -47,6 +49,13 @@ bool CanvasWidget::beginPuppetWarp()
     p.warp.density = static_cast<img::PuppetDensity>(std::clamp(s.value(QStringLiteral("puppet/density"), 1).toInt(), 0, 2));
     p.warp.expansion = std::clamp(s.value(QStringLiteral("puppet/expansion"), 2.0).toDouble(), -200.0, 200.0);
     p.showMesh = s.value(QStringLiteral("puppet/showMesh"), true).toBool();
+    if (session_->smartWarping())
+        if (auto saved = img::savedPuppet(session_->openedSmartWarp())) {
+            p.warp = std::move(saved->warp);
+            t.method = saved->method;
+            t.methodPicked = true;
+            p.opened.emplace(p.warp, transformMethod());
+        }
     t.puppet = std::move(p);
     puppetPinsHidden_ = false;
     puppetMeshKey_.reset();
@@ -501,6 +510,7 @@ void CanvasWidget::paintPuppet(QPainter& p, const QTransform& view)
                 puppetPreview_ = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
                 out.pixels.readRect(b.translated(-out.x, -out.y), puppetPreview_.bits(), puppetPreview_.bytesPerLine());
                 puppetPreviewRect_ = QRectF(b.x / kx, b.y / ky, b.w / kx, b.h / ky);
+                session_->maskSmartWarp(puppetPreview_, puppetPreviewRect_);
             }
         }
     }
