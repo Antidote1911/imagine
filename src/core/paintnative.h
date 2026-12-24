@@ -46,6 +46,8 @@ public:
     // lock : d'autres fils préparent en même temps d'autres tuiles de b
     NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty, std::mutex* lock = nullptr);
     void set(int x, int y, const float* px); // (x, y) dans la tuile
+    void setRow(int x, int y, int n, const float* px); // n pixels vers la droite
+    const NativePixels& pixels() const { return *native_; }
 
 private:
     const DocumentColor& c_;

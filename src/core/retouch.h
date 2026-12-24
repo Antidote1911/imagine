@@ -17,6 +17,7 @@
 #include "paintnative.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -98,6 +99,9 @@ private:
         bool first, timed;
     };
     Rect dabExact(Rect box, const std::vector<float>& cov, const std::vector<float>& mods, const DabAt& at);
+    // Goutte d'eau sur le calque même, tuile par tuile ; cover(zone) calcule la couverture d'une part du tampon, dans cov, et rend
+    // vrai si elle n'est pas nulle
+    Rect blurExact(Rect box, const std::vector<float>& cov, const std::function<bool(Rect)>& cover);
     void smudgeExact(Rect box, const std::vector<float>& cov, const DabAt& at, std::vector<float>& out);
     void readWork(Rect r, float* out); // coordonnées du document
     void writeWork(Rect r, const float* in);

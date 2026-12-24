@@ -111,6 +111,8 @@ void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
 // La même sur plusieurs cœurs quand la zone est grande, tuile par tuile
 void readNativeBands(const TileBuffer& b, const DocumentColor& c, Rect r, float* out);
 void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in);
+// n pixels d'une tuile, de (x, y) vers la droite, en valeurs normalisées
+void readNativeRow(const NativePixels& t, int x, int y, int n, float* out);
 
 // Rectangle en RVBA flottant (4 valeurs par pixel), couleurs droites du document : linéaires en 32 bits RVB et gris,
 // sRVB pour le CMJN et le Lab, R = V = B en gris. c nullptr : tampon RVB 8 bits, rendu en 0 à 1.

@@ -6102,6 +6102,153 @@ static void testSnapshotWhilePainting()
     }
 }
 
+// Goutte d'eau et Mélangeur en 16 et 32 bits, en deux boucles d'un même lancement de fils : ce que donne la formule posée pixel
+// après pixel, où que passent les bords des tuiles, dans chaque format
+static void testExactDabs()
+{
+    using namespace img;
+    // Deux boucles qui se suivent : la première est finie quand between passe, et la seconde n'a lieu que s'il le veut
+    for (const bool spread : {false, true})
+        for (const bool goes : {false, true}) {
+            std::vector<int> one(300), two(170);
+            bool whole = false;
+            parallelPhases(spread, one.size(), [&](size_t i) { ++one[i]; }, [&] {
+                whole = std::ranges::count(one, 1) == 300 && std::ranges::count(two, 0) == 170;
+                return goes;
+            }, two.size(), [&](size_t i) { ++two[i]; });
+            CHECK(whole && std::ranges::count(one, 1) == 300 && std::ranges::count(two, goes ? 1 : 0) == 170);
+        }
+
+    // Une ligne posée d'un coup, ou pixel par pixel : chaque valeur de 16 bits, d'autres entre deux et hors des bornes
+    for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale})
+        for (const SampleType depth : {SampleType::U16, SampleType::F32}) {
+            Document doc(kTile, kTile);
+            doc.color.format.mode = mode;
+            doc.color.format.sample = depth;
+            const DocumentColor& c = doc.color;
+            const auto n = static_cast<size_t>(c.format.channels());
+            Plane row, single;
+            for (Plane* p : {&row, &single}) p->pixels.setColor(std::make_shared<const DocumentColor>(c));
+            std::vector<float> px(kTile * kTile * n);
+            for (size_t i = 0; i < px.size(); ++i) {
+                px[i] = i < 65536 ? static_cast<float>(i) / 65535.0f : static_cast<float>((i * 7919) % 100003) / 100003.0f * 1.2f - 0.1f;
+                if (i % n == n - 1 && i % 3) px[i] = i % 3 == 1 ? 1.0f : 0.5f;
+            }
+            {
+                NativeTileWriter a(row.pixels, c, 0, 0), b(single.pixels, c, 0, 0);
+                for (int y = 0; y < kTile; ++y) {
+                    const float* const line = &px[static_cast<size_t>(y) * kTile * n];
+                    for (int x = 0, count = 1 + y % 90; x < kTile; x += count) // en morceaux de toutes les longueurs
+                        a.setRow(x, y, std::min(count, kTile - x), line + static_cast<size_t>(x) * n);
+                    for (int x = 0; x < kTile; ++x) b.set(x, y, line + static_cast<size_t>(x) * n);
+                }
+            }
+            CHECK(samePlanePixels(row, single, &c, {0, 0, kTile, kTile}));
+        }
+
+    for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale, ColorMode::Lab})
+        for (const SampleType depth : {SampleType::U16, SampleType::F32}) {
+            if (mode == ColorMode::Lab && depth == SampleType::F32) continue;
+            Document doc(620, 540);
+            doc.color.format.mode = mode;
+            doc.color.format.sample = depth;
+            const auto color = std::make_shared<const DocumentColor>(doc.color);
+            const auto n = static_cast<size_t>(color->format.channels());
+            // Opaque à gauche, de plus en plus transparent à droite, vide au bout ; le même dans des tuiles décalées
+            const Rect filled{0, 0, 560, 540}, all{-10, -10, 640, 560};
+            std::vector<float> px(static_cast<size_t>(filled.w) * filled.h * n);
+            for (size_t i = 0; i < px.size(); i += n) {
+                const int x = static_cast<int>(i / n) % filled.w, y = static_cast<int>(i / n) / filled.w;
+                for (size_t c = 0; c + 1 < n; ++c) px[i + c] = static_cast<float>((x * (7 + c) + y * 13) % 256) / 255.0f;
+                px[i + n - 1] = x < 300 ? 1.0f : static_cast<float>(560 - x) / 260.0f;
+            }
+            Plane start, other;
+            other.x = -171;
+            other.y = -83;
+            for (Plane* p : {&start, &other}) {
+                p->pixels.setColor(color);
+                writeNative(p->pixels, *color, filled.translated(-p->x, -p->y), px.data());
+            }
+            const Mask oval = Mask::ellipse(620, 540, 60, 40, 500, 420, true), none;
+            // La moyenne des neuf voisins, chacun compté selon son alpha ; hors de l'image, le bord se répète
+            std::vector<float> was(620 * 540 * n);
+            readNative(start.pixels, *color, doc.bounds(), was.data());
+            for (const bool locked : {false, true}) {
+                const float strength = 0.6f;
+                BrushSettings wide; // couvre tout
+                wide.size = 4000;
+                wide.hardness = 1;
+                RetouchSettings r{.kind = RetouchKind::Blur};
+                r.strength = strength;
+                Plane wanted = start, blurred = start;
+                std::vector<float> to = was;
+                for (int y = 0; y < 540; ++y)
+                    for (int x = 0; x < 620; ++x) {
+                        const float k = (locked ? static_cast<float>(oval.at(x, y)) / 255.0f : 1.0f) * strength;
+                        if (k <= 0) continue;
+                        std::array<float, 5> b{};
+                        for (int dy = -1; dy <= 1; ++dy)
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                const float* q = &was[static_cast<size_t>(std::clamp(y + dy, 0, 539) * 620 + std::clamp(x + dx, 0, 619)) * n];
+                                const float w = static_cast<float>((2 - std::abs(dx)) * (2 - std::abs(dy))) / 16 * q[n - 1];
+                                for (size_t c = 0; c + 1 < n; ++c) b[c] += w * q[c];
+                                b[n - 1] += w;
+                            }
+                        float* const px = &to[static_cast<size_t>(y * 620 + x) * n];
+                        const float da = px[n - 1], sa = b[n - 1], oa = da * (1 - k) + sa * k;
+                        for (size_t c = 0; c + 1 < n; ++c) {
+                            const float mean = sa > 1e-6f ? b[c] / sa : px[c];
+                            px[c] = oa > 0 ? (px[c] * da * (1 - k) + mean * sa * k) / oa : px[c] * (1 - k) + mean * k;
+                        }
+                        if (!locked) px[n - 1] = oa;
+                    }
+                writeNative(wanted.pixels, *color, doc.bounds(), to.data());
+                RetouchStroke s(blurred, wide, r, doc.bounds(), locked ? oval : none, locked);
+                s.begin(280, 250, 1);
+                CHECK(samePlanePixels(blurred, wanted, color.get(), doc.bounds()) && !samePlanePixels(blurred, start, color.get(), all));
+            }
+            for (const BlendMode blend : {BlendMode::Normal, BlendMode::Darken})
+                for (const bool locked : {false, true})
+                    for (const float size : {90.0f, 700.0f}) { // dans un seul fil, puis réparti ; sur les bords de l'image
+                        BrushSettings b;
+                        b.size = size;
+                        b.hardness = locked ? 1.0f : 0.2f;
+                        RetouchSettings r{.kind = RetouchKind::Blur};
+                        r.mode = blend;
+                        r.strength = locked ? 1.0f : 0.6f;
+                        const auto blur = [&](Plane p) {
+                            RetouchStroke s(p, b, r, doc.bounds(), locked ? oval : none, locked);
+                            s.begin(280.3f, 250.7f, 1);
+                            return p;
+                        };
+                        const Plane one = blur(start);
+                        CHECK(!samePlanePixels(one, start, color.get(), all));
+                        CHECK(samePlanePixels(one, blur(other), color.get(), all));
+                        if (blend != BlendMode::Normal) continue;
+                        // La forme ramasse sur le calque, ou sur la même image rangée autrement
+                        const auto mix = [&](Plane p, const Plane* sample, float wet) {
+                            MixerState state;
+                            state.load({0.8f, 0.2f, 0.1f, 1});
+                            MixerSettings m;
+                            m.wet = wet;
+                            MixerStroke s(p, sample, b, m, state, doc.bounds(), locked ? oval : none, locked);
+                            s.begin(280.3f, 250.7f, 1);
+                            return std::pair(p, state.pickup);
+                        };
+                        for (const float wet : {0.0f, 0.7f}) {
+                            const auto [mixed, pickup] = mix(start, nullptr, wet);
+                            CHECK(!samePlanePixels(mixed, start, color.get(), all) && pickup.has_value() == (wet > 0));
+                            for (const Plane* sample : {&start, &other}) {
+                                const auto [again, same] = mix(other, sample, wet);
+                                CHECK(samePlanePixels(mixed, again, color.get(), all) && same == pickup);
+                            }
+                            // Les tuiles que les copies partagent avec eux n'ont pas changé
+                            CHECK(samePlanePixels(start, other, color.get(), all));
+                        }
+                    }
+        }
+}
+
 static void testSharedDabs()
 {
     using namespace img;
@@ -40366,6 +40513,7 @@ static void testFrequencySeparation()
     X(testStrokeTail) \
     X(testSharedDabs) \
     X(testDabTiles) \
+    X(testExactDabs) \
     X(testContentBoundsExact) \
     X(testBrushPresets) \
     X(testSymmetry) \

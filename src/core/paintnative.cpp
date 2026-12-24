@@ -5,6 +5,7 @@
 #include <atomic>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 namespace img {
@@ -271,6 +272,37 @@ void NativeTileWriter::set(int x, int y, const float* px)
     const Rgba8 v = proxyPixel(c_, stored);
     uint8_t* p = tile_->at(x, y);
     p[0] = v.r, p[1] = v.g, p[2] = v.b, p[3] = v.a;
+}
+
+void NativeTileWriter::setRow(int x, int y, int n, const float* px)
+{
+    if (c_.format.sample != SampleType::U16 || c_.format.mode != ColorMode::Rgb) {
+        for (int i = 0; i < n; ++i, px += c_.format.channels()) set(x + i, y, px);
+        return;
+    }
+    // Le cas courant : writeSample, readSample et proxyPixel, sur plusieurs valeurs à la fois
+    constexpr int kSome = 32;
+    for (int done = 0; done < n; done += kSome) {
+        const int count = std::min(n - done, kSome) * 4;
+        std::array<uint16_t, kSome * 4> stored, shown, alpha;
+        const float* const from = px + static_cast<size_t>(done) * 4;
+        for (int i = 0; i < count; ++i) {
+            const float v = from[i] > 0.f ? (from[i] < 1.f ? from[i] : 1.f) : 0.f;
+            const int q = static_cast<int>(v * 65535.f + 0.5f);
+            stored[static_cast<size_t>(i)] = static_cast<uint16_t>(q);
+            shown[static_cast<size_t>(i)] = static_cast<uint16_t>(static_cast<int>(static_cast<float>(q) / 65535.f * 255.f + 0.5f));
+        }
+        for (size_t i = 0; i < static_cast<size_t>(count); i += 4) {
+            alpha[i] = alpha[i + 1] = alpha[i + 2] = shown[i + 3];
+            alpha[i + 3] = 255; // l'alpha se montre tel quel
+        }
+        std::memcpy(native_->at(x + done, y), stored.data(), static_cast<size_t>(count) * 2);
+        uint8_t* const p = tile_->at(x + done, y);
+        for (size_t i = 0; i < static_cast<size_t>(count); ++i) { // (v × alpha + 127) / 255, sans division
+            const auto t = static_cast<uint16_t>(shown[i] * alpha[i] + 128);
+            p[i] = static_cast<uint8_t>(static_cast<uint16_t>(t + ((t - 1) >> 8)) >> 8);
+        }
+    }
 }
 
 } // namespace img

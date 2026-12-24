@@ -93,6 +93,40 @@ template <class F> void parallelFor(size_t n, F fn)
     cancellationPoint();
 }
 
+// Deux boucles qui se suivent, dans les mêmes fils : les lancer coûte plus que bien des calculs. first(i) pour i de 0 à n1 - 1,
+// puis between() dans le fil appelant, une fois tout fini, puis second(i) pour i de 0 à n2 - 1, sauf si between rend faux.
+// spread : sinon, tout tourne dans le fil appelant. Aucune des trois ne doit lancer d'exception
+template <class A, class M, class B> void parallelPhases(bool spread, size_t n1, A first, M between, size_t n2, B second)
+{
+    const size_t threads = spread ? std::min(threadCount(), std::max(n1, n2)) : 1;
+    if (threads < 2) {
+        for (size_t i = 0; i < n1; ++i) first(i);
+        if (!between()) return;
+        for (size_t i = 0; i < n2; ++i) second(i);
+        return;
+    }
+    const auto waitUntil = [](auto done) {
+        for (int spin = 0; !done(); ++spin)
+            if (spin > 200) std::this_thread::yield();
+    };
+    std::atomic<size_t> next1{0}, done1{0}, next2{0};
+    std::atomic<int> go{0}; // 1 : la seconde commence ; -1 : elle n'a pas lieu
+    onThreads(static_cast<int>(threads), [&](int t) {
+        for (size_t i = next1++; i < n1; i = next1++) {
+            first(i);
+            done1.fetch_add(1, std::memory_order_release);
+        }
+        if (t == 0) {
+            waitUntil([&] { return done1.load(std::memory_order_acquire) == n1; });
+            go.store(between() ? 1 : -1, std::memory_order_release);
+        } else {
+            waitUntil([&] { return go.load(std::memory_order_acquire) != 0; });
+        }
+        if (go.load(std::memory_order_acquire) < 0) return;
+        for (size_t i = next2++; i < n2; i = next2++) second(i);
+    });
+}
+
 // Les lignes 0 à rows - 1 d'un calcul de cells cases, par bandes : réparties quand le calcul est grand, à la suite sinon
 // (lancer des fils coûterait plus que calculer)
 template <class F> void parallelRows(int rows, size_t cells, F fn)

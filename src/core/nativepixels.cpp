@@ -277,6 +277,18 @@ std::shared_ptr<const NativePixels> filledNative(Rgba8 fill, const DocumentColor
     return n;
 }
 
+void readNativeRow(const NativePixels& t, int x, int y, int n, float* out)
+{
+    const uint8_t* const in = t.at(x, y);
+    const int count = n * t.format.channels();
+    const auto read = [&](SampleType s) { // une boucle par profondeur
+        for (int i = 0; i < count; ++i) out[i] = readSample(in, s, i);
+    };
+    if (t.format.sample == SampleType::U8) read(SampleType::U8);
+    else if (t.format.sample == SampleType::U16) read(SampleType::U16);
+    else read(SampleType::F32);
+}
+
 // Ce que r prend dans une tuile, à sa place dans out
 static void readNativeTile(const TileBuffer& b, const DocumentColor& c, Rect r, int tx, int ty, float* out)
 {
@@ -290,8 +302,7 @@ static void readNativeTile(const TileBuffer& b, const DocumentColor& c, Rect r, 
             std::fill_n(o, count, 0.f);
             continue;
         }
-        const uint8_t* in = t->at(part.x - tx * kTile, y - ty * kTile);
-        for (int i = 0; i < part.w * c.format.channels(); ++i) o[i] = readSample(in, c.format.sample, i);
+        readNativeRow(*t, part.x - tx * kTile, y - ty * kTile, part.w, o);
     }
 }
 

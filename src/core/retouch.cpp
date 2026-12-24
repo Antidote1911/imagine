@@ -588,11 +588,10 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     // chaque pointe, les Bords humides et la sélection comptent encore
     const bool replace = s_.kind == RetouchKind::ColorReplace, wet = replace && b_.wetEdges;
     std::vector<float> mods(replace && !s_.antialias ? cov.size() : 0, 0.0f);
-    std::atomic<bool> covered = false;
-    rows([&](int y) {
+    const auto coverRow = [&](int y, int from, int to) { // vrai si elle n'est pas nulle
         bool any = false;
-        std::fill_n(&cov[static_cast<size_t>(y) * bw], bw, 0.0f);
-        for (int x = 0; x < bw; ++x) {
+        std::fill_n(&cov[static_cast<size_t>(y) * bw + from], to - from, 0.0f);
+        for (int x = from; x < to; ++x) {
             float a = tipAt(box.x + x, box.y + y);
             if (a <= 0) continue;
             const float rn = !wet ? 0.0f : bitmap ? 1 - bitmap->at(box.x + x, box.y + y) : tip.depth(box.x + x, box.y + y);
@@ -617,7 +616,17 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             cov[static_cast<size_t>(y) * bw + x] = a;
             any = any || a > 0;
         }
-        if (any) covered = true;
+        return any;
+    };
+    if (exact_ && s_.kind == RetouchKind::Blur && !seen_)
+        return blurExact(box, cov, [&](Rect part) {
+            bool any = false;
+            for (int y = part.y - box.y; y < part.bottom() - box.y; ++y) any |= coverRow(y, part.x - box.x, part.right() - box.x);
+            return any;
+        });
+    std::atomic<bool> covered = false;
+    rows([&](int y) {
+        if (coverRow(y, 0, bw)) covered = true;
     });
     if (!covered) return {};
     if (exact_) return dabExact(box, cov, mods, {cx, cy, pressure, firstDab, timed});

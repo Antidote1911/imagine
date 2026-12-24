@@ -121,8 +121,9 @@ private:
     Rect dab(const Dab& d);
     // Charge prise sur l'image : la case de la forme qui tombe sur le pixel
     std::array<float, 4> loadAt(const Dab& d, const TipFrame& frame, int x, int y) const;
-    // Document 16 ou 32 bits, CMJN, Lab ou gris : la touche sur ses couches exactes ; amount : ce qui reste de la charge
-    Rect dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount);
+    // Document 16 ou 32 bits, CMJN, Lab ou gris : la touche sur ses couches exactes ; amount : ce qui reste de la charge ;
+    // cover(ligne) calcule la couverture d'une ligne du tampon
+    Rect dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount, const std::function<void(int)>& cover);
 
     Plane& target_;
     const Plane* sample_;
@@ -137,9 +138,7 @@ private:
     // Tableaux de travail d'un tampon, tous réécrits au suivant. Ils sont gardés, la mémoire d'un grand tampon coûte autant que
     // son calcul, et une copie du trait (la fin que montre le lissage) les partage : les deux ne peignent jamais en même temps
     struct Scratch {
-        std::vector<float> shape;       // couverture du tampon : la pointe, sa texture et son flux
-        std::vector<float> under, seen; // 16 et 32 bits : ce qu'il recouvre, ce que la forme ramasse sur une autre image
-        std::vector<uint8_t> touched;   // ce qu'il change
+        std::vector<float> shape; // couverture du tampon : la pointe, sa texture et son flux
     };
     std::shared_ptr<Scratch> scratch_ = std::make_shared<Scratch>();
     PenPose pen_{};

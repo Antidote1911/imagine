@@ -116,6 +116,46 @@ void addWeighted(float* sums, const float* px, size_t count, size_t n, float w)
     addWeightedPixels<5>(sums, px, count, w);
 }
 
+// Goutte d'eau : px va vers la moyenne de ses voisins à k ; b : la somme de leurs couleurs fois leur alpha, et de leurs alphas
+void soften(const DocumentColor& c, BlendMode mode, float k, float* px, float* b)
+{
+    if (k <= 0) return;
+    const PixelFormat f = c.format;
+    const auto a = static_cast<size_t>(f.colors());
+    for (size_t q = 0; q < a; ++q) b[q] = b[a] > 1e-6f ? b[q] / b[a] : px[q];
+    if (mode == BlendMode::Normal) return mixTo(px, b, a, k);
+    // Mode : la couleur floutée se combine au pixel comme une couleur de peinture ; l'alpha se floute comme en Normal
+    const PxF d = pixelToRgba(f, px, c.cmyk.get()), s = pixelToRgba(f, b, c.cmyk.get());
+    const float da = px[a], sa = b[a], oa = da * (1 - k) + sa * k;
+    const Rgb cb{d[0], d[1], d[2]}, cs{s[0], s[1], s[2]};
+    const Rgb blended = da > 0 ? blendExact(mode, cb, cs, BlendSpace::of(f)) : cs;
+    float t[3];
+    bool same = true;
+    for (size_t q = 0; q < 3; ++q) {
+        const float v = blended[q] * da + cs[q] * (1 - da);
+        same = same && std::abs(v - cb[q]) <= (f.mode == ColorMode::Rgb ? 0.f : 1e-6f);
+        t[q] = oa > 0 ? (cb[q] * da * (1 - k) + v * sa * k) / oa : cb[q] * (1 - k) + cs[q] * k;
+    }
+    if (!same) putRgb(c, px, t);
+    px[a] = oa;
+}
+
+// La même en mode Normal, de count pixels d'une ligne quand eux et leurs voisins sont opaques : les alphas valent 1, et le
+// restent. above, own, below : les lignes, à partir du premier pixel ; out reçoit le résultat
+template <size_t N> void softenOpaque(const float* above, const float* own, const float* below, const float* cov, float strength, size_t count, float* out)
+{
+    constexpr auto n = static_cast<std::ptrdiff_t>(N);
+    for (size_t i = 0; i < count; ++i, above += n, own += n, below += n, out += n) {
+        const float k = cov[i] * strength, rest = 1 - k;
+        float b[N];
+        for (std::ptrdiff_t q = 0; q < n; ++q) // les neuf voisins dans l'ordre de addWeighted
+            b[q] = 0.0f + 0.0625f * above[q - n] + 0.125f * above[q] + 0.0625f * above[q + n] + 0.125f * own[q - n] + 0.25f * own[q] + 0.125f * own[q + n] +
+                   0.0625f * below[q - n] + 0.125f * below[q] + 0.0625f * below[q + n];
+        for (size_t q = 0; q < N; ++q) out[q] = own[q] * rest + b[q] * k;
+        out[N - 1] = 1;
+    }
+}
+
 // La valeur telle que le document la garde
 float stored(SampleType s, float v)
 {
@@ -185,6 +225,121 @@ void RetouchStroke::readBase(Rect r, float* out) const
     readNativeBands(base_, *exact_, r.translated(-from.x, -from.y), out);
 }
 
+Rect RetouchStroke::blurExact(Rect box, const std::vector<float>& cov, const std::function<bool(Rect)>& cover)
+{
+    const DocumentColor& c = *exact_;
+    const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
+    const Rect local = box.translated(-layer_.x, -layer_.y); // tout ce qui suit est dans le repère du calque
+    const Rect area = Rect{box.x - 1, box.y - 1, box.w + 2, box.h + 2}.intersected(clip_).translated(-layer_.x, -layer_.y);
+    const int tx0 = floorDiv(area.x, kTile), ty0 = floorDiv(area.y, kTile), across = floorDiv(area.right() - 1, kTile) - tx0 + 1;
+    const auto tiles = static_cast<size_t>(across) * static_cast<size_t>(floorDiv(area.bottom() - 1, kTile) - ty0 + 1);
+    constexpr auto kSide = static_cast<size_t>(kTile);
+    // La copie de travail de chaque tuile, et ses bords d'avant ce tampon : ce que les tuiles voisines en lisent
+    struct Piece {
+        std::vector<float>* work;
+        std::vector<float> top, bottom, left, right;
+        bool covered = false;
+    };
+    std::vector<Piece> pieces(tiles);
+    const auto rectOf = [&](size_t i) { return Rect{(tx0 + static_cast<int>(i) % across) * kTile, (ty0 + static_cast<int>(i) / across) * kTile, kTile, kTile}; };
+    for (size_t i = 0; i < tiles; ++i) pieces[i].work = &work_[tileKey(rectOf(i).x / kTile, rectOf(i).y / kTile)];
+    const auto prepare = [&](size_t i) {
+        Piece& p = pieces[i];
+        const Rect tile = rectOf(i);
+        std::vector<float>& w = *p.work;
+        if (w.empty()) {
+            w.resize(kSide * kSide * n);
+            readNative(layer_.pixels, c, tile, w.data());
+        }
+        p.top.assign(w.begin(), w.begin() + static_cast<std::ptrdiff_t>(kSide * n));
+        p.bottom.assign(w.end() - static_cast<std::ptrdiff_t>(kSide * n), w.end());
+        p.left.resize(kSide * n);
+        p.right.resize(kSide * n);
+        for (size_t y = 0; y < kSide; ++y) {
+            std::copy_n(&w[y * kSide * n], n, &p.left[y * n]);
+            std::copy_n(&w[(y * kSide + kSide - 1) * n], n, &p.right[y * n]);
+        }
+        if (const Rect part = local.intersected(tile); !part.empty()) p.covered = cover(part.translated(layer_.x, layer_.y));
+    };
+    std::mutex creation;
+    const auto lay = [&](size_t i) {
+        if (!pieces[i].covered) return;
+        const Rect tile = rectOf(i), part = local.intersected(tile);
+        const auto w = static_cast<size_t>(part.w);
+        std::vector<float>& work = *pieces[i].work;
+        // Une ligne d'avant le tampon, un pixel de plus de chaque côté ; hors de l'image, le bord se répète. Rend vrai si tout y est opaque
+        const auto fetch = [&](int y, std::vector<float>& row) {
+            row.resize((w + 2) * n);
+            y = std::clamp(y, area.y, area.bottom() - 1);
+            const size_t line = y < tile.y ? i - static_cast<size_t>(across) : y >= tile.bottom() ? i + static_cast<size_t>(across) : i;
+            const auto ly = static_cast<size_t>(y - rectOf(line).y);
+            const float* const inside = line == i ? &work[ly * kSide * n] : line < i ? pieces[line].bottom.data() : pieces[line].top.data();
+            std::copy_n(inside + static_cast<size_t>(part.x - tile.x) * n, w * n, &row[n]);
+            const auto side = [&](int x, float* o) {
+                x = std::clamp(x, area.x, area.right() - 1);
+                if (x < tile.x) std::copy_n(&pieces[line - 1].right[ly * n], n, o);
+                else if (x >= tile.right()) std::copy_n(&pieces[line + 1].left[ly * n], n, o);
+                else std::copy_n(inside + static_cast<size_t>(x - tile.x) * n, n, o);
+            };
+            side(part.x - 1, row.data());
+            side(part.right(), &row[(w + 1) * n]);
+            bool opaque = true;
+            for (size_t x = 0; x < w + 2; ++x) opaque &= row[x * n + a] == 1.f;
+            return opaque;
+        };
+        thread_local std::array<std::vector<float>, 3> rows;
+        thread_local std::vector<float> sums, out;
+        std::array<bool, 3> opaque;
+        const auto at = [&](int y) { return static_cast<size_t>(y - part.y + 1) % 3; }; // la ligne y - 1 cède sa place à y + 2
+        opaque[at(part.y - 1)] = fetch(part.y - 1, rows[at(part.y - 1)]);
+        opaque[at(part.y)] = fetch(part.y, rows[at(part.y)]);
+        out.resize(w * n);
+        std::optional<NativeTileWriter> writer;
+        bool there;
+        {
+            const std::scoped_lock held(creation);
+            there = layer_.pixels.tile(tile.x / kTile, tile.y / kTile) != nullptr;
+        }
+        for (int y = part.y; y < part.bottom(); ++y) {
+            opaque[at(y + 1)] = fetch(y + 1, rows[at(y + 1)]);
+            const float* const lines[3] = {&rows[at(y - 1)][n], &rows[at(y)][n], &rows[at(y + 1)][n]};
+            const float* const covered = &cov[static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(part.x - local.x)];
+            float* const kept = &work[(static_cast<size_t>(y - tile.y) * kSide + static_cast<size_t>(part.x - tile.x)) * n];
+            for (size_t x = 0, end; x < w; x = end) { // d'une suite de pixels couverts à la prochaine
+                end = x + 1;
+                if (!(covered[x] > 0)) continue;
+                while (end < w && covered[end] > 0) ++end;
+                const size_t count = end - x;
+                float* const to = &out[x * n];
+                if (opaque == std::array{true, true, true} && s_.mode == BlendMode::Normal && s_.strength > 0) {
+                    const auto fast = n == 2 ? softenOpaque<2> : n == 4 ? softenOpaque<4> : softenOpaque<5>;
+                    fast(lines[0] + x * n, lines[1] + x * n, lines[2] + x * n, covered + x, s_.strength, count, to);
+                } else {
+                    static constexpr float kW[3] = {0.25f, 0.5f, 0.25f};
+                    sums.assign(count * n, 0.f);
+                    for (size_t dy = 0; dy < 3; ++dy)
+                        for (size_t dx = 0; dx < 3; ++dx) addWeighted(sums.data(), lines[dy] + (x + dx) * n - n, count, n, kW[dx] * kW[dy]);
+                    std::copy_n(lines[1] + x * n, count * n, to);
+                    for (size_t q = 0; q < count; ++q) {
+                        soften(c, s_.mode, covered[x + q] * s_.strength, to + q * n, &sums[q * n]);
+                        if (keepAlpha_) to[q * n + a] = lines[1][(x + q) * n + a];
+                    }
+                }
+                std::copy_n(to, count * n, kept + x * n);
+                size_t first = 0;
+                if (!writer && !there) // rien à poser sur du vide
+                    while (first < count && to[first * n + a] <= 0) ++first;
+                if (first == count) continue;
+                if (!writer) writer.emplace(layer_.pixels, c, tile.x / kTile, tile.y / kTile, &creation);
+                writer->setRow(part.x + static_cast<int>(x + first) - tile.x, y - tile.y, static_cast<int>(count - first), to + first * n);
+            }
+        }
+    };
+    const auto anywhere = [&] { return std::ranges::any_of(pieces, [](const Piece& p) { return p.covered; }); };
+    parallelPhases(static_cast<int64_t>(box.w) * box.h >= 40000, tiles, prepare, anywhere, tiles, lay);
+    return anywhere() ? box : Rect{};
+}
+
 Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std::vector<float>& mods, const DabAt& at)
 {
     const DocumentColor& c = *exact_;
@@ -207,11 +362,9 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     };
     const int hx = box.x - area.x, hy = box.y - area.y;
     std::vector<float>& out = result_;
-    // Le Flou de ce calque se calcule, se garde et se pose tuile par tuile, en une boucle : rien à préparer
-    const bool direct = s_.kind == RetouchKind::Blur && !seen_;
-    if (!direct) out.resize(count * n);
+    out.resize(count * n);
     std::vector<float> orig;
-    if (!direct) parallelRows(bh, count, [&](int y) { std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
+    parallelRows(bh, count, [&](int y) { std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
     // Hors RVB 8 bits, Netteté et Doigt travaillent toujours en mode Normal.
     const bool tone = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
     if (tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
@@ -341,56 +494,19 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
                     for (int x = hi; x < to; ++x) addWeighted(sums + static_cast<size_t>(x) * n, workAt(hx + x + dx, hy + y + dy), 1, n, w);
                 }
         };
-        const auto soften = [&](size_t i, float* px, float* b) {
-            const float k = cov[i] * s_.strength;
-            if (k <= 0) return;
-            for (size_t q = 0; q < a; ++q) b[q] = b[a] > 1e-6f ? b[q] / b[a] : px[q];
-            if (s_.mode == BlendMode::Normal) return mixTo(px, b, a, k);
-            // Mode : la couleur floutée se combine au pixel comme une couleur de peinture ; l'alpha se floute comme en Normal
-            const PxF d = rgba(px), s = rgba(b);
-            const float da = px[a], sa = b[a], oa = da * (1 - k) + sa * k;
-            const Rgb cb{d[0], d[1], d[2]}, cs{s[0], s[1], s[2]};
-            const Rgb blended = da > 0 ? blendExact(s_.mode, cb, cs, BlendSpace::of(f)) : cs;
-            float t[3];
-            bool same = true;
-            for (size_t q = 0; q < 3; ++q) {
-                const float v = blended[q] * da + cs[q] * (1 - da);
-                same = same && std::abs(v - cb[q]) <= (rgbMode ? 0.f : 1e-6f);
-                t[q] = oa > 0 ? (cb[q] * da * (1 - k) + v * sa * k) / oa : cb[q] * (1 - k) + cs[q] * k;
-            }
-            if (!same) putRgb(c, px, t);
-            px[a] = oa;
-        };
-        // Les pixels left à right - 1 d'une ligne ; px : leurs valeurs, d'abord celles d'avant le tampon
-        const auto blurRow = [&](int y, int left, int right, float* px) {
+        parallelRows(bh, count, [&](int y) {
             thread_local std::vector<float> sums;
             const size_t first = static_cast<size_t>(y) * static_cast<size_t>(bw);
-            int from = left, to = right;
+            int from = 0, to = bw;
             while (from < to && !(cov[first + static_cast<size_t>(from)] > 0)) ++from;
             while (to > from && !(cov[first + static_cast<size_t>(to - 1)] > 0)) --to;
             if (from == to) return;
             sums.resize(static_cast<size_t>(bw) * n);
             sumsOfRow(y, from, to, sums.data());
             for (int x = from; x < to; ++x)
-                if (const size_t i = first + static_cast<size_t>(x); cov[i] > 0) soften(i, px + static_cast<size_t>(x - left) * n, &sums[static_cast<size_t>(x) * n]);
-        };
-        if (!direct) {
-            parallelRows(bh, count, [&](int y) { blurRow(y, 0, bw, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
-            break;
-        }
-        lay([&](int x, int y, int w) -> const float* {
-            thread_local std::vector<float> row;
-            const float* was = workAt(hx + x, hy + y);
-            row.assign(was, was + static_cast<size_t>(w) * n);
-            blurRow(y, x, x + w, row.data());
-            if (keepAlpha_)
-                for (size_t i = a; i < row.size(); i += n) row[i] = was[i];
-            // La copie de travail garde tout ; ce que le tampon lit encore est dans work
-            const int lx = local.x + x, ly = local.y + y, tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
-            std::copy(row.begin(), row.end(), &work_.at(tileKey(tx, ty))[(static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)) * n]);
-            return row.data();
+                if (const size_t i = first + static_cast<size_t>(x); cov[i] > 0) soften(c, s_.mode, cov[i] * s_.strength, &out[i * n], &sums[static_cast<size_t>(x) * n]);
         });
-        return box;
+        break;
     }
     case RetouchKind::Sharpen: {
         // L'alpha ne se renforce qu'en 8 bits
