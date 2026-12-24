@@ -50931,6 +50931,12 @@ private slots:
         QCOMPARE(flat.layerCount(), 1);
         QVERIFY(flat.layer(0).pixelAt(5, 5).b > 200);
         QVERIFY(s->isModified() && s->path() == own);
+        // PDF et GIF (actions de Photoshop) : le fichier s'écrit, le document garde le sien
+        QVERIFY(play({.v = {1, 1, -1}, .text = folder(other, "pdf")}));
+        QVERIFY(bytes(other.filePath(QStringLiteral("image.pdf"))).startsWith("%PDF"));
+        QVERIFY(play({.v = {0, 0, -1}, .text = img::atn::joined(other.filePath(QStringLiteral("a.gif")).toStdString(), "gif")}));
+        QVERIFY(bytes(other.filePath(QStringLiteral("a.gif"))).startsWith("GIF8"));
+        QVERIFY(s->isModified() && s->path() == own);
         // Le dossier du document : refusé, puis avec l'accord
         QVERIFY(!play({.v = {1, 1, -1}, .text = folder(dir, "tif")}));
         QCOMPARE(bytes(own), before);

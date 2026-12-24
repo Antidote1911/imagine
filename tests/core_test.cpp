@@ -21851,6 +21851,33 @@ static void testActionsAtn()
         CHECK(o.kind == Op::Kind::Save && o.v[0] == 1 && o.v[2] == 9 && atn::parted(o.text).first == "/tmp/a.jpg");
         for (const char* bad : {"C:\\a.jpg", "/tmp/a.png", "a.jpg", "/tmp/.jpg"}) CHECK(one(save(bad)).values.empty());
         {
+            // PDF et GIF, avec les réglages des actions de Photoshop ; un réglage qui changerait le fichier garde l'étape
+            const auto as = [&](Descriptor format, const std::string& where, std::optional<Descriptor> table = {}) {
+                auto d = object();
+                if (table) d.with("T   ", Value::obj(std::move(*table)));
+                return item("save", std::move(d.with("As  ", Value::obj(std::move(format))).with("In  ", path(where)).with("LwCs", Value::boolean(true))));
+            };
+            const auto pdf = [] { return std::move(Descriptor("PhtP").with("pdfPresetFilename", Value::str("High Quality Print")).with("pdfCompressionType", Value::integer(7))); };
+            o = op(as(pdf(), "/tmp/a.pdf"));
+            CHECK(o.kind == Op::Kind::Save && o.v[0] == 0 && o.v[1] == 0 && atn::parted(o.text) == std::pair(std::string("/tmp/a.pdf"), std::string("pdf")));
+            CHECK(op(as(std::move(pdf().with("description", Value::str("…")).with("pdfDownsampleResolution", Value::unit("#Rsl", 300)).with("pdfThresholdResolution", Value::unit("#Rsl", 450)).with("pdfRegistryName", Value::str(""))),
+                        "/tmp/a.pdf")).kind == Op::Kind::Save);
+            CHECK(one(as(std::move(pdf().with("pdfUserPassword", Value::str("x"))), "/tmp/a.pdf")).values.empty());
+            CHECK(one(as(std::move(Descriptor("PhtP").with("pdfPresetFilename", Value::str("Smallest File Size"))), "/tmp/a.pdf")).values.empty());
+            CHECK(one(as(pdf(), "/tmp/a.png")).values.empty() && one(as(pdf(), "C:\\a.pdf")).values.empty());
+            const auto table = [](const char* palette) {
+                return std::move(Descriptor("IndC").with("Plt ", Value::enumeration("ClrP", palette)).with("FrcC", Value::enumeration("FrcC", "BanW")).with("Trns", Value::boolean(true)).with("MttC", Value::enumeration("MttC", "None")));
+            };
+            const auto gif = [](bool interlaced) { return std::move(Descriptor("GFFr").with("Intr", Value::boolean(interlaced))); };
+            for (const bool indexed : {false, true}) {
+                o = op(as(gif(false), "/tmp/a.gif", indexed ? std::optional(table("Exct")) : std::nullopt));
+                CHECK(o.kind == Op::Kind::Save && atn::parted(o.text).second == "gif");
+            }
+            CHECK(one(as(gif(true), "/tmp/a.gif")).values.empty() && one(as(gif(false), "/tmp/a.gif", table("Web "))).values.empty());
+            CHECK(one(as(gif(false), "/tmp/a.gif", std::move(table("Exct").with("Dthr", Value::enumeration("Dthr", "Dfsn"))))).values.empty());
+            CHECK(one(as(Descriptor("PNGF"), "/tmp/a.png", table("Exct"))).values.empty());
+        }
+        {
             // Une copie dans un dossier : le document y garde son nom ; l'étape se réécrit telle quelle
             const auto folder = [&](Descriptor as) {
                 return item("save", object().with("As  ", Value::obj(std::move(as))).with("In  ", path("/tmp/")).with("DIDr", Value::boolean(true)).with("Cpy ", Value::boolean(true)));
@@ -21875,6 +21902,10 @@ static void testActionsAtn()
             Op other = o;
             other.text = atn::joined(atn::parted(o.text).first, "tif");
             CHECK(kept(other));
+            other.text = atn::joined(atn::parted(o.text).first, "pdf");
+            CHECK(kept(other));
+            other.text = atn::joined(atn::parted(o.text).first, "gif"); // sa palette ne se dirait pas
+            CHECK(!kept(other));
             other.text = atn::joined(atn::parted(o.text).first, "tif;1"); // des réponses, qu'un .atn ne dit pas
             CHECK(!kept(other));
             other = o, other.v[3] = 1; // l'accord non plus

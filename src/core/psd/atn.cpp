@@ -1070,21 +1070,46 @@ struct SaveFormat {
 };
 const SaveFormat kSaveFormats[] = {
     {"Pht3", {"psd"}}, {"Pht8", {"psb"}}, {"PNGF", {"png"}}, {"JPEG", {"jpg", "jpeg"}}, {"TIFF", {"tif", "tiff"}}, {"BMPF", {"bmp"}}, {"WebPFormat", {"webp"}},
+    {"PhtP", {"pdf"}},  {"GFFr", {"gif"}},
 };
+
+// Photoshop PDF : le préréglage « High Quality Print », le seul que montrent ses propres actions. Les pixels d'un PDF d'Imagine
+// n'y perdent rien ; un mot de passe, une autre compression ou la modification dans Photoshop restent à Photoshop
+bool plainPdf(const Descriptor& as)
+{
+    return only(as, {"pdfPresetFilename", "description", "pdfCompressionType", "pdfDownsampleResolution", "pdfThresholdResolution", "pdfRegistryName"}) &&
+           as.text("pdfPresetFilename").value_or("") == "High Quality Print" && (!as.get("pdfCompressionType") || num(as, "pdfCompressionType", -1) == 7);
+}
+
+// GIF non entrelacé. Un document à plus de 256 couleurs y passe par les couleurs indexées (« T   ») : seule la palette exacte,
+// sans tramage, ne laisse rien à l'appréciation de Photoshop
+bool plainGif(const Descriptor& as, const Descriptor& d)
+{
+    if (!only(as, {"Intr"}) || as.flag("Intr", false)) return false;
+    const Value* colors = d.get("T   ");
+    const Descriptor* table = d.obj("T   ");
+    return !colors || (table && table->classId == "IndC" && only(*table, {"Plt ", "FrcC", "Trns", "MttC"}) && table->enumValue("Plt ") == "Exct" && table->flag("Trns", true) &&
+                       (!table->get("MttC") || table->enumValue("MttC") == "None"));
+}
 
 Mapped saveStep(const Descriptor& d)
 {
     if (!d.get("As  ") && !d.get("In  ") && only(d, {"DocI"})) return {stepOf("file.save")};
     const Descriptor* format = d.obj("As  ");
     std::string path = pathOf(d.get("In  "));
-    if (!format || path.empty() || !only(d, {"As  ", "In  ", "DocI", "Cpy ", "LwCs", "DIDr", "saveStage"}) || d.get("saveStage")) return {};
+    if (!format || path.empty() || !only(d, {"As  ", "In  ", "T   ", "DocI", "Cpy ", "LwCs", "DIDr", "saveStage"}) || d.get("saveStage")) return {};
     const auto known = std::ranges::find(kSaveFormats, format->classId, [](const SaveFormat& f) { return std::string_view(f.cls); });
     if (known == std::end(kSaveFormats)) return {};
+    if (d.get("T   ") && format->classId != "GFFr") return {};
     // Les réglages du format : la qualité d'un JPEG, et ceux qui sont déjà les siens
     double quality = -1;
     if (format->classId == "JPEG") {
         quality = num(*format, "EQlt", 8);
         if (!only(*format, {"EQlt", "MttC"}) || !(quality >= 0 && quality <= 12) || (format->get("MttC") && format->enumValue("MttC") != "None")) return {};
+    } else if (format->classId == "PhtP") {
+        if (!plainPdf(*format)) return {};
+    } else if (format->classId == "GFFr") {
+        if (!plainGif(*format, d)) return {};
     } else if (!format->items.empty()) return {};
     const bool folder = d.flag("DIDr", path.ends_with('/')), copy = d.flag("Cpy ", false);
     if (!folder) {
@@ -2585,6 +2610,8 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         if (o.v[0] != 0 && o.v[1] != 0 && o.v[3] != 0) return std::nullopt; // l'accord ne s'écrit pas : la copie serait refusée
         if (o.v[4] != 0) return std::nullopt; // Calques ou Couches alpha décochés : l'étape ne dirait pas ce que la copie laisse
         Descriptor as(format->cls), d;
+        if (suffix == "gif") return std::nullopt; // rien ne dit si l'image a au plus 256 couleurs : la palette serait devinée
+        if (suffix == "pdf") as.with("pdfPresetFilename", Value::str("High Quality Print")).with("pdfCompressionType", Value::integer(7));
         if (o.v[2] >= 0) as.with("EQlt", o.v[2] == std::round(o.v[2]) ? Value::integer(static_cast<int>(o.v[2])) : Value::dbl(o.v[2])).with("MttC", Value::enumeration("MttC", "None"));
         d.with("As  ", Value::obj(std::move(as))).with("In  ", pathValue(where));
         if (o.v[1] != 0) d.with("DIDr", Value::boolean(true));
