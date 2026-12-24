@@ -30128,6 +30128,7 @@ static void testFilesByBands()
 {
     using namespace img;
     uint32_t seed = 11;
+    int piles = 0;
     const auto next = [&seed] { return static_cast<uint8_t>((seed = seed * 1664525u + 1013904223u) >> 24); };
     Document d(700, 610);
     d.addLayer("Fond");
@@ -30264,6 +30265,96 @@ static void testFilesByBands()
                 CHECK(w1 == w2 && two.layerCount() == doc.layerCount() && encodeDocument(one) == encodeDocument(two));
             }
         }
+
+    // Au-delà de la limite des positions sur 32 bits, ici abaissée : un BigTIFF, avec la même image, les mêmes métadonnées et les mêmes calques
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const TiffByteOrder order : {TiffByteOrder::Intel, TiffByteOrder::Macintosh}) {
+            Document doc = d;
+            if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
+            FileTraits all;
+            all.cmyk = all.lab = all.deep16 = all.deep32 = true;
+            FlatBands bands = fileBands(doc, all);
+            bands.head.xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'/>";
+            bands.head.dpi = 150;
+            const auto wide = [order](const std::vector<uint8_t>& f) { return f.size() > 16 && f[order == TiffByteOrder::Macintosh ? 3 : 2] == 43; };
+            for (const TiffCompression c : {TiffCompression::None, TiffCompression::Lzw, TiffCompression::Deflate, TiffCompression::PackBits})
+                for (const bool planar : {false, true})
+                    for (const bool pyramid : {false, true}) {
+                        std::vector<uint8_t> classic, large;
+                        TiffLayout layout{planar, order};
+                        CHECK(encodeTiff(bands, memorySink(classic), c, pyramid, nullptr, layout) && !wide(classic));
+                        layout.most = 100000;
+                        CHECK(encodeTiff(bands, memorySink(large), c, pyramid, nullptr, layout) && wide(large));
+                        FlatImage a, b;
+                        CHECK(decodeTiff(classic, a, error) && decodeTiff(large, b, error) && b.warnings.empty());
+                        CHECK(a.px == b.px && a.format == b.format && a.alpha == b.alpha && a.icc == b.icc && a.xmp == b.xmp && a.dpi == b.dpi && b.dpi == 150 && a.extras.size() == b.extras.size());
+                        Document opened(1, 1);
+                        std::vector<std::string> warnings;
+                        CHECK(openTiff(memorySource(large), opened, "Fond", "Calque 0", warnings, error) && warnings.empty());
+                        // Un puits qui refuse ne fait pas recommencer
+                        uint64_t written = 0;
+                        const FileSink refusing{[&](uint64_t at, std::span<const uint8_t> v) { return written = std::max(written, at + v.size()), written < 90000; }, [](uint64_t) { return true; }};
+                        CHECK(!encodeTiff(bands, refusing, c, pyramid, nullptr, layout));
+                    }
+            // Une compression qui allonge : la limite n'est dépassée qu'en route, et le fichier recommence en BigTIFF
+            {
+                const FlatImage flat = bands.whole();
+                TiffLayout layout{false, order};
+                layout.most = flat.px.size() + 1000;
+                FlatImage noise = flat;
+                if (depth == SampleType::U8) {
+                    noise.alpha = true;
+                    for (uint8_t& v : noise.px) v = next();
+                    std::vector<uint8_t> large;
+                    CHECK(encodeTiff(bandsOf(noise), memorySink(large), TiffCompression::Lzw, false, nullptr, layout) && wide(large));
+                    FlatImage back;
+                    CHECK(decodeTiff(large, back, error) && back.px == noise.px);
+                }
+            }
+            // Avec les calques : la taille de la pile écrite au fur et à mesure n'est connue qu'à la fin
+            for (const bool stream : {false, true}) {
+                if (stream && order == TiffByteOrder::Intel) continue;
+                std::vector<std::string> notes;
+                TiffLayers pile, more;
+                CHECK(tiffLayerData(doc, false, bands.head.alpha, true, pile, error, notes, {}, stream) && tiffLayerData(doc, false, bands.head.alpha, true, more, error, notes, {}, stream));
+                std::vector<uint8_t> classic, large;
+                TiffLayout layout{false, order};
+                CHECK(encodeTiff(bands, memorySink(classic), TiffCompression::Lzw, false, &pile, layout) && !wide(classic));
+                layout.most = classic.size() - 2000;
+                if (stream) layout.most = std::max<uint64_t>(layout.most, bands.whole().px.size() + 5000); // le refus vient de la pile
+                if (layout.most >= classic.size()) continue;
+                CHECK(encodeTiff(bands, memorySink(large), TiffCompression::Lzw, false, &more, layout) && wide(large));
+                Document one(1, 1), two(1, 1);
+                std::vector<std::string> w1, w2;
+                TiffLayers left, right;
+                const FileSource from = memorySource(classic), to = memorySource(large);
+                CHECK(openTiff(from, one, "Fond", "Calque 0", w1, error, &left) && restoreTiffLayers(left, one, w1));
+                CHECK(openTiff(to, two, "Fond", "Calque 0", w2, error, &right) && !right.empty() && restoreTiffLayers(right, two, w2));
+                CHECK(w1 == w2 && two.layerCount() == doc.layerCount() && encodeDocument(one) == encodeDocument(two));
+                piles += stream;
+            }
+        }
+    CHECK(piles > 0);
+    { // de plus de 30 000 px, la pile a déjà la forme des PSB : elle est refaite de même
+        Document doc(30100, 12);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {10, 60, 200, 255});
+        doc.layer(doc.addLayer("Dessus")).pixels.fillRect({29000, 2, 900, 8}, {200, 60, 20, 255});
+        FileTraits all;
+        const FlatBands bands = fileBands(doc, all);
+        TiffLayers pile, read;
+        std::vector<std::string> notes;
+        CHECK(tiffLayerData(doc, false, bands.head.alpha, true, pile, error, notes, {}, true) && pile.big);
+        TiffLayout layout{false, TiffByteOrder::Macintosh};
+        std::vector<uint8_t> large;
+        int restarts = 0;
+        FileSink sink = memorySink(large);
+        sink.resize = [&](uint64_t n) { return ++restarts, large.resize(n), true; };
+        layout.most = 30100 * 12 * (bands.head.alpha ? 4 : 3) + 2000;
+        CHECK(encodeTiff(bands, sink, TiffCompression::None, false, &pile, layout) && large[3] == 43 && restarts == 1);
+        Document back(1, 1);
+        CHECK(openTiff(memorySource(large), back, "Fond", "Calque 0", notes, error, &read) && restoreTiffLayers(read, back, notes) && back.layerCount() == 2);
+    }
 
     // Des pixels au-delà de 4 Gio
     {

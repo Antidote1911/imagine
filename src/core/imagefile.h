@@ -61,6 +61,8 @@ struct TiffLayout {
     bool planar = false;
     TiffByteOrder byteOrder = TiffByteOrder::Automatic;
     int jpegQuality = 8; // 0 à 12, pour l'image fusionnée uniquement
+    // Le plus grand TIFF ordinaire, dont les positions tiennent sur 32 bits. Un fichier qui pourrait le dépasser devient un BigTIFF (PhotoCraft)
+    uint64_t most = 0xfff00000u;
     bool bigEndian(bool layers) const { return byteOrder == TiffByteOrder::Automatic ? layers : byteOrder == TiffByteOrder::Macintosh; }
 };
 bool supportsTiffJpeg(PixelFormat format, int width);

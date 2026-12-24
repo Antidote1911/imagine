@@ -1072,9 +1072,14 @@ Bytes hdrToning()
 
 namespace img {
 
-bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp, bool stream)
+bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp, bool stream, bool big)
 {
     using namespace psd;
+    const auto again = [&doc, zip, alpha, embed, xmp, stream](TiffLayers& to) {
+        std::string why;
+        std::vector<std::string> said; // déjà dits la première fois
+        return tiffLayerData(doc, zip, alpha, embed, to, why, said, xmp, stream, true);
+    };
     try {
         // Ce que l'écriture au fur et à mesure relit plus tard
         struct Pile {
@@ -1087,7 +1092,7 @@ bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLa
         PsdWriteOptions& options = pile->options;
         options.embedProfile = embed;
         options.xmp = xmp;
-        options.big = doc.width() > kMaxPsdSide || doc.height() > kMaxPsdSide;
+        options.big = big || doc.width() > kMaxPsdSide || doc.height() > kMaxPsdSide;
         Export& out = pile->out.emplace(Export{doc, options, {}, pile->notes, {}, {}, 0, {}, false, {}, {}});
         Writing(out).forTiff(zip, alpha);
         notes.insert(notes.end(), pile->notes.begin(), pile->notes.end());
@@ -1104,7 +1109,17 @@ bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLa
                 }
                 return std::nullopt;
             };
-        else data.layers = imageSourceData(out.file);
+        else {
+            try {
+                data.layers = imageSourceData(out.file);
+            } catch (const PsdError&) {
+                if (options.big) throw;
+                data = {};
+                return again(data) || (error = translate("core", "Pas assez de mémoire pour enregistrer les calques TIFF."), false);
+            }
+        }
+        data.again = again;
+        data.big = options.big;
         Writer resources;
         writeResources(resources, out.file);
         data.resources = std::move(resources.out);

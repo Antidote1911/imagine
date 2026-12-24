@@ -749,16 +749,26 @@ bool openTiff(const FileSource& file, Document& doc, const std::string& backgrou
 
 namespace {
 
-// Au-delà il faudrait un BigTIFF
-constexpr uint64_t kMostTiff = 0xfff00000u;
+// La forme du fichier, et ce qui a arrêté l'écriture
+struct TiffForm {
+    bool big = false;    // Macintosh
+    bool wide = false;   // BigTIFF : positions et longueurs sur 64 bits
+    uint64_t most = 0;   // le plus grand fichier permis
+    bool tooFar = false; // il fallait davantage, ou la pile de calques ne tient pas dans sa forme
+};
 
 // Ajoute une image et son répertoire à out ; link : où écrire le décalage de ce répertoire. Rend où écrire celui du
-// suivant, 0 au-delà de 4 Go ou si le puits a refusé. reduced : niveau de pyramide (NewSubfileType 1).
-uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, double dpiOf, TiffCompression compression, bool reduced, uint64_t link,
+// suivant, 0 au-delà de form.most ou si le puits a refusé. reduced : niveau de pyramide (NewSubfileType 1).
+uint64_t appendTiffImage(SinkWriter& out, TiffForm& form, const FlatBands& source, double dpiOf, TiffCompression compression, bool reduced, uint64_t link,
                          TiffLayout layout, TiffLayers* layers = nullptr)
 {
     const FlatImage* image = &source.head;
     const PixelFormat f = image->format;
+    const bool big = form.big, wide = form.wide;
+    const auto tooFar = [&form, &out] {
+        form.tooFar = out.ok();
+        return uint64_t{0};
+    };
     const bool planar = layout.planar, jpeg = compression == TiffCompression::Jpeg;
     if (jpeg && (planar || image->alpha || !image->extras.empty() || !supportsTiffJpeg(f, image->width))) return 0;
     const int colors = f.colors(), bytes = sampleBytes(f.sample);
@@ -777,15 +787,21 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
         u16(v, big ? x >> 16 : x & 0xffff);
         u16(v, big ? x & 0xffff : x >> 16);
     };
+    const auto u64 = [&u32, big](std::vector<uint8_t>& v, uint64_t x) {
+        u32(v, static_cast<uint32_t>(big ? x >> 32 : x));
+        u32(v, static_cast<uint32_t>(big ? x : x >> 32));
+    };
+    const auto word = [&](std::vector<uint8_t>& v, uint64_t x) { wide ? u64(v, x) : u32(v, static_cast<uint32_t>(x)); }; // position ou longueur
     const auto even = [&out] {
         if (out.pos() % 2) out.put(std::array<uint8_t, 1>{0});
     };
-    // Bandes d'environ 256 Ko avec une compression, une seule sans
+    // Bandes d'environ 256 Ko avec une compression ou dans un BigTIFF, une seule sinon
+    const bool plain = compression == TiffCompression::None && !wide;
     const size_t target = (size_t{1} << 18) / std::max<size_t>(row, 1);
-    size_t perStrip = compression == TiffCompression::None ? h : std::clamp<size_t>(target, 1, h);
+    size_t perStrip = plain ? h : std::clamp<size_t>(target, 1, h);
     // Une bande JPEG complète contient des blocs de 8 ou 16 lignes, dans la limite de libjpeg.
     if (jpeg) perStrip = std::clamp<size_t>(target, 16, 65500) / 16 * 16;
-    std::vector<uint32_t> offsets, sizes;
+    std::vector<uint64_t> offsets, sizes;
     // Ordre des bandes TIFF en mode séparé : toutes celles de la première couche avant la suivante.
     const int base = colors + (image->alpha ? 1 : 0);
     // Une bande de n rangées, à partir de la rangée y0 des pixels obtenus
@@ -875,16 +891,15 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
         }
         return strip;
     };
-    if (compression == TiffCompression::None && out.pos() + static_cast<uint64_t>(row) * h * static_cast<uint64_t>(planar ? spp : 1) > kMostTiff) return 0;
+    if (compression == TiffCompression::None && out.pos() + static_cast<uint64_t>(row) * h * static_cast<uint64_t>(planar ? spp : 1) > form.most) return tooFar();
     FlatImage px;
     for (int first = 0; first < (planar ? spp : 1); ++first) {
         // Plusieurs bandes à la fois : chacune se compresse seule, sur son cœur. Sans compression, des morceaux de la seule bande
-        const bool plain = compression == TiffCompression::None;
         const size_t piece = plain ? std::min<size_t>(16, h) : perStrip;
         const size_t group = std::max<size_t>(1, static_cast<size_t>(bandRows(source.head)) / piece) * piece;
         if (plain) {
-            offsets.push_back(static_cast<uint32_t>(out.pos()));
-            sizes.push_back(static_cast<uint32_t>(row * h));
+            offsets.push_back(out.pos());
+            sizes.push_back(static_cast<uint64_t>(row) * h);
         }
         for (size_t y0 = 0; y0 < h; y0 += group) {
             const size_t rows = std::min(group, h - y0);
@@ -896,9 +911,10 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
                     out.put(strip);
                     continue;
                 }
-                if (strip.empty() || out.pos() + strip.size() > kMostTiff) return 0;
-                offsets.push_back(static_cast<uint32_t>(out.pos()));
-                sizes.push_back(static_cast<uint32_t>(strip.size()));
+                if (strip.empty()) return 0;
+                if (out.pos() + strip.size() > form.most) return tooFar();
+                offsets.push_back(out.pos());
+                sizes.push_back(strip.size());
                 out.put(strip);
                 even();
             }
@@ -907,10 +923,10 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
     }
     px = {};
 
-    // Répertoire : étiquettes triées ; les valeurs de plus de 4 octets vont avant lui
+    // Répertoire : étiquettes triées ; les valeurs de plus de 4 octets (8 dans un BigTIFF) vont avant lui
     struct Tag {
         uint16_t id, type;
-        uint32_t count;
+        uint64_t count;
         std::vector<uint8_t> data;
     };
     std::vector<Tag> tags;
@@ -924,6 +940,11 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
         for (uint32_t x : v) u32(t.data, x);
         tags.push_back(std::move(t));
     };
+    const auto words = [&](uint16_t id, const std::vector<uint64_t>& v) {
+        Tag t{id, static_cast<uint16_t>(wide ? 16 : 4), v.size(), {}};
+        for (const uint64_t x : v) word(t.data, x);
+        tags.push_back(std::move(t));
+    };
     const int photometric = f.mode == ColorMode::Cmyk ? 5 : lab ? 8 : colors == 1 ? 1 : jpeg ? 6 : 2;
     const int code = jpeg ? 7 : compression == TiffCompression::Lzw ? 5 : compression == TiffCompression::Deflate ? 8 : compression == TiffCompression::PackBits ? 32773 : 1;
     if (reduced) longs(254, {1}); // NewSubfileType : image en résolution réduite
@@ -932,10 +953,10 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
     shorts(258, std::vector<unsigned>(static_cast<size_t>(spp), static_cast<unsigned>(bytes * 8)));
     shorts(259, {static_cast<unsigned>(code)});
     shorts(262, {static_cast<unsigned>(photometric)});
-    longs(273, offsets);
+    words(273, offsets);
     shorts(277, {static_cast<unsigned>(spp)});
     longs(278, {static_cast<uint32_t>(perStrip)});
-    longs(279, sizes);
+    words(279, sizes);
     const auto dpi = static_cast<uint32_t>(std::lround(std::clamp(dpiOf > 0 ? dpiOf : 72.0, 0.001, 1e6) * 1000.0));
     for (uint16_t id : {uint16_t{282}, uint16_t{283}}) {
         Tag t{id, 5, 1, {}};
@@ -953,13 +974,14 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
     }
     shorts(339, std::vector<unsigned>(static_cast<size_t>(spp), f.sample == SampleType::F32 ? 3u : 1u));
     if (photometric == 6) shorts(530, {1, 1});
-    if (layers && (out.pos() + layers->resources.size() + layers->layers.size() > kMostTiff)) return 0;
+    if (layers && (out.pos() + layers->resources.size() + layers->layers.size() > form.most)) return tooFar();
     if (!reduced && !image->xmp.empty()) tags.push_back({700, 1, static_cast<uint32_t>(image->xmp.size()), {image->xmp.begin(), image->xmp.end()}});
     if (layers && !layers->resources.empty()) tags.push_back({34377, 1, static_cast<uint32_t>(layers->resources.size()), std::move(layers->resources)});
     if (!image->icc.empty()) tags.push_back({34675, 7, static_cast<uint32_t>(image->icc.size()), image->icc});
     if (layers && (layers->write || !layers->layers.empty())) tags.push_back({37724, 7, static_cast<uint32_t>(layers->layers.size()), std::move(layers->layers)});
     std::vector<uint8_t> dir;
-    u16(dir, static_cast<unsigned>(tags.size()));
+    if (wide) u64(dir, tags.size());
+    else u16(dir, static_cast<unsigned>(tags.size()));
     for (Tag& t : tags) {
         u16(dir, t.id);
         u16(dir, t.type);
@@ -967,31 +989,32 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
         if (t.id == 37724 && layers && layers->write) {
             // La pile de calques part au fur et à mesure ; elle s'arrête d'elle-même à la limite du format
             const FileSink rest = out.rest();
-            const FileSink most{[&](uint64_t to, std::span<const uint8_t> v) { return at + to + v.size() <= kMostTiff && rest.write(to, v); }, rest.resize};
+            const FileSink most{[&](uint64_t to, std::span<const uint8_t> v) { return at + to + v.size() <= form.most && rest.write(to, v); }, rest.resize};
             const std::optional<uint64_t> n = layers->write(most);
-            if (!n) return 0;
+            if (!n) return tooFar();
             out.advance(*n);
             even();
-            u32(dir, static_cast<uint32_t>(*n));
-            u32(dir, static_cast<uint32_t>(at));
+            word(dir, *n);
+            word(dir, at);
             continue;
         }
-        u32(dir, t.count);
-        if (t.data.size() > 4) {
-            u32(dir, static_cast<uint32_t>(at));
+        word(dir, t.count);
+        const size_t room = wide ? 8 : 4;
+        if (t.data.size() > room) {
+            word(dir, at);
             out.put(t.data);
             even();
         } else {
-            for (size_t i = 0; i < 4; ++i) dir.push_back(i < t.data.size() ? t.data[i] : uint8_t{0});
+            for (size_t i = 0; i < room; ++i) dir.push_back(i < t.data.size() ? t.data[i] : uint8_t{0});
         }
     }
-    u32(dir, 0);
-    if (out.pos() + dir.size() > kMostTiff) return 0;
+    word(dir, 0);
+    if (out.pos() + dir.size() > form.most) return tooFar();
     std::vector<uint8_t> first;
-    u32(first, static_cast<uint32_t>(out.pos()));
+    word(first, out.pos());
     out.put(dir);
     out.patch(link, first);
-    return out.ok() ? out.pos() - 4 : 0;
+    return out.ok() ? out.pos() - (wide ? 8 : 4) : 0;
 }
 
 } // namespace
@@ -1079,26 +1102,57 @@ bool encodeTiff(const FlatBands& given, const FileSink& sink, TiffCompression co
         if (error) *error = translate("core", "Impossible de convertir les calques TIFF dans cet ordre d’octets. Choisissez l’ordre Macintosh.");
         return false;
     }
-    SinkWriter out(sink);
-    out.put(bigEndian ? std::array<uint8_t, 8>{'M', 'M', 0, 42, 0, 0, 0, 0} : std::array<uint8_t, 8>{'I', 'I', 42, 0, 0, 0, 0, 0});
     FlatImage whole; // en mode séparé, chaque couche relit toute l'image : la garder une fois évite de la refondre
     if (layout.planar) {
         whole = image.whole();
         if (whole.px.empty()) return false;
         image = bandsOf(whole);
     }
-    uint64_t link = appendTiffImage(out, bigEndian, image, given.head.dpi, compression, false, 4, layout, layers);
-    if (!link) return false;
-    // La pyramide d'images : chaque niveau la moitié du précédent, jusqu'à 64 pixels sur le grand côté
-    FlatImage level;
-    for (bool first = true; pyramid && std::max(first ? image.head.width : level.width, first ? image.head.height : level.height) > 64; first = false) {
-        FlatImage next = first ? halfSize(image) : halfSize(level);
-        if (next.px.empty()) return false;
-        level = std::move(next);
-        link = appendTiffImage(out, bigEndian, bandsOf(level), level.dpi, compression, true, link, layout);
+    TiffForm form{bigEndian, false, layout.most};
+    const auto write = [&] {
+        SinkWriter out(sink);
+        const uint8_t version = form.wide ? 43 : 42;
+        std::vector<uint8_t> start = bigEndian ? std::vector<uint8_t>{'M', 'M', 0, version} : std::vector<uint8_t>{'I', 'I', version, 0};
+        if (form.wide) start.insert(start.end(), {uint8_t(bigEndian ? 0 : 8), uint8_t(bigEndian ? 8 : 0), 0, 0});
+        const uint64_t root = start.size();
+        start.resize(start.size() + (form.wide ? 8 : 4));
+        out.put(start);
+        uint64_t link = appendTiffImage(out, form, image, given.head.dpi, compression, false, root, layout, layers);
         if (!link) return false;
+        // La pyramide d'images : chaque niveau la moitié du précédent, jusqu'à 64 pixels sur le grand côté
+        FlatImage level;
+        for (bool first = true; pyramid && std::max(first ? image.head.width : level.width, first ? image.head.height : level.height) > 64; first = false) {
+            FlatImage next = first ? halfSize(image) : halfSize(level);
+            if (next.px.empty()) return false;
+            level = std::move(next);
+            link = appendTiffImage(out, form, bandsOf(level), level.dpi, compression, true, link, layout);
+            if (!link) return false;
+        }
+        return true;
+    };
+    // BigTIFF d'emblée d'après l'image sans compression, plus un tiers pour la pyramide (PhotoCraft). La compression JPEG, que PhotoCraft
+    // n'a pas, la réduit toujours beaucoup : elle attend le résultat
+    const FlatImage& head = image.head;
+    const uint64_t samples = static_cast<uint64_t>(head.width) * static_cast<uint64_t>(head.height) * static_cast<uint64_t>(sampleBytes(head.format.sample)) *
+                             (static_cast<uint64_t>(head.format.colors()) + (head.alpha ? 1 : 0) + head.extras.size());
+    const uint64_t kept = head.icc.size() + head.xmp.size() + (layers ? layers->resources.size() + layers->layers.size() : 0);
+    const auto widen = [&] {
+        form.wide = true;
+        form.most = UINT64_MAX;
+    };
+    if (compression != TiffCompression::Jpeg && samples + (pyramid ? samples / 3 : 0) + kept > layout.most) widen();
+    if (write()) return true;
+    // Trop grand malgré tout (une compression qui allonge, une pile de calques écrite au fur et à mesure) : recommencer en BigTIFF
+    if (!form.tooFar || (form.wide && (!layers || layers->big))) return false;
+    if (layers) {
+        TiffLayers fresh;
+        const auto again = layers->again;
+        if (!again || !again(fresh) || !setTiffLayerByteOrder(fresh, bigEndian)) return false;
+        *layers = std::move(fresh);
     }
-    return true;
+    widen();
+    form.tooFar = false;
+    return sink.resize(0) && write();
 }
 
 } // namespace img
