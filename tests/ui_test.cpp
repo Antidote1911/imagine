@@ -30056,6 +30056,13 @@ private slots:
             QTRY_COMPARE(list->count(), 4);
             change(w, false);
             QCOMPARE(shortcut(0), QStringLiteral("Ctrl+2"));
+            // La ligne du masque montre la touche de sa surimpression, les autres gardent les leurs (PhotoCraft #29107)
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            QTRY_COMPARE(list->count(), 5);
+            QCOMPARE(shortcut(4), QStringLiteral("\\"));
+            QCOMPARE(shortcut(3), QStringLiteral("Ctrl+5"));
+            s->undo();
+            QTRY_COMPARE(list->count(), 4);
             change(w, true);
             QTRY_COMPARE(shortcut(0), QStringLiteral("Ctrl+~"));
             QCOMPARE(shortcut(1), QStringLiteral("Ctrl+1"));

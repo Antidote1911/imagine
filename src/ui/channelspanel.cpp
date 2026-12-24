@@ -407,6 +407,7 @@ void ChannelsPanel::rebuild()
         it->setData(kItalicRole, true);
         it->setData(kVisibleRole, session_->maskView() != 0);
         it->setData(kTargetRole, maskTarget);
+        it->setData(kShortcutRole, QStringLiteral("\\")); // le masque en surimpression (PhotoCraft #29107)
         it->setData(Qt::DecorationRole, maskThumbnail(doc, *active->mask));
     }
     for (size_t k = 0; k < doc.channels.size(); ++k) {
