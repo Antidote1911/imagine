@@ -1137,15 +1137,17 @@ est terminée. Les écarts qui restent sont en section 7.
       convertit pas en calques (il faut le pixelliser) ; « Ouvrir en tant qu'objet
       dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
-- [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
-      les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
-      Grand-angle adaptatif, rendus Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
-      un fichier est reconstruit en rejouant sa boîte, cachée ; l'aperçu d'un filtre modifié montre aussi les filtres
-      du dessus ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais ; dans un PSD, les
+- [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre
+      ne s'écrivent pas en PSD (PhotoCraft non plus) et gardent leur place quand l'objet est redimensionné ou tourné ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
+      un fichier est reconstruit en rejouant sa boîte, cachée ; l'aperçu d'un filtre modifié montre aussi les filtres du dessus,
+      comme dans PhotoCraft (voulu) ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais ; dans un PSD, les
       réglages d'Image › Réglages gardés en filtres dynamiques sont Niveaux, Courbes (points ou crayon), Teinte/
       Saturation (le jeu caché de « Redéfinir » perdu, PhotoCraft n'ayant pas de place pour lui dans HStr), Négatif, et
       Tons foncés/Tons clairs à ses seules valeurs par défaut ; un Tons foncés/Tons clairs réglé autrement et les autres
       réglages (Luminosité/Contraste, Vibrance, Balance des couleurs…) ne sont pas écrits, comme dans PhotoCraft
+- [x] Filtres dynamiques Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre : réglages complets, maillage exact, place qui suit
+      l'objet (outil Déplacement et Transformation manuelle), série 248. Essais `smartWorkspaceFilters`, `testSmartFilterFollowsMove`,
+      `testLiquify`. Pas essayé : objet redimensionné ou tourné, rejeu d'une action de Grand-angle ou de rendu.
 - [ ] Pinceau de réglage. Lumière commence à +1 IL, valeur choisie dans Imagine ; Clarté et correction du voile à 50 et 50,
       Grain à 50, comme dans PhotoCraft.
       Le calque Lumière reste modifiable dans le format Imagine. Sa barre contextuelle est propre à Imagine.
@@ -1261,8 +1263,8 @@ est terminée. Les écarts qui restent sont en section 7.
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. La
       première ouverture montre Crayon de couleur.
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion,
-      Flou centré, Modifier les formes de flou, les effets bokeh, de mouvement et le bruit restent à faire
-      (PhotoCraft ne les a pas).
+      Flou centré, Modifier les formes de flou, les effets de mouvement et les bruits Gaussien et Uniforme restent à faire (PhotoCraft
+      ne les a pas). Bokeh et bruit (grain) sont faits, série 248 : formules d'Imagine, à comparer à Photoshop.
 - [ ] Eclairage garde une boîte de réglages à côté de l’image. Les paramètres prédéfinis restent grisés
       et la couleur de l’ambiance n’est pas réglable (PhotoCraft n’a ni l’un ni l’autre).
 - [ ] Flou de forme. La bibliothèque de formes personnalisées contient les formes d’Imagine. Les
@@ -6627,8 +6629,10 @@ la 0.37.0.
       à côté de l’image, comme dans PhotoCraft.
 - [x] Import et export des actions Photoshop `.atn`. Vérifications en série 170.
 - [ ] Actions `.atn`. 21 étapes des fichiers de Photoshop restent conservées sans être jouées (série 177) : chemins Mac et
-      Windows, PDF et GIF, Courbes automatiques, fonctions génératives, Camera Raw, motifs absents. Le Cisaillement des actions
+      Windows (dont leurs PDF et GIF), Courbes automatiques, fonctions génératives, Camera Raw, motifs absents. Le Cisaillement des actions
       s’écarte de Photoshop jusqu’à 8 pixels sur une courbe extrême. Aucune action n’a été comparée en entier.
+- [x] Actions `.atn` : Enregistrer en PDF (« High Quality Print ») et en GIF non entrelacé, vers un chemin de ce système, série 248 (essai
+      `copySteps`). Le PDF n'est pas réduit à 300 ppp comme le demande le préréglage.
 - [x] Nouveaux calques de remplissage : le masque est visé dès la création, série 177.
 - [x] Ligne de commande `imagine-cli` : `convert`, `info`, `run`, `batch`, `droplet`, `commands`, série 207. Essais `cli*`.
 - [x] Ligne de commande : réglages nommés de PhotoCraft (`{"radius":2}`), complétions et pages de manuel, série 214.

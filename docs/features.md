@@ -560,6 +560,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
+- Liquify, Adaptive Wide Angle, Flame, Picture Frame and Tree also become smart filters. Double-click their row to get the mesh, constraints or settings back. They follow the object when you move it. A PSD does not keep them: Imagine warns you.
 - Double-click a Camera Raw Smart Filter in a PSD or PSB to edit light, color, curves, detail and effects.
   Imagine recognizes process versions 5 and 6. If a filter includes an unknown setting, Imagine keeps the
   original filter intact and disables editing.
@@ -1191,6 +1192,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   retain the full set of pins. Each new Field, Iris, Tilt-Shift or Spin Blur starts with the shape and
   strength of its last selected pin. On a Smart Object, the pins follow the bounds of the unfiltered content.
   Double-click the Smart Filter in Layers to edit them again, even after reopening an Imagine file.
+  The Effects tab brightens and colors the lights in blurred areas (Light Bokeh, Bokeh Color, Light Range). The Noise tab gives grain back to what the blur smoothed.
 - In Lens Blur, choose Transparency, Layer Mask or an alpha channel as the depth map. Click the canvas
   to set Blur Focal Distance from that source. Invert also affects the sampled distance. Faster can
   reduce the preview of images above five megapixels when zoomed out. More Accurate and OK always
@@ -1546,6 +1548,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
   loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)
 - You can open, play and save Photoshop actions (`.atn`), including actions that run another one. Steps Imagine cannot play are kept and listed.
+  Saving as PDF or non-interlaced GIF plays when the folder exists on this computer.
 - File › Automate › Create Droplet: an action and its batch settings saved as a droplet, with a launcher beside it (a
   `.desktop` entry on Linux, `.command` on macOS, `.cmd` on Windows); files dropped on it are processed
   (`imagine --droplet file`)

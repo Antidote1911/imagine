@@ -619,6 +619,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
+- Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre deviennent aussi des filtres dynamiques. Double-cliquez sur leur ligne pour retrouver le maillage, les contraintes ou les réglages. Ils suivent l'objet quand vous le déplacez. Un PSD ne les garde pas : Imagine vous prévient.
 - Dans un PSD ou PSB, double-cliquez sur le filtre dynamique Camera Raw pour modifier la lumière,
   la couleur, les courbes, le détail ou les effets. Imagine reconnaît les processus 5 et 6.
   Un filtre contenant un réglage inconnu reste intact dans le fichier, sans édition partielle.
@@ -1312,6 +1313,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et l’intensité de la dernière épingle choisie. Sur un objet dynamique, les épingles suivent les limites
   du contenu avant filtrage. Double-cliquez sur le filtre dynamique dans le panneau Calques pour
   les modifier, même après réouverture du fichier Imagine.
+  L'onglet Effets éclaircit et colore les lumières des zones floues (Lumière bokeh, Couleur bokeh, Gamme de lumières). L'onglet Bruit rend du grain à ce que le flou a lissé.
 - Dans Flou de l’objectif, choisissez la transparence, le masque de fusion ou une couche alpha comme
   carte de profondeur. Cliquez sur l’image pour régler la distance focale du flou. Inverser s’applique
   aussi à la distance prélevée. Sur une image de plus de cinq mégapixels, Plus rapide peut réduire
@@ -1689,6 +1691,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   lots (dossier ou fichiers ouverts, enregistrer et fermer ou dossier, dénomination des fichiers, journal des erreurs)
 - Vous pouvez ouvrir, jouer et enregistrer les actions Photoshop (`.atn`), y compris celles qui en exécutent une autre. Les étapes qu’Imagine ne sait pas jouer sont
   conservées et signalées.
+  L'enregistrement en PDF et en GIF non entrelacé se joue quand son dossier existe sur cet ordinateur.
 - Fichier › Automatisation › Créer un droplet : une action et les réglages du traitement par lots enregistrés en
   droplet, avec un lanceur à côté (entrée `.desktop` sous Linux, `.command` sous macOS, `.cmd` sous Windows) ; les
   fichiers déposés dessus sont traités (`imagine --droplet fichier`)
