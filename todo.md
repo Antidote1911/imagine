@@ -41,6 +41,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 ### Après la version 0.43.0
 
 - [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.
+- [x] Marionnette, perspective et modules externes en filtres dynamiques ; variantes de glyphes d'un PSD ; tons directs imprimés en PDF. Vérifications en série 250.
 
 ### Version 0.43.0
 
@@ -988,8 +989,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Panneau Glyphes : variantes OpenType après leur caractère, « Variantes pour la sélection », insertion et récents avec leur
       fonction, série 249. « Afficher les variantes pour la sélection » : un clic pose la variante. Essais `testTextAlternates`,
       `glyphVariants`, `typeGlyphAlternates`, `glyphsPanel`.
-- [ ] Panneau Glyphes : les variantes posées par Photoshop dans un PSD (`Txt2`, `/9 /0`) ne sont pas lues ; à l'enregistrement, un PSD ne
-      garde que Variantes stylistiques et les jeux stylistiques, le reste est signalé.
+- [x] Variantes de glyphes posées par Photoshop dans un PSD (`Txt2`, `/9 /0`) : lues, et gardées si les caractères ne changent pas, série
+      250 (essai `testPsdTextAlternates`). L'essai les injecte dans un PSD d'Imagine : aucun fichier de Photoshop relu.
+- [ ] Panneau Glyphes : une variante ajoutée dans Imagine ne tient pas dans un PSD, sauf Variantes stylistiques et les jeux stylistiques ;
+      le reste est signalé (il faudrait le numéro du glyphe dans la police de Photoshop).
 - [x] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes et les variantes
       qu'une famille installée n'a pas (#10142, série 202).
 - [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe)
@@ -1153,7 +1156,7 @@ est terminée. Les écarts qui restent sont en section 7.
       dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre
-      ne s'écrivent pas en PSD (PhotoCraft non plus) et gardent leur place quand l'objet est redimensionné ou tourné ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
+      ne s'écrivent pas en PSD (PhotoCraft non plus) et gardent leur place quand l'objet est redimensionné ou tourné ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; l'aperçu d'un filtre modifié montre aussi les filtres du dessus,
       comme dans PhotoCraft (voulu) ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais ; dans un PSD, les
       réglages d'Image › Réglages gardés en filtres dynamiques sont Niveaux, Courbes (points ou crayon), Teinte/
@@ -1163,6 +1166,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Filtres dynamiques Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre : réglages complets, maillage exact, place qui suit
       l'objet (outil Déplacement et Transformation manuelle), série 248. Essais `smartWorkspaceFilters`, `testSmartFilterFollowsMove`,
       `testLiquify`. Pas essayé : objet redimensionné ou tourné, rejeu d'une action de Grand-angle ou de rendu.
+- [x] Filtres dynamiques Déformation de la marionnette, Déformation de perspective et modules externes (WebAssembly, Filter Factory),
+      série 250. Essais `testSmartWarpFilters`, `testSmartWarpPsd`, `smartWarpFilters`, `smartPluginFilters`. Dans un PSD, la perspective
+      s'écrit ; la marionnette seulement si elle vient de Photoshop et n'a pas changé ; un module externe jamais. Module absent :
+      l'image enregistrée reste, et le filtre est sauté dès que l'objet est recalculé (PhotoCraft).
 - [ ] Pinceau de réglage. Lumière commence à +1 IL, valeur choisie dans Imagine ; Clarté et correction du voile à 50 et 50,
       Grain à 50, comme dans PhotoCraft.
       Le calque Lumière reste modifiable dans le format Imagine. Sa barre contextuelle est propre à Imagine.
@@ -1244,8 +1251,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] PDF (règles de PhotoCraft 0.24.6) : écrit en 8 bits dans le mode du document (RVB, gris, CMJN) avec son profil ICC,
       série 245 (essai `pdfKeepsColorMode`), tons directs et Multicouche en `/Separation`, série 246 (essai
       `pdfSpotPlates`) ; Lab en RVB ; « Plans de travail en PDF » reste en RVB, tons directs par-dessus, série 249 (essai
-      `artboardPdfSpotPlates`) ; un ton direct nommé All ou None change de nom dans le fichier (essai `pdfReservedInkNames`) ; l'impression
-      n'écrit pas les tons directs. Un lecteur qui ne simule pas la
+      `artboardPdfSpotPlates`) ; un ton direct nommé All ou None change de nom dans le fichier (essai `pdfReservedInkNames`) ; l'impression dans un
+      PDF les écrit aussi, série 250 (essai `printSpotPlates`), une imprimante reçoit les couleurs de l'écran et la boîte le dit. Un lecteur qui ne simule pas la
       surimpression ne montre que la dernière encre, comme avec PhotoCraft ; Imagine en avertit. Écarts : vecteurs gardés avec un profil, 32 bits écrits avec la courbe du sRVB, en-tête 1.7 pour un profil ICC v4 ;
       les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
       commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF non lus (PhotoCraft a son propre interpréteur PostScript) ;
@@ -1267,11 +1274,11 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Plage de couleurs. Charger et Enregistrer conservent les réglages et les prélèvements en JSON Imagine.
 - [ ] Plage de couleurs. Détecter les visages reste grisé : PhotoCraft refuse aussi l'option.
       Les fichiers de réglages de Photoshop ne sont pas pris en charge.
-- [ ] Déformation de perspective. La commande reste grisée sur un objet dynamique, un calque de texte,
+- [ ] Déformation de perspective. Sur un objet dynamique, un filtre dynamique, refusé tant qu'il y a une sélection, série 250. La commande reste grisée sur un calque de texte,
       de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel lié
       suit, série 244. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement
       sur un Photoshop français.
-- [ ] Déformation de la marionnette. La commande reste grisée sur un objet dynamique, un calque de texte,
+- [ ] Déformation de la marionnette. Sur un objet dynamique, un filtre dynamique, série 250. La commande reste grisée sur un calque de texte,
       de forme ou de remplissage et sur l'arrière-plan. Seuls les pixels sélectionnés se déforment si une
       sélection est active. La sélection reste en place et le masque vectoriel aussi ; sans
       sélection, il suit quand il est lié, série 244 (essai `warpsMoveLinkedVectorMask`). Les bulles des
@@ -6589,7 +6596,7 @@ la 0.37.0.
       soustraction sont vérifiés en série 39.
 - [x] Lissage des contours vectoriels 8 bits et cadres fractionnaires vérifiés en série 40.
 - [ ] Affiner les courbes décalées, notamment les contours centrés des ellipses de la série 40.
-- [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.
+- [x] Déformation de la marionnette et Déformation de perspective se recalculent sur un objet dynamique, série 250.
 - [ ] Camera Raw. Les masques locaux, profils, réglages HDR et versions de processus inconnus restent
       non modifiables. Correspondances Adobe des primaires et des options avancées du vignettage à vérifier.
       L’essai d’exposition de la deuxième série reste à faire sur un poste avec accélération

@@ -561,6 +561,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
 - Liquify, Adaptive Wide Angle, Flame, Picture Frame and Tree also become smart filters. Double-click their row to get the mesh, constraints or settings back. They follow the object when you move it. A PSD does not keep them: Imagine warns you.
+- Puppet Warp, Perspective Warp and plug-ins become smart filters too. A PSD keeps Perspective Warp; for the others, Imagine warns you. If a plug-in is missing when you open a file, the saved image stays and a message names it.
 - Double-click a Camera Raw Smart Filter in a PSD or PSB to edit light, color, curves, detail and effects.
   Imagine recognizes process versions 5 and 6. If a filter includes an unknown setting, Imagine keeps the
   original filter intact and disables editing.
@@ -1423,7 +1424,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
 - Glyphs panel: the font's characters by category, each followed by its OpenType alternates, alternates for the selected
-  character, recently used glyphs, double-click to insert
+  character, recently used glyphs, double-click to insert. Alternates set by Photoshop in a PSD are read and kept
 - Type › OpenType offers ligatures, alternates, swashes, ordinals, fractions, numerals and stylistic sets supported by the font, language and script. A feature is available if any selected text range or layer supports it. The usual options remain available if a range has no language or needs a fallback font.
 - For Japanese text, the menu also offers Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font supports them. Justification Alternates stays disabled.
 - PSD and PSB type layers retain their fractional widths setting. When the file disables it, Imagine rounds character advances to document pixels using the layer transform. The Imagine format also preserves this setting.
@@ -1863,7 +1864,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
     and may brighten or reject a 12-bit table.
 - File › Export › Paths to Illustrator (.ai)
 - Layer › Copy CSS (class, background, corner radius, line height, opacity, position, size and z-index as Photoshop writes them)
-- File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF)
+- File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF).
+  In a PDF, spot colors are printed as inks, or on their own page with separations. A printer does not receive them
   You can add a border and a paper background color.
   Colors are managed by the printer or by Imagine (printer profile, rendering intent, black point compensation, proof preview).
   A CMYK document can also be printed as separations.

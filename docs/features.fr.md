@@ -620,6 +620,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
 - Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre deviennent aussi des filtres dynamiques. Double-cliquez sur leur ligne pour retrouver le maillage, les contraintes ou les réglages. Ils suivent l'objet quand vous le déplacez. Un PSD ne les garde pas : Imagine vous prévient.
+- Déformation de la marionnette, Déformation de perspective et les modules externes deviennent aussi des filtres dynamiques. Un PSD garde la perspective ; pour les autres, Imagine vous prévient. Si un module externe manque à l'ouverture, l'image enregistrée reste affichée et un message le nomme.
 - Dans un PSD ou PSB, double-cliquez sur le filtre dynamique Camera Raw pour modifier la lumière,
   la couleur, les courbes, le détail ou les effets. Imagine reconnaît les processus 5 et 6.
   Un filtre contenant un réglage inconnu reste intact dans le fichier, sans édition partielle.
@@ -1557,7 +1558,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
   remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document
 - Panneau Glyphes : les caractères de la police par catégorie, chacun suivi de ses variantes OpenType, les variantes du
-  caractère sélectionné, glyphes récents, double-clic pour insérer
+  caractère sélectionné, glyphes récents, double-clic pour insérer. Les variantes posées par Photoshop dans un PSD sont lues et gardées
 - Texte › OpenType propose les ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres et jeux stylistiques disponibles pour la police, la langue et l’écriture du texte. Une seule plage compatible suffit dans une sélection de caractères ou de calques. Sans langue définie ou en cas de police de repli, le menu garde ses choix habituels.
 - Pour le japonais, le menu propose aussi Kana, Italiques romains et les formes Japonais 78, expert et traditionnel si la police les prend en charge. Variantes de justification reste grisée.
 - Les calques de texte PSD et PSB conservent leurs largeurs fractionnaires. Quand le fichier les désactive, Imagine arrondit les avances au pixel du document en tenant compte de la transformation du calque. Le format Imagine conserve aussi ce réglage.
@@ -2033,7 +2034,8 @@ assistant.
     de la valeur la plus élevée et peuvent éclaircir ou refuser une table sur 12 bits.
 - Fichier › Exportation › Tracés vers Illustrator (.ai)
 - Calque › Copier CSS (classe, fond, rayon des coins, interlignage, opacité, position, taille et z-index comme les écrit Photoshop)
-- Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)
+- Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF).
+  Dans un PDF, les tons directs sont imprimés comme des encres, ou sur leur propre page en séparations. Une imprimante ne les reçoit pas
   Vous pouvez ajouter une bordure et une couleur d’arrière-plan au papier.
   La gestion des couleurs revient à l'imprimante ou à Imagine (profil de l'imprimante, mode de rendu, compensation du point noir,
   aperçu de l'épreuve). Un document CMJN peut aussi s'imprimer en séparations.
