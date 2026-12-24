@@ -505,6 +505,19 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
         State s;
         return decodeState(QString::fromStdString(params.toString()), s) ? g::reach(s.stack) : 0;
     };
+    process.smallest = [](const img::json::Value& params) {
+        State s;
+        return decodeState(QString::fromStdString(params.toString()), s) ? g::smallestScale(s.stack) : 1.0;
+    };
+    process.reduced = [sample = session->doc().color.format.sample](img::FloatImage& px, const img::Rect& context, const img::Rect& page, double scale,
+                                                                    const img::json::Value& params) {
+        State s;
+        if (decodeState(QString::fromStdString(params.toString()), s)) g::apply(g::reduced(s.stack, scale), px, context.w, context.h, context.x, context.y, page, sample);
+    };
+    process.reducedOverlap = [](double scale, const img::json::Value& params) {
+        State s;
+        return decodeState(QString::fromStdString(params.toString()), s) ? g::reach(g::reduced(s.stack, scale)) : 0;
+    };
     auto* left = new QWidget;
     auto* column = new QVBoxLayout(left);
     column->setContentsMargins(0, 0, 6, 0);
@@ -544,6 +557,10 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     auto* note = new QLabel;
     note->setObjectName(QStringLiteral("galleryNote"));
     note->setEnabled(false);
+    // La hauteur de la barre ne dépend pas de ce qu'elle montre : sinon la vue changerait de taille à chaque calcul
+    QSizePolicy steady = note->sizePolicy();
+    steady.setRetainSizeWhenHidden(true);
+    note->setSizePolicy(steady);
     auto* progress = new QProgressBar;
     progress->setObjectName(QStringLiteral("galleryProgress"));
     progress->setRange(0, 100);
@@ -552,8 +569,8 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     progress->hide();
     QObject::connect(view, &PluginPreview::computing, progress, [=](int percent) {
         progress->setValue(percent);
-        progress->show();
-        note->hide();
+        progress->setVisible(percent < 100);
+        note->setVisible(percent >= 100);
     });
     QObject::connect(view, &PluginPreview::computed, note, [=](double ms) {
         progress->hide();

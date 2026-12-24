@@ -25,7 +25,7 @@ class Session;
 class PluginPreview : public QWidget {
     Q_OBJECT
 public:
-    // Calcul fourni par l'appelant (Galerie de filtres) : toujours en pleine taille. px : la zone context (RVBA non
+    // Calcul fourni par l'appelant (Galerie de filtres) : en pleine taille. px : la zone context (RVBA non
     // prémultiplié ; coordonnées du document) ; overlap : les pixels lus autour de la zone montrée.
     struct Process {
         std::function<void(img::FloatImage& px, const img::Rect& context, const img::json::Value& params)> apply;
@@ -33,7 +33,11 @@ public:
         // Deux images au lieu d'une (Séparation de fréquences), de part et d'autre de la ligne, sans tenir compte de la
         // sélection ; elle remplace apply. À la résolution affichée : px et params sont ceux d'une image réduite de scale
         std::function<void(img::FloatImage& left, img::FloatImage& right, int w, int h, double scale, const img::json::Value& params)> split = {};
-        std::function<double(const img::json::Value& params)> smallest = {}; // réduction au-delà de laquelle split ne vaut plus rien
+        std::function<double(const img::json::Value& params)> smallest = {}; // réduction au-delà de laquelle split ou reduced ne vaut plus rien
+        // Approximation d'apply le temps d'un geste, si la pleine taille ne suit pas : px, context et page (le document) sont
+        // ceux d'une image réduite de scale. Au repos, apply
+        std::function<void(img::FloatImage& px, const img::Rect& context, const img::Rect& page, double scale, const img::json::Value& params)> reduced = {};
+        std::function<int(double scale, const img::json::Value& params)> reducedOverlap = {};
         QString leftName = {}, rightName = {};
     };
     PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin);
@@ -98,6 +102,8 @@ private:
         std::thread thread;
         std::atomic<bool> cancel{false};
         bool refining = false;
+        int level = 0;
+        img::Rect area;
         uint64_t revision = 0;
         double expected = 0; // ms
     };
@@ -106,6 +112,7 @@ private:
     QRectF docRect() const;
     QRectF viewRect(const img::Rect& r, int level) const;
     int targetLevel() const;
+    int seenLevel(double smallest) const; // le niveau le plus proche de la résolution affichée, sans passer sous smallest
     img::Rect wantedArea(int level, double grow) const;
     bool covers(int level, const img::Rect& area) const;
     void request(); // la vue ou les réglages ont changé
@@ -151,7 +158,7 @@ private:
     std::optional<img::plugin::Error> error_;
     std::unique_ptr<Job> job_;
     bool wanted_ = false, stopped_ = false;
-    QTimer refine_, busy_;
+    QTimer refine_, busy_, stale_;
     bool showBusy_ = false;
     double msPerMegapixel_ = 120; // mesuré à chaque calcul
 };

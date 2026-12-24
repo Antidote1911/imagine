@@ -22,7 +22,9 @@
 namespace {
 
 constexpr double kInteractiveMs = 120; // au-delà, un calcul plus grossier est montré d'abord
-constexpr double kLongMs = 500;        // au-delà, un calcul dont les réglages ont changé est abandonné
+constexpr double kFluidMs = 50;        // au-delà, le temps d'un geste, la version réduite si elle ressemble au résultat
+constexpr double kLongMs = 500;        // au-delà, un calcul dont les réglages ont changé est abandonné à la fin du geste
+constexpr int kStaleMs = 150;          // sans autre changement pendant ce temps, le geste est fini
 
 // Moyenne de 2 × 2 pixels (prémultipliés) ; au bord, le dernier pixel compte double
 QImage halved(const QImage& in)
@@ -129,6 +131,11 @@ PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plug
     refine_.setSingleShot(true);
     refine_.setInterval(60);
     connect(&refine_, &QTimer::timeout, this, &PluginPreview::next);
+    stale_.setSingleShot(true);
+    stale_.setInterval(kStaleMs);
+    connect(&stale_, &QTimer::timeout, this, [this] {
+        if (job_ && job_->revision != revision_) job_->cancel = true;
+    });
     busy_.setSingleShot(true);
     busy_.setInterval(300);
     connect(&busy_, &QTimer::timeout, this, [this] {
@@ -237,8 +244,13 @@ QColor PluginPreview::leftAt(QPoint doc) const
 int PluginPreview::targetLevel() const
 {
     if (!plugin_ && !process_.split) return 0; // calcul fourni : en pleine taille
+    return seenLevel(process_.smallest ? process_.smallest(params_) : 0.0);
+}
+
+int PluginPreview::seenLevel(double smallest) const
+{
     const double seen = std::min(1.0, zoom() * 0.7);
-    const double wanted = plugin_ ? plugin_->manifest().previewScale(params_, seen) : std::min(1.0, std::max(seen, process_.smallest ? process_.smallest(params_) : 0.0));
+    const double wanted = plugin_ ? plugin_->manifest().previewScale(params_, seen) : std::min(1.0, std::max(seen, smallest));
     int level = 0;
     while (level + 1 < static_cast<int>(levels_.size()) && 1.0 / (2 << level) >= wanted) ++level;
     return level;
@@ -278,8 +290,14 @@ void PluginPreview::request()
     wanted_ = true;
     refine_.stop();
     if (job_) {
-        // Un affinage cède la place ; un calcul interactif, court, va au bout pour que l'image suive le curseur
-        if (job_->refining || (!plugin_ && job_->revision != revision_ && job_->expected > kLongMs)) job_->cancel = true;
+        // Un affinage cède la place ; un calcul interactif va au bout pour que l'image suive le curseur, mais trop long
+        // il ne retarde pas le dernier réglage une fois le geste fini
+        if (job_->refining) {
+            // Sauf s'il donne justement ce qui est demandé (la vue n'a changé que de taille ou de place)
+            const img::Rect want = wantedArea(job_->level, 0);
+            if (job_->revision != revision_ || job_->level != targetLevel() || want.intersected(job_->area) != want) job_->cancel = true;
+        }
+        else if (!plugin_ && job_->revision != revision_ && job_->expected > kLongMs) stale_.start();
         return;
     }
     next();
@@ -290,6 +308,7 @@ void PluginPreview::stop()
     stopped_ = true;
     wanted_ = false;
     refine_.stop();
+    stale_.stop();
     if (job_) job_->cancel = true;
 }
 
@@ -308,12 +327,16 @@ void PluginPreview::next()
             return;
         }
         int level = target;
-        const double minimum = plugin_ ? plugin_->manifest().previewScale(params_, 0) : process_.split && process_.smallest ? process_.smallest(params_) / 2 : 1.0; // un cran de moins, le temps du geste
+        const bool reducible = process_.reduced && process_.smallest;
+        const double minimum = reducible ? process_.smallest(params_) : plugin_ ? plugin_->manifest().previewScale(params_, 0) : process_.split && process_.smallest ? process_.smallest(params_) / 2 : 1.0; // un cran de moins, le temps du geste
         const auto expected = [&](int l) {
             const img::Rect a = wantedArea(l, 0);
             return static_cast<double>(a.w) * a.h * 1e-6 * msPerMegapixel_;
         };
-        while (level < target + 2 && level + 1 < static_cast<int>(levels_.size()) && 1.0 / (2 << level) >= minimum && expected(level) > kInteractiveMs) ++level;
+        // La version réduite : jusqu'à la résolution affichée dès que la pleine taille traîne, un cran de moins si besoin
+        const int seen = reducible ? seenLevel(minimum) : target;
+        while (level < seen && expected(level) > kFluidMs) ++level;
+        while (level >= seen && level < seen + (reducible ? 1 : 2) && level + 1 < static_cast<int>(levels_.size()) && 1.0 / (2 << level) >= minimum && expected(level) > kInteractiveMs) ++level;
         start(level, wantedArea(level, 0), false);
         return;
     }
@@ -326,6 +349,8 @@ void PluginPreview::start(int level, const img::Rect& area, bool refining)
 {
     job_ = std::make_unique<Job>();
     job_->refining = refining;
+    job_->level = level;
+    job_->area = area;
     job_->revision = revision_;
     job_->expected = static_cast<double>(area.w) * area.h * 1e-6 * msPerMegapixel_;
     if (!busy_.isActive() && !showBusy_) busy_.start();
@@ -343,7 +368,7 @@ void PluginPreview::start(int level, const img::Rect& area, bool refining)
 
 void PluginPreview::finish(Result r)
 {
-    const bool cancelled = job_->cancel, refining = job_->refining;
+    const bool cancelled = job_->cancel;
     job_->thread.join();
     job_.reset();
     if (!cancelled) {
@@ -352,8 +377,12 @@ void PluginPreview::finish(Result r)
         if (r.ok && mpx > 0.05) msPerMegapixel_ = r.ms / mpx;
         if (!r.ok) r.image = r.left = {}; // l'original ; l'erreur est écrite sur la vue
         const double ms = r.ms;
+        // Au repos, après une version réduite, c'est encore un résultat ; un simple débord de la vue n'en est pas un
+        const int target = targetLevel();
+        const bool known = covers(target, wantedArea(target, 0));
         result_ = std::move(r);
-        if (!refining && result_->ok) emit computed(ms);
+        if (result_->ok && !known) emit computed(ms);
+        else emit computing(100);
     }
     if (!wanted_) {
         // Pas d'affinage après une erreur : il échouerait aussi
@@ -425,6 +454,7 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
     if (!plugin_) {
         int overlap = process_.overlap ? std::max(0, process_.overlap(params)) : 0;
         if (process_.split) overlap = (overlap >> level) + 2;
+        else if (level > 0) overlap = std::max(0, process_.reducedOverlap(1.0 / (1 << level), params));
         const auto grow = [](int v, int by) { return static_cast<int>(std::clamp<long>(static_cast<long>(v) + by, -(1L << 28), 1L << 28)); };
         // Par bandes quand le filtre ne lit pas trop loin : un grand calcul s'arrête vite et montre son avancement
         const int band = std::max(384, grow(overlap, 3 * overlap));
@@ -441,6 +471,8 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
                     img::FloatImage left = px;
                     process_.split(left, px, context.w, context.h, 1.0 / (1 << level), params);
                     storeIn(part, left, leftBits);
+                } else if (level > 0) {
+                    process_.reduced(px, context, {0, 0, source.width(), source.height()}, 1.0 / (1 << level), params);
                 } else {
                     process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
                 }
