@@ -147,6 +147,8 @@ public:
     img::CropFrame cropFrame() const;
     QRect cropRect() const;
     bool cropPending() const { return tools_->tool == Tool::Crop && cropEdited_; }
+    // Cadre abandonné ou appliqué : caché jusqu'au prochain appui, réglage ou changement de taille (PhotoCraft #27080)
+    bool cropHidden() const;
     int cropEnds() const { return cropEnds_; } // recadrages appliqués ou abandonnés (contexte de la barre des tâches)
     void refitCrop();          // les proportions ou L x H x Résolution ont changé
     void takeCropSelection();  // rend le cadre de la sélection modifiable en un pas
@@ -1611,6 +1613,7 @@ private:
     QPoint moved_;                       // déplacement déjà appliqué au calque (outil Déplacement)
 
     int cropEnds_ = 0;
+    QSize cropHiddenAt_; // la taille du document quand le cadre a été caché
     img::CropFrame crop_, cropStart_;    // cadre de recadrage (document) et son état au début du glissement
     bool cropStartEdited_ = false;
     QPointF cropPress_, cropTo_;         // appui et pointeur (document) ; ligne de redressement

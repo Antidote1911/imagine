@@ -1357,7 +1357,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     }
     paintEditBox(p);
     if (tools_->tool == Tool::Gradient) paintLiveGradient(p);
-    if (tools_->tool == Tool::Crop) paintCrop(p);
+    if (tools_->tool == Tool::Crop && !cropHidden()) paintCrop(p);
     if (tools_->tool == Tool::PerspectiveCrop) paintPerspective(p);
 
     if (drag_ == Drag::Quick && path_.size() > 0) {
@@ -2637,6 +2637,7 @@ void CanvasWidget::toolChanged()
     session_->setMaskTint(tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.overlay);
     if (tools_->tool != Tool::Crop) {
         cropOutside_.reset();
+        cropHiddenAt_ = {};
         cropEdited_ = false; // la fenêtre a déjà appliqué le cadre en cours
         cropSteps_ = {std::nullopt}, cropStep_ = 0;
         tools_->crop.straighten = false;
@@ -3649,6 +3650,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (tools_->tool == Tool::Crop) {
         cropPart_ = tools_->crop.straighten || (mods & Qt::ControlModifier) ? static_cast<int>(CropLine) : cropPartAt(pos);
+        cropHiddenAt_ = {}; // un clic seul remontre le cadre
+        update();
         cropStart_ = cropFrame();
         cropStartEdited_ = cropEdited_;
         cropStartShift_ = cropEdited_ && !tools_->crop.classic ? cropShift_ : QPointF();
@@ -6260,10 +6263,13 @@ img::CropFrame CanvasWidget::cropFrame() const
 
 QRect CanvasWidget::cropRect() const { return toQRect(cropFrame().rounded()); }
 
+bool CanvasWidget::cropHidden() const { return !cropEdited_ && cropHiddenAt_.isValid() && cropHiddenAt_ == session_->docRect().size(); }
+
 // Poignée sous le curseur (0 à 7), intérieur du cadre (déplacement ; un nouveau cadre tant qu'il n'a pas été touché) ou
 // extérieur (rotation).
 int CanvasWidget::cropPartAt(QPointF pos) const
 {
+    if (cropHidden()) return CropNew;
     const img::CropFrame f = cropFrame();
     for (const int i : {0, 2, 4, 6, 1, 3, 5, 7}) {
         const img::PointD c = f.corner(i);
@@ -6368,6 +6374,7 @@ void CanvasWidget::endCropDrag()
 
 void CanvasWidget::setCrop(std::optional<img::CropFrame> frame, QPointF shift)
 {
+    cropHiddenAt_ = {};
     cropSteps_.resize(cropStep_ + 1);
     cropShift_ = tools_->crop.classic ? QPointF() : shift;
     if (frame) cropSteps_.push_back(CropStep{*frame, cropShift_});
@@ -6409,6 +6416,7 @@ void CanvasWidget::takeCropSelection()
 void CanvasWidget::refitCrop()
 {
     if (tools_->tool != Tool::Crop) return;
+    cropHiddenAt_ = {};
     const img::Document& d = session_->doc();
     const bool sized = tools_->crop.target(d.resolution).has_value();
     // Le cadre de départ suit seul ; L x H x Résolution en fait un recadrage en attente
@@ -6422,6 +6430,7 @@ void CanvasWidget::refitCrop()
 
 void CanvasWidget::swapCrop()
 {
+    cropHiddenAt_ = {};
     const QSize size = session_->docRect().size();
     const img::CropFrame turned = cropFrame().swapped();
     tools_->crop.swap(size);
@@ -6434,6 +6443,7 @@ void CanvasWidget::swapCrop()
 void CanvasWidget::resetCrop()
 {
     tools_->crop.straighten = false;
+    cropHiddenAt_ = {};
     if (cropEdited_) setCrop(std::nullopt);
     else emit cropMoved();
     update();
@@ -6516,7 +6526,7 @@ void CanvasWidget::commitCrop()
         emit transformChanged();
         return;
     }
-    if (tools_->tool != Tool::Crop) return;
+    if (tools_->tool != Tool::Crop || cropHidden()) return;
     const img::CropFrame f = cropFrame();
     const img::Document& d = session_->doc();
     if (!cropEdited_ && !d.hasSelection()) {
@@ -6557,6 +6567,7 @@ void CanvasWidget::commitCrop()
     const bool boards = std::ranges::any_of(d.layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
     session_->cropFrame(f, o);
     QApplication::restoreOverrideCursor();
+    cropHiddenAt_ = session_->docRect().size();
     recorder::add({.kind = recorder::Kind::Crop, .v = {f.y0, f.x0, f.y1, f.x1, f.angle, double(int(o.deletePixels) + 2 * o.contentAware + 4 * boards)},
                    .text = o.target.isValid() ? QStringLiteral("%1;%2;%3").arg(o.target.width()).arg(o.target.height()).arg(o.resolution).toStdString() : std::string()});
     emit transformChanged();
@@ -6575,7 +6586,9 @@ void CanvasWidget::cancelCrop()
     }
     pquad_.reset();
     pclicks_.clear();
+    if (tools_->tool == Tool::Crop) cropHiddenAt_ = session_->docRect().size();
     emit transformChanged();
+    updateCursorShape();
     update();
 }
 

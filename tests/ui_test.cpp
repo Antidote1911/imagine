@@ -68719,6 +68719,67 @@ private slots:
         QCOMPARE(c->session()->doc().resolution, 100.13 * 2.54);
     }
 
+    // Échap ou Entrée cachent le cadre ; un clic le remontre autour du document, un glisser en trace un autre (PhotoCraft #27080)
+    void cropHiddenFrame()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (const bool classic : {true, false})
+            for (const Qt::Key end : {Qt::Key_Escape, Qt::Key_Return}) {
+                auto* c = w.newDocument(200, 100, true);
+                QTRY_VERIFY(c->width() > 400);
+                auto* s = c->session();
+                w.setTool(Tool::Brush);
+                w.setTool(Tool::Crop);
+                w.tools().crop.classic = classic;
+                w.command(QStringLiteral("view.actualPixels"))->trigger();
+                c->setFocus();
+                const auto drag = [&](QPointF a, QPointF b) {
+                    QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc(a).toPoint());
+                    for (const QPointF& p : {(a + b) / 2, b}) {
+                        const QPointF pos = c->fromDoc(p).toPoint();
+                        QMouseEvent move(QEvent::MouseMove, pos, c->mapToGlobal(pos), Qt::NoButton, Qt::LeftButton, {});
+                        QApplication::sendEvent(c, &move);
+                    }
+                    QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc(b).toPoint());
+                };
+                QVERIFY(!c->cropHidden()); // l'outil montre d'abord son cadre
+                const QImage shown = canvasView(c);
+                drag({20, 15}, {140, 85});
+                QVERIFY(c->cropPending());
+                QTest::keyClick(c, end);
+                const QSize size = end == Qt::Key_Return ? QSize(120, 70) : QSize(200, 100);
+                QCOMPARE(s->docRect().size(), size);
+                QVERIFY(c->cropHidden() && !c->cropPending());
+                const int steps = s->history().index();
+                QTest::keyClick(c, Qt::Key_Return); // rien à recadrer
+                QCOMPARE(s->history().index(), steps);
+                const QImage hidden = canvasView(c);
+                if (end == Qt::Key_Escape) QVERIFY(hidden != shown);
+                QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({20, 15}).toPoint());
+                QVERIFY(!c->cropHidden() && !c->cropPending());
+                QCOMPARE(c->cropRect(), QRect(QPoint(), size));
+                QVERIFY(canvasView(c) != hidden);
+                QCOMPARE(s->history().index(), steps);
+                drag({double(size.width()), size.height() / 2.}, {size.width() - 10., size.height() / 2.}); // ses poignées servent
+                QVERIFY(c->cropPending() && c->cropRect().width() < size.width() && c->cropRect().height() == size.height());
+                QTest::keyClick(c, Qt::Key_Escape);
+                QVERIFY(c->cropHidden());
+                drag({40, 24}, {80, 59});
+                QCOMPARE(c->cropRect(), QRect(40, 24, 40, 35));
+                c->cancelCrop();
+                c->refitCrop(); // une proportion choisie le remontre
+                QVERIFY(!c->cropHidden());
+                c->cancelCrop();
+                w.setTool(Tool::Brush);
+                w.setTool(Tool::Crop);
+                QVERIFY(!c->cropHidden());
+                w.tools().crop.classic = false;
+            }
+    }
+
     void cropArtboards()
     {
         const auto make = [](const std::vector<img::Rect>& bounds) {
