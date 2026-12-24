@@ -6594,7 +6594,9 @@ la 0.37.0.
       `type.setPathPlacement` seulement, comme dans PhotoCraft ; repères déplacés aux flèches. Export PDF en pixels, copie SVG à
       plat et Déformer le texte sans effet : PhotoCraft fait de même. Essais `testTextPaths`, `textOnPath`, `textOnPathLayout`,
       `cliTextPathPlacement`.
-- [ ] Texte sur un tracé : aucun PSD enregistré par Photoshop n’a été relu ; la touche Tab ne passe pas d’un repère à l’autre.
+- [x] Texte sur un tracé : Tab et Maj+Tab d'un repère à l'autre, série 239. Essai `textOnPath`. À vérifier dans PhotoCraft : à la
+      révision lisible de `craft-libs`, Tab y masque les panneaux.
+- [ ] Texte sur un tracé : aucun PSD enregistré par Photoshop n’a été relu.
 - [x] Polices variables. Axes gardés par plage, dans les styles de caractères et dans le fichier Imagine.
       Curseurs dans Caractère et Propriétés, à partir de Qt 6.9. Vérifications en série 169.
 - [ ] Polices variables. Les axes ne sont pas écrits dans les PSD (PhotoCraft non plus). Les paquets
@@ -6688,8 +6690,11 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Peindre sur le masque filtrant : les filtres se calculent une fois hors du fil de l'interface, puis seules les tuiles
       touchées sont mélangées, série 234. 24 Mpx : 740 à 802 ms → 14 à 18 ms au relâchement. Essais `testFilterMaskRender`,
       `lateFilterMask`.
-- [ ] Masque filtrant : l'image change au relâchement, pas pendant le trait ; un deuxième trait commencé avant la fin du calcul
-      des filtres l'attend.
+- [x] Masque filtrant : l'image suit le trait du Pinceau, du Crayon, de la Gomme, du Tampon de motif et de la Forme
+      d'historique tant que la mise à jour tient en 16 ms, série 239. À 24 Mpx et 1000 px : 0,8 ms en RVB 8 bits, 11 en 16 bits,
+      15 à 17 en CMJN. Essais `testFilterMaskRender`, `lateFilterMask`.
+- [ ] Masque filtrant : un trait commencé avant la fin du calcul des filtres l'attend, sans suivi de l'image ; avec les autres
+      outils, l'image change au relâchement.
 - [x] Grands pinceaux : tampons du Clonage, de la Forme d'historique et des retouches répartis sur les cœurs, et tous les
       pinceaux en 16 et 32 bits, série 222. À 1000 px sur 24 Mpx, 15 à 39 ms par position deviennent 1 à 5. Essai `testSharedDabs`.
 - [x] Correcteur : raccord au relâchement sur plusieurs cœurs, 9,4 s → 0,5 s pour un long trait de 1000 px, série 222. Essai
@@ -6826,9 +6831,12 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
         objet incorporé (#27007), essais `testSmartObjects`, `smartObjects` ;
       - Recadrage : calque actif seul rempli (#28485) ; couches : composite ciblée après un changement de mode (#29067) ; barre
         des tâches : sélection avant forme (#29026).
-- [ ] Déformation : « Réinitialiser l'outil » ne touche pas aux options des repères ; choisir Cylindre après avoir déplacé un autre
-      style aux flèches perd ce déplacement.
-- [ ] Dupliquer la couche vers un nouveau document (#29523) : destination absente d'Imagine.
+- [x] Déformation : « Réinitialiser l'outil » remet les options des repères ; changer de forme garde le déplacement des flèches,
+      série 239. Essais `warpTransform`, `photocraftTools`.
+- [x] Dupliquer la couche vers ce document, un document ouvert de même taille ou un nouveau, inversée ou non (#29523), série 239.
+      Essai `duplicateChannelTo`.
+- [ ] Dupliquer la couche : ni les couches de couleur, ni le masque temporaire ; une copie vers un autre document n'est pas
+      enregistrée dans les actions.
 - [x] Changements de PhotoCraft de `f1707fe6d3` à `ebc0248071`, outils et affichage, série 238 :
       - Contracter en octogone, bords adoucis gardés (#26969) ; aires qui se touchent par un coin : tracés séparés (#29322) ;
       - Forme d'historique artistique : départ près du blanc (#28459) ; Plume calligraphique en deux couleurs (#28809) ;
@@ -6840,7 +6848,7 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
         (#27905), Supprimer l'espace de travail (#28125) ;
       - Main et Zoom momentanés avec plusieurs documents, Ctrl et Alt avec la Main (#27038, #28534).
 - [ ] Repères commentés centrés sur le bord avec OpenGL (#25436) : portés, à voir sur un écran.
-- [ ] Gris des panneaux éclaircis dans PhotoCraft (`craft-libs` #11020) : à comparer avec le thème d'Imagine.
+- [x] Rangées d'onglets et gouttières plus claires, comme PhotoCraft (`craft-libs` #11020), série 239.
 - [x] Retour haptique de certaines souris (#25897) : écarté, Qt n'a pas d'équivalent.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 

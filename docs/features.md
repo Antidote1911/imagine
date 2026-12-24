@@ -698,6 +698,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Select › Load Selection…** can use the composite image’s brightness or an individual colour channel
   even with no layer selected. On a lone Background layer, save a channel or enter Quick Mask first.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
+- Channels panel › **Duplicate Channel…**: the name, the destination document (this one, an open document of the same size, or a
+  new grayscale one) and Invert.
 - Press Ctrl+Alt+2 to load the image’s luminosity as a selection or Ctrl+\ to target the active
   layer’s mask. You can assign keys to individual channel loads in **Edit › Keyboard Shortcuts**.
   If no pixel is more than 50% selected, Imagine warns you that the selection edges will be invisible.
@@ -1122,7 +1124,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   drag. OK waits until the full image is ready, then keeps it as is.
 - On a large document, a smart filter applied without a dialog, its eye and its opacity are computed without blocking the
   interface. The previous image stays on screen until the result is ready; a click or a key waits for it.
-- Painting on the filter mask does not run the filters again: only the painted part is updated when you release the button.
+- Painting on the filter mask does not run the filters again: the image follows the stroke. With a very large brush, it is
+  updated when you release the button.
 - **Filter › Other › Frequency Separation** splits the active layer into two layers grouped above it: **Low Frequency**
   (tone and color) and **High Frequency** (texture and detail, in Linear Light). Together they give the image back; the
   original stays untouched below. The preview shows both side by side: drag on the image to set the radius, or with the
@@ -1405,6 +1408,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Release Type from Path** in the context menu makes it straight again.
 - Click the start mark, the end mark or the text, then use the arrow keys to move it one unit along the path, or ten with
   Shift.
+- After you click a mark, Tab and Shift+Tab move between marks, and Esc releases it.
 - The `type.setPathPlacement` command of `imagine-cli` sets where the active text sits on its path: `start`, `end`, `flip`
   and `lowerHalf`. With `lowerHalf`, on a closed path, the lines after the first follow the opposite half, upright. A PSD
   does not keep this setting; Imagine warns when saving.

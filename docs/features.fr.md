@@ -762,6 +762,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de couleur, même si aucun calque n’est sélectionné. Avec un arrière-plan seul, la commande attend une couche
   enregistrée ou le mode Masque.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
+- Panneau Couches › **Dupliquer la couche…** : le nom, le document de destination (celui-ci, un document ouvert de même taille
+  ou un nouveau en niveaux de gris) et Inverser.
 - Appuyez sur Ctrl+Alt+2 pour récupérer la luminosité de l’image comme sélection ou sur Ctrl+\ pour
   cibler le masque de fusion du calque actif. Dans **Édition › Raccourcis clavier**, vous pouvez
   attribuer une touche à la récupération de chaque couche, ainsi qu’aux commandes des menus de panneau
@@ -1239,7 +1241,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   telle quelle.
 - Sur un grand document, un filtre dynamique appliqué sans boîte, son œil et son opacité se calculent sans bloquer
   l’interface. L’image d’avant reste affichée jusqu’au résultat ; un clic ou une touche attend la fin du calcul.
-- Peindre sur le masque filtrant ne relance pas les filtres : seule la partie peinte est mise à jour au relâchement.
+- Peindre sur le masque filtrant ne relance pas les filtres : l'image suit le trait. Avec une très grande forme, elle est mise à
+  jour au relâchement.
 - **Filtre › Divers › Séparation de fréquences** sépare le calque actif en deux calques groupés au-dessus de lui : **Basse
   fréquence** (tons et couleurs) et **Haute fréquence** (grain et détails, en Lumière linéaire). Ensemble, ils redonnent
   l’image ; l’original reste intact dessous. L’aperçu montre les deux côte à côte : glissez sur l’image pour régler le
@@ -1538,6 +1541,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   côté du tracé. **Libérer le texte du tracé**, au menu contextuel, le remet à plat.
 - Cliquez sur le repère de début ou de fin, ou sur le texte, puis utilisez les flèches : ils avancent d’une unité le long du
   tracé, de dix avec `Maj`.
+- Après un clic sur un repère, Tab et Maj+Tab passent d'un repère à l'autre, et Échap le lâche.
 - La commande `type.setPathPlacement` d’`imagine-cli` place le texte actif sur son tracé : `start`, `end`, `flip`
   et `lowerHalf`. Avec `lowerHalf`, sur un tracé fermé, les lignes après la première suivent la moitié opposée, à
   l’endroit. Un PSD ne garde pas ce réglage : Imagine le signale à l’enregistrement.
