@@ -14235,6 +14235,7 @@ private slots:
         QVERIFY(unchosen() && !canvas->pathSelection().empty());
         // La liste qui reçoit le clavier non plus
         s->newPath(QStringLiteral("Tracé 1"));
+        s->setActivePath(-1); // choisi, un tracé enregistré le resterait (savedPathStaysChosen)
         s->setActiveLayer(0);
         s->setActiveLayer(shape);
         rows->show();
@@ -14287,6 +14288,106 @@ private slots:
         QVERIFY(s->doc().activeOrNone() == shape && s->chosenPath() == Session::kLayerPath);
         w.tools().shape.newLayer = true;
         w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        s->setUnsaved(false);
+    }
+
+    // Un tracé enregistré choisi le reste quand un calque de forme devient actif ou se crée : les outils et les commandes le
+    // visent d'abord, la Sélection directe atteint quand même la forme, et un clic dessus avec la Sélection de tracé la prend
+    // (PhotoCraft selected_path, target_path, direct_select::active_paths, untarget_saved_path_off)
+    void savedPathStaysChosen()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        auto* rows = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(rows);
+        const auto square = [](double x, double y, double side) {
+            img::Subpath sp;
+            sp.closed = true;
+            sp.knots = {img::Knot::corner(x, y), img::Knot::corner(x + side, y), img::Knot::corner(x + side, y + side), img::Knot::corner(x, y + side)};
+            return sp;
+        };
+        const auto send = [&](QEvent::Type type, QPointF doc) {
+            const QPointF at = canvas->fromDoc(doc);
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const auto drag = [&](QPointF from, QPointF to) {
+            send(QEvent::MouseButtonPress, from);
+            send(QEvent::MouseMove, (from + to) / 2);
+            send(QEvent::MouseMove, to);
+            send(QEvent::MouseButtonRelease, to);
+        };
+        const int saved = s->newPath(QStringLiteral("Tracé 1"));
+        s->setActivePath(saved);
+        s->pathAt(saved)->subpaths = {square(20, 20, 60)};
+        s->pathEdited(QStringLiteral("essai"));
+        const auto chosen = [&] { return s->chosenPath() == saved && s->activePath() == saved && s->targetPath() == saved && s->toolPath() == saved && rows->list()->currentRow() == saved; };
+        // Une forme créée, puis quittée et reprise
+        s->newShapeLayer({{square(200, 100, 80)}}, {255, 0, 0, 255}, QStringLiteral("F"));
+        const int shape = s->doc().activeOrNone();
+        QVERIFY(chosen() && s->hasLayerPath());
+        s->setActiveLayer(0);
+        QVERIFY(chosen());
+        s->setActiveLayer(shape);
+        QVERIFY(chosen());
+        const auto shapeAt = [&] { return s->doc().layer(shape).vmask->path.subpaths[0].knots[0].anchor; };
+        const auto savedAt = [&] { return s->pathAt(saved)->subpaths[0].knots[0].anchor; };
+        // Sélection directe : un point du tracé choisi, puis un point de la forme, sans la choisir
+        w.setTool(Tool::DirectSelection);
+        drag({20, 20}, {30, 25});
+        QVERIFY(chosen() && std::abs(savedAt().x - 30) < 1 && shapeAt().x == 200);
+        drag({200, 100}, {210, 110});
+        QVERIFY(chosen() && s->editedPath() == Session::kLayerPath);
+        QVERIFY(std::abs(shapeAt().x - 210) < 1 && std::abs(shapeAt().y - 110) < 1 && std::abs(savedAt().x - 30) < 1);
+        // Le calque quitté, ses points choisis ne passent pas au tracé
+        QVERIFY(!canvas->pathSelection().empty());
+        s->setActiveLayer(0);
+        QVERIFY(chosen() && s->editedPath() == saved && canvas->pathSelection().empty());
+        s->setActiveLayer(shape);
+        // La Plume en mode Tracé dessine dans le tracé choisi
+        w.tools().penShape = false;
+        w.setTool(Tool::Pen);
+        for (const QPointF at : {QPointF(100, 200), QPointF(150, 200), QPointF(125, 240), QPointF(100, 200)}) {
+            send(QEvent::MouseButtonPress, at);
+            send(QEvent::MouseButtonRelease, at);
+        }
+        QVERIFY(chosen() && s->pathAt(saved)->subpaths.size() == 2 && s->doc().layer(shape).vmask->path.subpaths.size() == 1);
+        // En mode Forme, elle crée sa forme et la choisit
+        w.tools().penShape = true;
+        for (const QPointF at : {QPointF(300, 200), QPointF(350, 200), QPointF(325, 240), QPointF(300, 200)}) {
+            send(QEvent::MouseButtonPress, at);
+            send(QEvent::MouseButtonRelease, at);
+        }
+        QVERIFY(s->doc().activeOrNone() != shape && s->doc().activeLayer()->shape);
+        QCOMPARE(s->doc().activeLayer()->vmask->path.subpaths[0].knots.size(), size_t(3));
+        QVERIFY(s->chosenPath() == Session::kLayerPath && s->pathAt(saved)->subpaths.size() == 2);
+        w.tools().penShape = false;
+        // Sélection de tracé : hors des composants du tracé choisi, le clic prend la forme et abandonne le tracé
+        s->setActivePath(saved);
+        s->setActiveLayer(shape);
+        QVERIFY(chosen());
+        w.setTool(Tool::PathSelection);
+        send(QEvent::MouseButtonPress, {50, 50});
+        send(QEvent::MouseButtonRelease, {50, 50});
+        QVERIFY(chosen());
+        send(QEvent::MouseButtonPress, {250, 150});
+        send(QEvent::MouseButtonRelease, {250, 150});
+        QVERIFY(s->chosenPath() == -1 && s->activePath() == Session::kLayerPath && !canvas->pathSelection().empty());
+        // « Créer : Forme » d'après un tracé de travail placé avant lui : le tracé choisi garde sa ligne
+        s->setActivePath(-1);
+        const int work = s->drawingPath();
+        s->pathAt(work)->subpaths = {square(100, 20, 40)};
+        s->pathEdited(QStringLiteral("essai"));
+        s->setActivePath(saved);
+        const std::string name = s->paths()[static_cast<size_t>(s->activePath())].name;
+        QVERIFY(s->shapeFromPath(work, {255, 0, 0, 255}, {}) >= 0);
+        QVERIFY(s->activePath() >= 0 && s->paths()[static_cast<size_t>(s->activePath())].name == name);
         s->setUnsaved(false);
     }
 
@@ -14774,6 +14875,7 @@ private slots:
         const int index = s->newPath(QStringLiteral("Contour"));
         *s->pathAt(index) = img::rectShape(20, 20, 60, 40);
         s->pathEdited(QStringLiteral("Tracé"));
+        s->setActivePath(-1); // choisi, il le resterait devant la forme (savedPathStaysChosen)
         s->newShapeLayer(img::rectShape(70, 40, 50, 20), {255, 0, 0, 255}, QStringLiteral("Forme"));
         PathsPanel panel;
         panel.setSession(s);

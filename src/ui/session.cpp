@@ -1169,11 +1169,12 @@ void Session::syncLayerPath()
 {
     // Un calque de forme actif montre sa forme aux outils, sans la choisir dans le panneau Tracés (PhotoCraft)
     const img::Layer* l = doc_.activeLayer();
+    // Un tracé enregistré choisi le reste
     const int before = doc_.activePath;
-    if (l && l->shape) aimLayerPath();
+    if (l && l->shape) showShapePath();
     else if (doc_.activePath == kLayerPath) doc_.activePath = -1;
-    if (doc_.activePath == before) return;
-    editsWork_.reset();
+    if (doc_.activePath == before && !editsLayer_) return;
+    editPath(-1);
     emit pathsChanged();
 }
 
@@ -3759,13 +3760,20 @@ int Session::chosenPath() const
 void Session::aimLayerPath()
 {
     if (doc_.activePath != kLayerPath) layerPathChosen_ = false;
+    editsLayer_ = false;
     doc_.activePath = kLayerPath;
+}
+
+void Session::showShapePath()
+{
+    if (doc_.activePath < 0 || doc_.paths[static_cast<size_t>(doc_.activePath)].work) aimLayerPath();
 }
 
 void Session::setActivePath(int index)
 {
     if (index == kLayerPath && !hasLayerPath()) return;
     if (index < kLayerPath || index >= static_cast<int>(doc_.paths.size())) return;
+    editsLayer_ = false;
     if (index != doc_.activePath || !drawsWork_) editsWork_.reset(); // la Plume garde celui qu'elle dessine
     const bool chosen = std::exchange(layerPathChosen_, index == kLayerPath);
     if (index == doc_.activePath && chosen == layerPathChosen_) return;
@@ -3797,6 +3805,7 @@ int Session::toolPath() const
 
 int Session::editedPath() const
 {
+    if (editsLayer_) return hasLayerPath() ? kLayerPath : doc_.activePath;
     const int work = editsWork_ == doc_.activePath ? shownWorkPath(true) : -1;
     return work >= 0 ? work : doc_.activePath;
 }
@@ -3804,6 +3813,7 @@ int Session::editedPath() const
 void Session::editPath(int index, bool draws)
 {
     drawsWork_ = draws;
+    editsLayer_ = index == kLayerPath && doc_.activePath >= 0 && hasLayerPath();
     if (index >= 0 && index == shownWorkPath(true)) editsWork_ = doc_.activePath;
     else editsWork_.reset();
 }
@@ -3812,6 +3822,7 @@ void Session::forgetPath()
 {
     if (chosenPath() == kLayerPath) return;
     doc_.activePath = -1;
+    editsLayer_ = false;
     editsWork_.reset();
     hiddenWork_.reset();
     for (const auto& p : doc_.paths)
@@ -3831,6 +3842,7 @@ img::Path* Session::pathAt(int index)
 
 int Session::drawingPath(bool shape)
 {
+    editsLayer_ = false;
     editsWork_.reset(); // le tracé choisi, même quand les outils modifiaient celui de travail
     if (doc_.activePath >= 0 || ((shape ? doc_.activePath : chosenPath()) == kLayerPath && hasLayerPath())) return doc_.activePath;
     // Un nouveau tracé de travail remplace l'ancien, comme dans Photoshop
@@ -4123,6 +4135,7 @@ img::Path Session::pathForPainting(int index, const std::vector<int>& subs)
 int Session::pasteComponents(const std::vector<img::Subpath>& subs)
 {
     if (subs.empty()) return -1;
+    editsLayer_ = false;
     editsWork_.reset(); // le tracé choisi d'abord
     if (doc_.activePath == kLayerPath && hasLayerPath()) {
         if (!doc_.shown(doc_.active()) || (doc_.activeLayer()->locks & (img::LockPixels | img::LockAll))) return -1;
@@ -4246,7 +4259,7 @@ bool Session::convertTextsToShapes(const std::vector<int>& layers)
         l.fill = std::make_shared<const img::FillContent>(f);
         l.vmask = img::VectorMask{std::move(outline)};
         l.shape = true;
-        if (i == doc_.activeOrNone()) aimLayerPath();
+        if (i == doc_.activeOrNone()) showShapePath();
         any = true;
     }
     if (!any) return false;
@@ -8085,7 +8098,11 @@ int Session::shapeFromPath(int index, const img::ToolColor& color, std::optional
     if (index < 0 || index >= static_cast<int>(doc_.paths.size())) return -1;
     const img::Path path = doc_.paths[static_cast<size_t>(index)].path;
     if (std::none_of(path.subpaths.begin(), path.subpaths.end(), [](const img::Subpath& sp) { return sp.knots.size() >= 2; })) return -1;
-    if (doc_.paths[static_cast<size_t>(index)].work) doc_.paths.erase(doc_.paths.begin() + index);
+    if (doc_.paths[static_cast<size_t>(index)].work) {
+        doc_.paths.erase(doc_.paths.begin() + index);
+        if (doc_.activePath == index) doc_.activePath = -1;
+        else if (doc_.activePath > index) --doc_.activePath;
+    }
     return newShapeLayer(path, color, tr("Forme"), std::move(stroke), tr("Créer une forme à partir du tracé"), true, {}, alignEdges, fill);
 }
 
@@ -8113,7 +8130,7 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
     if (stroke) stroke->color = docColor(stroke->color);
     l.stroke = std::move(stroke);
     editingMask_ = false;
-    aimLayerPath();
+    showShapePath();
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
@@ -8129,7 +8146,7 @@ bool Session::addToShapeLayer(const img::Path& shape, img::PathOp op, const QStr
         if (s.op != img::PathOp::Join) s.op = op; // un contour joint suit son composant
         l->vmask->path.subpaths.push_back(std::move(s));
     }
-    aimLayerPath();
+    showShapePath();
     emit pixelsChanged(docRect());
     emit layersChanged();
     emit pathsChanged();
@@ -8258,7 +8275,7 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
             path = img::bakePath(path);
         }
     }
-    aimLayerPath();
+    showShapePath();
     emit pixelsChanged(docRect());
     emit layersChanged();
     emit pathsChanged();

@@ -329,6 +329,8 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (!freeform_.empty() && (session_->activePath() != freeformTarget_ || (p && *p != pathStart_))) cancelFreeform();
         if (drag_ != Drag::PathEdit) {
             if (anchorsHidden_ != session_->activePath()) anchorsHidden_ = -1;
+            // Les points choisis sur la forme d'un calque ne passent pas au tracé enregistré qu'on retrouve en le quittant
+            if (std::exchange(pathSelOf_, session_->editedPath()) == Session::kLayerPath && session_->editedPath() >= 0) pathSel_.clear();
             if (!p || penSub_ >= static_cast<int>(p->subpaths.size()) || (penSub_ >= 0 && p->subpaths[static_cast<size_t>(penSub_)].closed)) penSub_ = -1;
             std::erase_if(pathSel_, [&](const std::pair<int, int>& k) {
                 return !p || k.first >= static_cast<int>(p->subpaths.size()) || k.second >= static_cast<int>(p->subpaths[static_cast<size_t>(k.first)].knots.size());
@@ -9115,7 +9117,8 @@ img::Path* CanvasWidget::currentPath() const
     return session_->pathAt(session_->editedPath());
 }
 
-// Le tracé que l'appui modifie : le tracé choisi, ou le tracé de travail montré sans l'être, et qui ne le devient pas. La
+// Le tracé que l'appui modifie : le tracé choisi, ou le tracé de travail montré sans l'être, et qui ne le devient pas (de même la
+// forme du calque actif derrière un tracé enregistré choisi, sauf pour la Sélection de tracé). La
 // Sélection de tracé ne le vise que si rien d'autre ne l'est ; la Sélection directe et les outils de point, dès que leur appui
 // manque le tracé choisi ; la Plume, pour en changer les points (PhotoCraft target_path, direct_select::candidates). Un bout
 // repris par la Plume ne le choisit qu'à la fin du dessin. Un appui dans le vide garde le tracé modifié.
@@ -9134,13 +9137,20 @@ void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModi
     if (only) {
         if (!p) return back();
         if (componentAt(*p, false, pos).part < 0) return;
-    } else {
-        if (aimed)
-            if (const int part = pathHit(pos, true).part; part == 1 || part == 2) return; // une tangente de ses points choisis
-        if (own && (aimed ? pathHit(*own, pos, false) : pathHit(pos, true)).part >= 0) return back();
-        if (!p) return;
+        if (!aimed) pathSel_.clear();
+        session_->editPath(work);
+        return;
+    }
+    if (aimed)
+        if (const int part = pathHit(pos, true).part; part == 1 || part == 2) return; // une tangente de ses points choisis
+    if (own && (aimed ? pathHit(*own, pos, false) : pathHit(pos, true)).part >= 0) return back();
+    // Un tracé enregistré choisi : la forme du calque actif vient après lui, avant le tracé de travail
+    const img::Layer* l = session_->doc().activeLayer();
+    for (const int index : {active >= 0 && l && l->shape ? Session::kLayerPath : -1, work}) {
+        p = session_->pathAt(index);
+        if (!p) continue;
         const PathGrab g = pathHit(*p, pos, false);
-        if (g.part < 0) return;
+        if (g.part < 0) continue;
         if (!direct && (tool == Tool::Pen || tool == Tool::FreeformPen)) {
             const img::Subpath& s = p->subpaths[static_cast<size_t>(g.sub)];
             const bool end = g.part == 0 && !s.closed && (g.knot == 0 || g.knot + 1 == static_cast<int>(s.knots.size()));
@@ -9148,22 +9158,24 @@ void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModi
                 // La Plume ne reprend un bout que du tracé choisi, ou de celui de travail si rien ne l'est ; la Plume libre, que
                 // du tracé de travail choisi (PhotoCraft resume_target, work_path_ends)
                 if (session_->chosenPath() != -1) return back();
-                if (tool == Tool::Pen && end && !tools_->penShape) session_->editPath(work);
+                if (tool == Tool::Pen && end && !tools_->penShape) session_->editPath(index);
                 return;
             }
         }
+        if (session_->editedPath() != index) pathSel_.clear();
+        session_->editPath(index);
+        return;
     }
-    if (!aimed) pathSel_.clear();
-    session_->editPath(work);
 }
 
-// Rectangle de la Sélection directe : les points du premier tracé qui en a dedans, le tracé choisi puis celui de travail
-// (PhotoCraft marquee_selection)
+// Rectangle de la Sélection directe : les points du premier tracé qui en a dedans, le tracé choisi, la forme active, puis
+// celui de travail (PhotoCraft marquee_selection)
 void CanvasWidget::aimMarquee(const QRectF& box)
 {
     session_->editPath(pathMarqueeTarget_);
     pathSel_ = pathMarqueeBase_;
-    for (const int index : {session_->activePath(), session_->shownWorkPath(true)}) {
+    const img::Layer* l = session_->doc().activeLayer();
+    for (const int index : {session_->activePath(), session_->activePath() >= 0 && l && l->shape ? Session::kLayerPath : -1, session_->shownWorkPath(true)}) {
         const img::Path* p = session_->pathAt(index);
         std::set<std::pair<int, int>> inside;
         for (int si = 0; p && si < static_cast<int>(p->subpaths.size()); ++si) {
@@ -10011,6 +10023,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         seed.subpaths.push_back(std::move(s));
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
         session_->newShapeLayer(seed, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false, {}, tools_->shape.alignEdges, ToolState::shapeFill(tools_->shape));
+        session_->aimLayerPath(); // la Plume dessine dedans, même si un tracé enregistré était choisi
         p = session_->pathAt(Session::kLayerPath);
         pathStart_ = img::Path{};
         penStart(0, 0);

@@ -709,6 +709,8 @@ public:
     void syncLayerPath();          // tracé des outils d'après le calque actif (sa forme si c'est un calque de forme)
     // La forme du calque actif, pour les outils, sans la choisir dans le panneau Tracés si elle ne l'est pas déjà
     void aimLayerPath();
+    // La même chose, sauf qu'un tracé enregistré choisi le reste : les outils le visent d'abord (PhotoCraft target_path)
+    void showShapePath();
     // Outils de forme. Mode Forme : un nouveau calque de forme « baseName n » rempli de color, ou la forme ajoutée
     // au calque de forme actif avec son opération ; mode Pixels : la forme remplie sur le calque actif.
     // commitNow faux : pas d'état d'historique (la Plume en mode Forme l'inscrit au lâcher)
@@ -1423,6 +1425,7 @@ private:
     img::Document doc_;
     std::optional<img::Path> hiddenWork_; // tracé de travail caché, tel qu'il était
     std::optional<int> editsWork_;        // les outils modifient le tracé de travail, tant que ce tracé-ci reste choisi
+    bool editsLayer_ = false;             // de même pour la forme du calque actif, un tracé enregistré restant choisi
     bool drawsWork_ = false;              // la Plume est en train de le dessiner
     bool layerPathChosen_ = false;        // la forme du calque actif est choisie dans le panneau Tracés, pas seulement montrée
     struct {
