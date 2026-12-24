@@ -1167,10 +1167,10 @@ void Session::setActiveLayer(int i, bool reveal)
 
 void Session::syncLayerPath()
 {
-    // Comme dans Photoshop, un calque de forme actif montre sa forme comme tracé choisi
+    // Un calque de forme actif montre sa forme aux outils, sans la choisir dans le panneau Tracés (PhotoCraft)
     const img::Layer* l = doc_.activeLayer();
     const int before = doc_.activePath;
-    if (l && l->shape) doc_.activePath = kLayerPath;
+    if (l && l->shape) aimLayerPath();
     else if (doc_.activePath == kLayerPath) doc_.activePath = -1;
     if (doc_.activePath == before) return;
     editsWork_.reset();
@@ -3750,12 +3750,25 @@ QString Session::layerPathName() const
     return QString::fromStdString(l->name) + (l->shape ? tr(" Tracé de forme") : tr(" Masque vectoriel"));
 }
 
+int Session::chosenPath() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return doc_.activePath == kLayerPath && !layerPathChosen_ && l && l->shape ? -1 : doc_.activePath;
+}
+
+void Session::aimLayerPath()
+{
+    if (doc_.activePath != kLayerPath) layerPathChosen_ = false;
+    doc_.activePath = kLayerPath;
+}
+
 void Session::setActivePath(int index)
 {
     if (index == kLayerPath && !hasLayerPath()) return;
     if (index < kLayerPath || index >= static_cast<int>(doc_.paths.size())) return;
     if (index != doc_.activePath || !drawsWork_) editsWork_.reset(); // la Plume garde celui qu'elle dessine
-    if (index == doc_.activePath) return;
+    const bool chosen = std::exchange(layerPathChosen_, index == kLayerPath);
+    if (index == doc_.activePath && chosen == layerPathChosen_) return;
     doc_.activePath = index;
     if (index >= 0 && doc_.paths[static_cast<size_t>(index)].work) hiddenWork_.reset();
     emit pathsChanged();
@@ -3771,7 +3784,7 @@ int Session::shownWorkPath(bool evenHidden) const
 
 int Session::targetPath() const
 {
-    if (doc_.activePath != -1) return doc_.activePath;
+    if (const int chosen = chosenPath(); chosen != -1) return chosen;
     const int work = shownWorkPath();
     return work < 0 && hasLayerPath() ? kLayerPath : work;
 }
@@ -3797,8 +3810,8 @@ void Session::editPath(int index, bool draws)
 
 void Session::forgetPath()
 {
-    if (doc_.activePath == kLayerPath) return;
-    doc_.activePath = -1;
+    if (chosenPath() == kLayerPath) return;
+    if (doc_.activePath != kLayerPath) doc_.activePath = -1; // la forme montrée le reste
     editsWork_.reset();
     hiddenWork_.reset();
     for (const auto& p : doc_.paths)
@@ -3815,10 +3828,10 @@ img::Path* Session::pathAt(int index)
     return index >= 0 && index < static_cast<int>(doc_.paths.size()) ? &doc_.paths[static_cast<size_t>(index)].path : nullptr;
 }
 
-int Session::drawingPath()
+int Session::drawingPath(bool shape)
 {
     editsWork_.reset(); // le tracé choisi, même quand les outils modifiaient celui de travail
-    if (doc_.activePath >= 0 || (doc_.activePath == kLayerPath && hasLayerPath())) return doc_.activePath;
+    if (doc_.activePath >= 0 || ((shape ? doc_.activePath : chosenPath()) == kLayerPath && hasLayerPath())) return doc_.activePath;
     // Un nouveau tracé de travail remplace l'ancien, comme dans Photoshop
     for (size_t i = 0; i < doc_.paths.size(); ++i)
         if (doc_.paths[i].work) {
@@ -3841,7 +3854,7 @@ void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
     }
     emit pathsChanged();
     if (!commitNow) return;
-    if (recorded) recorder::path(doc_, label, editedPath(), drawsWork_);
+    if (recorded) recorder::path(doc_, label, editedPath(), chosenPath(), drawsWork_);
     commit(label);
 }
 
@@ -4232,7 +4245,7 @@ bool Session::convertTextsToShapes(const std::vector<int>& layers)
         l.fill = std::make_shared<const img::FillContent>(f);
         l.vmask = img::VectorMask{std::move(outline)};
         l.shape = true;
-        if (i == doc_.activeOrNone()) doc_.activePath = kLayerPath;
+        if (i == doc_.activeOrNone()) aimLayerPath();
         any = true;
     }
     if (!any) return false;
@@ -7692,7 +7705,7 @@ bool Session::addVectorMask(int kind)
     editingMask_ = false;
     vectorMaskTarget_ = l->uid;
     contentsShown_ = 0;
-    if (kind == 2) doc_.activePath = kLayerPath;
+    if (kind == 2) doc_.activePath = kLayerPath, layerPathChosen_ = true;
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
@@ -7839,7 +7852,7 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
         // Le tracé choisi devient le masque vectoriel, sans masque de fusion ; la sélection reste. Le tracé du calque est alors le
         // tracé choisi : le remplissage suivant n'est pas masqué par le même (PhotoCraft #1419)
         l.vmask = img::VectorMask{*pathAt(doc_.activePath)};
-        doc_.activePath = kLayerPath;
+        doc_.activePath = kLayerPath, layerPathChosen_ = true;
     } else if (doc_.hasSelection()) {
         // Comme dans Photoshop : la sélection devient le masque et elle est retirée
         l.mask = img::maskFromSelection(doc_.selection(), true);
@@ -8099,7 +8112,7 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
     if (stroke) stroke->color = docColor(stroke->color);
     l.stroke = std::move(stroke);
     editingMask_ = false;
-    doc_.activePath = kLayerPath;
+    aimLayerPath();
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
@@ -8115,7 +8128,7 @@ bool Session::addToShapeLayer(const img::Path& shape, img::PathOp op, const QStr
         if (s.op != img::PathOp::Join) s.op = op; // un contour joint suit son composant
         l->vmask->path.subpaths.push_back(std::move(s));
     }
-    doc_.activePath = kLayerPath;
+    aimLayerPath();
     emit pixelsChanged(docRect());
     emit layersChanged();
     emit pathsChanged();
@@ -8182,6 +8195,21 @@ bool Session::canCombineShapes(bool merge) const
     return chosen.size() > 1 && std::ranges::all_of(chosen, [&](int i) { return shape(doc_.layer(i)); });
 }
 
+void Session::mergeVectorMask(const QString& label)
+{
+    if (isTransforming() || !editingVectorMask()) return;
+    img::Layer& l = *doc_.activeLayer();
+    if (l.vmask->path.components().size() < 2 || (l.allLocks() & (img::LockPixels | img::LockAll)) || !doc_.shown(doc_.active())) return;
+    // Des composants qui s'annulent ne couvrent rien, mais un masque vide montre tout : il s'inverse alors
+    l.vmask->path = img::bakePath(l.vmask->path);
+    if (l.vmask->path.empty()) l.vmask->inverted = !l.vmask->inverted;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    emit pathsChanged();
+    recorder::path(doc_, label, kLayerPath, chosenPath());
+    commit(label);
+}
+
 bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
 {
     if (isTransforming()) return false;
@@ -8229,7 +8257,7 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
             path = img::bakePath(path);
         }
     }
-    doc_.activePath = kLayerPath;
+    aimLayerPath();
     emit pixelsChanged(docRect());
     emit layersChanged();
     emit pathsChanged();

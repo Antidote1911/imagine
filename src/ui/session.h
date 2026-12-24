@@ -699,11 +699,16 @@ public:
     // Panneau Tracés et outils Plume. Le tracé choisi n'entre pas dans l'historique ; les modifications, si.
     const std::vector<img::NamedPath>& paths() const { return doc_.paths; }
     int activePath() const { return doc_.activePath; }
+    // Celui qui est choisi dans le panneau Tracés : comme activePath(), sauf que la forme d'un calque de forme devenu actif se
+    // montre et se modifie sans y être choisie, −1 alors (PhotoCraft selected_path)
+    int chosenPath() const;
     // Tracé du calque actif (masque vectoriel, forme d'un calque de forme), comme dernière ligne du panneau Tracés
     static constexpr int kLayerPath = -2;
     bool hasLayerPath() const;
     QString layerPathName() const; // « Rectangle 1 Tracé de forme », « Calque 1 Masque vectoriel »
-    void syncLayerPath();          // tracé choisi d'après le calque actif (sa forme si c'est un calque de forme)
+    void syncLayerPath();          // tracé des outils d'après le calque actif (sa forme si c'est un calque de forme)
+    // La forme du calque actif, pour les outils, sans la choisir dans le panneau Tracés si elle ne l'est pas déjà
+    void aimLayerPath();
     // Outils de forme. Mode Forme : un nouveau calque de forme « baseName n » rempli de color, ou la forme ajoutée
     // au calque de forme actif avec son opération ; mode Pixels : la forme remplie sur le calque actif.
     // commitNow faux : pas d'état d'historique (la Plume en mode Forme l'inscrit au lâcher)
@@ -800,7 +805,7 @@ public:
     // sauf caché par forgetPath() : jusqu'à ce qu'il soit choisi ou modifié. −1 si aucun, caché ou déjà choisi.
     int shownWorkPath(bool evenHidden = false) const;
     // Le tracé que visent les commandes : celui choisi, sinon le tracé de travail montré, sinon celui du calque actif
-    // (PhotoCraft active_path_name). Un calque de forme qui devient actif choisit le sien (syncLayerPath)
+    // (PhotoCraft active_path_name)
     int targetPath() const;
     // Celui que visent la Sélection de tracé, Suppr et Ctrl+T : la forme du calque actif passe devant le tracé de travail non
     // choisi (PhotoCraft target_path)
@@ -813,8 +818,11 @@ public:
     // Entrée, ou une sélection faite du tracé : plus aucun tracé choisi, et le tracé de travail reste dans le panneau sans
     // être montré. Le tracé du calque, lui, reste choisi.
     void forgetPath();
-    // Tracé où la Plume dessine : le tracé choisi, sinon un nouveau tracé de travail (qui remplace l'ancien)
-    int drawingPath();
+    // Fusionner les composants du masque vectoriel visé, sans changer le tracé choisi ni ce que le masque montre
+    void mergeVectorMask(const QString& label);
+    // Tracé où la Plume dessine : le tracé choisi, sinon un nouveau tracé de travail (qui remplace l'ancien). shape : en mode
+    // Forme, celui du calque de forme actif, même non choisi
+    int drawingPath(bool shape = false);
     img::Path* pathAt(int index);
     // Après une modification d'un tracé : un état d'historique (commitNow faux : pendant un glissement)
     void pathEdited(const QString& label, bool commitNow = true, bool recorded = true);
@@ -1401,6 +1409,7 @@ private:
     std::optional<img::Path> hiddenWork_; // tracé de travail caché, tel qu'il était
     std::optional<int> editsWork_;        // les outils modifient le tracé de travail, tant que ce tracé-ci reste choisi
     bool drawsWork_ = false;              // la Plume est en train de le dessiner
+    bool layerPathChosen_ = false;        // la forme du calque actif est choisie dans le panneau Tracés, pas seulement montrée
     struct {
         uint64_t layer = 0;
         size_t count = 0;

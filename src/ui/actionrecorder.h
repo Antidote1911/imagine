@@ -46,7 +46,7 @@ void gradient(const img::FillContent& before, const img::FillContent& after, img
 Op pathChoice(const img::Document& doc, int index);
 // Le tracé index du document, tel qu'une retouche l'a laissé ; la commande de menu en cours s'enregistre comme cette étape.
 // draws : la Plume le dessine, il sera choisi
-void path(const img::Document& doc, const QString& label, int index, bool draws = false);
+void path(const img::Document& doc, const QString& label, int index, int chosen, bool draws = false);
 // Ce qui a changé dans l'aspect d'un calque : style, opacité, fond, mode et options de fusion avancées
 std::vector<Op> look(const img::Layer& before, const img::Layer& after);
 

@@ -8989,7 +8989,7 @@ void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModi
             if (tool != Tool::Pen || end || (!tools_->autoAddDelete && !(mods & Qt::AltModifier))) {
                 // La Plume ne reprend un bout que du tracé choisi, ou de celui de travail si rien ne l'est ; la Plume libre, que
                 // du tracé de travail choisi (PhotoCraft resume_target, work_path_ends)
-                if (active != -1) return back();
+                if (session_->chosenPath() != -1) return back();
                 if (tool == Tool::Pen && end && !tools_->penShape) session_->editPath(work);
                 return;
             }
@@ -9088,6 +9088,7 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
         anchorsHidden_ = -1;
         if (enter) session_->forgetPath();
         else session_->setActivePath(-1);
+        session_->syncLayerPath(); // la forme du calque actif se montre toujours
         update();
     };
     if (penSub_ >= 0) {
@@ -9334,7 +9335,7 @@ bool CanvasWidget::penStartsShapeLayer()
     const img::Layer* l = session_->doc().activeLayer();
     const bool intoShape = l && l->shape && l->vmask && !tools_->shape.newLayer;
     if (intoShape) {
-        session_->setActivePath(Session::kLayerPath);
+        session_->aimLayerPath();
         return false;
     }
     return true;
@@ -9573,7 +9574,8 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             (!pathLent_ || componentAt(session_->doc().layer(hit).vmask->path, true, pos).part >= 0)) {
             pathSel_.clear();
             if (hit != session_->doc().activeOrNone()) session_->setActiveLayer(hit);
-            session_->setActivePath(Session::kLayerPath);
+            session_->setActivePath(-1);
+            session_->aimLayerPath();
             p = currentPath();
             if (p) pathStart_ = *p;
         }
@@ -9704,7 +9706,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     if (tool == Tool::CurvaturePen && penSub_ < 0 && !leftSel && pathSel_.size() == 1) {
         const auto [si, ki] = *pathSel_.begin();
         // Un bout du tracé de travail, un autre tracé choisi : l'appui en commence un nouveau dans celui-ci (PhotoCraft carry_on)
-        const bool own = session_->activePath() == -1 || session_->editedPath() == session_->activePath();
+        const bool own = session_->chosenPath() == -1 || session_->editedPath() == session_->activePath();
         const img::Path* open = own ? penResumable() : nullptr;
         if (open && si < static_cast<int>(open->subpaths.size()) && !open->subpaths[static_cast<size_t>(si)].closed &&
             (ki == 0 || ki + 1 == static_cast<int>(open->subpaths[static_cast<size_t>(si)].knots.size())))
@@ -9857,8 +9859,8 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         pathGrab_ = {0, 0, curvature ? 0 : 2};
         pathLabel_ = tr("Nouveau calque de forme");
     } else {
-        const bool fresh = !session_->pathAt(session_->activePath());
-        const int index = session_->drawingPath();
+        const bool fresh = !session_->pathAt(tools_->penShape ? session_->activePath() : session_->chosenPath());
+        const int index = session_->drawingPath(tools_->penShape);
         if (fresh) { // un nouveau tracé de travail ne sera choisi qu'à la fin du dessin (PhotoCraft start_live_path)
             session_->setActivePath(-1);
             session_->editPath(index, true);
@@ -10178,13 +10180,15 @@ void CanvasWidget::commitFreeform(img::Subpath s)
         shape.subpaths.push_back(std::move(s));
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
         session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges, ToolState::shapeFill(tools_->shape));
+        session_->setActivePath(Session::kLayerPath); // dessinée par une plume, elle est choisie (PhotoCraft commit_path_named)
     } else if (!s.knots.empty()) {
-        const bool fresh = !session_->pathAt(session_->activePath());
-        img::Path* p = session_->pathAt(session_->drawingPath());
+        const bool fresh = !session_->pathAt(tools_->penShape ? session_->activePath() : session_->chosenPath());
+        img::Path* p = session_->pathAt(session_->drawingPath(tools_->penShape));
         s.op = tools_->pathOp;
         p->subpaths.push_back(std::move(s));
         session_->pathEdited(fresh ? tr("Nouveau tracé de travail") : tr("Plume libre"));
         freeformAt_ = session_->history().index();
+        if (tools_->penShape) session_->setActivePath(Session::kLayerPath);
     }
 }
 
@@ -10444,7 +10448,7 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         break;
     }
     case ToolState::ShapeMode::Path: {
-        const bool fresh = !session_->pathAt(session_->activePath());
+        const bool fresh = !session_->pathAt(session_->chosenPath());
         img::Path* p = session_->pathAt(session_->drawingPath());
         // La forme s'ajoute en un seul composant ; à défaut son premier contour prend l'opération, les autres gardent la leur
         // (PhotoCraft)

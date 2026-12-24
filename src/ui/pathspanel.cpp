@@ -103,9 +103,16 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     root->addWidget(list_, 1);
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
         if (rebuilding_ || !session_) return;
-        const int i = indexOfRow(row), before = session_->activePath();
+        if (row >= 0 && !list_->item(row)->isSelected()) {
+            // Qt rend courante la première ligne d'une liste qui reçoit le clavier sans en avoir une : ce n'est pas un choix
+            rebuilding_ = true;
+            list_->selectionModel()->clearCurrentIndex();
+            rebuilding_ = false;
+            return;
+        }
+        const int i = indexOfRow(row), before = session_->chosenPath();
         session_->setActivePath(i);
-        if (session_->activePath() != before) recordActive();
+        if (session_->chosenPath() != before) recordActive();
     });
     connect(list_, &QListWidget::itemDoubleClicked, this, [this] { emit actionRequested(Action::Rename, true); });
     connect(list_, &QListWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
@@ -215,7 +222,7 @@ void PathsPanel::rebuild()
             if (session_->isSymmetryPath(Session::kLayerPath)) markSymmetry(item);
             item->setSizeHint({0, height});
         }
-        const int active = session_->activePath();
+        const int active = session_->chosenPath();
         list_->setCurrentRow(active == Session::kLayerPath ? (session_->hasLayerPath() ? static_cast<int>(paths.size()) : -1) : active);
         if (!session_->pathAt(active)) list_->clearSelection();
     }
@@ -229,13 +236,13 @@ void PathsPanel::recordPath(int index) const
     recorder::add(recorder::pathChoice(session_->doc(), index));
 }
 
-void PathsPanel::recordActive() const { recordPath(session_->activePath()); }
+void PathsPanel::recordActive() const { recordPath(session_->chosenPath()); }
 
 void PathsPanel::updateButtons()
 {
-    const bool has = session_ && session_->pathAt(session_->activePath());
+    const bool has = session_ && session_->pathAt(session_->chosenPath());
     for (QToolButton* b : {fill_, stroke_, selection_, remove_}) b->setEnabled(has);
-    if (has && session_->activePath() == Session::kLayerPath && session_->doc().activeLayer()->shape) remove_->setEnabled(false);
+    if (has && session_->chosenPath() == Session::kLayerPath && session_->doc().activeLayer()->shape) remove_->setEnabled(false);
     workPath_->setEnabled(session_ && session_->doc().hasSelection());
     add_->setEnabled(session_ != nullptr);
     mask_->setEnabled(false); // pas encore fait : les masques vectoriels
@@ -248,8 +255,9 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
         QListWidgetItem* item = list_->itemAt(e->position().toPoint());
         // Un clic dans le vide : plus aucun tracé choisi
         if (!item) {
-            const bool had = session_->activePath() != -1;
+            const bool had = session_->chosenPath() != -1;
             session_->setActivePath(-1);
+            session_->syncLayerPath(); // la forme du calque actif se montre toujours
             if (had) recordActive();
             return true;
         }
@@ -257,7 +265,7 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
         if ((e->modifiers() & Qt::ControlModifier) && !item->icon().isNull() && e->position().x() < list_->iconSize().width() + 8) {
             const int i = indexOfRow(list_->row(item));
             if (!session_->selectionFromPath(i, 0, true, img::Mask::Op::Replace)) return true;
-            const int active = session_->activePath();
+            const int active = session_->chosenPath();
             if (i != active) recordPath(i);
             recorder::add({.kind = recorder::Kind::PathSelection, .v = {recorder::Op::Replace, 0, 1}});
             if (i != active) recordActive();
@@ -270,11 +278,11 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
 void PathsPanel::fillPanelMenu(QMenu& menu)
 {
     {
-        const bool has = session_ && session_->pathAt(session_->activePath());
+        const bool has = session_ && session_->pathAt(session_->chosenPath());
         menu.addAction(tr("Nouveau tracé…"), this, [this] { emit actionRequested(Action::New, true); })->setEnabled(session_ != nullptr);
         menu.addAction(tr("Dupliquer le tracé…"), this, [this] { emit actionRequested(Action::Duplicate, true); })->setEnabled(has);
         menu.addAction(tr("Supprimer le tracé"), this, [this] { emit actionRequested(Action::Delete, false); })
-            ->setEnabled(has && !(session_->activePath() == Session::kLayerPath && session_->doc().activeLayer()->shape));
+            ->setEnabled(has && !(session_->chosenPath() == Session::kLayerPath && session_->doc().activeLayer()->shape));
         menu.addSeparator();
         menu.addAction(tr("Créer un tracé de travail…"), this, [this] { emit actionRequested(Action::WorkPath, true); })
             ->setEnabled(session_ && session_->doc().hasSelection());
@@ -334,7 +342,7 @@ void PathsPanel::fillRowMenu(QMenu& menu)
 {
     fillPanelMenu(menu);
     // La ligne d'un tracé du panneau : il peut devenir la symétrie de peinture, sauf s'il l'est déjà
-    const int active = session_ ? session_->activePath() : -1;
+    const int active = session_ ? session_->chosenPath() : -1;
     const bool named = active >= 0 && active < static_cast<int>(session_->paths().size());
     const bool on = session_ && session_->symmetry();
     const bool layer = session_ && active == Session::kLayerPath && session_->hasLayerPath();

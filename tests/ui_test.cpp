@@ -14145,10 +14145,17 @@ private slots:
         s->pathEdited(QStringLiteral("essai"));
         s->setActivePath(-1);
         w.setTool(Tool::Pen);
-        // Une forme qui devient active choisit son tracé : tout la vise, comme le tracé choisi
+        // Une forme qui devient active se montre et se modifie sans être choisie : les commandes gardent le tracé de travail
         s->newShapeLayer({{square(200, 100, 80)}}, {255, 0, 0, 255}, QStringLiteral("F"));
         QCOMPARE(s->activePath(), Session::kLayerPath);
-        QVERIFY(s->targetPath() == Session::kLayerPath && s->toolPath() == Session::kLayerPath);
+        QVERIFY(s->chosenPath() == -1 && s->targetPath() == 0 && s->toolPath() == Session::kLayerPath);
+        load();
+        QVERIFY(loaded(50, 50) && !loaded(240, 140));
+        // Le tracé de travail caché, puis la forme choisie : tout la vise
+        QVERIFY(s->shownWorkPath() == -1 && s->targetPath() == Session::kLayerPath);
+        s->setActivePath(0);
+        s->setActivePath(Session::kLayerPath);
+        QVERIFY(s->chosenPath() == Session::kLayerPath && s->targetPath() == Session::kLayerPath && s->toolPath() == Session::kLayerPath);
         load();
         QVERIFY(loaded(240, 140) && !loaded(50, 50));
         // Plus rien de choisi : les commandes prennent le tracé de travail, qui se cache, puis la forme
@@ -14175,6 +14182,104 @@ private slots:
         QVERIFY(loaded(320, 220) && !loaded(50, 50));
         // « Créer : Forme » n'en fait pas une copie
         QVERIFY(s->shapeFromPath(s->targetPath(), {255, 0, 0, 255}, {}) < 0);
+        s->setUnsaved(false);
+    }
+
+    // Un calque de forme actif : son tracé n'est pas choisi dans le panneau Tracés. En mode Tracé, la Plume et les outils de forme
+    // commencent donc un tracé de travail au lieu de s'ajouter à la forme ; choisi, il reçoit le dessin (PhotoCraft selected_path)
+    void activeShapeStaysUnchosen()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        auto* rows = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(rows);
+        const auto send = [&](QEvent::Type type, QPointF doc) {
+            const QPointF at = canvas->fromDoc(doc);
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const auto click = [&](QPointF at) {
+            send(QEvent::MouseButtonPress, at);
+            send(QEvent::MouseButtonRelease, at);
+        };
+        const auto triangle = [&](QPointF at) {
+            click(at);
+            click(at + QPointF(60, 0));
+            click(at + QPointF(30, 40));
+            click(at);
+        };
+        const auto shapeSubs = [&] { return s->doc().activeLayer()->vmask->path.subpaths.size(); };
+        img::Subpath square;
+        square.closed = true;
+        square.knots = {img::Knot::corner(200, 100), img::Knot::corner(280, 100), img::Knot::corner(280, 180), img::Knot::corner(200, 180)};
+        s->newShapeLayer({{square}}, {255, 0, 0, 255}, QStringLiteral("F"));
+        const int shape = s->doc().activeOrNone();
+        const auto unchosen = [&] { return s->chosenPath() == -1 && s->toolPath() == Session::kLayerPath && !rows->list()->currentItem(); };
+        QVERIFY(unchosen() && s->paths().empty() && s->hasLayerPath());
+        // Quitter le calque et y revenir ne la choisit pas non plus, ni un clic de la Sélection de tracé
+        s->setActiveLayer(0);
+        s->setActiveLayer(shape);
+        QVERIFY(unchosen());
+        w.setTool(Tool::PathSelection);
+        click({240, 140});
+        QVERIFY(unchosen() && !canvas->pathSelection().empty());
+        // La liste qui reçoit le clavier non plus
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->setActiveLayer(0);
+        s->setActiveLayer(shape);
+        rows->show();
+        QFocusEvent in(QEvent::FocusIn);
+        QApplication::sendEvent(rows->list(), &in);
+        QVERIFY(unchosen());
+        rows->list()->setCurrentRow(0); // la ligne se choisit ensuite
+        QCOMPARE(s->activePath(), 0);
+        s->deletePath(0);
+        s->setActiveLayer(0);
+        s->setActiveLayer(shape);
+        QVERIFY(unchosen() && s->paths().empty());
+        // Plume en mode Tracé : un nouveau tracé de travail, choisi à la fin du dessin
+        w.tools().penShape = false;
+        w.setTool(Tool::Pen);
+        triangle({40, 40});
+        QCOMPARE(s->paths().size(), size_t(1));
+        QVERIFY(s->paths()[0].work && s->paths()[0].path.subpaths.size() == 1 && s->activePath() == 0 && rows->list()->currentRow() == 0);
+        QCOMPARE(shapeSubs(), size_t(1));
+        s->setActiveLayer(0);
+        s->setActiveLayer(shape);
+        QVERIFY(unchosen() && s->targetPath() == 0);
+        // Outil de forme en mode Tracé : le dessin remplace le tracé de travail non choisi
+        w.tools().shape.mode = ToolState::ShapeMode::Path;
+        w.setTool(Tool::Rectangle);
+        send(QEvent::MouseButtonPress, {20, 200});
+        send(QEvent::MouseMove, {60, 220});
+        send(QEvent::MouseMove, {90, 250});
+        send(QEvent::MouseButtonRelease, {90, 250});
+        QVERIFY(s->paths().size() == 1 && s->paths()[0].path.subpaths.size() == 1 && s->activePath() == 0);
+        QCOMPARE(shapeSubs(), size_t(1));
+        // La ligne de la forme cliquée dans le panneau : la Plume s'y ajoute
+        rows->list()->setCurrentRow(1);
+        QVERIFY(s->chosenPath() == Session::kLayerPath);
+        w.setTool(Tool::Pen);
+        triangle({40, 40});
+        QCOMPARE(shapeSubs(), size_t(2));
+        QVERIFY(s->paths()[0].path.subpaths.size() == 1 && rows->list()->currentRow() == 1);
+        // En mode Forme, ajoutée au calque de forme, elle y va sans que la forme soit choisie d'abord, puis la choisit
+        s->setActiveLayer(0);
+        s->setActiveLayer(shape);
+        QVERIFY(unchosen());
+        w.tools().penShape = true;
+        w.tools().shape.newLayer = false;
+        triangle({300, 200});
+        QCOMPARE(shapeSubs(), size_t(3));
+        QVERIFY(s->doc().activeOrNone() == shape && s->chosenPath() == Session::kLayerPath);
+        w.tools().shape.newLayer = true;
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
         s->setUnsaved(false);
     }
 
@@ -39223,6 +39328,72 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Fusionner les composants d'un masque vectoriel visé, avec la Plume en mode Tracé : lui d'abord, même devant un tracé
+    // choisi ; non visé, le tracé de travail (PhotoCraft merge_target)
+    void mergeVectorMaskComponents()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 100, true);
+        Session* s = canvas->session();
+        const auto square = [](double at, img::PathOp op) {
+            img::Subpath sp;
+            sp.closed = true;
+            sp.op = op;
+            sp.knots = {img::Knot::corner(at, at), img::Knot::corner(at + 40, at), img::Knot::corner(at + 40, at + 40), img::Knot::corner(at, at + 40)};
+            return sp;
+        };
+        const img::Path two{{square(10, img::PathOp::Combine), square(30, img::PathOp::Combine)}};
+        s->addLayer();
+        QVERIFY(s->addVectorMask(0));
+        const auto mask = [&]() -> img::VectorMask& { return *s->doc().activeLayer()->vmask; };
+        const auto refill = [&](const img::Path& path) {
+            mask() = img::VectorMask{path};
+            s->commit(QStringLiteral("essai"));
+        };
+        refill(two);
+        const int work = s->drawingPath();
+        s->pathAt(work)->subpaths = two.subpaths;
+        s->pathEdited(QStringLiteral("essai"));
+        w.tools().penShape = false;
+        w.setTool(Tool::Pen);
+        QAction* merge = nullptr;
+        for (QAction* m : w.findChild<OptionsBar*>()->findChildren<QAction*>(QStringLiteral("mergeComponents"))) merge = m;
+        QVERIFY(merge && s->editingVectorMask() && s->chosenPath() == work);
+        int before = s->history().index();
+        merge->trigger();
+        QVERIFY(mask().path.subpaths.size() == 1 && s->pathAt(work)->subpaths.size() == 2);
+        QVERIFY(s->history().index() == before + 1 && s->chosenPath() == work); // un état, et le tracé choisi le reste
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Fusionner les composants de forme"));
+        merge->trigger(); // un seul composant : rien à fondre
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        QCOMPARE(mask().path.subpaths.size(), size_t(2));
+        // En mode Forme, rien ; verrouillé, rien
+        w.tools().penShape = true;
+        merge->trigger();
+        QCOMPARE(mask().path.subpaths.size(), size_t(2));
+        w.tools().penShape = false;
+        s->doc().activeLayer()->locks |= img::LockPixels;
+        merge->trigger();
+        QCOMPARE(mask().path.subpaths.size(), size_t(2));
+        s->doc().activeLayer()->locks = 0;
+        // Des composants qui s'annulent : le masque vide s'inverse, il cache toujours tout
+        refill({{square(10, img::PathOp::Combine), square(10, img::PathOp::Subtract)}});
+        QVERIFY(!mask().inverted);
+        merge->trigger();
+        QVERIFY(mask().path.empty() && mask().inverted);
+        // Le masque n'est plus visé : le tracé de travail
+        refill(two);
+        s->setEditingVectorMask(false);
+        QVERIFY(!s->editingVectorMask());
+        before = s->history().index();
+        merge->trigger();
+        QVERIFY(mask().path.subpaths.size() == 2 && s->pathAt(work)->subpaths.size() == 1 && s->history().index() == before + 1);
+        s->setUnsaved(false);
+    }
+
     // « Créer : Masque » et « Forme » de la barre des plumes : masque vectoriel, puis calque de forme d'après le
     // tracé de travail (qui devient la forme)
     void penMakeMaskAndShape()
@@ -39767,7 +39938,9 @@ private slots:
         QVERIFY(s->combineShapes(img::PathOp::Combine, QStringLiteral("Réunir les formes")));
         QCOMPARE(int(s->doc().activeLayer()->vmask->path.subpaths[1].op), int(img::PathOp::Combine));
         QCOMPARE(alpha(45, 30), QColor(0, 0, 255));
-        // Fusionner les composants (Opérations de tracé, hors du menu Calque comme dans PhotoCraft) : un seul contour, même surface
+        // Fusionner les composants (Opérations de tracé, hors du menu Calque comme dans PhotoCraft) : un seul contour, même surface.
+        // En mode Forme : en mode Tracé, la forme active mais non choisie n'est pas visée
+        w.tools().penShape = true;
         emit w.findChild<OptionsBar*>()->mergeComponentsRequested();
         QCOMPARE(label(), QStringLiteral("Fusionner les composants de forme"));
         QCOMPARE(int(s->doc().activeLayer()->vmask->path.subpaths.size()), 1);

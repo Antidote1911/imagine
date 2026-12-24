@@ -107,7 +107,7 @@ Op pathChoice(const img::Document& doc, int index)
     return {.kind = Kind::SelectPath, .v = {index >= 0 ? 0.0 : index == -1 ? 1.0 : 2.0}, .text = named ? doc.paths[static_cast<size_t>(index)].name : std::string()};
 }
 
-void path(const img::Document& doc, const QString& label, int index, bool draws)
+void path(const img::Document& doc, const QString& label, int index, int chosen, bool draws)
 {
     if (!target) return;
     const img::Layer* l = doc.activeLayer();
@@ -116,7 +116,7 @@ void path(const img::Document& doc, const QString& label, int index, bool draws)
     if (!saved) return instead({img::atn::editPathOp(Op::LayerPath, {}, label.toStdString(), l->vmask->path)});
     const img::NamedPath& p = doc.paths[static_cast<size_t>(index)];
     std::vector<Op> ops{img::atn::editPathOp(p.work ? Op::WorkPath : Op::SavedPath, p.work ? std::string() : p.name, label.toStdString(), p.path)};
-    if (index != doc.activePath && !draws) ops.push_back(pathChoice(doc, doc.activePath)); // rejouée, l'étape choisit le tracé : il ne l'était pas
+    if (index != chosen && !draws) ops.push_back(pathChoice(doc, chosen)); // rejouée, l'étape choisit le tracé : il ne l'était pas
     instead(ops);
 }
 

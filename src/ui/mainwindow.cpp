@@ -1161,7 +1161,7 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::mergeComponentsRequested, this, [this] {
         // Ce que fond PhotoCraft (merge_target) : la Sélection directe, le tracé de ses points choisis ; elle et la Sélection
         // de tracé, le tracé qu'elles visent ; les plumes et les outils de forme, le calque de forme en mode Forme, sinon le
-        // tracé choisi, ou le tracé de travail même caché. Il faut deux composants au moins
+        // masque vectoriel visé, le tracé choisi, ou le tracé de travail même caché. Il faut deux composants au moins
         Session* s = idleSession();
         CanvasWidget* c = currentCanvas();
         if (!s || !c) return;
@@ -1169,8 +1169,14 @@ void MainWindow::createBars()
         const Tool tool = tools_.tool;
         const bool selects = tool == Tool::PathSelection || tool == Tool::DirectSelection;
         const bool shapes = !selects && (ToolState::shapeTool(tool) ? tools_.shape.mode == ToolState::ShapeMode::Shape : tools_.penShape);
-        const int target = shapes ? Session::kLayerPath : tool == Tool::DirectSelection && !c->pathSelection().empty() ? s->editedPath()
-                                              : selects ? s->toolPath() : s->activePath() != -1 ? s->activePath() : s->shownWorkPath(true);
+        const int target = [&] {
+            if (shapes) return Session::kLayerPath;
+            if (tool == Tool::DirectSelection && !c->pathSelection().empty()) return s->editedPath();
+            if (s->editingVectorMask() && (!selects || s->activePath() == -1)) return Session::kLayerPath;
+            if (selects) return s->toolPath();
+            return s->chosenPath() != -1 ? s->chosenPath() : s->shownWorkPath(true);
+        }();
+        if (target == Session::kLayerPath && !shapes && s->editingVectorMask()) return s->mergeVectorMask(tr("Fusionner les composants de forme"));
         if (target == Session::kLayerPath || (selects && target == -1)) return combineShapes(-1);
         img::Path* path = s->pathAt(target);
         if (!path || path->components().size() < 2) return;
@@ -7827,13 +7833,13 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     if (!s) return;
     // Le menu de l'outil et la barre d'options visent aussi le tracé de travail montré, qui reste non choisi
     const bool shown = action == A::Selection || action == A::Symmetry || action == A::Fill || action == A::Stroke || action == A::Delete;
-    const int index = shown ? s->targetPath() : s->activePath();
+    const int index = shown ? s->targetPath() : s->chosenPath();
     const auto* named = index >= 0 ? &s->paths()[static_cast<size_t>(index)] : nullptr;
     using Op = img::atn::Op;
     // Une partie du tracé seulement (menu de l'outil) n'a pas d'étape
     // Rejouée, l'étape porte sur le tracé choisi : celui de travail l'est le temps de l'étape
     std::vector<Op> choices;
-    if (index != s->activePath()) choices = {recorder::pathChoice(s->doc(), index), recorder::pathChoice(s->doc(), s->activePath())};
+    if (index != s->chosenPath()) choices = {recorder::pathChoice(s->doc(), index), recorder::pathChoice(s->doc(), s->chosenPath())};
     const auto record = [&](const Op& op) {
         if (!subs.empty()) return;
         if (!choices.empty()) recorder::add(choices[0]);
@@ -16480,7 +16486,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     CanvasWidget* canvas = currentCanvas();
     Session* s = canvas->session();
     const int target = s->targetPath(); // le tracé choisi, le tracé de travail montré ou celui du calque
-    if (s->activePath() == -1 && canvas->penSubpath() < 0) s->editPath(target);
+    if (s->chosenPath() == -1 && canvas->penSubpath() < 0) s->editPath(target);
     const img::Layer* l = s->doc().activeLayer();
     const img::Path* path = s->pathAt(target);
     const bool has = path && !path->empty();
