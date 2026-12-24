@@ -53547,7 +53547,7 @@ private slots:
     {
         QSettings().clear();
         const auto clean = qScopeGuard([] { QSettings().clear(); });
-        constexpr int W = 2000, H = 1500;
+        static constexpr int W = 2000, H = 1500;
         const auto open = [&](MainWindow& w) {
             w.show();
             auto* canvas = w.newDocument(W, H, true);

@@ -31410,6 +31410,12 @@ static void testHistoryScratch()
         seed ^= seed >> 17;
         return seed ^= seed << 5;
     };
+    // Après le magasin : Windows ne supprime pas un fichier encore ouvert
+    const std::shared_ptr<void> clean(nullptr, [&dir](void*) {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        CHECK(!ec && !std::filesystem::exists(dir));
+    });
     ScratchStore store;
     store.space = [](const std::filesystem::path&) { return std::nullopt; };
     store.configure({dir}, 0);
@@ -31752,8 +31758,10 @@ static void testHistoryScratch()
     }
     CHECK(store.file() && store.file()->used() == 0); // plus une tuile : toutes les places sont rendues
     store.trim();
-    CHECK(store.file()->size() == 0 && std::filesystem::is_empty(dir));
-    std::filesystem::remove_all(dir);
+    CHECK(store.file()->size() == 0);
+#ifndef _WIN32
+    CHECK(std::filesystem::is_empty(dir)); // le fichier n'a déjà plus de nom
+#endif
 }
 
 // Copies de secours mises à jour sur place : les mêmes octets qu'un fichier Imagine, seules les tuiles changées écrites, et une
