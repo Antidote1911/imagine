@@ -1135,8 +1135,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
       les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
       Grand-angle adaptatif, rendus Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
-      un fichier est reconstruit en rejouant sa boîte, cachée ; le masque filtrant peint n'est appliqué qu'à la
-      fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
+      un fichier est reconstruit en rejouant sa boîte, cachée ; l'aperçu d'un filtre modifié montre aussi les filtres
       du dessus ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais ; dans un PSD, les
       réglages d'Image › Réglages gardés en filtres dynamiques sont Niveaux, Courbes (points ou crayon), Teinte/
       Saturation (le jeu caché de « Redéfinir » perdu, PhotoCraft n'ayant pas de place pour lui dans HStr), Négatif, et
@@ -6573,8 +6572,8 @@ la 0.37.0.
       descripteur, série 241. Essais `testIntelBlocks`, `testLayeredTiff`.
 - [x] TIFF Intel : un bloc de structure inconnue (`tySh`, `Alph`, provenance `CAI ` remplie) est écarté avec un avertissement, les
       calques restent, série 241. Essai `testIntelUnknownBlocks`.
-- [ ] TIFF Intel : un bloc connu mais abîmé fait encore ouvrir la seule image fusionnée, avec un avertissement ; PhotoCraft garde les
-      calques et avertit.
+- [x] TIFF Intel : un bloc connu mais abîmé est écarté avec un avertissement, les calques restent, série 243. Une longueur de bloc
+      fausse ou une pile coupée font encore ouvrir la seule image fusionnée. Essai `testIntelDamagedBlocks`.
 - [ ] TIFF Intel : à l'enregistrement, un bloc inconnu venu d'un PSD fait refuser l'ordre Intel (message : choisir l'ordre Macintosh).
       PhotoCraft le retire avec un avertissement.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
@@ -6705,8 +6704,8 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Masque filtrant : l'image suit le trait du Pinceau, du Crayon, de la Gomme, du Tampon de motif et de la Forme
       d'historique tant que la mise à jour tient en 16 ms, série 239. À 24 Mpx et 1000 px : 0,8 ms en RVB 8 bits, 11 en 16 bits,
       15 à 17 en CMJN. Essais `testFilterMaskRender`, `lateFilterMask`.
-- [ ] Masque filtrant : un trait commencé avant la fin du calcul des filtres l'attend, sans suivi de l'image ; avec les autres
-      outils, l'image change au relâchement.
+- [x] Masque filtrant : l'image suit le trait avec tous les outils qui peignent, et dès la fin du calcul des filtres pour un trait
+      commencé avant, série 243. Le Dégradé classique change l'image au relâchement, comme dans PhotoCraft. Essai `lateFilterMask`.
 - [x] Grands pinceaux : tampons du Clonage, de la Forme d'historique et des retouches répartis sur les cœurs, et tous les
       pinceaux en 16 et 32 bits, série 222. À 1000 px sur 24 Mpx, 15 à 39 ms par position deviennent 1 à 5. Essai `testSharedDabs`.
 - [x] Correcteur : raccord au relâchement sur plusieurs cœurs, 9,4 s → 0,5 s pour un long trait de 1000 px, série 222. Essai
@@ -6849,8 +6848,10 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       série 239. Essais `warpTransform`, `photocraftTools`.
 - [x] Dupliquer la couche vers ce document, un document ouvert de même taille ou un nouveau, inversée ou non (#29523), série 239.
       Essai `duplicateChannelTo`.
-- [ ] Dupliquer la couche : ni les couches de couleur, ni le masque temporaire ; une copie vers un autre document n'est pas
-      enregistrée dans les actions.
+- [x] Dupliquer la couche : couches de couleur, gris et masque temporaire ; toute copie s'enregistre dans les actions, série 243.
+      Essai `duplicateChannelSteps`.
+- [ ] Dupliquer la couche : une copie vers un autre document, inversée ou du masque temporaire s'enregistre par une étape propre à
+      Imagine, que Photoshop ne lit pas dans un `.atn`.
 - [x] Changements de PhotoCraft de `f1707fe6d3` à `ebc0248071`, outils et affichage, série 238 :
       - Contracter en octogone, bords adoucis gardés (#26969) ; aires qui se touchent par un coin : tracés séparés (#29322) ;
       - Forme d'historique artistique : départ près du blanc (#28459) ; Plume calligraphique en deux couleurs (#28809) ;

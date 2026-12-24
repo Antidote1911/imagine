@@ -764,7 +764,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   enregistrée ou le mode Masque.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Panneau Couches › **Dupliquer la couche…** : le nom, le document de destination (celui-ci, un document ouvert de même taille
-  ou un nouveau en niveaux de gris) et Inverser.
+  ou un nouveau en niveaux de gris) et Inverser. Elle sert aussi pour une couche de couleur, le gris et le masque temporaire, et
+  chaque copie s’enregistre dans les actions.
 - Appuyez sur Ctrl+Alt+2 pour récupérer la luminosité de l’image comme sélection ou sur Ctrl+\ pour
   cibler le masque de fusion du calque actif. Dans **Édition › Raccourcis clavier**, vous pouvez
   attribuer une touche à la récupération de chaque couche, ainsi qu’aux commandes des menus de panneau
@@ -1242,7 +1243,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   telle quelle.
 - Sur un grand document, un filtre dynamique appliqué sans boîte, son œil et son opacité se calculent sans bloquer
   l’interface. L’image d’avant reste affichée jusqu’au résultat ; un clic ou une touche attend la fin du calcul.
-- Peindre sur le masque filtrant ne relance pas les filtres : l'image suit le trait. Avec une très grande forme, elle est mise à
+- Peindre sur le masque filtrant ne relance pas les filtres : l'image suit le trait, avec tous les outils de peinture et de retouche. Avec une très grande forme, elle est mise à
   jour au relâchement.
 - **Filtre › Divers › Séparation de fréquences** sépare le calque actif en deux calques groupés au-dessus de lui : **Basse
   fréquence** (tons et couleurs) et **Haute fréquence** (grain et détails, en Lumière linéaire). Ensemble, ils redonnent
@@ -1878,7 +1879,7 @@ assistant.
   les formes, les cadres, les styles, les objets dynamiques incorporés et les filtres de la galerie
   en compression RLE ou ZIP. Les réglages tels que Niveaux, Courbes et Teinte/Saturation restent modifiables.
   Annotations, styles de groupe, montage et motifs 16 bits sont aussi lus et enregistrés en ordre Intel.
-  Dans ces fichiers, les données qu’Imagine ne connaît pas sont écartées et signalées à l’ouverture ; les calques restent.
+  Dans ces fichiers, les données abîmées ou inconnues d’Imagine sont écartées et signalées à l’ouverture ; les calques restent.
   Imagine conserve les références des objets liés sans consulter les fichiers externes. Si la source
   manque, l’aperçu reste visible. Une modification de ses pixels ou de sa position peut rompre le lien.
   Si la pile est illisible, Imagine ouvre l’image fusionnée avec un avertissement.
