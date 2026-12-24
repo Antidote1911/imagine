@@ -28,7 +28,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   After the first copy, only the parts that changed are written. Smart object contents opened on their own find their
   parent document again when both are recovered.
 - When memory runs short, old history states move to a scratch disk and come back when you need them. **Preferences ›
-  Performance** sets how much memory Imagine may use; **Scratch Disks** sets the folders and the largest file size.
+  Performance** sets how much memory Imagine may use; **Scratch Disks** sets the folders and the largest file size. If the
+  first disk is full, unavailable or not responding, the next one in the list is used. The size limit applies to each disk.
 - **Crash reports.** To document a problem, enable diagnostics under Edit › Preferences › Performance.
   This is off by default. Reproduce the problem and open Help › Crash Reports. After an interruption,
   Imagine shows the report at the next interactive launch. You can also review the current session.

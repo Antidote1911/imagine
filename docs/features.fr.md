@@ -31,7 +31,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   d’un objet dynamique ouvert à part retrouve son document quand les deux sont récupérés.
 - Quand la mémoire manque, les anciens états d’historique passent sur un disque de travail et reviennent quand vous en avez
   besoin. **Préférences › Performances** règle la part de mémoire utilisable ; **Disques de travail** choisit les dossiers
-  et la taille maximale du fichier d’échange.
+  et la taille maximale du fichier d’échange. Si le premier disque est plein, inaccessible ou ne répond pas, le suivant de
+  la liste sert. La taille maximale vaut pour chaque disque.
 - **Rapports de plantage.** Pour documenter un problème, activez le diagnostic dans Édition › Préférences ›
   Performances. Il est désactivé par défaut. Reproduisez le problème, puis ouvrez Aide › Rapports de plantage.
   Après une interruption, Imagine présente le rapport au prochain démarrage interactif. Vous pouvez aussi

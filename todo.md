@@ -1280,10 +1280,16 @@ est terminée. Les écarts qui restent sont en section 7.
       10 calques, 20 états, plafond de 1 500 Mo : de 4 140 à environ 1 480 Mo. Annuler un état de 183 Mo relu du disque : 22 à
       32 ms au lieu de 7 à 10. Essais `testScratchFile`, `testHistoryScratch`, `scratchHistory`, `scratchRefused`,
       `scratchPreferences`. Écart : 70 % veut dire 70 % ; chez PhotoCraft, ce réglage va en fait jusqu'à 95 %.
-- [ ] Fichier d'échange, étapes suivantes : tuiles du document ouvert (une garde à chacune des 197 lignes qui les lisent),
-      masques de sélection, contenus d'objets dynamiques, indices des couleurs indexées.
+- [x] Fichier d'échange, étape 2, série 236 : sélections, masques filtrants, contenus d'objets dynamiques et tuiles à plusieurs
+      places des anciens états partent aussi. Contenu de quatre calques de 24 Mpx modifié huit fois : de 1 417 à 516 Mo. Les
+      indices des couleurs indexées restent en mémoire (24 Mo dans la mesure). Essais `testHistoryScratch`, `testScratchFile`.
+- [x] Fichier d'échange : le disque coché suivant sert quand le premier refuse ou ne répond pas en 2 s, série 236. PhotoCraft ne
+      prend que le premier. Essais `scratchRefused`, `scratchPreferences`.
+- [ ] Fichier d'échange, tuiles du document ouvert : étudié, pas fait. 166 lignes de lecture dans 43 fichiers à garder ; une
+      relecture ratée ferait perdre le travail en cours, et seuls les très grands documents y gagneraient. En attente d'un besoin
+      réel.
 - [ ] Fichier d'échange : mesurer la mémoire sous macOS (inactif en attendant), essayer sous Windows, sur un disque lent et sur un
-      disque vraiment plein, passer au disque suivant quand le premier refuse.
+      disque vraiment plein. Un dossier qui cesse de répondre après son ouverture bloque encore l'interface, comme dans PhotoCraft.
 - [ ] Encore entiers en mémoire : TIFF à calques en ordre Intel, JPEG progressifs, autres
       formats ; TIFF à couches séparées à l'enregistrement seulement.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
