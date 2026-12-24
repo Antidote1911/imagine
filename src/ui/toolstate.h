@@ -407,8 +407,6 @@ inline img::Rgba8 toRgba8(const QColor& c)
     return {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), static_cast<uint8_t>(c.alpha())};
 }
 
-// Transformation manuelle en cours. Le point de référence (au départ le centre de la boîte) arrive en (x, y),
-// puis la boîte est mise à l'échelle, inclinée et tournée autour de lui. La barre d'options montre ces valeurs.
 // Lignes de repère de la grille de déformation (PhotoCraft #12501, #28970) : le bouton Paramètres de la barre d'options, et
 // Édition › Transformation › Afficher/masquer les repères, qui passe de Toujours au dernier autre choix et retour
 struct WarpGuides {
@@ -426,6 +424,8 @@ struct WarpGuides {
     void save() const;
 };
 
+// Transformation manuelle en cours. Le point de référence (au départ le centre de la boîte) arrive en (x, y),
+// puis la boîte est mise à l'échelle, inclinée et tournée autour de lui. La barre d'options montre ces valeurs.
 struct TransformState {
     bool active = false;
     QRectF box;          // pixels de départ, en coordonnées du document

@@ -6814,6 +6814,20 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [x] Tout verrouiller, règles de PhotoCraft, série 235 : seuls les dix effets sont refusés, par le verrou du calque lui-même ;
       un texte verrouillé cliqué devient actif, avec une alerte ; un texte neuf est validé avant d'être verrouillé. Essai
       `lockAllStylesAndTyping`.
+- [x] Changements de PhotoCraft de `f1707fe6d3` à `ebc0248071`, calques et documents, série 237 :
+      - dossier « Document Fonts » à côté du fichier ouvert (#5464), essai `documentFontsFolder` ;
+      - Déformation : les flèches déplacent tout en gardant le style (#27831) ; Afficher/masquer les repères et leurs options
+        (#28970, #12501), essais `testWarpCylinder`, `warpTransform` ;
+      - transformations et déformations refusées sur un calque de pixels masqué (#28115), essai `hiddenLayerTransform` ;
+      - copie de calques vers un autre document : centrage et masques déliés (#27139, #27089, #9684), « Coller en place » dans
+        l'historique (#29685), essais `testCopyOffset`, `duplicateLayerDialog` ;
+      - objets dynamiques : cadre gardé quand le contenu change de taille (#11529, #27064), Exporter le contenu pour un seul
+        objet incorporé (#27007), essais `testSmartObjects`, `smartObjects` ;
+      - Recadrage : calque actif seul rempli (#28485) ; couches : composite ciblée après un changement de mode (#29067) ; barre
+        des tâches : sélection avant forme (#29026).
+- [ ] Déformation : « Réinitialiser l'outil » ne touche pas aux options des repères ; choisir Cylindre après avoir déplacé un autre
+      style aux flèches perd ce déplacement.
+- [ ] Dupliquer la couche vers un nouveau document (#29523) : destination absente d'Imagine.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
 - [x] Changements de PhotoCraft de `e6f1498314` à `f304dd26bf`, séries 183 et 184.

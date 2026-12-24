@@ -547,6 +547,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   on the visible part of the canvas. Otherwise they use the canvas center. For Place Embedded, a
   hard-edged rectangular selection takes priority. Placing the image clears the selection and Undo
   restores it.
+- Contents saved at a different size fill the same frame in the document.
 - A PSD or PSB keeps smart objects nested up to 8 deep. Deeper, Save asks for another file and proposes .imagine.
 - In Properties › Smart Object, choose Nearest Neighbor, Bilinear or Bicubic under Interpolation.
   Each change renders the placement from the original contents and can be undone in one step.
@@ -974,6 +975,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Rotate, Skew, Distort or Perspective to move the warp with the box. Switching back to Warp, Undo and Redo
   preserve the control points. Enter applies both changes in one step and Escape discards them together.
 - If you moved points of a warp, choosing another grid size asks first, then starts from a flat grid.
+- In Warp, the arrow keys move the whole grid by one pixel, or ten with Shift, and keep its style.
+- Edit › Transform › **Toggle Guides** shows or hides the guide lines of the warp grid. The Settings button on the options bar
+  sets their color, opacity, density and visibility.
+- A hidden pixel layer or smart object can't be transformed. Show it first.
 - On a smart object that is already warped, **Warp** reopens its grid or style instead of adding another one.
   **Reset warp**, in the options bar, flattens the grid; commit to remove the warp.
 - While you move, transform, crop, or draw a selection or a shape, a bubble beside the pointer shows the distance, the size
@@ -1409,6 +1414,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - PSD and PSB type layers retain their fractional widths setting. When the file disables it, Imagine rounds character advances to document pixels using the layer transform. The Imagine format also preserves this setting.
 - Character panel: text language, one of 59, per character
 - Character panel: Digits (Western, Contextual, Indic scripts, Arabic-Indic, Persian), drawn without changing the typed text
+- Put fonts in a **Document Fonts** folder next to a file, and Imagine uses them when you open it, without installing them.
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
 - Preferences › Type › Check Spelling as You Type is on by default. A red wavy line appears under an unknown word once the caret leaves it. The checker skips selected words, uppercase acronyms, links, email addresses and words containing digits. The lines appear only on the canvas and stay out of exported images.
 - Right-click a word for up to three suggestions. Ignore All lasts until you quit Imagine. Add to Dictionary keeps the word for future sessions. The checker uses English by default and also supports German. For other languages, a message identifies each missing dictionary once per editing session.

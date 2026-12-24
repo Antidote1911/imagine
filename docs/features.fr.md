@@ -575,6 +575,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   transformations sans perte (toujours recalculées depuis le contenu). Les copies partagent leur contenu.
   Le panneau Calques affiche un badge et permet de filtrer les objets selon l'état du lien. Statistiques,
   Chargement des fichiers dans une pile, les cadres et l'Assemblage utilisent les objets dynamiques.
+- Un contenu enregistré à une autre taille remplit le même cadre dans le document.
 - Imagine vérifie les fichiers liés du document actif toutes les deux secondes et au retour dans le document
   ou l'application. Quand un fichier change, toutes ses copies se mettent à jour ensemble. Annuler rétablit
   leur contenu précédent jusqu'à une mise à jour manuelle ou une nouvelle modification du fichier.
@@ -1068,6 +1069,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   perspective pour déplacer la déformation avec le cadre. Le retour à la grille, Annuler et Rétablir conservent les
   points déplacés. Entrée applique l’ensemble en une étape et Échap abandonne le tout.
   Si des points ont été déplacés, choisir une autre taille de grille demande une confirmation, puis repart d’une grille plane.
+- En Déformation, les flèches déplacent toute la grille d'un pixel, de dix avec Maj, sans changer son style.
+- Edition › Transformation › **Afficher/masquer les repères** montre ou cache les lignes de repère de la grille de déformation.
+  Le bouton Paramètres de la barre d'options règle leur couleur, leur opacité, leur densité et leur affichage.
+- Un calque de pixels ou un objet dynamique masqué ne se transforme pas : affichez-le d'abord.
 - Sur un objet dynamique déjà déformé, **Déformation** rouvre sa grille ou son style au lieu d'en ajouter un.
   **Réinitialiser la déformation**, dans la barre d'options, remet la grille à plat ; validez pour retirer la déformation.
 - Pendant un déplacement, une transformation, un recadrage ou le tracé d'une sélection ou d'une forme, une bulle montre près
@@ -1550,6 +1555,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est surlignée, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé. La fenêtre reste ouverte pendant le travail et garde ses champs d'une ouverture à l'autre
 - Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
   Cochez **Favorites seulement** pour limiter la recherche à vos familles favorites.
+- Placez des polices dans un dossier **Document Fonts** à côté d'un fichier : Imagine les utilise à l'ouverture, sans les
+  installer.
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
 - Si une police manque au clic de l'outil Texte, Annuler conserve la sélection. Remplacer utilise la police par défaut pour les passages concernés sur ce calque. Une seule annulation rétablit la police et la saisie. Gérer ouvre la liste des polices manquantes du document.
 - Dans un PSD ou un PSB, l'outil Texte repère les lettres aux emplacements visibles dans le fichier, même quand la police locale décale la composition. Si la composition correspond, on peut aussi cliquer entre les lettres.
