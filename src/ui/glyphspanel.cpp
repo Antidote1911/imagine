@@ -7,16 +7,18 @@
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QListView>
 #include <QListWidget>
 #include <QRawFont>
 #include <QSettings>
 #include <QSlider>
-#include <QStandardItemModel>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 namespace {
+
+constexpr int kForSelection = 1; // « Variantes pour la sélection »
 
 // Catégories de la liste Afficher (celles de PhotoCraft, après « Police entière » et « Variantes pour la sélection »)
 bool inCategory(char32_t u, int category)
@@ -55,7 +57,84 @@ bool inCategory(char32_t u, int category)
     }
 }
 
+bool normalStyle(const QString& style)
+{
+    for (const char* normal : {"Regular", "Book", "Normal", "Roman", "Medium"})
+        if (style == QLatin1String(normal)) return true;
+    return false;
+}
+
+// « ss01=1 »
+QString written(const std::optional<img::GlyphAlternate>& a) { return a ? QStringLiteral("%1=%2").arg(QString::fromStdString(a->tag)).arg(a->value) : QString(); }
+
+std::optional<img::GlyphAlternate> readAlternate(const QString& s)
+{
+    const int value = s.mid(5).toInt();
+    if (s.size() < 6 || s[4] != QLatin1Char('=') || value < 1 || value > 65535) return std::nullopt;
+    const std::string tag = s.left(4).toStdString();
+    if (tag.size() != 4) return std::nullopt;
+    return img::GlyphAlternate{tag, value};
+}
+
+// La police de la case, avec la fonction de la variante
+QFont withAlternate(QFont font, const std::optional<img::GlyphAlternate>& a)
+{
+    if (a)
+        if (const auto tag = QFont::Tag::fromString(QLatin1String(a->tag))) font.setFeature(*tag, static_cast<quint32>(a->value));
+    return font;
+}
+
+QString codeOf(char32_t u, const std::optional<img::GlyphAlternate>& a)
+{
+    QString code = QStringLiteral("U+%1").arg(uint(u), 4, 16, QLatin1Char('0')).toUpper();
+    if (a) code += QStringLiteral(", ") + QString::fromStdString(a->tag);
+    if (a && a->value > 1) code += QStringLiteral(" %1").arg(a->value);
+    return code;
+}
+
 } // namespace
+
+img::CharPatch GlyphSource::change(const img::CharStyle& at) const
+{
+    img::CharPatch p;
+    p.fields = img::CharPatch::Alternate;
+    p.value.alternate = alternate;
+    const QString was = QString::fromStdString(at.style);
+    if (!alternate || family.isEmpty() || (QString::fromStdString(at.family) == family && (was == style || (was.isEmpty() && normalStyle(style))))) return p;
+    p.fields |= img::CharPatch::Family | img::CharPatch::FontStyle;
+    p.value.family = family.toStdString();
+    p.value.style = style.toStdString();
+    return p;
+}
+
+QVariant GlyphsModel::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() >= rowCount()) return {};
+    const FontGlyph& g = glyphs_[static_cast<size_t>(index.row())];
+    switch (role) {
+    case Qt::DisplayRole:
+    case Qt::UserRole: return QString::fromUcs4(&g.ch, 1);
+    case AlternateRole: return written(g.alternate());
+    case Qt::FontRole: return withAlternate(font_, g.alternate());
+    case Qt::TextAlignmentRole: return int(Qt::AlignCenter);
+    case Qt::ToolTipRole: return codeOf(g.ch, g.alternate());
+    default: return {};
+    }
+}
+
+void GlyphsModel::setGlyphs(std::vector<FontGlyph> glyphs, const QFont& font)
+{
+    beginResetModel();
+    glyphs_ = std::move(glyphs);
+    font_ = font;
+    endResetModel();
+}
+
+void GlyphsModel::setFont(const QFont& font)
+{
+    font_ = font;
+    if (!glyphs_.empty()) emit dataChanged(index(0), index(rowCount() - 1), {Qt::FontRole});
+}
 
 GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
 {
@@ -84,16 +163,19 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     category_->addItems({tr("Police entière"), tr("Variantes pour la sélection"), tr("Latin de base"), tr("Latin 1"), tr("Latin étendu A"),
                          tr("Latin étendu B"), tr("Grec"), tr("Cyrillique"), tr("Ponctuation"), tr("Chiffres"), tr("Symboles monétaires"),
                          tr("Symboles"), tr("Symboles mathématiques"), tr("Flèches"), tr("Ornements")});
-    if (auto* model = qobject_cast<QStandardItemModel*>(category_->model())) model->item(1)->setEnabled(false); // pas encore fait
     showRow->addWidget(category_, 1);
     root->addLayout(showRow);
-    grid_ = new QListWidget;
+    grid_ = new QListView;
     grid_->setObjectName(QStringLiteral("glyphsGrid"));
-    grid_->setViewMode(QListView::IconMode);
+    grid_->setFlow(QListView::LeftToRight);
+    grid_->setWrapping(true);
     grid_->setMovement(QListView::Static);
     grid_->setResizeMode(QListView::Adjust);
     grid_->setUniformItemSizes(true);
-    grid_->setSpacing(0);
+    grid_->setTextElideMode(Qt::ElideNone);
+    grid_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    model_ = new GlyphsModel(this);
+    grid_->setModel(model_);
     root->addWidget(grid_, 1);
     // Bas du panneau, comme Photoshop : police, style et taille des cases
     auto* bottom = new QHBoxLayout;
@@ -119,7 +201,7 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     connect(larger, &QToolButton::clicked, this, [this] { zoom_->setValue(zoom_->value() + 8); });
     connect(zoom_, &QSlider::valueChanged, this, [this](int v) {
         QSettings().setValue(QStringLiteral("glyphs/size"), v);
-        fill();
+        resizeCells();
     });
 
     recentList_ = QSettings().value(QStringLiteral("glyphs/recent")).toStringList();
@@ -129,23 +211,49 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     });
     connect(style_, &QComboBox::activated, this, [this] { fill(); });
     connect(category_, &QComboBox::currentIndexChanged, this, [this] { fill(); });
-    const auto choose = [this](QListWidgetItem* item) {
-        if (item) emit glyphChosen(item->data(Qt::UserRole).toString());
-    };
-    connect(grid_, &QListWidget::itemDoubleClicked, this, choose);
-    connect(recent_, &QListWidget::itemDoubleClicked, this, choose);
+    connect(grid_, &QListView::doubleClicked, this, [this](const QModelIndex& at) {
+        if (!at.isValid()) return;
+        emit glyphChosen(at.data(Qt::UserRole).toString(), {readAlternate(at.data(GlyphsModel::AlternateRole).toString()), family_->currentFont().family(), style_->currentText()});
+    });
+    connect(recent_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+        if (!item) return;
+        const QStringList parts = item->data(Qt::UserRole).toString().split(QLatin1Char('\t'));
+        emit glyphChosen(parts[0], {readAlternate(parts.value(1)), parts.value(2), parts.value(3)});
+    });
     fillStyles();
-    fill();
+    resizeCells();
 }
 
 void GlyphsPanel::setFontFamily(const QString& family, const QString& style)
 {
     if (family.isEmpty()) return;
-    if (family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
-    if (!style.isEmpty() && style_->currentText() != style) {
-        style_->setCurrentText(style);
-        fill();
+    // Une seule lecture de la police, son style compris
+    bool changed = false;
+    if (family_->currentFont().family() != family) {
+        const QSignalBlocker b(family_);
+        const QString before = family_->currentFont().family();
+        family_->setCurrentFont(QFont(family));
+        changed = family_->currentFont().family() != before;
+        if (changed) fillStyles();
     }
+    if (const int at = style_->findText(style); at >= 0 && at != style_->currentIndex()) {
+        style_->setCurrentIndex(at);
+        changed = true;
+    }
+    if (changed) fill();
+}
+
+void GlyphsPanel::setSelection(const QString& ch)
+{
+    if (ch == selected_) return;
+    selected_ = ch;
+    if (category_->currentIndex() == kForSelection) fill();
+}
+
+void GlyphsPanel::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    if (stale_) fill();
 }
 
 void GlyphsPanel::fillStyles()
@@ -162,69 +270,68 @@ void GlyphsPanel::fillStyles()
         }
 }
 
-QFont GlyphsPanel::cellFont() const
+QFont GlyphsPanel::cellFont() const { return cellFont(family_->currentFont().family(), style_->currentText()); }
+
+QFont GlyphsPanel::cellFont(const QString& family, const QString& style) const
 {
-    QFont f = style_->currentText().isEmpty() ? QFont(family_->currentFont().family())
-                                              : QFontDatabase::font(family_->currentFont().family(), style_->currentText(), 12);
+    QFont f = style.isEmpty() ? QFont(family) : QFontDatabase::font(family, style, 12);
     f.setPixelSize(std::max(8, zoom_->value() * 2 / 3));
     f.setStyleStrategy(QFont::NoFontMerging); // les caractères de la police seule
     return f;
 }
 
-void GlyphsPanel::addRecent(const QString& ch)
+void GlyphsPanel::addRecent(const QString& ch, const GlyphSource& source)
 {
-    recentList_.removeAll(ch);
-    recentList_.prepend(ch);
+    // Une variante garde sa police : la même fonction donne ailleurs un autre glyphe, ou aucun
+    const QString entry = source.alternate ? QStringList{ch, written(source.alternate), source.family, source.style}.join(QLatin1Char('\t')) : ch;
+    recentList_.removeAll(entry);
+    recentList_.prepend(entry);
     while (recentList_.size() > 20) recentList_.removeLast();
     QSettings().setValue(QStringLiteral("glyphs/recent"), recentList_);
     fillRecent();
 }
 
-namespace {
-
-QListWidgetItem* glyphItem(QListWidget* list, char32_t u, const QFont& font, QSize cell)
-{
-    const QString ch = QString::fromUcs4(&u, 1);
-    auto* it = new QListWidgetItem(ch, list);
-    it->setData(Qt::UserRole, ch);
-    it->setFont(font);
-    it->setTextAlignment(Qt::AlignCenter);
-    it->setSizeHint(cell);
-    it->setToolTip(QStringLiteral("U+%1").arg(uint(u), 4, 16, QLatin1Char('0')).toUpper());
-    return it;
-}
-
-} // namespace
-
 void GlyphsPanel::fillRecent()
 {
-    const QFont font = cellFont();
-    const QSize cell(zoom_->value(), zoom_->value());
     // Un double-clic sur un récent : la liste est refaite après la fin du signal
-    QTimer::singleShot(0, this, [this, font, cell] {
+    QTimer::singleShot(0, this, [this] {
+        const QSize cell(zoom_->value(), zoom_->value());
         recent_->clear();
         for (const QString& s : recentList_) {
-            const QList<uint> u = s.toUcs4();
-            if (!u.isEmpty()) glyphItem(recent_, u.front(), font, cell);
+            const QStringList parts = s.split(QLatin1Char('\t'));
+            const QList<uint> u = parts[0].toUcs4();
+            if (u.isEmpty()) continue;
+            const auto alternate = readAlternate(parts.value(1));
+            auto* it = new QListWidgetItem(parts[0], recent_);
+            it->setData(Qt::UserRole, s);
+            it->setFont(alternate ? withAlternate(cellFont(parts.value(2), parts.value(3)), alternate) : cellFont());
+            it->setTextAlignment(Qt::AlignCenter);
+            it->setSizeHint(cell);
+            it->setToolTip(codeOf(u.front(), alternate));
         }
     });
 }
 
+void GlyphsPanel::resizeCells()
+{
+    grid_->setGridSize(QSize(zoom_->value(), zoom_->value()));
+    model_->setFont(cellFont());
+    fillRecent();
+}
+
 void GlyphsPanel::fill()
 {
-    const QFont font = cellFont();
-    const QSize cell(zoom_->value(), zoom_->value());
-    const QRawFont raw = QRawFont::fromFont(font);
+    stale_ = !isVisible();
+    if (stale_) return;
     fillRecent();
-    grid_->setUpdatesEnabled(false);
-    grid_->clear();
+    const QFont font = cellFont();
+    const QRawFont raw = QRawFont::fromFont(font);
     const int category = category_->currentIndex();
-    // Caractères de la police : le plan multilingue de base et les pictogrammes
-    for (char32_t u = 0x20; u <= 0x1FAFF; ++u) {
-        if (u == 0xFFFF) u = 0x1F000;
-        if ((u >= 0xD800 && u <= 0xDFFF) || u == 0x7F || (u >= 0x80 && u < 0xA0)) continue;
-        if (!inCategory(u, category) || !raw.supportsCharacter(u)) continue;
-        glyphItem(grid_, u, font, cell);
+    std::vector<FontGlyph> glyphs;
+    if (category != kForSelection) glyphs = fontGlyphs(raw, [category](char32_t u) { return inCategory(u, category); });
+    else if (const QList<uint> u = selected_.toUcs4(); u.size() == 1 && raw.supportsCharacter(u.front())) {
+        glyphs = characterAlternates(raw, u.front());
+        glyphs.insert(glyphs.begin(), FontGlyph{u.front()});
     }
-    grid_->setUpdatesEnabled(true);
+    model_->setGlyphs(std::move(glyphs), font);
 }

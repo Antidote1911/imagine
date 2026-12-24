@@ -1,53 +1,53 @@
 #include "glyphalternates.h"
 
+#include "opentype.h"
 #include "textrender.h"
 
+#include <QMouseEvent>
 #include <QPainter>
-#include <QSet>
+#include <QRawFont>
 #include <QTextLayout>
 
-std::vector<QGlyphRun> glyphAlternates(const img::CharStyle& style, const QString& ch)
+std::vector<GlyphForm> glyphAlternates(const img::CharStyle& style, const QString& ch)
 {
-    // Qt met le caractère en forme avec une fonction à la fois : un autre glyphe est une variante
+    std::vector<GlyphForm> out;
+    const QList<uint> codes = ch.toUcs4();
+    if (codes.size() != 1) return out;
     img::CharStyle plain = style;
     plain.openType = 0;
     plain.stylisticSets = 0;
     plain.styles = 0;
-    const QFont base = textFont(plain, img::TextContent::AntiAlias::Smooth, false);
-    const auto shape = [&ch](const QFont& font) {
-        QTextLayout layout(ch, font);
+    plain.alternate.reset();
+    const QRawFont font = QRawFont::fromFont(textFont(plain, img::TextContent::AntiAlias::Smooth, false));
+    for (const FontGlyph& g : characterAlternates(font, codes.front())) {
+        plain.alternate = g.alternate();
+        QTextLayout layout(ch, textFont(plain, img::TextContent::AntiAlias::Smooth, false));
         layout.beginLayout();
         layout.createLine();
         layout.endLayout();
         const QList<QGlyphRun> runs = layout.glyphRuns();
-        return runs.size() == 1 ? runs.first() : QGlyphRun();
-    };
-    QSet<QList<quint32>> seen{shape(base).glyphIndexes()};
-    std::vector<QGlyphRun> out;
-    // Vrai si la fonction donne un glyphe de plus
-    const auto take = [&](const char* tag, quint32 value) {
-        QFont font = base;
-        font.setFeature(*QFont::Tag::fromString(QLatin1String(tag)), value);
-        const QGlyphRun run = shape(font);
-        if (run.glyphIndexes().isEmpty() || seen.contains(run.glyphIndexes())) return false;
-        seen.insert(run.glyphIndexes());
-        if (!run.rawFont().pathForGlyph(run.glyphIndexes().first()).isEmpty()) out.push_back(run); // une espace n'a rien à montrer
-        return true;
-    };
-    for (const char* tag : {"aalt", "salt"})
-        for (quint32 value = 1; value <= 64 && take(tag, value); ++value) {}
-    for (int n = 1; n <= 20; ++n) take(qPrintable(QStringLiteral("ss%1").arg(n, 2, 10, QLatin1Char('0'))), 1);
+        if (runs.size() != 1 || runs.first().glyphIndexes().isEmpty()) continue;
+        if (!runs.first().rawFont().pathForGlyph(runs.first().glyphIndexes().first()).isEmpty()) out.push_back({runs.first(), *plain.alternate});
+    }
     return out;
 }
 
-GlyphAlternatesFlyout::GlyphAlternatesFlyout(std::vector<QGlyphRun> glyphs, QWidget* parent) : QFrame(parent), glyphs_(std::move(glyphs))
+GlyphAlternatesFlyout::GlyphAlternatesFlyout(std::vector<GlyphForm> glyphs, bool picks, QWidget* parent) : QFrame(parent), glyphs_(std::move(glyphs)), picks_(picks)
 {
     setObjectName(QStringLiteral("glyphAlternates"));
     setAccessibleName(tr("Variantes de glyphes"));
     setFocusPolicy(Qt::NoFocus); // le clavier reste au texte
-    setCursor(Qt::ArrowCursor);
+    setCursor(picks ? Qt::PointingHandCursor : Qt::ArrowCursor);
     const int columns = std::min(count(), kColumns), rows = (count() + kColumns - 1) / kColumns;
     resize(columns * kCell + 8, rows * kCell + 8);
+}
+
+void GlyphAlternatesFlyout::mousePressEvent(QMouseEvent* e)
+{
+    e->accept(); // le texte dessous garde sa sélection
+    if (!picks_ || e->button() != Qt::LeftButton) return;
+    for (int i = 0; i < count(); ++i)
+        if (cell(i).contains(e->position().toPoint())) return emit picked(glyphs_[static_cast<size_t>(i)].alternate);
 }
 
 void GlyphAlternatesFlyout::paintEvent(QPaintEvent*)
@@ -60,8 +60,8 @@ void GlyphAlternatesFlyout::paintEvent(QPaintEvent*)
     p.setPen(Qt::NoPen);
     p.setBrush(Qt::white);
     for (int i = 0; i < count(); ++i) {
-        const QRectF cell(4 + i % kColumns * kCell, 4 + i / kColumns * kCell, kCell, kCell);
-        const QGlyphRun& run = glyphs_[static_cast<size_t>(i)];
+        const QRectF cell(this->cell(i));
+        const QGlyphRun& run = glyphs_[static_cast<size_t>(i)].glyph;
         QPainterPath path;
         for (qsizetype k = 0; k < run.glyphIndexes().size(); ++k)
             path.addPath(run.rawFont().pathForGlyph(run.glyphIndexes()[k]).translated(run.positions()[k]));

@@ -204,6 +204,7 @@
 #include <QMessageBox>
 #include <QDoubleSpinBox>
 #include <QButtonGroup>
+#include <QListView>
 #include <QListWidget>
 #include <QLocale>
 #include <QMenu>
@@ -223,6 +224,7 @@
 #include "characterpanel.h"
 #include "paragraphpanel.h"
 #include "glyphspanel.h"
+#include "opentype.h"
 #include "measurementlogpanel.h"
 #include "propertiespanel.h"
 #include "adjustdialogs.h"
@@ -19892,17 +19894,17 @@ private slots:
         QVERIFY(panel && panel->isVisible());
         panel->family()->setCurrentFont(QFont(QStringLiteral("DejaVu Sans")));
         // Police entière : des centaines de caractères ; Flèches : seulement des flèches
-        QVERIFY(panel->grid()->count() > 500);
+        QVERIFY(panel->grid()->model()->rowCount() > 500);
         panel->category()->setCurrentIndex(13);
-        QVERIFY(panel->grid()->count() > 100);
-        for (int i = 0; i < panel->grid()->count(); ++i) {
-            const char32_t u = panel->grid()->item(i)->data(Qt::UserRole).toString().toUcs4().front();
+        QVERIFY(panel->grid()->model()->rowCount() > 100);
+        for (int i = 0; i < panel->grid()->model()->rowCount(); ++i) {
+            const char32_t u = panel->grid()->model()->index(i, 0).data(Qt::UserRole).toString().toUcs4().front();
             QVERIFY((u >= 0x2190 && u <= 0x21FF) || (u >= 0x27F0 && u <= 0x27FF) || (u >= 0x2900 && u <= 0x297F) || (u >= 0x2B00 && u <= 0x2BFF));
         }
         // Sans calque de texte, le double-clic n'insère rien
-        QListWidgetItem* arrow = panel->grid()->item(0);
-        const QString glyph = arrow->data(Qt::UserRole).toString();
-        emit panel->grid()->itemDoubleClicked(arrow);
+        const QModelIndex arrow = panel->grid()->model()->index(0, 0);
+        const QString glyph = arrow.data(Qt::UserRole).toString();
+        emit panel->grid()->doubleClicked(arrow);
         QApplication::processEvents();
         QCOMPARE(panel->recent()->count(), 0);
         // Calque de texte actif : le glyphe va à la fin, en un état d'historique, et rejoint les récents
@@ -19914,7 +19916,7 @@ private slots:
         s->commitText(QStringLiteral("Texte"));
         s->setActiveLayer(layer);
         const int states = s->history().count();
-        emit panel->grid()->itemDoubleClicked(arrow);
+        emit panel->grid()->doubleClicked(arrow);
         QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->text), QStringLiteral("Suite ") + glyph);
         QCOMPARE(s->history().count(), states + 1);
         QTRY_COMPARE(panel->recent()->count(), 1);
@@ -19923,6 +19925,140 @@ private slots:
         QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->text), QStringLiteral("Suite ") + glyph + glyph);
         QTRY_COMPARE(panel->recent()->count(), 1);
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) panel->grab().save(out + QStringLiteral("/glyphes.png"));
+        QSettings().remove(QStringLiteral("glyphs/recent"));
+    }
+
+    // Les variantes de la grille : ce que donne la mise en forme, sans doublon, à la suite de leur caractère
+    void glyphVariants()
+    {
+        QSettings().remove(QStringLiteral("glyphs/recent"));
+        int checked = 0;
+        for (const QString& family : {QStringLiteral("Inter"), QStringLiteral("DejaVu Sans"), QStringLiteral("Noto Sans CJK JP")}) {
+            if (!QFontDatabase::hasFamily(family)) continue;
+            img::CharStyle style;
+            style.family = family.toStdString();
+            style.openType = 0;
+            const auto shaped = [&](char32_t ch) {
+                QTextLayout layout(QString::fromUcs4(&ch, 1), textFont(style, img::TextContent::AntiAlias::Smooth, false));
+                layout.beginLayout();
+                layout.createLine();
+                layout.endLayout();
+                return layout.glyphRuns().value(0).glyphIndexes();
+            };
+            const QRawFont raw = QRawFont::fromFont(textFont(style, img::TextContent::AntiAlias::Smooth, false));
+            const std::vector<FontGlyph> glyphs = fontGlyphs(raw, [](char32_t u) { return u < 0x250 || (u >= 0x4E00 && u < 0x4F00); });
+            QSet<QList<quint32>> seen;
+            char32_t last = 0;
+            for (const FontGlyph& g : glyphs) {
+                if (!g.feature) {
+                    QVERIFY(g.ch > last && raw.supportsCharacter(g.ch));
+                    last = g.ch;
+                    seen.clear();
+                }
+                QCOMPARE(g.ch, last);
+                style.alternate = g.alternate();
+                const QList<quint32> now = shaped(g.ch);
+                QVERIFY2(!g.feature || !seen.contains(now), qPrintable(QStringLiteral("%1 U+%2 %3").arg(family).arg(uint(g.ch), 4, 16).arg(g.feature)));
+                seen.insert(now);
+                checked += g.feature > 0;
+            }
+        }
+        if (!checked) QSKIP("Aucune police avec des variantes");
+
+        // Dans le panneau : à la fin du calque, dans la saisie, et parmi les récents
+        const std::string face = QFontDatabase::hasFamily(QStringLiteral("Inter")) ? "Inter" : "DejaVu Sans";
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(500, 200, true);
+        Session* s = canvas->session();
+        img::TextContent t;
+        t.text = "ab";
+        t.family = face;
+        t.size = 60;
+        t.m = {1, 0, 0, 1, 20, 100};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        s->setActiveLayer(layer);
+        w.command(QStringLiteral("window.panel.glyphs"))->trigger();
+        GlyphsPanel* panel = w.glyphsPanel();
+        QVERIFY(panel->isVisible());
+        QCOMPARE(panel->family()->currentFont().family(), QString::fromStdString(face));
+        const QAbstractItemModel* model = panel->grid()->model();
+        const auto variant = [&](const QString& ch) {
+            for (int i = 0; i < model->rowCount(); ++i)
+                if (model->index(i, 0).data(Qt::UserRole) == ch && !model->index(i, 0).data(GlyphsModel::AlternateRole).toString().isEmpty()) return model->index(i, 0);
+            return QModelIndex();
+        };
+        const QModelIndex a = variant(QStringLiteral("a"));
+        QVERIFY(a.isValid());
+        const QString feature = a.data(GlyphsModel::AlternateRole).toString();
+        QVERIFY(a.data(Qt::ToolTipRole).toString().startsWith(QStringLiteral("U+0061, ") + feature.left(4)));
+        const auto text = [&] { return s->doc().layer(layer).text; };
+        emit panel->grid()->doubleClicked(a);
+        QCOMPARE(text()->text, std::string("aba"));
+        QVERIFY(text()->styleAt(2).alternate && !text()->styleAt(0).alternate);
+        QCOMPARE(QString::fromStdString(text()->styleAt(2).alternate->tag), feature.left(4));
+        QCOMPARE(text()->styleAt(2).family, face);
+        QTRY_COMPARE(panel->recent()->count(), 1);
+        QVERIFY(panel->recent()->item(0)->toolTip().contains(feature.left(4)));
+        // Les pixels suivent : le glyphe dessiné n'est pas celui du caractère
+        const auto drawn = [&](const img::TextContent& c) {
+            const auto l = layoutText(c);
+            return l->layouts.at(0)->glyphRuns();
+        };
+        img::TextContent plain = *text();
+        plain.restyle([](img::CharStyle& c) { c.alternate.reset(); });
+        QList<quint32> withIt, without;
+        for (const QGlyphRun& g : drawn(*text())) withIt += g.glyphIndexes();
+        for (const QGlyphRun& g : drawn(plain)) without += g.glyphIndexes();
+        QVERIFY(withIt != without);
+        // Un ordinaire après une variante : le caractère, sans elle, à la police du texte
+        for (int i = 0; i < model->rowCount(); ++i)
+            if (model->index(i, 0).data(Qt::UserRole) == QStringLiteral("b") && model->index(i, 0).data(GlyphsModel::AlternateRole).toString().isEmpty()) {
+                emit panel->grid()->doubleClicked(model->index(i, 0));
+                break;
+            }
+        QCOMPARE(text()->text, std::string("abab"));
+        QVERIFY(!text()->styleAt(3).alternate && text()->styleAt(2).alternate);
+
+        // Variantes pour la sélection : le dernier caractère sélectionné et ses variantes, au fil de la sélection
+        panel->category()->setCurrentIndex(1);
+        QCOMPARE(model->rowCount(), 0);
+        w.setTool(Tool::Type);
+        QVERIFY(canvas->editTextLayer(layer));
+        canvas->setTextSelection(0, 1);
+        QVERIFY(model->rowCount() > 1);
+        QCOMPARE(model->index(0, 0).data(Qt::UserRole).toString(), QStringLiteral("a"));
+        QVERIFY(model->index(0, 0).data(GlyphsModel::AlternateRole).toString().isEmpty());
+        // Déjà sélectionné : il prend la variante et le reste, puis revient ; chacun s'annule d'un pas
+        emit panel->grid()->doubleClicked(model->index(1, 0));
+        QCOMPARE(canvas->editedText(), QStringLiteral("abab"));
+        QCOMPARE(canvas->textSelection(), (std::pair{0, 1}));
+        QVERIFY(text()->styleAt(0).alternate && !text()->styleAt(1).alternate);
+        emit panel->grid()->doubleClicked(model->index(0, 0));
+        QVERIFY(!text()->styleAt(0).alternate);
+        canvas->textUndo();
+        QVERIFY(text()->styleAt(0).alternate);
+        // Depuis les récents, à la place d'un autre caractère : une seule étape, et la frappe suivante est ordinaire
+        canvas->setTextSelection(1, 2);
+        emit panel->recent()->itemDoubleClicked(panel->recent()->item(panel->recent()->count() - 1));
+        QCOMPARE(canvas->editedText(), QStringLiteral("aaab"));
+        QVERIFY(text()->styleAt(1).alternate);
+        canvas->textUndo();
+        QCOMPARE(canvas->editedText(), QStringLiteral("abab"));
+        canvas->textRedo();
+        QTest::keyClicks(canvas, QStringLiteral("a"));
+        QCOMPARE(canvas->editedText(), QStringLiteral("aaaab"));
+        QVERIFY(!text()->styleAt(2).alternate);
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            panel->category()->setCurrentIndex(0);
+            panel->grid()->scrollTo(variant(QStringLiteral("a")), QAbstractItemView::PositionAtTop);
+            w.resize(1200, 800);
+            panel->grab().save(out + QStringLiteral("/glyphes-variantes.png"));
+        }
+        canvas->commitText();
+        s->markSaved({});
         QSettings().remove(QStringLiteral("glyphs/recent"));
     }
 
@@ -45681,7 +45817,7 @@ private slots:
         const auto glyphs = glyphAlternates(start, QStringLiteral("a"));
         QVERIFY(!glyphs.empty());
         QSet<quint32> ids;
-        for (const QGlyphRun& g : glyphs) ids.insert(g.glyphIndexes().first());
+        for (const GlyphForm& g : glyphs) ids.insert(g.glyph.glyphIndexes().first());
         QCOMPARE(ids.size(), qsizetype(glyphs.size())); // sans doublon
         QVERIFY(glyphAlternates(start, QStringLiteral(" ")).empty());
 
@@ -45721,8 +45857,40 @@ private slots:
         QVERIFY(!flyout());
         QTRY_VERIFY_WITH_TIMEOUT(flyout(), 3000);
         QCOMPARE(flyout()->count(), static_cast<int>(glyphs.size()));
+        // Celui de la souris ne fait que montrer
+        const auto click = [&](int i) { QTest::mouseClick(flyout(), Qt::LeftButton, {}, flyout()->cell(i).center()); };
+        click(0);
+        QTest::qWait(50);
+        QVERIFY(flyout() && !s->doc().layer(at).text->styleAt(1).alternate);
         QTest::keyClicks(canvas, QStringLiteral("b")); // le clavier reste au texte ; le volet se ferme
         QCOMPARE(canvas->editedText(), QStringLiteral("aba"));
+        QVERIFY(!flyout());
+        // À la demande : le dernier caractère non blanc de la sélection, et un clic pose sa variante sans finir la saisie
+        QTest::keyClicks(canvas, QStringLiteral(" "));
+        QCOMPARE(canvas->editedText(), QStringLiteral("ab a"));
+        canvas->setTextSelection(0, 3);
+        QCOMPARE(canvas->selectedGlyph().first, QStringLiteral("b"));
+        canvas->setTextSelection(2, 4);
+        QVERIFY(canvas->selectionInOneLine());
+        canvas->showAlternatesForSelection();
+        QVERIFY(flyout() && flyout()->count() == static_cast<int>(glyphs.size()));
+        click(1);
+        QTRY_VERIFY(!flyout());
+        QVERIFY(canvas->isEditingText() && canvas->textSelection() == std::pair(2, 4));
+        QCOMPARE(s->doc().layer(at).text->styleAt(3).alternate, std::optional(glyphs[1].alternate));
+        QVERIFY(!s->doc().layer(at).text->styleAt(2).alternate);
+        canvas->textUndo();
+        QVERIFY(!s->doc().layer(at).text->styleAt(3).alternate);
+        // Sur deux lignes, ou sans variante : rien ne s'ouvre
+        canvas->setTextSelection(2, 3);
+        QSignalSpy said(canvas, &CanvasWidget::message);
+        canvas->showAlternatesForSelection();
+        QVERIFY(!flyout() && said.count() == 1);
+        canvas->setTextSelection(1, 1);
+        canvas->pasteText(QStringLiteral("\n"));
+        canvas->setTextSelection(0, 3);
+        QVERIFY(!canvas->selectionInOneLine());
+        canvas->showAlternatesForSelection();
         QVERIFY(!flyout());
         canvas->cancelText();
         s->markSaved({});

@@ -279,8 +279,14 @@ QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, b
         if (t.hasFeature(bit)) f.setFeature(*QFont::Tag::fromString(QLatin1String(tag)), 1);
     // Crénage Métrique : les caractères chinois et japonais prennent leur largeur proportionnelle (pas en vertical)
     if (t.kerning == img::TextContent::Kerning::Metrics && !vertical) f.setFeature(QFont::Tag("palt"), 1);
-    for (int n = 0; n < 20; ++n)
-        if (t.stylisticSets & (1u << n)) f.setFeature(QFont::Tag::fromString(QStringLiteral("ss%1").arg(n + 1, 2, 10, QLatin1Char('0'))).value_or(QFont::Tag()), 1);
+    const auto stylistic = [](int n) { return QFont::Tag::fromString(QStringLiteral("ss%1").arg(n + 1, 2, 10, QLatin1Char('0'))).value_or(QFont::Tag()); };
+    if (t.alternate) { // seule la fonction de la variante est allumée
+        f.setFeature("aalt", 0);
+        f.setFeature("salt", 0);
+        for (int n = 0; n < 20; ++n) f.setFeature(stylistic(n), 0);
+        if (const auto tag = QFont::Tag::fromString(QLatin1String(t.alternate->tag))) f.setFeature(*tag, static_cast<quint32>(std::max(0, t.alternate->value)));
+    } else for (int n = 0; n < 20; ++n)
+        if (t.stylisticSets & (1u << n)) f.setFeature(stylistic(n), 1);
     f.setStyleStrategy(antialias == img::TextContent::AntiAlias::None ? QFont::NoAntialias : QFont::PreferAntialias);
     using AA = img::TextContent::AntiAlias;
     f.setHintingPreference(antialias == AA::Windows || antialias == AA::WindowsLcd ? QFont::PreferFullHinting

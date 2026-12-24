@@ -101,7 +101,145 @@ const hb_glyph_info_t* neighbour(const hb_glyph_info_t* start, const hb_glyph_in
     return nullptr;
 }
 
+using Face = std::unique_ptr<hb_face_t, decltype(&hb_face_destroy)>;
+
+// Les fonctions dont les glyphes sont des variantes, dans l'ordre où elles se lisent (PhotoCraft, text/glyphs.rs)
+constexpr int kAlternateFeatures = 22;
+hb_tag_t alternateTag(int feature) // 1 à 22
+{
+    if (feature <= 2) return feature == 1 ? HB_TAG('a', 'a', 'l', 't') : HB_TAG('s', 'a', 'l', 't');
+    const int n = feature - 2;
+    return HB_TAG('s', 's', '0' + n / 10, '0' + n % 10);
+}
+
+// Les variantes des glyphes d'une face, écriture par écriture : la mise en forme ne lit que les fonctions de celle du caractère
+class AlternateReader {
+public:
+    explicit AlternateReader(hb_face_t* face) : face_(face) {}
+
+    void read(char32_t ch, hb_codepoint_t glyph, std::vector<FontGlyph>& out)
+    {
+        if (QChar::isSpace(ch) || QChar::category(ch) == QChar::Other_Format) return; // rien à montrer
+        const Lookups& of = lookups(hb_unicode_script(hb_unicode_funcs_get_default(), ch));
+        if (!of.any) return;
+        seen_.assign(1, glyph);
+        for (int f = 1; f <= kAlternateFeatures; ++f) {
+            const std::vector<unsigned>& list = of.of[static_cast<size_t>(f - 1)];
+            if (list.empty()) continue;
+            // Chaque recherche part de ce que la précédente a laissé. Celle qui propose plusieurs glyphes choisit par la valeur de la
+            // fonction ; celle qui n'en donne qu'un le pose à toute valeur
+            states_.assign(1, {0, glyph});
+            for (const unsigned lookup : list) {
+                next_.clear();
+                for (const State& s : states_) {
+                    std::array<hb_codepoint_t, 64> found;
+                    unsigned n = found.size();
+                    const unsigned total = hb_ot_layout_lookup_get_glyph_alternates(face_, lookup, s.glyph, 0, &n, found.data());
+                    if (total == 0) next_.push_back(s);
+                    else if (total == 1) next_.push_back({s.value, found[0]});
+                    else if (s.value) next_.push_back({s.value, s.value <= n ? found[s.value - 1u] : s.glyph});
+                    else for (unsigned i = 0; i < n; ++i) next_.push_back({static_cast<uint16_t>(i + 1), found[i]});
+                }
+                states_.swap(next_);
+            }
+            for (const State& s : states_) {
+                if (std::find(seen_.begin(), seen_.end(), s.glyph) != seen_.end()) continue;
+                seen_.push_back(s.glyph);
+                out.push_back({ch, static_cast<uint8_t>(f), std::max<uint16_t>(s.value, 1)});
+            }
+        }
+    }
+
+private:
+    struct State {
+        uint16_t value;
+        hb_codepoint_t glyph;
+    };
+    struct Lookups {
+        std::array<std::vector<unsigned>, kAlternateFeatures> of;
+        bool any = false;
+    };
+
+    const Lookups& lookups(hb_script_t script)
+    {
+        if (last_ && last_->first == script) return last_->second;
+        const auto [it, fresh] = scripts_.try_emplace(script);
+        last_ = &*it;
+        Lookups& l = it->second;
+        if (!fresh) return l;
+        hb_tag_t scripts[HB_OT_MAX_TAGS_PER_SCRIPT], languages[HB_OT_MAX_TAGS_PER_LANGUAGE];
+        unsigned ns = HB_OT_MAX_TAGS_PER_SCRIPT, nl = HB_OT_MAX_TAGS_PER_LANGUAGE;
+        hb_ot_tags_from_script_and_language(script, hb_language_get_default(), &ns, scripts, &nl, languages);
+        unsigned si = HB_OT_LAYOUT_NO_SCRIPT_INDEX, li = HB_OT_LAYOUT_DEFAULT_LANGUAGE_INDEX;
+        hb_ot_layout_table_select_script(face_, HB_OT_TAG_GSUB, ns, scripts, &si, nullptr);
+        if (si == HB_OT_LAYOUT_NO_SCRIPT_INDEX) return l;
+        hb_ot_layout_script_select_language(face_, HB_OT_TAG_GSUB, si, nl, languages, &li);
+        for (int f = 1; f <= kAlternateFeatures; ++f) {
+            unsigned feature = 0;
+            if (!hb_ot_layout_language_find_feature(face_, HB_OT_TAG_GSUB, si, li, alternateTag(f), &feature)) continue;
+            std::vector<unsigned>& list = l.of[static_cast<size_t>(f - 1)];
+            unsigned count = hb_ot_layout_feature_get_lookups(face_, HB_OT_TAG_GSUB, feature, 0, nullptr, nullptr);
+            list.resize(count);
+            hb_ot_layout_feature_get_lookups(face_, HB_OT_TAG_GSUB, feature, 0, &count, list.data());
+            list.resize(count);
+            std::sort(list.begin(), list.end());
+            l.any |= !list.empty();
+        }
+        return l;
+    }
+
+    hb_face_t* face_;
+    std::map<hb_script_t, Lookups> scripts_;
+    std::pair<const hb_script_t, Lookups>* last_ = nullptr;
+    std::vector<hb_codepoint_t> seen_;
+    std::vector<State> states_, next_;
+};
+
 } // namespace
+
+std::optional<img::GlyphAlternate> FontGlyph::alternate() const
+{
+    if (!feature) return std::nullopt;
+    char name[4];
+    hb_tag_to_string(alternateTag(feature), name);
+    return img::GlyphAlternate{std::string(name, 4), value};
+}
+
+std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool(char32_t)>& wanted)
+{
+    std::vector<FontGlyph> out;
+    if (!font.isValid()) return out;
+    QRawFont raw = font;
+    const Face face(hb_face_create_for_tables(tableFor, &raw, nullptr), hb_face_destroy);
+    const std::unique_ptr<hb_set_t, decltype(&hb_set_destroy)> codes(hb_set_create(), hb_set_destroy);
+    const std::unique_ptr<hb_map_t, decltype(&hb_map_destroy)> glyphs(hb_map_create(), hb_map_destroy);
+    hb_face_collect_nominal_glyph_mapping(face.get(), glyphs.get(), codes.get());
+    const auto shown = [&](char32_t u) { return u >= 0x20 && u != 0x7F && !(u >= 0x80 && u < 0xA0) && !QChar::isSurrogate(u) && wanted(u); };
+    if (hb_set_is_empty(codes.get())) { // une police sans table de caractères (points) : Qt seul la connaît
+        for (char32_t u = 0x20; u <= 0x1FAFF; ++u)
+            if (shown(u) && raw.supportsCharacter(u)) out.push_back({u});
+        return out;
+    }
+    AlternateReader alternates(face.get());
+    for (hb_codepoint_t u = HB_SET_VALUE_INVALID; hb_set_next(codes.get(), &u);) {
+        if (!shown(u)) continue;
+        out.push_back({u});
+        alternates.read(u, hb_map_get(glyphs.get(), u), out);
+    }
+    return out;
+}
+
+std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch)
+{
+    std::vector<FontGlyph> out;
+    if (!font.isValid()) return out;
+    const QList<quint32> glyph = font.glyphIndexesForString(QString::fromUcs4(&ch, 1));
+    if (glyph.isEmpty() || !glyph.front()) return out;
+    QRawFont raw = font;
+    const Face face(hb_face_create_for_tables(tableFor, &raw, nullptr), hb_face_destroy);
+    AlternateReader(face.get()).read(ch, glyph.front(), out);
+    return out;
+}
 
 bool fontHasFeature(const img::CharStyle& style, const char* tag)
 {

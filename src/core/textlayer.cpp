@@ -23,7 +23,7 @@ std::string firstChars(const std::string& s, size_t n)
 
 constexpr CharPatch::Field kAllFields[] = {CharPatch::Family, CharPatch::FontStyle, CharPatch::Size, CharPatch::Color, CharPatch::Leading, CharPatch::Tracking,
                                            CharPatch::Kern, CharPatch::HScale, CharPatch::VScale, CharPatch::Shift, CharPatch::Sheet,
-                                           CharPatch::Language, CharPatch::Digits};
+                                           CharPatch::Language, CharPatch::Digits, CharPatch::Alternate};
 
 bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
 {
@@ -41,6 +41,7 @@ bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
     case CharPatch::Sheet: return a.charStyle == b.charStyle;
     case CharPatch::Language: return a.language == b.language;
     case CharPatch::Digits: return a.digits == b.digits;
+    case CharPatch::Alternate: return a.alternate == b.alternate;
     }
     return true;
 }
@@ -100,12 +101,14 @@ void CharPatch::apply(CharStyle& to, double scale) const
     const uint32_t ot = to.japanese() ? openType : openType & ~(CharStyle::Hkna | CharStyle::Ital);
     to.openType = (to.openType & ~ot) | (value.openType & ot);
     to.stylisticSets = (to.stylisticSets & ~stylisticSets) | (value.stylisticSets & stylisticSets);
+    if ((openType & CharStyle::Salt) || stylisticSets) to.alternate.reset();
+    if (fields & Alternate) to.alternate = value.alternate;
 }
 
 CharPatch CharPatch::all(const CharStyle& value)
 {
     CharPatch p;
-    p.fields = 2 * Digits - 1;
+    p.fields = 2 * Alternate - 1;
     p.styles = 0xff;
     p.openType = p.stylisticSets = ~0u;
     p.everyAxis = true;
@@ -244,13 +247,32 @@ std::vector<std::string> TextContent::listMarkers() const
     return markers;
 }
 
+TextContent TextContent::withoutAlternates(bool& lost) const
+{
+    lost = false;
+    TextContent t = *this;
+    t.restyle([&](CharStyle& c) {
+        if (!c.alternate) return;
+        const GlyphAlternate a = *c.alternate;
+        c.alternate.reset();
+        const int set = a.tag.size() == 4 && a.tag.starts_with("ss") ? (a.tag[2] - '0') * 10 + a.tag[3] - '0' : 0;
+        c.stylisticSets = 0;
+        c.openType &= ~CharStyle::Salt;
+        if (a.value == 1 && a.tag == "salt") c.openType |= CharStyle::Salt;
+        else if (a.value == 1 && set >= 1 && set <= 20) c.stylisticSets = 1u << (set - 1);
+        else lost = true;
+    });
+    return t;
+}
+
 void TextContent::replaceText(size_t from, size_t to, std::string_view with)
 {
     from = std::min(from, text.size());
     to = std::clamp(to, from, text.size());
     const std::vector<CharRun> old = charRuns();
     // La plage qui reçoit le nouveau texte
-    const CharStyle host = styleAt(from < to || from == 0 ? from : from - 1);
+    CharStyle host = styleAt(from < to || from == 0 ? from : from - 1);
+    host.alternate.reset();
     const size_t end = text.size();
     if (!lists.empty()) {
         // Un retour prolonge la liste. Une fusion conserve le style du premier paragraphe.
@@ -633,9 +655,11 @@ std::vector<uint8_t> encodeText(const TextContent& t)
         }
     }
     // Texte dynamique : sa présence au bout suffit, les anciens lecteurs l'ignorent. Les encres le suivent ; sans texte
-    // dynamique, une disposition inconnue (255), que tous les lecteurs écartent, tient sa place
+    // dynamique, une disposition inconnue (255), que tous les lecteurs écartent, tient sa place. Les variantes viennent après les encres,
+    // toutes absentes s'il le faut
     const bool inks = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.exactInks() != nullptr; });
-    if (t.dynamic || inks) {
+    const bool alternates = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.alternate.has_value(); });
+    if (t.dynamic || inks || alternates) {
         const DynamicText d = t.dynamic.value_or(DynamicText{});
         o.push_back(t.dynamic ? static_cast<uint8_t>(d.layout) : 255);
         o.push_back(static_cast<uint8_t>(d.position));
@@ -643,11 +667,18 @@ std::vector<uint8_t> encodeText(const TextContent& t)
         putD(o, d.wordSpacing);
         putD(o, d.lineSpacing);
     }
-    if (inks)
+    if (inks || alternates)
         for (const CharRun& r : all) {
             const auto* k = r.style.exactInks();
             o.push_back(k ? 1 : 0);
             for (size_t i = 0; k && i < 4; ++i) putF(o, (*k)[i]);
+        }
+    if (alternates)
+        for (const CharRun& r : all) {
+            o.push_back(r.style.alternate ? 1 : 0);
+            if (!r.style.alternate) continue;
+            putS(o, r.style.alternate->tag);
+            put32(o, static_cast<uint32_t>(r.style.alternate->value));
         }
     return o;
 }
@@ -868,6 +899,19 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         if (p < end) {
             inks(t);
             for (CharRun& r : t.runs) inks(r.style);
+        }
+        const auto alternate = [&](CharStyle& c) {
+            if (!u8()) return;
+            GlyphAlternate a;
+            a.tag = str();
+            const uint32_t value = u32();
+            const bool known = a.tag.size() == 4 && std::ranges::all_of(a.tag, [](char ch) { return ch >= ' ' && ch <= '~'; });
+            if (!known || value < 1 || value > 65535) ok = false;
+            else a.value = static_cast<int>(value), c.alternate = std::move(a);
+        };
+        if (ok && p < end) {
+            alternate(t);
+            for (CharRun& r : t.runs) alternate(r.style);
         }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;

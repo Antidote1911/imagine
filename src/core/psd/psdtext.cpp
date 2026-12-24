@@ -1280,24 +1280,29 @@ bool linesOnLowerHalf(const TextContent& t)
 
 bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
 {
-    if (linesOnLowerHalf(*l.text)) out.warn(layerNote(l.name, translate("core", "texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première")));
+    // Un PSD n'a pas de place pour une variante de glyphe, sauf celle d'une fonction qu'il sait allumer
+    bool lost = false;
+    const std::shared_ptr<const TextContent> text = std::any_of(l.text->runs.begin(), l.text->runs.end(), [](const CharRun& r) { return r.style.alternate.has_value(); }) || l.text->alternate
+                                                        ? std::make_shared<const TextContent>(l.text->withoutAlternates(lost)) : l.text;
+    if (lost) out.warn(layerNote(l.name, translate("core", "des variantes de glyphes ne tiennent pas dans un PSD : elles restent dessinées, et leur caractère d'origine revient si le texte y est modifié")));
+    if (linesOnLowerHalf(*text)) out.warn(layerNote(l.name, translate("core", "texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première")));
     if (!out.texts) out.texts = std::make_shared<TextState>(out);
     TextState& state = *out.texts;
     const Block* block = typeBlock(raw);
     const auto old = block ? parseTySh(*block->data) : std::nullopt;
     const auto was = block ? parseText(*block->data, state.txt2.get(), out.ctx.cmyk.get()) : std::nullopt;
-    const auto pathFrame = was && was->text.box == l.text->box && was->text.onPath() == l.text->onPath() ? was->pathFrame : std::nullopt;
+    const auto pathFrame = was && was->text.box == text->box && was->text.onPath() == text->onPath() ? was->pathFrame : std::nullopt;
     std::optional<TySh> made;
     bool changed = true;
     if (was && old) {
         TextContent a = was->text;
-        a.m = l.text->m;
-        if (a == *l.text) {
+        a.m = text->m;
+        if (a == *text) {
             changed = false;
-            if (was->text.m != l.text->m) {
+            if (was->text.m != text->m) {
                 // Déplacé ou transformé : la matrice du fichier suit
                 const auto back = inverse(was->text.m);
-                const Matrix m = back ? multiply(multiply(l.text->m, *back), old->m) : l.text->m;
+                const Matrix m = back ? multiply(multiply(text->m, *back), old->m) : text->m;
                 if (safe(m)) {
                     made = *old;
                     made->m = m;
@@ -1311,7 +1316,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
         // La boîte des pixels, dans l'espace du texte
         std::array<double, 4> ink{};
         if (const Rect r = contentBounds(l); !r.empty())
-            if (const auto back = inverse(l.text->m)) {
+            if (const auto back = inverse(text->m)) {
                 bool first = true;
                 for (const double x : {double(r.x), double(r.right())})
                     for (const double y : {double(r.y), double(r.bottom())}) {
@@ -1320,9 +1325,9 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
                         first = false;
                     }
             }
-        if (!safe(l.text->m)) return false;
-        if (l.text->inArea()) out.warn(layerNote(l.name, translate("core", "texte dans une forme enregistré comme texte de paragraphe, dans le cadre de la forme")));
-        made = buildText(*l.text, old, out.doc.textStyles, ink, pathFrame.has_value());
+        if (!safe(text->m)) return false;
+        if (text->inArea()) out.warn(layerNote(l.name, translate("core", "texte dans une forme enregistré comme texte de paragraphe, dans le cadre de la forme")));
+        made = buildText(*text, old, out.doc.textStyles, ink, pathFrame.has_value());
     }
     // Chaque texte a son propre rang dans Txt2
     const auto had = old ? textIndex(*old) : std::nullopt;
@@ -1334,7 +1339,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
         if (!made) made = *old;
         setIndex(made->text, index);
     }
-    if (changed || !own) state.changed.push_back({index, l.text, pathFrame, changed ? std::nullopt : had});
+    if (changed || !own) state.changed.push_back({index, text, pathFrame, changed ? std::nullopt : had});
     state.any = true;
     if (made) {
         Bytes data = writeTySh(*made);

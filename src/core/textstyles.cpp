@@ -132,6 +132,17 @@ CharStyle resolvedCharacter(const TextStyles& styles, const std::string& paragra
     return c;
 }
 
+namespace {
+
+// Ce qu'un style prend du texte choisi : une variante de glyphe ne vaut que pour son caractère
+CharPatch styleOverrides(const TextStyles& styles, CharStyle c, const std::string& paragraph)
+{
+    c.alternate.reset();
+    return characterOverrides(styles, c, paragraph);
+}
+
+} // namespace
+
 CharPatch characterOverrides(const TextStyles& styles, const CharStyle& c, const std::string& paragraph)
 {
     CharStyle base = resolvedCharacter(styles, paragraph, c.charStyle);
@@ -245,7 +256,7 @@ bool createTextStyle(Document& doc, bool paragraph, const std::string& name, con
         const std::string under = paragraph ? std::string() : p.paraStyle;
         c.charStyle.clear();
         p.paraStyle.clear();
-        s.chars.add(characterOverrides(doc.textStyles, c, under));
+        s.chars.add(styleOverrides(doc.textStyles, c, under));
         if (paragraph) s.paras.add(paragraphOverrides(doc.textStyles, p));
     }
     listOf(doc.textStyles, paragraph).push_back(std::move(s));
@@ -271,14 +282,14 @@ bool redefineTextStyle(Document& doc, bool paragraph, const std::string& name, c
     ParaStyle p = from.firstPara();
     if (paragraph) {
         // Les réglages du style de caractère n'entrent pas dans celui du paragraphe
-        CharPatch over = characterOverrides(doc.textStyles, c, name);
+        CharPatch over = styleOverrides(doc.textStyles, c, name);
         if (const TextStyle* own = findTextStyle(doc.textStyles, false, c.charStyle)) over.remove(own->chars);
         s->chars.add(over);
         p.paraStyle = name;
         s->paras.add(paragraphOverrides(doc.textStyles, p));
     } else {
         c.charStyle = name;
-        s->chars.add(characterOverrides(doc.textStyles, c, p.paraStyle));
+        s->chars.add(styleOverrides(doc.textStyles, c, p.paraStyle));
     }
     if (now == doc.textStyles) return false;
     setStyles(doc, std::move(now));

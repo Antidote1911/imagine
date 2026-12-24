@@ -1,38 +1,78 @@
 // Panneau Glyphes de Photoshop : police et style, liste Afficher (police entière ou une catégorie de caractères),
-// glyphes récemment utilisés, grille des caractères de la police, taille des cases. Un double-clic insère le
-// caractère dans le texte en cours de saisie, sinon à la fin du calque de texte actif (règle de PhotoCraft).
+// glyphes récemment utilisés, grille des caractères de la police, chacun suivi de ses variantes OpenType, taille des cases. Un double-clic
+// insère le glyphe dans le texte en cours de saisie, sinon à la fin du calque de texte actif (règle de PhotoCraft).
 #pragma once
 
+#include "opentype.h"
+
+#include <QAbstractListModel>
+#include <QFont>
 #include <QWidget>
 
 class QComboBox;
 class QFontComboBox;
+class QListView;
 class QListWidget;
 class QSlider;
+
+// D'où vient un glyphe choisi : la variante et la police où elle existe ; un caractère prend la police du texte
+struct GlyphSource {
+    std::optional<img::GlyphAlternate> alternate;
+    QString family, style;
+    // Ce qui change au style du texte qui le reçoit
+    img::CharPatch change(const img::CharStyle& at) const;
+};
+
+// Les cases de la grille. Une police peut en avoir plus de cent mille : seules celles à l'écran sont préparées
+class GlyphsModel : public QAbstractListModel {
+    Q_OBJECT
+public:
+    enum Role { AlternateRole = Qt::UserRole + 1 }; // Qt::UserRole : le caractère ; ici « ss01=1 », vide pour lui-même
+    using QAbstractListModel::QAbstractListModel;
+    int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : static_cast<int>(glyphs_.size()); }
+    QVariant data(const QModelIndex& index, int role) const override;
+    void setGlyphs(std::vector<FontGlyph> glyphs, const QFont& font);
+    void setFont(const QFont& font);
+    const std::vector<FontGlyph>& glyphs() const { return glyphs_; }
+
+private:
+    std::vector<FontGlyph> glyphs_;
+    QFont font_;
+};
 
 class GlyphsPanel : public QWidget {
     Q_OBJECT
 public:
     explicit GlyphsPanel(QWidget* parent = nullptr);
     void setFontFamily(const QString& family, const QString& style); // police du texte actif
-    QListWidget* grid() const { return grid_; }
+    void setSelection(const QString& ch); // caractère dont « Variantes pour la sélection » montre les variantes ; vide : aucun
+    QListView* grid() const { return grid_; }
     QListWidget* recent() const { return recent_; }
     QComboBox* category() const { return category_; }
     QFontComboBox* family() const { return family_; }
-    void addRecent(const QString& ch);
+    void addRecent(const QString& ch, const GlyphSource& source);
 
 signals:
-    void glyphChosen(const QString& ch);
+    void glyphChosen(const QString& ch, const GlyphSource& source);
+
+protected:
+    void showEvent(QShowEvent* e) override;
 
 private:
-    void fill();       // les récents et la grille
+    void fill();       // les récents et la grille, à la prochaine ouverture si le panneau est fermé
+    void resizeCells();
     void fillRecent(); // les récents seuls (la grille garde ses cases pendant un double-clic)
     void fillStyles();
+    QFont cellFont(const QString& family, const QString& style) const;
     QFont cellFont() const;
 
     QFontComboBox* family_ = nullptr;
     QComboBox *style_ = nullptr, *category_ = nullptr;
-    QListWidget *grid_ = nullptr, *recent_ = nullptr;
+    QListView* grid_ = nullptr;
+    GlyphsModel* model_ = nullptr;
+    QListWidget* recent_ = nullptr;
+    QString selected_;
+    bool stale_ = true;
     QSlider* zoom_ = nullptr;
     QStringList recentList_;
 };

@@ -3787,6 +3787,10 @@
         <source>Impossible d&apos;utiliser l&apos;outil Texte, car le calque est verrouillé.</source>
         <translation>Could not use the type tool because the layer is locked.</translation>
     </message>
+    <message>
+        <source>La police n&apos;a pas de variantes pour le caractère sélectionné.</source>
+        <translation>The selected character has no alternates in its font.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -33398,6 +33402,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>des données ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (%1) ; l&apos;ordre Macintosh les garde</source>
         <translation>some data cannot be converted to Intel byte order and is not in this TIFF (%1); Macintosh byte order keeps it</translation>
+    </message>
+    <message>
+        <source>des variantes de glyphes ne tiennent pas dans un PSD : elles restent dessinées, et leur caractère d&apos;origine revient si le texte y est modifié</source>
+        <translation>some glyph alternates cannot be stored in a PSD: they stay drawn, and the original character returns if the text is edited there</translation>
     </message>
 </context>
 <context>

@@ -1760,13 +1760,16 @@ void MainWindow::createDocks()
     paragraphDock->toggleView(false);
     // Glyphes : panneau flottant, fermé par défaut
     glyphsPanel_ = new GlyphsPanel;
-    connect(glyphsPanel_, &GlyphsPanel::glyphChosen, this, [this](const QString& ch) {
+    connect(glyphsPanel_, &GlyphsPanel::glyphChosen, this, [this](const QString& ch, const GlyphSource& source) {
+        const auto change = [&source](const img::CharStyle& at) { return source.change(at); };
         // Dans le texte en cours de saisie (à la place de la sélection), sinon à la fin du calque de texte actif
-        if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->pasteText(ch);
+        if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->insertGlyph(ch, change);
         else if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->text)
             s->changeActiveText(
-                [&ch](img::TextContent t) {
-                    t.replaceText(t.text.size(), t.text.size(), ch.toStdString());
+                [&](img::TextContent t) {
+                    const size_t end = t.text.size();
+                    t.replaceText(end, end, ch.toStdString());
+                    t.restyle(end, t.text.size(), [&](img::CharStyle& at) { change(at).apply(at, t.shownScale()); });
                     return t;
                 },
                 tr("Insérer un glyphe"));
@@ -1774,7 +1777,7 @@ void MainWindow::createDocks()
             statusBar()->showMessage(tr("Sélectionnez un calque de texte ou cliquez dans un texte pour insérer des glyphes."), 6000);
             return;
         }
-        glyphsPanel_->addRecent(ch);
+        glyphsPanel_->addRecent(ch, source);
     });
     // Journal des mesures : panneau flottant, fermé par défaut ; il s'ouvre au premier enregistrement
     measureLog_.dataPoints = savedMeasurementPoints();
@@ -5809,6 +5812,8 @@ void MainWindow::syncTextOptions()
         tools_.showTextDefaults(tools_.textDefault.size);
     }
     syncDynamicText();
+    const auto [glyph, glyphStyle] = c ? c->selectedGlyph() : std::pair<QString, img::CharStyle>();
+    if (glyphsPanel_) glyphsPanel_->setSelection(glyph);
     // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
     if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedParagraphs == tools_.paraMixed && mixedAxes == tools_.textMixed.axes) return;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
@@ -5816,7 +5821,10 @@ void MainWindow::syncTextOptions()
     if (paragraphPanel_) paragraphPanel_->refresh();
     if (propertiesPanel_) propertiesPanel_->refreshText(c && c->isEditingText());
     if (characterStylesPanel_ && c && c->isEditingText()) characterStylesPanel_->refresh();
-    if (glyphsPanel_ && l && l->text) glyphsPanel_->setFontFamily(QString::fromStdString(l->text->family), QString::fromStdString(l->text->style));
+    if (glyphsPanel_ && l && l->text) {
+        const img::CharStyle& shown = glyph.isEmpty() ? *l->text : glyphStyle;
+        glyphsPanel_->setFontFamily(QString::fromStdString(shown.family), QString::fromStdString(shown.style));
+    }
 }
 
 void MainWindow::colorsChanged()
@@ -16660,7 +16668,7 @@ std::vector<MainWindow::ContextItem> MainWindow::textContextItems(CanvasWidget* 
         v.push_back({QString(), tr("Coller les attributs de texte"), [canvas] { canvas->pasteTextAttributes(); }, canvas->canPasteTextAttributes()});
         v.push_back({QString(), tr("Effacer"), [canvas] { canvas->deleteSelectedText(); }, selected});
         sep();
-        v.push_back({QString(), tr("Afficher les variantes pour la sélection"), [canvas] { canvas->showAlternatesForSelection(); }, selected});
+        v.push_back({QString(), tr("Afficher les variantes pour la sélection"), [canvas] { canvas->showAlternatesForSelection(); }, canvas->selectionInOneLine()});
     }
     sep();
     v.push_back({QStringLiteral("edit.checkSpelling"), QString()});

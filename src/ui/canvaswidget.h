@@ -198,6 +198,11 @@ public:
     bool canPasteTextAttributes() const;
     void pasteTextAttributes();        // Coller les attributs de texte
     void showAlternatesForSelection(); // Afficher les variantes pour la sélection
+    bool selectionInOneLine() const;
+    // Dernier caractère non blanc de la sélection, dont les variantes se montrent, et son style ; vide : pas de sélection
+    std::pair<QString, img::CharStyle> selectedGlyph() const;
+    // Panneau Glyphes : ch à la place de la sélection, avec change ; déjà sélectionné, il reste et prend change
+    void insertGlyph(const QString& ch, const std::function<img::CharPatch(const img::CharStyle&)>& change);
     QString editedText() const { return text_ ? text_->s : QString(); }
     // Le texte en cours de saisie et sa sélection (en octets), pour les commandes OpenType
     const img::TextContent* editedContent() const { return text_ ? &text_->t : nullptr; }
@@ -900,7 +905,7 @@ private:
     Qt::KeyboardModifiers textMods_; // à l'appui
     QTimer alternatesTimer_;                          // Variantes de glyphes : une seconde après le glisser qui sélectionne un caractère
     QPointer<class GlyphAlternatesFlyout> alternates_;
-    void showGlyphAlternates();
+    void showGlyphAlternates(int at, bool picks); // du caractère at ; picks : un clic pose la variante
     void closeGlyphAlternates();
     bool textSnapX_ = false, textSnapY_ = false; // coin du cadre aimanté sur cet axe
     bool textAfterCommit_ = false, textMoved_ = false; // Maj + clic qui a validé un texte : un glisser ne fait alors rien
@@ -927,7 +932,8 @@ private:
     CanvasWidget* textView() const; // la vue de ce document où l'on tape, s'il y en a une
     void textEdited(); // après une modification du texte : mise en page et calque
     void pushTextUndo(); // avant une modification
-    void insertText(const QString& s, bool typed = false);
+    void insertText(const QString& s, bool typed = false, const std::function<img::CharPatch(const img::CharStyle&)>& change = {});
+    std::pair<int, int> selectedGlyphRange() const;
     void insertText(const img::TextContent& styled);
     void detectList();
     void replaceText(int from, int to, const QString& with); // text_->s et ses styles

@@ -527,19 +527,62 @@ void CanvasWidget::textRelease()
     newText(box);
 }
 
-void CanvasWidget::showGlyphAlternates()
+void CanvasWidget::showGlyphAlternates(int at, bool picks)
 {
-    if (!text_ || !textLayout_ || drag_ != Drag::None || text_->caret == text_->anchor) return;
-    const int at = std::min(text_->caret, text_->anchor);
-    const img::CharStyle& style = textLayout_->spanAt(at).style;
-    std::vector<QGlyphRun> glyphs = glyphAlternates(style, text_->s.mid(at, std::max(text_->caret, text_->anchor) - at));
-    const std::vector<QPolygonF> cells = textRangeShapes(*textLayout_, at, std::max(text_->caret, text_->anchor), textWarp(text_->t, *textLayout_));
-    if (glyphs.empty() || cells.empty()) return;
-    alternates_ = new GlyphAlternatesFlyout(std::move(glyphs), this);
+    if (!text_ || !textLayout_) return;
+    const int end = nextCharacter(text_->s, at);
+    std::vector<GlyphForm> glyphs = glyphAlternates(textLayout_->spanAt(at).style, text_->s.mid(at, end - at));
+    const std::vector<QPolygonF> cells = textRangeShapes(*textLayout_, at, end, textWarp(text_->t, *textLayout_));
+    if (glyphs.empty() || cells.empty()) {
+        if (picks) emit message(tr("La police n'a pas de variantes pour le caractère sélectionné."));
+        return;
+    }
+    alternates_ = new GlyphAlternatesFlyout(std::move(glyphs), picks, this);
+    // Poser la variante ferme le volet : après la fin de son clic
+    connect(alternates_, &GlyphAlternatesFlyout::picked, this, [this, at, end](const img::GlyphAlternate& alternate) {
+        if (!alternates_) return; // le texte ou la sélection a changé entre-temps
+        editText([&](img::TextContent& t, size_t, size_t) {
+            t.restyle(bytes(text_->s, at), bytes(text_->s, end), [&](img::CharStyle& c) { c.alternate = alternate; });
+        });
+        closeGlyphAlternates();
+    }, Qt::QueuedConnection);
     const QRectF cell = viewRotation().mapRect(textToWidget().map(cells.front()).boundingRect()); // sous le caractère
     alternates_->move(std::clamp(static_cast<int>(cell.center().x()) - alternates_->width() / 2, 0, std::max(0, width() - alternates_->width())),
                       static_cast<int>(std::ceil(cell.bottom())));
     alternates_->show();
+}
+
+std::pair<int, int> CanvasWidget::selectedGlyphRange() const
+{
+    if (!text_) return {0, 0};
+    const int from = std::min(text_->caret, text_->anchor), to = std::max(text_->caret, text_->anchor);
+    for (int end = to; end > from;) {
+        const int start = previousCharacter(text_->s, end);
+        if (!text_->s[start].isSpace()) return {std::max(start, from), end};
+        end = start;
+    }
+    return {from == to ? to : previousCharacter(text_->s, to), to}; // que des blancs : le dernier
+}
+
+std::pair<QString, img::CharStyle> CanvasWidget::selectedGlyph() const
+{
+    const auto [from, to] = selectedGlyphRange();
+    if (from == to) return {};
+    return {text_->s.mid(from, to - from), text_->t.styleAt(bytes(text_->s, from))};
+}
+
+bool CanvasWidget::selectionInOneLine() const
+{
+    if (!text_ || !textLayout_ || text_->caret == text_->anchor) return false;
+    const int from = std::min(text_->caret, text_->anchor), to = std::max(text_->caret, text_->anchor);
+    return std::ranges::count_if(textLayout_->lines, [&](const TextLayoutInfo::Line& l) { return l.start < to && l.end > from; }) == 1;
+}
+
+void CanvasWidget::insertGlyph(const QString& ch, const std::function<img::CharPatch(const img::CharStyle&)>& change)
+{
+    if (!text_) return;
+    if (text_->s.mid(std::min(text_->caret, text_->anchor), std::abs(text_->caret - text_->anchor)) != ch) return insertText(ch, false, change);
+    editText([&](img::TextContent& t, size_t from, size_t to) { t.restyle(from, to, [&](img::CharStyle& c) { change(c).apply(c, t.shownScale()); }); });
 }
 
 void CanvasWidget::newText(const QRectF& r)
@@ -663,7 +706,7 @@ void CanvasWidget::selectTextWord(QPointF widgetPos)
     textCaretTo(end < 0 ? static_cast<int>(text_->s.size()) : static_cast<int>(end), true);
 }
 
-void CanvasWidget::insertText(const QString& s, bool typed)
+void CanvasWidget::insertText(const QString& s, bool typed, const std::function<img::CharPatch(const img::CharStyle&)>& change)
 {
     if (!text_) return;
     pushTextUndo();
@@ -676,6 +719,8 @@ void CanvasWidget::insertText(const QString& s, bool typed)
     const int end = a + static_cast<int>(clean.size());
     if (pending)
         text_->t.restyle(from, bytes(text_->s, end), [&, scale = text_->t.shownScale()](img::CharStyle& c) { pending->apply(c, scale); });
+    if (change)
+        text_->t.restyle(from, bytes(text_->s, end), [&, scale = text_->t.shownScale()](img::CharStyle& c) { change(c).apply(c, scale); });
     text_->pending.reset();
     text_->caret = text_->anchor = end;
     if (typed && tools_->textPrefs.autoLists && clean == QLatin1String(" ")) detectList();
@@ -827,7 +872,8 @@ void CanvasWidget::pasteTextAttributes()
     if (!part) return;
     if (const auto used = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(sheets.constData()), static_cast<size_t>(sheets.size())))
         session_->addTextStyles(*used);
-    const img::CharStyle source = part->styleAt(0);
+    img::CharStyle source = part->styleAt(0);
+    source.alternate.reset(); // celle de son seul caractère
     editText([&source](img::TextContent& t, size_t from, size_t to) {
         if (from < to) t.restyle(from, to, [&source](img::CharStyle& st) { st = source; });
     });
@@ -837,7 +883,7 @@ void CanvasWidget::pasteTextAttributes()
 void CanvasWidget::showAlternatesForSelection()
 {
     closeGlyphAlternates();
-    showGlyphAlternates();
+    if (selectionInOneLine()) showGlyphAlternates(selectedGlyphRange().first, true);
 }
 
 void CanvasWidget::deleteSelectedText()

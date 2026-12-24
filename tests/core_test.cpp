@@ -29605,6 +29605,75 @@ static void testTextInks()
     CHECK(convertMode(d, ColorMode::Cmyk, false, "Fond") && d.layer(d.active()).text->exactInks());
 }
 
+// Variante de glyphe : gardée dans le fichier Imagine, retirée par les réglages stylistiques et par la frappe ; un PSD n'en garde que ce
+// qu'il a pour elle, et le reste se dit
+static void testTextAlternates()
+{
+    using namespace img;
+    TextContent t;
+    t.text = "abcd";
+    const std::vector<uint8_t> bare = encodeText(t);
+    t.restyle(1, 2, [](CharStyle& c) { c.alternate = GlyphAlternate{"ss01", 1}; });
+    t.restyle(2, 3, [](CharStyle& c) { c.alternate = GlyphAlternate{"aalt", 3}; });
+    CHECK(t.runs.size() == 3);
+    const auto raw = encodeText(t);
+    CHECK(decodeText(raw.data(), raw.size()) == t && raw.size() > bare.size());
+    for (size_t n = bare.size() + 1; n < raw.size(); ++n) { // coupé : refusé, ou lu sans rien inventer
+        const auto cut = decodeText(raw.data(), n);
+        CHECK(!cut || cut->text == t.text);
+    }
+    TextContent whole = t;
+    whole.runs.clear();
+    whole.alternate = GlyphAlternate{"salt", 2};
+    whole.dynamic = DynamicText{};
+    const auto other = encodeText(whole);
+    CHECK(decodeText(other.data(), other.size()) == whole);
+
+    // Un réglage stylistique la retire, un autre non ; tout prendre d'un style la prend aussi
+    CharStyle c = t.styleAt(1);
+    CharPatch bold;
+    bold.fields = CharPatch::Size;
+    bold.value.size = 80;
+    bold.apply(c, 1);
+    CHECK(c.alternate);
+    CharPatch set;
+    set.stylisticSets = 2;
+    set.value.stylisticSets = 2;
+    set.apply(c, 1);
+    CHECK(!c.alternate && c.stylisticSets == 2);
+    CharPatch::all(t.styleAt(2)).apply(c, 1);
+    CHECK(c.alternate == t.styleAt(2).alternate);
+    CHECK(t.mixed(1, 3).fields & CharPatch::Alternate);
+    // Ce qui se tape à sa suite, ou à sa place, est un caractère ordinaire
+    TextContent typed = t;
+    typed.replaceText(3, 3, "x");
+    CHECK(!typed.styleAt(3).alternate && typed.styleAt(2).alternate);
+    typed.replaceText(1, 2, "y");
+    CHECK(typed.text == "aycxd" && !typed.styleAt(1).alternate);
+
+    Document d(60, 40);
+    d.addLayer("Titre");
+    d.layer(d.active()).text = std::make_shared<const TextContent>(t);
+    std::vector<std::string> notes;
+    const Document back = openPsd(savePsd(d, {}, &notes));
+    CHECK(anyWarning(notes, {"Titre", "variantes de glyphes"}));
+    const auto& read = back.layer(back.layerCount() - 1).text;
+    CHECK(read && read->text == t.text && read->styleAt(1).stylisticSets == 1 && !read->styleAt(0).stylisticSets && !read->styleAt(2).stylisticSets);
+    t.restyle(2, 3, [](CharStyle& s) { s.alternate = GlyphAlternate{"salt", 1}; });
+    d.layer(d.active()).text = std::make_shared<const TextContent>(t);
+    notes.clear();
+    const Document kept = openPsd(savePsd(d, {}, &notes));
+    CHECK(!anyWarning(notes, {"variantes de glyphes"}));
+    CHECK(kept.layer(kept.layerCount() - 1).text->styleAt(2).openType & CharStyle::Salt);
+
+    // Un style créé depuis un caractère n'emporte pas sa variante
+    TextContent first = t;
+    first.text = "b", first.runs.clear();
+    first.alternate = GlyphAlternate{"ss01", 1}, first.color = {1, 0, 0};
+    CHECK(createTextStyle(d, false, "Neuf", first));
+    CHECK(!(findTextStyle(d.textStyles, false, "Neuf")->chars.fields & CharPatch::Alternate) && (findTextStyle(d.textStyles, false, "Neuf")->chars.fields & CharPatch::Color));
+}
+
 // Encres des calques de remplissage, des contours de forme et des effets : gardées dans les deux fichiers, peintes telles
 // quelles et converties elles-mêmes (PhotoCraft : io/src/blocks.rs, compose/src/cmyk_split.rs, gradient_fill.rs)
 static void testFillInks()
@@ -41761,6 +41830,7 @@ static void testFrequencySeparation()
     X(testTextPaths) \
     X(testTextLayers) \
     X(testTextInks) \
+    X(testTextAlternates) \
     X(testFillInks) \
     X(testDynamicText) \
     X(testTextNamesAndScale) \

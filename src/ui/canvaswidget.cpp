@@ -232,7 +232,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     setTabletTracking(true);
     // Clignotement du point d'insertion du texte
     alternatesTimer_.setSingleShot(true);
-    connect(&alternatesTimer_, &QTimer::timeout, this, &CanvasWidget::showGlyphAlternates);
+    connect(&alternatesTimer_, &QTimer::timeout, this, [this] {
+        if (text_ && drag_ == Drag::None && text_->caret != text_->anchor) showGlyphAlternates(std::min(text_->caret, text_->anchor), false);
+    });
     edgeTimer_.setInterval(16);
     connect(&edgeTimer_, &QTimer::timeout, this, [this] {
         const double seconds = std::min(edgeClock_.restart() / 1000.0, 0.1);

@@ -25,6 +25,14 @@ struct FontVariation {
     bool operator==(const FontVariation&) const = default;
 };
 
+// Glyphe choisi à la place de celui d'un caractère : la fonction OpenType qui le donne (« aalt », « salt », « ss01 » à « ss20 ») et son
+// rang parmi ceux de cette fonction, depuis 1
+struct GlyphAlternate {
+    std::string tag;
+    int value = 1;
+    bool operator==(const GlyphAlternate&) const = default;
+};
+
 // Style de caractère : les réglages du panneau Caractère, pour une plage du texte
 struct CharStyle {
     std::string family; // famille de police ; vide : celle par défaut
@@ -68,6 +76,9 @@ struct CharStyle {
     };
     uint32_t openType = Liga;
     uint32_t stylisticSets = 0; // bit n-1 : jeu stylistique n (ss01…ss20)
+    // Variante posée depuis le panneau Glyphes ou les variantes de la sélection. Elle remplace Variantes stylistiques et les jeux
+    // stylistiques pour ces caractères ; en changer un la retire, et le texte tapé à sa suite ne la reprend pas
+    std::optional<GlyphAlternate> alternate;
     std::string charStyle;      // style du panneau Styles de caractères (vide : Aucun)
     std::string language;       // langue (étiquette BCP 47 : « fr », « en-US », « ja »…) ; vide : non choisie
     // Chiffres (panneau Caractère, PhotoCraft #10996, #6685) : ceux avec lesquels 0 à 9 sont dessinés ; le texte garde les
@@ -90,7 +101,7 @@ struct CharStyle {
 // propre à chaque caractère
 struct CharPatch {
     enum Field : uint32_t { Family = 1, FontStyle = 2, Size = 4, Color = 8, Leading = 16, Tracking = 32, Kern = 64, HScale = 128, VScale = 256, Shift = 512, Sheet = 1024, Language = 2048,
-                           Digits = 4096 };
+                           Digits = 4096, Alternate = 8192 };
     uint32_t fields = 0;
     uint8_t styles = 0;         // bits de CharStyle::styles à prendre dans value
     uint32_t openType = 0, stylisticSets = 0;
@@ -242,8 +253,11 @@ struct TextContent : CharStyle, ParaStyle {
     // fn sur le style de chaque plage qui touche [from, to[ (un texte vide : son style) ; sans bornes, tout le texte
     void restyle(size_t from, size_t to, const std::function<void(CharStyle&)>& fn);
     void restyle(const std::function<void(CharStyle&)>& fn) { restyle(0, text.size(), fn); }
-    // Remplace [from, to[ : le nouveau texte prend le style du premier caractère remplacé, sinon de celui d'avant
+    // Remplace [from, to[ : le nouveau texte prend le style du premier caractère remplacé, sinon de celui d'avant, sans sa variante
     void replaceText(size_t from, size_t to, std::string_view with);
+    // Le même texte, ses variantes ramenées à Variantes stylistiques et aux jeux stylistiques, seuls réglages d'un PSD ; lost : l'une
+    // d'elles n'y a pas d'équivalent
+    TextContent withoutAlternates(bool& lost) const;
     // Réglages qui ne sont pas les mêmes partout dans [from, to[
     CharPatch mixed(size_t from, size_t to) const;
 
