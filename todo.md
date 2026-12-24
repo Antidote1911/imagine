@@ -6562,9 +6562,11 @@ la 0.37.0.
       commandes visent le tracé de travail même devant une forme, sinon le tracé du calque ; Fusionner les composants avec la
       Plume fond aussi un tracé de travail caché. Série 220, essais `commandsWithoutChosenPath`, `workPathStaysUnchosen` et
       `mergePathComponents`.
-- [ ] Tracé d'une forme active : Imagine le choisit dans le panneau Tracés, PhotoCraft non ; en mode Tracé, la Plume y dessine donc
-      au lieu de commencer un tracé de travail.
-- [ ] Fusionner les composants d'un masque vectoriel visé (PhotoCraft le fait avec la Plume).
+- [x] Tracé d'une forme active : montré sans être choisi dans le panneau Tracés ; en mode Tracé, la Plume et les outils de forme
+      commencent un tracé de travail, série 223. Essai `activeShapeStaysUnchosen`.
+- [x] Fusionner les composants d'un masque vectoriel visé, série 223. Essai `mergeVectorMaskComponents`.
+- [ ] Tracés : garder choisi un tracé enregistré quand un calque de forme devient actif ; refuser de fusionner un sous-tracé
+      ouvert (PhotoCraft).
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
       clavier pilotés, pression du stylet, `ui.set`.
@@ -6614,9 +6616,14 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
       `testSharedHealing`.
 - [x] Styles de calque : cartes des effets gardées pendant le trait tant que la forme du calque ne change pas, série 222. Essai
       `testStyleWhilePainting`.
-- [ ] Peindre au bord d'un calque à Contour ou à Biseautage : 200 à 300 ms par image sur 24 Mpx.
-- [ ] Documents 16 bits : 50 à 80 ms au relâchement du bouton ; Flou et Mélangeur de 1000 px encore en retard.
-- [ ] Correcteur : 0,2 à 0,7 s au relâchement d'un long trait ; Forme double toujours sur un seul cœur.
+- [x] Peindre au bord d'un calque à Contour ou à Biseautage : cartes des effets réparties sur les cœurs, 300 ms deviennent 90
+      au premier appui, série 223. Essai `testSharedEffectMaps`.
+- [ ] Contour et Biseautage : encore 140 à 185 ms sur l'image la plus lente (24 Mpx), le calque entier est relu.
+- [x] Documents 16 bits : relâchement du bouton, 50 à 60 ms deviennent 10 à 23 (bornes du contenu lues tuile par tuile), série 223.
+- [ ] Documents 16 bits : Flou et Mélangeur de 1000 px, 7 et 6 ms par position, encore en retard sur la souris.
+- [x] Forme double sur plusieurs cœurs : à 1000 px, 5,5 ms par position deviennent 1,5, série 223.
+- [x] Correcteur au relâchement : 750 ms deviennent 400 à 460 pour un long trait de 1000 px, mêmes pixels, série 223.
+- [ ] Correcteur : encore 0,3 à 0,45 s au relâchement d'un long trait.
 - [ ] Fichiers PSD relus sans erreur par Photoshop
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
 - [x] Export AVIF avec transparence et profil ICC, série 50.

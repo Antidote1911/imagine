@@ -3811,11 +3811,12 @@ void Session::editPath(int index, bool draws)
 void Session::forgetPath()
 {
     if (chosenPath() == kLayerPath) return;
-    if (doc_.activePath != kLayerPath) doc_.activePath = -1; // la forme montrée le reste
+    doc_.activePath = -1;
     editsWork_.reset();
     hiddenWork_.reset();
     for (const auto& p : doc_.paths)
         if (p.work) hiddenWork_ = p.path;
+    if (const img::Layer* l = doc_.activeLayer(); l && l->shape) aimLayerPath(); // la forme du calque actif se montre toujours
     emit pathsChanged();
 }
 

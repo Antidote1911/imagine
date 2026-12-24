@@ -14168,7 +14168,7 @@ private slots:
         QVERIFY(loaded(50, 50) && !loaded(240, 140) && s->shownWorkPath() == -1);
         QCOMPARE(s->targetPath(), Session::kLayerPath);
         load();
-        QVERIFY(loaded(240, 140) && !loaded(50, 50) && s->activePath() == -1);
+        QVERIFY(loaded(240, 140) && !loaded(50, 50) && s->chosenPath() == -1);
         s->deselect();
         // Un masque vectoriel non choisi, sans tracé de travail montré
         s->setActiveLayer(0);
@@ -14262,6 +14262,9 @@ private slots:
         send(QEvent::MouseButtonRelease, {90, 250});
         QVERIFY(s->paths().size() == 1 && s->paths()[0].path.subpaths.size() == 1 && s->activePath() == 0);
         QCOMPARE(shapeSubs(), size_t(1));
+        // Ctrl + Entrée cache le tracé de travail choisi : la forme se montre à nouveau, sans être choisie
+        s->forgetPath();
+        QVERIFY(unchosen() && s->shownWorkPath() == -1);
         // La ligne de la forme cliquée dans le panneau : la Plume s'y ajoute
         rows->list()->setCurrentRow(1);
         QVERIFY(s->chosenPath() == Session::kLayerPath);

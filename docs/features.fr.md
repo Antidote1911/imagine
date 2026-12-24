@@ -232,7 +232,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
-- Grands pinceaux : la peinture, le clonage, les retouches et le raccord du Correcteur se calculent sur plusieurs cœurs, en 8,
+- Grands pinceaux : la peinture, le clonage, les retouches, la Forme double et le raccord du Correcteur se calculent sur plusieurs cœurs, en 8,
   16 et 32 bits. Les effets d’un calque ne sont pas recalculés quand la peinture ne change pas sa forme.
 
 ## Modes de couleur, profondeur et profils
@@ -1563,6 +1563,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Retour arrière retire le dernier point, Échap annule. La roue dentée règle la largeur de
   détection, le contraste, la fréquence et la pression du stylet, indépendamment du Lasso magnétique.
 - Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection, Tracé de détourage… avec sa flèche, gardé dans les PSD) ; le tracé de travail se montre et se modifie sans être choisi, et Ctrl + Entrée le cache ; Transformation libre du tracé (avec la Sélection de tracé ou directe, Édition › Transformation manuelle et les commandes de Transformation agissent sur le tracé choisi seul, déformation et torsion comprises) ; la Sélection directe supprime un seul segment cliqué ; les tracés suivent le recadrage, la taille de l'image et les rotations
+- Le tracé d’un calque de forme actif se montre et se modifie sans être choisi : en mode Tracé, la Plume commence un tracé de
+  travail. Choisissez sa ligne dans le panneau Tracés pour y dessiner. **Fusionner les composants de forme** agit aussi sur un
+  masque vectoriel visé.
 - Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; Rectangle, Ellipse, Triangle, Polygone, Étoile et Trait donnent des formes dynamiques : taille, rayons des angles, côtés, rapport de l'étoile et épaisseur du trait restent modifiables dans le panneau Propriétés (section Forme ; Transformer montre la longueur, l'épaisseur et l'angle d'un trait), déplacements et mises à l'échelle les gardent, les outils de tracé demandent avant d'en faire un tracé normal, les PSD les gardent (vogk) ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
 - Dans Propriétés, les boutons de symétrie du trait retournent le trait et les calques qui lui sont liés autour
   de son propre centre. Les autres calques sélectionnés restent en place.
