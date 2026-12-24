@@ -23959,6 +23959,17 @@ static void testLightingEffects()
     img::FloatImage pair{0.6f, 0.8f, 0.4f, 0.37f};
     img::lightingEffects(pair, 1, 1, inf);
     CHECK(pair == (img::FloatImage{0.6f, 0.f, 0.2f, 0.37f}));
+    // Couleur de l'ambiance : l'ambiance seule teinte l'image (100 → la moitié de la surface)
+    {
+        img::LightingSpec dim = inf;
+        dim.lights.resize(1);
+        dim.lights[0].intensity = 0;
+        dim.ambience = 100;
+        dim.ambient[1] = 0.5f, dim.ambient[2] = 0;
+        img::FloatImage tinted{0.6f, 0.8f, 0.4f, 0.37f};
+        img::lightingEffects(tinted, 1, 1, dim);
+        CHECK(tinted == (img::FloatImage{0.3f, 0.2f, 0.f, 0.37f}));
+    }
     // Inverser les reliefs échange les deux pentes de la texture sous une lumière rasante.
     inf.lights.resize(1);
     inf.lights[0].angle = 0;

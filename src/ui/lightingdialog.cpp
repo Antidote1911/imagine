@@ -6,11 +6,18 @@
 #include "angledial.h"
 #include "canvaswidget.h"
 #include "imagepick.h"
+#include "tonalpresetrow.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QSaveFile>
+#include <QSettings>
 #include <QVBoxLayout>
 #include <QGroupBox>
 #include <QJsonArray>
@@ -43,6 +50,9 @@ QColor lightColor(const Light& light)
     return QColor::fromRgbF(light.color[0], light.color[1], light.color[2]);
 }
 
+// Un état de la boîte : 16 lumières au plus, loin de cette taille
+constexpr qsizetype maxState = 32767;
+
 struct Setup {
     Lighting spec;
     size_t selected = 0;
@@ -54,8 +64,11 @@ struct Setup {
         for (const auto& l : spec.lights)
             lights.append(QJsonArray{int(l.kind), l.x, l.y, l.z, l.targetX, l.targetY, l.angle, l.elevation,
                                      l.color[0], l.color[1], l.color[2], l.intensity, l.cone, l.hotspot, l.radius});
-        const QJsonObject data{{"version", 1}, {"lights", lights}, {"selected", int(selected)},
+        // Version 2 : la couleur de l'ambiance. Blanche, l'état reste celui d'avant, lisible par toutes les versions d'Imagine
+        const bool tinted = std::ranges::any_of(spec.ambient, [](float v) { return v != 1; });
+        QJsonObject data{{"version", tinted ? 2 : 1}, {"lights", lights}, {"selected", int(selected)},
                                {"surface", QJsonArray{spec.gloss, spec.metallic, spec.exposure, spec.ambience, int(spec.texture), spec.height, spec.whiteIsHigh}}};
+        if (tinted) data["ambient"] = QJsonArray{spec.ambient[0], spec.ambient[1], spec.ambient[2]};
         return QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact));
     }
 
@@ -63,8 +76,8 @@ struct Setup {
     {
         const auto data = QJsonDocument::fromJson(text.toUtf8()).object();
         const auto lights = data["lights"].toArray(), surface = data["surface"].toArray();
-        const int index = data["selected"].toInt(-1);
-        if (data["version"].toInt() != 1 || index < 0 || index >= lights.size() || size_t(lights.size()) > maxLights || surface.size() != 7) return {};
+        const int index = data["selected"].toInt(-1), version = data["version"].toInt();
+        if (version < 1 || version > 2 || index < 0 || index >= lights.size() || size_t(lights.size()) > maxLights || surface.size() != 7) return {};
         const auto num = [](const QJsonValue& a, double lo, double hi) { return a.isDouble() && a.toDouble() >= lo && a.toDouble() <= hi; };
         for (int i = 0; i < 4; ++i)
             if (!num(surface[i], -100, 100)) return {};
@@ -80,6 +93,14 @@ struct Setup {
         spec.texture = Lighting::Texture(texture);
         spec.height = float(surface[5].toDouble());
         spec.whiteIsHigh = surface[6].toBool();
+        if (version == 2) {
+            const auto ambient = data["ambient"].toArray();
+            if (ambient.size() != 3) return {};
+            for (int i = 0; i < 3; ++i) {
+                if (!num(ambient[i], 0, 1)) return {};
+                spec.ambient[i] = float(ambient[i].toDouble());
+            }
+        }
         spec.lights.clear();
         for (const auto& item : lights) {
             const auto v = item.toArray();
@@ -93,6 +114,14 @@ struct Setup {
                                    {f(8), f(9), f(10)}, f(11), f(12), f(13), f(14)});
         }
         return out;
+    }
+
+    // Le même éclairage, quelle que soit la lumière choisie dans la boîte
+    QString look() const
+    {
+        Setup s = *this;
+        s.selected = 0;
+        return s.encode();
     }
 };
 
@@ -121,7 +150,13 @@ private:
     bool syncing_ = false;
     QLineEdit* state_ = nullptr;
     QComboBox *choice_ = nullptr, *kind_ = nullptr, *texture_ = nullptr;
-    ColorSwatch* color_ = nullptr;
+    ColorSwatch *color_ = nullptr, *ambient_ = nullptr;
+    // Paramètres prédéfinis : Par défaut, Personnalisé, puis ceux de l'utilisateur
+    TonalPresetRow presets_{};
+    static constexpr int firstUser = 2;
+    void addPreset(const QString& name, const QString& look);
+    void storePresets() const;
+    void bindPresets();
     AngleDial* dial_ = nullptr;
     QCheckBox *white_ = nullptr, *show_ = nullptr;
     QLabel* hint_ = nullptr;
@@ -247,12 +282,11 @@ LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect 
     form->setProperty("actionSkip", true);
     auto* box = new QVBoxLayout(form);
     box->setContentsMargins(0, 0, 0, 0);
-    auto* presets = new QComboBox;
-    presets->addItem(QObject::tr("Par défaut"));
-    presets->setEnabled(false);
+    auto* row = new QWidget;
+    presets_ = makeTonalPresetRow(row, QStringLiteral("lightPresets"), QObject::tr("Paramètres prédéfinis d’Eclairage"));
     auto* top = new QHBoxLayout;
     top->addWidget(new QLabel(QObject::tr("Paramètre prédéfini :")));
-    top->addWidget(presets, 1);
+    top->addWidget(row, 1);
     box->addLayout(top);
     auto* group = new QGroupBox(QObject::tr("Lumières"));
     auto* lamps = new QVBoxLayout(group);
@@ -318,6 +352,16 @@ LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect 
     control(common, QObject::tr("Métallique :"), QStringLiteral("lightMetallic"), -100, 100, nullptr, &Lighting::metallic);
     control(common, QObject::tr("Exposition :"), QStringLiteral("lightExposure"), -100, 100, nullptr, &Lighting::exposure);
     control(common, QObject::tr("Ambiance :"), QStringLiteral("lightAmbience"), -100, 100, nullptr, &Lighting::ambience);
+    ambient_ = new ColorSwatch(Qt::white, [this] {
+        const auto c = ambient_->color();
+        auto& to = setup_.spec.ambient;
+        to[0] = c.redF(), to[1] = c.greenF(), to[2] = c.blueF();
+        sync(true);
+    });
+    ambient_->setObjectName(QStringLiteral("lightAmbientColor"));
+    ambient_->setToolTip(QObject::tr("Couleur de la lumière ambiante"));
+    ambient_->setAccessibleName(ambient_->toolTip());
+    controls_.back().row->layout()->addWidget(ambient_);
     auto* textureRow = new QHBoxLayout;
     texture_ = new QComboBox;
     texture_->setObjectName(QStringLiteral("lightTexture"));
@@ -390,13 +434,111 @@ LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect 
         if (overlay_) connect(view_, &CanvasWidget::viewChanged, overlay_, qOverload<>(&QWidget::update));
     }
     dlg.installEventFilter(this);
+    bindPresets();
     sync(false);
     imagepick::placeBeside(&dlg, view_);
+}
+
+void LightingEditor::addPreset(const QString& name, const QString& look)
+{
+    QString unique = name;
+    for (int i = 2; presets_.names->findText(unique, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0; ++i) unique = QStringLiteral("%1 (%2)").arg(name).arg(i);
+    presets_.names->addItem(unique, look);
+}
+
+void LightingEditor::storePresets() const
+{
+    QVariantList list;
+    for (int i = firstUser; i < presets_.names->count(); ++i)
+        list.push_back(QVariantMap{{QStringLiteral("name"), presets_.names->itemText(i)}, {QStringLiteral("data"), presets_.names->itemData(i)}});
+    QSettings().setValue(QStringLiteral("filter/lightingPresets"), list);
+}
+
+void LightingEditor::bindPresets()
+{
+    auto* names = presets_.names;
+    names->addItem(QObject::tr("Par défaut"), Setup().look());
+    names->addItem(QObject::tr("Personnalisé"));
+    for (const auto& entry : QSettings().value(QStringLiteral("filter/lightingPresets")).toList()) {
+        const auto map = entry.toMap();
+        const auto name = map.value(QStringLiteral("name")).toString();
+        if (const auto saved = Setup::decode(map.value(QStringLiteral("data")).toString()); saved && !name.isEmpty()) addPreset(name, saved->look());
+    }
+    connect(names, &QComboBox::currentIndexChanged, this, [this, names](int i) {
+        if (syncing_ || i < 0) return;
+        if (const auto saved = Setup::decode(names->itemData(i).toString())) {
+            before_.reset();
+            setup_ = *saved;
+            choice_->clear();
+            sync(true);
+        } else sync(false); // « Personnalisé » ne se choisit pas
+    });
+    const QString filter = QObject::tr("Eclairage Imagine (*.json)");
+    // Un fichier et une entrée de la liste, comme pour les paramètres prédéfinis des réglages
+    const auto keep = [this](const QString& path, const QString& look) {
+        addPreset(QFileInfo(path).completeBaseName(), look);
+        storePresets();
+        const QSignalBlocker block(presets_.names);
+        presets_.names->setCurrentIndex(presets_.names->count() - 1);
+    };
+    connect(presets_.save, &QAction::triggered, this, [this, filter, keep] {
+        auto path = QFileDialog::getSaveFileName(&dlg_, presets_.save->text(), QStringLiteral("Eclairage.json"), filter);
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".json");
+        const QString look = setup_.look();
+        const QByteArray data = look.toUtf8();
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+            QMessageBox::warning(&dlg_, presets_.save->text(), file.errorString());
+            return;
+        }
+        keep(path, look);
+        sync(false);
+    });
+    connect(presets_.load, &QAction::triggered, this, [this, filter, keep] {
+        const auto path = QFileDialog::getOpenFileName(&dlg_, presets_.load->text(), {}, filter);
+        if (path.isEmpty()) return;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QMessageBox::warning(&dlg_, presets_.load->text(), file.errorString());
+            return;
+        }
+        const QByteArray data = file.read(maxState + 1);
+        const auto saved = data.size() > maxState ? std::nullopt : Setup::decode(QString::fromUtf8(data));
+        if (!saved) {
+            QMessageBox::warning(&dlg_, presets_.load->text(), QObject::tr("Ce fichier ne contient pas de réglages d’Eclairage valides."));
+            return;
+        }
+        keep(path, saved->look());
+        setup_ = *saved;
+        choice_->clear();
+        sync(true);
+    });
+    connect(presets_.remove, &QAction::triggered, this, [this] {
+        const int i = presets_.names->currentIndex();
+        if (i < firstUser) return;
+        {
+            const QSignalBlocker block(presets_.names);
+            presets_.names->removeItem(i);
+        }
+        storePresets();
+        sync(false); // l'éclairage reste ; la liste montre un autre préréglage identique, ou Personnalisé
+    });
 }
 
 void LightingEditor::sync(bool changed)
 {
     syncing_ = true;
+    {
+        // Le préréglage qui donne exactement cet éclairage ; à égalité, celui déjà montré
+        auto* names = presets_.names;
+        const QString look = setup_.look();
+        if (names->currentIndex() < 0 || names->currentData().toString() != look) {
+            const int found = names->findData(look);
+            names->setCurrentIndex(found >= 0 ? found : 1);
+        }
+        presets_.remove->setEnabled(names->currentIndex() >= firstUser);
+    }
     const auto& spec = setup_.spec;
     const auto& l = light();
     const auto index = [](Kind k) { return int(std::find(kinds.begin(), kinds.end(), k) - kinds.begin()); };
@@ -418,6 +560,7 @@ void LightingEditor::sync(bool changed)
     add_->setEnabled(spec.lights.size() < maxLights);
     remove_->setEnabled(spec.lights.size() > 1);
     color_->setColorQuietly(lightColor(l));
+    ambient_->setColorQuietly(QColor::fromRgbF(spec.ambient[0], spec.ambient[1], spec.ambient[2]));
     kind_->setCurrentIndex(index(l.kind));
     texture_->setCurrentIndex(int(spec.texture));
     white_->setChecked(spec.whiteIsHigh);
@@ -647,7 +790,7 @@ void LightingEditor::paint(QPainter& painter)
 std::optional<FilterFn> recordedLighting(const std::vector<std::string>& values, img::Rect canvas)
 {
     for (const auto& v : values)
-        if (v.starts_with("l:") && v.size() <= 32769)
+        if (v.starts_with("l:") && v.size() <= size_t(maxState) + 2)
             if (const auto setup = Setup::decode(QString::fromStdString(v.substr(2)))) return lightingFilter(setup->spec, canvas);
     return {};
 }

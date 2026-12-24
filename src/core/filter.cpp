@@ -3173,7 +3173,7 @@ void lightingEffects(FloatImage& px, int w, int h, const LightingSpec& spec, Rec
             }
             float* c = &px[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
             const float base[3] = {c[0], c[1], c[2]};
-            float lit[3] = {ambient, ambient, ambient}, spc[3] = {};
+            float lit[3] = {ambient * spec.ambient[0], ambient * spec.ambient[1], ambient * spec.ambient[2]}, spc[3] = {};
             for (const LightSpec& l : spec.lights) {
                 const std::array<float, 3> lpos{l.x * bw, l.y * bh, l.z * shortSide};
                 std::array<float, 3> ldir;

@@ -227,6 +227,7 @@ struct LightSpec {
 struct LightingSpec {
     std::vector<LightSpec> lights{LightSpec{}};
     float gloss = 0, metallic = 0, exposure = 0, ambience = 8; // -100 à 100
+    float ambient[3] = {1, 1, 1}; // couleur de la lumière ambiante (Photoshop ; PhotoCraft n'a que le blanc)
     enum class Texture { None, Red, Green, Blue, Alpha, Luminance } texture = Texture::None;
     float height = 50; // 0 à 100
     bool whiteIsHigh = true;

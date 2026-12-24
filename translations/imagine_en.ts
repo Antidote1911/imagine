@@ -25920,6 +25920,22 @@ Do you want to continue?</translation>
         <source>Alt + glisser le centre place le point de rotation.</source>
         <translation>Alt + drag the center to place the rotation point.</translation>
     </message>
+    <message>
+        <source>Paramètres prédéfinis d’Eclairage</source>
+        <translation>Lighting Effects Presets</translation>
+    </message>
+    <message>
+        <source>Couleur de la lumière ambiante</source>
+        <translation>Ambient light color</translation>
+    </message>
+    <message>
+        <source>Eclairage Imagine (*.json)</source>
+        <translation>Imagine Lighting (*.json)</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne contient pas de réglages d’Eclairage valides.</source>
+        <translation>This file does not contain valid Lighting Effects settings.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

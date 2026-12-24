@@ -60244,6 +60244,129 @@ private slots:
         });
     }
 
+    // Paramètres prédéfinis de l'utilisateur et couleur de l'ambiance
+    void lightingPresets()
+    {
+        QSettings().remove(QStringLiteral("filter/lightingPresets"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/lightingPresets")); });
+        const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([native] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1410, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(120, 80, false)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 120, 80}, {120, 120, 120, 255});
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Gris"));
+        const auto open = [&](const std::function<void(QDialog*)>& edit) {
+            bool seen = false;
+            QTimer::singleShot(40, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+                seen = true;
+            });
+            w.command(QStringLiteral("filter.render.lightingEffects"))->trigger();
+            return seen;
+        };
+        const auto pick = [&](QAction* action, const QString& path) {
+            QTimer::singleShot(40, &w, [path] {
+                auto* files = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(files);
+                const auto close = qScopeGuard([&] { if (files->isVisible()) files->reject(); });
+                files->setDirectory(QFileInfo(path).path());
+                files->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(path);
+                static_cast<QDialog*>(files)->accept();
+            });
+            action->trigger();
+        };
+        const auto look = [](QDialog* d) { return d->findChild<QLineEdit*>("lightingState")->text(); };
+        const QString file = dir.filePath(QStringLiteral("Couchant.json"));
+        QString saved, start;
+        QImage lit;
+        QVERIFY(open([&](QDialog* d) {
+            auto* names = d->findChild<QComboBox*>("lightPresets");
+            auto* remove = d->findChild<QAction*>("lightPresetsDelete");
+            auto* ambient = static_cast<ColorSwatch*>(d->findChild<QPushButton*>("lightAmbientColor"));
+            QVERIFY(names && names->isEnabled() && remove && ambient);
+            QCOMPARE(names->count(), 2);
+            QCOMPARE(names->currentIndex(), 0);
+            QVERIFY(!remove->isEnabled());
+            QCOMPARE(ambient->color(), QColor(Qt::white));
+            start = look(d);
+            QVERIFY(start.contains(QStringLiteral("\"version\":1")) && !start.contains(QStringLiteral("ambient")));
+            // Personnalisé ne se choisit pas : il dit seulement que les réglages ont changé
+            names->setCurrentIndex(1);
+            QCOMPARE(names->currentIndex(), 0);
+            ambient->setColor(QColor(255, 128, 0));
+            d->findChild<QDoubleSpinBox*>("lightAmbience")->setValue(60);
+            QCOMPARE(names->currentIndex(), 1);
+            saved = look(d);
+            QVERIFY(saved.contains(QStringLiteral("\"version\":2")));
+            pick(d->findChild<QAction*>("lightPresetsSave"), file);
+            QVERIFY(QFile::exists(file));
+            QCOMPARE(names->count(), 3);
+            QCOMPARE(names->currentText(), QStringLiteral("Couchant"));
+            QVERIFY(remove->isEnabled());
+            if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) d->grab().save(shots + QStringLiteral("/eclairage-prereglage.png"));
+            names->setCurrentIndex(0);
+            QCOMPARE(look(d), start);
+            names->setCurrentIndex(2);
+            QCOMPARE(look(d), saved);
+            // Changer de lumière choisie ne quitte pas le préréglage ; la changer, si
+            d->findChild<QPushButton*>("addPointLight")->click();
+            QCOMPARE(names->currentIndex(), 1);
+            names->setCurrentIndex(2);
+            QCOMPARE(d->findChild<QComboBox*>("lightChoice")->count(), 1);
+            d->accept();
+        }));
+        lit = s->render();
+        QVERIFY(lit.pixelColor(2, 77).red() > lit.pixelColor(2, 77).blue() + 10); // loin du spot, l'ambiance orange seule
+        const auto fn = recordedLighting({"l:" + saved.toStdString()}, s->doc().bounds());
+        QString bad = saved;
+        bad.replace(QStringLiteral("\"ambient\":[1,"), QStringLiteral("\"ambient\":[2,"));
+        QVERIFY(fn && bad != saved && !recordedLighting({"l:" + bad.toStdString()}, s->doc().bounds()));
+        // Une autre boîte retrouve le préréglage ; chargé d'un fichier, il prend un autre nom ; un fichier étranger est refusé
+        QVERIFY(open([&](QDialog* d) {
+            auto* names = d->findChild<QComboBox*>("lightPresets");
+            QCOMPARE(names->count(), 3);
+            pick(d->findChild<QAction*>("lightPresetsLoad"), file);
+            QCOMPARE(names->count(), 4);
+            QCOMPARE(names->currentText(), QStringLiteral("Couchant (2)"));
+            QCOMPARE(look(d), saved);
+            const QString other = dir.filePath(QStringLiteral("autre.json"));
+            {
+                QFile f(other);
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write("{}") == 2);
+            }
+            bool warned = false;
+            QTimer::singleShot(400, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                warned = box;
+                if (box) box->accept();
+            });
+            pick(d->findChild<QAction*>("lightPresetsLoad"), other);
+            QVERIFY(warned);
+            QCOMPARE(names->count(), 4);
+            // Supprimer garde l'éclairage et le fichier
+            d->findChild<QAction*>("lightPresetsDelete")->trigger();
+            QCOMPARE(names->count(), 3);
+            QCOMPARE(names->currentText(), QStringLiteral("Couchant"));
+            d->findChild<QAction*>("lightPresetsDelete")->trigger();
+            QCOMPARE(names->count(), 2);
+            QCOMPARE(names->currentIndex(), 1);
+            QCOMPARE(look(d), saved);
+            QVERIFY(QFile::exists(file) && QSettings().value(QStringLiteral("filter/lightingPresets")).toList().isEmpty());
+            d->reject();
+        }));
+        s->markSaved({});
+    }
+
     void lightingEffects()
     {
         MainWindow w;
