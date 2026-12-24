@@ -32496,6 +32496,7 @@ static void testSmartInkContents()
     for (int i = 0; i < n * 4; ++i) ramp.insert(ramp.end(), {static_cast<float>(i % n) / (n - 1), 1.f});
     writeNative(gray.layer(0).pixels, gray.color, gray.bounds(), ramp.data());
     CHECK(setDuotone(gray, defaultInks(2)));
+    CHECK(!setDuotone(gray, {}) && !setDuotone(gray, std::vector<DuotoneInk>(5)) && gray.color.duotone->inks == defaultInks(2)); // une à quatre encres (PhotoCraft #29022)
     Document inks = gray;
     convertToMultichannel(inks, {"C", "M", "J", "N", "Alpha"}, "Fond");
     for (const Document* contents : {&gray, &inks})

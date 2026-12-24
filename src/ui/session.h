@@ -203,7 +203,7 @@ public:
     bool canToggleBack() const { return toggledFrom_ == history_.index() + 1 && toggledFrom_ < history_.count(); }
     // Le document entier est remplacé (Version précédente), en un état d'historique
     void replaceDocument(img::Document doc, const QString& label);
-    // Image › Mode et profils : comme replaceDocument ; les couches ciblées redeviennent l'image entière
+    // Image › Mode et profils : comme replaceDocument ; un autre mode cible l'image entière, sauf couche alpha
     void replaceColors(img::Document doc, const QString& label);
     // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
     void previewDocument(const img::Document& doc);
@@ -1580,6 +1580,23 @@ private:
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
     static constexpr uint8_t kAllColors = 0xff; // quel que soit le nombre de couches du mode
     uint8_t colorTarget_ = kAllColors; // couches de couleur ciblées
+    // Les couches ciblées et montrées, qui ne sont pas un état de l'historique : un changement de mode remplace les couches de
+    // couleur, celle qui était ciblée laisse la place à la composite et toutes se montrent ; une couche alpha reste la
+    // cible, seule si elle l'était. Annuler rend la vue d'avant (PhotoCraft #29067)
+    struct ChannelView {
+        int alpha = -1;
+        uint8_t color = kAllColors;
+        std::array<bool, 4> shown{};
+        std::vector<bool> alphas;
+        bool hidden = false; // aucune couche de couleur montrée
+    };
+    struct ModeView {
+        uint64_t from = 0, to = 0; // états de l'historique, avant et après
+        ChannelView before;
+    };
+    std::vector<ModeView> modeViews_;
+    ChannelView channelView() const;
+    void changeChannelMode(const ChannelView& before, img::ColorMode was);
     void fixChannelView(); // rien de montré : les couches de couleur reviennent (PhotoCraft)
     std::optional<std::pair<uint64_t, std::vector<std::pair<uint64_t, bool>>>> showOnly_; // calque montré seul, et l'affichage d'avant
     img::Mask lastSelection_; // pour « Resélectionner »

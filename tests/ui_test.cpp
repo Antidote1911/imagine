@@ -11174,6 +11174,49 @@ private slots:
         QVERIFY(s.doc().channels[0].plane.pixels.sameTiles(alpha));
     }
 
+    // Un autre mode de couleur remplace les couches : la composite redevient la cible et tout se montre ; Annuler rend la vue
+    // d'avant et Rétablir revient à la composite (PhotoCraft #29067)
+    void modeChangeChannels()
+    {
+        QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("color/skipDiscard")); });
+        for (const char* mode : {"image.mode.cmyk", "image.mode.lab", "image.mode.grayscale"}) {
+            MainWindow w;
+            Session* s = w.newDocument(40, 20, true)->session();
+            QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+            const auto shown = [&] { return img::colorsShown(s->doc()); };
+            const auto whole = [&] { return s->alphaTarget() < 0 && s->allColorsTargeted() && shown() == img::alphaBase(s->doc()); };
+            for (const int channel : {0, 1, 2}) {
+                s->selectChannel(channel, false);
+                w.command(QLatin1String(mode))->trigger();
+                QVERIFY(s->doc().color.format.mode != img::ColorMode::Rgb);
+                QVERIFY(whole());
+                s->undo();
+                QCOMPARE(int(s->colorTarget()), 1 << channel);
+                QVERIFY(shown() == 1 && s->doc().colorShown[size_t(channel)]);
+                s->selectChannel(2 - channel, false);
+                s->redo();
+                QVERIFY(whole());
+                s->undo();
+            }
+            // Une couche alpha seule sur le canevas le reste, sans l'encre noire en plus
+            s->selectChannel(img::alphaBase(s->doc()), false);
+            w.command(QLatin1String(mode))->trigger();
+            QCOMPARE(s->alphaTarget(), 0);
+            QVERIFY(shown() == 0 && s->doc().channels[0].visible);
+            s->undo();
+            QVERIFY(s->alphaTarget() == 0 && shown() == 0);
+        }
+        // Le même mode garde ses couches, et la cible
+        MainWindow w;
+        Session* s = w.newDocument(40, 20, true)->session();
+        s->selectChannel(1, false);
+        w.command(QStringLiteral("image.mode.bits16"))->trigger();
+        QCOMPARE(int(s->colorTarget()), 2);
+        QCOMPARE(img::colorsShown(s->doc()), 1);
+        QVERIFY(s->doc().layer(0).pixelAt(5, 5) == (img::Rgba8{255, 255, 255, 255}));
+    }
+
     void paintColorChannelPreview()
     {
         for (auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {

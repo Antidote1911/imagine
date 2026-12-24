@@ -267,7 +267,9 @@ bool Session::selectSnapshot(int i)
         reportUnreadable();
         return false;
     }
-    replaceColors(std::move(doc), QString::fromStdString(history_.snapshotName(i)));
+    colorTarget_ = kAllColors;
+    alphaTarget_ = -1;
+    replaceDocument(std::move(doc), QString::fromStdString(history_.snapshotName(i)));
     return true;
 }
 
@@ -631,9 +633,42 @@ void Session::replaceDocument(img::Document doc, const QString& label)
 void Session::replaceColors(img::Document doc, const QString& label)
 {
     if (isTransforming()) return;
+    const QSize before = docRect().size();
+    const ChannelView view = channelView();
+    const img::ColorMode was = doc_.color.format.mode;
+    const bool mode = doc.color.format.mode != was;
+    const uint64_t from = history_.stateId(history_.index());
+    colorTarget_ = kAllColors; // toutes les couches changent, quelle que soit la cible
+    doc_ = std::move(doc);
+    if (mode) changeChannelMode(view, was);
+    editingMask_ = false;
+    commit(label);
+    if (!mode) colorTarget_ = view.color; // le même mode garde ses couches, et la couche ciblée
+    else if (const uint64_t to = history_.stateId(history_.index()); to != from) {
+        const auto gone = [this](uint64_t id) {
+            for (int i = 0; i < history_.count(); ++i)
+                if (history_.stateId(i) == id) return false;
+            return true;
+        };
+        std::erase_if(modeViews_, [&](const ModeView& v) { return gone(v.from) || gone(v.to); });
+        modeViews_.push_back({from, to, view});
+    }
+    afterRestore(before);
+}
+
+Session::ChannelView Session::channelView() const
+{
+    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0};
+    for (const img::AlphaChannel& a : doc_.channels) v.alphas.push_back(a.visible);
+    return v;
+}
+
+void Session::changeChannelMode(const ChannelView& before, img::ColorMode was)
+{
     colorTarget_ = kAllColors;
-    alphaTarget_ = -1;
-    replaceDocument(std::move(doc), label);
+    const bool ink = was == img::ColorMode::Multichannel || doc_.color.format.mode == img::ColorMode::Multichannel;
+    if (ink) alphaTarget_ = -1; // ses couches sont celles du document : leurs rangs changent
+    doc_.colorShown.fill(ink || before.alpha < 0 || !before.hidden);
 }
 
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }
@@ -1099,11 +1134,21 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     // Annuler un trait ne recompose que les tuiles peintes. Une vue du masque ou de l'incrustation suit la cible : tout est refait
     const bool whole = movedPiece_ || doc_.maskView || doc_.maskTint || alphaTarget() >= 0;
     const img::Document was = doc_;
+    const ChannelView view = channelView();
+    const uint64_t left = history_.stateId(history_.index());
     if (!step()) {
         toggledFrom_ = -1;
         reportUnreadable();
         return;
     }
+    // Un changement de mode annulé rend les couches ciblées et montrées avant lui ; rétabli, il revient à la composite
+    const uint64_t now = history_.stateId(history_.index());
+    if (const auto kept = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.to == left && v.from == now; }); kept != modeViews_.end()) {
+        alphaTarget_ = kept->before.alpha;
+        colorTarget_ = kept->before.color;
+        doc_.colorShown = kept->before.shown;
+        for (size_t k = 0; k < doc_.channels.size() && k < kept->before.alphas.size(); ++k) doc_.channels[k].visible = kept->before.alphas[k];
+    } else if (doc_.color.format.mode != was.color.format.mode) changeChannelMode(view, was.color.format.mode);
     const std::optional<img::Rect> area = whole ? std::nullopt : img::paintedArea(was, doc_);
     afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt);
 }
