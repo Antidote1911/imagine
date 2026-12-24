@@ -7353,6 +7353,20 @@ static void testBrushTextureDualPose()
     PenPose mouse;
     applyPose(o, pressure, mouse);
     CHECK(mouse.tiltX == 45 && mouse.tiltY == -18 && mouse.rotation == 120 && pressure == 1);
+    // Entre deux mesures, la rotation prend le chemin court ; elle est connue si le stylet la mesure, même à 0°
+    {
+        const PenPose from{.rotation = 350, .pen = true, .rotates = true}, to{.rotation = 10, .pen = true};
+        CHECK(from.toward(to, 0.5f).rotation == 360 && from.toward(to, 1).rotation == 10 && to.toward(from, 0.25f).rotation == 5);
+        CHECK(from.toward(to, 0).rotates && !from.toward(to, 0.5f).rotates && to.toward(from, 0.5f).rotates);
+        CHECK(!PenPose{.rotation = 360}.differs({}, 1e-3f) && PenPose{.tiltY = 1}.differs({}, 1e-3f));
+        // Un stylet incliné sur place : le lissage n'a pas fini (PhotoCraft #7747)
+        Smoother sm({.amount = 0.5f}, 1.0);
+        std::vector<SmoothPoint> out;
+        sm.push({10, 10, 1, 0, true, {.pen = true}}, out);
+        CHECK(!sm.lagging());
+        sm.push({10, 10, 1, 20, true, {.tiltX = 40, .pen = true}}, out);
+        CHECK(sm.lagging());
+    }
     // Arrondi piloté par l'inclinaison : 61 × 38 pour 45° et un minimum de 25 %
     BrushSettings flat{.size = 61, .hardness = 1, .pressureSize = false};
     flat.shapeDynamics.enabled = true;

@@ -4,6 +4,7 @@
 // Smoother et CornerCurve), mesurées sur Photoshop.
 #pragma once
 
+#include <cmath>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -25,10 +26,19 @@ struct SmoothingSettings {
 struct PenPose {
     float tiltX = 0, tiltY = 0, rotation = 0, wheel = 1;
     bool pen = false; // faux : souris, sans aucune mesure
+    bool rotates = false; // le stylet mesure sa rotation : 0 est alors une mesure
+    // La rotation va au plus court : de 350° à 10°, elle passe par 0, pas par 180
     PenPose toward(const PenPose& to, float t) const
     {
         const auto mix = [t](float a, float b) { return a + (b - a) * t; };
-        return {mix(tiltX, to.tiltX), mix(tiltY, to.tiltY), mix(rotation, to.rotation), mix(wheel, to.wheel), pen || to.pen};
+        const float turn = std::remainder(to.rotation - rotation, 360.0f);
+        return {mix(tiltX, to.tiltX), mix(tiltY, to.tiltY), t >= 1 ? to.rotation : rotation + turn * t, mix(wheel, to.wheel), pen || to.pen, t <= 0 ? rotates : to.rotates};
+    }
+    // Écart avec une autre pose, au-delà de eps
+    bool differs(const PenPose& o, float eps) const
+    {
+        return std::abs(tiltX - o.tiltX) > eps || std::abs(tiltY - o.tiltY) > eps || std::abs(std::remainder(rotation - o.rotation, 360.0f)) > eps ||
+               std::abs(wheel - o.wheel) > eps;
     }
 };
 

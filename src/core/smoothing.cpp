@@ -119,7 +119,8 @@ void Smoother::push(const SmoothPoint& p, std::vector<SmoothPoint>& out)
 bool Smoother::lagging() const
 {
     if (!active() || !s_.catchUp || s_.pulledString || !pos_ || !last_) return false;
-    return std::abs(pos_->x - last_->x) + std::abs(pos_->y - last_->y) > 0.01 || std::abs(pos_->pressure - last_->pressure) > 1e-3f;
+    return std::abs(pos_->x - last_->x) + std::abs(pos_->y - last_->y) > 0.01 || std::abs(pos_->pressure - last_->pressure) > 1e-3f ||
+           pos_->pose.differs(last_->pose, 1e-3f); // un stylet incliné sur place continue aussi (PhotoCraft #7747)
 }
 
 std::optional<std::pair<SmoothPoint, double>> Smoother::pulledString() const
@@ -137,7 +138,7 @@ std::optional<std::pair<SmoothPoint, SmoothPoint>> Smoother::string() const
 void Smoother::finish(std::vector<SmoothPoint>& out)
 {
     if (!active() || !s_.catchUpOnEnd || s_.pulledString || !pos_ || !last_) return;
-    if (pos_->x != last_->x || pos_->y != last_->y || pos_->pressure != last_->pressure) {
+    if (pos_->x != last_->x || pos_->y != last_->y || pos_->pressure != last_->pressure || pos_->pose.differs(last_->pose, 0)) {
         pos_ = last_;
         out.push_back(*last_);
     }

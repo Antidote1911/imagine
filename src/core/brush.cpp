@@ -208,7 +208,7 @@ float BrushStroke::mixerScalar(const BrushDynamic& d, float pressure, float r) c
 {
     if (d.control != BrushControl::Rotation) return scalar(d, pressure, r);
     const bool posed = s_.pose.enabled && (s_.pose.overrideRotation || !pen_.pen);
-    if (pen_.rotation != 0 || posed) return scalar(d, pressure, r);
+    if (pen_.rotates || pen_.rotation != 0 || posed) return scalar(d, pressure, r);
     BrushDynamic off = d;
     off.control = BrushControl::Off;
     return scalar(off, pressure, r);
