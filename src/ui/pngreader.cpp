@@ -129,7 +129,7 @@ PngRead readPngBands(const QByteArray& data, img::Document& doc, const std::stri
     const int depth = h[8], type = h[9];
     if (!width || !height || width > 300000 || height > 300000 || (depth != 8 && depth != 16) || (type != 0 && type != 2 && type != 4 && type != 6) || h[10] || h[11] || h[12])
         return PngRead::UseQt;
-    // Avant les pixels, les seuls blocs qui ne les changent pas ; après, rien que Qt lirait encore (des textes)
+    // Avant les pixels, les seuls blocs qui ne les changent pas (l'appelant a vérifié l'orientation EXIF) ; après, rien que Qt lirait encore (des textes)
     for (;;) {
         const size_t start = at;
         const std::optional<Chunk> c = chunkAt(file, at, false);
@@ -140,7 +140,7 @@ PngRead readPngBands(const QByteArray& data, img::Document& doc, const std::stri
         }
         if (pixels && c->is("IEND")) break;
         if (c->is("tIME")) continue;
-        if (pixels || !std::ranges::any_of(std::array{"iCCP", "sRGB", "gAMA", "cHRM", "pHYs", "tEXt", "zTXt", "iTXt"}, [&](const char* k) { return c->is(k); })) return PngRead::UseQt;
+        if (pixels || !std::ranges::any_of(std::array{"iCCP", "sRGB", "gAMA", "cHRM", "pHYs", "tEXt", "zTXt", "iTXt", "eXIf"}, [&](const char* k) { return c->is(k); })) return PngRead::UseQt;
     }
     const int w = static_cast<int>(width), rows = static_cast<int>(height);
     const bool gray = type == 0 || type == 4, alpha = type >= 4, deep = depth == 16;

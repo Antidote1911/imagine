@@ -501,7 +501,7 @@ bool readExrHeaders(const std::vector<uint8_t>& f, std::vector<ExrPart>& parts, 
 // Une partie : les couches picked (index dans ses couches), dans l'ordre R V B (A) ou Y (A) ; rgba : toujours en RVBA
 // (un gris remplit R, V et B), sans la pose dans la fenêtre d'affichage
 bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& parts, size_t at, bool multi, size_t chosen, const std::vector<int>& picked,
-                   bool rgba, FlatImage& out, std::string& error)
+                   bool rgba, const FlatSink& to, std::vector<std::string> notes, std::string& error)
 {
     const auto fail = [&error](std::string why) {
         error = std::move(why);
@@ -544,8 +544,15 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
         oy = p.data[1] - p.display[1];
     }
     const bool rgb = rgba || picked.size() >= 3, alpha = rgba || picked.size() == 2 || picked.size() == 4;
-    if (!out.allocate(stageW, stageH, {rgb ? ColorMode::Rgb : ColorMode::Grayscale, SampleType::F32})) return fail(translate("core", "Image trop grande."));
+    FlatImage out;
+    out.width = stageW;
+    out.height = stageH;
+    out.format = {rgb ? ColorMode::Rgb : ColorMode::Grayscale, SampleType::F32};
     out.alpha = alpha;
+    out.icc = IccProfile::builtin(rgb ? "linear-srgb" : "linear-gray")->bytes();
+    out.warnings = std::move(notes);
+    if (!to.begin(out)) return fail(translate("core", "Image trop grande."));
+    FlatRows rows(out, to);
     // RVBA d'une couche grise ou sans alpha : où va chaque couche lue, et l'alpha opaque s'il manque
     const bool grayIn = picked.size() <= 2, alphaIn = picked.size() == 2 || picked.size() == 4;
     const auto targets = [&](size_t k) -> std::vector<int> {
@@ -554,8 +561,7 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
         return {static_cast<int>(k)};
     };
     const int channels = out.format.channels();
-    if (!alpha || (rgba && !alphaIn))
-        for (size_t i = 0; i < out.pixels(); ++i) writeSample(out.at(i), SampleType::F32, channels - 1, 1.f);
+    const bool opaque = rgba && !alphaIn;
 
     for (uint64_t i = 0; i < needed; ++i) {
         uint64_t c = le64(&f[table + 8 * i]);
@@ -585,7 +591,11 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
         std::vector<uint8_t> raw(static_cast<size_t>(cw) * static_cast<size_t>(chunkH) * pixelBytes);
         if (!expand(f.data() + c, size, p.compression, p.channels, cw, chunkH, raw)) return fail(translate("core", "Données OpenEXR invalides."));
         const size_t row = static_cast<size_t>(cw) * pixelBytes;
-        for (int y = 0; y < chunkH; ++y)
+        for (int y = 0; y < chunkH; ++y) {
+            uint8_t* const line = rows.row(oy + y0 + y);
+            if (!line) return fail(translate("core", "Données OpenEXR invalides."));
+            uint8_t* const to0 = line + static_cast<size_t>(ox + x0) * static_cast<size_t>(out.format.pixelBytes());
+            for (int x = 0; opaque && x < cw; ++x) writeSample(to0, SampleType::F32, x * channels + channels - 1, 1.f);
             for (size_t k = 0; k < picked.size(); ++k) {
                 const auto ch = static_cast<size_t>(picked[k]);
                 const uint8_t* s = raw.data() + static_cast<size_t>(y) * row + static_cast<size_t>(cw) * before[ch];
@@ -599,19 +609,22 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
                         std::memcpy(&v, &u, 4);
                     }
                     for (int t : targets(k))
-                        writeSample(out.at(static_cast<size_t>(oy + y0 + y) * static_cast<size_t>(stageW) + static_cast<size_t>(ox + x0 + x)), SampleType::F32, t, v);
+                        writeSample(to0, SampleType::F32, x * channels + t, v);
                 }
             }
+            rows.wrote(oy + y0 + y, cw);
+        }
     }
-    out.icc = IccProfile::builtin(rgb ? "linear-srgb" : "linear-gray")->bytes();
-    return true;
+    return rows.finish() || fail(translate("core", "Image trop grande."));
 }
 
 } // namespace
 
 
 
-bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error)
+bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error) { return decodeExr(f, wholeSink(out), error); }
+
+bool decodeExr(const std::vector<uint8_t>& f, const FlatSink& to, std::string& error)
 {
     const auto fail = [&error](std::string why) {
         error = std::move(why);
@@ -633,9 +646,9 @@ bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error
         }
     }
     if (chosen == parts.size()) return fail(translate("core", "Ce fichier OpenEXR n'a pas de couches R, G, B ou Y à plat."));
-    if (!decodeExrPart(f, parts, at, multi, chosen, colorsOf(parts[chosen].channels), false, out, error)) return false;
-    if (parts.size() > 1) out.warnings.emplace_back(translate("core", "Ce fichier OpenEXR a plusieurs parties : une seule est ouverte."));
-    return true;
+    std::vector<std::string> notes;
+    if (parts.size() > 1) notes.emplace_back(translate("core", "Ce fichier OpenEXR a plusieurs parties : une seule est ouverte."));
+    return decodeExrPart(f, parts, at, multi, chosen, colorsOf(parts[chosen].channels), false, to, std::move(notes), error);
 }
 
 // ---------------------------------------------------------------- parties EXR (PhotoCraft io/exr_parts.rs)
@@ -775,13 +788,13 @@ bool importExrParts(const std::vector<uint8_t>& f, const ExrSelection& sel, std:
         const std::vector<int> picked = colorsOf(parts[i].channels);
         if (picked.empty()) return fail(arg(translate("core", "La partie %1 n'a pas de couches R, G, B ou Y."), partName(parts[i], i)));
         NamedFlat l{partName(parts[i], i), {}};
-        if (!decodeExrPart(f, parts, at, multi, i, picked, true, l.image, error)) return false;
+        if (!decodeExrPart(f, parts, at, multi, i, picked, true, wholeSink(l.image), {}, error)) return false;
         half |= hasHalf(parts[i], picked);
         out.push_back(std::move(l));
     }
     for (const ExrGroup* g : chosenGroups) {
         NamedFlat l{g->prefix, {}};
-        if (!decodeExrPart(f, parts, at, multi, g->part, g->picked, true, l.image, error)) return false;
+        if (!decodeExrPart(f, parts, at, multi, g->part, g->picked, true, wholeSink(l.image), {}, error)) return false;
         half |= hasHalf(parts[g->part], g->picked);
         out.push_back(std::move(l));
     }
@@ -799,7 +812,7 @@ bool importExrParts(const std::vector<uint8_t>& f, const ExrSelection& sel, std:
             const auto in = [&](const auto& list) { return std::any_of(std::begin(list), std::end(list), [&](const char* x) { return n == x; }); };
             if (!in(required) && !in(optional)) continue;
             FlatImage img;
-            if (!decodeExrPart(f, parts, at, multi, g.part, g.picked, true, img, error)) return false;
+            if (!decodeExrPart(f, parts, at, multi, g.part, g.picked, true, wholeSink(img), {}, error)) return false;
             if (!sum.width) {
                 if (!sum.allocate(img.width, img.height, {ColorMode::Rgb, SampleType::F32})) return fail(translate("core", "Image trop grande."));
                 sum.alpha = true;

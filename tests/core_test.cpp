@@ -27920,6 +27920,61 @@ static void testJxlFiles()
     }
 }
 
+// Bandes complétées dans le désordre, comme les tuiles d'un OpenEXR
+static void testFlatRows()
+{
+    FlatImage image;
+    CHECK(image.allocate(301, 700, {ColorMode::Rgb, SampleType::U16}));
+    for (size_t i = 0; i < image.px.size(); ++i) image.px[i] = static_cast<uint8_t>(i * 7 + i / 301);
+    image.alpha = true;
+    std::vector<int> order(700);
+    std::iota(order.begin(), order.end(), 0);
+    std::shuffle(order.begin(), order.end(), std::mt19937(3));
+    FlatImage back;
+    const FlatSink whole = wholeSink(back);
+    CHECK(whole.begin(image));
+    FlatRows rows(image, whole);
+    const size_t unit = static_cast<size_t>(image.format.pixelBytes());
+    for (int y : order) {
+        uint8_t* const to = rows.row(y);
+        const uint8_t* const from = image.at(static_cast<size_t>(y) * 301);
+        if (!to) { CHECK(false); return; }
+        std::memcpy(to, from, 100 * unit);
+        rows.wrote(y, 100);
+        std::memcpy(to + 100 * unit, from + 100 * unit, 201 * unit);
+        rows.wrote(y, 201);
+    }
+    CHECK(rows.finish() && back.px == image.px);
+    CHECK(!rows.row(0) && !rows.row(-1) && !rows.row(700)); // déjà parties, hors de l'image
+    // Rangées jamais écrites : noires et opaques sans alpha ; un refus du puits arrête tout
+    image.alpha = false;
+    const FlatSink again = wholeSink(back);
+    CHECK(again.begin(image));
+    FlatRows none(image, again);
+    CHECK(none.finish() && readSample(back.at(301 * 650), SampleType::U16, 0) == 0 && readSample(back.at(301 * 650), SampleType::U16, 3) == 1);
+    int seen = 0;
+    const FlatSink stop{[](const FlatImage&) { return true; }, [&](const FlatImage&) { return ++seen < 2; }};
+    FlatRows cut(image, stop);
+    CHECK(!cut.finish() && seen == 2);
+    // OpenEXR, sur plus de deux bandes
+    FlatImage light;
+    CHECK(light.allocate(130, 600, {ColorMode::Rgb, SampleType::F32}));
+    light.alpha = true;
+    for (size_t i = 0; i < light.pixels(); ++i)
+        for (int c = 0; c < 4; ++c) writeSample(light.at(i), SampleType::F32, c, static_cast<float>((i * 7 + static_cast<size_t>(c)) % 251) / 256.f);
+    std::string error;
+    const auto file = encodeExr(light);
+    int next = 0;
+    bool same = true;
+    const FlatSink bands{[&](const FlatImage& head) { return head.width == 130 && head.height == 600 && head.format == light.format && head.alpha && !head.icc.empty(); },
+                         [&](const FlatImage& band) {
+                             same = same && std::equal(band.px.begin(), band.px.end(), light.at(static_cast<size_t>(next) * 130));
+                             next += band.height;
+                             return true;
+                         }};
+    CHECK(decodeExr(file, bands, error) && same && next == 600);
+}
+
 static void testHeifFiles()
 {
     for (bool avif : {false, true}) {
@@ -40960,6 +41015,7 @@ static void testFrequencySeparation()
     X(testVideoFollowsDocument) \
     X(testVideoHistoryAndFile) \
     X(testHistoryVisibility) \
+    X(testFlatRows) \
     X(testBakePath) \
     X(testCutCurves) \
     X(testRenderArt) \

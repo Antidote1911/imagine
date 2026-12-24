@@ -36,6 +36,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 
 namespace imageio {
 
@@ -512,7 +513,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         file.seek(0);
         if (!raw) return readTiff(input, doc, error, warnings);
     }
-    const QByteArray data = file.readAll();
+    QByteArray data = file.readAll();
     if (rawio::matches(path, wanted, data)) return rawio::open(path, data, doc, error, warnings, nullptr);
     const std::string background = Session::tr("Arrière-plan").toStdString(), layer = Session::tr("Calque 0").toStdString();
     const QByteArray& format = chosen;
@@ -535,11 +536,23 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     if (exr || hdr) {
         std::string why;
         const std::vector<uint8_t> all = bytesOf(data);
-        if (!(exr ? img::decodeExr(all, flat, why) : img::decodeHdr(all, flat, why))) {
+        data.clear(); // une seule copie du fichier
+        std::optional<img::FlatReader> tiles; // OpenEXR : les bandes passent du décodeur aux tuiles
+        const img::FlatSink bands{[&](const img::FlatImage& described) {
+                                      if (static_cast<double>(described.pixels()) * described.format.pixelBytes() > 32e9) return false; // comme FlatImage::allocate
+                                      flat = described.described();
+                                      tiles.emplace(described);
+                                      return true;
+                                  },
+                                  [&](const img::FlatImage& band) {
+                                      tiles->add(band);
+                                      return true;
+                                  }};
+        if (!(exr ? img::decodeExr(all, bands, why) : img::decodeHdr(all, flat, why))) {
             error = QString::fromStdString(why);
             return false;
         }
-        doc = img::documentFromFlat(flat, background, layer);
+        doc = tiles ? tiles->finish(background, layer) : img::documentFromFlat(flat, background, layer);
         if (warnings)
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
         return true;
@@ -610,7 +623,8 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     }
     if (openPng) {
         const QSize size = reader.size();
-        if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20)) {
+        if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&
+            (!turned || reader.transformation() == QImageIOHandler::TransformationNone)) {
             const PngHead png = pngHead(data);
             const auto result = readPngBands(data, doc, background, layer, png.icc, png.dpi, pixelBudget());
             if (result == PngRead::Read) {

@@ -1,4 +1,4 @@
-// Grands JPEG séquentiels, lus directement dans les tuiles.
+// Grands JPEG, progressifs compris, lus directement dans les tuiles.
 #pragma once
 
 #include "core/document.h"

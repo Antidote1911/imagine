@@ -1,6 +1,7 @@
 #include "jpegreader.h"
 
 #include "core/nativepixels.h"
+#include "core/parallel.h"
 
 #include <QFile>
 #ifdef Q_OS_WIN
@@ -83,10 +84,7 @@ JpegRead readJpegBands(const QByteArray& data, img::Document& doc, const std::st
     Decoder decoder;
     if (!decoder.header(data)) return JpegRead::UseQt;
     auto& jpeg = decoder.jpeg;
-    // Un JPEG progressif ou à composantes en plusieurs passes exige le stockage de tous
-    // les coefficients. Qt conserve alors son chemin normal et sa limite d’allocation.
-    if (jpeg.data_precision != 8 || jpeg.progressive_mode || jpeg.arith_code || jpeg.comps_in_scan != jpeg.num_components)
-        return JpegRead::UseQt;
+    if (jpeg.data_precision != 8 || jpeg.arith_code) return JpegRead::UseQt;
     const bool gray = jpeg.jpeg_color_space == JCS_GRAYSCALE;
     const bool cmyk = jpeg.jpeg_color_space == JCS_CMYK || jpeg.jpeg_color_space == JCS_YCCK;
     if (!gray && !cmyk && jpeg.jpeg_color_space != JCS_RGB && jpeg.jpeg_color_space != JCS_YCbCr) return JpegRead::UseQt;
@@ -97,7 +95,14 @@ JpegRead readJpegBands(const QByteArray& data, img::Document& doc, const std::st
     const uint64_t samples = static_cast<uint64_t>(across) * down * kTile * kTile;
     const uint64_t band = static_cast<uint64_t>(w) * kTile * channels;
     // Hors RVB 8 bits, une tuile conserve ses valeurs natives et une copie de son aperçu.
-    const uint64_t needed = samples * (gray || cmyk ? 8 + channels + 1 : 4) + band;
+    uint64_t needed = samples * (gray || cmyk ? 8 + channels + 1 : 4) + band;
+    // Un JPEG progressif ou à composantes en plusieurs passes : libjpeg garde tous ses coefficients, sur 16 bits, jusqu'à la fin
+    if (jpeg_has_multiple_scans(&jpeg))
+        for (int c = 0; c < jpeg.num_components; ++c) {
+            const auto blocks = [](uint64_t side, int factor, int most) { return (side * factor + 8 * most - 1) / (8 * most) + most; };
+            needed += blocks(jpeg.image_width, jpeg.comp_info[c].h_samp_factor, jpeg.max_h_samp_factor) *
+                      blocks(jpeg.image_height, jpeg.comp_info[c].v_samp_factor, jpeg.max_v_samp_factor) * DCTSIZE2 * sizeof(JCOEF);
+        }
     if (needed > budget) return JpegRead::TooLarge;
     jpeg.out_color_space = gray ? JCS_GRAYSCALE : cmyk ? JCS_CMYK : JCS_RGB;
     if (!decoder.start() || jpeg.output_components != channels || jpeg.output_width != jpeg.image_width || jpeg.output_height != jpeg.image_height)
@@ -115,7 +120,9 @@ JpegRead readJpegBands(const QByteArray& data, img::Document& doc, const std::st
     for (int ty = 0; ty < down; ++ty) {
         const int height = std::min(kTile, h - ty * kTile);
         if (!decoder.read(rows.data(), height)) return JpegRead::Invalid;
-        for (int tx = 0; tx < across; ++tx) {
+        std::vector<std::shared_ptr<Tile>> tiles(static_cast<size_t>(across));
+        parallelFor(tiles.size(), [&](size_t column) {
+            const int tx = static_cast<int>(column);
             const int width = std::min(kTile, w - tx * kTile);
             std::shared_ptr<Tile> tile;
             std::shared_ptr<NativePixels> native;
@@ -133,8 +140,9 @@ JpegRead readJpegBands(const QByteArray& data, img::Document& doc, const std::st
                 }
             }
             if (native) tile = tileFromNative(std::move(native), result.color);
-            layer.pixels.setTile(tx, ty, plain.shared(std::move(tile)));
-        }
+            tiles[column] = std::move(tile);
+        });
+        for (int tx = 0; tx < across; ++tx) layer.pixels.setTile(tx, ty, plain.shared(std::move(tiles[static_cast<size_t>(tx)])));
     }
     if (!decoder.finish()) return JpegRead::Invalid;
     doc = std::move(result);

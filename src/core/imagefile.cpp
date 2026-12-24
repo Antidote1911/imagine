@@ -95,6 +95,69 @@ void FlatImage::setRows(int y, const FlatImage& band)
     for (size_t k = 0; k < extras.size(); ++k) std::copy(band.extras[k].a.begin(), band.extras[k].a.end(), extras[k].a.begin() + static_cast<std::ptrdiff_t>(from));
 }
 
+FlatSink wholeSink(FlatImage& out)
+{
+    const auto y = std::make_shared<int>(0);
+    return {[&out](const FlatImage& head) {
+                FlatImage whole = head.described();
+                if (!whole.allocate(head.width, head.height, head.format)) return false;
+                out = std::move(whole);
+                return true;
+            },
+            [&out, y](const FlatImage& band) {
+                out.setRows(*y, band);
+                *y += band.height;
+                return true;
+            }};
+}
+
+FlatRows::FlatRows(const FlatImage& head, const FlatSink& to) : head_(head.described()), to_(to)
+{
+    bands_.resize((static_cast<size_t>(head.height) + kFlatBand - 1) / kFlatBand);
+    for (size_t i = 0; i < bands_.size(); ++i) {
+        const int rows = std::min(kFlatBand, head.height - static_cast<int>(i) * kFlatBand);
+        bands_[i].left = static_cast<int64_t>(rows) * head.width;
+    }
+}
+
+bool FlatRows::prepare(size_t i)
+{
+    Band& b = bands_[i];
+    if (b.image) return true;
+    b.image = std::make_unique<FlatImage>(head_.described());
+    if (!b.image->allocate(head_.width, std::min(kFlatBand, head_.height - static_cast<int>(i) * kFlatBand), head_.format)) return ok_ = false;
+    if (!head_.alpha)
+        for (size_t k = 0, n = b.image->pixels(); k < n; ++k) writeSample(b.image->at(k), head_.format.sample, head_.format.colors(), 1.f);
+    return true;
+}
+
+uint8_t* FlatRows::row(int y)
+{
+    const auto i = static_cast<size_t>(y / kFlatBand);
+    if (!ok_ || y < 0 || y >= head_.height || i < next_ || !prepare(i)) return nullptr;
+    return bands_[i].image->at(static_cast<size_t>(y % kFlatBand) * static_cast<size_t>(head_.width));
+}
+
+void FlatRows::wrote(int y, int pixels)
+{
+    bands_[static_cast<size_t>(y / kFlatBand)].left -= pixels;
+    send(false);
+}
+
+void FlatRows::send(bool all)
+{
+    while (ok_ && next_ < bands_.size() && (all || bands_[next_].left <= 0)) {
+        if (!prepare(next_) || !to_.add(*bands_[next_].image)) ok_ = false;
+        bands_[next_++].image.reset();
+    }
+}
+
+bool FlatRows::finish()
+{
+    send(true);
+    return ok_;
+}
+
 int bandRows(const FlatImage& head)
 {
     const int64_t row = std::max<int64_t>(1, static_cast<int64_t>(head.width) * head.format.pixelBytes());

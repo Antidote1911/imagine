@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -50,6 +51,35 @@ struct FlatBands {
     FlatImage whole() const; // sans pixels en cas d'échec
 };
 FlatBands bandsOf(const FlatImage& image); // l'image doit vivre autant
+
+// Une image reçue au fil du décodage : begin la décrit, sans pixels, puis add donne ses bandes, de haut en bas. Faux : arrêter
+struct FlatSink {
+    std::function<bool(const FlatImage& head)> begin;
+    std::function<bool(const FlatImage& band)> add;
+};
+FlatSink wholeSink(FlatImage& out); // l'image entière dans out, qui doit vivre autant
+
+// Rangées écrites dans un ordre quelconque ; chaque bande part au puits dès qu'elle est complète et
+// que celles du dessus sont parties. Les pixels jamais écrits valent zéro, ou l'opaque si l'image n'a pas d'alpha.
+class FlatRows {
+public:
+    FlatRows(const FlatImage& head, const FlatSink& to);
+    uint8_t* row(int y);            // nul : bande déjà partie, ou mémoire refusée
+    void wrote(int y, int pixels);  // autant de pixels de la rangée y sont écrits
+    bool finish();                  // les bandes incomplètes partent aussi ; faux si une bande a été refusée
+private:
+    struct Band {
+        std::unique_ptr<FlatImage> image;
+        int64_t left = 0;
+    };
+    bool prepare(size_t i);
+    void send(bool all);
+    FlatImage head_;
+    const FlatSink& to_;
+    std::vector<Band> bands_;
+    size_t next_ = 0;
+    bool ok_ = true;
+};
 constexpr int kFlatBand = 256;
 // Rangées à demander à la fois : un multiple de kFlatBand, plus grand pour une image étroite, afin d'occuper tous les cœurs
 int bandRows(const FlatImage& head);
@@ -70,6 +100,7 @@ bool supportsTiffJpeg(PixelFormat format, int width);
 bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error);
 bool decodeHdr(const std::vector<uint8_t>& file, FlatImage& out, std::string& error);
 bool decodeExr(const std::vector<uint8_t>& file, FlatImage& out, std::string& error);
+bool decodeExr(const std::vector<uint8_t>& file, const FlatSink& to, std::string& error); // par bandes
 bool isTiff(const std::vector<uint8_t>& file);
 bool isHdr(const std::vector<uint8_t>& file);
 bool isExr(const std::vector<uint8_t>& file);

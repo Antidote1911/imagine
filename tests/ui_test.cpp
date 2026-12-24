@@ -47,6 +47,7 @@
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
 #include <QColorSpace>
+#include <QtEndian>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QStatusTipEvent>
@@ -105,6 +106,7 @@
 #include <QRandomGenerator>
 #include <QStringDecoder>
 #include <QProgressBar>
+#include <zlib.h>
 #include <cstdlib>
 #include <csignal>
 #ifdef Q_OS_LINUX
@@ -72484,8 +72486,38 @@ private slots:
             img::Document doc(11, 12);
             QCOMPARE(imageio::readJpegBands(jpeg, doc, "Fond", {}, 256), imageio::JpegRead::TooLarge);
             QCOMPARE(doc.width(), 11);
-            QCOMPARE(imageio::readJpegBands(encode(source, true), doc, "Fond", {}, 64 << 20), imageio::JpegRead::UseQt);
-            QCOMPARE(doc.width(), 11);
+            // Un JPEG progressif : les mêmes tuiles que par Qt, et ses coefficients dans la limite de mémoire
+            {
+                QImage detail = source;
+                for (int y = 0; y < detail.height(); ++y)
+                    for (int x = 0; x < detail.bytesPerLine(); ++x) detail.scanLine(y)[x] = static_cast<uchar>(128 + 90 * std::sin(x / 37.0 + y / 11.0));
+                const QByteArray scans = encode(detail, true);
+                const QImage whole = QImage::fromData(scans);
+                QVERIFY(!whole.isNull());
+                const int channels = format == QImage::Format_RGB32 ? 4 : format == QImage::Format_Grayscale8 ? 10 : 13, inks = channels == 4 ? 3 : channels == 10 ? 1 : 4;
+                QCOMPARE(imageio::readJpegBands(scans, doc, "Fond", {}, 3 * 2 * 65536 * channels + 529 * 256 * inks), imageio::JpegRead::TooLarge);
+                QCOMPARE(doc.width(), 11);
+                img::Document bands;
+                QCOMPARE(imageio::readJpegBands(scans, bands, "Fond", {}, 64 << 20), imageio::JpegRead::Read);
+                if (whole.depth() <= 32 && format != QImage::Format_Grayscale8 && whole.format() == QImage::Format_RGB32) {
+                    int wrong = 0;
+                    for (int y = 0; y < whole.height(); ++y)
+                        for (int x = 0; x < whole.width(); ++x) {
+                            const auto px = bands.layer(0).pixelAt(x, y);
+                            wrong += qRgb(px.r, px.g, px.b) != whole.pixel(x, y);
+                        }
+                    QCOMPARE(wrong, 0);
+                } else {
+                    std::vector<float> values(size_t(529) * 273 * size_t(bands.color.format.channels()));
+                    img::readNative(bands.layer(0).pixels, bands.color, {0, 0, 529, 273}, values.data());
+                    QCOMPARE(bands.color.format.colors(), inks);
+                    int wrong = 0;
+                    for (int y = 0; y < 273; ++y)
+                        for (int x = 0; x < 529 * inks; ++x)
+                            wrong += qRound(values[size_t(y) * 529 * size_t(inks + 1) + size_t(x / inks * (inks + 1) + x % inks)] * 255) != whole.constScanLine(y)[x];
+                    QCOMPARE(wrong, 0);
+                }
+            }
             QCOMPARE(imageio::readJpegBands(jpeg, doc, "Fond", {}, 64 << 20), imageio::JpegRead::Read);
             QCOMPARE(doc.width(), 529);
             QCOMPARE(doc.height(), 273);
@@ -72603,6 +72635,23 @@ private slots:
             bad[bad.size() / 2] = static_cast<char>(bad[bad.size() / 2] ^ 1);
             QCOMPARE(imageio::readPngBands(bad, doc, "Fond", "Calque 0", {}, 0, 1 << 30), imageio::PngRead::UseQt);
             QCOMPARE(doc.width(), 11);
+            // Un bloc eXIf : par bandes si l'image est à l'endroit, sinon par Qt, qui la tourne
+            for (const char orientation : {1, 6}) {
+                QByteArray exif = QByteArray::fromHex("65584966" "49492a00080000000100120103000100000001000000" "00000000");
+                exif[4 + 18] = orientation;
+                QByteArray size(4, 0), crc(4, 0);
+                qToBigEndian<quint32>(quint32(exif.size() - 4), size.data());
+                qToBigEndian<quint32>(quint32(crc32(0, reinterpret_cast<const Bytef*>(exif.constData()), uInt(exif.size()))), crc.data());
+                QVERIFY(save(fast, bytes.first(33) + size + exif + crc + bytes.mid(33)));
+                QString why;
+                QImage seen;
+                QVERIFY2(imageio::read(fast, {}, doc, why, &seen), qPrintable(why));
+                QImageReader turned(fast);
+                const bool upright = turned.transformation() == QImageIOHandler::TransformationNone; // Qt n'a pas toujours lu ce bloc
+                QVERIFY(orientation != 1 || upright);
+                QCOMPARE(seen.isNull(), upright);
+                QCOMPARE(doc.width(), upright ? w : h);
+            }
             // Les textes de l'en-tête
             const std::vector<uint8_t> named = img::pngWithText({bytes.begin(), bytes.end()}, "Title", "Falaise");
             QVERIFY(save(fast, QByteArray(reinterpret_cast<const char*>(named.data()), static_cast<qsizetype>(named.size()))));
