@@ -201,11 +201,70 @@ void convolve(Window& w, float radius, bool trim = false)
     });
 }
 
+// Plus petite valeur sur les 2 reach + 1 pixels d'une ligne centrée en chaque point, de pas (dx, dy). Hors de la
+// fenêtre, rien ne compte. Les longueurs doublent d'une passe à l'autre.
+void lineMinimum(Window& w, int dx, int dy, int reach)
+{
+    if (reach <= 0) return;
+    const int width = w.r.w, height = w.r.h, n = 2 * reach + 1;
+    std::vector<float> next(w.v.size());
+    // next(p) = min(v(p + a pas), v(p + b pas))
+    const auto combine = [&](int a, int b) {
+        parallelFor(static_cast<size_t>(height), [&](size_t row) {
+            float* out = next.data() + row * static_cast<size_t>(width);
+            std::fill_n(out, width, 1.0f);
+            for (const int k : {a, b}) {
+                const int sx = k * dx, sy = static_cast<int>(row) + k * dy;
+                if (sy < 0 || sy >= height) continue;
+                const float* src = w.v.data() + static_cast<size_t>(sy) * static_cast<size_t>(width);
+                for (int x = std::max(0, -sx); x < std::min(width, width - sx); ++x) out[x] = std::min(out[x], src[x + sx]);
+            }
+        });
+        w.v.swap(next);
+    };
+    int done = 1; // pixels déjà réunis, à partir du point
+    for (; 2 * done <= n; done *= 2) combine(0, done);
+    combine(-reach, reach + 1 - done);
+}
+
+// Le retrait en octogone : un carré de demi-côté r / 2, puis un losange du reste. Le losange est la somme de deux
+// diagonales et d'une croix ; de rayon pair, il prend une seconde croix.
+Mask erodeOctagon(const Mask& m, int r, bool atCanvasBounds)
+{
+    if (m.empty() || r <= 0) return m;
+    const Window from = readWindow(m, r + 1, atCanvasBounds);
+    Window w = from;
+    const int square = r / 2, diamond = r - square;
+    lineMinimum(w, 1, 0, square);
+    lineMinimum(w, 0, 1, square);
+    const int diagonal = (diamond - 1) / 2;
+    lineMinimum(w, 1, 1, diagonal);
+    lineMinimum(w, 1, -1, diagonal);
+    for (int cross = 2 * diagonal; cross < diamond; ++cross) {
+        const Window v = w;
+        parallelFor(static_cast<size_t>(w.r.h), [&](size_t row) {
+            const int y = static_cast<int>(row);
+            for (int x = 0; x < w.r.w; ++x) {
+                float least = v.at(x, y);
+                if (x > 0) least = std::min(least, v.at(x - 1, y));
+                if (x + 1 < w.r.w) least = std::min(least, v.at(x + 1, y));
+                if (y > 0) least = std::min(least, v.at(x, y - 1));
+                if (y + 1 < w.r.h) least = std::min(least, v.at(x, y + 1));
+                w.at(x, y) = least;
+            }
+        });
+    }
+    for (size_t i = 0; i < w.v.size(); ++i) w.v[i] = std::min(w.v[i], from.v[i]);
+    return writeWindow(w, m.width(), m.height());
+}
+
 } // namespace
 
 Mask expandSelection(const Mask& m, int radius, bool atCanvasBounds) { return morphology(m, radius, Morph::Expand, atCanvasBounds); }
 
-Mask contractSelection(const Mask& m, int radius, bool atCanvasBounds) { return morphology(m, radius, Morph::Contract, atCanvasBounds); }
+Mask contractSelection(const Mask& m, int radius, bool atCanvasBounds) { return erodeOctagon(m, radius, atCanvasBounds); }
+
+Mask contractRound(const Mask& m, int radius, bool atCanvasBounds) { return morphology(m, radius, Morph::Contract, atCanvasBounds); }
 
 Mask borderSelection(const Mask& m, int width) { return morphology(m, width, Morph::Border, true); }
 
@@ -262,7 +321,7 @@ Mask strokeBand(const Mask& edge, int width, int location)
     const int out = location == 0 ? 0 : location == 2 ? width : width / 2;
     const int in = width - out;
     Mask band = out > 0 ? expandSelection(edge, out, true) : edge;
-    if (in > 0) band.combine(contractSelection(edge, in, true), Mask::Op::Subtract);
+    if (in > 0) band.combine(contractRound(edge, in, true), Mask::Op::Subtract);
     else band.combine(edge, Mask::Op::Subtract);
     return band;
 }

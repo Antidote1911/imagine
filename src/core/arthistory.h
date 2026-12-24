@@ -36,6 +36,7 @@ struct ArtHistorySettings {
     uint32_t seed = 0xA7B157E0u;
     bool pressureSize = false, pressureOpacity = false;
     BlendMode mode = BlendMode::Normal;
+    bool white = false; // toutes les couches de couleur d'un calque : la Tolérance accepte aussi un départ proche du blanc
     bool gray = false; // masque ou couche alpha : une seule composante compte dans la Tolérance
 };
 

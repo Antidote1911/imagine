@@ -1,6 +1,8 @@
 // Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), Etendre et Généraliser.
 // Règles reprises de PhotoCraft (crates/algo/src/selection.rs, selection_blur.rs) :
-// - dilater / contracter : distance euclidienne au bord, rayon r entièrement pris, bord adouci d'un pixel ;
+// - dilater : distance euclidienne au bord, rayon r entièrement pris, bord adouci d'un pixel ;
+// - contracter : chaque pixel prend la plus petite valeur d'un octogone autour de lui, |dx| et |dy| ≤ r et
+//   |dx| + |dy| ≤ r + r / 2 (mesures de Photoshop) ; un bord adouci garde sa pente, un bord franc reste franc ;
 // - cadre : bande de 2 r centrée sur le bord, pleine au bord et nulle à r pixels de part et d'autre ;
 // - lisser : moyenne sur un carré de rayon r, puis seuil à 50 % ;
 // - contour progressif : flou gaussien de sigma = rayon (corrigé sous 1 px), tronqué à 3 sigma.
@@ -16,6 +18,8 @@ namespace img {
 
 Mask expandSelection(const Mask& m, int radius, bool atCanvasBounds);
 Mask contractSelection(const Mask& m, int radius, bool atCanvasBounds);
+// Le même retrait à distance euclidienne, pour les contours de couche et Édition › Contour
+Mask contractRound(const Mask& m, int radius, bool atCanvasBounds);
 Mask borderSelection(const Mask& m, int width);
 Mask smoothSelection(const Mask& m, int radius, bool atCanvasBounds);
 Mask featherSelection(const Mask& m, float radius, bool atCanvasBounds);

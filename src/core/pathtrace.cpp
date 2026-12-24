@@ -7,7 +7,9 @@
 #include "path.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <deque>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -34,6 +36,32 @@ constexpr double kMaskTurn = 60.0, kFreehandTurn = 80.0;
 
 using EdgeId = std::tuple<int, int, int>; // (x, y, 0 : bord horizontal, 1 : vertical)
 
+// Numéro de la région (pixels liés par un côté) de chaque pixel intérieur d'une grille w × h, 0 dehors
+template <class F> std::vector<int> labelAreas(int w, int h, F inside)
+{
+    std::vector<int> label(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+    std::deque<std::pair<int, int>> queue; // en largeur : la file ne garde que le front
+    int count = 0;
+    const auto visit = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= w || y >= h || !inside(x, y)) return;
+        int& l = label[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+        if (l) return;
+        l = count;
+        queue.emplace_back(x, y);
+    };
+    for (int sy = 0; sy < h; ++sy)
+        for (int sx = 0; sx < w; ++sx) {
+            ++count;
+            visit(sx, sy);
+            while (!queue.empty()) {
+                const auto [x, y] = queue.front();
+                queue.pop_front();
+                visit(x - 1, y), visit(x + 1, y), visit(x, y - 1), visit(x, y + 1);
+            }
+        }
+    return label;
+}
+
 std::vector<std::vector<P>> contours(const Mask& m, int w, int h)
 {
     const auto get = [&](int x, int y) -> float { return x < 0 || y < 0 || x >= w || y >= h ? 0.0f : m.at(x, y) / 255.0f; };
@@ -46,6 +74,16 @@ std::vector<std::vector<P>> contours(const Mask& m, int w, int h)
         return {ax + (bx - ax) * t, ay + (by - ay) * t};
     };
     std::map<EdgeId, EdgeId> next;
+    // Deux pixels intérieurs en diagonale : la moyenne des quatre décide si le bord est adouci. À bord franc elle ne
+    // dit rien : ils ne sont joints que s'ils sont déjà de la même région (#29322).
+    std::vector<int> areas;
+    const auto joined = [&](int cx, int cy, std::pair<int, int> a, std::pair<int, int> b) {
+        const std::array cell{get(cx, cy), get(cx + 1, cy), get(cx + 1, cy + 1), get(cx, cy + 1)};
+        if (std::any_of(cell.begin(), cell.end(), [](float v) { return v > 0 && v < 1; })) return (cell[0] + cell[1] + cell[2] + cell[3]) / 4 >= lvl;
+        if (areas.empty()) areas = labelAreas(w, h, [&](int x, int y) { return get(x, y) >= lvl; });
+        const auto at = [&](std::pair<int, int> p) { return areas[static_cast<size_t>(p.second) * static_cast<size_t>(w) + static_cast<size_t>(p.first)]; };
+        return at(a) == at(b);
+    };
     for (int cy = -1; cy < h; ++cy)
         for (int cx = -1; cx < w; ++cx) {
             const bool tl = get(cx, cy) >= lvl, tr = get(cx + 1, cy) >= lvl, br = get(cx + 1, cy + 1) >= lvl, bl = get(cx, cy + 1) >= lvl;
@@ -53,14 +91,13 @@ std::vector<std::vector<P>> contours(const Mask& m, int w, int h)
             if (idx == 0 || idx == 15) continue;
             const EdgeId top{cx, cy, 0}, bottom{cx, cy + 1, 0}, left{cx, cy, 1}, right{cx + 1, cy, 1};
             const auto seg = [&](EdgeId a, EdgeId b) { next[a] = b; };
-            const float centre = (get(cx, cy) + get(cx + 1, cy) + get(cx + 1, cy + 1) + get(cx, cy + 1)) / 4;
             switch (idx) {
             case 1: seg(left, top); break;
             case 2: seg(top, right); break;
             case 3: seg(left, right); break;
             case 4: seg(right, bottom); break;
             case 5:
-                if (centre >= lvl) seg(left, bottom), seg(right, top);
+                if (joined(cx, cy, {cx, cy}, {cx + 1, cy + 1})) seg(left, bottom), seg(right, top);
                 else seg(left, top), seg(right, bottom);
                 break;
             case 6: seg(top, bottom); break;
@@ -68,7 +105,7 @@ std::vector<std::vector<P>> contours(const Mask& m, int w, int h)
             case 8: seg(bottom, left); break;
             case 9: seg(bottom, top); break;
             case 10:
-                if (centre >= lvl) seg(top, left), seg(bottom, right);
+                if (joined(cx, cy, {cx + 1, cy}, {cx, cy + 1})) seg(top, left), seg(bottom, right);
                 else seg(top, right), seg(bottom, left);
                 break;
             case 11: seg(bottom, right); break;

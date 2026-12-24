@@ -3277,9 +3277,13 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
         each(win, [&](size_t i, int x, int y) { n[i] = hash01(x, y, 0, 151); });
         lineBlur(n.data(), 1, w, h, direction(e.choice("strokeDirection")), r);
         const float sd = 0.2887f / std::sqrt(static_cast<float>(2 * r + 1));
+        // Deux couleurs seulement (#28809) : à l'équilibre 0 il n'y a pas d'encre, à 50 un gris donne sa part d'encre,
+        // au-delà les tons moyens s'assombrissent sans que le blanc en reçoive
+        const float start = std::min(2 * bal - 0.5f, 0.5f), darken = std::max(bal - 0.5f, 0.0f) * 0.6f;
         for (size_t i = 0; i < count; ++i) {
-            const float t = l[i] + (n[i] - 0.5f) / sd * 0.16f;
-            win.c[i] = mix(bg, fg, smoothstep(bal + 0.04f, bal - 0.04f, t));
+            const float noise = r == 0 ? n[i] - 0.5f : std::clamp((n[i] - 0.5f) / sd, -2.5f, 2.5f) * 0.16f;
+            const float v = std::clamp(l[i], 0.0f, 1.0f);
+            win.c[i] = v - darken * v * (1 - v) + noise < start ? fg : bg;
         }
         break;
     }

@@ -9753,6 +9753,61 @@ static void testSelectModify()
     CHECK(contractSelection(all, 5, false) == all);
     const Mask inner = contractSelection(all, 5, true);
     CHECK(inner.at(2, 25) == 0 && inner.at(25, 25) == 255 && inner.at(5, 25) == 255);
+    // Contracter prend la plus petite valeur d'un octogone : coins rentrants et trou relevés par PhotoCraft (#26969)
+    {
+        Mask ell = Mask::rect(400, 300, {100, 220, 100, 70});
+        ell.combine(Mask::rect(400, 300, {200, 250, 100, 40}), Mask::Op::Add);
+        const std::tuple<int, int, std::vector<int>> cases[] = {
+            {3, 249, {197, 197, 198, 199, 297}},
+            {10, 253, {190, 190, 191, 192, 193, 194, 195, 290}},
+            {15, 255, {185, 185, 186, 187, 188, 189, 190, 191, 192, 193, 285}},
+        };
+        for (const auto& [r, top, ends] : cases) {
+            const Mask out = contractSelection(ell, r, true);
+            for (size_t i = 0; i < ends.size(); ++i) {
+                const int y = top + static_cast<int>(i);
+                CHECK(out.at(ends[i] - 1, y) == 255 && out.at(ends[i], y) == 0);
+            }
+        }
+        Mask holed = Mask::rect(400, 300, {100, 100, 200, 100});
+        holed.combine(Mask::rect(400, 300, {250, 140, 10, 10}), Mask::Op::Subtract);
+        const Mask opened = contractSelection(holed, 10, true);
+        int open = 0;
+        for (int y = 130; y < 160; ++y)
+            for (int x = 240; x < 270; ++x) open += opened.at(x, y) == 0;
+        CHECK(open == 840);
+        // Valeurs quelconques : la règle appliquée pixel par pixel, le document prolongé ou non
+        std::vector<uint8_t> v(41 * 33);
+        uint32_t seed = 7;
+        for (uint8_t& p : v) {
+            seed = seed * 1664525 + 1013904223;
+            p = (seed >> 24) < 6 ? static_cast<uint8_t>(seed >> 8) : 255 - static_cast<uint8_t>((seed >> 16) % 9);
+        }
+        const Mask noisy = Mask::fromBytes(41, 33, v.data(), 41);
+        for (const bool bounds : {false, true})
+            for (int r = 1; r <= 9; ++r) {
+                const Mask out = contractSelection(noisy, r, bounds);
+                bool same = true;
+                for (int y = 0; y < 33; ++y)
+                    for (int x = 0; x < 41; ++x) {
+                        int least = 255;
+                        for (int dy = -r; dy <= r; ++dy)
+                            for (int dx = -r; dx <= r; ++dx) {
+                                if (std::abs(dx) + std::abs(dy) > r + r / 2) continue;
+                                const bool inside = x + dx >= 0 && y + dy >= 0 && x + dx < 41 && y + dy < 33;
+                                least = std::min(least, inside || !bounds ? int(noisy.at(std::clamp(x + dx, 0, 40), std::clamp(y + dy, 0, 32))) : 0);
+                            }
+                        same = same && out.at(x, y) == least;
+                    }
+                CHECK(same);
+            }
+        // Un contour progressif se déplace sans se raidir
+        const Mask ramp = featherSelection(Mask::rect(120, 120, {20, 0, 100, 120}), 4, false);
+        const Mask moved = contractSelection(ramp, 7, false);
+        bool kept = true;
+        for (int x = 7; x < 100; ++x) kept = kept && moved.at(x, 60) == ramp.at(x - 7, 60);
+        CHECK(kept && ramp.at(20, 60) > 0 && ramp.at(20, 60) < 255);
+    }
     // Cadre de 4 : 63, 127, 191, 255 | 255, 191, 127, 63 de part et d'autre du bord (mesures de Photoshop)
     const Mask band = borderSelection(rect, 4);
     const int expect[8] = {64, 128, 191, 255, 255, 191, 128, 64};
@@ -18082,6 +18137,17 @@ static void testPaths()
         const Mask rb = pathMask(r, 40, 40);
         CHECK(rb.at(8, 8) == 255 && rb.at(20, 20) == 0);
         CHECK(traceSelection(Mask(), 2).empty());
+        // Aires franches qui se touchent par un coin (#29322) : séparées si rien d'autre ne les joint, dans les deux diagonales
+        const auto boxes = [](Mask m, std::initializer_list<std::pair<int, int>> corners, Mask::Op op) {
+            for (const auto& [x, y] : corners) m.combine(Mask::rect(30, 30, {x, y, 10, 10}), op);
+            return traceSelection(m, 0.5f).subpaths.size();
+        };
+        const Mask blank(30, 30), full = Mask::rect(30, 30, {2, 2, 26, 26});
+        CHECK(boxes(blank, {{5, 5}, {15, 15}}, Mask::Op::Add) == 2);
+        CHECK(boxes(blank, {{5, 15}, {15, 5}}, Mask::Op::Add) == 2);
+        CHECK(boxes(blank, {{5, 5}, {15, 14}}, Mask::Op::Add) == 1); // un côté commun
+        CHECK(boxes(full, {{5, 5}, {15, 15}}, Mask::Op::Subtract) == 3);
+        CHECK(boxes(full, {{5, 15}, {15, 5}}, Mask::Op::Subtract) == 3);
     }
     // Édition des points : ajouter un point au milieu d'une courbe ne la change pas ; le retirer rend 3 points
     {
@@ -23237,6 +23303,40 @@ static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int 
 static void testArtHistoryColorModes()
 {
     const Mask none;
+    // Tolérance : un trait part aussi d'un endroit assez proche du blanc (PhotoCraft #28459)
+    {
+        const auto starts = [&](PixelFormat f, const std::vector<float>& ink, const std::vector<float>& source, float tolerance, bool white = true) {
+            auto doc = exactDocument(f, {ink, source}, 9, 9);
+            ArtHistorySettings s{.size = 10, .hardness = 1, .area = 0, .tolerance = tolerance, .style = ArtStyle::Dab, .white = white};
+            ArtHistoryStroke stroke(doc.layer(0), doc.layer(1), s, doc.bounds(), none, false);
+            return !stroke.begin(4.5f, 4.5f).empty();
+        };
+        const PixelFormat rgb{ColorMode::Rgb, SampleType::U8}, gray{ColorMode::Grayscale, SampleType::U8}, cmyk{ColorMode::Cmyk, SampleType::U8},
+            lab{ColorMode::Lab, SampleType::U8};
+        struct Case {
+            int r, g, b;
+            float tolerance;
+            bool starts;
+        };
+        for (const Case& c : {Case{153, 153, 153, 0.7f, true}, Case{177, 157, 128, 0.7f, true}, Case{98, 196, 196, 0.7f, true}, Case{148, 148, 148, 0.7f, false},
+                              Case{196, 137, 128, 0.7f, false}, Case{255, 128, 128, 0.7f, false}, Case{169, 169, 169, 0.6f, true}, Case{164, 164, 164, 0.6f, false},
+                              Case{140, 140, 140, 0.8f, true}, Case{136, 136, 136, 0.8f, false}}) {
+            const std::vector<float> ink{c.r / 255.f, c.g / 255.f, c.b / 255.f, 1}, source{128 / 255.f, 128 / 255.f, 128 / 255.f, 1};
+            CHECK(starts(rgb, ink, source, c.tolerance) == c.starts);
+            CHECK(!starts(rgb, ink, source, c.tolerance, false)); // une partie des couches : la source seule compte
+        }
+        // Un pixel qui n'est pas opaque, d'un côté ou de l'autre, laisse la règle de la source seule
+        const float mid = 128 / 255.f, light = 230 / 255.f, veil = 250 / 255.f;
+        CHECK(starts(rgb, {light, light, light, 1}, {mid, mid, mid, 1}, 0.7f));
+        CHECK(!starts(rgb, {light, light, light, veil}, {mid, mid, mid, 1}, 0.7f) && !starts(rgb, {light, light, light, 1}, {mid, mid, mid, veil}, 0.7f));
+        // Le blanc de chaque mode
+        CHECK(starts(gray, {0.9f, 1}, {0.5f, 1}, 0.6f) && starts(gray, {0.41f, 1}, {0.5f, 1}, 0.6f));
+        CHECK(!starts(gray, {0.38f, 1}, {0.5f, 1}, 0.6f) && !starts(gray, {0, 1}, {0.5f, 1}, 0.6f));
+        const auto inks = [](float k) { return std::vector<float>{k, k, k, k, 1}; };
+        CHECK(starts(cmyk, inks(0.3f), inks(0.5f), 0.7f) && !starts(cmyk, inks(0.4f), inks(0.5f), 0.7f) && !starts(cmyk, inks(0.7f), inks(0.5f), 0.7f));
+        const std::vector<float> tint{0.5f, 148 / 255.f, 108 / 255.f, 1};
+        CHECK(starts(lab, {0.7f, 128 / 255.f, 128 / 255.f, 1}, tint, 0.6f) && !starts(lab, {0.3f, 128 / 255.f, 128 / 255.f, 1}, tint, 0.6f));
+    }
     const auto paint = [&](ColorMode space, BlendMode mode, const std::vector<float>& base, const std::vector<float>& source) {
         auto doc = exactDocument({space, SampleType::U8}, {base, source});
         ArtHistorySettings s;
@@ -34146,6 +34246,40 @@ void testFilterGallery()
         const float pale = first(crayon);
         crayon.set("strokePressure", 15);
         CHECK(first(crayon) < pale);
+    }
+    // Plume graphique (PhotoCraft #28809) : deux couleurs, aucune encre à l'équilibre 0, jamais moins d'encre quand il monte
+    {
+        const auto ink = [&](float grey, float length, float balance) {
+            img::FloatImage flat(128 * 128 * 4, grey);
+            for (size_t i = 3; i < flat.size(); i += 4) flat[i] = 1;
+            auto pen = g::makeEffect(g::find("graphicPen"));
+            pen.foreground = {1, 0, 0};
+            pen.background = {0, 0, 1};
+            pen.set("strokeLength", length);
+            pen.set("lightDarkBalance", balance);
+            g::apply({pen}, flat, 128, 128, 0, 0, {0, 0, 128, 128});
+            int inked = 0, paper = 0;
+            for (size_t i = 0; i < flat.size(); i += 4) {
+                inked += flat[i] == 1 && flat[i + 1] == 0 && flat[i + 2] == 0;
+                paper += flat[i] == 0 && flat[i + 1] == 0 && flat[i + 2] == 1;
+            }
+            CHECK(inked + paper == 128 * 128);
+            return static_cast<float>(inked) / (128 * 128);
+        };
+        for (const float length : {1.0f, 15.0f}) {
+            for (const float grey : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+                float last = ink(grey, length, 0);
+                CHECK(last == 0);
+                for (const float balance : {25.0f, 50.0f, 75.0f, 100.0f}) {
+                    const float share = ink(grey, length, balance);
+                    CHECK(share >= last);
+                    last = share;
+                }
+            }
+            for (const float balance : {50.0f, 100.0f}) CHECK(ink(0, length, balance) == 1 && ink(1, length, balance) == 0);
+            CHECK(ink(0.5f, length, 100) > ink(0.5f, length, 50) + 0.04f);
+        }
+        for (const float grey : {0.1f, 0.3f, 0.5f, 0.7f, 0.9f}) CHECK(std::abs(ink(grey, 1, 50) - (1 - grey)) < 0.03f);
     }
     // Premier gradin de la mire Photoshop. Un gris de 17 suit un aplat noir.
     // Les deux diagonales débordent de part et d'autre de la marche.

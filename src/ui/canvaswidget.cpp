@@ -4230,6 +4230,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = tools_->artStyle;
             a.gray = !pixels;
+            a.white = pixels && session_->allColorsTargeted();
             a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0))));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             drag_ = Drag::Paint;

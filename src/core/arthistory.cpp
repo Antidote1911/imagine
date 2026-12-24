@@ -421,24 +421,49 @@ std::optional<float> ArtHistoryStroke::lightAt(float x, float y) const
     return 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
 }
 
+// Le blanc du mode dans les couches natives, rien pour un mode que la règle du blanc ne connaît pas
+static std::optional<std::array<float, 5>> whiteOf(ColorMode mode)
+{
+    switch (mode) {
+    case ColorMode::Rgb: return std::array<float, 5>{1, 1, 1};
+    case ColorMode::Grayscale: return std::array<float, 5>{1};
+    case ColorMode::Cmyk: return std::array<float, 5>{};
+    case ColorMode::Lab: return std::array<float, 5>{1, 128 / 255.0f, 128 / 255.0f};
+    default: return std::nullopt;
+    }
+}
+
 // La différence moyenne entre la source et le calque autour du départ du trait
 bool ArtHistoryStroke::heldBack(const ArtDab& d) const
 {
     if (s_.tolerance <= 0) return false;
-    double sum = 0;
+    double sum = 0, fromWhite = 0;
     int count = 0;
     bool colourCounts = false;
+    // Un trait part aussi d'un endroit assez proche du blanc, si tous les pixels comparés sont opaques (#28459)
+    const std::optional<Pixel> white = s_.white ? whiteOf(color_ ? color_->format.mode : ColorMode::Rgb) : std::nullopt;
+    bool nearWhite = white.has_value();
     const size_t colours = s_.gray ? 1 : alpha_;
     for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
         for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
             if (std::hypot(static_cast<float>(x) + 0.5f - d.x, static_cast<float>(y) + 0.5f - d.y) > kStartRadius) continue;
             Pixel s, t;
-            if (!sourceAt(x, y, s) || s[alpha_] <= 0) continue;
+            if (!sourceAt(x, y, s)) continue;
+            if (s[alpha_] <= 0) {
+                nearWhite = false;
+                continue;
+            }
             if (color_) readNative(target_.pixels, *color_, {x - target_.x, y - target_.y, 1, 1}, t.data());
             else {
                 const Rgba8 p = target_.pixelAt(x, y);
                 const float a = p.a ? static_cast<float>(p.a) : 1.0f;
                 t = {static_cast<float>(p.r) / a, static_cast<float>(p.g) / a, static_cast<float>(p.b) / a, static_cast<float>(p.a) / 255.0f};
+            }
+            nearWhite = nearWhite && std::min(s[alpha_], t[alpha_]) >= 1 - 1e-6f;
+            if (nearWhite) {
+                float away = 0;
+                for (size_t c = 0; c < alpha_; ++c) away += (t[c] - (*white)[c]) * (t[c] - (*white)[c]);
+                fromWhite += std::sqrt(away);
             }
             float colour = 0;
             for (size_t c = 0; c < colours; ++c) colour += (s[c] - t[c]) * (s[c] - t[c]);
@@ -449,6 +474,7 @@ bool ArtHistoryStroke::heldBack(const ArtDab& d) const
             ++count;
         }
     if (count == 0) return true; // rien à comparer (hors de la source) : le trait n'y change rien
+    if (nearWhite && static_cast<float>(fromWhite / count) < s_.tolerance) return false;
     const float mean = static_cast<float>(sum / count), threshold = s_.tolerance * kToleranceScale;
     return mean < threshold || (colourCounts && mean == threshold);
 }
