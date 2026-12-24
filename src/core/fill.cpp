@@ -212,6 +212,39 @@ Rect fillColor(Plane& layer, Rect area, const ToolColor& c, const Mask& selectio
         return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&color](int, int, int n, PaintColor* out) { std::fill_n(out, n, color); }, &color);
     }
     const uint8_t px[4] = {mul255(c.r, c.a), mul255(c.g, c.a), mul255(c.b, c.a), c.a};
+    // Une couleur opaque qui remplace tout : les tuiles entières en partagent une seule
+    if (options.mode == BlendMode::Normal && toOpacity(options.opacity) == 255 && !options.preserveTransparency && c.a == 255) {
+        area = usefulArea(area, selection);
+        if (area.empty()) return {};
+        const Rect local = area.translated(-layer.x, -layer.y);
+        if (selection.empty()) {
+            layer.pixels.fillRect(local, {c.r, c.g, c.b, 255});
+            return area;
+        }
+        std::vector<uint8_t> sel(kTile);
+        std::shared_ptr<Tile> whole;
+        for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+            for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+                const Rect tile{tx * kTile, ty * kTile, kTile, kTile}, part = local.intersected(tile), here = part.translated(layer.x, layer.y);
+                bool full = part == tile;
+                for (int y = here.y; y < here.bottom() && full; ++y) {
+                    selection.readRow(y, here.x, kTile, sel.data());
+                    full = std::all_of(sel.begin(), sel.end(), [](uint8_t v) { return v == 255; });
+                }
+                if (!full) {
+                    paintRows(layer, here, selection, options, [&px](int, int, int n, uint8_t* out) {
+                        for (int i = 0; i < n; ++i) std::memcpy(out + i * 4, px, 4);
+                    });
+                    continue;
+                }
+                if (!whole) {
+                    whole = std::make_shared<Tile>();
+                    for (size_t i = 0; i < whole->px.size(); i += 4) std::memcpy(whole->px.data() + i, px, 4);
+                }
+                layer.pixels.setTile(tx, ty, whole);
+            }
+        return area;
+    }
     return paintRows(layer, area, selection, options, [&px](int, int, int n, uint8_t* out) {
         for (int i = 0; i < n; ++i) std::memcpy(out + i * 4, px, 4);
     });

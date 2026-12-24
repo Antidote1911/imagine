@@ -29559,6 +29559,38 @@ static void testFilesByBands()
     CHECK(encodeGrayAlphaPng(soft).size() > 1000 && !encodeGrayAlphaPng(bandsOf(soft), full(900)));
 }
 
+// Une couleur opaque posée par Remplir : les tuiles entières n'en font qu'une, les pixels ne changent pas
+static void testFillSharesTiles()
+{
+    using namespace img;
+    std::vector<uint8_t> chosen(1100 * 1000);
+    for (int y = 10; y < 990; ++y)
+        for (int x = 200; x < 1050; ++x) chosen[static_cast<size_t>(y * 1100 + x)] = x < 240 ? static_cast<uint8_t>(x) : 255;
+    const Mask selection = Mask::fromBytes(1100, 1000, chosen.data(), 1100);
+    for (const bool selected : {false, true}) {
+        Plane shared, plain;
+        for (Plane* p : {&shared, &plain}) {
+            p->x = -13;
+            p->y = 21;
+            p->pixels.fillRect({100, 100, 700, 300}, {40, 0, 9, 90});
+        }
+        const Mask mask = selected ? selection : Mask();
+        const Rect area{0, 0, 1100, 1000};
+        const Rect r = fillColor(shared, area, Rgba8{12, 34, 56, 255}, mask, {});
+        CHECK(r == paintRows(plain, area, mask, {}, [](int, int, int n, uint8_t* out) {
+                  for (int i = 0; i < n; ++i) std::copy_n(std::array<uint8_t, 4>{12, 34, 56, 255}.data(), 4, out + 4 * i);
+              }));
+        std::vector<uint8_t> a(1200 * 1100 * 4), b = a;
+        shared.pixels.readRect({-20, -40, 1200, 1100}, a.data(), 4800);
+        plain.pixels.readRect({-20, -40, 1200, 1100}, b.data(), 4800);
+        CHECK(a == b);
+        CHECK(shared.pixels.tile(1, 0) && shared.pixels.tile(1, 0) == shared.pixels.tile(2, 1) && plain.pixels.tile(1, 0) != plain.pixels.tile(2, 1));
+        // Un trait sur l'une ne touche pas l'autre
+        shared.pixels.writable(1, 0).at(0, 0)[0] = 99;
+        CHECK(shared.pixels.tile(2, 1)->at(0, 0)[0] == 12);
+    }
+}
+
 // Un PSD lu et écrit par morceaux : les mêmes pixels et les mêmes octets que d'un seul bloc, dans chaque compression
 static void testPsdStreamed()
 {
@@ -38757,6 +38789,7 @@ static void testFrequencySeparation()
     X(testPsdDamaged) \
     X(testPsdStreamed) \
     X(testFilesByBands) \
+    X(testFillSharesTiles) \
     X(testPsdLarge) \
     X(testPsdAltered) \
     X(testPsdEngineAndDescriptors) \
