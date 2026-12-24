@@ -519,7 +519,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Smart Objects, embedded or linked: Layer › Smart Objects (convert, New Smart Object via Copy, Edit Contents in its
   own tab, Replace and Export Contents, Relink, Update Modified Content, Embed, Convert to Linked (this layer only), Convert to Layers,
   Reset Transform, Stack Mode), File › Open as Smart Object, Place Embedded and Place Linked; transforms are lossless
-  (always resampled from the contents). Copies share their contents. The Layers panel shows a badge and
+  (always resampled from the contents). Copies share their contents.
+  Convert to Layers also accepts a warped object: a single-layer content can keep its warp, several layers return without it. The Layers panel shows a badge and
   lets you filter by link status. Statistics, Load Files into Stack, frames and Package use Smart Objects.
 - Imagine checks linked files in the active document every two seconds and when you return to the document
   or the application. When a file changes, all its copies update together. Undo reverts that file's update
@@ -1154,7 +1155,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Drag the circle around a point light to set its radius. To aim an infinite light, drag it around
   the center. Move it toward the center to raise it. Surface and texture settings apply to all lights.
   Clear White Is High to invert the texture relief. On a Smart Object, double-click the filter to edit
-  the lights again.
+  the lights again. Save your settings as a preset and choose the color of the ambient light.
 - The first item in the **Filter** menu shows the name of the last filter you applied.
   Click it or press **Ctrl + Alt + F** to repeat the effect. To edit its settings,
   open the menu and hold **Alt**. If an ellipsis appears after the name, click
@@ -1183,6 +1184,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   editable when you reopen a PSD or PSB file.
 - In Path Blur, drag on the image to add a path. Drag its line to move it; Shift-click adds a point.
   Each path has its own speed and taper.
+  Clear **Centered Blur** to leave the trail on one side. Select **Edit Blur Shapes** to set the speed and direction at each end with the red arrows.
 - In Blur Gallery, check the effects to combine and select one to edit it directly on the image.
   Arrow keys move the pin by 1 pixel (10 with Shift). You can still zoom and pan the view. Click
   to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to
@@ -1194,6 +1196,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   strength of its last selected pin. On a Smart Object, the pins follow the bounds of the unfiltered content.
   Double-click the Smart Filter in Layers to edit them again, even after reopening an Imagine file.
   The Effects tab brightens and colors the lights in blurred areas (Light Bokeh, Bokeh Color, Light Range). The Noise tab gives grain back to what the blur smoothed.
+  In Spin Blur, Alt + drag the center to place the rotation point. The Motion Effects tab splits path and spin blurs into flash exposures. Noise can be grain, Gaussian or uniform.
 - In Lens Blur, choose Transparency, Layer Mask or an alpha channel as the depth map. Click the canvas
   to set Blur Focal Distance from that source. Invert also affects the sampled distance. Faster can
   reduce the preview of images above five megapixels when zoomed out. More Accurate and OK always

@@ -42,6 +42,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 - [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.
 - [x] Marionnette, perspective et modules externes en filtres dynamiques ; variantes de glyphes d'un PSD ; tons directs imprimés en PDF. Vérifications en série 250.
+- [x] Galerie d'effets de flou (formes de flou, effets de mouvement, types de bruit), préréglages et ambiance d'Eclairage, objet déformé vers calques, Retirer avec descripteurs de texture. Vérifications en série 251.
 
 ### Version 0.43.0
 
@@ -923,8 +924,9 @@ est terminée. Les écarts qui restent sont en section 7.
       retenus par l’étape d’une action, étape vide comprise (#14254, série 204).
 - [x] Pièce. Grille réduite pour le raccord de lumière pendant le glisser.
       La texture et le masque restent à pleine résolution. Calcul exact au dépôt.
-- [ ] Retirer : pas de mode IA générative (grisé) ; la complétion n'utilise pas les descripteurs de texture de
-      PhotoCraft
+- [ ] Retirer : pas de mode IA générative (grisé). La complétion est celle de PhotoCraft, descripteurs de texture compris,
+      série 251 : mêmes valeurs que lui sur 13 images de synthèse ; pas essayée sur de vraies photos. Grandes zones et longs traits 2 à 4
+      fois plus lents qu'avant (0,35 s pour un disque de 500 px)
 - [x] Déplacement basé sur le contenu. Copie sous le pointeur, annulation du glisser
       et interruption de l’aperçu quand le cadre de transformation change.
 - [x] Transformer en cas de dépôt. Au-delà de 65 536 pixels dans la zone de départ
@@ -1151,10 +1153,10 @@ est terminée. Les écarts qui restent sont en section 7.
 #### Objets dynamiques et retouche
 
 - [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues). Le cadre
-      de Transformation manuelle suit l'objet tourné (#17911, série 202) ; L et H ne sont pas relatifs à la taille d'origine du contenu ; un objet déformé ne se
-      convertit pas en calques (il faut le pixelliser) ; « Ouvrir en tant qu'objet
-      dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
-      fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
+      de Transformation manuelle suit l'objet tourné (#17911, série 202) et L et H partent de la taille du contenu, sauf
+      sur un objet déformé, rouvert à 100 % (PhotoCraft) ; un objet déformé se convertit en calques, série 251 (règle
+      d'Imagine) ; « Ouvrir en tant qu'objet dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des
+      bibliothèques Creative Cloud ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre
       ne s'écrivent pas en PSD (PhotoCraft non plus) et gardent leur place quand l'objet est redimensionné ou tourné ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; l'aperçu d'un filtre modifié montre aussi les filtres du dessus,
@@ -1286,11 +1288,12 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. La
       première ouverture montre Crayon de couleur.
-- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion,
-      Flou centré, Modifier les formes de flou, les effets de mouvement et les bruits Gaussien et Uniforme restent à faire (PhotoCraft
-      ne les a pas). Bokeh et bruit (grain) sont faits, série 248 : formules d'Imagine, à comparer à Photoshop.
-- [ ] Eclairage garde une boîte de réglages à côté de l’image. Les paramètres prédéfinis restent grisés
-      et la couleur de l’ambiance n’est pas réglable (PhotoCraft n’a ni l’un ni l’autre).
+- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion reste à faire, comme la
+      courbure des flèches de Modifier les formes de flou et les réglages retenus par type de bruit. Bokeh et grain
+      (série 248), Flou centré, formes de flou, point de rotation, effets de mouvement, bruits Gaussien et Uniforme
+      (série 251) : formules d'Imagine, à comparer à Photoshop. Rotation à 100 flashs : 7,8 s à 24 Mpx.
+- [ ] Eclairage garde une boîte de réglages à côté de l’image. On enregistre ses propres paramètres prédéfinis et on
+      règle la couleur de l’ambiance, série 251 ; ceux d’Adobe ne sont pas fournis, leurs valeurs n’étant pas publiées.
 - [ ] Flou de forme. La bibliothèque de formes personnalisées contient les formes d’Imagine. Les
       identifiants de formes des actions ATN de Photoshop ne sont pas importés.
 - [ ] Sortie HDR

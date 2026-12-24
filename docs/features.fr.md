@@ -576,6 +576,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   contenu modifié, Incorporer, Convertir en objet lié (ce calque seul), Convertir en calques, Réinitialiser la transformation, Mode
   d'empilement), Fichier › Ouvrir en tant qu'objet dynamique, Importer et incorporer, Importer et lier ;
   transformations sans perte (toujours recalculées depuis le contenu). Les copies partagent leur contenu.
+  Convertir en calques accepte aussi un objet déformé : un contenu d'un seul calque peut garder sa déformation, plusieurs calques reviennent sans elle.
   Le panneau Calques affiche un badge et permet de filtrer les objets selon l'état du lien. Statistiques,
   Chargement des fichiers dans une pile, les cadres et l'Assemblage utilisent les objets dynamiques.
 - Un contenu enregistré à une autre taille remplit le même cadre dans le document.
@@ -1272,6 +1273,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   lumière infinie, glissez autour du centre pour l’orienter et vers le centre pour l’élever. Les réglages
   de surface et de texture sont communs. Décochez Blanc en haut pour inverser le relief de la texture.
   Sur un objet dynamique, double-cliquez sur le filtre pour reprendre toutes les lumières.
+  Enregistrez vos réglages comme paramètre prédéfini et choisissez la couleur de la lumière ambiante.
 - La première ligne du menu **Filtre** affiche le nom du dernier filtre appliqué.
   Cliquez dessus ou appuyez sur **Ctrl + Alt + F** pour le répéter. Pour modifier
   les réglages, ouvrez le menu puis maintenez **Alt**. Si le nom se termine par
@@ -1302,6 +1304,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   suit le contenu quand vous le déplacez. Vous pouvez aussi le modifier après réouverture d’un PSD ou PSB.
 - Dans Flou de tracé, glissez sur l’image pour ajouter un tracé. Glissez sa ligne pour le déplacer ;
   Maj + clic ajoute un point. Chaque tracé a sa vitesse et son effilé.
+  Décochez **Flou centré** pour une traînée d'un seul côté. Cochez **Modifier les formes de flou** pour régler la vitesse et la direction à chaque bout avec les flèches rouges.
 - Dans la Galerie d'effets de flou, cochez les effets à cumuler et sélectionnez celui à régler sur l’image.
   Les flèches déplacent l’épingle de 1 pixel (10 avec Maj). Le zoom et le déplacement de la vue restent possibles.
   Cliquez pour ajouter jusqu’à 64 épingles par flou de profondeur de champ, de diaphragme ou de rotation.
@@ -1315,6 +1318,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   du contenu avant filtrage. Double-cliquez sur le filtre dynamique dans le panneau Calques pour
   les modifier, même après réouverture du fichier Imagine.
   L'onglet Effets éclaircit et colore les lumières des zones floues (Lumière bokeh, Couleur bokeh, Gamme de lumières). L'onglet Bruit rend du grain à ce que le flou a lissé.
+  Dans Flou de rotation, Alt + glisser le centre place le point de rotation. L'onglet Mouvement découpe les flous de tracé et de rotation en flashs. Le bruit peut être un grain, gaussien ou uniforme.
 - Dans Flou de l’objectif, choisissez la transparence, le masque de fusion ou une couche alpha comme
   carte de profondeur. Cliquez sur l’image pour régler la distance focale du flou. Inverser s’applique
   aussi à la distance prélevée. Sur une image de plus de cinq mégapixels, Plus rapide peut réduire
