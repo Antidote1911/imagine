@@ -772,6 +772,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Peinture
 
+- Tablettes graphiques : la pression, l’inclinaison, la rotation et la molette du stylet règlent le pinceau. Le bout gomme
+  choisit la Gomme, et la pointe rend l’outil d’avant. Dans **Préférences › Outils**, désactivez la pression ou réglez sa
+  courbe (Linéaire, Douce, Dure ou vos propres points).
+- Un tracé enregistré choisi dans le panneau Tracés le reste quand un calque de forme devient actif. **Fusionner les
+  composants de forme** demande des tracés fermés : fermez ou supprimez d’abord les sous-tracés ouverts.
 - Pinceau et gomme (taille, dureté, opacité, flux), pression du stylet sur la taille et l'opacité, pipette, main, zoom
 - Crayon à bord net avec effacement automatique. La pression d’opacité active temporairement le Transfert
   et ses variations d’opacité. La gomme propose les modes Pinceau, Crayon et Pavé.

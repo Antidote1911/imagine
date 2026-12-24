@@ -706,6 +706,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Painting
 
+- Pen tablets: pen pressure, tilt, rotation and wheel drive the brush. The eraser end selects the Eraser, and the tip
+  returns to your previous tool. In **Preferences › Tools**, turn pressure off or adjust its curve (Linear, Soft, Hard,
+  or your own points).
+- A saved path selected in the Paths panel stays selected when a shape layer becomes active. **Merge Shape Components**
+  needs closed paths: close or delete open subpaths first.
 - Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
 - Hard-edged Pencil with Auto Erase. Pressure for Opacity temporarily enables Transfer and its Opacity Jitter.
   The Eraser offers Brush, Pencil and Block modes. On measured round tips in RGB, the Pencil and the Eraser

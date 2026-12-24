@@ -6565,8 +6565,9 @@ la 0.37.0.
 - [x] Tracé d'une forme active : montré sans être choisi dans le panneau Tracés ; en mode Tracé, la Plume et les outils de forme
       commencent un tracé de travail, série 223. Essai `activeShapeStaysUnchosen`.
 - [x] Fusionner les composants d'un masque vectoriel visé, série 223. Essai `mergeVectorMaskComponents`.
-- [ ] Tracés : garder choisi un tracé enregistré quand un calque de forme devient actif ; refuser de fusionner un sous-tracé
-      ouvert (PhotoCraft).
+- [x] Tracés : un tracé enregistré choisi le reste devant une forme active ; fusion refusée avec un sous-tracé ouvert,
+      série 225. Essais `savedPathStaysChosen` et `mergeRefusesOpenSubpaths`.
+- [ ] Tracés : garder aussi choisi le tracé de travail quand une forme devient active (PhotoCraft).
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
       clavier pilotés, pression du stylet, `ui.set`.
@@ -6603,7 +6604,10 @@ Les panneaux CEP/UXP dépendent de l’API de script de Photoshop et restent hor
 Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 décembre 2026) :
 
 - [ ] Réactivité : curseur et pinceau sans retard, y compris avec de grands pinceaux et de grandes images
-- [ ] Tablettes : pression régulière, inclinaison et rotation du stylet (Qt les fournit sur toutes les plateformes)
+- [x] Tablettes : survol, tap au pic de pression, double-clic, bouton du corps, bout gomme, courbe de pression, rotation par le
+      plus court chemin (PhotoCraft prend le long), série 225. Essais `tabletPen` et `tabletPreferences`, par évènements simulés.
+- [ ] Tablettes : essayer avec un vrai stylet sous X11 et Wayland : approche et éloignement, stylet retourné, bouton du corps
+      pendant un trait, taps légers, molette et rotation, souris et stylet en alternance, courbes de pression.
 - [x] Aperçu en direct dans tous les filtres : calcul hors du fil de l'interface, partie visible à la résolution affichée, puis
       calque entier au repos, série 221. Sur 24 Mpx, vue entière : flou gaussien 2,8 → 28,7 images par seconde, Accentuation
       1,6 → 24, Réduction du bruit 0,4 → 8,6. Essais `livePreview` et `core_test`.
@@ -6628,7 +6632,13 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Forme double sur plusieurs cœurs : à 1000 px, 5,5 ms par position deviennent 1,5, série 223.
 - [x] Correcteur au relâchement : 750 ms deviennent 400 à 460 pour un long trait de 1000 px, mêmes pixels, série 223.
 - [ ] Correcteur : encore 0,3 à 0,45 s au relâchement d'un long trait.
-- [ ] Fichiers PSD relus sans erreur par Photoshop
+- [x] PSD : contrôle strict de chaque fichier écrit par les essais (`tests/psdstrict.h`, sans code commun avec le lecteur) ;
+      blocs de calque alignés à 4 octets et repère des effets, série 225. 518 fichiers relus par ImageMagick, 508 par GIMP (il
+      refuse les images fusionnées en ZIP, que la spécification permet).
+- [x] PSD abîmés : essai à graine fixe `testPsdAltered` ; contours et tirets démesurés bornés, série 225. Un contour de forme de
+      plus de 64 millions de pixels n'est plus gardé hors du document à l'enregistrement ni à la pixellisation.
+- [ ] Fichiers PSD relus sans erreur par Photoshop. À y comparer : version des échantillonneurs (ressource 1073) et règle de
+      remplissage (2999).
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
 - [x] Export AVIF avec transparence et profil ICC, série 50.
 - [x] Lecture et écriture JPEG XL, série 54.
