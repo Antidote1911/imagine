@@ -807,6 +807,7 @@ Document	Dokument
 Document Bounds	Dokumentgrænser
 Document Dimensions	Dokumentdimensioner
 Document Profile	Dokumentprofil
+Document Profile:	Dokumentprofil:
 Document Sizes	Dokumentstørrelser
 Document Title:	Dokumenttitel:
 Document:	Dokument:
@@ -2652,6 +2653,7 @@ Unlink Layer Mask	Fjern sammenkædning af lagmaske
 Unlocked	Ikke låst
 Unsharp Mask	Uskarp maskering
 Unsharp Mask…	Uskarp maskering…
+Untagged %1	%1 uden profil
 Untitled	Uden navn
 Up	Op
 Update	Opdatér

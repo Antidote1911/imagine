@@ -786,6 +786,7 @@ Document	เอกสาร
 Document Bounds	ขอบเขตเอกสาร
 Document Dimensions	ขนาดเอกสาร
 Document Profile	โปรไฟล์เอกสาร
+Document Profile:	โปรไฟล์เอกสาร:
 Document Sizes	ขนาดเอกสาร
 Document Title:	ชื่อเอกสาร:
 Document:	เอกสาร:
@@ -2572,6 +2573,7 @@ Unlink Layer Mask	ยกเลิกการเชื่อมโยงเล�
 Unlocked	ปลดล็อคแล้ว
 Unsharp Mask	มาสก์ที่ไม่คมชัด
 Unsharp Mask…	มาสก์ปรับความคมชัด…
+Untagged %1	Untagged %1
 Untitled	ไม่มีชื่อ
 Up	ขึ้น
 Update	อัปเดต

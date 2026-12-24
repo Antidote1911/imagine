@@ -780,6 +780,7 @@ Document	Dokument
 Document Bounds	Granice dokumentu
 Document Dimensions	Wymiary dokumentu
 Document Profile	Profil dokumentu
+Document Profile:	Profil dokumentu:
 Document Sizes	Rozmiary dokumentu
 Document Title:	Tytuł dokumentu:
 Document:	Dokument:
@@ -2601,6 +2602,7 @@ Unknown	Nieznany
 Unlink Layer Mask	Rozłącz maskę warstwy
 Unsharp Mask	Maska wyostrzająca
 Unsharp Mask…	Maska wyostrzająca…
+Untagged %1	%1 bez profilu
 Untitled	Bez tytułu
 Up	Up
 Update	Aktualizuj

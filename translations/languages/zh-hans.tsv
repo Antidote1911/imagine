@@ -695,6 +695,7 @@ Document	文档
 Document Bounds	文档边界
 Document Dimensions	文档尺寸
 Document Profile	文档配置文件
+Document Profile:	文档配置文件:
 Document Sizes	文档大小
 Document Title:	文档标题:
 Document:	文档:
@@ -2301,6 +2302,7 @@ Unknown	未知
 Unlink Layer Mask	取消链接图层蒙版
 Unsharp Mask	Unsharp Mask
 Unsharp Mask…	USM 锐化…
+Untagged %1	未标记的 %1
 Untitled	未标题
 Up	向上
 Update	更新

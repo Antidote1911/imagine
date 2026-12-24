@@ -789,6 +789,7 @@ Document	מסמך
 Document Bounds	גבולות המסמך
 Document Dimensions	מידות המסמך
 Document Profile	פרופיל המסמך
+Document Profile:	פרופיל המסמך:
 Document Sizes	גדלי מסמך
 Document Title:	כותרת מסמך:
 Document:	מסמך:
@@ -2652,6 +2653,7 @@ Unlink Layer Mask	בטל קישור מסכת שכבה
 Unlocked	לא נעול
 Unsharp Mask	מסכת חידוד
 Unsharp Mask…	מסכת חידוד (Unsharp Mask)…
+Untagged %1	%1 ללא תג
 Untitled	ללא שם
 Up	מעלה
 Update	עדכן

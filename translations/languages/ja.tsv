@@ -787,6 +787,7 @@ Document	ドキュメント
 Document Bounds	ドキュメントの境界
 Document Dimensions	ドキュメントの寸法
 Document Profile	ドキュメントのプロファイル
+Document Profile:	ドキュメントのプロファイル:
 Document Sizes	ドキュメントのサイズ
 Document Title:	ドキュメントタイトル:
 Document:	ドキュメント:
@@ -2621,6 +2622,7 @@ Unknown	不明
 Unlink Layer Mask	レイヤーマスクのリンクを解除
 Unsharp Mask	アンシャープマスク
 Unsharp Mask…	アンシャープマスク…
+Untagged %1	タグなし %1
 Untitled	名称未設定
 Up	Up
 Update	更新

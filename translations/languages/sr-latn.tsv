@@ -796,6 +796,7 @@ Document	Dokument
 Document Bounds	Granice dokumenta
 Document Dimensions	Dimenzije dokumenta
 Document Profile	Profil dokumenta
+Document Profile:	Profil dokumenta:
 Document Sizes	Veličine dokumenta
 Document Title:	Naslov dokumenta:
 Document:	Dokument:
@@ -2635,6 +2636,7 @@ Unlink Layer Mask	Razveži masku sloja
 Unlocked	Otključano
 Unsharp Mask	Maska neoštrine
 Unsharp Mask…	Maska neoštrine…
+Untagged %1	%1 bez oznake profila
 Untitled	Bez naslova
 Up	Nagore
 Update	Ažuriraj

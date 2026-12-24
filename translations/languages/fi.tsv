@@ -807,6 +807,7 @@ Document	Asiakirja
 Document Bounds	Asiakirjan rajat
 Document Dimensions	Asiakirjan mitat
 Document Profile	Asiakirjan profiili
+Document Profile:	Asiakirjan profiili:
 Document Sizes	Asiakirjan koot
 Document Title:	Asiakirjan otsikko:
 Document:	Asiakirja:
@@ -2652,6 +2653,7 @@ Unlink Layer Mask	Poista tasomaskin linkitys
 Unlocked	Lukitsematon
 Unsharp Mask	Epäterävä maski
 Unsharp Mask…	Epäterävä maski…
+Untagged %1	Profiiliton %1
 Untitled	Nimetön
 Up	Ylös
 Update	Päivitä

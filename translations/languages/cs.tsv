@@ -792,6 +792,7 @@ Document	Dokument
 Document Bounds	Hranice dokumentu
 Document Dimensions	Rozměry dokumentu
 Document Profile	Profil dokumentu
+Document Profile:	Profil dokumentu:
 Document Sizes	Velikosti dokumentu
 Document Title:	Název dokumentu:
 Document:	Dokument:
@@ -2628,6 +2629,7 @@ Unlink Layer Mask	Zrušit propojení masky vrstvy
 Unlocked	Odemčeno
 Unsharp Mask	Maska neostrosti
 Unsharp Mask…	Maska neostrosti…
+Untagged %1	%1 bez profilu
 Untitled	Bez názvu
 Up	Nahoru
 Update	Aktualizovat

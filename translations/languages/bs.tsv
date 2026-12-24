@@ -809,6 +809,7 @@ Document	Dokument
 Document Bounds	Granice dokumenta
 Document Dimensions	Dimenzije dokumenta
 Document Profile	Profil dokumenta
+Document Profile:	Profil dokumenta:
 Document Sizes	Veličine dokumenta
 Document Title:	Naslov dokumenta:
 Document:	Dokument:
@@ -2658,6 +2659,7 @@ Unlink Layer Mask	Prekini vezu maske sloja
 Unlocked	Otključano
 Unsharp Mask	Maska izoštravanja
 Unsharp Mask…	Maska izoštravanja…
+Untagged %1	%1 bez oznake
 Untitled	Bez naslova
 Up	Gore
 Update	Ažuriraj

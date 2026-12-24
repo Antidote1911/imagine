@@ -1049,10 +1049,13 @@ est terminée. Les écarts qui restent sont en section 7.
       en PNG et dans le format natif. Exporter sous et Exportation rapide filtrent aussi le XMP en JPEG.
 - [x] Informations. Les douze catégories, série 204 : sept sont vides, comme dans PhotoCraft, et Modèles… y est grisé aussi. Paquet
       XMP du document gardé et montré en entier ; en JPEG, un seul segment (l’historique des ancêtres part en premier).
-- [ ] Imprimer (mise en page et repères de PhotoCraft) : la gestion des couleurs se limite à « L'imprimante gère
-      les couleurs » et « Pas de gestion des couleurs » (profil, mode de rendu, épreuve grisés) ; Description, Fond,
-      Contour et les options PostScript sont grisés (Description imprime le texte de Fichier › Informations) ; le format du papier est aussi dans la boîte (Photoshop le
-      laisse aux paramètres de l'imprimante) ; « Enregistrer au format PDF » est ajouté à la liste des imprimantes
+- [ ] Imprimer (règles de PhotoCraft) : gestion des couleurs par l'imprimante ou par Imagine (profil, mode de rendu, point noir),
+      séparations et aperçu de l'épreuve, série 245 (essais `printColors`, `printColorDialog`). Restes : options PostScript
+      grisées ; une imprimante du système reçoit les couleurs converties sans profil joint (sRVB quand l'imprimante gère ; un
+      profil CMJN demande Linux et Qt 6.8) ; rien n'a été vérifié sur une vraie imprimante. Écarts : Imagine aplatit avant de
+      convertir (PhotoCraft convertit les calques) ; épreuve, couleurs non imprimables, blanc du papier et Négatif en plus ; le
+      format du papier est aussi dans la boîte (Photoshop le laisse aux paramètres de l'imprimante) ; « Enregistrer au format
+      PDF » est ajouté à la liste des imprimantes
 - [x] Exporter sous. Zoom, déplacement et comparaison synchronisée de l’original à la taille de sortie
       et du fichier relu. Choix de la taille et du calque prévisualisés. La conversion en sRVB est active.
 - [x] Exporter sous. SVG autonome et WebP avec aperçu du fichier relu.
@@ -1221,8 +1224,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Compositions de calques (règles de PhotoCraft) : la case « Sélection de compositions de calques d'objets
       dynamiques » est grisée (les objets dynamiques n'ont pas de compositions de calques).
       Les libellés français restent à vérifier dans Photoshop.
-- [ ] PDF (règles de PhotoCraft 0.24.6) : toujours écrit en RVB 8 bits, sans tons directs, CMJN, niveaux de gris ni profil
-      ICC ; les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
+- [ ] PDF (règles de PhotoCraft 0.24.6) : écrit en 8 bits dans le mode du document (RVB, gris, CMJN) avec son profil ICC,
+      série 245 (essai `pdfKeepsColorMode`), sans tons directs ; Lab et Multicouche en RVB ; « Plans de travail en PDF » reste en
+      RVB. Écarts : vecteurs gardés avec un profil, 32 bits écrits avec la courbe du sRVB, en-tête 1.7 pour un profil ICC v4 ;
+      les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
       commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF non lus (PhotoCraft a son propre interpréteur PostScript) ;
       la qualité JPEG 12 garde la chrominance entière, série 235. Ajouts : résolution et
       pages à lire dans Préférences › Gestion des fichiers (réglables seulement par script dans PhotoCraft) ; « Inclure le

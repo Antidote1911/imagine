@@ -786,6 +786,7 @@ Document	문서
 Document Bounds	문서 경계
 Document Dimensions	문서 치수
 Document Profile	문서 프로파일
+Document Profile:	문서 프로파일:
 Document Sizes	문서 크기
 Document Title:	문서 제목:
 Document:	문서:
@@ -2606,6 +2607,7 @@ Unknown	알 수 없음
 Unlink Layer Mask	레이어 마스크 연결 해제
 Unsharp Mask	언샵 마스크
 Unsharp Mask…	언샵 마스크…
+Untagged %1	프로파일 없는 %1
 Untitled	제목 없음
 Up	위로
 Update	업데이트

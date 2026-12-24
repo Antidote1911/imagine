@@ -1948,7 +1948,7 @@ assistant.
   à lire dans Préférences › Gestion des fichiers
 - Dans un PSD, un calque de dégradé de bruit s’affiche avec les pixels de Photoshop tant que vous ne modifiez pas son dégradé.
 - Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
-  une page par plan de travail
+  une page par plan de travail. Le PDF garde le mode du document (RVB, niveaux de gris ou CMJN) et son profil ICC
 - Fichier › Ouvrir sous (le format choisi dans la boîte, quelle que soit l'extension) et Fichier › Automatisation › Adapter l'image
 - Fichier › Assemblage (un dossier avec le document et son dossier Links)
 - **Fichier › Informations** conserve le titre, l’auteur, sa fonction, la description, les mots-clés,
@@ -2025,5 +2025,7 @@ assistant.
 - Calque › Copier CSS (classe, fond, rayon des coins, interlignage, opacité, position, taille et z-index comme les écrit Photoshop)
 - Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)
   Vous pouvez ajouter une bordure et une couleur d’arrière-plan au papier.
+  La gestion des couleurs revient à l'imprimante ou à Imagine (profil de l'imprimante, mode de rendu, compensation du point noir,
+  aperçu de l'épreuve). Un document CMJN peut aussi s'imprimer en séparations.
 - Calque › Copier SVG : le calque ou le groupe en SVG, formes et textes compris
 - PDF : textes à plusieurs styles gardés en vecteurs

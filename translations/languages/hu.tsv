@@ -797,6 +797,7 @@ Document	Dokumentum
 Document Bounds	Dokumentum határai
 Document Dimensions	Dokumentum méretei
 Document Profile	Dokumentumprofil
+Document Profile:	Dokumentumprofil:
 Document Sizes	Dokumentumméretek
 Document Title:	Dokumentum címe:
 Document:	Dokumentum:
@@ -2644,6 +2645,7 @@ Unlink Layer Mask	Rétegmaszk szétkapcsolása
 Unlocked	Zárolás feloldva
 Unsharp Mask	Életlenmaszk
 Unsharp Mask…	Életlenmaszk…
+Untagged %1	Profil nélkül (%1)
 Untitled	Névtelen
 Up	Fel
 Update	Frissítés

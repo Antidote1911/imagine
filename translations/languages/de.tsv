@@ -723,6 +723,7 @@ Document	Dokument
 Document Bounds	Dokumentgrenzen
 Document Dimensions	Dokumentabmessungen
 Document Profile	Dokumentprofil
+Document Profile:	Dokumentprofil:
 Document Sizes	Dokumentgrößen
 Document Title:	Dokumenttitel:
 Document:	Dokument:
@@ -2401,6 +2402,7 @@ Unknown	Unbekannt
 Unlink Layer Mask	Verknüpfung der Ebenenmaske aufheben
 Unsharp Mask	Unsharp Mask
 Unsharp Mask…	Unscharf maskieren…
+Untagged %1	%1 ohne Farbprofil
 Untitled	Unbenannt
 Up	Nach oben
 Update	Aktualisieren

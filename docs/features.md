@@ -1781,7 +1781,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - PDF (and Illustrator `.ai` files that contain a PDF): each page becomes an artboard; resolution and page range in
   Preferences › File Handling
 - Save as PDF: plain text and shapes at the top of the stack stay vectors, and the text can be selected; one page per
-  artboard
+  artboard. The PDF keeps the document mode (RGB, grayscale or CMYK) and its ICC profile
 - File › Open As (format chosen in the dialog, whatever the extension) and File › Automate › Fit Image
 - File › Package (a folder with the document and its Links folder)
 - **File › File Info** preserves the title, author, author’s position, description, keywords, copyright
@@ -1855,5 +1855,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - Layer › Copy CSS (class, background, corner radius, line height, opacity, position, size and z-index as Photoshop writes them)
 - File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF)
   You can add a border and a paper background color.
+  Colors are managed by the printer or by Imagine (printer profile, rendering intent, black point compensation, proof preview).
+  A CMYK document can also be printed as separations.
 - Layer › Copy SVG: the layer or group as SVG, shapes and type included
 - PDF: type with several styles stays vector

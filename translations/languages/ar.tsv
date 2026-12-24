@@ -703,6 +703,7 @@ Document	المستند
 Document Bounds	حدود المستند
 Document Dimensions	أبعاد المستند
 Document Profile	ملف تعريف المستند
+Document Profile:	ملف تعريف المستند:
 Document Sizes	أحجام المستند
 Document Title:	عنوان المستند:
 Document:	المستند:
@@ -2307,6 +2308,7 @@ Units:	الوحدات:
 Unknown	غير معروف
 Unlink Layer Mask	إلغاء ربط قناع الطبقة
 Unsharp Mask…	قناع الحدة…
+Untagged %1	%1 غير موسوم
 Untitled	بدون عنوان
 Up	لأعلى
 Update	تحديث

@@ -810,6 +810,7 @@ Document	Документ
 Document Bounds	Границы документа
 Document Dimensions	Габариты документа
 Document Profile	Профиль документа
+Document Profile:	Профиль документа:
 Document Sizes	Размеры документа
 Document Title:	Название документа:
 Document:	Документ:
@@ -2674,6 +2675,7 @@ Unlink Layer Mask	Отвязать маску слоя
 Unlocked	Разблокировано
 Unsharp Mask	Нерезкое маскирование
 Unsharp Mask…	Нерезкое маскирование…
+Untagged %1	Без профиля (%1)
 Untitled	Без имени
 Up	Вверх
 Update	Обновить

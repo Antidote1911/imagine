@@ -788,6 +788,7 @@ Document	Документ
 Document Bounds	Межі документа
 Document Dimensions	Розміри документа
 Document Profile	Профіль документа
+Document Profile:	Профіль документа:
 Document Sizes	Розміри документів
 Document Title:	Назва документа:
 Document:	Документ:
@@ -2610,6 +2611,7 @@ Unknown	Невідомо
 Unlink Layer Mask	Відв'язати маску шару
 Unsharp Mask	Контурна різкість
 Unsharp Mask…	Контурна різкість…
+Untagged %1	%1 без профілю
 Untitled	Без назви
 Up	Угору
 Update	Оновити

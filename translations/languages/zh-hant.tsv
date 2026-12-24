@@ -687,6 +687,7 @@ Document	文件
 Document Bounds	文件邊界
 Document Dimensions	文件尺寸
 Document Profile	文件描述檔
+Document Profile:	文件描述檔:
 Document Sizes	文件尺寸
 Document Title:	文件標題:
 Document:	文件:
@@ -2272,6 +2273,7 @@ Unknown	未知
 Unlink Layer Mask	取消連結圖層遮色片
 Unsharp Mask	Unsharp Mask
 Unsharp Mask…	遮色片銳利化調整…
+Untagged %1	未標記的 %1
 Untitled	未命名
 Up	Up
 Update	更新

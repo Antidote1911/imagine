@@ -781,6 +781,7 @@ Document	Έγγραφο
 Document Bounds	Όρια εγγράφου
 Document Dimensions	Διαστάσεις εγγράφου
 Document Profile	Προφίλ εγγράφου
+Document Profile:	Προφίλ εγγράφου:
 Document Sizes	Μεγέθη εγγράφου
 Document Title:	Τίτλος εγγράφου:
 Document:	Έγγραφο:
@@ -2601,6 +2602,7 @@ Unlink Layer Mask	Αποσύνδεση μάσκας επιπέδου
 Unlocked	Ξεκλείδωτο
 Unsharp Mask	Μάσκα όξυνσης
 Unsharp Mask…	Μάσκα όξυνσης…
+Untagged %1	Χωρίς ετικέτα προφίλ %1
 Untitled	Χωρίς τίτλο
 Up	Up
 Update	Ενημέρωση

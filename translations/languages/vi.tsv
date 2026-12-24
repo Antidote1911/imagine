@@ -769,6 +769,7 @@ Document	Tài liệu
 Document Bounds	Ranh giới tài liệu
 Document Dimensions	Kích thước tài liệu
 Document Profile	Hồ sơ tài liệu
+Document Profile:	Hồ sơ tài liệu:
 Document Sizes	Cỡ tài liệu
 Document Title:	Tiêu đề tài liệu:
 Document:	Tài liệu:
@@ -2575,6 +2576,7 @@ Unknown	Không rõ
 Unlink Layer Mask	Bỏ liên kết mặt nạ lớp
 Unsharp Mask	Mặt nạ không làm nét
 Unsharp Mask…	Mặt nạ làm nét…
+Untagged %1	%1 chưa gắn hồ sơ
 Untitled	Chưa đặt tên
 Up	Lên
 Update	Cập nhật

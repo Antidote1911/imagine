@@ -806,6 +806,7 @@ Document	Documento
 Document Bounds	Limiti documento
 Document Dimensions	Dimensioni documento
 Document Profile	Profilo documento
+Document Profile:	Profilo documento:
 Document Sizes	Dimensioni documento
 Document Title:	Titolo documento:
 Document:	Documento:
@@ -2670,6 +2671,7 @@ Unlink Layer Mask	Scollega maschera di livello
 Unlocked	Sbloccato
 Unsharp Mask	Maschera di contrasto
 Unsharp Mask…	Maschera di contrasto…
+Untagged %1	Senza profilo %1
 Untitled	Senza titolo
 Up	Su
 Update	Aggiorna
