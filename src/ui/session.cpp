@@ -1063,10 +1063,9 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::op
     if (editingFilterMask_) {
         const img::Layer* l = doc_.activeLayer();
         filterMaskDirty_ = false;
-        if (l && l->smart && l->smart->filterMask && l->uid == filterMaskLayer_) filterMaskWork_ = *l->smart->filterMask;
+        if (l && l->smart && l->smart->filterMask && l->uid == filterMaskLayer_) filterMaskWork_ = img::placedFilterMask(*l);
         else {
-            editingFilterMask_ = false;
-            filterMaskWork_.reset();
+            leaveFilterMask();
         }
     }
     if (alphaTarget_ >= static_cast<int>(doc_.channels.size())) selectChannel(-1, false);
@@ -1158,6 +1157,7 @@ void Session::beforeTargetChange()
     diagnostics::record("target.leaving", this);
     dropFloating();
     emit paintTargetChanging();
+    finishLate(); // un trait vient peut-être de finir
     if (previewing()) endPreview(false, {});
 }
 
@@ -1192,8 +1192,7 @@ void Session::setActiveLayer(int i, bool reveal)
         for (int g = doc_.parentOf(i); g >= 0; g = doc_.parentOf(g)) doc_.layer(g).expanded = true;
     editingMask_ = false; // un autre calque : la cible redevient ses pixels
     vectorMaskTarget_ = 0;
-    editingFilterMask_ = false;
-    filterMaskWork_.reset();
+    leaveFilterMask();
     if (doc_.maskView) {
         doc_.maskView = 0; // et l'affichage, l'image
         emit pixelsChanged(docRect());
@@ -1336,8 +1335,7 @@ void Session::deselectLayers()
     doc_.deselectLayers();
     // Comme pour un autre calque : plus de masque ciblé ni affiché, plus de tracé de calque de forme
     editingMask_ = false;
-    editingFilterMask_ = false;
-    filterMaskWork_.reset();
+    leaveFilterMask();
     if (doc_.maskView || doc_.maskTint) {
         doc_.maskView = 0;
         emit pixelsChanged(docRect());
@@ -4354,8 +4352,8 @@ img::OutlineResult Session::outlineFill(const std::vector<img::PointF>& points, 
         syncFilterMask();
         const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
         doc_.layer(at).pixels = std::move(fresh.pixels);
-        editingMask_ = editingFilterMask_ = false;
-        filterMaskWork_.reset();
+        editingMask_ = false;
+        leaveFilterMask();
         if (doc_.maskView) {
             doc_.maskView = 0;
             emit pixelsChanged(docRect());
@@ -9223,8 +9221,7 @@ void Session::showSmartFilters(int i, const img::Layer& made)
     l.x = made.x;
     l.y = made.y;
     if (i == doc_.activeOrNone() && editingFilterMask_ && !l.smart->filterMask) {
-        editingFilterMask_ = false;
-        filterMaskWork_.reset();
+        leaveFilterMask();
     }
     emit pixelsChanged(toQRect(was.united(l.bounds())));
 }
@@ -9259,13 +9256,18 @@ std::function<img::Layer()> Session::smartEditRender(img::Layer changed, const s
     };
 }
 
-bool Session::startLate(std::unique_ptr<Late> late)
+bool Session::bigEnoughForLate() const
 {
     constexpr int64_t kSmallArea = 1 << 18; // comme LivePreview : en dessous, le calcul ne se sent pas
+    return static_cast<int64_t>(doc_.width()) * doc_.height() > kSmallArea;
+}
+
+bool Session::startLate(std::unique_ptr<Late> late)
+{
     int layer = -1;
     for (int i = 0; i < doc_.layerCount(); ++i)
         if (doc_.layer(i).uid == late->layer) layer = i;
-    if (late_ || layer < 0 || static_cast<int64_t>(doc_.width()) * doc_.height() <= kSmallArea) return false;
+    if (late_ || layer < 0 || !bigEnoughForLate()) return false;
     late->before = doc_.layer(layer).smart;
     Late* const job = late.get();
     late_ = std::move(late);
@@ -9304,8 +9306,10 @@ void Session::dropLate()
     if (!late_) return;
     qApp->removeEventFilter(this);
     late_->cancel = true;
+    if (filterRender_) filterRender_->cancel = true; // il l'attend peut-être
     late_->thread.join();
     late_.reset();
+    filterRender_.reset();
 }
 
 Session::~Session() { dropLate(); }
@@ -9364,13 +9368,120 @@ void Session::setEditingFilterMask(bool on)
     editingFilterMask_ = on;
     if (on) {
         editingMask_ = false;
-        filterMaskWork_ = *l->smart->filterMask;
+        filterMaskWork_ = img::placedFilterMask(*l);
         filterMaskLayer_ = l->uid;
+        if (bigEnoughForLate()) filterRenderFor(doc_.active()); // prêt, le plus souvent, avant la fin du premier trait
     } else {
-        filterMaskWork_.reset();
+        leaveFilterMask();
     }
     filterMaskDirty_ = false;
     emit layersChanged();
+}
+
+void Session::leaveFilterMask()
+{
+    editingFilterMask_ = false;
+    filterMaskWork_.reset();
+    filterRender_.reset();
+}
+
+const std::shared_ptr<Session::FilterRender>& Session::filterRenderFor(int i)
+{
+    if (filterRender_ && filterRender_->render.fits(doc_.layer(i), doc_.bounds())) return filterRender_;
+    filterRender_.reset();
+    const auto resolved = resolvedForLate(doc_.layer(i));
+    filterRender_ = std::make_shared<FilterRender>(resolved ? *resolved : doc_.layer(i), doc_.bounds());
+    // Un filtre que seule l'interface sait reconstruire se calcule ici, à la première demande
+    filterRender_->ready = std::async(resolved && bigEnoughForLate() ? std::launch::async : std::launch::deferred, [r = filterRender_.get()] {
+        const img::CancelScope scope(&r->cancel);
+        r->render.prepare();
+    }).share();
+    return filterRender_;
+}
+
+img::LayerMask Session::takeFilterMask(const img::Layer& l)
+{
+    img::LayerMask m = *filterMaskWork_;
+    img::fitCoverage(m.pixels, doc_.color.format.sample, &l.smart->filterMask->pixels);
+    *filterMaskWork_ = m;
+    return m;
+}
+
+void Session::applyFilterMask(int i, img::LayerMask m)
+{
+    img::Layer made = doc_.layer(i);
+    try {
+        const std::shared_ptr<FilterRender> filters = filterRenderFor(i);
+        filters->ready.get();
+        made = filters->render.render(std::move(made), m);
+    } catch (const std::bad_alloc&) { // sans rien garder
+        filterRender_.reset();
+        made = doc_.layer(i);
+        img::editSmartFilters(made, doc_.bounds(), [&m](img::SmartObject& sm) { sm.filterMask = std::move(m); });
+    }
+    showFilterMask(i, made);
+}
+
+void Session::showFilterMask(int i, const img::Layer& made)
+{
+    img::Layer& l = doc_.layer(i);
+    // Seules les tuiles que le masque a changées sont à recomposer
+    img::Rect area;
+    if (l.x == made.x && l.y == made.y) {
+        const auto missing = [&](const img::TileBuffer& from, const img::TileBuffer& in) {
+            for (const auto& [key, tile] : from.tiles())
+                if (const int x = img::tileKeyX(key), y = img::tileKeyY(key); in.tile(x, y) != tile.get())
+                    area = area.united(img::Rect{l.x + x * img::kTile, l.y + y * img::kTile, img::kTile, img::kTile});
+        };
+        missing(l.pixels, made.pixels);
+        missing(made.pixels, l.pixels);
+    } else {
+        area = l.bounds().united(made.bounds());
+    }
+    l.smart = made.smart;
+    l.pixels = made.pixels;
+    l.x = made.x;
+    l.y = made.y;
+    if (!area.empty()) emit pixelsChanged(toQRect(area));
+    emit layersChanged();
+}
+
+void Session::commitStroke(const QString& label)
+{
+    finishLate();
+    if (!commitFilterMaskLate(label, img::History::Change::PixelEdit)) commit(label, img::History::Change::PixelEdit);
+}
+
+bool Session::commitFilterMaskLate(const QString& label, img::History::Change change)
+{
+    if (!filterMaskDirty_ || !editingFilterMask() || nudge_ != Nudge::None || placement_ || resumed_) return false;
+    const int i = doc_.active();
+    const img::Layer& l = doc_.layer(i);
+    if (!l.smart->filterMask) return false;
+    const std::shared_ptr<FilterRender> filters = filterRenderFor(i);
+    if (filters->ready.wait_for(std::chrono::seconds(0)) != std::future_status::timeout) return false; // filtres déjà calculés : le dosage est immédiat
+    const img::LayerMask m = takeFilterMask(l);
+    auto late = std::make_unique<Late>();
+    late->layer = l.uid;
+    late->render = [l, m, filters] {
+        filters->ready.get();
+        return filters->render.render(l, m);
+    };
+    const auto keep = [this, label, change](const std::function<void()>& show) {
+        const bool more = std::exchange(filterMaskDirty_, false); // cet état n'a que ce trait
+        show();
+        commit(label, change);
+        filterMaskDirty_ = more;
+    };
+    late->keep = [this, keep](int at, const img::Layer& made) { keep([&] { showFilterMask(at, made); }); };
+    late->again = [this, keep, m](int at) {
+        keep([&] {
+            if (doc_.layer(at).smart->filterMask) applyFilterMask(at, m);
+        });
+    };
+    if (!startLate(std::move(late))) return false;
+    filterMaskDirty_ = false;
+    return true;
 }
 
 // La copie peinte du masque filtrant remise dans l'objet dynamique, qui refait son rendu
@@ -9379,15 +9490,9 @@ void Session::syncFilterMask()
     if (!filterMaskDirty_ || !filterMaskWork_) return;
     filterMaskDirty_ = false;
     for (int i = 0; i < doc_.layerCount(); ++i) {
-        img::Layer& l = doc_.layer(i);
+        const img::Layer& l = doc_.layer(i);
         if (l.uid != filterMaskLayer_ || !l.smart || !l.smart->filterMask) continue;
-        const img::Rect was = l.bounds();
-        img::LayerMask m = *filterMaskWork_;
-        img::fitCoverage(m.pixels, doc_.color.format.sample, &l.smart->filterMask->pixels);
-        *filterMaskWork_ = m;
-        img::editSmartFilters(l, doc_.bounds(), [&m](img::SmartObject& sm) { sm.filterMask = std::move(m); });
-        emit pixelsChanged(toQRect(was.united(l.bounds())));
-        emit layersChanged();
+        applyFilterMask(i, takeFilterMask(l));
         return;
     }
 }

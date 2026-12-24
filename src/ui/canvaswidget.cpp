@@ -4742,7 +4742,9 @@ void CanvasWidget::finishPaint(bool commit)
     if (cloneOffset_) update();
     cloneOffset_.reset();
     if (commit) {
-        session_->commit(strokeLabel_, img::History::Change::PixelEdit);
+        // Une action enregistrée ou jouée attend chaque étape
+        if (recorder::on() || playedMs_) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
+        else session_->commitStroke(strokeLabel_);
         recordTape();
     }
     if (auto* box = symmetryAlert_.data()) {

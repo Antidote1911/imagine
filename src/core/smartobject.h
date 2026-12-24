@@ -154,6 +154,28 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
 bool changeSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit);
 // Les filtres dynamiques de l'objet appliqués aux pixels placés (placed), dosés par le masque filtrant
 void applySmartFilters(Layer& placed, const SmartObject& sm);
+// Le masque filtrant (présent) de l'objet là où il est à présent : il suit un déplacement que le rendu n'a pas encore repris
+LayerMask placedFilterMask(const Layer& l);
+// L'objet dynamique du calque l et le résultat de ses filtres, gardés pendant qu'on peint son masque filtrant : chaque trait ne
+// dose alors que ce qu'il a changé, sans refaire les filtres. Les pixels rendus sont ceux d'editSmartFilters
+class FilterMaskRender {
+public:
+    FilterMaskRender(const Layer& l, const Rect& canvas); // prend l'objet sans rien calculer
+    // l porte le même objet, au même endroit, avec les mêmes filtres : seul son masque filtrant a pu changer
+    bool fits(const Layer& l, const Rect& canvas) const;
+    void prepare(); // le calcul des filtres : une fois, dans n'importe quel fil, avant tout appel à render
+    // Le calque l, son masque filtrant remplacé par mask. Les tuiles que mask ne change pas sont celles du rendu précédent. Un appel à la fois
+    Layer render(Layer l, LayerMask mask);
+
+private:
+    Layer object_;                 // l'objet, placement replié ; jusqu'à prepare, avec son image et son masque
+    std::optional<Plane> without_; // avant les filtres ; rien si aucun ne s'applique
+    Plane with_;                   // après tous les filtres, sans masque
+    Rect area_;
+    LayerMask mask_{255}; // dernier masque rendu, et son image
+    TileBuffer shown_;
+    void mix(const LayerMask& mask);
+};
 // Calcul d'un filtre dynamique lu dans un fichier (sans fn), donné par l'interface d'après sa commande et ses réglages
 void setSmartFilterResolver(std::function<PlaneFilter(const SmartFilter&)> resolver);
 // Demande une fois pour toutes le calcul des filtres visibles qui n'en ont pas : le rendu peut ensuite se faire dans un autre

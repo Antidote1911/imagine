@@ -35859,6 +35859,89 @@ void testSmartFilters()
     }
 }
 
+// Masque filtrant peint trait par trait : les filtres calculés une fois, chaque image est celle d'un rendu entier, au bit près, et
+// les tuiles que le trait ne touche pas restent partagées
+void testFilterMaskRender()
+{
+    const auto same = [](const Layer& a, const Layer& b) {
+        if (a.x != b.x || a.y != b.y || a.pixels.tiles().size() != b.pixels.tiles().size()) return false;
+        for (const auto& [key, t] : a.pixels.tiles()) {
+            const Tile* o = b.pixels.tile(tileKeyX(key), tileKeyY(key));
+            if (!o || o->px != t->px || !o->native != !t->native || (t->native && o->native->px != t->native->px)) return false;
+        }
+        return true;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab}) {
+            if (depth == SampleType::F32 && mode != ColorMode::Rgb) continue;
+            Document d(700, 600);
+            const int motif = d.addLayer("Motif");
+            for (int y = 40; y < 560; y += 20)
+                for (int x = 30; x < 600; x += 20) d.layer(motif).pixels.fillRect({x, y, 20, 20}, {uint8_t(x / 3), uint8_t(y / 3), uint8_t((x * y) % 201), 255});
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+            if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+            CHECK(convertToSmartObject(d));
+            Layer& l = d.layer(d.active());
+            int runs = 0;
+            editSmartFilters(l, d.bounds(), [&runs](SmartObject& sm) {
+                SmartFilter f;
+                f.command = "filter.test.blur";
+                f.fn = [&runs](Plane& p, const FilterArea& area, const Mask& sel) {
+                    ++runs;
+                    return applyFilter(p, area, sel, false, [](FloatImage& px, int w, int h, int, int) { gaussianBlur(px, w, h, 6.f); });
+                };
+                sm.filters = {f};
+                sm.filterMask = LayerMask(255);
+            });
+            // Déplacé depuis son dernier rendu : le masque suit
+            for (const bool moved : {false, true}) {
+                if (moved) {
+                    l.x += 13;
+                    l.y -= 7;
+                }
+                FilterMaskRender render(l, d.bounds());
+                CHECK(moved || render.fits(l, d.bounds()));
+                render.prepare();
+                LayerMask mask = placedFilterMask(l);
+                CHECK(mask.x == l.x - l.smart->originX);
+                mask.pixels.setColor(coverageColor(depth));
+                Layer now = l;
+                runs = 0;
+                for (int step = 0; step < 6; ++step) {
+                    const Layer was = now;
+                    if (step == 0) mask.pixels.fillRect({290, 270, 40, 30}, {0, 0, 0, 255});
+                    if (step == 1) mask.pixels.fillRect({100, 100, 20, 20}, {90, 90, 90, 255});
+                    if (step == 2) mask.pixels.fillRect({290, 270, 20, 30}, {255, 255, 255, 255});
+                    if (step == 3) mask = LayerMask(40);
+                    if (step == 4) mask.enabled = false;
+                    if (step == 5) mask = placedFilterMask(l);
+                    if (step == 3 || step == 5) mask.pixels.setColor(coverageColor(depth));
+                    fitCoverage(mask.pixels, depth);
+                    now = render.render(now, mask);
+                    CHECK(runs == 0);
+                    Layer whole = l;
+                    editSmartFilters(whole, d.bounds(), [&mask](SmartObject& sm) { sm.filterMask = mask; });
+                    runs = 0;
+                    CHECK(same(now, whole));
+                    CHECK(now.smart->originX == whole.smart->originX && now.smart->steps.size() == whole.smart->steps.size() && now.smart->filterCanvas == whole.smart->filterCanvas);
+                    CHECK(render.fits(now, d.bounds()));
+                    if (step == 1) { // une seule tuile change
+                        int changed = 0;
+                        for (const auto& [key, t] : now.pixels.tiles()) changed += was.pixels.tile(tileKeyX(key), tileKeyY(key)) != t.get();
+                        CHECK(changed == 1);
+                    }
+                }
+                Layer other = now;
+                editSmartFilters(other, d.bounds(), [](SmartObject& sm) { sm.filters[0].opacity = 100; });
+                CHECK(!render.fits(other, d.bounds()));
+                other = now;
+                other.x += 1;
+                CHECK(!render.fits(other, d.bounds()));
+                CHECK(!render.fits(now, {0, 0, 701, 600}));
+            }
+        }
+}
+
 void testSmartObjects()
 {
     // Convertir en objet dynamique : même image, contenu recadré sur ce qui est visible
@@ -39577,6 +39660,7 @@ static void testFrequencySeparation()
     X(testPsdPhotoshopFrames) \
     X(testSmartObjects) \
     X(testSmartFilters) \
+    X(testFilterMaskRender) \
     X(testConvertKeepsOpacity) \
     X(testConvertToLayersDropsTransform) \
     X(testFilterGallery) \

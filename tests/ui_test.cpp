@@ -53711,6 +53711,258 @@ private slots:
         w.reset();
     }
 
+    // Trait sur le masque filtrant d'un grand objet dynamique : les filtres se calculent hors du fil de l'interface, une seule fois.
+    // Le document reste celui d'avant le trait jusqu'au résultat, et tout ce qui le lit ou le change trouve le bon
+    void lateFilterMask()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Le filtre attend que gate s'ouvre
+        const auto gate = std::make_shared<std::atomic<bool>>(true);
+        const auto runs = std::make_shared<std::atomic<int>>(0);
+        const auto open = [&](MainWindow& w, int side) {
+            CanvasWidget* canvas = w.newDocument(side, side, true);
+            Session* s = canvas->session();
+            s->editLayers(
+                [side](img::Document& d) {
+                    const int i = d.addLayer("Motif");
+                    for (int y = 0; y < side; y += 9)
+                        for (int x = 0; x < side; x += 11) d.layer(i).pixels.fillRect({x, y, 11, 9}, {uint8_t(x / 5), uint8_t(y / 6), uint8_t(x * y % 251), 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+            s->editSmartFilters(s->doc().active(), QStringLiteral("Filtre"), [&](img::SmartObject& sm) {
+                img::SmartFilter f;
+                f.command = "filter.test.slow";
+                f.fn = [gate, runs](img::Plane& p, const img::FilterArea& area, const img::Mask& sel) {
+                    ++*runs;
+                    while (!*gate) {
+                        img::cancellationPoint();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    }
+                    return img::applyFilter(p, area, sel, false, [](img::FloatImage& px, int, int, int, int) {
+                        for (size_t i = 0; i < px.size(); ++i)
+                            if (i % 4 != 3) px[i] = 1.f - px[i];
+                    });
+                };
+                sm.filters = {f};
+                sm.filterMask = img::LayerMask(255);
+            });
+            return canvas;
+        };
+        auto w = std::make_unique<MainWindow>();
+        w->resize(1200, 800);
+        w->show();
+        CanvasWidget* canvas = open(*w, 1100);
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        Session* s = canvas->session();
+        w->setTool(Tool::Brush);
+        w->tools().brush.size = 40;
+        w->tools().brush.hardness = 1;
+        w->tools().brush.smoothing.enabled = false;
+        w->tools().foreground = Qt::black;
+        const auto run = [&](const char* id) { w->command(QLatin1String(id))->trigger(); };
+        const auto press = [&](CanvasWidget* c, QPoint at) { QTest::mousePress(c, Qt::LeftButton, {}, c->rect().center() + at); };
+        const auto stroke = [&](CanvasWidget* c, int row) {
+            press(c, {-80, row});
+            for (int x = -60; x <= 80; x += 20) QTest::mouseMove(c, c->rect().center() + QPoint(x, row));
+            QTest::mouseRelease(c, Qt::LeftButton, {}, c->rect().center() + QPoint(80, row));
+        };
+        // Le tramage d'un bord change d'un trait à l'autre : deux traits au même endroit ne se comparent pas au niveau près
+        const auto openSoon = [&] {
+            return std::async(std::launch::async, [gate] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                *gate = true;
+            });
+        };
+        const auto pixels = [&] { return s->doc().activeLayer()->pixels; };
+        const auto exact = [&] {
+            img::Layer again = *s->doc().activeLayer();
+            img::renderSmartObject(again);
+            const img::Rect r = s->doc().bounds();
+            std::vector<uint8_t> a(static_cast<size_t>(r.w) * r.h * 4), b(a.size());
+            again.pixels.readRect(r.translated(-again.x, -again.y), a.data(), r.w * 4);
+            s->doc().activeLayer()->pixels.readRect(r.translated(-s->doc().activeLayer()->x, -s->doc().activeLayer()->y), b.data(), r.w * 4);
+            return again.x == s->doc().activeLayer()->x && again.y == s->doc().activeLayer()->y && a == b;
+        };
+        // Les filtres sont prêts avant la fin du trait : il s'applique aussitôt, sans les refaire
+        *runs = 0;
+        s->setEditingFilterMask(true);
+        QTRY_COMPARE(int(*runs), 1);
+        const QImage plain = s->render();
+        const int start = s->history().index();
+        QTest::qWait(300);
+        stroke(canvas, -60);
+        s->finishLate();
+        QCOMPARE(s->history().index(), start + 1);
+        QImage one = s->render();
+        QVERIFY(one != plain);
+        const img::TileBuffer before = pixels();
+        stroke(canvas, -20);
+        QVERIFY(!s->isLate());
+        QCOMPARE(s->history().index(), start + 2);
+        QCOMPARE(int(*runs), 1);
+        int changed = 0;
+        for (const auto& [key, t] : before.tiles()) changed += pixels().tile(img::tileKeyX(key), img::tileKeyY(key)) != t.get();
+        QVERIFY(changed > 0 && changed < int(before.tiles().size())); // les autres tuiles sont partagées avec l'état d'avant
+        QVERIFY(exact());
+        s->undo();
+        QCOMPARE(s->render(), one);
+        s->redo();
+        s->undo();
+        s->undo();
+        QCOMPARE(s->render(), plain);
+        stroke(canvas, 20); // après un retour, le dosage repart du bon masque
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(exact());
+        s->undo();
+        // Filtres pas encore calculés : l'image d'avant reste, l'état arrive avec le résultat
+        const auto lateStroke = [&](int row) {
+            s->setEditingFilterMask(false);
+            *gate = false;
+            s->setEditingFilterMask(true);
+            stroke(canvas, row);
+        };
+        lateStroke(-60);
+        QVERIFY(s->isLate());
+        QCOMPARE(s->history().index(), start);
+        QCOMPARE(s->render(), plain);
+        QTest::mouseMove(canvas, canvas->rect().center());
+        QVERIFY(s->isLate());
+        *gate = true;
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QCOMPARE(s->history().index(), start + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(start + 1)), QStringLiteral("Pinceau"));
+        QVERIFY(exact());
+        one = s->render();
+        QVERIFY(one != plain);
+        // Un deuxième trait attend le premier ; chacun a son état
+        s->undo();
+        lateStroke(-60);
+        QVERIFY(s->isLate());
+        {
+            const auto soon = openSoon();
+            stroke(canvas, -20);
+        }
+        s->finishLate();
+        QCOMPARE(s->history().index(), start + 2);
+        QVERIFY(exact());
+        const QImage two = s->render();
+        s->undo();
+        one = s->render();
+        QVERIFY(exact() && one != plain && one != two);
+        // Annuler et refaire pendant le calcul
+        lateStroke(-20);
+        QVERIFY(s->isLate());
+        {
+            const auto soon = openSoon();
+            run("edit.undo");
+        }
+        QCOMPARE(s->history().index(), start + 1);
+        QCOMPARE(s->render(), one);
+        run("edit.redo");
+        QVERIFY(exact() && s->render() != one);
+        s->undo();
+        // Enregistrer pendant le calcul : le trait est dans le fichier
+        const QString path = dir.filePath(QStringLiteral("masque.imagine"));
+        s->markSaved(path);
+        lateStroke(-20);
+        QVERIFY(s->isLate());
+        {
+            const auto soon = openSoon();
+            run("file.save");
+        }
+        QVERIFY(!s->isLate() && !s->isModified());
+        QFile saved(path);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QByteArray bytes = saved.readAll();
+        img::Document back(1, 1);
+        std::string error;
+        QVERIFY2(img::decodeDocument(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()), back, error), error.c_str());
+        QImage written(1100, 1100, QImage::Format_RGBA8888_Premultiplied), here = written;
+        back.composite(back.bounds(), written.bits(), written.bytesPerLine());
+        s->doc().composite(back.bounds(), here.bits(), here.bytesPerLine());
+        QVERIFY(written == here);
+        QVERIFY(exact() && s->render() != one);
+        s->undo();
+        // La cible change en plein trait : il finit sur le masque
+        *gate = false;
+        s->setEditingFilterMask(false);
+        s->setEditingFilterMask(true);
+        press(canvas, {-80, 40});
+        QTest::mouseMove(canvas, canvas->rect().center() + QPoint(40, 40));
+        {
+            const auto soon = openSoon();
+            s->setEditingFilterMask(false);
+        }
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->rect().center() + QPoint(40, 40));
+        QVERIFY(!s->isLate() && !s->editingFilterMask());
+        QCOMPARE(s->history().index(), start + 2);
+        QVERIFY(exact() && s->render() != one);
+        s->undo();
+        // Une action enregistre un trait après l'autre, et les rejoue de même
+        auto* panel = w->findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        ActionsPanel::setToolRecording(true);
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Traits"}}}});
+        panel->select({0, 0, -1});
+        s->setEditingFilterMask(true);
+        panel->startRecording();
+        stroke(canvas, 0);
+        QVERIFY(!s->isLate());
+        stroke(canvas, 60);
+        QVERIFY(!s->isLate());
+        panel->stop();
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(2));
+        QCOMPARE(s->history().index(), start + 3);
+        const QImage recorded = s->render();
+        s->jumpTo(start + 1);
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(!s->isLate());
+        QCOMPARE(s->render(), recorded); // une action rejoue le tramage enregistré
+        QVERIFY(exact());
+        // Un objet déplacé depuis son dernier rendu : le trait tombe sous le pointeur
+        s->setEditingFilterMask(false);
+        s->jumpTo(start);
+        s->editLayers(
+            [](img::Document& d) {
+                d.moveLayerBy(d.active(), 0, 90);
+                return true;
+            },
+            QStringLiteral("Déplacer"));
+        s->setEditingFilterMask(true);
+        const QPointF centre = canvas->toDoc(canvas->rect().center());
+        stroke(canvas, 0);
+        s->finishLate();
+        QCOMPARE(s->doc().activeLayer()->smart->filterMask->value(int(centre.x()), int(centre.y())), uint8_t(0));
+        QVERIFY(exact());
+        // Fermer l'onglet puis la fenêtre pendant le calcul
+        QPointer<Session> gone = open(*w, 1100)->session();
+        *gate = false;
+        gone->setEditingFilterMask(true);
+        stroke(w->currentCanvas(), 0);
+        QVERIFY(gone->isLate());
+        QTimer::singleShot(0, w.get(), [] {
+            for (QWidget* top : QApplication::topLevelWidgets())
+                if (auto* box = qobject_cast<QMessageBox*>(top); box && box->isVisible())
+                    if (auto* no = box->button(QMessageBox::Discard)) no->click();
+        });
+        {
+            const auto soon = openSoon();
+            run("file.close");
+        }
+        QTRY_VERIFY(!gone);
+        CanvasWidget* last = open(*w, 1100);
+        *gate = false;
+        last->session()->setEditingFilterMask(true);
+        stroke(last, 0);
+        QVERIFY(last->session()->isLate());
+        w.reset(); // abandonné, sans attendre le filtre
+    }
+
     void smartFilters()
     {
         MainWindow w;

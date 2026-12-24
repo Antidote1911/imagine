@@ -345,11 +345,10 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
     return image;
 }
 
-static void renderSmart(Layer& l, bool placing, std::optional<Rect> clip = {})
+// Le contenu de l'objet, placé, avant ses filtres
+static Layer placedContents(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host, bool placing, std::optional<Rect> clip)
 {
-    if (!l.smart) return;
-    SmartObject sm = folded(l);
-    Layer cur = smartContentsImage(sm, l.pixels.color());
+    Layer cur = smartContentsImage(sm, host);
     const Resample method = sm.method.value_or(Resample::Bicubic);
     // Tant que l'image est celle du contenu, ses bords sont ceux de sa zone de travail : opaque jusque-là, elle le reste
     ProjectionOptions canvas;
@@ -378,6 +377,14 @@ static void renderSmart(Layer& l, bool placing, std::optional<Rect> clip = {})
             canvas = {};
         }
     }
+    return cur;
+}
+
+static void renderSmart(Layer& l, bool placing, std::optional<Rect> clip = {})
+{
+    if (!l.smart) return;
+    SmartObject sm = folded(l);
+    Layer cur = placedContents(sm, l.pixels.color(), placing, clip);
     applySmartFilters(cur, sm);
     l.pixels = cur.pixels;
     l.x = cur.x;
@@ -447,9 +454,11 @@ bool setSmartInterpolation(Layer& l, Resample method)
     return true;
 }
 
-void applySmartFilters(Layer& placed, const SmartObject& sm)
+// Les filtres visibles de l'objet, sans son masque filtrant. Rend les pixels d'avant et la zone que dose le masque ; rien si
+// aucun filtre ne s'est appliqué
+static std::optional<std::pair<Plane, Rect>> runSmartFilters(Layer& placed, const SmartObject& sm)
 {
-    if (!sm.filtersEnabled) return;
+    if (!sm.filtersEnabled) return {};
     const auto fnOf = [](const SmartFilter& f) -> PlaneFilter {
         if (f.mockup) return [m = f.mockup](Plane& p, const Rect& r, const Mask&) {
             applyMockup(p, r, *m);
@@ -463,11 +472,11 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
         if (f.fn) return f.fn;
         return resolveFilter(f);
     };
-    if (std::none_of(sm.filters.begin(), sm.filters.end(), [](const SmartFilter& f) { return f.visible; })) return;
+    if (std::none_of(sm.filters.begin(), sm.filters.end(), [](const SmartFilter& f) { return f.visible; })) return {};
     const Rect content = contentBounds(placed);
     Rect extent = content;
     if (!sm.filterCanvas.empty()) extent = extent.united(sm.filterCanvas);
-    if (extent.empty()) return;
+    if (extent.empty()) return {};
     const Plane original = placed; // tuiles partagées : sans copie
     bool any = false;
     for (const SmartFilter& f : sm.filters) {
@@ -488,45 +497,209 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
             placed.pixels = out.pixels;
         }
     }
-    if (!any || !sm.filterMask || !sm.filterMask->enabled) return;
-    // Masque filtrant : entre les pixels d'avant les filtres (noir) et ceux d'après (blanc)
-    const LayerMask& m = *sm.filterMask;
-    const Rect area = extent.united(original.bounds());
-    if (const std::shared_ptr<const DocumentColor> c = placed.pixels.color()) { // sur les couches du document
-        const auto n = static_cast<size_t>(c->format.channels()), w = static_cast<size_t>(area.w);
-        std::vector<float> after(w * kTile * n), was(after.size()), k(w);
-        for (int y = area.y; y < area.bottom(); y += kTile) {
-            const Rect band{area.x, y, area.w, std::min(kTile, area.bottom() - y)};
-            readNative(placed.pixels, *c, band.translated(-placed.x, -placed.y), after.data());
-            readNative(original.pixels, *c, band.translated(-original.x, -original.y), was.data());
-            for (int row = 0; row < band.h; ++row) {
-                readMaskRow(m, area.x, y + row, area.w, k.data());
-                for (size_t x = 0; x < w; ++x) {
-                    const size_t i = (static_cast<size_t>(row) * w + x) * n;
-                    if (k[x] >= 1.f) continue;
-                    if (k[x] > 0.f) mixPixel(*c, &was[i], &after[i], k[x]);
-                    std::copy_n(&was[i], n, &after[i]);
-                }
-            }
-            writeNative(placed.pixels, *c, band.translated(-placed.x, -placed.y), after.data());
+    if (!any) return {};
+    return std::pair(original, extent.united(original.bounds()));
+}
+
+// Masque filtrant : entre les pixels d'avant les filtres (noir) et ceux d'après (blanc), sur la partie area. Rend cette partie,
+// prête à être écrite dans la seconde image
+static std::vector<float> maskedNative(const Plane& original, const Plane& filtered, const LayerMask& m, const DocumentColor& c, const Rect& area)
+{
+    const auto n = static_cast<size_t>(c.format.channels()), w = static_cast<size_t>(area.w);
+    std::vector<float> after(w * static_cast<size_t>(area.h) * n), was(after.size()), k(w);
+    readNative(filtered.pixels, c, area.translated(-filtered.x, -filtered.y), after.data());
+    readNative(original.pixels, c, area.translated(-original.x, -original.y), was.data());
+    for (int row = 0; row < area.h; ++row) {
+        readMaskRow(m, area.x, area.y + row, area.w, k.data());
+        for (size_t x = 0; x < w; ++x) {
+            const size_t i = (static_cast<size_t>(row) * w + x) * n;
+            if (k[x] >= 1.f) continue;
+            if (k[x] > 0.f) mixPixel(c, &was[i], &after[i], k[x]);
+            std::copy_n(&was[i], n, &after[i]);
         }
-        placed.pixels.pruneEmpty();
-        return;
     }
-    std::vector<uint8_t> done(static_cast<size_t>(area.w) * area.h * 4), before(done.size()), gray(done.size());
+    return after;
+}
+
+static bool allWhite(const LayerMask& m, const Rect& area)
+{
+    std::vector<uint8_t> gray(static_cast<size_t>(area.w));
+    for (int y = area.y; y < area.bottom(); ++y) {
+        readMaskRow(m, area.x, y, area.w, gray.data());
+        if (std::ranges::any_of(gray, [](uint8_t k) { return k != 255; })) return false;
+    }
+    return true;
+}
+
+static std::vector<uint8_t> masked8(const Plane& original, const Plane& filtered, const LayerMask& m, const Rect& area)
+{
+    std::vector<uint8_t> done(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4), before(done.size()), gray(static_cast<size_t>(area.w));
     const std::ptrdiff_t stride = static_cast<std::ptrdiff_t>(area.w) * 4;
-    placed.pixels.readRect(area.translated(-placed.x, -placed.y), done.data(), stride);
+    filtered.pixels.readRect(area.translated(-filtered.x, -filtered.y), done.data(), stride);
     original.pixels.readRect(area.translated(-original.x, -original.y), before.data(), stride);
-    m.pixels.readRect(area.translated(-m.x, -m.y), gray.data(), stride);
-    parallelFor(static_cast<size_t>(area.h), [&](size_t y) {
-        for (size_t i = y * area.w * 4, end = i + area.w * 4; i < end; i += 4) {
-            const int k = gray[i];
-            if (k == 255) continue;
-            for (int c = 0; c < 4; ++c) done[i + c] = static_cast<uint8_t>((before[i + c] * (255 - k) + done[i + c] * k + 127) / 255);
+    size_t i = 0;
+    for (int row = 0; row < area.h; ++row) {
+        readMaskRow(m, area.x, area.y + row, area.w, gray.data());
+        for (const uint8_t k : gray) {
+            if (k != 255)
+                for (size_t c = i; c < i + 4; ++c) done[c] = static_cast<uint8_t>((before[c] * (255 - k) + done[c] * k + 127) / 255);
+            i += 4;
         }
+    }
+    return done;
+}
+
+// out reçoit les parties parts (des rectangles du document, sans recouvrement) ; whole : c'est encore l'image filtrée, et parts la couvre
+static void mixFilterMask(TileBuffer& out, const Plane& original, const Plane& filtered, const LayerMask& m, const std::vector<Rect>& parts, bool whole)
+{
+    constexpr size_t kBatch = 64; // parties calculées ensemble, puis écrites l'une après l'autre
+    const std::shared_ptr<const DocumentColor> c = filtered.pixels.color();
+    for (size_t from = 0; from < parts.size(); from += kBatch) {
+        const size_t n = std::min(kBatch, parts.size() - from);
+        std::vector<std::vector<float>> deep(c ? n : 0);
+        std::vector<std::vector<uint8_t>> plain(c ? 0 : n);
+        parallelFor(n, [&](size_t i) {
+            if (c) deep[i] = maskedNative(original, filtered, m, *c, parts[from + i]);
+            else if (!whole || !allWhite(m, parts[from + i])) plain[i] = masked8(original, filtered, m, parts[from + i]);
+        });
+        for (size_t i = 0; i < n; ++i) {
+            const Rect r = parts[from + i].translated(-filtered.x, -filtered.y);
+            if (c) writeNative(out, *c, r, deep[i].data());
+            else if (!plain[i].empty()) out.writeRect(r, plain[i].data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+        }
+    }
+    out.pruneEmpty();
+}
+
+// area découpée selon les tuiles d'un tampon posé en (x, y)
+static std::vector<Rect> tileParts(const Rect& area, int x, int y)
+{
+    std::vector<Rect> parts;
+    if (area.empty()) return parts;
+    for (int ty = floorDiv(area.y - y, kTile); ty <= floorDiv(area.bottom() - 1 - y, kTile); ++ty)
+        for (int tx = floorDiv(area.x - x, kTile); tx <= floorDiv(area.right() - 1 - x, kTile); ++tx)
+            parts.push_back(area.intersected({x + tx * kTile, y + ty * kTile, kTile, kTile}));
+    return parts;
+}
+
+void applySmartFilters(Layer& placed, const SmartObject& sm)
+{
+    const auto run = runSmartFilters(placed, sm);
+    if (!run || !sm.filterMask || !sm.filterMask->enabled) return;
+    const Plane filtered = placed;
+    mixFilterMask(placed.pixels, run->first, filtered, *sm.filterMask, tileParts(run->second, placed.x, placed.y), true);
+}
+
+FilterMaskRender::FilterMaskRender(const Layer& l, const Rect& canvas)
+{
+    static_cast<Plane&>(object_) = l;
+    if (!l.smart) return;
+    SmartObject sm = folded(l);
+    if (!canvas.empty()) sm.filterCanvas = canvas;
+    object_.smart = std::make_shared<const SmartObject>(std::move(sm));
+}
+
+bool FilterMaskRender::fits(const Layer& l, const Rect& canvas) const
+{
+    if (!l.smart || !object_.smart) return false;
+    const SmartObject& a = *object_.smart;
+    const SmartObject& b = *l.smart;
+    const auto &ca = object_.pixels.color(), &cb = l.pixels.color();
+    const auto sameStep = [](const auto& s, const auto& t) {
+        if (s.index() != t.index()) return false;
+        if (const auto* h = std::get_if<Homography>(&s)) return h->m == std::get<Homography>(t).m;
+        return std::get<Warp>(s) == std::get<Warp>(t);
+    };
+    return l.x == b.originX && l.y == b.originY && a.contents == b.contents && a.stackMode == b.stackMode && a.method == b.method &&
+           a.filtersEnabled == b.filtersEnabled && a.filterCanvas == (canvas.empty() ? b.filterCanvas : canvas) &&
+           (ca == cb || (ca && cb && *ca == *cb)) && std::ranges::equal(a.steps, b.steps, sameStep) &&
+           std::ranges::equal(a.filters, b.filters, [](const SmartFilter& f, const SmartFilter& g) { return f.sameSettings(g); });
+}
+
+// Les tuiles de b égales à celles de from, à la même place, deviennent les mêmes : une seule copie en mémoire
+static void shareTiles(TileBuffer& b, const TileBuffer& from)
+{
+    std::vector<uint64_t> keys;
+    for (const auto& [key, t] : b.tiles())
+        if (const Tile* o = from.tile(tileKeyX(key), tileKeyY(key)); o && o != t.get()) keys.push_back(key);
+    std::vector<uint8_t> same(keys.size());
+    parallelFor(keys.size(), [&](size_t i) {
+        const Tile &p = *b.tiles().at(keys[i]), &q = *from.tiles().at(keys[i]);
+        if (p.gray || q.gray || p.nativeProxy || q.nativeProxy || !p.native != !q.native || p.px != q.px) return;
+        same[i] = !p.native || (p.native->format == q.native->format && p.native->px == q.native->px);
     });
-    placed.pixels.writeRect(area.translated(-placed.x, -placed.y), done.data(), stride);
-    placed.pixels.pruneEmpty();
+    for (size_t i = 0; i < keys.size(); ++i)
+        if (same[i]) b.setTile(tileKeyX(keys[i]), tileKeyY(keys[i]), from.tiles().at(keys[i]));
+}
+
+void FilterMaskRender::prepare()
+{
+    if (!object_.smart) return;
+    Layer placed = placedContents(*object_.smart, object_.pixels.color(), false, {});
+    if (auto run = runSmartFilters(placed, *object_.smart)) {
+        without_ = std::move(run->first);
+        area_ = run->second;
+    }
+    with_ = static_cast<const Plane&>(placed);
+    // L'image du calque est presque toujours déjà ce rendu : la partager, et ne changer ensuite que ce qui est peint
+    TileBuffer image = std::exchange(object_.pixels, {});
+    object_.pixels.setColor(image.color());
+    const bool still = object_.x == with_.x && object_.y == with_.y;
+    if (still) shareTiles(with_.pixels, image);
+    if (without_ && object_.smart->filterMask) mask_ = *object_.smart->filterMask;
+    shown_ = with_.pixels;
+    if (without_) mix(mask_);
+    if (still) shareTiles(shown_, image);
+}
+
+void FilterMaskRender::mix(const LayerMask& mask)
+{
+    shown_ = with_.pixels;
+    mixFilterMask(shown_, *without_, with_, mask, tileParts(area_, with_.x, with_.y), true);
+}
+
+Layer FilterMaskRender::render(Layer l, LayerMask mask)
+{
+    TileBuffer out = with_.pixels;
+    if (mask.enabled && without_) {
+        if (mask.x != mask_.x || mask.y != mask_.y || mask.pixels.fillValue() != mask_.pixels.fillValue()) mix(mask);
+        else { // les tuiles du masque qui ne sont plus celles du dernier rendu
+            std::vector<Rect> parts;
+            const auto add = [&](uint64_t key) {
+                const Rect r = Rect{mask.x + tileKeyX(key) * kTile, mask.y + tileKeyY(key) * kTile, kTile, kTile}.intersected(area_);
+                if (!r.empty()) parts.push_back(r);
+            };
+            const auto &now = mask.pixels.tiles(), &was = mask_.pixels.tiles();
+            for (const auto& [key, t] : now)
+                if (const auto it = was.find(key); it == was.end() || it->second != t) add(key);
+            for (const auto& [key, t] : was)
+                if (!now.contains(key)) add(key);
+            const TileBuffer before = shown_;
+            mixFilterMask(shown_, *without_, with_, mask, parts, false);
+            shareTiles(shown_, before); // une tuile du masque en couvre jusqu'à quatre de l'image
+        }
+        mask_ = mask;
+        out = shown_;
+    }
+    SmartObject sm = folded(l);
+    sm.filterCanvas = object_.smart->filterCanvas;
+    sm.originX = with_.x;
+    sm.originY = with_.y;
+    if (sm.filters.empty()) sm.filterMask.reset();
+    else sm.filterMask = std::move(mask);
+    l.pixels = std::move(out);
+    l.x = with_.x;
+    l.y = with_.y;
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    return l;
+}
+
+LayerMask placedFilterMask(const Layer& l)
+{
+    LayerMask m = *l.smart->filterMask;
+    m.x += l.x - l.smart->originX;
+    m.y += l.y - l.smart->originY;
+    return m;
 }
 
 bool changeSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit)

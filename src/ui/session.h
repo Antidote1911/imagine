@@ -47,6 +47,7 @@
 
 #include <atomic>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -257,6 +258,9 @@ public:
     // Les outils modifient les pixels eux-mêmes, signalent la zone, puis valident l'action.
     void notifyPixels(const QRect& r) { emit pixelsChanged(r); }
     void commit(const QString& label, img::History::Change change = img::History::Change::Other);
+    // La même chose à la fin d'un geste de l'utilisateur. Sur le masque filtrant d'un grand objet dont les filtres se calculent encore,
+    // l'image et l'état d'historique suivent quand le rendu est prêt (isLate)
+    void commitStroke(const QString& label);
     // Flèches successives sur le même objet. Un clic, un changement de cible, une sauvegarde ou
     // un autre état d'historique mettent fin à la série, même si on revient à l'objet précédent.
     void nudge(const QString& target, int pauseMs, const std::function<void()>& move);
@@ -1465,6 +1469,22 @@ private:
     uint32_t filterMaskLayer_ = 0;
     bool filterMaskDirty_ = false;
     void syncFilterMask();
+    void leaveFilterMask(); // le masque filtrant n'est plus la cible
+    // Les filtres de cet objet, calculés une fois tant que son masque filtrant est la cible (dans un autre fil sur un grand document) :
+    // un trait ne refait ensuite que le dosage de ce qu'il a peint
+    struct FilterRender {
+        img::FilterMaskRender render;
+        std::atomic<bool> cancel{false};
+        std::shared_future<void> ready; // en dernier : détruit d'abord, il attend le calcul
+        FilterRender(const img::Layer& l, const img::Rect& canvas) : render(l, canvas) {}
+        ~FilterRender() { cancel = true; }
+    };
+    std::shared_ptr<FilterRender> filterRender_;
+    const std::shared_ptr<FilterRender>& filterRenderFor(int i);
+    img::LayerMask takeFilterMask(const img::Layer& l); // la copie peinte, à la profondeur du document
+    void applyFilterMask(int i, img::LayerMask m);
+    void showFilterMask(int i, const img::Layer& made);
+    bool commitFilterMaskLate(const QString& label, img::History::Change change); // faux : à faire sur place
     struct Late {
         std::thread thread;
         std::atomic<bool> cancel{false};
@@ -1478,6 +1498,7 @@ private:
     std::unique_ptr<Late> late_;
     bool later_ = false;
     void showSmartFilters(int i, const img::Layer& made); // ce rendu à la place du calque
+    bool bigEnoughForLate() const;
     bool startLate(std::unique_ptr<Late> late); // faux : à calculer sur place
     std::optional<img::Layer> resolvedForLate(img::Layer l) const;
     void keepSmartFilter(const QString& label, int replace, const std::vector<std::string>& values);
