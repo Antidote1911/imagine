@@ -14386,6 +14386,144 @@ static void testEffectMapsUpdate()
     CHECK(updateEffectMaps(far, after, {230, 150, 3620, 1100}, {touched}, {std::vector<float>(400, 0.5f)}));
 }
 
+// Le raccord comme il se définit : une couche, des grilles de plus en plus grossières, des passes pixel après pixel
+static void plainMembrane(int w, int h, const std::vector<uint8_t>& hole, std::vector<float>& v, int depth = 0)
+{
+    const auto at = [&](int x, int y) { return static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x); };
+    const auto holes = static_cast<size_t>(std::ranges::count_if(hole, [](uint8_t u) { return u != 0; }));
+    if (holes == 0 || holes == hole.size()) return;
+    const bool last = !(w >= 8 && h >= 8 && holes > 64 && depth < 16);
+    if (last) {
+        double sum = 0;
+        for (size_t i = 0; i < hole.size(); ++i)
+            if (!hole[i]) sum += v[i];
+        for (size_t i = 0; i < hole.size(); ++i)
+            if (hole[i]) v[i] = static_cast<float>(sum / static_cast<double>(hole.size() - holes));
+    } else {
+        const int cw = (w + 1) / 2, ch = (h + 1) / 2;
+        std::vector<uint8_t> gap(static_cast<size_t>(cw) * static_cast<size_t>(ch), 1);
+        std::vector<float> half(gap.size());
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                float sum = 0;
+                int n = 0;
+                for (int k = 0; k < 4; ++k)
+                    if (const int X = x * 2 + (k & 1), Y = y * 2 + (k >> 1); X < w && Y < h && !hole[at(X, Y)]) sum += v[at(X, Y)], ++n;
+                const size_t i = static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x);
+                if (n) gap[i] = 0, half[i] = sum / static_cast<float>(n);
+            }
+        plainMembrane(cw, ch, gap, half, depth + 1);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                if (!hole[at(x, y)]) continue;
+                const float fx = std::clamp((x + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(cw - 1)), fy = std::clamp((y + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(ch - 1));
+                const int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy), x1 = std::min(x0 + 1, cw - 1), y1 = std::min(y0 + 1, ch - 1);
+                const float tx = fx - static_cast<float>(x0), ty = fy - static_cast<float>(y0);
+                const auto of = [&](int X, int Y) { return half[static_cast<size_t>(Y) * static_cast<size_t>(cw) + static_cast<size_t>(X)]; };
+                const float a = of(x0, y0) + (of(x1, y0) - of(x0, y0)) * tx, b = of(x0, y1) + (of(x1, y1) - of(x0, y1)) * tx;
+                v[at(x, y)] = a + (b - a) * ty;
+            }
+    }
+    float most = 1;
+    for (int it = 0; it < (last ? 2000 : 30) && most >= 2e-5f; ++it) {
+        most = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                if (!hole[at(x, y)]) continue;
+                float* q = &v[at(x, y)];
+                float around = 0, n = 0;
+                if (x > 0) around += q[-1], n += 1;
+                if (x + 1 < w) around += q[1], n += 1;
+                if (y > 0) around += *(q - w), n += 1;
+                if (y + 1 < h) around += q[w], n += 1;
+                const float d = (last ? 1.85f : 1.7f) * (around / n - *q);
+                *q += d;
+                most = std::max(most, std::abs(d));
+            }
+    }
+}
+
+// Correcteur : les passes se font carré par carré, plusieurs à la fois ; au bit près ce que donne le calcul posé tel quel, pour un
+// trait fin (des carrés à la file), un disque, des îles, des grilles trop petites pour se réduire
+static void testHealingPasses()
+{
+    using namespace img;
+    struct Shape {
+        int w, h;
+        std::function<bool(int, int)> hole;
+    };
+    const Shape shapes[] = {
+        {1500, 700, [](int x, int y) { return std::abs(y - 40 - x * 0.4) < 14 && x > 3 && x < 1490; }},
+        {1500, 700, [](int x, int y) { return std::abs(y - 660 + x * 0.4) < 14; }},
+        {37, 1400, [](int x, int y) { return x > 4 && x < 33 && y > 2; }},
+        {901, 803, [](int x, int y) { return std::hypot(x - 440, y - 400) < 390; }},
+        {640, 515, [](int x, int y) { return (x / 13 + y / 9) % 5 != 0 && x % 131 != 7; }},
+        {300, 7, [](int x, int y) { return x > 5 + y && x < 250; }},
+        {40, 30, [](int x, int y) { return x > 10 && x < 17 && y > 10 && y < 19; }},
+    };
+    for (const Shape& s : shapes) {
+        const auto n = static_cast<size_t>(s.w) * static_cast<size_t>(s.h);
+        std::vector<uint8_t> hole(n);
+        for (size_t i = 0; i < n; ++i) hole[i] = s.hole(static_cast<int>(i) % s.w, static_cast<int>(i) / s.w);
+        // Rugueux, puis presque plat : le second converge en quelques passes, au milieu d'un carré
+        for (const float height : {0.4f, 0.0002f}) {
+            std::vector<float> fast(n);
+            for (size_t i = 0; i < n; ++i) {
+                const auto x = static_cast<float>(static_cast<int>(i) % s.w), y = static_cast<float>(static_cast<int>(i) / s.w);
+                fast[i] = 0.5f + height * std::sin(0.07f * x + 0.03f * y) * std::cos(0.05f * y);
+            }
+            std::vector<float> plain = fast;
+            plainMembrane(s.w, s.h, hole, plain);
+            solveMembrane(s.w, s.h, hole, fast);
+            CHECK(fast == plain);
+        }
+        // Le trait entier, lu et posé par blocs, sur un calque opaque de 32 bits : la source, plus l'écart prolongé
+        Document doc(s.w + 9, s.h + 8);
+        doc.color.format.sample = SampleType::F32;
+        const auto color = std::make_shared<const DocumentColor>(doc.color);
+        const Rect all = doc.bounds();
+        const auto cells = static_cast<size_t>(all.w) * static_cast<size_t>(all.h);
+        std::vector<float> to(cells * 4), from(cells * 4);
+        std::vector<uint8_t> cover(cells * 4), masked(cells);
+        for (size_t i = 0; i < cells; ++i) {
+            const int x = static_cast<int>(i) % all.w, y = static_cast<int>(i) / all.w;
+            for (size_t c = 0; c < 3; ++c) {
+                to[i * 4 + c] = 0.5f + 0.2f * std::sin(0.02f * static_cast<float>(x) * static_cast<float>(c + 1)) * std::cos(0.03f * static_cast<float>(y));
+                from[i * 4 + c] = 0.4f + static_cast<float>((x * 7 + y * 5 + static_cast<int>(c)) % 17) / 170.0f;
+            }
+            to[i * 4 + 3] = from[i * 4 + 3] = 1;
+            masked[i] = x >= 5 && y >= 4 && x < s.w + 5 && y < s.h + 4 && s.hole(x - 5, y - 4);
+            cover[i * 4 + 3] = masked[i] ? 255 : 0;
+        }
+        Plane before, source, coverage;
+        for (Plane* p : {&before, &source}) p->pixels.setColor(color);
+        writeNative(before.pixels, *color, all, to.data());
+        writeNative(source.pixels, *color, all, from.data());
+        coverage.pixels.writeRect(all, cover.data(), static_cast<std::ptrdiff_t>(all.w) * 4);
+        // La résolution se fait dans le trait, deux pixels de plus de chaque côté
+        Rect g;
+        for (size_t i = 0; i < cells; ++i)
+            if (masked[i]) g = g.united({static_cast<int>(i) % all.w, static_cast<int>(i) / all.w, 1, 1});
+        g = Rect{g.x - 2, g.y - 2, g.w + 4, g.h + 4}.intersected(all);
+        std::vector<float> wanted = to;
+        const auto of = [&](size_t i) { return static_cast<size_t>(g.y + static_cast<int>(i) / g.w) * static_cast<size_t>(all.w) + static_cast<size_t>(g.x + static_cast<int>(i) % g.w); };
+        std::vector<uint8_t> gap(static_cast<size_t>(g.w) * static_cast<size_t>(g.h));
+        for (size_t i = 0; i < gap.size(); ++i) gap[i] = masked[of(i)];
+        for (size_t c = 0; c < 3; ++c) {
+            std::vector<float> apart(gap.size());
+            for (size_t i = 0; i < gap.size(); ++i) apart[i] = gap[i] ? 0.0f : to[of(i) * 4 + c] - from[of(i) * 4 + c];
+            plainMembrane(g.w, g.h, gap, apart);
+            for (size_t i = 0; i < gap.size(); ++i)
+                if (gap[i]) wanted[of(i) * 4 + c] = from[of(i) * 4 + c] + apart[i];
+        }
+        Plane healed = before;
+        healStroke(healed, before, coverage, PixelSource::of(source), BlendMode::Normal, false, false, all, 0);
+        std::vector<float> now(cells * 4);
+        readNative(healed.pixels, *color, all, now.data());
+        CHECK(now == wanted);
+    }
+}
+
 // Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour
 // l'aperçu, et la membrane même quand ses passes s'arrêtent avant la dernière
 static void testSharedHealing()
@@ -40287,6 +40425,7 @@ static void testFrequencySeparation()
     X(testLocks) \
     X(testRepeatingPatch) \
     X(testSharedHealing) \
+    X(testHealingPasses) \
     X(testStyleWhilePainting) \
     X(testSharedEffectMaps) \
     X(testEffectMapsUpdate) \
