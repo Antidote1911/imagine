@@ -21210,6 +21210,43 @@ private slots:
         std::string error;
         QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), back, error));
         QVERIFY(*back.layer(layer).text == text() && *back.layer(inside).text == *d.layer(inside).text);
+        // Flèches : le repère pris en dernier suit le tracé, une étape par touche (craft-libs path_text.rs)
+        w.setTool(Tool::Hand);
+        w.setTool(Tool::PathSelection); // rien n'est pris
+        states = s->history().count();
+        QTest::keyClick(c, Qt::Key_Right);
+        QCOMPARE(s->history().count(), states);
+        const auto place = [&] { return *img::textPathRange(text()); };
+        img::TextPathRange was = place();
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(was.flip ? 50 + 400 - was.end : 50 + was.end, 100)); // la fin
+        QVERIFY(was.flip && s->history().count() == states);
+        QTest::keyClick(c, Qt::Key_Left); // de l'autre côté le texte va vers la gauche : la flèche avance
+        QVERIFY(std::abs(place().end - was.end - 1) < 1e-6 && place().start == was.start && s->history().count() == states + 1);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Placer le texte sur le tracé"));
+        QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+        QVERIFY(std::abs(place().end - was.end + 9) < 1e-6 && s->history().count() == states + 2);
+        QTest::keyClick(c, Qt::Key_Up); // en travers du tracé
+        QTest::keyClick(c, Qt::Key_Down);
+        QCOMPARE(s->history().count(), states + 2);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(450 - was.start, 100)); // le début
+        was = place();
+        QTest::keyClick(c, Qt::Key_Left);
+        QVERIFY(std::abs(place().start - was.start - 1) < 1e-6 && place().end == was.end);
+        was = place();
+        const QPointF letters = QPointF(img::contentBounds(d.layer(layer)).x + img::contentBounds(d.layer(layer)).w / 2.0, 100 + 6);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(letters.x(), letters.y())); // le texte : les deux repères
+        QTest::keyClick(c, Qt::Key_Right);
+        QVERIFY2(std::abs(place().start - was.start + 1) < 1e-6 && std::abs(place().end - was.end + 1) < 1e-6, qPrintable(QStringLiteral("%1 %2 / %3 %4").arg(was.start).arg(was.end).arg(place().start).arg(place().end)));
+        // Verrouillé, ou avec un autre outil, plus rien
+        states = s->history().count();
+        was = place();
+        s->doc().layer(layer).locks |= img::LockPosition;
+        QTest::keyClick(c, Qt::Key_Right);
+        s->doc().layer(layer).locks &= ~img::LockPosition;
+        w.setTool(Tool::Hand);
+        w.setTool(Tool::PathSelection);
+        QTest::keyClick(c, Qt::Key_Right);
+        QVERIFY(place() == was && s->history().count() == states);
         if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) c->grab().save(dir + QStringLiteral("/texte-trace.png"));
         // Libéré : texte de point, au départ
         release->trigger();

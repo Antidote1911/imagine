@@ -9,6 +9,7 @@
 #include "textrender.h"
 #include "theme.h"
 
+#include <QKeyEvent>
 #include <QPainter>
 
 #include <algorithm>
@@ -148,6 +149,7 @@ std::optional<img::TextPathGrab> CanvasWidget::textPathGrabAt(const TextPathMark
 
 bool CanvasWidget::textPathPress(QPointF pos, Qt::KeyboardModifiers mods)
 {
+    textPathHeld_.reset();
     if (mods & Qt::ControlModifier) return false;
     auto marks = textPathMarks();
     if (!marks || marks->locked) return false;
@@ -164,6 +166,29 @@ bool CanvasWidget::textPathPress(QPointF pos, Qt::KeyboardModifiers mods)
     d.side = textPathAcross(d.marks, d.previous, pos) >= 0;
     textPathDrag_ = std::move(d);
     drag_ = Drag::TextPath;
+    textPathHeld_ = {textPathDrag_->marks.layer, *grab};
+    return true;
+}
+
+// Flèches : le repère pris en dernier avance d'une unité le long du tracé, de dix avec Maj ; le texte emmène ses deux repères
+// (craft-libs path_text.rs, run_keys). La flèche va du côté où elle pointe à l'écran, et une flèche en travers ne fait rien
+bool CanvasWidget::textPathNudge(const QKeyEvent* e, bool apply)
+{
+    if (!textPathHeld_ || drag_ != Drag::None || !componentArrow(e)) return false;
+    const auto k = textPathMarks();
+    if (!k || k->locked || k->layer != textPathHeld_->first) return false;
+    if (!apply) return true;
+    const img::TextPathGrab grab = textPathHeld_->second;
+    const double along = QPointF::dotProduct(arrowDelta(e), textPathPoint(*k, grab == img::TextPathGrab::End ? k->range.end : k->range.start, k->range.flip).second);
+    if (std::abs(along) < 1e-9) return true;
+    img::TextContent t = *session_->doc().layer(k->layer).text;
+    const double step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
+    const img::TextPathRange range = img::movedTextPathRange(k->range, grab, std::copysign(step, along), img::textPathAnchor(t), k->track.length(), k->track.closed());
+    if (range == k->range) return true;
+    img::setTextPathRange(t, range);
+    session_->setLayerText(k->layer, t);
+    session_->commitText(tr("Placer le texte sur le tracé"));
+    update();
     return true;
 }
 
@@ -191,6 +216,7 @@ void CanvasWidget::textPathMove(QPointF pos)
     if (d.either && d.by != 0) {
         d.grab = d.by < 0 ? img::TextPathGrab::Start : img::TextPathGrab::End;
         d.either = false;
+        if (textPathHeld_) textPathHeld_->second = d.grab;
     }
     img::TextContent t = *session_->doc().layer(k.layer).text;
     img::TextPathRange range = img::movedTextPathRange(k.range, d.grab, d.by, img::textPathAnchor(t), length, k.track.closed());

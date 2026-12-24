@@ -2613,6 +2613,7 @@ void CanvasWidget::toolChanged()
     if (drag_ == Drag::Artboard) drag_ = Drag::None;
     shapeBoxCancel();
     textPathCancel();
+    if (tools_->tool != Tool::PathSelection && tools_->tool != Tool::DirectSelection) textPathHeld_.reset();
     lentPathCancel();
     if (tools_->tool != Tool::Pen && tools_->tool != Tool::CurvaturePen) endPath(); // changer d'outil finit le tracé en cours
     if (!ToolState::pathTool(tools_->tool) && session_->editedPath() != session_->activePath()) {
@@ -7969,7 +7970,7 @@ void CanvasWidget::paintTransform(QPainter& p)
 
 // Pendant un lasso polygonal ou un recadrage, Entrée et Échap (et les touches d'effacement pour le lasso)
 // vont au tracé et non aux menus.
-static QPoint arrowDelta(const QKeyEvent* e)
+QPoint CanvasWidget::arrowDelta(const QKeyEvent* e)
 {
     const int step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
     switch (e->key()) {
@@ -7981,7 +7982,7 @@ static QPoint arrowDelta(const QKeyEvent* e)
     }
 }
 
-static bool componentArrow(const QKeyEvent* e)
+bool CanvasWidget::componentArrow(const QKeyEvent* e)
 {
     return !(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !arrowDelta(e).isNull();
 }
@@ -8068,7 +8069,8 @@ bool CanvasWidget::event(QEvent* e)
     }
     if (e->type() == QEvent::ShortcutOverride && ToolState::pathTool(tools_->tool)) {
         const int key = static_cast<QKeyEvent*>(e)->key();
-        if (((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
+        if (textPathNudge(static_cast<QKeyEvent*>(e), false) ||
+            ((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
              componentArrow(static_cast<QKeyEvent*>(e))) ||
             ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(session_->toolPath()))) ||
             ((key == Qt::Key_Return || key == Qt::Key_Enter) && (static_cast<QKeyEvent*>(e)->modifiers() & Qt::ControlModifier) && session_->pathAt(session_->targetPath())) ||
@@ -8841,6 +8843,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         textPathCancel();
         return;
     }
+    if (textPathNudge(e, true)) return;
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Quick) { // le trait est abandonné (PhotoCraft)
         path_.clear();
         drag_ = Drag::None;
