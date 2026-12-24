@@ -88,14 +88,16 @@ PluginPreview::PluginPreview(Session* session, Process process) : PluginPreview(
 }
 
 PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin)
-    : plugin_(std::move(plugin)), bounds_(session->doc().bounds()), selection_(session->doc().selection()), keepAlpha_(session->filterKeepsAlpha())
+    : plugin_(std::move(plugin)), bounds_(session->doc().bounds()), selection_(session->smartFilterPending() ? img::Mask() : session->doc().selection()), keepAlpha_(session->filterKeepsAlpha())
 {
     setObjectName(QStringLiteral("pluginPreview"));
     setMouseTracking(true);
     setMinimumSize(420, 320);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAttribute(Qt::WA_OpaquePaintEvent);
-    const img::Plane* target = session->paintTarget();
+    // Sur un objet dynamique : ce que reçoit le filtre ; la sélection n'y est qu'un masque filtrant
+    const std::optional<img::Plane> input = session->filterInput();
+    const img::Plane* target = &*input;
     QImage full(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
     target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.bits(), full.bytesPerLine());
     if (plugin_) planes_ = session->filterPlanes();

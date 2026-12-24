@@ -213,6 +213,7 @@ bool MainWindow::refusesEmptyLayer(const QString& id)
 
 bool MainWindow::smartFilterAllowed(const QString& id) const
 {
+    if (id == QLatin1String(kPluginFilter)) return true;
     // Image › Réglages sur un objet dynamique : un filtre dynamique (PhotoCraft adjust_as_smart_filter), sauf Virage HDR et
     // Correspondance de la couleur
     static const QStringList adjustments{
@@ -333,6 +334,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     if (id == QLatin1String("filter.liquify")) return recordedLiquify(f.values);
     if (id == QLatin1String("filter.adaptiveWideAngle")) return recordedWideAngle(f.values);
     if (img::isWarpFilter(f)) return img::recordedWarpFilter(f);
+    if (f.command == kPluginFilter) return recordedPluginFilter(s, f.values);
     if (id == QLatin1String("filter.lensCorrection")) {
         if (auto fn = recordedLensCorrection(f.values)) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
         return {};
@@ -393,6 +395,7 @@ void MainWindow::resolveSmartFilters(Session* s)
             return installed->smartFilterCache_.value(cacheKey(f));
         });
     }
+    QStringList absent;
     for (int i = 0; i < s->doc().layerCount(); ++i) {
         const img::Layer& l = s->doc().layer(i);
         if (!l.smart || l.smart->filters.empty()) continue;
@@ -410,12 +413,24 @@ void MainWindow::resolveSmartFilters(Session* s)
             if (f.name.empty()) f.name = filterLabel(fromStd(f.command)).toStdString(); // lu dans un PSD
             if (f.fn || f.mockup || f.displacement) continue;
             const QString key = cacheKey(f);
-            if (!smartFilterCache_.contains(key)) smartFilterCache_.insert(key, rebuildSmartFilter(s, i, f));
+            if (!smartFilterCache_.contains(key)) {
+                auto fn = rebuildSmartFilter(s, i, f);
+                if (!fn && f.command == kPluginFilter) { // installé plus tard, il se retrouvera
+                    if (const QString name = fromStd(f.name); !absent.contains(name)) absent << name;
+                    continue;
+                }
+                smartFilterCache_.insert(key, std::move(fn));
+            }
             f.fn = smartFilterCache_.value(key);
         }
         // Les pixels lus dans le fichier sont déjà le rendu : seul le calcul est ajouté
         s->doc().layer(i).smart = std::move(sm);
     }
+    if (absent.isEmpty()) return;
+    const QString note = tr("Module externe absent, désactivé ou incompatible : %1. L'image enregistrée est montrée ; le filtre est ignoré dès que l'objet dynamique est recalculé.").arg(absent.join(QStringLiteral(", ")));
+    const QString already = statusBar()->currentMessage();
+    if (already.contains(note)) return;
+    statusBar()->showMessage(already.isEmpty() ? note : already + QLatin1Char(' ') + note, 15000);
 }
 
 void MainWindow::editSmartFilter(int layer, int index)
@@ -445,6 +460,14 @@ void MainWindow::editSmartFilter(int layer, int index)
         else c->beginPerspectiveWarp(index);
         return;
     }
+    if (f.command == kPluginFilter) {
+        if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
+        s->setEditingFilterMask(false);
+        s->setEditingMask(false);
+        const auto recorded = recordedPlugin(f.values);
+        if (recorded && s->smartFilterTarget()) runSmartPlugin(fromStd(recorded->id), index, recorded->params);
+        return;
+    }
     const bool chooseMap = img::psd::pendingDisplacement(f).has_value();
     auto linked = chooseMap ? std::nullopt : img::psd::pendingGallery(f);
     const QString id = chooseMap ? QStringLiteral("filter.distort.displace")
@@ -463,6 +486,54 @@ void MainWindow::editSmartFilter(int layer, int index)
     // La carte et ses réglages suffisent. L’ancien numéro d’onglet n’a plus de sens.
     if (linked) runSmartFilter(id, index, linked->fields);
     else runSmartFilter(id, index, (chooseMap || f.displacement) ? std::vector<std::string>{} : img::smartFilterValues(s->doc().layer(layer), index));
+}
+
+// Un module externe sur un objet dynamique : un filtre dynamique qui garde son identifiant et ses réglages (PhotoCraft). Une
+// extension d'Imagine qui crée un calque n'a pas de sens ici
+void MainWindow::runSmartPlugin(const QString& id, int replace, const std::optional<img::json::Value>& stored)
+{
+    Session* s = idleSession();
+    const auto plugin = img::plugin::registry::get(id.toStdString());
+    if (!plugin) {
+        QMessageBox::warning(this, tr("Modules externes"),
+                             fromStd(img::plugin::Error{img::plugin::Error::Kind::NotFound, id.toStdString()}.text()));
+        return;
+    }
+    if (!s || plugin->manifest().layerCopy) return;
+    const bool dialog = !plugin->manifest().params.empty();
+    if (!dialog && replace >= 0) return; // rien à modifier
+    QString name = pluginMenuName(*plugin);
+    if (name.endsWith(QStringLiteral("…"))) name.chop(1);
+    const int before = s->history().index();
+    if (replace >= 0) s->setLaterFilters(laterFilters(s, s->doc().active(), replace));
+    s->beginSmartFilter(QLatin1String(kPluginFilter), replace, name);
+    std::vector<std::string> values{pluginFilterValue(*plugin, img::json::Value::object())};
+    std::optional<LastFilter> done;
+    if (dialog) {
+        done = runPluginFilter(this, s, plugin, stored);
+        values = s->smartFilterValues();
+        if (done && pluginFailed(s, before, done->pluginError)) done.reset();
+    } else {
+        s->setSmartFilterValues(values);
+        auto error = std::make_shared<std::optional<img::plugin::Error>>();
+        LastFilter quick{pluginMenuName(*plugin), pluginFilterFn(plugin, img::json::Value::object(), QSize(s->doc().width(), s->doc().height()), error), error, false,
+                         plugin->manifest().overlap};
+        repeatingSmart_ = true; // les réglages sont déjà posés
+        applyQuickFilter(quick);
+        repeatingSmart_ = false;
+        if (s->history().index() != before) done = std::move(quick);
+    }
+    s->endSmartFilter();
+    if (done) rememberPlugin(std::move(*done), std::move(values));
+    updateActions();
+}
+
+void MainWindow::rememberPlugin(LastFilter done, std::vector<std::string> values)
+{
+    lastFilter_ = std::move(done);
+    lastFilterName_ = lastFilter_->name;
+    lastFilterCommand_ = QLatin1String(kPluginFilter);
+    lastFilterValues_ = std::move(values);
 }
 
 bool MainWindow::canEditLastFilter() const

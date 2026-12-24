@@ -15465,6 +15465,10 @@ Do you want to continue?</translation>
         <translation>Duplicate Channel</translation>
     </message>
     <message>
+        <source>Module externe absent, désactivé ou incompatible : %1. L&apos;image enregistrée est montrée ; le filtre est ignoré dès que l&apos;objet dynamique est recalculé.</source>
+        <translation>Plug-in missing, disabled or incompatible: %1. The saved image is shown; the filter is skipped as soon as the smart object is recalculated.</translation>
+    </message>
+    <message>
         <source>Ce filtre dynamique ne peut pas être modifié : le calque est masqué, vide ou verrouillé, ou plusieurs calques sont sélectionnés.</source>
         <translation>This smart filter cannot be edited: the layer is hidden, empty or locked, or several layers are selected.</translation>
     </message>

@@ -842,6 +842,8 @@ public:
     static QString pluginsFolder(); // dossier des modules externes d'Imagine (données de l'application)
     void loadPlugins(bool force = false);
     void runPlugin(const QString& id);
+    void runSmartPlugin(const QString& id, int replace = -1, const std::optional<img::json::Value>& stored = {});
+    void rememberPlugin(LastFilter done, std::vector<std::string> values); // pour Dernier filtre
     // Modules externes › Gérer les modules externes… › Installer… : vérifiés, copiés dans pluginsFolder(), chargés
     bool installPlugins(const QStringList& files);
     // Désinstaller : le fichier est retiré du dossier des modules externes d'Imagine (pas d'un dossier supplémentaire)

@@ -55854,6 +55854,172 @@ private slots:
         }
     }
 
+    // Modules externes sur un objet dynamique : WebAssembly et Filter Factory, réglages gardés (PhotoCraft « plugin.run »)
+    void smartPluginFilters()
+    {
+        QTemporaryDir dir, saves;
+        QVERIFY(dir.isValid() && saves.isValid());
+        const QString fixtures = QStringLiteral(IMAGINE_TEST_FIXTURES);
+        const auto install = [&](const char* name) { return QFile::copy(fixtures + QLatin1Char('/') + QLatin1String(name), dir.filePath(QLatin1String(name))); };
+        QVERIFY(install("invert.wasm") && install("posterize.wasm"));
+        {
+            ffbuild::Spec red;
+            red.category = "Bruit";
+            red.title = "Rouge plein";
+            red.popDialog = false;
+            red.formula = {"255", "g", "b", "a"};
+            const auto bytes = ffbuild::plugin(red);
+            QFile f(dir.filePath(QStringLiteral("rouge.8bf")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+        }
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsOn"), true);
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsFolder"), dir.path());
+        QSettings().remove(QStringLiteral("plugins/params"));
+        const auto restore = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("prefs/extraPluginsOn"));
+            QSettings().remove(QStringLiteral("prefs/extraPluginsFolder"));
+            QSettings().remove(QStringLiteral("plugins/params"));
+            img::plugin::registry::clear();
+        });
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QCOMPARE(img::plugin::registry::list().size(), size_t(3));
+        CanvasWidget* canvas = w.newDocument(40, 30, false);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 30}, {60, 120, 200, 255});
+        s->pixelsChanged(QRect(0, 0, 40, 30));
+        s->commit(QStringLiteral("Remplir"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const auto filters = [&]() -> const std::vector<img::SmartFilter>& { return s->doc().layer(0).smart->filters; };
+        const auto pixel = [&] { return s->render().pixelColor(5, 5); };
+        const auto item = [&](const char* id) {
+            for (QMenu* m : w.findChildren<QMenu*>())
+                if (m->title() == QStringLiteral("Filtre")) emit m->aboutToShow();
+            return w.findChild<QAction*>(QStringLiteral("plugin:") + QLatin1String(id));
+        };
+        const auto inDialog = [&](const std::function<void(QDialog*)>& act, bool ok, const std::function<void()>& run) {
+            bool seen = false;
+            QTimer timer;
+            QObject::connect(&timer, &QTimer::timeout, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                timer.stop();
+                const auto close = qScopeGuard([&] { ok ? d->accept() : d->reject(); });
+                act(d);
+                seen = true;
+            });
+            timer.start(10);
+            run();
+            return seen;
+        };
+        std::string invert, posterize, red;
+        for (const auto& p : img::plugin::registry::list()) {
+            const QString file = QFileInfo(QString::fromStdString(p->source())).fileName();
+            (file == QStringLiteral("invert.wasm") ? invert : file == QStringLiteral("posterize.wasm") ? posterize : red) = p->id();
+        }
+        // Sans réglage : ajouté tout de suite
+        QAction* inverted = item(invert.c_str());
+        QVERIFY(inverted && inverted->isEnabled());
+        inverted->trigger();
+        QCOMPARE(filters().size(), size_t(1));
+        QCOMPARE(filters()[0].command, std::string("plugin.run"));
+        QCOMPARE(label(), QStringLiteral("Invert (WebAssembly)"));
+        QCOMPARE(pixel(), QColor(195, 135, 55));
+        s->undo();
+        QCOMPARE(pixel(), QColor(60, 120, 200));
+        s->redo();
+        QCOMPARE(pixel(), QColor(195, 135, 55));
+        // Filter Factory, au-dessus
+        QAction* full = item(red.c_str());
+        QVERIFY(full && full->isEnabled());
+        full->trigger();
+        QCOMPARE(filters().size(), size_t(2));
+        QCOMPARE(pixel(), QColor(255, 135, 55));
+        s->undo();
+        s->undo();
+        QVERIFY(filters().empty());
+        // Avec réglages : l'aperçu montre l'entrée du filtre ; Annuler ne laisse rien
+        QAction* levels = item(posterize.c_str());
+        QVERIFY(levels && levels->isEnabled());
+        const int states = s->history().index();
+        const auto set = [](double v) { return [v](QDialog* d) { d->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_niveaux"))->setValue(v); }; };
+        QVERIFY(inDialog(set(2), false, [&] { levels->trigger(); }));
+        QVERIFY(filters().empty() && s->history().index() == states);
+        QVERIFY(inDialog([&](QDialog* d) {
+            set(2)(d);
+            auto* view = d->findChild<PluginPreview*>();
+            QVERIFY(view);
+            QTRY_VERIFY(view->settled() && view->resultAt({5, 5}) == QColor(0, 0, 255));
+        }, true, [&] { levels->trigger(); }));
+        QCOMPARE(filters().size(), size_t(1));
+        QCOMPARE(filters()[0].name, std::string("Postérisation (WebAssembly)"));
+        QCOMPARE(pixel(), QColor(0, 0, 255));
+        const auto kept = filters()[0].values;
+        QVERIFY(kept.at(0).find(posterize) != std::string::npos && kept.at(0).find("intensite") != std::string::npos); // tous les réglages
+        // Dernier filtre l'ajoute une deuxième fois
+        QVERIFY(cmd("filter.lastFilter")->isEnabled());
+        cmd("filter.lastFilter")->trigger();
+        QCOMPARE(filters().size(), size_t(2));
+        QCOMPARE(filters()[1].values, kept);
+        s->undo();
+        // Rouvert avec ses réglages, puis modifié
+        QSettings().remove(QStringLiteral("plugins/params"));
+        QVERIFY(inDialog([](QDialog* d) {
+            QCOMPARE(d->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_niveaux"))->value(), 2.0);
+            d->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_niveaux"))->setValue(3);
+        }, true, [&] { w.editSmartFilter(0, 0); }));
+        QCOMPARE(filters().size(), size_t(1));
+        QVERIFY(filters()[0].values != kept);
+        QVERIFY(pixel() != QColor(0, 0, 255));
+        s->undo();
+        QCOMPARE(filters()[0].values, kept);
+        QCOMPARE(pixel(), QColor(0, 0, 255));
+
+        const QString saved = saves.filePath(QStringLiteral("module.imagine"));
+        QVERIFY(w.writeFile(canvas, saved));
+        // PSD : pas de place pour lui, et c'est dit
+        std::vector<std::string> notes;
+        std::string psdError;
+        QVERIFY(!img::writePsd(s->doc(), psdError, &notes).empty());
+        QVERIFY(std::any_of(notes.begin(), notes.end(), [](const std::string& n) { return n.find("filtre dynamique") != std::string::npos; }));
+        // Module présent : recalculé à l'identique
+        QVERIFY(w.openFile(saved));
+        Session* again = w.currentSession();
+        QVERIFY(again != s && again->doc().layer(0).smart->filters.at(0).fn);
+        QCOMPARE(again->render().pixelColor(5, 5), QColor(0, 0, 255));
+        again->markSaved(saved);
+        cmd("file.close")->trigger();
+        // Module absent : le résultat reste, le message nomme le filtre, ses réglages sont gardés
+        QVERIFY(QFile::remove(dir.filePath(QStringLiteral("posterize.wasm"))));
+        w.loadPlugins(true);
+        QVERIFY(w.openFile(saved));
+        again = w.currentSession();
+        const auto lone = [&]() -> const img::SmartFilter& { return again->doc().layer(0).smart->filters.at(0); };
+        QVERIFY(again != s && !lone().fn);
+        QCOMPARE(lone().values, kept);
+        QCOMPARE(again->render().pixelColor(5, 5), QColor(0, 0, 255));
+        QVERIFY2(w.statusBar()->currentMessage().contains(QStringLiteral("Module externe absent")) && w.statusBar()->currentMessage().contains(QStringLiteral("Postérisation")),
+                 qPrintable(w.statusBar()->currentMessage()));
+        const QString copy = saves.filePath(QStringLiteral("copie.imagine"));
+        QVERIFY(w.writeFile(w.currentCanvas(), copy));
+        // Réinstallé : le filtre se retrouve sans rouvrir le fichier
+        QVERIFY(install("posterize.wasm"));
+        w.loadPlugins(true);
+        QVERIFY(lone().fn);
+        again->setActiveLayer(0);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(again->render().pixelColor(5, 5), QColor(60, 120, 200));
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(again->render().pixelColor(5, 5), QColor(0, 0, 255));
+        QVERIFY(w.openFile(copy));
+        QCOMPARE(w.currentSession()->doc().layer(0).smart->filters.at(0).values, kept);
+    }
+
     // Impression : les tons directs dans un fichier PDF, et ce que la boîte dit de l'imprimante
     void printSpotPlates()
     {
@@ -55868,11 +56034,13 @@ private slots:
         s->replaceColors(doc, QStringLiteral("Test"));
         PrintOptions o;
         o.printer = QString::fromLatin1(kPdfPrinter);
+        int printed = 0;
         const auto print = [&](const PrintOptions& options) {
             const QString path = dir.filePath(QStringLiteral("page.pdf"));
             QFile::remove(path);
             QString error;
             if (!printDocument(&w, s, options, path, &error)) qWarning("%s", qPrintable(error));
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) QFile::copy(path, shots + QStringLiteral("/impression-%1.pdf").arg(++printed));
             QFile f(path);
             return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
         };

@@ -1020,6 +1020,7 @@ public:
     std::optional<std::vector<std::string>> editedFilterValues() const;
     void beginSmartFilter(const QString& command, int replace = -1, const QString& name = {});
     void setSmartFilterValues(const std::vector<std::string>& values) { smartValues_ = values; }
+    const std::vector<std::string>& smartFilterValues() const { return smartValues_; }
     void endSmartFilter() { smartCommand_.clear(); smartReplace_ = -1; smartLater_.reset(); }
     // Les calculs partiels des filtres visibles qui suivent celui qu'on modifie, dans l'ordre ; vide : l'un d'eux n'en a pas
     void setLaterFilters(std::optional<std::vector<PartialFilter>> later) { smartLater_ = std::move(later); }
@@ -1658,10 +1659,10 @@ private:
         QRect rect;
         QRect box;             // le cadre de la boîte quand l'image, sans les filtres dynamiques, a le sien ; vide : rect
         bool bare = false;     // source est l'objet dynamique sans ses filtres
-        std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
         QString smartCommand;  // déformation d'un objet dynamique en filtre : sa commande, celui qu'on modifie, ses réglages
         int smartReplace = -1;
         std::vector<std::string> smartOpened;
+        std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
         std::vector<img::Layer> originals;   // ces calques avant la transformation
         // Ceux que selection limite (vide : aucun) : la partie qui bouge, le calque sans elle, et le cadre de la partie
         struct Part {
@@ -1690,8 +1691,8 @@ private:
     // Une partie choisie de l'arrière-plan part sur la couleur d'arrière-plan et le laisse arrière-plan ; entier, il devient
     // un calque ordinaire (PhotoCraft #28099)
     bool staysBackground(const img::Layer& l, const Floating& f) const { return l.background && f.hole && !f.selection.empty(); }
-    void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void endSmartWarp(Floating f, std::string value);
+    void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
     bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare);
     // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,

@@ -11453,6 +11453,8 @@ void MainWindow::loadPlugins(bool force)
     pluginFolders_ = key;
     img::plugin::registry::clear();
     disabledPlugins_.clear();
+    // Un module retiré ou remplacé ne sert plus aux fichiers ouverts ensuite
+    smartFilterCache_.removeIf([](const auto& it) { return it.key().startsWith(QLatin1String(kPluginFilter)); });
     QStringList failures;
     for (const QString& dir : folders) {
         if (!QFileInfo(dir).isDir()) continue;
@@ -11467,6 +11469,9 @@ void MainWindow::loadPlugins(bool force)
         }
     if (!failures.isEmpty()) statusBar()->showMessage(tr("Modules externes non chargés : %1").arg(failures.join(QStringLiteral(" ; "))), 15000);
     fillPluginMenu();
+    // Les filtres dynamiques qui attendaient leur module
+    if (area_)
+        for (CanvasWidget* c : findChildren<CanvasWidget*>()) resolveSmartFilters(c->session());
 }
 
 void MainWindow::updateGalleryMenus()
@@ -11582,7 +11587,7 @@ void MainWindow::fillPluginMenu()
             tip += (tip.isEmpty() ? QString() : QStringLiteral("\n")) + QString::fromStdString(p->manifest().author);
         a->setToolTip(tip);
         a->setProperty("layerCopy", p->manifest().layerCopy);
-        a->setEnabled(s && s->canAdjust(p->manifest().layerCopy));
+        a->setEnabled(s && (s->canAdjust(p->manifest().layerCopy) || (!p->manifest().layerCopy && s->smartFilterTarget())));
         const QString id = QString::fromStdString(p->id());
         connect(a, &QAction::triggered, this, [this, id] { runPlugin(id); });
         if (menu == pluginMenu_) menu->insertAction(before, a);
@@ -11764,18 +11769,26 @@ void MainWindow::runPlugin(const QString& id)
         return;
     }
     Session* s = idleSession();
+    if (s && s->smartFilterTarget() && !plugin->manifest().layerCopy) {
+        runSmartPlugin(id);
+        return;
+    }
     if (!s || !s->canAdjust(plugin->manifest().layerCopy)) return;
+    const auto values = [&](const img::json::Value& params) { return std::vector<std::string>{pluginFilterValue(*plugin, params)}; };
     if (plugin->manifest().params.empty()) { // sans réglage : appliqué tout de suite
+        const int was = s->history().index();
         const QSize canvas(s->doc().width(), s->doc().height());
         auto error = std::make_shared<std::optional<img::plugin::Error>>();
         quickFilter(pluginMenuName(*plugin), pluginFilterFn(plugin, img::json::Value::object(), canvas, error), error, plugin->manifest().layerCopy,
                     plugin->manifest().overlap);
+        if (s->history().index() != was && lastFilter_ && !plugin->manifest().layerCopy) rememberPlugin(*lastFilter_, values(img::json::Value::object()));
         return;
     }
     const int before = s->history().index();
     auto done = runPluginFilter(this, s, plugin);
     if (!done || pluginFailed(s, before, done->pluginError)) return;
-    lastFilter_ = std::move(done);
+    if (plugin->manifest().layerCopy) lastFilter_ = std::move(done);
+    else rememberPlugin(std::move(*done), values(pluginRememberedParams(*plugin)));
     updateActions();
 }
 
@@ -14588,7 +14601,10 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
         s && lastFilter_ &&
         (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
-    for (QAction* a : pluginActions_) a->setEnabled(s && s->canAdjust(a->property("layerCopy").toBool()));
+    for (QAction* a : pluginActions_) {
+        const bool copy = a->property("layerCopy").toBool();
+        a->setEnabled(s && (s->canAdjust(copy) || (!copy && smartTarget)));
+    }
     {
         const img::Layer* active = s ? s->doc().activeLayer() : nullptr;
         bool anyFill = false;

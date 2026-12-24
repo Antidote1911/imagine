@@ -95,7 +95,18 @@ QString pluginMenuName(const img::plugin::Plugin& plugin);
 // Valeurs retenues des réglages du module (comme les filtres de Photoshop)
 img::json::Value pluginRememberedParams(const img::plugin::Plugin& plugin);
 // Boîte générée d'après le manifeste, avec son aperçu (PluginPreview) ; à OK, rend le filtre appliqué
-std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin);
+std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin,
+                                          const std::optional<img::json::Value>& stored = {}); // stored : ceux d'un filtre dynamique
+// Un module externe en filtre dynamique (PhotoCraft « plugin.run ») : son identifiant et ses réglages, tous résolus
+inline constexpr const char* kPluginFilter = "plugin.run";
+struct RecordedPlugin {
+    std::string id;
+    img::json::Value params;
+};
+std::string pluginFilterValue(const img::plugin::Plugin& plugin, const img::json::Value& params);
+std::optional<RecordedPlugin> recordedPlugin(const std::vector<std::string>& values);
+// Son calcul ; vide : le module n'est pas installé, ou ses réglages sont abîmés
+Session::Filter recordedPluginFilter(Session* session, const std::vector<std::string>& values);
 
 // Boîtes de dialogue ; à OK, rendent le filtre appliqué (pour « Dernier filtre »)
 std::optional<LastFilter> runGaussianBlur(QWidget* parent, Session* session);

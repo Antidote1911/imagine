@@ -2778,6 +2778,33 @@ Session::Filter makePluginFilter(Session* session, FilterFn fn, std::shared_ptr<
     };
 }
 
+std::string pluginFilterValue(const img::plugin::Plugin& plugin, const img::json::Value& params)
+{
+    img::json::Value v = img::json::Value::object();
+    v.set("id", plugin.id());
+    v.set("params", plugin.manifest().resolve(params, nullptr).value_or(params));
+    return "l:" + v.dump();
+}
+
+std::optional<RecordedPlugin> recordedPlugin(const std::vector<std::string>& values)
+{
+    if (values.empty() || !values.front().starts_with("l:")) return {};
+    const auto v = img::json::parse(std::string_view(values.front()).substr(2));
+    const auto* id = v ? v->find("id") : nullptr;
+    const auto* params = v ? v->find("params") : nullptr;
+    if (!id || !id->isString() || !params || !params->isObject()) return {};
+    return RecordedPlugin{id->toString(), *params};
+}
+
+Session::Filter recordedPluginFilter(Session* session, const std::vector<std::string>& values)
+{
+    const auto r = recordedPlugin(values);
+    const auto plugin = r ? img::plugin::registry::get(r->id) : nullptr;
+    if (!plugin || plugin->manifest().layerCopy || !plugin->manifest().resolve(r->params, nullptr)) return {};
+    auto error = std::make_shared<std::optional<img::plugin::Error>>(); // un échec laisse l'image telle que reçue
+    return makePluginFilter(session, pluginFilterFn(plugin, r->params, QSize(session->doc().width(), session->doc().height()), error), error, false, plugin->manifest().overlap);
+}
+
 QString pluginMenuName(const img::plugin::Plugin& plugin)
 {
     QString name = QString::fromStdString(plugin.manifest().name);
@@ -2830,13 +2857,15 @@ QHBoxLayout* previewBar(PluginPreview* view)
 }
 } // namespace
 
-std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin)
+std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin, const std::optional<img::json::Value>& stored)
 {
     const img::plugin::Manifest& m = plugin->manifest();
     QString title = pluginMenuName(*plugin);
     if (title.endsWith(QStringLiteral("…"))) title.chop(1);
     AdjustDialog dlg(parent, session, title);
-    const img::json::Value start = *m.resolve(pluginRememberedParams(*plugin), nullptr);
+    // Ceux d'un filtre dynamique, s'ils conviennent encore au module installé
+    auto kept = stored ? m.resolve(*stored, nullptr) : std::nullopt;
+    const img::json::Value start = kept ? std::move(*kept) : *m.resolve(pluginRememberedParams(*plugin), nullptr);
     // Ces commandes ne modifient pas l'ordre des valeurs que les actions enregistrent.
     QComboBox* presets = nullptr;
     if (!m.presets.empty()) {
@@ -2976,6 +3005,7 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     if (!dlg.run(name)) return std::nullopt;
     const img::json::Value params = current();
     QSettings().setValue(QStringLiteral("plugins/params/") + QString::fromStdString(plugin->id()), QString::fromStdString(params.dump()));
+    if (session->smartFilterPending()) session->setSmartFilterValues({pluginFilterValue(*plugin, params)});
     LastFilter done{name, pluginFilterFn(plugin, params, canvas, error), error, m.layerCopy, m.overlap};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     session->applyFilterNow(makePluginFilter(session, done.fn, error, m.layerCopy, m.overlap), name, m.layerCopy);
