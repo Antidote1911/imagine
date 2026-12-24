@@ -648,7 +648,6 @@ Curve…	Кривая…
 Custom	Свой
 Custom Pattern	Свой узор
 Custom Pattern:	Свой узор:
-Custom Pixel Aspect Ratio	Своё пиксельное соотношение
 Custom Pixel Aspect Ratio…	Своё пиксельное соотношение…
 Custom Shape Tool	Произвольная фигура
 Custom Shapes	Свои фигуры
@@ -1716,6 +1715,7 @@ New Workspace…	Новая рабочая среда…
 New selection	Новое выделение
 New…	Создать…
 Next	Далее
+Next Document	Следующий документ
 Next Note	Следующая заметка
 No	Нет
 No Character Style	Нет стиля символов
@@ -1967,6 +1967,7 @@ Pressure:	Нажим:
 Preview	Просмотр
 Preview on Canvas When Reordering Layers	Предпросмотр на холсте при изменении порядка слоёв
 Preview size	Preview size
+Previous Document	Предыдущий документ
 Previous Note	Предыдущая заметка
 Print	Печать
 Print One Copy	Печать одной копии

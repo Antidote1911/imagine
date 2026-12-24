@@ -623,7 +623,6 @@ Curve…	Curve…
 Custom	Aangepast
 Custom Pattern	Aangepast patroon
 Custom Pattern:	Aangepast patroon:
-Custom Pixel Aspect Ratio	Aangepaste pixelverhouding
 Custom Pixel Aspect Ratio…	Aangepaste pixelverhouding…
 Custom Shape Tool	Gereedschap Aangepaste vorm
 Custom Shapes	Aangepaste vormen
@@ -1668,6 +1667,7 @@ New Workspace…	Nieuwe werkruimte…
 New selection	Nieuwe selectie
 New…	Nieuw…
 Next	Volgende
+Next Document	Volgend document
 Next Note	Volgende notitie
 No	Nee
 No Character Style	Geen tekenstijl
@@ -1917,6 +1917,7 @@ Pressure:	Druk:
 Preview	Voorvertoning
 Preview on Canvas When Reordering Layers	Voorvertoning op canvas bij herschikken van lagen
 Preview size	Preview size
+Previous Document	Vorig document
 Previous Note	Vorige notitie
 Print	Afdrukken
 Print One Copy	Eén exemplaar afdrukken

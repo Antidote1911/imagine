@@ -644,7 +644,6 @@ Curve…	Käyrä…
 Custom	Mukautettu
 Custom Pattern	Mukautettu kuvio
 Custom Pattern:	Mukautettu kuvio:
-Custom Pixel Aspect Ratio	Mukautettu pikselien kuvasuhde
 Custom Pixel Aspect Ratio…	Mukautettu pikselin kuvasuhde…
 Custom Shape Tool	Mukautetun muodon työkalu
 Custom Shapes	Mukautetut muodot
@@ -1700,6 +1699,7 @@ New Workspace…	Uusi työtila…
 New selection	Uusi valinta
 New…	Uusi…
 Next	Seuraava
+Next Document	Seuraava asiakirja
 Next Note	Seuraava muistiinpano
 No	Ei
 No Character Style	Ei merkkityyliä
@@ -1952,6 +1952,7 @@ Pressure:	Paine:
 Preview	Esikatselu
 Preview on Canvas When Reordering Layers	Esikatsele kankaalla tasojen järjestystä muutettaessa
 Preview size	Esikatselun koko
+Previous Document	Edellinen asiakirja
 Previous Note	Edellinen muistiinpano
 Print	Tulosta
 Print One Copy	Tulosta yksi kopio

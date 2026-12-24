@@ -627,7 +627,6 @@ Curve…	เส้นโค้ง…
 Custom	กำหนดเอง
 Custom Pattern	รูปแบบที่กำหนดเอง
 Custom Pattern:	รูปแบบที่กำหนดเอง:
-Custom Pixel Aspect Ratio	อัตราส่วนพิกเซลแบบกำหนดเอง
 Custom Pixel Aspect Ratio…	อัตราส่วนพิกเซลแบบกำหนดเอง…
 Custom Shape Tool	เครื่องมือรูปร่างแบบกำหนดเอง
 Custom Shapes	รูปร่างที่กำหนดเอง
@@ -1649,6 +1648,7 @@ New Workspace…	พื้นที่ทำงานใหม่…
 New selection	การคัดเลือกใหม่
 New…	ใหม่…
 Next	ถัดไป
+Next Document	เอกสารถัดไป
 Next Note	หมายเหตุถัดไป
 No	ไม่
 No Character Style	ไม่มีสไตล์ตัวละคร
@@ -1887,6 +1887,7 @@ Pressure:	ความกดดัน:
 Preview	ดูตัวอย่าง
 Preview on Canvas When Reordering Layers	ดูตัวอย่างบนผืนผ้าใบเมื่อเรียงลำดับเลเยอร์ใหม่
 Preview size	ขนาดตัวอย่าง
+Previous Document	เอกสารก่อนหน้า
 Previous Note	บันทึกก่อนหน้า
 Print	พิมพ์
 Print One Copy	พิมพ์หนึ่งสำเนา

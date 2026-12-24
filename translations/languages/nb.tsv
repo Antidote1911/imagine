@@ -647,7 +647,6 @@ Curve…	Kurve…
 Custom	Egendefinert
 Custom Pattern	Egendefinert mønster
 Custom Pattern:	Egendefinert mønster:
-Custom Pixel Aspect Ratio	Egendefinert pikselforhold
 Custom Pixel Aspect Ratio…	Egendefinert pikselforhold…
 Custom Shape Tool	Verktøy for egendefinert form
 Custom Shapes	Egendefinerte former
@@ -1711,6 +1710,7 @@ New Workspace…	Nytt arbeidsområde…
 New selection	Nytt utvalg
 New…	Ny…
 Next	Neste
+Next Document	Neste dokument
 Next Note	Neste notat
 No	Nei
 No Character Style	Ingen tegnstil
@@ -1963,6 +1963,7 @@ Pressure:	Trykk:
 Preview	Forhåndsvisning
 Preview on Canvas When Reordering Layers	Forhåndsvis på lerretet når lag omorganiseres
 Preview size	Forhåndsvisningsstørrelse
+Previous Document	Forrige dokument
 Previous Note	Forrige notat
 Print	Skriv ut
 Print One Copy	Skriv ut ett eksemplar

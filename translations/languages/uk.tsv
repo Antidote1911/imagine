@@ -631,7 +631,6 @@ Curve…	Крива…
 Custom	Довільний
 Custom Pattern	Довільний візерунок
 Custom Pattern:	Довільний візерунок:
-Custom Pixel Aspect Ratio	Довільне співвідношення сторін пікселя
 Custom Pixel Aspect Ratio…	Довільне співвідношення сторін пікселя…
 Custom Shape Tool	Інструмент «Довільна фігура»
 Custom Shapes	Довільні фігури
@@ -1675,6 +1674,7 @@ New Workspace…	Новий робочий простір…
 New selection	Нове виділення
 New…	Створити…
 Next	Далі
+Next Document	Наступний документ
 Next Note	Наступна нотатка
 No	Ні
 No Character Style	Без стилю символів
@@ -1923,6 +1923,7 @@ Pressure:	Натиск:
 Preview	Попередній перегляд
 Preview on Canvas When Reordering Layers	Попередній перегляд на полотні під час зміни порядку шарів
 Preview size	Preview size
+Previous Document	Попередній документ
 Previous Note	Попередня нотатка
 Print	Друк
 Print One Copy	Надрукувати одну копію

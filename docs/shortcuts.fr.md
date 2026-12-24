@@ -56,6 +56,8 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Espace ou bouton du milieu | déplacer la vue |
 | Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
 | Ctrl + Espace, Alt + Espace (clic ou glisser) | zoom avant, zoom arrière, quel que soit l'outil |
+| Ctrl, Alt avec l'outil Main (clic ou glisser) | zoom avant, zoom arrière |
+| Ctrl + Tab, Ctrl + Maj + Tab | document suivant, précédent, dans l'ordre d'ouverture |
 | Ctrl + glisser dans la vignette de Navigation | afficher la zone tracée au relâchement, Échap pour annuler |
 | Ctrl + clic dans la vignette de Navigation | agrandir d’un cran et centrer la vue sur le point choisi |
 | Glisser sur le graphique de l’Histogramme | conserver une plage de niveaux, clic ou Échap pour l’effacer |

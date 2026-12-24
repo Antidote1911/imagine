@@ -646,7 +646,6 @@ Curve…	Kriva…
 Custom	Prilagođeno
 Custom Pattern	Prilagođena šara
 Custom Pattern:	Prilagođeni uzorak:
-Custom Pixel Aspect Ratio	Prilagođeni omjer stranica piksela
 Custom Pixel Aspect Ratio…	Prilagođeni omjer stranica piksela…
 Custom Shape Tool	Alat za prilagođeni oblik
 Custom Shapes	Prilagođeni oblici
@@ -1706,6 +1705,7 @@ New Workspace…	Novi radni prostor…
 New selection	Novi odabir
 New…	Novo…
 Next	Sljedeće
+Next Document	Sljedeći dokument
 Next Note	Sljedeća bilješka
 No	Ne
 No Character Style	Bez stila znakova
@@ -1955,6 +1955,7 @@ Pressure:	Pritisak:
 Preview	Pregled
 Preview on Canvas When Reordering Layers	Pregled na platnu pri promjeni redoslijeda slojeva
 Preview size	Veličina pregleda
+Previous Document	Prethodni dokument
 Previous Note	Prethodna bilješka
 Print	Štampaj
 Print One Copy	Štampaj jednu kopiju

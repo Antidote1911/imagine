@@ -236,6 +236,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   désactiver **Affichage › Correction du format des pixels** pour afficher des pixels
   carrés sans modifier le rapport enregistré ni rééchantillonner l’image.
 - Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
+- Un format de pixels personnalisé peut être enregistré sans nom.
 - Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
@@ -641,6 +642,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   tracé sur un calque, il en fait son image découpée par la forme ; glisser dans un cadre déplace son image ;
   Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre (un texte donne un cadre à la forme de ses lettres)
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
+- Un double-clic sur une tranche automatique ouvre ses options. Elle devient une tranche utilisateur si vous en changez une.
 - Avec l’outil Image, saisissez le bord du cadre pour le déplacer et tirez une de ses huit poignées pour
   le redimensionner. **Maj** sur un coin garde les proportions et **Alt** fixe le centre. L’image reste en place.
 - Faites glisser l’intérieur pour déplacer l’image. Double-cliquez pour passer de **Image** à **Les deux**
@@ -684,6 +686,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   soustraire, intersection ; contour progressif ; tout sélectionner, désélectionner, resélectionner, intervertir ;
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
   pinceau et la gomme respectent la sélection
+- Sélection › Modifier › Contracter garde la pente d'un contour progressif.
 - Lasso polygonal : un clic à 3 px du premier point le ferme. Ctrl + clic ferme le tracé avec le point cliqué. Avec un seul sommet, il annule et désélectionne.
 - Lasso et Lasso polygonal : Alt passe de la main levée aux segments droits, et inversement. Espace déplace le tracé en
   cours ; un clic droit ou Retour arrière retire le dernier point.

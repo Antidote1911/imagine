@@ -636,7 +636,6 @@ Curve…	Əyri…
 Custom	Fərdi
 Custom Pattern	Fərdi Nümunə
 Custom Pattern:	Fərdi Nümunə:
-Custom Pixel Aspect Ratio	Fərdi Piksel Aspekt Nisbəti
 Custom Pixel Aspect Ratio…	Fərdi Piksel Aspekt Nisbəti…
 Custom Shape Tool	Fərdi fiqur aləti
 Custom Shapes	Fərdi Formalar
@@ -1671,6 +1670,7 @@ New Workspace…	Yeni İş Sahəsi…
 New selection	Yeni seçim
 New…	Yeni…
 Next	Sonrakı
+Next Document	Növbəti Sənəd
 Next Note	Növbəti qeyd
 No	Xeyr
 No Character Style	Xarakter tərzi yoxdur
@@ -1912,6 +1912,7 @@ Pressure:	Təzyiq:
 Preview	Önizləmə
 Preview on Canvas When Reordering Layers	Qatları yenidən sıralayarkən kətan üzərində önizləmə
 Preview size	Önizləmə ölçüsü
+Previous Document	Əvvəlki Sənəd
 Previous Note	Əvvəlki qeyd
 Print	Çap et
 Print One Copy	Bir nüsxə çap et

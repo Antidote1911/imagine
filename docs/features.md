@@ -211,6 +211,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   keep the custom preset name. Turn off **View › Pixel Aspect Ratio Correction**
   to display square pixels without changing the saved ratio or resampling the image.
 - View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
+- A custom pixel aspect ratio can be saved without a name.
 - View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
@@ -581,6 +582,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image; Layer ›
   New › Frame from Layers… and Convert to Frame (a text layer gives a frame shaped like its letters)
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
+- Double-clicking an auto slice opens its options. It becomes a user slice if you change one.
 - With the Frame tool, drag the border to move the frame or one of its eight handles to resize it.
   Hold **Shift** on a corner to keep the aspect ratio or **Alt** to keep the center fixed. The image stays in place.
 - Drag inside the frame to move its image. Double-click to switch between **Image** and **Both**.
@@ -621,6 +623,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso, magic wand; add, subtract,
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
+- Select › Modify › Contract keeps the slope of a feathered edge.
 - Polygonal Lasso: a click within 3 px of the first point closes the outline. Ctrl + click closes the outline with the clicked point. With a single vertex, it cancels and deselects.
 - Lasso and Polygonal Lasso: hold Alt to switch between freehand and straight segments. Space moves the outline while
   drawing; right-click or Backspace removes the last point.

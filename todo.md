@@ -7,7 +7,7 @@ Imagine porte PhotoCraft 0.24.6 en C++ 20 et Qt 6. PhotoCraft reste la référen
 réglages, les calculs et l’organisation de l’interface. Voir le [guide de contribution](CONTRIBUTING.md)
 et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
-- Avancement : menus 712/720, outils 72/72.
+- Avancement : menus 713/721, outils 72/72.
 - Les sections 0 et 1 détaillent les écarts de l’interface et du moteur. Les sections 2 et 3
   conservent le catalogue complet, avec `[x]` pour les fonctions disponibles et `[ ]` pour celles à faire.
 - Les sections 4 à 7 couvrent les formats, les autres chantiers et les écarts avec PhotoCraft.
@@ -1562,6 +1562,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Fractionner la déformation verticalement
 - [x] Fractionner la déformation transversalement
 - [x] Supprimer le fractionnement de déformation
+- [x] Afficher/masquer les repères
 - [x] Rotation 180°
 - [x] Rotation 90° horaire
 - [x] Rotation 90° antihoraire
@@ -6828,6 +6829,19 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Déformation : « Réinitialiser l'outil » ne touche pas aux options des repères ; choisir Cylindre après avoir déplacé un autre
       style aux flèches perd ce déplacement.
 - [ ] Dupliquer la couche vers un nouveau document (#29523) : destination absente d'Imagine.
+- [x] Changements de PhotoCraft de `f1707fe6d3` à `ebc0248071`, outils et affichage, série 238 :
+      - Contracter en octogone, bords adoucis gardés (#26969) ; aires qui se touchent par un coin : tracés séparés (#29322) ;
+      - Forme d'historique artistique : départ près du blanc (#28459) ; Plume calligraphique en deux couleurs (#28809) ;
+      - Antipoussière : pistes des curseurs ; en ligne de commande, valeurs hors plage ramenées au bord, Extrusion aussi
+        (#29536, #29584, #29820) ;
+      - Contour du tracé au Crayon à plein flux (#27179) ; Imagine garde des pixels francs aussi sur les tracés courbes ;
+      - Fond du tracé, Options de tranche, menu du tracé d'une forme (#29250, #29408, #27724) ;
+      - Ctrl+Tab dans l'ordre d'ouverture (#27775), tiret des cibles de Magnétisme (#23447), format des pixels personnalisé
+        (#27905), Supprimer l'espace de travail (#28125) ;
+      - Main et Zoom momentanés avec plusieurs documents, Ctrl et Alt avec la Main (#27038, #28534).
+- [ ] Repères commentés centrés sur le bord avec OpenGL (#25436) : portés, à voir sur un écran.
+- [ ] Gris des panneaux éclaircis dans PhotoCraft (`craft-libs` #11020) : à comparer avec le thème d'Imagine.
+- [x] Retour haptique de certaines souris (#25897) : écarté, Qt n'a pas d'équivalent.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
 - [x] Changements de PhotoCraft de `e6f1498314` à `f304dd26bf`, séries 183 et 184.

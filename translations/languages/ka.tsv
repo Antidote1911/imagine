@@ -632,7 +632,6 @@ Curve…	მრუდი…
 Custom	მორგებული
 Custom Pattern	მორგებული პატერნი
 Custom Pattern:	მორგებული პატერნი:
-Custom Pixel Aspect Ratio	პიქსელის საკუთარი თანაფარდობა
 Custom Pixel Aspect Ratio…	პიქსელის გვერდების მომხმარებლის თანაფარდობა…
 Custom Shape Tool	მორგებული ფიგურის ხელსაწყო
 Custom Shapes	მორგებული ფიგურები
@@ -1671,6 +1670,7 @@ New Workspace…	ახალი სამუშაო სივრცე…
 New selection	ახალი მონიშვნა
 New…	ახალი…
 Next	შემდეგი
+Next Document	შემდეგი დოკუმენტი
 Next Note	შემდეგი შენიშვნა
 No	არა
 No Character Style	სიმბოლოს სტილის გარეშე
@@ -1919,6 +1919,7 @@ Pressure:	დაწოლა:
 Preview	წინასწარი ნახვა
 Preview on Canvas When Reordering Layers	შრეების გადალაგებისას ტილოზე წინასწარი ნახვა
 Preview size	გადახედვის ზომა
+Previous Document	წინა დოკუმენტი
 Previous Note	წინა შენიშვნა
 Print	დაბეჭდვა
 Print One Copy	ერთი ასლის დაბეჭდვა

@@ -627,7 +627,6 @@ Curve…	Curbă…
 Custom	Personalizat
 Custom Pattern	Model personalizat
 Custom Pattern:	Model personalizat:
-Custom Pixel Aspect Ratio	Raport de aspect pixel personalizat
 Custom Pixel Aspect Ratio…	Raport de aspect pixel personalizat…
 Custom Shape Tool	Instrument Formă personalizată
 Custom Shapes	Forme personalizate
@@ -1660,6 +1659,7 @@ New Workspace…	Spațiu de lucru nou…
 New selection	Selecție nouă
 New…	Nou…
 Next	Următor
+Next Document	Documentul următor
 Next Note	Nota următoare
 No	Nu
 No Adv. Blending	Fără fuziune avansată
@@ -1909,6 +1909,7 @@ Pressure:	Presiune:
 Preview	Previzualizare
 Preview on Canvas When Reordering Layers	Previzualizare pe pânză la reordonarea straturilor
 Preview size	Dimensiune previzualizare
+Previous Document	Documentul anterior
 Previous Note	Nota anterioară
 Print	Imprimare
 Print One Copy	Imprimare o copie

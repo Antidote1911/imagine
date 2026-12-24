@@ -631,7 +631,6 @@ Curve…	עקומה…
 Custom	מותאם אישית
 Custom Pattern	תבנית מותאמת אישית
 Custom Pattern:	תבנית מותאמת אישית:
-Custom Pixel Aspect Ratio	יחס גובה-רוחב מותאם אישית של פיקסל
 Custom Pixel Aspect Ratio…	יחס גובה-רוחב מותאם אישית…
 Custom Shape Tool	כלי צורה מותאמת אישית
 Custom Shapes	צורות מותאמות אישית
@@ -1676,6 +1675,7 @@ New Workspace…	סביבת עבודה חדשה…
 New selection	בחירה חדשה
 New…	חדש…
 Next	הבא
+Next Document	המסמך הבא
 Next Note	הערה הבאה
 No	לא
 No Adv. Blending	ללא מיזוג מתקדם
@@ -1925,6 +1925,7 @@ Pressure:	לחיצה:
 Preview	תצוגה מקדימה
 Preview on Canvas When Reordering Layers	תצוגה מקדימה על הקנבס בעת סידור מחדש של שכבות
 Preview size	גודל תצוגה מקדימה
+Previous Document	המסמך הקודם
 Previous Note	הערה קודמת
 Print	הדפסה
 Print One Copy	הדפס עותק אחד

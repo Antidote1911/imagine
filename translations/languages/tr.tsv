@@ -626,7 +626,6 @@ Curve…	Eğri…
 Custom	Özel
 Custom Pattern	Özel Desen
 Custom Pattern:	Özel Desen:
-Custom Pixel Aspect Ratio	Özel Piksel En Boy Oranı
 Custom Pixel Aspect Ratio…	Özel Piksel En Boy Oranı…
 Custom Shape Tool	Özel Şekil Aracı
 Custom Shapes	Özel Şekiller
@@ -1673,6 +1672,7 @@ New Workspace…	Yeni Çalışma Alanı…
 New selection	Yeni seçim
 New…	Yeni…
 Next	Sonraki
+Next Document	Sonraki Belge
 Next Note	Sonraki not
 No	Hayır
 No Character Style	Karakter stili yok
@@ -1922,6 +1922,7 @@ Pressure:	Basınç:
 Preview	Önizleme
 Preview on Canvas When Reordering Layers	Katmanları yeniden sıralarken kanvasta önizle
 Preview size	Önizleme Boyutu
+Previous Document	Önceki Belge
 Previous Note	Önceki not
 Print	Yazdır
 Print One Copy	Bir Kopya Yazdır

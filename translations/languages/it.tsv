@@ -644,7 +644,6 @@ Curve…	Curva…
 Custom	Personalizzato
 Custom Pattern	Pattern personalizzato
 Custom Pattern:	Pattern personalizzato:
-Custom Pixel Aspect Ratio	Proporzioni pixel personalizzate
 Custom Pixel Aspect Ratio…	Proporzioni pixel personalizzate…
 Custom Shape Tool	Strumento Forma personale
 Custom Shapes	Forme personalizzate
@@ -1712,6 +1711,7 @@ New Workspace…	Nuova area di lavoro…
 New selection	Nuova selezione
 New…	Nuovo…
 Next	Avanti
+Next Document	Documento successivo
 Next Note	Nota successiva
 No	No
 No Character Style	Nessun stile carattere
@@ -1963,6 +1963,7 @@ Pressure:	Pressione:
 Preview	Anteprima
 Preview on Canvas When Reordering Layers	Anteprima sulla tela durante il riordino dei livelli
 Preview size	Preview size
+Previous Document	Documento precedente
 Previous Note	Nota precedente
 Print	Stampa
 Print One Copy	Stampa una copia

@@ -56,6 +56,8 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Space or middle button | pan the view |
 | Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
 | Ctrl+Space, Alt+Space (click or drag) | zoom in, zoom out, whatever the tool |
+| Ctrl, Alt with the Hand tool (click or drag) | zoom in, zoom out |
+| Ctrl+Tab, Ctrl+Shift+Tab | next, previous document, in opening order |
 | Ctrl-drag in the Navigator thumbnail | fit the outlined area on release, Esc to cancel |
 | Ctrl-click in the Navigator thumbnail | zoom in one step and center the view on the chosen point |
 | Drag across the Histogram graph | keep a range of levels selected, click or press Esc to clear it |

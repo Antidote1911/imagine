@@ -623,7 +623,6 @@ Curve…	Καμπύλη…
 Custom	Προσαρμοσμένο
 Custom Pattern	Προσαρμοσμένο μοτίβο
 Custom Pattern:	Προσαρμοσμένο μοτίβο:
-Custom Pixel Aspect Ratio	Προσαρμοσμένη αναλογία εικονοστοιχείων
 Custom Pixel Aspect Ratio…	Προσαρμοσμένη αναλογία εικονοστοιχείων…
 Custom Shape Tool	Προσαρμοσμένο σχήμα (Custom Shape Tool)
 Custom Shapes	Προσαρμοσμένα σχήματα
@@ -1667,6 +1666,7 @@ New Workspace…	Νέος χώρος εργασίας…
 New selection	Νέα επιλογή
 New…	Νέο…
 Next	Επόμενο
+Next Document	Επόμενο έγγραφο
 Next Note	Επόμενη σημείωση
 No	Όχι
 No Character Style	Χωρίς στυλ χαρακτήρων
@@ -1914,6 +1914,7 @@ Pressure:	Πίεση:
 Preview	Προεπισκόπηση
 Preview on Canvas When Reordering Layers	Προεπισκόπηση στον καμβά κατά την αναδιάταξη επιπέδων
 Preview size	Preview size
+Previous Document	Προηγούμενο έγγραφο
 Previous Note	Προηγούμενη σημείωση
 Print	Εκτύπωση
 Print One Copy	Εκτύπωση ενός αντιγράφου

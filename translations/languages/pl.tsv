@@ -624,7 +624,6 @@ Curve…	Krzywa…
 Custom	Niestandardowy
 Custom Pattern	Własny wzór
 Custom Pattern:	Własny wzór:
-Custom Pixel Aspect Ratio	Niestandardowe proporcje pikseli
 Custom Pixel Aspect Ratio…	Niestandardowe proporcje pikseli…
 Custom Shape Tool	Narzędzie Kształt niestandardowy
 Custom Shapes	Kształty niestandardowe
@@ -1667,6 +1666,7 @@ New Workspace…	Nowy obszar roboczy…
 New selection	Nowe zaznaczenie
 New…	Nowy…
 Next	Next
+Next Document	Następny dokument
 Next Note	Następna notatka
 No	Nie
 No Character Style	Brak stylu znaku
@@ -1915,6 +1915,7 @@ Pressure:	Nacisk:
 Preview	Podgląd
 Preview on Canvas When Reordering Layers	Podgląd na obszarze roboczym podczas zmiany kolejności warstw
 Preview size	Preview size
+Previous Document	Poprzedni dokument
 Previous Note	Poprzednia notatka
 Print	Druk
 Print One Copy	Drukuj jedną kopię

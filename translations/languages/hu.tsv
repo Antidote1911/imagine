@@ -636,7 +636,6 @@ Curve…	Görbe…
 Custom	Egyéni
 Custom Pattern	Egyéni mintázat
 Custom Pattern:	Egyéni mintázat:
-Custom Pixel Aspect Ratio	Egyéni pixelarány
 Custom Pixel Aspect Ratio…	Egyéni pixelarány…
 Custom Shape Tool	Egyéni alakzat
 Custom Shapes	Egyéni alakzatok
@@ -1695,6 +1694,7 @@ New Workspace…	Új munkaterület…
 New selection	Új kijelölés
 New…	Új…
 Next	Tovább
+Next Document	Következő dokumentum
 Next Note	Következő jegyzet
 No	Nem
 No Character Style	Nincs karakterstílus
@@ -1946,6 +1946,7 @@ Pressure:	Nyomás:
 Preview	Előnézet
 Preview on Canvas When Reordering Layers	Előnézet a vásznon a rétegek átrendezésekor
 Preview size	Preview size
+Previous Document	Előző dokumentum
 Previous Note	Előző jegyzet
 Print	Nyomtatás
 Print One Copy	Egy példány nyomtatása

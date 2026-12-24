@@ -627,7 +627,6 @@ Curve…	곡선…
 Custom	사용자 정의
 Custom Pattern	사용자 정의 패턴
 Custom Pattern:	사용자 정의 패턴:
-Custom Pixel Aspect Ratio	사용자 정의 픽셀 종횡비
 Custom Pixel Aspect Ratio…	사용자 정의 픽셀 종횡비…
 Custom Shape Tool	사용자 정의 모양 도구
 Custom Shapes	사용자 정의 모양
@@ -1667,6 +1666,7 @@ New Workspace…	새 작업 영역…
 New selection	새 선택 영역
 New…	새로 만들기…
 Next	다음
+Next Document	다음 문서
 Next Note	다음 메모
 No	아니요
 No Character Style	문자 스타일 없음
@@ -1916,6 +1916,7 @@ Pressure:	압력:
 Preview	미리 보기
 Preview on Canvas When Reordering Layers	레이어 순서 변경 시 캔버스에서 미리보기
 Preview size	Preview size
+Previous Document	이전 문서
 Previous Note	이전 메모
 Print	인쇄
 Print One Copy	한 부 인쇄

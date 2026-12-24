@@ -604,7 +604,6 @@ Curve…	வளைவு…
 Custom	தனிப்பயன்
 Custom Pattern	தனிப்பயன் வடிவமைப்பு
 Custom Pattern:	தனிப்பயன் வடிவமைப்பு:
-Custom Pixel Aspect Ratio	தனிப்பயன் பிக்சல் விகிதம்
 Custom Pixel Aspect Ratio…	தனிப்பயன் பிக்சல் விகிதம்…
 Custom Shape Tool	தனிப்பயன் வடிவக் கருவி
 Custom Shapes	தனிப்பயன் வடிவங்கள்
@@ -1602,6 +1601,7 @@ New Workspace…	புதிய பணியிடம்…
 New selection	புதிய தேர்வு
 New…	புதியது…
 Next	அடுத்து
+Next Document	அடுத்த ஆவணம்
 Next Note	அடுத்த குறிப்பு
 No	இல்லை
 No Character Style	எழுத்துப் பாணி இல்லை
@@ -1838,6 +1838,7 @@ Pressure:	அழுத்தம்:
 Preview	முன்னோட்டம்
 Preview on Canvas When Reordering Layers	அடுக்குகளை மறுவரிசைப்படுத்தும்போது படச்சட்டத்தில் முன்னோட்டம் காண்பி
 Preview size	முன்னோட்ட அளவு
+Previous Document	முந்தைய ஆவணம்
 Previous Note	முந்தைய குறிப்பு
 Print	அச்சிடு
 Print One Copy	ஒரு நகலை அச்சிடு

@@ -629,7 +629,6 @@ Curve…	カーブ…
 Custom	カスタム
 Custom Pattern	カスタムパターン
 Custom Pattern:	カスタムパターン:
-Custom Pixel Aspect Ratio	ピクセル縦横比をカスタム
 Custom Pixel Aspect Ratio…	ピクセル縦横比をカスタム…
 Custom Shape Tool	カスタムシェイプツール
 Custom Shapes	カスタムシェイプ
@@ -1682,6 +1681,7 @@ New Workspace…	新規ワークスペース…
 New selection	新規選択
 New…	新規…
 Next	次へ
+Next Document	次のドキュメント
 Next Note	次の注釈
 No	いいえ
 No Character Style	文字スタイルなし
@@ -1930,6 +1930,7 @@ Pressure:	筆圧:
 Preview	プレビュー
 Preview on Canvas When Reordering Layers	レイヤーの並べ替え時にカンバスでプレビュー
 Preview size	Preview size
+Previous Document	前のドキュメント
 Previous Note	前の注釈
 Print	プリント
 Print One Copy	1 部プリント

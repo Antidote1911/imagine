@@ -627,7 +627,6 @@ Curve…	وکر…
 Custom	مخصوص
 Custom Pattern	مخصوص نمونہ
 Custom Pattern:	مخصوص نمونہ:
-Custom Pixel Aspect Ratio	مخصوص پکسل تناسب
 Custom Pixel Aspect Ratio…	مخصوص پکسل تناسب…
 Custom Shape Tool	مخصوص شکل ٹول
 Custom Shapes	مخصوص شکلیں
@@ -1660,6 +1659,7 @@ New Workspace…	نیا ورک اسپیس…
 New selection	نیا انتخاب
 New…	نیا…
 Next	اگلا
+Next Document	اگلی دستاویز
 Next Note	اگلا نوٹ
 No	نہیں
 No Adv. Blending	ایڈوانسڈ امتزاج نہیں
@@ -1909,6 +1909,7 @@ Pressure:	دباؤ:
 Preview	پیش منظر
 Preview on Canvas When Reordering Layers	تہیں دوبارہ ترتیب دیتے وقت کینوس پر پیش منظر دکھائیں
 Preview size	پیش منظر کا حجم
+Previous Document	پچھلی دستاویز
 Previous Note	پچھلا نوٹ
 Print	پرنٹ
 Print One Copy	ایک کاپی پرنٹ کریں

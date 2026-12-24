@@ -645,7 +645,6 @@ Curve…	Kurva…
 Custom	Anpassad
 Custom Pattern	Anpassat mönster
 Custom Pattern:	Anpassat mönster:
-Custom Pixel Aspect Ratio	Anpassat pixelförhållande
 Custom Pixel Aspect Ratio…	Anpassat pixelförhållande…
 Custom Shape Tool	Verktyget Anpassad form
 Custom Shapes	Anpassade former
@@ -1707,6 +1706,7 @@ New Workspace…	Ny arbetsyta…
 New selection	Ny markering
 New…	Nytt…
 Next	Nästa
+Next Document	Nästa dokument
 Next Note	Nästa anteckning
 No	Nej
 No Character Style	Inget teckenformat
@@ -1959,6 +1959,7 @@ Pressure:	Tryck:
 Preview	Förhandsgranskning
 Preview on Canvas When Reordering Layers	Förhandsgranska på arbetsytan när lager ordnas om
 Preview size	Storlek på förhandsgranskning
+Previous Document	Föregående dokument
 Previous Note	Föregående anteckning
 Print	Skriv ut
 Print One Copy	Skriv ut en kopia
