@@ -1,5 +1,5 @@
 // Disque de travail (Préférences › Disques de travail et Performances) : quand le programme tient plus de mémoire que permis, les
-// tuiles que seuls d'anciens états d'historique tiennent passent dans un fichier d'échange (core/tilescratch.h). Règles de
+// tuiles que seuls d'anciens états d'historique tiennent (sélections et objets dynamiques compris) passent dans un fichier d'échange (core/tilescratch.h). Règles de
 // PhotoCraft : crates/engine-core/src/scratch.rs, crates/raster/src/spill.rs.
 //
 // Le fil de l'interface choisit les tuiles, par tranches de 2 ms et jamais pendant un geste ; un autre fil les compresse et les

@@ -1,6 +1,7 @@
 #include "mask.h"
 #include "selectioncoverage.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -13,7 +14,7 @@ const std::shared_ptr<MaskTile>& fullTile()
 {
     static const std::shared_ptr<MaskTile> full = [] {
         auto t = std::make_shared<MaskTile>();
-        t->v.fill(255);
+        std::ranges::fill(t->v, uint8_t(255));
         return t;
     }();
     return full;

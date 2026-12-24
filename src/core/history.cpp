@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -60,7 +61,7 @@ void History::reset(const Document& doc, std::string label, std::string snapshot
     states_.clear();
     snapshots_.clear();
     kept_.clear();
-    scan_ = {};
+    restartColdTiles();
     index_ = -1;
     nextSnapshot_ = 1;
     openSnapshot_.reset();
@@ -710,7 +711,14 @@ bool History::coldTiles(size_t bytes, std::chrono::microseconds most, std::vecto
 {
     const auto end = std::chrono::steady_clock::now() + most;
     if (index_ < 0 || index_ >= count()) return true;
-    if (scan_.state == 0 && scan_.buffer == 0 && scan_.tile == 0) forgetKept();
+    if (scan_.layersDone) {
+        size_t got = 0;
+        return sharedTiles(bytes, got, end, out);
+    }
+    if (scan_.state == 0 && scan_.buffer == 0 && scan_.tile == 0) {
+        forgetKept();
+        census_.reset();
+    }
     const State& current = states_[static_cast<size_t>(index_)];
     const std::vector<const State*> others = otherStates();
     size_t got = 0;
@@ -751,7 +759,7 @@ bool History::coldTiles(size_t bytes, std::chrono::microseconds most, std::vecto
                         later = i > scan_.state;
                     }
                 if (later || t.use_count() != held || !ownsPixels(*t)) continue;
-                out.push_back({t, id, part, it->first});
+                out.push_back({.tile = t, .layer = id, .part = part, .key = it->first});
                 if ((got += tileBytes(*t)) >= bytes) {
                     ++scan_.tile;
                     return false;
@@ -759,13 +767,143 @@ bool History::coldTiles(size_t bytes, std::chrono::microseconds most, std::vecto
             }
         }
     }
+    scan_.layersDone = true;
+    return sharedTiles(bytes, got, end, out);
+}
+
+bool History::Census::holds() const
+{
+    const bool same = std::ranges::all_of(holders, [](const Holder& h) { return h.open || h.uses() == h.refs; });
+    std::atomic_thread_fence(std::memory_order_acquire); // un autre fil a pu lire ce qu'ils contiennent avant de les rendre
+    return same;
+}
+
+void History::beginCensus()
+{
+    census_.emplace();
+    Census& c = *census_;
+    c.stamp = Stamp::now;
+    c.index = index_;
+    std::unordered_map<const void*, size_t> known;
+    std::unordered_set<uint64_t> revisions; // des tampons de l'état courant : leurs tuiles servent, inutile de les compter
+    const auto visit = [&](const auto& self, const std::vector<Layer>& layers, const std::vector<AlphaChannel>& channels, size_t inside, bool current) -> void {
+        const auto buffer = [&](const TileBuffer& b, size_t holder) {
+            if (b.tiles().empty()) return;
+            if (current) revisions.insert(b.revision());
+            else if (!revisions.contains(b.revision())) c.items.push_back({.buffer = &b, .holder = holder});
+        };
+        // Rend son rang la première fois, rien ensuite
+        const auto hold = [&](Census::Holder h, const void* id, size_t by) -> std::optional<size_t> {
+            const auto [it, fresh] = known.emplace(id, c.holders.size());
+            if (fresh) c.holders.push_back(std::move(h));
+            ++c.holders[it->second].refs;
+            if (by != SIZE_MAX) c.holders[by].inside.push_back(it->second);
+            return fresh ? std::optional(it->second) : std::nullopt;
+        };
+        for (const Layer& l : layers) {
+            buffer(l.pixels, inside);
+            if (l.mask) buffer(l.mask->pixels, inside);
+            if (!l.smart) continue;
+            if (current) {
+                if (!known.emplace(l.smart.get(), 0).second) continue;
+                if (l.smart->filterMask) buffer(l.smart->filterMask->pixels, inside);
+                if (l.smart->contents && known.emplace(l.smart->contents.get(), 0).second) self(self, l.smart->contents->layers(), l.smart->contents->channels, inside, true);
+                continue;
+            }
+            const auto smart = hold({.smart = &l.smart}, l.smart.get(), inside);
+            if (!smart) continue;
+            if (l.smart->filterMask) buffer(l.smart->filterMask->pixels, *smart);
+            if (!l.smart->contents) continue;
+            if (const auto contents = hold({.contents = &l.smart->contents}, l.smart->contents.get(), *smart))
+                self(self, l.smart->contents->layers(), l.smart->contents->channels, *contents, false);
+        }
+        for (const AlphaChannel& a : channels) buffer(a.plane.pixels, inside);
+    };
+    const State& current = states_[static_cast<size_t>(index_)];
+    visit(visit, current.layers, current.channels, SIZE_MAX, true);
+    known.clear(); // un objet de l'état courant sera compté une fois de moins qu'il n'est tenu : il restera
+    const std::vector<const State*> others = otherStates();
+    for (auto s = others.rbegin(); s != others.rend(); ++s) {
+        visit(visit, (*s)->layers, (*s)->channels, SIZE_MAX, false);
+        if (!(*s)->selection.empty()) c.items.push_back({.mask = &(*s)->selection});
+    }
+    // Ce que contient un objet tenu ailleurs l'est aussi
+    std::vector<size_t> open;
+    for (size_t i = 0; i < c.holders.size(); ++i)
+        if (c.holders[i].uses() != c.holders[i].refs) c.holders[i].open = true, open.push_back(i);
+    while (!open.empty()) {
+        const size_t i = open.back();
+        open.pop_back();
+        for (const size_t k : c.holders[i].inside)
+            if (!std::exchange(c.holders[k].open, true)) open.push_back(k);
+    }
+    std::erase_if(c.items, [&](const Census::Item& i) { return i.holder != SIZE_MAX && c.holders[i.holder].open; });
+    std::vector<const Document*> cold;
+    for (const Census::Holder& h : c.holders)
+        if (h.contents && !h.open) cold.push_back(h.contents->get());
+    if (!cold.empty()) unused_ = forgetSmartContents(cold);
+}
+
+bool History::sharedTiles(size_t bytes, size_t& got, std::chrono::steady_clock::time_point end, std::vector<ColdTile>& out)
+{
+    if (!census_ || !stands(*census_)) {
+        beginCensus();
+        return false; // la suite au prochain appel, les images inutiles libérées
+    }
+    Census& c = *census_;
+    unsigned steps = 0;
+    const auto late = [&] { return (++steps & 63) == 0 && std::chrono::steady_clock::now() >= end; };
+    const auto add = [&c](const void* id, const std::shared_ptr<Tile>* tile, const std::shared_ptr<MaskTile>* mask) {
+        const auto [it, fresh] = c.row.emplace(id, c.counts.size());
+        if (fresh) c.counts.push_back({tile, mask, 0});
+        ++c.counts[it->second].refs;
+    };
+    for (; c.item < c.items.size(); ++c.item, c.slot = 0, c.within = false) {
+        const Census::Item& item = c.items[c.item];
+        if (item.mask) {
+            const auto& tiles = item.mask->tiles();
+            for (; c.slot < tiles.size(); ++c.slot) {
+                if (late()) return false;
+                if (const auto& t = tiles[c.slot]; t && !t->away) add(t.get(), nullptr, &t);
+            }
+            continue;
+        }
+        if (!std::exchange(c.within, true)) c.at = item.buffer->tiles().begin();
+        for (; c.at != item.buffer->tiles().end(); ++c.at) {
+            if (late()) return false;
+            if (const auto& t = c.at->second; !t->away) add(t.get(), &t, nullptr);
+        }
+    }
+    // Les plus éloignées du courant sont les dernières comptées
+    for (; !c.counts.empty(); c.counts.pop_back()) {
+        if (late()) return false;
+        const Census::Count& n = c.counts.back();
+        const auto take = [&](const auto& t) {
+            if (t->away || t.use_count() != n.refs + (kept_.contains(t.get()) ? 1 : 0)) return false;
+            if constexpr (std::is_same_v<std::decay_t<decltype(*t)>, Tile>) {
+                if (!ownsPixels(*t)) return false;
+                out.push_back({.tile = t, .part = 3, .refs = n.refs});
+            } else {
+                std::atomic_thread_fence(std::memory_order_acquire);
+                out.push_back({.tile = {}, .mask = t, .part = 3, .refs = n.refs});
+            }
+            got += tileBytes(*t);
+            return true;
+        };
+        if ((n.tile ? take(*n.tile) : take(*n.mask)) && got >= bytes) {
+            c.counts.pop_back();
+            return false;
+        }
+    }
+    // Le compte sert encore à putAway ; restartColdTiles ou un état changé l'oublie
     scan_ = {};
+    c.row.clear();
     return true;
 }
 
 std::shared_ptr<const SpilledTile> History::keptPlace(const ColdTile& t) const
 {
-    const auto it = kept_.find(t.tile.get());
+    const auto it = kept_.find(t.id());
     return it == kept_.end() ? nullptr : it->second.place;
 }
 
@@ -777,8 +915,26 @@ size_t History::putAway(std::span<const ColdTile> tiles, std::span<const std::sh
     const TileBuffer* now = nullptr;
     std::optional<std::pair<uint64_t, int>> at;
     size_t bytes = 0;
+    const bool counted = census_ && stands(*census_);
+    const auto take = [&](const auto& t, size_t k) {
+        bytes += tileBytes(*t);
+        takePixels(*t, places[k], out);
+        kept_.erase(t.get());
+        spilled_ = true;
+    };
     for (size_t k = 0; k < tiles.size() && k < places.size(); ++k) {
         const ColdTile& c = tiles[k];
+        if (c.part == 3) {
+            // Nos références n'ont pas changé depuis le compte : une seule de plus est celle de l'écriture
+            const long most = c.refs + 1 + (kept_.contains(c.id()) ? 1 : 0);
+            if (!counted || !places[k]) continue;
+            if (c.tile && !c.tile->away && c.tile.use_count() == most && ownsPixels(*c.tile)) take(c.tile, k);
+            if (c.mask && !c.mask->away && c.mask.use_count() == most) {
+                std::atomic_thread_fence(std::memory_order_acquire);
+                take(c.mask, k);
+            }
+            continue;
+        }
         if (!places[k] || !c.tile || c.tile->away) continue;
         if (at != std::pair(c.layer, c.part)) {
             at = std::pair(c.layer, c.part);
@@ -792,62 +948,74 @@ size_t History::putAway(std::span<const ColdTile> tiles, std::span<const std::sh
         const long in = std::count_if(same.begin(), same.end(), [&](const TileBuffer* b) { return b->tile(tx, ty) == c.tile.get(); });
         // Une seule référence de plus que les nôtres, et la tuile sert ailleurs
         if (in == 0 || c.tile.use_count() != in + 1 + (kept_.contains(c.tile.get()) ? 1 : 0) || !ownsPixels(*c.tile)) continue;
-        bytes += tileBytes(*c.tile);
-        takePixels(*c.tile, places[k], out);
-        kept_.erase(c.tile.get());
-        spilled_ = true;
+        take(c.tile, k);
     }
     return bytes;
 }
 
-bool History::fetch(std::vector<Tile*>& tiles, const std::vector<std::shared_ptr<Tile>>& owners) const
+// Les tuiles parties d'un état, une fois chacune, jusque dans le contenu de ses objets dynamiques
+struct History::AwayTiles {
+    struct One {
+        Tile* tile = nullptr;
+        MaskTile* mask = nullptr;
+        std::shared_ptr<const void> owner;
+        std::shared_ptr<const SpilledTile> place;
+    };
+    std::vector<One> list;
+    std::unordered_set<const void*> seen;
+
+    void add(const TileBuffer& b)
+    {
+        for (const auto& [key, t] : b.tiles())
+            if (t->away && seen.insert(t.get()).second) list.push_back({t.get(), nullptr, t, t->away});
+    }
+    void add(const Mask& m)
+    {
+        for (const auto& t : m.tiles())
+            if (t && t->away && seen.insert(t.get()).second) list.push_back({nullptr, t.get(), t, t->away});
+    }
+    void add(const std::vector<Layer>& layers, const std::vector<AlphaChannel>& channels)
+    {
+        for (const Layer& l : layers) {
+            add(l.pixels);
+            if (l.mask) add(l.mask->pixels);
+            if (!l.smart || !seen.insert(l.smart.get()).second) continue;
+            if (l.smart->filterMask) add(l.smart->filterMask->pixels);
+            if (l.smart->contents && seen.insert(l.smart->contents.get()).second) add(l.smart->contents->layers(), l.smart->contents->channels);
+        }
+        for (const AlphaChannel& c : channels) add(c.plane.pixels);
+    }
+};
+
+bool History::fetch(const AwayTiles& away) const
 {
-    if (tiles.empty()) return true;
-    std::vector<std::shared_ptr<const SpilledTile>> places;
-    for (const Tile* t : tiles) places.push_back(t->away);
+    if (away.list.empty()) return true;
     std::atomic<bool> all = true;
-    parallelFor(tiles.size(), [&](size_t i) {
-        if (!fetchPixels(*tiles[i])) all = false;
+    parallelFor(away.list.size(), [&](size_t i) {
+        const auto& one = away.list[i];
+        if (!(one.tile ? fetchPixels(*one.tile) : fetchPixels(*one.mask))) all = false;
     });
-    for (size_t i = 0; i < tiles.size(); ++i)
-        if (!tiles[i]->away) kept_.insert_or_assign(tiles[i], Kept{owners[i], places[i]});
+    for (const auto& one : away.list)
+        if (!(one.tile ? one.tile->away : one.mask->away)) kept_.insert_or_assign(one.owner.get(), Kept{one.owner, one.place});
     if (!all) unreadable_ = true;
     return all;
 }
 
-namespace {
-void awayTiles(const TileBuffer& b, std::unordered_set<const Tile*>& seen, std::vector<Tile*>& tiles, std::vector<std::shared_ptr<Tile>>& owners)
-{
-    for (const auto& [key, t] : b.tiles())
-        if (t->away && seen.insert(t.get()).second) {
-            tiles.push_back(t.get());
-            owners.push_back(t);
-        }
-}
-} // namespace
-
 bool History::load(const Plane& plane) const
 {
     if (!spilled_) return true;
-    std::unordered_set<const Tile*> seen;
-    std::vector<Tile*> tiles;
-    std::vector<std::shared_ptr<Tile>> owners;
-    awayTiles(plane.pixels, seen, tiles, owners);
-    return fetch(tiles, owners);
+    AwayTiles away;
+    away.add(plane.pixels);
+    return fetch(away);
 }
 
 bool History::load(const State& s) const
 {
     if (!spilled_) return true;
-    std::unordered_set<const Tile*> seen;
-    std::vector<Tile*> tiles;
-    std::vector<std::shared_ptr<Tile>> owners;
-    for (const Layer& l : s.layers) {
-        awayTiles(l.pixels, seen, tiles, owners);
-        if (l.mask) awayTiles(l.mask->pixels, seen, tiles, owners);
-    }
-    for (const AlphaChannel& c : s.channels) awayTiles(c.plane.pixels, seen, tiles, owners);
-    return fetch(tiles, owners);
+    AwayTiles away;
+    away.add(s.layers, s.channels);
+    away.add(s.selection);
+    return fetch(away);
 }
 
 std::optional<Rect> paintedArea(const Document& a, const Document& b)

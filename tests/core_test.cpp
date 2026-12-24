@@ -29753,10 +29753,11 @@ static void testHistoryScratch()
         for (bool done = false; !done;) {
             std::vector<History::ColdTile> tiles;
             done = h.coldTiles(3u << 20, most, tiles);
+            h.takeUnused();
             std::vector<std::shared_ptr<const SpilledTile>> places;
             for (const auto& t : tiles) {
                 places.push_back(h.keptPlace(t));
-                if (!places.back()) places.back() = store.put(*t.tile), ++written;
+                if (!places.back()) places.back() = t.write(store), ++written;
             }
             if (meanwhile) meanwhile();
             LoosePixels loose;
@@ -29899,6 +29900,154 @@ static void testHistoryScratch()
         held.reset();
         // Seulement ses valeurs exactes ou son image
         CHECK(spill(h) > 0);
+    }
+    // Le compte complet : sélections, contenus et masques filtrants des objets dynamiques, calques en double
+    {
+        const auto soft = [&] {
+            std::vector<uint8_t> v(700 * 500);
+            for (size_t i = 0; i < v.size(); ++i) v[i] = static_cast<uint8_t>(i / 1400 + next() % 6);
+            return Mask::fromBytes(700, 500, v.data(), 700);
+        };
+        const auto apart = [](const Mask& m) { // sans tuile partagée : une référence de plus la garderait en mémoire
+            std::vector<uint8_t> v(static_cast<size_t>(m.width()) * static_cast<size_t>(m.height()));
+            for (int y = 0; y < m.height(); ++y) m.readRow(y, 0, m.width(), v.data() + static_cast<size_t>(y) * static_cast<size_t>(m.width()));
+            return Mask::fromBytes(m.width(), m.height(), v.data(), m.width());
+        };
+        const auto contentsAway = [](const Document& of) {
+            int n = 0;
+            for (const Layer& l : of.layers())
+                for (const auto& [k, t] : l.pixels.tiles()) n += t->away != nullptr;
+            return n;
+        };
+        Document d(700, 500);
+        d.addLayer("Un");
+        d.addLayer("Deux");
+        for (int k = 0; k < 2; ++k)
+            for (int i = 0; i < 9; ++i) paint(d, d.layer(k).pixels, false);
+        History h;
+        h.reset(d, "Ouvrir");
+        std::vector<std::vector<uint8_t>> pictures{encodeDocument(d)};
+        std::vector<Mask> selections{d.selection()};
+        const auto keep = [&](const char* name) {
+            h.push(d, name);
+            pictures.push_back(encodeDocument(d));
+            selections.push_back(apart(d.selection()));
+        };
+        for (int k = 0; k < 2; ++k) d.setSelection(soft()), keep("Sélection");
+        d.clearSelection();
+        d.layer(0).selected = d.layer(1).selected = true;
+        CHECK(convertToSmartObject(d));
+        keep("Convertir");
+        SmartFilter f;
+        f.command = "essai";
+        f.fn = [](Plane& p, const FilterArea& r, const Mask&) {
+            const TileBuffer was = p.pixels;
+            for (const auto& [key, t] : was.tiles())
+                for (uint8_t& v : p.pixels.writable(tileKeyX(key), tileKeyY(key)).px) v |= 1;
+            return Rect(r);
+        };
+        const auto noise = [&](LayerMask& m) {
+            paint(d, m.pixels, true);
+            m.pixels.packGray();
+        };
+        for (int k = 0; k < 3; ++k) {
+            CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& o) {
+                if (o.filters.empty()) o.filters.push_back(f), o.filterMask = LayerMask(255);
+                noise(*o.filterMask);
+            }));
+            keep("Masque filtrant");
+        }
+        const auto id = d.layer(0).smart->contentsId;
+        for (int k = 0; k < 2; ++k) {
+            Document sub = *d.layer(0).smart->contents;
+            paint(sub, sub.layer(0).pixels, false);
+            CHECK(replaceSmartContents(d, id, std::make_shared<const Document>(std::move(sub))) == 1);
+            keep("Contenu");
+        }
+        std::shared_ptr<const SmartObject> object = d.layer(0).smart;
+        d.layer(0).smart.reset();
+        keep("Pixelliser");
+        d.layer(0).pixels.clear();
+        paint(d, d.layer(0).pixels, false);
+        keep("Trait");
+        const auto compare = [&](int i) {
+            CHECK(h.index() == i && encodeDocument(d) == pictures[static_cast<size_t>(i)]);
+            const Mask &now = d.selection(), &was = selections[static_cast<size_t>(i)];
+            for (int y = 0; y < 500; y += 7)
+                for (int x = 0; x < 700; x += 3)
+                    if (now.at(x, y) != was.at(x, y)) {
+                        CHECK(false);
+                        return;
+                    }
+        };
+        const int last = h.index();
+        // Un objet que quelqu'un d'autre tient reste, avec son contenu et ce que d'autres états en partagent
+        spill(h);
+        CHECK(contentsAway(*object->contents) == 0 && object->filterMask->pixels.tiles().size() > 0);
+        for (const auto& [k, t] : object->filterMask->pixels.tiles()) CHECK(!t->away);
+        const auto* seen = object.get();
+        compare(last);
+        for (int i = last; i-- > 0;) {
+            CHECK(h.undo(d));
+            compare(i);
+        }
+        CHECK(h.jumpTo(last, d));
+        object.reset();
+        CHECK(spill(h) > 0);
+        CHECK(h.layersAt(last - 2)->front().smart.get() == seen && contentsAway(*seen->contents) > 0);
+        int left = 0, gone = 0;
+        for (int i = 0; i < last; ++i)
+            for (const Layer& l : *h.layersAt(i)) {
+                for (const auto& [k, t] : l.pixels.tiles()) ++(t->away ? gone : left);
+                if (!l.smart) continue;
+                if (l.smart->filterMask)
+                    for (const auto& [k, t] : l.smart->filterMask->pixels.tiles()) ++(t->away ? gone : left);
+                for (const Layer& in : l.smart->contents->layers())
+                    for (const auto& [k, t] : in.pixels.tiles()) ++(t->away ? gone : left);
+            }
+        CHECK(gone > 40 && left == 0);
+        compare(last);
+        CHECK(spill(h) == 0);
+        for (int i = last; i-- > 0;) {
+            CHECK(h.undo(d));
+            compare(i);
+            if (i % 3 == 0) spill(h, {}, 0us);
+            compare(i);
+        }
+        // Le contenu relu sert : un état le reprend, on le change, et l'objet d'avant revient
+        spill(h);
+        CHECK(h.jumpTo(5, d) && transformSmartObject(d.layer(0), homographyOf(Affine::translation(3, 2))));
+        h.push(d, "Déplacer");
+        const auto moved = encodeDocument(d);
+        spill(h);
+        CHECK(h.undo(d));
+        compare(5);
+        spill(h);
+        CHECK(h.redo(d) && encodeDocument(d) == moved);
+        // Pendant l'écriture : quelqu'un prend l'objet d'un ancien état, un autre état naît, ou on revient en arrière
+        CHECK(h.jumpTo(3, d) && h.jumpTo(0, d));
+        std::shared_ptr<const SmartObject> taken;
+        spill(h, [&] { taken = h.layersAt(4)->front().smart; });
+        CHECK(taken && contentsAway(*taken->contents) == 0);
+        for (const auto& [k, t] : taken->filterMask->pixels.tiles()) CHECK(!t->away);
+        taken.reset();
+        int times = 0;
+        spill(h, [&] {
+            if (++times < 4) h.newSnapshot(d, "Pendant");
+        });
+        CHECK(h.jumpTo(4, d));
+        compare(4);
+        CHECK(h.jumpTo(0, d));
+        times = 0;
+        spill(h, [&] {
+            if (++times == 1) CHECK(h.jumpTo(2, d));
+        });
+        compare(2);
+        for (int i : {4, 1, 5, 3, 0}) {
+            CHECK(h.jumpTo(i, d));
+            compare(i);
+            spill(h);
+        }
     }
     // Une tuile altérée sur le disque : l'état est refusé, tout le reste tient
     {

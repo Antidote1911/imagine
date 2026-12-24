@@ -13,7 +13,9 @@
 namespace img {
 
 struct MaskTile {
-    std::array<uint8_t, kTile * kTile> v{};
+    std::vector<uint8_t> v = std::vector<uint8_t>(static_cast<size_t>(kTile) * kTile);
+    // Donné : v est vide, ses valeurs sont dans le fichier d'échange (mêmes règles que Tile::away)
+    std::shared_ptr<const SpilledTile> away;
 };
 
 struct PointF {
@@ -39,6 +41,7 @@ public:
     void readRow(int y, int x, int n, uint8_t* out) const;
     const MaskTile* tile(int tx, int ty) const { return tiles_[index(tx, ty)].get(); }
     int tilesX() const { return tx_; }
+    const std::vector<std::shared_ptr<MaskTile>>& tiles() const { return tiles_; }
     int tilesY() const { return ty_; }
 
     // Rectangle englobant exact des valeurs non nulles.

@@ -345,6 +345,19 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
     return image;
 }
 
+std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<const Document*>& contents)
+{
+    std::vector<std::shared_ptr<const void>> out;
+    const std::lock_guard lock(cacheMutex);
+    std::erase_if(cache, [&](CacheEntry& e) {
+        const auto held = e.contents.lock();
+        if (held && std::ranges::find(contents, held.get()) == contents.end()) return false;
+        out.push_back(std::make_shared<const Layer>(std::move(e.image)));
+        return true;
+    });
+    return out;
+}
+
 // Le contenu de l'objet, placé, avant ses filtres
 static Layer placedContents(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host, bool placing, std::optional<Rect> clip)
 {

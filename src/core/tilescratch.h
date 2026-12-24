@@ -6,6 +6,7 @@
 // Seul History (coldTiles, putAway) décide quelles tuiles partent, dans le fil de l'interface ; l'écriture se fait dans un autre fil.
 #pragma once
 
+#include "mask.h"
 #include "nativepixels.h"
 #include "tilebuffer.h"
 
@@ -80,6 +81,7 @@ struct SpilledTile {
 };
 
 size_t tileBytes(const Tile& t); // mémoire de ses pixels
+inline size_t tileBytes(const MaskTile& t) { return t.v.size(); }
 // Ses pixels ne sont partagés avec aucune autre tuile : les retirer libère leur mémoire, et personne d'autre ne les lit
 bool ownsPixels(const Tile& t);
 
@@ -92,8 +94,10 @@ struct LoosePixels {
     void release(); // rend aussi leurs pages au système
 };
 void takePixels(Tile& t, std::shared_ptr<const SpilledTile> away, LoosePixels& out);
+void takePixels(MaskTile& t, std::shared_ptr<const SpilledTile> away, LoosePixels& out);
 // Relit les pixels d'une tuile partie, que personne d'autre ne regarde. Faux si le disque ne les rend pas : la tuile reste partie
 bool fetchPixels(Tile& t);
+bool fetchPixels(MaskTile& t);
 
 // Un dossier, ses limites et ses refus. Dans un seul fil à la fois
 class ScratchStore {
@@ -111,6 +115,7 @@ public:
     void configure(const std::filesystem::path& folder, uint64_t limit);
     // nullptr : refusé (error dit pourquoi), la tuile reste en mémoire. Le nouvel essai attend alors 1 s, puis le double, 60 s au plus
     std::shared_ptr<const SpilledTile> put(const Tile& t);
+    std::shared_ptr<const SpilledTile> put(const MaskTile& t);
     void trim();
     bool paused() const { return paused_; }
     std::chrono::milliseconds retryIn() const; // 0 : tout de suite
@@ -122,6 +127,8 @@ public:
 
 private:
     bool ready();
+    void pack(SpilledTile& out, SpilledTile::Part k, const std::vector<uint8_t>& v); // à la suite de blob_
+    std::shared_ptr<const SpilledTile> store(std::shared_ptr<SpilledTile> out);      // écrit blob_
     void pause(Refusal why, std::string error);
 
     std::filesystem::path folder_;

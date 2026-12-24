@@ -163,6 +163,7 @@ void ScratchDisk::run()
         if (searched_.contains(s)) continue;
         const auto left = kSlice - std::chrono::microseconds(clock.nsecsElapsed() / 1000);
         const bool done = left.count() > 0 && s->history_.coldTiles(static_cast<size_t>(std::min<uint64_t>(now.resident - low, kBatch)), left, job->tiles);
+        if (auto unused = s->history_.takeUnused(); !unused.empty()) pool_.start([unused = std::move(unused)]() mutable { unused.clear(); });
         if (!job->tiles.empty()) {
             job->session = s;
             break;
@@ -186,7 +187,7 @@ void ScratchDisk::run()
         for (size_t i = 0; i < job->tiles.size() && !stop_; ++i) {
             if (job->places[i]) continue;
             try {
-                job->places[i] = store_.put(*job->tiles[i].tile);
+                job->places[i] = job->tiles[i].write(store_);
             } catch (const std::bad_alloc&) {
                 break;
             }

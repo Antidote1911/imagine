@@ -363,38 +363,54 @@ void LoosePixels::release()
     *this = {};
 }
 
+void takePixels(MaskTile& t, std::shared_ptr<const SpilledTile> away, LoosePixels& out)
+{
+    out.px.push_back(std::exchange(t.v, {}));
+    t.away = std::move(away);
+}
+
+namespace {
+// Les parties d'une tuile, dans l'ordre de leur écriture
+struct Parts {
+    const SpilledTile& from;
+    std::vector<uint8_t> blob = {};
+    size_t at = 0;
+    bool read() { return from.file->read(from.extent, blob); }
+    bool take(SpilledTile::Part k, std::vector<uint8_t>& out)
+    {
+        out.resize(from.raw[k]);
+        const size_t stored = from.stored[k];
+        if (stored > blob.size() - at) return false;
+        const std::span<const uint8_t> in(blob.data() + at, stored);
+        at += stored;
+        if (stored != out.size()) return unpackBlock(in, out);
+        std::copy(in.begin(), in.end(), out.begin());
+        return true;
+    }
+};
+} // namespace
+
 bool fetchPixels(Tile& t)
 {
     const std::shared_ptr<const SpilledTile> from = t.away;
     if (!from) return true;
     try {
-        std::vector<uint8_t> blob;
-        if (!from->file->read(from->extent, blob)) return false;
-        size_t at = 0;
-        const auto part = [&](SpilledTile::Part k, std::vector<uint8_t>& out) {
-            out.resize(from->raw[k]);
-            const size_t stored = from->stored[k];
-            if (stored > blob.size() - at) return false;
-            const std::span<const uint8_t> in(blob.data() + at, stored);
-            at += stored;
-            if (stored != out.size()) return unpackBlock(in, out);
-            std::copy(in.begin(), in.end(), out.begin());
-            return true;
-        };
+        Parts parts{*from};
+        if (!parts.read()) return false;
         std::vector<uint8_t> px;
         std::shared_ptr<NativePixels> native;
         std::shared_ptr<std::vector<uint8_t>> proxy;
         std::shared_ptr<GrayTile> gray;
-        if (from->raw[SpilledTile::Px] && !part(SpilledTile::Px, px)) return false;
+        if (from->raw[SpilledTile::Px] && !parts.take(SpilledTile::Px, px)) return false;
         if (from->raw[SpilledTile::Native]) {
             native = std::make_shared<NativePixels>(from->format);
-            if (!part(SpilledTile::Native, native->px)) return false;
+            if (!parts.take(SpilledTile::Native, native->px)) return false;
         }
-        if (from->raw[SpilledTile::Proxy] && !part(SpilledTile::Proxy, *(proxy = std::make_shared<std::vector<uint8_t>>()))) return false;
+        if (from->raw[SpilledTile::Proxy] && !parts.take(SpilledTile::Proxy, *(proxy = std::make_shared<std::vector<uint8_t>>()))) return false;
         if (from->raw[SpilledTile::Gray]) {
             gray = std::make_shared<GrayTile>();
             gray->bytes = from->grayBytes;
-            if (!part(SpilledTile::Gray, gray->v)) return false;
+            if (!parts.take(SpilledTile::Gray, gray->v)) return false;
         }
         t.px = std::move(px);
         t.native = std::move(native);
@@ -404,6 +420,22 @@ bool fetchPixels(Tile& t)
         return true;
     } catch (const std::bad_alloc&) {
         return false; // plus assez de mémoire pour la relire : elle reste sur le disque
+    }
+}
+
+bool fetchPixels(MaskTile& t)
+{
+    const std::shared_ptr<const SpilledTile> from = t.away;
+    if (!from) return true;
+    try {
+        Parts parts{*from};
+        std::vector<uint8_t> v;
+        if (!parts.read() || !parts.take(SpilledTile::Px, v)) return false;
+        t.v = std::move(v);
+        t.away.reset();
+        return true;
+    } catch (const std::bad_alloc&) {
+        return false;
     }
 }
 
@@ -476,37 +508,53 @@ bool ScratchStore::ready()
     return true;
 }
 
-std::shared_ptr<const SpilledTile> ScratchStore::put(const Tile& t)
+void ScratchStore::pack(SpilledTile& out, SpilledTile::Part k, const std::vector<uint8_t>& v)
 {
-    if (!ready()) return nullptr;
-    auto out = std::make_shared<SpilledTile>();
-    out->file = file_;
-    blob_.clear();
-    const auto part = [&](SpilledTile::Part k, const std::vector<uint8_t>& v) {
-        const size_t from = blob_.size();
-        packed_.clear();
-        packBlock(v, packed_);
-        const bool smaller = packed_.size() < v.size();
-        blob_.insert(blob_.end(), smaller ? packed_.begin() : v.begin(), smaller ? packed_.end() : v.end());
-        out->raw[k] = static_cast<uint32_t>(v.size());
-        out->stored[k] = static_cast<uint32_t>(blob_.size() - from);
-    };
-    if (!t.px.empty()) part(SpilledTile::Px, t.px);
-    if (t.native) part(SpilledTile::Native, t.native->px), out->format = t.native->format;
-    if (t.nativeProxy) part(SpilledTile::Proxy, *t.nativeProxy);
-    if (t.gray) part(SpilledTile::Gray, t.gray->v), out->grayBytes = t.gray->bytes;
+    const size_t from = blob_.size();
+    packed_.clear();
+    packBlock(v, packed_);
+    const bool smaller = packed_.size() < v.size();
+    blob_.insert(blob_.end(), smaller ? packed_.begin() : v.begin(), smaller ? packed_.end() : v.end());
+    out.raw[k] = static_cast<uint32_t>(v.size());
+    out.stored[k] = static_cast<uint32_t>(blob_.size() - from);
+}
+
+std::shared_ptr<const SpilledTile> ScratchStore::store(std::shared_ptr<SpilledTile> out)
+{
     std::string error;
     const auto extent = file_->write(blob_, error);
     if (!extent) {
         pause(Refusal::Write, error);
         return nullptr;
     }
+    out->file = file_;
     out->extent = *extent;
     paused_ = false;
     refusal_ = Refusal::None;
     error_.clear();
     wait_ = std::chrono::seconds(1);
     return out;
+}
+
+std::shared_ptr<const SpilledTile> ScratchStore::put(const Tile& t)
+{
+    if (!ready()) return nullptr;
+    auto out = std::make_shared<SpilledTile>();
+    blob_.clear();
+    if (!t.px.empty()) pack(*out, SpilledTile::Px, t.px);
+    if (t.native) pack(*out, SpilledTile::Native, t.native->px), out->format = t.native->format;
+    if (t.nativeProxy) pack(*out, SpilledTile::Proxy, *t.nativeProxy);
+    if (t.gray) pack(*out, SpilledTile::Gray, t.gray->v), out->grayBytes = t.gray->bytes;
+    return store(std::move(out));
+}
+
+std::shared_ptr<const SpilledTile> ScratchStore::put(const MaskTile& t)
+{
+    if (!ready()) return nullptr;
+    auto out = std::make_shared<SpilledTile>();
+    blob_.clear();
+    pack(*out, SpilledTile::Px, t.v);
+    return store(std::move(out));
 }
 
 void ScratchStore::trim()

@@ -5,6 +5,7 @@
 #include "document.h"
 #include "tilescratch.h"
 
+#include <atomic>
 #include <chrono>
 #include <optional>
 #include <span>
@@ -151,16 +152,29 @@ public:
     // tiennent : personne d'autre ne peut la lire, ni un document, ni une copie de secours, ni un calcul. Elle part en deux temps :
     // coldTiles en retient pour qu'un autre fil les écrive (retenue, une tuile ne peut plus être modifiée sur place), puis putAway
     // vérifie qu'elles le sont encore et retire leurs pixels. Tout ce qui rend un état relit d'abord ses tuiles.
+    //
+    // D'abord les pixels et masques des calques, tuile par tuile à la même place dans chaque état. Puis tout le reste, d'après un
+    // compte complet : sélections, contenus et masques filtrants des objets dynamiques, tuiles posées à plusieurs endroits.
     struct ColdTile {
         std::shared_ptr<Tile> tile;
+        std::shared_ptr<MaskTile> mask = {}; // d'une sélection ; tile est alors nul
         uint64_t layer = 0; // identifiant du calque, ou rang de la couche alpha
-        int part = 0;       // 0 pixels, 1 masque de fusion, 2 couche alpha
+        int part = 0;       // 0 pixels, 1 masque de fusion, 2 couche alpha, 3 trouvée par le compte complet
         uint64_t key = 0;
+        long refs = 0; // part 3 : les références de nos états
+        const void* id() const { return tile ? static_cast<const void*>(tile.get()) : mask.get(); }
+        std::shared_ptr<const SpilledTile> write(ScratchStore& to) const { return tile ? to.put(*tile) : to.put(*mask); }
     };
     // Ajoute à out bytes octets de tuiles froides, les états les plus éloignés du courant d'abord, sans dépasser le temps donné.
     // Reprend où l'appel d'avant s'est arrêté ; vrai une fois tout parcouru
     bool coldTiles(size_t bytes, std::chrono::microseconds most, std::vector<ColdTile>& out);
-    void restartColdTiles() { scan_ = {}; }
+    void restartColdTiles()
+    {
+        scan_ = {};
+        census_.reset();
+    }
+    // Images gardées de contenus que seuls d'anciens états tiennent : à libérer (hors du fil de l'interface) avant le prochain appel
+    std::vector<std::shared_ptr<const void>> takeUnused() { return std::exchange(unused_, {}); }
     // Une tuile relue et inchangée a toujours sa place dans le fichier : rien à écrire (nullptr sinon)
     std::shared_ptr<const SpilledTile> keptPlace(const ColdTile& t) const;
     // Rend les octets retirés ; une tuile sans place, ou qui sert de nouveau, garde ses pixels
@@ -173,6 +187,19 @@ public:
     bool takeUnreadable() { return std::exchange(unreadable_, false); }
 
 private:
+    // Change dès qu'un état naît, disparaît, est copié ou remplacé : un compte fait avant ne vaut plus. Rien d'autre ne change les
+    // tuiles d'un état
+    struct Stamp {
+        static inline std::atomic<uint64_t> now = 0;
+        Stamp() { ++now; }
+        Stamp(const Stamp&) { ++now; }
+        Stamp& operator=(const Stamp&)
+        {
+            ++now;
+            return *this;
+        }
+        ~Stamp() { ++now; }
+    };
     struct State {
         std::string label;
         uint64_t id = 0;
@@ -202,6 +229,7 @@ private:
         Change change = Change::Other; // nature de l’action, indépendante du libellé traduit
         std::optional<uint64_t> origin = {};
         std::vector<uint64_t> visibility = {}; // yeux modifiés par une étape enregistrée depuis la ligne précédente
+        Stamp stamp = {};
     };
     struct Snapshot {
         uint64_t id = 0;
@@ -216,7 +244,8 @@ private:
     static const TileBuffer* bufferOf(const State& s, uint64_t layer, int part);
     std::vector<const State*> otherStates() const; // tous sauf le courant, le plus éloigné d'abord
     bool load(const State& s) const;
-    bool fetch(std::vector<Tile*>& tiles, const std::vector<std::shared_ptr<Tile>>& owners) const;
+    struct AwayTiles;
+    bool fetch(const AwayTiles& away) const;
     static State capture(const Document& doc);
     static void apply(const State& s, Document& doc);
     void discardLater();
@@ -244,13 +273,51 @@ private:
 
     struct Scan {
         size_t state = 0, buffer = 0, tile = 0;
+        bool layersDone = false;
     } scan_;
     struct Kept {
-        std::shared_ptr<Tile> tile; // retenue : une modification la recopie, la place dans le fichier reste donc juste
+        std::shared_ptr<const void> tile; // retenue : une modification la recopie, la place dans le fichier reste donc juste
         std::shared_ptr<const SpilledTile> place;
     };
+    // Le compte complet : combien de fois les autres états tiennent chaque tuile. Un objet dynamique, ou son contenu, ne compte que
+    // si personne d'autre ne le tient : qui le tient lirait ses tuiles sans qu'elles le montrent
+    struct Census {
+        uint64_t stamp = 0;
+        int index = 0;
+        struct Holder {
+            const std::shared_ptr<const SmartObject>* smart = nullptr;
+            const std::shared_ptr<const Document>* contents = nullptr;
+            long refs = 0;
+            bool open = false; // tenu ailleurs
+            std::vector<size_t> inside = {};
+            long uses() const { return smart ? smart->use_count() : contents->use_count(); }
+        };
+        std::vector<Holder> holders;
+        struct Item {
+            const TileBuffer* buffer = nullptr;
+            const Mask* mask = nullptr;
+            size_t holder = SIZE_MAX;
+        };
+        std::vector<Item> items; // l'état le plus proche du courant d'abord
+        size_t item = 0, slot = 0;
+        TileBuffer::Map::const_iterator at{};
+        bool within = false;
+        struct Count {
+            const std::shared_ptr<Tile>* tile = nullptr;
+            const std::shared_ptr<MaskTile>* mask = nullptr;
+            long refs = 0;
+        };
+        std::vector<Count> counts;
+        std::unordered_map<const void*, size_t> row;
+        bool holds() const; // les objets fermés le sont encore
+    };
+    std::optional<Census> census_;
+    std::vector<std::shared_ptr<const void>> unused_;
+    void beginCensus();
+    bool stands(const Census& c) const { return c.stamp == Stamp::now && c.index == index_ && c.holds(); }
+    bool sharedTiles(size_t bytes, size_t& got, std::chrono::steady_clock::time_point end, std::vector<ColdTile>& out);
     void forgetKept(); // celles que plus aucun état ne tient
-    mutable std::unordered_map<const Tile*, Kept> kept_;
+    mutable std::unordered_map<const void*, Kept> kept_;
     mutable bool spilled_ = false; // des tuiles sont parties un jour
     mutable bool unreadable_ = false;
 };

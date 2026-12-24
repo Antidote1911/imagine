@@ -107,6 +107,8 @@ struct SmartObject {
 // gardés en cache pour les rendus suivants
 // host : le format du document qui porte l'objet (nullptr : RVB 8 bits) ; l'image y est convertie
 Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host = nullptr);
+// Oublie l'image gardée d'un contenu : la prochaine demande la recalcule. Rend ce qu'elle tenait, à libérer
+std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<const Document*>& contents);
 // L'image d'un document entier, au format host
 TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const DocumentColor>& host);
 // Recalcule les pixels du calque, au format que porte leur tampon, depuis son contenu et son placement (le décalage entier depuis le dernier rendu
