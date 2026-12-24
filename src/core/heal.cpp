@@ -3,6 +3,7 @@
 #include "paintnative.h"
 
 #include "inpaint.h"
+#include "nonlocal.h"
 #include "parallel.h"
 #include "perspective.h"
 #include "selectioncoverage.h"
@@ -2347,8 +2348,7 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const P
         rest = rest || !hole[i];
     }
     if (!any || !rest) return {}; // rien à changer, ou rien autour pour remplir
-    std::vector<float> filled = completeContent(w, h, ch, img, hole, 0x0052e30e);
-    if (filled.empty()) filled = membraneFill(w, h, ch, img, hole);
+    const std::vector<float> filled = completeRemoval(w, h, ch, img, hole, 0x0052e30e);
     return replacePixels(layer, win, filled, hole, keepAlpha, &weight);
 }
 

@@ -215,6 +215,7 @@ add_library(imagine_core STATIC
     src/core/pixelsource.h src/core/pixelsource.cpp
     src/core/heal.h       src/core/heal.cpp
     src/core/inpaint.h    src/core/inpaint.cpp
+    src/core/nonlocal.h   src/core/nonlocal.cpp
     src/core/contentfill.h src/core/contentfill.cpp
     src/core/matchfont.h  src/core/matchfont.cpp
     src/core/variables.h  src/core/variables.cpp

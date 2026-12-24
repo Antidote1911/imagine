@@ -99,6 +99,7 @@
 #include "core/guides.h"
 #include "core/heal.h"
 #include "core/inpaint.h"
+#include "core/nonlocal.h"
 #include "core/histogram.h"
 #include "core/readout.h"
 #include "core/gradientpresets.h"
@@ -15137,6 +15138,82 @@ static void testRemoveStrokes()
     strokes.pop_back();
     result(chosen, strokes, img::Mask::rect(120, 80, {0, 0, 60, 80})); // hors de la sélection, rien ne bouge
     CHECK(!dark(chosen, 35) && dark(chosen, 85));
+
+    // L'herbe sous un fond flou de même couleur moyenne : le trou de l'herbe reçoit de l'herbe, grâce aux descripteurs de
+    // texture (sans eux, le fond uni l'emporte). Le reste ne bouge pas, et le calcul sur un seul fil donne la même chose
+    const int w = 240, h = 180;
+    const auto at = [](int x, int y) { return static_cast<size_t>(y) * 240 + static_cast<size_t>(x); };
+    std::vector<float> truth(static_cast<size_t>(w) * h * 4);
+    std::vector<uint8_t> disc(static_cast<size_t>(w) * h), wire(disc.size());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            uint32_t n = static_cast<uint32_t>(x) * 73856093u ^ static_cast<uint32_t>(y / 5) * 19349663u;
+            n = (n ^ (n >> 13)) * 1274126177u;
+            const float v = y < 80 ? 0.45f : 0.25f + 0.4f * static_cast<float>((n >> 8) % 1000) / 1000.0f;
+            float* p = &truth[at(x, y) * 4];
+            p[0] = v * 0.7f, p[1] = v, p[2] = v * 0.35f, p[3] = 1;
+            disc[at(x, y)] = std::hypot(x - 120, y - 125) < 26;
+            wire[at(x, y)] = std::abs(y - 100 - x / 6) < 3 && x > 20 && x < 220;
+        }
+    const auto grain = [&](const std::vector<float>& v, const std::vector<uint8_t>& hole) {
+        double sum = 0;
+        int n = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x + 1 < w; ++x)
+                if (hole[at(x, y)] && hole[at(x + 1, y)]) sum += std::fabs(v[at(x + 1, y) * 4 + 1] - v[at(x, y) * 4 + 1]), ++n;
+        return sum / n;
+    };
+    for (const auto& hole : {disc, wire}) {
+        std::vector<float> holed = truth;
+        for (size_t i = 0; i < hole.size(); ++i)
+            if (hole[i]) holed[i * 4] = 1, holed[i * 4 + 1] = 0, holed[i * 4 + 2] = 0;
+        const auto filled = img::completeRemoval(w, h, 4, holed, hole, 7);
+        CHECK(filled.size() == holed.size());
+        const double ratio = grain(filled, hole) / grain(truth, hole);
+        CHECK(ratio > 0.7 && ratio < 1.3);
+        bool kept = true;
+        for (size_t i = 0; i < hole.size(); ++i)
+            for (size_t c = 0; c < 4; ++c) kept = kept && (hole[i] ? c == 3 ? std::fabs(filled[i * 4 + 3] - 1) < 1e-4f : true : filled[i * 4 + c] == holed[i * 4 + c]);
+        CHECK(kept);
+        const img::SerialScope alone;
+        CHECK(img::completeRemoval(w, h, 4, holed, hole, 7) == filled);
+    }
+    CHECK(img::holeRadius(w, h, wire) == 3 && img::holeRadius(w, h, std::vector<uint8_t>(disc.size(), 0)) == 0);
+    // Long trait mince, rempli par morceaux (essai de PhotoCraft) ; trou plus grand que toute pièce connue : membrane
+    {
+        std::vector<float> squares(900 * 700);
+        std::vector<uint8_t> hole(squares.size());
+        for (size_t i = 0; i < squares.size(); ++i) {
+            const int x = static_cast<int>(i % 900), y = static_cast<int>(i / 900);
+            hole[i] = std::fabs(static_cast<float>(x) - static_cast<float>(y) * 1.2f - 20) < 3 && y >= 40 && y < 680;
+            squares[i] = hole[i] ? 1.0f : 0.3f + 0.4f * static_cast<float>((x / 7 + y / 5) % 2);
+        }
+        const auto filled = img::completeRemoval(900, 700, 1, squares, hole, 3);
+        bool good = true;
+        for (size_t i = 0; i < squares.size(); ++i) good = good && (hole[i] ? filled[i] >= 0.29f && filled[i] <= 0.71f : filled[i] == squares[i]);
+        CHECK(good);
+        std::vector<float> small(12 * 12, 0.5f);
+        std::vector<uint8_t> most(small.size(), 1);
+        for (size_t i = 0; i < 12; ++i) most[i] = 0;
+        for (size_t i = 12; i < small.size(); ++i) small[i] = 0;
+        CHECK(img::completeNonLocal(12, 12, 1, small, most).empty());
+        const auto diffused = img::completeRemoval(12, 12, 1, small, most);
+        CHECK(std::ranges::all_of(diffused, [](float v) { return std::fabs(v - 0.5f) < 1e-3f; }));
+        CHECK(img::completeRemoval(12, 12, 1, small, std::vector<uint8_t>(small.size(), 0)) == small);
+    }
+    // Annulé en route : rien n'est changé
+    {
+        img::Plane p = scene();
+        const std::atomic<bool> stop = true;
+        bool cancelled = false;
+        try {
+            const img::CancelScope scope(&stop);
+            result(p, strokes, {});
+        } catch (const img::Cancelled&) {
+            cancelled = true;
+        }
+        CHECK(cancelled && dark(p, 35));
+    }
 }
 
 // Déplacement basé sur le contenu › Transformer en cas de dépôt (PhotoCraft retouch_cmds/tests.rs :
