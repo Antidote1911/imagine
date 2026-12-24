@@ -3,12 +3,14 @@
 #include "colorpicker.h"
 #include "core/artboard.h"
 #include "core/document.h"
+#include "core/imagefile.h"
 #include "core/layercomps.h"
 #include "core/pdfexport.h"
 #include "pdfsave.h"
 #include "scaledslider.h"
 #include "session.h"
 #include "imageio.h"
+#include "jpegwriter.h"
 #include "psdfiles.h"
 
 #include <QApplication>
@@ -135,6 +137,22 @@ img::PdfPage pdfPage(const QImage& image, const ArtboardExportOptions& o, bool k
         for (int y = 0; y < rgb.height(); ++y)
             std::memcpy(page.rgb.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(page.width) * 3, rgb.constScanLine(y),
                         static_cast<std::size_t>(page.width) * 3);
+    } else if (o.quality >= 12) { // la qualité maximale garde la couleur de chaque pixel, ce que l'écriture de Qt ne fait que selon sa version
+        img::FlatImage flat;
+        flat.allocate(rgb.width(), rgb.height(), {});
+        for (int y = 0; y < rgb.height(); ++y) {
+            const uchar* src = rgb.constScanLine(y);
+            for (int x = 0; x < rgb.width(); ++x) {
+                uint8_t* dst = flat.at(static_cast<std::size_t>(y) * static_cast<std::size_t>(page.width) + static_cast<std::size_t>(x));
+                std::copy_n(src + static_cast<std::ptrdiff_t>(x) * 3, 3, dst);
+                dst[3] = 255;
+            }
+        }
+        imageio::WriteOptions options;
+        options.quality = 100;
+        options.jpegFormat = imageio::JpegFormat::Optimized;
+        std::vector<uint8_t> file;
+        if (imageio::encodeJpeg(img::bandsOf(flat), img::memorySink(file), options)) page.jpeg.assign(file.begin(), file.end());
     } else {
         QBuffer buffer;
         buffer.open(QIODevice::WriteOnly);

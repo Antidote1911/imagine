@@ -55567,6 +55567,32 @@ private slots:
         const QByteArray onePdf = one.readAll();
         QVERIFY(onePdf.contains("/Count 1") && onePdf.contains("/FlateDecode") && !onePdf.contains("/DCTDecode"));
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("p Plan de travail 2.pdf"))));
+        // JPEG : la qualité 12 garde la couleur de chaque pixel, celle d'origine la réduit de moitié (PhotoCraft pdf_quality_tests.rs)
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (auto& board = d.layer(i).artboard) board->background = img::Artboard::Background::Custom, board->color = {220, 30, 40, 255}; // une image grise n'aurait qu'une composante
+        for (const auto& [quality, sampling] : {std::pair{12.0, 0x11}, {8.0, 0x22}}) {
+            run("file.export.artboardsToPdf", [&](QDialog* dlg) {
+                dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
+                dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("q%1").arg(quality));
+                dlg->findChild<QRadioButton*>(QStringLiteral("artboardsMultiPage"))->setChecked(true);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("artboardsQuality"))->setValue(quality);
+                auto* enc = dlg->findChild<QComboBox*>(QStringLiteral("artboardsEncoding"));
+                enc->setCurrentIndex(enc->findData(false));
+            });
+            QFile file(dir.filePath(QStringLiteral("q%1.pdf").arg(quality)));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray content = file.readAll();
+            const qsizetype soi = content.indexOf("\xFF\xD8\xFF");
+            QVERIFY(soi > 0);
+            const QImage page = QImage::fromData(content.mid(soi), "jpeg");
+            QCOMPARE(page.size(), QSize(200, 100));
+            QVERIFY(std::abs(page.pixelColor(10, 10).red() - 220) < 4 && std::abs(page.pixelColor(10, 10).green() - 30) < 4);
+            const auto byte = [&](qsizetype i) { return static_cast<uchar>(content.at(i)); };
+            qsizetype at = soi + 2;
+            while (at + 12 < content.size() && byte(at) == 0xFF && byte(at + 1) != 0xC0 && byte(at + 1) != 0xDA) at += 2 + (byte(at + 2) << 8 | byte(at + 3));
+            QCOMPARE(int(byte(at + 1)), 0xC0);
+            QCOMPARE(int(byte(at + 11)), sampling); // échantillonnage de la luminance
+        }
         closer.stop();
     }
 
