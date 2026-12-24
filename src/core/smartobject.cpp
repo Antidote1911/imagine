@@ -52,6 +52,12 @@ std::array<int, 2> filterMove(const std::vector<std::string>& values)
     return {};
 }
 
+bool workableFrame(const Rect& frame, const Rect& canvas)
+{
+    const int64_t area = int64_t(frame.w) * frame.h;
+    return area > 0 && area <= std::max<int64_t>(100'000'000, 9 * int64_t(canvas.w) * canvas.h);
+}
+
 Homography homographyOf(const Affine& m)
 {
     Homography h;
@@ -795,6 +801,10 @@ bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> cli
     if (!l.smart) return false;
     SmartObject sm = folded(l);
     appendStep(sm.steps, h);
+    // Un simple déplacement par la transformation, comme par l'outil Déplacement
+    if (const auto by = wholeShift(snapped(h)))
+        for (SmartFilter& f : sm.filters)
+            if (followsMoves(f)) moveFilter(f.values, by->first, by->second);
     if (method) sm.method = withoutVariants(*method);
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     renderSmart(l, false, clip);

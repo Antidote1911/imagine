@@ -584,10 +584,14 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
     if (saved) {
         // Le maillage reste où l'objet l'a emmené, étendu à toute l'image
         const auto [dx, dy] = img::filterMove(*session->editedFilterValues());
-        field_ = saved->field.movedBy(dx, dy).covering(bounds_);
-        bounds_ = field_.bounds();
-        edited_ = true;
-    } else {
+        const img::LiquifyField moved = saved->field.movedBy(dx, dy);
+        if (img::workableFrame(moved.bounds().united(bounds_), bounds_)) {
+            field_ = moved.covering(bounds_);
+            bounds_ = field_.bounds();
+            edited_ = true;
+        }
+    }
+    if (!edited_) { // sinon, un maillage démesuré est étiré sur l'image (restoreState)
         field_ = img::LiquifyField(bounds_, img::LiquifyField::autoCell(bounds_));
     }
 

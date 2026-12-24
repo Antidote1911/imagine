@@ -64,6 +64,9 @@ struct SmartFilter {
 // gardé avec leurs réglages (« x:moved=dx,dy »)
 bool followsMoves(const SmartFilter& f);
 std::array<int, 2> filterMove(const std::vector<std::string>& values);
+// La boîte d'un de ces filtres peut s'ouvrir à la place gardée : pas un cadre démesuré d'un fichier abîmé ou d'un objet emmené très
+// loin, qui remplirait la mémoire
+bool workableFrame(const Rect& frame, const Rect& canvas);
 // Les réglages du filtre index de l'objet l, déplacement en cours compris
 std::vector<std::string> smartFilterValues(const Layer& l, int index);
 

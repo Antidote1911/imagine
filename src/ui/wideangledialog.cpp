@@ -295,7 +295,7 @@ WideAngleDialog::WideAngleDialog(QWidget* parent, Session* session, double focal
     if (const auto values = session->editedFilterValues())
         if (const auto saved = decodeWide(*values)) {
             const auto [dx, dy] = img::filterMove(*values);
-            bounds_ = saved->frame.translated(dx, dy);
+            if (img::workableFrame(saved->frame, bounds_)) bounds_ = saved->frame.translated(dx, dy);
         }
     // Le calque cible, réduit à 800 pixels de côté au plus pour l'aperçu (PhotoCraft)
     {

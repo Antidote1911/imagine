@@ -34084,7 +34084,14 @@ static void testSmartFilterFollowsMove()
         }
         l().x -= 9, l().y -= 5; // de retour : plus rien à garder
         CHECK((filterMove(smartFilterValues(l(), 0)) == std::array{0, 0}) && smartFilterValues(l(), 0).empty() && smartFilterValues(l(), 1).empty());
+        // Déplacé par la Transformation manuelle ; un demi-pixel ou une échelle laisse le filtre à sa place
+        CHECK(transformSmartObject(l(), homographyOf(Affine::translation(9, 5))));
+        CHECK((l().pixelAt(30, 26).g == 255) == follows && (l().pixelAt(21, 21).g == 255) == !follows);
+        CHECK(transformSmartObject(l(), homographyOf(Affine::translation(0.5, 0))));
+        CHECK((filterMove(smartFilterValues(l(), 0)) == (follows ? std::array{9, 5} : std::array{0, 0})));
     }
+    CHECK(workableFrame({-50, 0, 300, 200}, {0, 0, 200, 200}) && workableFrame({0, 0, 60000, 60000}, {0, 0, 30000, 30000}));
+    CHECK(!workableFrame({0, 0, 300000, 300000}, {0, 0, 200, 200}) && !workableFrame({}, {0, 0, 200, 200}));
 }
 
 // Contenu en bichromie ou multicouche dans un document 16 ou 32 bits : ses valeurs, sans passer par 8 bits
