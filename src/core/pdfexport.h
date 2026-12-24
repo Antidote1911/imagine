@@ -3,6 +3,7 @@
 // écrit pour Fichier › Exportation › Plans de travail en PDF… (règles de PhotoCraft).
 
 #include "color.h"
+#include "pdfwriter.h"
 
 #include <cstdint>
 #include <string>
@@ -19,12 +20,13 @@ struct PdfPage {
     std::vector<uint8_t> alpha;
     IccProfilePtr profile; // RVB, incorporé (ICCBased) ; nullptr : RVB du périphérique
     double dpi = 72; // la page mesure pixels / dpi × 72 points
+    std::vector<PdfPlate> plates; // les tons directs, en surimpression par-dessus l'image ; la première imprimée dessous
 };
 
-// Écrit les pages dans l'ordre donné. Faux si le fichier ne peut pas être écrit ou si une page est vide.
-bool writeImagePdf(const std::string& path, const std::vector<PdfPage>& pages, const std::string& title = {});
+// Écrit les pages dans l'ordre donné, avec ce paquet de métadonnées s'il y en a un. Faux si le fichier ne peut pas être écrit ou si une page est vide.
+bool writeImagePdf(const std::string& path, const std::vector<PdfPage>& pages, const std::string& title = {}, const std::string& xmp = {});
 
 // Le même document, en mémoire (pour les tests)
-std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title = {});
+std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title = {}, const std::string& xmp = {});
 
 } // namespace img

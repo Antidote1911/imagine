@@ -159,6 +159,29 @@ std::u32string utf32(const std::string& utf8)
     return out;
 }
 
+bool pdfReservedInk(const std::string& name) { return name == "All" || name == "None"; }
+
+std::vector<std::string> pdfInkNames(const std::vector<PdfPlate>& plates)
+{
+    std::vector<std::string> names;
+    for (const PdfPlate& p : plates) names.push_back(p.name);
+    for (std::string& name : names) {
+        if (!pdfReservedInk(name)) continue;
+        const std::string spot = "Spot " + name;
+        std::string free = spot;
+        for (int n = 2; std::ranges::find(names, free) != names.end(); ++n) free = spot + " " + std::to_string(n);
+        name = free;
+    }
+    return names;
+}
+
+std::string pdfInkSpace(const PdfPlate& plate, const std::string& name)
+{
+    std::string ink;
+    for (float v : plate.cmyk) ink += (ink.empty() ? "" : " ") + fixed(std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0, 4);
+    return "[/Separation " + pdfName(name) + " /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [" + ink + "] /N 1 >>]";
+}
+
 std::optional<std::string> PdfSelectionFont::encode(const std::u32string& text) const
 {
     if (chars_.size() > kMaxChars) return std::nullopt;
@@ -307,11 +330,8 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
                    "\nendstream");
         };
         if (!p.px.empty()) image(space(p), p.px);
-        for (const PdfPlate& s : p.plates) {
-            std::string ink;
-            for (float v : s.cmyk) ink += (ink.empty() ? "" : " ") + fixed(std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0, 4);
-            image("[/Separation " + pdfName(s.name) + " /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [" + ink + "] /N 1 >>]", s.px);
-        }
+        const std::vector<std::string> inks = pdfInkNames(p.plates);
+        for (size_t s = 0; s < p.plates.size(); ++s) image(pdfInkSpace(p.plates[s], inks[s]), p.plates[s].px);
     }
     // Sans compression : un lecteur de métadonnées trouve le paquet en parcourant le fichier
     if (!xmp.empty()) object("<< /Type /Metadata /Subtype /XML /Length " + std::to_string(xmp.size()) + " >>\nstream\n" + xmp + "\nendstream");
@@ -328,7 +348,7 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         object("<< /N " + std::to_string(p->channels()) + " /Alternate " + device(p->channels()) + " /Filter /FlateDecode /Length " + std::to_string(z.size()) +
                " >>\nstream\n" + z + "\nendstream");
     }
-    if (plates) object("<< /Type /ExtGState /OP true /op true /OPM 1 >>");
+    if (plates) object(kPdfOverprint);
     if (!title.empty()) object("<< /Title <FEFF" + utf16Hex(utf32(title)) + "> >>");
     const size_t info = title.empty() ? 0 : offsets.size();
     const size_t xref = pdf.size();

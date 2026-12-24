@@ -57631,6 +57631,98 @@ private slots:
         QCOMPARE(planes, (std::vector<QByteArray>{QByteArray(400, '\0'), QByteArray(400, '\xff')}));
     }
 
+    // « All » imprimerait l'encre sur toutes les plaques et « None » sur aucune : le PDF leur donne un autre nom, et le dit
+    void pdfReservedInkNames()
+    {
+        img::Document d(20, 10);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 20, 10}, {200, 200, 200, 255});
+        for (const char* name : {"All", "None", "Spot None", "all"}) {
+            img::AlphaChannel c;
+            c.name = name;
+            c.spot = true;
+            c.plane = img::channelFromSelection(img::Mask::rect(20, 10, {0, 0, 10, 10}));
+            d.channels.push_back(c);
+        }
+        const PdfSaveResult r = documentToPdf(d);
+        QVERIFY(r.error.isEmpty());
+        for (const char* ink : {"/Separation /Spot#20All ", "/Separation /Spot#20None#202 ", "/Separation /Spot#20None ", "/Separation /all "}) QCOMPARE(int(r.bytes.count(ink)), 1);
+        QVERIFY(!r.bytes.contains("/Separation /All ") && !r.bytes.contains("/Separation /None "));
+        QCOMPARE(int(r.warnings.size()), 4); // aplati, les encres, et une ligne par nom changé
+        QVERIFY(r.warnings[2].contains(QStringLiteral("Spot All")) && r.warnings[3].contains(QStringLiteral("Spot None 2")));
+        QCOMPARE(d.channels[0].name, std::string("All"));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            QFile f(out + QStringLiteral("/encres-reservees.pdf"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(r.bytes) == r.bytes.size());
+        }
+    }
+
+    // Plans de travail en PDF : les tons directs du document par-dessus chaque page, à leur place, en JPEG comme en ZIP
+    void artboardPdfSpotPlates()
+    {
+        img::Document boards(40, 20);
+        for (int k = 0; k < 2; ++k) {
+            img::Layer b;
+            b.name = k ? "Droite" : "Gauche";
+            b.group = true;
+            img::Artboard board;
+            board.rect = {k * 20, 0, 20, 20};
+            b.artboard = board;
+            std::vector<img::Layer> stack = boards.layers();
+            stack.push_back(b);
+            boards.restore(stack, 0);
+        }
+        QTemporaryDir dir;
+        ArtboardExportOptions o;
+        o.dir = dir.path();
+        o.format = QStringLiteral("pdf");
+        const auto written = [&](const QString& name, QStringList* warnings) {
+            const Session s(boards, QStringLiteral("Plans"));
+            o.prefix = name;
+            QString error;
+            const QStringList files = exportArtboardsToPdf(&s, o, &error, warnings);
+            QFile f(files.value(0));
+            return error.isEmpty() && f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        QStringList warnings;
+        const QByteArray plain = written(QStringLiteral("sans"), &warnings);
+        QVERIFY(!plain.isEmpty() && warnings.isEmpty() && !plain.contains("Separation") && !plain.contains("/ExtGState") && !plain.contains("/Metadata"));
+        img::AlphaChannel ink;
+        ink.name = "Or";
+        ink.plane = img::channelFromSelection(img::Mask::rect(40, 20, {20, 0, 20, 20}));
+        boards.channels = {ink};
+        QCOMPARE(written(QStringLiteral("alpha"), &warnings), plain); // une couche alpha n'est pas une encre : les mêmes octets
+        boards.channels[0].spot = true;
+        boards.channels[0].color = {0.8f, 0.6f, 0.1f};
+        const auto planes = [](const QByteArray& pdf) {
+            std::vector<QByteArray> out;
+            for (qsizetype at = pdf.indexOf("[/Separation /Or "); at >= 0; at = pdf.indexOf("[/Separation /Or ", at + 1)) {
+                const qsizetype from = pdf.indexOf("stream\n", at) + 7, to = pdf.indexOf("\nendstream", from);
+                out.push_back(qUncompress(QByteArray("\0\x10\0\0", 4) + pdf.mid(from, to - from)));
+            }
+            return out;
+        };
+        for (const bool zip : {false, true}) {
+            o.zip = zip;
+            const QByteArray pdf = written(zip ? QStringLiteral("zip") : QStringLiteral("jpeg"), &warnings);
+            QCOMPARE(planes(pdf), (std::vector<QByteArray>{QByteArray(400, '\0'), QByteArray(400, '\xff')}));
+            QVERIFY(pdf.contains("/OP true /op true /OPM 1") && pdf.contains("<pcsp:name>Or</pcsp:name>") && pdf.contains("/Metadata"));
+            QCOMPARE(int(pdf.count("/GS0 gs")), 2);
+        }
+        QCOMPARE(int(warnings.size()), 2); // un par export
+        QVERIFY(warnings[0].contains(QStringLiteral("Or")));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            for (const char* name : {"jpeg", "zip"}) QVERIFY(QFile::copy(dir.filePath(QLatin1String(name) + QStringLiteral(".pdf")), out + QStringLiteral("/plans-") + QLatin1String(name) + QStringLiteral(".pdf")));
+        }
+        // Avec le nom du plan, la bordure de 2 px n'a pas d'encre
+        o.name.enabled = true;
+        const std::vector<QByteArray> named = planes(written(QStringLiteral("nom"), nullptr));
+        QCOMPARE(int(named.size()), 2);
+        QCOMPARE(int(named[1].size()), 24 * 24);
+        for (int y = 0; y < 24; ++y)
+            for (int x = 0; x < 24; ++x) QCOMPARE(uchar(named[1][y * 24 + x]), uchar(x >= 2 && y >= 2 && x < 22 && y < 22 ? 255 : 0));
+    }
+
     // Enregistrer en PDF garde le mode du document (RVB, gris, CMJN) et son profil ICC, pour l'image et pour les tracés
     void pdfKeepsColorMode()
     {

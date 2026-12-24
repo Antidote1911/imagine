@@ -18818,6 +18818,10 @@ Do you want to continue?</translation>
         <source>Encres écrites en tons directs, en surimpression et en 8 bits : %1. Un lecteur qui ne simule pas la surimpression ne montre que la dernière.</source>
         <translation>Inks written as overprinting spot colors, in 8 bits: %1. A viewer that does not simulate overprint shows only the last one.</translation>
     </message>
+    <message>
+        <source>Le PDF réserve le nom « %1 » : l&apos;encre y porte le nom « %2 ».</source>
+        <translation>PDF reserves the name “%1”: the ink is named “%2” in the file.</translation>
+    </message>
 </context>
 <context>
     <name>PluginPreview</name>

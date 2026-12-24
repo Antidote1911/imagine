@@ -101,6 +101,16 @@ private:
 
 std::u32string utf32(const std::string& utf8);
 
+// « All » (toutes les encres) et « None » (aucune) ont un sens propre dans un espace /Separation : l'encre d'un ton direct de ce nom
+// s'imprimerait partout, ou nulle part
+bool pdfReservedInk(const std::string& name);
+// Les noms d'encre écrits pour ces tons directs, uniques là où un nom réservé a dû changer : « All » devient « Spot All »
+std::vector<std::string> pdfInkNames(const std::vector<PdfPlate>& plates);
+// L'espace /Separation d'un ton direct, sous ce nom d'encre
+std::string pdfInkSpace(const PdfPlate& plate, const std::string& name);
+// L'état graphique de la surimpression : une encre n'y efface pas les autres
+inline constexpr const char* kPdfOverprint = "<< /Type /ExtGState /OP true /op true /OPM 1 >>";
+
 // Le document PDF, ou vide si une page est vide ou si un nombre n'est pas fini. xmp : paquet de métadonnées, title : titre du
 // document (vides : aucun)
 std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp, const std::string& title = {});

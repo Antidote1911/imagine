@@ -72,12 +72,15 @@ bool writeFile(const Session* s, QImage image, const QString& path, const Export
     return fileexport::write(s->doc(), std::move(image), path, o.format, settings, o.options, error);
 }
 
+// La largeur de la bordure du nom autour d'un plan de w × h
+int nameBorder(int w, int h) { return static_cast<int>(std::lround((w + h) / 20.0)); }
+
 // Inclure le nom du plan de travail (PhotoCraft) : une bordure de (l + h) / 20 px de chaque côté, de la couleur
 // « Extension de la zone de travail », et le nom dans la bordure du haut, son encre alignée sur le bord gauche du
 // plan et centrée dans la hauteur de la bordure ; ce qui dépasse la bordure est coupé
 QImage withNameBorder(const QImage& board, const QString& name, const ArtboardNameOptions& o, double dpi)
 {
-    const int b = static_cast<int>(std::lround((board.width() + board.height()) / 20.0));
+    const int b = nameBorder(board.width(), board.height());
     QImage out(board.width() + 2 * b, board.height() + 2 * b, QImage::Format_ARGB32_Premultiplied);
     out.fill(o.extension);
     QPainter p(&out);
@@ -106,6 +109,21 @@ QString portable(QString name)
     for (QChar& c : name)
         if (QStringLiteral("/\\:*?\"<>|").contains(c) || c.unicode() < 32) c = QLatin1Char('_');
     return name.isEmpty() ? QStringLiteral("_") : name;
+}
+
+// Les tons directs du document sur un plan ; la bordure du nom, s'il en a une, n'a pas d'encre
+std::vector<img::PdfPlate> boardPlates(const img::Document& doc, const img::Rect& r, bool named)
+{
+    std::vector<img::PdfPlate> plates = img::pdfPlates(doc, r);
+    if (!named) return plates;
+    const int b = nameBorder(r.w, r.h);
+    const auto inner = static_cast<std::size_t>(r.w), wide = static_cast<std::size_t>(r.w + 2 * b), edge = static_cast<std::size_t>(b);
+    for (img::PdfPlate& p : plates) {
+        std::vector<uint8_t> px(wide * static_cast<std::size_t>(r.h + 2 * b));
+        for (std::size_t y = 0; y < static_cast<std::size_t>(r.h); ++y) std::copy_n(p.px.data() + y * inner, inner, px.data() + (y + edge) * wide + edge);
+        p.px = std::move(px);
+    }
+    return plates;
 }
 
 img::PdfPage pdfPage(const QImage& image, const ArtboardExportOptions& o, bool keepAlpha)
@@ -194,14 +212,14 @@ QImage artboardImage(const Session* s, int b, const ArtboardExportOptions& o)
     return image;
 }
 
-QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions& o, QString* error)
+QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions& o, QString* error, QStringList* warnings)
 {
     if (o.format == QLatin1String("pdf")) { // PDF : un seul document à plusieurs pages, « <préfixe>.pdf »
         ArtboardExportOptions pdf = o;
         pdf.perArtboard = false;
         pdf.background = true; // les pages PDF ont un fond
         pdf.pageDpi = 72;
-        return exportArtboardsToPdf(s, pdf, error);
+        return exportArtboardsToPdf(s, pdf, error, warnings);
     }
     const std::vector<int> boards = exportedArtboards(s, o.selectedOnly);
     const bool psd = o.format == QLatin1String("psd"); // garde les calques, le fond et les espaces du nom ; pas de nom du plan (PhotoCraft)
@@ -226,7 +244,7 @@ QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions
     return files;
 }
 
-QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& o, QString* error)
+QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& o, QString* error, QStringList* warnings)
 {
     std::vector<int> boards = exportedArtboards(s, o.selectedOnly);
     if (o.reverse) std::reverse(boards.begin(), boards.end());
@@ -241,17 +259,20 @@ QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& 
         pages.push_back(pdfPage(artboardImage(s, b, one), one, !one.background));
         // Les pages sont en RVB : seul un profil RVB du document les décrit
         if (const auto p = o.icc ? imageio::shownProfile(s->doc()) : nullptr; p && p->space() == img::IccSpace::Rgb) pages.back().profile = p;
+        pages.back().plates = boardPlates(s->doc(), l.artboard->rect, o.name.enabled);
     }
     QStringList files;
+    if (pages.empty()) return files;
+    const std::string xmp = img::xmpWithPlates({}, pages.front().plates); // les mêmes encres sur chaque page
+    if (warnings) *warnings << pdfInkWarnings(pages.front().plates);
     const auto write = [&](const QString& path, const std::vector<img::PdfPage>& some, const QString& title) {
-        if (!img::writeImagePdf(QDir::toNativeSeparators(path).toStdString(), some, title.toStdString())) {
+        if (!img::writeImagePdf(QDir::toNativeSeparators(path).toStdString(), some, title.toStdString(), xmp)) {
             if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
             return false;
         }
         files << path;
         return true;
     };
-    if (pages.empty()) return files;
     if (o.perArtboard) {
         const std::vector<std::string> names = img::artboardFileNames(s->doc(), boards, o.prefix.toStdString(), false);
         for (std::size_t k = 0; k < boards.size(); ++k)
@@ -423,6 +444,9 @@ QDialogButtonBox* runButtons(QDialog& dlg)
     return buttons;
 }
 
+// Les avertissements sous le message de fin
+QString inkNote(const QStringList& warnings) { return warnings.isEmpty() ? QString() : QStringLiteral("\n\n") + warnings.join(QLatin1Char('\n')); }
+
 } // namespace
 
 bool runArtboardsToFiles(QWidget* parent, Session* s)
@@ -465,7 +489,8 @@ bool runArtboardsToFiles(QWidget* parent, Session* s)
     o.quality = quality->value();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString error;
-    const QStringList files = exportArtboardsToFiles(s, o, &error);
+    QStringList warnings;
+    const QStringList files = exportArtboardsToFiles(s, o, &error, &warnings);
     QApplication::restoreOverrideCursor();
     if (!error.isEmpty()) {
         QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), error);
@@ -473,7 +498,7 @@ bool runArtboardsToFiles(QWidget* parent, Session* s)
     }
     QMessageBox::information(parent, ArtboardExport::tr("Plans de travail vers fichiers"),
                              ArtboardExport::tr("Le script Plans de travail vers fichiers a abouti (%n fichier(s)).", nullptr,
-                                                         static_cast<int>(files.size())));
+                                                         static_cast<int>(files.size())) + inkNote(warnings));
     return true;
 }
 
@@ -559,14 +584,15 @@ bool runArtboardsToPdf(QWidget* parent, Session* s)
     o.quality = quality->value();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString error;
-    const QStringList files = exportArtboardsToPdf(s, o, &error);
+    QStringList warnings;
+    const QStringList files = exportArtboardsToPdf(s, o, &error, &warnings);
     QApplication::restoreOverrideCursor();
     if (!error.isEmpty()) {
         QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), error);
         return false;
     }
     QMessageBox::information(parent, ArtboardExport::tr("Plans de travail en PDF"),
-                             ArtboardExport::tr("L'exportation des plans de travail en PDF a réussi.") + QLatin1Char('\n') + o.dir);
+                             ArtboardExport::tr("L'exportation des plans de travail en PDF a réussi.") + QLatin1Char('\n') + o.dir + inkNote(warnings));
     return true;
 }
 

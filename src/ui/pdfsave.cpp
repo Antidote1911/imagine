@@ -164,6 +164,19 @@ img::PdfImagePage pageOf(const img::Document& doc, img::Rect r, bool embed)
 
 } // namespace
 
+QStringList pdfInkWarnings(const std::vector<img::PdfPlate>& plates)
+{
+    if (plates.empty()) return {};
+    QStringList names, out;
+    for (const img::PdfPlate& p : plates) names << QString::fromStdString(p.name);
+    out << PdfSave::tr("Encres écrites en tons directs, en surimpression et en 8 bits : %1. Un lecteur qui ne simule pas la surimpression ne montre que la dernière.").arg(names.join(QStringLiteral(", ")));
+    const std::vector<std::string> written = img::pdfInkNames(plates);
+    for (size_t k = 0; k < plates.size(); ++k)
+        if (written[k] != plates[k].name)
+            out << PdfSave::tr("Le PDF réserve le nom « %1 » : l'encre y porte le nom « %2 ».").arg(QString::fromStdString(plates[k].name), QString::fromStdString(written[k]));
+    return out;
+}
+
 QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed)
 {
     img::PdfImagePage page = pageOf(doc, r, embed);
@@ -253,9 +266,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
         xmp = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n" + xmp + "\n<?xpacket end=\"w\"?>";
     const std::vector<img::PdfPlate>& plates = pages.front().plates; // les mêmes encres sur chaque page
     if (!plates.empty()) {
-        QStringList names;
-        for (const img::PdfPlate& p : plates) names << QString::fromStdString(p.name);
-        r.warnings << PdfSave::tr("Encres écrites en tons directs, en surimpression et en 8 bits : %1. Un lecteur qui ne simule pas la surimpression ne montre que la dernière.").arg(names.join(QStringLiteral(", ")));
+        r.warnings << pdfInkWarnings(plates);
         xmp = img::xmpWithPlates(std::move(xmp), plates);
     }
     r.bytes = QByteArray::fromStdString(img::documentPdf(pages, xmp));

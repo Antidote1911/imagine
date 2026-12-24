@@ -25,6 +25,8 @@ struct PdfSaveResult {
 void addPdfPath(std::vector<img::PdfPath>& out, const class QPainterPath& path, img::PdfColor color);
 // Une page de l'image aplatie, et son profil si embed est vrai
 img::PdfImagePage pdfPageOf(img::PaperImage image, double dpi, bool embed = true);
+// Ce qu'il faut savoir des tons directs écrits dans un PDF ; vide sans eux
+QStringList pdfInkWarnings(const std::vector<img::PdfPlate>& plates);
 // embed faux : sans le profil ICC du document
 PdfSaveResult documentToPdf(const img::Document& doc, bool embed = true);
 // Le rectangle r de l'image aplatie, seul : une page de pixels, dans le mode du document, et ses tons directs ; sans autres

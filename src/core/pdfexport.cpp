@@ -51,7 +51,7 @@ std::string textString(const std::string& utf8)
 
 } // namespace
 
-std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title)
+std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title, const std::string& xmp)
 {
     if (pages.empty()) return {};
     // Un profil ICC de la version 4 demande un PDF 1.7
@@ -71,16 +71,26 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
     };
     // Objets : 1 catalogue, 2 arbre des pages, 3 informations ; puis par page : page, contenu, image, masque
     const int perPage = 4;
-    // Le profil du document, le même pour toutes les pages, est le dernier objet
+    // Le profil du document, le même pour toutes les pages, est l'objet suivant
     IccProfilePtr profile;
     for (const PdfPage& p : pages)
         if (p.profile && p.profile->space() == IccSpace::Rgb) profile = p.profile;
     const int profileId = 4 + static_cast<int>(pages.size()) * perPage;
     const std::string rgb = profile ? "[/ICCBased " + std::to_string(profileId) + " 0 R]" : "/DeviceRGB";
+    // Viennent après lui, s'il y en a : les tons directs de chaque page, leur surimpression, puis les métadonnées
+    int next = profileId + (profile ? 1 : 0);
+    std::vector<int> firstPlate;
+    bool plates = false;
+    for (const PdfPage& p : pages) {
+        firstPlate.push_back(next);
+        next += static_cast<int>(p.plates.size());
+        plates = plates || !p.plates.empty();
+    }
+    const int overprint = next, metadata = next + plates;
     std::string kids;
     for (std::size_t p = 0; p < pages.size(); ++p) kids += std::to_string(4 + static_cast<int>(p) * perPage) + " 0 R ";
     begin(1);
-    pdf += "<</Type /Catalog /Pages 2 0 R>>\nendobj\n";
+    pdf += "<</Type /Catalog /Pages 2 0 R" + (xmp.empty() ? std::string() : " /Metadata " + std::to_string(metadata) + " 0 R") + ">>\nendobj\n";
     begin(2);
     pdf += "<</Type /Pages /Kids [" + kids + "] /Count " + std::to_string(pages.size()) + ">>\nendobj\n";
     begin(3);
@@ -89,6 +99,7 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
         const PdfPage& pg = pages[p];
         const std::size_t count = static_cast<std::size_t>(pg.width) * static_cast<std::size_t>(pg.height);
         if (pg.width <= 0 || pg.height <= 0 || (pg.jpeg.empty() && pg.rgb.size() != count * 3)) return {};
+        if (std::ranges::any_of(pg.plates, [&](const PdfPlate& s) { return s.px.size() != count; })) return {};
         const bool masked = pg.alpha.size() == count;
         const int page = 4 + static_cast<int>(p) * perPage, content = page + 1, image = page + 2, mask = page + 3;
         const std::string w = std::to_string(pg.width), h = std::to_string(pg.height);
@@ -105,9 +116,15 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
             return s;
         };
         const std::string pw = points(pg.width), ph = points(pg.height);
+        std::string inks, drawn = "q " + pw + " 0 0 " + ph + " 0 0 cm /Im0 Do Q";
+        for (std::size_t s = 0; s < pg.plates.size(); ++s) {
+            const std::string name = "/Sp" + std::to_string(s);
+            inks += " " + name + " " + std::to_string(firstPlate[p] + static_cast<int>(s)) + " 0 R";
+            drawn += "\nq /GS0 gs " + pw + " 0 0 " + ph + " 0 0 cm " + name + " Do Q";
+        }
         pdf += "<</Type /Page /Parent 2 0 R /MediaBox [0 0 " + pw + " " + ph + "] /Resources <</XObject <</Im0 " +
-               std::to_string(image) + " 0 R>>>> /Contents " + std::to_string(content) + " 0 R>>\nendobj\n";
-        stream(content, "", "q " + pw + " 0 0 " + ph + " 0 0 cm /Im0 Do Q");
+               std::to_string(image) + " 0 R" + inks + ">>" + (inks.empty() ? std::string() : " /ExtGState <</GS0 " + std::to_string(overprint) + " 0 R>>") + ">> /Contents " + std::to_string(content) + " 0 R>>\nendobj\n";
+        stream(content, "", drawn);
         std::string dict = " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace " + rgb + " /BitsPerComponent 8";
         if (masked) dict += " /SMask " + std::to_string(mask) + " 0 R";
         if (!pg.jpeg.empty()) stream(image, dict + " /Filter /DCTDecode", pg.jpeg);
@@ -119,8 +136,17 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
             begin(mask); // objet réservé, sans usage : la numérotation reste régulière
             pdf += "null\nendobj\n";
         }
+        const std::vector<std::string> names = pdfInkNames(pg.plates);
+        for (std::size_t s = 0; s < pg.plates.size(); ++s)
+            stream(firstPlate[p] + static_cast<int>(s), " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace " + pdfInkSpace(pg.plates[s], names[s]) +
+                                                            " /BitsPerComponent 8 /Filter /FlateDecode", deflate(pg.plates[s].px.data(), pg.plates[s].px.size()));
     }
     if (profile) stream(profileId, " /N 3 /Alternate /DeviceRGB /Filter /FlateDecode", deflate(profile->bytes().data(), profile->bytes().size()));
+    if (plates) {
+        begin(overprint);
+        pdf += std::string(kPdfOverprint) + "\nendobj\n";
+    }
+    if (!xmp.empty()) stream(metadata, " /Type /Metadata /Subtype /XML", xmp);
     const std::size_t xref = pdf.size();
     pdf += "xref\n0 " + std::to_string(offsets.size()) + "\n0000000000 65535 f \n";
     char buf[32];
@@ -132,9 +158,9 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
     return pdf;
 }
 
-bool writeImagePdf(const std::string& path, const std::vector<PdfPage>& pages, const std::string& title)
+bool writeImagePdf(const std::string& path, const std::vector<PdfPage>& pages, const std::string& title, const std::string& xmp)
 {
-    const std::string pdf = imagePdf(pages, title);
+    const std::string pdf = imagePdf(pages, title, xmp);
     if (pdf.empty()) return false;
     std::ofstream f(path, std::ios::binary);
     if (!f) return false;

@@ -45,8 +45,9 @@ std::vector<int> exportedArtboards(const Session* s, bool selectedOnly);
 // Le plan b tel qu'il est écrit dans son fichier (fond, chevauchements, bordure du nom)
 QImage artboardImage(const Session* s, int b, const ArtboardExportOptions& o);
 // Écrit les fichiers ; renvoie leurs chemins (vide et error rempli en cas d'échec)
-QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions& o, QString* error);
-QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& o, QString* error);
+QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions& o, QString* error, QStringList* warnings = nullptr);
+// warnings, s'il n'est pas nul : ce qu'il faut savoir des tons directs du document, écrits par-dessus chaque page
+QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& o, QString* error, QStringList* warnings = nullptr);
 
 // Fichier › Exportation › Compositions de calques vers fichiers… (PhotoCraft) : un fichier par composition,
 // « <préfixe>_<rang>_<nom>[_<commentaire>].<ext> » ; comps vide : toutes
