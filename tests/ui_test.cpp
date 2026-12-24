@@ -51254,6 +51254,120 @@ private slots:
         QSettings().remove(QStringLiteral("filter/gallery"));
     }
 
+    // Aperçu d'un grand document : un geste montre la partie visible sans bloquer la boîte ; au repos et après OK, les pixels
+    // sont ceux du filtre entier
+    void livePreview_data()
+    {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<int>("field");
+        QTest::addColumn<double>("value");
+        QTest::newRow("gaussien") << QStringLiteral("filter.blur.gaussianBlur") << 0 << 9.0;
+        QTest::newRow("accentuation") << QStringLiteral("filter.sharpen.unsharpMask") << 1 << 7.0;
+        QTest::newRow("bruit") << QStringLiteral("filter.noise.reduceNoise") << 0 << 8.0;
+        QTest::newRow("surface") << QStringLiteral("filter.blur.surfaceBlur") << 0 << 9.0;
+        QTest::newRow("mediane") << QStringLiteral("filter.noise.median") << 0 << 6.0;
+        QTest::newRow("objectif") << QStringLiteral("filter.blur.lensBlur") << 1 << 12.0;
+        QTest::newRow("tourbillon") << QStringLiteral("filter.distort.twirl") << 0 << 120.0;
+        QTest::newRow("inclinaison") << QStringLiteral("filter.blurGallery.tiltShift") << 0 << 22.0;
+        QTest::newRow("mosaique") << QStringLiteral("filter.pixelate.mosaic") << 0 << 13.0;
+        QTest::newRow("vibrance") << QStringLiteral("image.adjustments.vibrance") << 0 << 70.0;
+        QTest::newRow("tons fonces") << QStringLiteral("image.adjustments.shadowsHighlights") << 0 << 80.0;
+    }
+
+    void livePreview()
+    {
+        QFETCH(QString, command);
+        QFETCH(int, field);
+        QFETCH(double, value);
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        constexpr int W = 2000, H = 1500;
+        auto* canvas = w.newDocument(W, H, true);
+        Session* s = canvas->session();
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Motif");
+                std::vector<uint8_t> px(size_t(W) * H * 4);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x) {
+                        uint8_t* p = &px[(size_t(y) * W + size_t(x)) * 4];
+                        const uint32_t n = (uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u) * 2654435761u >> 28;
+                        p[0] = uint8_t(x / 40 % 2 * 120 + 40 + n), p[1] = uint8_t(y / 9 + n), p[2] = uint8_t((x + y) / 30 % 2 * 90 + 60 + n), p[3] = 255;
+                    }
+                d.layer(i).pixels.writeRect({0, 0, W, H}, px.data(), W * 4);
+                return true;
+            },
+            QStringLiteral("Test"));
+        s->combineSelection(img::Mask::rect(W, H, {151, 133, 1500, 1201}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        const QImage before = s->render();
+        const int states = s->history().count();
+        QImage rest;
+        enum class End { Accept, AcceptEarly, Cancel };
+        const auto open = [&](End end) {
+            bool ran = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (end == End::Cancel) dlg->reject(); else dlg->accept(); });
+                QList<QDoubleSpinBox*> fields;
+                for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                    if (f->isVisible() && f->isEnabled() && f->objectName() != QLatin1String("filterPaneZoom")) fields << f;
+                QVERIFY(field < fields.size());
+                LivePreview* live = nullptr;
+                QTRY_VERIFY((live = dlg->findChild<LivePreview*>()));
+                QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+                int partial = 0, complete = 0;
+                connect(live, &LivePreview::shown, dlg, [&](bool all, double) { ++(all ? complete : partial); });
+                QDoubleSpinBox* f = fields.at(field);
+                for (int i = 1; i <= 4; ++i) {
+                    f->setValue(value + i);
+                    QTRY_VERIFY(!live->settled()); // rien n'est calculé dans le fil de l'interface
+                    QTest::qWait(5);
+                }
+                f->setValue(value);
+                QTRY_VERIFY(!live->settled());
+                ran = true;
+                if (end == End::AcceptEarly) return;
+                QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+                QVERIFY(complete > 0 && partial + complete > 1);
+                rest = s->render();
+                QVERIFY(rest != before);
+                QCOMPARE(rest.pixelColor(100, 100), before.pixelColor(100, 100)); // hors de la sélection
+                // Case décochée pendant un calcul : l'image d'avant, et rien ne revient
+                auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+                f->setValue(value + 1);
+                QTRY_VERIFY(!live->settled());
+                preview->setChecked(false);
+                QTest::qWait(150);
+                QCOMPARE(s->render(), before);
+                f->setValue(value);
+                preview->setChecked(true);
+                QTRY_VERIFY_WITH_TIMEOUT(live->settled() && s->render() == rest, 60000);
+            });
+            w.command(command)->trigger();
+            QVERIFY(ran);
+        };
+        open(End::Cancel);
+        QCOMPARE(s->render(), before);
+        QCOMPARE(s->history().count(), states);
+        open(End::Accept);
+        QCOMPARE(s->render(), rest);
+        s->undo();
+        QCOMPARE(s->render(), before);
+        const QImage kept = rest;
+        open(End::AcceptEarly); // OK sans attendre le calcul complet
+        QCOMPARE(s->render(), kept);
+        s->undo();
+        if (command.startsWith(QStringLiteral("filter."))) {
+            // Le même filtre, sans boîte
+            w.command(QStringLiteral("filter.lastFilter"))->trigger();
+            QCOMPARE(s->render(), kept);
+        }
+    }
+
     // Aperçu dans les boîtes de filtre (PhotoCraft #3769) : 100 % centré à l'ouverture, zoom, déplacement, comparaison,
     // repère sur l'image ; la vue du document ne bouge pas
     void filterPane()

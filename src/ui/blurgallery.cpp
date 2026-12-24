@@ -100,7 +100,16 @@ struct Gallery {
             if (!area.content.empty()) return at(area.content);
             return at(sel.empty() ? area.canvas : sel.bounds());
         };
-        return fn;
+        // Positions et cadres relatifs, intensités en pixels
+        return std::move(fn).withPartial(-1, [gallery = *this, bounds](double scale) {
+            Gallery small = gallery;
+            for (const Kind kind : {Field, Iris, Tilt})
+                for (Pin& p : small.effects[kind].pins) p.amount *= scale;
+            for (img::BlurPath& p : small.paths) p.speed *= static_cast<float>(scale);
+            FilterFn made = small.filter(bounds);
+            made.partial = nullptr;
+            return made;
+        });
     }
 };
 
@@ -877,6 +886,7 @@ std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, Canv
     }
     auto* editor = new GalleryEditor(dlg, view, bounds.empty() ? doc.bounds() : bounds, std::clamp(first, 0, int(Count) - 1));
     dlg.setFilter([session, editor] { return makeFilter(session, editor->filter()); });
+    dlg.setLiveFilter([session, editor] { return liveFilter(session, editor->filter()); });
     if (!dlg.run(name)) return std::nullopt;
     editor->remember();
     return LastFilter{name, editor->filter()};

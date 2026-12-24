@@ -1,6 +1,7 @@
 // Filtres du menu Filtre : boîtes de dialogue (avec aperçu en direct sur le calque) et filtres sans réglage.
 #pragma once
 
+#include "livepreview.h"
 #include "session.h"
 
 #include <QSize>
@@ -41,11 +42,23 @@ struct FilterFn {
     std::optional<img::Displacement> displacement; // la carte à incorporer sur un objet dynamique
     img::FilterReach reach = img::FilterReach::Canvas;
     img::FilterExact exact; // ce qu'il reçoit d'un document qui n'est pas en RVB 8 bits
+    // Pendant un geste, l'aperçu ne calcule que la partie visible, à la résolution affichée (LiveFilter) : le même filtre
+    // pour une image réduite de scale, la réduction qu'il accepte et les pixels qu'il lit autour d'un point
+    std::function<FilterFn(double scale)> partial;
+    double smallest = 0;
+    int overlap = -1;
     FilterFn() = default;
     template <class F>
         requires std::is_invocable_v<F&, img::FloatImage&, int, int, int, int>
     FilterFn(F f, img::FilterReach r = img::FilterReach::Canvas, img::FilterExact e = {}) : fn(std::move(f)), reach(r), exact(std::move(e))
     {
+    }
+    FilterFn&& withPartial(int reach, std::function<FilterFn(double scale)> make, double least = 0) &&
+    {
+        partial = std::move(make);
+        smallest = least;
+        overlap = reach;
+        return std::move(*this);
     }
     void operator()(img::FloatImage& px, int w, int h, int x0, int y0) const { fn(px, w, h, x0, y0); }
 };
@@ -53,6 +66,9 @@ struct FilterFn {
 // Filtre prêt à appliquer à la cible de la session (alpha gardé selon Session::filterKeepsAlpha)
 Session::Filter makeFilter(bool keepAlpha, FilterFn fn);
 inline Session::Filter makeFilter(Session* session, FilterFn fn) { return makeFilter(session->filterKeepsAlpha(), std::move(fn)); }
+
+// Ce que l'aperçu d'une boîte calcule de ce filtre pendant un geste
+LiveFilter liveFilter(Session* session, const FilterFn& fn);
 
 struct LastDisplacement;
 
