@@ -1290,8 +1290,9 @@ est terminée. Les écarts qui restent sont en section 7.
       réel.
 - [ ] Fichier d'échange : mesurer la mémoire sous macOS (inactif en attendant), essayer sous Windows, sur un disque lent et sur un
       disque vraiment plein. Un dossier qui cesse de répondre après son ouverture bloque encore l'interface, comme dans PhotoCraft.
-- [ ] Encore entiers en mémoire : TIFF à calques en ordre Intel, JPEG progressifs, autres
-      formats ; TIFF à couches séparées à l'enregistrement seulement.
+- [x] TIFF à calques en ordre Intel lus par bandes, série 241 : 1 002 Mio au lieu de 2 399 pour 1,06 Go.
+- [ ] Encore entiers en mémoire : JPEG progressifs, autres formats ; à l'enregistrement seulement, TIFF à couches séparées et TIFF à
+      calques en ordre Intel.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
 - [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
       par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.
@@ -6566,11 +6567,18 @@ la 0.37.0.
 - [x] TIFF Intel. Textes, plans de travail et quinze réglages vérifiés en série 44.
 - [x] Correspondance de couleurs. Réouverture et rendu des tables 3D vérifiés en série 45.
 - [x] TIFF Intel. Objets liés aux fichiers externes vérifiés en série 46.
-- [ ] TIFF Intel. Étendre la lecture aux autres blocs complexes.
+- [x] TIFF Intel : annotations, style de groupe, montage, alias, motifs 16 et 32 bits, masque avec réglages et tout bloc fait d'un
+      descripteur, série 241. Essais `testIntelBlocks`, `testLayeredTiff`.
+- [x] TIFF Intel : un bloc de structure inconnue (`tySh`, `Alph`, provenance `CAI ` remplie) est écarté avec un avertissement, les
+      calques restent, série 241. Essai `testIntelUnknownBlocks`.
+- [ ] TIFF Intel : un bloc connu mais abîmé fait encore ouvrir la seule image fusionnée ; PhotoCraft garde les calques et avertit.
+- [ ] TIFF Intel : à l'enregistrement, un bloc inconnu venu d'un PSD fait refuser l'ordre Intel (message : choisir l'ordre Macintosh).
+      PhotoCraft le retire avec un avertissement.
       L’image fusionnée reste disponible avec un avertissement si la conversion est incomplète.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
-- [ ] Formes. La fusion des courbes reste approchée.
+- [ ] Formes. La fusion des courbes reste approchée, comme dans PhotoCraft (même calcul). Écart mesuré, série 241 : 0,02 à 0,04 px en
+      général, 0,3 px aux pointes à 150 px, 2 px à 1 200 px, et beaucoup de points. Essai `testBakePath`.
 - [x] Cylindre. Orientation et distorsions génériques vérifiées en série 41.
 - [x] Lien sans copie lisible. Réédition manuelle depuis l’aperçu et copie partagée vérifiées en série 47.
 - [ ] Pour un élément de bibliothèque, le rendu et les blocs originaux restent conservés

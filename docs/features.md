@@ -1716,6 +1716,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   Image Processor also keeps layers. Photoshop TIFFs with Intel byte order and RLE or ZIP compression
   also retain type layers, artboards, shapes, frames, styles, embedded Smart Objects and Filter Gallery
   effects. Adjustments such as Levels, Curves and Hue/Saturation remain editable.
+  Notes, group styles, timeline data and 16-bit patterns are also read and saved in Intel byte order.
+  In these files, data Imagine does not know is set aside and reported on opening; the layers are kept.
   Imagine keeps linked Smart Object references without accessing external files. When the source is
   missing, the preview stays visible. Editing or moving its pixels can break the link.
   If the stack is unreadable, Imagine opens the composite and shows a warning.
