@@ -1087,6 +1087,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Filter dialogs also show the result in a preview pane. Drag to pan, click to center, or double-click to see
   the whole image. In most filters, clicking the image centers the pane there. Hold down the Preview checkbox
   to see the image without the filter.
+- On large images the preview keeps up with the slider: the visible part is computed first, at the displayed
+  resolution, then the whole image once you stop.
 - **Filter › Other › Frequency Separation** splits the active layer into two layers grouped above it: **Low Frequency**
   (tone and color) and **High Frequency** (texture and detail, in Linear Light). Together they give the image back; the
   original stays untouched below. The preview shows both side by side: drag on the image to set the radius, or with the

@@ -6602,7 +6602,12 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 - [ ] Réactivité : curseur et pinceau sans retard, y compris avec de grands pinceaux et de grandes images
 - [ ] Tablettes : pression régulière, inclinaison et rotation du stylet (Qt les fournit sur toutes les plateformes)
-- [ ] Aperçu en direct dans tous les filtres
+- [x] Aperçu en direct dans tous les filtres : calcul hors du fil de l'interface, partie visible à la résolution affichée, puis
+      calque entier au repos, série 221. Sur 24 Mpx, vue entière : flou gaussien 2,8 → 28,7 images par seconde, Accentuation
+      1,6 → 24, Réduction du bruit 0,4 → 8,6. Essais `livePreview` et `core_test`.
+- [ ] Aperçu en direct, écarts restants : Galerie de filtres en vue entière, Dispersion, calques de filtre et filtres
+      dynamiques ; version réduite d'Ondulation, Demi-teintes, Pointillisme, Extrusion, Carrelage, Fibres, Halo, Éclairage.
+      Remplacement de couleur, Halo et Carrelage un peu plus lents qu'avant. Geste non essayé en 16 et 32 bits, CMJN et Lab.
 - [ ] Fichiers PSD relus sans erreur par Photoshop
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
 - [x] Export AVIF avec transparence et profil ICC, série 50.
