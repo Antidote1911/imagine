@@ -208,6 +208,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
+- Large brushes: painting, cloning, retouching and the Healing Brush blend are computed on several cores, in 8, 16 and
+  32 bits. Layer effects are not computed again when painting leaves the shape of the layer unchanged.
 
 ## Color modes, bit depth and profiles
 

@@ -232,6 +232,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
+- Grands pinceaux : la peinture, le clonage, les retouches et le raccord du Correcteur se calculent sur plusieurs cœurs, en 8,
+  16 et 32 bits. Les effets d’un calque ne sont pas recalculés quand la peinture ne change pas sa forme.
 
 ## Modes de couleur, profondeur et profils
 

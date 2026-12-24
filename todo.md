@@ -6608,6 +6608,15 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] Aperçu en direct, écarts restants : Galerie de filtres en vue entière, Dispersion, calques de filtre et filtres
       dynamiques ; version réduite d'Ondulation, Demi-teintes, Pointillisme, Extrusion, Carrelage, Fibres, Halo, Éclairage.
       Remplacement de couleur, Halo et Carrelage un peu plus lents qu'avant. Geste non essayé en 16 et 32 bits, CMJN et Lab.
+- [x] Grands pinceaux : tampons du Clonage, de la Forme d'historique et des retouches répartis sur les cœurs, et tous les
+      pinceaux en 16 et 32 bits, série 222. À 1000 px sur 24 Mpx, 15 à 39 ms par position deviennent 1 à 5. Essai `testSharedDabs`.
+- [x] Correcteur : raccord au relâchement sur plusieurs cœurs, 9,4 s → 0,5 s pour un long trait de 1000 px, série 222. Essai
+      `testSharedHealing`.
+- [x] Styles de calque : cartes des effets gardées pendant le trait tant que la forme du calque ne change pas, série 222. Essai
+      `testStyleWhilePainting`.
+- [ ] Peindre au bord d'un calque à Contour ou à Biseautage : 200 à 300 ms par image sur 24 Mpx.
+- [ ] Documents 16 bits : 50 à 80 ms au relâchement du bouton ; Flou et Mélangeur de 1000 px encore en retard.
+- [ ] Correcteur : 0,2 à 0,7 s au relâchement d'un long trait ; Forme double toujours sur un seul cœur.
 - [ ] Fichiers PSD relus sans erreur par Photoshop
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
 - [x] Export AVIF avec transparence et profil ICC, série 50.
