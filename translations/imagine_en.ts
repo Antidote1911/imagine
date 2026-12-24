@@ -15376,6 +15376,10 @@ Do you want to continue?</translation>
         <source>Le document de la carte de déplacement est introuvable.</source>
         <translation>The displacement map document was not found.</translation>
     </message>
+    <message>
+        <source>Impossible de fusionner les composants de forme : fermez ou supprimez d'abord les sous-tracés ouverts.</source>
+        <translation>Cannot merge shape components: close or delete the open subpaths first.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

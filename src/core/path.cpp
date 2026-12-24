@@ -822,6 +822,11 @@ std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, in
     return out;
 }
 
+bool canBakePath(const Path& path)
+{
+    return std::ranges::all_of(path.subpaths, [](const Subpath& s) { return s.closed || s.knots.empty(); });
+}
+
 Path bakePath(const Path& path, double tolerance)
 {
     if (auto result = pathOutline(path, false)) return std::move(*result);

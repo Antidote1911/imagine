@@ -8213,11 +8213,12 @@ bool Session::canCombineShapes(bool merge) const
     return chosen.size() > 1 && std::ranges::all_of(chosen, [&](int i) { return shape(doc_.layer(i)); });
 }
 
-void Session::mergeVectorMask(const QString& label)
+bool Session::mergeVectorMask(const QString& label)
 {
-    if (isTransforming() || !editingVectorMask()) return;
+    if (isTransforming() || !editingVectorMask()) return true;
     img::Layer& l = *doc_.activeLayer();
-    if (l.vmask->path.components().size() < 2 || (l.allLocks() & (img::LockPixels | img::LockAll)) || !doc_.shown(doc_.active())) return;
+    if (l.vmask->path.components().size() < 2 || (l.allLocks() & (img::LockPixels | img::LockAll)) || !doc_.shown(doc_.active())) return true;
+    if (!img::canBakePath(l.vmask->path)) return false;
     // Des composants qui s'annulent ne couvrent rien, mais un masque vide montre tout : il s'inverse alors
     l.vmask->path = img::bakePath(l.vmask->path);
     if (l.vmask->path.empty()) l.vmask->inverted = !l.vmask->inverted;
@@ -8226,10 +8227,16 @@ void Session::mergeVectorMask(const QString& label)
     emit pathsChanged();
     recorder::path(doc_, label, kLayerPath, chosenPath());
     commit(label);
+    return true;
 }
 
-bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
+bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label, bool* open)
 {
+    const auto bakes = [open](const img::Path& path) {
+        const bool ok = img::canBakePath(path);
+        if (!ok && open) *open = true;
+        return ok;
+    };
     if (isTransforming()) return false;
     std::vector<int> ids; // du bas vers le haut
     for (int i : doc_.selectedBlocks())
@@ -8249,6 +8256,7 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
         if (!op) {
             for (int i : ids) // Fusionner les composants : refusé sur un calque verrouillé (PhotoCraft)
                 if (doc_.layer(i).allLocks() & (img::LockPixels | img::LockAll)) return false;
+            if (!bakes(path)) return false;
             path = img::bakePath(path);
         }
         const uint64_t keep = doc_.layer(ids.back()).uid;
@@ -8271,7 +8279,7 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
             for (size_t j = 1; j < path.subpaths.size(); ++j)
                 if (path.subpaths[j].op != img::PathOp::Join) path.subpaths[j].op = *op;
         } else {
-            if (l->allLocks() & (img::LockPixels | img::LockAll)) return false;
+            if (l->allLocks() & (img::LockPixels | img::LockAll) || !bakes(path)) return false;
             path = img::bakePath(path);
         }
     }

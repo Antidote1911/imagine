@@ -1176,10 +1176,14 @@ void MainWindow::createBars()
             if (selects) return s->toolPath();
             return s->chosenPath() != -1 ? s->chosenPath() : s->shownWorkPath(true);
         }();
-        if (target == Session::kLayerPath && !shapes && s->editingVectorMask()) return s->mergeVectorMask(tr("Fusionner les composants de forme"));
+        if (target == Session::kLayerPath && !shapes && s->editingVectorMask()) {
+            if (!s->mergeVectorMask(tr("Fusionner les composants de forme"))) refuseOpenMerge();
+            return;
+        }
         if (target == Session::kLayerPath || (selects && target == -1)) return combineShapes(-1);
         img::Path* path = s->pathAt(target);
         if (!path || path->components().size() < 2) return;
+        if (!img::canBakePath(*path)) return refuseOpenMerge();
         if (target != s->activePath()) s->editPath(target); // fondu sans être choisi ; caché, il se montre à nouveau
         else s->editPath(-1);
         *path = img::bakePath(*path);
@@ -11038,6 +11042,11 @@ void MainWindow::renderArt(bool (*run)(QWidget*, Session*))
     run(this, s);
 }
 
+void MainWindow::refuseOpenMerge()
+{
+    QMessageBox::warning(this, tr("Imagine"), tr("Impossible de fusionner les composants de forme : fermez ou supprimez d'abord les sous-tracés ouverts."));
+}
+
 void MainWindow::combineShapes(int op)
 {
     Session* s = idleSession();
@@ -11046,7 +11055,10 @@ void MainWindow::combineShapes(int op)
                                    "Soustraire les formes au niveau du chevauchement"};
     const bool merge = op < 0;
     const QString label = merge ? tr("Fusionner les composants de forme") : tr(labels[op]);
-    if (!s->combineShapes(merge ? std::nullopt : std::optional(static_cast<img::PathOp>(op)), label) && merge)
+    bool open = false;
+    if (s->combineShapes(merge ? std::nullopt : std::optional(static_cast<img::PathOp>(op)), label, &open) || !merge) return;
+    if (open) refuseOpenMerge();
+    else
         QMessageBox::warning(this, tr("Imagine"), tr("Impossible de fusionner les composants de forme : un calque de forme est verrouillé."));
 }
 

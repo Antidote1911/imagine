@@ -160,5 +160,8 @@ Path traceSelection(const Mask& selection, double tolerance);
 // aux intersections. Pour les courbes et les tracés complexes, ajustement à tolerance pixels
 // d'après la couverture à 4 × (PhotoCraft). Une zone vide donne un tracé vide.
 Path bakePath(const Path& path, double tolerance = 0.1);
+// Faux si un sous-tracé est ouvert : le fondre le fermerait, ou ferait disparaître un trait droit ou un point seul. La
+// commande le refuse alors (PhotoCraft bake_path)
+bool canBakePath(const Path& path);
 
 } // namespace img

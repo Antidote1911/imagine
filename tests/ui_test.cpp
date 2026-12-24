@@ -39437,6 +39437,79 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un sous-tracé ouvert, ou un point seul : la fusion est refusée avec sa raison et ne change rien, sur un tracé, une forme,
+    // plusieurs formes ou un masque vectoriel (PhotoCraft bake_path, merge_refuses_open_subpaths)
+    void mergeRefusesOpenSubpaths()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 100, true);
+        Session* s = canvas->session();
+        const auto square = [](double at) {
+            img::Subpath sp;
+            sp.closed = true;
+            sp.knots = {img::Knot::corner(at, at), img::Knot::corner(at + 40, at), img::Knot::corner(at + 40, at + 40), img::Knot::corner(at, at + 40)};
+            return sp;
+        };
+        img::Subpath line, dot;
+        line.knots = {img::Knot::corner(10, 10), img::Knot::corner(60, 60)};
+        dot.knots = {img::Knot::corner(70, 70)};
+        w.tools().penShape = false;
+        w.setTool(Tool::Pen);
+        QAction* merge = nullptr;
+        for (QAction* m : w.findChild<OptionsBar*>()->findChildren<QAction*>(QStringLiteral("mergeComponents"))) merge = m;
+        QVERIFY(merge);
+        const auto refused = [&](const std::function<void()>& run) {
+            const int before = s->history().index();
+            QString said;
+            QTimer answer;
+            connect(&answer, &QTimer::timeout, this, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    said = box->text();
+                    box->reject();
+                }
+            });
+            answer.start(20);
+            run();
+            return s->history().index() == before && said.contains(QStringLiteral("sous-tracés ouverts"));
+        };
+        for (const img::Subpath& open : {line, dot}) {
+            const img::Path mixed{{square(10), square(30), open}};
+            // Un tracé enregistré, sans masque visé
+            s->setActiveLayer(0);
+            const int saved = s->newPath(QStringLiteral("Tracé"));
+            s->setActivePath(saved);
+            *s->pathAt(saved) = mixed;
+            s->pathEdited(QStringLiteral("essai"));
+            QVERIFY(refused([&] { merge->trigger(); }) && *s->pathAt(saved) == mixed);
+            // Fermé, il se fond
+            s->pathAt(saved)->subpaths.pop_back();
+            merge->trigger();
+            QCOMPARE(s->pathAt(saved)->subpaths.size(), size_t(1));
+            s->setActivePath(-1);
+            // Un calque de forme, puis deux
+            s->newShapeLayer(mixed, {255, 0, 0, 255}, QStringLiteral("F"));
+            const int first = s->doc().activeOrNone();
+            QVERIFY(refused([&] { w.combineShapes(-1); }) && s->doc().layer(first).vmask->path == mixed);
+            s->newShapeLayer({{square(20)}}, {255, 0, 0, 255}, QStringLiteral("F"));
+            const int count = s->doc().layerCount();
+            s->setLayerSelection({first, s->doc().activeOrNone()}, s->doc().activeOrNone());
+            QVERIFY(refused([&] { w.combineShapes(-1); }) && s->doc().layerCount() == count && s->doc().layer(first).vmask->path == mixed);
+            // Les autres opérations ne fondent rien : elles restent permises
+            w.combineShapes(int(img::PathOp::Combine));
+            QCOMPARE(s->doc().layerCount(), count - 1);
+            // Un masque vectoriel visé
+            s->addLayer();
+            QVERIFY(s->addVectorMask(0));
+            s->doc().activeLayer()->vmask = img::VectorMask{mixed};
+            s->commit(QStringLiteral("essai"));
+            QVERIFY(s->editingVectorMask());
+            QVERIFY(refused([&] { merge->trigger(); }) && s->doc().activeLayer()->vmask->path == mixed && !s->doc().activeLayer()->vmask->inverted);
+        }
+        s->setUnsaved(false);
+    }
+
     // Fusionner les composants d'un masque vectoriel visé, avec la Plume en mode Tracé : lui d'abord, même devant un tracé
     // choisi ; non visé, le tracé de travail (PhotoCraft merge_target)
     void mergeVectorMaskComponents()

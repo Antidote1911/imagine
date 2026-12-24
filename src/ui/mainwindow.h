@@ -770,6 +770,7 @@ public:
     // passent au suivant et au précédent, comme Photoshop
     void setScreenMode(int mode);
     void chooseScreenMode(int mode); // depuis le menu ou la barre d'outils : le plein écran demande confirmation
+    void refuseOpenMerge(); // Fusionner les composants, avec un sous-tracé ouvert
     void combineShapes(int op);
     void renderArt(bool (*run)(QWidget*, Session*)); // Filtre › Rendu › Flamme, Cadre photo, Arbre // Calque › Combiner les formes : une img::PathOp, ou -1 pour Fusionner les composants
     int screenMode() const { return screenMode_; }

@@ -775,7 +775,8 @@ public:
     // Calque › Combiner les formes (règle de PhotoCraft) : avec plusieurs calques de forme sélectionnés, ils sont
     // fusionnés dans le plus haut (ses composants prennent op ; sans op, Fusionner les composants de forme) ;
     // avec un seul, ses composants sauf le premier prennent op (sans op : leurs opérations sont fondues).
-    bool combineShapes(std::optional<img::PathOp> op, const QString& label);
+    // Faux : rien n'a changé ; open dit alors si un sous-tracé ouvert empêche la fusion.
+    bool combineShapes(std::optional<img::PathOp> op, const QString& label, bool* open = nullptr);
     bool canCombineShapes(bool merge = false) const;
 private:
     img::TileBuffer bakeStyled(const img::Layer& l) const; // le calque et ses effets, en pixels du document
@@ -821,7 +822,8 @@ public:
     // être montré. Le tracé du calque, lui, reste choisi.
     void forgetPath();
     // Fusionner les composants du masque vectoriel visé, sans changer le tracé choisi ni ce que le masque montre
-    void mergeVectorMask(const QString& label);
+    // (faux : refusé, un sous-tracé est ouvert)
+    bool mergeVectorMask(const QString& label);
     // Tracé où la Plume dessine : le tracé choisi, sinon un nouveau tracé de travail (qui remplace l'ancien). shape : en mode
     // Forme, celui du calque de forme actif, même non choisi
     int drawingPath(bool shape = false);
