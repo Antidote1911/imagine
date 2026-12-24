@@ -1225,10 +1225,27 @@ std::vector<QRectF> textRangeRects(const TextLayoutInfo& info, int from, int to)
     return out;
 }
 
-std::vector<QPolygonF> textRangeShapes(const TextLayoutInfo& info, int from, int to)
+std::vector<QPolygonF> textRangeShapes(const TextLayoutInfo& info, int from, int to, const std::optional<img::Warp>& warp)
 {
     std::vector<QPolygonF> out;
     forEachRangeRect(info, from, to, [&](const QRectF& r, double base) {
+        if (warp) { // des morceaux de 4 px, comme PhotoCraft
+            QPolygonF q;
+            const auto side = [&](QPointF a, QPointF b) {
+                const int n = static_cast<int>(std::clamp(std::ceil(QLineF(a, b).length() / 4), 1.0, 512.0));
+                for (int i = 0; i < n; ++i) {
+                    const QPointF p = a + (b - a) * i / n;
+                    const auto [x, y] = warp->map(p.x(), p.y());
+                    q << QPointF(x, y);
+                }
+            };
+            side(r.topLeft(), r.topRight());
+            side(r.topRight(), r.bottomRight());
+            side(r.bottomRight(), r.bottomLeft());
+            side(r.bottomLeft(), r.topLeft());
+            out.push_back(std::move(q));
+            return;
+        }
         if (QPolygonF q = info.placed(r, base); !q.isEmpty()) out.push_back(std::move(q));
     });
     return out;

@@ -1676,6 +1676,41 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
     p.restore();
 }
 
+void CanvasWidget::showTextMatch(std::optional<TextMatch> match)
+{
+    textMatch_ = match;
+    update();
+    if (!match) return;
+    const img::Document& doc = session_->doc();
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (const img::Layer& l = doc.layer(i); l.uid == match->layer && l.text) {
+            const auto info = layoutText(*l.text);
+            revealText(*l.text, *info, match->start, match->end);
+            return;
+        }
+}
+
+void CanvasWidget::revealTextSelection()
+{
+    if (text_ && textLayout_) revealText(text_->t, *textLayout_, std::min(text_->anchor, text_->caret), std::max(text_->anchor, text_->caret));
+}
+
+// La vue ne bouge que si la plage n'est pas entière à l'écran ; elle vient alors au milieu, dans les bords de l'image
+void CanvasWidget::revealText(const img::TextContent& t, const TextLayoutInfo& layout, int from, int to)
+{
+    const QTransform m = matrixOf(t);
+    QRectF box, seen;
+    for (const QPolygonF& q : textRangeShapes(layout, from, to, textWarp(t, layout))) {
+        QPolygonF view;
+        for (const QPointF& p : m.map(q)) view << viewRotation().map(fromDoc(p));
+        box = box.united(m.map(q).boundingRect());
+        seen = seen.united(view.boundingRect());
+    }
+    if (box.isEmpty() || openArea().contains(seen)) return;
+    centerOn(box.center());
+    if (QRectF(0, 0, session_->doc().width(), session_->doc().height()).contains(box)) keepInEdges();
+}
+
 void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame& picture)
 {
     if (drag_ == Drag::TextBox) {
@@ -1697,7 +1732,7 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             p.setRenderHint(QPainter::Antialiasing);
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(0, 120, 215, 110));
-            for (const QPolygonF& q : textRangeShapes(*info, textMatch_->start, textMatch_->end)) p.drawPolygon(to.map(q));
+            for (const QPolygonF& q : textRangeShapes(*info, textMatch_->start, textMatch_->end, textWarp(*l.text, *info))) p.drawPolygon(to.map(q));
             p.restore();
         }
     }
@@ -1743,7 +1778,8 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     const auto& layout = own && familyPreview_.layout ? *familyPreview_.layout : *from->textLayout_;
     // Sélection du texte
     const int a = own ? std::min(edit.anchor, edit.caret) : 0, b = own ? std::max(edit.anchor, edit.caret) : 0;
-    for (const QPolygonF& r : textRangeShapes(layout, a, b)) {
+    const auto bent = textWarp(edit.t, layout); // la sélection et le point d'insertion suivent les lettres (PhotoCraft #9701)
+    for (const QPolygonF& r : textRangeShapes(layout, a, b, bent)) {
         QPainterPath area;
         area.addPolygon(r);
         area.closeSubpath();
@@ -1785,7 +1821,12 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     paintSpelling(p, layout);
     // Point d'insertion : trait sombre bordé de clair, visible sur toutes les couleurs
     if (caretOn_ && a == b) {
-        const QLineF l = caretLine(*textLayout_, text_->caret);
+        QLineF l = caretLine(*textLayout_, text_->caret);
+        if (bent) {
+            const auto [x1, y1] = bent->map(l.x1(), l.y1());
+            const auto [x2, y2] = bent->map(l.x2(), l.y2());
+            l = QLineF(x1, y1, x2, y2);
+        }
         QPen halo(QColor(255, 255, 255), 3);
         halo.setCosmetic(true);
         p.setPen(halo);

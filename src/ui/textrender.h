@@ -123,8 +123,8 @@ QLineF caretLine(const TextLayoutInfo& info, int index);
 int hitText(const TextLayoutInfo& info, QPointF p);
 // Rectangles de la plage [from, to[ (surbrillance de la sélection)
 std::vector<QRectF> textRangeRects(const TextLayoutInfo& info, int from, int to);
-// Les mêmes, posés sur le tracé s'il y en a un
-std::vector<QPolygonF> textRangeShapes(const TextLayoutInfo& info, int from, int to);
+// Les mêmes, posés sur le tracé s'il y en a un, ou courbés par la déformation du texte (textWarp)
+std::vector<QPolygonF> textRangeShapes(const TextLayoutInfo& info, int from, int to, const std::optional<img::Warp>& warp = {});
 // Dessin du texte (espace du texte) avec painter, dans sa couleur ou dans color
 void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInfo& info, const QColor* color = nullptr);
 // Les pixels du calque d'après son texte

@@ -391,6 +391,7 @@ bool FindReplaceDialog::findInEdit(int from, int to)
         layer_ = 0;
         start_ = hit->first, end_ = hit->second;
         canvas_->setTextSelection(start_, end_);
+        canvas_->revealTextSelection();
     }
     status_->setText(hit ? QString() : tr("Recherche terminée."));
     return found_;

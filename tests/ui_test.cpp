@@ -71691,6 +71691,69 @@ private slots:
         QTRY_VERIFY(!w.command(QStringLiteral("edit.findAndReplaceText"))->isEnabled());
     }
 
+    // Rechercher et remplacer : le surlignage suit un texte déformé ou tourné, et la vue va jusqu'à l'occurrence
+    void findReplaceShowsMatch()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(3000, 2000, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto add = [&](double x, double y, double degrees, bool arc) {
+            img::TextContent t;
+            t.text = "HHHHHHHHHHHH";
+            t.size = 60;
+            const double c = std::cos(degrees * M_PI / 180), n = std::sin(degrees * M_PI / 180);
+            t.m[0] = c, t.m[1] = n, t.m[2] = -n, t.m[3] = c, t.m[4] = x, t.m[5] = y;
+            if (arc) t.warpStyle = int(img::WarpStyle::Arc), t.warpBend = 80;
+            const int i = s->newTextLayer(t);
+            s->commit(QStringLiteral("Texte"));
+            return i;
+        };
+        canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        // Part de l'encre (pixels noirs du texte seul) qui bleuit sous le surlignage de tout le texte
+        const auto covered = [&](int layer) {
+            const uint64_t uid = s->doc().layer(layer).uid;
+            canvas->showTextMatch(CanvasWidget::TextMatch{uid, 0, 12});
+            const QImage on = canvas->grab().toImage();
+            const QPoint corner = canvas->fromDoc({0, 0}).toPoint();
+            canvas->showTextMatch({});
+            if (canvas->fromDoc({0, 0}).toPoint() != corner) return -1.0;
+            const QImage off = canvas->grab().toImage();
+            int ink = 0, blue = 0;
+            for (int y = 40; y < off.height() - 40; ++y)
+                for (int x = 40; x < off.width() - 40; ++x)
+                    if (off.pixelColor(x, y).lightness() < 20 && off.pixelColor(x, y).saturation() < 20 &&
+                        !canvas->childAt(x, y)) { // hors de la barre de tâches
+                        ++ink;
+                        blue += on.pixelColor(x, y).blue() > off.pixelColor(x, y).blue() + 40;
+                    }
+            return ink > 1000 ? double(blue) / ink : -2.0;
+        };
+        const int bent = add(300, 400, 0, true);
+        const double arc = covered(bent);
+        QVERIFY2(arc > 0.97, qPrintable(QString::number(arc)));
+        s->doc().layer(bent).visible = false;
+        const int turned = add(300, 300, 35, false);
+        const double tilted = covered(turned);
+        QVERIFY2(tilted > 0.97, qPrintable(QString::number(tilted)));
+
+        // Hors de la vue : la vue y va ; déjà entière à l'écran : elle ne bouge pas
+        const auto inside = [&](QPointF doc) { return QRectF(canvas->rect()).contains(canvas->fromDoc(doc)); };
+        const int far = add(2300, 1850, 0, false);
+        QVERIFY(!inside({2400, 1840}));
+        canvas->showTextMatch(CanvasWidget::TextMatch{s->doc().layer(far).uid, 0, 3});
+        QVERIFY(inside({2300, 1850}) && inside({2400, 1820}));
+        const QPointF kept = canvas->fromDoc({0, 0});
+        canvas->showTextMatch(CanvasWidget::TextMatch{s->doc().layer(far).uid, 1, 4});
+        QCOMPARE(canvas->fromDoc({0, 0}), kept);
+        canvas->showTextMatch(CanvasWidget::TextMatch{s->doc().layer(turned).uid, 0, 3});
+        QVERIFY(inside({310, 300}) && !inside({2400, 1820}));
+        canvas->showTextMatch({});
+    }
+
     // Rechercher et remplacer : occurrence surlignée, calques masqués et verrouillés, texte en cours de saisie
     void findReplaceWarnings()
     {

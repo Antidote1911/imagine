@@ -206,11 +206,9 @@ public:
         uint64_t layer = 0;
         int start = 0, end = 0;
     };
-    void showTextMatch(std::optional<TextMatch> match)
-    {
-        textMatch_ = match;
-        update();
-    }
+    // et amenée dans la vue si elle n'y est pas entière
+    void showTextMatch(std::optional<TextMatch> match);
+    void revealTextSelection(); // la sélection du texte en cours, amenée de même
     const std::optional<TextMatch>& textMatch() const { return textMatch_; }
     // Sélectionne [anchor, caret[ du texte en cours (Édition › Orthographe montre le mot ainsi)
     void setTextSelection(int anchor, int caret)
@@ -1744,6 +1742,7 @@ private:
     int transformPart_ = TransformMove;
     bool moveResumes_ = false; // le glisser reprend les pixels qui flottent
     std::optional<TextMatch> textMatch_;
+    void revealText(const img::TextContent& t, const TextLayoutInfo& layout, int from, int to);
     QPointF pivotGrab_; // du point de référence à l'appui qui l'a saisi, en pixels du document
     TransformMode transformMode_ = TransformMode::Free;
 
