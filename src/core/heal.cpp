@@ -554,19 +554,23 @@ template <class F> Rect eachTile(Rect local, F tile)
     return all;
 }
 
-// Écrit les pixels de g que fn change (px : ceux d'avant) ; rend la zone où l'image a changé
-Rect writePixels(Plane& layer, const DocumentColor& c, Rect g, std::vector<float>& px, const std::function<bool(size_t, float*)>& fn)
+// Écrit les pixels de g que fn(i, p) change : p, celui de before, i son rang dans g ; rend la zone où l'image a changé
+template <class F> Rect writePixels(Plane& layer, const DocumentColor& c, Rect g, const Plane& before, F fn)
 {
+    const Plane from = before; // figé : ce peut être le calque même
     const auto ch = static_cast<size_t>(c.format.channels());
     const Rect local = g.translated(-layer.x, -layer.y);
     std::mutex lock;
     return eachTile(local, [&](int tx, int ty, Rect part) {
         Rect changed;
         std::optional<NativeTileWriter> writer;
+        thread_local std::vector<float> px;
+        px.resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * ch);
+        readNative(from.pixels, c, part.translated(layer.x - from.x, layer.y - from.y), px.data());
+        float* p = px.data();
         for (int y = part.y; y < part.bottom(); ++y)
-            for (int x = part.x; x < part.right(); ++x) {
+            for (int x = part.x; x < part.right(); ++x, p += ch) {
                 const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(x - local.x);
-                float* p = &px[i * ch];
                 float was[5];
                 std::copy_n(p, ch, was);
                 if (!fn(i, p) || std::equal(p, p + ch, was)) continue;
@@ -585,9 +589,7 @@ Rect applyCoverage(Plane& layer, const Plane& before, Rect g, std::span<const fl
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
         // Sur les couches du document, comme une couleur de peinture propre à chaque pixel
         const auto ch = static_cast<size_t>(c->format.channels());
-        std::vector<float> px(static_cast<size_t>(g.w) * static_cast<size_t>(g.h) * ch);
-        readNativeBands(before.pixels, *c, g.translated(-before.x, -before.y), px.data());
-        return writePixels(layer, *c, g, px, [&](size_t i, float* p) {
+        return writePixels(layer, *c, g, before, [&](size_t i, float* p) {
             if (cov[i] <= 0) return false;
             PaintColor v;
             std::copy_n(&healed[i * ch], ch, v.native.begin());
@@ -1167,9 +1169,7 @@ Rect replacePixels(Plane& layer, Rect win, const std::vector<float>& data, const
     Rect changed;
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
         const auto ch = static_cast<size_t>(c->format.channels());
-        std::vector<float> px(data.size());
-        readNative(layer.pixels, *c, win.translated(-layer.x, -layer.y), px.data());
-        return writePixels(layer, *c, win, px, [&](size_t i, float* p) {
+        return writePixels(layer, *c, win, layer, [&](size_t i, float* p) {
             if (!mask[i] || (keepAlpha && p[ch - 1] <= 0)) return false;
             float to[5];
             std::copy_n(&data[i * ch], ch, to);
