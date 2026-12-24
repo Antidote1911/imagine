@@ -1262,7 +1262,16 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Sortie HDR
 - [ ] Carte graphique pour les aperçus en direct (transformation, calques de réglage, filtres) ; le calcul
       final reste sur le processeur
-- [ ] Très grands documents (PSB, plus de 30 000 px) sans tout charger en mémoire
+- [x] Grands PSD et PSB lus et écrits par bandes, à pixels et octets identiques, série 227. Un calque de 30 000 × 30 000 px :
+      pointe de mémoire de 8,6 à 2,8 Gio à l'ouverture et de 11,9 à 3,1 Gio à l'enregistrement. Un document s'ouvre si ses
+      pixels tiennent dans les trois quarts de la mémoire libre (PhotoCraft demande un accord). Essais `testPsdStreamed`,
+      `testPsdLarge`.
+- [x] Très grand document vu en entier : un trait et son annulation ne recomposent que les tuiles voisines, série 227. Essais
+      `testPyramidCache`, `testPaintedArea`, `undoRefreshesPaintedTilesOnly`.
+- [x] Dégradé ou motif posé sur le cadre d'un calque : un trait qui change ce cadre refait tout l'effet à l'écran, série 227.
+      Essai `strokeStretchesGradientOverlay`.
+- [ ] Documents plus grands que la mémoire : fichier d'échange pour les tuiles froides, comme PhotoCraft ; `.imagine`, TIFF à
+      calques et exports par bandes
 
 ## 2. Outils (72)
 
@@ -6574,7 +6583,7 @@ la 0.37.0.
 - [x] Fusionner les composants d'un masque vectoriel visé, série 223. Essai `mergeVectorMaskComponents`.
 - [x] Tracés : un tracé enregistré choisi le reste devant une forme active ; fusion refusée avec un sous-tracé ouvert,
       série 225. Essais `savedPathStaysChosen` et `mergeRefusesOpenSubpaths`.
-- [ ] Tracés : garder aussi choisi le tracé de travail quand une forme devient active (PhotoCraft).
+- [x] Tracés : le tracé de travail reste choisi quand une forme devient active, série 227. Essai `workPathStaysChosen`.
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
       clavier pilotés, pression du stylet, `ui.set`.

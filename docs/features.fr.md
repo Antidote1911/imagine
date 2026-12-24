@@ -357,6 +357,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   verrous (pixels transparents, pixels de l'image, position, tout) ; plusieurs calques sélectionnés à la fois
   (Ctrl + clic, Maj + clic) pour les associer, les fusionner, les supprimer ou les déplacer, et glissés ensemble dans
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
+- Les fichiers PSD et PSB sont lus et écrits par bandes. Un document de 20 000 ou 30 000 pixels de côté s'ouvre si ses pixels
+  tiennent dans les trois quarts de la mémoire libre.
 - Les fichiers Imagine, PSD et PSB avec calques conservent les calques sélectionnés et le calque actif.
   Si vous avez désélectionné tous les calques, la liste se rouvre sans cible.
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
@@ -1560,6 +1562,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec la **Plume libre**, ouvrez la roue dentée et réglez **Ajustement de courbe**.
   Une petite valeur suit les détails du geste. Une valeur plus élevée atténue les irrégularités.
   Les sommets marqués et les changements de direction guident le placement des points.
+- Le tracé de travail choisi le reste quand un calque de forme devient actif.
 - Pour prolonger un tracé de travail avec la **Plume libre**, faites Ctrl + clic sur son dernier
   point ou son dernier segment, puis dessinez depuis cette extrémité. Appuyez sur Échap pour
   abandonner le geste. Pour fermer une boucle, relâchez le pointeur sur le point de départ.

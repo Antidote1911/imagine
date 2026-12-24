@@ -317,6 +317,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer groups (pass through or isolated, with a mask), opened or closed in the Layers panel; layer locks; several selected layers dragged together in the Layers panel (Alt: their copies), or onto another document's view or tab to copy them there
   (transparent pixels, image pixels, position, all); several layers selected at once (Ctrl + click,
   Shift + click) to group, merge, delete or move them
+- PSD and PSB files are read and written in bands. A document 20,000 or 30,000 pixels wide opens if its pixels fit in three
+  quarters of the free memory.
 - Imagine files and layered PSD and PSB files remember the selected layers and the active layer.
   Deselect all layers before saving to reopen the document with no layer targeted.
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
@@ -1428,6 +1430,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the **Freeform Pen**, open the gear menu and adjust **Curve Fit**. A lower value
   follows small details in your stroke. A higher value smooths out minor deviations.
   Sharp corners and changes of direction guide anchor placement.
+- The chosen work path stays chosen when a shape layer becomes active.
 - To extend a work path with the **Freeform Pen**, Ctrl-click its last anchor or segment,
   then draw from that endpoint. Press Escape to cancel the stroke. To close a loop, release
   the pointer over the starting point.
