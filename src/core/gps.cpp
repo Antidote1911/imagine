@@ -611,7 +611,7 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
             if (std::memcmp(p + at + 4, "eXIf", 4) == 0) exif(at + 8, len);
             at += len + 12;
         }
-        out.xmp = pngText(std::vector<uint8_t>(f.begin(), f.end()), "XML:com.adobe.xmp").value_or("");
+        out.xmp = pngText(f, "XML:com.adobe.xmp").value_or("");
     } else if (std::memcmp(p, "RIFF", 4) == 0 && std::memcmp(p + 8, "WEBP", 4) == 0) {
         for (size_t at = 12; at + 8 <= f.size();) {
             const size_t len = le32(p + at + 4);

@@ -2,12 +2,14 @@
 // bits par couche, entiers ou flottants, RVB, gris, palette, CMJN et Lab ; écriture classique dans les deux ordres, avec ou sans calques Photoshop.
 #include "imagefile.h"
 #include "jpegpixels.h"
+#include "parallel.h"
 #include "tifflayers.h"
 #include "translate.h"
 
 #include <zlib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -36,16 +38,39 @@ size_t typeSize(uint16_t t)
 }
 
 struct Reader {
-    const std::vector<uint8_t>& b;
+    const FileSource& file;
     bool big = false, bigTiff = false;
     std::map<uint16_t, Entry> tags;
+    mutable std::vector<uint8_t> page; // la dernière page lue
+    mutable uint64_t pageAt = 0;
 
-    bool has(uint64_t at, uint64_t n) const { return at <= b.size() && n <= b.size() - at; }
+    explicit Reader(const FileSource& f) : file(f)
+    {
+        big = byte(0) == 'M';
+        bigTiff = uint(2, 2) == 43;
+    }
+    uint8_t byte(uint64_t at) const
+    {
+        constexpr uint64_t kPage = 1 << 14;
+        if (page.empty() || at < pageAt || at - pageAt >= page.size()) {
+            pageAt = at / kPage * kPage;
+            page.assign(static_cast<size_t>(std::min(kPage, file.size - pageAt)), 0);
+            file.read(pageAt, page);
+        }
+        return page[static_cast<size_t>(at - pageAt)];
+    }
+    bool has(uint64_t at, uint64_t n) const { return at <= file.size && n <= file.size - at; }
+    std::vector<uint8_t> bytes(const Entry& e) const
+    {
+        std::vector<uint8_t> out(static_cast<size_t>(e.count * typeSize(e.type)));
+        if (!file.read(e.at, out)) out.clear();
+        return out;
+    }
     uint64_t uint(uint64_t at, size_t n) const
     {
         if (!has(at, n)) return 0;
         uint64_t v = 0;
-        for (size_t i = 0; i < n; ++i) v |= static_cast<uint64_t>(b[at + i]) << (8 * (big ? n - 1 - i : i));
+        for (size_t i = 0; i < n; ++i) v |= static_cast<uint64_t>(byte(at + i)) << (8 * (big ? n - 1 - i : i));
         return v;
     }
     // Répertoire posé en at ; rend la position du suivant (0 : dernier), ~0 s'il est illisible
@@ -62,7 +87,7 @@ struct Reader {
             en.type = static_cast<uint16_t>(uint(e + 2, 2));
             en.count = uint(e + 4, bigTiff ? 8 : 4);
             const uint64_t unit = typeSize(en.type);
-            if (!unit || en.count > b.size() / unit) continue;
+            if (!unit || en.count > file.size / unit) continue;
             en.at = en.count * unit <= inl ? e + 4 + (bigTiff ? 8 : 4) : uint(e + 4 + (bigTiff ? 8 : 4), inl);
             if (has(en.at, en.count * unit)) tags[static_cast<uint16_t>(uint(e, 2))] = en;
         }
@@ -258,12 +283,14 @@ uint16_t labToFile(uint16_t v)
 }
 } // namespace
 
-bool isTiff(const std::vector<uint8_t>& f)
+static bool tiffHeader(std::span<const uint8_t> f)
 {
     if (f.size() < 8) return false;
     const bool le = f[0] == 'I' && f[1] == 'I' && (f[2] == 42 || f[2] == 43) && f[3] == 0;
     return le || (f[0] == 'M' && f[1] == 'M' && f[2] == 0 && (f[3] == 42 || f[3] == 43));
 }
+
+bool isTiff(const std::vector<uint8_t>& f) { return tiffHeader(f); }
 
 bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error)
 {
@@ -275,8 +302,8 @@ std::vector<uint64_t> tiffPages(const std::vector<uint8_t>& file, bool& complete
     std::vector<uint64_t> pages;
     complete = true;
     if (!isTiff(file)) return pages;
-    Reader r{file, file[0] == 'M', false, {}};
-    r.bigTiff = r.uint(2, 2) == 43;
+    const FileSource source = memorySource(file);
+    Reader r(source);
     std::unordered_set<uint64_t> seen;
     for (uint64_t at = r.bigTiff ? r.uint(8, 8) : r.uint(4, 4); at;) {
         const uint64_t next = seen.size() < 10'000 && seen.insert(at).second ? r.directory(at) : ~0ull;
@@ -290,15 +317,24 @@ std::vector<uint64_t> tiffPages(const std::vector<uint8_t>& file, bool& complete
     return pages;
 }
 
-bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers, uint64_t page)
+namespace {
+// À qui la lecture donne l'image : begin une fois ses dimensions, son format et ses couches connus, add par bandes de haut
+// en bas ; l'un ou l'autre peut arrêter là, faux
+struct TiffTaker {
+    std::function<bool(const FlatImage& head, int orientation)> begin;
+    std::function<void(const FlatImage& band, int y)> add;
+};
+
+// layers : la pile de calques, gardée dans le fichier si inPlace. warnings de out : ce que la lecture a laissé de côté
+bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, std::string& error, TiffLayers* layers, bool inPlace, uint64_t page)
 {
     const auto fail = [&error](std::string why) {
         error = std::move(why);
         return false;
     };
-    if (!isTiff(file)) return fail(translate("core", "Ce n'est pas un fichier TIFF."));
-    Reader r{file, file[0] == 'M', false, {}};
-    r.bigTiff = r.uint(2, 2) == 43;
+    std::array<uint8_t, 8> magic{};
+    if (file.size < magic.size() || !file.read(0, magic) || !tiffHeader(magic)) return fail(translate("core", "Ce n'est pas un fichier TIFF."));
+    Reader r(file);
     // La première image en pleine résolution (NewSubfileType : bit 0, vignette)
     uint64_t at = r.bigTiff ? r.uint(8, 8) : r.uint(4, 4);
     uint64_t chosen = 0;
@@ -329,10 +365,16 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
             const auto it = r.tags.find(tag);
             if (it == r.tags.end() || typeSize(it->second.type) != 1) return;
             const auto& entry = it->second;
-            dst.assign(file.data() + entry.at, file.data() + entry.at + entry.count);
+            if (tag == 37724 && inPlace) {
+                layers->file = &file;
+                layers->at = entry.at;
+                layers->size = entry.count;
+            } else {
+                dst = r.bytes(entry);
+            }
         };
         get(37724, layers->layers);
-        if (!layers->layers.empty()) get(34377, layers->resources);
+        if (!layers->empty()) get(34377, layers->resources);
     }
     const int w = static_cast<int>(std::min(r.value(256), 1e9)), h = static_cast<int>(std::min(r.value(257), 1e9));
     const int spp = static_cast<int>(std::clamp(r.value(277, 1), 0.0, 1e6));
@@ -376,12 +418,12 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
     if (spp < colors) return fail(translate("core", "Le TIFF n'a pas assez de couches pour son modèle de couleur."));
     if (jpeg && !planar && spp != colors)
         return fail(translate("core", "Couches supplémentaires entrelacées dans un TIFF JPEG non prises en charge."));
-    std::span<const uint8_t> jpegTables;
+    std::vector<uint8_t> jpegTables;
     if (jpeg) {
         if (const auto it = r.tags.find(347); it != r.tags.end()) {
             const auto& t = it->second;
             if (typeSize(t.type) != 1) return fail(translate("core", "Tables JPEG du TIFF illisibles."));
-            jpegTables = {file.data() + t.at, size_t(t.count)};
+            jpegTables = r.bytes(t);
         }
     }
     // Couches en plus : la première qui est une transparence, les autres deviennent des couches alpha
@@ -404,21 +446,31 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
     const int ch = static_cast<int>(std::clamp(tiled ? r.value(323) : r.value(278, h), 0.0, 1e9));
     const uint16_t offs = tiled ? 324 : 273, sizes = tiled ? 325 : 279;
     if (cw <= 0 || ch <= 0) return fail(translate("core", "Découpage du TIFF invalide."));
-    const int rows = std::min(ch, tiled ? ch : h);
+    int rows = std::min(ch, tiled ? ch : h);
     const int chunkSpp = planar ? 1 : spp;
     const size_t rowBytes = (static_cast<size_t>(cw) * static_cast<size_t>(chunkSpp) * static_cast<size_t>(bits) + 7) / 8;
     const uint64_t across = (static_cast<uint64_t>(w) + static_cast<uint64_t>(cw) - 1) / static_cast<uint64_t>(cw);
-    const uint64_t down = (static_cast<uint64_t>(h) + static_cast<uint64_t>(rows) - 1) / static_cast<uint64_t>(rows);
-    const uint64_t perPlane = across * down;
-    if (rowBytes * static_cast<size_t>(rows) > (size_t{1} << 31) || r.count(offs) < perPlane * static_cast<uint64_t>(planar ? spp : 1)) return fail(translate("core", "Découpage du TIFF invalide."));
+    const uint64_t strips = (static_cast<uint64_t>(h) + static_cast<uint64_t>(rows) - 1) / static_cast<uint64_t>(rows);
+    // Sans compression, les rangées se lisent par morceaux, d'une ou de plusieurs bandes, aussi hautes soient-elles
+    const int stripRows = rows;
+    const bool loose = compression == 1 && !tiled;
+    if (loose) rows = std::min(16, h);
+    if (rowBytes * static_cast<size_t>(rows) > (size_t{1} << 31) || r.count(offs) < across * strips * static_cast<uint64_t>(planar ? spp : 1)) return fail(translate("core", "Découpage du TIFF invalide."));
     // Un fichier minuscule qui annonce une image énorme est refusé avant de réserver la mémoire
-    if (static_cast<double>(w) * h * spp * bits / 8 > static_cast<double>(file.size()) * 70000.0 + 65536.0) return fail(translate("core", "Les données du TIFF sont incomplètes."));
+    if (static_cast<double>(w) * h * spp * bits / 8 > static_cast<double>(file.size) * 70000.0 + 65536.0) return fail(translate("core", "Les données du TIFF sont incomplètes."));
+    const bool isPredicted = predictor > 1 && !(predictor == 3 && isFloat) && !(predictor == 2 && bits / 8 > 0);
     // Un lecteur par lot peut réutiliser sa destination. Ni les couches supplémentaires ni le profil
     // de la page précédente ne doivent survivre à la nouvelle lecture.
     out = {};
-    if (!out.allocate(w, h, f)) return fail(translate("core", "Image trop grande."));
+    out.width = w;
+    out.height = h;
+    out.format = f;
     out.alpha = alphaAt >= 0;
-    for (size_t i = 0; i < extraAt.size(); ++i) out.extras.push_back({{}, std::vector<float>(out.pixels(), 0.f)});
+    out.extras.resize(extraAt.size());
+    if (const auto it = r.tags.find(34675); it != r.tags.end()) out.icc = r.bytes(it->second);
+    const double res = r.value(282), resUnit = r.value(296, 2);
+    if (res > 0 && std::isfinite(res) && (resUnit == 2 || resUnit == 3)) out.dpi = resUnit == 3 ? res * 2.54 : res;
+    if (!taker.begin(out, static_cast<int>(r.value(274, 1)))) return fail(translate("core", "Image trop grande."));
 
     std::vector<std::array<uint8_t, 3>> table;
     if (palette) {
@@ -431,45 +483,97 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
             table.push_back(c);
         }
     }
+    const uint64_t planes = planar ? static_cast<uint64_t>(spp) : 1, count = across * strips * planes;
+    std::vector<uint64_t> starts(static_cast<size_t>(count)), lengths(static_cast<size_t>(count));
+    for (uint64_t i = 0; i < count; ++i) {
+        starts[static_cast<size_t>(i)] = static_cast<uint64_t>(r.value(offs, 0, i));
+        lengths[static_cast<size_t>(i)] = static_cast<uint64_t>(r.value(sizes, 0, i));
+    }
 
     const int dstBytes = sampleBytes(f.sample);
     const int dstAlpha = f.colors();
     const size_t stride = static_cast<size_t>(f.pixelBytes());
-    if (alphaAt < 0)
-        for (size_t i = 0; i < out.pixels(); ++i) writeSample(out.at(i), f.sample, dstAlpha, 1.f);
-    bool missing = false, any = false;
-    std::vector<uint8_t> raw;
-    for (int plane = 0; plane < (planar ? spp : 1); ++plane)
-        for (uint64_t c = 0; c < perPlane; ++c) {
-            const uint64_t index = static_cast<uint64_t>(plane) * perPlane + c;
-            const int cy = static_cast<int>(c / across) * rows, cx = static_cast<int>(c % across) * cw;
+    const bool direct = bits == 8 && !planar && extraAt.empty() && spp == colors + (alphaAt >= 0 ? 1 : 0) && (photometric == 1 || photometric == 2 || photometric == 5);
+    std::atomic<bool> missing{false}, any{false}, badJpeg{false}, badPredictor{false};
+    // Une bande : les rangées de blocs qui font environ kFlatBand rangées
+    // Des blocs plus hauts vont à plusieurs, pour occuper les cœurs, tant que la bande reste sous 128 Mo environ
+    const double most = std::min({134217728.0 / (static_cast<double>(w) * static_cast<double>(stride)), 16.0 * rows, static_cast<double>(h)});
+    const int perBand = std::max(1, static_cast<int>(loose ? kFlatBand : std::max<double>(kFlatBand, most)) / rows) * rows;
+    FlatImage band = out.described();
+    for (int top = 0; top < h; top += perBand) {
+        const int height = std::min(perBand, h - top), chunkDown = (height + rows - 1) / rows;
+        if (!band.allocate(w, height, f)) return fail(translate("core", "Image trop grande."));
+        for (FlatImage::Extra& e : band.extras) e.a.assign(band.pixels(), 0.f);
+        if (alphaAt < 0)
+            parallelRows(height, band.pixels(), [&](int y) {
+                for (size_t i = static_cast<size_t>(y) * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i) writeSample(band.at(i), f.sample, dstAlpha, 1.f);
+            });
+        const size_t perRow = static_cast<size_t>(across * planes);
+        parallelFor(static_cast<size_t>(chunkDown) * perRow, [&](size_t job) {
+            if (badJpeg || badPredictor) return;
+            const int plane = static_cast<int>(job % perRow / across);
+            const int cy = top + static_cast<int>(job / perRow) * rows, cx = static_cast<int>(job % across) * cw;
             const int chunkRows = tiled ? ch : std::min(rows, h - cy);
-            const auto start = static_cast<uint64_t>(r.value(offs, 0, index));
-            auto size = static_cast<uint64_t>(r.value(sizes, 0, index));
-            raw.assign(rowBytes * static_cast<size_t>(chunkRows), 0);
-            if (!r.count(sizes) && compression == 1) size = raw.size();
-            if (start >= file.size()) {
-                missing = true;
-                continue;
-            }
-            size = std::min<uint64_t>(size, file.size() - start);
-            const uint8_t* in = file.data() + start;
+            std::vector<uint8_t> raw(rowBytes * static_cast<size_t>(chunkRows)), packed;
             bool whole = true;
-            if (compression == 1) {
+            // Le bloc qui contient la rangée y : sa place dans le fichier et sa taille
+            const auto locate = [&](int y, uint64_t& start, uint64_t& size) {
+                const size_t index = static_cast<size_t>(static_cast<uint64_t>(plane) * across * strips + static_cast<uint64_t>(y / stripRows) * across + job % across);
+                start = starts[index];
+                size = lengths[index];
+                if (!r.count(sizes) && compression == 1) size = rowBytes * static_cast<size_t>(tiled ? ch : std::min(stripRows, h - y / stripRows * stripRows));
+                if (start >= file.size) return false;
+                size = std::min<uint64_t>(size, file.size - start);
+                if (size > 0) any = true;
+                return true;
+            };
+            uint64_t start = 0, size = 0;
+            std::array<bool, 16> absent{}; // rangées dont la bande manque : elles restent vides
+            if (loose) {
+                for (int y = 0, n; y < chunkRows; y += n) {
+                    const int in = (cy + y) % stripRows;
+                    n = std::min(chunkRows - y, stripRows - in);
+                    if (!locate(cy + y, start, size)) {
+                        whole = false;
+                        std::fill_n(absent.begin() + y, n, true);
+                        continue;
+                    }
+                    const uint64_t before = rowBytes * static_cast<uint64_t>(in), wanted = rowBytes * static_cast<uint64_t>(n);
+                    const uint64_t here = size > before ? std::min(size - before, wanted) : 0;
+                    if (here < wanted) whole = false;
+                    if (here && !file.read(start + before, std::span(raw).subspan(static_cast<size_t>(y) * rowBytes, static_cast<size_t>(here)))) whole = false;
+                }
+            } else if (!locate(cy, start, size)) {
+                missing = true;
+                return;
+            } else if (compression == 1) {
                 whole = size >= raw.size();
-                std::memcpy(raw.data(), in, std::min<size_t>(size, raw.size()));
-            } else if (compression == 5) {
-                whole = lzw(in, size, raw);
-            } else if (jpeg) {
-                if (!decodeTiffJpeg({in, size_t(size)}, jpegTables, cw, chunkRows, chunkSpp, photometric == 6, raw))
-                    return fail(translate("core", "Bande ou tuile JPEG du TIFF illisible."));
-            } else if (compression == 32773) {
-                whole = packBits(in, size, raw);
+                if (size && !file.read(start, std::span(raw).first(static_cast<size_t>(std::min<uint64_t>(size, raw.size()))))) whole = false;
             } else {
-                whole = inflateTo(in, size, raw);
+                packed.resize(static_cast<size_t>(size));
+                if (size && !file.read(start, packed)) {
+                    missing = true;
+                    return;
+                }
+                const uint8_t* in = packed.data();
+                if (compression == 5) {
+                    whole = lzw(in, size, raw);
+                } else if (jpeg) {
+                    if (!decodeTiffJpeg({in, size_t(size)}, jpegTables, cw, chunkRows, chunkSpp, photometric == 6, raw)) {
+                        badJpeg = true;
+                        return;
+                    }
+                } else if (compression == 32773) {
+                    whole = packBits(in, size, raw);
+                } else {
+                    whole = inflateTo(in, size, raw);
+                }
             }
-            missing = missing || !whole;
-            any = any || size > 0;
+            if (!whole) missing = true;
+            if (isPredicted) {
+                badPredictor = true;
+                return;
+            }
 
             // Prédicteurs : 2, différence avec le pixel de gauche ; 3, flottants en plans d'octets
             const int unit = bits / 8;
@@ -499,8 +603,6 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
                         }
                     }
                 }
-            } else if (predictor > 1) {
-                return fail(translate("core", "Prédicteur du TIFF non pris en charge."));
             }
 
             const auto sampleAt = [&](const uint8_t* line, size_t i) -> double {
@@ -522,10 +624,17 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
             };
             const double full = isFloat ? 1.0 : bits < 8 ? (1 << bits) - 1 : bits == 8 ? 255.0 : 65535.0;
             for (int y = 0; y < chunkRows && cy + y < h; ++y) {
+                if (loose && absent[static_cast<size_t>(y)]) continue;
                 const uint8_t* line = raw.data() + static_cast<size_t>(y) * rowBytes;
+                if (direct) { // les octets du fichier sont ceux de l'image
+                    uint8_t* dst = band.at(static_cast<size_t>(cy - top + y) * static_cast<size_t>(w) + static_cast<size_t>(cx));
+                    for (int x = 0; x < std::min(cw, w - cx); ++x, line += spp, dst += stride)
+                        for (int s = 0; s < spp; ++s) dst[s] = line[s];
+                    continue;
+                }
                 for (int x = 0; x < cw && cx + x < w; ++x) {
-                    const size_t pixel = static_cast<size_t>(cy + y) * static_cast<size_t>(w) + static_cast<size_t>(cx + x);
-                    uint8_t* dst = out.px.data() + pixel * stride;
+                    const size_t pixel = static_cast<size_t>(cy - top + y) * static_cast<size_t>(w) + static_cast<size_t>(cx + x);
+                    uint8_t* dst = band.px.data() + pixel * stride;
                     for (int s = 0; s < chunkSpp; ++s) {
                         const int channel = planar ? plane : s;
                         double v = sampleAt(line, static_cast<size_t>(x) * static_cast<size_t>(chunkSpp) + static_cast<size_t>(s));
@@ -542,7 +651,7 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
                             const auto e = std::find(extraAt.begin(), extraAt.end(), channel);
                             if (e != extraAt.end()) {
                                 const double n = std::clamp(v / full, 0.0, 1.0);
-                                out.extras[static_cast<size_t>(e - extraAt.begin())].a[pixel] = static_cast<float>(n);
+                                band.extras[static_cast<size_t>(e - extraAt.begin())].a[pixel] = static_cast<float>(n);
                             }
                             continue;
                         } else if (bits < 8) {
@@ -561,20 +670,81 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
                     }
                 }
             }
-        }
+        });
+        if (badJpeg) return fail(translate("core", "Bande ou tuile JPEG du TIFF illisible."));
+        if (badPredictor) return fail(translate("core", "Prédicteur du TIFF non pris en charge."));
+        if (premultiplied && alphaAt >= 0 && !palette)
+            parallelRows(height, band.pixels(), [&](int y) {
+                for (size_t i = static_cast<size_t>(y) * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i) {
+                    uint8_t* p = band.at(i);
+                    const float a = readSample(p, f.sample, dstAlpha);
+                    for (int k = 0; a > 0 && a < 1 && k < dstAlpha; ++k) writeSample(p, f.sample, k, isFloat ? readSample(p, f.sample, k) / a : std::min(1.f, readSample(p, f.sample, k) / a));
+                }
+            });
+        taker.add(band, top);
+    }
     if (!any) return fail(translate("core", "Les données du TIFF sont absentes."));
     if (missing) out.warnings.emplace_back(translate("core", "Le fichier TIFF est incomplet : les zones manquantes sont vides."));
-    if (premultiplied && alphaAt >= 0 && !palette)
-        for (size_t i = 0; i < out.pixels(); ++i) {
-            uint8_t* p = out.at(i);
-            const float a = readSample(p, f.sample, dstAlpha);
-            for (int k = 0; a > 0 && a < 1 && k < dstAlpha; ++k) writeSample(p, f.sample, k, isFloat ? readSample(p, f.sample, k) / a : std::min(1.f, readSample(p, f.sample, k) / a));
-        }
-    if (const auto it = r.tags.find(34675); it != r.tags.end()) out.icc.assign(file.begin() + static_cast<std::ptrdiff_t>(it->second.at), file.begin() + static_cast<std::ptrdiff_t>(it->second.at + it->second.count));
-    const double res = r.value(282), unit = r.value(296, 2);
-    if (res > 0 && std::isfinite(res) && (unit == 2 || unit == 3)) out.dpi = unit == 3 ? res * 2.54 : res;
-    out.turnUpright(static_cast<int>(r.value(274, 1)));
     if (pages > 1) out.warnings.emplace_back(translate("core", "Ce TIFF a plusieurs pages : seule la première est ouverte."));
+    return true;
+}
+} // namespace
+
+bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers, uint64_t page)
+{
+    int turn = 1;
+    FlatImage head;
+    const TiffTaker taker{[&](const FlatImage& h, int orientation) {
+                              turn = orientation;
+                              out = h;
+                              if (!out.allocate(h.width, h.height, h.format)) return false;
+                              for (FlatImage::Extra& e : out.extras) e.a.resize(out.pixels());
+                              return true;
+                          },
+                          [&](const FlatImage& band, int y) { out.setRows(y, band); }};
+    const FileSource source = memorySource(file);
+    if (!readTiff(source, taker, head, error, layers, false, page)) return false;
+    out.warnings = std::move(head.warnings);
+    out.turnUpright(turn);
+    return true;
+}
+
+bool openTiff(const FileSource& file, Document& doc, const std::string& background, const std::string& layer, std::vector<std::string>& warnings,
+              std::string& error, TiffLayers* layers, uint64_t budget)
+{
+    FlatImage head, turned;
+    std::optional<FlatReader> reader;
+    TiffLayers pile;
+    int turn = 1;
+    bool tight = false;
+    const TiffTaker taker{[&](const FlatImage& h, int orientation) {
+                              if (h.width > 300000 || h.height > 300000) return false;
+                              turn = orientation;
+                              const double tiles = std::ceil(h.width / double(kTile)) * std::ceil(h.height / double(kTile)) * kTile * kTile;
+                              tight = budget && pile.empty() && tiles * (h.format.plainRgb8() ? 4 : 4 + h.format.pixelBytes()) > double(budget);
+                              if (tight) return false;
+                              if (turn < 2 || turn > 8) {
+                                  reader.emplace(h, pile.empty());
+                                  return true;
+                              }
+                              turned = h; // à remettre à l'endroit : il faut l'image entière
+                              if (!turned.allocate(h.width, h.height, h.format)) return false;
+                              for (FlatImage::Extra& e : turned.extras) e.a.resize(turned.pixels());
+                              return true;
+                          },
+                          [&](const FlatImage& band, int y) { reader ? reader->add(band) : turned.setRows(y, band); }};
+    if (!readTiff(file, taker, head, error, layers ? &pile : nullptr, true, 0)) {
+        if (tight) error = translate("core", "Mémoire insuffisante pour ouvrir cette image TIFF.");
+        return false;
+    }
+    if (reader) {
+        doc = reader->finish(background, layer);
+    } else {
+        turned.turnUpright(turn);
+        doc = documentFromFlat(turned, background, layer);
+    }
+    warnings = std::move(head.warnings);
+    if (layers) *layers = std::move(pile);
     return true;
 }
 
@@ -582,11 +752,15 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
 
 namespace {
 
+// Au-delà il faudrait un BigTIFF
+constexpr uint64_t kMostTiff = 0xfff00000u;
+
 // Ajoute une image et son répertoire à out ; link : où écrire le décalage de ce répertoire. Rend où écrire celui du
-// suivant, 0 au-delà de 4 Go (il faudrait un BigTIFF). reduced : niveau de pyramide (NewSubfileType 1).
-size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double dpiOf, TiffCompression compression, bool reduced, size_t link,
-                       TiffLayout layout, TiffLayers* layers = nullptr)
+// suivant, 0 au-delà de 4 Go ou si le puits a refusé. reduced : niveau de pyramide (NewSubfileType 1).
+uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, double dpiOf, TiffCompression compression, bool reduced, uint64_t link,
+                         TiffLayout layout, TiffLayers* layers = nullptr)
 {
+    const FlatImage* image = &source.head;
     const PixelFormat f = image->format;
     const bool planar = layout.planar, jpeg = compression == TiffCompression::Jpeg;
     if (jpeg && (planar || image->alpha || !image->extras.empty() || !supportsTiffJpeg(f, image->width))) return 0;
@@ -598,7 +772,6 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
     const size_t row = w * static_cast<size_t>(stride * bytes);
     const bool predict = f.sample != SampleType::F32 && (compression == TiffCompression::Lzw || compression == TiffCompression::Deflate);
 
-    const bool big = out[0] == 'M';
     const auto u16 = [big](std::vector<uint8_t>& v, unsigned x) {
         v.push_back(static_cast<uint8_t>(big ? x >> 8 : x));
         v.push_back(static_cast<uint8_t>(big ? x : x >> 8));
@@ -606,6 +779,9 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
     const auto u32 = [&u16, big](std::vector<uint8_t>& v, uint32_t x) {
         u16(v, big ? x >> 16 : x & 0xffff);
         u16(v, big ? x & 0xffff : x >> 16);
+    };
+    const auto even = [&out] {
+        if (out.pos() % 2) out.put(std::array<uint8_t, 1>{0});
     };
     // Bandes d'environ 256 Ko avec une compression, une seule sans
     const size_t target = (size_t{1} << 18) / std::max<size_t>(row, 1);
@@ -615,11 +791,9 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
     std::vector<uint32_t> offsets, sizes;
     // Ordre des bandes TIFF en mode séparé : toutes celles de la première couche avant la suivante.
     const int base = colors + (image->alpha ? 1 : 0);
-    const size_t bands = (h + perStrip - 1) / perStrip;
-    for (size_t band = 0; band < bands * (planar ? spp : 1); ++band) {
-        const int first = int(band / bands), last = first + stride;
-        const size_t y0 = (band % bands) * perStrip;
-        const size_t n = std::min(perStrip, h - y0);
+    // Une bande de n rangées, à partir de la rangée y0 des pixels obtenus
+    const auto packed = [&](const FlatImage& px, size_t y0, size_t n, int first) {
+        const int last = first + stride;
         std::vector<uint8_t> strip(row * n);
         for (size_t y = 0; y < n; ++y) {
             uint8_t* o = strip.data() + y * row;
@@ -628,7 +802,7 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
             };
             for (size_t x = 0; x < w; ++x) {
                 const size_t i = (y0 + y) * w + x;
-                const uint8_t* p = image->at(i);
+                const uint8_t* p = px.at(i);
                 for (int c = first; c < std::min(last, base); ++c) {
                     const uint8_t* s = p + c * bytes;
                     if (bytes == 1) put(lab && (c == 1 || c == 2) ? *s ^ 0x80u : *s);
@@ -643,7 +817,7 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
                     }
                 }
                 for (int c = std::max(first, base); c < last; ++c) {
-                    const auto& e = image->extras[size_t(c - base)];
+                    const auto& e = px.extras[size_t(c - base)];
                     const float x32 = std::clamp(e.a[i], 0.f, 1.f);
                     if (bytes == 1) put(static_cast<uint32_t>(std::lround(x32 * 255.f)));
                     else if (bytes == 2) put(static_cast<uint32_t>(std::lround(x32 * 65535.f)));
@@ -672,7 +846,6 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
             for (size_t i = 0; i < strip.size(); i += size_t(bytes)) std::reverse(strip.data() + i, strip.data() + i + bytes);
         if (jpeg) {
             strip = encodeTiffJpeg(strip, image->width, int(n), colors, layout.jpegQuality);
-            if (strip.empty()) return 0;
         } else if (compression == TiffCompression::Lzw) {
             strip = lzwEncode(strip);
         } else if (compression == TiffCompression::Deflate) {
@@ -703,12 +876,39 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
             }
             strip = std::move(z);
         }
-        if (out.size() + strip.size() > 0xfff00000u) return 0; // au-delà de 4 Go il faudrait un BigTIFF
-        offsets.push_back(static_cast<uint32_t>(out.size()));
-        sizes.push_back(static_cast<uint32_t>(strip.size()));
-        out.insert(out.end(), strip.begin(), strip.end());
-        if (out.size() % 2) out.push_back(0);
+        return strip;
+    };
+    if (compression == TiffCompression::None && out.pos() + static_cast<uint64_t>(row) * h * static_cast<uint64_t>(planar ? spp : 1) > kMostTiff) return 0;
+    FlatImage px;
+    for (int first = 0; first < (planar ? spp : 1); ++first) {
+        // Plusieurs bandes à la fois : chacune se compresse seule, sur son cœur. Sans compression, des morceaux de la seule bande
+        const bool plain = compression == TiffCompression::None;
+        const size_t piece = plain ? std::min<size_t>(16, h) : perStrip;
+        const size_t group = std::max<size_t>(1, kFlatBand / piece) * piece;
+        if (plain) {
+            offsets.push_back(static_cast<uint32_t>(out.pos()));
+            sizes.push_back(static_cast<uint32_t>(row * h));
+        }
+        for (size_t y0 = 0; y0 < h; y0 += group) {
+            const size_t rows = std::min(group, h - y0);
+            if (!out.ok() || !source.rows(static_cast<int>(y0), static_cast<int>(rows), px)) return 0;
+            std::vector<std::vector<uint8_t>> strips((rows + piece - 1) / piece);
+            parallelFor(strips.size(), [&](size_t k) { strips[k] = packed(px, k * piece, std::min(piece, rows - k * piece), first); });
+            for (const std::vector<uint8_t>& strip : strips) {
+                if (plain) {
+                    out.put(strip);
+                    continue;
+                }
+                if (strip.empty() || out.pos() + strip.size() > kMostTiff) return 0;
+                offsets.push_back(static_cast<uint32_t>(out.pos()));
+                sizes.push_back(static_cast<uint32_t>(strip.size()));
+                out.put(strip);
+                even();
+            }
+        }
+        even();
     }
+    px = {};
 
     // Répertoire : étiquettes triées ; les valeurs de plus de 4 octets vont avant lui
     struct Tag {
@@ -756,31 +956,45 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
     }
     shorts(339, std::vector<unsigned>(static_cast<size_t>(spp), f.sample == SampleType::F32 ? 3u : 1u));
     if (photometric == 6) shorts(530, {1, 1});
-    if (layers && (out.size() + layers->resources.size() + layers->layers.size() > 0xfff00000u)) return 0;
+    if (layers && (out.pos() + layers->resources.size() + layers->layers.size() > kMostTiff)) return 0;
     if (!reduced && !image->xmp.empty()) tags.push_back({700, 1, static_cast<uint32_t>(image->xmp.size()), {image->xmp.begin(), image->xmp.end()}});
     if (layers && !layers->resources.empty()) tags.push_back({34377, 1, static_cast<uint32_t>(layers->resources.size()), std::move(layers->resources)});
     if (!image->icc.empty()) tags.push_back({34675, 7, static_cast<uint32_t>(image->icc.size()), image->icc});
-    if (layers && !layers->layers.empty()) tags.push_back({37724, 7, static_cast<uint32_t>(layers->layers.size()), std::move(layers->layers)});
+    if (layers && (layers->write || !layers->layers.empty())) tags.push_back({37724, 7, static_cast<uint32_t>(layers->layers.size()), std::move(layers->layers)});
     std::vector<uint8_t> dir;
     u16(dir, static_cast<unsigned>(tags.size()));
     for (Tag& t : tags) {
         u16(dir, t.id);
         u16(dir, t.type);
+        const uint64_t at = out.pos();
+        if (t.id == 37724 && layers && layers->write) {
+            // La pile de calques part au fur et à mesure ; elle s'arrête d'elle-même à la limite du format
+            const FileSink rest = out.rest();
+            const FileSink most{[&](uint64_t to, std::span<const uint8_t> v) { return at + to + v.size() <= kMostTiff && rest.write(to, v); }, rest.resize};
+            const std::optional<uint64_t> n = layers->write(most);
+            if (!n) return 0;
+            out.advance(*n);
+            even();
+            u32(dir, static_cast<uint32_t>(*n));
+            u32(dir, static_cast<uint32_t>(at));
+            continue;
+        }
         u32(dir, t.count);
         if (t.data.size() > 4) {
-            u32(dir, static_cast<uint32_t>(out.size()));
-            out.insert(out.end(), t.data.begin(), t.data.end());
-            if (out.size() % 2) out.push_back(0);
+            u32(dir, static_cast<uint32_t>(at));
+            out.put(t.data);
+            even();
         } else {
             for (size_t i = 0; i < 4; ++i) dir.push_back(i < t.data.size() ? t.data[i] : uint8_t{0});
         }
     }
     u32(dir, 0);
-    if (out.size() + dir.size() > 0xfff00000u) return 0;
-    const auto first = static_cast<uint32_t>(out.size());
-    for (int k = 0; k < 4; ++k) out[link + static_cast<size_t>(k)] = static_cast<uint8_t>(first >> (8 * (big ? 3 - k : k)));
-    out.insert(out.end(), dir.begin(), dir.end());
-    return out.size() - 4;
+    if (out.pos() + dir.size() > kMostTiff) return 0;
+    std::vector<uint8_t> first;
+    u32(first, static_cast<uint32_t>(out.pos()));
+    out.put(dir);
+    out.patch(link, first);
+    return out.ok() ? out.pos() - 4 : 0;
 }
 
 } // namespace
@@ -825,35 +1039,68 @@ std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compressio
 
 std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout, std::string* error)
 {
-    if (src.width <= 0 || src.height <= 0 || src.px.empty()) return {};
-    FlatImage converted;
-    const FlatImage* image = &src;
-    if (src.format.mode == ColorMode::Lab && src.format.sample == SampleType::F32) { // le TIFF n'a pas de Lab flottant
-        converted = src;
-        toSample(converted, SampleType::U16);
-        image = &converted;
+    std::vector<uint8_t> out;
+    if (src.width <= 0 || src.height <= 0 || src.px.empty() || !encodeTiff(bandsOf(src), memorySink(out), compression, pyramid, layers, layout, error)) return {};
+    return out;
+}
+
+// Le premier niveau de la pyramide, d'une image donnée par bandes ; les rangées vont par deux
+static FlatImage halfSize(const FlatBands& image)
+{
+    FlatImage out, band;
+    for (int y = 0; y < image.head.height; y += kFlatBand) {
+        if (!image.rows(y, std::min(kFlatBand, image.head.height - y), band)) return {};
+        band.alpha = image.head.alpha;
+        const FlatImage half = halfSize(band);
+        if (half.px.empty()) return {};
+        if (!y) {
+            out = image.head.described();
+            out.extras.clear();
+            out.xmp.clear();
+            if (!out.allocate(half.width, (image.head.height + 1) / 2, half.format)) return {};
+        }
+        out.setRows(y / 2, half);
     }
-    std::vector<uint8_t> out{'I', 'I', 42, 0, 0, 0, 0, 0};
+    return out;
+}
+
+bool encodeTiff(const FlatBands& given, const FileSink& sink, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout, std::string* error)
+{
+    if (given.head.width <= 0 || given.head.height <= 0) return false;
+    FlatBands image = given;
+    if (image.head.format.mode == ColorMode::Lab && image.head.format.sample == SampleType::F32) { // le TIFF n'a pas de Lab flottant
+        image.head.format.sample = SampleType::U16;
+        image.rows = [&given](int y, int n, FlatImage& out) {
+            if (!given.rows(y, n, out)) return false;
+            toSample(out, SampleType::U16);
+            return true;
+        };
+    }
     const bool bigEndian = layout.bigEndian(layers != nullptr);
     if (layers && !setTiffLayerByteOrder(*layers, bigEndian)) {
         if (error) *error = translate("core", "Impossible de convertir les calques TIFF dans cet ordre d’octets. Choisissez l’ordre Macintosh.");
-        return {};
+        return false;
     }
-    if (bigEndian) out = {'M', 'M', 0, 42, 0, 0, 0, 0};
-    size_t link = appendTiffImage(out, image, src.dpi, compression, false, 4, layout, layers);
-    if (!link) return {};
+    SinkWriter out(sink);
+    out.put(bigEndian ? std::array<uint8_t, 8>{'M', 'M', 0, 42, 0, 0, 0, 0} : std::array<uint8_t, 8>{'I', 'I', 42, 0, 0, 0, 0, 0});
+    FlatImage whole; // en mode séparé, chaque couche relit toute l'image : la garder une fois évite de la refondre
+    if (layout.planar) {
+        whole = image.whole();
+        if (whole.px.empty()) return false;
+        image = bandsOf(whole);
+    }
+    uint64_t link = appendTiffImage(out, bigEndian, image, given.head.dpi, compression, false, 4, layout, layers);
+    if (!link) return false;
     // La pyramide d'images : chaque niveau la moitié du précédent, jusqu'à 64 pixels sur le grand côté
     FlatImage level;
-    const FlatImage* previous = image;
-    while (pyramid && std::max(previous->width, previous->height) > 64) {
-        FlatImage next = halfSize(*previous);
-        if (next.px.empty()) return {};
+    for (bool first = true; pyramid && std::max(first ? image.head.width : level.width, first ? image.head.height : level.height) > 64; first = false) {
+        FlatImage next = first ? halfSize(image) : halfSize(level);
+        if (next.px.empty()) return false;
         level = std::move(next);
-        previous = &level;
-        link = appendTiffImage(out, &level, level.dpi, compression, true, link, layout);
-        if (!link) return {};
+        link = appendTiffImage(out, bigEndian, bandsOf(level), level.dpi, compression, true, link, layout);
+        if (!link) return false;
     }
-    return out;
+    return true;
 }
 
 } // namespace img

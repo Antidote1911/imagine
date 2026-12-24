@@ -16,6 +16,7 @@
 #include <new>
 #include <tuple>
 #include <unordered_set>
+#include <utility>
 
 namespace img::psd {
 
@@ -1071,18 +1072,39 @@ Bytes hdrToning()
 
 namespace img {
 
-bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp)
+bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp, bool stream)
 {
     using namespace psd;
     try {
-        PsdWriteOptions options;
+        // Ce que l'écriture au fur et à mesure relit plus tard
+        struct Pile {
+            PsdWriteOptions options;
+            std::vector<std::string> notes;
+            std::optional<Export> out;
+            bool written = false;
+        };
+        const auto pile = std::make_shared<Pile>();
+        PsdWriteOptions& options = pile->options;
         options.embedProfile = embed;
         options.xmp = xmp;
         options.big = doc.width() > kMaxPsdSide || doc.height() > kMaxPsdSide;
-        Export out{doc, options, {}, notes, {}, {}, 0, {}, false, {}, {}};
+        Export& out = pile->out.emplace(Export{doc, options, {}, pile->notes, {}, {}, 0, {}, false, {}, {}});
         Writing(out).forTiff(zip, alpha);
+        notes.insert(notes.end(), pile->notes.begin(), pile->notes.end());
         if (!out.file.hasLayers) throw PsdError(translate("core", "Mode de couleur incompatible avec les calques TIFF."));
-        data.layers = imageSourceData(out.file);
+        if (stream)
+            data.write = [pile](const FileSink& sink) -> std::optional<uint64_t> {
+                if (std::exchange(pile->written, true)) return std::nullopt; // les plans se libèrent en partant : une seule fois
+                try {
+                    Output to(sink, UINT64_MAX);
+                    imageSourceData(to, pile->out->file);
+                    return to.pos();
+                } catch (const SinkError&) {
+                } catch (const PsdError&) {
+                }
+                return std::nullopt;
+            };
+        else data.layers = imageSourceData(out.file);
         Writer resources;
         writeResources(resources, out.file);
         data.resources = std::move(resources.out);

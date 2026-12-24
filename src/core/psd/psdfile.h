@@ -155,6 +155,7 @@ Bytes writeFile(const File& f);
 class Output;
 void writeFile(Output& out, const File& f);
 Bytes imageSourceData(const File& f);
+void imageSourceData(Output& out, const File& f);
 void writeResources(Writer& w, const File& f);
 
 // Plans décompressés : gros-boutiste, rangées serrées, « planes » plans à la suite.

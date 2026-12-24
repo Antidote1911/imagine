@@ -5,9 +5,11 @@
 #include "translate.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <new>
+#include <utility>
 
 #include <zlib.h>
 
@@ -66,66 +68,171 @@ void FlatImage::turnUpright(int o)
     if (o >= 5) std::swap(width, height);
 }
 
+FlatImage FlatImage::described() const
+{
+    FlatImage out;
+    out.width = width;
+    out.height = height;
+    out.format = format;
+    out.alpha = alpha;
+    out.icc = icc;
+    out.dpi = dpi;
+    out.table = table;
+    out.indices = indices;
+    for (const Extra& e : extras) out.extras.push_back({e.name, {}});
+    out.xmp = xmp;
+    out.textMetadata = textMetadata;
+    out.warnings = warnings;
+    return out;
+}
+
+void FlatImage::setRows(int y, const FlatImage& band)
+{
+    const size_t from = static_cast<size_t>(y) * static_cast<size_t>(width);
+    std::copy(band.px.begin(), band.px.end(), at(from));
+    for (size_t k = 0; k < extras.size(); ++k) std::copy(band.extras[k].a.begin(), band.extras[k].a.end(), extras[k].a.begin() + static_cast<std::ptrdiff_t>(from));
+}
+
+FlatImage FlatBands::whole() const
+{
+    FlatImage out = head;
+    if (!out.allocate(head.width, head.height, head.format)) return head;
+    for (FlatImage::Extra& e : out.extras) e.a.resize(out.pixels());
+    FlatImage band;
+    for (int y = 0; y < head.height; y += kFlatBand) {
+        const int n = std::min(kFlatBand, head.height - y);
+        if (!rows(y, n, band)) return head;
+        out.setRows(y, band);
+    }
+    return out;
+}
+
+FlatBands bandsOf(const FlatImage& image)
+{
+    return {image.described(), [&image](int y, int n, FlatImage& out) {
+                const size_t w = static_cast<size_t>(image.width), from = static_cast<size_t>(y) * w, count = static_cast<size_t>(n) * w;
+                out.width = image.width;
+                out.height = n;
+                out.format = image.format;
+                out.alpha = image.alpha;
+                out.px.assign(image.at(from), image.at(from) + count * static_cast<size_t>(image.format.pixelBytes()));
+                out.extras.resize(image.extras.size());
+                for (size_t k = 0; k < image.extras.size(); ++k) {
+                    const auto a = image.extras[k].a.begin() + static_cast<std::ptrdiff_t>(from);
+                    out.extras[k].a.assign(a, a + static_cast<std::ptrdiff_t>(count));
+                }
+                return true;
+            }};
+}
+
 std::vector<uint8_t> encodeGrayAlphaPng(const FlatImage& image)
 {
-    std::vector<uint8_t> out{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    std::vector<uint8_t> out;
+    encodeGrayAlphaPng(bandsOf(image), memorySink(out));
+    return out;
+}
+
+bool encodeGrayAlphaPng(const FlatBands& image, const FileSink& sink)
+{
+    SinkWriter out(sink);
+    const FlatImage& h = image.head;
     const auto u32 = [](std::vector<uint8_t>& v, uint32_t x) {
         for (int k = 24; k >= 0; k -= 8) v.push_back(static_cast<uint8_t>(x >> k));
     };
     const auto chunk = [&](const char* type, const std::vector<uint8_t>& data) {
-        u32(out, static_cast<uint32_t>(data.size()));
-        const size_t from = out.size();
-        out.insert(out.end(), type, type + 4);
-        out.insert(out.end(), data.begin(), data.end());
-        u32(out, static_cast<uint32_t>(crc32(0, out.data() + from, static_cast<uInt>(out.size() - from))));
+        std::vector<uint8_t> c;
+        u32(c, static_cast<uint32_t>(data.size()));
+        c.insert(c.end(), type, type + 4);
+        c.insert(c.end(), data.begin(), data.end());
+        u32(c, static_cast<uint32_t>(crc32(0, c.data() + 4, static_cast<uInt>(c.size() - 4))));
+        out.put(c);
     };
-    const auto pack = [](const std::vector<uint8_t>& raw) {
-        uLongf len = compressBound(static_cast<uLong>(raw.size()));
-        std::vector<uint8_t> z(len);
-        compress2(z.data(), &len, raw.data(), static_cast<uLong>(raw.size()), 6);
-        z.resize(len);
-        return z;
-    };
-    const bool deep = image.format.sample != SampleType::U8;
-    const size_t unit = deep ? 4 : 2, row = static_cast<size_t>(image.width) * unit;
+    const bool deep = h.format.sample != SampleType::U8;
+    const size_t unit = deep ? 4 : 2, w = static_cast<size_t>(h.width), row = w * unit;
+    out.put(std::array<uint8_t, 8>{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'});
     std::vector<uint8_t> head;
-    u32(head, static_cast<uint32_t>(image.width));
-    u32(head, static_cast<uint32_t>(image.height));
+    u32(head, static_cast<uint32_t>(h.width));
+    u32(head, static_cast<uint32_t>(h.height));
     head.insert(head.end(), {static_cast<uint8_t>(deep ? 16 : 8), 4, 0, 0, 0});
     chunk("IHDR", head);
-    if (!image.icc.empty()) {
+    if (!h.icc.empty()) {
         std::vector<uint8_t> icc{'i', 'c', 'c', 0, 0};
-        const std::vector<uint8_t> z = pack(image.icc);
-        icc.insert(icc.end(), z.begin(), z.end());
+        uLongf len = compressBound(static_cast<uLong>(h.icc.size()));
+        std::vector<uint8_t> z(len);
+        compress2(z.data(), &len, h.icc.data(), static_cast<uLong>(h.icc.size()), 6);
+        icc.insert(icc.end(), z.begin(), z.begin() + static_cast<std::ptrdiff_t>(len));
         chunk("iCCP", icc);
     }
-    if (image.dpi > 0) {
+    if (h.dpi > 0) {
         std::vector<uint8_t> phys;
-        for (int k = 0; k < 2; ++k) u32(phys, static_cast<uint32_t>(std::lround(image.dpi / 0.0254)));
+        for (int k = 0; k < 2; ++k) u32(phys, static_cast<uint32_t>(std::lround(h.dpi / 0.0254)));
         phys.push_back(1);
         chunk("pHYs", phys);
     }
-    std::vector<uint8_t> raw;
-    raw.reserve((row + 1) * static_cast<size_t>(image.height));
-    std::vector<uint8_t> line(row);
-    for (size_t y = 0; y < static_cast<size_t>(image.height); ++y) {
-        for (size_t x = 0; x < static_cast<size_t>(image.width); ++x)
-            for (int c = 0; c < 2; ++c) {
-                const float v = std::clamp(readSample(image.at(y * static_cast<size_t>(image.width) + x), image.format.sample, c), 0.f, 1.f);
-                if (deep) {
-                    const auto q = static_cast<uint16_t>(v * 65535.f + 0.5f);
-                    line[x * 4 + static_cast<size_t>(c) * 2] = static_cast<uint8_t>(q >> 8);
-                    line[x * 4 + static_cast<size_t>(c) * 2 + 1] = static_cast<uint8_t>(q);
-                } else {
-                    line[x * 2 + static_cast<size_t>(c)] = static_cast<uint8_t>(v * 255.f + 0.5f);
+    // Les rangées filtrées restent entières : les octets de zlib dépendent du découpage de l'entrée
+    std::vector<uint8_t> raw((row + 1) * static_cast<size_t>(h.height));
+    FlatImage band;
+    for (int y0 = 0; y0 < h.height; y0 += kFlatBand) {
+        const int n = std::min(kFlatBand, h.height - y0);
+        if (!image.rows(y0, n, band)) return false;
+        parallelFor(static_cast<size_t>(n), [&](size_t y) {
+            std::vector<uint8_t> line(row);
+            for (size_t x = 0; x < w; ++x)
+                for (int c = 0; c < 2; ++c) {
+                    const float v = std::clamp(readSample(band.at(y * w + x), h.format.sample, c), 0.f, 1.f);
+                    if (deep) {
+                        const auto q = static_cast<uint16_t>(v * 65535.f + 0.5f);
+                        line[x * 4 + static_cast<size_t>(c) * 2] = static_cast<uint8_t>(q >> 8);
+                        line[x * 4 + static_cast<size_t>(c) * 2 + 1] = static_cast<uint8_t>(q);
+                    } else {
+                        line[x * 2 + static_cast<size_t>(c)] = static_cast<uint8_t>(v * 255.f + 0.5f);
+                    }
                 }
-            }
-        raw.push_back(1); // filtre « différence avec le pixel de gauche »
-        for (size_t i = 0; i < row; ++i) raw.push_back(static_cast<uint8_t>(line[i] - (i >= unit ? line[i - unit] : 0)));
+            uint8_t* o = raw.data() + (static_cast<size_t>(y0) + y) * (row + 1);
+            *o++ = 1; // filtre « différence avec le pixel de gauche »
+            for (size_t i = 0; i < row; ++i) *o++ = static_cast<uint8_t>(line[i] - (i >= unit ? line[i - unit] : 0));
+        });
     }
-    chunk("IDAT", pack(raw));
+    // Les données compressées partent à mesure ; la longueur du bloc se remplit après
+    z_stream z{};
+    if (deflateInit(&z, 6) != Z_OK) return false;
+    std::vector<uint8_t> part(size_t{1} << 20);
+    size_t given = 0;
+    int status = Z_OK;
+    bool done = false;
+    while (!done && out.ok()) {
+        constexpr uint64_t kMost = uint64_t{1} << 30; // un bloc PNG tient au plus 2 Gio
+        const uint64_t start = out.pos();
+        uint64_t length = 0;
+        out.put(std::array<uint8_t, 8>{0, 0, 0, 0, 'I', 'D', 'A', 'T'});
+        uLong crc = crc32(0, reinterpret_cast<const Bytef*>("IDAT"), 4);
+        while (!done && length < kMost && out.ok()) {
+            if (!z.avail_in && given < raw.size()) {
+                const size_t n = std::min<size_t>(raw.size() - given, static_cast<uInt>(-1));
+                z.next_in = raw.data() + given;
+                z.avail_in = static_cast<uInt>(n);
+                given += n;
+            }
+            z.next_out = part.data();
+            z.avail_out = static_cast<uInt>(part.size());
+            status = deflate(&z, given < raw.size() ? Z_NO_FLUSH : Z_FINISH);
+            const size_t n = part.size() - z.avail_out;
+            crc = crc32(crc, part.data(), static_cast<uInt>(n));
+            out.put({part.data(), n});
+            length += n;
+            done = status != Z_OK && status != Z_BUF_ERROR;
+        }
+        std::vector<uint8_t> tail;
+        u32(tail, static_cast<uint32_t>(crc));
+        out.put(tail);
+        std::vector<uint8_t> size;
+        u32(size, static_cast<uint32_t>(length));
+        out.patch(start, size);
+    }
+    deflateEnd(&z);
+    if (status != Z_STREAM_END) return false;
     chunk("IEND", {});
-    return out;
+    return out.ok();
 }
 
 // ---------------------------------------------------------------- image vers document
@@ -145,18 +252,18 @@ void colorFromFlat(Document& doc, const FlatImage& image)
     if (image.dpi > 0) doc.resolution = image.dpi;
 }
 
-// Les pixels d'une image dans un calque (en haut à gauche), au format du document
-void pixelsFromFlat(Layer& l, const Document& doc, const FlatImage& image)
+// Les pixels d'une image dans un calque, au format du document : ses rangées 0 à n - 1 à partir de la rangée de tuiles top
+void pixelsFromFlat(Layer& l, const Document& doc, const FlatImage& image, const uint8_t* px, int n, int top, PlainTiles& plain)
 {
     const auto bytes = static_cast<size_t>(image.format.pixelBytes());
-    const int across = (image.width + kTile - 1) / kTile, down = (image.height + kTile - 1) / kTile;
+    const int across = (image.width + kTile - 1) / kTile, down = (n + kTile - 1) / kTile;
     std::vector<std::shared_ptr<Tile>> tiles(static_cast<size_t>(across) * static_cast<size_t>(down));
     parallelFor(tiles.size(), [&](size_t k) {
         const int tx = static_cast<int>(k) % across, ty = static_cast<int>(k) / across;
-        const int w = std::min(kTile, image.width - tx * kTile), h = std::min(kTile, image.height - ty * kTile);
+        const int w = std::min(kTile, image.width - tx * kTile), h = std::min(kTile, n - ty * kTile);
         auto native = std::make_shared<NativePixels>(image.format);
         for (int y = 0; y < h; ++y)
-            std::memcpy(native->at(0, y), image.at((static_cast<size_t>(ty) * kTile + static_cast<size_t>(y)) * static_cast<size_t>(image.width) + static_cast<size_t>(tx) * kTile), static_cast<size_t>(w) * bytes);
+            std::memcpy(native->at(0, y), px + ((static_cast<size_t>(ty) * kTile + static_cast<size_t>(y)) * static_cast<size_t>(image.width) + static_cast<size_t>(tx) * kTile) * bytes, static_cast<size_t>(w) * bytes);
         if (!image.format.plainRgb8()) {
             tiles[k] = tileFromNative(std::move(native), doc.color);
             return;
@@ -170,28 +277,71 @@ void pixelsFromFlat(Layer& l, const Document& doc, const FlatImage& image)
         }
         tiles[k] = std::move(t);
     });
-    for (size_t k = 0; k < tiles.size(); ++k) l.pixels.setTile(static_cast<int>(k) % across, static_cast<int>(k) / across, std::move(tiles[k]));
+    for (size_t k = 0; k < tiles.size(); ++k) l.pixels.setTile(static_cast<int>(k) % across, top + static_cast<int>(k) / across, plain.shared(std::move(tiles[k])));
 }
 } // namespace
 
 Document documentFromFlat(const FlatImage& image, const std::string& background, const std::string& layer)
 {
-    Document doc(image.width, image.height);
-    colorFromFlat(doc, image);
-    doc.textMetadata = image.textMetadata;
-    const bool opaque = image.opaque();
-    doc.addLayer(opaque ? background : layer);
-    Layer& l = doc.layer(0);
-    l.background = opaque;
-    pixelsFromFlat(l, doc, image);
+    FlatReader reader(image.described());
+    reader.add(image);
+    return reader.finish(background, layer);
+}
+
+FlatReader::FlatReader(const FlatImage& head, bool pixels) : doc_(head.width, head.height), held_(head), pixels_(pixels)
+{
+    colorFromFlat(doc_, head);
+    doc_.textMetadata = head.textMetadata;
+    doc_.addLayer({});
     int n = 0;
-    for (const FlatImage::Extra& e : image.extras) {
+    for (const FlatImage::Extra& e : head.extras) {
         AlphaChannel c;
         c.name = e.name.empty() ? "Alpha " + std::to_string(++n) : e.name;
-        writeCoverage(c.plane.pixels, image.format.sample, {0, 0, image.width, image.height}, e.a.data());
-        doc.channels.push_back(std::move(c));
+        doc_.channels.push_back(std::move(c));
     }
-    return doc;
+}
+
+void FlatReader::place(const FlatImage& from, int y, int n)
+{
+    const size_t w = static_cast<size_t>(from.width), first = static_cast<size_t>(y) * w;
+    if (pixels_) pixelsFromFlat(doc_.layer(0), doc_, from, from.at(first), n, rows_ / kTile, plain_);
+    for (size_t k = 0; k < doc_.channels.size(); ++k) writeCoverage(doc_.channels[k].plane.pixels, held_.format.sample, {0, rows_, from.width, n}, from.extras[k].a.data() + first);
+    rows_ += n;
+}
+
+void FlatReader::add(const FlatImage& band)
+{
+    opaque_ = opaque_ && band.opaque();
+    const size_t w = static_cast<size_t>(band.width), bytes = static_cast<size_t>(band.format.pixelBytes());
+    for (int y = 0; y < band.height;) {
+        const int left = band.height - y, room = std::min(kTile, held_.height - rows_);
+        if (!waiting_ && left >= room) {
+            place(band, y, room);
+            y += room;
+            continue;
+        }
+        if (!waiting_) {
+            held_.px.resize(w * kTile * bytes);
+            for (FlatImage::Extra& e : held_.extras) e.a.resize(w * kTile);
+        }
+        const int n = std::min(left, room - waiting_);
+        const size_t from = static_cast<size_t>(y) * w, to = static_cast<size_t>(waiting_) * w, count = static_cast<size_t>(n) * w;
+        std::memcpy(held_.at(to), band.at(from), count * bytes);
+        for (size_t k = 0; k < held_.extras.size(); ++k) std::copy_n(band.extras[k].a.begin() + static_cast<std::ptrdiff_t>(from), count, held_.extras[k].a.begin() + static_cast<std::ptrdiff_t>(to));
+        y += n;
+        waiting_ += n;
+        if (waiting_ < room) continue;
+        place(held_, 0, room);
+        waiting_ = 0;
+    }
+}
+
+Document FlatReader::finish(const std::string& background, const std::string& layer)
+{
+    Layer& l = doc_.layer(0);
+    l.name = opaque_ ? background : layer;
+    l.background = opaque_;
+    return std::move(doc_);
 }
 
 Document documentFromLayers(const std::vector<NamedFlat>& layers)
@@ -204,9 +354,10 @@ Document documentFromLayers(const std::vector<NamedFlat>& layers)
     Document doc(w, h);
     if (layers.empty()) return doc;
     colorFromFlat(doc, layers.front().image);
+    PlainTiles plain;
     for (const NamedFlat& l : layers) {
         const int i = doc.addLayer(l.name);
-        pixelsFromFlat(doc.layer(i), doc, l.image);
+        pixelsFromFlat(doc.layer(i), doc, l.image, l.image.px.data(), l.image.height, 0, plain);
     }
     return doc;
 }
@@ -249,33 +400,102 @@ void mergedNative(const Document& doc, Rect r, float* out)
     }
 }
 
-FlatImage flatFromDocument(const Document& doc)
+namespace {
+// Ce qui décrit l'image d'un document, sans ses pixels
+FlatImage describe(const Document& doc)
 {
     FlatImage out;
-    if (!out.allocate(doc.width(), doc.height(), doc.color.format)) return out;
+    out.width = doc.width();
+    out.height = doc.height();
+    out.format = doc.color.format;
     out.dpi = doc.resolution;
     out.textMetadata = doc.textMetadata;
     out.table = doc.color.table;
     if (out.format.mode == ColorMode::Indexed) out.indices = doc.color.indices;
     if (doc.color.profile) out.icc = doc.color.profile->bytes();
+    for (const AlphaChannel& c : doc.channels)
+        if (!c.quickMask) out.extras.push_back({c.name, {}});
+    return out;
+}
+
+// Les rangées du document à partir de y0 : autant que out en a
+void documentRows(const Document& doc, int y0, FlatImage& out)
+{
     const auto n = static_cast<size_t>(out.format.channels());
     constexpr int kBand = 64;
     parallelFor(static_cast<size_t>((out.height + kBand - 1) / kBand), [&](size_t k) {
-        const Rect r{0, static_cast<int>(k) * kBand, out.width, std::min(kBand, out.height - static_cast<int>(k) * kBand)};
+        const int top = static_cast<int>(k) * kBand;
+        const Rect r{0, y0 + top, out.width, std::min(kBand, out.height - top)};
         std::vector<float> v(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n);
         mergedNative(doc, r, v.data());
-        uint8_t* o = out.at(static_cast<size_t>(r.y) * static_cast<size_t>(out.width));
+        uint8_t* o = out.at(static_cast<size_t>(top) * static_cast<size_t>(out.width));
         for (size_t i = 0; i < v.size(); ++i) writeSample(o, out.format.sample, static_cast<int>(i), v[i]);
     });
-    out.alpha = true;
-    out.alpha = !out.opaque();
+    size_t k = 0;
     for (const AlphaChannel& c : doc.channels) {
         if (c.quickMask) continue;
-        FlatImage::Extra e{c.name, std::vector<float>(out.pixels())};
-        for (int y = 0; y < out.height; ++y) readMaskRow(c.plane, 0, y, out.width, &e.a[static_cast<size_t>(y) * static_cast<size_t>(out.width)]);
-        out.extras.push_back(std::move(e));
+        std::vector<float>& a = out.extras[k++].a;
+        a.resize(out.pixels());
+        parallelRows(out.height, a.size(), [&](int y) { readMaskRow(c.plane, 0, y0 + y, out.width, &a[static_cast<size_t>(y) * static_cast<size_t>(out.width)]); });
     }
+}
+} // namespace
+
+FlatImage flatFromDocument(const Document& doc)
+{
+    FlatImage out;
+    if (!out.allocate(doc.width(), doc.height(), doc.color.format)) return out;
+    std::vector<uint8_t> px = std::move(out.px);
+    out = describe(doc);
+    out.px = std::move(px);
+    documentRows(doc, 0, out);
+    out.alpha = true;
+    out.alpha = !out.opaque();
     return out;
+}
+
+bool documentOpaque(const Document& doc)
+{
+    const int w = doc.width(), h = doc.height();
+    std::atomic<bool> clear{false};
+    if (doc.layerCount() == 1 && plainLayer(doc.layer(0)) && doc.color.format.plainRgb8()) { // l'alpha des tuiles
+        const Layer& l = doc.layer(0);
+        const Rect r = doc.bounds().translated(-l.x, -l.y);
+        const int first = floorDiv(r.y, kTile), last = floorDiv(r.bottom() - 1, kTile);
+        parallelFor(static_cast<size_t>(last - first + 1), [&](size_t k) {
+            for (int ty = first + static_cast<int>(k), tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile) && !clear; ++tx) {
+                const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+                const Tile* t = l.pixels.tile(tx, ty);
+                bool full = t || l.pixels.fillValue().a == 255;
+                for (int y = part.y; t && y < part.bottom() && full; ++y) {
+                    const uint8_t* p = t->at(part.x - tx * kTile, y - ty * kTile);
+                    uint8_t all = 255;
+                    for (int x = 0; x < part.w; ++x) all &= p[x * 4 + 3];
+                    full = all == 255;
+                }
+                if (!full) clear = true;
+            }
+        });
+        return !clear;
+    }
+    const auto n = static_cast<size_t>(doc.color.format.channels());
+    const SampleType sample = doc.color.format.sample;
+    constexpr int kBand = 64;
+    parallelFor(static_cast<size_t>((h + kBand - 1) / kBand), [&](size_t k) {
+        if (clear) return;
+        const Rect r{0, static_cast<int>(k) * kBand, w, std::min(kBand, h - static_cast<int>(k) * kBand)};
+        std::vector<float> v(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n);
+        mergedNative(doc, r, v.data());
+        uint8_t one[4];
+        for (size_t i = n - 1; i < v.size(); i += n) {
+            if (v[i] >= 1.f) continue;
+            writeSample(one, sample, 0, v[i]); // arrondi comme dans l'image
+            if (!(readSample(one, sample, 0) < 1.f)) continue;
+            clear = true;
+            return;
+        }
+    });
+    return !clear;
 }
 
 // ---------------------------------------------------------------- conversions
@@ -306,6 +526,15 @@ template <class F> void remap(FlatImage& image, PixelFormat to, F f)
     image.format = to;
 }
 
+// D'une bande à l'autre, les mêmes conversions : fileBands les garde ici, sinon chacune serait refaite
+thread_local std::vector<ColorTransformPtr>* keptTransforms = nullptr;
+template <class... A> ColorTransformPtr transformOf(const IccProfilePtr& src, const IccProfilePtr& dst, A... how)
+{
+    ColorTransformPtr t = ColorTransform::make(src, dst, how...);
+    if (t && keptTransforms && std::find(keptTransforms->begin(), keptTransforms->end(), t) == keptTransforms->end()) keptTransforms->push_back(t);
+    return t;
+}
+
 IccProfilePtr profileOf(const FlatImage& image, IccSpace space, const char* otherwise)
 {
     if (!image.icc.empty())
@@ -317,7 +546,7 @@ IccProfilePtr profileOf(const FlatImage& image, IccSpace space, const char* othe
 bool convertProfile(FlatImage& image, const IccProfilePtr& src, const IccProfilePtr& dst, RenderingIntent intent, bool blackPoint, SampleType sample)
 {
     if (!src || !dst || src->hash() == dst->hash()) return false;
-    const ColorTransformPtr t = ColorTransform::make(src, dst, intent, blackPoint);
+    const ColorTransformPtr t = transformOf(src, dst, intent, blackPoint);
     if (!t) return false;
     const int n = image.format.colors();
     const bool exact = sample == SampleType::F32; // les tables bornent les valeurs au-delà de 1
@@ -375,8 +604,8 @@ bool convertFlatToSrgb(FlatImage& image)
     switch (image.format.mode) {
     case ColorMode::Cmyk: {
         // Calcul exact, pas les tables de l'affichage : un fichier garde la couleur du profil
-        ColorTransformPtr t = ColorTransform::make(profileOf(image, IccSpace::Cmyk, "coated-cmyk"), srgb);
-        if (!t) t = ColorTransform::make(IccProfile::builtin("coated-cmyk"), srgb);
+        ColorTransformPtr t = transformOf(profileOf(image, IccSpace::Cmyk, "coated-cmyk"), srgb);
+        if (!t) t = transformOf(IccProfile::builtin("coated-cmyk"), srgb);
         remap(image, {ColorMode::Rgb, s}, [&](const float* in, float* out) {
             t->exact(in, out);
             out[3] = in[4];
@@ -410,10 +639,9 @@ bool convertFlatToSrgb(FlatImage& image)
     }
 }
 
-FlatImage forFile(const Document& doc, FileTraits traits)
+// Chaque pixel est traité seul : une bande donne ce que donnerait l'image entière
+static void prepareFlat(FlatImage& image, const Document& doc, const FileTraits& traits)
 {
-    FlatImage image = flatFromDocument(doc);
-    if (image.px.empty()) return image;
     if (doc.color.format.mode == ColorMode::Duotone) { // les encres imprimées, en RVB sans profil
         const std::shared_ptr<const Duotone> d = doc.color.duotone;
         const bool linear = linearLight(image.format);
@@ -453,7 +681,7 @@ FlatImage forFile(const Document& doc, FileTraits traits)
         if (!convertProfile(image, src, dst, RenderingIntent::RelativeColorimetric, false, SampleType::F32) && image.format.sample != SampleType::F32) toSample(image, SampleType::F32);
         image.icc.clear();
         image.table.reset();
-        return image;
+        return;
     }
     // FITS et PFM ne portent pas de profil. PhotoCraft (prepare_flat) convertit les nombres du profil
     // en sRVB ou sGray sans passer par des entiers. Sans profil source, les mesures restent inchangées.
@@ -466,7 +694,7 @@ FlatImage forFile(const Document& doc, FileTraits traits)
                                               : img::translate("core", "Couleurs converties en sRVB car ce format ne conserve pas le profil."));
             image.icc.clear();
         }
-        return image;
+        return;
     }
     // Un fichier à 8 bits prend des valeurs encodées : la lumière linéaire y perdrait ses ombres
     if (linearLight(image.format) && !traits.deep16) convertFlatToSrgb(image);
@@ -486,7 +714,44 @@ FlatImage forFile(const Document& doc, FileTraits traits)
         const int n = image.format.channels();
         remap(image, {image.format.mode, best}, [n](const float* in, float* out) { std::copy(in, in + n, out); });
     }
+}
+
+FlatImage forFile(const Document& doc, FileTraits traits)
+{
+    FlatImage image = flatFromDocument(doc);
+    if (!image.px.empty()) prepareFlat(image, doc, traits);
     return image;
+}
+
+FlatBands fileBands(const Document& doc, FileTraits traits)
+{
+    auto raw = std::make_shared<FlatImage>(describe(doc));
+    raw->alpha = !documentOpaque(doc);
+    auto kept = std::make_shared<std::vector<ColorTransformPtr>>();
+    FlatBands bands;
+    const auto make = [&doc, traits, raw, kept](int y, int n, FlatImage& out) {
+        std::vector<uint8_t> px = std::move(out.px);
+        std::vector<FlatImage::Extra> extras = std::move(out.extras);
+        out = *raw;
+        out.px = std::move(px);
+        if (extras.size() == out.extras.size()) out.extras = std::move(extras);
+        if (!out.allocate(raw->width, n, raw->format)) return false;
+        documentRows(doc, y, out);
+        struct Keeping {
+            std::vector<ColorTransformPtr>* was;
+            ~Keeping() { keptTransforms = was; }
+        } const keeping{std::exchange(keptTransforms, kept.get())};
+        prepareFlat(out, doc, traits);
+        return true;
+    };
+    if (make(0, 1, bands.head)) {
+        bands.head = bands.head.described();
+        bands.head.height = doc.height();
+    } else {
+        bands.head = {};
+    }
+    bands.rows = make;
+    return bands;
 }
 
 // ---------------------------------------------------------------- options d'enregistrement

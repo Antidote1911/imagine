@@ -4,8 +4,10 @@
 #pragma once
 
 #include "document.h"
+#include "filestream.h"
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -37,7 +39,18 @@ struct FlatImage {
     const uint8_t* at(size_t i) const { return px.data() + i * static_cast<size_t>(format.pixelBytes()); }
     bool opaque() const; // aucun pixel transparent
     void turnUpright(int orientation); // orientation EXIF 1 à 8 : remet l'image à l'endroit
+    void setRows(int y, const FlatImage& band); // pose les rangées d'une bande, à partir de y
+    FlatImage described() const; // tout sauf les pixels, dont ceux des couches alpha
 };
+// Une image à plat donnée par bandes, pour ne pas la garder entière : head la décrit, sans pixels ; rows remplit out de n
+// rangées à partir de y (pixels et couches alpha), faux faute de mémoire
+struct FlatBands {
+    FlatImage head;
+    std::function<bool(int y, int n, FlatImage& out)> rows;
+    FlatImage whole() const; // sans pixels en cas d'échec
+};
+FlatBands bandsOf(const FlatImage& image); // l'image doit vivre autant
+constexpr int kFlatBand = 256; // rangées demandées d'habitude
 
 // ---------------------------------------------------------------- fichiers
 enum class TiffCompression : uint8_t { None, Lzw, Deflate, PackBits, Jpeg };
@@ -59,6 +72,11 @@ bool isExr(const std::vector<uint8_t>& file);
 // pyramid : « Enregistrer la pyramide d'images » de la boîte Options TIFF (PhotoCraft) : après l'image, des copies à la
 // moitié, au quart… de la taille (couleurs et alpha, marquées NewSubfileType 1), jusqu'à 64 pixels sur le grand côté
 std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compression = TiffCompression::None, bool pyramid = false);
+// Lu et mis en tuiles par bandes, comme decodeTiff puis documentFromFlat ; budget : octets que les tuiles peuvent prendre (0 : sans
+// limite). Si le fichier a une pile de calques et que layers est donné, doc n'a pas de pixels : restoreTiffLayers les donne
+struct TiffLayers;
+bool openTiff(const FileSource& file, Document& doc, const std::string& background, const std::string& layer, std::vector<std::string>& warnings,
+              std::string& error, TiffLayers* layers = nullptr, uint64_t budget = 0);
 // Un niveau de la pyramide : la moitié de la taille arrondie au-dessus, chaque bloc de 2 × 2 en moyenne (couleurs
 // pondérées par l'alpha), sans les couches alpha (PhotoCraft half_size)
 FlatImage halfSize(const FlatImage& image);
@@ -89,10 +107,27 @@ bool importExrParts(const std::vector<uint8_t>& file, const ExrSelection& select
 
 // PNG gris avec transparence, 8 ou 16 bits : le seul que Qt ne sait pas écrire (il en ferait du RVB)
 std::vector<uint8_t> encodeGrayAlphaPng(const FlatImage& image);
+bool encodeGrayAlphaPng(const FlatBands& image, const FileSink& sink); // les mêmes octets, au fur et à mesure
 
 // ---------------------------------------------------------------- document
 // Un seul calque : Arrière-plan si l'image est opaque, sinon « Calque 0 » (noms donnés par l'appelant)
 Document documentFromFlat(const FlatImage& image, const std::string& background, const std::string& layer);
+// Le même document, l'image étant donnée par bandes, de haut en bas
+class FlatReader {
+public:
+    // pixels faux : seules les couches alpha sont gardées, le calque reste vide
+    explicit FlatReader(const FlatImage& head, bool pixels = true);
+    void add(const FlatImage& band);
+    Document finish(const std::string& background, const std::string& layer);
+
+private:
+    void place(const FlatImage& from, int y, int n); // une rangée de tuiles
+    Document doc_;
+    FlatImage held_; // rangées en attente d'une rangée de tuiles entière
+    int rows_ = 0, waiting_ = 0;
+    bool opaque_ = true, pixels_;
+    PlainTiles plain_;
+};
 
 // Un calque par image, dans l'ordre (le premier en bas), en haut à gauche ; la zone de travail est la plus grande
 // des images, le format et le profil ceux de la première
@@ -114,6 +149,8 @@ struct FileTraits {
 // L'image prête à écrire (PhotoCraft prepare_flat) : un document sans profil est étiqueté, un mode que le format ne sait
 // pas garder passe en sRVB, la transparence non gardée est posée sur du blanc, un format sans profil reçoit du sRVB
 FlatImage forFile(const Document& doc, FileTraits traits);
+FlatBands fileBands(const Document& doc, FileTraits traits); // la même par bandes ; le document doit vivre autant
+bool documentOpaque(const Document& doc); // l'image fusionnée n'a aucun pixel transparent
 // Étapes, employées aussi par les exports
 bool convertFlatToSrgb(FlatImage& image); // en sRVB 8 ou 16 bits (gris : sGray) ; faux : déjà là
 void matteOverWhite(FlatImage& image);

@@ -29394,6 +29394,171 @@ static long memoryKb(const char* field)
     return -1;
 }
 
+// Les fichiers lus et écrits par bandes donnent les mêmes octets et les mêmes pixels que d'un seul bloc
+static void testFilesByBands()
+{
+    using namespace img;
+    uint32_t seed = 11;
+    const auto next = [&seed] { return static_cast<uint8_t>((seed = seed * 1664525u + 1013904223u) >> 24); };
+    Document d(700, 610);
+    d.addLayer("Fond");
+    std::vector<uint8_t> px(700 * 610 * 4, 255);
+    for (size_t i = 0; i < px.size(); ++i)
+        if (i % 4 != 3 && i % 2800 < 1000) px[i] = next();
+    d.layer(0).pixels.writeRect(d.bounds(), px.data(), 2800);
+    d.layer(0).background = true;
+    d.addLayer("Dessus");
+    d.layer(1).x = -7;
+    for (int k = 0; k < 20; ++k) {
+        const uint8_t a = next();
+        d.layer(1).pixels.fillRect({next() * 2, next() * 2, 90, 120}, {static_cast<uint8_t>(a / 2), static_cast<uint8_t>(a / 3), a, a});
+    }
+    d.layer(1).mask.emplace(0);
+    d.layer(1).mask->pixels.fillRect({40, 50, 500, 400}, {180, 180, 180, 255});
+    d.channels.emplace_back().name = "Alpha 1";
+    d.channels[0].plane.pixels.fillRect({20, 200, 500, 300}, {90, 90, 90, 255});
+    Document clear = d; // sans arrière-plan : de la transparence
+    clear.layer(0).background = false;
+    clear.layer(0).pixels.fillRect({300, 100, 200, 300}, {0, 0, 0, 0});
+
+    // Un puits plein après tant d'octets, comme un disque
+    const auto full = [](uint64_t most) {
+        return FileSink{[most](uint64_t at, std::span<const uint8_t> v) { return at + v.size() <= most; }, [](uint64_t) { return true; }};
+    };
+    std::string error;
+    FileTraits all;
+    all.cmyk = all.lab = all.deep16 = all.deep32 = true;
+    const std::pair<SampleType, ColorMode> formats[] = {{SampleType::U8, ColorMode::Rgb},  {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb},      {SampleType::U8, ColorMode::Cmyk},
+                                                        {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}, {SampleType::U16, ColorMode::Grayscale}, {SampleType::F32, ColorMode::Grayscale}};
+    for (const Document& from : {d, clear})
+        for (const auto& [sample, mode] : formats) {
+            Document doc = from;
+            if (sample != SampleType::U8) convertDepth(doc, sample, false, "Fond", "Fusion");
+            if (mode != ColorMode::Rgb) CHECK(convertMode(doc, mode, false, "Fond"));
+            CHECK(documentOpaque(doc) == from.layer(0).background);
+
+            // .imagine
+            const std::vector<uint8_t> native = encodeDocument(doc);
+            std::vector<uint8_t> streamed;
+            CHECK(encodeDocument(doc, memorySink(streamed)) && streamed == native);
+            Document whole(1, 1), parts(1, 1);
+            CHECK(decodeDocument(native.data(), native.size(), whole, error) && decodeDocument(memorySource(native), parts, error));
+            CHECK(encodeDocument(whole) == native && encodeDocument(parts) == native);
+            for (const size_t cut : {size_t{0}, size_t{100}, native.size() / 2, native.size() - 1}) {
+                Document kept(3, 4);
+                CHECK(!encodeDocument(doc, full(cut)));
+                error.clear();
+                CHECK(!decodeDocument(memorySource(std::span(native).first(cut)), kept, error) && !error.empty());
+                // Une lecture refusée par le disque
+                const FileSource broken{native.size(), [&](uint64_t at, std::span<uint8_t> out) { return at + out.size() <= cut && memorySource(native).read(at, out); }};
+                CHECK(!decodeDocument(broken, kept, error) && kept.width() == 3 && kept.height() == 4);
+            }
+
+            // L'image à plat, prête pour chaque sorte de fichier
+            FileTraits png, jpeg, exr;
+            png.deep16 = png.palette = true;
+            jpeg.alpha = false;
+            jpeg.matte = {10, 200, 30, 255};
+            exr.linear = true;
+            for (const FileTraits& t : {all, png, jpeg, exr}) {
+                const FlatImage image = forFile(doc, t), bands = fileBands(doc, t).whole();
+                CHECK(image.px == bands.px && image.alpha == bands.alpha && image.format == bands.format && image.icc == bands.icc && image.dpi == bands.dpi);
+                CHECK(std::ranges::equal(image.extras, bands.extras, [](const FlatImage::Extra& a, const FlatImage::Extra& b) { return a.name == b.name && a.a == b.a; }));
+            }
+
+            // TIFF
+            const FlatImage flat = forFile(doc, all);
+            for (const TiffCompression c : {TiffCompression::None, TiffCompression::Lzw, TiffCompression::Deflate, TiffCompression::PackBits})
+                for (const TiffLayout layout : {TiffLayout{}, TiffLayout{true, TiffByteOrder::Macintosh}}) {
+                    const std::vector<uint8_t> bytes = encodeTiff(flat, c, true, nullptr, layout);
+                    std::vector<uint8_t> direct;
+                    CHECK(!bytes.empty() && encodeTiff(fileBands(doc, all), memorySink(direct), c, true, nullptr, layout) && direct == bytes);
+                    FlatImage back;
+                    Document opened(1, 1);
+                    std::vector<std::string> warnings;
+                    CHECK(decodeTiff(bytes, back, error) && openTiff(memorySource(bytes), opened, "Fond", "Calque 0", warnings, error) && warnings.empty());
+                    if (flat.format.sample == back.format.sample && mode != ColorMode::Lab) CHECK(back.px == flat.px);
+                    CHECK(encodeDocument(opened) == encodeDocument(documentFromFlat(back, "Fond", "Calque 0")));
+                    CHECK(!openTiff(memorySource(bytes), opened, "Fond", "Calque 0", warnings, error, nullptr, 5000) && !error.empty());
+                    for (const size_t cut : {size_t{4}, bytes.size() / 2, bytes.size() - 1}) CHECK(!encodeTiff(fileBands(doc, all), full(cut), c, true, nullptr, layout));
+                }
+            // Avec les calques, la pile restée dans le fichier
+            if (mode == ColorMode::Lab) continue;
+            for (const TiffByteOrder order : {TiffByteOrder::Macintosh, TiffByteOrder::Intel}) {
+                TiffLayers kept, late;
+                std::vector<std::string> notes;
+                const TiffLayout layout{false, order};
+                const bool stream = order == TiffByteOrder::Macintosh;
+                CHECK(tiffLayerData(doc, false, flat.alpha, true, kept, error, notes) && tiffLayerData(doc, false, flat.alpha, true, late, error, notes, {}, stream));
+                const std::vector<uint8_t> bytes = encodeTiff(flat, TiffCompression::Lzw, false, &kept, layout);
+                std::vector<uint8_t> direct;
+                CHECK(!bytes.empty() && encodeTiff(fileBands(doc, all), memorySink(direct), TiffCompression::Lzw, false, &late, layout) && direct == bytes);
+                for (const size_t less : {size_t{300}, size_t{20000}}) {
+                    if (!stream) continue;
+                    TiffLayers again;
+                    CHECK(tiffLayerData(doc, false, flat.alpha, true, again, error, notes, {}, true));
+                    CHECK(!encodeTiff(fileBands(doc, all), full(bytes.size() - less), TiffCompression::Lzw, false, &again, layout));
+                }
+                FlatImage merged;
+                TiffLayers whole1, left;
+                CHECK(decodeTiff(bytes, merged, error, &whole1));
+                Document one = documentFromFlat(merged, "Fond", "Calque 0"), two(1, 1);
+                std::vector<std::string> w1, w2;
+                const FileSource source = memorySource(bytes);
+                CHECK(restoreTiffLayers(whole1, one, w1) && openTiff(source, two, "Fond", "Calque 0", w2, error, &left) && !left.empty() && restoreTiffLayers(left, two, w2));
+                CHECK(w1 == w2 && two.layerCount() == doc.layerCount() && encodeDocument(one) == encodeDocument(two));
+            }
+        }
+
+    // Bandes TIFF dont la hauteur ne divise rien, en désordre dans le fichier ; la dernière coupée
+    constexpr int kW = 53, kH = 1000, kStrip = 300;
+    std::vector<uint8_t> gray(kW * kH), file{'I', 'I', 42, 0, 0, 0, 0, 0};
+    for (uint8_t& v : gray) v = next();
+    std::array<uint32_t, 4> at{}, size{};
+    for (const int k : {2, 0, 1, 3}) {
+        at[static_cast<size_t>(k)] = static_cast<uint32_t>(file.size());
+        const int rows = std::min(kStrip, kH - k * kStrip);
+        size[static_cast<size_t>(k)] = static_cast<uint32_t>(rows * kW);
+        file.insert(file.end(), gray.begin() + k * kStrip * kW, gray.begin() + (k * kStrip + rows) * kW);
+    }
+    const auto u32 = [&file](uint32_t v) {
+        for (int k = 0; k < 4; ++k) file.push_back(static_cast<uint8_t>(v >> (8 * k)));
+    };
+    const auto lists = static_cast<uint32_t>(file.size());
+    for (const uint32_t v : at) u32(v);
+    for (const uint32_t v : size) u32(v);
+    const auto directory = static_cast<uint32_t>(file.size());
+    for (int k = 0; k < 4; ++k) file[static_cast<size_t>(4 + k)] = static_cast<uint8_t>(directory >> (8 * k));
+    const std::array<std::array<uint32_t, 3>, 9> tags{{{256, 1, kW}, {257, 1, kH}, {258, 1, 8}, {259, 1, 1}, {262, 1, 1}, {273, 4, lists}, {277, 1, 1}, {278, 1, kStrip}, {279, 4, lists + 16}}};
+    file.push_back(static_cast<uint8_t>(tags.size()));
+    file.push_back(0);
+    for (const auto& [id, count, value] : tags) {
+        file.push_back(static_cast<uint8_t>(id));
+        file.push_back(static_cast<uint8_t>(id >> 8));
+        file.push_back(4);
+        file.push_back(0);
+        u32(count);
+        u32(value);
+    }
+    u32(0);
+    const auto same = [&](const FlatImage& image, int rows) {
+        for (int i = 0; i < rows * kW; ++i)
+            if (*image.at(static_cast<size_t>(i)) != gray[static_cast<size_t>(i)]) return false;
+        return true;
+    };
+    FlatImage image;
+    CHECK(decodeTiff(file, image, error) && image.height == kH && image.warnings.empty() && same(image, kH));
+    file[lists + 15] = 0x7f; // la quatrième bande hors du fichier
+    CHECK(decodeTiff(file, image, error) && image.warnings.size() == 1 && same(image, 3 * kStrip) && *image.at(static_cast<size_t>(3 * kStrip * kW)) == 0);
+
+    // PNG gris avec transparence
+    FlatImage soft;
+    CHECK(soft.allocate(300, 700, {ColorMode::Grayscale, SampleType::U16}));
+    for (uint8_t& v : soft.px) v = next();
+    soft.alpha = true;
+    CHECK(encodeGrayAlphaPng(soft).size() > 1000 && !encodeGrayAlphaPng(bandsOf(soft), full(900)));
+}
+
 // Un PSD lu et écrit par morceaux : les mêmes pixels et les mêmes octets que d'un seul bloc, dans chaque compression
 static void testPsdStreamed()
 {
@@ -38591,6 +38756,7 @@ static void testFrequencySeparation()
     X(testPsdRleOverflow) \
     X(testPsdDamaged) \
     X(testPsdStreamed) \
+    X(testFilesByBands) \
     X(testPsdLarge) \
     X(testPsdAltered) \
     X(testPsdEngineAndDescriptors) \

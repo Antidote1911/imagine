@@ -4,10 +4,19 @@
 #include "imagefile.h"
 #include "psd/psd.h"
 
+#include <functional>
+#include <optional>
+
 namespace img
 {
 struct TiffLayers {
     std::vector<uint8_t> resources, layers;
+    // Pile laissée dans le fichier lu (openTiff) : elle n'est chargée que si l'ordre des octets doit changer
+    const FileSource* file = nullptr;
+    uint64_t at = 0, size = 0;
+    // Pile écrite au fur et à mesure (tiffLayerData, stream), une seule fois : rend le nombre d'octets, rien en cas d'échec
+    std::function<std::optional<uint64_t>(const FileSink&)> write;
+    bool empty() const { return layers.empty() && !size && !write; }
 };
 // page : une position donnée par tiffPages ; 0 : la première image en pleine résolution
 bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers, uint64_t page = 0);
@@ -15,7 +24,10 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
 // la suite est abîmée, tourne en rond ou dépasse 10 000 répertoires
 std::vector<uint64_t> tiffPages(const std::vector<uint8_t>& file, bool& complete);
 std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout = {}, std::string* error = nullptr);
-bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& out, std::string& error, std::vector<std::string>& warnings, const std::string& xmp = {});
+// Les mêmes octets, au fur et à mesure. Faux si le puits a refusé (error reste vide) ou si l'image ne tient pas dans 4 Go
+bool encodeTiff(const FlatBands& image, const FileSink& sink, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout = {}, std::string* error = nullptr);
+// stream : la pile reste à écrire (TiffLayers::write), dans l'ordre Macintosh ; le document doit vivre autant
+bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& out, std::string& error, std::vector<std::string>& warnings, const std::string& xmp = {}, bool stream = false);
 // Convertit en place une copie de travail. En cas d'échec, abandonner cette copie.
 bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian);
 bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std::string>& warnings, PsdReadOptions options = {});

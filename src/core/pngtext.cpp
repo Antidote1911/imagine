@@ -60,7 +60,7 @@ std::vector<uint8_t> pngWithText(const std::vector<uint8_t>& png, const std::str
     return out;
 }
 
-std::optional<std::string> pngText(const std::vector<uint8_t>& png, const std::string& key)
+std::optional<std::string> pngText(std::span<const uint8_t> png, const std::string& key)
 {
     if (png.size() < 8 || std::memcmp(png.data(), kSignature, 8) != 0) return std::nullopt;
     size_t p = 8;

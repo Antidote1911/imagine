@@ -643,6 +643,12 @@ Bytes imageSourceData(const File& f)
     Bytes bytes;
     const PsdSink sink = memorySink(bytes);
     Output out(sink, UINT64_MAX);
+    imageSourceData(out, f);
+    return bytes;
+}
+
+void imageSourceData(Output& out, const File& f)
+{
     Writer w;
     const auto& h = f.header;
     w.tag(h.big ? "Adobe Photoshop Document Data V0002" : "Adobe Photoshop Document Data Block");
@@ -653,7 +659,6 @@ Bytes imageSourceData(const File& f)
     w.out.clear();
     for (const auto& b : f.blocks) writeBlock(w, b, h.big, false);
     out.put(w.out);
-    return bytes;
 }
 
 Bytes writeFile(const File& f)

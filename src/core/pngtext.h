@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,6 @@ namespace img {
 // Le PNG avec un bloc iTXt (non compressé) ajouté après l'en-tête IHDR ; vide si les octets ne sont pas un PNG
 std::vector<uint8_t> pngWithText(const std::vector<uint8_t>& png, const std::string& key, const std::string& utf8);
 // Le texte d'un bloc iTXt (non compressé ou compressé) ou tEXt de clé key
-std::optional<std::string> pngText(const std::vector<uint8_t>& png, const std::string& key);
+std::optional<std::string> pngText(std::span<const uint8_t> png, const std::string& key);
 
 } // namespace img

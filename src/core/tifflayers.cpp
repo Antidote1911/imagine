@@ -507,6 +507,7 @@ bool layerHeader(View data, bool& big)
 bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian)
 {
     using namespace psd;
+    if (layers.write) return bigEndian; // la pile à écrire au fur et à mesure est dans l'ordre Macintosh
     if (layers.layers.empty()) return true;
     bool big;
     if (!layerHeader(layers.layers, big)) return false;
@@ -526,16 +527,24 @@ bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian)
 bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std::string>& warnings, PsdReadOptions options)
 {
     using namespace psd;
-    if (layers.layers.empty()) return false;
+    if (layers.layers.empty() && !layers.size) return false;
     auto fallback = [&] {
         warnings.push_back(translate("core", "Les calques TIFF sont illisibles. Seule l’image fusionnée est ouverte."));
         return false;
     };
     try {
-        View data(layers.layers);
+        // La pile restée dans le fichier y est lue par le lecteur de PSD ; l'ordre Intel se convertit en mémoire
+        Bytes held(layers.file ? static_cast<size_t>(std::min<uint64_t>(layers.size, 48)) : 0);
+        if (layers.file && !layers.file->read(layers.at, held)) return fallback();
         bool big;
-        if (!layerHeader(data, big)) return fallback();
-        data = data.subspan(36);
+        if (!layerHeader(layers.file ? View(held) : View(layers.layers), big)) return fallback();
+        const bool inFile = layers.file && std::memcmp(held.data() + 36, "MIB8", 4) != 0 && std::memcmp(held.data() + 36, "46B8", 4) != 0;
+        if (layers.file && !inFile) {
+            held.resize(static_cast<size_t>(layers.size));
+            if (!layers.file->read(layers.at, held)) return fallback();
+        }
+        const View data = inFile ? View() : (layers.file ? View(held) : View(layers.layers)).subspan(36);
+        const uint64_t size = inFile ? layers.size - 36 : data.size();
         const auto f = flat.color.format;
         const auto mode = f.mode == ColorMode::Cmyk ? Mode::Cmyk : f.mode == ColorMode::Lab ? Mode::Lab : f.colors() == 1 ? Mode::Gray : Mode::Rgb;
         // Réutiliser la lecture, les contrôles de taille et les ressources du PSD.
@@ -558,12 +567,24 @@ bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std
         w.u32(0);
         auto begin = w.out.size();
         w.bytes(data);
-        if (!std::memcmp(data.data(), "MIB8", 4) || !std::memcmp(data.data(), "46B8", 4)) Intel{std::span(w.out).subspan(begin), big, IntelDirection::Read}.blocks();
-        w.end(section, big);
+        if (!inFile && (!std::memcmp(data.data(), "MIB8", 4) || !std::memcmp(data.data(), "46B8", 4))) Intel{std::span(w.out).subspan(begin), big, IntelDirection::Read}.blocks();
+        held = {};
+        const uint64_t after = begin - section + size;
+        for (size_t i = 0; i < (big ? 8u : 4u); ++i) w.out[section - 1 - i] = static_cast<uint8_t>(after >> (8 * i));
         Document doc;
         std::string error;
         options.keepMerged = false;
-        if (!readPsd(w.out, doc, error, &warnings, options)) return fallback();
+        // En-tête en mémoire, puis la pile là où elle est
+        const FileSource whole{begin + size, [&](uint64_t at, std::span<uint8_t> to) {
+                                   if (at < begin) {
+                                       const size_t n = std::min(to.size(), begin - static_cast<size_t>(at));
+                                       std::copy_n(w.out.begin() + static_cast<std::ptrdiff_t>(at), n, to.begin());
+                                       to = to.subspan(n);
+                                       at += n;
+                                   }
+                                   return to.empty() || layers.file->read(layers.at + 36 + (at - begin), to);
+                               }};
+        if (!(inFile ? readPsdFile(whole, doc, error, &warnings, options) : readPsd(w.out, doc, error, &warnings, options))) return fallback();
         doc.resolution = flat.resolution;
         doc.channels = std::move(flat.channels);
         if (flat.color.profile) doc.color.setProfile(flat.color.profile);
