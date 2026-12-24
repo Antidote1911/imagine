@@ -63,7 +63,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   custom ratios. Fit on Screen accounts for pixel aspect ratio correction. The dialog remembers the last
   artboard and pixel aspect choices. Selecting a saved or recent preset restores square pixels and clears
   the Artboards checkbox.
-- Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
+- Edit › Search (Ctrl+F: menu commands, tools, panels, brushes, shapes, gradients, patterns and styles, accents and case ignored)
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
   **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
@@ -998,11 +998,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   mesh separately. Ctrl+Z undoes a pin edit. Enter applies the whole warp in one step.
   Right-click the mesh to add a pin. Right-click a pin to adjust its depth, restore automatic rotation or
   delete the selected pins. Both menus can select or remove all pins and toggle the mesh.
+  Without a selection, linked layer and vector masks follow the layer.
 - In Edit › Perspective Warp, draw planes in Layout mode. Drag a square handle to move a corner or a round
   handle to move an edge. Corners snap together and shared edges move with both planes. In Warp mode, drag a
   corner to reshape the image, Shift-click an edge to straighten it or straighten near-vertical and
   near-horizontal edges automatically. Page Up and Page Down cycle through corners. Use the arrow keys to
   move the selected handle by one pixel, or ten with Shift.
+  Without a selection, linked layer and vector masks follow the layer.
 - Edit › Content-Aware Scale (seam carving, with Amount, an alpha channel or skin tones to protect)
 
 ## Adjustments
@@ -1428,7 +1430,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Preferences › Type › Check Spelling as You Type is on by default. A red wavy line appears under an unknown word once the caret leaves it. The checker skips selected words, uppercase acronyms, links, email addresses and words containing digits. The lines appear only on the canvas and stay out of exported images.
 - Right-click a word for up to three suggestions. Ignore All lasts until you quit Imagine. Add to Dictionary keeps the word for future sessions. The checker uses English by default and also supports German. For other languages, a message identifies each missing dictionary once per editing session.
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
-- Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents): the match is highlighted, the search starts at the caret while typing, and Imagine asks what to do with a hidden or locked layer. The window stays open while you work and keeps its fields from one opening to the next
+- Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents): the match is highlighted, even in warped text, the view scrolls to it, the search starts at the caret while typing, and Imagine asks what to do with a hidden or locked layer. The window stays open while you work and keeps its fields from one opening to the next
 - Type › Match Font…: a box on the image, adjusted by its corners, sides and inside, and the ten installed fonts closest to the text it holds (Roman or Japanese); a click shows the font on the selected type layers, OK applies it and makes it the Type tool's font; favourite star (PhotoCraft's recognition)
   Check **Favorites Only** to search only your favorite families.
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
@@ -1850,7 +1852,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   - For dark looks, choose CUBE or CSP. Some 3DL readers infer bit depth from the highest value
     and may brighten or reject a 12-bit table.
 - File › Export › Paths to Illustrator (.ai)
-- Layer › Copy CSS (class, background, opacity, position, size and z-index as Photoshop writes them)
+- Layer › Copy CSS (class, background, corner radius, line height, opacity, position, size and z-index as Photoshop writes them)
 - File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF)
   You can add a border and a paper background color.
 - Layer › Copy SVG: the layer or group as SVG, shapes and type included

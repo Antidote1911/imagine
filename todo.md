@@ -890,7 +890,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Repères. Ctrl + clic ou Maj + clic avec l’outil Déplacement permet d’en choisir plusieurs.
 - [ ] Les règles sont dessinées par-dessus la vue. Dans Photoshop, elles la bordent.
       Le magnétisme ne s’applique pas encore au lasso ni au pinceau.
-- [ ] Tranches. Le type « Tableau » est conservé mais reste sans export.
+- [x] Tranches. Le type « Tableau » est conservé et exporté comme une image, règle de PhotoCraft.
 - [ ] Sélection d'objet et Sujet utilisent GrabCut et la saillance de PhotoCraft. Photoshop emploie un modèle appris.
 
 #### Texte, retouche et mesures
@@ -1036,13 +1036,15 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; les objets liés sont copiés dans Links,
       y compris ceux des objets incorporés, jusqu'à huit niveaux (#14081, série 166) ; un fichier lié manquant garde
       son lien
-- [ ] Rechercher (`Ctrl+F`) : cherche les commandes de menu et les outils ; les onglets Apprentissage et Stock
-      sont grisés (pas de contenu en ligne), les panneaux de réglages et les préréglages ne sont pas cherchés
+- [x] Rechercher (`Ctrl+F`) : commandes, outils, panneaux et préréglages (pinceaux, formes, dégradés, motifs, styles), série 244.
+      Les onglets Apprentissage et Stock restent grisés (pas de contenu en ligne). Essai `searchPresets`.
+- [ ] Rechercher (`Ctrl+F`) : les commandes récentes de PhotoCraft, le nuancier et les outils prédéfinis n'y sont pas.
 - [ ] Rechercher et remplacer du texte. Surlignage, départ au curseur et question pour un calque masqué ou verrouillé faits,
-      série 187 ; fenêtre qui reste ouverte et champs retenus, série 202. Restent le surlignage d'un texte déformé et
-      le défilement de la vue jusqu'à l'occurrence
-- [ ] Copier CSS (règles de PhotoCraft) : pas de border-radius ; le texte de point est placé au coin de ses pixels, non d'après
-      les mesures de sa police ; line-height vaut toujours 1.2
+      série 187 ; fenêtre qui reste ouverte et champs retenus, série 202 ; surlignage d'un texte déformé et
+      défilement de la vue jusqu'à l'occurrence, série 244 (essai `findReplaceShowsMatch`). Reste le clic dans un texte
+      déformé pendant la saisie, qui vise la place non déformée
+- [x] Copier CSS (règles de PhotoCraft) : border-radius, line-height et place du texte de point d'après sa police, série 244.
+      Un interlignage automatique s'écrit 1.2. Essais `copyCss`, `testLayerCss`.
 - [x] Fichier › Informations. Les huit champs élémentaires sont relus et enregistrés en JPEG (XMP APP1),
       en PNG et dans le format natif. Exporter sous et Exportation rapide filtrent aussi le XMP en JPEG.
 - [x] Informations. Les douze catégories, série 204 : sept sont vides, comme dans PhotoCraft, et Modèles… y est grisé aussi. Paquet
@@ -1241,12 +1243,13 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Plage de couleurs. Détecter les visages reste grisé : PhotoCraft refuse aussi l'option.
       Les fichiers de réglages de Photoshop ne sont pas pris en charge.
 - [ ] Déformation de perspective. La commande reste grisée sur un objet dynamique, un calque de texte,
-      de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel ne suit
-      pas. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement
+      de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel lié
+      suit, série 244. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement
       sur un Photoshop français.
 - [ ] Déformation de la marionnette. La commande reste grisée sur un objet dynamique, un calque de texte,
       de forme ou de remplissage et sur l'arrière-plan. Seuls les pixels sélectionnés se déforment si une
-      sélection est active. La sélection reste en place et le masque vectoriel ne suit pas. Les bulles des
+      sélection est active. La sélection reste en place et le masque vectoriel aussi ; sans
+      sélection, il suit quand il est lié, série 244 (essai `warpsMoveLinkedVectorMask`). Les bulles des
       boutons de profondeur restent à vérifier sur un Photoshop français.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. La

@@ -70,7 +70,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   y compris vos formats personnalisés. Le zoom tient compte de la correction du format des pixels.
   La boîte retient le dernier choix de plan de travail et de format des pixels. Un clic sur un préréglage
   enregistré ou récent rétablit les pixels carrés et décoche Plans de travail.
-- Edition › Rechercher (Ctrl+F : commandes de menu et outils, accents et casse ignorés)
+- Edition › Rechercher (Ctrl+F : commandes de menu, outils, panneaux, pinceaux, formes, dégradés, motifs et styles, accents et casse ignorés)
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
   **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
@@ -1095,12 +1095,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le clic droit sur le maillage ajoute une épingle. Sur une épingle, il permet de régler sa profondeur,
   de rétablir sa rotation automatique ou de supprimer les épingles choisies. Les deux menus permettent
   aussi de sélectionner ou de supprimer toutes les épingles et de masquer ou d'afficher le maillage.
+  Sans sélection, le masque de fusion et le masque vectoriel liés suivent le calque.
 - Dans Édition › Déformation de perspective, tracer les plans en mode Disposition. Glisser une poignée carrée
   pour déplacer un coin ou une poignée ronde pour déplacer une arête. Les coins proches s'aimantent et les
   arêtes communes entraînent les deux plans. En mode Déformation, glisser un coin pour déformer l'image,
   redresser une arête avec Maj + clic ou redresser automatiquement les arêtes presque verticales et horizontales.
   Page précédente et Page suivante parcourent les coins. Les flèches déplacent la poignée choisie d'un pixel,
   ou de dix avec Maj.
+  Sans sélection, le masque de fusion et le masque vectoriel liés suivent le calque.
 - Edition › Echelle basée sur le contenu (coutures, avec Quantité, couche alpha ou tons chair à protéger)
 
 ## Réglages
@@ -1561,7 +1563,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Préférences › Texte › Vérifier l’orthographe pendant la saisie est activé par défaut. Un trait rouge apparaît sous chaque mot inconnu dès que vous le quittez. Le texte sélectionné, les sigles en capitales, les liens, les adresses électroniques et les mots contenant des chiffres sont ignorés. Les traits restent à l’écran et ne figurent pas dans l’image exportée.
 - Un clic droit sur un mot propose jusqu’à trois corrections. « Tout ignorer » vaut jusqu’à la fermeture d’Imagine. « Ajouter au dictionnaire » conserve le mot pour les prochaines sessions. Le correcteur utilise l’anglais par défaut et reconnaît aussi l’allemand. Pour une autre langue, un message signale l’absence de dictionnaire une fois par saisie.
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
-- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est surlignée, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé. La fenêtre reste ouverte pendant le travail et garde ses champs d'une ouverture à l'autre
+- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est surlignée, même dans un texte déformé, la vue va jusqu'à elle, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé. La fenêtre reste ouverte pendant le travail et garde ses champs d'une ouverture à l'autre
 - Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
   Cochez **Favorites seulement** pour limiter la recherche à vos familles favorites.
 - Placez des polices dans un dossier **Document Fonts** à côté d'un fichier : Imagine les utilise à l'ouverture, sans les
@@ -2020,7 +2022,7 @@ assistant.
   - Pour les rendus sombres, préférez CUBE ou CSP. Certains lecteurs 3DL déduisent la profondeur
     de la valeur la plus élevée et peuvent éclaircir ou refuser une table sur 12 bits.
 - Fichier › Exportation › Tracés vers Illustrator (.ai)
-- Calque › Copier CSS (classe, fond, opacité, position, taille et z-index comme les écrit Photoshop)
+- Calque › Copier CSS (classe, fond, rayon des coins, interlignage, opacité, position, taille et z-index comme les écrit Photoshop)
 - Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)
   Vous pouvez ajouter une bordure et une couleur d’arrière-plan au papier.
 - Calque › Copier SVG : le calque ou le groupe en SVG, formes et textes compris
