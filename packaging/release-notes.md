@@ -1,4 +1,4 @@
-Imagine 0.41.0 adds Frequency Separation for skin retouching, and makes vector masks, paths and actions behave more like Photoshop.
+Imagine 0.42.0 keeps up with your hand: filter previews, large brushes and layer effects are much faster. It also handles pen tablets better.
 
 [Version française plus bas](#français)
 
@@ -6,60 +6,58 @@ Imagine 0.41.0 adds Frequency Separation for skin retouching, and makes vector m
 
 | Platform | File | Getting started |
 | --- | --- | --- |
-| Windows installer | `Imagine-0.41.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
-| Windows portable | `Imagine-0.41.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
-| Linux | `Imagine-0.41.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.41.0-linux-x86_64.AppImage`, then open the file. |
+| Windows installer | `Imagine-0.42.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
+| Windows portable | `Imagine-0.42.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
+| Linux | `Imagine-0.42.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.42.0-linux-x86_64.AppImage`, then open the file. |
 | Beauty retouch plug-in | `beauty-retouch.wasm` | Install it from Plugins › Manage Plugins…, then open Filter › Plug-ins. |
 
-Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.41.0/packaging/arch/PKGBUILD).
+Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.42.0/packaging/arch/PKGBUILD).
 
 ## What's new
 
-- **Frequency Separation** — Filter › Other › Frequency Separation… splits a photo into a Low Frequency layer for color and tone and a High Frequency layer for skin texture. Drag on the preview to set the radius, and choose Gaussian, Median or Bilateral. Your original layer stays untouched below. Press Ctrl+Alt+H to switch between the two layers.
-- **Vector masks** — Ctrl-click a vector mask thumbnail to load it as a selection, Shift-click to turn it off, or click the link icon to unlink it. A fill layer created while a path is active is masked by that path.
-- **Paths** — The path tools show and edit the work path without selecting it in the Paths panel. Ctrl+Enter turns it into a selection and hides it.
-- **Snapping** — Objects snap to the edges and center of the current selection.
-- **Camera Raw Filter** — It now follows the tone curve of the document profile, so results change in ProPhoto RGB, Adobe RGB and linear sRGB documents. Smart filters from earlier versions keep their look.
-- **Actions** — Fill and adjustment layers made with the button in the Layers panel are recorded.
-- **Command line** — Named settings now cover Scatter, Shear, the blur gallery, Lighting Effects, the Filter Gallery and Camera Raw.
+- **Live previews** — Filters and adjustments are computed in the background, starting with the part you can see. The image follows the slider, even on large photos, then sharpens when you stop. This covers the Filter Gallery, Displace, filter layers and smart filters, including those below other layers.
+- **Large brushes** — Painting, cloning, the History Brush and the retouching tools use all processor cores. In 16-bit documents, releasing the button no longer causes a pause.
+- **Layer effects** — Painting on a layer with a Stroke or Bevel updates only the area you touch.
+- **Pen tablets** — The eraser end selects the Eraser, and the tip returns to your previous tool. Double-taps, light taps and the barrel button work. In Preferences › Tools, turn pressure off or adjust its curve.
+- **Paths** — The path of an active shape is shown but no longer selected in the Paths panel, and a saved path you selected stays selected. Merge Shape Components also works on vector masks, and asks you to close open paths first.
+- **PSD files** — Saved files follow the format more strictly, and damaged files can no longer use up all your memory.
 
-Imagine 0.40.0 and earlier cannot read a Camera Raw smart filter that this version saves in a ProPhoto RGB, Adobe RGB or linear sRGB document.
+During a drag, the preview can be an approximation. At rest it shows exactly what OK gives. For a filter layer, the dialog closes once the full image is ready.
 
-Recorded actions have not been played in Photoshop, and the Windows package has not been opened by hand.
+Tablet support was tested with simulated pen events only. Saved PSD files have not been opened in Photoshop, and the Windows package has not been opened by hand.
 
-The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.41.0/docs/building.md). You can run Imagine without them.
+The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.42.0/docs/building.md). You can run Imagine without them.
 
-Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.41.0/todo.md) (in French).
+Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.42.0/todo.md) (in French).
 
 ## Français
 
-Imagine 0.41.0 apporte la séparation de fréquences pour retoucher la peau, et rapproche les masques vectoriels, les tracés et les actions de Photoshop.
+Imagine 0.42.0 suit votre main : aperçus des filtres, grands pinceaux et effets de calque sont bien plus rapides. Les tablettes graphiques sont aussi mieux prises en charge.
 
 ### Téléchargements
 
 | Plateforme | Fichier | Mise en route |
 | --- | --- | --- |
-| Installateur Windows | `Imagine-0.41.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
-| Windows portable | `Imagine-0.41.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
-| Linux | `Imagine-0.41.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.41.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
+| Installateur Windows | `Imagine-0.42.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
+| Windows portable | `Imagine-0.42.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
+| Linux | `Imagine-0.42.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.42.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
 | Module de retouche beauté | `beauty-retouch.wasm` | Installez-le via Modules externes › Gérer les modules externes…, puis ouvrez Filtre › Modules externes. |
 
-Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.41.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
+Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.42.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
 
 ### Nouveautés
 
-- **Séparation de fréquences** — Filtre › Divers › Séparation de fréquences… partage une photo en deux calques : Basse fréquence pour les couleurs et le teint, Haute fréquence pour le grain de peau. Glissez sur l’aperçu pour régler le rayon, et choisissez Gaussien, Médian ou Bilatéral. Le calque d’origine reste intact dessous. Ctrl+Alt+H passe d’un calque à l’autre.
-- **Masques vectoriels** — Ctrl + clic sur la vignette récupère le masque comme sélection, Maj + clic le désactive, un clic sur le lien le délie. Un calque de remplissage créé avec un tracé actif est masqué par ce tracé.
-- **Tracés** — Les outils de tracé montrent et modifient le tracé de travail sans le sélectionner dans le panneau Tracés. Ctrl + Entrée en fait une sélection et le cache.
-- **Magnétisme** — Les objets s’alignent sur les bords et le centre de la sélection en cours.
-- **Filtre Camera Raw** — Il suit maintenant la courbe du profil du document : le rendu change donc en ProPhoto, en Adobe RVB et en sRVB linéaire. Les filtres dynamiques des versions précédentes gardent leur aspect.
-- **Actions** — Les calques de remplissage et de réglage créés par le bouton du panneau Calques sont enregistrés.
-- **Ligne de commande** — Les réglages nommés couvrent aussi Dispersion, Cisaillement, la galerie de flous, Eclairage, la Galerie de filtres et Camera Raw.
+- **Aperçus en direct** — Les filtres et les réglages se calculent en arrière-plan, en commençant par la partie visible. L’image suit le curseur, même sur une grande photo, puis s’affine quand vous vous arrêtez. Cela vaut aussi pour la Galerie de filtres, Dispersion, les calques de filtre et les filtres dynamiques, y compris sous d’autres calques.
+- **Grands pinceaux** — La peinture, la duplication, la Forme d’historique et les retouches utilisent tous les cœurs du processeur. En 16 bits, relâcher le bouton ne provoque plus de pause.
+- **Effets de calque** — Peindre sur un calque à Contour ou à Biseautage ne recalcule que la zone touchée.
+- **Tablettes graphiques** — Le bout gomme choisit la Gomme, et la pointe rend l’outil d’avant. Le double-clic, les touches légères et le bouton du stylet fonctionnent. Dans Préférences › Outils, désactivez la pression ou réglez sa courbe.
+- **Tracés** — Le tracé d’une forme active se montre sans être choisi dans le panneau Tracés, et un tracé enregistré que vous avez choisi le reste. Fusionner les composants de forme agit aussi sur les masques vectoriels, et demande de fermer d’abord les tracés ouverts.
+- **Fichiers PSD** — Les fichiers enregistrés respectent mieux le format, et un fichier abîmé ne peut plus remplir la mémoire.
 
-Imagine 0.40.0 et les versions précédentes ne savent pas relire un filtre dynamique Camera Raw enregistré par cette version dans un document ProPhoto, Adobe RVB ou sRVB linéaire.
+Pendant un glisser, l’aperçu peut être une approximation. Au repos, il montre exactement ce que donne OK. Pour un calque de filtre, la boîte se ferme une fois l’image complète prête.
 
-Les actions enregistrées n’ont pas été jouées dans Photoshop, et le paquet Windows n’a pas été ouvert à la main.
+Les tablettes n’ont été essayées qu’avec des signaux simulés. Les PSD enregistrés n’ont pas été ouverts dans Photoshop, et le paquet Windows n’a pas été ouvert à la main.
 
-Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.41.0/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
+Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.42.0/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
 
-Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.41.0/todo.md).
+Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.42.0/todo.md).
