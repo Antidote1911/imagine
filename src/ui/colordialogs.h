@@ -28,6 +28,7 @@ QString modeAndDepth(const img::DocumentColor& c);
 struct InstalledProfile {
     QString path, description;
     img::IccSpace space;
+    bool output = false; // profil de sortie : une imprimante, un papier
 };
 const std::vector<InstalledProfile>& installedProfiles();
 QString profileLabel(const QString& spec); // la description d'un profil intégré ou d'un fichier

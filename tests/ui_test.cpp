@@ -286,6 +286,7 @@
 #include <QTcpSocket>
 #include <QNetworkInterface>
 #include <QMessageAuthenticationCode>
+#include <QPrinter>
 #include "cli/args.h"
 #include "cli/files.h"
 #include "remote/appcontrol.h"
@@ -74471,6 +74472,215 @@ private slots:
             QVERIFY2(shown.contains(QStringLiteral("mm au plus")), qPrintable(shown));
             QCOMPARE(dlg.options().settings.marks.bleed, 0.0); // le fond perdu d'avant reste
         }
+    }
+
+    // Gestion des couleurs de l'impression, sur des sorties PDF : l'imprimante, Imagine, les séparations ou personne
+    void printColors()
+    {
+        const auto stream = [](const QByteArray& pdf, const QByteArray& marker) {
+            const qsizetype at = pdf.indexOf(marker), from = at < 0 ? -1 : pdf.indexOf("stream\n", at) + 7, to = from < 0 ? -1 : pdf.indexOf("\nendstream", from);
+            return at < 0 ? QByteArray() : qUncompress(QByteArray("\0\x10\0\0", 4) + pdf.mid(from, to - from));
+        };
+        QTemporaryDir dir;
+        QSettings().remove(QStringLiteral("print"));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(20, 10, true));
+        Session* s = w.currentSession();
+        img::Document doc(20, 10);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect({0, 0, 10, 10}, {30, 160, 70, 255});
+        doc.layer(0).pixels.fillRect({10, 0, 5, 10}, {0, 0, 0, 255}); // le reste : du papier
+        doc.color.setProfile(img::IccProfile::builtin("display-p3"));
+        s->replaceColors(doc, QStringLiteral("P3"));
+        PrintOptions o;
+        o.printer = QString::fromLatin1(kPdfPrinter);
+        const QString path = dir.filePath(QStringLiteral("page.pdf"));
+        const auto print = [&](const PrintOptions& options) {
+            QString error;
+            if (!printDocument(&w, s, options, path, &error)) qWarning("%s", qPrintable(error));
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const auto pixel = [](const QByteArray& px, int n, int x) { return px.mid(x * n, n); };
+        const auto keep = [&](const char* name) { // la dernière sortie, pour les lecteurs de PDF extérieurs
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) QFile::copy(path, shots + QLatin1Char('/') + QLatin1String(name));
+        };
+        // L'imprimante gère : les valeurs du document et son profil ; personne : les valeurs seules
+        const QByteArray byPrinter = print(o);
+        const std::vector<uint8_t>& p3 = doc.color.profile->bytes();
+        QCOMPARE(stream(byPrinter, "/Alternate /DeviceRGB"), QByteArray(reinterpret_cast<const char*>(p3.data()), qsizetype(p3.size())));
+        QCOMPARE(pixel(stream(byPrinter, "/Subtype /Image"), 3, 0), QByteArray("\x1E\xA0\x46", 3));
+        o.colors = PrintColors::None;
+        const QByteArray raw = print(o);
+        QVERIFY(raw.contains("/ColorSpace /DeviceRGB") && !raw.contains("ICCBased"));
+        QCOMPARE(stream(raw, "/Subtype /Image"), stream(byPrinter, "/Subtype /Image"));
+        // Imagine gère : convertie dans le profil choisi, avec le mode de rendu et le point noir, et ce profil incorporé
+        o.colors = PrintColors::Application;
+        for (const char* id : {"coated-fogra39", "srgb", "gray-gamma-2.2"})
+            for (const auto intent : {img::RenderingIntent::RelativeColorimetric, img::RenderingIntent::AbsoluteColorimetric, img::RenderingIntent::Perceptual})
+                for (const bool black : {true, false}) {
+                    o.profile = QString::fromLatin1(id);
+                    o.intent = intent;
+                    o.blackPoint = black;
+                    const img::IccProfilePtr to = img::IccProfile::builtin(id);
+                    const auto t = img::ColorTransform::make(doc.color.profile, to, intent, black);
+                    const QByteArray pdf = print(o), px = stream(pdf, "/Subtype /Image");
+                    QCOMPARE(stream(pdf, "/Alternate"), QByteArray(reinterpret_cast<const char*>(to->bytes().data()), qsizetype(to->bytes().size())));
+                    QCOMPARE(px.size(), qsizetype(20 * 10 * to->channels()));
+                    for (const auto& [x, c] : {std::pair{0, std::array<float, 4>{30 / 255.f, 160 / 255.f, 70 / 255.f, 0}}, {12, {0, 0, 0, 0}}, {18, {1, 1, 1, 0}}}) {
+                        float v[4] = {};
+                        t->exact(c.data(), v);
+                        for (int k = 0; k < to->channels(); ++k) QVERIFY(std::abs(int(uchar(px[x * to->channels() + k])) - std::clamp(v[k], 0.f, 1.f) * 255) <= 3);
+                    }
+                }
+        // Le point noir et le mode de rendu changent bien la sortie
+        const auto inkOf = [&](img::RenderingIntent intent, bool black, int x) {
+            o.profile = QStringLiteral("coated-fogra39");
+            o.intent = intent;
+            o.blackPoint = black;
+            return pixel(stream(print(o), "/Subtype /Image"), 4, x);
+        };
+        QVERIFY(inkOf(img::RenderingIntent::RelativeColorimetric, true, 12) != inkOf(img::RenderingIntent::RelativeColorimetric, false, 12));
+        QCOMPARE(inkOf(img::RenderingIntent::RelativeColorimetric, true, 18), QByteArray(4, '\0')); // le papier reste sans encre
+        // Le profil choisi manque : rien n'est imprimé
+        PrintOptions missing = o;
+        missing.profile = dir.filePath(QStringLiteral("absent.icc"));
+        QFile::remove(path);
+        QString error;
+        QVERIFY(!printDocument(&w, s, missing, path, &error) && error.contains(QStringLiteral("profil d'imprimante")) && !QFileInfo::exists(path));
+        // Fond, contour, repères, étiquette sélectionnable et négatif, dans l'espace de la page
+        o.background = QColor(255, 0, 0);
+        o.settings.border = 4;
+        o.settings.marks.cornerCrop = true;
+        o.labels = true;
+        o.negative = true;
+        o.emulsionDown = true;
+        const QByteArray full = print(o), content = stream(full, "4 0 obj");
+        keep("imprime-fogra.pdf");
+        QVERIFY2(content.contains("/CS0 CS 0 0 0 1 SC\n4 w") && content.contains("/ActualText") && content.contains("q -1 0 0 1 ") && !content.contains(" rg\n"), content.left(400).constData());
+        QCOMPARE(pixel(stream(full, "/Subtype /Image"), 4, 18), QByteArray(4, '\xFF'));
+        if (img::pdfImportAvailable()) {
+            img::PdfImportOptions in;
+            in.dpi = 72;
+            const auto back = img::importPdf(reinterpret_cast<const uint8_t*>(full.constData()), size_t(full.size()), in);
+            QVERIFY(back.error.empty() && back.doc.width() == 595);
+        }
+        // Ce que reçoit une imprimante du système, sur le moteur PDF de Qt : l'image convertie, encres comprises
+        const auto device = [&](const PrintOptions& options) {
+            QFile::remove(path);
+            QPrinter printer(QPrinter::HighResolution);
+            printer.setOutputFormat(QPrinter::PdfFormat);
+            printer.setOutputFileName(path);
+            QString why;
+            if (!printOnDevice(printer, s, options, &why)) qWarning("%s", qPrintable(why));
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        PrintOptions simple;
+        simple.printer = o.printer;
+        simple.colors = PrintColors::Application;
+        simple.profile = QStringLiteral("coated-fogra39");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && defined(Q_OS_LINUX)
+        {
+            const QByteArray sent = device(simple);
+            QVERIFY(sent.contains("/DeviceCMYK") && !sent.contains("DCTDecode"));
+        }
+        keep("systeme-fogra.pdf");
+#endif
+        // Séparations : grisées et remplacées hors du CMJN ; en CMJN, quatre feuilles grises où l'encre pleine est noire
+        o = simple;
+        o.colors = PrintColors::Separations;
+        QVERIFY(print(o).contains("/N 4 /Alternate /DeviceCMYK"));
+        {
+            PrintDialog dlg(&w, s);
+            auto* colors = dlg.findChild<QComboBox*>(QStringLiteral("printColors"));
+            QVERIFY(!(colors->model()->flags(colors->model()->index(2, 0)) & Qt::ItemIsEnabled));
+        }
+        img::Document inks = doc;
+        img::convertToProfile(inks, img::IccProfile::builtin("coated-cmyk"), {});
+        const float full4[] = {1.f, 0.4f, 0.f, 0.2f, 1.f};
+        for (int x = 0; x < 10; ++x) img::writeNative(inks.layer(0).pixels, inks.color, {x, 0, 1, 1}, full4);
+        s->replaceColors(inks, QStringLiteral("CMJN"));
+        const QByteArray plates = print(o);
+        keep("imprime-separations.pdf");
+        QVERIFY(plates.contains("/Count 4") && plates.count("/ColorSpace /DeviceGray") == 4 && !plates.contains("ICCBased") && !plates.contains("DeviceCMYK"));
+        qsizetype from = 0;
+        for (const int light : {0, 153, 255, 204}) {
+            from = plates.indexOf("/Subtype /Image", from);
+            QCOMPARE(int(uchar(stream(plates.mid(from), "/Subtype /Image")[0])), light);
+            ++from;
+        }
+        o.colors = PrintColors::None;
+        QVERIFY(print(o).contains("/ColorSpace /DeviceCMYK"));
+        o.colors = PrintColors::Separations;
+        QVERIFY(device(o).contains("/Count 4"));
+    }
+
+    // La boîte Imprimer : les réglages de couleur suivent le choix, l'aperçu montre l'épreuve, et tout est retenu
+    void printColorDialog()
+    {
+        QSettings().remove(QStringLiteral("print"));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(200, 200, true));
+        Session* s = w.currentSession();
+        s->doc().layer(0).pixels.fillRect({0, 0, 200, 200}, {0, 255, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 200, 200));
+        s->commit(QStringLiteral("Vert"));
+        {
+            PrintDialog dlg(&w, s);
+            dlg.show();
+            auto* colors = dlg.findChild<QComboBox*>(QStringLiteral("printColors"));
+            auto* profile = dlg.findChild<QComboBox*>(QStringLiteral("printProfile"));
+            auto* intent = dlg.findChild<QComboBox*>(QStringLiteral("printIntent"));
+            auto* black = dlg.findChild<QCheckBox*>(QStringLiteral("printBlackPoint"));
+            auto* match = dlg.findChild<QCheckBox*>(QStringLiteral("printMatch"));
+            auto* gamut = dlg.findChild<QCheckBox*>(QStringLiteral("printGamut"));
+            auto* white = dlg.findChild<QCheckBox*>(QStringLiteral("printPaperWhite"));
+            QCOMPARE(colors->itemText(1), QStringLiteral("Imagine gère les couleurs"));
+            QCOMPARE(profile->currentData().toString(), QStringLiteral("coated-cmyk"));
+            QVERIFY(!profile->isEnabled() && !intent->isEnabled() && !black->isEnabled() && !black->isChecked() && !match->isEnabled() && !gamut->isEnabled());
+            QVERIFY(dlg.options().blackPoint); // la case grisée est décochée, le choix gardé ne bouge pas
+            const auto middle = [&] {
+                const QImage page = dlg.pagePreview();
+                return page.pixelColor(page.width() / 2, page.height() / 2);
+            };
+            QCOMPARE(middle(), QColor(0, 255, 0));
+            colors->setCurrentIndex(1);
+            QVERIFY(profile->isEnabled() && intent->isEnabled() && black->isEnabled() && black->isChecked() && match->isEnabled() && gamut->isEnabled() && white->isEnabled());
+            const QColor proof = middle();
+            QVERIFY2(proof.red() > 40 && proof.green() < 220, qPrintable(proof.name())); // le vert pur ne s'imprime pas
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) dlg.grab().save(shots + QStringLiteral("/imprimer-couleurs.png"));
+            gamut->setChecked(true);
+            QCOMPARE(middle(), QColor(128, 128, 128)); // la couleur d'avertissement
+            gamut->setChecked(false);
+            QCOMPARE(dlg.pagePreview().pixelColor(3, 3), QColor(Qt::white));
+            white->setChecked(true);
+            QVERIFY(dlg.pagePreview().pixelColor(3, 3) != QColor(Qt::white));
+            match->setChecked(false);
+            QVERIFY(!gamut->isEnabled() && !white->isEnabled());
+            QCOMPARE(middle(), QColor(0, 255, 0));
+            // Pas de gestion des couleurs : les réglages du profil disparaissent
+            colors->setCurrentIndex(3);
+            QVERIFY(!profile->isVisible() && !intent->isVisible() && !black->isVisible());
+            colors->setCurrentIndex(1);
+            QVERIFY(profile->isVisible());
+            profile->setCurrentIndex(profile->findData(QStringLiteral("adobe-rgb-compat")));
+            intent->setCurrentIndex(0);
+            black->setChecked(false);
+            dlg.findChild<QPushButton*>(QStringLiteral("printDone"))->click();
+        }
+        PrintOptions kept;
+        kept.load();
+        QVERIFY(kept.colors == PrintColors::Application && kept.profile == QStringLiteral("adobe-rgb-compat") && kept.intent == img::RenderingIntent::Perceptual && !kept.blackPoint);
+        // Un profil installé qui a disparu reste nommé dans la liste
+        kept.profile = QStringLiteral("/absent/Papier mat.icc");
+        kept.save();
+        PrintDialog again(&w, s);
+        QCOMPARE(again.findChild<QComboBox*>(QStringLiteral("printProfile"))->currentText(), QStringLiteral("Papier mat"));
+        QCOMPARE(again.options().profile, kept.profile);
+        QSettings().remove(QStringLiteral("print"));
     }
 
     void exportAs()

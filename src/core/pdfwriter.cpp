@@ -183,7 +183,7 @@ std::array<std::string, 3> PdfSelectionFont::objects(size_t first) const
             stream("500 0 0 -250 500 1000 d1\n"), stream(cmap)};
 }
 
-std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp)
+std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp, const std::string& title)
 {
     if (pages.empty()) return {};
     PdfSelectionFont font;
@@ -192,6 +192,12 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         if (p.width <= 0 || p.height <= 0 || (channels != 1 && channels != 3 && channels != 4)) return {};
         if (p.px.size() != static_cast<size_t>(p.width) * static_cast<size_t>(p.height) * channels || !valid(p.vectors, channels)) return {};
         if (p.profile && p.profile->channels() != p.channels) return {};
+        if (p.sheet) {
+            const PdfSheet& s = *p.sheet;
+            const auto finite = [](double v) { return std::isfinite(v); };
+            if (!(s.width > 0 && s.height > 0 && std::isfinite(s.width) && std::isfinite(s.height)) || !std::ranges::all_of(s.image, finite)) return {};
+            if (!s.background.empty() && (s.background.size() != channels || !std::ranges::all_of(s.background, finite))) return {};
+        }
         for (const PdfVectorLayer& v : p.vectors)
             for (const PdfSelection& s : v.selection) font.add(s.text);
     }
@@ -234,14 +240,21 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
     for (size_t k = 0; k < pages.size(); ++k) {
         const PdfImagePage& p = pages[k];
         const size_t page = 3 + k * 3;
-        const double scale = 72.0 / std::max(1.0, p.dpi), w = p.width * scale, h = p.height * scale;
+        const double scale = p.sheet ? 1 : 72.0 / std::max(1.0, p.dpi);
+        const double w = p.sheet ? p.sheet->width : p.width * scale, h = p.sheet ? p.sheet->height : p.height * scale;
         object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + fixed(w, 2) + " " + fixed(h, 2) + "] /Resources << /XObject << /Im0 " +
                std::to_string(page + 2) + " 0 R >> /Font << /FSelect " + std::to_string(fontObject) + " 0 R >>" +
                (p.profile ? " /ColorSpace << /CS0 " + space(p) + " >>" : std::string()) + " >> /Contents " + std::to_string(page + 1) +
                " 0 R >>");
         // Une page blanche explicite : tous les lecteurs montrent du papier
-        std::string content = "q 1 g 0 0 " + fixed(w, 2) + " " + fixed(h, 2) + " re f Q\n";
-        content += "q " + fixed(w, 3) + " 0 0 " + fixed(h, 3) + " 0.000 0.000 cm /Im0 Do Q\n";
+        std::string content = "q ";
+        if (p.sheet && !p.sheet->background.empty()) color(content, p.sheet->background, false, p.profile != nullptr);
+        else content += "1 g ";
+        content += "0 0 " + fixed(w, 2) + " " + fixed(h, 2) + " re f Q\n";
+        const std::array<double, 4> at = p.sheet ? p.sheet->image : std::array<double, 4>{0, 0, w, h};
+        const bool mirror = p.sheet && p.sheet->mirror;
+        if (mirror) content += "q -1 0 0 1 " + fixed(w, 3) + " 0 cm\n";
+        content += "q " + fixed(at[2], 3) + " 0 0 " + fixed(at[3], 3) + " " + fixed(at[0], 3) + " " + fixed(p.sheet ? h - at[1] - at[3] : 0, 3) + " cm /Im0 Do Q\n";
         if (!p.vectors.empty()) {
             content += "q\n" + num(scale) + " 0 0 " + num(-scale) + " 0 " + num(h) + " cm\n";
             for (const PdfVectorLayer& v : p.vectors) {
@@ -250,6 +263,7 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
             }
             content += "Q\n";
         }
+        if (mirror) content += "Q\n";
         const std::string z = deflate(reinterpret_cast<const uint8_t*>(content.data()), content.size());
         object("<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n" + z + "\nendstream");
         const std::string image = deflate(p.px.data(), p.px.size());
@@ -272,6 +286,8 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         object("<< /N " + std::to_string(p->channels()) + " /Alternate " + device(p->channels()) + " /Filter /FlateDecode /Length " + std::to_string(z.size()) +
                " >>\nstream\n" + z + "\nendstream");
     }
+    if (!title.empty()) object("<< /Title <FEFF" + utf16Hex(utf32(title)) + "> >>");
+    const size_t info = title.empty() ? 0 : offsets.size();
     const size_t xref = pdf.size();
     const std::string size = std::to_string(offsets.size() + 1);
     pdf += "xref\n0 " + size + "\n0000000000 65535 f \n";
@@ -280,7 +296,7 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         std::snprintf(row, sizeof row, "%010zu 00000 n \n", at);
         pdf += row;
     }
-    pdf += "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
+    pdf += "trailer\n<< /Size " + size + " /Root 1 0 R" + (info ? " /Info " + std::to_string(info) + " 0 R" : std::string()) + " >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
     return pdf;
 }
 

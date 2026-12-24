@@ -184,8 +184,14 @@ const std::vector<InstalledProfile>& installedProfiles()
     constexpr int kMaxFiles = 2000;
     constexpr qint64 kMaxBytes = 64 << 20;
     QStringList files;
-    for (const QString& dir : {QStringLiteral("/usr/share/color/icc"), QStringLiteral("/usr/local/share/color/icc"), QDir::homePath() + QStringLiteral("/.local/share/icc"),
-                               QDir::homePath() + QStringLiteral("/.color/icc")}) {
+#if defined(Q_OS_WIN)
+    const QStringList dirs{qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows")) + QStringLiteral("/System32/spool/drivers/color")};
+#elif defined(Q_OS_MACOS)
+    const QStringList dirs{QStringLiteral("/System/Library/ColorSync/Profiles"), QStringLiteral("/Library/ColorSync/Profiles"), QDir::homePath() + QStringLiteral("/Library/ColorSync/Profiles")};
+#else
+    const QStringList dirs{QStringLiteral("/usr/share/color/icc"), QStringLiteral("/usr/local/share/color/icc"), QDir::homePath() + QStringLiteral("/.local/share/icc"), QDir::homePath() + QStringLiteral("/.color/icc")};
+#endif
+    for (const QString& dir : dirs) {
         QDirIterator it(dir, {QStringLiteral("*.icc"), QStringLiteral("*.icm"), QStringLiteral("*.ICC"), QStringLiteral("*.ICM")}, QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext() && files.size() < kMaxFiles) files << it.next();
     }
@@ -195,7 +201,7 @@ const std::vector<InstalledProfile>& installedProfiles()
         const img::IccProfilePtr p = img::resolveProfile(path.toStdString());
         if (!p || !p->isOutputCapable() || (p->space() != IccSpace::Rgb && p->space() != IccSpace::Cmyk && p->space() != IccSpace::Gray)) continue;
         const QString text = QString::fromStdString(p->description()).trimmed();
-        list.push_back({path, text.isEmpty() ? QFileInfo(path).completeBaseName() : text, p->space()});
+        list.push_back({path, text.isEmpty() ? QFileInfo(path).completeBaseName() : text, p->space(), p->bytes().size() > 16 && std::equal(p->bytes().begin() + 12, p->bytes().begin() + 16, "prtr")});
     }
     std::sort(list.begin(), list.end(), [](const InstalledProfile& a, const InstalledProfile& b) {
         const int c = a.description.compare(b.description, Qt::CaseInsensitive);

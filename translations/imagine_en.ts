@@ -20295,10 +20295,6 @@ Do you want to continue?</translation>
         <translation>Printer Manages Colors</translation>
     </message>
     <message>
-        <source>Photoshop gère les couleurs</source>
-        <translation>Photoshop Manages Colors</translation>
-    </message>
-    <message>
         <source>Séparations</source>
         <translation>Separations</translation>
     </message>
@@ -20309,10 +20305,6 @@ Do you want to continue?</translation>
     <message>
         <source>Gestion des couleurs :</source>
         <translation>Color Handling:</translation>
-    </message>
-    <message>
-        <source>Profil de travail : sRVB IEC61966-2.1</source>
-        <translation>Document Profile: sRGB IEC61966-2.1</translation>
     </message>
     <message>
         <source>Profil de l&apos;imprimante :</source>
@@ -20509,6 +20501,26 @@ Do you want to continue?</translation>
     <message>
         <source>Contour</source>
         <translation>Border</translation>
+    </message>
+    <message>
+        <source>Imagine gère les couleurs</source>
+        <translation>Imagine Manages Colors</translation>
+    </message>
+    <message>
+        <source>%1 sans profil</source>
+        <translation>Untagged %1</translation>
+    </message>
+    <message>
+        <source>Profil du document :</source>
+        <translation>Document Profile:</translation>
+    </message>
+    <message>
+        <source>Pensez à activer la gestion des couleurs de l&apos;imprimante dans la boîte de dialogue des paramètres d&apos;impression.</source>
+        <translation>Remember to enable the printer&apos;s color management in the print settings dialog box.</translation>
+    </message>
+    <message>
+        <source>Pensez à désactiver la gestion des couleurs de l&apos;imprimante dans la boîte de dialogue des paramètres d&apos;impression.</source>
+        <translation>Remember to disable the printer&apos;s color management in the print settings dialog box.</translation>
     </message>
 </context>
 <context>
@@ -25711,6 +25723,22 @@ Do you want to continue?</translation>
         <source>Inverser</source>
         <comment>couche</comment>
         <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Le profil d&apos;imprimante « %1 » est introuvable ou ne convient pas à l&apos;impression.</source>
+        <translation>The printer profile “%1” is missing or cannot be used for printing.</translation>
+    </message>
+    <message>
+        <source>Le document est vide.</source>
+        <translation>The document is empty.</translation>
+    </message>
+    <message>
+        <source>Le PDF n&apos;a pas pu être écrit.</source>
+        <translation>The PDF could not be written.</translation>
+    </message>
+    <message>
+        <source>Ce profil d&apos;imprimante est en CMJN ; l&apos;imprimante reçoit ici du RVB. Choisissez le profil RVB de l&apos;imprimante, ou imprimez dans un fichier PDF.</source>
+        <translation>This printer profile is CMYK; the printer takes RGB here. Choose the printer&apos;s own RGB profile, or print to a PDF file.</translation>
     </message>
 </context>
 <context>

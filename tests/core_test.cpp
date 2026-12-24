@@ -38269,6 +38269,29 @@ void testPdf()
         CHECK(documentPdf({ink}, "").empty());
     }
 
+    // Une feuille imprimée : la page a sa taille, l'image sa place, et le titre est gardé
+    {
+        PdfImagePage p = page(10, 10, {0, 0, 255});
+        p.sheet = PdfSheet{200, 100, {150, 20, 40, 30}, {1, 1, 0}, true};
+        const std::string s = documentPdf({p}, "", "Été");
+        CHECK(s.find("/MediaBox [0 0 200.00 100.00]") != std::string::npos && s.find("/Title <FEFF00C9007400E9>") != std::string::npos && s.find("/Info ") != std::string::npos);
+        if (pdfImportAvailable()) {
+            PdfImportOptions o;
+            o.dpi = 72;
+            const PdfImportResult r = importPdf(reinterpret_cast<const uint8_t*>(s.data()), s.size(), o);
+            CHECK(r.doc.width() == 200 && r.doc.height() == 100);
+            std::vector<uint8_t> px(200 * 100 * 4);
+            r.doc.composite(r.doc.bounds(), px.data(), 200 * 4);
+            const auto at = [&](int x, int y) { return std::array<int, 3>{px[(y * 200 + x) * 4], px[(y * 200 + x) * 4 + 1], px[(y * 200 + x) * 4 + 2]}; };
+            CHECK((at(30, 35) == std::array<int, 3>{0, 0, 255}) && (at(170, 35) == std::array<int, 3>{255, 255, 0}) && (at(30, 60) == std::array<int, 3>{255, 255, 0})); // en miroir
+        }
+        p.sheet->background = {0, 0, 0, 1}; // quatre encres dans une page RVB
+        CHECK(documentPdf({p}, "").empty());
+        p.sheet->background.clear();
+        p.sheet->width = 0;
+        CHECK(documentPdf({p}, "").empty());
+    }
+
     const auto* bytes = reinterpret_cast<const uint8_t*>(pdf.data());
     CHECK(pdfPageRange(3, 0, 0).count == 3 && pdfPageRange(5, 4, 0).count == 2);
     CHECK(pdfPageRange(5, 2, 4).count == 3 && pdfPageRange(3, 2, 9).count == 2);

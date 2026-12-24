@@ -52,30 +52,6 @@ bool syntheticBold(const QRawFont& font, const QFont& wanted)
     return os2.size() >= 6 && (static_cast<uchar>(os2[4]) << 8 | static_cast<uchar>(os2[5])) < 500;
 }
 
-void addPath(std::vector<img::PdfPath>& out, const QPainterPath& path, img::PdfColor color)
-{
-    using Kind = img::PdfPathElement::Kind;
-    img::PdfPath p;
-    p.fill = std::move(color);
-    p.evenOdd = path.fillRule() == Qt::OddEvenFill;
-    for (int i = 0; i < path.elementCount(); ++i) {
-        const QPainterPath::Element e = path.elementAt(i);
-        if (e.isMoveTo()) {
-            if (!p.elements.empty()) p.elements.push_back({Kind::Close, {}});
-            p.elements.push_back({Kind::Move, {e.x, e.y}});
-        } else if (e.isLineTo()) {
-            p.elements.push_back({Kind::Line, {e.x, e.y}});
-        } else if (e.type == QPainterPath::CurveToElement && i + 2 < path.elementCount()) {
-            const QPainterPath::Element b = path.elementAt(i + 1), c = path.elementAt(i + 2);
-            p.elements.push_back({Kind::Cubic, {e.x, e.y, b.x, b.y, c.x, c.y}});
-            i += 2;
-        }
-    }
-    if (p.elements.empty()) return;
-    p.elements.push_back({Kind::Close, {}});
-    out.push_back(std::move(p));
-}
-
 // Calque de texte : ses contours, puis un morceau invisible par caractère ; rien si un contour simple ne peut pas le
 // représenter (texte vertical, déformé, sur un tracé, faux gras, police protégée, texte coupé par son cadre)
 std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l, const img::DocumentColor& color)
@@ -104,7 +80,7 @@ std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l, const img::D
         }
     }
     const QTransform m(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]);
-    for (const TextGlyph& g : textGlyphs(*info)) addPath(out.paths, m.map(g.path), img::paperColor(color, g.color, g.inks ? &*g.inks : nullptr));
+    for (const TextGlyph& g : textGlyphs(*info)) addPdfPath(out.paths, m.map(g.path), img::paperColor(color, g.color, g.inks ? &*g.inks : nullptr));
 
     // Un morceau par caractère visible ; il va jusqu'au suivant, ce qui garde les retours à la ligne et les espaces
     QTextBoundaryFinder cut(QTextBoundaryFinder::Grapheme, info->text);
@@ -133,8 +109,34 @@ std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l, const img::D
     return out;
 }
 
+} // namespace
+
+void addPdfPath(std::vector<img::PdfPath>& out, const QPainterPath& path, img::PdfColor color)
+{
+    using Kind = img::PdfPathElement::Kind;
+    img::PdfPath p;
+    p.fill = std::move(color);
+    p.evenOdd = path.fillRule() == Qt::OddEvenFill;
+    for (int i = 0; i < path.elementCount(); ++i) {
+        const QPainterPath::Element e = path.elementAt(i);
+        if (e.isMoveTo()) {
+            if (!p.elements.empty()) p.elements.push_back({Kind::Close, {}});
+            p.elements.push_back({Kind::Move, {e.x, e.y}});
+        } else if (e.isLineTo()) {
+            p.elements.push_back({Kind::Line, {e.x, e.y}});
+        } else if (e.type == QPainterPath::CurveToElement && i + 2 < path.elementCount()) {
+            const QPainterPath::Element b = path.elementAt(i + 1), c = path.elementAt(i + 2);
+            p.elements.push_back({Kind::Cubic, {e.x, e.y, b.x, b.y, c.x, c.y}});
+            i += 2;
+        }
+    }
+    if (p.elements.empty()) return;
+    p.elements.push_back({Kind::Close, {}});
+    out.push_back(std::move(p));
+}
+
 // Une page de l'image aplatie sur du blanc, dans le mode du document et avec son profil
-img::PdfImagePage pageOf(img::PaperImage image, double dpi, bool embed)
+img::PdfImagePage pdfPageOf(img::PaperImage image, double dpi, bool embed)
 {
     img::PdfImagePage page;
     page.width = image.width;
@@ -146,11 +148,9 @@ img::PdfImagePage pageOf(img::PaperImage image, double dpi, bool embed)
     return page;
 }
 
-} // namespace
-
 QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed)
 {
-    return QByteArray::fromStdString(img::documentPdf({pageOf(img::paperImage(doc, r), doc.resolution, embed)}, {}));
+    return QByteArray::fromStdString(img::documentPdf({pdfPageOf(img::paperImage(doc, r), doc.resolution, embed)}, {}));
 }
 
 PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
@@ -182,7 +182,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
             const img::Layer& l = doc.layer(b);
             if (l.artboard->rect.empty()) continue;
             const auto [one, rect] = img::artboardAlone(doc, b, false, true); // un plan masqué a aussi sa page
-            img::PdfImagePage page = pageOf(img::paperImage(one, rect), doc.resolution, embed);
+            img::PdfImagePage page = pdfPageOf(img::paperImage(one, rect), doc.resolution, embed);
             page.label = l.name;
             pages.push_back(std::move(page));
         }
@@ -220,7 +220,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
             vectors.insert(vectors.begin(), std::move(v));
             backdrop.layer(i).visible = false;
         }
-        img::PdfImagePage page = pageOf(img::paperImage(backdrop, backdrop.bounds()), doc.resolution, embed);
+        img::PdfImagePage page = pdfPageOf(img::paperImage(backdrop, backdrop.bounds()), doc.resolution, embed);
         page.vectors = std::move(vectors);
         pages.push_back(std::move(page));
     }

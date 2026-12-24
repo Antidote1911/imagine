@@ -55,12 +55,22 @@ struct PdfVectorLayer {
     std::vector<PdfSelection> selection;
 };
 
+// Une feuille imprimée : l'image n'en occupe qu'une partie. Mesures en points depuis le coin haut gauche de la feuille ; les
+// tracés de la page sont alors aussi en points
+struct PdfSheet {
+    double width = 0, height = 0;
+    std::array<double, 4> image{}; // gauche, haut, largeur, hauteur
+    PdfColor background;           // vide : blanc
+    bool mirror = false;           // image et tracés retournés de gauche à droite
+};
+
 struct PdfImagePage {
     int width = 0, height = 0;         // pixels
     double dpi = 72;                   // la page mesure pixels / dpi × 72 points
     int channels = 3;                  // 1 : gris, 3 : RVB, 4 : CMJN (0 : pas d'encre)
     std::vector<uint8_t> px;           // 8 bits par couche, ligne après ligne
     IccProfilePtr profile;             // incorporé (ICCBased), pour l'image et les tracés ; nullptr : couleurs du périphérique
+    std::optional<PdfSheet> sheet;     // vide : la page est l'image
     std::string label;                 // étiquette de page (UTF-8) ; vide : le numéro
     std::vector<PdfVectorLayer> vectors; // du bas vers le haut
 };
@@ -79,9 +89,9 @@ private:
 
 std::u32string utf32(const std::string& utf8);
 
-// Le document PDF, ou vide si une page est vide ou si un nombre n'est pas fini. xmp : paquet de métadonnées (vide :
-// aucun)
-std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp);
+// Le document PDF, ou vide si une page est vide ou si un nombre n'est pas fini. xmp : paquet de métadonnées, title : titre du
+// document (vides : aucun)
+std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp, const std::string& title = {});
 
 // Un calque dont l'aspect ne dépend que de lui : visible, Normal, à 100 %, sans masque, écrêtage, effet ni fusion
 // avancée. Seuls ces calques peuvent rester en vecteurs, en haut de la pile

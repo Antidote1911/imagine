@@ -1,8 +1,12 @@
 #include "printdialog.h"
 
+#include "core/colormanage.h"
 #include "core/document.h"
+#include "colordialogs.h"
 #include "colorpicker.h"
+#include "documentio.h"
 #include "fileinfodialog.h"
+#include "pdfsave.h"
 #include "session.h"
 
 #include <QCheckBox>
@@ -12,6 +16,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGlyphRun>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHash>
@@ -22,6 +27,10 @@
 #include <QPageSetupDialog>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRawFont>
+#include <QRegularExpression>
+#include <QTextBoundaryFinder>
+#include <QTextLayout>
 #include <QPrinter>
 #include <QPrinterInfo>
 #include <QPushButton>
@@ -32,7 +41,10 @@
 #include <QStandardItemModel>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <set>
 
 const char* const kPdfPrinter = QT_TRANSLATE_NOOP("PrintDialog", "Enregistrer au format PDF");
 
@@ -79,15 +91,94 @@ std::optional<img::PrintRect> printableArea(const PrintOptions& o)
     return o.emulsionDown ? img::PrintRect{paper.width() - r.x - r.w, r.y, r.w, r.h} : r;
 }
 
-// L'image imprimée : l'image fusionnée, ou le rectangle de la sélection
-QImage printImage(Session* s, bool selectionOnly)
+// Ce qui est imprimé : le document, ou le rectangle de la sélection
+img::Rect printedRect(const Session* s, bool selectionOnly)
 {
-    QImage image = s->render();
-    if (selectionOnly && s->doc().hasSelection()) {
-        const img::Rect b = s->doc().selection().bounds();
-        image = image.copy(b.x, b.y, b.w, b.h);
+    return selectionOnly && s->doc().hasSelection() ? s->doc().selection().bounds() : s->doc().bounds();
+}
+
+const img::RenderingIntent kIntents[] = {img::RenderingIntent::Perceptual, img::RenderingIntent::Saturation, img::RenderingIntent::RelativeColorimetric,
+                                         img::RenderingIntent::AbsoluteColorimetric};
+
+// L'image à imprimer dans ses couleurs d'impression, aplatie sur du blanc. L'image est aplatie avant d'être convertie : ses modes de
+// fusion se calculent dans le document (PhotoCraft convertit les calques, puis aplatit). Vide : error dit pourquoi
+img::PaperImage printedImage(const img::Document& doc, img::Rect r, const PrintOptions& o, QString& error)
+{
+    const PrintColors colors = o.colorsFor(doc.color.format.mode);
+    img::PaperImage image;
+    if (colors == PrintColors::Application) {
+        const img::IccProfilePtr to = img::resolveProfile(o.profile.toStdString());
+        const auto t = to && to->isOutputCapable() ? img::ColorTransform::make(img::paperSource(doc.color), to, o.intent, o.blackPoint) : nullptr;
+        if (!t || (t->outputs() != 1 && t->outputs() != 3 && t->outputs() != 4)) {
+            error = QObject::tr("Le profil d'imprimante « %1 » est introuvable ou ne convient pas à l'impression.").arg(colorui::profileLabel(o.profile));
+            return {};
+        }
+        image = img::paperImage(doc, r, t);
+        image.profile = to;
+    } else {
+        image = img::paperImage(doc, r);
+        if (colors != PrintColors::Printer) image.profile = nullptr;
     }
+    if (image.empty()) error = QObject::tr("Le document est vide.");
     return image;
+}
+
+// Une couleur sRVB dans les couches de l'image imprimée ; le blanc reste celui du papier
+img::PdfColor pageColor(const QColor& c, const img::PaperImage& image, const PrintOptions& o, bool converted)
+{
+    if (c == QColor(Qt::white)) return image.channels == 4 ? img::PdfColor{0, 0, 0, 0} : img::PdfColor(static_cast<size_t>(image.channels), 1.0);
+    const float rgb[4] = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF()), 0};
+    if (image.profile)
+        if (const auto t = converted ? img::ColorTransform::make(img::IccProfile::builtin("srgb"), image.profile, o.intent, o.blackPoint)
+                                     : img::ColorTransform::make(img::IccProfile::builtin("srgb"), image.profile);
+            t && t->outputs() == image.channels) {
+            float v[4] = {};
+            t->exact(rgb, v);
+            img::PdfColor out;
+            for (int k = 0; k < image.channels; ++k) out.push_back(std::clamp(static_cast<double>(v[k]), 0.0, 1.0));
+            return out;
+        }
+    if (image.channels == 1) return {img::rgbToGray({rgb[0], rgb[1], rgb[2]})};
+    if (image.channels == 3) return {rgb[0], rgb[1], rgb[2]};
+    const auto k = img::rgbToCmyk({rgb[0], rgb[1], rgb[2]});
+    return {k[0], k[1], k[2], k[3]};
+}
+
+// La plaque d'une encre : un gris où l'encre pleine est noire
+img::PaperImage plateOf(const img::PaperImage& inks, size_t ink)
+{
+    img::PaperImage out;
+    out.width = inks.width;
+    out.height = inks.height;
+    out.channels = 1;
+    out.px.resize(inks.px.size() / 4);
+    for (size_t i = 0; i < out.px.size(); ++i) out.px[i] = static_cast<uint8_t>(255 - inks.px[i * 4 + ink]);
+    return out;
+}
+
+// Les plaques sont sur du papier blanc : la couleur de Fond n'y a pas de sens (PhotoCraft la refuse)
+PrintOptions plateOptions(PrintOptions o)
+{
+    o.background = Qt::white;
+    return o;
+}
+
+// L'image pour le moteur d'impression de Qt ; vide si cette version de Qt n'a pas d'image CMJN
+QImage deviceImage(const img::PaperImage& image)
+{
+    QImage::Format format = image.channels == 1 ? QImage::Format_Grayscale8 : QImage::Format_RGB888;
+    if (image.channels == 4) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        format = QImage::Format_CMYK8888;
+#else
+        return {};
+#endif
+    }
+    QImage out(image.width, image.height, format);
+    if (out.isNull()) return {};
+    const size_t row = static_cast<size_t>(image.width) * static_cast<size_t>(image.channels);
+    for (int y = 0; y < image.height; ++y) std::memcpy(out.scanLine(y), image.px.data() + static_cast<size_t>(y) * row, row);
+    return out;
 }
 
 QString labelOf(Session* s) { return s->title(); }
@@ -117,6 +208,11 @@ void PrintOptions::load()
     if (!background.isValid()) background = Qt::white;
     labels = st.value(QStringLiteral("labels"), false).toBool();
     description = st.value(QStringLiteral("description"), false).toBool();
+    colors = static_cast<PrintColors>(std::clamp(st.value(QStringLiteral("colors"), 0).toInt(), 0, 3));
+    profile = st.value(QStringLiteral("profile"), profile).toString();
+    if (profile.trimmed().isEmpty()) profile = PrintOptions().profile;
+    intent = static_cast<img::RenderingIntent>(std::clamp(st.value(QStringLiteral("intent"), static_cast<int>(intent)).toInt(), 0, 3));
+    blackPoint = st.value(QStringLiteral("blackPoint"), blackPoint).toBool();
     emulsionDown = st.value(QStringLiteral("emulsionDown"), false).toBool();
     negative = st.value(QStringLiteral("negative"), false).toBool();
 }
@@ -142,6 +238,10 @@ void PrintOptions::save() const
     st.setValue(QStringLiteral("background"), background.name());
     st.setValue(QStringLiteral("labels"), labels);
     st.setValue(QStringLiteral("description"), description);
+    st.setValue(QStringLiteral("colors"), static_cast<int>(colors));
+    st.setValue(QStringLiteral("profile"), profile);
+    st.setValue(QStringLiteral("intent"), static_cast<int>(intent));
+    st.setValue(QStringLiteral("blackPoint"), blackPoint);
     st.setValue(QStringLiteral("emulsionDown"), emulsionDown);
     st.setValue(QStringLiteral("negative"), negative);
 }
@@ -155,8 +255,17 @@ void paintPrintPage(QPainter& p, const QSizeF& paper, const QImage& source, cons
         p.translate(paper.width(), 0);
         p.scale(-1, 1);
     }
-    QImage image = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    if (o.negative) image.invertPixels(QImage::InvertRgb); // Négatif
+    QImage image = source;
+    if (o.negative) { // Négatif : chaque couche s'inverse, encres comprises
+        if (image.hasAlphaChannel()) image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        if (image.format() == QImage::Format_CMYK8888) {
+            for (int y = 0; y < image.height(); ++y)
+                for (uchar *v = image.scanLine(y), *end = v + image.width() * 4; v < end; ++v) *v = static_cast<uchar>(255 - *v);
+        } else
+#endif
+            image.invertPixels(QImage::InvertRgb);
+    }
     const img::PrintRect& r = layout.image;
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     p.drawImage(QRectF(r.x, r.y, r.w, r.h), image);
@@ -188,28 +297,189 @@ void paintPrintPage(QPainter& p, const QSizeF& paper, const QImage& source, cons
     p.restore();
 }
 
-bool printDocument(QWidget* parent, Session* session, const PrintOptions& o, QString pdfPath, QString* error)
+namespace {
+
+// Les traits d'une couleur, en points
+void addStroke(std::vector<img::PdfPath>& out, const QPainterPath& path, const img::PdfColor& color, double width)
 {
-    const QImage image = printImage(session, o.selectionOnly);
+    const size_t before = out.size();
+    addPdfPath(out, path, {});
+    if (out.size() == before) return;
+    img::PdfPath& p = out.back();
+    p.fill.reset();
+    if (path.elementCount() == 2) p.elements.pop_back(); // un segment ne se referme pas
+    img::PdfStroke s;
+    s.color = color;
+    s.width = width;
+    s.cap = 2; // carré, comme le crayon de Qt
+    p.stroke = s;
+}
+
+// Un texte de 8 points : ses contours, et des morceaux invisibles pour le sélectionner. at : début de la ligne de base de la
+// première ligne ; width : largeur où le texte se replie (0 : une seule ligne)
+void addText(img::PdfVectorLayer& out, const QString& text, QPointF at, double width, const img::PdfColor& color)
+{
+    constexpr double kUnit = 0.05; // mise en page à 160 pixels, pour des avances et des contours exacts
+    QFont font(QStringLiteral("Helvetica"));
+    font.setPixelSize(static_cast<int>(8 / kUnit));
+    font.setHintingPreference(QFont::PreferNoHinting);
+    int number = out.selection.empty() ? 0 : out.selection.back().line + 1;
+    double y = 0;
+    bool first = true;
+    for (const QString& paragraph : text.split(QRegularExpression(QStringLiteral("\r\n|\r|\n")))) {
+        QTextLayout layout(paragraph, font);
+        QTextOption option;
+        option.setWrapMode(width > 0 ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::NoWrap);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+            line.setLineWidth(width > 0 ? width / kUnit : 1e6);
+            if (first) y = -line.ascent();
+            first = false;
+            line.setPosition({0, y});
+            y += line.height();
+        }
+        layout.endLayout();
+        const QTransform m = QTransform::fromTranslate(at.x(), at.y()).scale(kUnit, kUnit);
+        for (const QGlyphRun& run : layout.glyphRuns()) {
+            const auto glyphs = run.glyphIndexes();
+            const auto places = run.positions();
+            for (qsizetype i = 0; i < glyphs.size(); ++i) {
+                QPainterPath glyph = run.rawFont().pathForGlyph(glyphs[i]);
+                glyph.setFillRule(Qt::WindingFill);
+                addPdfPath(out.paths, m.map(glyph.translated(places[i])), color);
+            }
+        }
+        QTextBoundaryFinder cut(QTextBoundaryFinder::Grapheme, paragraph);
+        for (int n = 0; n < layout.lineCount(); ++n, ++number) {
+            const QTextLine line = layout.lineAt(n);
+            const double height = (line.ascent() + line.descent()) * kUnit / 1.25;
+            for (int i = line.textStart(), end = i + line.textLength(); i < end;) {
+                cut.setPosition(i);
+                int next = static_cast<int>(cut.toNextBoundary());
+                if (next <= i || next > end) next = end;
+                const double a = line.cursorToX(i), b = line.cursorToX(next);
+                const std::u32string piece = paragraph.mid(i, next - i).toStdU32String();
+                const QPointF origin = m.map(QPointF(std::min(a, b), line.y() + line.ascent()));
+                out.selection.push_back({piece, {std::abs(b - a) * kUnit / static_cast<double>(piece.size()) * 2, 0, 0, -height, origin.x(), origin.y()}, number});
+                i = next;
+            }
+        }
+    }
+    // La police invisible n'a que 255 caractères : au-delà, le texte n'est que des contours
+    std::set<char32_t> used;
+    for (const img::PdfSelection& s : out.selection) used.insert(s.text.begin(), s.text.end());
+    if (used.size() > img::PdfSelectionFont::kMaxChars) out.selection.clear();
+}
+
+// La feuille d'un fichier PDF : la même que paintPrintPage, avec l'image dans ses couches et son profil
+img::PdfImagePage pdfSheet(img::PaperImage image, const QSizeF& paper, const img::PrintLayout& layout, const PrintOptions& o, bool converted, const QString& label,
+                           const QString& description)
+{
+    const img::PrintRect& r = layout.image;
+    img::PdfSheet sheet;
+    sheet.width = paper.width();
+    sheet.height = paper.height();
+    sheet.image = {r.x, r.y, r.w, r.h};
+    sheet.mirror = o.emulsionDown;
+    if (o.background != QColor(Qt::white)) sheet.background = pageColor(o.background, image, o, converted);
+    const img::PdfColor black = image.channels == 4 ? img::PdfColor{0, 0, 0, 1} : img::PdfColor(static_cast<size_t>(image.channels), 0.0);
+    if (o.negative)
+        for (uint8_t& v : image.px) v = static_cast<uint8_t>(255 - v);
+    img::PdfVectorLayer v;
+    if (o.settings.border > 0) {
+        QPainterPath frame;
+        frame.addRect(QRectF(r.x, r.y, r.w, r.h));
+        addStroke(v.paths, frame, black, o.settings.border);
+    }
+    for (const img::PrintSegment& s : img::printMarkSegments(o.settings.marks, r)) {
+        QPainterPath line(QPointF(s.x0, s.y0));
+        line.lineTo(s.x1, s.y1);
+        addStroke(v.paths, line, black, 0.3);
+    }
+    for (const auto& c : img::registrationCenters(o.settings.marks, r)) {
+        QPainterPath circle;
+        circle.addEllipse(QPointF(c[0], c[1]), 5.0, 5.0);
+        addStroke(v.paths, circle, black, 0.3);
+    }
+    for (const auto& w : img::registrationStars(o.settings.marks, r)) {
+        QPainterPath star;
+        star.addPolygon(QPolygonF{{w[0][0], w[0][1]}, {w[1][0], w[1][1]}, {w[2][0], w[2][1]}, {w[3][0], w[3][1]}});
+        addPdfPath(v.paths, star, black);
+    }
+    const double pad = o.settings.marks.any() ? 30 : 6;
+    if (o.labels && !label.isEmpty()) addText(v, label, {r.x, r.y - pad}, 0, black);
+    if (o.description && !description.isEmpty()) addText(v, description, {r.x, r.y + r.h + pad + 8}, std::max(r.w, 200.0), black);
+    img::PdfImagePage page = pdfPageOf(std::move(image), 72);
+    page.sheet = sheet;
+    if (!v.paths.empty()) page.vectors.push_back(std::move(v));
+    return page;
+}
+
+bool printToPdf(Session* session, const PrintOptions& o, const QString& path, QString& error)
+{
+    const img::Document& doc = session->doc();
+    const img::Rect area = printedRect(session, o.selectionOnly);
     const QSizeF paper = paperPoints(o);
-    const auto layout = img::printLayout(image.width(), image.height(), session->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
+    const auto layout = img::printLayout(area.w, area.h, doc.resolution, paper.width(), paper.height(), o.settings);
+    if (!layout) {
+        error = QObject::tr("Le fond perdu ne laisse aucune image dans la zone de coupe.");
+        return false;
+    }
+    img::PaperImage image = printedImage(doc, area, o, error);
+    if (image.empty()) return false;
+    const PrintColors colors = o.colorsFor(doc.color.format.mode);
+    std::vector<img::PdfImagePage> pages;
+    if (colors == PrintColors::Separations) {
+        const QString inks[] = {QObject::tr("Cyan"), QObject::tr("Magenta"), QObject::tr("Jaune"), QObject::tr("Noir")};
+        for (size_t k = 0; k < 4; ++k) {
+            pages.push_back(pdfSheet(plateOf(image, k), paper, *layout, plateOptions(o), false, labelOf(session), descriptionOf(session)));
+            pages.back().label = inks[k].toStdString();
+        }
+    } else pages.push_back(pdfSheet(std::move(image), paper, *layout, o, colors == PrintColors::Application, labelOf(session), descriptionOf(session)));
+    const QByteArray bytes = QByteArray::fromStdString(img::documentPdf(pages, {}, session->title().toStdString()));
+    if (bytes.isEmpty()) {
+        error = QObject::tr("Le PDF n'a pas pu être écrit.");
+        return false;
+    }
+    return documentio::writeBytes(path, bytes, error);
+}
+
+} // namespace
+
+bool printOnDevice(QPrinter& printer, Session* session, const PrintOptions& o, QString* error)
+{
+    const img::Document& doc = session->doc();
+    const img::Rect area = printedRect(session, o.selectionOnly);
+    const QSizeF paper = paperPoints(o);
+    const auto layout = img::printLayout(area.w, area.h, doc.resolution, paper.width(), paper.height(), o.settings, printableArea(o));
     const auto fail = [&](const QString& why) {
         if (error) *error = why;
         return false;
     };
     if (!layout) return fail(QObject::tr("Le fond perdu ne laisse aucune image dans la zone de coupe."));
-    QPrinter printer(QPrinter::HighResolution);
-    if (o.printer == QLatin1String(kPdfPrinter)) {
-        if (pdfPath.isEmpty()) {
-            const QString dir = session->path().isEmpty() ? QDir::homePath() : QFileInfo(session->path()).path();
-            pdfPath = QFileDialog::getSaveFileName(parent, QObject::tr("Enregistrer au format PDF"),
-                                                   dir + QLatin1Char('/') + session->title() + QStringLiteral(".pdf"), QStringLiteral("PDF (*.pdf)"));
-            if (pdfPath.isEmpty()) return false;
+    QString why;
+    img::PaperImage image = printedImage(doc, area, o, why);
+    if (image.empty()) return fail(why);
+    const PrintColors colors = o.colorsFor(doc.color.format.mode);
+    PrintOptions page = colors == PrintColors::Separations ? plateOptions(o) : o;
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    constexpr bool kInks = false; // ces moteurs d'impression prennent du RVB
+#else
+    constexpr bool kInks = QT_VERSION >= QT_VERSION_CHECK(6, 8, 0);
+#endif
+    if (colors == PrintColors::Application) {
+        if (image.channels == 4 && !kInks) return fail(QObject::tr("Ce profil d'imprimante est en CMJN ; l'imprimante reçoit ici du RVB. Choisissez le profil RVB de l'imprimante, ou imprimez dans un fichier PDF."));
+        // Qt envoie le Fond tel quel : sa couleur est convertie comme l'image
+        if (page.background != QColor(Qt::white)) {
+            const img::PdfColor c = pageColor(page.background, image, o, true);
+            const auto f = [&c](size_t i) { return static_cast<float>(c[i]); };
+            page.background = c.size() == 4 ? QColor::fromCmykF(f(0), f(1), f(2), f(3)) : c.size() == 1 ? QColor::fromRgbF(f(0), f(0), f(0)) : QColor::fromRgbF(f(0), f(1), f(2));
         }
-        printer.setOutputFormat(QPrinter::PdfFormat);
-        printer.setOutputFileName(pdfPath);
-    } else if (!o.printer.isEmpty()) {
-        printer.setPrinterName(o.printer);
+    } else if (colors == PrintColors::Printer ? image.profile != nullptr || image.channels == 4 : image.channels == 4 && !kInks) {
+        // Qt n'envoie pas de profil : un pilote prend le RVB pour du sRVB
+        const auto t = img::ColorTransform::make(img::paperSource(doc.color), img::IccProfile::builtin("srgb"));
+        if (t) image = img::paperImage(doc, area, t);
     }
     printer.setDocName(session->title());
     printer.setCopyCount(o.copies);
@@ -217,12 +487,36 @@ bool printDocument(QWidget* parent, Session* session, const PrintOptions& o, QSt
     printer.setPageLayout(QPageLayout(pageSize(o.paper), o.orientation, QMarginsF()));
     QPainter p;
     if (!p.begin(&printer)) return fail(QObject::tr("L'imprimante « %1 » n'est pas disponible.").arg(o.printer));
+    p.setRenderHint(QPainter::LosslessImageRendering); // sinon Qt envoie l'image en JPEG et change ses valeurs
     // Coordonnées en points : la feuille entière, origine en haut à gauche
     const QRectF full = printer.paperRect(QPrinter::DevicePixel);
     p.scale(full.width() / paper.width(), full.height() / paper.height());
-    paintPrintPage(p, paper, image, *layout, o, labelOf(session), descriptionOf(session));
+    const size_t sheets = colors == PrintColors::Separations ? 4 : 1;
+    for (size_t k = 0; k < sheets; ++k) {
+        if (k > 0 && !printer.newPage()) return fail(QObject::tr("L'imprimante « %1 » n'est pas disponible.").arg(o.printer));
+        paintPrintPage(p, paper, deviceImage(sheets == 4 ? plateOf(image, k) : image), *layout, page, labelOf(session), descriptionOf(session));
+    }
     p.end();
     return true;
+}
+
+bool printDocument(QWidget* parent, Session* session, const PrintOptions& o, QString pdfPath, QString* error)
+{
+    if (o.printer == QLatin1String(kPdfPrinter)) {
+        if (pdfPath.isEmpty()) {
+            const QString dir = session->path().isEmpty() ? QDir::homePath() : QFileInfo(session->path()).path();
+            pdfPath = QFileDialog::getSaveFileName(parent, QObject::tr("Enregistrer au format PDF"),
+                                                   dir + QLatin1Char('/') + session->title() + QStringLiteral(".pdf"), QStringLiteral("PDF (*.pdf)"));
+            if (pdfPath.isEmpty()) return false;
+        }
+        QString why;
+        const bool ok = printToPdf(session, o, pdfPath, why);
+        if (!ok && error) *error = why;
+        return ok;
+    }
+    QPrinter printer(QPrinter::HighResolution);
+    if (!o.printer.isEmpty()) printer.setPrinterName(o.printer);
+    return printOnDevice(printer, session, o, error);
 }
 
 PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), session_(session)
@@ -243,11 +537,16 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     warning_->setObjectName(QStringLiteral("printWarning"));
     warning_->setWordWrap(true);
     left->addWidget(warning_);
-    for (const QString& t : {tr("Correspondance des couleurs"), tr("Couleurs non imprimables"), tr("Afficher le blanc du papier")}) {
-        auto* c = new QCheckBox(t);
-        c->setEnabled(false);
-        left->addWidget(c);
-    }
+    // Epreuve dans l'aperçu : quand Imagine gère les couleurs ; les deux autres cases complètent la première
+    const auto proofBox = [&](QCheckBox*& box, const QString& text, const char* name) {
+        box = new QCheckBox(text);
+        box->setObjectName(QLatin1String(name));
+        left->addWidget(box);
+    };
+    proofBox(match_, tr("Correspondance des couleurs"), "printMatch");
+    proofBox(gamut_, tr("Couleurs non imprimables"), "printGamut");
+    proofBox(paperWhite_, tr("Afficher le blanc du papier"), "printPaperWhite");
+    match_->setChecked(true);
     main->addLayout(left, 1);
 
     auto* scroll = new QScrollArea;
@@ -292,25 +591,42 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     right->addWidget(setup);
 
     auto* color = new QGroupBox(tr("Gestion des couleurs"));
-    auto* colorForm = new QFormLayout(color);
+    colorForm_ = new QFormLayout(color);
+    const img::ColorMode mode = session->doc().color.format.mode;
+    colorNote_ = new QLabel;
+    colorNote_->setObjectName(QStringLiteral("printColorNote"));
+    colorNote_->setWordWrap(true);
+    colorForm_->addRow(colorNote_);
+    const img::IccProfilePtr own = img::embeddedProfile(session->doc().color);
+    documentProfile_ = new QLabel(own ? QString::fromStdString(own->description()) : tr("%1 sans profil").arg(colorui::modeName(mode)));
+    documentProfile_->setObjectName(QStringLiteral("printDocumentProfile"));
+    colorForm_->addRow(tr("Profil du document :"), documentProfile_);
     handling_ = new QComboBox;
-    handling_->addItems({tr("L'imprimante gère les couleurs"), tr("Photoshop gère les couleurs"), tr("Séparations"), tr("Pas de gestion des couleurs")});
-    if (auto* model = qobject_cast<QStandardItemModel*>(handling_->model()))
-        for (int i : {1, 2}) model->item(i)->setEnabled(false);
-    colorForm->addRow(tr("Gestion des couleurs :"), handling_);
-    auto* profile = new QComboBox;
-    profile->addItem(tr("Profil de travail : sRVB IEC61966-2.1"));
-    profile->setEnabled(false);
-    colorForm->addRow(tr("Profil de l'imprimante :"), profile);
-    auto* intent = new QComboBox;
-    intent->addItems({tr("Perception"), tr("Saturation"), tr("Colorimétrie relative"), tr("Colorimétrie absolue")});
-    intent->setCurrentIndex(2);
-    intent->setEnabled(false);
-    colorForm->addRow(tr("Mode de rendu :"), intent);
-    auto* bpc = new QCheckBox(tr("Compensation du point noir"));
-    bpc->setChecked(true);
-    bpc->setEnabled(false);
-    colorForm->addRow(bpc);
+    handling_->setObjectName(QStringLiteral("printColors"));
+    handling_->addItems({tr("L'imprimante gère les couleurs"), tr("Imagine gère les couleurs"), tr("Séparations"), tr("Pas de gestion des couleurs")});
+    if (auto* model = qobject_cast<QStandardItemModel*>(handling_->model())) model->item(static_cast<int>(PrintColors::Separations))->setEnabled(mode == img::ColorMode::Cmyk);
+    handling_->setCurrentIndex(static_cast<int>(o.colorsFor(mode)));
+    colorForm_->addRow(tr("Gestion des couleurs :"), handling_);
+    // Les profils intégrés de PhotoCraft, puis les profils de sortie installés ; un profil retenu qui manque reste dans la liste
+    profile_ = new QComboBox;
+    profile_->setObjectName(QStringLiteral("printProfile"));
+    const std::vector<std::string> builtins{"coated-cmyk", "srgb", "adobe-rgb-compat", "display-p3", "gray-gamma-2.2"};
+    colorui::addProfiles(profile_, builtins, [](const colorui::InstalledProfile& p) { return p.output; });
+    if (profile_->findData(o.profile) < 0) profile_->addItem(QFileInfo(o.profile).completeBaseName(), o.profile);
+    if (profile_->count() > static_cast<int>(builtins.size())) profile_->insertSeparator(static_cast<int>(builtins.size()));
+    profile_->setCurrentIndex(profile_->findData(o.profile));
+    profile_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    profile_->setMinimumContentsLength(28);
+    colorForm_->addRow(tr("Profil de l'imprimante :"), profile_);
+    intent_ = new QComboBox;
+    intent_->setObjectName(QStringLiteral("printIntent"));
+    intent_->addItems({tr("Perception"), tr("Saturation"), tr("Colorimétrie relative"), tr("Colorimétrie absolue")});
+    intent_->setCurrentIndex(static_cast<int>(std::ranges::find(kIntents, o.intent) - std::begin(kIntents)));
+    colorForm_->addRow(tr("Mode de rendu :"), intent_);
+    blackPoint_ = new QCheckBox(tr("Compensation du point noir"));
+    blackPoint_->setObjectName(QStringLiteral("printBlackPoint"));
+    blackPointKept_ = o.blackPoint;
+    colorForm_->addRow(blackPoint_);
     right->addWidget(color);
 
     auto* pos = new QGroupBox(tr("Position et taille"));
@@ -483,9 +799,9 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
         const auto fits = [this](double widthMm) {
             bleed_ = widthMm / 10 * kCm;
             const PrintOptions o = options();
-            const QImage image = printImage(session_, o.selectionOnly);
+            const img::Rect area = printedRect(session_, o.selectionOnly);
             const QSizeF paper = paperPoints(o);
-            return img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
+            return img::printLayout(area.w, area.h, session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
         };
         if (!fits(mm)) {
             // Refusé : l'alerte nomme la plus grande largeur acceptée, à deux décimales (PhotoCraft) ; le fond perdu reste
@@ -515,7 +831,37 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     connect(paper_, &QComboBox::currentIndexChanged, this, &PrintDialog::updatePreview);
     connect(printer_, &QComboBox::currentIndexChanged, this, &PrintDialog::updatePreview);
     connect(portrait_, &QRadioButton::toggled, this, &PrintDialog::updatePreview);
+    connect(handling_, &QComboBox::currentIndexChanged, this, &PrintDialog::colorsChanged);
+    for (QComboBox* c : {profile_, intent_}) connect(c, &QComboBox::currentIndexChanged, this, &PrintDialog::updatePreview);
+    for (QCheckBox* c : {gamut_, paperWhite_}) connect(c, &QCheckBox::toggled, this, &PrintDialog::updatePreview);
+    connect(match_, &QCheckBox::toggled, this, &PrintDialog::colorsChanged);
+    connect(blackPoint_, &QCheckBox::toggled, this, [this](bool on) {
+        if (blackPoint_->isEnabled()) blackPointKept_ = on;
+        updatePreview();
+    });
+    colorsChanged();
     positionChanged();
+}
+
+// Les réglages du profil ne servent que si Imagine gère les couleurs ; sans gestion des couleurs, ils disparaissent (PhotoCraft)
+void PrintDialog::colorsChanged()
+{
+    const auto colors = static_cast<PrintColors>(handling_->currentIndex());
+    const bool managed = colors == PrintColors::Application, shown = colors != PrintColors::None;
+    colorNote_->setText(colors == PrintColors::Printer ? tr("Pensez à activer la gestion des couleurs de l'imprimante dans la boîte de dialogue des paramètres d'impression.")
+                                                       : tr("Pensez à désactiver la gestion des couleurs de l'imprimante dans la boîte de dialogue des paramètres d'impression."));
+    for (QWidget* row : std::initializer_list<QWidget*>{colorNote_, documentProfile_, profile_, intent_, blackPoint_}) colorForm_->setRowVisible(row, shown);
+    profile_->setEnabled(managed);
+    intent_->setEnabled(managed);
+    {
+        const QSignalBlocker quiet(blackPoint_);
+        blackPoint_->setEnabled(managed);
+        blackPoint_->setChecked(managed && blackPointKept_); // décochée sans changer le choix gardé
+    }
+    match_->setEnabled(managed);
+    gamut_->setEnabled(managed && match_->isChecked());
+    paperWhite_->setEnabled(managed && match_->isChecked());
+    updatePreview();
 }
 
 PrintOptions PrintDialog::options() const
@@ -533,6 +879,10 @@ PrintOptions PrintDialog::options() const
     o.settings.marks = {cornerCrop_->isChecked(), centerCrop_->isChecked(), registration_->isChecked(), bleed_};
     o.settings.border = border_;
     o.background = background_;
+    o.colors = static_cast<PrintColors>(handling_->currentIndex());
+    o.profile = profile_->currentData().toString();
+    o.intent = kIntents[static_cast<size_t>(std::clamp(intent_->currentIndex(), 0, 3))];
+    o.blackPoint = blackPointKept_;
     o.labels = labels_->isChecked();
     o.description = description_->isChecked() && description_->isEnabled();
     o.emulsionDown = emulsion_->isChecked();
@@ -552,9 +902,9 @@ void PrintDialog::positionChanged()
 void PrintDialog::scaleEdited(int which)
 {
     if (syncing_) return;
-    const QImage image = printImage(session_, selection_->isChecked());
+    const img::Rect area = printedRect(session_, selection_->isChecked());
     const double res = std::max(session_->doc().resolution, 1.0);
-    const double wcm = image.width() / res * 2.54, hcm = image.height() / res * 2.54;
+    const double wcm = area.w / res * 2.54, hcm = area.h / res * 2.54;
     syncing_ = true;
     if (which == 1) scale_->setValue(height_->value() / hcm * 100);
     else if (which == 2) scale_->setValue(width_->value() / wcm * 100);
@@ -562,12 +912,48 @@ void PrintDialog::scaleEdited(int which)
     updatePreview();
 }
 
+// L'aperçu montre l'image en couleurs de l'écran, ou l'épreuve de l'imprimante quand Imagine gère les couleurs
+QImage PrintDialog::shownImage(const PrintOptions& o, QColor& paper) const
+{
+    QImage& kept = reduced_[o.selectionOnly ? 1 : 0]; // la boîte est modale : le document ne change pas sous elle
+    if (kept.isNull()) {
+        const img::Rect r = printedRect(session_, o.selectionOnly);
+        QImage whole = session_->render().copy(r.x, r.y, r.w, r.h);
+        constexpr int kSide = 1024;
+        if (std::max(r.w, r.h) > kSide) whole = whole.scaled(kSide, kSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        kept = QImage(whole.size(), QImage::Format_RGBA8888_Premultiplied);
+        kept.fill(Qt::white);
+        QPainter(&kept).drawImage(0, 0, whole);
+    }
+    img::ViewColor view;
+    if (o.colorsFor(session_->doc().color.format.mode) == PrintColors::Application && match_->isChecked()) {
+        view.proof = true;
+        view.setup.kind = img::ProofKind::Custom;
+        view.setup.profile = o.profile.toStdString();
+        view.setup.intent = o.intent;
+        view.setup.blackPoint = o.blackPoint;
+        view.setup.paper = paperWhite_->isChecked();
+        view.gamutWarning = gamut_->isChecked();
+    }
+    QImage image = kept;
+    if (const img::DisplayFilter f = img::displayFilter(session_->doc().color, view)) f(image.bits(), image.width(), image.height(), image.bytesPerLine());
+    if (view.setup.paper && paper == QColor(Qt::white)) { // le blanc du papier, sur toute la feuille
+        img::ViewColor sheet = view;
+        sheet.gamutWarning = false;
+        QImage one(1, 1, QImage::Format_RGBA8888_Premultiplied);
+        one.fill(Qt::white);
+        if (const img::DisplayFilter f = img::displayFilter(session_->doc().color, sheet)) f(one.bits(), 1, 1, one.bytesPerLine());
+        paper = one.pixelColor(0, 0);
+    }
+    return image;
+}
+
 QImage PrintDialog::pagePreview() const
 {
-    const PrintOptions o = options();
-    const QImage image = printImage(session_, o.selectionOnly);
+    PrintOptions o = options();
+    const img::Rect area = printedRect(session_, o.selectionOnly);
     const QSizeF paper = paperPoints(o);
-    const auto layout = img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
+    const auto layout = img::printLayout(area.w, area.h, session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
     const double k = std::min(300 / paper.width(), 380 / paper.height());
     QImage page(QSize(int(paper.width() * k), int(paper.height() * k)), QImage::Format_ARGB32_Premultiplied);
     page.fill(Qt::white);
@@ -575,6 +961,7 @@ QImage PrintDialog::pagePreview() const
         QPainter p(&page);
         p.setRenderHint(QPainter::Antialiasing);
         p.scale(k, k);
+        const QImage image = shownImage(o, o.background);
         paintPrintPage(p, paper, image, *layout, o, labelOf(session_), descriptionOf(session_));
     }
     return page;
@@ -583,9 +970,9 @@ QImage PrintDialog::pagePreview() const
 void PrintDialog::updatePreview()
 {
     const PrintOptions o = options();
-    const QImage image = printImage(session_, o.selectionOnly);
+    const img::Rect area = printedRect(session_, o.selectionOnly);
     const QSizeF paper = paperPoints(o);
-    const auto layout = img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
+    const auto layout = img::printLayout(area.w, area.h, session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
     scale_->setEnabled(!fit_->isChecked());
     height_->setEnabled(!fit_->isChecked());
     width_->setEnabled(!fit_->isChecked());
