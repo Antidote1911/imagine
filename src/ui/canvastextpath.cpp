@@ -166,7 +166,30 @@ bool CanvasWidget::textPathPress(QPointF pos, Qt::KeyboardModifiers mods)
     d.side = textPathAcross(d.marks, d.previous, pos) >= 0;
     textPathDrag_ = std::move(d);
     drag_ = Drag::TextPath;
-    textPathHeld_ = {textPathDrag_->marks.layer, *grab};
+    textPathHeld_ = {session_->doc().layer(textPathDrag_->marks.layer).uid, *grab};
+    return true;
+}
+
+// Les repères montrés, si l'un d'eux est pris sur leur calque, où qu'il soit à présent dans la pile
+std::optional<CanvasWidget::TextPathMarks> CanvasWidget::heldTextPath() const
+{
+    if (!textPathHeld_) return std::nullopt;
+    auto k = textPathMarks();
+    if (!k || k->locked || session_->doc().layer(k->layer).uid != textPathHeld_->first) return std::nullopt;
+    return k;
+}
+
+// Un repère pris : Tab passe au suivant (début, fin, texte), Maj + Tab au précédent, Échap le lâche et rend Tab aux panneaux.
+// Rien de pris, la touche garde son rôle
+bool CanvasWidget::textPathStep(const QKeyEvent* e, bool apply)
+{
+    const bool back = e->key() == Qt::Key_Backtab || (e->key() == Qt::Key_Tab && (e->modifiers() & Qt::ShiftModifier));
+    if (e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) return false;
+    if ((!back && e->key() != Qt::Key_Tab && e->key() != Qt::Key_Escape) || drag_ != Drag::None || !heldTextPath()) return false;
+    if (!apply) return true;
+    if (e->key() == Qt::Key_Escape) textPathHeld_.reset();
+    else textPathHeld_->second = static_cast<img::TextPathGrab>((static_cast<int>(textPathHeld_->second) + (back ? 2 : 1)) % 3);
+    update();
     return true;
 }
 
@@ -175,8 +198,8 @@ bool CanvasWidget::textPathPress(QPointF pos, Qt::KeyboardModifiers mods)
 bool CanvasWidget::textPathNudge(const QKeyEvent* e, bool apply)
 {
     if (!textPathHeld_ || drag_ != Drag::None || !componentArrow(e)) return false;
-    const auto k = textPathMarks();
-    if (!k || k->locked || k->layer != textPathHeld_->first) return false;
+    const auto k = heldTextPath();
+    if (!k) return false;
     if (!apply) return true;
     const img::TextPathGrab grab = textPathHeld_->second;
     const double along = QPointF::dotProduct(arrowDelta(e), textPathPoint(*k, grab == img::TextPathGrab::End ? k->range.end : k->range.start, k->range.flip).second);
@@ -280,6 +303,17 @@ void CanvasWidget::paintTextPath(QPainter& p)
         if (pathHidesText(*layoutText(*t))) {
             p.drawLine(b - QPointF(2.5, 0), b + QPointF(2.5, 0));
             p.drawLine(b - QPointF(0, 2.5), b + QPointF(0, 2.5));
+        }
+        // Le repère que les flèches déplacent est cerclé ; le texte, les deux
+        if (heldTextPath()) {
+            p.setBrush(Qt::NoBrush);
+            for (const auto& [at, mine] : {std::pair(a, img::TextPathGrab::Start), std::pair(b, img::TextPathGrab::End)}) {
+                if (textPathHeld_->second != mine && textPathHeld_->second != img::TextPathGrab::Body) continue;
+                p.setPen(QPen(QColor(255, 255, 255, 220), 3.5));
+                p.drawEllipse(at, 7, 7);
+                p.setPen(QPen(theme::pathColor(tools_->pathColor), 1.5));
+                p.drawEllipse(at, 7, 7);
+            }
         }
     }
     p.restore();

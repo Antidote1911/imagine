@@ -8092,7 +8092,7 @@ bool CanvasWidget::event(QEvent* e)
     }
     if (e->type() == QEvent::ShortcutOverride && ToolState::pathTool(tools_->tool)) {
         const int key = static_cast<QKeyEvent*>(e)->key();
-        if (textPathNudge(static_cast<QKeyEvent*>(e), false) ||
+        if (textPathNudge(static_cast<QKeyEvent*>(e), false) || textPathStep(static_cast<QKeyEvent*>(e), false) ||
             ((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
              componentArrow(static_cast<QKeyEvent*>(e))) ||
             ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(session_->toolPath()))) ||
@@ -8102,6 +8102,8 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
+    // Avant Qt, pour qui Tab change de champ
+    if (e->type() == QEvent::KeyPress && textPathStep(static_cast<QKeyEvent*>(e), true)) return true;
     if (e->type() == QEvent::ShortcutOverride && tools_->tool == Tool::Gradient) {
         // Dégradé dynamique : Échap pendant un tracé, ← → Suppr et Retour arrière sur la ligne du calque Dégradé
         const auto* k = static_cast<QKeyEvent*>(e);

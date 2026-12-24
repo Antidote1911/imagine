@@ -21470,6 +21470,46 @@ private slots:
         QTest::mouseClick(c, Qt::LeftButton, {}, at(letters.x(), letters.y())); // le texte : les deux repères
         QTest::keyClick(c, Qt::Key_Right);
         QVERIFY2(std::abs(place().start - was.start + 1) < 1e-6 && std::abs(place().end - was.end + 1) < 1e-6, qPrintable(QStringLiteral("%1 %2 / %3 %4").arg(was.start).arg(was.end).arg(place().start).arg(place().end)));
+        // Le texte est pris : Tab passe au début, à la fin, puis revient au texte ; Maj + Tab à l'envers. Les panneaux restent
+        const auto steps = [&](double start, double end) {
+            const img::TextPathRange before = place();
+            QTest::keyClick(c, Qt::Key_Left);
+            const img::TextPathRange after = place();
+            return std::abs(after.start - before.start - start) < 1e-6 && std::abs(after.end - before.end - end) < 1e-6;
+        };
+        QTest::keyClick(c, Qt::Key_Tab);
+        QVERIFY(steps(1, 0));
+        QTest::keyClick(c, Qt::Key_Tab);
+        QVERIFY(steps(0, 1));
+        QTest::keyClick(c, Qt::Key_Tab);
+        QVERIFY(steps(1, 1));
+        QTest::keyClick(c, Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(steps(0, 1));
+        QCOMPARE(w.panelsHidden(), 0);
+        // Le calque change de rang : son repère reste pris
+        const uint64_t uid = d.layer(layer).uid;
+        s->moveLayerToFront();
+        const int moved = d.active();
+        QVERIFY(moved != layer && d.layer(moved).uid == uid);
+        const double end = img::textPathRange(*d.layer(moved).text)->end;
+        QTest::keyClick(c, Qt::Key_Left);
+        QVERIFY(std::abs(img::textPathRange(*d.layer(moved).text)->end - end - 1) < 1e-6);
+        s->undo();
+        s->undo();
+        s->setActiveLayer(layer);
+        s->setActivePath(-1);
+        QCOMPARE(d.layer(layer).uid, uid);
+        // Échap le lâche : Tab revient aux panneaux
+        QTest::keyClick(c, Qt::Key_Escape);
+        states = s->history().count();
+        QTest::keyClick(c, Qt::Key_Left);
+        QCOMPARE(s->history().count(), states);
+        QTest::keyClick(c, Qt::Key_Tab);
+        QCOMPARE(w.panelsHidden(), 1);
+        QTest::keyClick(c, Qt::Key_Tab);
+        QCOMPARE(w.panelsHidden(), 0);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(450 - place().start, 100));
+        QVERIFY(steps(1, 0));
         // Verrouillé, ou avec un autre outil, plus rien
         states = s->history().count();
         was = place();

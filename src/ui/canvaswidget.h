@@ -697,10 +697,12 @@ private:
         QPointF press;
     };
     std::optional<TextPathDrag> textPathDrag_;
-    std::optional<std::pair<int, img::TextPathGrab>> textPathHeld_; // calque et repère pris en dernier : les flèches le déplacent
+    std::optional<std::pair<uint64_t, img::TextPathGrab>> textPathHeld_; // calque (uid) et repère pris en dernier : les flèches le déplacent, Tab passe au suivant
     static QPoint arrowDelta(const QKeyEvent* e); // une flèche : 1, ou 10 avec Maj
     static bool componentArrow(const QKeyEvent* e);
+    std::optional<TextPathMarks> heldTextPath() const;
     bool textPathNudge(const QKeyEvent* e, bool apply);
+    bool textPathStep(const QKeyEvent* e, bool apply); // Tab, Maj + Tab, Échap
     bool textPathPress(QPointF pos, Qt::KeyboardModifiers mods);
     void textPathMove(QPointF pos);
     void textPathRelease();
