@@ -59,8 +59,9 @@ int cropGuideOrientations(CropGuide guide);
 std::vector<std::vector<PointD>> cropGuideLines(CropGuide guide, int orientation, double w, double h, double gridStep = 48);
 
 // Le document devient le cadre : tourné d'abord s'il est incliné, puis coupé ; la sélection disparaît. contentAware remplit
-// ce que l'image ne couvrait pas, sur l'arrière-plan et sur le calque de pixels actif. Ailleurs, ce qui s'ajoute est
-// transparent (l'appelant y pose la couleur d'arrière-plan).
+// ce que l'image ne couvrait pas : sur le calque de pixels actif seul, de ses propres pixels, s'il se voit tel quel au-dessus
+// de l'arrière-plan ; sinon sur l'arrière-plan et sur lui. Ailleurs, ce qui s'ajoute est transparent (l'appelant y pose la
+// couleur d'arrière-plan).
 struct CropResult {
     Affine map;          // de l'ancien document au nouveau
     bool filled = false; // le remplissage d'après le contenu a eu quelque chose à remplir

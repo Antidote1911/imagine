@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <numbers>
 
 namespace img {
@@ -259,20 +260,48 @@ std::vector<std::vector<PointD>> cropGuideLines(CropGuide guide, int orientation
 namespace {
 bool pixelLayer(const Layer& l) { return !l.group && !l.text && !l.shape && !l.smart && !l.adjustment && !l.filterLayer && !l.fill; }
 
-// Calques que le remplissage d'après le contenu complète : l'arrière-plan et, si les pixels rognés partent, le calque de
-// pixels actif visible et sans verrou ; sans arrière-plan, le calque actif.
-std::vector<int> fillTargets(const Document& doc, bool deletePixels)
+// Calques que le remplissage d'après le contenu complète, -1 sans objet
+struct FillTargets {
+    int base = -1;      // l'arrière-plan ; sans lui, le calque de pixels actif
+    int own = -1;       // au-dessus de l'arrière-plan, si les pixels rognés partent : le calque de pixels actif, visible et sans verrou
+    bool plain = false; // il se voit tel quel : lui seul est rempli, de ses propres pixels (PhotoCraft #28485)
+};
+
+// Rien, ni sur le calque ni sur ses groupes, ne change la façon dont ses pixels se voient
+bool plainLook(const Document& doc, int index)
 {
-    std::vector<int> out;
+    for (int i = index; i >= 0; i = doc.parentOf(i)) {
+        const Layer& l = doc.layer(i);
+        if (l.opacity != 255 || l.fillOpacity != 255 || l.mask || l.vmask || l.clipped || (l.style && l.style->enabled && std::ranges::any_of(l.style->items, &Effect::enabled)) || l.frame || l.artboard || !l.advanced.isDefault() ||
+            (l.blend != BlendMode::Normal && !(l.group && l.blend == BlendMode::PassThrough)))
+            return false;
+    }
+    return true;
+}
+
+FillTargets fillTargets(const Document& doc, bool deletePixels)
+{
+    FillTargets out;
     const int active = doc.activeOrNone();
     const bool pixels = active >= 0 && pixelLayer(doc.layer(active));
     if (!doc.hasBackground()) {
-        if (pixels) out.push_back(active);
+        if (pixels) out.base = active;
         return out;
     }
-    out.push_back(0);
-    if (deletePixels && pixels && active != 0 && doc.shown(active) && !doc.layer(active).locks) out.push_back(active);
+    out.base = 0;
+    if (deletePixels && pixels && active != 0 && doc.shown(active) && !doc.layer(active).locks) out.own = active;
+    out.plain = out.own >= 0 && plainLook(doc, out.own);
     return out;
+}
+
+// Le plan a quelque chose de peint dans area
+bool paintedIn(const Plane& p, Rect area)
+{
+    area = area.intersected(contentBounds(p));
+    for (int y = area.y; y < area.bottom(); ++y)
+        for (int x = area.x; x < area.right(); ++x)
+            if (p.pixelAt(x, y).a > 0) return true;
+    return false;
 }
 } // namespace
 
@@ -282,7 +311,7 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
     Rect r = frame.rounded();
     const int w0 = doc.width(), h0 = doc.height();
     const bool turned = std::abs(normalizedAngle(frame.angle)) >= 1e-9;
-    const std::vector<int> targets = contentAware ? fillTargets(doc, deletePixels) : std::vector<int>{};
+    const FillTargets targets = contentAware ? fillTargets(doc, deletePixels) : FillTargets{};
     if (contentAware && !turned) {
         // Un autre calque a du contenu caché dans ce qui s'ajoute d'un seul côté : le recadrage reste simple (PhotoCraft #17689)
         std::vector<Rect> added;
@@ -290,14 +319,17 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
         if (r.y < 0) added.push_back({r.x, r.y, r.w, std::min(0, r.bottom()) - r.y});
         if (r.right() > w0) added.push_back({std::max(w0, r.x), r.y, r.right() - std::max(w0, r.x), r.h});
         if (r.bottom() > h0) added.push_back({r.x, std::max(h0, r.y), r.w, r.bottom() - std::max(h0, r.y)});
+        const bool alone = targets.plain && paintedIn(doc.layer(targets.own), r.intersected(doc.bounds())); // l'arrière-plan ne sera pas rempli
         for (int i = 0; i < doc.layerCount() && added.size() == 1; ++i)
-            if (!doc.layer(i).group && std::find(targets.begin(), targets.end(), i) == targets.end() &&
+            if (!doc.layer(i).group && i != targets.own && (alone || i != targets.base) &&
                 !contentBounds(doc.layer(i)).intersected(added[0]).empty())
                 contentAware = false;
     }
-    std::vector<Layer> held; // sous un cadre tourné, les pixels cachés hors du document comptent comme de l'image
-    if (contentAware && turned)
-        for (int i : targets) held.push_back(doc.layer(i));
+    std::optional<Layer> heldBase, heldOwn; // sous un cadre tourné, les pixels cachés hors du document comptent comme de l'image
+    if (contentAware && turned) {
+        if (targets.base >= 0) heldBase = doc.layer(targets.base);
+        if (targets.own >= 0) heldOwn = doc.layer(targets.own);
+    }
     if (turned) {
         const PointD c = turnedAbout({r.x + r.w / 2.0, r.y + r.h / 2.0}, {w0 / 2.0, h0 / 2.0}, -frame.angle);
         rotateDocument(doc, -frame.angle, Resample::Bicubic);
@@ -309,19 +341,20 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
     out.map = Affine::translation(-r.x, -r.y) * out.map;
     cropDocument(doc, r, deletePixels);
     doc.setSelection({});
-    if (!contentAware || targets.empty()) return out;
+    if (!contentAware || targets.base < 0) return out;
 
     // Pixels que l'image ne couvrait pas, et les morceaux (8 voisins) qu'ils forment
     const Affine back = out.map.inverted();
     const double margin = 0.5 * (std::abs(back.a) + std::abs(back.c)) + (turned ? 1 : 0);
     const size_t n = static_cast<size_t>(r.w) * r.h;
-    for (size_t t = 0; t < targets.size(); ++t) {
-        Layer& layer = doc.layer(targets[t]);
-        const bool own = t > 0; // le calque actif ne prend que ses propres pixels
+    // own : le calque actif ne prend que ses propres pixels. Faux quand il n'en a aucun à prendre
+    const auto fill = [&](int index, bool own) {
+        Layer& layer = doc.layer(index);
+        const std::optional<Layer>& held = own ? heldOwn : heldBase;
         const auto holds = [&](double x, double y) {
-            if (held.empty()) return false;
+            if (!held) return false;
             for (const auto& [dx, dy] : {std::pair{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}})
-                if (held[t].pixelAt(static_cast<int>(std::floor(x)) + dx, static_cast<int>(std::floor(y)) + dy).a <= 127) return false;
+                if (held->pixelAt(static_cast<int>(std::floor(x)) + dx, static_cast<int>(std::floor(y)) + dy).a <= 127) return false;
             return true;
         };
         std::vector<uint8_t> state(n, 0); // 0 couvert, 255 à remplir, 1 déjà rangé dans un morceau
@@ -338,7 +371,8 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
                     any = true;
                 }
             }
-        if (!any || !covered || (own && donors.empty())) continue;
+        if (!any) return true;
+        if (!covered || (own && donors.empty())) return false;
         std::vector<uint8_t> bytes = state;
         for (size_t i = 0; i < n && own; ++i)
             if (layer.pixelAt(static_cast<int>(i % r.w), static_cast<int>(i / r.w)).a == 0) bytes[i] = 255;
@@ -361,7 +395,11 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
             }
             out.filled |= !contentAwareFill(layer, Mask::fromBytes(r.w, r.h, bytes.data(), r.w), doc.bounds(), BlendMode::Normal, 1, false, true, donors, &unusable).empty();
         }
-    }
+        return true;
+    };
+    if (targets.plain && fill(targets.own, true)) return out; // l'arrière-plan prend sa couleur
+    fill(targets.base, false);
+    if (targets.own >= 0 && !targets.plain) fill(targets.own, true);
     return out;
 }
 

@@ -32933,8 +32933,33 @@ void testCropFrame()
     const auto near = [](Rgba8 c, int r, int g, int b) { return std::abs(c.r - r) < 16 && std::abs(c.g - g) < 16 && std::abs(c.b - b) < 16 && c.a > 240; };
     Document d = scene(2);
     CHECK(cropToFrame(d, {0, 0, 112, 60}, true, true).filled && d.width() == 112);
-    CHECK(near(d.layer(0).pixelAt(106, 30), 255, 255, 255) && near(d.layer(2).pixelAt(106, 30), 0, 0, 255) && d.layer(1).pixelAt(106, 30).a == 0);
+    // Vu tel quel, le calque actif est seul rempli : l'arrière-plan prend sa couleur (PhotoCraft #28485)
+    CHECK(d.layer(0).pixelAt(106, 30).a == 0 && near(d.layer(2).pixelAt(106, 30), 0, 0, 255) && d.layer(1).pixelAt(106, 30).a == 0);
     CHECK(d.layer(2).pixelAt(74, 30).a == 0 && d.layer(2).pixelAt(75, 30).a == 255);
+    // Un réglage qui change ce qu'il montre, sur lui ou sur son groupe, et l'arrière-plan est rempli aussi
+    const std::function<void(Layer&)> looks[] = {[](Layer& l) { l.opacity = 128; }, [](Layer& l) { l.fillOpacity = 128; }, [](Layer& l) { l.blend = BlendMode::Multiply; },
+                                                 [](Layer& l) { l.mask.emplace(255); }, [](Layer& l) { l.clipped = true; }, [](Layer& l) { l.advanced.blendInterior = true; },
+                                                 [](Layer& l) {
+                                                     auto style = std::make_shared<LayerStyle>();
+                                                     style->items.emplace_back();
+                                                     l.style = style;
+                                                 }};
+    for (const auto& change : looks) {
+        d = scene(2);
+        change(d.layer(2));
+        CHECK(cropToFrame(d, {0, 0, 112, 60}, true, true).filled);
+        CHECK(near(d.layer(0).pixelAt(106, 30), 255, 255, 255) && near(d.layer(2).pixelAt(106, 30), 0, 0, 255));
+    }
+    for (const bool plain : {true, false}) {
+        d = scene(2);
+        const int g = d.groupLayers(2, 2, "Groupe");
+        d.layer(g).blend = plain ? BlendMode::PassThrough : BlendMode::Multiply;
+        d.setActive(2);
+        CHECK(cropToFrame(d, {0, 0, 112, 60}, true, true).filled && (d.layer(0).pixelAt(106, 30).a == 0) == plain);
+    }
+    // Rien de peint dans le cadre : l'arrière-plan est rempli à sa place
+    d = scene(2);
+    CHECK(cropToFrame(d, {-12, 0, 60, 60}, true, true).filled && near(d.layer(0).pixelAt(4, 30), 255, 255, 255) && d.layer(2).pixelAt(4, 30).a == 0);
     d = scene(1);
     CHECK(!cropToFrame(d, {10, 10, 90, 50}, true, true).filled && d.width() == 80 && d.height() == 40);
     // Tourné : les coins découverts prennent la couleur voisine ; sans remplissage ils restent transparents
