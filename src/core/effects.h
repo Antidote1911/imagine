@@ -137,8 +137,12 @@ struct EffectMaps {
 // strokesEnd : la forme vue par les contours s'arrête à ce rectangle (calque de remplissage : la zone de travail, PhotoCraft #16209)
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect area, Rect frame,
                                                     const uint8_t* shape = nullptr, std::optional<Rect> strokesEnd = std::nullopt);
-const std::vector<float>& effectShape(const EffectMaps& maps); // la forme donnée au calcul, sur sa zone
-std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r);
+std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r); // à passer à paintEffects
+// Les cartes de before après un changement de la forme : changed, les rectangles à relire, et values, ce qu'elle y vaut
+// maintenant. Rien n'est refait au-delà de la portée des effets. La zone peut changer avec le cadre du calque : hors d'elle, la
+// forme est vide. Rend before si rien ne change, et rien si tout est à recalculer
+std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const EffectMaps>& before, Rect area, Rect frame, const std::vector<Rect>& changed,
+                                                   const std::vector<std::vector<float>>& values);
 // vectorStroke : le contour d'un calque de forme (RVBA droit sur la zone des cartes), peint par-dessus les effets intérieurs
 // et sous l'effet Contour ; textGamma : le gamma où se fond un calque de texte (blend.h) ; quand le calque se fond d'abord dans ce qui est dessous, il prend le mode du calque (PhotoCraft
 // paint_vector_stroke, #21901)

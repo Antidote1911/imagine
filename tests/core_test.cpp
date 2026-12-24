@@ -13933,6 +13933,110 @@ static void testSharedEffectMaps()
             }
 }
 
+// Cartes des effets refaites autour des seuls pixels que change un trait : l'image du calcul entier, quand le trait grandit ou
+// rétrécit le calque, change ses bords francs en bords lissés, ou laisse autour de lui des valeurs trop faibles pour son cadre
+static void testEffectMapsUpdate()
+{
+    using namespace img;
+    const Rect canvas{0, 0, 1100, 700};
+    const auto shot = [&](const Document& d) {
+        std::vector<uint8_t> px(static_cast<size_t>(canvas.w) * canvas.h * 4);
+        d.composite(canvas, px.data(), canvas.w * 4);
+        return px;
+    };
+    struct Case {
+        const char* name;
+        FxKind kind;
+        std::function<void(Effect&)> set;
+    };
+    const auto bevel = [](BevelTechnique technique, BevelStyle style, float soften) {
+        return [=](Effect& e) { e.technique = technique, e.style = style, e.size = 14, e.soften = soften; };
+    };
+    const std::vector<Case> cases{
+        {"contour", FxKind::Stroke, [](Effect& e) { e.size = 10; }},
+        {"contour large", FxKind::Stroke, [](Effect& e) { e.size = 26; }},
+        {"contour intérieur", FxKind::Stroke, [](Effect& e) { e.size = 7, e.position = StrokePosition::Inside; }},
+        {"contour centré, forme éclatée", FxKind::Stroke, [](Effect& e) { e.size = 11, e.position = StrokePosition::Center, e.fill = FxFill::Gradient, e.shapeBurst = true; }},
+        {"biseau", FxKind::BevelEmboss, bevel(BevelTechnique::Smooth, BevelStyle::InnerBevel, 0)},
+        {"biseau externe au ciseau", FxKind::BevelEmboss, bevel(BevelTechnique::ChiselHard, BevelStyle::OuterBevel, 0)},
+        {"estampage", FxKind::BevelEmboss, bevel(BevelTechnique::ChiselSoft, BevelStyle::Emboss, 4)},
+        {"estampage du contour", FxKind::BevelEmboss, bevel(BevelTechnique::Smooth, BevelStyle::StrokeEmboss, 0)},
+        {"ombre grossie", FxKind::DropShadow, [](Effect& e) { e.size = 20, e.spread = 0.4f, e.distance = 12, e.noise = 0.2f; }},
+        {"ombre inversée", FxKind::DropShadow, [](Effect& e) { e.size = 9, e.contour = builtinContours()[1], e.contour.points = {{0.f, 1.f}, {1.f, 0.f}}; }}, // remplit la zone
+        {"lueur précise", FxKind::OuterGlow, [](Effect& e) { e.size = 16, e.precise = true; }},
+        {"lueur interne", FxKind::InnerGlow, [](Effect& e) { e.size = 16, e.precise = true; }},
+        {"satin", FxKind::Satin, [](Effect& e) { e.size = 12, e.distance = 15; }},
+    };
+    uint64_t unseen = uint64_t{1} << 42;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const Case& c : cases) {
+            Document d(canvas.w, canvas.h);
+            d.addLayer("fond");
+            d.activeLayer()->pixels.fillRect(canvas, {200, 180, 90, 255});
+            d.addLayer("objet");
+            d.activeLayer()->pixels.fillRect({230, 180, 520, 300}, {90, 120, 200, 255});
+            d.activeLayer()->x = -11;
+            d.activeLayer()->y = 7;
+            LayerStyle st;
+            Effect e = defaultEffect(c.kind);
+            c.set(e);
+            st.items.push_back(e);
+            if (e.kind == FxKind::BevelEmboss && e.style == BevelStyle::StrokeEmboss) {
+                Effect stroke = defaultEffect(FxKind::Stroke);
+                stroke.size = 8;
+                stroke.position = StrokePosition::Center;
+                st.items.push_back(stroke);
+            }
+            d.activeLayer()->style = std::make_shared<const LayerStyle>(st);
+            if (depth != SampleType::U8) convertDepth(d, depth, false, "f", "g");
+            const auto step = [&](const char* what) {
+                const auto now = shot(d);
+                Document o = d;
+                o.layer(1).uid = ++unseen; // rien de gardé pour lui
+                const bool same = now == shot(o);
+                if (!same) std::printf("%s, %d bits, %s\n", c.name, depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32, what);
+                CHECK(same);
+            };
+            const auto dab = [&](float x, float y, float size, float hardness, bool erase) {
+                BrushSettings b;
+                b.size = size;
+                b.hardness = hardness;
+                BrushStroke s(*d.activeLayer(), b, Rgba8{250, 60, 30, 255}, erase, d.bounds());
+                s.begin(x, y, 1);
+                s.finish();
+            };
+            step("premier rendu");
+            d.activeLayer()->pixels.fillRect({300, 170, 40, 60}, {20, 200, 30, 255});
+            step("bord franc, le calque grandit");
+            dab(700, 330, 70, 0.6f, false);
+            step("pinceau à cheval sur le bord droit");
+            dab(260, 185, 90, 0, false);
+            step("pinceau doux au coin");
+            dab(480, 250, 60, 0.2f, true);
+            step("gomme au milieu");
+            d.activeLayer()->pixels.fillRect({0, 0, 1100, 190}, {});
+            step("le calque rétrécit");
+            dab(620, 90, 50, 0, false);
+            step("pinceau loin du calque");
+        }
+
+    // Le calcul partiel lui-même : pris pour un petit changement, laissé pour un grand, et rien du tout sans changement
+    const Rect area{0, 0, 1000, 600};
+    LayerStyle st;
+    st.items.push_back(defaultEffect(FxKind::BevelEmboss));
+    std::vector<float> shape(static_cast<size_t>(area.w) * area.h);
+    for (int y = 100; y < 500; ++y) std::fill_n(shape.begin() + static_cast<std::ptrdiff_t>(y) * area.w + 100, 800, 1.f);
+    const auto maps = computeEffectMaps(st, {}, shape, area, {100, 100, 800, 400}, {});
+    const Rect spot{300, 80, 50, 50};
+    std::vector<float> values(static_cast<size_t>(spot.w) * spot.h);
+    for (int y = 0; y < spot.h; ++y) std::copy_n(shape.begin() + static_cast<std::ptrdiff_t>(spot.y + y) * area.w + spot.x, spot.w, values.begin() + static_cast<std::ptrdiff_t>(y) * spot.w);
+    CHECK(updateEffectMaps(maps, area, {100, 100, 800, 400}, {spot}, {values}) == maps);
+    std::fill(values.begin(), values.end(), 1.f);
+    const auto partial = updateEffectMaps(maps, area, {100, 80, 800, 420}, {spot}, {values});
+    CHECK(partial && partial != maps);
+    CHECK(!updateEffectMaps(maps, area, {100, 100, 800, 400}, {area}, {std::vector<float>(shape.size(), 0.5f)}));
+}
+
 // Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour
 // l'aperçu, et la membrane même quand ses passes s'arrêtent avant la dernière
 static void testSharedHealing()
@@ -37903,6 +38007,7 @@ int main()
     testSharedHealing();
     testStyleWhilePainting();
     testSharedEffectMaps();
+    testEffectMapsUpdate();
     testHeal();
     testInpaint();
     testRemoveStrokes();

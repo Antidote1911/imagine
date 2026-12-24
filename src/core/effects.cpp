@@ -3,6 +3,7 @@
 #include "parallel.h"
 #include "pixelsource.h"
 #include "strokeedges.h"
+#include "tilebuffer.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -43,6 +44,7 @@ template <class F> void eachRow(int w, int h, F fn)
 
 struct Map {
     int w = 0, h = 0;
+    int ox = 0, oy = 0; // son coin dans la zone des cartes, quand elle n'en couvre qu'une partie (edtNearest)
     std::vector<float> v;
     Map() = default;
     Map(int w_, int h_, float fill) : w(w_), h(h_), v(static_cast<size_t>(w_) * static_cast<size_t>(h_), fill) {}
@@ -50,6 +52,8 @@ struct Map {
     template <class F> Map mapped(F f) const
     {
         Map m(w, h, 0);
+        m.ox = ox;
+        m.oy = oy;
         eachRow(w, h, [&](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i) m.v[i] = f(v[i]);
         });
@@ -63,6 +67,8 @@ struct Map {
         dy = reach(dy);
         const float fx = std::floor(dx), fy = std::floor(dy), ax = dx - fx, ay = dy - fy;
         Map out(w, h, 0);
+        out.ox = ox;
+        out.oy = oy;
         const auto s = [&](long x, long y) { return x < 0 || y < 0 || x >= w || y >= h ? outside : v[static_cast<size_t>(y) * w + x]; };
         parallelRows(h, v.size(), [&](long y) {
             for (long x = 0; x < w; ++x) {
@@ -260,16 +266,18 @@ void sizeOneBlur(Map& m)
 
 // ---------------------------------------------------------------- distances (PhotoCraft distance.rs)
 
-// Transformée de distance au carré sur une ligne (Felzenszwalb et Huttenlocher), avec l'indice du plus proche
+// Transformée de distance au carré sur une ligne (Felzenszwalb et Huttenlocher), avec l'indice du plus proche. origin : la
+// place de la ligne dans une plus longue ; les positions arrondies sont alors les siennes, et le résultat aussi
 struct Dt1 {
     std::vector<float> f, out;
     std::vector<uint32_t> near;
-    explicit Dt1(int n) : f(static_cast<size_t>(n)), out(f.size()), near(f.size()), v(f.size()), z(f.size() + 1) {}
+    explicit Dt1(int n, int origin = 0) : f(static_cast<size_t>(n)), out(f.size()), near(f.size()), v(f.size()), z(f.size() + 1), o(origin) {}
     void run();
 
 private:
     std::vector<size_t> v;
     std::vector<float> z;
+    long o;
 };
 
 void Dt1::run()
@@ -282,7 +290,8 @@ void Dt1::run()
     for (size_t q = 1; q < n; ++q) {
         for (;;) {
             const size_t p = v[k];
-            const float s = ((f[q] + static_cast<float>(q * q)) - (f[p] + static_cast<float>(p * p))) / (2.f * q - 2.f * p);
+            const long at = static_cast<long>(q) + o, from = static_cast<long>(p) + o;
+            const float s = ((f[q] + static_cast<float>(at * at)) - (f[p] + static_cast<float>(from * from))) / (2.f * at - 2.f * from);
             if (s <= z[k] && k > 0) {
                 --k;
                 continue;
@@ -302,17 +311,17 @@ void Dt1::run()
     }
     k = 0;
     for (size_t q = 0; q < n; ++q) {
-        while (z[k + 1] < static_cast<float>(q)) ++k;
+        while (z[k + 1] < static_cast<float>(static_cast<long>(q) + o)) ++k;
         const size_t p = v[k];
-        const float d = static_cast<float>(q) - static_cast<float>(p);
+        const float d = static_cast<float>(static_cast<long>(q) + o) - static_cast<float>(static_cast<long>(p) + o);
         out[q] = d * d + f[p];
         near[q] = static_cast<uint32_t>(p);
     }
 }
 
 // Distance euclidienne exacte au plus proche pixel où in(i) est vrai, et l'indice de ce pixel. Les colonnes, puis les lignes,
-// réparties sur les cœurs : chacune se calcule à part
-template <class In> std::pair<std::vector<float>, std::vector<uint32_t>> edtNearest(In in, int w, int h)
+// réparties sur les cœurs : chacune se calcule à part. ox, oy : voir Map
+template <class In> std::pair<std::vector<float>, std::vector<uint32_t>> edtNearest(In in, int w, int h, int ox, int oy)
 {
     const auto cols = static_cast<size_t>(w), total = cols * static_cast<size_t>(h);
     constexpr float INF = 1e20f;
@@ -323,7 +332,7 @@ template <class In> std::pair<std::vector<float>, std::vector<uint32_t>> edtNear
     constexpr int kCols = 16;
     parallelFor((cols + kCols - 1) / kCols, [&](size_t chunk) {
         const int from = static_cast<int>(chunk) * kCols, n = std::min(kCols, w - from);
-        std::vector<Dt1> lines(static_cast<size_t>(n), Dt1(h));
+        std::vector<Dt1> lines(static_cast<size_t>(n), Dt1(h, oy));
         for (int y = 0; y < h; ++y)
             for (int c = 0; c < n; ++c) lines[static_cast<size_t>(c)].f[static_cast<size_t>(y)] = in(static_cast<size_t>(y) * cols + static_cast<size_t>(from + c)) ? 0.f : INF;
         for (Dt1& l : lines) l.run();
@@ -336,7 +345,7 @@ template <class In> std::pair<std::vector<float>, std::vector<uint32_t>> edtNear
     });
     constexpr int kRows = 16;
     parallelFor(static_cast<size_t>((h + kRows - 1) / kRows), [&](size_t chunk) {
-        Dt1 line(w);
+        Dt1 line(w, ox);
         std::vector<uint32_t> rows(cols);
         for (int y = static_cast<int>(chunk) * kRows; y < std::min((static_cast<int>(chunk) + 1) * kRows, h); ++y) {
             float* const row = &g[static_cast<size_t>(y) * cols];
@@ -513,7 +522,7 @@ std::vector<float> distOutside(const Map& s, Metric m, std::vector<uint32_t>* ne
         });
         return d;
     }
-    auto [d, near] = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h);
+    auto [d, near] = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h, s.ox, s.oy);
     eachRow(s.w, s.h, [&, &d = d, &near = near](size_t from, size_t to) {
         for (size_t i = from; i < to; ++i) d[i] = inside(s.v[i]) ? -0.5f : d[i] - 0.5f + (1 - std::min(s.v[near[i]], 1.f));
     });
@@ -524,7 +533,7 @@ std::vector<float> distOutside(const Map& s, Metric m, std::vector<uint32_t>* ne
 // Distance du centre de chaque pixel de la forme à son bord ; -0,5 dehors
 std::vector<float> distInside(const Map& s)
 {
-    std::vector<float> d = edtNearest([&](size_t i) { return !inside(s.v[i]); }, s.w, s.h).first;
+    std::vector<float> d = edtNearest([&](size_t i) { return !inside(s.v[i]); }, s.w, s.h, s.ox, s.oy).first;
     eachRow(s.w, s.h, [&](size_t from, size_t to) {
         for (size_t i = from; i < to; ++i) d[i] = !inside(s.v[i]) ? -0.5f : d[i] - 0.5f;
     });
@@ -562,7 +571,7 @@ std::vector<float> strokeOutsideDistance(const Map& s, const StrokeEdges& edges,
     // larges (mires de 1 à 70 px). Sur une courbe lissée le pied de la normale
     // doit être recherché autour du vrai pixel le plus proche.
     auto d = distOutside(s, Metric::Chamfer, !exact && edges.hasSharp() ? &nearest : nullptr);
-    if (exact && edges.hasSharp()) nearest = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h).second;
+    if (exact && edges.hasSharp()) nearest = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h, s.ox, s.oy).second;
     edges.refine(exact ? StrokeEdges::Field::OutsideExact : StrokeEdges::Field::Outside, width, nearest, d);
     return d;
 }
@@ -1412,16 +1421,146 @@ void toPremul(const Px& c, uint8_t* p)
     p[3] = static_cast<uint8_t>(std::lround(a * 255));
 }
 
-// Les cartes des effets sur une zone (voir EffectMaps)
-struct Maps : EffectMaps {
+// Les cartes des effets, calculées sur un rectangle
+struct EffectFields {
+    std::vector<std::vector<Map>> per;
+    std::vector<BevelPaint> bevelPaint;
+    std::vector<float> din, dout, doutExact;       // distances au bord des contours
+    std::vector<std::vector<uint8_t>> strokeBands; // une couverture par contour à bord franc, dans l'ordre des contours
+};
+
+// Celles d'une tuile, prêtes à peindre (voir EffectMaps)
+struct Maps : EffectMaps, EffectFields {
     Rect area;
     std::vector<Effect> effects; // effets actifs, dégradés cuits
     Map shape;
-    std::vector<std::vector<Map>> per;
+    std::optional<Rect> strokeBox; // rectangle de la forme, masques compris, où s'étend un contour en dégradé (tampons flottants)
+};
+
+// Une carte gardée par tuiles, sur la grille du document : deux versions d'une carte partagent les tuiles que rien n'a changées
+template <class T> class TiledMap {
+public:
+    struct Block {
+        std::vector<T> v;
+        // Pour une forme : ce qu'elle couvre (document), sa part au-dessus de kInsideEps, et si elle ne vaut que 0 ou 1
+        Rect filled, inside;
+        bool sharp = true;
+    };
+    TiledMap() = default;
+    explicit TiledMap(T outside) : outside_(outside) {}
+    bool valid() const { return valid_; }
+
+    // values : la carte sur area ; elle vaut outside ailleurs
+    static TiledMap split(const std::vector<T>& values, Rect area, T outside, bool measure = false)
+    {
+        return TiledMap(outside).patched(values, area, area, area, measure);
+    }
+    // La même, avec dans part les valeurs de values (qui couvrent window), sur les tuiles de area
+    TiledMap patched(const std::vector<T>& values, Rect window, Rect part, Rect area, bool measure = false) const
+    {
+        TiledMap next(outside_);
+        next.valid_ = true;
+        next.x0_ = floorDiv(area.x, kTile);
+        next.y0_ = floorDiv(area.y, kTile);
+        next.nx_ = area.empty() ? 0 : floorDiv(area.right() - 1, kTile) + 1 - next.x0_;
+        next.ny_ = area.empty() ? 0 : floorDiv(area.bottom() - 1, kTile) + 1 - next.y0_;
+        next.blocks_.resize(static_cast<size_t>(next.nx_) * static_cast<size_t>(next.ny_));
+        parallelFor(next.blocks_.size(), [&](size_t n) {
+            const int bx = next.x0_ + static_cast<int>(n % static_cast<size_t>(next.nx_)), by = next.y0_ + static_cast<int>(n / static_cast<size_t>(next.nx_));
+            auto& block = next.blocks_[n];
+            block = at(bx, by);
+            const Rect mine{bx * kTile, by * kTile, kTile, kTile}, here = mine.intersected(part);
+            if (here.empty()) return;
+            const auto row = [&](int y) { return values.data() + static_cast<size_t>(y - window.y) * static_cast<size_t>(window.w) + (here.x - window.x); };
+            // Une tuile qui ne vaut que outside n'est pas gardée
+            if (!block) {
+                bool plain = true;
+                for (int y = here.y; plain && y < here.bottom(); ++y) plain = std::all_of(row(y), row(y) + here.w, [this](T v) { return v == outside_; });
+                if (plain) return;
+            }
+            auto fresh = std::make_shared<Block>();
+            if (block) fresh->v = block->v;
+            else fresh->v.assign(static_cast<size_t>(kTile) * kTile, outside_);
+            for (int y = here.y; y < here.bottom(); ++y) std::copy_n(row(y), here.w, fresh->v.data() + static_cast<size_t>(y - mine.y) * kTile + (here.x - mine.x));
+            if (measure) measured(*fresh, mine);
+            block = std::move(fresh);
+        });
+        return next;
+    }
+    // Les valeurs sur r, ligne par ligne ; outside hors de area
+    void read(Rect r, Rect area, T* out) const
+    {
+        const Rect known = r.intersected(area);
+        if (known != r) std::fill_n(out, static_cast<size_t>(r.w) * static_cast<size_t>(r.h), outside_);
+        if (known.empty()) return;
+        for (int by = floorDiv(known.y, kTile); by * kTile < known.bottom(); ++by)
+            for (int bx = floorDiv(known.x, kTile); bx * kTile < known.right(); ++bx) {
+                const Rect mine{bx * kTile, by * kTile, kTile, kTile}, here = mine.intersected(known);
+                const auto block = at(bx, by);
+                for (int y = here.y; y < here.bottom(); ++y) {
+                    T* const to = out + static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + (here.x - r.x);
+                    if (block) std::copy_n(block->v.data() + static_cast<size_t>(y - mine.y) * kTile + (here.x - mine.x), here.w, to);
+                    else std::fill_n(to, here.w, outside_);
+                }
+            }
+    }
+    template <class F> void each(F f) const // les tuiles gardées
+    {
+        for (const auto& b : blocks_)
+            if (b) f(*b);
+    }
+
+private:
+    std::shared_ptr<const Block> at(int bx, int by) const
+    {
+        bx -= x0_, by -= y0_;
+        return bx < 0 || by < 0 || bx >= nx_ || by >= ny_ ? nullptr : blocks_[static_cast<size_t>(by) * static_cast<size_t>(nx_) + static_cast<size_t>(bx)];
+    }
+    static void measured(Block& b, Rect mine)
+    {
+        int x0[2] = {kTile, kTile}, y0[2] = {kTile, kTile}, x1[2] = {0, 0}, y1[2] = {0, 0};
+        for (int y = 0; y < kTile; ++y) {
+            const T* const row = b.v.data() + static_cast<size_t>(y) * kTile;
+            for (int k = 0; k < 2; ++k) {
+                const T low = k ? static_cast<T>(kInsideEps) : T{};
+                const auto covered = [low](T v) { return v > low; };
+                const auto first = static_cast<int>(std::find_if(row, row + kTile, covered) - row);
+                if (first == kTile) continue;
+                int last = kTile;
+                while (!covered(row[last - 1])) --last;
+                x0[k] = std::min(x0[k], first), x1[k] = std::max(x1[k], last);
+                y0[k] = std::min(y0[k], y), y1[k] = y + 1;
+            }
+            b.sharp = b.sharp && std::all_of(row, row + kTile, [](T v) { return v == T{0} || v == T{1}; });
+        }
+        const auto box = [&](int k) { return x0[k] < x1[k] ? Rect{mine.x + x0[k], mine.y + y0[k], x1[k] - x0[k], y1[k] - y0[k]} : Rect{}; };
+        b.filled = box(0);
+        b.inside = box(1);
+    }
+
+    T outside_{};
+    bool valid_ = false;
+    int x0_ = 0, y0_ = 0, nx_ = 0, ny_ = 0; // en tuiles
+    std::vector<std::shared_ptr<const Block>> blocks_;
+};
+
+// Hors de la zone, la distance est grande et la couverture est nulle
+constexpr float kOutsideDistance = 1e9f;
+
+// Les cartes du calque entier
+struct LayerMaps : EffectMaps {
+    Rect area, frame;
+    GlobalLight light;
+    std::vector<Effect> effects;
+    bool colored = false, raster = true;
+    bool whole = false;  // la forme des contours s'arrête à la zone de travail : à refaire en entier
+    bool binary = false; // contours à bord franc
+    std::optional<Rect> strokeBox;
     std::vector<BevelPaint> bevelPaint;
-    std::vector<float> din, dout, doutExact; // distances au bord des contours
-    std::vector<std::vector<uint8_t>> strokeBands; // une couverture par contour à bord franc, dans l'ordre des contours
-    std::optional<Rect> strokeBox;           // rectangle de la forme, masques compris, où s'étend un contour en dégradé (tampons flottants)
+    TiledMap<float> shape;
+    std::vector<std::vector<TiledMap<float>>> per;
+    TiledMap<float> din, dout, doutExact;
+    std::vector<TiledMap<uint8_t>> strokeBands;
 };
 
 } // namespace
@@ -1573,11 +1712,151 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
     return computeEffectMaps(style, light, std::move(shape), big, frame, {}, true, strokesEnd);
 }
 
+namespace {
+
+// Les contours d'épaisseurs différentes ont chacun leur arrondi. Un dégradé de forme utilise aussi la distance géométrique
+bool hasStrokeBand(const Effect& stroke, bool binary) { return binary && stroke.size >= 1 && stroke.size <= 250 && stroke.size == std::round(stroke.size); }
+
+// Les cartes sur big de la forme shape ; strokeShape : celle que voient les contours, binary : elle ne vaut que 0 ou 1
+EffectFields computeFields(const std::vector<Effect>& effects, const GlobalLight& light, const Map& shape, const Map& strokeShape, Rect big, Rect frame, bool colored,
+                           bool raster, bool binary)
+{
+    EffectFields F;
+    const int w = big.w, h = big.h;
+    std::vector<const Effect*> items;
+    for (const Effect& e : effects) items.push_back(&e);
+    const PatternPlace place{static_cast<float>(frame.x), static_cast<float>(frame.y), 1};
+
+    // Cartes de chaque effet
+    F.per.resize(items.size());
+    F.bevelPaint.assign(items.size(), BevelPaint::Inner);
+    auto& per = F.per;
+    auto& bevelPaint = F.bevelPaint;
+    for (size_t k = 0; k < items.size(); ++k) {
+        const Effect& e = *items[k];
+        switch (e.kind) {
+        case FxKind::DropShadow: per[k].push_back(shadowMap(shape, e, light, false, big.x, big.y)); break;
+        case FxKind::InnerShadow: per[k].push_back(shadowMap(shape, e, light, true, big.x, big.y)); break;
+        case FxKind::OuterGlow: per[k].push_back(glowMap(shape, e, false, big.x, big.y)); break;
+        case FxKind::InnerGlow: per[k].push_back(glowMap(shape, e, true, big.x, big.y)); break;
+        case FxKind::Satin: per[k].push_back(satinMap(shape, e)); break;
+        case FxKind::BevelEmboss: {
+            PatternPlace tex = place;
+            tex.scale = e.patternScale;
+            if (!e.link) tex.ax = tex.ay = 0;
+            tex.ax += e.phaseX;
+            tex.ay += e.phaseY;
+            if (e.style == BevelStyle::StrokeEmboss) {
+                // Si tous les contours sont extérieurs, l'éclairage part du bord de la forme.
+                // La peinture du contour limitera ce biseau à l'union des bandes (#24006).
+                bool insideStroke = false, outsideStroke = false;
+                for (const Effect* s : items)
+                    if (s->kind == FxKind::Stroke) {
+                        const auto [inW, outW] = strokeWidths(*s);
+                        insideStroke |= inW > 0;
+                        outsideStroke |= outW > 0;
+                    }
+                if (outsideStroke && !insideStroke) {
+                    Effect outer = e;
+                    outer.style = BevelStyle::OuterBevel;
+                    per[k] = bevelMaps(shape, outer, light, big, tex).first;
+                    bevelPaint[k] = BevelPaint::OutsideStroke;
+                    break;
+                }
+                // Contours intérieurs, centrés ou mixtes : biseau interne de la forme avec ses contours.
+                std::optional<Map> band;
+                const StrokeEdges edges(shape.v, w, h);
+                for (const Effect* s : items)
+                    if (s->kind == FxKind::Stroke) {
+                        const auto [inW, outW] = strokeWidths(*s);
+                        std::vector<float> din, dout;
+                        if (inW > 0) din = strokeInsideDistance(shape, edges, inW, !colored);
+                        if (outW > 0) dout = strokeOutsideDistance(shape, edges, outW);
+                        Map b(w, h, 0);
+                        eachRow(w, h, [&](size_t from, size_t to) {
+                            for (size_t i = from; i < to; ++i)
+                                b.v[i] = inside(shape.v[i]) ? (din.empty() ? 0.f : std::clamp(inW + 0.5f - din[i], 0.f, 1.f))
+                                                            : (dout.empty() ? 0.f : std::clamp(outW + 0.5f - dout[i], 0.f, 1.f));
+                        });
+                        if (!band) band = std::move(b);
+                        else
+                            for (size_t i = 0; i < b.v.size(); ++i) band->v[i] = std::max(band->v[i], b.v[i]);
+                    }
+                bevelPaint[k] = band && !outsideStroke ? BevelPaint::Inner : BevelPaint::Both;
+                if (!band) {
+                    per[k] = {Map(w, h, 0), Map(w, h, 0)};
+                    break;
+                }
+                Map outline(w, h, 0);
+                outline.ox = shape.ox;
+                outline.oy = shape.oy;
+                for (size_t i = 0; i < outline.v.size(); ++i) outline.v[i] = inside(shape.v[i]) ? shape.v[i] : std::max(shape.v[i], band->v[i]);
+                Effect inner = e;
+                inner.style = BevelStyle::InnerBevel;
+                auto maps = bevelMaps(outline, inner, light, big, tex).first;
+                for (Map& m : maps) times(m, *band);
+                per[k] = std::move(maps);
+            } else {
+                auto [maps, paintKind] = bevelMaps(shape, e, light, big, tex);
+                per[k] = std::move(maps);
+                bevelPaint[k] = paintKind;
+            }
+            break;
+        }
+        default: break;
+        }
+    }
+    // Contours : distances au bord
+    std::vector<const Effect*> strokes;
+    for (const Effect* e : items)
+        if (e->kind == FxKind::Stroke) strokes.push_back(e);
+    if (strokes.empty()) return F;
+    float in = 0, chamfer = 0, exact = 0;
+    F.strokeBands.resize(strokes.size());
+    for (size_t k = 0; k < strokes.size(); ++k) {
+        const Effect* s = strokes[k];
+        if (hasStrokeBand(*s, binary)) {
+            F.strokeBands[k] = strokeBand8(strokeShape, *s);
+            if (!burst(*s)) continue;
+        }
+        const auto [iw, ow] = strokeWidths(*s);
+        in = std::max(in, iw);
+        float& out = strokeOutsideExact(ow) ? exact : chamfer;
+        out = std::max(out, ow);
+    }
+    if (in <= 0 && chamfer <= 0 && exact <= 0) return F;
+    const StrokeEdges edges(strokeShape.v, w, h);
+    if (in > 0) F.din = strokeInsideDistance(strokeShape, edges, in, raster);
+    if (chamfer > 0) F.dout = strokeOutsideDistance(strokeShape, edges, chamfer);
+    if (exact > 0) F.doutExact = strokeOutsideDistance(strokeShape, edges, exact);
+    return F;
+}
+
+// Ce que les contours doivent savoir de toute la forme
+void surveyStrokes(LayerMaps& M, const TiledMap<float>& shape)
+{
+    if (std::none_of(M.effects.begin(), M.effects.end(), [](const Effect& e) { return e.kind == FxKind::Stroke; })) return;
+    Rect box;
+    bool sharp = true;
+    shape.each([&](const auto& b) {
+        box = box.united(b.inside);
+        sharp = sharp && b.sharp;
+    });
+    M.binary = !M.colored && sharp;
+    if (M.colored) M.strokeBox = box.empty() ? M.area : box;
+}
+
+} // namespace
+
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shapeOn, Rect big, Rect frame,
                                                     const EffectColor& color, bool raster, std::optional<Rect> strokesEnd, bool cmyk)
 {
-    auto M = std::make_shared<Maps>();
+    auto M = std::make_shared<LayerMaps>();
     M->area = big;
+    M->frame = frame;
+    M->light = light;
+    M->colored = static_cast<bool>(color);
+    M->raster = raster;
     const int w = big.w, h = big.h;
     if (w <= 0 || h <= 0) return M;
     // Un dégradé avec méthode, lissage ou milieux est cuit une fois ici (copie de l'effet), en arrêts serrés
@@ -1618,155 +1897,207 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
             e.gradient.midpoints.clear();
         }
     }
-    std::vector<const Effect*> items;
-    for (const Effect& e : M->effects) items.push_back(&e);
-    const PatternPlace place{static_cast<float>(frame.x), static_cast<float>(frame.y), 1};
+    Map shape;
+    shape.w = w;
+    shape.h = h;
+    shape.v = std::move(shapeOn);
+    M->shape = TiledMap<float>::split(shape.v, big, 0, true);
+    // La forme d'un calque de remplissage, sans fin, s'arrête pour ses contours au bord de la zone de travail : un
+    // contour Intérieur l'encadre (PhotoCraft #16209)
+    Map ended;
+    if (strokesEnd && strokesEnd->intersected(big) != big && std::any_of(M->effects.begin(), M->effects.end(), [](const Effect& e) { return e.kind == FxKind::Stroke; })) {
+        M->whole = true;
+        ended = shape;
+        parallelRows(h, ended.v.size(), [&](int y) {
+            for (int x = 0; x < w; ++x)
+                if (!strokesEnd->contains(big.x + x, big.y + y)) ended.v[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 0;
+        });
+    }
+    surveyStrokes(*M, M->whole ? TiledMap<float>::split(ended.v, big, 0, true) : M->shape);
+    EffectFields F = computeFields(M->effects, light, shape, M->whole ? ended : shape, big, frame, M->colored, raster, M->binary);
+    // Chaque carte rend sa mémoire une fois découpée
+    M->bevelPaint = std::move(F.bevelPaint);
+    const auto kept = [&]<class T>(std::vector<T>& values, T outside) {
+        TiledMap<T> tiles;
+        if (!values.empty()) tiles = TiledMap<T>::split(values, big, outside);
+        std::vector<T>().swap(values);
+        return tiles;
+    };
+    for (auto& list : F.per) {
+        std::vector<TiledMap<float>>& out = M->per.emplace_back();
+        for (Map& m : list) out.push_back(kept(m.v, 0.f));
+    }
+    M->din = kept(F.din, kOutsideDistance);
+    M->dout = kept(F.dout, kOutsideDistance);
+    M->doutExact = kept(F.doutExact, kOutsideDistance);
+    for (auto& band : F.strokeBands) M->strokeBands.push_back(kept(band, uint8_t{0}));
+    return M;
+}
 
-    M->shape.w = w;
-    M->shape.h = h;
-    M->shape.v = std::move(shapeOn);
-    const Map& shape = M->shape;
+namespace {
 
-    // Cartes de chaque effet
-    M->per.resize(items.size());
-    M->bevelPaint.assign(items.size(), BevelPaint::Inner);
-    auto& per = M->per;
-    auto& bevelPaint = M->bevelPaint;
-    for (size_t k = 0; k < items.size(); ++k) {
-        const Effect& e = *items[k];
+// Jusqu'où un pixel de la forme change les cartes, compté large : le noyau de chaque flou, les distances au-delà
+// desquelles rien ne se peint, et les pixels de bord que lit StrokeEdges
+int mapsReach(const std::vector<Effect>& effects)
+{
+    float strokes = 0, most = 0;
+    for (const Effect& e : effects)
+        if (e.kind == FxKind::Stroke) strokes = std::max(strokes, 1.05f * e.size + 16);
+    for (const Effect& e : effects) {
+        const float size = std::max(e.size, 1.f);
+        float r = 0;
         switch (e.kind) {
-        case FxKind::DropShadow: per[k].push_back(shadowMap(shape, e, light, false, big.x, big.y)); break;
-        case FxKind::InnerShadow: per[k].push_back(shadowMap(shape, e, light, true, big.x, big.y)); break;
-        case FxKind::OuterGlow: per[k].push_back(glowMap(shape, e, false, big.x, big.y)); break;
-        case FxKind::InnerGlow: per[k].push_back(glowMap(shape, e, true, big.x, big.y)); break;
-        case FxKind::Satin: per[k].push_back(satinMap(shape, e)); break;
-        case FxKind::BevelEmboss: {
-            PatternPlace tex = place;
-            tex.scale = e.patternScale;
-            if (!e.link) tex.ax = tex.ay = 0;
-            tex.ax += e.phaseX;
-            tex.ay += e.phaseY;
-            if (e.style == BevelStyle::StrokeEmboss) {
-                // Si tous les contours sont extérieurs, l'éclairage part du bord de la forme.
-                // La peinture du contour limitera ce biseau à l'union des bandes (#24006).
-                bool insideStroke = false, outsideStroke = false;
-                for (const Effect* s : items)
-                    if (s->kind == FxKind::Stroke) {
-                        const auto [inW, outW] = strokeWidths(*s);
-                        insideStroke |= inW > 0;
-                        outsideStroke |= outW > 0;
-                    }
-                if (outsideStroke && !insideStroke) {
-                    Effect outer = e;
-                    outer.style = BevelStyle::OuterBevel;
-                    per[k] = bevelMaps(shape, outer, light, big, tex).first;
-                    bevelPaint[k] = BevelPaint::OutsideStroke;
-                    break;
-                }
-                // Contours intérieurs, centrés ou mixtes : biseau interne de la forme avec ses contours.
-                std::optional<Map> band;
-                const StrokeEdges edges(shape.v, w, h);
-                for (const Effect* s : items)
-                    if (s->kind == FxKind::Stroke) {
-                        const auto [inW, outW] = strokeWidths(*s);
-                        std::vector<float> din, dout;
-                        if (inW > 0) din = strokeInsideDistance(shape, edges, inW, !color);
-                        if (outW > 0) dout = strokeOutsideDistance(shape, edges, outW);
-                        Map b(w, h, 0);
-                        eachRow(w, h, [&](size_t from, size_t to) {
-                            for (size_t i = from; i < to; ++i)
-                                b.v[i] = inside(shape.v[i]) ? (din.empty() ? 0.f : std::clamp(inW + 0.5f - din[i], 0.f, 1.f))
-                                                            : (dout.empty() ? 0.f : std::clamp(outW + 0.5f - dout[i], 0.f, 1.f));
-                        });
-                        if (!band) band = std::move(b);
-                        else
-                            for (size_t i = 0; i < b.v.size(); ++i) band->v[i] = std::max(band->v[i], b.v[i]);
-                    }
-                bevelPaint[k] = band && !outsideStroke ? BevelPaint::Inner : BevelPaint::Both;
-                if (!band) {
-                    per[k] = {Map(w, h, 0), Map(w, h, 0)};
-                    break;
-                }
-                Map outline(w, h, 0);
-                for (size_t i = 0; i < outline.v.size(); ++i) outline.v[i] = inside(shape.v[i]) ? shape.v[i] : std::max(shape.v[i], band->v[i]);
-                Effect inner = e;
-                inner.style = BevelStyle::InnerBevel;
-                auto maps = bevelMaps(outline, inner, light, big, tex).first;
-                for (Map& m : maps) times(m, *band);
-                per[k] = std::move(maps);
-            } else {
-                auto [maps, paintKind] = bevelMaps(shape, e, light, big, tex);
-                per[k] = std::move(maps);
-                bevelPaint[k] = paintKind;
-            }
-            break;
-        }
+        case FxKind::DropShadow:
+        case FxKind::InnerShadow: r = e.distance + size + 8; break;
+        case FxKind::OuterGlow:
+        case FxKind::InnerGlow: r = size + 8; break;
+        case FxKind::Satin: r = satinDistance(e) + size + 8; break;
+        case FxKind::Stroke: r = strokes; break;
+        case FxKind::BevelEmboss: r = 1.5f * size + std::max(e.soften, 0.f) + 12 + (e.style == BevelStyle::StrokeEmboss ? strokes : 0); break;
         default: break;
         }
+        if (!(std::abs(r) < 4096)) return 4096; // réglage hors norme : tout refaire
+        most = std::max(most, r);
     }
-    // Contours : distances au bord
-    std::vector<const Effect*> strokes;
-    for (const Effect* e : items)
-        if (e->kind == FxKind::Stroke) strokes.push_back(e);
-    std::vector<float>&din = M->din, &dout = M->dout, &doutExact = M->doutExact;
-    if (!strokes.empty()) {
-        // La forme d'un calque de remplissage, sans fin, s'arrête pour ses contours au bord de la zone de travail : un
-        // contour Intérieur l'encadre (PhotoCraft #16209)
-        Map ended;
-        const Map& shape = strokesEnd && strokesEnd->intersected(big) != big ? ended : M->shape;
-        if (&shape == &ended) {
-            ended = M->shape;
-            parallelRows(h, ended.v.size(), [&](int y) {
-                for (int x = 0; x < w; ++x)
-                    if (!strokesEnd->contains(big.x + x, big.y + y)) ended.v[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 0;
-            });
+    return static_cast<int>(std::ceil(most));
+}
+
+// Les cartes sont-elles nulles loin de la forme ? Un contour qui ne part pas de zéro ou une texture extérieure remplissent
+// la zone : elle ne peut alors ni grandir ni rétrécir sans tout refaire
+bool mapsVanish(const std::vector<Effect>& effects)
+{
+    const auto fromZero = [](const Lut& l) { return !l || lutAt(*l, 0) == 0; };
+    return std::all_of(effects.begin(), effects.end(), [&](const Effect& e) {
+        switch (e.kind) {
+        case FxKind::DropShadow: return fromZero(contourLut(e.contour));
+        case FxKind::OuterGlow: return fromZero(glowPaintLut(e, false));
+        case FxKind::BevelEmboss: return e.style == BevelStyle::InnerBevel || (!e.texture && (!e.bevelContour || fromZero(contourLut(e.bevelContourCurve))));
+        default: return true;
         }
-        if (color) {
-            std::vector<std::pair<int, int>> ends(static_cast<size_t>(h), {w, 0}); // la première colonne couverte de chaque ligne, et la fin
-            parallelRows(h, shape.v.size(), [&](int y) {
-                const float* row = shape.v.data() + static_cast<size_t>(y) * static_cast<size_t>(w);
-                int from = 0, to = w;
-                while (from < to && !inside(row[from])) ++from;
-                while (to > from && !inside(row[to - 1])) --to;
-                if (from < to) ends[static_cast<size_t>(y)] = {from, to};
-            });
-            int x0 = w, y0 = h, x1 = 0, y1 = 0;
-            for (int y = 0; y < h; ++y)
-                if (const auto [from, to] = ends[static_cast<size_t>(y)]; from < to)
-                    x0 = std::min(x0, from), y0 = std::min(y0, y), x1 = std::max(x1, to), y1 = std::max(y1, y + 1);
-            M->strokeBox = x1 > x0 ? Rect{big.x + x0, big.y + y0, x1 - x0, y1 - y0} : big;
-        }
-        // Les contours d'épaisseurs différentes ont chacun leur arrondi.
-        // Un dégradé de forme utilise aussi la distance géométrique.
-        const bool binary = !color && [&] {
-            std::atomic<bool> sharp{true};
-            eachRow(w, h, [&](size_t from, size_t to) {
-                if (!sharp) return;
-                bool all = true;
-                for (size_t i = from; i < to; ++i) all &= shape.v[i] == 0 || shape.v[i] == 1;
-                if (!all) sharp = false;
-            });
-            return sharp.load();
-        }();
-        float in = 0, chamfer = 0, exact = 0;
-        M->strokeBands.resize(strokes.size());
-        for (size_t k = 0; k < strokes.size(); ++k) {
-            const Effect* s = strokes[k];
-            if (binary && s->size >= 1 && s->size <= 250 && s->size == std::round(s->size)) {
-                M->strokeBands[k] = strokeBand8(shape, *s);
-                if (!burst(*s)) continue;
-            }
-            const auto [iw, ow] = strokeWidths(*s);
-            in = std::max(in, iw);
-            float& out = strokeOutsideExact(ow) ? exact : chamfer;
-            out = std::max(out, ow);
-        }
-        if (in <= 0 && chamfer <= 0 && exact <= 0) return M;
-        const StrokeEdges edges(shape.v, w, h);
-        if (in > 0) din = strokeInsideDistance(shape, edges, in, raster);
-        if (chamfer > 0) dout = strokeOutsideDistance(shape, edges, chamfer);
-        if (exact > 0) doutExact = strokeOutsideDistance(shape, edges, exact);
+    });
+}
+
+// Les cartes qui passent par edtNearest
+bool mapsEuclidean(const std::vector<Effect>& effects)
+{
+    return std::any_of(effects.begin(), effects.end(), [](const Effect& e) {
+        return (e.precise && (e.kind == FxKind::OuterGlow || e.kind == FxKind::InnerGlow)) || (e.kind == FxKind::BevelEmboss && e.technique != BevelTechnique::Smooth) ||
+               (e.kind == FxKind::Stroke && strokeOutsideExact(strokeWidths(e).second));
+    });
+}
+
+Rect grown(Rect r, int by) { return {r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by}; }
+
+} // namespace
+
+std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const EffectMaps>& before, Rect area, Rect frame, const std::vector<Rect>& changed,
+                                                   const std::vector<std::vector<float>>& values)
+{
+    const LayerMaps& B = static_cast<const LayerMaps&>(*before);
+    if (B.whole || B.area.empty() || area.empty() || !B.shape.valid()) return nullptr;
+    const bool moved = area.x != B.area.x || area.y != B.area.y;
+    if (area != B.area && !mapsVanish(B.effects)) return nullptr;
+    // Une texture liée au calque suit le coin de son cadre
+    if ((frame.x != B.frame.x || frame.y != B.frame.y) &&
+        std::any_of(B.effects.begin(), B.effects.end(), [](const Effect& e) { return e.kind == FxKind::BevelEmboss && e.texture && e.link && e.pattern.valid(); }))
+        return nullptr;
+    int reach = mapsReach(B.effects);
+    if (mapsEuclidean(B.effects)) {
+        // edtNearest compte ses positions depuis le coin de la zone. Leurs carrés, exacts jusque vers 4000 pixels, sont
+        // arrondis au-delà : le même coin est alors nécessaire, et l'arrondi peut déplacer d'autant le plus proche
+        const long side = std::max({area.w, area.h, B.area.w, B.area.h});
+        if (moved && side > 3500) return nullptr;
+        reach += static_cast<int>(std::min(side * side >> 21, 4096L));
     }
+
+    // Le rectangle où la forme change. Hors de la nouvelle zone, elle est vide
+    const Rect both = area.united(B.area);
+    std::vector<Rect> differ(changed.size());
+    const auto compare = [&](size_t n) {
+        const Rect r = changed[n];
+        if (r.empty()) return;
+        std::vector<float> old(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+        B.shape.read(r, B.area, old.data());
+        int x0 = r.w, x1 = 0, y0 = r.h, y1 = 0;
+        for (int y = 0; y < r.h; ++y) {
+            const float *a = old.data() + static_cast<size_t>(y) * static_cast<size_t>(r.w), *b = values[n].data() + static_cast<size_t>(y) * static_cast<size_t>(r.w);
+            const int from = static_cast<int>(std::mismatch(a, a + r.w, b).first - a);
+            if (from == r.w) continue;
+            int to = r.w;
+            while (a[to - 1] == b[to - 1]) --to;
+            x0 = std::min(x0, from), x1 = std::max(x1, to), y0 = std::min(y0, y), y1 = y + 1;
+        }
+        if (x0 < x1) differ[n] = {r.x + x0, r.y + y0, x1 - x0, y1 - y0};
+    };
+    if (changed.size() > 2) parallelFor(changed.size(), compare);
+    else
+        for (size_t n = 0; n < changed.size(); ++n) compare(n);
+    Rect dirty;
+    for (const Rect& r : differ) dirty = dirty.united(r);
+    if (area.intersected(B.area) != B.area)
+        B.shape.each([&](const auto& b) {
+            if (!b.filled.empty() && b.filled.intersected(area) != b.filled) dirty = dirty.united(b.filled);
+        });
+    // En 16 et 32 bits, des valeurs trop faibles pour compter dans le cadre peuvent l'entourer. Leurs effets passaient alors la
+    // zone d'avant, qui n'en garde rien : quand elle grandit, ils sont à refaire
+    if (area.intersected(B.area) != area)
+        B.shape.each([&](const auto& b) {
+            const Rect f = b.filled, in = f.intersected(B.frame);
+            if (f.empty() || in == f) return;
+            if (in.empty()) dirty = dirty.united(f);
+            else
+                for (const Rect& r : {Rect{f.x, f.y, f.w, in.y - f.y}, Rect{f.x, in.bottom(), f.w, f.bottom() - in.bottom()}, Rect{f.x, f.y, in.x - f.x, f.h},
+                                      Rect{in.right(), f.y, f.right() - in.right(), f.h}})
+                    if (!r.empty()) dirty = dirty.united(r);
+        });
+    if (dirty.empty() && area == B.area && frame == B.frame) return before;
+
+    // Les cartes ne changent que dans part, et ce qu'elles y valent ne dépend que de la forme dans window
+    const Rect part = dirty.empty() ? Rect{} : grown(dirty, reach).intersected(both), window = dirty.empty() ? Rect{} : grown(part, reach).intersected(both);
+    const auto cells = [](Rect r) { return static_cast<double>(r.w) * r.h; };
+    if (cells(window) > 0.6 * cells(area)) return nullptr;
+    Map shape(window.w, window.h, 0);
+    shape.ox = window.x - area.x;
+    shape.oy = window.y - area.y;
+    if (!window.empty()) {
+        const auto overlay = [&](Rect r, const float* from, Rect kept) { // les valeurs de r, dans kept
+            const Rect here = r.intersected(kept);
+            for (int y = here.y; y < here.bottom(); ++y)
+                std::copy_n(from + static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + (here.x - r.x), here.w,
+                            shape.v.data() + static_cast<size_t>(y - window.y) * static_cast<size_t>(window.w) + (here.x - window.x));
+        };
+        std::vector<float> old(shape.v.size());
+        B.shape.read(window, B.area, old.data());
+        const Rect kept = window.intersected(area);
+        overlay(window, old.data(), kept);
+        for (size_t n = 0; n < changed.size(); ++n)
+            if (!changed[n].empty()) overlay(changed[n], values[n].data(), kept);
+    }
+
+    auto M = std::make_shared<LayerMaps>();
+    M->area = area;
+    M->frame = frame;
+    M->light = B.light;
+    M->effects = B.effects;
+    M->colored = B.colored;
+    M->raster = B.raster;
+    M->bevelPaint = B.bevelPaint;
+    M->shape = B.shape.patched(shape.v, window, part, area, true);
+    surveyStrokes(*M, M->shape);
+    if (M->binary != B.binary) return nullptr; // tous les contours changent de calcul
+    const EffectFields F = window.empty() ? EffectFields{} : computeFields(M->effects, M->light, shape, shape, window, frame, M->colored, M->raster, M->binary);
+    const auto patched = [&]<class T>(const TiledMap<T>& old, const std::vector<T>* fresh) {
+        return old.valid() ? old.patched(fresh ? *fresh : std::vector<T>{}, window, fresh ? part : Rect{}, area) : TiledMap<T>{};
+    };
+    const bool some = !window.empty();
+    for (size_t k = 0; k < B.per.size(); ++k) {
+        std::vector<TiledMap<float>>& out = M->per.emplace_back();
+        for (size_t j = 0; j < B.per[k].size(); ++j) out.push_back(patched(B.per[k][j], some ? &F.per[k][j].v : nullptr));
+    }
+    M->din = patched(B.din, some ? &F.din : nullptr);
+    M->dout = patched(B.dout, some ? &F.dout : nullptr);
+    M->doutExact = patched(B.doutExact, some ? &F.doutExact : nullptr);
+    for (size_t k = 0; k < B.strokeBands.size(); ++k) M->strokeBands.push_back(patched(B.strokeBands[k], some ? &F.strokeBands[k] : nullptr));
     return M;
 }
 
@@ -2129,51 +2460,38 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
 {
     if (big.w <= 0 || big.h <= 0 || r.empty()) return;
     const auto maps = computeEffectMaps(style, light, content, big, frame, shapeOverride);
-    paintEffects(*maps, style, layerBlend, opacity8, fill8, content, frame, canvas, out, stride, r, shapeOverride != nullptr, blendInterior);
-}
-
-const std::vector<float>& effectShape(const EffectMaps& maps)
-{
-    return static_cast<const Maps&>(maps).shape.v;
+    paintEffects(*cropEffectMaps(*maps, big), style, layerBlend, opacity8, fill8, content, frame, canvas, out, stride, r, shapeOverride != nullptr, blendInterior);
 }
 
 std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
 {
-    const Maps& M = static_cast<const Maps&>(maps);
+    const LayerMaps& M = static_cast<const LayerMaps&>(maps);
     auto C = std::make_shared<Maps>();
     C->area = r;
     C->effects = M.effects;
     C->bevelPaint = M.bevelPaint;
     C->strokeBox = M.strokeBox;
-    const auto cropMap = [&](const Map& m) {
+    const auto cropMap = [&](const TiledMap<float>& m) {
         Map o(r.w, r.h, 0);
-        if (m.v.empty()) return o;
-        for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) o.v[static_cast<size_t>(y) * r.w + x] = m.get(r.x - M.area.x + x, r.y - M.area.y + y);
+        if (m.valid()) m.read(r, M.area, o.v.data());
         return o;
     };
-    // Hors de la zone, la distance est grande et la couverture est nulle.
-    const auto cropField = [&]<class T>(const std::vector<T>& d, T outside) {
+    const auto cropField = [&]<class T>(const TiledMap<T>& d) {
         std::vector<T> o;
-        if (d.empty()) return o;
-        o.assign(static_cast<size_t>(r.w) * r.h, outside);
-        for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) {
-                const int sx = r.x - M.area.x + x, sy = r.y - M.area.y + y;
-                if (sx >= 0 && sy >= 0 && sx < M.area.w && sy < M.area.h) o[static_cast<size_t>(y) * r.w + x] = d[static_cast<size_t>(sy) * M.area.w + sx];
-            }
+        if (!d.valid()) return o;
+        o.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+        d.read(r, M.area, o.data());
         return o;
     };
     C->shape = cropMap(M.shape);
     for (const auto& list : M.per) {
-        std::vector<Map> out;
-        for (const Map& m : list) out.push_back(cropMap(m));
-        C->per.push_back(std::move(out));
+        std::vector<Map>& out = C->per.emplace_back();
+        for (const auto& m : list) out.push_back(cropMap(m));
     }
-    C->din = cropField(M.din, 1e9f);
-    C->dout = cropField(M.dout, 1e9f);
-    C->doutExact = cropField(M.doutExact, 1e9f);
-    for (const auto& band : M.strokeBands) C->strokeBands.push_back(cropField(band, uint8_t{0}));
+    C->din = cropField(M.din);
+    C->dout = cropField(M.dout);
+    C->doutExact = cropField(M.doutExact);
+    for (const auto& band : M.strokeBands) C->strokeBands.push_back(cropField(band));
     return C;
 }
 

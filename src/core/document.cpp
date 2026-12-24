@@ -2256,50 +2256,45 @@ std::shared_ptr<const EffectMaps> makeStyleMaps(const Document& doc, const Layer
         }
     }
     if (before) {
-        const std::vector<float>& old = effectShape(*before);
-        const auto oldRow = [&](int x, int y) {
-            return old.data() + static_cast<size_t>(y - previous->area.y) * static_cast<size_t>(previous->area.w) + (x - previous->area.x);
-        };
-        // Ces tuiles d'abord, à part : la zone entière ne se copie que si l'une d'elles change la forme
+        // La forme n'est relue que dans ces tuiles, et les cartes ne sont refaites qu'autour de ce qu'elle a de nouveau
+        const Rect both = area.united(previous->area);
+        // Le cadre vient des pixels de 8 bits : des valeurs plus faibles, en 16 et 32 bits, restent hors de lui. Quand la zone
+        // grandit, les tuiles qu'elle découvre se lisent donc aussi
+        if (area.intersected(previous->area) != area) {
+            for (const auto& [key, t] : l.pixels.tiles()) {
+                const Rect tile{tileKeyX(key) * kTile + l.x, tileKeyY(key) * kTile + l.y, kTile, kTile}, seen = tile.intersected(area);
+                if (seen.intersected(previous->area) != seen) changed.push_back(tile);
+            }
+        }
         std::vector<std::vector<float>> values(changed.size());
-        std::atomic<bool> same{previous->area == area && previous->frame == e.frame};
         const auto read = [&](size_t n) {
-            const Rect part = changed[n] = changed[n].intersected(area);
+            const Rect part = changed[n] = changed[n].intersected(both);
             if (part.empty()) return;
             const EffectShapeScope shapeScope(&doc);
             values[n].resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h));
             shapeOf(part, values[n].data());
-            for (int y = 0; same && y < part.h; ++y) {
-                const float* row = values[n].data() + static_cast<size_t>(y) * static_cast<size_t>(part.w);
-                if (!std::equal(row, row + part.w, oldRow(part.x, part.y + y))) same = false;
-            }
+            for (int y = 0; y < part.h; ++y)
+                for (int x = 0; x < part.w; ++x)
+                    if (!area.contains(part.x + x, part.y + y)) values[n][static_cast<size_t>(y) * static_cast<size_t>(part.w) + static_cast<size_t>(x)] = 0;
         };
         if (changed.size() > 2) parallelFor(changed.size(), read);
         else
             for (size_t n = 0; n < changed.size(); ++n) read(n);
-        if (same) return before;
-        shape.assign(cells, 0.f);
-        const Rect both = previous->area.intersected(area);
-        parallelRows(both.h, static_cast<size_t>(both.w) * static_cast<size_t>(both.h),
-                     [&](int y) { std::copy_n(oldRow(both.x, both.y + y), both.w, at(both.x, both.y + y)); });
-        for (size_t n = 0; n < changed.size(); ++n)
-            for (int y = 0; y < changed[n].h && !changed[n].empty(); ++y)
-                std::copy_n(values[n].data() + static_cast<size_t>(y) * static_cast<size_t>(changed[n].w), changed[n].w, at(changed[n].x, changed[n].y + y));
+        if (auto maps = updateEffectMaps(before, area, e.frame, changed, values)) return maps;
         before.reset();
-    } else {
-        shape.assign(cells, 0.f);
-        // Les tuiles de 8 bits d'un groupe se dessinent d'un bloc ; en flottant, par bandes : le calque entier prendrait trop de mémoire
-        const int band = local ? 64 : e.kind ? 256 : std::max(area.h, 1);
-        const auto fill = [&](size_t n) {
-            const int y = static_cast<int>(n) * band;
-            const EffectShapeScope shapeScope(&doc);
-            shapeOf({area.x, area.y + y, area.w, std::min(band, area.h - y)}, at(area.x, area.y + y));
-        };
-        const auto bands = static_cast<size_t>((area.h + band - 1) / band);
-        if (local) parallelFor(bands, fill);
-        else
-            for (size_t n = 0; n < bands; ++n) fill(n);
     }
+    shape.assign(cells, 0.f);
+    // Les tuiles de 8 bits d'un groupe se dessinent d'un bloc ; en flottant, par bandes : le calque entier prendrait trop de mémoire
+    const int band = local ? 64 : e.kind ? 256 : std::max(area.h, 1);
+    const auto fill = [&](size_t n) {
+        const int y = static_cast<int>(n) * band;
+        const EffectShapeScope shapeScope(&doc);
+        shapeOf({area.x, area.y + y, area.w, std::min(band, area.h - y)}, at(area.x, area.y + y));
+    };
+    const auto bands = static_cast<size_t>((area.h + band - 1) / band);
+    if (local) parallelFor(bands, fill);
+    else
+        for (size_t n = 0; n < bands; ++n) fill(n);
     previous.reset();
     const EffectShapeScope shapeScope(&doc);
     return make(std::move(shape), area, e.frame);
