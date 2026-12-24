@@ -10775,8 +10775,8 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         b->more({}, {props});
         bar = b;
     } else if (kind == QLatin1String("shape")) {
-        // Calque de forme (PhotoCraft #16755, rectangle dynamique seul sélectionné) : Fond et Contour, épaisseur et type
-        // du contour, Rayon des angles (tous, puis chaque angle), Dupliquer le calque, Plus de propriétés, puis ⋯
+        // Calque de forme (PhotoCraft #16755, #29033) : Fond et Contour, épaisseur et type du contour, Rayon des angles d'une
+        // forme qui en a (tous, puis chaque angle d'un rectangle), Dupliquer le calque, Plus de propriétés, puis ⋯
         auto* b = new CommandTaskBar(QStringLiteral("shapeTaskBar"), c);
         Session* s = c->session();
         const int index = s->doc().active();
@@ -10855,7 +10855,9 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         b->addWidget(type);
         // Rayon des angles : une fenêtre avec le rayon de tous les angles, puis Haut gauche, Haut droit, Bas gauche,
         // Bas droit (rayons rangés haut gauche, haut droit, bas droit, bas gauche)
-        const img::LiveShape live = *img::liveShape(*l.vmask);
+        const img::LiveShape* shaped = img::liveShape(*l.vmask);
+        const img::LiveShape live = shaped ? *shaped : img::LiveShape{.kind = img::LiveShape::Kind::Line};
+        const bool eachCorner = live.kind == img::LiveShape::Kind::Rect;
         auto* corners = new QToolButton;
         corners->setObjectName(QStringLiteral("shapeTaskBarCorners"));
         corners->setIcon(icons::get("scan"));
@@ -10866,13 +10868,13 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         auto* cornersMenu = new QMenu(corners);
         auto* form = new QWidget;
         auto* grid = new QFormLayout(form);
-        const auto editRadii = [shapeLayer, index](const std::function<void(std::array<double, 4>&)>& edit) {
+        const auto editRadii = [shapeLayer, index](const std::function<void(img::LiveShape&)>& edit) {
             Session* ss = shapeLayer();
             if (!ss || !ss->doc().layer(index).vmask) return;
             const img::LiveShape* cur = img::liveShape(*ss->doc().layer(index).vmask);
             if (!cur) return;
             img::LiveShape n = *cur;
-            edit(n.radii);
+            edit(n);
             ss->editLiveShape(index, n);
         };
         const bool equal = live.radii[0] == live.radii[1] && live.radii[1] == live.radii[2] && live.radii[2] == live.radii[3];
@@ -10886,28 +10888,32 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             f->setAccessibleName(label);
             f->setValue(value);
             connect(f, &QDoubleSpinBox::valueChanged, this, [editRadii, corner](double r) {
-                editRadii([r, corner](std::array<double, 4>& radii) {
-                    if (corner < 0) radii = {r, r, r, r};
-                    else radii[static_cast<size_t>(corner)] = r;
+                editRadii([r, corner](img::LiveShape& n) {
+                    if (corner >= 0) n.radii[static_cast<size_t>(corner)] = r;
+                    else if (n.kind == img::LiveShape::Kind::Rect) n.radii = {r, r, r, r};
+                    else n.cornerRadius = r;
                 });
             });
             grid->addRow(label, f);
             return f;
         };
         // Rayons différents : le champ commun reste vide
-        QDoubleSpinBox* all = radius("shapeTaskBarRadius", tr("Rayon des angles"), live.radii[0], -1);
-        if (!equal) {
+        QDoubleSpinBox* all = radius("shapeTaskBarRadius", tr("Rayon des angles"), eachCorner ? live.radii[0] : live.cornerRadius, -1);
+        if (eachCorner && !equal) {
             if (auto* edit = all->findChild<QLineEdit*>()) edit->clear();
         }
-        radius("shapeTaskBarRadiusTopLeft", tr("Haut gauche"), live.radii[0], 0);
-        radius("shapeTaskBarRadiusTopRight", tr("Haut droit"), live.radii[1], 1);
-        radius("shapeTaskBarRadiusBottomLeft", tr("Bas gauche"), live.radii[3], 3);
-        radius("shapeTaskBarRadiusBottomRight", tr("Bas droit"), live.radii[2], 2);
+        if (eachCorner) {
+            radius("shapeTaskBarRadiusTopLeft", tr("Haut gauche"), live.radii[0], 0);
+            radius("shapeTaskBarRadiusTopRight", tr("Haut droit"), live.radii[1], 1);
+            radius("shapeTaskBarRadiusBottomLeft", tr("Bas gauche"), live.radii[3], 3);
+            radius("shapeTaskBarRadiusBottomRight", tr("Bas droit"), live.radii[2], 2);
+        }
         auto* holder = new QWidgetAction(cornersMenu);
         holder->setDefaultWidget(form);
         cornersMenu->addAction(holder);
         corners->setMenu(cornersMenu);
         b->addWidget(corners);
+        if (live.kind == img::LiveShape::Kind::Ellipse || live.kind == img::LiveShape::Kind::Line) corners->hide();
         // Calque verrouillé (pixels ou tout) : la forme ne se change pas
         for (QWidget* w : {static_cast<QWidget*>(fill), static_cast<QWidget*>(stroke), static_cast<QWidget*>(width), static_cast<QWidget*>(type),
                            static_cast<QWidget*>(corners)})
@@ -11079,18 +11085,19 @@ void MainWindow::updateTaskBar()
             context = QStringLiteral("adjustmentBrush %1").arg(quintptr(s));
             anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
         } else if (const img::Layer* sl = d.activeLayer();
-                   chosen.empty() && sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && d.shown(d.active()) && img::liveShape(*sl->vmask) &&
-                   img::liveShape(*sl->vmask)->kind == img::LiveShape::Kind::Rect && sl->vmask->path.controlBounds()) {
-            // Calque de forme seul sélectionné, rectangle dynamique visible : sous la forme, alignée sur son bord gauche
-            // (PhotoCraft #16755 ; une ellipse ou un tracé n'ont pas de barre). Refaite quand la forme change. Une sélection sur
+                   chosen.empty() && sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && d.shown(d.active()) && sl->vmask->path.controlBounds() &&
+                   // pas dans le passage du tracé qu'une plume est en train de dessiner
+                   (c->penSubpath() < 0 || (img::liveShape(*sl->vmask) && img::liveShape(*sl->vmask)->kind == img::LiveShape::Kind::Rect))) {
+            // Calque de forme seul sélectionné et visible, quel que soit son genre : sous la forme, alignée sur son bord gauche
+            // (PhotoCraft #16755, #29033). Refaite quand la forme change. Une sélection sur
             // le canevas montre sa propre barre à la place (#29026)
             const auto cb = *sl->vmask->path.controlBounds();
             kind = QStringLiteral("shape");
             anchor = view.mapRect(QRectF(QPointF(cb[0], cb[1]), QPointF(cb[2], cb[3])));
             context = QStringLiteral("shape %1 %2").arg(quintptr(s)).arg(sl->uid);
             align = ContextTaskBar::Align::Start;
-            const img::LiveShape& lv = *img::liveShape(*sl->vmask);
-            build = context + QStringLiteral(" %1 %2 %3 %4 %5").arg(lv.radii[0]).arg(lv.radii[1]).arg(lv.radii[2]).arg(lv.radii[3]).arg(sl->pixelsLocked());
+            const img::LiveShape none, *held = img::liveShape(*sl->vmask), &lv = held ? *held : none;
+            build = context + QStringLiteral(" %6 %7 %1 %2 %3 %4 %5").arg(lv.radii[0]).arg(lv.radii[1]).arg(lv.radii[2]).arg(lv.radii[3]).arg(sl->pixelsLocked()).arg(held ? int(lv.kind) : -1).arg(lv.cornerRadius);
             if (sl->fill) build += QStringLiteral(" f%1 %2 %3 %4").arg(int(sl->fill->kind)).arg(sl->fill->color[0]).arg(sl->fill->color[1]).arg(sl->fill->color[2]);
             if (sl->stroke)
                 build += QStringLiteral(" s%1 %2 %3 %4 %5").arg(sl->stroke->color[0]).arg(sl->stroke->color[1]).arg(sl->stroke->color[2]).arg(sl->stroke->width).arg(sl->stroke->dashes.size());

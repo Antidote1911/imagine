@@ -44088,7 +44088,8 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(corner.x, corner.y));
         QVERIFY(s->doc().layer(index).vmask->path.subpaths[0].knots.size() == before.subpaths[0].knots.size() - 1);
         QVERIFY(!img::liveShape(*s->doc().layer(index).vmask));
-        QTRY_VERIFY(w.taskBarKind() != QStringLiteral("shape") || !w.taskBar()->isVisible()); // plus de barre de forme
+        // Un tracé quelconque garde la barre, sans Rayon des angles (PhotoCraft #29033)
+        QTRY_VERIFY(w.taskBarKind() == QStringLiteral("shape") && w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarCorners"))->isHidden());
         w.command(QStringLiteral("edit.undo"))->trigger();
         QVERIFY(img::liveShape(*s->doc().layer(index).vmask)); // l'annulation rend la forme dynamique
         w.setTool(Tool::Move);
@@ -44102,12 +44103,39 @@ private slots:
         s->setLayerLocks(s->doc().active(), img::LockAll);
         QTRY_VERIFY(w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarCorners")) &&
                     !w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarCorners"))->isEnabled());
-        // Ellipse : forme dynamique sans barre
+        // Ellipse : la barre, sans Rayon des angles (PhotoCraft #29033)
         w.setTool(Tool::EllipseShape);
         drag({150, 120}, {250, 180});
         const img::LiveShape* ellipse = img::liveShape(*s->doc().activeLayer()->vmask);
         QVERIFY(ellipse && ellipse->kind == img::LiveShape::Kind::Ellipse);
-        QTRY_VERIFY(w.taskBarKind() != QStringLiteral("shape") || !w.taskBar()->isVisible());
+        const auto barAfter = [&](bool corners) {
+            const auto button = [&] { return w.taskBar() ? w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarCorners")) : nullptr; };
+            return QTest::qWaitFor([&] { return w.taskBarKind() == QStringLiteral("shape") && w.taskBar()->isVisible() && button() && button()->isHidden() != corners; });
+        };
+        QVERIFY(barAfter(false));
+        {
+            // Un tracé quelconque aussi ; un seul rayon pour un triangle et un polygone, en un état
+            img::Path plain;
+            plain.subpaths.push_back({true, {img::Knot::corner(60, 60), img::Knot::corner(140, 60), img::Knot::corner(100, 120)}});
+            const int kept = s->history().index();
+            s->newShapeLayer(plain, {0, 255, 0, 255}, QStringLiteral("Forme"));
+            w.setTool(Tool::Move);
+            QVERIFY(!img::liveShape(*s->doc().activeLayer()->vmask) && barAfter(false));
+            for (const Tool tool : {Tool::Triangle, Tool::Polygon}) {
+                s->setActiveLayer(0);
+                w.setTool(tool);
+                drag({60, 60}, {180, 140});
+                w.setTool(Tool::Move);
+                QVERIFY(barAfter(true));
+                QVERIFY(!w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("shapeTaskBarRadiusTopLeft")));
+                const int before = s->history().index();
+                w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("shapeTaskBarRadius"))->setValue(12);
+                const img::LiveShape* round = img::liveShape(*s->doc().activeLayer()->vmask);
+                QVERIFY(round && round->cornerRadius == 12);
+                QCOMPARE(s->history().index(), before + 1);
+            }
+            while (s->history().index() > kept) s->undo();
+        }
         // Triangle, Polygone, Étoile, Trait : formes dynamiques aussi
         const auto kindAfter = [&](Tool tool, QPointF a, QPointF b) {
             s->setActiveLayer(0); // hors des poignées de la forme précédente
