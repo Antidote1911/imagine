@@ -450,11 +450,15 @@ Layer Reading::layer(const LayerRecord& r)
     if (rendered && l.vmask) l.mask.reset();
     // Marqué comme un réglage, sans pixels, avec un seul bloc qui ne dit rien d'autre : un réglage plus récent que nous.
     constexpr uint8_t marked = layerflag::Bit4Useful | layerflag::PixelsIrrelevant;
-    if ((r.flags & marked) == marked && r.rect.empty() &&
-        std::count_if(r.blocks.begin(), r.blocks.end(), [](const Block& b) { return !holds(kLayerInfo, b.key); }) == 1) {
-        note(l, translate("core", "réglage illisible ou inconnu ; le calque est gardé tel quel, sans effet").c_str());
-        freeze(l);
-        return l;
+    if ((r.flags & marked) == marked && r.rect.empty()) {
+        const auto read = std::count_if(r.blocks.begin(), r.blocks.end(), [](const Block& b) { return !holds(kLayerInfo, b.key); });
+        const auto aside = std::count_if(r.aside.begin(), r.aside.end(), [](const std::string& k) { return k.size() == 4 && !holds(kLayerInfo, k); });
+        if (read + aside == 1) {
+            note(l, (read ? translate("core", "réglage illisible ou inconnu ; le calque est gardé tel quel, sans effet")
+                          : translate("core", "réglage inconnu ; le calque est gardé, mais sans effet")).c_str());
+            freeze(l);
+            return l;
+        }
     }
     pixels(l, r);
     return l;
@@ -853,6 +857,31 @@ void readColor(Import& in)
 
 } // namespace
 
+// Blocs dans l'autre ordre d'octets, venus d'un TIFF en ordre Intel : écartés à la lecture, donc absents du prochain enregistrement
+static void noteAside(Import& in)
+{
+    const auto keys = [](const std::vector<std::string>& aside) {
+        constexpr size_t most = 8;
+        std::vector<std::string> shown;
+        for (std::string k : aside) {
+            for (char& c : k)
+                if (c < ' ' || c > '~') c = '?';
+            while (k.ends_with(' ')) k.pop_back();
+            if (std::ranges::find(shown, k) != shown.end()) continue;
+            shown.push_back(shown.size() < most ? k : "…");
+            if (shown.size() > most) break;
+        }
+        std::string out;
+        for (const std::string& k : shown) out += (out.empty() ? "" : ", ") + k;
+        return out;
+    };
+    for (const LayerRecord& r : in.file.layers)
+        if (!r.aside.empty())
+            in.warn(layerNote(r.unicodeName(), arg(translate("core", "des données en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (%1)"), keys(r.aside))));
+    if (!in.file.aside.empty())
+        in.warn(arg(translate("core", "Des données du document en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (%1)."), keys(in.file.aside)));
+}
+
 uint64_t pixelsNeeded(View data) { return estimate(parseFile(data)); }
 
 bool mergedHasAlpha(const File& f)
@@ -949,6 +978,7 @@ template <class Data> static bool readDocument(const Data& data, Document& doc, 
         in.ctx.profile = d.color.profile;
         in.ctx.warnings = &notes;
         readDocumentExtras(in);
+        noteAside(in);
         Reading reading(in);
         if (!file.layerError.empty())
             notes.push_back(translate("core", "Les calques du fichier sont illisibles : seule l'image fusionnée est ouverte."));

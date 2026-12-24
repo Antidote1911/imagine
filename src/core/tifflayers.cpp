@@ -15,7 +15,8 @@ using namespace psd;
 
 // Les TIFF Intel de Photoshop inversent aussi les signatures et les longueurs des
 // blocs. Les données comprimées et les plages de fusion restent dans leur ordre.
-// Un bloc dont le contenu ne peut pas être converti ne doit pas devenir un faux calque.
+// À la lecture, un bloc de structure inconnue garde ses octets et sa signature inversée (« MIB8 ») : le lecteur de PSD l'écarte
+// et le signale (PhotoCraft, transcode.rs). À l'écriture il fait tout refuser, comme un champ coupé dans un bloc connu.
 struct Intel {
     std::span<uint8_t> data;
     bool big;
@@ -110,16 +111,40 @@ struct Intel {
         const auto count = number(4);
         require(count <= left() / 16);
         for (size_t i = 0; i < count; ++i) {
+            const size_t start = pos;
             require(key() == "8BIM");
             auto id = key();
             take(4);
             auto item = part();
             if (!item.left() || item.descriptorShaped()) continue;
-            item.require(id == "mdyn"); // un nombre, et le bourrage du bloc s'il est le dernier
-            item.number(4);
-            item.padding();
+            if (id == "mdyn") { // un nombre, et le bourrage du bloc s'il est le dernier
+                item.number(4);
+                item.padding();
+            } else {
+                require(id != "cmls" && id != "mlst" && id != "cust" && id != "tmln" && id != "sgrp" && id != "cinf");
+                setAside(start);
+            }
         }
         padding();
+    }
+    // Remet la signature d'un bloc, ou d'un élément de « shmd », dans l'ordre Intel
+    void setAside(size_t signature)
+    {
+        require(direction == IntelDirection::Read);
+        std::ranges::reverse(data.subspan(signature, 4));
+    }
+    // La fin du bloc, une provenance, n'est décrite nulle part : seule la forme vide des TIFF de Photoshop 28.1 est reconnue
+    bool credentials()
+    {
+        Bytes copy(data.begin(), data.end());
+        Intel attempt{copy, big, direction};
+        if (attempt.number(4) != 3) return false;
+        attempt.descriptor();
+        require(attempt.left() >= 8);
+        if (attempt.left() > 11 || std::ranges::any_of(attempt.take(attempt.left()), [](uint8_t b) { return b != 0; })) return false;
+        std::ranges::copy(copy, data.begin());
+        pos = data.size();
+        return true;
     }
     // Longueur qui compte ses quatre octets
     Intel counted()
@@ -461,17 +486,18 @@ struct Intel {
     void blocks(bool layer = false)
     {
         while (left() >= 12) {
+            const size_t start = pos;
             auto sig = key(), id = key();
             require(sig == "8BIM" || sig == "8B64");
-            part(big && longLength(id)).content(id, layer);
+            if (!part(big && longLength(id)).content(id, layer)) setAside(start);
             take(gap(data.subspan(pos), direction));
         }
         require(left() < 4);
     }
-    // Le contenu d'un bloc, dont on a déjà la clé et la longueur
-    void content(const std::string& id, bool layer)
+    // Le contenu d'un bloc, dont on a déjà la clé et la longueur. Faux si sa structure est inconnue : il n'a pas changé
+    bool content(const std::string& id, bool layer)
     {
-        if (data.empty()) return;
+        if (data.empty()) return true;
         if (!layer && holdsLayers(id))
             records();
         else if (id == "luni") unicode();
@@ -498,11 +524,7 @@ struct Intel {
             descriptor();
             padding();
         } else if (id == "CAI ") {
-            require(number(4) == 3);
-            descriptor();
-            // Les deux champs de provenance vides observés sur les TIFF de Photoshop 28.1.
-            require(number(8) == 0);
-            padding();
+            return credentials();
         } else if (id == "vscg" || id == "lfx2" || id == "lfxs" || id == "lmfx" || id == "vogk") {
             number(4);
             descriptor();
@@ -524,7 +546,8 @@ struct Intel {
             while (left() >= 2)
                 number(2);
         } else if (id != "Mtrn" && id != "Mt16" && id != "Mt32" && !(layer && adjustment(id)))
-            require(descriptorShaped());
+            return descriptorShaped();
+        return true;
     }
     struct PlaneSize {
         int id;
@@ -610,14 +633,18 @@ public:
             fields.key();
             fields.require(sig == "8BIM" || sig == "8B64");
             const uint64_t n = fields.number(wide ? 8 : 4), body = pos + head.size();
-            keep(pos, std::move(head));
             if (n > size_ - body) throw PsdError("TIFF");
-            if (n && Intel::holdsLayers(id)) layers(body, n);
-            else if (n) {
-                Bytes data = load(body, n);
-                intel(data).content(id, false);
-                keep(body, std::move(data));
+            const bool pile = Intel::holdsLayers(id);
+            Bytes data;
+            bool known = true;
+            if (n && !pile) {
+                data = load(body, n);
+                known = intel(data).content(id, false);
+                if (!known) intel(head).setAside(0);
             }
+            keep(pos, std::move(head));
+            if (n && pile) layers(body, n);
+            else if (known) keep(body, std::move(data)); // sinon le fichier garde ces octets
             pos = body + n;
             Bytes after = load(pos, std::min<uint64_t>(8, size_ - pos));
             after.resize(Intel::gap(after, IntelDirection::Read));

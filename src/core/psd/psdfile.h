@@ -110,6 +110,7 @@ struct LayerRecord {
     Bytes ranges;
     Bytes name; // Mac Roman
     std::vector<Block> blocks;
+    std::vector<std::string> aside; // clés des blocs dans l'autre ordre d'octets, écartés
 
     const Block* block(std::string_view key) const { return findBlock(blocks, key); }
     const Channel* channel(int id) const;
@@ -128,6 +129,7 @@ struct File {
     std::string layerError; // calques présents mais illisibles
     Bytes globalMask;
     std::vector<Block> blocks; // globaux, sans ceux des calques
+    std::vector<std::string> aside; // de même que LayerRecord::aside
     uint16_t mergedCompression = 0;
     View merged;
     Bytes mergedOwn;

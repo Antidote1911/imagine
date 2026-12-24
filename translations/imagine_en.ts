@@ -33219,6 +33219,18 @@ Data points must be set before measurements can be recorded.</translation>
         <source>texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première</source>
         <translation>text on a path saved without the opposite half: its later lines will follow the first one again</translation>
     </message>
+    <message>
+        <source>réglage inconnu ; le calque est gardé, mais sans effet</source>
+        <translation>unknown adjustment; the layer is kept but has no effect</translation>
+    </message>
+    <message>
+        <source>des données en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (%1)</source>
+        <translation>data in Intel byte order could not be read and will not be saved (%1)</translation>
+    </message>
+    <message>
+        <source>Des données du document en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (%1).</source>
+        <translation>Document data in Intel byte order could not be read and will not be saved (%1).</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>

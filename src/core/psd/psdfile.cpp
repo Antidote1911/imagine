@@ -156,9 +156,37 @@ bool layersKey(std::string_view k)
 
 using LayerPart = std::pair<std::string, Extent>;
 
+// Retire de « shmd » les éléments restés en ordre Intel (tifflayers.cpp) ; PhotoCraft les écarte un par un
+void dropForeignMeta(Bytes& d, std::vector<std::string>& aside)
+{
+    Writer kept;
+    uint32_t count = 0;
+    std::vector<std::string> dropped;
+    try {
+        Reader r(d);
+        for (uint32_t n = r.u32(); n > 0; --n) {
+            const size_t at = r.pos();
+            const std::string sig = r.tag(), key = r.tag();
+            r.skip(4);
+            r.skip(r.u32());
+            if (sig == "MIB8") dropped.push_back("shmd " + key);
+            else kept.bytes(View(d).subspan(at, r.pos() - at)), ++count;
+        }
+        if (dropped.empty()) return;
+        kept.bytes(r.rest());
+    } catch (const PsdError&) {
+        return; // illisible : gardé tel quel
+    }
+    Writer out;
+    out.u32(count);
+    out.bytes(kept.out);
+    d = std::move(out.out);
+    aside.insert(aside.end(), dropped.begin(), dropped.end());
+}
+
 // Blocs étiquetés jusqu'à la fin ; ce qui ne se lit plus est abandonné. Ceux des calques, souvent
 // énormes, sont rendus à part sans être copiés.
-std::vector<Block> parseBlocks(Cursor& r, bool big, std::vector<LayerPart>* layers = nullptr, ReadMode mode = ReadMode::Document)
+std::vector<Block> parseBlocks(Cursor& r, bool big, std::vector<std::string>& aside, std::vector<LayerPart>* layers = nullptr, ReadMode mode = ReadMode::Document)
 {
     std::vector<Block> out;
     while (r.remaining() >= 12 && signature(r.peek(4), 0)) {
@@ -172,13 +200,20 @@ std::vector<Block> parseBlocks(Cursor& r, bool big, std::vector<LayerPart>* laye
         const bool other = b.sig == "MIB8" || b.sig == "46B8"; // autre ordre d'octets : contenu illisible
         const bool pixels = layers && layersKey(b.key), kept = !other && !pixels && mode == ReadMode::Document;
         const Extent d = r.part(n);
-        if (kept) b.data = share(d.copy());
+        if (kept) {
+            Bytes data = d.copy();
+            if (b.key == "shmd") dropForeignMeta(data, aside);
+            b.data = share(std::move(data));
+        }
         // Le bourrage varie selon les programmes : on cherche la signature suivante.
         const View after = r.peek(8);
         size_t skip = 0;
         while (skip < 4 && skip < after.size() && !signature(after, skip)) ++skip;
         r.skip(std::min<uint64_t>(skip < 4 ? skip : n & 1, r.remaining()));
-        if (other) continue;
+        if (other) {
+            aside.push_back(b.key);
+            continue;
+        }
         if (pixels) {
             if (mode == ReadMode::MergedOnly && std::ranges::any_of(*layers, [&](const LayerPart& v) { return v.first == b.key; })) continue;
             layers->emplace_back(b.key, d);
@@ -277,7 +312,7 @@ void parseLayers(const Extent& d, bool big, File& f)
         l.name.assign(name.begin(), name.end());
         extra.skip(std::min((4 - (extra.pos() - nameStart) % 4) % 4, extra.remaining()));
         Cursor blocks(Extent(extra.rest()));
-        l.blocks = parseBlocks(blocks, big);
+        l.blocks = parseBlocks(blocks, big, l.aside);
     }
     for (size_t i = 0; i < n; ++i)
         for (size_t c = 0; c < layers[i].channels.size(); ++c) {
@@ -581,7 +616,7 @@ File parse(const Extent& data, ReadMode mode)
             if (!preview) f.globalMask = mask.copy();
         }
         std::vector<LayerPart> blocks;
-        f.blocks = parseBlocks(section, h.big, &blocks, mode);
+        f.blocks = parseBlocks(section, h.big, f.aside, &blocks, mode);
         // En 16 et 32 bits, Photoshop met les calques dans un bloc global et laisse la section vide.
         const std::string_view own = h.depth == 16 ? "Lr16" : h.depth == 32 ? "Lr32" : "Layr";
         Extent layers = info;

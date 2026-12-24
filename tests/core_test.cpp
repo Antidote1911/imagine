@@ -28027,7 +28027,8 @@ static void testLayeredTiff()
     // Un bloc de calque Intel fabriqué sans l'encodeur TIFF. Le texte entre la matrice
     // et la déformation est, lui, un descripteur Macintosh.
     {
-        const auto read = [](std::string_view key, const auto& content, Document& out) {
+        std::vector<std::string> warnings;
+        const auto read = [&warnings](std::string_view key, const auto& content, Document& out) {
             TiffLayers intel;
             auto& data = intel.layers;
             auto ascii = [&](std::string_view s) { data.insert(data.end(), s.begin(), s.end()); };
@@ -28058,7 +28059,7 @@ static void testLayeredTiff()
             for (int j = 0; j < 3; ++j) le(0, 3);
             length(body);
             while (data.size() % 4) le(0, 1);
-            std::vector<std::string> warnings;
+            warnings.clear();
             return restoreTiffLayers(intel, out, warnings);
         };
         Document d(1, 1);
@@ -28095,7 +28096,7 @@ static void testLayeredTiff()
         CHECK(d.layerCount() == 1 && d.layer(0).text && d.layer(0).text->text == "Oui" && d.layer(0).text->m[4] == 3.25);
         CHECK(read("lmgm", [](auto le, auto, auto&) { le(1, 1); le(0, 3); }, d) && d.layer(0).advanced.maskHidesEffects);
         CHECK(read("vmgm", [](auto le, auto, auto&) { le(1, 1); le(0, 3); }, d) && d.layer(0).advanced.vmaskHidesEffects);
-        // Blocs que personne ne connaît : un descripteur, seul ou après une version, se convertit ; le reste est refusé
+        // Blocs que personne ne connaît : un descripteur, seul ou après une version, se convertit ; le reste est écarté
         const auto unknown = [&](int version, int extra) {
             return read("zz9z", [&](auto le, auto ascii, auto&) {
                 if (version) le(version);
@@ -28113,10 +28114,16 @@ static void testLayeredTiff()
             if (version) CHECK(r.u32() == 3);
             CHECK(psd::readVersioned(r).number("Cnt ") == 258.);
         }
+        const auto setAside = [&](bool opened) {
+            CHECK(opened && d.layerCount() == 1 && d.layer(0).psd && !psd::findBlock(d.layer(0).psd->blocks, "zz9z"));
+            CHECK(std::ranges::count_if(warnings, [](const std::string& w) { return w.ends_with("(zz9z)"); }) == 1);
+        };
+        setAside(unknown(0, 5));
+        setAside(unknown(16, 7));
+        setAside(read("zz9z", [](auto le, auto, auto&) { le(16); le(1); le(0, 2); }, d));
+        setAside(read("zz9z", [](auto le, auto, auto&) { le(7); }, d));
+        // Un champ coupé dans un bloc connu : toujours refusé
         const auto before = encodeDocument(d);
-        CHECK(!unknown(0, 5) && !unknown(16, 7));
-        CHECK(!read("zz9z", [](auto le, auto, auto&) { le(16); le(1); le(0, 2); }, d));
-        CHECK(!read("zz9z", [](auto le, auto, auto&) { le(7); }, d));
         CHECK(!read("grdm", [](auto le, auto, auto&) { le(1, 2); le(0, 2); le(0); le(65535, 2); }, d));
         CHECK(!read("curv", [](auto le, auto, auto&) { le(1, 1); le(1, 2); le(1); le(0); }, d));
         CHECK(encodeDocument(d) == before);
@@ -28394,6 +28401,126 @@ static void testIntelBlocks()
             std::vector<std::string> w1, w2;
             CHECK(restoreTiffLayers(mac, one, w1) && restoreTiffLayers(intel, other, w2) && w1 == w2 && encodeDocument(one) == encodeDocument(other));
         }
+}
+
+// Blocs de structure inconnue d'un TIFF Intel : les calques restent, le bloc est écarté et signalé, et ses octets ne sont jamais
+// réécrits (PhotoCraft, transcode.rs : unknown_blocks_from_a_little_endian_file_are_kept_with_their_byte_order)
+static void testIntelUnknownBlocks()
+{
+    using namespace img;
+    Document d(40, 30);
+    d.layer(d.addLayer("Peint")).pixels.fillRect({2, 3, 20, 10}, {200, 40, 10, 255});
+    d.addLayer("Réglage");
+    for (const bool big : {false, true}) {
+        std::string error;
+        std::vector<std::string> notes;
+        PsdWriteOptions options;
+        options.big = big;
+        const std::vector<uint8_t> written = writePsd(d, error, &notes, options); // raw y garde ses pixels
+        psd::File raw = psd::parseFile(written);
+        const psd::Bytes secret{0xde, 0xad, 0xbe, 0xef, 0x15, 0x2a};
+        // Le convertisseur laisse « imAd » et « Mt16 » tels quels : renommés après coup, ce sont des blocs inconnus écrits par Photoshop
+        psd::LayerRecord &painted = raw.layers[raw.layers.size() - 2], &adjusted = raw.layers.back();
+        psd::Writer credentials, meta;
+        credentials.u32(3);
+        psd::writeVersioned(credentials, psd::Descriptor("null").with("Nm  ", psd::Value::str("Été")));
+        credentials.u64(0);
+        meta.u32(2);
+        psd::Writer known;
+        psd::writeVersioned(known, psd::Descriptor("null").with("timeScope", psd::Value::integer(70000)));
+        meta.tag("8BIM"), meta.tag("mdyn"), meta.u32(0), meta.u32(4), meta.u32(0x6b6b6b6b);
+        meta.tag("8BIM"), meta.tag("sgrp"), meta.u32(0), meta.u32(static_cast<uint32_t>(known.out.size())), meta.bytes(known.out);
+        painted.blocks.push_back({"8BIM", "imAd", psd::share(secret)});
+        painted.blocks.push_back({"8BIM", "CAI ", psd::share(credentials.out)});
+        painted.blocks.push_back({"8BIM", "shmd", psd::share(meta.out)});
+        adjusted.rect = {};
+        adjusted.flags = psd::layerflag::Bit4Useful | psd::layerflag::PixelsIrrelevant;
+        adjusted.blocks.push_back({"8BIM", "imAd", psd::share(secret)});
+        raw.blocks.insert(raw.blocks.begin(), {"8BIM", "Mt16", psd::share(secret)}); // le premier : l'ordre de la pile se lit sur lui
+        TiffLayers intel;
+        intel.layers = psd::imageSourceData(raw);
+        CHECK(setTiffLayerByteOrder(intel, false));
+        const auto rename = [&](std::string_view from, std::vector<std::string_view> to) {
+            auto at = intel.layers.begin();
+            for (const std::string_view key : to) {
+                at = std::search(at, intel.layers.end(), from.begin(), from.end());
+                CHECK(at != intel.layers.end());
+                if (at == intel.layers.end()) return;
+                at = std::copy(key.begin(), key.end(), at);
+            }
+        };
+        rename("dAmi", {"hSyt", "wen0"}); // tySh, 0new
+        rename("61tM", {"hplA"});
+        rename("nydm", {"zzyx"});
+        const std::string_view cai = " IAC"; // une provenance remplie
+        const auto provenance = std::search(intel.layers.begin(), intel.layers.end(), cai.begin(), cai.end());
+        CHECK(provenance != intel.layers.end());
+        if (provenance == intel.layers.end()) continue;
+        std::fill_n(provenance + 8 + static_cast<std::ptrdiff_t>(credentials.out.size() - 8), 4, uint8_t{0x5e});
+        const FlatImage flat = forFile(d, {});
+        const auto open = [&](const TiffLayers& pile, bool inFile, Document& out, std::vector<std::string>& said) {
+            out = documentFromFlat(flat, "Fond", "Image");
+            const FileSource source = memorySource(pile.layers);
+            TiffLayers held;
+            held.resources = pile.resources;
+            if (inFile) held.file = &source, held.size = pile.layers.size();
+            else held.layers = pile.layers;
+            return restoreTiffLayers(held, out, said);
+        };
+        Document one(1, 1), other(1, 1);
+        std::vector<std::string> w1, w2;
+        CHECK(open(intel, false, one, w1) && open(intel, true, other, w2));
+        CHECK(w1 == w2 && encodeDocument(one) == encodeDocument(other));
+        const std::vector<std::string> want{
+            "Calque « Peint » : des données en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (tySh, CAI, shmd xyzz)",
+            "Calque « Réglage » : des données en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (0new)",
+            "Des données du document en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (Alph).",
+            "Calque « Réglage » : réglage inconnu ; le calque est gardé, mais sans effet",
+        };
+        CHECK(w1 == want);
+        CHECK(one.layerCount() == d.layerCount() && one.validTree());
+        if (one.layerCount() != d.layerCount()) continue;
+        const Layer &kept = one.layer(one.layerCount() - 2), &empty = one.layer(one.layerCount() - 1);
+        CHECK(kept.pixels.pixel(5, 5) == (Rgba8{200, 40, 10, 255}));
+        CHECK(empty.name == "Réglage" && !empty.adjustment && empty.psd && empty.psd->frozen);
+        const psd::Block* left = kept.psd ? psd::findBlock(kept.psd->blocks, "shmd") : nullptr;
+        CHECK(left && left->data);
+        if (left && left->data) { // l'élément connu reste
+            psd::Reader r(*left->data);
+            CHECK(r.u32() == 1 && r.tag() == "8BIM" && r.tag() == "sgrp");
+            r.skip(8);
+            CHECK(psd::readVersioned(r).number("timeScope") == 70000.);
+        }
+        // Réenregistré dans les deux ordres et en PSD : rien des blocs écartés, et plus rien à signaler
+        const auto clean = [&](const std::vector<uint8_t>& bytes) {
+            for (const psd::Bytes& gone : {secret, psd::Bytes{0x5e, 0x5e, 0x5e, 0x5e}, psd::Bytes{0x6b, 0x6b, 0x6b, 0x6b}})
+                CHECK(std::search(bytes.begin(), bytes.end(), gone.begin(), gone.end()) == bytes.end());
+        };
+        clean(savePsd(one));
+        TiffLayers again;
+        CHECK(tiffLayerData(one, false, flat.alpha, true, again, error, notes, {}, false, big));
+        clean(again.layers);
+        for (const bool mac : {true, false}) {
+            TiffLayers pile = again;
+            CHECK(setTiffLayerByteOrder(pile, mac));
+            Document back(1, 1);
+            std::vector<std::string> said;
+            CHECK(open(pile, !mac, back, said) && said.empty() && back.layerCount() == one.layerCount());
+        }
+        // À l'écriture, un bloc inconnu ne se convertit pas et rien n'est perdu en silence
+        raw.blocks.front().key = "Alph";
+        TiffLayers unknown;
+        unknown.layers = psd::imageSourceData(raw);
+        CHECK(!setTiffLayerByteOrder(unknown, false));
+        // Une longueur fausse, elle, fait encore tout refuser
+        const std::string_view mark = "hSyt";
+        const auto at = std::search(intel.layers.begin(), intel.layers.end(), mark.begin(), mark.end());
+        CHECK(at != intel.layers.end());
+        if (at == intel.layers.end()) continue;
+        *(at + 6) = 0x7f;
+        w1.clear(), w2.clear();
+        CHECK(!open(intel, false, one, w1) && !open(intel, true, other, w2) && w1 == w2 && w1.size() == 1);
+    }
 }
 
 // objet_style.psd dont l'élément lié est remplacé par encode_library_linked_file de PhotoCraft (#18654).
@@ -40525,6 +40652,7 @@ static void testFrequencySeparation()
     X(testJxlFiles) \
     X(testLayeredTiff) \
     X(testIntelBlocks) \
+    X(testIntelUnknownBlocks) \
     X(testFlatImageDocument) \
     X(testPathsToIllustrator) \
     X(testStackStats) \
