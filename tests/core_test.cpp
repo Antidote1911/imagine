@@ -5855,6 +5855,57 @@ static void testStrokeTail()
     }
 }
 
+// Cadre du contenu d'un calque : sur 8, 16 et 32 bits, à des tuiles de bord et avec des alphas trop faibles pour 8 bits,
+// celui que donne la lecture de chaque pixel
+static void testContentBoundsExact()
+{
+    using namespace img;
+    const auto slow = [](const Plane& p) {
+        const Rect b = p.pixels.bounds();
+        Rect r;
+        const auto c = p.pixels.color();
+        std::vector<float> row(static_cast<size_t>(std::max(b.w, 0)) * (c ? c->format.channels() : 1));
+        for (int y = b.y; y < b.bottom(); ++y) {
+            if (c) readNative(p.pixels, *c, {b.x, y, b.w, 1}, row.data());
+            for (int x = b.x; x < b.right(); ++x) {
+                const bool on = c ? row[static_cast<size_t>(x - b.x) * c->format.channels() + c->format.colors()] > 0 : p.pixels.pixel(x, y).a > 0;
+                if (on) r = r.united({x + p.x, y + p.y, 1, 1});
+            }
+        }
+        return r;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (int k = 0; k < 6; ++k) {
+            Document d(900, 700);
+            d.addLayer("a");
+            Layer& l = *d.activeLayer();
+            if (k != 5) l.pixels.fillRect(k == 1 ? Rect{-40, -300, 700, 640} : Rect{130, 90, 640, 430}, {200, 90, 30, 255});
+            if (k == 2) l.pixels.fillRect({400, 300, 90, 90}, {});
+            if (k == 3) l.pixels.fillRect({860, 610, 3, 2}, {1, 1, 1, 1});
+            l.x = -17;
+            l.y = 9;
+            if (depth != SampleType::U8) {
+                convertDepth(d, depth, false, "f", "g");
+                if (k == 4 || k == 5) { // presque transparent : l'image 8 bits n'en montre rien
+                    const float px[4] = {0.5f, 0.2f, 0.1f, 0.0005f};
+                    writeNative(d.activeLayer()->pixels, d.color, {60, 650, 1, 1}, px);
+                    CHECK(d.activeLayer()->pixels.pixel(60, 650).a == 0);
+                }
+                if (k == 2) d.activeLayer()->pixels.fillRect({20, 30, 50, 40}, {90, 90, 90, 90}); // valeurs exactes à refaire
+            }
+            const Rect b = contentBounds(*d.activeLayer());
+            CHECK(b == slow(*d.activeLayer()));
+            CHECK(b.empty() == (k == 5 && depth == SampleType::U8));
+        }
+    // Un masque est opaque partout où il a des tuiles
+    Document d(600, 300);
+    d.addLayer("a");
+    d.activeLayer()->mask.emplace();
+    d.activeLayer()->mask->pixels.fillRect({300, 10, 20, 20}, {40, 40, 40, 255});
+    d.activeLayer()->mask->pixels.packGray();
+    CHECK((contentBounds(*d.activeLayer()->mask) == Rect{256, 0, 256, 256}));
+}
+
 // Un grand tampon de toute sorte, réparti sur les cœurs, donne les pixels du même calcul fait à la suite : Pinceau, Crayon,
 // Gomme, source (clonage, historique, motif), modes, Bruit, Bords humides, Dynamique de la couleur, Impressionniste et outils de
 // retouche, en 8, 16 et 32 bits, sur un calque décalé
@@ -37314,6 +37365,7 @@ int main()
     testAbr();
     testStrokeTail();
     testSharedDabs();
+    testContentBoundsExact();
     testBrushPresets();
     testSymmetry();
     testPathSymmetry();

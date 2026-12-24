@@ -7,7 +7,9 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,8 +48,28 @@ struct PixelFormat {
 };
 
 // Échantillons normalisés : 0 à 1 sur 8 et 16 bits, la valeur telle quelle sur 32 bits
-float readSample(const uint8_t* bytes, SampleType s, int index);
-void writeSample(uint8_t* bytes, SampleType s, int index, float v);
+// (écrits ici : lus et écrits par millions, ils se fondent dans la boucle de l'appelant)
+inline float readSample(const uint8_t* bytes, SampleType s, int index)
+{
+    if (s == SampleType::U8) return static_cast<float>(bytes[index]) / 255.f;
+    if (s == SampleType::U16) {
+        uint16_t v;
+        std::memcpy(&v, bytes + static_cast<size_t>(index) * 2, 2);
+        return static_cast<float>(v) / 65535.f;
+    }
+    float v;
+    std::memcpy(&v, bytes + static_cast<size_t>(index) * 4, 4);
+    return v;
+}
+inline void writeSample(uint8_t* bytes, SampleType s, int index, float v)
+{
+    const auto unit = [](float x) { return x < 0.f || std::isnan(x) ? 0.f : x > 1.f ? 1.f : x; };
+    if (s == SampleType::U8) bytes[index] = static_cast<uint8_t>(unit(v) * 255.f + 0.5f);
+    else if (s == SampleType::U16) {
+        const auto q = static_cast<uint16_t>(unit(v) * 65535.f + 0.5f);
+        std::memcpy(bytes + static_cast<size_t>(index) * 2, &q, 2);
+    } else std::memcpy(bytes + static_cast<size_t>(index) * 4, &v, 4);
+}
 
 // ---------------------------------------------------------------- formules sans profil
 float srgbToLinear(float v);

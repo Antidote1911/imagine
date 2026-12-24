@@ -141,28 +141,6 @@ void mulAdd(const std::array<double, 9>& a, const double v[3], double o[3])
 
 // ---------------------------------------------------------------- échantillons
 
-float readSample(const uint8_t* b, SampleType s, int i)
-{
-    if (s == SampleType::U8) return static_cast<float>(b[i]) / 255.f;
-    if (s == SampleType::U16) {
-        uint16_t v;
-        std::memcpy(&v, b + static_cast<size_t>(i) * 2, 2);
-        return static_cast<float>(v) / 65535.f;
-    }
-    float v;
-    std::memcpy(&v, b + static_cast<size_t>(i) * 4, 4);
-    return v;
-}
-
-void writeSample(uint8_t* b, SampleType s, int i, float v)
-{
-    if (s == SampleType::U8) b[i] = static_cast<uint8_t>(unit(v) * 255.f + 0.5f);
-    else if (s == SampleType::U16) {
-        const auto q = static_cast<uint16_t>(unit(v) * 65535.f + 0.5f);
-        std::memcpy(b + static_cast<size_t>(i) * 2, &q, 2);
-    } else std::memcpy(b + static_cast<size_t>(i) * 4, &v, 4);
-}
-
 // ---------------------------------------------------------------- formules
 
 float srgbToLinear(float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); }

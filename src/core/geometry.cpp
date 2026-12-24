@@ -636,38 +636,45 @@ std::optional<Rect> strokedPathFrame(const Layer& layer, SampleType sample, Rect
 
 Rect contentBounds(const Plane& layer)
 {
-    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
-    bool any = false;
+    int x0 = INT_MAX, y0 = INT_MAX, x1 = INT_MIN, y1 = INT_MIN; // dernier pixel compris
     const DocumentColor* color = layer.pixels.color().get();
-    std::vector<float> exact(color ? static_cast<size_t>(kTile * color->format.channels()) : 0);
-    std::vector<uint8_t> seen(color ? kTile * 4 : 0);
     for (const auto& [key, t] : layer.pixels.tiles()) {
         const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
-        static const std::vector<uint8_t> full(kTile * 4, 255); // un masque est opaque partout
-        for (int y = 0; y < kTile; ++y) {
-            const uint8_t* row = t->gray ? full.data() : t->at(0, y);
-            if (color && (row[3] == 0 || row[kTile * 4 - 1] == 0)) { // un alpha exact peut être trop faible pour 8 bits
-                readNative(layer.pixels, *color, {ox, oy + y, kTile, 1}, exact.data());
-                const size_t n = exact.size() / kTile;
-                for (size_t x = 0; x < kTile; ++x) seen[x * 4 + 3] = exact[x * n + n - 1] > 0;
-                row = seen.data();
-            }
-            int a = 0, b = kTile - 1;
-            while (a < kTile && row[a * 4 + 3] == 0) ++a;
-            if (a == kTile) continue;
-            while (row[b * 4 + 3] == 0) --b;
-            if (!any) {
-                x0 = ox + a, x1 = ox + b, y0 = y1 = oy + y;
-                any = true;
-                continue;
-            }
+        const auto extend = [&](int a, int b, int y) {
             x0 = std::min(x0, ox + a);
             x1 = std::max(x1, ox + b);
             y0 = std::min(y0, oy + y);
             y1 = std::max(y1, oy + y);
+        };
+        if (t->gray) { // un masque est opaque partout
+            extend(0, kTile - 1, 0);
+            extend(0, kTile - 1, kTile - 1);
+            continue;
+        }
+        std::shared_ptr<const NativePixels> exact; // lues une fois par tuile, et seulement s'il le faut
+        for (int y = 0; y < kTile; ++y) {
+            // Sur une ligne déjà dans le cadre, seuls les pixels à gauche et à droite de lui peuvent l'agrandir
+            const bool known = oy + y >= y0 && oy + y <= y1;
+            const int left = known ? std::clamp(x0 - ox, 0, kTile) : kTile, right = known ? std::clamp(x1 - ox + 1, 0, kTile) : 0;
+            if (left == 0 && right == kTile) continue;
+            const auto look = [&](auto painted) {
+                int a = 0, b = kTile;
+                while (a < left && !painted(a)) ++a;
+                const int stop = known ? right : a; // une ligne vide n'est lue qu'une fois
+                while (b > stop && !painted(b - 1)) --b;
+                if (a < left) extend(a, a, y);
+                if (b > right && b > stop) extend(b - 1, b - 1, y);
+            };
+            const uint8_t* row = t->at(0, y);
+            if (color && (row[3] == 0 || row[kTile * 4 - 1] == 0)) { // un alpha exact peut être trop faible pour 8 bits
+                if (!exact) exact = nativeOf(t.get(), *color);
+                const uint8_t* in = exact->at(0, y);
+                const int n = color->format.channels();
+                look([&](int x) { return readSample(in, color->format.sample, x * n + n - 1) > 0; });
+            } else look([&](int x) { return row[x * 4 + 3] != 0; });
         }
     }
-    if (!any) return {};
+    if (x1 < x0) return {};
     return {x0 + layer.x, y0 + layer.y, x1 - x0 + 1, y1 - y0 + 1};
 }
 
