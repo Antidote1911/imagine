@@ -289,6 +289,7 @@ struct Frame {
     size_t expected;
     size_t start; // premier octet de la trame dans out
     uint64_t window = 0;
+    size_t blockLimit() const { return static_cast<size_t>(std::min<uint64_t>(window, kMaxBlock)); }
     HuffmanTable huffman;
     FseTable literalLengths, offsets, matchLengths;
     std::array<size_t, 3> repeat{1, 4, 8};
@@ -417,7 +418,7 @@ struct Frame {
             put(literals.data() + used, literal);
             used += literal;
             copy(back, match);
-            need(out.size() - before <= kMaxBlock);
+            need(out.size() - before <= blockLimit());
             if (i + 1 < count) {
                 sl = cl.base + static_cast<size_t>(b.read(cl.bits));
                 sm = cm.base + static_cast<size_t>(b.read(cm.bits));
@@ -427,7 +428,7 @@ struct Frame {
         }
         need(b.pos == 0);
         put(literals.data() + used, literals.size() - used);
-        need(out.size() - before <= kMaxBlock);
+        need(out.size() - before <= blockLimit());
     }
 };
 
@@ -454,7 +455,7 @@ void frame(Input& in, size_t expected, std::vector<uint8_t>& out, uint64_t maxWi
         const auto h = static_cast<uint32_t>(little(in.take(3), 3));
         last = h & 1;
         const size_t n = h >> 3;
-        need(n <= kMaxBlock);
+        need(n <= f.blockLimit() || (h >> 1 & 3) > 1);
         switch (h >> 1 & 3) {
         case 0: f.put(in.take(n), n); break;
         case 1: {
@@ -463,7 +464,10 @@ void frame(Input& in, size_t expected, std::vector<uint8_t>& out, uint64_t maxWi
             out.insert(out.end(), n, v);
             break;
         }
-        case 2: f.compressed(Input{in.take(n), n}); break;
+        case 2:
+            need(n <= kMaxBlock);
+            f.compressed(Input{in.take(n), n});
+            break;
         default: need(false);
         }
     }
@@ -480,9 +484,7 @@ bool zstdDecompress(const uint8_t* data, size_t size, size_t expected, std::vect
     try {
         Input in{data, size};
         while (in.left() > 0) {
-            const size_t before = out.size();
             frame(in, expected, out, maxWindow);
-            need(out.size() > before); // une trame vide ferait tourner pour rien
         }
     } catch (const Broken&) {
         return false;
