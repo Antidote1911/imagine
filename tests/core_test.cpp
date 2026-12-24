@@ -28330,12 +28330,12 @@ static void testIntelBlocks()
                         Document out = documentFromFlat(flat, "Fond", "Image");
                         TiffLayers held;
                         held.resources = pile->resources;
-                        uint64_t most = 0;
+                        std::atomic<uint64_t> most = 0; // plusieurs fils lisent à la fois
                         std::vector<uint8_t> file(77, 5); // la pile n'est pas au début du fichier
                         file.insert(file.end(), pile->layers.begin(), pile->layers.end());
                         const FileSource source{file.size(), [&](uint64_t at, std::span<uint8_t> to) {
                                                     CHECK(at + to.size() <= file.size());
-                                                    most = std::max<uint64_t>(most, to.size());
+                                                    for (uint64_t seen = most; seen < to.size() && !most.compare_exchange_weak(seen, to.size());) {}
                                                     return memorySource(file).read(at, to);
                                                 }};
                         if (inFile) held.file = &source, held.at = 77, held.size = pile->layers.size();
