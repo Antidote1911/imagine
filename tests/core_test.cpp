@@ -13919,6 +13919,61 @@ static void testSharedHealing()
         }
         CHECK(shared == alone);
     }
+    // Plusieurs couches ensemble : chacune comme si elle était seule, qu'elle converge vite, lentement, ou soit nulle
+    {
+        std::vector<float> all(hole.size() * 5);
+        const std::vector<float> none(hole.size(), 0.0f);
+        const std::vector<float>* const parts[5] = {&rough, &almost, &none, &flat, &rough};
+        for (size_t i = 0; i < hole.size(); ++i)
+            for (size_t c = 0; c < 5; ++c) all[i * 5 + c] = (*parts[c])[i] * (c == 4 ? -0.3f : 1.0f);
+        const std::vector<float> filled = img::membraneFill(w, h, 5, all, hole);
+        for (size_t c = 0; c < 5; ++c) {
+            std::vector<float> one(hole.size()), mine(hole.size());
+            for (size_t i = 0; i < hole.size(); ++i) one[i] = all[i * 5 + c], mine[i] = filled[i * 5 + c];
+            img::solveMembrane(w, h, hole, one);
+            CHECK(mine == one);
+        }
+    }
+    // Les lignes avancent quatre par quatre : au bit près ce que donnent des passes pixel après pixel. Une grille de sept
+    // lignes se résout sans grille plus grossière, donc depuis la moyenne des valeurs connues
+    {
+        const int bw = 300, bh = 7;
+        std::vector<uint8_t> gap(static_cast<size_t>(bw) * bh);
+        std::vector<float> fast(gap.size());
+        double sum = 0;
+        size_t known = 0;
+        // Des trous décalés d'une ligne à l'autre, en deux morceaux, jusqu'aux deux bords
+        const int from[bh] = {9, 40, 0, 90, 3, 60, 5}, to[bh] = {30, 280, 200, 97, 300, 150, 20};
+        for (int y = 0; y < bh; ++y)
+            for (int x = 0; x < bw; ++x) {
+                const size_t i = static_cast<size_t>(y) * bw + x;
+                gap[i] = x >= from[y] && x < to[y] && x % 70 != 33 + y;
+                fast[i] = 0.5f + 0.4f * std::sin(0.3f * x + 1.1f * y);
+                if (!gap[i]) sum += fast[i], ++known;
+            }
+        std::vector<float> plain = fast;
+        for (size_t i = 0; i < gap.size(); ++i)
+            if (gap[i]) plain[i] = static_cast<float>(sum / static_cast<double>(known));
+        float most = 1;
+        for (int it = 0; it < 2000 && most >= 2e-5f; ++it) {
+            most = 0;
+            for (int y = 0; y < bh; ++y)
+                for (int x = 0; x < bw; ++x) {
+                    if (!gap[static_cast<size_t>(y) * bw + x]) continue;
+                    float* q = &plain[static_cast<size_t>(y) * bw + x];
+                    float around = 0, n = 0;
+                    if (x > 0) around += q[-1], n += 1;
+                    if (x + 1 < bw) around += q[1], n += 1;
+                    if (y > 0) around += *(q - bw), n += 1;
+                    if (y + 1 < bh) around += q[bw], n += 1;
+                    const float d = 1.85f * (around / n - *q);
+                    *q += d;
+                    most = std::max(most, std::abs(d));
+                }
+        }
+        img::solveMembrane(bw, bh, gap, fast);
+        CHECK(fast == plain);
+    }
     using namespace img;
     for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
         Document doc(800, 640);
