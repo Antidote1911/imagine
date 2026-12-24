@@ -18483,6 +18483,13 @@ private slots:
         w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(true);
         QTRY_COMPARE(w.taskBarKind(), QStringLiteral("shape"));
         QTRY_COMPARE(w.propertiesPanel()->kind(), QStringLiteral("Calque de forme"));
+        // Une sélection sur le canevas montre sa barre à la place ; hors du canevas, celle de la forme reste (PhotoCraft #29026)
+        {
+            s->selectMask(img::Mask::rect(180, 160, {120, 100, 30, 20}), QStringLiteral("Sélection"));
+            QTRY_COMPARE(w.taskBarKind(), QStringLiteral("selection"));
+            s->deselect();
+            QTRY_COMPARE(w.taskBarKind(), QStringLiteral("shape"));
+        }
         for (const auto& [panel, prefix] : {std::pair<std::function<QWidget*()>, QString>{[&] { return static_cast<QWidget*>(w.propertiesPanel()); }, QStringLiteral("shapeFill")},
                                             {[&] { return static_cast<QWidget*>(w.taskBar()); }, QStringLiteral("shapeTaskBarFill")}}) {
             const int start = s->history().index();

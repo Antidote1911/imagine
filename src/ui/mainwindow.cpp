@@ -10908,6 +10908,7 @@ void MainWindow::updateTaskBar()
         const img::Document& d = s->doc();
         const QTransform view = QTransform(c->zoom(), 0, 0, c->zoom(), c->fromDoc({0, 0}).x(), c->fromDoc({0, 0}).y()) * c->viewRotation();
         const TransformState& t = tools_.transform;
+        const img::Rect chosen = d.hasSelection() ? d.selection().bounds().intersected(d.bounds()) : img::Rect{};
         if (tools_.tool == Tool::Crop) {
             // Recadrage : sous le cadre, centrée ; un recadrage appliqué ou abandonné ouvre un autre contexte
             const img::CropFrame f = c->cropFrame();
@@ -10937,10 +10938,11 @@ void MainWindow::updateTaskBar()
             context = QStringLiteral("adjustmentBrush %1").arg(quintptr(s));
             anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
         } else if (const img::Layer* sl = d.activeLayer();
-                   sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && d.shown(d.active()) && img::liveShape(*sl->vmask) &&
+                   chosen.empty() && sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && d.shown(d.active()) && img::liveShape(*sl->vmask) &&
                    img::liveShape(*sl->vmask)->kind == img::LiveShape::Kind::Rect && sl->vmask->path.controlBounds()) {
             // Calque de forme seul sélectionné, rectangle dynamique visible : sous la forme, alignée sur son bord gauche
-            // (PhotoCraft #16755 ; une ellipse ou un tracé n'ont pas de barre). Refaite quand la forme change
+            // (PhotoCraft #16755 ; une ellipse ou un tracé n'ont pas de barre). Refaite quand la forme change. Une sélection sur
+            // le canevas montre sa propre barre à la place (#29026)
             const auto cb = *sl->vmask->path.controlBounds();
             kind = QStringLiteral("shape");
             anchor = view.mapRect(QRectF(QPointF(cb[0], cb[1]), QPointF(cb[2], cb[3])));
@@ -10981,7 +10983,7 @@ void MainWindow::updateTaskBar()
             context = QStringLiteral("gradient %1 %2").arg(quintptr(s)).arg(l.uid);
         } else if (tools_.tool != Tool::Crop && d.hasSelection()) {
             // Sélection : sous son bord bas, alignée sur son bord gauche ; sous l'image et centrée quand elle la couvre
-            const img::Rect b = d.selection().bounds().intersected(d.bounds());
+            const img::Rect& b = chosen;
             if (!b.empty()) {
                 const bool whole = b.x == 0 && b.y == 0 && b.w == d.width() && b.h == d.height();
                 kind = QStringLiteral("selection");
