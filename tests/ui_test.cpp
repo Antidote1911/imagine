@@ -32391,7 +32391,7 @@ private slots:
         w.resize(1200, 800);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        CanvasWidget* canvas = w.newDocument(60, 40, true); // Correction sélective refuse un calque vide
         Session* s = canvas->session();
         const auto withDialog = [&](const char* id, std::function<void(QDialog*)> act) {
             bool seen = false;
@@ -69292,6 +69292,8 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Escape);
         QCOMPARE(canvas->cropFrame().angle, 0.0);
 
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(200, 150)); // un clic ramène le cadre caché par Échap
+        QVERIFY(!canvas->cropHidden());
         // Agrandi à gauche : la couleur d'arrière-plan, ou d'après le contenu
         auto* fill = w.findChild<QComboBox*>(QStringLiteral("cropFill"));
         for (const bool aware : {false, true}) {
@@ -69703,6 +69705,7 @@ private slots:
 
         // Sans « Supprimer les pixels rognés », ce qui sort du cadre est gardé
         w.tools().cropDelete = false;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(200, 150)); // un clic ramène le cadre caché par Échap
         drag(at(0, 0), at(100, 100)); // poignée du coin haut gauche
         QCOMPARE(canvas->cropRect(), QRect(100, 100, 300, 200));
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
