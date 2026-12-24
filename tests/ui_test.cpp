@@ -77731,6 +77731,119 @@ private slots:
     }
 
 
+    // Tout verrouiller (PhotoCraft #25704, #12040, #3132) : les dix effets grisés, les autres commandes de style permises ; un
+    // clic sur un texte verrouillé alerte ; un texte en cours de saisie est validé avant le verrou, ou ne change plus
+    void lockAllStylesAndTyping()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = w.currentSession();
+        img::Document& d = s->doc();
+        s->addLayer();
+        const int target = d.active();
+        const std::vector<const char*> effects{"bevelEmboss", "stroke", "innerShadow", "innerGlow", "satin", "colorOverlay", "gradientOverlay", "patternOverlay", "outerGlow", "dropShadow"};
+        const auto act = [&](const char* id) { return w.command(QStringLiteral("layer.layerStyle.") + QLatin1String(id)); };
+        const auto lock = [&](uint8_t own, uint8_t group) {
+            d.layer(target).locks = own, d.layer(target).groupLocks = group;
+            emit s->layersChanged();
+            QApplication::processEvents();
+        };
+        img::LayerStyle style;
+        style.items.push_back({.kind = img::FxKind::Stroke});
+        QVERIFY(s->setLayerStyle(target, style, QStringLiteral("Style")));
+        act("copyLayerStyle")->trigger();
+        for (const auto& [own, group, live] : {std::tuple{int(img::LockAll), 0, false}, {int(img::LockPixels | img::LockPosition | img::LockTransparency), 0, true}, {0, int(img::LockAll), true}, {0, 0, true}}) {
+            lock(uint8_t(own), uint8_t(group));
+            for (const char* id : effects) QVERIFY2(act(id)->isEnabled() == live, id);
+            for (const char* id : {"blendingOptions", "copyLayerStyle", "pasteLayerStyle", "clear", "hideAllEffects", "scaleEffects"}) QVERIFY2(act(id)->isEnabled(), id);
+        }
+        lock(img::LockAll, 0);
+        QVERIFY(act("stroke")->isChecked()); // la coche reste
+        act("hideAllEffects")->trigger();
+        QVERIFY(!d.layer(target).style->enabled);
+        QVERIFY(s->setEffectVisible(target, -1, true) && d.layer(target).style->enabled);
+        // Options de fusion : la boîte s'ouvre, OK est refusé
+        int states = s->history().count();
+        const uint8_t opacity = d.layer(target).opacity;
+        bool seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<LayerStyleDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            seen = true;
+            dlg->showEffect(img::FxKind::DropShadow, true);
+            dlg->accept();
+        });
+        act("blendingOptions")->trigger();
+        QVERIFY(seen && s->history().count() == states && d.layer(target).opacity == opacity);
+        QVERIFY(d.layer(target).style->items.size() == 1 && w.statusBar()->currentMessage().contains(QStringLiteral("verrouillé")));
+        // Une action ne change pas non plus les effets ; effacer le style reste permis
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, &w, [] {
+            if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) box->reject();
+        });
+        closer.start(20);
+        img::LayerStyle other = style;
+        other.items.front().kind = img::FxKind::Satin;
+        w.findChild<ActionsPanel*>()->playSteps({{.command = std::string(img::kActionPhotoshopStep), .values = {img::atn::value(img::atn::styleOp(other))}}});
+        closer.stop();
+        QVERIFY(d.layer(target).style->items.front().kind == img::FxKind::Stroke && s->history().count() == states);
+        act("clear")->trigger();
+        QVERIFY(!d.layer(target).style || d.layer(target).style->items.empty());
+        lock(0, 0);
+
+        // Texte
+        w.setTool(Tool::Type);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(60, 100));
+        QTest::keyClicks(c, QStringLiteral("Texte"));
+        QVERIFY(c->isEditingText());
+        const int text = d.active();
+        states = s->history().count();
+        s->setSelectedLock(img::LockAll, true); // validé, nommé, puis verrouillé
+        QVERIFY(!c->isEditingText() && d.layer(text).name == "Texte" && (d.layer(text).locks & img::LockAll));
+        QCOMPARE(s->history().count(), states + 2);
+        const img::Rect ink = img::contentBounds(d.layer(text));
+        const QPoint on = at(ink.x + ink.w / 2.0, ink.y + ink.h / 2.0);
+        const auto click = [&](QPoint p) {
+            QTest::mousePress(c, Qt::LeftButton, {}, p);
+            QString said;
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                said = box->text();
+                box->accept();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+            QTest::mouseRelease(c, Qt::LeftButton, {}, p);
+            return said;
+        };
+        s->setActiveLayer(target);
+        states = s->history().count();
+        QCOMPARE(click(on), QStringLiteral("Impossible d'utiliser l'outil Texte, car le calque est verrouillé."));
+        QVERIFY(d.active() == text && !c->isEditingText() && s->history().count() == states);
+        // Ailleurs, un texte neuf ; un clic sur le texte verrouillé ne fait alors que le valider
+        QVERIFY(click(at(60, 220)).isEmpty() && c->isEditingText());
+        QTest::keyClicks(c, QStringLiteral("Autre"));
+        QVERIFY(click(on).isEmpty() && !c->isEditingText());
+        QCOMPARE(d.layer(text).text->text, std::string("Texte"));
+        // Position verrouillée seule : la saisie reste permise
+        s->setActiveLayer(text);
+        s->setSelectedLocks(img::LockAll | img::LockPosition, img::LockPosition);
+        QVERIFY(click(on).isEmpty() && c->isEditingText());
+        // Verrouillé pendant qu'on le reprend : ouvert, mais plus rien ne s'y tape
+        s->setSelectedLock(img::LockAll, true);
+        QVERIFY(c->isEditingText());
+        QTest::keyClicks(c, QStringLiteral("xyz"));
+        QTest::keyClick(c, Qt::Key_Backspace);
+        QCOMPARE(c->editedText(), QStringLiteral("Texte"));
+        QCOMPARE(d.layer(text).text->text, std::string("Texte"));
+        c->commitText();
+        QCOMPARE(d.layer(text).text->text, std::string("Texte"));
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
     void layerGroups()
     {
         MainWindow w;

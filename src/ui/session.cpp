@@ -2120,9 +2120,10 @@ void Session::setLayerOpacity(int i, int percent)
 bool Session::canStyle(int i) const
 {
     if (i < 0 || i >= doc_.layerCount()) return false;
-    const img::Layer& l = doc_.layer(i);
-    return !l.adjustment && !(l.allLocks() & img::LockAll);
+    return !doc_.layer(i).adjustment;
 }
+
+bool Session::effectsLocked(int i) const { return i >= 0 && i < doc_.layerCount() && (doc_.layer(i).locks & img::LockAll); }
 
 void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::BlendMode blend, int opacity, int fill, img::GlobalLight light,
                             std::optional<img::AdvancedBlending> advanced, const img::Layer* original)
@@ -8899,6 +8900,7 @@ void Session::setSelectedFillOpacity(int percent)
 
 void Session::setSelectedLocks(uint8_t mask, uint8_t values)
 {
+    if (mask & values & img::LockAll) emit aboutToLockAll();
     bool changed = false;
     for (int i : doc_.selectedLayers()) {
         img::Layer& l = doc_.layer(i);

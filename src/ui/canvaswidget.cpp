@@ -255,6 +255,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (!text_) update();
     });
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    // Tout verrouiller valide d'abord un texte neuf en cours de saisie ; vide, il reste ouvert (PhotoCraft commit_before_locking)
+    connect(session_, &Session::aboutToLockAll, this, [this] {
+        if (text_ && text_->isNew && !text_->mask && !text_->s.trimmed().isEmpty() && std::ranges::count(session_->doc().selectedLayers(), text_->layer)) commitText();
+    });
     connect(session_, &Session::textStylesChanged, this, [this](const img::TextStyles& before) {
         editText([&](img::TextContent& t, size_t, size_t) { t = img::followingTextStyles(t, before, session_->doc().textStyles); });
     });

@@ -446,7 +446,8 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
         // Un calque de texte sous le pointeur : on le reprend
         if (const int i = textLayerAt(d); i >= 0) {
             if (session_->doc().layer(i).allLocks() & img::LockAll) {
-                emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
+                session_->setActiveLayer(i); // le calque cliqué devient actif, avec une alerte (PhotoCraft #12040)
+                emit refused(tr("Impossible d'utiliser l'outil Texte, car le calque est verrouillé."));
                 return true;
             }
             const QStringList missing = missingTextFonts(*session_->doc().layer(i).text);
@@ -869,6 +870,16 @@ void CanvasWidget::closeGlyphAlternates()
 void CanvasWidget::textEdited()
 {
     if (!text_) return;
+    if (text_->layer >= 0 && (session_->doc().layer(text_->layer).allLocks() & img::LockAll)) { // verrouillé pendant la saisie
+        text_->t = *session_->doc().layer(text_->layer).text;
+        text_->s = QString::fromStdString(text_->t.text);
+        text_->caret = std::min(text_->caret, static_cast<int>(text_->s.size()));
+        text_->anchor = std::min(text_->anchor, static_cast<int>(text_->s.size()));
+        textLayout_ = layoutText(text_->t);
+        emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
+        update();
+        return;
+    }
     closeGlyphAlternates();
     textLayout_ = layoutText(text_->t);
     refreshSpelling();

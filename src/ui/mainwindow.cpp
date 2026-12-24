@@ -5227,7 +5227,10 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     if (page) dlg.showEffect(*page, true);
     const bool accepted = dlg.exec() == QDialog::Accepted;
     const auto& end = dlg.state();
-    if (accepted && (end.blend != start.blend || end.opacity != start.opacity || end.fill != start.fill ||
+    if (accepted && s->effectsLocked(i)) { // ouverte par les Options de fusion : OK est refusé, tout le style reste (PhotoCraft)
+        if (previewed) apply(start);
+        statusBar()->showMessage(tr("Impossible de modifier le style : le calque « %1 » est verrouillé.").arg(QString::fromStdString(l.name)), 5000);
+    } else if (accepted && (end.blend != start.blend || end.opacity != start.opacity || end.fill != start.fill ||
                      end.light.angle != start.light.angle || end.light.altitude != start.light.altitude ||
                      end.advanced != start.advanced || img::encodeStyle(end.style) != img::encodeStyle(start.style))) {
         apply(end);
@@ -6298,7 +6301,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (target.uid != uid || target.text != text) return;
         s->setActiveLayer(layer);
         if (s->doc().layer(layer).allLocks() & img::LockAll) {
-            emit canvas->message(tr("Impossible de modifier le texte : le calque est verrouillé."));
+            emit canvas->refused(tr("Impossible d'utiliser l'outil Texte, car le calque est verrouillé."));
             return;
         }
         // Le remplacement fait partie de la saisie : une seule validation ou une seule annulation pour les deux.
@@ -12877,7 +12880,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     }
     case Kind::Style: {
         const auto style = img::atn::style(op);
-        if (!style || !unlocked(active) || !s->canStyle(active)) return false;
+        if (!style || !s->canStyle(active) || s->effectsLocked(active)) return false;
         if (op.v[0] != 0 || op.v[2] != 0) { // l'éclairage global du document, dans le même état
             img::GlobalLight light = d.light;
             if (op.v[0] != 0) light.angle = static_cast<float>(op.v[1]);
@@ -13201,7 +13204,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::BlendIf: {
         const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
         const int source = static_cast<int>(op.v[0]);
-        if (n.size() != 8 || source < 0 || source > 3 || !unlocked(active) || !s->canStyle(active) || d.color.format.mode != img::ColorMode::Rgb) return false;
+        if (n.size() != 8 || source < 0 || source > 3 || !s->canStyle(active) || d.color.format.mode != img::ColorMode::Rgb) return false;
         const img::Layer& l = d.layer(active);
         img::AdvancedBlending advanced = l.advanced;
         for (size_t k = 0; k < 2; ++k) {
@@ -13220,7 +13223,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     }
     case Kind::BlendOptions: {
         const auto advanced = img::atn::blendOptions(op);
-        if (!advanced || !unlocked(active) || !s->canStyle(active)) return false;
+        if (!advanced || !s->canStyle(active)) return false;
         const img::Layer& l = d.layer(active);
         if (*advanced == l.advanced) return true;
         const auto percent = [](uint8_t v) { return (v * 100 + 127) / 255; };
@@ -14135,10 +14138,10 @@ void MainWindow::updateActions()
         const bool styleable = s && s->canStyle(active);
         const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
         const bool styled = styleable && l && l->style && !l->style->items.empty();
-        for (const char* id : {"layer.layerStyle.blendingOptions", "layer.layerStyle.bevelEmboss", "layer.layerStyle.stroke", "layer.layerStyle.innerShadow",
-                               "layer.layerStyle.innerGlow", "layer.layerStyle.satin", "layer.layerStyle.colorOverlay", "layer.layerStyle.gradientOverlay",
+        commands_[QStringLiteral("layer.layerStyle.blendingOptions")]->setEnabled(styleable);
+        for (const char* id : {"layer.layerStyle.bevelEmboss", "layer.layerStyle.stroke", "layer.layerStyle.innerShadow", "layer.layerStyle.innerGlow", "layer.layerStyle.satin", "layer.layerStyle.colorOverlay", "layer.layerStyle.gradientOverlay",
                                "layer.layerStyle.patternOverlay", "layer.layerStyle.outerGlow", "layer.layerStyle.dropShadow"})
-            commands_[QLatin1String(id)]->setEnabled(styleable);
+            commands_[QLatin1String(id)]->setEnabled(styleable && !s->effectsLocked(active)); // Tout verrouiller (PhotoCraft #25704)
         // Les effets que le calque a (même éteints) sont cochés dans le menu et sous le bouton fx (PhotoCraft)
         for (const auto& [id, kind] : kStyleCommands) {
             QAction* a = commands_[QLatin1String(id)];
@@ -16256,7 +16259,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         sep();
     }
     const bool common = !multi && !img::isVideo(l); // PhotoCraft garde le menu court d'un calque vidéo
-    cmd("layer.layerStyle.blendingOptions");
+    if (multi || !(l.locks & img::LockAll)) cmd("layer.layerStyle.blendingOptions");
     if (!multi && (l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable())))
         cmd("layer.layerContentOptions", l.filterLayer ? tr("Modifier le filtre…") : l.adjustment ? tr("Modifier le réglage…") : QString());
     sep();

@@ -384,9 +384,10 @@ public:
     void setSelectedFillOpacity(int percent);
     void setSelectedLocks(uint8_t mask, uint8_t values);
     void setSelectedLock(uint8_t bit, bool on) { setSelectedLocks(bit, on ? bit : 0); }
-    // Styles de calque (Calque › Style de calque) : pas sur un calque de réglage ni « Tout verrouiller » ; l'arrière-plan
+    // Styles de calque (Calque › Style de calque) : pas sur un calque de réglage ; l'arrière-plan
     // devient « Calque 0 ». Un nom vide : aperçu, sans état d'historique (la boîte Style de calque)
     bool canStyle(int i) const;
+    bool effectsLocked(int i) const; // Tout verrouiller du calque lui-même : ses effets ne changent plus par la boîte Style de calque
     bool setLayerStyle(int i, std::optional<img::LayerStyle> style, const QString& label);
     // Le style, le mode et les opacités ensemble (boîte Style de calque, Options de fusion)
     void setStyleState(int i, std::optional<img::LayerStyle> style, img::BlendMode blend, int opacity, int fill, img::GlobalLight light,
@@ -1397,6 +1398,7 @@ signals:
     void guidesChanged();
     void paintTargetChanging(); // la vue termine le trait sur sa cible et abandonne les aperçus différés
     void textStylesChanged(const img::TextStyles& before); // le texte en cours de saisie suit aussi
+    void aboutToLockAll(); // les calques choisis vont être entièrement verrouillés
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
     void gradientSelectionChanged();
     void selectionChanged();

@@ -3747,6 +3747,10 @@
         <source>Angle :</source>
         <translation>Angle:</translation>
     </message>
+    <message>
+        <source>Impossible d&apos;utiliser l&apos;outil Texte, car le calque est verrouillé.</source>
+        <translation>Could not use the type tool because the layer is locked.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -15389,12 +15393,20 @@ Do you want to continue?</translation>
         <translation>There is not enough memory to open this PNG image.</translation>
     </message>
     <message>
+        <source>Impossible d&apos;utiliser l&apos;outil Texte, car le calque est verrouillé.</source>
+        <translation>Could not use the type tool because the layer is locked.</translation>
+    </message>
+    <message>
         <source>Placer le texte sur le tracé</source>
         <translation>Move Type on Path</translation>
     </message>
     <message>
         <source>La position du calque de texte est verrouillée.</source>
         <translation>The type layer’s position is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de modifier le style : le calque « %1 » est verrouillé.</source>
+        <translation>Cannot change the style: the layer “%1” is locked.</translation>
     </message>
 </context>
 <context>
