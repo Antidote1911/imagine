@@ -23,6 +23,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and graphics card, followed by links to the official website and GitHub source code on one line.
   The other tabs contain system information, credits and licenses. Copy information puts the version and
   technical details on the clipboard for a bug report.
+- **Crash recovery.** Modified documents are copied every 10 minutes (Preferences › File Handling) to a separate folder,
+  `~/.local/state/Imagine/Recovery` on Linux, and reopen at the next launch. Your own files are never touched.
 - **Crash reports.** To document a problem, enable diagnostics under Edit › Preferences › Performance.
   This is off by default. Reproduce the problem and open Help › Crash Reports. After an interruption,
   Imagine shows the report at the next interactive launch. You can also review the current session.

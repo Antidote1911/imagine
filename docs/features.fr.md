@@ -25,6 +25,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et la carte graphique, puis propose les liens Site officiel et Code source GitHub sur une seule ligne.
   Les trois autres onglets regroupent les informations système, les crédits et les licences. Copier les
   informations place la version et les détails techniques dans le presse-papiers pour signaler un problème.
+- **Récupération après un plantage.** Les documents modifiés sont copiés toutes les 10 minutes (Préférences › Gestion des
+  fichiers) dans un dossier à part, `~/.local/state/Imagine/Recovery` sous Linux, et se rouvrent au lancement suivant. Vos
+  propres fichiers ne sont jamais touchés.
 - **Rapports de plantage.** Pour documenter un problème, activez le diagnostic dans Édition › Préférences ›
   Performances. Il est désactivé par défaut. Reproduisez le problème, puis ouvrez Aide › Rapports de plantage.
   Après une interruption, Imagine présente le rapport au prochain démarrage interactif. Vous pouvez aussi

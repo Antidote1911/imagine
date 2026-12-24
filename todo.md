@@ -1279,8 +1279,13 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Encore entiers en mémoire : PNG à l'enregistrement, TIFF à couches séparées, à redresser ou à calques en ordre Intel, JPEG
       progressifs, autres formats. Pas de BigTIFF : un TIFF de plus de 4 Go est refusé.
 - [ ] BMP gris : mettre à zéro les octets de bourrage en fin de rangée.
-- [ ] Récupération après un plantage, comme PhotoCraft : copie de secours des documents non enregistrés, réouverte au
-      démarrage suivant.
+- [x] Récupération après un plantage, comme PhotoCraft : copie de secours des documents modifiés toutes les 10 minutes, dans un
+      dossier à part, réouverte au lancement suivant ; Préférences › Gestion des fichiers, série 230. Une copie reprise par deux
+      lancements qui plantent de suite est laissée de côté au troisième. Essais `recoveryStore`, `recoveryCopies`,
+      `recoveryAfterKill` (programme tué puis relancé), `recoveryPreferences`.
+- [ ] Récupération : n'écrire que les tuiles changées depuis la dernière copie, comme PhotoCraft (aujourd'hui tout le fichier).
+- [ ] Récupération : garder le lien d'un contenu d'objet dynamique avec son document parent.
+- [ ] Récupération : à essayer sous Windows et macOS.
 
 ## 2. Outils (72)
 

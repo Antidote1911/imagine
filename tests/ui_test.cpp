@@ -71439,6 +71439,13 @@ private slots:
             }
         }
         for (const QString& f : old) QCOMPARE(QFileInfo::exists(place + QLatin1Char('/') + f), f == QLatin1String("note.txt"));
+        // Une copie qui a fait planter deux lancements de suite est laissée de côté au troisième, puis essayée de nouveau
+        QVERIFY(other.attempt(a) && other.attempt(a) && !other.attempt(a) && other.attempt(a));
+        QVERIFY(QFileInfo::exists(other.copyPath(a)));
+        other.survived(a);
+        QVERIFY(other.attempt(a) && other.attempt(a));
+        other.survived(a);
+        QVERIFY(names(QStringLiteral("*.try")).isEmpty());
         QVERIFY(QFileInfo::exists(bad) && QFileInfo::exists(alone) && QFileInfo::exists(place + QStringLiteral("/doc-y-1.imagine.AbCd12")));
 #ifdef Q_OS_LINUX
         // Disque plein : l'ancienne copie reste entière

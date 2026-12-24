@@ -49,6 +49,10 @@ public:
     bool write(const QString& key, const img::Document& doc, const Info& info, QString& error);
     std::vector<Entry> claim(); // les copies que personne ne tient, la plus récente d'abord ; elles sont alors à ce programme
     bool read(const QString& key, img::Document& doc, QString& error) const;
+    // Avant de relire une copie : faux si le programme a disparu deux fois de suite juste après l'avoir reprise. Elle est alors
+    // laissée de côté pour ce lancement, sans quoi un document qui fait planter empêcherait de démarrer
+    bool attempt(const QString& key);
+    void survived(const QString& key); // le programme tourne encore avec elle
     void release(const QString& key); // rend une copie sans y toucher
     void discard(const QString& key); // le document est enregistré ou fermé
     QString copyPath(const QString& key) const { return file(key, "imagine"); }
@@ -105,6 +109,7 @@ private:
     std::vector<Track> tracks_;
     std::deque<Loaded> loaded_; // lus, en attente d'un moment calme pour paraître
     QStringList unreadable_;
+    QStringList fresh_; // repris depuis trop peu de temps pour être sûr qu'ils ne font pas planter
     QTimer timer_, retry_;
     std::atomic<bool> stop_ = false;
     int jobs_ = 0;

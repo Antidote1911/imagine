@@ -45,6 +45,8 @@
 namespace {
 constexpr auto kOwnerOnly = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 constexpr int kMaxSidecar = 1 << 20;
+constexpr int kAttempts = 2;
+constexpr int kSurvivedMs = 10000;
 constexpr qint64 kOrphanMs = 24LL * 60 * 60 * 1000; // bien plus long qu'aucune écriture
 } // namespace
 
@@ -221,7 +223,7 @@ std::vector<RecoveryStore::Entry> RecoveryStore::claim()
 void RecoveryStore::sweep()
 {
     static const QRegularExpression temporary(QStringLiteral("^(doc-[A-Za-z0-9_-]+)\\.(imagine|json)\\.[A-Za-z0-9]{6}$"));
-    static const QRegularExpression rest(QStringLiteral("^(doc-[A-Za-z0-9_-]+)\\.(json|lock)$"));
+    static const QRegularExpression rest(QStringLiteral("^(doc-[A-Za-z0-9_-]+)\\.(json|lock|try)$"));
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     for (const QFileInfo& f : QDir(dir_).entryInfoList(QDir::Files | QDir::Hidden | QDir::NoSymLinks)) {
         if (now - f.lastModified().toMSecsSinceEpoch() < kOrphanMs) continue;
@@ -241,6 +243,29 @@ bool RecoveryStore::read(const QString& key, img::Document& doc, QString& error)
     return Session::readNative(copyPath(key), doc, error);
 }
 
+bool RecoveryStore::attempt(const QString& key)
+{
+    const QString path = file(key, "try");
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QFile f(path);
+    int before = 0;
+    if (f.open(QIODevice::ReadOnly)) {
+        before = f.read(8).trimmed().toInt();
+        f.close();
+    }
+    if (before >= kAttempts) { // le lancement d'après essaiera de nouveau
+        f.remove();
+        return false;
+    }
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.setPermissions(kOwnerOnly);
+        f.write(QByteArray::number(before + 1));
+    }
+    return true;
+}
+
+void RecoveryStore::survived(const QString& key) { QFile::remove(file(key, "try")); }
+
 void RecoveryStore::release(const QString& key)
 {
     std::erase_if(locks_, [&](const auto& l) { return l.first == key; });
@@ -252,6 +277,7 @@ void RecoveryStore::discard(const QString& key)
     if (!QFileInfo::exists(dir_) || !hold(key, error)) return;
     if (QFile::remove(copyPath(key)) || !QFileInfo::exists(copyPath(key))) {
         QFile::remove(file(key, "json"));
+        survived(key);
         held(key)->remove();
     }
     release(key);
@@ -273,6 +299,7 @@ Recovery::~Recovery()
 {
     stop_ = true;
     pool_.waitForDone();
+    for (const QString& key : fresh_) store_.survived(key); // une fin normale
 }
 
 void Recovery::configure(const Preferences& prefs)
@@ -442,12 +469,14 @@ void Recovery::reopen()
             QString error;
             bool ok = false;
             try {
-                ok = store_.read(e.key, *doc, error);
+                ok = store_.attempt(e.key) && store_.read(e.key, *doc, error);
             } catch (const img::Cancelled&) {
+                store_.survived(e.key);
                 return;
             } catch (const std::exception&) { // mémoire insuffisante, par exemple : la copie attendra un autre lancement
             }
             if (!ok) {
+                store_.survived(e.key);
                 store_.release(e.key); // reste sur le disque
                 doc.reset();
             }
@@ -464,6 +493,10 @@ void Recovery::admit(const Loaded& l)
     auto* s = new Session(std::move(*l.doc), MainWindow::tr("Ouvrir"));
     s->setRecovered(info.name, info.path, info.size < 0 ? std::nullopt : std::optional(std::pair(info.size, QDateTime::fromMSecsSinceEpoch(info.modified))));
     s->setUpright(info.upright);
+    fresh_ << l.entry.key;
+    QTimer::singleShot(kSurvivedMs, this, [this, key = l.entry.key] {
+        if (fresh_.removeOne(key)) work([this, key] { store_.survived(key); });
+    });
     // La copie est à jour : elle ne se réécrit qu'à la prochaine modification, au même endroit
     tracks_.push_back(Track{s, l.entry.key, s->revision(), 0, true, {}});
     w_->layersPanel_->collapseEffects(s->doc());
