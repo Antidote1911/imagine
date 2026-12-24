@@ -25,6 +25,10 @@
 #include <future>
 #include <thread>
 #include <lcms2.h>
+#include "core/affinity.h"
+#include "core/affinitymodel.h"
+#include "core/zstd.h"
+#include "affinityfixture.h"
 #include "core/xcf.h"
 #include "core/pdn.h"
 #include "core/cameraraw.h"
@@ -4668,6 +4672,605 @@ static std::vector<uint8_t> pdnFixture(const std::vector<int>& modes, bool legac
         }
     }
     return w.out;
+}
+
+// Une trame faite par zstd -19 : 2 634 octets de mots tirés d'une suite fixe, avec ses tables de Huffman et FSE
+static std::vector<uint8_t> zstdSample()
+{
+    static constexpr const char* kHex =
+        "28b52ffd644a09f51200d20a1e1680ab0e009ad83605c33414340160bbb74c798818a87a79bbbb67d677e9ed72eacd5ed7cd66c97e951c2b334bab6c"
+        "5f65abd599253fffd5ecfc6659ef54e6fcbd14f5ff4bf5558f884a7830c9e08c17284ec210285d4092017986825a6d48bca340b1784c44d0599a7720"
+        "483c054180719200b9c2f8c01880ffa8c1a22a1436f6332044609052653d210428231a22a0aa344cd20111f108c972097d51645de7a025b827b15c8e"
+        "7f636ee61865b9a39754638aad2bf0bf17f916ec96dc1376c2dffd90ce2a6b1943841bb931cedac72ee2cd9b085f70df569eae17be835573d44124ef"
+        "d2d21473cbacdb00c230d0e680a1acc454740584ad9fed0bef1fcb1b425331a84eab63775b989e48d083ad83a8ebe44000a8ee9b2e6726846bf18d08"
+        "5e99c942f9f0006f9d44f12acd626a7a1b687a36c46435b723b7c4ad5ce2d515b0b2408917442a9ba4eaae17ae5ce8f481302d9aa6bcf6e7d552738a"
+        "283a6a11385b23546b1b81864e52e60f020410cc9dac38a0ec5b7d4812b43d10e8f0823cffd14a6bca9cb63c1a268cd06e2fd63b8e505ec9ac627c1b"
+        "18d9040e3094e55d54a9662c47efc1c718e75c029f06a459a954ec863e27b153f441aaf931ec1626016a725ac5cc40b478e5116cac5e409e279010c0"
+        "7a2e95488194003537cfa824ac0048b7bcc388ef53c60d3aea16977a50973281b76c0c50d8beffa102f262606a07331598fa215eb4be8facdc11ea72"
+        "a12a0bd2191f47a9e4b8c94a849344b582e52b00513914b4c403211885f7b1f56198deea7d00759ec36f36213b15c540c85df93658b1e22c8a12a0ac"
+        "8c13eb1265951138fd5ceb78c0825701a5af7bfb";
+    std::vector<uint8_t> out;
+    const auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+    for (const char* p = kHex; *p; p += 2) out.push_back(static_cast<uint8_t>(digit(p[0]) << 4 | digit(p[1])));
+    return out;
+}
+
+static std::string zstdSampleText()
+{
+    static constexpr const char* kWords[] = {"calque", "groupe", "courbe", "forme", "texte", "image", "masque", "plan", "page", "contour", "fond", "trait"};
+    std::string out;
+    uint64_t x = 7;
+    for (int i = 0; i < 400; ++i) {
+        x = (x * 1103515245 + 12345) & 0x7fffffff;
+        if (i) out += ' ';
+        out += kWords[(x >> 16) % 12];
+        if (i % 5 == 0) out += std::to_string((x >> 8) % 50);
+    }
+    return out;
+}
+
+static void testZstd()
+{
+    std::vector<uint8_t> out;
+    const std::vector<uint8_t> frame = zstdSample();
+    const std::string text = zstdSampleText();
+    CHECK(zstdDecompress(frame.data(), frame.size(), text.size(), out));
+    CHECK(std::string(out.begin(), out.end()) == text);
+    CHECK(!zstdDecompress(frame.data(), frame.size(), text.size() - 1, out)); // jamais plus que l'annonce
+    CHECK(!zstdDecompress(frame.data(), frame.size(), text.size() + 1, out));
+    // Deux trames à la suite
+    std::vector<uint8_t> two = frame;
+    two.insert(two.end(), frame.begin(), frame.end());
+    CHECK(zstdDecompress(two.data(), two.size(), 2 * text.size(), out));
+    // Un bloc brut, un bloc répété
+    const std::vector<uint8_t> mixed{0x28, 0xB5, 0x2F, 0xFD, 0x20, 8, 0x18, 0, 0, 'a', 'b', 'c', 0x2B, 0, 0, 'z'};
+    CHECK(zstdDecompress(mixed.data(), mixed.size(), 8, out));
+    CHECK(std::string(out.begin(), out.end()) == "abczzzzz");
+    // Un bloc plus grand que la fenêtre annoncée (RUSTSEC-2026-0344 chez craft-libs)
+    const uint32_t rle = 1u | 1u << 1 | 100'000u << 3;
+    const std::vector<uint8_t> wide{0x28, 0xB5, 0x2F, 0xFD, 0, 0, uint8_t(rle), uint8_t(rle >> 8), uint8_t(rle >> 16), 'a'};
+    CHECK(!zstdDecompress(wide.data(), wide.size(), 100'000, out));
+    CHECK(!zstdDecompress(nullptr, 0, 4, out));
+    for (size_t n = 0; n < frame.size(); ++n) CHECK(!zstdDecompress(frame.data(), n, text.size(), out));
+    std::mt19937 rng(64);
+    for (int i = 0; i < 3000; ++i) {
+        std::vector<uint8_t> bad = frame;
+        for (int k = 0; k <= i % 3; ++k) bad[rng() % bad.size()] = static_cast<uint8_t>(rng());
+        if (zstdDecompress(bad.data(), bad.size(), text.size(), out)) CHECK(out.size() == text.size());
+    }
+}
+
+static AffinityResult openAffinity(const std::vector<uint8_t>& bytes, const AffinityOptions& options = {}) { return readAffinity(bytes.data(), bytes.size(), options); }
+
+static Rgba8 affinityPixel(const Document& d, int x, int y)
+{
+    uint8_t p[4];
+    d.composite({x, y, 1, 1}, p, 4);
+    return {p[0], p[1], p[2], p[3]};
+}
+
+static uint32_t bigEndian(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+
+// Un PNG d'un pixel gris par morceaux, pour l'aperçu
+static std::vector<uint8_t> tinyPng()
+{
+    std::vector<uint8_t> out{0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    const auto chunk = [&](const std::string& body) {
+        const uint32_t n = static_cast<uint32_t>(body.size() - 4), sum = static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef*>(body.data()), static_cast<uInt>(body.size())));
+        for (int s = 24; s >= 0; s -= 8) out.push_back(static_cast<uint8_t>(n >> s));
+        out.insert(out.end(), body.begin(), body.end());
+        for (int s = 24; s >= 0; s -= 8) out.push_back(static_cast<uint8_t>(sum >> s));
+    };
+    chunk(std::string("IHDR\0\0\0\2\0\0\0\1\x08\0\0\0\0", 17));
+    const uint8_t row[3] = {0, 40, 200};
+    uint8_t packed[32];
+    uLongf n = sizeof packed;
+    compress(packed, &n, row, sizeof row);
+    chunk("IDAT" + std::string(reinterpret_cast<const char*>(packed), n));
+    chunk("IEND");
+    return out;
+}
+
+static void testAffinityContainer()
+{
+    using namespace afx;
+    CHECK(isAffinity(reinterpret_cast<const uint8_t*>("\x00\xFFKA...."), 8));
+    CHECK(!isAffinity(reinterpret_cast<const uint8_t*>("\x00\xFFKB...."), 8));
+    CHECK(!isAffinity(nullptr, 0));
+
+    // Les trois rangements d'une entrée, et chaque prédicteur
+    afx::Bytes data(0x10000);
+    for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<uint8_t>(i * i >> 7);
+    const std::string sample = zstdSampleText();
+    const std::vector<Entry> entries{{"brut", data, Method::Stored, {}, 0},
+                                     {"zlib", data, Method::Zlib, {}, 0},
+                                     {"zstd", data, Method::Zstd, {}, 0},
+                                     {"huffman", {sample.begin(), sample.end()}, Method::Zstd, zstdSample(), 0},
+                                     {"octets", data, Method::Zlib, {}, 0x40},
+                                     {"mots", data, Method::Zlib, {}, 0x80},
+                                     {"plans", data, Method::Zlib, {}, 0xA0}};
+    const afx::Bytes archive = container(entries);
+    const affinity::Bytes view{archive.data(), archive.size()};
+    affinity::Archive a(view, {});
+    for (const Entry& e : entries) CHECK(a.read(e.name) == e.data);
+    const auto fails = [](const auto& f, affinity::Error::Kind kind) {
+        try {
+            f();
+        } catch (const affinity::Error& e) {
+            return e.kind == kind;
+        }
+        return false;
+    };
+    using Kind = affinity::Error::Kind;
+    CHECK(fails([&] { a.read("absente"); }, Kind::Malformed));
+    // Une entrée abîmée n'est comptée qu'une fois, et refusée de nouveau sans refaire le travail
+    afx::Bytes broken = archive;
+    broken[100] ^= 0x55;
+    affinity::Archive b({broken.data(), broken.size()}, {});
+    CHECK(fails([&] { b.read("brut"); }, Kind::Malformed));
+    CHECK(fails([&] { b.read("brut"); }, Kind::Malformed));
+    CHECK(b.extracted() == data.size());
+    // Les budgets : une entrée, tout le fichier, les fiches et les noms
+    affinity::Limits small;
+    small.entry = data.size() - 1;
+    affinity::Archive c(view, small);
+    CHECK(fails([&] { c.read("brut"); }, Kind::Limit));
+    small = {};
+    small.total = data.size() + 1;
+    affinity::Archive d(view, small);
+    d.read("brut");
+    CHECK(fails([&] { d.read("zlib"); }, Kind::Limit));
+    small = {};
+    small.records = entries.size() - 1;
+    CHECK(fails([&] { affinity::Archive(view, small); }, Kind::Limit));
+    small = {};
+    small.nameBytes = 10;
+    CHECK(fails([&] { affinity::Archive(view, small); }, Kind::Limit));
+    // Une taille annoncée plus petite que les données
+    uint64_t fat = 0;
+    const afx::Bytes one = container({{"doc.dat", data, Method::Zlib, {}, 0}});
+    std::memcpy(&fat, one.data() + 16, 8);
+    afx::Bytes lied = one;
+    const uint64_t less = 1024;
+    std::memcpy(lied.data() + fat + 59 + 13, &less, 8);
+    affinity::Archive e({lied.data(), lied.size()}, {});
+    CHECK(fails([&] { e.read("doc.dat"); }, Kind::Malformed));
+    // Une table qui renvoie à elle-même, une bibliothèque, une version inconnue
+    afx::Bytes loop = one;
+    std::memcpy(loop.data() + fat + 4, &fat, 8);
+    CHECK(fails([&] { affinity::Archive({loop.data(), loop.size()}, {}); }, Kind::Malformed));
+    afx::Bytes library = one;
+    std::memcpy(library.data() + 8, "rAsA", 4);
+    CHECK(fails([&] { affinity::Archive({library.data(), library.size()}, {}); }, Kind::Unsupported));
+    afx::Bytes later = one;
+    later[4] = 13;
+    CHECK(fails([&] { affinity::Archive({later.data(), later.size()}, {}); }, Kind::Unsupported));
+
+    // Le flux : objets partagés, champs de chaque sorte, le dernier de deux blocs
+    const afx::Bytes flow = stream({{"Desc", text("Document")}, {"Xfrm", numbers({1, 0, 5, 0, 1, -2})}, {"Colr", define(7, "RGBA", {{"_col", floats({0, 0, 0, 1})}})}, {"Same", link(7)}, {"Null", null()},
+                                    {"Kids", nodes({define(8, "Grup", {{"Desc", text("g")}}), link(8)})}, {"Enum", choice(2, 1)}, {"Tile", entry("d/3")}, {"Stat", octets({4, 0, 2})}, {"Twic", i32(1)}, {"Twic", i32(-2)}});
+    const affinity::Stream s = affinity::parseStream({flow.data(), flow.size()});
+    CHECK(s.is(s.root, affinity::tag("Pers")));
+    CHECK(s.text(s.root, affinity::tag("Desc")) && *s.text(s.root, affinity::tag("Desc")) == "Document");
+    CHECK(s.object(s.root, affinity::tag("Colr")) && s.object(s.root, affinity::tag("Colr")) == s.object(s.root, affinity::tag("Same")));
+    const auto kids = s.list(s.root, affinity::tag("Kids"));
+    CHECK(kids.size() == 2 && kids[0] == kids[1] && s.is(kids[0], affinity::tag("Grup")));
+    CHECK(s.choice(s.root, affinity::tag("Enum")) && s.choice(s.root, affinity::tag("Enum"))->version == 1);
+    CHECK(s.entry(s.root, affinity::tag("Tile")) && *s.entry(s.root, affinity::tag("Tile")) == "d/3");
+    CHECK(s.integer(s.root, affinity::tag("Twic")) == 1);
+    CHECK(*s.lastField(s.root, affinity::tag("Twic"))->as<int64_t>() == -2);
+    CHECK(!s.object(s.root, affinity::tag("Null")));
+    for (size_t n = 0; n < flow.size(); ++n) CHECK(fails([&] { affinity::parseStream({flow.data(), n}); }, Kind::Malformed));
+    // Des flux hostiles
+    const auto refused = [&](const Fields& f) {
+        const afx::Bytes x = stream(f);
+        try {
+            affinity::parseStream({x.data(), x.size()});
+        } catch (const affinity::Error&) {
+            return true;
+        }
+        return false;
+    };
+    afx::Value deep = object("Grup", {});
+    for (int i = 0; i < 2000; ++i) deep = object("Grup", {{"Chld", deep}});
+    CHECK(refused({{"Chld", deep}}));
+    CHECK(refused({{"Big_", {0x81, {0xFF, 0xFF, 0xFF, 0xFF, 0}}}})); // quatre milliards d'octets annoncés
+    CHECK(refused({{"Big_", {0x8a, {0xFF, 0xFF, 0xFF, 0x1F, 0}}}}));
+    CHECK(refused({{"Link", link(99)}}));
+    CHECK(refused({{"A___", define(1, "RGBA", {})}, {"B___", define(1, "RGBA", {})}}));
+    CHECK(refused({{"X___", {0x0b, {1, 2, 3, 4}}}}));
+
+    // L'aperçu, seul lisible : le document le dit et n'est pas réenregistrable
+    const std::vector<uint8_t> png = tinyPng();
+    const afx::Bytes shown = container({{"doc.dat", {1, 2, 3}, Method::Stored, {}, 0}}, png);
+    std::string why;
+    const auto preview = affinityPreview(shown.data(), shown.size(), why);
+    CHECK(preview && preview->width == 2 && preview->height == 1 && preview->png == png);
+    AffinityOptions options;
+    options.openImage = [](const std::vector<uint8_t>& f) {
+        Document d(int(bigEndian(&f[16])), int(bigEndian(&f[20])));
+        d.restore({Layer{}}, 0);
+        return std::optional<Document>(std::move(d));
+    };
+    AffinityResult r = openAffinity(shown, options);
+    CHECK(r.ok && r.preview && r.doc.width() == 2 && r.doc.layerCount() == 1 && anyWarning(r.warnings, {"aperçu"}));
+    r = openAffinity(shown);
+    CHECK(!r.ok && !r.error.empty());
+    for (size_t n = shown.size() - png.size(); n < shown.size(); ++n) CHECK(!affinityPreview(shown.data(), n, why));
+    for (size_t i = shown.size() - png.size(); i < shown.size(); ++i) { // chaque somme de contrôle compte
+        afx::Bytes bad = shown;
+        bad[i] ^= 1;
+        CHECK(!affinityPreview(bad.data(), bad.size(), why));
+    }
+}
+
+static void testAffinityLayers()
+{
+    using namespace afx;
+    // Les plans de travail d'Affinity 1, 2 et 3, avec chaque rangement
+    for (int marker = 0; marker < 3; ++marker)
+        for (const Method m : {Method::Stored, Method::Zlib, Method::Zstd}) {
+            const AffinityResult r = openAffinity(afx::file(boards(marker), {}, {}, {}, m));
+            CHECK(r.ok && !r.preview && r.warnings.empty());
+            const Document& d = r.doc;
+            CHECK(d.width() == 40 && d.height() == 16 && d.resolution == 144);
+            CHECK(d.layerCount() == 4);
+            if (d.layerCount() != 4) continue;
+            for (int i = 0; i < 2; ++i) {
+                const Layer& board = d.layer(2 * i + 1);
+                CHECK(board.group && board.artboard && board.name == (i ? "Verso" : "Recto"));
+                CHECK((board.artboard && board.artboard->rect == Rect{i * 24, 0, 16, 16}));
+                CHECK(d.layer(2 * i).name == "Rouge" && d.layer(2 * i).depth == 1 && d.layer(2 * i).shape);
+            }
+            CHECK((affinityPixel(d, 3, 3) == Rgba8{255, 0, 0, 255}));
+            CHECK((affinityPixel(d, 30, 15) == Rgba8{255, 0, 0, 255}));
+            CHECK(affinityPixel(d, 18, 8).a == 0 && affinityPixel(d, 22, 8).a == 0); // rogné entre les deux
+        }
+    // « prps » n'est pas un plan de travail
+    {
+        const AffinityResult r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {{"phrp", object("prps", {})}, fill(solid(rgb(0, 1, 0)))}))}));
+        CHECK(r.ok && r.doc.layerCount() == 1 && !r.doc.layer(0).artboard);
+    }
+
+    // Nom, visibilité, opacité, fusion, verrou, groupes ; les modes qu'Affinity a seul
+    {
+        const auto square = [&](double x, Fields more) {
+            more.push_back(fill(solid(rgb(0, 0, 1))));
+            return node("ShpN", shape("ShNR", {}, {x, 0, x + 4, 4}, more));
+        };
+        const Value group = node("Grup", {{"Desc", text("Dossier")}, {"Opac", f64(0.5)}, {"Chld", nodes({square(0, {{"Desc", text("Bas")}, {"Blnd", choice(2)}}), square(8, {{"Desc", text("Haut")}, {"Visi", flag(false)}, {"Edtb", flag(false)}})})}});
+        const AffinityResult r = openAffinity(afx::file({group, square(16, {{"Blnd", choice(25)}})}));
+        CHECK(r.ok && r.doc.layerCount() == 4);
+        const Document& d = r.doc;
+        const int top = xcfLayerIndex(d, "Haut"), low = xcfLayerIndex(d, "Bas"), g = xcfLayerIndex(d, "Dossier");
+        CHECK(low >= 0 && top == low + 1 && g == top + 1);
+        if (g > 0) {
+            CHECK(d.layer(low).blend == BlendMode::Multiply && d.layer(low).depth == 1);
+            CHECK(!d.layer(top).visible && (d.layer(top).locks & LockAll));
+            CHECK(d.layer(g).group && d.layer(g).opacity == 128 && d.layer(g).blend == BlendMode::PassThrough);
+        }
+        CHECK(anyWarning(r.warnings, {"Effacer"}));
+    }
+
+    // Une copie de symbole prend le fond, la visibilité et le nom de son modèle ; sa place est la sienne
+    {
+        const Value master = define(900, "ShpN", shape("ShNR", {}, {0, 0, 6, 6}, {{"Desc", text("Pétale")}, fill(solid(rgb(1, 1, 0)))}));
+        Fields copy{{"ShpM", link(900)}, {"VBFM", link(900)}, {"DsMa", link(900)}, {"VisM", link(900)}, {"Xfrm", numbers({1, 0, 20, 0, 1, 0})}};
+        const AffinityResult r = openAffinity(afx::file({master, node("ShpN", copy)}));
+        CHECK(r.ok && r.doc.layerCount() == 2 && r.doc.layer(1).name == "Pétale");
+        CHECK((affinityPixel(r.doc, 23, 3) == Rgba8{255, 255, 0, 255}));
+    }
+    // Un modèle qui est sa propre copie ne boucle pas
+    CHECK(openAffinity(afx::file({define(901, "ShpN", {{"ShpM", link(901)}, {"VisM", link(901)}, {"ShpB", numbers({0, 0, 4, 4})}})})).ok);
+
+    // Courbes et coins vivants : arrondi, creux, droit, encoche
+    {
+        const std::vector<afx::Bytes> box{anchor(0, 0), anchor(16, 0), anchor(16, 16), anchor(0, 16), anchor(0, 0)};
+        const AffinityResult r = openAffinity(afx::file({node("PCrv", curve(box, true, {{0, 6, 1}, {1, 6, 2}, {2, 6, 3}, {3, 6, 4}}, {fill(solid(rgb(0, 0, 0)))}))}));
+        CHECK(r.ok && r.warnings.empty());
+        const auto alpha = [&](int x, int y) { return affinityPixel(r.doc, x, y).a; };
+        CHECK(alpha(0, 0) == 0 && alpha(3, 3) == 255);                      // arrondi
+        CHECK(alpha(15, 0) == 0 && alpha(12, 3) == 0 && alpha(9, 1) == 255);  // creux : un arc centré sur le coin
+        CHECK(alpha(15, 15) == 0 && alpha(12, 12) == 255);                  // coupé droit
+        CHECK(alpha(5, 10) == 0 && alpha(1, 14) == 0 && alpha(7, 14) == 255); // encoche carrée
+        CHECK(alpha(8, 8) == 255);
+        // Des tangentes : un quart de cercle
+        const AffinityResult arc = openAffinity(afx::file({node("PCrv", curve({anchor(0, 0), anchor(10, 0), anchor(10, 5.5228, 1), anchor(5.5228, 10, 2), anchor(0, 10), anchor(0, 0)}, true, {}, {fill(solid(rgb(0, 0, 0)))}))}));
+        CHECK(arc.ok && affinityPixel(arc.doc, 6, 6).a == 255 && affinityPixel(arc.doc, 9, 9).a == 0);
+    }
+
+    // Les formes paramétriques : un contour fini et fermé, un pixel dedans et un dehors
+    {
+        struct Case {
+            const char* type;
+            Fields parameters;
+            int inX, inY, outX, outY;
+        };
+        const std::vector<Case> cases{
+            {"ShpE", {}, 20, 20, 1, 1},
+            {"ShNR", {}, 1, 1, 60, 60},
+            {"ShRR", {{"ShCR", numbers({0.3, 0.3, 0.3, 0.3})}, {"CTyp", choices({0, 0, 0, 0})}}, 20, 1, 0, 0},
+            {"ShPy", {{"Side", i32(6)}}, 20, 20, 0, 0},
+            {"ShSt", {{"Pnts", i32(5)}}, 20, 20, 2, 2},
+            {"ShSS", {{"Side", i32(6)}, {"COut", f64(0.6)}}, 20, 20, 1, 1},
+            {"ShPi", {{"AngS", f64(0.7)}, {"AngE", f64(-0.7)}}, 5, 20, 38, 20},
+            {"ShPi", {{"AngS", f64(1)}, {"AngE", f64(1)}, {"IRad", f64(0.5)}}, 3, 20, 20, 20}, // un anneau
+            {"ShpT", {}, 20, 30, 1, 1},
+            {"ShTz", {}, 20, 20, 1, 1},
+            {"ShpD", {}, 20, 20, 2, 2},
+            {"ShCl", {{"Bubl", i32(12)}}, 20, 20, 0, 0},
+            {"ShHt", {{"Sprd", f64(0.2)}}, 20, 20, 20, 1},
+            {"ShCg", {{"Teth", i32(12)}}, 20, 6, 20, 20}, // son trou
+            {"ShCR", {{"ShCR", numbers({0.2, 0.2, 0.2, 0.2})}, {"TlHg", f64(0.25)}, {"TlRP", f64(0.5)}, {"TlEP", f64(0.4)}}, 20, 28, 35, 38},
+            {"ShCE", {{"TlHg", f64(0.25)}, {"TlEP", f64(0.2)}, {"TlAn", f64(0.26)}}, 20, 15, 35, 38},
+            {"ShDA", {{"Thck", f64(0.35)}, {"LSty", choice(8)}, {"RSty", choice(10)}, {"LPr1", f64(0.2)}, {"RPr1", f64(0.4)}, {"RPr2", f64(0.2)}}, 3, 3, 14, 3},
+            {"ShDS", {{"Pnts", i32(5)}, {"IRad", f64(0.6)}, {"PRad", f64(0.9)}}, 20, 20, 1, 1},
+            {"ShTr", {}, 20, 30, 3, 3},
+            {"ShCr", {{"ArcL", f64(-1)}, {"ArcR", f64(-0.3)}}, 5, 20, 20, 20},
+            {"ShSg", {{"Angl", f64(1.5708)}, {"Pos0", f64(0.5)}, {"Pos1", f64(1)}}, 20, 10, 20, 30},
+        };
+        Page page;
+        page.w = page.h = 64;
+        for (const Case& c : cases) {
+            const AffinityResult r = openAffinity(afx::file({node("ShpN", shape(c.type, c.parameters, {0, 0, 40, 40}, {fill(solid(rgb(0, 0, 0)))}))}, page));
+            const bool right = r.ok && r.warnings.empty() && affinityPixel(r.doc, c.inX, c.inY).a == 255 && affinityPixel(r.doc, c.outX, c.outY).a == 0;
+            if (!right) std::printf("forme %s\n", c.type);
+            CHECK(right);
+            // À l'envers, démesurée ou aux paramètres absurdes : jamais un point qui n'est pas fini
+            Fields wild;
+            for (const auto& [t, v] : c.parameters) wild.push_back({t, v.code == 0x0a ? f64(1e300) : v});
+            for (const std::vector<double>& b : {std::vector<double>{40, 40, 0, 0}, {-1e308, -1e308, 1e308, 1e308}, {0, 0, 0, 0}})
+                for (const Fields& f : {c.parameters, wild}) {
+                    const afx::Bytes bytes = afx::document({node("ShpN", shape(c.type, f, b, {fill(solid(rgb(0, 0, 0)))}))});
+                    affinity::Document m;
+                    const afx::Bytes whole = container({{"doc.dat", bytes, Method::Zlib, {}, 0}});
+                    m = affinity::readDocument({whole.data(), whole.size()}, {}, {});
+                    CHECK(m.spreads.size() == 1);
+                    for (const affinity::Node& n : m.spreads[0].nodes)
+                        for (const affinity::Contour& k : n.outline.contours) {
+                            CHECK(k.closed && std::isfinite(k.start.x) && std::isfinite(k.start.y));
+                            for (const auto& g : k.segments)
+                                for (const affinity::Point& q : g) CHECK(std::isfinite(q.x) && std::isfinite(q.y));
+                        }
+                }
+        }
+        CHECK(anyWarning(openAffinity(afx::file({node("ShpN", shape("ShZZ", {}, {0, 0, 8, 8}))})).warnings, {"inconnue"}));
+    }
+
+    // Dégradé, contour en tirets à l'intérieur, plusieurs fonds
+    {
+        const Value ramp = object("FilG", {{"Type", choice(0)}, {"Grad", object("Grad", {{"Cols", nodes({node("RGBA", {{"_col", floats({0, 0, 0, 1})}}), node("RGBA", {{"_col", floats({1, 1, 1, 0.5f})}})})},
+                                                                                            {"Posn", records(8, {[] { afx::Bytes b; put(b, 0.f); put(b, 0.5f); return b; }(), [] { afx::Bytes b; put(b, 1.f); put(b, 0.5f); return b; }()})}})}});
+        afx::Bytes style(12);
+        const double miter = 1.5;
+        std::memcpy(style.data(), &miter, 8);
+        style[8] = 0, style[9] = 0, style[10] = 2;
+        Fields extra{{"BFFl", objects("FDsc", {{{"FDeF", ramp}, {"FDeX", numbers({16, 0, 0, 0, 16, 0})}}, {{"FDeF", solid(rgb(1, 0, 0))}}})},
+                     {"LIFl", objects("FDsc", {{{"FDeF", solid(rgb(0, 1, 0))}}})},
+                     {"LILn", objects("LDsc", {{{"LDeL", object("LSty", {{"Data", {uint8_t(0x34 + 12), style}}, {"Wght", f64(2)}, {"Patn", doubles({3, 2})}})}, {"LDSa", i32(1)}, {"LDSc", flag(false)}}})}};
+        const AffinityResult r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, extra))}));
+        CHECK(r.ok && r.doc.layerCount() == 1);
+        const Layer& l = r.doc.layer(0);
+        CHECK(l.fill && l.fill->kind == FillContent::Kind::Gradient && l.fill->stops.size() == 2 && l.fill->opacity.size() == 2);
+        CHECK(l.stroke && l.stroke->width == 2 && l.stroke->align == StrokeAlign::Inside && l.stroke->dashes.size() == 2);
+        CHECK(l.stroke && xcfNear(l.stroke->color[1], 1) && xcfNear(l.stroke->color[0], 0));
+        CHECK(anyWarning(r.warnings, {"plusieurs fonds"}));
+    }
+
+    // Les couleurs de chaque modèle, et celles d'un document en 32 bits
+    {
+        const auto shown = [&](Value paint, uint16_t format = 0) {
+            Page page;
+            page.more = {{"DDRF", choice(format)}};
+            const AffinityResult r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(std::move(paint)))}))}, page));
+            return r.ok ? affinityPixel(r.doc, 4, 4) : Rgba8{};
+        };
+        CHECK((shown(object("HSLA", {{"_col", floats({1.f / 3, 1, 0.5f, 1})}})) == Rgba8{0, 255, 0, 255}));
+        CHECK((shown(object("GRAY", {{"_col", floats({0.6f, 1})}})) == Rgba8{153, 153, 153, 255}));
+        const Rgba8 cyan = shown(object("CMYK", {{"_col", floats({1, 0, 0, 0, 1})}}));
+        CHECK(cyan.r == 0 && cyan.g > 120 && cyan.b > 200);
+        const Rgba8 lab = shown(object("LABA", {{"_col", {uint8_t(0x34 + 8), {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80, 0xFF, 0xFF}}}}));
+        CHECK(lab.r > 250 && lab.g > 250 && lab.b > 250);
+        CHECK(std::abs(shown(rgb(0.2140411f, 0, 0), 9).r - 128) <= 1 && shown(rgb(0.2140411f, 0, 0)).r == 55); // lumière linéaire en 32 bits
+    }
+
+    // Texte : plages, styles, repères de paragraphe, cadre étiré
+    {
+        Page page;
+        page.w = page.h = 200;
+        const std::string words = "Été \xE2\x80\xA9ligne";
+        AffinityResult r = openAffinity(afx::file({node("TxtA", story(words, {{4, 12}, {10, 24}}, 1, false, {{"Xfrm", numbers({2, 0, 0, 0, 2, 0})}}))}, page));
+        CHECK(r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text);
+        if (r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text) {
+            const TextContent& t = *r.doc.layer(0).text;
+            CHECK(t.text == "Été \nligne" && t.align == ParaStyle::Align::Center && !t.box);
+            CHECK(t.styleAt(0).size == 24 && t.styleAt(t.text.size() - 1).size == 48);
+            CHECK(t.styleAt(0).family == "Noto Sans" && t.styleAt(0).style == "Bold Italic" && t.styleAt(0).tracking == 25);
+            CHECK(t.m[4] == 120 && t.m[5] == 76); // l'ancre au milieu du cadre, sur la première ligne de base
+        }
+        CHECK(r.warnings.empty());
+        r = openAffinity(afx::file({node("TxtF", story("Un cadre", {{8, 12}}, 0, true, {{"Xfrm", numbers({1.5, 0, 0, 0, 0.5, 0})}}))}, page));
+        CHECK(r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text);
+        if (r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text) {
+            const TextContent& t = *r.doc.layer(0).text;
+            CHECK(t.box && t.boxW == 150 && t.boxH == 25 && t.styleAt(0).size == 12); // l'étirement change le cadre, pas les lettres
+            CHECK(t.m[0] == 1 && t.m[3] == 1);
+        }
+        CHECK(openAffinity(afx::file({node("TxtA", story("abc", {{-5, 12}, {99, 1e300}}, 7, false))}, page)).ok); // plages et valeurs absurdes
+        CHECK(anyWarning(openAffinity(afx::file({node("TxtA", {})}, page)).warnings, {"textes"}));
+    }
+
+    // Ce qui n'est pas repris est dit
+    {
+        const AffinityResult r = openAffinity(afx::file({node("LeRA", {{"Desc", text("Niveaux")}}), node("CPTx", {}), node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(rgb(1, 0, 0))), {"FiEf", nodes({node("Shad", {{"Enab", flag(true)}})})}, {"Trns", object("FDsc", {})}}))}));
+        CHECK(r.ok && r.doc.layerCount() == 1);
+        CHECK(anyWarning(r.warnings, {"réglage"}) && anyWarning(r.warnings, {"texte sur un tracé"}) && anyWarning(r.warnings, {"effets de calque"}) && anyWarning(r.warnings, {"transparence"}));
+    }
+
+    // Deux pages : deux plans de travail côte à côte
+    {
+        const auto page = [&](float g) { return node("Sprd", {{"SprB", numbers({0, 0, 10, 10})}, {"Chld", nodes({node("ShpN", shape("ShNR", {}, {2, 2, 8, 8}, {fill(solid(rgb(0, g, 0)))}))})}}); };
+        const afx::Bytes flow = stream({{"DocR", object("DocN", {{"Chld", nodes({page(1), page(0)})}})}});
+        const AffinityResult r = openAffinity(container({{"doc.dat", flow, Method::Zlib, {}, 0}}));
+        CHECK(r.ok && r.doc.width() == 84);
+        CHECK(r.ok && (affinityPixel(r.doc, 5, 5) == Rgba8{0, 255, 0, 255}) && (affinityPixel(r.doc, 79, 5) == Rgba8{0, 0, 0, 255}));
+    }
+
+    // Les bornes : un groupe partagé mille fois à chaque niveau, un graphe qui se referme, une hauteur démesurée
+    {
+        Value nest = define(5000, "Grup", {});
+        for (uint32_t i = 1; i <= 6; ++i) {
+            std::vector<Value> many(20, link(4999 + i));
+            many[0] = nest;
+            nest = define(5000 + i, "Grup", {{"Chld", nodes(many)}});
+        }
+        const AffinityResult r = openAffinity(afx::file({nest}));
+        CHECK(!r.ok && !r.error.empty());
+        CHECK(openAffinity(afx::file({define(6000, "Comp", {{"Chld", nodes({link(6000)})}})})).ok);
+        Page huge;
+        huge.w = 1e9;
+        CHECK(!openAffinity(afx::file({}, huge)).ok);
+    }
+
+    // Une annulation arrête la lecture
+    {
+        const std::atomic<bool> stop{true};
+        const CancelScope scope(&stop);
+        bool cancelled = false;
+        try {
+            openAffinity(afx::file(boards(1)));
+        } catch (const Cancelled&) {
+            cancelled = true;
+        }
+        CHECK(cancelled);
+    }
+}
+
+static void testAffinityPixels()
+{
+    using namespace afx;
+    // 300 × 2 en 8 bits : une tuile enregistrée puis une pleine ou vide, par couche
+    Page page;
+    page.w = 300, page.h = 2;
+    afx::Bytes ramp(0x10000);
+    for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = static_cast<uint8_t>(i % 256);
+    const std::vector<Entry> tiles{{"d/1", ramp, Method::Zlib, {}, 0x40}, {"d/2", afx::Bytes(0x10000, 9), Method::Zlib, {}, 0}};
+    const std::vector<afx::Plane> planes{{{4, 2}, {"d/1"}}, {{0, 4}, {"d/2"}}, {{2, 0}, {}}, {{2, 2}, {}}};
+    AffinityResult r = openAffinity(afx::file({node("Rstr", {{"Bitm", bitmap(300, 2, 0, planes)}})}, page, tiles));
+    CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1);
+    CHECK((affinityPixel(r.doc, 7, 1) == Rgba8{7, 0, 255, 255}) && (affinityPixel(r.doc, 299, 0) == Rgba8{255, 9, 0, 255}));
+    // En 16 bits, une tuile couvre 128 pixels
+    afx::Bytes words(0x10000);
+    for (size_t i = 0; i < words.size() / 2; ++i) {
+        const auto v = static_cast<uint16_t>((i % 128) * 257);
+        words[2 * i] = uint8_t(v), words[2 * i + 1] = uint8_t(v >> 8);
+    }
+    page.w = 128;
+    r = openAffinity(afx::file({node("Rstr", {{"Bitm", bitmap(128, 2, 1, {{{4}, {"d/1"}}, {{4}, {"d/1"}}, {{0}, {}}, {{2}, {}}})}})}, page, {{"d/1", words, Method::Zlib, {}, 0xA0}}));
+    CHECK(r.ok && (affinityPixel(r.doc, 100, 1) == Rgba8{100, 100, 0, 255}));
+    // CMJN en 8 bits
+    page.w = 8;
+    r = openAffinity(afx::file({node("Rstr", {{"Bitm", bitmap(8, 2, 4, {{{2}, {}}, {{0}, {}}, {{0}, {}}, {{0}, {}}, {{2}, {}}})}})}, page));
+    CHECK(r.ok && (affinityPixel(r.doc, 3, 1) == Rgba8{0, 255, 255, 255}));
+    // Un masque de pixels, dans un groupe et sur une forme ; hors de lui, tout est caché
+    page.w = 40, page.h = 16;
+    afx::Bytes gray(0x10000);
+    gray[0] = 255, gray[1] = 128;
+    const Value mask = node("MRst", {{"Bitm", bitmap(4, 4, 6, {{{4}, {"d/m"}}})}});
+    r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes({mask})}}))}, page, {{"d/m", gray, Method::Zlib, {}, 0}}));
+    CHECK(r.ok && affinityPixel(r.doc, 0, 0).a == 255 && affinityPixel(r.doc, 1, 0).a == 128 && affinityPixel(r.doc, 2, 0).a == 0 && affinityPixel(r.doc, 9, 9).a == 0);
+    // Un masque vectoriel
+    r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes({node("ShpN", shape("ShNR", {}, {4, 4, 8, 8}))})}}))}, page));
+    CHECK(r.ok && affinityPixel(r.doc, 5, 5).a == 255 && affinityPixel(r.doc, 1, 1).a == 0);
+    // Une image placée garde son fichier : un objet dynamique
+    AffinityOptions options;
+    int opened = 0;
+    options.openImage = [&](const std::vector<uint8_t>& f) -> std::optional<Document> {
+        ++opened;
+        if (f != std::vector<uint8_t>{1, 2, 3}) return std::nullopt;
+        Document d(4, 4);
+        Layer l;
+        l.pixels.fillRect({0, 0, 4, 4}, {0, 0, 255, 255});
+        d.restore({l}, 0);
+        return d;
+    };
+    const Value placed = node("ImgN", {{"Bitm", node("DyBm", {{"BmpW", i32(4)}, {"BmpH", i32(4)}, {"Frmt", choice(0)}, {"Bckg", entry("c/1")}})}, {"Xfrm", numbers({2, 0, 8, 0, 2, 0})}});
+    r = openAffinity(afx::file({placed}, page, {{"c/1", stream({{"Data", blob({1, 2, 3})}}), Method::Zlib, {}, 0}}), options);
+    CHECK(r.ok && opened == 1 && r.doc.layerCount() == 1 && r.doc.layer(0).smart);
+    CHECK((affinityPixel(r.doc, 12, 4) == Rgba8{0, 0, 255, 255}) && affinityPixel(r.doc, 20, 4).a == 0);
+    CHECK(openAffinity(afx::file({placed}, page, {{"c/1", stream({{"Data", blob({9})}}), Method::Zlib, {}, 0}}), options).ok);
+    // Des dimensions sans rapport avec les données, un état inconnu, une tuile qui manque ou trop courte
+    CHECK(openAffinity(afx::file({node("Rstr", {{"Bitm", bitmap(INT32_MAX, INT32_MAX, 0, planes)}})}, page, tiles)).doc.layerCount() <= 2);
+    for (const afx::Plane& bad : {afx::Plane{{7}, {}}, afx::Plane{{4}, {}}, afx::Plane{{4}, {"absente"}}, afx::Plane{{4}, {"court"}}})
+        openAffinity(afx::file({node("Rstr", {{"Bitm", bitmap(8, 8, 6, {bad})}})}, page, {{"court", {1, 2, 3}, Method::Zlib, {}, 0}}));
+}
+
+// Un document qui touche à toutes les parties du lecteur, abîmé de toutes les façons : jamais d'arrêt, seulement un refus ou un
+// document. Sert aussi sous AddressSanitizer
+static std::vector<uint8_t> affinityMedley(afx::Method method)
+{
+    using namespace afx;
+    std::vector<Value> layers = boards(2);
+    const std::vector<afx::Bytes> box{anchor(0, 0), anchor(16, 0), anchor(16, 5, 1), anchor(9, 16, 2), anchor(16, 16), anchor(0, 16), anchor(0, 0)};
+    const Value mask = node("MRst", {{"Bitm", bitmap(4, 4, 6, {{{4}, {"d/m"}}})}});
+    layers.push_back(node("PCrv", curve(box, true, {{0, 6, 1}, {1, 6, 2}, {4, 6, 3}, {5, 6, 4}}, {fill(solid(rgb(0, 0, 0))), {"AdCh", nodes({mask})}})));
+    layers.push_back(node("Comp", {{"Chld", nodes({node("ShpN", shape("ShCg", {{"Teth", i32(9)}}, {0, 0, 16, 16})), node("ShpN", shape("ShCR", {{"ShCR", numbers({0.2, 0.2, 0.2, 0.2})}}, {0, 0, 16, 16}))})}, fill(solid(rgb(0, 1, 0)))}));
+    layers.push_back(node("Rstr", {{"Bitm", bitmap(300, 2, 0, {{{4, 2}, {"d/m"}}, {{0, 0}, {}}, {{2, 0}, {}}, {{2, 2}, {}}})}}));
+    layers.push_back(node("TxtF", story("Un texte à deux styles", {{8, 12}, {22, 9}}, 2, true)));
+    layers.push_back(node("Grup", {{"Desc", text("Groupe")}, {"Chld", nodes({node("ImgN", {{"Bitm", node("DyBm", {{"BmpW", i32(4)}, {"BmpH", i32(4)}, {"Frmt", choice(0)}, {"Bckg", entry("c/1")}})}})})}}));
+    // Un document incorporé
+    afx::Bytes inner{'E', 'm', 'D', 'c', 0, 0, 0, 0};
+    const afx::Bytes small = afx::file(boards(0));
+    inner.insert(inner.end(), small.begin(), small.end());
+    layers.push_back(node("EmbN", {{"Bitm", object("EmbR", {{"EmCn", object("EmbC", {{"EmbC", entry("edc/1")}})}, {"PBBx", choice(2)}})}, {"Xfrm", numbers({1, 0, 8, 0, 1, 8})}}));
+    afx::Bytes gray(0x10000);
+    gray[0] = 255, gray[257] = 90;
+    return afx::file(layers, {}, {{"d/m", gray, Method::Zlib, {}, 0}, {"c/1", stream({{"Data", blob({1, 2, 3})}}), Method::Zlib, {}, 0}, {"edc/1", inner, Method::Zlib, {}, 0}}, tinyPng(), method);
+}
+
+static void testAffinityDamaged()
+{
+    AffinityOptions options;
+    options.openImage = [](const std::vector<uint8_t>& f) -> std::optional<Document> { return f.size() == 3 ? std::optional<Document>(Document(4, 4)) : std::nullopt; };
+    // Rien n'est comprimé ici : l'octet abîmé touche vraiment les champs, une fois la somme de contrôle refaite
+    const std::vector<uint8_t> whole = affinityMedley(afx::Method::Stored);
+    {
+        const AffinityResult r = openAffinity(whole, options);
+        CHECK(r.ok && r.doc.layerCount() > 10);
+    }
+    for (size_t n = 0; n < whole.size(); n += n < 2000 || n + 2000 > whole.size() ? 1 : 97) openAffinity({whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(n)}, options);
+    std::mt19937 rng(6464);
+    for (const afx::Method method : {afx::Method::Stored, afx::Method::Zlib, afx::Method::Zstd}) {
+        const std::vector<uint8_t> source = affinityMedley(method);
+        for (int i = 0; i < 400; ++i) {
+            std::vector<uint8_t> bad = source;
+            for (int k = 0; k <= i % 6; ++k) bad[rng() % bad.size()] = static_cast<uint8_t>(rng());
+            openAffinity(bad, options);
+        }
+    }
+    // Le flux lui-même : 12 000 variantes, la somme de contrôle juste
+    uint64_t fat = 0;
+    std::memcpy(&fat, whole.data() + 16, 8);
+    uint64_t size = 0;
+    std::memcpy(&size, whole.data() + fat + 59 + 13, 8); // doc.dat est la première entrée, à l'octet 76
+    CHECK(size > 1000 && 76 + size < whole.size());
+    int still = 0;
+    for (int i = 0; i < 12000; ++i) {
+        std::vector<uint8_t> bad = whole;
+        const int changes = 1 + i % 4;
+        for (int k = 0; k < changes; ++k) {
+            uint8_t& b = bad[76 + rng() % size];
+            switch (rng() % 3) {
+            case 0: b = static_cast<uint8_t>(rng()); break;
+            case 1: b ^= static_cast<uint8_t>(1u << rng() % 8); break;
+            default: b = rng() % 2 ? 0xFF : 0; break;
+            }
+        }
+        const auto sum = static_cast<uint32_t>(crc32(0, bad.data() + 76, static_cast<uInt>(size)));
+        std::memcpy(bad.data() + fat + 59 + 29, &sum, 4);
+        still += openAffinity(bad, options).ok;
+    }
+    CHECK(still > 1200); // beaucoup restent lisibles : le modèle est mis à l'épreuve lui aussi
 }
 
 static void testPdn()
@@ -42512,6 +43115,11 @@ static void testFrequencySeparation()
     X(testHistorySnapshots) \
     X(testLutFiles) \
     X(testXcf) \
+    X(testZstd) \
+    X(testAffinityContainer) \
+    X(testAffinityLayers) \
+    X(testAffinityPixels) \
+    X(testAffinityDamaged) \
     X(testPdn) \
     X(testVanishingPoint) \
     X(testGps) \

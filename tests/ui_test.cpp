@@ -28,6 +28,8 @@
 #include "core/pdfwriter.h"
 #include "pdfsave.h"
 #include "krafile.h"
+#include "affinityfile.h"
+#include "affinityfixture.h"
 #include "orafile.h"
 #include "core/zip.h"
 #include "psdfiles.h"
@@ -37523,6 +37525,111 @@ private slots:
         MainWindow w;
         QVERIFY(w.openFile(saved.fileName()));
         QCOMPARE(w.currentCanvas()->session()->doc().layerCount(), 3);
+    }
+
+    // Un document Affinity : ouvert en calques, jamais réécrit, son aperçu seul quand le reste est abîmé
+    void affinityFiles()
+    {
+        const auto bytesOf = [](const afx::Bytes& b) { return QByteArray(reinterpret_cast<const char*>(b.data()), static_cast<qsizetype>(b.size())); };
+        QImage picture(4, 4, QImage::Format_RGBA8888);
+        picture.fill(Qt::blue);
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(picture.save(&buffer, "PNG"));
+        const afx::Bytes image(png.begin(), png.end());
+        std::vector<afx::Value> layers = afx::boards(1);
+        layers.push_back(afx::node("TxtA", afx::story("Affinity", {{8, 12, QFont().family().toStdString()}}, 0, false, {{"Xfrm", afx::numbers({0.3, 0, 0, 0, 0.3, 0})}})));
+        layers.push_back(afx::node("ImgN", {{"Bitm", afx::node("DyBm", {{"BmpW", afx::i32(4)}, {"BmpH", afx::i32(4)}, {"Frmt", afx::choice(0)}, {"Bckg", afx::entry("c/1")}})}}));
+        const std::vector<afx::Entry> entries{{"c/1", afx::stream({{"Data", afx::blob(image)}}), afx::Method::Zlib, {}, 0}};
+        const QByteArray bytes = bytesOf(afx::file(layers, {}, entries, image));
+        QVERIFY(affinityfile::matches(bytes.left(16)));
+        QVERIFY(!affinityfile::matches(png));
+        img::Document doc;
+        QString error;
+        QStringList warnings;
+        QVERIFY2(affinityfile::decode(bytes, doc, error, &warnings), qPrintable(error));
+        QVERIFY(doc.sourceReadOnly && !doc.previewOnly);
+        QCOMPARE(doc.layerCount(), 6);
+        QVERIFY(doc.layer(4).text && !doc.layer(4).pixels.tiles().empty());
+        QVERIFY(doc.layer(5).smart);
+        QCOMPARE(doc.layer(5).pixels.pixel(1, 1).b, 255);
+        // L'appelant arrête la lecture : ni document, ni message
+        bool asked = false;
+        const bool read = affinityfile::decode(bytesOf(afx::file(std::vector<afx::Value>(20'000, layers[0]), {}, entries)), doc, error, nullptr, [&] {
+            asked = true;
+            return false;
+        });
+        QVERIFY(!asked || !read);
+
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        for (const char* n : {"un.af", "deux.afphoto", "trois.AFDESIGN", "quatre.afpub", "faux.png"}) QVERIFY(writeText(at(n), bytes));
+        // Par la fenêtre, sous chaque nom, y compris celui d'un autre format ; Enregistrer n'a pas de fichier à récrire
+        for (const char* n : {"un.af", "deux.afphoto", "trois.AFDESIGN", "quatre.afpub", "faux.png"}) {
+            MainWindow w;
+            QVERIFY2(w.openFile(at(n)), n);
+            Session* s = w.currentCanvas()->session();
+            QCOMPARE(s->doc().layerCount(), 6);
+            QVERIFY(s->path().isEmpty() && !s->isModified());
+            QCOMPARE(s->title(), QFileInfo(at(n)).completeBaseName());
+            QCOMPARE(readBytes(at(n)), bytes);
+        }
+        MainWindow w;
+        QVERIFY(w.openFile(at("un.af"), QStringLiteral("af"))); // Ouvrir en tant que
+        // Importer et incorporer : un seul calque, un objet dynamique
+        w.newDocument(60, 40, 72, true);
+        Session* into = w.currentCanvas()->session();
+        const int before = into->doc().layerCount();
+        w.placeFile(false, at("deux.afphoto"));
+        QCOMPARE(into->doc().layerCount(), before + 1);
+        QVERIFY(into->doc().activeLayer()->smart);
+        QCOMPARE(into->doc().activeLayer()->smart->contents->layerCount(), 6);
+
+        // Le document abîmé : son aperçu s'ouvre avec un avis, mais ne passe pas pour l'image ailleurs
+        QByteArray broken = bytes;
+        broken[90] = static_cast<char>(broken[90] ^ 0x55);
+        QVERIFY(writeText(at("casse.af"), broken));
+        QVERIFY(w.openFile(at("casse.af")));
+        Session* shown = w.currentCanvas()->session();
+        QCOMPARE(shown->doc().width(), 4);
+        QCOMPARE(shown->doc().layerCount(), 1);
+        QVERIFY(shown->path().isEmpty());
+        auto* told = w.findChild<QMessageBox*>(QStringLiteral("affinityPreview"));
+        QVERIFY(told && told->text().contains(QStringLiteral("4 × 4")));
+        told->close();
+        w.newDocument(60, 40, 72, true);
+        into = w.currentCanvas()->session();
+        QString why;
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                why = box->text();
+                box->accept();
+            }
+        });
+        closer.start(20);
+        w.placeFile(false, at("casse.af"));
+        QCOMPARE(into->doc().layerCount(), before);
+        QTRY_VERIFY(why.contains(QStringLiteral("aperçu incorporé")));
+        // Ni l'un ni l'autre lisible : un refus, une seule raison
+        why.clear();
+        QVERIFY(writeText(at("rien.af"), broken.left(200)));
+        const int tabs = w.documentArea()->count();
+        QVERIFY(!w.openFile(at("rien.af")));
+        QVERIFY(!why.isEmpty());
+        QCOMPARE(w.documentArea()->count(), tabs);
+        closer.stop();
+
+        // En ligne de commande
+        CliRun r = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("un.af"), QStringLiteral("un.png")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(QImage(at("un.png")).size(), QSize(40, 16));
+        QCOMPARE(QImage(at("un.png")).pixelColor(30, 10), QColor(Qt::red));
+        QCOMPARE(imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("un.af")}).json().value(QStringLiteral("width")).toInt(), 40);
+        r = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("un.png"), QStringLiteral("z.af")}); // ne s'écrit pas
+        QVERIFY(r.code == 1 && !QFileInfo::exists(at("z.af")));
+        QCOMPARE(readBytes(at("un.af")), bytes);
     }
 
     void rasterMetadata()
