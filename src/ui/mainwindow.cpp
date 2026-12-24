@@ -645,6 +645,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
 MainWindow::~MainWindow()
 {
+    for (int i = 0; i < area_->count(); ++i)
+        if (auto* canvas = canvasAt(i)) canvas->session()->dropLate(); // plus personne pour en recevoir le résultat
     hide(); // cachées plus tard, par ~QWidget, les vues préviendraient une fenêtre déjà détruite
 }
 
@@ -4719,6 +4721,9 @@ void MainWindow::createMenus()
             }
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
             const QScopedValueRollback running(runningCommand_, id);
+            if (Session* s = currentSession()) s->finishLate();
+            // Une action jouée attend chaque étape
+            const Session::Later later(actionsPanel_ && actionsPanel_->playing() ? nullptr : currentSession());
             if (undo && currentSession() && currentSession()->history().canUndo()) logHistory(tr("Annuler"));
             if (redo && currentSession() && currentSession()->history().canRedo()) logHistory(tr("Rétablir"));
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
@@ -7314,6 +7319,7 @@ static bool savesCopy(const Session* s, const QString& path, const imageio::Writ
 bool MainWindow::save(CanvasWidget* canvas, QString* failure)
 {
     if (!canvas) return false;
+    canvas->session()->finishLate();
     // Le contenu d'un objet dynamique (Modifier le contenu) : enregistrer met à jour l'objet
     if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas, failure);
     const QString path = canvas->session()->path();
@@ -7355,6 +7361,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
 {
     if (!canvas) return false;
     Session* s = canvas->session();
+    s->finishLate();
     // Format proposé : celui du fichier s'il garde tout le document, sinon le format à calques d'Imagine
     QString start = s->path();
     if (start.isEmpty()) start = QSettings().value(QStringLiteral("files/lastDir")).toString() + QLatin1Char('/') + s->title();
@@ -7463,6 +7470,7 @@ bool MainWindow::closeTab(int index)
 {
     auto* canvas = canvasAt(index);
     if (!canvas) return true;
+    canvas->session()->finishLate();
     if (canvas == currentCanvas() && !settlePerspectiveCrop(tr("Recadrer l'image avant de fermer ?"))) return false;
     if (!canvas->commitTransform()) return false;
     canvas->commitText();
@@ -11238,6 +11246,7 @@ void MainWindow::applyQuickFilter(LastFilter filter)
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const auto apply = filter.pluginError ? makePluginFilter(s, filter.fn, filter.pluginError, filter.layerCopy, filter.overlap) : makeFilter(s, filter.fn);
     const bool ok = s->applyFilterNow(apply, filter.name, filter.layerCopy, filter.fn.displacement);
+    if (filter.pluginError) s->finishLate(); // son échec se dit tout de suite
     QApplication::restoreOverrideCursor();
     if (filter.pluginError && pluginFailed(s, before, filter.pluginError)) return;
     if (ok) {

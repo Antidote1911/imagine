@@ -15,6 +15,7 @@
 #include "filterdialogs.h"
 #include "filtergallery.h"
 #include "lensdialog.h"
+#include "livepreview.h"
 #include "session.h"
 
 #include "core/adjust.h"
@@ -275,7 +276,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     s->endSmartFilter();
     // Une annulation laisse Dernier filtre intact. Après modification, reprendre le motif validé
     // et ses couleurs avant de rendre à l’utilisateur les couleurs courantes de ses outils.
-    if (s->history().index() != before && lastFilter_ && id.startsWith(QLatin1String("filter."))) {
+    if ((s->isLate() || s->history().index() != before) && lastFilter_ && id.startsWith(QLatin1String("filter."))) {
         lastFilterName_ = lastFilter_->name;
         lastFilterCommand_ = id;
         lastFilterValues_ = fields;
@@ -527,13 +528,19 @@ bool MainWindow::smartFilterBlendingOptions(int layer, int index)
     form->addRow(QString(), preview);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    // Aperçu : l'objet refait avec ces options, sans état d'historique ; Annuler rend l'objet d'avant
+    // Aperçu : l'objet refait avec ces options, sans état d'historique ; Annuler rend l'objet d'avant. Un grand document est
+    // calculé dans un autre fil, et OK attend le dernier résultat sans bloquer l'interface
+    LivePreview live(&dlg, s, nullptr);
+    live.setTarget({});
+    const auto made = std::make_shared<std::optional<img::Layer>>(); // le dernier résultat montré
+    bool closing = false;
+    const img::Layer before = l;
     const auto savedSmart = l.smart;
     const img::TileBuffer savedPixels = l.pixels;
     const int savedX = l.x, savedY = l.y;
     const auto restore = [&] {
+        made->reset();
         img::Layer& t = s->doc().layer(layer);
         const QRect was(t.bounds().x, t.bounds().y, t.bounds().w, t.bounds().h);
         t.smart = savedSmart;
@@ -543,27 +550,76 @@ bool MainWindow::smartFilterBlendingOptions(int layer, int index)
         const img::Rect b = t.bounds();
         emit s->pixelsChanged(was.united(QRect(b.x, b.y, b.w, b.h)));
     };
+    const auto opacityOf = [&] { return static_cast<uint8_t>((opacity->value() * 255 + 50) / 100); };
     const auto settingsOf = [&](img::SmartObject& sm) {
         img::SmartFilter& g = sm.filters[static_cast<size_t>(index)];
         g.blend = blendModeOf(mode);
-        g.opacity = static_cast<uint8_t>((opacity->value() * 255 + 50) / 100);
+        g.opacity = opacityOf();
     };
-    const auto update = [&] {
-        restore();
-        if (!preview->isChecked()) return;
+    const auto show = [s, layer, made](const img::Layer& next) {
         img::Layer& t = s->doc().layer(layer);
         const img::Rect was = t.bounds();
-        img::editSmartFilters(t, s->doc().bounds(), settingsOf);
-        const img::Rect b = was.united(t.bounds());
-        emit s->pixelsChanged(QRect(b.x, b.y, b.w, b.h));
+        t.smart = next.smart;
+        t.pixels = next.pixels;
+        t.x = next.x;
+        t.y = next.y;
+        *made = next;
+        emit s->pixelsChanged(toQRect(was.united(t.bounds())));
     };
+    // Rend faux si l'aperçu doit se calculer ici
+    const auto request = [&] {
+        const auto render = s->smartEditRender(before, [index, blend = blendModeOf(mode), opacity = opacityOf()](img::SmartObject& sm) {
+            img::SmartFilter& g = sm.filters[static_cast<size_t>(index)];
+            g.blend = blend;
+            g.opacity = opacity;
+        });
+        if (!render) return false;
+        LiveFilter all;
+        all.whole = [render, show](const std::vector<img::Rect>&) -> std::function<void()> { return [show, next = render()] { show(next); }; };
+        return live.request(std::move(all));
+    };
+    const auto update = [&] {
+        if (closing) return;
+        if (!preview->isChecked()) {
+            live.stop();
+            restore();
+            return;
+        }
+        if (request()) return;
+        restore();
+        img::Layer next = s->doc().layer(layer);
+        img::editSmartFilters(next, s->doc().bounds(), settingsOf);
+        show(next);
+    };
+    const auto changed = [&] { return blendModeOf(mode) != f.blend || opacityOf() != f.opacity; };
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+        if (!changed() || (!made->has_value() && !live.started())) return dlg.accept();
+        if (!closing && !preview->isChecked() && !request()) return dlg.accept();
+        if (live.settled()) return dlg.accept();
+        if (!std::exchange(closing, true)) {
+            dlg.setCursor(Qt::BusyCursor);
+            mode->setEnabled(false);
+            slider->setEnabled(false);
+            opacity->setEnabled(false);
+            preview->setEnabled(false);
+            connect(&live, &LivePreview::idle, &dlg, &QDialog::accept);
+        }
+        live.hurry();
+    });
     connect(opacity, &QSpinBox::valueChanged, &dlg, update);
     connect(mode, &QComboBox::currentIndexChanged, &dlg, update);
     connect(preview, &QCheckBox::toggled, &dlg, update);
     const bool ok = dlg.exec() == QDialog::Accepted;
+    // L'aperçu des derniers réglages est le résultat ; sinon (petite image) il se calcule ici
+    const auto result = live.started() && live.settled() ? *made : std::optional<img::Layer>();
+    live.stop();
+    if (!ok || !changed()) {
+        restore();
+        return false;
+    }
+    const auto& now = result ? result->smart->filters[static_cast<size_t>(index)] : f;
+    if (result && now.blend == blendModeOf(mode) && now.opacity == opacityOf()) return s->keepSmartFilters(layer, tr("Options de fusion du filtre dynamique"), *result);
     restore();
-    if (!ok) return false;
-    if (blendModeOf(mode) == f.blend && static_cast<uint8_t>((opacity->value() * 255 + 50) / 100) == f.opacity) return false;
     return s->editSmartFilters(layer, tr("Options de fusion du filtre dynamique"), settingsOf);
 }
 
@@ -599,6 +655,7 @@ void MainWindow::deleteSmartFilter(int layer, int index)
     Session* s = idleSession();
     if (!s || layer < 0 || layer >= s->doc().layerCount() || !s->doc().layer(layer).smart) return;
     if (index < 0 || index >= static_cast<int>(s->doc().layer(layer).smart->filters.size())) return;
+    const Session::Later later(s);
     s->editSmartFilters(layer, tr("Supprimer le filtre dynamique"), [index](img::SmartObject& o) {
         o.filters.erase(o.filters.begin() + index);
     });

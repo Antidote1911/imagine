@@ -227,6 +227,7 @@ Value AppControl::quit(const Value& params)
 Value AppControl::handle(const std::string& method, const Value& given)
 {
     const imageio::OwnFilesOnly closed;
+    for (int i = 0; i < window_.documentArea()->count(); ++i) window_.canvasAt(i)->session()->finishLate(); // le document tel que laissé par la demande d'avant
     const Value params = given.isNull() ? Value::object() : given;
     if (!params.isObject()) throw Refusal{kInvalid, text(QT_TRANSLATE_NOOP("cli", "les paramètres sont un objet JSON"))};
     for (const char* shared : {"engine.execute", "engine.commands", "jobs.list", "jobs.cancel", "session.list", "doc.inspect", "doc.select"})

@@ -11,6 +11,7 @@
 #include "core/colormanage.h"
 #include "core/imagefile.h"
 #include "core/nativepixels.h"
+#include "core/parallel.h"
 
 #include "core/smartobject.h"
 #include "core/projection.h"
@@ -37,8 +38,13 @@
 #include "core/applyimage.h"
 
 #include <QBuffer>
+#include <QApplication>
 #include <QColor>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMenuBar>
 #include <QPainter>
+#include <QScrollBar>
 
 #include <algorithm>
 #include <bit>
@@ -254,6 +260,7 @@ int Session::newSnapshot(const QString& name, img::History::SnapshotFrom from)
 
 bool Session::selectSnapshot(int i)
 {
+    finishLate();
     if (isTransforming() || i < 0 || i >= history_.snapshotCount()) return false;
     img::Document doc = doc_;
     history_.restoreSnapshot(i, doc);
@@ -976,6 +983,7 @@ void Session::nudge(const QString& target, int pauseMs, const std::function<void
 
 void Session::commit(const QString& label, img::History::Change change)
 {
+    finishLate(); // un état validé par un minuteur, le document déjà changé : le rendu en retard prend l'état d'avant
     if (diagnostics::enabled()) diagnostics::record("history.commit", this, nullptr, {{"kind", int(change)}});
     syncFilterMask();
     toggledFrom_ = -1;
@@ -1093,6 +1101,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
 
 void Session::undo()
 {
+    finishLate();
     toggledFrom_ = -1;
     if (history_.isCleared()) {
         // Le document n'a pas changé, uniquement les lignes et la source du panneau.
@@ -1105,12 +1114,14 @@ void Session::undo()
 
 void Session::redo()
 {
+    finishLate();
     toggledFrom_ = -1;
     stepHistory([this] { return legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_); });
 }
 
 void Session::jumpTo(int index)
 {
+    finishLate();
     if (index == history_.index()) return; // le panneau Historique se remet sur l'état actuel
     if (index != toggledFrom_) toggledFrom_ = -1;
     stepHistory([this, index] { return history_.jumpTo(index, doc_); });
@@ -1119,6 +1130,7 @@ void Session::jumpTo(int index)
 // Un aperçu de réglage, de filtre ou de Pièce doit rendre ses pixels à la cible d'origine.
 void Session::beforeTargetChange()
 {
+    finishLate();
     diagnostics::record("target.leaving", this);
     dropFloating();
     emit paintTargetChanging();
@@ -7764,6 +7776,7 @@ void Session::setVectorMaskLinked(bool on, int at)
 
 void Session::revert()
 {
+    finishLate();
     const QSize before = docRect().size();
     history_.revert(doc_);
     emit countsChanged();
@@ -8613,6 +8626,28 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
         captured_ = filter;
         return false;
     }
+    finishLate();
+    if (later_ && !layerCopy && !smartPreview_ && smartFilterPending() && smartFilterTarget()) {
+        const img::Layer& target = doc_.layer(doc_.active());
+        if (auto before = resolvedForLate(target)) {
+            auto late = std::make_unique<Late>();
+            late->layer = target.uid;
+            late->render = smartRender(std::move(*before), filter, displacement);
+            late->keep = [this, label, replace = smartReplace_, values = smartValues_](int i, const img::Layer& made) {
+                showSmartFilters(i, made);
+                if (i != doc_.active()) doc_.setActive(i);
+                keepSmartFilter(label, replace, values);
+            };
+            late->again = [this, label, filter, displacement, command = smartCommand_, name = smartName_, replace = smartReplace_, values = smartValues_](int i) {
+                if (i != doc_.active()) doc_.setActive(i);
+                beginSmartFilter(command, replace, name);
+                setSmartFilterValues(values);
+                applyFilterNow(filter, label, false, displacement);
+                endSmartFilter();
+            };
+            if (startLate(std::move(late))) return true;
+        }
+    }
     if (!layerCopy && smartFilterPreview(filter, displacement)) return endSmartPreview(true, label);
     if (!canAdjust(layerCopy)) return false;
     if (layerCopy) {
@@ -8905,6 +8940,7 @@ bool Session::smartFilterTarget() const
 
 void Session::beginSmartFilter(const QString& command, int replace, const QString& name)
 {
+    finishLate();
     smartCommand_ = command;
     smartName_ = name;
     smartReplace_ = replace;
@@ -9106,37 +9142,176 @@ bool Session::endSmartPreview(bool keep, const QString& label)
         emit pixelsChanged(toQRect(was.united(l.bounds())));
         return false;
     }
-    // Le nom et les réglages du filtre, gardés avec lui (sans changer le rendu)
+    keepSmartFilter(label, smartReplace_, smartValues_);
+    return true;
+}
+
+// Le nom et les réglages du filtre, gardés avec lui (sans changer le rendu)
+void Session::keepSmartFilter(const QString& label, int replace, const std::vector<std::string>& values)
+{
+    img::Layer& l = doc_.layer(doc_.active());
     auto sm = std::make_shared<img::SmartObject>(*l.smart);
-    const int k = smartReplace_ >= 0 && smartReplace_ < static_cast<int>(sm->filters.size()) ? smartReplace_ : static_cast<int>(sm->filters.size()) - 1;
+    const int k = replace >= 0 && replace < static_cast<int>(sm->filters.size()) ? replace : static_cast<int>(sm->filters.size()) - 1;
     if (k >= 0) {
         img::SmartFilter& f = sm->filters[static_cast<size_t>(k)];
         QString name = label;
         if (name.endsWith(QStringLiteral("…"))) name.chop(1);
-        if (smartReplace_ < 0 && f.name.empty()) f.name = name.toStdString();
-        f.values = smartValues_;
+        if (replace < 0 && f.name.empty()) f.name = name.toStdString();
+        f.values = values;
     }
     l.smart = std::move(sm);
     emit layersChanged();
-    commit(smartReplace_ >= 0 ? tr("Modifier le filtre dynamique") : label);
-    return true;
+    commit(replace >= 0 ? tr("Modifier le filtre dynamique") : label);
 }
 
 bool Session::editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit)
 {
+    finishLate();
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart) return false;
     syncFilterMask();
+    if (later_) {
+        auto late = std::make_unique<Late>();
+        late->layer = doc_.layer(i).uid;
+        late->render = smartEditRender(doc_.layer(i), edit);
+        late->keep = [this, label](int at, const img::Layer& made) { keepSmartFilters(at, label, made); };
+        late->again = [this, label, edit](int at) { editSmartFilters(at, label, edit); };
+        if (late->render && startLate(std::move(late))) return true;
+    }
+    img::Layer made = doc_.layer(i);
+    img::editSmartFilters(made, doc_.bounds(), edit);
+    return keepSmartFilters(i, label, made);
+}
+
+void Session::showSmartFilters(int i, const img::Layer& made)
+{
     img::Layer& l = doc_.layer(i);
     const img::Rect was = l.bounds();
-    img::editSmartFilters(l, doc_.bounds(), edit);
+    l.smart = made.smart;
+    l.pixels = made.pixels;
+    l.x = made.x;
+    l.y = made.y;
     if (i == doc_.activeOrNone() && editingFilterMask_ && !l.smart->filterMask) {
         editingFilterMask_ = false;
         filterMaskWork_.reset();
     }
     emit pixelsChanged(toQRect(was.united(l.bounds())));
+}
+
+bool Session::keepSmartFilters(int i, const QString& label, const img::Layer& made)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart || !made.smart) return false;
+    showSmartFilters(i, made);
     emit layersChanged();
     commit(label);
     return true;
+}
+
+std::optional<img::Layer> Session::resolvedForLate(img::Layer l) const
+{
+    // Un filtre lu dans un fichier est reconstruit par les boîtes de l'interface : jamais depuis un autre fil
+    auto sm = std::make_shared<img::SmartObject>(*l.smart);
+    if (!img::resolveSmartFilters(*sm)) return std::nullopt;
+    l.smart = std::move(sm);
+    return l;
+}
+
+std::function<img::Layer()> Session::smartEditRender(img::Layer changed, const std::function<void(img::SmartObject&)>& edit) const
+{
+    if (!img::changeSmartFilters(changed, doc_.bounds(), edit)) return {};
+    auto l = resolvedForLate(std::move(changed));
+    if (!l) return {};
+    return [l = std::move(*l)] {
+        img::Layer made = l;
+        img::renderSmartObject(made);
+        return made;
+    };
+}
+
+bool Session::startLate(std::unique_ptr<Late> late)
+{
+    constexpr int64_t kSmallArea = 1 << 18; // comme LivePreview : en dessous, le calcul ne se sent pas
+    int layer = -1;
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (doc_.layer(i).uid == late->layer) layer = i;
+    if (late_ || layer < 0 || static_cast<int64_t>(doc_.width()) * doc_.height() <= kSmallArea) return false;
+    late->before = doc_.layer(layer).smart;
+    Late* const job = late.get();
+    late_ = std::move(late);
+    qApp->installEventFilter(this);
+    job->thread = std::thread([this, job] {
+        try {
+            const img::CancelScope scope(&job->cancel);
+            job->made = job->render();
+        } catch (const img::Cancelled&) {
+        } catch (const std::bad_alloc&) {
+        }
+        QMetaObject::invokeMethod(this, [this, job] {
+            if (late_.get() == job) finishLate();
+        }, Qt::QueuedConnection);
+    });
+    return true;
+}
+
+void Session::finishLate()
+{
+    if (!late_) return;
+    const std::unique_ptr<Late> late = std::move(late_);
+    qApp->removeEventFilter(this);
+    late->thread.join();
+    const QScopedValueRollback here(later_, false);
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        if (doc_.layer(i).uid != late->layer || !doc_.layer(i).smart) continue;
+        if (late->made && doc_.layer(i).smart == late->before) late->keep(i, *late->made);
+        else late->again(i);
+        return;
+    }
+}
+
+void Session::dropLate()
+{
+    if (!late_) return;
+    qApp->removeEventFilter(this);
+    late_->cancel = true;
+    late_->thread.join();
+    late_.reset();
+}
+
+Session::~Session() { dropLate(); }
+
+// Un geste, une touche, une fermeture : le document qu'ils trouvent est celui d'après le rendu. Regarder l'image ou les menus
+// n'attend pas
+bool Session::eventFilter(QObject* watched, QEvent* event)
+{
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+        if (static_cast<const QMouseEvent*>(event)->button() == Qt::MiddleButton || qobject_cast<QMenuBar*>(watched) || qobject_cast<QScrollBar*>(watched)) break;
+        finishLate();
+        break;
+    case QEvent::MouseButtonRelease: // la ligne d'un menu, choisie en relâchant
+        if (qobject_cast<QMenu*>(watched)) finishLate();
+        break;
+    case QEvent::KeyPress:
+    case QEvent::ShortcutOverride:
+        switch (static_cast<const QKeyEvent*>(event)->key()) {
+        case Qt::Key_Shift:
+        case Qt::Key_Control:
+        case Qt::Key_Alt:
+        case Qt::Key_AltGr:
+        case Qt::Key_Meta: break;
+        default: finishLate();
+        }
+        break;
+    case QEvent::Shortcut:
+    case QEvent::TabletPress:
+    case QEvent::TouchBegin:
+    case QEvent::Drop:
+    case QEvent::Close:
+    case QEvent::ContextMenu:
+    case QEvent::Quit: finishLate(); break;
+    default: break;
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 bool Session::editingFilterMask() const

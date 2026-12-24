@@ -52081,7 +52081,7 @@ private slots:
         if (before.contains(QStringLiteral("middle")) || before.contains(QStringLiteral("faded"))) {
             opens = smart ? QStringLiteral("edit smart") : QStringLiteral("edit layer");
             QVERIFY(modal(command, [](QDialog* dlg) { dlg->accept(); }));
-            if (before.contains(QStringLiteral("clouds"))) w.command(QStringLiteral("filter.render.clouds"))->trigger();
+            if (before.contains(QStringLiteral("clouds"))) w.command(QStringLiteral("filter.render.clouds"))->trigger(), s->finishLate();
             else if (before.contains(QStringLiteral("middle"))) QVERIFY(modal(QStringLiteral("filter.distort.ripple"), [](QDialog* dlg) { dlg->accept(); }));
             const int at = s->doc().active();
             if (smart) {
@@ -53527,6 +53527,187 @@ private slots:
         modal(first, true, second, 2);
         w.editSmartFilter(layer, 1);
         QCOMPARE(seedOf(active().smart->filters[1]), second);
+    }
+
+    // Sur un grand objet dynamique, un filtre se rend dans un autre fil : le document garde l'état d'avant, puis reçoit exactement
+    // le rendu fait sur place. Annuler, refaire, enregistrer, jouer une action ou fermer pendant ce temps attend ce rendu
+    void lateSmartFilters()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto open = [&](MainWindow& w, int side) {
+            w.resize(1200, 800);
+            w.show();
+            CanvasWidget* canvas = w.newDocument(side, side, true);
+            canvas->session()->editLayers(
+                [side](img::Document& d) {
+                    const int i = d.addLayer("Motif");
+                    for (int y = 0; y < side; y += 9)
+                        for (int x = 0; x < side; x += 11) d.layer(i).pixels.fillRect({x, y, 11, 9}, {uint8_t(x / 5), uint8_t(y / 6), uint8_t(x * y % 251), 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+            return canvas;
+        };
+        const QString more = QStringLiteral("filter.blur.blurMore"), edges = QStringLiteral("filter.stylize.findEdges"), eye = QStringLiteral("layer.smartFilter.disableSmartFilters");
+        auto w = std::make_unique<MainWindow>();
+        CanvasWidget* canvas = open(*w, 1100);
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        Session* s = canvas->session();
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const auto run = [&](const QString& id) { w->command(id)->trigger(); };
+        // Les pixels du calque sont ceux de ses filtres, recalculés ici
+        const auto exact = [&] {
+            img::Layer again = *s->doc().activeLayer();
+            img::renderSmartObject(again);
+            const img::Rect r = again.bounds().united(s->doc().activeLayer()->bounds());
+            std::vector<uint8_t> a(static_cast<size_t>(r.w) * r.h * 4), b(a.size());
+            again.pixels.readRect(r.translated(-again.x, -again.y), a.data(), r.w * 4);
+            s->doc().activeLayer()->pixels.readRect(r.translated(-s->doc().activeLayer()->x, -s->doc().activeLayer()->y), b.data(), r.w * 4);
+            return a == b;
+        };
+        const QImage plain = s->render();
+        const int start = s->history().index();
+        run(more);
+        QVERIFY(s->isLate());
+        QCOMPARE(s->history().index(), start);
+        QCOMPARE(s->render(), plain);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QCOMPARE(s->history().index(), start + 1);
+        QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->smart->filters[0].command), more);
+        QVERIFY(exact());
+        const QImage blurred = s->render();
+        QVERIFY(blurred != plain);
+        // Le filtre suivant attend celui d'avant
+        run(edges);
+        QVERIFY(s->isLate());
+        run(QStringLiteral("filter.lastFilter"));
+        QVERIFY(s->isLate());
+        QCOMPARE(s->history().index(), start + 2);
+        s->finishLate();
+        QVERIFY(!s->isLate() && exact());
+        QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(3));
+        const QImage three = s->render();
+        // Annuler, refaire, revenir pendant le calcul
+        run(eye);
+        QVERIFY(s->isLate());
+        run(QStringLiteral("edit.undo"));
+        QVERIFY(!s->isLate());
+        QCOMPARE(s->render(), three);
+        run(QStringLiteral("edit.redo"));
+        QCOMPARE(s->render(), plain);
+        run(eye);
+        s->undo();
+        QCOMPARE(s->render(), plain);
+        run(eye);
+        s->jumpTo(start + 1);
+        QCOMPARE(s->render(), blurred);
+        // Une touche ou un clic trouve le document d'après ; une touche de modification et le survol n'attendent pas
+        run(edges);
+        QTest::keyPress(canvas, Qt::Key_Shift);
+        QTest::keyRelease(canvas, Qt::Key_Shift);
+        QTest::mouseMove(canvas, canvas->rect().center());
+        const bool still = s->isLate();
+        QTest::keyClick(canvas, Qt::Key_F20);
+        QVERIFY(!s->isLate());
+        QVERIFY(still || label() == s->history().label(start + 2));
+        QCOMPARE(s->history().index(), start + 2);
+        w->setTool(Tool::Hand);
+        run(eye);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
+        QVERIFY(!s->isLate());
+        QCOMPARE(s->history().index(), start + 3);
+        s->undo();
+        // Opacité d'un filtre : la boîte reste libre, OK attend le dernier réglage sans bloquer
+        QTimer::singleShot(0, w.get(), [&] {
+            auto* dlg = QApplication::activeModalWidget();
+            if (!dlg) return;
+            auto* opacity = dlg->findChild<QSpinBox*>(QStringLiteral("smartFilterOpacity"));
+            for (int v = 90; v >= 40; v -= 10) {
+                opacity->setValue(v);
+                QCoreApplication::processEvents();
+            }
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        run(QStringLiteral("layer.smartFilter.blendingOptions"));
+        QCOMPARE(s->history().index(), start + 3);
+        QCOMPARE(int(s->doc().activeLayer()->smart->filters.back().opacity), (40 * 255 + 50) / 100);
+        QVERIFY(exact());
+        // Annulée, elle rend l'image d'avant
+        const QImage faded = s->render();
+        QTimer::singleShot(0, w.get(), [&] {
+            auto* dlg = QApplication::activeModalWidget();
+            if (!dlg) return;
+            dlg->findChild<QSpinBox*>(QStringLiteral("smartFilterOpacity"))->setValue(80);
+            QTest::qWait(5);
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+        });
+        run(QStringLiteral("layer.smartFilter.blendingOptions"));
+        QCOMPARE(s->render(), faded);
+        QCOMPARE(s->history().index(), start + 3);
+        // Enregistré pendant le calcul : le fichier a le filtre
+        const QString path = dir.filePath(QStringLiteral("filtre.imagine"));
+        s->markSaved(path);
+        run(more);
+        QVERIFY(s->isLate());
+        run(QStringLiteral("file.save"));
+        QVERIFY(!s->isLate());
+        QFile saved(path);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QByteArray bytes = saved.readAll();
+        img::Document back(1, 1);
+        std::string error;
+        QVERIFY2(img::decodeDocument(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()), back, error), error.c_str());
+        QCOMPARE(back.activeLayer()->smart->filters.size(), size_t(3));
+        QImage written(1100, 1100, QImage::Format_RGBA8888_Premultiplied), here = written;
+        back.composite(back.bounds(), written.bits(), written.bytesPerLine());
+        s->doc().composite(back.bounds(), here.bits(), here.bytesPerLine());
+        QVERIFY(written == here);
+        // Une action attend chaque étape
+        auto* panel = w->findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        const QImage before = s->render();
+        const int from = s->history().index();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Filtres"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        run(edges);
+        run(more);
+        panel->stop();
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(2));
+        s->finishLate();
+        const QImage recorded = s->render();
+        s->jumpTo(from);
+        QCOMPARE(s->render(), before);
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(!s->isLate());
+        QCOMPARE(s->render(), recorded);
+        // Un petit document se calcule sur place
+        CanvasWidget* small = open(*w, 400);
+        run(more);
+        QVERIFY(!small->session()->isLate());
+        QCOMPARE(small->session()->doc().activeLayer()->smart->filters.size(), size_t(1));
+        // Fermer l'onglet, puis la fenêtre, pendant le calcul
+        QPointer<Session> gone = open(*w, 1100)->session();
+        run(edges);
+        QVERIFY(gone->isLate());
+        gone->finishLate();
+        gone->markSaved(dir.filePath(QStringLiteral("x.png")));
+        run(eye);
+        QTimer::singleShot(0, w.get(), [] { // l'état du filtre n'est pas enregistré
+            for (QWidget* top : QApplication::topLevelWidgets())
+                if (auto* box = qobject_cast<QMessageBox*>(top); box && box->isVisible())
+                    if (auto* no = box->button(QMessageBox::Discard)) no->click();
+        });
+        run(QStringLiteral("file.close"));
+        QTRY_VERIFY(!gone);
+        open(*w, 1100);
+        run(edges);
+        w.reset();
     }
 
     void smartFilters()

@@ -45,9 +45,12 @@
 #include <QRect>
 #include <QString>
 
+#include <atomic>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
+#include <thread>
 
 inline QRect toQRect(const img::Rect& r) { return {r.x, r.y, r.w, r.h}; }
 inline img::Rect toRect(const QRect& r) { return {r.x(), r.y(), r.width(), r.height()}; }
@@ -79,6 +82,7 @@ class Session : public QObject {
     Q_OBJECT
 public:
     Session(img::Document doc, const QString& firstStateLabel, QObject* parent = nullptr);
+    ~Session() override;
 
     // Document d'un seul calque rempli par l'image.
     static img::Document documentFromImage(const QImage& image);
@@ -1007,6 +1011,36 @@ public:
     const PartialFilter& capturedPartial() const { return capturedPartial_; }
     // Changement des filtres dynamiques d'un objet (calque i), un état d'historique
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
+    // Le même changement, dont le rendu made est déjà fait (Options de fusion)
+    bool keepSmartFilters(int i, const QString& label, const img::Layer& made);
+    // L'objet dynamique changed après edit, à calculer dans un autre fil : la fonction ne lit plus la session. Vide si un de ses filtres
+    // ne peut être reconstruit que par l'interface
+    std::function<img::Layer()> smartEditRender(img::Layer changed, const std::function<void(img::SmartObject&)>& edit) const;
+
+    // Le temps de sa portée, applyFilterNow et editSmartFilters peuvent rendre un grand objet dynamique dans un autre fil. Le
+    // document reste celui d'avant, puis reçoit le résultat et son état d'historique. Pour une commande de l'utilisateur, qui
+    // n'attend pas le résultat
+    class Later {
+    public:
+        explicit Later(Session* s) : session_(s), was_(s && s->later_)
+        {
+            if (s) s->later_ = true;
+        }
+        ~Later()
+        {
+            if (session_) session_->later_ = was_;
+        }
+        Later(const Later&) = delete;
+        Later& operator=(const Later&) = delete;
+
+    private:
+        QPointer<Session> session_;
+        bool was_;
+    };
+    bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
+    // Attend ce rendu et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
+    void finishLate();
+    void dropLate(); // l'abandonne, le document gardant son état : à la fermeture
     img::OutlineResult outlineFill(const std::vector<img::PointF>& points, img::Rgba8 foreground, img::Rgba8 background,
                                    img::OutlineFillOptions options, bool newLayer);
     bool bucketFill(QPoint at, const img::ToolColor& color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
@@ -1336,6 +1370,9 @@ public:
 
     QPointer<QObject> textView; // la vue (CanvasWidget) où l'on tape du texte, une seule par document
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override; // pendant un rendu à part
+
 signals:
     void textViewChanged(); // elle a changé, ou son texte
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
@@ -1424,6 +1461,22 @@ private:
     uint32_t filterMaskLayer_ = 0;
     bool filterMaskDirty_ = false;
     void syncFilterMask();
+    struct Late {
+        std::thread thread;
+        std::atomic<bool> cancel{false};
+        uint32_t layer = 0;                            // uid
+        std::shared_ptr<const img::SmartObject> before; // l'objet qu'avait ce calque
+        std::function<img::Layer()> render;
+        std::optional<img::Layer> made;
+        std::function<void(int, const img::Layer&)> keep; // dans le fil de l'interface
+        std::function<void(int)> again;                   // tout refaire sur place : l'objet a changé, ou la mémoire a manqué
+    };
+    std::unique_ptr<Late> late_;
+    bool later_ = false;
+    void showSmartFilters(int i, const img::Layer& made); // ce rendu à la place du calque
+    bool startLate(std::unique_ptr<Late> late); // faux : à calculer sur place
+    std::optional<img::Layer> resolvedForLate(img::Layer l) const;
+    void keepSmartFilter(const QString& label, int replace, const std::vector<std::string>& values);
     bool smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement = {});
     img::Layer smartLayerBefore() const; // l'objet actif sans l'aperçu
     // Le rendu de l'objet l avec ce filtre ; la fonction ne lit plus la session

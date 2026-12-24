@@ -150,6 +150,8 @@ Homography homographyOf(const Affine& m);
 // Change les filtres dynamiques (et le masque filtrant) de l'objet dynamique du calque l par edit, puis refait le
 // rendu ; canvas : la zone de travail du document. Faux si le calque n'est pas un objet dynamique.
 bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit);
+// La même chose sans refaire le rendu, qui reste à demander à renderSmartObject
+bool changeSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit);
 // Les filtres dynamiques de l'objet appliqués aux pixels placés (placed), dosés par le masque filtrant
 void applySmartFilters(Layer& placed, const SmartObject& sm);
 // Calcul d'un filtre dynamique lu dans un fichier (sans fn), donné par l'interface d'après sa commande et ses réglages

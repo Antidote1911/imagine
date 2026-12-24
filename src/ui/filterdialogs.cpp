@@ -2978,6 +2978,7 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     LastFilter done{name, pluginFilterFn(plugin, params, canvas, error), error, m.layerCopy, m.overlap};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     session->applyFilterNow(makePluginFilter(session, done.fn, error, m.layerCopy, m.overlap), name, m.layerCopy);
+    session->finishLate(); // son échec se dit tout de suite
     QApplication::restoreOverrideCursor();
     return done;
 }

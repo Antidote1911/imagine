@@ -529,7 +529,7 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
     placed.pixels.pruneEmpty();
 }
 
-bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit)
+bool changeSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit)
 {
     if (!l.smart) return false;
     SmartObject sm = folded(l);
@@ -537,6 +537,12 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
     if (!canvas.empty()) sm.filterCanvas = canvas;
     if (sm.filters.empty()) sm.filterMask.reset(); // sans filtre, plus de masque filtrant (Photoshop)
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    return true;
+}
+
+bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit)
+{
+    if (!changeSmartFilters(l, canvas, edit)) return false;
     renderSmartObject(l);
     return true;
 }
