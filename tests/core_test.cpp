@@ -38225,389 +38225,408 @@ static void testFrequencySeparation()
     }
 }
 
-int main()
+#define CORE_TESTS(X) \
+    X(testArtboardSelectionRules) \
+    X(testTranslate) \
+    X(testMeasurementLog) \
+    X(testMeasureFeatures) \
+    X(testMeasureShapes) \
+    X(testColorLookupExport) \
+    X(testColorLookupStack) \
+    X(testFlatImageFiles) \
+    X(testHeifFiles) \
+    X(testJp2Files) \
+    X(testJxlFiles) \
+    X(testLayeredTiff) \
+    X(testFlatImageDocument) \
+    X(testPathsToIllustrator) \
+    X(testStackStats) \
+    X(testMergeVisible) \
+    X(testExactMerge) \
+    X(testPencilFiles) \
+    X(testCurveFiles) \
+    X(testPixelAspect) \
+    X(testAdjustmentPresets) \
+    X(testLevelsFiles) \
+    X(testAutoLevels) \
+    X(testStrokeBand) \
+    X(testMatting) \
+    X(testDeselectLayers) \
+    X(testRefineEdge) \
+    X(testReverseLayers) \
+    X(testApplyImage) \
+    X(testColorRange) \
+    X(testOilPaint) \
+    X(testExtrude) \
+    X(testReduceNoise) \
+    X(testLensFlare) \
+    X(testShapeBlur) \
+    X(testLightingEffects) \
+    X(testBlurGallery) \
+    X(testLensBlur) \
+    X(testFilterReach) \
+    X(testExactFilters) \
+    X(testTrap) \
+    X(testCafLasso) \
+    X(testContentAwareFillWorkspace) \
+    X(testMatchFont) \
+    X(testVariables) \
+    X(testExactFilterModes) \
+    X(testExactRetouch) \
+    X(testExactClipMatteSeams) \
+    X(testExactPatterns) \
+    X(testPat) \
+    X(testExactPatternLayers) \
+    X(testExactSmartObjects) \
+    X(testExactStacks) \
+    X(testDisplace) \
+    X(testHistoryAmend) \
+    X(testPaths) \
+    X(testSplitBesideAnchor) \
+    X(testRoundPathCorners) \
+    X(testPolygonBoxAndArrowOutline) \
+    X(testShapesAndVectorMasks) \
+    X(testLiveShapes) \
+    X(testShapeRefusal) \
+    X(testShapeLibrary) \
+    X(testJoinedSubpaths) \
+    X(testTextPaths) \
+    X(testTextLayers) \
+    X(testTextInks) \
+    X(testFillInks) \
+    X(testDynamicText) \
+    X(testTextNamesAndScale) \
+    X(testTextRanges) \
+    X(testObjectSelection) \
+    X(testChooseObject) \
+    X(testSubjectSharpness) \
+    X(testSlices) \
+    X(testLayerRemovalAndFrames) \
+    X(testAlign) \
+    X(testCopyOffset) \
+    X(testGuides) \
+    X(testLayerStyles) \
+    X(testGlowDetails) \
+    X(testGlowAlphaAndFlatContour) \
+    X(testMeasuredToneRules) \
+    X(testStrokeBands) \
+    X(testOutsideStrokeEmboss) \
+    X(testGroupStrokeFrame) \
+    X(testGradientStrokeDither) \
+    X(testRoundStroke) \
+    X(testGradientOverlayLayout) \
+    X(testReducedPatterns) \
+    X(testLayerStyleMeasures) \
+    X(testStyleTiles) \
+    X(testActionsModel) \
+    X(testActionsAtn) \
+    X(testSwatchAcb) \
+    X(testSwatchAcoRoundTrip) \
+    X(testSwatchAseGroups) \
+    X(testSwatchPaintsSkipped) \
+    X(testSwatchAct) \
+    X(testSwatchGplCss) \
+    X(testSwatchSniff) \
+    X(testSwatchToSrgb) \
+    X(testDefaultSwatches) \
+    X(testStyleLayers) \
+    X(testPatternPhase) \
+    X(testPatternOverlaySampling) \
+    X(testStylePresets) \
+    X(testAsl) \
+    X(testGrd) \
+    X(testChannelShortcuts) \
+    X(testChannelsByMode) \
+    X(testChannels) \
+    X(testResizeFilters) \
+    X(testGroupFillStroke) \
+    X(testImageSizePreview) \
+    X(testResizeCanvas) \
+    X(testLiftPixels) \
+    X(testPerspectiveCrop) \
+    X(testProjectedLayer) \
+    X(testWarp) \
+    X(testWarpHardOutline) \
+    X(testScanCrop) \
+    X(testSeamCarve) \
+    X(testGif) \
+    X(testSaveForWeb) \
+    X(testExrParts) \
+    X(testPlaceNotes) \
+    X(testParseScript) \
+    X(testImageAssetNames) \
+    X(testHdrMerge) \
+    X(testWideAngle) \
+    X(testZip) \
+    X(testWarpCylinder) \
+    X(testGradientMaskLevels) \
+    X(testSaveOptions) \
+    X(testPathExtras) \
+    X(testContentMoveTransform) \
+    X(testLegacyToggle) \
+    X(testClearHistory) \
+    X(testHistorySnapshots) \
+    X(testLutFiles) \
+    X(testXcf) \
+    X(testPdn) \
+    X(testVanishingPoint) \
+    X(testGps) \
+    X(testRawFiles) \
+    X(testCameraRaw) \
+    X(testRasterCodecs) \
+    X(testPrintLayout) \
+    X(testFileInfo) \
+    X(testXmpPacket) \
+    X(testCameraRows) \
+    X(testPngText) \
+    X(testLayerCss) \
+    X(testDuplicateAndGroup) \
+    X(testToolbarPreset) \
+    X(testLayerSvg) \
+    X(testShapesInFrench) \
+    X(testFitSize) \
+    X(testHistoryDropFrom) \
+    X(testPaintedArea) \
+    X(testNonLinearHistory) \
+    X(testTimeline) \
+    X(testVideoLayers) \
+    X(testVideoFollowsDocument) \
+    X(testVideoHistoryAndFile) \
+    X(testHistoryVisibility) \
+    X(testBakePath) \
+    X(testRenderArt) \
+    X(testPatternStampOptions) \
+    X(testRetouchVisible) \
+    X(testMixer) \
+    X(testSelectionBrush) \
+    X(testArtHistory) \
+    X(testArtHistoryStrokes) \
+    X(testArtHistoryColorModes) \
+    X(testOutlineDraft) \
+    X(testMagnetic) \
+    X(testTiles) \
+    X(testBlend) \
+    X(testBlendModes) \
+    X(testDarkerLighterLevels) \
+    X(testColorCompareTies) \
+    X(testFadeSelection) \
+    X(testFadeCoverage) \
+    X(testSelectModify) \
+    X(testTiledBucket) \
+    X(testWandRegion) \
+    X(testPencilRim) \
+    X(testPencilAndBlock) \
+    X(testAdjustments) \
+    X(testShadowsHighlights) \
+    X(testAdjustmentLayers) \
+    X(testFillTransparency) \
+    X(testFillLayers) \
+    X(testSelectionCoverage) \
+    X(testClipGroupRules) \
+    X(testClipping) \
+    X(testClippedGroups) \
+    X(testAdvancedBlending) \
+    X(testTurnAdjustmentMask) \
+    X(testGradientBake) \
+    X(testCurvesPencil) \
+    X(testSpatialAdjustments) \
+    X(testClarityDehaze) \
+    X(testClarityDehazeLayer) \
+    X(testGrainLayer) \
+    X(testFilterLayers) \
+    X(testSpecialLayerFill) \
+    X(testShapeStroke) \
+    X(testCompoundStroke) \
+    X(testAlignShapeEdges) \
+    X(testStrokedPathFrame) \
+    X(testShapeStroke8) \
+    X(testLinearToolGradient) \
+    X(testGradientToolRules) \
+    X(testPencilTips) \
+    X(testHardEllipseTip) \
+    X(testBrushKeySteps) \
+    X(testSmallDabsAndDither) \
+    X(testBackgroundEraserRules) \
+    X(testBrushDynamics) \
+    X(testBrushTextureDualPose) \
+    X(testSmoothing) \
+    X(testSmoothingPerSampleAndCorners) \
+    X(testAbr) \
+    X(testStrokeTail) \
+    X(testSharedDabs) \
+    X(testDabTiles) \
+    X(testContentBoundsExact) \
+    X(testBrushPresets) \
+    X(testSymmetry) \
+    X(testPathSymmetry) \
+    X(testSampledTip) \
+    X(testLiquify) \
+    X(testFocusArea) \
+    X(testSelectSky) \
+    X(testExif) \
+    X(testWrapMove) \
+    X(testLensCorrection) \
+    X(testPressureOpacity) \
+    X(testPathAlignArrange) \
+    X(testAutoBlackWhite) \
+    X(testReplaceColorSamples) \
+    X(testPointPickers) \
+    X(testFillOpacity) \
+    X(testTextGamma) \
+    X(testFilters) \
+    X(testRetouch) \
+    X(testBrushAndHistory) \
+    X(testLayers) \
+    X(testMovedLayers) \
+    X(testSelection) \
+    X(testFileFormat) \
+    X(testColor) \
+    X(testNativePixels) \
+    X(testCoverageDepth) \
+    X(testMaskStorage) \
+    X(testCompositeNative) \
+    X(testGreyedModes) \
+    X(testLayerColorsBeyondWhite) \
+    X(testToneSpaceCommands) \
+    X(testExactAdjustments) \
+    X(testExactGeometry) \
+    X(testFillRule) \
+    X(testExactPaint) \
+    X(testExactMasks) \
+    X(testColorModes) \
+    X(testModeLayerColors) \
+    X(testSwatchInk) \
+    X(testColorSettings) \
+    X(testDisplayColor) \
+    X(testFills) \
+    X(testOutlineFill) \
+    X(testBrushCursor) \
+    X(testPyramid) \
+    X(testPyramidCache) \
+    X(testPyramidSampling) \
+    X(testGeometry) \
+    X(testProjection) \
+    X(testProjectionBounds) \
+    X(testScaleAxes) \
+    X(testTransform) \
+    X(testLayerMasks) \
+    X(testMaskDensityFeather) \
+    X(testLocks) \
+    X(testRepeatingPatch) \
+    X(testSharedHealing) \
+    X(testStyleWhilePainting) \
+    X(testSharedEffectMaps) \
+    X(testEffectMapsUpdate) \
+    X(testHeal) \
+    X(testInpaint) \
+    X(testRemoveStrokes) \
+    X(testContentMove) \
+    X(testThinContentFill) \
+    X(testScripts) \
+    X(testHistogram) \
+    X(testHistogramCache) \
+    X(testHistogramSources) \
+    X(testReadout) \
+    X(testGradientPresets) \
+    X(testPatterns) \
+    X(testScriptedPatterns) \
+    X(testQuickSelect) \
+    X(testGroups) \
+    X(testHistoryLimit) \
+    X(testBackground) \
+    X(testPlugins) \
+    X(testSmartReplaceFit) \
+    X(testSmartInkContents) \
+    X(testFilterFactory) \
+    X(testAdjustmentBrush) \
+    X(testFrameFit) \
+    X(testAutoNest) \
+    X(testAutoNestLockFiles) \
+    X(testBendPath) \
+    X(testCropFrame) \
+    X(testSoftObjectEdge) \
+    X(testFrames) \
+    X(testDecimalLocale) \
+    X(testPsdFrames) \
+    X(testPsdNewFrames) \
+    X(testPsdPhotoshopFrames) \
+    X(testSmartObjects) \
+    X(testSmartFilters) \
+    X(testConvertKeepsOpacity) \
+    X(testConvertToLayersDropsTransform) \
+    X(testFilterGallery) \
+    X(testGalleryAverages) \
+    X(testReducedPile) \
+    X(testReducedFilters) \
+    X(testPuppetWarp) \
+    X(testPuppetThinShapes) \
+    X(testPerspectiveWarp) \
+    X(testArtboards) \
+    X(testArtboardPassThrough) \
+    X(testArtboardBeside) \
+    X(testDuplicatedBoards) \
+    X(testArtboardAndFrameCommands) \
+    X(testArtboardExport) \
+    X(testPdf) \
+    X(testLayerComps) \
+    X(testTextStyles) \
+    X(testPartialTextStyles) \
+    X(testPsdTextPaths) \
+    X(testPsdFixtures) \
+    X(testPsdLibraryLinks) \
+    X(testPsdModes) \
+    X(testPsdStrict) \
+    X(testSavedLayerSelection) \
+    X(testPsdLayers) \
+    X(testPsdShapesAndResources) \
+    X(testPsdCorpus) \
+    X(testPsdLinkedCache) \
+    X(testPsdNativeTones) \
+    X(testPsdUnknownBlocks) \
+    X(testPsdTimeline) \
+    X(testPsdNoiseFill) \
+    X(testPsdPathNames) \
+    X(testPsdPreview) \
+    X(testPsdKeptMerged) \
+    X(testPsdRleOverflow) \
+    X(testPsdDamaged) \
+    X(testPsdStreamed) \
+    X(testPsdLarge) \
+    X(testPsdAltered) \
+    X(testPsdEngineAndDescriptors) \
+    X(testPsdSmartFilters) \
+    X(testPsdNestedSmartObjects) \
+    X(testPsdAdjustmentSmartFilters) \
+    X(testBeautyRetouch) \
+    X(testPanorama) \
+    X(testDirectAndFocusStack) \
+    X(testAutoAlign) \
+    X(testAutoBlend) \
+    X(testPhotomerge) \
+    X(testLiveGradient) \
+    X(testGradientRatio) \
+    X(testMockup) \
+    X(testFrequencySeparation)
+
+// Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là
+int main(int argc, char** argv)
 {
-    testArtboardSelectionRules();
-    testTranslate();
-    testMeasurementLog();
-    testMeasureFeatures();
-    testMeasureShapes();
-    testColorLookupExport();
-    testColorLookupStack();
-    testFlatImageFiles();
-    testHeifFiles();
-    testJp2Files();
-    testJxlFiles();
-    testLayeredTiff();
-    testFlatImageDocument();
-    testPathsToIllustrator();
-    testStackStats();
-    testMergeVisible();
-    testExactMerge();
-    testPencilFiles();
-    testCurveFiles();
-    testPixelAspect();
-    testAdjustmentPresets();
-    testLevelsFiles();
-    testAutoLevels();
-    testStrokeBand();
-    testMatting();
-    testDeselectLayers();
-    testRefineEdge();
-    testReverseLayers();
-    testApplyImage();
-    testColorRange();
-    testOilPaint();
-    testExtrude();
-    testReduceNoise();
-    testLensFlare();
-    testShapeBlur();
-    testLightingEffects();
-    testBlurGallery();
-    testLensBlur();
-    testFilterReach();
-    testExactFilters();
-    testTrap();
-    testCafLasso();
-    testContentAwareFillWorkspace();
-    testMatchFont();
-    testVariables();
-    testExactFilterModes();
-    testExactRetouch();
-    testExactClipMatteSeams();
-    testExactPatterns();
-    testPat();
-    testExactPatternLayers();
-    testExactSmartObjects();
-    testExactStacks();
-    testDisplace();
-    testHistoryAmend();
-    testPaths();
-    testSplitBesideAnchor();
-    testRoundPathCorners();
-    testPolygonBoxAndArrowOutline();
-    testShapesAndVectorMasks();
-    testLiveShapes();
-    testShapeRefusal();
-    testShapeLibrary();
-    testJoinedSubpaths();
-    testTextPaths();
-    testTextLayers();
-    testTextInks();
-    testFillInks();
-    testDynamicText();
-    testTextNamesAndScale();
-    testTextRanges();
-    testObjectSelection();
-    testChooseObject();
-    testSubjectSharpness();
-    testSlices();
-    testLayerRemovalAndFrames();
-    testAlign();
-    testCopyOffset();
-    testGuides();
-    testLayerStyles();
-    testGlowDetails();
-    testGlowAlphaAndFlatContour();
-    testMeasuredToneRules();
-    testStrokeBands();
-    testOutsideStrokeEmboss();
-    testGroupStrokeFrame();
-    testGradientStrokeDither();
-    testRoundStroke();
-    testGradientOverlayLayout();
-    testReducedPatterns();
-    testLayerStyleMeasures();
-    testStyleTiles();
-    testActionsModel();
-    testActionsAtn();
-    testSwatchAcb();
-    testSwatchAcoRoundTrip();
-    testSwatchAseGroups();
-    testSwatchPaintsSkipped();
-    testSwatchAct();
-    testSwatchGplCss();
-    testSwatchSniff();
-    testSwatchToSrgb();
-    testDefaultSwatches();
-    testStyleLayers();
-    testPatternPhase();
-    testPatternOverlaySampling();
-    testStylePresets();
-    testAsl();
-    testGrd();
-    testChannelShortcuts();
-    testChannelsByMode();
-    testChannels();
-    testResizeFilters();
-    testGroupFillStroke();
-    testImageSizePreview();
-    testResizeCanvas();
-    testLiftPixels();
-    testPerspectiveCrop();
-    testProjectedLayer();
-    testWarp();
-    testWarpHardOutline();
-    testScanCrop();
-    testSeamCarve();
-    testGif();
-    testSaveForWeb();
-    testExrParts();
-    testPlaceNotes();
-    testParseScript();
-    testImageAssetNames();
-    testHdrMerge();
-    testWideAngle();
-    testZip();
-    testWarpCylinder();
-    testGradientMaskLevels();
-    testSaveOptions();
-    testPathExtras();
-    testContentMoveTransform();
-    testLegacyToggle();
-    testClearHistory();
-    testHistorySnapshots();
-    testLutFiles();
-    testXcf();
-    testPdn();
-    testVanishingPoint();
-    testGps();
-    testRawFiles();
-    testCameraRaw();
-    testRasterCodecs();
-    testPrintLayout();
-    testFileInfo();
-    testXmpPacket();
-    testCameraRows();
-    testPngText();
-    testLayerCss();
-    testDuplicateAndGroup();
-    testToolbarPreset();
-    testLayerSvg();
-    testShapesInFrench();
-    testFitSize();
-    testHistoryDropFrom();
-    testPaintedArea();
-    testNonLinearHistory();
-    testTimeline();
-    testVideoLayers();
-    testVideoFollowsDocument();
-    testVideoHistoryAndFile();
-    testHistoryVisibility();
-    testBakePath();
-    testRenderArt();
-    testPatternStampOptions();
-    testRetouchVisible();
-    testMixer();
-    testSelectionBrush();
-    testArtHistory();
-    testArtHistoryStrokes();
-    testArtHistoryColorModes();
-    testOutlineDraft();
-    testMagnetic();
-    testTiles();
-    testBlend();
-    testBlendModes();
-    testDarkerLighterLevels();
-    testColorCompareTies();
-    testFadeSelection();
-    testFadeCoverage();
-    testSelectModify();
-    testTiledBucket();
-    testWandRegion();
-    testPencilRim();
-    testPencilAndBlock();
-    testAdjustments();
-    testShadowsHighlights();
-    testAdjustmentLayers();
-    testFillTransparency();
-    testFillLayers();
-    testSelectionCoverage();
-    testClipGroupRules();
-    testClipping();
-    testClippedGroups();
-    testAdvancedBlending();
-    testTurnAdjustmentMask();
-    testGradientBake();
-    testCurvesPencil();
-    testSpatialAdjustments();
-    testClarityDehaze();
-    testClarityDehazeLayer();
-    testGrainLayer();
-    testFilterLayers();
-    testSpecialLayerFill();
-    testShapeStroke();
-    testCompoundStroke();
-    testAlignShapeEdges();
-    testStrokedPathFrame();
-    testShapeStroke8();
-    testLinearToolGradient();
-    testGradientToolRules();
-    testPencilTips();
-    testHardEllipseTip();
-    testBrushKeySteps();
-    testSmallDabsAndDither();
-    testBackgroundEraserRules();
-    testBrushDynamics();
-    testBrushTextureDualPose();
-    testSmoothing();
-    testSmoothingPerSampleAndCorners();
-    testAbr();
-    testStrokeTail();
-    testSharedDabs();
-    testDabTiles();
-    testContentBoundsExact();
-    testBrushPresets();
-    testSymmetry();
-    testPathSymmetry();
-    testSampledTip();
-    testLiquify();
-    testFocusArea();
-    testSelectSky();
-    testExif();
-    testWrapMove();
-    testLensCorrection();
-    testPressureOpacity();
-    testPathAlignArrange();
-    testAutoBlackWhite();
-    testReplaceColorSamples();
-    testPointPickers();
-    testFillOpacity();
-    testTextGamma();
-    testFilters();
-    testRetouch();
-    testBrushAndHistory();
-    testLayers();
-    testMovedLayers();
-    testSelection();
-    testFileFormat();
-    testColor();
-    testNativePixels();
-    testCoverageDepth();
-    testMaskStorage();
-    testCompositeNative();
-    testGreyedModes();
-    testLayerColorsBeyondWhite();
-    testToneSpaceCommands();
-    testExactAdjustments();
-    testExactGeometry();
-    testFillRule();
-    testExactPaint();
-    testExactMasks();
-    testColorModes();
-    testModeLayerColors();
-    testSwatchInk();
-    testColorSettings();
-    testDisplayColor();
-    testFills();
-    testOutlineFill();
-    testBrushCursor();
-    testPyramid();
-    testPyramidCache();
-    testPyramidSampling();
-    testGeometry();
-    testProjection();
-    testProjectionBounds();
-    testScaleAxes();
-    testTransform();
-    testLayerMasks();
-    testMaskDensityFeather();
-    testLocks();
-    testRepeatingPatch();
-    testSharedHealing();
-    testStyleWhilePainting();
-    testSharedEffectMaps();
-    testEffectMapsUpdate();
-    testHeal();
-    testInpaint();
-    testRemoveStrokes();
-    testContentMove();
-    testThinContentFill();
-    testScripts();
-    testHistogram();
-    testHistogramCache();
-    testHistogramSources();
-    testReadout();
-    testGradientPresets();
-    testPatterns();
-    testScriptedPatterns();
-    testQuickSelect();
-    testGroups();
-    testHistoryLimit();
-    testBackground();
-    testPlugins();
-    testSmartReplaceFit();
-    testSmartInkContents();
-    testFilterFactory();
-    testAdjustmentBrush();
-    testFrameFit();
-    testAutoNest();
-    testAutoNestLockFiles();
-    testBendPath();
-    testCropFrame();
-    testSoftObjectEdge();
-    testFrames();
-    testDecimalLocale();
-    testPsdFrames();
-    testPsdNewFrames();
-    testPsdPhotoshopFrames();
-    testSmartObjects();
-    testSmartFilters();
-    testConvertKeepsOpacity();
-    testConvertToLayersDropsTransform();
-    testFilterGallery();
-    testGalleryAverages();
-    testReducedPile();
-    testReducedFilters();
-    testPuppetWarp();
-    testPuppetThinShapes();
-    testPerspectiveWarp();
-    testArtboards();
-    testArtboardPassThrough();
-    testArtboardBeside();
-    testDuplicatedBoards();
-    testArtboardAndFrameCommands();
-    testArtboardExport();
-    testPdf();
-    testLayerComps();
-    testTextStyles();
-    testPartialTextStyles();
-    testPsdTextPaths();
-    testPsdFixtures();
-    testPsdLibraryLinks();
-    testPsdModes();
-    testPsdStrict();
-    testSavedLayerSelection();
-    testPsdLayers();
-    testPsdShapesAndResources();
-    testPsdCorpus();
-    testPsdLinkedCache();
-    testPsdNativeTones();
-    testPsdUnknownBlocks();
-    testPsdTimeline();
-    testPsdNoiseFill();
-    testPsdPathNames();
-    testPsdPreview();
-    testPsdKeptMerged();
-    testPsdRleOverflow();
-    testPsdDamaged();
-    testPsdStreamed();
-    testPsdLarge();
-    testPsdAltered();
-    testPsdEngineAndDescriptors();
-    testPsdSmartFilters();
-    testPsdNestedSmartObjects();
-    testPsdAdjustmentSmartFilters();
-    testBeautyRetouch();
-    testPanorama();
-    testDirectAndFocusStack();
-    testAutoAlign();
-    testAutoBlend();
-    testPhotomerge();
-    testLiveGradient();
-    testGradientRatio();
-    testMockup();
-    testFrequencySeparation();
+    const std::pair<const char*, void (*)()> tests[] = {
+#define X(name) {#name, [] { name(); }},
+        CORE_TESTS(X)
+#undef X
+    };
+    if (argc == 2 && std::string_view(argv[1]) == "-functions") {
+        for (const auto& [name, run] : tests) std::printf("%s\n", name);
+        return 0;
+    }
+    for (int i = 1; i < argc; ++i)
+        if (std::none_of(std::begin(tests), std::end(tests), [&](const auto& t) { return std::string_view(t.first) == argv[i]; })) {
+            std::printf("essai inconnu : %s\n", argv[i]);
+            return 2;
+        }
+    for (const auto& [name, run] : tests)
+        if (argc == 1 || std::any_of(argv + 1, argv + argc, [name = name](const char* a) { return std::string_view(a) == name; })) run();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
         return 1;
