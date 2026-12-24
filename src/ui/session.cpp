@@ -8883,20 +8883,25 @@ void Session::beginSmartFilter(const QString& command, int replace, const QStrin
     smartValues_.clear();
 }
 
+// Ce que reçoit le filtre replace (−1 : un nouveau, en dernier) de l'objet l : la pile jusqu'à lui, sans le masque filtrant
+static img::Plane smartInput(img::Layer l, const img::Rect& canvas, int replace)
+{
+    if (replace < 0 && !l.smart->filterMask && l.smart->filtersEnabled) return static_cast<img::Plane&>(l);
+    img::editSmartFilters(l, canvas, [replace](img::SmartObject& sm) {
+        if (replace >= 0 && size_t(replace) < sm.filters.size()) sm.filters.resize(size_t(replace));
+        sm.filtersEnabled = true;
+        sm.filterMask.reset();
+    });
+    return static_cast<img::Plane&>(l);
+}
+
 std::optional<img::Plane> Session::filterInput()
 {
     const auto* target = paintTarget();
     if (!target) return {};
     if (!smartFilterPending() || !smartFilterTarget()) return *target;
-    auto l = *doc_.activeLayer();
-    if (smartReplace_ < 0 && !l.smart->filterMask && l.smart->filtersEnabled) return *target;
     // Dans la boîte du filtre, montrer son entrée sans appliquer deux fois la pile ou le masque.
-    img::editSmartFilters(l, doc_.bounds(), [this](img::SmartObject& sm) {
-        if (smartReplace_ >= 0 && size_t(smartReplace_) < sm.filters.size()) sm.filters.resize(size_t(smartReplace_));
-        sm.filtersEnabled = true;
-        sm.filterMask.reset();
-    });
-    return static_cast<img::Plane&>(l);
+    return smartInput(*doc_.activeLayer(), doc_.bounds(), smartReplace_);
 }
 
 std::optional<img::Displacement> Session::editedDisplacement() const
@@ -8907,42 +8912,116 @@ std::optional<img::Displacement> Session::editedDisplacement() const
     return f.displacement ? f.displacement : img::psd::pendingDisplacement(f);
 }
 
+img::Layer Session::smartLayerBefore() const
+{
+    img::Layer l = doc_.layer(doc_.active());
+    if (smartPreview_) {
+        l.smart = smartPreview_->smart;
+        l.pixels = smartPreview_->pixels;
+        l.x = smartPreview_->x;
+        l.y = smartPreview_->y;
+    }
+    return l;
+}
+
+std::function<img::Layer()> Session::smartRender(img::Layer before, const Filter& filter, const std::optional<img::Displacement>& displacement) const
+{
+    return [l = std::move(before), canvas = doc_.bounds(), selection = doc_.selection(), replace = smartReplace_, command = smartCommand_.toStdString(),
+            name = smartName_.toStdString(), filter, displacement]() mutable {
+        img::editSmartFilters(l, canvas, [&](img::SmartObject& sm) {
+            img::SmartFilter f;
+            f.command = command;
+            f.name = name;
+            if (displacement) f.displacement = displacement;
+            else f.fn = filter;
+            if (replace >= 0 && replace < static_cast<int>(sm.filters.size())) {
+                img::SmartFilter& old = sm.filters[static_cast<size_t>(replace)];
+                f.name = old.name;
+                f.blend = old.blend;
+                f.opacity = old.opacity;
+                f.visible = true;
+                old = std::move(f);
+                return;
+            }
+            // Premier filtre : le masque filtrant est créé, blanc ou d'après la sélection (Photoshop)
+            if (sm.filters.empty() && !sm.filterMask) sm.filterMask = selection.empty() ? img::LayerMask(255) : img::maskFromSelection(selection, true);
+            sm.filters.push_back(std::move(f));
+        });
+        return std::move(l);
+    };
+}
+
 bool Session::smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement)
 {
     if (!smartFilterPending() || !smartFilterTarget()) return false;
+    const auto render = smartRender(smartLayerBefore(), filter, displacement);
+    if (!smartPreview_) {
+        const img::Layer& l = doc_.layer(doc_.active());
+        smartPreview_ = SmartPreview{l.smart, l.pixels, l.x, l.y, l.bounds()};
+    }
+    const img::Layer made = render();
+    showSmartLive(made, made.smart);
+    return true;
+}
+
+std::optional<Session::SmartLive> Session::beginSmartLivePreview()
+{
+    if (capturing_ || !smartFilterPending() || !smartFilterTarget()) return std::nullopt;
+    // Un filtre lu dans un fichier est reconstruit par les boîtes de l'interface : jamais depuis le fil de calcul
+    auto sm = std::make_shared<img::SmartObject>(*smartLayerBefore().smart);
+    if (smartReplace_ >= 0 && size_t(smartReplace_) < sm->filters.size()) sm->filters[size_t(smartReplace_)].visible = false;
+    if (!img::resolveSmartFilters(*sm)) return std::nullopt;
+    if (!smartPreview_) {
+        const img::Layer& l = doc_.layer(doc_.active());
+        smartPreview_ = SmartPreview{l.smart, l.pixels, l.x, l.y, l.bounds()};
+    }
+    const bool replacing = smartReplace_ >= 0 && size_t(smartReplace_) < sm->filters.size();
+    if (replacing) sm->filters[size_t(smartReplace_)].visible = smartPreview_->smart->filters[size_t(smartReplace_)].visible;
+    smartPreview_->live = sm;
+    img::Layer before = smartLayerBefore();
+    before.smart = sm;
+
+    SmartLive live;
+    live.content = img::contentBounds(before);
+    live.input = [before, canvas = doc_.bounds(), replace = smartReplace_] { return smartInput(before, canvas, replace); };
+    // Seul en haut de la pile, fusionné normalement : ce que donne le filtre, dosé par le masque, est ce que montre l'objet
+    const auto& all = sm->filters;
+    const auto visible = [](const img::SmartFilter& f) { return f.visible; };
+    const size_t at = replacing ? size_t(smartReplace_) : all.size();
+    const bool only = std::none_of(all.begin(), all.begin() + std::ptrdiff_t(at), visible);
+    live.partial = sm->filtersEnabled && (!replacing || (std::none_of(all.begin() + std::ptrdiff_t(at) + 1, all.end(), visible) &&
+                                                         all[at].blend == img::BlendMode::Normal && all[at].opacity == 255));
+    // Les Fibres remplissent le contenu placé, pas le document
+    if (smartCommand_ == QLatin1String("filter.render.fibers") && live.content != doc_.bounds()) live.partial = false;
+    const auto& mask = sm->filterMask;
+    if (!mask) {
+        if (all.empty()) live.mask = doc_.selection();
+    } else if (mask->enabled && !(mask->pixels.bounds().empty() && mask->outside() == 255)) {
+        live.mask = img::selectionFromMask(*mask, doc_.width(), doc_.height());
+        if (!only || live.mask.empty()) live.partial = false;
+    }
+    return live;
+}
+
+std::function<img::Layer()> Session::smartLiveRender(const Filter& filter)
+{
+    img::Layer l = smartLayerBefore();
+    if (smartPreview_ && smartPreview_->live) l.smart = smartPreview_->live; // les filtres voisins ont déjà leur calcul
+    return smartRender(std::move(l), filter, {});
+}
+
+void Session::showSmartLive(const img::Plane& made, std::shared_ptr<const img::SmartObject> smart)
+{
+    if (!smartPreview_) return;
     img::Layer& l = doc_.layer(doc_.active());
-    if (!smartPreview_) smartPreview_ = SmartPreview{l.smart, l.pixels, l.x, l.y, l.bounds()};
     const img::Rect was = l.bounds();
-    l.smart = smartPreview_->smart;
-    l.pixels = smartPreview_->pixels;
-    l.x = smartPreview_->x;
-    l.y = smartPreview_->y;
-    const int replace = smartReplace_;
-    const std::string command = smartCommand_.toStdString(), name = smartName_.toStdString();
-    const img::Mask& selection = doc_.selection();
-    img::editSmartFilters(l, doc_.bounds(), [&](img::SmartObject& sm) {
-        img::SmartFilter f;
-        f.command = command;
-        f.name = name;
-        if (displacement) f.displacement = displacement;
-        else f.fn = filter;
-        if (replace >= 0 && replace < static_cast<int>(sm.filters.size())) {
-            img::SmartFilter& old = sm.filters[static_cast<size_t>(replace)];
-            f.name = old.name;
-            f.blend = old.blend;
-            f.opacity = old.opacity;
-            f.visible = true;
-            old = std::move(f);
-            return;
-        }
-        // Premier filtre : le masque filtrant est créé, blanc ou d'après la sélection (Photoshop)
-        if (sm.filters.empty() && !sm.filterMask) sm.filterMask = selection.empty() ? img::LayerMask(255) : img::maskFromSelection(selection, true);
-        sm.filters.push_back(std::move(f));
-    });
+    if (smart) l.smart = std::move(smart);
+    l.pixels = made.pixels;
+    l.x = made.x;
+    l.y = made.y;
     const img::Rect now = l.bounds();
     emit pixelsChanged(toQRect(was.united(now).united(smartPreview_->shown)));
     smartPreview_->shown = now;
-    return true;
 }
 
 bool Session::endSmartPreview(bool keep, const QString& label)

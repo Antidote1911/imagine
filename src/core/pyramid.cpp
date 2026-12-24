@@ -2,7 +2,9 @@
 
 #include "parallel.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace img {
 
@@ -41,6 +43,18 @@ void Pyramid::setDisplayFilter(DisplayFilter filter, Source source)
     source_ = std::move(source);
     filter_ = std::move(filter);
     invalidate({0, 0, w_, h_});
+}
+
+void Pyramid::setReady(std::shared_ptr<const TileBuffer> pixels, std::vector<Rect> covered)
+{
+    ready_ = std::move(pixels);
+    covered_ = std::move(covered);
+}
+
+bool Pyramid::dropReady()
+{
+    covered_.clear();
+    return std::exchange(ready_, nullptr) != nullptr;
 }
 
 void Pyramid::invalidate(Rect r)
@@ -176,6 +190,12 @@ void Pyramid::compute(const Document& doc, int level, int tx, int ty, Slot& slot
     };
 
     if (level == 0) {
+        if (ready_ && !source_ && std::any_of(covered_.begin(), covered_.end(), [&](const Rect& r) { return r.intersected(part) == part; })) {
+            Tile* t = fresh();
+            ready_->readRect(part, t->px.data(), kTile * 4);
+            if (filter_) filter_(t->px.data(), part.w, part.h, kTile * 4);
+            return;
+        }
         if (viewIsPlain(doc) && !doc.hasContent(part)) { // couches montrées autrement : rien n'est vide
             slot.tile.reset();
             return;

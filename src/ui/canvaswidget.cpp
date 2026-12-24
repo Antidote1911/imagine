@@ -634,8 +634,24 @@ void CanvasWidget::update(const QRect& r)
     if (gl_) gl_->update();
 }
 
+bool CanvasWidget::composesPlainly() const
+{
+    const img::DocumentColor& c = session_->doc().color;
+    return clippingPreview_ == img::ClippingPreview::None && (c.format.sample != img::SampleType::F32 || viewColor_.hdr.identity());
+}
+
+void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std::vector<img::Rect> covered, bool fresh)
+{
+    pyramid_.setReady(std::move(pixels), std::move(covered));
+    if (!fresh) return;
+    pyramid_.invalidate(pyramid_.extent(0));
+    update();
+    emit pictureChanged();
+}
+
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    if (pyramid_.dropReady()) pyramid_.invalidate(pyramid_.extent(0));
     cropOutside_.reset();
     syncObjectFinder(true);
     clearTransformPreview();

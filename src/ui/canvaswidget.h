@@ -464,6 +464,7 @@ protected:
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 signals:
+    void pictureChanged(); // showReady a donné une autre image sans que le document change
     void rolloverChanged(int layer); // calque dont la vue montre le contour au survol (−1 : aucun)
     void textEditChanged(); // saisie de texte commencée, finie, ou réglages du texte en cours changés
     void shapeDialogRequested(QPointF docPos); // clic sans glisser avec un outil de forme : « Créer un rectangle »…
@@ -1126,6 +1127,15 @@ private:
     QRect contentAwareTarget() const;
     const QImage& contentAwareImage(QSize size); // l'aperçu calculé sur une copie réduite
     const img::Document& displayDocument();
+
+public:
+    // L'image fusionnée du document, calculée dans un autre fil (aperçu d'un calque de filtre) : elle est montrée dans les zones
+    // covered jusqu'au prochain changement du document. fresh : elle diffère de ce qui est à l'écran. Faux si la vue ne compose
+    // pas elle-même l'image du document (écrêtage, exposition 32 bits)
+    bool composesPlainly() const;
+    void showReady(std::shared_ptr<const img::TileBuffer> pixels, std::vector<img::Rect> covered, bool fresh);
+
+private:
     int warpPartAt(QPointF pos) const;
     void dragWarp(QPointF mouse);
     void paintTransformImage(QPainter& p, const QTransform& view, QSize target);

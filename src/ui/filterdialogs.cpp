@@ -16,6 +16,7 @@
 #include "core/smartobject.h"
 #include "core/layermask.h"
 #include "core/nativepixels.h"
+#include "core/parallel.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -58,6 +59,7 @@
 #include <array>
 #include <memory>
 #include <cmath>
+#include <map>
 #include <numbers>
 
 namespace {
@@ -84,7 +86,8 @@ using DocColor = img::DocumentColor;
 std::array<float, 3> rgbOf(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; }
 
 // Les mêmes champs servent à appliquer le filtre aux pixels ou à enregistrer ses
-// paramètres. L'aperçu d'un calque porte toujours sur la pile à sa vraie résolution.
+// paramètres. L'aperçu d'un calque recompose la pile dans un autre fil ; pendant un geste, si rien n'est au-dessus de lui, le
+// filtre est calculé seul sur l'image des calques du dessous.
 struct FilterLayerEdit {
     Session* session;
     const img::Document& before;
@@ -94,7 +97,68 @@ struct FilterLayerEdit {
     bool creating;
     bool accepted = false;
 
-    void run(AdjustDialog& dlg, std::initializer_list<QWidget*> controls)
+    // L'image sous le calque et ce qui la montre filtrée ; partial : le calque ne fait que filtrer, sous son masque
+    LiveTarget target(CanvasWidget* canvas) const
+    {
+        const img::Layer& l = trial.layer(index);
+        LiveTarget t;
+        img::Document below = trial;
+        below.layer(index).visible = false;
+        t.base = [below] {
+            img::Plane out;
+            // En 32 bits, le filtre travaille en lumière linéaire
+            if (below.color.format.sample == img::SampleType::F32) out.pixels.setColor(std::make_shared<const img::DocumentColor>(below.color));
+            const img::Rect all = below.bounds();
+            std::vector<uint8_t> px(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
+            const std::ptrdiff_t stride = static_cast<std::ptrdiff_t>(all.w) * 4;
+            // Une bande par rangée de tuiles, comme la vue
+            img::parallelFor(static_cast<size_t>((all.h + img::kTile - 1) / img::kTile), [&](size_t i) {
+                const int y = static_cast<int>(i) * img::kTile;
+                img::compositeView(below, {0, y, all.w, std::min(img::kTile, all.h - y)}, &px[static_cast<size_t>(y) * static_cast<size_t>(stride)], stride);
+            });
+            out.pixels.writeRect(all, px.data(), stride);
+            return out;
+        };
+        bool top = trial.parentOf(index) < 0;
+        for (int i = 0; i < trial.layerCount(); ++i) top = top && !trial.layer(i).artboard && (i <= index || !trial.shown(i));
+        t.partial = top && l.visible && l.opacity == 255 && l.fillOpacity == 255 && l.blend == img::BlendMode::Normal && !l.vmask && l.advanced.isDefault();
+        if (t.partial && l.mask && l.mask->enabled && !(l.mask->pixels.bounds().empty() && l.mask->outside() == 255)) {
+            t.mask = img::selectionFromMask(*l.mask, trial.width(), trial.height());
+            t.partial = !t.mask.empty();
+        }
+        t.show = [canvas = QPointer(canvas)](const img::Plane& made, const img::Rect&) {
+            if (canvas) canvas->showReady(std::make_shared<img::TileBuffer>(made.pixels), {canvas->session()->doc().bounds()}, true);
+        };
+        return t;
+    }
+
+    // Le document recomposé, tuile par tuile comme le ferait la vue
+    std::function<std::function<void()>(const std::vector<img::Rect>&)> whole(CanvasWidget* canvas) const
+    {
+        return [doc = trial, session = QPointer(session), canvas = QPointer(canvas)](const std::vector<img::Rect>& seen) -> std::function<void()> {
+            std::map<std::pair<int, int>, std::shared_ptr<img::Tile>> tiles;
+            for (const img::Rect& r : seen)
+                for (int ty = r.y / img::kTile; ty * img::kTile < r.bottom(); ++ty)
+                    for (int tx = r.x / img::kTile; tx * img::kTile < r.right(); ++tx) tiles.try_emplace({tx, ty});
+            std::vector<decltype(tiles)::value_type*> list;
+            for (auto& t : tiles) list.push_back(&t);
+            img::parallelFor(list.size(), [&](size_t i) {
+                auto& [at, tile] = *list[i];
+                tile = std::make_shared<img::Tile>();
+                const img::Rect part = img::Rect{at.first * img::kTile, at.second * img::kTile, img::kTile, img::kTile}.intersected(doc.bounds());
+                img::compositeView(doc, part, tile->px.data(), img::kTile * 4);
+            });
+            auto pixels = std::make_shared<img::TileBuffer>();
+            for (auto& [at, tile] : tiles) pixels->setTile(at.first, at.second, std::move(tile));
+            return [=] {
+                if (!session || !canvas) return;
+                session->previewDocument(doc);
+                canvas->showReady(pixels, seen, false);
+            };
+        };
+    }
+
+    void run(AdjustDialog& dlg, const std::function<FilterFn()>& fn, std::initializer_list<QWidget*> controls)
     {
         if (!creating) {
             size_t i = 0;
@@ -115,9 +179,27 @@ struct FilterLayerEdit {
             }
             trial.layer(index).filterLayer = std::make_shared<const img::FilterLayer>(filter);
         };
+        auto* const canvas = qobject_cast<CanvasWidget*>(imagepick::view());
+        bool targeted = false;
         dlg.setOwnPreview(nullptr, [&](bool shown) {
-            if (shown) read();
-            session->previewDocument(shown ? trial : before);
+            LivePreview& live = dlg.live();
+            if (!shown) {
+                live.stop();
+                session->previewDocument(before);
+                return;
+            }
+            read();
+            if (canvas && canvas->session() == session && canvas->composesPlainly()) {
+                if (!std::exchange(targeted, true)) live.setTarget(target(canvas));
+                LiveFilter filter;
+                filter.whole = whole(canvas);
+                const FilterFn made = fn();
+                if (made.partial) filter.partial = [make = made.partial](double scale) { return makeFilter(false, make(scale)); };
+                filter.smallest = made.smallest;
+                filter.overlap = made.overlap;
+                if (live.request(std::move(filter))) return;
+            }
+            session->previewDocument(trial);
         });
         dlg.showPane([this] { return before; });
         accepted = dlg.run(QString());
@@ -149,7 +231,7 @@ std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const Q
                                     FilterLayerEdit* layer = nullptr, std::initializer_list<QWidget*> controls = {})
 {
     if (layer) {
-        layer->run(dlg, controls);
+        layer->run(dlg, fn, controls);
         return std::nullopt;
     }
     dlg.setFilter([session, fn] { return makeFilter(session, fn()); });
@@ -865,7 +947,12 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Ondulation"), [amount, size, frame] {
         const float a = static_cast<float>(amount->value());
         const auto sz = static_cast<img::RippleSize>(size->currentIndex());
-        return Fn([a, sz, frame](img::FloatImage& px, int w, int h, int x0, int y0) { img::ripple(px, w, h, frame.translated(-x0, -y0), a, sz); }, img::FilterReach::Canvas, kChannels);
+        const double length = 8 << size->currentIndex(); // d'une ondulation ; il en faut quelques pixels
+        return scalable([a, sz, frame](double scale) {
+            return Fn([a, sz, frame = scaledRect(frame, scale), k = static_cast<float>(scale)](img::FloatImage& px, int w, int h, int x0, int y0) {
+                img::ripple(px, w, h, frame.translated(-x0, -y0), a, sz, k);
+            }, img::FilterReach::Canvas, kChannels);
+        }, static_cast<int>(std::ceil(std::abs(a) / 100 * length / 8)) + 2, 4 / length);
     });
     if (r) {
         remember(QStringLiteral("rippleAmount"), amount->value());
@@ -1109,8 +1196,12 @@ std::optional<LastFilter> runExtrude(QWidget* parent, Session* session)
         e.solidFront = solid->isChecked();
         e.maskIncomplete = mask->isChecked();
         e.seed = seed;
-        return Fn([e](img::FloatImage& px, int w, int h, int, int) { img::extrude(px, w, h, e); }, img::FilterReach::Canvas,
-                  {img::FilterSamples::Together, [e](Px& px, Px& black, const DocColor& c, int w, int h, int, int) { img::extrude(px, black, c, w, h, e); }, {}});
+        return scalable([e](double scale) {
+            img::ExtrudeSpec s = e;
+            s.scale = static_cast<float>(scale);
+            return Fn([s](img::FloatImage& px, int w, int h, int, int) { img::extrude(px, w, h, s); }, img::FilterReach::Canvas,
+                      {img::FilterSamples::Together, [s](Px& px, Px& black, const DocColor& c, int w, int h, int, int) { img::extrude(px, black, c, w, h, s); }, {}});
+        }, -1, 4 / size->value());
     });
     if (r) {
         remember(QStringLiteral("extrudePyramids"), type.index());
@@ -1396,14 +1487,16 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
         const float b = static_cast<float>(brightness->value());
         const QPointF c = center->center();
         const auto lens = static_cast<img::FlareLens>(std::max(lenses->checkedId(), 0));
-        const auto render = [b, c, lens](img::Rect bounds, img::FloatImage& px, int w, int h, int x0, int y0) {
-            img::lensFlare(px, w, h, b, float(c.x()), float(c.y()), lens, bounds.translated(-x0, -y0));
-        };
-        Fn fn(std::bind_front(render, session->doc().bounds()), kLayer, kRgb);
-        fn.atBounds = [render](const img::FilterArea& area, const img::Mask&) {
-            return std::bind_front(render, area.content.empty() ? area.canvas : area.content);
-        };
-        return fn;
+        return scalable([b, c, lens, page = session->doc().bounds()](double scale) {
+            const auto render = [b, c, lens, k = static_cast<float>(scale)](img::Rect bounds, img::FloatImage& px, int w, int h, int x0, int y0) {
+                img::lensFlare(px, w, h, b, float(c.x()), float(c.y()), lens, bounds.translated(-x0, -y0), k);
+            };
+            Fn fn(std::bind_front(render, scaledRect(page, scale)), kLayer, kRgb);
+            fn.atBounds = [render](const img::FilterArea& area, const img::Mask&) {
+                return std::bind_front(render, area.content.empty() ? area.canvas : area.content);
+            };
+            return fn;
+        }, 0);
     });
     if (r) {
         remember(QStringLiteral("flareBrightness"), brightness->value());
@@ -1779,20 +1872,31 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
     const auto parameters = [&](const Map& map) {
         return img::Displacement{map.embedded, int(sx->value()), int(sy->value()), fit.index() == 0, undefined.index() == 0};
     };
+    // Le cadre où la carte s'étire sans sélection : ce que le filtre lit du calque
+    const img::Rect page = [&] {
+        const img::Plane* target = session->paintTarget();
+        return target ? session->doc().bounds().united(img::contentBounds(*target)) : session->doc().bounds();
+    }();
     const auto filter = [&](std::shared_ptr<const Map> map) {
         const auto settings = parameters(*map);
-        const auto render = [=](img::Rect frame, img::FloatImage& px, int w, int h, int x0, int y0) {
-            const img::Rect over = frame.empty() ? img::Rect{0, 0, w, h} : frame.translated(-x0, -y0);
-            if (map->pixels.empty()) img::displace(px, w, h, over, settings);
-            else img::displace(px, w, h, over, float(settings.horizontal), float(settings.vertical), settings.stretch, settings.wrap,
-                               map->pixels, map->w, map->h, map->levels);
+        // free : le cadre sans sélection ; vide, l'image reçue
+        const auto make = [=](double scale, img::Rect free) {
+            const auto render = [=, k = static_cast<float>(scale)](img::Rect frame, img::FloatImage& px, int w, int h, int x0, int y0) {
+                const img::Rect over = frame.empty() ? img::Rect{0, 0, w, h} : frame.translated(-x0, -y0);
+                if (map->pixels.empty()) img::displace(px, w, h, over, settings, k);
+                else img::displace(px, w, h, over, float(settings.horizontal), float(settings.vertical), settings.stretch, settings.wrap,
+                                   map->pixels, map->w, map->h, map->levels, k);
+            };
+            Fn fn(std::bind_front(render, free), img::FilterReach::Source, kChannels);
+            fn.atBounds = [render, free](const img::FilterArea& area, const img::Mask& sel) {
+                return std::bind_front(render, sel.empty() ? free : sel.bounds().intersected(area.canvas));
+            };
+            return fn;
         };
-        Fn fn(std::bind_front(render, img::Rect{}), img::FilterReach::Source, kChannels);
-        fn.atBounds = [render](const img::FilterArea& area, const img::Mask& sel) {
-            return std::bind_front(render, sel.empty() ? img::Rect{} : sel.bounds().intersected(area.canvas));
-        };
+        Fn fn = make(1, {});
         if (settings.map) fn.displacement = settings;
-        return fn;
+        const int most = std::max(std::abs(settings.horizontal), std::abs(settings.vertical));
+        return std::move(fn).withPartial(settings.wrap ? -1 : most * 128 / 100 + 3, [=](double scale) { return make(scale, scaledRect(page, scale)); });
     };
     std::shared_ptr<const Map> map;
     int loaded = -1;
@@ -1800,7 +1904,7 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
         const int i = source->currentIndex();
         if (loaded == i) return;
         // La cible elle-même peut servir de carte. Repartir des pixels d'origine.
-        session->hidePreview();
+        dlg.hidePreview();
         if (previous && i == 0) {
             map = previous->map;
             // Une cible dynamique emploie les deux couches incorporées, comme à la réouverture du PSD.
@@ -1812,12 +1916,14 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
         }
         loaded = i;
     };
+    dlg.setFilter([&] { return makeFilter(session, filter(map)); });
+    dlg.setLiveFilter([&] { return liveFilter(session, filter(map)); });
     dlg.setOwnPreview(nullptr, [&](bool shown) {
         selectedMap();
         const bool available = map && (!smart || map->embedded);
         dlg.setPreviewAvailable(available);
-        if (available && shown) session->previewFilter(makeFilter(session, filter(map)));
-        else session->hidePreview();
+        if (available && shown) dlg.previewNow();
+        else dlg.hidePreview();
     });
     const QString label = QObject::tr("Dispersion");
     dlg.showPane();
@@ -2008,14 +2114,17 @@ std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, cons
     const uint32_t seed = filterSeed();
     const std::array<float, 3> bg = rgbOf(background);
     const auto r = runFilter(dlg, session, QObject::tr("Pointillisme"), [cell, seed, bg] {
-        const float c = static_cast<float>(cell->value());
-        return Fn([c, seed, bg](img::FloatImage& px, int w, int h, int x0, int y0) { img::pointillize(px, w, h, x0, y0, c, seed, bg.data()); }, kLayer,
-                  {img::FilterSamples::Together, [c, seed, bg](Px& px, Px& black, const DocColor& color, int w, int h, int x0, int y0) {
-                       const std::array<float, 4> v = img::filterColor(color, bg);
-                       const float ink[3] = {v[3], v[3], v[3]};
-                       img::pointillize(px, w, h, x0, y0, c, seed, v.data(), !black.empty());
-                       if (!black.empty()) img::pointillize(black, w, h, x0, y0, c, seed, ink, true);
-                   }, {}});
+        const double size = cell->value();
+        return scalable([size, seed, bg](double scale) {
+            const float c = static_cast<float>(size * scale);
+            return Fn([c, seed, bg](img::FloatImage& px, int w, int h, int x0, int y0) { img::pointillize(px, w, h, x0, y0, c, seed, bg.data()); }, kLayer,
+                      {img::FilterSamples::Together, [c, seed, bg](Px& px, Px& black, const DocColor& color, int w, int h, int x0, int y0) {
+                           const std::array<float, 4> v = img::filterColor(color, bg);
+                           const float ink[3] = {v[3], v[3], v[3]};
+                           img::pointillize(px, w, h, x0, y0, c, seed, v.data(), !black.empty());
+                           if (!black.empty()) img::pointillize(black, w, h, x0, y0, c, seed, ink, true);
+                       }, {}});
+        }, static_cast<int>(std::ceil(2 * size)) + 2, 2.5 / size);
     });
     if (r) remember(QStringLiteral("pointillizeCell"), cell->value());
     return r;
@@ -2084,11 +2193,14 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
         const float rv = static_cast<float>(radius->value());
         std::array<float, 4> a{};
         for (size_t c = 0; c < a.size(); ++c) a[c] = static_cast<float>(angles[c]->value());
-        img::FilterExact exact{img::FilterSamples::Together, {}, img::ColorMode::Lab};
-        exact.native = [rv, a](Px& px, img::PixelFormat fmt, int w, int h, int x0, int y0) {
-            img::colorHalftone(px, fmt, w, h, rv, a, x0, y0);
-        };
-        return Fn([rv, a](Px& px, int w, int h, int x0, int y0) { img::colorHalftone(px, w, h, rv, a.data(), x0, y0); }, kLayer, exact);
+        return scalable([rv, a](double scale) {
+            const float r = rv * static_cast<float>(scale);
+            img::FilterExact exact{img::FilterSamples::Together, {}, img::ColorMode::Lab};
+            exact.native = [r, a](Px& px, img::PixelFormat fmt, int w, int h, int x0, int y0) {
+                img::colorHalftone(px, fmt, w, h, r, a, x0, y0);
+            };
+            return Fn([r, a](Px& px, int w, int h, int x0, int y0) { img::colorHalftone(px, w, h, r, a.data(), x0, y0); }, kLayer, exact);
+        }, 2 * radius->value() + 4, 4.0 / rv);
     });
     if (r) {
         remember(QStringLiteral("halftoneRadius"), radius->value());
@@ -2322,10 +2434,13 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     const auto r = runFilter(dlg, session, QObject::tr("Fibres"), [=] {
         const float v = static_cast<float>(variance->value()), st = static_cast<float>(strength->value());
         const uint32_t sd = *seed;
-        return Fn([=](img::FloatImage& px, int w, int h, int, int) { img::fibers(px, w, h, v, st, sd, fg.data(), bg.data()); }, img::FilterReach::Canvas,
-                  {img::FilterSamples::Rgb, [=](Px& px, Px&, const DocColor& c, int w, int h, int, int) {
-                       img::fibers(px, w, h, v, st, sd, img::documentRgb(&c, fg).data(), img::documentRgb(&c, bg).data());
-                   }, {}});
+        return scalable([=](double scale) {
+            const float k = static_cast<float>(scale);
+            return Fn([=](img::FloatImage& px, int w, int h, int, int) { img::fibers(px, w, h, v, st, sd, fg.data(), bg.data(), k); }, img::FilterReach::Canvas,
+                      {img::FilterSamples::Rgb, [=](Px& px, Px&, const DocColor& c, int w, int h, int, int) {
+                           img::fibers(px, w, h, v, st, sd, img::documentRgb(&c, fg).data(), img::documentRgb(&c, bg).data(), k);
+                       }, {}});
+        }, -1);
     });
     if (r) {
         remember(QStringLiteral("fibersVariance"), variance->value());
@@ -2498,13 +2613,15 @@ std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QCol
         const int c = count->value();
         const float o = static_cast<float>(offset->value());
         const auto f = static_cast<img::TileFill>(fill.index());
-        return Fn([=](img::FloatImage& px, int w, int h, int, int) { img::tiles(px, w, h, c, o, f, fg.data(), bg.data(), seed); }, img::FilterReach::Canvas,
-                  {img::FilterSamples::Together, [=](Px& px, Px& black, const DocColor& color, int w, int h, int, int) {
-                       const std::array<float, 4> a = img::filterColor(color, fg), b = img::filterColor(color, bg);
-                       const float ka[3] = {a[3], a[3], a[3]}, kb[3] = {b[3], b[3], b[3]};
-                       img::tiles(px, w, h, c, o, f, a.data(), b.data(), seed);
-                       if (!black.empty()) img::tiles(black, w, h, c, o, f, ka, kb, seed);
-                   }, {}});
+        return scalable([=](double) { // les carreaux sont des fractions de l'image
+            return Fn([=](img::FloatImage& px, int w, int h, int, int) { img::tiles(px, w, h, c, o, f, fg.data(), bg.data(), seed); }, img::FilterReach::Canvas,
+                      {img::FilterSamples::Together, [=](Px& px, Px& black, const DocColor& color, int w, int h, int, int) {
+                           const std::array<float, 4> a = img::filterColor(color, fg), b = img::filterColor(color, bg);
+                           const float ka[3] = {a[3], a[3], a[3]}, kb[3] = {b[3], b[3], b[3]};
+                           img::tiles(px, w, h, c, o, f, a.data(), b.data(), seed);
+                           if (!black.empty()) img::tiles(black, w, h, c, o, f, ka, kb, seed);
+                       }, {}});
+        }, -1);
     });
     if (r) {
         remember(QStringLiteral("tilesCount"), count->value());

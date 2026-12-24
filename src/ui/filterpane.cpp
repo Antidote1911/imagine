@@ -142,6 +142,7 @@ FilterPane::FilterPane(Session* session, CanvasWidget* canvas, std::function<img
     connect(&idle_, &QTimer::timeout, well_, qOverload<>(&QWidget::update));
     connect(session, &Session::pixelsChanged, this, &FilterPane::documentChanged);
     connect(session, &Session::layersChanged, this, &FilterPane::documentChanged);
+    connect(canvas, &CanvasWidget::pictureChanged, this, &FilterPane::documentChanged);
 }
 
 FilterPane::~FilterPane() = default;

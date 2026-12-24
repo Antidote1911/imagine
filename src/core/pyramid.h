@@ -52,6 +52,10 @@ public:
     // source (aperçu 32 bits) : compose l'image à la place de compositeView, quand toutes les couches se montrent
     using Source = std::function<void(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride)>;
     void setDisplayFilter(DisplayFilter filter, Source source = {});
+    // Pixels fusionnés calculés ailleurs (aperçu d'un calque de filtre) : ils remplacent la composition des tuiles que l'une
+    // des zones covered contient, jusqu'à dropReady. Sans effet avec une source. Ne périme aucune tuile
+    void setReady(std::shared_ptr<const TileBuffer> pixels, std::vector<Rect> covered);
+    bool dropReady(); // faux s'il n'y en avait pas
     // Aperçu Pixel Art (PhotoCraft #9831) : en réduction, un pixel sur deux est gardé tel quel, sans moyenne
     void setSampled(bool on);
 
@@ -70,6 +74,8 @@ private:
     uint64_t counter_ = 0;
     DisplayFilter filter_;
     Source source_;
+    std::shared_ptr<const TileBuffer> ready_;
+    std::vector<Rect> covered_;
     bool sampled_ = false;
     std::vector<std::unordered_map<uint64_t, Entry>> levels_;
 };

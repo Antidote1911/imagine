@@ -135,6 +135,10 @@ public:
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
     void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
     void setPreviewAvailable(bool available);
+    // Pour un aperçu fourni : celui du filtre donné par setFilter et setLiveFilter, et l'image sans lui
+    void previewNow();
+    void hidePreview();
+    LivePreview& live(); // le calcul de l'aperçu sur l'image, dans un fil à part
     // Boîte de filtre (PhotoCraft #3769) : l'aperçu dans la boîte en plus de celui sur l'image, sous les réglages (à leur
     // gauche avec beside, ou si l'écran est trop bas), et les boutons au pied. Un clic sur l'image y centre l'aperçu, si
     // la boîte n'en fait rien d'autre. before : l'image sans le filtre, si la session ne la connaît pas
@@ -207,8 +211,6 @@ public:
 
 private:
     void refresh();
-    void previewNow();
-    void hidePreview();
     QPushButton* cancel_ = nullptr;
     int layerIndex() const; // le calque modifié, retrouvé par son identifiant
     int layer_ = -1;

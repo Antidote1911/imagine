@@ -946,6 +946,17 @@ public:
     // puis chaque résultat, avec la zone qu'il change
     std::optional<img::Plane> beginLivePreview();
     void showLivePreview(const img::TileBuffer& pixels, const img::Rect& changed);
+    // La même chose pour un filtre dynamique en cours de réglage ; rien si son objet ne peut être calculé que par l'interface
+    struct SmartLive {
+        std::function<img::Plane()> input; // ce que le filtre reçoit ; pour le fil de calcul, comme les fonctions de smartLiveRender
+        img::Mask mask;     // dose le résultat (vide : partout)
+        img::Rect content;  // le contenu placé, d'après lequel certains filtres se cadrent
+        bool partial = false; // le résultat du filtre, dosé, est ce que montre l'objet : une partie peut en être calculée seule
+    };
+    std::optional<SmartLive> beginSmartLivePreview();
+    std::function<img::Layer()> smartLiveRender(const Filter& filter); // l'objet refait avec ce filtre, à passer à showSmartLive
+    // smart vide : un résultat partiel, qui ne change que les pixels
+    void showSmartLive(const img::Plane& made, std::shared_ptr<const img::SmartObject> smart = {});
     void hidePreview(); // « Aperçu » décochée : les pixels d'avant, l'aperçu reste ouvert
     // Virage HDR : l'image est aplatie le temps de la boîte (sans état d'historique) ; annulée, elle revient
     void beginFlatPreview();
@@ -1375,6 +1386,7 @@ private:
         img::TileBuffer pixels;
         int x = 0, y = 0;
         img::Rect shown;
+        std::shared_ptr<const img::SmartObject> live; // le même objet, où chaque filtre a son calcul (beginSmartLivePreview)
     };
     std::optional<SmartPreview> smartPreview_;
     QString smartCommand_, smartName_;
@@ -1389,6 +1401,9 @@ private:
     bool filterMaskDirty_ = false;
     void syncFilterMask();
     bool smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement = {});
+    img::Layer smartLayerBefore() const; // l'objet actif sans l'aperçu
+    // Le rendu de l'objet l avec ce filtre ; la fonction ne lit plus la session
+    std::function<img::Layer()> smartRender(img::Layer l, const Filter& filter, const std::optional<img::Displacement>& displacement) const;
     bool endSmartPreview(bool keep, const QString& label);
     void afterRestore(QSize before, std::optional<bool> workChosen = {}); // workChosen : ce que workChosen() disait avant
     std::optional<bool> workChosen() const; // le tracé de travail est choisi, ou rien ne l'est ; vide : aucun, ou un autre l'est

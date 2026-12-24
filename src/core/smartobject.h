@@ -154,6 +154,9 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
 void applySmartFilters(Layer& placed, const SmartObject& sm);
 // Calcul d'un filtre dynamique lu dans un fichier (sans fn), donné par l'interface d'après sa commande et ses réglages
 void setSmartFilterResolver(std::function<PlaneFilter(const SmartFilter&)> resolver);
+// Demande une fois pour toutes le calcul des filtres visibles qui n'en ont pas : le rendu peut ensuite se faire dans un autre
+// fil, sans interroger l'interface. Faux si l'un d'eux reste sans calcul
+bool resolveSmartFilters(SmartObject& sm);
 
 // Calque › Objets dynamiques › Convertir en objet dynamique : les blocs sélectionnés (ou le calque actif) deviennent
 // un objet dynamique, à la place du plus haut. Un calque seul garde dans le contenu son masque, son style et son

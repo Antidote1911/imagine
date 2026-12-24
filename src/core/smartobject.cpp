@@ -420,6 +420,13 @@ void setSmartFilterResolver(std::function<PlaneFilter(const SmartFilter&)> resol
     smartFilterResolver = std::move(resolver);
 }
 
+bool resolveSmartFilters(SmartObject& sm)
+{
+    for (SmartFilter& f : sm.filters)
+        if (f.visible && !f.fn && !f.mockup && !f.displacement && !(f.fn = resolveFilter(f))) return false;
+    return true;
+}
+
 bool canSetSmartInterpolation(const Layer& l)
 {
     if (!l.smart || !l.smart->contents || (l.allLocks() & LockAll)) return false;

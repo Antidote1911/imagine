@@ -658,7 +658,10 @@ std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session, 
     AdjustDialog dlg(parent, session, name);
     auto* editor = new LightingEditor(dlg, view, session->doc().bounds());
     dlg.setFilter([session, editor] { return makeFilter(session, editor->filter()); });
-    dlg.setLiveFilter([session, editor] { return liveFilter(session, editor->filter()); });
+    dlg.setLiveFilter([session, editor] {
+        // Lumières et relief sont relatifs à l'image : le même calcul à toute échelle ; le relief lit les pixels voisins
+        return liveFilter(session, editor->filter().withPartial(-1, [fn = editor->filter()](double) { return fn; }));
+    });
     if (!dlg.run(name)) return {};
     return LastFilter{name, editor->filter()};
 }

@@ -51448,6 +51448,11 @@ private slots:
         QTest::newRow("mosaique") << QStringLiteral("filter.pixelate.mosaic") << 0 << 13.0;
         QTest::newRow("vibrance") << QStringLiteral("image.adjustments.vibrance") << 0 << 70.0;
         QTest::newRow("tons fonces") << QStringLiteral("image.adjustments.shadowsHighlights") << 0 << 80.0;
+        QTest::newRow("ondulation") << QStringLiteral("filter.distort.ripple") << 0 << 260.0;
+        QTest::newRow("pointillisme") << QStringLiteral("filter.pixelate.pointillize") << 0 << 12.0;
+        QTest::newRow("extrusion") << QStringLiteral("filter.stylize.extrude") << 0 << 37.0;
+        QTest::newRow("fibres") << QStringLiteral("filter.render.fibers") << 0 << 22.0;
+        QTest::newRow("halo") << QStringLiteral("filter.render.lensFlare") << 0 << 140.0;
     }
 
     void livePreview()
@@ -51456,7 +51461,11 @@ private slots:
         QFETCH(int, field);
         QFETCH(double, value);
         QSettings().clear();
-        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        setFilterSeedOverride(7); // les filtres au hasard : le même motif à chaque ouverture
+        const auto clean = qScopeGuard([] {
+            QSettings().clear();
+            setFilterSeedOverride({});
+        });
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
@@ -51542,6 +51551,276 @@ private slots:
             w.command(QStringLiteral("filter.lastFilter"))->trigger();
             QCOMPARE(s->render(), kept);
         }
+    }
+
+    // Le même aperçu en 16 et 32 bits, CMJN et Lab, et pour ce qui n'est pas les pixels du calque : Dispersion, calques de
+    // filtre et filtres dynamiques. L'image du geste ressemble à celle du repos, et celle du repos est celle d'OK
+    void livePreviewTargets_data()
+    {
+        QTest::addColumn<QString>("format");
+        QTest::addColumn<QString>("before"); // ce qu'on prépare : sélection, objet dynamique, filtre déjà posé, calque au-dessus
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<int>("field");
+        QTest::addColumn<double>("value");
+        QTest::addColumn<bool>("partial"); // une partie se calcule seule
+        const QString gaussian = QStringLiteral("filter.blur.gaussianBlur"), displace = QStringLiteral("filter.distort.displace");
+        const QString layer = QStringLiteral("layer.newFilterLayer.blur.gaussianBlur");
+        const auto row = [](const char* name, const char* format, const char* before, const QString& command, int field, double value, bool partial = true) {
+            QTest::newRow(name) << QString::fromLatin1(format) << QString::fromLatin1(before) << command << field << value << partial;
+        };
+        row("16 bits", "bits16", "", gaussian, 0, 14);
+        row("16 bits ondulation", "bits16", "selection", QStringLiteral("filter.distort.ripple"), 0, 400);
+        row("32 bits", "bits32", "", gaussian, 0, 14);
+        row("cmjn", "cmyk", "", gaussian, 0, 14);
+        row("cmjn pointillisme", "cmyk", "", QStringLiteral("filter.pixelate.pointillize"), 0, 24);
+        row("lab", "lab", "selection", gaussian, 0, 14);
+        row("lab vibrance", "lab", "", QStringLiteral("image.adjustments.vibrance"), 0, 80);
+        row("dispersion", "", "", displace, 0, 60);
+        row("dispersion selection", "", "selection", displace, 0, 60);
+        row("dispersion cmjn", "cmyk", "", displace, 0, 60);
+        row("calque de filtre", "", "", layer, 0, 14);
+        row("calque de filtre selection", "", "selection", layer, 0, 14);
+        row("calque de filtre sous un autre", "", "above", layer, 0, 14, false);
+        row("calque de filtre 16 bits", "bits16", "", layer, 0, 14);
+        row("calque de filtre cmjn", "cmyk", "selection", layer, 0, 14);
+        row("calque de filtre 32 bits", "bits32", "", layer, 0, 14);
+        row("filtre dynamique", "", "smart", gaussian, 0, 14);
+        row("filtre dynamique selection", "", "smart selection", gaussian, 0, 14);
+        row("filtre dynamique en pile", "", "smart filtered", QStringLiteral("filter.distort.ripple"), 0, 400);
+        row("filtre dynamique lab", "lab", "smart", gaussian, 0, 14);
+        row("dispersion dynamique", "", "smart", displace, 0, 60);
+    }
+
+    void livePreviewTargets()
+    {
+        QFETCH(QString, format);
+        QFETCH(QString, before);
+        QFETCH(QString, command);
+        QFETCH(int, field);
+        QFETCH(double, value);
+        QFETCH(bool, partial);
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        constexpr int W = 2000, H = 1500;
+        auto* canvas = w.newDocument(W, H, true);
+        Session* s = canvas->session();
+        if (!format.isEmpty()) {
+            w.command(QStringLiteral("image.mode.") + format)->trigger();
+            QVERIFY(!s->doc().color.format.plainRgb8());
+        }
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Motif");
+                std::vector<uint8_t> px(size_t(W) * H * 4);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x) {
+                        uint8_t* p = &px[(size_t(y) * W + size_t(x)) * 4];
+                        p[0] = uint8_t(x / 80 % 2 * 120 + 60), p[1] = uint8_t(y / 9 + 40), p[2] = uint8_t((x + y) / 90 % 2 * 90 + 60), p[3] = 255;
+                    }
+                d.layer(i).pixels.writeRect({0, 0, W, H}, px.data(), W * 4);
+                return true;
+            },
+            QStringLiteral("Test"));
+        const auto modal = [&](const QString& id, const std::function<void(QDialog*)>& in) {
+            bool ran = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                in(dlg);
+                ran = true;
+            });
+            w.command(id)->trigger();
+            return ran;
+        };
+        const bool smart = before.contains(QStringLiteral("smart"));
+        if (smart) w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        if (before.contains(QStringLiteral("filtered"))) QVERIFY(modal(QStringLiteral("filter.blur.boxBlur"), [](QDialog* dlg) { dlg->accept(); }));
+        if (before.contains(QStringLiteral("above"))) {
+            const int under = s->doc().active();
+            s->editLayers(
+                [](img::Document& d) {
+                    const int i = d.addLayer("Dessus");
+                    d.layer(i).pixels.fillRect({300, 300, 500, 200}, {10, 20, 30, 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+            s->setActiveLayer(under);
+        }
+        if (before.contains(QStringLiteral("selection"))) s->combineSelection(img::Mask::rect(W, H, {251, 233, 1400, 1001}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+
+        const QImage start = s->render();
+        const auto distance = [](const QImage& a, const QImage& b) {
+            // Lissées : un contour au demi-pixel près est le même
+            const auto smooth = [](const QImage& i) { return i.scaled(i.size() / 4, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32); };
+            const QImage p = smooth(a), q = smooth(b);
+            double sum = 0;
+            for (int y = 0; y < p.height(); ++y)
+                for (int x = 0; x < p.width(); ++x) {
+                    const QRgb u = p.pixel(x, y), v = q.pixel(x, y);
+                    sum += std::pow(qRed(u) - qRed(v), 2) + std::pow(qGreen(u) - qGreen(v), 2) + std::pow(qBlue(u) - qBlue(v), 2);
+                }
+            return std::sqrt(sum / (3.0 * p.width() * p.height()));
+        };
+        // L'image de la vue, sans les repères ni les pointillés de la sélection
+        const auto view = [&] {
+            QImage out(W / 2, H / 2, QImage::Format_RGB32);
+            out.fill(Qt::black);
+            QPainter p(&out);
+            canvas->paintPictureAt(p, {0, 0}, 0.5, out.rect(), nullptr);
+            return out;
+        };
+        const QImage bare = view();
+        QImage rest, restView;
+        QVERIFY(modal(command, [&](QDialog* dlg) {
+            const auto close = qScopeGuard([&] { dlg->accept(); });
+            if (auto* source = dlg->findChild<QComboBox*>(QStringLiteral("displaceSource"))) source->setCurrentIndex(source->count() - 1);
+            QList<QDoubleSpinBox*> fields;
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                if (f->isVisible() && f->isEnabled() && f->objectName() != QLatin1String("filterPaneZoom")) fields << f;
+            QVERIFY(field < fields.size());
+            LivePreview* live = nullptr;
+            QTRY_VERIFY((live = dlg->findChild<LivePreview*>()));
+            QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+            live->setImmediateMs(0); // une partie d'abord, même si la machine calcule tout en un instant
+            fields[field]->setValue(value + 2);
+            QTRY_VERIFY(!live->settled());
+            QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+            QImage gesture;
+            int parts = 0;
+            const auto seen = connect(live, &LivePreview::shown, dlg, [&](bool all, double) {
+                if (!all && !parts++) gesture = view();
+            });
+            fields[field]->setValue(value);
+            QTRY_VERIFY(!live->settled()); // rien n'est calculé dans le fil de l'interface
+            QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+            disconnect(seen);
+            rest = s->render();
+            restView = view();
+            QVERIFY(rest != start);
+            if (partial) {
+                QVERIFY(parts > 0);
+                const double away = distance(gesture, restView), effect = distance(bare, restView);
+                QVERIFY2(effect > 1 && away < effect / 2, qPrintable(QStringLiteral("%1 sur %2").arg(away).arg(effect)));
+            } else {
+                QCOMPARE(parts, 0);
+            }
+            // Case décochée pendant un calcul : l'image d'avant
+            auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+            fields[field]->setValue(value + 1);
+            QTRY_VERIFY(!live->settled());
+            preview->setChecked(false);
+            QTest::qWait(100);
+            QCOMPARE(s->render(), start);
+            QCOMPARE(distance(view(), bare) < 0.5, true);
+            fields[field]->setValue(value);
+            preview->setChecked(true);
+            QTRY_VERIFY_WITH_TIMEOUT(live->settled() && s->render() == rest, 60000);
+            restView = view();
+        }));
+        QCOMPARE(s->render(), rest);
+        QCOMPARE(view(), restView);
+        s->undo();
+        QCOMPARE(s->render(), start);
+        s->redo();
+        QCOMPARE(s->render(), rest);
+    }
+
+    // La boîte, le document ou la fenêtre se ferment pendant un calcul : il s'arrête, et rien n'est montré après
+    void livePreviewClosing()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        const auto fill = [](img::Document& d) {
+            const int i = d.addLayer("Motif");
+            for (int y = 0; y < d.height(); y += 20)
+                for (int x = 0; x < d.width(); x += 20) d.layer(i).pixels.fillRect({x, y, 20, 20}, {uint8_t(x / 9), uint8_t(y / 7), uint8_t((x * y) % 256), 255});
+            return true;
+        };
+        enum class How { Dialog, Document, Window };
+        for (const char* command : {"filter.noise.median", "filter.distort.displace", "layer.newFilterLayer.noise.median", "smart", "filter.filterGallery"})
+            for (const How how : {How::Dialog, How::Document, How::Window}) {
+                auto w = std::make_unique<MainWindow>();
+                w->show();
+                QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+                Session* s = w->newDocument(2400, 1800, true)->session();
+                s->editLayers(fill, QStringLiteral("Test"));
+                const bool smart = QLatin1String(command) == QLatin1String("smart");
+                if (smart) w->command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+                const QImage before = s->render();
+                const int states = s->history().count();
+                bool busy = false;
+                QTimer::singleShot(0, w.get(), [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    const auto close = qScopeGuard([&] { dlg->reject(); });
+                    if (auto* source = dlg->findChild<QComboBox*>(QStringLiteral("displaceSource"))) source->setCurrentIndex(source->count() - 1);
+                    if (auto* gallery = dlg->findChild<PluginPreview*>(QStringLiteral("galleryPreview"))) {
+                        QTRY_VERIFY_WITH_TIMEOUT(gallery->settled(), 60000);
+                        gallery->setEffectShown(false);
+                        gallery->setParams(img::json::Value(dlg->findChild<QLineEdit*>(QStringLiteral("galleryState"))->text().toStdString()));
+                        gallery->setEffectShown(true);
+                        busy = !gallery->settled();
+                        return;
+                    }
+                    LivePreview* live = nullptr;
+                    QTRY_VERIFY((live = dlg->findChild<LivePreview*>()));
+                    for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                        if (f->isVisible() && f->objectName() != QLatin1String("filterPaneZoom")) {
+                            f->setValue(f->value() + 20);
+                            break;
+                        }
+                    QTRY_VERIFY(!live->settled());
+                    busy = true;
+                });
+                w->command(smart ? QStringLiteral("filter.noise.median") : QString::fromLatin1(command))->trigger();
+                QVERIFY(busy);
+                QCOMPARE(s->render(), before);
+                QCOMPARE(s->history().count(), states);
+                s->markSaved(QStringLiteral("x.png"));
+                if (how == How::Document) w->command(QStringLiteral("file.close"))->trigger();
+                if (how == How::Window) w.reset();
+                QTest::qWait(20);
+            }
+
+        // La session disparaît avant son aperçu, puis l'aperçu avant la fin de son calcul
+        auto session = std::make_unique<Session>(img::Document(1600, 1200), QStringLiteral("Nouveau"));
+        QVERIFY(session->editLayers(fill, QStringLiteral("Test")));
+        auto live = std::make_unique<LivePreview>(nullptr, session.get(), nullptr);
+        int shown = 0;
+        connect(live.get(), &LivePreview::shown, live.get(), [&] { ++shown; });
+        std::atomic<bool> started{false}, release{false};
+        const Session::Filter wait = [&](img::Plane&, const img::FilterArea& area, const img::Mask&) {
+            started = true;
+            while (!release) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return static_cast<img::Rect>(area);
+        };
+        QVERIFY(live->request({wait, {}}));
+        QTRY_VERIFY(started.load());
+        session.reset();
+        release = true;
+        QTest::qWait(50);
+        QCOMPARE(shown, 0);
+        QVERIFY(live->settled());
+        QVERIFY(!live->request({wait, {}}));
+
+        session = std::make_unique<Session>(img::Document(1600, 1200), QStringLiteral("Nouveau"));
+        QVERIFY(session->editLayers(fill, QStringLiteral("Test")));
+        live = std::make_unique<LivePreview>(nullptr, session.get(), nullptr);
+        started = release = false;
+        std::thread later([&] {
+            while (!started) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            release = true;
+        });
+        const bool asked = live->request({wait, {}});
+        if (!asked) started = true;
+        live.reset(); // attend la fin du calcul
+        QVERIFY(asked && release);
+        later.join();
+        QTest::qWait(20);
     }
 
     // Aperçu dans les boîtes de filtre (PhotoCraft #3769) : 100 % centré à l'ouverture, zoom, déplacement, comparaison,

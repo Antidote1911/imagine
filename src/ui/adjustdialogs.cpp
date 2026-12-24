@@ -491,15 +491,20 @@ void AdjustDialog::hidePreview()
     session_->hidePreview();
 }
 
-void AdjustDialog::previewNow()
+LivePreview& AdjustDialog::live()
 {
     if (!live_) {
         live_ = new LivePreview(this, session_, qobject_cast<CanvasWidget*>(imagepick::view()));
         live_->setPane(pane_);
     }
+    return *live_;
+}
+
+void AdjustDialog::previewNow()
+{
     LiveFilter filter = liveBuild_ ? liveBuild_() : LiveFilter{};
     if (previewBuild_ || !filter.full) filter.full = previewBuild_ ? previewBuild_() : build_();
-    if (const Session::Filter full = filter.full; !live_->request(std::move(filter))) session_->previewFilter(full);
+    if (const Session::Filter full = filter.full; !live().request(std::move(filter))) session_->previewFilter(full);
 }
 
 void AdjustDialog::refresh()
@@ -614,7 +619,9 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
                                      [cursor = locatorCursor()](QPointF) { return cursor; }});
     if (ownPreview_) {
         ownPreview_(true);
-        return exec() == QDialog::Accepted;
+        const bool ok = exec() == QDialog::Accepted;
+        if (live_) live_->stop();
+        return ok;
     }
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
@@ -3490,10 +3497,13 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     for (QDoubleSpinBox* f : {hue, sat, light, fuzz}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, showResult);
     refreshPreview();
     showResult();
-    dlg.setFilter([&]() -> Session::Filter {
+    const auto recolored = [&](double scale) -> Session::Filter {
         const float h = static_cast<float>(hue->value()), sa = static_cast<float>(sat->value()), li = static_cast<float>(light->value());
         if (byRange()) {
-            const img::ColorRangeOptions o = options();
+            img::ColorRangeOptions o = options();
+            for (auto& at : o.at)
+                for (float& v : at) v *= static_cast<float>(scale);
+            if (o.localized) *o.localized *= static_cast<float>(scale);
             return [o, h, sa, li](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::replaceColorRange(p, doc, sel, o, h, sa, li); };
         }
         Adjustment a{.kind = Adjustment::Kind::ReplaceColor};
@@ -3503,6 +3513,12 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
         a.saturation = sa;
         a.lightness = li;
         return [a](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, a, sel); };
+    };
+    dlg.setFilter([&] { return recolored(1); });
+    // Chaque pixel seul ; les groupes localisés suivent la réduction
+    dlg.setLiveFilter([&] {
+        const Session::Filter filter = recolored(1);
+        return LiveFilter{filter, [filter, recolored, several = byRange()](double scale) { return several ? recolored(scale) : filter; }, 0, 0};
     });
     keys.changed = [&] { updateCursor(); refreshPreview(); };
     keys.watch(&dlg);
