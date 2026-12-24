@@ -258,8 +258,8 @@ public:
 
     // Les outils modifient les pixels eux-mêmes, signalent la zone, puis valident l'action.
     void notifyPixels(const QRect& r);
-    // Un trait commence sur la cible. Sur un masque filtrant dont les filtres sont déjà calculés, l'image suit alors le trait ;
-    // sinon elle change au relâchement. À n'appeler que pour un outil qui ne lit pas l'image pendant son trait
+    // Un trait commence sur la cible. Sur un masque filtrant, l'image suit alors le trait, dès que les filtres sont calculés ;
+    // s'ils ne le sont pas avant la fin, elle change après. À n'appeler que pour un outil qui ne lit pas l'image pendant son trait
     void beginLiveFilterMask();
     void endLiveFilterMask();
     void commit(const QString& label, img::History::Change change = img::History::Change::Other);
@@ -1504,6 +1504,8 @@ private:
     void showFilterMask(int i, const img::Layer& made);
     void showLiveFilterMask();
     bool liveFilterMask_ = false;
+    bool liveFilterMaskWaits_ = false; // les filtres se calculent encore dans leur fil
+    QRect liveFilterMaskBehind_;       // peint pendant ce calcul, à montrer peu à peu
     int liveFilterMaskSlow_ = 0; // dosages de suite trop longs pour suivre le trait
     QRect liveFilterMaskArea_;   // peint depuis le dernier dosage
     QTimer liveFilterMaskTimer_;

@@ -54473,6 +54473,35 @@ private slots:
         QCOMPARE(s->history().index(), start + 1);
         QVERIFY(exact());
         s->undo();
+        // Les autres outils aussi, sur un trait gris qui leur donne des bords à travailler
+        QVERIFY(s->setHistorySource(start)); // les formes d'historique : le masque d'avant ce trait
+        w->tools().foreground = QColor(128, 128, 128);
+        stroke(canvas, 60);
+        w->tools().foreground = Qt::black;
+        const QImage gray = s->render();
+        const auto middle = canvas->toDoc(QPointF(canvas->rect().center()));
+        for (const Tool tool : {Tool::Eraser, Tool::Blur, Tool::Sharpen, Tool::Smudge, Tool::Dodge, Tool::Burn, Tool::CloneStamp, Tool::Healing, Tool::SpotHealing,
+                                Tool::MixerBrush, Tool::PatternStamp, Tool::HistoryBrush, Tool::ArtHistoryBrush}) {
+            const QByteArray name = QByteArray::number(int(tool));
+            w->setTool(tool);
+            w->tools().retouchStrength = 1;
+            w->tools().clone.slot().source = middle + QPointF(0, -150);
+            w->tools().clone.slot().owner = s;
+            w->tools().clone.slot().offset.reset();
+            w->tools().heal.offset.reset();
+            const int before = s->history().index(), filters = *runs;
+            press(canvas, {-40, 54});
+            for (int k = 1; k <= 6; ++k) QTest::mouseMove(canvas, canvas->rect().center() + QPoint(-40 + 10 * k, 54 + 2 * k));
+            QTRY_VERIFY2(s->render() != gray, name);
+            QVERIFY2(canvas->isStroking() && s->history().index() == before, name);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->rect().center() + QPoint(20, 66));
+            QVERIFY2(s->history().index() == before + 1 && *runs == filters && exact(), name);
+            s->undo();
+            QVERIFY2(s->render() == gray, name);
+        }
+        w->setTool(Tool::Brush);
+        s->undo();
+        QCOMPARE(s->render(), plain);
         // Filtres pas encore calculés : l'image d'avant reste, l'état arrive avec le résultat
         const auto lateStroke = [&](int row) {
             s->setEditingFilterMask(false);
@@ -54493,6 +54522,25 @@ private slots:
         QVERIFY(exact());
         one = s->render();
         QVERIFY(one != plain);
+        s->undo();
+        // Prêts en plein trait : l'image rattrape ce qui est déjà peint, sans autre mouvement, puis suit
+        *gate = false;
+        s->setEditingFilterMask(false);
+        s->setEditingFilterMask(true);
+        press(canvas, {-80, 60});
+        for (int x = -60; x <= 40; x += 20) QTest::mouseMove(canvas, canvas->rect().center() + QPoint(x, 60));
+        QTest::qWait(60);
+        QCOMPARE(s->render(), plain);
+        *gate = true;
+        QTRY_VERIFY(s->render() != plain);
+        const QImage caught = s->render();
+        QVERIFY(canvas->isStroking() && s->history().index() == start);
+        QTest::mouseMove(canvas, canvas->rect().center() + QPoint(80, 60));
+        QTRY_VERIFY(s->render() != caught);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->rect().center() + QPoint(80, 60));
+        QVERIFY(!s->isLate());
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(exact());
         // Un deuxième trait attend le premier ; chacun a son état
         s->undo();
         lateStroke(-60);

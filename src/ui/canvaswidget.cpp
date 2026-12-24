@@ -3962,6 +3962,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
 }
 
 // Le contour d’un tracé entre ici directement, sans passer par les gestes et modificateurs du pointeur.
+// Tous ces outils ne lisent que leur cible et des copies prises avant le trait : l'image peut changer sous eux, et suivre le
+// masque filtrant (beginLiveFilterMask, une fois ces copies faites)
 void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
 {
     diagnostics::record("paint.begin", session_, tools_);
@@ -4011,6 +4013,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         if (own.allLayers && !session_->grayTarget() && (rs.kind == img::RetouchKind::Blur || rs.kind == img::RetouchKind::Sharpen || rs.kind == img::RetouchKind::Smudge))
             retouch_->setVisible(session_->visibleImage());
         drag_ = Drag::Paint;
+        session_->beginLiveFilterMask();
         session_->notifyPixels(toQRect(retouch_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
         if ((rs.kind == img::RetouchKind::Dodge || rs.kind == img::RetouchKind::Burn) && own.brush.buildUp) airTimer_.start();
         return;
@@ -4045,6 +4048,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         stroke_.emplace(*destination, preview, img::Rgba8{40, 40, 40, 255}, false, session_->doc().bounds(), session_->doc().selection());
         stroke_->setPreserveTransparency(!session_->grayTarget() && layer->transparencyLocked());
         drag_ = Drag::Paint;
+        session_->beginLiveFilterMask();
         session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
         return;
     }
@@ -4100,6 +4104,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             stroke_->setPreserveTransparency(!mask && layer->transparencyLocked());
         }
         drag_ = Drag::Paint;
+        session_->beginLiveFilterMask();
         showPaintChange(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_));
         if (brush.buildUp) airTimer_.start();
         return;
@@ -4140,6 +4145,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
                        session_->doc().bounds(), session_->doc().selection(), !onMask && layer->transparencyLocked());
         strokeLabel_ = tr("Pinceau mélangeur");
         drag_ = Drag::Paint;
+        session_->beginLiveFilterMask();
         // Une très grande forme prend trop de temps pour suivre la souris : son trait se peint au relâchement
         mixerWaits_ = b.size > kMixerPreviewSize;
         session_->notifyPixels(toQRect(mixerStep([x = static_cast<float>(docPos.x()), y = static_cast<float>(docPos.y()), p = static_cast<float>(pressure),
@@ -4236,6 +4242,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0))));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             drag_ = Drag::Paint;
+            session_->beginLiveFilterMask();
             const img::ArtPoint press{static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure)};
             session_->notifyPixels(toQRect(art_->begin(press.x, press.y, press.pressure)));
             if (playedMs_) return; // l'enregistrement a déjà les départs de l'appui prolongé
@@ -4379,7 +4386,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
     }
     drag_ = Drag::Paint;
-    session_->beginLiveFilterMask(); // ces outils ne lisent que leur cible et des copies : l'image peut changer sous eux
+    session_->beginLiveFilterMask();
     session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
     if (brush.buildUp) airTimer_.start();
 }

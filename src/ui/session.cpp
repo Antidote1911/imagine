@@ -9548,10 +9548,8 @@ void Session::showFilterMask(int i, const img::Layer& made)
 
 void Session::notifyPixels(const QRect& r)
 {
-    if (!liveFilterMask_) {
-        emit pixelsChanged(r);
-        return;
-    }
+    if (!liveFilterMask_ || liveFilterMaskWaits_) emit pixelsChanged(r);
+    if (!liveFilterMask_) return;
     // Les points reçus entre deux images se dosent ensemble
     if (liveFilterMaskArea_.isEmpty()) liveFilterMaskClock_.start();
     liveFilterMaskArea_ = liveFilterMaskArea_.united(r);
@@ -9568,7 +9566,9 @@ void Session::beginLiveFilterMask()
         const std::shared_ptr<FilterRender> filters = filterRenderFor(doc_.active());
         // Un petit document calcule ses filtres ici ; un grand, jamais : il ferait attendre le début du trait
         if (!bigEnoughForLate()) filters->ready.get();
-        liveFilterMask_ = filters->ready.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        const std::future_status status = filters->ready.wait_for(std::chrono::seconds(0));
+        liveFilterMask_ = status != std::future_status::deferred;
+        liveFilterMaskWaits_ = status == std::future_status::timeout;
     } catch (const std::bad_alloc&) {
         filterRender_.reset();
     }
@@ -9577,8 +9577,8 @@ void Session::beginLiveFilterMask()
 
 void Session::endLiveFilterMask()
 {
-    liveFilterMask_ = false;
-    liveFilterMaskArea_ = {};
+    liveFilterMask_ = liveFilterMaskWaits_ = false;
+    liveFilterMaskArea_ = liveFilterMaskBehind_ = {};
     liveFilterMaskTimer_.stop();
 }
 
@@ -9586,19 +9586,35 @@ void Session::showLiveFilterMask()
 {
     liveFilterMaskTimer_.stop();
     if (!liveFilterMask_ || late_ || !editingFilterMask() || !filterRender_) return endLiveFilterMask();
+    if (liveFilterMaskWaits_) {
+        // Le calcul est à lui seul dans son fil : on ne lit son résultat qu'une fois rendu par ready
+        if (filterRender_->ready.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return liveFilterMaskTimer_.start();
+        liveFilterMaskWaits_ = false;
+        liveFilterMaskBehind_ = std::exchange(liveFilterMaskArea_, {});
+    }
+    const auto show = [this](const QRect& part) {
+        try {
+            filterRender_->render.show(doc_.layer(doc_.active()), *filterMaskWork_, {part.x(), part.y(), part.width(), part.height()});
+        } catch (const std::bad_alloc&) { // la suite au relâchement
+            endLiveFilterMask();
+        }
+        if (!part.isEmpty()) emit pixelsChanged(part);
+    };
     const QRect r = std::exchange(liveFilterMaskArea_, {});
     QElapsedTimer clock;
     clock.start();
-    try {
-        filterRender_->render.show(doc_.layer(doc_.active()), *filterMaskWork_, {r.x(), r.y(), r.width(), r.height()});
-    } catch (const std::bad_alloc&) { // la suite au relâchement
-        endLiveFilterMask();
-    }
+    show(r);
     // Trop long pour une image, trois fois de suite : le reste du trait paraît au relâchement
     constexpr int kFrameMs = 16;
     liveFilterMaskSlow_ = clock.elapsed() > kFrameMs ? liveFilterMaskSlow_ + 1 : 0;
     if (liveFilterMaskSlow_ == 3) endLiveFilterMask();
-    emit pixelsChanged(r);
+    // Le retard se rattrape par bandes, dans le temps qui reste à cette image
+    while (!liveFilterMaskBehind_.isEmpty() && clock.elapsed() < kFrameMs / 2) {
+        const QRect band(liveFilterMaskBehind_.topLeft(), QSize(liveFilterMaskBehind_.width(), std::min(img::kTile, liveFilterMaskBehind_.height())));
+        liveFilterMaskBehind_.setTop(band.bottom() + 1);
+        show(band);
+    }
+    if (!liveFilterMaskBehind_.isEmpty()) liveFilterMaskTimer_.start();
 }
 
 void Session::commitStroke(const QString& label)
