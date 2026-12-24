@@ -2525,7 +2525,9 @@ void CanvasWidget::updateCursorShape()
     } else if (isPerspectiveWarping()) {
         if (drag_ == Drag::None) setCursor(perspectiveHandleAt(lastPos_).first >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
     } else if (isTransforming()) {
-        if (drag_ == Drag::None) setCursor(transformCursor(hover_ ? transformPartAt(lastPos_, held) : TransformMove));
+        // Dans la boîte, au repos et sans touche : la flèche noire (PhotoCraft #28312)
+        if (const int part = hover_ ? transformPartAt(lastPos_, held) : int(TransformMove); drag_ == Drag::None)
+            setCursor(part == TransformMove && !tools_->transform.warp && held == Qt::NoModifier ? paintcursors::arrow(false, devicePixelRatioF()) : transformCursor(part));
     } else if (camBox_) {
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (const auto shape = drag_ == Drag::ShapeBox || (drag_ == Drag::None && hover_ && !(held & Qt::ControlModifier)) ? shapeBoxCursor(lastPos_) : std::nullopt) setCursor(*shape);

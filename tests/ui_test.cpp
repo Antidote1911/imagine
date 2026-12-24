@@ -77390,6 +77390,25 @@ private slots:
         canvas->fitToWindow();
         QTest::keyClick(&w, Qt::Key_T, Qt::ControlModifier);
         QVERIFY(canvas->isTransforming());
+        {
+            // Dans la boîte, au repos et sans touche : la flèche noire (PhotoCraft #28312)
+            QTest::keyRelease(w.windowHandle(), Qt::Key_Control, Qt::NoModifier); // le Ctrl de Ctrl+T est lâché
+            QCOMPARE(QGuiApplication::keyboardModifiers(), Qt::NoModifier);
+            const auto over = [&](QPointF p) {
+                const QPointF pos = at(p.x(), p.y());
+                QEnterEvent enter(pos, pos, canvas->mapToGlobal(pos));
+                QApplication::sendEvent(canvas, &enter);
+                QMouseEvent move(QEvent::MouseMove, pos, canvas->mapToGlobal(pos), Qt::NoButton, Qt::NoButton, {});
+                QApplication::sendEvent(canvas, &move);
+                return canvas->cursor();
+            };
+            QCOMPARE(over({145, 110}).pixmap().toImage(), paintcursors::arrow(false, canvas->devicePixelRatioF()).pixmap().toImage());
+            QTest::keyPress(w.windowHandle(), Qt::Key_Shift, Qt::ShiftModifier);
+            const auto held = over({145, 110}).shape();
+            QTest::keyRelease(w.windowHandle(), Qt::Key_Shift, Qt::NoModifier);
+            QCOMPARE(held, Qt::SizeAllCursor);
+            QVERIFY(over({160, 120}).shape() != Qt::BitmapCursor); // une poignée garde sa double flèche
+        }
 
         // Poignée du coin bas droit tirée de (160, 120) à (220, 140) : proportions conservées (bouton lien)
         drag(at(160, 120), at(220, 140));
