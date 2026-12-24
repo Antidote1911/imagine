@@ -1499,8 +1499,9 @@ bool LayersPanel::passes(int i) const
         const int choice = attributeFilter_->currentIndex();
         const auto has = [&] {
             switch (choice % 9) {
-            case 0: return l.visible;
-            case 1: return l.locks != 0 || l.background;
+            // Un calque compte aussi comme son groupe : masqué ou verrouillé avec lui (PhotoCraft #27784, #27807)
+            case 0: return doc.shown(i);
+            case 1: return l.allLocks() != 0 || l.background;
             case 2:
                 if (l.text) // un texte vide ou fait de blancs seuls (PhotoCraft #27847)
                     return QString::fromStdString(l.text->text).trimmed().isEmpty();

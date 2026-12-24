@@ -23789,6 +23789,30 @@ private slots:
             return result;
         };
         QCOMPARE(names(1), QStringList{QStringLiteral("Peint")});
+        {
+            // Un calque compte comme son groupe, à toute profondeur : masqué ou verrouillé avec lui (PhotoCraft #27784, #27807)
+            img::Document deep(20, 20);
+            for (const char* name : {"Dehors", "Fond", "Dedans", "Dossier"}) deep.addLayer(name);
+            deep.layer(1).depth = 2, deep.layer(2).depth = 1;
+            deep.layer(2).group = deep.layer(3).group = true;
+            std::vector<img::Layer> pile = deep.layers();
+            deep.restore(std::move(pile), 0, {});
+            Session inside(std::move(deep), QStringLiteral("Groupes"));
+            panel.setSession(&inside);
+            panel.setFilter(Filter::Attribute);
+            const auto group = QStringLiteral("Dossier,Dedans,Fond");
+            QCOMPARE(names(9), QStringList());
+            inside.setLayerVisible(3, false);
+            QTRY_COMPARE(names(9).join(QLatin1Char(',')), group);
+            QCOMPARE(names(0), QStringList{QStringLiteral("Dehors")});
+            inside.setLayerVisible(3, true);
+            QCOMPARE(names(1), QStringList());
+            inside.setLayerLocks(3, img::LockPosition);
+            QTRY_COMPARE(names(1).join(QLatin1Char(',')), group);
+            QCOMPARE(names(10), QStringList{QStringLiteral("Dehors")});
+            panel.setSession(&session);
+            panel.setFilter(Filter::Attribute);
+        }
         QCOMPARE(names(2).size(), 5);
         session.doc().layer(0).pixels.fillRect({2, 3, 10, 4}, {255, 0, 0, 255});
         session.commit(QStringLiteral("Pinceau"));
