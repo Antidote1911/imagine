@@ -121,7 +121,8 @@ void pinch(FloatImage& px, int w, int h, Rect frame, float amount);       // Con
 enum class SpherizeMode { Normal, Horizontal, Vertical };
 void spherize(FloatImage& px, int w, int h, Rect frame, float amount, SpherizeMode mode); // Sphérisation
 enum class RippleSize { Small, Medium, Large };
-void ripple(FloatImage& px, int w, int h, Rect frame, float amount, RippleSize size);     // Ondulation
+// scale : ici et plus bas, px est l'image réduite d'autant (l'aperçu pendant un geste) et les longueurs du motif suivent
+void ripple(FloatImage& px, int w, int h, Rect frame, float amount, RippleSize size, float scale = 1); // Ondulation
 enum class WaveType { Sine, Triangle, Square };
 struct WaveSpec {
     int generators = 5;
@@ -178,6 +179,7 @@ struct ExtrudeSpec {
     bool solidFront = false;
     bool maskIncomplete = false;
     uint32_t seed = 0;
+    float scale = 1; // l'image est réduite d'autant ; taille et profondeur restent celles de la pleine résolution
 };
 void extrude(FloatImage& px, int w, int h, const ExtrudeSpec& spec);
 void extrude(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, const ExtrudeSpec& spec);
@@ -297,7 +299,7 @@ enum class BlurShape { Circle, Ring, Square, Diamond, Triangle, Hexagon, Star, H
 std::vector<float> blurShapeMask(float radius, BlurShape shape);
 void shapeBlur(FloatImage& px, int w, int h, float radius, BlurShape shape);
 void shapeBlur(FloatImage& px, int w, int h, float radius, const Path& shape);
-void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, float centerY, FlareLens lens, Rect canvas = {});
+void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, float centerY, FlareLens lens, Rect canvas = {}, float scale = 1);
 
 // Désentrelacement : les lignes paires ou impaires (comptées à partir de 1) sont remplacées par interpolation
 // (moyenne des lignes voisines) ou par duplication (ligne du dessus)
@@ -325,7 +327,7 @@ void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<floa
 // horizontalement, la deuxième (vert) verticalement ; le gris moyen ne décale pas ; 100 % et un contraste
 // plein décalent de 128 px. La carte (mw × mh, RGBA non prémultiplié) est étirée sur le cadre ou juxtaposée.
 void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh,
-              bool levels = true); // levels : carte 8 bits, dont le zéro est le niveau 128 ; sinon la moitié
+              bool levels = true, float scale = 1); // levels : carte 8 bits, dont le zéro est le niveau 128 ; sinon la moitié
 // Une Dispersion dynamique emporte deux couches de 8 bits (PhotoCraft, displace_map.rs).
 // La carte est partagée entre les états d’historique et les réglages successifs du filtre.
 struct DisplaceMap {
@@ -347,7 +349,7 @@ struct Displacement {
                (map == o.map || (map && o.map && *map == *o.map));
     }
 };
-void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings);
+void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings, float scale = 1);
 float shearCurveAt(std::vector<std::array<float, 2>> points, float t, bool natural = false); // la courbe du Cisaillement (pour l'afficher)
 enum class ZigZagStyle { AroundCenter, OutFromCenter, PondRipples };
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style); // Zigzag
@@ -358,7 +360,7 @@ void smartBlur(FloatImage& px, int w, int h, float radius, float threshold, int 
 // Sur les couches du document (FilterSamples::Together) : l'écart se juge sur toutes ses couches, noir compris
 void smartBlur(FloatImage& px, FloatImage& black, PixelFormat format, int w, int h, float radius, float threshold, int quality, SmartBlurMode mode);
 // Fibres entre la couleur de premier plan et celle d'arrière-plan (variance, intensité 1 à 64)
-void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32_t seed, const float fg[3], const float bg[3]);
+void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32_t seed, const float fg[3], const float bg[3], float scale = 1);
 // Netteté optimisée : réduction du bruit et estompage séparé dans les tons foncés et clairs.
 void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise, const SharpenTones& tones = {},
                   SharpenBlur remove = SharpenBlur::Gaussian, int angle = 0);

@@ -972,9 +972,9 @@ void spherize(FloatImage& px, int w, int h, Rect frame, float amount, SpherizeMo
     });
 }
 
-void ripple(FloatImage& px, int w, int h, Rect frame, float amount, RippleSize size)
+void ripple(FloatImage& px, int w, int h, Rect frame, float amount, RippleSize size, float scale)
 {
-    const float len = size == RippleSize::Small ? 8.0f : size == RippleSize::Medium ? 16.0f : 32.0f;
+    const float len = (size == RippleSize::Small ? 8.0f : size == RippleSize::Medium ? 16.0f : 32.0f) * scale;
     const float amp = amount / 100 * len / 8;
     remap(px, w, h, frame, false, [&](float x, float y) -> std::pair<float, float> {
         const float lx = x - frame.x, ly = y - frame.y;
@@ -1762,12 +1762,12 @@ void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<floa
 }
 
 template <class Read>
-static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, int mw, int mh, bool levels, Read read)
+static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, int mw, int mh, bool levels, float scale, Read read)
 {
     const float fw = static_cast<float>(std::max(1, frame.w)), fh = static_cast<float>(std::max(1, frame.h));
     // Une carte 8 bits décale de (niveau − 128) / 128 de 128 px : le niveau 128 est le zéro, 255 fait 127 px
     const auto percent = [](float v) { return std::isfinite(v) ? std::clamp(v, -999.0f, 999.0f) / 100 : 0.0f; };
-    const float sx = percent(scaleX), sy = percent(scaleY);
+    const float sx = percent(scaleX) * scale, sy = percent(scaleY) * scale;
     // Une carte plus profonde n'a pas de niveau 128 : son zéro est la moitié
     const auto shift = [levels](float v) { return levels ? v * 255 - 128 : (std::clamp(v, 0.0f, 1.0f) - 0.5f) * 256; };
     // Lecture bilinéaire d'une couche de la carte (bords répétés)
@@ -1788,8 +1788,8 @@ static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scal
             u = lx / fw * fmw;
             v = ly / fh * fmh;
         } else {
-            u = std::fmod(lx, fmw);
-            v = std::fmod(ly, fmh);
+            u = std::fmod(lx / scale, fmw); // la carte juxtaposée garde ses pixels, même sur une image réduite
+            v = std::fmod(ly / scale, fmh);
             if (u < 0) u += fmw;
             if (v < 0) v += fmh;
         }
@@ -1797,19 +1797,19 @@ static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scal
     });
 }
 
-void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh, bool levels)
+void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh, bool levels, float scale)
 {
     if (mw <= 0 || mh <= 0 || map.size() < static_cast<size_t>(mw) * static_cast<size_t>(mh) * 4) return;
-    displaceWithMap(px, w, h, frame, scaleX, scaleY, stretch, wrap, mw, mh, levels,
+    displaceWithMap(px, w, h, frame, scaleX, scaleY, stretch, wrap, mw, mh, levels, scale,
                     [&](size_t i, int c) { return map[i * 4 + static_cast<size_t>(c)]; });
 }
 
-void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings)
+void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings, float scale)
 {
     if (!settings.map || !settings.map->valid()) return;
     const auto& map = *settings.map;
     displaceWithMap(px, w, h, frame, static_cast<float>(settings.horizontal), static_cast<float>(settings.vertical),
-                    settings.stretch, settings.wrap, map.w, map.h, true,
+                    settings.stretch, settings.wrap, map.w, map.h, true, scale,
                     [&](size_t i, int c) { return map.planes[static_cast<size_t>(c)][i] / 255.0f; });
 }
 
@@ -1923,23 +1923,30 @@ void smartBlur(FloatImage& px, FloatImage& black, PixelFormat format, int w, int
     smartBlurOn(px, black.empty() ? nullptr : &black, native(1), native(0), w, h, radius, threshold, quality, mode);
 }
 
-void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32_t seed, const float fg[3], const float bg[3])
+void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32_t seed, const float fg[3], const float bg[3], float scale)
 {
     const float var = std::clamp(variance, 1.0f, 64.0f), st = std::clamp(strength, 1.0f, 64.0f);
     const float fx = 0.08f + var / 64 * 0.6f, fy = fx / (2 + st * 1.5f) * (0.5f + var / 32);
+    // Réduite, un bruit plus fin que les pixels se rapproche de sa moyenne au lieu de scintiller
+    const auto noise = [scale](float x, float y, float ax, float ay, uint32_t s) {
+        const float v = valueNoise(x * ax, y * ay, s);
+        const float finest = scale < 1 ? std::max(ax, ay) / scale : 0;
+        return finest <= 1 ? v : 0.5f + (v - 0.5f) / finest;
+    };
+    const float centre = scale < 1 ? 0.5f / scale - 0.5f : 0; // au milieu des pixels remplacés
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
-            const float xf = static_cast<float>(x), yf = static_cast<float>(y);
+            const float xf = static_cast<float>(x) / scale + centre, yf = static_cast<float>(y) / scale + centre;
             float sum = 0, amp = 1, norm = 0, ax = fx, ay = fy;
             for (uint32_t o = 0; o < 4; ++o) {
-                sum += valueNoise(xf * ax, yf * ay, seed + o * 977u) * amp;
+                sum += noise(xf, yf, ax, ay, seed + o * 977u) * amp;
                 norm += amp;
                 amp *= 0.55f;
                 ax *= 2;
                 ay *= 2;
             }
-            const float grain = valueNoise(xf * 0.9f, yf * fy * 0.25f, seed ^ 0x5bd1u) - 0.5f;
+            const float grain = (scale < 1 ? noise(xf, yf, 0.9f, fy * 0.25f, seed ^ 0x5bd1u) : valueNoise(xf * 0.9f, yf * fy * 0.25f, seed ^ 0x5bd1u)) - 0.5f;
             const float t = std::clamp((sum / norm - 0.5f) * (1.6f + var / 40) + 0.5f + grain * 0.25f, 0.0f, 1.0f);
             float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
             for (int c = 0; c < 3; ++c) p[c] = fg[c] + (bg[c] - fg[c]) * t;
@@ -2451,12 +2458,25 @@ namespace {
 void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int w, int h, const ExtrudeSpec& spec)
 {
     if (w <= 0 || h <= 0) return;
-    const int cs = static_cast<int>(std::lround(std::clamp(spec.size, 2.0f, 255.0f)));
+    // Côté d'une case ; dans une image réduite, plus forcément entier : ses bords tombent au pixel le plus proche
+    const bool whole = !(spec.scale < 1);
+    const int full = static_cast<int>(std::lround(std::clamp(spec.size, 2.0f, 255.0f)));
+    const float size = whole ? static_cast<float>(full) : std::max(static_cast<float>(full) * spec.scale, 1.0f);
+    const auto edge = [&](int g) { return whole ? g * full : static_cast<int>(std::lround(static_cast<double>(g) * size)); };
+    const auto caseOf = [&](int v, int count) {
+        if (whole) return v / full;
+        int g = std::min(static_cast<int>((v + 0.5) / size), count - 1);
+        while (g > 0 && edge(g) > v) --g;
+        while (g + 1 < count && edge(g + 1) <= v) ++g;
+        return g;
+    };
     const float bcx = static_cast<float>(w) / 2, bcy = static_cast<float>(h) / 2;
     const float halfDiag = std::max(std::hypot(static_cast<float>(w), static_cast<float>(h)) / 2, 1.0f);
-    const float reach = std::clamp(spec.depth, 0.0f, 255.0f) * 0.25f;
-    const int gw = (w + cs - 1) / cs, gh = (h + cs - 1) / cs;
-    const auto incomplete = [&](int gx, int gy) { return (gx + 1) * cs > w || (gy + 1) * cs > h || gx < 0 || gy < 0; };
+    const float reach = std::clamp(spec.depth, 0.0f, 255.0f) * 0.25f * (whole ? 1.0f : spec.scale);
+    const auto cases = [&](int n) { return whole ? (n + full - 1) / full : std::max(1, static_cast<int>(std::ceil((n - 0.5) / size))); };
+    const int gw = cases(w), gh = cases(h);
+    const auto middle = [&](int g) { return static_cast<float>(g) * size + size / 2; };
+    const auto incomplete = [&](int gx, int gy) { return edge(gx + 1) > w || edge(gy + 1) > h || gx < 0 || gy < 0; };
     // Couleur moyenne (droite) et hauteur de chaque case, échantillonnage clairsemé comme PhotoCraft
     struct Cell {
         float col[4];
@@ -2465,8 +2485,8 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
     std::vector<Cell> cells(static_cast<size_t>(gw) * static_cast<size_t>(gh));
     parallelFor(cells.size(), [&](size_t i) {
         const int gx = static_cast<int>(i % static_cast<size_t>(gw)), gy = static_cast<int>(i / static_cast<size_t>(gw));
-        const int xa = gx * cs, ya = gy * cs, xb = std::min(xa + cs, w), yb = std::min(ya + cs, h);
-        const int step = std::max(cs / 8, 1);
+        const int xa = edge(gx), ya = edge(gy), xb = std::min(edge(gx + 1), w), yb = std::min(edge(gy + 1), h);
+        const int step = std::max(static_cast<int>(size) / 8, 1);
         float acc[4] = {}, accInk = 0;
         float count = 0;
         for (int y = ya; y < yb; y += step)
@@ -2507,14 +2527,14 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
         for (int x = 0; x < w; ++x) {
             float* px = &out[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
-            const int gx = x / cs, gy = y / cs;
+            const int gx = caseOf(x, gw), gy = caseOf(y, gh);
             if (spec.pyramids) {
                 if (spec.maskIncomplete && incomplete(gx, gy)) continue;
                 const Cell& c = cell(gx, gy);
-                const float u = fx - (static_cast<float>(gx * cs) + static_cast<float>(cs) / 2), v = fy - (static_cast<float>(gy * cs) + static_cast<float>(cs) / 2);
+                const float u = fx - (middle(gx)), v = fy - (middle(gy));
                 // Normales des faces d'une pyramide ; lumière du haut à gauche
-                const float hgt = c.height * std::clamp(spec.depth, 1.0f, 255.0f) / 255 * static_cast<float>(cs);
-                const float s = static_cast<float>(cs) / 2;
+                const float hgt = c.height * std::clamp(spec.depth, 1.0f, 255.0f) / 255 * size;
+                const float s = size / 2;
                 const float sign = [](float a) { return a > 0 ? 1.0f : (a < 0 ? -1.0f : 0.0f); }(std::abs(u) >= std::abs(v) ? u : v);
                 const float nx = std::abs(u) >= std::abs(v) ? sign * hgt : 0, ny = std::abs(u) >= std::abs(v) ? 0 : sign * hgt;
                 const float norm = std::sqrt(nx * nx + ny * ny + s * s);
@@ -2523,7 +2543,7 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
                 continue;
             }
             // Blocs candidats : la case du pixel et les voisines dont la face avant peut l'atteindre
-            const int k = static_cast<int>(std::ceil(reach / static_cast<float>(cs))) + 1;
+            const int k = static_cast<int>(std::ceil(reach / size)) + 1;
             bool found = false;
             float bestH = 0;
             int bx = 0, by = 0, bface = 0;
@@ -2534,10 +2554,10 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
                     if (spec.maskIncomplete && incomplete(cx, cy)) continue;
                     const float hh = cell(cx, cy).height;
                     if (found && bestH >= hh) continue;
-                    const float mx = static_cast<float>(cx * cs) + static_cast<float>(cs) / 2, my = static_cast<float>(cy * cs) + static_cast<float>(cs) / 2;
+                    const float mx = middle(cx), my = middle(cy);
                     const float off = reach * hh / halfDiag;
                     const float ox = (mx - bcx) * off, oy = (my - bcy) * off;
-                    const float half = static_cast<float>(cs) / 2;
+                    const float half = size / 2;
                     // t de 0 (base) à 1 (face avant) : le pixel est dedans si un t le met dans le carré
                     const auto interval = [half](float p, float m, float o, float& lo, float& hi) {
                         if (std::abs(o) < 1e-6f) {
@@ -2571,10 +2591,10 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
                     shade(px, c, 1);
                 } else {
                     // La texture de l'image, décalée avec la face
-                    const float mx = static_cast<float>(bx * cs) + static_cast<float>(cs) / 2, my = static_cast<float>(by * cs) + static_cast<float>(cs) / 2;
+                    const float mx = middle(bx), my = middle(by);
                     const float off = reach * bestH / halfDiag;
-                    const int sx = std::clamp(static_cast<int>(std::floor(fx - (mx - bcx) * off)), bx * cs, std::min(bx * cs + cs, w) - 1);
-                    const int sy = std::clamp(static_cast<int>(std::floor(fy - (my - bcy) * off)), by * cs, std::min(by * cs + cs, h) - 1);
+                    const int sx = std::clamp(static_cast<int>(std::floor(fx - (mx - bcx) * off)), edge(bx), std::min(edge(bx + 1), w) - 1);
+                    const int sy = std::clamp(static_cast<int>(std::floor(fy - (my - bcy) * off)), edge(by), std::min(edge(by + 1), h) - 1);
                     const float* s = &src[(static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4];
                     for (int ch = 0; ch < 4; ++ch) px[ch] = s[ch];
                     if (ink) outInk[static_cast<size_t>(px - out.data())] = (*ink)[static_cast<size_t>(s - src.data())];
@@ -2833,7 +2853,7 @@ struct FlareGeometry {
     }
 };
 
-void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g, std::vector<float>& light)
+void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g, std::vector<float>& light, float scale)
 {
     if (weight <= 0) return;
     const int w = g.w, h = g.h;
@@ -2878,6 +2898,7 @@ void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g
             }
         });
     }
+    // Un rayon large d'un pixel ne couvre qu'une part du pixel réduit
     for (int yi = 0; yi < level.rays; ++yi) {
         const FlareRay& r = kFlareRays[level.ray + yi];
         const float a = r.angle * 3.14159265f / 180, sn = std::sin(a), cs = std::cos(a);
@@ -2892,7 +2913,7 @@ void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g
             lastY = py;
             if (px < 0 || py < 0 || px >= static_cast<float>(w) || py >= static_cast<float>(h)) continue;
             const float pos = (rad - r0) / length;
-            const float env = weight * std::clamp(std::min(pos, 1 - pos) / fade, 0.0f, 1.0f);
+            const float env = weight * scale * std::clamp(std::min(pos, 1 - pos) / fade, 0.0f, 1.0f);
             float* l = &light[(static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 3];
             for (int c = 0; c < 3; ++c) l[c] += env * r.rgb[c];
         }
@@ -2901,7 +2922,7 @@ void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g
 
 } // namespace
 
-void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, float centerY, FlareLens lens, Rect canvas)
+void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, float centerY, FlareLens lens, Rect canvas, float scale)
 {
     if (w <= 0 || h <= 0) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
@@ -2918,27 +2939,27 @@ void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, fl
     const FlareLevel* levels = kFlareLevels + first;
     const float b = std::clamp(brightness, 10.0f, 300.0f);
     if (b <= levels[0].brightness) {
-        addFlareLevel(levels[0], 1, g, light);
+        addFlareLevel(levels[0], 1, g, light, scale);
     } else {
         int i = 0;
         while (i < count && levels[i].brightness < b) ++i;
         if (i == count) {
-            addFlareLevel(levels[count - 1], 1, g, light);
+            addFlareLevel(levels[count - 1], 1, g, light, scale);
         } else {
             const float span = levels[i].brightness - levels[i - 1].brightness;
             const float f = span > 0 ? (b - levels[i - 1].brightness) / span : 0;
-            addFlareLevel(levels[i - 1], 1 - f, g, light);
-            addFlareLevel(levels[i], f, g, light);
+            addFlareLevel(levels[i - 1], 1 - f, g, light, scale);
+            addFlareLevel(levels[i], f, g, light, scale);
         }
     }
-    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-    for (size_t i = 0; i < n; ++i)
+    eachPixel(static_cast<size_t>(w) * static_cast<size_t>(h), [&](size_t i) {
         for (size_t c = 0; c < 3; ++c) {
             const float l = light[i * 3 + c];
             const float a = std::isfinite(l) ? std::clamp(l, 0.0f, 1.0f) : 0.0f;
             float& v = px[i * 4 + c];
             v += a * std::max(1 - v, 0.0f); // une valeur 32 bits au-delà du blanc reste
         }
+    });
 }
 
 } // namespace img

@@ -99,7 +99,7 @@ float Effect::get(const std::string& key) const
     const auto it = values.find(key);
     float v = it == values.end() ? p->def : it->second;
     switch (p->kind) {
-    case ParamKind::Range: return std::isfinite(v) ? std::clamp(v, p->min, p->max) : p->def;
+    case ParamKind::Range: return !std::isfinite(v) ? p->def : scale < 1 ? v : std::clamp(v, p->min, p->max);
     case ParamKind::Choice: return std::isfinite(v) ? std::clamp(std::round(v), 0.0f, static_cast<float>(p->choices.size()) - 1) : 0;
     case ParamKind::Bool: return std::isfinite(v) && v != 0 ? 1.0f : 0.0f;
     }
@@ -595,7 +595,7 @@ void smoothPlane(const std::vector<float>& src, std::vector<float>& dst, int w, 
     });
 }
 
-float fiberLength(const Effect& e) { return std::clamp(e.get("fiberLength"), 3.0f, 50.0f); }
+float fiberLength(const Effect& e) { return std::clamp(e.get("fiberLength"), e.scale < 1 ? 1.0f : 3.0f, 50.0f); }
 
 inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
 
@@ -2747,16 +2747,16 @@ void mosaicTiles(Win& win, const Effect& e, const Rect& bounds)
     const int width = toInt(std::round(e.get("groutWidth")));
     const int light = (255 * toInt(std::round(e.get("lightenGrout"))) + 5) / 10;
     const float pitch = static_cast<float>(size + width);
-    const float sx = pitch * (1 + 7.5f / std::max(bounds.w, 1));
-    const float sy = pitch * (1 + 7.5f / std::max(bounds.h, 1));
-    const float half = std::min(pitch * 0.48f, 0.39f + 0.61f * width);
+    const float sx = pitch * (1 + 7.5f * e.scale / std::max(bounds.w, 1));
+    const float sy = pitch * (1 + 7.5f * e.scale / std::max(bounds.h, 1));
+    const float half = std::min(pitch * 0.48f, 0.39f * e.scale + 0.61f * width);
     std::vector<uint8_t> height(win.c.size());
     each(win, [&](size_t i, int x, int y) {
         const float fx = static_cast<float>(x - bounds.x), fy = static_cast<float>(y - bounds.y);
         const auto edge = [&](float pos, float step, uint32_t seed) {
-            const float wide = vnoise(fx / 14, fy / 14, seed) - 0.5f;
-            const float fine = vnoise(fx / 5.5f, fy / 5.5f, seed + 2) - 0.5f;
-            const float offset = pos + 3 + 9.5f * wide + 2.6f * fine;
+            const float wide = vnoise(fx / (14 * e.scale), fy / (14 * e.scale), seed) - 0.5f;
+            const float fine = vnoise(fx / (5.5f * e.scale), fy / (5.5f * e.scale), seed + 2) - 0.5f;
+            const float offset = pos + 3 * e.scale + 9.5f * e.scale * wide + 2.6f * e.scale * fine;
             return std::abs(remEuclid(offset + step / 2, step) - step / 2);
         };
         int v = strokeValue(win.c[i]);
@@ -2780,7 +2780,7 @@ int patchSize(const Effect& e) { return 5 + toInt(std::round(e.get("squareSize")
 // coutures restent alignées sur le document, même sur une tuile d'aperçu.
 void patchwork(Win& win, const Effect& e, const Rect& bounds)
 {
-    const int side = patchSize(e), blur = side / 3;
+    const int side = patchSize(e), blur = std::max(1, side / 3);
     const auto phase = [side](int offset) { return (offset % side + side) % side; };
     const int ox = phase(win.x0 - bounds.x), oy = phase(win.y0 - bounds.y);
     const int cols = (win.w + ox + side - 1) / side, rows = (win.h + oy + side - 1) / side;
@@ -2819,7 +2819,7 @@ void patchwork(Win& win, const Effect& e, const Rect& bounds)
     };
     float profile[15];
     for (int i = 0; i < side; ++i)
-        profile[i] = i < 5 ? 1.f - float(stitches[side - 5][i]) / (blur * blur) : 1.f;
+        profile[i] = i < 5 && side >= 5 ? 1.f - float(stitches[side - 5][i]) / (blur * blur) : 1.f;
     squareAverage(height, win.w, win.h, blur, 2);
     std::vector<float> channel(win.c.size());
     for (size_t c = 0; c < 3; ++c) {
@@ -2849,7 +2849,7 @@ float glassCell(const Effect& e)
 
 void stainedGlass(Win& win, const Effect& e, const Rect& bounds)
 {
-    const float step = glassCell(e);
+    const float step = glassCell(e) * e.scale;
     const int w = std::max(bounds.w, 1), h = std::max(bounds.h, 1);
     const int rows = std::max(1, toInt(std::round(h / step)));
     const float sy = static_cast<float>(h) / rows;
@@ -2861,13 +2861,13 @@ void stainedGlass(Win& win, const Effect& e, const Rect& bounds)
     const auto rowColumns = [&](int row) {
         // Si les deux axes tiennent dans une seule case, conserver un
         // morceau unique même quand son aire dépasse une case et demie.
-        if (step <= 82 || (rows == 1 && columns == 1)) return columns;
+        if (step <= 82 * e.scale || (rows == 1 && columns == 1)) return columns;
         return static_cast<int>(std::round((row + 1) * perRow) - std::round(row * perRow));
     };
     const int thickness = toInt(std::round(e.get("borderThickness")));
     // Largeur des joints relevée perpendiculairement à une arête, en pixels.
-    const float width = thickness == 1 ? 0.85f : thickness <= 6 ? 0.5f * thickness + 0.6f
-                      : thickness <= 17 ? thickness - 2.4f : 2.f * thickness - 19.4f;
+    const float width = (thickness == 1 ? 0.85f : thickness <= 6 ? 0.5f * thickness + 0.6f
+                         : thickness <= 17 ? thickness - 2.4f : 2.f * thickness - 19.4f) * e.scale;
     const float radius = std::max(1.f, std::min(w, h) * 0.5f);
     const float light = e.get("lightIntensity") * 32.f;
     const Win src{win.x0, win.y0, win.w, win.h, win.c};
@@ -2916,6 +2916,67 @@ void stainedGlass(Win& win, const Effect& e, const Rect& bounds)
 } // namespace
 
 // ---------------------------------------------------------------- portée
+
+std::vector<Effect> reduced(const std::vector<Effect>& effects, double scale)
+{
+    // Chaque longueur d'un effet est |valeur - from| : elle suit la réduction, sans tomber sous un pixel
+    struct Length {
+        int filter;
+        const char* key;
+        float from = 0;
+        bool whole = false; // peut être nulle
+    };
+    static constexpr Length lengths[] = {
+        {ColoredPencil, "pencilWidth"}, {Charcoal, "charcoalThickness"}, {DryBrush, "brushSize", -5}, {DryBrush, "brushDetail", 15},
+        {NeonGlow, "glowSize", 0, true}, {PaintDaubs, "brushSize"}, {PaletteKnife, "strokeSize"}, {PlasticWrap, "detail", 16},
+        {PlasticWrap, "smoothness"}, {PosterEdges, "edgeThickness", -5}, {RoughPastels, "strokeLength", -9}, {RoughPastels, "scaling"},
+        {SmudgeStick, "strokeLength", 0, true}, {Sponge, "brushSize", -1}, {Sponge, "smoothness", -3}, {Underpainting, "brushSize", -9},
+        {Underpainting, "textureCoverage", -9}, {Underpainting, "scaling"}, {AccentedEdges, "edgeWidth"}, {AccentedEdges, "smoothness"},
+        {GlowingEdges, "edgeWidth"}, {GlowingEdges, "smoothness"}, {AngledStrokes, "strokeLength"}, {Crosshatch, "strokeLength"},
+        {InkOutlines, "strokeLength"}, {Spatter, "sprayRadius", 0, true}, {Spatter, "smoothness", -1 / 0.35f}, {SprayedStrokes, "strokeLength", 0, true},
+        {SprayedStrokes, "sprayRadius", 0, true}, {SumiE, "strokeWidth"}, {Glass, "smoothness"}, {Glass, "scaling"}, {OceanRipple, "rippleSize"},
+        {OceanRipple, "rippleMagnitude", 0, true}, {BasRelief, "detail", 16}, {BasRelief, "smoothness"}, {Chrome, "detail", 15},
+        {Chrome, "smoothness", -5}, {ConteCrayon, "scaling"}, {GraphicPen, "strokeLength", 0, true}, {HalftonePattern, "size"},
+        {Photocopy, "detail"}, {Plaster, "smoothness"}, {Stamp, "smoothness"}, {WaterPaper, "fiberLength"}, {Craquelure, "crackSpacing", 0, true},
+        {MosaicTiles, "tileSize"}, {MosaicTiles, "groutWidth", 0, true}, {Patchwork, "squareSize", -5}, {Texturizer, "scaling"},
+    };
+    std::vector<Effect> out = effects;
+    if (scale >= 1) return out;
+    for (Effect& e : out) {
+        for (const Length& l : lengths) {
+            if (l.filter != e.filter) continue;
+            const float length = e.get(l.key) - l.from, less = length * static_cast<float>(scale);
+            e.values[l.key] = l.from + (l.whole || std::abs(less) >= 1 ? less : std::copysign(std::min(1.0f, std::abs(length)), length));
+        }
+        e.scale = static_cast<float>(scale);
+    }
+    return out;
+}
+
+double smallestScale(const std::vector<Effect>& effects)
+{
+    double smallest = 0.25;
+    for (const Effect& e : effects) {
+        if (!e.visible) continue;
+        switch (e.filter) {
+        // Seuil, relief, reflets ou coutures d'un pixel : une image réduite n'a plus les mêmes contours
+        case Stamp:
+        case BasRelief:
+        case Chrome:
+        case PlasticWrap:
+        case Patchwork: return 1;
+        case Plaster:
+        case Charcoal:
+        case SumiE:
+        case Fresco:
+        case Glass:
+        case GlowingEdges:
+        case PosterEdges: smallest = 0.5; break;
+        default: break;
+        }
+    }
+    return smallest;
+}
 
 int reach(const std::vector<Effect>& effects)
 {
@@ -2984,7 +3045,7 @@ int reach(const std::vector<Effect>& effects)
         case AccentedEdges:
         case GlowingEdges: r = toInt(std::round(g("smoothness"))) / 2 + (toInt(std::round(g("edgeWidth"))) + 1) / 2; break;
         case Patchwork: r = patchSize(e) + 2 * (patchSize(e) / 6); break;
-        case StainedGlass: r = toInt(std::ceil(glassCell(e) * 2.5f)) + 2; break;
+        case StainedGlass: r = toInt(std::ceil(glassCell(e) * e.scale * 2.5f)) + 2; break;
         default: break;
         }
         total += r;
@@ -3082,7 +3143,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
     case DiffuseGlow: diffuseGlow(win, e, bounds); break;
     case Glass: glass(win, e, bounds); break;
     case OceanRipple: {
-        const float s = 2 + g("rippleSize") * 1.2f, mag = g("rippleMagnitude") * 0.9f;
+        const float s = 2 * e.scale + g("rippleSize") * 1.2f, mag = g("rippleMagnitude") * 0.9f;
         const Win src{win.x0, win.y0, w, h, win.c};
         each(win, [&](size_t i, int x, int y) {
             const float fx = static_cast<float>(x) / s, fy = static_cast<float>(y) / s;
@@ -3145,7 +3206,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
     // ---- Esthétiques et Textures
     case Craquelure: {
         const float sp = g("crackSpacing"), dep = g("crackDepth") / 10, bri = g("crackBrightness") / 10;
-        const float cell = sp * 1.3f + 1, width = 0.8f + dep * 0.8f;
+        const float cell = sp * 1.3f + e.scale, width = (0.8f + dep * 0.8f) * e.scale;
         const auto crack = [&](float x, float y) {
             const auto [d1, d2, p] = voronoi(x, y, cell, 201);
             (void)p;

@@ -31599,6 +31599,84 @@ void testPerspectiveWarp()
     CHECK(mask.value(55, 25) == 0 && mask.value(25, 25) == 255);
 }
 
+// L'aperçu d'un geste : le filtre d'une image réduite ressemble à son résultat réduit d'autant, et mieux que l'image sans
+// filtre. Le résultat de la pleine taille, lui, ne passe par aucune de ces versions
+void testReducedFilters()
+{
+    using namespace img;
+    constexpr int W = 768, H = 576;
+    FloatImage photo(size_t(W) * H * 4);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            float* p = &photo[(size_t(y) * W + size_t(x)) * 4];
+            const float d = std::hypot(x - 400.f, y - 260.f);
+            p[0] = 0.5f + 0.4f * std::sin(d / 30);
+            p[1] = 0.2f + 0.6f * x / W;
+            p[2] = d < 170 ? 0.85f : 0.3f + 0.3f * y / H;
+            p[3] = 1;
+        }
+    const auto half = [](const FloatImage& in, int w, int h) {
+        FloatImage out(size_t(w / 2) * (h / 2) * 4);
+        for (int y = 0; y < h / 2; ++y)
+            for (int x = 0; x < w / 2; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    const auto at = [&](int dx, int dy) { return in[(size_t(2 * y + dy) * w + size_t(2 * x + dx)) * 4 + c]; };
+                    out[(size_t(y) * (w / 2) + x) * 4 + c] = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4;
+                }
+        return out;
+    };
+    const FloatImage small = half(photo, W, H);
+    const auto distance = [&](FloatImage a, FloatImage b) { // sans le grain, qui n'est jamais le même
+        gaussianBlur(a, W / 2, H / 2, 3);
+        gaussianBlur(b, W / 2, H / 2, 3);
+        double sum = 0;
+        for (size_t i = 0; i < a.size(); ++i) sum += (a[i] - b[i]) * (a[i] - b[i]);
+        return 255 * std::sqrt(sum / double(a.size()));
+    };
+    const auto near = [&](const std::string& name, const std::function<void(FloatImage&, int, int, float)>& run) {
+        FloatImage whole = photo, part = small;
+        run(whole, W, H, 1);
+        run(part, W / 2, H / 2, 0.5f);
+        whole = half(whole, W, H);
+        const double away = distance(part, whole), effect = distance(small, whole);
+        if (away > std::max(6.0, effect / 2)) std::printf("%s : %.1f sur %.1f\n", name.c_str(), away, effect);
+        CHECK(away <= std::max(6.0, effect / 2));
+    };
+    const float ink[3] = {0.1f, 0.2f, 0.4f}, paper[3] = {1, 0.9f, 0.8f}, angles[3] = {108, 162, 90};
+    near("ondulation", [](FloatImage& p, int w, int h, float s) { ripple(p, w, h, {0, 0, w, h}, 300, RippleSize::Large, s); });
+    near("demi-teintes", [&](FloatImage& p, int w, int h, float s) { colorHalftone(p, w, h, 12 * s, angles); });
+    near("pointillisme", [&](FloatImage& p, int w, int h, float s) { pointillize(p, w, h, 0, 0, 12 * s, 5, paper); });
+    for (const bool pyramids : {false, true})
+        near("extrusion", [=](FloatImage& p, int w, int h, float s) {
+            ExtrudeSpec e;
+            e.pyramids = pyramids;
+            e.size = 31;
+            e.depth = 90;
+            e.seed = 4;
+            e.scale = s;
+            extrude(p, w, h, e);
+        });
+    near("carrelage", [&](FloatImage& p, int w, int h, float) { tiles(p, w, h, 8, 12, TileFill::Background, ink, paper, 3); });
+    near("fibres", [&](FloatImage& p, int w, int h, float s) { fibers(p, w, h, 16, 4, 9, ink, paper, s); });
+    for (const FlareLens lens : {FlareLens::Zoom, FlareLens::Movie})
+        near("halo", [=](FloatImage& p, int w, int h, float s) { lensFlare(p, w, h, 130, 0.3f, 0.4f, lens, {}, s); });
+    near("eclairage", [](FloatImage& p, int w, int h, float) { lightingEffects(p, w, h, {}); });
+    for (const bool stretch : {true, false})
+        near("dispersion", [&, stretch](FloatImage& p, int w, int h, float s) { displace(p, w, h, {0, 0, w, h}, 25, -20, stretch, false, photo, W, H, true, s); });
+    for (size_t i = 0; i < gallery::filters().size(); ++i) {
+        const std::vector<gallery::Effect> stack{gallery::makeEffect(int(i))};
+        if (gallery::smallestScale(stack) >= 1) continue;
+        near(gallery::filters()[i].key, [&](FloatImage& p, int w, int h, float s) { gallery::apply(gallery::reduced(stack, s), p, w, h, 0, 0, {0, 0, w, h}); });
+    }
+    // Sans réduction, la pile reste la même ; les réglages d'un effet réduit sortent de leurs bornes, pas ceux des autres
+    auto glass = gallery::makeEffect(gallery::find("stainedGlass"));
+    CHECK(gallery::encode(gallery::reduced({glass}, 1)) == gallery::encode({glass}));
+    auto daubs = gallery::makeEffect(gallery::find("paintDaubs"));
+    daubs.set("brushSize", 1);
+    CHECK(gallery::reduced({daubs}, 0.25)[0].get("brushSize") == 1);
+    CHECK(gallery::smallestScale({gallery::makeEffect(gallery::find("grain")), gallery::makeEffect(gallery::find("stamp"))}) == 1);
+}
+
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -37555,6 +37633,7 @@ int main()
     testConvertKeepsOpacity();
     testConvertToLayersDropsTransform();
     testFilterGallery();
+    testReducedFilters();
     testPuppetWarp();
     testPuppetThinShapes();
     testPerspectiveWarp();

@@ -62,6 +62,7 @@ struct Effect {
     std::array<float, 3> foreground{0, 0, 0}, background{1, 1, 1};
     std::array<float, 3> color{0.0f, 0.62f, 1.0f}; // couleur de la lueur de Néon (bleu ciel de Photoshop)
     bool visible = true;
+    float scale = 1; // moins de 1 : les longueurs sont celles d'une image réduite (reduced), qui peuvent sortir des bornes
 
     float get(const std::string& key) const; // tenue dans ses bornes ; défaut si absente
     void set(const std::string& key, float v);
@@ -79,6 +80,12 @@ Effect makeEffect(int filter); // valeurs par défaut, encre noire sur papier bl
 
 // Pixels lus autour d'un pixel par la pile (effets visibles) ; très grand si toute l'image est nécessaire
 int reach(const std::vector<Effect>& effects);
+
+// La même pile pour une image réduite de scale (0,5 : deux fois plus petite), le temps d'un geste : tailles, longueurs et
+// épaisseurs suivent la réduction. Une approximation : grain, trames au pixel et longueurs fixes restent ceux de l'effet.
+std::vector<Effect> reduced(const std::vector<Effect>& effects, double scale);
+// Réduction au-delà de laquelle le résultat ne ressemble plus à celui de la pleine taille (mesures sur des photos) ; 1 : aucune
+double smallestScale(const std::vector<Effect>& effects);
 
 // Applique les effets visibles, dans l'ordre, à px (RVBA non prémultiplié, w × h, coin (x0, y0) dans le document).
 // bounds : limites du document pour centrer les motifs, les éclairages et les reflets.
