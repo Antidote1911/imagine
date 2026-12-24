@@ -724,6 +724,14 @@ void SwatchesPanel::use(Pick p, bool background)
     emit changed();
 }
 
+void SwatchesPanel::choose(Pick p)
+{
+    const auto& groups = SwatchStore::instance().groups();
+    if (p.group < 0 || p.group >= static_cast<int>(groups.size()) || p.index < 0 || p.index >= static_cast<int>(groups[static_cast<size_t>(p.group)].entries.size())) return;
+    select(p);
+    use(p, false);
+}
+
 void SwatchesPanel::newSwatch()
 {
     const QColor fg = tools_ ? tools_->foreground : QColor(Qt::black);

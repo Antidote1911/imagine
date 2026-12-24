@@ -71422,6 +71422,86 @@ private slots:
         QCOMPARE(kept(), QString());
     }
 
+    // Rechercher : un champ vide montre les dernières commandes, sinon les premières entrées (PhotoCraft, CommandPalette)
+    void searchRecents()
+    {
+        // Vingt gardées, huit montrées, sans doublon ; celles qui n'ont plus d'entrée sont passées
+        QStringList recents;
+        std::vector<SearchEntry> all(30);
+        for (int k = 0; k < 30; ++k) all[size_t(k)].id = QString::number(k);
+        QCOMPARE(firstEntries(all, recents), (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
+        for (int k = 0; k < 30; ++k) rememberCommand(recents, QString::number(k));
+        rememberCommand(recents, QStringLiteral("25"));
+        rememberCommand(recents, QStringLiteral("disparue"));
+        QCOMPARE(recents.size(), 20);
+        QCOMPARE(firstEntries(all, recents), (std::vector<int>{25, 29, 28, 27, 26, 24, 23, 22}));
+
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(100, 80, true);
+        // Les titres montrés quand la boîte s'ouvre ; act y agit avant qu'elle se ferme
+        const auto opened = [&](const std::function<void(SearchDialog*)>& act = {}) {
+            QStringList titles;
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<SearchDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                const auto* list = dlg->findChild<QListWidget*>(QStringLiteral("searchResults"));
+                for (int r = 0; r < list->count(); ++r) titles << list->item(r)->text().section(QStringLiteral("   "), 0, 0).trimmed();
+                if (act) act(dlg);
+            });
+            w.command(QStringLiteral("edit.search"))->trigger();
+            return titles;
+        };
+        const auto title = [&](const QString& id) {
+            for (const SearchEntry& e : w.searchEntries())
+                if (e.id == id) return e.title;
+            return QString();
+        };
+        const QStringList start = opened();
+        QCOMPARE(start.size(), 12); // rien encore, et ouvrir la recherche ne compte pas
+        QCOMPARE(opened(), start);
+        w.command(QStringLiteral("select.all"))->trigger();
+        w.command(QStringLiteral("select.deselect"))->trigger();
+        w.command(QStringLiteral("select.all"))->trigger();
+        const QString all1 = title(QStringLiteral("select.all")), none = title(QStringLiteral("select.deselect"));
+        QStringList seen = opened();
+        QCOMPARE(seen.size(), 2);
+        QVERIFY(seen[0].startsWith(all1) && seen[1].startsWith(none));
+        // Un outil choisi par la recherche compte ; Échap vide d'abord le champ, puis ferme la boîte
+        bool emptied = false, closed = false;
+        opened([](SearchDialog* dlg) {
+            dlg->setQuery(QStringLiteral("outil pinceau"));
+            dlg->runCurrent();
+        });
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        seen = opened([&](SearchDialog* dlg) {
+            auto* field = dlg->findChild<QLineEdit*>(QStringLiteral("searchField"));
+            QCOMPARE(field->text(), QStringLiteral("outil pinceau"));
+            QTest::keyClick(field, Qt::Key_Escape);
+            emptied = dlg->isVisible() && field->text().isEmpty();
+            QCOMPARE(dlg->resultCount(), 3);
+            QVERIFY(dlg->findChild<QListWidget*>(QStringLiteral("searchResults"))->item(0)->text().startsWith(QStringLiteral("Outil Pinceau")));
+            QTest::keyClick(field, Qt::Key_Escape);
+            closed = !dlg->isVisible();
+        });
+        QVERIFY(emptied && closed);
+        QCOMPARE(opened([](SearchDialog* dlg) { dlg->setQuery(QString()); }).size(), 3);
+        // Une commande refusée n'a rien lancé : un réglage sur un calque vide
+        w.currentSession()->addLayer();
+        auto* tones = w.command(QStringLiteral("image.adjustments.shadowsHighlights"));
+        QTRY_VERIFY(tones->isEnabled());
+        bool alerted = false;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* dlg = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alerted = true, dlg->reject();
+        });
+        tones->trigger();
+        QVERIFY(alerted);
+        QCOMPARE(opened().size(), 3);
+    }
+
     // Rechercher : panneaux et paramètres prédéfinis, choisis d'un clic comme dans leur panneau
     void searchPresets()
     {
@@ -71481,6 +71561,34 @@ private slots:
         e->run();
         QCOMPARE(w.tools().tool, Tool::Brush);
         QCOMPARE(w.tools().brushPreset(), brush.name); // la taille courante reste, comme dans le panneau
+
+        // Une couleur du nuancier : la pastille, et la couleur de premier plan comme d'un clic dans le panneau
+        {
+            const auto& groups = SwatchStore::instance().groups();
+            int g = 0;
+            while (g < int(groups.size()) && groups[size_t(g)].entries.empty()) ++g;
+            QVERIFY(g < int(groups.size()));
+            const img::SwatchEntry swatch = groups[size_t(g)].entries.back();
+            const QColor color = SwatchStore::display(swatch);
+            w.tools().foreground = QColor(1, 2, 3);
+            e = entry(all, name(swatch), QStringLiteral("Nuancier"));
+            QVERIFY(e && e->enabled && !e->thumbnail().isNull());
+            QCOMPARE(e->thumbnail().pixmap(16, 16).toImage().pixelColor(8, 8).rgb(), color.rgb());
+            e->run();
+            QCOMPARE(w.tools().foreground.rgb(), color.rgb());
+        }
+        // Un outil prédéfini : l'outil et ses réglages
+        {
+            const auto& presets = ToolPresetLibrary::instance().presets();
+            QVERIFY(!presets.empty());
+            const ToolPreset tool = presets.front();
+            w.setTool(tool.tool == Tool::Move ? Tool::Hand : Tool::Move);
+            const std::vector<SearchEntry> now = w.searchEntries();
+            e = entry(now, tool.name, QStringLiteral("Outils prédéfinis"));
+            QVERIFY(e && e->enabled && !e->thumbnail().isNull());
+            e->run();
+            QCOMPARE(w.tools().tool, tool.tool);
+        }
 
         // Un style, posé d'un clic dans la liste
         s->addLayer();

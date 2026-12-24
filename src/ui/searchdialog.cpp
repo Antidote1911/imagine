@@ -42,6 +42,27 @@ std::vector<int> searchMatches(const std::vector<SearchEntry>& entries, const QS
     return out;
 }
 
+void rememberCommand(QStringList& recents, const QString& id)
+{
+    if (id.isEmpty()) return;
+    recents.removeAll(id);
+    recents.prepend(id);
+    if (recents.size() > 20) recents.resize(20);
+}
+
+std::vector<int> firstEntries(const std::vector<SearchEntry>& entries, const QStringList& recents)
+{
+    std::vector<int> out;
+    for (const QString& id : recents) {
+        const auto it = std::find_if(entries.begin(), entries.end(), [&](const SearchEntry& e) { return e.id == id; });
+        if (it != entries.end()) out.push_back(int(it - entries.begin()));
+        if (out.size() == 8) break;
+    }
+    if (out.empty())
+        for (int i = 0; i < int(std::min<size_t>(entries.size(), 12)); ++i) out.push_back(i);
+    return out;
+}
+
 namespace {
 // Une ligne dont la vignette n'est dessinée qu'à l'affichage : une lettre peut trouver des centaines de paramètres
 class PresetRow : public QListWidgetItem {
@@ -60,7 +81,8 @@ private:
 };
 } // namespace
 
-SearchDialog::SearchDialog(QWidget* parent, std::vector<SearchEntry> entries) : QDialog(parent), entries_(std::move(entries))
+SearchDialog::SearchDialog(QWidget* parent, std::vector<SearchEntry> entries, QStringList recents)
+    : QDialog(parent), entries_(std::move(entries)), recents_(std::move(recents))
 {
     setWindowTitle(tr("Rechercher"));
     auto* main = new QVBoxLayout(this);
@@ -86,14 +108,19 @@ SearchDialog::SearchDialog(QWidget* parent, std::vector<SearchEntry> entries) : 
     connect(field_, &QLineEdit::returnPressed, this, &SearchDialog::runCurrent);
     connect(list_, &QListWidget::itemActivated, this, [this] { runCurrent(); });
     connect(list_, &QListWidget::itemClicked, this, [this] { runCurrent(); });
-    // Flèches haut et bas dans le champ : parcourent la liste
+    // Flèches haut et bas dans le champ : parcourent la liste, et Échap
     struct Arrows : QObject {
         QListWidget* list;
         explicit Arrows(QListWidget* l) : QObject(l), list(l) {}
-        bool eventFilter(QObject*, QEvent* e) override
+        bool eventFilter(QObject* watched, QEvent* e) override
         {
             if (e->type() != QEvent::KeyPress) return false;
             const int key = static_cast<QKeyEvent*>(e)->key();
+            // Échap vide d'abord la recherche ; dans un champ vide, elle ferme la boîte (PhotoCraft)
+            if (auto* field = static_cast<QLineEdit*>(watched); key == Qt::Key_Escape && !field->text().isEmpty()) {
+                field->clear();
+                return true;
+            }
             if (key != Qt::Key_Down && key != Qt::Key_Up) return false;
             const int row = std::clamp(list->currentRow() + (key == Qt::Key_Down ? 1 : -1), 0, std::max(0, list->count() - 1));
             list->setCurrentRow(row);
@@ -116,7 +143,7 @@ int SearchDialog::resultCount() const { return list_->count(); }
 void SearchDialog::refresh()
 {
     list_->clear();
-    shown_ = searchMatches(entries_, field_->text());
+    shown_ = searchKey(field_->text()).trimmed().isEmpty() ? firstEntries(entries_, recents_) : searchMatches(entries_, field_->text());
     for (int i : shown_) {
         const SearchEntry& e = entries_[size_t(i)];
         QString text = e.title;
@@ -141,6 +168,7 @@ bool SearchDialog::runCurrent()
     if (!e.enabled || !e.run || ran_) return false;
     ran_ = true;
     const auto run = e.run;
+    emit picked(e.id);
     accept();
     run(); // après la fermeture : la commande peut ouvrir sa propre boîte
     return true;

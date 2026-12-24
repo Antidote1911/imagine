@@ -2517,7 +2517,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.export.exportPreferences"), {[this] { openPreferences(int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.export")))); }, false}},
         {QStringLiteral("edit.search"), {[this] {
              // La requête reste d'une ouverture à l'autre, tant qu'on ne change pas de document (PhotoCraft #26538)
-             SearchDialog dlg(this, searchEntries());
+             SearchDialog dlg(this, searchEntries(), recentCommands_);
+             connect(&dlg, &SearchDialog::picked, this, &MainWindow::noteCommand);
              dlg.setQuery(searchQuery_);
              connect(&dlg, &SearchDialog::queryChanged, this, [this](const QString& text) { searchQuery_ = text; });
              dlg.exec();
@@ -4694,6 +4695,7 @@ void MainWindow::createMenus()
             if (menu) menu->addAction(panel);
             else addAction(panel); // sans ligne de menu
             commands_.insert(id, panel);
+            connect(panel, &QAction::triggered, this, [this, id] { noteCommand(id); });
             done_.insert(id);
             setCommandKeys(id, keys, alternates);
             continue;
@@ -4762,6 +4764,8 @@ void MainWindow::createMenus()
                     if (panel) panel->endCommand();
                 }
             } end{announced ? actionsPanel_ : nullptr};
+            bool refused = false;
+            const auto remember = qScopeGuard([&] { if (!refused) noteCommand(id); });
             CanvasWidget* c = currentCanvas();
             if (c && c->isEditingText() && !id_keeps_text && !(id == QLatin1String("type.createWorkPath") && c->isTypingMask())) {
                 // Comme dans Photoshop, une commande valide le texte en cours ; Annuler et Rétablir en reprennent les pas
@@ -4779,7 +4783,10 @@ void MainWindow::createMenus()
                 const int layer = convert ? c->textEditContext().second : -1;
                 const uint64_t uid = layer >= 0 ? c->session()->doc().layer(layer).uid : 0;
                 c->commitText();
-                if (convert && (!c->session()->doc().activeLayer() || c->session()->doc().activeLayer()->uid != uid)) return;
+                if (convert && (!c->session()->doc().activeLayer() || c->session()->doc().activeLayer()->uid != uid)) {
+                    refused = true;
+                    return;
+                }
             }
             if (c && undo && c->undoRemove()) return; // traits de l'outil Retirer en attente : le dernier est repris
             // Boîte de Transformer en cas de dépôt : une commande l'abandonne avec tout le déplacement, et Annuler
@@ -4808,9 +4815,15 @@ void MainWindow::createMenus()
                     c->cancelTransform();
                     return;
                 }
-                if (!c->commitTransform()) return;
+                if (!c->commitTransform()) {
+                    refused = true;
+                    return;
+                }
             }
-            if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) return;
+            if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) {
+                refused = true;
+                return;
+            }
             QElapsedTimer timer;
             timer.start();
             if (editLast && lastFilter_->displacement) {
@@ -4835,7 +4848,10 @@ void MainWindow::createMenus()
         if (commands_.contains(id)) continue; // la ligne reprend une commande des menus
         auto* a = new QAction(row.label(), this);
         addAction(a);
-        connect(a, &QAction::triggered, this, [this, &row] { runPanelCommand(row); });
+        connect(a, &QAction::triggered, this, [this, &row] {
+            runPanelCommand(row);
+            noteCommand(QLatin1String(row.id));
+        });
         commands_.insert(id, a);
         labels_.insert(id, row.label());
         defaultKeys_.insert(id, {});
@@ -17310,6 +17326,12 @@ void MainWindow::startScratch()
     if (!scratch_) scratch_ = new ScratchDisk(this);
 }
 
+// Ouvrir la recherche n'est pas une commande à retrouver, et une action jouée ne compte pas (PhotoCraft)
+void MainWindow::noteCommand(const QString& id)
+{
+    if (id != QLatin1String("edit.search") && !(actionsPanel_ && actionsPanel_->playing())) rememberCommand(recentCommands_, id);
+}
+
 std::vector<SearchEntry> MainWindow::searchEntries()
 {
     updateActions();
@@ -17328,6 +17350,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         e.icon = a->icon();
         e.enabled = a->isEnabled();
         e.english = QString::fromUtf8(m.labelEn);
+        e.id = id;
         e.run = [a] { a->trigger(); };
         // Un panneau trouvé se montre, même s'il est déjà ouvert derrière un autre
         if (const QString panel = id.startsWith(QLatin1String("window.panel.")) ? id.mid(13) : QString(); docks_.contains(panel))
@@ -17343,6 +17366,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
             e.shortcut = toolBindings(t).join(QStringLiteral(" · "));
             e.icon = icons::get(QString::fromLatin1(info.icon));
             e.enabled = info.done;
+            e.id = QStringLiteral("tool:") + QString::fromLatin1(toolInfo(t).name);
             e.run = [this, t] { setTool(t); };
             out.push_back(std::move(e));
         }
@@ -17354,6 +17378,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         e.enabled = enabled;
         e.run = std::move(run);
         e.preset = true;
+        e.id = QStringLiteral("preset:") + e.where + QLatin1Char('/') + e.title;
         e.thumbnail = std::move(thumbnail);
         out.push_back(std::move(e));
     };
@@ -17391,6 +17416,27 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     for (const auto& group : StyleLibrary::instance().groups())
         for (const auto& s : group.items)
             preset(s.name, {tr("Styles"), QString::fromStdString(group.name)}, [s] { return styleIcon(s, 32); }, [this, s] { emit stylesPanel_->chosen(s, false); }, styleable);
+    if (auto* swatches = docks_[QStringLiteral("swatches")]->findChild<SwatchesPanel*>()) {
+        const auto& groups = SwatchStore::instance().groups();
+        for (int g = 0; g < static_cast<int>(groups.size()); ++g)
+            for (int i = 0; i < static_cast<int>(groups[static_cast<size_t>(g)].entries.size()); ++i) {
+                const img::SwatchEntry& s = groups[static_cast<size_t>(g)].entries[static_cast<size_t>(i)];
+                if (!s.colorOf()) continue;
+                preset(s.name, {tr("Nuancier"), QString::fromStdString(groups[static_cast<size_t>(g)].name)},
+                       [color = SwatchStore::display(s), small] {
+                           QPixmap chip(small);
+                           chip.fill(color);
+                           return QIcon(chip);
+                       },
+                       [swatches, g, i] { swatches->choose({g, i}); });
+            }
+    }
+    const auto& toolPresets = ToolPresetLibrary::instance().presets();
+    for (int i = 0; i < static_cast<int>(toolPresets.size()); ++i) {
+        const ToolPreset& p = toolPresets[static_cast<size_t>(i)];
+        preset(p.name.toStdString(), {tr("Outils prédéfinis"), toolName(p.tool)}, [icon = toolInfo(p.tool).icon] { return icons::get(QLatin1String(icon)); },
+               [this, i] { chooseToolPreset(i); }, toolInfo(p.tool).done);
+    }
     return out;
 }
 

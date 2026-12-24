@@ -69,6 +69,7 @@ public:
     };
     Pick selected() const { return selected_; }
     void select(Pick p);
+    void choose(Pick p); // comme un clic : la nuance devient la couleur de premier plan
     void newSwatch(); // la couleur de premier plan dans le groupe de la nuance choisie
     void newGroup();
     void deleteSelected();
