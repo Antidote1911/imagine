@@ -70,7 +70,11 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
     local.eraserMode = EraserMode::Brush;
     local.activeBrush().smoothing.enabled = false;
     local.activeBrush().smoothing.amount = 0;
-    if (tool == Tool::Pencil) local.pencil.hardness = 1;
+    if (tool == Tool::Pencil) { // les pixels francs du Crayon, à plein flux (PhotoCraft #27179)
+        local.pencil.hardness = local.pencil.flow = 1;
+        local.pencil.pressureFlow = false;
+        local.pencil.transfer.flow = {};
+    }
     const auto before = session_->paintTarget()->pixels;
     const bool background = layer->background;
     const QScopedValueRollback keepEnd(strokeEnd_);

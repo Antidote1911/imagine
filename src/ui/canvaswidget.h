@@ -734,6 +734,9 @@ private:
     void showAlignmentGuides(QRectF bounds, bool movingLayer, std::vector<QRectF> targets = {});
     void pathAlignmentGuides(const img::Path& path, bool editing);
     void paintSmartGuides(QPainter& p);
+public:
+    static void drawSmartGuide(QPainter& p, QPointF a, QPointF b, QColor color, bool centred); // centred : carte graphique
+private:
     std::vector<QLineF> smartGuides_; // en pixels du document
     std::vector<QLineF> smartGaps_;   // deux intervalles égaux sur chaque axe
     void paintGrid(QPainter& p, const QRect& exposed);
@@ -1379,6 +1382,7 @@ private:
     Drag drag_ = Drag::None;
     QPointF lastPos_;
     bool spaceDown_ = false, hover_ = false;
+    static void holdSpace(CanvasWidget* view); // nullptr : la barre d'espace est relâchée
     Qt::KeyboardModifiers hintMods_;
     QString zoomPressHint_;
     bool strokeErases_ = false;

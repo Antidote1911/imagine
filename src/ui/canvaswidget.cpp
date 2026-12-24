@@ -2507,7 +2507,7 @@ void CanvasWidget::updateCursorShape()
     if (drag_ == Drag::Pan) setCursor(Qt::ClosedHandCursor);
     else if (drag_ == Drag::Zoom) zoomCursor(zoomOutGesture_);
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
-    else if (spaceDown_ && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
+    else if ((spaceDown_ || tools_->tool == Tool::Hand) && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
     else if (drag_ == Drag::None && !isTransforming() && (altPicks(tools_->tool, held) || shapeAltPicks(lastPos_, held) ||
              // Alt + clic y prélève aussi une couleur (PhotoCraft #20043)
@@ -3378,8 +3378,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     moveNs_ = 0;
     lineStroke_ = false;
     strokeAxis_.reset();
-    if (button == Qt::LeftButton && spaceDown_ && (mods & (Qt::ControlModifier | Qt::AltModifier))) {
-        zoomPressAt(pos, mods, bool(mods & Qt::AltModifier)); // Ctrl + Espace, Alt + Espace : outil Zoom momentané
+    // L'espace tenu depuis la fenêtre d'un autre document vaut pour celui de l'appui (PhotoCraft #27038)
+    if (auto* other = qobject_cast<CanvasWidget*>(QApplication::focusWidget()); button == Qt::LeftButton && other && other != this && other->spaceDown_) holdSpace(this);
+    if (button == Qt::LeftButton && (spaceDown_ || tools_->tool == Tool::Hand) && (mods & (Qt::ControlModifier | Qt::AltModifier))) {
+        zoomPressAt(pos, mods, bool(mods & Qt::AltModifier)); // Ctrl + Espace, Alt + Espace, ou Ctrl et Alt avec la Main : outil Zoom momentané
         return;
     }
     if (button == Qt::MiddleButton || (button == Qt::LeftButton && (spaceDown_ || tools_->tool == Tool::Hand))) {
@@ -8049,6 +8051,8 @@ bool CanvasWidget::event(QEvent* e)
     }
     if (e->type() == QEvent::FocusOut) {
         session_->endNudges();
+        // La barre d'espace tenue suit le clavier : l'autre document s'il le reçoit, sinon elle ne vaut plus
+        if (spaceDown_) holdSpace(qobject_cast<CanvasWidget*>(QApplication::focusWidget()));
         if (hintMods_) {
             hintMods_ = {};
             // La perte du focus peut survenir pendant la destruction de la fenêtre.
@@ -8961,9 +8965,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     if (e->key() == Qt::Key_Space && !e->isAutoRepeat()) {
-        spaceDown_ = true;
-        updateCursorShape();
-        update();
+        holdSpace(this);
         return;
     }
     if (isPerspectiveWarping() && drag_ == Drag::None) {
@@ -9174,7 +9176,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         return;
     }
     if (drag_ == Drag::ColorHud && e->key() == Qt::Key_Space && !e->isAutoRepeat()) { // dégelé : la couleur sous le pointeur
-        spaceDown_ = false;
+        holdSpace(nullptr);
         pickHud(hudPos_);
         return;
     }
@@ -9198,9 +9200,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         return;
     }
     if (e->key() == Qt::Key_Space && !e->isAutoRepeat()) {
-        spaceDown_ = false;
-        updateCursorShape();
-        update();
+        holdSpace(nullptr);
         return;
     }
     if ((drag_ == Drag::Marquee || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
@@ -9208,6 +9208,20 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         return;
     }
     QWidget::keyReleaseEvent(e);
+}
+
+// La vue qui tient la barre d'espace : une seule à la fois, celle dont l'appui déplace ou agrandit le document
+void CanvasWidget::holdSpace(CanvasWidget* view)
+{
+    static QPointer<CanvasWidget> holder;
+    if (holder == view) return;
+    const QPointer<CanvasWidget> before = std::exchange(holder, view);
+    for (CanvasWidget* c : {before.data(), view})
+        if (c) {
+            c->spaceDown_ = c == view;
+            c->updateCursorShape();
+            c->update();
+        }
 }
 
 void CanvasWidget::enterEvent(QEnterEvent* e)

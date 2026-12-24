@@ -810,6 +810,18 @@ CanvasWidget::SmartMeasure CanvasWidget::smartMeasure() const
     return m;
 }
 
+// Un repère commenté : avec la carte graphique, le trait est centré sur le bord, à demi sur les pixels de chaque côté
+// (PhotoCraft #25436) ; l'affichage logiciel garde un trait plein sur le pixel du bord
+void CanvasWidget::drawSmartGuide(QPainter& p, QPointF a, QPointF b, QColor color, bool centred)
+{
+    a = QPointF(std::round(a.x()), std::round(a.y()));
+    b = QPointF(std::round(b.x()), std::round(b.y()));
+    if (centred) color.setAlphaF(color.alphaF() / 2);
+    p.setPen(QPen(color, 1));
+    p.drawLine(a + QPointF(0.5, 0.5), b + QPointF(0.5, 0.5));
+    if (centred) p.drawLine(a + (a.x() == b.x() ? QPointF(-0.5, 0.5) : QPointF(0.5, -0.5)), b + (a.x() == b.x() ? QPointF(-0.5, 0.5) : QPointF(0.5, -0.5)));
+}
+
 void CanvasWidget::paintSmartGuides(QPainter& p)
 {
     const SmartMeasure measured = smartMeasure();
@@ -821,11 +833,8 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
     p.setPen(QPen(extras_.prefs.smartGuideColor, 2));
     p.setBrush(Qt::NoBrush);
     for (const QRectF& r : alignedBoards_) p.drawRect(QRectF(fromDoc(r.topLeft()), fromDoc(r.bottomRight())));
+    for (const QLineF& l : smartGuides_) drawSmartGuide(p, fromDoc(l.p1()), fromDoc(l.p2()), extras_.prefs.smartGuideColor, usesGpu());
     p.setPen(QPen(extras_.prefs.smartGuideColor, 1));
-    for (const QLineF& l : smartGuides_) {
-        const QPointF a = fromDoc(l.p1()), b = fromDoc(l.p2());
-        p.drawLine(QPointF(std::round(a.x()) + 0.5, std::round(a.y()) + 0.5), QPointF(std::round(b.x()) + 0.5, std::round(b.y()) + 0.5));
-    }
     if (!measured.dots.empty()) {
         QPen dotted(extras_.prefs.smartGuideColor, 1);
         dotted.setCapStyle(Qt::FlatCap);
