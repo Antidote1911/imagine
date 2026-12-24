@@ -1029,12 +1029,13 @@ float grainOctave(int x, int y, float invCell, uint32_t seed)
 GrainNoise::GrainNoise(const Adjustment& a, const Rect& canvas)
 {
     const auto percent = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 100.f) / 100.f : 0.f; };
-    const float scale = percent(a.grainSize) * static_cast<float>(std::min(canvas.w, canvas.h)), growth = scale / 1900.f;
+    const float scale = percent(a.grainSize) * static_cast<float>(std::min(canvas.w, canvas.h)) * static_cast<float>(1 << a.reduced), growth = scale / 1900.f;
     amount_ = percent(a.grainAmount) * 0.557f / (1.f + std::max(scale - 300.f, 0.f) / 600.f);
     invCell_ = 1.f / (1.f + growth);
     invFineCell_ = 1.f / (1.f + growth / 2.3f);
     roughness_ = percent(a.grainRoughness);
     seed_ = static_cast<uint32_t>(a.grainSeed);
+    reduced_ = a.reduced;
 }
 
 void GrainNoise::rgba(float* px, int n, int x, int y, bool hdr) const
@@ -1046,8 +1047,19 @@ void GrainNoise::rgba(float* px, int n, int x, int y, bool hdr) const
         if (px[3] <= 0.f || c == Rgb{0, 0, 0} || c == Rgb{1, 1, 1}) continue;
         const Rgb enc = hdr ? each(c, [&](float v) { return power(v, 1.f / 2.2f); }) : c;
         const float l = lum(enc), tone = clamp01(21.f * std::min(std::abs(l), std::abs(1.f - l)));
-        const float coarse = grainOctave(x + i, y, invCell_, seed_) * 2.f, fine = grainOctave(x + i, y, invFineCell_, seed_ + 7u);
-        const float delta = (coarse + (fine - coarse) * roughness_) * amount_ * tone;
+        const auto noise = [this](int u, int v) {
+            const float coarse = grainOctave(u, v, invCell_, seed_) * 2.f, fine = grainOctave(u, v, invFineCell_, seed_ + 7u);
+            return coarse + (fine - coarse) * roughness_;
+        };
+        float grain = 0;
+        if (reduced_ == 0) grain = noise(x + i, y);
+        else {
+            const int side = 1 << reduced_;
+            for (int v = 0; v < side; ++v)
+                for (int u = 0; u < side; ++u) grain += noise((x + i) * side + u, y * side + v);
+            grain /= static_cast<float>(side * side);
+        }
+        const float delta = grain * amount_ * tone;
         for (int k = 0; k < 3; ++k) px[k] = hdr ? power(enc[k] + delta, 2.2f) : clamp01(enc[k] + delta);
     }
 }

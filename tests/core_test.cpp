@@ -14167,6 +14167,11 @@ static void testEffectMapsUpdate()
     std::fill(values.begin(), values.end(), 1.f);
     const auto partial = updateEffectMaps(maps, area, {100, 80, 800, 420}, {spot}, {values});
     CHECK(partial && partial != maps);
+    // Le premier bord lissé change la mesure de tous les bords : un Contour se refait quand même par morceaux
+    st.items = {defaultEffect(FxKind::Stroke)};
+    const auto stroke = computeEffectMaps(st, {}, shape, area, {100, 100, 800, 400}, {});
+    std::fill(values.begin(), values.end(), 0.5f);
+    CHECK(updateEffectMaps(stroke, area, {100, 80, 800, 420}, {spot}, {values}));
     CHECK(!updateEffectMaps(maps, area, {100, 100, 800, 400}, {area}, {std::vector<float>(shape.size(), 0.5f)}));
 }
 
@@ -32695,7 +32700,6 @@ void testReducedPile()
     const int high = doc.addLayer("Dessus");
     doc.layer(high).pixels.fillRect({80, 80, 120, 80}, {200, 10, 40, 255});
     doc.layer(high).blend = BlendMode::Multiply;
-    CHECK(reducesForPreview(doc));
     const Document half = reducedForPreview(doc, 1);
     CHECK(half.width() == 161 && half.height() == 123 && half.layerCount() == doc.layerCount());
     for (int i = 0; i < half.layerCount(); ++i) CHECK(half.layer(i).uid != doc.layer(i).uid);
@@ -32708,13 +32712,64 @@ void testReducedPile()
         for (int x = 0; x < 160; ++x)
             for (int c = 0; c < 3; ++c) sum += std::abs(int(full[size_t((2 * y * W + 2 * x) * 4 + c)]) - int(small[size_t((y * 161 + x) * 4 + c)]));
     CHECK(sum / (160 * 123 * 3) < 3);
-    Adjustment grain;
-    grain.kind = Adjustment::Kind::Grain;
-    const int top = doc.addLayer("Grain");
-    doc.layer(top).adjustment = std::make_shared<const Adjustment>(grain);
-    CHECK(!reducesForPreview(doc));
-    doc.layer(top).visible = false;
-    CHECK(reducesForPreview(doc));
+
+    // Clarté, Correction du voile, Grain et Lumière gardent leur aspect : l'image réduite est celle, moyennée, du calcul entier
+    struct Look {
+        const char* name;
+        std::function<void(Adjustment&)> set;
+        double most[3]; // écart moyen permis (niveaux) à la moitié, au quart, au huitième
+    };
+    const Look looks[] = {
+        {"clarté 70", [](Adjustment& a) { a.kind = Adjustment::Kind::ClarityDehaze, a.clarity = 70; }, {1.5, 2, 2.5}},
+        {"clarté -70", [](Adjustment& a) { a.kind = Adjustment::Kind::ClarityDehaze, a.clarity = -70; }, {1.5, 2, 2.5}},
+        {"voile 60", [](Adjustment& a) { a.kind = Adjustment::Kind::ClarityDehaze, a.dehaze = 60; }, {1.5, 2, 2.5}},
+        {"grain fin", [](Adjustment& a) { a.kind = Adjustment::Kind::Grain, a.grainAmount = 60, a.grainSize = 10; }, {1, 1, 1}},
+        {"grain large", [](Adjustment& a) { a.kind = Adjustment::Kind::Grain, a.grainAmount = 60, a.grainSize = 90; }, {1, 1, 1}},
+        {"lumière", [](Adjustment& a) { a.kind = Adjustment::Kind::Light, a.exposure = 0.5f, a.shadows = 40, a.highlights = -40; }, {1.5, 2, 2.5}}};
+    constexpr int PW = 1280, PH = 960;
+    std::vector<uint8_t> photo(size_t(PW) * PH * 4);
+    for (int y = 0; y < PH; ++y)
+        for (int x = 0; x < PW; ++x) {
+            uint8_t* p = &photo[(size_t(y) * PW + size_t(x)) * 4];
+            const double v = 118 + 55 * std::sin(x / 97.0) * std::cos(y / 83.0) + 25 * std::sin(x / 11.0 + y / 17.0) + (std::hypot(x - 800, y - 400) < 210 ? 35 : 0);
+            p[0] = uint8_t(v), p[1] = uint8_t(v * 0.85 + 10), p[2] = uint8_t(v * 0.7 + 30), p[3] = 255;
+        }
+    for (const Look& look : looks) {
+        Document d(PW, PH);
+        d.layer(d.addLayer("Photo")).pixels.writeRect({0, 0, PW, PH}, photo.data(), PW * 4);
+        Adjustment a;
+        look.set(a);
+        CHECK(a.spatial());
+        const std::vector<uint8_t> saved = encodeAdjustment(a);
+        const int top = d.addLayer("Réglage");
+        d.layer(top).adjustment = std::make_shared<const Adjustment>(a);
+        std::vector<uint8_t> whole(photo.size());
+        d.composite({0, 0, PW, PH}, whole.data(), PW * 4);
+        for (int level = 1; level <= 3; ++level) {
+            const Document less = reducedForPreview(d, level);
+            CHECK(encodeAdjustment(*less.layer(top).adjustment) == saved); // l'échelle ne s'enregistre pas
+            const int side = 1 << level, w = PW / side, h = PH / side;
+            std::vector<uint8_t> got(size_t(w) * size_t(h) * 4);
+            less.composite({0, 0, w, h}, got.data(), w * 4);
+            double away = 0, effect = 0;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    double after = 0, before = 0;
+                    for (int v = 0; v < side; ++v)
+                        for (int u = 0; u < side; ++u) {
+                            const size_t at = (size_t(y * side + v) * PW + size_t(x * side + u)) * 4;
+                            after += whole[at], before += photo[at];
+                        }
+                    after /= side * side, before /= side * side;
+                    away += std::abs(after - got[(size_t(y) * size_t(w) + size_t(x)) * 4]);
+                    effect += std::abs(after - before);
+                }
+            away /= double(w) * h, effect /= double(w) * h;
+            const bool near = away <= look.most[level - 1];
+            if (!near) std::printf("%s, réduit %d fois : écart %.2f, effet %.2f\n", look.name, level, away, effect);
+            CHECK(near);
+        }
+    }
 }
 
 // Les moyennes de la galerie glissent par bandes de lignes : Tampon refait ici carré par carré, sans rien réutiliser d'un pixel

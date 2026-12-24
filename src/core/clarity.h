@@ -27,8 +27,9 @@
 
 namespace img {
 
-// Portée de la Clarté autour d'un pixel, en pixels : 0 quand elle est à zéro
-int clarityReach(float clarity);
+// Portée de la Clarté autour d'un pixel, en pixels : 0 quand elle est à zéro. reduced : l'image est réduite de moitié autant de
+// fois (aperçu), les voisinages aussi
+int clarityReach(float clarity, int reduced = 0);
 // La Correction du voile lit-elle toute l'image ? (sa couleur du voile en est la plus claire)
 bool dehazeReadsImage(float dehaze);
 
@@ -40,6 +41,6 @@ std::array<float, 3> hazeColor(const std::array<float, 4>* px, size_t count, boo
 // document 32 bits, rien n'est écrêté à 1 (mais rien ne descend sous 0). linear : valeurs en lumière linéaire.
 // haze : la couleur du voile à utiliser (lumière linéaire) ; sans elle, celle du tampon.
 void clarityDehaze(std::array<float, 4>* px, int w, int h, float clarity, float dehaze, bool hdr, bool linear,
-                   const std::array<float, 3>* haze = nullptr);
+                   const std::array<float, 3>* haze = nullptr, int reduced = 0);
 
 } // namespace img

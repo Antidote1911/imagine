@@ -130,6 +130,8 @@ struct Adjustment {
     int grainSeed = 0;
     float highlights = 0, shadows = 0, whites = 0, blacks = 0;
     float temperature = 0, tint = 0;
+    // Aperçu sur une image réduite de moitié autant de fois : les longueurs de la Clarté et du Grain suivent. Jamais enregistré
+    int reduced = 0;
     // Niveaux, Courbes et Mélangeur. Les trois premières composantes sont RVB, CMJ ou Lab.
     enum class ToneSpace { Rgb, Cmyk, Lab };
     ToneSpace toneSpace = ToneSpace::Rgb;

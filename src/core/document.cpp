@@ -1867,7 +1867,7 @@ int Document::filterMargin(int below, bool whole) const
             // Les Clartés empilées lisent chacune ce que rend celle du dessous : leurs portées s'ajoutent, à 512 px au plus
             // (PhotoCraft spatial_margin). Au-delà, plus de quatre Clartés, les tuiles peuvent laisser des coutures.
             const int before = clarity;
-            clarity += l.adjustment->kind == Adjustment::Kind::ClarityDehaze ? clarityReach(l.adjustment->clarity) : 0;
+            clarity += l.adjustment->kind == Adjustment::Kind::ClarityDehaze ? clarityReach(l.adjustment->clarity, l.adjustment->reduced) : 0;
             if (!whole) clarity = std::min(clarity, kMaxClarityMargin);
             margin = std::min(std::max(w_, h_), std::max(0, margin) + clarity - before);
         }

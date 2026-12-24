@@ -83,11 +83,28 @@ inline int64_t meanOf(int64_t sum, int64_t n)
     return q;
 }
 
-// Moyenne sur la fenêtre de 2R + 1 valeurs de chaque ligne, les bouts de la ligne répétés au-delà. Le rayon est connu à
-// la compilation : la division de meanOf y devient une multiplication
-template <int R> void boxRows(const int64_t* src, int64_t* out, int w, int h)
+// Le rayon d'une moyenne de boîte. Celui de la pleine taille est connu à la compilation (Fixed) : la division de meanOf devient
+// une multiplication
+template <int R> struct Fixed {
+    static constexpr int radius = R;
+};
+struct Varying { // image réduite
+    int radius;
+};
+
+// Le rayon qui garde, dans l'image réduite, la largeur de deux passes de boîte : leur variance va comme R (R + 1)
+int reducedBox(int radius, int reduced)
 {
-    constexpr int64_t n = 2 * R + 1;
+    const double k = static_cast<double>(radius) * (radius + 1) / std::pow(4.0, reduced);
+    return static_cast<int>(std::lround((std::sqrt(1 + 4 * k) - 1) / 2));
+}
+int reducedWide(int reduced) { return std::max(1, kWideRadius >> std::min(reduced, 30)); }
+
+// Moyenne sur la fenêtre de 2R + 1 valeurs de chaque ligne, les bouts de la ligne répétés au-delà
+template <class Box> void boxRows(const int64_t* src, int64_t* out, int w, int h, Box box)
+{
+    const int R = box.radius;
+    const int64_t n = 2 * R + 1;
     for (int y = 0; y < h; ++y) {
         const int64_t* row = src + static_cast<size_t>(y) * static_cast<size_t>(w);
         int64_t* dst = out + static_cast<size_t>(y) * static_cast<size_t>(w);
@@ -102,9 +119,10 @@ template <int R> void boxRows(const int64_t* src, int64_t* out, int w, int h)
 }
 
 // Moyenne sur la fenêtre de 2R + 1 valeurs de chaque colonne, les lignes du haut et du bas répétées
-template <int R> void boxCols(const int64_t* src, int64_t* out, int w, int h)
+template <class Box> void boxCols(const int64_t* src, int64_t* out, int w, int h, Box box)
 {
-    constexpr int64_t n = 2 * R + 1;
+    const int R = box.radius;
+    const int64_t n = 2 * R + 1;
     const auto row = [&](int y) { return src + static_cast<size_t>(std::clamp(y, 0, h - 1)) * static_cast<size_t>(w); };
     std::vector<int64_t> sum(static_cast<size_t>(w), 0);
     for (int y = -R; y <= R; ++y) {
@@ -121,17 +139,17 @@ template <int R> void boxCols(const int64_t* src, int64_t* out, int w, int h)
 
 // Deux passes d'une moyenne de boîte de (2R + 1)² (une tente de rayon 2R), exactes en nombres entiers ; sur place,
 // spare sert d'intermédiaire
-template <int R> void tent(std::vector<int64_t>& values, std::vector<int64_t>& spare, int w, int h)
+template <class Box> void tent(std::vector<int64_t>& values, std::vector<int64_t>& spare, int w, int h, Box box)
 {
     for (int pass = 0; pass < 2; ++pass) {
-        boxRows<R>(values.data(), spare.data(), w, h);
-        boxCols<R>(spare.data(), values.data(), w, h);
+        boxRows(values.data(), spare.data(), w, h, box);
+        boxCols(spare.data(), values.data(), w, h, box);
     }
 }
 
 // Moyenne en tente de values pondérée par la couverture (l'alpha de chaque pixel) ; la valeur même du pixel là où
 // rien n'est couvert alentour
-template <int R> std::vector<float> weightedMean(const Px* px, const std::vector<float>& values, int w, int h)
+template <class Box> std::vector<float> weightedMean(const Px* px, const std::vector<float>& values, int w, int h, Box box)
 {
     std::vector<int64_t> weighted(values.size()), spare(values.size());
     bool opaque = true;
@@ -140,7 +158,7 @@ template <int R> std::vector<float> weightedMean(const Px* px, const std::vector
         opaque &= c >= 1.f;
         weighted[i] = fixed(c * values[i]);
     }
-    tent<R>(weighted, spare, w, h);
+    tent(weighted, spare, w, h, box);
     std::vector<float> out(values.size());
     if (opaque) {
         // Tout est couvert : la tente des poids vaut exactement 1 partout, sans la calculer
@@ -149,7 +167,7 @@ template <int R> std::vector<float> weightedMean(const Px* px, const std::vector
     }
     std::vector<int64_t> weights(values.size());
     for (size_t i = 0; i < values.size(); ++i) weights[i] = fixed(coverage(px[i]));
-    tent<R>(weights, spare, w, h);
+    tent(weights, spare, w, h, box);
     for (size_t i = 0; i < out.size(); ++i)
         out[i] = weights[i] > 0 ? static_cast<float>(static_cast<double>(weighted[i]) / static_cast<double>(weights[i])) : values[i];
     return out;
@@ -215,14 +233,14 @@ void runningMedian(const uint16_t* line, int n, int r, uint16_t* out)
 
 // La classe typique autour de chaque pixel : la médiane le long de sa ligne sur kWideRadius, puis la médiane de
 // celles-ci le long de sa colonne
-std::vector<uint16_t> typicalBins(const std::vector<uint16_t>& bins, int w, int h)
+std::vector<uint16_t> typicalBins(const std::vector<uint16_t>& bins, int w, int h, int radius)
 {
     std::vector<uint16_t> rows(bins.size(), kNoBin);
-    for (int y = 0; y < h; ++y) runningMedian(bins.data() + static_cast<size_t>(y) * static_cast<size_t>(w), w, kWideRadius, rows.data() + static_cast<size_t>(y) * static_cast<size_t>(w));
+    for (int y = 0; y < h; ++y) runningMedian(bins.data() + static_cast<size_t>(y) * static_cast<size_t>(w), w, radius, rows.data() + static_cast<size_t>(y) * static_cast<size_t>(w));
     std::vector<uint16_t> out(bins.size(), kNoBin), column(static_cast<size_t>(h)), medians(static_cast<size_t>(h));
     for (int x = 0; x < w; ++x) {
         for (int y = 0; y < h; ++y) column[static_cast<size_t>(y)] = rows[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
-        runningMedian(column.data(), h, kWideRadius, medians.data());
+        runningMedian(column.data(), h, radius, medians.data());
         for (int y = 0; y < h; ++y) out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = medians[static_cast<size_t>(y)];
     }
     return out;
@@ -301,16 +319,17 @@ float detail(float diff)
 }
 
 // Clarté, force de -1 à 1
-void localContrast(Px* px, int w, int h, float force, bool hdr)
+void localContrast(Px* px, int w, int h, float force, bool hdr, int reduced)
 {
     const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
     std::vector<float> lumas(count);
     for (size_t i = 0; i < count; ++i) lumas[i] = luma(px[i]);
-    const std::vector<float> near = weightedMean<kDetailRadius>(px, lumas, w, h);
-    const std::vector<float> mid = force < 0.f ? weightedMean<kMidRadius>(px, lumas, w, h) : std::vector<float>{};
+    const auto around = [&](auto box) { return reduced ? weightedMean(px, lumas, w, h, Varying{reducedBox(box.radius, reduced)}) : weightedMean(px, lumas, w, h, box); };
+    const std::vector<float> near = around(Fixed<kDetailRadius>());
+    const std::vector<float> mid = force < 0.f ? around(Fixed<kMidRadius>()) : std::vector<float>{};
     std::vector<uint16_t> bins(count);
     for (size_t i = 0; i < count; ++i) bins[i] = coverage(px[i]) > 0.f ? bin(lumas[i]) : kNoBin;
-    const std::vector<uint16_t> typical = typicalBins(bins, w, h);
+    const std::vector<uint16_t> typical = typicalBins(bins, w, h, reducedWide(reduced));
     for (size_t i = 0; i < count; ++i) {
         Px& p = px[i];
         if (coverage(p) <= 0.f) continue;
@@ -330,7 +349,12 @@ void localContrast(Px* px, int w, int h, float force, bool hdr)
 
 } // namespace
 
-int clarityReach(float clarity) { return amount(clarity) != 0.f ? std::max({2 * kDetailRadius, 2 * kMidRadius, kWideRadius}) : 0; }
+int clarityReach(float clarity, int reduced)
+{
+    if (amount(clarity) == 0.f) return 0;
+    if (reduced) return std::max({2 * reducedBox(kDetailRadius, reduced), 2 * reducedBox(kMidRadius, reduced), reducedWide(reduced)});
+    return std::max({2 * kDetailRadius, 2 * kMidRadius, kWideRadius});
+}
 
 bool dehazeReadsImage(float dehaze) { return amount(dehaze) != 0.f; }
 
@@ -344,13 +368,13 @@ std::array<float, 3> hazeColor(const std::array<float, 4>* px, size_t count, boo
     return haze;
 }
 
-void clarityDehaze(std::array<float, 4>* px, int w, int h, float clarity, float dehaze, bool hdr, bool linear, const std::array<float, 3>* haze)
+void clarityDehaze(std::array<float, 4>* px, int w, int h, float clarity, float dehaze, bool hdr, bool linear, const std::array<float, 3>* haze, int reduced)
 {
     const float c = amount(clarity), d = amount(dehaze);
     if ((c == 0.f && d == 0.f) || w <= 0 || h <= 0) return;
     const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
     if (d != 0.f) dehazeAgainst(px, count, haze ? *haze : hazeColor(px, count, linear), d, hdr, linear);
-    if (c != 0.f) localContrast(px, w, h, c, hdr);
+    if (c != 0.f) localContrast(px, w, h, c, hdr, reduced);
 }
 
 } // namespace img

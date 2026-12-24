@@ -238,7 +238,7 @@ struct FilterLayerEdit {
             if (canvas && canvas->session() == session && canvas->composesPlainly()) {
                 if (!std::exchange(targeted, true)) {
                     LiveTarget t = target(canvas);
-                    if (!t.partial && img::reducesForPreview(trial)) {
+                    if (!t.partial) {
                         copies = std::make_shared<Copies>();
                         t.partial = true;
                         t.mask = {};

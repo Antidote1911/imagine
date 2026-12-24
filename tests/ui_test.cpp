@@ -51943,7 +51943,9 @@ private slots:
         row("calque de filtre sous un autre cmjn", "cmyk", "above", layer, 0, 14);
         row("calque de filtre dans un groupe", "", "group", layer, 0, 14);
         row("calque de filtre fondu", "", "faded", layer, 0, 14);
-        row("calque de filtre sous un grain", "", "above grain", layer, 0, 14, false);
+        row("calque de filtre sous un grain", "", "above grain", layer, 0, 14);
+        row("calque de filtre sous une clarté", "", "above clarity", layer, 0, 14);
+        row("calque de filtre sous une lumière 16 bits", "bits16", "above light", layer, 0, 14);
         row("filtre dynamique suivi d'un autre", "", "smart middle", gaussian, 0, 14);
         row("filtre dynamique suivi d'un autre, masque", "", "smart middle selection", gaussian, 0, 14);
         row("filtre dynamique suivi d'un autre 16 bits", "bits16", "smart middle", gaussian, 0, 14);
@@ -52017,14 +52019,15 @@ private slots:
         const bool smart = before.contains(QStringLiteral("smart"));
         if (smart) w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
         if (before.contains(QStringLiteral("filtered"))) QVERIFY(modal(QStringLiteral("filter.blur.boxBlur"), [](QDialog* dlg) { dlg->accept(); }));
-        if (before.contains(QStringLiteral("grain"))) {
+        if (before.contains(QStringLiteral("grain")) || before.contains(QStringLiteral("clarity")) || before.contains(QStringLiteral("light"))) {
             const int under = s->doc().active();
             s->editLayers(
-                [](img::Document& d) {
-                    img::Adjustment grain;
-                    grain.kind = img::Adjustment::Kind::Grain;
-                    grain.grainAmount = 30;
-                    d.layer(d.addLayer("Grain")).adjustment = std::make_shared<const img::Adjustment>(grain);
+                [&](img::Document& d) {
+                    using Kind = img::Adjustment::Kind;
+                    img::Adjustment a;
+                    a.kind = before.contains(QStringLiteral("grain")) ? Kind::Grain : before.contains(QStringLiteral("clarity")) ? Kind::ClarityDehaze : Kind::Light;
+                    a.grainAmount = 30, a.clarity = 40, a.shadows = 30;
+                    d.layer(d.addLayer("Réglage")).adjustment = std::make_shared<const img::Adjustment>(a);
                     return true;
                 },
                 QStringLiteral("Test"));

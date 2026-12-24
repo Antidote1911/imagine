@@ -37,10 +37,9 @@ void resizeCanvas(Document& doc, Rect r);
 // styles », les tailles et distances des effets suivent aussi.
 void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles = true);
 
-// Le document réduit level fois de moitié, pour l'aperçu d'un réglage de sa pile : filtres, styles et masques suivent, textes et
-// objets dynamiques n'y sont que leurs pixels
+// Le document réduit level fois de moitié, pour l'aperçu d'un réglage de sa pile : filtres, styles, masques, Clarté et Grain
+// suivent, textes et objets dynamiques n'y sont que leurs pixels
 Document reducedForPreview(const Document& doc, int level);
-bool reducesForPreview(const Document& doc); // faux si un réglage visible change d'aspect avec la taille (Clarté, Grain, Lumière)
 
 // Aperçu de Taille de l’image dans les coordonnées d’arrivée. La copie partage les tuiles
 // originales. Comme Document::composite, écrit du RVBA prémultiplié, avec un pas en octets.

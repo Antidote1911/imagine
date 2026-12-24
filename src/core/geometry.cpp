@@ -849,13 +849,6 @@ void resizeDocument(Document& doc, int width, int height, Resample method, bool 
     resizeLayers(doc, width, height, method, scaleStyles, {}, nullptr);
 }
 
-bool reducesForPreview(const Document& doc)
-{
-    for (int i = 0; i < doc.layerCount(); ++i)
-        if (const auto& a = doc.layer(i).adjustment; a && a->spatial() && doc.shown(i)) return false;
-    return true;
-}
-
 Document reducedForPreview(const Document& doc, int level)
 {
     std::vector<Layer> layers = doc.layers();
@@ -868,6 +861,11 @@ Document reducedForPreview(const Document& doc, int level)
         l.psd.reset();
         if (!l.visible) l.pixels.clear();
         if (l.filterLayer) l.filterLayer = std::make_shared<const FilterLayer>(l.filterLayer->reduced(1.0 / (1 << level)));
+        if (l.adjustment && l.adjustment->spatial()) {
+            Adjustment a = *l.adjustment;
+            a.reduced += level;
+            l.adjustment = std::make_shared<const Adjustment>(std::move(a));
+        }
     }
     Document out = doc;
     out.channels.clear();

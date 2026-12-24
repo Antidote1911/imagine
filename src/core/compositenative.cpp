@@ -694,7 +694,7 @@ private:
                     return;
                 }
                 if (dehazeReadsImage(a.dehaze)) haze = hazeFor(l, b);
-                clarityDehaze(b.px.data(), b.rect.w, b.rect.h, a.clarity, a.dehaze, c_.format.sample == SampleType::F32, linearLight(c_.format), haze ? &*haze : nullptr);
+                clarityDehaze(b.px.data(), b.rect.w, b.rect.h, a.clarity, a.dehaze, c_.format.sample == SampleType::F32, linearLight(c_.format), haze ? &*haze : nullptr, a.reduced);
                 return;
             }
             if (a.kind == Adjustment::Kind::Grain) {

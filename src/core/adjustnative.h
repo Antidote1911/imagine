@@ -51,6 +51,7 @@ public:
 private:
     float amount_, invCell_, invFineCell_, roughness_;
     uint32_t seed_;
+    int reduced_; // aperçu : chaque pixel de l'image réduite prend la moyenne du bruit de ceux qu'il remplace
 };
 
 // Remplacement de couleur : le déplacement en teinte (degrés), saturation et luminosité (±100), dosé par k
