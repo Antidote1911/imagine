@@ -254,6 +254,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     // Un accès direct à la galerie prend le nom de l'effet finalement
     // validé. La boîte peut remplacer l'effet de départ ou en empiler plusieurs.
     const bool direct = initialGalleryFilter_ >= 0 && id == QLatin1String("filter.filterGallery");
+    if (replace >= 0) s->setLaterFilters(laterFilters(s, s->doc().active(), replace));
     s->beginSmartFilter(id, replace, direct ? QString() : filterLabel(id));
     s->setSmartFilterValues(smartFilterExtras());
     std::vector<std::string> fields; // champs de la boîte, gardés pour Filtre › Dernier filtre
@@ -284,7 +285,36 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     updateActions();
 }
 
-Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f)
+// L'aperçu d'un filtre au milieu de la pile montre aussi ceux qui le suivent : il lui faut leur calcul sur une partie de l'image
+std::optional<std::vector<Session::PartialFilter>> MainWindow::laterFilters(Session* s, int layer, int index)
+{
+    std::vector<Session::PartialFilter> out;
+    const auto object = s->doc().layer(layer).smart;
+    if (!object) return {};
+    for (size_t i = static_cast<size_t>(index) + 1; i < object->filters.size(); ++i) {
+        const img::SmartFilter& f = object->filters[i];
+        if (!f.visible) continue;
+        // Une texture se cale sur le contenu placé, pas sur la partie calculée
+        if (f.mockup || f.displacement || f.command.starts_with("filter.render.")) return {};
+        const bool wide = f.command == "image.adjustments.equalize" || f.command == "image.adjustments.shadowsHighlights";
+        if (const auto fn = wide ? Session::Filter() : img::recordedAdjustmentFilter(f)) {
+            out.push_back({[fn](double) { return fn; }, 0, 0}); // chaque pixel seul
+            continue;
+        }
+        const QString key = cacheKey(f);
+        if (!smartPartialCache_.contains(key)) {
+            Session::PartialFilter partial;
+            rebuildSmartFilter(s, layer, f, &partial);
+            smartPartialCache_.insert(key, std::move(partial));
+        }
+        const Session::PartialFilter& partial = smartPartialCache_[key];
+        if (!partial.make) return {};
+        out.push_back(partial);
+    }
+    return out;
+}
+
+Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f, Session::PartialFilter* partial)
 {
     const QString id = fromStd(f.command);
     if (layer < 0 || layer >= s->doc().layerCount()) return {};
@@ -328,6 +358,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
         run();
     }
     Session::Filter fn = s->capturedFilter();
+    if (partial) *partial = s->capturedPartial();
     s->setCapturingFilter(false);
     if (active != layer) s->setActiveLayer(active);
     forcedSession_ = forced;

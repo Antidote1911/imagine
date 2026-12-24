@@ -32089,6 +32089,57 @@ void testReducedFilters()
     CHECK(gallery::smallestScale({gallery::makeEffect(gallery::find("grain")), gallery::makeEffect(gallery::find("stamp"))}) == 1);
 }
 
+// La copie réduite d'une pile, pour l'aperçu d'un calque de filtre : chaque filtre réduit reste valable, et l'image ressemble
+void testReducedPile()
+{
+    using namespace img;
+    using Kind = FilterLayer::Kind;
+    const std::pair<Kind, std::array<float, 3>> all[] = {
+        {Kind::Blur, {}}, {Kind::BlurMore, {}}, {Kind::GaussianBlur, {12}}, {Kind::BoxBlur, {9}}, {Kind::MotionBlur, {30, 24}}, {Kind::SurfaceBlur, {8, 20}},
+        {Kind::Sharpen, {}}, {Kind::SharpenMore, {}}, {Kind::SharpenEdges, {}}, {Kind::UnsharpMask, {120, 9, 3}}, {Kind::SmartSharpen, {150, 6, 10}},
+        {Kind::AddNoise, {20, 1, 0}}, {Kind::Despeckle, {}}, {Kind::Median, {8}}, {Kind::DustAndScratches, {6, 10}}, {Kind::Mosaic, {16}},
+        {Kind::Emboss, {135, 8, 100}}, {Kind::FindEdges, {}}, {Kind::Solarize, {}}, {Kind::HighPass, {14}}, {Kind::Minimum, {6, 0}}, {Kind::Maximum, {6, 1}}};
+    for (const auto& [kind, params] : all)
+        for (const double scale : {1.0, 0.5, 0.25, 1 / 64.0}) {
+            const FilterLayer f{.kind = kind, .params = params};
+            CHECK(f.valid());
+            const FilterLayer small = f.reduced(scale);
+            CHECK(small.valid() && small.reach() <= std::max(3, f.reach() + 1));
+            if (scale == 1.0) CHECK(small == f);
+        }
+
+    constexpr int W = 321, H = 246;
+    Document doc(W, H);
+    const int low = doc.addLayer("Motif");
+    for (int y = 0; y < H; y += 40)
+        for (int x = 0; x < W; x += 40) doc.layer(low).pixels.fillRect({x, y, 40, 40}, {uint8_t(x / 2 + 60), uint8_t(y / 2 + 90), uint8_t((x + y) % 200), 255});
+    const int filter = doc.addLayer("Flou", std::make_shared<const FilterLayer>(FilterLayer{.kind = Kind::GaussianBlur, .params = {12}}));
+    doc.layer(filter).opacity = 200;
+    const int high = doc.addLayer("Dessus");
+    doc.layer(high).pixels.fillRect({80, 80, 120, 80}, {200, 10, 40, 255});
+    doc.layer(high).blend = BlendMode::Multiply;
+    CHECK(reducesForPreview(doc));
+    const Document half = reducedForPreview(doc, 1);
+    CHECK(half.width() == 161 && half.height() == 123 && half.layerCount() == doc.layerCount());
+    for (int i = 0; i < half.layerCount(); ++i) CHECK(half.layer(i).uid != doc.layer(i).uid);
+    CHECK(half.layer(filter).filterLayer->params[0] == 6);
+    std::vector<uint8_t> full(W * H * 4), small(161 * 123 * 4);
+    doc.composite({0, 0, W, H}, full.data(), W * 4);
+    half.composite({0, 0, 161, 123}, small.data(), 161 * 4);
+    double sum = 0;
+    for (int y = 0; y < 123; ++y)
+        for (int x = 0; x < 160; ++x)
+            for (int c = 0; c < 3; ++c) sum += std::abs(int(full[size_t((2 * y * W + 2 * x) * 4 + c)]) - int(small[size_t((y * 161 + x) * 4 + c)]));
+    CHECK(sum / (160 * 123 * 3) < 3);
+    Adjustment grain;
+    grain.kind = Adjustment::Kind::Grain;
+    const int top = doc.addLayer("Grain");
+    doc.layer(top).adjustment = std::make_shared<const Adjustment>(grain);
+    CHECK(!reducesForPreview(doc));
+    doc.layer(top).visible = false;
+    CHECK(reducesForPreview(doc));
+}
+
 // Les moyennes de la galerie glissent par bandes de lignes : Tampon refait ici carré par carré, sans rien réutiliser d'un pixel
 // à l'autre, et quatre effets recalculés sur une fenêtre dont les bandes tombent ailleurs
 void testGalleryAverages()
@@ -38135,6 +38186,7 @@ int main()
     testConvertToLayersDropsTransform();
     testFilterGallery();
     testGalleryAverages();
+    testReducedPile();
     testReducedFilters();
     testPuppetWarp();
     testPuppetThinShapes();

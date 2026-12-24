@@ -134,6 +134,8 @@ public:
     // Aperçu dans la boîte, à gauche des réglages, au lieu de l'aperçu sur le document ; refresh est appelé à chaque
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
     void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
+    // OK ne ferme la boîte qu'une fois l'aperçu complet montré : ce qu'il a calculé n'est pas à refaire (avec setOwnPreview)
+    void setFinishesPreview() { finishes_ = true; }
     void setPreviewAvailable(bool available);
     // Pour un aperçu fourni : celui du filtre donné par setFilter et setLiveFilter, et l'image sans lui
     void previewNow();
@@ -231,7 +233,7 @@ private:
     std::function<LiveFilter()> liveBuild_;
     LivePreview* live_ = nullptr;
     std::function<void(bool)> ownPreview_;
-    bool pending_ = false;
+    bool pending_ = false, finishes_ = false, closing_ = false;
     int rows_ = 0;
 };
 

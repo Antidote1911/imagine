@@ -34,6 +34,10 @@ struct LiveFilter {
     // tout, ou au moins seen, les parties visibles du document ; dans le fil de calcul. Rend ce qui le montre, dans celui de
     // l'interface
     std::function<std::function<void()>(const std::vector<img::Rect>& seen)> whole = {};
+    // À la place de partial, quand ce qui est montré est plus que le résultat du filtre : prépare l'image réduite level fois de
+    // moitié, et rend ce qui en écrit une zone (RVBA prémultiplié). Dans le fil de calcul
+    using Picture = std::function<void(const img::Rect& area, uint8_t* out, std::ptrdiff_t stride)>;
+    std::function<Picture(int level)> picture = {};
 };
 
 // Ce que l'aperçu change quand ce n'est pas simplement la cible de la session
@@ -44,6 +48,9 @@ struct LiveTarget {
     img::Rect content;    // le contenu placé d'un objet dynamique (FilterArea)
     bool partial = true;  // une partie peut être calculée seule
     std::function<void(const img::Plane& made, const img::Rect& changed)> show; // dans le fil de l'interface
+    // Le filtre et ceux qui le suivent, pour une partie de l'image (vide : lui seul)
+    std::function<Session::PartialFilter(Session::PartialFilter)> through = {};
+    std::function<img::Plane()> under = {}; // ce que mask laisse voir, si ce n'est pas base
 };
 
 class LivePreview : public QObject {
@@ -66,8 +73,11 @@ public:
 
     // Le résultat complet des derniers réglages est montré
     bool settled() const { return !wanted_ && !current_ && !rest_.isActive(); }
+    // OK attend le résultat complet : il est calculé sans pause ni aperçu partiel de plus, puis idle() est émis
+    void hurry();
 
 signals:
+    void idle(); // plus rien à calculer
     void shown(bool complete, double ms); // une image de plus : partielle, ou complète
 
 private:
@@ -76,6 +86,7 @@ private:
         int level = 0;
         int overlap = -1;
         Session::Filter filter;
+        LiveFilter::Picture picture; // s'il y en a une, elle remplace le filtre
         double ms = 0; // par mégapixel lu, mesuré
     };
     struct Job {
@@ -107,9 +118,10 @@ private:
     img::Rect contextOf(const img::Rect& area, int level, int overlap) const;
     img::Rect extent(int level) const;
     const img::Plane& base();
-    const Level& reduced(int level);
+    const Level& reduced(int level, bool under = false); // base(), ou ce que le masque laisse voir
     void compute(Job& job);
     void computeRegion(Region& region, img::TileBuffer& out);
+    void put(const img::Rect& area, int level, const std::vector<uint8_t>& px, img::TileBuffer& out) const; // l'image réduite, dans le calque
 
     QPointer<Session> session_;
     QPointer<CanvasWidget> canvas_;
@@ -119,11 +131,12 @@ private:
     std::mutex baseMutex_;
     std::optional<img::Plane> base_; // la cible sans l'aperçu
     img::Rect bounds_;
-    std::vector<Level> levels_;
+    std::vector<Level> levels_, underLevels_;
+    std::optional<img::Plane> under_; // LiveTarget::under
 
     LiveFilter filter_;
     uint64_t revision_ = 0, lastId_ = 0;
-    bool wanted_ = false;
+    bool wanted_ = false, hurried_ = false;
     std::vector<std::unique_ptr<Job>> jobs_; // celui en cours et ceux, abandonnés, qui s'arrêtent
     Job* current_ = nullptr;
     QTimer rest_;

@@ -51759,7 +51759,18 @@ private slots:
         row("dispersion cmjn", "cmyk", "", displace, 0, 60);
         row("calque de filtre", "", "", layer, 0, 14);
         row("calque de filtre selection", "", "selection", layer, 0, 14);
-        row("calque de filtre sous un autre", "", "above", layer, 0, 14, false);
+        row("calque de filtre sous un autre", "", "above", layer, 0, 14);
+        row("calque de filtre sous un autre, masque", "", "above selection", layer, 0, 14);
+        row("calque de filtre sous un autre 16 bits", "bits16", "above", layer, 0, 14);
+        row("calque de filtre sous un autre cmjn", "cmyk", "above", layer, 0, 14);
+        row("calque de filtre dans un groupe", "", "group", layer, 0, 14);
+        row("calque de filtre fondu", "", "faded", layer, 0, 14);
+        row("calque de filtre sous un grain", "", "above grain", layer, 0, 14, false);
+        row("filtre dynamique suivi d'un autre", "", "smart middle", gaussian, 0, 14);
+        row("filtre dynamique suivi d'un autre, masque", "", "smart middle selection", gaussian, 0, 14);
+        row("filtre dynamique suivi d'un autre 16 bits", "bits16", "smart middle", gaussian, 0, 14);
+        row("filtre dynamique suivi de nuages", "", "smart middle clouds", gaussian, 0, 14, false);
+        row("filtre dynamique fondu", "", "smart faded", gaussian, 0, 14);
         row("calque de filtre 16 bits", "bits16", "", layer, 0, 14);
         row("calque de filtre cmjn", "cmyk", "selection", layer, 0, 14);
         row("calque de filtre 32 bits", "bits32", "", layer, 0, 14);
@@ -51805,18 +51816,55 @@ private slots:
             QStringLiteral("Test"));
         const auto modal = [&](const QString& id, const std::function<void(QDialog*)>& in) {
             bool ran = false;
-            QTimer::singleShot(0, &w, [&] {
+            std::function<void()> look = [&] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
+                if (dlg->testAttribute(Qt::WA_DontShowOnScreen)) return QTimer::singleShot(0, &w, look); // un filtre voisin reconstruit
                 in(dlg);
                 ran = true;
-            });
-            w.command(id)->trigger();
+            };
+            if (id.startsWith(QLatin1String("edit"))) { // le calque de filtre actif, ou le premier filtre de l'objet, déjà là
+                auto* panel = w.findChild<LayersPanel*>();
+                if (id == QLatin1String("edit smart")) emit panel->editSmartFilterRequested(s->doc().active(), 0); // la boîte s'ouvre au tour suivant
+                QTimer::singleShot(0, &w, look);
+                if (id == QLatin1String("edit layer")) emit panel->editAdjustment(s->doc().active());
+                for (int i = 0; i < 1000 && !ran; ++i) QTest::qWait(1);
+                QTest::qWait(1);
+            } else {
+                QTimer::singleShot(0, &w, look);
+                w.command(id)->trigger();
+            }
             return ran;
         };
         const bool smart = before.contains(QStringLiteral("smart"));
         if (smart) w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
         if (before.contains(QStringLiteral("filtered"))) QVERIFY(modal(QStringLiteral("filter.blur.boxBlur"), [](QDialog* dlg) { dlg->accept(); }));
+        if (before.contains(QStringLiteral("grain"))) {
+            const int under = s->doc().active();
+            s->editLayers(
+                [](img::Document& d) {
+                    img::Adjustment grain;
+                    grain.kind = img::Adjustment::Kind::Grain;
+                    grain.grainAmount = 30;
+                    d.layer(d.addLayer("Grain")).adjustment = std::make_shared<const img::Adjustment>(grain);
+                    return true;
+                },
+                QStringLiteral("Test"));
+            s->setActiveLayer(under);
+        }
+        if (before.contains(QStringLiteral("group"))) {
+            const int in = s->doc().active();
+            const uint64_t uid = s->doc().layer(in).uid;
+            s->editLayers(
+                [in](img::Document& d) {
+                    const int g = d.groupLayers(in, in, "Groupe");
+                    d.layer(g).opacity = 200;
+                    return true;
+                },
+                QStringLiteral("Test"));
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).uid == uid) s->setActiveLayer(i);
+        }
         if (before.contains(QStringLiteral("above"))) {
             const int under = s->doc().active();
             s->editLayers(
@@ -51829,6 +51877,32 @@ private slots:
             s->setActiveLayer(under);
         }
         if (before.contains(QStringLiteral("selection"))) s->combineSelection(img::Mask::rect(W, H, {251, 233, 1400, 1001}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+
+        // Un filtre déjà là, à modifier : suivi d'un autre dans l'objet, ou fondu
+        QString opens = command;
+        if (before.contains(QStringLiteral("middle")) || before.contains(QStringLiteral("faded"))) {
+            opens = smart ? QStringLiteral("edit smart") : QStringLiteral("edit layer");
+            QVERIFY(modal(command, [](QDialog* dlg) { dlg->accept(); }));
+            if (before.contains(QStringLiteral("clouds"))) w.command(QStringLiteral("filter.render.clouds"))->trigger();
+            else if (before.contains(QStringLiteral("middle"))) QVERIFY(modal(QStringLiteral("filter.distort.ripple"), [](QDialog* dlg) { dlg->accept(); }));
+            const int at = s->doc().active();
+            if (smart) {
+                QCOMPARE(s->doc().layer(at).smart->filters.size(), size_t(before.contains(QStringLiteral("middle")) ? 2 : 1));
+                s->editSmartFilters(at, QStringLiteral("Test"), [&](img::SmartObject& o) {
+                    if (before.contains(QStringLiteral("faded"))) o.filters[0].opacity = 160, o.filters[0].blend = img::BlendMode::Screen;
+                    else o.filters[1].opacity = before.contains(QStringLiteral("clouds")) ? 100 : 255;
+                });
+            } else {
+                QVERIFY(s->doc().layer(at).filterLayer);
+                s->editLayers(
+                    [at](img::Document& d) {
+                        d.layer(at).opacity = 160;
+                        d.layer(at).blend = img::BlendMode::Screen;
+                        return true;
+                    },
+                    QStringLiteral("Test"));
+            }
+        }
 
         const QImage start = s->render();
         const auto distance = [](const QImage& a, const QImage& b) {
@@ -51853,7 +51927,7 @@ private slots:
         };
         const QImage bare = view();
         QImage rest, restView;
-        QVERIFY(modal(command, [&](QDialog* dlg) {
+        QVERIFY(modal(opens, [&](QDialog* dlg) {
             const auto close = qScopeGuard([&] { dlg->accept(); });
             if (auto* source = dlg->findChild<QComboBox*>(QStringLiteral("displaceSource"))) source->setCurrentIndex(source->count() - 1);
             QList<QDoubleSpinBox*> fields;
@@ -51901,10 +51975,71 @@ private slots:
         }));
         QCOMPARE(s->render(), rest);
         QCOMPARE(view(), restView);
+        emit s->pixelsChanged(QRect(0, 0, W, H)); // la vue recompose tout : l'image gardée de l'aperçu était la bonne
+        QCOMPARE(view(), restView);
         s->undo();
         QCOMPARE(s->render(), start);
         s->redo();
         QCOMPARE(s->render(), rest);
+    }
+
+    // OK pendant un calcul, ou sans aperçu : la boîte d'un calque de filtre attend l'image complète, que la vue garde
+    void livePreviewAccept()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        constexpr int W = 2000, H = 1500;
+        auto* canvas = w.newDocument(W, H, true);
+        Session* s = canvas->session();
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Motif");
+                for (int y = 0; y < H; y += 50)
+                    for (int x = 0; x < W; x += 50) d.layer(i).pixels.fillRect({x, y, 50, 50}, {uint8_t(x / 9), uint8_t(y / 7), uint8_t(x * y % 256), 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        const auto view = [&] {
+            QImage out(W / 2, H / 2, QImage::Format_RGB32);
+            out.fill(Qt::black);
+            QPainter p(&out);
+            canvas->paintPictureAt(p, {0, 0}, 0.5, out.rect(), nullptr);
+            return out;
+        };
+        QImage wanted;
+        for (const bool shown : {true, false}) {
+            bool waited = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { dlg->accept(); waited = dlg->isVisible(); });
+                auto* live = dlg->findChild<LivePreview*>();
+                QVERIFY(live);
+                QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+                auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+                if (!shown) preview->setChecked(false);
+                QTest::qWait(20);
+                for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                    if (f->isVisible() && f->objectName() != QLatin1String("filterPaneZoom")) {
+                        f->setValue(23);
+                        break;
+                    }
+            });
+            w.command(QStringLiteral("layer.newFilterLayer.blur.gaussianBlur"))->trigger();
+            QVERIFY(waited);
+            const auto& filter = s->doc().layer(s->doc().active()).filterLayer;
+            QVERIFY(filter && filter->params[0] == 23);
+            const QImage kept = view();
+            emit s->pixelsChanged(QRect(0, 0, W, H));
+            QCOMPARE(view(), kept);
+            if (wanted.isNull()) wanted = s->render();
+            QCOMPARE(s->render(), wanted);
+            s->undo();
+            QVERIFY(s->render() != wanted);
+        }
     }
 
     // La boîte, le document ou la fenêtre se ferment pendant un calcul : il s'arrête, et rien n'est montré après

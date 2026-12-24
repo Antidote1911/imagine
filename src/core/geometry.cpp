@@ -849,6 +849,34 @@ void resizeDocument(Document& doc, int width, int height, Resample method, bool 
     resizeLayers(doc, width, height, method, scaleStyles, {}, nullptr);
 }
 
+bool reducesForPreview(const Document& doc)
+{
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (const auto& a = doc.layer(i).adjustment; a && a->spatial() && doc.shown(i)) return false;
+    return true;
+}
+
+Document reducedForPreview(const Document& doc, int level)
+{
+    std::vector<Layer> layers = doc.layers();
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        Layer& l = layers[static_cast<size_t>(i)];
+        l.uid = newLayerUid(); // les calculs gardés par calque (cadres, effets) restent ceux de la pleine taille
+        l.text.reset();
+        l.smart.reset();
+        l.video.reset();
+        l.psd.reset();
+        if (!l.visible) l.pixels.clear();
+        if (l.filterLayer) l.filterLayer = std::make_shared<const FilterLayer>(l.filterLayer->reduced(1.0 / (1 << level)));
+    }
+    Document out = doc;
+    out.channels.clear();
+    out.restore(std::move(layers), doc.activeOrNone());
+    const auto up = [level](int v) { return (v + (1 << level) - 1) >> level; };
+    resizeDocument(out, up(doc.width()), up(doc.height()), Resample::Bilinear);
+    return out;
+}
+
 bool previewImageSize(Document doc, int width, int height, Resample method, Rect area, uint8_t* out, std::ptrdiff_t stride,
                       const std::atomic_bool* cancel, bool scaleStyles)
 {

@@ -60,7 +60,7 @@ bool LivePreview::begin()
         smart_ = true;
         target = {std::move(live->input), std::move(live->mask), false, live->content, live->partial, [session](const img::Plane& made, const img::Rect&) {
                       if (session) session->showSmartLive(made);
-                  }};
+                  }, std::move(live->through), std::move(live->under)};
     } else {
         const auto plane = session_->beginLivePreview();
         if (!plane) return false;
@@ -83,9 +83,16 @@ bool LivePreview::request(LiveFilter filter)
             };
         };
     }
+    if (target_->through && filter.partial) {
+        const Session::PartialFilter all = target_->through({std::move(filter.partial), filter.smallest, filter.overlap});
+        filter.partial = all.make;
+        filter.smallest = all.smallest;
+        filter.overlap = all.overlap;
+    }
     filter_ = std::move(filter);
     ++revision_;
     wanted_ = true;
+    hurried_ = false;
     rest_.stop();
     if (current_) {
         // Un calcul partiel, court, va au bout pour que l'image suive le curseur ; un calcul complet aussi quand il tient
@@ -94,6 +101,14 @@ bool LivePreview::request(LiveFilter filter)
     }
     next();
     return true;
+}
+
+void LivePreview::hurry()
+{
+    hurried_ = true;
+    if (!rest_.isActive()) return;
+    rest_.stop();
+    next();
 }
 
 bool LivePreview::abandon()
@@ -160,7 +175,7 @@ img::Rect LivePreview::contextOf(const img::Rect& area, int level, int overlap) 
 // Les parties à calculer pendant le geste ; aucune si seul le calcul complet convient
 std::vector<LivePreview::Region> LivePreview::regions() const
 {
-    if (!filter_.partial || !target_->partial || !canvas_ || (completeMs_ > 0 && completeMs_ <= immediateMs_)) return {};
+    if (hurried_ || (!filter_.partial && !filter_.picture) || !target_->partial || !canvas_ || (completeMs_ > 0 && completeMs_ <= immediateMs_)) return {};
     img::Rect wanted = seen();
     const img::Mask& mask = target_->mask;
     if (!mask.empty()) wanted = wanted.intersected(mask.bounds());
@@ -185,13 +200,16 @@ std::vector<LivePreview::Region> LivePreview::regions() const
     while (level + 1 < levels && 1.0 / (2 << level) >= filter_.smallest / 4 && (level < shown + 2 ? cost(level) > kInteractiveMs : level < shown + 3 && cost(level) > 4 * kInteractiveMs)) ++level;
     if (level == 0 && megapixels(contextOf(wanted, 0, filter_.overlap)) > megapixels(bounds_) / 2) return {}; // autant tout calculer
     std::vector<Region> all;
-    if (!wanted.empty()) all.push_back({reducedRect(wanted, level).intersected(extent(level)), level, filter_.overlap, filter_.partial(1.0 / (1 << level))});
+    const auto add = [&](const img::Rect& area, int l) {
+        all.push_back({area, l, filter_.overlap, filter_.picture ? Session::Filter() : filter_.partial(1.0 / (1 << l)), {}});
+    };
+    if (!wanted.empty()) add(reducedRect(wanted, level).intersected(extent(level)), level);
     // L'aperçu de la boîte, plus proche : ses pixels en pleine résolution, par-dessus
     if (pane_ && pane_->isVisible() && level > 0 && filter_.overlap >= 0 && pane_->zoom() > 1.0 / (1 << level)) {
         img::Rect near = pane_->seen().intersected(bounds_);
         if (!mask.empty()) near = near.intersected(mask.bounds());
         const double read = megapixels(contextOf(near, 0, filter_.overlap));
-        if (!near.empty() && read <= kPaneMegapixels && read * msPerMegapixel_[0] <= kInteractiveMs) all.push_back({near, 0, filter_.overlap, filter_.partial(1)});
+        if (!near.empty() && read <= kPaneMegapixels && read * msPerMegapixel_[0] <= kInteractiveMs) add(near, 0);
     }
     return all;
 }
@@ -214,7 +232,7 @@ void LivePreview::start(std::unique_ptr<Job> job)
     j->id = ++lastId_;
     jobs_.push_back(std::move(job));
     const auto parts = j->complete && filter_.whole ? composed() : std::vector<img::Rect>();
-    j->thread = std::thread([this, j, parts, full = j->complete ? filter_.full : Session::Filter(), whole = j->complete ? filter_.whole : decltype(filter_.whole)()] {
+    j->thread = std::thread([this, j, parts, full = j->complete ? filter_.full : Session::Filter(), picture = filter_.picture, whole = j->complete ? filter_.whole : decltype(filter_.whole)()] {
         QElapsedTimer clock;
         clock.start();
         try {
@@ -224,7 +242,11 @@ void LivePreview::start(std::unique_ptr<Job> job)
             } else if (j->complete) {
                 j->made = base();
                 j->changed = full(j->made, bounds_, target_->mask);
-            } else compute(*j);
+            } else {
+                if (picture)
+                    for (Region& r : j->regions) r.picture = picture(r.level); // hors du temps mesuré
+                compute(*j);
+            }
             j->ok = !j->cancel;
         } catch (const img::Cancelled&) {
         } catch (const std::bad_alloc&) {
@@ -252,7 +274,11 @@ void LivePreview::finish(uint64_t id)
     }
     if (current_) return;
     if (wanted_) next();
-    else if (!job->complete && job->revision == revision_) rest_.start();
+    else if (!job->complete && job->revision == revision_) {
+        if (hurried_) next();
+        else rest_.start();
+    }
+    if (settled()) emit idle();
 }
 
 // ---------------------------------------------------------------- dans le fil de calcul
@@ -265,14 +291,16 @@ const img::Plane& LivePreview::base()
     return *base_;
 }
 
-const LivePreview::Level& LivePreview::reduced(int level)
+const LivePreview::Level& LivePreview::reduced(int level, bool under)
 {
-    while (static_cast<int>(levels_.size()) < level) {
-        const int k = static_cast<int>(levels_.size()) + 1;
+    std::vector<Level>& kept = under ? underLevels_ : levels_;
+    const img::Plane& whole = under ? *under_ : *base_;
+    while (static_cast<int>(kept.size()) < level) {
+        const int k = static_cast<int>(kept.size()) + 1;
         const img::Rect from = extent(k - 1), to = extent(k);
         Level made{to.w, to.h, std::vector<uint8_t>(static_cast<size_t>(to.w) * static_cast<size_t>(to.h) * 4), {}};
-        const img::Rect origin = bounds_.translated(-base_->x, -base_->y);
-        const Level* below = levels_.empty() ? nullptr : &levels_.back();
+        const img::Rect origin = bounds_.translated(-whole.x, -whole.y);
+        const Level* below = kept.empty() ? nullptr : &kept.back();
         const size_t stride = static_cast<size_t>(from.w) * 4;
         // Moyenne de 2 × 2 pixels, comme la pyramide de la vue
         img::parallelFor(static_cast<size_t>(to.h), [&](size_t y) {
@@ -283,7 +311,7 @@ const LivePreview::Level& LivePreview::reduced(int level)
                 a = &below->px[static_cast<size_t>(y0) * stride];
                 b = &below->px[static_cast<size_t>(y1) * stride];
             } else {
-                base_->pixels.readRect({origin.x, origin.y + y0, from.w, y1 - y0 + 1}, two.data(), static_cast<std::ptrdiff_t>(stride));
+                whole.pixels.readRect({origin.x, origin.y + y0, from.w, y1 - y0 + 1}, two.data(), static_cast<std::ptrdiff_t>(stride));
                 a = two.data();
                 b = y1 > y0 ? a + stride : a;
             }
@@ -293,7 +321,7 @@ const LivePreview::Level& LivePreview::reduced(int level)
                 for (int c = 0; c < 4; ++c) o[c] = static_cast<uint8_t>((a[l + c] + a[r + c] + b[l + c] + b[r + c] + 2) >> 2);
             }
         });
-        if (!target_->mask.empty()) {
+        if (!target_->mask.empty() && !under) {
             std::vector<uint8_t> cover(static_cast<size_t>(to.w) * static_cast<size_t>(to.h));
             img::parallelFor(static_cast<size_t>(to.h), [&](size_t y) {
                 std::vector<uint8_t> row(static_cast<size_t>(bounds_.w));
@@ -302,16 +330,20 @@ const LivePreview::Level& LivePreview::reduced(int level)
             });
             made.selection = img::Mask::fromBytes(to.w, to.h, cover.data(), to.w);
         }
-        levels_.push_back(std::move(made));
+        kept.push_back(std::move(made));
     }
-    return levels_[static_cast<size_t>(level) - 1];
+    return kept[static_cast<size_t>(level) - 1];
 }
 
 void LivePreview::compute(Job& job)
 {
     job.made = base();
-    for (const Region& r : job.regions)
-        if (r.level > 0) reduced(r.level); // construite une fois : hors du temps mesuré
+    if (target_->under && !under_) under_ = target_->under();
+    for (const Region& r : job.regions) // construites une fois : hors du temps mesuré
+        if (r.level > 0 && !r.picture) {
+            reduced(r.level);
+            if (under_) reduced(r.level, true);
+        }
     for (Region& r : job.regions) {
         computeRegion(r, job.made.pixels);
         job.changed = job.changed.united(img::Rect{r.area.x << r.level, r.area.y << r.level, r.area.w << r.level, r.area.h << r.level}.intersected(bounds_));
@@ -323,7 +355,16 @@ void LivePreview::computeRegion(Region& region, img::TileBuffer& out)
     QElapsedTimer clock;
     clock.start();
     const int level = region.level;
-    const img::Rect area = region.area, context = contextOf(area, level, region.overlap), all = extent(level);
+    const img::Rect area = region.area;
+    const size_t stride = static_cast<size_t>(area.w) * 4;
+    if (region.picture) {
+        std::vector<uint8_t> px(stride * static_cast<size_t>(area.h));
+        region.picture(area, px.data(), static_cast<std::ptrdiff_t>(stride));
+        put(area, level, px, out);
+        region.ms = static_cast<double>(clock.nsecsElapsed()) * 1e-6 / std::max(0.05, megapixels(contextOf(area, level, region.overlap)));
+        return;
+    }
+    const img::Rect context = contextOf(area, level, region.overlap), all = extent(level);
     const img::Rect origin = bounds_.translated(-base_->x, -base_->y); // le document dans le calque
     const Level* const from = level ? &reduced(level) : nullptr;
     const img::Mask& mask = from ? from->selection : target_->mask;
@@ -343,9 +384,14 @@ void LivePreview::computeRegion(Region& region, img::TileBuffer& out)
         part.pixels.writeRect(context, px.data(), static_cast<std::ptrdiff_t>(context.w) * 4);
     }
     const bool dose = !mask.empty() && !target_->masksFilter;
-    const size_t stride = static_cast<size_t>(area.w) * 4;
     std::vector<uint8_t> before(dose ? stride * static_cast<size_t>(area.h) : 0);
-    if (dose) part.pixels.readRect(area, before.data(), static_cast<std::ptrdiff_t>(stride));
+    if (dose && !under_) part.pixels.readRect(area, before.data(), static_cast<std::ptrdiff_t>(stride));
+    else if (dose && level == 0) under_->pixels.readRect(area.translated(bounds_.x - under_->x, bounds_.y - under_->y), before.data(), static_cast<std::ptrdiff_t>(stride));
+    else if (dose) {
+        const Level& hidden = reduced(level, true);
+        for (int y = 0; y < area.h; ++y)
+            std::copy_n(&hidden.px[(static_cast<size_t>(area.y + y) * static_cast<size_t>(hidden.w) + static_cast<size_t>(area.x)) * 4], stride, &before[static_cast<size_t>(y) * stride]);
+    }
     region.filter(part, img::FilterArea(context, target_->content.empty() ? img::Rect{} : reducedRect(target_->content, level), all), dose ? img::Mask{} : mask);
     px.resize(stride * static_cast<size_t>(area.h));
     part.pixels.readRect(area, px.data(), static_cast<std::ptrdiff_t>(stride));
@@ -359,7 +405,15 @@ void LivePreview::computeRegion(Region& region, img::TileBuffer& out)
         });
     }
 
-    // Chaque pixel réduit remplit son carré : la pyramide de la vue y retrouve le pixel calculé
+    put(area, level, px, out);
+    region.ms = static_cast<double>(clock.nsecsElapsed()) * 1e-6 / std::max(0.05, megapixels(context));
+}
+
+// Chaque pixel réduit remplit son carré : la pyramide de la vue y retrouve le pixel calculé
+void LivePreview::put(const img::Rect& area, int level, const std::vector<uint8_t>& px, img::TileBuffer& out) const
+{
+    const size_t stride = static_cast<size_t>(area.w) * 4;
+    const img::Rect origin = bounds_.translated(-base_->x, -base_->y); // le document dans le calque
     const img::Rect dest = img::Rect{area.x << level, area.y << level, area.w << level, area.h << level}.intersected({0, 0, bounds_.w, bounds_.h}).translated(origin.x, origin.y);
     struct Place {
         int tx, ty;
@@ -395,5 +449,4 @@ void LivePreview::computeRegion(Region& region, img::TileBuffer& out)
     });
     for (Place& p : places)
         if (p.fresh) out.setTile(p.tx, p.ty, std::move(p.fresh));
-    region.ms = static_cast<double>(clock.nsecsElapsed()) * 1e-6 / std::max(0.05, megapixels(context));
 }

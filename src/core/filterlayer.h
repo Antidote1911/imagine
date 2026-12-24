@@ -37,6 +37,8 @@ struct FilterLayer {
     bool configurable() const;
     bool valid() const;
     int reach() const;
+    // Le même effet sur une image réduite de scale (0,5 : deux fois plus petite), pour un aperçu
+    FilterLayer reduced(double scale) const;
     void apply(std::vector<float>& rgba, Rect area) const;
 };
 

@@ -9010,12 +9010,51 @@ std::optional<Session::SmartLive> Session::beginSmartLivePreview()
     live.content = img::contentBounds(before);
     live.input = [before, canvas = doc_.bounds(), replace = smartReplace_] { return smartInput(before, canvas, replace); };
     // Seul en haut de la pile, fusionné normalement : ce que donne le filtre, dosé par le masque, est ce que montre l'objet
+    // Suivi d'autres, ou fondu : la même chose après eux, si tous se calculent en partie
     const auto& all = sm->filters;
     const auto visible = [](const img::SmartFilter& f) { return f.visible; };
     const size_t at = replacing ? size_t(smartReplace_) : all.size();
     const bool only = std::none_of(all.begin(), all.begin() + std::ptrdiff_t(at), visible);
-    live.partial = sm->filtersEnabled && (!replacing || (std::none_of(all.begin() + std::ptrdiff_t(at) + 1, all.end(), visible) &&
-                                                         all[at].blend == img::BlendMode::Normal && all[at].opacity == 255));
+    struct Fade {
+        img::BlendMode blend;
+        uint8_t opacity;
+    };
+    std::vector<Fade> fades;
+    if (replacing) {
+        fades.push_back({all[at].blend, all[at].opacity});
+        for (size_t i = at + 1; i < all.size(); ++i)
+            if (all[i].visible) fades.push_back({all[i].blend, all[i].opacity});
+    }
+    const bool alone = fades.empty() || (fades.size() == 1 && fades[0].blend == img::BlendMode::Normal && fades[0].opacity == 255);
+    live.partial = sm->filtersEnabled && (alone || fades.size() == 1 || (smartLater_ && smartLater_->size() + 1 == fades.size()));
+    if (live.partial && !alone)
+        live.through = [fades, later = smartLater_.value_or(std::vector<PartialFilter>())](PartialFilter first) {
+            PartialFilter out;
+            std::vector<PartialFilter> steps{std::move(first)};
+            steps.insert(steps.end(), later.begin(), later.end());
+            out.overlap = 0;
+            for (const PartialFilter& f : steps) {
+                if (!f.make) return PartialFilter{};
+                out.overlap = out.overlap < 0 || f.overlap < 0 ? -1 : out.overlap + f.overlap;
+                out.smallest = std::max(out.smallest, f.smallest);
+            }
+            out.make = [steps, fades](double scale) -> Filter {
+                std::vector<Filter> filters;
+                for (const PartialFilter& f : steps) filters.push_back(f.make(scale));
+                return [filters, fades](img::Plane& p, const img::FilterArea& area, const img::Mask&) {
+                    for (size_t i = 0; i < filters.size(); ++i) { // comme applySmartFilters
+                        const img::Plane before = p;
+                        filters[i](p, area, {});
+                        if (fades[i].blend == img::BlendMode::Normal && fades[i].opacity == 255) continue;
+                        img::Plane out = before;
+                        img::fadePixels(out, before, p, fades[i].opacity, fades[i].blend);
+                        p.pixels = out.pixels;
+                    }
+                    return static_cast<img::Rect>(area);
+                };
+            };
+            return out;
+        };
     // Les Fibres remplissent le contenu placé, pas le document
     if (smartCommand_ == QLatin1String("filter.render.fibers") && live.content != doc_.bounds()) live.partial = false;
     const auto& mask = sm->filterMask;
@@ -9023,7 +9062,8 @@ std::optional<Session::SmartLive> Session::beginSmartLivePreview()
         if (all.empty()) live.mask = doc_.selection();
     } else if (mask->enabled && !(mask->pixels.bounds().empty() && mask->outside() == 255)) {
         live.mask = img::selectionFromMask(*mask, doc_.width(), doc_.height());
-        if (!only || live.mask.empty()) live.partial = false;
+        if (live.mask.empty()) live.partial = false;
+        else if (!only) live.under = [before, canvas = doc_.bounds()] { return smartInput(before, canvas, 0); };
     }
     return live;
 }

@@ -60,6 +60,7 @@
 #include <memory>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <numbers>
 
 namespace {
@@ -86,8 +87,9 @@ using DocColor = img::DocumentColor;
 std::array<float, 3> rgbOf(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; }
 
 // Les mêmes champs servent à appliquer le filtre aux pixels ou à enregistrer ses
-// paramètres. L'aperçu d'un calque recompose la pile dans un autre fil ; pendant un geste, si rien n'est au-dessus de lui, le
-// filtre est calculé seul sur l'image des calques du dessous.
+// paramètres. L'aperçu d'un calque recompose la pile dans un autre fil. Pendant un geste, si rien n'est au-dessus de lui, le
+// filtre est calculé seul sur l'image des calques du dessous ; sinon une copie réduite de la pile est recomposée. À OK,
+// l'image déjà composée reste montrée.
 struct FilterLayerEdit {
     Session* session;
     const img::Document& before;
@@ -96,6 +98,13 @@ struct FilterLayerEdit {
     img::FilterLayer filter;
     bool creating;
     bool accepted = false;
+    struct Shown { // la dernière image complète, et le filtre qu'elle montre
+        img::FilterLayer filter;
+        std::shared_ptr<const img::TileBuffer> pixels;
+        std::vector<img::Rect> covered;
+    };
+    std::shared_ptr<std::optional<Shown>> shown = std::make_shared<std::optional<Shown>>();
+    QPointer<CanvasWidget> view = nullptr; // la vue qui montre l'aperçu
 
     // L'image sous le calque et ce qui la montre filtrée ; partial : le calque ne fait que filtrer, sous son masque
     LiveTarget target(CanvasWidget* canvas) const
@@ -135,7 +144,7 @@ struct FilterLayerEdit {
     // Le document recomposé, tuile par tuile comme le ferait la vue
     std::function<std::function<void()>(const std::vector<img::Rect>&)> whole(CanvasWidget* canvas) const
     {
-        return [doc = trial, session = QPointer(session), canvas = QPointer(canvas)](const std::vector<img::Rect>& seen) -> std::function<void()> {
+        return [doc = trial, session = QPointer(session), canvas = QPointer(canvas), filter = filter, shown = shown](const std::vector<img::Rect>& seen) -> std::function<void()> {
             std::map<std::pair<int, int>, std::shared_ptr<img::Tile>> tiles;
             for (const img::Rect& r : seen)
                 for (int ty = r.y / img::kTile; ty * img::kTile < r.bottom(); ++ty)
@@ -154,8 +163,44 @@ struct FilterLayerEdit {
                 if (!session || !canvas) return;
                 session->previewDocument(doc);
                 canvas->showReady(pixels, seen, false);
+                *shown = {filter, pixels, seen};
             };
         };
+    }
+
+    // Les copies réduites du document, une par réduction demandée, faites et lues dans le fil de calcul
+    struct Copies {
+        std::mutex mutex;
+        std::map<int, std::optional<img::Document>> all;
+    };
+    // Une zone de l'image réduite, la pile entière recomposée avec ce réglage
+    std::function<LiveFilter::Picture(int)> picture(std::shared_ptr<Copies> copies) const
+    {
+        return [copies = std::move(copies), doc = trial, index = index, filter = filter](int level) -> LiveFilter::Picture {
+            img::Document small = doc;
+            if (level > 0) {
+                const std::lock_guard lock(copies->mutex);
+                auto& kept = copies->all[level];
+                if (!kept) kept = img::reducedForPreview(doc, level);
+                small = *kept;
+                small.layer(index).filterLayer = std::make_shared<const img::FilterLayer>(filter.reduced(1.0 / (1 << level)));
+            }
+            return [small = std::move(small)](const img::Rect& area, uint8_t* out, std::ptrdiff_t stride) {
+                std::vector<img::Rect> tiles;
+                for (int y = area.y / img::kTile * img::kTile; y < area.bottom(); y += img::kTile)
+                    for (int x = area.x / img::kTile * img::kTile; x < area.right(); x += img::kTile) tiles.push_back(img::Rect{x, y, img::kTile, img::kTile}.intersected(area));
+                img::parallelFor(tiles.size(), [&](size_t i) {
+                    const img::Rect& r = tiles[i];
+                    img::compositeView(small, r, out + (r.y - area.y) * stride + static_cast<std::ptrdiff_t>(r.x - area.x) * 4, stride);
+                });
+            };
+        };
+    }
+
+    // Après OK, le document vient de changer : l'image calculée pour l'aperçu est la sienne, la vue n'a pas à la refaire
+    void keepShown() const
+    {
+        if (view && *shown && (*shown)->filter == filter) view->showReady((*shown)->pixels, (*shown)->covered, false);
     }
 
     void run(AdjustDialog& dlg, const std::function<FilterFn()>& fn, std::initializer_list<QWidget*> controls)
@@ -181,6 +226,7 @@ struct FilterLayerEdit {
         };
         auto* const canvas = qobject_cast<CanvasWidget*>(imagepick::view());
         bool targeted = false;
+        std::shared_ptr<Copies> copies; // si le filtre seul ne suffit pas à montrer son effet
         dlg.setOwnPreview(nullptr, [&](bool shown) {
             LivePreview& live = dlg.live();
             if (!shown) {
@@ -190,9 +236,19 @@ struct FilterLayerEdit {
             }
             read();
             if (canvas && canvas->session() == session && canvas->composesPlainly()) {
-                if (!std::exchange(targeted, true)) live.setTarget(target(canvas));
+                if (!std::exchange(targeted, true)) {
+                    LiveTarget t = target(canvas);
+                    if (!t.partial && img::reducesForPreview(trial)) {
+                        copies = std::make_shared<Copies>();
+                        t.partial = true;
+                        t.mask = {};
+                    }
+                    live.setTarget(std::move(t));
+                    view = canvas;
+                }
                 LiveFilter filter;
                 filter.whole = whole(canvas);
+                if (copies) filter.picture = picture(copies);
                 const FilterFn made = fn();
                 if (made.partial) filter.partial = [make = made.partial](double scale) { return makeFilter(false, make(scale)); };
                 filter.smallest = made.smallest;
@@ -202,6 +258,7 @@ struct FilterLayerEdit {
             session->previewDocument(trial);
         });
         dlg.showPane([this] { return before; });
+        dlg.setFinishesPreview();
         accepted = dlg.run(QString());
         if (accepted) read(); // même si l'aperçu est décoché ou si le dernier changement est en attente
         session->previewDocument(before);
@@ -3042,4 +3099,5 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
     if (!edit.accepted || !edit.filter.valid() || (!creating && filter == edit.filter)) return;
     const QString label = creating ? QObject::tr("Nouveau calque de filtre « %1 »") : QObject::tr("Modifier le calque de filtre « %1 »");
     session->commitFilterLayer(std::move(trial), creating, label.arg(name));
+    edit.keepShown();
 }

@@ -2,6 +2,7 @@
 
 #include "filter.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace img {
@@ -76,6 +77,55 @@ int FilterLayer::reach() const
     case Mosaic: return static_cast<int>(a) - 1;
     default: return static_cast<int>(std::ceil(a));
     }
+}
+
+FilterLayer FilterLayer::reduced(double scale) const
+{
+    FilterLayer out = *this;
+    if (!valid() || scale >= 1) return out;
+    using enum Kind;
+    const float k = static_cast<float>(scale);
+    const auto whole = [k](float v, float least) { return std::max(least, std::round(v * k)); };
+    auto& [a, b, c] = out.params;
+    // Les filtres sans réglage deviennent celui dont ils sont un cas particulier
+    const auto sharpen = [&](float amount, float radius, float threshold) {
+        out.kind = UnsharpMask;
+        out.params = {amount, std::max(0.1f, radius * k), threshold};
+    };
+    switch (kind) {
+    case Blur:
+    case BlurMore:
+        out.kind = GaussianBlur;
+        a = std::max(0.1f, (kind == Blur ? 0.6f : 0.8f) * k);
+        break;
+    case Sharpen: sharpen(60, 0.5f, 0); break;
+    case SharpenMore: sharpen(150, 0.6f, 0); break;
+    case SharpenEdges: sharpen(100, 0.8f, 6); break;
+    case Despeckle:
+        out.kind = SurfaceBlur;
+        out.params = {1, 12, 0};
+        break;
+    case GaussianBlur:
+    case HighPass: a = std::max(0.1f, a * k); break;
+    case AddNoise: a = std::max(0.1f, a * k); break; // atténué comme la moyenne des pixels qu'il remplace
+    case BoxBlur:
+    case SurfaceBlur:
+    case Median:
+    case DustAndScratches: a = whole(a, 1); break;
+    case Mosaic: a = whole(a, 2); break;
+    case MotionBlur:
+    case Emboss: b = whole(b, 1); break;
+    case UnsharpMask: b = std::max(0.1f, b * k); break;
+    case SmartSharpen:
+        b = std::max(0.1f, b * k);
+        for (auto& t : out.tones) t.radius = static_cast<int>(whole(static_cast<float>(t.radius), 1));
+        break;
+    case Minimum:
+    case Maximum: a = std::max(0.2f, a * k); break;
+    case FindEdges:
+    case Solarize: break;
+    }
+    return out;
 }
 
 void FilterLayer::apply(std::vector<float>& px, Rect area) const

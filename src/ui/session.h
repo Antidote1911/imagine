@@ -950,12 +950,20 @@ public:
     // puis chaque résultat, avec la zone qu'il change
     std::optional<img::Plane> beginLivePreview();
     void showLivePreview(const img::TileBuffer& pixels, const img::Rect& changed);
+    // Un filtre qui se calcule aussi sur une partie de l'image, ou sur l'image réduite de scale (voir LiveFilter)
+    struct PartialFilter {
+        std::function<Filter(double scale)> make;
+        double smallest = 0;
+        int overlap = -1;
+    };
     // La même chose pour un filtre dynamique en cours de réglage ; rien si son objet ne peut être calculé que par l'interface
     struct SmartLive {
         std::function<img::Plane()> input; // ce que le filtre reçoit ; pour le fil de calcul, comme les fonctions de smartLiveRender
         img::Mask mask;     // dose le résultat (vide : partout)
         img::Rect content;  // le contenu placé, d'après lequel certains filtres se cadrent
-        bool partial = false; // le résultat du filtre, dosé, est ce que montre l'objet : une partie peut en être calculée seule
+        bool partial = false; // le résultat de through, dosé, est ce que montre l'objet : une partie peut en être calculée seule
+        std::function<PartialFilter(PartialFilter)> through; // le filtre, fondu selon ses options, puis ceux qui le suivent (vide : lui seul)
+        std::function<img::Plane()> under; // ce que montre le masque là où il cache les filtres (vide : ce que le filtre reçoit)
     };
     std::optional<SmartLive> beginSmartLivePreview();
     std::function<img::Layer()> smartLiveRender(const Filter& filter); // l'objet refait avec ce filtre, à passer à showSmartLive
@@ -978,15 +986,21 @@ public:
     std::optional<img::Displacement> editedDisplacement() const;
     void beginSmartFilter(const QString& command, int replace = -1, const QString& name = {});
     void setSmartFilterValues(const std::vector<std::string>& values) { smartValues_ = values; }
-    void endSmartFilter() { smartCommand_.clear(); smartReplace_ = -1; }
+    void endSmartFilter() { smartCommand_.clear(); smartReplace_ = -1; smartLater_.reset(); }
+    // Les calculs partiels des filtres visibles qui suivent celui qu'on modifie, dans l'ordre ; vide : l'un d'eux n'en a pas
+    void setLaterFilters(std::optional<std::vector<PartialFilter>> later) { smartLater_ = std::move(later); }
     bool smartFilterPending() const { return !smartCommand_.isEmpty(); }
     // Reconstruction d'un filtre dynamique lu dans un fichier : l'aperçu ne change rien et garde le filtre ici
     void setCapturingFilter(bool on)
     {
         capturing_ = on;
         captured_ = {};
+        capturedPartial_ = {};
     }
     const Filter& capturedFilter() const { return captured_; }
+    bool capturingFilter() const { return capturing_; }
+    void capturePartial(PartialFilter filter) { capturedPartial_ = std::move(filter); } // son calcul partiel, s'il en a un
+    const PartialFilter& capturedPartial() const { return capturedPartial_; }
     // Changement des filtres dynamiques d'un objet (calque i), un état d'historique
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
     img::OutlineResult outlineFill(const std::vector<img::PointF>& points, img::Rgba8 foreground, img::Rgba8 background,
@@ -1398,6 +1412,8 @@ private:
     std::vector<std::string> smartValues_;
     bool capturing_ = false;
     Filter captured_;
+    PartialFilter capturedPartial_;
+    std::optional<std::vector<PartialFilter>> smartLater_;
     // Masque filtrant en cours de modification : une copie peinte par les outils, remise dans l'objet à chaque état
     bool editingFilterMask_ = false;
     std::optional<img::LayerMask> filterMaskWork_;

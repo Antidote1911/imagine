@@ -860,6 +860,7 @@ private:
     Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;
+    QHash<QString, Session::PartialFilter> smartPartialCache_; // leurs calculs partiels, demandés à la modification d'un filtre
     bool canEditLastFilter() const;
     bool mixerSwitchRefused(const QString& id) const;
     void toggleMixer(bool& setting);
@@ -867,7 +868,8 @@ private:
     QString filterLabel(const QString& id) const;
     void runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values);
     bool repeatSmartFilter();
-    Session::Filter rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f);
+    Session::Filter rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f, Session::PartialFilter* partial = nullptr);
+    std::optional<std::vector<Session::PartialFilter>> laterFilters(Session* s, int layer, int index);
     std::vector<std::string> smartFilterExtras() const;
     // Calques de réglage : création (ask : boîte « Nouveau calque », comme le menu de Photoshop ; sans, comme le
     // bouton du panneau Calques), puis la boîte du réglage sur le nouveau calque ; modification d'un calque

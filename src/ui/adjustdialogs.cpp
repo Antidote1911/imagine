@@ -347,7 +347,22 @@ void AdjustDialog::setReset(std::function<void()> reset)
 
 void AdjustDialog::done(int r)
 {
-    if (!embedded_) QDialog::done(r);
+    if (embedded_) return;
+    if (r == Accepted && finishes_ && isVisible()) {
+        if (pending_ || (!preview_->isChecked() && !closing_)) { // le dernier changement, ou un aperçu décoché : à calculer quand même
+            pending_ = false;
+            ownPreview_(true);
+        }
+        if (live_ && !live_->settled()) {
+            if (!std::exchange(closing_, true)) {
+                setCursor(Qt::BusyCursor);
+                connect(live_, &LivePreview::idle, this, [this] { done(Accepted); });
+            }
+            live_->hurry();
+            return;
+        }
+    }
+    QDialog::done(r);
 }
 
 namespace {
@@ -511,7 +526,7 @@ void AdjustDialog::refresh()
 {
     pending_ = false;
     if (ownPreview_) {
-        ownPreview_(preview_->isChecked());
+        ownPreview_(preview_->isChecked() || closing_);
         return;
     }
     if (embedded_) {
@@ -645,6 +660,10 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     if (build_) previewNow();
     if (build_ && !preview_->isChecked()) hidePreview(); // la boîte rouvre sans aperçu
     const bool ok = exec() == QDialog::Accepted;
+    if (ok && liveBuild_ && session_->capturingFilter()) {
+        LiveFilter live = liveBuild_();
+        session_->capturePartial({std::move(live.partial), live.smallest, live.overlap});
+    }
     const bool partial = live_ && !live_->settled(); // OK avant le calcul complet
     if (live_) live_->stop();
     if (ok && build_ && (partial || previewBuild_ || !layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
