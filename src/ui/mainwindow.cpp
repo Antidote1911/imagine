@@ -5113,6 +5113,7 @@ void MainWindow::setTool(Tool tool)
 {
     if (!toolInfo(tool).done) return;
     heldTool_.reset(); // une sélection explicite remplace le choix temporaire
+    if (!toolKeyDown_ && !penFlipping_) tools_.penTool.reset(); // de même pour la Gomme du stylet retourné
     setHomeVisible(false);
     if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop
     if (tool != Tool::ObjectSelection) {
@@ -6355,6 +6356,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(session, &Session::pixelsChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) updateInfo();
     });
+    connect(canvas, &CanvasWidget::penEndChanged, this, &MainWindow::penEndChanged);
     connect(canvas, &CanvasWidget::canvasPressed, this, [this, canvas] {
         if (heldTool_ && heldTool_->canvas == canvas) heldTool_->used = true;
     });
@@ -10147,7 +10149,7 @@ void MainWindow::holdObjectPreview(bool down)
 void MainWindow::dropOtherToolPreset()
 {
     if (tools_.toolPreset.isEmpty()) return;
-    const Tool chosen = heldTool_ ? heldTool_->previous : tools_.tool;
+    const Tool chosen = heldTool_ ? heldTool_->previous : tools_.penTool.value_or(tools_.tool);
     const auto& presets = ToolPresetLibrary::instance().presets();
     const auto at = std::ranges::find(presets, tools_.toolPreset, &ToolPreset::name);
     if (at == presets.end() || at->tool == chosen) return;
@@ -10184,6 +10186,24 @@ void MainWindow::activateToolKey(char key, bool shift)
     } else if (before != tools_.tool && !toolBindings(before).contains(QString(QLatin1Char(key)))) {
         heldTool_ = ToolHold{before, tools_.tool, canvas, {key}, press};
     }
+}
+
+// Le bout gomme du stylet choisit la Gomme le temps qu'il sert ; la pointe rend l'outil d'avant (PhotoCraft)
+void MainWindow::penEndChanged(bool eraser)
+{
+    const QScopedValueRollback<bool> flipping(penFlipping_, true);
+    if (eraser) {
+        if (tools_.tool == Tool::Eraser) return;
+        tools_.penTool = tools_.tool;
+        setTool(Tool::Eraser);
+        if (tools_.tool != Tool::Eraser) tools_.penTool.reset();
+        return;
+    }
+    const auto before = std::exchange(tools_.penTool, std::nullopt);
+    if (!before) return;
+    if (tools_.tool == Tool::Eraser) setTool(*before);
+    // Une lettre tenue depuis rendra cet outil, pas la Gomme (#27037)
+    else if (heldTool_ && heldTool_->previous == Tool::Eraser) heldTool_->previous = *before;
 }
 
 void MainWindow::finishToolHold()
@@ -17195,6 +17215,9 @@ void MainWindow::applyPreferences()
     tools_.imageInterpolation = prefs_.interpolation();
     tools_.followInterpolation();
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
+    tools_.tabletPressure = prefs_.tabletPressure;
+    tools_.pressureCurve = prefs_.pressureCurve;
+    tools_.eraserTipFromBrush = prefs_.eraserTipFromBrush;
     tools_.showReferencePoint = prefs_.showReferencePoint;
     tools_.bundleNudges = prefs_.bundleNudges;
     tools_.nudgeBundlePauseMs = prefs_.nudgeBundlePauseMs;

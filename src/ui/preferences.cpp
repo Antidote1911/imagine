@@ -5,6 +5,7 @@
 #include "theme.h"
 #include "i18n.h"
 #include "adjustdialogs.h"
+#include "curveeditor.h"
 #include "colorpicker.h"
 #include "optionsbar.h"
 #include "paintcursors.h"
@@ -292,6 +293,14 @@ Preferences Preferences::load()
     p.bundleNudges = s.value(QStringLiteral("prefs/bundleNudges"), p.bundleNudges).toBool();
     p.nudgeBundlePauseMs = std::clamp(s.value(QStringLiteral("prefs/nudgeBundlePauseMs"), p.nudgeBundlePauseMs).toInt(), 100, 10000);
     p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
+    p.tabletPressure = s.value(QStringLiteral("prefs/tabletPressure"), p.tabletPressure).toBool();
+    p.eraserTipFromBrush = s.value(QStringLiteral("prefs/eraserTipFromBrush"), p.eraserTipFromBrush).toBool();
+    // Entrée, sortie, entrée, sortie… ; une liste abîmée donne la droite
+    if (const QVariantList list = s.value(QStringLiteral("prefs/pressureCurve")).toList(); list.size() >= 4 && list.size() % 2 == 0) {
+        std::vector<std::pair<float, float>> points;
+        for (qsizetype i = 0; i < list.size(); i += 2) points.emplace_back(list[i].toFloat(), list[i + 1].toFloat());
+        p.pressureCurve = img::ResponseCurve(points);
+    }
     p.zoomClickedToCenter = s.value(QStringLiteral("prefs/zoomClickedToCenter"), p.zoomClickedToCenter).toBool();
     p.extraPluginsOn = s.value(QStringLiteral("prefs/extraPluginsOn"), p.extraPluginsOn).toBool();
     p.galleryMenus = s.value(QStringLiteral("prefs/galleryMenus"), p.galleryMenus).toBool();
@@ -414,6 +423,12 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/bundleNudges"), bundleNudges);
     s.setValue(QStringLiteral("prefs/nudgeBundlePauseMs"), nudgeBundlePauseMs);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
+    s.setValue(QStringLiteral("prefs/tabletPressure"), tabletPressure);
+    s.setValue(QStringLiteral("prefs/eraserTipFromBrush"), eraserTipFromBrush);
+    QVariantList curve;
+    if (!pressureCurve.linear())
+        for (const auto& [in, out] : pressureCurve.points()) curve << in << out;
+    s.setValue(QStringLiteral("prefs/pressureCurve"), curve);
     s.setValue(QStringLiteral("prefs/extraPluginsOn"), extraPluginsOn);
     s.setValue(QStringLiteral("prefs/galleryMenus"), galleryMenus);
     s.setValue(QStringLiteral("prefs/generatorEnabled"), generatorEnabled);
@@ -768,9 +783,48 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tools->addWidget(wheel);
     tools->addWidget(clicked);
     tools->addWidget(arrows);
+    auto* eraserTip = check(QCoreApplication::translate("Preferences", "Effacer avec la pointe de la forme active en utilisant la gomme d’un stylet"), prefs.eraserTipFromBrush);
+    eraserTip->setObjectName(QStringLiteral("eraserTipFromBrush"));
+    eraserTip->setToolTip(QCoreApplication::translate("Preferences", "Avec une tablette, le bout gomme du stylet efface avec la pointe de l’outil de peinture actif."));
+    tools->addWidget(eraserTip);
     auto* reference = check(QCoreApplication::translate("Preferences", "Afficher le point de référence lors de l’utilisation de la commande Transformation"), prefs.showReferencePoint);
     reference->setObjectName(QStringLiteral("showReferencePoint"));
     tools->addWidget(reference);
+    auto* tablet = check(QCoreApplication::translate("Preferences", "Utiliser la pression de la tablette"), prefs.tabletPressure);
+    tablet->setObjectName(QStringLiteral("tabletPressure"));
+    tablet->setToolTip(QCoreApplication::translate("Preferences", "La pression, l’inclinaison et la rotation du stylet règlent la forme. Décoché, le stylet peint comme une souris."));
+    tools->addWidget(tablet);
+    // Courbe de pression (PhotoCraft, pressure_curve_ui.rs) : le même éditeur que les courbes de réponse d'une forme
+    auto* pressureRow = new QWidget;
+    pressureRow->setObjectName(QStringLiteral("pressureCurveRow"));
+    auto* pressureBox = new QVBoxLayout(pressureRow);
+    pressureBox->setContentsMargins(20, 0, 0, 0);
+    pressureBox->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Courbe de pression")));
+    auto* pressureGraph = new CurveEditor([] {});
+    pressureGraph->setObjectName(QStringLiteral("pressureCurve"));
+    pressureGraph->setFixedSize(180, 180);
+    pressureGraph->setResponse([](const img::CurvePoints& points, float x) { return img::ResponseCurve(points).eval(x); }, img::ResponseCurve::kMaxPoints);
+    pressureGraph->setPoints(prefs.pressureCurve.points());
+    pressureGraph->setAccessibleName(QCoreApplication::translate("Preferences", "Courbe de pression"));
+    pressureGraph->setToolTip(QCoreApplication::translate("Preferences", "En abscisse, l’appui sur le stylet ; en ordonnée, la force du trait. Faites glisser les points pour changer la courbe."));
+    auto* pressurePresets = new QHBoxLayout;
+    const std::tuple<QString, QString, img::CurvePoints> pressures[] = {
+        {QCoreApplication::translate("Preferences", "Linéaire"), QCoreApplication::translate("Preferences", "La force du trait suit exactement la pression."), {{0, 0}, {1, 1}}},
+        {QCoreApplication::translate("Preferences", "Douce"), QCoreApplication::translate("Preferences", "Un appui léger peint déjà fort."), {{0, 0}, {.3f, .6f}, {1, 1}}},
+        {QCoreApplication::translate("Preferences", "Dure"), QCoreApplication::translate("Preferences", "Il faut appuyer fort pour peindre à pleine force."), {{0, 0}, {.6f, .3f}, {1, 1}}}};
+    for (const auto& [text, tip, points] : pressures) {
+        auto* b = new QPushButton(text);
+        b->setToolTip(tip);
+        b->setAutoDefault(false);
+        QObject::connect(b, &QPushButton::clicked, pressureGraph, [pressureGraph, points] { pressureGraph->setPoints(points); });
+        pressurePresets->addWidget(b);
+    }
+    pressurePresets->addStretch(1);
+    pressureBox->addWidget(pressureGraph);
+    pressureBox->addLayout(pressurePresets);
+    tools->addWidget(pressureRow);
+    pressureRow->setVisible(tablet->isChecked());
+    QObject::connect(tablet, &QCheckBox::toggled, pressureRow, &QWidget::setVisible);
     auto* bundle = check(QCoreApplication::translate("Preferences", "Regrouper les déplacements avec les flèches dans l’historique"), prefs.bundleNudges);
     bundle->setObjectName(QStringLiteral("bundleNudges"));
     tools->addWidget(bundle);
@@ -1778,6 +1832,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.zoomResizesWindows = resizes->isChecked();
     prefs.zoomClickedToCenter = clicked->isChecked();
     prefs.arrowsRotateTip = arrows->isChecked();
+    prefs.tabletPressure = tablet->isChecked();
+    prefs.pressureCurve = img::ResponseCurve(pressureGraph->points());
+    prefs.eraserTipFromBrush = eraserTip->isChecked();
     prefs.transformationValues = values->currentData().toInt();
     prefs.showReferencePoint = reference->isChecked();
     prefs.bundleNudges = bundle->isChecked();

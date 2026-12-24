@@ -48,6 +48,7 @@
 #include <tuple>
 #include <QPolygonF>
 #include <QPointingDevice>
+#include <QStyleHints>
 #include <QTabletEvent>
 #include <QTimer>
 #include <QWheelEvent>
@@ -1243,7 +1244,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         const int cursor = extras_.prefs.paintingCursor;
         if (cursor == static_cast<int>(img::PaintingCursor::Standard) ||
             (cursor == static_cast<int>(img::PaintingCursor::Precise) && !(CapsLock::instance().on() && !pixels))) {
-            const double r = block ? 8.0 : std::max(0.5, tools_->activeBrush().size * zoom_ / 2);
+            const double r = block ? 8.0 : std::max(0.5, tools_->strokeBrush().size * zoom_ / 2);
             const QRectF cell(lastPos_.x() - r, lastPos_.y() - r, 2 * r, 2 * r);
             p.setBrush(Qt::NoBrush);
             for (const QPen& pen : {QPen(QColor(0, 0, 0, 160), 3), QPen(QColor(255, 255, 255, 220), 1)}) {
@@ -1573,7 +1574,7 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
 
 QRect CanvasWidget::brushCursorRect(QPointF pos) const
 {
-    const img::BrushSettings& b = tools_->activeBrush();
+    const img::BrushSettings b = tools_->strokeBrush();
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
     // Une pointe échantillonnée tournée peut atteindre les coins du carré du tampon.
     // L'anneau « Pointe pleine taille » d'une pointe douce déborde de la taille de la forme
@@ -1584,7 +1585,7 @@ QRect CanvasWidget::brushCursorRect(QPointF pos) const
 // Contour de la pointe, centré sur l'origine, en points d'écran
 QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, double halo, double& extent, bool& small)
 {
-    const img::BrushSettings& b = tools_->activeBrush();
+    const img::BrushSettings b = tools_->strokeBrush();
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
     // Une pointe ronde lissée suit la largeur mesurée ; le Crayon et la Gomme en mode Crayon ou Carré, leur taille
     const bool aliased = tools_->tool == Tool::Pencil || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Pencil);
@@ -1744,7 +1745,7 @@ img::BrushPointer CanvasWidget::brushPointerKind() const
     s.centre = brushTipCentre();
     const img::BrushPointer kind = img::brushPointer(s);
     // Une cellule trop petite pour se voir garde ses quatre bras au lieu de la croix
-    if (kind == img::BrushPointer::Cross && !s.block && tools_->activeBrush().size * zoom_ < paintcursors::kSmallTip) return img::BrushPointer::NormalRing;
+    if (kind == img::BrushPointer::Cross && !s.block && tools_->strokeBrush().size * zoom_ < paintcursors::kSmallTip) return img::BrushPointer::NormalRing;
     return kind;
 }
 
@@ -3232,7 +3233,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     stampOffset_.reset();
     {
         const QPointF d = toDoc(pos);
-        smoothStart_ = {d.x(), d.y(), static_cast<float>(pressure), 0.0, pen_, pose_};
+        smoothStart_ = {d.x(), d.y(), static_cast<float>(pressure), 0.0, pose_.pen, pose_};
         strokeLast_ = d;
     }
     moveNs_ = 0;
@@ -3808,8 +3809,15 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (!layer) return;
     }
     startTape(docPos, pressure, mods, eraserTip);
+    std::optional<PenTap> tap;
+    // Un trait qui s'accumule sur place a déjà plusieurs points ; Maj + clic en a deux
+    if (const img::Plane* target = session_->paintTarget(); target && pose_.pen && !connecting_ && tools_->tool != Tool::ArtHistoryBrush &&
+                                                            !(eraserTip ? tools_->eraser : tools_->activeBrush()).buildUp)
+        tap = PenTap{docPos, pressure, pressure, mods, eraserTip, pose_, target->pixels,
+                     tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt};
     beginPaint(layer, docPos, pressure, mods, eraserTip);
-    if (drag_ != Drag::Paint) tape_.reset();
+    if (drag_ == Drag::Paint) penTap_ = std::move(tap);
+    else tape_.reset();
 }
 
 // Le contour d’un tracé entre ici directement, sans passer par les gestes et modificateurs du pointeur.
@@ -4888,9 +4896,15 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     case Drag::Paint: {
         const QPointF d = constrainStroke(toDoc(pos), mods & Qt::ShiftModifier);
+        if (penTap_) {
+            // Un stylet tremble toujours un peu : le trait part au quart de pixel, comme dans PhotoCraft
+            penTap_->peak = std::max(penTap_->peak, pressure);
+            if ((d - strokeLast_).manhattanLength() <= 0.25) break;
+            penTap_.reset();
+        }
         strokeLast_ = d;
         moveNs_ = moveTime();
-        paintThrough({d.x(), d.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pen_, pose_});
+        paintThrough({d.x(), d.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pose_.pen, pose_});
         updateBrushOutline(pos);
         break;
     }
@@ -8228,6 +8242,13 @@ void CanvasWidget::paintSamplers(QPainter& p)
 
 void CanvasWidget::mousePressEvent(QMouseEvent* e)
 {
+    if (penDown_) {
+        // Le stylet dessine : le bouton de son corps n'interrompt rien ; une vraie souris finit un trait dont le relâchement
+        // s'est perdu (stylet éloigné pendant qu'une boîte s'ouvrait)
+        if (drag_ != Drag::None && e->pointerType() == QPointingDevice::PointerType::Pen) return;
+        penDown_ = false;
+        if (drag_ != Drag::None) pointerRelease();
+    }
     if (e->button() == Qt::RightButton && !freeform_.empty() && drag_ == Drag::None) {
         retractFreeform();
         return;
@@ -8284,6 +8305,7 @@ void CanvasWidget::reportHover(QPointF pos)
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 {
+    if (penDown_ && drag_ != Drag::None) return; // une souris bousculée ne dévie pas le trait du stylet
     eventStamp_ = e->timestamp();
     pointerMove(unrotate(e->position()), 1.0, e->modifiers());
     eventStamp_ = 0;
@@ -8292,63 +8314,68 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 
 void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton && text_) {
-        selectTextWord(unrotate(e->position())); // double-clic : le mot
-        return;
+    if (!doubleClick(unrotate(e->position()), e->button(), e->modifiers())) mousePressEvent(e);
+}
+
+bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods)
+{
+    if (button == Qt::LeftButton && text_) {
+        selectTextWord(pos); // double-clic : le mot
+        return true;
     }
-    if (e->button() == Qt::LeftButton && tools_->tool == Tool::Frame && !isTransforming() && frameDoubleClick(unrotate(e->position()))) return;
-    if (e->button() == Qt::LeftButton && sliceDoubleClick(unrotate(e->position()))) return;
-    if (e->button() == Qt::LeftButton && tools_->tool == Tool::Gradient && e->modifiers() == Qt::NoModifier && liveDoubleClick(unrotate(e->position()))) return;
+    if (button == Qt::LeftButton && tools_->tool == Tool::Frame && !isTransforming() && frameDoubleClick(pos)) return true;
+    if (button == Qt::LeftButton && sliceDoubleClick(pos)) return true;
+    if (button == Qt::LeftButton && tools_->tool == Tool::Gradient && mods == Qt::NoModifier && liveDoubleClick(pos)) return true;
     // Outil Déplacement : un double-clic sur un texte le reprend en saisie, comme dans Photoshop
-    if (e->button() == Qt::LeftButton && tools_->tool == Tool::Move && !isTransforming()) {
-        const QPointF d = toDoc(unrotate(e->position()));
+    if (button == Qt::LeftButton && tools_->tool == Tool::Move && !isTransforming()) {
+        const QPointF d = toDoc(pos);
         if (const int i = textLayerAt(d); i >= 0) {
             drag_ = Drag::None;
             emit editTextRequested(i, d);
-            return;
+            return true;
         }
     }
     if (isPuppetWarping() || isPerspectiveWarping()) { // un double-clic est un clic de plus (Photoshop ne valide pas)
-        pointerPress(unrotate(e->position()), 1.0, e->button(), e->modifiers(), false);
-        return;
+        pointerPress(pos, 1.0, button, mods, false);
+        return true;
     }
-    if (e->button() == Qt::LeftButton && camBox_ && contentMovePartAt(unrotate(e->position())) == TransformMove) {
+    if (button == Qt::LeftButton && camBox_ && contentMovePartAt(pos) == TransformMove) {
         drag_ = Drag::None; // double-clic dans la boîte de Transformer en cas de dépôt : valider
         commitContentMoveBox();
-        return;
+        return true;
     }
-    if (e->button() == Qt::LeftButton && isTransforming() && transformPartAt(unrotate(e->position())) == TransformMove) {
+    if (button == Qt::LeftButton && isTransforming() && transformPartAt(pos) == TransformMove) {
         drag_ = Drag::None; // double-clic dans la boîte : valider
         applyTransform();
-        return;
+        return true;
     }
-    if (e->button() == Qt::LeftButton && tools_->tool == Tool::PerspectiveCrop && pquad_ && perspectivePartAt(unrotate(e->position())) == PerspectiveMove) {
+    if (button == Qt::LeftButton && tools_->tool == Tool::PerspectiveCrop && pquad_ && perspectivePartAt(pos) == PerspectiveMove) {
         drag_ = Drag::None;
         commitCrop(); // double-clic dans le quadrilatère : valider
-        return;
+        return true;
     }
-    if (e->button() == Qt::LeftButton && tools_->tool == Tool::Crop && cropPartAt(unrotate(e->position())) == CropMove) {
+    if (button == Qt::LeftButton && tools_->tool == Tool::Crop && cropPartAt(pos) == CropMove) {
         drag_ = Drag::None; // le premier clic avait commencé un déplacement du cadre
         commitCrop();       // double-clic dans le cadre : valider
-        return;
+        return true;
     }
-    if (e->button() == Qt::LeftButton && !freeform_.empty()) {
+    if (button == Qt::LeftButton && !freeform_.empty()) {
         finishFreeform();
-        return;
+        return true;
     }
-    if (e->button() == Qt::LeftButton && tools_->tool == Tool::CurvaturePen && !isTransforming() && showTargetPath_ &&
-        !(e->modifiers() & Qt::ControlModifier)) {
-        const auto g = pathHit(unrotate(e->position()), false);
+    if (button == Qt::LeftButton && tools_->tool == Tool::CurvaturePen && !isTransforming() && showTargetPath_ &&
+        !(mods & Qt::ControlModifier)) {
+        const auto g = pathHit(pos, false);
         const bool drawing = g.sub == penSub_ && penSub_ >= 0;
         // D'un tracé repris, seul le bout se convertit
-        if (g.part == 0 && drawing && g.knot + 1 < static_cast<int>(penKept_)) return;
+        if (g.part == 0 && drawing && g.knot + 1 < static_cast<int>(penKept_)) return true;
         if (g.part == 0) {
             const QString label = tr("Convertir le point d'ancrage");
-            if (!liveShapeEditAllowed(label)) return;
+            if (!liveShapeEditAllowed(label)) return true;
             auto* path = currentPath();
-            if (!path || g.sub >= static_cast<int>(path->subpaths.size())) return;
+            if (!path || g.sub >= static_cast<int>(path->subpaths.size())) return true;
             auto& sp = path->subpaths[static_cast<size_t>(g.sub)];
-            if (g.knot >= static_cast<int>(sp.knots.size())) return;
+            if (g.knot >= static_cast<int>(sp.knots.size())) return true;
             dropLiveShape();
             auto& k = sp.knots[static_cast<size_t>(g.knot)];
             if (k.smooth) k = img::Knot::corner(k.anchor.x, k.anchor.y);
@@ -8359,47 +8386,52 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
             session_->pathEdited(label);
             emit pathSelectionChanged();
             update();
-            return;
+            return true;
         }
     }
     // Le premier clic du double-clic a déjà posé le sommet
-    if (e->button() == Qt::LeftButton && polygon_) closePolygon(e->modifiers() & Qt::AltModifier);
-    else mousePressEvent(e);
+    if (button != Qt::LeftButton || !polygon_) return false;
+    closePolygon(mods & Qt::AltModifier);
+    return true;
 }
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
-    if (e->buttons() == Qt::NoButton && (drag_ == Drag::FrameEdit || frameTransform_)) {
-        const QPointF pos = unrotate(e->position());
-        if (drag_ == Drag::FrameEdit) frameDrag(pos, e->modifiers());
-        else dragTransform(toDoc(pos), e->modifiers());
+    if (penDown_ && drag_ != Drag::None) return;
+    releaseAt(unrotate(e->position()), e->button(), e->buttons(), e->modifiers());
+}
+
+void CanvasWidget::releaseAt(QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods)
+{
+    if (buttons == Qt::NoButton && (drag_ == Drag::FrameEdit || frameTransform_)) {
+        if (drag_ == Drag::FrameEdit) frameDrag(at, mods);
+        else dragTransform(toDoc(at), mods);
     }
-    if (drag_ == Drag::Artboard && e->buttons() == Qt::NoButton) {
-        lastPos_ = unrotate(e->position());
-        artboardDrag(lastPos_, e->modifiers());
+    if (drag_ == Drag::Artboard && buttons == Qt::NoButton) {
+        lastPos_ = at;
+        artboardDrag(lastPos_, mods);
     }
-    if (drag_ == Drag::Perspective && e->buttons() == Qt::NoButton) {
-        const QPointF to = toDoc(unrotate(e->position()));
-        if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, e->modifiers());
+    if (drag_ == Drag::Perspective && buttons == Qt::NoButton) {
+        const QPointF to = toDoc(at);
+        if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, mods);
     }
-    if (drag_ == Drag::Puppet && e->buttons() == Qt::NoButton) {
-        const QPointF end = unrotate(e->position());
-        if (end != lastPos_) puppetMove(end, e->modifiers());
+    if (drag_ == Drag::Puppet && buttons == Qt::NoButton) {
+        if (at != lastPos_) puppetMove(at, mods);
     }
-    if (magnetic_ && e->button() == Qt::LeftButton) magneticRelease(unrotate(e->position()), e->modifiers());
-    if (drag_ == Drag::Freeform && e->buttons() == Qt::NoButton) pathDrag(toDoc(unrotate(e->position())), e->modifiers());
-    if (drag_ == Drag::Count && e->buttons() == Qt::NoButton) lastPos_ = unrotate(e->position());
-    if (drag_ == Drag::SelectBrush && e->buttons() == Qt::NoButton) {
-        const auto end = toDoc(unrotate(e->position()));
+    if (magnetic_ && button == Qt::LeftButton) magneticRelease(at, mods);
+    if (drag_ == Drag::Freeform && buttons == Qt::NoButton) pathDrag(toDoc(at), mods);
+    if (drag_ == Drag::Count && buttons == Qt::NoButton) lastPos_ = at;
+    if (drag_ == Drag::SelectBrush && buttons == Qt::NoButton) {
+        const auto end = toDoc(at);
         if (path_.empty() || path_.back() != end) addSelectionDab(end);
     }
-    if (drag_ == Drag::Quick && e->buttons() == Qt::NoButton) {
-        const auto end = toDoc(unrotate(e->position()));
+    if (drag_ == Drag::Quick && buttons == Qt::NoButton) {
+        const auto end = toDoc(at);
         if (path_.empty() || path_.back() != end) path_.push_back(end);
     }
-    if (drag_ == Drag::Lasso && draft_.isOpen()) currentDoc_ = toDoc(unrotate(e->position())); // le sommet se pose ici
-    mods_ = e->modifiers(); // Alt au relâchement du lasso
-    if (e->buttons() == Qt::NoButton) pointerRelease();
+    if (drag_ == Drag::Lasso && draft_.isOpen()) currentDoc_ = toDoc(at); // le sommet se pose ici
+    mods_ = mods; // Alt au relâchement du lasso
+    if (buttons == Qt::NoButton) pointerRelease();
 }
 
 void CanvasWidget::showSymmetryAlert()
@@ -8427,34 +8459,144 @@ void CanvasWidget::showSymmetryAlert()
     box->show();
 }
 
+// Pression du stylet après la courbe des Préférences ; sans la pression, il peint comme une souris
+double CanvasWidget::penPressure(double measured) const
+{
+    if (!tools_->tabletPressure || !std::isfinite(measured)) return 1;
+    const float p = std::clamp(static_cast<float>(measured), 0.0f, 1.0f);
+    return tools_->pressureCurve.linear() ? p : tools_->pressureCurve.eval(p);
+}
+
+// Changer d'outil valide une saisie, un cadre ou un contour en cours : le bout du stylet attend alors
+bool CanvasWidget::penCanFlip() const
+{
+    return drag_ == Drag::None && !isTransforming() && !isPuppetWarping() && !isPerspectiveWarping() && !text_ && !polygon_ && !draft_.isOpen() &&
+           freeform_.empty() && !camBox_ && !editBox_ && !cropPending() && !pquad_;
+}
+
+// Le bout gomme choisit la Gomme et la pointe rend l'outil d'avant ; chaque retournement compte une fois (PhotoCraft,
+// sync_eraser_tool)
+void CanvasWidget::penFlip(bool eraser)
+{
+    if (tools_->penEraser == eraser || !penCanFlip()) return;
+    tools_->penEraser = eraser;
+    emit penEndChanged(eraser);
+}
+
+// Le trait recommence des pixels d'avant l'appui : un seul tampon, à la pression la plus forte
+void CanvasWidget::repaintTap(const PenTap& tap)
+{
+    img::Plane* target = session_->paintTarget();
+    img::Layer* layer = session_->doc().activeLayer();
+    if (!target || !layer) return;
+    airTimer_.stop();
+    healPreview_.stop();
+    historyClick_ = {};
+    stroke_.reset();
+    retouch_.reset();
+    heal_.reset();
+    mixer_.reset();
+    mixerLate_.clear();
+    if (tap.load) tools_->mixerState = *tap.load;
+    // Les tuiles que le premier tampon a changées
+    QRect changed;
+    for (const auto& [key, tile] : target->pixels.tiles()) {
+        const auto it = tap.before.tiles().find(key);
+        if (it != tap.before.tiles().end() && it->second == tile) continue;
+        const int tx = img::tileKeyX(key), ty = img::tileKeyY(key);
+        changed |= QRect(target->x + tx * img::kTile, target->y + ty * img::kTile, img::kTile, img::kTile);
+    }
+    target->pixels = tap.before;
+    if (!changed.isEmpty()) session_->notifyPixels(changed);
+    const QScopedValueRollback<img::PenPose> pose(pose_, tap.pose);
+    const QScopedValueRollback seed(playedSeed_, std::optional(strokeSeed_));
+    if (tape_ && !tape_->empty()) tape_->front().pressure = static_cast<float>(tap.peak);
+    drag_ = Drag::None;
+    beginPaint(layer, tap.at, tap.peak, tap.mods, tap.eraser);
+}
+
+// Fin d'un trait au stylet. Qt donne la position du relâchement sans mouvement avant lui : le trait va jusque-là, à la
+// pression du dernier point, celle du relâchement étant déjà nulle (PhotoCraft)
+void CanvasWidget::penStrokeEnd(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    double pressure = pressure_;
+    if (const auto tap = std::exchange(penTap_, std::nullopt)) {
+        pressure = tap->peak;
+        if (tap->peak > tap->pressure) repaintTap(*tap);
+    }
+    if (drag_ == Drag::Paint && toDoc(pos) != strokeLast_) pointerMove(pos, pressure, mods);
+}
+
 void CanvasWidget::tabletEvent(QTabletEvent* e)
 {
-    // Événement accepté : Qt n'envoie alors pas le clic de souris équivalent.
+    // Événement accepté : Qt n'envoie alors pas la souris équivalente. Il l'envoie pour un évènement refusé.
+    const bool eraser = e->pointerType() == QPointingDevice::PointerType::Eraser;
+    const Qt::MouseButton button = e->button();
+    const bool barrel = button != Qt::NoButton && button != Qt::LeftButton;
+    if (e->type() == QEvent::TabletMove && e->buttons() == Qt::NoButton) {
+        // Survol : la souris équivalente fait entrer et sortir le pointeur des vues et des panneaux, montre la forme et les
+        // cibles des outils. Accepté, la vue n'apprenait jamais que le stylet était sur elle.
+        if (penDown_) { // la pointe s'est levée sans que son relâchement arrive
+            penTap_.reset();
+            if (drag_ != Drag::None) releaseAt(lastPos_, Qt::LeftButton, Qt::NoButton, e->modifiers());
+            penDown_ = false;
+        }
+        penFlip(eraser);
+        e->ignore();
+        return;
+    }
+    if (barrel) { // bouton du corps : clic droit (menus, réglage de la forme) ou du milieu, comme la souris
+        e->ignore();
+        return;
+    }
     const QScopedValueRollback<bool> pen(pen_, true);
     // Inclinaison et rotation du corps du stylet ; le curseur d'un aérographe vaut la molette (0 à 1), 1 sans curseur
-    img::PenPose measured{static_cast<float>(e->xTilt()), static_cast<float>(e->yTilt()), static_cast<float>(e->rotation()), 1, true};
-    if (e->pointingDevice() && e->pointingDevice()->capabilities().testFlag(QInputDevice::Capability::TangentialPressure))
-        measured.wheel = std::clamp((static_cast<float>(e->tangentialPressure()) + 1) / 2, 0.0f, 1.0f);
+    img::PenPose measured;
+    if (tools_->tabletPressure) {
+        const auto axis = [](double v) { return std::isfinite(v) ? static_cast<float>(std::clamp(v, -90.0, 90.0)) : 0.0f; };
+        const auto has = [e](QInputDevice::Capability c) { return e->pointingDevice() && e->pointingDevice()->capabilities().testFlag(c); };
+        measured = {axis(e->xTilt()), axis(e->yTilt()), std::isfinite(e->rotation()) ? static_cast<float>(e->rotation()) : 0.0f, 1, true};
+        measured.rotates = measured.rotation != 0 || has(QInputDevice::Capability::Rotation);
+        if (has(QInputDevice::Capability::TangentialPressure) && std::isfinite(e->tangentialPressure()))
+            measured.wheel = std::clamp((static_cast<float>(e->tangentialPressure()) + 1) / 2, 0.0f, 1.0f);
+    }
     const QScopedValueRollback<img::PenPose> pose(pose_, measured);
-    const bool eraser = e->pointerType() == QPointingDevice::PointerType::Eraser;
+    const QPointF pos = unrotate(e->position());
+    const double pressure = penPressure(e->pressure());
     switch (e->type()) {
-    case QEvent::TabletPress:
+    case QEvent::TabletPress: {
         setFocus();
-        pointerPress(unrotate(e->position()), e->pressure(), e->button(), e->modifiers(), eraser);
+        penTap_.reset();
+        if (std::exchange(penDown_, false) && drag_ != Drag::None) pointerRelease(); // le relâchement d'avant s'est perdu
+        if (drag_ != Drag::None) break; // la souris dessine
+        penFlip(eraser);
+        penDown_ = true;
+        // Double-clic : même délai qu'à la souris, et plus de jeu, une pointe ne se repose jamais au même endroit
+        const auto last = std::exchange(penClick_, e->timestamp() ? std::optional(PenClick{static_cast<ulong>(e->timestamp()), e->position()}) : std::nullopt);
+        const auto* hints = QGuiApplication::styleHints();
+        if (last && e->timestamp() - last->time < static_cast<quint64>(hints->mouseDoubleClickInterval()) &&
+            QLineF(last->at, e->position()).length() <= std::max(hints->mouseDoubleClickDistance(), 6)) {
+            penClick_.reset();
+            if (doubleClick(pos, Qt::LeftButton, e->modifiers())) break;
+        }
+        pressure_ = pressure;
+        pointerPress(pos, pressure, Qt::LeftButton, e->modifiers(), eraser && tools_->tool != Tool::Eraser);
         break;
+    }
     case QEvent::TabletMove:
+        if (!penDown_ && drag_ != Drag::None) break;
         eventStamp_ = e->timestamp();
-        pointerMove(unrotate(e->position()), drag_ == Drag::Paint || magnetic_ ? e->pressure() : 1.0, e->modifiers());
+        pointerMove(pos, drag_ == Drag::Paint || magnetic_ ? pressure : 1.0, e->modifiers());
         eventStamp_ = 0;
         reportHover(e->position());
         break;
     case QEvent::TabletRelease:
-        if (drag_ == Drag::Freeform) pathDrag(toDoc(unrotate(e->position())), e->modifiers());
-        if (magnetic_) magneticRelease(unrotate(e->position()), e->modifiers());
-        if (drag_ == Drag::Count) lastPos_ = unrotate(e->position());
-        if (drag_ == Drag::Lasso && draft_.isOpen()) currentDoc_ = toDoc(unrotate(e->position()));
-        mods_ = e->modifiers();
-        pointerRelease();
+        if (!penDown_ && drag_ != Drag::None) break;
+        if (drag_ == Drag::Paint) penStrokeEnd(pos, e->modifiers());
+        penTap_.reset();
+        // Le bouton du corps peut rester enfoncé : la pointe levée finit le geste
+        releaseAt(pos, Qt::LeftButton, Qt::NoButton, e->modifiers());
+        penDown_ = false;
         break;
     default:
         break;

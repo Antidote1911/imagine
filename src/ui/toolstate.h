@@ -600,6 +600,12 @@ struct ToolState {
     int nudgeBundlePauseMs = 5000;
     bool createNewLayerWhenBrushing = false; // sur un texte ou un objet dynamique
     bool arrowsRotateTip = true;      // Préférences › Outils : ← et → tournent la pointe des outils de peinture
+    // Préférences › Outils : stylet. Sans la pression, il peint comme une souris ; la courbe la corrige avant toute forme
+    bool tabletPressure = true;
+    img::ResponseCurve pressureCurve;
+    bool eraserTipFromBrush = false; // le bout gomme du stylet garde la pointe de l'outil qu'il remplace
+    bool penEraser = false;          // bout du stylet vu en dernier : vrai, la gomme
+    std::optional<Tool> penTool;     // l'outil que rendra la pointe, quand le bout gomme a choisi la Gomme
     bool zoomClickedToCenter = false; // Préférences › Outils › « Zoomer sur le point cliqué » : il vient au centre
     bool rotateAll = false; // outil Rotation de l'affichage : « Pivoter toutes les fenêtres »
     bool wheelZooms = false; // Préférences › Outils › « Zoom avec la molette de défilement »
@@ -897,6 +903,21 @@ struct ToolState {
         if (tool == Tool::Pencil) {
             b.aliased = true;
             if (b.pressureOpacity) b.transfer.enabled = true;
+        }
+        if (tool == Tool::Eraser && eraserTipFromBrush && penTool) {
+            // La géométrie seule : la Gomme garde son espacement, ses dynamiques et ses réglages (PhotoCraft #19007)
+            const Tool own = std::exchange(tool, *penTool);
+            if (painting()) {
+                const img::BrushSettings& from = activeBrush();
+                b.size = from.size;
+                b.hardness = from.hardness;
+                b.tip = from.tip;
+                b.angle = from.angle;
+                b.roundness = from.roundness;
+                b.flipX = from.flipX;
+                b.flipY = from.flipY;
+            }
+            tool = own;
         }
         return b;
     }

@@ -20008,6 +20008,54 @@ Do you want to continue?</translation>
         <source>Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.</source>
         <translation>Invalid numeric entry. An integer between %1 and %2 is required. Last valid value restored.</translation>
     </message>
+    <message>
+        <source>Effacer avec la pointe de la forme active en utilisant la gomme d’un stylet</source>
+        <translation>Erase with Active Brush Tip When Using Stylus Eraser</translation>
+    </message>
+    <message>
+        <source>Avec une tablette, le bout gomme du stylet efface avec la pointe de l’outil de peinture actif.</source>
+        <translation>On a tablet, the eraser end of the stylus erases with the tip of the active painting tool.</translation>
+    </message>
+    <message>
+        <source>Utiliser la pression de la tablette</source>
+        <translation>Use Tablet Pressure</translation>
+    </message>
+    <message>
+        <source>La pression, l’inclinaison et la rotation du stylet règlent la forme. Décoché, le stylet peint comme une souris.</source>
+        <translation>The stylus pressure, tilt and rotation drive the brush. When off, the stylus paints like a mouse.</translation>
+    </message>
+    <message>
+        <source>Courbe de pression</source>
+        <translation>Pressure Curve</translation>
+    </message>
+    <message>
+        <source>En abscisse, l’appui sur le stylet ; en ordonnée, la force du trait. Faites glisser les points pour changer la courbe.</source>
+        <translation>Horizontally, how hard the stylus is pressed; vertically, the strength of the stroke. Drag the points to change the curve.</translation>
+    </message>
+    <message>
+        <source>Linéaire</source>
+        <translation>Linear</translation>
+    </message>
+    <message>
+        <source>La force du trait suit exactement la pression.</source>
+        <translation>The strength of the stroke follows the pressure exactly.</translation>
+    </message>
+    <message>
+        <source>Douce</source>
+        <translation>Soft</translation>
+    </message>
+    <message>
+        <source>Un appui léger peint déjà fort.</source>
+        <translation>A light touch already paints strongly.</translation>
+    </message>
+    <message>
+        <source>Dure</source>
+        <translation>Hard</translation>
+    </message>
+    <message>
+        <source>Il faut appuyer fort pour peindre à pleine force.</source>
+        <translation>Press hard to paint at full strength.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

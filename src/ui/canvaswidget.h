@@ -466,6 +466,7 @@ protected:
 signals:
     void pictureChanged(); // showReady a donné une autre image sans que le document change
     void rolloverChanged(int layer); // calque dont la vue montre le contour au survol (−1 : aucun)
+    void penEndChanged(bool eraser); // le stylet a été retourné : bout gomme, ou pointe
     void textEditChanged(); // saisie de texte commencée, finie, ou réglages du texte en cours changés
     void shapeDialogRequested(QPointF docPos); // clic sans glisser avec un outil de forme : « Créer un rectangle »…
     void noteCreated(); // l'outil Annotation a posé une note : la fenêtre ouvre le panneau Annotations
@@ -1371,7 +1372,34 @@ private:
     QTimer airTimer_; // aérographe : des tampons tombent tant que le bouton est enfoncé
     qint64 moveNs_ = 0; // dernier déplacement du pointeur pendant le trait (strokeClock_)
     bool pen_ = false;  // l'événement en cours vient d'un stylet
-    img::PenPose pose_; // et sa pose (une souris n'en a pas)
+    img::PenPose pose_; // et sa pose (une souris n'en a pas, ni un stylet quand sa pression ne sert pas)
+    // Souris et stylet mêlés : le geste appartient à celui qui l'a commencé
+    bool penDown_ = false;
+    // Appui du stylet encore sur place : relâché là, il peint son seul tampon à la plus forte pression atteinte, la première
+    // mesure d'un contact étant souvent bien plus légère que l'appui (PhotoCraft #1798)
+    struct PenTap {
+        QPointF at;
+        double pressure = 1, peak = 1;
+        Qt::KeyboardModifiers mods;
+        bool eraser = false;
+        img::PenPose pose;
+        img::TileBuffer before;
+        std::optional<img::MixerState> load; // Pinceau mélangeur : sa charge d'avant l'appui
+    };
+    std::optional<PenTap> penTap_;
+    void repaintTap(const PenTap& tap);
+    void penStrokeEnd(QPointF pos, Qt::KeyboardModifiers mods);
+    // Dernier appui du stylet : Qt ne fait pas de double-clic d'un évènement de tablette accepté
+    struct PenClick {
+        ulong time = 0;
+        QPointF at;
+    };
+    std::optional<PenClick> penClick_;
+    double penPressure(double measured) const;
+    bool penCanFlip() const;
+    void penFlip(bool eraser);
+    bool doubleClick(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods); // faux : un appui ordinaire
+    void releaseAt(QPointF pos, Qt::MouseButton button, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods);
     // Visible dès le premier tampon, interactive une fois le trait terminé.
     QPointer<QMessageBox> symmetryAlert_;
     void showSymmetryAlert();

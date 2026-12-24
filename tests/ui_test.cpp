@@ -86,6 +86,10 @@
 #include "homescreen.h"
 #include "imageprocessor.h"
 #include "core/imagefile.h"
+#ifdef IMAGINE_TEST_QPA
+#include <qpa/qwindowsysteminterface.h>
+#include <qpa/qwindowsysteminterface_p.h>
+#endif
 #include "core/artboard.h"
 #include "core/layercomps.h"
 #include "core/frame.h"
@@ -64697,6 +64701,320 @@ private slots:
         pen(QEvent::TabletRelease, 80);
         QVERIFY(!alert());
         QSettings().remove(key);
+    }
+
+    // Stylet, par le chemin complet de Qt : évènement de la plateforme, fenêtre, vue, trait. Les mesures sont simulées
+    void tabletPen()
+    {
+#ifndef IMAGINE_TEST_QPA
+        QSKIP("en-têtes privés de Qt absents");
+#else
+        using Window = QWindowSystemInterface;
+        QWindowSystemInterfacePrivate::TabletEvent::setPlatformSynthesizesMouse(false); // comme X11 et Wayland
+        using Cap = QInputDevice::Capability;
+        const auto caps = Cap::Position | Cap::Pressure | Cap::XTilt | Cap::YTilt | Cap::Rotation | Cap::TangentialPressure;
+        QPointingDevice tip(QStringLiteral("Stylet"), 71, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen, caps, 1, 3);
+        QPointingDevice rubber(QStringLiteral("Gomme"), 72, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Eraser, caps, 1, 3);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 150, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->zoomActual();
+        auto* s = canvas->session();
+        s->addLayer();
+        ulong clock = 100000;
+        struct Pose {
+            double tiltX = 0, tiltY = 0, wheel = 0, rotation = 0;
+        } pose;
+        const auto sendAt = [&](QPointF global, Qt::MouseButtons buttons, double pressure, const QPointingDevice& device) {
+            Window::handleTabletEvent(w.windowHandle(), clock += 10, &device, w.mapFromGlobal(global), global, buttons, pressure, pose.tiltX, pose.tiltY, pose.wheel,
+                                      pose.rotation, 0, {});
+            QCoreApplication::processEvents();
+        };
+        const auto pen = [&](double x, double y, Qt::MouseButtons buttons, double pressure) { sendAt(canvas->mapToGlobal(canvas->fromDoc({x, y})), buttons, pressure, tip); };
+        const auto rest = [&] { clock += 5000; }; // pas de double-clic avec l'appui d'avant
+        const auto pixels = [&] { return s->doc().activeLayer()->pixels; };
+        const auto alpha = [&](int x, int y) { return int(pixels().pixel(x, y).a); };
+        const auto clean = [&] {
+            rest();
+            while (s->history().index() > 1) s->undo();
+        };
+        const auto close = [](const img::TileBuffer& a, const img::TileBuffer& b) {
+            for (int y = 0; y < 150; ++y)
+                for (int x = 0; x < 240; ++x) {
+                    const img::Rgba8 p = a.pixel(x, y), q = b.pixel(x, y);
+                    if (std::max({std::abs(p.r - q.r), std::abs(p.g - q.g), std::abs(p.b - q.b), std::abs(p.a - q.a)}) > 1) return false;
+                }
+            return true;
+        };
+
+        // Le survol fait entrer le pointeur dans la vue en quittant un panneau, puis en sortir
+        QSignalSpy hovers(canvas, &CanvasWidget::hoverChanged);
+        auto* bar = w.findChild<OptionsBar*>();
+        QVERIFY(bar);
+        const QPointF outside = bar->mapToGlobal(QPointF(bar->width() - 5, 5));
+        sendAt(outside, {}, 0, tip);
+        pen(60, 60, {}, 0);
+        QVERIFY(canvas->underMouse());
+        QVERIFY(!hovers.isEmpty() && hovers.last().first().value<std::optional<QPointF>>());
+        sendAt(outside, {}, 0, tip);
+        QVERIFY(!canvas->underMouse());
+        QVERIFY(!hovers.last().first().value<std::optional<QPointF>>());
+
+        // Pression qui monte : chaque tampon a la largeur de la pression du chemin, positions en fraction de pixel comprises
+        w.setTool(Tool::Brush);
+        w.tools().foreground = Qt::black;
+        w.tools().brush = {.size = 40, .hardness = 1, .spacing = 0.05f, .pressureSize = true};
+        w.tools().brush.smoothing.enabled = false;
+        const auto widthAt = [&](int x) {
+            int n = 0;
+            for (int y = 0; y < 150; ++y) n += alpha(x, y) > 127;
+            return n;
+        };
+        pen(30.25, 75.5, {}, 0);
+        pen(30.25, 75.5, Qt::LeftButton, 0);
+        for (int i = 1; i <= 40; ++i) pen(30.25 + 4.0 * i, 75.5, Qt::LeftButton, i / 40.0);
+        pen(190.25, 75.5, {}, 0);
+        for (const int x : {70, 110, 150}) QVERIFY2(std::abs(widthAt(x) - (x - 30) / 4) <= 3, qPrintable(QStringLiteral("%1 : %2").arg(x).arg(widthAt(x))));
+        for (int x = 60; x < 180; ++x) QVERIFY(widthAt(x + 1) >= widthAt(x) - 1); // sans à-coup
+        QVERIFY(widthAt(190) >= 38); // la pression nulle du relâchement n'amincit pas la fin
+        clean();
+
+        // La position du relâchement compte, à la pression du dernier point
+        pen(40, 75, Qt::LeftButton, 0.5);
+        pen(80, 75, Qt::LeftButton, 0.5);
+        pen(120, 75, {}, 0);
+        QVERIFY(std::abs(widthAt(100) - 20) <= 1);
+        clean();
+
+        // Un appui sur place peint un seul tampon, à la pression la plus forte, quel que soit l'outil
+        const auto tap = [&](std::initializer_list<double> pressures) {
+            bool first = true;
+            for (const double p : pressures) {
+                pen(first ? 90 : 90.1, 70, Qt::LeftButton, p);
+                first = false;
+            }
+            pen(90, 70, {}, 0);
+        };
+        s->fill(img::Rgba8{200, 60, 30, 255}, {}, QStringLiteral("Fond"));
+        const int base = s->history().index();
+        w.tools().brush.pressureOpacity = true;
+        w.tools().retouchSettings(Tool::Dodge).brush = w.tools().brush;
+        w.tools().mixerBrush = w.tools().brush;
+        w.tools().mixer = {.wet = 0.5f, .load = 1, .mix = 0.5f, .flow = 1};
+        w.tools().eraser = w.tools().brush;
+        for (const Tool tool : {Tool::Brush, Tool::Eraser, Tool::Dodge, Tool::MixerBrush}) {
+            w.setTool(tool);
+            w.tools().mixerState = {};
+            tap({0.8});
+            const auto once = pixels();
+            QCOMPARE(s->history().index(), base + 1);
+            s->undo();
+            rest();
+            QVERIFY(!close(once, pixels()));
+            w.tools().mixerState = {};
+            tap({0.1, 0.5, 0.8, 0.3});
+            QCOMPARE(s->history().index(), base + 1);
+            // Le tramage dépend de la graine du trait : deux appuis identiques diffèrent déjà d'un niveau
+            QVERIFY2(close(once, pixels()), qPrintable(QString::number(int(tool))));
+            s->undo();
+            rest();
+            w.tools().mixerState = {};
+        }
+        clean();
+        w.setTool(Tool::Brush);
+        w.tools().brush.pressureOpacity = false;
+
+        // Souris et stylet mêlés : une souris bousculée ne dévie pas le trait, un stylet ne finit pas celui de la souris
+        const auto mouse = [&](QEvent::Type type, double x, double y, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const QPointF at = canvas->fromDoc({x, y});
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), button, buttons, {});
+            QApplication::sendEvent(canvas, &e);
+        };
+        pen(40, 75, Qt::LeftButton, 0.5);
+        mouse(QEvent::MouseMove, 40, 20, Qt::NoButton, Qt::NoButton);
+        mouse(QEvent::MouseButtonRelease, 40, 20, Qt::LeftButton, Qt::NoButton);
+        pen(80, 75, Qt::LeftButton, 0.5);
+        pen(80, 75, {}, 0);
+        QCOMPARE(alpha(40, 40), 0);
+        QVERIFY(std::abs(widthAt(60) - 20) <= 1);
+        clean();
+        mouse(QEvent::MouseButtonPress, 40, 75, Qt::LeftButton, Qt::LeftButton);
+        pen(80, 20, Qt::LeftButton, 0.5);
+        pen(80, 20, {}, 0);
+        QVERIFY(canvas->pointerBusy());
+        mouse(QEvent::MouseButtonRelease, 40, 75, Qt::LeftButton, Qt::NoButton);
+        QVERIFY(!canvas->pointerBusy());
+        QCOMPARE(alpha(80, 20), 0);
+        clean();
+        // Stylet éloigné sans relâchement : le survol suivant finit le trait
+        pen(40, 75, Qt::LeftButton, 0.5);
+        pen(60, 75, Qt::LeftButton, 0.5);
+        QVERIFY(canvas->pointerBusy());
+        Window::handleTabletEvent(w.windowHandle(), clock += 10, &tip, w.mapFromGlobal(canvas->mapToGlobal(QPointF(60, 75))), canvas->mapToGlobal(QPointF(60, 75)), {}, 0, 0, 0, 0,
+                                  0, 0, {});
+        QCoreApplication::processEvents();
+        QVERIFY(!canvas->pointerBusy());
+        clean();
+
+        // Bouton du corps : le clic droit de la souris, menu compris ; pendant un trait, il ne dévie rien
+        QSignalSpy menus(canvas, &CanvasWidget::contextMenuRequested);
+        w.setTool(Tool::RectMarquee);
+        pen(60, 60, {}, 0);
+        QTimer::singleShot(100, [] {
+            if (QWidget* menu = QApplication::activePopupWidget()) menu->close();
+        });
+        pen(60, 60, Qt::RightButton, 0);
+        pen(60, 60, {}, 0);
+        QCOMPARE(menus.count(), 1);
+        QVERIFY(!QApplication::activePopupWidget());
+        w.setTool(Tool::Brush);
+        rest();
+        pen(40, 75, Qt::LeftButton, 0.5);
+        pen(60, 75, Qt::LeftButton | Qt::RightButton, 0.5);
+        pen(80, 75, Qt::LeftButton, 0.5);
+        QVERIFY(canvas->pointerBusy());
+        pen(80, 75, {}, 0);
+        QCOMPARE(menus.count(), 1);
+        QVERIFY(std::abs(widthAt(60) - 20) <= 1);
+        clean();
+
+        // Double-clic, avec le jeu d'une pointe : le Lasso polygonal se ferme
+        w.setTool(Tool::PolygonLasso);
+        for (const QPointF p : {QPointF(20, 20), QPointF(100, 20), QPointF(100, 100)}) {
+            rest();
+            pen(p.x(), p.y(), {}, 0);
+            pen(p.x(), p.y(), Qt::LeftButton, 0.4);
+            pen(p.x(), p.y(), {}, 0);
+        }
+        QVERIFY(s->doc().selection().empty());
+        pen(97, 98, Qt::LeftButton, 0.4);
+        pen(97, 98, {}, 0);
+        QVERIFY(!s->doc().selection().empty());
+        s->deselect();
+
+        // Le bout gomme choisit la Gomme en survolant, la pointe rend l'outil ; un choix explicite reste
+        const auto hover = [&](const QPointingDevice& d) { sendAt(canvas->mapToGlobal(canvas->fromDoc({90, 70})), {}, 0, d); };
+        w.setTool(Tool::Move);
+        hover(tip);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        hover(rubber);
+        QCOMPARE(w.tools().tool, Tool::Eraser);
+        hover(tip);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        hover(rubber);
+        w.setTool(Tool::Pencil);
+        hover(rubber);
+        QCOMPARE(w.tools().tool, Tool::Pencil);
+        hover(tip);
+        QCOMPARE(w.tools().tool, Tool::Pencil);
+        // Préférence : la gomme prend la pointe de l'outil qu'elle remplace, et garde ses autres réglages
+        w.setTool(Tool::Brush);
+        w.tools().brush.size = 60;
+        w.tools().eraser = {.size = 10, .hardness = 1, .flow = 0.6f, .pressureSize = false};
+        QCOMPARE(w.tools().strokeBrush().size, 60.f);
+        hover(rubber);
+        QCOMPARE(w.tools().strokeBrush().size, 10.f);
+        w.tools().eraserTipFromBrush = true;
+        QCOMPARE(w.tools().strokeBrush().size, 60.f);
+        QCOMPARE(w.tools().strokeBrush().flow, 0.6f);
+        QCOMPARE(w.tools().eraser.size, 10.f);
+        hover(tip);
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        w.setTool(Tool::Eraser);
+        QCOMPARE(w.tools().strokeBrush().size, 10.f); // la Gomme choisie à la main garde sa pointe
+        w.tools().eraserTipFromBrush = false;
+        w.setTool(Tool::Brush);
+
+        // Courbe de pression, et « Utiliser la pression de la tablette » décoché : une souris, sans inclinaison
+        w.tools().brush = {.size = 40, .hardness = 1, .pressureSize = true};
+        w.tools().brush.smoothing.enabled = false;
+        w.tools().pressureCurve = img::ResponseCurve(img::CurvePoints{{0, 0}, {.5f, .9f}, {1, 1}});
+        rest();
+        tap({0.5});
+        QVERIFY2(std::abs(widthAt(90) - 36) <= 1, qPrintable(QString::number(widthAt(90))));
+        clean();
+        w.tools().pressureCurve = {};
+        w.tools().brush.shapeDynamics.enabled = true;
+        w.tools().brush.shapeDynamics.roundness.control = img::BrushControl::PenTilt;
+        pose.tiltX = 60;
+        const auto lengthAt = [&](int y) {
+            int n = 0;
+            for (int x = 0; x < 240; ++x) n += alpha(x, y) > 127;
+            return n;
+        };
+        tap({1});
+        QVERIFY(lengthAt(70) >= 39 && widthAt(90) < 20);
+        clean();
+        w.tools().tabletPressure = false;
+        tap({0.2});
+        QVERIFY(lengthAt(70) >= 39 && widthAt(90) >= 39);
+        w.tools().tabletPressure = true;
+        clean();
+
+        // Rotation et molette, de l'évènement jusqu'au tampon ; de 350° à 10°, la forme passe par 0 et non par 180
+        pose = {};
+        w.tools().brush = {.size = 40, .hardness = 1, .spacing = 0.05f, .pressureSize = false};
+        w.tools().brush.smoothing.enabled = false;
+        w.tools().brush.shapeDynamics.enabled = true;
+        w.tools().brush.roundness = 0.1f;
+        w.tools().brush.shapeDynamics.angle.control = img::BrushControl::Rotation;
+        pose.rotation = 90;
+        tap({1});
+        QVERIFY(widthAt(90) >= 36 && lengthAt(70) <= 6);
+        clean();
+        pose.rotation = 350;
+        pen(60, 75, Qt::LeftButton, 1);
+        pose.rotation = 10;
+        pen(160, 75, Qt::LeftButton, 1);
+        pen(160, 75, {}, 0);
+        for (int x = 60; x < 160; ++x) QVERIFY2(widthAt(x) < 16, qPrintable(QStringLiteral("%1 : %2").arg(x).arg(widthAt(x))));
+        clean();
+        pose = {.wheel = -0.5}; // un quart de la course
+        w.tools().brush = {.size = 40, .hardness = 1, .pressureSize = false};
+        w.tools().brush.smoothing.enabled = false;
+        w.tools().brush.shapeDynamics.enabled = true;
+        w.tools().brush.shapeDynamics.size.control = img::BrushControl::StylusWheel;
+        tap({1});
+        QVERIFY2(std::abs(widthAt(90) - 10) <= 1, qPrintable(QString::number(widthAt(90))));
+        QWindowSystemInterfacePrivate::TabletEvent::setPlatformSynthesizesMouse(true);
+#endif
+    }
+
+    // Préférences › Outils : stylet
+    void tabletPreferences()
+    {
+        QSettings settings;
+        for (const char* key : {"tabletPressure", "pressureCurve", "eraserTipFromBrush"}) settings.remove(QStringLiteral("prefs/") + QLatin1String(key));
+        Preferences prefs = Preferences::load();
+        QVERIFY(prefs.tabletPressure && prefs.pressureCurve.linear() && !prefs.eraserTipFromBrush);
+        QTimer::singleShot(0, [] {
+            auto* dlg = QApplication::activeModalWidget();
+            QVERIFY(dlg);
+            auto* on = dlg->findChild<QCheckBox*>(QStringLiteral("tabletPressure"));
+            auto* row = dlg->findChild<QWidget*>(QStringLiteral("pressureCurveRow"));
+            auto* tip = dlg->findChild<QCheckBox*>(QStringLiteral("eraserTipFromBrush"));
+            QVERIFY(on && row && tip);
+            on->setChecked(false);
+            QVERIFY(row->isHidden());
+            on->setChecked(true);
+            QVERIFY(!row->isHidden());
+            tip->setChecked(true);
+            for (auto* b : row->findChildren<QPushButton*>())
+                if (b->text() == QStringLiteral("Douce")) b->click();
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        QVERIFY(askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.tools")))));
+        QVERIFY(prefs.eraserTipFromBrush && prefs.tabletPressure);
+        QVERIFY(std::abs(prefs.pressureCurve.eval(0.3f) - 0.6f) < 1e-4f);
+        prefs.save();
+        QCOMPARE(Preferences::load().pressureCurve, prefs.pressureCurve);
+        QVERIFY(Preferences::load().eraserTipFromBrush);
+        settings.setValue(QStringLiteral("prefs/pressureCurve"), QVariantList{0.5, 1}); // liste abîmée : la droite
+        QVERIFY(Preferences::load().pressureCurve.linear());
+        for (const char* key : {"tabletPressure", "pressureCurve", "eraserTipFromBrush"}) settings.remove(QStringLiteral("prefs/") + QLatin1String(key));
     }
 
     // Pinceau en Couleurs indexées et Bitmap : seules les couleurs de la table, à pleine largeur ; le Produit y peint en

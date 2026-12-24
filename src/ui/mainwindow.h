@@ -609,6 +609,8 @@ private:
         bool used = false;
     };
     std::optional<ToolHold> heldTool_;
+    bool penFlipping_ = false; // le stylet retourné change d'outil, pas l'utilisateur
+    void penEndChanged(bool eraser);
     int handKey_ = 0; // la touche qui a donné l'outil Main
     void activateToolKey(char key, bool shift);
     void finishToolHold();

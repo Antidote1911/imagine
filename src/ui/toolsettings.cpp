@@ -626,7 +626,7 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
 {
     settings.beginGroup(QStringLiteral("tools"));
     settings.setValue(QStringLiteral("version"), 3); // 3 : couleur de tracé par défaut distincte du bleu personnalisé
-    settings.setValue(QStringLiteral("tool"), static_cast<int>(t.tool));
+    settings.setValue(QStringLiteral("tool"), static_cast<int>(t.penTool.value_or(t.tool))); // le stylet retourné ne choisit la Gomme qu'un moment
     settings.setValue(QStringLiteral("foreground"), colorName(t.foreground));
     settings.setValue(QStringLiteral("background"), colorName(t.background));
     // Au-delà du blanc : ses valeurs aussi (PhotoCraft les garde d'un lancement à l'autre)

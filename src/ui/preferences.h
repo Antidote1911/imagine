@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/geometry.h"
+#include "core/responsecurve.h"
 
 #include <functional>
 #include <QRect>
@@ -52,6 +53,9 @@ struct Preferences {
     bool bundleNudges = true;
     int nudgeBundlePauseMs = 5000;
     bool arrowsRotateTip = true;       // ← et → tournent la pointe de la forme
+    bool tabletPressure = true;        // stylet : pression, inclinaison et rotation ; sinon il peint comme une souris
+    img::ResponseCurve pressureCurve;  // réponse à la pression, avant toute forme
+    bool eraserTipFromBrush = false;   // le bout gomme du stylet garde la pointe de l'outil actif
     bool zoomClickedToCenter = false;  // « Zoomer sur le point cliqué »
     // Modules externes : « Dossier de modules externes supplémentaires » (les *.wasm qu'il contient)
     bool extraPluginsOn = false;

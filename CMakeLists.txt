@@ -603,6 +603,10 @@ if(IMAGINE_BUILD_TESTS)
     target_link_libraries(ui_test PRIVATE imagine_remote Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                                               IMAGINE_VERSION="${PROJECT_VERSION}" IMAGINE_CLI="$<TARGET_FILE:imagine-cli>" IMAGINE_CLI_DOCS="$<TARGET_FILE:imagine-cli-docs>" IMAGINE_PROGRAM="$<TARGET_FILE:imagine>")
+    if(TARGET Qt6::GuiPrivate) # stylet simulé au niveau de la plateforme (tabletPen)
+        target_link_libraries(ui_test PRIVATE Qt6::GuiPrivate)
+        target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_QPA)
+    endif()
     add_dependencies(ui_test imagine-cli imagine-cli-docs imagine) # essais de la ligne de commande et du pilotage externe
     add_test(NAME ui COMMAND ui_test)
     set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
