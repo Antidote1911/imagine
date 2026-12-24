@@ -14741,6 +14741,9 @@ static void testHealingPasses()
         {640, 515, [](int x, int y) { return (x / 13 + y / 9) % 5 != 0 && x % 131 != 7; }},
         {300, 7, [](int x, int y) { return x > 5 + y && x < 250; }},
         {40, 30, [](int x, int y) { return x > 10 && x < 17 && y > 10 && y < 19; }},
+        // Des carrés pleins, faits en oblique, et d'autres dont les inconnues touchent le bord de la grille
+        {1100, 640, [](int x, int y) { return x > 0 && y > 0 && x < 1099 && y < 639; }},
+        {700, 610, [](int x, int y) { return x % 211 != 100 || y % 193 != 90; }},
     };
     for (const Shape& s : shapes) {
         const auto n = static_cast<size_t>(s.w) * static_cast<size_t>(s.h);

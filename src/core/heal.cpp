@@ -22,6 +22,10 @@
 #include <span>
 #include <thread>
 
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(_WIN32)
+#include <immintrin.h>
+#endif
+
 namespace img {
 
 namespace {
@@ -311,6 +315,161 @@ void relaxRows(const Grid& g, int from, int to, int left, int right, Four* v, co
     }
 }
 
+// Une case de plus en x et une de moins en y : dans une grille oblique, rangée selon x + y puis y, les quatre voisins d'une
+// diagonale sont dans les deux diagonales d'à côté. Rien n'y attend plus rien : n cases à la fois, avec les mêmes opérations, dans le
+// même ordre, que relaxInner
+void relaxDiagonal(const Four* before, Four* at, const Four* after, int n, const Four& omega, float tol, Moved& moved)
+{
+    const Four pull = omega;
+    Moved seen = moved;
+    for (int l = 0; l < n; ++l) {
+        Four now;
+        for (int c = 0; c < kTogether; ++c) {
+            const float was = at[l].c[c];
+            const float d = pull.c[c] * ((before[l].c[c] + after[l].c[c] + before[l - 1].c[c] + after[l + 1].c[c]) / 4 - was);
+            now.c[c] = was + d;
+            seen.c[c] |= -static_cast<uint32_t>(std::abs(d) >= tol);
+        }
+        at[l] = now;
+    }
+    moved = seen;
+}
+
+// La même, deux cases par registre, sur les processeurs qui ont AVX2. Sans multiplication-addition fusionnée, qui arrondirait
+// autrement. Pas sous Windows : GCC n'y aligne pas la pile pour ces registres
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(_WIN32)
+#define IMAGINE_HEAL_AVX2
+__attribute__((target("avx2"))) void relaxDiagonalWide(const Four* before, Four* at, const Four* after, int n, const Four& omega, float tol, Moved& moved)
+{
+    const __m256 pull = _mm256_broadcast_ps(reinterpret_cast<const __m128*>(omega.c)), quarter = _mm256_set1_ps(0.25f), limit = _mm256_set1_ps(tol);
+    const __m256 sign = _mm256_set1_ps(-0.0f);
+    __m256 seen = _mm256_setzero_ps();
+    int l = 0;
+    for (; l + 2 <= n; l += 2) {
+        const __m256 was = _mm256_loadu_ps(at[l].c);
+        const __m256 across = _mm256_add_ps(_mm256_loadu_ps(before[l].c), _mm256_loadu_ps(after[l].c));
+        const __m256 sum = _mm256_add_ps(_mm256_add_ps(across, _mm256_loadu_ps(before[l - 1].c)), _mm256_loadu_ps(after[l + 1].c));
+        const __m256 d = _mm256_mul_ps(pull, _mm256_sub_ps(_mm256_mul_ps(sum, quarter), was));
+        _mm256_storeu_ps(at[l].c, _mm256_add_ps(was, d));
+        seen = _mm256_or_ps(seen, _mm256_cmp_ps(_mm256_andnot_ps(sign, d), limit, _CMP_GE_OQ));
+    }
+    uint32_t bits[kTogether];
+    _mm_storeu_ps(reinterpret_cast<float*>(bits), _mm_or_ps(_mm256_castps256_ps128(seen), _mm256_extractf128_ps(seen, 1)));
+    for (int c = 0; c < kTogether; ++c) moved.c[c] |= bits[c];
+    if (l < n) relaxDiagonal(before + l, at + l, after + l, n - l, omega, tol, moved);
+}
+#endif
+
+using Diagonal = void (*)(const Four*, Four*, const Four*, int, const Four&, float, Moved&);
+Diagonal diagonalPass()
+{
+#ifdef IMAGINE_HEAL_AVX2
+    static const bool wide = __builtin_cpu_supports("avx2");
+    if (wide) return relaxDiagonalWide;
+#endif
+    return relaxDiagonal;
+}
+
+// Les passes d'un carré, l'une après l'autre, dans une copie oblique : boxes, omegas et moved en ont une chacune. Seules les cases que
+// ces passes liraient sont copiées, seules les inconnues qu'elles changeraient sont rendues. Faux, sans rien faire, si une
+// inconnue du bord de la grille en fait partie : elle n'a pas ses quatre voisins
+bool relaxSkewed(const Grid& g, std::span<const Rect> boxes, Four* v, const Four* omegas, float tol, Moved* moved)
+{
+    int top = std::numeric_limits<int>::max(), bottom = 0;
+    for (const Rect& b : boxes)
+        if (!b.empty()) top = std::min(top, b.y), bottom = std::max(bottom, b.bottom());
+    if (top >= bottom) return true;
+    struct Span {
+        int from = std::numeric_limits<int>::max(), to = 0;
+        void add(int a, int b) { from = std::min(from, a), to = std::max(to, b); }
+    };
+    // Ce que chaque ligne change, puis lit : la ligne n de ces tableaux est top - 1 + n
+    thread_local std::vector<Span> writes, reads;
+    const int rows = bottom - top + 2;
+    writes.assign(static_cast<size_t>(rows), {});
+    for (const Rect& b : boxes)
+        for (int y = b.y; y < b.bottom(); ++y) writes[static_cast<size_t>(y - top + 1)].add(b.x, b.right());
+    reads.assign(static_cast<size_t>(rows), {});
+    Span all;
+    for (int n = 1; n + 1 < rows; ++n) {
+        const Span s = writes[static_cast<size_t>(n)];
+        if (s.from >= s.to) continue;
+        const uint8_t* const row = &g.unknown[static_cast<size_t>(top - 1 + n) * static_cast<size_t>(g.w)];
+        const int y = top - 1 + n;
+        if ((s.from == 0 && row[0]) || (s.to == g.w && row[g.w - 1])) return false;
+        if ((y == 0 || y + 1 == g.h) && std::any_of(row + s.from, row + s.to, [](uint8_t u) { return u != 0; })) return false;
+        reads[static_cast<size_t>(n)].add(std::max(s.from - 1, 0), std::min(s.to + 1, g.w));
+        for (const int side : {n - 1, n + 1}) reads[static_cast<size_t>(side)].add(s.from, s.to);
+        all.add(s.from, s.to);
+    }
+    // La case (x, y) : diagonale x + y - origin, place y - top + 1
+    const int origin = std::max(all.from - 1, 0) + top - 1;
+    const auto stride = static_cast<size_t>(rows), diagonals = static_cast<size_t>(std::min(all.to + 1, g.w) + bottom + 1 - origin);
+    thread_local Unzeroed<Four> skewed;
+    thread_local std::vector<uint8_t> unknown;
+    skewed.resize(std::max(skewed.size(), diagonals * stride));
+    unknown.assign(diagonals * stride, 0);
+    const auto place = [&](int x, int n) { return static_cast<size_t>(x + top - 1 + n - origin) * stride + static_cast<size_t>(n); };
+    const auto eachUnknown = [&](auto fn) { // fn(première case, longueur, ligne) de chaque suite que ces passes changent
+        for (int n = 1; n + 1 < rows; ++n) {
+            const Span s = writes[static_cast<size_t>(n)];
+            if (s.from >= s.to) continue;
+            const int y = top - 1 + n;
+            const Grid::Run* const last = g.runs.data() + g.first[static_cast<size_t>(y) + 1];
+            for (const Grid::Run* run = g.firstRun(y, s.from); run != last && run->from < s.to; ++run) {
+                const int from = std::max(run->from, s.from);
+                fn(from, std::min(run->to, s.to) - from, n);
+            }
+        }
+    };
+    for (int n = 0; n < rows; ++n) {
+        const Span s = reads[static_cast<size_t>(n)];
+        const int y = top - 1 + n;
+        if (s.from >= s.to || y < 0 || y >= g.h) continue;
+        const Four* const row = v + static_cast<size_t>(y) * static_cast<size_t>(g.w);
+        Four* to = &skewed[place(s.from, n)];
+        for (int x = s.from; x < s.to; ++x, to += stride) *to = row[x];
+    }
+    eachUnknown([&](int x, int count, int n) {
+        uint8_t* to = &unknown[place(x, n)];
+        for (int i = 0; i < count; ++i, to += stride) *to = 1;
+    });
+    // Les suites d'inconnues de chaque diagonale
+    thread_local std::vector<Grid::Run> runs;
+    thread_local std::vector<uint32_t> first;
+    runs.clear();
+    first.clear();
+    for (size_t d = 0; d < diagonals; ++d) {
+        first.push_back(static_cast<uint32_t>(runs.size()));
+        const auto begin = unknown.begin() + static_cast<std::ptrdiff_t>(d * stride), end = begin + static_cast<std::ptrdiff_t>(stride);
+        for (auto at = std::find(begin, end, uint8_t{1}); at != end;) {
+            const auto stop = std::find(at, end, uint8_t{0});
+            runs.push_back({static_cast<int>(at - begin), static_cast<int>(stop - begin)});
+            at = std::find(stop, end, uint8_t{1});
+        }
+    }
+    first.push_back(static_cast<uint32_t>(runs.size()));
+    static const Diagonal pass = diagonalPass();
+    for (size_t k = 0; k < boxes.size(); ++k) {
+        const Rect& b = boxes[k];
+        if (b.empty()) continue;
+        for (int d = b.x + b.y - origin; d <= b.right() + b.bottom() - 2 - origin; ++d) {
+            const int from = std::max(b.y, d + origin - b.right() + 1) - top + 1, to = std::min(b.bottom(), d + origin - b.x + 1) - top + 1;
+            for (uint32_t r = first[static_cast<size_t>(d)]; r < first[static_cast<size_t>(d) + 1]; ++r) {
+                const int a = std::max(runs[r].from, from), z = std::min(runs[r].to, to);
+                Four* const at = &skewed[static_cast<size_t>(d) * stride + static_cast<size_t>(a)];
+                if (a < z) pass(at - stride, at, at + stride, z - a, omegas[k], tol, moved[k]);
+            }
+        }
+    }
+    eachUnknown([&](int x, int count, int n) {
+        Four* const row = v + static_cast<size_t>(top - 1 + n) * static_cast<size_t>(g.w) + x;
+        const Four* from = &skewed[place(x, n)];
+        for (int i = 0; i < count; ++i, from += stride) row[i] = *from;
+    });
+    return true;
+}
+
 // Toutes les passes, de 0 à la plus grande limite, par lots, carré par carré : un carré mène les passes de son lot avant de céder
 // la place, et reste ainsi dans le cache de son cœur. D'une passe à l'autre, il recule d'une ligne et d'une colonne : chaque pixel
 // lit exactement ce qu'il lirait si les passes se suivaient, pourvu que les carrés de gauche, du dessus et du lot précédent soient
@@ -328,7 +487,7 @@ Counts relaxTogether(const Grid& g, Four* v, const Counts& limit, float omega, i
         int from = std::numeric_limits<int>::max(), to = 0;
         size_t cells = 0;
     };
-    constexpr int kHigh = 64, kMostBatches = 10;
+    constexpr int kHigh = 64, kMostBatches = 5;
     const int passes = std::ranges::max(limit);
     const int wide = std::clamp(g.w / (threads + 2) / 16 * 16, 32, 256), across = (g.w + wide - 1) / wide, down = (g.h + kHigh - 1) / kHigh;
     std::vector<Lines> lines(static_cast<size_t>(across) * static_cast<size_t>(down));
@@ -369,6 +528,7 @@ Counts relaxTogether(const Grid& g, Four* v, const Counts& limit, float omega, i
     std::mutex merge;
     onThreads(static_cast<int>(std::min({static_cast<size_t>(threads), static_cast<size_t>(across) * static_cast<size_t>(batches), order.size()})), [&](int) {
         std::vector<Moved> mine(pull.size());
+        std::vector<Rect> boxes; // celles d'un carré, une par passe de son lot
         for (size_t t = taken++; t < order.size(); t = taken++) {
             const auto [b, row] = order[t];
             const auto waitFor = [](const std::atomic<int>& tiles, int i) {
@@ -383,10 +543,19 @@ Counts relaxTogether(const Grid& g, Four* v, const Counts& limit, float omega, i
                     start({true, true, true, true}, Rect{x, y, std::min((i + 1) * wide + 1, g.w) - x, std::min((row + 1) * kHigh + 1, g.h) - y});
                 }
                 const Lines& in = lines[static_cast<size_t>(row) * static_cast<size_t>(across) + static_cast<size_t>(i)];
-                for (int k = b * batch; k < std::min((b + 1) * batch, passes) && in.from < in.to; ++k) {
+                const int begin = b * batch, end = in.from < in.to ? std::min(begin + batch, passes) : begin;
+                boxes.clear();
+                for (int k = begin; k < end; ++k) {
                     const int from = std::max(row * kHigh - k, in.from), to = std::min(row + 1 == down ? g.h : (row + 1) * kHigh - k, in.to);
                     const int left = std::max(i * wide - k, 0), right = i + 1 == across ? g.w : std::max((i + 1) * wide - k, 0);
-                    relaxRows(g, from, to, left, right, v, pull[static_cast<size_t>(k)], tol, mine[static_cast<size_t>(k)]);
+                    boxes.push_back({left, from, right - left, to - from});
+                }
+                // Assez d'inconnues et de passes pour payer la copie
+                const bool skewed = end - begin >= 4 && in.cells * 3 >= static_cast<size_t>(wide) * kHigh &&
+                                    relaxSkewed(g, boxes, v, &pull[static_cast<size_t>(begin)], tol, &mine[static_cast<size_t>(begin)]);
+                for (int k = begin; k < end && !skewed; ++k) {
+                    const Rect& box = boxes[static_cast<size_t>(k - begin)];
+                    relaxRows(g, box.y, box.bottom(), box.x, box.right(), v, pull[static_cast<size_t>(k)], tol, mine[static_cast<size_t>(k)]);
                 }
                 doneOf(b, row).store(i + 1, std::memory_order_release);
             }
@@ -735,12 +904,14 @@ template <class F> Rect writeTiles(Plane& layer, const DocumentColor& c, Rect g,
     std::mutex lock;
     return eachTile(local, [&](int tx, int ty, Rect part) {
         Rect changed;
+        const auto fn = make(part.translated(layer.x, layer.y));
+        if constexpr (requires { fn.idle(); })
+            if (fn.idle()) return changed;
         std::optional<NativeTileWriter> writer;
         thread_local std::vector<float> px;
         px.resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * ch);
         readNative(from.pixels, c, part.translated(layer.x - from.x, layer.y - from.y), px.data());
         float* p = px.data();
-        const auto fn = make(part.translated(layer.x, layer.y));
         for (int y = part.y; y < part.bottom(); ++y)
             for (int x = part.x; x < part.right(); ++x, p += ch) {
                 float was[5];
@@ -792,17 +963,34 @@ template <class F> Rect applyPatches(Plane& layer, const Plane& before, Rect g, 
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
         // Sur les couches du document, comme une couleur de peinture propre à chaque pixel
         const auto ch = static_cast<size_t>(c->format.channels());
-        return writeTiles(layer, *c, g, before, [&](Rect part) {
-            return [&, part, from = patch(part)](int x, int y, float* p) {
+        struct Pose {
+            const DocumentColor& c;
+            Rect part;
+            Patch from;
+            size_t ch;
+            bool keepAlpha;
+            BlendMode mode;
+            // Rien à poser dans cette tuile : inutile de la lire
+            bool idle() const
+            {
+                for (int y = 0; y < part.h; ++y) {
+                    const float* const row = from.cov + static_cast<size_t>(y) * from.stride;
+                    if (std::any_of(row, row + part.w, [](float k) { return k > 0; })) return false;
+                }
+                return true;
+            }
+            bool operator()(int x, int y, float* p) const
+            {
                 const size_t i = static_cast<size_t>(y - part.y) * from.stride + static_cast<size_t>(x - part.x);
                 if (from.cov[i] <= 0) return false;
                 PaintColor v;
                 std::copy_n(&from.healed[i * ch], ch, v.native.begin());
-                clampPixel(c->format, v.native.data());
-                paintPixel(*c, p, v, std::min(from.cov[i], 1.0f), mode, keepAlpha, PaintMix::Brush);
+                clampPixel(c.format, v.native.data());
+                paintPixel(c, p, v, std::min(from.cov[i], 1.0f), mode, keepAlpha, PaintMix::Brush);
                 return true;
-            };
-        });
+            }
+        };
+        return writeTiles(layer, *c, g, before, [&](Rect part) { return Pose{*c, part, patch(part), ch, keepAlpha, mode}; });
     }
     std::mutex lock;
     return eachTile(g.translated(-layer.x, -layer.y), [&](int tx, int ty, Rect part) {
