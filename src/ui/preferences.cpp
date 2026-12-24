@@ -1,4 +1,7 @@
 #include "preferences.h"
+
+#include "core/memory.h"
+#include "scratchdisk.h"
 #include "core/histogram.h"
 
 #include "icons.h"
@@ -343,6 +346,13 @@ Preferences Preferences::load()
     p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 1, 100);
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
     p.lutFolder = s.value(QStringLiteral("prefs/lutFolder"), p.lutFolder).toString();
+    if (const QVariant v = s.value(QStringLiteral("prefs/scratchDisks")); v.isValid()) { // « 1|dossier » : coché ; « 0|dossier » : non
+        p.scratchFolders.clear();
+        for (const QString& f : v.toStringList())
+            if (f.size() > 2 && f[1] == QLatin1Char('|')) p.scratchFolders.append({f.mid(2), f[0] == QLatin1Char('1')});
+    }
+    p.scratchLimitMb = std::max(0, s.value(QStringLiteral("prefs/scratchLimitMb"), p.scratchLimitMb).toInt());
+    p.memoryPercent = std::clamp(s.value(QStringLiteral("prefs/memoryPercent"), p.memoryPercent).toInt(), 1, 95);
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
     p.cacheLevels = std::clamp(s.value(QStringLiteral("prefs/cacheLevels"), p.cacheLevels).toInt(), 1, img::kMaxHistogramLevel);
     if (const int size = s.value(QStringLiteral("prefs/cacheTileSize")).toInt(); std::ranges::find(kCacheTileSizes, size) != kCacheTileSizes.end()) p.cacheTileSize = size;
@@ -458,6 +468,11 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/pdfDpi"), pdfDpi);
     s.setValue(QStringLiteral("prefs/pdfFirstPage"), pdfFirstPage);
     s.setValue(QStringLiteral("prefs/pdfLastPage"), pdfLastPage);
+    QStringList disks;
+    for (const ScratchFolder& f : scratchFolders) disks << (f.on ? QStringLiteral("1|") : QStringLiteral("0|")) + f.path;
+    s.setValue(QStringLiteral("prefs/scratchDisks"), disks);
+    s.setValue(QStringLiteral("prefs/scratchLimitMb"), scratchLimitMb);
+    s.setValue(QStringLiteral("prefs/memoryPercent"), memoryPercent);
     s.setValue(QStringLiteral("prefs/historyStates"), historyStates);
     s.setValue(QStringLiteral("prefs/cacheLevels"), cacheLevels);
     s.setValue(QStringLiteral("prefs/cacheTileSize"), cacheTileSize);
@@ -1079,6 +1094,23 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Exportation rapide"), quick), group(QCoreApplication::translate("Preferences", "Exporter sous"), exportAs)}));
 
     // Performances
+    // Utilisation de la mémoire (PhotoCraft, Memory Usage Percent)
+    auto* memoryPercent = new WholeField(1, 95, prefs.memoryPercent);
+    memoryPercent->setObjectName(QStringLiteral("prefsMemoryPercent"));
+    memoryPercent->setToolTip(QCoreApplication::translate("Preferences", "La part de la mémoire de l'ordinateur qu'Imagine peut prendre. Au-delà, d'anciens états d'historique passent sur le disque de travail. Prend effet aussitôt."));
+    auto* memoryRow = new QWidget;
+    auto* memoryLine = new QHBoxLayout(memoryRow);
+    memoryLine->setContentsMargins(0, 0, 0, 0);
+    memoryLine->addWidget(memoryPercent);
+    memoryLine->addWidget(new QLabel(QStringLiteral("%")));
+    memoryLine->addStretch();
+    auto* memoryBox = new QFormLayout;
+    memoryBox->addRow(QCoreApplication::translate("Preferences", "Utilisation de la mémoire :"), memoryRow);
+    if (const auto ram = img::measureMemory().total; ram > 0) {
+        auto* installed = new QLabel(QCoreApplication::translate("Preferences", "Mémoire disponible pour Imagine : %1 Go").arg(QLocale().toString(static_cast<double>(ram) / (1u << 30), 'f', 1)));
+        installed->setEnabled(false);
+        memoryBox->addRow(QString(), installed);
+    }
     auto* history = spin(1, 1000, prefs.historyStates);
     auto* cache = new QFormLayout;
     cache->addRow(QCoreApplication::translate("Preferences", "États d'historique :"), history);
@@ -1135,11 +1167,83 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* diagnosticNote = new QLabel(QCoreApplication::translate("Preferences", "Conserve localement les 100 derniers événements techniques, sans image, nom de fichier ni texte saisi. Aucun envoi automatique. Consultez les rapports dans Aide › Rapports de plantage."));
     diagnosticNote->setWordWrap(true);
     diagnosticBox->addWidget(diagnosticNote);
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Historique et cache"), cache),
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Mémoire"), memoryBox),
+                           group(QCoreApplication::translate("Preferences", "Historique et cache"), cache),
                            group(QCoreApplication::translate("Preferences", "Paramètres du processeur graphique"), gpuBox),
                            group(QCoreApplication::translate("Preferences", "Diagnostic"), diagnosticBox)}));
 
-    stack->addWidget(notYet()); // Disques de travail
+    // Disques de travail (PhotoCraft scratch_disks_row) : une liste dans l'ordre de priorité, au moins un disque coché
+    auto* disks = new QListWidget;
+    disks->setObjectName(QStringLiteral("scratchDisks"));
+    disks->setMaximumHeight(130);
+    const auto addDisk = [disks](const Preferences::ScratchFolder& f) {
+        auto* item = new QListWidgetItem(f.path == Preferences::kSystemTemp ? QCoreApplication::translate("Preferences", "Dossier temporaire du système") : QDir::toNativeSeparators(f.path), disks);
+        item->setData(Qt::UserRole, f.path);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+        item->setCheckState(f.on ? Qt::Checked : Qt::Unchecked);
+        return item;
+    };
+    for (const auto& f : prefs.scratchFolders) addDisk(f);
+    QObject::connect(disks, &QListWidget::itemChanged, &dlg, [disks](QListWidgetItem* item) {
+        for (int i = 0; i < disks->count(); ++i)
+            if (disks->item(i)->checkState() == Qt::Checked) return;
+        item->setCheckState(Qt::Checked);
+    });
+    const auto pickDisk = [&dlg](const QString& from) {
+        return QFileDialog::getExistingDirectory(&dlg, QCoreApplication::translate("Preferences", "Dossier du disque de travail"), from);
+    };
+    QObject::connect(disks, &QListWidget::itemDoubleClicked, &dlg, [pickDisk](QListWidgetItem* item) {
+        const QString was = item->data(Qt::UserRole).toString();
+        if (was == Preferences::kSystemTemp) return; // il se nomme, il ne se choisit pas
+        if (const QString dir = pickDisk(was); !dir.isEmpty()) {
+            item->setData(Qt::UserRole, dir);
+            item->setText(QDir::toNativeSeparators(dir));
+        }
+    });
+    auto* diskButtons = new QVBoxLayout;
+    const auto mover = [&](const char* icon, const QString& tip, const char* name, int step) {
+        auto* b = new QToolButton;
+        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setToolTip(tip);
+        b->setObjectName(QLatin1String(name));
+        b->setEnabled(false);
+        QObject::connect(disks, &QListWidget::currentRowChanged, b, [b](int row) { b->setEnabled(row >= 0); });
+        QObject::connect(b, &QToolButton::clicked, disks, [disks, step] {
+            const int row = disks->currentRow(), to = row + step;
+            if (row < 0 || to < 0 || to >= disks->count()) return;
+            disks->insertItem(to, disks->takeItem(row));
+            disks->setCurrentRow(to);
+        });
+        diskButtons->addWidget(b);
+    };
+    mover("chevron-up", QCoreApplication::translate("Preferences", "Monter le disque de travail choisi"), "scratchUp", -1);
+    mover("chevron-down", QCoreApplication::translate("Preferences", "Descendre le disque de travail choisi"), "scratchDown", 1);
+    diskButtons->addStretch();
+    auto* diskRow = new QHBoxLayout;
+    diskRow->addWidget(disks, 1);
+    diskRow->addLayout(diskButtons);
+    auto* addButton = new QPushButton(QCoreApplication::translate("Preferences", "Ajouter un disque…"));
+    addButton->setObjectName(QStringLiteral("scratchAdd"));
+    QObject::connect(addButton, &QPushButton::clicked, &dlg, [pickDisk, addDisk, disks] {
+        if (const QString dir = pickDisk({}); !dir.isEmpty()) disks->setCurrentItem(addDisk({dir, true}));
+    });
+    auto* addRow = new QHBoxLayout;
+    addRow->addWidget(addButton);
+    addRow->addStretch();
+    auto* scratchLimit = new WholeField(0, 1 << 30, prefs.scratchLimitMb);
+    scratchLimit->setObjectName(QStringLiteral("scratchLimit"));
+    auto* limitForm = new QFormLayout;
+    limitForm->addRow(QCoreApplication::translate("Preferences", "Taille maximale du fichier d'échange (Mo, 0 = sans limite) :"), scratchLimit);
+    auto* diskBox = new QVBoxLayout;
+    diskBox->addLayout(diskRow);
+    diskBox->addLayout(addRow);
+    diskBox->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Dossier temporaire du système : %1").arg(QDir::toNativeSeparators(ScratchDisk::systemFolder()))));
+    diskBox->addLayout(limitForm);
+    auto* diskNote = new QLabel(QCoreApplication::translate("Preferences", "Le premier disque coché sert. Il ne reçoit pour l'instant que d'anciens états d'historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres."));
+    diskNote->setWordWrap(true);
+    diskNote->setEnabled(false);
+    diskBox->addWidget(diskNote);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Disques de travail"), diskBox)}));
 
     // Curseurs : les trois groupes de PhotoCraft côte à côte, mêmes réglages dans le même ordre. Chaque groupe de
     // curseurs montre le sien au bout d'un trait d'exemple
@@ -1900,6 +2004,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.pdfDpi = pdfDpi->value();
     prefs.pdfFirstPage = pdfFirst->value();
     prefs.pdfLastPage = pdfLast->value();
+    prefs.scratchFolders.clear();
+    for (int i = 0; i < disks->count(); ++i) prefs.scratchFolders.append({disks->item(i)->data(Qt::UserRole).toString(), disks->item(i)->checkState() == Qt::Checked});
+    prefs.scratchLimitMb = scratchLimit->value();
+    prefs.memoryPercent = memoryPercent->value();
     prefs.historyStates = history->value();
     prefs.cacheLevels = cacheLevels->value();
     prefs.cacheTileSize = cacheTile->currentData().toInt();

@@ -20080,6 +20080,54 @@ Do you want to continue?</translation>
         <source>Rouvrir au lancement les documents récupérés</source>
         <translation>Reopen recovered documents at launch</translation>
     </message>
+    <message>
+        <source>La part de la mémoire de l&apos;ordinateur qu&apos;Imagine peut prendre. Au-delà, d&apos;anciens états d&apos;historique passent sur le disque de travail. Prend effet aussitôt.</source>
+        <translation>The share of the computer&apos;s memory Imagine may use. Beyond it, older history states move to the scratch disk. Applies at once.</translation>
+    </message>
+    <message>
+        <source>Utilisation de la mémoire :</source>
+        <translation>Memory Usage:</translation>
+    </message>
+    <message>
+        <source>Mémoire disponible pour Imagine : %1 Go</source>
+        <translation>Memory available to Imagine: %1 GB</translation>
+    </message>
+    <message>
+        <source>Mémoire</source>
+        <translation>Memory</translation>
+    </message>
+    <message>
+        <source>Dossier temporaire du système</source>
+        <translation>System temp folder</translation>
+    </message>
+    <message>
+        <source>Dossier du disque de travail</source>
+        <translation>Scratch disk folder</translation>
+    </message>
+    <message>
+        <source>Monter le disque de travail choisi</source>
+        <translation>Move selected Scratch Disk up</translation>
+    </message>
+    <message>
+        <source>Descendre le disque de travail choisi</source>
+        <translation>Move selected Scratch Disk down</translation>
+    </message>
+    <message>
+        <source>Ajouter un disque…</source>
+        <translation>Add disk…</translation>
+    </message>
+    <message>
+        <source>Taille maximale du fichier d&apos;échange (Mo, 0 = sans limite) :</source>
+        <translation>Scratch Size Limit (MB, 0 = No Limit):</translation>
+    </message>
+    <message>
+        <source>Dossier temporaire du système : %1</source>
+        <translation>System temp folder: %1</translation>
+    </message>
+    <message>
+        <source>Le premier disque coché sert. Il ne reçoit pour l&apos;instant que d&apos;anciens états d&apos;historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres.</source>
+        <translation>The first enabled disk is used. For now it only receives older history states: the layers of open documents stay in memory. 5% of the disk, and at least 1 GB, always stay free.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -27644,6 +27692,10 @@ Do you want to continue?</translation>
     <message>
         <source>Cette copie de secours est endommagée.</source>
         <translation>This recovery copy is damaged.</translation>
+    </message>
+    <message>
+        <source>Cet état d&apos;historique n&apos;a pas pu être relu sur le disque de travail. Le document n&apos;a pas changé.</source>
+        <translation>This history state couldn&apos;t be read back from the scratch disk. The document hasn&apos;t changed.</translation>
     </message>
 </context>
 <context>
@@ -37141,6 +37193,25 @@ Data points must be set before measurements can be recorded.</translation>
 %1</source>
         <translation>These unsaved documents couldn&apos;t be recovered. Their copies stay on disk:
 %1</translation>
+    </message>
+</context>
+<context>
+    <name>ScratchDisk</name>
+    <message>
+        <source>erreur inconnue</source>
+        <translation>unknown error</translation>
+    </message>
+    <message>
+        <source>Le disque de travail (%1) n&apos;a presque plus de place : les anciens états d&apos;historique restent en mémoire.</source>
+        <translation>The scratch disk (%1) is low on free space: older history states stay in memory.</translation>
+    </message>
+    <message>
+        <source>Le fichier d&apos;échange a atteint sa taille maximale : les autres états d&apos;historique restent en mémoire.</source>
+        <translation>The scratch file reached its size limit: the other history states stay in memory.</translation>
+    </message>
+    <message>
+        <source>Le disque de travail (%1) n&apos;est pas utilisable : %2. Les anciens états d&apos;historique restent en mémoire.</source>
+        <translation>The scratch disk (%1) can&apos;t be used: %2. Older history states stay in memory.</translation>
     </message>
 </context>
 </TS>

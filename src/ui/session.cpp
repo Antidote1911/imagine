@@ -263,7 +263,10 @@ bool Session::selectSnapshot(int i)
     finishLate();
     if (isTransforming() || i < 0 || i >= history_.snapshotCount()) return false;
     img::Document doc = doc_;
-    history_.restoreSnapshot(i, doc);
+    if (!history_.restoreSnapshot(i, doc)) {
+        reportUnreadable();
+        return false;
+    }
     replaceColors(std::move(doc), QString::fromStdString(history_.snapshotName(i)));
     return true;
 }
@@ -952,7 +955,10 @@ bool Session::deleteHistoryFrom(int index)
     if (isTransforming()) return false;
     const auto current = history_.stateId(history_.index());
     const QSize before = docRect().size();
-    if (!history_.dropFrom(index, doc_)) return false;
+    if (!history_.dropFrom(index, doc_)) {
+        reportUnreadable();
+        return false;
+    }
     toggledFrom_ = -1;
     // Supprimer une ligne antérieure en mode non linéaire décale le rang du document sans le modifier.
     if (history_.stateId(history_.index()) != current) afterRestore(before);
@@ -1094,9 +1100,27 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     // Annuler un trait ne recompose que les tuiles peintes. Une vue du masque ou de l'incrustation suit la cible : tout est refait
     const bool whole = movedPiece_ || doc_.maskView || doc_.maskTint || alphaTarget() >= 0;
     const img::Document was = doc_;
-    if (!step()) return;
+    if (!step()) {
+        toggledFrom_ = -1;
+        reportUnreadable();
+        return;
+    }
     const std::optional<img::Rect> area = whole ? std::nullopt : img::paintedArea(was, doc_);
     afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt);
+}
+
+void Session::reportUnreadable()
+{
+    if (history_.takeUnreadable()) emit refused(tr("Cet état d'historique n'a pas pu être relu sur le disque de travail. Le document n'a pas changé."));
+}
+
+bool Session::readHistorySource(bool erase)
+{
+    const img::Plane* source = historyPaintSource(erase);
+    const img::Layer* background = doc_.color.format.mode == img::ColorMode::Indexed ? history_.sourceBackground() : nullptr;
+    const bool ok = (!source || history_.load(*source)) && (!background || history_.load(*background));
+    if (!ok) reportUnreadable();
+    return ok;
 }
 
 void Session::undo()
@@ -1710,6 +1734,10 @@ void Session::fadePreview(int opacityPercent, img::BlendMode mode)
     if (!source) return;
     auto* out = paintTarget();
     if (!out) return;
+    if (!history_.load(*source->before) || !history_.load(*source->after)) {
+        reportUnreadable();
+        return;
+    }
     const float k = static_cast<float>(std::clamp(opacityPercent, 0, 100)) / 100.f;
     const auto r = grayTarget() ? img::fadeCoverage(*out, *source->before, *source->after, doc_.bounds(), doc_.color.format.sample,
                                                     k, mode, doc_.selection())
@@ -3749,6 +3777,10 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
         return {};
     }
     if (!from) return tr("La cible n'existait pas (pixels, masque ou couche) dans cet état d'historique.");
+    if (!history_.load(*from)) {
+        history_.takeUnreadable();
+        return tr("Cet état d'historique n'a pas pu être relu sur le disque de travail. Le document n'a pas changé.");
+    }
     painted(img::fillFromPlane(*target, doc_.bounds(), *from, doc_.selection(), o), label);
     return {};
 }

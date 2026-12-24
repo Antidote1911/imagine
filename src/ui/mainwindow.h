@@ -244,6 +244,9 @@ public:
     // normalement l'appelle : imagine-cli, les droplets et les essais n'en ont pas
     void startRecovery(const QString& dir);
     class Recovery* recovery() const { return recovery_; }
+    // Le fichier d'échange des anciens états d'historique (scratchdisk.h). De même : seul le programme lancé normalement en a un
+    void startScratch();
+    class ScratchDisk* scratch() const { return scratch_; }
     CanvasWidget* currentCanvas() const;
     bool closeDocumentView(CanvasWidget* canvas); // ferme l'onglet de la vue (false si l'utilisateur annule)
     // Symétrie de peinture : mode (img::SymmetryMode) ou -1 pour la désactiver ; axes < 0 : demande le nombre de
@@ -372,6 +375,8 @@ private:
     class LinkWatch;
     friend class Recovery;
     class Recovery* recovery_ = nullptr;
+    friend class ScratchDisk;
+    class ScratchDisk* scratch_ = nullptr;
     void watchLinks(Session* session);
     void currentChanged();
     void updateActions();

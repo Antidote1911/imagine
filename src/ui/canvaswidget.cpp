@@ -4200,6 +4200,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
             return;
         }
+        if (!session_->readHistorySource(strokeErases_)) return;
         const img::Plane* src = session_->historyPaintSource(strokeErases_);
         bool remapped = false;
         if (!art) indexedSource_ = session_->historyIndexedSource(strokeErases_, &remapped);

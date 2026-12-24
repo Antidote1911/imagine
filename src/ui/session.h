@@ -466,6 +466,10 @@ public:
     bool artHistoryModeAllowed(img::BlendMode mode) const;
     // L'état source de l'historique a le calque actif (ou son masque, si c'est la cible) : de quoi le peindre
     const img::Plane* historyPaintSource(bool erase) const;
+    // À appeler avant de lire les pixels de la source : une partie peut être sur le disque de travail. Faux si elle ne s'y relit
+    // pas ; la barre d'état le dit
+    bool readHistorySource(bool erase);
+    void reportUnreadable(); // après un retour refusé dans l'historique : dit pourquoi si c'est le disque de travail
     // Couleurs indexées : la source d'historique avec l'entrée de chaque pixel, pour les pixels du calque actif ; nullptr
     // ailleurs. Après une nouvelle conversion en Couleurs indexées, l'arrière-plan de la source peint celui du document :
     // chaque pixel garde son entrée et en prend la couleur dans la table actuelle (PhotoCraft #17840). remapped le dit.
@@ -1499,6 +1503,7 @@ private:
     };
     std::optional<FadeSource> fadeSource() const;
 
+    friend class ScratchDisk; // ses anciens états passent sur le disque
     img::Document doc_;
     std::optional<img::Path> hiddenWork_; // tracé de travail caché, tel qu'il était
     std::optional<int> editsWork_;        // les outils modifient le tracé de travail, tant que ce tracé-ci reste choisi

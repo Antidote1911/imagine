@@ -198,6 +198,7 @@ int main(int argc, char** argv)
         QMessageBox::warning(&window, QCoreApplication::translate("main", "Diagnostic"), QCoreApplication::translate("main", "Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible."));
     if (interactive && !recovered.isEmpty())
         QTimer::singleShot(0, &window, [&window, file = recovered.last()] { diagnostics::showReports(&window, file); });
+    if (interactive) window.startScratch();
     if (interactive) window.startRecovery(RecoveryStore::folder());
     window.fireScriptEvent(QStringLiteral("startApplication"));
     if (parser.isSet(droplet)) {

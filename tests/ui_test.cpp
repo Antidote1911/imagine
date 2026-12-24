@@ -43,6 +43,7 @@
 #include "core/parallel.h"
 #include "core/plugin.h"
 #include "recovery.h"
+#include "scratchdisk.h"
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
 #include <QColorSpace>
@@ -71584,6 +71585,276 @@ private slots:
             QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden), before); // aucun reste
         }
 #endif
+    }
+
+    // Le fichier d'échange (src/ui/scratchdisk.h) : d'anciens états d'historique passent sur le disque et servent comme avant
+    void scratchHistory()
+    {
+        QTemporaryDir dir;
+        const auto forget = qScopeGuard([] {
+            for (const char* k : {"prefs/scratchDisks", "prefs/scratchLimitMb", "prefs/memoryPercent"}) QSettings().remove(QLatin1String(k));
+        });
+        const QString place = dir.filePath(QStringLiteral("échange"));
+        QSettings().setValue(QStringLiteral("prefs/scratchDisks"), QStringList{QStringLiteral("0|/nulle/part"), QStringLiteral("1|") + place});
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(w.scratch() == nullptr); // un essai ou imagine-cli n'en a pas
+        CanvasWidget* canvas = w.newDocument(900, 700, true);
+        QPointer<Session> s = canvas->session();
+        std::vector<std::vector<uint8_t>> states{img::encodeDocument(s->doc())};
+        uint32_t seed = 11;
+        const auto paint = [&](Session* to, const QString& label) {
+            to->doc().layer(0).pixels.fillRect({0, 0, 900, 700}, {uint8_t(seed), uint8_t(seed >> 8), 40, 255});
+            for (int tx = 0; tx < 3; ++tx)
+                for (uint8_t* p : {to->doc().layer(0).pixels.writable(tx, 0).at(0, 0)})
+                    for (int i = 0; i < img::kTile * img::kTile * 4; ++i) {
+                        seed = seed * 1664525u + 1013904223u;
+                        p[i] = i % 4 == 3 ? 255 : uint8_t(seed >> 24);
+                    }
+            to->commit(label);
+        };
+        const auto add = [&] {
+            paint(s, QStringLiteral("Trait"));
+            states.push_back(img::encodeDocument(s->doc()));
+        };
+        for (int i = 0; i < 8; ++i) add();
+        const auto away = [&](Session* of, int i) {
+            int n = 0;
+            for (const auto& [k, t] : of->history().layersAt(i)->front().pixels.tiles()) n += t->away != nullptr;
+            return n;
+        };
+        w.startScratch();
+        ScratchDisk& disk = *w.scratch();
+        const auto settle = [&] { QTRY_VERIFY_WITH_TIMEOUT(!disk.working(), 20000); };
+        // Sous le plafond, rien ne change
+        uint64_t held = 1000;
+        disk.measure = [&] { return img::MemorySample{100000, 90000, held}; };
+        disk.setCeiling(2000);
+        QTest::qWait(250);
+        settle();
+        QVERIFY(disk.stats().moved == 0 && !QFileInfo::exists(place));
+        // Au-dessus : les états passés partent, le document et ses pixels non
+        held = 1u << 30;
+        disk.setCeiling(1u << 20);
+        settle();
+        QVERIFY(disk.stats().moved > 7 * 3 * 262144 && disk.stats().refusals == 0 && disk.stats().used > 0);
+#ifndef Q_OS_WIN
+        QVERIFY(QFileInfo::exists(place) && QDir(place).isEmpty(QDir::Files | QDir::Hidden | QDir::System));
+#endif
+        QVERIFY(away(s, 4) >= 3 && away(s, 8) == 0);
+        const auto shows = [&](int i) { return s->history().index() == i && img::encodeDocument(s->doc()) == states[size_t(i)]; };
+        QVERIFY(shows(8));
+        // Annuler, Rétablir, un clic dans l'Historique, un instantané
+        s->undo();
+        QVERIFY(shows(7));
+        s->redo();
+        QVERIFY(shows(8));
+        settle();
+        s->jumpTo(2);
+        QVERIFY(shows(2));
+        settle();
+        QVERIFY(away(s, 8) >= 3);
+        s->jumpTo(8);
+        QVERIFY(shows(8));
+        settle();
+        QVERIFY(s->selectSnapshot(0));
+        QVERIFY(img::encodeDocument(s->doc()) == states[0]);
+        s->undo();
+        settle();
+        // La Forme d'historique lit un état parti, et Remplir › Historique
+        QVERIFY(s->setHistorySource(3) && away(s, 3) >= 3);
+        const auto wanted = s->history().stateId(3);
+        w.setTool(Tool::HistoryBrush);
+        w.tools().historyBrush.size = 20;
+        w.tools().historyBrush.hardness = 1;
+        const QPoint at = canvas->fromDoc(QPointF(100, 100)).toPoint();
+        const auto now = s->doc().layer(0).pixels.pixel(100, 100);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+        QVERIFY(s->history().stateId(3) == wanted && away(s, 3) == 0);
+        const auto then = s->history().layersAt(3)->front().pixels.pixel(100, 100);
+        QVERIFY(!(then == now) && s->doc().layer(0).pixels.pixel(100, 100) == then);
+        s->undo();
+        settle();
+        QVERIFY(away(s, 3) >= 3);
+        QVERIFY(s->fillHistory({}, QStringLiteral("Remplir")).isEmpty());
+        QVERIFY(img::encodeDocument(s->doc()).size() == states[3].size() && s->doc().layer(0).pixels.pixel(300, 200) == s->history().layersAt(3)->front().pixels.pixel(300, 200));
+        s->undo();
+        // Atténuer reprend l'état d'avant, même parti
+        paint(s, QStringLiteral("Trait"));
+        settle();
+        QTRY_VERIFY(away(s, 8) >= 3);
+        // Un geste en cours : rien ne part avant qu'il finisse
+        w.setTool(Tool::Brush);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+        QTest::mouseMove(canvas, at + QPoint(40, 5));
+        QVERIFY(canvas->isStroking());
+        const auto before = disk.stats().moved;
+        disk.setCeiling(1u << 20);
+        QTest::qWait(500);
+        QVERIFY(canvas->isStroking() && disk.stats().moved == before);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at + QPoint(40, 5));
+        settle();
+        QVERIFY(disk.stats().moved > before);
+#ifndef Q_OS_WIN
+        // Une tuile altérée sur le disque : l'état est refusé et le dit, le document ne change pas
+        {
+            const auto doc = img::encodeDocument(s->doc());
+            const int index = s->history().index();
+            QSignalSpy refused(s, &Session::refused);
+            for (const auto& [k, t] : s->history().layersAt(5)->front().pixels.tiles())
+                if (t->away && t->away->extent.size > 100000) {
+                    const char bad[4]{};
+                    QCOMPARE(pwrite(int(t->away->file->handle()), bad, 4, off_t(t->away->extent.at + 500)), ssize_t(4));
+                    break;
+                }
+            s->jumpTo(5);
+            QVERIFY(refused.size() == 1 && s->history().index() == index && img::encodeDocument(s->doc()) == doc);
+            QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("disque de travail")));
+            s->jumpTo(4);
+            QVERIFY(shows(4));
+            s->jumpTo(index);
+            QVERIFY(img::encodeDocument(s->doc()) == doc && refused.size() == 1);
+        }
+#endif
+        settle();
+        // Fermer un document pendant que ses états partent, puis la fenêtre pendant ceux d'un autre
+        {
+            const auto untilBusy = [&] { // juste après le départ d'une écriture
+                QEventLoop loop;
+                disk.measure = [&] {
+                    QTimer::singleShot(0, &loop, [&] {
+                        if (disk.busy()) loop.quit();
+                    });
+                    return img::MemorySample{1u << 30, 1u << 29, held};
+                };
+                QTimer::singleShot(20000, &loop, &QEventLoop::quit);
+                disk.setCeiling(1u << 20);
+                loop.exec();
+                disk.measure = [held] { return img::MemorySample{1u << 30, 1u << 29, held}; };
+                return disk.busy();
+            };
+            CanvasWidget* other = w.newDocument(900, 700, true);
+            QPointer<Session> o = other->session();
+            for (int i = 0; i < 20; ++i) paint(o, QStringLiteral("Trait"));
+            QVERIFY(untilBusy());
+            w.dropDocuments();
+            QTRY_VERIFY(!o && !s);
+            settle();
+            CanvasWidget* last = w.newDocument(900, 700, true);
+            for (int i = 0; i < 20; ++i) paint(last->session(), QStringLiteral("Trait"));
+            QVERIFY(untilBusy());
+        }
+    }
+
+#ifdef Q_OS_UNIX
+    // Le disque refuse (plein, taille permise atteinte, dossier impossible) : tout reste en mémoire, un seul message
+    void scratchRefused()
+    {
+        QTemporaryDir dir;
+        const auto forget = qScopeGuard([] {
+            for (const char* k : {"prefs/scratchDisks", "prefs/scratchLimitMb"}) QSettings().remove(QLatin1String(k));
+        });
+        const auto refusal = [&](const QString& place, int limitMb, bool full) {
+            QSettings().setValue(QStringLiteral("prefs/scratchDisks"), QStringList{QStringLiteral("1|") + place});
+            QSettings().setValue(QStringLiteral("prefs/scratchLimitMb"), limitMb);
+            MainWindow w;
+            CanvasWidget* canvas = w.newDocument(700, 500, true);
+            Session* s = canvas->session();
+            std::vector<std::vector<uint8_t>> states{img::encodeDocument(s->doc())};
+            uint32_t seed = 5;
+            for (int i = 0; i < 6; ++i) {
+                for (int tx = 0; tx < 2; ++tx)
+                    for (uint8_t& v : s->doc().layer(0).pixels.writable(tx, 0).px) v = uint8_t((seed = seed * 1664525u + 1013904223u) >> 24) | 128;
+                s->commit(QStringLiteral("Trait"));
+                states.push_back(img::encodeDocument(s->doc()));
+            }
+            rlimit was{};
+            getrlimit(RLIMIT_FSIZE, &was);
+            const auto signal = std::signal(SIGXFSZ, SIG_IGN);
+            const auto back = qScopeGuard([&] {
+                setrlimit(RLIMIT_FSIZE, &was);
+                std::signal(SIGXFSZ, signal);
+            });
+            if (full) {
+                rlimit small = was;
+                small.rlim_cur = 600000;
+                setrlimit(RLIMIT_FSIZE, &small);
+            }
+            w.startScratch();
+            ScratchDisk& disk = *w.scratch();
+            disk.measure = [] { return img::MemorySample{1u << 30, 1u << 29, 1u << 30}; };
+            disk.setCeiling(1u << 20);
+            QTRY_COMPARE_WITH_TIMEOUT(disk.stats().refusals, 1, 10000);
+            QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("restent en mémoire")));
+            QTest::qWait(1500); // un nouvel essai a eu lieu : pas de second message
+            QCOMPARE(disk.stats().refusals, 1);
+            QVERIFY(disk.stats().written < 6);
+            for (int i = 6; i-- > 0;) {
+                s->undo();
+                QVERIFY(img::encodeDocument(s->doc()) == states[size_t(i)]);
+            }
+        };
+        refusal(dir.filePath(QStringLiteral("a")), 0, true);
+        refusal(dir.filePath(QStringLiteral("b")), 1, false);
+        QFile f(dir.filePath(QStringLiteral("fichier")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        refusal(f.fileName() + QStringLiteral("/dedans"), 0, false);
+    }
+#endif
+
+    // Préférences › Performances et Disques de travail : les réglages de PhotoCraft et ses valeurs de départ
+    void scratchPreferences()
+    {
+        const auto forget = qScopeGuard([] {
+            for (const char* k : {"prefs/scratchDisks", "prefs/scratchLimitMb", "prefs/memoryPercent"}) QSettings().remove(QLatin1String(k));
+        });
+        MainWindow w;
+        const auto with = [&](const char* page, const std::function<void(QDialog*)>& work) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                work(dlg);
+                dlg->accept();
+            });
+            w.command(QLatin1String(page))->trigger();
+        };
+        QVERIFY(!ScratchDisk::systemFolder().isEmpty());
+        QCOMPARE(ScratchDisk::folderOf(Preferences::load()), ScratchDisk::systemFolder());
+        with("edit.preferences.scratchDisks", [](QDialog* dlg) {
+            auto* disks = dlg->findChild<QListWidget*>(QStringLiteral("scratchDisks"));
+            QVERIFY(disks && disks->isVisible());
+            QCOMPARE(disks->count(), 1);
+            disks->item(0)->setCheckState(Qt::Unchecked);
+            QCOMPARE(disks->item(0)->checkState(), Qt::Checked); // il en faut un
+            auto* limit = dlg->findChild<QSpinBox*>(QStringLiteral("scratchLimit"));
+            QCOMPARE(limit->value(), 0);
+            limit->setValue(4096);
+            auto* memory = dlg->findChild<QSpinBox*>(QStringLiteral("prefsMemoryPercent"));
+            QVERIFY(memory->value() == 70 && memory->minimum() == 1 && memory->maximum() == 95);
+            memory->setValue(40);
+        });
+        Preferences p = Preferences::load();
+        QVERIFY(p.memoryPercent == 40 && p.scratchLimitMb == 4096 && p.scratchFolders == Preferences().scratchFolders);
+        p.scratchFolders.append({QStringLiteral("/data/échange"), true});
+        p.save();
+        MainWindow again;
+        QTimer::singleShot(0, &again, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* disks = dlg->findChild<QListWidget*>(QStringLiteral("scratchDisks"));
+            QCOMPARE(disks->count(), 2);
+            disks->setCurrentRow(1);
+            dlg->findChild<QToolButton*>(QStringLiteral("scratchUp"))->click();
+            QVERIFY(disks->currentRow() == 0 && disks->item(0)->text() == QStringLiteral("/data/échange"));
+            disks->item(1)->setCheckState(Qt::Unchecked);
+            dlg->accept();
+        });
+        again.command(QStringLiteral("edit.preferences.scratchDisks"))->trigger();
+        const Preferences q = Preferences::load();
+        QVERIFY(q.scratchFolders == (QList<Preferences::ScratchFolder>{{QStringLiteral("/data/échange"), true}, {Preferences::kSystemTemp, false}}));
+        QCOMPARE(ScratchDisk::folderOf(q), QStringLiteral("/data/échange"));
     }
 
     // Copies de secours (src/ui/recovery.h) : le dossier, ses verrous, ce qui se relit et ce qui reste

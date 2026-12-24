@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <QRect>
+#include <QList>
 #include <QString>
 #include <QColor>
 #include <QStringList>
@@ -107,7 +108,18 @@ struct Preferences {
         default: return QStringLiteral("png");
         }
     }
+    // Disques de travail (PhotoCraft scratchDisks ; ScratchDisk) : le premier coché sert. kSystemTemp nomme le dossier temporaire
+    // du système ; limite du fichier d'échange en Mo, 0 sans limite
+    static inline const QString kSystemTemp = QStringLiteral("(system temp)");
+    struct ScratchFolder {
+        QString path;
+        bool on = true;
+        bool operator==(const ScratchFolder&) const = default;
+    };
+    QList<ScratchFolder> scratchFolders{{kSystemTemp, true}};
+    int scratchLimitMb = 0;
     // Performances
+    int memoryPercent = 70; // part de la mémoire de l'ordinateur au-delà de laquelle d'anciens états d'historique passent sur le disque
     int historyStates = 50;
     int cacheLevels = 4;
     static constexpr std::array<int, 4> kCacheTileSizes{128, 132, 1024, 1028};

@@ -131,6 +131,7 @@
 #include "camerarawdialog.h"
 #include "rawopen.h"
 #include "recovery.h"
+#include "scratchdisk.h"
 #include "liquifydialog.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
@@ -6008,6 +6009,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     if (!qobject_cast<CanvasWidget*>(session->parent())) {
         session->setParent(canvas);
         if (recovery_) recovery_->watch(session);
+        if (scratch_) scratch_->watch(session);
         if (!property("linksNotWatched").toBool()) watchLinks(session); // le pilotage sans écran ne lit que ses dossiers (src/remote)
         logHistory(QString::fromStdString(session->history().label(0)), true);
         connect(session, &Session::committed, this, [this](const QString& label) { logHistory(label); });
@@ -8933,7 +8935,10 @@ void MainWindow::newHistoryDocument(int index, bool snapshot)
     if (!s) return;
     const auto& h = s->history();
     auto copy = h.copyDocument(s->doc(), index, snapshot);
-    if (!copy) return;
+    if (!copy) {
+        s->reportUnreadable();
+        return;
+    }
     const QString label = QString::fromStdString(snapshot ? h.snapshotName(index) : h.label(index));
     auto* session = new Session(std::move(*copy), tr("Nouveau document"));
     session->setUntitledName(label.trimmed().isEmpty() ? tr("%1 copie").arg(s->title()) : label);
@@ -17129,6 +17134,11 @@ void MainWindow::startRecovery(const QString& dir)
     if (prefs_.recoverOnLaunch) recovery_->reopen();
 }
 
+void MainWindow::startScratch()
+{
+    if (!scratch_) scratch_ = new ScratchDisk(this);
+}
+
 std::vector<SearchEntry> MainWindow::searchEntries()
 {
     updateActions();
@@ -17216,6 +17226,7 @@ void MainWindow::applyPreferences()
 {
     updateGalleryMenus();
     if (recovery_) recovery_->configure(prefs_);
+    if (scratch_) scratch_->configure(prefs_);
     if (area_) area_->setLargeTabs(prefs_.largeTabs);
     applyPasteboards();
     if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
