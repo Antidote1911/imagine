@@ -4368,6 +4368,19 @@ bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const
     return true;
 }
 
+bool Session::editTextStyleList(const std::function<bool(img::Document&)>& f)
+{
+    const img::TextStyles styles = doc_.textStyles;
+    if (!f(doc_) || doc_.textStyles == styles) return false;
+    history_.setTextStyles(doc_.textStyles);
+    saveSnapshot_.reset(); // le même état a changé depuis le dernier enregistrement
+    setModified(true);
+    emit textStylesChanged(styles);
+    emit layersChanged();
+    emit historyChanged();
+    return true;
+}
+
 std::vector<int> Session::selectedTextLayers() const
 {
     std::vector<int> out;

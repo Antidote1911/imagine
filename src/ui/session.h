@@ -909,6 +909,9 @@ public:
     // calques de texte touchés sont redessinés, puis un état d'historique
     void addTextStyles(const img::TextStyles& styles); // les styles de caractères que le document n'a pas, sans état d'historique
     bool editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label);
+    // f ne change que la liste des styles, sans changer l'aspect d'un texte (ajout, copie, nom, suppression, options d'un
+    // style inutilisé) : ni étape d'historique, ni nouveau dessin (PhotoCraft #27593)
+    bool editTextStyleList(const std::function<bool(img::Document&)>& f);
     // Charger les styles de texte par défaut : ajoute au document les styles dont il n'a pas le nom, sans étape d'historique
     // ni changement de calque, même pendant une saisie ; rend ceux qui ont été ajoutés
     img::TextStyles loadTextStyles(const img::TextStyles& saved);

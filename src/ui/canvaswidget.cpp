@@ -260,7 +260,12 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (text_ && text_->isNew && !text_->mask && !text_->s.trimmed().isEmpty() && std::ranges::count(session_->doc().selectedLayers(), text_->layer)) commitText();
     });
     connect(session_, &Session::textStylesChanged, this, [this](const img::TextStyles& before) {
+        if (!text_) return;
         editText([&](img::TextContent& t, size_t, size_t) { t = img::followingTextStyles(t, before, session_->doc().textStyles); });
+        // Annuler la frappe ne remonte pas avant : le texte y nomme l'ancien style (PhotoCraft #27593)
+        text_->undo.clear();
+        text_->redo.clear();
+        emit textEditChanged();
     });
     connect(session_, &Session::paintTargetChanging, this, [this] {
         cancelContentMoveBox(); // invalide aussi un calcul d'aperçu encore en cours

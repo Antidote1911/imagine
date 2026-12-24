@@ -84,6 +84,18 @@ void History::addTextStyles(const TextStyles& styles)
     if (held_) addMissingTextStyles(held_->textStyles, styles);
 }
 
+void History::setTextStyles(const TextStyles& styles)
+{
+    if (index_ < 0 || index_ >= count()) return;
+    State& s = states_[static_cast<size_t>(index_)];
+    for (Layer& l : s.layers) {
+        if (!l.text) continue;
+        TextContent t = followingTextStyles(*l.text, s.textStyles, styles);
+        if (t != *l.text) l.text = std::make_shared<const TextContent>(std::move(t));
+    }
+    s.textStyles = styles;
+}
+
 void History::setSnapshot(const Document& doc)
 {
     if (!openSnapshot_) return;

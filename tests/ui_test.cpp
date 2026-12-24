@@ -49429,9 +49429,10 @@ private slots:
         QCOMPARE(chars->list()->count(), 1); // Aucun
         // Créer un style d'après le titre
         s->setActiveLayer(a);
+        const int listed = s->history().index();
         chars->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
         QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouveau style de caractère"));
+        QCOMPARE(s->history().index(), listed); // la liste change sans étape (PhotoCraft #27593)
         QCOMPARE(chars->list()->count(), 2);
         QCOMPARE(chars->list()->item(1)->text(), QStringLiteral("Style de caractère 1"));
         {
@@ -49446,8 +49447,9 @@ private slots:
             dup->trigger();
             QCOMPARE(s->doc().textStyles.character.size(), size_t(2));
             QCOMPARE(s->doc().textStyles.character[1].name, std::string("Style de caractère 1 copie"));
-            s->undo();
+            chars->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
             QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
+            QCOMPARE(s->history().index(), listed);
         }
         // Un clic l'applique au calque de texte actif : le corps prend la taille et le soulignement
         s->setActiveLayer(b);
@@ -49491,7 +49493,7 @@ private slots:
         QVERIFY(option(chars, "styleTracking")->isEnabled());
         qobject_cast<QDoubleSpinBox*>(option(chars, "styleTracking"))->setValue(75);
         QCOMPARE(s->doc().layer(b).text->tracking, 75);
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Options de style"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier le style de caractère nommé"));
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
             chars->resize(280, 620);
             chars->grab().save(out + QStringLiteral("/styles-options.png"));
@@ -49550,6 +49552,102 @@ private slots:
             c->commitText();
             QCOMPARE(s->doc().layer(b).text->styleAt(0).size, 33.f);
             QVERIFY(s->doc().layer(b).text->styleAt(3).size != 33.f);
+        }
+        // Noms de l'historique (PhotoCraft #27592) et liste changée sans étape (#27593)
+        {
+            const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+            const auto style = [&]() -> const img::TextStyle& { return s->doc().textStyles.character[0]; };
+            const std::string name = style().name;
+            const auto text = [&](int i) -> const img::TextContent& { return *s->doc().layer(i).text; };
+            s->setActiveLayer(a);
+            chars->applyStyle(name, true);
+            QCOMPARE(label(), QStringLiteral("Appliquer le style de caractère nommé"));
+            s->toggleLayerSelected(b);
+            chars->applyStyle(name, true);
+            s->setActiveLayer(a);
+            chars->applyStyle("");
+            QCOMPARE(label(), QStringLiteral("Appliquer le style de caractère"));
+            chars->applyStyle(name, true);
+            const auto track = [](int n) {
+                return [n](img::TextContent x) {
+                    x.tracking = n;
+                    return x;
+                };
+            };
+            s->changeActiveText(track(120), QStringLiteral("Approche"));
+            // Redéfinir : le texte lâche ses remplacements, puis le style les prend ; l'aspect ne change pas
+            const int before = s->history().index();
+            const img::TextContent written = text(a);
+            const img::TextStyle was = style();
+            chars->redefine();
+            QCOMPARE(s->history().index(), before + 2);
+            QCOMPARE(s->history().label(before + 1), std::string("Effacer les remplacements de caractères"));
+            QCOMPARE(label(), QStringLiteral("Modifier le style de caractère nommé"));
+            QVERIFY(text(a) == written && style().chars.value.tracking == 120);
+            QCOMPARE(text(b).tracking, 120);
+            s->undo();
+            QVERIFY(text(a).tracking != 120 && text(a).charStyle == name && style() == was);
+            s->undo();
+            QVERIFY(text(a) == written && style() == was);
+            chars->clearOverride();
+            QCOMPARE(label(), QStringLiteral("Effacer les remplacements de caractères"));
+            s->undo();
+            // Renommer, supprimer : pas d'étape, Rétablir reste possible, le document est à enregistrer
+            const int kept = s->history().index(), states = s->history().count();
+            const QImage shown = s->render();
+            s->setUnsaved(false);
+            s->markSaved(QStringLiteral("/tmp/styles.imagine"));
+            QVERIFY(!s->isModified());
+            chars->editOptions(name);
+            auto* field = qobject_cast<QLineEdit*>(option(chars, "styleName"));
+            field->setText(QStringLiteral("Autre nom"));
+            emit field->editingFinished();
+            QCOMPARE(text(a).charStyle, std::string("Autre nom"));
+            QVERIFY(s->isModified() && s->history().index() == kept && s->history().count() == states);
+            // Annuler puis Rétablir : chaque état nomme un style de sa propre liste
+            const auto whole = [&] {
+                for (const int i : {a, b})
+                    if (const std::string& n = text(i).charStyle; !n.empty() && !img::findTextStyle(s->doc().textStyles, false, n)) return false;
+                return true;
+            };
+            s->undo();
+            QVERIFY(whole());
+            s->redo();
+            QCOMPARE(text(a).charStyle, std::string("Autre nom"));
+            QVERIFY(whole());
+            // Pendant une saisie, la suppression n'emporte pas le texte en cours, qu'Annuler la saisie retire
+            CanvasWidget* c = w.currentCanvas();
+            QVERIFY(c->editTextLayer(a));
+            QTest::keyClick(c, Qt::Key_End);
+            QTest::keyClicks(c, QStringLiteral("x"));
+            chars->list()->setCurrentRow(1);
+            chars->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
+            QVERIFY(s->doc().textStyles.character.empty());
+            QTest::keyClicks(c, QStringLiteral("y"));
+            c->cancelText();
+            QVERIFY(s->doc().textStyles.character.empty() && text(a).charStyle.empty() && text(b).charStyle.empty());
+            QCOMPARE(text(a).text, written.text);
+            QCOMPARE(text(a).tracking, 120);
+            QCOMPARE(s->history().index(), kept);
+            QCOMPARE(s->render(), shown);
+            // Un style qu'aucun texte n'utilise change sans étape
+            chars->createStyle();
+            chars->closeOptions();
+            const std::string loose = style().name;
+            s->setActiveLayer(0);
+            chars->editOptions(loose);
+            if (!include(chars, "includeSize")->isChecked()) include(chars, "includeSize")->click();
+            qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(61);
+            QCOMPARE(style().chars.value.size, 61.f);
+            QCOMPARE(s->history().index(), kept);
+            // Utilisé par un calque qui n'est pas actif, l'étape garde son nom
+            s->setActiveLayer(b);
+            chars->applyStyle(loose, true);
+            s->setActiveLayer(0);
+            qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(62);
+            QCOMPARE(label(), QStringLiteral("Options de style"));
+            s->setActiveLayer(a);
+            s->setUnsaved(false);
         }
         // Supprimer le style : le calque garde ses réglages
         paras->list()->setCurrentRow(1);

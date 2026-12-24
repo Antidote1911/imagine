@@ -47,6 +47,9 @@ public:
     // Charger les styles de texte par défaut ne crée pas d'étape : chaque état où Annuler, Rétablir ou la fin d'une saisie
     // peuvent mener reçoit les styles, sauf ceux dont il a déjà le nom (PhotoCraft #27923). Les instantanés n'en changent pas
     void addTextStyles(const TextStyles& styles);
+    // La liste des styles change sans étape : l'état courant prend celle-ci, ses textes suivent un nom changé ou disparu
+    // sans changer d'aspect, et Rétablir reste possible (PhotoCraft #27593)
+    void setTextStyles(const TextStyles& styles);
 
     bool canUndo() const { return index_ > 0 || isCleared(); }
     bool isCleared() const { return cleared_.has_value(); }

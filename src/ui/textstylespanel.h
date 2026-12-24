@@ -62,6 +62,7 @@ private:
     std::vector<img::TextContent> texts() const; // le texte visé : les caractères en cours de saisie, sinon les calques
     void buildOptions();
     void showOptions();
+    bool characterStyleUsed(const std::string& name, bool active) const; // par un texte du document, ou du seul calque actif
     void changeOptions(const std::function<void(img::TextStyle&)>& change);
 
     ToolState* tools_;
