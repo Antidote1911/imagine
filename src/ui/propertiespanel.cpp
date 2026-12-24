@@ -718,8 +718,9 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
         // Sans plan de travail l'origine est fixe.
         auto* x = new RulerField(QStringLiteral("canvasX"), unit_, d.width(), d.resolution, 0, -1e6, 1e6);
         auto* y = new RulerField(QStringLiteral("canvasY"), unit_, d.height(), d.resolution, 0, -1e6, 1e6);
-        x->setEnabled(false);
-        y->setEnabled(false);
+        // Avec des plans de travail, les champs se lisent sans se changer (PhotoCraft #30118)
+        const bool boards = std::ranges::any_of(d.layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
+        for (RulerField* f : {x, y}) f->setReadOnly(true), f->setEnabled(boards);
         grid->addWidget(new QLabel(tr("X")), 0, 3);
         grid->addWidget(x, 0, 4);
         grid->addWidget(new QLabel(tr("Y")), 1, 3);

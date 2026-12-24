@@ -19280,6 +19280,13 @@ private slots:
         QCOMPARE(p->kind(), QStringLiteral("Document"));
         QCOMPARE(p->field(QStringLiteral("canvasWidth"))->value(), 400.0);
         QVERIFY(!p->field(QStringLiteral("canvasX"))->isEnabled());
+        // Avec un plan de travail, la position se lit sans se changer (PhotoCraft #30118)
+        s->makeArtboard(QRect(0, 0, 100, 80), QStringLiteral("Plan"));
+        s->deselectLayers();
+        QTRY_VERIFY(p->field(QStringLiteral("canvasX")) && p->field(QStringLiteral("canvasX"))->isEnabled());
+        QVERIFY(p->field(QStringLiteral("canvasX"))->isReadOnly() && p->field(QStringLiteral("canvasY"))->isReadOnly());
+        while (s->history().canUndo()) s->undo();
+        QTRY_VERIFY(p->field(QStringLiteral("canvasX")) && !p->field(QStringLiteral("canvasX"))->isEnabled());
         // Taille de la zone de travail, ancrée au centre ; un état d'historique
         p->field(QStringLiteral("canvasWidth"))->setValue(600);
         emit p->field(QStringLiteral("canvasWidth"))->editingFinished();
