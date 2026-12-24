@@ -276,7 +276,7 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
     outer->addLayout(buttons_);
     connect(preview_, &QCheckBox::toggled, this, [this](bool on) {
         if (on || ownPreview_) changed();
-        else session_->hidePreview();
+        else hidePreview();
     });
     if (embedded_) {
         ok->setDefault(false);
@@ -478,6 +478,28 @@ void AdjustDialog::setAdjustment(std::function<img::Adjustment()> build)
         const img::Adjustment adj = build();
         return [adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); };
     };
+    // Chaque pixel seul : le même calcul à toute échelle
+    liveBuild_ = [this] {
+        const Session::Filter filter = build_();
+        return LiveFilter{filter, [filter](double) { return filter; }, 0, 0};
+    };
+}
+
+void AdjustDialog::hidePreview()
+{
+    if (live_) live_->stop();
+    session_->hidePreview();
+}
+
+void AdjustDialog::previewNow()
+{
+    if (!live_) {
+        live_ = new LivePreview(this, session_, qobject_cast<CanvasWidget*>(imagepick::view()));
+        live_->setPane(pane_);
+    }
+    LiveFilter filter = liveBuild_ ? liveBuild_() : LiveFilter{};
+    if (previewBuild_ || !filter.full) filter.full = previewBuild_ ? previewBuild_() : build_();
+    if (const Session::Filter full = filter.full; !live_->request(std::move(filter))) session_->previewFilter(full);
 }
 
 void AdjustDialog::refresh()
@@ -500,7 +522,7 @@ void AdjustDialog::refresh()
         if (adjustment_) session_->setLayerAdjustment(layer_, adjustment_());
         return;
     }
-    if (build_ && preview_->isChecked()) session_->previewFilter(previewBuild_ ? previewBuild_() : build_());
+    if (build_ && preview_->isChecked()) previewNow();
 }
 
 void AdjustDialog::setPreviewAvailable(bool available)
@@ -613,10 +635,12 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         }
         return ok;
     }
-    if (build_) session_->previewFilter(previewBuild_ ? previewBuild_() : build_());
-    if (build_ && !preview_->isChecked()) session_->hidePreview(); // la boîte rouvre sans aperçu
+    if (build_) previewNow();
+    if (build_ && !preview_->isChecked()) hidePreview(); // la boîte rouvre sans aperçu
     const bool ok = exec() == QDialog::Accepted;
-    if (ok && build_ && (previewBuild_ || !layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
+    const bool partial = live_ && !live_->settled(); // OK avant le calcul complet
+    if (live_) live_->stop();
+    if (ok && build_ && (partial || previewBuild_ || !layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
     session_->endPreview(ok, label, layerCopy);
     return ok;
 }
@@ -2905,7 +2929,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
             QMessageBox::warning(&dlg, dlg.windowTitle(), file.errorString());
     });
-    dlg.setFilter([=]() -> Session::Filter {
+    const auto read = [=] {
         img::ShadowsHighlights p;
         p.shadowAmount = static_cast<float>(sAmount->value());
         p.shadowTone = static_cast<float>(sTone->value());
@@ -2917,7 +2941,19 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
         p.midtone = static_cast<float>(midtone->value());
         p.blackClip = static_cast<float>(blackClip->value());
         p.whiteClip = static_cast<float>(whiteClip->value());
+        return p;
+    };
+    const auto make = [](const img::ShadowsHighlights& p) -> Session::Filter {
         return [p](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) { return img::shadowsHighlights(plane, doc, p, sel); };
+    };
+    dlg.setFilter([=] { return make(read()); });
+    dlg.setLiveFilter([=] { // l'écrêtage lit toute l'image
+        return LiveFilter{make(read()), [=, p = read()](double scale) mutable {
+                              img::ShadowsHighlights small = p;
+                              small.shadowRadius *= static_cast<float>(scale);
+                              small.highlightRadius *= static_cast<float>(scale);
+                              return make(small);
+                          }, 0, -1};
     });
     return dlg.run(QObject::tr("Tons foncés/Tons clairs"));
 }
@@ -3852,14 +3888,25 @@ bool runHdrToning(QWidget* parent, Session* session)
         restore({});
     });
     hdrpresets::bind(controls, current, restore);
-    dlg.setFilter([&]() -> Session::Filter {
+    const auto toning = [&] {
         const auto preset = current();
         auto p = preset.tone;
         if (p.method == Method::ExposureGamma) {
             p.gamma = preset.globalGamma;
             p.exposure = preset.globalExposure;
         }
+        return p;
+    };
+    const auto make = [](const img::HdrToning& p) -> Session::Filter {
         return [p](img::Plane& plane, const img::Rect& doc, const img::Mask&) { return img::hdrToning(plane, doc, p); };
+    };
+    dlg.setFilter([&] { return make(toning()); });
+    dlg.setLiveFilter([&] { // l'égalisation lit toute l'image
+        return LiveFilter{make(toning()), [make, p = toning()](double scale) {
+                              img::HdrToning small = p;
+                              small.radius *= static_cast<float>(scale);
+                              return make(small);
+                          }, 0, -1};
     });
     const bool ok = dlg.run(QObject::tr("Virage HDR"));
     session->endFlatPreview(ok);

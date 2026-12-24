@@ -934,6 +934,10 @@ public:
     bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false,
                         const std::optional<img::Displacement>& displacement = {});
     void previewFilter(const Filter& filter);
+    // L'aperçu calculé dans un autre fil (LivePreview) : la cible sans l'aperçu, ou rien s'il doit passer par previewFilter ;
+    // puis chaque résultat, avec la zone qu'il change
+    std::optional<img::Plane> beginLivePreview();
+    void showLivePreview(const img::TileBuffer& pixels, const img::Rect& changed);
     void hidePreview(); // « Aperçu » décochée : les pixels d'avant, l'aperçu reste ouvert
     // Virage HDR : l'image est aplatie le temps de la boîte (sans état d'historique) ; annulée, elle revient
     void beginFlatPreview();

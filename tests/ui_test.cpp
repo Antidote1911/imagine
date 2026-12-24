@@ -215,6 +215,7 @@
 #include "measurementlogpanel.h"
 #include "propertiespanel.h"
 #include "adjustdialogs.h"
+#include "livepreview.h"
 #include "curvepresets.h"
 #include "adjusticon.h"
 #include "gradienteditor.h"
@@ -51282,7 +51283,9 @@ private slots:
             QVERIFY(pane && well && well->isVisible());
             QCOMPARE(pane->zoom(), 1.0);
             QCOMPARE(pane->center(), QPointF(800, 600));
-            QTest::qWait(50);
+            auto* live = dlg->findChild<LivePreview*>(); // l'image dépasse kSmallArea : calcul à part
+            QVERIFY(live);
+            QTRY_VERIFY(live->settled());
             const QImage filtered = s->render();
             QVERIFY(filtered != before);
             const QPoint mid(well->width() / 2, well->height() / 2);
@@ -51299,6 +51302,7 @@ private slots:
             // Un réglage changé : l'aperçu suit l'image
             dlg->findChild<QDoubleSpinBox*>()->setValue(25);
             QTRY_VERIFY(s->render() != filtered);
+            QTRY_VERIFY(live->settled());
             QVERIFY(shows(s->render()));
             // Case Aperçu tenue : l'image d'avant dans la boîte seulement
             auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));

@@ -2,6 +2,7 @@
 // gauche ; OK, Annuler et la case Aperçu à droite).
 #pragma once
 
+#include "livepreview.h"
 #include "session.h"
 
 #include <QColor>
@@ -128,6 +129,8 @@ public:
     void setFilter(std::function<Session::Filter()> build) { build_ = std::move(build); }
     // Construction moins coûteuse pendant les réglages. OK repasse par le filtre définitif.
     void setPreviewFilter(std::function<Session::Filter()> build) { previewBuild_ = std::move(build); }
+    // Ce que l'aperçu calcule pendant un geste, dans un fil à part ; sans lui, il ne calcule que le filtre entier
+    void setLiveFilter(std::function<LiveFilter()> build) { liveBuild_ = std::move(build); }
     // Aperçu dans la boîte, à gauche des réglages, au lieu de l'aperçu sur le document ; refresh est appelé à chaque
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
     void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
@@ -204,6 +207,8 @@ public:
 
 private:
     void refresh();
+    void previewNow();
+    void hidePreview();
     QPushButton* cancel_ = nullptr;
     int layerIndex() const; // le calque modifié, retrouvé par son identifiant
     int layer_ = -1;
@@ -221,6 +226,8 @@ private:
     QCheckBox* preview_;
     class FilterPane* pane_ = nullptr;
     std::function<Session::Filter()> build_, previewBuild_;
+    std::function<LiveFilter()> liveBuild_;
+    LivePreview* live_ = nullptr;
     std::function<void(bool)> ownPreview_;
     bool pending_ = false;
     int rows_ = 0;

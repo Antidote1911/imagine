@@ -8606,6 +8606,23 @@ void Session::previewFilter(const Filter& filter)
     preview_->shown = changed;
 }
 
+std::optional<img::Plane> Session::beginLivePreview()
+{
+    if (capturing_ || smartFilterPending() || !canAdjust()) return std::nullopt;
+    if (!previewing()) diagnostics::record("filter.preview", this);
+    if (!preview_) preview_ = Preview{paintTarget()->pixels, {}};
+    return paintTargetBeforePreview();
+}
+
+void Session::showLivePreview(const img::TileBuffer& pixels, const img::Rect& changed)
+{
+    img::Plane* target = preview_ ? paintTarget() : nullptr;
+    if (!target) return;
+    target->pixels = pixels;
+    emit pixelsChanged(toQRect(preview_->shown.united(changed)));
+    preview_->shown = changed;
+}
+
 img::Document Session::documentBeforePreview()
 {
     if (smartPreview_) {

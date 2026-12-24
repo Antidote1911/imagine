@@ -26,6 +26,7 @@ public:
 
     double zoom() const { return zoom_; } // 1 : un pixel du document par pixel de l'écran
     QPointF center() const { return center_; }
+    img::Rect seen() const; // la partie du document qu'il montre
     void setZoom(double zoom); // autour du centre
     void zoomAt(QPointF at, double zoom);
     void step(bool in);

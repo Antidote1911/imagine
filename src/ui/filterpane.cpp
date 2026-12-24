@@ -163,6 +163,13 @@ QRectF FilterPane::picture() const
     return {QPointF(std::round(origin.x() * ratio), std::round(origin.y() * ratio)) / ratio, QSizeF(session_->doc().width(), session_->doc().height()) * s};
 }
 
+img::Rect FilterPane::seen() const
+{
+    const QPointF a = toDoc({0, 0}), b = toDoc(QPointF(well_->width(), well_->height()));
+    const int x = static_cast<int>(std::floor(a.x())), y = static_cast<int>(std::floor(a.y()));
+    return {x, y, static_cast<int>(std::ceil(b.x())) - x, static_cast<int>(std::ceil(b.y())) - y};
+}
+
 QPointF FilterPane::toDoc(QPointF p) const { return (p - picture().topLeft()) / scale(); }
 
 void FilterPane::settle()
