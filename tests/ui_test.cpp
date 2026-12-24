@@ -52353,7 +52353,7 @@ private slots:
         w.command(QStringLiteral("image.mode.bits16"))->trigger(); // en 8 bits, le tramage change à chaque trait
         w.setTool(Tool::Brush);
         w.tools().brush.size = 30;
-        w.tools().brush.smoothing.amount = 0; // le lissage suit le temps réel
+        w.tools().brush.smoothing.enabled = false; // même à 0, il finit l'arc en attente quand la machine tarde
         struct Slow : QObject {
             int paints = 0, wait = 0;
             bool eventFilter(QObject*, QEvent* e) override
