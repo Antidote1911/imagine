@@ -28249,9 +28249,11 @@ static void testLayeredTiff()
             const Note& n = flat.notes[0];
             CHECK(n.text == "Salut" && n.author == "Z" && n.position == (PointF{34, 12}) && n.color == (Rgba8{255, 128, 0, 255}));
         }
-        const auto unchanged = encodeDocument(flat);
+        // La longueur d'un élément sort du bloc, pas celle du bloc : les objets liés sont écartés, le reste s'ouvre
         b[second + 7] = 1;
-        CHECK(!restoreTiffLayers(intel, flat, notes) && encodeDocument(flat) == unchanged);
+        notes.clear();
+        CHECK(restoreTiffLayers(intel, flat, notes) && flat.notes.size() == 1 && !(flat.psd && psd::findBlock(flat.psd->blocks, "lnkE")));
+        CHECK(std::ranges::count_if(notes, [](const std::string& w) { return w.find("(lnkE)") != std::string::npos; }) == 1);
     }
     // Un bloc de calque Intel fabriqué sans l'encodeur TIFF. Le texte entre la matrice
     // et la déformation est, lui, un descripteur Macintosh.
@@ -28343,19 +28345,17 @@ static void testLayeredTiff()
             if (version) CHECK(r.u32() == 3);
             CHECK(psd::readVersioned(r).number("Cnt ") == 258.);
         }
-        const auto setAside = [&](bool opened) {
-            CHECK(opened && d.layerCount() == 1 && d.layer(0).psd && !psd::findBlock(d.layer(0).psd->blocks, "zz9z"));
-            CHECK(std::ranges::count_if(warnings, [](const std::string& w) { return w.ends_with("(zz9z)"); }) == 1);
+        const auto setAside = [&](bool opened, const std::string& id = "zz9z") {
+            CHECK(opened && d.layerCount() == 1 && !d.layer(0).adjustment && d.layer(0).psd && !psd::findBlock(d.layer(0).psd->blocks, id));
+            CHECK(std::ranges::count_if(warnings, [&](const std::string& w) { return w.ends_with("(" + id + ")"); }) == 1);
         };
         setAside(unknown(0, 5));
         setAside(unknown(16, 7));
         setAside(read("zz9z", [](auto le, auto, auto&) { le(16); le(1); le(0, 2); }, d));
         setAside(read("zz9z", [](auto le, auto, auto&) { le(7); }, d));
-        // Un champ coupé dans un bloc connu : toujours refusé
-        const auto before = encodeDocument(d);
-        CHECK(!read("grdm", [](auto le, auto, auto&) { le(1, 2); le(0, 2); le(0); le(65535, 2); }, d));
-        CHECK(!read("curv", [](auto le, auto, auto&) { le(1, 1); le(1, 2); le(1); le(0); }, d));
-        CHECK(encodeDocument(d) == before);
+        // Un champ coupé dans un bloc connu : lui seul est écarté
+        setAside(read("grdm", [](auto le, auto, auto&) { le(1, 2); le(0, 2); le(0); le(65535, 2); }, d), "grdm");
+        setAside(read("curv", [](auto le, auto, auto&) { le(1, 1); le(1, 2); le(1); le(0); }, d), "curv");
     }
     for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32})
         for (bool zip : {false, true}) {
@@ -28749,6 +28749,108 @@ static void testIntelUnknownBlocks()
         *(at + 6) = 0x7f;
         w1.clear(), w2.clear();
         CHECK(!open(intel, false, one, w1) && !open(intel, true, other, w2) && w1 == w2 && w1.size() == 1);
+    }
+}
+
+// Bloc de structure connue mais abîmé d'un TIFF Intel : lui seul est écarté et signalé, les calques et les autres blocs restent
+// (PhotoCraft, transcode.rs, block : « kept as stored »). La même réponse en mémoire et depuis le fichier.
+static void testIntelDamagedBlocks()
+{
+    using namespace img;
+    Document d(40, 30);
+    d.layer(d.addLayer("Peint")).pixels.fillRect({2, 3, 20, 10}, {200, 40, 10, 255});
+    Adjustment levels{.kind = Adjustment::Kind::Levels};
+    d.layer(d.addLayer("Réglage")).adjustment = std::make_shared<const Adjustment>(levels);
+    d.addLayer("Haut");
+    CHECK(d.groupLayers(2, 2, "Groupe") == 3);
+    d.notes.push_back({"Zoé", {255, 128, 0, 255}, "Été", {34, 12}});
+    settle(d, nullptr);
+    for (const bool big : {false, true}) {
+        std::string error;
+        std::vector<std::string> notes;
+        PsdWriteOptions options;
+        options.big = big;
+        const std::vector<uint8_t> written = writePsd(d, error, &notes, options); // raw y garde ses pixels
+        psd::File raw = psd::parseFile(written);
+        const auto named = [&](std::string_view key) -> psd::LayerRecord* {
+            for (psd::LayerRecord& l : raw.layers)
+                if (psd::findBlock(l.blocks, key)) return &l;
+            return nullptr;
+        };
+        CHECK(named("levl") && named("lsct") && psd::findBlock(raw.blocks, "Anno"));
+        psd::Writer meta, timeline;
+        psd::writeVersioned(timeline, psd::Descriptor("null").with("timeScope", psd::Value::integer(70000)));
+        meta.u32(2);
+        for (const char* key : {"cust", "sgrp"})
+            meta.tag("8BIM"), meta.tag(key), meta.u32(0), meta.u32(static_cast<uint32_t>(timeline.out.size())), meta.bytes(timeline.out);
+        for (psd::LayerRecord& l : raw.layers)
+            if (!l.rect.empty()) l.blocks.push_back({"8BIM", "shmd", psd::share(meta.out)});
+        TiffLayers intel;
+        intel.layers = psd::imageSourceData(raw);
+        CHECK(setTiffLayerByteOrder(intel, false));
+        const FlatImage flat = forFile(d, {});
+        const auto open = [&](const std::vector<uint8_t>& pile, bool inFile, Document& out, std::vector<std::string>& said) {
+            out = documentFromFlat(flat, "Fond", "Image");
+            const FileSource source = memorySource(pile);
+            TiffLayers held;
+            if (inFile) held.file = &source, held.size = pile.size();
+            else held.layers = pile;
+            return restoreTiffLayers(held, out, said);
+        };
+        // Un octet changé après la clé (en ordre Intel), sans toucher à la longueur du bloc
+        const auto damaged = [&](std::string_view key, size_t at, uint8_t value) {
+            std::vector<uint8_t> pile = intel.layers;
+            const auto found = std::search(pile.begin(), pile.end(), key.begin(), key.end());
+            CHECK(found != pile.end());
+            if (found != pile.end()) found[static_cast<std::ptrdiff_t>(at)] = value;
+            return pile;
+        };
+        Document whole(1, 1);
+        std::vector<std::string> none;
+        CHECK(open(intel.layers, false, whole, none) && none.empty());
+        struct Case {
+            const char *key, *name;
+            size_t at;
+        };
+        for (const Case& c : {Case{"inul", "luni", 11}, Case{"lvel", "levl", 8}, Case{"onnA", "Anno", 15}, Case{"tsuc", "shmd cust", 12}}) {
+            const std::vector<uint8_t> pile = damaged(c.key, c.at, 0x7f);
+            Document one(1, 1), other(1, 1);
+            std::vector<std::string> w1, w2;
+            CHECK(open(pile, false, one, w1) && open(pile, true, other, w2));
+            CHECK(w1 == w2 && encodeDocument(one) == encodeDocument(other));
+            CHECK(!w1.empty() && w1[0].find("ordre Intel") != std::string::npos && w1[0].find(std::string("(") + c.name + ")") != std::string::npos);
+            CHECK(one.layerCount() == whole.layerCount() && one.validTree());
+            if (one.layerCount() != whole.layerCount()) continue;
+            CHECK(one.layer(0).pixels.pixel(5, 5) == (Rgba8{200, 40, 10, 255}));
+            CHECK(one.notes.size() == (std::string_view(c.name) == "Anno" ? 0u : 1u));
+            CHECK(!one.layer(1).adjustment == (std::string_view(c.name) == "levl"));
+            // Réenregistré, puis rouvert : plus rien à signaler
+            TiffLayers again;
+            CHECK(tiffLayerData(one, false, flat.alpha, true, again, error, notes, {}, false, big));
+            CHECK(setTiffLayerByteOrder(again, false));
+            Document back(1, 1);
+            w1.clear();
+            CHECK(open(again.layers, true, back, w1) && w1.empty() && back.layerCount() == one.layerCount());
+        }
+        // Une longueur de bloc fausse ou une pile coupée font tout refuser
+        for (const uint8_t length : {uint8_t{2}, uint8_t{0x7f}}) {
+            std::vector<uint8_t> pile = damaged("inul", 4, length);
+            Document one(1, 1), other(1, 1);
+            std::vector<std::string> w1, w2;
+            CHECK(!open(pile, false, one, w1) && !open(pile, true, other, w2) && w1 == w2 && w1.size() == 1);
+        }
+        std::vector<uint8_t> cut = intel.layers;
+        cut.resize(cut.size() - 40);
+        Document one(1, 1), other(1, 1);
+        std::vector<std::string> w1, w2;
+        CHECK(!open(cut, false, one, w1) && !open(cut, true, other, w2) && w1 == w2 && w1.size() == 1);
+        // À l'écriture, un bloc abîmé fait encore tout refuser
+        psd::Writer bad;
+        bad.u32(1000);
+        raw.blocks.push_back({"8BIM", "Anno", psd::share(bad.out)});
+        TiffLayers mac;
+        mac.layers = psd::imageSourceData(raw);
+        CHECK(!setTiffLayerByteOrder(mac, false));
     }
 }
 
@@ -40882,6 +40984,7 @@ static void testFrequencySeparation()
     X(testLayeredTiff) \
     X(testIntelBlocks) \
     X(testIntelUnknownBlocks) \
+    X(testIntelDamagedBlocks) \
     X(testFlatImageDocument) \
     X(testPathsToIllustrator) \
     X(testStackStats) \

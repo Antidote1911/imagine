@@ -15,8 +15,9 @@ using namespace psd;
 
 // Les TIFF Intel de Photoshop inversent aussi les signatures et les longueurs des
 // blocs. Les données comprimées et les plages de fusion restent dans leur ordre.
-// À la lecture, un bloc de structure inconnue garde ses octets et sa signature inversée (« MIB8 ») : le lecteur de PSD l'écarte
-// et le signale (PhotoCraft, transcode.rs). À l'écriture il fait tout refuser, comme un champ coupé dans un bloc connu.
+// À la lecture, un bloc de structure inconnue, ou connu mais abîmé, garde sa signature inversée (« MIB8 ») : le lecteur de PSD
+// l'écarte et le signale sans regarder son contenu (PhotoCraft, transcode.rs). À l'écriture, l'un comme l'autre fait tout refuser.
+// Une longueur qui sort de la pile, une liste de calques ou des longueurs de rangées coupées font refuser dans les deux sens.
 struct Intel {
     std::span<uint8_t> data;
     bool big;
@@ -78,14 +79,14 @@ struct Intel {
         require(number(4) == 16);
         pos += convertIntelDescriptor(data.subspan(pos), direction);
     }
-    void padding()
+    void padding(size_t most = 3)
     {
-        require(left() <= 3);
+        require(left() <= most);
         for (uint8_t b : take(left())) require(!b);
     }
     // Presque tous les blocs apparus depuis CS6 sont un descripteur, parfois précédé d'une version (PhotoCraft,
     // descriptor_shaped). Lu d'un bout à l'autre sans rien laisser que du bourrage, il n'y a pas de doute ; sinon rien ne change.
-    bool descriptorShaped()
+    bool descriptorShaped(size_t zeros = 3)
     {
         for (const size_t skip : {size_t{0}, size_t{4}}) {
             if (left() < skip + 4) return false;
@@ -96,7 +97,7 @@ struct Intel {
             try {
                 if (skip) attempt.number(4);
                 attempt.descriptor();
-                attempt.padding();
+                attempt.padding(zeros);
             } catch (const PsdError&) {
                 continue;
             }
@@ -115,17 +116,33 @@ struct Intel {
             require(key() == "8BIM");
             auto id = key();
             take(4);
-            auto item = part();
-            if (!item.left() || item.descriptorShaped()) continue;
-            if (id == "mdyn") { // un nombre, et le bourrage du bloc s'il est le dernier
-                item.number(4);
-                item.padding();
-            } else {
-                require(id != "cmls" && id != "mlst" && id != "cust" && id != "tmln" && id != "sgrp" && id != "cinf");
-                setAside(start);
-            }
+            if (!part().intact([&](Intel& item) { return item.metadataItem(id); })) setAside(start);
         }
         padding();
+    }
+    // Le bourrage d'un bloc appartient à son dernier élément, et s'y ajoute à chaque fois que cet élément change de place
+    bool metadataItem(const std::string& id)
+    {
+        if (!left() || descriptorShaped(left())) return true;
+        if (id == "mdyn") { // un nombre, et le bourrage du bloc s'il est le dernier
+            number(4);
+            padding(left());
+            return true;
+        }
+        require(id != "cmls" && id != "mlst" && id != "cust" && id != "tmln" && id != "sgrp" && id != "cinf");
+        return false;
+    }
+    // Faux si le contenu est à écarter : structure inconnue ou, à la lecture, champs coupés ou incohérents. Un contenu abîmé peut
+    // être resté converti à moitié : personne ne le lit
+    template <class Convert>
+    bool intact(Convert convert)
+    {
+        try {
+            return convert(*this);
+        } catch (const PsdError&) {
+            if (direction == IntelDirection::Write) throw;
+            return false;
+        }
     }
     // Remet la signature d'un bloc, ou d'un élément de « shmd », dans l'ordre Intel
     void setAside(size_t signature)
@@ -489,12 +506,18 @@ struct Intel {
             const size_t start = pos;
             auto sig = key(), id = key();
             require(sig == "8BIM" || sig == "8B64");
-            if (!part(big && longLength(id)).content(id, layer)) setAside(start);
+            if (!part(big && longLength(id)).block(id, layer)) setAside(start);
             take(gap(data.subspan(pos), direction));
         }
         require(left() < 4);
     }
-    // Le contenu d'un bloc, dont on a déjà la clé et la longueur. Faux si sa structure est inconnue : il n'a pas changé
+    // Le contenu d'un bloc, dont on a déjà la clé et la longueur. Faux s'il faut l'écarter ; la liste des calques ne s'écarte pas
+    bool block(const std::string& id, bool layer)
+    {
+        if (!layer && holdsLayers(id)) return content(id, layer);
+        return intact([&](Intel& in) { return in.content(id, layer); });
+    }
+    // Faux si sa structure est inconnue : il n'a pas changé
     bool content(const std::string& id, bool layer)
     {
         if (data.empty()) return true;
@@ -639,7 +662,7 @@ public:
             bool known = true;
             if (n && !pile) {
                 data = load(body, n);
-                known = intel(data).content(id, false);
+                known = intel(data).block(id, false);
                 if (!known) intel(head).setAside(0);
             }
             keep(pos, std::move(head));

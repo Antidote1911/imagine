@@ -173,7 +173,8 @@ void dropForeignMeta(Bytes& d, std::vector<std::string>& aside)
             else kept.bytes(View(d).subspan(at, r.pos() - at)), ++count;
         }
         if (dropped.empty()) return;
-        kept.bytes(r.rest());
+        // Le bourrage valait pour l'ancienne longueur ; laissé, il s'ajouterait à celui de l'écriture
+        if (const View rest = r.rest(); rest.size() > 3 || std::ranges::any_of(rest, [](uint8_t b) { return b != 0; })) kept.bytes(rest);
     } catch (const PsdError&) {
         return; // illisible : gardé tel quel
     }
