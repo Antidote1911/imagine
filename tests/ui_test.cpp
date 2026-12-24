@@ -51851,6 +51851,7 @@ private slots:
         enum class End { Accept, AcceptEarly, Cancel };
         const auto open = [&](End end) {
             bool ran = false;
+            int partial = 0, complete = 0; // la boîte reste ouverte après OK, le temps du calcul complet
             QTimer::singleShot(0, &w, [&] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
@@ -51862,7 +51863,6 @@ private slots:
                 LivePreview* live = nullptr;
                 QTRY_VERIFY((live = dlg->findChild<LivePreview*>()));
                 QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
-                int partial = 0, complete = 0;
                 connect(live, &LivePreview::shown, dlg, [&](bool all, double) { ++(all ? complete : partial); });
                 QDoubleSpinBox* f = fields.at(field);
                 for (int i = 1; i <= 4; ++i) {
