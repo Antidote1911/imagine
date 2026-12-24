@@ -1613,7 +1613,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection, Tracé de détourage… avec sa flèche, gardé dans les PSD) ; le tracé de travail se montre et se modifie sans être choisi, et Ctrl + Entrée le cache ; Transformation libre du tracé (avec la Sélection de tracé ou directe, Édition › Transformation manuelle et les commandes de Transformation agissent sur le tracé choisi seul, déformation et torsion comprises) ; la Sélection directe supprime un seul segment cliqué ; les tracés suivent le recadrage, la taille de l'image et les rotations
 - Le tracé d’un calque de forme actif se montre et se modifie sans être choisi : en mode Tracé, la Plume commence un tracé de
   travail. Choisissez sa ligne dans le panneau Tracés pour y dessiner. **Fusionner les composants de forme** agit aussi sur un
-  masque vectoriel visé.
+  masque vectoriel visé. La commande coupe les courbes exactement : les points d’origine restent en place et les pointes sont
+  nettes.
 - Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; Rectangle, Ellipse, Triangle, Polygone, Étoile et Trait donnent des formes dynamiques : taille, rayons des angles, côtés, rapport de l'étoile et épaisseur du trait restent modifiables dans le panneau Propriétés (section Forme ; Transformer montre la longueur, l'épaisseur et l'angle d'un trait), déplacements et mises à l'échelle les gardent, les outils de tracé demandent avant d'en faire un tracé normal, les PSD les gardent (vogk) ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
 - Dans Propriétés, les boutons de symétrie du trait retournent le trait et les calques qui lui sont liés autour
   de son propre centre. Les autres calques sélectionnés restent en place.
@@ -1844,8 +1845,8 @@ assistant.
 - Imagine ouvre et enregistre les **WebP** même si le module WebP de Qt est absent. L’ouverture
   tient compte de l’orientation EXIF, de la transparence et du profil ICC. Pour charger chaque image
   d’un WebP animé dans un calque, utilisez **Fichier › Importation › Images vidéo dans des calques**.
-- Les grands JPEG séquentiels se chargent par bandes directement dans les tuiles du calque pour
-  limiter la mémoire nécessaire. Les JPEG progressifs et les images à réorienter d’après les données
+- Les grands JPEG, progressifs compris, et les images OpenEXR se chargent par bandes directement dans les tuiles du calque pour
+  limiter la mémoire nécessaire. Les images à réorienter d’après les données
   EXIF passent par le lecteur Qt.
 - Dans **Options JPEG**, choisissez **Progressif** puis **3**, **4** ou **5** balayages. La taille
   estimée suit ce choix. Plus il y a de balayages, plus l’image apparaît par étapes dans un lecteur

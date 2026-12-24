@@ -1291,8 +1291,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Fichier d'échange : mesurer la mémoire sous macOS (inactif en attendant), essayer sous Windows, sur un disque lent et sur un
       disque vraiment plein. Un dossier qui cesse de répondre après son ouverture bloque encore l'interface, comme dans PhotoCraft.
 - [x] TIFF à calques en ordre Intel lus par bandes, série 241 : 1 002 Mio au lieu de 2 399 pour 1,06 Go.
-- [ ] Encore entiers en mémoire : JPEG progressifs, autres formats ; à l'enregistrement seulement, TIFF à couches séparées et TIFF à
-      calques en ordre Intel.
+- [x] JPEG progressifs, OpenEXR et PNG avec bloc eXIf lus par bandes, série 242. À 100 Mpx : 735 Mio au lieu de 830, 2 512 au lieu
+      de 4 524, 723 au lieu de 1 090. Essais `jpegBands`, `testFlatRows`, `pngBands`.
+- [ ] Encore entiers en mémoire : WebP, JPEG XL, HEIF et AVIF (deux fois l'image, trois à quatre pour AVIF), coefficients des JPEG
+      progressifs, PNG entrelacés ou à palette ; à l'enregistrement seulement, TIFF à couches séparées et à calques en ordre Intel.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
 - [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
       par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.
@@ -3978,7 +3980,7 @@ intersections puis garder ceux qui séparent l’intérieur de l’extérieur. D
 réunies qui se touchent seulement conservent leur bord commun. En exclusion, le trait
 suit les deux tracés. « Fusionner les composants de forme » utilise aussi ces intersections
 pour les polygones fermés. Les courbes gardent l’ajustement d’après le masque pour cette
-commande. Au-delà de 256 sous-tracés, de 1 536 segments ou de 8 192 paramètres de découpe,
+commande. (Découpage exact depuis la série 242.) Au-delà de 256 sous-tracés, de 1 536 segments ou de 8 192 paramètres de découpe,
 le calcul conserve le rendu précédent pour limiter le travail par tuile.
 
 ```bash
@@ -6577,8 +6579,10 @@ la 0.37.0.
       PhotoCraft le retire avec un avertissement.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
-- [ ] Formes. La fusion des courbes reste approchée, comme dans PhotoCraft (même calcul). Écart mesuré, série 241 : 0,02 à 0,04 px en
-      général, 0,3 px aux pointes à 150 px, 2 px à 1 200 px, et beaucoup de points. Essai `testBakePath`.
+- [x] Formes. Fusion exacte des courbes : coupées aux intersections, points d'origine gardés, pointes nettes, série 242. À 1 200 px :
+      5 à 15 points au lieu de 309 à 1 065. Écart voulu avec PhotoCraft, qui ajuste un contour. Essais `testCutCurves`, `testBakePath`.
+- [ ] Formes. Quand le découpage n'est pas sûr (6 cas sur 200 000 tracés au hasard, dont trois copies presque confondues), le contour
+      ajusté sert encore.
 - [x] Cylindre. Orientation et distorsions génériques vérifiées en série 41.
 - [x] Lien sans copie lisible. Réédition manuelle depuis l’aperçu et copie partagée vérifiées en série 47.
 - [ ] Pour un élément de bibliothèque, le rendu et les blocs originaux restent conservés

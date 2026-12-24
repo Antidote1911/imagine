@@ -1477,6 +1477,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection, Clipping Path… with its flatness, kept in PSD files); the work path is shown and edited without being chosen, and Ctrl+Enter hides it; Free Transform Path (with Path Selection or Direct Selection, Edit › Free Transform and the Transform commands act on the chosen path alone, warp and distort included); Direct Selection deletes a single clicked segment; paths follow crops, resizes and rotations
 - The path of an active shape layer is shown and can be edited without being selected: in Path mode, the Pen starts a work
   path. Select its row in the Paths panel to draw into it. **Merge Shape Components** also works on a targeted vector mask.
+  It cuts curves exactly: original points stay in place and corners are sharp.
 - Shapes: Rectangle, Ellipse, Triangle, Polygon (with stars), Star, Line (with arrowheads) and Custom Shape (34 built-in shapes from PhotoCraft, Shapes panel, Edit › Define Custom Shape) (`U`), in Shape mode (shape layers), Path mode or Pixels mode; Shift for squares, circles and 45° lines, Alt to draw from the centre, a click opens « Create Rectangle »; Rectangle, Ellipse, Triangle, Polygon, Star and Line make live shapes: size, corner radii, sides, star ratio and line weight stay editable in the Properties panel (Shape section; a line's Transform shows its length, thickness and angle), moves and scales keep them, the path tools ask before turning one into a regular path, and PSD files keep them (vogk); shape layers can be edited with the path tools and transformed with Free Transform
 - In Properties, a live line’s flip buttons mirror the line and its linked layers around the line’s own centre.
   Other selected layers stay in place.
@@ -1689,8 +1690,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - Imagine opens and saves **WebP** files even when the Qt WebP plugin is missing. It reads EXIF
   orientation, transparency and embedded ICC profiles. To load each frame of an animated WebP into
   a separate layer, use **File › Import › Video Frames to Layers**.
-- Large sequential JPEGs load in bands directly into layer tiles to reduce memory use.
-  Progressive JPEGs and images that need EXIF orientation correction use the Qt reader.
+- Large JPEGs, progressive ones included, and OpenEXR images load in bands directly into layer tiles to reduce memory use.
+  Images that need EXIF orientation correction use the Qt reader.
 - In **JPEG Options**, choose **Progressive**, then select **3**, **4** or **5** scans. The
   file size estimate updates as you change this setting. More scans let compatible viewers
   display the image in more stages as it loads. At the same quality, the final image matches
