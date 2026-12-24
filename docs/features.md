@@ -1108,6 +1108,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   approximation at the displayed resolution; at rest it is the one OK gives.
 - A filter layer below other layers or inside a group, and a smart filter followed by others, are also shown during the
   drag. OK waits until the full image is ready, then keeps it as is.
+- On a large document, a smart filter applied without a dialog, its eye and its opacity are computed without blocking the
+  interface. The previous image stays on screen until the result is ready; a click or a key waits for it.
 - **Filter › Other › Frequency Separation** splits the active layer into two layers grouped above it: **Low Frequency**
   (tone and color) and **High Frequency** (texture and detail, in Linear Light). Together they give the image back; the
   original stays untouched below. The preview shows both side by side: drag on the image to set the radius, or with the
@@ -1658,7 +1660,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   The Layers panel shows a Paint.NET-specific mode when the selected layer uses it. The `.imagine`
   format keeps all of them. OpenRaster preserves Reflect, Glow and Negation. When saving a PSD or PSB,
   Imagine warns you about modes with no equivalent and saves them as Normal.
-- Opens the formats Qt can read and saves PNG, JPEG, TIFF and BMP.
+- Opens the formats Qt can read and saves PNG, JPEG, TIFF and BMP. BigTIFF files can be opened; saving as TIFF is still
+  limited to 4 GB.
 - Imagine opens and saves **WebP** files even when the Qt WebP plugin is missing. It reads EXIF
   orientation, transparency and embedded ICC profiles. To load each frame of an animated WebP into
   a separate layer, use **File › Import › Video Frames to Layers**.

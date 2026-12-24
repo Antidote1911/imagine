@@ -1223,6 +1223,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un calque de filtre placé sous d’autres calques ou dans un groupe, et un filtre dynamique suivi d’autres filtres, se
   montrent aussi pendant le geste. OK attend que l’image complète soit prête, puis la garde
   telle quelle.
+- Sur un grand document, un filtre dynamique appliqué sans boîte, son œil et son opacité se calculent sans bloquer
+  l’interface. L’image d’avant reste affichée jusqu’au résultat ; un clic ou une touche attend la fin du calcul.
 - **Filtre › Divers › Séparation de fréquences** sépare le calque actif en deux calques groupés au-dessus de lui : **Basse
   fréquence** (tons et couleurs) et **Haute fréquence** (grain et détails, en Lumière linéaire). Ensemble, ils redonnent
   l’image ; l’original reste intact dessous. L’aperçu montre les deux côte à côte : glissez sur l’image pour régler le
@@ -1810,7 +1812,8 @@ assistant.
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.
   Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,
   Imagine signale les modes sans équivalent et les enregistre en Normal.
-- Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, TIFF et BMP.
+- Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, TIFF et BMP. Les BigTIFF s’ouvrent ; l’enregistrement
+  en TIFF reste limité à 4 Go.
 - Imagine ouvre et enregistre les **WebP** même si le module WebP de Qt est absent. L’ouverture
   tient compte de l’orientation EXIF, de la transparence et du profil ICC. Pour charger chaque image
   d’un WebP animé dans un calque, utilisez **Fichier › Importation › Images vidéo dans des calques**.

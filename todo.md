@@ -1278,9 +1278,12 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Documents plus grands que la mémoire : fichier d'échange pour les tuiles froides, comme PhotoCraft.
       Étape 1 : les tuiles que seuls d'anciens états d'historique tiennent partent sur le disque (0,42 Gio sur 1,36 dans la
       mesure de la série 231). Les tuiles vivantes demandent une garde à chacune des 197 lignes qui les lisent.
-- [ ] Encore entiers en mémoire : PNG à l'enregistrement, TIFF à couches séparées, à redresser ou à calques en ordre Intel, JPEG
-      progressifs, autres formats. Pas de BigTIFF : un TIFF de plus de 4 Go est refusé.
-- [ ] BMP gris : mettre à zéro les octets de bourrage en fin de rangée.
+- [ ] Encore entiers en mémoire : PNG à l'enregistrement, TIFF à calques en ordre Intel, JPEG progressifs, autres
+      formats ; TIFF à couches séparées à l'enregistrement seulement.
+- [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Pas essayé avec un vrai fichier
+      de plus de 4 Go. Essai `testFilesByBands`.
+- [ ] Écriture en BigTIFF : un TIFF de plus de 4 Go est encore refusé à l'enregistrement.
+- [x] BMP gris : octets de bourrage en fin de rangée mis à zéro, série 232.
 - [x] Récupération après un plantage, comme PhotoCraft : copie de secours des documents modifiés toutes les 10 minutes, dans un
       dossier à part, réouverte au lancement suivant ; Préférences › Gestion des fichiers, série 230. Une copie reprise par deux
       lancements qui plantent de suite est laissée de côté au troisième. Essais `recoveryStore`, `recoveryCopies`,
@@ -6660,8 +6663,11 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
       Essais `latePicture`, `livePreviewAccept`.
 - [x] Aperçu en direct sous Clarté, Grain ou Lumière : version réduite pendant le geste, série 229. Essais `testReducedPile`,
       `livePreviewTargets`.
-- [ ] Aperçu en direct sous Lumière : le premier changement attend encore une composition entière (3 s sur 24 Mpx).
-- [ ] Filtre dynamique sans boîte, visibilité et opacité d'un filtre dynamique : encore calculés dans le fil de l'interface.
+- [x] Aperçu en direct sous Lumière : première image de 4,2 à 0,6 s sur 24 Mpx, et deux documents composés ensemble ne se
+      prennent plus leur calcul (plus de 55 s → 1,1 s), série 232.
+- [x] Filtre dynamique sans boîte, visibilité et opacité d'un filtre dynamique : calculés dans un autre fil, attente de
+      l'interface de 119 à 606 ms → 8 à 20 ms (12 Mpx), série 232. Un clic ou une touche attend le résultat.
+- [ ] Peindre sur le masque filtrant : encore calculé dans le fil de l'interface.
 - [x] Grands pinceaux : tampons du Clonage, de la Forme d'historique et des retouches répartis sur les cœurs, et tous les
       pinceaux en 16 et 32 bits, série 222. À 1000 px sur 24 Mpx, 15 à 39 ms par position deviennent 1 à 5. Essai `testSharedDabs`.
 - [x] Correcteur : raccord au relâchement sur plusieurs cœurs, 9,4 s → 0,5 s pour un long trait de 1000 px, série 222. Essai
@@ -6673,7 +6679,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Contour et Biseautage : seule la zone du trait est refaite, image la plus lente 140 à 194 → 15 à 29 ms (24 Mpx),
       série 226. Essai `testEffectMapsUpdate`. En 32 bits, un biseau doux peut différer d'un arrondi (2,4e-7) du calcul complet.
 - [x] Contour de 10 px : première image après l'appui 60 à 80 → 14 ms (24 Mpx, 8 bits), série 229. Essai `testEffectMapsUpdate`.
-- [ ] Contour de 40 px : encore 70 à 90 ms au premier appui.
+- [x] Contour de 40 px : premier appui de 88 à 19 ms au bord d'un grand calque (8 bits), série 232.
 - [x] Documents 16 bits : relâchement du bouton, 50 à 60 ms deviennent 10 à 23 (bornes du contenu lues tuile par tuile), série 223.
 - [ ] Documents 16 bits : Flou et Mélangeur de 1000 px, 7 et 6 → 5 et 4,5 ms par position (série 226, essai `testDabTiles`) ; il
       en faudrait 4.
