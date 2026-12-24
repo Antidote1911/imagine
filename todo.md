@@ -6708,13 +6708,15 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Contour de 10 px : première image après l'appui 60 à 80 → 14 ms (24 Mpx, 8 bits), série 229. Essai `testEffectMapsUpdate`.
 - [x] Contour de 40 px : premier appui de 88 à 19 ms au bord d'un grand calque (8 bits), série 232.
 - [x] Documents 16 bits : relâchement du bouton, 50 à 60 ms deviennent 10 à 23 (bornes du contenu lues tuile par tuile), série 223.
-- [ ] Documents 16 bits : Flou et Mélangeur de 1000 px, 7 et 6 → 5 et 4,5 ms par position (série 226, essai `testDabTiles`) ; il
-      en faudrait 4.
+- [x] Documents 16 bits : Flou et Pinceau mélangeur de 1000 px, 5,8 et 5,3 → 2,1 et 1,8 ms par position, mêmes pixels, série 240.
+      Essais `testExactDabs`, `testDabTiles`.
 - [x] Trait en retard : une image à intervalle régulier, mêmes pixels, série 229. Mélangeur de 1000 px en 16 bits, machine
       chargée : 0,5 à 1,5 s sans image deviennent 0,2 à 0,4. Essai `lateStroke`.
 - [x] Forme double sur plusieurs cœurs : à 1000 px, 5,5 ms par position deviennent 1,5, série 223.
 - [x] Correcteur au relâchement : 750 ms deviennent 400 à 460 pour un long trait de 1000 px, mêmes pixels, série 223.
-- [ ] Correcteur : encore 0,13 à 0,32 s au relâchement d'un long trait (série 229) ; le raccord lui-même en prend la moitié.
+- [x] Correcteur : attente au relâchement d'un long trait divisée par 1,7 à 2, mêmes pixels, série 240. 24 Mpx, 3 calques : 104 à
+      300 → 55 à 152 ms en 8 bits, 121 à 329 → 71 à 197 ms en 16 bits. Essai `testHealingPasses`.
+- [ ] Correcteur : encore 0,15 à 0,2 s au relâchement d'un long trait de 1000 px.
 - [x] PSD : contrôle strict de chaque fichier écrit par les essais (`tests/psdstrict.h`, sans code commun avec le lecteur) ;
       blocs de calque alignés à 4 octets et repère des effets, série 225. 518 fichiers relus par ImageMagick, 508 par GIMP (il
       refuse les images fusionnées en ZIP, que la spécification permet).

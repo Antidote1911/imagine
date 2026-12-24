@@ -218,6 +218,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and scrolling on large images
 - Large brushes: painting, cloning, retouching and the Healing Brush blend are computed on several cores, in 8, 16 and
   32 bits. Layer effects are not computed again when painting leaves the shape of the layer unchanged.
+  In 16 and 32 bits, Blur and the Mixer Brush keep up with the pointer up to 1000 px.
 
 ## Color modes, bit depth and profiles
 

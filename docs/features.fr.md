@@ -243,6 +243,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   plusieurs échelles : zoom et défilement fluides sur les grandes images
 - Grands pinceaux : la peinture, le clonage, les retouches, la Forme double et le raccord du Correcteur se calculent sur plusieurs cœurs, en 8,
   16 et 32 bits. Les effets d’un calque ne sont pas recalculés quand la peinture ne change pas sa forme.
+  En 16 et 32 bits, Flou et le Pinceau mélangeur suivent le pointeur jusqu’à 1000 px.
 
 ## Modes de couleur, profondeur et profils
 
