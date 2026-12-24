@@ -100,7 +100,7 @@ uint8_t maskByte(const uint8_t* plane, size_t i, size_t row, size_t x, int depth
 
 int sampleDepth(SampleType s) { return sampleBytes(s) * 8; }
 
-void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int height, std::span<const View> planes, bool unmatte)
+void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int height, std::span<const View> planes, bool unmatte, int top)
 {
     const PixelFormat fmt = color.format;
     const auto colors = static_cast<size_t>(fmt.colors());
@@ -184,7 +184,7 @@ void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int heigh
         made[k] = tileFromNative(std::move(native), color);
     });
     for (size_t k = 0; k < spots.size(); ++k)
-        if (made[k]) out.setTile(spots[k].tx, spots[k].ty, std::move(made[k]));
+        if (made[k]) out.setTile(spots[k].tx, spots[k].ty + top / kTile, std::move(made[k]));
 }
 
 std::vector<Bytes> takePlanes(const TileBuffer& in, const DocumentColor& color, Rect r)
@@ -239,7 +239,80 @@ std::vector<Bytes> takePlanes(const TileBuffer& in, const DocumentColor& color, 
     return out;
 }
 
-void fillMask(TileBuffer& out, int width, int height, View plane, int depth, bool invert, bool exact)
+void takePlane(const TileBuffer& in, const DocumentColor& color, Rect r, int channel, uint8_t* out)
+{
+    const PixelFormat fmt = color.format;
+    const auto c = static_cast<size_t>(channel), bytes = static_cast<size_t>(sampleBytes(fmt.sample));
+    const bool plain = fmt.plainRgb8(), alpha = channel == fmt.colors(), invert = fmt.mode == ColorMode::Cmyk && !alpha;
+    const bool chroma = fmt.mode == ColorMode::Lab && fmt.sample == SampleType::U16 && (channel == 1 || channel == 2);
+    const size_t row = static_cast<size_t>(r.w) * bytes;
+    // Transparent : zéro partout, sauf l'encre, rangée à l'envers.
+    std::memset(out, invert && fmt.sample != SampleType::F32 ? 255 : 0, row * static_cast<size_t>(r.h));
+    if (invert && fmt.sample == SampleType::F32)
+        for (size_t i = 0; i < row * static_cast<size_t>(r.h); i += 4) putF32(out + i, 1.f);
+    if (r.empty()) return;
+    std::vector<std::pair<Rect, const Tile*>> tiles;
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx)
+            if (const Tile* t = in.tile(tx, ty)) tiles.emplace_back(Rect{tx * kTile, ty * kTile, kTile, kTile}, t);
+    eachTile(tiles.size(), [&](size_t k) {
+        const auto& [tile, t] = tiles[k];
+        const Rect part = tile.intersected(r);
+        const std::shared_ptr<const NativePixels> native = plain ? nullptr : nativeOf(t, color);
+        for (int y = part.y; y < part.bottom(); ++y) {
+            uint8_t* to = out + static_cast<size_t>(y - r.y) * row + static_cast<size_t>(part.x - r.x) * bytes;
+            if (plain) {
+                const uint8_t* p = t->at(part.x - tile.x, y - tile.y);
+                for (int x = 0; x < part.w; ++x, p += 4) {
+                    const int a = p[3];
+                    to[x] = alpha ? p[3] : a == 0 || a == 255 ? p[c] : static_cast<uint8_t>(std::min(255, (p[c] * 255 + a / 2) / a));
+                }
+                continue;
+            }
+            const auto step = static_cast<size_t>(fmt.pixelBytes());
+            const uint8_t* p = native->at(part.x - tile.x, y - tile.y) + c * bytes;
+            for (int x = 0; x < part.w; ++x, p += step, to += bytes) {
+                if (fmt.sample == SampleType::U8) {
+                    *to = invert ? 255 - *p : *p;
+                } else if (fmt.sample == SampleType::U16) {
+                    uint16_t v;
+                    std::memcpy(&v, p, 2);
+                    if (invert) v = static_cast<uint16_t>(65535 - v);
+                    if (chroma) v = static_cast<uint16_t>(std::lround(v * (kLabChroma / 65535)));
+                    put16(to, v);
+                } else {
+                    float v;
+                    std::memcpy(&v, p, 4);
+                    putF32(to, invert ? 1 - v : v);
+                }
+            }
+        }
+    });
+}
+
+bool opaque(const TileBuffer& in, const DocumentColor& color, Rect r)
+{
+    const SampleType s = color.format.sample;
+    Bytes band;
+    for (int y = r.y; y < r.bottom(); y += kTile) {
+        const Rect part{r.x, y, r.w, std::min(kTile, r.bottom() - y)};
+        band.resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * static_cast<size_t>(sampleBytes(s)));
+        takePlane(in, color, part, color.format.colors(), band.data());
+        if (!opaquePlane(band, s)) return false;
+    }
+    return true;
+}
+
+bool opaquePlane(View alpha, SampleType s)
+{
+    if (s != SampleType::F32) return std::all_of(alpha.begin(), alpha.end(), [](uint8_t v) { return v == 255; });
+    Reader r(alpha);
+    while (!r.atEnd())
+        if (r.f32() < 1) return false;
+    return true;
+}
+
+void fillMask(TileBuffer& out, int width, int height, View plane, int depth, bool invert, bool exact, int top)
 {
     if (exact && (depth == 16 || depth == 32)) {
         std::vector<float> band(static_cast<size_t>(width) * kTile);
@@ -250,7 +323,12 @@ void fillMask(TileBuffer& out, int width, int height, View plane, int depth, boo
                 const float v = depth == 16 ? static_cast<float>(be16(plane.data() + at * 2)) / 65535.f : std::clamp(beF32(plane.data() + at * 4), 0.f, 1.f);
                 band[i] = invert ? 1.f - v : v;
             }
-            writeCoverage(out, depth == 16 ? SampleType::U16 : SampleType::F32, {0, y, width, h}, band.data());
+            // À part : writeCoverage relit toutes les tuiles du tampon
+            TileBuffer part;
+            part.setFillValue(out.fillValue());
+            writeCoverage(part, depth == 16 ? SampleType::U16 : SampleType::F32, {0, 0, width, h}, band.data());
+            out.setColor(part.color());
+            for (const auto& [key, t] : part.tiles()) out.setTile(tileKeyX(key), (top + y) / kTile, t);
         }
         return;
     }
@@ -280,26 +358,32 @@ void fillMask(TileBuffer& out, int width, int height, View plane, int depth, boo
         if (other) made[k] = std::move(tile);
     });
     for (size_t k = 0; k < spots.size(); ++k)
-        if (made[k]) out.setTile(spots[k].tx, spots[k].ty, std::move(made[k]));
+        if (made[k]) out.setTile(spots[k].tx, spots[k].ty + top / kTile, std::move(made[k]));
     out.packGray();
 }
 
 Bytes takeMask(const TileBuffer& in, Rect r, int depth, bool invert)
 {
-    const size_t w = static_cast<size_t>(r.w), h = static_cast<size_t>(r.h), bytes = static_cast<size_t>(depth) / 8;
-    Bytes out(w * h * bytes);
-    std::vector<float> row(w);
-    for (size_t y = 0; y < h; ++y) {
-        readCoverage(in, r.x, r.y + static_cast<int>(y), r.w, row.data());
-        for (size_t x = 0; x < w; ++x) {
+    Bytes out(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * (static_cast<size_t>(depth) / 8));
+    takeMask(in, r, depth, invert, out.data());
+    return out;
+}
+
+void takeMask(const TileBuffer& in, Rect r, int depth, bool invert, uint8_t* out)
+{
+    const size_t w = static_cast<size_t>(r.w), bytes = static_cast<size_t>(depth) / 8;
+    parallelRows(r.h, w * static_cast<size_t>(std::max(r.h, 0)), [&](int y) {
+        thread_local std::vector<float> row;
+        row.resize(w);
+        readCoverage(in, r.x, r.y + y, r.w, row.data());
+        uint8_t* p = out + static_cast<size_t>(y) * w * bytes;
+        for (size_t x = 0; x < w; ++x, p += bytes) {
             const float v = invert ? 1.f - row[x] : row[x];
-            uint8_t* p = out.data() + (y * w + x) * bytes;
             if (depth == 8) *p = static_cast<uint8_t>(std::lround(v * 255.f));
             else if (depth == 16) put16(p, static_cast<uint16_t>(std::lround(v * 65535.f)));
             else putF32(p, v);
         }
-    }
-    return out;
+    });
 }
 
 Rect maskBounds(const TileBuffer& in)

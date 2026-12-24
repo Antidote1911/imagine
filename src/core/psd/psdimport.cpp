@@ -1,13 +1,16 @@
 #include "psdmap.h"
 #include "psdpixels.h"
+#include "psdplanes.h"
 #include "vogk.h"
 
 #include "../adjust.h"
 #include "../artboard.h"
+#include "../parallel.h"
 #include "../smartobject.h"
 #include "../translate.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <new>
 #include <unordered_set>
@@ -67,6 +70,8 @@ bool mergedNeeded(const File& f)
     return !layeredMode(f.header) || f.layers.empty() || f.header.channels > f.header.colorChannels() + (mergedHasAlpha(f) ? 1 : 0);
 }
 
+bool zipped(uint16_t compression) { return compression == static_cast<uint16_t>(Compression::Zip) || compression == static_cast<uint16_t>(Compression::ZipPrediction); }
+
 // Mémoire des pixels, d'après les seuls en-têtes : un petit fichier peut annoncer des calques immenses (PhotoCraft,
 // psd_budget). Les motifs ont leur propre plafond (parsePatterns).
 uint64_t estimate(const File& f)
@@ -78,14 +83,16 @@ uint64_t estimate(const File& f)
         return static_cast<uint64_t>((r.w + kTile - 1) / kTile) * static_cast<uint64_t>((r.h + kTile - 1) / kTile) * kTile * kTile;
     };
     const auto colors = static_cast<uint64_t>(std::max(h.colorChannels(), 1));
+    // Les pixels se décodent une rangée de tuiles à la fois ; seuls une image fusionnée en ZIP et les modes sans calque le
+    // sont en entier.
+    const auto band = [](int height) { return static_cast<uint64_t>(std::min(height, kTile)); };
     // Une tuile garde son image affichable (4 octets) et, hors du RVB 8 bits, ses valeurs exactes.
     const uint64_t exact = h.mode == Mode::Rgb && h.depth == 8 ? 0 : (colors + 1) * sample;
     if (layeredMode(h))
         for (const LayerRecord& r : f.layers) {
-            const uint64_t px = static_cast<uint64_t>(r.rect.w) * static_cast<uint64_t>(r.rect.h);
             if (!r.channels.empty()) {
                 kept += tiles(r.rect) * (4 + exact);
-                work = std::max(work, px * (colors + 1) * sample);
+                work = std::max(work, static_cast<uint64_t>(r.rect.w) * band(r.rect.h) * (colors + 1) * sample);
             }
             if (r.mask) {
                 kept += tiles(r.mask->rect) * 4;
@@ -97,7 +104,8 @@ uint64_t estimate(const File& f)
         const uint64_t channels = static_cast<uint64_t>(h.channels);
         const uint64_t extra = channels > colors ? channels - colors : 0;
         kept += tiles(canvas) * (4 + exact + extra * 4);
-        work = std::max(work, h.rowBytes(h.width) * static_cast<uint64_t>(h.height) * channels);
+        const bool whole = !layeredMode(h) || zipped(f.mergedCompression);
+        work = std::max(work, h.rowBytes(h.width) * (whole ? static_cast<uint64_t>(h.height) : band(h.height)) * channels);
     }
     return kept + work;
 }
@@ -118,8 +126,9 @@ private:
     void pixelMask(Layer& l, const LayerRecord& r);
     void vectorMask(Layer& l, const LayerRecord& r);
     void freeze(Layer& l, SmartSource source = SmartSource::None);
-    void extraChannels(const Bytes& planes, size_t plane, int first);
-    void flatPixels(const Bytes& planes, size_t plane);
+    void mergedPixels(ReadMode mode);
+    void extraChannels(PlaneReader& planes, int first);
+    void flatPixels(PlaneReader& planes);
     void note(const Layer& l, const char* message) { in_.warn(layerNote(l.name, message)); }
     void noteNoise(const Layer& l, std::string_view key, View data)
     {
@@ -139,37 +148,71 @@ bool Reading::pixels(Layer& l, const LayerRecord& r)
     l.y = r.rect.y;
     if (r.rect.empty()) return true;
     const int colors = h_.colorChannels();
-    std::vector<Bytes> planes(static_cast<size_t>(colors) + 1);
-    std::vector<size_t> clipped(planes.size());
-    bool any = false;
-    for (int c = 0; c <= colors; ++c) {
-        const Channel* ch = r.channel(c == colors ? -1 : c);
-        if (!ch) continue;
-        any = true;
-        try {
-            const auto k = static_cast<size_t>(c);
-            planes[k] = decodePlanes(ch->compression, ch->data, r.rect.w, r.rect.h, 1, h_.depth, h_.big, &clipped[k]);
-        } catch (const PsdError&) {
+    const auto count = static_cast<size_t>(colors) + 1;
+    std::vector<std::unique_ptr<PlaneReader>> readers(count);
+    std::vector<size_t> sequential, others; // en ZIP, une couche se lit d'un seul fil : les couches vont donc de front
+    TileBuffer made;
+    try {
+        for (size_t c = 0; c < count; ++c) {
+            const Channel* ch = r.channel(c + 1 == count ? -1 : static_cast<int>(c));
+            if (!ch) continue;
+            readers[c] = std::make_unique<PlaneReader>(ch->compression, ch->packed(), r.rect.w, r.rect.h, 1, h_.depth, h_.big, true);
+            (readers[c]->sequential() ? sequential : others).push_back(c);
+        }
+        if (sequential.empty() && others.empty()) {
             unreadable_ = true;
-            note(l, translate("core", "une couche de ses pixels est illisible ; le calque est vide").c_str());
+            note(l, translate("core", "ses pixels manquent dans le fichier ; le calque est vide").c_str());
             return false;
         }
-    }
-    if (!any) {
+        std::vector<Bytes> planes(count);
+        for (int y = 0; y < r.rect.h; y += kTile) {
+            const int rows = std::min(kTile, r.rect.h - y);
+            const auto read = [&](size_t c) {
+                planes[c].resize(readers[c]->rowBytes() * static_cast<size_t>(rows));
+                readers[c]->rows(static_cast<size_t>(y), static_cast<size_t>(rows), planes[c].data());
+            };
+            for (const size_t c : others) read(c);
+            std::atomic<bool> bad{false}, full{false}; // une exception ne sort pas d'un autre fil
+            parallelFor(sequential.size(), [&](size_t k) {
+                try {
+                    read(sequential[k]);
+                } catch (const PsdError&) {
+                    bad = true;
+                } catch (const std::bad_alloc&) {
+                    full = true;
+                }
+            });
+            if (full) throw std::bad_alloc();
+            if (bad) throw PsdError(translate("core", "données compressées invalides"));
+            const std::vector<View> views(planes.begin(), planes.end());
+            fillTiles(made, in_.doc.color, r.rect.w, rows, views, false, y);
+        }
+    } catch (const PsdError&) {
         unreadable_ = true;
-        note(l, translate("core", "ses pixels manquent dans le fichier ; le calque est vide").c_str());
+        note(l, translate("core", "une couche de ses pixels est illisible ; le calque est vide").c_str());
         return false;
     }
+    l.pixels = std::move(made);
     // Ne signaler la récupération que si toutes les couches du calque sont lisibles.
-    for (size_t c = 0; c < clipped.size(); ++c)
-        if (clipped[c]) {
-            const int id = c == static_cast<size_t>(colors) ? -1 : static_cast<int>(c);
+    for (size_t c = 0; c < count; ++c)
+        if (const size_t clipped = readers[c] ? readers[c]->clipped() : 0) {
+            const int id = c + 1 == count ? -1 : static_cast<int>(c);
             const auto message = translate("core", "couche %1, nombre de rangées RLE ramenées à leur largeur prévue : %2");
-            in_.warn(layerNote(l.name, arg(arg(message, std::to_string(id)), std::to_string(clipped[c]))));
+            in_.warn(layerNote(l.name, arg(arg(message, std::to_string(id)), std::to_string(clipped))));
         }
-    const std::vector<View> views(planes.begin(), planes.end());
-    fillTiles(l.pixels, in_.doc.color, r.rect.w, r.rect.h, views);
     return true;
+}
+
+// Un plan de gris lu par bandes ; from : sa première rangée dans planes
+void readMask(TileBuffer& out, PlaneReader& planes, size_t from, int width, int height, int depth, bool invert = false)
+{
+    Bytes band;
+    for (int y = 0; y < height; y += kTile) {
+        const int rows = std::min(kTile, height - y);
+        band.resize(planes.rowBytes() * static_cast<size_t>(rows));
+        planes.rows(from + static_cast<size_t>(y), static_cast<size_t>(rows), band.data());
+        fillMask(out, width, rows, band, depth, invert, true, y);
+    }
 }
 
 void Reading::pixelMask(Layer& l, const LayerRecord& r)
@@ -190,8 +233,10 @@ void Reading::pixelMask(Layer& l, const LayerRecord& r)
     if (r.mask->userFeather && std::isfinite(*r.mask->userFeather)) m.feather = std::clamp(static_cast<float>(*r.mask->userFeather), 0.f, 1000.f);
     if (!rect.empty()) {
         try {
-            const Bytes plane = decodePlanes(ch->compression, ch->data, rect.w, rect.h, 1, h_.depth, h_.big);
-            fillMask(m.pixels, rect.w, rect.h, plane, h_.depth, false, true);
+            PlaneReader plane(ch->compression, ch->packed(), rect.w, rect.h, 1, h_.depth, h_.big);
+            TileBuffer made = m.pixels; // un masque illisible reste vide
+            readMask(made, plane, 0, rect.w, rect.h, h_.depth);
+            m.pixels = std::move(made);
         } catch (const PsdError&) {
             unreadable_ = true;
             note(l, translate("core", "son masque de fusion est illisible").c_str());
@@ -581,11 +626,10 @@ void Reading::layers()
 }
 
 // Image d'un document sans calque : 1 bit, couleurs indexées, bichromie, multicouche
-void Reading::flatPixels(const Bytes& all, size_t plane)
+void Reading::flatPixels(PlaneReader& all)
 {
     Document& doc = in_.doc;
     const size_t n = static_cast<size_t>(h_.width) * static_cast<size_t>(h_.height);
-    const View first = View(all).first(plane);
     std::vector<Bytes> planes;
     if (h_.mode == Mode::Multichannel) { // l'image est dans ses couches : un arrière-plan vide
         Layer l;
@@ -595,6 +639,8 @@ void Reading::flatPixels(const Bytes& all, size_t plane)
         one.push_back(std::move(l));
         return doc.restore(std::move(one), 0);
     }
+    Bytes first(all.rowBytes() * static_cast<size_t>(h_.height));
+    all.rows(0, static_cast<size_t>(h_.height), first.data());
     if (h_.mode == Mode::Indexed) {
         const ColorTable& t = *doc.color.table;
         planes.assign(4, Bytes(n));
@@ -620,7 +666,7 @@ void Reading::flatPixels(const Bytes& all, size_t plane)
     doc.restore(std::move(one), 0);
 }
 
-void Reading::extraChannels(const Bytes& all, size_t plane, int first)
+void Reading::extraChannels(PlaneReader& all, int first)
 {
     const File& f = in_.file;
     std::vector<std::string> names = channelNames(f);
@@ -676,38 +722,58 @@ void Reading::extraChannels(const Bytes& all, size_t plane, int first)
         ch.visible = ch.spot; // une encre s'imprime
         ch.quickMask = c == quickAt;
         // Une encre est rangée à l'envers : zéro là où elle couvre tout.
-        fillMask(ch.plane.pixels, h_.width, h_.height, View(all).subspan(static_cast<size_t>(c) * plane, plane), h_.depth, ch.spot, true);
+        readMask(ch.plane.pixels, all, static_cast<size_t>(c) * static_cast<size_t>(h_.height), h_.width, h_.height, h_.depth, ch.spot);
         in_.doc.channels.push_back(std::move(ch));
     }
 }
 
 void Reading::merged(ReadMode mode)
 {
-    const File& f = in_.file;
-    if (!mergedNeeded(f)) return;
-    const bool layered = layeredMode(h_);
-    const bool haveLayers = in_.doc.layerCount() > 0;
-    Bytes all;
-    const size_t plane = h_.rowBytes(h_.width) * static_cast<size_t>(h_.height);
+    if (!mergedNeeded(in_.file)) return;
+    const size_t channels = in_.doc.channels.size();
     try {
-        all = decodePlanes(f.mergedCompression, f.merged, h_.width, h_.height, h_.channels, h_.depth, h_.big);
-    } catch (const PsdError& e) {
-        if (!haveLayers) throw;
+        mergedPixels(mode);
+    } catch (const PsdError&) {
+        if (!in_.doc.layerCount()) throw;
+        in_.doc.channels.resize(channels);
         unreadable_ = true;
         in_.warn(translate("core", "L'image fusionnée est illisible : les couches alpha n'ont pas pu être lues."));
-        return;
     }
+}
+
+void Reading::mergedPixels(ReadMode mode)
+{
+    const File& f = in_.file;
+    const bool layered = layeredMode(h_);
+    const bool haveLayers = in_.doc.layerCount() > 0;
+    // Les plans se suivent dans une même suite ZIP : elle se décode d'un bloc. Autrement, chaque bande se lit à sa place.
+    Bytes unzipped;
+    if (zipped(f.mergedCompression)) {
+        Bytes hold;
+        const Extent packed = f.mergedPacked();
+        unzipped = decodePlanes(f.mergedCompression, packed.bytes(0, packed.size(), hold), h_.width, h_.height, h_.channels, h_.depth, h_.big);
+    }
+    PlaneReader all(unzipped.empty() ? f.mergedCompression : static_cast<uint16_t>(Compression::Raw), unzipped.empty() ? f.mergedPacked() : Extent(View(unzipped)),
+                    h_.width, h_.height, h_.channels, h_.depth, h_.big);
     const int colors = h_.colorChannels();
     const int first = colors + (layered && mergedHasAlpha(f) ? 1 : 0);
-    if (mode == ReadMode::Document || h_.mode == Mode::Multichannel) extraChannels(all, plane, std::min(first, h_.channels));
+    if (mode == ReadMode::Document || h_.mode == Mode::Multichannel) extraChannels(all, std::min(first, h_.channels));
     if (haveLayers) return;
-    if (!layered) return flatPixels(all, plane);
+    if (!layered) return flatPixels(all);
     const bool alpha = first > colors;
-    std::vector<View> planes;
-    for (int c = 0; c < first; ++c) planes.push_back(c < h_.channels ? View(all).subspan(static_cast<size_t>(c) * plane, plane) : View());
     Layer l;
     l.name = translate("core", "Arrière-plan");
-    fillTiles(l.pixels, in_.doc.color, h_.width, h_.height, planes, alpha);
+    std::vector<Bytes> planes(static_cast<size_t>(first));
+    for (int y = 0; y < h_.height; y += kTile) {
+        const int rows = std::min(kTile, h_.height - y);
+        for (int c = 0; c < std::min(first, h_.channels); ++c) {
+            Bytes& p = planes[static_cast<size_t>(c)];
+            p.resize(all.rowBytes() * static_cast<size_t>(rows));
+            all.rows(static_cast<size_t>(c) * static_cast<size_t>(h_.height) + static_cast<size_t>(y), static_cast<size_t>(rows), p.data());
+        }
+        const std::vector<View> views(planes.begin(), planes.end());
+        fillTiles(l.pixels, in_.doc.color, h_.width, rows, views, alpha, y);
+    }
     l.background = !alpha;
     if (alpha) l.name = translate("core", "Calque 0");
     std::vector<Layer> one;
@@ -723,15 +789,16 @@ void Reading::keepMerged()
     const Resource* version = f.resource(1057);
     if (!in_.options.keepMerged || in_.options.depth || unreadable_ || !layeredMode(h_) || f.layers.empty() || !f.layerError.empty() ||
         !version || version->data->size() < 5 || Reader(*version->data).u32() != 1 || (*version->data)[4] != 1 ||
-        f.mergedCompression > static_cast<uint16_t>(Compression::ZipPrediction) || f.merged.empty() ||
-        f.merged.size() > std::min<uint64_t>(in_.budget, 256ULL << 20))
+        f.mergedCompression > static_cast<uint16_t>(Compression::ZipPrediction) || !f.mergedPacked().size() ||
+        f.mergedPacked().size() > std::min<uint64_t>(in_.budget, 256ULL << 20))
         return;
     try {
         auto source = std::make_shared<MergedSource>();
         source->header = h_;
         source->compression = f.mergedCompression;
         source->alpha = mergedHasAlpha(f);
-        source->data.assign(f.merged.begin(), f.merged.end());
+        source->data = f.mergedPacked().copy();
+        if (in_.options.unchanged && !in_.options.unchanged()) return;
         source->color = d.color;
         source->light = d.light;
         source->layers = d.layers();
@@ -739,6 +806,8 @@ void Reading::keepMerged()
         auto data = std::make_shared<DocumentData>(*d.psd);
         data->merged = std::move(source);
         d.psd = std::move(data);
+    } catch (const PsdError&) {
+        // Le fichier ne répond plus : même chose.
     } catch (const std::bad_alloc&) {
         // Cette copie est facultative : le document est déjà ouvert et pourra être recomposé.
     }
@@ -860,7 +929,7 @@ GpsRows psdGps(const Document& doc) { return doc.psd ? readGps(psdExif(doc), doc
 
 CameraRows psdCamera(const Document& doc) { return doc.psd ? readCamera(psdExif(doc), doc.psd->xmp) : CameraRows{}; }
 
-bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, std::vector<std::string>* warnings, const PsdReadOptions& options)
+template <class Data> static bool readDocument(const Data& data, Document& doc, std::string& error, std::vector<std::string>* warnings, const PsdReadOptions& options)
 {
     using namespace psd;
     std::vector<std::string> notes;
@@ -900,6 +969,16 @@ bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, s
         error = translate("core", "Pas assez de mémoire pour ouvrir ce fichier PSD.");
     }
     return false;
+}
+
+bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, std::vector<std::string>* warnings, const PsdReadOptions& options)
+{
+    return readDocument(data, doc, error, warnings, options);
+}
+
+bool readPsdFile(const PsdSource& source, Document& doc, std::string& error, std::vector<std::string>* warnings, const PsdReadOptions& options)
+{
+    return readDocument(source, doc, error, warnings, options);
 }
 
 } // namespace img

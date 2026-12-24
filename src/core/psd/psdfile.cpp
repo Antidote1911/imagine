@@ -1,12 +1,10 @@
-#include "psdfile.h"
+#include "psdplanes.h"
 
 #include <algorithm>
 #include <zlib.h>
 
 namespace img::psd {
 namespace {
-
-constexpr uint64_t kMaxDecoded = uint64_t(8) << 30; // MAX_DECODED_BYTES de PhotoCraft
 
 // 0x80 à 0xff de Mac Roman.
 constexpr uint16_t kMacRoman[128] = {
@@ -152,14 +150,14 @@ bool layersKey(std::string_view k)
     return k == "Layr" || k == "Lr16" || k == "Lr32";
 }
 
-using LayerView = std::pair<std::string, View>;
+using LayerPart = std::pair<std::string, Extent>;
 
 // Blocs étiquetés jusqu'à la fin ; ce qui ne se lit plus est abandonné. Ceux des calques, souvent
 // énormes, sont rendus à part sans être copiés.
-std::vector<Block> parseBlocks(Reader& r, bool big, std::vector<LayerView>* layers = nullptr, ReadMode mode = ReadMode::Document)
+std::vector<Block> parseBlocks(Cursor& r, bool big, std::vector<LayerPart>* layers = nullptr, ReadMode mode = ReadMode::Document)
 {
     std::vector<Block> out;
-    while (r.remaining() >= 12 && signature(r.rest(), 0)) {
+    while (r.remaining() >= 12 && signature(r.peek(4), 0)) {
         Block b;
         b.sig = r.tag();
         b.key = r.tag();
@@ -167,24 +165,23 @@ std::vector<Block> parseBlocks(Reader& r, bool big, std::vector<LayerView>* laye
         if (wide && r.remaining() < 8) break;
         const uint64_t n = r.length(wide);
         if (n > r.remaining()) break;
-        const View d = r.bytes(n);
+        const bool other = b.sig == "MIB8" || b.sig == "46B8"; // autre ordre d'octets : contenu illisible
+        const bool pixels = layers && layersKey(b.key), kept = !other && !pixels && mode == ReadMode::Document;
+        const Extent d = r.part(n);
+        if (kept) b.data = share(d.copy());
         // Le bourrage varie selon les programmes : on cherche la signature suivante.
+        const View after = r.peek(8);
         size_t skip = 0;
-        while (skip < 4 && skip < r.remaining() && !signature(r.rest(), skip)) ++skip;
-        r.skip(skip < 4 ? std::min(skip, r.remaining()) : std::min<size_t>(n & 1, r.remaining()));
-        if (b.sig == "MIB8" || b.sig == "46B8") continue; // autre ordre d'octets : contenu illisible
-        if (layers && layersKey(b.key)) {
-            if (mode == ReadMode::MergedOnly && std::ranges::any_of(*layers, [&](const LayerView& v) { return v.first == b.key; })) continue;
+        while (skip < 4 && skip < after.size() && !signature(after, skip)) ++skip;
+        r.skip(std::min<uint64_t>(skip < 4 ? skip : n & 1, r.remaining()));
+        if (other) continue;
+        if (pixels) {
+            if (mode == ReadMode::MergedOnly && std::ranges::any_of(*layers, [&](const LayerPart& v) { return v.first == b.key; })) continue;
             layers->emplace_back(b.key, d);
             continue;
         }
-        if (mode == ReadMode::MergedOnly) {
-            // Seule la présence du marqueur de transparence compte pour l'image fusionnée.
-            if (out.empty() && (b.key == "Mtrn" || b.key == "MTrn" || b.key == "Mt16" || b.key == "Mt32")) out.push_back(std::move(b));
-            continue;
-        }
-        b.data = std::make_shared<const Bytes>(d.begin(), d.end());
-        out.push_back(std::move(b));
+        // Seule la présence du marqueur de transparence compte pour l'image fusionnée.
+        if (kept || (out.empty() && (b.key == "Mtrn" || b.key == "MTrn" || b.key == "Mt16" || b.key == "Mt32"))) out.push_back(std::move(b));
     }
     return out;
 }
@@ -240,16 +237,18 @@ void writeBlock(Writer& w, const Block& b, bool big, bool counted)
     w.out.resize(w.out.size() + extra);
 }
 
-void parseLayers(View d, bool big, File& f)
+void parseLayers(const Extent& d, bool big, File& f)
 {
-    Reader r(d);
+    Cursor r(d);
     const int signedCount = r.i16();
-    const size_t n = r.count(static_cast<uint64_t>(std::abs(signedCount)), 34);
+    const auto n = static_cast<size_t>(std::abs(signedCount));
+    if (n > r.remaining() / 34) throw PsdError(translate("core", "nombre d'éléments impossible"));
     std::vector<LayerRecord> layers(n);
     std::vector<std::vector<uint64_t>> lengths(n);
     for (size_t i = 0; i < n; ++i) {
         LayerRecord& l = layers[i];
-        l.rect = readRect(r);
+        Reader place(r.bytes(16));
+        l.rect = readRect(place);
         const int channels = r.u16();
         if (channels > 64) throw PsdError(translate("core", "trop de couches dans un calque"));
         for (int c = 0; c < channels; ++c) {
@@ -273,24 +272,38 @@ void parseLayers(View d, bool big, File& f)
         const View name = extra.bytes(extra.u8());
         l.name.assign(name.begin(), name.end());
         extra.skip(std::min((4 - (extra.pos() - nameStart) % 4) % 4, extra.remaining()));
-        l.blocks = parseBlocks(extra, big);
+        Cursor blocks(Extent(extra.rest()));
+        l.blocks = parseBlocks(blocks, big);
     }
     for (size_t i = 0; i < n; ++i)
         for (size_t c = 0; c < layers[i].channels.size(); ++c) {
             Channel& ch = layers[i].channels[c];
-            const View v = r.bytes(lengths[i][c]);
+            const Extent v = r.part(lengths[i][c]);
             if (v.size() < 2) continue;
-            ch.compression = static_cast<uint16_t>(v[0] << 8 | v[1]);
-            ch.data = v.subspan(2);
+            Bytes hold;
+            ch.compression = Reader(v.bytes(0, 2, hold)).u16();
+            const Extent data = v.part(2, v.size() - 2);
+            if (data.inMemory()) ch.data = data.bytes(0, data.size(), hold);
+            else ch.stored = data;
         }
     f.layers = std::move(layers);
     f.hasLayers = n > 0;
     f.mergedAlpha = signedCount < 0;
 }
 
-Bytes layerInfo(const File& f)
+void putExtent(Output& out, const Extent& e)
+{
+    constexpr uint64_t kPart = 1 << 22;
+    Bytes hold;
+    for (uint64_t at = 0; at < e.size(); at += kPart) out.put(e.bytes(at, std::min(kPart, e.size() - at), hold));
+}
+
+// La liste des calques, puis leurs pixels, compressés au fur et à mesure : les longueurs se remplissent après.
+void writeLayers(Output& out, const File& f)
 {
     const bool big = f.header.big;
+    const uint64_t start = out.pos();
+    std::vector<uint64_t> lengths; // place de la longueur de chaque couche
     Writer w;
     w.i16(f.mergedAlpha ? -static_cast<int>(f.layers.size()) : static_cast<int>(f.layers.size()));
     for (const LayerRecord& l : f.layers) {
@@ -298,7 +311,8 @@ Bytes layerInfo(const File& f)
         w.u16(static_cast<uint16_t>(l.channels.size()));
         for (const Channel& c : l.channels) {
             w.i16(c.id);
-            w.length(c.data.size() + 2, big);
+            lengths.push_back(start + w.out.size());
+            w.length(0, big);
         }
         w.tag("8BIM");
         w.tag(l.blend);
@@ -319,116 +333,37 @@ Bytes layerInfo(const File& f)
         for (const Block& b : l.blocks) writeBlock(w, b, big, true);
         w.end(extra);
     }
+    out.put(w.out);
+    size_t k = 0;
     for (const LayerRecord& l : f.layers)
         for (const Channel& c : l.channels) {
-            w.u16(c.compression);
-            w.bytes(c.data);
-        }
-    w.pad(4); // la spécification veut une longueur paire ; Photoshop l'aligne à 4, y compris dans Lr16 et Lr32
-    return std::move(w.out);
-}
-
-std::vector<uint32_t> rleCounts(Reader& r, size_t rows, bool big)
-{
-    r.count(rows, big ? 4 : 2);
-    std::vector<uint32_t> counts(rows);
-    for (uint32_t& c : counts) c = big ? r.u32() : r.u16();
-    return counts;
-}
-
-void unpackRow(View src, uint8_t* out, size_t expected, size_t* clipped)
-{
-    size_t i = 0, o = 0;
-    bool overflow = false;
-    // Un paquet entier peut déborder de la rangée (#24170). Dans ce cas, vérifier aussi les paquets
-    // qui le suivent : une suite ou un littéral tronqué ne se récupère pas, même après le dernier pixel.
-    while (o < expected || (overflow && i < src.size())) {
-        if (i >= src.size()) throw PsdError(translate("core", "rangée RLE trop courte"));
-        const auto h = static_cast<int8_t>(src[i++]);
-        if (h == -128) continue;
-        const size_t n = static_cast<size_t>(h >= 0 ? h + 1 : 1 - h);
-        const size_t bytes = h >= 0 ? n : 1;
-        if (bytes > src.size() - i || (!clipped && n > expected - o)) throw PsdError(translate("core", "rangée RLE invalide"));
-        const size_t take = std::min(n, expected - o);
-        if (h >= 0) std::memcpy(out + o, src.data() + i, take);
-        else std::memset(out + o, src[i], take);
-        overflow |= take < n;
-        i += bytes;
-        o += take;
-    }
-    if (overflow) ++*clipped;
-}
-
-void packRow(View src, Bytes& out)
-{
-    const size_t n = src.size();
-    size_t i = 0;
-    while (i < n) {
-        size_t run = 1;
-        while (i + run < n && run < 128 && src[i + run] == src[i]) ++run;
-        if (run >= 2) {
-            out.push_back(static_cast<uint8_t>(1 - static_cast<int>(run)));
-            out.push_back(src[i]);
-            i += run;
-            continue;
-        }
-        const size_t start = i;
-        // Une répétition de deux au milieu d'un littéral coûterait plus qu'elle ne rapporte.
-        while (i < n && i - start < 128 && !(i + 2 < n && src[i] == src[i + 1] && src[i] == src[i + 2])) ++i;
-        out.push_back(static_cast<uint8_t>(i - start - 1));
-        out.insert(out.end(), src.begin() + static_cast<std::ptrdiff_t>(start), src.begin() + static_cast<std::ptrdiff_t>(i));
-    }
-}
-
-// Différences entre voisins, rangée par rangée ; en 32 bits, sur les octets rangés par poids.
-void unpredict(Bytes& v, size_t row, int width, int depth)
-{
-    if (!row) return;
-    const auto w = static_cast<size_t>(width);
-    Bytes tmp(depth == 32 ? row : 0);
-    for (size_t at = 0; at + row <= v.size(); at += row) {
-        uint8_t* p = v.data() + at;
-        if (depth == 8) {
-            for (size_t i = 1; i < row; ++i) p[i] = static_cast<uint8_t>(p[i] + p[i - 1]);
-        } else if (depth == 16) {
-            unsigned prev = 0;
-            for (size_t i = 0; i < w; ++i) {
-                prev = (prev + (static_cast<unsigned>(p[2 * i]) << 8 | p[2 * i + 1])) & 0xffff;
-                p[2 * i] = static_cast<uint8_t>(prev >> 8);
-                p[2 * i + 1] = static_cast<uint8_t>(prev);
+            const uint64_t at = out.pos();
+            if (c.plane) writePlane(out, static_cast<Compression>(c.compression), *c.plane, big);
+            else {
+                Writer head;
+                head.u16(c.compression);
+                out.put(head.out);
+                putExtent(out, c.packed());
             }
-        } else if (depth == 32) {
-            for (size_t i = 1; i < row; ++i) p[i] = static_cast<uint8_t>(p[i] + p[i - 1]);
-            std::memcpy(tmp.data(), p, row);
-            for (size_t i = 0; i < w; ++i)
-                for (size_t b = 0; b < 4; ++b) p[4 * i + b] = tmp[b * w + i];
+            Writer length;
+            length.length(out.pos() - at, big);
+            out.patch(lengths[k++], length.out);
         }
-    }
+    // la spécification veut une longueur paire ; Photoshop l'aligne à 4, y compris dans Lr16 et Lr32
+    out.put(Bytes(static_cast<size_t>((4 - (out.pos() - start) % 4) % 4)));
 }
 
-void predict(Bytes& v, size_t row, int width, int depth)
+// Le bloc global qui porte les calques : la même chose que writeBlock, sans les garder en mémoire
+void writeLayerBlock(Output& out, std::string_view key, const File& f)
 {
-    if (!row) return;
-    const auto w = static_cast<size_t>(width);
-    Bytes tmp(depth == 32 ? row : 0);
-    for (size_t at = 0; at + row <= v.size(); at += row) {
-        uint8_t* p = v.data() + at;
-        if (depth == 32) {
-            for (size_t i = 0; i < w; ++i)
-                for (size_t b = 0; b < 4; ++b) tmp[b * w + i] = p[4 * i + b];
-            std::memcpy(p, tmp.data(), row);
-        }
-        if (depth == 16) {
-            for (size_t i = w; i-- > 1;) {
-                const unsigned a = static_cast<unsigned>(p[2 * i]) << 8 | p[2 * i + 1], b = static_cast<unsigned>(p[2 * i - 2]) << 8 | p[2 * i - 1];
-                const unsigned d = a - b;
-                p[2 * i] = static_cast<uint8_t>(d >> 8);
-                p[2 * i + 1] = static_cast<uint8_t>(d);
-            }
-        } else if (depth == 8 || depth == 32) {
-            for (size_t i = row; i-- > 1;) p[i] = static_cast<uint8_t>(p[i] - p[i - 1]);
-        }
-    }
+    const bool big = f.header.big, wide = big && longLength(key);
+    Writer w;
+    w.tag(blockSignature({"8BIM", std::string(key), nullptr}, big));
+    w.tag(key);
+    out.put(w.out);
+    const uint64_t start = out.begin(wide);
+    writeLayers(out, f);
+    out.end(start, wide);
 }
 
 } // namespace
@@ -591,11 +526,13 @@ Header parseHeader(Reader& r)
     return h;
 }
 
-File parseFile(View data, ReadMode mode)
+namespace {
+File parse(const Extent& data, ReadMode mode)
 {
-    Reader r(data);
+    Cursor r(data);
     File f;
-    f.header = parseHeader(r);
+    Reader head(r.bytes(std::min<uint64_t>(26, r.remaining())));
+    f.header = parseHeader(head);
     const Header& h = f.header;
     const bool preview = mode == ReadMode::MergedOnly;
 
@@ -631,28 +568,28 @@ File parseFile(View data, ReadMode mode)
         f.resources.push_back(std::move(x));
     }
 
-    Reader section(r.bytes(r.length(h.big)));
+    Cursor section(r.part(r.length(h.big)));
     if (section.remaining() >= (h.big ? 8u : 4u)) {
-        const View info = section.bytes(section.length(h.big));
+        const Extent info = section.part(section.length(h.big));
         if (section.remaining() >= 4) {
             const uint32_t n = section.u32();
-            const View mask = section.bytes(std::min<size_t>(n, section.remaining()));
-            if (!preview) f.globalMask.assign(mask.begin(), mask.end());
+            const Extent mask = section.part(std::min<uint64_t>(n, section.remaining()));
+            if (!preview) f.globalMask = mask.copy();
         }
-        std::vector<LayerView> blocks;
+        std::vector<LayerPart> blocks;
         f.blocks = parseBlocks(section, h.big, &blocks, mode);
         // En 16 et 32 bits, Photoshop met les calques dans un bloc global et laisse la section vide.
         const std::string_view own = h.depth == 16 ? "Lr16" : h.depth == 32 ? "Lr32" : "Layr";
-        View layers = info;
-        for (const LayerView& b : blocks)
-            if (b.first == own && (h.depth > 8 || info.empty())) {
+        Extent layers = info;
+        for (const LayerPart& b : blocks)
+            if (b.first == own && (h.depth > 8 || !info.size())) {
                 layers = b.second;
                 break;
             }
-        if (layers.empty() && !blocks.empty()) layers = blocks.front().second;
+        if (!layers.size() && !blocks.empty()) layers = blocks.front().second;
         if (preview && layers.size() >= 2) {
             // Le signe du nombre de calques indique l'alpha, même pour les blocs Lr16 et Lr32.
-            const int count = Reader(layers).i16();
+            const int count = Cursor(layers).i16();
             f.hasLayers = count != 0;
             f.mergedAlpha = count < 0;
         } else if (layers.size() >= 2) {
@@ -667,10 +604,22 @@ File parseFile(View data, ReadMode mode)
     }
     if (r.remaining() >= 2) {
         f.mergedCompression = r.u16();
-        f.merged = r.rest();
+        const Extent merged = r.part(r.remaining());
+        Bytes hold;
+        if (merged.inMemory()) f.merged = merged.bytes(0, merged.size(), hold);
+        else f.mergedStored = merged;
     }
     return f;
 }
+} // namespace
+
+File parseFile(View data, ReadMode mode) { return parse(Extent(data), mode); }
+File parseFile(const PsdSource& source, ReadMode mode) { return parse(Extent(source, 0, source.size), mode); }
+
+File::File() = default;
+File::~File() = default;
+File::File(File&&) noexcept = default;
+File& File::operator=(File&&) noexcept = default;
 
 void writeResources(Writer& w, const File& f)
 {
@@ -691,20 +640,39 @@ void writeResources(Writer& w, const File& f)
 Bytes imageSourceData(const File& f)
 {
     if (!f.hasLayers) return {};
+    Bytes bytes;
+    const PsdSink sink = memorySink(bytes);
+    Output out(sink, UINT64_MAX);
     Writer w;
     const auto& h = f.header;
     w.tag(h.big ? "Adobe Photoshop Document Data V0002" : "Adobe Photoshop Document Data Block");
     w.u8(0);
     const char* key = h.depth == 32 ? "Lr32" : h.depth == 16 ? "Lr16" : "Layr";
-    writeBlock(w, Block{"8BIM", key, share(layerInfo(f))}, h.big, false);
+    out.put(w.out);
+    writeLayerBlock(out, key, f);
+    w.out.clear();
     for (const auto& b : f.blocks) writeBlock(w, b, h.big, false);
-    return std::move(w.out);
+    out.put(w.out);
+    return bytes;
 }
 
 Bytes writeFile(const File& f)
 {
+    Bytes bytes;
+    const PsdSink sink = memorySink(bytes);
+    Output out(sink, UINT64_MAX);
+    writeFile(out, f);
+    return bytes;
+}
+
+void writeFile(Output& out, const File& f)
+{
     const Header& h = f.header;
     Writer w;
+    const auto flush = [&] {
+        out.put(w.out);
+        w.out.clear();
+    };
     w.tag("8BPS");
     w.u16(h.big ? 2 : 1);
     for (int i = 0; i < 6; ++i) w.u8(0);
@@ -719,21 +687,15 @@ Bytes writeFile(const File& f)
     const size_t res = w.begin();
     writeResources(w, f);
     w.end(res);
+    flush();
 
-    const size_t section = w.begin(h.big);
+    const uint64_t section = out.begin(h.big);
     if (f.hasLayers || !f.blocks.empty() || !f.globalMask.empty()) {
-        Block layers;
-        if (f.hasLayers) {
-            Bytes info = layerInfo(f);
-            if (h.depth > 8) {
-                layers.key = h.depth == 16 ? "Lr16" : "Lr32";
-                layers.data = share(std::move(info));
-                w.length(0, h.big);
-            } else {
-                w.length(info.size(), h.big);
-                w.bytes(info);
-            }
-        } else w.length(0, h.big);
+        const uint64_t info = out.begin(h.big);
+        // En 16 et 32 bits, les calques vont dans un bloc global et la section reste vide.
+        const bool apart = f.hasLayers && h.depth > 8;
+        if (f.hasLayers && !apart) writeLayers(out, f);
+        out.end(info, h.big);
         w.u32(static_cast<uint32_t>(f.globalMask.size()));
         w.bytes(f.globalMask);
         // Le repère de transparence de l'image fusionnée reste devant les calques.
@@ -741,14 +703,19 @@ Bytes writeFile(const File& f)
         for (size_t i = 0; i < f.blocks.size(); ++i)
             if (const std::string& k = f.blocks[i].key; k == "Mtrn" || k == "MTrn" || k == "Mt16" || k == "Mt32") at = i + 1;
         for (size_t i = 0; i <= f.blocks.size(); ++i) {
-            if (i == at && layers.data) writeBlock(w, layers, h.big, false);
+            if (i == at && apart) {
+                flush();
+                writeLayerBlock(out, h.depth == 16 ? "Lr16" : "Lr32", f);
+            }
             if (i < f.blocks.size()) writeBlock(w, f.blocks[i], h.big, false);
         }
+        flush();
     }
-    w.end(section, h.big);
+    out.end(section, h.big);
     w.u16(f.mergedCompression);
-    w.bytes(f.merged);
-    return std::move(w.out);
+    flush();
+    if (f.mergedPlanes.empty()) putExtent(out, f.mergedPacked());
+    else writeMerged(out, static_cast<Compression>(f.mergedCompression), f.mergedPlanes, h.big);
 }
 
 Bytes deflateBytes(View raw)
@@ -800,84 +767,6 @@ Bytes inflateBytes(View data, size_t expected)
     }
     inflateEnd(&z);
     if (done < expected) throw PsdError(translate("core", "données compressées invalides"));
-    return out;
-}
-
-Bytes decodePlanes(uint16_t compression, View data, int width, int height, int planes, int depth, bool big, size_t* clipped)
-{
-    if (clipped) *clipped = 0;
-    Header h;
-    h.depth = depth;
-    const size_t row = h.rowBytes(width);
-    const uint64_t rows = static_cast<uint64_t>(height) * static_cast<uint64_t>(planes);
-    const uint64_t total = rows * row;
-    if (total > kMaxDecoded) throw PsdError(translate("core", "image trop grande"));
-    switch (static_cast<Compression>(compression)) {
-    case Compression::Raw:
-        if (data.size() < total) throw PsdError(translate("core", "couche tronquée"));
-        return Bytes(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(total));
-    case Compression::Rle: {
-        Reader r(data);
-        const std::vector<uint32_t> counts = rleCounts(r, static_cast<size_t>(rows), big);
-        if (total / 64 > r.remaining()) throw PsdError(translate("core", "données RLE trop courtes"));
-        Bytes out(static_cast<size_t>(total));
-        for (size_t y = 0; y < counts.size(); ++y) unpackRow(r.bytes(counts[y]), out.data() + y * row, row, clipped);
-        return out;
-    }
-    case Compression::Zip: return inflateBytes(data, static_cast<size_t>(total));
-    case Compression::ZipPrediction: {
-        Bytes out = inflateBytes(data, static_cast<size_t>(total));
-        unpredict(out, row, width, depth);
-        return out;
-    }
-    }
-    throw PsdError(translate("core", "compression inconnue"));
-}
-
-Bytes encodePlanes(Compression c, View raw, int width, int height, int planes, int depth, bool big)
-{
-    Header h;
-    h.depth = depth;
-    const size_t row = h.rowBytes(width);
-    const size_t rows = static_cast<size_t>(height) * static_cast<size_t>(planes);
-    if (raw.size() != row * rows) throw PsdError(translate("core", "plan de taille inattendue"));
-    switch (c) {
-    case Compression::Raw: return Bytes(raw.begin(), raw.end());
-    case Compression::Rle: {
-        const size_t each = big ? 4 : 2;
-        Bytes out(rows * each);
-        for (size_t y = 0; y < rows; ++y) {
-            const size_t start = out.size();
-            packRow(raw.subspan(y * row, row), out);
-            const size_t n = out.size() - start;
-            if (!big && n > 0xffff) throw PsdError(translate("core", "rangée RLE trop longue pour un PSD"));
-            for (size_t k = 0; k < each; ++k) out[y * each + k] = static_cast<uint8_t>(n >> (8 * (each - 1 - k)));
-        }
-        return out;
-    }
-    case Compression::Zip: return deflateBytes(raw);
-    case Compression::ZipPrediction: {
-        Bytes v(raw.begin(), raw.end());
-        predict(v, row, width, depth);
-        return deflateBytes(v);
-    }
-    }
-    throw PsdError(translate("core", "compression inconnue"));
-}
-
-Channel encodeChannel(int id, Compression c, View raw, int width, int height, int depth, bool big)
-{
-    Channel out;
-    out.id = id;
-    if (width <= 0 || height <= 0) return out;
-    try {
-        out.own = encodePlanes(c, raw, width, height, 1, depth, big);
-        out.compression = static_cast<uint16_t>(c);
-    } catch (const PsdError&) {
-        if (c != Compression::Rle) throw;
-        out.own = encodePlanes(Compression::Raw, raw, width, height, 1, depth, big);
-    }
-    out.data = out.own;
     return out;
 }
 

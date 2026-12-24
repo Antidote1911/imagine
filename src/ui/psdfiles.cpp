@@ -1,5 +1,6 @@
 #include "psdfiles.h"
 #include "imageio.h"
+#include "jpegreader.h"
 #include "preferences.h"
 #include "session.h"
 
@@ -15,6 +16,8 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QSaveFile>
+
+#include <mutex>
 
 namespace psdfiles {
 
@@ -102,19 +105,31 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
     }
     const QDateTime modified = file.fileTime(QFileDevice::FileModificationTime);
     const QDateTime metadata = file.fileTime(QFileDevice::FileMetadataChangeTime);
-    const QByteArray data = file.readAll();
-    if (data.size() != file.size()) {
-        error = file.errorString();
-        return false;
-    }
+    // Lu par morceaux, de plusieurs fils : un document de plusieurs gigaoctets ne passe pas entier en mémoire
+    std::mutex mutex;
+    QString failure;
+    const img::PsdSource source{static_cast<uint64_t>(file.size()), [&](uint64_t at, std::span<uint8_t> out) {
+                                    const std::lock_guard lock(mutex);
+                                    const auto size = static_cast<qint64>(out.size());
+                                    if (file.seek(static_cast<qint64>(at)) && file.read(reinterpret_cast<char*>(out.data()), size) == size) return true;
+                                    if (failure.isEmpty()) failure = file.errorString();
+                                    return false;
+                                }};
     auto options = layerReadOptions();
-    options.keepMerged = modified == file.fileTime(QFileDevice::FileModificationTime) && metadata == file.fileTime(QFileDevice::FileMetadataChangeTime);
+    // Les pixels peuvent prendre les trois quarts de la mémoire libre, comme une grande image JPEG
+    if (const uint64_t free = imageio::availableMemory(); free && sizeof(void*) == 8) options.pixelBudget = std::max(options.pixelBudget, free - free / 4);
+    options.unchanged = [&] {
+        return modified == file.fileTime(QFileDevice::FileModificationTime) && metadata == file.fileTime(QFileDevice::FileMetadataChangeTime);
+    };
     std::string why;
     std::vector<std::string> warnings;
-    if (!img::readPsd({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())}, doc, why, &warnings, options)) {
-        error = QString::fromStdString(why);
+    img::Document opened(1, 1);
+    const bool ok = img::readPsdFile(source, opened, why, &warnings, options);
+    if (!ok || !failure.isEmpty()) {
+        error = failure.isEmpty() ? QString::fromStdString(why) : failure;
         return false;
     }
+    doc = std::move(opened);
     doc.xmp = img::psdXmp(doc);
     doc.info = img::readFileInfo(doc.xmp);
     doc.gps = img::psdGps(doc);
@@ -136,14 +151,22 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     options.xmp = img::documentXmp(doc);
     std::string why;
     std::vector<std::string> warnings;
-    const std::vector<uint8_t> bytes = img::writePsd(doc, why, &warnings, options);
-    if (bytes.empty()) {
-        error = QString::fromStdString(why);
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)) {
+        error = out.errorString();
         return false;
     }
-    QSaveFile out(path);
-    const auto size = static_cast<qint64>(bytes.size());
-    if (!out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char*>(bytes.data()), size) != size || !out.commit()) {
+    const img::PsdSink sink{[&](uint64_t at, std::span<const uint8_t> bytes) {
+                                const auto size = static_cast<qint64>(bytes.size());
+                                if (static_cast<uint64_t>(out.pos()) != at && !out.seek(static_cast<qint64>(at))) return false;
+                                return out.write(reinterpret_cast<const char*>(bytes.data()), size) == size;
+                            },
+                            [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
+    if (!img::writePsd(doc, sink, why, &warnings, options)) {
+        error = why.empty() ? out.errorString() : QString::fromStdString(why);
+        return false;
+    }
+    if (!out.commit()) {
         error = out.errorString();
         return false;
     }

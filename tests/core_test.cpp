@@ -46,6 +46,7 @@
 #include "core/psd/enginedata.h"
 #include "core/psd/psdtextpath.h"
 #include "core/psd/psdmap.h"
+#include "core/psd/psdplanes.h"
 #include "core/psd/psdstyle.h"
 #include "core/translate.h"
 #include "core/plugin.h"
@@ -64,6 +65,8 @@
 #include "core/actions.h"
 #include "core/swatchfile.h"
 #include <chrono>
+#include <mutex>
+#include <random>
 #include <set>
 #include <filesystem>
 #include <fstream>
@@ -29330,6 +29333,168 @@ static long memoryKb(const char* field)
     return -1;
 }
 
+// Un PSD lu et écrit par morceaux : les mêmes pixels et les mêmes octets que d'un seul bloc, dans chaque compression
+static void testPsdStreamed()
+{
+    using namespace img;
+    using namespace img::psd;
+    uint32_t seed = 7;
+    const auto next = [&seed] { return (seed = seed * 1664525u + 1013904223u) >> 24; };
+    Document d(600, 530);
+    d.addLayer("Fond");
+    std::vector<uint8_t> px(600 * 530 * 4, 255);
+    for (size_t i = 0; i < px.size(); ++i)
+        if (i % 4 != 3 && i % 2400 < 900) px[i] = static_cast<uint8_t>(next());
+    d.layer(0).pixels.writeRect(d.bounds(), px.data(), 2400);
+    d.layer(0).background = true;
+    d.addLayer("Dessus");
+    for (int k = 0; k < 30; ++k) {
+        const int alpha = static_cast<int>(next());
+        const auto c = [&] { return static_cast<uint8_t>(static_cast<int>(next()) * alpha / 255); };
+        d.layer(1).pixels.fillRect({static_cast<int>(next()) * 2 - 30, static_cast<int>(next()) * 2, 70, 90}, {c(), c(), c(), static_cast<uint8_t>(alpha)});
+    }
+    d.layer(1).mask.emplace(0);
+    d.layer(1).mask->pixels.fillRect({40, 50, 300, 400}, {180, 180, 180, 255});
+    d.channels.emplace_back().name = "Alpha 1";
+    d.channels[0].plane.pixels.fillRect({20, 200, 500, 300}, {90, 90, 90, 255});
+
+    const auto sourceOf = [](const Bytes& bytes) {
+        return PsdSource{bytes.size(), [&bytes](uint64_t at, std::span<uint8_t> out) {
+                             if (at > bytes.size() || out.size() > bytes.size() - at) return false;
+                             std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), out.size(), out.begin());
+                             return true;
+                         }};
+    };
+    std::string error;
+    const auto check = [&](const Bytes& bytes) {
+        Document whole(1, 1), parts(1, 1);
+        std::vector<std::string> one, two;
+        CHECK(readPsd(bytes, whole, error, &one) && readPsdFile(sourceOf(bytes), parts, error, &two) && one == two);
+        CHECK(whole.layerCount() == parts.layerCount() && whole.channels.size() == parts.channels.size());
+        CHECK(std::ranges::equal(whole.layers(), parts.layers(), [](const Layer& a, const Layer& b) { return a.background == b.background && a.x == b.x && a.y == b.y && a.pixels.tiles().size() == b.pixels.tiles().size(); }));
+        const Bytes written = writePsd(whole, error);
+        Bytes streamed;
+        CHECK(!written.empty() && writePsd(parts, memorySink(streamed), error) && streamed == written);
+        return whole;
+    };
+    const std::pair<SampleType, ColorMode> formats[] = {{SampleType::U8, ColorMode::Rgb},  {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb},
+                                                        {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::F32, ColorMode::Grayscale}};
+    for (const auto& [sample, mode] : formats) {
+        Document doc = d;
+        if (sample != SampleType::U8) convertDepth(doc, sample, false, "Fond", "Fusion");
+        if (mode != ColorMode::Rgb) CHECK(convertMode(doc, mode, false, "Fond"));
+        for (const bool layers : {true, false}) {
+            PsdWriteOptions options;
+            options.layers = layers;
+            const Bytes bytes = strictPsd(doc, error, nullptr, options);
+            const Document rle = check(bytes);
+            if (layers) CHECK(worstGap(flatPixels(rle), flatPixels(doc)) <= 1);
+            for (const Compression c : {Compression::Raw, Compression::Zip, Compression::ZipPrediction}) {
+                const File f = parseFile(bytes);
+                File other = parseFile(bytes);
+                const Header& h = f.header;
+                other.mergedOwn = encodePlanes(c, decodePlanes(f.mergedCompression, f.merged, h.width, h.height, h.channels, h.depth, h.big), h.width, h.height, h.channels, h.depth, h.big);
+                other.merged = other.mergedOwn;
+                other.mergedCompression = static_cast<uint16_t>(c);
+                for (size_t i = 0; i < f.layers.size(); ++i)
+                    for (size_t k = 0; k < f.layers[i].channels.size(); ++k) {
+                        const Channel& ch = f.layers[i].channels[k];
+                        const Rect r = ch.id == -2 ? f.layers[i].mask->rect : f.layers[i].rect;
+                        other.layers[i].channels[k] = encodeChannel(ch.id, c, decodePlanes(ch.compression, ch.data, r.w, r.h, 1, h.depth, h.big), r.w, r.h, h.depth, h.big);
+                    }
+                CHECK(writePsd(withoutPsd(check(writeFile(other))), error) == writePsd(withoutPsd(rle), error));
+            }
+        }
+    }
+
+    // Une rangée trop longue pour un PSD : le plan entier est écrit tel quel, à la même place
+    Bytes noise(70000 * 300);
+    for (uint8_t& v : noise) v = static_cast<uint8_t>(next());
+    const PlaneSource plane{70000, 300, 8, [&](int y, int n, uint8_t* out) { std::memcpy(out, noise.data() + size_t(y) * 70000, size_t(n) * 70000); }};
+    for (const Compression c : {Compression::Raw, Compression::Rle, Compression::Zip, Compression::ZipPrediction})
+        for (const bool big : {false, true}) {
+            Bytes made;
+            const PsdSink sink = memorySink(made);
+            Output out(sink, UINT64_MAX);
+            writePlane(out, c, plane, big);
+            const Channel want = encodeChannel(0, c, noise, 70000, 300, 8, big);
+            CHECK(want.compression == (c == Compression::Rle && !big ? 0 : static_cast<uint16_t>(c)));
+            CHECK(out.pos() == made.size() && made.size() == want.data.size() + 2 && made[1] == want.compression && std::equal(want.data.begin(), want.data.end(), made.begin() + 2));
+        }
+
+    // Le disque refuse : l'écriture s'arrête, sans message du format. Le fichier s'arrête trop tôt : la lecture le dit
+    for (const uint64_t room : {uint64_t{0}, uint64_t{1000}, uint64_t{300000}}) {
+        Bytes to;
+        const PsdSink memory = memorySink(to);
+        const PsdSink full{[&](uint64_t at, std::span<const uint8_t> b) { return at + b.size() <= room && memory.write(at, b); }, memory.resize};
+        error = "x";
+        CHECK(!writePsd(d, full, error) && error.empty());
+    }
+    const Bytes good = writePsd(d, error);
+    PsdSource broken = sourceOf(good);
+    broken.read = [from = broken.read](uint64_t at, std::span<uint8_t> out) { return at < 26 && from(at, out); };
+    Document none(3, 3);
+    error.clear();
+    CHECK(!readPsdFile(broken, none, error) && !error.empty() && none.width() == 3);
+}
+
+// Un grand PSD ne passe jamais entier en mémoire
+static void testPsdLarge()
+{
+    using namespace img;
+    constexpr int kW = 5000, kH = 4096;
+    constexpr long kPixels = long{kW} * kH * 4 / 1024; // Kio de tuiles
+    Document d(kW, kH);
+    d.addLayer("Bruit");
+    std::vector<uint8_t> row(kW * 4);
+    uint32_t seed = 3;
+    for (int y = 0; y < kH; ++y) {
+        for (size_t i = 0; i < row.size(); ++i) row[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>((seed = seed * 1664525u + 1013904223u) >> 24);
+        d.layer(0).pixels.writeRect({0, y, kW, 1}, row.data(), kW * 4);
+    }
+    d.layer(0).background = true;
+    const auto path = std::filesystem::temp_directory_path() / ("imagine-grand-" + std::to_string(std::random_device{}()) + ".psd");
+    std::string error;
+    {
+        std::fstream f(path, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
+        const PsdSink sink{[&](uint64_t at, std::span<const uint8_t> b) {
+                               f.seekp(static_cast<std::streamoff>(at));
+                               return bool(f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size())));
+                           },
+                           [](uint64_t) { return false; }};
+        const bool measured = resetMemoryPeak();
+        const long before = memoryKb("VmRSS:");
+        CHECK(writePsd(d, sink, error));
+        if (measured) CHECK(memoryKb("VmHWM:") - before < kPixels / 2); // les couches de l'image, deux fois : 1,5 fois les tuiles
+    }
+    {
+        std::ifstream f(path, std::ios::binary);
+        std::mutex mutex;
+        const PsdSource source{std::filesystem::file_size(path), [&](uint64_t at, std::span<uint8_t> out) {
+                                   const std::lock_guard lock(mutex);
+                                   f.seekg(static_cast<std::streamoff>(at));
+                                   return bool(f.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size())));
+                               }};
+        CHECK(source.size > uint64_t{kW} * kH * 6);
+        PsdReadOptions options;
+        options.pixelBudget = uint64_t{kPixels} * 1024 * 5 / 4; // les tuiles et une bande, pas une copie de l'image
+        const bool measured = resetMemoryPeak();
+        const long before = memoryKb("VmRSS:");
+        Document back(1, 1);
+        CHECK(readPsdFile(source, back, error, nullptr, options) && back.layerCount() == 1);
+        if (measured) CHECK(memoryKb("VmHWM:") - before < kPixels * 7 / 4); // avec le fichier et ses couches : 3,2 fois les tuiles
+        bool same = back.layer(0).background;
+        std::vector<uint8_t> other(row.size());
+        for (int y = 0; y < kH; y += 97) {
+            d.layer(0).pixels.readRect({0, y, kW, 1}, row.data(), kW * 4);
+            back.layer(0).pixels.readRect({0, y, kW, 1}, other.data(), kW * 4);
+            same &= row == other;
+        }
+        CHECK(same);
+    }
+    std::filesystem::remove(path);
+}
+
 // Des fichiers abîmés de plusieurs façons, à graine fixe : jamais de plantage ni de mémoire démesurée, et un document
 // qui s'ouvre quand même se compose, s'enregistre et se relit
 static void testPsdAltered()
@@ -38336,6 +38501,8 @@ int main()
     testPsdKeptMerged();
     testPsdRleOverflow();
     testPsdDamaged();
+    testPsdStreamed();
+    testPsdLarge();
     testPsdAltered();
     testPsdEngineAndDescriptors();
     testPsdSmartFilters();

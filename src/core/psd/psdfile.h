@@ -1,6 +1,7 @@
 #pragma once
 
 #include "psdio.h"
+#include "psdsource.h"
 
 #include "../types.h"
 
@@ -42,6 +43,27 @@ struct Block {
 SharedBytes share(Bytes b);
 const Block* findBlock(const std::vector<Block>& blocks, std::string_view key);
 
+// Suite d'octets du fichier lu : dans un tampon, ou encore sur le disque.
+class Extent {
+public:
+    Extent() = default;
+    explicit Extent(View v) : memory_(v), size_(v.size()) {}
+    Extent(const PsdSource& s, uint64_t at, uint64_t size);
+    uint64_t size() const { return size_; }
+    bool inMemory() const { return !source_; }
+    // Lancent PsdError au-delà de la fin, ou si le disque ne répond pas
+    Extent part(uint64_t from, uint64_t n) const;
+    View bytes(uint64_t from, uint64_t n, Bytes& hold) const; // hold garde ce qui est lu du disque
+    Bytes copy() const;
+
+private:
+    View memory_;
+    const PsdSource* source_ = nullptr;
+    uint64_t at_ = 0, size_ = 0;
+};
+struct PlaneSource;
+struct MergedPlane;
+
 enum class Compression : uint16_t { Raw = 0, Rle = 1, Zip = 2, ZipPrediction = 3 };
 
 struct Channel {
@@ -49,6 +71,9 @@ struct Channel {
     uint16_t compression = 0;
     View data; // dans le fichier lu, ou dans « own »
     Bytes own;
+    Extent stored; // données d'un fichier lu par morceaux ; « data » est alors vide
+    std::shared_ptr<const PlaneSource> plane; // à l'écriture : pixels compressés au moment d'écrire le fichier
+    Extent packed() const { return stored.size() ? stored : Extent(data); }
     Channel() = default;
     Channel(Channel&&) = default;
     Channel& operator=(Channel&&) = default;
@@ -106,6 +131,14 @@ struct File {
     uint16_t mergedCompression = 0;
     View merged;
     Bytes mergedOwn;
+    Extent mergedStored; // de même que Channel::stored
+    std::vector<MergedPlane> mergedPlanes; // à l'écriture, s'il y en a : à la place de « merged »
+    Extent mergedPacked() const { return mergedStored.size() ? mergedStored : Extent(merged); }
+
+    File();
+    ~File();
+    File(File&&) noexcept;
+    File& operator=(File&&) noexcept;
 
     const Resource* resource(uint16_t id) const;
     const Block* block(std::string_view key) const { return findBlock(blocks, key); }
@@ -116,7 +149,11 @@ Header parseHeader(Reader& r);
 // Lance PsdError si l'en-tête ou une section est illisible ; des calques illisibles laissent l'image fusionnée.
 enum class ReadMode { Document, MergedOnly };
 File parseFile(View data, ReadMode mode = ReadMode::Document);
+// source reste à garder tant que le File sert : les pixels n'y sont lus qu'à la demande
+File parseFile(const PsdSource& source, ReadMode mode = ReadMode::Document);
 Bytes writeFile(const File& f);
+class Output;
+void writeFile(Output& out, const File& f);
 Bytes imageSourceData(const File& f);
 void writeResources(Writer& w, const File& f);
 

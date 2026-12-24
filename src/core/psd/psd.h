@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../document.h"
+#include "psdsource.h"
 
 #include <cstdint>
 #include <functional>
@@ -20,7 +21,8 @@ struct PsdReadOptions {
     // Contenu d'un objet dynamique qui n'est pas un PSD (JPEG, PNG, PDF…) : lu par l'interface ; rien s'il ne se lit pas
     std::function<std::optional<Document>(const std::string& name, const std::vector<uint8_t>& bytes)> openContents;
     int depth = 0; // objets dynamiques emboîtés
-    bool keepMerged = true; // faux si le fichier a changé pendant sa lecture
+    bool keepMerged = true; // garder l'image fusionnée du fichier, pour l'écrire telle quelle si rien n'a changé
+    std::function<bool()> unchanged; // demandé après lecture : faux si le fichier a changé entre-temps
 };
 
 struct PsdWriteOptions {
@@ -48,9 +50,15 @@ std::optional<Document> readPsdPreview(std::span<const uint8_t> data);
 // Faux et error rempli si rien n'est lisible. warnings : ce qui n'a pas été repris tel quel (textes pour l'utilisateur).
 bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, std::vector<std::string>* warnings = nullptr,
              const PsdReadOptions& options = {});
+// De même, sans garder le fichier en mémoire : les pixels sont lus et décodés par bandes
+bool readPsdFile(const PsdSource& source, Document& doc, std::string& error, std::vector<std::string>* warnings = nullptr,
+             const PsdReadOptions& options = {});
 // Vide et error rempli en cas d'échec.
 std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vector<std::string>* warnings = nullptr,
                               const PsdWriteOptions& options = {});
+// De même, au fur et à mesure. Faux en cas d'échec ; error reste vide si c'est sink qui a refusé
+bool writePsd(const Document& doc, const PsdSink& sink, std::string& error, std::vector<std::string>* warnings = nullptr,
+              const PsdWriteOptions& options = {});
 // Le document porte-t-il des objets dynamiques emboîtés au-delà de ce qu'un PSD convertit (8 niveaux) ? Le contenu
 // des plus profonds y est écrit comme des pixels (PhotoCraft NESTED_CONTENTS, #22746). Un fichier lié garde le sien.
 bool psdFlattensNested(const Document& doc);

@@ -1,5 +1,6 @@
 #include "psdmap.h"
 #include "psdpixels.h"
+#include "psdplanes.h"
 #include "vogk.h"
 
 #include "../colormode.h"
@@ -66,75 +67,105 @@ Mode fileMode(ColorMode m)
 
 // ---------------------------------------------------------------- image fusionnée
 
-// L'image du document entier, en tuiles, et la zone à y prendre. Seul endroit qui compose : mergedNative donne l'image
-// au format du document, aussi précise que le compositeur le permet. Un seul calque ordinaire : ses pixels, sans copie.
-std::pair<TileBuffer, Rect> mergedImage(const Document& doc)
+// Un seul calque ordinaire : l'image du document est faite de ses pixels
+const Layer* soleLayer(const Document& doc)
 {
-    if (doc.layerCount() == 1) {
-        const Layer& l = doc.layer(0);
-        if (l.hasPixels() && l.visible && l.opacity == 255 && l.fillOpacity == 255 && l.blend == BlendMode::Normal && !l.mask && !l.vmask && !l.style &&
-            l.advanced.isDefault())
-            return {l.pixels, doc.bounds().translated(-l.x, -l.y)};
-    }
-    TileBuffer out;
+    if (doc.layerCount() != 1) return nullptr;
+    const Layer& l = doc.layer(0);
+    return l.hasPixels() && l.visible && l.opacity == 255 && l.fillOpacity == 255 && l.blend == BlendMode::Normal && !l.mask && !l.vmask && !l.style &&
+                   l.advanced.isDefault()
+               ? &l
+               : nullptr;
+}
+
+// Seul endroit qui compose : l'image du document entier, une rangée de tuiles à la fois, au format du document et aussi précise
+// que le compositeur le permet. each(tuiles, zone) ; les tuiles y sont à leur place dans le document
+template <class F> void composeBands(const Document& doc, F each)
+{
     const ColorMode m = doc.color.format.mode;
-    if (!doc.color.format.plainRgb8() && m != ColorMode::Indexed && m != ColorMode::Bitmap && m != ColorMode::Multichannel) {
-        std::vector<float> v;
-        for (int y = 0; y < doc.height(); y += kTile) {
-            const Rect r{0, y, doc.width(), std::min(kTile, doc.height() - y)};
-            v.assign(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(doc.color.format.channels()), 0.f);
-            mergedNative(doc, r, v.data());
-            writeNative(out, doc.color, r, v.data());
-        }
-        return {std::move(out), doc.bounds()};
-    }
+    const bool exact = !doc.color.format.plainRgb8() && m != ColorMode::Indexed && m != ColorMode::Bitmap && m != ColorMode::Multichannel;
+    std::vector<float> v;
     std::vector<uint8_t> band;
     for (int y = 0; y < doc.height(); y += kTile) {
         const Rect r{0, y, doc.width(), std::min(kTile, doc.height() - y)};
-        band.assign(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0);
-        doc.composite(r, band.data(), r.w * 4);
-        out.writeRect(r, band.data(), r.w * 4);
+        TileBuffer out;
+        if (exact) {
+            v.assign(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(doc.color.format.channels()), 0.f);
+            mergedNative(doc, r, v.data());
+            writeNative(out, doc.color, r, v.data());
+        } else {
+            band.assign(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0);
+            doc.composite(r, band.data(), r.w * 4);
+            out.writeRect(r, band.data(), r.w * 4);
+        }
+        each(out, r);
     }
+}
+
+// L'image du document entier, en tuiles, et la zone à y prendre. Un seul calque ordinaire : ses pixels, sans copie.
+std::pair<TileBuffer, Rect> mergedImage(const Document& doc)
+{
+    if (const Layer* l = soleLayer(doc)) return {l->pixels, doc.bounds().translated(-l->x, -l->y)};
+    TileBuffer out;
+    composeBands(doc, [&](const TileBuffer& band, const Rect&) {
+        for (const auto& [key, t] : band.tiles()) out.setTile(tileKeyX(key), tileKeyY(key), t);
+    });
     return {std::move(out), doc.bounds()};
 }
 
 // Les couches posées sur du blanc, comme le fichier les range (encres à l'envers : le blanc y vaut aussi le maximum).
-void matteOnWhite(std::vector<Bytes>& planes, const DocumentColor& color)
+void matteOnWhite(uint8_t* plane, View alpha, const DocumentColor& color, int channel)
 {
     const int depth = sampleDepth(color.format.sample);
-    const size_t colors = planes.size() - 1, step = static_cast<size_t>(depth) / 8;
-    const Bytes& alpha = planes[colors];
-    for (size_t c = 0; c < colors; ++c) {
-        const bool chroma = color.format.mode == ColorMode::Lab && c > 0;
-        for (size_t i = 0; i < alpha.size(); i += step) {
-            uint8_t* p = planes[c].data() + i;
-            if (depth == 8) {
-                const int a = alpha[i], white = chroma ? 128 : 255;
-                if (a < 255) *p = static_cast<uint8_t>((*p * a + white * (255 - a) + 127) / 255);
-            } else if (depth == 16) {
-                const uint32_t a = static_cast<uint32_t>(alpha[i] << 8 | alpha[i + 1]), white = chroma ? 32768 : 65535;
-                if (a == 65535) continue;
-                const uint64_t v = (uint64_t{static_cast<uint32_t>(p[0] << 8 | p[1])} * a + uint64_t{white} * (65535 - a) + 32767) / 65535;
-                p[0] = static_cast<uint8_t>(v >> 8), p[1] = static_cast<uint8_t>(v);
-            } else {
-                const auto get = [](const uint8_t* q) { return Reader(View(q, 4)).f32(); };
-                const float a = get(alpha.data() + i);
-                if (a >= 1) continue;
-                Writer w;
-                w.f32(get(p) * a + (chroma ? 128.f / 255 : 1.f) * (1 - a));
-                std::copy(w.out.begin(), w.out.end(), p);
-            }
+    const size_t step = static_cast<size_t>(depth) / 8;
+    const bool chroma = color.format.mode == ColorMode::Lab && channel > 0;
+    for (size_t i = 0; i < alpha.size(); i += step) {
+        uint8_t* p = plane + i;
+        if (depth == 8) {
+            const int a = alpha[i], white = chroma ? 128 : 255;
+            if (a < 255) *p = static_cast<uint8_t>((*p * a + white * (255 - a) + 127) / 255);
+        } else if (depth == 16) {
+            const uint32_t a = static_cast<uint32_t>(alpha[i] << 8 | alpha[i + 1]), white = chroma ? 32768 : 65535;
+            if (a == 65535) continue;
+            const uint64_t v = (uint64_t{static_cast<uint32_t>(p[0] << 8 | p[1])} * a + uint64_t{white} * (65535 - a) + 32767) / 65535;
+            p[0] = static_cast<uint8_t>(v >> 8), p[1] = static_cast<uint8_t>(v);
+        } else {
+            const auto get = [](const uint8_t* q) { return Reader(View(q, 4)).f32(); };
+            const float a = get(alpha.data() + i);
+            if (a >= 1) continue;
+            Writer w;
+            w.f32(get(p) * a + (chroma ? 128.f / 255 : 1.f) * (1 - a));
+            std::copy(w.out.begin(), w.out.end(), p);
         }
     }
 }
 
-bool opaquePlane(const Bytes& alpha, SampleType s)
+// Un plan d'un tampon de tuiles, lu au moment de l'écrire. Les tuiles sont partagées : le document peut changer entre-temps.
+// white : posé sur du blanc
+PlaneSource planeOf(std::shared_ptr<const TileBuffer> tiles, const DocumentColor& color, Rect area, int channel, bool white = false)
 {
-    if (s != SampleType::F32) return std::all_of(alpha.begin(), alpha.end(), [](uint8_t v) { return v == 255; });
-    Reader r(alpha);
-    while (!r.atEnd())
-        if (r.f32() < 1) return false;
-    return true;
+    return {area.w, area.h, sampleDepth(color.format.sample), [=](int y, int n, uint8_t* out) {
+                const Rect r{area.x, area.y + y, area.w, n};
+                takePlane(*tiles, color, r, channel, out);
+                if (!white || channel == color.format.colors()) return;
+                Bytes alpha(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(sampleBytes(color.format.sample)));
+                takePlane(*tiles, color, r, color.format.colors(), alpha.data());
+                matteOnWhite(out, alpha, color, channel);
+            }};
+}
+PlaneSource maskPlane(const TileBuffer& tiles, Rect area, int depth, bool invert = false)
+{
+    return {area.w, area.h, depth, [=, shared = std::make_shared<const TileBuffer>(tiles)](int y, int n, uint8_t* out) {
+                takeMask(*shared, {area.x, area.y + y, area.w, n}, depth, invert, out);
+            }};
+}
+Channel laterChannel(int id, Compression c, PlaneSource plane)
+{
+    Channel out;
+    out.id = id;
+    out.compression = static_cast<uint16_t>(c);
+    out.plane = std::make_shared<const PlaneSource>(std::move(plane));
+    return out;
 }
 
 // ---------------------------------------------------------------- calques
@@ -211,13 +242,13 @@ void Writing::pixels(LayerRecord& r, const Layer& l)
         note(l, translate("core", "trop grand pour un fichier PSD ; ses pixels ne sont pas enregistrés").c_str());
         return emptyChannels(r);
     }
-    const std::vector<Bytes> planes = takePlanes(l.pixels, color_, area.translated(-l.x, -l.y));
-    const Header& h = out_.file.header;
+    const auto tiles = std::make_shared<const TileBuffer>(l.pixels);
+    const Rect in = area.translated(-l.x, -l.y);
     const Compression c = layerCompression();
     r.rect = area;
-    const bool opaque = l.background && opaquePlane(planes.back(), color_.format.sample);
-    for (int id = opaque ? 0 : -1; id < color_.format.colors(); ++id)
-        r.channels.push_back(encodeChannel(id, c, id < 0 ? planes.back() : planes[static_cast<size_t>(id)], area.w, area.h, h.depth, h.big));
+    const bool full = l.background && opaque(*tiles, color_, in);
+    for (int id = full ? 0 : -1; id < color_.format.colors(); ++id)
+        r.channels.push_back(laterChannel(id, c, planeOf(tiles, color_, in, id < 0 ? color_.format.colors() : id)));
 }
 
 void Writing::mask(LayerRecord& r, const Layer& l)
@@ -255,7 +286,8 @@ void Writing::mask(LayerRecord& r, const Layer& l)
         }
         const Compression c = area.empty() ? Compression::Raw : layerCompression();
         if (!area.empty()) m.rect = area.translated(l.mask->x, l.mask->y);
-        r.channels.push_back(encodeChannel(-2, c, takeMask(l.mask->pixels, area, h.depth), area.w, area.h, h.depth, h.big));
+        if (area.empty()) r.channels.push_back(encodeChannel(-2, c, {}, 0, 0, h.depth, h.big));
+        else r.channels.push_back(laterChannel(-2, c, maskPlane(l.mask->pixels, area, h.depth)));
     }
     r.mask = m;
 }
@@ -768,13 +800,19 @@ bool Writing::reuseMerged(const MergedSource& source)
     auto [extra, quick] = extraChannels(kMaxChannels - first);
     if (extra.size() != doc_.channels.size()) return false;
     try {
-        const Bytes planes = decodePlanes(source.compression, source.data, h.width, h.height, old.channels, h.depth, h.big);
-        const size_t size = h.rowBytes(h.width) * static_cast<size_t>(h.height);
-        size_t offset = static_cast<size_t>(first) * size;
-        for (const AlphaChannel* c : extra) {
-            const Bytes plane = takeMask(c->plane.pixels, doc_.bounds().translated(-c->plane.x, -c->plane.y), h.depth, c->spot);
-            if (plane.size() != size || !std::equal(plane.begin(), plane.end(), planes.data() + offset)) return false;
-            offset += size;
+        PlaneReader planes(source.compression, Extent(View(source.data)), h.width, h.height, old.channels, h.depth, h.big);
+        const auto height = static_cast<size_t>(h.height);
+        Bytes was, now;
+        for (size_t y = 0; y < height * static_cast<size_t>(old.channels);) {
+            const size_t c = y / height, line = y % height, n = std::min<size_t>(kTile, height - line);
+            was.resize(n * planes.rowBytes());
+            planes.rows(y, n, was.data());
+            y += n;
+            if (c < static_cast<size_t>(first)) continue;
+            const AlphaChannel& a = *extra[c - static_cast<size_t>(first)];
+            now.resize(was.size());
+            takeMask(a.plane.pixels, Rect{0, static_cast<int>(line), h.width, static_cast<int>(n)}.translated(-a.plane.x, -a.plane.y), h.depth, a.spot, now.data());
+            if (now != was) return false;
         }
     } catch (const PsdError&) {
         return false;
@@ -795,34 +833,36 @@ void Writing::merged()
     const int colors = color_.format.colors();
     merged_.real = out_.options.maximizeCompatibility || f.layers.empty();
     if (merged_.real && !f.layers.empty() && doc_.psd && doc_.psd->merged && reuseMerged(*doc_.psd->merged)) return;
-    std::vector<Bytes> planes;
-    if (merged_.real) {
-        const auto [image, area] = mergedImage(doc_);
-        planes = takePlanes(image, color_, area);
-        merged_.alpha = !opaquePlane(planes.back(), color_.format.sample);
-        if (merged_.alpha && out_.options.mergedOnWhite) matteOnWhite(planes, color_);
-    } else {
+    const Compression c = h.depth == 32 ? Compression::Raw : Compression::Rle;
+    std::vector<MergedPlane>& planes = f.mergedPlanes;
+    const bool white = out_.options.mergedOnWhite;
+    if (!merged_.real) {
         // Image blanche : les lecteurs qui n'ont pas les calques le disent, comme ceux de Photoshop.
-        DocumentColor c = color_;
-        planes = takePlanes(TileBuffer(), c, doc_.bounds());
-        matteOnWhite(planes, color_);
+        const auto none = std::make_shared<const TileBuffer>();
+        for (int k = 0; k < colors; ++k) planes.push_back({planeOf(none, color_, doc_.bounds(), k, true), {}});
+    } else if (const Layer* l = soleLayer(doc_)) {
+        const auto tiles = std::make_shared<const TileBuffer>(l->pixels);
+        const Rect area = doc_.bounds().translated(-l->x, -l->y);
+        merged_.alpha = !opaque(*tiles, color_, area);
+        for (int k = 0; k < colors + (merged_.alpha ? 1 : 0); ++k) planes.push_back({planeOf(tiles, color_, area, k, merged_.alpha && white), {}});
+    } else {
+        // Composée une seule fois : chaque bande est compressée tout de suite. Là où elle est opaque, le blanc n'y change rien
+        planes.resize(static_cast<size_t>(colors) + 1);
+        composeBands(doc_, [&](const TileBuffer& band, const Rect& r) {
+            std::vector<Bytes> raw = takePlanes(band, color_, r);
+            merged_.alpha |= !opaquePlane(raw.back(), color_.format.sample);
+            for (int k = 0; k < colors && white; ++k) matteOnWhite(raw[static_cast<size_t>(k)].data(), raw.back(), color_, k);
+            for (size_t k = 0; k < raw.size(); ++k) packBand(planes[k].packed, c, raw[k], h.rowBytes(h.width), h.big);
+        });
+        if (!merged_.alpha) planes.pop_back();
     }
-    if (!merged_.alpha) planes.pop_back();
     auto [extra, quick] = extraChannels(kMaxChannels - colors - (merged_.alpha ? 1 : 0));
     merged_.extra = std::move(extra);
     if (quick >= 0) merged_.quickMask = static_cast<int>(planes.size()) + quick;
-    for (const AlphaChannel* c : merged_.extra)
-        planes.push_back(takeMask(c->plane.pixels, doc_.bounds().translated(-c->plane.x, -c->plane.y), h.depth, c->spot));
+    for (const AlphaChannel* a : merged_.extra)
+        planes.push_back({maskPlane(a->plane.pixels, doc_.bounds().translated(-a->plane.x, -a->plane.y), h.depth, a->spot), {}});
     h.channels = static_cast<int>(planes.size());
-    Bytes all;
-    for (Bytes& p : planes) {
-        all.insert(all.end(), p.begin(), p.end());
-        p = {};
-    }
-    const Compression c = h.depth == 32 ? Compression::Raw : Compression::Rle;
     f.mergedCompression = static_cast<uint16_t>(c);
-    f.mergedOwn = encodePlanes(c, all, h.width, h.height, h.channels, h.depth, h.big);
-    f.merged = f.mergedOwn;
     f.mergedAlpha = merged_.alpha;
 }
 
@@ -918,7 +958,6 @@ void Writing::inks()
     }
     if (doc_.layerCount() > 1 || std::any_of(doc_.layers().begin(), doc_.layers().end(), [](const Layer& l) { return !l.pixels.tiles().empty(); }))
         out_.warn(translate("core", "Un document multicouche n'a pas de calques : seules ses couches sont enregistrées."));
-    Bytes all;
     for (const AlphaChannel& c : doc_.channels) {
         if (static_cast<int>(merged_.extra.size()) == kMaxChannels) {
             out_.warn(arg(translate("core", "Un PSD ne tient que %1 couches alpha : les suivantes ne sont pas enregistrées."), std::to_string(kMaxChannels)));
@@ -926,14 +965,12 @@ void Writing::inks()
         }
         if (c.quickMask) merged_.quickMask = static_cast<int>(merged_.extra.size());
         merged_.extra.push_back(&c);
-        const Bytes p = takeMask(c.plane.pixels, doc_.bounds().translated(-c.plane.x, -c.plane.y), h.depth, c.spot);
-        all.insert(all.end(), p.begin(), p.end());
+        f.mergedPlanes.push_back({maskPlane(c.plane.pixels, doc_.bounds().translated(-c.plane.x, -c.plane.y), h.depth, c.spot), {}});
     }
-    h.channels = std::max(1, static_cast<int>(merged_.extra.size()));
-    if (merged_.extra.empty()) all.assign(h.rowBytes(h.width) * static_cast<size_t>(h.height), 255); // du papier
+    if (merged_.extra.empty()) // du papier
+        f.mergedPlanes.push_back({{h.width, h.height, h.depth, [row = h.rowBytes(h.width)](int, int n, uint8_t* out) { std::memset(out, 255, row * static_cast<size_t>(n)); }}, {}});
+    h.channels = static_cast<int>(f.mergedPlanes.size());
     f.mergedCompression = static_cast<uint16_t>(Compression::Rle);
-    f.mergedOwn = encodePlanes(Compression::Rle, all, h.width, h.height, h.channels, h.depth, h.big);
-    f.merged = f.mergedOwn;
     writeDocumentExtras(out_, merged_);
     f.blocks = std::move(out_.globals);
 }
@@ -1064,38 +1101,47 @@ bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLa
 
 std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vector<std::string>* warnings, const PsdWriteOptions& options)
 {
+    std::vector<uint8_t> bytes;
+    if (!writePsd(doc, psd::memorySink(bytes), error, warnings, options)) bytes = {};
+    return bytes;
+}
+
+bool writePsd(const Document& doc, const PsdSink& sink, std::string& error, std::vector<std::string>* warnings, const PsdWriteOptions& options)
+{
     using namespace psd;
     std::vector<std::string> notes;
-    const auto finish = [&](Bytes bytes) {
+    const auto finish = [&] {
         if (warnings)
             for (std::string& s : notes)
                 if (std::find(warnings->begin(), warnings->end(), s) == warnings->end()) warnings->push_back(std::move(s));
-        return bytes;
+        return true;
     };
-    const auto attempt = [&](const PsdWriteOptions& o) {
+    // Écrit le fichier entier ; faux s'il ne tient pas dans un PSD
+    const auto attempt = [&](bool big) {
         notes.clear();
+        PsdWriteOptions o = options;
+        o.big = big;
         Export out{doc, o, {}, notes, {}, {}, 0, {}, false, {}, {}};
-        Writing(out).run();
-        const bool big = out.file.header.big;
-        return std::pair(writeFile(out.file), big);
-    };
-    try {
-        bool big = options.big;
-        Bytes bytes;
         try {
-            auto [b, isBig] = attempt(options);
-            bytes = std::move(b);
-            big = isBig;
+            Writing(out).run();
+            big = out.file.header.big;
+            Output file(sink, big ? UINT64_MAX : kMaxPsdSize - kSizeMargin);
+            writeFile(file, out.file);
+            return true;
         } catch (const PsdError&) {
             if (big) throw; // une section de plus de 4 Go : seul le PSB la tient
         }
-        if (!big && (bytes.empty() || bytes.size() + kSizeMargin > kMaxPsdSize)) {
-            PsdWriteOptions o = options;
-            o.big = true;
-            bytes = attempt(o).first;
+        return false;
+    };
+    try {
+        if (!attempt(options.big)) {
+            if (!sink.resize(0)) throw SinkError{};
+            attempt(true);
             notes.push_back(translate("core", "Le fichier dépasse 2 Go : il est enregistré en PSB."));
         }
-        return finish(std::move(bytes));
+        return finish();
+    } catch (const SinkError&) {
+        error.clear();
     } catch (const PsdError& e) {
         error = arg(translate("core", "Enregistrement en PSD impossible : %1."), translate("core", e.what()));
     } catch (const std::bad_alloc&) {
@@ -1103,7 +1149,7 @@ std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vect
     } catch (const std::length_error&) {
         error = translate("core", "Pas assez de mémoire pour enregistrer ce fichier PSD.");
     }
-    return {};
+    return false;
 }
 
 void dropPsdStyle(Layer& layer)
