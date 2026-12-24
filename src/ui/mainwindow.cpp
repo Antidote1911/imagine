@@ -32,6 +32,7 @@
 #include "documentio.h"
 #include "documentfonts.h"
 #include "krafile.h"
+#include "affinityfile.h"
 #include "orafile.h"
 #include "psdfiles.h"
 #include "core/artboard.h"
@@ -3714,6 +3715,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  formats << QStringLiteral("psd") << QStringLiteral("psb");
                  filters << QStringLiteral("OpenRaster (*)") << QStringLiteral("Krita (*)") << QStringLiteral("GIMP (*)") << QStringLiteral("Paint.NET (*)");
                  formats << QStringLiteral("ora") << QStringLiteral("kra") << QStringLiteral("xcf") << QStringLiteral("pdn");
+                 filters << QStringLiteral("Affinity (*)");
+                 formats << QStringLiteral("af");
                  for (const QString& f : imageio::readableSuffixes()) {
                      if (f == QLatin1String("pdf") || psdfiles::isSuffix(f)) continue;
                      filters << QStringLiteral("%1 (*)").arg(f.toUpper());
@@ -6763,7 +6766,7 @@ void MainWindow::exportDataSets()
     else statusBar()->showMessage(tr("%n fichier(s) écrit(s) dans %1", nullptr, written).arg(QDir::toNativeSeparators(d.folder())), 8000);
 }
 
-bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored)
+bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview)
 {
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
@@ -6773,10 +6776,36 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     QString error;
     QStringList notes;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const std::optional<bool> layered = documentio::readLayered(path, format, doc, error, notes);
+    // Un document Affinity se lit dans un autre fil : une longue lecture montre une boîte, qui l'arrête
+    std::unique_ptr<QProgressDialog> waiting;
+    const std::optional<bool> layered = documentio::readLayered(path, format, doc, error, notes, [&] {
+        if (!waiting) {
+            waiting = std::make_unique<QProgressDialog>(tr("Lecture de « %1 »…").arg(QFileInfo(path).fileName()), tr("Annuler"), 0, 0, this);
+            waiting->setObjectName(QStringLiteral("readingDialog"));
+            waiting->setWindowModality(Qt::WindowModal);
+            waiting->setMinimumDuration(500);
+        }
+        QApplication::processEvents(waiting->isVisible() ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
+        return !waiting->wasCanceled();
+    });
+    const bool cancelled = waiting && waiting->wasCanceled();
+    waiting.reset();
     QApplication::restoreOverrideCursor();
     if (layered) {
+        if (cancelled) { // par l'utilisateur : pas de message
+            if (failure) *failure = tr("lecture annulée");
+            return false;
+        }
         if (!*layered) return refuse(error);
+        // L'aperçu d'un document Affinity illisible s'ouvre, mais ne passe pas pour l'image elle-même
+        if (doc.previewOnly && !preview) return refuse(affinityfile::previewRefusal());
+        if (doc.previewOnly) {
+            auto* told = new QMessageBox(QMessageBox::Information, tr("Ouvrir"), notes.join(QStringLiteral("\n\n")), QMessageBox::Ok, this);
+            told->setObjectName(QStringLiteral("affinityPreview"));
+            told->setTextFormat(Qt::PlainText);
+            told->setAttribute(Qt::WA_DeleteOnClose);
+            told->open();
+        }
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
         return true;
     }
@@ -6937,6 +6966,18 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
     return true;
 }
 
+// Le document lu dans path. Un format qu'Imagine n'écrit pas laisse le document sans fichier : Enregistrer en demande un autre
+// et ne touche jamais au sien
+static Session* openedSession(img::Document doc, const QString& path)
+{
+    const bool readOnly = std::exchange(doc.sourceReadOnly, false);
+    doc.previewOnly = false;
+    auto* session = new Session(std::move(doc), QCoreApplication::translate("MainWindow", "Ouvrir"));
+    if (readOnly) session->setUntitledName(QFileInfo(path).completeBaseName());
+    session->markSaved(readOnly ? QString() : path);
+    return session;
+}
+
 bool MainWindow::openFile(const QString& path, const QString& format, bool upright)
 {
     if (diagnostics::enabled()) diagnostics::record("file.open.begin", nullptr, nullptr, {{"type", diagnostics::fileType(path)}, {"forced", !format.isEmpty()}});
@@ -6959,11 +7000,10 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     } else {
         file.close();
-        if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation && !upright)) return false;
+        if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation && !upright, true)) return false;
         if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
     }
-    auto* session = new Session(std::move(doc), tr("Ouvrir"));
-    session->markSaved(path);
+    auto* session = openedSession(std::move(doc), path);
     session->setUpright(upright);
     layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
@@ -7045,7 +7085,7 @@ void MainWindow::newDialog()
 void MainWindow::openDialog()
 {
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNativeSuffix)};
-    patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn");
+    patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn") << affinityfile::patterns();
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
     for (const QString& ext : presetPanels.keys())
         patterns << QStringLiteral("*.") + ext << QStringLiteral("*.") + ext.toUpper();
@@ -15856,9 +15896,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
                 fail(why);
                 continue;
             }
-            auto* session = new Session(std::move(doc), tr("Ouvrir"));
-            session->markSaved(item.path);
-            c = addCanvas(session);
+            c = addCanvas(openedSession(std::move(doc), item.path));
         }
         tabs_->setCurrentIndex(area_->indexOf(c));
         stepFailed = false;
@@ -16171,7 +16209,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
             const QString folder = QFileDialog::getExistingDirectory(&dlg, tr("Choisir un dossier"), dir);
             if (folder.isEmpty()) return;
             QStringList patterns;
-            patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn");
+            patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn") << affinityfile::patterns();
             for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
             patterns << QStringLiteral("*.") + QLatin1String(kNativeSuffix);
             for (const QFileInfo& f : QDir(folder).entryInfoList(patterns, QDir::Files, QDir::Name)) add(f.absoluteFilePath());
@@ -16180,7 +16218,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
             QStringList files = QFileDialog::getOpenFileNames(&dlg, tr("Ouvrir"), dir), images;
             const QStringList formats = imageio::readableSuffixes();
             for (const QString& f : files)
-                if (const QString ext = QFileInfo(f).suffix().toLower(); ext == QLatin1String(kNativeSuffix) || psdfiles::isSuffix(ext) || orafile::isSuffix(ext) || krafile::isSuffix(ext) || ext == QLatin1String("xcf") || ext == QLatin1String("xcfgz") || ext == QLatin1String("pdn") || f.toLower().endsWith(QLatin1String(".xcf.gz")) || formats.contains(ext)) images << f;
+                if (const QString ext = QFileInfo(f).suffix().toLower(); ext == QLatin1String(kNativeSuffix) || psdfiles::isSuffix(ext) || orafile::isSuffix(ext) || krafile::isSuffix(ext) || affinityfile::isSuffix(ext) || ext == QLatin1String("xcf") || ext == QLatin1String("xcfgz") || ext == QLatin1String("pdn") || f.toLower().endsWith(QLatin1String(".xcf.gz")) || formats.contains(ext)) images << f;
             for (const QString& f : images.isEmpty() ? files : images) add(f);
         }
     });
@@ -17386,9 +17424,8 @@ std::vector<MainWindow::CommandInfo> MainWindow::commandList()
 
 CanvasWidget* MainWindow::addDocument(img::Document doc, const QString& path, const QString& name)
 {
-    auto* session = new Session(std::move(doc), path.isEmpty() ? tr("Nouveau") : tr("Ouvrir"));
+    auto* session = path.isEmpty() ? new Session(std::move(doc), tr("Nouveau")) : openedSession(std::move(doc), path);
     if (path.isEmpty()) session->setUntitledName(name);
-    else session->markSaved(path);
     CanvasWidget* canvas = addCanvas(session);
     tabs_->setCurrentIndex(area_->indexOf(canvas));
     updateActions();

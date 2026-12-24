@@ -402,6 +402,7 @@ add_library(imagine_ui STATIC
     src/ui/psdfiles.h src/ui/psdfiles.cpp
     src/ui/orafile.h src/ui/orafile.cpp
     src/ui/krafile.h src/ui/krafile.cpp
+    src/ui/affinityfile.h src/ui/affinityfile.cpp
     src/ui/layercompspanel.h src/ui/layercompspanel.cpp
     src/ui/actionrecorder.h src/ui/actionrecorder.cpp
     src/ui/actionspanel.h src/ui/actionspanel.cpp

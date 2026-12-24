@@ -4,6 +4,7 @@
 #include "core/geometry.h"
 #include "exportdialog.h"
 #include "imageio.h"
+#include "affinityfile.h"
 #include "psdfiles.h"
 #include "rawopen.h"
 
@@ -137,7 +138,7 @@ int jpegQuality(int q)
 QStringList processorFolderFiles(const QString& dir, bool subfolders)
 {
     QStringList patterns{QStringLiteral("*.imagine")};
-    patterns << psdfiles::patterns();
+    patterns << psdfiles::patterns() << affinityfile::patterns();
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
     QStringList out;
     QDirIterator it(dir, patterns, QDir::Files, subfolders ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags);

@@ -2149,8 +2149,13 @@ void applyCoverage16(QImage& im, img::TextContent::AntiAlias mode)
 }
 
 // Rendu de t sur une image qui couvre ses pixels dans le document ; origin : son coin ; deep : 16 bits par couche
-QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color = nullptr, bool deep = false)
+QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color = nullptr, bool deep = false, qint64 most = 400'000'000, bool* over = nullptr)
 {
+    const auto large = [&](const QRect& area) {
+        const bool much = static_cast<qint64>(area.width()) * area.height() > most;
+        if (over) *over = much;
+        return much;
+    };
     const auto info = layoutText(t);
     if ((info->text.isEmpty() && t.lists.empty()) || vanished(*info)) return {};
     const QImage::Format format = deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA8888_Premultiplied;
@@ -2160,7 +2165,7 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
         // Texte déformé ou sur un tracé : les contours des caractères, remplis
         const Outlines outlines = outlinesOf(*info, w);
         const QRect area = m.mapRect(outlines.extent.adjusted(-2, -2, 2, 2)).toAlignedRect();
-        if (outlines.extent.isEmpty() || area.isEmpty() || static_cast<qint64>(area.width()) * area.height() > 400'000'000LL) return {};
+        if (outlines.extent.isEmpty() || area.isEmpty() || large(area)) return {};
         QImage im(area.size(), format);
         im.fill(Qt::transparent);
         QPainter p(&im);
@@ -2176,7 +2181,7 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
     const double size = largestSize(*info);
     const QRectF ink = info->bounds.adjusted(-size * 0.5, -size * 0.25, size * 0.5, size * 0.25);
     const QRect area = m.mapRect(ink).toAlignedRect();
-    if (area.isEmpty() || static_cast<qint64>(area.width()) * area.height() > 400'000'000LL) return {};
+    if (area.isEmpty() || large(area)) return {};
     QImage im(area.size(), format);
     im.setDotsPerMeterX(2835);
     im.setDotsPerMeterY(2835);
@@ -2287,9 +2292,9 @@ void writeText(img::Layer& layer, const img::DocumentColor& c, const QImage& im,
 
 } // namespace
 
-void renderTextLayer(img::Layer& layer)
+bool renderTextLayer(img::Layer& layer, qint64 most)
 {
-    if (!layer.text) return;
+    if (!layer.text) return true;
     const std::shared_ptr<const img::DocumentColor> c = layer.pixels.color();
     layer.pixels = img::TileBuffer();
     layer.pixels.setColor(c);
@@ -2306,11 +2311,16 @@ void renderTextLayer(img::Layer& layer)
         swap(keyed->firstStyle());
         for (img::CharRun& r : keyed->runs) swap(r.style);
     }
-    const QImage im = renderText(keyed ? *keyed : *layer.text, o, nullptr, c != nullptr);
-    if (im.isNull()) return;
-    if (c) return writeText(layer, *c, im, o, real, shown);
+    bool over = false;
+    const QImage im = renderText(keyed ? *keyed : *layer.text, o, nullptr, c != nullptr, most, &over);
+    if (im.isNull()) return !over;
+    if (c) {
+        writeText(layer, *c, im, o, real, shown);
+        return true;
+    }
     layer.pixels.writeRect({o.x(), o.y(), im.width(), im.height()}, im.constBits(), im.bytesPerLine());
     layer.pixels.pruneEmpty();
+    return true;
 }
 
 img::Mask textMask(const img::TextContent& t, int width, int height)

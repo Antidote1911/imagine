@@ -185,7 +185,7 @@ QStringList imagesIn(const QString& dir)
     static const QSet<QString> known = [] {
         const QStringList read = imageio::readableSuffixes();
         QSet<QString> s(read.begin(), read.end());
-        for (const char* more : {"imagine", "psd", "psb", "psdt", "ora", "kra", "krz", "xcf", "xcfgz", "pdn", "jpe", "jfif", "svg", "svgz"}) s.insert(QLatin1String(more));
+        for (const char* more : {"imagine", "psd", "psb", "psdt", "ora", "kra", "krz", "xcf", "xcfgz", "pdn", "af", "afphoto", "afdesign", "afpub", "jpe", "jfif", "svg", "svgz"}) s.insert(QLatin1String(more));
         for (const char* less : {"cr3", "orf", "raf", "rw2", "srf", "sr2"}) s.remove(QLatin1String(less));
         return s;
     }();

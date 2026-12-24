@@ -128,8 +128,8 @@ std::vector<QRectF> textRangeRects(const TextLayoutInfo& info, int from, int to)
 std::vector<QPolygonF> textRangeShapes(const TextLayoutInfo& info, int from, int to, const std::optional<img::Warp>& warp = {});
 // Dessin du texte (espace du texte) avec painter, dans sa couleur ou dans color
 void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInfo& info, const QColor* color = nullptr);
-// Les pixels du calque d'après son texte
-void renderTextLayer(img::Layer& layer);
+// Les pixels du calque d'après son texte ; faux, et rien de dessiné, s'il lui en faut plus de most
+bool renderTextLayer(img::Layer& layer, qint64 most = 400'000'000);
 // Contours des caractères visibles dans l'espace du texte (sans la déformation), soulignés et barrés compris, chacun
 // dans la couleur de son style (PDF)
 struct TextGlyph {

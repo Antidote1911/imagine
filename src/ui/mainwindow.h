@@ -481,7 +481,7 @@ private:
     QColor wellColor(const QColor& c) const; // une couleur d'outil comme la montre la pastille de la barre d'outils
     // format : celui d'Ouvrir sous, sinon d'après le fichier ; asStored : sans redresser l'image (imageio::read), ce que
     // la préférence demande pour Ouvrir, Version précédente et Charger des fichiers dans une pile seulement (PhotoCraft)
-    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr, bool asStored = false);
+    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr, bool asStored = false, bool preview = false);
     bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();

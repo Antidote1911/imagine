@@ -2,6 +2,7 @@
 // qu'objet dynamique : les commandes de la fenêtre principale (le modèle est dans core/smartobject.h)
 #include "mainwindow.h"
 #include "layerspanel.h"
+#include "affinityfile.h"
 
 #include "canvaswidget.h"
 #include "documentarea.h"
@@ -56,7 +57,7 @@ constexpr const char* kNative = "imagine";
 QString openFilters()
 {
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNative)};
-    patterns << psdfiles::patterns();
+    patterns << psdfiles::patterns() << affinityfile::patterns();
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
     if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
     return QCoreApplication::translate("MainWindow", "Images (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' ')));

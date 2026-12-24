@@ -8,13 +8,15 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 
 namespace documentio {
 
-// Les formats à calques (Imagine, PSD et PSB, OpenRaster, Krita, GIMP, Paint.NET), par le format choisi, sinon par le nom ou
-// le contenu ; vide : le fichier n'en est pas un, doc ne change pas
-std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes);
+// Les formats à calques (Imagine, PSD et PSB, OpenRaster, Krita, GIMP, Paint.NET, Affinity), par le format choisi, sinon par le nom ou
+// le contenu ; vide : le fichier n'en est pas un, doc ne change pas. wait : appelé
+// tant que dure une lecture faite dans un autre fil (Affinity) ; faux l'arrête, avec une erreur vide
+std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, const std::function<bool()>& wait = {});
 
 // Un PDF, ou un fichier Illustrator (.ai) enregistré avec son PDF : ses octets ; vide : le fichier n'en est pas un
 std::optional<bool> pdfBytes(const QString& path, const QString& format, QByteArray& bytes, QString& error);

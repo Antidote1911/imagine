@@ -320,7 +320,7 @@ QString fileType(const QString& path)
 {
     // N'inscrire que des extensions de formats pris en charge, jamais un suffixe arbitraire.
     static const auto types = imageio::readableSuffixes() + imageio::writableSuffixes() +
-        QStringList{"imagine", "psd", "psb", "pdf", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"};
+        QStringList{"imagine", "psd", "psb", "pdf", "af", "afphoto", "afdesign", "afpub", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"};
     const auto type = QFileInfo(path).suffix().toLower();
     return types.contains(type) ? type : QStringLiteral("other");
 }

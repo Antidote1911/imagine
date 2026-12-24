@@ -1,5 +1,6 @@
 #include "documentio.h"
 
+#include "affinityfile.h"
 #include "core/fileformat.h"
 #include "core/pdfimport.h"
 #include "core/pdn.h"
@@ -22,29 +23,34 @@ namespace documentio {
 
 static const char* const kNativeSuffix = "imagine";
 
-std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes)
+std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, const std::function<bool()>& wait)
 {
     if (format == QLatin1String(kNativeSuffix) || (format.isEmpty() && QFileInfo(path).suffix().toLower() == QLatin1String(kNativeSuffix)))
         return Session::readNative(path, doc, error);
     if (psdfiles::isSuffix(format) || (format.isEmpty() && psdfiles::matches(path))) return psdfiles::read(path, doc, error, &notes);
-    enum class Kind { None, Ora, Kra, Xcf, Pdn };
+    enum class Kind { None, Ora, Kra, Xcf, Pdn, Affinity };
     const Kind kind = [&] { // par l'extension choisie ou le contenu
         if (orafile::isSuffix(format)) return Kind::Ora;
         if (krafile::isSuffix(format)) return Kind::Kra;
         if (format == QLatin1String("xcf")) return Kind::Xcf;
         if (format == QLatin1String("pdn")) return Kind::Pdn;
+        if (affinityfile::isSuffix(format)) return Kind::Affinity;
         QFile f(path);
         if (!format.isEmpty() || !f.open(QIODevice::ReadOnly)) return Kind::None;
         const QByteArray head = f.peek(512);
+        if (affinityfile::matches(head)) return Kind::Affinity;
         if (orafile::matches(head)) return Kind::Ora;
         if (krafile::matches(head)) return Kind::Kra;
         const std::vector<uint8_t> bytes(head.begin(), head.begin() + std::min<qsizetype>(head.size(), 16));
         if (img::isXcf(bytes) || img::isGzippedXcf(QFileInfo(path).fileName().toStdString(), bytes)) return Kind::Xcf;
-        return img::isPdn(bytes) ? Kind::Pdn : Kind::None;
+        if (img::isPdn(bytes)) return Kind::Pdn;
+        // Abîmé ou d'un autre logiciel : le lecteur Affinity dit pourquoi, sauf pour une image mal nommée
+        return affinityfile::isSuffix(QFileInfo(path).suffix().toLower()) && QImageReader::imageFormat(path).isEmpty() ? Kind::Affinity : Kind::None;
     }();
     if (kind == Kind::None) return std::nullopt;
     if (kind == Kind::Ora) return orafile::read(path, doc, error, &notes);
     if (kind == Kind::Kra) return krafile::read(path, doc, error, &notes);
+    if (kind == Kind::Affinity) return affinityfile::read(path, doc, error, &notes, wait);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         error = file.errorString();

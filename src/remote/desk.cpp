@@ -1,6 +1,7 @@
 #include "desk.h"
 
 #include "actionspanel.h"
+#include "affinityfile.h"
 #include "args.h"
 #include "canvaswidget.h"
 #include "commandhints.h"
@@ -458,7 +459,9 @@ Value Desk::exportDataSets(const Value& params)
         img::LoadedImage got;
         const auto refused = attempt([&] {
             QStringList notes;
-            got.doc = std::make_shared<const img::Document>(cli::open(files_.readable(QString::fromStdString(path)), notes));
+            img::Document doc = cli::open(files_.readable(QString::fromStdString(path)), notes);
+            if (doc.previewOnly) throw Refusal{kInvalid, affinityfile::previewRefusal()};
+            got.doc = std::make_shared<const img::Document>(std::move(doc));
         });
         if (refused) got.error = utf8(refused->message);
         return got;
