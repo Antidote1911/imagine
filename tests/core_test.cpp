@@ -14039,6 +14039,19 @@ static void testEffectMapsUpdate()
 
 // Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour
 // l'aperçu, et la membrane même quand ses passes s'arrêtent avant la dernière
+static bool samePlanePixels(const img::Plane& a, const img::Plane& b, const img::DocumentColor* c, img::Rect r)
+{
+    const auto stride = static_cast<std::ptrdiff_t>(r.w) * 4;
+    std::vector<uint8_t> pa(static_cast<size_t>(stride) * static_cast<size_t>(r.h)), pb(pa.size());
+    a.pixels.readRect(r.translated(-a.x, -a.y), pa.data(), stride);
+    b.pixels.readRect(r.translated(-b.x, -b.y), pb.data(), stride);
+    if (pa != pb || !c) return pa == pb;
+    std::vector<float> na(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(c->format.channels())), nb(na.size());
+    img::readNative(a.pixels, *c, r.translated(-a.x, -a.y), na.data());
+    img::readNative(b.pixels, *c, r.translated(-b.x, -b.y), nb.data());
+    return na == nb;
+}
+
 static void testSharedHealing()
 {
     const int w = 700, h = 600;
@@ -14157,6 +14170,16 @@ static void testSharedHealing()
                         b = run(alone);
                     }
                     CHECK(a == b && !a.empty());
+                    // La source figée se lit d'un bloc, la même vue par une fonction pixel par pixel ; décalée ou non
+                    const PixelSource fixed = PixelSource::of(before).shifted(37, -21);
+                    const PixelSource single([&](int x, int y) { return source(x, y); },
+                                             [&](const DocumentColor& c, int x, int y, float* v) { source.read(c, x, y, v); });
+                    CHECK(fixed.image(color.get()) && !single.image(color.get()));
+                    for (const PixelSource& other : {fixed, single}) {
+                        Plane same = before;
+                        const Rect r = healStroke(same, before, cover, other, keep ? BlendMode::Multiply : BlendMode::Normal, replace, keep, {0, 0, 800, 640}, cells);
+                        CHECK(r == a && samePlanePixels(same, shared, color.get(), {0, 0, 800, 640}));
+                    }
                     std::vector<uint8_t> pa(px.size()), pb(px.size());
                     shared.pixels.readRect({0, 0, 800, 640}, pa.data(), 800 * 4);
                     alone.pixels.readRect({0, 0, 800, 640}, pb.data(), 800 * 4);
@@ -14167,6 +14190,13 @@ static void testSharedHealing()
                     readNative(alone.pixels, *color, {0, 0, 800, 640}, nb.data());
                     CHECK(na == nb);
                 }
+        // Lue d'un bloc seulement si cela donne ce que donne chaque pixel : ni dans un autre format, ni avec un fond hors des tuiles
+        DocumentColor other = doc.color;
+        other.format.sample = depth == SampleType::F32 ? SampleType::U16 : SampleType::F32;
+        CHECK(!source.image(&other) && source.image(color.get()).has_value());
+        Plane filled = moved;
+        filled.pixels.setFillValue({9, 8, 7, 255});
+        CHECK(!PixelSource::of(filled).image(color.get()));
     }
 }
 

@@ -9,6 +9,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -37,6 +38,10 @@ public:
     explicit operator bool() const { return static_cast<bool>(rgba_); }
     Rgba8 operator()(int x, int y) const { return rgba_(x, y); }
     void read(const DocumentColor& c, int x, int y, float* px) const;
+    // La même, décalée : le pixel (x, y) est celui de (x - dx, y - dy)
+    PixelSource shifted(int dx, int dy) const;
+    // L'image même, à sa place, si la lire d'un bloc donne ce que donne chaque pixel ; c : le document peint (nullptr : RVB 8 bits)
+    std::optional<Plane> image(const DocumentColor* c) const;
     // Plusieurs fils peuvent la lire ensemble : vrai d'une image figée ou d'un motif, à dire pour une autre fonction
     bool concurrent() const { return concurrent_; }
     PixelSource& setConcurrent(bool on)
@@ -49,6 +54,8 @@ private:
     Rgba rgba_;
     Exact exact_;
     bool concurrent_ = false;
+    std::shared_ptr<const Plane> image_; // d'une image figée
+    int dx_ = 0, dy_ = 0;
     uint64_t id_ = newId(); // pour ce que chaque fil retient d'elle
     static uint64_t newId();
 };

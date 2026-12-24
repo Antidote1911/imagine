@@ -156,7 +156,12 @@ PixelSource PixelSource::of(Plane plane)
     const auto image = std::make_shared<const Plane>(std::move(plane));
     Rgba rgba = [image](int x, int y) { return image->pixelAt(x, y); };
     const std::shared_ptr<const DocumentColor> own = image->pixels.color();
-    if (!own) return std::move(PixelSource(std::move(rgba)).setConcurrent(true));
+    const auto made = [&](PixelSource s) {
+        s.concurrent_ = true;
+        s.image_ = image;
+        return s;
+    };
+    if (!own) return made(PixelSource(std::move(rgba)));
     // Les pixels demandés se suivent : la dernière tuile lue et la dernière comparaison des formats sont gardées
     struct Last {
         uint64_t source = 0; // la source lue par ce fil ; 0 : aucune
@@ -189,7 +194,29 @@ PixelSource PixelSource::of(Plane plane)
         if (last->same) std::copy_n(v, n, px);
         else if (v[n - 1] > 0.f) convertPixel(*own, v, c, px);
     };
-    return std::move(PixelSource(std::move(rgba), std::move(exact)).setConcurrent(true));
+    return made(PixelSource(std::move(rgba), std::move(exact)));
+}
+
+PixelSource PixelSource::shifted(int dx, int dy) const
+{
+    PixelSource out([read = *this, dx, dy](int x, int y) { return read(x - dx, y - dy); },
+                    [read = *this, dx, dy](const DocumentColor& c, int x, int y, float* px) { read.read(c, x - dx, y - dy, px); });
+    out.concurrent_ = concurrent_;
+    out.image_ = image_;
+    out.dx_ = dx_ + dx;
+    out.dy_ = dy_ + dy;
+    return out;
+}
+
+std::optional<Plane> PixelSource::image(const DocumentColor* c) const
+{
+    if (!image_ || image_->pixels.fillValue() != Rgba8{}) return std::nullopt;
+    const std::shared_ptr<const DocumentColor> own = image_->pixels.color();
+    if (c ? !own || !(own->format == c->format) : own != nullptr) return std::nullopt;
+    Plane out = *image_;
+    out.x += dx_;
+    out.y += dy_;
+    return out;
 }
 
 uint64_t PixelSource::newId()

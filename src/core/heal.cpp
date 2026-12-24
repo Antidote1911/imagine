@@ -6,6 +6,7 @@
 #include "parallel.h"
 #include "perspective.h"
 #include "selectioncoverage.h"
+#include "unwritten.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <thread>
 
 namespace img {
@@ -447,16 +449,22 @@ void solveMembrane(int w, int h, const std::vector<uint8_t>& unknown, std::vecto
     solveChannels(w, h, 1, unknown, [&](size_t i, int) { return v[i]; }, [&](size_t i, int, float value) { v[i] = value; });
 }
 
-std::vector<float> seamlessClone(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask)
+// Le raccord, sur place : seuls les pixels de mask changent dans dst
+static void cloneInto(int w, int h, int ch, std::span<const float> src, std::span<float> dst, const std::vector<uint8_t>& mask)
 {
     const auto n = static_cast<size_t>(ch);
-    std::vector<float> out(static_cast<size_t>(w) * h * n);
     solveChannels(
         w, h, ch, mask, [&](size_t i, int c) { return dst[i * n + static_cast<size_t>(c)] - src[i * n + static_cast<size_t>(c)]; },
         [&](size_t i, int c, float v) {
             const size_t k = i * n + static_cast<size_t>(c);
-            out[k] = mask[i] ? src[k] + v : dst[k];
+            if (mask[i]) dst[k] = src[k] + v;
         });
+}
+
+std::vector<float> seamlessClone(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask)
+{
+    std::vector<float> out = dst;
+    cloneInto(w, h, ch, src, out, mask);
     return out;
 }
 
@@ -514,6 +522,7 @@ public:
     void read(const PixelSource& sample, const Plane& layer, Rect r, float* o) const
     {
         if (!sample) return read(layer, r, o);
+        if (const std::optional<Plane> image = sample.image(color_.get())) return read(*image, r, o);
         const size_t cells = sample.concurrent() ? static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)) : 0;
         parallelRows(r.h, cells, [&](int y) {
             float* to = o + static_cast<size_t>(y) * static_cast<size_t>(r.w) * channels();
@@ -570,7 +579,7 @@ Rect writePixels(Plane& layer, const DocumentColor& c, Rect g, std::vector<float
 }
 
 // Pose healed (couches du document, alpha droit) sur before selon la couverture, en mode Normal, dans layer ; rend la zone modifiée
-Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<float>& healed, const std::vector<float>& cov, bool keepAlpha,
+Rect applyCoverage(Plane& layer, const Plane& before, Rect g, std::span<const float> healed, std::span<const float> cov, bool keepAlpha,
                    BlendMode mode)
 {
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
@@ -633,8 +642,7 @@ Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<
     });
 }
 
-std::vector<float> blendPatch(int w, int h, size_t ch, const std::vector<float>& src, std::vector<float> dst,
-                              const std::vector<uint8_t>& mask, int previewCells);
+void blendPatch(int w, int h, size_t ch, std::span<const float> src, std::span<float> dst, const std::vector<uint8_t>& mask, int previewCells);
 
 } // namespace
 
@@ -649,20 +657,21 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
     const size_t n = static_cast<size_t>(w) * h;
     const Canvas px(layer);
     const size_t ch = px.channels();
-    std::vector<float> src(n * ch), dst(n * ch), cov(n);
+    Unzeroed<float> src(n * ch), dst(n * ch), cov(n);
     std::vector<uint8_t> mask(n, 0);
     px.read(before, g, dst.data());
-    parallelRows(h, source.concurrent() ? n : 0, [&](int y) {
+    px.read(source, before, g, src.data());
+    parallelRows(h, n, [&](int y) {
         thread_local std::vector<uint8_t> row;
         readAlpha(coverage, g.x, g.y + y, w, row);
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            px.read(source, g.x + x, g.y + y, &src[i * ch]);
             cov[i] = row[static_cast<size_t>(x) * 4 + 3] / 255.0f;
             mask[i] = cov[i] > 0 && src[(i + 1) * ch - 1] > 0;
         }
     });
-    std::vector<float> healed = replace ? std::move(src) : blendPatch(w, h, ch, src, std::move(dst), mask, previewCells);
+    if (!replace) blendPatch(w, h, ch, src, dst, mask, previewCells);
+    Unzeroed<float>& healed = replace ? src : dst;
     parallelRows(h, n, [&](int y) {
         for (size_t i = static_cast<size_t>(y) * w; i < static_cast<size_t>(y + 1) * w; ++i)
             if (!mask[i]) std::fill_n(&healed[i * ch], ch, 0.0f); // pas de source : rien à poser
@@ -998,8 +1007,7 @@ namespace {
 
 // Seule la correction d'éclairage est calculée sur une grille réduite. La texture
 // de la source et la couverture de la sélection restent à la résolution de l'image.
-std::vector<float> coarsePatch(int w, int h, size_t ch, const std::vector<float>& src, std::vector<float> dst,
-                               const std::vector<uint8_t>& mask, int step)
+void coarsePatch(int w, int h, size_t ch, std::span<const float> src, std::span<float> dst, const std::vector<uint8_t>& mask, int step)
 {
     const int cw = (w + step - 1) / step, rh = (h + step - 1) / step;
     const size_t cells = size_t(cw) * rh;
@@ -1047,16 +1055,15 @@ std::vector<float> coarsePatch(int w, int h, size_t ch, const std::vector<float>
             }
         }
     });
-    return dst;
 }
 
-std::vector<float> blendPatch(int w, int h, size_t ch, const std::vector<float>& src, std::vector<float> dst,
-                              const std::vector<uint8_t>& mask, int previewCells)
+// Raccorde src à dst dans mask, sur place ; previewCells : à peu près, sur une grille d'autant de cases au plus
+void blendPatch(int w, int h, size_t ch, std::span<const float> src, std::span<float> dst, const std::vector<uint8_t>& mask, int previewCells)
 {
     const size_t n = mask.size();
     const int step = previewCells > 0 ? std::clamp(int(std::ceil(std::sqrt(double(n) / previewCells))), 1, 64) : 1;
-    return step == 1 ? seamlessClone(w, h, int(ch), src, dst, mask)
-                     : coarsePatch(w, h, ch, src, std::move(dst), mask, step);
+    if (step == 1) cloneInto(w, h, int(ch), src, dst, mask);
+    else coarsePatch(w, h, ch, src, dst, mask, step);
 }
 
 } // namespace
@@ -1076,7 +1083,7 @@ Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, in
     const size_t n = static_cast<size_t>(w) * h;
     const Canvas px(layer);
     const size_t ch = px.channels();
-    std::vector<float> src(n * ch), dst(n * ch), cov(n);
+    Unzeroed<float> src(n * ch), dst(n * ch), cov(n);
     std::vector<uint8_t> mask(n);
     const Plane before = layer;
     px.read(before, g, dst.data());
@@ -1089,8 +1096,8 @@ Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, in
             cov[i] = mx >= 0 && my >= 0 && mx < selection.width() && my < selection.height() ? selection.at(mx, my) / 255.0f : 0.0f;
             mask[i] = cov[i] > 0;
         }
-    const auto healed = blendPatch(w, h, ch, src, std::move(dst), mask, previewCells);
-    return applyCoverage(layer, before, g, healed, cov, keepAlpha, BlendMode::Normal);
+    blendPatch(w, h, ch, src, dst, mask, previewCells);
+    return applyCoverage(layer, before, g, dst, cov, keepAlpha, BlendMode::Normal);
 }
 
 Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const PixelSource& source, bool keepAlpha)

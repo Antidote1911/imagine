@@ -99,9 +99,7 @@ PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor
     const QPointF src = *slot.source;
     if (slot.identity()) {
         const int dx = static_cast<int>(std::lround(anchor.x() - src.x())), dy = static_cast<int>(std::lround(anchor.y() - src.y()));
-        return std::move(PixelReader([read, dx, dy](int x, int y) { return read(x - dx, y - dy); },
-                                     [read, dx, dy](const img::DocumentColor& c, int x, int y, float* px) { read.read(c, x - dx, y - dy, px); })
-                             .setConcurrent(read.concurrent()));
+        return read.shifted(dx, dy);
     }
     const std::array<double, 4> m = slot.matrix();
     const auto exact = [read, m, src, anchor](const img::DocumentColor& c, int x, int y, float* px) {

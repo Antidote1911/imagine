@@ -4,6 +4,7 @@
 #include "base64.h"
 #include "cutout.h"
 #include "parallel.h"
+#include "unwritten.h"
 
 #include <algorithm>
 #include <atomic>
@@ -177,15 +178,7 @@ enum F {
 using Px = std::array<float, 3>;
 constexpr float kPi = 3.14159265358979f;
 
-// Un grand plan dont chaque case est écrite avant d'être lue : sa mémoire n'est pas mise à zéro d'abord, sur un seul cœur
-template <class T> struct Unwritten : std::allocator<T> {
-    template <class U> struct rebind {
-        using other = Unwritten<U>;
-    };
-    template <class U> void construct(U* p) { ::new (static_cast<void*>(p)) U; }
-    template <class U, class... A> void construct(U* p, A&&... a) { ::new (static_cast<void*>(p)) U(std::forward<A>(a)...); }
-};
-template <class T> using Unzeroed = std::vector<T, Unwritten<T>>;
+// Grands plans, écrits en entier avant d'être lus
 using Plane = Unzeroed<float>;
 using Pixels = Unzeroed<Px>;
 
