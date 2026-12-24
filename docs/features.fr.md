@@ -673,6 +673,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Vous pouvez toujours déplacer les pixels et réorganiser les calques à la main dans le panneau.
 - **Calque › Verrouiller les calques** agit sur toute la sélection. Une case laissée dans l’état mixte conserve
   le réglage de chaque calque.
+- **Tout verrouiller** empêche d’ajouter ou de modifier les effets du calque. Copier, coller, effacer ou masquer son style
+  reste possible.
 
 ## Sélections
 
@@ -1525,6 +1527,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec un outil Texte, cliquez sur un tracé pour écrire le long de la courbe, ou dans une forme fermée pour la remplir de
   texte. Avec Sélection de tracé ou Sélection directe, déplacez les repères de début et de fin, ou menez le texte de l’autre
   côté du tracé. **Libérer le texte du tracé**, au menu contextuel, le remet à plat.
+- Cliquez sur le repère de début ou de fin, ou sur le texte, puis utilisez les flèches : ils avancent d’une unité le long du
+  tracé, de dix avec `Maj`.
+- La commande `type.setPathPlacement` d’`imagine-cli` place le texte actif sur son tracé : `start`, `end`, `flip`
+  et `lowerHalf`. Avec `lowerHalf`, sur un tracé fermé, les lignes après la première suivent la moitié opposée, à
+  l’endroit. Un PSD ne garde pas ce réglage : Imagine le signale à l’enregistrement.
 - Panneau Paragraphe, réglé paragraphe par paragraphe, avec le sens du texte (automatique, de gauche à droite ou de droite à
   gauche) : les sept alignements (justifications comprises), retraits, espace avant et après
 - Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le

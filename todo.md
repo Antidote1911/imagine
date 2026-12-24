@@ -1223,7 +1223,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] PDF (règles de PhotoCraft 0.24.6) : toujours écrit en RVB 8 bits, sans tons directs, CMJN, niveaux de gris ni profil
       ICC ; les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
       commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF non lus (PhotoCraft a son propre interpréteur PostScript) ;
-      un JPEG de qualité 12 garde la chrominance réduite (l'écrivain JPEG de Qt ne sait pas l'éviter). Ajouts : résolution et
+      la qualité JPEG 12 garde la chrominance entière, série 235. Ajouts : résolution et
       pages à lire dans Préférences › Gestion des fichiers (réglables seulement par script dans PhotoCraft) ; « Inclure le
       nom du plan de travail » de Photoshop reste dans « Plans de travail en PDF ». Corrigé par rapport à PhotoCraft : le
       texte sélectionnable a la hauteur de sa ligne (les lignes se mélangeaient à la copie)
@@ -6583,8 +6583,11 @@ la 0.37.0.
       Imagine, l’objet dynamique conserve le rendu sans la source RAW.
 - [x] Texte sur un tracé, césure, écritures de droite à gauche et options du Moyen-Orient, série 176. PhotoCraft ne coupe
       jamais les mots (#6710) : la césure n’est qu’un attribut gardé dans le PSD.
-- [ ] Texte sur un tracé : moitié basse du tracé (#19136), repères déplacés aux flèches, export PDF en pixels, copie SVG à
-      plat, Déformer le texte sans effet. Aucun PSD enregistré par Photoshop n’a été relu.
+- [x] Texte sur un tracé, série 235 : lignes suivantes sur la moitié opposée d'un tracé fermé (#19136), par la commande
+      `type.setPathPlacement` seulement, comme dans PhotoCraft ; repères déplacés aux flèches. Export PDF en pixels, copie SVG à
+      plat et Déformer le texte sans effet : PhotoCraft fait de même. Essais `testTextPaths`, `textOnPath`, `textOnPathLayout`,
+      `cliTextPathPlacement`.
+- [ ] Texte sur un tracé : aucun PSD enregistré par Photoshop n’a été relu ; la touche Tab ne passe pas d’un repère à l’autre.
 - [x] Polices variables. Axes gardés par plage, dans les styles de caractères et dans le fichier Imagine.
       Curseurs dans Caractère et Propriétés, à partir de Qt 6.9. Vérifications en série 169.
 - [ ] Polices variables. Les axes ne sont pas écrits dans les PSD (PhotoCraft non plus). Les paquets
@@ -6802,7 +6805,9 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [x] Calque de dégradé de bruit d’un PSD : pixels rendus par Photoshop, tant que le remplissage ne change pas (série 204). Sans ces
       pixels, ou pour une forme : du noir au blanc, avec un message. Le bloc du fichier est gardé.
 - [x] Raccourcis clavier. Menus de 19 panneaux, série 174.
-- [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
+- [x] Tout verrouiller, règles de PhotoCraft, série 235 : seuls les dix effets sont refusés, par le verrou du calque lui-même ;
+      un texte verrouillé cliqué devient actif, avec une alerte ; un texte neuf est validé avant d'être verrouillé. Essai
+      `lockAllStylesAndTyping`.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
 - [x] Changements de PhotoCraft de `e6f1498314` à `f304dd26bf`, séries 183 et 184.

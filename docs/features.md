@@ -612,6 +612,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   move pixels and rearrange layers manually in the panel.
 - **Layer › Lock Layers** applies to the whole selection. Leaving a checkbox in its mixed state preserves
   the setting for each layer.
+- **Lock All** prevents adding or changing the layer's effects. You can still copy, paste, clear or hide its style.
 
 ## Selections
 
@@ -1393,6 +1394,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With a Type tool, click a path to write along the curve, or click inside a closed shape to fill it with text. With Path
   Selection or Direct Selection, drag the start and end marks, or drag the text to the other side of the path.
   **Release Type from Path** in the context menu makes it straight again.
+- Click the start mark, the end mark or the text, then use the arrow keys to move it one unit along the path, or ten with
+  Shift.
+- The `type.setPathPlacement` command of `imagine-cli` sets where the active text sits on its path: `start`, `end`, `flip`
+  and `lowerHalf`. With `lowerHalf`, on a closed path, the lines after the first follow the opposite half, upright. A PSD
+  does not keep this setting; Imagine warns when saving.
 - Paragraph panel, set paragraph by paragraph, with the text direction (automatic, left to right or right to left): the seven alignments (justify included), indents, space before and after
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
