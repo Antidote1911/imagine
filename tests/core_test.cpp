@@ -14209,6 +14209,50 @@ static void testEffectMapsUpdate()
     std::fill(values.begin(), values.end(), 0.5f);
     CHECK(updateEffectMaps(stroke, area, {100, 80, 800, 420}, {spot}, {values}));
     CHECK(!updateEffectMaps(maps, area, {100, 100, 800, 400}, {area}, {std::vector<float>(shape.size(), 0.5f)}));
+
+    // Un grand calque dont le coin se déplace : le Contour large, qui compte ses positions depuis ce coin, se refait par morceaux
+    const Rect wide{0, 0, 4000, 1400};
+    for (const StrokePosition position : {StrokePosition::Outside, StrokePosition::Center}) {
+        Document d(wide.w, wide.h);
+        d.addLayer("objet");
+        d.activeLayer()->pixels.fillRect({250, 150, 3600, 1100}, {90, 120, 200, 255});
+        LayerStyle large;
+        large.items.push_back(defaultEffect(FxKind::Stroke));
+        large.items[0].size = 44;
+        large.items[0].position = position;
+        d.activeLayer()->style = std::make_shared<const LayerStyle>(large);
+        const auto same = [&] {
+            std::vector<uint8_t> kept(static_cast<size_t>(wide.w) * wide.h * 4), whole(kept.size());
+            d.composite(wide, kept.data(), wide.w * 4);
+            Document o = d;
+            o.layer(0).uid = ++unseen;
+            o.composite(wide, whole.data(), wide.w * 4);
+            return kept == whole;
+        };
+        const auto dab = [&](float x, float y, float size) {
+            BrushSettings b;
+            b.size = size;
+            b.hardness = 0.7f;
+            BrushStroke s(*d.activeLayer(), b, Rgba8{250, 60, 30, 255}, false, d.bounds());
+            s.begin(x, y, 1);
+            s.finish();
+        };
+        CHECK(same());
+        for (int k = 0; k < 9; ++k) dab(500.f + 370.f * static_cast<float>(k), k % 2 ? 150.f : 1251.3f, 60.f + 7.3f * static_cast<float>(k));
+        CHECK(same());
+        for (int k = 0; k < 3; ++k) {
+            dab(250.f - 22.f * static_cast<float>(k), 200.f + 290.f * static_cast<float>(k), 63);
+            CHECK(same());
+        }
+    }
+    std::vector<float> bar(static_cast<size_t>(wide.w) * wide.h);
+    for (int y = 150; y < 1250; ++y) std::fill_n(bar.begin() + static_cast<std::ptrdiff_t>(y) * wide.w + 250, 3600, 1.f);
+    st.items[0].size = 44;
+    const Rect before{150, 50, 3800, 1300}, after{130, 50, 3820, 1300}, touched{230, 300, 20, 20};
+    std::vector<float> part(static_cast<size_t>(before.w) * before.h);
+    for (int y = 0; y < before.h; ++y) std::copy_n(bar.begin() + static_cast<std::ptrdiff_t>(y + before.y) * wide.w + before.x, before.w, part.begin() + static_cast<std::ptrdiff_t>(y) * before.w);
+    const auto far = computeEffectMaps(st, {}, part, before, {250, 150, 3600, 1100}, {});
+    CHECK(updateEffectMaps(far, after, {230, 150, 3620, 1100}, {touched}, {std::vector<float>(400, 0.5f)}));
 }
 
 // Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour

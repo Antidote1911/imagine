@@ -2108,12 +2108,17 @@ std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const E
     if ((frame.x != B.frame.x || frame.y != B.frame.y) &&
         std::any_of(B.effects.begin(), B.effects.end(), [](const Effect& e) { return e.kind == FxKind::BevelEmboss && e.texture && e.link && e.pattern.valid(); }))
         return nullptr;
+    std::vector<Effect> strokes, others;
+    for (const Effect& e : B.effects) (e.kind == FxKind::Stroke ? strokes : others).push_back(e);
+    bool restroke = false; // tous les contours se refont, pas les autres effets
     int reach = mapsReach(B.effects), rounding = 0;
     if (mapsEuclidean(B.effects)) {
         // edtNearest compte ses positions depuis le coin de la zone. Leurs carrés, exacts jusque vers 4000 pixels, sont
-        // arrondis au-delà : le même coin est alors nécessaire, et l'arrondi peut déplacer d'autant le plus proche
+        // arrondis au-delà : le même coin est alors nécessaire, et l'arrondi peut déplacer d'autant le plus proche. Les contours,
+        // eux, se refont tuile par tuile depuis le nouveau coin
         const long side = std::max({area.w, area.h, B.area.w, B.area.h});
-        if (moved && side > 3500) return nullptr;
+        restroke = moved && side > 3500;
+        if (restroke && mapsEuclidean(others)) return nullptr;
         rounding = static_cast<int>(std::min(side * side >> 21, 4096L));
         reach += rounding;
     }
@@ -2193,13 +2198,9 @@ std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const E
     M->shape = B.shape.patched(shape.v, window, part, area, true);
     surveyStrokes(*M, M->shape);
     // Le bord n'est plus franc, ou le redevient : tous les contours changent de calcul, pas les autres effets
-    const bool turned = M->binary != B.binary;
-    if (turned) {
-        std::vector<Effect> strokes;
-        std::copy_if(M->effects.begin(), M->effects.end(), std::back_inserter(strokes), [](const Effect& e) { return e.kind == FxKind::Stroke; });
-        if (!strokesByTile(*M, mapsReach(strokes) + rounding)) return nullptr;
-    }
-    const EffectFields F = window.empty() ? EffectFields{} : computeFields(M->effects, M->light, shape, turned ? nullptr : &shape, window, frame, M->colored, M->raster, M->binary);
+    restroke = restroke || M->binary != B.binary;
+    if (restroke && !strokesByTile(*M, mapsReach(strokes) + rounding)) return nullptr;
+    const EffectFields F = window.empty() ? EffectFields{} : computeFields(M->effects, M->light, shape, restroke ? nullptr : &shape, window, frame, M->colored, M->raster, M->binary);
     const auto patched = [&]<class T>(const TiledMap<T>& old, const std::vector<T>* fresh) {
         return old.valid() ? old.patched(fresh ? *fresh : std::vector<T>{}, window, fresh ? part : Rect{}, area) : TiledMap<T>{};
     };
@@ -2208,7 +2209,7 @@ std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const E
         std::vector<TiledMap<float>>& out = M->per.emplace_back();
         for (size_t j = 0; j < B.per[k].size(); ++j) out.push_back(patched(B.per[k][j], some ? &F.per[k][j].v : nullptr));
     }
-    if (turned) return M;
+    if (restroke) return M;
     M->din = patched(B.din, some ? &F.din : nullptr);
     M->dout = patched(B.dout, some ? &F.dout : nullptr);
     M->doutExact = patched(B.doutExact, some ? &F.doutExact : nullptr);
