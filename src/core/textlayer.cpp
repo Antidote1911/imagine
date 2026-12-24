@@ -618,7 +618,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     // Et pour le tracé ou la forme
     if (t.shape) {
         const TextShape& s = *t.shape;
-        o.push_back(static_cast<uint8_t>((s.area ? 1 : 0) | (s.end ? 2 : 0) | (s.flip ? 4 : 0) | (s.path.rule == FillRule::EvenOdd ? 8 : 0)));
+        o.push_back(static_cast<uint8_t>((s.area ? 1 : 0) | (s.end ? 2 : 0) | (s.flip ? 4 : 0) | (s.path.rule == FillRule::EvenOdd ? 8 : 0) | (s.lowerHalf ? 16 : 0)));
         putD(o, s.start);
         if (s.end) putD(o, *s.end);
         put32(o, static_cast<uint32_t>(s.path.subpaths.size()));
@@ -826,6 +826,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         const uint8_t bits = u8();
         s.area = bits & 1;
         s.flip = bits & 4;
+        s.lowerHalf = bits & 16;
         s.path.rule = bits & 8 ? FillRule::EvenOdd : FillRule::NonZero;
         s.start = f64();
         if (bits & 2) s.end = f64();

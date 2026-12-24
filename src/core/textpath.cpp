@@ -1,5 +1,7 @@
 #include "textpath.h"
 
+#include "translate.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -159,24 +161,42 @@ void PathFrame::setLayout(double textStart, bool vertical)
     vertical_ = vertical;
 }
 
-std::pair<double, double> PathFrame::shown() const
+void PathFrame::setLowerHalf(double first, double second, double textStart)
 {
+    if (closed_ && !vertical_ && std::isfinite(first) && std::isfinite(second) && second > first) lower_ = LowerHalf{(first + second) / 2, first - second, textStart};
+}
+
+// La place de la première ligne, reportée d'un demi-tour et lue à l'envers
+double PathFrame::lowerArc(double x) const { return start_ + length() / 2 + (span_ ? std::min(*span_, length()) : 0) - x; }
+
+std::pair<double, double> PathFrame::shown(double base) const
+{
+    if (!span_ && onLowerHalf(base)) return {lower_->textStart, lower_->textStart + length()};
     if (span_) return closed_ ? std::pair(0.0, std::min(*span_, length())) : std::pair(std::max(0.0, -start_), std::min(*span_, length() - start_));
     return closed_ ? std::pair(textStart_, textStart_ + length()) : std::pair(-start_, length() - start_); // un tour au plus
 }
 
-std::optional<std::array<double, 6>> PathFrame::place(double c) const
+std::optional<std::array<double, 6>> PathFrame::place(double c, double base) const
 {
-    const auto [from, to] = shown();
+    const auto [from, to] = shown(base);
     if (!std::isfinite(c) || (span_ && *span_ <= 0) || c < from || c > to || (closed_ && c >= from + length())) return std::nullopt;
+    if (onLowerHalf(base)) {
+        const auto [p, t] = at(lowerArc(c));
+        return std::array{-t.x, -t.y, t.y, -t.x, p.x + t.x * c + t.y * lower_->shift, p.y + t.y * c - t.x * lower_->shift};
+    }
     const auto [p, t] = at(start_ + c);
     const double x = p.x - t.x * c, y = p.y - t.y * c;
     if (vertical_) return std::array{t.y, -t.x, t.x, t.y, x, y};
     return std::array{t.x, t.y, -t.y, t.x, x, y};
 }
 
-PathPoint PathFrame::map(double x, double y) const
+PathPoint PathFrame::map(double x, double y, double base) const
 {
+    if (onLowerHalf(base)) {
+        const auto [p, t] = at(lowerArc(x));
+        const double off = y + lower_->shift;
+        return {p.x + t.y * off, p.y - t.x * off};
+    }
     const auto [p, t] = at(start_ + (vertical_ ? y : x));
     if (vertical_) return {p.x + t.y * x, p.y - t.x * x};
     return {p.x - t.y * y, p.y + t.x * y};
@@ -197,6 +217,38 @@ PathPoint PathFrame::unmap(PathPoint q, double textEnd) const
     }
     x = std::clamp(x, lo, hi);
     return vertical_ ? PathPoint{-side, x} : PathPoint{x, side};
+}
+
+std::optional<std::pair<size_t, double>> PathFrame::hitLine(PathPoint q, const std::vector<Line>& lines) const
+{
+    if (!lower_ || !finite(q)) return std::nullopt;
+    const double arc = project(q), n = length();
+    const auto [p, t] = at(arc);
+    const double side = (q.x - p.x) * -t.y + (q.y - p.y) * t.x;
+    std::optional<std::pair<size_t, double>> hit;
+    std::pair<double, double> best;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const Line& l = lines[i];
+        const bool under = onLowerHalf(l.base);
+        const double x = under ? lowerArc(arc) : arc - start_, y = under ? -side - lower_->shift : side;
+        double left = l.left, right = l.right;
+        if (span_) left = std::clamp(left, 0.0, std::min(*span_, n)), right = std::clamp(right, 0.0, std::min(*span_, n));
+        right = std::max(left, right);
+        // À côté de la ligne : son extrémité la plus proche, en faisant le tour
+        double at = wrap(x - left, n) + left, along = 0;
+        if (at > right) {
+            const double after = at - right, before = left + n - at;
+            along = std::min(after, before);
+            at = after < before ? right : left;
+        }
+        const double top = l.base - l.ascent, bottom = l.base + l.descent, across = std::max({top - y, y - bottom, 0.0});
+        // Deux lignes serrées se chevauchent : celle dont le milieu est le plus proche
+        if (const std::pair score{std::hypot(along, across), std::abs(y - (top + bottom) / 2)}; !hit || score < best) {
+            best = score;
+            hit = {i, at};
+        }
+    }
+    return hit;
 }
 
 namespace {
@@ -421,6 +473,44 @@ void releaseText(TextContent& t)
             t.m[5] = y;
         }
     t.shape.reset();
+}
+
+bool placeTextOnPath(TextContent& t, const TextPathPlacement& place, std::string& why)
+{
+    const auto refuse = [&why](std::string text) {
+        why = std::move(text);
+        return false;
+    };
+    if (!t.onPath() || t.shape->path.subpaths.empty()) return refuse(translate("core", "Le texte n’est pas sur un tracé."));
+    TextShape s = *t.shape;
+    if (place.start || place.end || place.noEnd) {
+        double start = place.start.value_or(s.start);
+        std::optional<double> end = place.noEnd ? std::nullopt : place.end ? place.end : s.end;
+        if (!std::isfinite(start) || (end && !std::isfinite(*end))) return refuse(translate("core", "La place du texte n’est pas un nombre fini."));
+        if (end && *end < start) return refuse(translate("core", "La fin du texte est avant son début."));
+        if (!s.path.subpaths.front().closed && (end || place.start)) {
+            const auto frame = PathFrame::make(s.path.subpaths.front());
+            // Une longueur relue puis redonnée en simple précision dépasse parfois d'un rien
+            const double length = frame ? frame->length() : 0, slack = length * 1e-6;
+            if (!frame || start < 0 || start > length + slack || (end && *end > length + slack)) return refuse(translate("core", "La place du texte sort du tracé."));
+            start = std::min(start, length);
+            if (end) end = std::min(*end, length);
+        }
+        s.start = start;
+        s.end = end;
+    }
+    if (place.flip) s.flip = *place.flip;
+    if (place.lowerHalf) s.lowerHalf = *place.lowerHalf;
+    t.shape = std::move(s);
+    return true;
+}
+
+std::string lowerHalfNote(const TextContent& t)
+{
+    if (!t.onPath() || !t.shape->lowerHalf || t.shape->path.subpaths.empty()) return {};
+    if (t.vertical) return translate("core", "Moitié opposée du tracé : réglage gardé, sans effet sur un texte vertical.");
+    if (!t.shape->path.subpaths.front().closed) return translate("core", "Moitié opposée du tracé : réglage gardé, sans effet sur un tracé ouvert.");
+    return {};
 }
 
 double textPathAnchor(const TextContent& t) { return t.align == ParaStyle::Align::Center ? 0.5 : t.align == ParaStyle::Align::Right ? 1 : 0; }

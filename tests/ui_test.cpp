@@ -21030,6 +21030,52 @@ private slots:
                     ++quarter[static_cast<size_t>((x >= 200) + 2 * (y >= 200))];
                 }
         QVERIFY(quarter[0] > 20 && quarter[1] > 20 && quarter[2] > 20 && quarter[3] > 20);
+        // Deux lignes sur le cercle : la seconde suit la première, ou va sur la moitié d'en face, à l'endroit (PhotoCraft #19136)
+        img::TextContent seal = t;
+        seal.text = "HAUT\nLE BAS\nAUTRE";
+        seal.align = img::TextContent::Align::Center;
+        seal.runs.push_back({8, seal.firstStyle()});
+        seal.runs.back().style.styles |= img::TextContent::Underline;
+        QVERIFY(img::putTextOnPath(seal, circle, 0));
+        const auto centers = [&](const img::TextContent& c) {
+            std::vector<QPointF> out;
+            const QTransform m = QTransform(c.m[0], c.m[1], c.m[2], c.m[3], c.m[4], c.m[5]);
+            for (const TextGlyph& g : textGlyphs(*layoutText(c))) out.push_back(m.map(g.path).boundingRect().center());
+            return out;
+        };
+        const std::vector<QPointF> around = centers(seal);
+        seal.shape->lowerHalf = true;
+        const std::vector<QPointF> halves = centers(seal);
+        QVERIFY(around.size() == halves.size() && around.size() >= 14);
+        for (size_t i = 0; i < 4; ++i) QCOMPARE(halves[i], around[i]); // la première ligne ne bouge pas
+        for (size_t i = 4; i < halves.size(); ++i) QVERIFY(around[i].y() < 200 && halves[i].y() > 200); // le trait souligné compris
+        // « LE BAS » centré en bas ; Qt rend ses deux séries, dont celle qui est soulignée, dans un ordre quelconque
+        std::array<double, 5> across{};
+        for (size_t i = 0; i < 5; ++i) across[i] = halves[4 + i].x();
+        std::ranges::sort(across);
+        QVERIFY(std::abs((across[0] + across[4]) / 2 - 200) < 12 && across[4] - across[0] > 40);
+        for (size_t i = 9; i < 14; ++i) QVERIFY(std::hypot(halves[i].x() - 200, halves[i].y() - 200) > r + 5); // la troisième au dehors
+        info = layoutText(seal);
+        const QTransform sealed = QTransform::fromTranslate(seal.m[4], seal.m[5]);
+        for (int i = 0; i <= info->text.size(); ++i) {
+            const QLineF bar = sealed.map(caretLine(*info, i));
+            QVERIFY((bar.center().y() < 200) == (i <= 4) && std::abs(bar.length() - (info->lines[0].ascent + info->lines[0].descent)) < 0.5);
+            QCOMPARE(hitText(*info, caretLine(*info, i).center()), i);
+            if (i > 5 && i <= 11) QVERIFY(bar.center().x() > sealed.map(caretLine(*info, i - 1)).center().x()); // en bas aussi, de gauche à droite
+        }
+        const auto marked = textRangeShapes(*info, 0, static_cast<int>(info->text.size()));
+        QVERIFY(marked.size() == 3 && sealed.map(marked[0]).boundingRect().bottom() < 200 && sealed.map(marked[1]).boundingRect().top() > 200 && sealed.map(marked[2]).boundingRect().top() > 200);
+        QVERIFY(sealed.mapRect(info->bounds).bottom() > 300 && !pathHidesText(*info));
+        // Sans deuxième ligne, ou en vertical : rien ne change
+        for (const bool vertical : {false, true}) {
+            img::TextContent one = t;
+            one.vertical = vertical;
+            one.text = vertical ? "AB\nCD" : "HAUT";
+            QVERIFY(img::putTextOnPath(one, circle, 0));
+            const auto was = centers(one);
+            one.shape->lowerHalf = true;
+            QVERIFY(centers(one) == was);
+        }
         // Dans un triangle : chaque ligne tient dans la forme, et la première est la plus courte
         img::TextContent area = t;
         area.size = 12;
@@ -79358,6 +79404,52 @@ private slots:
         for (const QJsonValue& v : r.json().value(QLatin1String("result")).toArray()) ids << v.toObject().value(QLatin1String("id")).toString();
         QCOMPARE(ids.size(), QJsonDocument::fromJson(imagineCli(dir.path(), {QStringLiteral("commands"), QStringLiteral("--json")}).out.toUtf8()).array().size());
         QVERIFY(ids.contains(QStringLiteral("select.rect")) && ids.contains(QStringLiteral("command.list")) && ids.contains(QStringLiteral("edit.fill")));
+    }
+
+    // type.setPathPlacement, que photocraft-cli joue sans commande de menu : place du texte et moitié opposée du tracé
+    void cliTextPathPlacement()
+    {
+        QTemporaryDir dir;
+        using img::Knot;
+        img::TextContent t;
+        t.text = "HAUT\nBAS";
+        t.size = 24;
+        t.align = img::TextContent::Align::Center;
+        QVERIFY(img::putTextOnPath(t, img::Subpath{true, {Knot::corner(150, 60), Knot::corner(250, 60), Knot::corner(250, 240), Knot::corner(50, 240), Knot::corner(50, 60)}}, 0));
+        img::Document doc(300, 300);
+        doc.resolution = 72;
+        doc.addLayer("Sceau");
+        doc.layer(0).text = std::make_shared<img::TextContent>(t);
+        renderTextLayer(doc.layer(0));
+        QVERIFY(img::contentBounds(doc.layer(0)).bottom() < 150);
+        {
+            const std::vector<uint8_t> bytes = img::encodeDocument(doc);
+            QFile file(dir.filePath(QStringLiteral("a.imagine")));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) == qint64(bytes.size()));
+        }
+        const auto play = [&](const QString& params) {
+            return imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.imagine"), QStringLiteral("--cmd=type.setPathPlacement"), QStringLiteral("--params=") + params, QStringLiteral("--out=b.imagine")}, "fr");
+        };
+        CliRun r = play(QStringLiteral("{\"lowerHalf\":true}"));
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QCOMPARE(r.json().value(QLatin1String("result")).toObject(), QJsonObject({{"start", 0}, {"end", QJsonValue()}, {"flip", false}, {"lowerHalf", true}}));
+        img::Document back(1, 1);
+        std::string why;
+        {
+            QFile file(dir.filePath(QStringLiteral("b.imagine")));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray bytes = file.readAll();
+            QVERIFY(img::decodeDocument(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()), back, why));
+        }
+        QVERIFY(back.layer(0).text->shape->lowerHalf && img::contentBounds(back.layer(0)).bottom() > 235);
+        r = play(QStringLiteral("{\"start\":10,\"end\":300,\"flip\":true}"));
+        QCOMPARE(r.json().value(QLatin1String("result")).toObject(), QJsonObject({{"start", 10}, {"end", 300}, {"flip", true}, {"lowerHalf", false}}));
+        r = play(QStringLiteral("{\"end\":null}"));
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(play(QStringLiteral("{\"start\":20,\"end\":10}")).err.contains(QStringLiteral("avant son début")));
+        QVERIFY(play(QStringLiteral("{\"lowerHalf\":1}")).code != 0);
+        r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("--new={}"), QStringLiteral("--cmd=type.setPathPlacement"), QStringLiteral("--params={\"flip\":true}")}, "fr");
+        QVERIFY(r.code == 1);
     }
 
     // Un texte que son cadre coupe : textCut et un avertissement, une fois par mesure (PhotoCraft #28290)

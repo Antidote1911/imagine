@@ -3,6 +3,7 @@
 #include "aligndialogs.h"
 #include "canvaswidget.h"
 #include "core/colormanage.h"
+#include "core/textpath.h"
 #include "commandhints.h"
 #include "files.h"
 #include "info.h"
@@ -192,6 +193,19 @@ Value selected(const img::Mask& mask, const Value& params)
     return out;
 }
 
+// Ce que répond type.setPathPlacement (PhotoCraft) : la place du texte actif, et ce qui reste sans effet
+Value textPlacement(const img::Document& doc)
+{
+    const img::TextContent& t = *doc.layer(doc.active()).text;
+    Value out = Value::object();
+    out.set("start", t.shape->start);
+    out.set("end", t.shape->end ? Value(*t.shape->end) : Value());
+    out.set("flip", t.shape->flip);
+    out.set("lowerHalf", t.shape->lowerHalf);
+    if (const std::string note = img::lowerHalfNote(t); !note.empty()) out.set("note", note);
+    return out;
+}
+
 // Les commandes que run joue avec des paramètres nommés, celles de PhotoCraft : elles demanderaient sinon un fichier à
 // choisir dans une boîte. Vide : la commande se joue comme une étape d'action
 std::optional<Value> direct(Context& c, const QString& id, const Value& params)
@@ -206,7 +220,7 @@ std::optional<Value> direct(Context& c, const QString& id, const Value& params)
         Value list = Value::array();
         for (const auto& known : w.commandList()) list.items().push_back(commandEntry(known));
         for (const auto& known : c.player.commands()) // sans commande dans la fenêtre
-            if (known.id == QLatin1String("select.rect") || known.id.startsWith(QLatin1String("filter.gallery.")) || known.id == id)
+            if (known.id == QLatin1String("select.rect") || known.id == QLatin1String("type.setPathPlacement") || known.id.startsWith(QLatin1String("filter.gallery.")) || known.id == id)
                 list.items().push_back(commandEntry(known));
         return list;
     }
@@ -359,6 +373,7 @@ void runCommands(const Args& args)
                 const Outcome o = player.play(step);
                 result = o.nothing ? Value() : answered(o, c);
                 if (s.id == QLatin1String("select.rect")) result = selected(player.document()->selection(), s.params);
+                if (s.id == QLatin1String("type.setPathPlacement")) *result = textPlacement(*player.document());
             }
             // Une commande de texte dit quels calques leur cadre coupe : le premier en détail, tous par un avertissement
             if (s.id.startsWith(QLatin1String("type.")) && result->isObject() && player.document()) {

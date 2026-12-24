@@ -6,6 +6,8 @@
 
 #include "textlayer.h"
 
+#include <limits>
+
 namespace img {
 
 // Le tracé d'un texte, mesuré le long de sa course
@@ -28,18 +30,36 @@ public:
 
     // Le texte composé à plat : son bord gauche, et s'il est vertical (la course suit alors les ordonnées)
     void setLayout(double textStart, bool vertical);
-    // Partie du texte à plat que le tracé montre
-    std::pair<double, double> shown() const;
+    // Tracé fermé : les lignes sous la première, dont les lignes de base sont first et second, vont sur la moitié opposée au
+    // départ (TextShape::lowerHalf) ; textStart : leur bord gauche. Sans effet si second n'est pas sous first
+    void setLowerHalf(double first, double second, double textStart);
+    bool onLowerHalf(double base) const { return lower_ && base > lower_->split; }
+    // Partie du texte à plat que le tracé montre. base, ici et plus bas : la ligne de base de la ligne concernée, qui dit sur
+    // quelle moitié elle se trouve
+    std::pair<double, double> shown(double base = kFirstLine) const;
     // Matrice (comme TextContent::m) d'un glyphe centré en c le long de la ligne ; rien hors du tracé
-    std::optional<std::array<double, 6>> place(double c) const;
-    PathPoint map(double x, double y) const;          // point du texte à plat → sur le tracé
+    std::optional<std::array<double, 6>> place(double c, double base = kFirstLine) const;
+    PathPoint map(double x, double y, double base = kFirstLine) const; // point du texte à plat → sur le tracé
     PathPoint unmap(PathPoint p, double textEnd) const; // l'inverse, pour un clic : ramené au texte, qui finit à textEnd
+    // Une ligne à plat, et un clic quand des lignes vont sur la moitié opposée : la ligne et l'abscisse visées. Rien sans elles
+    struct Line {
+        double base, left, right, ascent, descent;
+    };
+    std::optional<std::pair<size_t, double>> hitLine(PathPoint p, const std::vector<Line>& lines) const;
 
 private:
+    static constexpr double kFirstLine = -std::numeric_limits<double>::infinity();
+    // split : à mi-chemin des deux premières lignes de base (les hauteurs de ligne se chevauchent, elles ne disent rien) ;
+    // shift : ce qui pose la deuxième ligne de base sur le tracé
+    struct LowerHalf {
+        double split, shift, textStart;
+    };
+    double lowerArc(double x) const; // place le long du tracé de l'abscisse x d'une ligne de la moitié opposée
     std::vector<PathPoint> points_;
     std::vector<double> cum_;
     double start_ = 0, textStart_ = 0;
     std::optional<double> span_;
+    std::optional<LowerHalf> lower_;
     bool closed_ = false, vertical_ = false;
 };
 
@@ -77,6 +97,17 @@ bool putTextOnPath(TextContent& t, const Subpath& path, double start);
 bool putTextInArea(TextContent& t, const Path& path);
 // Libère le texte : de point, au départ du tracé ; de paragraphe, dans le cadre de la forme
 void releaseText(TextContent& t);
+
+// La place d'un texte sur son tracé, dans l'espace du texte ; ce qui manque ne change pas (PhotoCraft type.setPathPlacement)
+struct TextPathPlacement {
+    std::optional<double> start, end;
+    bool noEnd = false; // sans fin : le texte s'aligne autour du départ
+    std::optional<bool> flip, lowerHalf;
+};
+// Faux, sans rien changer, et la raison dans why : le texte n'est pas sur un tracé, ou la place en sort
+bool placeTextOnPath(TextContent& t, const TextPathPlacement& place, std::string& why);
+// lowerHalf est gardé sans effet : texte vertical, ou tracé ouvert. Vide : il agit, ou n'est pas demandé
+std::string lowerHalfNote(const TextContent& t);
 
 // Repères du texte sur un tracé (outils Sélection de tracé et Sélection directe) : la place du texte, en longueurs dans
 // son sens (flip : à rebours du tracé, de l'autre côté)

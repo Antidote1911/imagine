@@ -245,6 +245,7 @@ QString label(const Op& op)
         return name.empty() ? ActionsPanel::tr("Modifier le tracé") : QString::fromStdString(name);
     }
     case Kind::GradientPreset: return ActionsPanel::tr("Dégradé prédéfini");
+    case Kind::TextPath: return ActionsPanel::tr("Placer le texte sur le tracé");
     case Kind::EditFill: return on ? ActionsPanel::tr("Remplissage de motif") : ActionsPanel::tr("Modifier le calque de couleur unie");
     case Kind::Symmetry:
         switch (static_cast<int>(op.v[0])) {

@@ -157,6 +157,9 @@ struct TextShape {
     double start = 0;         // sur un tracé : départ, en longueur depuis son premier point
     std::optional<double> end; // fin de la place du texte ; sans elle, le texte s'aligne autour du départ
     bool flip = false;        // de l'autre côté : le tracé est parcouru à rebours
+    // Sur un tracé fermé, les lignes après la première suivent la moitié opposée au départ, à rebours et à l'endroit
+    // (PhotoCraft lower_half, #19136). Sans effet sur un tracé ouvert, un texte vertical ou une seule ligne
+    bool lowerHalf = false;
     bool operator==(const TextShape&) const = default;
 };
 

@@ -330,7 +330,7 @@ double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l
         for (const auto& line : info->lines) {
             const auto [lo, hi] = std::minmax_element(line.carets.begin(), line.carets.end());
             const double span = std::max(*hi - *lo, 1.0), height = line.ascent + line.descent;
-            const QPolygonF q = m.map(info->placed(info->vertical ? QRectF(line.base - line.ascent, *lo, height, span) : QRectF(*lo, line.base - line.ascent, span, height)));
+            const QPolygonF q = m.map(info->placed(info->vertical ? QRectF(line.base - line.ascent, *lo, height, span) : QRectF(*lo, line.base - line.ascent, span, height), line.base));
             if (q.containsPoint(p, Qt::WindingFill)) return 0;
             if (!q.isEmpty()) d = std::min(d, polygonDistance(q, p));
         }
@@ -1620,8 +1620,8 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
     const int caret = text_->caret;
     const auto [lo, hi] = std::minmax(caret, text_->anchor);
     const auto warp = textWarp(text_->t, layout);
-    const auto screen = [&p, &warp, &layout](QPointF point) {
-        point = layout.placed(point);
+    const auto screen = [&p, &warp, &layout](QPointF point, double line) {
+        point = layout.placed(point, line);
         if (warp) {
             const auto [x, y] = warp->map(point.x(), point.y());
             point = {x, y};
@@ -1641,12 +1641,12 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
             if (a >= b) continue;
             double start = line.carets[a - line.start], end = line.carets[b - line.start];
             if (layout.onPath) { // la partie que le tracé montre
-                const auto [from, to] = layout.onPath->shown();
+                const auto [from, to] = layout.onPath->shown(line.base);
                 start = std::clamp(start, from, to), end = std::clamp(end, from, to);
             }
             const double shift = layout.shiftOver(a, b);
             const double base = line.base + line.descent * 0.5 + (layout.vertical ? shift : -shift);
-            const auto point = [&](double x) { return screen(layout.vertical ? QPointF(base, x) : QPointF(x, base)); };
+            const auto point = [&](double x) { return screen(layout.vertical ? QPointF(base, x) : QPointF(x, base), line.base); };
             const int parts = warp || layout.onPath ? static_cast<int>(std::clamp(std::ceil(std::abs(end - start) / 8), 1.0, 2048.0)) : 1;
             QPointF previous = point(start);
             for (int i = 1; i <= parts; ++i) {

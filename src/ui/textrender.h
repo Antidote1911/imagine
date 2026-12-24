@@ -95,10 +95,12 @@ struct TextLayoutInfo {
     // mise en page (le marqueur d'une liste). bounds : l'encre posée.
     std::shared_ptr<const img::PathFrame> onPath;
     QPointF at;
-    QPointF placed(QPointF flat) const; // un point à plat, sur le tracé s'il y en a un
+    // Un point à plat, sur le tracé s'il y en a un. base, ici et plus bas : la ligne de base de sa ligne (Line::base), qui dit
+    // sur quelle moitié d'un tracé fermé elle se trouve
+    QPointF placed(QPointF flat, double base) const;
     // Transformation d'un glyphe centré en along (abscisse, ou ordonnée en vertical) ; rien s'il est hors du tracé
-    std::optional<QTransform> glyphPlace(double along) const;
-    QPolygonF placed(const QRectF& flat) const; // une bande, courbée avec le tracé et coupée à ce qu'il montre
+    std::optional<QTransform> glyphPlace(double along, double base) const;
+    QPolygonF placed(const QRectF& flat, double base) const; // une bande, courbée avec le tracé et coupée à ce qu'il montre
     double textEnd() const;                     // bout de la plus longue ligne
 };
 

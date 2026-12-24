@@ -13062,6 +13062,20 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             tr("Déformer le texte"));
         return true;
     }
+    case Kind::TextPath: {
+        if (active < 0 || !d.layer(active).text) return false;
+        std::string why;
+        if (d.layer(active).allLocks() & (img::LockAll | img::LockPosition)) why = tr("La position du calque de texte est verrouillée.").toStdString();
+        img::TextContent t = *d.layer(active).text;
+        const auto given = [&op](size_t i) { return op.v[i] == Op::kKept ? std::nullopt : std::optional(op.v[i]); };
+        const auto yes = [&](size_t i) { return given(i) ? std::optional(op.v[i] != 0) : std::nullopt; };
+        if (!why.empty() || !img::placeTextOnPath(t, {given(0), given(1), op.v[2] == 1, yes(3), yes(4)}, why)) {
+            actionsPanel_->setStepRefusal(QString::fromStdString(why));
+            return false;
+        }
+        s->changeActiveText([&](const img::TextContent&) { return t; }, tr("Placer le texte sur le tracé"));
+        return true;
+    }
     case Kind::NewText: {
         auto t = img::atn::newText(op);
         if (!t) return false;

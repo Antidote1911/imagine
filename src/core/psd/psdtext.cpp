@@ -10,6 +10,7 @@
 #include "../translate.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <set>
 
@@ -1262,8 +1263,24 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
     return std::make_shared<const TextContent>(std::move(p->text));
 }
 
+// Des lignes suivent la moitié opposée d'un tracé fermé (TextShape::lowerHalf) : le PSD n'a pas ce réglage, elles reviendront
+// à la suite de la première
+bool linesOnLowerHalf(const TextContent& t)
+{
+    if (!t.onPath() || !t.shape->lowerHalf || t.vertical || t.shape->path.subpaths.empty() || !t.shape->path.subpaths.front().closed) return false;
+    const std::string forced = "\u2028";
+    const size_t cut = std::min(t.text.find('\n'), t.text.find(forced));
+    if (cut == std::string::npos) return false;
+    for (size_t i = cut; i < t.text.size(); ++i) {
+        if (t.text.compare(i, forced.size(), forced) == 0) i += forced.size() - 1;
+        else if (!std::isspace(static_cast<unsigned char>(t.text[i]))) return true;
+    }
+    return false;
+}
+
 bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
 {
+    if (linesOnLowerHalf(*l.text)) out.warn(layerNote(l.name, translate("core", "texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première")));
     if (!out.texts) out.texts = std::make_shared<TextState>(out);
     TextState& state = *out.texts;
     const Block* block = typeBlock(raw);

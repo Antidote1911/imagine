@@ -18748,6 +18748,49 @@ static void testTextPaths()
     CHECK(near(mirroredTextPathRange(other, 100, false).start, moved.start) && !mirroredTextPathRange(other, 100, false).flip);
     setTextPathRange(t, other);
     CHECK(t.shape->flip);
+    // Moitié opposée au départ (PhotoCraft #19136) : la deuxième ligne va dans l'autre sens, sa ligne de base sur le tracé
+    const Subpath wheel{true, {Knot::corner(100, 0), Knot::corner(200, 0), Knot::corner(200, 120), Knot::corner(0, 120), Knot::corner(0, 0)}};
+    f = PathFrame::make(wheel, 0);
+    f->setLayout(-30, false);
+    const auto upper = f->place(10, 0), behind = f->place(10, 24);
+    f->setLowerHalf(0, 24, -40);
+    CHECK(f->onLowerHalf(24) && !f->onLowerHalf(0) && f->place(10, 0) == upper && f->place(10, 24) != behind);
+    CHECK(near(f->map(0, 24, 24).x, 100) && near(f->map(0, 24, 24).y, 120) && near(f->map(20, 24, 24).x, 120)); // de gauche à droite
+    CHECK(near(f->map(0, 8, 24).y, 104)); // le haut des lettres vers l'intérieur
+    const auto below = f->place(20, 24);
+    CHECK(below && near((*below)[0], 1) && near((*below)[3], 1) && near((*below)[0] * 20 + (*below)[4], 120) && near((*below)[3] * 24 + (*below)[5], 120));
+    CHECK(f->place(-39, 24) && !f->place(-41, 24) && !f->place(-31, 0) && f->place(-29, 0)); // un tour pour chacune
+    // Un clic : la ligne dont la boîte est la plus proche, même quand elles se chevauchent
+    const std::vector<PathFrame::Line> rows{{0, -30, 30, 20, 6}, {24, -30, 30, 20, 6}, {48, -30, 30, 20, 6}};
+    for (const auto& [y, row] : {std::pair{-10.0, 0}, {4.0, 0}, {14.0, 1}, {27.0, 1}, {40.0, 2}, {51.0, 2}})
+        for (const double x : {-20.0, 10.0}) {
+            const auto hit = f->hitLine(f->map(x, y, rows[size_t(row)].base), rows);
+            CHECK(hit && hit->first == size_t(row) && near(hit->second, x));
+        }
+    f = PathFrame::make(wheel, 0, 60);
+    f->setLayout(0, false);
+    f->setLowerHalf(0, 24, 0);
+    CHECK(near(f->map(15, 24, 24).x, 55) && near(f->map(15, 24, 24).y, 120) && !f->place(70, 24) && f->place(50, 24)); // la place d'en face
+    f = PathFrame::make(wheel, 0);
+    f->setLowerHalf(0, 0, 0);
+    CHECK(!f->onLowerHalf(0) && !f->hitLine({0, 0}, rows)); // pas de deuxième ligne plus bas
+    f = PathFrame::make(line, 0);
+    f->setLowerHalf(0, 24, 0);
+    CHECK(!f->onLowerHalf(24)); // tracé ouvert
+    // La place donnée par une commande
+    {
+        TextContent p = t;
+        std::string why;
+        CHECK(placeTextOnPath(p, {.start = 10, .end = 80, .flip = false, .lowerHalf = true}, why) && near(p.shape->start, 10) && near(*p.shape->end, 80) && !p.shape->flip && p.shape->lowerHalf);
+        CHECK(!lowerHalfNote(p).empty()); // tracé ouvert
+        const TextContent kept = p;
+        for (const TextPathPlacement& bad : {TextPathPlacement{.end = 5}, {.start = -5}, {.end = 101}, {.start = 90}, {.start = std::nan("")}}) CHECK(!placeTextOnPath(p, bad, why) && !why.empty() && p == kept);
+        CHECK(placeTextOnPath(p, {.noEnd = true}, why) && !p.shape->end && p.shape->lowerHalf);
+        TextContent plain;
+        CHECK(!placeTextOnPath(plain, {}, why));
+        auto stored = encodeText(p);
+        CHECK(decodeText(stored.data(), stored.size()) == p);
+    }
     auto bytes = encodeText(t);
     const auto back = decodeText(bytes.data(), bytes.size());
     CHECK(back && *back == t && back->shape->flip && back->shape->end);
@@ -27853,6 +27896,25 @@ static void testPsdTextPaths()
             }
         }
         d = back;
+    }
+    // Moitié opposée du tracé : le PSD ne l'a pas, et le dit s'il y a des lignes à perdre (PhotoCraft #19136)
+    {
+        Subpath square;
+        square.closed = true;
+        square.knots = {Knot::corner(50, 50), Knot::corner(250, 50), Knot::corner(250, 250), Knot::corner(50, 250)};
+        TextContent half;
+        half.size = 20;
+        for (const auto& [words, told] : {std::pair{"haut\nbas", true}, {"haut\u2028bas", true}, {"haut", false}, {"haut\n", false}, {"haut\u2028\n ", false}}) {
+            half.text = words;
+            CHECK(putTextOnPath(half, square, 0));
+            half.shape->lowerHalf = true;
+            Document one(300, 300);
+            one.addLayer("Sceau");
+            one.layer(one.active()).text = std::make_shared<TextContent>(half);
+            std::vector<std::string> said;
+            savePsd(one, {}, &said);
+            CHECK(anyWarning(said, {"moitié opposée"}) == told);
+        }
     }
     // Texte dans une forme : le PSD ne garde que le cadre, et le dit
     Path triangle;

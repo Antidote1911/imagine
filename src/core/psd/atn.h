@@ -166,7 +166,8 @@ struct Op {
         GradientPreset,   // dégradé prédéfini choisi dans le panneau (v[0] = 0), ou déposé au point v[1], v[2] (v[0] = 1) ; text : gradientPresetOp
         Symmetry,         // symétrie de peinture ; v[0] : SymmetryAction ; v[1] : SymmetryMode, v[2] ses segments, ou v[1] : 1 cachée
         EditFill,         // calque Couleur unie ou Motif actif ; v[0] : 0 couleur, text : son descripteur (base 64) ; 1 motif, v[1] échelle et v[2] angle, v[3] : 1 lié au calque, v[4], v[5] : phase depuis l'origine du document (kKept : inchangés), text : son nom, vide : inchangé
-        Last = EditFill
+        TextPath,         // place du texte actif sur son tracé, dans l'espace du texte ; v[0] début, v[1] fin, v[2] : 1 sans fin ; v[3] : 1 de l'autre côté, v[4] : 1 lignes suivantes sur la moitié opposée (kKept : inchangés)
+        Last = TextPath
     };
     static constexpr double kKept = 5e8;
     enum Pick { Named, Front, Back, Above, Below, Background };

@@ -157,6 +157,7 @@ constexpr std::pair<const char*, const char*> kOthers[] = {
     {"select.rect",
      R"({"x":int,"y":int,"width":int,"height":int,"mode":"replace|add|subtract|intersect"="replace","ellipse":bool=false,"line":"row|column","antiAlias":bool=true,"feather":px=0})"},
     {"select.grow", R"({"tolerance":0..255=32})"},
+    {"type.setPathPlacement", R"({"start":px,"end":px|null,"flip":bool,"lowerHalf":bool})"},
     {"image.imageSize",
      R"({"width":px,"height":px,"units":"px|pt"="px","percent":px,"resolution":1..30000,"keepPrintSize":bool=false,"scaleStyles":bool=true,"resample":"automatic|preserveDetails|bicubicSmoother|bicubicSharper|bicubicAutomatic|bicubic|nearest|bilinear|none"="bicubic"})"},
     {"image.canvasSize",
@@ -217,7 +218,7 @@ std::vector<Param> parseSchema(const QString& schema)
             p.loose = p.name == QLatin1String("hue") || p.name == QLatin1String("inBlack") || p.name == QLatin1String("inWhite") ||
                       (p.name.startsWith(QLatin1String("center")) && schema.contains(QLatin1String("\"lens\"")));
         } else if (spec.startsWith(QLatin1String("px or"))) p.kind = Param::Position;
-        else if (spec == QLatin1String("px") || spec == QLatin1String("number")) p.kind = Param::Number;
+        else if (spec == QLatin1String("px") || spec == QLatin1String("px|null") || spec == QLatin1String("number")) p.kind = Param::Number;
         else if (spec == QLatin1String("int")) p.kind = Param::Integer;
         else if (spec == QLatin1String("u32")) p.kind = Param::Seed;
         else if (spec == QLatin1String("bool")) p.kind = Param::Flag;
@@ -278,6 +279,11 @@ public:
         return v && !v->isNull() ? v : nullptr;
     }
     bool has(const char* name) const { return get(QLatin1String(name)); }
+    bool null(const char* name) const // donné, à null
+    {
+        const Value* v = values_.find(name);
+        return v && v->isNull();
+    }
     bool empty() const { return std::ranges::none_of(values_.members(), [](const auto& m) { return !m.second.isNull(); }); }
     double number(const QString& name) const
     {
@@ -890,6 +896,13 @@ std::optional<img::ActionStep> made(const QString& id, const Given& g, const img
         return opStep(id, {.kind = Op::Kind::Select, .v = {shape + 10 * static_cast<double>(how), y, x, y + h, x + w, Op::Pixels}, .text = feather > 0 ? numberText(feather).toStdString() : std::string()});
     }
     if (id == QLatin1String("layer.newFillLayer.solidColor")) return opStep(id, img::atn::newColorFillOp(g.string("name").toStdString(), g.color("color"), layerOptions(g))); // sans la boîte de la couleur
+    if (id == QLatin1String("type.setPathPlacement")) {
+        const auto number = [&g](const char* name) { return g.has(name) ? g.get(QLatin1String(name))->toNumber() : Op::kKept; }; // sans borne
+        const auto flag = [&g](const char* name) { return g.has(name) ? double(g.flag(name)) : Op::kKept; };
+        for (const char* name : {"start", "end"})
+            if (g.has(name) && std::abs(number(name)) >= Op::kKept) throw refused(QLatin1String(name), text(QT_TRANSLATE_NOOP("cli", "un nombre")));
+        return opStep(id, {.kind = Op::Kind::TextPath, .v = {number("start"), number("end"), double(g.null("end")), flag("flip"), flag("lowerHalf")}});
+    }
     if (g.empty()) return std::nullopt; // la commande telle quelle
     if (id == QLatin1String("select.grow")) return opStep(id, {.kind = Op::Kind::Grow, .v = {g.number("tolerance")}});
     if (id == QLatin1String("image.imageSize")) return imageSize(id, g, doc);

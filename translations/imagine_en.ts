@@ -1207,6 +1207,10 @@
         <source>Modifier le calque de réglage</source>
         <translation>Modify Adjustment Layer</translation>
     </message>
+    <message>
+        <source>Placer le texte sur le tracé</source>
+        <translation>Move Type on Path</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -15383,6 +15387,14 @@ Do you want to continue?</translation>
     <message>
         <source>Mémoire insuffisante pour ouvrir cette image PNG.</source>
         <translation>There is not enough memory to open this PNG image.</translation>
+    </message>
+    <message>
+        <source>Placer le texte sur le tracé</source>
+        <translation>Move Type on Path</translation>
+    </message>
+    <message>
+        <source>La position du calque de texte est verrouillée.</source>
+        <translation>The type layer’s position is locked.</translation>
     </message>
 </context>
 <context>
@@ -33122,6 +33134,34 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Mémoire insuffisante pour ouvrir cette image TIFF.</source>
         <translation>There is not enough memory to open this TIFF image.</translation>
     </message>
+    <message>
+        <source>Le texte n’est pas sur un tracé.</source>
+        <translation>The text is not on a path.</translation>
+    </message>
+    <message>
+        <source>La place du texte n’est pas un nombre fini.</source>
+        <translation>The text position is not a finite number.</translation>
+    </message>
+    <message>
+        <source>La fin du texte est avant son début.</source>
+        <translation>The end of the text is before its start.</translation>
+    </message>
+    <message>
+        <source>La place du texte sort du tracé.</source>
+        <translation>The text position lies outside the path.</translation>
+    </message>
+    <message>
+        <source>Moitié opposée du tracé : réglage gardé, sans effet sur un texte vertical.</source>
+        <translation>Opposite half of the path: setting kept, with no effect on vertical text.</translation>
+    </message>
+    <message>
+        <source>Moitié opposée du tracé : réglage gardé, sans effet sur un tracé ouvert.</source>
+        <translation>Opposite half of the path: setting kept, with no effect on an open path.</translation>
+    </message>
+    <message>
+        <source>texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première</source>
+        <translation>text on a path saved without the opposite half: its later lines will follow the first one again</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -37042,6 +37082,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Dispersion demande une carte : donnez « mapPath » ou « mapDocument »</source>
         <translation>Displace needs a displacement map: pass &quot;mapPath&quot; or &quot;mapDocument&quot;</translation>
+    </message>
+    <message>
+        <source>Placer le texte sur le tracé</source>
+        <translation>Move Type on Path</translation>
     </message>
 </context>
 <context>

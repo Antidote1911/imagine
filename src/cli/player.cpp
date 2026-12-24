@@ -133,6 +133,7 @@ void Player::attach()
     commands_ = window_->commandList();
     // Celles de photocraft-cli qui n'ont pas de commande dans la fenêtre
     commands_.push_back({QStringLiteral("select.rect"), text(QT_TRANSLATE_NOOP("cli", "Sélection rectangulaire ou elliptique")), {}, {}, false, true});
+    commands_.push_back({QStringLiteral("type.setPathPlacement"), text(QT_TRANSLATE_NOOP("cli", "Placer le texte sur le tracé")), {}, {}, false, true});
     const auto& effects = img::gallery::filters();
     for (size_t i = 0; i < effects.size(); ++i)
         commands_.push_back({QStringLiteral("filter.gallery.") + QString::fromStdString(effects[i].key), galleryFilterName(static_cast<int>(i)), {}, {}, false, true});
