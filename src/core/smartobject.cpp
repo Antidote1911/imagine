@@ -1148,19 +1148,36 @@ bool placementTransforms(const Layer& l)
     return !isAffine(total) || !near(total.m[0], 1) || !near(total.m[1], 0) || !near(total.m[3], 0) || !near(total.m[4], 1);
 }
 
+bool placementWarps(const Layer& l)
+{
+    return l.smart && l.smart->contents && std::ranges::any_of(folded(l).steps, [](const auto& step) { return std::holds_alternative<Warp>(step); });
+}
+
+bool loneSmartContents(const Layer& l)
+{
+    return l.smart && l.smart->contents && l.smart->contents->layerCount() == 1 && !l.smart->contents->layer(0).group;
+}
+
 int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded, bool retainTransform)
 {
     if (i < 0 || i >= doc.layerCount() || !doc.layer(i).smart || !doc.layer(i).smart->contents) return -1;
     const Layer so = doc.layer(i);
     const SmartObject sm = folded(so);
     // Garder les filtres : ils entrent dans les pixels d'un contenu d'un seul calque, les autres sont perdus (PhotoCraft)
-    if (keepFilters && !sm.filters.empty() && sm.contents->layerCount() == 1 && !sm.contents->layer(0).group) {
+    if (keepFilters && !sm.filters.empty() && loneSmartContents(so)) {
         if (discarded) *discarded += static_cast<int>(std::count_if(sm.filters.begin(), sm.filters.end(), [&sm](const SmartFilter& f) { return !sm.filtersEnabled || !f.visible; }));
         doc.layer(i).smart.reset();
         return i;
     }
-    for (const auto& step : sm.steps)
-        if (std::holds_alternative<Warp>(step)) return -1; // une déformation ne se reporte pas sur des calques (PhotoCraft)
+    const bool warped = placementWarps(so);
+    if (warped && retainTransform) {
+        if (!loneSmartContents(so)) return -1; // une déformation ne se reporte pas sur plusieurs calques
+        if (discarded) *discarded += static_cast<int>(sm.filters.size());
+        Layer& l = doc.layer(i);
+        if (auto plain = withoutSmartFilters(l)) l = std::move(*plain);
+        l.smart.reset();
+        return i;
+    }
     std::vector<Layer> layers = sm.contents->layers();
     for (Layer& l : layers) {
         if (l.background) {
@@ -1180,8 +1197,14 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
         if (l.link) l.link = links.try_emplace(l.link, free + static_cast<uint32_t>(links.size()) + 1).first->second;
     // Au placement de l'objet : un déplacement exact, sinon la transformation de chaque calque
     Homography total;
-    for (const auto& step : sm.steps) total = std::get<Homography>(step) * total;
-    if (const auto shift = wholeShift(total)) {
+    if (!warped)
+        for (const auto& step : sm.steps) total = std::get<Homography>(step) * total;
+    if (warped) { // sans la déformation : le contenu centré sur l'objet, comme par Réinitialiser les transformations
+        const auto plain = withoutSmartFilters(so);
+        const Rect b = contentBounds(plain ? *plain : so), c = sm.contents->bounds();
+        const int dx = static_cast<int>(std::round(b.x + b.w / 2.0 - c.w / 2.0)), dy = static_cast<int>(std::round(b.y + b.h / 2.0 - c.h / 2.0));
+        for (Layer& l : layers) shiftLayer(l, dx, dy);
+    } else if (const auto shift = wholeShift(total)) {
         for (Layer& l : layers) shiftLayer(l, shift->first, shift->second);
     } else if (!retainTransform && placementTransforms(so)) {
         // Sans la transformation (PhotoCraft #18468) : le contenu garde sa taille et se déplace, au pixel près, pour que
@@ -1252,7 +1275,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
     return result;
 }
 
-bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded, bool retainTransform)
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded, bool retainTransform, bool dropWarp)
 {
     std::vector<int> smart;
     for (int i : doc.selectedLayers())
@@ -1264,7 +1287,9 @@ bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarde
     int top = -1;
     for (auto it = smart.rbegin(); it != smart.rend(); ++it) {
         const int count = out.layerCount();
-        const int at = convertSmartToLayers(out, *it, keepFilters, discarded, retainTransform);
+        const Layer& l = out.layer(*it);
+        const bool retain = retainTransform && !(dropWarp && placementWarps(l) && !loneSmartContents(l));
+        const int at = convertSmartToLayers(out, *it, keepFilters, discarded, retain);
         if (at < 0) return false;
         top = top < 0 ? at : top + out.layerCount() - count;
     }

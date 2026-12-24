@@ -211,13 +211,18 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Ca
 // autre qu'un déplacement transforme chaque calque. Rend l'index du calque (ou groupe) obtenu, -1 sinon. keepFilters :
 // les filtres dynamiques entrent dans les pixels quand le contenu n'a qu'un calque ; discarded compte les filtres perdus.
 // retainTransform faux (PhotoCraft #18468) : le contenu d'un objet mis à l'échelle, tourné, incliné ou déformé garde sa
-// taille, droit, centré sur la moyenne des quatre coins placés.
+// taille, droit, centré sur la moyenne des quatre coins placés. Objet déformé, que PhotoCraft refuse : avec retainTransform,
+// un contenu d'un seul calque devient ses pixels déformés, sans les filtres, et plusieurs calques sont refusés (-1) ; sans,
+// les calques reviennent droits, centrés sur l'objet (Adobe : les transformations sont abandonnées).
 int convertSmartToLayers(Document& doc, int i, bool keepFilters = false, int* discarded = nullptr, bool retainTransform = true);
-// La même chose pour tous les objets dynamiques sélectionnés (ou le calque actif), d'un coup ; faux : rien n'a changé
-bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr, bool retainTransform = true);
+// La même chose pour tous les objets dynamiques sélectionnés (ou le calque actif), d'un coup ; faux : rien n'a changé.
+// dropWarp : un objet déformé de plusieurs calques se convertit sans sa déformation au lieu d'être refusé
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr, bool retainTransform = true, bool dropWarp = false);
 // Le placement de l'objet fait plus que le déplacer (échelle, rotation, inclinaison, perspective) : Convertir en calques
-// demande s'il faut garder la transformation. Faux pour un objet déformé (refusé) ou sans contenu.
+// demande s'il faut garder la transformation. Faux pour un objet déformé ou sans contenu.
 bool placementTransforms(const Layer& l);
+bool placementWarps(const Layer& l);   // l'objet est déformé
+bool loneSmartContents(const Layer& l); // le contenu n'a qu'un calque
 // Le contenu c remplace celui de toutes les occurrences de contentsId (Modifier le contenu puis Enregistrer,
 // Remplacer le contenu) ; keepPlacement : le placement est gardé tel quel (sinon, un nouveau contenu d'une autre taille
 // est étiré au cadre de l'ancien, qui garde sa position, sa rotation et sa taille). Rend le nombre d'occurrences changées.

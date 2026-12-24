@@ -38334,6 +38334,51 @@ void testConvertToLayersDropsTransform()
     CHECK(convertSmartToLayers(d, 0, false, nullptr, false) == 0);
     CHECK(d.layer(0).pixelAt(10, 10) == (Rgba8{255, 0, 0, 255}) && d.layer(0).pixelAt(13, 13).a == 255);
     CHECK(d.layer(0).pixelAt(9, 9).a == 0 && d.layer(0).pixelAt(14, 14).a == 0);
+
+    // Un objet déformé : un calque seul garde la déformation dans ses pixels, sans les filtres, ou revient droit au centre
+    // de l'objet ; plusieurs calques sont refusés, sauf sans leur déformation
+    const auto warped = [&](bool several) {
+        Document w(120, 90);
+        w.addLayer("Rouge");
+        w.layer(0).pixels.fillRect({30, 30, 40, 20}, {255, 0, 0, 255});
+        if (several) {
+            w.addLayer("Bleu");
+            w.layer(1).pixels.fillRect({30, 30, 10, 20}, {0, 0, 255, 255});
+            w.setLayerSelected(0, true);
+        }
+        CHECK(convertToSmartObject(w));
+        CHECK(warpSmartObject(w.layer(0), Warp{.style = WarpStyle::Arc, .bend = 60, .bounds = {30, 30, 70, 50}}));
+        return w;
+    };
+    Document one = warped(false);
+    CHECK(placementWarps(one.layer(0)) && !placementTransforms(one.layer(0)) && loneSmartContents(one.layer(0)));
+    const Layer shape = one.layer(0);
+    Document filtered = one;
+    CHECK(editSmartFilters(filtered.layer(0), filtered.bounds(), [](SmartObject& s) {
+        SmartFilter f;
+        f.fn = [](Plane& p, const Rect& r, const Mask&) { p.pixels.fillRect(r.translated(-p.x, -p.y), {0, 255, 0, 255}); return r; };
+        s.filters = {f};
+    }));
+    for (const Document* from : {&one, &filtered}) {
+        Document flat = *from;
+        int lost = 0;
+        CHECK(convertSmartToLayers(flat, 0, false, &lost) == 0 && lost == (from == &filtered));
+        CHECK(!flat.layer(0).smart && contentBounds(flat.layer(0)) == contentBounds(shape));
+        bool same = true;
+        for (int y = 0; y < 90; ++y)
+            for (int x = 0; x < 120; ++x) same = same && flat.layer(0).pixelAt(x, y) == shape.pixelAt(x, y);
+        CHECK(same);
+    }
+    Document straight = one;
+    CHECK(convertSmartToLayers(straight, 0, false, nullptr, false) == 0);
+    const Rect b = contentBounds(straight.layer(0)), was = contentBounds(shape);
+    CHECK(b.w == 40 && b.h == 20 && std::abs(2 * b.x + b.w - 2 * was.x - was.w) <= 1 && std::abs(2 * b.y + b.h - 2 * was.y - was.h) <= 1);
+    Document many = warped(true);
+    CHECK(!loneSmartContents(many.layer(0)));
+    Document refused = many;
+    CHECK(!convertSelectedSmartToLayers(refused, false) && refused.layerCount() == 1 && refused.layer(0).smart);
+    CHECK(convertSelectedSmartToLayers(many, false, nullptr, true, true) && many.layerCount() == 3 && many.layer(2).group);
+    CHECK(contentBounds(many.layer(0)).w == 40 && contentBounds(many.layer(1)).w == 10 && many.layer(1).x - many.layer(0).x == contentBounds(many.layer(1)).x - contentBounds(many.layer(0)).x);
 }
 
 void testSmartFilters()

@@ -14593,10 +14593,6 @@ Do you want to continue?</translation>
         <translation>Converted to layers. Smart filters that could not be kept were discarded: %1</translation>
     </message>
     <message>
-        <source>Impossible de convertir en calques un objet dynamique déformé : pixellisez-le (Calque › Objets dynamiques › Pixellisation).</source>
-        <translation>A warped Smart Object can’t be converted to layers: rasterize it (Layer › Smart Objects › Rasterize).</translation>
-    </message>
-    <message>
         <source>Impossible : la position du calque « %1 » est verrouillée.</source>
         <translation>Could not complete: the position of layer “%1” is locked.</translation>
     </message>
@@ -15471,6 +15467,14 @@ Do you want to continue?</translation>
     <message>
         <source>Ce filtre dynamique ne peut pas être modifié : le calque est masqué, vide ou verrouillé, ou plusieurs calques sont sélectionnés.</source>
         <translation>This smart filter cannot be edited: the layer is hidden, empty or locked, or several layers are selected.</translation>
+    </message>
+    <message>
+        <source>L'objet dynamique déformé contient plusieurs calques. Ils reviendront à leur taille d'origine, sans la déformation.</source>
+        <translation>The warped Smart Object contains several layers. They will return to their original size, without the warp.</translation>
+    </message>
+    <message>
+        <source>Impossible de convertir cet objet dynamique en calques.</source>
+        <translation>This Smart Object can’t be converted to layers.</translation>
     </message>
 </context>
 <context>

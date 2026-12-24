@@ -411,14 +411,20 @@ void MainWindow::convertSmartToLayers()
     }
     // Un objet mis à l'échelle, tourné, incliné ou déformé : garder la transformation ? (PhotoCraft #18468) Oui par
     // défaut ; « Ne plus afficher » n'est retenu qu'avec Oui
-    bool retain = true;
+    bool retain = true, dropWarp = false;
     {
         QSettings settings;
         const QString skipKey = QStringLiteral("dialogs/convertToLayersRetainSkip");
         const img::Document& d = s->doc();
         bool transformed = false;
-        for (int i = 0; i < d.layerCount(); ++i)
-            if ((d.isSelected(i) || i == d.activeOrNone()) && img::placementTransforms(d.layer(i))) transformed = true;
+        for (int i = 0; i < d.layerCount(); ++i) {
+            if (!d.isSelected(i) && i != d.activeOrNone()) continue;
+            // Un objet déformé d'un seul calque peut garder sa déformation, dans ses pixels ; pas plusieurs calques
+            const img::Layer& l = d.layer(i);
+            const bool warped = img::placementWarps(l), lone = img::loneSmartContents(l);
+            if (img::placementTransforms(l) || (warped && lone && !(keep && !l.smart->filters.empty()))) transformed = true;
+            if (warped && !lone) dropWarp = true;
+        }
         if (transformed && !settings.value(skipKey).toBool()) {
             QMessageBox box(QMessageBox::Question, tr("Convertir en calques"), tr("Conserver la transformation de l'objet dynamique sur les calques convertis ?"),
                             QMessageBox::Yes | QMessageBox::No, this);
@@ -434,13 +440,22 @@ void MainWindow::convertSmartToLayers()
             retain = answer == QMessageBox::Yes;
             if (retain && skip->isChecked()) settings.setValue(skipKey, true);
         }
+        if (dropWarp && retain) {
+            // Adobe : la conversion rend les calques d'origine et abandonne les transformations
+            QMessageBox box(QMessageBox::Warning, tr("Convertir en calques"),
+                            tr("L'objet dynamique déformé contient plusieurs calques. Ils reviendront à leur taille d'origine, sans la déformation."), QMessageBox::Ok | QMessageBox::Cancel, this);
+            box.setObjectName(QStringLiteral("convertToLayersWarpBox"));
+            box.button(QMessageBox::Ok)->setText(tr("Convertir"));
+            box.button(QMessageBox::Cancel)->setText(tr("Annuler"));
+            box.setDefaultButton(QMessageBox::Ok);
+            if (box.exec() != QMessageBox::Ok) return;
+        }
     }
     int lost = 0;
-    if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost, retain); }, tr("Convertir l'objet dynamique en calques"))) {
+    if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost, retain, dropWarp); }, tr("Convertir l'objet dynamique en calques"))) {
         if (keep && lost > 0) statusBar()->showMessage(tr("Converti en calques. Filtres dynamiques impossibles à conserver, supprimés : %1").arg(lost), 8000);
     } else
-        QMessageBox::information(this, tr("Imagine"),
-                                 tr("Impossible de convertir en calques un objet dynamique déformé : pixellisez-le (Calque › Objets dynamiques › Pixellisation)."));
+        QMessageBox::information(this, tr("Imagine"), tr("Impossible de convertir cet objet dynamique en calques."));
 }
 
 void MainWindow::resetSmartTransform()

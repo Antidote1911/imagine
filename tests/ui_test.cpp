@@ -78164,6 +78164,126 @@ private slots:
         canvas->cancelTransform();
     }
 
+    // L et H d'un objet dynamique partent de la taille de son contenu (100 % : sa taille d'origine), un objet déformé se
+    // convertit en calques, et un PSB s'importe, se lie, remplace un contenu et en sort
+    void smartObjectSizePsbAndWarpToLayers()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        // Un PSB de deux calques, et un autre
+        const auto psb = [&](const char* name, img::Rgba8 color) {
+            auto* canvas = w.newDocument(80, 40, true);
+            canvas->session()->doc().layer(0).pixels.fillRect({0, 0, 80, 40}, color);
+            const int over = canvas->session()->doc().addLayer("Dessus");
+            canvas->session()->doc().layer(over).pixels.fillRect({0, 0, 20, 40}, {0, 0, 255, 255});
+            canvas->session()->commit(QStringLiteral("PSB"));
+            const QString path = dir.filePath(QLatin1String(name));
+            const bool ok = w.writeFile(canvas, path);
+            canvas->session()->markSaved({});
+            w.command(QStringLiteral("file.close"))->trigger();
+            QFile f(path);
+            // Version 2 : c'est bien un PSB
+            return ok && f.open(QIODevice::ReadOnly) && f.read(6) == QByteArray("8BPS\0\2", 6) ? path : QString();
+        };
+        const QString first = psb("un.psb", {200, 0, 0, 255}), second = psb("deux.psb", {0, 200, 0, 255});
+        QVERIFY(!first.isEmpty() && !second.isEmpty());
+        auto* canvas = w.newDocument(300, 200, true);
+        auto* s = canvas->session();
+        const auto active = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        const auto center = [&] { return s->render().pixelColor(150, 100); };
+        for (const bool linked : {true, false}) {
+            w.placeFile(linked, first);
+            canvas->commitTransform();
+            QVERIFY(active().smart && active().smart->contents->layerCount() == 2);
+            QCOMPARE(active().smart->linked(), linked);
+            QCOMPARE(center(), QColor(200, 0, 0));
+        }
+        w.replaceSmartContents(second);
+        QCOMPARE(center(), QColor(0, 200, 0));
+        const QString out = dir.filePath(QStringLiteral("sorti.psb"));
+        w.exportSmartContents(out);
+        img::Document back;
+        QString error;
+        QVERIFY2(psdfiles::read(out, back, error), qPrintable(error));
+        QVERIFY(back.layerCount() == 2 && back.width() == 80);
+        const QString whole = dir.filePath(QStringLiteral("tout.psd"));
+        QVERIFY(w.writeFile(canvas, whole, true));
+        img::Document reread;
+        QVERIFY2(psdfiles::read(whole, reread, error), qPrintable(error));
+        QVERIFY(reread.activeLayer()->smart && reread.activeLayer()->smart->contents->layerCount() == 2);
+
+        // 50 % : les champs le disent à la réouverture ; 100 % rend la taille du contenu
+        for (const auto [from, to, size] : {std::tuple{100., 50., 40}, std::tuple{50., 100., 80}}) {
+            QVERIFY(canvas->beginTransform());
+            auto* width = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformWidth"));
+            auto* height = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformHeight"));
+            QVERIFY(width && height);
+            QCOMPARE(width->value(), from);
+            QCOMPARE(height->value(), from);
+            width->setValue(to);
+            QCOMPARE(height->value(), to); // proportions liées
+            canvas->commitTransform();
+            QCOMPARE(img::contentBounds(active()).w, size);
+        }
+
+        // Déformé, deux calques : prévenu que la déformation part ; Annuler ne change rien
+        const auto warp = [&] {
+            QVERIFY(s->editLayers([](img::Document& d) {
+                const img::Rect b = img::contentBounds(*d.activeLayer());
+                return img::warpSmartObject(d.layer(d.active()), img::Warp{.style = img::WarpStyle::Arc, .bend = 50, .bounds = {double(b.x), double(b.y), double(b.right()), double(b.bottom())}});
+            }, QStringLiteral("Déformation")));
+        };
+        const auto answer = [&](const char* name, QMessageBox::StandardButton button, bool& asked) {
+            QTimer::singleShot(0, &w, [&asked, name, button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto close = qScopeGuard([&] { if (box->isVisible()) box->reject(); });
+                QCOMPARE(box->objectName(), QLatin1String(name));
+                asked = true;
+                box->button(button)->click();
+            });
+            w.command(QStringLiteral("layer.smartObjects.convertToLayers"))->trigger();
+        };
+        QSettings().remove(QStringLiteral("dialogs/convertToLayersRetainSkip"));
+        warp();
+        const QImage arched = s->render();
+        const int layers = s->doc().layerCount();
+        for (const bool yes : {false, true}) {
+            bool asked = false;
+            answer("convertToLayersWarpBox", yes ? QMessageBox::Ok : QMessageBox::Cancel, asked);
+            QVERIFY(asked);
+            QCOMPARE(s->doc().layerCount(), yes ? layers + 2 : layers);
+            if (!yes) QCOMPARE(s->render(), arched);
+        }
+        QVERIFY(active().group);
+        s->undo();
+        QCOMPARE(s->render(), arched);
+        s->undo();
+        // Un seul calque : la question de la transformation ; Oui garde l'image, Non rend le calque droit
+        s->editLayers([](img::Document& d) {
+            img::Document c(80, 40);
+            c.addLayer("Seul");
+            c.layer(0).pixels.fillRect({0, 0, 80, 40}, {90, 60, 30, 255});
+            return img::replaceSmartContents(d, d.activeLayer()->smart->contentsId, std::make_shared<const img::Document>(std::move(c)), false) > 0;
+        }, QStringLiteral("Contenu"));
+        warp();
+        const QImage bent = s->render();
+        for (const bool yes : {true, false}) {
+            bool asked = false;
+            answer("convertToLayersRetainBox", yes ? QMessageBox::Yes : QMessageBox::No, asked);
+            QVERIFY(asked && !active().smart);
+            if (yes) QCOMPARE(s->render(), bent);
+            else QCOMPARE(img::contentBounds(active()).h, 40);
+            s->undo();
+            QVERIFY(active().smart);
+        }
+        s->markSaved({});
+    }
+
     void smartObjectBoxStaysOnTheObject()
     {
         MainWindow w;

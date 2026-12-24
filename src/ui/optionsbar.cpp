@@ -2974,6 +2974,7 @@ QWidget* OptionsBar::transformPage()
     transformLink_->setCheckable(true);
     l->addWidget(transformLink_);
     transformH_ = field(tr("H :"), QStringLiteral(" %"), -100000, 100000, 1, 68);
+    transformH_->setObjectName(QStringLiteral("transformHeight"));
     const int freeFrom = l->count();
     l->addWidget(new QLabel(QStringLiteral("∠")));
     transformAngle_ = field(QString(), QStringLiteral(" °"), -180, 180, 1, 62);
