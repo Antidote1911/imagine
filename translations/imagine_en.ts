@@ -3778,14 +3778,6 @@
         <translation>Duplicate Channel…</translation>
     </message>
     <message>
-        <source>Dupliquer la couche</source>
-        <translation>Duplicate Channel</translation>
-    </message>
-    <message>
-        <source>Dupliquer :</source>
-        <translation>Duplicate:</translation>
-    </message>
-    <message>
         <source>%1 copie</source>
         <translation>%1 copy</translation>
     </message>
@@ -15412,6 +15404,10 @@ Do you want to continue?</translation>
         <source>Il n&apos;y a aucun espace de travail à supprimer. L&apos;espace de travail actif et les espaces de travail prédéfinis ne peuvent pas être supprimés.</source>
         <translation>There are no workspaces to delete. The current workspace and the built-in workspaces cannot be deleted.</translation>
     </message>
+    <message>
+        <source>Dupliquer la couche</source>
+        <translation>Duplicate Channel</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -25686,6 +25682,27 @@ Do you want to continue?</translation>
     <message>
         <source>Sélecteur de couleurs (couleur de fond)</source>
         <translation>Color Picker (Fill Color)</translation>
+    </message>
+    <message>
+        <source>Dupliquer la couche</source>
+        <translation>Duplicate Channel</translation>
+    </message>
+    <message>
+        <source>Dupliquer :</source>
+        <translation>Duplicate:</translation>
+    </message>
+    <message>
+        <source>%1 copie</source>
+        <translation>%1 copy</translation>
+    </message>
+    <message>
+        <source>En tant que :</source>
+        <translation>As:</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <comment>couche</comment>
+        <translation>Invert</translation>
     </message>
 </context>
 <context>

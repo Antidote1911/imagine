@@ -76137,9 +76137,9 @@ private slots:
         QTRY_COMPARE(s->maskView(), 2);
         // Dupliquer la couche : le masque devient une couche alpha
         QTimer::singleShot(0, [] {
-            auto* dlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            QVERIFY(dlg);
-            QCOMPARE(dlg->textValue(), QStringLiteral("Calque 1 Masque copie"));
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->objectName() == QStringLiteral("duplicateChannelDialog"));
+            QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("duplicateChannelName"))->text(), QStringLiteral("Calque 1 Masque copie"));
             dlg->accept();
         });
         panel->contextChoice_ = 0;
@@ -76155,6 +76155,95 @@ private slots:
         CanvasWidget* other = w.newDocument(50, 50, true);
         QCOMPARE(int(other->session()->doc().maskOverlayOpacity), 70);
         QSettings().remove(QStringLiteral("masks"));
+    }
+
+    // Dupliquer la couche… : dans ce document, un document ouvert de même taille ou un nouveau, inversée ou non
+    void duplicateChannelTo()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* small = w.newDocument(60, 40, true)->session();
+        Session* same = w.newDocument(100, 80, true)->session();
+        QVERIFY(img::convertDepth(same->doc(), img::SampleType::U16, false, "Fond", "Fusion"));
+        Session* s = w.newDocument(100, 80, true)->session();
+        s->selectMask(img::Mask::rect(100, 80, {10, 10, 30, 20}), QStringLiteral("Sélection"));
+        QVERIFY(s->saveSelection(-1, QStringLiteral("Forme"), img::Mask::Op::Replace));
+        QCOMPARE(s->doc().channels.size(), size_t(1));
+        const auto value = [](const img::Plane& p, int x, int y) { return int(p.pixels.pixel(x - p.x, y - p.y).r); };
+        QCOMPARE(value(s->doc().channels[0].plane, 20, 20), 255);
+        QCOMPARE(value(s->doc().channels[0].plane, 60, 60), 0);
+        ChannelsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets()) // le panneau peut flotter hors de la fenêtre
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        QVERIFY(panel);
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("channelList"));
+        QTRY_COMPARE(list->count(), 5);
+        QStringList targets;
+        // Le menu de la ligne row, le choix puis OK ; document : le rang parmi les destinations
+        const auto duplicate = [&](int row, int document, bool invert, const QString& name = {}) {
+            bool shown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->objectName() == QStringLiteral("duplicateChannelDialog"));
+                shown = true;
+                auto* to = dlg->findChild<QComboBox*>(QStringLiteral("duplicateChannelDocument"));
+                targets.clear();
+                for (int i = 0; i < to->count(); ++i) targets << to->itemText(i);
+                QCOMPARE(to->currentText(), s->title());
+                if (document >= 0) to->setCurrentIndex(document);
+                dlg->findChild<QCheckBox*>(QStringLiteral("duplicateChannelInvert"))->setChecked(invert);
+                if (!name.isEmpty()) dlg->findChild<QLineEdit*>(QStringLiteral("duplicateChannelName"))->setText(name);
+                dlg->accept();
+            });
+            panel->contextChoice_ = 0;
+            const QPoint at = list->visualItemRect(list->item(row)).center();
+            QContextMenuEvent ev(QContextMenuEvent::Mouse, at, list->viewport()->mapToGlobal(at));
+            QApplication::sendEvent(list->viewport(), &ev);
+            QVERIFY(shown);
+        };
+        // Ici, inversée ; le document d'une autre taille n'est pas proposé
+        duplicate(4, -1, true);
+        QCOMPARE(targets, (QStringList{same->title(), s->title(), QStringLiteral("Nouveau")}));
+        QCOMPARE(s->doc().channels.size(), size_t(2));
+        QCOMPARE(s->doc().channels[1].name, std::string("Forme copie"));
+        QCOMPARE(value(s->doc().channels[1].plane, 20, 20), 0);
+        QCOMPARE(value(s->doc().channels[1].plane, 60, 60), 255);
+        QCOMPARE(value(s->doc().channels[0].plane, 20, 20), 255);
+        // Un autre document, à sa profondeur : celui-ci reste actif et son historique ne bouge pas
+        const int here = s->history().count(), there = same->history().count();
+        QTRY_COMPARE(list->count(), 6);
+        duplicate(4, 0, false, QStringLiteral("Ailleurs"));
+        QCOMPARE(w.currentSession(), s);
+        QCOMPARE(s->history().count(), here);
+        QCOMPARE(s->doc().channels.size(), size_t(2));
+        QCOMPARE(same->history().count(), there + 1);
+        QCOMPARE(same->history().label(same->history().index()), QStringLiteral("Dupliquer la couche"));
+        QCOMPARE(same->doc().channels.size(), size_t(1));
+        QCOMPARE(same->doc().channels[0].name, std::string("Ailleurs"));
+        QCOMPARE(same->doc().channels[0].plane.pixels.color(), img::coverageColor(img::SampleType::U16));
+        QCOMPARE(value(same->doc().channels[0].plane, 20, 20), 255);
+        QCOMPARE(value(same->doc().channels[0].plane, 60, 60), 0);
+        QVERIFY(small->doc().channels.empty());
+        same->undo();
+        QVERIFY(same->doc().channels.empty());
+        // Un nouveau : niveaux de gris, un seul calque, au nom de la copie, à enregistrer (PhotoCraft #29523)
+        duplicate(4, 2, true, QStringLiteral("Négatif"));
+        Session* fresh = w.currentSession();
+        QVERIFY(fresh != s && fresh != same && fresh != small);
+        const img::Document& d = fresh->doc();
+        QVERIFY(d.color.format.mode == img::ColorMode::Grayscale && d.color.format.sample == s->doc().color.format.sample);
+        QVERIFY(d.width() == 100 && d.height() == 80 && d.layerCount() == 1 && d.channels.empty());
+        QVERIFY(fresh->title().contains(QStringLiteral("Négatif")));
+        QVERIFY(fresh->isModified());
+        const QImage shown = fresh->render();
+        QCOMPARE(shown.pixelColor(20, 20), QColor(Qt::black));
+        QCOMPARE(shown.pixelColor(60, 60), QColor(Qt::white));
+        QCOMPARE(s->history().count(), here);
+        QCOMPARE(s->doc().channels.size(), size_t(2));
     }
 
     // Image au profil d'un autre espace : la question de Couleurs… ; convertie, ou gardée avec son profil

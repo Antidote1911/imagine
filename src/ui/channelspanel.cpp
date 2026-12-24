@@ -12,7 +12,6 @@
 
 #include <QApplication>
 #include <QBoxLayout>
-#include <QInputDialog>
 #include <QListWidget>
 #include <QMenu>
 #include <QMouseEvent>
@@ -555,18 +554,7 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         const bool mask = c == kMask;
         const QString maskName = mask ? list_->item(row)->text() : QString();
         menu.addAction(tr("Dupliquer la couche…"), this, [this, k, mask, maskName] {
-            const QString base = mask ? maskName : QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name);
-            bool ok = false;
-            const QString name = QInputDialog::getText(this, tr("Dupliquer la couche"), tr("Dupliquer :"), QLineEdit::Normal, tr("%1 copie").arg(base), &ok);
-            if (!ok || name.trimmed().isEmpty()) return;
-            if (mask) session_->duplicateMaskAsChannel(name.trimmed());
-            else {
-                const std::string source = session_->doc().channels[static_cast<size_t>(k)].name;
-                const bool own = k == session_->alphaTarget();
-                if (!session_->duplicateChannel(k, name.trimmed())) return;
-                if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = source});
-                recorder::add({.kind = recorder::Kind::DuplicateChannel, .text = name.trimmed().toStdString()});
-            }
+            emit duplicateRequested(mask ? -1 : k, mask ? maskName : QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name));
         })->setEnabled(k >= 0 || mask);
         menu.addAction(tr("Supprimer la couche"), this, [this, k, mask] {
             if (mask) {

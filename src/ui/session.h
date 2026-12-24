@@ -524,6 +524,10 @@ public:
     bool moveChannel(int from, int to);
     bool selectionFromColorChannel(int c, img::Mask::Op op); // Ctrl + clic sur la composite ou une couleur
     bool duplicateChannel(int k, const QString& name);
+    // Dupliquer la couche… : la couche k, ou le masque de fusion du calque actif (−1), sous ce nom, inversée ou non ; et sa
+    // réception ici, venue d'un document de même taille
+    std::optional<img::AlphaChannel> channelCopy(int k, const QString& name, bool invert) const;
+    bool receiveChannel(img::AlphaChannel channel);
     bool deleteChannel(int k);
     bool setChannelOptions(int k, const img::AlphaChannel& options, const QString& label); // nom, couleur, opacité
     QString nextChannelName() const;              // « Alpha 1 », « Alpha 2 »…

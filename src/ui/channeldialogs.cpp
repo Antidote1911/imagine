@@ -221,6 +221,43 @@ std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::A
 std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, true); }
 std::optional<img::AlphaChannel> askNewChannel(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, false, true); }
 
+std::optional<DuplicateChannel> askDuplicateChannel(QWidget* parent, const QString& channel, const QStringList& documents, int own)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("duplicateChannelDialog"));
+    dlg.setWindowTitle(QObject::tr("Dupliquer la couche"));
+    auto* root = new QHBoxLayout(&dlg);
+    auto* left = new QVBoxLayout;
+    auto* top = new QGridLayout;
+    top->addWidget(new QLabel(QObject::tr("Dupliquer :")), 0, 0);
+    top->addWidget(new QLabel(channel), 0, 1);
+    auto* name = new QLineEdit(QObject::tr("%1 copie").arg(channel));
+    name->setObjectName(QStringLiteral("duplicateChannelName"));
+    name->selectAll();
+    top->addWidget(new QLabel(QObject::tr("En tant que :")), 1, 0);
+    top->addWidget(name, 1, 1);
+    left->addLayout(top);
+    auto* box = new QGroupBox(QObject::tr("Destination"));
+    auto* to = new QGridLayout(box);
+    auto* document = new QComboBox;
+    document->setObjectName(QStringLiteral("duplicateChannelDocument"));
+    document->addItems(documents);
+    document->addItem(QObject::tr("Nouveau"));
+    document->setCurrentIndex(own);
+    to->addWidget(new QLabel(QObject::tr("Document :")), 0, 0);
+    to->addWidget(document, 0, 1);
+    auto* invert = new QCheckBox(QObject::tr("Inverser", "couche"));
+    invert->setObjectName(QStringLiteral("duplicateChannelInvert"));
+    to->addWidget(invert, 1, 1);
+    left->addWidget(box);
+    left->addStretch();
+    root->addLayout(left, 1);
+    buttons(dlg, root);
+    name->setFocus();
+    if (dlg.exec() != QDialog::Accepted || name->text().trimmed().isEmpty()) return std::nullopt;
+    return DuplicateChannel{name->text().trimmed(), document->currentIndex(), invert->isChecked()};
+}
+
 QStringList colorChannelNames(img::ColorMode mode)
 {
     switch (mode) {

@@ -459,6 +459,11 @@ std::vector<Document> splitChannels(const Document& doc, const std::string& back
     return out;
 }
 
+Document channelDocument(const Document& like, const LayerMask& plane, const std::string& background)
+{
+    return grayDocument(like, planeValues(like, plane), background);
+}
+
 std::optional<Document> mergeChannels(const std::vector<const Document*>& sources, ColorMode mode, const std::string& background, const std::string& alpha)
 {
     const auto colors = static_cast<size_t>(colorChannels(mode));

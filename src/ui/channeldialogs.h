@@ -38,6 +38,15 @@ std::optional<img::AlphaChannel> askNewChannel(QWidget* parent, const img::Alpha
 // Nouvelle couche de ton direct… : le nom, la couleur et la densité de l'encre
 std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start);
 
+// Dupliquer la couche… : le nom, Inverser et la destination, index dans documents ou leur nombre pour Nouveau. own : le
+// document d'origine, proposé
+struct DuplicateChannel {
+    QString name;
+    int document = 0;
+    bool invert = false;
+};
+std::optional<DuplicateChannel> askDuplicateChannel(QWidget* parent, const QString& channel, const QStringList& documents, int own);
+
 // Noms des couches de couleur d'un mode (RVB, CMJN, Lab ; un seul nom pour les autres), et de la couche composite
 QStringList colorChannelNames(img::ColorMode mode);
 // Couches d'une source (Appliquer une image, Opérations et leur « Masque… »), chacune avec son numéro de core/applyimage.h ;

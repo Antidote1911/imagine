@@ -6961,32 +6961,45 @@ bool Session::moveChannel(int from, int to)
     return true;
 }
 
-bool Session::duplicateChannel(int k, const QString& name)
+std::optional<img::AlphaChannel> Session::channelCopy(int k, const QString& name, bool invert) const
 {
-    if (k < 0 || k >= static_cast<int>(doc_.channels.size())) return false;
-    img::AlphaChannel c = doc_.channels[static_cast<size_t>(k)];
+    img::AlphaChannel c;
+    if (k >= 0) {
+        if (k >= static_cast<int>(doc_.channels.size())) return std::nullopt;
+        c = doc_.channels[static_cast<size_t>(k)];
+        c.visible = false;
+    } else {
+        const img::Layer* l = doc_.activeLayer();
+        if (!l || !l->mask) return std::nullopt;
+        c.plane = *l->mask;
+        c.plane.enabled = true;
+        c.plane.density = 1.f;
+        c.plane.feather = 0.f;
+    }
     c.name = name.toStdString();
-    c.visible = false;
-    insertChannel(std::move(c));
+    if (invert) img::applyAdjustment(c.plane, doc_.bounds(), {.kind = img::Adjustment::Kind::Invert}, {});
+    return c;
+}
+
+bool Session::receiveChannel(img::AlphaChannel channel)
+{
+    img::fitCoverage(channel.plane.pixels, doc_.color.format.sample);
+    insertChannel(std::move(channel));
     emit layersChanged();
     commit(tr("Dupliquer la couche"));
     return true;
 }
 
+bool Session::duplicateChannel(int k, const QString& name)
+{
+    auto c = k < 0 ? std::nullopt : channelCopy(k, name, false);
+    return c && receiveChannel(std::move(*c));
+}
+
 bool Session::duplicateMaskAsChannel(const QString& name)
 {
-    const img::Layer* l = doc_.activeLayer();
-    if (!l || !l->mask) return false;
-    img::AlphaChannel c;
-    c.name = name.toStdString();
-    c.plane = *l->mask;
-    c.plane.enabled = true;
-    c.plane.density = 1.f;
-    c.plane.feather = 0.f;
-    insertChannel(std::move(c));
-    emit layersChanged();
-    commit(tr("Dupliquer la couche"));
-    return true;
+    auto c = channelCopy(-1, name, false);
+    return c && receiveChannel(std::move(*c));
 }
 
 bool Session::deleteChannel(int k)

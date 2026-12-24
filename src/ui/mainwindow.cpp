@@ -1608,6 +1608,7 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::deleteMaskRequested, this, [this] {
         if (QAction* a = commands_.value(QStringLiteral("layer.layerMask.delete")); a && a->isEnabled()) a->trigger();
     });
+    connect(channelsPanel_, &ChannelsPanel::duplicateRequested, this, &MainWindow::duplicateChannelDialog);
     connect(channelsPanel_, &ChannelsPanel::optionsRequested, this, &MainWindow::channelOptions);
     connect(channelsPanel_, &ChannelsPanel::newChannelRequested, this, [this] {
         Session* s = idleSession();
@@ -5995,6 +5996,44 @@ void MainWindow::channelOptions(int index)
     if (quick || o->spot) return;
     if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = name});
     recorder::add({.kind = recorder::Kind::ChannelOptions, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
+}
+
+// Destinations de PhotoCraft (channel.duplicate) : ce document, un document ouvert de même taille, ou un nouveau, en niveaux
+// de gris
+void MainWindow::duplicateChannelDialog(int channel, const QString& name)
+{
+    const QPointer<Session> s = idleSession();
+    if (!s) return;
+    std::vector<QPointer<Session>> targets;
+    QStringList titles;
+    for (int k = 0; k < tabs_->count(); ++k) {
+        const CanvasWidget* c = canvasAt(k);
+        Session* one = c ? c->session() : nullptr;
+        if (!one || std::ranges::find(targets, one, &QPointer<Session>::data) != targets.end()) continue; // une autre vue du même document
+        const img::Document& d = one->doc();
+        if (one != s && (d.width() != s->doc().width() || d.height() != s->doc().height() || d.color.format.mode == img::ColorMode::Bitmap)) continue;
+        targets.emplace_back(one);
+        titles << one->title();
+    }
+    const auto own = static_cast<int>(std::ranges::find(targets, s.data(), &QPointer<Session>::data) - targets.begin());
+    const std::string source = channel >= 0 ? s->doc().channels[static_cast<size_t>(channel)].name : std::string();
+    const bool targeted = channel == s->alphaTarget();
+    const auto pick = askDuplicateChannel(this, name, titles, own);
+    if (!pick || !s || s != idleSession()) return;
+    auto copy = s->channelCopy(channel, pick->name, pick->invert);
+    if (!copy) return;
+    if (pick->document == static_cast<int>(targets.size())) {
+        auto* fresh = new Session(img::channelDocument(s->doc(), copy->plane, tr("Arrière-plan").toStdString()), tr("Dupliquer la couche"));
+        fresh->setUntitledName(pick->name);
+        fresh->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29523)
+        addCanvas(fresh);
+        return;
+    }
+    const QPointer<Session> to = targets[static_cast<size_t>(pick->document)];
+    if (!to || !to->receiveChannel(std::move(*copy)) || to != s || channel < 0) return;
+    if (!targeted) recorder::add({.kind = recorder::Kind::SelectChannel, .text = source});
+    recorder::add({.kind = recorder::Kind::DuplicateChannel, .text = pick->name.toStdString()});
+    if (pick->invert) recorder::command("image.adjustments.invert"); // rejouée, la copie est la couche ciblée
 }
 
 void MainWindow::maskDisplayOptions()

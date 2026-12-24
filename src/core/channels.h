@@ -78,6 +78,9 @@ Mask selectionFromColorChannel(const Document& doc, int channel);
 // profondeur et résolution. Rien si l'image a plus d'un calque ou un groupe (canSplit).
 bool canSplit(const Document& doc);
 std::vector<Document> splitChannels(const Document& doc, const std::string& background);
+// Dupliquer la couche vers un nouveau document : la couche seule, en niveaux de gris, à la taille, la profondeur et la
+// résolution de like (PhotoCraft, gray_document)
+Document channelDocument(const Document& like, const LayerMask& plane, const std::string& background);
 // Fusionner les couches : des documents gris de même taille deviennent les couches d'un document mode (RVB, CMJN ou
 // Lab) ; ceux en trop, des couches « alpha n ». Vide s'ils ne conviennent pas.
 std::optional<Document> mergeChannels(const std::vector<const Document*>& sources, ColorMode mode, const std::string& background, const std::string& alpha);

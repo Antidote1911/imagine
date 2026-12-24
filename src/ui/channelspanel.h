@@ -35,6 +35,7 @@ public:
 
 signals:
     void newSpotRequested();
+    void duplicateRequested(int channel, const QString& name); // Dupliquer la couche… ; −1 : le masque de fusion, sous le nom de sa ligne
     void newChannelRequested(); // Nouvelle couche… : sa boîte d'options
     void mergeSpotRequested(int channel);
     void splitRequested(); // Diviser les couches
