@@ -857,6 +857,15 @@ bool Document::layerPaintsAt(int i, int x, int y) const
 
 namespace {
 
+// Le cadre d'un contour, borné pour qu'une épaisseur ou un tracé démesurés d'un fichier abîmé restent des entiers
+Rect strokeFrame(const std::array<double, 4>& box, const ShapeStroke& stroke)
+{
+    const double m = strokeReach(stroke);
+    const auto at = [](double v) { return static_cast<int>(std::clamp(v, -1e8, 1e8)); };
+    const int x = at(std::floor(box[0] - m)), y = at(std::floor(box[1] - m));
+    return {x, y, at(std::ceil(box[2] + m)) - x, at(std::ceil(box[3] + m)) - y};
+}
+
 // Ce que peignent des calques, effets et contours compris, au-delà du document aussi
 Rect paintedBounds(const std::vector<Layer>& layers, Rect canvas)
 {
@@ -867,11 +876,7 @@ Rect paintedBounds(const std::vector<Layer>& layers, Rect canvas)
         if (l.style && l.style->active()) margin = std::max(margin, effectsMargin(*l.style));
         if (l.artboard) area = area.united(l.artboard->rect);
         if (l.stroke && l.vmask)
-            if (const auto b = l.vmask->path.controlBounds()) {
-                const float m = strokeReach(*l.stroke);
-                const int x = static_cast<int>(std::floor((*b)[0] - m)), y = static_cast<int>(std::floor((*b)[1] - m));
-                area = area.united({x, y, static_cast<int>(std::ceil((*b)[2] + m)) - x, static_cast<int>(std::ceil((*b)[3] + m)) - y});
-            }
+            if (const auto b = l.vmask->path.controlBounds()) area = area.united(strokeFrame(*b, *l.stroke));
         if (l.filterLayer) area = area.united(canvas);
         else if (!l.group && !l.adjustment) area = area.united(l.fill ? canvas : l.bounds());
     }
@@ -2703,7 +2708,7 @@ Rect fillFrame(const Layer& l, Rect canvas)
     return withPath(b.empty() ? canvas : b);
 }
 
-void rasterizeShapeStroke(Layer& l)
+void rasterizeShapeStroke(Layer& l, Rect canvas)
 {
     if (auto aligned = alignedShapeMask(l)) l.vmask = std::move(aligned);
     l.alignEdges = false;
@@ -2715,9 +2720,10 @@ void rasterizeShapeStroke(Layer& l)
     const ShapeStroke& st = *stroke;
     const auto cb = vm->path.controlBounds();
     if (!cb) return;
-    const float reach = strokeReach(st);
-    const int x0 = static_cast<int>(std::floor((*cb)[0] - reach)), y0 = static_cast<int>(std::floor((*cb)[1] - reach));
-    const Rect b{x0, y0, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0};
+    // Le contour se garde aussi hors du canevas, tant qu'il reste d'une taille raisonnable
+    constexpr int64_t kMaxPixels = int64_t{64} << 20;
+    Rect b = strokeFrame(*cb, st);
+    if (static_cast<int64_t>(b.w) * b.h > kMaxPixels) b = b.intersected(canvas);
     if (b.empty()) return;
     const std::vector<float> cov = l.pixels.color() ? strokeCoverage(vm->path, st, b) : strokeCoverage8(vm->path, st, b);
     StrokeRow brush(st, *vm, b, b);

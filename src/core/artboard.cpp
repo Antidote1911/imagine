@@ -139,7 +139,7 @@ Rect shapeExtent(const Document& doc, int i)
     Layer shown = l;
     shown.mask.reset();
     rasterizeFill(shown, {b.x - 1, b.y - 1, b.w + 2, b.h + 2});
-    rasterizeShapeStroke(shown);
+    rasterizeShapeStroke(shown, b);
     return contentBounds(shown);
 }
 

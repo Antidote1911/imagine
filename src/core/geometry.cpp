@@ -1193,7 +1193,7 @@ Rect placedPixels(const Document& doc, int i, Rect bounds)
     Layer shown = l;
     if (l.shape) {
         rasterizeFill(shown, doc.bounds());
-        rasterizeShapeStroke(shown);
+        rasterizeShapeStroke(shown, doc.bounds());
     }
     applyLayerMask(shown, doc.bounds());
     applyVectorMask(shown);

@@ -135,6 +135,17 @@ void strokePolyline(std::vector<Poly>& out, Poly pts, bool closed, double h, con
     }
 }
 
+// Des tirets trop petits pour se voir, que seul un fichier abîmé demande : le trait reste continu au lieu de se couper en
+// milliards de morceaux (PhotoCraft s'arrête aussi à 100 000 pas de tirets par forme)
+bool tooManyDashes(const Poly& pts, bool closed, const std::vector<double>& pattern)
+{
+    constexpr double kMaxDashes = 100000;
+    double length = 0, period = 0;
+    for (size_t i = 0; i + (closed ? 0 : 1) < pts.size(); ++i) length += len(sub(pts[(i + 1) % pts.size()], pts[i]));
+    for (const double v : pattern) period += v;
+    return !(length * static_cast<double>(pattern.size()) <= kMaxDashes * period);
+}
+
 // Une ligne brisée coupée en tirets (longueurs en px, alternativement trait et espace)
 std::vector<Poly> dashed(const Poly& pts, bool closed, const std::vector<double>& pattern, double offset)
 {
@@ -216,7 +227,7 @@ static std::vector<Poly> strokeOutline(const Path& path, const ShapeStroke& s, b
     for (const Subpath& sp : outline ? outline->subpaths : path.subpaths) {
         const Poly pts = eightBit ? flattenMask8(sp) : flatten(sp, 0.05);
         if (pts.empty()) continue;
-        if (!dashedLine) {
+        if (!dashedLine || tooManyDashes(pts, sp.closed, pattern)) {
             strokePolyline(polys, pts, sp.closed, h, s);
             continue;
         }

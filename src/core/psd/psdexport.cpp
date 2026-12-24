@@ -479,7 +479,7 @@ void Writing::record(const Layer& l)
             image.pixels = TileBuffer();
             image.pixels.setColor(l.pixels.color());
         } else rasterizeFill(image, doc_.bounds());
-        if (l.shape) rasterizeShapeStroke(image);
+        if (l.shape) rasterizeShapeStroke(image, doc_.bounds());
         pixels(r, image);
     } else {
         // Avant les pixels : l'objet dynamique dit ceux qu'il faut

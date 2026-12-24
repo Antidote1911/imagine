@@ -7598,7 +7598,7 @@ bool Session::rasterize(bool all)
         l.text.reset(); // le texte n'est plus modifiable : ses pixels restent
         l.smart.reset(); // l'objet dynamique devient ses pixels
         if (l.fill) img::rasterizeFill(l, doc_.bounds());
-        img::rasterizeShapeStroke(l); // le masque vectoriel aussi, puis le contour par-dessus, comme dans Photoshop (Pixelliser › Calque)
+        img::rasterizeShapeStroke(l, doc_.bounds()); // le masque vectoriel aussi, puis le contour par-dessus, comme dans Photoshop (Pixelliser › Calque)
         any = true;
     }
     if (!any) return false;
@@ -7642,7 +7642,7 @@ bool Session::rasterizePart(RasterizePart part)
     case RasterizePart::Shape: // la forme entière devient des pixels
         if (!l->shape) return false;
         img::rasterizeFill(*l, doc_.bounds());
-        img::rasterizeShapeStroke(*l);
+        img::rasterizeShapeStroke(*l, doc_.bounds());
         label = tr("Pixelliser la forme");
         break;
     case RasterizePart::Fill: // le fond devient des pixels, le masque vectoriel reste

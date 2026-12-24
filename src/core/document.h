@@ -48,8 +48,9 @@ void keepPatternTiles(Layer& l, std::optional<std::array<int, 2>> before, Rect c
 void rasterizeFill(Layer& l, Rect canvas);
 // Le contenu d'un calque de remplissage sur r, en valeurs normalisées du document (couleurs, puis alpha droit)
 void fillNative(const Layer& l, Rect canvas, const DocumentColor& c, Rect r, float* out);
-// Le masque vectoriel appliqué aux pixels (applyVectorMask), puis le contour d'un calque de forme peint par-dessus
-void rasterizeShapeStroke(Layer& l);
+// Le masque vectoriel appliqué aux pixels (applyVectorMask), puis le contour d'un calque de forme peint par-dessus.
+// Un contour de plus de 64 millions de pixels se limite à canvas
+void rasterizeShapeStroke(Layer& l, Rect canvas);
 
 class Document;
 // Fichier › Scripts (règles de PhotoCraft). « Supprimer tous les calques vides » : calques de pixels sans pixel

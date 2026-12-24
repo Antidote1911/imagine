@@ -12170,7 +12170,7 @@ static void testShapeStroke8()
     shape.stroke = st;
     shape.vmask.emplace();
     shape.vmask->path = rect;
-    rasterizeShapeStroke(shape);
+    rasterizeShapeStroke(shape, {0, 0, 100, 100});
     CHECK(shape.pixels.pixel(16, 29).a == 120 && shape.pixels.pixel(27, 15).a == 136);
 }
 
@@ -12320,7 +12320,7 @@ static void testShapeStroke()
     // Pixellisé : le contour extérieur n'est pas coupé par la forme
     d.layer(0).stroke->align = StrokeAlign::Outside;
     rasterizeFill(d.layer(0), d.bounds());
-    rasterizeShapeStroke(d.layer(0));
+    rasterizeShapeStroke(d.layer(0), d.bounds());
     CHECK(!d.layer(0).stroke && !d.layer(0).vmask);
     CHECK((compositeAt(d, 9, 20) == Rgba8{0, 0, 255, 255}) && (compositeAt(d, 20, 20) == Rgba8{255, 0, 0, 255}));
 
@@ -27604,7 +27604,7 @@ static void testFillInks()
     {
         Document flat = d;
         Layer& l = flat.layer(flat.layerCount() - 2);
-        rasterizeShapeStroke(l);
+        rasterizeShapeStroke(l, flat.bounds());
         std::array<float, 5> px{};
         readNative(l.pixels, flat.color, {12, 20, 1, 1}, px.data());
         CHECK(px[4] > 0.99f && std::abs(px[0] - violet[0]) < 0.006f && std::abs(px[1] - violet[1]) < 0.006f && std::abs(px[2] - violet[2]) < 0.006f && px[3] < 0.006f);
@@ -29090,6 +29090,126 @@ static void testPsdDamaged()
     PsdReadOptions tight;
     tight.pixelBudget = 1000;
     CHECK(!readPsd(readFixture("psd/ressources.psd"), d, error, nullptr, tight));
+}
+
+// Remet à zéro le pic de mémoire du programme (Linux) ; faux ailleurs, où il ne se mesure pas
+static bool resetMemoryPeak()
+{
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+    std::ofstream f("/proc/self/clear_refs");
+    return f && (f << 5).flush();
+#else
+    return false;
+#endif
+}
+
+static long memoryKb(const char* field)
+{
+    std::ifstream f("/proc/self/status");
+    for (std::string line; std::getline(f, line);)
+        if (line.starts_with(field)) return std::strtol(line.c_str() + std::strlen(field), nullptr, 10);
+    return -1;
+}
+
+// Des fichiers abîmés de plusieurs façons, à graine fixe : jamais de plantage ni de mémoire démesurée, et un document
+// qui s'ouvre quand même se compose, s'enregistre et se relit
+static void testPsdAltered()
+{
+    using namespace img;
+    std::string error;
+    uint32_t seed = 37;
+    const auto next = [&seed](size_t below) { return static_cast<size_t>((seed = seed * 1664525u + 1013904223u) >> 8) % below; };
+    const bool measured = resetMemoryPeak();
+    const long before = memoryKb("VmRSS:");
+    int opened = 0;
+    const auto open = [&](const std::vector<uint8_t>& bytes, const std::string& what) {
+        readPsdPreview(bytes);
+        Document d(1, 1);
+        if (!readPsd(bytes, d, error)) {
+            CHECK(!error.empty());
+            return false;
+        }
+        ++opened;
+        CHECK(d.width() > 0 && d.height() > 0 && d.layerCount() > 0);
+        std::vector<uint8_t> shown(64 * 64 * 4);
+        d.composite({0, 0, 64, 64}, shown.data(), 64 * 4);
+        const auto written = writePsd(d, error);
+        Document back(1, 1);
+        const bool again = !written.empty() && readPsd(written, back, error) && back.width() == d.width() && back.height() == d.height();
+        if (!again) std::fprintf(stderr, "PSD abîmé non relu : %s : %s\n", what.c_str(), error.c_str());
+        CHECK(again);
+        return true;
+    };
+    const auto put = [](std::vector<uint8_t>& b, size_t at, uint32_t v) {
+        for (size_t k = 0; k < 4 && at + k < b.size(); ++k) b[at + k] = static_cast<uint8_t>(v >> (24 - 8 * k));
+    };
+    constexpr uint32_t kLengths[] = {0, 1, 3, 0xffff, 0x10000, 0x1000000, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff};
+    for (const char* name : {"masques8.psd", "psd/bichromie.psd", "psd/bitmap.psd", "psd/effet_superpositions.psd", "psd/gen_rgb8.psb", "psd/indexe.psd",
+                             "psd/multicouche.psd", "psd/objet_bibliotheque.psd", "psd/objet_style.psd", "psd/ressources.psd", "psd/texte_deforme.psd"}) {
+        const auto whole = readFixture(name);
+        CHECK(open(whole, name));
+        std::vector<size_t> tags; // les signatures des blocs et des ressources
+        for (size_t i = 26; i + 24 < whole.size(); ++i)
+            if (!std::memcmp(&whole[i], "8BIM", 4) || !std::memcmp(&whole[i], "8B64", 4)) tags.push_back(i);
+        CHECK(!tags.empty());
+        if (tags.empty()) continue;
+        for (int k = 0; k < 70; ++k) {
+            auto bytes = whole;
+            const size_t at = 26 + next(bytes.size() - 30), tag = tags[next(tags.size())];
+            switch (k % 7) {
+            case 0: bytes.resize(at); break;                                                     // tronqué
+            case 1: put(bytes, tag + 4 + next(20), kLengths[next(std::size(kLengths))]); break;  // clé ou longueur d'un bloc
+            case 2: put(bytes, 26 + next(400), kLengths[next(std::size(kLengths))]); break;      // longueurs des sections
+            case 3: bytes.erase(bytes.begin() + static_cast<long>(at), bytes.begin() + static_cast<long>(std::min(bytes.size(), at + 1 + next(64)))); break;
+            case 4: {                                                                             // morceau répété ailleurs
+                const std::vector<uint8_t> part(whole.begin() + static_cast<long>(tag), whole.begin() + static_cast<long>(std::min(whole.size(), tag + 1 + next(400))));
+                bytes.insert(bytes.begin() + static_cast<long>(tags[next(tags.size())]), part.begin(), part.end());
+                break;
+            }
+            case 5: bytes[12 + next(14)] = static_cast<uint8_t>(next(256)); break;              // en-tête : canaux, taille, profondeur, mode
+            default:
+                for (int n = 0; n < 4; ++n) bytes[26 + next(bytes.size() - 26)] ^= static_cast<uint8_t>(1u << next(8));
+            }
+            open(bytes, std::string(name) + " " + std::to_string(k));
+        }
+    }
+    CHECK(opened > 100);
+
+    // Les nombres d'une forme : contour démesuré, tirets minuscules, points très loin du canevas
+    Document d(48, 36);
+    ShapeStroke dash;
+    dash.width = 3;
+    dash.dashes = {3, 1};
+    dash.color = {0.5f, 0.25f, 0.1f};
+    Layer& oval = d.layer(d.addLayer("Ovale"));
+    oval.shape = true;
+    oval.fill = std::make_shared<const FillContent>();
+    oval.stroke = dash;
+    oval.vmask.emplace();
+    oval.vmask->path = ellipseShape(6, 6, 30, 24);
+    const auto shape = strictPsd(d, error);
+    const auto find = [&](std::string_view mark) { return static_cast<size_t>(std::search(shape.begin(), shape.end(), mark.begin(), mark.end()) - shape.begin()); };
+    const std::string_view width = "strokeStyleLineWidthUntF#Pxl";
+    const size_t number = find(width) + width.size(), mask = std::min(find("8BIMvmsk"), find("8BIMvsms"));
+    CHECK(number + 8 < shape.size() && mask + 200 < shape.size());
+    if (number + 8 >= shape.size() || mask + 200 >= shape.size()) return;
+    for (const double v : {0., -1., 1e-300, 1e-9, 1e-3, 1e4, 1e6, 1e9, 1e30, 1e300, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+        auto bytes = shape;
+        const auto bits = std::bit_cast<uint64_t>(v);
+        put(bytes, number, static_cast<uint32_t>(bits >> 32));
+        put(bytes, number + 4, static_cast<uint32_t>(bits));
+        CHECK(open(bytes, "épaisseur " + std::to_string(v)));
+        // et une épaisseur du même ordre sur un tracé lui-même démesuré : clé, longueur, version, drapeaux, puis des
+        // enregistrements de 26 octets dont les nœuds suivent l'entête du sous-tracé
+        for (size_t record = mask + 20; record + 26 <= mask + 200; record += 26)
+            if (bytes[record + 1] >= 1 && bytes[record + 1] <= 5 && bytes[record + 1] != 3) put(bytes, record + 2 + 4 * next(6), next(2) ? 0x7fffffffu : 0x80000000u);
+        CHECK(open(bytes, "tracé et épaisseur " + std::to_string(v)));
+    }
+    if (measured) {
+        const long peak = memoryKb("VmHWM:");
+        CHECK(peak - before < 700 * 1024);
+        if (peak - before >= 700 * 1024) std::fprintf(stderr, "PSD abîmés : %ld Mo de plus\n", (peak - before) / 1024);
+    }
 }
 
 static void testPsdEngineAndDescriptors()
@@ -36269,7 +36389,7 @@ static void testLayerColorsBeyondWhite()
         Document flat = d;
         Layer& l = flat.layer(at);
         rasterizeFill(l, flat.bounds());
-        rasterizeShapeStroke(l);
+        rasterizeShapeStroke(l, flat.bounds());
         CHECK(same(pixel(flat, 20, 20).data(), light) && same(pixel(flat, 12, 20).data(), stroke));
     }
     Document board(30, 30);
@@ -37854,6 +37974,7 @@ int main()
     testPsdKeptMerged();
     testPsdRleOverflow();
     testPsdDamaged();
+    testPsdAltered();
     testPsdEngineAndDescriptors();
     testPsdSmartFilters();
     testPsdNestedSmartObjects();
