@@ -15759,6 +15759,34 @@ private slots:
             QVERIFY(!changed(35) && !changed(65));
             last = tool;
         }
+        // Refusé sur un calque masqué, ou avec plusieurs calques choisis (PhotoCraft #29335) ; la cible masque passe
+        {
+            const auto refusal = [&] {
+                QString text;
+                QTimer::singleShot(0, &w, [&] {
+                    if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                        if (auto* box = qobject_cast<QMessageBox*>(dlg)) text = box->text();
+                        dlg->reject();
+                    }
+                });
+                emit panel->actionRequested(PathsPanel::Action::Stroke, true);
+                return text;
+            };
+            s->setLayerVisible(1, false);
+            QVERIFY(refusal().contains(QStringLiteral("le calque cible est masqué")));
+            s->setLayerVisible(1, true);
+            s->toggleLayerSelected(0);
+            s->setActiveLayer(1);
+            QCOMPARE(d.selectedLayers().size(), size_t(1));
+            s->toggleLayerSelected(0);
+            QCOMPARE(d.selectedLayers().size(), size_t(2));
+            QVERIFY(refusal().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
+            s->setActiveLayer(1);
+            QVERIFY(refusal().isEmpty()); // la boîte du choix de l'outil
+            while (s->history().index() > step) s->undo();
+            s->setActiveLayer(1);
+            QVERIFY(!changed(35) && !changed(65));
+        }
         // Un seul composant et un segment droit sans sommet central. La pression doit quand même monter au milieu.
         t.brush.size = 17;
         t.brush.pressureSize = true;

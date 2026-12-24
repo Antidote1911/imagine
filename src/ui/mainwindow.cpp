@@ -7616,6 +7616,16 @@ void MainWindow::deleteLayers()
     s->removeLayer(withContent);
 }
 
+// Contour du tracé : pas sur un calque masqué ni avec plusieurs calques choisis, dont un seul serait peint (PhotoCraft
+// #29335). Un masque, une couche alpha et le mode Masque sont une seule surface.
+QString MainWindow::strokePathRefusal(const Session* s) const
+{
+    if (s->grayTarget()) return {};
+    if (s->severalToFill()) return tr("Impossible de tracer le contour : plusieurs calques sont sélectionnés. Sélectionnez un seul calque.");
+    const img::Layer* l = s->doc().activeLayer();
+    return l && !l->visible ? tr("Impossible de tracer le contour : le calque cible est masqué.") : QString();
+}
+
 bool MainWindow::canPaint(Session* s)
 {
     if (s->alphaTarget() >= 0) return true; // une couche alpha ou le mode Masque : le calque actif n'est pas touché (PhotoCraft edits_channel)
@@ -8095,7 +8105,12 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         break;
     }
     case A::Stroke: {
-        if (!s->pathAt(index) || !canPaint(s)) return;
+        if (!s->pathAt(index)) return;
+        if (const QString why = strokePathRefusal(s); !why.isEmpty()) {
+            QMessageBox::information(this, tr("Imagine"), why);
+            return;
+        }
+        if (!canPaint(s)) return;
         PathStrokeChoice c; // le bouton du panneau utilise toujours le Pinceau, Alt + clic ouvre le choix de l’outil
         if (dialog) {
             const auto chosen = askPathStroke(this, pathStroke_);
@@ -13159,7 +13174,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     }
     case Kind::StrokePath: {
         CanvasWidget* c = currentCanvas();
-        return c && c->session() == s && s->pathAt(s->activePath()) && canPaint(s) && c->strokePath(s->pathForPainting(s->activePath(), {}), static_cast<Tool>(static_cast<int>(op.v[0])), op.v[1] != 0);
+        return c && c->session() == s && s->pathAt(s->activePath()) && strokePathRefusal(s).isEmpty() && canPaint(s) && c->strokePath(s->pathForPainting(s->activePath(), {}), static_cast<Tool>(static_cast<int>(op.v[0])), op.v[1] != 0);
     }
     case Kind::SelectSnapshot:
     case Kind::DeleteSnapshot: {
