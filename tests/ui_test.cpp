@@ -30870,6 +30870,111 @@ private slots:
         QCOMPARE(int(d.layer(d.active()).color), 4);
     }
 
+    // Unités et règles : Largeur et Gouttière ont chacune leur unité, la valeur reste en points (PhotoCraft #26005) ; deux
+    // colonnes et boutons de Taille Point/Pica (PhotoCraft #26003)
+    void columnSizeUnits()
+    {
+        const auto initial = Preferences::load();
+        const auto restore = qScopeGuard([&] { initial.save(); });
+        Preferences start = initial;
+        start.columnWidth = 180;
+        start.columnGutter = 11.99927;
+        start.columnWidthUnit = start.columnGutterUnit = 4;
+        start.traditionalPoints = false;
+        start.save();
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto edit = [&](const std::function<void(QDialog*)>& change) {
+            QTimer::singleShot(40, &w, [change] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                change(d);
+            });
+            w.command(QStringLiteral("edit.preferences.unitsAndRulers"))->trigger();
+        };
+        const auto find = [](QDialog* d) {
+            struct Page {
+                QDoubleSpinBox *width, *gap, *print;
+                QComboBox *widthUnit, *gapUnit;
+                QRadioButton *postScript, *traditional;
+            };
+            return Page{d->findChild<QDoubleSpinBox*>("columnWidth"), d->findChild<QDoubleSpinBox*>("columnGutter"), d->findChild<QDoubleSpinBox*>("printResolution"),
+                        d->findChild<QComboBox*>("columnWidthUnit"), d->findChild<QComboBox*>("columnGutterUnit"),
+                        d->findChild<QRadioButton*>("pointSizePostScript"), d->findChild<QRadioButton*>("pointSizeTraditional")};
+        };
+        edit([&](QDialog* d) {
+            const auto p = find(d);
+            QVERIFY(p.width && p.gap && p.print && p.widthUnit && p.gapUnit && p.postScript && p.traditional);
+            // Unités et Taille des colonnes à gauche, Résolutions et Taille Point/Pica à droite
+            const auto box = [d](QWidget* of) {
+                while (!qobject_cast<QGroupBox*>(of)) of = of->parentWidget();
+                return QRect(of->mapTo(d, QPoint()), of->size());
+            };
+            const QRect units = box(d->findChild<QComboBox*>("typeUnit")), columns = box(p.width), resolutions = box(p.print), points = box(p.postScript);
+            QVERIFY(units.bottom() < columns.top() && resolutions.bottom() < points.top());
+            QVERIFY(units.right() < resolutions.left() && columns.right() < points.left());
+            QCOMPARE(units.top(), resolutions.top());
+            QVERIFY(p.postScript->isChecked() && !p.traditional->isChecked());
+            QCOMPARE(p.width->text(), QStringLiteral("180")); // sans zéros de fin
+            QCOMPARE(p.widthUnit->count(), 5);
+            // Chaque champ change seul, le nombre arrondi à son unité
+            p.widthUnit->setCurrentIndex(1);
+            QCOMPARE(p.width->value(), 6.35);
+            QCOMPARE(p.gapUnit->currentIndex(), 3);
+            p.gapUnit->setCurrentIndex(1);
+            QCOMPARE(p.gap->value(), 0.42);
+            d->accept();
+        });
+        QCOMPARE(Preferences::load().columnWidthUnit, 2);
+        QCOMPARE(Preferences::load().columnGutterUnit, 2);
+        QVERIFY(std::abs(Preferences::load().columnWidth - 180) < 1e-9);
+        QVERIFY(std::abs(Preferences::load().columnGutter - 11.906) < 0.001); // 0,42 cm, pas les 11,99927 points de départ
+        edit([&](QDialog* d) {
+            const auto p = find(d);
+            QCOMPARE(p.width->value(), 6.35);
+            p.widthUnit->setCurrentIndex(3);
+            p.width->setValue(100);
+            p.widthUnit->setCurrentIndex(0);
+            QCOMPARE(p.width->value(), 1.389);
+            // Chaque unité a ses propres bornes : 600 points dépassent 8 pouces, et 8 pouces 20 cm
+            p.widthUnit->setCurrentIndex(3);
+            p.width->setValue(600);
+            for (const auto& [unit, high] : {std::pair{3, 600.}, {0, 8.}, {1, 20.}, {2, 200.}, {4, 47.24}}) {
+                p.widthUnit->setCurrentIndex(unit);
+                QCOMPARE(p.width->value(), high);
+            }
+            for (const auto& [unit, high] : {std::pair{4, 50.}, {2, 200.}, {1, 20.}, {0, 8.}}) {
+                p.widthUnit->setCurrentIndex(unit);
+                QCOMPARE(p.width->maximum(), high);
+            }
+            // 8 pouces à 72,27 points par pouce ne tiennent plus dans 8 pouces à 72
+            p.traditional->setChecked(true);
+            p.width->setValue(8);
+            p.postScript->setChecked(true);
+            QCOMPARE(p.width->value(), 8.);
+            d->accept();
+        });
+        QVERIFY(std::abs(Preferences::load().columnWidth - 576) < 0.001);
+        // La taille du point change les mesures en points et en picas, pas celles en pouces
+        QCOMPARE(Preferences::unitPixels(4, 100, 144), 2.);
+        edit([&](QDialog* d) {
+            find(d).traditional->setChecked(true);
+            d->reject();
+        });
+        QCOMPARE(Preferences::pointsPerInch(), 72.);
+        edit([&](QDialog* d) {
+            find(d).traditional->setChecked(true);
+            d->accept();
+        });
+        QCOMPARE(Preferences::pointsPerInch(), 72.27);
+        QCOMPARE(Preferences::unitPixels(4, 100, 72.27), 1.);
+        QCOMPARE(Preferences::unitPixels(5, 100, 72.27), 12.);
+        QCOMPARE(Preferences::unitPixels(1, 100, 144), 144.);
+        QCOMPARE(pixelsToUnit(72.27, 4, 72.27), 72.27);
+    }
+
     void documentResolutionPreferences()
     {
         const auto initial = Preferences::load();

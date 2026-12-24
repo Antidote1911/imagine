@@ -4,6 +4,7 @@
 #include "core/smartobject.h"
 #include "core/shapes.h"
 #include "i18n.h"
+#include "preferences.h"
 #include "shortcutsdialog.h"
 
 #include <cmath>
@@ -1292,7 +1293,8 @@ QString trimmed(double value, int decimals)
 }
 double lengthPixels(const CropLength& l, double dpi)
 {
-    const double perUnit[6] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / 72, dpi / 6};
+    const double points = Preferences::pointsPerInch();
+    const double perUnit[6] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / points, dpi / (points / 12)};
     return l.value * perUnit[std::clamp(l.unit, 0, 5)];
 }
 QString lengthNumber(const CropLength& l)

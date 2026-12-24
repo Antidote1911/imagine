@@ -45,10 +45,60 @@
 #include <QStandardItemModel>
 #include <QVBoxLayout>
 
+#include <atomic>
+#include <cmath>
 #include <tuple>
 
 namespace {
 
+// Taille des colonnes : bornes enregistrées, en points (PhotoCraft)
+constexpr double kColumnWidthMin = 0.1, kColumnMax = 600;
+std::atomic<double> currentPoints = 72; // Preferences::pointsPerInch()
+
+// Champ sans zéros de fin : 180, pas 180,000 (PhotoCraft #26003)
+class TrimmedSpin final : public QDoubleSpinBox {
+public:
+    using QDoubleSpinBox::QDoubleSpinBox;
+    QString textFromValue(double v) const override
+    {
+        QString out = QDoubleSpinBox::textFromValue(v);
+        const QString point = locale().decimalPoint();
+        if (!out.contains(point)) return out;
+        while (out.endsWith(locale().zeroDigit())) out.chop(1);
+        if (out.endsWith(point)) out.chop(point.size());
+        return out;
+    }
+};
+
+// Une longueur de Taille des colonnes dans une unité (1 pouces à 5 picas), arrondie comme la page la montre (#26005)
+struct ColumnUnit {
+    int unit;
+    double points; // par pouce
+    double perInch() const
+    {
+        const double k[] = {1, 2.54, 25.4, points, points / 12};
+        return k[std::clamp(unit, 1, 5) - 1];
+    }
+    int decimals() const { return unit == 1 ? 3 : unit == 4 ? 1 : 2; }
+    double toPoints(double v) const { return unit == 4 ? v : v / perInch() * points; }
+    double shown(double pt) const
+    {
+        const double scale = std::pow(10., decimals());
+        return std::round((unit == 4 ? pt : pt / points * perInch()) * scale) / scale;
+    }
+    // Largeur : Photoshop a ses propres bornes dans chaque unité, qui ne se convertissent pas l'une dans l'autre
+    std::pair<double, double> widthRange() const
+    {
+        static const std::pair<double, double> own[] = {{0.001, 8}, {0.01, 20}, {0.01, 200}, {kColumnWidthMin, kColumnMax}, {0.01, 50}};
+        return own[std::clamp(unit, 1, 5) - 1];
+    }
+    std::pair<double, double> range(bool width) const
+    {
+        std::pair r{shown(width ? kColumnWidthMin : 0), shown(kColumnMax)};
+        if (width) r = {std::max(r.first, widthRange().first), std::min(r.second, widthRange().second)};
+        return r;
+    }
+};
 
 // Pages de Photoshop : identifiant de la commande de menu, titre
 struct Page {
@@ -385,10 +435,14 @@ Preferences Preferences::load()
     const auto columnLength = [&](const QString& key, double fallback, double min) {
         bool ok = false;
         const double value = s.value(key, fallback).toDouble(&ok);
-        return ok && value >= min && value <= 10000 ? value : fallback;
+        return ok && std::isfinite(value) ? std::clamp(value, min, kColumnMax) : fallback;
     };
-    p.columnWidth = columnLength(QStringLiteral("prefs/columnWidth"), p.columnWidth, 0.01);
+    p.columnWidth = columnLength(QStringLiteral("prefs/columnWidth"), p.columnWidth, kColumnWidthMin);
     p.columnGutter = columnLength(QStringLiteral("prefs/columnGutter"), p.columnGutter, 0);
+    p.columnWidthUnit = std::clamp(s.value(QStringLiteral("prefs/columnWidthUnit"), p.columnWidthUnit).toInt(), 1, 5);
+    p.columnGutterUnit = std::clamp(s.value(QStringLiteral("prefs/columnGutterUnit"), p.columnGutterUnit).toInt(), 1, 5);
+    p.traditionalPoints = s.value(QStringLiteral("prefs/traditionalPoints"), p.traditionalPoints).toBool();
+    currentPoints = p.traditionalPoints ? kTraditionalPoints : 72.0;
     p.printResolution = resolution(QStringLiteral("prefs/printResolution"), p.printResolution);
     p.screenResolution = resolution(QStringLiteral("prefs/screenResolution"), p.screenResolution);
     p.typeUnit = std::clamp(s.value(QStringLiteral("prefs/typeUnit"), p.typeUnit).toInt(), 0, 2);
@@ -514,6 +568,10 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/typeUnit"), typeUnit);
     s.setValue(QStringLiteral("prefs/columnWidth"), columnWidth);
     s.setValue(QStringLiteral("prefs/columnGutter"), columnGutter);
+    s.setValue(QStringLiteral("prefs/columnWidthUnit"), columnWidthUnit);
+    s.setValue(QStringLiteral("prefs/columnGutterUnit"), columnGutterUnit);
+    s.setValue(QStringLiteral("prefs/traditionalPoints"), traditionalPoints);
+    currentPoints = traditionalPoints ? kTraditionalPoints : 72.0;
     s.setValue(QStringLiteral("prefs/printResolution"), printResolution);
     s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
     for (int i = 0; i < 4; ++i) {
@@ -566,9 +624,12 @@ void Checkerboard::paint(QPainter& p, const QRect& r, int side) const
 
 double Preferences::unitPixels(int unit, double extent, double dpi)
 {
-    const double perUnit[7] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / 72, 12 * dpi / 72, extent / 100};
+    const double points = pointsPerInch();
+    const double perUnit[7] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / points, 12 * dpi / points, extent / 100};
     return perUnit[std::clamp(unit, 0, 6)];
 }
+
+double Preferences::pointsPerInch() { return currentPoints; }
 
 QStringList Preferences::unitNames()
 {
@@ -1494,36 +1555,97 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     const auto names = Preferences::unitNames();
     typeUnit->addItems({names[4], names[0], names[3]});
     typeUnit->setCurrentIndex(prefs.typeUnit);
+    typeUnit->setToolTip(QCoreApplication::translate("Preferences", "Unités utilisées pour le texte"));
     units->addRow(QCoreApplication::translate("Preferences", "Texte :"), typeUnit);
     auto* columns = new QFormLayout;
-    const auto columnField = [&](const QString& name, const QString& label, double& value, double minimum) {
-        auto* field = new QDoubleSpinBox;
+    const auto tall = [&prefs] { return prefs.traditionalPoints ? Preferences::kTraditionalPoints : 72.0; };
+    // Un nombre et son unité : l'unité ne change que l'affichage, la valeur reste en points (PhotoCraft #26005)
+    const auto columnField = [&](const QString& name, const QString& label, const QString& tip, double& value, int& unit) {
+        const bool isWidth = &value == &prefs.columnWidth;
+        auto* field = new TrimmedSpin;
         field->setObjectName(name);
-        field->setDecimals(2);
-        field->setRange(minimum, 10000);
-        field->setSuffix(QCoreApplication::translate("Preferences", " pt"));
-        field->setValue(value);
-        columns->addRow(label, field);
-        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&value](double v) { value = v; });
+        field->setToolTip(tip);
+        auto* list = new QComboBox;
+        list->setObjectName(name + QStringLiteral("Unit"));
+        list->setToolTip(tip);
+        list->addItems(names.mid(1, 5));
+        list->setCurrentIndex(unit - 1);
+        const auto show = [=, &value, &unit] {
+            const QSignalBlocker block(field);
+            const ColumnUnit in{unit, tall()};
+            const auto [low, high] = in.range(isWidth);
+            field->setDecimals(in.decimals());
+            field->setRange(low, high);
+            field->setValue(in.shown(value));
+        };
+        show();
+        const auto store = [=, &value, &unit](double v) {
+            value = std::clamp(ColumnUnit{unit, tall()}.toPoints(v), isWidth ? kColumnWidthMin : 0.0, kColumnMax);
+        };
+        auto* row = new QHBoxLayout;
+        row->addWidget(field, 1);
+        row->addWidget(list);
+        columns->addRow(label, row);
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, store);
+        QObject::connect(list, &QComboBox::currentIndexChanged, &dlg, [=, &unit](int i) {
+            const double points = ColumnUnit{unit, tall()}.toPoints(field->value()); // le nombre montré, pas celui d'avant l'arrondi
+            unit = i + 1;
+            const ColumnUnit next{unit, tall()};
+            const auto [low, high] = next.range(isWidth);
+            store(std::clamp(next.shown(points), low, high));
+            show();
+        });
+        return show;
     };
-    columnField(QStringLiteral("columnWidth"), QCoreApplication::translate("Preferences", "Largeur :"), prefs.columnWidth, 0.01);
-    columnField(QStringLiteral("columnGutter"), QCoreApplication::translate("Preferences", "Gouttière :"), prefs.columnGutter, 0);
+    const auto showWidth = columnField(QStringLiteral("columnWidth"), QCoreApplication::translate("Preferences", "Largeur :"),
+                                       QCoreApplication::translate("Preferences", "Taille de colonne utilisée pour le recadrage et la taille de l'image"),
+                                       prefs.columnWidth, prefs.columnWidthUnit);
+    const auto showGutter = columnField(QStringLiteral("columnGutter"), QCoreApplication::translate("Preferences", "Gouttière :"),
+                                        QCoreApplication::translate("Preferences", "Largeur de gouttière utilisée pour le recadrage et la taille de l'image"),
+                                        prefs.columnGutter, prefs.columnGutterUnit);
     auto* resolutions = new QFormLayout;
-    const auto resolutionField = [&](const QString& name, const QString& label, double& value) {
-        auto* field = new QDoubleSpinBox;
+    const auto resolutionField = [&](const QString& name, const QString& label, const QString& tip, double& value) {
+        auto* field = new TrimmedSpin;
         field->setObjectName(name);
-        field->setDecimals(2);
+        field->setToolTip(tip);
+        field->setDecimals(3);
         field->setRange(1, 10000);
         field->setSuffix(QCoreApplication::translate("Preferences", " ppp"));
         field->setValue(value);
         resolutions->addRow(label, field);
         QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&value](double v) { value = v; });
     };
-    resolutionField(QStringLiteral("printResolution"), QCoreApplication::translate("Preferences", "Résolution d'impression :"), prefs.printResolution);
-    resolutionField(QStringLiteral("screenResolution"), QCoreApplication::translate("Preferences", "Résolution de l'écran :"), prefs.screenResolution);
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Unités"), units),
-                           group(QCoreApplication::translate("Preferences", "Taille des colonnes"), columns),
-                           group(QCoreApplication::translate("Preferences", "Résolutions prédéfinies des nouveaux documents"), resolutions)}));
+    resolutionField(QStringLiteral("printResolution"), QCoreApplication::translate("Preferences", "Résolution d'impression :"),
+                    QCoreApplication::translate("Preferences", "Définit la résolution des préréglages de nouveau document destinés à l'impression"), prefs.printResolution);
+    resolutionField(QStringLiteral("screenResolution"), QCoreApplication::translate("Preferences", "Résolution de l'écran :"),
+                    QCoreApplication::translate("Preferences", "Définit la résolution des préréglages de nouveau document destinés à l'écran"), prefs.screenResolution);
+    auto* pointSizes = new QVBoxLayout;
+    auto* postScript = new QRadioButton(QCoreApplication::translate("Preferences", "PostScript (72 points/pouce)"));
+    auto* traditional = new QRadioButton(QCoreApplication::translate("Preferences", "Traditionnel (72,27 points/pouce)"));
+    postScript->setObjectName(QStringLiteral("pointSizePostScript"));
+    traditional->setObjectName(QStringLiteral("pointSizeTraditional"));
+    (prefs.traditionalPoints ? traditional : postScript)->setChecked(true);
+    for (QRadioButton* b : {postScript, traditional}) {
+        b->setToolTip(QCoreApplication::translate("Preferences", "Définition de la taille du pica"));
+        pointSizes->addWidget(b);
+    }
+    QObject::connect(traditional, &QRadioButton::toggled, &dlg, [&prefs, showWidth, showGutter](bool on) {
+        prefs.traditionalPoints = on;
+        // Les mêmes points font une autre longueur, qui peut dépasser la borne de l'unité de la largeur
+        const ColumnUnit in{prefs.columnWidthUnit, on ? Preferences::kTraditionalPoints : 72.0};
+        prefs.columnWidth = std::min(prefs.columnWidth, in.toPoints(in.widthRange().second));
+        showWidth();
+        showGutter();
+    });
+    // Deux colonnes, comme Photoshop (PhotoCraft #26003)
+    auto* unitsPage = new QWidget;
+    auto* sides = new QHBoxLayout(unitsPage);
+    sides->setContentsMargins(0, 0, 0, 0);
+    sides->addWidget(page({group(QCoreApplication::translate("Preferences", "Unités"), units),
+                           group(QCoreApplication::translate("Preferences", "Taille des colonnes"), columns)}), 1);
+    sides->addWidget(page({group(QCoreApplication::translate("Preferences", "Résolutions prédéfinies des nouveaux documents"), resolutions),
+                           group(QCoreApplication::translate("Preferences", "Taille Point/Pica"), pointSizes)}), 1);
+    stack->addWidget(unitsPage);
 
     // Repères, grille et tranches, dans la disposition de Photoshop
     struct Named {

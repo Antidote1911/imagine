@@ -3,6 +3,7 @@
 #include "colorpicker.h"
 
 #include "icons.h"
+#include "preferences.h"
 
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -112,7 +113,12 @@ const std::vector<Preset>& presets(int category)
     }
 }
 
-constexpr double kPerInch[] = {0, 1, 2.54, 25.4, 72, 6}; // unités par pouce (0 : pixels)
+// Unités par pouce (0 : pixels) ; points et picas suivent Préférences › Unités et règles
+double perInch(int unit)
+{
+    const double k[] = {0, 1, 2.54, 25.4, Preferences::pointsPerInch(), Preferences::pointsPerInch() / 12};
+    return k[unit];
+}
 
 constexpr int kMaxSaved = 256;
 constexpr int kMaxRecent = 20;
@@ -206,7 +212,7 @@ QString sizeText(const DocumentPreset& item, int current)
     const auto paper = paperSize(item.w, item.h, item.ppi, item.options.value("paper", item.paper).toSizeF());
     const auto dimension = [unit](int px, double mm) {
         if (!unit) return QString::number(px);
-        const double value = std::round(mm / 25.4 * kPerInch[unit] * 100) / 100;
+        const double value = std::round(mm / 25.4 * perInch(unit) * 100) / 100;
         return QLocale().toString(value, 'f', value == std::floor(value) ? 0 : 2);
     };
     static const char* const suffix[] = {"px", "in", "cm", "mm", "pt", "pc"};
@@ -219,13 +225,13 @@ QString sizeText(const DocumentPreset& item, int current)
 double pixelsToUnit(double px, int unit, double ppi)
 {
     if (unit <= 0 || unit > 5) return px;
-    return px / ppi * kPerInch[unit];
+    return px / ppi * perInch(unit);
 }
 
 int unitToPixels(double value, int unit, double ppi)
 {
     if (unit <= 0 || unit > 5) return static_cast<int>(std::lround(value));
-    return static_cast<int>(std::lround(value / kPerInch[unit] * ppi));
+    return static_cast<int>(std::lround(value / perInch(unit) * ppi));
 }
 
 std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor,
@@ -467,8 +473,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
             f->setDecimals(u == 0 ? 0 : 2);
             f->setRange(u == 0 ? 1 : 0.01, pixelsToUnit(300000, u, ppi));
         }
-        width->setValue(u ? paper.width() / 25.4 * kPerInch[u] : pxW);
-        height->setValue(u ? paper.height() / 25.4 * kPerInch[u] : pxH);
+        width->setValue(u ? paper.width() / 25.4 * perInch(u) : pxW);
+        height->setValue(u ? paper.height() / 25.4 * perInch(u) : pxH);
         resolution->setRange(resUnit->currentIndex() == 0 ? 1 : 0.4, resUnit->currentIndex() == 0 ? 30000 : 11811);
         resolution->setValue(resUnit->currentIndex() == 0 ? ppi : ppi / 2.54);
         portrait->setChecked(pxH > pxW);
@@ -486,13 +492,13 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         if (updating) return;
         const int u = unit->currentIndex();
         pxW = std::clamp(unitToPixels(width->value(), u, ppi), 1, 300000);
-        paper.setWidth(u ? width->value() / kPerInch[u] * 25.4 : pxW * 25.4 / ppi);
+        paper.setWidth(u ? width->value() / perInch(u) * 25.4 : pxW * 25.4 / ppi);
     });
     QObject::connect(height, &QDoubleSpinBox::valueChanged, &dlg, [&] {
         if (updating) return;
         const int u = unit->currentIndex();
         pxH = std::clamp(unitToPixels(height->value(), u, ppi), 1, 300000);
-        paper.setHeight(u ? height->value() / kPerInch[u] * 25.4 : pxH * 25.4 / ppi);
+        paper.setHeight(u ? height->value() / perInch(u) * 25.4 : pxH * 25.4 / ppi);
     });
     QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
     QObject::connect(resUnit, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });

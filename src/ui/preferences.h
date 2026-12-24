@@ -159,6 +159,9 @@ struct Preferences {
     int rulerUnit = 0; // unité des règles, mêmes valeurs que gridUnit
     int typeUnit = 0; // 0 points, 1 pixels, 2 millimètres
     double columnWidth = 180, columnGutter = 12; // en points, pour les tailles d'image et de zone de travail
+    int columnWidthUnit = 4, columnGutterUnit = 4; // unité où la page les montre (1 pouces à 5 picas, comme gridUnit)
+    bool traditionalPoints = false; // Taille Point/Pica : 72,27 points par pouce au lieu de 72
+    static constexpr double kTraditionalPoints = 72.27;
     double printResolution = 300; // préréglages d'impression, en pixels par pouce
     double screenResolution = 72; // préréglages écran et Affichage › Taille d'impression
     QColor sliceColor{74, 132, 255};
@@ -195,6 +198,9 @@ struct Preferences {
     bool textAlternates = false;  // volet des variantes de glyphe d'un caractère sélectionné
     // Pixels du document dans une unité (mêmes valeurs que gridUnit)
     static double unitPixels(int unit, double extent, double dpi);
+    // Points par pouce des mesures (règles, tailles, repères), des dernières préférences lues ou enregistrées ; le corps
+    // du texte reste à 72
+    static double pointsPerInch();
 
     static QStringList unitNames();
     static int unitDecimals(int unit);

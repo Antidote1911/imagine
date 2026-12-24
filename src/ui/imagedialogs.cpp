@@ -94,7 +94,7 @@ struct SizeUnits {
     {
         if (unit == 0) return px * 100 / original;
         if (unit != columnUnit) return pixelsToUnit(px, unit - 1, ppi);
-        const double pt = std::abs(px) * 72 / ppi;
+        const double pt = std::abs(px) * Preferences::pointsPerInch() / ppi;
         const double gap = pt > prefs.columnWidth ? prefs.columnGutter : 0;
         return std::copysign((pt + gap) / (prefs.columnWidth + gap), px);
     }
@@ -105,7 +105,7 @@ struct SizeUnits {
         if (unit == 1) return value;
         if (unit != columnUnit) return value * ppi / pixelsToUnit(1, unit - 1, 1);
         const double n = std::abs(value);
-        return std::copysign((n * prefs.columnWidth + std::max(0., n - 1) * prefs.columnGutter) * ppi / 72, value);
+        return std::copysign((n * prefs.columnWidth + std::max(0., n - 1) * prefs.columnGutter) * ppi / Preferences::pointsPerInch(), value);
     }
 };
 
