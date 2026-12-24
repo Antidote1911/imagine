@@ -273,6 +273,11 @@ add_library(imagine_core STATIC
     src/core/zstd.h src/core/zstd.cpp
     src/core/affinity.h src/core/affinity.cpp src/core/affinityfile.h src/core/affinityfile.cpp
     src/core/affinitymodel.h src/core/affinitymodel.cpp src/core/affinityshapes.cpp
+    src/core/postscript.h src/core/postscript.cpp
+    src/core/postscriptvm.h src/core/postscriptvm.cpp src/core/postscriptops.cpp src/core/postscriptsource.cpp
+    src/core/postscriptgfx.h src/core/postscriptgfx.cpp src/core/postscriptpaint.cpp
+    src/core/postscriptpdf.h src/core/postscriptpdf.cpp
+    src/core/postscriptfont.h src/core/postscriptfont.cpp src/core/postscriptglyph.cpp src/core/postscriptnames.cpp
     src/core/align.h src/core/align.cpp
     src/core/guides.h src/core/guides.cpp
     src/core/geometry.h   src/core/geometry.cpp

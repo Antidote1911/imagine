@@ -72,6 +72,9 @@
 #include "core/pdfexport.h"
 #include "core/pdfimport.h"
 #include "core/pdfwriter.h"
+#include "core/postscript.h"
+#include "core/postscriptvm.h"
+#include "psfixture.h"
 #include "core/layercomps.h"
 #include "core/actions.h"
 #include "core/swatchfile.h"
@@ -40162,6 +40165,384 @@ void testPdf()
     CHECK(!importPdf(reinterpret_cast<const uint8_t*>("%PDF-1.4 rien"), 13, o).error.empty());
 }
 
+// EPS et .ai en PostScript (essais repris de craft-libs, crates/ps/src/read/tests.rs et crates/eps)
+static PsConverted psConvert(const std::string& file, const PsLimits& limits = {}, const PsProgress& progress = {})
+{
+    return epsToPdf(reinterpret_cast<const uint8_t*>(file.data()), file.size(), limits, progress);
+}
+
+// Le contenu de la page (l'objet 4), décompressé par le filtre de l'interpréteur
+static std::string psContent(const PsConverted& c)
+{
+    const std::string pdf(c.pdf.begin(), c.pdf.end());
+    const size_t object = pdf.find("\n4 0 obj");
+    const size_t from = pdf.find("stream\n", object), to = pdf.find("\nendstream", from);
+    if (object == std::string::npos || from == std::string::npos || to == std::string::npos) return "illisible : " + c.error;
+    ps::Sources s;
+    s.add(ps::Source::ofBytes(pdf.substr(from + 7, to - from - 7)));
+    size_t owned = 0;
+    const size_t id = s.add(s.filter(0, "FlateDecode", {}, 1 << 20, owned));
+    std::string out;
+    for (int b; (b = s.read(id)) >= 0;) out += static_cast<char>(b);
+    return out;
+}
+
+static int psLines(const std::string& text, std::string_view line)
+{
+    int n = 0;
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        n += std::string_view(text).substr(at, end - at) == line;
+        at = end + 1;
+    }
+    return n;
+}
+
+void testPostScript()
+{
+    using namespace psfixture;
+    const auto has = [](const std::string& s, const char* what) { return s.find(what) != std::string::npos; };
+    const auto run = [](const std::string& body) { return psContent(psConvert(eps(body))); };
+    const auto painted = [&](const std::string& body) { return psLines(run(body), "f"); };
+    const auto bytes = [](const std::string& s) { return reinterpret_cast<const uint8_t*>(s.data()); };
+
+    // Reconnaître : EPS, .ai d'Illustrator, simple PostScript, en-tête du DOS
+    const std::string simple = eps("");
+    CHECK(isPostScript(bytes(simple), simple.size()) && isEps(bytes(simple), simple.size()));
+    const std::string ai = "%!PS-Adobe-2.0\n%%Creator: Adobe Illustrator(TM) 7.0\n%%BoundingBox: 0 0 10 10\n%%EndComments\n", plain = "%!\n0 0 moveto\n%%Creator: Illustrator\n";
+    CHECK(isEps(bytes(ai), ai.size()) && isPostScript(bytes(plain), plain.size()) && !isEps(bytes(plain), plain.size()));
+    CHECK(!isPostScript(bytes("%PDF-1.4"), 8) && !isPostScript(nullptr, 0));
+    const std::string late = "%!PS-Adobe-3.0 EPSF-3.0\n%%HiResBoundingBox: (atend)\n%%BoundingBox: (atend)\n%%EndComments\n%%Trailer\n%%BoundingBox: 0 0 100 50\n%%HiResBoundingBox: 0.5 1.5 90.5 40.5\n";
+    std::string dos = dosEps(late, "tiff");
+    CHECK(isEps(bytes(dos), dos.size()) && postScriptSection(dos) == late);
+    using Box = std::array<double, 4>;
+    CHECK(epsBoundingBox(late) == (Box{0.5, 1.5, 90.5, 40.5}));
+    // Un aperçu hors du fichier ne cache pas le programme ; un programme hors du fichier est refusé
+    dos.replace(20, 4, "\xFF\xFF\xFF\xFF");
+    CHECK(postScriptSection(dos) == late);
+    dos.replace(4, 4, "\xFF\xFF\xFF\xFF");
+    CHECK(postScriptSection(dos).empty() && !psConvert(dos).error.empty() && postScriptSection("\xC5\xD0\xD3\xC6").empty());
+    // La première boîte compte ; quatre nombres dans l'ordre ; pas celle d'un document inclus ; les lignes d'un vieux Mac ; 256 Kio d'en-tête
+    CHECK(epsBoundingBox("%!\n%%BoundingBox: 0 0 5 5\n%%BoundingBox: 0 0 9 9\n") == (Box{0, 0, 5, 5}));
+    CHECK(!epsBoundingBox("%!\n%%BoundingBox: 0 0 5\n") && !epsBoundingBox("%!\n%%BoundingBox: 5 0 5 5\n") && !epsBoundingBox("%!\n%%BoundingBox: 0 0 5 5 5\n"));
+    CHECK(!epsBoundingBox("%!\n%%BoundingBox: 0 0 1e999 5\n") && !epsBoundingBox("%!\n0 0 moveto\n%%BoundingBox: 0 0 5 5\n"));
+    CHECK(epsBoundingBox("%!\n%%BoundingBox: (atend)\n%%EndComments\n%%BeginDocument: a\n%%BoundingBox: 0 0 1 1\n%%EndDocument\n%%BoundingBox: 0 0 7 7\n") == (Box{0, 0, 7, 7}));
+    CHECK(epsBoundingBox("%!PS\r%%BoundingBox: 0 0 20 10\r%%EndComments\r") == (Box{0, 0, 20, 10}));
+    CHECK(epsBoundingBox("%!PS\n" + std::string(70 << 10, ' ') + "\n%%BoundingBox: 0 0 20 10\n") == (Box{0, 0, 20, 10}));
+
+    // Tracés : la page commence au coin de la boîte, le CMJN reste du CMJN
+    const PsConverted first = psConvert(eps("0 0 1 0 setcmykcolor 10 20 50 30 rectfill 1 0 0 setrgbcolor 2 setlinewidth newpath 10 20 moveto 100 60 lineto stroke"));
+    const std::string c = psContent(first);
+    CHECK((first.box == Box{10, 20, 110, 70}) && first.error.empty() && first.warnings.empty() && first.steps > 0 && first.memory > 0);
+    CHECK(c.rfind("1 0 0 1 -10 -20 cm", 0) == 0 && has(c, "0 0 1 0 k\n") && has(c, "10 20 m\n") && psLines(c, "f") == 1);
+    CHECK(has(c, "1 0 0 RG\n") && has(c, "2 w\n") && psLines(c, "S") == 1);
+
+    // Procédures, boucles, dictionnaires, erreurs rattrapées
+    const std::string loops = run("/sq { newpath moveto 10 0 rlineto 0 10 rlineto -10 0 rlineto closepath fill } bind def 0 1 2 { 15 mul 10 add 30 sq } for "
+                                  "/d 3 dict def d /n 7 put d /n get 7 eq { 0.5 setgray 60 20 5 5 rectfill } if { 1 0 div } stopped { 0.25 setgray 70 20 5 5 rectfill } if "
+                                  "[ 1 2 3 ] { pop } forall 3 { } repeat 0 { 1 add dup 4 ge { exit } if } loop pop");
+    CHECK(psLines(loops, "f") == 5 && has(loops, "0.5 g\n") && has(loops, "0.25 g\n"));
+    CHECK(painted("-9223372036854775808 -1 idiv 0 eq { 10 20 5 5 rectfill } if -9223372036854775808 -1 mod 0 eq { 20 20 5 5 rectfill } if") == 2);
+    const PsConverted over = psConvert(eps("10 20 5 5 rectfill 0 1 59999 { } for 60000 copy 20 20 5 5 rectfill"));
+    CHECK(psLines(psContent(over), "f") == 1 && over.warnings.size() == 1 && has(over.warnings[0], "stackoverflow"));
+
+    // Transformations, courbes et masques
+    const std::string clip = run("gsave 60 45 translate 2 2 scale newpath 0 0 10 0 360 arc clip newpath -20 -20 40 40 rectfill grestore 10 20 5 5 rectfill");
+    CHECK(has(clip, " c\n") && has(clip, "W") && has(clip, "q\n") && has(clip, "Q\n") && has(clip, "80 45 m\n"));
+
+    // Un ton direct garde son espace, avec sa conversion échantillonnée ; les opérandes du programme restent
+    const PsConverted spot = psConvert(eps("[/Separation (Spot) /DeviceCMYK { dup 0 exch 0 }] setcolorspace 0.5 setcolor 10 20 10 10 rectfill"));
+    const std::string spotPdf(spot.pdf.begin(), spot.pdf.end());
+    CHECK(has(psContent(spot), "/CS0 cs") && has(psContent(spot), "0.5 scn") && has(spotPdf, "/Separation/Spot/DeviceCMYK") && has(spotPdf, "/FunctionType 0"));
+    CHECK(has(run("0 1 299 { } for [/Separation /Gold /DeviceCMYK { pop 0 0 0 }] setcolorspace 1 setcolor 10 20 10 10 rectfill count 299 ge { 0 0 1 0 setcmykcolor 60 20 5 5 rectfill } if"),
+              "0 0 1 0 k\n"));
+
+    // Images, masques, filtres dans le programme
+    const PsConverted images = psConvert(eps("gsave 10 20 translate 20 10 scale 2 1 8 [2 0 0 -1 0 1] <00ff> image grestore "
+                                             "gsave 40 20 translate 10 10 scale 0 0 1 setrgbcolor 8 1 true [8 0 0 -1 0 1] <f0> imagemask grestore "
+                                             "gsave 60 20 translate 10 10 scale 1 1 8 [1 0 0 -1 0 1] currentfile /ASCIIHexDecode filter false 3 colorimage\nff8000>\ngrestore"));
+    const std::string imagesPdf(images.pdf.begin(), images.pdf.end()), imagesPage = psContent(images);
+    CHECK(images.warnings.empty() && has(imagesPage, "/Im0 Do") && has(imagesPage, "/Im1 Do") && has(imagesPage, "/Im2 Do"));
+    CHECK(has(imagesPdf, "/ImageMask true") && has(imagesPdf, "/DeviceRGB") && has(imagesPdf, "/DeviceGray"));
+
+    // Des chaînes et des fichiers exécutés, eexec, SubFileDecode
+    CHECK(has(run("(0.5 setgray 10 20 5 5 rectfill) 0 () /SubFileDecode filter cvx exec"), "0.5 g\n"));
+    CHECK(has(run("/f (0.5 setgray 10 20 5 5 rectfill) 0 () /SubFileDecode filter def f status pop f cvx exec"), "0.5 g\n"));
+    CHECK(painted("currentfile 0 () /SubFileDecode filter exec\n0 0 10 10 rectfill") == 1);
+    CHECK(painted("currentfile 0 () /SubFileDecode filter 1 copy pop exec\n0 0 10 10 rectfill") == 1);
+    CHECK(painted("0 0 10 10 rectfill currentfile 0 (END) /SubFileDecode filter pop\n" + std::string(8192, 'x') + "END 1 1 2 2 rectfill") == 2);
+    const std::string hidden = hex(encrypted("1 0 0 setrgbcolor 10 20 5 5 rectfill currentfile closefile\n", 55665));
+    const std::string both = run("currentfile eexec\n" + hidden + "\n0 1 0 setrgbcolor 20 20 5 5 rectfill");
+    CHECK(has(both, "1 0 0 rg\n") && has(both, "0 1 0 rg\n"));
+    CHECK(painted("/s 16 string def currentfile 0 (END) /SubFileDecode filter s readline\nokEND { (ok) eq { 0 0 10 10 rectfill } if } { pop } ifelse") == 1);
+
+    // Dégradés et motifs
+    const PsConverted smooth = psConvert(eps("<< /ShadingType 2 /ColorSpace /DeviceCMYK /Coords [10 20 110 20] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0 0] /C1 [0 0 1 0] /N 1 >> >> shfill "
+                                             "<< /ShadingType 3 /ColorSpace [/Separation (Gold) /DeviceCMYK { dup 0.2 mul exch 0 exch 0 }] /Coords [60 45 0 60 45 20] /Function { } >> shfill "
+                                             "<< /ShadingType 6 /ColorSpace /DeviceGray /DataSource [0 10 20 10 30 10 40 10 50 20 50 30 50 40 50 50 50 50 40 50 30 50 20 40 20 30 20 20 20 0 0.3 0.6 1] >> shfill"));
+    const std::string smoothPdf(smooth.pdf.begin(), smooth.pdf.end());
+    CHECK(smooth.warnings.empty() && has(smoothPdf, "/ShadingType 2") && has(smoothPdf, "/ShadingType 3") && has(smoothPdf, "/ShadingType 6"));
+    const std::string shaded = run("<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> "
+                                   "matrix makepattern setpattern 10 20 50 30 rectfill");
+    CHECK(has(shaded, "W") && has(shaded, " sh"));
+    const PsConverted tiles = psConvert(eps("<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /PaintProc { pop 1 0 0 setrgbcolor 0 0 5 5 rectfill } >> matrix makepattern setpattern "
+                                            "10 20 50 30 rectfill << /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4 /PaintProc { pop 1 0 0 setrgbcolor 0 0 2 4 rectfill } >> matrix makepattern /S exch def "
+                                            "[/Pattern /DeviceCMYK] setcolorspace 0 1 0 0 S setcolor 60 20 40 30 rectfill 1 0 0 0 S setcolor 60 20 4 4 rectfill 0 1 0 0 S setcolor 60 20 4 4 rectfill"));
+    const std::string tilesPage = psContent(tiles);
+    CHECK(tiles.warnings.empty() && has(tilesPage, "/P0 scn") && has(tilesPage, "/P1 scn") && has(tilesPage, "/P2 scn") && !has(tilesPage, "/P3 scn"));
+
+    // strokepath, pointillés minuscules, save et restore, readline
+    const std::string band = run("newpath 10 30 moveto 60 30 lineto 4 setlinewidth strokepath 0 setgray fill");
+    CHECK(psLines(band, "f") == 1 && psLines(band, "S") == 0 && has(band, " 28 ") && has(band, " 32 "));
+    CHECK(!has(run("newpath 0 30 moveto 100000 30 lineto [0.0001] 0 setdash stroke"), "] 0 d"));
+    const PsConverted undo = psConvert(eps("/a 1 def /d 2 dict def d /k 1 put save /a 2 def /b 3 def d /k 2 put d /k undef 1 dict dup /z 9 put d copy pop /a 4 store restore "
+                                           "a 1 eq /b where not and d /k get 1 eq and d /z known not and { 0 0 10 10 rectfill } if"));
+    CHECK(undo.warnings.empty() && psLines(psContent(undo), "f") == 1);
+    CHECK(painted("save dup restore { restore } stopped { 0 0 10 10 rectfill } if") == 1);
+    CHECK(has(run("/setcmykcolor where { pop } { /setcmykcolor { pop pop pop pop 0 1 0 setrgbcolor } def } ifelse 0 1 1 0 setcmykcolor 0 0 10 10 rectfill"), "0 1 1 0 k\n"));
+
+    // Une erreur avant de rien peindre refuse le fichier ; après, la page garde ce qui est peint
+    CHECK(!psConvert(eps("1 0 div")).error.empty() && psConvert(eps("1 0 div")).pdf.empty());
+    const PsConverted half = psConvert(eps("0 0 10 10 rectfill 1 0 div 0 0 5 5 rectfill"));
+    CHECK(half.error.empty() && half.warnings.size() == 1 && psLines(psContent(half), "f") == 1);
+    CHECK(!psConvert("%!PS-Adobe-3.0 EPSF-3.0\n0 0 1 1 rectfill\n").error.empty() && !psConvert("rien").error.empty() && !psConvert("").error.empty());
+}
+
+// Les glyphes des polices que le programme contient, à leur place
+void testPostScriptFonts()
+{
+    using namespace psfixture;
+    const auto has = [](const std::string& s, const char* what) { return s.find(what) != std::string::npos; };
+    const auto run = [&](const std::string& file) {
+        const PsConverted c = psConvert(file);
+        for (const std::string& w : c.warnings) std::printf("%s\n", w.c_str());
+        CHECK(c.error.empty() && c.warnings.empty());
+        return psContent(c);
+    };
+    // Chaque rectangle commence 0,05 em à droite du point, le suivant 0,6 em plus loin
+    const std::string t1 = run(eps(type1() + "/T1 findfont 20 scalefont setfont 10 20 moveto (AA) show"));
+    CHECK(psLines(t1, "f") == 2 && has(t1, "11 20 m\n") && has(t1, "23 20 m\n") && has(t1, "21 34 l\n"));
+    const std::string t42 = run(eps(type42() + "/T42 findfont 20 scalefont setfont 10 20 moveto (AAB) show"));
+    CHECK(psLines(t42, "f") == 3 && has(t42, "11 20 m\n") && has(t42, "23 20 m\n") && has(t42, "37 20 m\n"));
+    const std::string cff = run(startData(tinyCff(false), "/T findfont 10 scalefont setfont 10 20 moveto (AA) show"));
+    CHECK(psLines(cff, "f") == 2 && has(cff, "10.5 20 m\n") && has(cff, "16.5 20 m\n"));
+    const std::string cid = run(startData(tinyCff(true), "/T-Identity-H findfont 10 scalefont setfont 10 20 moveto <00050005> show "
+                                                         "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /One-H def 1 begincodespacerange <00> <ff> endcodespacerange "
+                                                         "1 begincidchar <41> 5 endcidchar endcmap CMapName currentdict /CMap defineresource pop end end "
+                                                         "/U /One-H [/T] composefont pop /U findfont 10 scalefont setfont 10 40 moveto (AA) show"));
+    CHECK(psLines(cid, "f") == 4 && has(cid, "16.5 20 m\n") && has(cid, "16.5 40 m\n"));
+    // En vertical, le glyphe pend de son origine verticale et avance d'un cadratin vers le bas
+    const std::string down = run(startData(tinyCff(true), "/T-Identity-V findfont 10 scalefont setfont 10 40 moveto <00050005> show"));
+    CHECK(has(down, "7.5 31.2 m\n") && has(down, "7.5 21.2 m\n"));
+    // Type 3, dans l'ordre de la chaîne, et mesuré sans rien peindre
+    const std::string t3 = std::string("/T3 8 dict dup begin /FontType 3 def /FontMatrix [0.001 0 0 0.001 0 0] def /FontBBox [0 0 1000 1000] def ") + kEncoding +
+                           "/BuildChar { pop pop 600 0 0 0 500 500 setcachedevice 0 0 500 500 rectfill } def end definefont pop\n";
+    const std::string three = run(eps(t3 + "/T3 findfont 20 scalefont setfont 10 20 moveto (AA) show (AAA) stringwidth pop 36 eq { 1 setgray 0 0 1 1 rectfill } if"));
+    CHECK(psLines(three, "f") == 3 && has(three, "22 20 m\n") && has(three, "1 g\n"));
+    // xshow, xyshow (chaîne de nombres codée), kshow, glyphshow, charpath, widthshow
+    const std::string shows = run(eps(type42() + "/T42 findfont 20 scalefont setfont 10 20 moveto (AA) [30 5] xshow 10 40 moveto (AA) <958400040a0014000000 0000> xyshow "
+                                                 "10 60 moveto { pop pop 3 0 rmoveto } (AA) kshow 50 60 moveto /A glyphshow 70 60 moveto 5 0 65 (AA) widthshow"));
+    CHECK(has(shows, "41 20 m\n") && has(shows, "21 60 m\n") == false && has(shows, "26 60 m\n") && has(shows, "51 60 m\n") && has(shows, "88 60 m\n"));
+    const std::string outlined = run(eps(type42() + "/T42 findfont 20 scalefont setfont 10 20 moveto (AA) false charpath clip newpath 0 0 200 200 rectfill"));
+    CHECK(psLines(outlined, "f") == 1 && has(outlined, "W") && has(outlined, "23 20 m\n"));
+    // Une police absente n'est pas remplacée : le texte avance, rien ne se dessine, et c'est dit
+    const PsConverted missing = psConvert(eps("/Helvetica findfont 10 scalefont setfont 10 20 moveto (Hello) show 0 0 5 5 rectfill"));
+    CHECK(missing.warnings.size() == 1 && has(missing.warnings[0], "Helvetica") && psLines(psContent(missing), "f") == 1);
+    CHECK(psConvert(eps("/Helvetica findfont dup length 1 add dict copy dup /Metrics << /A [/a /b] /B [7] >> put /H exch definefont 10 scalefont setfont 10 20 moveto (AB) show 10 20 1 1 rectfill")).error.empty());
+    // Une police illisible est signalée, le reste du dessin est gardé
+    const PsConverted broken = psConvert(startData(std::string("\1\0\4\4\xFF\xFF\xFF", 7), "0 0 1 1 rectfill"));
+    CHECK(broken.error.empty() && broken.warnings.size() == 1 && has(broken.warnings[0], "CFF"));
+}
+
+// Le rendu par PDFium : les couleurs à leur place, le fond transparent
+void testPostScriptRender()
+{
+    using namespace psfixture;
+    if (!pdfImportAvailable()) return;
+    const auto render = [](const std::string& file) {
+        const PsConverted c = psConvert(file);
+        for (const std::string& w : c.warnings) std::printf("%s\n", w.c_str());
+        CHECK(c.error.empty() && c.warnings.empty());
+        PdfImportOptions o;
+        o.dpi = 72;
+        PdfImportResult r = importPdf(c.pdf.data(), c.pdf.size(), o);
+        CHECK(r.error.empty() && r.doc.width() == 100 && r.doc.height() == 50);
+        std::vector<uint8_t> px(100 * 50 * 4);
+        r.doc.composite(r.doc.bounds(), px.data(), 100 * 4);
+        return px;
+    };
+    // Le pixel d'un point de l'EPS, proche de la couleur attendue
+    const auto near = [](const std::vector<uint8_t>& px, int x, int y, std::array<int, 4> want, int tolerance = 12) {
+        const size_t at = static_cast<size_t>((70 - y - 1) * 100 + x - 10) * 4;
+        for (size_t k = 0; k < 4; ++k)
+            if ((k == 3 || want[3]) && std::abs(px[at + k] - want[k]) > tolerance) {
+                std::printf("(%d, %d) : %d %d %d %d\n", x, y, px[at], px[at + 1], px[at + 2], px[at + 3]);
+                return false;
+            }
+        return true;
+    };
+    const std::array<int, 4> none{0, 0, 0, 0}, black{0, 0, 0, 255}, red{255, 0, 0, 255}, green{0, 255, 0, 255}, blue{0, 0, 255, 255};
+    const auto shapes = render(eps("1 0 0 setrgbcolor 10 20 20 20 rectfill 0 1 0 setrgbcolor newpath 60 45 10 0 360 arc fill 0 0 1 setrgbcolor 4 setlinewidth newpath 80 30 moveto 108 30 lineto stroke"));
+    CHECK(near(shapes, 15, 25, red) && near(shapes, 60, 45, green) && near(shapes, 90, 30, blue) && near(shapes, 40, 25, none) && near(shapes, 52, 53, none));
+    // Une image de deux pixels par ligne : la première ligne en haut ; un masque ne peint que ses zéros ; 1 bit, 4 bits, palette, 12 bits
+    const auto images = render(eps("gsave 10 20 translate 20 20 scale 2 2 8 [2 0 0 -2 0 2] <ff0000 00ff00 0000ff 000000> false 3 colorimage grestore "
+                                   "gsave 40 20 translate 20 20 scale 1 0 0 setrgbcolor 2 1 false [2 0 0 -1 0 1] <40> imagemask grestore "
+                                   "gsave 70 20 translate 20 20 scale 2 2 1 [2 0 0 -2 0 2] <4080> image grestore "
+                                   "gsave 10 45 translate 20 20 scale [/Indexed /DeviceRGB 1 <ff00000000ff>] setcolorspace "
+                                   "<< /ImageType 1 /Width 2 /Height 1 /BitsPerComponent 4 /Decode [0 15] /ImageMatrix [2 0 0 -1 0 1] /DataSource <01> >> image grestore "
+                                   "gsave 40 45 translate 20 20 scale 2 1 12 [2 0 0 -1 0 1] <000fff> image grestore"));
+    CHECK(near(images, 13, 37, red) && near(images, 27, 37, green) && near(images, 13, 23, blue) && near(images, 27, 23, black));
+    CHECK(near(images, 43, 30, red) && near(images, 57, 30, none));
+    CHECK(near(images, 73, 37, black) && near(images, 87, 37, {255, 255, 255, 255}) && near(images, 73, 23, {255, 255, 255, 255}) && near(images, 87, 23, black));
+    CHECK(near(images, 13, 55, red) && near(images, 27, 55, blue) && near(images, 43, 55, black) && near(images, 57, 55, {255, 255, 255, 255}));
+    // Une palette de tons directs : l'indice choisit la teinte
+    const auto inks = render(eps("gsave 10 20 translate 40 20 scale [/Indexed [/Separation /Rouge /DeviceRGB { 1 exch sub dup 1 3 1 roll }] 1 <00ff>] setcolorspace "
+                                 "<< /ImageType 1 /Width 2 /Height 1 /BitsPerComponent 1 /Decode [0 1] /ImageMatrix [2 0 0 -1 0 1] /DataSource <40> >> image grestore"));
+    CHECK(near(inks, 20, 30, {255, 255, 255, 255}) && near(inks, 40, 30, red));
+    // Dégradés : le long de l'axe, en cercles, par une grille de fonction, en triangles et en carreau
+    const auto smooth = render(eps("gsave 10 20 40 20 rectclip << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [10 0 50 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> shfill grestore "
+                                   "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [70 35 0 70 35 12] /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] "
+                                   "/Functions [<< /FunctionType 2 /Domain [0 1] /C0 [0 1 0] /C1 [0 1 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 0 1] /N 1 >>] >> >> shfill "
+                                   "gsave 10 45 20 20 rectclip << /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [20 0 0 20 10 45] /Function { pop 0.5 gt { 1 0 0 } { 0 0 1 } ifelse } >> shfill grestore "
+                                   "<< /ShadingType 4 /ColorSpace /DeviceRGB /DataSource [0 40 45 1 0 0 0 60 45 1 0 0 0 50 65 1 0 0] >> shfill "
+                                   "<< /ShadingType 6 /ColorSpace /DeviceRGB /DataSource [0 70 50 70 53 70 56 70 60 75 60 80 60 85 60 85 56 85 53 85 50 80 50 75 50 0 1 0 0 1 0 0 1 0 0 1 0] >> shfill"));
+    CHECK(near(smooth, 11, 30, red, 20) && near(smooth, 48, 30, blue, 20) && near(smooth, 30, 30, {127, 0, 127, 255}, 20) && near(smooth, 70, 35, green) && near(smooth, 79, 35, blue));
+    CHECK(near(smooth, 12, 50, blue) && near(smooth, 28, 50, red) && near(smooth, 50, 50, red) && near(smooth, 42, 60, none) && near(smooth, 77, 55, green));
+    // Motifs : les bandes de la cellule, dans sa couleur ou dans celle du programme ; les tons directs prennent celle de leur espace de rechange
+    const auto tiles = render(eps("<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /PaintProc { pop 1 0 0 setrgbcolor 0 0 10 20 rectfill } >> matrix makepattern setpattern 20 20 40 20 rectfill "
+                                  "<< /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4 /PaintProc { pop 0 0 4 4 rectfill } >> matrix makepattern /S exch def "
+                                  "[/Pattern /DeviceRGB] setcolorspace 0 1 0 S setcolor 70 20 10 20 rectfill 0 0 1 S setcolor 90 20 10 20 rectfill "
+                                  "[/Separation /Bleu /DeviceRGB { 1 exch sub dup 1 }] setcolorspace 1 setcolor 20 50 10 10 rectfill"));
+    CHECK(near(tiles, 25, 30, red) && near(tiles, 35, 30, none) && near(tiles, 45, 30, red) && near(tiles, 75, 30, green) && near(tiles, 95, 30, blue) && near(tiles, 25, 55, blue));
+    // Texte de chaque sorte de police
+    for (const std::string& text : {eps(type1() + "/T1 40 selectfont 10 20 moveto (A) show"), eps(type42() + "/T42 40 selectfont 10 20 moveto (A) show"),
+                                    startData(tinyCff(false), "/T 40 selectfont 10 20 moveto (A) show")}) {
+        const auto px = render(text);
+        CHECK(near(px, 20, 30, black) && near(px, 31, 47, black) && near(px, 34, 30, none) && near(px, 20, 50, none));
+    }
+    CHECK(near(render(sampler()), 11, 21, {255, 242, 0, 255}, 60));
+}
+
+// Programmes sans fin, trop gros, ou qui cherchent des fichiers : une erreur à temps, jamais un blocage
+void testPostScriptHostile()
+{
+    using namespace psfixture;
+    const auto start = std::chrono::steady_clock::now();
+    const auto has = [](const std::string& s, const char* what) { return s.find(what) != std::string::npos; };
+    const PsLimits low{200'000, size_t{64} << 20};
+    for (const char* body : {"{ } loop", "/f { f } def f", "/f { 1 f } def f", "{ 1 } loop", "1000000000 array", "0 1 1e9 { pop } for", "[ 1 2", "/x 10 dict def x begin x begin", "100000 { gsave } repeat",
+                             "{ { { { { { stop } exec } exec } exec } exec } exec } loop", "(unterminated", "1 0 idiv", "mark { 0 0 moveto } 1000000 { dup exec } repeat",
+                             "currentfile 100000000 string readstring", "/A85 currentfile /ASCII85Decode filter def ~>", "0 0 moveto 1 1 1e300 1e300 0 0 curveto stroke", "[1e300 0 0 1e300 0 0] concat 0 0 1 1 rectfill",
+                             "/n /m cvx def /m /n cvx def n", "/a 3 array def a 0 a put a == a { exec } forall", "/a [0 1] def { a aload pop a astore pop } loop", "{ { 1 0 div } stopped pop } loop", "{ save pop } loop",
+                             "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 0 /YStep 1 /PaintProc { pop } >> matrix makepattern setpattern 0 0 1 1 rectfill",
+                             "/P << /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1 /PaintProc { pop P setpattern 0 0 1 1 rectfill } >> matrix makepattern def P setpattern 0 0 1 1 rectfill",
+                             "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1 /PaintProc { 1 0 div } >> matrix makepattern setpattern 0 0 1 1 rectfill",
+                             "<< /ShadingType 4 /ColorSpace /DeviceRGB /DataSource [0 1] >> shfill", "<< /ShadingType 1 /ColorSpace /DeviceRGB /Function { pop pop 1 0 0 { } loop } >> shfill",
+                             "<< /ShadingType 7 /ColorSpace /DeviceGray /DataSource (abc) /BitsPerCoordinate 32 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 1 0 1 0 1] >> shfill",
+                             "100000 100000 8 [1 0 0 1 0 0] { (x) } image", "4000000000 4000000000 1 [1 0 0 1 0 0] (x) image", "1 1 8 [0 0 0 0 0 0] (x) image", "-5 string", "(abc) 2 5 getinterval", "1 2 3 -1 roll 1e30 cvi",
+                             "/T3 << /FontType 3 /FontMatrix [1 0 0 1 0 0] /Encoding StandardEncoding /BuildChar { pop pop T3 1 selectfont 0 0 moveto (AA) show } >> definefont pop /T3 1 selectfont 0 0 moveto (A) show"})
+        (void)psConvert(eps(body), low);
+
+    // Ce qui est peint avant la limite est gardé, avec la raison de l'arrêt ; les limites ne se dépassent que d'un opérande
+    const PsLimits small{200'000, size_t{8} << 20};
+    const std::string zeros = [] { // un mébioctet de zéros, écrit en RunLengthDecode
+        std::string s;
+        for (int i = 0; i < 8192; ++i) s += "8100";
+        return s + "80";
+    }();
+    for (const std::string& body : {std::string("{ } loop"), std::string("/h 1000000 string def /n 500 string def { h n search pop pop } loop"), std::string("100000 { 0 } repeat { 100000 copy 100000 { pop } repeat } loop"),
+                                    std::string("/a 4000000 string def /b 4000000 string def { a b eq pop } loop"), std::string("newpath 0 0 moveto 100000 { 1 0 rlineto } repeat { gsave grestore } loop"),
+                                    std::string("{ 4000000 string pop } loop"), std::string("/d 100000 dict def 0 1 99999 { d exch 0 put } for { d { pop pop } forall } loop"),
+                                    std::string("/Helvetica findfont 10 scalefont setfont /s 1000000 string def { 0 0 moveto s show } loop"), std::string("mark 100000 { 0 } repeat { counttomark pop } loop"),
+                                    "/z <" + zeros + "> def { z /RunLengthDecode filter dup 2000000 string readstring pop pop closefile } loop", std::string("100000 { () 0 () /SubFileDecode filter pop } repeat"),
+                                    std::string("/t 1 def { t 1 add /t exch def t 20 string cvs cvn t def } loop"), std::string("newpath { 0 0 10 0 360000 arc } loop")}) {
+        const PsConverted r = psConvert(eps("10 20 1 1 rectfill " + body), small);
+        const bool stopped = r.error.empty() && !r.warnings.empty() && (has(r.warnings.back(), "trop") || has(r.warnings.back(), "limitcheck"));
+        if (!stopped) std::printf("%s : %s %s\n", body.substr(0, 60).c_str(), r.error.c_str(), r.warnings.empty() ? "" : r.warnings.back().c_str());
+        CHECK(stopped && (r.steps <= small.steps + 1'000'000 || r.memory > small.memory));
+    }
+    // Un glyphe illisible après beaucoup de travail le compte aussi
+    std::string slow = "/F << /FontType 1 /FontMatrix [0.001 0 0 0.001 0 0] /Encoding StandardEncoding /Private << /lenIV -1 >> /CharStrings << ";
+    std::string code(60'000, '\1');
+    code += '\12';
+    for (const char* name : {"A", "B", "C", "D", "E", "F", "G", "H"}) slow += std::string("/") + name + " <" + hex(code) + "> ";
+    const PsConverted glyphs = psConvert(eps("10 20 1 1 rectfill " + slow + ">> >> definefont pop /F 1 selectfont { 0 0 moveto (ABCDEFGH) show } loop"), small);
+    CHECK(!glyphs.warnings.empty());
+
+    // Aucun accès aux fichiers : ces opérateurs n'existent pas, ou refusent
+    const std::filesystem::path victim = std::filesystem::temp_directory_path() / "imagine-ps-essai.txt";
+    std::ofstream(victim) << "reste";
+    const std::string name = "(" + victim.generic_string() + ")";
+    for (const std::string& body : {name + " (r) file", name + " (w) file", name + " run", name + " deletefile", name + " (/autre) renamefile", std::string("(*) { pop } 100 string filenameforall"), name + " status { 0 0 1 1 rectfill } if",
+                                    std::string("(%pipe%id) (r) file"), std::string("(ls) system"), std::string("(HOME) getenv")}) {
+        const PsConverted r = psConvert(eps(body));
+        const bool refused = !r.error.empty() || psContent(r).find("\nf\n") == std::string::npos;
+        if (!refused) std::printf("%s\n", body.c_str());
+        CHECK(refused && std::filesystem::file_size(victim) == 5);
+    }
+    std::filesystem::remove(victim);
+
+    // Limites minuscules, annulation, avancement
+    CHECK(!psConvert(eps("0 0 1 1 rectfill"), {1, 1 << 20}).error.empty());
+    for (const size_t memory : {size_t{0}, size_t{4096}, size_t{100'000}}) (void)psConvert(sampler(), {50'000'000, memory});
+    int calls = 0;
+    const PsConverted cancelled = psConvert(eps("0 0 1 1 rectfill { } loop"), {}, [&](float) { return ++calls < 3; });
+    CHECK(cancelled.cancelled && calls == 3 && cancelled.pdf.empty());
+    float last = 0;
+    bool grows = true;
+    // Une boucle sans fin va jusqu'aux limites normales : quelques secondes
+    const PsConverted endless = psConvert(eps("0 0 1 1 rectfill { } loop"), {}, [&](float v) {
+        grows = grows && v >= last && v <= 1;
+        last = v;
+        return true;
+    });
+    CHECK(endless.error.empty() && endless.warnings.size() == 1 && grows && last > 0.5f);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(180)); // large : les constructions de contrôle sont lentes
+}
+
+// Des fichiers valides coupés ou abîmés : lus en partie ou refusés, jamais une lecture hors des bornes
+void testPostScriptDamaged()
+{
+    using namespace psfixture;
+    const PsLimits limits{300'000, size_t{64} << 20};
+    const auto show = [](const char* font) { return std::string("/") + font + " 10 selectfont 10 20 moveto (AB) show <00050005> show"; };
+    const std::string whole = sampler(), dos = dosEps(whole, "tiff");
+    CHECK(psConvert(whole).warnings.empty() && psConvert(dos).pdf == psConvert(whole).pdf);
+    std::mt19937 random(65);
+    const auto damage = [&](const std::string& file, size_t cuts, int changes) {
+        for (size_t i = 0; i < cuts; ++i) (void)psConvert(file.substr(0, file.size() * i / cuts), limits);
+        for (int i = 0; i < changes; ++i) {
+            std::string bad = file;
+            for (unsigned n = 1 + random() % 8; n-- > 0;) bad[random() % bad.size()] = static_cast<char>(random());
+            (void)psConvert(bad, limits);
+        }
+    };
+    for (size_t i = 0; i <= 64; ++i) (void)psConvert(dos.substr(0, i), limits);
+    damage(dos, 300, 600);
+    damage(startData(tinyCff(false), show("T")), 200, 400);
+    damage(startData(tinyCff(true), show("T-Identity-H")), 200, 400);
+    // Les données des polices et des filtres abîmées avant d'être écrites dans le programme : il les lit jusqu'au bout
+    const std::string ttf = tinyTtf(), names = tinyCff(false), cids = tinyCff(true);
+    for (int i = 0; i < 1500; ++i) {
+        const auto bad = [&](std::string s) {
+            if (i % 3 == 0) s.resize(random() % s.size());
+            for (unsigned n = 1 + random() % 4; n-- > 0 && !s.empty();) s[random() % s.size()] = static_cast<char>(random() % 4 ? random() : 0xFF);
+            return s;
+        };
+        (void)psConvert(eps(type42(bad(ttf)) + show("T42")), limits);
+        (void)psConvert(startData(bad(names), show("T")), limits);
+        (void)psConvert(startData(bad(cids), show("T-Identity-H")), limits);
+        std::string glyph, noise;
+        for (unsigned n = random() % 60; n-- > 0;) glyph += static_cast<char>(random() % 3 ? random() % 32 : random());
+        for (unsigned n = random() % 200; n-- > 0;) noise += static_cast<char>(random());
+        (void)psConvert(eps("/F << /FontType 1 /FontMatrix [0.001 0 0 0.001 0 0] /Encoding StandardEncoding /Private << /lenIV -1 /Subrs [<" + hex(glyph) + "> <0b>] >> /CharStrings << /A <" + hex(glyph) + "> /B <" + hex(noise) +
+                            "> >> >> definefont pop " + show("F")),
+                        limits);
+        for (const char* filter : {"/FlateDecode", "/LZWDecode", "/RunLengthDecode", "/CCITTFaxDecode", "/DCTDecode", "/ASCII85Decode", "<< /Predictor 15 /Columns 5 /Colors 3 >> /LZWDecode"})
+            (void)psConvert(eps("<" + hex(noise) + "> " + filter + " filter 1000 string readstring pop pop"), limits);
+    }
+}
+
 void testLayerComps()
 {
     Document d(100, 50);
@@ -43328,6 +43709,11 @@ static void testFrequencySeparation()
     X(testArtboardAndFrameCommands) \
     X(testArtboardExport) \
     X(testPdf) \
+    X(testPostScript) \
+    X(testPostScriptFonts) \
+    X(testPostScriptRender) \
+    X(testPostScriptHostile) \
+    X(testPostScriptDamaged) \
     X(testLayerComps) \
     X(testTextStyles) \
     X(testPartialTextStyles) \

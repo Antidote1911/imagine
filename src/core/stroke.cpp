@@ -212,6 +212,15 @@ float strokeReach(const ShapeStroke& s)
     return side * std::max(1.0f, s.join == LineJoin::Miter ? std::min(s.miterLimit, 8.0f) : 1.5f) + 2;
 }
 
+std::vector<Poly> strokePieces(const Poly& line, bool closed, const ShapeStroke& s, const std::vector<double>& pattern, double offset)
+{
+    std::vector<Poly> polys;
+    if (pattern.empty()) strokePolyline(polys, line, closed, s.width / 2.0, s);
+    else
+        for (const Poly& d : dashed(line, closed, pattern, offset)) strokePolyline(polys, d, false, s.width / 2.0, s);
+    return polys;
+}
+
 static std::vector<Poly> strokeOutline(const Path& path, const ShapeStroke& s, bool sided, bool eightBit)
 {
     const double h = sided ? s.width : s.width / 2.0;

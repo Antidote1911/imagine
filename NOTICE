@@ -172,6 +172,10 @@ PDF (src/core/pdfwriter.cpp, pdfimport.cpp, src/ui/pdfsave.cpp) : portés de Pho
 pdf_import.rs et l'écrivain de craft-pdf), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
 contributors.
 
+EPS et .ai en PostScript (src/core/postscript*.cpp) : interpréteur et lecture des en-têtes portés de craft-libs (crates/ps et
+crates/eps), les bibliothèques de PhotoCraft, MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors.
+
 Autres calculs et règles portés de PhotoCraft 0.24.6, MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
 contributors : rééchantillonnage des transformations (src/core/projection.cpp, transform.cpp), Copier SVG
 (src/core/layersvg.cpp), tramage des dégradés (src/core/filllayer.cpp), maillage de la marionnette (src/core/puppet.cpp),

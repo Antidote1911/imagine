@@ -49,6 +49,9 @@ std::vector<float> strokeDashes(int preset);
 std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r);
 // Même grille de 255 échantillons par pixel que le masque vectoriel en RVB 8 bits.
 std::vector<float> strokeCoverage8(const Path& path, const ShapeStroke& s, Rect r);
+// Les polygones, tous dans le même sens, dont la réunion est le trait d'une ligne brisée (extrémités, angles et épaisseur de
+// s) ; pattern : tirets et espaces en longueurs, en nombre pair, ou vide pour un trait plein
+std::vector<std::vector<PathPoint>> strokePieces(const std::vector<PathPoint>& line, bool closed, const ShapeStroke& s, const std::vector<double>& pattern, double offset);
 // Distance au tracé que le contour peut atteindre
 float strokeReach(const ShapeStroke& s);
 
