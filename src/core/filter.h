@@ -263,22 +263,41 @@ struct FieldPin {
     float blur = 15;
 };
 void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, Rect canvas = {}, GalleryTrace* trace = nullptr);
+// Effets de mouvement (stroboscope) de Flou de tracé et Flou de rotation, que PhotoCraft n'a pas : à 0 % le flou est continu, à
+// 100 % il ne reste que les flashs, répartis également dans le mouvement ; entre les deux, les deux images se mêlent (Adobe)
+struct Strobe {
+    float strength = 0; // 0 à 100
+    float flashes = 4;  // 1 à 100
+    float duration = 2; // Flou de rotation : longueur de chaque flash, en degrés
+    bool operator==(const Strobe&) const = default;
+};
 // Flou de rotation : dans chaque ellipse, flou le long d'arcs autour de son centre (blurAngle degrés)
 struct SpinPin {
     float x = 0.5f, y = 0.5f;
     float radiusX = 0.3f, radiusY = 0.3f;
     float angle = 0;
     float blurAngle = 15; // 0 à 360
+    float turnX = 0, turnY = 0; // point de rotation, dans l'ellipse : 0 au centre, 1 au bout de chaque axe
 };
-void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas = {}, GalleryTrace* trace = nullptr);
+void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas = {}, GalleryTrace* trace = nullptr, const Strobe& strobe = {});
 // Flou de tracé : flou directionnel qui suit les tracés (tangentes pondérées par l'inverse de la distance), de
 // longueur Vitesse, diminuée vers la fin du tracé par Effilé (%)
 struct BlurPath {
     std::vector<std::array<float, 2>> points{{0.2f, 0.5f}, {0.8f, 0.5f}};
     float speed = 50;
     float taper = 0;
+    // Ce qui suit manque à PhotoCraft. Flou centré : les pixels des deux côtés ; sinon ceux d'un seul, et la traînée
+    // reste derrière l'image. Formes de flou : à chaque bout, sa vitesse (% de Vitesse) et sa direction (degrés, par
+    // rapport au tracé), qui passent de l'une à l'autre le long du tracé
+    bool centered = true;
+    struct End {
+        float speed = 100, angle = 0; // 0 à 200, -180 à 180
+        bool operator==(const End&) const = default;
+    };
+    std::array<End, 2> ends{};
+    bool shaped() const { return ends != std::array<End, 2>{}; }
 };
-void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas = {}, GalleryTrace* trace = nullptr);
+void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas = {}, GalleryTrace* trace = nullptr, const Strobe& strobe = {});
 
 // Les effets de la galerie que PhotoCraft n'a pas. Les réglages sont ceux de Photoshop, les formules d'Imagine : Adobe ne
 // publie pas les siennes. Le bokeh éclaircit, avant le flou, les tons de la gamme de lumières, là seulement où l'image devient
@@ -290,6 +309,8 @@ struct GalleryEffects {
     float size = 25, roughness = 50;         // Taille et Rugosité du grain : 0 à 100
     float tint = 0;                          // Couleur : 0 (gris) à 100
     float highlights = 100;                  // Tons clairs : ce qu'ils reçoivent du bruit, 0 à 100
+    // Grain : Taille et Rugosité ; Gaussien et Uniforme : une valeur par pixel, comme Filtre › Bruit › Ajout de bruit
+    enum class Noise { Grain, Gaussian, Uniform } kind = Noise::Grain;
     bool bokeh() const { return light > 0 || color > 0; }
     bool any() const { return bokeh() || noise > 0; }
     bool operator==(const GalleryEffects&) const = default;

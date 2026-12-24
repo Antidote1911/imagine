@@ -25868,6 +25868,58 @@ Do you want to continue?</translation>
         <source>Les tons directs ne sont pas envoyés à l&apos;imprimante (%1). Un fichier PDF les garde.</source>
         <translation>Spot colors are not sent to the printer (%1). A PDF file keeps them.</translation>
     </message>
+    <message>
+        <source>Mouvement</source>
+        <translation>Motion Effects</translation>
+    </message>
+    <message>
+        <source>Découpe Flou de tracé et Flou de rotation en éclairs de flash, comme un stroboscope.</source>
+        <translation>Splits Path Blur and Spin Blur into flash exposures, like a strobe light.</translation>
+    </message>
+    <message>
+        <source>Intensité du stroboscope :</source>
+        <translation>Strobe Strength:</translation>
+    </message>
+    <message>
+        <source>Nombre de flashs :</source>
+        <translation>Strobe Flashes:</translation>
+    </message>
+    <message>
+        <source>Durée du flash :</source>
+        <translation>Strobe Flash Duration:</translation>
+    </message>
+    <message>
+        <source>Flou de rotation seulement : l’angle que couvre chaque flash.</source>
+        <translation>Spin Blur only: the angle each flash covers.</translation>
+    </message>
+    <message>
+        <source>Coché, le flou prend les pixels des deux côtés et l’image reste en place. Décoché, il n’en prend que d’un côté : la traînée reste derrière, dans le sens du tracé.</source>
+        <translation>When checked, the blur samples pixels on both sides and the image stays in place. When unchecked, it samples one side only: the trail stays behind, along the path.</translation>
+    </message>
+    <message>
+        <source>Montre une flèche rouge à chaque bout du tracé. Sa longueur règle la vitesse à ce bout, son sens la direction du flou.</source>
+        <translation>Shows a red arrow at each end of the path. Its length sets the speed at that end and its heading sets the direction of the blur.</translation>
+    </message>
+    <message>
+        <source>Vitesse au début :</source>
+        <translation>Start Speed:</translation>
+    </message>
+    <message>
+        <source>Direction au début :</source>
+        <translation>Start Direction:</translation>
+    </message>
+    <message>
+        <source>Vitesse à la fin :</source>
+        <translation>End Speed:</translation>
+    </message>
+    <message>
+        <source>Direction à la fin :</source>
+        <translation>End Direction:</translation>
+    </message>
+    <message>
+        <source>Alt + glisser le centre place le point de rotation.</source>
+        <translation>Alt + drag the center to place the rotation point.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

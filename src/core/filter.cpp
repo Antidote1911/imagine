@@ -3364,9 +3364,29 @@ void unpremulPx(float acc[4])
     for (int c = 0; c < 3; ++c) acc[c] = acc[3] > 1e-6f ? acc[c] / acc[3] : 0;
 }
 
+// Le mouvement d'un pixel, at(t) pour t de -0,5 à 0,5 : steps échantillons continus, mêlés aux flashs. flash : la part du
+// mouvement que dure chacun, lue en per échantillons
+template <class Sample>
+void exposure(float acc[4], int steps, const Strobe& strobe, float flash, int per, const Sample& at)
+{
+    const float strength = std::clamp(strobe.strength, 0.0f, 100.0f) / 100;
+    if (strength < 1) {
+        for (int j = 0; j < steps; ++j) at(static_cast<float>(j) / static_cast<float>(steps - 1) - 0.5f, acc);
+        for (int c = 0; c < 4; ++c) acc[c] /= static_cast<float>(steps);
+    }
+    if (strength <= 0) return;
+    const int count = static_cast<int>(std::lround(std::clamp(strobe.flashes, 1.0f, 100.0f)));
+    float lit[4] = {};
+    for (int i = 0; i < count; ++i) {
+        const float middle = (static_cast<float>(i) + 0.5f) / static_cast<float>(count) - 0.5f;
+        for (int j = 0; j < per; ++j) at(middle + (per > 1 ? flash * (static_cast<float>(j) / static_cast<float>(per - 1) - 0.5f) : 0), lit);
+    }
+    for (int c = 0; c < 4; ++c) acc[c] = acc[c] * (1 - strength) + lit[c] / static_cast<float>(count * per) * strength;
+}
+
 } // namespace
 
-void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas, GalleryTrace* trace)
+void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas, GalleryTrace* trace, const Strobe& strobe)
 {
     if (w <= 0 || h <= 0 || pins.empty()) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
@@ -3383,18 +3403,20 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
                 const float e = std::sqrt(u * u + v * v);
                 if (!std::isfinite(e) || e >= 1) continue;
                 const float theta = std::clamp(p.blurAngle, 0.0f, 360.0f) * 3.14159265f / 180;
-                const float rpx = std::max(e * std::max(p.radiusX, p.radiusY) * ss, 0.0f);
+                const float tu = u - p.turnX, tv = v - p.turnY; // depuis le point de rotation
+                const float rpx = std::max(std::sqrt(tu * tu + tv * tv) * std::max(p.radiusX, p.radiusY) * ss, 0.0f);
                 // Environ 2 px entre échantillons le long de l'arc
                 const int m = std::clamp(static_cast<int>(std::ceil(theta * rpx / 2)), 2, 64);
+                const float flash = std::min(std::clamp(strobe.duration, 0.0f, 360.0f) * 3.14159265f / 180, theta);
+                const int per = std::clamp(static_cast<int>(std::ceil(flash * rpx / 2)) + 1, 1, std::max(2, 64 / static_cast<int>(std::clamp(strobe.flashes, 1.0f, 100.0f))));
                 float acc[4] = {};
-                for (int j = 0; j < m; ++j) {
-                    const float phi = theta * (static_cast<float>(j) / static_cast<float>(m - 1) - 0.5f);
+                exposure(acc, m, strobe, theta > 0 ? flash / theta : 0, per, [&](float t, float* sum) {
+                    const float phi = theta * t;
                     const float sp = std::sin(phi), cp = std::cos(phi);
-                    const float ru = u * cp - v * sp, rv = u * sp + v * cp;
+                    const float ru = p.turnX + (tu * cp - tv * sp), rv = p.turnY + (tu * sp + tv * cp);
                     const float lu = ru * p.radiusX * ss, lv = rv * p.radiusY * ss;
-                    addSamplePremul(src, w, h, cx + lu * ca - lv * sa, cy + lu * sa + lv * ca, acc);
-                }
-                for (float& c : acc) c /= static_cast<float>(m);
+                    addSamplePremul(src, w, h, cx + lu * ca - lv * sa, cy + lu * sa + lv * ca, sum);
+                });
                 unpremulPx(acc);
                 const float k = 1 - smoothstep(0.85f, 1, e);
                 float* o = &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
@@ -3406,7 +3428,7 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
     });
 }
 
-void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas, GalleryTrace* trace)
+void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas, GalleryTrace* trace, const Strobe& strobe)
 {
     if (w <= 0 || h <= 0) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
@@ -3435,7 +3457,7 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         for (int x = 0; x < w; ++x) {
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(yy) + 0.5f;
-            float dx = 0, dy = 0, len = 0, ws = 0;
+            float dx = 0, dy = 0, len = 0, ws = 0, ahead = 0;
             for (const Seg& s : segs) {
                 const float sx = s.bx - s.ax, sy = s.by - s.ay;
                 const float l2 = std::max(sx * sx + sy * sy, 1e-6f);
@@ -3445,22 +3467,30 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
                 const float l = std::sqrt(l2);
                 const BlurPath& p = paths[s.path];
                 const float along = s.t0 + (s.t1 - s.t0) * t;
-                dx += wt * sx / l;
-                dy += wt * sy / l;
-                len += wt * std::abs(p.speed) * (1 - std::clamp(p.taper, 0.0f, 100.0f) / 100 * along);
+                float ux = sx, uy = sy, speed = std::abs(p.speed);
+                if (p.shaped()) { // les formes de flou des deux bouts, mêlées selon la place sur le tracé
+                    const float a = (p.ends[0].angle + (p.ends[1].angle - p.ends[0].angle) * along) * 3.14159265f / 180;
+                    ux = sx * std::cos(a) - sy * std::sin(a);
+                    uy = sx * std::sin(a) + sy * std::cos(a);
+                    speed *= std::max(p.ends[0].speed + (p.ends[1].speed - p.ends[0].speed) * along, 0.0f) / 100;
+                }
+                dx += wt * ux / l;
+                dy += wt * uy / l;
+                len += wt * speed * (1 - std::clamp(p.taper, 0.0f, 100.0f) / 100 * along);
+                if (!p.centered) ahead += wt * 0.5f;
                 ws += wt;
             }
             const float m = std::sqrt(dx * dx + dy * dy);
             len /= ws;
+            ahead /= ws;
             if (m < 1e-6f || len < 0.5f) continue;
             const float ux = dx / m, uy = dy / m;
             const int steps = std::clamp(static_cast<int>(std::ceil(len / 1.5f)) + 1, 2, 64);
             float acc[4] = {};
-            for (int j = 0; j < steps; ++j) {
-                const float o = len * (static_cast<float>(j) / static_cast<float>(steps - 1) - 0.5f);
-                addSamplePremul(src, w, h, fx + ux * o, fy + uy * o, acc);
-            }
-            for (float& c : acc) c /= static_cast<float>(steps);
+            exposure(acc, steps, strobe, 0, 1, [&](float t, float* sum) {
+                const float o = len * (t + ahead);
+                addSamplePremul(src, w, h, fx + ux * o, fy + uy * o, sum);
+            });
             unpremulPx(acc);
             std::copy(acc, acc + 4, &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4]);
             if (trace) trace->add(yy * static_cast<size_t>(w) + static_cast<size_t>(x), 0, len / 4);
@@ -3563,7 +3593,9 @@ void blurGallery(FloatImage& px, FloatImage& black, const DocumentColor& c, int 
     if (fx.noise <= 0) return;
     const std::vector<float> luma = tones();
     const auto part = [](float v) { return std::clamp(v, 0.f, 100.f) / 100; };
-    const float rough = part(fx.roughness), tint = part(fx.tint), cell = 1 + part(fx.size) * 5, patches = cell * 6;
+    using Noise = GalleryEffects::Noise;
+    const bool film = fx.kind == Noise::Grain;
+    const float rough = film ? part(fx.roughness) : 0, tint = part(fx.tint), cell = film ? 1 + part(fx.size) * 5 : 1, patches = cell * 6;
     // Un grain plus petit qu'un pixel de l'aperçu réduit s'y perd en partie
     const float strength = part(fx.noise) * 0.2f * std::min(1.f, cell * scale), norm = 1 / std::sqrt((1 - tint) * (1 - tint) + tint * tint);
     const bool ink = !black.empty(), lab = c.format.mode == ColorMode::Lab, grey = !ink && !lab && c.format.colors() == 1;
@@ -3576,12 +3608,17 @@ void blurGallery(FloatImage& px, FloatImage& black, const DocumentColor& c, int 
             // Rugosité : l'intensité du grain varie d'une plage à l'autre
             const float uneven = rough > 0 ? std::exp(rough * grainAt(gx, gy, patches, 9) - rough * rough) : 1;
             const float a = strength * trace.soft[i] * uneven * (1 - (1 - part(fx.highlights)) * smoothstep(0.5f, 1, luma[i]));
-            const float mono = grainAt(gx, gy, cell, 0);
-            const auto grain = [&](uint32_t channel) { return grey || tint <= 0 ? mono : ((1 - tint) * mono + tint * grainAt(gx, gy, cell, channel + 1)) * norm; };
+            // De variance 1 pour les trois types : Quantité donne la même force
+            const auto noiseAt = [&](uint32_t channel) {
+                if (fx.kind != Noise::Uniform) return grainAt(gx, gy, cell, channel);
+                return (hash01(static_cast<int>(gx), static_cast<int>(gy), channel * 2 + 501, 0) * 2 - 1) * std::numbers::sqrt3_v<float>;
+            };
+            const float mono = noiseAt(0);
+            const auto grain = [&](uint32_t channel) { return grey || tint <= 0 ? mono : ((1 - tint) * mono + tint * noiseAt(channel + 1)) * norm; };
             if (lab) {
                 p[0] += a * mono;
                 if (tint > 0)
-                    for (uint32_t k = 1; k < 3; ++k) p[k] += a * 0.5f * tint * grainAt(gx, gy, cell, k + 1);
+                    for (uint32_t k = 1; k < 3; ++k) p[k] += a * 0.5f * tint * noiseAt(k + 1);
                 continue;
             }
             for (uint32_t k = 0; k < 3; ++k) {

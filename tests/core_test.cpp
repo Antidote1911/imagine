@@ -24179,6 +24179,119 @@ static void testBlurGalleryEffects()
     CHECK(std::equal(&narrow[size_t(50 * w) * 4], &narrow[size_t(51 * w) * 4], &wide[size_t(50 * (w + 30) + 30) * 4]));
 }
 
+// Ce que PhotoCraft n'a pas : stroboscope, point de rotation, Flou centré, formes de flou, bruits Gaussien et Uniforme
+static void testBlurGalleryMotion()
+{
+    const int w = 121, h = 121;
+    const Rect all{0, 0, w, h};
+    const auto dot = [&](int cx, int cy) { // un carré blanc de 3 px sur du noir
+        FloatImage px(size_t(w) * h * 4, 0.f);
+        for (size_t i = 3; i < px.size(); i += 4) px[i] = 1;
+        for (int y = cy - 1; y <= cy + 1; ++y)
+            for (int x = cx - 1; x <= cx + 1; ++x) std::fill_n(&px[size_t(y * w + x) * 4], 3, 1.f);
+        return px;
+    };
+    const auto at = [&](const FloatImage& px, int x, int y) { return px[size_t(y * w + x) * 4]; };
+    const auto row = [&](const FloatImage& px, int y) { // où la ligne est allumée : début, fin, nombre de taches
+        int first = -1, last = -1, spots = 0;
+        for (int x = 0; x < w; ++x)
+            if (at(px, x, y) > 0.02f) {
+                if (first < 0) first = x;
+                if (last != x - 1) ++spots;
+                last = x;
+            }
+        return std::array{first, last, spots};
+    };
+    const BlurPath across{{{0.f, 0.5f}, {1.f, 0.5f}}, 40, 0};
+    const auto path = [&](BlurPath p, Strobe s = {}) {
+        FloatImage px = dot(60, 60);
+        pathBlur(px, w, h, {p}, all, nullptr, s);
+        return px;
+    };
+    // Sans stroboscope, ses autres réglages ne changent rien
+    const FloatImage plain = path(across);
+    CHECK(path(across, {0, 9, 40}) == plain);
+    const auto wide = row(plain, 60);
+    CHECK(wide[0] >= 37 && wide[0] <= 40 && wide[1] >= 80 && wide[1] <= 83 && wide[2] == 1);
+    // À 100 %, autant de taches que de flashs, sans rien entre elles ; à 50 %, les deux images mêlées
+    const FloatImage flashes = path(across, {100, 4, 2});
+    CHECK(row(flashes, 60)[2] == 4 && std::abs(at(flashes, 65, 60) - 0.25f) < 0.01f && at(flashes, 60, 60) == 0);
+    const FloatImage half = path(across, {50, 4, 2});
+    for (int x = 0; x < w; ++x) CHECK(std::abs(at(half, x, 60) - (at(plain, x, 60) + at(flashes, x, 60)) / 2) < 1e-5f);
+    // Flou centré décoché : la traînée d'un seul côté, derrière l'image, de la même longueur
+    BlurPath trail = across;
+    trail.centered = false;
+    const auto behind = row(path(trail), 60);
+    CHECK(behind[0] >= 17 && behind[0] <= 21 && behind[1] >= 59 && behind[1] <= 63);
+    // Formes de flou : sans vitesse au premier bout, le flou grandit vers le second ; tournée de 90°, il devient vertical
+    BlurPath grow = across;
+    grow.ends[0].speed = 0;
+    const auto less = row(path(grow), 60);
+    CHECK(std::abs((less[1] - less[0]) - 22) <= 3);
+    BlurPath up = across;
+    up.ends = {{{100, 90}, {100, 90}}};
+    const FloatImage vertical = path(up);
+    CHECK(row(vertical, 60)[1] - row(vertical, 60)[0] <= 4 && at(vertical, 60, 45) > 0.02f && at(vertical, 60, 75) > 0.02f);
+
+    // Flou de rotation : un point à droite du centre laisse un arc ; 100 %, trois flashs, trois taches
+    const auto spin = [&](SpinPin pin, Strobe s, int x = 90, int y = 60) {
+        FloatImage px = dot(x, y);
+        spinBlur(px, w, h, {pin}, all, nullptr, s);
+        return px;
+    };
+    SpinPin pin;
+    pin.radiusX = pin.radiusY = 0.45f, pin.blurAngle = 90;
+    const FloatImage arc = spin(pin, {});
+    CHECK(spin(pin, {0, 50, 30}) == arc);
+    const auto onArc = [&](const FloatImage& px) { // les taches le long de l'arc
+        int spots = 0;
+        bool lit = false;
+        for (double a = -60; a <= 60; a += 0.5) {
+            const double t = a * std::numbers::pi / 180;
+            const bool now = at(px, int(std::floor(60.5 + 30 * std::cos(t))), int(std::floor(60.5 + 30 * std::sin(t)))) > 0.02f;
+            spots += now && !lit;
+            lit = now;
+        }
+        return spots;
+    };
+    CHECK(onArc(arc) == 1 && onArc(spin(pin, {100, 3, 0})) == 3);
+    // Un flash plus long couvre plus de l'arc, donc éclaire moins chaque point
+    const auto brightest = [&](const FloatImage& px) {
+        float top = 0;
+        for (size_t i = 0; i < px.size(); i += 4) top = std::max(top, px[i]);
+        return top;
+    };
+    CHECK(brightest(spin(pin, {100, 3, 20})) < brightest(spin(pin, {100, 3, 0})) * 0.8f);
+    // Point de rotation : l'image y reste en place, plus au centre
+    pin.turnX = 0.5f;
+    const int cx = int(60.5 + 0.5 * 0.45 * 121);
+    CHECK(at(spin(pin, {}, cx, 60), cx, 60) > 0.6f && at(spin(pin, {}, 60, 60), 60, 60) < 0.4f);
+
+    // Bruits Gaussien et Uniforme : la même force que le grain ; l'uniforme est borné, le gaussien non ; Taille et
+    // Rugosité n'y changent rien
+    const GalleryBlur flat = [&](FloatImage&, GalleryTrace* t) { if (t) for (size_t i = 0; i < t->soft.size(); ++i) t->add(i, 0, 9); };
+    const DocumentColor rgb;
+    const auto noisy = [&](GalleryEffects::Noise kind, float size) {
+        GalleryEffects fx;
+        fx.noise = 50, fx.kind = kind, fx.size = size, fx.roughness = size;
+        FloatImage px(size_t(w) * h * 4, 0.5f), black;
+        blurGallery(px, black, rgb, w, h, all, fx, flat, {});
+        return px;
+    };
+    for (const auto kind : {GalleryEffects::Noise::Gaussian, GalleryEffects::Noise::Uniform}) {
+        const FloatImage px = noisy(kind, 0);
+        CHECK(px == noisy(kind, 100) && px != noisy(GalleryEffects::Noise::Grain, 50)); // le grain le plus fin et régulier est gaussien
+        double sum = 0, squares = 0, worst = 0;
+        for (size_t i = 0; i < px.size(); i += 4) {
+            const double d = px[i] - 0.5;
+            sum += d, squares += d * d, worst = std::max(worst, std::abs(d));
+        }
+        const double n = w * h, bound = 0.1 * std::sqrt(3.);
+        CHECK(std::abs(sum / n) < 0.005 && std::abs(std::sqrt(squares / n) - 0.1) < 0.005);
+        CHECK(kind == GalleryEffects::Noise::Uniform ? worst <= bound + 1e-6 : worst > bound * 1.5);
+    }
+}
+
 static void testLensBlur()
 {
     // Un point blanc sur du noir, carré (4 lames) de rayon 4 : une tache carrée ; avec une carte de profondeur
@@ -42157,6 +42270,7 @@ static void testFrequencySeparation()
     X(testLightingEffects) \
     X(testBlurGallery) \
     X(testBlurGalleryEffects) \
+    X(testBlurGalleryMotion) \
     X(testLensBlur) \
     X(testFilterReach) \
     X(testExactFilters) \

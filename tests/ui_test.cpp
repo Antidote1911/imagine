@@ -60655,7 +60655,7 @@ private slots:
                 QCOMPARE(field(d, "galleryNoiseSize")->value(), 40.);
                 if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty() && sample == img::SampleType::U8) {
                     d->grab().save(dir + QStringLiteral("/galerie-effets.png"));
-                    d->findChild<QTabWidget*>(QStringLiteral("galleryExtras"))->setCurrentIndex(1);
+                    d->findChild<QTabWidget*>(QStringLiteral("galleryExtras"))->setCurrentIndex(2);
                     d->grab().save(dir + QStringLiteral("/galerie-bruit.png"));
                 }
             }, [&] { w.editSmartFilter(layer, 0); }));
@@ -60979,6 +60979,148 @@ private slots:
                 if (const auto i = v.find(from); i != std::string::npos) v.replace(i, std::strlen(from), to);
             QVERIFY(bad != values && !recordedBlurGallery(bad));
         }
+    }
+
+    // Flou centré, formes de flou, point de rotation, stroboscope et types de bruit : réglés sur l'image ou au clavier,
+    // gardés par l'état et le filtre dynamique ; sans eux, l'état et les pixels d'avant
+    void blurGalleryMotion()
+    {
+        QSettings().remove(QStringLiteral("filter/blurGallery"));
+        QSettings().remove(QStringLiteral("view/editPins"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/blurGallery")); });
+        MainWindow w;
+        w.resize(1500, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, false);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            for (int y = 0; y < 160; y += 16)
+                for (int x = 0; x < 240; x += 16) {
+                    const uint8_t v = ((x + y) / 16) % 2 ? 230 : 30;
+                    d.layer(0).pixels.fillRect({x, y, 16, 16}, {v, v, v, 255});
+                }
+            return true;
+        }, QStringLiteral("Damier"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const int layer = s->doc().active();
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        const auto at = [&](QPointF p) { return canvas->mapToGlobal(canvas->fromDoc(p).toPoint()); };
+        const auto open = [&](const std::function<void(QDialog*)>& edit, const std::function<void()>& run) {
+            bool seen = false;
+            QTimer::singleShot(40, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+                seen = true;
+                dlg->accept();
+            });
+            run();
+            return seen;
+        };
+        const auto field = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const auto json = [](QDialog* d) { return QJsonDocument::fromJson(d->findChild<QLineEdit*>(QStringLiteral("blurGalleryState"))->text().toUtf8()).object(); };
+        const auto shot = [](QWidget* q, const char* name) {
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) q->grab().save(dir + u'/' + QLatin1String(name));
+        };
+        QVERIFY(open([&](QDialog* d) { QCOMPARE(json(d)["version"].toInt(), 1); }, [&] { w.command(QStringLiteral("filter.blurGallery.pathBlur"))->trigger(); }));
+        const QImage plain = s->render();
+        QString shaped;
+        QVERIFY(open([&](QDialog* d) {
+            auto* centered = d->findChild<QCheckBox*>("galleryCentered");
+            auto* shapes = d->findChild<QCheckBox*>("galleryEditShapes");
+            QVERIFY(centered && shapes && centered->isChecked() && centered->isEnabled() && !shapes->isChecked());
+            QVERIFY(!field(d, "galleryEndSpeed")->isVisible());
+            shapes->setChecked(true);
+            QVERIFY(field(d, "galleryEndSpeed")->isVisible());
+            QCOMPARE(json(d)["version"].toInt(), 1); // montrer les flèches ne change rien
+            // La flèche du dernier point (192, 80), longue de 50 px après l'anneau (11 px à 200 %) : pointée vers le bas, deux fois moins
+            imagepick::dragAt(d, at({253, 80}), at({192, 116}));
+            QVERIFY(std::abs(field(d, "galleryEndSpeed")->value() - 50) <= 2);
+            QVERIFY(std::abs(field(d, "galleryEndAngle")->value() - 90) <= 1);
+            QCOMPARE(field(d, "galleryStartSpeed")->value(), 100.);
+            shot(d, "flou-formes.png");
+            shot(d->findChild<QWidget*>("canvasDrag"), "flou-formes-image.png");
+            centered->setChecked(false);
+            QCOMPARE(json(d)["version"].toInt(), 4);
+            const auto path = json(d)["paths"].toArray()[0].toObject();
+            QVERIFY(!path["centered"].toBool() && path["ends"].toArray().size() == 4);
+            shaped = d->findChild<QLineEdit*>("blurGalleryState")->text();
+            // Un tracé ajouté reprend ces réglages
+            imagepick::dragAt(d, at({30, 130}), at({90, 130}));
+            QVERIFY(!centered->isChecked());
+            QCOMPARE(json(d)["paths"].toArray().size(), 2);
+            d->findChild<QPushButton*>("galleryRemovePin")->click();
+            QVERIFY(json(d)["paths"].toArray().size() == 1);
+        }, [&] { w.editSmartFilter(layer, 0); }));
+        const QImage trail = s->render();
+        QVERIFY(trail != plain);
+        // Les réglages reviennent, et remis au départ, les pixels d'avant
+        QVERIFY(open([&](QDialog* d) {
+            QCOMPARE(d->findChild<QLineEdit*>("blurGalleryState")->text(), shaped);
+            d->findChild<QCheckBox*>("galleryCentered")->setChecked(true);
+            field(d, "galleryEndSpeed")->setValue(100);
+            field(d, "galleryEndAngle")->setValue(0);
+            QCOMPARE(json(d)["version"].toInt(), 1);
+        }, [&] { w.editSmartFilter(layer, 0); }));
+        QCOMPARE(s->render(), plain);
+        // Un état abîmé est refusé
+        for (const auto& [from, to] : {std::pair{"\"ends\":[100,", "\"ends\":[300,"}, std::pair{"\"noise\":0", "\"noise\":3"}, std::pair{"\"strobe\":[0,4,", "\"strobe\":[0,0,"}}) {
+            QString bad = shaped;
+            bad.replace(QLatin1String(from), QLatin1String(to));
+            QVERIFY(bad != shaped && !recordedBlurGallery({"l:" + bad.toStdString()}));
+        }
+        QVERIFY(recordedBlurGallery({"l:" + shaped.toStdString()}));
+
+        // Flou de rotation sur le même objet : Alt + glisser le centre pose le point de rotation, qui revient au centre quand on l'y ramène
+        QImage spun;
+        QVERIFY(open([&](QDialog* d) {
+            const auto turn = [&] {
+                const auto pin = json(d)["effects"].toArray()[4].toObject()["pins"].toArray()[0].toArray();
+                return pin.size() == 12 ? QPointF(pin[10].toDouble(), pin[11].toDouble()) : QPointF();
+            };
+            d->findChild<QListWidget*>("galleryEffects")->item(3)->setCheckState(Qt::Unchecked);
+            d->findChild<QListWidget*>("galleryEffects")->item(4)->setCheckState(Qt::Checked);
+            QCOMPARE(json(d)["version"].toInt(), 1);
+            imagepick::dragAt(d, at({120, 80}), at({144, 80}), Qt::AltModifier);
+            QVERIFY(QLineF(turn(), QPointF(0.5, 0)).length() < 0.03);
+            imagepick::dragAt(d, at({144, 80}), at({120, 81}));
+            QVERIFY(turn().isNull());
+            QCOMPARE(json(d)["version"].toInt(), 1);
+            imagepick::dragAt(d, at({120, 80}), at({120, 104}), Qt::AltModifier);
+            field(d, "galleryStrobe")->setValue(100);
+            field(d, "galleryFlashes")->setValue(3);
+            field(d, "galleryFlashDuration")->setValue(5);
+            d->findChild<QTabWidget*>("galleryExtras")->setCurrentIndex(1);
+            shot(d, "galerie-mouvement.png");
+            shot(d->findChild<QWidget*>("canvasDrag"), "flou-rotation-image.png");
+            QCOMPARE(json(d)["motion"].toObject()["strobe"].toArray(), (QJsonArray{100, 3, 5}));
+        }, [&] { w.editSmartFilter(layer, 0); }));
+        spun = s->render();
+        QVERIFY(spun != plain && spun != trail);
+
+        // Bruit : Taille et Rugosité seulement pour le grain ; chaque type a ses pixels
+        std::vector<QImage> noises;
+        for (const int kind : {0, 1, 2}) {
+            QVERIFY(open([&](QDialog* d) {
+                auto* type = d->findChild<QComboBox*>("galleryNoiseKind");
+                QVERIFY(type);
+                field(d, "galleryNoise")->setValue(40);
+                type->setCurrentIndex(kind);
+                QCOMPARE(field(d, "galleryNoiseSize")->isEnabled(), kind == 0);
+                QCOMPARE(field(d, "galleryNoiseRoughness")->isEnabled(), kind == 0);
+                QVERIFY(field(d, "galleryNoiseColor")->isEnabled());
+            }, [&] { w.editSmartFilter(layer, 0); }));
+            noises.push_back(s->render());
+        }
+        QVERIFY(noises[0] != spun && noises[0] != noises[1] && noises[1] != noises[2] && noises[0] != noises[2]);
+        s->undo();
+        QCOMPARE(s->render(), noises[1]);
+        w.command(QStringLiteral("layer.smartFilter.disableSmartFilters"))->trigger();
+        w.command(QStringLiteral("layer.smartFilter.disableSmartFilters"))->trigger();
+        QCOMPARE(s->render(), noises[1]);
+        s->markSaved({});
     }
 
     void lensBlurFocus()
