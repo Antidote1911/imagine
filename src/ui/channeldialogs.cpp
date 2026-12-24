@@ -113,7 +113,7 @@ std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList
     auto* channel = new QComboBox;
     channel->setObjectName(QStringLiteral("loadChannel"));
     channel->addItems(sources);
-    auto* invert = new QCheckBox(QObject::tr("Inverser"));
+    auto* invert = new QCheckBox(QObject::tr("Inverser", "couche"));
     invert->setObjectName(QStringLiteral("invert"));
     g->addWidget(new QLabel(QObject::tr("Document :")), 0, 0);
     g->addWidget(document, 0, 1);

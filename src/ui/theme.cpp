@@ -120,7 +120,7 @@ void apply(QApplication& app)
         "QToolBar QToolButton:checked { background: #378ef0; color: white; }"
         "QStatusBar { background: #323232; }"
         "QStatusBar QLabel { color: #b2b2b2; padding: 0 8px; }"
-        "QSplitter::handle { background: #1e1e1e; }"
+        "QSplitter::handle { background: #262626; }"
         // Champs plats, comme PhotoCraft : fond 36, bord 74 d'un pixel, coins de 4 px, flèche Lucide
         "QComboBox, QLineEdit, QAbstractSpinBox { background: #242424; color: #dedede; border: 1px solid #4a4a4a;"
         " border-radius: 4px; padding: 2px 6px; min-height: 18px; selection-background-color: #378ef0; }"
@@ -153,8 +153,8 @@ void apply(QApplication& app)
         "QMenu::separator { height: 1px; background: #1e1e1e; margin: 4px 0; }"
         // Onglets des documents, comme PhotoCraft : bande 30, onglet actif 55, croix discrète
         "QTabWidget::pane { border: none; }"
-        "QTabBar { qproperty-drawBase: 0; background: #1e1e1e; }"
-        "QTabBar::tab { background: #1e1e1e; color: #b2b2b2; padding: 5px 10px 5px 12px; border: none;"
+        "QTabBar { qproperty-drawBase: 0; background: #262626; }"
+        "QTabBar::tab { background: #262626; color: #b2b2b2; padding: 5px 10px 5px 12px; border: none;"
         " margin-right: 1px; }"
         "QTabBar::tab:selected { background: #373737; color: #dedede; }"
         "QTabBar::tab:hover:!selected { background: #2a2a2a; }"
@@ -168,14 +168,14 @@ QString dockStyleSheet()
     return QStringLiteral(
         "ads--CDockAreaWidget { background: #323232; }"
         // Onglets des panneaux comme Photoshop et PhotoCraft : bande 30, onglet actif de la couleur du panneau
-        "ads--CDockAreaTitleBar { background: #1e1e1e; border: none; }"
-        "ads--CDockWidgetTab { background: #1e1e1e; padding: 0 8px; border: none; }"
+        "ads--CDockAreaTitleBar { background: #262626; border: none; }"
+        "ads--CDockWidgetTab { background: #262626; padding: 0 8px; border: none; }"
         "ads--CDockWidgetTab[activeTab=\"true\"] { background: #323232; }"
         "ads--CDockWidgetTab QLabel { color: #808080; }"
         "ads--CDockWidgetTab[activeTab=\"true\"] QLabel { color: #dedede; }"
         "ads--CDockWidget { background: #323232; border: none; }"
         "ads--CDockContainerWidget > QSplitter { padding: 0; }"
-        "ads--CDockContainerWidget ads--CDockSplitter::handle { background: #1e1e1e; }"
+        "ads--CDockContainerWidget ads--CDockSplitter::handle { background: #262626; }"
         "ads--CDockContainerWidget ads--CDockSplitter::handle:hover { background: #378ef0; }");
 }
 

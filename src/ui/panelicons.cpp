@@ -259,8 +259,8 @@ void PanelIcons::open(const QString& id)
         flyout_->setObjectName(QStringLiteral("panelFlyout"));
         flyout_->setStyleSheet(QStringLiteral(
             "#panelFlyout { background: #323232; border: 1px solid #1e1e1e; }"
-            "#panelFlyout QTabBar { background: #1e1e1e; }"
-            "#panelFlyout QTabBar::tab { background: #1e1e1e; color: #808080; padding: 5px 10px; margin: 0; }"
+            "#panelFlyout QTabBar { background: #262626; }"
+            "#panelFlyout QTabBar::tab { background: #262626; color: #808080; padding: 5px 10px; margin: 0; }"
             "#panelFlyout QTabBar::tab:selected { background: #323232; color: #dedede; }"));
         auto* l = new QVBoxLayout(flyout_);
         l->setContentsMargins(1, 1, 1, 1);
