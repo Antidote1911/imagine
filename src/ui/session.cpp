@@ -3089,6 +3089,20 @@ uint32_t Session::promoteSlice(QRect autoRect)
     return addSlice(autoRect, tr("Promouvoir la tranche"));
 }
 
+uint32_t Session::promoteSlice(const img::Slice& options)
+{
+    img::Slice s = options;
+    s.rect = s.rect.intersected(doc_.bounds());
+    if (s.rect.empty()) return 0;
+    s.id = 0;
+    for (const img::Slice& o : doc_.slices) s.id = std::max(s.id, o.id);
+    ++s.id;
+    s.origin = img::Slice::Origin::User;
+    doc_.slices.push_back(s);
+    commitSlices(tr("Options de tranche"));
+    return s.id;
+}
+
 bool Session::setSliceOptions(uint32_t id, const img::Slice& options)
 {
     for (img::Slice& s : doc_.slices)

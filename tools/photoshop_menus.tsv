@@ -917,3 +917,5 @@ Window	Home		window.home
 -Tools	Mixer Brush Auto-Clean		brush.mixer.autoClean
 -Tools	Mixer Brush Sample All Layers		brush.mixer.sampleAllLayers
 -Layer	Remove Background		layer.removeBackground
+-Window	Next Document	Ctrl+Tab	window.nextDocument
+-Window	Previous Document	Ctrl+Shift+Tab	window.previousDocument

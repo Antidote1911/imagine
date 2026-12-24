@@ -558,7 +558,7 @@ file(GLOB IMAGINE_LICENSES CONFIGURE_DEPENDS licenses/*.txt)
 qt_add_resources(imagine_ui "legal" PREFIX "/legal" BASE . FILES NOTICE LICENSE-MIT LICENSE-APACHE ${IMAGINE_LICENSES})
 # Flèches et croix des listes, champs et onglets, en couleur fixe pour les feuilles de style (icônes Lucide)
 qt_add_resources(imagine_ui "theme" PREFIX "/theme" BASE resources/theme FILES
-    resources/theme/chevron-down.svg resources/theme/chevron-up.svg resources/theme/x.svg resources/theme/x-hover.svg)
+    resources/theme/chevron-down.svg resources/theme/chevron-up.svg resources/theme/minus.svg resources/theme/x.svg resources/theme/x-hover.svg)
 if(NOT MSVC)
     target_compile_options(imagine_ui PRIVATE -Wall -Wextra)
 endif()

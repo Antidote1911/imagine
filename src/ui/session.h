@@ -1121,6 +1121,8 @@ public:
     bool deleteSlice(uint32_t id);
     bool clearSlices();                                                // Affichage › Effacer les tranches
     uint32_t promoteSlice(QRect autoRect);                             // tranche automatique → utilisateur
+    // Les options d'une tranche automatique en font une tranche utilisateur, en une seule étape
+    uint32_t promoteSlice(const img::Slice& options);
     bool setSliceOptions(uint32_t id, const img::Slice& options);
     uint32_t layerBasedSlice();                                        // Calque › Nouvelle tranche d'après un calque
     enum class SliceOrder { Front, Forward, Backward, Back };

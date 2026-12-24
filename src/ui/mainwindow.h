@@ -706,6 +706,7 @@ private:
     double workPathTolerance_ = 2.0;
     void pathAction(PathsPanel::Action action, bool dialog, const std::vector<int>& subs = {}); // subs : composants visés (vide : tout)
     std::vector<ContextItem> pathContextItems(QPointF docPos);
+    void cycleDocuments(int step); // Ctrl+Tab : ordre d'ouverture
     std::vector<ContextItem> shapeContextItems(QPointF docPos);
     void addShapeRows(std::vector<ContextItem>& v); // opérations, remplissage et contour des formes, Isoler les calques
     bool confirmNotes(const QString& question);

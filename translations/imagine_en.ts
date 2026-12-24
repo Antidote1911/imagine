@@ -12434,10 +12434,6 @@ or drop a file in the window.</translation>
         <translation>Pixel Aspect Ratio</translation>
     </message>
     <message>
-        <source>Format des pixels personnalisé</source>
-        <translation>Custom Pixel Aspect Ratio</translation>
-    </message>
-    <message>
         <source>Facteur :</source>
         <translation>Factor:</translation>
     </message>
@@ -15411,6 +15407,10 @@ Do you want to continue?</translation>
     <message>
         <source>Les repères se montrent sur la grille d&apos;une déformation ouverte.</source>
         <translation>Guides are shown on the grid of an open warp.</translation>
+    </message>
+    <message>
+        <source>Il n&apos;y a aucun espace de travail à supprimer. L&apos;espace de travail actif et les espaces de travail prédéfinis ne peuvent pas être supprimés.</source>
+        <translation>There are no workspaces to delete. The current workspace and the built-in workspaces cannot be deleted.</translation>
     </message>
 </context>
 <context>

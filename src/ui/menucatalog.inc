@@ -917,3 +917,5 @@
 {"-Outils", "Pinceau mélangeur : nettoyer après chaque trait", "", "brush.mixer.autoClean", "-Tools", "Mixer Brush Auto-Clean"},
 {"-Outils", "Pinceau mélangeur : échantillonner tous les calques", "", "brush.mixer.sampleAllLayers", "-Tools", "Mixer Brush Sample All Layers"},
 {"-Calque", "Supprimer l'arrière-plan", "", "layer.removeBackground", "-Layer", "Remove Background"},
+{"-Fenêtre", "Document suivant", "Ctrl+Tab", "window.nextDocument", "-Window", "Next Document"},
+{"-Fenêtre", "Document précédent", "Ctrl+Shift+Tab", "window.previousDocument", "-Window", "Previous Document"},

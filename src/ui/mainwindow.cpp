@@ -3369,6 +3369,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     };
     // Fichiers récents, préférences, raccourcis : sans document
     h.insert(QStringLiteral("file.openRecent.clear"), {[this] { storeRecent({}); }, false});
+    // Ctrl+Tab et Ctrl+Maj+Tab : le document suivant ou précédent dans l'ordre d'ouverture, où que soient les onglets (PhotoCraft #27775)
+    h.insert(QStringLiteral("window.nextDocument"), {[this] { cycleDocuments(1); }});
+    h.insert(QStringLiteral("window.previousDocument"), {[this] { cycleDocuments(-1); }});
     h.insert(QStringLiteral("window.home"), {[this] { setHomeVisible(tabs_->count() == 0 || pages_->currentWidget() != home_); }, false});
     h.insert(QStringLiteral("edit.preferences.rawDefaults"), {[this] { rawio::preferences(this); }, false});
     const QStringList pages = preferencePageIds();
@@ -3513,32 +3516,33 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  dlg.setObjectName(QStringLiteral("pixelAspectDialog"));
                  dlg.setWindowTitle(tr("Enregistrer le format des pixels"));
                  auto* form = new QFormLayout(&dlg);
-                 const auto& savedName = c->session()->doc().pixelAspect.name;
-                 auto* name = new QLineEdit(savedName.empty() ? tr("Format des pixels personnalisé") : QString::fromStdString(savedName));
+                 // Chaque ouverture repart de « Sans titre » et de 1, le nom choisi pour être remplacé (PhotoCraft #27905)
+                 auto* name = new QLineEdit(tr("Sans titre"));
                  name->setObjectName(QStringLiteral("pixelAspectName"));
                  name->setMaxLength(1024);
+                 name->selectAll();
                  auto* factor = new QDoubleSpinBox;
                  factor->setObjectName(QStringLiteral("pixelAspectFactor"));
                  factor->setRange(0.1, 10);
                  factor->setDecimals(4);
-                 factor->setValue(c->pixelAspect());
+                 factor->setValue(1);
                  form->addRow(tr("Nom :"), name);
                  form->addRow(tr("Facteur :"), factor);
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
                  buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
                  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
                  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+                 // Un nom vide convient, un nom fait d'espaces non
+                 connect(name, &QLineEdit::textChanged, buttons, [ok = buttons->button(QDialogButtonBox::Ok)](const QString& t) { ok->setEnabled(t.isEmpty() || !t.trimmed().isEmpty()); });
                  form->addRow(buttons);
                  if (dlg.exec() != QDialog::Accepted) return;
                  const QString n = name->text().trimmed();
                  c->session()->setPixelAspect(factor->value(), n, tr("Format des pixels"));
-                 if (!n.isEmpty()) { // rejoint le sous-menu (PhotoCraft)
-                     QSettings st;
-                     QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
-                     saved.insert(n, factor->value());
-                     st.setValue(QStringLiteral("view/pixelAspects"), saved);
-                     fillPixelAspectMenu();
-                 }
+                 QSettings st; // rejoint le sous-menu (PhotoCraft)
+                 QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
+                 saved.insert(n, factor->value());
+                 st.setValue(QStringLiteral("view/pixelAspects"), saved);
+                 fillPixelAspectMenu();
                  updateActions();
              }});
     // Supprimer le format des pixels… (PhotoCraft) : un préréglage ou un format enregistré quitte le sous-menu, Pixels
@@ -3883,7 +3887,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("workspace.delete"), {[this] {
                  QStringList names = customWorkspaces();
                  if (workspace_.startsWith(QLatin1String("custom:"))) names.removeAll(workspace_.mid(7)); // pas l'espace actif
-                 if (names.isEmpty()) return;
+                 if (names.isEmpty()) {
+                     QMessageBox::information(this, tr("Imagine"), tr("Il n'y a aucun espace de travail à supprimer. L'espace de travail actif et les espaces de travail prédéfinis ne peuvent pas être supprimés."));
+                     return;
+                 }
                  QDialog dlg(this);
                  dlg.setWindowTitle(tr("Supprimer l'espace de travail"));
                  auto* form = new QFormLayout(&dlg);
@@ -4349,11 +4356,6 @@ void MainWindow::refreshWorkspaceMenu()
         if (QAction* a = commands_.value(QStringLiteral("window.workspace.") + id)) a->setChecked(id == workspace_);
     for (QAction* a : customWorkspaceActions_) a->setChecked(QStringLiteral("custom:") + a->text() == workspace_);
     if (QAction* reset = commands_.value(QStringLiteral("workspace.reset"))) reset->setText(tr("Réinitialiser %1").arg(workspaceTitle(workspace_)));
-    if (QAction* del = commands_.value(QStringLiteral("workspace.delete"))) {
-        QStringList names = customWorkspaces();
-        if (workspace_.startsWith(QLatin1String("custom:"))) names.removeAll(workspace_.mid(7));
-        del->setEnabled(!names.isEmpty());
-    }
 }
 
 void MainWindow::createMenus()
@@ -4666,7 +4668,11 @@ void MainWindow::createMenus()
             else connect(menu->addAction(label), &QAction::triggered, twice, &QAction::trigger); // autre libellé, sans raccourci (PhotoCraft)
             continue;
         }
-        const QString defaults = extraKeys.value(id, QLatin1String(e.shortcut));
+        QString defaults = extraKeys.value(id, QLatin1String(e.shortcut));
+#ifdef Q_OS_MACOS
+        // Ctrl+Tab y est la touche Contrôle : Commande+Tab appartient au système
+        if (id == QLatin1String("window.nextDocument") || id == QLatin1String("window.previousDocument")) defaults.replace(QLatin1String("Ctrl"), QLatin1String("Meta"));
+#endif
         QString keys = saved.value(id, defaults).toString();
         // Une combinaison déjà affectée par l'utilisateur garde sa commande après le changement de mode.
         if (!saved.contains(id) && assigned.contains(defaults) &&
@@ -4706,7 +4712,7 @@ void MainWindow::createMenus()
         const bool filterCommand = id.startsWith(QLatin1String("filter.")) && id != QLatin1String("filter.lastFilter") &&
                                    id != QLatin1String("filter.convertForSmartFilters");
         const bool mixer = id.startsWith(QLatin1String("brush.mixer.")); // réglage d'outil : rien à valider avant
-        const bool keepsTransform = mixer || id == QLatin1String("window.home") || id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
+        const bool keepsTransform = mixer || id == QLatin1String("window.home") || id == QLatin1String("window.nextDocument") || id == QLatin1String("window.previousDocument") || id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
                                     id == QLatin1String("edit.transform.scale") || id == QLatin1String("edit.transform.rotate") ||
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
                                     id == QLatin1String("edit.transform.perspective") || id.startsWith(QLatin1String("edit.transform.splitWarp")) ||
@@ -5351,7 +5357,17 @@ void MainWindow::setSnapTargets(bool on)
 void MainWindow::editSliceOptions()
 {
     Session* s = idleSession();
-    if (!s || s->selectedSlices().size() != 1) return;
+    if (!s) return;
+    if (const auto rect = s->selectedAutoSlice(); rect && !s->slicesLocked()) {
+        // Tranche automatique : elle le reste si rien ne change
+        img::Slice slice;
+        slice.rect = toRect(*rect);
+        const auto next = askSliceOptions(this, slice, s->docRect().size());
+        if (!next || *next == slice) return;
+        if (const uint32_t id = s->promoteSlice(*next)) s->selectSlices({id});
+        return;
+    }
+    if (s->selectedSlices().size() != 1) return;
     const img::Slice* slice = s->slice(s->selectedSlices()[0]);
     if (!slice) return;
     if (const auto next = askSliceOptions(this, *slice, s->docRect().size())) s->setSliceOptions(slice->id, *next);
@@ -7973,7 +7989,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (dialog) {
             const auto chosen = askPathFill(this, pathFill_, s->targetHasTransparency());
             if (!chosen) return;
-            c = pathFill_ = *chosen;
+            c = *chosen;
         }
         QColor color = tools_.foreground;
         const img::Pattern* pattern = nullptr;
@@ -7991,6 +8007,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
         if (!s->fillPath(index, toToolColor(color), o, c.feather, c.antialias, pattern, subs)) return;
+        // La boîte rouvre sur le dernier remplissage fait ; le bouton du panneau l'oublie (PhotoCraft #29250)
+        pathFill_ = dialog ? c : PathFillChoice{};
         char content = 'f';
         std::string text;
         switch (c.contents) {
@@ -10355,6 +10373,23 @@ std::vector<CanvasWidget*> MainWindow::viewsOf(const Session* session) const
         if (CanvasWidget* c = canvasAt(i); c && c->session() == session) out.push_back(c);
     std::ranges::sort(out, {}, &CanvasWidget::serial); // leur ordre d'ouverture, où que soient leurs onglets
     return out;
+}
+
+void MainWindow::cycleDocuments(int step)
+{
+    CanvasWidget* now = currentCanvas();
+    if (!now || now->isStroking()) return;
+    std::vector<CanvasWidget*> first; // la plus ancienne vue de chaque document
+    for (int i = 0; i < area_->count(); ++i)
+        if (CanvasWidget* c = canvasAt(i); c && viewsOf(c->session()).front() == c) first.push_back(c);
+    std::ranges::sort(first, {}, &CanvasWidget::serial);
+    const auto at = std::ranges::find(first, now->session(), &CanvasWidget::session) - first.begin();
+    const int n = static_cast<int>(first.size());
+    CanvasWidget* next = first[static_cast<size_t>((static_cast<int>(at) + step + n) % n)];
+    if (next->session() == now->session()) return;
+    tabs_->setCurrentIndex(area_->indexOf(next));
+    if (QWidget* frame = area_->floatingFrame(next)) frame->raise();
+    next->setFocus();
 }
 
 QString MainWindow::viewTitle(CanvasWidget* canvas) const
@@ -14273,6 +14308,12 @@ void MainWindow::updateActions()
         for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.slices", "view.snapTo.documentBounds",
                                "view.snapTo.all", "view.snapTo.none"})
             commands_[QLatin1String(id)]->setEnabled(viewExtras_.snap);
+        // Magnétisme décoché : les cibles choisies gardent un tiret à la place de la coche (PhotoCraft #19608, #23447)
+        for (QObject* o : commands_[QStringLiteral("view.snapTo.guides")]->associatedObjects())
+            if (auto* m = qobject_cast<QMenu*>(o)) {
+                const QString dash = viewExtras_.snap ? QString() : QStringLiteral("QMenu::indicator:non-exclusive:checked { image: url(:/theme/minus.svg); width: 13px; height: 13px; }");
+                if (m->styleSheet() != dash) m->setStyleSheet(dash);
+            }
     }
     // Tranches
     commands_[QStringLiteral("view.clearSlices")]->setEnabled(s && !s->doc().slices.empty() && !s->slicesLocked());
@@ -16595,14 +16636,17 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                          if (current()) canvas->editPointAt(docPos);
                      }}), v.push_back({});
     const int pointed = canvas->pointMenuSubpath(docPos);
+    // Le tracé d'une forme d'un seul composant est son masque vectoriel (PhotoCraft #27724)
+    const bool ownShape = (tool == Tool::Pen || tool == Tool::PathSelection) && canvas->penSubpath() < 0 && target == Session::kLayerPath && l && l->shape && path &&
+                          path->components().size() == 1 && s->doc().selectedLayers().size() <= 1;
     v.push_back({QStringLiteral("layer.vectorMask.currentPath"), tr("Créer un masque vectoriel")});
-    v.push_back({QString(), tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, target >= 0});
+    v.push_back({QString(), ownShape ? tr("Supprimer le masque vectoriel") : tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, target >= 0});
     v.push_back({});
     v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
     v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
     v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
-    const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
+    const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : ownShape ? std::vector<int>() : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
     const bool one = subs.size() == 1;
     v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
                  [this, subs, pointed, current] {
@@ -16635,7 +16679,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     // Symétrie de peinture d'après le tracé (PhotoCraft PEN_MENU)
     v.push_back({});
     const bool source = s->isSymmetryPath(target);
-    v.push_back({QString(), tr("Créer un tracé de symétrie"), [this] { pathAction(PathsPanel::Action::Symmetry, false); }, has && !source});
+    v.push_back({QString(), tr("Créer un tracé de symétrie"), [this] { pathAction(PathsPanel::Action::Symmetry, false); }, has && !source && !ownShape});
     v.push_back({QString(), tr("Désactiver le tracé de symétrie"), [this] { chooseSymmetry(-1); }, s->symmetry().has_value()});
     return v;
 }

@@ -187,11 +187,10 @@ bool CanvasWidget::sliceDoubleClick(QPointF pos)
     const QPoint p(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
     for (const img::ResolvedSlice& r : session_->resolvedSlices())
         if (toQRect(r.rect).contains(p)) {
-            // Double-clic : Options de tranche (une tranche automatique est d'abord promue, comme dans Photoshop)
-            uint32_t id = r.id.value_or(0);
-            if (!id && !session_->slicesLocked()) id = session_->promoteSlice(toQRect(r.rect));
-            if (!id) return true;
-            session_->selectSlices({id});
+            // Double-clic : Options de tranche ; une tranche automatique n'est promue que si elles changent (PhotoCraft #29408)
+            if (!r.id && session_->slicesLocked()) return true;
+            if (r.id) session_->selectSlices({*r.id});
+            else session_->selectSlices({}, toQRect(r.rect));
             emit sliceOptionsRequested();
             return true;
         }
