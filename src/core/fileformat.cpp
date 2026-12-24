@@ -1,6 +1,7 @@
 #include "fileformat.h"
 #include "psd/psddata.h"
 
+#include "parallel.h"
 #include "smartobject.h"
 #include "rawfile.h"
 #include "camerasettings.h"
@@ -43,13 +44,34 @@ constexpr BlendKey kBlendKeys[] = {
     {BlendMode::PaintNetColorBurn, "pBrn"}, {BlendMode::PaintNetColorDodge, "pDdg"},
 };
 
+std::vector<uint8_t> deflated(std::span<const uint8_t> raw)
+{
+    uLongf len = compressBound(static_cast<uLong>(raw.size()));
+    std::vector<uint8_t> buf(len);
+    compress2(buf.data(), &len, raw.data(), static_cast<uLong>(raw.size()), 6); // ne peut pas échouer : le tampon est assez grand
+    buf.resize(len);
+    return buf;
+}
+
+// Écrit dans out ou, si un puits est donné, dans ce puits au fur et à mesure : out n'en garde alors que la fin
 class Writer {
 public:
+    Writer() = default;
+    explicit Writer(const FileSink& sink) : sink_(&sink) {}
     std::vector<uint8_t> out;
 
+    bool ok() const { return ok_; }
     void bytes(const void* p, size_t n)
     {
         const auto* b = static_cast<const uint8_t*>(p);
+        if (sink_ && out.size() + n > kHeld) {
+            flush();
+            if (n > kHeld) {
+                send(base_, {b, n});
+                base_ += n;
+                return;
+            }
+        }
         out.insert(out.end(), b, b + n);
     }
     void u8(uint8_t v) { out.push_back(v); }
@@ -63,43 +85,116 @@ public:
         for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
     }
     void f64(double v) { u64(std::bit_cast<uint64_t>(v)); }
+    // Une taille, remplie par endSize() une fois le contenu connu
+    uint64_t beginSize()
+    {
+        u64(0);
+        return base_ + out.size();
+    }
+    void endSize(uint64_t start)
+    {
+        const uint64_t len = base_ + out.size() - start;
+        uint8_t b[8];
+        for (int i = 0; i < 8; ++i) b[i] = static_cast<uint8_t>(len >> (8 * i));
+        const uint64_t at = start - 8;
+        if (at < base_ && start > base_) flush(); // à cheval sur ce qui est parti
+        if (at < base_) send(at, b);
+        else std::memcpy(out.data() + (at - base_), b, 8);
+    }
     // Ouvre un bloc ; endChunk() écrit sa taille une fois le contenu connu.
-    size_t beginChunk(const char* tag)
+    uint64_t beginChunk(const char* tag)
     {
         bytes(tag, 4);
-        u64(0);
-        return out.size();
+        return beginSize();
     }
-    void endChunk(size_t start)
+    void endChunk(uint64_t start) { endSize(start); }
+    void packed(const std::vector<uint8_t>& z)
     {
-        const uint64_t len = out.size() - start;
-        for (int i = 0; i < 8; ++i) out[start - 8 + static_cast<size_t>(i)] = static_cast<uint8_t>(len >> (8 * i));
+        u32(static_cast<uint32_t>(z.size()));
+        bytes(z.data(), z.size());
     }
-    void compressed(const uint8_t* data, size_t n)
+    void compressed(const uint8_t* data, size_t n) { packed(deflated({data, n})); }
+    void flush()
     {
-        uLongf len = compressBound(static_cast<uLong>(n));
-        std::vector<uint8_t> buf(len);
-        compress2(buf.data(), &len, data, static_cast<uLong>(n), 6); // ne peut pas échouer : le tampon est assez grand
-        u32(static_cast<uint32_t>(len));
-        bytes(buf.data(), len);
+        if (!sink_ || out.empty()) return;
+        send(base_, out);
+        base_ += out.size();
+        out.clear();
     }
+
+private:
+    static constexpr size_t kHeld = 1 << 20;
+    void send(uint64_t at, std::span<const uint8_t> b) { ok_ = ok_ && sink_->write(at, b); }
+    const FileSink* sink_ = nullptr;
+    uint64_t base_ = 0; // octets déjà partis
+    bool ok_ = true;
 };
 
+// n tuiles compressées sur plusieurs cœurs et écrites dans l'ordre : head(k) pose ce qui précède la tuile k,
+// raw(k, part, hold) rend les octets de sa part part, que hold garde au besoin
+struct RawTile {
+    std::shared_ptr<const Tile> tile;
+    std::vector<uint8_t> bytes;
+};
+template <class Head, class Raw> void writeTiles(Writer& w, size_t n, int parts, Head head, Raw raw)
+{
+    const size_t batch = 2 * threadCount();
+    std::vector<std::vector<uint8_t>> packed(std::min(batch, n) * static_cast<size_t>(parts));
+    for (size_t from = 0; from < n && w.ok(); from += batch) {
+        const size_t count = std::min(batch, n - from);
+        parallelFor(count * static_cast<size_t>(parts), [&](size_t i) {
+            RawTile hold;
+            packed[i] = deflated(raw(from + i / static_cast<size_t>(parts), static_cast<int>(i % static_cast<size_t>(parts)), hold));
+        });
+        for (size_t k = 0; k < count; ++k) {
+            head(from + k);
+            for (size_t p = 0; p < static_cast<size_t>(parts); ++p) w.packed(packed[k * static_cast<size_t>(parts) + p]);
+        }
+    }
+}
+
+// Lit un tampon, ou une partie d'un fichier resté sur le disque
 class Reader {
 public:
-    Reader(const uint8_t* p, size_t n) : p_(p), end_(p + n) {}
+    Reader(const uint8_t* p, size_t n) : memory_(p), end_(n) {}
+    explicit Reader(const FileSource& s) : source_(&s), end_(s.size), ahead_(1 << 12) {}
 
     bool ok() const { return ok_; }
-    size_t left() const { return static_cast<size_t>(end_ - p_); }
-    const uint8_t* take(size_t n)
+    uint64_t left() const { return end_ - pos_; }
+    // Les octets rendus ne valent que jusqu'à la lecture suivante
+    const uint8_t* take(uint64_t n)
     {
         if (!ok_ || left() < n) {
             ok_ = false;
             return nullptr;
         }
-        const uint8_t* at = p_;
-        p_ += n;
-        return at;
+        const uint64_t at = pos_;
+        pos_ += n;
+        if (!source_) return memory_ + at;
+        if (at < heldAt_ || at + n > heldAt_ + held_.size() || held_.empty()) {
+            held_.resize(static_cast<size_t>(std::max<uint64_t>(std::min(std::max(n, ahead_), end_ - at), 1)));
+            heldAt_ = at;
+            if (at < end_ && !source_->read(at, held_)) {
+                held_.clear();
+                ok_ = false;
+                return nullptr;
+            }
+        }
+        return held_.data() + (at - heldAt_);
+    }
+    // Les n octets suivants, lus à part : une copie de ce lecteur bornée à eux
+    Reader part(uint64_t n, uint64_t ahead = 1 << 20)
+    {
+        Reader c = *this;
+        if (!ok_ || left() < n) {
+            ok_ = c.ok_ = false;
+            return c;
+        }
+        c.held_.clear();
+        c.end_ = pos_ + n;
+        c.ahead_ = ahead;
+        pos_ += n;
+        return c;
     }
     uint8_t u8()
     {
@@ -119,21 +214,91 @@ public:
         return lo | static_cast<uint64_t>(u32()) << 32;
     }
     double f64() { return std::bit_cast<double>(u64()); }
+    // Un bloc compressé, tel quel
+    bool packed(std::vector<uint8_t>& out)
+    {
+        const uint32_t len = u32();
+        const uint8_t* src = take(len);
+        if (src) out.assign(src, src + len);
+        return src != nullptr;
+    }
+    static bool inflated(std::span<const uint8_t> src, uint8_t* dst, size_t n)
+    {
+        uLongf got = static_cast<uLongf>(n);
+        return uncompress(dst, &got, src.data(), static_cast<uLong>(src.size())) == Z_OK && got == n;
+    }
     // Décompresse un bloc qui doit donner exactement n octets.
     bool inflateInto(uint8_t* dst, size_t n)
     {
         const uint32_t len = u32();
         const uint8_t* src = take(len);
         if (!src) return false;
-        uLongf got = static_cast<uLongf>(n);
-        if (uncompress(dst, &got, src, len) != Z_OK || got != n) ok_ = false;
+        ok_ = inflated({src, len}, dst, n);
         return ok_;
     }
+    void fail() { ok_ = false; }
 
 private:
-    const uint8_t *p_, *end_;
+    const uint8_t* memory_ = nullptr;
+    const FileSource* source_ = nullptr;
+    uint64_t pos_ = 0, end_ = 0;
     bool ok_ = true;
+    uint64_t ahead_ = 1 << 20; // lus d'avance sur le disque
+    std::vector<uint8_t> held_;
+    uint64_t heldAt_ = 0;
 };
+
+// n tuiles écrites par writeTiles, décompressées sur plusieurs cœurs : make(raw), dans un de ces fils, fait la tuile de ses
+// parts (sizes octets chacune, 0 : pas de deuxième) ; put(tx, ty, tuile) la pose, dans l'ordre. Faux si une position est
+// hors limites (placed) ; des pixels illisibles : c.ok() devient faux.
+struct TileParts {
+    std::vector<uint8_t> raw[2];
+};
+template <class Make, class Put> bool readTiles(Reader& c, uint32_t n, std::array<size_t, 2> sizes, bool placed, Make make, Put put)
+{
+    struct Item {
+        int tx = 0, ty = 0;
+        std::vector<uint8_t> packed[2];
+        std::shared_ptr<Tile> tile;
+        bool good = false;
+    };
+    const size_t batch = std::min<size_t>(2 * threadCount(), n);
+    std::vector<Item> items(batch);
+    bool inside = true;
+    for (uint32_t done = 0; done < n && c.ok() && inside;) {
+        size_t count = 0;
+        while (count < batch && done < n) {
+            Item& it = items[count];
+            it.tx = c.i32();
+            it.ty = c.i32();
+            if (placed && (std::abs(static_cast<int64_t>(it.tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(it.ty)) > kMaxCoord / kTile)) {
+                inside = false;
+                break;
+            }
+            if (!c.packed(it.packed[0]) || (sizes[1] && !c.packed(it.packed[1]))) break;
+            ++count;
+            ++done;
+        }
+        parallelFor(count, [&](size_t k) {
+            Item& it = items[k];
+            TileParts parts;
+            it.good = true;
+            for (size_t p = 0; p < 2 && it.good; ++p) {
+                parts.raw[p].resize(sizes[p]);
+                it.good = !sizes[p] || Reader::inflated(it.packed[p], parts.raw[p].data(), sizes[p]);
+            }
+            it.tile = it.good ? make(parts) : nullptr;
+        });
+        for (size_t k = 0; k < count; ++k) {
+            if (!items[k].good) {
+                c.fail();
+                return true;
+            }
+            put(items[k].tx, items[k].ty, std::move(items[k].tile));
+        }
+    }
+    return inside || !c.ok();
+}
 
 // Couleur aux valeurs d'un document 32 bits (ToolColor::light)
 void writeLight(Writer& w, const std::array<float, 3>& light)
@@ -168,7 +333,8 @@ template<class T> bool psdBytes(Reader& r, T& data)
 {
     const uint64_t size = r.u64();
     if (!r.ok() || size > r.left()) return false;
-    const auto* bytes = r.take(static_cast<size_t>(size));
+    const auto* bytes = r.take(size);
+    if (!bytes) return false;
     data.assign(bytes, bytes + size);
     return true;
 }
@@ -343,11 +509,22 @@ void grayTile(const TileBuffer& b, uint64_t key, std::vector<uint8_t>& out)
 {
     for (int y = 0; y < kTile; ++y) readCoverage(b, tileKeyX(key) * kTile, tileKeyY(key) * kTile + y, kTile, &out[static_cast<size_t>(y) * kTile]);
 }
-std::shared_ptr<Tile> grayTile(const std::vector<uint8_t>& values)
+std::shared_ptr<Tile> grayTile(TileParts& parts)
 {
     auto g = std::make_shared<GrayTile>();
-    g->v = values;
+    g->v = std::move(parts.raw[0]);
     return std::make_shared<Tile>(std::move(g));
+}
+void writeGrayTiles(Writer& w, const TileBuffer& b, const std::vector<uint64_t>& keys)
+{
+    writeTiles(w, keys.size(), 1, [&](size_t k) {
+        w.i32(tileKeyX(keys[k]));
+        w.i32(tileKeyY(keys[k]));
+    }, [&](size_t k, int, RawTile& hold) -> std::span<const uint8_t> {
+        hold.bytes.resize(static_cast<size_t>(kTile) * kTile);
+        grayTile(b, keys[k], hold.bytes);
+        return hold.bytes;
+    });
 }
 
 // Corps d'un masque (masque de fusion, masque filtrant) : valeur hors des tuiles, activé, lié, position, tuiles
@@ -363,13 +540,7 @@ void writeLayerMask(Writer& w, const LayerMask& m)
     for (const auto& [k, t] : m.pixels.tiles()) mkeys.push_back(k);
     std::sort(mkeys.begin(), mkeys.end());
     w.u32(static_cast<uint32_t>(mkeys.size()));
-    std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
-    for (uint64_t k : mkeys) {
-        w.i32(tileKeyX(k));
-        w.i32(tileKeyY(k));
-        grayTile(m.pixels, k, gray);
-        w.compressed(gray.data(), gray.size());
-    }
+    writeGrayTiles(w, m.pixels, mkeys);
     // Densité et contour progressif (panneau Propriétés), à la fin : une ancienne version les ignore
     w.f64(m.density);
     w.f64(m.feather);
@@ -388,15 +559,10 @@ bool readLayerMask(Reader& c, LayerMask& out, std::string& why)
         return false;
     }
     const uint32_t tiles = c.u32();
-    std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
-    for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
-        const int tx = c.i32(), ty = c.i32();
-        if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile) {
-            why = img::translate("core", "Le fichier est endommagé (position d'une tuile invalide).");
-            return false;
-        }
-        if (!c.inflateInto(gray.data(), gray.size())) break;
-        m.pixels.setTile(tx, ty, grayTile(gray));
+    if (!readTiles(c, tiles, {static_cast<size_t>(kTile) * kTile, 0}, true, [](TileParts& p) { return grayTile(p); },
+                   [&](int tx, int ty, std::shared_ptr<Tile> t) { m.pixels.setTile(tx, ty, std::move(t)); })) {
+        why = img::translate("core", "Le fichier est endommagé (position d'une tuile invalide).");
+        return false;
     }
     if (c.ok() && c.left() >= 16) {
         const double density = c.f64(), feather = c.f64();
@@ -465,6 +631,23 @@ void unshuffleNative(const std::vector<uint8_t>& in, NativePixels& n)
             }
 }
 
+// Les tuiles d'un tampon : l'image 8 bits (shown), puis ses valeurs exactes (exact)
+void writePixelTiles(Writer& w, const TileBuffer& b, const std::vector<uint64_t>& keys, bool shown, const DocumentColor* exact)
+{
+    writeTiles(w, keys.size(), (shown ? 1 : 0) + (exact ? 1 : 0), [&](size_t k) {
+        w.i32(tileKeyX(keys[k]));
+        w.i32(tileKeyY(keys[k]));
+    }, [&](size_t k, int part, RawTile& hold) -> std::span<const uint8_t> {
+        const std::shared_ptr<Tile>& t = b.tiles().at(keys[k]);
+        if (shown && part == 0) {
+            hold.tile = openTile(t); // jamais vide, même posée depuis un masque
+            return hold.tile->px;
+        }
+        hold.bytes = shuffleNative(*nativeOf(t.get(), *exact));
+        return hold.bytes;
+    });
+}
+
 // Valeurs exactes du masque ou de la couche alpha qui précède (document 16 ou 32 bits) ; une ancienne version ignore le
 // bloc et garde l'image 8 bits
 void writeCoverageTiles(Writer& w, const char* name, const TileBuffer& b, SampleType depth)
@@ -474,14 +657,9 @@ void writeCoverageTiles(Writer& w, const char* name, const TileBuffer& b, Sample
     std::vector<uint64_t> keys;
     for (const auto& [k, t] : b.tiles()) keys.push_back(k);
     std::sort(keys.begin(), keys.end());
-    const size_t c = w.beginChunk(name);
+    const uint64_t c = w.beginChunk(name);
     w.u32(static_cast<uint32_t>(keys.size()));
-    for (const uint64_t k : keys) {
-        w.i32(tileKeyX(k));
-        w.i32(tileKeyY(k));
-        const std::vector<uint8_t> raw = shuffleNative(*nativeOf(b.tile(tileKeyX(k), tileKeyY(k)), *color));
-        w.compressed(raw.data(), raw.size());
-    }
+    writePixelTiles(w, b, keys, false, color.get());
     w.endChunk(c);
 }
 
@@ -614,7 +792,7 @@ void writeVideo(Writer& w, const VideoData& v, const DocumentColor& color)
     };
     collect(v.frames);
     if (v.originals) collect(*v.originals);
-    const size_t c = w.beginChunk("LVID");
+    const uint64_t c = w.beginChunk("LVID");
     w.f64(v.fps);
     w.u8(static_cast<uint8_t>((v.showAltered ? 1 : 0) | (v.originals ? 2 : 0)));
     writeString(w, v.path);
@@ -706,20 +884,17 @@ std::shared_ptr<const VideoData> readVideo(Reader& c, const DocumentColor& color
     return c.ok() ? std::make_shared<const VideoData>(std::move(v)) : nullptr;
 }
 
-} // namespace
-
-std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint8_t> thumbnailPng)
+void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> thumbnailPng)
 {
     // Les retouches de l'image affichée vont d'abord dans la pile de leur calque vidéo
     Document stored;
     const bool video = std::any_of(source.layers().begin(), source.layers().end(), [](const Layer& l) { return l.video != nullptr; });
     if (video) storeVideo(stored = source);
     const Document& doc = video ? stored : source;
-    Writer w;
     w.bytes(kMagic, 8);
     w.u32(std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.filterLayer != nullptr; }) ? kVersion : 1);
 
-    size_t c = w.beginChunk("HEAD");
+    uint64_t c = w.beginChunk("HEAD");
     w.u32(static_cast<uint32_t>(doc.width()));
     w.u32(static_cast<uint32_t>(doc.height()));
     w.u32(static_cast<uint32_t>(doc.layerCount()));
@@ -769,12 +944,7 @@ std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint
         for (const auto& [k, t] : l.pixels.tiles()) keys.push_back(k);
         std::sort(keys.begin(), keys.end());
         w.u32(static_cast<uint32_t>(keys.size()));
-        for (uint64_t k : keys) {
-            w.i32(tileKeyX(k));
-            w.i32(tileKeyY(k));
-            const std::shared_ptr<const Tile> t = openTile(l.pixels.tiles().at(k)); // jamais vide, même posée depuis un masque
-            w.compressed(t->px.data(), t->px.size());
-        }
+        writePixelTiles(w, l.pixels, keys, true, nullptr);
         w.u8(l.locks); // ajoutés en fin de bloc : une version plus ancienne les ignore
         w.u8(static_cast<uint8_t>((l.group ? 1 : 0) | (l.expanded ? 2 : 0) | (l.background ? 4 : 0) | (l.clipped ? 8 : 0) | (l.frame ? 16 : 0) | (l.selected ? 32 : 0)));
         w.u32(static_cast<uint32_t>(l.depth));
@@ -786,12 +956,7 @@ std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint
         if (!doc.color.format.plainRgb8() && !keys.empty()) {
             c = w.beginChunk("LNAT");
             w.u32(static_cast<uint32_t>(keys.size()));
-            for (uint64_t k : keys) {
-                w.i32(tileKeyX(k));
-                w.i32(tileKeyY(k));
-                const std::vector<uint8_t> raw = shuffleNative(*nativeOf(l.pixels.tile(tileKeyX(k), tileKeyY(k)), doc.color));
-                w.compressed(raw.data(), raw.size());
-            }
+            writePixelTiles(w, l.pixels, keys, false, &doc.color);
             w.endChunk(c);
         }
 
@@ -857,15 +1022,7 @@ std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint
             w.i32(p.x);
             w.i32(p.y);
             w.u32(static_cast<uint32_t>(tiles.size()));
-            for (const uint64_t k : tiles) {
-                w.i32(tileKeyX(k));
-                w.i32(tileKeyY(k));
-                const std::shared_ptr<const Tile> t = openTile(p.pixels.tiles().at(k));
-                w.compressed(t->px.data(), t->px.size());
-                if (doc.color.format.plainRgb8()) continue;
-                const std::vector<uint8_t> raw = shuffleNative(*nativeOf(p.pixels.tile(tileKeyX(k), tileKeyY(k)), doc.color));
-                w.compressed(raw.data(), raw.size());
-            }
+            writePixelTiles(w, p.pixels, tiles, true, doc.color.format.plainRgb8() ? nullptr : &doc.color);
             w.endChunk(c);
         }
         // Contour du calque de forme qui précède
@@ -963,9 +1120,9 @@ std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint
             }
             w.u8(written || !sm.contents ? 1 : 0);
             if (!written && sm.contents) {
-                const std::vector<uint8_t> bytes = encodeDocument(*sm.contents);
-                w.u64(bytes.size());
-                w.bytes(bytes.data(), bytes.size());
+                const uint64_t size = w.beginSize();
+                writeDocument(w, *sm.contents, {});
+                w.endSize(size);
             }
             w.u64(static_cast<uint64_t>(sm.linkedStamp.milliseconds));
             if (!sm.linkedPath.empty() && sm.linkedStamp.size >= 0) {
@@ -1207,13 +1364,7 @@ std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint
         for (const auto& [k, t] : ch.plane.pixels.tiles()) keys.push_back(k);
         std::sort(keys.begin(), keys.end());
         w.u32(static_cast<uint32_t>(keys.size()));
-        std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
-        for (uint64_t k : keys) {
-            w.i32(tileKeyX(k));
-            w.i32(tileKeyY(k));
-            grayTile(ch.plane.pixels, k, gray);
-            w.compressed(gray.data(), gray.size());
-        }
+        writeGrayTiles(w, ch.plane.pixels, keys);
         w.endChunk(c);
         writeCoverageTiles(w, "ACNT", ch.plane.pixels, doc.color.format.sample);
     }
@@ -1451,16 +1602,14 @@ std::vector<uint8_t> encodeDocument(const Document& source, std::span<const uint
     }
 
     w.endChunk(w.beginChunk("END "));
-    return std::move(w.out);
 }
 
-bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error)
+bool readDocument(Reader r, Document& doc, std::string& error)
 {
     const auto fail = [&error](std::string why) {
         error = std::move(why);
         return false;
     };
-    Reader r(data, size);
     const uint8_t* magic = r.take(8);
     if (!magic || std::memcmp(magic, kMagic, 8) != 0) return fail(img::translate("core", "Ce n'est pas un fichier Imagine."));
     const uint32_t version = r.u32();
@@ -1506,13 +1655,23 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     int64_t clipRead = -1; // tracé de détourage
     std::vector<std::pair<uint32_t, PathSymmetry>> symmetries; // tracés de symétrie, par rang
     double clipFlatness = 0;
+    PlainTiles plainTiles;
+    const auto pixelTile = [](TileParts& p) {
+        auto t = std::make_shared<Tile>(nullptr);
+        t->px = std::move(p.raw[0]);
+        return t;
+    };
 
     while (r.ok() && !ended && r.left() > 0) {
-        const uint8_t* tag = r.take(4);
+        const uint32_t tag = r.u32();
         const uint64_t len = r.u64();
         if (!r.ok() || len > r.left()) return fail(img::translate("core", "Le fichier est tronqué."));
-        Reader c(r.take(static_cast<size_t>(len)), static_cast<size_t>(len));
-        const auto is = [tag](const char* name) { return std::memcmp(tag, name, 4) == 0; };
+        Reader c = r.part(len);
+        const auto is = [tag](const char* name) {
+            for (int i = 0; i < 4; ++i)
+                if (static_cast<uint8_t>(name[i]) != static_cast<uint8_t>(tag >> (8 * i))) return false;
+            return true;
+        };
 
         if (is("HEAD")) {
             const uint32_t w = c.u32(), h = c.u32();
@@ -1542,15 +1701,19 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
         } else if (is("LNAT")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (pixels sans calque)."));
             TileBuffer& px = layers.back().pixels;
-            std::vector<uint8_t> raw(static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes()));
             const uint32_t tiles = c.u32();
-            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
-                const int tx = c.i32(), ty = c.i32();
-                if (!c.inflateInto(raw.data(), raw.size())) break;
+            readTiles(c, tiles, {static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes()), 0}, false, [&](TileParts& p) {
                 auto n = std::make_shared<NativePixels>(color.format);
-                unshuffleNative(raw, *n);
-                if (px.tile(tx, ty)) px.writable(tx, ty).native = std::move(n);
-            }
+                unshuffleNative(p.raw[0], *n);
+                auto t = std::make_shared<Tile>(nullptr); // seules ses valeurs exactes comptent
+                t->native = std::move(n);
+                return t;
+            }, [&](int tx, int ty, std::shared_ptr<Tile> t) {
+                if (!px.tile(tx, ty)) return;
+                px.writable(tx, ty).native = std::move(t->native);
+                std::shared_ptr<Tile>& at = px.slot(tx, ty);
+                at = plainTiles.shared(std::move(at));
+            });
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
         } else if (is("LMNT") || is("ACNT") || is("LSFN")) {
             const bool mask = is("LMNT"), filter = is("LSFN");
@@ -1561,16 +1724,14 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             px.setColor(coverageColor(color.format.sample));
             const std::shared_ptr<const DocumentColor>& exact = coverageColor(color.format.sample);
             const uint32_t tiles = exact ? c.u32() : 0;
-            std::vector<uint8_t> raw(exact ? static_cast<size_t>(kTile) * kTile * static_cast<size_t>(exact->format.pixelBytes()) : 0);
-            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
-                const int tx = c.i32(), ty = c.i32();
-                if (!c.inflateInto(raw.data(), raw.size())) break;
+            readTiles(c, tiles, {exact ? static_cast<size_t>(kTile) * kTile * static_cast<size_t>(exact->format.pixelBytes()) : 0, 0}, false, [&](TileParts& p) {
                 auto n = std::make_shared<NativePixels>(exact->format);
-                unshuffleNative(raw, *n);
-                if (!px.tile(tx, ty)) continue;
+                unshuffleNative(p.raw[0], *n);
                 std::shared_ptr<Tile> t = grayTile(*n);
-                px.setTile(tx, ty, t ? std::move(t) : tileFromNative(std::move(n), *exact));
-            }
+                return t ? t : tileFromNative(std::move(n), *exact);
+            }, [&](int tx, int ty, std::shared_ptr<Tile> t) {
+                if (px.tile(tx, ty)) px.setTile(tx, ty, std::move(t));
+            });
             px.packGray();
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque illisible)."));
             if (filter) layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
@@ -1593,14 +1754,9 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             if (std::abs(static_cast<int64_t>(l.x)) > kMaxCoord || std::abs(static_cast<int64_t>(l.y)) > kMaxCoord)
                 return fail(img::translate("core", "Le fichier est endommagé (position d'un calque invalide)."));
             const uint32_t tiles = c.u32();
-            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
-                const int tx = c.i32(), ty = c.i32();
-                if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
-                    return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
-                auto t = std::make_shared<Tile>();
-                if (!c.inflateInto(t->px.data(), t->px.size())) break;
-                l.pixels.setTile(tx, ty, std::move(t));
-            }
+            if (!readTiles(c, tiles, {static_cast<size_t>(kTile) * kTile * 4, 0}, true, pixelTile,
+                           [&](int tx, int ty, std::shared_ptr<Tile> t) { l.pixels.setTile(tx, ty, color.format.plainRgb8() ? plainTiles.shared(std::move(t)) : std::move(t)); }))
+                return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
             if (c.left() > 0) l.locks = c.u8() & (LockTransparency | LockPixels | LockPosition | LockAutoNest | LockAll);
             if (c.left() >= 5) {
@@ -1701,19 +1857,17 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             shown.pixels.y = c.i32();
             const auto far = [](int v, int limit) { return std::abs(static_cast<int64_t>(v)) > limit; };
             bool good = !far(shown.pixels.x, kMaxCoord) && !far(shown.pixels.y, kMaxCoord);
-            std::vector<uint8_t> raw(color.format.plainRgb8() ? 0 : static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes()));
             const uint32_t tiles = c.u32();
-            for (uint32_t i = 0; i < tiles && good && c.ok(); ++i) {
-                const int tx = c.i32(), ty = c.i32();
-                auto t = std::make_shared<Tile>();
-                good = !far(tx, kMaxCoord / kTile) && !far(ty, kMaxCoord / kTile) && c.inflateInto(t->px.data(), t->px.size());
-                if (good && !raw.empty() && (good = c.inflateInto(raw.data(), raw.size()))) {
+            const size_t exact = color.format.plainRgb8() ? 0 : static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes());
+            good = good && readTiles(c, tiles, {static_cast<size_t>(kTile) * kTile * 4, exact}, true, [&](TileParts& p) {
+                std::shared_ptr<Tile> t = pixelTile(p);
+                if (exact) {
                     auto n = std::make_shared<NativePixels>(color.format);
-                    unshuffleNative(raw, *n);
+                    unshuffleNative(p.raw[1], *n);
                     t->native = std::move(n);
                 }
-                if (good) shown.pixels.pixels.setTile(tx, ty, std::move(t));
-            }
+                return t;
+            }, [&](int tx, int ty, std::shared_ptr<Tile> t) { shown.pixels.pixels.setTile(tx, ty, plainTiles.shared(std::move(t))); });
             if (!good || !c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
             if (!color.format.plainRgb8()) shown.pixels.pixels.setColor(std::make_shared<const DocumentColor>(color));
             layers.back().fillRendering = std::make_shared<const Layer::FillRendering>(std::move(shown));
@@ -1831,12 +1985,12 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (auto raw = rawSources.find(sm.contentsId); raw != rawSources.end()) sm.raw = raw->second;
             } else {
                 const uint64_t n = c.u64();
-                const uint8_t* b = c.take(n);
-                if (!b || smartNesting >= 16) return bad();
+                Reader inner = c.part(n, 1 << 12);
+                if (!c.ok() || smartNesting >= 16) return bad();
                 ++smartNesting;
                 auto contents = std::make_shared<Document>();
                 std::string why;
-                const bool ok = decodeDocument(b, static_cast<size_t>(n), *contents, why);
+                const bool ok = readDocument(std::move(inner), *contents, why);
                 --smartNesting;
                 if (!ok) return fail(why);
                 sm.contents = std::move(contents);
@@ -2090,14 +2244,9 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             ch.spot = flags & 16;
             ch.plane = LayerMask(c.u8());
             const uint32_t tiles = c.u32();
-            std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
-            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
-                const int tx = c.i32(), ty = c.i32();
-                if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
-                    return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
-                if (!c.inflateInto(gray.data(), gray.size())) break;
-                ch.plane.pixels.setTile(tx, ty, grayTile(gray));
-            }
+            if (!readTiles(c, tiles, {static_cast<size_t>(kTile) * kTile, 0}, true, [](TileParts& p) { return grayTile(p); },
+                           [&](int tx, int ty, std::shared_ptr<Tile> t) { ch.plane.pixels.setTile(tx, ty, std::move(t)); }))
+                return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (couche illisible)."));
             channels.push_back(std::move(ch));
         } else if (is("VARS")) {
@@ -2416,5 +2565,25 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     if (!doc.validTree()) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
     return true;
 }
+
+} // namespace
+
+std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng)
+{
+    Writer w;
+    writeDocument(w, doc, thumbnailPng);
+    return std::move(w.out);
+}
+
+bool encodeDocument(const Document& doc, const FileSink& sink, std::span<const uint8_t> thumbnailPng)
+{
+    Writer w(sink);
+    writeDocument(w, doc, thumbnailPng);
+    w.flush();
+    return w.ok();
+}
+
+bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error) { return readDocument(Reader(data, size), doc, error); }
+bool decodeDocument(const FileSource& source, Document& doc, std::string& error) { return readDocument(Reader(source), doc, error); }
 
 } // namespace img

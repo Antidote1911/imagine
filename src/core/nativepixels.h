@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -95,6 +96,15 @@ std::shared_ptr<const NativePixels> nativeOf(const Tile* t, const DocumentColor&
 std::shared_ptr<const NativePixels> nativeOf(const TileBuffer& b, int tx, int ty, const DocumentColor& c);
 // Une tuile entière de cette valeur ; nullptr si elle est transparente
 std::shared_ptr<const NativePixels> filledNative(Rgba8 fill, const DocumentColor& c);
+
+// À l'ouverture d'un fichier, les tuiles d'une seule valeur : celles de même valeur n'en font qu'une
+class PlainTiles {
+public:
+    std::shared_ptr<Tile> shared(std::shared_ptr<Tile> t);
+
+private:
+    std::map<std::vector<uint8_t>, std::shared_ptr<Tile>> known_;
+};
 
 // Rectangle en valeurs normalisées (format.channels() par pixel) ; hors des tuiles : la valeur de remplissage
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out);

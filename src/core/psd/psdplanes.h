@@ -96,7 +96,6 @@ struct MergedPlane {
 };
 void writeMerged(Output& out, Compression c, const std::vector<MergedPlane>& planes, bool big);
 
-// Un puits qui remplit un tampon
-PsdSink memorySink(Bytes& to);
+using img::memorySink;
 
 } // namespace img::psd

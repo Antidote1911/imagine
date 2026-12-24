@@ -124,7 +124,7 @@ add_library(imagine_core STATIC
     src/core/color.h src/core/color.cpp src/core/iccdata.h ${CMAKE_BINARY_DIR}/iccdata.cpp
     src/core/translate.h src/core/translate.cpp
     src/core/tilebuffer.h src/core/tilebuffer.cpp
-    src/core/nativepixels.h src/core/nativepixels.cpp
+    src/core/nativepixels.h src/core/nativepixels.cpp src/core/filestream.h
     src/core/pixelkinds.h
     src/core/paintnative.h src/core/paintnative.cpp
     src/core/readout.h src/core/readout.cpp

@@ -429,23 +429,6 @@ void writeMerged(Output& out, Compression c, const std::vector<MergedPlane>& pla
     if (rle) out.patch(table, countTable(counts, big));
 }
 
-PsdSink memorySink(Bytes& to)
-{
-    return {[&to](uint64_t at, View v) {
-                const auto n = static_cast<size_t>(at);
-                if (to.size() < n + v.size()) {
-                    if (n + v.size() > to.capacity()) to.reserve(std::max(n + v.size(), to.capacity() + to.capacity() / 2));
-                    if (n < to.size()) to.resize(n);
-                    to.insert(to.end(), v.begin(), v.end());
-                } else std::copy(v.begin(), v.end(), to.begin() + static_cast<std::ptrdiff_t>(n));
-                return true;
-            },
-            [&to](uint64_t size) {
-                to.resize(static_cast<size_t>(size));
-                return true;
-            }};
-}
-
 // ---------------------------------------------------------------- plans entiers
 
 namespace {

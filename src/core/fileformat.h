@@ -41,6 +41,7 @@
 #pragma once
 
 #include "document.h"
+#include "filestream.h"
 
 #include <cstdint>
 #include <span>
@@ -57,7 +58,11 @@ std::vector<uint8_t> encodePath(const Path& path);
 std::optional<Path> decodePath(std::span<const uint8_t> bytes);
 
 std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng = {});
+// Les mêmes octets, écrits au fur et à mesure ; faux si le puits a refusé
+bool encodeDocument(const Document& doc, const FileSink& sink, std::span<const uint8_t> thumbnailPng = {});
 // Renvoie false et remplit error (texte pour l'utilisateur) si les données ne sont pas un document valide.
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error);
+// De même, sans garder le fichier en mémoire
+bool decodeDocument(const FileSource& source, Document& doc, std::string& error);
 
 } // namespace img

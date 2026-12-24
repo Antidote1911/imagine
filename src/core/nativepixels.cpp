@@ -306,6 +306,17 @@ void readNativeBands(const TileBuffer& b, const DocumentColor& c, Rect r, float*
         for (size_t i = 0; i < tiles; ++i) one(i);
 }
 
+std::shared_ptr<Tile> PlainTiles::shared(std::shared_ptr<Tile> t)
+{
+    if (!t || t->px.empty() || t->nativeProxy) return t;
+    const size_t unit = t->native ? static_cast<size_t>(t->native->format.pixelBytes()) : 0;
+    if (std::memcmp(t->px.data(), t->px.data() + 4, t->px.size() - 4) != 0 ||
+        (unit && std::memcmp(t->native->px.data(), t->native->px.data() + unit, t->native->px.size() - unit) != 0)) return t;
+    std::vector<uint8_t> key(t->px.begin(), t->px.begin() + 4);
+    if (unit) key.insert(key.end(), t->native->px.begin(), t->native->px.begin() + static_cast<std::ptrdiff_t>(unit));
+    return known_.try_emplace(std::move(key), std::move(t)).first->second;
+}
+
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
 {
     if (r.empty()) return;
