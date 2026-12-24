@@ -1212,6 +1212,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   puis toute l’image dès que vous vous arrêtez.
 - Il en va de même pour la Dispersion, les calques de filtre, les filtres dynamiques et la Galerie de filtres. Pendant le
   geste, l’image peut être une approximation à la résolution affichée ; au repos, elle est celle que donne OK.
+- Un calque de filtre placé sous d’autres calques ou dans un groupe, et un filtre dynamique suivi d’autres filtres, se
+  montrent aussi pendant le geste. Pour un calque de filtre, OK attend que l’image complète soit prête.
 - **Filtre › Divers › Séparation de fréquences** sépare le calque actif en deux calques groupés au-dessus de lui : **Basse
   fréquence** (tons et couleurs) et **Haute fréquence** (grain et détails, en Lumière linéaire). Ensemble, ils redonnent
   l’image ; l’original reste intact dessous. L’aperçu montre les deux côte à côte : glissez sur l’image pour régler le

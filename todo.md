@@ -6615,9 +6615,13 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
       curseur, calculés dans un fil à part ; version réduite d'Ondulation, Demi-teintes, Pointillisme, Extrusion, Carrelage,
       Fibres, Halo et Éclairage, série 224. Geste essayé en 16 et 32 bits, CMJN et Lab, et fermeture pendant un calcul.
       Essais `livePreviewTargets`, `livePreviewClosing`, `testReducedFilters`.
-- [ ] Aperçu en direct, écarts restants : Tampon, Bas-relief, Chrome, Patchwork et Emballage plastique de la galerie (1 à 5
-      images par seconde sur 12 Mpx) ; calque de filtre sous d'autres calques et filtre dynamique au milieu d'une pile, sans
-      aperçu partiel ; recomposition de la vue après OK d'un calque de filtre dans le fil de l'interface.
+- [x] Galerie de filtres : Tampon, Bas-relief, Chrome, Patchwork et Emballage plastique calculés trois fois plus vite, mêmes
+      pixels (5 à 8 images par seconde sur 12 Mpx, vue entière), série 226. Essai `testGalleryAverages`.
+- [x] Aperçu en direct : calque de filtre sous d'autres calques, dans un groupe ou fusionné, et filtre dynamique au milieu d'une
+      pile, 0 à 6 → 14 à 16 images par seconde ; OK d'un calque de filtre ne recompose plus la vue dans le fil de l'interface,
+      série 226. Essais `testReducedPile`, `livePreviewTargets`, `livePreviewAccept`.
+- [ ] Aperçu en direct, écarts restants : calques de filtre sans réglage, annuler et OK d'un filtre dynamique calculent encore
+      dans le fil de l'interface ; pile avec Clarté, Grain ou Lumière sans version réduite.
 - [x] Grands pinceaux : tampons du Clonage, de la Forme d'historique et des retouches répartis sur les cœurs, et tous les
       pinceaux en 16 et 32 bits, série 222. À 1000 px sur 24 Mpx, 15 à 39 ms par position deviennent 1 à 5. Essai `testSharedDabs`.
 - [x] Correcteur : raccord au relâchement sur plusieurs cœurs, 9,4 s → 0,5 s pour un long trait de 1000 px, série 222. Essai
@@ -6626,12 +6630,15 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
       `testStyleWhilePainting`.
 - [x] Peindre au bord d'un calque à Contour ou à Biseautage : cartes des effets réparties sur les cœurs, 300 ms deviennent 90
       au premier appui, série 223. Essai `testSharedEffectMaps`.
-- [ ] Contour et Biseautage : encore 140 à 185 ms sur l'image la plus lente (24 Mpx), le calque entier est relu.
+- [x] Contour et Biseautage : seule la zone du trait est refaite, image la plus lente 140 à 194 → 15 à 29 ms (24 Mpx),
+      série 226. Essai `testEffectMapsUpdate`. En 32 bits, un biseau doux peut différer d'un arrondi (2,4e-7) du calcul complet.
+- [ ] Contour : encore 100 ms au premier appui (24 Mpx).
 - [x] Documents 16 bits : relâchement du bouton, 50 à 60 ms deviennent 10 à 23 (bornes du contenu lues tuile par tuile), série 223.
-- [ ] Documents 16 bits : Flou et Mélangeur de 1000 px, 7 et 6 ms par position, encore en retard sur la souris.
+- [ ] Documents 16 bits : Flou et Mélangeur de 1000 px, 7 et 6 → 5 et 4,5 ms par position (série 226, essai `testDabTiles`) ; il
+      en faudrait 4. Garantir aussi une image à intervalle régulier quand un trait prend du retard.
 - [x] Forme double sur plusieurs cœurs : à 1000 px, 5,5 ms par position deviennent 1,5, série 223.
 - [x] Correcteur au relâchement : 750 ms deviennent 400 à 460 pour un long trait de 1000 px, mêmes pixels, série 223.
-- [ ] Correcteur : encore 0,3 à 0,45 s au relâchement d'un long trait.
+- [ ] Correcteur : encore 0,24 à 0,45 s au relâchement d'un long trait (série 226) ; le raccord lui-même en prend la moitié.
 - [x] PSD : contrôle strict de chaque fichier écrit par les essais (`tests/psdstrict.h`, sans code commun avec le lecteur) ;
       blocs de calque alignés à 4 octets et repère des effets, série 225. 518 fichiers relus par ImageMagick, 508 par GIMP (il
       refuse les images fusionnées en ZIP, que la spécification permet).

@@ -1098,6 +1098,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   resolution, then the whole image once you stop.
 - The same goes for Displace, filter layers, smart filters and the Filter Gallery. During the drag the image may be an
   approximation at the displayed resolution; at rest it is the one OK gives.
+- A filter layer below other layers or inside a group, and a smart filter followed by others, are also shown during the
+  drag. For a filter layer, OK waits until the full image is ready.
 - **Filter › Other › Frequency Separation** splits the active layer into two layers grouped above it: **Low Frequency**
   (tone and color) and **High Frequency** (texture and detail, in Linear Light). Together they give the image back; the
   original stays untouched below. The preview shows both side by side: drag on the image to set the radius, or with the
