@@ -16829,6 +16829,24 @@ static void testBakePath()
         for (float v : pathCoverage(p, {0, 0, 100, 100})) sum += v;
         return sum;
     };
+    // Deux cercles qui se coupent : le contour ajusté (comme dans PhotoCraft) reste près du résultat exact, sommets compris
+    const double r = 30, gap = 25, half = std::sqrt(r * r - gap * gap / 4), pi = std::numbers::pi;
+    const double lens = 2 * r * r * std::acos(gap / (2 * r)) - gap * half, disc = pi * r * r;
+    const std::pair<PathOp, double> merges[] = {{PathOp::Combine, 2 * disc - lens}, {PathOp::Subtract, disc - lens}, {PathOp::Intersect, lens}, {PathOp::Exclude, 2 * (disc - lens)}};
+    for (const auto& [op, exact] : merges) {
+        Path two;
+        two.subpaths = {ellipseShape(5, 20, 2 * r, 2 * r).subpaths[0], ellipseShape(5 + gap, 20, 2 * r, 2 * r).subpaths[0]};
+        two.subpaths[1].op = op;
+        const Path merged = bakePath(two);
+        CHECK(std::abs(area(two) - exact) < 5 && std::abs(area(merged) - area(two)) < 3); // le lissage des bords seul en perd déjà quatre
+        double far = 0, corners[2] = {1e9, 1e9};
+        for (const Subpath& sub : merged.subpaths)
+            for (const PathPoint& q : flatten(sub, 0.01)) {
+                far = std::max(far, std::min(std::abs(std::hypot(q.x - 35, q.y - 50) - r), std::abs(std::hypot(q.x - 35 - gap, q.y - 50) - r)));
+                for (int k = 0; k < 2; ++k) corners[k] = std::min(corners[k], std::hypot(q.x - 35 - gap / 2, q.y - 50 - (k ? half : -half)));
+            }
+        CHECK(far < 0.15 && corners[0] < 0.35 && corners[1] < 0.35);
+    }
     // 40 × 40 moins un carré de 20 × 20 qui déborde de moitié : 1600 − 200 = 1400 px (règle de PhotoCraft)
     Path p;
     p.subpaths = {rect(10, 10, 40, 40, PathOp::Combine), rect(40, 20, 20, 20, PathOp::Subtract)};
