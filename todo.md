@@ -977,8 +977,9 @@ est terminée. Les écarts qui restent sont en section 7.
       sélection pendant la saisie)
 - [x] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes et les variantes
       qu'une famille installée n'a pas (#10142, série 202).
-- [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe) ; pendant la
-      saisie, le point d'insertion et la sélection suivent le texte droit, pas le texte déformé
+- [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe)
+- [x] Texte déformé : clic, sélection, clic droit et ligne de base suivent les lettres dessinées, série 246. Essais `testWarpUnmap`,
+      `warpedTextClicks`. Pas essayé : masque de texte, texte vertical ou de paragraphe déformés.
 - [ ] Panneau Paragraphe : le sens du paragraphe n'est pas écrit dans le PSD (PhotoCraft non plus). Les listes sont conservées par paragraphe dans les fichiers Imagine.
       En PSD et PSB, les marqueurs apparaissent dans les pixels du calque sans être enregistrés comme attributs de liste.
 - [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; le français et les autres langues
@@ -1038,11 +1039,10 @@ est terminée. Les écarts qui restent sont en section 7.
       son lien
 - [x] Rechercher (`Ctrl+F`) : commandes, outils, panneaux et préréglages (pinceaux, formes, dégradés, motifs, styles), série 244.
       Les onglets Apprentissage et Stock restent grisés (pas de contenu en ligne). Essai `searchPresets`.
-- [ ] Rechercher (`Ctrl+F`) : les commandes récentes de PhotoCraft, le nuancier et les outils prédéfinis n'y sont pas.
-- [ ] Rechercher et remplacer du texte. Surlignage, départ au curseur et question pour un calque masqué ou verrouillé faits,
+- [x] Rechercher (`Ctrl+F`) : dernières commandes, nuancier et outils prédéfinis, série 246. Essais `searchRecents`, `searchPresets`.
+- [x] Rechercher et remplacer du texte. Surlignage, départ au curseur et question pour un calque masqué ou verrouillé faits,
       série 187 ; fenêtre qui reste ouverte et champs retenus, série 202 ; surlignage d'un texte déformé et
-      défilement de la vue jusqu'à l'occurrence, série 244 (essai `findReplaceShowsMatch`). Reste le clic dans un texte
-      déformé pendant la saisie, qui vise la place non déformée
+      défilement de la vue jusqu'à l'occurrence, série 244 (essai `findReplaceShowsMatch`)
 - [x] Copier CSS (règles de PhotoCraft) : border-radius, line-height et place du texte de point d'après sa police, série 244.
       Un interlignage automatique s'écrit 1.2. Essais `copyCss`, `testLayerCss`.
 - [x] Fichier › Informations. Les huit champs élémentaires sont relus et enregistrés en JPEG (XMP APP1),
@@ -1225,8 +1225,9 @@ est terminée. Les écarts qui restent sont en section 7.
       dynamiques » est grisée (les objets dynamiques n'ont pas de compositions de calques).
       Les libellés français restent à vérifier dans Photoshop.
 - [ ] PDF (règles de PhotoCraft 0.24.6) : écrit en 8 bits dans le mode du document (RVB, gris, CMJN) avec son profil ICC,
-      série 245 (essai `pdfKeepsColorMode`), sans tons directs ; Lab et Multicouche en RVB ; « Plans de travail en PDF » reste en
-      RVB. Écarts : vecteurs gardés avec un profil, 32 bits écrits avec la courbe du sRVB, en-tête 1.7 pour un profil ICC v4 ;
+      série 245 (essai `pdfKeepsColorMode`), tons directs et Multicouche en `/Separation`, série 246 (essai
+      `pdfSpotPlates`) ; Lab en RVB ; « Plans de travail en PDF » reste en RVB, sans tons directs. Un lecteur qui ne simule pas la
+      surimpression ne montre que la dernière encre, comme avec PhotoCraft ; Imagine en avertit. Écarts : vecteurs gardés avec un profil, 32 bits écrits avec la courbe du sRVB, en-tête 1.7 pour un profil ICC v4 ;
       les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
       commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF non lus (PhotoCraft a son propre interpréteur PostScript) ;
       la qualité JPEG 12 garde la chrominance entière, série 235. Ajouts : résolution et
@@ -1302,6 +1303,8 @@ est terminée. Les écarts qui restent sont en section 7.
       de 4 524, 723 au lieu de 1 090. Essais `jpegBands`, `testFlatRows`, `pngBands`.
 - [ ] Encore entiers en mémoire : WebP, JPEG XL, HEIF et AVIF (deux fois l'image, trois à quatre pour AVIF), coefficients des JPEG
       progressifs, PNG entrelacés ou à palette ; à l'enregistrement seulement, TIFF à couches séparées et à calques en ordre Intel.
+      Mesuré à 100 Mpx, série 246 : 836 Mio en WebP, 833 en JPEG XL, 887 en HEIC, 1 530 en AVIF ; les bibliothèques WebP, HEIF et
+      AVIF rendent l'image entière. Piste : HEIC en grille, une tuile à la fois.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
 - [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
       par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.

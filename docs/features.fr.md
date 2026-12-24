@@ -70,7 +70,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   y compris vos formats personnalisés. Le zoom tient compte de la correction du format des pixels.
   La boîte retient le dernier choix de plan de travail et de format des pixels. Un clic sur un préréglage
   enregistré ou récent rétablit les pixels carrés et décoche Plans de travail.
-- Edition › Rechercher (Ctrl+F : commandes de menu, outils, panneaux, pinceaux, formes, dégradés, motifs et styles, accents et casse ignorés)
+- Edition › Rechercher (Ctrl+F : commandes de menu, outils, panneaux, pinceaux, formes, dégradés, motifs, styles, couleurs du nuancier et outils prédéfinis, accents et casse ignorés ; un champ vide montre les dernières commandes)
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
   **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
@@ -1559,7 +1559,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les calques de texte PSD et PSB conservent leurs largeurs fractionnaires. Quand le fichier les désactive, Imagine arrondit les avances au pixel du document en tenant compte de la transformation du calque. Le format Imagine conserve aussi ce réglage.
 - Panneau Caractère : langue du texte, une parmi 59, par caractère
 - Panneau Caractère : Chiffres (occidentaux, contextuels, des écritures indiennes, arabes-indiens, persans), dessinés sans changer le texte tapé
-- Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu
+- Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu ; pendant la saisie, un clic vise la lettre dessinée
 - Préférences › Texte › Vérifier l’orthographe pendant la saisie est activé par défaut. Un trait rouge apparaît sous chaque mot inconnu dès que vous le quittez. Le texte sélectionné, les sigles en capitales, les liens, les adresses électroniques et les mots contenant des chiffres sont ignorés. Les traits restent à l’écran et ne figurent pas dans l’image exportée.
 - Un clic droit sur un mot propose jusqu’à trois corrections. « Tout ignorer » vaut jusqu’à la fermeture d’Imagine. « Ajouter au dictionnaire » conserve le mot pour les prochaines sessions. Le correcteur utilise l’anglais par défaut et reconnaît aussi l’allemand. Pour une autre langue, un message signale l’absence de dictionnaire une fois par saisie.
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
@@ -1948,7 +1948,9 @@ assistant.
   à lire dans Préférences › Gestion des fichiers
 - Dans un PSD, un calque de dégradé de bruit s’affiche avec les pixels de Photoshop tant que vous ne modifiez pas son dégradé.
 - Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
-  une page par plan de travail. Le PDF garde le mode du document (RVB, niveaux de gris ou CMJN) et son profil ICC
+  une page par plan de travail. Le PDF garde le mode du document (RVB, niveaux de gris ou CMJN) et son profil ICC.
+  Les tons directs sont écrits comme des encres en surimpression, et un document Multicouche comme ses seules encres. Un lecteur
+  qui ne simule pas la surimpression ne montre que la dernière encre
 - Fichier › Ouvrir sous (le format choisi dans la boîte, quelle que soit l'extension) et Fichier › Automatisation › Adapter l'image
 - Fichier › Assemblage (un dossier avec le document et son dossier Links)
 - **Fichier › Informations** conserve le titre, l’auteur, sa fonction, la description, les mots-clés,

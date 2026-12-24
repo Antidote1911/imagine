@@ -63,7 +63,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   custom ratios. Fit on Screen accounts for pixel aspect ratio correction. The dialog remembers the last
   artboard and pixel aspect choices. Selecting a saved or recent preset restores square pixels and clears
   the Artboards checkbox.
-- Edit › Search (Ctrl+F: menu commands, tools, panels, brushes, shapes, gradients, patterns and styles, accents and case ignored)
+- Edit › Search (Ctrl+F: menu commands, tools, panels, brushes, shapes, gradients, patterns, styles, swatches and tool presets, accents and case ignored; an empty field shows recent commands)
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
   **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
@@ -1426,7 +1426,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Character panel: text language, one of 59, per character
 - Character panel: Digits (Western, Contextual, Indic scripts, Arabic-Indic, Persian), drawn without changing the typed text
 - Put fonts in a **Document Fonts** folder next to a file, and Imagine uses them when you open it, without installing them.
-- Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
+- Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview; while typing, a click hits the letter as drawn
 - Preferences › Type › Check Spelling as You Type is on by default. A red wavy line appears under an unknown word once the caret leaves it. The checker skips selected words, uppercase acronyms, links, email addresses and words containing digits. The lines appear only on the canvas and stay out of exported images.
 - Right-click a word for up to three suggestions. Ignore All lasts until you quit Imagine. Add to Dictionary keeps the word for future sessions. The checker uses English by default and also supports German. For other languages, a message identifies each missing dictionary once per editing session.
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
@@ -1781,7 +1781,9 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - PDF (and Illustrator `.ai` files that contain a PDF): each page becomes an artboard; resolution and page range in
   Preferences › File Handling
 - Save as PDF: plain text and shapes at the top of the stack stay vectors, and the text can be selected; one page per
-  artboard. The PDF keeps the document mode (RGB, grayscale or CMYK) and its ICC profile
+  artboard. The PDF keeps the document mode (RGB, grayscale or CMYK) and its ICC profile.
+  Spot channels are written as overprinting inks, and a Multichannel document as its inks alone. A viewer that does not simulate
+  overprint shows only the last ink
 - File › Open As (format chosen in the dialog, whatever the extension) and File › Automate › Fit Image
 - File › Package (a folder with the document and its Links folder)
 - **File › File Info** preserves the title, author, author’s position, description, keywords, copyright
