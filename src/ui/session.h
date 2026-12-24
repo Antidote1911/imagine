@@ -528,10 +528,13 @@ public:
     // Glisser d'une couche alpha dans le panneau Couches (PhotoCraft channel.move) : la cible la suit
     bool moveChannel(int from, int to);
     bool selectionFromColorChannel(int c, img::Mask::Op op); // Ctrl + clic sur la composite ou une couleur
-    bool duplicateChannel(int k, const QString& name);
-    // Dupliquer la couche… : la couche k, ou le masque de fusion du calque actif (−1), sous ce nom, inversée ou non ; et sa
-    // réception ici, venue d'un document de même taille
-    std::optional<img::AlphaChannel> channelCopy(int k, const QString& name, bool invert) const;
+    // Dupliquer la couche… : c est numérotée comme dans selectChannel, ou kMaskChannel, le masque de fusion du calque actif.
+    // Une couche de couleur, la composite d'une image en gris, le mode Masque et le masque deviennent des couches alpha
+    static constexpr int kMaskChannel = -10;
+    bool canDuplicateChannel(int c) const;
+    bool duplicateChannel(int c, const QString& name);
+    // La copie seule, inversée ou non, et sa réception ici, venue d'un document de même taille
+    std::optional<img::AlphaChannel> channelCopy(int c, const QString& name, bool invert) const;
     bool receiveChannel(img::AlphaChannel channel);
     bool deleteChannel(int k);
     bool setChannelOptions(int k, const img::AlphaChannel& options, const QString& label); // nom, couleur, opacité
@@ -652,8 +655,6 @@ public:
     void setMaskView(int view);
     // Options d'affichage du masque de fusion : couleur et opacité (%) de la surimpression (pas un état d'historique)
     void setMaskOverlay(img::Rgba8 color, int opacity);
-    // Panneau Couches › Dupliquer la couche… sur la ligne « <calque> Masque » : le masque devient une couche alpha
-    bool duplicateMaskAsChannel(const QString& name);
     img::Plane* paintTarget(); // le masque ou les pixels du calque actif
     // La cible, avec ses pixels d'avant l'aperçu en cours (copie : tuiles partagées)
     std::optional<img::Plane> paintTargetBeforePreview();

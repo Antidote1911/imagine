@@ -13,6 +13,7 @@
 #include <vector>
 
 class ActionsPanel;
+class Session;
 namespace img {
 class Document;
 struct FillContent;
@@ -37,6 +38,8 @@ void add(const Op& op, Merge merge = Merge::None);
 void command(const char* id, std::vector<std::string> values = {}, bool dialog = false);
 // Comme add ; et la commande de menu en cours s'enregistre comme cette étape, au lieu d'elle et des champs de sa boîte
 void instead(const std::vector<Op>& ops);
+// La couche c (Session::channelCopy) de s vient d'être dupliquée : to : Op::ChannelTo, document : le nom de l'ouvert
+void duplicatedChannel(const Session& s, int c, const std::string& name, bool invert, int to, const std::string& document = {});
 // Le calque Dégradé actif, modifié sur l'image ou par ses panneaux, dans son cadre : parts (Op::GradientParts), ou ce qui a
 // changé de before à after ; dialog : par sa boîte, où un style changé ne garde pas les deux bouts
 Op gradientOp(const img::FillContent& before, const img::FillContent& after, img::Rect frame, int parts = 0, bool dialog = false);

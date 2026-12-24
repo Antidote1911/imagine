@@ -7,6 +7,7 @@
 #include "core/document.h"
 #include "core/livegradient.h"
 #include "layercolors.h"
+#include "session.h"
 #include "toolstate.h"
 
 #include <QComboBox>
@@ -132,6 +133,46 @@ Op layer(const img::Document& doc, int i, int how)
     return {.kind = Kind::SelectLayer, .v = {Op::Named, double(how), double(ordinal(doc, i))}, .text = doc.layer(i).name};
 }
 
+void duplicatedChannel(const Session& s, int c, const std::string& name, bool invert, int to, const std::string& document)
+{
+    if (!on()) return;
+    const img::Document& d = s.doc();
+    const int k = c - img::alphaBase(d);
+    const img::AlphaChannel* from = k >= 0 ? &d.channels[static_cast<size_t>(k)] : nullptr;
+    int rank = 0; // parmi les couches de ce nom
+    for (int i = 0; from && i < k; ++i) rank += !d.channels[static_cast<size_t>(i)].quickMask && d.channels[static_cast<size_t>(i)].name == from->name;
+    // Dans ce document, les évènements de Photoshop, qui duplique la couche ciblée et cible la copie : la cible d'avant est
+    // rendue ensuite. Ils ne disent ni les autres cibles, ni les couches de même nom ; inverser après coup suivrait la sélection
+    std::vector<Op> back;
+    const int target = s.alphaTarget();
+    if (target >= 0) {
+        const std::string& own = d.channels[static_cast<size_t>(target)].name;
+        const auto first = std::ranges::find(d.channels, own, &img::AlphaChannel::name);
+        if (first - d.channels.begin() == target) back.push_back({.kind = Kind::SelectChannel, .text = own});
+    } else if (s.editingMask()) {
+        back.push_back({.kind = Kind::TargetMask, .v = {1}});
+    } else {
+        const auto mode = double(d.color.format.mode);
+        if (s.allColorsTargeted() || !img::panelColors(d)) back.push_back({.kind = Kind::SelectChannel, .v = {-1, mode}});
+        else
+            for (int i = 0; i < img::panelColors(d); ++i)
+                if (s.colorTarget() & 1 << i) back.push_back({.kind = Kind::SelectChannel, .v = {double(i), mode, double(!back.empty())}});
+    }
+    if (to == Op::ThisDocument && !invert && rank == 0 && !back.empty() && !s.inQuickMask() && !s.editingVectorMask() && !s.editingFilterMask()) {
+        const Op source = from                        ? Op{.kind = Kind::SelectChannel, .text = from->name}
+                          : c == Session::kMaskChannel ? Op{.kind = Kind::TargetMask, .v = {1}}
+                                                       : Op{.kind = Kind::SelectChannel, .v = {double(c), double(d.color.format.mode)}};
+        if (back.size() != 1 || img::atn::value(back[0]) != img::atn::value(source)) add(source);
+        add({.kind = Kind::DuplicateChannel, .text = name});
+        for (const Op& op : back) add(op);
+        return;
+    }
+    const int kind = !from ? c == Session::kMaskChannel ? Op::MaskOfLayer : Op::ColorOf : from->quickMask ? Op::QuickMask : Op::NamedChannel;
+    add({.kind = Kind::CopyChannel,
+         .v = {double(kind), double(from ? rank : std::max(c, -1)), double(d.color.format.mode), double(invert), double(to)},
+         .text = img::atn::joined(img::atn::joined(name, from && !from->quickMask ? from->name : std::string()), document)});
+}
+
 Picked picked(const img::Document& doc) { return {doc.selectedLayers(), doc.activeOrNone()}; }
 
 void selection(const img::Document& doc, const Picked& before)
@@ -188,6 +229,7 @@ QString label(const Op& op)
     case Kind::ColorChannel:
     case Kind::ShowChannel: return op.v[op.kind == Kind::ColorChannel ? 1 : 0] != 0 ? ActionsPanel::tr("Afficher la couche") : ActionsPanel::tr("Masquer la couche");
     case Kind::NewChannel: return ActionsPanel::tr("Nouvelle couche");
+    case Kind::CopyChannel:
     case Kind::DuplicateChannel: return ActionsPanel::tr("Dupliquer la couche");
     case Kind::DeleteChannel: return ActionsPanel::tr("Supprimer la couche");
     case Kind::RenameChannel: return ActionsPanel::tr("Renommer la couche");
@@ -343,6 +385,14 @@ QStringList details(const Op& op)
         break;
     case Kind::QuickSelect: out << combined(static_cast<int>(op.v[0])) << ActionsPanel::tr("Épaisseur : %1").arg(pixels(op.v[1])); break;
     case Kind::ObjectSelect: out << combined(static_cast<int>(op.v[0])); break;
+    case Kind::CopyChannel: {
+        const auto [names, document] = img::atn::parted(op.text);
+        out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(names).first));
+        if (op.v[4] == Op::OpenDocument) out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(document));
+        if (op.v[4] == Op::FreshDocument) out << ActionsPanel::tr("Dans : %1").arg(ActionsPanel::tr("Nouveau document"));
+        if (op.v[3] != 0) out << ActionsPanel::tr("Inverser");
+        break;
+    }
     default: break;
     }
     out.removeAll(QString());

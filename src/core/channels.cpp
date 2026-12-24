@@ -376,6 +376,34 @@ Mask selectionFromChannel(const AlphaChannel& c, int width, int height) { return
 
 LayerMask channelFromSelection(const Mask& selection) { return maskFromSelection(selection, true); }
 
+LayerMask channelFromColor(const Document& doc, int channel)
+{
+    LayerMask out(0);
+    const auto colors = static_cast<size_t>(panelColors(doc)), at = static_cast<size_t>(std::max(channel, 0));
+    if (colors ? channel < 0 || at >= colors : channel >= 0 || !hasComposite(doc)) return out;
+    const auto n = colors ? colors : static_cast<size_t>(doc.color.format.channels());
+    const auto w = static_cast<size_t>(doc.width());
+    const bool linear = linearLight(doc.color.format);
+    std::vector<float> px(w * static_cast<size_t>(kTile) * n), values(w * static_cast<size_t>(kTile));
+    for (int y = 0; y < doc.height(); y += kTile) {
+        const Rect band{0, y, doc.width(), std::min(kTile, doc.height() - y)};
+        const size_t count = w * static_cast<size_t>(band.h);
+        if (colors) channelTones(doc, band, px.data());
+        else mergedNative(doc, band, px.data());
+        for (size_t i = 0; i < count; ++i) {
+            float v = px[i * n + at];
+            if (!colors) { // le gris, sur du blanc comme channelTones
+                const float a = std::clamp(px[i * n + n - 1], 0.f, 1.f);
+                v = v * a + 1.f - a;
+                if (linear) v = linearToSrgb(std::clamp(v, 0.f, 1.f));
+            }
+            values[i] = std::clamp(v, 0.f, 1.f);
+        }
+        writeCoverage(out.pixels, doc.color.format.sample, band, values.data());
+    }
+    return out;
+}
+
 Mask selectionFromColorChannel(const Document& doc, int channel)
 {
     const int w = doc.width(), h = doc.height(), colors = panelColors(doc);
@@ -459,9 +487,12 @@ std::vector<Document> splitChannels(const Document& doc, const std::string& back
     return out;
 }
 
-Document channelDocument(const Document& like, const LayerMask& plane, const std::string& background)
+Document channelDocument(const Document& like, const LayerMask& plane, const std::string& background, bool tones)
 {
-    return grayDocument(like, planeValues(like, plane), background);
+    std::vector<float> values = planeValues(like, plane);
+    if (tones && linearLight(like.color.format))
+        for (float& v : values) v = srgbToLinear(v);
+    return grayDocument(like, values, background);
 }
 
 std::optional<Document> mergeChannels(const std::vector<const Document*>& sources, ColorMode mode, const std::string& background, const std::string& alpha)

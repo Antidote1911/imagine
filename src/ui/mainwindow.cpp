@@ -6000,40 +6000,50 @@ void MainWindow::channelOptions(int index)
 
 // Destinations de PhotoCraft (channel.duplicate) : ce document, un document ouvert de même taille, ou un nouveau, en niveaux
 // de gris
-void MainWindow::duplicateChannelDialog(int channel, const QString& name)
+std::vector<Session*> MainWindow::channelTargets(Session* from) const
 {
-    const QPointer<Session> s = idleSession();
-    if (!s) return;
-    std::vector<QPointer<Session>> targets;
-    QStringList titles;
+    std::vector<Session*> out;
     for (int k = 0; k < tabs_->count(); ++k) {
         const CanvasWidget* c = canvasAt(k);
         Session* one = c ? c->session() : nullptr;
-        if (!one || std::ranges::find(targets, one, &QPointer<Session>::data) != targets.end()) continue; // une autre vue du même document
-        const img::Document& d = one->doc();
-        if (one != s && (d.width() != s->doc().width() || d.height() != s->doc().height() || d.color.format.mode == img::ColorMode::Bitmap)) continue;
-        targets.emplace_back(one);
-        titles << one->title();
+        if (!one || std::ranges::find(out, one) != out.end()) continue; // une autre vue du même document
+        const img::Document &d = one->doc(), &of = from->doc();
+        if (one == from || (d.width() == of.width() && d.height() == of.height() && d.color.format.mode != img::ColorMode::Bitmap)) out.push_back(one);
     }
-    const auto own = static_cast<int>(std::ranges::find(targets, s.data(), &QPointer<Session>::data) - targets.begin());
-    const std::string source = channel >= 0 ? s->doc().channels[static_cast<size_t>(channel)].name : std::string();
-    const bool targeted = channel == s->alphaTarget();
+    return out;
+}
+
+bool MainWindow::copyChannel(Session* from, int channel, const QString& name, bool invert, Session* to)
+{
+    auto copy = from->channelCopy(channel, name, invert);
+    if (!copy) return false;
+    if (to) return to->receiveChannel(std::move(*copy));
+    auto* fresh = new Session(img::channelDocument(from->doc(), copy->plane, tr("Arrière-plan").toStdString(), channel >= -1 && channel < img::panelColors(from->doc())), tr("Dupliquer la couche"));
+    fresh->setUntitledName(name);
+    fresh->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29523)
+    addCanvas(fresh);
+    return true;
+}
+
+void MainWindow::duplicateChannelDialog(int channel, const QString& name)
+{
+    const QPointer<Session> s = idleSession();
+    if (!s || !s->canDuplicateChannel(channel)) return;
+    const std::vector<Session*> open = channelTargets(s);
+    const std::vector<QPointer<Session>> targets(open.begin(), open.end());
+    QStringList titles;
+    for (const Session* one : open) titles << one->title();
+    const auto own = static_cast<int>(std::ranges::find(open, s.data()) - open.begin());
     const auto pick = askDuplicateChannel(this, name, titles, own);
     if (!pick || !s || s != idleSession()) return;
-    auto copy = s->channelCopy(channel, pick->name, pick->invert);
-    if (!copy) return;
-    if (pick->document == static_cast<int>(targets.size())) {
-        auto* fresh = new Session(img::channelDocument(s->doc(), copy->plane, tr("Arrière-plan").toStdString()), tr("Dupliquer la couche"));
-        fresh->setUntitledName(pick->name);
-        fresh->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29523)
-        addCanvas(fresh);
-        return;
-    }
-    const QPointer<Session> to = targets[static_cast<size_t>(pick->document)];
-    if (!to || !to->receiveChannel(std::move(*copy)) || to != s || channel < 0) return;
-    if (!targeted) recorder::add({.kind = recorder::Kind::SelectChannel, .text = source});
-    recorder::add({.kind = recorder::Kind::DuplicateChannel, .text = pick->name.toStdString()});
-    if (pick->invert) recorder::command("image.adjustments.invert"); // rejouée, la copie est la couche ciblée
+    using Op = recorder::Op;
+    const bool fresh = pick->document == static_cast<int>(targets.size());
+    const QPointer<Session> to = fresh ? nullptr : targets[static_cast<size_t>(pick->document)];
+    if ((!fresh && !to) || !s->canDuplicateChannel(channel)) return;
+    // Avant la copie, qui passe devant le masque temporaire et décale son numéro
+    recorder::duplicatedChannel(*s, channel, pick->name.toStdString(), pick->invert, fresh ? Op::FreshDocument : to == s ? Op::ThisDocument : Op::OpenDocument,
+                                fresh || to == s ? std::string() : to->title().toStdString());
+    copyChannel(s, channel, pick->name, pick->invert, to);
 }
 
 void MainWindow::maskDisplayOptions()
@@ -12579,15 +12589,53 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     }
     case Kind::SaveSelection: return s->saveSelection(-1, QString::fromStdString(op.text), img::Mask::Op::Replace);
     case Kind::DuplicateChannel: {
+        // La couche ciblée, quelle qu'elle soit
+        const unsigned colors = s->colorTarget();
         const int k = s->alphaTarget();
-        if (k < 0 || d.channels[static_cast<size_t>(k)].quickMask) return false;
-        const QString name = op.text.empty() ? tr("%1 copie").arg(QString::fromStdString(d.channels[static_cast<size_t>(k)].name)) : QString::fromStdString(op.text);
-        const size_t before = d.channels.size();
-        if (!s->duplicateChannel(k, name) || d.channels.size() <= before) return false;
+        const int c = k >= 0                                                                                    ? img::alphaBase(d) + k
+                      : s->editingMask()                                                                        ? Session::kMaskChannel
+                      : !s->allColorsTargeted() && img::panelColors(d) && std::has_single_bit(colors) ? std::countr_zero(colors)
+                                                                                                                : -1;
+        if (s->editingFilterMask() || !s->canDuplicateChannel(c)) return false; // le masque filtrant n'est pas une couche
+        const QString source = k >= 0                     ? QString::fromStdString(d.channels[static_cast<size_t>(k)].name)
+                               : c == Session::kMaskChannel ? tr("%1 Masque").arg(QString::fromStdString(d.layer(active).name))
+                               : c < 0                      ? compositeChannelName(d.color.format.mode)
+                                                            : colorChannelNames(d.color.format.mode).value(c);
+        if (!s->duplicateChannel(c, op.text.empty() ? tr("%1 copie").arg(source) : QString::fromStdString(op.text))) return false;
         // La copie devient la couche ciblée, comme dans Photoshop
         int at = static_cast<int>(d.channels.size()) - 1;
         while (at > 0 && d.channels[static_cast<size_t>(at)].quickMask) --at;
         s->selectChannel(img::alphaBase(d) + at, false);
+        return true;
+    }
+    case Kind::CopyChannel: {
+        const auto [names, document] = img::atn::parted(op.text);
+        const auto [name, source] = img::atn::parted(names);
+        int c = Session::kMaskChannel;
+        switch (static_cast<int>(op.v[0])) {
+        case Op::MaskOfLayer: break;
+        case Op::ColorOf:
+            if (static_cast<int>(op.v[2]) != static_cast<int>(d.color.format.mode)) return false;
+            c = static_cast<int>(op.v[1]);
+            if (c < -1 || c >= img::panelColors(d)) return false;
+            break;
+        default: {
+            const bool quick = op.v[0] == Op::QuickMask;
+            int rank = quick ? 0 : static_cast<int>(op.v[1]);
+            const auto at = std::ranges::find_if(d.channels, [&](const img::AlphaChannel& a) { return a.quickMask == quick && (quick || a.name == source) && --rank < 0; });
+            if (at == d.channels.end()) return false;
+            c = img::alphaBase(d) + static_cast<int>(at - d.channels.begin());
+        }
+        }
+        Session* to = op.v[4] == Op::ThisDocument ? s : nullptr;
+        if (op.v[4] == Op::OpenDocument) {
+            const std::vector<Session*> open = channelTargets(s);
+            const auto at = std::ranges::find_if(open, [&](const Session* one) { return one != s && one->title().toStdString() == document; });
+            if (at == open.end()) return false;
+            to = *at;
+        }
+        if (!copyChannel(s, c, QString::fromStdString(name), op.v[3] != 0, to)) return false;
+        updateActions();
         return true;
     }
     case Kind::DeleteChannel: {

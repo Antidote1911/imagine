@@ -451,8 +451,7 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
         dragRow_ = -1;
         if (me->button() != Qt::LeftButton || !session_ || me->modifiers() != Qt::NoModifier) break;
         const int row = list_->indexAt(me->position().toPoint()).row();
-        const int k = alphaOf(channelOfRow(row));
-        if (k >= 0 && me->position().x() >= kEyeWidth) {
+        if (row >= 0 && me->position().x() >= kEyeWidth) {
             dragRow_ = row;
             dragFrom_ = me->position().toPoint();
         }
@@ -500,30 +499,30 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
 void ChannelsPanel::dropAt(QPoint pos)
 {
     if (!session_) return;
-    const int k = alphaOf(channelOfRow(dragRow_));
-    if (k < 0) return;
+    const int row = dragRow_, c = channelOfRow(row), k = alphaOf(c);
     ++orderSerial_;
     const QPoint global = list_->viewport()->mapToGlobal(pos);
     const auto over = [&](QToolButton* b) { return b->isVisible() && b->rect().contains(b->mapFromGlobal(global)); };
     // Sur un bouton du bas, comme dans Photoshop
-    const std::string dragged = session_->doc().channels[static_cast<size_t>(k)].name;
+    const std::string dragged = k >= 0 ? session_->doc().channels[static_cast<size_t>(k)].name : std::string();
     if (over(remove_)) {
-        if (session_->deleteChannel(k)) recorder::add({.kind = recorder::Kind::DeleteChannel, .text = dragged});
+        if (c == kMask) emit deleteMaskRequested();
+        else if (k >= 0 && session_->deleteChannel(k)) recorder::add({.kind = recorder::Kind::DeleteChannel, .text = dragged});
         return;
     }
     if (over(add_)) {
-        const QString copy = tr("%1 copie").arg(QString::fromStdString(dragged));
-        const bool own = k == session_->alphaTarget();
-        if (!add_->isEnabled() || !session_->duplicateChannel(k, copy)) return;
-        if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = dragged});
-        recorder::add({.kind = recorder::Kind::DuplicateChannel, .text = copy.toStdString()});
+        const QString copy = tr("%1 copie").arg(list_->item(row)->text());
+        if (!session_->canDuplicateChannel(c)) return;
+        // Avant la copie, qui passe devant le masque temporaire et décale son numéro
+        recorder::duplicatedChannel(*session_, c, copy.toStdString(), false, recorder::Op::ThisDocument);
+        session_->duplicateChannel(c, copy);
         return;
     }
     if (over(load_)) {
-        if (session_->loadSelection(Session::SelectionSource::Channel, k, false, img::Mask::Op::Replace))
-            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, recorder::Op::Channel}, .text = dragged});
+        click(row, Qt::ControlModifier);
         return;
     }
+    if (k < 0) return;
     const QModelIndex at = list_->indexAt(pos);
     if (!at.isValid()) return;
     const int target = alphaOf(channelOfRow(at.row()));
@@ -543,7 +542,20 @@ void ChannelsPanel::showEvent(QShowEvent* e)
 
 void ChannelsPanel::fillPanelMenu(QMenu& menu)
 {
-    if (session_) fillMenu(menu, list_->currentRow());
+    if (session_) fillMenu(menu, targetRow());
+}
+
+int ChannelsPanel::targetRow() const
+{
+    // Toutes les couleurs ciblées, la composite l'est aussi : c'est sa ligne
+    if (list_->count() && list_->item(0)->data(kTargetRole).toBool() && channelOfRow(0) == -1) return 0;
+    int row = -1;
+    for (int i = 0; i < list_->count(); ++i) {
+        if (!list_->item(i)->data(kTargetRole).toBool()) continue;
+        if (row >= 0) return -1;
+        row = i;
+    }
+    return row;
 }
 
 void ChannelsPanel::fillMenu(QMenu& menu, int row)
@@ -552,10 +564,9 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         const int c = row >= 0 ? channelOfRow(row) : -2;
         const int k = alphaOf(c); // couche alpha ou de ton direct
         const bool mask = c == kMask;
-        const QString maskName = mask ? list_->item(row)->text() : QString();
-        menu.addAction(tr("Dupliquer la couche…"), this, [this, k, mask, maskName] {
-            emit duplicateRequested(mask ? -1 : k, mask ? maskName : QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name));
-        })->setEnabled(k >= 0 || mask);
+        const QString name = row >= 0 ? list_->item(row)->text() : QString();
+        menu.addAction(tr("Dupliquer la couche…"), this, [this, c, name] { emit duplicateRequested(c, name); })
+            ->setEnabled(row >= 0 && session_->canDuplicateChannel(c));
         menu.addAction(tr("Supprimer la couche"), this, [this, k, mask] {
             if (mask) {
                 emit deleteMaskRequested();

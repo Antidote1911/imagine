@@ -40,6 +40,9 @@ int colorsShown(const Document& doc);
 // Valeurs des couches de couleur de l'image, posée sur du blanc, 0 à 1 (panelColors par pixel) : ce que montrent le
 // panneau et l'affichage d'une couche. Une encre se lit en ton (1 : pas d'encre). En 32 bits, valeurs encodées en sRVB.
 void channelTones(const Document& doc, Rect r, float* out);
+// Une couche de couleur (−1 : la composite d'une image en niveaux de gris) en couche alpha : les mêmes valeurs, à la
+// profondeur du document
+LayerMask channelFromColor(const Document& doc, int channel);
 
 // Affichage du document selon les couches montrées (œil du panneau Couches) : toutes les couches de couleur,
 // l'image ; une seule, ses valeurs en gris ; deux, l'image sans la troisième. Les couches alpha visibles sont
@@ -79,8 +82,9 @@ Mask selectionFromColorChannel(const Document& doc, int channel);
 bool canSplit(const Document& doc);
 std::vector<Document> splitChannels(const Document& doc, const std::string& background);
 // Dupliquer la couche vers un nouveau document : la couche seule, en niveaux de gris, à la taille, la profondeur et la
-// résolution de like (PhotoCraft, gray_document)
-Document channelDocument(const Document& like, const LayerMask& plane, const std::string& background);
+// résolution de like (PhotoCraft, gray_document). tones : plane vient de channelFromColor, dont les valeurs sont encodées en
+// 32 bits ; le document les reprend en lumière linéaire
+Document channelDocument(const Document& like, const LayerMask& plane, const std::string& background, bool tones = false);
 // Fusionner les couches : des documents gris de même taille deviennent les couches d'un document mode (RVB, CMJN ou
 // Lab) ; ceux en trop, des couches « alpha n ». Vide s'ils ne conviennent pas.
 std::optional<Document> mergeChannels(const std::vector<const Document*>& sources, ColorMode mode, const std::string& background, const std::string& alpha);

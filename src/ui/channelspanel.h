@@ -7,9 +7,11 @@
 // cachée ; Ctrl + clic : sélection d'après la couche ; double-clic sur le nom d'une couche alpha : la renommer ;
 // double-clic sur sa vignette : Options de couche. Boutons du bas : Récupérer la couche comme sélection,
 // Mémoriser la sélection comme couche, Créer une couche (Alt : la boîte Nouvelle couche), Supprimer la couche actuelle.
-// Une couche alpha se glisse pour changer l'ordre, ou sur un bouton du bas : Supprimer, Créer (une copie), Récupérer
-// (PhotoCraft channels_panel).
+// Une couche alpha se glisse pour changer l'ordre ; toute couche, sur un bouton du bas : Supprimer, Créer (une copie),
+// Récupérer (PhotoCraft channels_panel).
 #pragma once
+
+#include "session.h"
 
 #include <QPointer>
 #include <QWidget>
@@ -21,8 +23,6 @@ namespace img { enum class ChannelKeys; }
 class QListWidget;
 class QListWidgetItem;
 class QToolButton;
-class Session;
-
 class ChannelsPanel : public QWidget {
     Q_OBJECT
 public:
@@ -35,7 +35,7 @@ public:
 
 signals:
     void newSpotRequested();
-    void duplicateRequested(int channel, const QString& name); // Dupliquer la couche… ; −1 : le masque de fusion, sous le nom de sa ligne
+    void duplicateRequested(int channel, const QString& name); // Dupliquer la couche… : Session::channelCopy, sous le nom de sa ligne
     void newChannelRequested(); // Nouvelle couche… : sa boîte d'options
     void mergeSpotRequested(int channel);
     void splitRequested(); // Diviser les couches
@@ -56,7 +56,8 @@ private:
     void scheduleRebuild();
     void updateThumbnails();
     // −1 composite, 0.. les couleurs, kMask la ligne du masque de fusion, img::alphaBase + k la couche alpha k
-    static constexpr int kMask = -10;
+    static constexpr int kMask = Session::kMaskChannel;
+    int targetRow() const; // la ligne ciblée, si elle est seule : celle du menu du panneau
     int channelOfRow(int row) const { return row >= 0 && row < static_cast<int>(rows_.size()) ? rows_[static_cast<size_t>(row)] : -2; }
     int alphaOf(int channel) const; // numéro de la couche alpha ; −1 : ce n'en est pas une
     std::vector<int> rows_;
@@ -67,7 +68,7 @@ private:
     QListWidget* list_;
     QToolButton *load_, *save_, *add_, *remove_;
     bool building_ = false;
-    // Glisser d'une ligne de couche alpha
+    // Glisser d'une ligne : une couche alpha change de place ; une couleur et le masque ne vont que sur les boutons
     Qt::KeyboardModifiers addMods_; // touches du dernier clic sur « Créer une couche »
     int dragRow_ = -1;
     int orderSerial_ = 0; // change à chaque déplacement : un clic encore en attente vise une ligne qui a bougé

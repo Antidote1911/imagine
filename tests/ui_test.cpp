@@ -76310,6 +76310,166 @@ private slots:
         QCOMPARE(s->doc().channels.size(), size_t(2));
     }
 
+    // Toutes les couches du panneau se dupliquent, et l'étape enregistrée refait la même copie ailleurs
+    void duplicateChannelSteps()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* steps = w.findChild<ActionsPanel*>();
+        ChannelsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        QVERIFY(steps && panel);
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("channelList"));
+        const auto fresh = [&] {
+            Session* s = w.newDocument(100, 80, true)->session();
+            s->addLayer();
+            s->doc().layer(1).pixels.fillRect({20, 10, 40, 30}, {200, 90, 30, 255});
+            s->notifyPixels(QRect(0, 0, 100, 80));
+            s->commit(QStringLiteral("Départ"));
+            s->selectMask(img::Mask::rect(100, 80, {10, 10, 30, 20}), QStringLiteral("Sélection"));
+            for (const char* name : {"Forme", "Forme", "Autre"}) {
+                s->saveSelection(-1, QString::fromLatin1(name), img::Mask::Op::Replace);
+                s->selectMask(img::Mask::rect(100, 80, {30, 20, 40, 40}), QStringLiteral("Sélection"));
+            }
+            s->doc().layer(1).mask = img::LayerMask(255);
+            s->doc().layer(1).mask->pixels.fillRect({25, 15, 10, 10}, {60, 60, 60, 255});
+            s->commit(QStringLiteral("Masque"));
+            s->setEditingMask(false);
+            return s;
+        };
+        const auto channels = [](Session* s) {
+            std::vector<std::pair<std::string, std::vector<uint8_t>>> out;
+            for (const img::AlphaChannel& c : s->doc().channels) {
+                std::vector<uint8_t> v(100 * 80);
+                for (int y = 0; y < 80; ++y) img::readMaskRow(c.plane, 0, y, 100, v.data() + y * 100);
+                out.emplace_back(c.name, std::move(v));
+            }
+            return out;
+        };
+        const auto rowOf = [&](const QString& name, int rank = 0) {
+            for (int i = 0; i < list->count(); ++i)
+                if (list->item(i)->text() == name && --rank < 0) return i;
+            return -1;
+        };
+        // Par la boîte du menu de la ligne ; document : son rang parmi les destinations, −1 celui-ci
+        const auto duplicate = [&](int row, const QString& document, bool invert, const QString& name) {
+            bool shown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->objectName() == QStringLiteral("duplicateChannelDialog"));
+                shown = true;
+                if (auto* to = dlg->findChild<QComboBox*>(QStringLiteral("duplicateChannelDocument")); !document.isEmpty()) to->setCurrentIndex(to->findText(document));
+                dlg->findChild<QCheckBox*>(QStringLiteral("duplicateChannelInvert"))->setChecked(invert);
+                dlg->findChild<QLineEdit*>(QStringLiteral("duplicateChannelName"))->setText(name);
+                dlg->accept();
+            });
+            panel->contextChoice_ = 0;
+            const QPoint at = list->visualItemRect(list->item(row)).center();
+            QContextMenuEvent ev(QContextMenuEvent::Mouse, at, list->viewport()->mapToGlobal(at));
+            QApplication::sendEvent(list->viewport(), &ev);
+            QVERIFY(shown);
+        };
+        // Celui qui reçoit des copies, puis celui où l'on enregistre
+        Session* other = w.newDocument(100, 80, true)->session();
+        other->setUntitledName(QStringLiteral("Réserve"));
+        Session* s = fresh();
+        QTRY_COMPARE(list->count(), 8);
+        // La composite de trois couleurs n'a rien à dupliquer
+        panel->contextChoice_ = 0;
+        bool asked = false;
+        connect(panel, &ChannelsPanel::duplicateRequested, &w, [&] { asked = true; });
+        {
+            const QPoint at = list->visualItemRect(list->item(0)).center();
+            QContextMenuEvent ev(QContextMenuEvent::Mouse, at, list->viewport()->mapToGlobal(at));
+            QApplication::sendEvent(list->viewport(), &ev);
+        }
+        QVERIFY(!asked);
+        steps->setSets({img::ActionSet{"Essai", {img::Action{.name = "Couches"}}}});
+        steps->select({0, 0, -1});
+        steps->startRecording();
+        const auto count = [&] { return s->doc().channels.size(); };
+        const auto value = [](const img::AlphaChannel& c, int x, int y) {
+            uint8_t v = 0;
+            img::readMaskRow(c.plane, x, y, 1, &v);
+            return int(v);
+        };
+        duplicate(1, {}, false, QStringLiteral("Rouge copie")); // une couleur
+        QCOMPARE(count(), size_t(4));
+        QCOMPARE(value(s->doc().channels.back(), 50, 30), 200);
+        QCOMPARE(value(s->doc().channels.back(), 90, 70), 255);
+        QVERIFY(s->allColorsTargeted()); // la cible ne change pas
+        QTRY_COMPARE(list->count(), 9);
+        duplicate(3, {}, true, QStringLiteral("Bleu négatif"));
+        QCOMPARE(value(s->doc().channels.back(), 50, 30), 225);
+        QCOMPARE(value(s->doc().channels.back(), 90, 70), 0); // hors de la sélection aussi
+        QTRY_COMPARE(list->count(), 10);
+        duplicate(rowOf(QStringLiteral("Forme"), 1), {}, false, QStringLiteral("Deuxième")); // la deuxième de ce nom
+        QTRY_COMPARE(list->count(), 11);
+        duplicate(rowOf(QStringLiteral("Autre")), {}, false, QStringLiteral("Troisième"));
+        QTRY_COMPARE(list->count(), 12);
+        duplicate(4, {}, false, QStringLiteral("Masque du calque"));
+        QCOMPARE(value(s->doc().channels.back(), 30, 20), 60);
+        QCOMPARE(s->alphaTarget(), -1);
+        QVERIFY(!s->editingMask());
+        duplicate(2, QStringLiteral("Réserve"), false, QStringLiteral("Vert ailleurs"));
+        QCOMPARE(other->doc().channels.size(), size_t(1));
+        QCOMPARE(value(other->doc().channels[0], 50, 30), 90);
+        // Le mode Masque : sa copie reste une couche ordinaire quand il se ferme
+        s->toggleQuickMask();
+        QTRY_VERIFY(rowOf(QStringLiteral("Masque")) > 0);
+        duplicate(rowOf(QStringLiteral("Masque")), {}, false, QStringLiteral("Temporaire"));
+        QVERIFY(s->inQuickMask());
+        QCOMPARE(s->doc().channels[count() - 2].name, std::string("Temporaire"));
+        QVERIFY(!s->doc().channels[count() - 2].quickMask);
+        s->toggleQuickMask();
+        const auto want = channels(s);
+        QTRY_VERIFY(rowOf(QStringLiteral("Masque")) < 0);
+        duplicate(rowOf(QStringLiteral("Temporaire")), QStringLiteral("Nouveau"), true, QStringLiteral("Seule"));
+        Session* alone = w.currentSession();
+        QVERIFY(alone != s);
+        const QImage picture = alone->render();
+        steps->stop();
+        // Une étape de Photoshop quand elle dit tout ; sinon celle d'Imagine
+        const std::vector<img::ActionStep> recorded = steps->sets()[0].actions[0].steps;
+        std::vector<int> kinds;
+        using Kind = img::atn::Op::Kind;
+        for (const img::ActionStep& step : recorded) kinds.push_back(int(img::atn::op(step.values)->kind));
+        const int select = int(Kind::SelectChannel), copy = int(Kind::DuplicateChannel), own = int(Kind::CopyChannel);
+        QCOMPARE(kinds, (std::vector<int>{select, copy, select, own, own, select, copy, select, int(Kind::TargetMask), copy, select, own, own, own}));
+        // Rejouées sur un document semblable : les mêmes couches, la même cible ; le mode Masque se rouvre avant sa copie
+        Session* again = fresh();
+        const std::vector<img::ActionStep> first(recorded.begin(), recorded.end() - 2);
+        QVERIFY(steps->playSteps(first));
+        QVERIFY(again->allColorsTargeted() && !again->editingMask());
+        again->toggleQuickMask();
+        QVERIFY(steps->playSteps({recorded[recorded.size() - 2]}));
+        again->toggleQuickMask();
+        QCOMPARE(channels(again), want);
+        QCOMPARE(other->doc().channels.size(), size_t(2));
+        QCOMPARE(channels(other)[0], channels(other)[1]);
+        QVERIFY(steps->playSteps({recorded.back()}));
+        QVERIFY(w.currentSession() != again && w.currentSession() != alone);
+        QCOMPARE(w.currentSession()->render(), picture);
+        QVERIFY(w.currentSession()->title().contains(QStringLiteral("Seule")));
+        // Le document nommé n'est plus là : l'étape le dit, sans rien changer
+        other->setUntitledName(QStringLiteral("Autre nom"));
+        Session* last = fresh();
+        const int history = last->history().index();
+        QString why;
+        steps->askContinue = [&](const QString& message) {
+            why = message;
+            return false;
+        };
+        QVERIFY(!steps->playSteps({recorded[recorded.size() - 3]}));
+        QVERIFY(!why.isEmpty());
+        QCOMPARE(last->history().index(), history);
+    }
+
     // Image au profil d'un autre espace : la question de Couleurs… ; convertie, ou gardée avec son profil
     void imageProfileQuestion()
     {

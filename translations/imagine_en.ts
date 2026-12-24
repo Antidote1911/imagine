@@ -1211,6 +1211,14 @@
         <source>Placer le texte sur le tracé</source>
         <translation>Move Type on Path</translation>
     </message>
+    <message>
+        <source>Nouveau document</source>
+        <translation>New Document</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Invert</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

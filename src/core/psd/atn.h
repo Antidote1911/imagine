@@ -167,7 +167,11 @@ struct Op {
         Symmetry,         // symétrie de peinture ; v[0] : SymmetryAction ; v[1] : SymmetryMode, v[2] ses segments, ou v[1] : 1 cachée
         EditFill,         // calque Couleur unie ou Motif actif ; v[0] : 0 couleur, text : son descripteur (base 64) ; 1 motif, v[1] échelle et v[2] angle, v[3] : 1 lié au calque, v[4], v[5] : phase depuis l'origine du document (kKept : inchangés), text : son nom, vide : inchangé
         TextPath,         // place du texte actif sur son tracé, dans l'espace du texte ; v[0] début, v[1] fin, v[2] : 1 sans fin ; v[3] : 1 de l'autre côté, v[4] : 1 lignes suivantes sur la moitié opposée (kKept : inchangés)
-        Last = TextPath
+        // Dupliquer la couche hors de ce que dit l'évènement de Photoshop (DuplicateChannel, dans ce document) ; v[0] :
+        // ChannelFrom ; v[1] : rang parmi les couches de ce nom, ou de la couleur (−1 : le gris), v[2] : ColorMode ; v[3] :
+        // 1 inversée ; v[4] : ChannelTo ; text : nom de la copie, couche d'origine, document ouvert (joined)
+        CopyChannel,
+        Last = CopyChannel
     };
     static constexpr double kKept = 5e8;
     enum Pick { Named, Front, Back, Above, Below, Background };
@@ -176,6 +180,8 @@ struct Op {
     enum Source { Channel, Transparency, Target, Composite, LayerMask, VectorMask };
     enum WandFlags { AnyPlace = 4, AllLayers = 8, Recorded = 64 };             // pixels non contigus, tous les calques
     enum BucketFlags { Smooth = 1, Scattered = 2, Merged = 4, WithPattern = 8 }; // lissé, non contigus, tous les calques, motif
+    enum ChannelFrom { NamedChannel, QuickMask, ColorOf, MaskOfLayer };
+    enum ChannelTo { ThisDocument, OpenDocument, FreshDocument };
     // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis
     enum PathTarget { WorkPath, SavedPath, LayerPath, SymmetryAxes }; // SymmetryAxes : PathTransform seulement
     enum SymmetryAction { SymmetryOff, SymmetryPreset, SymmetryOfPath, SymmetryLast, SymmetryHide };

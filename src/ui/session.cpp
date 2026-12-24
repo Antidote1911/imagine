@@ -6965,24 +6965,36 @@ bool Session::moveChannel(int from, int to)
     return true;
 }
 
-std::optional<img::AlphaChannel> Session::channelCopy(int k, const QString& name, bool invert) const
+bool Session::canDuplicateChannel(int c) const
 {
-    img::AlphaChannel c;
-    if (k >= 0) {
-        if (k >= static_cast<int>(doc_.channels.size())) return std::nullopt;
-        c = doc_.channels[static_cast<size_t>(k)];
-        c.visible = false;
+    using M = img::ColorMode;
+    const M mode = doc_.color.format.mode;
+    if (mode == M::Bitmap) return false; // un bitmap n'a pas d'autre couche
+    if (c == kMaskChannel) return doc_.activeLayer() && doc_.activeLayer()->mask;
+    const int base = img::alphaBase(doc_);
+    if (c >= base) return c - base < static_cast<int>(doc_.channels.size());
+    // La composite de plusieurs couches n'a rien à dupliquer ; celle d'une image en gris est sa seule couche (PhotoCraft)
+    return c >= 0 ? c < img::panelColors(doc_) : c == -1 && (mode == M::Grayscale || mode == M::Duotone);
+}
+
+std::optional<img::AlphaChannel> Session::channelCopy(int c, const QString& name, bool invert) const
+{
+    if (!canDuplicateChannel(c)) return std::nullopt;
+    img::AlphaChannel copy;
+    if (const int base = img::alphaBase(doc_); c >= base) {
+        copy = doc_.channels[static_cast<size_t>(c - base)];
+        copy.visible = false;
+    } else if (c == kMaskChannel) {
+        copy.plane = *doc_.activeLayer()->mask;
+        copy.plane.enabled = true;
+        copy.plane.density = 1.f;
+        copy.plane.feather = 0.f;
     } else {
-        const img::Layer* l = doc_.activeLayer();
-        if (!l || !l->mask) return std::nullopt;
-        c.plane = *l->mask;
-        c.plane.enabled = true;
-        c.plane.density = 1.f;
-        c.plane.feather = 0.f;
+        copy.plane = img::channelFromColor(doc_, c);
     }
-    c.name = name.toStdString();
-    if (invert) img::applyAdjustment(c.plane, doc_.bounds(), {.kind = img::Adjustment::Kind::Invert}, {});
-    return c;
+    copy.name = name.toStdString();
+    if (invert) img::applyAdjustment(copy.plane, doc_.bounds(), {.kind = img::Adjustment::Kind::Invert}, {});
+    return copy;
 }
 
 bool Session::receiveChannel(img::AlphaChannel channel)
@@ -6994,16 +7006,10 @@ bool Session::receiveChannel(img::AlphaChannel channel)
     return true;
 }
 
-bool Session::duplicateChannel(int k, const QString& name)
+bool Session::duplicateChannel(int c, const QString& name)
 {
-    auto c = k < 0 ? std::nullopt : channelCopy(k, name, false);
-    return c && receiveChannel(std::move(*c));
-}
-
-bool Session::duplicateMaskAsChannel(const QString& name)
-{
-    auto c = channelCopy(-1, name, false);
-    return c && receiveChannel(std::move(*c));
+    auto copy = channelCopy(c, name, false);
+    return copy && receiveChannel(std::move(*copy));
 }
 
 bool Session::deleteChannel(int k)

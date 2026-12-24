@@ -20508,6 +20508,28 @@ static void testChannelsByMode()
     const Mask black = selectionFromColorChannel(d, 3);
     CHECK(black.at(7, 3) == std::lround(tones[3] * 255));
 
+    // Dupliquer une couche de couleur : ses tons, à la profondeur du document ; le gris d'une image grise, sur du blanc
+    {
+        const LayerMask copy = channelFromColor(d, 3);
+        float v = 0;
+        readCoverage(copy.pixels, 7, 3, 1, &v);
+        CHECK(copy.pixels.color() == coverageColor(SampleType::U16) && std::abs(v - tones[3]) < 2e-5f);
+        CHECK(channelFromColor(d, -1).pixels.tiles().empty() && channelFromColor(d, 4).pixels.tiles().empty());
+        for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            const Document g = make(ColorMode::Grayscale, sample);
+            const LayerMask plane = channelFromColor(g, -1);
+            uint8_t shown[4];
+            compositeView(g, {7, 3, 1, 1}, shown, 4);
+            readCoverage(plane.pixels, 7, 3, 1, &v);
+            CHECK(std::abs(v * 255 - shown[0]) <= 1.f);
+            // Un nouveau document montre la même image
+            const Document alone = channelDocument(g, plane, "Fond", true);
+            uint8_t again[4];
+            compositeView(alone, {7, 3, 1, 1}, again, 4);
+            CHECK(alone.color.format == g.color.format && std::abs(int(again[0]) - int(shown[0])) <= 1);
+        }
+    }
+
     // Peinture dans le noir seulement : les autres encres gardent leurs valeurs exactes
     const Layer before = d.layer(0);
     d.layer(0).pixels.fillRect({0, 0, 20, 5}, {0, 0, 0, 255});
@@ -21668,7 +21690,7 @@ static void testActionsAtn()
             edit = atn::editFillOp(was, {0, 0}, now, {0, 0});
             CHECK(edit && edit->v[4] == -5 && edit->v[5] == 0 && !kept(*edit)); // une phase reste à Imagine
         }
-        for (const char* bad : {"x:op=", "x:op=99;0;0;0;0;0;0|", "x:op=0;0;300;0;0;0;0|", "x:op=0;1|a", "x:op=0;nan;0;0;0;0;0|"}) CHECK(!atn::op({bad}));
+        for (const char* bad : {"x:op=", "x:op=9999;0;0;0;0;0;0|", "x:op=0;0;300;0;0;0;0|", "x:op=0;1|a", "x:op=0;nan;0;0;0;0;0|"}) CHECK(!atn::op({bad}));
         const ActionStep fit = one(item("3caa3434-cb67-11d1-bc43-0060b0a13dc4", std::move(Descriptor("cjsp").with("Hght", px(80)).with("Wdth", px(120)).with("limit", Value::boolean(true)))));
         CHECK(fit.command == "file.automate.fitImage" && fit.values == (std::vector<std::string>{"s:120", "s:80", "b:1"}));
     }
