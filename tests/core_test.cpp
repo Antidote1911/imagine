@@ -25939,6 +25939,46 @@ static void testHistoryVisibility()
     History::visibilityUndoable = true;
 }
 
+// Annuler un trait ne périme que les tuiles peintes ; tout autre changement refait l'image entière
+static void testPaintedArea()
+{
+    using namespace img;
+    Document d(2000, 1500);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+    d.addLayer("Dessus");
+    d.layer(1).x = 100;
+    d.layer(1).mask.emplace(255);
+    d.layer(1).mask->x = -40;
+    History history;
+    history.reset(d, "Ouvrir");
+    const auto step = [&](auto change) {
+        change();
+        history.push(d, "Étape");
+        const Document after = d;
+        CHECK(history.undo(d));
+        const auto back = paintedArea(after, d), forth = paintedArea(d, after);
+        CHECK(back == forth);
+        // Rien ne change hors de la zone annoncée
+        if (back)
+            for (int y = 3; y < d.height(); y += 61)
+                for (int x = 1; x < d.width(); x += 61)
+                    if (back->intersected({x, y, 1, 1}).empty()) CHECK(compositeAt(d, x, y) == compositeAt(after, x, y));
+        return back;
+    };
+    CHECK(step([&] { d.layer(1).pixels.fillRect({260, 10, 20, 20}, {255, 0, 0, 255}); }) == (Rect{356, 0, 256, 256}));
+    CHECK(step([&] { d.layer(1).mask->pixels.fillRect({300, 300, 20, 20}, {0, 0, 0, 255}); }) == (Rect{216, 256, 256, 256}));
+    CHECK(step([&] { d.layer(0).pixels.fillRect({0, 0, 10, 10}, {}), d.layer(0).pixels.fillRect({1990, 1490, 10, 10}, {}); }) == d.bounds());
+    CHECK(step([] {}) == Rect{});
+    CHECK(!step([&] { d.layer(1).opacity = 100; }) && !step([&] { d.layer(1).x = 3; }) && !step([&] { d.layer(1).visible = false; }));
+    CHECK(!step([&] { d.layer(1).mask.reset(); }) && !step([&] { d.layer(1).mask->density = 0.5f; }) && !step([&] { d.channels.emplace_back(); }));
+    CHECK(!step([&] { d.addLayer("Autre"); }) && !step([&] { d.light.angle = 10; }));
+    CHECK(step([&] { d.setActive(0); }) == Rect{});
+    d.layer(1).mask->feather = 5;
+    history.reset(d, "Ouvrir");
+    CHECK(!step([&] { d.layer(1).mask->pixels.fillRect({300, 300, 20, 20}, {0, 0, 0, 255}); }));
+}
+
 static void testHistoryDropFrom()
 {
     // Supprimer un état : lui et les suivants disparaissent, le document revient à l'état d'avant
@@ -38347,6 +38387,7 @@ int main()
     testShapesInFrench();
     testFitSize();
     testHistoryDropFrom();
+    testPaintedArea();
     testNonLinearHistory();
     testTimeline();
     testVideoLayers();

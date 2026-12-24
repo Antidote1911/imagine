@@ -768,11 +768,7 @@ bool sameMask(const LayerMask& a, const LayerMask& b)
 
 bool sameLayer(const Layer& a, const Layer& b)
 {
-    const auto settings = [](const Layer& l) {
-        return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.alignEdges, l.stroke, l.text, l.smart, l.group, l.frame,
-                        l.artboard, l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.style, l.advanced, l.psd);
-    };
-    return settings(a) == settings(b) && samePlane(a, b) && a.mask.has_value() == b.mask.has_value() && (!a.mask || sameMask(*a.mask, *b.mask));
+    return sameLayerSettings(a, b) && samePlane(a, b) && a.mask.has_value() == b.mask.has_value() && (!a.mask || sameMask(*a.mask, *b.mask));
 }
 
 bool sameChannel(const AlphaChannel& a, const AlphaChannel& b)

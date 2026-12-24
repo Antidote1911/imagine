@@ -412,4 +412,7 @@ private:
     Mask selection_;
 };
 
+// Les réglages de deux calques, sans leurs pixels, leur masque de fusion ni leur place
+bool sameLayerSettings(const Layer& a, const Layer& b);
+
 } // namespace img

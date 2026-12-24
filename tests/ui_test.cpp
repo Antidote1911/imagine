@@ -14395,6 +14395,58 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Annuler et rétablir un trait ne refont que les tuiles peintes ; la vue est la même qu'entièrement recomposée
+    void undoRefreshesPaintedTilesOnly()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(1500, 1200, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        s->addLayer();
+        auto style = std::make_shared<img::LayerStyle>();
+        style->items = {img::defaultEffect(img::FxKind::DropShadow)};
+        s->doc().layer(1).style = style;
+        s->commit(QStringLiteral("Style"));
+        canvas->fitToWindow();
+        const auto send = [&](QEvent::Type type, QPointF doc) {
+            const QPointF at = canvas->fromDoc(doc);
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &e);
+        };
+        w.setTool(Tool::Brush);
+        w.tools().brush.size = 60;
+        canvas->grab();
+        const int states = s->history().count();
+        send(QEvent::MouseButtonPress, {600, 600});
+        send(QEvent::MouseMove, {700, 650});
+        send(QEvent::MouseButtonRelease, {700, 650});
+        QCOMPARE(s->history().count(), states + 1);
+        const auto same = [&] {
+            const QImage shown = canvas->grab().toImage();
+            emit s->pixelsChanged(s->docRect());
+            const QImage again = canvas->grab().toImage();
+            return shown == again;
+        };
+        for (const bool back : {true, false, true}) {
+            QSignalSpy pixels(s, &Session::pixelsChanged);
+            back ? s->undo() : s->redo();
+            QCOMPARE(pixels.count(), 1);
+            const QRect r = pixels.first().first().toRect();
+            QVERIFY(r.contains(QRect(600, 600, 100, 50)) && r.width() <= 512 && r.height() <= 512);
+            QVERIFY(same());
+        }
+        // Un réglage du calque, lui, change toute l'image
+        s->undo();
+        QSignalSpy pixels(s, &Session::pixelsChanged);
+        s->redo();
+        QCOMPARE(pixels.last().first().toRect(), s->docRect());
+        QVERIFY(same());
+    }
+
     // De même pour le tracé de travail (PhotoCraft selected_document_geometry, active_paths) ; la Sélection de tracé rend alors le
     // calque de forme actif sans lui prendre sa place (untarget_saved_path_off ne vaut que pour un tracé enregistré)
     void workPathStaysChosen()

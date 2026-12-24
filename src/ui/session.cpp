@@ -593,8 +593,7 @@ void Session::toggleLastState()
         return;
     }
     if (legacyUndo_) {
-        const QSize before = docRect().size();
-        if (history_.toggleLegacy(doc_)) afterRestore(before);
+        stepHistory([this] { return history_.toggleLegacy(doc_); }, false);
         return;
     }
     if (canToggleBack()) {
@@ -604,8 +603,7 @@ void Session::toggleLastState()
     } else if (history_.canUndo()) {
         // Retenu avant le saut : les actions se mettent à jour pendant celui-ci
         toggledFrom_ = history_.index();
-        const QSize before = docRect().size();
-        if (history_.undo(doc_)) afterRestore(before);
+        stepHistory([this] { return history_.undo(doc_); }, false);
     }
 }
 
@@ -1040,7 +1038,7 @@ std::optional<bool> Session::workChosen() const
     return doc_.activePath == -1 && shownWorkPath(true) >= 0 ? std::optional(false) : std::nullopt;
 }
 
-void Session::afterRestore(QSize before, std::optional<bool> workChosen)
+void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::optional<QRect> area)
 {
     // Le tracé de travail reste choisi, ou non choisi (PhotoCraft : selected_path n'est pas dans l'historique) : la Plume ne
     // le choisit qu'après ses points
@@ -1071,7 +1069,7 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen)
     if (before != docRect().size()) emit sizeChanged();
     emit layersChanged();
     emit timelineChanged();
-    emit pixelsChanged(docRect());
+    emit pixelsChanged(area.value_or(docRect()));
     emit selectionChanged();
     emit countsChanged();
     emit notesChanged();
@@ -1080,6 +1078,18 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen)
     emit slicesChanged();
     emit guidesChanged();
     emit historyChanged();
+}
+
+void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen)
+{
+    const QSize before = docRect().size();
+    const std::optional<bool> work = keepWorkChosen ? workChosen() : std::nullopt;
+    // Annuler un trait ne recompose que les tuiles peintes. Une vue du masque ou de l'incrustation suit la cible : tout est refait
+    const bool whole = movedPiece_ || doc_.maskView || doc_.maskTint || alphaTarget() >= 0;
+    const img::Document was = doc_;
+    if (!step()) return;
+    const std::optional<img::Rect> area = whole ? std::nullopt : img::paintedArea(was, doc_);
+    afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt);
 }
 
 void Session::undo()
@@ -1091,26 +1101,20 @@ void Session::undo()
         emit historyChanged();
         return;
     }
-    const QSize before = docRect().size();
-    const std::optional<bool> work = workChosen();
-    if (legacyUndo_ ? history_.stepLegacy(doc_, true) : history_.undo(doc_)) afterRestore(before, work);
+    stepHistory([this] { return legacyUndo_ ? history_.stepLegacy(doc_, true) : history_.undo(doc_); });
 }
 
 void Session::redo()
 {
     toggledFrom_ = -1;
-    const QSize before = docRect().size();
-    const std::optional<bool> work = workChosen();
-    if (legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_)) afterRestore(before, work);
+    stepHistory([this] { return legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_); });
 }
 
 void Session::jumpTo(int index)
 {
     if (index == history_.index()) return; // le panneau Historique se remet sur l'état actuel
     if (index != toggledFrom_) toggledFrom_ = -1;
-    const QSize before = docRect().size();
-    const std::optional<bool> work = workChosen();
-    if (history_.jumpTo(index, doc_)) afterRestore(before, work);
+    stepHistory([this, index] { return history_.jumpTo(index, doc_); });
 }
 
 // Un aperçu de réglage, de filtre ou de Pièce doit rendre ses pixels à la cible d'origine.

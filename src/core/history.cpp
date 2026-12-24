@@ -664,4 +664,40 @@ void History::moveTo(int index, Document& doc)
     apply(states_[static_cast<size_t>(index_)], doc);
 }
 
+std::optional<Rect> paintedArea(const Document& a, const Document& b)
+{
+    if (a.width() != b.width() || a.height() != b.height() || a.layerCount() != b.layerCount() || a.color != b.color ||
+        a.light.angle != b.light.angle || a.light.altitude != b.light.altitude || a.colorShown != b.colorShown || a.timeline || b.timeline ||
+        a.channels.size() != b.channels.size())
+        return std::nullopt;
+    for (size_t i = 0; i < a.channels.size(); ++i) {
+        const AlphaChannel &p = a.channels[i], &q = b.channels[i];
+        if (p.visible != q.visible || p.quickMask != q.quickMask || p.spot != q.spot || p.selectedAreas != q.selectedAreas || p.color != q.color ||
+            p.opacity != q.opacity || p.plane.x != q.plane.x || p.plane.y != q.plane.y || p.plane.pixels.fillValue() != q.plane.pixels.fillValue() ||
+            !p.plane.pixels.sameTiles(q.plane.pixels))
+            return std::nullopt;
+    }
+    Rect area;
+    const auto add = [&area](const Plane& p, const Plane& q) {
+        if (p.x != q.x || p.y != q.y || p.pixels.fillValue() != q.pixels.fillValue()) return false;
+        const auto missing = [&](const TileBuffer& from, const TileBuffer& in) {
+            for (const auto& [key, tile] : from.tiles())
+                if (in.tile(tileKeyX(key), tileKeyY(key)) != tile.get()) area = area.united(Rect{tileKeyX(key) * kTile, tileKeyY(key) * kTile, kTile, kTile}.translated(p.x, p.y));
+        };
+        missing(p.pixels, q.pixels);
+        missing(q.pixels, p.pixels);
+        return true;
+    };
+    for (int i = 0; i < a.layerCount(); ++i) {
+        const Layer &p = a.layer(i), &q = b.layer(i);
+        if (!sameLayerSettings(p, q) || !add(p, q) || p.mask.has_value() != q.mask.has_value()) return std::nullopt;
+        if (!p.mask) continue;
+        const LayerMask &m = *p.mask, &n = *q.mask;
+        if (m.enabled != n.enabled || m.linked != n.linked || m.density != n.density || m.feather != n.feather || !add(m, n)) return std::nullopt;
+        // Densité et contour progressif : le masque s'étend au-delà des tuiles peintes
+        if (m.feather > 0 && !m.pixels.sameTiles(n.pixels)) return std::nullopt;
+    }
+    return area.intersected(b.bounds());
+}
+
 } // namespace img

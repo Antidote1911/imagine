@@ -209,4 +209,8 @@ private:
     std::optional<uint64_t> stepAnchor_, stepReturn_; // identifiants des extrémités de la série de pas
 };
 
+// Où deux états d'un même document diffèrent, quand seules des tuiles de calques ou de masques de fusion ont changé (un trait
+// de pinceau) : rien n'est lu, les tuiles communes sont partagées. nullopt : autre chose a changé, l'image entière est à refaire
+std::optional<Rect> paintedArea(const Document& a, const Document& b);
+
 } // namespace img

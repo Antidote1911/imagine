@@ -1425,7 +1425,9 @@ private:
     // Le rendu de l'objet l avec ce filtre ; la fonction ne lit plus la session
     std::function<img::Layer()> smartRender(img::Layer l, const Filter& filter, const std::optional<img::Displacement>& displacement) const;
     bool endSmartPreview(bool keep, const QString& label);
-    void afterRestore(QSize before, std::optional<bool> workChosen = {}); // workChosen : ce que workChosen() disait avant
+    // workChosen : ce que workChosen() disait avant. area : où l'image a changé ; sans elle, partout
+    void afterRestore(QSize before, std::optional<bool> workChosen = {}, std::optional<QRect> area = {});
+    void stepHistory(const std::function<bool()>& step, bool keepWorkChosen = true); // un pas dans l'historique, puis afterRestore
     std::optional<bool> workChosen() const; // le tracé de travail est choisi, ou rien ne l'est ; vide : aucun, ou un autre l'est
     bool legacyUndo_ = false;
     int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »
