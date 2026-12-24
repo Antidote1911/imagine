@@ -738,7 +738,7 @@ public:
     static void drawSmartGuide(QPainter& p, QPointF a, QPointF b, QColor color, bool centred); // centred : carte graphique
 private:
     std::vector<QLineF> smartGuides_; // en pixels du document
-    std::vector<QLineF> smartGaps_;   // deux intervalles égaux sur chaque axe
+    std::vector<QLineF> smartGaps_;   // les intervalles égaux sur chaque axe
     void paintGrid(QPainter& p, const QRect& exposed);
     void paintPixelGrid(QPainter& p, const QRect& exposed);
 public:

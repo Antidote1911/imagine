@@ -24,7 +24,7 @@ constexpr double kGuideHit = 3; // portée d'un repère sous le pointeur
 // Les deux intervalles peuvent encadrer le calque déplacé ou se prolonger du même côté.
 struct EqualGaps {
     double shift;
-    QLineF first, second;
+    std::vector<QLineF> marks; // tous les intervalles égaux de la rangée (PhotoCraft #28968)
 };
 
 std::optional<EqualGaps> equalGaps(QRectF moved, const std::vector<QRectF>& layers, bool horizontal, double reach)
@@ -46,10 +46,14 @@ std::optional<EqualGaps> equalGaps(QRectF moved, const std::vector<QRectF>& laye
         return horizontal ? QLineF(a.right(), centre, b.left(), centre) : QLineF(centre, a.right(), centre, b.left());
     };
     std::optional<EqualGaps> best;
+    std::pair<QRectF, QRectF> ends; // la rangée trouvée, et son intervalle
+    double gap = 0;
     const auto consider = [&](double shift, QRectF a, QRectF b, QRectF c) {
         if (std::abs(shift) > reach || (best && std::abs(shift) >= std::abs(best->shift))) return;
         if (a.right() >= b.left() || b.right() >= c.left()) return;
-        best = EqualGaps{shift, mark(a, b), mark(b, c)};
+        best = EqualGaps{shift, {mark(a, b), mark(b, c)}};
+        ends = {a, c};
+        gap = b.left() - a.right();
     };
     const auto left = neighbour(m, true), right = neighbour(m, false);
     if (left && right) {
@@ -67,6 +71,18 @@ std::optional<EqualGaps> equalGaps(QRectF moved, const std::vector<QRectF>& laye
             const double shift = right->left() - (next->left() - right->right()) - m.right();
             consider(shift, m.translated(shift, 0), *right, *next);
         }
+    }
+    if (!best) return best;
+    // De part et d'autre, tant que l'intervalle suivant est le même
+    while (const auto prev = neighbour(ends.first, true)) {
+        if (std::abs(ends.first.left() - prev->right() - gap) > 1e-6) break;
+        best->marks.insert(best->marks.begin(), mark(*prev, ends.first));
+        ends.first = *prev;
+    }
+    while (const auto next = neighbour(ends.second, false)) {
+        if (std::abs(next->left() - ends.second.right() - gap) > 1e-6) break;
+        best->marks.push_back(mark(ends.second, *next));
+        ends.second = *next;
     }
     return best;
 }
@@ -592,10 +608,8 @@ void CanvasWidget::updateSmartGuides(QPointF delta)
         if (useEqualGaps()) appendLayerTargets(neighbours, true);
         const QRectF glyphs = moveType_->glyphs.translated(std::round(delta.x()), std::round(delta.y()));
         for (const bool horizontal : {true, false})
-            if (const auto gaps = neighbours.size() >= 2 ? equalGaps(glyphs, neighbours, horizontal, 0) : std::nullopt) {
-                smartGaps_.push_back(gaps->first);
-                smartGaps_.push_back(gaps->second);
-            }
+            if (const auto gaps = neighbours.size() >= 2 ? equalGaps(glyphs, neighbours, horizontal, 0) : std::nullopt)
+                smartGaps_.insert(smartGaps_.end(), gaps->marks.begin(), gaps->marks.end());
         return;
     }
     showAlignmentGuides(moved, drag_ != Drag::MoveOutline);
@@ -691,10 +705,7 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
     appendLayerTargets(targets, movingLayer);
     if (useEqualGaps()) {
         for (const bool horizontal : {true, false})
-            if (const auto gaps = equalGaps(m, targets, horizontal, 0)) {
-                smartGaps_.push_back(gaps->first);
-                smartGaps_.push_back(gaps->second);
-            }
+            if (const auto gaps = equalGaps(m, targets, horizontal, 0)) smartGaps_.insert(smartGaps_.end(), gaps->marks.begin(), gaps->marks.end());
     }
     if (!extras_.snap || extras_.snapBounds) targets.emplace_back(0, 0, doc.width(), doc.height());
     if (const auto r = selectionTarget()) targets.push_back(*r);
@@ -744,6 +755,16 @@ static void boxDistances(QRectF ra, QRectF rb, std::vector<QLineF>& lines, std::
     const auto overlap = [&](int k) { return std::max(a[k], b[k]) < std::min(a[k + 2], b[k + 2]); };
     const auto apart = [&](int k) { return a[k + 2] < b[k] || b[k + 2] < a[k]; };
     const auto within = [&](int k) { return a[k] <= b[k] && b[k + 2] <= a[k + 2]; };
+    // b au-dessus de a, qui n'en partage qu'une partie de la largeur ou n'est pas centré sur lui : l'écart seul. Des
+    // pointillés partent du seul coin bas de b du côté du centre de a (PhotoCraft #28969)
+    if (b[3] < a[1] && overlap(0) && std::abs(a[0] + a[2] - b[0] - b[2]) >= 1e-9) {
+        const int side = a[0] + a[2] > b[0] + b[2] ? 2 : 0;
+        const double across = (std::max(a[0], b[0]) + std::min(a[2], b[2])) / 2, x = b[side];
+        lines.emplace_back(across, b[3], across, a[1]);
+        dots.emplace_back(x, b[3], x, a[3]);
+        if (side ? a[2] > x : a[0] < x) dots.emplace_back(x, b[3], a[side], b[3]);
+        return;
+    }
     const bool overlaps = overlap(0) && overlap(1) && !(within(0) && within(1));
     // b à côté de a sur un seul axe, sans le dépasser sur l'autre : l'écart seul
     const bool oneAxis = (apart(1) && !apart(0) && within(0)) || (apart(0) && !apart(1) && within(1));

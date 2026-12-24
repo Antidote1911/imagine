@@ -16795,6 +16795,45 @@ private:
     };
 
 private slots:
+    // Une rangée de quatre : chaque intervalle égal est marqué (PhotoCraft #28968)
+    void equalGapRun()
+    {
+        MoveBench b;
+        QVERIFY(b.open());
+        b.box(50, 100, 100, 100);
+        b.box(200, 120, 100, 100);
+        b.box(350, 100, 100, 100);
+        b.box(600, 400, 100, 100);
+        b.send(QEvent::MouseButtonPress, {650, 450});
+        b.send(QEvent::MouseMove, {600, 310});
+        b.send(QEvent::MouseMove, {550, 170});
+        std::vector<QPointF> spans;
+        for (const QLineF& l : b.c->smartGaps()) {
+            QCOMPARE(l.dy(), 0.);
+            spans.push_back({l.x1(), l.x2()});
+        }
+        QCOMPARE(spans, std::vector<QPointF>({{150, 200}, {300, 350}, {450, 500}}));
+        b.send(QEvent::MouseButtonRelease, {550, 170});
+    }
+
+    // Ctrl au-dessus d'un calque placé plus haut qui ne partage qu'une partie de la largeur : l'écart seul (PhotoCraft #28969)
+    void measureToLayerAbove()
+    {
+        struct Case { int x, width; double corner; std::optional<double> reach; };
+        for (const Case& k : {Case{250, 150, 300, 400.}, Case{150, 50, 100, std::nullopt}, Case{50, 350, 300, 400.}}) {
+            MoveBench b;
+            QVERIFY(b.open());
+            b.box(100, 100, 200, 160);
+            b.box(k.x, 400, k.width, 120);
+            const auto m = b.hover({144, 176});
+            QCOMPARE(m.lines.size(), size_t(1));
+            QVERIFY(m.lines[0].dx() == 0 && m.lines[0].y1() == 260 && m.lines[0].y2() == 400);
+            std::vector<QLineF> dots{{k.corner, 260, k.corner, 520}};
+            if (k.reach) dots.emplace_back(k.corner, 260, *k.reach, 260);
+            QCOMPARE(m.dots, dots);
+        }
+    }
+
     // Une forme à contour s'aimante par son tracé, cible ou déplacée, pas par le bord de son contour (PhotoCraft #28922)
     void strokedShapeSnap()
     {
