@@ -27,7 +27,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   informations place la version et les détails techniques dans le presse-papiers pour signaler un problème.
 - **Récupération après un plantage.** Les documents modifiés sont copiés toutes les 10 minutes (Préférences › Gestion des
   fichiers) dans un dossier à part, `~/.local/state/Imagine/Recovery` sous Linux, et se rouvrent au lancement suivant. Vos
-  propres fichiers ne sont jamais touchés.
+  propres fichiers ne sont jamais touchés. Après la première copie, seules les parties modifiées sont écrites. Le contenu
+  d’un objet dynamique ouvert à part retrouve son document quand les deux sont récupérés.
 - **Rapports de plantage.** Pour documenter un problème, activez le diagnostic dans Édition › Préférences ›
   Performances. Il est désactivé par défaut. Reproduisez le problème, puis ouvrez Aide › Rapports de plantage.
   Après une interruption, Imagine présente le rapport au prochain démarrage interactif. Vous pouvez aussi

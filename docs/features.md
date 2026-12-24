@@ -25,6 +25,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   technical details on the clipboard for a bug report.
 - **Crash recovery.** Modified documents are copied every 10 minutes (Preferences › File Handling) to a separate folder,
   `~/.local/state/Imagine/Recovery` on Linux, and reopen at the next launch. Your own files are never touched.
+  After the first copy, only the parts that changed are written. Smart object contents opened on their own find their
+  parent document again when both are recovered.
 - **Crash reports.** To document a problem, enable diagnostics under Edit › Preferences › Performance.
   This is off by default. Reproduce the problem and open Help › Crash Reports. After an interruption,
   Imagine shows the report at the next interactive launch. You can also review the current session.

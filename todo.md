@@ -1276,6 +1276,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Écriture interrompue en `.imagine`, TIFF, PNG, JPEG ou PSD : l'ancien fichier reste entier, série 228. Essai `savesByBands`,
       par une limite de taille, pas sur un disque réellement plein.
 - [ ] Documents plus grands que la mémoire : fichier d'échange pour les tuiles froides, comme PhotoCraft.
+      Étape 1 : les tuiles que seuls d'anciens états d'historique tiennent partent sur le disque (0,42 Gio sur 1,36 dans la
+      mesure de la série 231). Les tuiles vivantes demandent une garde à chacune des 197 lignes qui les lisent.
 - [ ] Encore entiers en mémoire : PNG à l'enregistrement, TIFF à couches séparées, à redresser ou à calques en ordre Intel, JPEG
       progressifs, autres formats. Pas de BigTIFF : un TIFF de plus de 4 Go est refusé.
 - [ ] BMP gris : mettre à zéro les octets de bourrage en fin de rangée.
@@ -1283,8 +1285,11 @@ est terminée. Les écarts qui restent sont en section 7.
       dossier à part, réouverte au lancement suivant ; Préférences › Gestion des fichiers, série 230. Une copie reprise par deux
       lancements qui plantent de suite est laissée de côté au troisième. Essais `recoveryStore`, `recoveryCopies`,
       `recoveryAfterKill` (programme tué puis relancé), `recoveryPreferences`.
-- [ ] Récupération : n'écrire que les tuiles changées depuis la dernière copie, comme PhotoCraft (aujourd'hui tout le fichier).
-- [ ] Récupération : garder le lien d'un contenu d'objet dynamique avec son document parent.
+- [x] Récupération : seules les tuiles changées s'écrivent, comme dans PhotoCraft, série 231. 24 Mpx et 10 calques : 1,4 s après
+      des traits, 12 s pour la première copie. Une coupure à tout instant laisse la copie d'avant entière. Essais
+      `testCopyFile`, `recoveryCutShort`.
+- [x] Récupération : le contenu d'un objet dynamique ouvert à part retrouve son document parent (ajout d'Imagine), série 231.
+      Essai `recoveryContents`.
 - [ ] Récupération : à essayer sous Windows et macOS.
 
 ## 2. Outils (72)
