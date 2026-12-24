@@ -2,6 +2,7 @@
 
 #include "core/xmp.h"
 #include "core/artboard.h"
+#include "core/channels.h"
 #include "core/document.h"
 #include "core/paperimage.h"
 #include "core/pdfwriter.h"
@@ -148,9 +149,26 @@ img::PdfImagePage pdfPageOf(img::PaperImage image, double dpi, bool embed)
     return page;
 }
 
+namespace {
+
+// L'image aplatie sur r, sauf en Multicouche, qui n'est que ses encres ; puis les tons directs
+img::PdfImagePage pageOf(const img::Document& doc, img::Rect r, bool embed)
+{
+    img::PaperImage image;
+    if (doc.color.format.mode != img::ColorMode::Multichannel) image = img::paperImage(doc, r);
+    else image.width = r.w, image.height = r.h;
+    img::PdfImagePage page = pdfPageOf(std::move(image), doc.resolution, embed);
+    page.plates = img::pdfPlates(doc, r);
+    return page;
+}
+
+} // namespace
+
 QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed)
 {
-    return QByteArray::fromStdString(img::documentPdf({pdfPageOf(img::paperImage(doc, r), doc.resolution, embed)}, {}));
+    img::PdfImagePage page = pageOf(doc, r, embed);
+    const std::string xmp = img::xmpWithPlates({}, page.plates);
+    return QByteArray::fromStdString(img::documentPdf({std::move(page)}, xmp));
 }
 
 PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
@@ -160,7 +178,12 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
         r.error = PdfSave::tr("Le document est vide.");
         return r;
     }
-    r.warnings << PdfSave::tr("Le PDF est aplati : les calques, les masques modifiables et la transparence ne sont pas gardés.");
+    const bool inks = doc.color.format.mode == img::ColorMode::Multichannel; // rien à aplatir
+    if (inks && std::ranges::none_of(doc.channels, [](const img::AlphaChannel& c) { return !c.quickMask; })) {
+        r.error = PdfSave::tr("Un document Multicouche sans couche n'a rien à écrire dans un PDF.");
+        return r;
+    }
+    if (!inks) r.warnings << PdfSave::tr("Le PDF est aplati : les calques, les masques modifiables et la transparence ne sont pas gardés.");
     std::vector<img::PdfImagePage> pages;
     std::vector<int> boards;
     for (int k : doc.childrenOf(-1))
@@ -168,10 +191,11 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
     if (!boards.empty()) {
         // Toutes les pages sont en mémoire jusqu'à l'écriture : même limite que PhotoCraft
         uint64_t bytes = 0, largest = 0;
+        const auto plates = static_cast<uint64_t>(std::ranges::count_if(doc.channels, [&](const img::AlphaChannel& c) { return !c.quickMask && (c.spot || inks); }));
         for (int b : boards) {
             const img::Rect rect = doc.layer(b).artboard->rect;
             const uint64_t px = static_cast<uint64_t>(std::max(0, rect.w)) * static_cast<uint64_t>(std::max(0, rect.h));
-            bytes += px * static_cast<uint64_t>(img::paperChannels(doc.color));
+            bytes += px * ((inks ? 0 : static_cast<uint64_t>(img::paperChannels(doc.color))) + plates);
             largest = std::max(largest, px);
         }
         if (bytes + largest * 32 > 1ull << 30) {
@@ -182,7 +206,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
             const img::Layer& l = doc.layer(b);
             if (l.artboard->rect.empty()) continue;
             const auto [one, rect] = img::artboardAlone(doc, b, false, true); // un plan masqué a aussi sa page
-            img::PdfImagePage page = pdfPageOf(img::paperImage(one, rect), doc.resolution, embed);
+            img::PdfImagePage page = pageOf(one, rect, embed);
             page.label = l.name;
             pages.push_back(std::move(page));
         }
@@ -196,7 +220,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
         img::Document backdrop = doc;
         std::vector<img::PdfVectorLayer> vectors;
         std::set<char32_t> characters;
-        for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        for (int i = inks ? -1 : doc.layerCount() - 1; i >= 0; --i) {
             const img::Layer& l = doc.layer(i);
             if (!l.visible && l.depth == 0) { // masqué : avec ses enfants, il ne compte pas
                 while (i > 0 && doc.layer(i - 1).depth > 0) --i;
@@ -220,13 +244,20 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
             vectors.insert(vectors.begin(), std::move(v));
             backdrop.layer(i).visible = false;
         }
-        img::PdfImagePage page = pdfPageOf(img::paperImage(backdrop, backdrop.bounds()), doc.resolution, embed);
+        img::PdfImagePage page = pageOf(backdrop, backdrop.bounds(), embed);
         page.vectors = std::move(vectors);
         pages.push_back(std::move(page));
     }
     std::string xmp = img::documentXmp(doc);
     if (!xmp.empty() && xmp.find("<?xpacket") == std::string::npos)
         xmp = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n" + xmp + "\n<?xpacket end=\"w\"?>";
+    const std::vector<img::PdfPlate>& plates = pages.front().plates; // les mêmes encres sur chaque page
+    if (!plates.empty()) {
+        QStringList names;
+        for (const img::PdfPlate& p : plates) names << QString::fromStdString(p.name);
+        r.warnings << PdfSave::tr("Encres écrites en tons directs, en surimpression et en 8 bits : %1. Un lecteur qui ne simule pas la surimpression ne montre que la dernière.").arg(names.join(QStringLiteral(", ")));
+        xmp = img::xmpWithPlates(std::move(xmp), plates);
+    }
     r.bytes = QByteArray::fromStdString(img::documentPdf(pages, xmp));
     if (r.bytes.isEmpty()) r.error = PdfSave::tr("Le PDF n'a pas pu être écrit.");
     return r;

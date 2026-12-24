@@ -2,7 +2,7 @@
 // (crates/io/src/pdf.rs et l'écrivain de craft-pdf) : une page par image aplatie sur du blanc, en RVB, en gris ou en CMJN et
 // avec son profil ICC, par-dessus laquelle les
 // calques simples du haut restent des tracés et du texte que l'on peut sélectionner. Le texte visible est fait de
-// contours ; la sélection vient d'une police Type 3 vide avec sa table ToUnicode.
+// contours ; la sélection vient d'une police Type 3 vide avec sa table ToUnicode. Les tons directs suivent en /Separation.
 #pragma once
 
 #include "color.h"
@@ -16,6 +16,8 @@
 #include <vector>
 
 namespace img {
+
+class Document;
 
 struct PdfPathElement {
     enum class Kind : uint8_t { Move, Line, Cubic, Close };
@@ -64,15 +66,25 @@ struct PdfSheet {
     bool mirror = false;           // image et tracés retournés de gauche à droite
 };
 
+// Une encre d'un ton direct, imprimée en surimpression par-dessus l'image et les tracés
+struct PdfPlate {
+    std::string name;                 // UTF-8
+    std::array<float, 4> cmyk{};      // aperçu de l'encre pleine ; sans encre : le papier
+    std::array<float, 3> rgb{};       // sa couleur (sRVB) et sa Densité, décrites dans les métadonnées seulement
+    float solidity = 0;
+    std::vector<uint8_t> px;          // 8 bits, 255 : encre pleine ; à la taille de la page
+};
+
 struct PdfImagePage {
     int width = 0, height = 0;         // pixels
     double dpi = 72;                   // la page mesure pixels / dpi × 72 points
     int channels = 3;                  // 1 : gris, 3 : RVB, 4 : CMJN (0 : pas d'encre)
-    std::vector<uint8_t> px;           // 8 bits par couche, ligne après ligne
+    std::vector<uint8_t> px;           // 8 bits par couche, ligne après ligne ; vide avec des tons directs : eux seuls
     IccProfilePtr profile;             // incorporé (ICCBased), pour l'image et les tracés ; nullptr : couleurs du périphérique
     std::optional<PdfSheet> sheet;     // vide : la page est l'image
     std::string label;                 // étiquette de page (UTF-8) ; vide : le numéro
     std::vector<PdfVectorLayer> vectors; // du bas vers le haut
+    std::vector<PdfPlate> plates;        // la première imprimée dessous
 };
 
 // Police de sélection : au plus 255 caractères différents
@@ -92,6 +104,11 @@ std::u32string utf32(const std::string& utf8);
 // Le document PDF, ou vide si une page est vide ou si un nombre n'est pas fini. xmp : paquet de métadonnées, title : titre du
 // document (vides : aucun)
 std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp, const std::string& title = {});
+// Les encres du document sur le rectangle r (blanc hors du document), dans l'ordre des couches : toutes celles d'un document
+// Multicouche, où une couche alpha est de l'encre noire là où elle n'est pas sélectionnée ; ailleurs, les tons directs
+std::vector<PdfPlate> pdfPlates(const Document& doc, Rect r);
+// Le paquet de métadonnées avec la description de ces encres ; sans encre ou s'il est illisible, le paquet tel quel
+std::string xmpWithPlates(std::string xmp, const std::vector<PdfPlate>& plates);
 
 // Un calque dont l'aspect ne dépend que de lui : visible, Normal, à 100 %, sans masque, écrêtage, effet ni fusion
 // avancée. Seuls ces calques peuvent rester en vecteurs, en haut de la pile

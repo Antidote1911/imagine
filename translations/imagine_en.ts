@@ -18790,6 +18790,14 @@ Do you want to continue?</translation>
         <source>Le PDF n&apos;a pas pu être écrit.</source>
         <translation>The PDF could not be written.</translation>
     </message>
+    <message>
+        <source>Un document Multicouche sans couche n&apos;a rien à écrire dans un PDF.</source>
+        <translation>A Multichannel document without channels has nothing to write to a PDF.</translation>
+    </message>
+    <message>
+        <source>Encres écrites en tons directs, en surimpression et en 8 bits : %1. Un lecteur qui ne simule pas la surimpression ne montre que la dernière.</source>
+        <translation>Inks written as overprinting spot colors, in 8 bits: %1. A viewer that does not simulate overprint shows only the last one.</translation>
+    </message>
 </context>
 <context>
     <name>PluginPreview</name>

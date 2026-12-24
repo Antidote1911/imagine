@@ -440,6 +440,15 @@ std::string documentXmp(const Document& doc)
     return x;
 }
 
+std::string xmpWithDescription(std::string xmp, const std::string& description)
+{
+    if (blank(xmp)) xmp = kEmptyPacket;
+    if (const auto end = rdfEnd(xmp)) xmp.insert(end->at, description);
+    return xmp;
+}
+
+std::string xmpEscaped(std::string_view text) { return escaped(text); }
+
 std::string startingXmp(const Document& doc, const std::string& creator, const std::string& now)
 {
     std::string p = "<xmp:CreatorTool>" + escaped(creator) + "</xmp:CreatorTool>";

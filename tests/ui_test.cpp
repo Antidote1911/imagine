@@ -56805,6 +56805,80 @@ private slots:
         }
     }
 
+    // Les tons directs s'impriment en /Separation par-dessus l'image ; un document Multicouche n'est que ses encres (PhotoCraft)
+    void pdfSpotPlates()
+    {
+        const auto count = [](const QByteArray& pdf, const char* what) { return int(pdf.count(what)); };
+        const auto spot = [](const char* name, std::array<float, 3> color, img::Rect r) {
+            img::AlphaChannel c;
+            c.name = name;
+            c.spot = true;
+            c.color = color;
+            c.plane = img::channelFromSelection(img::Mask::rect(40, 20, r));
+            return c;
+        };
+        img::Document d(40, 20);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 40, 20}, {200, 40, 60, 255});
+        const PdfSaveResult plain = documentToPdf(d);
+        QCOMPARE(plain.warnings.size(), 1);
+        img::AlphaChannel alpha = spot("Alpha", {}, {0, 0, 5, 5});
+        alpha.spot = false;
+        d.channels = {alpha};
+        QCOMPARE(documentToPdf(d).bytes, plain.bytes); // une couche alpha n'est pas une encre : les mêmes octets
+        QCOMPARE(imageToPdf(d, {0, 0, 40, 20}).count("Separation"), 0);
+        d.channels = {spot("Or", {0.8f, 0.6f, 0.1f}, {0, 0, 20, 20}), alpha, spot("Vert vif", {0, 0.8f, 0.2f}, {10, 0, 10, 10})};
+        const PdfSaveResult two = documentToPdf(d);
+        QVERIFY(two.error.isEmpty() && two.warnings.size() == 2 && two.warnings[1].contains(QStringLiteral("Or, Vert vif")));
+        QCOMPARE(count(two.bytes, "/Separation /"), 2);
+        QVERIFY(two.bytes.contains("/Separation /Or ") && two.bytes.contains("/Separation /Vert#20vif ") && two.bytes.contains("<pcsp:name>Vert vif</pcsp:name>"));
+        QVERIFY(two.bytes.contains("/ColorSpace /DeviceRGB") && two.bytes.contains("/OP true /op true /OPM 1"));
+        QCOMPARE(count(imageToPdf(d, {0, 0, 40, 20}), "/Separation /"), 2);
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            QFile f(out + QStringLiteral("/tons-directs.pdf"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(two.bytes) == two.bytes.size());
+        }
+        // Multicouche : ni image composite, ni avertissement d'aplatissement ; la couche alpha est une encre
+        img::convertToMultichannel(d, {"Cyan", "Magenta", "Jaune", "Noir", "Alpha"}, "Fond");
+        const int inks = int(d.channels.size());
+        QVERIFY(inks >= 3);
+        const PdfSaveResult multi = documentToPdf(d);
+        QVERIFY2(multi.error.isEmpty(), qPrintable(multi.error));
+        QCOMPARE(multi.warnings.size(), 1);
+        QCOMPARE(count(multi.bytes, "/Separation /"), inks);
+        QVERIFY(!multi.bytes.contains("/Im0") && !multi.bytes.contains("/ColorSpace /Device"));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            QFile f(out + QStringLiteral("/multicouche.pdf"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(multi.bytes) == multi.bytes.size());
+        }
+        d.channels.clear();
+        const PdfSaveResult none = documentToPdf(d);
+        QVERIFY(none.bytes.isEmpty() && !none.error.isEmpty());
+        // Plans de travail : chaque page a ses encres, à sa place
+        img::Document boards(40, 20);
+        for (int k = 0; k < 2; ++k) {
+            img::Layer b;
+            b.name = k ? "Droite" : "Gauche";
+            b.group = true;
+            img::Artboard board;
+            board.rect = {k * 20, 0, 20, 20};
+            b.artboard = board;
+            std::vector<img::Layer> stack = boards.layers();
+            stack.push_back(b);
+            boards.restore(stack, 0);
+        }
+        boards.channels = {spot("Or", {0.8f, 0.6f, 0.1f}, {20, 0, 20, 20})};
+        const PdfSaveResult pages = documentToPdf(boards);
+        QVERIFY2(pages.error.isEmpty(), qPrintable(pages.error));
+        QCOMPARE(count(pages.bytes, "/Separation /Or "), 2);
+        std::vector<QByteArray> planes;
+        for (qsizetype at = pages.bytes.indexOf("[/Separation"); at >= 0; at = pages.bytes.indexOf("[/Separation", at + 1)) {
+            const qsizetype from = pages.bytes.indexOf("stream\n", at) + 7, to = pages.bytes.indexOf("\nendstream", from);
+            planes.push_back(qUncompress(QByteArray("\0\x10\0\0", 4) + pages.bytes.mid(from, to - from)));
+        }
+        QCOMPARE(planes, (std::vector<QByteArray>{QByteArray(400, '\0'), QByteArray(400, '\xff')}));
+    }
+
     // Enregistrer en PDF garde le mode du document (RVB, gris, CMJN) et son profil ICC, pour l'image et pour les tracés
     void pdfKeepsColorMode()
     {

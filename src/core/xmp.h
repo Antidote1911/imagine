@@ -22,6 +22,9 @@ std::string fileInfoPreview(const std::string& xmp, const Document::FileInfo& in
 std::string documentXmp(const Document& doc);
 // Le paquet d'un nouveau document : logiciel, dates (toutes égales à now, ISO 8601), format, mode RVB et profil
 std::string startingXmp(const Document& doc, const std::string& creator, const std::string& now);
+// Le paquet (un neuf s'il est vide) avec cet élément rdf:Description de plus ; un paquet sans élément RDF reste tel quel
+std::string xmpWithDescription(std::string xmp, const std::string& description);
+std::string xmpEscaped(std::string_view text);
 // Le paquet présenté : de <x:xmpmeta> à </x:xmpmeta>, un élément par ligne, en retrait selon sa profondeur. Un paquet mal
 // formé, ou dont un saut de ligne changerait une valeur, est rendu tel quel
 std::string xmpText(const std::string& packet);

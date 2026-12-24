@@ -1,7 +1,10 @@
 #include "pdfwriter.h"
 
+#include "document.h"
 #include "effects.h"
 #include "paperimage.h"
+#include "readout.h"
+#include "xmp.h"
 
 #include <algorithm>
 #include <charconv>
@@ -54,6 +57,23 @@ std::string utf16Hex(const std::u32string& text)
         out += buf;
     }
     return out;
+}
+
+// Un nom du PDF : les délimiteurs, l'espace et les octets hors de l'ASCII en #xx
+std::string pdfName(const std::string& s)
+{
+    std::string out = "/";
+    char buf[8];
+    for (char ch : s) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (c >= 0x21 && c <= 0x7E && std::string_view("#()<>[]{}/%").find(ch) == std::string_view::npos) {
+            out += ch;
+        } else {
+            std::snprintf(buf, sizeof buf, "#%02X", static_cast<unsigned>(c));
+            out += buf;
+        }
+    }
+    return s.empty() ? "/Spot" : out;
 }
 
 // Des nombres finis, et des couleurs dans les couches de la page
@@ -190,7 +210,9 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
     for (const PdfImagePage& p : pages) {
         const auto channels = static_cast<size_t>(p.channels);
         if (p.width <= 0 || p.height <= 0 || (channels != 1 && channels != 3 && channels != 4)) return {};
-        if (p.px.size() != static_cast<size_t>(p.width) * static_cast<size_t>(p.height) * channels || !valid(p.vectors, channels)) return {};
+        const size_t pixels = static_cast<size_t>(p.width) * static_cast<size_t>(p.height);
+        if ((p.px.size() != pixels * channels && !(p.px.empty() && !p.plates.empty())) || !valid(p.vectors, channels)) return {};
+        if (std::ranges::any_of(p.plates, [&](const PdfPlate& s) { return s.px.size() != pixels; })) return {};
         if (p.profile && p.profile->channels() != p.channels) return {};
         if (p.sheet) {
             const PdfSheet& s = *p.sheet;
@@ -215,15 +237,22 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         offsets.push_back(pdf.size());
         pdf += std::to_string(offsets.size()) + " 0 obj\n" + body + "\nendobj\n";
     };
-    // Objets : 1 catalogue, 2 pages, puis page, contenu et image de chaque page ; métadonnées, les trois objets de la
-    // police de sélection, les étiquettes de pages, et les profils
-    const size_t after = 3 + pages.size() * 3;
+    // Objets : 1 catalogue, 2 pages, puis page, contenu, image et tons directs de chaque page ; métadonnées, les trois
+    // objets de la police de sélection, les étiquettes de pages, les profils, et la surimpression
+    std::vector<size_t> first;
+    size_t after = 3;
+    bool plates = false;
+    for (const PdfImagePage& p : pages) {
+        first.push_back(after);
+        after += 2 + !p.px.empty() + p.plates.size();
+        plates = plates || !p.plates.empty();
+    }
     const size_t fontObject = after + (xmp.empty() ? 0 : 1);
     bool labels = false;
     std::string kids;
     for (size_t k = 0; k < pages.size(); ++k) {
         labels = labels || !pages[k].label.empty();
-        kids += (k ? " " : "") + std::to_string(3 + k * 3) + " 0 R";
+        kids += (k ? " " : "") + std::to_string(first[k]) + " 0 R";
     }
     const size_t firstProfile = fontObject + 3 + (labels ? 1 : 0);
     // L'espace de couleur d'une page : son profil, sinon celui du périphérique
@@ -239,11 +268,13 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
     object("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(pages.size()) + " >>");
     for (size_t k = 0; k < pages.size(); ++k) {
         const PdfImagePage& p = pages[k];
-        const size_t page = 3 + k * 3;
+        const size_t page = first[k];
+        std::string images = p.px.empty() ? std::string() : " /Im0 " + std::to_string(page + 2) + " 0 R";
+        for (size_t s = 0; s < p.plates.size(); ++s) images += " /Sp" + std::to_string(s) + " " + std::to_string(page + 2 + !p.px.empty() + s) + " 0 R";
         const double scale = p.sheet ? 1 : 72.0 / std::max(1.0, p.dpi);
         const double w = p.sheet ? p.sheet->width : p.width * scale, h = p.sheet ? p.sheet->height : p.height * scale;
-        object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + fixed(w, 2) + " " + fixed(h, 2) + "] /Resources << /XObject << /Im0 " +
-               std::to_string(page + 2) + " 0 R >> /Font << /FSelect " + std::to_string(fontObject) + " 0 R >>" +
+        object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + fixed(w, 2) + " " + fixed(h, 2) + "] /Resources << /XObject <<" + images + " >> /Font << /FSelect " +
+               std::to_string(fontObject) + " 0 R >>" + (p.plates.empty() ? std::string() : " /ExtGState << /GS0 " + std::to_string(firstProfile + profiles.size()) + " 0 R >>") +
                (p.profile ? " /ColorSpace << /CS0 " + space(p) + " >>" : std::string()) + " >> /Contents " + std::to_string(page + 1) +
                " 0 R >>");
         // Une page blanche explicite : tous les lecteurs montrent du papier
@@ -254,7 +285,8 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         const std::array<double, 4> at = p.sheet ? p.sheet->image : std::array<double, 4>{0, 0, w, h};
         const bool mirror = p.sheet && p.sheet->mirror;
         if (mirror) content += "q -1 0 0 1 " + fixed(w, 3) + " 0 cm\n";
-        content += "q " + fixed(at[2], 3) + " 0 0 " + fixed(at[3], 3) + " " + fixed(at[0], 3) + " " + fixed(p.sheet ? h - at[1] - at[3] : 0, 3) + " cm /Im0 Do Q\n";
+        const std::string place = fixed(at[2], 3) + " 0 0 " + fixed(at[3], 3) + " " + fixed(at[0], 3) + " " + fixed(p.sheet ? h - at[1] - at[3] : 0, 3) + " cm ";
+        if (!p.px.empty()) content += "q " + place + "/Im0 Do Q\n";
         if (!p.vectors.empty()) {
             content += "q\n" + num(scale) + " 0 0 " + num(-scale) + " 0 " + num(h) + " cm\n";
             for (const PdfVectorLayer& v : p.vectors) {
@@ -263,13 +295,23 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
             }
             content += "Q\n";
         }
+        // En surimpression, une encre ne touche pas aux autres
+        for (size_t s = 0; s < p.plates.size(); ++s) content += "q /GS0 gs " + place + "/Sp" + std::to_string(s) + " Do Q\n";
         if (mirror) content += "Q\n";
         const std::string z = deflate(reinterpret_cast<const uint8_t*>(content.data()), content.size());
         object("<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n" + z + "\nendstream");
-        const std::string image = deflate(p.px.data(), p.px.size());
-        object("<< /Type /XObject /Subtype /Image /Width " + std::to_string(p.width) + " /Height " + std::to_string(p.height) +
-               " /ColorSpace " + space(p) + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(image.size()) + " >>\nstream\n" + image +
-               "\nendstream");
+        const auto image = [&](const std::string& colors, const std::vector<uint8_t>& px) {
+            const std::string data = deflate(px.data(), px.size());
+            object("<< /Type /XObject /Subtype /Image /Width " + std::to_string(p.width) + " /Height " + std::to_string(p.height) +
+                   " /ColorSpace " + colors + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(data.size()) + " >>\nstream\n" + data +
+                   "\nendstream");
+        };
+        if (!p.px.empty()) image(space(p), p.px);
+        for (const PdfPlate& s : p.plates) {
+            std::string ink;
+            for (float v : s.cmyk) ink += (ink.empty() ? "" : " ") + fixed(std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0, 4);
+            image("[/Separation " + pdfName(s.name) + " /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [" + ink + "] /N 1 >>]", s.px);
+        }
     }
     // Sans compression : un lecteur de métadonnées trouve le paquet en parcourant le fichier
     if (!xmp.empty()) object("<< /Type /Metadata /Subtype /XML /Length " + std::to_string(xmp.size()) + " >>\nstream\n" + xmp + "\nendstream");
@@ -286,6 +328,7 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         object("<< /N " + std::to_string(p->channels()) + " /Alternate " + device(p->channels()) + " /Filter /FlateDecode /Length " + std::to_string(z.size()) +
                " >>\nstream\n" + z + "\nendstream");
     }
+    if (plates) object("<< /Type /ExtGState /OP true /op true /OPM 1 >>");
     if (!title.empty()) object("<< /Title <FEFF" + utf16Hex(utf32(title)) + "> >>");
     const size_t info = title.empty() ? 0 : offsets.size();
     const size_t xref = pdf.size();
@@ -298,6 +341,59 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
     }
     pdf += "trailer\n<< /Size " + size + " /Root 1 0 R" + (info ? " /Info " + std::to_string(info) + " 0 R" : std::string()) + " >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
     return pdf;
+}
+
+std::vector<PdfPlate> pdfPlates(const Document& doc, Rect r)
+{
+    std::vector<PdfPlate> out;
+    if (r.empty()) return out;
+    const bool inks = doc.color.format.mode == ColorMode::Multichannel;
+    std::vector<float> row(static_cast<size_t>(r.w));
+    for (const AlphaChannel& c : doc.channels) {
+        if (c.quickMask || (!c.spot && !inks)) continue;
+        PdfPlate p;
+        p.name = c.name;
+        if (c.spot) p.rgb = c.color, p.solidity = std::clamp(c.opacity, 0.f, 1.f);
+        p.cmyk = rgbToCmyk(p.rgb, doc.color.format.mode == ColorMode::Cmyk ? doc.color.cmyk.get() : workingCmyk());
+        p.px.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+        for (int y = 0; y < r.h; ++y) {
+            readMaskRow(c.plane, r.x, r.y + y, r.w, row.data());
+            uint8_t* o = &p.px[static_cast<size_t>(y) * static_cast<size_t>(r.w)];
+            for (float v : row) *o++ = static_cast<uint8_t>(std::lround(std::clamp(c.spot ? v : 1.f - v, 0.f, 1.f) * 255.f));
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+std::string xmpWithPlates(std::string xmp, const std::vector<PdfPlate>& plates)
+{
+    if (plates.empty()) return xmp;
+    std::string s = "  <rdf:Description rdf:about=\"\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\""
+                    " xmlns:pcsp=\"http://ns.getartcraft.com/photocraft/spot-plates/1.0/\">\n   <pcsp:plates>\n    <rdf:Seq>\n";
+    const auto two = [](float v) {
+        const double r = std::round(static_cast<double>(v) * 100) / 100;
+        return fixed(r == 0 ? 0 : r, 2);
+    };
+    for (size_t k = 0; k < plates.size(); ++k) {
+        const PdfPlate& p = plates[k];
+        const std::array<float, 3> lab = srgbToLab(p.rgb);
+        char hex[8];
+        const auto level = [&](size_t c) { return static_cast<unsigned>(std::lround(std::clamp(p.rgb[c], 0.f, 1.f) * 255)); };
+        std::snprintf(hex, sizeof hex, "#%02X%02X%02X", level(0), level(1), level(2));
+        const auto field = [&](const char* name, const std::string& value) { s += std::string("      <pcsp:") + name + ">" + value + "</pcsp:" + name + ">\n"; };
+        s += "     <rdf:li rdf:parseType=\"Resource\">\n";
+        field("index", std::to_string(k));
+        field("name", xmpEscaped(p.name));
+        field("labL", two(lab[0]));
+        field("labA", two(lab[1]));
+        field("labB", two(lab[2]));
+        field("srgb", hex);
+        field("solidity", std::to_string(std::lround(p.solidity * 100)));
+        s += "     </rdf:li>\n";
+    }
+    s += "    </rdf:Seq>\n   </pcsp:plates>\n  </rdf:Description>\n";
+    return xmpWithDescription(std::move(xmp), s);
 }
 
 bool pdfPlainLayer(const Layer& l)

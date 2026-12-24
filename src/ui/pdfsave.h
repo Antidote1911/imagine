@@ -1,6 +1,7 @@
 // Fichier › Enregistrer sous… et Enregistrer une copie… au format PDF : le document aplati sur du blanc, à sa taille
 // d'impression ; les calques de forme et de texte simples du haut de la pile restent des tracés, et le texte se
-// sélectionne. Un document qui a des plans de travail donne une page par plan (règles de PhotoCraft).
+// sélectionne. Un document qui a des plans de travail donne une page par plan. Les tons directs
+// s'impriment par-dessus, chacun dans son encre, et un document Multicouche n'est que ses encres (règles de PhotoCraft).
 #pragma once
 
 #include "core/pdfwriter.h"
@@ -26,5 +27,6 @@ void addPdfPath(std::vector<img::PdfPath>& out, const class QPainterPath& path, 
 img::PdfImagePage pdfPageOf(img::PaperImage image, double dpi, bool embed = true);
 // embed faux : sans le profil ICC du document
 PdfSaveResult documentToPdf(const img::Document& doc, bool embed = true);
-// Le rectangle r de l'image aplatie, seul : une page de pixels, dans le mode du document et sans métadonnées
+// Le rectangle r de l'image aplatie, seul : une page de pixels, dans le mode du document, et ses tons directs ; sans autres
+// métadonnées que la description de ces encres
 QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed = true);

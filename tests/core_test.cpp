@@ -38336,6 +38336,77 @@ void testPdf()
         CHECK(documentPdf({ink}, "").empty());
     }
 
+    // Tons directs : une image /Separation en surimpression par encre, après les tracés (PhotoCraft, crates/io/src/pdf.rs)
+    {
+        PdfImagePage p = page(2, 1, {0, 0, 255});
+        square.fill = PdfColor{1, 0, 0};
+        p.vectors.push_back({{square}, {}});
+        const std::string bare = documentPdf({p, p}, "<xmp/>");
+        p.plates = {{"Black (Ink) #/ü", {0.1f, 0.25f, 1, 0}, {}, 1, {255, 0}}, {"", {0, 2, std::numeric_limits<float>::quiet_NaN(), 0}, {}, 0, {0, 128}}};
+        const std::string s = documentPdf({p, page(1, 1, {9, 9, 9}), p}, "<xmp/>", "T");
+        CHECK(s.find("[/Separation /Black#20#28Ink#29#20#23#2F#C3#BC /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0.1000 0.2500 1.0000 0.0000] /N 1 >>]") != std::string::npos);
+        CHECK(s.find("[/Separation /Spot /DeviceCMYK") != std::string::npos && s.find("/C1 [0.0000 1.0000 0.0000 0.0000]") != std::string::npos);
+        CHECK(s.find("<< /Type /ExtGState /OP true /op true /OPM 1 >>") != std::string::npos);
+        // Chaque objet de la table commence où elle le dit, et chaque numéro cité existe
+        const size_t table = std::stoul(s.substr(s.rfind("startxref\n") + 10));
+        size_t objects = 0;
+        CHECK(std::sscanf(s.c_str() + table, "xref\n0 %zu", &objects) == 1);
+        for (size_t k = 1; k < objects; ++k) {
+            const size_t row = s.find('\n', table + 5) + 1 + k * 20, at = std::stoul(s.substr(row, 10));
+            const std::string head = std::to_string(k) + " 0 obj\n";
+            CHECK(s.compare(at, head.size(), head) == 0);
+        }
+        for (const char* key : {"/Sp0 ", "/Sp1 ", "/Im0 ", "/GS0 "}) {
+            int cited = 0;
+            for (size_t at = s.find(key); at != std::string::npos; at = s.find(key, at + 1)) {
+                const std::string object = "\n" + s.substr(at + 5, s.find(' ', at + 5) - at - 5) + " 0 obj\n";
+                const size_t body = s.find(object);
+                CHECK(body != std::string::npos && s.compare(body + object.size(), 25, key == std::string("/GS0 ") ? "<< /Type /ExtGState /OP t" : "<< /Type /XObject /Subtyp") == 0);
+                ++cited;
+            }
+            CHECK(cited == (key == std::string("/Im0 ") ? 3 : 2));
+        }
+        // Sans encre, pas un octet de plus
+        CHECK(bare.find("Separation") == std::string::npos && bare.find("ExtGState") == std::string::npos);
+        CHECK(bare.find("/Resources << /XObject << /Im0 5 0 R >> /Font << /FSelect 10 0 R >> >> /Contents 4 0 R >>") != std::string::npos);
+        // Les encres seules, sans image ; une encre qui n'a pas la taille de la page est refusée
+        PdfImagePage only = p;
+        only.px.clear();
+        only.vectors.clear();
+        const std::string alone = documentPdf({only}, "");
+        CHECK(alone.find("/Im0") == std::string::npos && alone.find("/Resources << /XObject << /Sp0 5 0 R /Sp1 6 0 R >>") != std::string::npos);
+        only.plates.clear();
+        CHECK(documentPdf({only}, "").empty());
+        p.plates[1].px.pop_back();
+        CHECK(documentPdf({p}, "").empty());
+    }
+
+    // Les encres d'un document : tons directs seuls, ou toutes les couches en Multicouche, une couche alpha y imprimant ses zones noires
+    {
+        Document d(4, 2);
+        d.addLayer("Fond");
+        AlphaChannel spot, alpha, quick;
+        spot.name = "Or & argent";
+        spot.spot = true;
+        spot.color = {1, 0, 0};
+        spot.opacity = 0.456f;
+        spot.plane = channelFromSelection(Mask::rect(4, 2, {0, 0, 2, 2}));
+        alpha.name = "Alpha";
+        alpha.plane = spot.plane;
+        quick.quickMask = true;
+        d.channels = {alpha, spot, quick};
+        const auto two = pdfPlates(d, {1, 0, 4, 1}); // dépasse du document d'un pixel : du papier
+        CHECK(two.size() == 1 && two[0].name == "Or & argent" && two[0].px == (std::vector<uint8_t>{255, 0, 0, 0}));
+        CHECK(!two.empty() && two[0].cmyk[0] < 0.2f && two[0].cmyk[1] > 0.6f && two[0].cmyk[2] > 0.6f);
+        const std::string x = xmpWithPlates({}, two);
+        CHECK(x.find("<pcsp:name>Or &amp; argent</pcsp:name>") != std::string::npos && x.find("<pcsp:srgb>#FF0000</pcsp:srgb>") != std::string::npos);
+        CHECK(x.find("<pcsp:solidity>46</pcsp:solidity>") != std::string::npos && x.find("<pcsp:labL>5") != std::string::npos && x.find("</pcsp:plates>") < x.find("</rdf:RDF>"));
+        CHECK(xmpWithPlates("<xmp/>", {}) == "<xmp/>");
+        d.color.format.mode = ColorMode::Multichannel;
+        const auto all = pdfPlates(d, {0, 0, 4, 1});
+        CHECK(all.size() == 2 && all[0].px == (std::vector<uint8_t>{0, 0, 255, 255}) && all[1].px == (std::vector<uint8_t>{255, 255, 0, 0}));
+    }
+
     // Une feuille imprimée : la page a sa taille, l'image sa place, et le titre est gardé
     {
         PdfImagePage p = page(10, 10, {0, 0, 255});
