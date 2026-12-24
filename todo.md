@@ -38,6 +38,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
+### Version 0.43.0
+
+- [x] Récupération, grands fichiers et disque de travail. Vérifications en séries 227 à 236 et 241 à 243.
+- [x] Impression, PDF, recherche et texte déformé. Vérifications en séries 244 à 246.
+- [x] Nouveautés de PhotoCraft jusqu'à `8514f6e448`. Vérifications en séries 237 à 239 et 247.
+- [x] Filtres dynamiques et Galerie d'effets de flou. Vérifications en série 248.
+- Contrôle avant publication : 1349 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut, 17 minutes ; 32 sous ThreadSanitizer, aucun conflit.
+
 ### Version 0.42.0
 
 - [x] Aperçus en direct des filtres et des calques de filtre. Vérifications en séries 221, 224 et 226.
