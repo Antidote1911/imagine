@@ -1169,7 +1169,7 @@ void Session::syncLayerPath()
 {
     // Un calque de forme actif montre sa forme aux outils, sans la choisir dans le panneau Tracés (PhotoCraft)
     const img::Layer* l = doc_.activeLayer();
-    // Un tracé enregistré choisi le reste
+    // Un tracé enregistré ou de travail choisi le reste
     const int before = doc_.activePath;
     if (l && l->shape) showShapePath();
     else if (doc_.activePath == kLayerPath) doc_.activePath = -1;
@@ -3766,7 +3766,7 @@ void Session::aimLayerPath()
 
 void Session::showShapePath()
 {
-    if (doc_.activePath < 0 || doc_.paths[static_cast<size_t>(doc_.activePath)].work) aimLayerPath();
+    if (doc_.activePath < 0) aimLayerPath();
 }
 
 void Session::setActivePath(int index)

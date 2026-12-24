@@ -709,7 +709,7 @@ public:
     void syncLayerPath();          // tracé des outils d'après le calque actif (sa forme si c'est un calque de forme)
     // La forme du calque actif, pour les outils, sans la choisir dans le panneau Tracés si elle ne l'est pas déjà
     void aimLayerPath();
-    // La même chose, sauf qu'un tracé enregistré choisi le reste : les outils le visent d'abord (PhotoCraft target_path)
+    // La même chose, sauf qu'un tracé enregistré ou de travail choisi le reste : les outils le visent d'abord (PhotoCraft target_path)
     void showShapePath();
     // Outils de forme. Mode Forme : un nouveau calque de forme « baseName n » rempli de color, ou la forme ajoutée
     // au calque de forme actif avec son opération ; mode Pixels : la forme remplie sur le calque actif.

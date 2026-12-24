@@ -9116,7 +9116,7 @@ img::Path* CanvasWidget::currentPath() const
 }
 
 // Le tracé que l'appui modifie : le tracé choisi, ou le tracé de travail montré sans l'être, et qui ne le devient pas (de même la
-// forme du calque actif derrière un tracé enregistré choisi, sauf pour la Sélection de tracé). La
+// forme du calque actif derrière un tracé du document choisi, sauf pour la Sélection de tracé). La
 // Sélection de tracé ne le vise que si rien d'autre ne l'est ; la Sélection directe et les outils de point, dès que leur appui
 // manque le tracé choisi ; la Plume, pour en changer les points (PhotoCraft target_path, direct_select::candidates). Un bout
 // repris par la Plume ne le choisit qu'à la fin du dessin. Un appui dans le vide garde le tracé modifié.
@@ -9142,7 +9142,7 @@ void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModi
     if (aimed)
         if (const int part = pathHit(pos, true).part; part == 1 || part == 2) return; // une tangente de ses points choisis
     if (own && (aimed ? pathHit(*own, pos, false) : pathHit(pos, true)).part >= 0) return back();
-    // Un tracé enregistré choisi : la forme du calque actif vient après lui, avant le tracé de travail
+    // Un tracé du document choisi : la forme du calque actif vient après lui, avant le tracé de travail
     const img::Layer* l = session_->doc().activeLayer();
     for (const int index : {active >= 0 && l && l->shape ? Session::kLayerPath : -1, work}) {
         p = session_->pathAt(index);
@@ -9742,8 +9742,13 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             (!pathLent_ || componentAt(session_->doc().layer(hit).vmask->path, true, pos).part >= 0)) {
             pathSel_.clear();
             if (hit != session_->doc().activeOrNone()) session_->setActiveLayer(hit);
-            session_->setActivePath(-1);
-            session_->aimLayerPath();
+            // Un tracé enregistré choisi laisse la place à la forme ; celui de travail le reste, sauf pour l'outil prêté
+            // (PhotoCraft untarget_saved_path_off, target_pressed_shape)
+            const int chosen = session_->activePath();
+            if (pathLent_ || chosen < 0 || !session_->paths()[static_cast<size_t>(chosen)].work) {
+                session_->setActivePath(-1);
+                session_->aimLayerPath();
+            }
             p = currentPath();
             if (p) pathStart_ = *p;
         }
