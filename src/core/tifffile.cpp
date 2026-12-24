@@ -884,7 +884,7 @@ uint64_t appendTiffImage(SinkWriter& out, bool big, const FlatBands& source, dou
         // Plusieurs bandes à la fois : chacune se compresse seule, sur son cœur. Sans compression, des morceaux de la seule bande
         const bool plain = compression == TiffCompression::None;
         const size_t piece = plain ? std::min<size_t>(16, h) : perStrip;
-        const size_t group = std::max<size_t>(1, kFlatBand / piece) * piece;
+        const size_t group = std::max<size_t>(1, static_cast<size_t>(bandRows(source.head)) / piece) * piece;
         if (plain) {
             offsets.push_back(static_cast<uint32_t>(out.pos()));
             sizes.push_back(static_cast<uint32_t>(row * h));
@@ -1048,8 +1048,9 @@ std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compressio
 static FlatImage halfSize(const FlatBands& image)
 {
     FlatImage out, band;
-    for (int y = 0; y < image.head.height; y += kFlatBand) {
-        if (!image.rows(y, std::min(kFlatBand, image.head.height - y), band)) return {};
+    const int step = bandRows(image.head);
+    for (int y = 0; y < image.head.height; y += step) {
+        if (!image.rows(y, std::min(step, image.head.height - y), band)) return {};
         band.alpha = image.head.alpha;
         const FlatImage half = halfSize(band);
         if (half.px.empty()) return {};

@@ -171,11 +171,12 @@ QImage imageOf(const img::FlatBands& bands)
     const bool deep = f.format.sample == img::SampleType::U16;
     const int w = f.width, h = f.height;
     img::FlatImage band;
+    const int step = img::bandRows(f);
     int from = 0;
     bool ok = true;
     // La rangée y, demandées de haut en bas
     const auto row = [&](int y) -> const uint8_t* {
-        if (y % img::kFlatBand == 0) ok = ok && bands.rows(from = y, std::min(img::kFlatBand, h - y), band);
+        if (y % step == 0) ok = ok && bands.rows(from = y, std::min(step, h - y), band);
         return ok ? band.at(static_cast<size_t>(y - from) * static_cast<size_t>(w)) : nullptr;
     };
     QImage out;

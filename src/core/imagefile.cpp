@@ -93,14 +93,21 @@ void FlatImage::setRows(int y, const FlatImage& band)
     for (size_t k = 0; k < extras.size(); ++k) std::copy(band.extras[k].a.begin(), band.extras[k].a.end(), extras[k].a.begin() + static_cast<std::ptrdiff_t>(from));
 }
 
+int bandRows(const FlatImage& head)
+{
+    const int64_t row = std::max<int64_t>(1, static_cast<int64_t>(head.width) * head.format.pixelBytes());
+    return static_cast<int>(std::clamp<int64_t>((int64_t{64} << 20) / row / kFlatBand, 1, 16)) * kFlatBand;
+}
+
 FlatImage FlatBands::whole() const
 {
     FlatImage out = head;
     if (!out.allocate(head.width, head.height, head.format)) return head;
     for (FlatImage::Extra& e : out.extras) e.a.resize(out.pixels());
     FlatImage band;
-    for (int y = 0; y < head.height; y += kFlatBand) {
-        const int n = std::min(kFlatBand, head.height - y);
+    const int step = bandRows(head);
+    for (int y = 0; y < head.height; y += step) {
+        const int n = std::min(step, head.height - y);
         if (!rows(y, n, band)) return head;
         out.setRows(y, band);
     }
@@ -172,8 +179,9 @@ bool encodeGrayAlphaPng(const FlatBands& image, const FileSink& sink)
     // Les rangées filtrées restent entières : les octets de zlib dépendent du découpage de l'entrée
     std::vector<uint8_t> raw((row + 1) * static_cast<size_t>(h.height));
     FlatImage band;
-    for (int y0 = 0; y0 < h.height; y0 += kFlatBand) {
-        const int n = std::min(kFlatBand, h.height - y0);
+    const int step = bandRows(h);
+    for (int y0 = 0; y0 < h.height; y0 += step) {
+        const int n = std::min(step, h.height - y0);
         if (!image.rows(y0, n, band)) return false;
         parallelFor(static_cast<size_t>(n), [&](size_t y) {
             std::vector<uint8_t> line(row);
@@ -422,7 +430,7 @@ FlatImage describe(const Document& doc)
 void documentRows(const Document& doc, int y0, FlatImage& out)
 {
     const auto n = static_cast<size_t>(out.format.channels());
-    constexpr int kBand = 64;
+    constexpr int kBand = 32;
     parallelFor(static_cast<size_t>((out.height + kBand - 1) / kBand), [&](size_t k) {
         const int top = static_cast<int>(k) * kBand;
         const Rect r{0, y0 + top, out.width, std::min(kBand, out.height - top)};

@@ -86,6 +86,7 @@ struct Encoder {
     bool run(const img::FlatBands& image, const img::FileSink& to, const WriteOptions& options)
     {
         const img::FlatImage& f = image.head;
+        const int step = img::bandRows(f);
         sink = &to;
         output.resize(size_t{1} << 18);
         row.resize(size_t(f.width) * f.format.colors());
@@ -129,8 +130,8 @@ struct Encoder {
         if (!comment.isEmpty())
             jpeg_write_marker(&jpeg, JPEG_COM, reinterpret_cast<const JOCTET*>(comment.constData()), unsigned(std::min<qsizetype>(65533, comment.size())));
         while (jpeg.next_scanline < jpeg.image_height) {
-            const int y = int(jpeg.next_scanline), at = y % img::kFlatBand;
-            if (!at && !image.rows(y, std::min(img::kFlatBand, f.height - y), band)) return false;
+            const int y = int(jpeg.next_scanline), at = y % step;
+            if (!at && !image.rows(y, std::min(step, f.height - y), band)) return false;
             const auto* src = band.at(size_t(at) * f.width);
             auto* dst = row.data();
             for (int x = 0; x < f.width; ++x, src += n + 1, dst += n) {

@@ -50,7 +50,9 @@ struct FlatBands {
     FlatImage whole() const; // sans pixels en cas d'échec
 };
 FlatBands bandsOf(const FlatImage& image); // l'image doit vivre autant
-constexpr int kFlatBand = 256; // rangées demandées d'habitude
+constexpr int kFlatBand = 256;
+// Rangées à demander à la fois : un multiple de kFlatBand, plus grand pour une image étroite, afin d'occuper tous les cœurs
+int bandRows(const FlatImage& head);
 
 // ---------------------------------------------------------------- fichiers
 enum class TiffCompression : uint8_t { None, Lzw, Deflate, PackBits, Jpeg };
