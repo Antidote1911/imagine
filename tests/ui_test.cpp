@@ -57723,6 +57723,66 @@ private slots:
             for (int x = 0; x < 24; ++x) QCOMPARE(uchar(named[1][y * 24 + x]), uchar(x >= 2 && y >= 2 && x < 22 && y < 22 ? 255 : 0));
     }
 
+    // Options de nom : le style de la police, comme sa famille (PhotoCraft)
+    void artboardNameStyle()
+    {
+        QSettings().remove(QStringLiteral("export/artboards"));
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(300, 300, true);
+        QVERIFY(canvas);
+        const auto run = [&](const char* id, std::function<void(QDialog*)> set) {
+            QTimer::singleShot(0, &w, [set] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    set(dlg);
+                    dlg->accept();
+                }
+            });
+            w.command(QLatin1String(id))->trigger();
+        };
+        run("layer.new.artboard", [](QDialog*) {});
+        const QString family = QFontDatabase::systemFont(QFontDatabase::GeneralFont).family();
+        QTemporaryDir dir;
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, &w, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+        });
+        closer.start(20);
+        std::vector<QImage> images;
+        for (const int style : {0, 1, 2, 3, 4}) {
+            run("file.export.artboardsToFiles", [&](QDialog* dlg) {
+                dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
+                dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("s%1").arg(style));
+                auto* type = dlg->findChild<QComboBox*>(QStringLiteral("artboardsType"));
+                type->setCurrentIndex(type->findData(QStringLiteral("png")));
+                dlg->findChild<QCheckBox*>(QStringLiteral("artboardsName"))->setChecked(true);
+                for (const bool again : {false, true}) { // la boîte rouverte montre le style choisi
+                    QTimer::singleShot(0, dlg, [&, again] {
+                        auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                        QVERIFY(box && box->objectName() == QLatin1String("artboardNameOptionsDialog"));
+                        auto* styles = box->findChild<QComboBox*>(QStringLiteral("artboardNameStyle"));
+                        QCOMPARE(styles->count(), 5);
+                        QCOMPARE(styles->currentIndex(), again ? style : 0);
+                        styles->setCurrentIndex(style);
+                        box->findChild<QFontComboBox*>(QStringLiteral("artboardNameFont"))->setCurrentFont(QFont(family));
+                        box->accept();
+                    });
+                    dlg->findChild<QPushButton*>(QStringLiteral("artboardsNameOptions"))->click();
+                }
+            });
+            images.emplace_back(dir.filePath(QStringLiteral("s%1Plan-de-travail-1.png").arg(style)));
+            QCOMPARE(images.back().size(), QSize(360, 360));
+        }
+        closer.stop();
+        for (size_t a = 0; a < 3; ++a) // Normal, Italique et Gras se distinguent
+            for (size_t b = a + 1; b < 3; ++b) QVERIFY2(images[a] != images[b], qPrintable(QStringLiteral("%1 %2 %3").arg(a).arg(b).arg(family)));
+        QVERIFY(images[3] != images[1] && images[3] != images[2]);
+        ArtboardExportOptions plain; // sans choix : le style Normal d'avant
+        plain.name.enabled = true;
+        QCOMPARE(plain.name.weight, int(QFont::Normal));
+        QVERIFY(!plain.name.italic);
+    }
+
     // Enregistrer en PDF garde le mode du document (RVB, gris, CMJN) et son profil ICC, pour l'image et pour les tracés
     void pdfKeepsColorMode()
     {

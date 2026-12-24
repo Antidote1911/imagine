@@ -88,7 +88,7 @@ QImage withNameBorder(const QImage& board, const QString& name, const ArtboardNa
     p.fillRect(b, b, board.width(), board.height(), Qt::transparent);
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
     p.drawImage(b, b, board);
-    QFont font(o.family);
+    QFont font(o.family, -1, o.weight, o.italic);
     font.setPixelSize(std::max(1, static_cast<int>(std::lround(o.size * dpi / 72.0))));
     QPainterPath text;
     text.addText(0, 0, font, name);
@@ -356,13 +356,31 @@ struct CommonFields {
 
     void editNameOptions(QWidget* parent)
     {
-        // La boîte « Options de nom » : Police, Taille, Couleur du texte, Extension de la zone de travail
+        // La boîte « Options de nom » : Police, Style, Taille, Couleur du texte, Extension de la zone de travail
         QDialog box(parent);
         box.setObjectName(QStringLiteral("artboardNameOptionsDialog"));
         box.setWindowTitle(ArtboardExport::tr("Options de nom"));
         auto* form = new QFormLayout(&box);
         auto* family = new QFontComboBox;
+        family->setObjectName(QStringLiteral("artboardNameFont"));
         family->setCurrentFont(QFont(nameOptions.family));
+        // Les cinq styles de PhotoCraft ; celui que la famille n'a pas prend le plus proche
+        auto* style = new QComboBox;
+        style->setObjectName(QStringLiteral("artboardNameStyle"));
+        style->setToolTip(ArtboardExport::tr("Choisir le style de la police"));
+        const struct {
+            QString text;
+            int weight;
+            bool italic;
+        } styles[] = {{ArtboardExport::tr("Normal"), QFont::Normal, false},
+                      {ArtboardExport::tr("Italique"), QFont::Normal, true},
+                      {ArtboardExport::tr("Gras"), QFont::Bold, false},
+                      {ArtboardExport::tr("Gras italique"), QFont::Bold, true},
+                      {ArtboardExport::tr("Noir"), QFont::Black, false}};
+        for (const auto& one : styles) {
+            style->addItem(one.text);
+            if (one.weight == nameOptions.weight && one.italic == nameOptions.italic) style->setCurrentIndex(style->count() - 1);
+        }
         auto* size = new QDoubleSpinBox;
         size->setRange(0.1, 1296);
         size->setDecimals(1);
@@ -382,6 +400,7 @@ struct CommonFields {
         };
         ArtboardNameOptions edited = nameOptions;
         form->addRow(ArtboardExport::tr("Police :"), family);
+        form->addRow(ArtboardExport::tr("Style :"), style);
         form->addRow(ArtboardExport::tr("Taille :"), size);
         form->addRow(ArtboardExport::tr("Couleur du texte :"), colorChoice(edited.text, ArtboardExport::tr("Sélecteur de couleurs (couleur du texte)")));
         form->addRow(ArtboardExport::tr("Extension de la zone de travail :"),
@@ -392,6 +411,8 @@ struct CommonFields {
         QObject::connect(buttons, &QDialogButtonBox::rejected, &box, &QDialog::reject);
         if (box.exec() != QDialog::Accepted) return;
         edited.family = family->currentFont().family();
+        edited.weight = styles[style->currentIndex()].weight;
+        edited.italic = styles[style->currentIndex()].italic;
         edited.size = size->value();
         nameOptions = edited;
     }

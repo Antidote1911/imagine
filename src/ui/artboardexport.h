@@ -19,6 +19,8 @@ class Session;
 struct ArtboardNameOptions {
     bool enabled = false;
     QString family = QStringLiteral("Arial");
+    int weight = QFont::Normal; // le style de la police : Normal, Italique, Gras, Gras italique ou Noir (PhotoCraft)
+    bool italic = false;
     double size = 12; // en points
     QColor text = Qt::black;
     QColor extension = Qt::white; // « Extension de la zone de travail »

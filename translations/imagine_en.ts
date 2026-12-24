@@ -1594,6 +1594,30 @@
             <numerusform>Layer Comps to Files was successful (%n files).</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Style :</source>
+        <translation>Style:</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Regular</translation>
+    </message>
+    <message>
+        <source>Italique</source>
+        <translation>Italic</translation>
+    </message>
+    <message>
+        <source>Gras</source>
+        <translation>Bold</translation>
+    </message>
+    <message>
+        <source>Gras italique</source>
+        <translation>Bold Italic</translation>
+    </message>
+    <message>
+        <source>Choisir le style de la police</source>
+        <translation>Select the font style</translation>
+    </message>
 </context>
 <context>
     <name>BatchDialog</name>
