@@ -12,6 +12,9 @@
 #include <QImage>
 #include <QPageLayout>
 
+namespace img {
+class Document;
+}
 class QCheckBox;
 class QComboBox;
 class QFormLayout;
@@ -54,6 +57,8 @@ extern const char* const kPdfPrinter;
 
 // Imprime le document ; pdfPath : le fichier écrit quand l'imprimante est kPdfPrinter (demandé s'il est vide)
 bool printDocument(QWidget* parent, Session* session, const PrintOptions& o, QString pdfPath = QString(), QString* error = nullptr);
+// Ce que deviennent les tons directs, ou les encres d'un document Multicouche, à l'impression ; vide sans eux
+QString printInkNote(const img::Document& doc, const PrintOptions& o);
 // La même impression sur un périphérique de Qt : ce que reçoit une imprimante du système
 bool printOnDevice(QPrinter& printer, Session* session, const PrintOptions& o, QString* error = nullptr);
 // Dessine la feuille (en points, origine en haut à gauche) : l'image, les repères et l'étiquette
@@ -85,7 +90,7 @@ private:
     QRadioButton *portrait_ = nullptr, *landscape_ = nullptr;
     QCheckBox *center_ = nullptr, *fit_ = nullptr, *selection_ = nullptr;
     QDoubleSpinBox *top_ = nullptr, *left_ = nullptr, *scale_ = nullptr, *height_ = nullptr, *width_ = nullptr;
-    QLabel *resolution_ = nullptr, *preview_ = nullptr, *warning_ = nullptr;
+    QLabel *resolution_ = nullptr, *preview_ = nullptr, *warning_ = nullptr, *inkNote_ = nullptr;
     QCheckBox *cornerCrop_ = nullptr, *centerCrop_ = nullptr, *registration_ = nullptr, *labels_ = nullptr, *description_ = nullptr;
     QCheckBox *emulsion_ = nullptr, *negative_ = nullptr;
     double bleed_ = 0;  // Fond perdu, en points
@@ -99,3 +104,4 @@ bool runPrint(QWidget* parent, Session* session);
 // décide de rien)
 QString oneCopyPrinter(const QString& kept, const QStringList& available, const QString& defaultPrinter);
 bool printOneCopy(QWidget* parent, Session* session);
+QString lastPrintInkNote(const Session* session); // printInkNote pour Imprimer une copie, qui n'a pas de boîte

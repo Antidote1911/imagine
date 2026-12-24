@@ -201,6 +201,7 @@
 #include <QStandardItemModel>
 #include <QSvgRenderer>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QMessageBox>
 #include <QDoubleSpinBox>
 #include <QButtonGroup>
@@ -55690,6 +55691,79 @@ private slots:
             w.grab().save(dirPath + QStringLiteral("/filtres-dynamiques.png"));
     }
 
+    // Impression : les tons directs dans un fichier PDF, et ce que la boîte dit de l'imprimante
+    void printSpotPlates()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(20, 10, true));
+        Session* s = w.currentSession();
+        img::Document doc(20, 10);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect({0, 0, 20, 10}, {30, 160, 70, 255});
+        s->replaceColors(doc, QStringLiteral("Test"));
+        PrintOptions o;
+        o.printer = QString::fromLatin1(kPdfPrinter);
+        const auto print = [&](const PrintOptions& options) {
+            const QString path = dir.filePath(QStringLiteral("page.pdf"));
+            QFile::remove(path);
+            QString error;
+            if (!printDocument(&w, s, options, path, &error)) qWarning("%s", qPrintable(error));
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray plain = print(o);
+        QVERIFY(plain.startsWith("%PDF") && !plain.contains("Separation"));
+        QVERIFY(printInkNote(s->doc(), o).isEmpty());
+        const auto channel = [](const char* name, bool spot, img::Rect r) {
+            img::AlphaChannel c;
+            c.name = name;
+            c.spot = spot;
+            c.color = {0.8f, 0.6f, 0.1f};
+            c.plane = img::channelFromSelection(img::Mask::rect(20, 10, r));
+            return c;
+        };
+        const auto stable = [](QByteArray pdf) { // sans les dates ni l'identifiant
+            static const QRegularExpression dates(QStringLiteral("D:[0-9+'Z-]+|<[0-9A-Fa-f]{32}>"));
+            return QString::fromLatin1(pdf).replace(dates, QString());
+        };
+        s->doc().channels = {channel("Alpha 1", false, {0, 0, 5, 5})};
+        QCOMPARE(stable(print(o)), stable(plain)); // une couche alpha n'est pas une encre
+        s->doc().channels = {channel("Or", true, {0, 0, 10, 10}), channel("Vernis", true, {5, 0, 10, 10})};
+        const QByteArray spots = print(o);
+        QCOMPARE(int(spots.count("/Separation /")), 2);
+        QVERIFY(spots.contains("/Separation /Or ") && spots.contains("/Separation /Vernis ") && spots.contains("<pcsp:name>Vernis</pcsp:name>"));
+        QCOMPARE(int(spots.count("/Type /Page ") + spots.count("/Type /Page/") + spots.count("/Type /Page\n")), int(plain.count("/Type /Page ") + plain.count("/Type /Page/") + plain.count("/Type /Page\n")));
+        QVERIFY(printInkNote(s->doc(), o).contains(QStringLiteral("Or, Vernis")));
+        PrintOptions paper = o;
+        paper.printer = QStringLiteral("Une imprimante");
+        QVERIFY(printInkNote(s->doc(), paper).contains(QStringLiteral("ne sont pas envoyés à l'imprimante (Or, Vernis)")));
+        // Séparations d'un document CMJN : quatre encres, puis une page par ton direct
+        img::Document cmyk = s->doc();
+        QVERIFY(img::convertMode(cmyk, img::ColorMode::Cmyk, false, "Fond"));
+        s->replaceColors(cmyk, QStringLiteral("CMJN"));
+        PrintOptions plates = o;
+        plates.colors = PrintColors::Separations;
+        const QByteArray separated = print(plates);
+        QVERIFY(separated.contains("/Count 6") && !separated.contains("/Separation /"));
+        QVERIFY(printInkNote(s->doc(), plates).contains(QStringLiteral("sa page")));
+        // Multicouche : les encres seules
+        img::Document multi = s->doc();
+        img::convertToMultichannel(multi, {"Cyan", "Magenta", "Jaune", "Noir", "Alpha"}, "Fond");
+        const int inks = int(multi.channels.size());
+        s->replaceColors(multi, QStringLiteral("Multicouche"));
+        const QByteArray only = print(o);
+        QCOMPARE(int(only.count("/Separation /")), inks);
+        QVERIFY(!only.contains("/ColorSpace /DeviceRGB"));
+        QVERIFY(printInkNote(s->doc(), paper).contains(QStringLiteral("les couleurs de l'écran")));
+        // La boîte le montre
+        s->doc().channels.front().name = "Encre dorée";
+        PrintDialog box(&w, s);
+        auto* note = box.findChild<QLabel*>(QStringLiteral("printInkNote"));
+        QVERIFY(note && note->text().contains(QStringLiteral("Encre dorée")) && !note->isHidden());
+    }
+
     // Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre sur un objet dynamique : des filtres dynamiques, relus,
     // modifiés dans leur boîte, recalculés quand le contenu change ou que l'objet se déplace
     void smartWorkspaceFilters()
@@ -72987,6 +73061,8 @@ private slots:
         }
         // Un outil prédéfini : l'outil et ses réglages
         {
+            QString presetError;
+            QVERIFY(ToolPresetLibrary::instance().resetSet(ToolPresetLibrary::Mode::Replace, presetError)); // vidés par un autre essai
             const auto& presets = ToolPresetLibrary::instance().presets();
             QVERIFY(!presets.empty());
             const ToolPreset tool = presets.front();

@@ -25848,6 +25848,18 @@ Do you want to continue?</translation>
         <source>Rugosité :</source>
         <translation>Roughness:</translation>
     </message>
+    <message>
+        <source>Chaque ton direct a sa page, après les encres du document : %1.</source>
+        <translation>Each spot color has its own page, after the document&apos;s inks: %1.</translation>
+    </message>
+    <message>
+        <source>L&apos;imprimante reçoit les couleurs de l&apos;écran, pas les encres (%1). Un fichier PDF les garde.</source>
+        <translation>The printer receives the screen colors, not the inks (%1). A PDF file keeps them.</translation>
+    </message>
+    <message>
+        <source>Les tons directs ne sont pas envoyés à l&apos;imprimante (%1). Un fichier PDF les garde.</source>
+        <translation>Spot colors are not sent to the printer (%1). A PDF file keeps them.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

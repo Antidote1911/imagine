@@ -372,8 +372,8 @@ void addText(img::PdfVectorLayer& out, const QString& text, QPointF at, double w
     if (used.size() > img::PdfSelectionFont::kMaxChars) out.selection.clear();
 }
 
-// La feuille d'un fichier PDF : la même que paintPrintPage, avec l'image dans ses couches et son profil
-img::PdfImagePage pdfSheet(img::PaperImage image, const QSizeF& paper, const img::PrintLayout& layout, const PrintOptions& o, bool converted, const QString& label,
+// La feuille d'un fichier PDF : la même que paintPrintPage, avec l'image dans ses couches et son profil, et les tons directs
+img::PdfImagePage pdfSheet(img::PaperImage image, std::vector<img::PdfPlate> plates, const QSizeF& paper, const img::PrintLayout& layout, const PrintOptions& o, bool converted, const QString& label,
                            const QString& description)
 {
     const img::PrintRect& r = layout.image;
@@ -386,6 +386,9 @@ img::PdfImagePage pdfSheet(img::PaperImage image, const QSizeF& paper, const img
     const img::PdfColor black = image.channels == 4 ? img::PdfColor{0, 0, 0, 1} : img::PdfColor(static_cast<size_t>(image.channels), 0.0);
     if (o.negative)
         for (uint8_t& v : image.px) v = static_cast<uint8_t>(255 - v);
+    if (o.negative)
+        for (img::PdfPlate& plate : plates)
+            for (uint8_t& v : plate.px) v = static_cast<uint8_t>(255 - v);
     img::PdfVectorLayer v;
     if (o.settings.border > 0) {
         QPainterPath frame;
@@ -412,6 +415,7 @@ img::PdfImagePage pdfSheet(img::PaperImage image, const QSizeF& paper, const img
     if (o.description && !description.isEmpty()) addText(v, description, {r.x, r.y + r.h + pad + 8}, std::max(r.w, 200.0), black);
     img::PdfImagePage page = pdfPageOf(std::move(image), 72);
     page.sheet = sheet;
+    page.plates = std::move(plates);
     if (!v.paths.empty()) page.vectors.push_back(std::move(v));
     return page;
 }
@@ -429,15 +433,33 @@ bool printToPdf(Session* session, const PrintOptions& o, const QString& path, QS
     img::PaperImage image = printedImage(doc, area, o, error);
     if (image.empty()) return false;
     const PrintColors colors = o.colorsFor(doc.color.format.mode);
+    // Les encres du document, comme Enregistrer sous en PDF (PhotoCraft ne les imprime pas)
+    std::vector<img::PdfPlate> spots = img::pdfPlates(doc, area);
+    std::string xmp;
     std::vector<img::PdfImagePage> pages;
     if (colors == PrintColors::Separations) {
         const QString inks[] = {QObject::tr("Cyan"), QObject::tr("Magenta"), QObject::tr("Jaune"), QObject::tr("Noir")};
         for (size_t k = 0; k < 4; ++k) {
-            pages.push_back(pdfSheet(plateOf(image, k), paper, *layout, plateOptions(o), false, labelOf(session), descriptionOf(session)));
+            pages.push_back(pdfSheet(plateOf(image, k), {}, paper, *layout, plateOptions(o), false, labelOf(session), descriptionOf(session)));
             pages.back().label = inks[k].toStdString();
         }
-    } else pages.push_back(pdfSheet(std::move(image), paper, *layout, o, colors == PrintColors::Application, labelOf(session), descriptionOf(session)));
-    const QByteArray bytes = QByteArray::fromStdString(img::documentPdf(pages, {}, session->title().toStdString()));
+        for (const img::PdfPlate& spot : spots) { // chaque ton direct a sa plaque, à la suite
+            img::PaperImage plate;
+            plate.width = area.w;
+            plate.height = area.h;
+            plate.channels = 1;
+            plate.px = spot.px;
+            for (uint8_t& v : plate.px) v = static_cast<uint8_t>(255 - v);
+            pages.push_back(pdfSheet(std::move(plate), {}, paper, *layout, plateOptions(o), false, labelOf(session), descriptionOf(session)));
+            pages.back().label = spot.name;
+        }
+    } else {
+        xmp = img::xmpWithPlates({}, spots);
+        const bool only = doc.color.format.mode == img::ColorMode::Multichannel && !spots.empty(); // l'image n'est que ses encres
+        pages.push_back(pdfSheet(std::move(image), std::move(spots), paper, *layout, o, colors == PrintColors::Application, labelOf(session), descriptionOf(session)));
+        if (only) pages.back().px.clear();
+    }
+    const QByteArray bytes = QByteArray::fromStdString(img::documentPdf(pages, xmp, session->title().toStdString()));
     if (bytes.isEmpty()) {
         error = QObject::tr("Le PDF n'a pas pu être écrit.");
         return false;
@@ -500,6 +522,21 @@ bool printOnDevice(QPrinter& printer, Session* session, const PrintOptions& o, Q
     return true;
 }
 
+QString printInkNote(const img::Document& doc, const PrintOptions& o)
+{
+    const std::vector<img::PdfPlate> inks = img::pdfPlates(doc, {0, 0, 1, 1}); // les noms seuls
+    if (inks.empty()) return {};
+    QStringList names;
+    for (const img::PdfPlate& p : inks) names << QString::fromStdString(p.name);
+    const QString all = names.join(QStringLiteral(", "));
+    if (o.printer == QLatin1String(kPdfPrinter)) {
+        if (o.colorsFor(doc.color.format.mode) == PrintColors::Separations) return QObject::tr("Chaque ton direct a sa page, après les encres du document : %1.").arg(all);
+        return pdfInkWarnings(inks).join(QLatin1Char('\n'));
+    }
+    if (doc.color.format.mode == img::ColorMode::Multichannel) return QObject::tr("L'imprimante reçoit les couleurs de l'écran, pas les encres (%1). Un fichier PDF les garde.").arg(all);
+    return QObject::tr("Les tons directs ne sont pas envoyés à l'imprimante (%1). Un fichier PDF les garde.").arg(all);
+}
+
 bool printDocument(QWidget* parent, Session* session, const PrintOptions& o, QString pdfPath, QString* error)
 {
     if (o.printer == QLatin1String(kPdfPrinter)) {
@@ -537,6 +574,10 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     warning_->setObjectName(QStringLiteral("printWarning"));
     warning_->setWordWrap(true);
     left->addWidget(warning_);
+    inkNote_ = new QLabel;
+    inkNote_->setObjectName(QStringLiteral("printInkNote"));
+    inkNote_->setWordWrap(true);
+    left->addWidget(inkNote_);
     // Epreuve dans l'aperçu : quand Imagine gère les couleurs ; les deux autres cases complètent la première
     const auto proofBox = [&](QCheckBox*& box, const QString& text, const char* name) {
         box = new QCheckBox(text);
@@ -994,6 +1035,8 @@ void PrintDialog::updatePreview()
     warning_->setText(!layout ? tr("Le fond perdu ne laisse aucune image dans la zone de coupe.")
                       : outside ? tr("L'image dépasse de la zone imprimable du papier.")
                                 : QString());
+    inkNote_->setText(printInkNote(session_->doc(), o));
+    inkNote_->setVisible(!inkNote_->text().isEmpty());
     QPixmap shown = QPixmap::fromImage(pagePreview());
     {
         QPainter p(&shown);
@@ -1016,6 +1059,14 @@ bool runPrint(QWidget* parent, Session* session)
         return false;
     }
     return true;
+}
+
+QString lastPrintInkNote(const Session* session)
+{
+    PrintOptions o;
+    o.load();
+    o.printer = oneCopyPrinter(o.printer, QPrinterInfo::availablePrinterNames(), QPrinterInfo::defaultPrinterName());
+    return printInkNote(session->doc(), o);
 }
 
 QString oneCopyPrinter(const QString& kept, const QStringList& available, const QString& defaultPrinter)

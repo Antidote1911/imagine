@@ -2623,7 +2623,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("file.printOneCopy"), {[this] {
              if (Session* s = idleSession(); s && printOneCopy(this, s)) {
-                 statusBar()->showMessage(tr("Imprimé."), 6000);
+                 const QString inks = lastPrintInkNote(s);
+                 statusBar()->showMessage(inks.isEmpty() ? tr("Imprimé.") : tr("Imprimé.") + QLatin1Char(' ') + QString(inks).replace(QLatin1Char('\n'), QLatin1Char(' ')), 6000);
                  fireScriptEvent(QStringLiteral("print"));
              }
          }}},
