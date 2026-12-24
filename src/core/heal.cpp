@@ -54,17 +54,6 @@ constexpr float kTol = 2e-5f;
 constexpr int kFineIters = 30;
 constexpr float kFineOmega = 1.7f;
 
-// Appelle fn(0) à fn(n - 1), chacun dans son fil
-template <class F> void onThreads(int n, F fn)
-{
-    std::vector<std::thread> pool;
-    for (int i = 1; i < n; ++i) pool.emplace_back(fn, i);
-    fn(0);
-    for (std::thread& t : pool) t.join();
-}
-
-int healThreads() { return detail::serialOnly ? 1 : static_cast<int>(std::max(1u, std::thread::hardware_concurrency())); }
-
 // Une grille de la résolution : ses inconnues, par suites de chaque ligne
 struct Grid {
     struct Run {
@@ -300,7 +289,7 @@ private:
 template <class Load, class Store> void solveChannels(int w, int h, int ch, const std::vector<uint8_t>& unknown, Load load, Store store)
 {
     const Membrane membrane(w, h, unknown);
-    const int threads = unknown.size() < 2000 ? 1 : healThreads();
+    const int threads = unknown.size() < 2000 ? 1 : static_cast<int>(threadCount());
     const int lanes = std::min(threads, ch);
     onThreads(lanes, [&](int t) {
         std::vector<float> v(unknown.size());
@@ -316,7 +305,7 @@ template <class Load, class Store> void solveChannels(int w, int h, int ch, cons
 
 void solveMembrane(int w, int h, const std::vector<uint8_t>& unknown, std::vector<float>& v)
 {
-    Membrane(w, h, unknown).solve(v, healThreads());
+    Membrane(w, h, unknown).solve(v, static_cast<int>(threadCount()));
 }
 
 std::vector<float> seamlessClone(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask)

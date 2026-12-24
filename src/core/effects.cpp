@@ -6,11 +6,13 @@
 #include "translate.h"
 
 #include <algorithm>
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <numeric>
 
 namespace img {
 
@@ -73,6 +75,14 @@ struct Map {
         return out;
     }
 };
+
+// m × by, case par case
+void times(Map& m, const Map& by)
+{
+    eachRow(m.w, m.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) m.v[i] *= by.v[i];
+    });
+}
 
 // Tampon de pixels non prémultipliés sur un rectangle
 struct Buf {
@@ -237,23 +247,34 @@ void sizeOneBlur(Map& m)
 {
     if (m.w == 0 || m.h == 0) return;
     std::vector<float> a(m.v.size());
-    for (long y = 0; y < m.h; ++y)
+    parallelRows(m.h, a.size(), [&](long y) {
         for (long x = 0; x < m.w; ++x)
             a[static_cast<size_t>(y) * m.w + x] = kSizeOneTaps[0] * m.get(x - 1, y) + kSizeOneTaps[1] * m.get(x, y) + kSizeOneTaps[2] * m.get(x + 1, y);
+    });
     const auto at = [&](long x, long y) { return x < 0 || y < 0 || x >= m.w || y >= m.h ? 0.f : a[static_cast<size_t>(y) * m.w + x]; };
-    for (long y = 0; y < m.h; ++y)
+    parallelRows(m.h, a.size(), [&](long y) {
         for (long x = 0; x < m.w; ++x)
             m.v[static_cast<size_t>(y) * m.w + x] = kSizeOneTaps[0] * at(x, y - 1) + kSizeOneTaps[1] * at(x, y) + kSizeOneTaps[2] * at(x, y + 1);
+    });
 }
 
 // ---------------------------------------------------------------- distances (PhotoCraft distance.rs)
 
 // Transformée de distance au carré sur une ligne (Felzenszwalb et Huttenlocher), avec l'indice du plus proche
-void dt1(const std::vector<float>& f, std::vector<float>& out, std::vector<size_t>& near)
+struct Dt1 {
+    std::vector<float> f, out;
+    std::vector<uint32_t> near;
+    explicit Dt1(int n) : f(static_cast<size_t>(n)), out(f.size()), near(f.size()), v(f.size()), z(f.size() + 1) {}
+    void run();
+
+private:
+    std::vector<size_t> v;
+    std::vector<float> z;
+};
+
+void Dt1::run()
 {
     const size_t n = f.size();
-    std::vector<size_t> v(n);
-    std::vector<float> z(n + 1);
     size_t k = 0;
     v[0] = 0;
     z[0] = -std::numeric_limits<float>::infinity();
@@ -285,54 +306,100 @@ void dt1(const std::vector<float>& f, std::vector<float>& out, std::vector<size_
         const size_t p = v[k];
         const float d = static_cast<float>(q) - static_cast<float>(p);
         out[q] = d * d + f[p];
-        near[q] = p;
+        near[q] = static_cast<uint32_t>(p);
     }
 }
 
-// Distance euclidienne exacte au plus proche pixel « dedans », et l'indice de ce pixel
-std::pair<std::vector<float>, std::vector<size_t>> edtNearest(const std::vector<bool>& in, int w, int h)
+// Distance euclidienne exacte au plus proche pixel où in(i) est vrai, et l'indice de ce pixel. Les colonnes, puis les lignes,
+// réparties sur les cœurs : chacune se calcule à part
+template <class In> std::pair<std::vector<float>, std::vector<uint32_t>> edtNearest(In in, int w, int h)
 {
-    const size_t total = static_cast<size_t>(w) * h;
+    const auto cols = static_cast<size_t>(w), total = cols * static_cast<size_t>(h);
     constexpr float INF = 1e20f;
     if (total == 0) return {};
-    std::vector<float> gc(total);
-    std::vector<size_t> nc(total);
-    {
-        std::vector<float> f(static_cast<size_t>(h)), o(static_cast<size_t>(h));
-        std::vector<size_t> nr(static_cast<size_t>(h));
-        for (int x = 0; x < w; ++x) {
-            for (int y = 0; y < h; ++y) f[static_cast<size_t>(y)] = in[static_cast<size_t>(y) * w + x] ? 0.f : INF;
-            dt1(f, o, nr);
-            for (int y = 0; y < h; ++y) {
-                gc[static_cast<size_t>(x) * h + y] = o[static_cast<size_t>(y)];
-                nc[static_cast<size_t>(x) * h + y] = nr[static_cast<size_t>(y)];
+    std::vector<float> g(total);
+    std::vector<uint32_t> nearest(total);
+    // Seize colonnes voisines vont ensemble : elles partagent leurs lignes de cache
+    constexpr int kCols = 16;
+    parallelFor((cols + kCols - 1) / kCols, [&](size_t chunk) {
+        const int from = static_cast<int>(chunk) * kCols, n = std::min(kCols, w - from);
+        std::vector<Dt1> lines(static_cast<size_t>(n), Dt1(h));
+        for (int y = 0; y < h; ++y)
+            for (int c = 0; c < n; ++c) lines[static_cast<size_t>(c)].f[static_cast<size_t>(y)] = in(static_cast<size_t>(y) * cols + static_cast<size_t>(from + c)) ? 0.f : INF;
+        for (Dt1& l : lines) l.run();
+        for (int y = 0; y < h; ++y)
+            for (int c = 0; c < n; ++c) {
+                const size_t i = static_cast<size_t>(y) * cols + static_cast<size_t>(from + c);
+                g[i] = lines[static_cast<size_t>(c)].out[static_cast<size_t>(y)];
+                nearest[i] = lines[static_cast<size_t>(c)].near[static_cast<size_t>(y)];
+            }
+    });
+    constexpr int kRows = 16;
+    parallelFor(static_cast<size_t>((h + kRows - 1) / kRows), [&](size_t chunk) {
+        Dt1 line(w);
+        std::vector<uint32_t> rows(cols);
+        for (int y = static_cast<int>(chunk) * kRows; y < std::min((static_cast<int>(chunk) + 1) * kRows, h); ++y) {
+            float* const row = &g[static_cast<size_t>(y) * cols];
+            uint32_t* const near = &nearest[static_cast<size_t>(y) * cols];
+            std::copy_n(row, cols, line.f.begin());
+            std::copy_n(near, cols, rows.begin());
+            line.run();
+            for (size_t x = 0; x < cols; ++x) {
+                const uint32_t px = line.near[x];
+                row[x] = std::sqrt(line.out[x]);
+                near[x] = rows[px] * static_cast<uint32_t>(w) + px;
             }
         }
+    });
+    return {std::move(g), std::move(nearest)};
+}
+
+// Une passe du chanfrein, ligne par ligne : chaque pixel lit ceux de gauche et des deux lignes d'avant, jusqu'à deux colonnes
+// à droite. Les lignes vont par bandes, découpées en blocs décalés de deux colonnes par ligne ; une bande par fil, deux
+// blocs au moins derrière la précédente. Chaque pixel lit ainsi exactement ce qu'il lirait à la suite.
+// block(y, x0, x1) traite les colonnes x0 à x1 - 1 de la ligne y
+template <class F> void chamferSweep(int w, int h, F block)
+{
+    constexpr int kRows = 32, kStep = 64;
+    static_assert(2 * kRows <= kStep);
+    const int bands = (h + kRows - 1) / kRows, steps = (w + 2 * (kRows - 1) + kStep - 1) / kStep;
+    const int threads = static_cast<int>(std::min({static_cast<size_t>(threadCount()), static_cast<size_t>(bands), static_cast<size_t>(w) * static_cast<size_t>(h) / 20000}));
+    if (threads < 2) {
+        for (int y = 0; y < h; ++y) block(y, 0, w);
+        return;
     }
-    std::vector<float> g(total);
-    std::vector<size_t> nearest(total);
-    std::vector<float> f(static_cast<size_t>(w)), o(static_cast<size_t>(w));
-    std::vector<size_t> nr(static_cast<size_t>(w));
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) f[static_cast<size_t>(x)] = gc[static_cast<size_t>(x) * h + y];
-        dt1(f, o, nr);
-        for (int x = 0; x < w; ++x) {
-            g[static_cast<size_t>(y) * w + x] = std::sqrt(o[static_cast<size_t>(x)]);
-            const size_t px = nr[static_cast<size_t>(x)];
-            nearest[static_cast<size_t>(y) * w + x] = nc[px * h + y] * w + px;
-        }
-    }
-    return {g, nearest};
+    struct alignas(64) Done {
+        std::atomic<int> steps{0};
+    };
+    std::vector<Done> done(static_cast<size_t>(bands));
+    const std::atomic<bool>* const cancel = detail::cancelFlag;
+    onThreads(threads, [&](int t) {
+        for (int k = t; k < bands; k += threads)
+            for (int s = 0; s < steps; ++s) {
+                if (k > 0)
+                    for (int spin = 0; done[static_cast<size_t>(k) - 1].steps.load(std::memory_order_acquire) < std::min(s + 2, steps); ++spin) {
+                        if (cancel && cancel->load(std::memory_order_relaxed)) return;
+                        if (spin > 200) std::this_thread::yield();
+                    }
+                if (cancel && cancel->load(std::memory_order_relaxed)) return;
+                for (int j = 0; j < kRows && k * kRows + j < h; ++j) {
+                    const int from = std::max(s * kStep - 2 * j, 0), to = std::min((s + 1) * kStep - 2 * j, w);
+                    if (from < to) block(k * kRows + j, from, to);
+                }
+                done[static_cast<size_t>(k)].steps.store(s + 1, std::memory_order_release);
+            }
+    });
+    cancellationPoint();
 }
 
 // Chanfrein 5 × 5 depuis des valeurs de départ (kChamferInf : pas une graine).
 // Les trois pas sont les distances 1, √2, √5 ou leurs coûts entiers pour un contour.
-std::vector<float> chamferFrom(std::vector<float> d, int w, int h, std::vector<size_t>* nearest = nullptr,
+std::vector<float> chamferFrom(std::vector<float> d, int w, int h, std::vector<uint32_t>* nearest = nullptr,
                                std::array<float, 3> costs = {1.f, 1.41421356f, 2.236068f})
 {
     if (nearest) {
         nearest->resize(d.size());
-        for (size_t i = 0; i < d.size(); ++i) (*nearest)[i] = i;
+        eachRow(w, h, [&](size_t from, size_t to) { std::iota(nearest->begin() + static_cast<std::ptrdiff_t>(from), nearest->begin() + static_cast<std::ptrdiff_t>(to), static_cast<uint32_t>(from)); });
     }
     const auto [S1, S2, S5] = costs;
     struct Step {
@@ -354,10 +421,78 @@ std::vector<float> chamferFrom(std::vector<float> d, int w, int h, std::vector<s
         }
         d[i] = best;
     };
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) relax(x, y, 1);
-    for (int y = h - 1; y >= 0; --y)
-        for (int x = w - 1; x >= 0; --x) relax(x, y, -1);
+    // Les colonnes x0 à x1 - 1 de la ligne y, dans le sens sign. Loin des bords, le plus court chemin par les deux lignes
+    // d'avant d'abord (sans dépendance d'un pixel à l'autre), puis par le voisin ; à égalité, le premier de fwd l'emporte
+    const auto span = [&](int y, int x0, int x1, int sign) {
+        const int y1 = y - sign, y2 = y - 2 * sign;
+        int from = std::max(x0, 2), to = std::min(x1, w - 2);
+        if (y1 < 0 || y2 < 0 || y1 >= h || y2 >= h || from >= to) from = to = sign > 0 ? x1 : x0;
+        const auto edge = [&](int a, int b) {
+            if (sign > 0)
+                for (int x = a; x < b; ++x) relax(x, y, 1);
+            else
+                for (int x = b - 1; x >= a; --x) relax(x, y, -1);
+        };
+        sign > 0 ? edge(x0, from) : edge(to, x1);
+        if (from < to) {
+            float* const row = d.data() + static_cast<size_t>(y) * w;
+            const float* const a = d.data() + static_cast<size_t>(y1) * w;
+            const float* const b = d.data() + static_cast<size_t>(y2) * w;
+            constexpr int kBlock = 256;
+            float best[kBlock];
+            uint32_t who[kBlock];
+            for (int done = 0; done < to - from;) {
+                const int n = std::min(kBlock, to - from - done);
+                const int at = sign > 0 ? from + done : to - done - n;
+                const float *const p = a + at, *const q = b + at;
+                if (nearest) {
+                    const uint32_t* const np = nearest->data() + static_cast<size_t>(y1) * w + at;
+                    const uint32_t* const nq = nearest->data() + static_cast<size_t>(y2) * w + at;
+                    for (int i = 0; i < n; ++i) {
+                        float m = p[i - sign] + S2;
+                        uint32_t from1 = np[i - sign];
+                        const auto offer = [&](float v, uint32_t id) {
+                            from1 = v < m ? id : from1;
+                            m = v < m ? v : m;
+                        };
+                        offer(p[i] + S1, np[i]);
+                        offer(p[i + sign] + S2, np[i + sign]);
+                        offer(q[i - sign] + S5, nq[i - sign]);
+                        offer(q[i + sign] + S5, nq[i + sign]);
+                        offer(p[i - 2 * sign] + S5, np[i - 2 * sign]);
+                        offer(p[i + 2 * sign] + S5, np[i + 2 * sign]);
+                        best[i] = m;
+                        who[i] = from1;
+                    }
+                    uint32_t* const near = nearest->data() + static_cast<size_t>(y) * w + at;
+                    for (int c = 0; c < n; ++c) {
+                        const int i = sign > 0 ? c : n - 1 - c;
+                        const float side = row[at + i - sign] + S1;
+                        float v = row[at + i];
+                        uint32_t id = near[i];
+                        if (side < v) v = side, id = near[i - sign];
+                        if (best[i] < v) v = best[i], id = who[i];
+                        row[at + i] = v;
+                        near[i] = id;
+                    }
+                } else {
+                    for (int i = 0; i < n; ++i) {
+                        const float diagonal = std::min(p[i - 1], p[i + 1]) + S2, knight = std::min(std::min(q[i - 1], q[i + 1]), std::min(p[i - 2], p[i + 2])) + S5;
+                        best[i] = std::min(std::min(diagonal, knight), std::min(p[i] + S1, row[at + i]));
+                    }
+                    float left = row[sign > 0 ? at - 1 : at + n];
+                    for (int c = 0; c < n; ++c) {
+                        const int i = sign > 0 ? c : n - 1 - c;
+                        row[at + i] = left = std::min(best[i], left + S1);
+                    }
+                }
+                done += n;
+            }
+        }
+        sign > 0 ? edge(to, x1) : edge(x0, from);
+    };
+    chamferSweep(w, h, [&](int y, int x0, int x1) { span(y, x0, x1, 1); });
+    chamferSweep(w, h, [&](int y, int x0, int x1) { span(h - 1 - y, w - x1, w - x0, -1); });
     return d;
 }
 
@@ -365,19 +500,23 @@ enum class Metric { Euclidean, Chamfer };
 
 // Distance du centre de chaque pixel hors de la forme à son bord (le bord dans le pixel le plus proche est
 // placé par sa couverture) ; -0,5 dans la forme
-std::vector<float> distOutside(const Map& s, Metric m, std::vector<size_t>* nearest = nullptr)
+std::vector<float> distOutside(const Map& s, Metric m, std::vector<uint32_t>* nearest = nullptr)
 {
     if (m == Metric::Chamfer) {
         std::vector<float> start(s.v.size());
-        for (size_t i = 0; i < s.v.size(); ++i) start[i] = inside(s.v[i]) ? 1 - std::min(s.v[i], 1.f) : kChamferInf;
+        eachRow(s.w, s.h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) start[i] = inside(s.v[i]) ? 1 - std::min(s.v[i], 1.f) : kChamferInf;
+        });
         std::vector<float> d = chamferFrom(std::move(start), s.w, s.h, nearest);
-        for (size_t i = 0; i < d.size(); ++i) d[i] = inside(s.v[i]) ? -0.5f : d[i] - 0.5f;
+        eachRow(s.w, s.h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) d[i] = inside(s.v[i]) ? -0.5f : d[i] - 0.5f;
+        });
         return d;
     }
-    std::vector<bool> in(s.v.size());
-    for (size_t i = 0; i < s.v.size(); ++i) in[i] = inside(s.v[i]);
-    auto [d, near] = edtNearest(in, s.w, s.h);
-    for (size_t i = 0; i < d.size(); ++i) d[i] = in[i] ? -0.5f : d[i] - 0.5f + (1 - std::min(s.v[near[i]], 1.f));
+    auto [d, near] = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h);
+    eachRow(s.w, s.h, [&, &d = d, &near = near](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) d[i] = inside(s.v[i]) ? -0.5f : d[i] - 0.5f + (1 - std::min(s.v[near[i]], 1.f));
+    });
     if (nearest) *nearest = std::move(near);
     return d;
 }
@@ -385,10 +524,10 @@ std::vector<float> distOutside(const Map& s, Metric m, std::vector<size_t>* near
 // Distance du centre de chaque pixel de la forme à son bord ; -0,5 dehors
 std::vector<float> distInside(const Map& s)
 {
-    std::vector<bool> out(s.v.size());
-    for (size_t i = 0; i < s.v.size(); ++i) out[i] = !inside(s.v[i]);
-    auto [d, near] = edtNearest(out, s.w, s.h);
-    for (size_t i = 0; i < d.size(); ++i) d[i] = out[i] ? -0.5f : d[i] - 0.5f;
+    std::vector<float> d = edtNearest([&](size_t i) { return !inside(s.v[i]); }, s.w, s.h).first;
+    eachRow(s.w, s.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) d[i] = !inside(s.v[i]) ? -0.5f : d[i] - 0.5f;
+    });
     return d;
 }
 
@@ -397,15 +536,18 @@ std::vector<float> distInside(const Map& s)
 std::vector<float> strokeInsideDistance(const Map& s, const StrokeEdges& edges, float width, bool raster)
 {
     std::vector<float> seeds(s.v.size());
-    for (size_t i = 0; i < seeds.size(); ++i)
-        seeds[i] = !inside(s.v[i]) ? 0.f : edges.coverage(i) < 1 - kInsideEps ? edges.coverage(i) : kChamferInf;
-    std::vector<size_t> nearest;
+    eachRow(s.w, s.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) seeds[i] = !inside(s.v[i]) ? 0.f : edges.coverage(i) < 1 - kInsideEps ? edges.coverage(i) : kChamferInf;
+    });
+    std::vector<uint32_t> nearest;
     auto d = chamferFrom(std::move(seeds), s.w, s.h, edges.hasPartial() ? &nearest : nullptr);
-    for (size_t i = 0; i < d.size(); ++i) {
-        // L'intérieur translucide d'un calque de pixels prend aussi le contour.
-        const float a = s.v[i];
-        d[i] = !inside(a) ? -0.5f : (raster && a < 1 && d[i] > 1) ? 0.f : d[i] - 0.5f;
-    }
+    eachRow(s.w, s.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) {
+            // L'intérieur translucide d'un calque de pixels prend aussi le contour.
+            const float a = s.v[i];
+            d[i] = !inside(a) ? -0.5f : (raster && a < 1 && d[i] > 1) ? 0.f : d[i] - 0.5f;
+        }
+    });
     edges.refine(StrokeEdges::Field::Inside, width, nearest, d);
     return d;
 }
@@ -415,16 +557,12 @@ bool strokeOutsideExact(float outW) { return outW >= 20.f; }
 std::vector<float> strokeOutsideDistance(const Map& s, const StrokeEdges& edges, float width)
 {
     const bool exact = strokeOutsideExact(width);
-    std::vector<size_t> nearest;
+    std::vector<uint32_t> nearest;
     // Les angles francs gardent le chanfrein 5 × 5 même pour les contours
     // larges (mires de 1 à 70 px). Sur une courbe lissée le pied de la normale
     // doit être recherché autour du vrai pixel le plus proche.
     auto d = distOutside(s, Metric::Chamfer, !exact && edges.hasSharp() ? &nearest : nullptr);
-    if (exact && edges.hasSharp()) {
-        std::vector<bool> in(s.v.size());
-        for (size_t i = 0; i < in.size(); ++i) in[i] = inside(s.v[i]);
-        nearest = edtNearest(in, s.w, s.h).second;
-    }
+    if (exact && edges.hasSharp()) nearest = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h).second;
     edges.refine(exact ? StrokeEdges::Field::OutsideExact : StrokeEdges::Field::Outside, width, nearest, d);
     return d;
 }
@@ -608,7 +746,7 @@ void addNoise(Map& m, float amount, int x0, int y0, NoiseKind kind = NoiseKind::
     const bool innerGlow = kind == NoiseKind::InnerEdge;
     if (innerGlow) amount = std::sqrt(amount);
     if (kind == NoiseKind::OuterGlow) amount = std::min(amount, 1.f);
-    for (int y = 0; y < m.h; ++y)
+    parallelRows(m.h, m.v.size(), [&](int y) {
         for (int x = 0; x < m.w; ++x) {
             float& v = m.v[static_cast<size_t>(y) * m.w + x];
             if (v <= 0) continue;
@@ -628,6 +766,7 @@ void addNoise(Map& m, float amount, int x0, int y0, NoiseKind kind = NoiseKind::
             const float kill = std::min(amount * (1 - v) * (0.22f + 0.024f / v), 1.f);
             v = n < kill ? 0.f : std::clamp(v * (1 + amount * (2 * n - (innerGlow ? v : 0.f))), 0.f, 1.f);
         }
+    });
 }
 
 // Décalage d'un effet éclairé depuis angle à distance (l'ombre s'éloigne de la lumière), en pixels entiers
@@ -684,8 +823,7 @@ Map shadowMap(const Map& shape, const Effect& s, const GlobalLight& light, bool 
     else blur(m, bw);
     m = applyLut(std::move(m), contourLut(s.contour));
     addNoise(m, s.noise, ox, oy);
-    if (inner)
-        for (size_t i = 0; i < m.v.size(); ++i) m.v[i] *= shape.v[i];
+    if (inner) times(m, shape);
     return m;
 }
 
@@ -740,15 +878,17 @@ Map preciseInnerGlowMap(const Map& shape, const Effect& g)
     const Lut lut = glowPaintLut(g, true);
     const float soft = g.size + 1;
     Map m(shape.w, shape.h, 0);
-    for (size_t i = 0; i < d.size(); ++i) {
-        const float alpha = shape.v[i], di = d[i] + 0.5f;
-        if (alpha == 0) continue;
-        float v = di <= 0 ? 1.f : 0.5f * std::clamp(1 - di / soft, 0.f, 1.f);
-        if (alpha < 1)
-            v = std::lerp(v, 0.5f * (1 - (alpha + 1.f / 32) / soft),
-                          translucentPatch(shape, static_cast<int>(i % static_cast<size_t>(shape.w)), static_cast<int>(i / static_cast<size_t>(shape.w)), alpha));
-        m.v[i] = (lut ? lutAt(*lut, v) : v) * alpha;
-    }
+    eachRow(m.w, m.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) {
+            const float alpha = shape.v[i], di = d[i] + 0.5f;
+            if (alpha == 0) continue;
+            float v = di <= 0 ? 1.f : 0.5f * std::clamp(1 - di / soft, 0.f, 1.f);
+            if (alpha < 1)
+                v = std::lerp(v, 0.5f * (1 - (alpha + 1.f / 32) / soft),
+                              translucentPatch(shape, static_cast<int>(i % static_cast<size_t>(shape.w)), static_cast<int>(i / static_cast<size_t>(shape.w)), alpha));
+            m.v[i] = (lut ? lutAt(*lut, v) : v) * alpha;
+        }
+    });
     return m;
 }
 
@@ -785,12 +925,14 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
         const float solid = std::round(g.size * g.spread);
         const float soft = std::max(g.size + 1 - solid, 1e-3f), alphaScale = preciseAlphaScale(g, inner);
         m = Map(shape.w, shape.h, 0);
-        for (size_t i = 0; i < d.size(); ++i) {
-            float di = d[i] + 0.5f;
-            if (const float a = shape.v[i]; alphaScale > 0 && di == 0 && a > 0 && a < 1)
-                di = (1 - a) * alphaScale * glowAlphaWeight(shape, static_cast<int>(i % static_cast<size_t>(shape.w)), static_cast<int>(i / static_cast<size_t>(shape.w)), a);
-            m.v[i] = di <= solid ? 1.f : 0.5f * std::clamp(1 - (di - solid) / soft, 0.f, 1.f);
-        }
+        eachRow(m.w, m.h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) {
+                float di = d[i] + 0.5f;
+                if (const float a = shape.v[i]; alphaScale > 0 && di == 0 && a > 0 && a < 1)
+                    di = (1 - a) * alphaScale * glowAlphaWeight(shape, static_cast<int>(i % static_cast<size_t>(shape.w)), static_cast<int>(i / static_cast<size_t>(shape.w)), a);
+                m.v[i] = di <= solid ? 1.f : 0.5f * std::clamp(1 - (di - solid) / soft, 0.f, 1.f);
+            }
+        });
     } else {
         const auto [r, bw] = spreadSplit(g.size, g.spread);
         m = dilate(src, r);
@@ -802,8 +944,7 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
     if (inner && g.center) m = m.mapped([](float v) { return 1 - v; });
     const auto noise = !inner ? NoiseKind::OuterGlow : !g.precise && !g.center ? NoiseKind::InnerEdge : NoiseKind::Standard;
     addNoise(m, g.noise, ox, oy, noise);
-    if (inner)
-        for (size_t i = 0; i < m.v.size(); ++i) m.v[i] *= shape.v[i];
+    if (inner) times(m, shape);
     return m;
 }
 
@@ -822,10 +963,12 @@ Map satinMap(const Map& shape, const Effect& s)
         tent(b, s.size);
     }
     Map m(shape.w, shape.h, 0);
-    for (size_t i = 0; i < m.v.size(); ++i) m.v[i] = std::abs(a.v[i] - b.v[i]);
+    eachRow(m.w, m.h, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) m.v[i] = std::abs(a.v[i] - b.v[i]);
+    });
     m = applyLut(std::move(m), satinLut(s.contour));
     if (s.invert) m = m.mapped([](float v) { return 1 - v; });
-    for (size_t i = 0; i < m.v.size(); ++i) m.v[i] *= shape.v[i];
+    times(m, shape);
     return m;
 }
 
@@ -909,7 +1052,9 @@ Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect
         const std::vector<float> din = distInside(shape), dout = distOutside(shape, Metric::Euclidean);
         const bool soft = g.chiselSoft > 0;
         h = Map(shape.w, shape.h, 0);
-        for (size_t i = 0; i < h.v.size(); ++i) h.v[i] = bevelChiselH(g.paint, size, din[i], dout[i], soft);
+        eachRow(h.w, h.h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) h.v[i] = bevelChiselH(g.paint, size, din[i], dout[i], soft);
+        });
         if (soft && g.paint == BevelPaint::Both) tent(h, g.chiselSoft);
     }
     if (b.bevelContour) {
@@ -924,12 +1069,13 @@ Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect
         const float unit = std::abs(b.depth) > 1e-6f ? std::max(std::abs(g.depth / b.depth), 1e-3f) : std::max(g.width, 1.f);
         const float k = b.textureDepth / unit;
         const PatternPaint texture(b.pattern, place);
-        for (int y = 0; y < h.h; ++y)
+        parallelRows(h.h, h.v.size(), [&](int y) {
             for (int x = 0; x < h.w; ++x) {
                 const Px p = texture.at(rect.x + x + 0.5f, rect.y + y + 0.5f);
                 const float l = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) * p[3];
                 h.v[static_cast<size_t>(y) * h.w + x] += k * (b.textureInvert ? 1 - l : l);
             }
+        });
     }
     if (b.soften >= 1) tent(h, b.soften);
     return h;
@@ -953,7 +1099,7 @@ std::pair<std::vector<Map>, BevelPaint> bevelMaps(const Map& shape, const Effect
     const Lut gloss = contourLut(b.gloss);
     const auto shade = [&](float depth, bool outer) {
         Map hi(shape.w, shape.h, 0), sh(shape.w, shape.h, 0);
-        for (long y = 0; y < shape.h; ++y)
+        parallelRows(shape.h, shape.v.size(), [&](long y) {
             for (long x = 0; x < shape.w; ++x) {
                 const size_t i = static_cast<size_t>(y) * shape.w + x;
                 const float gx = (hmap.get(x + 1, y) - hmap.get(x - 1, y)) * 0.5f * depth;
@@ -965,23 +1111,32 @@ std::pair<std::vector<Map>, BevelPaint> bevelMaps(const Map& shape, const Effect
                 if (k > 0) hi.v[i] = std::clamp(k / std::max(1 - se, 1e-3f), 0.f, 1.f) * region;
                 else sh.v[i] = std::clamp(-k / std::max(se, 1e-3f), 0.f, 1.f) * region;
             }
-        return std::pair{hi, sh};
+        });
+        return std::pair{std::move(hi), std::move(sh)};
+    };
+    const auto both = [](Map a, Map b) { // sans copie : ce sont de grandes cartes
+        std::vector<Map> v;
+        v.push_back(std::move(a));
+        v.push_back(std::move(b));
+        return v;
     };
     if (g.paint != BevelPaint::Both) {
         auto [hi, sh] = shade(g.depth, g.paint == BevelPaint::Outer);
-        return {{hi, sh}, g.paint};
+        return {both(std::move(hi), std::move(sh)), g.paint};
     }
     auto [hi, sh] = shade(g.depth, false);
     auto [ho, so] = shade(g.pillow ? -g.depth : g.depth, true);
     const auto mix = [&](const Map& a, const Map& o) {
         Map m(a.w, a.h, 0);
-        for (size_t i = 0; i < m.v.size(); ++i) {
-            const float s = shape.v[i];
-            m.v[i] = (inside(s) ? a.v[i] : 0.f) + o.v[i] * (1 - std::min(s, 1.f));
-        }
+        eachRow(m.w, m.h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) {
+                const float s = shape.v[i];
+                m.v[i] = (inside(s) ? a.v[i] : 0.f) + o.v[i] * (1 - std::min(s, 1.f));
+            }
+        });
         return m;
     };
-    return {{mix(hi, ho), mix(sh, so)}, BevelPaint::Both};
+    return {both(mix(hi, ho), mix(sh, so)), BevelPaint::Both};
 }
 
 // ---------------------------------------------------------------- peinture
@@ -1162,15 +1317,18 @@ std::vector<uint8_t> strokeBand8(const Map& shape, const Effect& st)
     std::vector<uint8_t> band(shape.v.size());
     const auto paint = [&](bool inner) {
         std::vector<float> distance(shape.v.size());
-        for (size_t i = 0; i < distance.size(); ++i)
-            distance[i] = inside(shape.v[i]) == inner ? static_cast<float>(limit) : 0.f;
+        eachRow(shape.w, shape.h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) distance[i] = inside(shape.v[i]) == inner ? static_cast<float>(limit) : 0.f;
+        });
         distance = chamferFrom(std::move(distance), shape.w, shape.h, nullptr, costs);
-        for (size_t i = 0; i < distance.size(); ++i) {
-            if (inside(shape.v[i]) != inner) continue;
-            const int left = limit - static_cast<int>(distance[i]);
-            const int alpha = std::min(255, (left * 255 + step - 1) / step);
-            band[i] = static_cast<uint8_t>(alpha);
-        }
+        eachRow(shape.w, shape.h, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) {
+                if (inside(shape.v[i]) != inner) continue;
+                const int left = limit - static_cast<int>(distance[i]);
+                const int alpha = std::min(255, (left * 255 + step - 1) / step);
+                band[i] = static_cast<uint8_t>(alpha);
+            }
+        });
     };
     if (st.position != StrokePosition::Outside) paint(true);
     if (st.position != StrokePosition::Inside) paint(false);
@@ -1477,11 +1635,11 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
     for (size_t k = 0; k < items.size(); ++k) {
         const Effect& e = *items[k];
         switch (e.kind) {
-        case FxKind::DropShadow: per[k] = {shadowMap(shape, e, light, false, big.x, big.y)}; break;
-        case FxKind::InnerShadow: per[k] = {shadowMap(shape, e, light, true, big.x, big.y)}; break;
-        case FxKind::OuterGlow: per[k] = {glowMap(shape, e, false, big.x, big.y)}; break;
-        case FxKind::InnerGlow: per[k] = {glowMap(shape, e, true, big.x, big.y)}; break;
-        case FxKind::Satin: per[k] = {satinMap(shape, e)}; break;
+        case FxKind::DropShadow: per[k].push_back(shadowMap(shape, e, light, false, big.x, big.y)); break;
+        case FxKind::InnerShadow: per[k].push_back(shadowMap(shape, e, light, true, big.x, big.y)); break;
+        case FxKind::OuterGlow: per[k].push_back(glowMap(shape, e, false, big.x, big.y)); break;
+        case FxKind::InnerGlow: per[k].push_back(glowMap(shape, e, true, big.x, big.y)); break;
+        case FxKind::Satin: per[k].push_back(satinMap(shape, e)); break;
         case FxKind::BevelEmboss: {
             PatternPlace tex = place;
             tex.scale = e.patternScale;
@@ -1515,9 +1673,11 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                         if (inW > 0) din = strokeInsideDistance(shape, edges, inW, !color);
                         if (outW > 0) dout = strokeOutsideDistance(shape, edges, outW);
                         Map b(w, h, 0);
-                        for (size_t i = 0; i < b.v.size(); ++i)
-                            b.v[i] = inside(shape.v[i]) ? (din.empty() ? 0.f : std::clamp(inW + 0.5f - din[i], 0.f, 1.f))
-                                                        : (dout.empty() ? 0.f : std::clamp(outW + 0.5f - dout[i], 0.f, 1.f));
+                        eachRow(w, h, [&](size_t from, size_t to) {
+                            for (size_t i = from; i < to; ++i)
+                                b.v[i] = inside(shape.v[i]) ? (din.empty() ? 0.f : std::clamp(inW + 0.5f - din[i], 0.f, 1.f))
+                                                            : (dout.empty() ? 0.f : std::clamp(outW + 0.5f - dout[i], 0.f, 1.f));
+                        });
                         if (!band) band = std::move(b);
                         else
                             for (size_t i = 0; i < b.v.size(); ++i) band->v[i] = std::max(band->v[i], b.v[i]);
@@ -1532,8 +1692,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                 Effect inner = e;
                 inner.style = BevelStyle::InnerBevel;
                 auto maps = bevelMaps(outline, inner, light, big, tex).first;
-                for (Map& m : maps)
-                    for (size_t i = 0; i < m.v.size(); ++i) m.v[i] *= band->v[i];
+                for (Map& m : maps) times(m, *band);
                 per[k] = std::move(maps);
             } else {
                 auto [maps, paintKind] = bevelMaps(shape, e, light, big, tex);
@@ -1557,21 +1716,38 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
         const Map& shape = strokesEnd && strokesEnd->intersected(big) != big ? ended : M->shape;
         if (&shape == &ended) {
             ended = M->shape;
-            for (int y = 0; y < h; ++y)
+            parallelRows(h, ended.v.size(), [&](int y) {
                 for (int x = 0; x < w; ++x)
                     if (!strokesEnd->contains(big.x + x, big.y + y)) ended.v[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 0;
+            });
         }
         if (color) {
+            std::vector<std::pair<int, int>> ends(static_cast<size_t>(h), {w, 0}); // la première colonne couverte de chaque ligne, et la fin
+            parallelRows(h, shape.v.size(), [&](int y) {
+                const float* row = shape.v.data() + static_cast<size_t>(y) * static_cast<size_t>(w);
+                int from = 0, to = w;
+                while (from < to && !inside(row[from])) ++from;
+                while (to > from && !inside(row[to - 1])) --to;
+                if (from < to) ends[static_cast<size_t>(y)] = {from, to};
+            });
             int x0 = w, y0 = h, x1 = 0, y1 = 0;
             for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x)
-                    if (inside(shape.v[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]))
-                        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
+                if (const auto [from, to] = ends[static_cast<size_t>(y)]; from < to)
+                    x0 = std::min(x0, from), y0 = std::min(y0, y), x1 = std::max(x1, to), y1 = std::max(y1, y + 1);
             M->strokeBox = x1 > x0 ? Rect{big.x + x0, big.y + y0, x1 - x0, y1 - y0} : big;
         }
         // Les contours d'épaisseurs différentes ont chacun leur arrondi.
         // Un dégradé de forme utilise aussi la distance géométrique.
-        const bool binary = !color && std::all_of(shape.v.begin(), shape.v.end(), [](float a) { return a == 0 || a == 1; });
+        const bool binary = !color && [&] {
+            std::atomic<bool> sharp{true};
+            eachRow(w, h, [&](size_t from, size_t to) {
+                if (!sharp) return;
+                bool all = true;
+                for (size_t i = from; i < to; ++i) all &= shape.v[i] == 0 || shape.v[i] == 1;
+                if (!all) sharp = false;
+            });
+            return sharp.load();
+        }();
         float in = 0, chamfer = 0, exact = 0;
         M->strokeBands.resize(strokes.size());
         for (size_t k = 0; k < strokes.size(); ++k) {

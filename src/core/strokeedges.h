@@ -21,7 +21,7 @@ public:
 
     // Corrige la distance initiale au voisinage des pixels de bord. nearest donne le germe de
     // chaque distance, propagé par le chanfrein ou par la transformée euclidienne.
-    void refine(Field field, float width, std::span<const size_t> nearest, std::span<float> distance) const;
+    void refine(Field field, float width, std::span<const uint32_t> nearest, std::span<float> distance) const;
 
 private:
     struct Edge {

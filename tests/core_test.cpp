@@ -13724,6 +13724,90 @@ static void testStyleWhilePainting()
         }
 }
 
+// Cartes des effets réparties sur les cœurs (distances d'un Contour, d'un Biseautage, d'une lueur Précise, d'une ombre
+// grossie) : exactement les pixels du calcul à un seul fil, pour des bords francs, lissés et translucides
+static void testSharedEffectMaps()
+{
+    using namespace img;
+    const Rect canvas{0, 0, 700, 520};
+    struct Case {
+        FxKind kind;
+        std::function<void(Effect&)> set;
+    };
+    const auto stroke = [](StrokePosition position, float size, bool burst = false) {
+        return Case{FxKind::Stroke, [=](Effect& e) {
+                        e.position = position;
+                        e.size = size;
+                        if (burst) e.fill = FxFill::Gradient, e.shapeBurst = true;
+                    }};
+    };
+    const auto bevel = [](BevelTechnique technique, BevelStyle style) {
+        return Case{FxKind::BevelEmboss, [=](Effect& e) {
+                        e.technique = technique;
+                        e.style = style;
+                        e.size = 14;
+                    }};
+    };
+    std::vector<Case> cases{stroke(StrokePosition::Outside, 4),
+                            stroke(StrokePosition::Outside, 26),
+                            stroke(StrokePosition::Inside, 9),
+                            stroke(StrokePosition::Center, 11, true),
+                            stroke(StrokePosition::Outside, 3.5f),
+                            bevel(BevelTechnique::Smooth, BevelStyle::InnerBevel),
+                            bevel(BevelTechnique::ChiselHard, BevelStyle::OuterBevel),
+                            bevel(BevelTechnique::ChiselSoft, BevelStyle::Emboss),
+                            bevel(BevelTechnique::Smooth, BevelStyle::PillowEmboss)};
+    for (const bool inner : {false, true})
+        cases.push_back({inner ? FxKind::InnerGlow : FxKind::OuterGlow, [](Effect& e) {
+                             e.precise = true;
+                             e.size = 20;
+                             e.noise = 0.3f;
+                         }});
+    cases.push_back({FxKind::DropShadow, [](Effect& e) {
+                         e.size = 24;
+                         e.spread = 0.5f;
+                         e.noise = 0.2f;
+                     }});
+    cases.push_back({FxKind::InnerShadow, [](Effect& e) { e.size = 1; }});
+    uint64_t unseen = uint64_t{1} << 41;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16})
+        for (const bool smooth : {false, true})
+            for (const Case& c : cases) {
+                Document d(canvas.w, canvas.h);
+                d.addLayer("fond");
+                d.activeLayer()->pixels.fillRect(canvas, {200, 180, 90, 255});
+                d.addLayer("objet");
+                Layer& l = *d.activeLayer();
+                l.pixels.fillRect({90, 70, 300, 260}, {90, 120, 200, 255});
+                l.pixels.fillRect({200, 150, 40, 90}, {});
+                if (smooth) {
+                    BrushSettings b;
+                    b.size = 190;
+                    b.hardness = 0.9f;
+                    BrushStroke s(l, b, Rgba8{250, 60, 30, 255}, false, d.bounds());
+                    s.begin(420, 330, 1);
+                    s.lineTo(560, 260, 1);
+                    s.finish();
+                    l.pixels.fillRect({120, 360, 100, 80}, {20, 60, 10, 120});
+                }
+                Effect e = defaultEffect(c.kind);
+                c.set(e);
+                LayerStyle st;
+                st.items.push_back(e);
+                l.style = std::make_shared<const LayerStyle>(st);
+                if (depth != SampleType::U8) convertDepth(d, depth, false, "f", "g");
+                std::vector<uint8_t> shared(static_cast<size_t>(canvas.w) * canvas.h * 4), alone(shared.size());
+                d.layer(1).uid = ++unseen;
+                d.composite(canvas, shared.data(), canvas.w * 4);
+                {
+                    const SerialScope serial;
+                    d.layer(1).uid = ++unseen; // rien de gardé pour lui
+                    d.composite(canvas, alone.data(), canvas.w * 4);
+                }
+                CHECK(shared == alone);
+            }
+}
+
 // Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour
 // l'aperçu, et la membrane même quand ses passes s'arrêtent avant la dernière
 static void testSharedHealing()
@@ -37289,6 +37373,7 @@ int main()
     testRepeatingPatch();
     testSharedHealing();
     testStyleWhilePainting();
+    testSharedEffectMaps();
     testHeal();
     testInpaint();
     testRemoveStrokes();

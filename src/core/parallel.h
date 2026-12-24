@@ -53,13 +53,25 @@ private:
     const bool was_;
 };
 
+// Les fils d'une boucle répartie (un seul sous SerialScope)
+inline size_t threadCount() { return detail::serialOnly ? 1 : std::max(1u, std::thread::hardware_concurrency()); }
+
+// Appelle fn(0) à fn(n - 1), chacun dans son fil
+template <class F> void onThreads(int n, F fn)
+{
+    std::vector<std::thread> pool;
+    for (int i = 1; i < n; ++i) pool.emplace_back(fn, i);
+    fn(0);
+    for (std::thread& t : pool) t.join();
+}
+
 // Appelle fn(i) pour i de 0 à n - 1, sur plusieurs fils d'exécution quand le travail le mérite.
 // fn doit pouvoir tourner en parallèle pour des i différents.
 template <class F> void parallelFor(size_t n, F fn)
 {
     const std::atomic<bool>* const cancel = detail::cancelFlag;
     const auto stopped = [cancel] { return cancel && cancel->load(std::memory_order_relaxed); };
-    const size_t threads = detail::serialOnly ? 1 : std::min<size_t>(std::max(1u, std::thread::hardware_concurrency()), n / 2);
+    const size_t threads = std::min(threadCount(), n / 2);
     if (threads < 2) {
         for (size_t i = 0; i < n && !stopped(); ++i) fn(i);
         cancellationPoint();

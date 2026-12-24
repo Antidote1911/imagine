@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 
 namespace img {
@@ -34,10 +35,16 @@ StrokeEdges::StrokeEdges(std::span<const float> alpha, int w, int h) : alpha_(al
     // Écarter d'emblée les formes à bord franc. Une opacité uniforme, même réduite, ne
     // doit pas être interprétée comme du lissage.
     const auto partial = [](float a) { return a > epsilon && a < 1 - epsilon; };
-    if (std::none_of(alpha.begin(), alpha.end(), partial)) return;
+    std::atomic<bool> any{false};
+    parallelRows(h, alpha.size(), [&](int y) {
+        const auto row = alpha.subspan(static_cast<size_t>(y) * w, static_cast<size_t>(w));
+        if (!any && std::any_of(row.begin(), row.end(), partial)) any = true;
+    });
+    if (!any) return;
     coverage_.resize(alpha.size());
-    bool any = false;
-    for (int y = 0; y < h; ++y)
+    any = false;
+    parallelRows(h, alpha.size(), [&](int y) {
+        bool found = false;
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
             const float a = alpha[i];
@@ -48,8 +55,10 @@ StrokeEdges::StrokeEdges(std::span<const float> alpha, int w, int h) : alpha_(al
                     for (int u = std::max(0, x - 1); u <= std::min(w - 1, x + 1); ++u)
                         peak = std::max(peak, alpha[static_cast<size_t>(v) * w + u]);
             coverage_[i] = a / peak;
-            any |= partial(coverage_[i]);
+            found |= partial(coverage_[i]);
         }
+        if (found) any = true;
+    });
     if (!any) {
         coverage_.clear();
         return;
@@ -58,7 +67,8 @@ StrokeEdges::StrokeEdges(std::span<const float> alpha, int w, int h) : alpha_(al
     // Sur une transition nette, le voisinage contient à la fois du vide et une couverture
     // pleine. Le gradient de Sobel pointe vers l'intérieur. Les pentes douces gardent leur alpha.
     const auto at = [&](int x, int y) { return coverage_[static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
-    for (int y = 0; y < h; ++y)
+    std::vector<std::vector<Edge>> found(static_cast<size_t>(h)); // par ligne : réunis ensuite dans l'ordre des pixels
+    parallelRows(h, alpha.size(), [&](int y) {
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
             const float c = coverage_[i];
@@ -76,10 +86,13 @@ StrokeEdges::StrokeEdges(std::span<const float> alpha, int w, int h) : alpha_(al
             const float gx = col(x + 1) - col(x - 1), gy = row(y + 1) - row(y - 1);
             const float len = std::hypot(gx, gy);
             const float nx = len > 1e-6f ? gx / len : 0, ny = len > 1e-6f ? gy / len : 0;
-            if (slot_.empty()) slot_.resize(alpha.size());
-            edges_.push_back({i, nx, ny, edgeOffset(nx, ny, c)});
-            slot_[i] = static_cast<uint32_t>(edges_.size());
+            found[static_cast<size_t>(y)].push_back({i, nx, ny, edgeOffset(nx, ny, c)});
         }
+    });
+    for (const auto& row : found) edges_.insert(edges_.end(), row.begin(), row.end());
+    if (edges_.empty()) return;
+    slot_.resize(alpha.size());
+    for (size_t k = 0; k < edges_.size(); ++k) slot_[edges_[k].at] = static_cast<uint32_t>(k + 1);
     fitNormals();
 }
 
@@ -89,7 +102,9 @@ StrokeEdges::StrokeEdges(std::span<const float> alpha, int w, int h) : alpha_(al
 void StrokeEdges::fitNormals()
 {
     const auto before = edges_;
-    for (Edge& e : edges_) {
+    // Vingt cases voisines au moins par bord : le seuil de parallelRows les compte
+    parallelRows(static_cast<int>(edges_.size()), edges_.size() * 20, [&](int k) {
+        Edge& e = edges_[static_cast<size_t>(k)];
         const int x = static_cast<int>(e.at % w_), y = static_cast<int>(e.at / w_);
         struct Point { float x, y; };
         std::array<Point, (2 * radius + 1) * (2 * radius + 1)> points;
@@ -111,7 +126,7 @@ void StrokeEdges::fitNormals()
                 sx += point.x;
                 sy += point.y;
             }
-        if (count < 3) continue;
+        if (count < 3) return;
         const float n = static_cast<float>(count);
         float xx = 0, xy = 0, yy = 0;
         for (size_t j = 0; j < count; ++j) {
@@ -121,15 +136,15 @@ void StrokeEdges::fitNormals()
             yy += v * v;
         }
         const float half = (xx + yy) / 2, delta = std::hypot((xx - yy) / 2, xy);
-        if (half + delta <= n * 0.7f * 0.7f || half - delta >= n * 0.1f * 0.1f) continue;
+        if (half + delta <= n * 0.7f * 0.7f || half - delta >= n * 0.1f * 0.1f) return;
         const float angle = 0.5f * std::atan2(2 * xy, xx - yy);
         const float nx = -std::sin(angle), ny = std::cos(angle);
         const float sign = nx * e.nx + ny * e.ny < 0 ? -1.f : 1.f;
         e = {e.at, nx * sign, ny * sign, edgeOffset(nx, ny, coverage_[e.at])};
-    }
+    });
 }
 
-void StrokeEdges::refine(Field field, float width, std::span<const size_t> nearest, std::span<float> distance) const
+void StrokeEdges::refine(Field field, float width, std::span<const uint32_t> nearest, std::span<float> distance) const
 {
     const bool inner = field == Field::Inside;
     if (nearest.empty() || !(inner ? hasPartial() : hasSharp())) return;
