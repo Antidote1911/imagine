@@ -276,6 +276,7 @@ add_library(imagine_core STATIC
     src/core/layermask.h  src/core/layermask.cpp
     src/core/transform.h  src/core/transform.cpp
     src/core/fileformat.h src/core/fileformat.cpp
+    src/core/copyfile.h src/core/copyfile.cpp
     src/core/parallel.h
     src/core/pyramid.h    src/core/pyramid.cpp
 )

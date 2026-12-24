@@ -44,6 +44,7 @@
 #include "filestream.h"
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <optional>
 #include <string>
@@ -60,6 +61,15 @@ std::optional<Path> decodePath(std::span<const uint8_t> bytes);
 std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng = {});
 // Les mêmes octets, écrits au fur et à mesure ; faux si le puits a refusé
 bool encodeDocument(const Document& doc, const FileSink& sink, std::span<const uint8_t> thumbnailPng = {});
+// Les mêmes octets, en deux parts (copies de secours, copyfile.h) : les gros morceaux, dont chaque tuile, sont donnés à store
+// l'un après l'autre, avant d'être compressés si deflate ; il rend la taille du morceau rangé, ou rien pour refuser. Le reste
+// va dans rest, et cuts dit où chaque morceau s'y insère
+using StorePiece = std::function<std::optional<uint64_t>(std::span<const uint8_t> raw, bool deflate)>;
+struct PieceCut {
+    uint64_t at = 0, stored = 0; // octets de rest avant ce morceau ; octets rangés jusqu'à lui compris
+};
+bool encodeDocument(const Document& doc, const StorePiece& store, std::vector<uint8_t>& rest, std::vector<PieceCut>& cuts);
+std::vector<uint8_t> deflatePiece(std::span<const uint8_t> raw); // comme le fait encodeDocument
 // Renvoie false et remplit error (texte pour l'utilisateur) si les données ne sont pas un document valide.
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error);
 // De même, sans garder le fichier en mémoire

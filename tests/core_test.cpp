@@ -2,6 +2,7 @@
 // d'affichage, géométrie.
 #include "dicomfixture.h"
 #include "psdstrict.h"
+#include "core/copyfile.h"
 #include "core/xmp.h"
 #include "core/frequency.h"
 #include "core/adjustnative.h"
@@ -29445,6 +29446,203 @@ static long memoryKb(const char* field)
     return -1;
 }
 
+// Copies de secours mises à jour sur place : les mêmes octets qu'un fichier Imagine, seules les tuiles changées écrites, et une
+// copie entière quel que soit l'instant d'une coupure
+static void testCopyFile()
+{
+    using namespace img;
+    using Bytes = std::vector<uint8_t>;
+    const PieceHasher hash = [](std::span<const uint8_t> v) { // assez pour un essai
+        PieceHash h{};
+        for (size_t k = 0; k < 4; ++k) {
+            uint64_t x = 14695981039346656037u + k * 1099511628211u;
+            for (const uint8_t b : v) x = (x ^ b) * 1099511628211u;
+            std::memcpy(h.data() + 8 * k, &x, 8);
+        }
+        return h;
+    };
+    // Un disque qui note ce qu'on lui demande ; refuse : le rang de l'opération refusée
+    struct Disk {
+        enum class Kind { Write, Resize, Sync };
+        struct Op {
+            Kind kind;
+            uint64_t at;
+            Bytes bytes;
+        };
+        Bytes now;
+        std::vector<Op> log;
+        size_t refused = SIZE_MAX;
+        static void apply(Bytes& to, const Op& op, size_t most = SIZE_MAX)
+        {
+            if (op.kind == Kind::Resize) to.resize(static_cast<size_t>(op.at));
+            if (op.kind != Kind::Write) return;
+            const size_t n = std::min(most, op.bytes.size()), at = static_cast<size_t>(op.at);
+            if (to.size() < at + n) to.resize(at + n);
+            std::copy_n(op.bytes.begin(), n, to.begin() + static_cast<std::ptrdiff_t>(at));
+        }
+        bool run(Op op)
+        {
+            if (log.size() == refused) return false;
+            apply(now, op);
+            log.push_back(std::move(op));
+            return true;
+        }
+        CopyFile file()
+        {
+            return {{now.size(), [this](uint64_t at, std::span<uint8_t> out) { return memorySource(now).read(at, out); }},
+                    {[this](uint64_t at, std::span<const uint8_t> v) { return run({Kind::Write, at, Bytes(v.begin(), v.end())}); }, [this](uint64_t size) { return run({Kind::Resize, size, {}}); }},
+                    [this] { return run({Kind::Sync, 0, {}}); }};
+        }
+    };
+    const auto content = [](const Bytes& file) {
+        Bytes out;
+        FileSource stream;
+        if (!openCopy(memorySource(file), stream)) return out;
+        out.resize(static_cast<size_t>(stream.size));
+        if (!stream.read(0, out)) out.clear();
+        return out;
+    };
+    uint32_t seed = 5;
+    const auto next = [&seed] {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        return seed ^= seed << 5;
+    };
+    const auto noise = [&](TileBuffer& b, int tx, int ty) {
+        for (uint8_t& v : b.writable(tx, ty).px) v = static_cast<uint8_t>(next());
+        for (size_t i = 3; i < static_cast<size_t>(kTile) * kTile * 4; i += 4) b.writable(tx, ty).px[i] = 255;
+    };
+    Document d(1000, 700);
+    for (const char* name : {"Fond", "Dessus"}) d.addLayer(name);
+    for (int l = 0; l < 2; ++l)
+        for (int ty = 0; ty < 3; ++ty)
+            for (int tx = 0; tx < 4; ++tx) noise(d.layer(l).pixels, tx, ty);
+    d.layer(1).mask.emplace(0);
+    d.layer(1).mask->pixels.fillRect({40, 50, 500, 400}, {180, 180, 180, 255});
+
+    // Chaque sorte de document : le flux relu est, octet pour octet, le fichier Imagine
+    {
+        std::vector<Document> all;
+        for (const auto& [sample, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}}) {
+            Document one = d;
+            if (sample != SampleType::U8) convertDepth(one, sample, false, "Fond", "Fusion");
+            if (mode != ColorMode::Rgb) CHECK(convertMode(one, mode, false, "Fond"));
+            all.push_back(one);
+        }
+        Document smart = d;
+        smart.setActive(0);
+        CHECK(convertToSmartObject(smart));
+        smart.duplicateLayer(0);
+        smart.setSelection(Mask::ellipse(1000, 700, 10, 20, 900, 600, true));
+        smart.xmp.assign(100000, 'x');
+        all.push_back(smart);
+        all.push_back(openPsd(readFixture("psd/ressources.psd")));
+        all.emplace_back(30, 20); // sans calque ni morceau
+        Disk disk; // le même fichier, d'un document à l'autre
+        for (const Document& one : all) {
+            CHECK(updateCopy(one, {}, disk.file(), hash));
+            CHECK(content(disk.now) == encodeDocument(one));
+        }
+    }
+    // Un document inchangé n'écrit que sa table ; une tuile, elle seule
+    Disk disk;
+    CopyStats stats;
+    const Bytes note{1, 2, 3};
+    CHECK(updateCopy(d, note, disk.file(), hash, &stats));
+    const uint64_t first = stats.bytes;
+    CHECK(stats.written == stats.pieces && stats.pieces > 20 && stats.size == disk.now.size());
+    CHECK(updateCopy(d, note, disk.file(), hash, &stats) && stats.written == 0 && stats.bytes < 10000);
+    noise(d.layer(0).pixels, 1, 1);
+    CHECK(updateCopy(d, note, disk.file(), hash, &stats) && stats.written == 1 && stats.bytes < first / 10);
+    FileSource stream;
+    Bytes said;
+    Document back(1, 1);
+    std::string error;
+    CHECK(openCopy(memorySource(disk.now), stream, &said) && said == note && decodeDocument(stream, back, error) && encodeDocument(back) == encodeDocument(d));
+    // Le fichier ne grossit pas sans fin : la place des tuiles remplacées resert
+    uint64_t most = 0;
+    for (int k = 0; k < 60; ++k) {
+        for (int n = 0; n < 6; ++n) noise(d.layer(static_cast<int>(next() % 2)).pixels, static_cast<int>(next() % 4), static_cast<int>(next() % 3));
+        CHECK(updateCopy(d, note, disk.file(), hash, &stats));
+        CHECK(disk.now.size() == stats.size);
+        most = std::max(most, stats.size);
+    }
+    CHECK(most < 2 * first);
+    // Des calques en moins : la fin du fichier s'en va
+    Document less = d;
+    less.removeLayer(1);
+    for (int k = 0; k < 3; ++k) CHECK(updateCopy(less, note, disk.file(), hash, &stats));
+    CHECK(content(disk.now) == encodeDocument(less));
+
+    // Coupures : après chaque opération, avec tout ou partie de ce qui n'était pas encore sur le disque, la dernière à moitié
+    CHECK(updateCopy(d, note, disk.file(), hash));
+    for (int turn = 0; turn < 3; ++turn) {
+        const Bytes start = disk.now, before = content(start);
+        disk.log.clear();
+        for (int n = 0; n < 3; ++n) noise(d.layer(n % 2).pixels, static_cast<int>(next() % 4), static_cast<int>(next() % 3));
+        d.layer(0).name = "Fond " + std::to_string(turn);
+        CHECK(updateCopy(d, note, disk.file(), hash));
+        const Bytes after = content(disk.now);
+        CHECK(before != after && after == encodeDocument(d) && disk.log.size() >= 7);
+        size_t synced = 0; // opérations sûrement sur le disque
+        int syncs = 0;
+        for (size_t k = 0; k <= disk.log.size(); ++k) {
+            if (k && disk.log[k - 1].kind == Disk::Kind::Sync) synced = k, ++syncs;
+            for (int way = 0; way < 5; ++way) {
+                Bytes file = start;
+                for (size_t i = 0; i < k; ++i)
+                    if (i < synced || way == 0 || way == 3 || (way < 3 && next() % 2)) Disk::apply(file, disk.log[i]);
+                if (way >= 3 && k < disk.log.size()) Disk::apply(file, disk.log[k], way == 3 ? disk.log[k].bytes.size() / 2 : next() % 40);
+                const Bytes got = content(file);
+                CHECK(got == before || got == after);
+                if (syncs == 0) CHECK(got == before);
+                if (syncs == 2) CHECK(got == after);
+                // La copie suivante part de là sans rien perdre
+                if (way == 0 && k % 3 == 0) {
+                    Disk again{file, {}};
+                    CHECK(updateCopy(less, note, again.file(), hash) && content(again.now) == encodeDocument(less));
+                }
+            }
+        }
+        // Une écriture refusée (disque plein) : la copie d'avant
+        for (size_t k = 0; k + 2 < disk.log.size(); k += 2) {
+            Disk full{start, {}, k};
+            CHECK(!updateCopy(d, note, full.file(), hash));
+            CHECK(content(full.now) == before);
+        }
+    }
+    // La toute première, coupée : pas une copie, et rien d'autre à la place
+    {
+        Disk one;
+        CHECK(updateCopy(less, note, one.file(), hash));
+        for (size_t k = 0; k + 1 < one.log.size(); ++k) {
+            Bytes file;
+            for (size_t i = 0; i < k; ++i) Disk::apply(file, one.log[i]);
+            const Bytes got = content(file);
+            CHECK(got.empty() || got == encodeDocument(less));
+        }
+    }
+    // Un morceau abîmé sur le disque ne reste pas dans les copies suivantes
+    Disk bent{disk.now, {}};
+    for (size_t at = 3 * 4096 + 100; at < bent.now.size(); at += 50000) bent.now[at] ^= 0x40;
+    if (updateCopy(d, note, bent.file(), hash, &stats)) CHECK(stats.written > 5 && content(bent.now) == encodeDocument(d));
+    // Un fichier altéré : relu ou refusé, sans plantage ; jamais écrit s'il n'est pas lisible
+    CHECK(!isCopyFile(memorySource(encodeDocument(less))) && !openCopy(memorySource({}), stream));
+    Disk small;
+    Document tiny(40, 30);
+    tiny.addLayer("Fond");
+    tiny.layer(0).pixels.fillRect({0, 0, 40, 30}, {9, 8, 7, 255});
+    CHECK(updateCopy(tiny, note, small.file(), hash) && updateCopy(tiny, note, small.file(), hash));
+    for (int k = 0; k < 3000; ++k) {
+        Bytes file = small.now;
+        for (int n = 0; n < 1 + k % 3; ++n) file[k % 2 ? 12288 + next() % (file.size() - 12288) : next() % 80 + (next() % 3) * 4096] ^= static_cast<uint8_t>(1 + next() % 255);
+        if (k % 7 == 0) file.resize(next() % file.size());
+        if (openCopy(memorySource(file), stream)) decodeDocument(stream, back, error);
+    }
+    Disk foreign{Bytes(20000, 7), {}};
+    CHECK(!updateCopy(tiny, note, foreign.file(), hash) && foreign.log.empty());
+}
+
 // Les fichiers lus et écrits par bandes donnent les mêmes octets et les mêmes pixels que d'un seul bloc
 static void testFilesByBands()
 {
@@ -38891,6 +39089,7 @@ static void testFrequencySeparation()
     X(testPsdDamaged) \
     X(testPsdStreamed) \
     X(testFilesByBands) \
+    X(testCopyFile) \
     X(testFillSharesTiles) \
     X(testPsdLarge) \
     X(testPsdAltered) \

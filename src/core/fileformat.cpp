@@ -53,17 +53,24 @@ std::vector<uint8_t> deflated(std::span<const uint8_t> raw)
     return buf;
 }
 
-// Écrit dans out ou, si un puits est donné, dans ce puits au fur et à mesure : out n'en garde alors que la fin
+// Écrit dans out ou, si un puits est donné, dans ce puits au fur et à mesure : out n'en garde alors que la fin. Si un magasin
+// est donné, les gros morceaux y vont, et out garde tout le reste
 class Writer {
 public:
     Writer() = default;
     explicit Writer(const FileSink& sink) : sink_(&sink) {}
+    explicit Writer(const StorePiece& store) : store_(&store) {}
     std::vector<uint8_t> out;
+    std::vector<PieceCut> cuts;
 
     bool ok() const { return ok_; }
     void bytes(const void* p, size_t n)
     {
         const auto* b = static_cast<const uint8_t*>(p);
+        if (store_ && n >= kPiece) {
+            piece({b, n}, false, false);
+            return;
+        }
         if (sink_ && out.size() + n > kHeld) {
             flush();
             if (n > kHeld) {
@@ -93,7 +100,7 @@ public:
     }
     void endSize(uint64_t start)
     {
-        const uint64_t len = base_ + out.size() - start;
+        const uint64_t len = base_ + out.size() - start + storedAfter(start);
         uint8_t b[8];
         for (int i = 0; i < 8; ++i) b[i] = static_cast<uint8_t>(len >> (8 * i));
         const uint64_t at = start - 8;
@@ -113,7 +120,13 @@ public:
         u32(static_cast<uint32_t>(z.size()));
         bytes(z.data(), z.size());
     }
-    void compressed(const uint8_t* data, size_t n) { packed(deflated({data, n})); }
+    void compressed(std::span<const uint8_t> raw)
+    {
+        if (store_) piece(raw, true, true);
+        else packed(deflated(raw));
+    }
+    void compressed(const uint8_t* data, size_t n) { compressed(std::span(data, n)); }
+    bool storing() const { return store_ != nullptr; }
     void flush()
     {
         if (!sink_ || out.empty()) return;
@@ -124,8 +137,24 @@ public:
 
 private:
     static constexpr size_t kHeld = 1 << 20;
+    static constexpr size_t kPiece = 1 << 16; // plus petit, un morceau coûterait plus à ranger qu'à réécrire
     void send(uint64_t at, std::span<const uint8_t> b) { ok_ = ok_ && sink_->write(at, b); }
+    void piece(std::span<const uint8_t> raw, bool deflate, bool sized)
+    {
+        cancellationPoint();
+        const std::optional<uint64_t> size = ok_ ? (*store_)(raw, deflate) : std::nullopt;
+        ok_ = size.has_value();
+        if (sized) u32(static_cast<uint32_t>(size.value_or(0)));
+        cuts.push_back({out.size(), (cuts.empty() ? 0 : cuts.back().stored) + size.value_or(0)});
+    }
+    // Les octets rangés depuis la position start de out
+    uint64_t storedAfter(uint64_t start) const
+    {
+        const auto first = std::ranges::lower_bound(cuts, start, {}, &PieceCut::at);
+        return first == cuts.end() ? 0 : cuts.back().stored - (first == cuts.begin() ? 0 : std::prev(first)->stored);
+    }
     const FileSink* sink_ = nullptr;
+    const StorePiece* store_ = nullptr;
     uint64_t base_ = 0; // octets déjà partis
     bool ok_ = true;
 };
@@ -138,6 +167,16 @@ struct RawTile {
 };
 template <class Head, class Raw> void writeTiles(Writer& w, size_t n, int parts, Head head, Raw raw)
 {
+    if (w.storing()) { // la plupart sont déjà rangées : rien à répartir
+        for (size_t k = 0; k < n && w.ok(); ++k) {
+            head(k);
+            for (int p = 0; p < parts; ++p) {
+                RawTile hold;
+                w.compressed(raw(k, p, hold));
+            }
+        }
+        return;
+    }
     const size_t batch = 2 * threadCount();
     std::vector<std::vector<uint8_t>> packed(std::min(batch, n) * static_cast<size_t>(parts));
     for (size_t from = 0; from < n && w.ok(); from += batch) {
@@ -2582,6 +2621,17 @@ bool encodeDocument(const Document& doc, const FileSink& sink, std::span<const u
     w.flush();
     return w.ok();
 }
+
+bool encodeDocument(const Document& doc, const StorePiece& store, std::vector<uint8_t>& rest, std::vector<PieceCut>& cuts)
+{
+    Writer w(store);
+    writeDocument(w, doc, {});
+    rest = std::move(w.out);
+    cuts = std::move(w.cuts);
+    return w.ok();
+}
+
+std::vector<uint8_t> deflatePiece(std::span<const uint8_t> raw) { return deflated(raw); }
 
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error) { return readDocument(Reader(data, size), doc, error); }
 bool decodeDocument(const FileSource& source, Document& doc, std::string& error) { return readDocument(Reader(source), doc, error); }

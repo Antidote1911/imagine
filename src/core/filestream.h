@@ -19,7 +19,7 @@ struct FileSource {
 };
 
 // Fichier écrit de même, d'un seul fil : write pose des octets à la fin (at est alors la taille du fichier) ou sur des octets
-// déjà écrits, resize raccourcit le fichier. Faux en cas d'échec : l'écriture s'arrête là.
+// déjà écrits, resize raccourcit le fichier (ou l'allonge de zéros, là où c'est dit). Faux en cas d'échec : l'écriture s'arrête là.
 struct FileSink {
     std::function<bool(uint64_t at, std::span<const uint8_t> bytes)> write;
     std::function<bool(uint64_t size)> resize;
