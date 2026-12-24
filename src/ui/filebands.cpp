@@ -22,7 +22,7 @@ img::FileSource Input::source()
             }};
 }
 
-bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill)
+bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly)
 {
     error.clear();
     QSaveFile out(path);
@@ -30,6 +30,7 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
         error = out.errorString();
         return false;
     }
+    if (ownerOnly) out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     const img::FileSink sink{[&](uint64_t at, std::span<const uint8_t> bytes) {
                                  const auto size = static_cast<qint64>(bytes.size());
                                  if (static_cast<uint64_t>(out.pos()) != at && !out.seek(static_cast<qint64>(at))) return false;

@@ -20064,6 +20064,22 @@ Do you want to continue?</translation>
         <source>Il faut appuyer fort pour peindre à pleine force.</source>
         <translation>Press hard to paint at full strength.</translation>
     </message>
+    <message>
+        <source>Enregistrer automatiquement les informations de récupération toutes les</source>
+        <translation>Automatically Save Recovery Information Every</translation>
+    </message>
+    <message>
+        <source>%1 minutes</source>
+        <translation>%1 minutes</translation>
+    </message>
+    <message>
+        <source>1 heure</source>
+        <translation>1 hour</translation>
+    </message>
+    <message>
+        <source>Rouvrir au lancement les documents récupérés</source>
+        <translation>Reopen recovered documents at launch</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -37084,6 +37100,43 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Page %1 : %2</source>
         <translation>Page %1: %2</translation>
+    </message>
+</context>
+<context>
+    <name>Recovery</name>
+    <message>
+        <source>le dossier « %1 » ne peut pas être créé</source>
+        <translation>the folder &quot;%1&quot; can&apos;t be created</translation>
+    </message>
+    <message>
+        <source>Document récupéré</source>
+        <translation>Recovered document</translation>
+    </message>
+    <message>
+        <source>erreur inconnue</source>
+        <translation>unknown error</translation>
+    </message>
+    <message>
+        <source>mémoire insuffisante</source>
+        <translation>not enough memory</translation>
+    </message>
+    <message>
+        <source>Les informations de récupération n&apos;ont pas pu être enregistrées : %1. Nouvel essai à l&apos;intervalle suivant.</source>
+        <translation>Recovery information couldn&apos;t be saved: %1. Trying again at the next interval.</translation>
+    </message>
+    <message>
+        <source>« %1 » a été récupéré.</source>
+        <translation>Recovered &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Récupération</source>
+        <translation>Recovery</translation>
+    </message>
+    <message>
+        <source>Ces documents non enregistrés n&apos;ont pas pu être récupérés. Leurs copies restent sur le disque :
+%1</source>
+        <translation>These unsaved documents couldn&apos;t be recovered. Their copies stay on disk:
+%1</translation>
     </message>
 </context>
 </TS>

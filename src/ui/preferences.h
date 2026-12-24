@@ -79,6 +79,13 @@ struct Preferences {
     int imagePreviews = 0, maximizePsd = 0;
     // « Ignorer les métadonnées de rotation » : un JPEG, un PNG et un WebP fixe s'ouvrent tels que leurs pixels sont rangés
     bool ignoreRotation = false;
+    // Copies de secours (recovery.h) : intervalles et valeurs de départ de PhotoCraft. Un autre nombre de minutes prend le
+    // choix le plus proche, le plus grand à égalité
+    static constexpr std::array<int, 5> kRecoveryMinutes{5, 10, 15, 30, 60};
+    static int nearestRecoveryMinutes(int minutes);
+    bool autoRecovery = true;
+    int recoveryMinutes = 10;
+    bool recoverOnLaunch = true;
     // Exportation : exportation rapide (valeurs par défaut de PhotoCraft)
     int quickFormat = 0; // 0 PNG, 1 JPG, 2 GIF, 3 SVG, 4 WebP, 5 OpenEXR
     bool quickTransparency = true;

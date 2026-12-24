@@ -117,6 +117,7 @@ public:
     LinkedFiles& linkedFiles() { return linkedFiles_; }
     const LinkedFiles& linkedFiles() const { return linkedFiles_; }
     bool isModified() const { return modified_; }
+    uint64_t revision() const { return revision_; } // change à chaque modification à enregistrer (copies de secours) ; jamais 0
     // Fichier › Générer › Fichiers d'image : activé pour ce document (hors historique, comme dans Photoshop)
     bool imageAssets() const { return imageAssets_; }
     void setImageAssets(bool on) { imageAssets_ = on; }
@@ -214,6 +215,9 @@ public:
     // celui qu'une autre application a modifié depuis (#6596). Un fichier disparu ne compte pas comme modifié
     void stampFile();
     bool changedOnDisk() const;
+    const std::optional<std::pair<qint64, QDateTime>>& fileStamp() const { return fileStamp_; }
+    // Relu d'une copie de secours : à enregistrer, sur son fichier s'il en avait un, tel qu'il le connaissait
+    void setRecovered(const QString& name, const QString& path, const std::optional<std::pair<qint64, QDateTime>>& stamp);
 
     // Image fusionnée de tout le document (RGBA prémultiplié).
     QImage render() const;
@@ -1469,6 +1473,7 @@ private:
     QPointer<Session> smartParent_;
     uint64_t smartContentsId_ = 0;
     bool modified_ = false;
+    uint64_t revision_ = 1;
     bool fileReplaced_ = false;
     std::optional<std::pair<qint64, QDateTime>> fileStamp_; // taille et date de path_ à la dernière lecture ou écriture
     int layerCounter_ = 0;

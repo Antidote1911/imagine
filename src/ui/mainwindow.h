@@ -240,6 +240,10 @@ public:
     // Ouvre un document déjà lu, au premier plan (path vide : jamais enregistré, nommé name) ; les ferme tous sans question
     CanvasWidget* addDocument(img::Document doc, const QString& path, const QString& name = {});
     void dropDocuments();
+    // Copies de secours dans dir (recovery.h), et réouverture de celles qu'un plantage a laissées. Seul le programme lancé
+    // normalement l'appelle : imagine-cli, les droplets et les essais n'en ont pas
+    void startRecovery(const QString& dir);
+    class Recovery* recovery() const { return recovery_; }
     CanvasWidget* currentCanvas() const;
     bool closeDocumentView(CanvasWidget* canvas); // ferme l'onglet de la vue (false si l'utilisateur annule)
     // Symétrie de peinture : mode (img::SymmetryMode) ou -1 pour la désactiver ; axes < 0 : demande le nombre de
@@ -366,6 +370,8 @@ private:
     void colorSettingsChanged();
     CanvasWidget* addCanvas(Session* session, const CanvasWidget* after = nullptr);
     class LinkWatch;
+    friend class Recovery;
+    class Recovery* recovery_ = nullptr;
     void watchLinks(Session* session);
     void currentChanged();
     void updateActions();
@@ -549,6 +555,7 @@ private:
     void updateInfoMeasure(); // angle et distances de l'outil Règle dans le panneau Informations
     bool infoMeasured_ = false; // panneau Infos : tout sauf le pointeur
     void updateInfoPointer(std::optional<QPointF> docPos);
+    void removeDocument(int index);
     bool closeTab(int index); // false si l'utilisateur annule
     bool closeAll();
     void resizeBrush(bool larger);

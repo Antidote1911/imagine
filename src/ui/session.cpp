@@ -164,6 +164,14 @@ bool Session::changedOnDisk() const
     return fileStamp_ && now && *now != *fileStamp_;
 }
 
+void Session::setRecovered(const QString& name, const QString& path, const std::optional<std::pair<qint64, QDateTime>>& stamp)
+{
+    path_ = path;
+    fileStamp_ = stamp;
+    setUntitledName(name);
+    setModified(true);
+}
+
 void Session::markSaved(const QString& path)
 {
     dropFloating(); // l'état enregistré n'est plus remplacé
@@ -273,6 +281,7 @@ bool Session::setHistorySourceSnapshot(int i)
 
 void Session::setModified(bool m)
 {
+    if (m) ++revision_;
     if (modified_ == m) return;
     modified_ = m;
     emit titleChanged();

@@ -260,6 +260,14 @@ std::vector<SettingHit> settingSuggestions(const std::vector<SettingHit>& all, c
 
 } // namespace
 
+int Preferences::nearestRecoveryMinutes(int minutes)
+{
+    int best = kRecoveryMinutes.front();
+    for (const int m : kRecoveryMinutes)
+        if (std::abs(m - qint64(minutes)) <= std::abs(best - qint64(minutes))) best = m;
+    return best;
+}
+
 Preferences Preferences::load()
 {
     QSettings s;
@@ -312,6 +320,9 @@ Preferences Preferences::load()
     p.pdfDpi = std::clamp(s.value(QStringLiteral("prefs/pdfDpi"), p.pdfDpi).toDouble(), 1.0, 2400.0);
     p.imagePreviews = std::clamp(s.value(QStringLiteral("prefs/imagePreviews"), p.imagePreviews).toInt(), 0, 2);
     p.ignoreRotation = s.value(QStringLiteral("prefs/ignoreRotation"), p.ignoreRotation).toBool();
+    p.autoRecovery = s.value(QStringLiteral("prefs/autoRecovery"), p.autoRecovery).toBool();
+    p.recoveryMinutes = nearestRecoveryMinutes(s.value(QStringLiteral("prefs/recoveryMinutes"), p.recoveryMinutes).toInt());
+    p.recoverOnLaunch = s.value(QStringLiteral("prefs/recoverOnLaunch"), p.recoverOnLaunch).toBool();
     p.maximizePsd = std::clamp(s.value(QStringLiteral("prefs/maximizePsd"), p.maximizePsd).toInt(), 0, 2);
     p.pdfFirstPage = std::max(0, s.value(QStringLiteral("prefs/pdfFirstPage"), p.pdfFirstPage).toInt());
     p.pdfLastPage = std::max(0, s.value(QStringLiteral("prefs/pdfLastPage"), p.pdfLastPage).toInt());
@@ -440,6 +451,9 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/lutFolder"), lutFolder);
     s.setValue(QStringLiteral("prefs/imagePreviews"), imagePreviews);
     s.setValue(QStringLiteral("prefs/maximizePsd"), maximizePsd);
+    s.setValue(QStringLiteral("prefs/autoRecovery"), autoRecovery);
+    s.setValue(QStringLiteral("prefs/recoveryMinutes"), recoveryMinutes);
+    s.setValue(QStringLiteral("prefs/recoverOnLaunch"), recoverOnLaunch);
     s.setValue(QStringLiteral("prefs/ignoreRotation"), ignoreRotation);
     s.setValue(QStringLiteral("prefs/pdfDpi"), pdfDpi);
     s.setValue(QStringLiteral("prefs/pdfFirstPage"), pdfFirstPage);
@@ -914,6 +928,23 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* files = new QFormLayout;
     files->addRow(QCoreApplication::translate("Preferences", "Aperçus d'image :"), previews);
     files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), greyedCombo({QCoreApplication::translate("Preferences", "Minuscules")}));
+    auto* recovery = check(QCoreApplication::translate("Preferences", "Enregistrer automatiquement les informations de récupération toutes les"), prefs.autoRecovery);
+    recovery->setObjectName(QStringLiteral("prefsAutoRecovery"));
+    auto* recoveryEvery = new QComboBox;
+    recoveryEvery->setObjectName(QStringLiteral("prefsRecoveryMinutes"));
+    for (const int m : Preferences::kRecoveryMinutes)
+        recoveryEvery->addItem(m == 60 ? QCoreApplication::translate("Preferences", "1 heure") : QCoreApplication::translate("Preferences", "%1 minutes").arg(m), m);
+    recoveryEvery->setCurrentIndex(recoveryEvery->findData(Preferences::nearestRecoveryMinutes(prefs.recoveryMinutes)));
+    recoveryEvery->setEnabled(prefs.autoRecovery);
+    QObject::connect(recovery, &QCheckBox::toggled, recoveryEvery, &QWidget::setEnabled);
+    auto* recoveryLine = new QHBoxLayout;
+    recoveryLine->addWidget(recovery);
+    recoveryLine->addWidget(recoveryEvery);
+    recoveryLine->addStretch();
+    files->addRow(recoveryLine);
+    auto* recoverOnLaunch = check(QCoreApplication::translate("Preferences", "Rouvrir au lancement les documents récupérés"), prefs.recoverOnLaunch);
+    recoverOnLaunch->setObjectName(QStringLiteral("prefsRecoverOnLaunch"));
+    files->addRow(recoverOnLaunch);
     // Avant la question de compatibilité, comme dans PhotoCraft (#25913)
     auto* ignoreRotation = check(QCoreApplication::translate("Preferences", "Ignorer les métadonnées de rotation"), prefs.ignoreRotation);
     ignoreRotation->setObjectName(QStringLiteral("prefsIgnoreRotation"));
@@ -1863,6 +1894,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.lutFolder = lutFolder->text();
     prefs.imagePreviews = previews->currentIndex();
     prefs.maximizePsd = maximize->currentIndex();
+    prefs.autoRecovery = recovery->isChecked();
+    prefs.recoveryMinutes = recoveryEvery->currentData().toInt();
+    prefs.recoverOnLaunch = recoverOnLaunch->isChecked();
     prefs.pdfDpi = pdfDpi->value();
     prefs.pdfFirstPage = pdfFirst->value();
     prefs.pdfLastPage = pdfLast->value();

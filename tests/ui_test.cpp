@@ -42,6 +42,7 @@
 #include "core/filtergallery.h"
 #include "core/parallel.h"
 #include "core/plugin.h"
+#include "recovery.h"
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
 #include <QColorSpace>
@@ -71373,6 +71374,408 @@ private slots:
 #endif
     }
 
+    // Copies de secours (src/ui/recovery.h) : le dossier, ses verrous, ce qui se relit et ce qui reste
+    void recoveryStore()
+    {
+        QTemporaryDir dir;
+        const QString place = dir.filePath(QStringLiteral("état/Recovery"));
+        const auto names = [&](const QString& pattern) { return QDir(place).entryList({pattern}, QDir::Files | QDir::Hidden, QDir::Name); };
+        img::Document doc(300, 200);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect({0, 0, 300, 200}, {200, 10, 20, 255});
+        img::Document back;
+        QString error;
+        auto first = std::make_unique<RecoveryStore>(place);
+        QVERIFY(first->claim().empty() && !QFileInfo::exists(place)); // rien n'est créé pour lire
+        const QString a = first->newKey(), b = first->newKey();
+        QVERIFY(a != b && RecoveryStore(place).newKey() != a);
+        QVERIFY2(first->write(a, doc, {QStringLiteral("Été.psd"), QStringLiteral("/tmp/Été.psd"), 1234, 5678, 100, true}, error), qPrintable(error));
+        QVERIFY2(first->write(b, doc, {QStringLiteral("Sans titre 1"), {}, -1, 0, 200, false}, error), qPrintable(error));
+#ifdef Q_OS_UNIX
+        // À l'utilisateur seul
+        const auto mode = [](const QString& path) { return QFileInfo(path).permissions() & QFileDevice::Permissions(0x0077); };
+        QCOMPARE(mode(place), QFileDevice::Permissions());
+        for (const QString& f : names(QStringLiteral("*"))) QVERIFY2(!mode(place + QLatin1Char('/') + f), qPrintable(f));
+#endif
+        // Un autre programme ne prend pas celles d'un programme ouvert
+        RecoveryStore other(place);
+        QVERIFY(other.claim().empty());
+        first.reset(); // disparu
+        auto left = other.claim();
+        QCOMPARE(left.size(), size_t(2));
+        QCOMPARE(left[0].key, b); // la plus récente d'abord
+        QCOMPARE(left[1].info.name, QStringLiteral("Été.psd"));
+        QCOMPARE(left[1].info.path, QStringLiteral("/tmp/Été.psd"));
+        QVERIFY(left[1].info.size == 1234 && left[1].info.modified == 5678 && left[1].info.upright && left[0].info.size == -1);
+        QVERIFY(other.read(a, back, error));
+        QCOMPARE(back.layer(0).pixels.pixel(5, 5), (img::Rgba8{200, 10, 20, 255}));
+        QVERIFY(RecoveryStore(place).claim().empty()); // reprises
+        QCOMPARE(names(QStringLiteral("*.imagine")).size(), 2); // les relire ne les enlève pas
+        other.discard(b);
+        QCOMPARE(names(QStringLiteral("*.imagine")), QStringList{a + QStringLiteral(".imagine")});
+        QCOMPARE(names(QStringLiteral("*")).size(), 3);
+        // Une copie illisible reste, et celle qui a perdu sa description se relit sans fichier
+        const QString bad = place + QStringLiteral("/doc-mal-1.imagine"), alone = place + QStringLiteral("/doc-seul-1.imagine");
+        QVERIFY(writeText(bad, "pas un document"));
+        QVERIFY(QFile::copy(place + QLatin1Char('/') + a + QStringLiteral(".imagine"), alone));
+        QVERIFY(writeText(place + QStringLiteral("/doc-seul-1.json"), "{coupé"));
+        // Les restes d'une écriture coupée s'en vont après un jour ; pas les récents, ni les copies, ni les fichiers inconnus
+        const QStringList old{QStringLiteral("doc-x-1.imagine.AbCd12"), QStringLiteral("doc-x-2.json"), QStringLiteral("doc-x-3.lock"), QStringLiteral("note.txt")};
+        for (const QString& f : old) {
+            QVERIFY(writeText(place + QLatin1Char('/') + f, "x"));
+            QFile at(place + QLatin1Char('/') + f);
+            QVERIFY(at.open(QIODevice::ReadWrite) && at.setFileTime(QDateTime::currentDateTime().addDays(-2), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(writeText(place + QStringLiteral("/doc-y-1.imagine.AbCd12"), "x"));
+        {
+            RecoveryStore next(place);
+            left = next.claim();
+            QCOMPARE(left.size(), size_t(2));
+            for (const auto& e : left) {
+                QCOMPARE(e.info.path, QString());
+                const bool good = next.read(e.key, back, error);
+                QCOMPARE(good, e.key == QLatin1String("doc-seul-1"));
+                if (good) QCOMPARE(e.info.name, QStringLiteral("Document récupéré"));
+            }
+        }
+        for (const QString& f : old) QCOMPARE(QFileInfo::exists(place + QLatin1Char('/') + f), f == QLatin1String("note.txt"));
+        QVERIFY(QFileInfo::exists(bad) && QFileInfo::exists(alone) && QFileInfo::exists(place + QStringLiteral("/doc-y-1.imagine.AbCd12")));
+#ifdef Q_OS_LINUX
+        // Disque plein : l'ancienne copie reste entière
+        const QString copy = other.copyPath(a);
+        const QByteArray before = readBytes(copy);
+        img::Document big(900, 700);
+        big.addLayer("Bruit");
+        for (int y = 0; y < 700; ++y)
+            for (int x = 0; x < 900; ++x) {
+                const uint32_t v = (uint32_t(x) * 2654435761u) ^ (uint32_t(y) * 1664525u);
+                big.layer(0).pixels.writable(x / img::kTile, y / img::kTile).at(x % img::kTile, y % img::kTile)[0] = uint8_t(v >> 13);
+            }
+        rlimit was{};
+        QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+        const auto signal = std::signal(SIGXFSZ, SIG_IGN);
+        rlimit small = was;
+        small.rlim_cur = 20000;
+        setrlimit(RLIMIT_FSIZE, &small);
+        error.clear();
+        const bool ok = other.write(a, big, {}, error);
+        setrlimit(RLIMIT_FSIZE, &was);
+        std::signal(SIGXFSZ, signal);
+        QVERIFY(!ok && !error.isEmpty());
+        QVERIFY(readBytes(copy) == before);
+        // Le dossier disparaît : la copie suivante le refait, et le tient de nouveau
+        QVERIFY(QDir(place).removeRecursively());
+        QVERIFY2(other.write(a, doc, {}, error), qPrintable(error));
+        QVERIFY(RecoveryStore(place).claim().empty());
+#endif
+    }
+
+    // Les documents ouverts : quand la copie part, ce qu'elle contient, quand elle s'en va
+    void recoveryCopies()
+    {
+        QTemporaryDir dir;
+        const QString place = dir.filePath(QStringLiteral("Recovery")), file = dir.filePath(QStringLiteral("photo.imagine"));
+        const auto copies = [&] { return QDir(place).entryInfoList({QStringLiteral("*.imagine")}, QDir::Files, QDir::Name); };
+        const auto read = [](const QString& path) {
+            img::Document d;
+            QString error;
+            return Session::readNative(path, d, error) ? std::optional(d) : std::nullopt;
+        };
+        const img::Rgba8 red{255, 0, 0, 255}, blue{0, 0, 255, 255};
+        QByteArray original;
+        QString key, name;
+        {
+            MainWindow w;
+            w.resize(1000, 800);
+            w.show();
+            QVERIFY(w.recovery() == nullptr); // un essai ou imagine-cli n'en a pas
+            w.startRecovery(place);
+            Recovery& r = *w.recovery();
+            const auto turn = [&] {
+                r.saveNow();
+                QTRY_VERIFY_WITH_TIMEOUT(!r.working(), 20000);
+            };
+            CanvasWidget* canvas = w.newDocument(400, 300, true);
+            Session* s = canvas->session();
+            const auto fill = [&](img::Rgba8 c) {
+                s->doc().layer(0).pixels.fillRect({0, 0, 400, 300}, c);
+                s->commit(QStringLiteral("Remplir"));
+            };
+            QString error;
+            QVERIFY(s->writeNative(file, error));
+            s->markSaved(file);
+            original = readBytes(file);
+            turn();
+            QVERIFY(copies().isEmpty()); // rien à garder d'un document enregistré
+            fill(red);
+            const QString title = s->title(), tab = w.windowTitle();
+            const int states = s->history().count();
+            turn();
+            QCOMPARE(copies().size(), 1);
+            key = copies().first().completeBaseName();
+            QVERIFY(read(copies().first().filePath())->layer(0).pixels.pixel(5, 5) == red);
+            // Le document, son titre et son fichier n'ont rien vu
+            QVERIFY(s->isModified() && s->title() == title && w.windowTitle() == tab && s->history().count() == states && s->path() == file);
+            QVERIFY(readBytes(file) == original);
+            // Sans modification, elle ne se réécrit pas
+            const QDateTime written = copies().first().lastModified();
+            QTest::qWait(30);
+            turn();
+            QCOMPARE(copies().first().lastModified(), written);
+            // Un trait en cours se finit d'abord
+            w.setTool(Tool::Brush);
+            const auto at = [&](int x, int y) { return canvas->fromDoc(QPointF(x, y)).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(100, 100));
+            QTest::mouseMove(canvas, at(200, 120));
+            QVERIFY(canvas->isStroking());
+            r.saveNow();
+            QTest::qWait(700);
+            QVERIFY(r.working() && canvas->isStroking());
+            QCOMPARE(copies().first().lastModified(), written);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(200, 120));
+            QTRY_VERIFY_WITH_TIMEOUT(!r.working(), 20000);
+            QVERIFY(copies().first().lastModified() > written);
+            QVERIFY(!(read(copies().first().filePath())->layer(0).pixels.pixel(100, 100) == red));
+            // Un aperçu n'y est jamais : l'état validé, puis le document une fois l'aperçu refermé
+            fill(red);
+            s->previewAdjustment({.kind = img::Adjustment::Kind::Invert});
+            QVERIFY(s->previewing() && !(s->doc().layer(0).pixels.pixel(5, 5) == red));
+            turn();
+            QVERIFY(s->previewing() && read(copies().first().filePath())->layer(0).pixels.pixel(5, 5) == red);
+            s->endPreview(true, QStringLiteral("Filtre"));
+            fill(blue);
+            turn();
+            QVERIFY(read(copies().first().filePath())->layer(0).pixels.pixel(5, 5) == blue);
+            QCOMPARE(copies().size(), 1); // toujours la même
+            // Enregistré : elle s'en va ; modifié de nouveau : il y en a une autre
+            QVERIFY(s->writeNative(file, error));
+            s->markSaved(file);
+            QTRY_VERIFY(copies().isEmpty() && !r.working());
+            original = readBytes(file);
+            // Un document fermé sans l'enregistrer n'en laisse pas, même pendant que sa copie s'écrit
+            fill(red);
+            r.saveNow();
+            s->setUnsaved(false);
+            QVERIFY(w.closeDocumentView(canvas));
+            QTRY_VERIFY(!r.working());
+            QVERIFY(QDir(place).entryList(QDir::Files | QDir::Hidden).isEmpty());
+            // Dossier interdit : un seul message, puis de nouveau une copie
+            Session* t = w.newDocument(64, 64, true)->session();
+            t->setUnsaved(true);
+            name = t->title();
+            QVERIFY(QDir(place).removeRecursively() && writeText(place, "un fichier à cette place"));
+            turn();
+            QVERIFY2(w.statusBar()->currentMessage().contains(QStringLiteral("récupération")), qPrintable(w.statusBar()->currentMessage()));
+            w.statusBar()->clearMessage();
+            turn();
+            QVERIFY(w.statusBar()->currentMessage().isEmpty() && t->isModified());
+            QVERIFY(QFile::remove(place));
+            turn(); // sans autre modification
+            QCOMPARE(copies().size(), 1);
+            // Désactivé dans les Préférences, ou un autre intervalle
+            Preferences p;
+            for (const auto& [given, kept] : {std::pair{1, 5}, {10, 10}, {12, 10}, {20, 15}, {45, 60}, {900, 60}}) QCOMPARE(Preferences::nearestRecoveryMinutes(given), kept);
+            QVERIFY(p.autoRecovery && p.recoverOnLaunch && p.recoveryMinutes == 10);
+            // La fenêtre disparaît sans que l'utilisateur ait rien fermé : la copie reste
+            Session* u = w.addDocument(*read(file), file)->session();
+            u->doc().layer(0).pixels.fillRect({0, 0, 400, 300}, red);
+            u->commit(QStringLiteral("Remplir"));
+            turn();
+            QCOMPARE(copies().size(), 2);
+        }
+        QCOMPARE(copies().size(), 2);
+        QVERIFY(writeText(place + QStringLiteral("/doc-mauvais-1.imagine"), "x"));
+        QSettings().remove(QStringLiteral("recovery/unreadable"));
+        for (int launch = 0; launch < 2; ++launch) { // relire ne supprime rien : le deuxième lancement les retrouve
+            MainWindow w;
+            w.show();
+            w.startRecovery(place);
+            Session* mine = w.newDocument(32, 32, true)->session();
+            QTRY_COMPARE_WITH_TIMEOUT(w.documentArea()->count(), 3, 20000);
+            QCOMPARE(w.currentSession(), mine); // le document au premier plan le reste
+            Session *photo = nullptr, *untitled = nullptr;
+            for (int i = 0; i < 3; ++i)
+                if (Session* s = w.canvasAt(i)->session(); s != mine) (s->path().isEmpty() ? untitled : photo) = s;
+            QVERIFY(photo && untitled && photo->isModified() && untitled->isModified());
+            QCOMPARE(photo->path(), file);
+            QCOMPARE(photo->title(), QStringLiteral("photo.imagine"));
+            QCOMPARE(photo->doc().layer(0).pixels.pixel(5, 5), red);
+            QCOMPARE(untitled->title(), name);
+            QVERIFY(w.newDocument(8, 8, true)->session()->title() != name); // les suivants n'en reprennent pas le nom
+            QVERIFY(w.closeDocumentView(w.currentCanvas()));
+            QVERIFY(!photo->changedOnDisk() && readBytes(file) == original);
+            // La copie illisible est dite une fois, et reste
+            const auto box = [&] { return w.findChild<QMessageBox*>(QStringLiteral("recoveryUnreadable")); };
+            if (launch == 0) {
+                QTRY_VERIFY(box());
+                QVERIFY(box()->text().contains(QStringLiteral("doc-mauvais-1")));
+                box()->accept();
+            } else {
+                QTest::qWait(600);
+                QVERIFY(!box());
+            }
+            QCOMPARE(copies().size(), 3);
+            // Les copies sont à jour : pas de réécriture
+            const QDateTime written = QFileInfo(place + QLatin1Char('/') + copies().first().fileName()).lastModified();
+            w.recovery()->saveNow();
+            QTRY_VERIFY(!w.recovery()->working());
+            QCOMPARE(copies().first().lastModified(), written);
+            if (launch == 0) continue;
+            // Le fichier a changé depuis que le document l'a lu : Enregistrer demandera, comme avant le plantage
+            QVERIFY(writeText(file, "écrit par une autre application"));
+            QVERIFY(photo->changedOnDisk());
+            w.dropDocuments();
+            QTRY_COMPARE(copies().size(), 1);
+        }
+        QCOMPARE(copies().first().completeBaseName(), QStringLiteral("doc-mauvais-1"));
+        QSettings().remove(QStringLiteral("recovery/unreadable"));
+    }
+
+    // Le vrai programme, tué pendant que des documents sont modifiés, puis relancé
+    void recoveryAfterKill()
+    {
+        QTemporaryDir dir;
+        const QStringList home{QStringLiteral("HOME=") + dir.path(), QStringLiteral("XDG_CONFIG_HOME=") + dir.path(), QStringLiteral("XDG_DATA_HOME=") + dir.path(), QStringLiteral("XDG_CACHE_HOME=") + dir.path(),
+                               QStringLiteral("XDG_STATE_HOME=") + dir.path() + QStringLiteral("/state"), QStringLiteral("IMAGINE_RECOVERY_SECONDS=1"),
+                               QStringLiteral("IMAGINE_CONTROL_TOKEN=") + remote::newToken()};
+        QStringList files;
+        {
+            MainWindow w;
+            QString error;
+            const auto keep = [&](Session* s, const char* name) {
+                files << dir.filePath(QLatin1String(name));
+                return s->writeNative(files.last(), error);
+            };
+            Session* video = w.newDocument(80, 60, true)->session();
+            w.command(QStringLiteral("layer.videoLayers.newBlankVideoLayer"))->trigger();
+            video->doc().activeLayer()->pixels.fillRect({0, 0, 40, 60}, {10, 200, 30, 255});
+            video->commit(QStringLiteral("Remplir"));
+            QVERIFY(keep(video, "vidéo.imagine"));
+            Session* smart = w.newDocument(80, 60, false)->session();
+            smart->doc().layer(0).pixels.fillRect({10, 10, 30, 30}, {200, 40, 30, 255});
+            QVERIFY(img::convertToSmartObject(smart->doc()));
+            smart->commit(QStringLiteral("Convertir"));
+            QVERIFY(keep(smart, "objets.imagine"));
+            img::Document hdr(80, 60);
+            hdr.addLayer("Fond");
+            hdr.layer(0).pixels.fillRect({0, 0, 80, 60}, {128, 128, 128, 255});
+            QVERIFY(img::convertDepth(hdr, img::SampleType::F32, false, "", ""));
+            QVERIFY(keep(w.addDocument(std::move(hdr), {}, QStringLiteral("hdr"))->session(), "hdr.imagine"));
+            w.dropDocuments();
+        }
+        QList<QByteArray> originals;
+        for (const QString& f : files) originals << readBytes(f);
+        const QString place = dir.filePath(QStringLiteral("state/Imagine/Recovery"));
+        const auto copies = [&] { return QDir(place).entryInfoList({QStringLiteral("*.imagine")}, QDir::Files); };
+        // Un programme lancé, et sa connexion
+        struct Run {
+            Run(const QStringList& env, const QStringList& open = {}) : p(QStringList{QStringLiteral("--control"), QStringLiteral("0")} + open, env, QStringLiteral(IMAGINE_PROGRAM))
+            {
+                QByteArray line;
+                for (int i = 0; i < 20 && !line.startsWith("control server on "); ++i) line = p.line(true);
+                link = std::make_unique<ControlLink>(line.mid(28).trimmed().toUShort());
+                link->ask("auth", {{QStringLiteral("token"), env.last().section(QLatin1Char('='), 1)}});
+            }
+            QJsonArray documents() { return link->ask("session.list").value(QLatin1String("result")).toObject().value(QLatin1String("documents")).toArray(); }
+            void kill()
+            {
+                p.p.kill(); // SIGKILL
+                p.p.waitForFinished();
+            }
+            Piloted p;
+            std::unique_ptr<ControlLink> link;
+        };
+        const auto recovered = [&](Run& run) {
+            const QJsonArray all = run.documents();
+            QStringList found;
+            for (const QJsonValue& d : all)
+                if (d.toObject().value(QLatin1String("dirty")).toBool()) found << d.toObject().value(QLatin1String("path")).toString();
+            found.sort();
+            return all.size() == 3 ? found : QStringList();
+        };
+        QStringList sorted = files;
+        sorted.sort();
+        {
+            Run run(home, files);
+            QTRY_COMPARE_WITH_TIMEOUT(run.documents().size(), 3, 20000);
+            for (int i = 0; i < 3; ++i) {
+                QVERIFY(run.link->ask("doc.select", {{QStringLiteral("index"), i}}).value(QLatin1String("ok")).toBool());
+                const QJsonObject done = run.link->ask("engine.execute", {{QStringLiteral("command"), QStringLiteral("layer.new.layer")}});
+                QVERIFY2(done.value(QLatin1String("ok")).toBool(), QJsonDocument(done).toJson().constData());
+            }
+            QTRY_COMPARE_WITH_TIMEOUT(copies().size(), 3, 20000);
+            QTRY_COMPARE_WITH_TIMEOUT(QDir(place).entryList({QStringLiteral("*.json")}).size(), 3, 20000);
+            run.kill();
+        }
+        for (int i = 0; i < 3; ++i) QVERIFY(readBytes(files[i]) == originals[i]);
+        // Ce que contiennent les copies
+        int videos = 0, smarts = 0, floats = 0;
+        for (const QFileInfo& c : copies()) {
+            img::Document d;
+            QString error;
+            QVERIFY2(Session::readNative(c.filePath(), d, error), qPrintable(error));
+            QCOMPARE(d.layerCount() - (d.color.format.sample == img::SampleType::F32 || d.layer(0).smart ? 1 : 2), 1); // le calque ajouté
+            for (const img::Layer& l : d.layers()) {
+                videos += img::isVideo(l) && d.timeline && l.pixels.pixel(5, 5) == img::Rgba8{10, 200, 30, 255};
+                smarts += l.smart && l.smart->contents && l.pixels.pixel(20, 20) == img::Rgba8{200, 40, 30, 255};
+            }
+            floats += d.color.format.sample == img::SampleType::F32 && d.layer(0).pixels.tile(0, 0)->native;
+        }
+        QCOMPARE((std::array{videos, smarts, floats}), (std::array{1, 1, 1}));
+        {
+            Run run(home);
+            QTRY_COMPARE_WITH_TIMEOUT(recovered(run), sorted, 20000);
+            // Un deuxième Imagine n'y touche pas
+            Run second(home);
+            QTest::qWait(2000);
+            QCOMPARE(second.documents().size(), 0);
+            QVERIFY(second.link->ask("app.quit").value(QLatin1String("ok")).toBool());
+            QTRY_VERIFY_WITH_TIMEOUT(second.p.p.state() == QProcess::NotRunning, 20000);
+            QCOMPARE(copies().size(), 3);
+            run.kill(); // de nouveau, sans avoir rien modifié
+        }
+        QCOMPARE(copies().size(), 3);
+        {
+            Run run(home);
+            QTRY_COMPARE_WITH_TIMEOUT(recovered(run), sorted, 20000);
+            QVERIFY(run.link->ask("app.quit", {{QStringLiteral("discard"), true}}).value(QLatin1String("ok")).toBool());
+            QTRY_VERIFY_WITH_TIMEOUT(run.p.p.state() == QProcess::NotRunning, 20000);
+            QCOMPARE(run.p.p.exitCode(), 0);
+        }
+        QVERIFY(QDir(place).entryList(QDir::Files | QDir::Hidden).isEmpty());
+        for (int i = 0; i < 3; ++i) QVERIFY(readBytes(files[i]) == originals[i]);
+    }
+
+    // Préférences › Gestion des fichiers : l'intervalle de PhotoCraft, 10 minutes au départ
+    void recoveryPreferences()
+    {
+        const auto forget = qScopeGuard([] {
+            for (const char* k : {"prefs/autoRecovery", "prefs/recoveryMinutes", "prefs/recoverOnLaunch"}) QSettings().remove(QLatin1String(k));
+        });
+        MainWindow w;
+        const auto with = [&](const std::function<void(QCheckBox*, QComboBox*, QCheckBox*)>& work) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                work(dlg->findChild<QCheckBox*>(QStringLiteral("prefsAutoRecovery")), dlg->findChild<QComboBox*>(QStringLiteral("prefsRecoveryMinutes")), dlg->findChild<QCheckBox*>(QStringLiteral("prefsRecoverOnLaunch")));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.preferences.fileHandling"))->trigger();
+        };
+        with([](QCheckBox* on, QComboBox* every, QCheckBox* reopen) {
+            QVERIFY(on->isChecked() && reopen->isChecked() && every->isEnabled());
+            QCOMPARE(every->count(), 5);
+            QCOMPARE(every->currentText(), QStringLiteral("10 minutes"));
+            QCOMPARE(every->itemText(4), QStringLiteral("1 heure"));
+            every->setCurrentIndex(3);
+            on->setChecked(false);
+            QVERIFY(!every->isEnabled());
+            reopen->setChecked(false);
+        });
+        const Preferences p = Preferences::load();
+        QVERIFY(!p.autoRecovery && !p.recoverOnLaunch && p.recoveryMinutes == 30);
+    }
+
     void jpegFileInfo()
     {
         MainWindow w;
@@ -79210,7 +79613,7 @@ private slots:
         const QString control = QStringLiteral("--control=0");
         for (const QStringList& args : {QStringList{token}, {root}, {QStringLiteral("--control=x")}, {control, token, file}, {control, out, out}, {control, QStringLiteral("--automation-read-root=/absent/ici")},
                                         {control, QStringLiteral("--control-token=abc")}}) {
-            Piloted p(args, {QStringLiteral("HOME=") + dir.path(), QStringLiteral("XDG_CONFIG_HOME=") + dir.path(), QStringLiteral("XDG_DATA_HOME=") + dir.path(), QStringLiteral("XDG_CACHE_HOME=") + dir.path()},
+            Piloted p(args, {QStringLiteral("HOME=") + dir.path(), QStringLiteral("XDG_CONFIG_HOME=") + dir.path(), QStringLiteral("XDG_DATA_HOME=") + dir.path(), QStringLiteral("XDG_CACHE_HOME=") + dir.path(), QStringLiteral("XDG_STATE_HOME=") + dir.path()},
                       QStringLiteral(IMAGINE_PROGRAM));
             QVERIFY(p.p.waitForFinished(30000));
             QVERIFY2(p.p.exitCode() == 2 && p.p.readAllStandardError().contains("error: "), qPrintable(args.join(QLatin1Char(' '))));
@@ -79467,7 +79870,7 @@ private slots:
     void remoteProgram()
     {
         QTemporaryDir dir;
-        const QStringList home{QStringLiteral("HOME=") + dir.path(), QStringLiteral("XDG_CONFIG_HOME=") + dir.path(), QStringLiteral("XDG_DATA_HOME=") + dir.path(), QStringLiteral("XDG_CACHE_HOME=") + dir.path(),
+        const QStringList home{QStringLiteral("HOME=") + dir.path(), QStringLiteral("XDG_CONFIG_HOME=") + dir.path(), QStringLiteral("XDG_DATA_HOME=") + dir.path(), QStringLiteral("XDG_CACHE_HOME=") + dir.path(), QStringLiteral("XDG_STATE_HOME=") + dir.path(),
                                QStringLiteral("IMAGINE_CONTROL_TOKEN=") + remote::newToken()};
 #ifdef Q_OS_LINUX
         // Les ports ouverts par le programme : ses descripteurs, cherchés parmi les connexions à l'écoute

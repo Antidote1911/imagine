@@ -40,8 +40,8 @@ namespace detail {
 inline thread_local bool serialOnly = false;
 }
 
-// Le temps de sa portée, les boucles lancées de ce fil tournent sur lui seul : le calcul de référence des essais, qui le
-// comparent au même calcul réparti
+// Le temps de sa portée, les boucles lancées de ce fil tournent sur lui seul : les copies de secours, qui laissent les autres
+// cœurs au dessin, et le calcul de référence des essais, qui le comparent au même calcul réparti
 class SerialScope {
 public:
     SerialScope() : was_(std::exchange(detail::serialOnly, true)) {}

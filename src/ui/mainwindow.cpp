@@ -130,6 +130,7 @@
 #include "vanishingdialog.h"
 #include "camerarawdialog.h"
 #include "rawopen.h"
+#include "recovery.h"
 #include "liquifydialog.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
@@ -6001,6 +6002,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     // Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document garde la session de la première
     if (!qobject_cast<CanvasWidget*>(session->parent())) {
         session->setParent(canvas);
+        if (recovery_) recovery_->watch(session);
         if (!property("linksNotWatched").toBool()) watchLinks(session); // le pilotage sans écran ne lit que ses dossiers (src/remote)
         logHistory(QString::fromStdString(session->history().label(0)), true);
         connect(session, &Session::committed, this, [this](const QString& label) { logHistory(label); });
@@ -7481,7 +7483,7 @@ bool MainWindow::closeTab(int index)
         if (answer == QMessageBox::Cancel) return false;
         if (answer == QMessageBox::Save && !save(canvas)) return false;
     }
-    area_->removeDocument(index);
+    removeDocument(index);
     logHistory(tr("Fermer"), true);
     fireScriptEvent(QStringLiteral("closeDocument"));
     return true;
@@ -15414,7 +15416,7 @@ std::function<bool(img::Document&, QString&)> MainWindow::processorAction(const 
         actionsPanel_->askContinue = oldAsk;
         if (ok) doc = c->session()->doc();
         else error = failure.isEmpty() ? tr("l'action s'est arrêtée") : failure;
-        if (const int i = area_->indexOf(c); i >= 0) area_->removeDocument(i);
+        if (const int i = area_->indexOf(c); i >= 0) removeDocument(i);
         return ok;
     };
 }
@@ -15545,7 +15547,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     };
     // Fermer sans question : le document est enregistré, ou laissé tel quel par le traitement
     const auto closeQuietly = [this](CanvasWidget* c) {
-        if (const int i = area_->indexOf(c); i >= 0) area_->removeDocument(i);
+        if (const int i = area_->indexOf(c); i >= 0) removeDocument(i);
     };
     // Le numéro de série suit le rang de la source : un fichier lu mais illisible donne le sien au suivant, un fichier absent ou
     // un échec pendant l'action garde le sien (PhotoCraft #14875)
@@ -17100,7 +17102,22 @@ CanvasWidget* MainWindow::addDocument(img::Document doc, const QString& path, co
 
 void MainWindow::dropDocuments()
 {
-    while (area_->count() > 0) area_->removeDocument(area_->count() - 1);
+    while (area_->count() > 0) removeDocument(area_->count() - 1);
+}
+
+// La dernière vue d'un document : sa copie de secours s'en va avec lui
+void MainWindow::removeDocument(int index)
+{
+    Session* s = canvasAt(index)->session();
+    if (recovery_ && viewsOf(s).size() < 2) recovery_->closed(s);
+    area_->removeDocument(index);
+}
+
+void MainWindow::startRecovery(const QString& dir)
+{
+    if (recovery_) return;
+    recovery_ = new Recovery(this, dir);
+    if (prefs_.recoverOnLaunch) recovery_->reopen();
 }
 
 std::vector<SearchEntry> MainWindow::searchEntries()
@@ -17189,6 +17206,7 @@ public:
 void MainWindow::applyPreferences()
 {
     updateGalleryMenus();
+    if (recovery_) recovery_->configure(prefs_);
     if (area_) area_->setLargeTabs(prefs_.largeTabs);
     applyPasteboards();
     if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);

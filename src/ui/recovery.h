@@ -1,0 +1,114 @@
+// Copies de secours des documents non enregistrés (règles de PhotoCraft : crates/format/src/autosave.rs, prefs_ui/save.rs et
+// startup.rs, craft-libs platform/autosave). À chaque intervalle, un instantané de chaque document modifié est écrit dans un
+// dossier à part, hors du fil de l'interface ; au lancement suivant, les copies d'un programme disparu se rouvrent.
+#pragma once
+
+#include "core/document.h"
+
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QStringList>
+#include <QThreadPool>
+#include <QTimer>
+
+#include <atomic>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <vector>
+
+class MainWindow;
+class Session;
+struct Preferences;
+
+// Le dossier des copies. Chacune a trois fichiers : <clé>.imagine, <clé>.json (d'où vient le document) et <clé>.lock, tenu par
+// le programme qui la garde ; le système le lâche avec lui, même tué. Une copie que personne ne tient est donc à reprendre.
+// Un seul fil à la fois.
+class RecoveryStore {
+public:
+    // Hors des dossiers de réglages (souvent synchronisés) et des caches (vidés par les outils de nettoyage)
+    static QString folder();
+
+    struct Info {
+        QString name, path;             // path vide : jamais enregistré
+        qint64 size = -1, modified = 0; // le fichier path tel que le document l'a lu ou écrit ; size -1 : inconnu
+        qint64 saved = 0;               // date de la copie (ms)
+        bool upright = false;           // Session::upright
+    };
+    struct Entry {
+        QString key;
+        Info info;
+    };
+
+    explicit RecoveryStore(QString dir);
+    ~RecoveryStore();
+
+    QString newKey();
+    // La copie d'avant reste entière en cas d'échec
+    bool write(const QString& key, const img::Document& doc, const Info& info, QString& error);
+    std::vector<Entry> claim(); // les copies que personne ne tient, la plus récente d'abord ; elles sont alors à ce programme
+    bool read(const QString& key, img::Document& doc, QString& error) const;
+    void release(const QString& key); // rend une copie sans y toucher
+    void discard(const QString& key); // le document est enregistré ou fermé
+    QString copyPath(const QString& key) const { return file(key, "imagine"); }
+
+private:
+    class Lock;
+    QString file(const QString& key, const char* suffix) const;
+    Lock* held(const QString& key) const;
+    bool hold(const QString& key, QString& error);
+    void sweep();
+
+    const QString dir_, session_;
+    int count_ = 0;
+    std::vector<std::pair<QString, std::unique_ptr<Lock>>> locks_;
+};
+
+class Recovery : public QObject {
+    Q_OBJECT
+public:
+    Recovery(MainWindow* window, const QString& dir);
+    ~Recovery() override; // attend l'écriture en cours
+
+    void configure(const Preferences& prefs);
+    void reopen(); // les copies laissées par un programme disparu
+    void watch(Session* s);
+    void closed(Session* s); // fermé par l'utilisateur : sa copie s'en va
+    void saveNow();          // l'intervalle est écoulé
+    bool working() const { return jobs_ > 0 || due_ || !loaded_.empty(); }
+
+private:
+    struct Track {
+        QPointer<Session> session;
+        QString key;
+        uint64_t saved = 0, writing = 0; // révisions ; 0 : aucune
+        bool exact = false;              // l'état du document même, pas celui d'avant un aperçu
+        std::shared_ptr<std::atomic<bool>> cancel;
+    };
+    struct Loaded {
+        RecoveryStore::Entry entry;
+        std::shared_ptr<img::Document> doc;
+    };
+    void run();
+    void work(std::function<void()> job);
+    std::vector<Session*> sessions() const;
+    Track* find(const Session* s);
+    bool quiet(const Session* s) const;
+    void save(Session* s, Track* t, bool exact);
+    void finished(const QString& key, const QString& error);
+    void admit(const Loaded& l);
+    void reportUnreadable();
+
+    MainWindow* w_;
+    RecoveryStore store_; // dans le fil de pool_ seulement, sauf newKey
+    std::vector<Track> tracks_;
+    std::deque<Loaded> loaded_; // lus, en attente d'un moment calme pour paraître
+    QStringList unreadable_;
+    QTimer timer_, retry_;
+    std::atomic<bool> stop_ = false;
+    int jobs_ = 0;
+    int held_ = 0; // essais pendant qu'un bouton de la souris est tenu
+    bool due_ = false, failed_ = false;
+    QThreadPool pool_;
+};

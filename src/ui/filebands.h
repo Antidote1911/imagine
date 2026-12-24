@@ -30,7 +30,8 @@ private:
 
 // Écrit path d'un coup : fill remplit un fichier temporaire, qui ne prend la place de l'ancien qu'une fois complet. En cas
 // d'échec l'ancien reste entier ; error garde ce que fill a dit, sinon ce que dit le disque
-bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill);
+// ownerOnly : lisible par l'utilisateur seul, dès sa création
+bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly = false);
 
 // Un puits qui remplit un tampon de Qt
 img::FileSink memorySink(QByteArray& to);
