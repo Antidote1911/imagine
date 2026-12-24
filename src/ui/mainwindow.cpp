@@ -7109,8 +7109,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     imageio::WriteOptions defaults;
     if (!options && s->doc().sourceJpegQuality && saveoptions::kindFor(s->doc(), suffix) == saveoptions::Kind::Jpeg)
         defaults.quality = s->doc().sourceJpegQuality;
-    const QByteArray bytes = documentio::encodeImage(doc, suffix, options ? *options : defaults, s->doc(), error, &notes);
-    if (bytes.isEmpty() || !documentio::writeBytes(path, bytes, error)) return refuse(error);
+    if (!documentio::saveImage(path, doc, suffix, options ? *options : defaults, s->doc(), error, &notes)) return refuse(error);
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
     const bool layeredTiff = tiff && imageio::tiffCanKeepLayers(s->doc());
     const bool kept = layeredTiff && (!options || options->tiffLayers);

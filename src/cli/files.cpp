@@ -260,8 +260,7 @@ QStringList save(const img::Document& source, const QString& path, const QString
     o.raster.dds.compression = dds == QLatin1String("bc1") ? img::DdsCompression::Bc1 : dds == QLatin1String("bc2") ? img::DdsCompression::Bc2
                              : dds == QLatin1String("bc3") ? img::DdsCompression::Bc3 : img::DdsCompression::None;
     o.raster.dds.mipmaps = args.has("dds-mipmaps");
-    const QByteArray bytes = documentio::encodeImage(doc, suffix, o, doc, error, &notes);
-    if (bytes.isEmpty() || !documentio::writeBytes(path, bytes, error)) throw fail(error);
+    if (!documentio::saveImage(path, doc, suffix, o, doc, error, &notes)) throw fail(error);
     const bool lossy = isJpeg(suffix) || suffix == QLatin1String("avif") || (webp && args.has("quality"));
     for (const QString& n : fidelity(doc, suffix, lossy))
         if (!notes.contains(n)) notes << n;

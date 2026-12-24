@@ -1,0 +1,92 @@
+#include "filebands.h"
+
+#include <QSaveFile>
+
+namespace filebands {
+
+bool Input::open(QString& error)
+{
+    if (file.open(QIODevice::ReadOnly)) return true;
+    error = file.errorString();
+    return false;
+}
+
+img::FileSource Input::source()
+{
+    return {static_cast<uint64_t>(file.size()), [this](uint64_t at, std::span<uint8_t> out) {
+                const std::lock_guard lock(mutex_);
+                const auto size = static_cast<qint64>(out.size());
+                if (file.seek(static_cast<qint64>(at)) && file.read(reinterpret_cast<char*>(out.data()), size) == size) return true;
+                if (failure_.isEmpty()) failure_ = file.errorString();
+                return false;
+            }};
+}
+
+bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill)
+{
+    error.clear();
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)) {
+        error = out.errorString();
+        return false;
+    }
+    const img::FileSink sink{[&](uint64_t at, std::span<const uint8_t> bytes) {
+                                 const auto size = static_cast<qint64>(bytes.size());
+                                 if (static_cast<uint64_t>(out.pos()) != at && !out.seek(static_cast<qint64>(at))) return false;
+                                 return out.write(reinterpret_cast<const char*>(bytes.data()), size) == size;
+                             },
+                             [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
+    if (fill(sink) && out.commit()) return true;
+    if (error.isEmpty()) error = out.errorString();
+    return false;
+}
+
+img::FileSink memorySink(QByteArray& to)
+{
+    return {[&to](uint64_t at, std::span<const uint8_t> v) {
+                if (at > static_cast<uint64_t>(to.size())) return false;
+                to.replace(static_cast<qsizetype>(at), static_cast<qsizetype>(v.size()), reinterpret_cast<const char*>(v.data()), static_cast<qsizetype>(v.size()));
+                return true;
+            },
+            [&to](uint64_t size) {
+                to.truncate(static_cast<qsizetype>(size));
+                return true;
+            }};
+}
+
+img::FileSink HeadEditor::sink()
+{
+    return {[this](uint64_t at, std::span<const uint8_t> v) {
+                if (done_) return at >= static_cast<uint64_t>(size_) && to_.write(at + shift_, v);
+                if (at > static_cast<uint64_t>(head_.size())) return false;
+                head_.replace(static_cast<qsizetype>(at), static_cast<qsizetype>(v.size()), reinterpret_cast<const char*>(v.data()), static_cast<qsizetype>(v.size()));
+                return head_.size() < size_ || flush();
+            },
+            [this](uint64_t size) {
+                if (done_) return size >= static_cast<uint64_t>(size_) && to_.resize(size + shift_);
+                head_.truncate(static_cast<qsizetype>(size));
+                return true;
+            }};
+}
+
+bool HeadEditor::flush()
+{
+    done_ = true;
+    const QByteArray start = edit_(head_.first(std::min(size_, head_.size())));
+    if (start.isEmpty()) return false;
+    const auto put = [&](uint64_t at, QByteArrayView v) { return v.isEmpty() || to_.write(at, {reinterpret_cast<const uint8_t*>(v.data()), static_cast<size_t>(v.size())}); };
+    const QByteArrayView rest = QByteArrayView(head_).sliced(std::min(size_, head_.size()));
+    shift_ = static_cast<uint64_t>(start.size()) - static_cast<uint64_t>(std::min(size_, head_.size()));
+    const bool ok = put(0, start) && put(static_cast<uint64_t>(start.size()), rest);
+    head_ = {};
+    return ok;
+}
+
+qint64 SinkDevice::writeData(const char* data, qint64 size)
+{
+    if (!to_.write(at_, {reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(size)})) return -1;
+    at_ += static_cast<uint64_t>(size);
+    return size;
+}
+
+} // namespace filebands

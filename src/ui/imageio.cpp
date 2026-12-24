@@ -3,6 +3,8 @@
 #include "webpformat.h"
 #include "jpegreader.h"
 #include "jpegwriter.h"
+#include "pngreader.h"
+#include "filebands.h"
 #include "rawopen.h"
 #include "psdfiles.h"
 #include "fileinfodialog.h"
@@ -163,17 +165,28 @@ bool flatOf(const QImage& source, img::ColorMode mode, img::FlatImage& out)
 }
 
 // L'image à plat, prête pour un écrivain de Qt
-QImage imageOf(const img::FlatImage& f)
+QImage imageOf(const img::FlatBands& bands)
 {
+    const img::FlatImage& f = bands.head;
     const bool deep = f.format.sample == img::SampleType::U16;
     const int w = f.width, h = f.height;
-    const auto row = [&](int y) { return f.at(static_cast<size_t>(y) * static_cast<size_t>(w)); };
+    img::FlatImage band;
+    int from = 0;
+    bool ok = true;
+    // La rangée y, demandées de haut en bas
+    const auto row = [&](int y) -> const uint8_t* {
+        if (y % img::kFlatBand == 0) ok = ok && bands.rows(from = y, std::min(img::kFlatBand, h - y), band);
+        return ok ? band.at(static_cast<size_t>(y - from) * static_cast<size_t>(w)) : nullptr;
+    };
     QImage out;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (f.format.mode == img::ColorMode::Cmyk) {
         out = QImage(w, h, QImage::Format_CMYK8888);
-        for (int y = 0; y < h && !out.isNull(); ++y)
-            for (int x = 0; x < w; ++x) std::memcpy(out.scanLine(y) + 4 * x, row(y) + 5 * x, 4);
+        for (int y = 0; y < h && !out.isNull(); ++y) {
+            const uint8_t* p = row(y);
+            if (!p) return {};
+            for (int x = 0; x < w; ++x) std::memcpy(out.scanLine(y) + 4 * x, p + 5 * x, 4);
+        }
     } else
 #endif
         if (f.format.colors() == 1) {
@@ -182,6 +195,7 @@ QImage imageOf(const img::FlatImage& f)
         for (int y = 0; y < h && !out.isNull(); ++y) {
             uchar* o = out.scanLine(y);
             const uint8_t* p = row(y);
+            if (!p) return {};
             for (int x = 0; x < w; ++x, o += unit, p += 2 * unit) std::memcpy(o, p, unit);
         }
     } else if (f.format.mode == img::ColorMode::Indexed && f.table && !f.table->colors.empty() && f.table->colors.size() <= 256) {
@@ -197,9 +211,11 @@ QImage imageOf(const img::FlatImage& f)
         noted.indices = f.indices;
         uint32_t last = 0;
         int index = -1;
-        for (int y = 0; y < h && !out.isNull(); ++y)
+        for (int y = 0; y < h && !out.isNull(); ++y) {
+            const uint8_t* line = row(y);
+            if (!line) return {};
             for (int x = 0; x < w; ++x) {
-                const uint8_t* p = row(y) + 4 * x;
+                const uint8_t* p = line + 4 * x;
                 if (const auto known = p[3] >= 128 ? img::knownEntry(noted, x, y, {p[0], p[1], p[2]}) : std::nullopt;
                     known && *known < static_cast<int>(colors.size()) && *known != f.table->transparent) {
                     out.scanLine(y)[x] = static_cast<uchar>(*known);
@@ -226,15 +242,60 @@ QImage imageOf(const img::FlatImage& f)
                 }
                 out.scanLine(y)[x] = static_cast<uchar>(index);
             }
+        }
     } else {
         out = QImage(w, h, deep ? (f.alpha ? QImage::Format_RGBA64 : QImage::Format_RGBX64) : f.alpha ? QImage::Format_RGBA8888 : QImage::Format_RGBX8888);
-        for (int y = 0; y < h && !out.isNull(); ++y) std::memcpy(out.scanLine(y), row(y), static_cast<size_t>(w) * (deep ? 8 : 4));
+        for (int y = 0; y < h && !out.isNull(); ++y) {
+            const uint8_t* p = row(y);
+            if (!p) return {};
+            std::memcpy(out.scanLine(y), p, static_cast<size_t>(w) * (deep ? 8 : 4));
+        }
     }
     if (f.dpi > 0) {
         out.setDotsPerMeterX(static_cast<int>(std::lround(f.dpi / 0.0254)));
         out.setDotsPerMeterY(out.dotsPerMeterX());
     }
     return out;
+}
+// Ce que les tuiles d'une grande image peuvent prendre, en gardant de la place pour la vue, les autres documents et le système
+uint64_t pixelBudget()
+{
+    const uint64_t free = availableMemory();
+    const uint64_t limit = QImageReader::allocationLimit() > 0 ? uint64_t(QImageReader::allocationLimit()) << 20 : 1ull << 32;
+    return free && sizeof(void*) == 8 ? free - free / 4 : limit;
+}
+
+// Un TIFF, dont les pixels passent par bandes du fichier aux tuiles
+bool readTiff(filebands::Input& input, img::Document& doc, QString& error, QStringList* warnings)
+{
+    const std::string background = Session::tr("Arrière-plan").toStdString(), layer = Session::tr("Calque 0").toStdString();
+    const img::FileSource source = input.source();
+    img::PsdReadOptions options = psdfiles::layerReadOptions();
+    const uint64_t budget = std::max(pixelBudget(), options.pixelBudget);
+    options.pixelBudget = budget;
+    std::string why;
+    std::vector<std::string> notes;
+    img::TiffLayers layers;
+    img::Document opened(1, 1);
+    bool ok = img::openTiff(source, opened, background, layer, notes, why, &layers, budget);
+    if (ok && !layers.empty()) {
+        if (img::restoreTiffLayers(layers, opened, notes, options)) {
+            opened.xmp = img::psdXmp(opened);
+            opened.info = img::readFileInfo(opened.xmp);
+        } else {
+            // Pile illisible : l'image fusionnée, avec l'avertissement
+            std::vector<std::string> merged;
+            ok = img::openTiff(source, opened, background, layer, merged, why, nullptr, budget);
+        }
+    }
+    if (!ok || !input.failure().isEmpty()) {
+        error = input.failure().isEmpty() ? QString::fromStdString(why) : input.failure();
+        return false;
+    }
+    doc = std::move(opened);
+    if (warnings)
+        for (const std::string& w : notes) *warnings << QString::fromStdString(w);
+    return true;
 }
 bool readDds(const std::vector<uint8_t>& data, img::Document& doc, QString& error, QStringList* warnings)
 {
@@ -361,15 +422,22 @@ static QByteArray withOnePlane(const QByteArray& data)
 
 bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings, bool asStored)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        error = file.errorString();
-        return false;
+    filebands::Input input(path);
+    if (!input.open(error)) return false;
+    QFile& file = input.file;
+    const QByteArray chosen = wanted.toLower();
+    if (chosen.isEmpty() ? img::isTiff(bytesOf(file.peek(16))) : chosen == "tif" || chosen == "tiff") {
+        // Un raw a souvent la forme d'un TIFF : son répertoire peut être n'importe où dans le fichier
+        uchar* mapped = file.size() ? file.map(0, file.size()) : nullptr;
+        const bool raw = rawio::matches(path, wanted, mapped ? QByteArray::fromRawData(reinterpret_cast<const char*>(mapped), file.size()) : file.readAll());
+        if (mapped) file.unmap(mapped);
+        file.seek(0);
+        if (!raw) return readTiff(input, doc, error, warnings);
     }
     const QByteArray data = file.readAll();
     if (rawio::matches(path, wanted, data)) return rawio::open(path, data, doc, error, warnings, nullptr);
     const std::string background = Session::tr("Arrière-plan").toStdString(), layer = Session::tr("Calque 0").toStdString();
-    const QByteArray format = wanted.toLower();
+    const QByteArray& format = chosen;
     img::FlatImage flat;
     const std::vector<uint8_t> head = bytesOf(data.first(std::min<qsizetype>(data.size(), 16)));
     const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size()));
@@ -384,22 +452,16 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         doc = img::documentFromFlat(flat, background, layer);
         return true;
     }
-    const bool tiff = format.isEmpty() ? img::isTiff(head) : format == "tif" || format == "tiff";
     const bool exr = format.isEmpty() ? img::isExr(head) : format == "exr";
     const bool hdr = format.isEmpty() ? img::isHdr(head) : format == "hdr";
-    if (tiff || exr || hdr) {
+    if (exr || hdr) {
         std::string why;
         const std::vector<uint8_t> all = bytesOf(data);
-        img::TiffLayers layers;
-        if (!(tiff ? img::decodeTiff(all, flat, why, &layers) : exr ? img::decodeExr(all, flat, why) : img::decodeHdr(all, flat, why))) {
+        if (!(exr ? img::decodeExr(all, flat, why) : img::decodeHdr(all, flat, why))) {
             error = QString::fromStdString(why);
             return false;
         }
         doc = img::documentFromFlat(flat, background, layer);
-        if (!layers.layers.empty() && img::restoreTiffLayers(layers, doc, flat.warnings, psdfiles::layerReadOptions())) {
-            doc.xmp = img::psdXmp(doc);
-            doc.info = img::readFileInfo(doc.xmp);
-        }
         if (warnings)
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
         return true;
@@ -408,7 +470,8 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     const bool openJpeg = jpeg && (format.isEmpty() || format == "jpeg" || format == "jpg");
     // Targa, DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm (PhotoCraft) : d'après le contenu, sinon
     // l'extension (Targa n'a pas de signature sûre) ; Ouvrir sous : le format choisi
-    if (!openJpeg) {
+    const bool openPng = data.startsWith("\x89PNG") && (format.isEmpty() ? img::rasterFormatForSuffix(QFileInfo(path).suffix().toLower().toStdString()) == img::RasterFormat::None : format == "png");
+    if (!openJpeg && !openPng) {
         const std::vector<uint8_t> all = bytesOf(data);
         img::RasterFormat raster = img::rasterFormatForSuffix(format.toStdString());
         if (format.isEmpty()) {
@@ -452,13 +515,9 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         const QSize size = reader.size();
         if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&
             (!turned || reader.transformation() == QImageIOHandler::TransformationNone)) {
-            // Garder de la place pour la vue, les autres documents et le système.
-            const uint64_t free = availableMemory();
-            const uint64_t limit = QImageReader::allocationLimit() > 0 ? uint64_t(QImageReader::allocationLimit()) << 20 : 1ull << 32;
-            const uint64_t budget = free && sizeof(void*) == 8 ? free - free / 4 : limit;
             const QByteArray icc = jpegIcc(data);
             const auto profile = icc.isEmpty() ? img::IccProfilePtr{} : img::IccProfile::parse(bytesOf(icc));
-            const auto result = readJpegBands(data, doc, background, profile, budget);
+            const auto result = readJpegBands(data, doc, background, profile, pixelBudget());
             if (result == JpegRead::Read) {
                 if (const double dpi = jpegDpi(data); dpi > 0) doc.resolution = dpi;
                 doc.sourceJpegQuality = img::jpegFileQuality(bytes);
@@ -467,6 +526,21 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             }
             if (result == JpegRead::TooLarge || result == JpegRead::Invalid) {
                 error = result == JpegRead::TooLarge ? tr("Mémoire insuffisante pour ouvrir cette image JPEG.") : tr("Impossible de décoder cette image JPEG.");
+                return false;
+            }
+        }
+    }
+    if (openPng) {
+        const QSize size = reader.size();
+        if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20)) {
+            const PngHead png = pngHead(data);
+            const auto result = readPngBands(data, doc, background, layer, png.icc, png.dpi, pixelBudget());
+            if (result == PngRead::Read) {
+                if (shown) *shown = {};
+                return true;
+            }
+            if (result == PngRead::TooLarge) {
+                error = tr("Mémoire insuffisante pour ouvrir cette image PNG.");
                 return false;
             }
         }
@@ -582,7 +656,28 @@ bool tiffCanKeepLayers(const img::Document& doc)
 
 QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes)
 {
-    if (const img::RasterFormat raster = img::rasterFormatForSuffix(suffix.toStdString()); img::rasterWritable(raster)) return writeRaster(doc, raster, options.raster, error, notes);
+    QByteArray out;
+    if (!writeTo(filebands::memorySink(out), doc, suffix, options, error, notes)) return {};
+    return out;
+}
+
+bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes)
+{
+    // Un refus du puits garde le message de celui-ci, même vide
+    std::optional<QString> refused;
+    const img::FileSink sink{[&](uint64_t at, std::span<const uint8_t> v) {
+                                 if (refused) return false;
+                                 if (to.write(at, v)) return true;
+                                 refused = error;
+                                 return false;
+                             },
+                             to.resize};
+    const auto put = [&](const auto& bytes) { return bytes.size() > 0 && sink.write(0, {reinterpret_cast<const uint8_t*>(bytes.data()), static_cast<size_t>(bytes.size())}); };
+    const auto fail = [&](const QString& why) {
+        error = refused.value_or(why);
+        return false;
+    };
+    if (const img::RasterFormat raster = img::rasterFormatForSuffix(suffix.toStdString()); img::rasterWritable(raster)) return put(writeRaster(doc, raster, options.raster, error, notes));
     img::FileTraits t;
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff"), exr = suffix == QLatin1String("exr"), hdr = suffix == QLatin1String("hdr");
     const bool png = suffix == QLatin1String("png"), jpeg = suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg"), bmp = suffix == QLatin1String("bmp"), gif = suffix == QLatin1String("gif");
@@ -609,11 +704,45 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (jpeg) t.cmyk = true;
 #endif
-    img::FlatImage flat = img::forFile(doc, t);
-    if (flat.px.empty()) {
-        error = tr("Image trop grande.");
-        return {};
+    if (tiff || png || jpeg) { // par bandes, du document au fichier
+        img::FlatBands bands = img::fileBands(doc, t);
+        img::FlatImage& head = bands.head;
+        if (head.width <= 0) return fail(tr("Image trop grande."));
+        if (!options.embed) head.icc.clear();
+        if (tiff) {
+            if (options.tiff == img::TiffCompression::Jpeg &&
+                (!img::supportsTiffJpeg(doc.color.format, doc.width()) || options.tiffLayout.planar || head.alpha || !head.extras.empty()))
+                return fail(tr("La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum."));
+            head.xmp = img::documentXmp(doc);
+            img::TiffLayers layers;
+            const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
+            std::string why;
+            if (keep) {
+                std::vector<std::string> messages;
+                // L'ordre Intel se fait sur la pile entière
+                const bool stream = options.tiffLayout.bigEndian(true);
+                if (!img::tiffLayerData(doc, options.tiffLayerZip, head.alpha, options.embed, layers, why, messages, head.xmp, stream)) return fail(QString::fromStdString(why));
+                if (notes) for (const auto& m : messages) *notes << QString::fromStdString(m);
+            }
+            if (img::encodeTiff(bands, sink, options.tiff, options.tiffPyramid, keep ? &layers : nullptr, options.tiffLayout, &why)) return true;
+            return fail(why.empty() ? tr("Image trop grande.") : QString::fromStdString(why));
+        }
+        if (jpeg) {
+            filebands::HeadEditor start(sink, 64, [icc = arrayOf(head.icc)](const QByteArray& b) { return jpegWithIcc(b, icc); });
+            if (encodeJpeg(bands, start.sink(), options) && start.finish()) return true;
+            return fail(tr("Impossible d’encoder cette image JPEG."));
+        }
+        if (head.format.colors() == 1 && head.alpha) return img::encodeGrayAlphaPng(bands, sink) || fail(tr("Image trop grande."));
+        QImage image = imageOf(bands);
+        if (image.isNull()) return fail(tr("Image trop grande."));
+        if (!head.icc.empty()) tag(image, img::IccProfile::parse(head.icc));
+        filebands::SinkDevice device(sink);
+        QImageWriter writer(&device, "png");
+        if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
+        return writer.write(image) || fail(writer.errorString());
     }
+    img::FlatImage flat = img::forFile(doc, t);
+    if (flat.px.empty()) return fail(tr("Image trop grande."));
     // L'AVIF est toujours RVB. Les gris passent en sGray et les couleurs sans profil en sRVB.
     if (avif && (flat.format.colors() == 1 || !options.embed)) {
         img::convertFlatToSrgb(flat);
@@ -621,56 +750,15 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         if (options.embed) flat.icc = img::IccProfile::builtin("srgb")->bytes();
     }
     if (!options.embed) flat.icc.clear();
-    std::vector<uint8_t> bytes;
     if (avif || jxl || jp2) {
         std::string why;
-        if (jp2) bytes = img::encodeJp2(flat, options.jp2Quality, why);
-        else if (jxl) bytes = img::encodeJxl(flat, options.jxlQuality, why);
-        else bytes = img::encodeAvif(flat, options.quality, why);
-        if (bytes.empty()) error = QString::fromStdString(why);
-        return arrayOf(bytes);
+        const std::vector<uint8_t> bytes = jp2 ? img::encodeJp2(flat, options.jp2Quality, why) : jxl ? img::encodeJxl(flat, options.jxlQuality, why) : img::encodeAvif(flat, options.quality, why);
+        return put(bytes) || fail(QString::fromStdString(why));
     }
-    if (tiff) {
-        if (options.tiff == img::TiffCompression::Jpeg &&
-            (!img::supportsTiffJpeg(doc.color.format, doc.width()) || options.tiffLayout.planar || flat.alpha || !flat.extras.empty())) {
-            error = tr("La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum.");
-            return {};
-        }
-        flat.xmp = img::documentXmp(doc);
-        img::TiffLayers layers;
-        const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
-        std::string why;
-        if (keep) {
-            std::vector<std::string> messages;
-            if (!img::tiffLayerData(doc, options.tiffLayerZip, flat.alpha, options.embed, layers, why, messages, flat.xmp)) {
-                error = QString::fromStdString(why);
-                return {};
-            }
-            if (notes) for (const auto& m : messages) *notes << QString::fromStdString(m);
-        }
-        bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid, keep ? &layers : nullptr, options.tiffLayout, &why);
-        if (bytes.empty() && !why.empty()) {
-            error = QString::fromStdString(why);
-            return {};
-        }
-    }
-    if (exr) bytes = img::encodeExr(flat);
-    if (hdr) bytes = img::encodeHdr(flat);
-    if (png && flat.format.colors() == 1 && flat.alpha) bytes = img::encodeGrayAlphaPng(flat);
-    if (tiff || exr || hdr || !bytes.empty()) {
-        if (bytes.empty()) error = tr("Image trop grande.");
-        return arrayOf(bytes);
-    }
-    if (jpeg) {
-        const QByteArray encoded = encodeJpeg(flat, options);
-        if (encoded.isEmpty()) error = tr("Impossible d’encoder cette image JPEG.");
-        return jpegWithIcc(encoded, arrayOf(flat.icc));
-    }
-    QImage image = imageOf(flat);
-    if (image.isNull()) {
-        error = tr("Image trop grande.");
-        return {};
-    }
+    if (exr) return put(img::encodeExr(flat)) || fail(tr("Image trop grande."));
+    if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
+    QImage image = imageOf(img::bandsOf(flat));
+    if (image.isNull()) return fail(tr("Image trop grande."));
     if (gif) {
         if (image.format() != QImage::Format_Indexed8) image = image.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
         std::vector<img::Rgba8> palette;
@@ -681,7 +769,7 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         }
         std::vector<uint8_t> indices;
         for (int y = 0; y < image.height(); ++y) indices.insert(indices.end(), image.constScanLine(y), image.constScanLine(y) + image.width());
-        return arrayOf(img::encodeGif(image.width(), image.height(), indices, palette, clear));
+        return put(img::encodeGif(image.width(), image.height(), indices, palette, clear));
     }
     if (!flat.icc.empty()) tag(image, img::IccProfile::parse(flat.icc));
     QByteArray out;
@@ -694,11 +782,33 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         if (const std::string xmp = img::documentXmp(doc); !xmp.empty()) image.setText(QString::fromLatin1(kXmpKey), QString::fromStdString(xmp));
     }
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
-    if (!writer.write(image)) {
-        error = writer.errorString();
-        return {};
+    if (!writer.write(image)) return fail(writer.errorString());
+    return put(out);
+}
+
+void ImageRows::add(const QImage& rows, int y)
+{
+    const QImage rgba = rows.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    for (int i = 0; i < rgba.height() && opaque_; ++i) {
+        const uchar* line = rgba.constScanLine(i);
+        for (int x = 0; x < rgba.width(); ++x)
+            if (line[x * 4 + 3] != 255) {
+                opaque_ = false;
+                break;
+            }
     }
-    return out;
+    img::TileBuffer& to = doc_.layer(0).pixels;
+    to.writeRect({0, y, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
+    // Les tuiles d'une seule couleur n'en font qu'une
+    for (int tx = 0; tx * img::kTile < rgba.width(); ++tx)
+        if (const auto it = to.tiles().find(img::tileKey(tx, y / img::kTile)); it != to.tiles().end()) to.setTile(tx, y / img::kTile, plain_.shared(it->second));
+}
+
+img::Document ImageRows::finish(const std::string& background, const std::string& layer)
+{
+    doc_.layer(0).name = opaque_ ? background : layer;
+    doc_.layer(0).background = opaque_;
+    return std::move(doc_);
 }
 
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error)

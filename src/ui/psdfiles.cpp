@@ -1,4 +1,5 @@
 #include "psdfiles.h"
+#include "filebands.h"
 #include "imageio.h"
 #include "jpegreader.h"
 #include "preferences.h"
@@ -15,9 +16,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
-#include <QSaveFile>
-
-#include <mutex>
 
 namespace psdfiles {
 
@@ -98,23 +96,12 @@ bool matches(const QString& path)
 
 bool read(const QString& path, img::Document& doc, QString& error, QStringList* notes)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        error = file.errorString();
-        return false;
-    }
+    filebands::Input input(path);
+    if (!input.open(error)) return false;
+    const QFile& file = input.file;
     const QDateTime modified = file.fileTime(QFileDevice::FileModificationTime);
     const QDateTime metadata = file.fileTime(QFileDevice::FileMetadataChangeTime);
     // Lu par morceaux, de plusieurs fils : un document de plusieurs gigaoctets ne passe pas entier en mémoire
-    std::mutex mutex;
-    QString failure;
-    const img::PsdSource source{static_cast<uint64_t>(file.size()), [&](uint64_t at, std::span<uint8_t> out) {
-                                    const std::lock_guard lock(mutex);
-                                    const auto size = static_cast<qint64>(out.size());
-                                    if (file.seek(static_cast<qint64>(at)) && file.read(reinterpret_cast<char*>(out.data()), size) == size) return true;
-                                    if (failure.isEmpty()) failure = file.errorString();
-                                    return false;
-                                }};
     auto options = layerReadOptions();
     // Les pixels peuvent prendre les trois quarts de la mémoire libre, comme une grande image JPEG
     if (const uint64_t free = imageio::availableMemory(); free && sizeof(void*) == 8) options.pixelBudget = std::max(options.pixelBudget, free - free / 4);
@@ -124,9 +111,9 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
     std::string why;
     std::vector<std::string> warnings;
     img::Document opened(1, 1);
-    const bool ok = img::readPsdFile(source, opened, why, &warnings, options);
-    if (!ok || !failure.isEmpty()) {
-        error = failure.isEmpty() ? QString::fromStdString(why) : failure;
+    const bool ok = img::readPsdFile(input.source(), opened, why, &warnings, options);
+    if (!ok || !input.failure().isEmpty()) {
+        error = input.failure().isEmpty() ? QString::fromStdString(why) : input.failure();
         return false;
     }
     doc = std::move(opened);
@@ -151,25 +138,12 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     options.xmp = img::documentXmp(doc);
     std::string why;
     std::vector<std::string> warnings;
-    QSaveFile out(path);
-    if (!out.open(QIODevice::WriteOnly)) {
-        error = out.errorString();
-        return false;
-    }
-    const img::PsdSink sink{[&](uint64_t at, std::span<const uint8_t> bytes) {
-                                const auto size = static_cast<qint64>(bytes.size());
-                                if (static_cast<uint64_t>(out.pos()) != at && !out.seek(static_cast<qint64>(at))) return false;
-                                return out.write(reinterpret_cast<const char*>(bytes.data()), size) == size;
-                            },
-                            [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
-    if (!img::writePsd(doc, sink, why, &warnings, options)) {
-        error = why.empty() ? out.errorString() : QString::fromStdString(why);
-        return false;
-    }
-    if (!out.commit()) {
-        error = out.errorString();
-        return false;
-    }
+    const bool ok = filebands::save(path, error, [&](const img::FileSink& sink) {
+        const bool written = img::writePsd(doc, sink, why, &warnings, options);
+        error = QString::fromStdString(why);
+        return written;
+    });
+    if (!ok) return false;
     tell(notes, warnings);
     return true;
 }

@@ -284,6 +284,14 @@
 #include "cli/files.h"
 #include "remote/appcontrol.h"
 #include "remote/policy.h"
+#include "pngreader.h"
+#include "core/pngtext.h"
+#include "documentio.h"
+#include "psdfiles.h"
+#include <csignal>
+#ifdef Q_OS_LINUX
+#include <sys/resource.h>
+#endif
 
 // Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
 // L'anneau de la pointe, que le système dessine par-dessus la vue
@@ -71050,6 +71058,152 @@ private slots:
         QVERIFY(!shown.isNull());
         QCOMPARE(doc.width(), 2051);
         QCOMPARE(doc.height(), 4097);
+    }
+
+    void pngBands()
+    {
+        // Les mêmes documents par bandes et par Qt : un texte après les pixels rend le fichier à Qt
+        QTemporaryDir dir;
+        const QString fast = dir.filePath(QStringLiteral("bandes.png")), slow = dir.filePath(QStringLiteral("qt.png"));
+        const auto save = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        const int w = 3001, h = 2801;
+        uint32_t seed = 5;
+        const auto next = [&seed] { return (seed = seed * 1664525u + 1013904223u) >> 24; };
+        const auto compare = [&](const QByteArray& bytes, img::ColorMode mode, img::SampleType sample) {
+            const std::vector<uint8_t> file(bytes.begin(), bytes.end());
+            const std::vector<uint8_t> titled = img::pngWithText(file, "Title", "Après");
+            const qsizetype more = static_cast<qsizetype>(titled.size()) - bytes.size();
+            QByteArray other = bytes;
+            other.insert(bytes.size() - 12, QByteArray(reinterpret_cast<const char*>(titled.data()) + 33, more));
+            QVERIFY(save(fast, bytes) && save(slow, other));
+            img::Document a, b;
+            QString error;
+            QImage shown;
+            QVERIFY2(imageio::read(fast, {}, a, error, &shown), qPrintable(error));
+            QVERIFY(shown.isNull()); // aucune image entière
+            QVERIFY2(imageio::read(slow, {}, b, error, &shown), qPrintable(error));
+            QVERIFY(!shown.isNull());
+            QCOMPARE(a.color.format.mode, mode);
+            QCOMPARE(a.color.format.sample, sample);
+            QCOMPARE(a.resolution, b.resolution);
+            QVERIFY(img::encodeDocument(a) == img::encodeDocument(b));
+        };
+        for (const QImage::Format format : {QImage::Format_RGB32, QImage::Format_ARGB32, QImage::Format_Grayscale8, QImage::Format_Grayscale16, QImage::Format_RGBX64, QImage::Format_RGBA64}) {
+            QImage image(w, h, format);
+            image.fill(QColor(30, 60, 90));
+            const int unit = image.depth() / 8;
+            for (int y = 0; y < h; ++y) // du bruit, un aplat, un dégradé : tous les filtres
+                for (int x = 0; x < 1400 * unit; ++x) image.scanLine(y)[x] = static_cast<uchar>(x < 500 * unit ? next() : (x / unit + y) / 9);
+            if (format == QImage::Format_RGBX64) image = image.convertToFormat(QImage::Format_RGBA64).convertToFormat(QImage::Format_RGBX64);
+            image.setDotsPerMeterX(11811);
+            image.setDotsPerMeterY(11811);
+            if (format == QImage::Format_ARGB32) image.setColorSpace(QColorSpace::DisplayP3);
+            QByteArray bytes;
+            QBuffer buffer(&bytes);
+            buffer.open(QIODevice::WriteOnly);
+            QVERIFY(image.save(&buffer, "PNG", 90));
+            const bool gray = format == QImage::Format_Grayscale8 || format == QImage::Format_Grayscale16;
+            compare(bytes, gray ? img::ColorMode::Grayscale : img::ColorMode::Rgb, unit == 8 || format == QImage::Format_Grayscale16 ? img::SampleType::U16 : img::SampleType::U8);
+            if (QTest::currentTestFailed()) return;
+            if (format != QImage::Format_RGB32) continue;
+            // Abîmé ou coupé : jamais par bandes ; trop grand : refusé
+            img::Document doc(11, 12);
+            QCOMPARE(imageio::readPngBands(bytes, doc, "Fond", "Calque 0", {}, 0, 1000), imageio::PngRead::TooLarge);
+            QCOMPARE(imageio::readPngBands(bytes.first(bytes.size() / 2), doc, "Fond", "Calque 0", {}, 0, 1 << 30), imageio::PngRead::UseQt);
+            QByteArray bad = bytes;
+            bad[bad.size() / 2] = static_cast<char>(bad[bad.size() / 2] ^ 1);
+            QCOMPARE(imageio::readPngBands(bad, doc, "Fond", "Calque 0", {}, 0, 1 << 30), imageio::PngRead::UseQt);
+            QCOMPARE(doc.width(), 11);
+            // Les textes de l'en-tête
+            const std::vector<uint8_t> named = img::pngWithText({bytes.begin(), bytes.end()}, "Title", "Falaise");
+            QVERIFY(save(fast, QByteArray(reinterpret_cast<const char*>(named.data()), static_cast<qsizetype>(named.size()))));
+            QString error;
+            QStringList notes;
+            QVERIFY(documentio::readImage(fast, {}, doc, error, notes));
+            QCOMPARE(doc.info.title, std::string("Falaise"));
+        }
+        for (const img::SampleType sample : {img::SampleType::U8, img::SampleType::U16}) {
+            img::FlatImage soft;
+            QVERIFY(soft.allocate(w, h, {img::ColorMode::Grayscale, sample}));
+            for (size_t i = 0; i < soft.px.size(); ++i) soft.px[i] = static_cast<uint8_t>(i / 5000 % 3 ? i / 777 : next());
+            soft.alpha = true;
+            const std::vector<uint8_t> bytes = img::encodeGrayAlphaPng(soft);
+            compare(QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())), img::ColorMode::Grayscale, sample);
+            if (QTest::currentTestFailed()) return;
+        }
+    }
+
+    // Écrits au fur et à mesure ou en mémoire, les mêmes octets ; un disque plein laisse l'ancien fichier entier
+    void savesByBands()
+    {
+        QImage noise(900, 700, QImage::Format_ARGB32);
+        uint32_t seed = 3;
+        for (int y = 0; y < noise.height(); ++y)
+            for (int x = 0; x < noise.width(); ++x) {
+                seed = seed * 1664525u + 1013904223u;
+                reinterpret_cast<QRgb*>(noise.scanLine(y))[x] = (seed ^ seed >> 15) | 0xff000000u;
+            }
+        img::Document doc = Session::documentFromImage(noise);
+        doc.color.setProfile(img::IccProfile::builtin("adobe-rgb-compat"));
+        doc.addLayer("Dessus");
+        doc.layer(1).pixels.fillRect({10, 20, 500, 400}, {40, 60, 80, 128});
+        doc.info.title = "Falaise";
+        doc.info.description = std::string(3000, 'd');
+        QTemporaryDir dir;
+        const auto read = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        QString error;
+        imageio::WriteOptions options;
+        for (const QString suffix : {"tif", "png", "jpg", "bmp"}) {
+            const QString path = dir.filePath(QStringLiteral("image.") + suffix);
+            QVERIFY2(documentio::saveImage(path, doc, suffix, options, doc, error), qPrintable(error));
+            const QByteArray bytes = read(path);
+            QVERIFY(bytes.size() > 200000);
+            if (suffix != QLatin1String("tif")) QVERIFY(bytes == documentio::encodeImage(doc, suffix, options, doc, error));
+            if (suffix == QLatin1String("jpg")) { // JFIF, puis le paquet XMP, puis le profil
+                QCOMPARE(bytes.mid(6, 4), QByteArray("JFIF"));
+                QVERIFY(bytes.indexOf("ns.adobe.com/xap") > 0 && bytes.indexOf("ns.adobe.com/xap") < bytes.indexOf("ICC_PROFILE"));
+            }
+            if (suffix == QLatin1String("png")) QCOMPARE(bytes.mid(37, 4), QByteArray("iTXt"));
+            img::Document back;
+            QStringList notes;
+            QVERIFY2(documentio::readImage(path, {}, back, error, notes), qPrintable(error));
+            QCOMPARE(back.layerCount(), suffix == QLatin1String("tif") ? 2 : 1);
+            if (suffix != QLatin1String("bmp")) QCOMPARE(back.info.title, std::string("Falaise"));
+        }
+#ifdef Q_OS_LINUX
+        // Aucun fichier de plus de 100 Ko : l'écriture est refusée en chemin
+        Session session(img::Document(doc), {});
+        const QByteArray old = "l'ancien fichier";
+        for (const QString suffix : {"imagine", "tif", "png", "jpg", "psd"}) {
+            const QString path = dir.filePath(QStringLiteral("ancien.") + suffix);
+            {
+                QFile f(path);
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(old) == old.size());
+            }
+            const auto before = QDir(dir.path()).entryList(QDir::Files | QDir::Hidden);
+            rlimit was{};
+            QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+            const auto signal = std::signal(SIGXFSZ, SIG_IGN);
+            rlimit small = was;
+            small.rlim_cur = 100000;
+            setrlimit(RLIMIT_FSIZE, &small);
+            error.clear();
+            const bool ok = suffix == QLatin1String("imagine") ? session.writeNative(path, error)
+                          : suffix == QLatin1String("psd")     ? psdfiles::write(path, doc, error)
+                                                               : documentio::saveImage(path, doc, suffix, options, doc, error);
+            setrlimit(RLIMIT_FSIZE, &was);
+            std::signal(SIGXFSZ, signal);
+            QVERIFY2(!ok && !error.isEmpty(), qPrintable(suffix));
+            QCOMPARE(read(path), old);
+            QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden), before); // aucun reste
+        }
+#endif
     }
 
     void jpegFileInfo()

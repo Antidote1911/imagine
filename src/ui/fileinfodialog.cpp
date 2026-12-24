@@ -42,10 +42,11 @@ struct FileMetadata {
 FileMetadata metadataOf(const QString& path)
 {
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 2LL * 1024 * 1024 * 1024) return {};
+    if (!f.open(QIODevice::ReadOnly)) return {};
     QByteArray copy;
     const uchar* bytes = f.map(0, f.size());
     if (!bytes) {
+        if (f.size() > 2LL * 1024 * 1024 * 1024) return {};
         copy = f.readAll();
         bytes = reinterpret_cast<const uchar*>(copy.constData());
     }
@@ -62,11 +63,14 @@ img::Document::FileInfo infoOf(const std::string& xmp, const QString& path, cons
 {
     if (const auto info = img::readFileInfo(xmp); !info.empty()) return info;
     if (!image.isNull()) return fileInfoFromImage(image);
-    // Le lecteur par bandes ne construit pas de QImage. Lire les commentaires de l’en-tête seulement.
+    // Les lecteurs par bandes ne construisent pas de QImage. Lire les commentaires de l’en-tête seulement.
     img::Document::FileInfo info;
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly) || !f.peek(2).startsWith("\xff\xd8")) return info;
-    QImageReader reader(&f, "jpeg");
+    if (!f.open(QIODevice::ReadOnly)) return info;
+    const bool png = f.peek(4) == "\x89PNG";
+    if (!png && !f.peek(2).startsWith("\xff\xd8")) return info;
+    QImageReader reader(&f, png ? "png" : "jpeg");
+    if (const QString packet = png ? reader.text(QString::fromLatin1(kXmpKey)) : QString(); !packet.isEmpty()) return fileInfoFromXmp(packet);
     info.title = reader.text(QStringLiteral("Title")).toStdString();
     info.author = reader.text(QStringLiteral("Author")).toStdString();
     info.description = reader.text(QStringLiteral("Description")).toStdString();

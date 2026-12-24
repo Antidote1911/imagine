@@ -15380,6 +15380,10 @@ Do you want to continue?</translation>
         <source>Impossible de fusionner les composants de forme : fermez ou supprimez d'abord les sous-tracés ouverts.</source>
         <translation>Cannot merge shape components: close or delete the open subpaths first.</translation>
     </message>
+    <message>
+        <source>Mémoire insuffisante pour ouvrir cette image PNG.</source>
+        <translation>There is not enough memory to open this PNG image.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -33041,6 +33045,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Le métrage n&apos;a plus que %1 images : il n&apos;a pas d&apos;image %2 à recharger.</source>
         <translation>The footage now has %1 frames, so it has no frame %2 to reload.</translation>
+    </message>
+    <message>
+        <source>Mémoire insuffisante pour ouvrir cette image TIFF.</source>
+        <translation>There is not enough memory to open this TIFF image.</translation>
     </message>
 </context>
 <context>

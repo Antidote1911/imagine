@@ -15,6 +15,7 @@
 #include "core/smartobject.h"
 #include "core/projection.h"
 
+#include "filebands.h"
 #include "imageio.h"
 #include "preferences.h"
 
@@ -101,38 +102,24 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
 
 img::Document Session::documentFromImage(const QImage& image)
 {
-    const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
-    img::Document doc(rgba.width(), rgba.height());
-    // Comme dans Photoshop : une image opaque s'ouvre en calque Arrière-plan, une image transparente en « Calque 0 »
-    bool opaque = true;
-    for (int y = 0; y < rgba.height() && opaque; ++y) {
-        const uchar* line = rgba.constScanLine(y);
-        for (int x = 0; x < rgba.width(); ++x)
-            if (line[x * 4 + 3] != 255) {
-                opaque = false;
-                break;
-            }
+    imageio::ImageRows rows(image.width(), image.height());
+    for (int y = 0; y < image.height(); y += img::kTile) {
+        // Les rangées de l'image, sans copie
+        QImage band(image.constScanLine(y), image.width(), std::min(img::kTile, image.height() - y), image.bytesPerLine(), image.format());
+        band.setColorTable(image.colorTable());
+        rows.add(band, y);
     }
-    doc.addLayer((opaque ? tr("Arrière-plan") : tr("Calque 0")).toStdString());
-    doc.layer(0).pixels.writeRect(doc.bounds(), rgba.constBits(), rgba.bytesPerLine());
-    doc.layer(0).background = opaque;
-    return doc;
+    return rows.finish(tr("Arrière-plan").toStdString(), tr("Calque 0").toStdString());
 }
 
 bool Session::readNative(const QString& path, img::Document& doc, QString& error)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        error = file.errorString();
-        return false;
-    }
-    const QByteArray data = file.readAll();
+    filebands::Input input(path);
+    if (!input.open(error)) return false;
     std::string why;
-    if (!img::decodeDocument(reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size()), doc, why)) {
-        error = QString::fromStdString(why);
-        return false;
-    }
-    return true;
+    if (img::decodeDocument(input.source(), doc, why)) return true;
+    error = input.failure().isEmpty() ? QString::fromStdString(why) : input.failure();
+    return false;
 }
 
 bool Session::canSavePreview() const
@@ -151,14 +138,7 @@ bool Session::writeNative(const QString& path, QString& error, std::optional<boo
         if (!buffer.open(QIODevice::WriteOnly) || !imageio::filePreview(doc_).save(&buffer, "PNG")) png.clear();
     }
     const auto* bytes = reinterpret_cast<const uint8_t*>(png.constData());
-    const std::vector<uint8_t> data = img::encodeDocument(doc_, {bytes, static_cast<size_t>(png.size())});
-    // Écriture dans un fichier temporaire puis remplacement : un fichier existant n'est jamais abîmé.
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(reinterpret_cast<const char*>(data.data()), static_cast<qint64>(data.size())) < 0 || !file.commit()) {
-        error = file.errorString();
-        return false;
-    }
-    return true;
+    return filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc_, sink, {bytes, static_cast<size_t>(png.size())}); });
 }
 
 QString Session::title() const

@@ -5,6 +5,7 @@
 #include "core/pdn.h"
 #include "core/xcf.h"
 #include "core/xmp.h"
+#include "filebands.h"
 #include "fileinfodialog.h"
 #include "krafile.h"
 #include "orafile.h"
@@ -87,14 +88,30 @@ bool readImage(const QString& path, const QString& format, img::Document& doc, Q
     return true;
 }
 
+static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source,
+                     QString& error, QStringList* notes)
+{
+    // Fichier › Informations et le reste du paquet du fichier d'origine : segment APP1 du JPEG, bloc iTXt du PNG. Ils se
+    // placent dans les premiers octets : l'en-tête JFIF du JPEG, le bloc IHDR du PNG
+    const bool jpeg = suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg");
+    if (!jpeg && suffix != QLatin1String("png")) return imageio::writeTo(sink, doc, suffix, options, error, notes);
+    filebands::HeadEditor head(sink, jpeg ? 64 : 33, [&](const QByteArray& start) {
+        return jpeg ? jpegWithDocumentXmp(start, source, &error) : pngWithXmp(start, QByteArray::fromStdString(img::documentXmp(source)));
+    });
+    return imageio::writeTo(head.sink(), doc, suffix, options, error, notes) && head.finish();
+}
+
 QByteArray encodeImage(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error, QStringList* notes)
 {
-    QByteArray bytes = imageio::write(doc, suffix, options, error, notes);
-    if (bytes.isEmpty()) return bytes;
-    // Fichier › Informations et le reste du paquet du fichier d'origine : segment APP1 du JPEG, bloc iTXt du PNG
-    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) return jpegWithDocumentXmp(std::move(bytes), source, &error);
-    if (suffix == QLatin1String("png")) return pngWithXmp(bytes, QByteArray::fromStdString(img::documentXmp(source)));
+    QByteArray bytes;
+    if (!encodeTo(filebands::memorySink(bytes), doc, suffix, options, source, error, notes)) return {};
     return bytes;
+}
+
+bool saveImage(const QString& path, const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error,
+               QStringList* notes)
+{
+    return filebands::save(path, error, [&](const img::FileSink& sink) { return encodeTo(sink, doc, suffix, options, source, error, notes); });
 }
 
 bool writeBytes(const QString& path, const QByteArray& bytes, QString& error)

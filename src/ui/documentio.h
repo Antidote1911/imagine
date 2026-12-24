@@ -26,6 +26,11 @@ bool readImage(const QString& path, const QString& format, img::Document& doc, Q
 QByteArray encodeImage(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error,
                        QStringList* notes = nullptr);
 
+// Le même fichier écrit au fur et à mesure (TIFF, PNG et JPEG), sans le garder en mémoire ; en cas d'échec le fichier en place
+// reste entier
+bool saveImage(const QString& path, const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error,
+               QStringList* notes = nullptr);
+
 // Écrit d'un coup : le fichier en place reste entier en cas d'échec
 bool writeBytes(const QString& path, const QByteArray& bytes, QString& error);
 

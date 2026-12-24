@@ -4,7 +4,6 @@
 #include <array>
 #include <csetjmp>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <jpeglib.h>
 
@@ -63,19 +62,32 @@ struct Encoder {
     jpeg_error_mgr errors{};
     std::jmp_buf jump;
     Progression progression;
-    unsigned char* output = nullptr;
-    unsigned long size = 0;
+    // Le fichier part par morceaux dans le puits
+    jpeg_destination_mgr destination{};
+    const img::FileSink* sink = nullptr;
+    std::vector<JOCTET> output;
+    uint64_t written = 0;
+    img::FlatImage band;
     std::vector<JSAMPLE> row;
     QByteArray comment;
 
-    ~Encoder()
-    {
-        jpeg_destroy_compress(&jpeg);
-        std::free(output);
-    }
+    ~Encoder() { jpeg_destroy_compress(&jpeg); }
 
-    bool run(const img::FlatImage& f, const WriteOptions& options)
+    bool send(size_t n)
     {
+        const bool ok = !n || sink->write(written, {output.data(), n});
+        written += n;
+        destination.next_output_byte = output.data();
+        destination.free_in_buffer = output.size();
+        return ok;
+    }
+    static Encoder& of(j_compress_ptr c) { return *static_cast<Encoder*>(c->client_data); }
+
+    bool run(const img::FlatBands& image, const img::FileSink& to, const WriteOptions& options)
+    {
+        const img::FlatImage& f = image.head;
+        sink = &to;
+        output.resize(size_t{1} << 18);
         row.resize(size_t(f.width) * f.format.colors());
         if (!options.comment.isEmpty()) comment = "Copyright: " + options.comment.toUtf8();
         jpeg.err = jpeg_std_error(&errors);
@@ -85,7 +97,15 @@ struct Encoder {
         if (setjmp(jump)) return false;
         const int n = f.format.colors();
         jpeg_create_compress(&jpeg);
-        jpeg_mem_dest(&jpeg, &output, &size);
+        destination.init_destination = [](j_compress_ptr c) { of(c).send(0); };
+        destination.empty_output_buffer = [](j_compress_ptr c) -> boolean {
+            if (!of(c).send(of(c).output.size())) std::longjmp(of(c).jump, 1);
+            return TRUE;
+        };
+        destination.term_destination = [](j_compress_ptr c) {
+            if (!of(c).send(of(c).output.size() - of(c).destination.free_in_buffer)) std::longjmp(of(c).jump, 1);
+        };
+        jpeg.dest = &destination;
         jpeg.image_width = f.width;
         jpeg.image_height = f.height;
         jpeg.input_components = n;
@@ -109,7 +129,9 @@ struct Encoder {
         if (!comment.isEmpty())
             jpeg_write_marker(&jpeg, JPEG_COM, reinterpret_cast<const JOCTET*>(comment.constData()), unsigned(std::min<qsizetype>(65533, comment.size())));
         while (jpeg.next_scanline < jpeg.image_height) {
-            const auto* src = f.at(size_t(jpeg.next_scanline) * f.width);
+            const int y = int(jpeg.next_scanline), at = y % img::kFlatBand;
+            if (!at && !image.rows(y, std::min(img::kFlatBand, f.height - y), band)) return false;
+            const auto* src = band.at(size_t(at) * f.width);
             auto* dst = row.data();
             for (int x = 0; x < f.width; ++x, src += n + 1, dst += n) {
                 // Dans un JPEG Adobe, les encres sont inversées (255 pour le papier).
@@ -127,13 +149,12 @@ struct Encoder {
 
 } // namespace
 
-QByteArray encodeJpeg(const img::FlatImage& f, const WriteOptions& options)
+bool encodeJpeg(const img::FlatBands& image, const img::FileSink& sink, const WriteOptions& options)
 {
-    if (f.width <= 0 || f.height <= 0 || f.width > JPEG_MAX_DIMENSION || f.height > JPEG_MAX_DIMENSION ||
-        f.format.sample != img::SampleType::U8 || f.px.size() != f.pixels() * f.format.pixelBytes()) return {};
+    const img::FlatImage& f = image.head;
+    if (f.width <= 0 || f.height <= 0 || f.width > JPEG_MAX_DIMENSION || f.height > JPEG_MAX_DIMENSION || f.format.sample != img::SampleType::U8) return false;
     Encoder encoder;
-    if (!encoder.run(f, options)) return {};
-    return {reinterpret_cast<const char*>(encoder.output), qsizetype(encoder.size)};
+    return encoder.run(image, sink, options);
 }
 
 } // namespace imageio

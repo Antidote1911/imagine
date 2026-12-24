@@ -111,6 +111,7 @@ JpegRead readJpegBands(const QByteArray& data, img::Document& doc, const std::st
     layer.background = true;
     if (gray || cmyk) layer.pixels.setColor(std::make_shared<const DocumentColor>(result.color));
     std::vector<uint8_t> rows(static_cast<size_t>(band));
+    PlainTiles plain;
     for (int ty = 0; ty < down; ++ty) {
         const int height = std::min(kTile, h - ty * kTile);
         if (!decoder.read(rows.data(), height)) return JpegRead::Invalid;
@@ -132,7 +133,7 @@ JpegRead readJpegBands(const QByteArray& data, img::Document& doc, const std::st
                 }
             }
             if (native) tile = tileFromNative(std::move(native), result.color);
-            layer.pixels.setTile(tx, ty, std::move(tile));
+            layer.pixels.setTile(tx, ty, plain.shared(std::move(tile)));
         }
     }
     if (!decoder.finish()) return JpegRead::Invalid;

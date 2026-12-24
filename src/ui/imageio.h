@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/imagefile.h"
+#include "core/nativepixels.h"
 #include "core/quantize.h"
 #include "core/rastercodecs.h"
 
@@ -59,6 +60,23 @@ struct WriteOptions {
 bool tiffCanKeepLayers(const img::Document& doc);
 // Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison. notes : ce que le format n'a pas gardé
 QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes = nullptr);
+
+// Le même, écrit au fur et à mesure pour un TIFF, un PNG ou un JPEG ; faux en cas d'échec, error vide si le puits a refusé
+bool writeTo(const img::FileSink& sink, const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes = nullptr);
+
+// Un document RVB 8 bits, ses rangées données de haut en bas par bandes de kTile
+class ImageRows {
+public:
+    ImageRows(int width, int height) : doc_(width, height) { doc_.addLayer({}); }
+    void add(const QImage& rows, int y);
+    // Comme dans Photoshop : une image opaque s'ouvre en calque Arrière-plan, une image transparente en « Calque 0 »
+    img::Document finish(const std::string& background, const std::string& layer);
+
+private:
+    img::Document doc_;
+    img::PlainTiles plain_;
+    bool opaque_ = true;
+};
 
 // Une image déjà rendue (plan de travail, composition, calque), aux nombres du profil donné (nullptr : sRVB)
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error);
