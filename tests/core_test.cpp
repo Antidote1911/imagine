@@ -6009,6 +6009,39 @@ static void testSharedDabs()
                     drag(s);
                 });
     }
+    // Outil Goutte d'eau en 16 bits : la moyenne des neuf voisins, bords de l'image répétés, y compris dans les coins
+    Document doc(90, 60);
+    doc.addLayer("Fond");
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 90; ++x) {
+            const auto v = static_cast<uint8_t>((x * 37 + y * 91) % 256);
+            doc.activeLayer()->pixels.fillRect({x, y, 1, 1}, {v, static_cast<uint8_t>(255 - v), static_cast<uint8_t>((x * y) % 256), 255});
+        }
+    CHECK(convertDepth(doc, SampleType::U16, false, "Fond", "Fusion"));
+    Plane& layer = *doc.activeLayer();
+    const std::vector<float> was = exactOf(layer, doc.bounds());
+    BrushSettings hard;
+    hard.size = 400;
+    hard.hardness = 1;
+    RetouchSettings blur{.kind = RetouchKind::Blur};
+    blur.strength = 1;
+    {
+        RetouchStroke s(layer, hard, blur, doc.bounds(), {});
+        s.begin(45, 30, 1);
+    }
+    const std::vector<float> now = exactOf(layer, doc.bounds());
+    float gap = 0;
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 90; ++x)
+            for (int c = 0; c < 4; ++c) {
+                const auto at = [&](int px, int py) { return was[static_cast<size_t>((std::clamp(py, 0, 59) * 90 + std::clamp(px, 0, 89)) * 4 + c)]; };
+                float sum = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) sum += at(x + dx, y + dy) * static_cast<float>((2 - std::abs(dx)) * (2 - std::abs(dy))) / 16;
+                gap = std::max(gap, std::abs(sum - now[static_cast<size_t>((y * 90 + x) * 4 + c)]));
+            }
+    CHECK(gap <= 1.0f / 65535);
+    CHECK(was != now);
 }
 
 static void testBrushPresets()

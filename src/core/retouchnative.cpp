@@ -100,6 +100,22 @@ void mixTo(float* dst, const float* src, size_t a, float k)
     dst[a] = oa;
 }
 
+// Ajoute à sums, pour count pixels, leurs couleurs fois leur alpha et leur alpha, au poids w
+template <size_t N> void addWeightedPixels(float* sums, const float* px, size_t count, float w)
+{
+    for (size_t i = 0; i < count; ++i, sums += N, px += N) {
+        const float k = w * px[N - 1];
+        for (size_t q = 0; q + 1 < N; ++q) sums[q] += k * px[q];
+        sums[N - 1] += k;
+    }
+}
+void addWeighted(float* sums, const float* px, size_t count, size_t n, float w)
+{
+    if (n == 2) return addWeightedPixels<2>(sums, px, count, w);
+    if (n == 4) return addWeightedPixels<4>(sums, px, count, w);
+    addWeightedPixels<5>(sums, px, count, w);
+}
+
 // La valeur telle que le document la garde
 float stored(SampleType s, float v)
 {
@@ -284,19 +300,23 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         }
         break;
     }
-    case RetouchKind::Blur:
-        each([&](size_t i, int x, int y, float* px) {
-            const float k = cov[i] * s_.strength;
-            if (k <= 0) return;
+    case RetouchKind::Blur: {
+        // Les sommes d'une ligne entière d'abord : les bords répétés n'y coûtent un détour qu'aux deux bouts
+        const auto sumsOfRow = [&](int y, int from, int to, float* sums) {
             static constexpr float kW[3] = {0.25f, 0.5f, 0.25f};
-            float b[5] = {};
+            std::fill(sums + static_cast<size_t>(from) * n, sums + static_cast<size_t>(to) * n, 0.f);
             for (int dy = -1; dy <= 1; ++dy)
                 for (int dx = -1; dx <= 1; ++dx) {
-                    const float* p = workAt(hx + x + dx, hy + y + dy);
                     const float w = kW[dx + 1] * kW[dy + 1];
-                    for (size_t q = 0; q < a; ++q) b[q] += w * p[a] * p[q];
-                    b[a] += w * p[a];
+                    const int lo = std::clamp(-hx - dx, from, to), hi = std::clamp(aw - hx - dx, lo, to);
+                    for (int x = from; x < lo; ++x) addWeighted(sums + static_cast<size_t>(x) * n, workAt(hx + x + dx, hy + y + dy), 1, n, w);
+                    if (lo < hi) addWeighted(sums + static_cast<size_t>(lo) * n, workAt(hx + lo + dx, hy + y + dy), static_cast<size_t>(hi - lo), n, w);
+                    for (int x = hi; x < to; ++x) addWeighted(sums + static_cast<size_t>(x) * n, workAt(hx + x + dx, hy + y + dy), 1, n, w);
                 }
+        };
+        const auto soften = [&](size_t i, float* px, float* b) {
+            const float k = cov[i] * s_.strength;
+            if (k <= 0) return;
             for (size_t q = 0; q < a; ++q) b[q] = b[a] > 1e-6f ? b[q] / b[a] : px[q];
             if (s_.mode == BlendMode::Normal) return mixTo(px, b, a, k);
             // Mode : la couleur floutée se combine au pixel comme une couleur de peinture ; l'alpha se floute comme en Normal
@@ -313,8 +333,21 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             }
             if (!same) putRgb(c, px, t);
             px[a] = oa;
+        };
+        parallelRows(bh, count, [&](int y) {
+            thread_local std::vector<float> sums;
+            const size_t first = static_cast<size_t>(y) * static_cast<size_t>(bw);
+            int from = 0, to = bw;
+            while (from < to && !(cov[first + static_cast<size_t>(from)] > 0)) ++from;
+            while (to > from && !(cov[first + static_cast<size_t>(to - 1)] > 0)) --to;
+            if (from == to) return;
+            sums.resize(static_cast<size_t>(bw) * n);
+            sumsOfRow(y, from, to, sums.data());
+            for (int x = from; x < to; ++x)
+                if (const size_t i = first + static_cast<size_t>(x); cov[i] > 0) soften(i, &out[i * n], &sums[static_cast<size_t>(x) * n]);
         });
         break;
+    }
     case RetouchKind::Sharpen: {
         // L'alpha ne se renforce qu'en 8 bits
         const auto keep = [&](float* px, const float* was) {
