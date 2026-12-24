@@ -1219,6 +1219,10 @@ void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float fl
         }
 }
 
+namespace {
+constexpr int64_t kParallelDab = 256 * 256; // pixels : en dessous, lancer des fils coûte plus que peindre
+} // namespace
+
 // Couverture de la seconde pointe : ni bruit, ni texture, ni bord net du Crayon
 void BrushStroke::dualDab(const Dab& d)
 {
@@ -1228,37 +1232,54 @@ void BrushStroke::dualDab(const Dab& d)
     if (b.tip) bitmap.emplace(*b.tip, d.x, d.y, d.radius, d.roundness, TipFrame(d.angle, d.flipX, d.flipY, {}), false);
     const Rect local = (bitmap ? bitmap->box() : round.box()).intersected(clip_).translated(-layer_.x, -layer_.y);
     if (local.empty()) return;
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            Coverage& cov = dualCov_[tileKey(tx, ty)].own();
-            for (int y = part.y; y < part.bottom(); ++y)
-                for (int x = part.x; x < part.right(); ++x) {
-                    const float a = bitmap ? bitmap->at(x + layer_.x, y + layer_.y) : round.at(x + layer_.x, y + layer_.y);
-                    if (a <= 0) continue;
-                    uint16_t& c = cov[static_cast<size_t>(y - ty * kTile) * kTile + static_cast<size_t>(x - tx * kTile)];
-                    c = static_cast<uint16_t>(c + (65535.0f - c) * a + 0.5f);
-                }
-            Rect& r = dualDirty_[tileKey(tx, ty)];
-            r = r.united(part);
-        }
+    std::mutex creation; // des tables par tuile : seule la recherche attend les autres fils
+    const auto paintTile = [&](int tx, int ty) {
+        const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+        const uint64_t key = tileKey(tx, ty);
+        std::unique_lock held(creation);
+        auto& place = dualCov_[key];
+        Rect& r = dualDirty_[key];
+        held.unlock();
+        Coverage& cov = place.own();
+        for (int y = part.y; y < part.bottom(); ++y)
+            for (int x = part.x; x < part.right(); ++x) {
+                const float a = bitmap ? bitmap->at(x + layer_.x, y + layer_.y) : round.at(x + layer_.x, y + layer_.y);
+                if (a <= 0) continue;
+                uint16_t& c = cov[static_cast<size_t>(y - ty * kTile) * kTile + static_cast<size_t>(x - tx * kTile)];
+                c = static_cast<uint16_t>(c + (65535.0f - c) * a + 0.5f);
+            }
+        r = r.united(part);
+    };
+    const int tx0 = floorDiv(local.x, kTile), ty0 = floorDiv(local.y, kTile), columns = floorDiv(local.right() - 1, kTile) - tx0 + 1;
+    const auto count = static_cast<size_t>(columns) * static_cast<size_t>(floorDiv(local.bottom() - 1, kTile) - ty0 + 1);
+    const auto tile = [&](size_t i) { paintTile(tx0 + static_cast<int>(i) % columns, ty0 + static_cast<int>(i) / columns); };
+    if (static_cast<int64_t>(local.w) * local.h >= kParallelDab) parallelFor(count, tile);
+    else
+        for (size_t i = 0; i < count; ++i) tile(i);
 }
 
 // Recompose ce que les deux pointes ont touché depuis la dernière fois
 Rect BrushStroke::flushDual()
 {
-    Rect dirty;
     const ToolColor color = strokeColor_.value_or(color_);
     if (!dualDirty_.empty() && !source_ && !mixing_) convertColor(color);
-    for (const auto& [key, part] : dualDirty_) {
+    std::vector<std::pair<uint64_t, Rect>> tiles(dualDirty_.begin(), dualDirty_.end());
+    int64_t pixels = 0;
+    for (const auto& [key, part] : tiles) pixels += static_cast<int64_t>(part.w) * part.h;
+    // Chaque tuile ne dépend que d'elle-même, comme dans dab
+    const bool shared = pixels >= kParallelDab && (!source_ || source_.concurrent());
+    std::mutex creation;
+    const auto flush = [&](size_t which) {
+        const uint64_t key = tiles[which].first;
+        const Rect part = std::exchange(tiles[which].second, Rect{}); // rendue si la tuile est peinte
         const auto cov = cov_.find(key);
         const int tx = floorDiv(part.x, kTile), ty = floorDiv(part.y, kTile);
         const auto second = dualCov_.find(key), depth = depth_.find(key);
         const auto mix = mix_.find(key);
         const size_t channels = exact_ ? 9 : 4;
-        TilePaint paint(*this, tx, ty);
+        TilePaint paint(*this, tx, ty, shared ? &creation : nullptr);
         const bool any = cov != cov_.end() && cov->second;
-        if (!any && paint.others.empty()) continue; // la seconde pointe seule ne peint rien
+        if (!any && paint.others.empty()) return; // la seconde pointe seule ne peint rien
         for (int y = part.y; y < part.bottom(); ++y)
             for (int x = part.x; x < part.right(); ++x) {
                 const size_t i = static_cast<size_t>(y - ty * kTile) * kTile + static_cast<size_t>(x - tx * kTile);
@@ -1276,15 +1297,17 @@ Rect BrushStroke::flushDual()
                 const std::vector<float>* colors = other ? other->mix : mix == mix_.end() ? nullptr : &*mix->second;
                 compose(paint, x, y, k, sel, color, colors ? &(*colors)[i * channels] : nullptr);
             }
-        dirty = dirty.united(part.translated(layer_.x, layer_.y));
-    }
+        tiles[which].second = part;
+    };
+    if (shared) parallelFor(tiles.size(), flush);
+    else
+        for (size_t i = 0; i < tiles.size(); ++i) flush(i);
+    Rect dirty;
+    for (const auto& [key, part] : tiles)
+        if (!part.empty()) dirty = dirty.united(part.translated(layer_.x, layer_.y));
     dualDirty_.clear();
     return dirty;
 }
-
-namespace {
-constexpr int64_t kParallelDab = 256 * 256; // pixels : en dessous, lancer des fils coûte plus que peindre
-} // namespace
 
 Rect BrushStroke::dab(const Dab& dd)
 {

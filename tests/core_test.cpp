@@ -5963,7 +5963,7 @@ static void testSharedDabs()
         moved.x += 30;
         const PixelSource own = PixelSource::of(moved);
         CHECK(own.concurrent() && !PixelSource([&](int, int) { return empty; }).concurrent());
-        for (int kind = 0; kind < 11; ++kind)
+        for (int kind = 0; kind < 14; ++kind)
             same([&](Plane& p) {
                 BrushSettings b;
                 b.size = 330;
@@ -5977,14 +5977,17 @@ static void testSharedDabs()
                     b.colorDynamics.enabled = true;
                     b.colorDynamics.hueJitter = 0.6f;
                 }
-                if (kind == 8) {
+                if (kind == 8 || kind > 10) { // Forme double, petite puis aussi grande que la première
                     b.dualBrush.enabled = true;
-                    b.dualBrush.size = 90;
+                    b.dualBrush.size = kind == 8 ? 90 : 300;
+                    b.dualBrush.scatter = 0.6f;
+                    b.dualBrush.count = 2;
                 }
+                if (kind == 12) b.wetEdges = b.colorDynamics.enabled = true, b.colorDynamics.hueJitter = 0.5f;
                 if (kind == 9) b.mode = BlendMode::Dissolve;
                 BrushStroke s(p, b, Rgba8{200, 40, 90, 230}, kind == 2, doc.bounds(), kind % 3 == 0 ? oval : Mask{});
                 s.setPreserveTransparency(kind == 0);
-                if (kind == 3) s.setSource(own, true);
+                if (kind == 3 || kind == 13) s.setSource(own, true);
                 if (kind == 4) s.setSource(patternSource(builtinPatterns()[0].items[0], {.scale = 0.7, .angle = 15}, p.pixels.color(), false));
                 if (kind == 10) s.setDabColor([](float x, float y) { return Rgba8{static_cast<uint8_t>(static_cast<int>(x) % 200), static_cast<uint8_t>(static_cast<int>(y) % 200), 30, 200}; });
                 drag(s);
