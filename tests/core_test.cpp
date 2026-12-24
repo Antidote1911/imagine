@@ -27983,6 +27983,25 @@ static void testLayeredTiff()
             }
             CHECK(records.atEnd());
         }
+        // Annotation : longueurs qui se comptent elles-mêmes, texte avec sa propre marque d'ordre
+        ascii("MIB8onnA"); le(77 + 8); le(2, 2); le(1, 2); le(1);
+        le(77); ascii("Atxt"); le(0, 1); le(0x1c, 1); le(1, 2);
+        for (int v : {12, 34, 32, 50, 32, 54, 172, 294}) le(v);
+        le(0, 2); le(0xffff, 2); le(0x8080, 2); le(0, 2); le(0, 2);
+        le(1, 1); ascii("Z"); le(0, 2); le(0, 2);
+        le(17); ascii("Ctxt"); le(5); ascii("Salut");
+        while (b.size() % 4) le(0, 1);
+        // Lien de l'ancien type alias : huit octets, sans fichier
+        ascii("MIB82knl"); le(8 + 44); le(41, 8);
+        ascii("AFil"); le(2); le(1, 1); ascii("j"); le(1); le(0, 2);
+        le(0); le(0); le(0, 8); le(0, 1); le(0, 8);
+        le(0, 3);
+        CHECK(restoreTiffLayers(intel, flat, notes));
+        CHECK(flat.notes.size() == 1);
+        if (flat.notes.size() == 1) {
+            const Note& n = flat.notes[0];
+            CHECK(n.text == "Salut" && n.author == "Z" && n.position == (PointF{34, 12}) && n.color == (Rgba8{255, 128, 0, 255}));
+        }
         const auto unchanged = encodeDocument(flat);
         b[second + 7] = 1;
         CHECK(!restoreTiffLayers(intel, flat, notes) && encodeDocument(flat) == unchanged);
@@ -28046,7 +28065,40 @@ static void testLayeredTiff()
         }, d));
         CHECK(d.layerCount() == 1 && d.layer(0).adjustment && d.layer(0).adjustment->curveMaster.size() == 3 &&
               d.layer(0).adjustment->curveMaster[1] == std::make_pair(123 / 255.f, 77 / 255.f));
+        // Le descripteur du texte peut aussi suivre l'ordre du fichier
+        CHECK(read("TySh", [](auto le, auto ascii, auto&) {
+            le(1, 2);
+            for (double v : {1., 0., 0., 1., 3.25, 4.5}) le(std::bit_cast<uint64_t>(v), 8);
+            le(50, 2); le(16); le(1); le(0, 2); le(0); ascii("rLxT"); le(1);
+            le(0); ascii(" txT"); ascii("TXET"); le(3); le('O', 2); le('u', 2); le('i', 2);
+            le(1, 2); le(16); le(1); le(0, 2); le(4); ascii("warp"); le(0);
+            for (int i = 0; i < 4; ++i) le(0);
+        }, d));
+        CHECK(d.layerCount() == 1 && d.layer(0).text && d.layer(0).text->text == "Oui" && d.layer(0).text->m[4] == 3.25);
+        CHECK(read("lmgm", [](auto le, auto, auto&) { le(1, 1); le(0, 3); }, d) && d.layer(0).advanced.maskHidesEffects);
+        CHECK(read("vmgm", [](auto le, auto, auto&) { le(1, 1); le(0, 3); }, d) && d.layer(0).advanced.vmaskHidesEffects);
+        // Blocs que personne ne connaît : un descripteur, seul ou après une version, se convertit ; le reste est refusé
+        const auto unknown = [&](int version, int extra) {
+            return read("zz9z", [&](auto le, auto ascii, auto&) {
+                if (version) le(version);
+                le(16); le(1); le(0, 2); le(0); ascii("llun"); le(1);
+                le(0); ascii(" tnC"); ascii("gnol"); le(258);
+                le(0, extra);
+            }, d);
+        };
+        for (const int version : {0, 3}) {
+            CHECK(unknown(version, 2));
+            const auto* kept = d.layer(0).psd ? psd::findBlock(d.layer(0).psd->blocks, "zz9z") : nullptr;
+            CHECK(kept && kept->data);
+            if (!kept || !kept->data) continue;
+            psd::Reader r(*kept->data);
+            if (version) CHECK(r.u32() == 3);
+            CHECK(psd::readVersioned(r).number("Cnt ") == 258.);
+        }
         const auto before = encodeDocument(d);
+        CHECK(!unknown(0, 5) && !unknown(16, 7));
+        CHECK(!read("zz9z", [](auto le, auto, auto&) { le(16); le(1); le(0, 2); }, d));
+        CHECK(!read("zz9z", [](auto le, auto, auto&) { le(7); }, d));
         CHECK(!read("grdm", [](auto le, auto, auto&) { le(1, 2); le(0, 2); le(0); le(65535, 2); }, d));
         CHECK(!read("curv", [](auto le, auto, auto&) { le(1, 1); le(1, 2); le(1); le(0); }, d));
         CHECK(encodeDocument(d) == before);
@@ -28166,6 +28218,164 @@ static std::vector<uint8_t> savePsd(const img::Document& d, const img::PsdWriteO
     if (bytes.empty()) std::printf("  PSD non écrit : %s\n", error.c_str());
     CHECK(!bytes.empty());
     return bytes;
+}
+
+// Un même document en ordre Intel et en ordre Macintosh : même lecture, en mémoire comme depuis le fichier, avec les blocs que seul
+// l'un des deux savait écrire (annotation, style de groupe, masques qui cachent les effets, grain, montage, motif 16 bits)
+static void testIntelBlocks()
+{
+    using namespace img;
+    std::string error;
+    std::vector<std::string> notes;
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const bool big : {false, true}) {
+            Document d(260, 200);
+            d.addLayer("Fond");
+            std::vector<uint8_t> px(240 * 180 * 4); // du bruit : une pile bien plus grosse que ce que lit chaque appel
+            uint32_t grainSeed = 3;
+            for (uint8_t& v : px) v = static_cast<uint8_t>((grainSeed = grainSeed * 1664525u + 1013904223u) >> 24);
+            d.layer(0).pixels.writeRect({3, 2, 240, 180}, px.data(), 240 * 4);
+            d.layer(0).pixels.fillRect({30, 20, 40, 40}, {20, 90, 230, 120});
+            Layer& two = d.layer(d.addLayer("Deux masques"));
+            two.pixels.fillRect({10, 10, 120, 100}, {40, 160, 90, 255});
+            two.mask.emplace(255);
+            two.mask->pixels.fillRect({20, 30, 33, 44}, {90, 90, 90, 255});
+            two.mask->density = 0.5f;
+            two.mask->feather = 2.5f;
+            two.vmask.emplace();
+            two.vmask->path = ellipseShape(12, 14, 90, 80);
+            two.vmask->density = 0.75f;
+            two.vmask->feather = 1.5f;
+            two.advanced.maskHidesEffects = two.advanced.vmaskHidesEffects = true;
+            const auto styled = std::make_shared<const LayerStyle>(LayerStyle{true, {defaultEffect(FxKind::DropShadow)}});
+            two.style = styled;
+            CHECK(d.groupLayers(1, 1, "Groupe") == 2);
+            d.layer(2).style = styled;
+            Adjustment grain{.kind = Adjustment::Kind::Grain};
+            grain.grainAmount = 33;
+            d.layer(d.addLayer("Grain")).adjustment = std::make_shared<const Adjustment>(grain);
+            if (sample != SampleType::U8) CHECK(convertDepth(d, sample, false, "Fond", "Fusion"));
+            Layer& tiled = d.layer(d.addLayer("Motif"));
+            FillContent fill{.kind = FillContent::Kind::Pattern};
+            fill.patternName = "Damier", fill.patternWidth = 5, fill.patternHeight = 3;
+            fill.patternPixels.assign(5 * 3 * 4, 255);
+            fill.patternPixels[4] = 10;
+            if (sample != SampleType::U8) fill.patternExact = std::make_shared<const PixelClip>(copyPixels(d.layer(0), {40, 30, 5, 3}, {}));
+            tiled.fill = std::make_shared<const FillContent>(fill);
+            d.notes.push_back({"Zoé", {255, 128, 0, 255}, "Été\nhiver", {34, 12}});
+            settle(d, nullptr);
+            // Un élément de montage et un bloc inconnu fait d'un descripteur, comme Photoshop en laisse
+            const std::vector<uint8_t> written = savePsd(d); // raw y garde ses pixels
+            psd::File raw = psd::parseFile(written);
+            const auto bytesOf = [](bool version) {
+                psd::Writer w;
+                if (version) w.u32(4);
+                psd::writeVersioned(w, psd::Descriptor("null").with("timeScope", psd::Value::integer(70000)).with("Nm  ", psd::Value::str("Été")));
+                return w.out;
+            };
+            psd::Writer meta;
+            meta.u32(2);
+            for (const char* key : {"tmln", "mdyn"}) {
+                const psd::Bytes item = key[0] == 't' ? bytesOf(false) : psd::Bytes{0, 0, 1, 2};
+                meta.tag("8BIM"), meta.tag(key), meta.u32(0);
+                meta.u32(static_cast<uint32_t>(item.size()));
+                meta.bytes(item);
+            }
+            raw.layers[0].blocks.push_back({"8BIM", "shmd", psd::share(meta.out)});
+            raw.layers[0].blocks.push_back({"8BIM", "zz9z", psd::share(bytesOf(true))});
+            raw.blocks.push_back({"8BIM", "zz8z", psd::share(bytesOf(false))});
+            Document from(1, 1);
+            CHECK(readPsd(psd::writeFile(raw), from, error, &notes));
+
+            FileTraits all;
+            all.deep16 = all.deep32 = true;
+            const FlatImage flat = forFile(from, all);
+            for (const bool zip : {false, true}) {
+                TiffLayers mac;
+                CHECK(tiffLayerData(from, zip, flat.alpha, true, mac, error, notes, {}, false, big));
+                TiffLayers intel = mac;
+                CHECK(setTiffLayerByteOrder(intel, false) && intel.layers != mac.layers);
+                TiffLayers back = intel;
+                CHECK(setTiffLayerByteOrder(back, true) && back.layers == mac.layers);
+                // En mémoire et depuis le fichier, dans les deux ordres
+                std::vector<std::vector<uint8_t>> read;
+                std::vector<std::vector<std::string>> said;
+                for (const TiffLayers* pile : {&mac, &intel}) {
+                    for (const bool inFile : {false, true}) {
+                        Document out = documentFromFlat(flat, "Fond", "Image");
+                        TiffLayers held;
+                        held.resources = pile->resources;
+                        uint64_t most = 0;
+                        std::vector<uint8_t> file(77, 5); // la pile n'est pas au début du fichier
+                        file.insert(file.end(), pile->layers.begin(), pile->layers.end());
+                        const FileSource source{file.size(), [&](uint64_t at, std::span<uint8_t> to) {
+                                                    CHECK(at + to.size() <= file.size());
+                                                    most = std::max<uint64_t>(most, to.size());
+                                                    return memorySource(file).read(at, to);
+                                                }};
+                        if (inFile) held.file = &source, held.at = 77, held.size = pile->layers.size();
+                        else held.layers = pile->layers;
+                        said.emplace_back();
+                        CHECK(restoreTiffLayers(held, out, said.back()));
+                        CHECK(!inFile || most < pile->layers.size() / 2); // jamais chargée d'un coup
+                        CHECK(out.notes.size() == 1 && out.notes[0].text == "Été\nhiver" && out.notes[0].author == "Zoé");
+                        CHECK(out.layerCount() == from.layerCount() && out.validTree());
+                        CHECK(out.psd && psd::findBlock(out.psd->blocks, "zz8z") && *psd::findBlock(out.psd->blocks, "zz8z")->data == bytesOf(false));
+                        read.push_back(encodeDocument(out));
+                    }
+                }
+                for (size_t i = 1; i < read.size(); ++i) CHECK(read[i] == read[0] && said[i] == said[0]);
+
+                // Coupée ou abîmée : la même réponse des deux façons, sans rien changer au document en cas de refus
+                uint32_t seed = 5;
+                const auto next = [&seed] { return (seed = seed * 1664525u + 1013904223u) >> 8; };
+                int refused = 0;
+                for (int i = 0; i < 60; ++i) {
+                    TiffLayers bad;
+                    bad.resources = intel.resources;
+                    bad.layers = intel.layers;
+                    if (i % 3 == 0) bad.layers.resize(next() % bad.layers.size());
+                    else for (int k = 0; k < 1 + i % 4; ++k) bad.layers[36 + next() % (i % 3 == 1 ? 1500 : bad.layers.size() - 36)] ^= static_cast<uint8_t>(1 + next() % 255);
+                    Document one = documentFromFlat(flat, "Fond", "Image"), other = one;
+                    const auto before = encodeDocument(one);
+                    TiffLayers held;
+                    held.resources = bad.resources;
+                    const FileSource source = memorySource(bad.layers);
+                    held.file = &source, held.size = bad.layers.size();
+                    std::vector<std::string> w1, w2;
+                    const bool a = restoreTiffLayers(bad, one, w1), b = restoreTiffLayers(held, other, w2);
+                    if (bad.layers.empty()) continue;
+                    CHECK(a == b && w1 == w2 && encodeDocument(one) == encodeDocument(other));
+                    refused += !a;
+                    CHECK(a || (!w1.empty() && encodeDocument(one) == before));
+                }
+                CHECK(refused > 15);
+            }
+
+            // Vrai masque avant les réglages (Photoshop) : chaque champ retourné à sa place, et la même image dans les deux ordres
+            psd::LayerRecord* held = nullptr;
+            for (psd::LayerRecord& l : raw.layers)
+                if (l.mask && l.channel(-2)) held = &l;
+            CHECK(held && held->mask->userFeather && held->mask->vectorFeather);
+            if (!held || raw.header.depth == 32) continue;
+            held->mask->real = {{21, 32, 7, 300}, 255, 0};
+            const psd::Bytes gray(7 * 300 * static_cast<size_t>(raw.header.depth / 8), 77);
+            held->channels.push_back(psd::encodeChannel(-3, psd::Compression::Rle, gray, 7, 300, raw.header.depth, raw.header.big));
+            TiffLayers mac;
+            mac.layers = psd::imageSourceData(raw);
+            TiffLayers intel = mac;
+            CHECK(setTiffLayerByteOrder(intel, false));
+            const std::array<uint8_t, 20> mark{0, 0, 0, 32, 0, 0, 0, 21, 0, 0, 1, 76, 0, 0, 0, 28, 15, 128, 0x40, 4};
+            const auto found = std::search(mac.layers.begin(), mac.layers.end(), mark.begin(), mark.end());
+            CHECK(found != mac.layers.end());
+            if (found == mac.layers.end()) continue;
+            const uint8_t* swapped = intel.layers.data() + (found - mac.layers.begin());
+            const std::array<uint8_t, 18> want{32, 0, 0, 0, 21, 0, 0, 0, 76, 1, 0, 0, 28, 0, 0, 0, 15, 128};
+            CHECK(std::equal(want.begin(), want.end(), swapped) && swapped[25] == 0x40 && swapped[24] == 4);
+            Document one = documentFromFlat(forFile(from, all), "Fond", "Image"), other = one;
+            std::vector<std::string> w1, w2;
+            CHECK(restoreTiffLayers(mac, one, w1) && restoreTiffLayers(intel, other, w2) && w1 == w2 && encodeDocument(one) == encodeDocument(other));
+        }
 }
 
 // objet_style.psd dont l'élément lié est remplacé par encode_library_linked_file de PhotoCraft (#18654).
@@ -40296,6 +40506,7 @@ static void testFrequencySeparation()
     X(testJp2Files) \
     X(testJxlFiles) \
     X(testLayeredTiff) \
+    X(testIntelBlocks) \
     X(testFlatImageDocument) \
     X(testPathsToIllustrator) \
     X(testStackStats) \

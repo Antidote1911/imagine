@@ -72,6 +72,8 @@ size_t parameterBytes(uint8_t f)
     return (f & 1 ? 1u : 0u) + (f & 2 ? 8u : 0u) + (f & 4 ? 1u : 0u) + (f & 8 ? 8u : 0u);
 }
 
+} // namespace
+
 // Photoshop met le vrai masque avant les réglages, la spécification dit l'inverse : seule la longueur tranche.
 bool realBeforeParameters(View d)
 {
@@ -86,6 +88,8 @@ bool realBeforeParameters(View d)
     const size_t realAt = 19 + parameterBytes(d[18]);
     return !((d[18] & 0xF0) == 0 && d.size() >= realAt + 18 && d.size() <= realAt + 21 && background(realAt));
 }
+
+namespace {
 
 MaskRecord parseMask(View d)
 {

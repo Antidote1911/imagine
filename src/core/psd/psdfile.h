@@ -145,6 +145,8 @@ struct File {
 };
 
 bool isPsd(View data);
+// Masque avec réglages : le masque de pixels propre au calque y est-il avant eux ? Vrai ou faux dans les deux ordres d'octets
+bool realBeforeParameters(View mask);
 Header parseHeader(Reader& r);
 // Lance PsdError si l'en-tête ou une section est illisible ; des calques illisibles laissent l'image fusionnée.
 enum class ReadMode { Document, MergedOnly };

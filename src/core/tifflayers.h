@@ -11,7 +11,7 @@ namespace img
 {
 struct TiffLayers {
     std::vector<uint8_t> resources, layers;
-    // Pile laissée dans le fichier lu (openTiff) : elle n'est chargée que si l'ordre des octets doit changer
+    // Pile laissée dans le fichier lu (openTiff) : ses pixels n'y sont lus qu'à la demande
     const FileSource* file = nullptr;
     uint64_t at = 0, size = 0;
     // Pile écrite au fur et à mesure (tiffLayerData, stream), une seule fois : rend le nombre d'octets, rien en cas d'échec

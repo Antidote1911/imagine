@@ -5,6 +5,7 @@
 #include "translate.h"
 #include <cstring>
 #include <algorithm>
+#include <map>
 
 namespace img
 {
@@ -81,6 +82,29 @@ struct Intel {
         require(left() <= 3);
         for (uint8_t b : take(left())) require(!b);
     }
+    // Presque tous les blocs apparus depuis CS6 sont un descripteur, parfois précédé d'une version (PhotoCraft,
+    // descriptor_shaped). Lu d'un bout à l'autre sans rien laisser que du bourrage, il n'y a pas de doute ; sinon rien ne change.
+    bool descriptorShaped()
+    {
+        for (const size_t skip : {size_t{0}, size_t{4}}) {
+            if (left() < skip + 4) return false;
+            const auto version = data.subspan(pos + skip, 4);
+            if (version[direction == IntelDirection::Read ? 0 : 3] != 16) continue;
+            Bytes copy(data.begin() + static_cast<std::ptrdiff_t>(pos), data.end());
+            Intel attempt{copy, big, direction};
+            try {
+                if (skip) attempt.number(4);
+                attempt.descriptor();
+                attempt.padding();
+            } catch (const PsdError&) {
+                continue;
+            }
+            std::ranges::copy(copy, data.begin() + static_cast<std::ptrdiff_t>(pos));
+            pos = data.size();
+            return true;
+        }
+        return false;
+    }
     void metadata()
     {
         const auto count = number(4);
@@ -90,9 +114,40 @@ struct Intel {
             auto id = key();
             take(4);
             auto item = part();
-            require(id == "cust" || id == "cmls" || id == "mlst" || id == "mdyn" || id == "caiM");
-            item.descriptor();
+            if (!item.left() || item.descriptorShaped()) continue;
+            item.require(id == "mdyn"); // un nombre, et le bourrage du bloc s'il est le dernier
+            item.number(4);
             item.padding();
+        }
+        padding();
+    }
+    // Longueur qui compte ses quatre octets
+    Intel counted()
+    {
+        const auto n = number(4);
+        require(n >= 4);
+        return {take(size_t(n - 4)), big, direction};
+    }
+    // Annotations : le texte et le son gardent leur ordre (le texte porte sa propre marque d'ordre)
+    void annotations()
+    {
+        fields(2, 2);
+        const auto count = number(4);
+        require(count <= left() / 4);
+        for (size_t i = 0; i < count; ++i) {
+            auto note = counted();
+            note.key();
+            note.take(2); // ouverte, drapeaux
+            note.number(2);
+            note.fields(8, 4); // icône, fenêtre
+            note.fields(5, 2); // couleur
+            for (int k = 0; k < 3; ++k) { // auteur, nom, date
+                const auto n = size_t(note.number(1));
+                note.take(n + (n + 1) % 2);
+            }
+            auto content = note.counted();
+            content.key();
+            content.take(size_t(content.number(4)));
         }
         padding();
     }
@@ -120,7 +175,14 @@ struct Intel {
             p.fields(2, 2);
             p.unicode();
             p.take(size_t(p.number(1)));
-            if (mode == 2) p.take(768);
+            if (mode == 2) {
+                p.take(768);
+                // Certains programmes ajoutent quatre octets après la palette
+                p.require(p.left() >= 4);
+                const auto next = p.data.subspan(p.pos, 4);
+                const uint8_t low = next[direction == IntelDirection::Read ? 0 : 3];
+                if (low != 3 || next[0] + next[1] + next[2] + next[3] != 3) p.take(4);
+            }
             require(p.number(4) == 3);
             auto planes = p.part();
             planes.height();
@@ -134,7 +196,7 @@ struct Intel {
                 const auto rows = channel.height();
                 const auto depth = channel.number(2);
                 const auto compression = channel.number(1);
-                require((depth == 1 || depth == 8) && compression <= 1);
+                require((depth == 1 || depth == 8 || depth == 16 || depth == 32) && compression <= 1);
                 // Les longueurs des rangées RLE suivent l'ordre du TIFF, les pixels restent tels quels.
                 if (compression) channel.fields(size_t(rows), 2);
             }
@@ -195,7 +257,7 @@ struct Intel {
         while (left() >= 8) {
             auto item = part(true);
             const auto kind = item.key();
-            require(kind == "liFD" || kind == "liFE");
+            require(kind == "liFD" || kind == "liFE" || kind == "liFA");
             auto version = item.number(4);
             require(version >= 1 && version <= 8);
             item.take(size_t(item.number(1)));
@@ -215,9 +277,9 @@ struct Intel {
                 // En version 8, Photoshop donne la taille du fichier distant même sans copie.
                 if (version == 2 && item.left() >= fileSize) size = fileSize;
             }
+            if (kind == "liFA") item.take(8); // alias : huit octets, sans fichier
             // Le contenu incorporé ou mis en cache garde son propre ordre d'octets.
-            require(size <= item.left());
-            item.take(size_t(size));
+            else item.take(size_t(size));
             if (version >= 5) item.unicode();
             if (version >= 6) item.number(8);
             if (version >= 7) item.take(1);
@@ -268,10 +330,17 @@ struct Intel {
         fields(6, 8);
         // Le texte et EngineData restent en ordre Macintosh, même entre la matrice
         // et la déformation écrites en ordre Intel. Lire pour en trouver la fin.
-        Reader mac(data.subspan(pos));
-        require(mac.u16() == 50);
-        readVersioned(mac);
-        take(mac.pos());
+        // D'autres programmes l'écrivent dans l'ordre du fichier (PhotoCraft, type_descriptor).
+        require(left() >= 2);
+        if (direction == IntelDirection::Read && data[pos] == 50 && data[pos + 1] == 0) {
+            number(2);
+            descriptor();
+        } else {
+            Reader mac(data.subspan(pos));
+            require(mac.u16() == 50);
+            readVersioned(mac);
+            take(mac.pos());
+        }
         require(number(2) == 1);
         descriptor();
         fields(4, 4);
@@ -337,7 +406,7 @@ struct Intel {
             fields(2, 2);
             number(4);
             fields(9, 2);
-            if (left() >= 2) number(2);
+            fields(left() / 2, 2); // un nombre de plus chez Photoshop, davantage chez d'autres programmes (PhotoCraft)
         }
         padding();
     }
@@ -377,76 +446,99 @@ struct Intel {
         padding();
         return true;
     }
+    // Bourrage après un bloc : il varie selon les programmes, la signature suivante ou la fin l'arrête (comme dans un PSD)
+    static size_t gap(View after, IntelDirection direction)
+    {
+        for (size_t n = 0; n < 4; ++n) {
+            if (n == after.size()) return n;
+            if (after.size() - n < 4) continue;
+            const std::string_view sig(reinterpret_cast<const char*>(after.data() + n), 4);
+            if (direction == IntelDirection::Read ? sig == "MIB8" || sig == "46B8" : sig == "8BIM" || sig == "8B64") return n;
+        }
+        return 0;
+    }
+    static bool holdsLayers(std::string_view id) { return id == "Layr" || id == "Lr16" || id == "Lr32"; }
     void blocks(bool layer = false)
     {
         while (left() >= 12) {
             auto sig = key(), id = key();
             require(sig == "8BIM" || sig == "8B64");
-            auto body = part(big && longLength(id));
-            if (!layer && (id == "Layr" || id == "Lr16" || id == "Lr32"))
-                body.records();
-            else if (id == "luni") body.unicode();
-            else if (id == "shmd") body.metadata();
-            else if (id == "TySh") body.text();
-            else if (id == "vmsk" || id == "vsms") body.path();
-            else if (id == "lrFX") body.effects();
-            else if (id == "FEid" || id == "FXid") body.filters();
-            else if (id == "PlLd") body.placed();
-            else if (id == "SoLd" || id == "SoLE") {
-                body.require(body.key() == "soLD");
-                body.number(4);
-                body.descriptor();
-                body.padding();
-            } else if (id == "lnk2" || id == "lnk3" || id == "lnkD" || id == "lnkE") body.linkedFiles();
-            else if (id == "Patt" || id == "Pat2" || id == "Pat3") body.patterns();
-            else if (id == "LMsk" || id == "FMsk") {
-                body.fields(6, 2);
-                if (id == "LMsk") body.take(2);
-                body.padding();
-            } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "OCIO" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb" ||
-                       id == "pths" || id == "artb" || id == "artd" || id == "abdd" || id == "TlpD" || id == "CgEd" || id == "vibA" || id == "blwh") {
-                body.descriptor();
-                body.padding();
-            } else if (id == "CAI ") {
-                body.require(body.number(4) == 3);
-                body.descriptor();
-                // Les deux champs de provenance vides observés sur les TIFF de Photoshop 28.1.
-                body.require(body.number(8) == 0);
-                body.padding();
-            } else if (id == "vscg" || id == "lfx2" || id == "lmfx" || id == "vogk") {
-                body.number(4);
-                body.descriptor();
-                body.padding();
-            } else if (id == "lsct" || id == "lsdk" || id == "lyid" || id == "lspf" || id == "lnsr" || id == "lyvr" || id == "vowv" || id == "clbl" || id == "infx" ||
-                       id == "knko" || id == "iOpa" || id == "tsly" || id == "brst" || id == "fxrp") {
-                if (id == "fxrp") {
-                    body.number(8);
-                    body.number(8);
-                } else if (id != "clbl" && id != "infx" && id != "knko" && id != "iOpa" && id != "tsly")
-                    while (body.left() >= 4)
-                        body.number(4);
-            } else if (id == "sn2P") {
-                body.number(4);
-                body.padding();
-            } else if (id == "Txt2" || id == "pcFr") {
-                // Texte du moteur typographique et JSON de cadre. Leur encodage est indépendant du TIFF.
-            } else if (id == "lclr") {
-                while (body.left() >= 2)
-                    body.number(2);
-            } else if (!body.data.empty() && id != "Mtrn" && id != "Mt16" && id != "Mt32" && !(layer && body.adjustment(id)))
-                throw PsdError("TIFF");
-            const size_t align = layer ? 2 : 4;
-            take((align - body.data.size() % align) % align);
+            part(big && longLength(id)).content(id, layer);
+            take(gap(data.subspan(pos), direction));
         }
         require(left() < 4);
     }
-    void records()
+    // Le contenu d'un bloc, dont on a déjà la clé et la longueur
+    void content(const std::string& id, bool layer)
     {
-        struct PlaneSize {
-            int id;
-            uint64_t n;
-            int rows;
-        };
+        if (data.empty()) return;
+        if (!layer && holdsLayers(id))
+            records();
+        else if (id == "luni") unicode();
+        else if (id == "shmd") metadata();
+        else if (id == "TySh") text();
+        else if (id == "vmsk" || id == "vsms") path();
+        else if (id == "lrFX") effects();
+        else if (id == "FEid" || id == "FXid" || id == "FELS") filters();
+        else if (id == "PlLd" || id == "plLd") placed();
+        else if (id == "Anno") annotations();
+        else if (id == "SoLd" || id == "SoLE") {
+            require(key() == "soLD");
+            number(4);
+            descriptor();
+            padding();
+        } else if (id == "lnk2" || id == "lnk3" || id == "lnkD" || id == "lnkE") linkedFiles();
+        else if (id == "Patt" || id == "Pat2" || id == "Pat3") patterns();
+        else if (id == "LMsk" || id == "FMsk") {
+            fields(6, 2);
+            if (id == "LMsk") take(std::min<size_t>(2, left()));
+            padding();
+        } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "OCIO" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb" ||
+                   id == "pths" || id == "artb" || id == "artd" || id == "abdd" || id == "TlpD" || id == "CgEd" || id == "vibA" || id == "blwh") {
+            descriptor();
+            padding();
+        } else if (id == "CAI ") {
+            require(number(4) == 3);
+            descriptor();
+            // Les deux champs de provenance vides observés sur les TIFF de Photoshop 28.1.
+            require(number(8) == 0);
+            padding();
+        } else if (id == "vscg" || id == "lfx2" || id == "lfxs" || id == "lmfx" || id == "vogk") {
+            number(4);
+            descriptor();
+            padding();
+        } else if (id == "lsct" || id == "lsdk" || id == "lyid" || id == "lspf" || id == "lnsr" || id == "lyvr" || id == "vowv" || id == "clbl" || id == "infx" ||
+                   id == "knko" || id == "iOpa" || id == "tsly" || id == "lmgm" || id == "vmgm" || id == "brst" || id == "ffxi" || id == "fxrp") {
+            if (id == "fxrp") {
+                number(8);
+                number(8);
+            } else if (id != "clbl" && id != "infx" && id != "knko" && id != "iOpa" && id != "tsly" && id != "lmgm" && id != "vmgm")
+                while (left() >= 4)
+                    number(4);
+        } else if (id == "sn2P") {
+            number(4);
+            padding();
+        } else if (id == "Txt2" || id == "pcFr" || id == "pcFc" || id == "pcFs" || id == "imAd") {
+            // Texte du moteur typographique, JSON et marques de cadre, réglage d'Imagine : leur encodage est indépendant du TIFF.
+        } else if (id == "lclr") {
+            while (left() >= 2)
+                number(2);
+        } else if (id != "Mtrn" && id != "Mt16" && id != "Mt32" && !(layer && adjustment(id)))
+            require(descriptorShaped());
+    }
+    struct PlaneSize {
+        int id;
+        uint64_t n;
+        int rows;
+    };
+    // Les longueurs des rangées RLE, seuls champs d'un plan qui suivent l'ordre du TIFF
+    void plane(int rows)
+    {
+        if (left() && number(2) == 1) fields(size_t(rows), big ? 4 : 2);
+    }
+    // La liste des calques, sans leurs pixels
+    std::vector<PlaneSize> recordList()
+    {
         std::vector<PlaneSize> channels;
         int count = std::abs(int(int16_t(number(2))));
         require(size_t(count) <= left() / 34);
@@ -456,7 +548,8 @@ struct Intel {
             size_t base = channels.size();
             for (int j = 0; j < n; ++j)
                 channels.push_back({int16_t(number(2)), number(big ? 8 : 4), rows});
-            require(key() == "8BIM");
+            const auto sig = key();
+            require(sig == "8BIM" || sig == "8B64");
             key();
             take(4);
             auto ex = part();
@@ -464,19 +557,24 @@ struct Intel {
             if (mask.left()) {
                 const int maskRows = mask.height();
                 mask.take(1);
-                int flags = int(mask.number(1));
-                if (flags & 16) {
+                const bool parameters = mask.number(1) & 16;
+                int real = maskRows;
+                const auto readReal = [&] {
+                    if (mask.left() < 18) return;
+                    mask.take(2);
+                    real = mask.height();
+                };
+                // Photoshop met le vrai masque avant les réglages. Ce choix ne dépend que d'octets seuls et de la longueur.
+                const bool first = parameters && realBeforeParameters(mask.data);
+                if (first) readReal();
+                if (parameters) {
                     int params = int(mask.number(1));
                     if (params & 1) mask.take(1);
                     if (params & 2) mask.number(8);
                     if (params & 4) mask.take(1);
                     if (params & 8) mask.number(8);
                 }
-                int real = maskRows;
-                if (mask.left() >= 18) {
-                    mask.take(2);
-                    real = mask.height();
-                }
+                if (!first) readReal();
                 for (size_t j = base; j < channels.size(); ++j)
                     if (channels[j].id <= -2) channels[j].rows = channels[j].id == -2 ? maskRows : real;
             }
@@ -485,14 +583,129 @@ struct Intel {
             ex.take(name + (4 - (name + 1) % 4) % 4);
             ex.blocks(true);
         }
+        return channels;
+    }
+    void records()
+    {
+        for (const auto& ch : recordList()) Intel{take(size_t(ch.n)), big, direction}.plane(ch.rows);
+    }
+};
+
+// Pile en ordre Intel restée dans le fichier : lue comme si elle était en ordre Macintosh. La conversion garde les positions,
+// donc seuls les champs convertis sont tenus en mémoire (blocs, liste des calques, longueurs des rangées), et les pixels y sont
+// lus à la demande.
+class IntelStack
+{
+public:
+    IntelStack(const FileSource& file, uint64_t at, uint64_t size, bool big) : file_(file), at_(at), size_(size), big_(big)
+    {
+        uint64_t pos = 0;
+        while (size_ - pos >= 12) {
+            Bytes head = load(pos, 12);
+            const std::string id{char(head[7]), char(head[6]), char(head[5]), char(head[4])};
+            const bool wide = big_ && longLength(id);
+            if (wide) head = load(pos, 16);
+            Intel fields = intel(head);
+            const auto sig = fields.key();
+            fields.key();
+            fields.require(sig == "8BIM" || sig == "8B64");
+            const uint64_t n = fields.number(wide ? 8 : 4), body = pos + head.size();
+            keep(pos, std::move(head));
+            if (n > size_ - body) throw PsdError("TIFF");
+            if (n && Intel::holdsLayers(id)) layers(body, n);
+            else if (n) {
+                Bytes data = load(body, n);
+                intel(data).content(id, false);
+                keep(body, std::move(data));
+            }
+            pos = body + n;
+            Bytes after = load(pos, std::min<uint64_t>(8, size_ - pos));
+            after.resize(Intel::gap(after, IntelDirection::Read));
+            const size_t skip = after.size();
+            keep(pos, std::move(after));
+            pos += skip;
+        }
+        if (size_ - pos >= 4) throw PsdError("TIFF");
+    }
+    bool read(uint64_t at, std::span<uint8_t> to) const
+    {
+        const uint64_t end = at + to.size();
+        auto part = parts_.upper_bound(at);
+        if (part != parts_.begin()) {
+            --part;
+            if (at - part->first < part->second.size() && end - part->first <= part->second.size()) {
+                std::copy_n(part->second.begin() + static_cast<std::ptrdiff_t>(at - part->first), to.size(), to.begin());
+                return true;
+            }
+        }
+        if (at > size_ || to.size() > size_ - at || !file_.read(at_ + at, to)) return false;
+        for (; part != parts_.end() && part->first < end; ++part) {
+            const uint64_t from = std::max(at, part->first), stop = std::min(end, part->first + part->second.size());
+            if (from < stop) std::copy_n(part->second.begin() + static_cast<std::ptrdiff_t>(from - part->first), stop - from, to.begin() + static_cast<std::ptrdiff_t>(from - at));
+        }
+        return true;
+    }
+
+private:
+    Intel intel(Bytes& b) const { return {b, big_, IntelDirection::Read}; }
+    void keep(uint64_t at, Bytes b)
+    {
+        // Les petits morceaux qui se suivent n'en font qu'un : un fichier fait de blocs minuscules resterait sinon bien plus gros en mémoire
+        if (b.empty()) return;
+        if (!parts_.empty() && b.size() < 65536)
+            if (auto& [from, held] = *parts_.rbegin(); from + held.size() == at) {
+                held.insert(held.end(), b.begin(), b.end());
+                return;
+            }
+        parts_.emplace_hint(parts_.end(), at, std::move(b));
+    }
+    Bytes load(uint64_t at, uint64_t n) const
+    {
+        if (at > size_ || n > size_ - at) throw PsdError("TIFF");
+        Bytes b(static_cast<size_t>(n));
+        if (n && !file_.read(at_ + at, b)) throw PsdError("TIFF");
+        return b;
+    }
+    void layers(uint64_t at, uint64_t n)
+    {
+        const uint64_t end = at + n;
+        Bytes list;
+        const auto more = [&](uint64_t size) {
+            if (size > end - at - list.size()) throw PsdError("TIFF");
+            const Bytes b = load(at + list.size(), size);
+            list.insert(list.end(), b.begin(), b.end());
+        };
+        // Nombre en ordre Intel, à la fin de ce qui est lu
+        const auto last = [&](size_t width) {
+            uint64_t v = 0;
+            for (size_t i = 0; i < width; ++i) v = v << 8 | list[list.size() - 1 - i];
+            return v;
+        };
+        more(2);
+        const int count = std::abs(int(int16_t(last(2))));
+        for (int i = 0; i < count; ++i) {
+            more(18); // cadre et nombre de couches
+            more(last(2) * (big_ ? 10 : 6) + 16); // couches, mode de fusion, réglages et longueur du reste
+            more(last(4));
+        }
+        const auto channels = intel(list).recordList();
+        uint64_t pos = at + list.size();
+        keep(at, std::move(list));
         for (const auto& ch : channels) {
-            require(ch.n <= left());
-            Intel plane{take(size_t(ch.n)), big, direction};
-            if (ch.n && plane.number(2) == 1)
-                for (int i = 0; i < ch.rows; ++i)
-                    plane.number(big ? 4 : 2);
+            if (ch.n > end - pos) throw PsdError("TIFF");
+            if (ch.n) {
+                Bytes head = load(pos, std::min<uint64_t>(2, ch.n));
+                if (head[0] == 1 && ch.n > 2) head = load(pos, std::min<uint64_t>(ch.n, 2 + uint64_t(ch.rows) * (big_ ? 4 : 2)));
+                intel(head).plane(ch.rows);
+                keep(pos, std::move(head));
+            }
+            pos += ch.n;
         }
     }
+    const FileSource& file_;
+    uint64_t at_, size_;
+    bool big_;
+    std::map<uint64_t, Bytes> parts_; // par position, sans chevauchement
 };
 
 bool layerHeader(View data, bool& big)
@@ -533,17 +746,17 @@ bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std
         return false;
     };
     try {
-        // La pile restée dans le fichier y est lue par le lecteur de PSD ; l'ordre Intel se convertit en mémoire
+        // La pile restée dans le fichier y est lue par le lecteur de PSD, à travers IntelStack en ordre Intel
         Bytes held(layers.file ? static_cast<size_t>(std::min<uint64_t>(layers.size, 48)) : 0);
         if (layers.file && !layers.file->read(layers.at, held)) return fallback();
         bool big;
         if (!layerHeader(layers.file ? View(held) : View(layers.layers), big)) return fallback();
-        const bool inFile = layers.file && std::memcmp(held.data() + 36, "MIB8", 4) != 0 && std::memcmp(held.data() + 36, "46B8", 4) != 0;
-        if (layers.file && !inFile) {
-            held.resize(static_cast<size_t>(layers.size));
-            if (!layers.file->read(layers.at, held)) return fallback();
-        }
-        const View data = inFile ? View() : (layers.file ? View(held) : View(layers.layers)).subspan(36);
+        const bool inFile = layers.file;
+        const uint8_t* const first = (inFile ? held : layers.layers).data() + 36;
+        const bool intel = !std::memcmp(first, "MIB8", 4) || !std::memcmp(first, "46B8", 4);
+        std::optional<IntelStack> stack;
+        if (inFile && intel) stack.emplace(*layers.file, layers.at + 36, layers.size - 36, big);
+        const View data = inFile ? View() : View(layers.layers).subspan(36);
         const uint64_t size = inFile ? layers.size - 36 : data.size();
         const auto f = flat.color.format;
         const auto mode = f.mode == ColorMode::Cmyk ? Mode::Cmyk : f.mode == ColorMode::Lab ? Mode::Lab : f.colors() == 1 ? Mode::Gray : Mode::Rgb;
@@ -567,8 +780,7 @@ bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std
         w.u32(0);
         auto begin = w.out.size();
         w.bytes(data);
-        if (!inFile && (!std::memcmp(data.data(), "MIB8", 4) || !std::memcmp(data.data(), "46B8", 4))) Intel{std::span(w.out).subspan(begin), big, IntelDirection::Read}.blocks();
-        held = {};
+        if (!inFile && intel) Intel{std::span(w.out).subspan(begin), big, IntelDirection::Read}.blocks();
         const uint64_t after = begin - section + size;
         for (size_t i = 0; i < (big ? 8u : 4u); ++i) w.out[section - 1 - i] = static_cast<uint8_t>(after >> (8 * i));
         Document doc;
@@ -582,7 +794,8 @@ bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std
                                        to = to.subspan(n);
                                        at += n;
                                    }
-                                   return to.empty() || layers.file->read(layers.at + 36 + (at - begin), to);
+                                   if (to.empty()) return true;
+                                   return stack ? stack->read(at - begin, to) : layers.file->read(layers.at + 36 + (at - begin), to);
                                }};
         if (!(inFile ? readPsdFile(whole, doc, error, &warnings, options) : readPsd(w.out, doc, error, &warnings, options))) return fallback();
         doc.resolution = flat.resolution;
