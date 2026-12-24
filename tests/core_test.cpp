@@ -13449,6 +13449,40 @@ static void testFilters()
     dust[(4 * 9 + 4) * 4] = 20 / 255.0f;
     img::median(dust, 9, 9, 1, 30);
     CHECK(dust[(4 * 9 + 4) * 4] > 0);
+    // Antipoussière prend la médiane d'un carré, Médiane celle d'un disque (PhotoCraft #29525)
+    {
+        constexpr int W = 48, H = 32;
+        const auto level = [](int x, int y) { return static_cast<float>((x * 73 + y * 151 + x * y * 37) % 256) / 255.0f; };
+        for (const bool deep : {false, true}) {
+            const auto value = [&](int x, int y) { return deep ? level(x, y) * 0.999f : level(x, y); };
+            FloatImage source(static_cast<size_t>(W * H * 4), 1.0f);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    for (int c = 0; c < 3; ++c) source[static_cast<size_t>((y * W + x) * 4 + c)] = value(x, y);
+            for (const int r : {1, 2, 5, 20}) {
+                const auto expected = [&](int x, int y, bool square) {
+                    std::vector<float> v;
+                    for (int dy = -r; dy <= r; ++dy)
+                        for (int dx = -r; dx <= r; ++dx)
+                            if (square || dx * dx + dy * dy <= r * r + r) v.push_back(value(std::clamp(x + dx, 0, W - 1), std::clamp(y + dy, 0, H - 1)));
+                    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+                    return v[v.size() / 2];
+                };
+                FloatImage cleaned = source, plain = source;
+                img::median(cleaned, W, H, r, 0, true);
+                img::median(plain, W, H, r, -1, true);
+                bool squares = true, discs = true;
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x) {
+                        const size_t at = static_cast<size_t>((y * W + x) * 4);
+                        squares = squares && cleaned[at] == expected(x, y, true);
+                        discs = discs && plain[at] == expected(x, y, false);
+                    }
+                CHECK(squares);
+                CHECK(discs);
+            }
+        }
+    }
     // Flou de surface : un bord franc reste net, un faible écart est lissé
     FloatImage surf = flat(10, 1, 0, 0, 0);
     for (int x = 5; x < 10; ++x) surf[x * 4] = 1;

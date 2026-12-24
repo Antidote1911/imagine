@@ -303,7 +303,7 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
 
 namespace {
 // Médiane à toute profondeur (PhotoCraft, median_ranked) : chaque valeur devient son rang parmi celles de sa couche, et un
-// histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre. half : demi-largeur du disque par ligne
+// histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre. half : demi-largeur de la fenêtre par ligne
 void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int mid, float threshold)
 {
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
@@ -370,9 +370,14 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
 void median(FloatImage& px, int w, int h, int radius, float threshold, bool exact)
 {
     if (w <= 0 || h <= 0 || radius < 1) return;
-    // Demi-largeur du disque sur chaque ligne : le plus grand dx avec dx² + dy² <= r² + r (PhotoCraft)
+    // Demi-largeur de la fenêtre sur chaque ligne. Avec un seuil (Antipoussière), un carré de 2 r + 1 pixels de côté
+    // (PhotoCraft #29525) ; sinon un disque, le plus grand dx avec dx² + dy² <= r² + r
     std::vector<int> half;
     for (int dy = -radius; dy <= radius; ++dy) {
+        if (threshold >= 0) {
+            half.push_back(radius);
+            continue;
+        }
         const int lim = radius * radius + radius - dy * dy;
         int hw = static_cast<int>(std::sqrt(static_cast<double>(lim)));
         while (hw * hw > lim) --hw;
