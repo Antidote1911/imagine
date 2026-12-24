@@ -6571,10 +6571,10 @@ la 0.37.0.
       descripteur, série 241. Essais `testIntelBlocks`, `testLayeredTiff`.
 - [x] TIFF Intel : un bloc de structure inconnue (`tySh`, `Alph`, provenance `CAI ` remplie) est écarté avec un avertissement, les
       calques restent, série 241. Essai `testIntelUnknownBlocks`.
-- [ ] TIFF Intel : un bloc connu mais abîmé fait encore ouvrir la seule image fusionnée ; PhotoCraft garde les calques et avertit.
+- [ ] TIFF Intel : un bloc connu mais abîmé fait encore ouvrir la seule image fusionnée, avec un avertissement ; PhotoCraft garde les
+      calques et avertit.
 - [ ] TIFF Intel : à l'enregistrement, un bloc inconnu venu d'un PSD fait refuser l'ordre Intel (message : choisir l'ordre Macintosh).
       PhotoCraft le retire avec un avertissement.
-      L’image fusionnée reste disponible avec un avertissement si la conversion est incomplète.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
 - [ ] Formes. La fusion des courbes reste approchée, comme dans PhotoCraft (même calcul). Écart mesuré, série 241 : 0,02 à 0,04 px en
