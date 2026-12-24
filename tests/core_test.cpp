@@ -21951,6 +21951,21 @@ static void testActionsAtn()
         }
     }
 
+    // Contracter garde le choix « aux limites de la zone de travail » dans les deux sens (PhotoCraft #26973)
+    for (const auto& values : {std::vector<std::string>{"s:7", "b:1"}, {"s:7", "b:0"}, {"s:7"}}) {
+        ActionStep s;
+        s.command = "select.modify.contract";
+        s.values = values;
+        atn::Report written;
+        const auto bytes = atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written);
+        const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size()), key = "selectionModifyEffectAtCanvasBounds";
+        const size_t at = text.find(key);
+        CHECK(written.own.empty() && (at != std::string_view::npos) == (values.size() == 2));
+        if (at != std::string_view::npos) CHECK(text.substr(at + key.size(), 4) == "bool" && text[at + key.size() + 4] == (values[1] == "b:1" ? 1 : 0));
+        const auto back = atn::read(bytes, report);
+        CHECK(back.size() == 1 && back[0].actions[0].steps[0].command == s.command && back[0].actions[0].steps[0].values == values);
+    }
+
     // Les réglages écrits par Imagine se relisent tels quels
     const auto keep = [&](const Adjustment& a, const char* command) {
         ActionStep s;

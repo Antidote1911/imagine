@@ -746,6 +746,7 @@ std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& t
     QCheckBox* bounds = nullptr;
     if (boundsOption) {
         bounds = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Appliquer l'effet aux limites de la zone de travail"));
+        bounds->setObjectName(QStringLiteral("atCanvasBounds"));
         bounds->setChecked(current.atCanvasBounds);
         layout->addWidget(bounds);
     }

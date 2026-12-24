@@ -926,6 +926,9 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
             l->setText(x);
         }
     }
+    // Sélection › Modifier d'un .atn qui ne dit pas ce choix : décoché, quel que soit le dernier
+    if (values.size() == 1)
+        if (auto* bounds = d->findChild<QCheckBox*>(QStringLiteral("atCanvasBounds"))) bounds->setChecked(false);
 }
 
 bool ActionsPanel::eventFilter(QObject* watched, QEvent* event)

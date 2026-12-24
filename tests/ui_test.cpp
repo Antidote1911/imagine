@@ -1890,6 +1890,20 @@ private slots:
         run("select.modify.contract");
         QCOMPARE(d.selection().bounds(), (img::Rect{55, 35, 30, 30}));
         QCOMPARE(label(), QStringLiteral("Contracter"));
+        // Une étape d'un .atn qui ne dit pas le choix des limites l'enlève, quel que soit le dernier (PhotoCraft #26973)
+        for (const auto& [values, atBounds] : {std::pair{std::vector<std::string>{"s:2"}, false}, {{"s:2", "b:1"}, true}}) {
+            QTimer::singleShot(0, &w, [&, values] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->reject(); });
+                auto* bounds = dlg->findChild<QCheckBox*>(QStringLiteral("atCanvasBounds"));
+                QVERIFY(bounds);
+                bounds->setChecked(!atBounds);
+                ActionsPanel::applyDialog(dlg, values);
+                QCOMPARE(bounds->isChecked(), atBounds);
+            });
+            run("select.modify.contract");
+        }
         answer(3);
         run("select.modify.border");
         QCOMPARE(d.selection().at(70, 50), uint8_t(0)); // l'intérieur n'est plus sélectionné
