@@ -278,6 +278,7 @@ void LivePreview::finish(uint64_t id)
         if (hurried_) next();
         else rest_.start();
     }
+    if (job->ok && !job->cancel && job->complete && job->revision == revision_) complete_ = revision_;
     if (settled()) emit idle();
 }
 

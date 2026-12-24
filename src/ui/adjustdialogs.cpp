@@ -348,10 +348,13 @@ void AdjustDialog::setReset(std::function<void()> reset)
 void AdjustDialog::done(int r)
 {
     if (embedded_) return;
-    if (r == Accepted && finishes_ && isVisible()) {
+    // Le filtre d'une boîte ordinaire aussi, si son aperçu passe par un autre fil
+    const bool finishes = ownPreview_ ? finishes_ : layer_ < 0 && build_ && !previewBuild_ && live_ && live_->started();
+    if (r == Accepted && finishes && isVisible()) {
         if (pending_ || (!preview_->isChecked() && !closing_)) { // le dernier changement, ou un aperçu décoché : à calculer quand même
             pending_ = false;
-            ownPreview_(true);
+            if (ownPreview_) ownPreview_(true);
+            else previewNow();
         }
         if (live_ && !live_->settled()) {
             if (!std::exchange(closing_, true)) {
@@ -542,7 +545,7 @@ void AdjustDialog::refresh()
         if (adjustment_) session_->setLayerAdjustment(layer_, adjustment_());
         return;
     }
-    if (build_ && preview_->isChecked()) previewNow();
+    if (build_ && (preview_->isChecked() || closing_)) previewNow();
 }
 
 void AdjustDialog::setPreviewAvailable(bool available)
@@ -664,9 +667,10 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         LiveFilter live = liveBuild_();
         session_->capturePartial({std::move(live.partial), live.smallest, live.overlap});
     }
-    const bool partial = live_ && !live_->settled(); // OK avant le calcul complet
+    // L'aperçu complet des derniers réglages est le résultat ; sinon (petite image, action enregistrée ou rejouée) il se calcule ici
+    const bool made = live_ && live_->complete() && !previewBuild_ && !pending_ && session_->previewing();
     if (live_) live_->stop();
-    if (ok && build_ && (partial || previewBuild_ || !layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
+    if (ok && build_ && !made) session_->previewFilter(build_());
     session_->endPreview(ok, label, layerCopy);
     return ok;
 }

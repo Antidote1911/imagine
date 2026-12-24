@@ -73,6 +73,9 @@ public:
 
     // Le résultat complet des derniers réglages est montré
     bool settled() const { return !wanted_ && !current_ && !rest_.isActive(); }
+    bool started() const { return target_.has_value(); } // une demande au moins a été prise
+    // Et rien ne l'a remplacé depuis : OK peut le garder tel quel
+    bool complete() const { return settled() && complete_ == revision_ && revision_ > 0; }
     // OK attend le résultat complet : il est calculé sans pause ni aperçu partiel de plus, puis idle() est émis
     void hurry();
 
@@ -135,7 +138,7 @@ private:
     std::optional<img::Plane> under_; // LiveTarget::under
 
     LiveFilter filter_;
-    uint64_t revision_ = 0, lastId_ = 0;
+    uint64_t revision_ = 0, lastId_ = 0, complete_ = 0; // complete_ : le dernier réglage montré en entier
     bool wanted_ = false, hurried_ = false;
     std::vector<std::unique_ptr<Job>> jobs_; // celui en cours et ceux, abandonnés, qui s'arrêtent
     Job* current_ = nullptr;
