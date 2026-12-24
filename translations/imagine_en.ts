@@ -33359,6 +33359,18 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Des données du document en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (%1).</source>
         <translation>Document data in Intel byte order could not be read and will not be saved (%1).</translation>
     </message>
+    <message>
+        <source>%1 : %2 octets</source>
+        <translation>%1: %2 bytes</translation>
+    </message>
+    <message>
+        <source>Des données du document ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (%1) ; l&apos;ordre Macintosh les garde.</source>
+        <translation>Some document data cannot be converted to Intel byte order and is not in this TIFF (%1); Macintosh byte order keeps it.</translation>
+    </message>
+    <message>
+        <source>des données ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (%1) ; l&apos;ordre Macintosh les garde</source>
+        <translation>some data cannot be converted to Intel byte order and is not in this TIFF (%1); Macintosh byte order keeps it</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>

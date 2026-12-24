@@ -29214,6 +29214,47 @@ static void testIntelUnknownBlocks()
         TiffLayers unknown;
         unknown.layers = psd::imageSourceData(raw);
         CHECK(!setTiffLayerByteOrder(unknown, false));
+        // Un PSD qui en a, enregistré en TIFF Intel : ces blocs seuls y manquent, l'avertissement les nomme, et le document les garde
+        raw.layers.back().blocks.back().key = "0new";
+        for (psd::Block& b : raw.layers[raw.layers.size() - 2].blocks) {
+            if (b.key == "imAd") b.key = "Kqwx";
+            if (b.key == "shmd") {
+                psd::Bytes items = *b.data;
+                const std::string_view mdyn = "mdyn";
+                const auto found = std::search(items.begin(), items.end(), mdyn.begin(), mdyn.end());
+                CHECK(found != items.end());
+                if (found != items.end()) std::copy_n("xyzz", 4, found);
+                b.data = psd::share(std::move(items));
+            }
+        }
+        Document held(1, 1);
+        std::vector<std::string> read;
+        CHECK(readPsd(psd::writeFile(raw), held, error, &read));
+        const std::vector<uint8_t> before = encodeDocument(held);
+        const auto count = [&](const std::vector<uint8_t>& bytes) {
+            int n = 0;
+            for (auto at = bytes.begin(); (at = std::search(at, bytes.end(), secret.begin(), secret.end())) != bytes.end(); ++at) ++n;
+            return n;
+        };
+        for (const bool stream : {false, true}) {
+            TiffLayers pile;
+            std::vector<std::string> said;
+            CHECK(tiffLayerData(held, false, flat.alpha, true, pile, error, said, {}, stream, big, false) && said.empty()); // Macintosh : tout y est
+            if (!stream) CHECK(count(pile.layers) == 3);
+        }
+        TiffLayers pile;
+        std::vector<std::string> said, reread;
+        CHECK(tiffLayerData(held, false, flat.alpha, true, pile, error, said, {}, false, big, true));
+        CHECK(said == (std::vector<std::string>{
+                          "Calque « Peint » : des données ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (Kqwx : 8 octets, shmd xyzz : 4 octets) ; l'ordre Macintosh les garde",
+                          "Calque « Réglage » : des données ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (0new : 8 octets) ; l'ordre Macintosh les garde",
+                          "Des données du document ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (Alph : 6 octets) ; l'ordre Macintosh les garde."}));
+        clean(pile.layers);
+        CHECK(setTiffLayerByteOrder(pile, false));
+        Document back(1, 1);
+        CHECK(open(pile, true, back, reread) && back.layerCount() == held.layerCount());
+        CHECK(std::ranges::none_of(reread, [](const std::string& s) { return s.find("Intel") != std::string::npos; }));
+        CHECK(encodeDocument(held) == before && count(savePsd(held)) == 3);
         // Une longueur fausse, elle, fait encore tout refuser
         const std::string_view mark = "hSyt";
         const auto at = std::search(intel.layers.begin(), intel.layers.end(), mark.begin(), mark.end());
@@ -29324,6 +29365,12 @@ static void testIntelDamagedBlocks()
         TiffLayers mac;
         mac.layers = psd::imageSourceData(raw);
         CHECK(!setTiffLayerByteOrder(mac, false));
+        // sauf si dropIntelUnknown l'a retiré, lui seul
+        const size_t blocks = raw.blocks.size();
+        const std::vector<std::string> said = dropIntelUnknown(raw);
+        CHECK(said.size() == 1 && said[0].find("(Anno : 4 octets)") != std::string::npos && raw.blocks.size() == blocks - 1);
+        mac.layers = psd::imageSourceData(raw);
+        CHECK(setTiffLayerByteOrder(mac, false));
     }
 }
 

@@ -812,8 +812,8 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
             if (keep) {
                 std::vector<std::string> messages;
                 // L'ordre Intel se fait sur la pile entière
-                const bool stream = options.tiffLayout.bigEndian(true);
-                if (!img::tiffLayerData(doc, options.tiffLayerZip, head.alpha, options.embed, layers, why, messages, head.xmp, stream)) return fail(QString::fromStdString(why));
+                const bool mac = options.tiffLayout.bigEndian(true);
+                if (!img::tiffLayerData(doc, options.tiffLayerZip, head.alpha, options.embed, layers, why, messages, head.xmp, mac, false, !mac)) return fail(QString::fromStdString(why));
                 if (notes) for (const auto& m : messages) *notes << QString::fromStdString(m);
             }
             if (img::encodeTiff(bands, sink, options.tiff, options.tiffPyramid, keep ? &layers : nullptr, options.tiffLayout, &why)) return true;

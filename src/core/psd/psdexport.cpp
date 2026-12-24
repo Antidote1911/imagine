@@ -1072,13 +1072,13 @@ Bytes hdrToning()
 
 namespace img {
 
-bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp, bool stream, bool big)
+bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp, bool stream, bool big, bool intel)
 {
     using namespace psd;
-    const auto again = [&doc, zip, alpha, embed, xmp, stream](TiffLayers& to) {
+    const auto again = [&doc, zip, alpha, embed, xmp, stream, intel](TiffLayers& to) {
         std::string why;
         std::vector<std::string> said; // déjà dits la première fois
-        return tiffLayerData(doc, zip, alpha, embed, to, why, said, xmp, stream, true);
+        return tiffLayerData(doc, zip, alpha, embed, to, why, said, xmp, stream, true, intel);
     };
     try {
         // Ce que l'écriture au fur et à mesure relit plus tard
@@ -1097,6 +1097,8 @@ bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLa
         Writing(out).forTiff(zip, alpha);
         notes.insert(notes.end(), pile->notes.begin(), pile->notes.end());
         if (!out.file.hasLayers) throw PsdError(translate("core", "Mode de couleur incompatible avec les calques TIFF."));
+        if (intel)
+            for (std::string& gone : dropIntelUnknown(out.file)) notes.push_back(std::move(gone));
         if (stream)
             data.write = [pile](const FileSink& sink) -> std::optional<uint64_t> {
                 if (std::exchange(pile->written, true)) return std::nullopt; // les plans se libèrent en partant : une seule fois

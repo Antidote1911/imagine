@@ -2,6 +2,7 @@
 #include "psd/psd.h"
 #include "psd/descriptor.h"
 #include "psd/psdfile.h"
+#include "psd/psdmap.h"
 #include "translate.h"
 #include <cstring>
 #include <algorithm>
@@ -16,7 +17,8 @@ using namespace psd;
 // Les TIFF Intel de Photoshop inversent aussi les signatures et les longueurs des
 // blocs. Les données comprimées et les plages de fusion restent dans leur ordre.
 // À la lecture, un bloc de structure inconnue, ou connu mais abîmé, garde sa signature inversée (« MIB8 ») : le lecteur de PSD
-// l'écarte et le signale sans regarder son contenu (PhotoCraft, transcode.rs). À l'écriture, l'un comme l'autre fait tout refuser.
+// l'écarte et le signale sans regarder son contenu (PhotoCraft, transcode.rs). À l'écriture, l'un comme l'autre fait tout refuser :
+// dropIntelUnknown les a retirés avant.
 // Une longueur qui sort de la pile, une liste de calques ou des longueurs de rangées coupées font refuser dans les deux sens.
 struct Intel {
     std::span<uint8_t> data;
@@ -785,6 +787,88 @@ bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian)
     } catch (const PsdError&) {
         return false;
     }
+}
+
+std::vector<std::string> dropIntelUnknown(psd::File& f)
+{
+    using namespace psd;
+    const bool big = f.header.big;
+    const auto converts = [big](Bytes data, auto convert) { // data : une copie
+        Intel in{data, big, IntelDirection::Write};
+        try {
+            return convert(in);
+        } catch (const PsdError&) {
+            return false;
+        }
+    };
+    const auto item = [](const std::string& key, size_t size) {
+        std::string shown = key;
+        for (char& c : shown)
+            if (c < ' ' || c > '~') c = '?';
+        while (shown.ends_with(' ')) shown.pop_back();
+        return arg(arg(translate("core", "%1 : %2 octets"), shown), std::to_string(size));
+    };
+    // « shmd » sans ses éléments qui ne se convertissent pas ; vide s'il ne se lit pas ou n'a plus rien
+    const auto metadata = [&](const Bytes& d, std::vector<std::string>& dropped) {
+        Writer kept;
+        uint32_t count = 0;
+        try {
+            Reader r(d);
+            for (uint32_t n = r.u32(); n > 0; --n) {
+                const size_t at = r.pos();
+                r.tag();
+                const std::string id = r.tag();
+                r.skip(4);
+                const uint32_t size = r.u32();
+                const size_t from = r.pos();
+                r.skip(size);
+                const View all(d);
+                if (converts(Bytes(all.begin() + static_cast<std::ptrdiff_t>(from), all.begin() + static_cast<std::ptrdiff_t>(from + size)),
+                             [&](Intel& in) { return in.metadataItem(id); }))
+                    kept.bytes(all.subspan(at, r.pos() - at)), ++count;
+                else dropped.push_back(item("shmd " + id, size));
+            }
+        } catch (const PsdError&) {
+            return Bytes{};
+        }
+        if (!count) return Bytes{};
+        Writer out;
+        out.u32(count);
+        out.bytes(kept.out);
+        return std::move(out.out);
+    };
+    const auto clean = [&](std::vector<Block>& blocks, bool layer) {
+        std::vector<std::string> gone;
+        std::erase_if(blocks, [&](Block& b) {
+            if (!b.data || b.data->empty()) return false;
+            const auto fits = [&](const Bytes& d) {
+                Bytes padded = d;
+                padded.resize(d.size() + (4 - d.size() % 4) % 4); // un bloc de calque compte son bourrage
+                return converts(std::move(padded), [&](Intel& in) { return in.content(b.key, layer); });
+            };
+            if (fits(*b.data)) return false;
+            if (b.key == "shmd") {
+                std::vector<std::string> items;
+                if (Bytes rest = metadata(*b.data, items); !rest.empty() && fits(rest)) {
+                    b.data = share(std::move(rest));
+                    gone.insert(gone.end(), items.begin(), items.end());
+                    return false;
+                }
+            }
+            gone.push_back(item(b.key, b.data->size()));
+            return true;
+        });
+        std::string list;
+        for (const std::string& one : gone) list += (list.empty() ? "" : ", ") + one;
+        return list;
+    };
+    std::vector<std::string> notes;
+    for (LayerRecord& l : f.layers)
+        if (const std::string gone = clean(l.blocks, true); !gone.empty())
+            notes.push_back(layerNote(l.unicodeName(), arg(translate("core", "des données ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (%1) ; l'ordre Macintosh les garde"), gone)));
+    if (const std::string gone = clean(f.blocks, false); !gone.empty())
+        notes.push_back(arg(translate("core", "Des données du document ne se convertissent pas en ordre Intel et ne sont pas dans ce TIFF (%1) ; l'ordre Macintosh les garde."), gone));
+    return notes;
 }
 
 bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std::string>& warnings, PsdReadOptions options)

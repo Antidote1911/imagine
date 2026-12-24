@@ -9,6 +9,9 @@
 
 namespace img
 {
+namespace psd {
+struct File;
+}
 struct TiffLayers {
     std::vector<uint8_t> resources, layers;
     // Pile laissée dans le fichier lu (openTiff) : ses pixels n'y sont lus qu'à la demande
@@ -32,9 +35,13 @@ std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compress
 // taille n'était pas prévisible. Faux si le puits a refusé (error reste vide)
 bool encodeTiff(const FlatBands& image, const FileSink& sink, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout = {}, std::string* error = nullptr);
 // stream : la pile reste à écrire (TiffLayers::write), dans l'ordre Macintosh ; le document doit vivre autant. big : la forme des PSB,
-// que prend d'elle-même une pile de plus de 4 Go
+// que prend d'elle-même une pile de plus de 4 Go. intel : la pile ira dans un TIFF en ordre Intel, sans les blocs qui ne s'y convertissent
+// pas ; un avertissement les nomme, et le document les garde
 bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& out, std::string& error, std::vector<std::string>& warnings, const std::string& xmp = {}, bool stream = false,
-                   bool big = false);
+                   bool big = false, bool intel = false);
+// Retire de ce fichier à écrire les blocs, et les éléments de « shmd », dont la structure est inconnue ou abîmée : leurs nombres
+// resteraient dans l'autre ordre. Rend un avertissement par calque touché, et un pour le document
+std::vector<std::string> dropIntelUnknown(psd::File& file);
 // Convertit en place une copie de travail. En cas d'échec, abandonner cette copie.
 bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian);
 bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std::string>& warnings, PsdReadOptions options = {});
