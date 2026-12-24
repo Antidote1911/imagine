@@ -347,12 +347,18 @@ public:
     // Cadre des pixels non transparents d'un calque (ou des calques d'un groupe), pour les styles de calque
     Rect styleFrame(int i, bool opaque = false) const; // opaque : ses pixels d'au moins 50 % d'opacité
 
+    // À tenir le temps de composer ce document morceau par morceau : sous un calque Lumière, l'image entière qui sert à chaque
+    // morceau n'est pas recalculée si un autre document se compose entre-temps. Vide s'il n'y en a pas
+    std::shared_ptr<const void> spatialHold() const;
+
 private:
     bool moveInks(int dx, int dy, bool wrap);
     friend class NativeCompositor;
     bool buildingEffectShape() const;
     int insertNewLayer(Layer layer);
     using CompositePixels = std::vector<std::array<float, 4>>;
+    struct SpatialEntry;
+    std::shared_ptr<SpatialEntry> spatialEntry() const;
     std::shared_ptr<const CompositePixels> spatialComposite(const std::function<CompositePixels()>& render) const;
     HazeColors findHazeColors() const; // une fusion de toute la zone de travail par calque cherché (compositenative.cpp)
     HazeColors findHazeColorsHere() const;

@@ -973,7 +973,10 @@ Plane blurStep(const Plane& p, size_t step)
         for (size_t x2 = 0; x2 < w2; ++x2) {
             const auto x = static_cast<ptrdiff_t>(x2 * step);
             float s = -0.0f;
-            for (int k = 0; k < 5; ++k) s += kTaps[k] * src[mirror(x + k - 2, p.w)];
+            if (x >= 2 && static_cast<size_t>(x) + 2 < p.w) // loin des bords, sans le reflet
+                for (int k = 0; k < 5; ++k) s += kTaps[k] * src[x + k - 2];
+            else
+                for (int k = 0; k < 5; ++k) s += kTaps[k] * src[mirror(x + k - 2, p.w)];
             row[x2] = s;
         }
     });
@@ -1006,14 +1009,23 @@ Plane up(const Plane& p, size_t w, size_t h)
     forRows(h, w * h, [&](size_t y) {
         const float* t = &tmp[y * lw];
         float* row = &out.v[y * w];
-        for (size_t x = 0; x < w; ++x) {
+        const auto edge = [&](size_t x) {
             float s = -0.0f;
             for (int k = 0; k < 5; ++k) {
                 const ptrdiff_t j = src(static_cast<ptrdiff_t>(x) + k - 2, w, lw);
                 if (j >= 0) s += kTaps[k] * t[j];
             }
             row[x] = s;
+        };
+        // Loin des bords, sans le reflet : trois échantillons pour un pixel pair, deux pour un impair
+        size_t x = 0;
+        for (; x < std::min<size_t>(w, 2); ++x) edge(x);
+        for (; x + 3 < w && x / 2 + 1 < lw; x += 2) {
+            const float* c = t + x / 2;
+            row[x] = kTaps[0] * c[-1] + kTaps[2] * c[0] + kTaps[4] * c[1];
+            row[x + 1] = kTaps[1] * c[0] + kTaps[3] * c[1];
         }
+        for (; x < w; ++x) edge(x);
     });
     return out;
 }
@@ -1057,27 +1069,46 @@ template <class R> Plane llf(const Plane& u, const R& remap)
     const float step = (hi - lo) / static_cast<float>(refs - 1);
     std::vector<std::vector<float>> lap;
     for (size_t l = 0; l + 1 < n; ++l) lap.emplace_back(g[l].v.size(), 0.0f);
-    for (size_t k = 0; k < refs; ++k) {
-        const float r = lo + step * static_cast<float>(k);
-        Plane m{u.w, u.h, u.v};
-        forRows(u.h, u.v.size(), [&](size_t y) {
-            for (size_t x = 0; x < u.w; ++x) {
-                float& v = m.v[y * u.w + x];
-                v = remap(v, r);
+    // Plusieurs références à la fois, chacune dans son fil ; leurs parts s'ajoutent ensuite dans l'ordre
+    const size_t most = std::max<size_t>((size_t{256} << 20) / (u.v.size() * sizeof(float) * 3 / 2 + 1), 1);
+    const size_t batch = std::min({threadCount(), most, refs});
+    const auto reference = [&](size_t k) { return lo + step * static_cast<float>(k); };
+    std::vector<std::vector<Plane>> parts(batch); // par niveau, l'image filtrée moins le niveau suivant agrandi
+    for (size_t from = 0; from < refs; from += batch) {
+        const size_t count = std::min(batch, refs - from);
+        const auto part = [&](size_t j) {
+            const float r = reference(from + j);
+            Plane m{u.w, u.h, std::vector<float>(u.v.size())};
+            forRows(u.h, u.v.size(), [&](size_t y) {
+                for (size_t i = y * u.w; i < (y + 1) * u.w; ++i) m.v[i] = remap(u.v[i], r);
+            });
+            std::vector<Plane> gr = gaussianPyramid(std::move(m), n);
+            for (size_t l = 0; l + 1 < n; ++l) {
+                const Plane coarse = up(gr[l + 1], g[l].w, g[l].h);
+                for (size_t i = 0; i < coarse.v.size(); ++i) gr[l].v[i] -= coarse.v[i];
             }
-        });
-        const std::vector<Plane> gr = gaussianPyramid(std::move(m), n);
+            parts[j] = std::move(gr);
+        };
+        if (count < 4) { // trop peu pour occuper les cœurs : chaque référence répartit ses rangées
+            for (size_t j = 0; j < count; ++j) part(j);
+        } else {
+            parallelFor(count, [&](size_t j) {
+                const SerialScope alone;
+                part(j);
+            });
+        }
         for (size_t l = 0; l + 1 < n; ++l) {
             const std::vector<float>& gl = g[l].v;
-            const std::vector<float>& fine = gr[l].v;
-            const size_t lw = g[l].w, lh = g[l].h;
-            const Plane coarse = up(gr[l + 1], lw, lh);
+            const size_t lw = g[l].w;
             std::vector<float>& lp = lap[l];
-            forRows(lh, lw * lh, [&](size_t y) {
-                for (size_t x = 0; x < lw; ++x) {
-                    const size_t i = y * lw + x;
-                    const float wgt = fmaxR(1.0f - std::fabs(clampR(gl[i], lo, hi) - r) / step, 0.0f);
-                    if (wgt > 0.0f) lp[i] += wgt * (fine[i] - coarse.v[i]);
+            forRows(g[l].h, gl.size() * count, [&](size_t y) {
+                for (size_t j = 0; j < count; ++j) {
+                    const float r = reference(from + j);
+                    const std::vector<float>& d = parts[j][l].v;
+                    for (size_t i = y * lw; i < (y + 1) * lw; ++i) {
+                        const float wgt = fmaxR(1.0f - std::fabs(clampR(gl[i], lo, hi) - r) / step, 0.0f);
+                        if (wgt > 0.0f) lp[i] += wgt * d[i];
+                    }
                 }
             });
         }
@@ -1170,7 +1201,9 @@ void localToneStage(std::vector<float>& px, size_t w, size_t h, float shadows, f
     const std::vector<TonePass> passes = tonePasses(shadows, highlights);
     if (passes.empty() || w < 2 || h < 2) return;
     Plane full{w, h, std::vector<float>(w * h)};
-    for (size_t i = 0; i < w * h; ++i) full.v[i] = logLuma(&px[i * 4], enc);
+    forRows(h, w * h, [&](size_t y) {
+        for (size_t i = y * w; i < (y + 1) * w; ++i) full.v[i] = logLuma(&px[i * 4], enc);
+    });
     const size_t factor = divCeil(std::max(w, h), kWorkSide);
     Plane small;
     if (factor != 1) {

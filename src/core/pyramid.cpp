@@ -108,6 +108,7 @@ void Pyramid::prepare(const Document& doc, int level, Rect r)
     std::vector<uint64_t> keys;
     for (int ty = r.y / kTile; ty <= (r.bottom() - 1) / kTile; ++ty)
         for (int tx = r.x / kTile; tx <= (r.right() - 1) / kTile; ++tx) keys.push_back(tileKey(tx, ty));
+    const auto hold = doc.spatialHold();
     prepareTiles(doc, level, keys);
 }
 
@@ -269,6 +270,7 @@ std::shared_ptr<const TileBuffer> composeTiles(const Document& doc, const std::v
     }
     std::vector<decltype(tiles)::value_type*> list;
     for (auto& t : tiles) list.push_back(&t);
+    const auto hold = doc.spatialHold();
     parallelFor(list.size(), [&](size_t i) {
         auto& [at, tile] = *list[i];
         tile = std::make_shared<Tile>();

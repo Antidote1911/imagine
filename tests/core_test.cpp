@@ -11284,6 +11284,50 @@ static void testPathAlignArrange()
 static void testSpatialAdjustments()
 {
     using K = Adjustment::Kind;
+    { // Deux documents sous Lumière composés tour à tour, ou ensemble, gardent chacun leur image entière
+        const auto lit = [](int w, int h, float shadows) {
+            Document d(w, h);
+            d.addLayer("Photo");
+            for (int x = 0; x < w; x += 7) d.layer(0).pixels.fillRect({x, 0, 7, h}, {uint8_t(x % 251), uint8_t(x / 5), uint8_t(90 + x % 94), 255});
+            Adjustment a{.kind = K::Light};
+            a.shadows = shadows;
+            a.highlights = -30;
+            d.layer(d.addLayer("Lumière")).adjustment = std::make_shared<const Adjustment>(a);
+            return d;
+        };
+        const Document one = lit(700, 500, 40), two = lit(701, 500, 25);
+        const auto image = [](const Document& d) {
+            std::vector<uint8_t> px(static_cast<size_t>(d.width()) * d.height() * 4);
+            d.composite(d.bounds(), px.data(), d.width() * 4);
+            return px;
+        };
+        const auto first = image(one), second = image(two);
+        CHECK(!Document(20, 20).spatialHold());
+        const std::weak_ptr<const void> kept = one.spatialHold();
+        CHECK(two.spatialHold() && !kept.expired() && one.spatialHold() == kept.lock());
+        // Un réglage de plus chasse la composition d'avant, sauf si quelqu'un la tient
+        Document changed = one;
+        const auto held = one.spatialHold();
+        changed.layer(1).opacity = 200;
+        CHECK(image(changed) != first && one.spatialHold() == held);
+        std::vector<uint8_t> a, b;
+        std::thread other([&] { a = image(one); });
+        b = image(two);
+        other.join();
+        CHECK(a == first && b == second);
+        // Abandonnée en route, une composition ne laisse rien derrière elle
+        Document fresh = lit(702, 500, 33);
+        std::atomic<bool> cancel{true};
+        bool stopped = false;
+        try {
+            const CancelScope scope(&cancel);
+            image(fresh);
+        } catch (const Cancelled&) {
+            stopped = true;
+        }
+        Document same = lit(702, 500, 33);
+        CHECK(stopped && image(fresh) == image(same));
+    }
     constexpr int w = kTile * 2 + 5, h = 47;
     const auto rendered = [](const Document& d, Rect r) {
         FloatImage px(size_t(r.w) * r.h * 4);

@@ -2096,46 +2096,83 @@ struct StyleMapsEntry {
 
 } // namespace
 
-// La correction du voile estime la lumière sur toute la photo et la clarté dépend de sa taille.
-// Les demandes simultanées de la pyramide partagent un rendu, invalidé comme les cartes de style.
-// Une seule image est gardée. Les tuiles partagées imposent la copie sur écriture lors des retouches.
+// Lumière lit toute l'image : elle se compose d'un bloc, et les demandes simultanées de la pyramide partagent ce rendu, invalidé
+// comme les cartes de style. Les dernières compositions de documents différents sont gardées, dans une limite de mémoire ; une
+// seule par document et par taille. Une composition écartée se retrouve tant que quelqu'un la tient (spatialHold).
+struct Document::SpatialEntry {
+    Rect bounds;
+    DocumentColor color;
+    std::vector<uint8_t> light;
+    std::vector<LayerSig> layers;
+    float gamma; // celui des textes
+    std::mutex computing;
+    std::shared_ptr<const CompositePixels> result; // vide : à calculer, sous computing
+    size_t bytes() const { return static_cast<size_t>(bounds.w) * static_cast<size_t>(bounds.h) * sizeof(CompositePixels::value_type); }
+};
+
+std::shared_ptr<Document::SpatialEntry> Document::spatialEntry() const
+{
+    constexpr size_t kMostEntries = 6, kMostBytes = size_t(1) << 30; // la dernière est toujours gardée
+    static std::mutex mutex;
+    static std::vector<std::shared_ptr<SpatialEntry>> kept; // la plus récente à la fin
+    static std::vector<std::weak_ptr<SpatialEntry>> known;
+    auto fresh = std::make_shared<SpatialEntry>();
+    fresh->bounds = bounds();
+    fresh->color = color;
+    fresh->light = encodeLight(light);
+    fresh->gamma = textBlendGamma();
+    fresh->layers.reserve(layers_.size());
+    for (const Layer& layer : layers_) fresh->layers.push_back(layerSig(layer));
+    const auto sameDocument = [&](const SpatialEntry& e) {
+        return e.bounds == fresh->bounds && std::ranges::any_of(e.layers, [&](const LayerSig& a) {
+                   return std::ranges::any_of(fresh->layers, [&](const LayerSig& b) { return a.uid == b.uid; });
+               });
+    };
+    std::vector<std::shared_ptr<SpatialEntry>> dropped; // libérées hors du verrou
+    const std::lock_guard guard(mutex);
+    std::erase_if(known, [](const auto& e) { return e.expired(); });
+    std::shared_ptr<SpatialEntry> entry;
+    for (const auto& w : known)
+        if (auto e = w.lock(); e && e->bounds == fresh->bounds && e->color == fresh->color && e->light == fresh->light && e->gamma == fresh->gamma && e->layers == fresh->layers) {
+            entry = std::move(e);
+            break;
+        }
+    if (!entry) {
+        entry = fresh;
+        known.push_back(entry);
+    }
+    if (!kept.empty() && kept.back() == entry) return entry;
+    size_t bytes = entry->bytes(), count = 1;
+    std::vector<std::shared_ptr<SpatialEntry>> next;
+    for (auto it = kept.rbegin(); it != kept.rend(); ++it) {
+        if (*it == entry) continue;
+        if (sameDocument(**it) || count >= kMostEntries || bytes + (*it)->bytes() > kMostBytes) {
+            dropped.push_back(std::move(*it));
+            continue;
+        }
+        ++count;
+        bytes += (*it)->bytes();
+        next.insert(next.begin(), std::move(*it));
+    }
+    next.push_back(entry);
+    kept = std::move(next);
+    return entry;
+}
+
 std::shared_ptr<const Document::CompositePixels> Document::spatialComposite(const std::function<CompositePixels()>& render) const
 {
-    using Result = std::shared_ptr<const CompositePixels>;
-    struct Entry {
-        Rect bounds;
-        DocumentColor color;
-        std::vector<uint8_t> light;
-        std::vector<LayerSig> layers;
-        float gamma; // celui des textes
-        std::shared_future<Result> result;
-    };
-    static std::mutex mutex;
-    static Entry previous;
-    std::vector<LayerSig> signatures;
-    signatures.reserve(layers_.size());
-    for (const Layer& layer : layers_) signatures.push_back(layerSig(layer));
-    const auto lighting = encodeLight(light);
-    std::shared_future<Result> result;
-    std::promise<Result> pending;
-    bool compute = false;
-    {
-        const std::lock_guard guard(mutex);
-        if (!previous.result.valid() || previous.bounds != bounds() || previous.color != color ||
-            previous.light != lighting || previous.layers != signatures || previous.gamma != textBlendGamma()) {
-            previous = {bounds(), color, lighting, std::move(signatures), textBlendGamma(), pending.get_future().share()};
-            compute = true;
-        }
-        result = previous.result;
-    }
-    if (compute) {
-        try {
-            pending.set_value(std::make_shared<const CompositePixels>(render()));
-        } catch (...) {
-            pending.set_exception(std::current_exception());
-        }
-    }
-    return result.get();
+    const auto entry = spatialEntry();
+    // Un seul fil calcule, les autres l'attendent. S'il est abandonné ou manque de mémoire, le suivant recommence
+    const std::lock_guard one(entry->computing);
+    if (!entry->result) entry->result = std::make_shared<const CompositePixels>(render());
+    return entry->result;
+}
+
+std::shared_ptr<const void> Document::spatialHold() const
+{
+    for (int i = 0; i < layerCount(); ++i)
+        if (const Layer& l = layers_[static_cast<size_t>(i)]; l.adjustment && l.adjustment->needsFullFrame() && l.opacity && shown(i)) return spatialEntry();
+    return nullptr;
 }
 
 // Ce dont dépend une couleur du voile (PhotoCraft haze_key) : les calques jusqu'au plus haut calque Correction du voile
@@ -2210,7 +2247,12 @@ std::shared_ptr<const Document::HazeColors> Document::hazeColors() const
             std::erase(cache, entry);
         }
     }
-    return entry->result.get();
+    try {
+        return entry->result.get();
+    } catch (const Cancelled&) { // le fil qui calculait est abandonné, pas forcément celui-ci
+        cancellationPoint();
+        return hazeColors();
+    }
 }
 
 bool Document::strokeOnCanvas(int i) const
@@ -2389,7 +2431,12 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
             std::erase(cache, mine);
         }
     }
-    return maps.get();
+    try {
+        return maps.get();
+    } catch (const Cancelled&) { // le fil qui calculait est abandonné, pas forcément celui-ci
+        cancellationPoint();
+        return styleMaps(i, clipRun, frame, r, kind, shapeOf, make);
+    }
 }
 
 void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>& render, const std::vector<int>& clipRun, BlendMode blend, uint8_t opacity,

@@ -184,6 +184,30 @@ struct FilterLayerEdit {
         };
     }
 
+    // L'image entière, grossière : seules les zones vues sont recomposées par-dessus, le reste ne se voit qu'en déplaçant la vue
+    // pendant le geste. Sous Lumière, composer tout le document à sa taille prendrait des secondes
+    std::function<img::Plane()> coarse(std::shared_ptr<Copies> copies) const
+    {
+        return [picture = picture(std::move(copies)), all = trial.bounds()] {
+            constexpr int kSide = 1024;
+            int level = 0;
+            while (std::max(all.w, all.h) >> level > kSide) ++level;
+            const auto up = [level](int v) { return (v + (1 << level) - 1) >> level; };
+            const img::Rect small{0, 0, up(all.w), up(all.h)};
+            const size_t from = static_cast<size_t>(small.w) * 4, to = static_cast<size_t>(all.w) * 4;
+            std::vector<uint8_t> px(from * static_cast<size_t>(small.h)), wide(to * static_cast<size_t>(all.h));
+            picture(level)(small, px.data(), static_cast<std::ptrdiff_t>(from));
+            img::parallelRows(all.h, static_cast<size_t>(all.w) * static_cast<size_t>(all.h), [&](int y) {
+                const uint8_t* in = &px[static_cast<size_t>(y >> level) * from];
+                uint8_t* out = &wide[static_cast<size_t>(y) * to];
+                for (int x = 0; x < all.w; ++x) std::copy_n(in + static_cast<size_t>(x >> level) * 4, 4, out + static_cast<size_t>(x) * 4);
+            });
+            img::Plane plane;
+            plane.pixels.writeRect(all, wide.data(), static_cast<std::ptrdiff_t>(to));
+            return plane;
+        };
+    }
+
     // Après OK, le document vient de changer : l'image calculée pour l'aperçu est la sienne, la vue n'a pas à la refaire
     void keepShown() const
     {
@@ -229,6 +253,7 @@ struct FilterLayerEdit {
                         copies = std::make_shared<Copies>();
                         t.partial = true;
                         t.mask = {};
+                        t.base = coarse(copies);
                     }
                     live.setTarget(std::move(t));
                     view = canvas;
@@ -239,7 +264,7 @@ struct FilterLayerEdit {
                 const FilterFn made = fn();
                 if (made.partial) filter.partial = [make = made.partial](double scale) { return makeFilter(false, make(scale)); };
                 filter.smallest = made.smallest;
-                filter.overlap = made.overlap;
+                filter.overlap = copies && trial.spatialHold() ? -1 : made.overlap; // sous Lumière, un point dépend de toute l'image
                 if (live.request(std::move(filter))) return;
             }
             session->previewDocument(trial);
