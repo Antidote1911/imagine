@@ -177,7 +177,7 @@ public:
             else warn("une page d'une sorte inconnue");
         }
         if (out.spreads.empty()) malformed("le document n'a pas de pages");
-        for (const auto& [text, n] : warnings) out.warnings.push_back(n > 1 ? text + " (" + std::to_string(n) + " fois)" : text);
+        for (const auto& [text, n] : warnings) out.warnings.push_back(n > 1 ? arg(arg(tr("%1 (%2 fois)"), text), std::to_string(n)) : text);
         return out;
     }
 

@@ -15476,6 +15476,10 @@ Do you want to continue?</translation>
         <source>Impossible de convertir cet objet dynamique en calques.</source>
         <translation>This Smart Object can’t be converted to layers.</translation>
     </message>
+    <message>
+        <source>lecture annulée</source>
+        <translation>reading canceled</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -33499,6 +33503,790 @@ Data points must be set before measurements can be recorded.</translation>
         <source>des variantes de glyphes ne tiennent pas dans un PSD : elles restent dessinées, et leur caractère d&apos;origine revient si le texte y est modifié</source>
         <translation>some glyph alternates cannot be stored in a PSD: they stay drawn, and the original character returns if the text is edited there</translation>
     </message>
+    <message>
+        <source>le document dépasse 300 000 pixels de côté</source>
+        <translation>the document is over 300,000 pixels on a side</translation>
+    </message>
+    <message>
+        <source>Page %1</source>
+        <translation>Page %1</translation>
+    </message>
+    <message>
+        <source>pages en regard (importées en un seul plan de travail par planche)</source>
+        <translation>facing pages (imported as one artboard per spread)</translation>
+    </message>
+    <message>
+        <source>Calque</source>
+        <translation>Layer</translation>
+    </message>
+    <message>
+        <source>images au-delà de la mémoire permise pour un document (laissées de côté)</source>
+        <translation>images over the memory allowed for a document (left out)</translation>
+    </message>
+    <message>
+        <source>modes de fusion Moyenne, Négation, Réflexion, Lueur et Effacer (importés en mode Normal)</source>
+        <translation>the Average, Negation, Reflect, Glow and Erase blend modes (imported as Normal)</translation>
+    </message>
+    <message>
+        <source>Plan de travail</source>
+        <translation>Artboard</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+    <message>
+        <source>Texte</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>Image</source>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <source>Tableau</source>
+        <translation>Table</translation>
+    </message>
+    <message>
+        <source>Page maîtresse</source>
+        <translation>Master Page</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>contours des formes qui rognent d&apos;autres calques (rognés eux aussi)</source>
+        <translation>strokes of shapes that clip other layers (clipped too)</translation>
+    </message>
+    <message>
+        <source>un plan de travail au contour converti en courbe (importé avec son rectangle)</source>
+        <translation>an artboard whose outline was converted to a curve (imported with its rectangle)</translation>
+    </message>
+    <message>
+        <source>plans de travail dans un groupe ou une page (importés en groupes masqués, sans leur fond)</source>
+        <translation>artboards inside a group or a page (imported as masked groups, without their background)</translation>
+    </message>
+    <message>
+        <source>fonds de plan de travail autres qu&apos;une couleur unie (importés transparents)</source>
+        <translation>artboard backgrounds other than a solid color (imported as transparent)</translation>
+    </message>
+    <message>
+        <source>contours aux coordonnées démesurées (laissés de côté)</source>
+        <translation>outlines with out-of-range coordinates (left out)</translation>
+    </message>
+    <message>
+        <source>dégradés aux coordonnées démesurées (laissés de côté)</source>
+        <translation>gradients with out-of-range coordinates (left out)</translation>
+    </message>
+    <message>
+        <source>dégradés elliptiques (importés circulaires)</source>
+        <translation>elliptical gradients (imported as circular)</translation>
+    </message>
+    <message>
+        <source>contours d&apos;une épaisseur démesurée (laissés de côté)</source>
+        <translation>strokes of an out-of-range width (left out)</translation>
+    </message>
+    <message>
+        <source>contours dessinés derrière leur fond (importés devant)</source>
+        <translation>strokes drawn behind their fill (imported in front)</translation>
+    </message>
+    <message>
+        <source>textes dont la place n&apos;est pas valide (laissés de côté)</source>
+        <translation>text with an invalid position (left out)</translation>
+    </message>
+    <message>
+        <source>textes de plus de 10 000 pixels de corps (ramenés à cette taille)</source>
+        <translation>text larger than 10,000 pixels (reduced to that size)</translation>
+    </message>
+    <message>
+        <source>texte à demi transparent (importé opaque)</source>
+        <translation>semi-transparent text (imported as opaque)</translation>
+    </message>
+    <message>
+        <source>images incorporées qui ne se décodent pas (laissées de côté)</source>
+        <translation>embedded images that cannot be decoded (left out)</translation>
+    </message>
+    <message>
+        <source>images de plus de 64 mégapixels (laissées de côté)</source>
+        <translation>images over 64 megapixels (left out)</translation>
+    </message>
+    <message>
+        <source>Image Affinity</source>
+        <translation>Affinity Image</translation>
+    </message>
+    <message>
+        <source>images agrandies à plus de 64 mégapixels (importées en pixels, rognées à la zone de travail)</source>
+        <translation>images enlarged to over 64 megapixels (imported as pixels, clipped to the canvas)</translation>
+    </message>
+    <message>
+        <source>images de plus de 64 mégapixels dans la zone de travail (laissées de côté)</source>
+        <translation>images covering over 64 megapixels of the canvas (left out)</translation>
+    </message>
+    <message>
+        <source>aucun aperçu incorporé</source>
+        <translation>no embedded preview</translation>
+    </message>
+    <message>
+        <source>place de l&apos;aperçu incorporé</source>
+        <translation>position of the embedded preview</translation>
+    </message>
+    <message>
+        <source>fiche de l&apos;aperçu incorporé</source>
+        <translation>record of the embedded preview</translation>
+    </message>
+    <message>
+        <source>version de l&apos;aperçu incorporé</source>
+        <translation>version of the embedded preview</translation>
+    </message>
+    <message>
+        <source>aperçu incorporé de plus de 16 Mio</source>
+        <translation>embedded preview over 16 MiB</translation>
+    </message>
+    <message>
+        <source>longueurs de l&apos;aperçu incorporé</source>
+        <translation>lengths of the embedded preview</translation>
+    </message>
+    <message>
+        <source>l&apos;aperçu incorporé n&apos;est pas un PNG</source>
+        <translation>the embedded preview is not a PNG</translation>
+    </message>
+    <message>
+        <source>aperçu incorporé de plus de 4 096 pixels de côté</source>
+        <translation>embedded preview over 4,096 pixels on a side</translation>
+    </message>
+    <message>
+        <source>somme d&apos;un bloc PNG de l&apos;aperçu</source>
+        <translation>checksum of a PNG chunk in the preview</translation>
+    </message>
+    <message>
+        <source>bloc PNG de l&apos;aperçu</source>
+        <translation>PNG chunk in the preview</translation>
+    </message>
+    <message>
+        <source>ordre des blocs PNG de l&apos;aperçu</source>
+        <translation>order of the PNG chunks in the preview</translation>
+    </message>
+    <message>
+        <source>fin du PNG de l&apos;aperçu</source>
+        <translation>end of the preview PNG</translation>
+    </message>
+    <message>
+        <source>Affinity : non importé ou approché : %1.</source>
+        <translation>Affinity: not imported or approximated: %1.</translation>
+    </message>
+    <message>
+        <source>son image ne se décode pas</source>
+        <translation>its image cannot be decoded</translation>
+    </message>
+    <message>
+        <source>%1 ; son aperçu incorporé est illisible aussi (%2)</source>
+        <translation>%1; its embedded preview cannot be read either (%2)</translation>
+    </message>
+    <message>
+        <source>Aperçu Affinity</source>
+        <translation>Affinity Preview</translation>
+    </message>
+    <message>
+        <source>Le document Affinity n&apos;a pas pu être lu (%1). Seul son aperçu incorporé, un PNG de %2 × %3 pixels, est ouvert ; il peut être plus petit que le document et n&apos;a ni calques, ni tracés, ni textes, ni pages. Enregistrez une copie : le fichier Affinity ne peut pas être réécrit. Pour l&apos;image en pleine taille, exportez un PSD ou un PNG depuis Affinity.</source>
+        <translation>The Affinity document could not be read (%1). Only its embedded preview, a %2 × %3 pixel PNG, is open; it may be smaller than the document and has no layers, paths, text or pages. Save a copy: the Affinity file cannot be written back. For the full-size image, export a PSD or a PNG from Affinity.</translation>
+    </message>
+    <message>
+        <source>fichier Affinity abîmé : %1</source>
+        <translation>damaged Affinity file: %1</translation>
+    </message>
+    <message>
+        <source>fichier Affinity non pris en charge : %1</source>
+        <translation>unsupported Affinity file: %1</translation>
+    </message>
+    <message>
+        <source>le fichier Affinity dépasse une limite de sécurité : %1</source>
+        <translation>the Affinity file is over a safety limit: %1</translation>
+    </message>
+    <message>
+        <source>la signature manque</source>
+        <translation>the signature is missing</translation>
+    </message>
+    <message>
+        <source>version inconnue du conteneur</source>
+        <translation>unknown container version</translation>
+    </message>
+    <message>
+        <source>variante du conteneur</source>
+        <translation>container variant</translation>
+    </message>
+    <message>
+        <source>c&apos;est une bibliothèque (ressources, pinceaux ou styles), pas un document</source>
+        <translation>it is a library (assets, brushes or styles), not a document</translation>
+    </message>
+    <message>
+        <source>l&apos;en-tête d&apos;informations manque</source>
+        <translation>the information header is missing</translation>
+    </message>
+    <message>
+        <source>l&apos;en-tête de protocole manque</source>
+        <translation>the protocol header is missing</translation>
+    </message>
+    <message>
+        <source>les tables d&apos;allocation tournent en rond</source>
+        <translation>the allocation tables form a loop</translation>
+    </message>
+    <message>
+        <source>trop d&apos;enregistrements successifs</source>
+        <translation>too many successive saves</translation>
+    </message>
+    <message>
+        <source>données tronquées</source>
+        <translation>truncated data</translation>
+    </message>
+    <message>
+        <source>une table d&apos;allocation manque</source>
+        <translation>an allocation table is missing</translation>
+    </message>
+    <message>
+        <source>trop d&apos;entrées dans l&apos;archive</source>
+        <translation>too many entries in the archive</translation>
+    </message>
+    <message>
+        <source>fiche d&apos;allocation inconnue</source>
+        <translation>unknown allocation record</translation>
+    </message>
+    <message>
+        <source>noms d&apos;entrées trop longs</source>
+        <translation>entry names too long</translation>
+    </message>
+    <message>
+        <source>une entrée de l&apos;archive manque</source>
+        <translation>an archive entry is missing</translation>
+    </message>
+    <message>
+        <source>entrée de l&apos;archive trop grande</source>
+        <translation>archive entry too large</translation>
+    </message>
+    <message>
+        <source>prédicteur d&apos;une entrée de l&apos;archive</source>
+        <translation>predictor of an archive entry</translation>
+    </message>
+    <message>
+        <source>une entrée de l&apos;archive n&apos;a pas de données</source>
+        <translation>an archive entry has no data</translation>
+    </message>
+    <message>
+        <source>mémoire insuffisante</source>
+        <translation>not enough memory</translation>
+    </message>
+    <message>
+        <source>entrée compressée abîmée</source>
+        <translation>damaged compressed entry</translation>
+    </message>
+    <message>
+        <source>taille d&apos;une entrée de l&apos;archive</source>
+        <translation>size of an archive entry</translation>
+    </message>
+    <message>
+        <source>somme de contrôle d&apos;une entrée de l&apos;archive</source>
+        <translation>checksum of an archive entry</translation>
+    </message>
+    <message>
+        <source>signature du flux du document</source>
+        <translation>signature of the document stream</translation>
+    </message>
+    <message>
+        <source>version du flux du document</source>
+        <translation>version of the document stream</translation>
+    </message>
+    <message>
+        <source>trop d&apos;objets</source>
+        <translation>too many objects</translation>
+    </message>
+    <message>
+        <source>trop de valeurs dans le flux du document</source>
+        <translation>too many values in the document stream</translation>
+    </message>
+    <message>
+        <source>tableau plus long que ses données</source>
+        <translation>array longer than its data</translation>
+    </message>
+    <message>
+        <source>objets trop imbriqués</source>
+        <translation>objects nested too deeply</translation>
+    </message>
+    <message>
+        <source>indicateurs de plus de 64 bits</source>
+        <translation>flags wider than 64 bits</translation>
+    </message>
+    <message>
+        <source>objet sans étiquette de champ</source>
+        <translation>object without a field tag</translation>
+    </message>
+    <message>
+        <source>type de champ inconnu dans le flux du document</source>
+        <translation>unknown field type in the document stream</translation>
+    </message>
+    <message>
+        <source>tableau de fiches sans octets</source>
+        <translation>array of records without bytes</translation>
+    </message>
+    <message>
+        <source>tableau d&apos;un type qui n&apos;en fait pas</source>
+        <translation>array of a type that cannot form one</translation>
+    </message>
+    <message>
+        <source>marque d&apos;un objet</source>
+        <translation>marker of an object</translation>
+    </message>
+    <message>
+        <source>renvoi à un objet qui n&apos;existe pas</source>
+        <translation>reference to an object that does not exist</translation>
+    </message>
+    <message>
+        <source>objet défini deux fois</source>
+        <translation>object defined twice</translation>
+    </message>
+    <message>
+        <source>chaîne des types d&apos;un objet</source>
+        <translation>type chain of an object</translation>
+    </message>
+    <message>
+        <source>chaîne des types d&apos;un objet trop longue</source>
+        <translation>type chain of an object too long</translation>
+    </message>
+    <message>
+        <source>courbe</source>
+        <translation>curve</translation>
+    </message>
+    <message>
+        <source>forme</source>
+        <translation>shape</translation>
+    </message>
+    <message>
+        <source>forme composée</source>
+        <translation>compound shape</translation>
+    </message>
+    <message>
+        <source>pixels</source>
+        <translation>pixels</translation>
+    </message>
+    <message>
+        <source>image</source>
+        <translation>image</translation>
+    </message>
+    <message>
+        <source>document incorporé</source>
+        <translation>embedded document</translation>
+    </message>
+    <message>
+        <source>page maîtresse</source>
+        <translation>master page</translation>
+    </message>
+    <message>
+        <source>remplissage</source>
+        <translation>fill</translation>
+    </message>
+    <message>
+        <source>masque</source>
+        <translation>mask</translation>
+    </message>
+    <message>
+        <source>tranche</source>
+        <translation>slice</translation>
+    </message>
+    <message>
+        <source>3D</source>
+        <translation>3D</translation>
+    </message>
+    <message>
+        <source>texte sur un tracé</source>
+        <translation>text on a path</translation>
+    </message>
+    <message>
+        <source>réglage</source>
+        <translation>adjustment</translation>
+    </message>
+    <message>
+        <source>sorte inconnue</source>
+        <translation>unknown kind</translation>
+    </message>
+    <message>
+        <source>le document n&apos;a pas de racine</source>
+        <translation>the document has no root</translation>
+    </message>
+    <message>
+        <source>une page d&apos;une sorte inconnue</source>
+        <translation>a page of an unknown kind</translation>
+    </message>
+    <message>
+        <source>le document n&apos;a pas de pages</source>
+        <translation>the document has no pages</translation>
+    </message>
+    <message>
+        <source>%1 (%2 fois)</source>
+        <translation>%1 (%2 times)</translation>
+    </message>
+    <message>
+        <source>trop de géométrie ou de pages partagées</source>
+        <translation>too much geometry or too many shared pages</translation>
+    </message>
+    <message>
+        <source>calques de masque posés directement sur une page (importés sans eux)</source>
+        <translation>mask layers placed directly on a page (imported without them)</translation>
+    </message>
+    <message>
+        <source>plusieurs masques de pixels sur un calque (seul le premier est gardé)</source>
+        <translation>several pixel masks on one layer (only the first is kept)</translation>
+    </message>
+    <message>
+        <source>calques imbriqués sur plus de 128 niveaux</source>
+        <translation>layers nested more than 128 levels deep</translation>
+    </message>
+    <message>
+        <source>trop de calques</source>
+        <translation>too many layers</translation>
+    </message>
+    <message>
+        <source>un calque qui se contient lui-même</source>
+        <translation>a layer that contains itself</translation>
+    </message>
+    <message>
+        <source>un mode de fusion inconnu (importé en mode Normal)</source>
+        <translation>an unknown blend mode (imported as Normal)</translation>
+    </message>
+    <message>
+        <source>un calque dont la transformation n&apos;est pas valide</source>
+        <translation>a layer with an invalid transform</translation>
+    </message>
+    <message>
+        <source>un calque (%1) dont le contour ne se lit pas</source>
+        <translation>a layer (%1) whose outline cannot be read</translation>
+    </message>
+    <message>
+        <source>tableaux (leur texte et leurs filets ne sont pas importés)</source>
+        <translation>tables (their text and rules are not imported)</translation>
+    </message>
+    <message>
+        <source>tableaux qui ne se lisent pas</source>
+        <translation>tables that cannot be read</translation>
+    </message>
+    <message>
+        <source>textes dont le contenu ne se lit pas (texte d&apos;une page maîtresse, ou disposition inconnue)</source>
+        <translation>text whose content cannot be read (text from a master page, or an unknown layout)</translation>
+    </message>
+    <message>
+        <source>contenu des pages maîtresses (laissé de côté)</source>
+        <translation>content of master pages (left out)</translation>
+    </message>
+    <message>
+        <source>copies d&apos;une page maîtresse sans leur modèle</source>
+        <translation>copies of a master page without their source</translation>
+    </message>
+    <message>
+        <source>documents incorporés et symboles (importés comme leur image)</source>
+        <translation>embedded documents and symbols (imported as their image)</translation>
+    </message>
+    <message>
+        <source>documents incorporés et symboles sans image en cache</source>
+        <translation>embedded documents and symbols without a cached image</translation>
+    </message>
+    <message>
+        <source>calques de remplissage sans étendue</source>
+        <translation>fill layers without an extent</translation>
+    </message>
+    <message>
+        <source>calques d&apos;une sorte qui n&apos;est pas importée : %1</source>
+        <translation>layers of a kind that is not imported: %1</translation>
+    </message>
+    <message>
+        <source>un plan de travail sans dimensions valides (son contenu est gardé sans être rogné)</source>
+        <translation>an artboard without valid dimensions (its content is kept unclipped)</translation>
+    </message>
+    <message>
+        <source>un plan de travail tourné ou retourné (importé avec le rectangle qui le contient)</source>
+        <translation>a rotated or flipped artboard (imported with its bounding rectangle)</translation>
+    </message>
+    <message>
+        <source>un plan de travail d&apos;une taille qui n&apos;est pas valide (son contenu est gardé sans être rogné)</source>
+        <translation>an artboard with an invalid size (its content is kept unclipped)</translation>
+    </message>
+    <message>
+        <source>effets de calque : ombres, lueurs, contours, biseaux, incrustations et flous (laissés de côté)</source>
+        <translation>layer effects: shadows, glows, outlines, bevels, overlays and blurs (left out)</translation>
+    </message>
+    <message>
+        <source>calques attachés à d&apos;autres calques (importés sans eux) : %1</source>
+        <translation>layers attached to other layers (imported without them): %1</translation>
+    </message>
+    <message>
+        <source>tons directs (importés comme leur équivalent RVB)</source>
+        <translation>spot colors (imported as their RGB equivalent)</translation>
+    </message>
+    <message>
+        <source>couleurs d&apos;un modèle inconnu</source>
+        <translation>colors in an unknown model</translation>
+    </message>
+    <message>
+        <source>dégradés d&apos;une sorte inconnue (importés comme linéaires)</source>
+        <translation>gradients of an unknown kind (imported as linear)</translation>
+    </message>
+    <message>
+        <source>fonds d&apos;image et de motif (laissés vides)</source>
+        <translation>image and pattern fills (left empty)</translation>
+    </message>
+    <message>
+        <source>fonds d&apos;une sorte inconnue (laissés vides)</source>
+        <translation>fills of an unknown kind (left empty)</translation>
+    </message>
+    <message>
+        <source>plusieurs fonds ou contours sur un objet (seul celui en vigueur est importé)</source>
+        <translation>several fills or strokes on one object (only the active one is imported)</translation>
+    </message>
+    <message>
+        <source>opacité du fond (importé tout à fait opaque)</source>
+        <translation>fill opacity (imported as fully opaque)</translation>
+    </message>
+    <message>
+        <source>dégradés de transparence (importés sans eux)</source>
+        <translation>transparency gradients (imported without them)</translation>
+    </message>
+    <message>
+        <source>tirets de plus de 64 longueurs (importés comme des traits pleins)</source>
+        <translation>dash patterns with more than 64 lengths (imported as solid lines)</translation>
+    </message>
+    <message>
+        <source>contours au pinceau (importés comme des contours simples)</source>
+        <translation>brush strokes (imported as plain strokes)</translation>
+    </message>
+    <message>
+        <source>contours à la pression variable (importés avec une épaisseur constante)</source>
+        <translation>strokes with variable pressure (imported with a constant width)</translation>
+    </message>
+    <message>
+        <source>cadres de texte à plusieurs colonnes (importés en une colonne)</source>
+        <translation>text frames with several columns (imported as one column)</translation>
+    </message>
+    <message>
+        <source>cadres de texte au contour courbe (importés comme des rectangles)</source>
+        <translation>text frames with a curved outline (imported as rectangles)</translation>
+    </message>
+    <message>
+        <source>cadres de texte dont l&apos;échelle du texte n&apos;est pas valide (importés sans elle)</source>
+        <translation>text frames with an invalid text scale (imported without it)</translation>
+    </message>
+    <message>
+        <source>texte au-delà du travail permis pour un document (coupé)</source>
+        <translation>text over the work allowed for a document (cut)</translation>
+    </message>
+    <message>
+        <source>un bloc de texte sans caractères lisibles (laissé de côté)</source>
+        <translation>a text block without readable characters (left out)</translation>
+    </message>
+    <message>
+        <source>texte trop long (coupé)</source>
+        <translation>text too long (cut)</translation>
+    </message>
+    <message>
+        <source>plage d&apos;attributs de texte qui n&apos;est pas valide (ramenée au texte)</source>
+        <translation>invalid range of text attributes (limited to the text)</translation>
+    </message>
+    <message>
+        <source>champs de texte, comme les numéros de page (retirés du texte)</source>
+        <translation>text fields, such as page numbers (removed from the text)</translation>
+    </message>
+    <message>
+        <source>texte sans attributs de caractère (importé avec ceux par défaut)</source>
+        <translation>text without character attributes (imported with the defaults)</translation>
+    </message>
+    <message>
+        <source>texte au-delà du travail permis pour un document (attributs par défaut)</source>
+        <translation>text over the work allowed for a document (default attributes)</translation>
+    </message>
+    <message>
+        <source>contours du texte (laissés de côté)</source>
+        <translation>text outlines (left out)</translation>
+    </message>
+    <message>
+        <source>texte dans une police de remplacement choisie par Affinity (importé avec elle)</source>
+        <translation>text in a substitute font chosen by Affinity (imported with it)</translation>
+    </message>
+    <message>
+        <source>noms de police de plus de 256 octets (police par défaut)</source>
+        <translation>font names over 256 bytes (default font)</translation>
+    </message>
+    <message>
+        <source>graisse de police qui n&apos;est pas valide (importée comme normale)</source>
+        <translation>invalid font weight (imported as regular)</translation>
+    </message>
+    <message>
+        <source>soulignement, texte barré, capitales, fonctions OpenType et échelle horizontale du texte (laissés de côté)</source>
+        <translation>underline, strikethrough, capitals, OpenType features and horizontal text scale (left out)</translation>
+    </message>
+    <message>
+        <source>texte rempli d&apos;un dégradé ou d&apos;une image (importé en noir)</source>
+        <translation>text filled with a gradient or an image (imported as black)</translation>
+    </message>
+    <message>
+        <source>texte sans fond (importé en noir)</source>
+        <translation>text without a fill (imported as black)</translation>
+    </message>
+    <message>
+        <source>texte dont la couleur ne se lit pas (importé en noir)</source>
+        <translation>text whose color cannot be read (imported as black)</translation>
+    </message>
+    <message>
+        <source>alignement de paragraphe inconnu (importé à gauche)</source>
+        <translation>unknown paragraph alignment (imported as left)</translation>
+    </message>
+    <message>
+        <source>mises en forme propres à un paragraphe : alignements mêlés, retraits, espaces et interlignage (laissées de côté)</source>
+        <translation>per-paragraph formatting: mixed alignments, indents, spacing and leading (left out)</translation>
+    </message>
+    <message>
+        <source>calques de pixels rangés d&apos;une façon inconnue</source>
+        <translation>pixel layers stored in an unknown way</translation>
+    </message>
+    <message>
+        <source>calques de pixels sans pixels</source>
+        <translation>pixel layers without pixels</translation>
+    </message>
+    <message>
+        <source>une image incorporée qui ne se lit pas (ses pixels en cache ont servi)</source>
+        <translation>an embedded image that cannot be read (its cached pixels were used)</translation>
+    </message>
+    <message>
+        <source>images importées puis retouchées (leurs pixels enregistrés ont servi)</source>
+        <translation>images edited after being imported (their stored pixels were used)</translation>
+    </message>
+    <message>
+        <source>image incorporée sans données</source>
+        <translation>embedded image without data</translation>
+    </message>
+    <message>
+        <source>masques de pixels d&apos;un format inconnu (importés sans eux)</source>
+        <translation>pixel masks in an unknown format (imported without them)</translation>
+    </message>
+    <message>
+        <source>calques de pixels trop grands pour être lus (laissés de côté)</source>
+        <translation>pixel layers too large to read (left out)</translation>
+    </message>
+    <message>
+        <source>calques de pixels au-delà de ce qu&apos;un document peut contenir (laissés de côté)</source>
+        <translation>pixel layers over what a document can hold (left out)</translation>
+    </message>
+    <message>
+        <source>calques de pixels en gris, en Lab ou en 32 bits</source>
+        <translation>pixel layers in grayscale, Lab or 32-bit</translation>
+    </message>
+    <message>
+        <source>pixels d&apos;une image incorporée</source>
+        <translation>pixels of an embedded image</translation>
+    </message>
+    <message>
+        <source>images dont les pixels ne sont que dans un original qui ne se décode pas, comme les photos HEIC (laissées de côté)</source>
+        <translation>images whose pixels are only in an original that cannot be decoded, such as HEIC photos (left out)</translation>
+    </message>
+    <message>
+        <source>une tuile de pixels manque</source>
+        <translation>a pixel tile is missing</translation>
+    </message>
+    <message>
+        <source>tuile de pixels sans données</source>
+        <translation>pixel tile without data</translation>
+    </message>
+    <message>
+        <source>état inconnu d&apos;une tuile de pixels</source>
+        <translation>unknown state of a pixel tile</translation>
+    </message>
+    <message>
+        <source>calques de pixels en 32 bits</source>
+        <translation>32-bit pixel layers</translation>
+    </message>
+    <message>
+        <source>calques de pixels dessinés d&apos;après une image incorporée (laissés vides)</source>
+        <translation>pixel layers drawn from an embedded image (left empty)</translation>
+    </message>
+    <message>
+        <source>calques de pixels de plus de 64 mégapixels (lus à une résolution réduite)</source>
+        <translation>pixel layers over 64 megapixels (read at a reduced resolution)</translation>
+    </message>
+    <message>
+        <source>taille d&apos;une tuile de pixels</source>
+        <translation>size of a pixel tile</translation>
+    </message>
+    <message>
+        <source>documents incorporés l&apos;un dans l&apos;autre sur plus de quatre niveaux</source>
+        <translation>documents embedded in each other more than four levels deep</translation>
+    </message>
+    <message>
+        <source>documents incorporés qui ne se lisent pas (%1)</source>
+        <translation>embedded documents that cannot be read (%1)</translation>
+    </message>
+    <message>
+        <source>documents incorporés dont la place n&apos;est pas valide</source>
+        <translation>embedded documents with an invalid position</translation>
+    </message>
+    <message>
+        <source>%1 [dans des documents incorporés]</source>
+        <translation>%1 [in embedded documents]</translation>
+    </message>
+    <message>
+        <source>documents incorporés de plusieurs pages (la première est importée)</source>
+        <translation>embedded documents with several pages (the first is imported)</translation>
+    </message>
+    <message>
+        <source>listes au-delà du travail permis pour un document (laissées de côté)</source>
+        <translation>lists over the work allowed for a document (left out)</translation>
+    </message>
+    <message>
+        <source>rectangles aux coins concaves ou d&apos;une autre sorte (importés avec des coins arrondis)</source>
+        <translation>rectangles with concave or other corners (imported with round corners)</translation>
+    </message>
+    <message>
+        <source>bouts de flèche d&apos;une autre sorte (importés comme un triangle)</source>
+        <translation>arrowheads of another kind (imported as a triangle)</translation>
+    </message>
+    <message>
+        <source>un contour composé qui se contient lui-même</source>
+        <translation>a compound outline that contains itself</translation>
+    </message>
+    <message>
+        <source>contours composés imbriqués sur plus de 128 niveaux</source>
+        <translation>compound outlines nested more than 128 levels deep</translation>
+    </message>
+    <message>
+        <source>contours composés de trop d&apos;éléments</source>
+        <translation>compound outlines with too many elements</translation>
+    </message>
+    <message>
+        <source>contours composés qui dépassent la limite de travail</source>
+        <translation>compound outlines over the work limit</translation>
+    </message>
+    <message>
+        <source>formes composées qui coupent ou excluent (importées comme ajoutées)</source>
+        <translation>compound shapes that intersect or exclude (imported as added)</translation>
+    </message>
+    <message>
+        <source>un élément d&apos;un composé dont la transformation n&apos;est pas valide</source>
+        <translation>an element of a compound with an invalid transform</translation>
+    </message>
+    <message>
+        <source>courbes de plus de quatre millions de points</source>
+        <translation>curves with more than four million points</translation>
+    </message>
+    <message>
+        <source>coins arrondis d&apos;une courbe à plusieurs contours (seul le premier est arrondi)</source>
+        <translation>rounded corners of a curve with several outlines (only the first is rounded)</translation>
+    </message>
+    <message>
+        <source>étoiles aux pointes arrondies ou courbes (importées avec des pointes nettes)</source>
+        <translation>stars with rounded or curved points (imported with sharp points)</translation>
+    </message>
+    <message>
+        <source>une forme paramétrique inconnue (importée comme l&apos;ellipse de son cadre)</source>
+        <translation>an unknown parametric shape (imported as the ellipse of its box)</translation>
+    </message>
+    <message>
+        <source>une forme paramétrique trop grande pour être calculée (importée comme son cadre)</source>
+        <translation>a parametric shape too large to compute (imported as its box)</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -37624,6 +38412,24 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>illisibles, hors du dossier du document ou sans police</source>
         <translation>unreadable, outside the document&apos;s folder, or not a font</translation>
+    </message>
+</context>
+<context>
+    <name>affinityfile</name>
+    <message numerus="yes">
+        <source>Affinity : %n calque(s) de texte au-delà de la mémoire permise, laissé(s) sans pixels jusqu&apos;à une modification.</source>
+        <translation>
+            <numerusform>Affinity: %n text layer over the memory allowed, left without pixels until it is edited.</numerusform>
+            <numerusform>Affinity: %n text layers over the memory allowed, left without pixels until they are edited.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>seul l&apos;aperçu incorporé de ce fichier Affinity a pu être lu ; ouvrez-le par Fichier › Ouvrir… ou exportez un PSD ou un PNG depuis Affinity</source>
+        <translation>only the embedded preview of this Affinity file could be read; open it with File › Open… or export a PSD or a PNG from Affinity</translation>
+    </message>
+    <message>
+        <source>Mémoire insuffisante pour ouvrir ce document Affinity.</source>
+        <translation>Not enough memory to open this Affinity document.</translation>
     </message>
 </context>
 </TS>
