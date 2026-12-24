@@ -14077,6 +14077,7 @@ static void testEffectMapsUpdate()
     const std::vector<Case> cases{
         {"contour", FxKind::Stroke, [](Effect& e) { e.size = 10; }},
         {"contour large", FxKind::Stroke, [](Effect& e) { e.size = 26; }},
+        {"deux contours", FxKind::Stroke, [](Effect& e) { e.size = 6; }},
         {"contour intérieur", FxKind::Stroke, [](Effect& e) { e.size = 7, e.position = StrokePosition::Inside; }},
         {"contour centré, forme éclatée", FxKind::Stroke, [](Effect& e) { e.size = 11, e.position = StrokePosition::Center, e.fill = FxFill::Gradient, e.shapeBurst = true; }},
         {"biseau", FxKind::BevelEmboss, bevel(BevelTechnique::Smooth, BevelStyle::InnerBevel, 0)},
@@ -14109,6 +14110,11 @@ static void testEffectMapsUpdate()
                 stroke.position = StrokePosition::Center;
                 st.items.push_back(stroke);
             }
+            if (std::string_view(c.name) == "deux contours") {
+                e.size = 40;
+                e.position = StrokePosition::Center;
+                st.items.push_back(e);
+            }
             d.activeLayer()->style = std::make_shared<const LayerStyle>(st);
             if (depth != SampleType::U8) convertDepth(d, depth, false, "f", "g");
             const auto step = [&](const char* what) {
@@ -14140,6 +14146,11 @@ static void testEffectMapsUpdate()
             step("le calque rétrécit");
             dab(620, 90, 50, 0, false);
             step("pinceau loin du calque");
+            d.activeLayer()->pixels.fillRect({560, 30, 120, 120}, {});
+            d.activeLayer()->pixels.fillRect({200, 190, 560, 200}, {90, 120, 200, 255});
+            step("tous les bords redeviennent francs");
+            dab(420, 480, 24, 0.5f, false);
+            step("et de nouveau lissés");
         }
 
     // Le calcul partiel lui-même : pris pour un petit changement, laissé pour un grand, et rien du tout sans changement

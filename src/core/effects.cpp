@@ -1487,6 +1487,43 @@ public:
         });
         return next;
     }
+    static TiledMap like(Rect area, T outside) // la même grille, sans rien encore
+    {
+        return TiledMap(outside).patched({}, area, {}, area);
+    }
+    size_t count() const { return blocks_.size(); }
+    Rect tile(size_t n) const
+    {
+        const auto nx = static_cast<size_t>(nx_);
+        return {(x0_ + static_cast<int>(n % nx)) * kTile, (y0_ + static_cast<int>(n / nx)) * kTile, kTile, kTile};
+    }
+    // Les valeurs de here, dans la tuile n, lues dans values qui couvre window ; à une tuile par fil
+    void put(size_t n, Rect here, const std::vector<T>& values, Rect window)
+    {
+        const Rect mine = tile(n);
+        auto fresh = std::make_shared<Block>();
+        fresh->v.assign(static_cast<size_t>(kTile) * kTile, outside_);
+        for (int y = here.y; y < here.bottom(); ++y)
+            std::copy_n(values.data() + static_cast<size_t>(y - window.y) * static_cast<size_t>(window.w) + (here.x - window.x), here.w,
+                        fresh->v.data() + static_cast<size_t>(y - mine.y) * kTile + (here.x - mine.x));
+        blocks_[n] = std::move(fresh);
+    }
+    void put(size_t n, std::shared_ptr<const Block> block) { blocks_[n] = std::move(block); }
+    // Pour une forme : ne vaut-elle sur r que 1 (1), que des valeurs qui ne comptent pas (0), ou autre chose (-1) ?
+    int plain(Rect r, Rect area) const
+    {
+        const Rect known = r.intersected(area);
+        int found = -2;
+        for (int by = floorDiv(known.y, kTile); by * kTile < known.bottom(); ++by)
+            for (int bx = floorDiv(known.x, kTile); bx * kTile < known.right(); ++bx) {
+                const auto block = at(bx, by);
+                const Rect here = Rect{bx * kTile, by * kTile, kTile, kTile}.intersected(known);
+                const int now = !block || block->inside.intersected(here).empty() ? 0 : block->sharp && full(*block, here, {bx * kTile, by * kTile, kTile, kTile}) ? 1 : -1;
+                if (now < 0 || (found >= 0 && found != now)) return -1;
+                found = now;
+            }
+        return std::max(found, 0);
+    }
     // Les valeurs sur r, ligne par ligne ; outside hors de area
     void read(Rect r, Rect area, T* out) const
     {
@@ -1515,6 +1552,15 @@ private:
     {
         bx -= x0_, by -= y0_;
         return bx < 0 || by < 0 || bx >= nx_ || by >= ny_ ? nullptr : blocks_[static_cast<size_t>(by) * static_cast<size_t>(nx_) + static_cast<size_t>(bx)];
+    }
+    static bool full(const Block& b, Rect here, Rect mine)
+    {
+        if (b.inside.intersected(here) != here) return false;
+        for (int y = here.y; y < here.bottom(); ++y) {
+            const T* const row = b.v.data() + static_cast<size_t>(y - mine.y) * kTile + (here.x - mine.x);
+            if (!std::all_of(row, row + here.w, [](T v) { return v == T{1}; })) return false;
+        }
+        return true;
     }
     static void measured(Block& b, Rect mine)
     {
@@ -1717,8 +1763,36 @@ namespace {
 // Les contours d'épaisseurs différentes ont chacun leur arrondi. Un dégradé de forme utilise aussi la distance géométrique
 bool hasStrokeBand(const Effect& stroke, bool binary) { return binary && stroke.size >= 1 && stroke.size <= 250 && stroke.size == std::round(stroke.size); }
 
-// Les cartes sur big de la forme shape ; strokeShape : celle que voient les contours, binary : elle ne vaut que 0 ou 1
-EffectFields computeFields(const std::vector<Effect>& effects, const GlobalLight& light, const Map& shape, const Map& strokeShape, Rect big, Rect frame, bool colored,
+// Ce que lisent les contours : leurs distances au bord de strokeShape, et leurs bandes si elle ne vaut que 0 ou 1 (binary)
+void computeStrokes(EffectFields& F, const std::vector<Effect>& effects, const Map& strokeShape, bool raster, bool binary)
+{
+    std::vector<const Effect*> strokes;
+    for (const Effect& e : effects)
+        if (e.kind == FxKind::Stroke) strokes.push_back(&e);
+    if (strokes.empty()) return;
+    float in = 0, chamfer = 0, exact = 0;
+    F.strokeBands.resize(strokes.size());
+    for (size_t k = 0; k < strokes.size(); ++k) {
+        const Effect* s = strokes[k];
+        if (hasStrokeBand(*s, binary)) {
+            F.strokeBands[k] = strokeBand8(strokeShape, *s);
+            if (!burst(*s)) continue;
+        }
+        const auto [iw, ow] = strokeWidths(*s);
+        in = std::max(in, iw);
+        float& out = strokeOutsideExact(ow) ? exact : chamfer;
+        out = std::max(out, ow);
+    }
+    if (in <= 0 && chamfer <= 0 && exact <= 0) return;
+    const StrokeEdges edges(strokeShape.v, strokeShape.w, strokeShape.h);
+    if (in > 0) F.din = strokeInsideDistance(strokeShape, edges, in, raster);
+    if (chamfer > 0) F.dout = strokeOutsideDistance(strokeShape, edges, chamfer);
+    if (exact > 0) F.doutExact = strokeOutsideDistance(strokeShape, edges, exact);
+}
+
+// Les cartes sur big de la forme shape ; strokeShape : celle que voient les contours (vide : sans eux), binary : elle ne vaut
+// que 0 ou 1
+EffectFields computeFields(const std::vector<Effect>& effects, const GlobalLight& light, const Map& shape, const Map* strokeShape, Rect big, Rect frame, bool colored,
                            bool raster, bool binary)
 {
     EffectFields F;
@@ -1806,29 +1880,7 @@ EffectFields computeFields(const std::vector<Effect>& effects, const GlobalLight
         default: break;
         }
     }
-    // Contours : distances au bord
-    std::vector<const Effect*> strokes;
-    for (const Effect* e : items)
-        if (e->kind == FxKind::Stroke) strokes.push_back(e);
-    if (strokes.empty()) return F;
-    float in = 0, chamfer = 0, exact = 0;
-    F.strokeBands.resize(strokes.size());
-    for (size_t k = 0; k < strokes.size(); ++k) {
-        const Effect* s = strokes[k];
-        if (hasStrokeBand(*s, binary)) {
-            F.strokeBands[k] = strokeBand8(strokeShape, *s);
-            if (!burst(*s)) continue;
-        }
-        const auto [iw, ow] = strokeWidths(*s);
-        in = std::max(in, iw);
-        float& out = strokeOutsideExact(ow) ? exact : chamfer;
-        out = std::max(out, ow);
-    }
-    if (in <= 0 && chamfer <= 0 && exact <= 0) return F;
-    const StrokeEdges edges(strokeShape.v, w, h);
-    if (in > 0) F.din = strokeInsideDistance(strokeShape, edges, in, raster);
-    if (chamfer > 0) F.dout = strokeOutsideDistance(strokeShape, edges, chamfer);
-    if (exact > 0) F.doutExact = strokeOutsideDistance(strokeShape, edges, exact);
+    if (strokeShape) computeStrokes(F, effects, *strokeShape, raster, binary);
     return F;
 }
 
@@ -1914,7 +1966,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
         });
     }
     surveyStrokes(*M, M->whole ? TiledMap<float>::split(ended.v, big, 0, true) : M->shape);
-    EffectFields F = computeFields(M->effects, light, shape, M->whole ? ended : shape, big, frame, M->colored, raster, M->binary);
+    EffectFields F = computeFields(M->effects, light, shape, M->whole ? &ended : &shape, big, frame, M->colored, raster, M->binary);
     // Chaque carte rend sa mémoire une fois découpée
     M->bevelPaint = std::move(F.bevelPaint);
     const auto kept = [&]<class T>(std::vector<T>& values, T outside) {
@@ -1988,6 +2040,61 @@ bool mapsEuclidean(const std::vector<Effect>& effects)
 
 Rect grown(Rect r, int by) { return {r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by}; }
 
+// Les champs des contours de tout le calque : seules les tuiles à portée de son bord se calculent, chacune avec ce qui la
+// touche. Ailleurs, aucun contour ne se peint : les distances n'y sont que grandes. Faux, rien de fait, si le calcul d'un
+// bloc coûte moins
+bool strokesByTile(LayerMaps& M, int reach)
+{
+    const size_t bands = static_cast<size_t>(std::count_if(M.effects.begin(), M.effects.end(), [](const Effect& e) { return e.kind == FxKind::Stroke; }));
+    const auto distances = TiledMap<float>::like(M.area, kOutsideDistance);
+    std::vector<int> kinds(distances.count(), -1);
+    const auto window = [&](size_t n) { return grown(distances.tile(n).intersected(M.area), reach).intersected(M.area); };
+    parallelFor(kinds.size(), [&](size_t n) { kinds[n] = M.shape.plain(window(n), M.area); });
+    double cells = 0;
+    for (size_t n = 0; n < kinds.size(); ++n)
+        if (const Rect r = window(n); kinds[n] < 0) cells += static_cast<double>(r.w) * r.h;
+    if (cells > 2.0 * M.area.w * M.area.h) return false;
+
+    const Map none(1, 1, 0);
+    EffectFields used; // lesquels servent : les mêmes pour toute forme
+    computeStrokes(used, M.effects, none, M.raster, M.binary);
+    const auto grid = [&](const std::vector<float>& v) { return v.empty() ? TiledMap<float>() : distances; };
+    M.din = grid(used.din), M.dout = grid(used.dout), M.doutExact = grid(used.doutExact);
+    M.strokeBands.clear();
+    for (size_t k = 0; k < bands; ++k) M.strokeBands.push_back(used.strokeBands[k].empty() ? TiledMap<uint8_t>() : TiledMap<uint8_t>::like(M.area, 0));
+    // De l'autre côté du bord, la distance vaut toujours -0,5
+    auto other = std::make_shared<TiledMap<float>::Block>();
+    other->v.assign(static_cast<size_t>(kTile) * kTile, -0.5f);
+    const std::shared_ptr<const TiledMap<float>::Block> beyond = std::move(other);
+    parallelFor(kinds.size(), [&](size_t n) {
+        const Rect here = distances.tile(n).intersected(M.area), r = window(n);
+        const bool cut = here != distances.tile(n);
+        if (kinds[n] >= 0) {
+            const auto fill = [&](TiledMap<float>& m) {
+                if (!m.valid()) return;
+                if (cut) m.put(n, here, std::vector<float>(static_cast<size_t>(here.w) * static_cast<size_t>(here.h), -0.5f), here);
+                else m.put(n, beyond);
+            };
+            if (kinds[n] == 0) fill(M.din);
+            else fill(M.dout), fill(M.doutExact);
+            return;
+        }
+        const SerialScope alone; // une tuile par fil
+        Map shape(r.w, r.h, 0);
+        shape.ox = r.x - M.area.x;
+        shape.oy = r.y - M.area.y;
+        M.shape.read(r, M.area, shape.v.data());
+        EffectFields F;
+        computeStrokes(F, M.effects, shape, M.raster, M.binary);
+        const auto keep = [&](auto& m, const auto& v) {
+            if (m.valid()) m.put(n, here, v, r);
+        };
+        keep(M.din, F.din), keep(M.dout, F.dout), keep(M.doutExact, F.doutExact);
+        for (size_t k = 0; k < bands; ++k) keep(M.strokeBands[k], F.strokeBands[k]);
+    });
+    return true;
+}
+
 } // namespace
 
 std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const EffectMaps>& before, Rect area, Rect frame, const std::vector<Rect>& changed,
@@ -2001,13 +2108,14 @@ std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const E
     if ((frame.x != B.frame.x || frame.y != B.frame.y) &&
         std::any_of(B.effects.begin(), B.effects.end(), [](const Effect& e) { return e.kind == FxKind::BevelEmboss && e.texture && e.link && e.pattern.valid(); }))
         return nullptr;
-    int reach = mapsReach(B.effects);
+    int reach = mapsReach(B.effects), rounding = 0;
     if (mapsEuclidean(B.effects)) {
         // edtNearest compte ses positions depuis le coin de la zone. Leurs carrés, exacts jusque vers 4000 pixels, sont
         // arrondis au-delà : le même coin est alors nécessaire, et l'arrondi peut déplacer d'autant le plus proche
         const long side = std::max({area.w, area.h, B.area.w, B.area.h});
         if (moved && side > 3500) return nullptr;
-        reach += static_cast<int>(std::min(side * side >> 21, 4096L));
+        rounding = static_cast<int>(std::min(side * side >> 21, 4096L));
+        reach += rounding;
     }
 
     // Le rectangle où la forme change. Hors de la nouvelle zone, elle est vide
@@ -2084,8 +2192,14 @@ std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const E
     M->bevelPaint = B.bevelPaint;
     M->shape = B.shape.patched(shape.v, window, part, area, true);
     surveyStrokes(*M, M->shape);
-    if (M->binary != B.binary) return nullptr; // tous les contours changent de calcul
-    const EffectFields F = window.empty() ? EffectFields{} : computeFields(M->effects, M->light, shape, shape, window, frame, M->colored, M->raster, M->binary);
+    // Le bord n'est plus franc, ou le redevient : tous les contours changent de calcul, pas les autres effets
+    const bool turned = M->binary != B.binary;
+    if (turned) {
+        std::vector<Effect> strokes;
+        std::copy_if(M->effects.begin(), M->effects.end(), std::back_inserter(strokes), [](const Effect& e) { return e.kind == FxKind::Stroke; });
+        if (!strokesByTile(*M, mapsReach(strokes) + rounding)) return nullptr;
+    }
+    const EffectFields F = window.empty() ? EffectFields{} : computeFields(M->effects, M->light, shape, turned ? nullptr : &shape, window, frame, M->colored, M->raster, M->binary);
     const auto patched = [&]<class T>(const TiledMap<T>& old, const std::vector<T>* fresh) {
         return old.valid() ? old.patched(fresh ? *fresh : std::vector<T>{}, window, fresh ? part : Rect{}, area) : TiledMap<T>{};
     };
@@ -2094,6 +2208,7 @@ std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const E
         std::vector<TiledMap<float>>& out = M->per.emplace_back();
         for (size_t j = 0; j < B.per[k].size(); ++j) out.push_back(patched(B.per[k][j], some ? &F.per[k][j].v : nullptr));
     }
+    if (turned) return M;
     M->din = patched(B.din, some ? &F.din : nullptr);
     M->dout = patched(B.dout, some ? &F.dout : nullptr);
     M->doutExact = patched(B.doutExact, some ? &F.doutExact : nullptr);
