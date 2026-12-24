@@ -134,6 +134,146 @@ FlatBands bandsOf(const FlatImage& image)
             }};
 }
 
+namespace {
+// Une rangée filtrée par le filtre PNG kind (0 à 4) ; above : celle d'avant. Rend la somme des écarts, que la bibliothèque PNG cherche
+// aussi à rendre la plus petite ; au-delà de most, elle s'arrête
+uint64_t filterPngRow(int kind, const uint8_t* p, const uint8_t* above, size_t n, size_t unit, uint8_t* out, uint64_t most)
+{
+    uint64_t sum = 0;
+    for (size_t from = 0; from < n && sum < most; from += 4096) {
+        const size_t to = std::min(n, from + 4096);
+        size_t i = from;
+        if (from == 0)
+            for (; i < std::min(unit, n); ++i) { // rien à gauche
+                const int up = above[i];
+                out[i] = static_cast<uint8_t>(p[i] - (kind == 2 || kind == 4 ? up : kind == 3 ? up / 2 : 0));
+            }
+        if (kind == 0) std::copy(p + i, p + to, out + i);
+        else if (kind == 1)
+            for (; i < to; ++i) out[i] = static_cast<uint8_t>(p[i] - p[i - unit]);
+        else if (kind == 2)
+            for (; i < to; ++i) out[i] = static_cast<uint8_t>(p[i] - above[i]);
+        else if (kind == 3)
+            for (; i < to; ++i) out[i] = static_cast<uint8_t>(p[i] - (p[i - unit] + above[i]) / 2);
+        else
+            for (; i < to; ++i) {
+                const int a = p[i - unit], b = above[i], c = above[i - unit];
+                const int pa = std::abs(b - c), pb = std::abs(a - c), pc = std::abs(a + b - 2 * c);
+                out[i] = static_cast<uint8_t>(p[i] - (pa <= pb && pa <= pc ? a : pb <= pc ? b : c));
+            }
+        uint32_t part = 0;
+        for (size_t k = from; k < to; ++k) part += static_cast<uint32_t>(std::abs(static_cast<int8_t>(out[k])));
+        sum += part;
+    }
+    return sum;
+}
+} // namespace
+
+void setPngHeight(std::span<uint8_t> png, int height)
+{
+    if (png.size() < 33) return;
+    const auto u32 = [&png](size_t at, uint32_t x) {
+        for (size_t b = 0; b < 4; ++b) png[at + b] = static_cast<uint8_t>(x >> (24 - 8 * b));
+    };
+    u32(20, static_cast<uint32_t>(height));
+    u32(29, static_cast<uint32_t>(crc32(0, png.data() + 12, 17)));
+}
+
+bool writePngRows(SinkWriter& out, const PngRows& rows)
+{
+    constexpr size_t kWindow = 32768; // ce qu'un groupe peut reprendre de celui d'avant
+    const size_t row = rows.row, line = row + 1;
+    // Rangées demandées à la fois : la mémoire en tient environ cinq copies
+    const int step = static_cast<int>(std::clamp<size_t>((size_t{24} << 20) / line / kFlatBand, 1, 16)) * kFlatBand;
+    const int group = static_cast<int>(std::clamp<size_t>((size_t{1} << 20) / line, 1, 256)); // rangées d'un groupe, environ 1 Mio
+    std::vector<uint8_t> raw, filtered, above(row), tail; // tail : la fin des données filtrées déjà parties
+    uLong sum = adler32(0, nullptr, 0);
+    bool first = true;
+    for (int y0 = 0; y0 < rows.height; y0 += step) {
+        const int n = std::min(step, rows.height - y0);
+        const bool last = y0 + n == rows.height;
+        raw.resize(static_cast<size_t>(n) * row);
+        if (!out.ok() || !rows.fill(y0, n, raw.data())) return false;
+        const size_t kept = tail.size();
+        filtered.resize(kept + static_cast<size_t>(n) * line);
+        std::copy(tail.begin(), tail.end(), filtered.begin());
+        parallelFor(static_cast<size_t>(n), [&](size_t y) {
+            const uint8_t *p = raw.data() + y * row, *before = y ? p - row : above.data();
+            uint8_t* o = filtered.data() + kept + y * line;
+            if (!rows.filter) {
+                *o = 0;
+                std::copy_n(p, row, o + 1);
+                return;
+            }
+            std::vector<uint8_t> trial(row);
+            uint64_t best = UINT64_MAX;
+            for (const int kind : {0, 1, 2, 3, 4})
+                if (const uint64_t s = filterPngRow(kind, p, before, row, rows.unit, trial.data(), best); s < best) {
+                    best = s;
+                    *o = static_cast<uint8_t>(kind);
+                    std::copy(trial.begin(), trial.end(), o + 1);
+                }
+        });
+        above.assign(raw.end() - static_cast<std::ptrdiff_t>(row), raw.end());
+        struct Part {
+            std::vector<uint8_t> chunk; // le bloc IDAT entier
+            uLong sum = 0;
+            size_t size = 0;
+        };
+        std::vector<Part> parts(static_cast<size_t>((n + group - 1) / group));
+        std::atomic<bool> failed{false};
+        parallelFor(parts.size(), [&](size_t k) {
+            Part& part = parts[k];
+            const size_t from = kept + k * static_cast<size_t>(group) * line, to = std::min(filtered.size(), from + static_cast<size_t>(group) * line);
+            part.size = to - from;
+            part.sum = adler32_z(adler32(0, nullptr, 0), filtered.data() + from, part.size);
+            z_stream z{};
+            if (deflateInit2(&z, 6, Z_DEFLATED, -15, 8, rows.filter ? Z_FILTERED : Z_DEFAULT_STRATEGY) != Z_OK) {
+                failed = true;
+                return;
+            }
+            if (const size_t known = std::min(from, kWindow)) deflateSetDictionary(&z, filtered.data() + from - known, static_cast<uInt>(known));
+            const size_t head = 8 + (first && k == 0 ? 2 : 0), room = deflateBound(&z, static_cast<uLong>(part.size)) + 16; // la fin d'un groupe tient en quelques octets
+            part.chunk.resize(head + room);
+            if (head > 8) {
+                part.chunk[8] = 0x78; // en-tête de zlib : fenêtre de 32 Kio, compression ordinaire
+                part.chunk[9] = 0x9c;
+            }
+            z.next_in = filtered.data() + from;
+            z.avail_in = static_cast<uInt>(part.size);
+            z.next_out = part.chunk.data() + head;
+            z.avail_out = static_cast<uInt>(room);
+            const bool end = last && k + 1 == parts.size();
+            const int status = deflate(&z, end ? Z_FINISH : Z_SYNC_FLUSH);
+            if (z.avail_in || (end ? status != Z_STREAM_END : status != Z_OK || !z.avail_out)) failed = true;
+            part.chunk.resize(head + room - z.avail_out);
+            deflateEnd(&z);
+        });
+        if (failed) return false;
+        for (size_t k = 0; k < parts.size(); ++k) {
+            std::vector<uint8_t>& c = parts[k].chunk;
+            sum = adler32_combine(sum, parts[k].sum, static_cast<z_off_t>(parts[k].size));
+            const auto u32 = [](uint8_t* o, uLong x) {
+                for (int b = 0; b < 4; ++b) o[b] = static_cast<uint8_t>(x >> (24 - 8 * b));
+            };
+            if (last && k + 1 == parts.size()) {
+                c.resize(c.size() + 4);
+                u32(c.data() + c.size() - 4, sum);
+            }
+            u32(c.data(), static_cast<uLong>(c.size() - 8));
+            std::copy_n("IDAT", 4, c.data() + 4);
+            std::array<uint8_t, 4> check{};
+            u32(check.data(), crc32_z(0, c.data() + 4, c.size() - 4));
+            out.put(c);
+            out.put(check);
+            c = {};
+        }
+        first = false;
+        tail.assign(filtered.end() - static_cast<std::ptrdiff_t>(std::min(filtered.size(), kWindow)), filtered.end());
+    }
+    return out.ok();
+}
+
 std::vector<uint8_t> encodeGrayAlphaPng(const FlatImage& image)
 {
     std::vector<uint8_t> out;
@@ -178,69 +318,26 @@ bool encodeGrayAlphaPng(const FlatBands& image, const FileSink& sink)
         phys.push_back(1);
         chunk("pHYs", phys);
     }
-    // Les rangées filtrées restent entières : les octets de zlib dépendent du découpage de l'entrée
-    std::vector<uint8_t> raw((row + 1) * static_cast<size_t>(h.height));
     FlatImage band;
-    const int step = bandRows(h);
-    for (int y0 = 0; y0 < h.height; y0 += step) {
-        const int n = std::min(step, h.height - y0);
-        if (!image.rows(y0, n, band)) return false;
-        parallelFor(static_cast<size_t>(n), [&](size_t y) {
-            std::vector<uint8_t> line(row);
-            for (size_t x = 0; x < w; ++x)
-                for (int c = 0; c < 2; ++c) {
-                    const float v = std::clamp(readSample(band.at(y * w + x), h.format.sample, c), 0.f, 1.f);
-                    if (deep) {
-                        const auto q = static_cast<uint16_t>(v * 65535.f + 0.5f);
-                        line[x * 4 + static_cast<size_t>(c) * 2] = static_cast<uint8_t>(q >> 8);
-                        line[x * 4 + static_cast<size_t>(c) * 2 + 1] = static_cast<uint8_t>(q);
-                    } else {
-                        line[x * 2 + static_cast<size_t>(c)] = static_cast<uint8_t>(v * 255.f + 0.5f);
-                    }
-                }
-            uint8_t* o = raw.data() + (static_cast<size_t>(y0) + y) * (row + 1);
-            *o++ = 1; // filtre « différence avec le pixel de gauche »
-            for (size_t i = 0; i < row; ++i) *o++ = static_cast<uint8_t>(line[i] - (i >= unit ? line[i - unit] : 0));
-        });
-    }
-    // Les données compressées partent à mesure ; la longueur du bloc se remplit après
-    z_stream z{};
-    if (deflateInit(&z, 6) != Z_OK) return false;
-    std::vector<uint8_t> part(size_t{1} << 20);
-    size_t given = 0;
-    int status = Z_OK;
-    bool done = false;
-    while (!done && out.ok()) {
-        constexpr uint64_t kMost = uint64_t{1} << 30; // un bloc PNG tient au plus 2 Gio
-        const uint64_t start = out.pos();
-        uint64_t length = 0;
-        out.put(std::array<uint8_t, 8>{0, 0, 0, 0, 'I', 'D', 'A', 'T'});
-        uLong crc = crc32(0, reinterpret_cast<const Bytef*>("IDAT"), 4);
-        while (!done && length < kMost && out.ok()) {
-            if (!z.avail_in && given < raw.size()) {
-                const size_t n = std::min<size_t>(raw.size() - given, static_cast<uInt>(-1));
-                z.next_in = raw.data() + given;
-                z.avail_in = static_cast<uInt>(n);
-                given += n;
-            }
-            z.next_out = part.data();
-            z.avail_out = static_cast<uInt>(part.size());
-            status = deflate(&z, given < raw.size() ? Z_NO_FLUSH : Z_FINISH);
-            const size_t n = part.size() - z.avail_out;
-            crc = crc32(crc, part.data(), static_cast<uInt>(n));
-            out.put({part.data(), n});
-            length += n;
-            done = status != Z_OK && status != Z_BUF_ERROR;
-        }
-        std::vector<uint8_t> tail;
-        u32(tail, static_cast<uint32_t>(crc));
-        out.put(tail);
-        std::vector<uint8_t> size;
-        u32(size, static_cast<uint32_t>(length));
-        out.patch(start, size);
-    }
-    deflateEnd(&z);
-    if (status != Z_STREAM_END) return false;
+    PngRows rows{h.height, row, unit, true, [&](int y0, int n, uint8_t* to) {
+                     if (!image.rows(y0, n, band)) return false;
+                     parallelFor(static_cast<size_t>(n), [&](size_t y) {
+                         uint8_t* line = to + y * row;
+                         for (size_t x = 0; x < w; ++x)
+                             for (int c = 0; c < 2; ++c) {
+                                 const float v = std::clamp(readSample(band.at(y * w + x), h.format.sample, c), 0.f, 1.f);
+                                 if (deep) {
+                                     const auto q = static_cast<uint16_t>(v * 65535.f + 0.5f);
+                                     line[x * 4 + static_cast<size_t>(c) * 2] = static_cast<uint8_t>(q >> 8);
+                                     line[x * 4 + static_cast<size_t>(c) * 2 + 1] = static_cast<uint8_t>(q);
+                                 } else {
+                                     line[x * 2 + static_cast<size_t>(c)] = static_cast<uint8_t>(v * 255.f + 0.5f);
+                                 }
+                             }
+                     });
+                     return true;
+                 }};
+    if (!writePngRows(out, rows)) return false;
     chunk("IEND", {});
     return out.ok();
 }

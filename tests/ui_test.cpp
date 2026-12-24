@@ -71754,6 +71754,78 @@ private slots:
         }
     }
 
+    // Un PNG écrit par bandes : les pixels du document, dans une suite compressée valable, avec le profil, la résolution et le texte
+    void writesPngByBands()
+    {
+        uint32_t seed = 9;
+        const auto next = [&seed] { return static_cast<uint8_t>((seed = seed * 1664525u + 1013904223u) >> 24); };
+        struct Case {
+            int w, h;
+            img::ColorMode mode;
+            img::SampleType sample;
+            bool alpha;
+            int type; // celui de l'en-tête PNG
+        };
+        using img::ColorMode, img::SampleType;
+        for (const Case c : {Case{700, 610, ColorMode::Rgb, SampleType::U8, false, 2}, {700, 610, ColorMode::Rgb, SampleType::U8, true, 6}, {701, 300, ColorMode::Rgb, SampleType::U16, false, 2},
+                             {3000, 2500, ColorMode::Rgb, SampleType::U16, true, 6}, {700, 610, ColorMode::Grayscale, SampleType::U8, false, 0}, {700, 610, ColorMode::Grayscale, SampleType::U16, false, 0},
+                             {700, 610, ColorMode::Grayscale, SampleType::U8, true, 4}, {700, 610, ColorMode::Grayscale, SampleType::U16, true, 4}, {700, 610, ColorMode::Indexed, SampleType::U8, true, 3},
+                             {1, 5000, ColorMode::Rgb, SampleType::U8, false, 2}, {5000, 1, ColorMode::Rgb, SampleType::U8, true, 6}}) {
+            img::Document doc(c.w, c.h);
+            doc.addLayer("Fond");
+            doc.layer(0).background = !c.alpha;
+            std::vector<uint8_t> px(static_cast<size_t>(c.w) * c.h * 4, 255);
+            for (int y = 0; y < c.h; ++y) // du bruit, un dégradé, un aplat
+                for (int x = 0; x < c.w; ++x) {
+                    uint8_t* p = &px[(static_cast<size_t>(y) * c.w + x) * 4];
+                    for (int k = 0; k < 3; ++k) p[k] = x < c.w / 5 ? next() : x < c.w / 2 ? static_cast<uint8_t>((x * (k + 1) + y) / 9) : 77;
+                    if (c.alpha && (x / 40 + y / 40) % 3 == 0) std::fill_n(p, 4, uint8_t{0});
+                }
+            doc.layer(0).pixels.writeRect(doc.bounds(), px.data(), c.w * 4);
+            doc.color.setProfile(img::IccProfile::builtin("adobe-rgb-compat"));
+            doc.resolution = 200;
+            if (c.sample != SampleType::U8) QVERIFY(img::convertDepth(doc, c.sample, false, "Fond", "Fusion"));
+            if (c.mode == ColorMode::Indexed) QVERIFY(img::convertToIndexed(doc, img::IndexedOptions{}, "Index", "Fond"));
+            else if (c.mode != ColorMode::Rgb) QVERIFY(img::convertMode(doc, c.mode, false, "Fond"));
+            QString error;
+            imageio::WriteOptions options;
+            options.comment = QStringLiteral("Été à la mer");
+            const QByteArray bytes = imageio::write(doc, QStringLiteral("png"), options, error);
+            QVERIFY2(!bytes.isEmpty(), qPrintable(error));
+            QCOMPARE(int(bytes[25]), c.type);
+            QByteArray packed;
+            for (qsizetype at = 8; at + 12 <= bytes.size(); at += 12 + qFromBigEndian<quint32>(bytes.constData() + at))
+                if (bytes.mid(at + 4, 4) == "IDAT") packed += bytes.mid(at + 8, qFromBigEndian<quint32>(bytes.constData() + at));
+            const qsizetype unit = (c.type == 6 ? 4 : c.type == 2 ? 3 : c.type == 4 ? 2 : 1) * (c.sample == SampleType::U16 ? 2 : 1);
+            const qsizetype size = (c.w * unit + 1) * c.h;
+            char prefix[4];
+            qToBigEndian(static_cast<quint32>(size), prefix);
+            QCOMPARE(qUncompress(QByteArray(prefix, 4) + packed).size(), size); // somme de contrôle de zlib comprise
+            QImage back;
+            QVERIFY(back.loadFromData(bytes, "PNG"));
+            QCOMPARE(back.size(), QSize(c.w, c.h));
+            QCOMPARE(back.dotsPerMeterX(), 7874);
+            if (c.type != 4) QCOMPARE(back.text(QStringLiteral("Copyright")), options.comment);
+            QVERIFY(bytes.indexOf("iCCP") > 0 && (c.type == 4 || back.colorSpace().isValid())); // Qt lit un gris transparent en RVB, sans son profil gris
+            img::FileTraits traits;
+            traits.deep16 = traits.palette = true;
+            const img::FlatImage flat = img::forFile(doc, traits);
+            const bool deep = c.sample == SampleType::U16, gray = c.mode == ColorMode::Grayscale;
+            back.setColorSpace({});
+            back = back.convertToFormat(deep ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
+            const int samples = deep ? 2 : 1, stored = gray ? 2 : 4;
+            qint64 wrong = 0;
+            for (int y = 0; y < c.h; ++y)
+                for (int x = 0; x < c.w; ++x) {
+                    const uint8_t *want = flat.px.data() + (static_cast<size_t>(y) * c.w + x) * stored * samples, *got = back.constScanLine(y) + x * 4 * samples;
+                    const uint8_t *a = want + (stored - 1) * samples, *b = got + 3 * samples;
+                    if (c.mode == ColorMode::Indexed && *a < 128) wrong += *b != 0; // l'entrée transparente a sa propre couleur
+                    else wrong += std::memcmp(want, got, static_cast<size_t>(gray ? 1 : 3) * samples) != 0 || (c.alpha && std::memcmp(a, b, samples) != 0);
+                }
+            QCOMPARE(wrong, qint64(0));
+        }
+    }
+
     // Écrits au fur et à mesure ou en mémoire, les mêmes octets ; un disque plein laisse l'ancien fichier entier
     void savesByBands()
     {

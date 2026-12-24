@@ -124,11 +124,4 @@ bool HeadEditor::flush()
     return ok;
 }
 
-qint64 SinkDevice::writeData(const char* data, qint64 size)
-{
-    if (!to_.write(at_, {reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(size)})) return -1;
-    at_ += static_cast<uint64_t>(size);
-    return size;
-}
-
 } // namespace filebands

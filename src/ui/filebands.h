@@ -57,19 +57,4 @@ private:
     bool done_ = false;
 };
 
-// Un puits vu comme un appareil de Qt, pour ses écrivains d'images qui écrivent à la suite
-class SinkDevice : public QIODevice {
-public:
-    explicit SinkDevice(const img::FileSink& to) : to_(to) { open(QIODevice::WriteOnly); }
-    bool isSequential() const override { return true; }
-
-protected:
-    qint64 readData(char*, qint64) override { return -1; }
-    qint64 writeData(const char* data, qint64 size) override;
-
-private:
-    const img::FileSink& to_;
-    uint64_t at_ = 0;
-};
-
 } // namespace filebands

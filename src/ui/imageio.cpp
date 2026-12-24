@@ -165,18 +165,18 @@ bool flatOf(const QImage& source, img::ColorMode mode, img::FlatImage& out)
 }
 
 // L'image à plat, prête pour un écrivain de Qt
-QImage imageOf(const img::FlatBands& bands)
+QImage imageOf(const img::FlatBands& bands, int top = 0, int count = 0)
 {
     const img::FlatImage& f = bands.head;
     const bool deep = f.format.sample == img::SampleType::U16;
-    const int w = f.width, h = f.height;
+    const int w = f.width, h = count ? count : f.height;
     img::FlatImage band;
     const int step = img::bandRows(f);
     int from = 0;
     bool ok = true;
     // La rangée y, demandées de haut en bas
     const auto row = [&](int y) -> const uint8_t* {
-        if (y % step == 0) ok = ok && bands.rows(from = y, std::min(step, h - y), band);
+        if (y % step == 0) ok = ok && bands.rows(top + (from = y), std::min(step, h - y), band);
         return ok ? band.at(static_cast<size_t>(y - from) * static_cast<size_t>(w)) : nullptr;
     };
     QImage out;
@@ -217,7 +217,7 @@ QImage imageOf(const img::FlatBands& bands)
             if (!line) return {};
             for (int x = 0; x < w; ++x) {
                 const uint8_t* p = line + 4 * x;
-                if (const auto known = p[3] >= 128 ? img::knownEntry(noted, x, y, {p[0], p[1], p[2]}) : std::nullopt;
+                if (const auto known = p[3] >= 128 ? img::knownEntry(noted, x, top + y, {p[0], p[1], p[2]}) : std::nullopt;
                     known && *known < static_cast<int>(colors.size()) && *known != f.table->transparent) {
                     out.scanLine(y)[x] = static_cast<uchar>(*known);
                     continue;
@@ -257,6 +257,71 @@ QImage imageOf(const img::FlatBands& bands)
         out.setDotsPerMeterY(out.dotsPerMeterX());
     }
     return out;
+}
+
+// Un PNG par bandes. Qt écrit un PNG d'une rangée : ses blocs de tête (format, profil, table, résolution, texte) sont ceux du fichier,
+// à la hauteur près. Les pixels suivent, sans tenir l'image entière
+bool writePng(const img::FlatBands& bands, const img::FileSink& sink, const QString& copyright, QString& why)
+{
+    const img::FlatImage& f = bands.head;
+    QImage first = imageOf(bands, 0, 1);
+    if (first.isNull()) {
+        why = tr("Image trop grande.");
+        return false;
+    }
+    if (!f.icc.empty()) tag(first, img::IccProfile::parse(f.icc));
+    QByteArray head;
+    QBuffer buffer(&head);
+    buffer.open(QIODevice::WriteOnly);
+    QImageWriter writer(&buffer, "png");
+    if (!copyright.isEmpty()) writer.setText(QStringLiteral("Copyright"), copyright);
+    if (!writer.write(first)) {
+        why = writer.errorString();
+        return false;
+    }
+    qsizetype at = 8;
+    const auto size = [&](qsizetype i) { return static_cast<qsizetype>(qFromBigEndian<quint32>(head.constData() + i)); };
+    while (at + 12 <= head.size() && head.mid(at + 4, 4) != "IDAT") at += 12 + size(at);
+    if (at + 12 > head.size() ) return false;
+    head.truncate(at);
+    img::setPngHeight({reinterpret_cast<uint8_t*>(head.data()), size_t(head.size())}, f.height);
+
+    const QImage::Format format = first.format();
+    const bool deep = format == QImage::Format_Grayscale16 || format == QImage::Format_RGBA64 || format == QImage::Format_RGBX64;
+    const bool opaque = format == QImage::Format_RGBX8888 || format == QImage::Format_RGBX64; // la quatrième valeur n'est pas écrite
+    const size_t sample = deep ? 2 : 1, stored = static_cast<size_t>(first.depth()) / 8, unit = opaque ? 3 * sample : stored, w = static_cast<size_t>(f.width);
+    first = {};
+    img::SinkWriter out(sink);
+    out.put({reinterpret_cast<const uint8_t*>(head.constData()), static_cast<size_t>(head.size())});
+    const img::PngRows rows{f.height, w * unit, unit, format != QImage::Format_Indexed8, [&](int y, int n, uint8_t* to) {
+                                const QImage part = imageOf(bands, y, n);
+                                if (part.isNull()) return false;
+                                img::parallelFor(static_cast<size_t>(n), [&](size_t k) {
+                                    const uint8_t* p = part.constScanLine(static_cast<int>(k));
+                                    uint8_t* o = to + k * w * unit;
+                                    if (!deep && !opaque) {
+                                        std::memcpy(o, p, w * unit);
+                                        return;
+                                    }
+                                    for (size_t x = 0; x < w; ++x, p += stored, o += unit)
+                                        for (size_t c = 0; c < unit; c += sample) {
+                                            if (!deep) {
+                                                o[c] = p[c];
+                                                continue;
+                                            }
+                                            quint16 v;
+                                            std::memcpy(&v, p + c, 2);
+                                            qToBigEndian(v, o + c);
+                                        }
+                                });
+                                return true;
+                            }};
+    if (!img::writePngRows(out, rows)) {
+        why = tr("Image trop grande.");
+        return false;
+    }
+    out.put(std::array<uint8_t, 12>{0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82});
+    return out.ok();
 }
 // Ce que les tuiles d'une grande image peuvent prendre, en gardant de la place pour la vue, les autres documents et le système
 uint64_t pixelBudget()
@@ -746,13 +811,8 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
             return fail(tr("Impossible d’encoder cette image JPEG."));
         }
         if (head.format.colors() == 1 && head.alpha) return img::encodeGrayAlphaPng(bands, sink) || fail(tr("Image trop grande."));
-        QImage image = imageOf(bands);
-        if (image.isNull()) return fail(tr("Image trop grande."));
-        if (!head.icc.empty()) tag(image, img::IccProfile::parse(head.icc));
-        filebands::SinkDevice device(sink);
-        QImageWriter writer(&device, "png");
-        if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
-        return writer.write(image) || fail(writer.errorString());
+        QString why;
+        return writePng(bands, sink, options.comment, why) || fail(why);
     }
     img::FlatImage flat = img::forFile(doc, t);
     if (flat.px.empty()) return fail(tr("Image trop grande."));

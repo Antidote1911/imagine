@@ -112,6 +112,17 @@ bool importExrParts(const std::vector<uint8_t>& file, const ExrSelection& select
 // PNG gris avec transparence, 8 ou 16 bits : le seul que Qt ne sait pas écrire (il en ferait du RVB)
 std::vector<uint8_t> encodeGrayAlphaPng(const FlatImage& image);
 bool encodeGrayAlphaPng(const FlatBands& image, const FileSink& sink); // les mêmes octets, au fur et à mesure
+// Les blocs IDAT d'un PNG non entrelacé, sans jamais tenir l'image entière : fill(y, n, out) donne n rangées à partir de y, de row octets
+// chacune, dans l'ordre du PNG. Chaque groupe de rangées se filtre et se compresse sur son cœur
+struct PngRows {
+    int height = 0;
+    size_t row = 0;
+    size_t unit = 1;    // octets par pixel
+    bool filter = true; // faux pour des couleurs indexées
+    std::function<bool(int y, int n, uint8_t* out)> fill;
+};
+void setPngHeight(std::span<uint8_t> png, int height); // dans le bloc IHDR
+bool writePngRows(SinkWriter& out, const PngRows& rows); // faux si fill ou le puits a refusé
 
 // ---------------------------------------------------------------- document
 // Un seul calque : Arrière-plan si l'image est opaque, sinon « Calque 0 » (noms donnés par l'appelant)
