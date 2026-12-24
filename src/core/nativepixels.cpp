@@ -277,37 +277,40 @@ std::shared_ptr<const NativePixels> filledNative(Rgba8 fill, const DocumentColor
     return n;
 }
 
+// Ce que r prend dans une tuile, à sa place dans out
+static void readNativeTile(const TileBuffer& b, const DocumentColor& c, Rect r, int tx, int ty, float* out)
+{
+    const auto n = static_cast<size_t>(c.format.channels());
+    const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+    const size_t count = static_cast<size_t>(part.w) * n;
+    const std::shared_ptr<const NativePixels> t = nativeOf(b, tx, ty, c);
+    for (int y = part.y; y < part.bottom(); ++y) {
+        float* o = out + (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(part.x - r.x)) * n;
+        if (!t) {
+            std::fill_n(o, count, 0.f);
+            continue;
+        }
+        const uint8_t* in = t->at(part.x - tx * kTile, y - ty * kTile);
+        for (int i = 0; i < part.w * c.format.channels(); ++i) o[i] = readSample(in, c.format.sample, i);
+    }
+}
+
 void readNativeBands(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
 {
     if (r.empty()) return;
-    const int first = floorDiv(r.y, kTile), last = floorDiv(r.bottom() - 1, kTile);
-    const auto stride = static_cast<size_t>(r.w) * static_cast<size_t>(c.format.channels());
-    const auto band = [&](size_t i) {
-        const Rect part = r.intersected({r.x, (first + static_cast<int>(i)) * kTile, r.w, kTile});
-        readNative(b, c, part, out + static_cast<size_t>(part.y - r.y) * stride);
-    };
-    const auto bands = static_cast<size_t>(last - first + 1);
-    if (static_cast<int64_t>(r.w) * r.h >= 40000) parallelFor(bands, band);
+    const int tx0 = floorDiv(r.x, kTile), ty0 = floorDiv(r.y, kTile), across = floorDiv(r.right() - 1, kTile) - tx0 + 1;
+    const auto tiles = static_cast<size_t>(across) * static_cast<size_t>(floorDiv(r.bottom() - 1, kTile) - ty0 + 1);
+    const auto one = [&](size_t i) { readNativeTile(b, c, r, tx0 + static_cast<int>(i) % across, ty0 + static_cast<int>(i) / across, out); };
+    if (static_cast<int64_t>(r.w) * r.h >= 40000) parallelFor(tiles, one);
     else
-        for (size_t i = 0; i < bands; ++i) band(i);
+        for (size_t i = 0; i < tiles; ++i) one(i);
 }
 
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
 {
-    const int n = c.format.channels();
-    std::fill_n(out, static_cast<size_t>(std::max(0, r.w)) * static_cast<size_t>(std::max(0, r.h)) * static_cast<size_t>(n), 0.f);
     if (r.empty()) return;
     for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
-            const std::shared_ptr<const NativePixels> t = nativeOf(b, tx, ty, c);
-            if (!t) continue;
-            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            for (int y = part.y; y < part.bottom(); ++y) {
-                const uint8_t* in = t->at(part.x - tx * kTile, y - ty * kTile);
-                float* o = out + (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(part.x - r.x)) * static_cast<size_t>(n);
-                for (int i = 0; i < part.w * n; ++i) o[i] = readSample(in, c.format.sample, i);
-            }
-        }
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) readNativeTile(b, c, r, tx, ty, out);
 }
 
 void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in)

@@ -98,7 +98,7 @@ std::shared_ptr<const NativePixels> filledNative(Rgba8 fill, const DocumentColor
 
 // Rectangle en valeurs normalisées (format.channels() par pixel) ; hors des tuiles : la valeur de remplissage
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out);
-// La même sur plusieurs cœurs quand la zone est grande, une rangée de tuiles chacun
+// La même sur plusieurs cœurs quand la zone est grande, tuile par tuile
 void readNativeBands(const TileBuffer& b, const DocumentColor& c, Rect r, float* out);
 void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in);
 

@@ -134,7 +134,14 @@ private:
     BrushSettings brush_;
     BrushStroke dabs_; // ne peint pas : donne les tampons de chaque pas
     std::shared_ptr<const TextureImage> texture_;
-    std::vector<float> shape_; // couverture du tampon : la pointe, sa texture et son flux
+    // Tableaux de travail d'un tampon, tous réécrits au suivant. Ils sont gardés, la mémoire d'un grand tampon coûte autant que
+    // son calcul, et une copie du trait (la fin que montre le lissage) les partage : les deux ne peignent jamais en même temps
+    struct Scratch {
+        std::vector<float> shape;       // couverture du tampon : la pointe, sa texture et son flux
+        std::vector<float> under, seen; // 16 et 32 bits : ce qu'il recouvre, ce que la forme ramasse sur une autre image
+        std::vector<uint8_t> touched;   // ce qu'il change
+    };
+    std::shared_ptr<Scratch> scratch_ = std::make_shared<Scratch>();
     PenPose pen_{};
     float lastX_ = 0, lastY_ = 0, lastP_ = 1, spacing_ = 1, carry_ = 0, travelled_ = 0;
     double time_ = 0, timeAcc_ = 0;

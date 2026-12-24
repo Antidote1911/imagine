@@ -207,9 +207,11 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     };
     const int hx = box.x - area.x, hy = box.y - area.y;
     std::vector<float>& out = result_;
-    out.resize(count * n);
+    // Le Flou de ce calque se calcule, se garde et se pose tuile par tuile, en une boucle : rien à préparer
+    const bool direct = s_.kind == RetouchKind::Blur && !seen_;
+    if (!direct) out.resize(count * n);
     std::vector<float> orig;
-    parallelRows(bh, count, [&](int y) { std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
+    if (!direct) parallelRows(bh, count, [&](int y) { std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
     // Hors RVB 8 bits, Netteté et Doigt travaillent toujours en mode Normal.
     const bool tone = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
     if (tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
@@ -229,6 +231,31 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         std::array<float, 5> p{};
         readBase({x, y, 1, 1}, p.data());
         return p;
+    };
+    // Le calque prend les pixels couverts ; rowOf(x, y, w) : les valeurs de w pixels d'une ligne du tampon, depuis (x, y)
+    const Rect local = box.translated(-layer_.x, -layer_.y);
+    const auto lay = [&](auto rowOf) {
+        std::mutex creation;
+        eachTile(local, [&](int tx, int ty, Rect part) {
+            std::optional<NativeTileWriter> writer;
+            bool there;
+            {
+                const std::scoped_lock held(creation);
+                there = layer_.pixels.tile(tx, ty) != nullptr;
+            }
+            for (int y = part.y; y < part.bottom(); ++y) {
+                const float* px = rowOf(part.x - local.x, y - local.y, part.w);
+                const float* covered = &cov[static_cast<size_t>(y - local.y) * static_cast<size_t>(bw) + static_cast<size_t>(part.x - local.x)];
+                for (int x = part.x; x < part.right(); ++x, px += n) {
+                    if (*covered++ <= 0) continue;
+                    if (!writer) {
+                        if (px[a] <= 0 && !there) continue; // rien à poser sur du vide
+                        writer.emplace(layer_.pixels, c, tx, ty, &creation);
+                    }
+                    writer->set(x - tx * kTile, y - ty * kTile, px);
+                }
+            }
+        });
     };
     const auto swatch = [&](Rgba8 v) { return PaintColor::fromSrgb(c, {v.r / 255.f, v.g / 255.f, v.b / 255.f, 1.f}); };
 
@@ -334,19 +361,36 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             if (!same) putRgb(c, px, t);
             px[a] = oa;
         };
-        parallelRows(bh, count, [&](int y) {
+        // Les pixels left à right - 1 d'une ligne ; px : leurs valeurs, d'abord celles d'avant le tampon
+        const auto blurRow = [&](int y, int left, int right, float* px) {
             thread_local std::vector<float> sums;
             const size_t first = static_cast<size_t>(y) * static_cast<size_t>(bw);
-            int from = 0, to = bw;
+            int from = left, to = right;
             while (from < to && !(cov[first + static_cast<size_t>(from)] > 0)) ++from;
             while (to > from && !(cov[first + static_cast<size_t>(to - 1)] > 0)) --to;
             if (from == to) return;
             sums.resize(static_cast<size_t>(bw) * n);
             sumsOfRow(y, from, to, sums.data());
             for (int x = from; x < to; ++x)
-                if (const size_t i = first + static_cast<size_t>(x); cov[i] > 0) soften(i, &out[i * n], &sums[static_cast<size_t>(x) * n]);
+                if (const size_t i = first + static_cast<size_t>(x); cov[i] > 0) soften(i, px + static_cast<size_t>(x - left) * n, &sums[static_cast<size_t>(x) * n]);
+        };
+        if (!direct) {
+            parallelRows(bh, count, [&](int y) { blurRow(y, 0, bw, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
+            break;
+        }
+        lay([&](int x, int y, int w) -> const float* {
+            thread_local std::vector<float> row;
+            const float* was = workAt(hx + x, hy + y);
+            row.assign(was, was + static_cast<size_t>(w) * n);
+            blurRow(y, x, x + w, row.data());
+            if (keepAlpha_)
+                for (size_t i = a; i < row.size(); i += n) row[i] = was[i];
+            // La copie de travail garde tout ; ce que le tampon lit encore est dans work
+            const int lx = local.x + x, ly = local.y + y, tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
+            std::copy(row.begin(), row.end(), &work_.at(tileKey(tx, ty))[(static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)) * n]);
+            return row.data();
         });
-        break;
+        return box;
     }
     case RetouchKind::Sharpen: {
         // L'alpha ne se renforce qu'en 8 bits
@@ -548,7 +592,6 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     if (keepAlpha_ && !seen_)
         each([&](size_t, int x, int y, float* px) { px[a] = workAt(hx + x, hy + y)[a]; });
     writeWork(box, out.data());
-    const Rect local = box.translated(-layer_.x, -layer_.y);
     if (seen_) {
         was.resize(count * n);
         readNativeBands(own_, c, local, was.data());
@@ -559,26 +602,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         });
     }
     const std::vector<float>& result = seen_ ? was : out;
-    std::mutex creation;
-    eachTile(local, [&](int tx, int ty, Rect part) {
-        std::optional<NativeTileWriter> writer;
-        bool there;
-        {
-            const std::scoped_lock held(creation);
-            there = layer_.pixels.tile(tx, ty) != nullptr;
-        }
-        for (int y = part.y; y < part.bottom(); ++y)
-            for (int x = part.x; x < part.right(); ++x) {
-                const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(bw) + static_cast<size_t>(x - local.x);
-                if (cov[i] <= 0) continue;
-                const float* px = &result[i * n];
-                if (!writer) {
-                    if (px[a] <= 0 && !there) continue; // rien à poser sur du vide
-                    writer.emplace(layer_.pixels, c, tx, ty, &creation);
-                }
-                writer->set(x - tx * kTile, y - ty * kTile, px);
-            }
-    });
+    lay([&](int x, int y, int) { return &result[(static_cast<size_t>(y) * static_cast<size_t>(bw) + static_cast<size_t>(x)) * n]; });
     return box;
 }
 

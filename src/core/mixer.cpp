@@ -8,8 +8,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <cstring>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -310,9 +310,10 @@ Rect MixerStroke::dab(const Dab& d)
     hasLast_ = true;
     state_.amount = amount;
     if (area.empty()) return {};
-    shape_.resize(static_cast<size_t>(area.w) * static_cast<size_t>(area.h));
+    std::vector<float>& shape = scratch_->shape;
+    shape.resize(static_cast<size_t>(area.w) * static_cast<size_t>(area.h));
     forRows(area, [&](int py) {
-        float* covered = shape_.data() + static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w);
+        float* covered = shape.data() + static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w);
         for (int px = area.x; px < area.right(); ++px) *covered++ = tip.at(px, py);
     });
     if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return dabExact(*c, d, area, amount);
@@ -327,7 +328,7 @@ Rect MixerStroke::dab(const Dab& d)
     if (wet > 0) {
         const Pickup got = pickUp(area, [&](int py, Pickup& row) {
             for (int px = area.x; px < area.right(); ++px) {
-                const float w = mixerPickupWeight(shape_[cell(px, py)]);
+                const float w = mixerPickupWeight(shape[cell(px, py)]);
                 if (w <= 0) continue;
                 std::array<float, 4> c;
                 if (sample_) {
@@ -372,7 +373,7 @@ Rect MixerStroke::dab(const Dab& d)
         std::array<float, 4> laid = paint;
         bool any = false;
         for (int px = area.x; px < area.right(); ++px) {
-            float k = shape_[cell(px, py)] * dep;
+            float k = shape[cell(px, py)] * dep;
             if (k <= 0) continue;
             if (!selection_.empty()) k *= selection_.at(px, py) / 255.0f;
             if (k <= 0) continue;
@@ -402,11 +403,12 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
 {
     const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
     const TipFrame frame(d.angle, d.flipX, d.flipY, d.projection);
-    const std::vector<float>& shape = shape_;
+    const std::vector<float>& shape = scratch_->shape;
     const float wet = std::clamp(m_.wet, 0.0f, 1.0f) * d.wet, mix = std::clamp(m_.mix, 0.0f, 1.0f) * d.mix, flow = std::clamp(m_.flow, 0.0f, 1.0f);
     const auto count = static_cast<size_t>(area.w) * static_cast<size_t>(area.h);
     const Rect local = area.translated(-target_.x, -target_.y);
-    std::vector<float> buf(count * n);
+    std::vector<float>& buf = scratch_->under;
+    buf.resize(count * n);
     readNativeBands(target_.pixels, c, local, buf.data());
     // L'état de la forme garde des couleurs en RVB du document (lumière linéaire en 32 bits)
     const auto native = [&](const std::array<float, 4>& v) { return PaintColor::of(c, {v[0], v[1], v[2], 1.0f}).native; };
@@ -414,7 +416,7 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
     if (state_.pickup) pickup = native(*state_.pickup);
 
     if (wet > 0) {
-        std::vector<float> seen;
+        std::vector<float>& seen = scratch_->seen;
         if (sample_) {
             seen.resize(count * n);
             readNativeBands(sample_->pixels, c, area.translated(-sample_->x, -sample_->y), seen.data());
@@ -450,9 +452,11 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
     const std::array<float, 5> loaded = res ? native(*state_.reservoir) : std::array<float, 5>{};
     const PixelFormat f = c.format;
     // Le calcul d'abord, ligne par ligne, puis l'écriture, tuile par tuile
-    std::vector<uint8_t> touched(count);
+    std::vector<uint8_t>& touched = scratch_->touched;
+    touched.resize(count);
     forRows(area, [&](int py) {
         const size_t first = static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w);
+        std::fill_n(&touched[first], area.w, uint8_t{0});
         for (int px = area.x; px < area.right(); ++px) {
             const size_t i = first + static_cast<size_t>(px - area.x);
             if (shape[i] <= 0) continue;
@@ -482,29 +486,28 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
             touched[i] = 1;
         }
     });
-    struct Part {
-        NativeTileWriter writer;
-        Rect box; // dans le plan
-    };
-    std::vector<Part> parts;
-    const auto at = [&](int lx, int ly) { return static_cast<size_t>(ly - local.y) * static_cast<size_t>(area.w) + static_cast<size_t>(lx - local.x); };
-    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
-            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            bool any = false;
-            for (int ly = part.y; ly < part.bottom() && !any; ++ly) any = std::memchr(&touched[at(part.x, ly)], 1, static_cast<size_t>(part.w)) != nullptr;
-            if (any) parts.push_back({NativeTileWriter(target_.pixels, c, tx, ty), part}); // les tuiles se préparent une à une
+    const int tx0 = floorDiv(local.x, kTile), ty0 = floorDiv(local.y, kTile), across = floorDiv(local.right() - 1, kTile) - tx0 + 1;
+    const auto tiles = static_cast<size_t>(across) * static_cast<size_t>(floorDiv(local.bottom() - 1, kTile) - ty0 + 1);
+    std::mutex creation;
+    std::atomic<bool> wrote = false;
+    const auto write = [&](size_t t) {
+        const int tx = tx0 + static_cast<int>(t) % across, ty = ty0 + static_cast<int>(t) / across;
+        const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+        std::optional<NativeTileWriter> writer; // seules les tuiles touchées s'ouvrent
+        for (int ly = part.y; ly < part.bottom(); ++ly) {
+            size_t k = static_cast<size_t>(ly - local.y) * static_cast<size_t>(area.w) + static_cast<size_t>(part.x - local.x);
+            for (int lx = part.x; lx < part.right(); ++lx, ++k) {
+                if (!touched[k]) continue;
+                if (!writer) writer.emplace(target_.pixels, c, tx, ty, &creation);
+                writer->set(lx - tx * kTile, ly - ty * kTile, &buf[k * n]);
+            }
         }
-    const auto write = [&](size_t i) {
-        Part& part = parts[i];
-        for (int ly = part.box.y; ly < part.box.bottom(); ++ly)
-            for (int lx = part.box.x; lx < part.box.right(); ++lx)
-                if (const size_t k = at(lx, ly); touched[k]) part.writer.set(lx - floorDiv(lx, kTile) * kTile, ly - floorDiv(ly, kTile) * kTile, &buf[k * n]);
+        if (writer) wrote = true;
     };
-    if (count >= 40000) parallelFor(parts.size(), write);
+    if (count >= 40000) parallelFor(tiles, write);
     else
-        for (size_t i = 0; i < parts.size(); ++i) write(i);
-    return parts.empty() ? Rect{} : area;
+        for (size_t t = 0; t < tiles; ++t) write(t);
+    return wrote ? area : Rect{};
 }
 
 } // namespace img

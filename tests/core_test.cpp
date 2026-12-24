@@ -5930,6 +5930,104 @@ static void testContentBoundsExact()
     CHECK((contentBounds(*d.activeLayer()->mask) == Rect{256, 0, 256, 256}));
 }
 
+static bool samePlanePixels(const img::Plane& a, const img::Plane& b, const img::DocumentColor* c, img::Rect r)
+{
+    const auto stride = static_cast<std::ptrdiff_t>(r.w) * 4;
+    std::vector<uint8_t> pa(static_cast<size_t>(stride) * static_cast<size_t>(r.h)), pb(pa.size());
+    a.pixels.readRect(r.translated(-a.x, -a.y), pa.data(), stride);
+    b.pixels.readRect(r.translated(-b.x, -b.y), pb.data(), stride);
+    if (pa != pb || !c) return pa == pb;
+    std::vector<float> na(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(c->format.channels())), nb(na.size());
+    img::readNative(a.pixels, *c, r.translated(-a.x, -a.y), na.data());
+    img::readNative(b.pixels, *c, r.translated(-b.x, -b.y), nb.data());
+    return na == nb;
+}
+
+// Goutte d'eau et Mélangeur : un grand tampon se lit et se pose tuile par tuile. Le résultat ne dépend pas de l'endroit où
+// passent les bords des tuiles, ni du nombre de cœurs ; un calque qui ne couvre pas tout, sélection, transparence verrouillée
+static void testDabTiles()
+{
+    using namespace img;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document doc(900, 700);
+        doc.addLayer("Fond");
+        std::vector<uint8_t> px(560 * 700 * 4);
+        for (int y = 0; y < 700; ++y)
+            for (int x = 0; x < 560; ++x) {
+                const int a = x < 400 ? 255 : 560 - x;
+                uint8_t* p = &px[(static_cast<size_t>(y) * 560 + x) * 4];
+                p[0] = static_cast<uint8_t>((x * 7 + y * 3) % 256 * a / 255), p[1] = static_cast<uint8_t>((x ^ y) % 256 * a / 255);
+                p[2] = static_cast<uint8_t>(((x / 40 + y / 40) & 1) * 180 * a / 255), p[3] = static_cast<uint8_t>(a);
+            }
+        doc.activeLayer()->pixels.writeRect({0, 0, 560, 700}, px.data(), 560 * 4);
+        if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
+        const Plane start = *doc.activeLayer();
+        const std::shared_ptr<const DocumentColor> color = start.pixels.color();
+        const Rect all{-10, -10, 920, 720}, filled{0, 0, 560, 700};
+        // Les mêmes pixels, rangés dans des tuiles décalées
+        Plane other;
+        other.x = -171;
+        other.y = -83;
+        other.pixels.setColor(color);
+        if (color) {
+            const int n = color->format.channels();
+            std::vector<float> v(static_cast<size_t>(all.w) * all.h * n), whole(v.size());
+            readNative(start.pixels, *color, all, v.data());
+            readNativeBands(start.pixels, *color, all, whole.data()); // tuiles absentes comprises
+            CHECK(v == whole);
+            std::vector<float> part(static_cast<size_t>(filled.w) * filled.h * n);
+            readNative(start.pixels, *color, filled, part.data());
+            writeNative(other.pixels, *color, filled.translated(171, 83), part.data());
+        } else {
+            other.pixels.writeRect(filled.translated(171, 83), px.data(), 560 * 4);
+        }
+        CHECK(samePlanePixels(start, other, color.get(), all));
+        const Mask oval = Mask::ellipse(900, 700, 60, 40, 780, 620, true), none;
+        for (const bool mixer : {false, true})
+            for (const bool locked : {false, true}) {
+                const auto paint = [&](Plane p, bool tails = false) {
+                    BrushSettings b;
+                    b.size = 420;
+                    b.hardness = locked ? 1.0f : 0.0f;
+                    b.spacing = 0.25f;
+                    const auto drag = [](auto& s) {
+                        s.begin(230.3f, 240.7f, 1);
+                        s.lineTo(560.9f, 400.2f, 0.9f);
+                        s.lineTo(300.1f, 480.4f, 1);
+                    };
+                    if (mixer) {
+                        MixerState state;
+                        state.load({0.8f, 0.2f, 0.1f, 1});
+                        MixerStroke s(p, locked ? &start : nullptr, b, MixerSettings{}, state, doc.bounds(), locked ? oval : none, locked);
+                        if (tails) {
+                            // Une fin provisoire sur une copie du trait, retirée ensuite, ne laisse rien dans le trait
+                            s.begin(230.3f, 240.7f, 1);
+                            const Plane under = p;
+                            const MixerState load = state;
+                            MixerStroke copy = s;
+                            CHECK(!copy.lineTo(700, 600, 1).empty() && !samePlanePixels(p, under, color.get(), all));
+                            p.pixels = under.pixels;
+                            state = load;
+                            s.lineTo(560.9f, 400.2f, 0.9f);
+                            s.lineTo(300.1f, 480.4f, 1);
+                        } else {
+                            drag(s);
+                        }
+                    } else {
+                        RetouchStroke s(p, b, {.kind = RetouchKind::Blur}, doc.bounds(), locked ? oval : none, locked);
+                        drag(s);
+                    }
+                    return p;
+                };
+                const Plane one = paint(start), two = paint(other);
+                CHECK(samePlanePixels(one, two, color.get(), all) && !samePlanePixels(one, start, color.get(), all));
+                if (mixer) CHECK(samePlanePixels(one, paint(start, true), color.get(), all));
+                const SerialScope serial;
+                CHECK(samePlanePixels(one, paint(start), color.get(), all));
+            }
+    }
+}
+
 // Un grand tampon de toute sorte, réparti sur les cœurs, donne les pixels du même calcul fait à la suite : Pinceau, Crayon,
 // Gomme, source (clonage, historique, motif), modes, Bruit, Bords humides, Dynamique de la couleur, Impressionniste et outils de
 // retouche, en 8, 16 et 32 bits, sur un calque décalé
@@ -14039,19 +14137,6 @@ static void testEffectMapsUpdate()
 
 // Correcteur réparti sur les cœurs : exactement les pixels du calcul à un seul fil, pour le raccord entier comme pour
 // l'aperçu, et la membrane même quand ses passes s'arrêtent avant la dernière
-static bool samePlanePixels(const img::Plane& a, const img::Plane& b, const img::DocumentColor* c, img::Rect r)
-{
-    const auto stride = static_cast<std::ptrdiff_t>(r.w) * 4;
-    std::vector<uint8_t> pa(static_cast<size_t>(stride) * static_cast<size_t>(r.h)), pb(pa.size());
-    a.pixels.readRect(r.translated(-a.x, -a.y), pa.data(), stride);
-    b.pixels.readRect(r.translated(-b.x, -b.y), pb.data(), stride);
-    if (pa != pb || !c) return pa == pb;
-    std::vector<float> na(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(c->format.channels())), nb(na.size());
-    img::readNative(a.pixels, *c, r.translated(-a.x, -a.y), na.data());
-    img::readNative(b.pixels, *c, r.translated(-b.x, -b.y), nb.data());
-    return na == nb;
-}
-
 static void testSharedHealing()
 {
     const int w = 700, h = 600;
@@ -38115,6 +38200,7 @@ int main()
     testAbr();
     testStrokeTail();
     testSharedDabs();
+    testDabTiles();
     testContentBoundsExact();
     testBrushPresets();
     testSymmetry();
