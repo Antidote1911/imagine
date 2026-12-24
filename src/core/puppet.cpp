@@ -12,6 +12,7 @@
 #include <map>
 #include <numeric>
 #include <queue>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -1206,6 +1207,99 @@ void puppetWarpLayerMask(LayerMask& mask, const PuppetMesh& mesh, const std::vec
     mask.pixels.clear();
     mask.x = mask.y = 0;
     writeCoverage(mask.pixels, depth, all, d.data());
+}
+
+std::function<std::pair<double, double>(double, double)> puppetPointMap(const PuppetMesh& mesh, const std::vector<std::array<double, 2>>& deformed)
+{
+    const auto still = [](double x, double y) { return std::pair{x, y}; };
+    if (mesh.tris.empty() || deformed.size() != mesh.verts.size()) return still;
+    using Linear = std::array<double, 4>; // x' = a x + b y, y' = c x + d y
+    struct Data {
+        std::vector<V2> from, to;
+        std::vector<std::array<size_t, 3>> tris;
+        std::vector<Linear> around;                 // déformation moyenne autour de chaque sommet
+        std::vector<std::array<size_t, 2>> border;  // côtés d'un seul triangle
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300, cell = 1;
+        int cols = 1, rows = 1;
+        std::vector<std::vector<uint32_t>> cells;   // triangles qui touchent chaque case
+    };
+    const auto d = std::make_shared<Data>();
+    d->from.assign(mesh.verts.begin(), mesh.verts.end());
+    d->to.assign(deformed.begin(), deformed.end());
+    for (size_t i = 0; i < d->from.size(); ++i) {
+        const V2 p = d->from[i], q = d->to[i];
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(q[0]) || !std::isfinite(q[1])) return still;
+        d->x0 = std::min(d->x0, p[0]), d->y0 = std::min(d->y0, p[1]), d->x1 = std::max(d->x1, p[0]), d->y1 = std::max(d->y1, p[1]);
+    }
+    d->around.assign(d->from.size(), {0, 0, 0, 0});
+    std::vector<double> weight(d->from.size(), 0);
+    std::map<std::pair<size_t, size_t>, int> sides;
+    for (const auto& t : mesh.tris) {
+        const std::array<size_t, 3> k{static_cast<size_t>(t[0]), static_cast<size_t>(t[1]), static_cast<size_t>(t[2])};
+        const V2 a = d->from[k[0]], b = d->from[k[1]], c = d->from[k[2]], a2 = d->to[k[0]], b2 = d->to[k[1]], c2 = d->to[k[2]];
+        const double ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - a[0], vy = c[1] - a[1], det = ux * vy - uy * vx;
+        if (std::abs(det) < 1e-9) continue;
+        d->tris.push_back(k);
+        const auto row = [&](size_t axis) {
+            const double u = b2[axis] - a2[axis], v = c2[axis] - a2[axis];
+            return V2{(u * vy - v * uy) / det, (v * ux - u * vx) / det};
+        };
+        const V2 rx = row(0), ry = row(1);
+        const double w = std::abs(det);
+        for (size_t i = 0; i < 3; ++i) {
+            Linear& l = d->around[k[i]];
+            l = {l[0] + w * rx[0], l[1] + w * rx[1], l[2] + w * ry[0], l[3] + w * ry[1]};
+            weight[k[i]] += w;
+            ++sides[std::minmax(k[i], k[(i + 1) % 3])];
+        }
+    }
+    if (d->tris.empty()) return still;
+    for (size_t i = 0; i < weight.size(); ++i)
+        if (weight[i] > 0)
+            for (double& v : d->around[i]) v /= weight[i];
+    for (const auto& [side, count] : sides)
+        if (count == 1) d->border.push_back({side.first, side.second});
+    const double w = d->x1 - d->x0, h = d->y1 - d->y0;
+    d->cell = std::max(std::sqrt(std::max(w * h, 1e-9) / static_cast<double>(d->tris.size())), std::max(w, h) / 1024);
+    d->cols = static_cast<int>(w / d->cell) + 1;
+    d->rows = static_cast<int>(h / d->cell) + 1;
+    d->cells.resize(static_cast<size_t>(d->cols) * static_cast<size_t>(d->rows));
+    const auto column = [](const Data& m, double x) { return std::clamp(static_cast<int>((x - m.x0) / m.cell), 0, m.cols - 1); };
+    const auto line = [](const Data& m, double y) { return std::clamp(static_cast<int>((y - m.y0) / m.cell), 0, m.rows - 1); };
+    for (size_t t = 0; t < d->tris.size(); ++t) {
+        const V2 a = d->from[d->tris[t][0]], b = d->from[d->tris[t][1]], c = d->from[d->tris[t][2]];
+        for (int y = line(*d, std::min({a[1], b[1], c[1]})); y <= line(*d, std::max({a[1], b[1], c[1]})); ++y)
+            for (int x = column(*d, std::min({a[0], b[0], c[0]})); x <= column(*d, std::max({a[0], b[0], c[0]})); ++x)
+                d->cells[static_cast<size_t>(y) * static_cast<size_t>(d->cols) + static_cast<size_t>(x)].push_back(static_cast<uint32_t>(t));
+    }
+    return [d = std::shared_ptr<const Data>(d), column, line](double x, double y) -> std::pair<double, double> {
+        if (!std::isfinite(x) || !std::isfinite(y)) return {x, y};
+        if (x >= d->x0 && x <= d->x1 && y >= d->y0 && y <= d->y1)
+            for (const uint32_t t : d->cells[static_cast<size_t>(line(*d, y)) * static_cast<size_t>(d->cols) + static_cast<size_t>(column(*d, x))]) {
+                const auto& k = d->tris[t];
+                const V2 a = d->from[k[0]], b = d->from[k[1]], c = d->from[k[2]];
+                const double det = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                const double v = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / det;
+                const double w = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / det, u = 1 - v - w;
+                if (std::min({u, v, w}) < -1e-9) continue;
+                const V2 a2 = d->to[k[0]], b2 = d->to[k[1]], c2 = d->to[k[2]];
+                return {u * a2[0] + v * b2[0] + w * c2[0], u * a2[1] + v * b2[1] + w * c2[1]};
+            }
+        double best = 1e300, at = 0;
+        const std::array<size_t, 2>* side = nullptr;
+        for (const auto& s : d->border) {
+            const V2 a = d->from[s[0]], b = d->from[s[1]];
+            const double ux = b[0] - a[0], uy = b[1] - a[1], len = ux * ux + uy * uy;
+            const double t = len > 0 ? std::clamp(((x - a[0]) * ux + (y - a[1]) * uy) / len, 0.0, 1.0) : 0;
+            if (const double dist = std::hypot(x - a[0] - t * ux, y - a[1] - t * uy); dist < best) best = dist, at = t, side = &s;
+        }
+        if (!side) return {x, y};
+        const auto mix = [&](double a, double b) { return a + (b - a) * at; };
+        const V2 a = d->from[(*side)[0]], b = d->from[(*side)[1]], a2 = d->to[(*side)[0]], b2 = d->to[(*side)[1]];
+        const Linear &p = d->around[(*side)[0]], &q = d->around[(*side)[1]];
+        const double dx = x - mix(a[0], b[0]), dy = y - mix(a[1], b[1]);
+        return {mix(a2[0], b2[0]) + mix(p[0], q[0]) * dx + mix(p[1], q[1]) * dy, mix(a2[1], b2[1]) + mix(p[2], q[2]) * dx + mix(p[3], q[3]) * dy};
+    };
 }
 
 } // namespace img

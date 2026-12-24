@@ -48388,6 +48388,85 @@ private slots:
         QSettings().remove(QStringLiteral("puppet"));
     }
 
+    // Marionnette et perspective : le masque vectoriel suit le calque quand il lui est lié ; annuler rend tout à l'identique
+    void warpsMoveLinkedVectorMask()
+    {
+        QSettings().remove(QStringLiteral("puppet"));
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto fill = [&](bool linked) {
+            s->editLayers(
+                [linked](img::Document& d) {
+                    const int i = d.addLayer("Barre");
+                    d.layer(i).pixels.fillRect({50, 80, 200, 40}, {200, 60, 30, 255});
+                    // Le masque cache les dix pixels de chaque bout, le haut et le bas ne coupent rien
+                    img::VectorMask m;
+                    m.path = img::rectShape(60, 60, 180, 80);
+                    m.linked = linked;
+                    d.layer(i).vmask = m;
+                    d.layer(i).mask.emplace();
+                    d.layer(i).mask->pixels.fillRect({100, 80, 10, 40}, {0, 0, 0, 255});
+                    d.layer(i).mask->pixels.fillRect({200, 80, 10, 40}, {0, 0, 0, 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+        };
+        const auto layer = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        const auto shown = [&](int x, int y) { return s->render().pixelColor(x, y).green() < 120; };
+        const img::PuppetWarp down{.pins = {{.src = {70, 100}, .dst = {70, 130}}, {.src = {230, 100}, .dst = {230, 130}}}};
+        const std::vector<img::PerspectivePlane> planes{{{{{50, 80}, {250, 80}, {250, 120}, {50, 120}}}, {{{50, 80}, {290, 80}, {290, 120}, {50, 120}}}}};
+
+        for (const bool linked : {true, false}) {
+            fill(linked);
+            const img::VectorMask path = *layer().vmask;
+            const QImage before = s->render();
+            QVERIFY(shown(65, 100) && !shown(55, 100) && !shown(245, 100));
+
+            // Une translation de 30 pixels : tracé et masque de fusion descendent d'autant
+            QVERIFY(canvas->beginPuppetWarp());
+            // L'aperçu montre le calque à travers son masque vectoriel lié
+            QCOMPARE(s->floatingImage().pixelColor(5, 20).alpha(), linked ? 0 : 255);
+            canvas->puppetSetPins(down.pins, {});
+            canvas->commitTransform();
+            if (linked) {
+                const auto b = *layer().vmask->path.controlBounds();
+                QVERIFY(std::abs(b[0] - 60) < 0.5 && std::abs(b[1] - 90) < 0.5 && std::abs(b[2] - 240) < 0.5 && std::abs(b[3] - 170) < 0.5);
+                QVERIFY(shown(65, 145) && !shown(55, 145) && !shown(245, 145) && !shown(105, 145));
+            } else QCOMPARE(*layer().vmask, path);
+            s->undo();
+            QCOMPARE(*layer().vmask, path);
+            QCOMPARE(s->render(), before);
+
+            // Perspective : le plan s'étire d'un cinquième vers la droite, le tracé aussi
+            QVERIFY(s->beginTransform(false, true));
+            s->endTransformPerspective(planes, img::Resample::Bilinear);
+            if (linked) {
+                const auto b = *layer().vmask->path.controlBounds();
+                QVERIFY(std::abs(b[0] - 62) < 0.5 && std::abs(b[1] - 60) < 0.5 && std::abs(b[2] - 278) < 0.5 && std::abs(b[3] - 140) < 0.5);
+                QVERIFY(shown(270, 100) && !shown(284, 100));
+            } else QCOMPARE(*layer().vmask, path);
+            s->undo();
+            QCOMPARE(*layer().vmask, path);
+            QCOMPARE(s->render(), before);
+        }
+
+        // Une partie choisie : le masque de fusion la suit, l'autre rayure et le tracé restent
+        const img::VectorMask path = *layer().vmask;
+        s->combineSelection(img::Mask::rect(300, 200, {50, 80, 100, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(s->beginTransform(false));
+        s->endTransformPuppet({.pins = {{.src = {70, 100}, .dst = {70, 130}}, {.src = {130, 100}, .dst = {130, 130}}}}, img::Resample::Bilinear);
+        QCOMPARE(int(layer().mask->value(105, 140)), 0);
+        QCOMPARE(int(layer().mask->value(105, 90)), 255);
+        QCOMPARE(int(layer().mask->value(205, 100)), 0);
+        QCOMPARE(*layer().vmask, path);
+        QSettings().remove(QStringLiteral("puppet"));
+    }
+
     void perspectiveWarp()
     {
         MainWindow w;

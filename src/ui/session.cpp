@@ -5874,6 +5874,16 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
                 for (int k = 0; k < 4; ++k) line[x * 4 + k] = img::mul255(line[x * 4 + k], v[static_cast<size_t>(x)]);
         }
     }
+    // Le masque vectoriel lié ne suit que le calque entier
+    if (layer->vmask && layer->vmask->enabled && layer->vmask->linked && f.selection.empty()) {
+        const std::vector<uint8_t> v = img::vectorMaskCoverage(*layer->vmask, b, doc_.bounds());
+        for (int y = 0; y < b.h; ++y) {
+            uchar* line = f.image.scanLine(y);
+            const uint8_t* cov = v.data() + static_cast<size_t>(y) * static_cast<size_t>(b.w);
+            for (int x = 0; x < b.w; ++x)
+                for (int k = 0; k < 4; ++k) line[x * 4 + k] = img::mul255(line[x * 4 + k], cov[x]);
+        }
+    }
     f.fixedMask = fixedTransformMask(doc_, f.layer);
     if (!f.fixedMask && f.selection.empty()) renderClipGroup(f);
     const QRect changed = toQRect(layer->bounds());
@@ -6520,12 +6530,17 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
-        if (layer.mask && layer.mask->linked) img::puppetWarpLayerMask(*layer.mask, solver.mesh(), deformed, order, method); // le masque lié suit
+        if (layer.vmask && layer.vmask->linked) {
+            img::bendPath(layer.vmask->path, img::puppetPointMap(solver.mesh(), deformed));
+            emit pathsChanged();
+        }
     } else {
         // Les pixels sélectionnés seuls ; la sélection reste où elle est (PhotoCraft)
         img::clearPixels(layer, f.selection.bounds(), f.selection, true);
         img::compositeOver(layer, moved);
     }
+    // Le masque de fusion lié suit sous le maillage, posé sur la partie choisie s'il y en a une (PhotoCraft)
+    if (layer.mask && layer.mask->linked) img::puppetWarpLayerMask(*layer.mask, solver.mesh(), deformed, order, method);
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(tr("Déformation de la marionnette"));
@@ -6550,7 +6565,11 @@ void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& 
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
-        if (layer.mask && layer.mask->linked) img::perspectiveWarpLayerMask(*layer.mask, *map, method); // le masque lié suit
+        if (layer.mask && layer.mask->linked) img::perspectiveWarpLayerMask(*layer.mask, *map, method); // les masques liés suivent
+        if (layer.vmask && layer.vmask->linked) {
+            img::bendPath(layer.vmask->path, [&map](double x, double y) { return map->map(x, y); });
+            emit pathsChanged();
+        }
     } else {
         img::clearPixels(layer, f.selection.bounds(), f.selection, true);
         img::compositeOver(layer, moved);

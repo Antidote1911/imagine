@@ -34810,6 +34810,27 @@ void testPuppetWarp()
         img::readMaskRow(fine, 285, 258, 1, &v);
         CHECK(std::abs(v - 12345 / 65535.f) < 3.f / 65535);
     }
+
+    // Le masque vectoriel lié : chaque point suit le maillage, et dehors le bord le plus proche, sans saut
+    {
+        const std::vector<std::array<double, 2>> src{{110, 200}, {290, 200}}, dst{{110, 200}, {290, 260}};
+        const img::PuppetSolver solver(mesh, src, {false, false});
+        const auto still = img::puppetPointMap(solver.mesh(), solver.mesh().verts);
+        for (const auto& [x, y] : {std::pair{200.0, 200.0}, std::pair{-500.0, 40.0}, std::pair{350.0, 190.0}})
+            CHECK(std::abs(still(x, y).first - x) < 1e-6 && std::abs(still(x, y).second - y) < 1e-6);
+        const auto map = img::puppetPointMap(solver.mesh(), solver.solve(dst, {std::nullopt, std::nullopt}, img::PuppetMode::Normal, img::kPuppetIterations));
+        CHECK(std::abs(map(290, 200).first - 290) < 0.5 && std::abs(map(290, 200).second - 260) < 0.5);
+        CHECK(std::abs(map(110, 200).second - 200) < 0.5);
+        auto last = map(290, 100);
+        double jump = 0;
+        for (double y = 100.25; y <= 300; y += 0.25) { // de part en part du maillage
+            const auto p = map(290, y);
+            jump = std::max(jump, std::hypot(p.first - last.first, p.second - last.second));
+            last = p;
+        }
+        CHECK(jump < 0.6);
+        CHECK(img::puppetPointMap({}, {})(3, 4) == std::pair(3.0, 4.0));
+    }
 }
 
 void testPerspectiveWarp()

@@ -16,6 +16,7 @@
 #include "transform.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -84,5 +85,8 @@ Layer puppetWarpedLayer(const Layer& source, const PuppetWarp& w, Resample metho
 // Le masque de fusion lié suit, sur le même maillage déformé ; hors du maillage, il garde ses valeurs
 void puppetWarpLayerMask(LayerMask& mask, const PuppetMesh& mesh, const std::vector<std::array<double, 2>>& deformed, const std::vector<int>& order,
                          Resample method);
+// Le même déplacement, point par point, pour un masque vectoriel lié : dans le maillage, celui de son triangle ; dehors, celui
+// du point le plus proche du bord, prolongé selon la déformation autour de lui, pour que le tracé reste autour des pixels
+std::function<std::pair<double, double>(double, double)> puppetPointMap(const PuppetMesh& mesh, const std::vector<std::array<double, 2>>& deformed);
 
 } // namespace img
