@@ -29,6 +29,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -60,6 +61,7 @@ struct Gallery {
     std::array<Effect, Count> effects;
     std::vector<img::BlurPath> paths{img::BlurPath{}};
     size_t selectedPath = 0;
+    img::GalleryEffects extra; // bokeh et bruit
     img::BlurPath& path() { return paths[selectedPath]; }
 
     explicit Gallery(int first)
@@ -70,7 +72,7 @@ struct Gallery {
     }
 
     // Conserver dans Dernier filtre une copie des valeurs, indépendante de la boîte de dialogue.
-    FilterFn filter(img::Rect bounds) const
+    FilterFn filter(img::Rect bounds, double reduced = 1) const
     {
         std::vector<img::FieldPin> field;
         std::vector<img::IrisPin> iris;
@@ -85,28 +87,43 @@ struct Gallery {
                 spin.push_back({float(p.pos.x()), float(p.pos.y()), float(p.rx), float(p.ry), float(p.angle), float(p.amount)});
         const auto tilt = effects[Tilt].enabled ? std::optional{effects[Tilt].pins.front()} : std::nullopt;
         const auto lines = effects[Path].enabled ? paths : std::vector<img::BlurPath>{};
-        auto render = [=](img::Rect area, img::FloatImage& px, int w, int h, int x0, int y0) {
+        auto render = [=, fx = extra, scale = float(reduced)](img::Rect area, img::FloatImage& px, img::FloatImage& black, const img::DocumentColor& c, int w, int h, int x0, int y0) {
             area = area.translated(-x0, -y0);
-            if (!field.empty()) img::fieldBlur(px, w, h, field, area);
-            if (!iris.empty()) img::irisBlur(px, w, h, iris, area);
-            if (tilt) img::tiltShift(px, w, h, float(tilt->amount), float(tilt->pos.x()), float(tilt->pos.y()), float(tilt->angle),
-                                     float(tilt->focus), float(tilt->transition), area);
-            if (!lines.empty()) img::pathBlur(px, w, h, lines, area);
-            if (!spin.empty()) img::spinBlur(px, w, h, spin, area);
+            const auto focus = [&](img::FloatImage& p, img::GalleryTrace* trace) {
+                if (!field.empty()) img::fieldBlur(p, w, h, field, area, trace);
+                if (!iris.empty()) img::irisBlur(p, w, h, iris, area, trace);
+                if (tilt) img::tiltShift(p, w, h, float(tilt->amount), float(tilt->pos.x()), float(tilt->pos.y()), float(tilt->angle),
+                                         float(tilt->focus), float(tilt->transition), area, trace);
+            };
+            const auto motion = [&](img::FloatImage& p, img::GalleryTrace* trace) {
+                if (!lines.empty()) img::pathBlur(p, w, h, lines, area, trace);
+                if (!spin.empty()) img::spinBlur(p, w, h, spin, area, trace);
+            };
+            img::blurGallery(px, black, c, w, h, area, fx, focus, motion, scale);
         };
-        auto at = [render = std::move(render)](img::Rect r) { return std::bind_front(render, r); };
+        auto at = [render](img::Rect r) {
+            return [render, r](img::FloatImage& px, int w, int h, int x0, int y0) {
+                img::FloatImage none;
+                render(r, px, none, {}, w, h, x0, y0);
+            };
+        };
+        const auto place = [](const img::FilterArea& area, const img::Mask& sel) {
+            return !area.content.empty() ? area.content : sel.empty() ? area.canvas : sel.bounds();
+        };
         FilterFn fn(at(bounds), img::FilterReach::Layer, {img::FilterSamples::Channels, {}, {}});
-        fn.atBounds = [at = std::move(at)](const img::FilterArea& area, const img::Mask& sel) {
-            if (!area.content.empty()) return at(area.content);
-            return at(sel.empty() ? area.canvas : sel.bounds());
-        };
+        fn.atBounds = [at, place](const img::FilterArea& area, const img::Mask& sel) { return at(place(area, sel)); };
+        // Le bokeh et le bruit choisissent les pixels à leur clarté, que toutes les couches font ensemble
+        if (extra.any())
+            fn.exactAtBounds = [render, place](const img::FilterArea& area, const img::Mask& sel) {
+                return img::FilterExact{img::FilterSamples::Together, std::bind_front(render, place(area, sel)), {}};
+            };
         // Positions et cadres relatifs, intensités en pixels
-        return std::move(fn).withPartial(-1, [gallery = *this, bounds](double scale) {
+        return std::move(fn).withPartial(-1, [gallery = *this, bounds, reduced](double scale) {
             Gallery small = gallery;
             for (const Kind kind : {Field, Iris, Tilt})
                 for (Pin& p : small.effects[kind].pins) p.amount *= scale;
             for (img::BlurPath& p : small.paths) p.speed *= static_cast<float>(scale);
-            FilterFn made = small.filter(bounds);
+            FilterFn made = small.filter(bounds, reduced * scale);
             made.partial = nullptr;
             return made;
         });
@@ -159,8 +176,24 @@ bool readPath(const QJsonObject& v, img::BlurPath& path)
     return true;
 }
 
+QJsonArray extraValues(const img::GalleryEffects& e)
+{
+    return {e.light, e.color, e.rangeLow, e.rangeHigh, e.noise, e.size, e.roughness, e.tint, e.highlights};
+}
+
+bool readExtra(const QJsonArray& v, img::GalleryEffects& e)
+{
+    if (v.size() != 9) return false;
+    for (int i = 0; i < 9; ++i)
+        if (!within(v[i], 0, i == 2 || i == 3 ? 255 : 100)) return false;
+    const auto at = [&](int i) { return float(v[i].toDouble()); };
+    e = {at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8)};
+    return e.rangeLow <= e.rangeHigh;
+}
+
 // Version 1 : un seul tracé, au premier niveau. Version 2 : la liste « paths » et le tracé choisi ; elle ne sert qu'à
-// partir de deux tracés, pour qu'une version d'Imagine qui n'en lit qu'un refuse l'état au lieu d'en perdre
+// partir de deux tracés, pour qu'une version d'Imagine qui n'en lit qu'un refuse l'état au lieu d'en perdre. Version 3, de même :
+// la version 2 et les réglages « extra » du bokeh et du bruit, dès qu'ils ne sont plus ceux du départ
 QString encode(const Gallery& gallery, int kind)
 {
     QJsonArray effects;
@@ -169,11 +202,13 @@ QString encode(const Gallery& gallery, int kind)
         for (const auto& pin : e.pins) pins.append(pinValues(pin));
         effects.append(QJsonObject{{"enabled", e.enabled}, {"selected", int(e.selected)}, {"pins", pins}});
     }
-    QJsonObject state = gallery.paths.size() == 1 ? pathValues(gallery.paths.front()) : QJsonObject{};
-    state["version"] = gallery.paths.size() == 1 ? 1 : 2;
+    const int version = gallery.extra != img::GalleryEffects{} ? 3 : gallery.paths.size() == 1 ? 1 : 2;
+    QJsonObject state = version == 1 ? pathValues(gallery.paths.front()) : QJsonObject{};
+    state["version"] = version;
     state["current"] = kind;
     state["effects"] = effects;
-    if (gallery.paths.size() > 1) {
+    if (version == 3) state["extra"] = extraValues(gallery.extra);
+    if (version > 1) {
         QJsonArray paths;
         for (const auto& p : gallery.paths) paths.append(pathValues(p));
         state["paths"] = paths;
@@ -189,7 +224,7 @@ std::optional<Gallery> decode(const QString& text, int& kind)
     const int current = state["current"].toInt(-1);
     const int version = state["version"].toInt();
     const auto effects = state["effects"].toArray();
-    if (version < 1 || version > 2 || current < 0 || current >= Count || effects.size() != Count) return {};
+    if (version < 1 || version > 3 || current < 0 || current >= Count || effects.size() != Count) return {};
     Gallery gallery(current);
     for (int i = 0; i < Count; ++i) {
         const auto src = effects[i].toObject();
@@ -215,6 +250,7 @@ std::optional<Gallery> decode(const QString& text, int& kind)
         for (qsizetype j = 0; j < paths.size(); ++j)
             if (!readPath(paths[j].toObject(), gallery.paths[size_t(j)])) return {};
     }
+    if (version == 3 && !readExtra(state["extra"].toArray(), gallery.extra)) return {};
     kind = current;
     return gallery;
 }
@@ -286,6 +322,13 @@ private:
     Control amount_{}, taper_{};
     QGroupBox* tiltOptions_ = nullptr;
     QGroupBox* pathOptions_ = nullptr;
+    // Les curseurs du bokeh et du bruit, chacun sur son réglage
+    struct Extra {
+        QDoubleSpinBox* field;
+        float img::GalleryEffects::* value;
+    };
+    std::vector<Extra> extras_;
+    void addExtra(QGridLayout* grid, const QString& name, const QString& label, float img::GalleryEffects::* value, int maximum);
 
     Effect& effect() { return gallery_.effects[size_t(kind_)]; }
     Pin& pin() { return effect().current(); }
@@ -397,6 +440,38 @@ GalleryEditor::Control GalleryEditor::control(const QString& name)
     return {label, field, slider};
 }
 
+void GalleryEditor::addExtra(QGridLayout* grid, const QString& name, const QString& label, float img::GalleryEffects::* value, int maximum)
+{
+    auto* field = new QDoubleSpinBox;
+    field->setObjectName(name);
+    field->setDecimals(0);
+    field->setKeyboardTracking(false);
+    field->setRange(0, maximum);
+    if (maximum == 100) field->setSuffix(QStringLiteral(" %"));
+    auto* slider = new QSlider(Qt::Horizontal);
+    slider->setRange(0, maximum);
+    slider->setMinimumWidth(80);
+    slider->setAccessibleName(label);
+    field->setAccessibleName(label);
+    connect(slider, &QSlider::valueChanged, field, [field](int v) { field->setValue(v); });
+    connect(field, &QDoubleSpinBox::valueChanged, this, [this, slider, value](double v) {
+        const QSignalBlocker block(slider);
+        slider->setValue(int(std::lround(v)));
+        if (syncing_) return;
+        img::GalleryEffects& e = gallery_.extra;
+        e.*value = float(v);
+        // Une borne de la gamme pousse l'autre
+        if (value == &img::GalleryEffects::rangeLow) e.rangeHigh = std::max(e.rangeHigh, e.rangeLow);
+        if (value == &img::GalleryEffects::rangeHigh) e.rangeLow = std::min(e.rangeLow, e.rangeHigh);
+        sync(true);
+    });
+    const int row = grid->rowCount();
+    grid->addWidget(new QLabel(label), row, 0);
+    grid->addWidget(slider, row, 1);
+    grid->addWidget(field, row, 2);
+    extras_.push_back({field, value});
+}
+
 GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bounds, int first)
     : QObject(&dlg), dlg_(dlg), view_(view), bounds_(bounds), kind_(first), gallery_(first)
 {
@@ -456,14 +531,32 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
     hint_->setWordWrap(true);
     hint_->setMaximumWidth(310);
     dlg.addRow(hint_);
-    auto* effects = new QGroupBox(QObject::tr("Effets"));
-    auto* fx = new QGridLayout(effects);
-    int index = 0;
-    for (const QString& name : {QObject::tr("Lumière bokeh :"), QObject::tr("Couleur bokeh :")}) {
-        fx->addWidget(new QLabel(name), index, 0);
-        fx->addWidget(new QSlider(Qt::Horizontal), index++, 1);
-    }
-    effects->setEnabled(false);
+    auto* effects = new QTabWidget;
+    effects->setObjectName(QStringLiteral("galleryExtras"));
+    const auto tab = [&](const QString& name) {
+        auto* page = new QWidget;
+        effects->addTab(page, name);
+        auto* box = new QVBoxLayout(page);
+        auto* grid = new QGridLayout;
+        grid->setColumnStretch(1, 1);
+        box->addLayout(grid);
+        box->addStretch();
+        return grid;
+    };
+    using E = img::GalleryEffects;
+    QGridLayout* bokeh = tab(QObject::tr("Effets"));
+    effects->setTabToolTip(0, QObject::tr("Éclaircit les zones floues de Profondeur de champ, Diaphragme et Inclinaison-Décalage, dans la gamme de lumières."));
+    addExtra(bokeh, QStringLiteral("galleryBokehLight"), QObject::tr("Lumière bokeh :"), &E::light, 100);
+    addExtra(bokeh, QStringLiteral("galleryBokehColor"), QObject::tr("Couleur bokeh :"), &E::color, 100);
+    addExtra(bokeh, QStringLiteral("galleryRangeLow"), QObject::tr("Gamme de lumières :"), &E::rangeLow, 255);
+    addExtra(bokeh, QStringLiteral("galleryRangeHigh"), QObject::tr("à :"), &E::rangeHigh, 255);
+    QGridLayout* noise = tab(QObject::tr("Bruit"));
+    effects->setTabToolTip(1, QObject::tr("Rend du grain aux zones que le flou a lissées."));
+    addExtra(noise, QStringLiteral("galleryNoise"), QObject::tr("Quantité :"), &E::noise, 100);
+    addExtra(noise, QStringLiteral("galleryNoiseSize"), QObject::tr("Taille :"), &E::size, 100);
+    addExtra(noise, QStringLiteral("galleryNoiseRoughness"), QObject::tr("Rugosité :"), &E::roughness, 100);
+    addExtra(noise, QStringLiteral("galleryNoiseColor"), QObject::tr("Couleur :"), &E::tint, 100);
+    addExtra(noise, QStringLiteral("galleryNoiseHighlights"), QObject::tr("Tons clairs :"), &E::highlights, 100);
     dlg.addRow(effects);
     options_->setProperty("actionSkip", true);
     effects->setProperty("actionSkip", true);
@@ -586,6 +679,7 @@ void GalleryEditor::sync(bool changed)
     amount_.slider->setMaximum(maximum());
     amount_.field->setMaximum(maximum());
     amount_.field->setValue(kind_ == Path ? gallery_.path().speed : pin().amount);
+    for (const Extra& x : extras_) x.field->setValue(gallery_.extra.*x.value);
     taper_.show(kind_ == Path);
     taper_.field->setValue(gallery_.path().taper);
     pathOptions_->setVisible(kind_ == Path);

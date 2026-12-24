@@ -23999,6 +23999,151 @@ static void testBlurGallery()
     CHECK(grey(two, 22, 40) && sharp(two, 108, 40));
 }
 
+// Bokeh et bruit de la galerie : à zéro, les pixels des flous seuls ; sinon, seules les zones floues changent
+static void testBlurGalleryEffects()
+{
+    const int w = 160, h = 100;
+    const Rect all{0, 0, w, h};
+    // À gauche net, à droite flou (deux épingles) : un gris moyen, des points clairs orange et des points sombres
+    const auto scene = [&](float bright) {
+        FloatImage px(size_t(w) * h * 4, 1.f);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const bool dot = x % 20 < 4 && y % 20 < 4, dark = x % 20 >= 10 && x % 20 < 14 && y % 20 < 4;
+                float* p = &px[size_t(y * w + x) * 4];
+                p[0] = dot ? bright : dark ? 0.1f : 0.4f, p[1] = dot ? bright * 0.85f : dark ? 0.1f : 0.4f, p[2] = dot ? bright * 0.7f : dark ? 0.1f : 0.4f;
+            }
+        return px;
+    };
+    const GalleryBlur tilt = [&](FloatImage& p, GalleryTrace* t) { tiltShift(p, w, h, 8, 0, 0.5f, 90, 0.6f, 0.2f, all, t); };
+    const GalleryBlur none;
+    const DocumentColor rgb;
+    const auto run = [&](GalleryEffects fx, const GalleryBlur& focus, const GalleryBlur& motion, float bright = 1) {
+        FloatImage px = scene(bright), black;
+        blurGallery(px, black, rgb, w, h, all, fx, focus, motion);
+        return px;
+    };
+    const auto mean = [&](const FloatImage& px, int x0, int x1, size_t c) {
+        double sum = 0;
+        for (int y = 20; y < 80; ++y)
+            for (int x = x0; x < x1; ++x) sum += px[size_t(y * w + x) * 4 + c];
+        return sum / (60 * (x1 - x0));
+    };
+    const auto sameLeft = [&](const FloatImage& a, const FloatImage& b) { // la bande nette
+        for (int y = 0; y < h; ++y)
+            if (!std::equal(&a[size_t(y * w) * 4], &a[size_t(y * w + 55) * 4], &b[size_t(y * w) * 4])) return false;
+        return true;
+    };
+    FloatImage plain = scene(1);
+    tilt(plain, nullptr);
+    CHECK(run({}, tilt, none) == plain);
+    GalleryEffects quiet;
+    quiet.size = 80, quiet.highlights = 0, quiet.rangeLow = 0, quiet.tint = 100;
+    CHECK(run(quiet, tilt, none) == plain);
+
+    // Lumière bokeh : plus clair là où c'est flou, inchangé là où c'est net ; dehors de la gamme, rien
+    GalleryEffects light;
+    light.light = 50;
+    const FloatImage lit = run(light, tilt, none);
+    CHECK(sameLeft(lit, plain) && mean(lit, 120, 160, 0) > mean(plain, 120, 160, 0) + 0.02);
+    light.light = 100;
+    CHECK(mean(run(light, tilt, none), 120, 160, 0) > mean(lit, 120, 160, 0) + 0.02);
+    light.rangeLow = 40, light.rangeHigh = 60; // aucun de ces tons
+    CHECK(run(light, tilt, none) == plain);
+    light.rangeLow = 0, light.rangeHigh = 40; // les points sombres seuls
+    const FloatImage shadows = run(light, tilt, none);
+    CHECK(mean(shadows, 120, 160, 0) > mean(plain, 120, 160, 0) + 0.005 && mean(shadows, 120, 160, 0) < mean(lit, 120, 160, 0));
+    // Couleur bokeh : l'écart entre rouge et bleu grandit
+    GalleryEffects color;
+    color.color = 100;
+    const FloatImage vivid = run(color, tilt, none);
+    CHECK(sameLeft(vivid, plain));
+    CHECK(mean(vivid, 120, 160, 0) - mean(vivid, 120, 160, 2) > 1.5 * (mean(plain, 120, 160, 0) - mean(plain, 120, 160, 2)));
+    // Le bokeh ne suit pas Flou de tracé
+    const GalleryBlur path = [&](FloatImage& p, GalleryTrace* t) { pathBlur(p, w, h, {BlurPath{}}, all, t); };
+    CHECK(run(light, none, path) == run({}, none, path));
+
+    // Bruit : un grain dans les zones floues, quel que soit le flou, de moyenne nulle, le même à chaque calcul
+    const auto spread = [&](const FloatImage& a, const FloatImage& b, size_t c) {
+        double sum = 0;
+        for (int y = 20; y < 80; ++y)
+            for (int x = 120; x < 160; ++x) sum += std::pow(a[size_t(y * w + x) * 4 + c] - b[size_t(y * w + x) * 4 + c], 2);
+        return std::sqrt(sum / 2400);
+    };
+    GalleryEffects noise;
+    noise.noise = 50, noise.roughness = 0;
+    const FloatImage grain = run(noise, tilt, none);
+    CHECK(sameLeft(grain, plain) && run(noise, tilt, none) == grain);
+    CHECK(std::abs(spread(grain, plain, 0) - 0.1) < 0.02 && std::abs(mean(grain, 120, 160, 0) - mean(plain, 120, 160, 0)) < 0.02);
+    CHECK(run(noise, none, path) != run({}, none, path));
+    const GalleryBlur spin = [&](FloatImage& p, GalleryTrace* t) { spinBlur(p, w, h, {SpinPin{}}, all, t); };
+    CHECK(run(noise, none, spin) != run({}, none, spin));
+    // Couleur : à zéro, le même grain dans toutes les couches ; à 100, chacune le sien
+    const auto apart = [&](const FloatImage& px) {
+        double worst = 0;
+        for (int x = 120; x < 160; ++x) {
+            const size_t i = size_t(50 * w + x) * 4;
+            worst = std::max(worst, std::abs(double(px[i] - plain[i]) - (px[i + 2] - plain[i + 2])));
+        }
+        return worst;
+    };
+    CHECK(apart(grain) < 1e-5);
+    noise.tint = 100;
+    CHECK(apart(run(noise, tilt, none)) > 0.05);
+    noise.tint = 0;
+    // Taille : un grain plus gros change moins d'un pixel au suivant ; Rugosité : il devient inégal
+    const auto rowChange = [&](const FloatImage& px) {
+        double sum = 0;
+        for (int y = 20; y < 80; ++y)
+            for (int x = 120; x < 159; ++x) {
+                const size_t i = size_t(y * w + x) * 4;
+                sum += std::abs(double(px[i] - plain[i]) - (px[i + 4] - plain[i + 4]));
+            }
+        return sum;
+    };
+    noise.size = 0;
+    const double fine = rowChange(run(noise, tilt, none));
+    noise.size = 100;
+    CHECK(rowChange(run(noise, tilt, none)) < fine / 2);
+    noise.size = 0, noise.roughness = 100;
+    CHECK(run(noise, tilt, none) != grain);
+    // Tons clairs : à zéro, plus de grain dans les hautes lumières
+    noise = {};
+    noise.noise = 60;
+    const auto white = [&](float highlights) {
+        noise.highlights = highlights;
+        FloatImage px(size_t(w) * h * 4, 1.f), black;
+        blurGallery(px, black, rgb, w, h, all, noise, tilt, none);
+        double worst = 0;
+        for (const float v : px) worst = std::max(worst, std::abs(double(v) - 1));
+        return worst;
+    };
+    CHECK(white(100) > 0.1 && white(0) < 1e-6);
+
+    // CMJN : la lumière retire de l'encre, le noir compris, et la partie nette garde la sienne ; 32 bits : au-delà du blanc
+    DocumentColor cmyk;
+    cmyk.format = {ColorMode::Cmyk, SampleType::U16};
+    FloatImage ink(size_t(w) * h * 4, 0.15f), black(size_t(w) * h * 4, 0.1f);
+    for (size_t i = 3; i < ink.size(); i += 4) ink[i] = black[i] = 1;
+    GalleryEffects both;
+    both.light = 10, both.rangeLow = 100;
+    blurGallery(ink, black, cmyk, w, h, all, both, tilt, none);
+    CHECK(ink[size_t(50 * w + 150) * 4] < 0.1f && black[size_t(50 * w + 150) * 4] < 0.05f && ink[size_t(50 * w + 5) * 4] == 0.15f && black[size_t(50 * w + 5) * 4] == 0.1f);
+    DocumentColor deep;
+    deep.format = {ColorMode::Rgb, SampleType::F32};
+    FloatImage hdr(size_t(w) * h * 4, 1.f), no;
+    both.light = 100;
+    blurGallery(hdr, no, deep, w, h, all, both, tilt, none);
+    CHECK(hdr[size_t(50 * w + 150) * 4] > 4 && hdr[size_t(50 * w + 5) * 4] == 1);
+    // Le même grain dans un aperçu plus grand que la zone : il suit le repère
+    noise = {}, noise.noise = 50;
+    FloatImage wide(size_t(w + 30) * h * 4, 0.5f), narrow(size_t(w) * h * 4, 0.5f);
+    const GalleryBlur flat = [&](FloatImage&, GalleryTrace* t) { if (t) for (size_t i = 0; i < t->soft.size(); ++i) t->add(i, 0, 9); };
+    blurGallery(wide, no, rgb, w + 30, h, {30, 0, w, h}, noise, flat, none);
+    blurGallery(narrow, no, rgb, w, h, all, noise, flat, none);
+    CHECK(std::equal(&narrow[size_t(50 * w) * 4], &narrow[size_t(51 * w) * 4], &wide[size_t(50 * (w + 30) + 30) * 4]));
+}
+
 static void testLensBlur()
 {
     // Un point blanc sur du noir, carré (4 lames) de rayon 4 : une tache carrée ; avec une carte de profondeur
@@ -41489,6 +41634,7 @@ static void testFrequencySeparation()
     X(testShapeBlur) \
     X(testLightingEffects) \
     X(testBlurGallery) \
+    X(testBlurGalleryEffects) \
     X(testLensBlur) \
     X(testFilterReach) \
     X(testExactFilters) \

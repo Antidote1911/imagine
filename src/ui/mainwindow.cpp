@@ -11784,7 +11784,7 @@ void MainWindow::renderClouds(bool difference)
             img::clouds(px, w, h, seed, difference, fg.data(), bg.data(), frame.translated(-x0, -y0));
         };
     };
-    fn.exactAtBounds = [=](const img::FilterArea& area) {
+    fn.exactAtBounds = [=](const img::FilterArea& area, const img::Mask&) {
         return img::FilterExact{img::FilterSamples::Rgb,
                                 [=, frame = img::Rect(area)](img::FloatImage& px, img::FloatImage&, const img::DocumentColor& c, int w, int h, int x0, int y0) {
                                     img::clouds(px, w, h, seed, difference, img::documentRgb(&c, fg).data(), img::documentRgb(&c, bg).data(),

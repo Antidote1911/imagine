@@ -10,6 +10,7 @@
 #include "layer.h"
 #include "mask.h"
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -236,7 +237,18 @@ void lightingEffects(FloatImage& px, int w, int h, const LightingSpec& spec, Rec
 // Filtre › Galerie d'effets de flou (PhotoCraft, gallery.rs) : flou gaussien variable d'un pixel à l'autre,
 // mélange de niveaux de flou. Positions en fraction de la zone, distances en fraction du petit côté ; flou en
 // pixels (0 à 500).
-void tiltShift(FloatImage& px, int w, int h, float blur, float centerX, float centerY, float angle, float focus, float transition, Rect canvas = {});
+// Ce qu'un ou plusieurs flous de la galerie ont fait à chaque pixel : la part de l'image restée nette, et à quel point elle a
+// perdu son grain (0 net, 1 dès GalleryTrace::full pixels de flou)
+struct GalleryTrace {
+    std::vector<float> sharp, soft;
+    float full = 2;
+    void add(size_t pixel, float keep, float spread)
+    {
+        sharp[pixel] *= keep;
+        soft[pixel] = std::max(soft[pixel], std::min(spread / full, 1.f));
+    }
+};
+void tiltShift(FloatImage& px, int w, int h, float blur, float centerX, float centerY, float angle, float focus, float transition, Rect canvas = {}, GalleryTrace* trace = nullptr);
 struct IrisPin {
     float x = 0.5f, y = 0.5f;
     float radiusX = 0.35f, radiusY = 0.25f;
@@ -245,12 +257,12 @@ struct IrisPin {
     float feather = 0.5f; // cœur net, fraction de l'ellipse
     float blur = 15;
 };
-void irisBlur(FloatImage& px, int w, int h, const std::vector<IrisPin>& pins, Rect canvas = {});
+void irisBlur(FloatImage& px, int w, int h, const std::vector<IrisPin>& pins, Rect canvas = {}, GalleryTrace* trace = nullptr);
 struct FieldPin {
     float x = 0.5f, y = 0.5f;
     float blur = 15;
 };
-void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, Rect canvas = {});
+void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, Rect canvas = {}, GalleryTrace* trace = nullptr);
 // Flou de rotation : dans chaque ellipse, flou le long d'arcs autour de son centre (blurAngle degrés)
 struct SpinPin {
     float x = 0.5f, y = 0.5f;
@@ -258,7 +270,7 @@ struct SpinPin {
     float angle = 0;
     float blurAngle = 15; // 0 à 360
 };
-void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas = {});
+void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas = {}, GalleryTrace* trace = nullptr);
 // Flou de tracé : flou directionnel qui suit les tracés (tangentes pondérées par l'inverse de la distance), de
 // longueur Vitesse, diminuée vers la fin du tracé par Effilé (%)
 struct BlurPath {
@@ -266,7 +278,27 @@ struct BlurPath {
     float speed = 50;
     float taper = 0;
 };
-void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas = {});
+void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas = {}, GalleryTrace* trace = nullptr);
+
+// Les effets de la galerie que PhotoCraft n'a pas. Les réglages sont ceux de Photoshop, les formules d'Imagine : Adobe ne
+// publie pas les siennes. Le bokeh éclaircit, avant le flou, les tons de la gamme de lumières, là seulement où l'image devient
+// floue (Champ, Diaphragme, Inclinaison-Décalage) ; le bruit rend du grain à ce que n'importe quel flou de la galerie a lissé
+struct GalleryEffects {
+    float light = 0, color = 0;              // Lumière bokeh, Couleur bokeh : 0 à 100
+    float rangeLow = 191, rangeHigh = 255;   // Gamme de lumières : 0 à 255
+    float noise = 0;                         // Quantité : 0 à 100
+    float size = 25, roughness = 50;         // Taille et Rugosité du grain : 0 à 100
+    float tint = 0;                          // Couleur : 0 (gris) à 100
+    float highlights = 100;                  // Tons clairs : ce qu'ils reçoivent du bruit, 0 à 100
+    bool bokeh() const { return light > 0 || color > 0; }
+    bool any() const { return bokeh() || noise > 0; }
+    bool operator==(const GalleryEffects&) const = default;
+};
+using GalleryBlur = std::function<void(FloatImage& px, GalleryTrace* trace)>;
+// focus puis motion (l'un ou l'autre peut manquer), avec les effets, sur les couches du document (black : l'encre noire, vide
+// hors du CMJN). canvas : repère du grain ; scale : réduction de l'aperçu
+void blurGallery(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, Rect canvas, const GalleryEffects& fx, const GalleryBlur& focus,
+                 const GalleryBlur& motion, float scale = 1);
 
 // Filtre › Flou › Flou de l'objectif (PhotoCraft, blur2.rs) : noyau en forme de diaphragme (polygone arrondi
 // par la courbure), spéculaires éclaircies avant le flou, rayon selon l'écart à la distance focale dans la

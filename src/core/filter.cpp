@@ -3223,7 +3223,7 @@ namespace {
 float gallerySigma(float blur) { return std::clamp(blur, 0.0f, 500.0f) * 0.6f; }
 
 // Flou d'écart type sigma(x, y) ≤ smax : 7 niveaux (net, puis smax / 32 … smax) mélangés en « chapeau »
-void variableBlur(FloatImage& px, int w, int h, float smax, const std::function<float(float, float)>& sigma)
+void variableBlur(FloatImage& px, int w, int h, float smax, const std::function<float(float, float)>& sigma, GalleryTrace* trace)
 {
     if (w <= 0 || h <= 0 || smax < 0.3f) return;
     constexpr int kLevels = 6;
@@ -3241,6 +3241,7 @@ void variableBlur(FloatImage& px, int w, int h, float smax, const std::function<
         if (k + 1 == lv.size() && s >= c) return 1.0f;
         return 0.0f;
     };
+    if (trace) eachPixel(n, [&](size_t i) { trace->add(i, weight(0, sig[i]), sig[i]); });
     FloatImage p = px;
     premultiply(p);
     FloatImage acc(px.size(), 0.0f);
@@ -3264,7 +3265,7 @@ void variableBlur(FloatImage& px, int w, int h, float smax, const std::function<
 
 } // namespace
 
-void tiltShift(FloatImage& px, int w, int h, float blur, float centerX, float centerY, float angle, float focus, float transition, Rect canvas)
+void tiltShift(FloatImage& px, int w, int h, float blur, float centerX, float centerY, float angle, float focus, float transition, Rect canvas, GalleryTrace* trace)
 {
     if (canvas.empty()) canvas = {0, 0, w, h};
     const float ss = std::max(static_cast<float>(std::min(canvas.w, canvas.h)), 1.0f);
@@ -3273,10 +3274,10 @@ void tiltShift(FloatImage& px, int w, int h, float blur, float centerX, float ce
     const float a = angle * 3.14159265f / 180, nx = std::sin(a), ny = std::cos(a);
     const float smax = std::max(gallerySigma(blur), 0.0f);
     const float f0 = std::max(focus, 0.0f), f1 = f0 + std::max(transition, 1e-3f);
-    variableBlur(px, w, h, smax, [=](float x, float y) { return smax * smoothstep(f0, f1, std::abs((x - cx) * nx + (y - cy) * ny) / ss); });
+    variableBlur(px, w, h, smax, [=](float x, float y) { return smax * smoothstep(f0, f1, std::abs((x - cx) * nx + (y - cy) * ny) / ss); }, trace);
 }
 
-void irisBlur(FloatImage& px, int w, int h, const std::vector<IrisPin>& pins, Rect canvas)
+void irisBlur(FloatImage& px, int w, int h, const std::vector<IrisPin>& pins, Rect canvas, GalleryTrace* trace)
 {
     if (pins.empty()) return;
     float smax = 0;
@@ -3306,10 +3307,10 @@ void irisBlur(FloatImage& px, int w, int h, const std::vector<IrisPin>& pins, Re
             best = std::min(best, p.blur * smoothstep(p.feather, 1, e));
         }
         return best;
-    });
+    }, trace);
 }
 
-void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, Rect canvas)
+void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, Rect canvas, GalleryTrace* trace)
 {
     if (pins.empty()) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
@@ -3328,7 +3329,7 @@ void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, 
             s += wt * sg;
         }
         return s / ws;
-    });
+    }, trace);
 }
 
 } // namespace img
@@ -3365,7 +3366,7 @@ void unpremulPx(float acc[4])
 
 } // namespace
 
-void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas)
+void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas, GalleryTrace* trace)
 {
     if (w <= 0 || h <= 0 || pins.empty()) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
@@ -3398,13 +3399,14 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
                 const float k = 1 - smoothstep(0.85f, 1, e);
                 float* o = &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
                 for (int c = 0; c < 4; ++c) o[c] += (acc[c] - o[c]) * k;
+                if (trace) trace->add(yy * static_cast<size_t>(w) + static_cast<size_t>(x), 1 - k, k * theta * rpx / 4);
                 break;
             }
         }
     });
 }
 
-void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas)
+void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas, GalleryTrace* trace)
 {
     if (w <= 0 || h <= 0) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
@@ -3461,6 +3463,133 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
             for (float& c : acc) c /= static_cast<float>(steps);
             unpremulPx(acc);
             std::copy(acc, acc + 4, &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4]);
+            if (trace) trace->add(yy * static_cast<size_t>(w) + static_cast<size_t>(x), 0, len / 4);
+        }
+    });
+}
+
+namespace {
+
+// Bruit continu de variance 1 : des valeurs gaussiennes aux nœuds d'une grille de pas cell, mêlées entre elles
+float grainAt(float x, float y, float cell, uint32_t channel)
+{
+    const float gx = x / cell, gy = y / cell, fx = std::floor(gx), fy = std::floor(gy);
+    const float tx = smoothstep(0, 1, gx - fx), ty = smoothstep(0, 1, gy - fy);
+    const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+    float sum = 0, squares = 0;
+    for (int dy = 0; dy < 2; ++dy)
+        for (int dx = 0; dx < 2; ++dx) {
+            const float k = (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty);
+            if (k <= 0) continue;
+            const float u = std::max(hash01(ix + dx, iy + dy, channel * 2 + 501, 0), 1e-7f), v = hash01(ix + dx, iy + dy, channel * 2 + 502, 0);
+            sum += k * std::sqrt(-2 * std::log(u)) * std::cos(2 * std::numbers::pi_v<float> * v);
+            squares += k * k;
+        }
+    return sum / std::sqrt(squares);
+}
+
+// Le bokeh : la gamme de lumières éclaircie (jusqu'à 5 fois, comme les tons clairs de Flou de l'objectif) et plus saturée
+// (jusqu'à 3 fois), là où within n'est pas nul
+void brighten(FloatImage& px, FloatImage& black, const DocumentColor& c, const std::vector<float>& within, const GalleryEffects& fx)
+{
+    const bool ink = !black.empty(), lab = c.format.mode == ColorMode::Lab;
+    eachPixel(px.size() / 4, [&](size_t i) {
+        const float k = within[i];
+        if (k <= 0) return;
+        float* p = &px[i * 4];
+        const float gain = 1 + k * std::clamp(fx.light, 0.f, 100.f) / 100 * 4, vivid = 1 + k * std::clamp(fx.color, 0.f, 100.f) / 100 * 2;
+        if (lab) {
+            p[0] *= gain;
+            for (int n = 1; n < 3; ++n) p[n] = 128 / 255.f + (p[n] - 128 / 255.f) * vivid;
+            return;
+        }
+        const float grey = ink ? (p[0] + p[1] + p[2]) / 3 : lumaOf(p);
+        for (int n = 0; n < 3; ++n) {
+            const float v = grey + (p[n] - grey) * vivid;
+            p[n] = ink ? 1 - (1 - v) * gain : std::max(v, 0.f) * gain;
+        }
+        if (ink) black[i * 4] = 1 - (1 - black[i * 4]) * gain;
+    });
+}
+
+} // namespace
+
+void blurGallery(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, Rect canvas, const GalleryEffects& fx, const GalleryBlur& focus,
+                 const GalleryBlur& motion, float scale)
+{
+    if (w <= 0 || h <= 0) return;
+    const auto both = [&](const GalleryBlur& blur, GalleryTrace* trace) {
+        if (!blur) return;
+        blur(px, trace);
+        if (!black.empty()) blur(black, nullptr);
+    };
+    if (!fx.any()) return both(focus, nullptr), both(motion, nullptr);
+    const size_t n = px.size() / 4;
+    scale = std::clamp(scale, 1e-3f, 1.f);
+    const bool linear = linearLight(c.format);
+    const auto tones = [&] { // la clarté affichée
+        std::vector<float> l = filterLuma(px, black, c);
+        if (linear) eachPixel(n, [&](size_t i) { l[i] = linearToSrgb(std::max(l[i], 0.f)); });
+        return l;
+    };
+    GalleryTrace trace{std::vector<float>(n, 1.f), std::vector<float>(n, 0.f), 2 * scale};
+    if (focus && fx.bokeh()) {
+        std::vector<float> within = tones();
+        const float low = fx.rangeLow / 255, high = fx.rangeHigh / 255, edge = 8 / 255.f;
+        eachPixel(n, [&](size_t i) {
+            const float l = within[i];
+            within[i] = px[i * 4 + 3] <= 0 ? 0 : (low <= 0 ? 1 : smoothstep(low - edge, low, l)) * (high >= 1 ? 1 : 1 - smoothstep(high, high + edge, l));
+        });
+        const FloatImage was = px, wasBlack = black;
+        brighten(px, black, c, within, fx);
+        FloatImage lit = px, litBlack = black;
+        both(focus, &trace);
+        // Les flous mêlent chacun une part de l'image nette : elle reprend ses tons d'avant
+        const auto settle = [&](FloatImage& out, const FloatImage& before, const FloatImage& bright) {
+            eachPixel(n, [&](size_t i) {
+                const float s = trace.sharp[i];
+                float* o = &out[i * 4];
+                if (s >= 1) std::copy_n(&before[i * 4], 4, o);
+                else if (s > 0 && within[i] > 0 && o[3] > 1e-6f)
+                    for (size_t k = 0; k < 3; ++k) o[k] -= s * (bright[i * 4 + k] - before[i * 4 + k]) * before[i * 4 + 3] / o[3];
+            });
+        };
+        settle(px, was, lit);
+        if (!black.empty()) settle(black, wasBlack, litBlack);
+    } else {
+        both(focus, &trace);
+    }
+    both(motion, &trace);
+    if (fx.noise <= 0) return;
+    const std::vector<float> luma = tones();
+    const auto part = [](float v) { return std::clamp(v, 0.f, 100.f) / 100; };
+    const float rough = part(fx.roughness), tint = part(fx.tint), cell = 1 + part(fx.size) * 5, patches = cell * 6;
+    // Un grain plus petit qu'un pixel de l'aperçu réduit s'y perd en partie
+    const float strength = part(fx.noise) * 0.2f * std::min(1.f, cell * scale), norm = 1 / std::sqrt((1 - tint) * (1 - tint) + tint * tint);
+    const bool ink = !black.empty(), lab = c.format.mode == ColorMode::Lab, grey = !ink && !lab && c.format.colors() == 1;
+    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+        for (int x = 0; x < w; ++x) {
+            const size_t i = yy * static_cast<size_t>(w) + static_cast<size_t>(x);
+            float* p = &px[i * 4];
+            if (trace.soft[i] <= 0 || p[3] <= 0) continue;
+            const float gx = std::floor((static_cast<float>(x - canvas.x) + 0.5f) / scale), gy = std::floor((static_cast<float>(static_cast<int>(yy) - canvas.y) + 0.5f) / scale);
+            // Rugosité : l'intensité du grain varie d'une plage à l'autre
+            const float uneven = rough > 0 ? std::exp(rough * grainAt(gx, gy, patches, 9) - rough * rough) : 1;
+            const float a = strength * trace.soft[i] * uneven * (1 - (1 - part(fx.highlights)) * smoothstep(0.5f, 1, luma[i]));
+            const float mono = grainAt(gx, gy, cell, 0);
+            const auto grain = [&](uint32_t channel) { return grey || tint <= 0 ? mono : ((1 - tint) * mono + tint * grainAt(gx, gy, cell, channel + 1)) * norm; };
+            if (lab) {
+                p[0] += a * mono;
+                if (tint > 0)
+                    for (uint32_t k = 1; k < 3; ++k) p[k] += a * 0.5f * tint * grainAt(gx, gy, cell, k + 1);
+                continue;
+            }
+            for (uint32_t k = 0; k < 3; ++k) {
+                const float d = a * grain(k);
+                if (linear) p[k] = srgbToLinear(std::max(linearToSrgb(std::max(p[k], 0.f)) + d, 0.f));
+                else p[k] += ink ? -d : d;
+            }
+            if (ink) black[i * 4] -= a * grain(3);
         }
     });
 }

@@ -25800,6 +25800,22 @@ Do you want to continue?</translation>
         <source>Ce profil d&apos;imprimante est en CMJN ; l&apos;imprimante reçoit ici du RVB. Choisissez le profil RVB de l&apos;imprimante, ou imprimez dans un fichier PDF.</source>
         <translation>This printer profile is CMYK; the printer takes RGB here. Choose the printer&apos;s own RGB profile, or print to a PDF file.</translation>
     </message>
+    <message>
+        <source>Éclaircit les zones floues de Profondeur de champ, Diaphragme et Inclinaison-Décalage, dans la gamme de lumières.</source>
+        <translation>Brightens the blurred areas of Field Blur, Iris Blur and Tilt-Shift, within the light range.</translation>
+    </message>
+    <message>
+        <source>Gamme de lumières :</source>
+        <translation>Light Range:</translation>
+    </message>
+    <message>
+        <source>Rend du grain aux zones que le flou a lissées.</source>
+        <translation>Restores grain to the areas the blur has smoothed.</translation>
+    </message>
+    <message>
+        <source>Rugosité :</source>
+        <translation>Roughness:</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

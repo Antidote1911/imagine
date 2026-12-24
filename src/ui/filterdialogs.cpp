@@ -357,7 +357,7 @@ Session::Filter makeFilter(bool keepAlpha, FilterFn fn)
     return [keepAlpha, fn = std::move(fn)](img::Plane& plane, const img::FilterArea& doc, const img::Mask& sel) {
         if (fn.atBounds) {
             const auto render = fn.atBounds(doc, sel);
-            return img::applyFilter(plane, doc, sel, keepAlpha, render, false, fn.reach, fn.exactAtBounds ? fn.exactAtBounds(doc) : fn.exact);
+            return img::applyFilter(plane, doc, sel, keepAlpha, render, false, fn.reach, fn.exactAtBounds ? fn.exactAtBounds(doc, sel) : fn.exact);
         }
         return img::applyFilter(plane, doc, sel, keepAlpha, fn.fn, false, fn.reach, fn.exact);
     };

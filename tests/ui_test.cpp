@@ -59854,6 +59854,108 @@ private slots:
         QCOMPARE(reopened->render(), moved);
     }
 
+    // Bokeh et bruit : leurs curseurs changent l'image là où elle est floue, se gardent avec le filtre dynamique, se
+    // réinitialisent ; un état d'avant ces réglages se relit, et sans eux l'état ne change pas de version
+    void blurGalleryEffects()
+    {
+        QSettings().remove(QStringLiteral("filter/blurGallery"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/blurGallery")); });
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (const auto sample : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            auto* canvas = w.newDocument(200, 140, true);
+            auto* s = canvas->session();
+            if (sample != img::SampleType::U8) w.command(sample == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            QVERIFY(s->doc().color.format.sample == sample);
+            s->editLayers([](img::Document& d) {
+                const int layer = d.addLayer("Points");
+                d.layer(layer).pixels.fillRect({0, 0, 200, 140}, {60, 60, 60, 255});
+                for (int x = 10; x < 200; x += 20)
+                    for (int y = 10; y < 140; y += 20) d.layer(layer).pixels.fillRect({x, y, 5, 5}, {255, 220, 180, 255});
+                return true;
+            }, QStringLiteral("Points"));
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+            const int layer = s->doc().active();
+            const auto values = [&] { return s->doc().layer(layer).smart->filters.at(0).values; };
+            const auto open = [&](const std::function<void(QDialog*)>& edit, const std::function<void()>& run) {
+                bool seen = false;
+                QTimer::singleShot(40, &w, [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                    edit(dlg);
+                    seen = true;
+                    dlg->accept();
+                });
+                run();
+                return seen;
+            };
+            const auto field = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+            const auto state = [](QDialog* d) { return d->findChild<QLineEdit*>(QStringLiteral("blurGalleryState"))->text(); };
+            QString old;
+            QVERIFY(open([&](QDialog* d) {
+                field(d, "galleryAmount")->setValue(6);
+                old = state(d);
+                QVERIFY(old.contains(QStringLiteral("\"version\":1")));
+                for (const char* name : {"galleryBokehLight", "galleryBokehColor", "galleryNoise"}) QCOMPARE(field(d, name)->value(), 0.);
+            }, [&] { w.command(QStringLiteral("filter.blurGallery.fieldBlur"))->trigger(); }));
+            const QImage plain = s->render();
+            QVERIFY(open([&](QDialog* d) {
+                field(d, "galleryBokehLight")->setValue(70);
+                QVERIFY(state(d).contains(QStringLiteral("\"version\":3")));
+                // Les bornes de la gamme se poussent
+                field(d, "galleryRangeHigh")->setValue(100);
+                QCOMPARE(field(d, "galleryRangeLow")->value(), 100.);
+                field(d, "galleryRangeLow")->setValue(150);
+                QCOMPARE(field(d, "galleryRangeHigh")->value(), 150.);
+                field(d, "galleryRangeHigh")->setValue(255);
+                field(d, "galleryNoise")->setValue(30);
+                field(d, "galleryNoiseSize")->setValue(40);
+                const QString now = state(d);
+                // Un état abîmé est refusé ; un état d'avant ces réglages les remet au départ
+                QString bad = now;
+                bad.replace(QStringLiteral("\"extra\":[70,"), QStringLiteral("\"extra\":[170,"));
+                QVERIFY(bad != now && !recordedBlurGallery({"l:" + bad.toStdString()}));
+                d->findChild<QLineEdit*>(QStringLiteral("blurGalleryState"))->setText(old);
+                QCOMPARE(field(d, "galleryNoise")->value(), 0.);
+                d->findChild<QLineEdit*>(QStringLiteral("blurGalleryState"))->setText(now);
+                QCOMPARE(field(d, "galleryNoiseSize")->value(), 40.);
+                if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty() && sample == img::SampleType::U8) {
+                    d->grab().save(dir + QStringLiteral("/galerie-effets.png"));
+                    d->findChild<QTabWidget*>(QStringLiteral("galleryExtras"))->setCurrentIndex(1);
+                    d->grab().save(dir + QStringLiteral("/galerie-bruit.png"));
+                }
+            }, [&] { w.editSmartFilter(layer, 0); }));
+            const QImage fx = s->render();
+            QVERIFY(fx != plain);
+            const auto light = [](const QImage& i) {
+                double sum = 0;
+                for (int y = 0; y < i.height(); ++y)
+                    for (int x = 0; x < i.width(); ++x) sum += qGray(i.pixel(x, y));
+                return sum / (i.width() * i.height());
+            };
+            QVERIFY2(light(fx) > light(plain) + 2, qPrintable(QStringLiteral("%1 %2").arg(light(fx)).arg(light(plain))));
+            // Relu : le même calcul
+            const auto kept = values();
+            w.command(QStringLiteral("layer.smartFilter.disableSmartFilters"))->trigger();
+            w.command(QStringLiteral("layer.smartFilter.disableSmartFilters"))->trigger();
+            QCOMPARE(s->render(), fx);
+            // Remis à zéro : les pixels d'avant, et l'état d'avant
+            QVERIFY(open([&](QDialog* d) {
+                QCOMPARE(field(d, "galleryBokehLight")->value(), 70.);
+                QCOMPARE(field(d, "galleryNoiseSize")->value(), 40.);
+                QCOMPARE(field(d, "galleryRangeLow")->value(), 150.);
+                field(d, "galleryBokehLight")->setValue(0);
+                field(d, "galleryNoise")->setValue(0);
+            }, [&] { w.editSmartFilter(layer, 0); }));
+            QCOMPARE(s->render(), plain);
+            QVERIFY(values() != kept);
+            s->markSaved({});
+        }
+    }
+
     void blurGalleryPins()
     {
         QSettings().remove(QStringLiteral("filter/blurGallery"));
