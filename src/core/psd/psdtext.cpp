@@ -1451,3 +1451,5 @@ void finishText(Export& out)
 }
 
 } // namespace img::psd
+
+std::pair<std::string, std::string> img::fontOfPostScript(const std::string& name) { return psd::fontFromPostScript(name); }

@@ -94,6 +94,15 @@ void placeGradient(FillContent& f, Rect frame, std::optional<GradientPoint> from
     f.offsetY = static_cast<float>(oy);
 }
 
+void placeGradientExactly(FillContent& f, Rect frame, GradientPoint from, GradientPoint to)
+{
+    const Placement p = fromHandles(f.style, from, to, frame, f.angle);
+    f.angle = static_cast<float>(p.angle);
+    f.scale = static_cast<float>(p.scale);
+    f.offsetX = static_cast<float>(p.ox);
+    f.offsetY = static_cast<float>(p.oy);
+}
+
 FillContent liveGradientFill(const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background, GradientType style,
                              bool reverse, bool dither, Rect canvas, GradientPoint from, GradientPoint to)
 {

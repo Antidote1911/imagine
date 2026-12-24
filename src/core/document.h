@@ -170,6 +170,9 @@ public:
     Variables variables;      // Image › Variables : variables et ensembles de données (dans l'historique et le fichier)
     std::optional<Timeline> timeline; // Fenêtre › Montage (dans l'historique et le fichier)
     int activeCountGroup = 0;
+    // Lu dans un format qu'Imagine n'écrit pas (Affinity) : Enregistrer demande un autre fichier ; previewOnly : seul son
+    // aperçu incorporé a pu être lu. Le temps de l'ouverture seulement, hors du fichier et de l'historique
+    bool sourceReadOnly = false, previewOnly = false;
     std::shared_ptr<const psd::DocumentData> psd; // document lu dans un PSD : ce qu'imagine n'en comprend pas, réécrit tel quel
     Document(int width, int height) : w_(width), h_(height) {}
 

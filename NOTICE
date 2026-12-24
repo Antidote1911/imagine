@@ -187,6 +187,11 @@ PhotoCraft (crates/compose, engine-core, io) et de craft-libs (https://github.co
 Radiance HDR), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team, the PhotoCraft contributors and the craft-libs
 contributors. Les fichiers d'essai de tests/fixtures/psd ont été écrits par PhotoCraft.
 
+Documents Affinity (src/core/affinity.cpp, affinityfile.cpp, affinitymodel.cpp, affinityshapes.cpp, src/ui/affinityfile.cpp) :
+portés de PhotoCraft (crates/io/src/affinity.rs) et de craft-libs (crates/affinity), MIT ou Apache 2.0, Copyright (c) 2026
+ArtCraft Team, the PhotoCraft contributors and the craft-libs contributors. craft-libs a appris le format d'afread
+(https://github.com/VMDevCpp/afread, MIT). Des formes sont ajustées sur les exports d'Affinity de satoshoe-dev/affinity-samples (CC0).
+
 LibRaw
 Copyright 2008-2025 LibRaw LLC et les contributeurs de LibRaw.
 Bibliothèque liée dynamiquement pour la lecture des fichiers RAW, sous licence GNU LGPL 2.1

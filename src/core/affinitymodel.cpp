@@ -1,0 +1,1416 @@
+#include "affinitymodel.h"
+
+#include "color.h"
+#include "parallel.h"
+#include "translate.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <set>
+
+namespace img::affinity {
+
+namespace {
+
+constexpr int kMaxTreeDepth = 128;     // calques imbriqués
+constexpr int kMaxEmbedDepth = 4;      // documents incorporés l'un dans l'autre
+constexpr size_t kMaxNameChars = 1024;
+constexpr size_t kMaxStoryChars = size_t(1) << 20;
+constexpr size_t kMaxFontName = 256;
+constexpr size_t kMaxStops = 1024, kMaxDashes = 64;
+constexpr size_t kRunCost = 16;        // travail compté pour chaque plage de texte gardée
+constexpr size_t kLayerPixels = size_t(64) << 20;
+constexpr uint32_t kTile = 256;
+constexpr size_t kTileBytes = size_t(kTile) * kTile;
+
+Box boxOf(const std::array<double, 4>& v) { return {v[0], v[1], v[2], v[3]}; }
+bool isContainerLayer(Tag t) { return t == tag("Scop") || t == tag("Grup"); }
+
+// Le nom d'une sorte de calque dans les avertissements
+const char* describe(Tag t)
+{
+    switch (t) {
+    case tag("PCrv"): return "courbe";
+    case tag("ShpN"):
+    case tag("SNEN"):
+    case tag("SNRR"):
+    case tag("ShRN"): return "forme";
+    case tag("Comp"): return "forme composée";
+    case tag("Rstr"): return "pixels";
+    case tag("ImgN"): return "image";
+    case tag("EmbN"): return "document incorporé";
+    case tag("MPIN"): return "page maîtresse";
+    case tag("FRst"): return "remplissage";
+    case tag("MRst"): return "masque";
+    case tag("Slic"):
+    case tag("SlcP"): return "tranche";
+    case tag("3DLA"): return "3D";
+    case tag("CPTx"): return "texte sur un tracé";
+    default: return (t & 0xFFFF) == (tag("..RA") & 0xFFFF) ? "réglage" : "sorte inconnue";
+    }
+}
+
+struct Bounds {
+    std::optional<Box> box;
+    void add(Point p)
+    {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return;
+        const Box one{p.x, p.y, p.x, p.y};
+        if (box) box->add(one);
+        else box = one;
+    }
+    void add(const Box& b, const Matrix& m)
+    {
+        for (const Point& p : b.corners()) add(m.apply(p));
+    }
+};
+
+// Ce que dessine un calque lui-même, sans ses enfants
+void addOwn(const Node& n, Bounds& out)
+{
+    switch (n.kind) {
+    case Node::Kind::Shape:
+    case Node::Kind::Artboard:
+        for (const Contour& c : n.outline.contours) {
+            out.add(c.start);
+            for (const auto& s : c.segments)
+                for (const Point& p : s) out.add(p);
+        }
+        break;
+    case Node::Kind::Image: out.add({0, 0, double(n.picture.width), double(n.picture.height)}, n.picture.transform); break;
+    case Node::Kind::Text:
+        if (n.text.frame) out.add(*n.text.frame, n.text.transform);
+        else out.add(n.text.transform.apply(n.text.anchor));
+        break;
+    default: break;
+    }
+}
+
+void addVisible(const std::vector<Node>& nodes, Bounds& out)
+{
+    for (const Node& n : nodes)
+        if (n.visible) {
+            addOwn(n, out);
+            addVisible(n.children, out);
+        }
+}
+
+// Le cadre sur lequel lire le masque de pixels d'un calque, contours compris ; faux : tout le masque, il contient un texte
+// artistique dont seule la mise en page dirait la place
+bool addMasked(const Node& n, Bounds& out)
+{
+    if (n.kind == Node::Kind::Text && !n.text.frame) return false;
+    Bounds own;
+    addOwn(n, own);
+    if (own.box && n.stroke)
+        if (const double reach = n.stroke->width * std::clamp(n.stroke->miterLimit, 1.0, 10.0); std::isfinite(reach))
+            own.box = Box{own.box->x0 - reach, own.box->y0 - reach, own.box->x1 + reach, own.box->y1 + reach};
+    if (own.box) out.add(*own.box, {});
+    return std::all_of(n.children.begin(), n.children.end(), [&](const Node& c) { return !c.visible || addMasked(c, out); });
+}
+
+std::optional<Blend> blendOf(Value::Enum e)
+{
+    using B = Blend;
+    // Les couples (numéro, version) relevés dans un document dont chaque calque porte le nom de son mode
+    if (e.version == 1) {
+        if (e.id == 2) return B::DarkerColor;
+        if (e.id == 6) return B::LighterColor;
+        if (e.id == 15) return B::LinearLight;
+    }
+    if (e.id == 0) return B::Normal;
+    static constexpr std::array<B, 26> kModes{B::Normal,     B::Darken,    B::Multiply,   B::ColorBurn, B::Lighten,    B::Screen,     B::ColorDodge, B::Add,     B::Overlay,
+                                              B::SoftLight,  B::HardLight, B::VividLight, B::PinLight,  B::HardMix,    B::Difference, B::Exclusion,  B::Subtract, B::Hue,
+                                              B::Saturation, B::Luminosity, B::Color,     B::Average,   B::Negation,   B::Reflect,    B::Glow,       B::Erase};
+    return e.version == 0 && e.id < kModes.size() ? std::optional(kModes[e.id]) : std::nullopt;
+}
+
+std::array<double, 3> hslToRgb(double h, double s, double l)
+{
+    const double c = (1 - std::abs(2 * l - 1)) * s;
+    double hp = std::fmod(h, 1.0);
+    hp = (hp < 0 ? hp + 1 : hp) * 6;
+    const double x = c * (1 - std::abs(std::fmod(hp, 2.0) - 1)), m = l - c / 2;
+    const std::array<std::array<double, 3>, 6> k{{{c, x, 0}, {x, c, 0}, {0, c, x}, {0, x, c}, {x, 0, c}, {c, 0, x}}};
+    const auto& v = k[static_cast<size_t>(std::clamp(hp, 0.0, 5.0))];
+    return {v[0] + m, v[1] + m, v[2] + m};
+}
+
+// Les n premières composantes d'un vecteur, ou d'une fiche de nombres en 32 bits
+std::vector<double> components(const Value* v, size_t n)
+{
+    if (!v) return {};
+    if (const auto* f = v->as<Value::Floats>()) return {f->begin(), f->begin() + static_cast<std::ptrdiff_t>(std::min(n, f->size()))};
+    std::vector<double> out;
+    if (const auto* b = v->as<Value::Raw>(); b && b->size() % 4 == 0) {
+        Cursor c{{b->data(), b->size()}};
+        while (out.size() < n && c.left()) out.push_back(static_cast<double>(c.f32()));
+    }
+    return out;
+}
+
+class ModelReader : public Reader {
+public:
+    ModelReader(const Stream& stream, Archive& archive, Budget& left, const SourceDecoder& decode, const Matrix& base, int depth)
+        : Reader(stream, left), archive_(archive), decode_(decode), base_(base), depth_(depth)
+    {
+    }
+
+    Document document()
+    {
+        const ObjId root = s.root;
+        Document out;
+        if (const auto units = s.object(root, tag("UVCn")))
+            if (const auto dpi = s.number(*units, tag("UPPI")); dpi && *dpi > 0 && *dpi < 100'000) out.dpi = *dpi;
+        dpi_ = out.dpi;
+        const auto format = s.choice(root, tag("DDRF"));
+        linear_ = format && format->id == 9;
+        const auto doc = s.object(root, tag("DocR"));
+        if (!doc) malformed("le document n'a pas de racine");
+        for (const ObjId m : s.list(*doc, tag("MpCh")))
+            if (s.is(m, tag("Sprd"))) masters_.insert(m);
+        for (const ObjId sp : s.list(*doc, tag("Chld"))) {
+            if (s.is(sp, tag("Sprd"))) out.spreads.push_back(spread(*doc, sp));
+            else warn("une page d'une sorte inconnue");
+        }
+        if (out.spreads.empty()) malformed("le document n'a pas de pages");
+        for (const auto& [text, n] : warnings) out.warnings.push_back(n > 1 ? text + " (" + std::to_string(n) + " fois)" : text);
+        return out;
+    }
+
+private:
+    struct MaskRef {
+        ObjId id;
+        Matrix at;
+    };
+    struct Children {
+        std::vector<Node> nodes;
+        std::optional<MaskRef> mask; // le calque de masque qui masque leur parent
+    };
+
+    Archive& archive_;
+    const SourceDecoder& decode_;
+    Matrix base_; // où vont les pages : l'identité, ou la place d'un document incorporé
+    int depth_;
+    double dpi_ = 72;
+    bool linear_ = false; // document en 32 bits : ses couleurs RVB sont en lumière linéaire
+    std::set<ObjId> masters_, active_;
+    std::optional<std::vector<Node>> embedded_; // le contenu d'un document incorporé, en attente de son calque
+
+    void spend(size_t n)
+    {
+        if (!budget.spend(n)) limited("trop de géométrie ou de pages partagées");
+    }
+    // Un exemplaire de symbole ou de page maîtresse ne garde que ce qui lui est propre : le reste est chez son modèle
+    ObjId source(ObjId id, Tag field, Tag master) const
+    {
+        ObjId at = id;
+        for (int i = 0; i < 16 && !s.field(at, field); ++i) {
+            const auto next = s.object(at, master);
+            if (!next) return id;
+            at = *next;
+        }
+        return at;
+    }
+    bool visible(ObjId id) const { return s.boolean(source(id, tag("Visi"), tag("VisM")), tag("Visi")).value_or(true); }
+    Matrix placed(ObjId id) const
+    {
+        const auto x = s.numbers<6>(id, tag("Xfrm"));
+        return x ? matrixOf(*x) : Matrix{};
+    }
+
+    // ------------------------------------------------------------ pages
+
+    std::vector<Box> pagesOf(ObjId sp)
+    {
+        std::vector<Box> out;
+        if (const auto md = s.object(sp, tag("SpMd"))) {
+            spend(s.arraySize(*md, tag("PagR")));
+            for (const ObjId p : s.list(*md, tag("PagR")))
+                if (const auto r = s.numbers<4>(p, tag("rctp")); r && (*r)[2] > (*r)[0] && (*r)[3] > (*r)[1]) out.push_back(boxOf(*r));
+        }
+        if (!out.empty()) return out;
+        // Publisher 1 : des pages en regard, à parts égales
+        const auto b = s.numbers<4>(sp, tag("SprB"));
+        const auto n = s.integer(sp, tag("PagC"));
+        if (b && n && *n >= 2 && *n <= 16)
+            for (int64_t i = 0; i < *n; ++i) {
+                Box r = boxOf(*b);
+                const double w = (r.x1 - r.x0) / static_cast<double>(*n), x = r.x0;
+                r.x0 = x + w * static_cast<double>(i);
+                r.x1 = x + w * static_cast<double>(i + 1);
+                out.push_back(r);
+            }
+        return out;
+    }
+
+    Spread spread(ObjId doc, ObjId sp)
+    {
+        Spread out;
+        out.pages = pagesOf(sp);
+        spend(out.pages.size() + 1);
+        if (const auto b = s.numbers<4>(sp, tag("SprB"))) {
+            out.bounds = boxOf(*b);
+        } else if (!out.pages.empty()) {
+            out.bounds = out.pages.front();
+            for (const Box& p : out.pages) out.bounds.add(p);
+        } else if (const auto size = s.numbers<2>(doc, tag("DfSz")); size && (*size)[0] > 0 && (*size)[1] > 0) {
+            out.bounds = {0, 0, (*size)[0], (*size)[1]};
+        }
+        out.transparent = s.boolean(sp, tag("SprT")).value_or(false);
+        Children c = children(sp, base_, 0);
+        if (c.mask) warn("calques de masque posés directement sur une page (importés sans eux)");
+        out.nodes = std::move(c.nodes);
+        return out;
+    }
+
+    Children children(ObjId parent, const Matrix& world, int depth)
+    {
+        Children out;
+        spend(s.arraySize(parent, tag("Chld")));
+        for (const ObjId c : s.list(parent, tag("Chld"))) {
+            if (s.is(c, tag("MRst"))) {
+                if (!visible(c)) continue;
+                if (out.mask) warn("plusieurs masques de pixels sur un calque (seul le premier est gardé)");
+                else out.mask = MaskRef{c, placed(c).then(world)};
+                continue;
+            }
+            if (auto n = node(c, world, depth + 1)) out.nodes.push_back(std::move(*n));
+        }
+        return out;
+    }
+
+    std::optional<Node> node(ObjId id, const Matrix& parent, int depth)
+    {
+        cancellationPoint();
+        if (depth > kMaxTreeDepth) {
+            warn("calques imbriqués sur plus de 128 niveaux");
+            return std::nullopt;
+        }
+        if (!budget.nodes) limited("trop de calques");
+        --budget.nodes;
+        if (!active_.insert(id).second) {
+            warn("un calque qui se contient lui-même");
+            return std::nullopt;
+        }
+        Node n;
+        n.type = s.type(id);
+        const Matrix world = placed(id).then(parent);
+        if (const std::string* name = s.text(source(id, tag("Desc"), tag("DsMa")), tag("Desc"))) n.name = shortName(*name);
+        n.visible = visible(id);
+        n.locked = s.boolean(source(id, tag("Edtb"), tag("EdMa")), tag("Edtb")) == false;
+        n.opacity = std::clamp(s.number(source(id, tag("Opac"), tag("BlMM")), tag("Opac")).value_or(1), 0.0, 1.0);
+        if (const auto b = s.choice(source(id, tag("Blnd"), tag("BlMM")), tag("Blnd"))) {
+            const auto mode = blendOf(*b);
+            if (!mode) warn("un mode de fusion inconnu (importé en mode Normal)");
+            n.blend = mode.value_or(Blend::Normal);
+        } else if (isContainerLayer(n.type) && s.boolean(source(id, tag("PasT"), tag("BlMM")), tag("PasT")) != false) {
+            n.blend = Blend::PassThrough;
+        }
+        if (world.finite()) read(n, id, world, parent);
+        else warn("un calque dont la transformation n'est pas valide");
+        auto inner = std::exchange(embedded_, std::nullopt); // avant que ses enfants ne lisent le leur
+        std::optional<MaskRef> own;
+        if (n.type != tag("Comp")) { // les éléments d'un composé sont déjà dans son contour
+            Children c = children(id, world, depth);
+            n.children = std::move(c.nodes);
+            own = c.mask;
+        }
+        if (inner) std::move(inner->begin(), inner->end(), std::back_inserter(n.children));
+        // Un masque peut couvrir toute une page à la résolution d'impression : il n'est lu que sur ce qu'il masque
+        Bounds over;
+        if (!addMasked(n, over)) over.box.reset();
+        attachedMasks(n, id, world, over.box);
+        if (own && !n.pixelMask) n.pixelMask = maskPixels(own->id, own->at, over.box);
+        reportEffects(id);
+        active_.erase(id);
+        return n;
+    }
+
+    std::string shortName(const std::string& name)
+    {
+        size_t end = 0, chars = 0;
+        const size_t most = std::min(kMaxNameChars, budget.nameChars);
+        while (end < name.size()) {
+            size_t next = end + 1;
+            while (next < name.size() && (static_cast<uint8_t>(name[next]) & 0xC0) == 0x80) ++next;
+            if (chars == most) break;
+            ++chars;
+            end = next;
+        }
+        budget.nameChars -= chars;
+        return name.substr(0, end);
+    }
+
+    // ------------------------------------------------------------ sortes de calques
+
+    void read(Node& n, ObjId id, const Matrix& world, const Matrix& parent)
+    {
+        using K = Node::Kind;
+        const std::string what = tr(describe(n.type));
+        switch (n.type) {
+        case tag("Scop"): n.kind = K::Layer; return;
+        case tag("Grup"): n.kind = K::Group; return;
+        case tag("PCrv"):
+        case tag("ShpN"):
+        case tag("Comp"):
+        case tag("SNEN"):
+        case tag("SNRR"):
+        case tag("ShRN"): {
+            // Affinity 3 marque un plan de travail par un objet « aprp » dans « phrp », les versions d'avant par « ABEn »
+            const auto properties = s.object(id, tag("phrp"));
+            if (s.boolean(id, tag("ABEn")) == true || (properties && s.is(*properties, tag("aprp")))) return artboard(n, id, world);
+            auto o = outline(id, n.type, world);
+            if (!o) {
+                warn(arg(tr("un calque (%1) dont le contour ne se lit pas"), what));
+                return;
+            }
+            spend(o->work());
+            o->transform(world);
+            n.outline = std::move(*o);
+            nodePaint(n, id, world);
+            n.kind = K::Shape;
+            return;
+        }
+        case tag("TxtT"): {
+            const auto holder = s.object(id, tag("TxtH"));
+            if (s.object(id, tag("StSt")) && holder && s.object(*holder, tag("Tabl"))) {
+                n.kind = K::Table;
+                warn("tableaux (leur texte et leurs filets ne sont pas importés)");
+            } else {
+                warn("tableaux qui ne se lisent pas");
+            }
+            return;
+        }
+        case tag("TxtA"):
+        case tag("TxtF"):
+        case tag("TxtC"):
+        case tag("TxtS"):
+            if (auto t = text(id, world)) {
+                n.text = std::move(*t);
+                n.kind = K::Text;
+            } else {
+                warn("textes dont le contenu ne se lit pas (texte d'une page maîtresse, ou disposition inconnue)");
+            }
+            return;
+        case tag("ImgN"):
+        case tag("Rstr"):
+            if (auto p = nodePicture(id, world)) {
+                n.picture = std::move(*p);
+                n.kind = K::Image;
+            }
+            return;
+        case tag("MPIN"): {
+            const auto link = s.object(id, tag("SLnk"));
+            const std::vector<ObjId> linked = link ? list(*link, tag("ILOb")) : std::vector<ObjId>{};
+            if (std::any_of(linked.begin(), linked.end(), [&](ObjId o) { return masters_.contains(o); }) && depth_ == 0) {
+                n.kind = K::Master;
+                warn("contenu des pages maîtresses (laissé de côté)");
+            } else {
+                warn("copies d'une page maîtresse sans leur modèle");
+            }
+            return;
+        }
+        case tag("EmbN"):
+            if (auto nodes = embeddedDocument(id, world)) {
+                embedded_ = std::move(nodes);
+                n.kind = K::Group;
+            } else if (auto p = embeddedPicture(id, world)) {
+                warn("documents incorporés et symboles (importés comme leur image)");
+                n.picture = std::move(*p);
+                n.kind = K::Image;
+            } else {
+                warn("documents incorporés et symboles sans image en cache");
+            }
+            return;
+        case tag("FRst"): {
+            // Un calque de remplissage peint toute l'aire de son bitmap ; son dégradé est dans l'espace de la page
+            const auto b = s.object(id, tag("Bitm"));
+            const int64_t w = b ? s.integer(*b, tag("BmpW")).value_or(0) : 0, h = b ? s.integer(*b, tag("BmpH")).value_or(0) : 0;
+            if (w <= 0 || h <= 0) {
+                warn("calques de remplissage sans étendue");
+                return;
+            }
+            n.outline.contours = {rectangle(0, 0, static_cast<double>(w), static_cast<double>(h))};
+            n.outline.transform(world);
+            n.fill = fillOf(id, parent).first;
+            n.kind = K::Shape;
+            return;
+        }
+        default: warn(arg(tr("calques d'une sorte qui n'est pas importée : %1"), what));
+        }
+    }
+
+    void artboard(Node& n, ObjId id, const Matrix& world)
+    {
+        const auto v = s.numbers<4>(id, tag("ShpB"));
+        if (!v || (*v)[2] <= (*v)[0] || (*v)[3] <= (*v)[1]) {
+            warn("un plan de travail sans dimensions valides (son contenu est gardé sans être rogné)");
+            return;
+        }
+        const Box b = boxOf(*v);
+        if (std::abs(world.b) > 1e-9 || std::abs(world.c) > 1e-9 || world.a <= 0 || world.d <= 0)
+            warn("un plan de travail tourné ou retourné (importé avec le rectangle qui le contient)");
+        Bounds all;
+        bool finite = true;
+        for (const Point& p : b.corners()) {
+            const Point q = world.apply(p);
+            finite &= std::isfinite(q.x) && std::isfinite(q.y);
+            all.add(q);
+        }
+        if (!finite || !all.box || all.box->x1 <= all.box->x0 || all.box->y1 <= all.box->y0) {
+            warn("un plan de travail d'une taille qui n'est pas valide (son contenu est gardé sans être rogné)");
+            return;
+        }
+        n.board = *all.box;
+        // Le contour ne sert qu'à savoir ce que son contenu couvre : le plan est importé avec son rectangle
+        n.outline.contours = {rectangle(b.x0, b.y0, b.x1, b.y1)};
+        n.outline.transform(world);
+        nodePaint(n, id, world);
+        n.kind = Node::Kind::Artboard;
+    }
+
+    // Les effets de calque ne sont pas importés (comme PhotoCraft) : au moins le dire
+    void reportEffects(ObjId id)
+    {
+        for (const ObjId e : list(source(id, tag("FiEf"), tag("FiEM")), tag("FiEf"))) {
+            if (s.boolean(e, tag("Enab")) == false) continue;
+            const Tag t = s.type(e);
+            if ((t == tag("BevE") || t == tag("EmbE")) && !(s.number(e, tag("Radi")).value_or(0) > 0)) continue;
+            warn("effets de calque : ombres, lueurs, contours, biseaux, incrustations et flous (laissés de côté)");
+            return;
+        }
+    }
+
+    void attachedMasks(Node& n, ObjId id, const Matrix& world, const std::optional<Box>& over)
+    {
+        spend(s.arraySize(id, tag("AdCh")));
+        for (const ObjId a : s.list(id, tag("AdCh"))) {
+            if (!visible(a)) continue;
+            const Tag type = s.type(a);
+            const Matrix at = placed(a).then(world);
+            if (type == tag("PCrv") || type == tag("ShpN") || type == tag("Comp")) {
+                if (auto o = outline(a, type, at)) {
+                    spend(o->work());
+                    o->transform(at);
+                    if (!n.mask) n.mask.emplace();
+                    std::move(o->contours.begin(), o->contours.end(), std::back_inserter(n.mask->contours));
+                }
+            } else if (type == tag("MRst")) {
+                auto m = maskPixels(a, at, over);
+                if (m && n.pixelMask) warn("plusieurs masques de pixels sur un calque (seul le premier est gardé)");
+                else if (m) n.pixelMask = std::move(m);
+            } else {
+                warn(arg(tr("calques attachés à d'autres calques (importés sans eux) : %1"), tr(describe(type))));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ couleurs, fonds et contours
+
+    std::optional<Color> color(ObjId id, int chain = 0)
+    {
+        const auto numbers = [&](size_t n) {
+            std::vector<double> v = components(s.field(id, tag("_col")), n);
+            if (v.size() < n || !std::all_of(v.begin(), v.end(), [](double d) { return std::isfinite(d); })) v.clear();
+            return v;
+        };
+        const auto alpha = [](double a) { return std::clamp(a, 0.0, 1.0); };
+        switch (s.type(id)) {
+        case tag("RGBA"):
+            if (const auto v = numbers(4); !v.empty()) {
+                const auto shown = [&](double c) { return linear_ ? linearToSrgb(static_cast<float>(c)) : c; };
+                return Color{Color::Model::Rgb, {shown(v[0]), shown(v[1]), shown(v[2])}, alpha(v[3])};
+            }
+            return std::nullopt;
+        case tag("HSLA"):
+            if (const auto v = numbers(4); !v.empty()) {
+                const auto c = hslToRgb(v[0], v[1], v[2]);
+                return Color{Color::Model::Rgb, {c[0], c[1], c[2]}, alpha(v[3])};
+            }
+            return std::nullopt;
+        case tag("CMYK"):
+            if (const auto v = numbers(5); !v.empty()) return Color{Color::Model::Cmyk, {v[0], v[1], v[2], v[3]}, alpha(v[4])};
+            return std::nullopt;
+        case tag("GRAY"):
+            if (const auto v = numbers(2); !v.empty()) return Color{Color::Model::Gray, {v[0]}, alpha(v[1])};
+            return std::nullopt;
+        case tag("LABA"): {
+            const auto* b = s.raw(id, tag("_col"));
+            if (!b || b->size() < 8) return std::nullopt;
+            const auto u = [&](size_t i) { return ((*b)[2 * i] | (*b)[2 * i + 1] << 8) / 65535.0; };
+            return Color{Color::Model::Lab, {100 * u(0), 255 * u(1) - 128, 255 * u(2) - 128}, u(3)};
+        }
+        case tag("Pant"):
+            warn("tons directs (importés comme leur équivalent RVB)");
+            if (chain >= 8) return std::nullopt; // un ton qui se remplace lui-même s'arrête là
+            for (const Tag t : {tag("srgb"), tag("base")})
+                if (const auto o = s.object(id, t))
+                    if (const auto c = color(*o, chain + 1)) return c;
+            return std::nullopt;
+        case tag("RegC"): return Color{Color::Model::Cmyk, {1, 1, 1, 1}, 1};
+        default: warn("couleurs d'un modèle inconnu"); return std::nullopt;
+        }
+    }
+
+    // Une description de fond (« FDsc ») ou, dans Affinity 1, le fond lui-même ; local : de l'espace du calque au document
+    Paint paint(ObjId id, const Matrix& local)
+    {
+        Matrix unit;
+        if (s.is(id, tag("FDsc"))) {
+            if (const auto x = s.numbers<6>(id, tag("FDeX"))) unit = matrixOf(*x);
+            const auto f = s.object(id, tag("FDeF"));
+            if (!f) return {};
+            id = *f;
+        }
+        switch (s.type(id)) {
+        case tag("FilN"): return {};
+        case tag("FilS"): {
+            const auto c = s.object(id, tag("Colr"));
+            const auto v = c ? color(*c) : std::nullopt;
+            return v ? Paint(*v) : Paint();
+        }
+        case tag("FilG"): {
+            Gradient g;
+            if (const auto k = s.choice(id, tag("Type"))) {
+                if (k->id == 1 || k->id == 2) g.kind = Gradient::Kind::Radial;
+                else if (k->id == 3) g.kind = Gradient::Kind::Conical;
+                else if (k->id != 0) warn("dégradés d'une sorte inconnue (importés comme linéaires)");
+            }
+            const auto grad = s.object(id, tag("Grad"));
+            if (!grad) return {};
+            const std::vector<ObjId> colors = list(*grad, tag("Cols"));
+            const Value* positions = s.field(*grad, tag("Posn"));
+            const auto* at = positions ? positions->as<Value::Array>() : nullptr;
+            const auto part = [](const std::vector<double>& p, size_t i, double fallback) { return i < p.size() && std::isfinite(p[i]) ? std::clamp(p[i], 0.0, 1.0) : fallback; };
+            for (size_t i = 0; at && i < std::min({colors.size(), at->size(), kMaxStops}); ++i) {
+                const std::vector<double> p = components(&(*at)[i], 2);
+                const auto c = color(colors[i]);
+                if (!c) return {};
+                g.stops.push_back({part(p, 0, 0), *c, part(p, 1, 0.5)});
+            }
+            if (g.stops.empty()) return {};
+            spend(g.stops.size());
+            g.transform = unit.then(local);
+            return g;
+        }
+        case tag("FilB"): warn("fonds d'image et de motif (laissés vides)"); return {};
+        default: warn("fonds d'une sorte inconnue (laissés vides)"); return {};
+        }
+    }
+
+    // L'entrée en vigueur d'une liste (la première à défaut) et leur nombre
+    std::pair<std::optional<ObjId>, size_t> current(ObjId id, Tag items, Tag index)
+    {
+        const std::vector<ObjId> all = list(id, items);
+        if (all.empty()) return {std::nullopt, 0};
+        const int64_t i = s.integer(id, index).value_or(0);
+        return {all[i >= 0 && static_cast<uint64_t>(i) < all.size() ? static_cast<size_t>(i) : 0], all.size()};
+    }
+
+    std::pair<Paint, size_t> fillOf(ObjId id, const Matrix& local)
+    {
+        id = source(id, tag("BFFl"), tag("VBFM"));
+        auto [d, count] = current(id, tag("BFFl"), tag("BFCr"));
+        if (!d) d = s.object(id, tag("BFil"));
+        return {d ? paint(*d, local) : Paint(), count};
+    }
+
+    void nodePaint(Node& n, ObjId id, const Matrix& local)
+    {
+        size_t fills = 0, pens = 0;
+        std::tie(n.fill, fills) = fillOf(id, local);
+        std::optional<ObjId> pen, style;
+        if (const ObjId lines = source(id, tag("LIFl"), tag("VLSM")); s.field(lines, tag("LIFl"))) {
+            std::tie(pen, pens) = current(lines, tag("LIFl"), tag("LICr"));
+            style = current(lines, tag("LILn"), tag("LICr")).first;
+        } else { // Affinity 1
+            pen = s.object(id, tag("PFil"));
+            style = s.object(id, tag("LSty"));
+        }
+        if (fills > 1 || pens > 1) warn("plusieurs fonds ou contours sur un objet (seul celui en vigueur est importé)");
+        if (s.number(source(id, tag("FOpc"), tag("BlMM")), tag("FOpc")).value_or(1) < 0.999) warn("opacité du fond (importé tout à fait opaque)");
+        if (s.object(source(id, tag("Trns"), tag("VTrM")), tag("Trns"))) warn("dégradés de transparence (importés sans eux)");
+        if (!pen || !style) return;
+        n.stroke = stroke(*pen, *style, local);
+        const Value* order = s.field(id, tag("DrwO"));
+        const auto* a = order ? order->as<Value::Array>() : nullptr;
+        const auto* first = a && !a->empty() ? a->front().as<Value::Enum>() : nullptr;
+        if (n.stroke) n.stroke->behind = first && first->id == 1 && first->version == 0;
+    }
+
+    std::optional<Stroke> stroke(ObjId pen, ObjId style, const Matrix& local)
+    {
+        Stroke out;
+        out.paint = paint(pen, local);
+        if (std::holds_alternative<std::monostate>(out.paint)) return std::nullopt;
+        ObjId line = style;
+        if (s.is(style, tag("LDsc"))) {
+            const auto l = s.object(style, tag("LDeL"));
+            if (!l) return std::nullopt;
+            line = *l;
+        }
+        const double weight = s.number(line, tag("Wght")).value_or(0);
+        if (!(weight > 0 && weight < 1e7)) return std::nullopt;
+        // « Adapter à l'objet » : l'épaisseur suit la transformation du calque
+        out.width = s.boolean(style, tag("LDSc")).value_or(true) ? weight * local.scale() : weight;
+        static const std::vector<uint8_t> none;
+        const auto* raw = s.raw(line, tag("Data"));
+        const std::vector<uint8_t>& data = raw ? *raw : none;
+        const auto at = [&](size_t i) { return i < data.size() ? int(data[i]) : -1; };
+        // Octet 10 : 0 sans contour (toute forme en garde un, noir, d'un pixel), 1 plein, 2 en tirets, 3 pinceau
+        if (at(10) == 0) return std::nullopt;
+        if (data.size() >= 8)
+            if (const double m = Cursor{{data.data(), 8}}.f64(); std::isfinite(m) && m >= 1) out.miterLimit = m;
+        const int cap = at(8), join = at(9);
+        out.join = cap == 0 && join == 0 ? Stroke::Join::Miter : Stroke::Join::Round;
+        out.cap = cap == 0 && join >= 0 ? Stroke::Cap::Butt : cap == 2 && join == 2 && at(10) != 3 ? Stroke::Cap::Square : Stroke::Cap::Round;
+        const int64_t side = s.integer(style, tag("LDSa")).value_or(0);
+        out.align = side == 1 ? Stroke::Align::Inside : side == 2 ? Stroke::Align::Outside : Stroke::Align::Center;
+        const Value* pattern = s.field(line, tag("Patn"));
+        if (const auto* a = pattern ? pattern->as<Value::Array>() : nullptr) {
+            if (a->size() > kMaxDashes) {
+                warn("tirets de plus de 64 longueurs (importés comme des traits pleins)");
+            } else if (at(10) < 0 ? !a->empty() : at(10) == 2) { // un trait plein garde aussi parfois un motif
+                std::vector<double>& v = out.dashes;
+                for (const Value& e : *a)
+                    if (const double* d = e.as<double>()) v.push_back(*d);
+                while (v.size() >= 2 && v[v.size() - 1] == 0 && v[v.size() - 2] == 0) v.resize(v.size() - 2);
+                const bool valid = std::all_of(v.begin(), v.end(), [](double d) { return std::isfinite(d) && d >= 0; }) && std::any_of(v.begin(), v.end(), [](double d) { return d > 0; });
+                if (valid) out.dashOffset = s.number(line, tag("Phse")).value_or(0);
+                else v.clear();
+            }
+        }
+        if (s.object(line, tag("Brus"))) warn("contours au pinceau (importés comme des contours simples)");
+        if (const auto p = s.object(style, tag("LDeP")); p && !fullPressure(*p)) warn("contours à la pression variable (importés avec une épaisseur constante)");
+        return out;
+    }
+
+    // Une courbe de pression qui reste à pleine épaisseur est un contour simple
+    bool fullPressure(ObjId curve)
+    {
+        const auto data = s.object(curve, tag("Data"));
+        if (!data) return false;
+        for (const auto& [t, v] : s.objects[*data].fields)
+            if (const auto* records = v.as<Value::Array>()) {
+                if (!budget.spend(records->size())) return false;
+                return !records->empty() && std::all_of(records->begin(), records->end(), [](const Value& r) {
+                    const auto* b = r.as<Value::Raw>();
+                    return b && b->size() == 18 && Cursor{{b->data(), 18}, 8}.f64() >= 1 - 1e-9;
+                });
+            }
+        return false;
+    }
+
+    // ------------------------------------------------------------ texte
+
+    std::optional<Text> text(ObjId id, const Matrix& world)
+    {
+        const auto story = s.object(id, tag("StSt")), frame = s.object(id, tag("TxtH"));
+        const auto b = frame ? s.numbers<4>(*frame, tag("FrmB")) : std::nullopt;
+        if (!story || !b) return std::nullopt;
+        const bool artistic = s.is(*frame, tag("ArFr"));
+        const Box bounds = boxOf(*b);
+        Text t;
+        readStory(*story, t);
+        t.anchor = {t.align == Text::Align::Center ? (bounds.x0 + bounds.x1) / 2 : t.align == Text::Align::Right ? bounds.x1 : bounds.x0,
+                    bounds.y0 + s.number(*frame, tag("ArtV")).value_or(0)};
+        t.transform = world;
+        t.typeScale = world.scale();
+        if (!artistic) {
+            if (s.arraySize(*frame, tag("ColW")) > 1) warn("cadres de texte à plusieurs colonnes (importés en une colonne)");
+            if (s.is(id, tag("TxtC")) || s.is(id, tag("TxtS"))) warn("cadres de texte au contour courbe (importés comme des rectangles)");
+            t.frame = bounds;
+            // Ni la transformation du cadre ni celle de ses groupes ne grossit les caractères : seulement « FTxS »
+            const auto x = s.numbers<6>(id, tag("FTxS"));
+            const Matrix type = x ? matrixOf(*x) : Matrix{};
+            const bool valid = type.finite() && type.scale() > 1e-9;
+            if (!valid) warn("cadres de texte dont l'échelle du texte n'est pas valide (importés sans elle)");
+            t.typeScale = (valid ? type.scale() : 1) * base_.scale();
+        }
+        return t;
+    }
+
+    void readStory(ObjId story, Text& out)
+    {
+        std::optional<Text::Align> first;
+        size_t total = 0;
+        for (const ObjId block : list(story, tag("Blok"))) {
+            const auto paragraphs = s.object(block, tag("PAtt")), attributes = s.object(block, tag("GAtt"));
+            const auto slots = [&](std::optional<ObjId> o) { return o ? s.arraySize(*o, tag("Runs")) : size_t(0); };
+            if (!budget.spend(1 + slots(paragraphs) + slots(attributes))) {
+                warn("texte au-delà du travail permis pour un document (coupé)");
+                break;
+            }
+            const auto glyphs = s.object(block, tag("Glyp"));
+            const size_t room = std::min(kMaxStoryChars, budget.chars) - total;
+            std::u32string chars;
+            if (!glyphs || !characters(*glyphs, room, chars)) {
+                warn("un bloc de texte sans caractères lisibles (laissé de côté)");
+                continue;
+            }
+            const bool cut = chars.size() > room;
+            if (cut) {
+                chars.resize(room);
+                warn("texte trop long (coupé)");
+            }
+            total += chars.size();
+            if (paragraphs)
+                for (const ObjId run : s.list(*paragraphs, tag("Runs")))
+                    if (const auto item = s.object(run, tag("Item"))) paragraph(*item, first);
+            size_t start = 0;
+            if (attributes)
+                for (const ObjId run : s.list(*attributes, tag("Runs"))) {
+                    const auto index = s.integer(run, tag("Indx"));
+                    const size_t end = index && *index >= 0 ? static_cast<size_t>(std::min<uint64_t>(static_cast<uint64_t>(*index), chars.size())) : 0;
+                    if (!index || *index < 0 || static_cast<uint64_t>(*index) > chars.size() || end < start)
+                        warn("plage d'attributs de texte qui n'est pas valide (ramenée au texte)");
+                    if (end <= start) continue;
+                    addRun(out.runs, s.object(run, tag("Item")), chars, start, end);
+                    start = end;
+                }
+            if (start < chars.size()) addRun(out.runs, std::nullopt, chars, start, chars.size());
+            if (cut) break;
+        }
+        budget.chars -= std::min(budget.chars, total);
+        out.align = first.value_or(Text::Align::Left);
+    }
+
+    // Les caractères d'un bloc, un de plus que room au besoin ; un objet en ligne (numéro de page…) en prend un
+    bool characters(ObjId glyphs, size_t room, std::u32string& out)
+    {
+        const auto add = [&](const std::string& t) {
+            for (size_t i = 0; i < t.size() && out.size() <= room;) {
+                const auto c = static_cast<uint8_t>(t[i]);
+                const size_t n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; // UTF-8 valide (cleanUtf8)
+                char32_t v = n == 1 ? c : c & (0x7F >> n);
+                for (size_t k = 1; k < n; ++k) v = v << 6 | (static_cast<uint8_t>(t[i + k]) & 0x3F);
+                out.push_back(v);
+                i += n;
+            }
+        };
+        if (const std::string* t = s.text(glyphs, tag("Utf8"))) {
+            add(*t);
+            return true;
+        }
+        const std::vector<ObjId> segments = list(glyphs, tag("Mixd"));
+        for (const ObjId seg : segments) {
+            for (const ObjId inline_ : list(seg, tag("Glys"))) {
+                if (out.size() > room) break;
+                out.push_back(0xFFFC);
+                const auto kind = s.is(inline_, tag("BrGl")) ? s.choice(inline_, tag("HdBk")) : std::nullopt;
+                if (!kind || kind->id != 4) warn("champs de texte, comme les numéros de page (retirés du texte)");
+            }
+            if (const std::string* t = s.text(seg, tag("Utf8"))) add(*t);
+            if (out.size() > room) break;
+        }
+        return !segments.empty();
+    }
+
+    void addRun(std::vector<Run>& runs, std::optional<ObjId> attributes, const std::u32string& chars, size_t from, size_t to)
+    {
+        std::string text;
+        for (size_t i = from; i < to; ++i) {
+            const char32_t c = chars[i];
+            if (c == 0 || c == 0xFFFC) continue;
+            if (c < 0x80) text += static_cast<char>(c);
+            else if (c < 0x800) text += {static_cast<char>(0xC0 | c >> 6), static_cast<char>(0x80 | (c & 0x3F))};
+            else if (c < 0x10000) text += {static_cast<char>(0xE0 | c >> 12), static_cast<char>(0x80 | (c >> 6 & 0x3F)), static_cast<char>(0x80 | (c & 0x3F))};
+            else text += {static_cast<char>(0xF0 | c >> 18), static_cast<char>(0x80 | (c >> 12 & 0x3F)), static_cast<char>(0x80 | (c >> 6 & 0x3F)), static_cast<char>(0x80 | (c & 0x3F))};
+        }
+        if (text.empty()) return;
+        Run run;
+        run.size = 12 * dpi_ / 72;
+        if (!attributes) warn("texte sans attributs de caractère (importé avec ceux par défaut)");
+        else if (budget.spend(kRunCost)) readAttributes(*attributes, run);
+        else warn("texte au-delà du travail permis pour un document (attributs par défaut)");
+        if (!runs.empty() && runs.back().sameStyle(run)) {
+            runs.back().text += text;
+            return;
+        }
+        run.text = std::move(text);
+        runs.push_back(std::move(run));
+    }
+
+    template <class T> static const T* slot(const Value* v, size_t i)
+    {
+        const auto* a = v ? v->as<Value::Array>() : nullptr;
+        return a && i < a->size() ? (*a)[i].as<T>() : nullptr;
+    }
+    static std::optional<double> slotNumber(const Value* v, size_t i)
+    {
+        const double* d = slot<double>(v, i);
+        return d && std::isfinite(*d) ? std::optional(*d) : std::nullopt;
+    }
+    static std::optional<int64_t> slotInteger(const Value* v, size_t i)
+    {
+        if (const auto* n = slot<int64_t>(v, i)) return *n;
+        const auto* u = slot<uint64_t>(v, i);
+        return u && *u <= INT64_MAX ? std::optional(static_cast<int64_t>(*u)) : std::nullopt;
+    }
+
+    void readAttributes(ObjId id, Run& run)
+    {
+        const Value *numbers = s.field(id, tag("Doub")), *ints = s.field(id, tag("Ints")), *objects = s.field(id, tag("Objs"));
+        const auto object = [&](size_t i) {
+            const auto* r = slot<Value::Ref>(objects, i);
+            return r ? r->id : std::nullopt;
+        };
+        if (const auto v = slotNumber(numbers, 0); v && *v > 0 && *v < 1e6) run.size = *v;
+        if (const auto v = slotNumber(numbers, 4); v && std::abs(*v) < 1e3) run.tracking = *v;
+        if (slotInteger(ints, 4) == 1)
+            if (const auto v = slotNumber(numbers, 13); v && *v > 0 && *v < 1e6) run.leading = v;
+        readTextColor(object(0), run);
+        if (object(1) && object(2) && stroke(*object(1), *object(2), {})) warn("contours du texte (laissés de côté)");
+        const auto asked = s.object(id, tag("DFnt")), found = s.object(id, tag("RFnt"));
+        const auto word = [&](std::optional<ObjId> f, Tag t) {
+            const std::string* v = f ? s.text(*f, t) : nullptr;
+            return v ? *v : std::string();
+        };
+        // La police trouvée par Affinity (celle des emoji, par exemple), quand elle est inscrite
+        const bool resolved = found && (!word(found, tag("Famy")).empty() || !word(found, tag("Post")).empty());
+        const std::optional<ObjId> font = resolved ? found : asked;
+        if (resolved && (word(found, tag("Famy")) != word(asked, tag("Famy")) || word(found, tag("Post")) != word(asked, tag("Post"))))
+            warn("texte dans une police de remplacement choisie par Affinity (importé avec elle)");
+        run.family = word(font, tag("Famy"));
+        run.postscript = word(font, tag("Post"));
+        for (std::string* name : {&run.family, &run.postscript})
+            if (name->size() > kMaxFontName) {
+                warn("noms de police de plus de 256 octets (police par défaut)");
+                name->clear();
+            }
+        if (font) {
+            const int64_t weight = s.integer(*font, tag("Wegt")).value_or(400);
+            if (weight >= 1 && weight <= 1000) run.weight = static_cast<int>(weight);
+            else warn("graisse de police qui n'est pas valide (importée comme normale)");
+            run.italic = s.boolean(*font, tag("Ital")).value_or(false);
+        }
+        // Ce que le calque de texte importé ne reprend pas
+        bool dropped = slotInteger(ints, 0).value_or(0) != 0 || slotInteger(ints, 1).value_or(0) != 0 || std::abs(slotNumber(numbers, 10).value_or(1) - 1) > 1e-6;
+        if (const auto features = object(7)) dropped |= s.arraySize(*features, tag("Setn")) > 0;
+        if (dropped) warn("soulignement, texte barré, capitales, fonctions OpenType et échelle horizontale du texte (laissés de côté)");
+    }
+
+    void readTextColor(std::optional<ObjId> id, Run& run)
+    {
+        std::optional<ObjId> fill = id;
+        if (id && s.is(*id, tag("FDsc"))) fill = s.object(*id, tag("FDeF"));
+        if (fill && s.is(*fill, tag("FilS"))) {
+            const auto c = s.object(*fill, tag("Colr"));
+            if (const auto v = c ? color(*c) : std::nullopt) {
+                run.color = *v;
+                return;
+            }
+        }
+        if (fill && (s.is(*fill, tag("FilG")) || s.is(*fill, tag("FilB")))) warn("texte rempli d'un dégradé ou d'une image (importé en noir)");
+        else if (fill && s.is(*fill, tag("FilN"))) warn("texte sans fond (importé en noir)");
+        else warn("texte dont la couleur ne se lit pas (importé en noir)");
+    }
+
+    void paragraph(ObjId id, std::optional<Text::Align>& first)
+    {
+        const Value *numbers = s.field(id, tag("Doub")), *ints = s.field(id, tag("Ints"));
+        const int64_t a = slotInteger(ints, 0).value_or(0);
+        if (a < 0 || a > 3) warn("alignement de paragraphe inconnu (importé à gauche)");
+        const Text::Align align = a == 1 ? Text::Align::Center : a == 2 ? Text::Align::Right : a == 3 ? Text::Align::Justify : Text::Align::Left;
+        // Retraits, espaces avant et après, interlignage du paragraphe
+        bool dropped = first && *first != align;
+        for (const size_t i : {2, 3, 4, 5, 6}) dropped |= std::abs(slotNumber(numbers, i).value_or(0)) > 1e-6;
+        // Interlignage : 0 et 1 automatique, multiplié par le premier nombre ; 2 fixe
+        dropped |= slotInteger(ints, 1).value_or(0) > 1 || std::abs(slotNumber(numbers, 0).value_or(1) - 1) > 1e-6;
+        if (dropped) warn("mises en forme propres à un paragraphe : alignements mêlés, retraits, espaces et interlignage (laissées de côté)");
+        if (!first) first = align;
+    }
+
+    // ------------------------------------------------------------ images
+
+    std::pair<uint32_t, uint32_t> sizeOf(ObjId bitmap) const
+    {
+        const auto side = [&](Tag t) {
+            const int64_t v = s.integer(bitmap, t).value_or(0);
+            return v > 0 && v <= INT32_MAX ? static_cast<uint32_t>(v) : 0u;
+        };
+        return {side(tag("BmpW")), side(tag("BmpH"))};
+    }
+    static Tag channelTag(const char (&prefix)[4], size_t c) { return tag({prefix[0], prefix[1], prefix[2], static_cast<char>('0' + c), 0}); }
+
+    struct Crop {
+        uint32_t x0, y0, x1, y1;
+    };
+
+    std::optional<Picture> nodePicture(ObjId id, const Matrix& world)
+    {
+        const auto bitmap = s.object(id, tag("Bitm"));
+        if (!bitmap || !s.is(*bitmap, tag("DyBm"))) {
+            warn(bitmap ? "calques de pixels rangés d'une façon inconnue" : "calques de pixels sans pixels");
+            return std::nullopt;
+        }
+        const auto [w, h] = sizeOf(*bitmap);
+        if (!w || !h) return std::nullopt;
+        // Une image importée : le fichier d'origine, tel quel
+        const bool tiled = s.field(*bitmap, tag("Sta1")) != nullptr, placedImage = s.is(id, tag("ImgN"));
+        const std::string* source = s.entry(*bitmap, tag("Bckg"));
+        if (source && !source->empty() && (placedImage || !tiled)) {
+            try {
+                std::vector<uint8_t> file = original(*source);
+                // Un HEIC ou un AVIF ne se décode pas ici : ses pixels rangés en tuiles servent, s'il y en a
+                if (!isHeif(file) || !tiled) return Picture{w, h, true, std::move(file), world};
+            } catch (const Error& e) {
+                if (e.kind == Error::Kind::Limit) throw;
+                warn("une image incorporée qui ne se lit pas (ses pixels en cache ont servi)");
+            }
+        }
+        // Le cadre de son contenu : un calque presque vide de la taille du document reste petit
+        Crop crop{0, 0, w, h};
+        const Value* used = s.field(id, tag("BitR"));
+        if (const auto* v = used ? used->as<Value::Ints>() : nullptr; v && v->size() == 4 && (*v)[0] > INT32_MIN + 1) {
+            const auto in = [](int32_t x, uint32_t most) { return static_cast<uint32_t>(std::clamp<int64_t>(x, 0, most)); };
+            crop = {in((*v)[0], w), in((*v)[1], h), in((*v)[2], w), in((*v)[3], h)};
+        }
+        if (s.field(*bitmap, tag("Bckg")) && tiled && !placedImage && !allFromSource(*bitmap)) warn("images importées puis retouchées (leurs pixels enregistrés ont servi)");
+        return decode(*bitmap, crop, world);
+    }
+
+    bool allFromSource(ObjId bitmap) const
+    {
+        for (size_t c = 1; c <= 4; ++c) {
+            const Value* v = s.field(bitmap, channelTag("Sta", c));
+            const auto* a = v ? v->as<Value::Array>() : nullptr;
+            if (!a || a->empty() || !std::all_of(a->begin(), a->end(), [](const Value& e) { return isState(e, 5); })) return false;
+        }
+        return true;
+    }
+    static bool isState(const Value& v, uint64_t state)
+    {
+        const auto* u = v.as<uint64_t>();
+        return u && *u == state;
+    }
+
+    static bool isHeif(const std::vector<uint8_t>& b)
+    {
+        if (b.size() < 12 || std::memcmp(b.data() + 4, "ftyp", 4) != 0) return false;
+        for (const char* brand : {"heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1", "avif", "avis"})
+            if (std::memcmp(b.data() + 8, brand, 4) == 0) return true;
+        return false;
+    }
+
+    // L'entrée « c/N » est un flux dont la racine garde le fichier dans « Data »
+    std::vector<uint8_t> original(const std::string& name)
+    {
+        const std::vector<uint8_t> bytes = archive_.read(name);
+        Stream inner = parseStream({bytes.data(), bytes.size()});
+        const Value* v = inner.field(inner.root, tag("Data"));
+        const auto* data = v ? v->as<Value::Raw>() : nullptr;
+        if (!data || data->empty()) malformed("image incorporée sans données");
+        return *data;
+    }
+
+    // Un calque de masque : une couche de gris, lue sur over ; hors de ses pixels, il cache tout
+    std::optional<Picture> maskPixels(ObjId id, const Matrix& world, const std::optional<Box>& over)
+    {
+        const auto bitmap = s.object(id, tag("Bitm"));
+        if (!bitmap) return std::nullopt;
+        const auto [w, h] = sizeOf(*bitmap);
+        const auto format = s.choice(*bitmap, tag("Frmt"));
+        if (!w || !h || !format || (format->id != 6 && format->id != 7)) {
+            warn("masques de pixels d'un format inconnu (importés sans eux)");
+            return std::nullopt;
+        }
+        Crop crop{0, 0, w, h};
+        if (over) {
+            const auto c = cropTo(*over, world, w, h);
+            // Ce qu'il masque est tout à fait en dehors : tout est caché, ce que dit aussi un pixel noir
+            if (!c) return Picture{1, 1, false, {0, 0, 0, 255}, world};
+            crop = *c;
+        }
+        return decode(*bitmap, crop, world);
+    }
+
+    static std::optional<Crop> cropTo(const Box& over, const Matrix& world, uint32_t w, uint32_t h)
+    {
+        const auto inverse = world.inverted();
+        if (!inverse) return std::nullopt;
+        Bounds b;
+        for (const Point& p : over.corners()) {
+            const Point q = inverse->apply(p);
+            if (!std::isfinite(q.x) || !std::isfinite(q.y)) return Crop{0, 0, w, h};
+            b.add(q);
+        }
+        const auto in = [](double v, uint32_t most) { return static_cast<uint32_t>(std::clamp(v, 0.0, double(most))); };
+        const Crop c{in(std::floor(b.box->x0) - 1, w), in(std::floor(b.box->y0) - 1, h), in(std::ceil(b.box->x1) + 1, w), in(std::ceil(b.box->y1) + 1, h)};
+        return c.x1 > c.x0 && c.y1 > c.y0 ? std::optional(c) : std::nullopt;
+    }
+
+    // L'image qu'Affinity garde d'un document incorporé ou d'un symbole
+    std::optional<Picture> embeddedPicture(ObjId id, const Matrix& world)
+    {
+        const auto e = s.object(id, tag("Bitm"));
+        const auto cache = e ? s.object(*e, tag("Cach")) : std::nullopt;
+        const auto box = e ? s.numbers<4>(*e, tag("ChBB")) : std::nullopt;
+        if (!cache || !box) return std::nullopt;
+        const auto [w, h] = sizeOf(*cache);
+        if (!w || !h) return std::nullopt;
+        const auto& [x0, y0, x1, y1] = *box;
+        // Son origine est le centre de son contenu
+        const Matrix place{(x1 - x0) / w, 0, 0, (y1 - y0) / h, x0 - (x0 + x1) / 2, y0 - (y0 + y1) / 2};
+        return decode(*cache, {0, 0, w, h}, place.then(world));
+    }
+
+    // Les tuiles d'un bitmap dans crop, en RVBA 8 bits ; chacune : 256 octets sur 256 rangées d'une seule couche
+    std::optional<Picture> decode(ObjId bitmap, const Crop& crop, const Matrix& world)
+    {
+        if (crop.x1 <= crop.x0 || crop.y1 <= crop.y0) return std::nullopt;
+        const uint64_t w = crop.x1 - crop.x0, h = crop.y1 - crop.y0;
+        // Un très grand calque (un masque de toute une page, le plus souvent) est lu un pixel sur 2, 4…
+        uint32_t step = 1;
+        const auto shrunk = [&](uint64_t n) { return (n + step - 1) / step; };
+        while (shrunk(w) * shrunk(h) > kLayerPixels) {
+            step *= 2;
+            if (step > 1u << 12) {
+                warn("calques de pixels trop grands pour être lus (laissés de côté)");
+                return std::nullopt;
+            }
+        }
+        const auto outW = static_cast<uint32_t>(shrunk(w)), outH = static_cast<uint32_t>(shrunk(h));
+        const size_t pixels = size_t(outW) * outH;
+        if (pixels > budget.pixels) {
+            warn("calques de pixels au-delà de ce qu'un document peut contenir (laissés de côté)");
+            return std::nullopt;
+        }
+        budget.pixels -= pixels;
+        const auto format = s.choice(bitmap, tag("Frmt"));
+        size_t channels = 0, depth = 1;
+        switch (format ? format->id : 0xFFFF) {
+        case 0: channels = 4; break;
+        case 1: channels = 4, depth = 2; break;
+        case 4: channels = 5; break;
+        case 6: channels = 1; break;
+        case 7: channels = 1, depth = 2; break;
+        default: warn("calques de pixels en gris, en Lab ou en 32 bits"); return std::nullopt;
+        }
+
+        std::vector<Grid> grids;
+        bool needsSource = false;
+        for (size_t c = 1; c <= channels; ++c) {
+            grids.push_back(grid(bitmap, c, depth));
+            needsSource |= std::find(grids.back().states.begin(), grids.back().states.end(), 5) != grids.back().states.end();
+        }
+        std::vector<uint8_t> source;
+        uint32_t sourceWidth = 0;
+        const std::string* name = s.entry(bitmap, tag("Bckg"));
+        if (needsSource && format->id == 0 && name && s.integer(bitmap, tag("LInf")) == 0 && s.integer(bitmap, tag("TInf")) == 0) {
+            const auto [bw, bh] = sizeOf(bitmap);
+            const uint64_t all = uint64_t(bw) * bh; // l'image entière est décodée pour chaque calque qui la lit
+            if (all > budget.pixels || all > kLayerPixels) limited("pixels d'une image incorporée");
+            budget.pixels -= static_cast<size_t>(all);
+            sourceWidth = bw;
+            try {
+                const std::vector<uint8_t> file = original(*name);
+                if (decode_) source = decode_(file, bw, bh);
+            } catch (const Error& e) {
+                if (e.kind == Error::Kind::Limit) throw;
+            }
+            if (source.size() != all * 4) source.clear();
+        }
+        // Une couleur restée dans un original illisible sortirait en blanc opaque si l'alpha, lui, est enregistré
+        if (needsSource && source.empty() && channels > 1)
+            for (size_t c = 0; c + 1 < channels; ++c)
+                for (size_t i = 0; i < grids[c].states.size(); ++i)
+                    if (grids[c].states[i] == 5 && (i >= grids.back().states.size() || grids.back().states[i] != 5)) {
+                        warn("images dont les pixels ne sont que dans un original qui ne se décode pas, comme les photos HEIC (laissées de côté)");
+                        return std::nullopt;
+                    }
+
+        const size_t stride = channels == 5 ? 5 : 4;
+        std::vector<uint8_t> out(pixels * stride);
+        const uint32_t across = kTile / static_cast<uint32_t>(depth); // pixels d'une rangée de tuile
+        const auto put = [&](size_t channel, uint32_t ox, uint32_t oy, const auto& value) {
+            const uint32_t y1 = std::min(oy + kTile, crop.y1), x1 = std::min(ox + across, crop.x1);
+            const auto firstOf = [&](uint32_t from, uint32_t origin) { // le premier pixel gardé
+                return from <= origin ? origin : origin + (from - origin + step - 1) / step * step;
+            };
+            for (uint32_t y = firstOf(oy, crop.y0); y < y1; y += step) {
+                uint8_t* row = &out[size_t((y - crop.y0) / step) * outW * stride];
+                for (uint32_t x = firstOf(ox, crop.x0); x < x1; x += step) row[size_t((x - crop.x0) / step) * stride + channel] = value(x - ox, y - oy);
+            }
+        };
+        struct Place {
+            size_t channel;
+            uint32_t ox, oy;
+        };
+        std::vector<std::pair<std::string, std::vector<Place>>> stored; // chaque tuile une fois, même partagée par des couches
+        std::unordered_map<std::string, size_t> rank;
+        for (size_t c = 0; c < channels; ++c) {
+            const Grid& g = grids[c];
+            const std::vector<ObjId> tiles = list(bitmap, channelTag("Idx", c + 1));
+            size_t next = 0;
+            for (size_t t = 0; t < g.states.size(); ++t) {
+                const uint64_t ox = uint64_t(t % g.across) * across, oy = uint64_t(t / g.across) * kTile;
+                const bool inside = ox < crop.x1 && ox + across > crop.x0 && oy < crop.y1 && oy + kTile > crop.y0;
+                const uint8_t state = g.states[t];
+                const auto at = Place{c, static_cast<uint32_t>(ox), static_cast<uint32_t>(oy)};
+                if (state == 4) {
+                    if (next >= tiles.size()) malformed("une tuile de pixels manque");
+                    const ObjId block = tiles[next++];
+                    if (!inside) continue;
+                    const std::string* entry = s.entry(block, tag("Data"));
+                    if (!entry) malformed("tuile de pixels sans données");
+                    const auto [it, fresh] = rank.emplace(*entry, stored.size());
+                    if (fresh) stored.push_back({*entry, {}});
+                    stored[it->second].second.push_back(at);
+                } else if (state > 5) {
+                    malformed("état inconnu d'une tuile de pixels");
+                } else if (state == 3) {
+                    warn("calques de pixels en 32 bits");
+                } else if (state == 5 && source.empty()) {
+                    warn("calques de pixels dessinés d'après une image incorporée (laissés vides)");
+                } else if (!inside) {
+                    continue;
+                } else if (state == 2) {
+                    put(c, at.ox, at.oy, [](uint32_t, uint32_t) { return uint8_t(255); });
+                } else if (state == 5) {
+                    put(c, at.ox, at.oy, [&](uint32_t x, uint32_t y) {
+                        const size_t i = (size_t(at.oy + y) * sourceWidth + at.ox + x) * 4 + c;
+                        return i < source.size() ? source[i] : uint8_t(0);
+                    });
+                }
+            }
+        }
+        if (step > 1) {
+            if (stored.size() > archive_.left() / kTileBytes) {
+                warn("calques de pixels trop grands pour être lus (laissés de côté)");
+                return std::nullopt;
+            }
+            warn("calques de pixels de plus de 64 mégapixels (lus à une résolution réduite)");
+        }
+        for (const auto& [entry, places] : stored) {
+            std::vector<uint8_t> tile = archive_.read(entry);
+            // Les anciens fichiers rangent une tuile dans un flux d'un seul champ
+            if (tile.size() == kTileBytes + 22 && std::memcmp(tile.data(), "\x00\xFFKS", 4) == 0) {
+                tile.erase(tile.begin(), tile.begin() + 21);
+                tile.pop_back();
+            }
+            if (tile.size() != kTileBytes) malformed("taille d'une tuile de pixels");
+            for (const Place& p : places) {
+                if (depth == 1) put(p.channel, p.ox, p.oy, [&](uint32_t x, uint32_t y) { return tile[size_t(y) * kTile + x]; });
+                else put(p.channel, p.ox, p.oy, [&](uint32_t x, uint32_t y) {
+                    const size_t i = size_t(y) * kTile + size_t(x) * 2;
+                    return static_cast<uint8_t>(((tile[i] | tile[i + 1] << 8) + 128) / 257);
+                });
+            }
+        }
+        Picture p{outW, outH, false, {}, Matrix{double(step), 0, 0, double(step), double(crop.x0), double(crop.y0)}.then(world)};
+        if (channels == 1) {
+            for (size_t i = 0; i < pixels; ++i) out[4 * i + 1] = out[4 * i + 2] = out[4 * i], out[4 * i + 3] = 255;
+        } else if (channels == 5) { // sans gestion des couleurs, comme PhotoCraft : (1 - encre) × (1 - noir)
+            for (size_t i = 0; i < pixels; ++i) {
+                const uint8_t* q = &out[5 * i];
+                const std::array<uint8_t, 5> k{q[0], q[1], q[2], q[3], q[4]};
+                for (size_t c = 0; c < 3; ++c) out[4 * i + c] = static_cast<uint8_t>(((255 - k[c]) * (255 - k[3]) + 127) / 255);
+                out[4 * i + 3] = k[4];
+            }
+            out.resize(pixels * 4);
+        }
+        p.bytes = std::move(out);
+        return p;
+    }
+
+    struct Grid {
+        size_t across = 1; // tuiles d'une rangée
+        std::vector<uint8_t> states;
+    };
+    Grid grid(ObjId bitmap, size_t c, size_t depth) const
+    {
+        const auto [w, h] = sizeOf(bitmap);
+        const size_t tw = (size_t(w) * depth + kTile - 1) / kTile, th = (size_t(h) + kTile - 1) / kTile;
+        const auto count = [&](Tag t, size_t fallback) {
+            const int64_t v = s.integer(bitmap, t).value_or(-1);
+            return v < 0 ? fallback : static_cast<size_t>(std::min<int64_t>(v, INT32_MAX));
+        };
+        const size_t across = count(channelTag("TWi", c), tw), down = count(channelTag("THi", c), th);
+        Grid g;
+        g.across = std::max<size_t>(across, 1);
+        const Value* v = s.field(bitmap, channelTag("Sta", c));
+        if (const auto* a = v ? v->as<Value::Array>() : nullptr) {
+            // Une grille plus grande que le bitmap a des tuiles qu'aucun cadre n'atteint
+            const size_t n = std::min({a->size(), tw * th, across * down});
+            for (size_t i = 0; i < n; ++i) {
+                const auto* u = (*a)[i].as<uint64_t>();
+                g.states.push_back(u && *u < 255 ? static_cast<uint8_t>(*u) : uint8_t(255));
+            }
+        }
+        return g;
+    }
+
+    // ------------------------------------------------------------ documents incorporés
+
+    // L'entrée « EmbC » : « EmDc », quatre octets et un document Affinity entier ; sa première page, dont le centre (celui de
+    // la page, du premier plan de travail ou du contenu) est l'origine du calque
+    std::optional<std::vector<Node>> embeddedDocument(ObjId id, const Matrix& world)
+    {
+        const auto e = s.object(id, tag("Bitm"));
+        const auto content = e ? s.object(*e, tag("EmCn")) : std::nullopt;
+        const std::string* entry = content ? s.entry(*content, tag("EmbC")) : nullptr;
+        if (!entry || entry->empty()) return std::nullopt;
+        if (depth_ >= kMaxEmbedDepth) {
+            warn("documents incorporés l'un dans l'autre sur plus de quatre niveaux");
+            return std::nullopt;
+        }
+        std::vector<uint8_t> data;
+        try {
+            data = archive_.read(*entry);
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+        if (data.size() < 12 || std::memcmp(data.data(), "EmDc", 4) != 0) return std::nullopt;
+        const Bytes inner{data.data() + 8, data.size() - 8};
+        if (!isContainer(inner)) return std::nullopt;
+        // Une première lecture trouve sa page, la seconde le place ; les deux comptent, même manquées
+        const auto readAt = [&](const Matrix& base) -> std::optional<Document> {
+            Limits limits = archive_.limits();
+            limits.total = archive_.left();
+            size_t extracted = 0;
+            std::optional<Document> doc;
+            try {
+                Archive a(inner, limits);
+                try {
+                    doc = readFrom(a, budget, decode_, base, depth_ + 1);
+                } catch (const Error&) {
+                    extracted = a.extracted();
+                    throw;
+                }
+                extracted = a.extracted();
+            } catch (const Error& why) {
+                warn(arg(tr("documents incorporés qui ne se lisent pas (%1)"), why.what()));
+            }
+            archive_.charge(extracted); // au plus ce qui restait
+            return doc;
+        };
+        Box page;
+        {
+            const auto probe = readAt({});
+            if (!probe) return std::nullopt;
+            const Spread& sp = probe->spreads.front();
+            const auto bounds = s.choice(*e, tag("PBBx")); // 2 : le cadre du contenu, comme pour une image en cache
+            const auto board = std::find_if(sp.nodes.begin(), sp.nodes.end(), [](const Node& n) { return n.kind == Node::Kind::Artboard; });
+            Bounds drawn;
+            addVisible(sp.nodes, drawn);
+            if (bounds && bounds->id == 2) page = drawn.box.value_or(sp.bounds);
+            else if (!sp.pages.empty()) page = sp.pages.front();
+            else if (board != sp.nodes.end()) page = board->board;
+            else page = drawn.box.value_or(sp.bounds);
+        }
+        const Matrix base = Matrix{1, 0, 0, 1, -(page.x0 + page.x1) / 2, -(page.y0 + page.y1) / 2}.then(world);
+        if (!base.finite()) {
+            warn("documents incorporés dont la place n'est pas valide");
+            return std::nullopt;
+        }
+        auto doc = readAt(base);
+        if (!doc) return std::nullopt;
+        for (const std::string& w : doc->warnings) warn(arg(tr("%1 [dans des documents incorporés]"), w));
+        if (doc->spreads.size() > 1) warn("documents incorporés de plusieurs pages (la première est importée)");
+        return std::move(doc->spreads.front().nodes);
+    }
+
+public:
+    static Document readFrom(Archive& archive, Budget& budget, const SourceDecoder& decode, const Matrix& base, int depth)
+    {
+        const Stream stream = [&] {
+            const std::vector<uint8_t> doc = archive.read("doc.dat");
+            return parseStream({doc.data(), doc.size()});
+        }();
+        return ModelReader(stream, archive, budget, decode, base, depth).document();
+    }
+};
+
+} // namespace
+
+void Box::add(const Box& b)
+{
+    x0 = std::min(x0, b.x0);
+    y0 = std::min(y0, b.y0);
+    x1 = std::max(x1, b.x1);
+    y1 = std::max(y1, b.y1);
+}
+
+Matrix Matrix::then(const Matrix& o) const
+{
+    return {o.a * a + o.c * b, o.b * a + o.d * b, o.a * c + o.c * d, o.b * c + o.d * d, o.a * e + o.c * f + o.e, o.b * e + o.d * f + o.f};
+}
+
+double Matrix::scale() const { return std::sqrt(std::abs(a * d - b * c)); }
+
+bool Matrix::finite() const
+{
+    return std::isfinite(a) && std::isfinite(b) && std::isfinite(c) && std::isfinite(d) && std::isfinite(e) && std::isfinite(f);
+}
+
+std::optional<Matrix> Matrix::inverted() const
+{
+    const double det = a * d - b * c;
+    if (!std::isfinite(det) || std::abs(det) <= 1e-12) return std::nullopt;
+    Matrix m{d / det, -b / det, -c / det, a / det, 0, 0};
+    m.e = -(m.a * e + m.c * f);
+    m.f = -(m.b * e + m.d * f);
+    return m;
+}
+
+Matrix matrixOf(const std::array<double, 6>& m) { return {m[0], m[3], m[1], m[4], m[2], m[5]}; }
+
+size_t Outline::work() const
+{
+    size_t n = contours.size();
+    for (const Contour& c : contours) n += c.segments.size();
+    return n;
+}
+
+void Outline::transform(const Matrix& m)
+{
+    for (Contour& c : contours) {
+        c.start = m.apply(c.start);
+        for (auto& s : c.segments)
+            for (Point& p : s) p = m.apply(p);
+    }
+}
+
+double Gradient::Stop::middle() const
+{
+    // La courbe du biais, ajustée sur les rendus d'Affinity : t^k, ou son symétrique
+    const double h = std::pow(0.5, 1 / (1 + 8 * std::abs(bias - 0.5)));
+    return bias >= 0.5 ? h : 1 - h;
+}
+
+bool Run::sameStyle(const Run& o) const
+{
+    return postscript == o.postscript && family == o.family && weight == o.weight && italic == o.italic && size == o.size && tracking == o.tracking &&
+           leading == o.leading && color == o.color;
+}
+
+bool Budget::spend(size_t n)
+{
+    if (n > work) return false;
+    work -= n;
+    return true;
+}
+
+void Reader::warn(const char* text) { warn(tr(text)); }
+
+std::vector<ObjId> Reader::list(ObjId id, Tag t)
+{
+    if (budget.spend(s.arraySize(id, t))) return s.list(id, t);
+    warn("listes au-delà du travail permis pour un document (laissées de côté)");
+    return {};
+}
+
+Document readDocument(Bytes b, const Limits& limits, const SourceDecoder& decode)
+{
+    Archive archive(b, limits);
+    Budget budget;
+    budget.pixels = limits.pixels;
+    return ModelReader::readFrom(archive, budget, decode, {}, 0);
+}
+
+} // namespace img::affinity

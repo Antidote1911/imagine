@@ -36,6 +36,8 @@ GradientLine gradientHandles(const FillContent& f, Rect frame);
 // une ligne sans longueur garde l'angle du dégradé. L'échelle est bornée à 1–1000 % ; au-delà, l'extrémité tirée s'arrête
 // et l'autre reste en place (from seul ou to seul : l'autre est celle d'avant)
 void placeGradient(FillContent& f, Rect frame, std::optional<GradientPoint> from, std::optional<GradientPoint> to);
+// La même place, à l'échelle qu'il faut, même au-delà de 1000 % (dégradé d'un fichier importé)
+void placeGradientExactly(FillContent& f, Rect frame, GradientPoint from, GradientPoint to);
 
 // Le dégradé d'un tracé en mode Dégradé : le dégradé choisi (premier plan et arrière-plan devenus des couleurs fixes),
 // posé sur la zone de travail (« Aligner sur le calque » décoché), méthode Lisse, sans lissage (#12006). Les points d'un

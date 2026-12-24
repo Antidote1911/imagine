@@ -271,6 +271,8 @@ add_library(imagine_core STATIC
     src/core/xcf.h src/core/xcf.cpp
     src/core/pdn.h src/core/pdn.cpp
     src/core/zstd.h src/core/zstd.cpp
+    src/core/affinity.h src/core/affinity.cpp src/core/affinityfile.h src/core/affinityfile.cpp
+    src/core/affinitymodel.h src/core/affinitymodel.cpp src/core/affinityshapes.cpp
     src/core/align.h src/core/align.cpp
     src/core/guides.h src/core/guides.cpp
     src/core/geometry.h   src/core/geometry.cpp

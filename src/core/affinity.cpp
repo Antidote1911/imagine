@@ -1,0 +1,701 @@
+#include "affinity.h"
+
+#include "adjust.h"
+#include "affinitymodel.h"
+#include "color.h"
+#include "livegradient.h"
+#include "parallel.h"
+#include "psd/psd.h"
+#include "smartobject.h"
+#include "translate.h"
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace img {
+
+namespace {
+
+namespace af = affinity;
+using af::Matrix;
+using af::tr;
+
+constexpr uint64_t kMaxPixels = uint64_t(64) << 20;     // d'une image ou d'un masque posé dans le document
+constexpr uint64_t kPixelBytes = uint64_t(1) << 30;     // de tous ceux d'un document, décodés et gardés
+constexpr double kMaxSide = 300'000;
+constexpr double kPageGap = 64;                         // entre deux pages, en pixels
+constexpr double kFar = 1e7;                            // une coordonnée au-delà vient d'un fichier abîmé
+constexpr double kMaxTextSize = 10'000;
+
+class Builder {
+public:
+    Builder(const af::Document& d, const AffinityOptions& options) : options_(options)
+    {
+        // Les pages (Publisher) l'une à côté de l'autre
+        double w = 0, h = 0;
+        for (size_t i = 0; i < d.spreads.size(); ++i) {
+            const af::Box& b = d.spreads[i].bounds;
+            w += std::max(1.0, b.x1 - b.x0) + (i ? kPageGap : 0);
+            h = std::max(h, std::max(1.0, b.y1 - b.y0));
+        }
+        if (!std::isfinite(w) || !std::isfinite(h) || w > kMaxSide || h > kMaxSide) af::unsupported("le document dépasse 300 000 pixels de côté");
+        doc = Document(static_cast<int>(std::ceil(w)), static_cast<int>(std::ceil(h)));
+        doc.resolution = d.dpi;
+        canvas_ = doc.bounds();
+    }
+
+    void document(const af::Document& d)
+    {
+        const bool pages = d.spreads.size() > 1 || std::any_of(d.spreads.begin(), d.spreads.end(), [](const af::Spread& s) { return s.pages.size() > 1; });
+        double x = 0;
+        for (size_t i = 0; i < d.spreads.size(); ++i) {
+            const af::Spread& sp = d.spreads[i];
+            toDoc_ = {1, 0, 0, 1, x - sp.bounds.x0, -sp.bounds.y0};
+            for (const af::Node& n : sp.nodes) layer(n, pages ? 1 : 0);
+            if (pages) { // chaque page est un plan de travail qui tient ce qui y est dessiné
+                Layer page;
+                page.name = arg(tr("Page %1"), std::to_string(i + 1));
+                page.group = true;
+                page.artboard = Artboard{};
+                page.artboard->rect = boxIn(toDoc_, sp.pages.empty() ? sp.bounds : sp.pages.front());
+                layers_.push_back(std::move(page));
+                if (sp.pages.size() > 1) warn("pages en regard (importées en un seul plan de travail par planche)");
+            }
+            x += std::max(1.0, sp.bounds.x1 - sp.bounds.x0) + kPageGap;
+        }
+        const bool boards = std::any_of(layers_.begin(), layers_.end(), [](const Layer& l) { return l.artboard.has_value(); });
+        if ((!d.spreads.front().transparent && !boards) || layers_.empty()) {
+            Layer back;
+            back.name = tr("Arrière-plan");
+            if (!d.spreads.front().transparent) {
+                back.background = true;
+                back.pixels.fillRect(canvas_, {255, 255, 255, 255});
+            } else {
+                back.name = tr("Calque");
+            }
+            layers_.insert(layers_.begin(), std::move(back));
+        }
+        const int top = static_cast<int>(layers_.size()) - 1;
+        doc.restore(std::move(layers_), top);
+    }
+
+    Document doc;
+    std::vector<std::string> warnings;
+
+private:
+    const AffinityOptions& options_;
+    Rect canvas_;
+    Matrix toDoc_; // des pixels de la page à ceux du document
+    uint64_t budget_ = kPixelBytes;
+    std::vector<Layer> layers_;
+
+    void warn(const char* text)
+    {
+        std::string t = tr(text);
+        if (std::find(warnings.begin(), warnings.end(), t) == warnings.end()) warnings.push_back(std::move(t));
+    }
+    bool charge(uint64_t bytes)
+    {
+        if (bytes > budget_) {
+            warn("images au-delà de la mémoire permise pour un document (laissées de côté)");
+            return false;
+        }
+        budget_ -= bytes;
+        return true;
+    }
+    static uint64_t tileBytes(const Rect& r) // une tuile est gardée entière
+    {
+        if (r.empty()) return 0;
+        const auto tiles = [](int from, int to) { return static_cast<uint64_t>((to + 2 * int(kFar)) / kTile - (from + 2 * int(kFar)) / kTile + 1); };
+        return tiles(r.x, r.right() - 1) * tiles(r.y, r.bottom() - 1) * kTile * kTile * 4;
+    }
+
+    // Le rectangle entier qui contient b vu par m, sans limite ; rien s'il est démesuré
+    static std::optional<Rect> wholeBox(const Matrix& m, const af::Box& b)
+    {
+        double x0 = kFar, y0 = kFar, x1 = -kFar, y1 = -kFar;
+        for (const af::Point& c : b.corners()) {
+            const af::Point p = m.apply(c);
+            if (!(std::abs(p.x) < kFar && std::abs(p.y) < kFar)) return std::nullopt;
+            x0 = std::min(x0, p.x), y0 = std::min(y0, p.y), x1 = std::max(x1, p.x), y1 = std::max(y1, p.y);
+        }
+        const int x = static_cast<int>(std::floor(x0)), y = static_cast<int>(std::floor(y0));
+        return Rect{x, y, static_cast<int>(std::ceil(x1)) - x, static_cast<int>(std::ceil(y1)) - y};
+    }
+    // Le même, rogné à la zone de travail
+    Rect boxIn(const Matrix& m, const af::Box& b) const
+    {
+        double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+        for (const af::Point& c : b.corners()) {
+            const af::Point p = m.apply(c);
+            x0 = std::min(x0, p.x), y0 = std::min(y0, p.y), x1 = std::max(x1, p.x), y1 = std::max(y1, p.y);
+        }
+        const auto in = [](double v, int most) { return static_cast<int>(std::isnan(v) ? 0 : std::clamp(v, 0.0, double(most))); };
+        const int x = in(std::floor(x0), canvas_.w), y = in(std::floor(y0), canvas_.h);
+        return {x, y, std::max(0, in(std::ceil(x1), canvas_.w) - x), std::max(0, in(std::ceil(y1), canvas_.h) - y)};
+    }
+
+    BlendMode blend(af::Blend b)
+    {
+        using A = af::Blend;
+        using B = BlendMode;
+        switch (b) {
+        case A::Normal: return B::Normal;
+        case A::PassThrough: return B::PassThrough;
+        case A::Darken: return B::Darken;
+        case A::DarkerColor: return B::DarkerColor;
+        case A::Multiply: return B::Multiply;
+        case A::ColorBurn: return B::ColorBurn;
+        case A::Lighten: return B::Lighten;
+        case A::LighterColor: return B::LighterColor;
+        case A::Screen: return B::Screen;
+        case A::ColorDodge: return B::ColorDodge;
+        case A::Add: return B::Add;
+        case A::Overlay: return B::Overlay;
+        case A::SoftLight: return B::SoftLight;
+        case A::HardLight: return B::HardLight;
+        case A::VividLight: return B::VividLight;
+        case A::PinLight: return B::PinLight;
+        case A::LinearLight: return B::LinearLight;
+        case A::HardMix: return B::HardMix;
+        case A::Difference: return B::Difference;
+        case A::Exclusion: return B::Exclusion;
+        case A::Subtract: return B::Subtract;
+        case A::Hue: return B::Hue;
+        case A::Saturation: return B::Saturation;
+        case A::Luminosity: return B::Luminosity;
+        case A::Color: return B::Color;
+        default: break;
+        }
+        warn("modes de fusion Moyenne, Négation, Réflexion, Lueur et Effacer (importés en mode Normal)");
+        return B::Normal;
+    }
+
+    static std::string defaultName(const af::Node& n)
+    {
+        using K = af::Node::Kind;
+        switch (n.kind) {
+        case K::Layer: return tr("Calque");
+        case K::Artboard: return tr("Plan de travail");
+        case K::Shape: return tr("Forme");
+        case K::Text: return tr("Texte");
+        case K::Image: return tr("Image");
+        case K::Table: return tr("Tableau");
+        case K::Master: return tr("Page maîtresse");
+        default: return tr("Groupe");
+        }
+    }
+
+    // Ce que l'élément n donne à son calque : nom, visibilité, opacité, mode et verrou
+    void dress(Layer& l, const af::Node& n, int depth)
+    {
+        l.name = n.name.empty() ? defaultName(n) : n.name;
+        l.depth = depth;
+        l.visible = n.visible;
+        l.opacity = static_cast<uint8_t>(std::lround(n.opacity * 255));
+        l.blend = blend(n.blend);
+        if (!l.group && l.blend == BlendMode::PassThrough) l.blend = BlendMode::Normal;
+        if (n.locked) l.locks = LockAll;
+        if (l.group) l.expanded = false;
+    }
+
+    // Un élément et son contenu, posés sur la pile : les enfants d'abord, leur groupe ensuite
+    void layer(const af::Node& n, int depth)
+    {
+        cancellationPoint();
+        using K = af::Node::Kind;
+        Layer own; // ce que l'élément dessine lui-même
+        bool draws = false;
+        if (n.kind == K::Shape) draws = shape(n, own);
+        else if (n.kind == K::Text) draws = text(n.text, own);
+        else if (n.kind == K::Image) draws = picture(n.picture, own);
+
+        // Une forme rogne ses enfants : un groupe masqué par son contour, la forme en bas. Le masque vectoriel d'une forme seule
+        // demande aussi un groupe : celui de son calque est sa forme
+        const size_t start = layers_.size();
+        const bool wraps = draws && (!n.children.empty() || (n.kind == K::Shape && n.mask));
+        if (wraps) {
+            own.name = n.name.empty() ? defaultName(n) : n.name;
+            own.depth = depth + 1;
+            layers_.push_back(own);
+        }
+        for (const af::Node& c : n.children) layer(c, depth + 1);
+        const bool filled = layers_.size() > start + (wraps ? 1 : 0);
+        Layer l;
+        if (draws && !filled && !(n.kind == K::Shape && n.mask)) {
+            layers_.resize(start);
+            l = std::move(own);
+        } else {
+            if (!filled && !draws && (n.kind == K::Unsupported || n.kind == K::Shape || n.kind == K::Text || n.kind == K::Image)) return;
+            l.group = true;
+            if (n.kind == K::Shape && draws && filled) {
+                l.vmask.emplace();
+                l.vmask->path = path(n.outline);
+                if (n.stroke) warn("contours des formes qui rognent d'autres calques (rognés eux aussi)");
+            }
+        }
+        if (n.kind == K::Artboard) board(n, l, depth);
+        dress(l, n, depth);
+        if (const Path mask = n.mask ? path(*n.mask) : Path(); !mask.empty()) {
+            if (l.vmask) { // le contour de la forme et le masque : deux groupes
+                Layer inner = l;
+                inner.opacity = 255;
+                inner.locks = 0;
+                inner.visible = true;
+                if (inner.blend != BlendMode::PassThrough) inner.blend = BlendMode::Normal;
+                for (size_t i = start; i < layers_.size(); ++i) ++layers_[i].depth;
+                inner.depth = depth + 1;
+                layers_.push_back(std::move(inner));
+            }
+            l.vmask.emplace();
+            l.vmask->path = mask;
+        }
+        if (n.pixelMask) pixelMask(*n.pixelMask, l);
+        if (l.mask && !l.group && l.fill && l.fill->kind == FillContent::Kind::Gradient) {
+            // Aligné sur le calque, son cadre deviendrait celui du masque : il se règle sur la zone de travail
+            auto f = std::make_shared<FillContent>(*l.fill);
+            const GradientLine line = gradientHandles(*f, shapeFrame(*l.vmask));
+            f->align = false;
+            placeGradientExactly(*f, canvas_, line.start, line.end);
+            l.fill = std::move(f);
+        }
+        layers_.push_back(std::move(l));
+    }
+
+    void board(const af::Node& n, Layer& l, int depth)
+    {
+        if (n.type != af::tag("ShpN")) warn("un plan de travail au contour converti en courbe (importé avec son rectangle)");
+        const Rect r = boxIn(toDoc_, n.board);
+        if (depth) { // un plan de travail est au premier niveau : dans un groupe, un masque le rogne
+            Subpath s;
+            s.closed = true;
+            for (const auto& [x, y] : {std::pair{r.x, r.y}, {r.right(), r.y}, {r.right(), r.bottom()}, {r.x, r.bottom()}}) s.knots.push_back(Knot::corner(x, y));
+            l.vmask.emplace();
+            l.vmask->path.subpaths.push_back(std::move(s));
+            warn("plans de travail dans un groupe ou une page (importés en groupes masqués, sans leur fond)");
+            return;
+        }
+        l.artboard.emplace();
+        l.artboard->rect = r;
+        l.artboard->background = Artboard::Background::Transparent;
+        if (const auto* c = std::get_if<af::Color>(&n.fill)) {
+            const auto rgb = color(*c);
+            const auto byte = [](double v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255)); };
+            if (c->alpha > 0) {
+                l.artboard->background = Artboard::Background::Custom;
+                l.artboard->color = {byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(c->alpha)};
+            }
+        } else if (std::holds_alternative<af::Gradient>(n.fill)) {
+            warn("fonds de plan de travail autres qu'une couleur unie (importés transparents)");
+        }
+    }
+
+    // ------------------------------------------------------------ formes
+
+    static std::array<float, 3> color(const af::Color& c)
+    {
+        const auto f = [&](size_t i) { return static_cast<float>(std::clamp(c.v[i], 0.0, 1.0)); };
+        switch (c.model) {
+        case af::Color::Model::Rgb: return {f(0), f(1), f(2)};
+        case af::Color::Model::Gray: return {f(0), f(0), f(0)};
+        case af::Color::Model::Cmyk: return cmykToRgb({f(0), f(1), f(2), f(3)});
+        default: break;
+        }
+        const auto in = [](double v, double lo, double hi) { return static_cast<float>(std::clamp(v, lo, hi)); };
+        std::array<float, 3> rgb = labToSrgb(std::array<float, 3>{in(c.v[0], 0, 100), in(c.v[1], -128, 127), in(c.v[2], -128, 127)});
+        for (float& v : rgb) v = std::clamp(v, 0.f, 1.f);
+        return rgb;
+    }
+
+    static PathPoint pathPoint(const Matrix& m, af::Point p)
+    {
+        const af::Point q = m.apply(p);
+        return {q.x, q.y};
+    }
+
+    Path path(const af::Outline& o)
+    {
+        Path out;
+        for (const af::Contour& c : o.contours) {
+            Subpath s;
+            s.closed = c.closed;
+            const PathPoint start = pathPoint(toDoc_, c.start);
+            s.knots.push_back({start, start, start, false});
+            for (const auto& [out1, in2, end] : c.segments) {
+                s.knots.back().out = pathPoint(toDoc_, out1);
+                const PathPoint e = pathPoint(toDoc_, end);
+                s.knots.push_back({e, pathPoint(toDoc_, in2), e, false});
+            }
+            // Un contour fermé qui finit où il commence : le dernier point est le premier
+            if (const Knot& last = s.knots.back(); s.closed && s.knots.size() > 1 && std::abs(last.anchor.x - start.x) < 1e-9 && std::abs(last.anchor.y - start.y) < 1e-9) {
+                s.knots.front().in = last.in;
+                s.knots.pop_back();
+            }
+            const auto near = [](PathPoint p) { return std::abs(p.x) < kFar && std::abs(p.y) < kFar; };
+            if (!std::all_of(s.knots.begin(), s.knots.end(), [&](const Knot& k) { return near(k.anchor) && near(k.in) && near(k.out); })) {
+                warn("contours aux coordonnées démesurées (laissés de côté)");
+                continue;
+            }
+            // Pair-impair : un seul composant, où les contours intérieurs percent des trous
+            if (o.evenOdd && !out.subpaths.empty()) s.op = PathOp::Join;
+            out.subpaths.push_back(std::move(s));
+        }
+        if (o.evenOdd) out.rule = FillRule::EvenOdd;
+        return out;
+    }
+
+    Rect shapeFrame(const VectorMask& mask) const
+    {
+        static const auto any = std::make_shared<const FillContent>();
+        Layer l;
+        l.fill = any;
+        l.vmask = mask;
+        return fillFrame(l, canvas_);
+    }
+
+    std::shared_ptr<const FillContent> gradient(const af::Gradient& g, Rect frame)
+    {
+        using K = af::Gradient::Kind;
+        FillContent f;
+        f.kind = FillContent::Kind::Gradient;
+        f.style = g.kind == K::Linear ? GradientType::Linear : g.kind == K::Radial ? GradientType::Radial : GradientType::Angle;
+        const Matrix m = g.transform.then(toDoc_);
+        const af::Point o = m.apply({0, 0}), e = m.apply({1, 0}), v = m.apply({0, 1});
+        for (const af::Point& p : {o, e, v})
+            if (!(std::abs(p.x) < kFar && std::abs(p.y) < kFar)) {
+                warn("dégradés aux coordonnées démesurées (laissés de côté)");
+                return nullptr;
+            }
+        const double u = std::hypot(e.x - o.x, e.y - o.y), w = std::hypot(v.x - o.x, v.y - o.y);
+        if (g.kind == K::Radial && u > 0 && std::abs(w / u - 1) > 0.01) warn("dégradés elliptiques (importés circulaires)");
+        f.angle = 0;
+        placeGradientExactly(f, frame, {o.x, o.y}, {e.x, e.y});
+        bool opaque = true;
+        for (size_t i = 0; i < g.stops.size(); ++i) {
+            const auto& s = g.stops[i];
+            f.stops.emplace_back(static_cast<float>(s.offset), color(s.color));
+            f.opacity.emplace_back(static_cast<float>(s.offset), static_cast<float>(s.color.alpha));
+            opaque &= s.color.alpha >= 1;
+            if (i + 1 < g.stops.size()) f.midpoints.push_back(static_cast<float>(s.middle()));
+        }
+        if (opaque) f.opacity.clear();
+        else f.opacityMidpoints = f.midpoints;
+        return std::make_shared<const FillContent>(std::move(f));
+    }
+
+    bool shape(const af::Node& n, Layer& l)
+    {
+        l.shape = true;
+        l.vmask.emplace();
+        l.vmask->path = path(n.outline);
+        if (l.vmask->path.subpaths.empty() && !n.outline.contours.empty()) return false;
+        const Rect frame = shapeFrame(*l.vmask);
+        l.fillOpacity = 0; // sans fond, comme à la lecture d'un PSD
+        if (const auto* c = std::get_if<af::Color>(&n.fill)) {
+            FillContent f;
+            f.color = color(*c);
+            l.fill = std::make_shared<const FillContent>(std::move(f));
+            l.fillOpacity = static_cast<uint8_t>(std::lround(std::clamp(c->alpha, 0.0, 1.0) * 255));
+        } else if (const auto* g = std::get_if<af::Gradient>(&n.fill)) {
+            if (auto f = gradient(*g, frame)) {
+                l.fill = std::move(f);
+                l.fillOpacity = 255;
+            }
+        }
+        if (!l.fill) l.fill = std::make_shared<const FillContent>();
+        if (!n.stroke) return true;
+        const af::Stroke& s = *n.stroke;
+        ShapeStroke out;
+        if (const auto* c = std::get_if<af::Color>(&s.paint)) {
+            out.color = color(*c);
+            out.opacity = static_cast<float>(std::clamp(c->alpha, 0.0, 1.0));
+        } else if (const auto* g = std::get_if<af::Gradient>(&s.paint)) {
+            out.paint = gradient(*g, frame);
+            if (!out.paint) return true;
+        } else {
+            return true;
+        }
+        if (!(s.width <= kMaxSide)) {
+            warn("contours d'une épaisseur démesurée (laissés de côté)");
+            return true;
+        }
+        if (s.behind) warn("contours dessinés derrière leur fond (importés devant)");
+        out.width = static_cast<float>(s.width);
+        out.align = s.align == af::Stroke::Align::Inside ? StrokeAlign::Inside : s.align == af::Stroke::Align::Outside ? StrokeAlign::Outside : StrokeAlign::Center;
+        out.cap = s.cap == af::Stroke::Cap::Butt ? LineCap::Butt : s.cap == af::Stroke::Cap::Round ? LineCap::Round : LineCap::Square;
+        out.join = s.join == af::Stroke::Join::Miter ? LineJoin::Miter : LineJoin::Round;
+        out.miterLimit = static_cast<float>(std::clamp(s.miterLimit, 1.0, 1000.0));
+        const auto dash = [](double v) { return static_cast<float>(std::clamp(v, -1e6, 1e6)); };
+        for (const double d : s.dashes) out.dashes.push_back(dash(d));
+        out.dashOffset = std::isfinite(s.dashOffset) ? dash(s.dashOffset) : 0;
+        l.stroke = std::move(out);
+        return true;
+    }
+
+    // ------------------------------------------------------------ texte
+
+    static std::string fontStyle(int weight, bool italic)
+    {
+        static constexpr const char* kNames[] = {"Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"};
+        const std::string name = kNames[(std::clamp(weight, 100, 900) + 50) / 100 - 1];
+        return !italic ? name : name == "Regular" ? "Italic" : name + " Italic";
+    }
+
+    bool text(const af::Text& t, Layer& l)
+    {
+        const af::Point origin = t.frame ? af::Point{t.frame->x0, t.frame->y0} : t.anchor;
+        const Matrix m = Matrix{1, 0, 0, 1, origin.x, origin.y}.then(t.transform).then(toDoc_);
+        const double k = std::max(m.scale(), 1e-9);
+        TextContent c;
+        // L'étirement d'un cadre change ses côtés, pas la forme de ses caractères
+        const double across = t.frame ? std::max(std::hypot(m.a, m.b), 1e-9) : k, down = t.frame ? std::max(std::hypot(m.c, m.d), 1e-9) : k;
+        c.m = {m.a / across, m.b / across, m.c / down, m.d / down, m.e, m.f};
+        if (std::any_of(c.m.begin(), c.m.end(), [](double v) { return !(std::abs(v) < kFar); })) {
+            warn("textes dont la place n'est pas valide (laissés de côté)");
+            return false;
+        }
+        for (const af::Run& r : t.runs) {
+            CharStyle s;
+            s.family = r.family;
+            s.style = fontStyle(r.weight, r.italic);
+            if (s.family.empty() && !r.postscript.empty()) std::tie(s.family, s.style) = fontOfPostScript(r.postscript);
+            const double size = r.size * t.typeScale;
+            if (!(size <= kMaxTextSize)) warn("textes de plus de 10 000 pixels de corps (ramenés à cette taille)");
+            s.size = static_cast<float>(std::clamp(std::isfinite(size) ? size : kMaxTextSize, 0.01, kMaxTextSize));
+            s.color = color(r.color);
+            if (r.color.alpha < 0.999) warn("texte à demi transparent (importé opaque)");
+            s.tracking = static_cast<int>(std::lround(std::clamp(r.tracking * 1000, -1e5, 1e5)));
+            if (r.leading) s.leading = static_cast<float>(std::clamp(*r.leading * t.typeScale, 0.0, 10 * kMaxTextSize));
+            std::string plain;
+            for (size_t i = 0; i < r.text.size(); ++i) {
+                // Affinity sépare les paragraphes par U+2029 et les lignes par U+2028
+                if (r.text.compare(i, 3, "\u2028") == 0 || r.text.compare(i, 3, "\u2029") == 0) plain += '\n', i += 2;
+                else plain += r.text[i] == '\r' ? '\n' : r.text[i];
+            }
+            if (c.text.empty()) c.firstStyle() = s;
+            else if (!(c.styleAt(c.text.size()) == s)) c.runs.push_back({c.text.size(), s});
+            c.text += plain;
+        }
+        c.align = t.align == af::Text::Align::Center ? ParaStyle::Align::Center : t.align == af::Text::Align::Right ? ParaStyle::Align::Right : ParaStyle::Align::Left;
+        if (t.align == af::Text::Align::Justify) c.justify = ParaStyle::Justify::LastLeft;
+        if (t.frame) {
+            c.box = true;
+            const auto side = [](double v) { return std::isfinite(v) ? std::clamp(v, 0.0, kFar) : 0; };
+            c.boxW = side((t.frame->x1 - t.frame->x0) * across);
+            c.boxH = side((t.frame->y1 - t.frame->y0) * down);
+        }
+        l.text = std::make_shared<const TextContent>(std::move(c));
+        return true;
+    }
+
+    // ------------------------------------------------------------ images
+
+    bool picture(const af::Picture& p, Layer& l)
+    {
+        const Matrix place = p.transform.then(toDoc_);
+        if (!p.encoded) return resample(p.width, p.height, p.bytes.data(), true, place, l, false);
+        std::optional<Document> image = options_.openImage ? options_.openImage(p.bytes) : std::nullopt;
+        if (!image || image->width() <= 0 || image->height() <= 0) {
+            warn("images incorporées qui ne se décodent pas (laissées de côté)");
+            return false;
+        }
+        const auto w = static_cast<uint32_t>(image->width()), h = static_cast<uint32_t>(image->height());
+        const uint64_t area = uint64_t(w) * h;
+        if (area > kMaxPixels) {
+            warn("images de plus de 64 mégapixels (laissées de côté)");
+            return false;
+        }
+        if (!charge(area * 4)) return false;
+        // Sa grille couvre la taille qu'Affinity donne à l'image, quelle que soit celle du fichier
+        const Matrix m = Matrix{double(p.width) / w, 0, 0, double(p.height) / h, 0, 0}.then(place);
+        const auto box = wholeBox(m, {0, 0, double(w), double(h)});
+        if (!m.inverted() || (box && box->empty())) return false;
+        if (box && uint64_t(box->w) * uint64_t(box->h) <= kMaxPixels) {
+            // Une image placée garde son fichier : un objet dynamique au même placement
+            if (!charge(tileBytes(*box))) return false;
+            const Affine at{m.a, m.b, m.c, m.d, m.e, m.f};
+            l = smartLayerFromDocument(std::move(*image), {}, tr("Image Affinity"), homographyOf(at));
+            return true;
+        }
+        warn("images agrandies à plus de 64 mégapixels (importées en pixels, rognées à la zone de travail)");
+        std::vector<uint8_t> pixels(size_t(area) * 4);
+        image->composite(image->bounds(), pixels.data(), std::ptrdiff_t(w) * 4);
+        return resample(w, h, pixels.data(), false, m, l, false);
+    }
+
+    void pixelMask(const af::Picture& p, Layer& l)
+    {
+        Layer gray;
+        gray.pixels.setFillValue({0, 0, 0, 255});
+        if (!resample(p.width, p.height, p.bytes.data(), false, p.transform.then(toDoc_), gray, true)) return;
+        l.mask.emplace(uint8_t(0));
+        l.mask->pixels = std::move(gray.pixels);
+        l.mask->pixels.packGray();
+    }
+
+    // Les pixels src (RVBA) vus par m, en bilinéaire sur des valeurs prémultipliées, rognés à la zone de travail ; copie exacte
+    // pour une translation entière. Hors de l'image : transparent, ou noir pour un masque
+    bool resample(uint32_t w, uint32_t h, const uint8_t* src, bool straight, const Matrix& m, Layer& out, bool mask)
+    {
+        const auto inverse = m.inverted();
+        const Rect r = boxIn(m, {0, 0, double(w), double(h)});
+        if (!inverse || r.empty()) return true;
+        if (uint64_t(r.w) * uint64_t(r.h) > kMaxPixels) {
+            warn("images de plus de 64 mégapixels dans la zone de travail (laissées de côté)");
+            return false;
+        }
+        if (!charge(tileBytes(r))) return false;
+        const auto whole = [](double v) { return v == std::floor(v); };
+        const bool exact = m.a == 1 && m.d == 1 && m.b == 0 && m.c == 0 && whole(m.e) && whole(m.f);
+        const auto premultiplied = [&](int64_t x, int64_t y, double* px) {
+            px[0] = px[1] = px[2] = px[3] = 0;
+            if (x < 0 || y < 0 || x >= int64_t(w) || y >= int64_t(h)) return;
+            const uint8_t* p = src + (size_t(y) * w + size_t(x)) * 4;
+            const double a = straight ? p[3] / 255.0 : 1;
+            for (int k = 0; k < 3; ++k) px[k] = p[k] * a;
+            px[3] = p[3];
+        };
+        // Par bandes d'une tuile de haut, chacune dans ses propres rangées de tuiles
+        std::vector<uint8_t> band;
+        for (int top = r.y; top < r.bottom();) {
+            const int bottom = std::min(r.bottom(), (top / kTile + 1) * kTile);
+            band.assign(size_t(r.w) * size_t(bottom - top) * 4, 0);
+            parallelRows(bottom - top, size_t(r.w) * size_t(bottom - top), [&](int row) {
+                uint8_t* o = band.data() + size_t(row) * size_t(r.w) * 4;
+                for (int col = 0; col < r.w; ++col, o += 4) {
+                    const af::Point p = inverse->apply({r.x + col + 0.5, top + row + 0.5});
+                    double sum[4] = {};
+                    if (exact) {
+                        premultiplied(int64_t(std::floor(p.x)), int64_t(std::floor(p.y)), sum);
+                    } else {
+                        const double fx = std::floor(p.x - 0.5), fy = std::floor(p.y - 0.5), tx = p.x - 0.5 - fx, ty = p.y - 0.5 - fy;
+                        if (!(std::abs(fx) < 1e15 && std::abs(fy) < 1e15)) continue;
+                        double px[4];
+                        for (int i = 0; i < 4; ++i) {
+                            const double weight = (i & 1 ? tx : 1 - tx) * (i & 2 ? ty : 1 - ty);
+                            premultiplied(int64_t(fx) + (i & 1), int64_t(fy) + (i >> 1), px);
+                            for (int k = 0; k < 4; ++k) sum[k] += px[k] * weight;
+                        }
+                    }
+                    for (int k = 0; k < 4; ++k) o[k] = static_cast<uint8_t>(std::clamp(std::lround(sum[k]), 0L, 255L));
+                    if (mask) o[3] = 255;
+                }
+            });
+            out.pixels.writeRect({r.x, top, r.w, bottom - top}, band.data(), std::ptrdiff_t(r.w) * 4);
+            top = bottom;
+        }
+        out.pixels.pruneEmpty();
+        return true;
+    }
+};
+
+uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+
+AffinityPreview previewOf(af::Bytes file)
+{
+    constexpr size_t kMaxBytes = size_t(16) << 20;
+    const af::Header h = af::readHeader(file);
+    if (!h.thumbnailOffset) af::unsupported("aucun aperçu incorporé");
+    if (h.thumbnailOffset < 72 || h.thumbnailOffset >= file.size) af::malformed("place de l'aperçu incorporé");
+    af::Cursor c{file, static_cast<size_t>(h.thumbnailOffset)};
+    if (std::memcmp(c.take(8), "\xff\xff\xff\xffThmb", 8) != 0) af::malformed("fiche de l'aperçu incorporé");
+    const uint32_t version = c.u32(), length = c.u32(), start = c.u32(), zero = c.u32(), size = c.u32();
+    if (version != 1 || c.u8() != 1) af::unsupported("version de l'aperçu incorporé");
+    if (size > kMaxBytes) af::limited("aperçu incorporé de plus de 16 Mio");
+    if (start != 29 || zero != 0 || length != uint64_t(size) + 13) af::malformed("longueurs de l'aperçu incorporé");
+    const uint8_t* png = c.take(size);
+    if (size < 33 || std::memcmp(png, "\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16) != 0) af::malformed("l'aperçu incorporé n'est pas un PNG");
+    AffinityPreview out;
+    out.width = be32(png + 16);
+    out.height = be32(png + 20);
+    if (!out.width || !out.height || out.width > 4096 || out.height > 4096) af::limited("aperçu incorporé de plus de 4 096 pixels de côté");
+    // Un PNG entier et un seul, de forme simple : chaque bloc vérifié avant de passer au décodeur
+    af::Cursor chunks{{png, size}, 8};
+    bool palette = false, pixels = false, ended = false;
+    for (bool first = true;; first = false) {
+        const size_t at = chunks.pos;
+        const uint32_t bytes = be32(chunks.take(4));
+        const uint8_t* body = chunks.take(size_t(bytes) + 4);
+        if (crc32(crc32(0, nullptr, 0), body, bytes + 4) != be32(chunks.take(4))) af::malformed("somme d'un bloc PNG de l'aperçu");
+        const std::string_view kind(reinterpret_cast<const char*>(body), 4);
+        if (!std::all_of(kind.begin(), kind.end(), [](char k) { return (k >= 'A' && k <= 'Z') || (k >= 'a' && k <= 'z'); })) af::malformed("bloc PNG de l'aperçu");
+        if (kind == "IHDR" ? !first || at != 8 : kind == "PLTE" ? palette || pixels : kind == "IDAT" ? ended : false) af::malformed("ordre des blocs PNG de l'aperçu");
+        palette |= kind == "PLTE";
+        if (kind == "IDAT") pixels = true;
+        else if (pixels) ended = true;
+        if (kind == "IEND") {
+            if (!pixels || bytes || chunks.left()) af::malformed("fin du PNG de l'aperçu");
+            break;
+        }
+        const bool known = kind == "IHDR" || kind == "PLTE" || kind == "IDAT";
+        if ((!known && kind[0] <= 'Z') || kind == "zTXt" || kind == "iTXt" || kind == "iCCP" || kind == "acTL" || kind == "fcTL" || kind == "fdAT")
+            af::unsupported("bloc PNG de l'aperçu");
+    }
+    out.png.assign(png, png + size);
+    return out;
+}
+
+} // namespace
+
+bool isAffinity(const uint8_t* data, size_t size) { return af::isContainer({data, size}); }
+
+std::optional<AffinityPreview> affinityPreview(const uint8_t* data, size_t size, std::string& error)
+{
+    try {
+        return previewOf({data, size});
+    } catch (const af::Error& e) {
+        error = e.what();
+        return std::nullopt;
+    }
+}
+
+AffinityResult readAffinity(const uint8_t* data, size_t size, const AffinityOptions& options)
+{
+    AffinityResult out;
+    std::string native;
+    std::optional<af::Document> model;
+    try {
+        model = af::readDocument({data, size}, {}, options.imagePixels);
+    } catch (const af::Error& e) {
+        native = e.what();
+    }
+    if (model) {
+        try {
+            Builder b(*model, options);
+            b.document(*model);
+            out.doc = std::move(b.doc);
+            const std::string line = tr("Affinity : non importé ou approché : %1.");
+            for (auto* list : {&model->warnings, &b.warnings})
+                for (const std::string& w : *list) out.warnings.push_back(arg(line, w));
+            out.ok = true;
+        } catch (const af::Error& e) {
+            out.error = e.what();
+        }
+        return out;
+    }
+    std::string why;
+    const auto preview = affinityPreview(data, size, why);
+    std::optional<Document> image = preview && options.openImage ? options.openImage(preview->png) : std::nullopt;
+    if (!image || image->layerCount() == 0) {
+        if (preview) why = tr("son image ne se décode pas");
+        out.error = arg(arg(tr("%1 ; son aperçu incorporé est illisible aussi (%2)"), native), why);
+        return out;
+    }
+    out.doc = std::move(*image);
+    Layer& l = out.doc.layer(0);
+    l.name = tr("Aperçu Affinity");
+    l.background = false;
+    l.locks = 0;
+    out.ok = out.preview = true;
+    out.warnings.push_back(arg(arg(arg(tr("Le document Affinity n'a pas pu être lu (%1). Seul son aperçu incorporé, un PNG de %2 × %3 pixels, est ouvert ; il peut être plus petit que le document et n'a ni calques, ni "
+                                          "tracés, ni textes, ni pages. Enregistrez une copie : le fichier Affinity ne peut pas être réécrit. Pour l'image en pleine taille, exportez un PSD ou un PNG depuis Affinity."),
+                                       native),
+                                   std::to_string(preview->width)),
+                               std::to_string(preview->height)));
+    return out;
+}
+
+} // namespace img

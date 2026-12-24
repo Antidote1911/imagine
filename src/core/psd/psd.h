@@ -70,5 +70,7 @@ GpsRows psdGps(const Document& doc);
 CameraRows psdCamera(const Document& doc);
 // Supprimer le dernier effet d'un calque abandonne aussi les effets d'origine qu'Imagine n'a pas su lire (PhotoCraft)
 void dropPsdStyle(Layer& layer);
+// Famille et style d'une police dont un fichier ne donne que le nom PostScript (« MyriadPro-BoldIt » : Myriad Pro, Bold Italic)
+std::pair<std::string, std::string> fontOfPostScript(const std::string& name);
 
 } // namespace img
