@@ -37278,4 +37278,31 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>it is not responding</translation>
     </message>
 </context>
+<context>
+    <name>DocumentFonts</name>
+    <message>
+        <source>Le dossier « Document Fonts » n&apos;a pas pu être lu : ses polices ne sont pas chargées.</source>
+        <translation>The “Document Fonts” folder could not be read, so its fonts are not loaded.</translation>
+    </message>
+    <message>
+        <source>Dossier « Document Fonts », fichiers de police non chargés : %1 (%2).</source>
+        <translation>“Document Fonts” folder, font files not loaded: %1 (%2).</translation>
+    </message>
+    <message>
+        <source>plus de %1 fichiers</source>
+        <translation>more than %1 files</translation>
+    </message>
+    <message>
+        <source>plus de %1 Mo</source>
+        <translation>larger than %1 MB</translation>
+    </message>
+    <message>
+        <source>limite de taille des polices de documents dépassée</source>
+        <translation>over the size limit for document fonts</translation>
+    </message>
+    <message>
+        <source>illisibles, hors du dossier du document ou sans police</source>
+        <translation>unreadable, outside the document&apos;s folder, or not a font</translation>
+    </message>
+</context>
 </TS>

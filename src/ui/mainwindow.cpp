@@ -30,6 +30,7 @@
 #include "core/xcf.h"
 #include "pdfsave.h"
 #include "documentio.h"
+#include "documentfonts.h"
 #include "krafile.h"
 #include "orafile.h"
 #include "psdfiles.h"
@@ -6839,6 +6840,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
         const QString panel = presetPanels.value(QFileInfo(path).suffix().toLower());
         if (!panel.isEmpty()) return openPresetFile(path, panel);
     }
+    const documentfonts::Loaded fonts = documentfonts::load(path); // avant la lecture : ses textes les trouvent déjà
     img::Document doc;
     QFile file(path);
     if (file.open(QIODevice::ReadOnly) && rawio::matches(path, format.toLatin1(), file.peek(65536))) {
@@ -6862,6 +6864,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     addCanvas(session);
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     addRecent(path);
+    if (!fonts.notes.isEmpty()) statusBar()->showMessage(fonts.notes.join(QLatin1Char(' ')), 10000);
     fireScriptEvent(QStringLiteral("openDocument"));
     return true;
 }

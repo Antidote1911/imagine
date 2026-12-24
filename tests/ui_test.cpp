@@ -215,6 +215,7 @@
 #include "colorpicker.h"
 #include "colormenu.h"
 #include "documentarea.h"
+#include "documentfonts.h"
 #include "characterpanel.h"
 #include "paragraphpanel.h"
 #include "glyphspanel.h"
@@ -19933,6 +19934,49 @@ private slots:
         QVERIFY(px(50, 45) == 255 && px(50, 30) == 0 && px(50, 60) == 0);
         QSettings().remove(QStringLiteral("fillScript"));
         s->setUnsaved(false);
+    }
+
+    // Dossier « Document Fonts » à côté du fichier ouvert : ses polices servent sans installation (PhotoCraft #5464)
+    void documentFontsFolder()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString family = QStringLiteral("Imagine Language Test"), beside = dir.filePath(QStringLiteral("projet/Document Fonts"));
+        QVERIFY(QDir().mkpath(beside) && !QFontDatabase::hasFamily(family));
+        QImage white(8, 8, QImage::Format_RGB32);
+        white.fill(Qt::white);
+        const QString picture = dir.filePath(QStringLiteral("projet/image.png")), other = dir.filePath(QStringLiteral("seule.png"));
+        QVERIFY(white.save(picture) && white.save(other));
+        const QString font = beside + QStringLiteral("/Essai.TTF");
+        const auto write = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        // Illisible, ou un lien qui sort du dossier du document : signalé ; un autre fichier est ignoré
+        QVERIFY(write(font, "pas une police") && write(beside + QStringLiteral("/lisez-moi.txt"), "x"));
+        QVERIFY(QFile::link(QStringLiteral(IMAGINE_TEST_FIXTURES "/opentype.ttf"), beside + QStringLiteral("/dehors.ttf")));
+        documentfonts::Loaded got = documentfonts::load(picture);
+        QVERIFY(got.families.isEmpty());
+        QCOMPARE(got.notes.size(), 1);
+        QVERIFY(got.notes[0].contains(QStringLiteral(": 2 ")));
+        QVERIFY(documentfonts::load(other).notes.isEmpty()); // pas de dossier
+        // Remplacé sous le même nom, il est relu ; ouvrir le document rend sa police disponible
+        QFile fixture(QStringLiteral(IMAGINE_TEST_FIXTURES "/opentype.ttf"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        QVERIFY(QFile::remove(beside + QStringLiteral("/dehors.ttf")) && write(font, fixture.readAll()));
+        MainWindow w;
+        QVERIFY(w.openFile(picture));
+        QVERIFY(QFontDatabase::hasFamily(family));
+        img::CharStyle style;
+        style.family = family.toStdString();
+        style.style = "Regular";
+        QVERIFY(missingTextFont(style).isEmpty());
+        got = documentfonts::load(picture);
+        QCOMPARE(got.families, QStringList{family});
+        QVERIFY(got.notes.isEmpty());
+        // Rendu illisible, il quitte la session (les autres essais ne doivent pas voir la police)
+        QVERIFY(write(font, "pas une police"));
+        QVERIFY(documentfonts::load(picture).families.isEmpty() && !QFontDatabase::hasFamily(family));
     }
 
     // Une famille installée sans le style du texte : une police manquante comme une autre (PhotoCraft #10142)
