@@ -3,6 +3,7 @@
 #include "document.h"
 #include "filllayer.h"
 #include "geometry.h"
+#include "liveshape.h"
 #include "textlayer.h"
 
 #include <algorithm>
@@ -44,24 +45,11 @@ bool hasCss(const Layer& l)
     return true;
 }
 
-Rect unite(Rect a, Rect b)
-{
-    if (a.w <= 0 || a.h <= 0) return b;
-    if (b.w <= 0 || b.h <= 0) return a;
-    const int x0 = std::min(a.x, b.x), y0 = std::min(a.y, b.y);
-    const int x1 = std::max(a.x + a.w, b.x + b.w), y1 = std::max(a.y + a.h, b.y + b.h);
-    return {x0, y0, x1 - x0, y1 - y0};
-}
-
 // Rectangle placé d'un calque, dans le document
 Rect layerBounds(const Document& doc, int i)
 {
     const Layer& l = doc.layer(i);
-    if (l.group) {
-        Rect r{};
-        for (int c : doc.childrenOf(i)) r = unite(r, layerBounds(doc, c));
-        return r.w > 0 && r.h > 0 ? r : doc.bounds();
-    }
+    if (l.group) return l.artboard && !l.artboard->rect.empty() ? l.artboard->rect : doc.bounds();
     if (l.fill) { // forme : le contour de son tracé, dans la zone de travail
         if (!l.vmask) return {};
         const auto b = l.vmask->path.controlBounds();
@@ -96,7 +84,39 @@ void panelOrder(const Document& doc, int parent, bool inside, int picked, std::v
     }
 }
 
-std::string rule(const Document& doc, int i, int z, const std::string& defaultFamily)
+// Le tracé est celui que dessine la forme dynamique : chaque ancre de l'un est une ancre de l'autre, à un centième de pixel
+// près, dans un ordre et un sens quelconques. Un rectangle étiré d'un seul côté garde un rayon par coin, mais ses coins sont
+// devenus elliptiques
+bool draws(const LiveShape& live, const Path& path)
+{
+    const auto anchors = [](const Path& p) {
+        std::vector<PathPoint> out;
+        for (const Subpath& s : p.subpaths)
+            for (const Knot& k : s.knots) out.push_back(k.anchor);
+        return out;
+    };
+    const auto among = [](const std::vector<PathPoint>& some, const std::vector<PathPoint>& all) {
+        return std::ranges::all_of(some, [&](PathPoint p) { return std::ranges::any_of(all, [&](PathPoint q) { return std::abs(p.x - q.x) < 0.01 && std::abs(p.y - q.y) < 0.01; }); });
+    };
+    const auto have = anchors(path), want = anchors(livePath(live));
+    return among(have, want) && among(want, have);
+}
+
+// Une valeur pour quatre coins égaux, sinon haut gauche, haut droit, bas droit, bas gauche ; vide : rien à écrire
+std::string borderRadius(const VectorMask& m)
+{
+    const LiveShape* live = liveShape(m);
+    if (!live) return {};
+    if (live->kind == LiveShape::Kind::Ellipse) return "50%";
+    if (live->kind != LiveShape::Kind::Rect || std::ranges::none_of(live->radii, [](double r) { return r > 0; }) || !draws(*live, m.path)) return {};
+    const auto px = [](double r) { return cssNumber(std::max(r, 0.0)) + "px"; };
+    if (std::ranges::all_of(live->radii, [&](double r) { return r == live->radii[0]; })) return px(live->radii[0]);
+    std::string all;
+    for (double r : live->radii) all += (all.empty() ? "" : " ") + px(r);
+    return all;
+}
+
+std::string rule(const Document& doc, int i, int z, const std::string& defaultFamily, const CssInkOf& ink)
 {
     const Layer& l = doc.layer(i);
     if (!hasCss(l)) return {};
@@ -110,11 +130,29 @@ std::string rule(const Document& doc, int i, int z, const std::string& defaultFa
         props.emplace_back("font-size", cssNumber(t.size * pxPerPt) + "px");
         props.emplace_back("font-family", cssQuoted(t.family.empty() ? defaultFamily : t.family));
         props.emplace_back("color", rgb(t.color));
-        props.emplace_back("line-height", cssNumber(1.2)); // interlignage automatique
-        props.emplace_back("text-align", t.align == TextContent::Align::Center ? "center" : t.align == TextContent::Align::Right ? "right" : "left");
-        if (t.box) origin = t.map(0, 0); // texte de paragraphe : placé à son cadre, dimensionné par son texte
-        else sized = false;              // texte de point : sa position seulement
+        const double lineHeight = t.leading > 0 && t.size > 0 ? double(t.leading) / t.size : 1.2; // 1,2 : interlignage automatique
+        props.emplace_back("line-height", cssNumber(lineHeight));
+        props.emplace_back("text-align", t.justify != ParaStyle::Justify::None ? "justify"
+                                         : t.align == TextContent::Align::Center ? "center"
+                                         : t.align == TextContent::Align::Right  ? "right"
+                                                                                 : "left");
+        if (t.box) { // texte de paragraphe : placé à son cadre, plus bas d'un interlignage choisi, et dimensionné par son texte
+            origin = t.map(0, 0);
+            if (t.leading > 0) origin->second += t.leading * pxPerPt;
+        } else { // texte de point : sa position seulement
+            sized = false;
+            const auto close = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+            const bool plain = close(t.m[0], pxPerPt) && close(t.m[3], pxPerPt) && close(t.m[1], 0) && close(t.m[2], 0) && !t.warped() && !t.vertical && !t.shape;
+            if (auto m = ink && plain && bounds.w > 0 && bounds.h > 0 ? ink(t) : std::nullopt) {
+                for (double& v : m->ink) v *= pxPerPt;
+                m->baseline *= pxPerPt, m->cap *= pxPerPt;
+                const double size = t.size * pxPerPt; // Photoshop part de la hauteur de ligne qu'il écrit
+                const auto at = cssPointText(bounds, *m, size, std::round(lineHeight * 1000) / 1000 * size);
+                if (std::isfinite(at.first) && std::isfinite(at.second)) origin = at;
+            }
+        }
     } else if (l.fill) {
+        if (const std::string radius = borderRadius(*l.vmask); !radius.empty()) props.emplace_back("border-radius", radius);
         if (l.fill->kind == FillContent::Kind::Solid) props.emplace_back("background-color", rgb(l.fill->color));
         else props.emplace_back("background-image", "url(" + cssQuoted(l.name + ".png") + ")");
     } else if (!l.group) {
@@ -141,6 +179,17 @@ std::string rule(const Document& doc, int i, int z, const std::string& defaultFa
 std::string cssNumber(double v) { return decimals(std::isfinite(v) ? std::round(v * 1000) / 1000 : 0); }
 
 std::string cssPosition(double v) { return decimals(std::isfinite(v) ? std::floor(v * 1000 + 1e-6) / 1000 : 0); }
+
+// Mesuré par PhotoCraft dans Photoshop, en Arial et Times New Roman. À gauche : les pixels moins l'écart de l'encre à
+// l'origine. En haut : sans jambage, la ligne est centrée sur les pixels ; avec un jambage, sur la moitié des capitales
+// au-dessus de la ligne de base que donnent les pixels
+std::pair<double, double> cssPointText(Rect pix, const CssInk& m, double size, double lineHeight)
+{
+    const double left = pix.x - m.ink[0];
+    // Un « o » descend un peu sous la ligne de base, un « g » d'un cinquième du corps
+    if (m.ink[3] - m.baseline > 0.05 * size) return {left, pix.y - (m.ink[1] - m.baseline) - (lineHeight + m.cap) / 2};
+    return {left, (pix.y + pix.bottom()) / 2.0 - lineHeight / 2};
+}
 
 std::string cssClassName(const std::string& name)
 {
@@ -172,12 +221,20 @@ bool canCopyCss(const Document& doc)
 {
     const std::vector<int> picked = doc.selectedLayers();
     if (picked.size() != 1) return false;
+    switch (doc.color.format.mode) { // grisée dans ces modes, et pour un objet dynamique (mesuré par PhotoCraft, #18301)
+    case ColorMode::Cmyk:
+    case ColorMode::Grayscale:
+    case ColorMode::Lab:
+    case ColorMode::Indexed: return false;
+    default: break;
+    }
     const Layer& l = doc.layer(picked[0]);
+    if (l.smart) return false;
     if (isShape(l) && !l.visible) return false; // forme masquée (mesuré par PhotoCraft)
     return hasCss(l);
 }
 
-std::string layerCss(const Document& doc, const std::string& defaultFamily)
+std::string layerCss(const Document& doc, const std::string& defaultFamily, const CssInkOf& ink)
 {
     if (!canCopyCss(doc)) return {};
     std::map<int, int> z;
@@ -186,7 +243,7 @@ std::string layerCss(const Document& doc, const std::string& defaultFamily)
     std::vector<int> order;
     panelOrder(doc, -1, false, doc.selectedLayers()[0], order);
     std::string css;
-    for (int i : order) css += rule(doc, i, z[i], defaultFamily);
+    for (int i : order) css += rule(doc, i, z[i], defaultFamily, ink);
     return css;
 }
 

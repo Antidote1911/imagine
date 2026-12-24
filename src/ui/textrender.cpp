@@ -2588,19 +2588,39 @@ static std::optional<std::pair<double, double>> runReach(const QRawFont& font, c
     return std::isfinite(up) && std::isfinite(down) ? std::optional(std::pair{up, down}) : std::nullopt;
 }
 
-std::optional<TypeGuides> typeGuides(const img::TextContent& t)
+namespace {
+// Le cadre des lettres seules, sans souligné ni barré, et la première ligne de base ; vide sans encre
+std::pair<QRectF, double> letterInk(img::TextContent plain)
 {
-    if (t.box || t.shape || t.vertical || t.warped() || t.m[1] != 0 || t.m[2] != 0 || t.m[0] == 0 || t.m[3] == 0) return std::nullopt;
-    img::TextContent plain = t;
-    plain.restyle([](img::CharStyle& s) { s.styles &= static_cast<uint8_t>(~(img::CharStyle::Underline | img::CharStyle::Strikethrough)); }); // les lettres seules
+    plain.restyle([](img::CharStyle& s) { s.styles &= static_cast<uint8_t>(~(img::CharStyle::Underline | img::CharStyle::Strikethrough)); });
     const auto info = layoutText(plain);
-    if (info->lines.empty()) return std::nullopt;
+    if (info->lines.empty()) return {};
     QRectF ink;
     for (const TextGlyph& g : textGlyphs(*info))
         if (const QRectF r = g.path.boundingRect(); !r.isEmpty()) ink = ink.isNull() ? r : ink.united(r);
+    return {ink, info->lines.front().base};
+}
+} // namespace
+
+std::optional<img::CssInk> textCssInk(const img::TextContent& t)
+{
+    img::TextContent capital;
+    capital.text = "H";
+    capital.family = t.family;
+    capital.size = t.size;
+    const auto [ink, baseline] = letterInk(t);
+    const auto [cap, capBaseline] = letterInk(capital);
+    if (ink.isEmpty() || cap.isEmpty()) return std::nullopt;
+    return img::CssInk{{ink.left(), ink.top(), ink.right(), ink.bottom()}, baseline, capBaseline - cap.top()};
+}
+
+std::optional<TypeGuides> typeGuides(const img::TextContent& t)
+{
+    if (t.box || t.shape || t.vertical || t.warped() || t.m[1] != 0 || t.m[2] != 0 || t.m[0] == 0 || t.m[3] == 0) return std::nullopt;
+    const auto [ink, baseline] = letterInk(t);
     if (ink.isEmpty()) return std::nullopt;
     const QTransform m = matrixOf(t);
-    return TypeGuides{m.mapRect(ink), m.map(QPointF(0, info->lines.front().base))};
+    return TypeGuides{m.mapRect(ink), m.map(QPointF(0, baseline))};
 }
 
 std::optional<QRectF> textFrame(const img::TextContent& t, bool alone)

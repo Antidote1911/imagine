@@ -2625,7 +2625,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.copyCSS"), {[this] {
              // Calque › Copier CSS : le texte va dans le presse-papiers
              if (Session* s = idleSession()) {
-                 const std::string css = img::layerCss(s->doc(), defaultFontFamily().toStdString());
+                 const std::string css = img::layerCss(s->doc(), defaultFontFamily().toStdString(), textCssInk);
                  if (css.empty()) return;
                  QGuiApplication::clipboard()->setText(QString::fromStdString(css));
                  statusBar()->showMessage(tr("CSS copiée."), 6000);

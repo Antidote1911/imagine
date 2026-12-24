@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/layer.h"
+#include "core/layercss.h"
 #include "core/layersvg.h"
 #include "core/mask.h"
 #include "core/path.h"
@@ -165,5 +166,7 @@ struct TypeGuides {
     QPointF origin;
 };
 std::optional<TypeGuides> typeGuides(const img::TextContent& t);
+// Les mesures d'un texte de point pour Copier CSS, dans son espace ; rien sans encre
+std::optional<img::CssInk> textCssInk(const img::TextContent& t);
 // Masque du texte (outils Masque de texte), à la taille du document
 img::Mask textMask(const img::TextContent& t, int width, int height);

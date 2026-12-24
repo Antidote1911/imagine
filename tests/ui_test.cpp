@@ -72184,6 +72184,22 @@ private slots:
         const QString css = QGuiApplication::clipboard()->text();
         QVERIFY(css.startsWith(QStringLiteral(".Calque_1 {\n  background-image: url(\"Calque 1.png\");")));
         QVERIFY(css.contains(QStringLiteral("left: 5px;\n  top: 6px;\n  width: 20px;\n  height: 10px;\n  z-index: 2;")));
+
+        // Un texte de point se place par sa ligne, qui commence au-dessus de ses pixels (PhotoCraft)
+        img::TextContent t;
+        t.text = "Hello";
+        t.size = 24;
+        t.leading = 30;
+        t.m = {1, 0, 0, 1, 10, 50};
+        QVERIFY(s->newTextLayer(t) >= 0);
+        QTRY_VERIFY(copy->isEnabled());
+        copy->trigger();
+        const QString type = QGuiApplication::clipboard()->text();
+        QVERIFY2(type.contains(QStringLiteral("  line-height: 1.25;\n")), qPrintable(type));
+        const auto value = [&](const char* key) { return type.section(QStringLiteral("  %1: ").arg(QLatin1String(key)), 1).section(QStringLiteral("px;"), 0, 0).toDouble(); };
+        const img::Rect ink = img::contentBounds(*s->doc().activeLayer());
+        QVERIFY2(std::abs(value("left") - 10) < 1.5, qPrintable(type));
+        QVERIFY2(std::abs(value("top") - (ink.y + ink.bottom() - 30) / 2.0) < 0.01, qPrintable(type));
     }
 
     void copySvg()

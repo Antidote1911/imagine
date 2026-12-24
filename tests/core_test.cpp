@@ -17392,10 +17392,94 @@ static void testLayerCss()
     // Le groupe : sa boîte puis son contenu, sans ligne vide entre les deux
     d.setActive(g);
     css = layerCss(d, "Arial");
-    CHECK(css.rfind(".Groupe_1 {\n  position: absolute;\n  left: 10px;\n  top: 20px;\n  width: 30px;\n  height: 40px;\n  z-index: 4;\n}\n.Logo_2 {", 0) == 0);
+    CHECK(css.rfind(".Groupe_1 {\n  position: absolute;\n  left: 0px;\n  top: 0px;\n  width: 200px;\n  height: 100px;\n  z-index: 4;\n}\n.Logo_2 {", 0) == 0);
+    d.layer(g).artboard = Artboard{.rect = {5, 6, 70, 80}};
+    CHECK(layerCss(d, "Arial").find("  left: 5px;\n  top: 6px;\n  width: 70px;\n  height: 80px;\n  z-index: 4;\n") != std::string::npos);
+    // Grisée dans ces modes (PhotoCraft #18301)
+    for (const auto& [mode, on] : {std::pair{ColorMode::Cmyk, false}, {ColorMode::Grayscale, false}, {ColorMode::Lab, false}, {ColorMode::Indexed, false}, {ColorMode::Rgb, true}}) {
+        d.color.format.mode = mode;
+        CHECK(canCopyCss(d) == on);
+    }
     // Deux calques choisis : pas de CSS
     d.setLayerSelected(0, true);
     CHECK(!canCopyCss(d) && layerCss(d, "Arial").empty());
+
+    // Rectangle dynamique : border-radius avant le fond ; une valeur pour quatre coins égaux
+    {
+        Document r(400, 300);
+        const int i = r.addLayer("Carte");
+        r.setActive(i);
+        Layer& l = r.layer(i);
+        l.shape = true;
+        FillContent red;
+        red.kind = FillContent::Kind::Solid;
+        red.color = {1, 0, 0};
+        l.fill = std::make_shared<const FillContent>(red);
+        l.vmask.emplace();
+        const auto css = [&](const LiveShape& s) {
+            setLiveShape(*l.vmask, s);
+            return layerCss(r, "Arial");
+        };
+        CHECK(css(liveRect(40, 30, 120, 80, {12, 12, 12, 12})).rfind(".Carte {\n  border-radius: 12px;\n  background-color: rgb(255, 0, 0);\n  position: absolute;\n", 0) == 0);
+        CHECK(css(liveRect(40, 30, 120, 80, {20, 0, 10.5, 5})).find("  border-radius: 20px 0px 10.5px 5px;\n  background-color") != std::string::npos);
+        CHECK(css(liveRect(40, 30, 120, 80, {})).find("border-radius") == std::string::npos);
+        CHECK(css(liveEllipse(40, 30, 120, 80)).find("  border-radius: 50%;\n") != std::string::npos);
+        CHECK(css(livePolygon(40, 30, 120, 80, 5, 0.5, 0, true)).find("border-radius") == std::string::npos);
+        // Agrandi : ses coins aussi ; étiré d'un côté : ils ne sont plus ronds ; retourné : ils le restent
+        const auto mapped = [&](double sx, double sy, double tx) {
+            setLiveShape(*l.vmask, liveRect(40, 30, 120, 80, {12, 12, 12, 12}));
+            mapVectorMask(*l.vmask, [=](double x, double y) { return std::pair{x * sx + tx, y * sy}; });
+            return layerCss(r, "Arial");
+        };
+        CHECK(mapped(2, 2, 0).find("  border-radius: 24px;\n") != std::string::npos);
+        CHECK(mapped(2, 1, 0).find("border-radius") == std::string::npos);
+        CHECK(mapped(-1, 1, 400).find("  border-radius: 12px;\n") != std::string::npos);
+    }
+
+    // Texte : l'interlignage choisi, rapporté au corps ; un paragraphe descend d'autant
+    {
+        Document r(400, 300);
+        const int i = r.addLayer("Texte");
+        r.setActive(i);
+        Layer& l = r.layer(i);
+        l.pixels.fillRect({62, 44, 156, 51}, {0, 0, 0, 255});
+        TextContent t;
+        t.text = "Un texte";
+        t.size = 24;
+        t.box = true;
+        t.boxW = 200, t.boxH = 120;
+        t.m = {1, 0, 0, 1, 60, 40};
+        const auto css = [&](const CssInkOf& ink = {}) {
+            l.text = std::make_shared<const TextContent>(t);
+            return layerCss(r, "Arial", ink);
+        };
+        CHECK(css().find("  line-height: 1.2;\n  text-align: left;\n  position: absolute;\n  left: 60px;\n  top: 40px;\n  width: 156px;\n  height: 51px;\n") != std::string::npos);
+        t.leading = 36;
+        t.justify = ParaStyle::Justify::LastLeft;
+        CHECK(css().find("  line-height: 1.5;\n  text-align: justify;\n  position: absolute;\n  left: 60px;\n  top: 76px;\n") != std::string::npos);
+        // Texte de point : d'après sa police quand il est droit et à l'échelle, sinon au coin de ses pixels
+        t.box = false;
+        t.leading = 0;
+        t.justify = ParaStyle::Justify::None;
+        const CssInkOf ink = [](const TextContent&) { return CssInk{{1.875, -17.25, 53.71875, 0.1875}, 0, 17.19}; };
+        CHECK(css(ink).find("  left: 60.125px;\n  top: 55.1px;\n  z-index: 1;\n") != std::string::npos);
+        t.m[1] = 0.5;
+        CHECK(css(ink).find("  left: 62px;\n  top: 44px;\n  z-index: 1;\n") != std::string::npos);
+    }
+    // Mesures de Photoshop (PhotoCraft) : Arial et Times New Roman, 24 et 48 px, avec et sans jambage
+    {
+        const double arial = 1467.0 / 2048 * 24, times = 1356.0 / 2048 * 24;
+        const auto at = [](Rect pix, std::array<double, 4> ink, double cap, double size, double line, const char* left, const char* top) {
+            const auto p = cssPointText(pix, {ink, 0, cap}, size, line * size);
+            CHECK(cssPosition(p.first) == left && cssPosition(p.second) == top);
+        };
+        at({52, 132, 52, 19}, {1.875, -17.25, 53.71875, 0.1875}, arial, 24, 1.2, "50.125", "127.1");
+        at({53, 65, 105, 36}, {3.75, -34.5, 107.4375, 0.375}, arial * 2, 48, 1.2, "49.25", "54.2");
+        at({202, 82, 52, 19}, {1.875, -17.25, 53.71875, 0.1875}, arial, 24, 1.667, "200.125", "71.496");
+        at({50, 187, 36, 18}, {0.1875, -12.5625, 35.71875, 4.875}, arial, 24, 1.2, "49.812", "176.566");
+        at({302, 262, 27, 23}, {1.875, -17.25, 29.0273, 4.875}, arial, 24, 1.2, "300.125", "256.254");
+        at({50, 84, 29, 22}, {0.375, -15.9375, 28.5, 5.0625}, times, 24, 1.2, "49.625", "77.592");
+    }
 }
 
 static void testDuplicateAndGroup()
