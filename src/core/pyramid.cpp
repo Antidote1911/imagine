@@ -163,20 +163,30 @@ void Pyramid::trim()
     for (const auto& map : levels_) count += map.size();
     if (count <= maxTiles_) return;
 
-    // Écarter en priorité les tuiles périmées, puis les moins récemment demandées,
-    // tous niveaux confondus. Compter aussi les entrées transparentes, sans pixels.
+    // Les niveaux réduits qui tiennent ensemble dans les cinq huitièmes du budget partent en dernier : refaire une de leurs
+    // tuiles demande d'en recomposer jusqu'à 4^niveau à taille réelle, à chaque retouche d'un très grand document vu en entier.
+    size_t reduced = levels_.size(), total = 0;
+    while (reduced > 0) {
+        const Rect e = extent(static_cast<int>(reduced) - 1);
+        total += static_cast<size_t>((e.w + kTile - 1) / kTile) * static_cast<size_t>((e.h + kTile - 1) / kTile);
+        if (total > maxTiles_ * 5 / 8) break;
+        --reduced;
+    }
+    // Écarter en priorité les tuiles périmées, puis les moins récemment demandées. Compter aussi les entrées transparentes,
+    // sans pixels.
     struct Candidate {
         size_t level;
         uint64_t key, use;
+        bool last;
     };
     std::vector<Candidate> old;
     for (size_t i = 0; i < levels_.size(); ++i)
         for (const auto& [key, entry] : levels_[i])
-            if (!entry.needed) old.push_back({i, key, entry.valid ? entry.use : 0});
+            if (!entry.needed) old.push_back({i, key, entry.valid ? entry.use : 0, entry.valid && i >= reduced});
     const size_t remove = std::min(count - maxTiles_, old.size());
     if (remove < old.size())
         std::nth_element(old.begin(), old.begin() + static_cast<std::ptrdiff_t>(remove), old.end(),
-                         [](const Candidate& a, const Candidate& b) { return a.use < b.use; });
+                         [](const Candidate& a, const Candidate& b) { return std::pair(a.last, a.use) < std::pair(b.last, b.use); });
     for (size_t i = 0; i < remove; ++i) levels_[old[i].level].erase(old[i].key);
 }
 

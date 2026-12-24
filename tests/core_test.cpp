@@ -8448,6 +8448,27 @@ static void testPyramidCache()
     small.reset(doc.width(), doc.height());
     for (int x = 0; x < 10; ++x) visit(x);
     CHECK(!small.slot(0, 7, 0) && small.slot(0, 8, 0) && small.slot(0, 9, 0) && !small.allocatedTiles());
+
+    // Très grand document vu en entier : une retouche ne recompose que les tuiles sous une tuile réduite restée en mémoire
+    Document wide(32 * kTile, 32 * kTile);
+    wide.addLayer("Fond");
+    wide.layer(0).pixels.fillRect(wide.bounds(), {240, 240, 240, 255});
+    Pyramid whole(128), full;
+    std::atomic<int> composed{0};
+    whole.setDisplayFilter([&](uint8_t*, int, int, std::ptrdiff_t) { ++composed; });
+    for (auto* p : {&whole, &full}) p->reset(wide.width(), wide.height());
+    whole.prepare(wide, 4, whole.extent(4));
+    CHECK(composed == 1024 && whole.allocatedTiles() <= 128);
+    for (const int at : {0, 5 * kTile, 31 * kTile}) {
+        composed = 0;
+        const Rect spot{at + 20, at + 30, 90, 70};
+        wide.layer(0).pixels.fillRect(spot, {10, 20, 30, 255});
+        whole.invalidate(spot);
+        whole.prepare(wide, 4, whole.extent(4));
+        CHECK(composed <= 64 && whole.allocatedTiles() <= 128);
+    }
+    full.prepare(wide, 4, full.extent(4));
+    for (int k = 0; k < 4; ++k) CHECK(whole.slot(4, k % 2, k / 2) && whole.slot(4, k % 2, k / 2)->tile->px == full.slot(4, k % 2, k / 2)->tile->px);
 }
 
 static void testGeometry()
