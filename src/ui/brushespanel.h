@@ -110,6 +110,7 @@ public:
     void refresh(); // relit la taille de l'outil actif
     // Pour les tests : choisit la forme prédéfinie nommée
     bool choose(const QString& name);
+    void choose(int index) { apply(index); } // Edition › Rechercher
     void fillMenu(QMenu& menu);
     static void fillLibraryMenu(QMenu& menu, QTreeWidget* list, ToolState* tools, QWidget* parent);
     QTreeWidget* list() const { return list_; }

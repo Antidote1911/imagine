@@ -577,6 +577,8 @@ void StylePicker::setStyleable(bool on)
     add_->setEnabled(on);
 }
 
+bool StylePicker::styleable() const { return clear_->isEnabled(); }
+
 void StylePicker::rebuild()
 {
     QSet<QString> open;

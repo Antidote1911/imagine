@@ -10,6 +10,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <optional>
 #include <tuple>
 
 QString searchKey(const QString& text)
@@ -28,9 +29,9 @@ std::vector<int> searchMatches(const std::vector<SearchEntry>& entries, const QS
     std::vector<std::tuple<int, int, int>> ranked; // (rang, longueur du titre, index)
     for (int i = 0; i < int(entries.size()); ++i) {
         const QString title = searchKey(entries[size_t(i)].title);
-        const QString all = title + QLatin1Char(' ') + searchKey(entries[size_t(i)].where);
+        const QString all = title + QLatin1Char(' ') + searchKey(entries[size_t(i)].where) + QLatin1Char(' ') + searchKey(entries[size_t(i)].english);
         if (!std::all_of(words.begin(), words.end(), [&](const QString& w) { return all.contains(w); })) continue;
-        const int rank = (entries[size_t(i)].enabled ? 0 : 4) + (title.startsWith(whole) ? 0 : title.contains(whole) ? 1 : 2);
+        const int rank = (entries[size_t(i)].enabled ? 0 : 6) + 2 * (title.startsWith(whole) ? 0 : title.contains(whole) ? 1 : 2) + entries[size_t(i)].preset;
         ranked.emplace_back(rank, int(title.size()), i); // à rang égal, le titre le plus court est le plus proche
     }
     std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
@@ -40,6 +41,24 @@ std::vector<int> searchMatches(const std::vector<SearchEntry>& entries, const QS
     for (const auto& r : ranked) out.push_back(std::get<2>(r));
     return out;
 }
+
+namespace {
+// Une ligne dont la vignette n'est dessinée qu'à l'affichage : une lettre peut trouver des centaines de paramètres
+class PresetRow : public QListWidgetItem {
+public:
+    PresetRow(const QString& text, std::function<QIcon()> thumbnail) : QListWidgetItem(text), thumbnail_(std::move(thumbnail)) {}
+    QVariant data(int role) const override
+    {
+        if (role != Qt::DecorationRole) return QListWidgetItem::data(role);
+        if (!icon_) icon_ = thumbnail_();
+        return *icon_;
+    }
+
+private:
+    std::function<QIcon()> thumbnail_;
+    mutable std::optional<QIcon> icon_;
+};
+} // namespace
 
 SearchDialog::SearchDialog(QWidget* parent, std::vector<SearchEntry> entries) : QDialog(parent), entries_(std::move(entries))
 {
@@ -66,6 +85,7 @@ SearchDialog::SearchDialog(QWidget* parent, std::vector<SearchEntry> entries) : 
     connect(field_, &QLineEdit::textChanged, this, &SearchDialog::queryChanged);
     connect(field_, &QLineEdit::returnPressed, this, &SearchDialog::runCurrent);
     connect(list_, &QListWidget::itemActivated, this, [this] { runCurrent(); });
+    connect(list_, &QListWidget::itemClicked, this, [this] { runCurrent(); });
     // Flèches haut et bas dans le champ : parcourent la liste
     struct Arrows : QObject {
         QListWidget* list;
@@ -101,8 +121,8 @@ void SearchDialog::refresh()
         const SearchEntry& e = entries_[size_t(i)];
         QString text = e.title;
         text.remove(QChar(0x2026));
-        auto* item = new QListWidgetItem(e.icon, e.shortcut.isEmpty() ? QStringLiteral("%1    —  %2").arg(text, e.where)
-                                                                       : QStringLiteral("%1    —  %2    %3").arg(text, e.where, e.shortcut));
+        const QString line = e.shortcut.isEmpty() ? QStringLiteral("%1    —  %2").arg(text, e.where) : QStringLiteral("%1    —  %2    %3").arg(text, e.where, e.shortcut);
+        auto* item = e.thumbnail ? new PresetRow(line, e.thumbnail) : new QListWidgetItem(e.icon, line);
         if (!e.enabled) item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
         list_->addItem(item);
     }
@@ -118,7 +138,8 @@ bool SearchDialog::runCurrent()
     const int row = list_->currentRow();
     if (row < 0 || row >= int(shown_.size())) return false;
     const SearchEntry& e = entries_[size_t(shown_[size_t(row)])];
-    if (!e.enabled || !e.run) return false;
+    if (!e.enabled || !e.run || ran_) return false;
+    ran_ = true;
     const auto run = e.run;
     accept();
     run(); // après la fermeture : la commande peut ouvrir sa propre boîte

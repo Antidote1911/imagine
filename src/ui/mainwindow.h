@@ -225,7 +225,7 @@ public:
     bool execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra = nullptr);
     QString contextChoice_; // pour les tests : le libellé de l'entrée à lancer
     QStringList lastContextLabels_; // pour les tests : les entrées du dernier menu (« --- » pour un séparateur)
-    std::vector<struct SearchEntry> searchEntries(); // Edition › Rechercher : commandes de menu et outils
+    std::vector<struct SearchEntry> searchEntries(); // Edition › Rechercher : commandes de menu, panneaux, outils et paramètres prédéfinis
     // imagine-cli (src/cli) : les commandes que cette version exécute, dans l'ordre des menus puis des menus de panneau
     struct CommandInfo {
         QString id, label;

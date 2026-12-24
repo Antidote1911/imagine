@@ -17327,7 +17327,11 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         e.shortcut = a->shortcut().toString(QKeySequence::NativeText);
         e.icon = a->icon();
         e.enabled = a->isEnabled();
+        e.english = QString::fromUtf8(m.labelEn);
         e.run = [a] { a->trigger(); };
+        // Un panneau trouvé se montre, même s'il est déjà ouvert derrière un autre
+        if (const QString panel = id.startsWith(QLatin1String("window.panel.")) ? id.mid(13) : QString(); docks_.contains(panel))
+            e.run = [this, panel] { showPanel(panel); };
         out.push_back(std::move(e));
     }
     for (const auto& group : toolGroups())
@@ -17342,6 +17346,51 @@ std::vector<SearchEntry> MainWindow::searchEntries()
             e.run = [this, t] { setTool(t); };
             out.push_back(std::move(e));
         }
+    // Les paramètres prédéfinis : les choisir ici fait ce que fait un clic dans leur panneau
+    const auto preset = [&out](const std::string& name, const QStringList& where, std::function<QIcon()> thumbnail, std::function<void()> run, bool enabled = true) {
+        SearchEntry e;
+        e.title = QString::fromStdString(name);
+        e.where = where.join(QStringLiteral(" › "));
+        e.enabled = enabled;
+        e.run = std::move(run);
+        e.preset = true;
+        e.thumbnail = std::move(thumbnail);
+        out.push_back(std::move(e));
+    };
+    const QSize small(32, 32);
+    const auto kinds = [](const char* name) { return QCoreApplication::translate("PresetManagerDialog", name); };
+    const BrushLibrary& brushes = BrushLibrary::instance();
+    for (int i = 0; i < brushes.count(); ++i) {
+        const img::BrushPreset& b = *brushes.at(i);
+        QStringList where{kinds("Formes")};
+        if (!b.group.empty()) where << QString::fromStdString(b.group);
+        for (const std::string& folder : b.folder) where << QString::fromStdString(folder);
+        preset(b.name, where, [i] { return BrushLibrary::instance().thumbnail(i, 64, 32); }, [this, i] { brushesPanel_->choose(i); });
+    }
+    if (auto* picker = docks_[QStringLiteral("shapes")]->findChild<ShapePicker*>())
+        for (const auto& group : ShapeLibrary::instance().groups())
+            for (const auto& s : group.items)
+                preset(s.name, {kinds("Formes personnalisées"), QString::fromStdString(group.name)}, [path = s.path, small] { return shapeIcon(path, small); },
+                       [picker, s] { emit picker->chosen(s); });
+    const auto rgb = [](const QColor& c) { return std::array<float, 3>{c.redF(), c.greenF(), c.blueF()}; };
+    const std::function<void(const img::GradientGroup&, QStringList)> gradients = [&](const img::GradientGroup& group, QStringList where) {
+        where << QString::fromStdString(group.name);
+        for (const auto& sub : group.subgroups) gradients(sub, where);
+        for (const auto& g : group.items)
+            preset(g.name, where, [g, small, front = rgb(tools_.foreground), back = rgb(tools_.background)] { return gradientPresetIcon(img::resolveGradient(g, front, back), small); },
+                   [this, g] { emit gradientsPanel_->chosen(g); });
+    };
+    for (const auto& group : GradientStore::instance().groups()) gradients(group, {tr("Dégradés")});
+    if (auto* picker = docks_[QStringLiteral("patterns")]->findChild<PatternPicker*>())
+        for (const auto& group : PatternLibrary::instance().groups())
+            for (const auto& item : group.items) {
+                const auto p = std::make_shared<const img::Pattern>(item);
+                preset(p->name, {tr("Motifs"), QString::fromStdString(group.name)}, [p, small] { return patternIcon(*p, small); }, [picker, p] { emit picker->chosen(*p); });
+            }
+    const bool styleable = stylesPanel_->styleable();
+    for (const auto& group : StyleLibrary::instance().groups())
+        for (const auto& s : group.items)
+            preset(s.name, {tr("Styles"), QString::fromStdString(group.name)}, [s] { return styleIcon(s, 32); }, [this, s] { emit stylesPanel_->chosen(s, false); }, styleable);
     return out;
 }
 

@@ -67,6 +67,7 @@ public:
     explicit StylePicker(QWidget* parent = nullptr, bool panel = true);
     void choose(int group, int index, bool add); // pour les tests
     void setStyleable(bool on);                  // un calque actif peut-il recevoir un style
+    bool styleable() const;
     std::optional<img::StylePreset> selectedStyle() const; // style choisi dans la liste
     void fillMenu(QMenu& menu);                  // lignes du menu du panneau (PhotoCraft, PresetPanelMenu)
 

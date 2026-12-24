@@ -133,6 +133,7 @@
 #include "shortcutsdialog.h"
 #include "kys.h"
 #include "stylepicker.h"
+#include "swatchespanel.h"
 #include "notespanel.h"
 #include "timelinepanel.h"
 #include "footage.h"
@@ -71289,6 +71290,88 @@ private slots:
         QCOMPARE(kept(), QStringLiteral("pinceau"));
         w.newDocument(50, 50, true);
         QCOMPARE(kept(), QString());
+    }
+
+    // Rechercher : panneaux et paramètres prédéfinis, choisis d'un clic comme dans leur panneau
+    void searchPresets()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto entry = [&](const std::vector<SearchEntry>& all, const QString& title, const QString& where) -> const SearchEntry* {
+            for (int i : searchMatches(all, title + QLatin1Char(' ') + where))
+                if (all[size_t(i)].title == title && all[size_t(i)].where.startsWith(where)) return &all[size_t(i)];
+            return nullptr;
+        };
+        const auto name = [](const auto& preset) { return QString::fromStdString(preset.name); };
+
+        // Un style demande un calque : grisé sans document
+        const img::StylePreset style = StyleLibrary::instance().groups().front().items.back();
+        const std::vector<SearchEntry> none = w.searchEntries();
+        const SearchEntry* e = entry(none, name(style), QStringLiteral("Styles"));
+        QVERIFY(e && !e->enabled);
+        Session* s = w.newDocument(100, 80, true)->session();
+        const std::vector<SearchEntry> all = w.searchEntries();
+
+        // Un panneau déjà ouvert derrière un autre passe devant au lieu de se fermer
+        const SearchEntry* swatches = entry(all, QStringLiteral("Nuancier"), QStringLiteral("Fenêtre"));
+        QVERIFY(swatches);
+        for (int k = 0; k < 2; ++k) {
+            swatches->run();
+            QVERIFY(w.findChild<SwatchesPanel*>()->isVisible());
+        }
+        // Le nom anglais d'une commande la trouve aussi (PhotoCraft)
+        const std::vector<int> english = searchMatches(all, QStringLiteral("image size"));
+        QVERIFY(!english.empty() && all[size_t(english[0])].title.startsWith(QStringLiteral("Taille de l'image")));
+
+        const img::ShapePreset shape = ShapeLibrary::instance().groups().front().items.front();
+        e = entry(all, name(shape), QStringLiteral("Formes personnalisées"));
+        QVERIFY(e && !e->thumbnail().isNull());
+        e->run();
+        QCOMPARE(w.tools().tool, Tool::CustomShape);
+        QVERIFY(w.tools().shape.custom && w.tools().shape.custom->name == shape.name);
+
+        const img::GradientPreset gradient = GradientStore::instance().groups().back().items.front();
+        e = entry(all, name(gradient), QStringLiteral("Dégradés"));
+        QVERIFY(e && !e->thumbnail().isNull());
+        e->run();
+        QCOMPARE(w.tools().gradient.preset.name, gradient.name);
+
+        const img::Pattern pattern = PatternLibrary::instance().groups().back().items.back();
+        e = entry(all, name(pattern), QStringLiteral("Motifs"));
+        QVERIFY(e && !e->thumbnail().isNull());
+        e->run();
+        QCOMPARE(w.tools().pattern.name, pattern.name);
+
+        w.setTool(Tool::Move);
+        const img::BrushPreset& brush = *BrushLibrary::instance().at(1);
+        e = entry(all, name(brush), QStringLiteral("Formes"));
+        QVERIFY(e && !e->thumbnail().isNull());
+        e->run();
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QCOMPARE(w.tools().brushPreset(), brush.name); // la taille courante reste, comme dans le panneau
+
+        // Un style, posé d'un clic dans la liste
+        s->addLayer();
+        bool done = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<SearchDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* list = dlg->findChild<QListWidget*>(QStringLiteral("searchResults"));
+            dlg->setQuery(name(style) + QStringLiteral(" styles"));
+            for (int r = 0; r < list->count(); ++r)
+                if (list->item(r)->text().startsWith(name(style) + QLatin1Char(' ')) && list->item(r)->text().contains(QStringLiteral("Styles ›"))) {
+                    list->scrollToItem(list->item(r));
+                    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(r)).center());
+                    done = !dlg->isVisible();
+                    break;
+                }
+        });
+        w.command(QStringLiteral("edit.search"))->trigger();
+        QVERIFY(done);
+        QVERIFY(!style.style.items.empty() && s->doc().activeLayer()->style && s->doc().activeLayer()->style->items.size() == style.style.items.size());
     }
 
     void spellAsYouType()

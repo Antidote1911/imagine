@@ -1,6 +1,7 @@
 // Edition › Rechercher… (Ctrl+F) : la recherche des fonctions de Photoshop. Un champ, les onglets Tout, Imagine,
-// Apprentissage et Stock (les deux derniers grisés), et la liste des commandes de menu et des outils qui contiennent
-// tous les mots tapés (casse et accents ignorés). Entrée ou un double-clic lance la fonction choisie.
+// Apprentissage et Stock (les deux derniers grisés), et la liste des commandes de menu, des panneaux, des outils et des
+// paramètres prédéfinis (formes, formes personnalisées, dégradés, motifs, styles) qui contiennent tous les mots tapés (casse
+// et accents ignorés). Entrée ou un clic lance la fonction choisie, ou choisit le paramètre comme dans son panneau.
 #pragma once
 
 #include <QDialog>
@@ -19,6 +20,9 @@ struct SearchEntry {
     QIcon icon;
     bool enabled = true;
     std::function<void()> run;
+    QString english{};                  // nom anglais de la commande, trouvé aussi (PhotoCraft)
+    bool preset = false;                // après les commandes et les outils, à rang égal
+    std::function<QIcon()> thumbnail{}; // vignette d'un paramètre prédéfini, dessinée quand sa ligne se montre
 };
 
 // Texte comparé : minuscules, sans accents, sans « … »
@@ -42,6 +46,7 @@ private:
     void refresh();
     std::vector<SearchEntry> entries_;
     std::vector<int> shown_;
+    bool ran_ = false; // un clic peut activer la ligne deux fois
     QLineEdit* field_ = nullptr;
     QListWidget* list_ = nullptr;
 };
