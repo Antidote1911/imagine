@@ -69294,6 +69294,39 @@ private slots:
             canvas->setViewAngle(0);
             QVERIFY(!w.command(QStringLiteral("edit.transform.toggleWarpGuides"))->isEnabled()); // ses lignes à lui
             QTest::keyClick(canvas, Qt::Key_Escape);
+            // Changer de forme garde le déplacement des flèches, d'un style au cylindre, du cylindre à un style et depuis la
+            // grille ; Réinitialiser l'oublie (PhotoCraft, SessionWarp::nudged)
+            const auto choose = [&](img::WarpStyle kind) { style->setCurrentIndex(style->findData(int(kind))); };
+            open(img::WarpStyle::Cylinder);
+            const img::Warp still = *t.warp;
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            const auto shifted = [&](double dx, double dy) {
+                const auto a = t.warp->map(150, 150), b = still.map(150, 150);
+                return std::abs(a.first - b.first - dx) < 1e-6 && std::abs(a.second - b.second - dy) < 1e-6;
+            };
+            open(img::WarpStyle::Arc);
+            QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+            QTest::keyClick(canvas, Qt::Key_Up);
+            choose(img::WarpStyle::Cylinder);
+            QVERIFY(t.warp->style == img::WarpStyle::Cylinder && shifted(10, -1));
+            QTest::keyClick(canvas, Qt::Key_Right);
+            choose(img::WarpStyle::Flag);
+            QCOMPARE(t.warp->moved, (img::P2{11, -1}));
+            choose(img::WarpStyle::Cylinder);
+            QVERIFY(shifted(11, -1));
+            canvas->resetWarp();
+            QVERIFY(t.warp->isIdentity());
+            choose(img::WarpStyle::Cylinder);
+            QVERIFY(shifted(0, 0));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            open(img::WarpStyle::Custom);
+            QTest::keyClick(canvas, Qt::Key_Down);
+            choose(img::WarpStyle::Arc);
+            QCOMPARE(t.warp->moved, (img::P2{0, 1}));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            open(img::WarpStyle::Arc); // la déformation suivante repart de zéro
+            QCOMPARE(t.warp->moved, (img::P2{0, 0}));
+            QTest::keyClick(canvas, Qt::Key_Escape);
         }
         // Afficher/masquer les repères : de Toujours au dernier autre choix et retour, sans valider la grille (PhotoCraft
         // #28970) ; le bouton Paramètres règle couleur, opacité, densité et affichage (#12501)
@@ -79571,7 +79604,19 @@ private slots:
         u.pattern = img::builtinPatterns()[0].items[1];
         resetTool(u, Tool::PatternStamp);
         QVERIFY(u.stampPattern().name == img::builtinPatterns()[0].items[0].name && u.pattern.name == img::builtinPatterns()[0].items[1].name);
+        // Déplacement : les repères de la déformation aussi, jusque dans les réglages enregistrés
+        const auto guided = [&] {
+            u.warpGuides.opacity = 35, u.warpGuides.density = 4, u.warpGuides.show = WarpGuides::Show::Never;
+            u.warpGuides.save();
+        };
+        guided();
+        resetTool(u, Tool::Brush);
+        QCOMPARE(u.warpGuides.opacity, 35);
+        resetTool(u, Tool::Move);
+        QVERIFY(u.warpGuides == WarpGuides{} && WarpGuides::load() == WarpGuides{});
+        guided();
         resetAllTools(u);
+        QVERIFY(u.warpGuides == WarpGuides{} && WarpGuides::load() == WarpGuides{});
         QVERIFY(u.patch.patchStructure == 4 && !u.patch.extend && !u.eraser.pressureOpacity);
         QCOMPARE(u.eraser.size, 13.f);
         QCOMPARE(u.tool, Tool::Eraser);

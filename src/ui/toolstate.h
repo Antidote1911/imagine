@@ -451,6 +451,10 @@ struct TransformState {
     // La grille sans modification, là où la boîte ou le placement d'un objet dynamique la pose (PhotoCraft #27835) ; ses
     // carreaux peuvent différer de ceux de warp
     std::optional<img::BezierMesh> flat;
+    // Déplacement de toute la déformation aux flèches : flat le suit, et un autre style le garde (PhotoCraft, SessionWarp::nudged)
+    img::P2 nudged{0, 0};
+    void nudgeWarp(double dx, double dy);
+    void setWarpStyle(img::WarpStyle style); // un style de la liste ou Cylindre, sur la boîte ; seul Réinitialiser perd nudged
     bool hasWarpGrid(size_t columns, size_t rows) const; // la grille est déjà la régulière columns × rows
     // Une grille personnalisée de plusieurs carreaux repart à plat à une autre taille ; celle d'un carreau et un style
     // gardent leur forme. warpGridLoses : des points ont été déplacés, le changement les perd.

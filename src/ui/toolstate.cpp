@@ -773,9 +773,41 @@ void TransformState::warpFromBox()
     stored->overSource = false;
 }
 
+void TransformState::nudgeWarp(double dx, double dy)
+{
+    if (!warp) return;
+    warp->moveBy(dx, dy);
+    nudged = {nudged[0] + dx, nudged[1] + dy};
+    if (std::hypot(nudged[0], nudged[1]) < 1e-9) nudged = {0, 0}; // des flèches opposées, dans une vue tournée
+    if (flat)
+        for (img::P2& p : flat->points) p[0] += dx, p[1] += dy;
+}
+
+void TransformState::setWarpStyle(img::WarpStyle style)
+{
+    if (!warp || style == img::WarpStyle::Custom) return;
+    if (style == img::WarpStyle::Cylinder) {
+        if (warp->style == style) return;
+        warpFromBox();
+        if (auto c = img::Warp::cylinderFor(warp->bounds)) {
+            c->moveBy(nudged[0], nudged[1]);
+            warp = std::move(*c);
+        } else {
+            warp = img::resizeWarp(*warp, 1); // une boîte trop mince garde sa forme (PhotoCraft)
+        }
+        return;
+    }
+    warpFromBox();
+    warp->style = style;
+    warp->mesh.reset();
+    warp->values.clear();
+    warp->moved = nudged;
+}
+
 void TransformState::resetWarp()
 {
     if (!warp) return;
+    nudged = {0, 0};
     warpFromBox();
     img::Warp flat;
     flat.bounds = warp->bounds;
@@ -814,6 +846,7 @@ bool TransformState::makeWarp()
         {0, 1}, {0, 1});
     warp = std::move(w);
     flat = warp->mesh;
+    nudged = {0, 0};
     return true;
 }
 

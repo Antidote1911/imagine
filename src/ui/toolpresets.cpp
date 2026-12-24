@@ -342,6 +342,8 @@ void resetTool(ToolState& t, Tool tool)
         // La Transformation manuelle reprend la méthode des Préférences (PhotoCraft)
         t.transform.methodPicked = false;
         t.followInterpolation();
+        t.warpGuides = {}; // les lignes de repère de la Déformation, enregistrées comme le bouton Paramètres les enregistre
+        t.warpGuides.save();
         break;
     case Tool::Artboard:
         t.artboard.width = d.artboard.width;

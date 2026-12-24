@@ -3394,19 +3394,11 @@ QWidget* OptionsBar::warpPage()
             if (wp.style == img::WarpStyle::Cylinder) wp.style = img::WarpStyle::Custom, wp.values.clear(); // sa grille, telle quelle
             else if (wp.style != img::WarpStyle::Custom) wp = img::resizeWarp(wp, 1); // le style devient une grille modifiable
         } else if (s == img::WarpStyle::Cylinder) {
-            // Le cylindre de départ sur la boîte ; une boîte trop mince garde sa forme (PhotoCraft)
-            if (wp.style != img::WarpStyle::Cylinder) {
-                tools_->transform.warpFromBox();
-                if (auto c = img::Warp::cylinderFor(wp.bounds)) wp = std::move(*c);
-                else wp = img::resizeWarp(wp, 1);
-            }
+            tools_->transform.setWarpStyle(s);
         } else {
             if (wp.style == img::WarpStyle::Custom || wp.style == img::WarpStyle::Cylinder) wp.bend = 50, wp.hDistort = wp.vDistort = 0, wp.vertical = false; // valeur de départ de Photoshop
             else wp.bend = warpBend_->value(), wp.hDistort = warpH_->value(), wp.vDistort = warpV_->value(), wp.vertical = warpVertical_->isChecked();
-            tools_->transform.warpFromBox();
-            wp.style = s;
-            wp.mesh.reset();
-            wp.values.clear();
+            tools_->transform.setWarpStyle(s);
         }
         tools_->transform.pendingSplit.reset();
         emit warpEdited();

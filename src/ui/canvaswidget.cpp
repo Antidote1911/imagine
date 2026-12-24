@@ -9023,7 +9023,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
                 const std::vector<img::P2> base = w.mesh->points;
                 w.mesh->dragPoints(base, sel, sel.front(), {d.x(), d.y()});
             } else {
-                w.moveBy(d.x(), d.y());
+                tools_->transform.nudgeWarp(d.x(), d.y());
             }
             update();
             emit transformChanged();
