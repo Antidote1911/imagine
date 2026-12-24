@@ -32089,6 +32089,94 @@ void testReducedFilters()
     CHECK(gallery::smallestScale({gallery::makeEffect(gallery::find("grain")), gallery::makeEffect(gallery::find("stamp"))}) == 1);
 }
 
+// Les moyennes de la galerie glissent par bandes de lignes : Tampon refait ici carré par carré, sans rien réutiliser d'un pixel
+// à l'autre, et quatre effets recalculés sur une fenêtre dont les bandes tombent ailleurs
+void testGalleryAverages()
+{
+    namespace g = img::gallery;
+    const auto picture = [](int w, int h) {
+        img::FloatImage px(size_t(w) * size_t(h) * 4);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int c = 0; c < 4; ++c)
+                    px[size_t(4 * (y * w + x) + c)] = c == 3 ? 1.f : float((x * (5 + c) + y * 3 + (x / 7 * 31 + y / 9 * 57) % 101 + (x * 7 + y * 13 + c) % 29) % 256) / 255;
+        return px;
+    };
+    struct Grey {
+        int w, h;
+        std::vector<int> v;
+        int at(int x, int y) const { return v[size_t(std::clamp(y, 0, h - 1) * w + std::clamp(x, 0, w - 1))]; }
+        Grey average(int side) const // un côté pair penche vers le haut et la gauche
+        {
+            Grey out{w, h, std::vector<int>(v.size())};
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    int sum = 0;
+                    for (int j = 0; j < side; ++j)
+                        for (int i = 0; i < side; ++i) sum += at(x + i - side / 2, y + j - side / 2);
+                    out.v[size_t(y * w + x)] = sum / (side * side);
+                }
+            return out;
+        }
+    };
+    for (const auto& [w, h] : {std::pair{61, 75}, {3, 70}, {40, 2}})
+        for (const int smooth : {1, 4, 9}) {
+            auto e = g::makeEffect(g::find("stamp")); // balance 25 : seuil à 78 ; encre noire, papier blanc
+            e.set("smoothness", float(smooth));
+            e.foreground = {0, 0, 0};
+            e.background = {1, 1, 1};
+            const auto src = picture(w, h);
+            auto got = src;
+            g::apply({e}, got, w, h, 0, 0, {0, 0, w, h});
+            // La source prolongée assez loin pour qu'aucun bord du calcul ne se voie
+            constexpr int pad = 40;
+            Grey tone{w + 2 * pad, h + 2 * pad, {}};
+            for (int y = -pad; y < h + pad; ++y)
+                for (int x = -pad; x < w + pad; ++x) {
+                    const float* p = &src[size_t(4 * (std::clamp(y, 0, h - 1) * w + std::clamp(x, 0, w - 1)))];
+                    tone.v.push_back((int(p[0] * 255 + 0.5f) + int(p[1] * 255 + 0.5f) + int(p[2] * 255 + 0.5f) + 2) / 3);
+                }
+            Grey dark = tone.average(11).average(11), paper = dark;
+            for (size_t i = 0; i < dark.v.size(); ++i) dark.v[i] = std::max(0, dark.v[i] - 8 * std::max(0, dark.v[i] - tone.v[i])) < 78;
+            for (int y = 0; y < paper.h; ++y)
+                for (int x = 0; x < paper.w; ++x) {
+                    int count = 0;
+                    for (int j = -2; j <= 2; ++j)
+                        for (int i = -2; i <= 2; ++i) count += dark.at(x + i, y + j);
+                    paper.v[size_t(y * paper.w + x)] = count > 4 ? 0 : 255;
+                }
+            paper = paper.average(smooth).average(smooth);
+            int wrong = 0, inked = 0;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const int want = std::clamp(24 * paper.at(x + pad, y + pad) - 7 * 255, 0, 255);
+                    wrong += got[size_t(4 * (y * w + x))] != float(want) / 255;
+                    inked += want < 128;
+                }
+            CHECK(wrong == 0);
+            if (w > 40) CHECK(inked > 100 && inked < w * h - 100);
+        }
+
+    constexpr int W = 90, H = 210;
+    const auto src = picture(W, H);
+    for (const char* key : {"stamp", "basRelief", "plasticWrap", "patchwork"}) {
+        const std::vector<g::Effect> stack{g::makeEffect(g::find(key))};
+        const int margin = g::reach(stack), top = 21, rows = H - top - 10;
+        auto whole = src;
+        g::apply(stack, whole, W, H, 0, 0, {0, 0, W, H});
+        img::FloatImage part(src.begin() + top * W * 4, src.begin() + (top + rows) * W * 4);
+        g::apply(stack, part, W, rows, 0, top, {0, 0, W, H});
+        CHECK(margin < rows / 3);
+        CHECK(std::equal(part.begin() + margin * W * 4, part.end() - margin * W * 4, whole.begin() + (top + margin) * W * 4));
+        auto alone = src;
+        {
+            const img::SerialScope one;
+            g::apply(stack, alone, W, H, 0, 0, {0, 0, W, H});
+        }
+        CHECK(alone == whole);
+    }
+}
+
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -38046,6 +38134,7 @@ int main()
     testConvertKeepsOpacity();
     testConvertToLayersDropsTransform();
     testFilterGallery();
+    testGalleryAverages();
     testReducedFilters();
     testPuppetWarp();
     testPuppetThinShapes();

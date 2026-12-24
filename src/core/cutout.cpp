@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <vector>
 
 namespace img::gallery {
 namespace {
@@ -141,7 +142,7 @@ public:
 // La couleur moyenne est celle des pixels couverts après simplification.
 // Explorer par segments horizontaux pour ne pas empiler chaque pixel d'un
 // grand aplat. Deux segments qui se touchent en diagonale communiquent.
-void flatColors(std::vector<Px>& pixels, std::vector<uint8_t>& labels, int w, int h, bool bytes)
+void flatColors(std::span<Px> pixels, std::vector<uint8_t>& labels, int w, int h, bool bytes)
 {
     struct Run { int left, right, y; };
     std::vector<Run> runs;
@@ -189,7 +190,7 @@ void flatColors(std::vector<Px>& pixels, std::vector<uint8_t>& labels, int w, in
 
 // Le lissage final utilise les quatre voisins directs. Conserver la ligne
 // précédente avant de la remplacer, sans seconde copie de toute l'image.
-void soften(std::vector<Px>& pixels, int w, int h, bool bytes)
+void soften(std::span<Px> pixels, int w, int h, bool bytes)
 {
     std::vector<Px> above(pixels.begin(), pixels.begin() + w);
     for (int y = 0; y < h; ++y) {
@@ -209,7 +210,7 @@ void soften(std::vector<Px>& pixels, int w, int h, bool bytes)
 }
 } // namespace
 
-void cutout(std::vector<Px>& pixels, int width, int height, int levels, float simplicity, float fidelity, SampleType sample)
+void cutout(std::span<Px> pixels, int width, int height, int levels, float simplicity, float fidelity, SampleType sample)
 {
     if (width <= 0 || height <= 0 || pixels.size() != size_t(width) * size_t(height)) return;
     levels = std::clamp(levels, 2, 8);

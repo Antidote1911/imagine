@@ -6,8 +6,10 @@
 #include "parallel.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <type_traits>
@@ -175,10 +177,22 @@ enum F {
 using Px = std::array<float, 3>;
 constexpr float kPi = 3.14159265358979f;
 
+// Un grand plan dont chaque case est écrite avant d'être lue : sa mémoire n'est pas mise à zéro d'abord, sur un seul cœur
+template <class T> struct Unwritten : std::allocator<T> {
+    template <class U> struct rebind {
+        using other = Unwritten<U>;
+    };
+    template <class U> void construct(U* p) { ::new (static_cast<void*>(p)) U; }
+    template <class U, class... A> void construct(U* p, A&&... a) { ::new (static_cast<void*>(p)) U(std::forward<A>(a)...); }
+};
+template <class T> using Unzeroed = std::vector<T, Unwritten<T>>;
+using Plane = Unzeroed<float>;
+using Pixels = Unzeroed<Px>;
+
 // La fenêtre de travail : couleur sRGB de chaque pixel, coin (x0, y0) dans le document
 struct Win {
     int x0 = 0, y0 = 0, w = 0, h = 0;
-    std::vector<Px> c;
+    Pixels c;
     std::pair<int, int> xy(size_t i) const { return {x0 + static_cast<int>(i % static_cast<size_t>(w)), y0 + static_cast<int>(i / static_cast<size_t>(w))}; }
     std::vector<float> lum() const;
     Px sample(float x, float y) const;
@@ -359,7 +373,7 @@ void lineBlur(float* buf, size_t n, int w, int h, std::pair<int, int> d, size_t 
         }
 }
 
-void lineBlur3(std::vector<Px>& c, int w, int h, std::pair<int, int> d, size_t r) { lineBlur(c.data()->data(), 3, w, h, d, r); }
+void lineBlur3(Pixels& c, int w, int h, std::pair<int, int> d, size_t r) { lineBlur(c.data()->data(), 3, w, h, d, r); }
 
 std::pair<int, int> direction(const std::string& name)
 {
@@ -574,7 +588,7 @@ Px highlights(const Px& p, float l, float area, float intensity)
 
 // Une passe sur un plan de gris, bords prolongés. Les deux directions parcourent
 // les pixels contigus d'une ligne dans la boucle interne.
-void smoothPlane(const std::vector<float>& src, std::vector<float>& dst, int w, int h, const std::vector<float>& kernel, bool vertical)
+template <class In, class Out> void smoothPlane(const In& src, Out& dst, int w, int h, const std::vector<float>& kernel, bool vertical)
 {
     const int origin = static_cast<int>(kernel.size() / 2);
     const size_t width = static_cast<size_t>(w);
@@ -603,10 +617,10 @@ inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
 // supérieur de la moyenne est visible dans les pentes de Bas-relief.
 inline int sketchTone(const Px& p) { return (strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) + 2) / 3; }
 
-std::vector<float> sketchGrey(const Win& win, int margin = 0, SampleType sample = SampleType::U8)
+Plane sketchGrey(const Win& win, int margin = 0, SampleType sample = SampleType::U8)
 {
     const int w = win.w + 2 * margin, h = win.h + 2 * margin;
-    std::vector<float> out(static_cast<size_t>(w) * h);
+    Plane out(static_cast<size_t>(w) * h);
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - margin, 0, win.h - 1)) * win.w;
         for (int x = 0; x < w; ++x) {
@@ -618,22 +632,102 @@ std::vector<float> sketchGrey(const Win& win, int margin = 0, SampleType sample 
     return out;
 }
 
+// Les sommes des carrés de side pixels des lignes first à last - 1, bords prolongés : put(y, sums). row(y) rend la ligne y, de
+// valeurs entières. Une ligne et une colonne entrent à chaque pas, une autre sort. Avec un côté pair, le pixel central
+// appartient à la moitié droite et basse du carré
+template <class Row, class Put> void slideSums(int w, int h, int side, int first, int last, Row row, Put put)
+{
+    const int before = side / 2, after = side - 1 - before;
+    std::vector<int> cols(static_cast<size_t>(w)), sums(cols.size());
+    const auto line = [&](int y) { return row(std::clamp(y, 0, h - 1)); };
+    for (int i = -before; i <= after; ++i) {
+        const auto* in = line(first + i);
+        for (int x = 0; x < w; ++x) cols[static_cast<size_t>(x)] += static_cast<int>(in[x]);
+    }
+    for (int y = first; y < last; ++y) {
+        if (y > first) {
+            const auto *in = line(y + after), *out = line(y - 1 - before);
+            int* const to = cols.data();
+            for (int x = 0; x < w; ++x) to[x] += static_cast<int>(in[x]) - static_cast<int>(out[x]);
+        }
+        const auto col = [&](int x) { return cols[static_cast<size_t>(std::clamp(x, 0, w - 1))]; };
+        int sum = 0;
+        for (int i = -before; i <= after; ++i) sum += col(i);
+        sums[0] = sum;
+        const int from = std::min(before + 1, w), to = std::max(from, w - after);
+        for (int x = 1; x < from; ++x) sums[static_cast<size_t>(x)] = sum += col(x + after) - col(x - 1 - before);
+        for (int x = from; x < to; ++x) sums[static_cast<size_t>(x)] = sum += cols[static_cast<size_t>(x + after)] - cols[static_cast<size_t>(x - 1 - before)];
+        for (int x = to; x < w; ++x) sums[static_cast<size_t>(x)] = sum += col(x + after) - col(x - 1 - before);
+        put(y, sums.data());
+    }
+}
+
+// Un ou deux lissages d'un plan de valeurs entières, sur place : par bandes, qui gardent à part les lignes de leurs voisines.
+// Rend false, sans rien changer, si une valeur n'est pas entière ou si une somme dépasserait les entiers exacts d'un float
+bool averageWhole(float* values, int w, int h, int side, int passes, float shift)
+{
+    constexpr int kRows = 32;
+    const int before = side / 2, after = side - 1 - before;
+    const int above = passes * before, rows = passes * (side - 1);
+    const auto width = static_cast<size_t>(w), bands = static_cast<size_t>((h + kRows - 1) / kRows);
+    const float area = static_cast<float>(side * side), limit = std::floor(16777216.f / area);
+    Plane edges(bands * static_cast<size_t>(rows) * width);
+    std::atomic<bool> whole{true};
+    parallelFor(bands, [&](size_t k) {
+        const int start = static_cast<int>(k) * kRows, end = std::min(start + kRows, h);
+        for (int y = start; whole && y < end; ++y) {
+            const float* row = values + static_cast<size_t>(y) * width;
+            int same = 1;
+            for (int x = 0; x < w; ++x) same &= static_cast<float>(static_cast<int>(std::min(std::max(-limit, row[x]), limit))) == row[x];
+            if (!same) whole = false;
+        }
+        for (int j = 0; j < rows; ++j)
+            if (const int y = j < above ? start - above + j : end + j - above; y >= 0 && y < h)
+                std::copy_n(values + static_cast<size_t>(y) * width, w, edges.data() + (k * static_cast<size_t>(rows) + static_cast<size_t>(j)) * width);
+    });
+    if (!whole) return false;
+    parallelFor(bands, [&](size_t k) {
+        const int start = static_cast<int>(k) * kRows, end = std::min(start + kRows, h);
+        const auto source = [&](int y) -> const float* {
+            if (y >= start && y < end) return values + static_cast<size_t>(y) * width;
+            const int j = y < start ? y - start + above : y - end + above;
+            return edges.data() + (k * static_cast<size_t>(rows) + static_cast<size_t>(j)) * width;
+        };
+        const auto level = [&](const int* sums, float* out) { // la partie entière de la moyenne
+            for (int x = 0; x < w; ++x) {
+                const float v = static_cast<float>(sums[x]) / area - shift, t = static_cast<float>(static_cast<int>(v));
+                out[x] = t - static_cast<float>(t > v);
+            }
+        };
+        const int first = passes > 1 ? std::max(start - before, 0) : start, last = passes > 1 ? std::min(end + after, h) : end;
+        Plane once(static_cast<size_t>(last - first) * width);
+        const auto row = [&](int y) { return once.data() + static_cast<size_t>(y - first) * width; };
+        slideSums(w, h, side, first, last, source, [&](int y, const int* sums) { level(sums, row(y)); });
+        if (passes > 1) slideSums(w, h, side, start, end, row, [&](int y, const int* sums) { level(sums, values + static_cast<size_t>(y) * width); });
+        else std::copy_n(once.data(), once.size(), values + static_cast<size_t>(start) * width);
+    });
+    return true;
+}
+
 // Sommes entières, division après les deux axes. Avec un côté pair, le
 // pixel central appartient à la moitié droite et basse de la fenêtre.
-void squareAverage(std::vector<float>& values, int w, int h, int side, int passes, SampleType sample = SampleType::U8, float shift = 0)
+template <class Values> void squareAverage(Values& values, int w, int h, int side, int passes, SampleType sample = SampleType::U8, float shift = 0)
 {
-    if (side <= 1) return;
+    if (side <= 1 || w <= 0 || h <= 0) return;
+    if (sample == SampleType::U8 && passes <= 2 && averageWhole(values.data(), w, h, side, passes, shift)) return;
     std::vector<float> kernel(static_cast<size_t>(side), 1);
-    std::vector<float> tmp(values.size());
+    Plane tmp(values.size());
     const float area = static_cast<float>(side * side);
     for (int pass = 0; pass < passes; ++pass) {
         smoothPlane(values, tmp, w, h, kernel, false);
         smoothPlane(tmp, values, w, h, kernel, true);
-        if (sample == SampleType::U8) {
-            for (float& v : values) v = std::floor(v / area - shift);
-        } else {
-            for (float& v : values) v /= area;
-        }
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            float* const row = values.data() + y * static_cast<size_t>(w);
+            if (sample == SampleType::U8)
+                for (int x = 0; x < w; ++x) row[x] = std::floor(row[x] / area - shift);
+            else
+                for (int x = 0; x < w; ++x) row[x] /= area;
+        });
     }
 }
 
@@ -762,7 +856,7 @@ void glass(Win& win, const Effect& e, const Rect& bounds)
     const auto reflect = [](int v, int size) {
         return std::max(0, v < size ? v : size - 1 - (v - (size - 1)));
     };
-    std::vector<Px> result(win.c.size());
+    Pixels result(win.c.size(), Px{});
     each(win, [&](size_t i, int x, int y) {
         const int col = x - win.x0, row = y - win.y0;
         const int tx = col < left + surface.w ? col : left + (col - left) % surface.w;
@@ -860,10 +954,10 @@ struct StrokeHistogram {
 inline int strokeValue(const Px& p) { return strokeByte(std::max({p[0], p[1], p[2]})); }
 
 template <class T, class Sample>
-std::vector<T> diagonalRank(int w, int h, int length, int rank, int direction, int columns, Sample sample)
+Unzeroed<T> diagonalRank(int w, int h, int length, int rank, int direction, int columns, Sample sample)
 {
     constexpr bool mono = std::is_same_v<T, uint8_t>;
-    std::vector<T> result(static_cast<size_t>(w) * h);
+    Unzeroed<T> result(static_cast<size_t>(w) * h);
     parallelFor(static_cast<size_t>(w + h - 1), [&](size_t line) {
         const int start = static_cast<int>(line);
         int x = start < w ? start : (direction > 0 ? 0 : w - 1);
@@ -896,7 +990,7 @@ std::vector<T> diagonalRank(int w, int h, int length, int rank, int direction, i
     return result;
 }
 
-template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0, int columns = 2)
+template <class T> Unzeroed<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0, int columns = 2)
 {
     const auto sample = [&](int x, int y) {
         const auto p = win.at(win.x0 - margin + x, win.y0 - margin + y);
@@ -909,7 +1003,7 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
 // L'accentuation en croix lit un pixel supplémentaire autour des traits.
 // Les valeurs arrivent sur 255 et la division entière garde le quart
 // de niveau observé pour les nettetés impaires.
-void sharpenStrokes(Win& win, const std::vector<Px>& source, int sharp)
+template <class Source> void sharpenStrokes(Win& win, const Source& source, int sharp)
 {
     const int w = win.w + 2;
     each(win, [&](size_t i, int x, int y) {
@@ -1285,13 +1379,13 @@ std::vector<uint8_t> localMode(const std::vector<uint8_t>& src, int w, int h, in
 // peut donc être la source, ou une fenêtre élargie pour l'adoucissement.
 void averageColors(const Win& win, Win& color, int size, int passes = 1)
 {
-    std::vector<float> channel(color.c.size());
+    Plane channel(color.c.size());
     for (size_t c = 0; c < 3; ++c) {
         each(color, [&](size_t i, int x, int y) {
             channel[i] = static_cast<float>(strokeByte(win.at(x, y)[c]));
         });
         squareAverage(channel, color.w, color.h, size, passes);
-        for (size_t i = 0; i < channel.size(); ++i) color.c[i][c] = channel[i] / 255;
+        each(color, [&](size_t i, int, int) { color.c[i][c] = channel[i] / 255; });
     }
 }
 
@@ -1309,7 +1403,7 @@ void paletteKnife(Win& win, const Effect& e)
     }
     // La couleur provient d'une seule moyenne des canaux de la source,
     // quel que soit le nombre de passages sur la valeur.
-    Win color{win.x0 - margin, win.y0 - margin, w, h, std::vector<Px>(value.size())};
+    Win color{win.x0 - margin, win.y0 - margin, w, h, Pixels(value.size(), Px{})};
     averageColors(win, color, size);
     each(color, [&](size_t i, int, int) { color.c[i] = galleryTint(color.c[i], value[i]); });
     if (softness == 0) {
@@ -1397,8 +1491,8 @@ int toneQuantile(const std::array<size_t, 256>& counts, size_t total, float perc
 // Retirer le nombre entier de pixels indiqué à chaque extrémité.
 // Sur une petite mire les deux seuils peuvent tomber sur des tons
 // différents à 50 %. L'arrondi à l'octet suit le calcul de la pente.
-template <class T, class Value>
-std::array<uint8_t, 256> toneRamp(const std::vector<T>& src, Value value, float dark, float light)
+template <class Source, class Value>
+std::array<uint8_t, 256> toneRamp(const Source& src, Value value, float dark, float light)
 {
     std::array<size_t, 256> counts{};
     for (const auto& p : src) ++counts[value(p)];
@@ -1414,8 +1508,9 @@ std::array<uint8_t, 256> toneRamp(const std::vector<T>& src, Value value, float 
 
 // Le contraste porte sur la valeur TSV après le tracé. Même à intensité
 // nulle, les extrémités de la gamme se calent sur les tons présents.
-template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float light)
+template <class Source> void strokeLevels(Source& pixels, float dark, float light)
 {
+    using T = typename Source::value_type;
     const auto value = [](const T& p) {
         if constexpr (std::is_same_v<T, float>) return strokeByte(p);
         else return strokeValue(p);
@@ -1453,6 +1548,16 @@ Px galleryMix(const Px& a, const Px& b, int amount)
         out[c] = static_cast<float>(galleryMixByte(strokeByte(a[c]), strokeByte(b[c]), amount)) / 255;
     return out;
 }
+
+// Les 256 mélanges de l'encre et du papier d'un effet
+struct InkRamp {
+    std::array<Px, 256> tones;
+    explicit InkRamp(const Effect& e)
+    {
+        for (int i = 0; i < 256; ++i) tones[static_cast<size_t>(i)] = galleryMix(e.foreground, e.background, i);
+    }
+    const Px& operator[](int amount) const { return tones[static_cast<size_t>(amount)]; }
+};
 
 // La trame alterne des bandes de largeur impaire. À chaque pixel,
 // l'encre prend 40 ou 84 niveaux sur une mire blanche. Prolonger la
@@ -2188,7 +2293,7 @@ int pastelLength(const Effect& e) { return 9 + toInt(std::round(e.get("strokeLen
 Win pastelStrokes(const Win& win, int length, SampleType depth)
 {
     const int w = win.w + 2, h = win.h + 2;
-    Win result{win.x0 - 1, win.y0 - 1, w, h, std::vector<Px>(static_cast<size_t>(w) * h)};
+    Win result{win.x0 - 1, win.y0 - 1, w, h, Pixels(static_cast<size_t>(w) * h, Px{})};
     // Deux passages de longueur paire déplacent le centre d'un pixel
     // vers le haut et la gauche. Prolonger la source après ce décalage.
     const int shift = length % 2 ? 0 : 1;
@@ -2359,9 +2464,9 @@ struct ReliefSurface {
     Win& win;
     const Rect& bounds;
     int margin, smooth, w, h;
-    std::vector<float> height;
+    Plane height;
 
-    ReliefSurface(Win& src, const Rect& box, int pad, int side, std::vector<float> grey, int detail)
+    ReliefSurface(Win& src, const Rect& box, int pad, int side, Plane grey, int detail)
         : win(src), bounds(box), margin(pad), smooth(side), w(src.w + 2 * pad), h(src.h + 2 * pad), height(std::move(grey))
     {
         squareAverage(height, w, h, detail, 2);
@@ -2376,7 +2481,7 @@ struct ReliefSurface {
         return static_cast<size_t>(y - win.y0 + margin) * w + (x - win.x0 + margin);
     }
 
-    std::vector<float> project(bool vertical, int length) const
+    Plane project(bool vertical, int length) const
     {
         const int origin = vertical ? win.y0 - bounds.y : win.x0 - bounds.x;
         std::array<float, 511> tilt{};
@@ -2386,7 +2491,7 @@ struct ReliefSurface {
             // du tour. Le reflet repart alors au début de l'axe.
             tilt[255 + d] = static_cast<float>(pos == length ? 0 : pos);
         }
-        std::vector<float> axis(height.size());
+        Plane axis(height.size());
         parallelFor(static_cast<size_t>(h), [&](size_t y) {
             for (int x = 0; x < w; ++x) {
                 const size_t i = y * w + x;
@@ -2419,9 +2524,10 @@ struct ReliefSurface {
         const auto [dx, dy] = lightDir(e.choice("light"));
         add(false, dx);
         add(true, dy);
+        const InkRamp ramp(e);
         each(win, [&](size_t i, int x, int y) {
             const int level = std::clamp(static_cast<int>(255LL * light[i] / span), 0, 255);
-            win.c[i] = galleryMix(e.foreground, e.background, tone(level, index(x, y)));
+            win.c[i] = ramp[tone(level, index(x, y))];
         });
     }
 };
@@ -2498,11 +2604,11 @@ void basRelief(Win& win, const Effect& e, const Rect& bounds)
 // côté du calcul de pente. Le pixel précédent donne la pente.
 constexpr int plasterMargin = 1 + 2 + 4 + 1 + 4;
 
-std::vector<float> plasterMask(const Win& win, const Effect& e, int w, int h)
+Plane plasterMask(const Win& win, const Effect& e, int w, int h)
 {
     const int size = toInt(std::round(e.get("smoothness")));
     const int threshold = std::min(254, toInt(e.get("imageBalance") * 255 / 50));
-    std::vector<float> mask(static_cast<size_t>(w) * h);
+    Plane mask(static_cast<size_t>(w) * h);
     {
         auto tone = sketchGrey(win, plasterMargin);
         squareAverage(tone, w, h, size, 1);
@@ -2555,38 +2661,47 @@ void stamp(Win& win, const Effect& e)
     const int smooth = toInt(std::round(e.get("smoothness")));
     const int margin = 2 * (smooth / 2);
     const int w = win.w + 2 * margin, h = win.h + 2 * margin;
-    std::vector<float> paper(static_cast<size_t>(w) * h);
+    Plane paper(static_cast<size_t>(w) * h);
     {
         const int stride = w + 2 * stampRankRadius, rows = h + 2 * stampRankRadius;
-        std::vector<uint8_t> tone(static_cast<size_t>(stride) * rows);
+        std::vector<uint8_t> dark(static_cast<size_t>(stride) * rows);
         {
             // Les deux moyennes portent sur la source prolongée. Seule
             // une rupture vers un ton plus sombre ajoute de l'encre.
             constexpr int side = 2 * stampRadius + 1;
             const auto src = paddedPlane(win, side, margin + stampRankRadius, sketchTone);
             const int pitch = stride + 2 * stampRadius;
-            std::vector<float> wide(src.begin(), src.end());
-            squareAverage(wide, pitch, rows + 2 * stampRadius, side, 2);
+            const int lines = rows + 2 * stampRadius;
+            Plane wide(src.size());
+            parallelFor(static_cast<size_t>(lines), [&](size_t y) { std::copy_n(src.data() + y * pitch, pitch, wide.data() + y * pitch); });
+            squareAverage(wide, pitch, lines, side, 2);
             parallelFor(static_cast<size_t>(rows), [&](size_t y) {
                 for (int x = 0; x < stride; ++x) {
                     const size_t j = (y + stampRadius) * pitch + x + stampRadius;
                     const int value = toInt(wide[j]);
                     const int ink = 8 * std::max(0, value - src[j]);
-                    tone[y * stride + x] = static_cast<uint8_t>(std::max(0, value - ink));
+                    dark[y * stride + x] = std::max(0, value - ink) < threshold;
                 }
             });
         }
         // Un point isolé disparaît. Il faut cinq pixels sombres dans
         // le carré de 5 × 5 pour que le trait atteigne le centre.
-        squareHistogram(tone, w, h, 2 * stampRankRadius + 1, [&](size_t i, const StrokeHistogram& hist, int) {
-            paper[i] = hist.select(4) >= threshold ? 255.f : 0.f;
+        constexpr int kRows = 32;
+        parallelFor(static_cast<size_t>((h + kRows - 1) / kRows), [&](size_t k) {
+            const int start = static_cast<int>(k) * kRows, end = std::min(start + kRows, h);
+            slideSums(stride, rows, 2 * stampRankRadius + 1, start + stampRankRadius, end + stampRankRadius,
+                      [&](int y) { return dark.data() + static_cast<size_t>(y) * stride; },
+                      [&](int y, const int* sums) {
+                          float* const out = paper.data() + static_cast<size_t>(y - stampRankRadius) * w;
+                          for (int x = 0; x < w; ++x) out[x] = sums[x + stampRankRadius] > 4 ? 0.f : 255.f;
+                      });
         });
     }
     squareAverage(paper, w, h, smooth, 2);
+    const InkRamp ramp(e);
     each(win, [&](size_t i, int x, int y) {
         const size_t j = static_cast<size_t>(y - win.y0 + margin) * w + (x - win.x0 + margin);
-        const int amount = std::clamp(24 * toInt(paper[j]) - 7 * 255, 0, 255);
-        win.c[i] = galleryMix(e.foreground, e.background, amount);
+        win.c[i] = ramp[std::clamp(24 * toInt(paper[j]) - 7 * 255, 0, 255)];
     });
 }
 
@@ -2601,7 +2716,7 @@ int pencilWidth(const Effect& e)
     return toInt(std::round(e.get(e.filter == Charcoal ? "charcoalThickness" : "pencilWidth")));
 }
 
-std::vector<uint8_t> pencilPressure(const Win& win, int width, int margin, int gain)
+Unzeroed<uint8_t> pencilPressure(const Win& win, int width, int margin, int gain)
 {
     const int pad = margin + pressureMargin + width;
     const int w = win.w + 2 * pad, h = win.h + 2 * pad;
@@ -2625,7 +2740,7 @@ std::vector<uint8_t> pencilPressure(const Win& win, int width, int margin, int g
 
 // Le fusain utilise le gris de la source. Pour le crayon de couleur,
 // traiter un canal à la fois limite la mémoire des deux diagonales.
-template <class T> std::vector<T> pencilMarks(const Win& win, const std::vector<uint8_t>& pressure, T paper, int channel)
+template <class T> std::vector<T> pencilMarks(const Win& win, const Unzeroed<uint8_t>& pressure, T paper, int channel)
 {
     const bool charcoal = channel < 0;
     const int w = win.w + (charcoal ? 2 : 0), h = win.h + (charcoal ? 2 : 0);
@@ -2784,7 +2899,7 @@ void patchwork(Win& win, const Effect& e, const Rect& bounds)
     const auto phase = [side](int offset) { return (offset % side + side) % side; };
     const int ox = phase(win.x0 - bounds.x), oy = phase(win.y0 - bounds.y);
     const int cols = (win.w + ox + side - 1) / side, rows = (win.h + oy + side - 1) / side;
-    std::vector<float> height(win.c.size());
+    Plane height(win.c.size());
     parallelFor(static_cast<size_t>(rows), [&](size_t row) {
         const int y = static_cast<int>(row) * side - oy;
         const int top = std::max(y, 0), bottom = std::min(y + side, win.h);
@@ -2821,11 +2936,11 @@ void patchwork(Win& win, const Effect& e, const Rect& bounds)
     for (int i = 0; i < side; ++i)
         profile[i] = i < 5 && side >= 5 ? 1.f - float(stitches[side - 5][i]) / (blur * blur) : 1.f;
     squareAverage(height, win.w, win.h, blur, 2);
-    std::vector<float> channel(win.c.size());
+    Plane channel(win.c.size());
     for (size_t c = 0; c < 3; ++c) {
-        for (size_t i = 0; i < win.c.size(); ++i) channel[i] = float(strokeByte(win.c[i][c]));
+        each(win, [&](size_t i, int, int) { channel[i] = float(strokeByte(win.c[i][c])); });
         squareAverage(channel, win.w, win.h, blur, 2);
-        for (size_t i = 0; i < win.c.size(); ++i) win.c[i][c] = channel[i] / 255;
+        each(win, [&](size_t i, int, int) { win.c[i][c] = channel[i] / 255; });
     }
     each(win, [&](size_t i, int x, int y) {
         const float mask = profile[(x - win.x0 + ox) % side] * profile[(y - win.y0 + oy) % side];
@@ -3259,17 +3374,15 @@ void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int
 {
     if (w <= 0 || h <= 0) return;
     if (std::none_of(effects.begin(), effects.end(), [](const Effect& e) { return e.visible; })) return;
-    Win win{x0, y0, w, h, std::vector<Px>(static_cast<size_t>(w) * static_cast<size_t>(h))};
-    for (size_t i = 0; i < win.c.size(); ++i) win.c[i] = {px[4 * i], px[4 * i + 1], px[4 * i + 2]};
+    Win win{x0, y0, w, h, Pixels(static_cast<size_t>(w) * static_cast<size_t>(h))};
+    each(win, [&](size_t i, int, int) { win.c[i] = {px[4 * i], px[4 * i + 1], px[4 * i + 2]}; });
     for (const Effect& e : effects) {
         cancellationPoint();
         if (e.visible) applyEffect(e, win, bounds, sample);
     }
-    for (size_t i = 0; i < win.c.size(); ++i)
-        for (size_t c = 0; c < 3; ++c) {
-            const float v = win.c[i][c];
-            px[4 * i + c] = std::isfinite(v) ? clamp01(v) : 0.0f;
-        }
+    each(win, [&](size_t i, int, int) {
+        for (size_t c = 0; c < 3; ++c) px[4 * i + c] = std::isfinite(win.c[i][c]) ? clamp01(win.c[i][c]) : 0.0f;
+    });
 }
 
 // ---------------------------------------------------------------- texte
