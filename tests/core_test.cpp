@@ -38216,13 +38216,13 @@ void testPdf()
         p.width = w;
         p.height = h;
         p.dpi = 144;
-        for (int i = 0; i < w * h; ++i) p.rgb.insert(p.rgb.end(), c.begin(), c.end());
+        for (int i = 0; i < w * h; ++i) p.px.insert(p.px.end(), c.begin(), c.end());
         return p;
     };
     PdfImagePage one = page(80, 60, {0, 0, 255});
     one.label = "Été";
     PdfPath square;
-    square.fill = std::array<double, 3>{1, 0, 0};
+    square.fill = PdfColor{1, 0, 0};
     square.elements = {{Kind::Move, {20, 10}}, {Kind::Line, {60, 10}}, {Kind::Line, {60, 50}}, {Kind::Line, {20, 50}}, {Kind::Close, {}}};
     one.vectors.push_back({{square}, {{U"A", {10, 0, 0, 10, 20, 20}, 0}}});
     const std::string pdf = documentPdf({one, page(40, 30, {0, 255, 0})}, "<xmp/>");
@@ -38231,10 +38231,43 @@ void testPdf()
     const std::size_t xref = std::stoul(pdf.substr(pdf.rfind("startxref\n") + 10));
     CHECK(pdf.compare(xref, 4, "xref") == 0);
     PdfImagePage bad = one;
-    bad.rgb.pop_back();
+    bad.px.pop_back();
     CHECK(documentPdf({}, "").empty() && documentPdf({bad}, "").empty());
     one.vectors[0].paths[0].elements[0].p[0] = std::numeric_limits<double>::quiet_NaN();
     CHECK(documentPdf({one}, "").empty());
+
+    // Une page grise sans profil, une page CMJN et ses tracés dans leur profil, incorporé une seule fois pour deux pages
+    {
+        PdfImagePage gray;
+        gray.width = 2;
+        gray.height = 1;
+        gray.channels = 1;
+        gray.px = {0, 200};
+        square.fill = PdfColor{0.5};
+        gray.vectors.push_back({{square}, {}});
+        const std::string g = documentPdf({gray}, "");
+        CHECK(g.find("/ColorSpace /DeviceGray") != std::string::npos && g.find("ICCBased") == std::string::npos && g.rfind("%PDF-1.4", 0) == 0);
+        gray.vectors[0].paths[0].fill = PdfColor{1, 0, 0}; // une couleur RVB dans une page grise
+        CHECK(documentPdf({gray}, "").empty());
+        PdfImagePage ink = gray;
+        ink.channels = 4;
+        ink.px = {0, 0, 0, 255, 255, 0, 0, 0};
+        ink.profile = IccProfile::builtin("coated-cmyk");
+        ink.vectors[0].paths[0].fill = PdfColor{0, 1, 0, 0};
+        const std::string k = documentPdf({ink, ink}, "");
+        const auto count = [&k](const char* what) {
+            int n = 0;
+            for (size_t at = k.find(what); at != std::string::npos; at = k.find(what, at + 1)) ++n;
+            return n;
+        };
+        CHECK(count("/N 4 /Alternate /DeviceCMYK") == 1 && count("/ColorSpace [/ICCBased ") == 2 && count("/CS0 [/ICCBased ") == 2);
+        // Le numéro cité est bien celui du profil
+        const size_t cited = k.find("[/ICCBased ") + 11;
+        const std::string object = "\n" + k.substr(cited, k.find(' ', cited) - cited) + " 0 obj\n<< /N 4 ";
+        CHECK(k.find(object) != std::string::npos);
+        ink.profile = IccProfile::builtin("srgb"); // trois couches pour quatre
+        CHECK(documentPdf({ink}, "").empty());
+    }
 
     const auto* bytes = reinterpret_cast<const uint8_t*>(pdf.data());
     CHECK(pdfPageRange(3, 0, 0).count == 3 && pdfPageRange(5, 4, 0).count == 2);

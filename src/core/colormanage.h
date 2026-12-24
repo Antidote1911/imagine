@@ -45,6 +45,8 @@ IccProfilePtr workingProfile(ColorMode m);
 // Le profil du document s'il convient à son mode (nullptr sinon), et celui dans lequel il est pris
 IccProfilePtr embeddedProfile(const DocumentColor& c);
 IccProfilePtr documentProfile(const DocumentColor& c);
+// Profil des valeurs de l'image affichable (Document::composite) : sRVB en CMJN, Lab et bichromie
+IccProfilePtr compositeProfile(const DocumentColor& c);
 // Le profil du document diffère en couleur de l'espace de travail (« * » de l'onglet)
 bool differsFromWorking(const DocumentColor& c);
 // Une couleur sRVB dans l'espace de l'image affichable du document

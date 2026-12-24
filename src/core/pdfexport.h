@@ -2,6 +2,8 @@
 // Écriture d'un PDF d'images : une page par image, à la résolution donnée, comme les pages que PhotoCraft
 // écrit pour Fichier › Exportation › Plans de travail en PDF… (règles de PhotoCraft).
 
+#include "color.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -15,6 +17,7 @@ struct PdfPage {
     // Facultatif : la transparence (un octet par pixel), écrite en masque doux ; les couleurs sont alors déjà sur du
     // blanc (/Matte) : un lecteur qui ignore le masque montre une page blanche
     std::vector<uint8_t> alpha;
+    IccProfilePtr profile; // RVB, incorporé (ICCBased) ; nullptr : RVB du périphérique
     double dpi = 72; // la page mesure pixels / dpi × 72 points
 };
 

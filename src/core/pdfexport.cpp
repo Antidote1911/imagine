@@ -54,7 +54,9 @@ std::string textString(const std::string& utf8)
 std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title)
 {
     if (pages.empty()) return {};
-    std::string pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+    // Un profil ICC de la version 4 demande un PDF 1.7
+    const bool recent = std::any_of(pages.begin(), pages.end(), [](const PdfPage& p) { return p.profile && p.profile->bytes().size() > 8 && p.profile->bytes()[8] >= 4; });
+    std::string pdf = std::string(recent ? "%PDF-1.7" : "%PDF-1.4") + "\n%\xE2\xE3\xCF\xD3\n";
     std::vector<std::size_t> offsets(1, 0); // objet 0 : l'entrée libre de la table
     const auto begin = [&](int id) {
         if (static_cast<std::size_t>(id) >= offsets.size()) offsets.resize(static_cast<std::size_t>(id) + 1, 0);
@@ -69,6 +71,12 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
     };
     // Objets : 1 catalogue, 2 arbre des pages, 3 informations ; puis par page : page, contenu, image, masque
     const int perPage = 4;
+    // Le profil du document, le même pour toutes les pages, est le dernier objet
+    IccProfilePtr profile;
+    for (const PdfPage& p : pages)
+        if (p.profile && p.profile->space() == IccSpace::Rgb) profile = p.profile;
+    const int profileId = 4 + static_cast<int>(pages.size()) * perPage;
+    const std::string rgb = profile ? "[/ICCBased " + std::to_string(profileId) + " 0 R]" : "/DeviceRGB";
     std::string kids;
     for (std::size_t p = 0; p < pages.size(); ++p) kids += std::to_string(4 + static_cast<int>(p) * perPage) + " 0 R ";
     begin(1);
@@ -100,7 +108,7 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
         pdf += "<</Type /Page /Parent 2 0 R /MediaBox [0 0 " + pw + " " + ph + "] /Resources <</XObject <</Im0 " +
                std::to_string(image) + " 0 R>>>> /Contents " + std::to_string(content) + " 0 R>>\nendobj\n";
         stream(content, "", "q " + pw + " 0 0 " + ph + " 0 0 cm /Im0 Do Q");
-        std::string dict = " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace /DeviceRGB /BitsPerComponent 8";
+        std::string dict = " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace " + rgb + " /BitsPerComponent 8";
         if (masked) dict += " /SMask " + std::to_string(mask) + " 0 R";
         if (!pg.jpeg.empty()) stream(image, dict + " /Filter /DCTDecode", pg.jpeg);
         else stream(image, dict + " /Filter /FlateDecode", deflate(pg.rgb.data(), pg.rgb.size()));
@@ -112,6 +120,7 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
             pdf += "null\nendobj\n";
         }
     }
+    if (profile) stream(profileId, " /N 3 /Alternate /DeviceRGB /Filter /FlateDecode", deflate(profile->bytes().data(), profile->bytes().size()));
     const std::size_t xref = pdf.size();
     pdf += "xref\n0 " + std::to_string(offsets.size()) + "\n0000000000 65535 f \n";
     char buf[32];

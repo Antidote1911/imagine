@@ -7,6 +7,8 @@
 #include <QString>
 #include <QStringList>
 
+#include "core/types.h"
+
 namespace img {
 class Document;
 }
@@ -16,4 +18,7 @@ struct PdfSaveResult {
     QString error;
     QStringList warnings; // ce que le PDF ne garde pas
 };
-PdfSaveResult documentToPdf(const img::Document& doc);
+// embed faux : sans le profil ICC du document
+PdfSaveResult documentToPdf(const img::Document& doc, bool embed = true);
+// Le rectangle r de l'image aplatie, seul : une page de pixels, dans le mode du document et sans métadonnées
+QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed = true);

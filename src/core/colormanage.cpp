@@ -376,6 +376,8 @@ IccProfilePtr documentProfile(const DocumentColor& c)
     return defaultProfile(spaceOf(c.format.mode));
 }
 
+IccProfilePtr compositeProfile(const DocumentColor& c) { return proxyProfile(c); }
+
 bool differsFromWorking(const DocumentColor& c)
 {
     const IccProfilePtr p = embeddedProfile(c);

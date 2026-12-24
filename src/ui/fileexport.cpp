@@ -46,7 +46,7 @@ FormatFields::FormatFields(QFormLayout* form, const QString& key, const QString&
     form->addRow(QObject::tr("Profondeur Targa :"), bits_);
     const auto sync = [*this, form] {
         const QString format = type->currentData().toString();
-        icc->setEnabled(format != QLatin1String("pdf") && format != QLatin1String("tga") && format != QLatin1String("bmp"));
+        icc->setEnabled(format != QLatin1String("tga") && format != QLatin1String("bmp"));
         form->setRowVisible(transparency_, format == QLatin1String("png8"));
         form->setRowVisible(interlaced_, format == QLatin1String("png8"));
         form->setRowVisible(bits_, format == QLatin1String("tga"));

@@ -8122,7 +8122,8 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
             ++written;
             continue;
         }
-        QImage image = s->renderLayerAlone(f.layer, trim);
+        QPoint corner;
+        QImage image = s->renderLayerAlone(f.layer, trim, &corner);
         if (image.isNull()) continue; // calque vide, rogné à rien
         if (format == QLatin1String("pdf")) {
             // Le calque seul ; un texte ou une forme simple y reste en vecteurs
@@ -8133,11 +8134,10 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
                 l.visible = true;
                 l.clipped = false;
                 one.restore({std::move(l)}, 0, one.selection());
-            } else {
-                one = Session::documentFromImage(image);
-                one.resolution = s->doc().resolution;
-            }
-            const PdfSaveResult pdf = documentToPdf(one);
+            } else one.isolateLayer(f.layer);
+            // Un calque de pixels : dans le mode du document, comme l'image entière
+            const bool pixels = trim || !(s->doc().layer(f.layer).text || s->doc().layer(f.layer).shape);
+            const PdfSaveResult pdf = pixels ? PdfSaveResult{imageToPdf(one, {corner.x(), corner.y(), image.width(), image.height()}, icc), {}, {}} : documentToPdf(one, icc);
             QFile out(dir + QLatin1Char('/') + f.name + QStringLiteral(".pdf"));
             if (pdf.bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(pdf.bytes) != pdf.bytes.size()) {
                 QMessageBox::warning(this, tr("Exportation impossible"),

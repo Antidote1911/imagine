@@ -1,7 +1,9 @@
 #include "pdfwriter.h"
 
 #include "effects.h"
+#include "paperimage.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -54,13 +56,16 @@ std::string utf16Hex(const std::u32string& text)
     return out;
 }
 
-bool finite(const std::vector<PdfVectorLayer>& layers)
+// Des nombres finis, et des couleurs dans les couches de la page
+bool valid(const std::vector<PdfVectorLayer>& layers, size_t channels)
 {
+    const auto color = [channels](const PdfColor& c) { return c.size() == channels && std::all_of(c.begin(), c.end(), [](double v) { return std::isfinite(v); }); };
     for (const PdfVectorLayer& l : layers) {
         for (const PdfPath& p : l.paths) {
             for (const PdfPathElement& e : p.elements)
                 for (double v : e.p)
                     if (!std::isfinite(v)) return false;
+            if ((p.fill && !color(*p.fill)) || (p.stroke && !color(p.stroke->color))) return false;
             if (p.stroke && (!std::isfinite(p.stroke->width) || !std::isfinite(p.stroke->dashOffset))) return false;
         }
         for (const PdfSelection& s : l.selection)
@@ -70,20 +75,22 @@ bool finite(const std::vector<PdfVectorLayer>& layers)
     return true;
 }
 
-void color(std::string& out, const std::array<double, 3>& c, const char* op)
+// Opérateurs d'une couleur : ceux du périphérique, ou l'espace /CS0 de la page quand elle a un profil
+void color(std::string& out, const PdfColor& c, bool stroke, bool profiled)
 {
+    if (profiled) out += stroke ? "/CS0 CS " : "/CS0 cs ";
     for (double v : c) out += num(v) + " ";
-    out += op;
-    out += "\n";
+    if (profiled) out += stroke ? "SC\n" : "sc\n";
+    else out += c.size() == 1 ? (stroke ? "G\n" : "g\n") : c.size() == 4 ? (stroke ? "K\n" : "k\n") : stroke ? "RG\n" : "rg\n";
 }
 
-void path(std::string& out, const PdfPath& p)
+void path(std::string& out, const PdfPath& p, bool profiled)
 {
     if (!p.fill && !p.stroke) return;
-    if (p.fill) color(out, *p.fill, "rg");
+    if (p.fill) color(out, *p.fill, false, profiled);
     if (p.stroke) {
         const PdfStroke& s = *p.stroke;
-        color(out, s.color, "RG");
+        color(out, s.color, true, profiled);
         out += num(s.width) + " w " + std::to_string(s.cap) + " J " + std::to_string(s.join) + " j " + num(s.miterLimit) + " M\n[";
         for (double d : s.dashes) out += num(d) + " ";
         out += "] " + num(s.dashOffset) + " d\n";
@@ -181,18 +188,29 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
     if (pages.empty()) return {};
     PdfSelectionFont font;
     for (const PdfImagePage& p : pages) {
-        if (p.width <= 0 || p.height <= 0 || p.rgb.size() != static_cast<size_t>(p.width) * static_cast<size_t>(p.height) * 3 || !finite(p.vectors)) return {};
+        const auto channels = static_cast<size_t>(p.channels);
+        if (p.width <= 0 || p.height <= 0 || (channels != 1 && channels != 3 && channels != 4)) return {};
+        if (p.px.size() != static_cast<size_t>(p.width) * static_cast<size_t>(p.height) * channels || !valid(p.vectors, channels)) return {};
+        if (p.profile && p.profile->channels() != p.channels) return {};
         for (const PdfVectorLayer& v : p.vectors)
             for (const PdfSelection& s : v.selection) font.add(s.text);
     }
-    std::string pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+    // Les profils ICC, une fois chacun ; ceux de la version 4 datent du PDF 1.5 (4.0), puis 1.7 (4.2)
+    std::vector<IccProfilePtr> profiles;
+    bool recent = false;
+    for (const PdfImagePage& p : pages) {
+        if (!p.profile || std::any_of(profiles.begin(), profiles.end(), [&](const IccProfilePtr& q) { return q->bytes() == p.profile->bytes(); })) continue;
+        profiles.push_back(p.profile);
+        recent = recent || (p.profile->bytes().size() > 8 && p.profile->bytes()[8] >= 4);
+    }
+    std::string pdf = std::string(recent ? "%PDF-1.7" : "%PDF-1.4") + "\n%\xE2\xE3\xCF\xD3\n";
     std::vector<size_t> offsets;
     const auto object = [&](const std::string& body) {
         offsets.push_back(pdf.size());
         pdf += std::to_string(offsets.size()) + " 0 obj\n" + body + "\nendobj\n";
     };
     // Objets : 1 catalogue, 2 pages, puis page, contenu et image de chaque page ; métadonnées, les trois objets de la
-    // police de sélection, et les étiquettes de pages
+    // police de sélection, les étiquettes de pages, et les profils
     const size_t after = 3 + pages.size() * 3;
     const size_t fontObject = after + (xmp.empty() ? 0 : 1);
     bool labels = false;
@@ -201,6 +219,15 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         labels = labels || !pages[k].label.empty();
         kids += (k ? " " : "") + std::to_string(3 + k * 3) + " 0 R";
     }
+    const size_t firstProfile = fontObject + 3 + (labels ? 1 : 0);
+    // L'espace de couleur d'une page : son profil, sinon celui du périphérique
+    const auto device = [](int channels) { return std::string(channels == 1 ? "/DeviceGray" : channels == 4 ? "/DeviceCMYK" : "/DeviceRGB"); };
+    const auto space = [&](const PdfImagePage& p) {
+        if (!p.profile) return device(p.channels);
+        size_t k = 0;
+        while (profiles[k]->bytes() != p.profile->bytes()) ++k;
+        return "[/ICCBased " + std::to_string(firstProfile + k) + " 0 R]";
+    };
     object("<< /Type /Catalog /Pages 2 0 R" + (xmp.empty() ? std::string() : " /Metadata " + std::to_string(after) + " 0 R") +
            (labels ? " /PageLabels " + std::to_string(fontObject + 3) + " 0 R" : std::string()) + " >>");
     object("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(pages.size()) + " >>");
@@ -209,7 +236,8 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         const size_t page = 3 + k * 3;
         const double scale = 72.0 / std::max(1.0, p.dpi), w = p.width * scale, h = p.height * scale;
         object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + fixed(w, 2) + " " + fixed(h, 2) + "] /Resources << /XObject << /Im0 " +
-               std::to_string(page + 2) + " 0 R >> /Font << /FSelect " + std::to_string(fontObject) + " 0 R >> >> /Contents " + std::to_string(page + 1) +
+               std::to_string(page + 2) + " 0 R >> /Font << /FSelect " + std::to_string(fontObject) + " 0 R >>" +
+               (p.profile ? " /ColorSpace << /CS0 " + space(p) + " >>" : std::string()) + " >> /Contents " + std::to_string(page + 1) +
                " 0 R >>");
         // Une page blanche explicite : tous les lecteurs montrent du papier
         std::string content = "q 1 g 0 0 " + fixed(w, 2) + " " + fixed(h, 2) + " re f Q\n";
@@ -217,16 +245,16 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         if (!p.vectors.empty()) {
             content += "q\n" + num(scale) + " 0 0 " + num(-scale) + " 0 " + num(h) + " cm\n";
             for (const PdfVectorLayer& v : p.vectors) {
-                for (const PdfPath& one : v.paths) path(content, one);
+                for (const PdfPath& one : v.paths) path(content, one, p.profile != nullptr);
                 if (!selection(content, v.selection, font)) return {};
             }
             content += "Q\n";
         }
         const std::string z = deflate(reinterpret_cast<const uint8_t*>(content.data()), content.size());
         object("<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n" + z + "\nendstream");
-        const std::string image = deflate(p.rgb.data(), p.rgb.size());
+        const std::string image = deflate(p.px.data(), p.px.size());
         object("<< /Type /XObject /Subtype /Image /Width " + std::to_string(p.width) + " /Height " + std::to_string(p.height) +
-               " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(image.size()) + " >>\nstream\n" + image +
+               " /ColorSpace " + space(p) + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(image.size()) + " >>\nstream\n" + image +
                "\nendstream");
     }
     // Sans compression : un lecteur de métadonnées trouve le paquet en parcourant le fichier
@@ -238,6 +266,11 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         for (size_t k = 0; k < pages.size(); ++k)
             nums += (k ? " " : "") + std::to_string(k) + (pages[k].label.empty() ? std::string(" << >>") : " << /P <FEFF" + utf16Hex(utf32(pages[k].label)) + "> >>");
         object("<< /Nums [" + nums + "] >>");
+    }
+    for (const IccProfilePtr& p : profiles) {
+        const std::string z = deflate(p->bytes().data(), p->bytes().size());
+        object("<< /N " + std::to_string(p->channels()) + " /Alternate " + device(p->channels()) + " /Filter /FlateDecode /Length " + std::to_string(z.size()) +
+               " >>\nstream\n" + z + "\nendstream");
     }
     const size_t xref = pdf.size();
     const std::string size = std::to_string(offsets.size() + 1);
@@ -257,22 +290,22 @@ bool pdfPlainLayer(const Layer& l)
            !(l.style && l.style->enabled && !l.style->items.empty()) && l.advanced.isDefault() && !l.group && l.depth == 0;
 }
 
-std::optional<PdfPath> pdfShape(const Layer& l)
+std::optional<PdfPath> pdfShape(const Layer& l, const DocumentColor& dc)
 {
     if (!l.shape || !l.vmask || !l.vmask->enabled || l.vmask->inverted || l.vmask->density != 1.f || l.vmask->feather != 0.f) return std::nullopt;
     if (!l.fill && !l.stroke) return std::nullopt;
-    const auto color = [](const std::array<float, 3>& c) -> std::optional<std::array<double, 3>> {
+    const auto color = [&dc](const std::array<float, 3>& c, const ExactInks& inks) -> std::optional<PdfColor> {
         for (float v : c)
             if (!(v >= 0 && v <= 1)) return std::nullopt;
-        return std::array<double, 3>{c[0], c[1], c[2]};
+        return paperColor(dc, c, inks.find(c));
     };
     PdfPath out;
     if (l.fill) {
-        if (l.fill->kind != FillContent::Kind::Solid || !(out.fill = color(l.fill->color))) return std::nullopt;
+        if (l.fill->kind != FillContent::Kind::Solid || !(out.fill = color(l.fill->color, l.fill->inks))) return std::nullopt;
     }
     if (l.stroke) {
         const ShapeStroke& s = *l.stroke;
-        const auto c = color(s.color);
+        const auto c = color(s.color, s.inks);
         if (s.align != StrokeAlign::Center || s.opacity != 1.f || !(s.width > 0) || !c) return std::nullopt;
         PdfStroke p;
         p.color = *c;

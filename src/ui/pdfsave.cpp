@@ -3,6 +3,7 @@
 #include "core/xmp.h"
 #include "core/artboard.h"
 #include "core/document.h"
+#include "core/paperimage.h"
 #include "core/pdfwriter.h"
 #include "textrender.h"
 
@@ -51,11 +52,11 @@ bool syntheticBold(const QRawFont& font, const QFont& wanted)
     return os2.size() >= 6 && (static_cast<uchar>(os2[4]) << 8 | static_cast<uchar>(os2[5])) < 500;
 }
 
-void addPath(std::vector<img::PdfPath>& out, const QPainterPath& path, const std::array<double, 3>& color)
+void addPath(std::vector<img::PdfPath>& out, const QPainterPath& path, img::PdfColor color)
 {
     using Kind = img::PdfPathElement::Kind;
     img::PdfPath p;
-    p.fill = color;
+    p.fill = std::move(color);
     p.evenOdd = path.fillRule() == Qt::OddEvenFill;
     for (int i = 0; i < path.elementCount(); ++i) {
         const QPainterPath::Element e = path.elementAt(i);
@@ -77,7 +78,7 @@ void addPath(std::vector<img::PdfPath>& out, const QPainterPath& path, const std
 
 // Calque de texte : ses contours, puis un morceau invisible par caractère ; rien si un contour simple ne peut pas le
 // représenter (texte vertical, déformé, sur un tracé, faux gras, police protégée, texte coupé par son cadre)
-std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l)
+std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l, const img::DocumentColor& color)
 {
     const img::TextContent& t = *l.text;
     if (l.vmask || t.vertical || t.warped() || t.onPath()) return std::nullopt;
@@ -103,7 +104,7 @@ std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l)
         }
     }
     const QTransform m(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]);
-    for (const TextGlyph& g : textGlyphs(*info)) addPath(out.paths, m.map(g.path), {g.color[0], g.color[1], g.color[2]});
+    for (const TextGlyph& g : textGlyphs(*info)) addPath(out.paths, m.map(g.path), img::paperColor(color, g.color, g.inks ? &*g.inks : nullptr));
 
     // Un morceau par caractère visible ; il va jusqu'au suivant, ce qui garde les retours à la ligne et les espaces
     QTextBoundaryFinder cut(QTextBoundaryFinder::Grapheme, info->text);
@@ -132,18 +133,27 @@ std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l)
     return out;
 }
 
-// Les pixels prémultipliés d'une page sur du blanc
-std::vector<uint8_t> overWhite(const std::vector<uint8_t>& rgba)
+// Une page de l'image aplatie sur du blanc, dans le mode du document et avec son profil
+img::PdfImagePage pageOf(img::PaperImage image, double dpi, bool embed)
 {
-    std::vector<uint8_t> rgb(rgba.size() / 4 * 3);
-    for (size_t i = 0, o = 0; i + 3 < rgba.size(); i += 4, o += 3)
-        for (size_t c = 0; c < 3; ++c) rgb[o + c] = static_cast<uint8_t>(std::min(255, rgba[i + c] + 255 - rgba[i + 3]));
-    return rgb;
+    img::PdfImagePage page;
+    page.width = image.width;
+    page.height = image.height;
+    page.dpi = dpi;
+    page.channels = image.channels;
+    page.px = std::move(image.px);
+    if (embed) page.profile = std::move(image.profile);
+    return page;
 }
 
 } // namespace
 
-PdfSaveResult documentToPdf(const img::Document& doc)
+QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed)
+{
+    return QByteArray::fromStdString(img::documentPdf({pageOf(img::paperImage(doc, r), doc.resolution, embed)}, {}));
+}
+
+PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
 {
     PdfSaveResult r;
     if (doc.width() <= 0 || doc.height() <= 0) {
@@ -161,7 +171,7 @@ PdfSaveResult documentToPdf(const img::Document& doc)
         for (int b : boards) {
             const img::Rect rect = doc.layer(b).artboard->rect;
             const uint64_t px = static_cast<uint64_t>(std::max(0, rect.w)) * static_cast<uint64_t>(std::max(0, rect.h));
-            bytes += px * 3;
+            bytes += px * static_cast<uint64_t>(img::paperChannels(doc.color));
             largest = std::max(largest, px);
         }
         if (bytes + largest * 32 > 1ull << 30) {
@@ -171,11 +181,8 @@ PdfSaveResult documentToPdf(const img::Document& doc)
         for (int b : boards) {
             const img::Layer& l = doc.layer(b);
             if (l.artboard->rect.empty()) continue;
-            img::PdfImagePage page;
-            page.width = l.artboard->rect.w;
-            page.height = l.artboard->rect.h;
-            page.dpi = doc.resolution;
-            page.rgb = overWhite(img::renderArtboard(doc, b, false, true)); // un plan masqué a aussi sa page
+            const auto [one, rect] = img::artboardAlone(doc, b, false, true); // un plan masqué a aussi sa page
+            img::PdfImagePage page = pageOf(img::paperImage(one, rect), doc.resolution, embed);
             page.label = l.name;
             pages.push_back(std::move(page));
         }
@@ -201,25 +208,19 @@ PdfSaveResult documentToPdf(const img::Document& doc)
                 std::set<char32_t> all = characters;
                 for (char32_t c : QString::fromStdString(l.text->text).toStdU32String()) all.insert(c);
                 if (all.size() > img::PdfSelectionFont::kMaxChars) break;
-                auto text = textVectors(l);
+                auto text = textVectors(l, doc.color);
                 if (!text) break;
                 characters = std::move(all);
                 v = std::move(*text);
             } else {
-                auto shape = img::pdfShape(l);
+                auto shape = img::pdfShape(l, doc.color);
                 if (!shape) break;
                 v.paths.push_back(std::move(*shape));
             }
             vectors.insert(vectors.begin(), std::move(v));
             backdrop.layer(i).visible = false;
         }
-        img::PdfImagePage page;
-        page.width = doc.width();
-        page.height = doc.height();
-        page.dpi = doc.resolution;
-        std::vector<uint8_t> px(static_cast<size_t>(page.width) * static_cast<size_t>(page.height) * 4);
-        backdrop.composite(backdrop.bounds(), px.data(), static_cast<std::ptrdiff_t>(page.width) * 4);
-        page.rgb = overWhite(px);
+        img::PdfImagePage page = pageOf(img::paperImage(backdrop, backdrop.bounds()), doc.resolution, embed);
         page.vectors = std::move(vectors);
         pages.push_back(std::move(page));
     }

@@ -80,6 +80,8 @@ int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard b
 // blanc est laissé de côté (le reste du plan est alors transparent), comme PhotoCraft. Pixels RVBA prémultipliés,
 // ligne après ligne, à la taille du plan
 std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping, bool background);
+// Le document que cette fonction rend, et la place du plan dans celui-ci
+std::pair<Document, Rect> artboardAlone(const Document& doc, int b, bool overlapping, bool background);
 // Le plan b en document à calques, pour un export en PSD (PhotoCraft) : son groupe seul, à l'origine, sans couche, ni
 // sélection, ni composition. overlapping : chaque plan visible au-dessus qui le chevauche devient un groupe ordinaire
 // découpé à son rectangle, sur un calque de son fond (backgroundName, « %1 » : le nom du plan)

@@ -486,9 +486,8 @@ int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard b
     return doc.active();
 }
 
-std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping, bool background)
+std::pair<Document, Rect> artboardAlone(const Document& doc, int b, bool overlapping, bool background)
 {
-    if (b < 0 || b >= doc.layerCount() || !doc.layer(b).artboard) return {};
     const Rect rect = doc.layer(b).artboard->rect;
     Document one = doc;
     // Au premier niveau, seuls restent le plan (et, avec les chevauchements, les plans visibles au-dessus de lui)
@@ -500,16 +499,19 @@ std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping
         if (keep && !background && l.artboard && l.artboard->background == Artboard::Background::White)
             l.artboard->background = Artboard::Background::Transparent;
     }
-    std::vector<uint8_t> out(static_cast<std::size_t>(rect.w) * rect.h * 4);
     // Une partie du plan peut sortir du canevas : le document est rendu sur le rectangle du plan, agrandi au besoin
-    const Rect inDoc = rect.intersected(one.bounds());
-    if (inDoc == rect) {
-        one.composite(rect, out.data(), static_cast<std::ptrdiff_t>(rect.w) * 4);
-        return out;
-    }
-    Rect all = one.bounds().united(rect);
+    if (rect.intersected(one.bounds()) == rect) return {std::move(one), rect};
+    const Rect all = one.bounds().united(rect);
     cropDocument(one, all, false);
-    one.composite(rect.translated(-all.x, -all.y), out.data(), static_cast<std::ptrdiff_t>(rect.w) * 4);
+    return {std::move(one), rect.translated(-all.x, -all.y)};
+}
+
+std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping, bool background)
+{
+    if (b < 0 || b >= doc.layerCount() || !doc.layer(b).artboard) return {};
+    const auto [one, rect] = artboardAlone(doc, b, overlapping, background);
+    std::vector<uint8_t> out(static_cast<std::size_t>(rect.w) * rect.h * 4);
+    one.composite(rect, out.data(), static_cast<std::ptrdiff_t>(rect.w) * 4);
     return out;
 }
 

@@ -162,6 +162,7 @@ add_library(imagine_core STATIC
     src/core/liquify.h src/core/liquify.cpp
     src/core/proof.h src/core/proof.cpp
     src/core/colormanage.h src/core/colormanage.cpp
+    src/core/paperimage.h src/core/paperimage.cpp
     src/core/colormode.h src/core/colormode.cpp
     src/core/quantize.h src/core/quantize.cpp
     src/core/lens.h src/core/lens.cpp

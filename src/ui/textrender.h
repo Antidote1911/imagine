@@ -135,6 +135,7 @@ void renderTextLayer(img::Layer& layer);
 struct TextGlyph {
     QPainterPath path;
     std::array<float, 3> color;
+    std::optional<std::array<float, 4>> inks = std::nullopt; // ses encres exactes (CMJN)
 };
 std::vector<TextGlyph> textGlyphs(const TextLayoutInfo& info);
 // Contours des caractères, puis des soulignés et barrés, dans le document (Créer un tracé de travail, Convertir en

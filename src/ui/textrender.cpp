@@ -1504,7 +1504,10 @@ void fillOutlines(QPainter& painter, const TextLayoutInfo& info, const Outlines&
 std::vector<TextGlyph> textGlyphs(const TextLayoutInfo& info)
 {
     std::vector<TextGlyph> out;
-    forEachGlyph(info, [&out](const QPainterPath& p, const Span& s) { out.push_back({p, s.style.color}); });
+    forEachGlyph(info, [&out](const QPainterPath& p, const Span& s) {
+        const auto* inks = s.style.exactInks();
+        out.push_back({p, s.style.color, inks ? std::optional(*inks) : std::nullopt});
+    });
     return out;
 }
 

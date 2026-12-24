@@ -239,6 +239,8 @@ QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& 
         one.background = o.background || !l.visible || l.artboard->background != img::Artboard::Background::White || s->doc().childrenOf(b).empty();
         if (one.pageDpi <= 0) one.pageDpi = s->doc().resolution;
         pages.push_back(pdfPage(artboardImage(s, b, one), one, !one.background));
+        // Les pages sont en RVB : seul un profil RVB du document les décrit
+        if (const auto p = o.icc ? imageio::shownProfile(s->doc()) : nullptr; p && p->space() == img::IccSpace::Rgb) pages.back().profile = p;
     }
     QStringList files;
     const auto write = [&](const QString& path, const std::vector<img::PdfPage>& some, const QString& title) {
@@ -526,7 +528,8 @@ bool runArtboardsToPdf(QWidget* parent, Session* s)
     QObject::connect(encoding, &QComboBox::currentIndexChanged, &dlg, syncQuality);
     syncQuality();
     auto* icc = new QCheckBox(ArtboardExport::tr("Inclure le profil ICC"));
-    icc->setEnabled(false); // les PDF n'en portent pas encore
+    icc->setObjectName(QStringLiteral("artboardsIcc"));
+    icc->setChecked(settings.value(key + QStringLiteral("Icc"), true).toBool());
     form->addRow(ArtboardExport::tr("Codage :"), encoding);
     form->addRow(qualityLabel, qualityRow);
     form->addRow(ArtboardExport::tr("Document :"), multi);
@@ -618,7 +621,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
             // Comme Enregistrer sous : les textes et les formes simples du haut restent en vecteurs
             img::Document comp = s->doc();
             img::applyCompStates(comp, c, false);
-            const PdfSaveResult pdf = documentToPdf(comp);
+            const PdfSaveResult pdf = documentToPdf(comp, o.icc);
             QFile out(path);
             if (pdf.bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(pdf.bytes) != pdf.bytes.size()) {
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());

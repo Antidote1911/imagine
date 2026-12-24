@@ -51401,8 +51401,8 @@ private slots:
             img::PdfImagePage p;
             p.width = width;
             p.height = height;
-            p.rgb.resize(size_t(width * height * 3));
-            for (size_t i = size_t(channel); i < p.rgb.size(); i += 3) p.rgb[i] = 255;
+            p.px.resize(size_t(width * height * 3));
+            for (size_t i = size_t(channel); i < p.px.size(); i += 3) p.px[i] = 255;
             return p;
         };
         const auto bytes = img::documentPdf({page(100, 60, 0), page(80, 80, 1), page(60, 100, 2)}, "");
@@ -56801,6 +56801,135 @@ private slots:
             QVERIFY(ok && !has(parse(path), 1036));
             img::Document d(1, 1);
             QVERIFY(psdfiles::read(path, d, error) && d.layerCount() == 4);
+        }
+    }
+
+    // Enregistrer en PDF garde le mode du document (RVB, gris, CMJN) et son profil ICC, pour l'image et pour les tracés
+    void pdfKeepsColorMode()
+    {
+        // Le flux décompressé qui suit la première occurrence de marker
+        const auto stream = [](const QByteArray& pdf, const QByteArray& marker) {
+            const qsizetype at = pdf.indexOf(marker), from = at < 0 ? -1 : pdf.indexOf("stream\n", at) + 7, to = from < 0 ? -1 : pdf.indexOf("\nendstream", from);
+            return at < 0 ? QByteArray() : qUncompress(QByteArray("\0\x10\0\0", 4) + pdf.mid(from, to - from));
+        };
+        QTemporaryDir dir;
+        const auto make = [](img::ColorMode mode, img::SampleType sample, const char* profile, bool shape) {
+            img::Document d(40, 20);
+            d.addLayer("Fond");
+            d.layer(0).pixels.fillRect({0, 0, 20, 20}, {200, 40, 60, 255}); // à droite : transparent, donc du papier
+            d.color.setProfile(img::IccProfile::builtin("display-p3"));
+            if (sample != img::SampleType::U8) img::convertDepth(d, sample, false, "Fond", "Fusion");
+            if (mode != img::ColorMode::Rgb) img::convertMode(d, mode, false, "Fond");
+            if (profile) img::convertToProfile(d, img::IccProfile::builtin(profile), {});
+            else d.color.setProfile(nullptr);
+            if (shape) {
+                img::Layer l;
+                l.name = "Forme";
+                l.shape = true;
+                img::FillContent fill;
+                fill.color = {0.1f, 0.6f, 0.3f};
+                l.fill = std::make_shared<const img::FillContent>(fill);
+                l.vmask = img::VectorMask{img::rectShape(5, 5, 10, 10)};
+                std::vector<img::Layer> stack = d.layers();
+                stack.push_back(l);
+                d.restore(stack, 1);
+            }
+            return d;
+        };
+        struct Case { img::ColorMode mode; img::SampleType sample; const char* profile; const char* device; int channels; };
+        for (const Case& c : {Case{img::ColorMode::Rgb, img::SampleType::U8, "display-p3", "/DeviceRGB", 3}, {img::ColorMode::Rgb, img::SampleType::U16, "adobe-rgb-compat", "/DeviceRGB", 3},
+                              {img::ColorMode::Grayscale, img::SampleType::U8, "gray-gamma-2.2", "/DeviceGray", 1}, {img::ColorMode::Cmyk, img::SampleType::U8, "coated-fogra39", "/DeviceCMYK", 4},
+                              {img::ColorMode::Cmyk, img::SampleType::U16, "coated-cmyk", "/DeviceCMYK", 4}, {img::ColorMode::Rgb, img::SampleType::F32, "display-p3", "/DeviceRGB", 3}}) {
+            const img::Document d = make(c.mode, c.sample, c.profile, true);
+            const QByteArray tagged = documentToPdf(d).bytes, bare = documentToPdf(d, false).bytes;
+            const QByteArray pixels = stream(tagged, "/Subtype /Image");
+            QCOMPARE(pixels.size(), qsizetype(40 * 20 * c.channels));
+            QCOMPARE(stream(bare, "/Subtype /Image"), pixels); // le profil ne change pas les valeurs
+            QVERIFY(tagged.contains("/ColorSpace [/ICCBased ") && !tagged.contains(QByteArray("/ColorSpace ") + c.device));
+            QVERIFY(!bare.contains("ICCBased") && !bare.contains("/Alternate") && bare.contains(QByteArray("/ColorSpace ") + c.device));
+            // Les octets mêmes du profil (en 32 bits par couche : celui à la courbe du sRVB)
+            const QByteArray icc = stream(tagged, "/Alternate");
+            const img::IccProfilePtr used = c.sample == img::SampleType::F32 ? img::compositeProfile(d.color) : d.color.profile;
+            const std::vector<uint8_t>& own = used->bytes();
+            QCOMPARE(icc, QByteArray(reinterpret_cast<const char*>(own.data()), qsizetype(own.size())));
+            // Le papier : blanc, ou sans encre
+            for (int k = 0; k < c.channels; ++k) QCOMPARE(int(uchar(pixels[30 * c.channels + k])), c.channels == 4 ? 0 : 255);
+            // Les valeurs du document mêmes
+            std::vector<float> px(size_t(d.color.format.channels()));
+            d.compositeChannels({2, 2, 1, 1}, px.data(), true);
+            for (int k = 0; k < c.channels; ++k) {
+                const float v = c.sample == img::SampleType::F32 ? img::linearToSrgb(px[size_t(k)]) : px[size_t(k)];
+                QVERIFY(std::abs(int(uchar(pixels[(2 * 40 + 2) * c.channels + k])) - int(std::lround(v * 255))) <= 1);
+            }
+            // La forme reste un tracé, dans l'espace de la page
+            const QByteArray content = stream(tagged, "4 0 obj");
+            QVERIFY2(content.contains("/CS0 cs ") && content.contains(" sc\n") && !content.contains(" rg\n"), content.constData());
+            QVERIFY(stream(bare, "4 0 obj").contains(c.channels == 4 ? " k\n" : c.channels == 1 ? " g\n" : " rg\n"));
+            // Relu, le PDF a les couleurs que le document montre à l'écran (le lecteur a son propre calcul des profils CMJN)
+            if (!img::pdfImportAvailable()) continue;
+            img::PdfImportOptions o;
+            o.dpi = d.resolution;
+            const img::PdfImportResult back = img::importPdf(reinterpret_cast<const uint8_t*>(tagged.constData()), size_t(tagged.size()), o);
+            QVERIFY(back.error.empty());
+            const auto shown = [](const img::Document& doc, int x, int y) {
+                QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
+                doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
+                colorui::toScreen(doc.color, image);
+                return image.pixelColor(x, y);
+            };
+            for (const QPoint at : {QPoint(2, 2), QPoint(10, 10), QPoint(30, 10)}) {
+                const QColor want = shown(d, at.x(), at.y()), got = shown(back.doc, at.x(), at.y());
+                const int off = std::max({std::abs(want.red() - got.red()), std::abs(want.green() - got.green()), std::abs(want.blue() - got.blue())});
+                QVERIFY2(off <= (c.channels == 4 ? 12 : 8) || want.alpha() == 0, qPrintable(QStringLiteral("%1 %2 : %3 au lieu de %4").arg(c.profile).arg(at.x()).arg(got.name(), want.name())));
+            }
+        }
+        // Sans profil : les couches du périphérique ; un document RVB ordinaire ne change pas
+        QVERIFY(documentToPdf(make(img::ColorMode::Cmyk, img::SampleType::U8, nullptr, false)).bytes.contains("/ColorSpace /DeviceCMYK"));
+        const QByteArray plain = documentToPdf(make(img::ColorMode::Rgb, img::SampleType::U8, nullptr, true)).bytes;
+        QVERIFY(plain.startsWith("%PDF-1.4") && plain.contains("/ColorSpace /DeviceRGB") && !plain.contains("ICCBased") && stream(plain, "4 0 obj").contains(" rg\n"));
+        QCOMPARE(stream(plain, "/Subtype /Image").left(3), QByteArray("\xC8\x28\x3C", 3));
+        // Des encres exactes que le RVB ne distingue pas arrivent telles quelles dans l'image et dans le tracé
+        {
+            img::Document d = make(img::ColorMode::Cmyk, img::SampleType::U8, "coated-cmyk", true);
+            const std::vector<float> rich{0.6f, 0.4f, 0.4f, 1.f, 1.f};
+            for (int x = 0; x < 20; ++x) img::writeNative(d.layer(0).pixels, d.color, {x, 0, 1, 1}, rich.data());
+            img::FillContent fill = *d.layer(1).fill;
+            fill.color = fill.inks.add({0, 0, 0}, {0, 0, 0, 1});
+            d.layer(1).fill = std::make_shared<const img::FillContent>(fill);
+            const QByteArray pdf = documentToPdf(d).bytes;
+            QCOMPARE(stream(pdf, "/Subtype /Image").left(4), QByteArray("\x99\x66\x66\xFF", 4));
+            QVERIFY(stream(pdf, "4 0 obj").contains("/CS0 cs 0 0 0 1 sc\n"));
+        }
+        // Une page par plan de travail, chacune en CMJN, et le profil une seule fois
+        {
+            img::Document d(100, 50);
+            img::makeArtboard(d, {0, 0, 40, 40}, img::Artboard{}, "Plan A", false);
+            img::makeArtboard(d, {50, 0, 60, 40}, img::Artboard{}, "Plan B", false); // il sort du document
+            img::convertToProfile(d, img::IccProfile::builtin("coated-cmyk"), {});
+            const QByteArray pdf = documentToPdf(d).bytes;
+            QVERIFY(pdf.contains("/Count 2") && pdf.count("/ColorSpace [/ICCBased ") == 2 && pdf.count("/N 4 /Alternate") == 1);
+            QCOMPARE(stream(pdf, "/Width 60 "), QByteArray(60 * 40 * 4, '\0'));
+        }
+        // Calques vers fichiers : le calque de pixels garde le mode, et « Inclure le profil ICC » décide du profil
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(40, 20, true));
+        Session* s = w.currentSession();
+        s->replaceColors(make(img::ColorMode::Cmyk, img::SampleType::U8, "coated-cmyk", false), QStringLiteral("CMJN"));
+        for (const bool icc : {true, false}) {
+            const QString prefix = icc ? QStringLiteral("avec") : QStringLiteral("sans");
+            QCOMPARE(w.exportLayers(s, dir.path(), prefix, QStringLiteral("pdf"), true, true, icc), 1);
+            QFile f(dir.filePath(prefix + QStringLiteral("_0000_Fond.pdf")));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray pdf = f.readAll();
+            QVERIFY(pdf.contains("/Width 20 /Height 20 ") && pdf.contains(icc ? "/ColorSpace [/ICCBased " : "/ColorSpace /DeviceCMYK"));
+        }
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
+            for (const auto& [mode, profile, name] : {std::tuple{img::ColorMode::Cmyk, "coated-fogra39", "cmjn"}, {img::ColorMode::Grayscale, "gray-gamma-2.2", "gris"}, {img::ColorMode::Rgb, "display-p3", "rvb"}}) {
+                QFile f(shots + QStringLiteral("/mode-%1.pdf").arg(QLatin1String(name)));
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(documentToPdf(make(mode, img::SampleType::U8, profile, true)).bytes);
+            }
         }
     }
 

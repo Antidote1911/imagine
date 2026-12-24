@@ -1,9 +1,11 @@
 // Enregistrement d'un document en PDF (Fichier › Enregistrer sous, Enregistrer une copie), porté de PhotoCraft
-// (crates/io/src/pdf.rs et l'écrivain de craft-pdf) : une page par image aplatie sur du blanc, par-dessus laquelle les
+// (crates/io/src/pdf.rs et l'écrivain de craft-pdf) : une page par image aplatie sur du blanc, en RVB, en gris ou en CMJN et
+// avec son profil ICC, par-dessus laquelle les
 // calques simples du haut restent des tracés et du texte que l'on peut sélectionner. Le texte visible est fait de
 // contours ; la sélection vient d'une police Type 3 vide avec sa table ToUnicode.
 #pragma once
 
+#include "color.h"
 #include "layer.h"
 
 #include <array>
@@ -21,8 +23,11 @@ struct PdfPathElement {
     std::array<double, 6> p{};
 };
 
+// Une couleur dans les couches de l'image de sa page : 1 (gris), 3 (RVB) ou 4 (CMJN) valeurs de 0 à 1
+using PdfColor = std::vector<double>;
+
 struct PdfStroke {
-    std::array<double, 3> color{};
+    PdfColor color;
     double width = 1;
     int cap = 0, join = 0; // numéros du PDF
     double miterLimit = 10;
@@ -32,7 +37,7 @@ struct PdfStroke {
 
 struct PdfPath {
     std::vector<PdfPathElement> elements;
-    std::optional<std::array<double, 3>> fill;
+    std::optional<PdfColor> fill;
     bool evenOdd = false;
     std::optional<PdfStroke> stroke;
 };
@@ -53,7 +58,9 @@ struct PdfVectorLayer {
 struct PdfImagePage {
     int width = 0, height = 0;         // pixels
     double dpi = 72;                   // la page mesure pixels / dpi × 72 points
-    std::vector<uint8_t> rgb;          // 8 bits, ligne après ligne
+    int channels = 3;                  // 1 : gris, 3 : RVB, 4 : CMJN (0 : pas d'encre)
+    std::vector<uint8_t> px;           // 8 bits par couche, ligne après ligne
+    IccProfilePtr profile;             // incorporé (ICCBased), pour l'image et les tracés ; nullptr : couleurs du périphérique
     std::string label;                 // étiquette de page (UTF-8) ; vide : le numéro
     std::vector<PdfVectorLayer> vectors; // du bas vers le haut
 };
@@ -80,6 +87,6 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
 // avancée. Seuls ces calques peuvent rester en vecteurs, en haut de la pile
 bool pdfPlainLayer(const Layer& l);
 // Calque de forme représentable : un seul sous-tracé fermé, fond uni, contour centré et opaque
-std::optional<PdfPath> pdfShape(const Layer& l);
+std::optional<PdfPath> pdfShape(const Layer& l, const DocumentColor& c);
 
 } // namespace img
