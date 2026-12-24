@@ -270,6 +270,7 @@ add_library(imagine_core STATIC
     src/core/zip.h src/core/zip.cpp
     src/core/xcf.h src/core/xcf.cpp
     src/core/pdn.h src/core/pdn.cpp
+    src/core/zstd.h src/core/zstd.cpp
     src/core/align.h src/core/align.cpp
     src/core/guides.h src/core/guides.cpp
     src/core/geometry.h   src/core/geometry.cpp
