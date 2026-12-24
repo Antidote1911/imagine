@@ -12668,6 +12668,40 @@ static void testFilters()
     FloatImage kept = edge;
     img::unsharpMask(kept, 10, 1, 100, 1, 200);
     CHECK(kept == edge);
+    // Une image répartie sur plusieurs fils donne, loin des bords, ce que donne sa partie calculée d'un seul bloc
+    {
+        constexpr int W = 320, H = 210, x0 = 90, y0 = 60, w = 130, h = 100, margin = 40;
+        FloatImage whole(size_t(W) * H * 4), part(size_t(w) * h * 4);
+        uint32_t noise = 7;
+        for (size_t i = 0; i < whole.size(); ++i) {
+            noise = noise * 1664525u + 1013904223u;
+            whole[i] = i % 4 == 3 ? 1.0f : 0.2f + 0.5f * float((i / 4 % W / 24 + i / 4 / W / 24) % 2) + 0.1f * float(noise >> 24) / 255;
+        }
+        for (int y = 0; y < h; ++y) std::copy_n(&whole[(size_t(y0 + y) * W + x0) * 4], size_t(w) * 4, &part[size_t(y) * w * 4]);
+        img::DenoiseSpec denoise;
+        denoise.strength = 6;
+        denoise.color = 45;
+        denoise.sharpen = 25;
+        const std::vector<std::function<void(FloatImage&, int, int, int, int)>> filters{
+            [](FloatImage& px, int cx, int cy, int, int) { img::unsharpMask(px, cx, cy, 150, 3, 2); },
+            [](FloatImage& px, int cx, int cy, int, int) { img::highPass(px, cx, cy, 4); },
+            [](FloatImage& px, int cx, int cy, int, int) { img::median(px, cx, cy, 3); },
+            [](FloatImage& px, int cx, int cy, int, int) { img::surfaceBlur(px, cx, cy, 5, 30); },
+            [](FloatImage& px, int cx, int cy, int, int) { img::smartSharpen(px, cx, cy, 200, 2, 20); },
+            [](FloatImage& px, int cx, int cy, int x, int y) { img::addNoise(px, cx, cy, x, y, 30, true, false, 5); },
+            [denoise](FloatImage& px, int cx, int cy, int x, int y) { img::reduceNoise(px, cx, cy, x, y, denoise); },
+        };
+        for (const auto& filter : filters) {
+            FloatImage all = whole, alone = part;
+            filter(all, W, H, 0, 0);
+            filter(alone, w, h, x0, y0);
+            float worst = 0;
+            for (int y = margin; y < h - margin; ++y)
+                for (int i = margin * 4; i < (w - margin) * 4; ++i) worst = std::max(worst, std::abs(all[(size_t(y0 + y) * W + x0) * 4 + size_t(i)] - alone[size_t(y) * w * 4 + size_t(i)]));
+            CHECK(worst < 1e-4f);
+            CHECK(all != whole);
+        }
+    }
     // Bruit : même résultat à la même position, couches égales en monochromatique
     FloatImage n1 = flat(8, 8, 0.5f, 0.5f, 0.5f), n2 = n1;
     img::addNoise(n1, 8, 8, 3, 4, 50, false, true, 7);

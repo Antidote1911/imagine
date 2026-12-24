@@ -1776,7 +1776,9 @@ void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h
     if (!amounts && p.midtone == 0) return;
     const float color = amounts ? p.color : 0;
     std::vector<float> lum(px.size());
-    for (size_t i = 0; i < px.size(); ++i) lum[i] = (std::max({px[i][0], px[i][1], px[i][2]}) + luma601(px[i].data())) / 2;
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (size_t i = y * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i) lum[i] = (std::max({px[i][0], px[i][1], px[i][2]}) + luma601(px[i].data())) / 2;
+    });
     std::vector<float> ls, lh;
     if (p.shadowAmount > 0) ls = neighbourhood(lum, w, h, p.shadowRadius);
     if (p.highlightAmount > 0) lh = !ls.empty() && std::abs(p.highlightRadius - p.shadowRadius) < 1e-3f ? ls : neighbourhood(lum, w, h, p.highlightRadius);
@@ -1838,10 +1840,12 @@ Rect shadowsHighlights(Plane& layer, const Rect& docBounds, const ShadowsHighlig
     std::vector<uint8_t> raw(static_cast<size_t>(area.w) * area.h * 4);
     layer.pixels.readRect(area, raw.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
     std::vector<std::array<float, 4>> px(static_cast<size_t>(area.w) * area.h);
-    for (size_t i = 0; i < px.size(); ++i) {
-        const Rgba8 s = unpremultiply({raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2], raw[i * 4 + 3]});
-        px[i] = {s.r / 255.0f, s.g / 255.0f, s.b / 255.0f, s.a / 255.0f};
-    }
+    parallelFor(static_cast<size_t>(area.h), [&](size_t y) {
+        for (size_t i = y * static_cast<size_t>(area.w), end = i + static_cast<size_t>(area.w); i < end; ++i) {
+            const Rgba8 s = unpremultiply({raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2], raw[i * 4 + 3]});
+            px[i] = {s.r / 255.0f, s.g / 255.0f, s.b / 255.0f, s.a / 255.0f};
+        }
+    });
     shadowsHighlightsPixels(px, area.w, area.h, p);
     const int ox = area.x + layer.x, oy = area.y + layer.y;
     const auto fn = [&](Rgba8 c, int x, int y) -> Rgba8 {

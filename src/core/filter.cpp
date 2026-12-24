@@ -23,18 +23,28 @@ inline uint8_t toByte(float v)
     return static_cast<uint8_t>(std::clamp(std::lround(v * 255.0f), 0L, 255L));
 }
 
+// Appelle fn(i) pour chaque pixel i de 0 à n - 1, réparti sur les cœurs par blocs : pour un calcul où chaque pixel est seul
+template <class F> void eachPixel(size_t n, const F& fn)
+{
+    constexpr size_t block = 1 << 14;
+    parallelFor((n + block - 1) / block, [&](size_t b) {
+        for (size_t i = b * block, end = std::min(n, i + block); i < end; ++i) fn(i);
+    });
+}
+
 void premultiply(FloatImage& px)
 {
-    for (size_t i = 0; i < px.size(); i += 4)
-        for (int c = 0; c < 3; ++c) px[i + c] *= px[i + 3];
+    eachPixel(px.size() / 4, [&](size_t i) {
+        for (size_t c = 0; c < 3; ++c) px[i * 4 + c] *= px[i * 4 + 3];
+    });
 }
 
 void unpremultiply(FloatImage& px)
 {
-    for (size_t i = 0; i < px.size(); i += 4) {
-        const float a = px[i + 3];
-        for (int c = 0; c < 3; ++c) px[i + c] = a > 1e-7f ? px[i + c] / a : 0.0f; // sans borne : 32 bits
-    }
+    eachPixel(px.size() / 4, [&](size_t i) {
+        float* p = &px[i * 4];
+        for (int c = 0; c < 3; ++c) p[c] = p[3] > 1e-7f ? p[c] / p[3] : 0.0f; // sans borne : 32 bits
+    });
 }
 
 // Convolution séparable d'une image prémultipliée par k (horizontal puis vertical), bords prolongés
@@ -253,8 +263,9 @@ void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float
     premultiply(blurred);
     convolveSeparable(blurred, w, h, gaussianKernel(radius));
     const float k = amount / 100, t = threshold / 255;
-    for (size_t i = 0; i < px.size(); i += 4) {
-        if (px[i + 3] <= 0) continue;
+    eachPixel(px.size() / 4, [&](size_t pixel) {
+        const size_t i = pixel * 4;
+        if (px[i + 3] <= 0) return;
         const float a = blurred[i + 3];
         for (int c = 0; c < 3; ++c) {
             const float b = a > 1e-7f ? blurred[i + c] / a : 0;
@@ -262,14 +273,15 @@ void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float
             const float v = std::abs(d) + 1e-6f >= t ? o + k * d : o;
             px[i + c] = unbounded ? v : std::clamp(v, 0.0f, 1.0f);
         }
-    }
+    });
 }
 
 void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool mono, uint32_t seed, int first)
 {
     // 100 % couvre ±50 % de l'étendue (uniforme) ; le gaussien prend la même quantité pour environ 2σ
     const float a = std::max(0.0f, amount) / 100 * 0.5f;
-    for (int y = 0; y < h; ++y)
+    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+        const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
             float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
             if (p[3] <= 0) continue;
@@ -286,6 +298,7 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
                 for (int c = 0; c < 3; ++c) p[c] += value(static_cast<uint32_t>(first + c));
             }
         }
+    });
 }
 
 namespace {
@@ -375,7 +388,7 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
     }
     // Niveaux 8 bits de chaque couche, puis histogramme glissant le long de chaque ligne (Huang)
     std::vector<uint8_t> levels(static_cast<size_t>(w) * h * 4);
-    for (size_t i = 0; i < levels.size(); ++i) levels[i] = toByte(px[i]);
+    eachPixel(levels.size(), [&](size_t i) { levels[i] = toByte(px[i]); });
     const auto at = [&](int x, int y, int c) { return levels[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4 + c]; };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
@@ -527,8 +540,9 @@ void surfaceBlur(FloatImage& px, int w, int h, int radius, float threshold, bool
     const int reach = std::min(255, static_cast<int>(std::ceil(t * 255)));
     // Niveaux 8 bits ; 256 marque un pixel transparent, qui ne compte pas
     std::vector<uint16_t> levels(static_cast<size_t>(w) * h * 3);
-    for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i)
-        for (int c = 0; c < 3; ++c) levels[i * 3 + c] = px[i * 4 + 3] <= 0 ? 256 : toByte(px[i * 4 + c]);
+    eachPixel(static_cast<size_t>(w) * static_cast<size_t>(h), [&](size_t i) {
+        for (size_t c = 0; c < 3; ++c) levels[i * 3 + c] = px[i * 4 + 3] <= 0 ? 256 : toByte(px[i * 4 + c]);
+    });
     const auto at = [&](int x, int y, int c) { return levels[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 3 + c]; };
     FloatImage out = px;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
@@ -571,11 +585,12 @@ void highPass(FloatImage& px, int w, int h, float radius)
     // Les grands rayons prennent les trois moyennes du flou gaussien (PhotoCraft)
     if (radius >= 64) boxPasses(blurred, w, h, boxesForGauss(radius, 3));
     else convolveSeparable(blurred, w, h, gaussianKernel(radius));
-    for (size_t i = 0; i < px.size(); i += 4) {
-        if (px[i + 3] <= 0) continue;
+    eachPixel(px.size() / 4, [&](size_t pixel) {
+        const size_t i = pixel * 4;
+        if (px[i + 3] <= 0) return;
         const float a = blurred[i + 3];
         for (int c = 0; c < 3; ++c) px[i + c] += 0.5f - (a > 1e-7f ? blurred[i + c] / a : 0);
-    }
+    });
 }
 
 namespace {
@@ -1949,19 +1964,19 @@ std::vector<float> sharpenFade(const FloatImage& px, int w, int h, const Sharpen
         const int r = std::clamp(t.radius, 1, 100);
         if (radius != r) {
             radius = r;
-            for (size_t i = 0; i < count; ++i) {
+            eachPixel(count, [&](size_t i) {
                 const auto* p = &px[4 * i];
                 const float y = std::clamp(.299f * p[0] + .587f * p[1] + .114f * p[2], 0.f, 1.f);
                 guide[3 * i] = y * p[3];
                 guide[3 * i + 1] = y * y * p[3];
                 guide[3 * i + 2] = p[3];
-            }
+            });
             gaussBlur(guide, w, h, 3, static_cast<float>(r));
         }
         const auto mask = toneFadeMask(t.fade, t.width);
-        for (size_t i = 0; i < count; ++i) {
+        eachPixel(count, [&](size_t i) {
             const float alpha = guide[3 * i + 2];
-            if (alpha <= 1e-7f) continue;
+            if (alpha <= 1e-7f) return;
             // Une forte variance signale un bord où la moyenne des deux
             // côtés décrirait mal la tonalité du pixel.
             const float mean = guide[3 * i] / alpha;
@@ -1970,7 +1985,7 @@ std::vector<float> sharpenFade(const FloatImage& px, int w, int h, const Sharpen
             const float y = std::clamp(.299f * p[0] + .587f * p[1] + .114f * p[2], 0.f, 1.f);
             const auto v = toByte(mean + (y - mean) * variance / (variance + .01f));
             fade[i] += mask.level[side == 0 ? v : 255 - v] * mask.contrast[toByte(std::abs(y - mean))];
-        }
+        });
     }
     return fade;
 }
@@ -2000,8 +2015,9 @@ void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, floa
     }
     const float nr = std::clamp(reduceNoise / 100, 0.0f, 1.0f);
     const auto fade = sharpenFade(px, w, h, tones);
-    for (size_t i = 0; i < px.size(); i += 4) {
-        if (px[i + 3] <= 0) continue;
+    eachPixel(px.size() / 4, [&](size_t pixel) {
+        const size_t i = pixel * 4;
+        if (px[i + 3] <= 0) return;
         const float k = fade.empty() ? gain : gain * std::max(0.f, 1 - fade[i / 4]);
         const float a = blurred[i + 3];
         for (int c = 0; c < 3; ++c) {
@@ -2009,7 +2025,7 @@ void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, floa
             const float keep = 1 - nr * std::exp(-std::abs(d) * 40); // les faibles écarts (bruit) sont épargnés
             px[i + c] = o + k * d * keep;
         }
-    }
+    });
 }
 
 void tiles(FloatImage& px, int w, int h, int count, float maxOffset, TileFill fill, const float fg[3], const float bg[3], uint32_t seed)
@@ -2624,10 +2640,10 @@ void boxBlurN(std::vector<float>& v, int w, int h, int n, int r)
 std::vector<float> guideMoments(const std::vector<float>& g, int w, int h, int r)
 {
     std::vector<float> m(g.size() * 2);
-    for (size_t i = 0; i < g.size(); ++i) {
+    eachPixel(g.size(), [&](size_t i) {
         m[i * 2] = g[i];
         m[i * 2 + 1] = g[i] * g[i];
-    }
+    });
     boxBlurN(m, w, h, 2, r);
     return m;
 }
@@ -2642,18 +2658,18 @@ void denoisePlane(std::vector<float>& plane, int w, int h, float strength, float
     const float keep = std::clamp(preserve, 0.0f, 100.0f) / 100;
     const float eps = (0.004f + 0.05f * s) * (0.004f + 0.05f * s) * (1.05f - keep);
     std::vector<float> ab = guideMoments(plane, w, h, r);
-    for (size_t i = 0; i < len; ++i) {
+    eachPixel(len, [&](size_t i) {
         const float mean = ab[i * 2], cov = ab[i * 2 + 1] - mean * mean;
         const float a = cov / (std::max(cov, 0.0f) + eps);
         ab[i * 2] = a;
         ab[i * 2 + 1] = mean - a * mean;
-    }
+    });
     boxBlurN(ab, w, h, 2, r);
     const float k = std::sqrt(s);
-    for (size_t i = 0; i < len; ++i) {
+    eachPixel(len, [&](size_t i) {
         const float d = ab[i * 2] * plane[i] + ab[i * 2 + 1];
         plane[i] += (d - plane[i]) * k;
-    }
+    });
 }
 
 } // namespace
@@ -2670,25 +2686,25 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
             const auto channel = spec.rgb[c];
             if (channel.strength <= 0) continue;
             plane.resize(len);
-            for (size_t i = 0; i < len; ++i) plane[i] = px[4 * i + c];
+            eachPixel(len, [&](size_t i) { plane[i] = px[4 * i + c]; });
             denoisePlane(plane, w, h, channel.strength, channel.preserve);
-            for (size_t i = 0; i < len; ++i) px[4 * i + c] = plane[i];
+            eachPixel(len, [&](size_t i) { px[4 * i + c] = plane[i]; });
         }
     }
     if (s <= 0 && col <= 0 && sh <= 0 && !spec.jpeg) return;
     // Luminance et deux plans de chrominance (Y, B − Y, R − Y)
     std::vector<float> yv(len), c1(len), c2(len);
-    for (size_t i = 0; i < len; ++i) {
+    eachPixel(len, [&](size_t i) {
         const float r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
         if (lab) { // déjà séparés
             yv[i] = r, c1[i] = g, c2[i] = b;
-            continue;
+            return;
         }
         const float l = 0.299f * r + 0.587f * g + 0.114f * b;
         yv[i] = l;
         c1[i] = b - l;
         c2[i] = r - l;
-    }
+    });
     // Artefact JPEG : adoucit la luminance de part et d'autre de la grille 8 × 8 (calée sur le document)
     if (spec.jpeg) {
         const std::vector<float> orig = yv;
@@ -2709,45 +2725,45 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
         const int r = std::min(static_cast<int>(std::lround(1 + col * 8)), 9);
         const float eps = (0.01f + 0.05f * col) * (0.01f + 0.05f * col);
         std::vector<float> stats = guideMoments(yv, w, h, r);
-        for (size_t i = 0; i < len; ++i) stats[i * 2 + 1] = std::max(stats[i * 2 + 1] - stats[i * 2] * stats[i * 2], 0.0f) + eps;
+        eachPixel(len, [&](size_t i) { stats[i * 2 + 1] = std::max(stats[i * 2 + 1] - stats[i * 2] * stats[i * 2], 0.0f) + eps; });
         for (std::vector<float>* plane : {&c1, &c2}) {
             std::vector<float> ab(len * 2);
-            for (size_t i = 0; i < len; ++i) {
+            eachPixel(len, [&](size_t i) {
                 ab[i * 2] = (*plane)[i];
                 ab[i * 2 + 1] = yv[i] * (*plane)[i];
-            }
+            });
             boxBlurN(ab, w, h, 2, r);
-            for (size_t i = 0; i < len; ++i) {
+            eachPixel(len, [&](size_t i) {
                 const float mean = ab[i * 2];
                 const float a = (ab[i * 2 + 1] - stats[i * 2] * mean) / stats[i * 2 + 1];
                 ab[i * 2] = a;
                 ab[i * 2 + 1] = mean - a * stats[i * 2];
-            }
+            });
             boxBlurN(ab, w, h, 2, r);
-            for (size_t i = 0; i < len; ++i) {
+            eachPixel(len, [&](size_t i) {
                 const float filtered = ab[i * 2] * yv[i] + ab[i * 2 + 1];
                 (*plane)[i] += (filtered - (*plane)[i]) * col;
-            }
+            });
         }
     }
     // Accentuer les détails : masque flou sur la luminance (sigma 1)
     if (sh > 0) {
         std::vector<float> bl(len * 4);
-        for (size_t i = 0; i < len; ++i) bl[i * 4] = bl[i * 4 + 1] = bl[i * 4 + 2] = yv[i], bl[i * 4 + 3] = 1;
+        eachPixel(len, [&](size_t i) { bl[i * 4] = bl[i * 4 + 1] = bl[i * 4 + 2] = yv[i], bl[i * 4 + 3] = 1; });
         blurRaw(bl, w, h, 1);
-        for (size_t i = 0; i < len; ++i) yv[i] += (yv[i] - bl[i * 4]) * sh * 1.2f;
+        eachPixel(len, [&](size_t i) { yv[i] += (yv[i] - bl[i * 4]) * sh * 1.2f; });
     }
-    for (size_t i = 0; i < len; ++i) {
+    eachPixel(len, [&](size_t i) {
         if (lab) {
             px[i * 4] = yv[i], px[i * 4 + 1] = c1[i], px[i * 4 + 2] = c2[i];
-            continue;
+            return;
         }
         const float l = yv[i], b = c1[i] + l, r = c2[i] + l;
         const float g = (l - 0.299f * r - 0.114f * b) / 0.587f;
         px[i * 4] = r;
         px[i * 4 + 1] = g;
         px[i * 4 + 2] = b;
-    }
+    });
 }
 
 } // namespace img
